@@ -1,0 +1,89 @@
+<script lang="ts">
+	import MinusIcon from '@lucide/svelte/icons/minus';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Redo2Icon from '@lucide/svelte/icons/redo-2';
+	import Undo2Icon from '@lucide/svelte/icons/undo-2';
+	import * as Kbd from '#lib/components/ui/kbd/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { BRUSH_MAX_PX, BRUSH_MIN_PX } from './config';
+	import type { Editor } from './editor.svelte';
+	import { SHORTCUTS } from './shortcuts';
+	import ToolButton from './tool-button.svelte';
+	import { TOOLS, type ToolId, toolById } from './tools';
+
+	let { editor }: { editor: Editor } = $props();
+
+	function selectTool(value: string) {
+		const tool = TOOLS.find((candidate) => candidate.id === value);
+		if (tool) editor.tool = tool.id as ToolId;
+	}
+</script>
+
+<div
+	class="bg-surface-raised absolute top-1/2 left-3 flex -translate-y-1/2 flex-col items-center gap-1 rounded-lg border p-1 shadow-md"
+>
+	<ToggleGroup.Root
+		type="single"
+		orientation="vertical"
+		value={editor.tool}
+		onValueChange={selectTool}
+		aria-label="Tools"
+		class="flex-col"
+	>
+		{#each TOOLS as tool (tool.id)}
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<ToggleGroup.Item {...props} value={tool.id} aria-label={tool.label}>
+							<tool.icon />
+						</ToggleGroup.Item>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content side="right" class="max-w-56">
+					<div class="flex items-center gap-2 font-medium">
+						{tool.label}
+						<Kbd.Root>{tool.shortcut.toUpperCase()}</Kbd.Root>
+					</div>
+					<p class="opacity-80">{tool.hint}</p>
+				</Tooltip.Content>
+			</Tooltip.Root>
+		{/each}
+	</ToggleGroup.Root>
+
+	{#if toolById(editor.tool).paints}
+		<Separator />
+		<ToolButton
+			label="Larger brush"
+			icon={PlusIcon}
+			binding={SHORTCUTS.brushLarger}
+			disabledReason={editor.brushPx >= BRUSH_MAX_PX ? 'Largest brush size' : undefined}
+			onclick={() => editor.resizeBrush(1)}
+		/>
+		<span class="text-fg-muted text-xs tabular-nums"><span class="sr-only">Brush size </span>{editor.brushPx}px</span>
+		<ToolButton
+			label="Smaller brush"
+			icon={MinusIcon}
+			binding={SHORTCUTS.brushSmaller}
+			disabledReason={editor.brushPx <= BRUSH_MIN_PX ? 'Smallest brush size' : undefined}
+			onclick={() => editor.resizeBrush(-1)}
+		/>
+	{/if}
+
+	<Separator />
+	<ToolButton
+		label="Undo"
+		icon={Undo2Icon}
+		binding={SHORTCUTS.undo}
+		disabledReason={editor.canUndo ? undefined : 'Nothing to undo'}
+		onclick={() => editor.undo()}
+	/>
+	<ToolButton
+		label="Redo"
+		icon={Redo2Icon}
+		binding={SHORTCUTS.redo}
+		disabledReason={editor.canRedo ? undefined : 'Nothing to redo'}
+		onclick={() => editor.redo()}
+	/>
+</div>

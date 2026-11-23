@@ -1,0 +1,47 @@
+<script lang="ts">
+	import MinusIcon from '@lucide/svelte/icons/minus';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { MAX_MAGNIFICATION, MIN_MAGNIFICATION } from './config';
+	import type { Editor } from './editor.svelte';
+	import ShortcutHint from './shortcut-hint.svelte';
+	import { SHORTCUTS } from './shortcuts';
+	import ToolButton from './tool-button.svelte';
+
+	let { editor }: { editor: Editor } = $props();
+
+	const PERCENT = 100;
+	const percent = $derived(Math.round(editor.view.magnification * PERCENT));
+</script>
+
+<div class="bg-surface-raised absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border p-1 shadow-md">
+	<ToolButton
+		label="Zoom out"
+		icon={MinusIcon}
+		binding={SHORTCUTS.zoomOut}
+		side="top"
+		disabledReason={editor.view.magnification <= MIN_MAGNIFICATION ? 'Zoomed out fully' : undefined}
+		onclick={() => editor.zoomOut()}
+	/>
+	<Tooltip.Root>
+		<Tooltip.Trigger>
+			{#snippet child({ props })}
+				<Button {...props} variant="ghost" size="sm" class="min-w-14 tabular-nums" onclick={() => editor.fitWorld()}>
+					{percent}%
+				</Button>
+			{/snippet}
+		</Tooltip.Trigger>
+		<Tooltip.Content side="top" class="flex items-center gap-2">
+			Fit world <ShortcutHint binding={SHORTCUTS.fit} />
+		</Tooltip.Content>
+	</Tooltip.Root>
+	<ToolButton
+		label="Zoom in"
+		icon={PlusIcon}
+		binding={SHORTCUTS.zoomIn}
+		side="top"
+		disabledReason={editor.view.magnification >= MAX_MAGNIFICATION ? 'Zoomed in fully' : undefined}
+		onclick={() => editor.zoomIn()}
+	/>
+</div>

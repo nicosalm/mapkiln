@@ -1,0 +1,21 @@
+{
+	"name": "@map/export-svg",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@map/scene": "workspace:*"
+	},
+	"devDependencies": {
+		"@map/engine": "workspace:*",
+		"@map/packs": "workspace:*",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

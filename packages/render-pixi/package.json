@@ -1,0 +1,21 @@
+{
+	"name": "@map/render-pixi",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "vitest run --passWithNoTests"
+	},
+	"dependencies": {
+		"@map/scene": "workspace:*",
+		"pixi.js": "^8.23.0"
+	},
+	"devDependencies": {
+		"fast-check": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

@@ -71,7 +71,7 @@ Two kinds of size exist, and the model keeps them apart:
 - **World sizes** (meters): coastline shape, river courses, a forest's extent, how wide a corridor is.
 - **Paper sizes** (millimeters at the view's design scale): echo-line spacing, glyph size, stipple dot size, line weights, label point sizes. These come from the **style pack**.
 
-Every map view has a **design scale**, derived from its extent and paper size (`MapView.paper`, §4.9). Zooming in the editor **magnifies** that composition, like looking at a print through a loupe. To get _more detail_, the user creates a **detail map** (a new view at a finer scale) in one click. Consequences:
+Every map view has a **design scale**, derived from its extent and paper size (`MapView.paper`, §4.9). The editing canvas is **borderless** (PLAN D50): no sheet is drawn while editing, and the world's bounds are enforced invisibly. Zooming in the editor **magnifies** that composition, like looking at a print through a loupe. To get _more detail_, the user creates a **detail map** (a new view at a finer scale) in one click. Consequences:
 
 - Level of detail is predictable: it is a property of the map, not of the zoom level.
 - Noise octaves go down to about 0.2 mm on paper at the design scale. A detail map has a finer design scale, so its coastlines are rougher at the small end.
@@ -194,6 +194,8 @@ Each world has **exactly one** `surface` layer, one `relief` layer and one `cove
 2. Take the ops with `at` absent or ≤ T, sorted stably by `(at ?? -∞)`, with array order breaking ties.
 3. For each op, the op's area is **subtracted from every region** and **added to the region of its value**. Overwrite semantics: overlaps are impossible by construction.
 4. Clipper2 carries each vertex's **source op** (its `Z` value), so the engine knows which op produced each edge. That gives per-op `roughness` and `corridor` along the coastline.
+
+**Enclosure rule (PLAN D51):** after each land op, any water pocket it closes off fills in, unless water was painted there earlier. Water painted afterwards carves lakes as usual.
 
 **Classification derived from the surface layer:**
 

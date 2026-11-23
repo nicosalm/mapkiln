@@ -1,0 +1,48 @@
+import type { Ring } from '@map/scene';
+import type { Path64, Paths64 } from 'clipper2-ts';
+
+export interface WorldFrame {
+	/** Meters per stored coordinate unit (DATA_MODEL §2.1). */
+	quantumM: number;
+	seed: number;
+}
+
+export function signedArea(ring: Ring): number {
+	let twiceArea = 0;
+	const n = ring.length / 2;
+	for (let i = 0; i < n; i++) {
+		const j = (i + 1) % n;
+		twiceArea +=
+			(ring[i * 2] ?? 0) * (ring[j * 2 + 1] ?? 0) - (ring[j * 2] ?? 0) * (ring[i * 2 + 1] ?? 0);
+	}
+	return twiceArea / 2;
+}
+
+export function totalArea(rings: readonly Ring[]): number {
+	return rings.reduce((sum, ring) => sum + signedArea(ring), 0);
+}
+
+export function ringToPath(ring: Ring, quantumM: number, z: number): Path64 {
+	const path: Path64 = [];
+	for (let i = 0; i < ring.length; i += 2) {
+		path.push({
+			x: Math.round((ring[i] ?? 0) / quantumM),
+			y: Math.round((ring[i + 1] ?? 0) / quantumM),
+			z,
+		});
+	}
+	return path;
+}
+
+export function pathToRing(path: Path64, quantumM: number): Ring {
+	const ring = new Float64Array(path.length * 2);
+	path.forEach((point, i) => {
+		ring[i * 2] = point.x * quantumM;
+		ring[i * 2 + 1] = point.y * quantumM;
+	});
+	return ring;
+}
+
+export function pathsToRings(paths: Paths64, quantumM: number): Ring[] {
+	return paths.map((path) => pathToRing(path, quantumM));
+}
