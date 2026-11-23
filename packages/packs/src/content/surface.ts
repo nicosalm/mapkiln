@@ -24,10 +24,24 @@ export interface SurfaceGenerator {
 	/** Corner-cutting passes on the extracted contour. */
 	smoothingPasses: number;
 	/**
-	 * Cartographic generalization: islands and lakes smaller than this on paper are dropped,
-	 * so the map shows deliberate features rather than specks.
+	 * Cartographic generalization: features smaller than these on paper are dropped, so the
+	 * map shows deliberate features rather than specks. Lakes need more area than islets: a
+	 * tiny islet off a coast reads as natural, a tiny lake reads as a blot.
 	 */
-	minFeatureAreaMm2: number;
+	minIsletAreaMm2: number;
+	minLakeAreaMm2: number;
+	/**
+	 * The narrowest stroke the coast keeps, in field grid cells. Thinner strokes fall between
+	 * grid samples and break up, so brushes never paint thinner than this.
+	 */
+	finestStrokeOfGrid: number;
+	/**
+	 * Upper bounds that keep results local and seam-free: a stroke's corridor is capped at this
+	 * size on paper, and its roughness at `roughnessMax`. Fixed caps (rather than "largest
+	 * stroke so far") mean one new stroke never changes the coast far away.
+	 */
+	corridorMaxMm: number;
+	roughnessMax: number;
 }
 
 export const surfaceGenerator: SurfaceGenerator = {
@@ -39,7 +53,11 @@ export const surfaceGenerator: SurfaceGenerator = {
 	ladderAnchorM: 1,
 	spectralSlope: 1,
 	warpOfWavelength: 1,
-	blendOfCorridor: 2,
+	blendOfCorridor: 1,
 	smoothingPasses: 2,
-	minFeatureAreaMm2: 0.25,
+	minIsletAreaMm2: 0.25,
+	minLakeAreaMm2: 1,
+	finestStrokeOfGrid: 1.6,
+	corridorMaxMm: 6,
+	roughnessMax: 1,
 };

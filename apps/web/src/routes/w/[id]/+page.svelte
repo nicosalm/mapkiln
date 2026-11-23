@@ -1,0 +1,168 @@
+<script lang="ts">
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import { NewerSchemaError } from '@map/doc';
+	import { SITE } from '@map/shared';
+	import { onDestroy, onMount } from 'svelte';
+	import { tinykeys } from 'tinykeys';
+	import ThemeMenu from '#lib/components/theme-menu.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { Editor } from '#lib/editor/editor.svelte.js';
+	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
+	import { workerEngine } from '#lib/editor/engine-client.js';
+	import MapCanvas from '#lib/editor/map-canvas.svelte';
+	import MeasureLabel from '#lib/editor/measure-label.svelte';
+	import SaveStatus from '#lib/editor/save-status.svelte';
+	import ScaleBar from '#lib/editor/scale-bar.svelte';
+	import { SHORTCUTS } from '#lib/editor/shortcuts.js';
+	import { TOOLS } from '#lib/editor/tools.js';
+	import ZoomControls from '#lib/editor/zoom-controls.svelte';
+	import { notify } from '#lib/notify.js';
+	import { exportWorld, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	type LoadState = { status: 'loading' } | { status: 'ready'; editor: Editor } | { status: 'missing' } | { status: 'error'; message: string };
+
+	let current = $state.raw<LoadState>({ status: 'loading' });
+	let canvas = $state<MapCanvas>();
+	let spaceHeld = $state(false);
+	let world: OpenWorld | undefined;
+
+	const SPACE = ' ';
+
+	function isTyping(target: EventTarget | null): boolean {
+		return (
+			target instanceof HTMLElement &&
+			(target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+		);
+	}
+
+	function run(action: (editor: Editor) => void) {
+		return (event: KeyboardEvent) => {
+			if (isTyping(event.target) || current.status !== 'ready') return;
+			event.preventDefault();
+			action(current.editor);
+		};
+	}
+
+	async function exportCurrent() {
+		try {
+			await exportWorld(data.worldId);
+			notify.success('Backup downloaded');
+		} catch (error) {
+			notify.error('Could not export this world', {
+				description: error instanceof Error ? error.message : undefined,
+			});
+		}
+	}
+
+	onMount(() => {
+		openWorld(data.worldId)
+			.then((opened) => {
+				world = opened;
+				current = { status: 'ready', editor: new Editor(opened, workerEngine()) };
+			})
+			.catch((error: unknown) => {
+				if (error instanceof WorldNotFoundError) current = { status: 'missing' };
+				else if (error instanceof NewerSchemaError) current = { status: 'error', message: error.message };
+				else current = { status: 'error', message: 'This world could not be opened.' };
+			});
+
+		const toolKeys = Object.fromEntries(TOOLS.map((tool) => [tool.shortcut, run((editor) => (editor.tool = tool.id))]));
+		const unbind = tinykeys(window, {
+			...toolKeys,
+			[SHORTCUTS.undo]: run((editor) => editor.undo()),
+			[SHORTCUTS.redo]: run((editor) => editor.redo()),
+			[SHORTCUTS.zoomIn]: run((editor) => editor.zoomIn()),
+			[SHORTCUTS.zoomOut]: run((editor) => editor.zoomOut()),
+			[SHORTCUTS.fit]: run((editor) => editor.fitWorld()),
+			[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1)),
+			[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1)),
+			[SHORTCUTS.grid]: run((editor) => editor.cycleGrid()),
+			Escape: run((editor) => {
+				canvas?.cancelStroke();
+				editor.clearMeasurement();
+			}),
+		});
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === SPACE && !isTyping(event.target)) {
+				event.preventDefault();
+				spaceHeld = true;
+			}
+		};
+		const onKeyUp = (event: KeyboardEvent) => {
+			if (event.key === SPACE) spaceHeld = false;
+		};
+		window.addEventListener('keydown', onKeyDown);
+		window.addEventListener('keyup', onKeyUp);
+		return () => {
+			unbind();
+			window.removeEventListener('keydown', onKeyDown);
+			window.removeEventListener('keyup', onKeyUp);
+		};
+	});
+
+	onDestroy(() => {
+		if (current.status === 'ready') current.editor.destroy();
+		void world?.close();
+	});
+</script>
+
+<svelte:head>
+	<title>{current.status === 'ready' ? `${current.editor.world.summary.name} · ${SITE.name}` : SITE.name}</title>
+</svelte:head>
+
+<div class="flex h-full flex-col">
+	<header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+		<Tooltip.Root>
+			<Tooltip.Trigger>
+				{#snippet child({ props })}
+					<Button {...props} href="/" variant="ghost" size="icon" aria-label="All worlds">
+						<ArrowLeftIcon />
+					</Button>
+				{/snippet}
+			</Tooltip.Trigger>
+			<Tooltip.Content side="bottom">All worlds</Tooltip.Content>
+		</Tooltip.Root>
+		<h1 class="min-w-0 truncate text-sm font-semibold tracking-tight">
+			{current.status === 'ready' ? current.editor.world.summary.name : SITE.name}
+		</h1>
+		{#if current.status === 'ready'}
+			<SaveStatus editor={current.editor} />
+		{/if}
+		<div class="ml-auto flex items-center gap-1">
+			{#if current.status === 'ready'}
+				<Button variant="ghost" size="sm" onclick={exportCurrent}>
+					<DownloadIcon />
+					Export
+				</Button>
+			{/if}
+			<ThemeMenu />
+		</div>
+	</header>
+	<main class="relative flex-1 overflow-hidden">
+		{#if current.status === 'ready'}
+			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
+			<MeasureLabel editor={current.editor} />
+			<EditorToolbar editor={current.editor} />
+			<ScaleBar editor={current.editor} />
+			<ZoomControls editor={current.editor} />
+		{:else if current.status === 'missing'}
+			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+				<p class="font-medium">This world isn't in this browser.</p>
+				<p class="text-fg-muted max-w-sm text-sm">
+					Worlds are saved in the browser where they were made. Import a .world backup from the worlds page to open it here.
+				</p>
+				<Button href="/">Go to your worlds</Button>
+			</div>
+		{:else if current.status === 'error'}
+			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+				<p class="font-medium">{current.message}</p>
+				<Button href="/">Go to your worlds</Button>
+			</div>
+		{/if}
+	</main>
+</div>

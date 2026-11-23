@@ -1,10 +1,11 @@
 import BrushIcon from '@lucide/svelte/icons/brush';
 import EraserIcon from '@lucide/svelte/icons/eraser';
 import HandIcon from '@lucide/svelte/icons/hand';
+import RulerIcon from '@lucide/svelte/icons/ruler';
 import type { SurfaceValue } from '@map/engine';
 import type { Component } from 'svelte';
 
-export type ToolId = 'land' | 'water' | 'pan';
+export type ToolId = 'land' | 'water' | 'pan' | 'measure';
 
 export interface ToolDef {
 	id: ToolId;
@@ -13,6 +14,8 @@ export interface ToolDef {
 	shortcut: string;
 	icon: Component;
 	paints?: SurfaceValue;
+	/** Dragging measures a distance instead of painting or panning. */
+	measures?: boolean;
 }
 
 export const TOOLS: readonly ToolDef[] = [
@@ -38,6 +41,14 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Drag to move around. Hold Space for a moment.',
 		shortcut: 'h',
 		icon: HandIcon,
+	},
+	{
+		id: 'measure',
+		label: 'Measure',
+		hint: 'Drag to measure a distance. Hold Shift to keep the line straight.',
+		shortcut: 'm',
+		icon: RulerIcon,
+		measures: true,
 	},
 ];
 

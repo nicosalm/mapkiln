@@ -3,13 +3,14 @@
 	"tasks": {
 		"build": {
 			"dependsOn": ["^build"],
+			"env": ["CLOUDFLARE_ENV"],
 			"outputs": [".svelte-kit/**", "dist/**"]
 		},
 		"check": {
 			"dependsOn": ["^check"]
 		},
 		"test": {
-			"outputs": ["coverage/**"]
+			"outputs": []
 		},
 		"dev": {
 			"cache": false,

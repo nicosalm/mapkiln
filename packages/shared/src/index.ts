@@ -1,3 +1,4 @@
-export { hash2, hash3, mix32, toUnit } from './hash';
-export { type FbmOptions, fbm3, noise3 } from './noise';
+export { cosSin } from './angle';
+export { Fingerprint, hash2, toUnit } from './hash';
+export { noise3 } from './noise';
 export { SITE } from './site';

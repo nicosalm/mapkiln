@@ -11,6 +11,7 @@
 		disabledReason,
 		onclick,
 		side = 'right',
+		pressed,
 	}: {
 		label: string;
 		icon: Component;
@@ -19,6 +20,8 @@
 		disabledReason?: string;
 		onclick: () => void;
 		side?: 'right' | 'top' | 'left' | 'bottom';
+		/** For toggles: whether the setting is on (shown highlighted, announced as pressed). */
+		pressed?: boolean;
 	} = $props();
 </script>
 
@@ -27,7 +30,15 @@
 		{#snippet child({ props })}
 			<!-- The wrapper keeps the tooltip reachable when the button itself is disabled. -->
 			<span {...props} class="inline-flex">
-				<Button variant="ghost" size="icon" aria-label={label} disabled={Boolean(disabledReason)} {onclick}>
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label={label}
+					aria-pressed={pressed}
+					class={pressed ? 'bg-surface-hover' : undefined}
+					disabled={Boolean(disabledReason)}
+					{onclick}
+				>
 					<Icon />
 				</Button>
 			</span>

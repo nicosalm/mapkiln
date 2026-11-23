@@ -1,12 +1,27 @@
-import type { Derived, DeriveInput } from '@map/engine';
+import type { Derived, DeriveInput, SurfaceOp } from '@map/engine';
+import type { Ring } from '@map/scene';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
 
-export type Derive = (input: DeriveInput) => Promise<Derived>;
+/** What the editor needs from the engine; the worker implements it, tests can fake it. */
+export interface Engine {
+	derive(worldId: string, input: DeriveInput): Promise<Derived>;
+	preview(worldId: string, candidate: SurfaceOp): Promise<Ring[]>;
+	close(worldId: string): Promise<void>;
+}
 
-/** Runs the engine off the main thread so drawing never stalls. */
-export function workerDerive(): Derive {
-	const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
-	const engine = wrap<EngineApi>(worker);
-	return (input) => engine.derive(input);
+let shared: Engine | undefined;
+
+/** One engine worker for the app, shared by every open world. */
+export function workerEngine(): Engine {
+	if (!shared) {
+		const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
+		const remote = wrap<EngineApi>(worker);
+		shared = {
+			derive: (worldId, input) => remote.derive(worldId, input),
+			preview: (worldId, candidate) => remote.preview(worldId, candidate),
+			close: (worldId) => remote.close(worldId),
+		};
+	}
+	return shared;
 }

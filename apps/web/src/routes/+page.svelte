@@ -1,80 +1,213 @@
 <script lang="ts">
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import UploadIcon from '@lucide/svelte/icons/upload';
+	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onMount } from 'svelte';
-	import { tinykeys } from 'tinykeys';
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
-	import { Editor } from '#lib/editor/editor.svelte.js';
-	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
-	import { workerDerive } from '#lib/editor/engine-client.js';
-	import MapCanvas from '#lib/editor/map-canvas.svelte';
-	import ScaleBar from '#lib/editor/scale-bar.svelte';
-	import { SHORTCUTS } from '#lib/editor/shortcuts.js';
-	import { TOOLS } from '#lib/editor/tools.js';
-	import ZoomControls from '#lib/editor/zoom-controls.svelte';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { notify } from '#lib/notify.js';
+	import { requestPersistentStorage } from '#lib/worlds/storage.js';
+	import WorldCard from '#lib/worlds/world-card.svelte';
+	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
+	import { createWorld, deleteWorld, exportWorld, importWorld, renameWorld } from '#lib/worlds/worlds.js';
+	import { goto } from '$app/navigation';
 
-	const editor = new Editor(workerDerive());
-	let canvas = $state<MapCanvas>();
-	let spaceHeld = $state(false);
+	const STORAGE_NOTICE_KEY = 'mapkiln:storage-notice-shown';
 
-	const SPACE = ' ';
+	let worlds = $state.raw<WorldSummary[] | undefined>();
+	let now = $state(Date.now());
+	let renaming = $state.raw<WorldSummary>();
+	let renameValue = $state('');
+	let deleting = $state.raw<WorldSummary>();
+	let fileInput = $state<HTMLInputElement>();
 
-	function isTyping(target: EventTarget | null): boolean {
-		return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+	async function refresh() {
+		worlds = await listWorlds();
+		now = Date.now();
 	}
 
-	function run(action: () => void) {
-		return (event: KeyboardEvent) => {
-			if (isTyping(event.target)) return;
-			event.preventDefault();
-			action();
-		};
+	/** Explains once that guest worlds live only in this browser. */
+	async function protectStorage() {
+		const result = await requestPersistentStorage();
+		let shown = false;
+		try {
+			shown = localStorage.getItem(STORAGE_NOTICE_KEY) !== null;
+			localStorage.setItem(STORAGE_NOTICE_KEY, 'yes');
+		} catch {
+			shown = false;
+		}
+		if (!shown && result !== 'persisted') {
+			notify.info('Worlds are saved in this browser', {
+				description: 'Export a backup from a world’s menu to keep a copy elsewhere.',
+			});
+		}
+	}
+
+	async function create() {
+		const id = await createWorld();
+		void protectStorage();
+		await goto(`/w/${id}`);
+	}
+
+	async function onFileChosen(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		try {
+			await importWorld(file);
+			await refresh();
+			notify.success(`Imported “${file.name.replace(WORLD_FILE_EXTENSION, '')}”`);
+			void protectStorage();
+		} catch (error) {
+			notify.error('Could not import that file', {
+				description: error instanceof WorldFileError ? error.message : 'It may be damaged or not a world file.',
+			});
+		}
+	}
+
+	function closeRenameUnless(open: boolean) {
+		if (!open) renaming = undefined;
+	}
+
+	function closeDeleteUnless(open: boolean) {
+		if (!open) deleting = undefined;
+	}
+
+	function startRename(world: WorldSummary) {
+		renaming = world;
+		renameValue = world.name;
+	}
+
+	async function confirmRename(event: SubmitEvent) {
+		event.preventDefault();
+		if (!renaming) return;
+		await renameWorld(renaming.id, renameValue);
+		renaming = undefined;
+		await refresh();
+	}
+
+	async function confirmDelete() {
+		if (!deleting) return;
+		const name = deleting.name;
+		await deleteWorld(deleting.id);
+		deleting = undefined;
+		await refresh();
+		notify.success(`Deleted “${name}”`);
+	}
+
+	async function exportFromList(world: WorldSummary) {
+		try {
+			await exportWorld(world.id);
+			await refresh();
+			notify.success('Backup downloaded');
+		} catch {
+			notify.error('Could not export this world');
+		}
 	}
 
 	onMount(() => {
-		const toolKeys = Object.fromEntries(TOOLS.map((tool) => [tool.shortcut, run(() => (editor.tool = tool.id))]));
-		const unbind = tinykeys(window, {
-			...toolKeys,
-			[SHORTCUTS.undo]: run(() => editor.undo()),
-			[SHORTCUTS.redo]: run(() => editor.redo()),
-			[SHORTCUTS.zoomIn]: run(() => editor.zoomIn()),
-			[SHORTCUTS.zoomOut]: run(() => editor.zoomOut()),
-			[SHORTCUTS.fit]: run(() => editor.fitWorld()),
-			[SHORTCUTS.brushSmaller]: run(() => editor.resizeBrush(-1)),
-			[SHORTCUTS.brushLarger]: run(() => editor.resizeBrush(1)),
-			Escape: run(() => canvas?.cancelStroke()),
-		});
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === SPACE && !isTyping(event.target)) {
-				event.preventDefault();
-				spaceHeld = true;
-			}
-		};
-		const onKeyUp = (event: KeyboardEvent) => {
-			if (event.key === SPACE) spaceHeld = false;
-		};
-		window.addEventListener('keydown', onKeyDown);
-		window.addEventListener('keyup', onKeyUp);
-		return () => {
-			unbind();
-			window.removeEventListener('keydown', onKeyDown);
-			window.removeEventListener('keyup', onKeyUp);
-		};
+		void refresh();
 	});
 </script>
 
 <svelte:head>
-	<title>{SITE.name}</title>
+	<title>Your worlds · {SITE.name}</title>
 </svelte:head>
 
 <div class="flex h-full flex-col">
 	<header class="flex h-12 shrink-0 items-center justify-between border-b px-3">
-		<h1 class="text-sm font-semibold tracking-tight">{SITE.name}</h1>
+		<span class="text-sm font-semibold tracking-tight">{SITE.name}</span>
 		<ThemeMenu />
 	</header>
-	<main class="relative flex-1 overflow-hidden">
-		<MapCanvas bind:this={canvas} {editor} {spaceHeld} />
-		<EditorToolbar {editor} />
-		<ScaleBar {editor} />
-		<ZoomControls {editor} />
+
+	<main class="bg-surface-sunken flex-1 overflow-y-auto">
+		<div class="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-10">
+			<div class="flex flex-wrap items-end justify-between gap-4">
+				<div class="flex flex-col gap-1">
+					<h1 class="text-xl font-semibold tracking-tight">Your worlds</h1>
+					<p class="text-fg-muted text-sm">Saved in this browser.</p>
+				</div>
+				<div class="flex gap-2">
+					<Button variant="outline" onclick={() => fileInput?.click()}>
+						<UploadIcon />
+						Import
+					</Button>
+					<Button onclick={create}>
+						<PlusIcon />
+						New world
+					</Button>
+				</div>
+				<input
+					bind:this={fileInput}
+					type="file"
+					accept={WORLD_FILE_EXTENSION}
+					class="hidden"
+					onchange={onFileChosen}
+					aria-label="Import a world file"
+				/>
+			</div>
+
+			{#if worlds === undefined}
+				<div class="h-24" aria-busy="true"></div>
+			{:else if worlds.length === 0}
+				<div class="bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
+					<p class="font-medium">No worlds yet</p>
+					<p class="text-fg-muted max-w-sm text-sm">Start a new world and paint your first coastline, or import a .world backup.</p>
+					<Button onclick={create}>
+						<PlusIcon />
+						New world
+					</Button>
+				</div>
+			{:else}
+				<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Worlds">
+					{#each worlds as world (world.id)}
+						<li>
+							<WorldCard
+								{world}
+								{now}
+								onrename={() => startRename(world)}
+								onexport={() => exportFromList(world)}
+								ondelete={() => (deleting = world)}
+							/>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</div>
 	</main>
 </div>
+
+<Dialog.Root open={renaming !== undefined} onOpenChange={closeRenameUnless}>
+	<Dialog.Content class="sm:max-w-sm">
+		<form onsubmit={confirmRename} class="flex flex-col gap-4">
+			<Dialog.Header>
+				<Dialog.Title>Rename world</Dialog.Title>
+			</Dialog.Header>
+			<Input bind:value={renameValue} aria-label="World name" />
+			<Dialog.Footer>
+				<Button type="button" variant="ghost" onclick={() => (renaming = undefined)}>Cancel</Button>
+				<Button type="submit">Save</Button>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<AlertDialog.Root open={deleting !== undefined} onOpenChange={closeDeleteUnless}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Delete “{deleting?.name}”?</AlertDialog.Title>
+			<AlertDialog.Description>
+				This removes the world from this browser and can't be undone. Export a backup first if you might want it later.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action class="bg-destructive text-fg-on-accent hover:bg-destructive/90" onclick={confirmDelete}>Delete</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

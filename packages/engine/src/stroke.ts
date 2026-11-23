@@ -1,6 +1,6 @@
 import type { Ring } from '@map/scene';
 import { getStroke } from 'perfect-freehand';
-import { signedArea } from './geometry';
+import { distance, signedArea } from './geometry';
 
 export interface StrokeSample {
 	x: number;
@@ -33,7 +33,7 @@ export function spacedSamples(samples: readonly StrokeSample[], diameterM: numbe
 	const kept: StrokeSample[] = [];
 	for (const sample of samples) {
 		const last = kept.at(-1);
-		if (!last || Math.hypot(sample.x - last.x, sample.y - last.y) >= minSpacing) kept.push(sample);
+		if (!last || distance(sample.x - last.x, sample.y - last.y) >= minSpacing) kept.push(sample);
 	}
 	return kept;
 }
@@ -76,10 +76,11 @@ export function isClosedOutline(samples: readonly StrokeSample[], options: Brush
 	const first = samples[0];
 	const last = samples.at(-1);
 	if (!first || !last || samples.length < 3) return false;
-	const gap = Math.hypot(last.x - first.x, last.y - first.y);
+	const gap = distance(last.x - first.x, last.y - first.y);
 	const enclosed = Math.abs(signedArea(centerline(samples)));
 	return (
-		gap <= options.closeDistanceM && enclosed > MIN_ENCLOSED_BRUSH_AREAS * options.diameterM ** 2
+		gap <= options.closeDistanceM &&
+		enclosed > MIN_ENCLOSED_BRUSH_AREAS * options.diameterM * options.diameterM
 	);
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pathsToRings, totalArea } from './geometry';
-import { foldSurface } from './surface';
+import { FoldCache, foldSurface } from './surface';
 import { circle, FRAME, op } from './test-fixtures';
 
 const RADIUS = 100_000;
@@ -76,5 +76,40 @@ describe('foldSurface', () => {
 		const land = op(circle(0, 0, RADIUS));
 		const lake = op(circle(0, 0, RADIUS / 2), 'water');
 		expect(landArea([land, lake])).toBeLessThan(landArea([land]) * 0.8);
+	});
+});
+
+describe('FoldCache', () => {
+	const islands = (count: number) =>
+		Array.from({ length: count }, (_, i) =>
+			op(circle(i * RADIUS * 1.5, (i % 3) * RADIUS, RADIUS), i % 4 === 3 ? 'water' : 'land'),
+		);
+
+	it('matches a fresh fold through appends, undos and redos', () => {
+		const ops = islands(70);
+		const cache = new FoldCache();
+		const sequence = [10, 40, 39, 70, 33, 70, 69, 5, 70];
+		for (const length of sequence) {
+			const prefix = ops.slice(0, length);
+			expect(cache.fold(prefix, FRAME).land).toEqual(foldSurface(prefix, FRAME));
+		}
+	});
+
+	it('replays only new ops when strokes are appended', () => {
+		const ops = islands(40);
+		const cache = new FoldCache();
+		cache.fold(ops.slice(0, 39), FRAME);
+		const before = cache.replayed;
+		cache.fold(ops, FRAME);
+		expect(cache.replayed - before).toBe(1);
+	});
+
+	it('replays from the nearest checkpoint on undo', () => {
+		const ops = islands(70);
+		const cache = new FoldCache();
+		cache.fold(ops, FRAME);
+		const before = cache.replayed;
+		cache.fold(ops.slice(0, 69), FRAME);
+		expect(cache.replayed - before).toBeLessThanOrEqual(32);
 	});
 });

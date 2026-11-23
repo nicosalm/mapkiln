@@ -1,7 +1,7 @@
 import { surfaceGenerator } from '@map/packs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { coastline } from './coast';
+import { CoastCache, coastline } from './coast';
 import { octaveLadder } from './coast-noise';
 import { pathsToRings, totalArea } from './geometry';
 import { foldSurface, type SurfaceOp } from './surface';
@@ -66,9 +66,10 @@ describe('coastline', () => {
 		expect(areas.at(-1)).toBeGreaterThan(0);
 	});
 
-	it('drops specks smaller than the minimum feature size', () => {
+	it('drops islets and lakes smaller than their minimum sizes', () => {
 		const unitsPerMm = METERS_PER_MM / FRAME.quantumM;
-		const minArea = surfaceGenerator.minFeatureAreaMm2 * unitsPerMm * unitsPerMm;
+		const minIslet = surfaceGenerator.minIsletAreaMm2 * unitsPerMm * unitsPerMm;
+		const minLake = surfaceGenerator.minLakeAreaMm2 * unitsPerMm * unitsPerMm;
 		const ops = [op(circle(0, 0, RADIUS)), op(circle(RADIUS * 3, 0, RADIUS / 2))];
 		for (const path of coast(ops)) {
 			let twice = 0;
@@ -77,7 +78,9 @@ describe('coastline', () => {
 				const b = path[(i + 1) % path.length];
 				if (a && b) twice += a.x * b.y - b.x * a.y;
 			}
-			expect(Math.abs(twice / 2)).toBeGreaterThanOrEqual(minArea);
+			const signed = twice / 2;
+			if (signed >= 0) expect(signed).toBeGreaterThanOrEqual(minIslet);
+			else expect(-signed).toBeGreaterThanOrEqual(minLake);
 		}
 	});
 
@@ -102,5 +105,47 @@ describe('octaveLadder', () => {
 		const regional = octaveLadder(surfaceGenerator, 350, coarsest);
 		expect(regional.slice(regional.length - continental.length)).toEqual(continental);
 		expect(regional.length).toBeGreaterThan(continental.length);
+	});
+});
+
+describe('tiled coast cache', () => {
+	const WIDE_EXTENT = { minX: -8e6, minY: -4e6, maxX: 8e6, maxY: 4e6 };
+	const wide = { ...options, extent: WIDE_EXTENT };
+	const spread = (count: number) =>
+		Array.from({ length: count }, (_, i) =>
+			op(
+				circle((i % 5) * 1_200_000 - 2_400_000, Math.floor(i / 5) * 1_200_000 - 1_200_000, RADIUS),
+			),
+		);
+
+	it('gives exactly the same coast as a fresh computation', () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.integer({ min: 1, max: 15 }), { minLength: 2, maxLength: 5 }),
+				(lengths) => {
+					const ops = spread(15);
+					const cache = new CoastCache();
+					for (const length of lengths) {
+						const prefix = ops.slice(0, length);
+						const land = foldSurface(prefix, FRAME);
+						expect(coastline(land, prefix, wide, cache)).toEqual(coastline(land, prefix, wide));
+					}
+				},
+			),
+			{ numRuns: 4 },
+		);
+	});
+
+	it('recomputes only tiles near a local edit', () => {
+		const ops = spread(15);
+		const cache = new CoastCache();
+		coastline(foldSurface(ops, FRAME), ops, wide, cache);
+		const total = cache.tiles.size;
+		const computedBefore = cache.computed;
+		const nudged = [...ops, op(circle(-2_400_000 + RADIUS, -1_200_000, RADIUS / 3))];
+		coastline(foldSurface(nudged, FRAME), nudged, wide, cache);
+		const recomputed = cache.computed - computedBefore;
+		expect(recomputed).toBeGreaterThan(0);
+		expect(recomputed).toBeLessThan(total / 2);
 	});
 });

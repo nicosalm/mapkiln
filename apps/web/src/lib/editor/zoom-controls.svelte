@@ -1,10 +1,12 @@
 <script lang="ts">
+	import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
 	import MinusIcon from '@lucide/svelte/icons/minus';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { MAX_MAGNIFICATION, MIN_MAGNIFICATION } from './config';
 	import type { Editor } from './editor.svelte';
+	import { gridActionLabel } from './grid';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
@@ -16,6 +18,14 @@
 </script>
 
 <div class="bg-surface-raised absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border p-1 shadow-md">
+	<ToolButton
+		label={gridActionLabel(editor.grid)}
+		icon={Grid3x3Icon}
+		binding={SHORTCUTS.grid}
+		side="top"
+		pressed={editor.grid !== 'off'}
+		onclick={() => editor.cycleGrid()}
+	/>
 	<ToolButton
 		label="Zoom out"
 		icon={MinusIcon}

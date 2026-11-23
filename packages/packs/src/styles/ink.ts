@@ -1,5 +1,7 @@
 // Ink: professional monochrome cartography. A crisp coast over a faint water tone, with
 // engraved-style water lining that thins and spreads out to sea. Sizes are paper millimeters.
+// Softer inks are opaque pre-mixed tones (ink over water), never transparency, so overlapping
+// segments never darken.
 import type { Palette } from './palette';
 
 export interface EchoLine {
@@ -26,15 +28,15 @@ export const inkStyle: InkStyle = {
 			paper: '#fdfcfa',
 			water: '#f2f4f5',
 			ink: '#1b1c1e',
-			'ink-soft': '#1b1c1e99',
-			'ink-faint': '#1b1c1e40',
+			'ink-soft': '#717274',
+			'ink-faint': '#bcbebf',
 		},
 		dark: {
 			paper: '#202226',
 			water: '#17191c',
 			ink: '#ebe8e1',
-			'ink-soft': '#ebe8e199',
-			'ink-faint': '#ebe8e140',
+			'ink-soft': '#969592',
+			'ink-faint': '#4c4d4d',
 		},
 	},
 	coastWidthMm: 0.34,
@@ -46,5 +48,5 @@ export const inkStyle: InkStyle = {
 	],
 	echoWobbleMm: 0.06,
 	echoWobbleWavelengthMm: 8,
-	echoSimplifyMm: 0.15,
+	echoSimplifyMm: 0.3,
 };

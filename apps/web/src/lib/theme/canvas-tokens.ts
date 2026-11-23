@@ -9,6 +9,7 @@ export const CANVAS_TOKEN_NAMES = [
 	'snap-target',
 	'focus-ring',
 	'danger',
+	'grid',
 ] as const;
 
 export type CanvasTokenName = (typeof CANVAS_TOKEN_NAMES)[number];

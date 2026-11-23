@@ -10,7 +10,7 @@ export type ColorRole = 'paper' | 'water' | 'ink' | 'ink-soft' | 'ink-faint';
 export type ColorScheme = 'light' | 'dark';
 
 /** Draw order, back to front. */
-export const SCENE_LAYERS = ['water', 'land', 'coast', 'overlay'] as const;
+const SCENE_LAYERS = ['water', 'land', 'coast', 'overlay'] as const;
 export type SceneLayer = (typeof SCENE_LAYERS)[number];
 
 export interface StrokeStyle {
@@ -47,7 +47,7 @@ export interface Scene {
 	items: SceneItem[];
 }
 
-export function layerIndex(layer: SceneLayer): number {
+function layerIndex(layer: SceneLayer): number {
 	return SCENE_LAYERS.indexOf(layer);
 }
 

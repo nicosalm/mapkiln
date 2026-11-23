@@ -33,9 +33,31 @@ export const BRUSH_MAX_PX = 160;
 export const BRUSH_DEFAULT_PX = 36;
 export const BRUSH_STEP = 1.2;
 
-/** On-screen tolerance of a stroke: it sets the corridor the coastline may wander within. */
-export const CORRIDOR_PX = 24;
+/**
+ * A stroke's precision follows the brush: the coastline may wander this fraction of the brush
+ * width from the painted edge, so a fine brush paints fine, faithful detail.
+ */
+export const CORRIDOR_OF_BRUSH = 0.3;
+/** Broad brushes block out land; their coasts wander at most this far on screen. */
+export const CORRIDOR_MAX_PX = 24;
 /** A stroke ending this close to its start is a drawn outline and gets filled. */
 export const CLOSE_OUTLINE_PX = 28;
 export const MOUSE_PRESSURE = 0.5;
 export const DEFAULT_ROUGHNESS = 1;
+
+/** The engine saves the paint fold this long after the last edit, so typing bursts write once. */
+export const FOLD_SAVE_DELAY_MS = 2_000;
+
+/**
+ * Grid lines fade in once a level is this far apart on screen, and are at full strength from
+ * `GRID_FULL_PX`. The scale bar spans the finest full-strength level. Dots start later than
+ * lines: a dense field of dots reads as noise sooner than faint lines do.
+ */
+export const GRID_FADE_START_PX = 10;
+export const GRID_DOT_FADE_START_PX = 16;
+export const GRID_FULL_PX = 40;
+export const GRID_LINE_WIDTH_PX = 1;
+export const GRID_DOT_RADIUS_PX = 1.25;
+/** Lines cover far more pixels than dots, so they are drawn fainter to stay behind the map. */
+export const GRID_LINE_ALPHA = 0.3;
+export const GRID_DOT_ALPHA = 0.6;

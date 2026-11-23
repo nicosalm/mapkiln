@@ -3,11 +3,14 @@
 	"private": true,
 	"type": "module",
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./fixtures": "./src/fixtures.ts"
 	},
 	"scripts": {
-		"check": "tsc --noEmit",
-		"test": "vitest run --passWithNoTests"
+		"check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+		"test": "vitest run --passWithNoTests",
+		"perf": "PERF=1 vitest run src/heavy.perf.test.ts",
+		"test:browsers": "vitest run --config vitest.browsers.config.ts"
 	},
 	"dependencies": {
 		"@map/shared": "workspace:*",
@@ -19,6 +22,9 @@
 	"devDependencies": {
 		"fast-check": "catalog:",
 		"typescript": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"@types/node": "catalog:",
+		"@vitest/browser-playwright": "^5.1.1",
+		"playwright": "^1.65.1"
 	}
 }

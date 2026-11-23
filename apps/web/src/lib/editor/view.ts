@@ -48,6 +48,14 @@ export function screenToWorld(
 	};
 }
 
+export function worldToScreen(world: Point, view: View, bounds: Bounds, viewport: Viewport): Point {
+	const ppm = pixelsPerMeter(view, bounds, viewport);
+	return {
+		x: viewport.widthPx / 2 + (world.x - view.centerX) * ppm,
+		y: viewport.heightPx / 2 + (world.y - view.centerY) * ppm,
+	};
+}
+
 export function clampMagnification(magnification: number): number {
 	return Math.min(MAX_MAGNIFICATION, Math.max(MIN_MAGNIFICATION, magnification));
 }

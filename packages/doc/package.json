@@ -1,0 +1,25 @@
+{
+	"name": "@map/doc",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@map/engine": "workspace:*",
+		"@map/scene": "workspace:*",
+		"lib0": "^0.2.120",
+		"yjs": "^13.6.33",
+		"zod": "^4.6.7",
+		"fflate": "^0.8.3"
+	},
+	"devDependencies": {
+		"fast-check": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

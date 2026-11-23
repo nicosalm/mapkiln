@@ -110,30 +110,3 @@ export function noise3(x: number, y: number, z: number, seed: number): number {
 	);
 	return lerp(lerp(x00, x10, v), lerp(x01, x11, v), w);
 }
-
-export interface FbmOptions {
-	octaves: number;
-	lacunarity: number;
-	gain: number;
-}
-
-/** Fractal sum of noise octaves, normalized to roughly [-1, 1]. */
-export function fbm3(
-	x: number,
-	y: number,
-	z: number,
-	seed: number,
-	{ octaves, lacunarity, gain }: FbmOptions,
-): number {
-	let sum = 0;
-	let norm = 0;
-	let amplitude = 1;
-	let frequency = 1;
-	for (let octave = 0; octave < octaves; octave++) {
-		sum += amplitude * noise3(x * frequency, y * frequency, z * frequency, seed + octave);
-		norm += amplitude;
-		amplitude *= gain;
-		frequency *= lacunarity;
-	}
-	return norm === 0 ? 0 : sum / norm;
-}

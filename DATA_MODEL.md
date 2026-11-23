@@ -173,7 +173,7 @@ PaintOp {
   id: Id;
   geom: EncodedPolygon;
   value: PaintValue | null;           // null = clear (back to the layer default)
-  corridor: number;                   // stroke precision (coordinate units), from magnification at draw time
+  corridor: number;                   // stroke precision (coordinate units): a fraction of the brush width at draw time, capped on screen
   roughness?: number;                 // 0 = exactly as drawn (harbor walls, canals), 1 = default, >1 = wilder
   at?: WorldTime;
   by: UserId; editedAt: number;

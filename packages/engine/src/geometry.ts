@@ -7,6 +7,14 @@ export interface WorldFrame {
 	seed: number;
 }
 
+/**
+ * Euclidean length. `Math.hypot` may round differently between JavaScript engines, while
+ * `Math.sqrt` is correctly rounded everywhere, so derived output stays identical across browsers.
+ */
+export function distance(dx: number, dy: number): number {
+	return Math.sqrt(dx * dx + dy * dy);
+}
+
 export function signedArea(ring: Ring): number {
 	let twiceArea = 0;
 	const n = ring.length / 2;

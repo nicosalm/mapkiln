@@ -2,6 +2,7 @@ node_modules
 .turbo
 .wrangler
 .svelte-kit
+worker-configuration.d.ts
 .output
 build
 dist

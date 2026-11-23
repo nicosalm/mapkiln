@@ -21,10 +21,39 @@ export function hash2(x: number, y: number, seed: number): number {
 	return mix32(seed ^ mix32(x ^ mix32(y)));
 }
 
-export function hash3(x: number, y: number, z: number, seed: number): number {
-	return mix32(seed ^ mix32(x ^ mix32(y ^ mix32(z))));
-}
-
 export function toUnit(hash: number): number {
 	return (hash >>> 0) / UINT32_RANGE;
+}
+
+const FNV_OFFSET_A = 0x811c9dc5;
+const FNV_OFFSET_B = 0x9747b28c;
+const FNV_PRIME = 0x01000193;
+
+/** Order-sensitive 64-bit fingerprint (two 32-bit FNV-1a streams) of integers and bytes. */
+export class Fingerprint {
+	private a = FNV_OFFSET_A;
+	private b = FNV_OFFSET_B;
+
+	add(value: number): this {
+		const v = value | 0;
+		this.a = Math.imul(this.a ^ v, FNV_PRIME);
+		this.b = Math.imul(this.b ^ mix32(v), FNV_PRIME);
+		return this;
+	}
+
+	addBytes(bytes: Uint8Array): this {
+		this.add(bytes.length);
+		for (const byte of bytes) this.add(byte);
+		return this;
+	}
+
+	addString(text: string): this {
+		this.add(text.length);
+		for (let i = 0; i < text.length; i++) this.add(text.charCodeAt(i));
+		return this;
+	}
+
+	digest(): string {
+		return `${(this.a >>> 0).toString(16)}:${(this.b >>> 0).toString(16)}`;
+	}
 }

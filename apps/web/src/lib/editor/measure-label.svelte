@@ -1,0 +1,35 @@
+<script lang="ts">
+	import type { Editor } from './editor.svelte';
+	import { measuredMeters } from './measure';
+	import { formatDistance } from './scale';
+	import { worldToScreen } from './view';
+
+	let { editor }: { editor: Editor } = $props();
+
+	/** The label sits just past the end of the line, kept inside the canvas. */
+	const OFFSET_PX = 12;
+	const EDGE_MARGIN_PX = 72;
+
+	const measurement = $derived(editor.tool === 'measure' ? editor.measurement : undefined);
+	const distance = $derived(measurement && formatDistance(measuredMeters(measurement)));
+	const position = $derived.by(() => {
+		if (!measurement) return undefined;
+		const end = worldToScreen(measurement.to, editor.view, editor.bounds, editor.viewport);
+		return {
+			x: Math.min(editor.viewport.widthPx - EDGE_MARGIN_PX, Math.max(0, end.x + OFFSET_PX)),
+			y: Math.min(editor.viewport.heightPx - EDGE_MARGIN_PX, Math.max(0, end.y + OFFSET_PX)),
+		};
+	});
+</script>
+
+{#if measurement && position && distance}
+	<div
+		class="bg-surface-raised/90 text-fg pointer-events-none absolute rounded-md border px-2 py-1 text-xs tabular-nums shadow-sm"
+		style:left="{position.x}px"
+		style:top="{position.y}px"
+		aria-hidden="true"
+	>
+		{distance}
+	</div>
+{/if}
+<p class="sr-only" aria-live="polite">{measurement && !editor.measuring ? `Measured ${distance}` : ''}</p>

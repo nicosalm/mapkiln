@@ -8,6 +8,7 @@ export const SHORTCUTS = {
 	fit: '$mod+0',
 	brushSmaller: '[',
 	brushLarger: ']',
+	grid: "$mod+'",
 } as const;
 
 export type ShortcutAction = keyof typeof SHORTCUTS;

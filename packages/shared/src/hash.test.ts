@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { hash2, hash3, mix32, toUnit } from './hash';
+import { Fingerprint, hash2, mix32, toUnit } from './hash';
 
 const int32 = fc.integer({ min: -(2 ** 31), max: 2 ** 31 - 1 });
 const BUCKETS = 16;
@@ -10,8 +10,7 @@ const MAX_BUCKET_DEVIATION = 0.05;
 describe('hash', () => {
 	it('is deterministic', () => {
 		fc.assert(
-			fc.property(int32, int32, int32, int32, (x, y, z, seed) => {
-				expect(hash3(x, y, z, seed)).toBe(hash3(x, y, z, seed));
+			fc.property(int32, int32, int32, (x, y, seed) => {
 				expect(hash2(x, y, seed)).toBe(hash2(x, y, seed));
 			}),
 		);
@@ -51,5 +50,19 @@ describe('hash', () => {
 		for (const count of counts) {
 			expect(Math.abs(count - expected) / expected).toBeLessThan(MAX_BUCKET_DEVIATION);
 		}
+	});
+});
+
+describe('Fingerprint', () => {
+	it('is deterministic and order-sensitive', () => {
+		const ab = new Fingerprint().add(1).add(2).digest();
+		expect(new Fingerprint().add(1).add(2).digest()).toBe(ab);
+		expect(new Fingerprint().add(2).add(1).digest()).not.toBe(ab);
+	});
+
+	it('distinguishes byte runs of different lengths', () => {
+		const one = new Fingerprint().addBytes(new Uint8Array([0])).digest();
+		const two = new Fingerprint().addBytes(new Uint8Array([0, 0])).digest();
+		expect(one).not.toBe(two);
 	});
 });

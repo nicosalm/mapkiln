@@ -7,7 +7,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { BRUSH_MAX_PX, BRUSH_MIN_PX } from './config';
+	import { BRUSH_MIN_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
@@ -58,15 +58,19 @@
 			label="Larger brush"
 			icon={PlusIcon}
 			binding={SHORTCUTS.brushLarger}
-			disabledReason={editor.brushPx >= BRUSH_MAX_PX ? 'Largest brush size' : undefined}
+			disabledReason={editor.canGrowBrush ? undefined : 'Largest brush size'}
 			onclick={() => editor.resizeBrush(1)}
 		/>
-		<span class="text-fg-muted text-xs tabular-nums"><span class="sr-only">Brush size </span>{editor.brushPx}px</span>
+		<span class="text-fg-muted text-xs tabular-nums"><span class="sr-only">Brush size </span>{editor.brush.paintPx}px</span>
 		<ToolButton
 			label="Smaller brush"
 			icon={MinusIcon}
 			binding={SHORTCUTS.brushSmaller}
-			disabledReason={editor.brushPx <= BRUSH_MIN_PX ? 'Smallest brush size' : undefined}
+			disabledReason={editor.canShrinkBrush
+				? undefined
+				: editor.brush.paintPx > BRUSH_MIN_PX
+					? 'Finest detail the map holds at this zoom. Zoom out to paint with a smaller brush.'
+					: 'Smallest brush size'}
 			onclick={() => editor.resizeBrush(-1)}
 		/>
 	{/if}
