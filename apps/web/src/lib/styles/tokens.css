@@ -1,0 +1,82 @@
+/*
+ * Two tiers: primitives (raw scales) and semantic roles that reference them.
+ * Components use semantic roles only. Themes redefine semantic roles only.
+ * Map colors are not here: they come from the active style pack.
+ */
+
+:root {
+	--neutral-0: oklch(1 0 0);
+	--neutral-50: oklch(0.985 0.002 250);
+	--neutral-100: oklch(0.967 0.003 250);
+	--neutral-150: oklch(0.945 0.004 250);
+	--neutral-200: oklch(0.92 0.005 250);
+	--neutral-300: oklch(0.87 0.007 250);
+	--neutral-400: oklch(0.71 0.01 250);
+	--neutral-500: oklch(0.55 0.012 250);
+	--neutral-600: oklch(0.44 0.012 250);
+	--neutral-700: oklch(0.37 0.012 250);
+	--neutral-800: oklch(0.27 0.01 250);
+	--neutral-850: oklch(0.23 0.009 250);
+	--neutral-900: oklch(0.2 0.008 250);
+	--neutral-950: oklch(0.15 0.006 250);
+
+	--blue-400: oklch(0.72 0.11 248);
+	--blue-500: oklch(0.6 0.14 250);
+	--blue-600: oklch(0.5 0.14 252);
+	--teal-400: oklch(0.78 0.11 185);
+	--teal-500: oklch(0.66 0.12 188);
+	--red-400: oklch(0.7 0.17 22);
+	--red-500: oklch(0.6 0.2 25);
+
+	--radius-base: 0.5rem;
+	--font-family-ui:
+		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--duration-fast: 120ms;
+	--duration-base: 200ms;
+	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+	--surface: var(--neutral-0);
+	--surface-sunken: var(--neutral-100);
+	--surface-raised: var(--neutral-0);
+	--surface-hover: var(--neutral-150);
+	--overlay: var(--neutral-0);
+	--fg: var(--neutral-900);
+	--fg-muted: var(--neutral-500);
+	--fg-on-accent: var(--neutral-0);
+	--border: var(--neutral-200);
+	--border-strong: var(--neutral-300);
+	--input: var(--neutral-200);
+	--accent: var(--blue-600);
+	--focus-ring: var(--blue-500);
+	--danger: var(--red-500);
+	--selection: var(--blue-500);
+	--snap-target: var(--teal-500);
+}
+
+.dark {
+	--surface: var(--neutral-950);
+	--surface-sunken: var(--neutral-900);
+	--surface-raised: var(--neutral-900);
+	--surface-hover: var(--neutral-850);
+	--overlay: var(--neutral-850);
+	--fg: var(--neutral-50);
+	--fg-muted: var(--neutral-400);
+	--fg-on-accent: var(--neutral-950);
+	--border: var(--neutral-800);
+	--border-strong: var(--neutral-700);
+	--input: var(--neutral-800);
+	--accent: var(--blue-400);
+	--focus-ring: var(--blue-400);
+	--danger: var(--red-400);
+	--selection: var(--blue-400);
+	--snap-target: var(--teal-400);
+	color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--duration-fast: 0ms;
+		--duration-base: 0ms;
+	}
+}

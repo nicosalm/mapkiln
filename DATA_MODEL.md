@@ -1,0 +1,636 @@
+# DATA MODEL
+
+Companion to [PLAN.md](PLAN.md). This document defines what is stored, where it lives, and why. Decisions are numbered in **PLAN §4** (D1–D24) and referenced here. Deferred work is tracked in [DEFERRED.md](DEFERRED.md).
+
+The TypeScript-style types below become **Zod schemas** in `packages/doc`, which is the single source of truth for validation.
+
+---
+
+## 1. Where data lives
+
+```
+┌──────────── Supabase Postgres (RLS) ────────────┐
+│ profiles, worlds, world_members, world_invites, │
+│ map_views_index (mirror), world_snapshots       │
+│ Owns WORLD METADATA: name, description,         │
+│ visibility, thumbnail key, membership.          │
+└─────────────────────────────────────────────────┘
+┌──────── Cloudflare Durable Object "world:<id>" ─┐
+│ The live Yjs WorldDoc (authoritative CONTENT)   │
+│ SQLite: Yjs update log, periodically merged     │
+│ Presence (cursors, tool, selection), not saved  │
+│ Role enforcement, schema migrations             │
+└─────────────────────────────────────────────────┘
+┌──────── Cloudflare R2 (the only blob store) ────┐
+│ thumbnails/, snapshots/, exports/               │
+└─────────────────────────────────────────────────┘
+┌──────── Browser ────────────────────────────────┐
+│ IndexedDB: Yjs doc per world (y-indexeddb),     │
+│   guest world list, derived-result cache        │
+└─────────────────────────────────────────────────┘
+```
+
+**Rules**
+
+- **One source of truth per fact.** Postgres owns world-level metadata (name, description, visibility, membership). The Yjs document owns content (geometry, entities, views, styles). The only copy is `map_views_index` (view names for the project selector), pushed by the DO, batched every ~30 s.
+- **One Yjs document per world.** Records reference each other **only by string ID**, never nested Y types, so a world can be split into several documents later (DEFERRED).
+- **Derived output is never stored on the server.** Clients may cache it locally.
+
+---
+
+## 2. Coordinates, scale, time
+
+### 2.1 World coordinates (D16)
+
+- **Quantized int32s**, in a unit fixed per world at creation (`surface.quantum`, meters per unit):
+
+  | Preset      | quantum | Range (±) | Typical world                                 |
+  | ----------- | ------- | --------- | --------------------------------------------- |
+  | Regional    | 1 m     | 2,147 km  | A country, an island chain, a campaign region |
+  | Continental | 10 m    | 21,474 km | Continents up to Earth-sized worlds           |
+- Integers make geometry deterministic and match **Clipper2**'s integer internals. The engine computes in float64 meters.
+- **Centered origin** (D29): (0,0) is the world's center, so growing the world in any direction changes only `surface.width/height`, never stored geometry.
+- Rendering subtracts the view or tile origin before handing coordinates to the GPU (D28). float32 is never asked to hold continental-scale absolute positions.
+- Generators and noise are parameterized in **meters** (world things) or **millimeters on paper** (drawn things, §2.3), never in coordinate units.
+
+### 2.2 Surface (D1: flat now, sphere left open)
+
+```ts
+type Surface = { kind: 'flat'; width: number; height: number; quantum: number }; // width/height in coordinate units
+// future: | { kind: 'sphere'; radius: number }
+```
+
+- The engine only reaches geometry through a `SurfaceOps` interface (distance, noise sample point, wrap, projection).
+- Noise is always sampled in **3D** ((x, y, 0) now; a point on the sphere later).
+- Recommended proportion **2:1**, so a world can later become a globe via an equirectangular projection.
+
+### 2.3 Map scale: world units vs paper units (D5)
+
+Two kinds of size exist, and the model keeps them apart:
+
+- **World sizes** (meters): coastline shape, river courses, a forest's extent, how wide a corridor is.
+- **Paper sizes** (millimeters at the view's design scale): echo-line spacing, glyph size, stipple dot size, line weights, label point sizes. These come from the **style pack**.
+
+Every map view has a **design scale**, derived from its extent and paper size (`MapView.paper`, §4.9). Zooming in the editor **magnifies** that composition, like looking at a print through a loupe. To get _more detail_, the user creates a **detail map** (a new view at a finer scale) in one click. Consequences:
+
+- Level of detail is predictable: it is a property of the map, not of the zoom level.
+- Noise octaves go down to about 0.2 mm on paper at the design scale. A detail map has a finer design scale, so its coastlines are rougher at the small end.
+- Scatter is **hierarchical** (the peaks at a coarse scale are a subset of those at a finer scale), so a detail map is clearly the same mountains, with more of them.
+
+### 2.4 World time (D4)
+
+```ts
+type WorldTime = number; // world years; fractions allowed
+type Span = { from?: WorldTime; to?: WorldTime }; // absent = always
+type TimeVarying<T> = T | { base: T; keys: { at: WorldTime; value: T }[] };
+```
+Where time appears:
+
+- **Paint and elevation ops** carry an optional `at`: "from year T onward, this area is X". This covers shifting borders, a forest cleared, a lake drained.
+- **Features and entities** carry an optional `span`: they exist from/to. A road rerouted in year 500 is **two features** with spans, not time-varying geometry.
+- **Entity names and custom field values** are `TimeVarying`. Constantinople becomes Istanbul.
+
+Rules:
+
+- Calendars are display configuration (`meta.calendar`).
+- **Edit order** (Yjs: merging, undo) and **world time** (story chronology) are never mixed.
+- R1 has no time UI. Every edit is timeless (`at`/`span` absent).
+
+---
+
+## 3. Geometry encoding
+
+All geometry is a compact binary blob (`Uint8Array`) inside Yjs:
+
+```
+[u8 formatVersion][u8 kind: point|path|polygon|multipolygon]
+[varint ringCount] per ring: [varint pointCount] [zigzag-varint x0,y0] [zigzag-varint dx,dy]...
+```
+
+- A typical hand-drawn stroke (~200 points) is 0.5–1 KB.
+- `formatVersion` allows later changes, including sphere coordinates.
+- Stored geometry is **user intent after stroke cleanup** (perfect-freehand → simplify → smooth), never noised or routed output.
+
+---
+
+## 4. The World document (Yjs)
+
+```
+WorldDoc (Y.Doc)
+├─ meta        Y.Map                    WorldMeta
+├─ paint       Y.Map<Id, PaintLayer>    every AREA concept: land/water, relief, cover, political
+├─ features    Y.Map<Id, Feature>       lines, points, zones, free text
+├─ entities    Y.Map<Id, Entity>        named things and their data
+├─ elevation   Y.Map                    ElevationLog
+├─ patches     Y.Map<Id, Patch>         small tweaks to generated items
+├─ views       Y.Map<Id, MapView>       maps
+├─ eras        Y.Map<Id, Era>           named time spans (UI deferred)
+└─ fieldDefs   Y.Map<Id, FieldDef>      custom entity fields (UI deferred)
+```
+
+- Each record is a **nested Y.Map**, so concurrent edits to _different fields_ of a record merge. Geometry blobs are single values (last write wins). Op logs are `Y.Array`s.
+- IDs: `nanoid(12)` with a type prefix (`pl_`, `f_`, `e_`, `v_`, `op_`...). World IDs are UUIDs, generated by the client so guest worlds keep their ID when claimed.
+- **All writes go through typed commands** (`doc/commands`, D25): `PaintStroke`, `DrawLine`, `MoveVia`, `NameRegion`, `SetLabelPlacement`, ... Each validates its input, applies one Yjs transaction tagged with the user's origin (per-user undo, D32), and is the single entry point for UI tools, shortcuts, the command palette, tests and future automation.
+- **Reads are tolerant**: each record is parsed with Zod on its own. An invalid record (from a buggy or malicious client) is **quarantined**: skipped by the engine, listed in a diagnostics panel and reported to Sentry. It never crashes the editor.
+
+**The two geometry models.** Everything is one of these:
+
+1. **Paint layers** for anything that _covers area_: land vs water, mountains, forests, countries. Painting overwrites, so no overlaps or gaps are possible, and strokes from several people merge.
+2. **Features** for anything that is a _line or a point_, plus free-form **zones** (areas that may overlap anything).
+
+### 4.1 WorldMeta
+
+```ts
+WorldMeta {
+  schemaVersion: number;      // migrations run in the DO
+  engineVersion: number;      // MAJOR engine version this world renders with (§8)
+  seed: number;
+  surface: Surface;
+  surfaceDefault: 'water' | 'land';  // background: an ocean world, or an inland regional map
+  calendar?: CalendarConfig;  // display only
+  units: 'km' | 'mi';         // display only
+  packs: PackRef[];           // content packs, e.g. ['builtin:fantasy']
+  defaultStyle: StyleRef;
+}
+```
+The world **name is not here**. It lives in Postgres (or in the guest world list in IndexedDB).
+
+### 4.2 PaintLayer: every area concept
+
+```ts
+PaintLayer {
+  id: Id;
+  role: 'surface' | 'relief' | 'cover' | 'political';
+  name: string;                       // "Land & water", "Relief", "Vegetation", "Kingdoms", "Provinces"
+  parentLayerId?: Id;                 // political nesting: provinces inside kingdoms
+  clipTo: 'none' | 'land' | 'land-minus-water';
+  snapToNatural?: { enabled: boolean; toleranceM: number };   // political borders follow rivers/ridges
+  ops: Y.Array<PaintOp>;
+  base: EncodedPartition | null;      // reserved for server-side compaction (DEFERRED); null in R1
+}
+
+PaintOp {
+  id: Id;
+  geom: EncodedPolygon;
+  value: PaintValue | null;           // null = clear (back to the layer default)
+  corridor: number;                   // stroke precision (coordinate units), from magnification at draw time
+  roughness?: number;                 // 0 = exactly as drawn (harbor walls, canals), 1 = default, >1 = wilder
+  at?: WorldTime;
+  by: UserId; editedAt: number;
+}
+
+type PaintValue =
+  | { surface: 'land' | 'water' }                 // role 'surface'
+  | { relief: ClassId }                           // role 'relief': mountains, hills, plateau, dunes... (pack)
+  | { cover: ClassId }                            // role 'cover': forest, desert, swamp, farmland, urban... (pack)
+  | { entityId: Id };                             // role 'political': the polity/region entity
+```
+
+Each world has **exactly one** `surface` layer, one `relief` layer and one `cover` layer, plus any number of `political` layers (one per level: empires, kingdoms, provinces).
+
+**Evaluating a layer at world time T:**
+
+1. Start from the layer default (or `base` once compaction exists).
+2. Take the ops with `at` absent or ≤ T, sorted stably by `(at ?? -∞)`, with array order breaking ties.
+3. For each op, the op's area is **subtracted from every region** and **added to the region of its value**. Overwrite semantics: overlaps are impossible by construction.
+4. Clipper2 carries each vertex's **source op** (its `Z` value), so the engine knows which op produced each edge. That gives per-op `roughness` and `corridor` along the coastline.
+
+**Classification derived from the surface layer:**
+
+- Water connected to the map edge (or everywhere, if `surfaceDefault` is water) is **sea**.
+- Enclosed water is **lake**.
+- Each connected land region is a **landmass**.
+- None of this is stored, so a lake that the user connects to the sea becomes a bay automatically.
+
+**Tool mapping** (no extra concepts for users to learn):
+
+- Land brush = paint `{surface:'land'}`. Eraser on land = paint `{surface:'water'}`.
+- Forest brush = paint `{cover:'forest'}`. Eraser = paint `null`.
+- Border tool: a line plus a chosen side becomes a political paint op.
+
+**Performance (R1):** the client folds the ops and **caches the result** (memoized per op prefix in IndexedDB). A newly appended op is applied to the cached state. A concurrent insert recomputes from the nearest cached prefix. No document compaction is needed until worlds get large (DEFERRED, with trigger).
+
+### 4.3 Features: lines, points, zones, text
+
+```ts
+FeatureBase {
+  id: Id;
+  kind: FeatureKind;
+  class: ClassId;             // from the content pack: 'river', 'stream', 'highway', 'trail', 'rail', 'city', ...
+  entityId?: Id;
+  seed: number;
+  span?: Span;
+  viewScope?: Id[];           // absent = whole world; else local detail shown only in these views
+  snap: boolean;              // default true; false = "exactly what I drew"
+  mode: 'auto' | 'detached';
+  detached?: EncodedGeometry; // baked output while detached; intent is kept for re-attach
+  props: Y.Map<string, unknown>;
+}
+
+type FeatureKind =
+  | 'watercourse' | 'route' | 'barrier' | 'utility' | 'ridge' | 'annotation-line'   // lines
+  | 'settlement' | 'site' | 'symbol'                                                  // points
+  | 'zone'                                                                            // overlapping area
+  | 'text';                                                                           // free label
+```
+
+**Lines**
+
+```ts
+LineFeature extends FeatureBase {
+  path: StrokeIntent;         // last write wins
+  start?: Anchor;
+  end?: Anchor;
+}
+StrokeIntent {
+  points: EncodedPath;        // the rough stroke: defines the corridor
+  corridor: number;           // allowed deviation (coordinate units)
+  vias?: EncodedPath;         // points the route must pass through (added by dragging a bend)
+}
+```
+
+- `watercourse`: directional (source → mouth). Width and flow are derived from upstream length and tributaries.
+- `route`: the pack class sets the **routing profile**. Rail: gentle grades, wide curves. Trail: steep grades OK. Highway: straight runs, cuts and bridges. Old road: follows valleys and passes.
+- `ridge`: an optional mountain spine. It shapes relief scatter and the heightfield, and is drawn only by styles that want it.
+- `annotation-line`: front lines, phase lines, march routes. Not routed.
+
+**Points**
+
+```ts
+PointFeature extends FeatureBase {
+  pos: EncodedPoint;          // preferred position
+  anchor?: Anchor;            // on a river / coast / road
+  icon?: AssetRef;            // or symbol: 'milstd2525:<SIDC>' for military symbols
+}
+```
+
+**Zones** (areas of operation, trade regions, wild lands; may overlap anything)
+
+```ts
+ZoneFeature extends FeatureBase {
+  ops: Y.Array<PaintOp>;      // same machinery as paint layers, with a binary value: {in:true} | null
+}
+```
+
+**Text:** free-floating labels not tied to an entity ("Here be dragons").
+
+### 4.4 Entity: the named thing
+
+```ts
+Entity {
+  id: Id;
+  type: EntityType;           // 'landmass'|'water-body'|'watercourse'|'relief'|'cover-area'|'polity'
+                              // |'settlement'|'route'|'site'|'unit'|'custom'
+  subtype?: ClassId;          // pack-defined: 'continent', 'kingdom', 'bay', 'airbase', ...
+  name: TimeVarying<string>;
+  description?: string;
+  tags: string[];
+  parentId?: Id;              // province → kingdom; city → polity
+  span?: Span;
+  importance: 1|2|3|4|5;      // label size and which maps show it
+  color?: string;             // polities, zones
+  locator: Locator;           // where its geometry comes from
+  fields: Y.Map<FieldId, TimeVarying<FieldValue>>;
+  label?: LabelSettings;
+}
+
+type Locator =
+  | { kind: 'region'; layerId: Id; seed: EncodedPoint; reachM?: number }
+      // the connected region of that layer containing `seed`:
+      // landmass, lake, sea, mountain range, forest.
+      // `reachM` limits open water to a local extent (bays, straits, named seas).
+  | { kind: 'territory' }      // political: whatever is painted with this entity's ID
+  | { kind: 'features' };      // geometry = the features that point at this entity (rivers, roads, towns)
+```
+
+- **Naming is pointing.** To name a forest, the user clicks it and types. That creates an entity with a seed inside it. Merging, splitting and erasing never break identity. The name follows the region that contains its seed.
+- If the seed's region disappears, the seed re-resolves to the nearest matching region within a tolerance. If none is found, the entity is listed as **unplaced**, and nothing is silently lost.
+- If two named seeds end up in one merged region, both names stay, each label placed near its seed. A named sea inside a larger ocean works this way.
+- **Entities are created lazily.** Unnamed things need none.
+
+### 4.5 Anchor: snapping stored as a relationship
+
+```ts
+type Anchor =
+	| { to: 'feature'; featureId: Id; hintT?: number; side?: 'left' | 'right' }
+	| { to: 'coast' }
+	| { to: 'free' };
+```
+
+- Anchors are **re-resolved every evaluation**: the nearest point on the target to the anchoring stroke's endpoint. `hintT` only breaks ties, so a tributary stays joined wherever the main river is re-routed.
+- If the target is deleted, the anchor falls back to `free` at the last resolved position.
+
+| Snap                         | Stored as                                                       |
+| ---------------------------- | --------------------------------------------------------------- |
+| River mouth → sea            | `end: { to: 'coast' }`                                          |
+| River → lake or river        | `end: { to: 'feature', ... }`, or `{ to: 'coast' }` of the lake |
+| Road ↔ town                  | `start/end: { to: 'feature', featureId }`                       |
+| Town on river / coast / road | `anchor`                                                        |
+| Bridge                       | Derived (road × watercourse crossing)                           |
+| Border along river or ridge  | Derived (`snapToNatural`, §6 step 6)                            |
+
+### 4.6 Patch: small tweaks to generated items
+
+```ts
+Patch {
+  id: Id;
+  target: DerivedRef;        // "pl_relief/peak/L3:1203:442", "pl_cover/tree/L5:88:19", "f_x/cell/12"
+  action: 'remove' | 'offset' | 'scale' | 'set';
+  value?: unknown;
+  by: UserId; editedAt: number;
+}
+```
+
+- Generated items have **stable IDs**: scatter is cell-hashed and hierarchical, keyed by `(level, cell)` in world space. Never use order-dependent sampling (e.g. Bridson Poisson-disk).
+- A patch whose target no longer exists does nothing and is kept. It reapplies if the target returns, which happens often with undo. Patches are deleted with their feature or layer.
+- **Dragging a river or road bend is not a patch.** It adds a `via`.
+- **Detach** bakes a line feature's current output into `detached` for free editing. **Re-attach** discards it.
+
+### 4.7 Labels
+
+Labels are **derived from entity names**. Storage holds only settings and overrides:
+
+```ts
+LabelSettings {
+  hidden?: boolean;
+  role?: LabelRole;          // overrides the role inferred from entity type
+  sizeScale?: number;
+  letterSpacing?: number;
+  placement: 'auto' | { manual: { pos: EncodedPoint; rotation?: number; curve?: EncodedPath } };
+  perView?: Record<Id, Partial<LabelSettings>>;
+}
+```
+
+- Sizes are in **points on paper**, from the style pack.
+- Placement is **spatially local** and deterministic: priority by importance, then entity ID. An edit only moves labels near it.
+
+### 4.8 Elevation
+
+```ts
+ElevationLog {
+  ops: Y.Array<ElevationOp>;
+  base: EncodedRaster | null;        // reserved for compaction (DEFERRED)
+}
+ElevationOp {
+  id: Id;
+  op: 'raise' | 'lower' | 'flatten' | 'set' | 'smooth';
+  geom: EncodedPath | EncodedPolygon;
+  amountM?: number; radiusM: number; falloff: 'smooth' | 'linear' | 'sharp';
+  at?: WorldTime; by: UserId; editedAt: number;
+}
+```
+
+- R1 derives elevation entirely (§6). The brush UI arrives in M7. The schema is ready now.
+
+### 4.9 MapView: a map
+
+```ts
+MapView {
+  id: Id; name: string;
+  parentViewId?: Id;         // set for detail maps
+  extent: { x: number; y: number; w: number; h: number };   // world units
+  paper: { widthMm: number; heightMm: number };               // design scale = extent / paper
+  style: StyleRef;
+  time?: WorldTime;
+  minImportance: 1|2|3|4|5;
+  labelDensity: number;
+  hidden: { paintLayers: Id[]; kinds: FeatureKind[]; classes: ClassId[] };
+  decorations: {
+    frame?: ...; compass?: ...; scaleBar?: ...; cartouche?: ...; legend?: ...;
+    grid?: { system: 'alnum' | 'mgrs-like'; spacingM: number; labels: boolean };
+  };
+}
+```
+
+- A **detail map** is a child view with a smaller extent and the same paper size, so a finer design scale. It automatically gets finer noise, denser hierarchical scatter, smaller rivers (via `minImportance`) and any `viewScope` features.
+
+### 4.10 Era, FieldDef
+
+```ts
+Era      { id; name; span: Span; color?: string }
+FieldDef { id; name; type: 'text'|'number'|'bool'|'enum'|'entity'|'worldTime';
+           appliesTo: EntityType[]; options?: string[]; drives?: 'settlementTier'|'labelSize'|... }
+```
+
+### 4.11 Packs (D17)
+
+```ts
+type PackRef = `builtin:${string}` | `pack:${string}`;   // built-in packs version together with the engine
+type StyleRef = `builtin:${string}` | `style:${string}`;
+type AssetRef = `builtin:${string}` | `asset:${string}`;
+
+ContentPack {                 // WHAT exists
+  id; name;                   // 'fantasy', 'modern', 'military'
+  classes: Record<FeatureKind | 'relief' | 'cover', ClassDef[]>;  // ids, display names, routing profiles, generators
+  entitySubtypes: ...;
+  symbols: ...;               // glyph set ids, or an external standard (milsymbol)
+  defaultFieldDefs: ...;
+}
+
+StylePack {                   // HOW it looks; every size in paper mm / pt
+  id; name;                   // 'ink', 'parchment', 'topographic'
+  palette; lineWeights; fonts; glyphRenderers;
+  water: 'echo-lines' | 'shallow-band' | 'flat';
+  elevation: 'hidden' | 'contours' | 'hillshade' | 'both';
+  labelRules; decorationDefaults;
+}
+```
+
+- The engine sees kinds, opaque class IDs and generator parameters. **No genre names in engine code.**
+- Packs are data. Any style renders any content.
+
+---
+
+## 5. Postgres schema (R1)
+
+```sql
+create type world_role as enum ('owner','editor','viewer');   -- 'commenter' added with comments (DEFERRED)
+
+create table profiles (
+  id uuid primary key references auth.users on delete cascade,
+  display_name text, avatar_url text,
+  created_at timestamptz default now()
+);
+
+create table worlds (
+  id uuid primary key,                   -- client-generated (guest worlds keep their ID when claimed)
+  owner_id uuid not null references profiles,
+  name text not null,
+  description text,
+  thumbnail_key text,                    -- R2 key
+  doc_bytes integer,
+  visibility text not null default 'private' check (visibility in ('private','link')),
+  public_token_hash text unique,         -- rotate to revoke a public link
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  deleted_at timestamptz                 -- trash
+);
+
+create table world_members (
+  world_id uuid references worlds on delete cascade,
+  user_id uuid references profiles on delete cascade,
+  role world_role not null,
+  invited_by uuid references profiles,
+  created_at timestamptz default now(),
+  primary key (world_id, user_id)
+);
+
+create table world_invites (
+  id uuid primary key default gen_random_uuid(),
+  world_id uuid references worlds on delete cascade,
+  role world_role not null check (role <> 'owner'),
+  token_hash text not null unique,
+  expires_at timestamptz, max_uses int, uses int default 0,
+  created_by uuid references profiles
+);
+
+create table map_views_index (           -- copied from the doc by the DO
+  world_id uuid references worlds on delete cascade,
+  view_id text, name text, parent_view_id text, thumbnail_key text, updated_at timestamptz,
+  primary key (world_id, view_id)
+);
+
+create table world_snapshots (           -- version history; blobs in R2
+  id uuid primary key default gen_random_uuid(),
+  world_id uuid references worlds on delete cascade,
+  label text, r2_key text not null, doc_bytes int, engine_version int,
+  created_by uuid references profiles,
+  created_at timestamptz default now()
+);
+```
+**Administration & entitlements** (PLAN D43–D49)
+
+```sql
+alter table profiles add column last_seen_at timestamptz;     -- batched from DO connects
+alter table profiles add column suspended_at timestamptz;     -- mirrors the Supabase Auth ban for display/filtering
+
+create table entitlements (                -- what a user may do; the app never checks plan names
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles on delete cascade,
+  source text not null check (source in ('default','grant','stripe')),
+  grants jsonb not null,                   -- e.g. {"maxWorlds": 50, "maxDocBytes": 20971520, "features": ["exportSvgHiRes"]}
+  reason text,                             -- required when source = 'grant'
+  granted_by uuid references profiles,
+  starts_at timestamptz not null default now(),
+  ends_at timestamptz,                     -- null = no expiry
+  created_at timestamptz default now(),
+  check (source <> 'grant' or (reason is not null and granted_by is not null))
+);
+-- effective entitlements = defaults (config) merged with active rows (later source wins per key)
+
+create table admin_audit_log (             -- append-only: triggers reject UPDATE and DELETE
+  id bigint generated always as identity primary key,
+  actor_id uuid not null,                  -- admin user id (from config, verified at action time)
+  action text not null,                    -- 'user.suspend', 'world.view_content', 'entitlement.grant', ...
+  target_type text not null, target_id text not null,
+  reason text,                             -- required for content views and destructive actions
+  metadata jsonb,
+  created_at timestamptz not null default now()
+);
+```
+
+- Stats are plain SQL over `profiles`, `worlds` and `world_snapshots`, run on demand. A rollup table is DEFERRED until those queries get slow.
+- None of these tables is readable or writable by normal users through RLS (except reading your own `entitlements`). `/admin` server code accesses them **with the service role**, after checking the `ADMIN_USER_IDS` config and `aal2`.
+- Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration.
+
+- **RLS:** one `security definer` helper, `world_role_of(world_id)`, used by every policy. Members read. Editors and owners update metadata. Only owners manage members, invites, visibility and deletion. pgTAP tests for every policy.
+- Claiming or creating a world is a single RPC that inserts `worlds` + the owner's `world_members` row in one transaction.
+
+---
+
+## 6. Derivation order (the engine DAG)
+
+The order is explicit, so nothing depends on itself:
+
+1. **Surface**: fold the surface layer → land/water regions → landmass / sea / lake classification → distance to coast.
+2. **Base heightfield h0**: distance to coast + relief layer + ridges + elevation ops + low-frequency noise.
+3. **Watercourses**: route each one inside its corridor on h0 (through `vias`, to anchors) → flow and width.
+4. **Carved heightfield h1**: h0 with river valleys carved in, so contours always bend upstream where rivers cross them.
+5. **Routes**: routing profile on h1, avoiding water → bridges at watercourse crossings.
+6. **Political**: fold the political layers → build the **shared-boundary graph** (each border edge stored once, shared by its two sides) → snap edges within tolerance onto watercourses and ridges (both neighbors move together) → clip children to parents.
+7. **Scatter**: relief glyphs, cover (stipple, trees), marsh, with gaps around watercourses and routes. Hierarchical, stable IDs, patches applied.
+8. **Settlements**: cell blobs or dots by design scale, at their resolved anchors.
+9. **Labels**: local, deterministic placement per view.
+10. **Scene**: everything above becomes a backend-agnostic display list for the view (D27).
+
+**Cross-cutting rules**
+
+- **Provenance** (D26): every derived item records its sources (paint op IDs via Clipper2 Z, feature IDs, entity IDs). This powers hover, selection, patches, the outline panel and "why is this here?" explanations.
+- **Intent beats physics:** watercourses are routed inside their corridor. If terrain blocks the corridor, the router goes through it, and step 4 carves a gorge. Step 4 also enforces strictly downhill flow along every watercourse.
+- **Tile-local evaluation:** paint folds, scatter and labels run per spatial tile with overlap padding, using only the inputs that touch the tile. Cost follows local density, not world size.
+
+Each step is memoized and invalidated by bounding box (PLAN §2).
+
+---
+
+## 7. Sync, auth, permissions
+
+0. **Handshake** (D42): the first WebSocket message carries credentials (a JWT or public token, **never in the URL**, where logs and referrers would capture it) plus the client's app and schema versions. Clients that are too old are turned away with "reload to update". The DO doesn't sync anything before a valid handshake.
+1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys, looks up the role (cached per connection, refreshed every few minutes, and invalidated by a membership-change webhook).
+2. **Editors/owners** sync fully. **Viewers** receive updates only, and the DO **drops document updates they send**. (Verify `y-partyserver` supports a per-connection read-only mode; otherwise wrap its message handler.)
+3. **Public link viewers** connect with the public token in the handshake as anonymous, rate-limited, read-only viewers with no presence broadcast (D41).
+4. **Guests** never connect. Their worlds live in IndexedDB until claimed.
+5. The DO enforces a **document size limit** per world and rejects oversized updates.
+6. **Admin read-only access:** `/admin` server code mints a short-lived, single-world, read-only token after recording `world.view_content` (with reason) in `admin_audit_log`. The DO accepts it as an audited viewer with no presence broadcast. Admins never get write access through the DO.
+7. World-level roles mean members see the whole world. Per-entity secrets are DEFERRED; ID-only references keep that possible.
+
+---
+
+## 8. Lifecycle & versioning
+
+| Event                      | What happens                                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create (guest)             | Client generates the UUID, initializes the doc in IndexedDB, adds the world to the local list. A clear note says it lives only in this browser until the user signs up. |
+| Create (signed in)         | RPC → `worlds` + owner row. The client initializes the doc and pushes it to the DO.                                                                                     |
+| Claim (guest signs up)     | RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs are rewritten in one transaction.                                 |
+| Open                       | Render from IndexedDB → connect → Yjs exchanges what's missing.                                                                                                         |
+| Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                  |
+| Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                          |
+| Thumbnail                  | Client renders → uploads to R2 via a signed URL from SvelteKit.                                                                                                         |
+| Snapshot                   | Nightly while active + "Save version as…" → R2 + `world_snapshots`.                                                                                                     |
+| Restore                    | Snapshot state applied as a new edit. History is never rewritten.                                                                                                       |
+| Export / import world file | `.world` file = Yjs state + metadata JSON (fflate). Lets guests back up, and anyone move worlds around.                                                                 |
+| Public link                | Owner toggles → new token. The latest thumbnail serves as the link-preview image. Rotating the token revokes the link.                                                  |
+| Admin action               | `/admin` server action (config + MFA verified) → audit row written **first** → action. If the audit write fails, the action doesn't run.                                |
+| Quota check                | Commands that create or grow things (new world, big doc) check **effective entitlements** before applying, with a clear message and no silent failure.                  |
+| Delete account             | Offer `.world` export of owned worlds → delete owned worlds (Postgres cascade + DO/R2 purge job) → remove memberships → delete auth user.                               |
+| Delete                     | Trash (`deleted_at`). Purged from DO and R2 after 30 days.                                                                                                              |
+
+**Schema migrations:** `meta.schemaVersion`. The DO migrates when a world loads, before accepting clients. Clients refuse newer documents and prompt a reload. Zod validation keeps unknown fields.
+
+**Engine versions** (kept simple):
+
+- `meta.engineVersion` records the engine generation a world was last rendered with.
+- Small changes ship freely. Scene goldens keep them imperceptible.
+- A change that visibly alters existing maps bumps the version and is announced. Each world gets an **automatic snapshot** before its first open on the new version, so the content state is always recoverable.
+- Keeping old engines runnable (frozen bundles, before/after preview) is DEFERRED until users actually need pixel-stable maps.
+
+**Soft limits:** document 20 MB; warn at 10 MB (the trigger for server compaction, DEFERRED).
+
+---
+
+## 9. Interaction principles → model consequences
+
+1. **Instant, then better.** The raw stroke appears the same frame. An augmented preview appears in about 50 ms, then full quality progressively. _Model:_ pure, memoized, incremental engine.
+2. **Never surprise.** Output stays within the drawn corridor. _Model:_ `corridor` per op and per stroke.
+3. **Precision follows magnification.** A loose stroke at low magnification gets a wide corridor, and a careful one zoomed in gets a tight one. _Model:_ corridor set at draw time.
+4. **Show snaps before committing.** Targets highlight while drawing, and **Alt** disables snapping. _Model:_ anchors are created only from shown snaps, plus the `snap` flag.
+5. **Snaps are relationships.** _Model:_ anchors (re-resolved), derived bridges, derived border snapping.
+6. **One gesture, one undo.** Undoing a river removes its bridges and label too. _Model:_ derived things aren't stored.
+7. **Adjust without breaking automation.** Drag a bend → `via`. Nudge a tree → `Patch`. Make one stretch of coast precise → per-op `roughness`. Detach is the last resort.
+8. **Naming is pointing.** Click a thing and type its name. _Model:_ region locators with seeds.
+9. **Maps are compositions at a scale.** Zoom magnifies, and "Detail map of this area" adds detail. _Model:_ `MapView.paper`, design scale, hierarchical scatter.
+10. **Consistent everywhere.** Collaborators see visually identical maps. _Model:_ determinism rules (PLAN §1).
+
+---
+
+## 10. Open questions (proposed answers; decide when relevant)
+
+| Question                                                                                            | Proposal                                                                           |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| When the time UI exists: do edits made while viewing year T default to timeless or "from T onward"? | An explicit "editing era" toggle; the default stays timeless.                      |
+| Undo window                                                                                         | Per user, last 100 gestures (Y.UndoManager scoped to the user's origin).           |
+| Maximum world size                                                                                  | 40,000 × 20,000 km continental, 4,000 × 2,000 km regional.                         |
+| Can `quantum` change after creation?                                                                | No. "Re-scale world" would be an explicit migration.                               |
+| Default surface for a new world                                                                     | Water with one generated starter continent, or blank. Decide in onboarding design. |
+| Magnification range per view                                                                        | 0.25× to 8× the design scale. Beyond that, prompt "create a detail map".           |

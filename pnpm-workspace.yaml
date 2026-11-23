@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  workerd: true
+  esbuild: true
+
+catalog:
+  typescript: ^6.0.3
+  vitest: ^5.1.0
+  fast-check: ^4.0.0
+
+minimumReleaseAgeExclude:
+  - "@lucide/svelte@1.78.0"

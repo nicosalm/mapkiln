@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "../lib/styles/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Semantic roles exposed as Tailwind utilities (bg-surface, text-fg-muted, ...). */
+@theme inline {
+	--color-surface: var(--surface);
+	--color-surface-sunken: var(--surface-sunken);
+	--color-surface-raised: var(--surface-raised);
+	--color-surface-hover: var(--surface-hover);
+	--color-overlay: var(--overlay);
+	--color-fg: var(--fg);
+	--color-fg-muted: var(--fg-muted);
+	--color-fg-on-accent: var(--fg-on-accent);
+	--color-border-strong: var(--border-strong);
+	--color-focus-ring: var(--focus-ring);
+	--color-danger: var(--danger);
+	--color-selection: var(--selection);
+	--color-snap-target: var(--snap-target);
+
+	/* shadcn-svelte vocabulary, mapped onto the same roles. */
+	--color-background: var(--surface);
+	--color-foreground: var(--fg);
+	--color-card: var(--surface-raised);
+	--color-card-foreground: var(--fg);
+	--color-popover: var(--overlay);
+	--color-popover-foreground: var(--fg);
+	--color-primary: var(--accent);
+	--color-primary-foreground: var(--fg-on-accent);
+	--color-secondary: var(--surface-hover);
+	--color-secondary-foreground: var(--fg);
+	--color-muted: var(--surface-hover);
+	--color-muted-foreground: var(--fg-muted);
+	--color-accent: var(--surface-hover);
+	--color-accent-foreground: var(--fg);
+	--color-destructive: var(--danger);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--focus-ring);
+
+	--radius-sm: calc(var(--radius-base) - 4px);
+	--radius-md: calc(var(--radius-base) - 2px);
+	--radius-lg: var(--radius-base);
+	--radius-xl: calc(var(--radius-base) + 4px);
+
+	--font-sans: var(--font-family-ui);
+	--font-mono: var(--font-family-mono);
+	--default-transition-duration: var(--duration-base);
+	--default-transition-timing-function: var(--ease-standard);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	html,
+	body {
+		height: 100%;
+	}
+	body {
+		@apply bg-surface text-fg font-sans antialiased;
+	}
+}

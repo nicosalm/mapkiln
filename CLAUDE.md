@@ -1,0 +1,111 @@
+# Map Maker — working notes
+
+Read first: [PROGRESS.md](PROGRESS.md) (where we are), [PLAN.md](PLAN.md) (architecture, milestones), [DATA_MODEL.md](DATA_MODEL.md) (schema), [DEFERRED.md](DEFERRED.md) (postponed work).
+Quality bar: in-depth and high quality. Cut scope by deferring (and logging the item in DEFERRED.md), never by shipping something half-done.
+**Simple and agile, not enterprise:** choose the simplest design that meets the quality bar. Add process or machinery only when a measured need appears. Put quality where users see it.
+
+## Code standards
+
+**Modular and extensible**
+
+- Respect package boundaries (pnpm strict dependencies + Biome `noRestrictedImports` enforce them). `engine`, `doc`, `packs`, `scene` and `shared` contain no DOM, Pixi, Svelte or vendor code. Rendering backends (`render-pixi`, `export-svg`) only consume scene lists and never touch the document. UI talks to the engine only through its typed worker API.
+- **All document writes go through typed commands** (`doc/commands`). Never write Yjs directly from UI or tools.
+- **Every derived item carries provenance** (its source op, feature or entity IDs).
+- **The screen and export draw the same scene list.** A visual change in one backend without the other is a bug.
+- Extend through **registries**, not conditionals. Tools, generators, routing profiles, glyph renderers, water and elevation treatments, and decorations each register under a class or kind ID. Adding one should not touch a central `switch`.
+- No genre in core code. Fantasy, modern and military specifics live in pack data (`packages/packs`).
+- Engine steps are pure functions of their inputs and seed. No hidden state, no `Date.now()`, no `Math.random()`.
+
+**No magic numbers**
+
+- Every tunable value is a named constant (`packages/shared/constants`) or comes from pack or style data. Literal `0`, `1` and `-1` are fine as identities or indexes.
+- Names carry units: `echoSpacingMm`, `corridorPx`, `radiusM`, `durationMs`, `quantumM`.
+- Visual values (colors, spacing, radii, type sizes, motion durations) come from design tokens only.
+
+**Minimal comments**
+
+- Code explains _what_ through names and structure. Comment only the non-obvious _why_: an invariant, a determinism constraint, a workaround with its reason.
+- No commented-out code, no restating comments, no TODOs without a DEFERRED.md entry.
+
+**Performant**
+
+- Budgets (PLAN §2): one-feature edit < 16 ms, regional edit < 100 ms, otherwise progressive. 60 fps while magnifying.
+- Hot paths use typed arrays and avoid per-frame allocation. Heavy work goes in the engine worker. Instanced rendering for glyphs and stipple.
+- Measure before optimizing. Add a benchmark or performance test when changing a hot path.
+
+**Determinism** (PLAN §1)
+
+- Noise seeded by world position. No `Math.sin/cos/exp/pow` in noise or hash code. Integer coordinates.
+- Discrete choices compare rounded scores and break ties by ID. Scatter is cell-hashed and hierarchical, with stable IDs.
+
+## UI and UX standards
+
+**CSS variables from day one**
+
+- All UI styling goes through **CSS custom properties**, in two tiers:
+  1. **Primitives:** the raw palette and scales (`--neutral-0…950`, `--blue-…`, `--radius-base`, `--duration-…`).
+  2. **Semantic tokens** named for their role, which reference primitives: `--surface`, `--surface-sunken`, `--surface-raised`, `--surface-hover`, `--overlay`, `--fg`, `--fg-muted`, `--accent`, `--border`, `--focus-ring`, `--danger`, `--selection`, `--snap-target`, ...
+- Everything lives in `apps/web/src/lib/styles/tokens.css`. `layout.css` exposes the semantic tokens to Tailwind (`bg-surface`, `text-fg-muted`, `border-border`) and maps shadcn's vocabulary (`primary`, `muted`, `popover`...) onto the same roles, so there is one source.
+- Components and Tailwind utilities use **semantic tokens only**. Never raw hex/rgb values, and never primitives directly.
+- **Light and dark from day one.** `mode-watcher` toggles `.dark` on `<html>` (system / light / dark menu). Themes only **redefine semantic tokens** under `.dark` (or future theme classes). Every UI change is checked in both modes.
+- Canvas overlays (selection, snap highlights, handles, cursors drawn in Pixi) read the same tokens through the one bridge, `#lib/theme/canvas-tokens.ts`, refreshed on theme change. No colors are hard-coded in render code.
+- The editor UI theme is separate from **map style packs** (Ink, Parchment). Map colors come from the style pack, not from UI tokens.
+
+**Toasts**
+
+- All toasts go through `notify` (`#lib/notify.ts`: success / info / warning / error with fixed durations), rendered by the single themed `<Toaster>` in the root layout. Never call `svelte-sonner` directly.
+
+**Imports**
+
+- The app uses Node subpath imports (`#lib/...`), which don't resolve folder indexes: import `#lib/components/ui/button/index.js`, not `#lib/components/ui/button`.
+
+**Visually consistent**
+
+- One token set (color, spacing, type scale, radius, elevation, motion) for both themes. Build UI from shadcn-svelte/bits-ui components; no one-off styled controls.
+- One icon set (Lucide), one tooltip style, one way to show shortcuts, consistent placement of panels and toolbars.
+- The same action has the same name, icon and shortcut everywhere.
+
+**Accessibility**
+
+- WCAG 2.2 AA for the app UI: everything keyboard-operable, visible focus, labeled controls, `prefers-reduced-motion` respected. Map content is reachable through the outline panel.
+
+**Intuitive**
+
+- Smooth first: instant feedback, then refinement. Snaps are previewed before they commit, and Alt disables snapping. One gesture is one undo.
+- Direct manipulation over dialogs. Naming is pointing: click a thing and type.
+- Cursors and hover states describe exactly what a click or drag will do in the current tool.
+
+**No false affordances**
+
+- Anything that looks interactive is interactive; anything interactive looks it.
+- No controls for features that don't exist yet: no "coming soon" buttons, no dead menu items.
+- Disabled controls say why (a tooltip with the reason and how to enable it).
+- Handles appear only where dragging works. Snap highlights appear only when releasing will actually snap. Previews match the committed result.
+
+## Tests (lots of them)
+
+- Every change ships with tests. Every bug fix starts with a failing regression test.
+- Engine and doc invariants get **property tests** (fast-check), not just examples.
+- New UI components get component tests with axe checks and keyboard paths.
+- Rendering changes update scene goldens deliberately (review the diff), never blindly.
+- **No database teardown.** Never truncate, reset or roll back shared test databases. Create data through factories with unique IDs and assert only on your own data (never on table counts). Tests must pass on a database full of other tests' data, and in parallel. A test that truly needs a clean precondition uses a separate instance, cleaned **before** the test, never after.
+
+## Admin & entitlements
+
+- Admins come only from the `ADMIN_USER_IDS` environment config (validated, fail closed). Never hard-code user IDs or emails.
+- Every admin action writes to `admin_audit_log` **before** it runs. Content views need a reason. No impersonation.
+- The service-role key is used only in `/admin` server code (loaders and actions), never in shared modules or the browser.
+- Feature and quota checks ask for **entitlements** (`can(user, 'exportSvgHiRes')`, `quota(user, 'maxWorlds')`), never plan names.
+
+## Tooling & workflow
+
+- Format and lint with **Biome** (`pnpm format`). Husky runs it on staged files at commit and runs `check` + `test` before push.
+- **Commits (owner's preference):** few, large commits that batch similar work. One-line messages, plain wording (no `feat:`/`fix:` prefixes), and **no Co-Authored-By or other trailers**. Don't spam many small commits.
+- Update [PROGRESS.md](PROGRESS.md) at each milestone (and when a milestone's scope changes).
+- **Branches:** work on `dev` (pushes deploy to preview). `main` is production and only fast-forwards to a `dev` commit that is green and checked on preview (`git push origin dev:main`). Never commit directly to `main`.
+- Database migrations are additive first (removals in a later PR), with pgTAP tests for every RLS policy.
+
+## Process
+
+- Update PLAN/DATA_MODEL when a decision changes. Log anything postponed in DEFERRED.md.
+- Judge rendering against `docs/reference/own-ink-map.jpeg` for the Ink style.
