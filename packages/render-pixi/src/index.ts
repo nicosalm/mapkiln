@@ -3,12 +3,16 @@
 import {
 	type Bounds,
 	type ColorRole,
+	type MarksItem,
+	type PathItem,
+	type RasterItem,
 	type Ring,
 	type Scene,
 	type SceneItem,
+	type StrokeStyle,
 	sortByLayer,
 } from '@map/scene';
-import { Application, Container, Graphics } from 'pixi.js';
+import { Application, BufferImageSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
 
 export type ResolvedPalette = Record<ColorRole, string>;
 
@@ -88,6 +92,20 @@ function contains(ring: Ring, x: number, y: number): boolean {
 
 const LOCAL_UNIT_M = 1000;
 
+interface Drawn {
+	key: string | undefined;
+	graphics: Container;
+}
+
+const CHANNELS = 4;
+const BYTE_MAX = 255;
+const HEX_RADIX = 16;
+
+function rgb(hex: string): [number, number, number] {
+	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
+	return [(value >> 16) & BYTE_MAX, (value >> 8) & BYTE_MAX, value & BYTE_MAX];
+}
+
 export class MapRenderer {
 	private readonly app: Application;
 	private readonly world = new Container();
@@ -96,6 +114,9 @@ export class MapRenderer {
 	private readonly grid = new Graphics();
 	private gridSpec: GridOverlay | undefined;
 	private origin = { x: 0, y: 0 };
+	/** What each scene item was drawn as, so unchanged items are kept between scenes. */
+	private drawn = new Map<string, Drawn>();
+	private drawnPaletteKey = '';
 	private view: ViewTransform = { centerX: 0, centerY: 0, pixelsPerMeter: 1 };
 
 	private constructor(app: Application) {
@@ -125,14 +146,41 @@ export class MapRenderer {
 		this.app.renderer.background.color = color;
 	}
 
+	/**
+	 * Draws a scene. Items whose id and key match what is already drawn are kept as they are;
+	 * everything else is rebuilt, so a local edit redraws only the tiles it touched.
+	 */
 	setScene(scene: Scene, palette: ResolvedPalette): void {
 		const { minX, minY, maxX, maxY } = scene.extent;
-		this.origin = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-		for (const child of this.content.removeChildren()) child.destroy();
+		const origin = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+		const paletteKey = `${JSON.stringify(palette)}:${origin.x}:${origin.y}:${scene.metersPerMm}`;
+		if (paletteKey !== this.drawnPaletteKey) this.clearDrawn();
+		this.drawnPaletteKey = paletteKey;
+		this.origin = origin;
+		const next = new Map<string, Drawn>();
+		const ordered: Container[] = [];
 		for (const item of sortByLayer(scene.items)) {
-			this.content.addChild(this.drawItem(item, scene, palette));
+			const previous = this.drawn.get(item.id);
+			const reusable = previous && item.key !== undefined && previous.key === item.key;
+			const graphics = reusable ? previous.graphics : this.drawItem(item, scene, palette);
+			if (previous && !reusable) previous.graphics.destroy({ children: true, texture: true });
+			next.set(item.id, { key: item.key, graphics });
+			ordered.push(graphics);
 		}
+		for (const [id, entry] of this.drawn) {
+			if (!next.has(id)) entry.graphics.destroy({ children: true, texture: true });
+		}
+		this.drawn = next;
+		this.content.removeChildren();
+		if (ordered.length > 0) this.content.addChild(...ordered);
 		this.applyView();
+	}
+
+	private clearDrawn(): void {
+		this.content.removeChildren();
+		for (const entry of this.drawn.values())
+			entry.graphics.destroy({ children: true, texture: true });
+		this.drawn.clear();
 	}
 
 	setView(view: ViewTransform): void {
@@ -206,6 +254,7 @@ export class MapRenderer {
 	}
 
 	destroy(): void {
+		this.drawn.clear();
 		this.app.destroy(true, { children: true });
 	}
 
@@ -302,18 +351,89 @@ export class MapRenderer {
 		return points;
 	}
 
-	private drawItem(item: SceneItem, scene: Scene, palette: ResolvedPalette): Graphics {
+	private drawItem(item: SceneItem, scene: Scene, palette: ResolvedPalette): Container {
+		switch (item.kind) {
+			case 'path':
+				return this.drawPath(item, scene, palette);
+			case 'marks':
+				return this.drawMarks(item, scene, palette);
+			case 'raster':
+				return this.drawRaster(item, palette);
+		}
+	}
+
+	/** A smooth tone, scaled with linear filtering and masked by its clip rings. */
+	private drawRaster(item: RasterItem, palette: ResolvedPalette): Container {
+		const [r, g, b] = rgb(palette[item.color]);
+		const pixels = new Uint8Array(item.width * item.height * CHANNELS);
+		item.coverage.forEach((coverage, k) => {
+			const alpha = (coverage * item.opacity) / BYTE_MAX;
+			pixels[k * CHANNELS] = Math.round(r * alpha);
+			pixels[k * CHANNELS + 1] = Math.round(g * alpha);
+			pixels[k * CHANNELS + 2] = Math.round(b * alpha);
+			pixels[k * CHANNELS + 3] = Math.round(BYTE_MAX * alpha);
+		});
+		const source = new BufferImageSource({
+			resource: pixels,
+			width: item.width,
+			height: item.height,
+			scaleMode: 'linear',
+			alphaMode: 'premultiplied-alpha',
+		});
+		const sprite = new Sprite(new Texture({ source }));
+		const { minX, minY, maxX, maxY } = item.bounds;
+		sprite.position.set(this.localX(minX), this.localY(minY));
+		sprite.width = (maxX - minX) / LOCAL_UNIT_M;
+		sprite.height = (maxY - minY) / LOCAL_UNIT_M;
+		const mask = new Graphics();
+		this.fillWithHoles(
+			mask,
+			item.clip.filter((ring) => ring.length >= 6),
+			'#ffffff',
+		);
+		const container = new Container();
+		container.addChild(sprite, mask);
+		sprite.mask = mask;
+		return container;
+	}
+
+	private strokeStyle(stroke: StrokeStyle, scene: Scene, palette: ResolvedPalette) {
+		return {
+			color: palette[stroke.color],
+			width: (stroke.widthMm * scene.metersPerMm) / LOCAL_UNIT_M,
+			join: 'round' as const,
+			cap: 'round' as const,
+		};
+	}
+
+	private drawPath(item: PathItem, scene: Scene, palette: ResolvedPalette): Graphics {
 		const g = new Graphics();
 		const rings = item.rings.filter((ring) => ring.length >= 6);
 		if (item.fill && item.closed) this.fillWithHoles(g, rings, palette[item.fill]);
 		if (item.stroke) {
-			const style = {
-				color: palette[item.stroke.color],
-				width: (item.stroke.widthMm * scene.metersPerMm) / LOCAL_UNIT_M,
-				join: 'round' as const,
-				cap: 'round' as const,
-			};
+			const style = this.strokeStyle(item.stroke, scene, palette);
 			for (const ring of rings) g.poly(this.local(ring), item.closed).stroke(style);
+		}
+		return g;
+	}
+
+	/** Each mark in order (body, shade, lines), so later marks cover earlier ones. */
+	private drawMarks(item: MarksItem, scene: Scene, palette: ResolvedPalette): Graphics {
+		const g = new Graphics();
+		const styles = item.styles.map((style) => ({
+			fill: palette[style.fill],
+			shade: palette[style.shadeFill],
+			lines: this.strokeStyle(style.stroke, scene, palette),
+		}));
+		for (const mark of item.marks) {
+			const style = styles[mark.style];
+			if (!style) continue;
+			if (mark.body && mark.body.length >= 6) g.poly(this.local(mark.body), true).fill(style.fill);
+			for (const face of mark.shade ?? []) {
+				if (face.length >= 6) g.poly(this.local(face), true).fill(style.shade);
+			}
+			for (const line of mark.lines) g.poly(this.local(line), false);
+			if (mark.lines.length > 0) g.stroke(style.lines);
 		}
 		return g;
 	}

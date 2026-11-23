@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { Fingerprint, hash2, mix32, toUnit } from './hash';
+import { Fingerprint, hash2, hashString, mix32, toUnit } from './hash';
 
 const int32 = fc.integer({ min: -(2 ** 31), max: 2 ** 31 - 1 });
 const BUCKETS = 16;
@@ -64,5 +64,17 @@ describe('Fingerprint', () => {
 		const one = new Fingerprint().addBytes(new Uint8Array([0])).digest();
 		const two = new Fingerprint().addBytes(new Uint8Array([0, 0])).digest();
 		expect(one).not.toBe(two);
+	});
+});
+
+describe('hashString', () => {
+	it('is deterministic and separates names and seeds', () => {
+		fc.assert(
+			fc.property(fc.string(), int32, (text, seed) => {
+				expect(hashString(text, seed)).toBe(hashString(text, seed));
+			}),
+		);
+		expect(hashString('forest', 7)).not.toBe(hashString('marsh', 7));
+		expect(hashString('forest', 7)).not.toBe(hashString('forest', 8));
 	});
 });

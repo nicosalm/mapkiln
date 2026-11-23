@@ -1,12 +1,13 @@
-import type { Derived, DeriveInput, SurfaceOp } from '@map/engine';
+import type { Derived, DeriveInput } from '@map/engine';
 import type { Ring } from '@map/scene';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
+import type { PreviewRequest } from './engine-sessions';
 
 /** What the editor needs from the engine; the worker implements it, tests can fake it. */
 export interface Engine {
 	derive(worldId: string, input: DeriveInput): Promise<Derived>;
-	preview(worldId: string, candidate: SurfaceOp): Promise<Ring[]>;
+	preview(worldId: string, request: PreviewRequest): Promise<Ring[]>;
 	close(worldId: string): Promise<void>;
 }
 
@@ -19,7 +20,7 @@ export function workerEngine(): Engine {
 		const remote = wrap<EngineApi>(worker);
 		shared = {
 			derive: (worldId, input) => remote.derive(worldId, input),
-			preview: (worldId, candidate) => remote.preview(worldId, candidate),
+			preview: (worldId, request) => remote.preview(worldId, request),
 			close: (worldId) => remote.close(worldId),
 		};
 	}

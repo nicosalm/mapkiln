@@ -2,15 +2,24 @@
 // transaction. Steps are additive within a schema major, so older clients keep working.
 import type * as Y from 'yjs';
 import { SCHEMA_VERSION } from './schema';
-import { metaMap } from './world';
+import { ensureLayer, metaMap } from './world';
 
 export interface Migration {
 	from: number;
 	run: (doc: Y.Doc) => void;
 }
 
-/** Ordered migrations. Empty until the first schema change after v1. */
-export const MIGRATIONS: readonly Migration[] = [];
+/** Ordered migrations, one per schema version. */
+export const MIGRATIONS: readonly Migration[] = [
+	{
+		// v2: relief and cover paint layers (mountains, forests and the like).
+		from: 1,
+		run: (doc) => {
+			ensureLayer(doc, 'relief');
+			ensureLayer(doc, 'cover');
+		},
+	},
+];
 
 export class NewerSchemaError extends Error {}
 

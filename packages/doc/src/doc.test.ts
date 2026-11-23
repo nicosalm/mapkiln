@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { createSession, InvalidCommandError, paintStroke } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
-import { readSurface } from './read';
+import { readWorld } from './read';
 import { SCHEMA_VERSION } from './schema';
 import { QUANTUM_M, square, WORLD_INIT } from './test-world';
-import { createWorldDoc, metaMap, readMeta, surfaceOps } from './world';
+import { createWorldDoc, LAYER_IDS, layerOps, metaMap, ROOT, readMeta } from './world';
 import { exportWorldFile, importWorldFile, WorldFileError } from './world-file';
 
 const CORRIDOR_M = 20_000;
@@ -17,7 +17,7 @@ function stroke(cx: number, value: 'land' | 'water' = 'land') {
 	nextId += 1;
 	return {
 		id: `op_${nextId}`,
-		value,
+		target: { layer: 'surface' as const, value },
 		shape: [square(cx, 0)],
 		corridorM: CORRIDOR_M,
 		roughness: 1,
@@ -29,14 +29,17 @@ describe('world document', () => {
 	it('starts with metadata and an empty surface layer', () => {
 		const doc = createWorldDoc(WORLD_INIT);
 		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
-		expect(readSurface(doc)).toEqual({ ops: [], quarantined: [] });
+		expect(readWorld(doc)).toEqual({
+			layers: { surface: [], relief: [], cover: [] },
+			quarantined: [],
+		});
 	});
 
 	it('paints through commands and reads strokes back in world meters', () => {
 		const doc = createWorldDoc(WORLD_INIT);
 		const session = createSession(doc, 'user_a');
 		paintStroke(session, stroke(0));
-		const { ops } = readSurface(doc);
+		const ops = readWorld(doc).layers.surface;
 		expect(ops).toHaveLength(1);
 		expect(ops[0]?.corridorM).toBe(CORRIDOR_M);
 		expect(Array.from(ops[0]?.shape[0] ?? [])).toEqual(Array.from(square(0, 0)));
@@ -52,19 +55,23 @@ describe('world document', () => {
 		expect(() => paintStroke(session, { ...stroke(0), corridorM: Number.NaN })).toThrow(
 			InvalidCommandError,
 		);
-		expect(surfaceOps(doc).length).toBe(0);
+		expect(layerOps(doc, 'surface').length).toBe(0);
 	});
 
 	it('quarantines bad records instead of failing the whole read', () => {
 		const doc = createWorldDoc(WORLD_INIT);
 		const session = createSession(doc, 'user_a');
 		paintStroke(session, stroke(0));
-		surfaceOps(doc).push([{ id: 'broken', value: { surface: 'lava' } }]);
-		surfaceOps(doc).push([
-			{ ...(surfaceOps(doc).get(0) as object), id: 'garbled', geom: new Uint8Array([9, 9, 9]) },
+		layerOps(doc, 'surface').push([{ id: 'broken', value: { surface: 'lava' } }]);
+		layerOps(doc, 'surface').push([
+			{
+				...(layerOps(doc, 'surface').get(0) as object),
+				id: 'garbled',
+				geom: new Uint8Array([9, 9, 9]),
+			},
 		]);
-		const { ops, quarantined } = readSurface(doc);
-		expect(ops.map((op) => op.id)).toEqual([expect.stringMatching(/^op_/)]);
+		const { layers, quarantined } = readWorld(doc);
+		expect(layers.surface.map((op) => op.id)).toEqual([expect.stringMatching(/^op_/)]);
 		expect(quarantined.map((q) => q.where)).toEqual(['paint/surface/ops/1', 'paint/surface/ops/2']);
 	});
 
@@ -76,13 +83,13 @@ describe('world document', () => {
 		paintStroke(bob, stroke(150_000));
 		paintStroke(alice, stroke(-150_000));
 		alice.undo.undo();
-		expect(readSurface(doc).ops.map((op) => op.id)).toHaveLength(2);
+		expect(readWorld(doc).layers.surface.map((op) => op.id)).toHaveLength(2);
 		alice.undo.undo();
-		const remaining = readSurface(doc).ops;
+		const remaining = readWorld(doc).layers.surface;
 		expect(remaining).toHaveLength(1);
-		expect(surfaceOps(doc).toArray()).toEqual([expect.objectContaining({ by: 'bob' })]);
+		expect(layerOps(doc, 'surface').toArray()).toEqual([expect.objectContaining({ by: 'bob' })]);
 		alice.undo.redo();
-		expect(readSurface(doc).ops).toHaveLength(2);
+		expect(readWorld(doc).layers.surface).toHaveLength(2);
 	});
 
 	it('converges when clients paint concurrently and sync in any order', () => {
@@ -116,7 +123,7 @@ describe('world document', () => {
 					for (const source of clients) {
 						for (const target of clients) Y.applyUpdate(target, Y.encodeStateAsUpdate(source));
 					}
-					const reads = clients.map((doc) => readSurface(doc).ops.map((op) => op.id));
+					const reads = clients.map((doc) => readWorld(doc).layers.surface.map((op) => op.id));
 					expect(reads[1]).toEqual(reads[0]);
 					expect(reads[2]).toEqual(reads[0]);
 					expect(reads[0]).toHaveLength(edits.length);
@@ -124,6 +131,64 @@ describe('world document', () => {
 			),
 			{ numRuns: 50 },
 		);
+	});
+});
+
+describe('area layers', () => {
+	function areaStroke(layer: 'relief' | 'cover', value: string | null, cx = 0) {
+		nextId += 1;
+		return {
+			id: `op_${nextId}`,
+			target: { layer, value },
+			shape: [square(cx, 0)],
+			corridorM: CORRIDOR_M,
+			roughness: 1,
+			now: NOW,
+		};
+	}
+
+	it('paints and clears classes on the relief and cover layers', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		paintStroke(session, areaStroke('relief', 'mountains'));
+		paintStroke(session, areaStroke('cover', 'forest'));
+		paintStroke(session, areaStroke('cover', null, 20_000));
+		const { layers } = readWorld(doc);
+		expect(layers.relief.map((op) => op.value)).toEqual(['mountains']);
+		expect(layers.cover.map((op) => op.value)).toEqual(['forest', null]);
+		expect(layers.surface).toEqual([]);
+	});
+
+	it('rejects empty class ids', () => {
+		const session = createSession(createWorldDoc(WORLD_INIT), 'user_a');
+		expect(() => paintStroke(session, areaStroke('cover', ''))).toThrow(InvalidCommandError);
+	});
+
+	it('quarantines values written to the wrong layer', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		paintStroke(createSession(doc, 'user_a'), areaStroke('cover', 'forest'));
+		const good = layerOps(doc, 'cover').get(0) as object;
+		layerOps(doc, 'cover').push([{ ...good, id: 'surface-value', value: { surface: 'land' } }]);
+		layerOps(doc, 'relief').push([{ ...good, id: 'cover-value', value: { cover: 'forest' } }]);
+		const { layers, quarantined } = readWorld(doc);
+		expect(layers.cover).toHaveLength(1);
+		expect(layers.relief).toHaveLength(0);
+		expect(quarantined.map((q) => q.where).sort()).toEqual([
+			'paint/cover/ops/1',
+			'paint/relief/ops/0',
+		]);
+	});
+
+	it('undoes strokes across layers in gesture order', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		paintStroke(session, stroke(0));
+		paintStroke(session, areaStroke('relief', 'hills'));
+		session.undo.undo();
+		expect(readWorld(doc).layers.relief).toHaveLength(0);
+		expect(readWorld(doc).layers.surface).toHaveLength(1);
+		session.undo.redo();
+		expect(readWorld(doc).layers.relief).toHaveLength(1);
 	});
 });
 
@@ -135,15 +200,34 @@ describe('migrations', () => {
 	it('applies steps in order inside one transaction', () => {
 		const doc = createWorldDoc(WORLD_INIT);
 		const applied: number[] = [];
-		const steps = [1, 2].map((from) => ({ from, run: () => applied.push(from) }));
+		const steps = [SCHEMA_VERSION, SCHEMA_VERSION + 1].map((from) => ({
+			from,
+			run: () => applied.push(from),
+		}));
 		let transactions = 0;
 		doc.on('afterTransaction', () => {
 			transactions += 1;
 		});
 		expect(migrate(doc, steps, SCHEMA_VERSION + 2)).toBe(2);
-		expect(applied).toEqual([1, 2]);
+		expect(applied).toEqual([SCHEMA_VERSION, SCHEMA_VERSION + 1]);
 		expect(transactions).toBe(1);
 		expect(metaMap(doc).get('schemaVersion')).toBe(SCHEMA_VERSION + 2);
+	});
+
+	it('adds relief and cover layers to schema 1 worlds, keeping their strokes', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		paintStroke(createSession(doc, 'user_a'), stroke(0));
+		doc.transact(() => {
+			doc.getMap(ROOT.paint).delete(LAYER_IDS.relief);
+			doc.getMap(ROOT.paint).delete(LAYER_IDS.cover);
+			metaMap(doc).set('schemaVersion', 1);
+		});
+		expect(() => readWorld(doc)).toThrow();
+		expect(migrate(doc)).toBe(SCHEMA_VERSION - 1);
+		const { layers } = readWorld(doc);
+		expect(layers.surface).toHaveLength(1);
+		expect(layers.relief).toEqual([]);
+		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
 	});
 
 	it('refuses documents from a newer app', () => {
@@ -159,7 +243,7 @@ describe('.world files', () => {
 		paintStroke(createSession(doc, 'user_a'), stroke(0));
 		const imported = importWorldFile(exportWorldFile(doc, 'Aldmere', NOW));
 		expect(imported.header.name).toBe('Aldmere');
-		expect(readSurface(imported.doc)).toEqual(readSurface(doc));
+		expect(readWorld(imported.doc)).toEqual(readWorld(doc));
 		expect(readMeta(imported.doc).surface.quantum).toBe(QUANTUM_M);
 	});
 

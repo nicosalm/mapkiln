@@ -1,11 +1,16 @@
 import BrushIcon from '@lucide/svelte/icons/brush';
 import EraserIcon from '@lucide/svelte/icons/eraser';
 import HandIcon from '@lucide/svelte/icons/hand';
+import MountainIcon from '@lucide/svelte/icons/mountain';
 import RulerIcon from '@lucide/svelte/icons/ruler';
-import type { SurfaceValue } from '@map/engine';
+import TreesIcon from '@lucide/svelte/icons/trees';
+import type { AreaLayerId, SurfaceValue } from '@map/engine';
 import type { Component } from 'svelte';
 
-export type ToolId = 'land' | 'water' | 'pan' | 'measure';
+export type ToolId = 'land' | 'water' | 'relief' | 'cover' | 'pan' | 'measure';
+
+/** What a painting tool paints: a fixed surface value, or the class chosen for an area layer. */
+export type ToolPaint = { layer: 'surface'; value: SurfaceValue } | { layer: AreaLayerId };
 
 export interface ToolDef {
 	id: ToolId;
@@ -13,7 +18,7 @@ export interface ToolDef {
 	hint: string;
 	shortcut: string;
 	icon: Component;
-	paints?: SurfaceValue;
+	paints?: ToolPaint;
 	/** Dragging measures a distance instead of painting or panning. */
 	measures?: boolean;
 }
@@ -25,7 +30,7 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Paint land. Draw a closed outline to fill it.',
 		shortcut: 'b',
 		icon: BrushIcon,
-		paints: 'land',
+		paints: { layer: 'surface', value: 'land' },
 	},
 	{
 		id: 'water',
@@ -33,7 +38,23 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Paint water to carve coasts and lakes.',
 		shortcut: 'e',
 		icon: EraserIcon,
-		paints: 'water',
+		paints: { layer: 'surface', value: 'water' },
+	},
+	{
+		id: 'relief',
+		label: 'Relief',
+		hint: 'Paint mountains and other high ground on land. Choose Clear to remove it.',
+		shortcut: 't',
+		icon: MountainIcon,
+		paints: { layer: 'relief' },
+	},
+	{
+		id: 'cover',
+		label: 'Cover',
+		hint: 'Paint forests and other ground cover on land. Choose Clear to remove it.',
+		shortcut: 'f',
+		icon: TreesIcon,
+		paints: { layer: 'cover' },
 	},
 	{
 		id: 'pan',

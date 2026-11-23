@@ -1,11 +1,11 @@
-import { type DeriveInput, deriveInkMap, type FoldSnapshot } from '@map/engine';
+import { type DeriveInput, deriveMap, type FoldSnapshot } from '@map/engine';
 import {
 	archipelago,
 	FIXTURE_EXTENT,
 	FIXTURE_FRAME,
 	FIXTURE_METERS_PER_MM,
 } from '@map/engine/fixtures';
-import { inkStyle } from '@map/packs';
+import { fantasyPack, inkStyle } from '@map/packs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineSessions } from './engine-sessions';
 import type { FoldStore } from './fold-store';
@@ -17,10 +17,11 @@ const LATER_STROKES = 3;
 
 function input(count = ops.length): DeriveInput {
 	return {
-		ops: ops.slice(0, count),
+		layers: { surface: ops.slice(0, count), relief: [], cover: [] },
 		frame: FIXTURE_FRAME,
 		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 		style: inkStyle,
+		content: fantasyPack,
 	};
 }
 
@@ -44,7 +45,10 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-describe('EngineSessions', () => {
+/** These tests derive the fixture world several times each, terrain included. */
+const SEVERAL_DERIVES_MS = 30_000;
+
+describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 	it('stores the fold once edits pause, then reopening replays only new strokes', async () => {
 		const store = memoryStore();
 		const first = new EngineSessions(store, SAVE_DELAY_MS);
@@ -56,7 +60,7 @@ describe('EngineSessions', () => {
 		const reopened = new EngineSessions(store, SAVE_DELAY_MS);
 		const derived = await reopened.derive(WORLD, input());
 		expect(derived.stats.opsReplayed).toBe(LATER_STROKES);
-		expect(derived.scene).toEqual(deriveInkMap(input()).scene);
+		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
 	it('writes once for a burst of edits', async () => {
@@ -96,7 +100,7 @@ describe('EngineSessions', () => {
 		const store = memoryStore({ [WORLD]: { version: 'broken' } });
 		const derived = await new EngineSessions(store, SAVE_DELAY_MS).derive(WORLD, input());
 		expect(derived.stats.opsReplayed).toBe(ops.length);
-		expect(derived.scene).toEqual(deriveInkMap(input()).scene);
+		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
 	it('never stores the candidate stroke of a preview', async () => {
@@ -106,9 +110,13 @@ describe('EngineSessions', () => {
 		await sessions.derive(WORLD, derivedOps);
 		const candidate = ops[1];
 		if (!candidate) throw new Error('fixture has strokes');
-		expect((await sessions.preview(WORLD, candidate)).length).toBeGreaterThan(0);
+		expect((await sessions.preview(WORLD, { layer: 'surface', candidate })).length).toBeGreaterThan(
+			0,
+		);
 		await sessions.close(WORLD);
-		expect((store.data.get(WORLD) as FoldSnapshot).ids).toEqual(derivedOps.ops.map((o) => o.id));
+		expect((store.data.get(WORLD) as FoldSnapshot).ids).toEqual(
+			derivedOps.layers.surface.map((o) => o.id),
+		);
 	});
 
 	it('keeps each world separate', async () => {

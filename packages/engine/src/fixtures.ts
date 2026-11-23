@@ -2,6 +2,8 @@
 // simulated brush strokes, the same way users paint, using only cross-engine-exact math so
 // the same fixture comes out in every browser.
 import { cosSin, hash2, toUnit } from '@map/shared';
+import type { AreaOp } from './areas';
+import type { WorldLayers } from './derive';
 import { strokeShape } from './stroke';
 import type { SurfaceOp, SurfaceValue } from './surface';
 
@@ -35,11 +37,9 @@ class Random {
 
 let fixtureId = 0;
 
-function brush(
-	points: readonly (readonly [number, number])[],
-	diameterM: number,
-	value: SurfaceValue,
-): SurfaceOp {
+type Polyline = readonly (readonly [number, number])[];
+
+function stroke(points: Polyline, diameterM: number) {
 	const samples = [];
 	for (let i = 0; i + 1 < points.length; i++) {
 		const [ax, ay] = points[i] ?? [0, 0];
@@ -54,11 +54,18 @@ function brush(
 	fixtureId += 1;
 	return {
 		id: `fixture_${fixtureId}`,
-		value,
 		shape: strokeShape(samples, { diameterM, pressureSensitive: false, closeDistanceM: diameterM }),
 		corridorM: diameterM * CORRIDOR_OF_DIAMETER,
 		roughness: 1,
 	};
+}
+
+function brush(points: Polyline, diameterM: number, value: SurfaceValue): SurfaceOp {
+	return { ...stroke(points, diameterM), value };
+}
+
+function areaBrush(points: Polyline, diameterM: number, value: string | null): AreaOp {
+	return { ...stroke(points, diameterM), value };
 }
 
 function wanderingStroke(random: Random, cx: number, cy: number, length: number, segments: number) {
@@ -115,6 +122,86 @@ export function archipelago(): SurfaceOp[] {
 		);
 	}
 	return ops;
+}
+
+/**
+ * The archipelago with mountains, hills, forest, woodland and marsh painted on its
+ * continent, including a forest stroke that clears a glade.
+ */
+export function archipelagoWorld(): WorldLayers {
+	return {
+		surface: archipelago(),
+		relief: [
+			areaBrush(
+				[
+					[-1_500_000, -350_000],
+					[-1_000_000, -250_000],
+					[-600_000, -450_000],
+				],
+				220_000,
+				'mountains',
+			),
+			areaBrush(
+				[
+					[200_000, 150_000],
+					[500_000, 330_000],
+				],
+				160_000,
+				'mountains',
+			),
+			areaBrush(
+				[
+					[-1_300_000, 150_000],
+					[-900_000, 350_000],
+				],
+				200_000,
+				'hills',
+			),
+		],
+		cover: [
+			areaBrush(
+				[
+					[-1_100_000, 50_000],
+					[-700_000, 300_000],
+					[-300_000, 250_000],
+				],
+				260_000,
+				'forest',
+			),
+			areaBrush(
+				[
+					[-900_000, -200_000],
+					[-600_000, -250_000],
+				],
+				180_000,
+				'forest',
+			),
+			areaBrush(
+				[
+					[0, -300_000],
+					[400_000, -150_000],
+				],
+				180_000,
+				'woodland',
+			),
+			areaBrush(
+				[
+					[-450_000, 150_000],
+					[-250_000, 50_000],
+				],
+				140_000,
+				'marsh',
+			),
+			areaBrush(
+				[
+					[-860_000, 190_000],
+					[-820_000, 210_000],
+				],
+				90_000,
+				null,
+			),
+		],
+	};
 }
 
 /** Many strokes over a large continent: the performance reference (PLAN D39). */

@@ -1,5 +1,6 @@
-import { deriveInkMap, type SurfaceOp } from '@map/engine';
-import { inkStyle } from '@map/packs';
+import { deriveMap, type SurfaceOp } from '@map/engine';
+import { fantasyPack, inkStyle } from '@map/packs';
+import type { Scene } from '@map/scene';
 import { describe, expect, it } from 'vitest';
 import { pixelsForMm, sceneToSvg } from './index';
 
@@ -28,11 +29,12 @@ const island: SurfaceOp = {
 };
 
 function svgFor(ops: SurfaceOp[]) {
-	const { scene } = deriveInkMap({
-		ops,
+	const { scene } = deriveMap({
+		layers: { surface: ops, relief: [], cover: [] },
 		frame: { quantumM: 10, seed: 7 },
 		view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
 		style: inkStyle,
+		content: fantasyPack,
 	});
 	return sceneToSvg(scene, inkStyle.palette.light);
 }
@@ -57,6 +59,58 @@ describe('sceneToSvg', () => {
 
 	it('is deterministic', () => {
 		expect(svgFor([island])).toBe(svgFor([island]));
+	});
+});
+
+describe('sceneToSvg marks', () => {
+	const square = Float64Array.from([0, 0, 1000, 0, 1000, -1000, 0, -1000]);
+	const ink = { color: 'ink', widthMm: 0.2 } as const;
+	const scene: Scene = {
+		metersPerMm: METERS_PER_MM,
+		extent: EXTENT,
+		items: [
+			{
+				kind: 'marks',
+				id: 'marks/0',
+				layer: 'marks',
+				styles: [
+					{ fill: 'paper', shadeFill: 'shade', stroke: ink },
+					{ fill: 'paper', shadeFill: 'shade', stroke: { ...ink, widthMm: 0.1 } },
+				],
+				marks: [
+					{ style: 0, body: square, shade: [square], lines: [square] },
+					{ style: 1, body: square, lines: [square] },
+				],
+				provenance: [],
+			},
+			{
+				kind: 'path',
+				id: 'land',
+				layer: 'land',
+				rings: [square],
+				closed: true,
+				fill: 'paper',
+				provenance: [],
+			},
+		],
+	};
+	const svg = sceneToSvg(scene, inkStyle.palette.light);
+	const marks = svg.slice(svg.indexOf('marks/0'));
+
+	it('draws land before the marks standing on it, whatever the item order', () => {
+		expect(svg.indexOf('data-id="land"')).toBeLessThan(svg.indexOf('marks/0'));
+	});
+
+	it('draws each mark whole (body, shade, lines) before the next', () => {
+		const order = [
+			marks.indexOf(`fill="${inkStyle.palette.light.paper}"`),
+			marks.indexOf(`fill="${inkStyle.palette.light.shade}"`),
+			marks.indexOf('stroke-width="2000"'),
+			marks.lastIndexOf(`fill="${inkStyle.palette.light.paper}"`),
+			marks.indexOf('stroke-width="1000"'),
+		];
+		expect(order.every((at) => at >= 0)).toBe(true);
+		expect([...order].sort((a, b) => a - b)).toEqual(order);
 	});
 });
 

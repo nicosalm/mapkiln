@@ -1,5 +1,5 @@
 import { createSession, createWorldDoc, paintStroke, readMeta } from '@map/doc';
-import { type Derived, type DeriveInput, deriveInkMap } from '@map/engine';
+import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
 import { describe, expect, it } from 'vitest';
 import { NEW_WORLD_INIT, type OpenWorld } from '../worlds/worlds';
 import {
@@ -14,8 +14,10 @@ import {
 } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
+import { toolById } from './tools';
 
 const SQUARE_HALF_M = 200_000;
+const LAND = { layer: 'surface', value: 'land' } as const;
 const CORRIDOR_M = 40_000;
 
 function square(cx: number): Float64Array {
@@ -44,7 +46,7 @@ function testWorld(): OpenWorld {
 }
 
 const immediateEngine: Engine = {
-	derive: async (_id, input) => deriveInkMap(input),
+	derive: async (_id, input) => deriveMap(input),
 	preview: async () => [],
 	close: async () => {},
 };
@@ -58,7 +60,7 @@ function controlledEngine() {
 	};
 	const settle = (index: number) => {
 		const job = pending[index];
-		if (job) job.resolve(deriveInkMap(job.input));
+		if (job) job.resolve(deriveMap(job.input));
 	};
 	return { engine, settle };
 }
@@ -66,30 +68,30 @@ function controlledEngine() {
 describe('Editor', () => {
 	it('paints through document commands, then undoes and redoes', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
-		editor.paint('land', [square(0)], CORRIDOR_M);
-		expect(editor.ops).toHaveLength(1);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		expect(editor.layers.surface).toHaveLength(1);
 		expect(editor.canUndo).toBe(true);
 		editor.undo();
-		expect(editor.ops).toHaveLength(0);
+		expect(editor.layers.surface).toHaveLength(0);
 		expect(editor.canRedo).toBe(true);
 		editor.redo();
-		expect(editor.ops).toHaveLength(1);
+		expect(editor.layers.surface).toHaveLength(1);
 		expect(editor.canRedo).toBe(false);
 	});
 
 	it('clears redo history on a new stroke', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
-		editor.paint('land', [square(0)], CORRIDOR_M);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
 		editor.undo();
-		editor.paint('land', [square(SQUARE_HALF_M * 4)], CORRIDOR_M);
+		editor.paint(LAND, [square(SQUARE_HALF_M * 4)], CORRIDOR_M);
 		expect(editor.canRedo).toBe(false);
 	});
 
 	it('shows only the newest result when results arrive out of order', async () => {
 		const { engine, settle } = controlledEngine();
 		const editor = new Editor(testWorld(), engine);
-		editor.paint('land', [square(0)], CORRIDOR_M);
-		editor.paint('land', [square(SQUARE_HALF_M * 4)], CORRIDOR_M);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		editor.paint(LAND, [square(SQUARE_HALF_M * 4)], CORRIDOR_M);
 		const newest = editor.revision;
 		settle(newest - 1);
 		await Promise.resolve();
@@ -103,18 +105,18 @@ describe('Editor', () => {
 		const world = testWorld();
 		const editor = new Editor(world, immediateEngine);
 		const collaborator = createSession(world.doc, 'collaborator');
-		editor.paint('land', [square(0)], CORRIDOR_M);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
 		paintStroke(collaborator, {
 			id: 'op_collaborator',
-			value: 'land',
+			target: LAND,
 			shape: [square(SQUARE_HALF_M * 4)],
 			corridorM: CORRIDOR_M,
 			roughness: 1,
 			now: 0,
 		});
-		expect(editor.ops.map((op) => op.id)).toContain('op_collaborator');
+		expect(editor.layers.surface.map((op) => op.id)).toContain('op_collaborator');
 		editor.undo();
-		expect(editor.ops.map((op) => op.id)).toEqual(['op_collaborator']);
+		expect(editor.layers.surface.map((op) => op.id)).toEqual(['op_collaborator']);
 		collaborator.undo.destroy();
 	});
 
@@ -128,7 +130,7 @@ describe('Editor', () => {
 				}),
 		};
 		const editor = new Editor(world, immediateEngine);
-		editor.paint('land', [square(0)], CORRIDOR_M);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
 		expect(editor.saveState).toBe('saving');
 		commit();
 		await Promise.resolve();
@@ -198,5 +200,35 @@ describe('Editor', () => {
 		expect(editor.measurement?.to.x).toBeCloseTo(100_000);
 		editor.clearMeasurement();
 		expect(editor.measurement).toBeUndefined();
+	});
+
+	it('offers the content pack classes plus Clear for area tools', () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		const relief = editor.areaOptions('relief');
+		expect(relief.map((option) => option.value)).toEqual([
+			...editor.content.relief.map((cls) => cls.id),
+			null,
+		]);
+		expect(editor.paintTarget(toolById('relief'))).toEqual({
+			layer: 'relief',
+			value: editor.content.relief[0]?.id,
+		});
+		editor.chooseAreaOption('relief', relief.length - 1);
+		expect(editor.paintTarget(toolById('relief'))).toEqual({ layer: 'relief', value: null });
+		editor.chooseAreaOption('relief', relief.length + 5);
+		expect(editor.areaClass.relief).toBeNull();
+		expect(editor.paintTarget(toolById('pan'))).toBeUndefined();
+	});
+
+	it('paints relief and cover as their own layers, one undo per stroke', () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		editor.paint({ layer: 'relief', value: 'mountains' }, [square(0)], CORRIDOR_M);
+		editor.paint({ layer: 'cover', value: 'forest' }, [square(0)], CORRIDOR_M);
+		expect(editor.strokeCount).toBe(3);
+		expect(editor.layers.cover.map((op) => op.value)).toEqual(['forest']);
+		editor.undo();
+		expect(editor.layers.cover).toHaveLength(0);
+		expect(editor.layers.relief).toHaveLength(1);
 	});
 });

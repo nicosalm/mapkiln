@@ -1,9 +1,9 @@
 import { surfaceGenerator } from '@map/packs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { CoastCache, coastline } from './coast';
-import { octaveLadder } from './coast-noise';
 import { pathsToRings, totalArea } from './geometry';
+import { naturalOutline, OutlineCache } from './outline';
+import { octaveLadder } from './outline-noise';
 import { foldSurface, type SurfaceOp } from './surface';
 import { circle, FRAME, METERS_PER_MM, op } from './test-fixtures';
 
@@ -20,7 +20,7 @@ const options = {
 };
 
 function coast(ops: SurfaceOp[]) {
-	return coastline(foldSurface(ops, FRAME), ops, options);
+	return naturalOutline(foldSurface(ops, FRAME), ops, options);
 }
 
 function area(paths: ReturnType<typeof coast>): number {
@@ -35,7 +35,7 @@ function pointsNear(paths: ReturnType<typeof coast>, cx: number, limit: number):
 		.sort();
 }
 
-describe('coastline', () => {
+describe('naturalOutline', () => {
 	it('is deterministic', () => {
 		const island = [op(circle(0, 0, RADIUS))];
 		expect(coast(island)).toEqual(coast(island));
@@ -124,11 +124,13 @@ describe('tiled coast cache', () => {
 				fc.array(fc.integer({ min: 1, max: 15 }), { minLength: 2, maxLength: 5 }),
 				(lengths) => {
 					const ops = spread(15);
-					const cache = new CoastCache();
+					const cache = new OutlineCache();
 					for (const length of lengths) {
 						const prefix = ops.slice(0, length);
 						const land = foldSurface(prefix, FRAME);
-						expect(coastline(land, prefix, wide, cache)).toEqual(coastline(land, prefix, wide));
+						expect(naturalOutline(land, prefix, wide, cache)).toEqual(
+							naturalOutline(land, prefix, wide),
+						);
 					}
 				},
 			),
@@ -138,12 +140,12 @@ describe('tiled coast cache', () => {
 
 	it('recomputes only tiles near a local edit', () => {
 		const ops = spread(15);
-		const cache = new CoastCache();
-		coastline(foldSurface(ops, FRAME), ops, wide, cache);
+		const cache = new OutlineCache();
+		naturalOutline(foldSurface(ops, FRAME), ops, wide, cache);
 		const total = cache.tiles.size;
 		const computedBefore = cache.computed;
 		const nudged = [...ops, op(circle(-2_400_000 + RADIUS, -1_200_000, RADIUS / 3))];
-		coastline(foldSurface(nudged, FRAME), nudged, wide, cache);
+		naturalOutline(foldSurface(nudged, FRAME), nudged, wide, cache);
 		const recomputed = cache.computed - computedBefore;
 		expect(recomputed).toBeGreaterThan(0);
 		expect(recomputed).toBeLessThan(total / 2);

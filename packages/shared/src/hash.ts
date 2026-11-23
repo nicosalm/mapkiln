@@ -57,3 +57,10 @@ export class Fingerprint {
 		return `${(this.a >>> 0).toString(16)}:${(this.b >>> 0).toString(16)}`;
 	}
 }
+
+/** A 32-bit hash of a string, for deriving independent seeds from names. */
+export function hashString(text: string, seed: number): number {
+	let h = mix32(seed);
+	for (let i = 0; i < text.length; i++) h = mix32(h ^ text.charCodeAt(i));
+	return h;
+}

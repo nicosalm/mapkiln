@@ -15,8 +15,9 @@
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
-	import { SHORTCUTS } from '#lib/editor/shortcuts.js';
-	import { TOOLS } from '#lib/editor/tools.js';
+	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
+	import ToolOptions from '#lib/editor/tool-options.svelte';
+	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
 	import { exportWorld, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
@@ -72,8 +73,18 @@
 			});
 
 		const toolKeys = Object.fromEntries(TOOLS.map((tool) => [tool.shortcut, run((editor) => (editor.tool = tool.id))]));
+		const optionKeys = Object.fromEntries(
+			AREA_OPTION_KEYS.map((key, index) => [
+				key,
+				run((editor) => {
+					const paints = toolById(editor.tool).paints;
+					if (paints && paints.layer !== 'surface') editor.chooseAreaOption(paints.layer, index);
+				}),
+			]),
+		);
 		const unbind = tinykeys(window, {
 			...toolKeys,
+			...optionKeys,
 			[SHORTCUTS.undo]: run((editor) => editor.undo()),
 			[SHORTCUTS.redo]: run((editor) => editor.redo()),
 			[SHORTCUTS.zoomIn]: run((editor) => editor.zoomIn()),
@@ -148,6 +159,7 @@
 			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
 			<MeasureLabel editor={current.editor} />
 			<EditorToolbar editor={current.editor} />
+			<ToolOptions editor={current.editor} />
 			<ScaleBar editor={current.editor} />
 			<ZoomControls editor={current.editor} />
 		{:else if current.status === 'missing'}

@@ -1,11 +1,6 @@
 <script lang="ts">
-	import {
-		type StrokeSample,
-		type SurfaceOp,
-		strokeOutline,
-		strokeShape,
-	} from '@map/engine';
-	import { inkStyle } from '@map/packs';
+	import type { PaintTarget } from '@map/doc';
+	import { type StrokeSample, strokeOutline, strokeShape } from '@map/engine';
 	import { MapRenderer } from '@map/render-pixi';
 	import type { Ring } from '@map/scene';
 	import { mode } from 'mode-watcher';
@@ -23,6 +18,7 @@
 		WHEEL_ZOOM_SENSITIVITY,
 	} from './config';
 	import type { Editor } from './editor.svelte';
+	import type { PreviewRequest } from './engine-sessions';
 	import { toolById } from './tools';
 	import { contains, type Point, panBy, screenToWorld } from './view';
 
@@ -44,7 +40,9 @@
 	let preview = $state.raw<Ring[]>();
 	let trail = $state.raw<Ring>();
 	let drag = $state.raw<{ kind: 'paint' | 'pan' | 'measure'; pointerId: number; last: Point }>();
+	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
+	let pageSamples: StrokeSample[] = [];
 	let pressureSensitive = false;
 	/** The committed stroke's preview stays visible until the engine delivers this revision. */
 	let holdUntilRevision = $state<number>();
@@ -81,8 +79,11 @@
 	function addSamples(event: PointerEvent): void {
 		const events = event.getCoalescedEvents?.() ?? [event];
 		for (const e of events.length > 0 ? events : [event]) {
-			const p = worldPoint(e);
-			samples.push({ x: p.x, y: p.y, pressure: pressureSensitive ? e.pressure : MOUSE_PRESSURE });
+			const page = worldPoint(e);
+			const ground = editor.groundPoint(page);
+			const pressure = pressureSensitive ? e.pressure : MOUSE_PRESSURE;
+			samples.push({ x: ground.x, y: ground.y, pressure });
+			pageSamples.push({ x: page.x, y: page.y, pressure });
 		}
 	}
 
@@ -94,14 +95,17 @@
 		};
 	}
 
-	function candidate(value: SurfaceOp['value']): SurfaceOp {
-		return {
+	/** The stroke drawn so far, as the engine would paint it. */
+	function candidate(target: PaintTarget): PreviewRequest {
+		const stroke = {
 			id: 'preview',
-			value,
 			shape: strokeShape(samples, brushOptions()),
 			corridorM: editor.brush.corridorPx / ppm,
 			roughness: DEFAULT_ROUGHNESS,
 		};
+		return target.layer === 'surface'
+			? { layer: 'surface', candidate: { ...stroke, value: target.value } }
+			: { layer: target.layer, candidate: { ...stroke, value: target.value } };
 	}
 
 	/** Shows exactly what the stroke will change. */
@@ -111,12 +115,12 @@
 	}
 
 	async function runPreview(): Promise<void> {
-		const value = activeTool.paints;
-		if (!previewWanted || !value || samples.length === 0) return;
+		const target = editor.paintTarget(activeTool);
+		if (!previewWanted || !target || samples.length === 0) return;
 		previewWanted = false;
 		previewInFlight = true;
 		const token = strokeToken;
-		const rings = await editor.preview(candidate(value));
+		const rings = await editor.preview(candidate(target));
 		previewInFlight = false;
 		if (token === strokeToken && drag?.kind === 'paint') preview = rings;
 		if (previewWanted) void runPreview();
@@ -126,7 +130,8 @@
 		const primary = event.button === PRIMARY_BUTTON;
 		const measuring = primary && Boolean(activeTool.measures);
 		const panning = event.button === MIDDLE_BUTTON || (primary && !activeTool.paints && !activeTool.measures);
-		const painting = primary && Boolean(activeTool.paints) && contains(editor.bounds, worldPoint(event));
+		const painting =
+			primary && Boolean(activeTool.paints) && contains(editor.bounds, editor.groundPoint(worldPoint(event)));
 		if (!panning && !painting && !measuring) return;
 		host.setPointerCapture(event.pointerId);
 		drag = {
@@ -138,9 +143,10 @@
 		if (painting) {
 			pressureSensitive = event.pointerType === 'pen';
 			samples = [];
+			pageSamples = [];
 			strokeToken += 1;
 			addSamples(event);
-			trail = strokeOutline(samples, brushOptions());
+			trail = strokeOutline(pageSamples, brushOptions());
 			schedulePreview();
 		}
 	}
@@ -159,7 +165,7 @@
 			return;
 		}
 		addSamples(event);
-		trail = strokeOutline(samples, brushOptions());
+		trail = strokeOutline(pageSamples, brushOptions());
 		schedulePreview();
 	}
 
@@ -170,13 +176,15 @@
 			drag = undefined;
 			return;
 		}
-		if (drag.kind === 'paint' && activeTool.paints && samples.length > 0) {
-			const op = candidate(activeTool.paints);
-			editor.paint(op.value, op.shape, op.corridorM);
+		const target = editor.paintTarget(activeTool);
+		if (drag.kind === 'paint' && target && samples.length > 0) {
+			const { candidate: stroke } = candidate(target);
+			editor.paint(target, stroke.shape, stroke.corridorM);
 			holdUntilRevision = editor.revision;
 			strokeToken += 1;
 			drag = undefined;
 			samples = [];
+			pageSamples = [];
 			return;
 		}
 		cancelStroke();
@@ -185,6 +193,7 @@
 	export function cancelStroke(): void {
 		drag = undefined;
 		samples = [];
+		pageSamples = [];
 		strokeToken += 1;
 		previewWanted = false;
 		preview = undefined;
@@ -204,7 +213,7 @@
 
 	/** The sea's tone fills the canvas; land is drawn over it. */
 	function seaColor(colorScheme: 'light' | 'dark'): number {
-		return Number.parseInt(inkStyle.palette[colorScheme].water.slice(1), 16);
+		return Number.parseInt(editor.style.palette[colorScheme].water.slice(1), 16);
 	}
 
 	function refreshTokens(): void {
@@ -244,7 +253,7 @@
 	});
 
 	$effect(() => {
-		renderer?.setScene(editor.scene, inkStyle.palette[scheme]);
+		renderer?.setScene(editor.scene, editor.style.palette[scheme]);
 	});
 
 	$effect(() => {
@@ -313,7 +322,7 @@
 	style:cursor={cursorStyle}
 	role="application"
 	aria-label="Map canvas"
-	data-op-count={editor.ops.length}
+	data-op-count={editor.strokeCount}
 	data-scene-revision={editor.sceneRevision}
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}

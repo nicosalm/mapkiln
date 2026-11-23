@@ -1,15 +1,15 @@
 // The engine runs here, off the main thread.
-import type { DeriveInput, SurfaceOp } from '@map/engine';
+import type { DeriveInput } from '@map/engine';
 import { expose } from 'comlink';
 import { FOLD_SAVE_DELAY_MS } from './config';
-import { EngineSessions } from './engine-sessions';
+import { EngineSessions, type PreviewRequest } from './engine-sessions';
 import { indexedDbFoldStore } from './fold-store';
 
 const sessions = new EngineSessions(indexedDbFoldStore, FOLD_SAVE_DELAY_MS);
 
 const api = {
 	derive: (worldId: string, input: DeriveInput) => sessions.derive(worldId, input),
-	preview: (worldId: string, candidate: SurfaceOp) => sessions.preview(worldId, candidate),
+	preview: (worldId: string, request: PreviewRequest) => sessions.preview(worldId, request),
 	close: (worldId: string) => sessions.close(worldId),
 };
 

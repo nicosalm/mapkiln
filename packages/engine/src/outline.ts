@@ -1,5 +1,6 @@
-// Coastline as the sea-level contour of a field (after mapgen4): signed distance to the
-// painted edge, plus corridor-scaled noise in a band around it.
+// Natural outlines of painted areas, after mapgen4's coastlines: the zero contour of signed
+// distance to the painted edge plus corridor-scaled noise in a band around it. Coasts use it,
+// and so do the edges of mountain ranges, forests and other painted areas.
 //
 // The field is computed in world-anchored tiles. A tile's values depend only on the land mask
 // and edge samples within a fixed padding, so each tile is fingerprinted and recomputed only
@@ -8,11 +9,11 @@ import type { SurfaceGenerator } from '@map/packs';
 import type { Bounds, Ring } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { area, type Paths64 } from 'clipper2-ts';
-import { coastNoise, octaveLadder } from './coast-noise';
 import { contourRings } from './contour';
 import { distance, pathsToRings, ringToPath, type WorldFrame } from './geometry';
 import { cellX, cellY, type Grid, rasterize, signedDistance } from './grid';
-import { opForSource, type SurfaceOp } from './surface';
+import { coastNoise, octaveLadder } from './outline-noise';
+import { opForSource } from './surface';
 
 const CHAIKIN_NEAR = 0.25;
 const CHAIKIN_FAR = 0.75;
@@ -26,7 +27,7 @@ const TILE_CELLS = 128;
 const EXTRA_PAD_CELLS = 2;
 const ROUGHNESS_PRECISION = 1000;
 
-export interface CoastOptions {
+export interface OutlineOptions {
 	frame: WorldFrame;
 	metersPerMm: number;
 	generator: SurfaceGenerator;
@@ -34,9 +35,17 @@ export interface CoastOptions {
 	extent: Bounds;
 }
 
+/** What the outline needs from each painted op: its precision and roughness. */
+export interface OutlineOp {
+	corridorM: number;
+	roughness: number;
+}
+
 /** Tile values from previous runs, keyed by tile; reused when a tile's fingerprint matches. */
-export class CoastCache {
+export class OutlineCache {
 	tiles = new Map<string, { fingerprint: string; values: Float64Array }>();
+	/** The finished outline, kept while the region and every tile under it are unchanged. */
+	last?: { key: string; outline: Paths64 };
 	computed = 0;
 	reused = 0;
 }
@@ -62,6 +71,11 @@ interface FieldConstants {
 	key: string;
 }
 
+/** Noise in [-1, 1] as a displacement: both ways, or (for inward-only edges) in [-1, 0]. */
+function displacement(noise: number, generator: SurfaceGenerator): number {
+	return generator.inwardOnly ? (noise - 1) / 2 : noise;
+}
+
 function fieldCellM(generator: SurfaceGenerator, metersPerMm: number): number {
 	return generator.finestWavelengthMm * metersPerMm * generator.gridOfFinest;
 }
@@ -71,7 +85,7 @@ export function finestStrokeM(generator: SurfaceGenerator, metersPerMm: number):
 	return fieldCellM(generator, metersPerMm) * generator.finestStrokeOfGrid;
 }
 
-function fieldConstants({ frame, metersPerMm, generator }: CoastOptions): FieldConstants {
+function fieldConstants({ frame, metersPerMm, generator }: OutlineOptions): FieldConstants {
 	const cell = fieldCellM(generator, metersPerMm);
 	const maxCorridor = generator.corridorMaxMm * metersPerMm;
 	const maxAmplitude = maxCorridor * generator.amplitudeOfCorridor * generator.roughnessMax;
@@ -104,7 +118,7 @@ function bucketKey(bx: number, by: number): number {
 
 function boundarySamples(
 	land: Paths64,
-	ops: readonly SurfaceOp[],
+	ops: readonly OutlineOp[],
 	frame: WorldFrame,
 	spacing: number,
 	constants: FieldConstants,
@@ -333,7 +347,7 @@ function computeTile(
 	window: Grid,
 	samples: SampleIndex,
 	constants: FieldConstants,
-	{ generator, frame }: CoastOptions,
+	{ generator, frame }: OutlineOptions,
 ): Float64Array {
 	const windowMask = new Uint8Array(window.width * window.height);
 	for (let j = 0; j < window.height; j++) {
@@ -373,13 +387,16 @@ function computeTile(
 				amplitude > 0 && Math.abs(d) < amplitude
 					? d +
 						amplitude *
-							coastNoise(
-								x,
-								y,
-								corridor * generator.baseWavelengthOfCorridor,
-								constants.ladder,
+							displacement(
+								coastNoise(
+									x,
+									y,
+									corridor * generator.baseWavelengthOfCorridor,
+									constants.ladder,
+									generator,
+									frame.seed,
+								),
 								generator,
-								frame.seed,
 							)
 					: clamped;
 		}
@@ -388,11 +405,11 @@ function computeTile(
 }
 
 /** Natural coastline (world units) for painted land. Pass a cache to reuse unchanged tiles. */
-export function coastline(
+export function naturalOutline(
 	land: Paths64,
-	ops: readonly SurfaceOp[],
-	options: CoastOptions,
-	cache: CoastCache = new CoastCache(),
+	ops: readonly OutlineOp[],
+	options: OutlineOptions,
+	cache: OutlineCache = new OutlineCache(),
 ): Paths64 {
 	const { frame, metersPerMm, generator } = options;
 	const painted = landBounds(land, frame.quantumM);
@@ -401,6 +418,7 @@ export function coastline(
 		painted && ops.length > 0 ? regionGrid(painted, options.extent, constants) : undefined;
 	if (!region) {
 		cache.tiles.clear();
+		cache.last = undefined;
 		return [];
 	}
 
@@ -419,6 +437,11 @@ export function coastline(
 
 	const values = new Float64Array(region.width * region.height);
 	const live = new Set<string>();
+	const outlineKey = new Fingerprint()
+		.add(region.originI)
+		.add(region.originJ)
+		.add(region.width)
+		.add(region.height);
 	for (let tj = 0; tj < region.height; tj += TILE_CELLS) {
 		for (let ti = 0; ti < region.width; ti += TILE_CELLS) {
 			const tileI = region.originI + ti;
@@ -444,6 +467,7 @@ export function coastline(
 				cache.tiles.set(key, entry);
 				cache.computed += 1;
 			}
+			outlineKey.addString(fingerprint);
 			for (let j = 0; j < TILE_CELLS; j++) {
 				values.set(
 					entry.values.subarray(j * TILE_CELLS, (j + 1) * TILE_CELLS),
@@ -453,6 +477,8 @@ export function coastline(
 		}
 	}
 	for (const key of cache.tiles.keys()) if (!live.has(key)) cache.tiles.delete(key);
+	const key = outlineKey.digest();
+	if (cache.last?.key === key) return cache.last.outline;
 
 	// The region's outer ring is water, so every contour closes.
 	for (let j = 0; j < region.height; j++) {
@@ -473,8 +499,10 @@ export function coastline(
 	const unitsPerMm2 = unitsPerMm * unitsPerMm;
 	const minIslet = generator.minIsletAreaMm2 * unitsPerMm2;
 	const minLake = generator.minLakeAreaMm2 * unitsPerMm2;
-	return result.filter((path) => {
+	const outline = result.filter((path) => {
 		const signed = area(path);
 		return signed >= 0 ? signed >= minIslet : -signed >= minLake;
 	});
+	cache.last = { key, outline };
+	return outline;
 }

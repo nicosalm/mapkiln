@@ -1,0 +1,45 @@
+<script lang="ts">
+	import * as Kbd from '#lib/components/ui/kbd/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import type { Editor } from './editor.svelte';
+	import { AREA_OPTION_KEYS } from './shortcuts';
+	import { toolById } from './tools';
+
+	let { editor }: { editor: Editor } = $props();
+
+	const tool = $derived(toolById(editor.tool));
+	const layer = $derived(tool.paints && tool.paints.layer !== 'surface' ? tool.paints.layer : undefined);
+	const options = $derived(layer ? editor.areaOptions(layer) : []);
+	const selected = $derived(
+		layer ? String(options.findIndex((option) => option.value === editor.areaClass[layer])) : '',
+	);
+</script>
+
+{#if layer}
+	<div class="bg-surface-raised absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border p-1 shadow-md">
+		<ToggleGroup.Root
+			type="single"
+			value={selected}
+			onValueChange={(value) => {
+				if (value !== '') editor.chooseAreaOption(layer, Number(value));
+			}}
+			aria-label={`${tool.label} to paint`}
+		>
+			{#each options as option, index (option.label)}
+				<Tooltip.Root>
+					<Tooltip.Trigger>
+						{#snippet child({ props })}
+							<ToggleGroup.Item {...props} value={String(index)} class="px-3 text-sm">
+								{option.label}
+							</ToggleGroup.Item>
+						{/snippet}
+					</Tooltip.Trigger>
+					{#if AREA_OPTION_KEYS[index]}
+						<Tooltip.Content side="bottom"><Kbd.Root>{AREA_OPTION_KEYS[index]}</Kbd.Root></Tooltip.Content>
+					{/if}
+				</Tooltip.Root>
+			{/each}
+		</ToggleGroup.Root>
+	</div>
+{/if}

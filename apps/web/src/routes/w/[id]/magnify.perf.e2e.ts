@@ -23,7 +23,7 @@ test('magnifies the heavy continent smoothly', async ({ page }, testInfo) => {
 	const doc = createWorldDoc(NEW_WORLD_INIT);
 	const session = createSession(doc, 'perf');
 	for (const op of heavyContinent(STROKES)) {
-		paintStroke(session, { ...op, now: 0 });
+		paintStroke(session, { ...op, target: { layer: 'surface', value: op.value }, now: 0 });
 	}
 	const file = testInfo.outputPath('heavy.world');
 	const { writeFile } = await import('node:fs/promises');

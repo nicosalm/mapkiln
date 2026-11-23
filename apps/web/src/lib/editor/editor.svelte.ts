@@ -1,6 +1,6 @@
-import { paintStroke, readSurface } from '@map/doc';
-import type { SurfaceOp, SurfaceValue } from '@map/engine';
-import { inkStyle } from '@map/packs';
+import { type PaintTarget, paintStroke, readWorld } from '@map/doc';
+import { type AreaLayerId, groundY, type SurfaceLookup, type WorldLayers } from '@map/engine';
+import { type ContentPack, resolveContentPack, resolveStyle, type StylePack } from '@map/packs';
 import type { Bounds, Ring, Scene } from '@map/scene';
 import type { OpenWorld } from '../worlds/worlds';
 import { type BrushSizing, brushSizing } from './brush';
@@ -18,11 +18,21 @@ import {
 	ZOOM_STEP,
 } from './config';
 import type { Engine } from './engine-client';
+import type { PreviewRequest } from './engine-sessions';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
-import type { ToolId } from './tools';
+import type { ToolDef, ToolId } from './tools';
 import { centeredView, type Point, pixelsPerMeter, type View, type Viewport, zoomAt } from './view';
+
+/** One choice in a painting tool's options: a class, or null to clear the layer. */
+export interface AreaOption {
+	value: string | null;
+	label: string;
+}
+
+const CLEAR_LABEL = 'Clear';
+const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [] };
 
 function worldBounds(world: OpenWorld): Bounds {
 	const { width, height, quantum } = world.meta.surface;
@@ -38,8 +48,13 @@ export class Editor {
 	readonly world: OpenWorld;
 	readonly bounds: Bounds;
 	readonly frame: { quantumM: number; seed: number };
+	readonly content: ContentPack;
+	readonly style: StylePack;
 
-	ops = $state.raw<SurfaceOp[]>([]);
+	/** Every stroke in the world, per paint layer. */
+	layers = $state.raw<WorldLayers>(NO_LAYERS);
+	/** The class each area tool paints; null clears. */
+	areaClass = $state<Record<AreaLayerId, string | null>>({ relief: null, cover: null });
 	/** Records that failed validation; skipped, never allowed to break the editor. */
 	quarantined = $state(0);
 	tool = $state<ToolId>('land');
@@ -59,13 +74,15 @@ export class Editor {
 	saveState = $state<'saved' | 'saving'>('saved');
 	#pendingSaves = 0;
 
-	/** The latest derived map. Lags `ops` briefly while the engine works off the main thread. */
+	/** The latest derived map. Lags `layers` briefly while the engine works off the main thread. */
 	scene = $state.raw<Scene>({
 		metersPerMm: METERS_PER_MM,
 		extent: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
 		items: [],
 	});
-	/** Increments on every change to `ops`. */
+	/** Where the ground is drawn in the tilted view, as of the latest scene. */
+	surface = $state.raw<SurfaceLookup>({ cellM: 1, tileCells: 1, tiles: [] });
+	/** Increments on every change to `layers`. */
 	revision = $state(0);
 	/** Revision that `scene` reflects. */
 	sceneRevision = $state(0);
@@ -82,6 +99,12 @@ export class Editor {
 		this.#engine = engine;
 		this.bounds = worldBounds(world);
 		this.frame = { quantumM: world.meta.surface.quantum, seed: world.meta.seed };
+		this.content = resolveContentPack(world.meta.packs);
+		this.style = resolveStyle(world.meta.defaultStyle);
+		this.areaClass = {
+			relief: this.content.relief[0]?.id ?? null,
+			cover: this.content.cover[0]?.id ?? null,
+		};
 		this.view = centeredView(this.bounds, HOME_MAGNIFICATION);
 		this.scene = { metersPerMm: METERS_PER_MM, extent: this.bounds, items: [] };
 		world.doc.on('update', this.#onDocUpdate);
@@ -97,10 +120,38 @@ export class Editor {
 		void this.#engine.close(this.world.summary.id);
 	}
 
-	paint(value: SurfaceValue, shape: Ring[], corridorM: number): void {
+	/** Total strokes across every layer. */
+	get strokeCount(): number {
+		return this.layers.surface.length + this.layers.relief.length + this.layers.cover.length;
+	}
+
+	/** What a painting tool paints right now, or undefined for tools that don't paint. */
+	paintTarget(tool: ToolDef): PaintTarget | undefined {
+		const paints = tool.paints;
+		if (!paints) return undefined;
+		return paints.layer === 'surface'
+			? paints
+			: { layer: paints.layer, value: this.areaClass[paints.layer] };
+	}
+
+	/** The classes an area tool can paint, from the world's content pack, then Clear. */
+	areaOptions(layer: AreaLayerId): AreaOption[] {
+		return [
+			...this.content[layer].map((cls) => ({ value: cls.id, label: cls.label })),
+			{ value: null, label: CLEAR_LABEL },
+		];
+	}
+
+	/** Picks an area tool's option by position (shortcut keys 1, 2, 3...). */
+	chooseAreaOption(layer: AreaLayerId, index: number): void {
+		const option = this.areaOptions(layer)[index];
+		if (option) this.areaClass = { ...this.areaClass, [layer]: option.value };
+	}
+
+	paint(target: PaintTarget, shape: Ring[], corridorM: number): void {
 		paintStroke(this.world.session, {
 			id: `op_${crypto.randomUUID()}`,
-			value,
+			target,
 			shape,
 			corridorM,
 			roughness: DEFAULT_ROUGHNESS,
@@ -116,8 +167,17 @@ export class Editor {
 		this.world.session.undo.redo();
 	}
 
-	preview(candidate: SurfaceOp): Promise<Ring[]> {
-		return this.#engine.preview(this.world.summary.id, candidate);
+	preview(request: PreviewRequest): Promise<Ring[]> {
+		return this.#engine.preview(this.world.summary.id, request);
+	}
+
+	/**
+	 * The point on the ground drawn at a point on the page. The terrain is tilted, so high
+	 * ground appears lifted: a pointer over a mountain means the mountain, not what lies
+	 * behind it.
+	 */
+	groundPoint(page: Point): Point {
+		return { x: page.x, y: groundY(this.surface, page.x, page.y) };
 	}
 
 	get pixelsPerMeter(): number {
@@ -217,26 +277,28 @@ export class Editor {
 	}
 
 	private refresh(): void {
-		const { ops, quarantined } = readSurface(this.world.doc);
+		const { layers, quarantined } = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
 		this.quarantined = quarantined.length;
-		this.ops = ops;
+		this.layers = layers;
 		this.syncUndoState();
 		this.revision += 1;
 		const revision = this.revision;
 		this.#engine
 			.derive(this.world.summary.id, {
-				ops,
+				layers,
 				frame: this.frame,
 				view: { extent: this.bounds, metersPerMm: METERS_PER_MM },
-				style: inkStyle,
+				style: this.style,
+				content: this.content,
 			})
-			.then(({ scene }) => {
+			.then(({ scene, surface }) => {
 				// Results can arrive out of order; only the newest revision is shown.
 				if (revision < this.sceneRevision) return;
 				this.scene = scene;
+				this.surface = surface;
 				this.sceneRevision = revision;
 			});
 	}

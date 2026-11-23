@@ -401,6 +401,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
     devDependencies:
       '@map/engine':
         specifier: workspace:*

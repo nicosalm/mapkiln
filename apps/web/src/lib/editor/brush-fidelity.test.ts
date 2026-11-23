@@ -2,8 +2,8 @@
 // more spill than stroke), because every stroke wandered by the same on-screen corridor and
 // strokes thinner than the coast field's grid broke up. Every allowed size must now paint
 // close to what it shows.
-import { deriveInkMap, ringToPath, strokeShape } from '@map/engine';
-import { inkStyle } from '@map/packs';
+import { deriveMap, ringToPath, strokeShape } from '@map/engine';
+import { fantasyPack, inkStyle } from '@map/packs';
 import { area, difference, FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { describe, expect, it } from 'vitest';
 import { brushSizing } from './brush';
@@ -55,15 +55,17 @@ function paintedFidelity(chosenPx: number, magnification: number) {
 		corridorM: corridorPx / ppm,
 		roughness: DEFAULT_ROUGHNESS,
 	};
-	const { scene } = deriveInkMap({
-		ops: [op],
+	const { scene } = deriveMap({
+		layers: { surface: [op], relief: [], cover: [] },
 		frame: WORLD_FRAME,
 		view: { extent: WORLD, metersPerMm: METERS_PER_MM },
 		style: inkStyle,
+		content: fantasyPack,
 	});
 	const toPaths = (rings: readonly Float64Array[]) =>
 		rings.map((ring) => ringToPath(ring, WORLD_FRAME.quantumM, 0));
-	const land = toPaths(scene.items.find((item) => item.id === 'land')?.rings ?? []);
+	const landItem = scene.items.find((item) => item.id === 'land');
+	const land = toPaths(landItem?.kind === 'path' ? landItem.rings : []);
 	const stroke = toPaths(shape);
 	const painted = totalArea(stroke);
 	return {

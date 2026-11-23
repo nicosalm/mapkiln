@@ -2,7 +2,7 @@
 // data written by newer clients survives older code.
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const MAX_ROUGHNESS = 1;
 
 export const SurfaceSchema = z.looseObject({
@@ -25,12 +25,21 @@ export const WorldMetaSchema = z.looseObject({
 export type WorldMeta = z.infer<typeof WorldMetaSchema>;
 
 export const PaintRoleSchema = z.enum(['surface', 'relief', 'cover', 'political']);
+export type PaintRole = z.infer<typeof PaintRoleSchema>;
 
-export const SurfaceValueSchema = z.looseObject({ surface: z.enum(['land', 'water']) });
+const ClassIdSchema = z.string().min(1);
+
+/** What a stroke paints, per layer role. Area layers also accept null: clear the area. */
+export const PaintValueSchemas = {
+	surface: z.looseObject({ surface: z.enum(['land', 'water']) }),
+	relief: z.looseObject({ relief: ClassIdSchema }).nullable(),
+	cover: z.looseObject({ cover: ClassIdSchema }).nullable(),
+} as const;
+export type PaintLayerRole = keyof typeof PaintValueSchemas;
 
 export const PaintOpSchema = z.looseObject({
 	id: z.string().min(1),
-	value: SurfaceValueSchema,
+	value: z.unknown(),
 	geom: z.custom<Uint8Array>((value) => value instanceof Uint8Array, 'Expected binary geometry'),
 	/** Stroke precision in coordinate units. */
 	corridor: z.number().int().nonnegative(),

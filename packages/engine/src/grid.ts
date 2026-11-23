@@ -140,3 +140,17 @@ export function signedDistance(grid: Grid, mask: Uint8Array): Float64Array {
 	}
 	return out;
 }
+
+/** Bilinear sample of cell-center values at a world point; edges clamp to the nearest cell. */
+export function sampleGrid(grid: Grid, values: Float64Array, x: number, y: number): number {
+	const gx = Math.min(grid.width - 1, Math.max(0, x / grid.cell - HALF - grid.originI));
+	const gy = Math.min(grid.height - 1, Math.max(0, y / grid.cell - HALF - grid.originJ));
+	const i = Math.min(grid.width - 2, Math.floor(gx));
+	const j = Math.min(grid.height - 2, Math.floor(gy));
+	const fx = gx - i;
+	const fy = gy - j;
+	const at = (di: number, dj: number) => values[(j + dj) * grid.width + i + di] ?? 0;
+	return (
+		(at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy
+	);
+}

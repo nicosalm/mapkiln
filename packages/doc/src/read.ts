@@ -1,40 +1,51 @@
 // Tolerant reads: each record is validated on its own. A bad record (from a buggy or
 // malicious client) is quarantined and reported, never allowed to break the editor.
-import type { SurfaceOp } from '@map/engine';
+import type { AreaOp, SurfaceOp, WorldLayers } from '@map/engine';
+import type { Ring } from '@map/scene';
 import type * as Y from 'yjs';
 import { decodeRings } from './geometry';
-import { PaintOpSchema } from './schema';
-import { readMeta, surfaceOps } from './world';
+import { type PaintLayerRole, PaintOpSchema, PaintValueSchemas } from './schema';
+import { layerOps, readMeta } from './world';
 
 export interface Quarantined {
 	where: string;
 	reason: string;
 }
 
-export interface SurfaceRead {
-	ops: SurfaceOp[];
+export interface WorldRead {
+	layers: WorldLayers;
 	quarantined: Quarantined[];
 }
 
-export function readSurface(doc: Y.Doc): SurfaceRead {
-	const { quantum } = readMeta(doc).surface;
-	const ops: SurfaceOp[] = [];
-	const quarantined: Quarantined[] = [];
-	surfaceOps(doc).forEach((raw, index) => {
-		const where = `paint/surface/ops/${index}`;
+interface DecodedOp {
+	id: string;
+	value: unknown;
+	shape: Ring[];
+	corridorM: number;
+	roughness: number;
+}
+
+function readLayer(
+	doc: Y.Doc,
+	role: PaintLayerRole,
+	quantum: number,
+	quarantined: Quarantined[],
+): DecodedOp[] {
+	const ops: DecodedOp[] = [];
+	layerOps(doc, role).forEach((raw, index) => {
+		const where = `paint/${role}/ops/${index}`;
 		const parsed = PaintOpSchema.safeParse(raw);
-		if (!parsed.success) {
-			quarantined.push({
-				where,
-				reason: parsed.error.issues.map((issue) => issue.message).join('; '),
-			});
+		const value = parsed.success ? PaintValueSchemas[role].safeParse(parsed.data.value) : undefined;
+		if (!parsed.success || !value?.success) {
+			const issues = parsed.success ? (value?.error?.issues ?? []) : parsed.error.issues;
+			quarantined.push({ where, reason: issues.map((issue) => issue.message).join('; ') });
 			return;
 		}
 		try {
 			const { rings } = decodeRings(parsed.data.geom, quantum);
 			ops.push({
 				id: parsed.data.id,
-				value: parsed.data.value.surface,
+				value: value.data,
 				shape: rings,
 				corridorM: parsed.data.corridor * quantum,
 				roughness: parsed.data.roughness,
@@ -43,5 +54,24 @@ export function readSurface(doc: Y.Doc): SurfaceRead {
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
 		}
 	});
-	return { ops, quarantined };
+	return ops;
+}
+
+function classOf(value: unknown, key: 'relief' | 'cover'): string | null {
+	return value === null ? null : String((value as Record<string, unknown>)[key]);
+}
+
+export function readWorld(doc: Y.Doc): WorldRead {
+	const { quantum } = readMeta(doc).surface;
+	const quarantined: Quarantined[] = [];
+	const surface: SurfaceOp[] = readLayer(doc, 'surface', quantum, quarantined).map((op) => ({
+		...op,
+		value: (op.value as { surface: SurfaceOp['value'] }).surface,
+	}));
+	const area = (role: 'relief' | 'cover'): AreaOp[] =>
+		readLayer(doc, role, quantum, quarantined).map((op) => ({
+			...op,
+			value: classOf(op.value, role),
+		}));
+	return { layers: { surface, relief: area('relief'), cover: area('cover') }, quarantined };
 }

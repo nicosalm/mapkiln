@@ -1,8 +1,8 @@
 // Timings on the heavy reference worlds (PLAN D39). Run on demand with `pnpm perf`; results
 // are reported, not asserted, because machines and CI runners vary.
-import { inkStyle } from '@map/packs';
+import { fantasyPack, inkStyle } from '@map/packs';
 import { describe, expect, it } from 'vitest';
-import { createCaches, deriveInkMap } from './derive';
+import { createCaches, deriveMap, type WorldLayers } from './derive';
 import { FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM, heavyContinent } from './fixtures';
 import { restoreFold, snapshotFold } from './fold-snapshot';
 
@@ -21,16 +21,17 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 			const ops = heavyContinent(strokes + 1);
 			const before = ops.slice(0, strokes);
 			const caches = createCaches();
-			const input = { frame: FIXTURE_FRAME, view, style: inkStyle };
-			const coldMs = time(() => deriveInkMap({ ...input, ops: before }, caches));
+			const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack };
+			const world = (surface: WorldLayers['surface']) => ({ surface, relief: [], cover: [] });
+			const coldMs = time(() => deriveMap({ ...input, layers: world(before) }, caches));
 			const stored = structuredClone(snapshotFold(caches.fold, before, FIXTURE_FRAME));
 			const reopened = createCaches();
 			const reopenMs = time(() => {
 				restoreFold(reopened.fold, stored, FIXTURE_FRAME);
-				deriveInkMap({ ...input, ops: before }, reopened);
+				deriveMap({ ...input, layers: world(before) }, reopened);
 			});
-			const appendMs = time(() => deriveInkMap({ ...input, ops }, caches));
-			const undoMs = time(() => deriveInkMap({ ...input, ops: before }, caches));
+			const appendMs = time(() => deriveMap({ ...input, layers: world(ops) }, caches));
+			const undoMs = time(() => deriveMap({ ...input, layers: world(before) }, caches));
 			return { strokes, coldMs, reopenMs, appendMs, undoMs };
 		});
 		process.stdout.write(`${JSON.stringify(rows)}\n`);

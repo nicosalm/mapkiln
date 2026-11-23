@@ -10,7 +10,8 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@map/scene": "workspace:*"
+		"@map/scene": "workspace:*",
+		"fflate": "^0.8.3"
 	},
 	"devDependencies": {
 		"@map/engine": "workspace:*",

@@ -13,6 +13,9 @@ export const SHORTCUTS = {
 
 export type ShortcutAction = keyof typeof SHORTCUTS;
 
+/** Number keys pick a painting tool's options, in the order the options bar shows them. */
+export const AREA_OPTION_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+
 const MAC_PLATFORM = /Mac|iPhone|iPad/;
 
 function isMac(): boolean {
