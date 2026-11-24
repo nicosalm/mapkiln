@@ -9,7 +9,8 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { BRUSH_MIN_PX } from './config';
 	import type { Editor } from './editor.svelte';
-	import { SHORTCUTS } from './shortcuts';
+	import KeyCue from './key-cue.svelte';
+	import { keyCue, SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
 	import { TOOLS, type ToolId, toolById } from './tools';
 
@@ -28,6 +29,7 @@
 	<ToggleGroup.Root
 		type="single"
 		orientation="vertical"
+		size="lg"
 		bind:value={() => editor.tool, selectTool}
 		aria-label="Tools"
 		class="flex-col"
@@ -36,8 +38,15 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<ToggleGroup.Item {...props} value={tool.id} aria-label={tool.label}>
+						<ToggleGroup.Item
+							{...props}
+							value={tool.id}
+							aria-label={tool.label}
+							aria-keyshortcuts={keyCue(tool.shortcut)}
+							class="relative"
+						>
 							<tool.icon />
+							<KeyCue binding={tool.shortcut} />
 						</ToggleGroup.Item>
 					{/snippet}
 				</Tooltip.Trigger>
@@ -55,6 +64,7 @@
 	{#if toolById(editor.tool).paints}
 		<Separator />
 		<ToolButton
+			size="icon-lg"
 			label="Larger brush"
 			icon={PlusIcon}
 			binding={SHORTCUTS.brushLarger}
@@ -63,6 +73,7 @@
 		/>
 		<span class="text-fg-muted text-xs tabular-nums"><span class="sr-only">Brush size </span>{editor.brush.paintPx}px</span>
 		<ToolButton
+			size="icon-lg"
 			label="Smaller brush"
 			icon={MinusIcon}
 			binding={SHORTCUTS.brushSmaller}
@@ -77,6 +88,7 @@
 
 	<Separator />
 	<ToolButton
+		size="icon-lg"
 		label="Undo"
 		icon={Undo2Icon}
 		binding={SHORTCUTS.undo}
@@ -84,6 +96,7 @@
 		onclick={() => editor.undo()}
 	/>
 	<ToolButton
+		size="icon-lg"
 		label="Redo"
 		icon={Redo2Icon}
 		binding={SHORTCUTS.redo}

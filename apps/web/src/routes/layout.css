@@ -45,6 +45,10 @@
 	--radius-lg: var(--radius-base);
 	--radius-xl: calc(var(--radius-base) + 4px);
 
+	/* Below Tailwind's own scale: a key cue in the corner of a button. */
+	--text-2xs: var(--font-size-2xs);
+	--text-2xs--line-height: 1;
+
 	--font-sans: var(--font-family-ui);
 	--font-mono: var(--font-family-mono);
 	--default-transition-duration: var(--duration-base);

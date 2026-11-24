@@ -255,6 +255,10 @@ Biome tone and a color style pack (PLAN D62), with a switch for it.
 
 **Not done, on purpose** (DEFERRED): a style picker for more than two styles; a richer climate (level land is as wet far inland as at the coast); sea depth as a world setting.
 
+## Key cues (2026-11-24)
+
+Shortcuts were only in tooltips. Every control worked by a single key now shows that key small in its corner: the tools (B, E, T, F, H, M), a painting tool's options (1, 2, 3...) and the brush size buttons ([ and ]). Shortcuts with modifiers keep to their tooltips: they do not fit a corner. The cue is one component (`key-cue.svelte`) reading the one shortcut registry, hidden from a control's name and given to assistive technology as `aria-keyshortcuts`. The toolbar's buttons grew from 32 to 36 px, all alike, so a cue clears its icon. Tests: 411 unit, property and component tests (the cue's rule, the toolbar and the options bar with axe checks), 11 end-to-end tests (one measures, in the built app, that each cue sits inside its button and clear of its icon, and that every button of the bar is one size).
+
 ## Next up: the rest of M2
 
 Naming by pointing with the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.

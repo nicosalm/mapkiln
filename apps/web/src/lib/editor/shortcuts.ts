@@ -37,3 +37,12 @@ export function shortcutKeys(binding: string): string[] {
 		return part.length === 1 ? part.toUpperCase() : part;
 	});
 }
+
+/**
+ * What a key cue shows for a binding: its key, when one key alone is the whole shortcut. A
+ * binding with modifiers has none: it does not fit in a button's corner.
+ */
+export function keyCue(binding: string): string | undefined {
+	const keys = shortcutKeys(binding);
+	return keys.length === 1 ? keys[0] : undefined;
+}

@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
+import { AREA_OPTION_KEYS } from './shortcuts';
 import ToolOptions from './tool-options.svelte';
 import type { ToolId } from './tools';
 
@@ -48,6 +49,20 @@ describe('tool options', () => {
 		await option('Mountains').click();
 		expect(editor.areaClass.relief).toBe('mountains');
 		await expect.element(option('Mountains')).toBeChecked();
+	});
+
+	it('shows each option’s number key in its corner, outside its name', async () => {
+		const editor = shown('relief');
+		const labels = [...editor.content.relief.map((cls) => cls.label), 'Clear'];
+		for (const [index, label] of labels.entries()) {
+			const control = option(label);
+			const key = AREA_OPTION_KEYS[index];
+			await expect.element(control).toHaveAccessibleName(label);
+			await expect.element(control).toHaveAttribute('aria-keyshortcuts', key);
+			const cue = control.element().querySelector('[data-slot="key-cue"]');
+			expect(cue?.textContent?.trim()).toBe(key);
+			expect(cue?.getAttribute('aria-hidden')).toBe('true');
+		}
 	});
 
 	it('is reached and worked from the keyboard', async () => {

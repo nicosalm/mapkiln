@@ -3,6 +3,7 @@
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import type { Editor } from './editor.svelte';
+	import KeyCue from './key-cue.svelte';
 	import { AREA_OPTION_KEYS } from './shortcuts';
 	import { toolById } from './tools';
 
@@ -30,16 +31,23 @@
 			aria-label={`${tool.label} to paint`}
 		>
 			{#each options as option, index (option.label)}
+				{@const key = AREA_OPTION_KEYS[index]}
 				<Tooltip.Root>
 					<Tooltip.Trigger>
 						{#snippet child({ props })}
-							<ToggleGroup.Item {...props} value={String(index)} class="px-3 text-sm">
+							<ToggleGroup.Item
+								{...props}
+								value={String(index)}
+								aria-keyshortcuts={key}
+								class="relative pr-4! text-sm"
+							>
 								{option.label}
+								{#if key}<KeyCue binding={key} />{/if}
 							</ToggleGroup.Item>
 						{/snippet}
 					</Tooltip.Trigger>
-					{#if AREA_OPTION_KEYS[index]}
-						<Tooltip.Content side="bottom"><Kbd.Root>{AREA_OPTION_KEYS[index]}</Kbd.Root></Tooltip.Content>
+					{#if key}
+						<Tooltip.Content side="bottom"><Kbd.Root>{key}</Kbd.Root></Tooltip.Content>
 					{/if}
 				</Tooltip.Root>
 			{/each}

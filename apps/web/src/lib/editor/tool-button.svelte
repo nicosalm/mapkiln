@@ -2,7 +2,9 @@
 	import type { Component } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import KeyCue from './key-cue.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
+	import { keyCue } from './shortcuts';
 
 	let {
 		label,
@@ -12,6 +14,7 @@
 		onclick,
 		side = 'right',
 		pressed,
+		size = 'icon',
 	}: {
 		label: string;
 		icon: Component;
@@ -22,6 +25,8 @@
 		side?: 'right' | 'top' | 'left' | 'bottom';
 		/** For toggles: whether the setting is on (shown highlighted, announced as pressed). */
 		pressed?: boolean;
+		/** The larger size leaves the corner free for a key cue: every button of a bar that shows cues takes it. */
+		size?: 'icon' | 'icon-lg';
 	} = $props();
 </script>
 
@@ -32,14 +37,16 @@
 			<span {...props} class="inline-flex">
 				<Button
 					variant="ghost"
-					size="icon"
+					{size}
 					aria-label={label}
 					aria-pressed={pressed}
-					class={pressed ? 'bg-surface-hover' : undefined}
+					aria-keyshortcuts={binding ? keyCue(binding) : undefined}
+					class={['relative', pressed && 'bg-surface-hover']}
 					disabled={Boolean(disabledReason)}
 					{onclick}
 				>
 					<Icon />
+					{#if binding}<KeyCue {binding} />{/if}
 				</Button>
 			</span>
 		{/snippet}

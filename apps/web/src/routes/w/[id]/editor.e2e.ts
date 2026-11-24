@@ -12,6 +12,8 @@ const COLOR_TOLERANCE = 3;
 /** Ground without color has its red, green and blue within this of each other, of 255. */
 const NEUTRAL_WITHIN = 12;
 type Scheme = 'light' | 'dark';
+/** The icon set draws inside a margin of two of its 24 units: an icon's box is that much larger than its ink. */
+const ICON_MARGIN_SHARE = 2 / 24;
 
 async function newWorld(page: Page) {
 	await page.goto('/');
@@ -202,6 +204,57 @@ test('switches tools from the keyboard', async ({ page }) => {
 	await expect(page.getByRole('radio', { name: 'Water' })).toHaveAttribute('aria-checked', 'true');
 	await page.keyboard.press('b');
 	await expect(page.getByRole('radio', { name: 'Land' })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('shows each tool’s key in the corner of its button, clear of its icon’s ink', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const tools = page.getByRole('group', { name: 'Tools' }).getByRole('radio');
+	const keys = await tools.evaluateAll(
+		(controls, marginShare) =>
+			controls.map((control) => {
+				const cue = control.querySelector('[data-slot="key-cue"]');
+				const icon = control.querySelector('svg')?.getBoundingClientRect();
+				const at = cue?.getBoundingClientRect();
+				const box = control.getBoundingClientRect();
+				const margin = (icon?.width ?? 0) * marginShare;
+				return {
+					key: cue?.textContent?.trim(),
+					named: control.getAttribute('aria-keyshortcuts'),
+					clearOfIcon: Boolean(
+						icon && at && (at.left >= icon.right - margin || at.top >= icon.bottom - margin),
+					),
+					inside: Boolean(at && at.right <= box.right && at.bottom <= box.bottom),
+					size: `${box.width}x${box.height}`,
+				};
+			}),
+		ICON_MARGIN_SHARE,
+	);
+	expect(keys.map(({ key }) => key)).toEqual(['B', 'E', 'T', 'F', 'H', 'M']);
+	for (const { key, named, clearOfIcon, inside } of keys) {
+		expect(named).toBe(key);
+		expect(clearOfIcon).toBe(true);
+		expect(inside).toBe(true);
+	}
+	// Every button of the bar is one size, with or without a cue.
+	const others = await page
+		.getByRole('button', { name: /^(Larger brush|Smaller brush|Undo|Redo)$/ })
+		.evaluateAll((controls) =>
+			controls.map((control) => {
+				const { width, height } = control.getBoundingClientRect();
+				return `${width}x${height}`;
+			}),
+		);
+	expect(others).toHaveLength(4);
+	expect(new Set([...keys.map(({ size }) => size), ...others]).size).toBe(1);
+
+	// The key a cue shows is the key that works.
+	await page.keyboard.press('m');
+	await expect(page.getByRole('radio', { name: 'Measure' })).toHaveAttribute(
+		'aria-checked',
+		'true',
+	);
 });
 
 test('paints relief and cover, choosing what to paint from the options bar', async ({ page }) => {
