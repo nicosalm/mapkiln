@@ -7,7 +7,7 @@ import type { SeaField } from '@map/scene';
 import { Fingerprint, hashString, noise3 } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
 import { addPaths, type WorldFrame } from '../geometry';
-import { coarsen, depthInside, type Grid } from '../grid';
+import { depthInside, type Grid } from '../grid';
 import { clamp01 } from '../math';
 
 const SEA_Z = 52.4;
@@ -18,30 +18,34 @@ const MIDWAY_PEAK = 4;
 /** The sea as last built, kept while the coastline it was built from stands. */
 export class SeaCache {
 	last?: { inputs: string; sea: SeaField };
+	/**
+	 * How the depth varies at each cell of the sea's grid, where it has been asked for. It
+	 * belongs to the place, not the coastline, so it outlasts every change to the land that
+	 * keeps the grid where it is.
+	 */
+	swell?: { of: string; at: Float64Array };
 }
 
 export interface SeaInput {
 	/** The natural coastline, in world units. */
 	land: Paths64;
-	/** The land as a mask on the heightfield's grid: a cell is 1 where its center is on land. */
-	mask: { grid: Grid; land: Uint8Array };
+	/**
+	 * The land as a mask on the sea's own coarse cells: a cell is land if any of the
+	 * heightfield's cells in it is, so no islet is lost.
+	 */
+	shores: { grid: Grid; mask: Uint8Array };
 	generator: TerrainGenerator;
 	frame: WorldFrame;
 	metersPerMm: number;
 }
 
-function inputsKey({ land, generator, frame, metersPerMm }: SeaInput): string {
-	const key = new Fingerprint().addString(JSON.stringify({ generator, frame, metersPerMm }));
-	addPaths(key, land);
-	return key.digest();
-}
-
 export function seaField(input: SeaInput, cache: SeaCache): SeaField {
-	const inputs = inputsKey(input);
+	const { land, shores, generator, frame, metersPerMm } = input;
+	const settings = JSON.stringify({ generator, frame, metersPerMm });
+	const key = new Fingerprint().addString(settings);
+	addPaths(key, land);
+	const inputs = key.digest();
 	if (cache.last?.inputs === inputs) return cache.last.sea;
-	const { land, mask, generator, frame, metersPerMm } = input;
-	// A sea cell is land if any of the heightfield's cells in it is: no islet is lost.
-	const shores = coarsen(mask.grid, mask.land, generator.coarseCells);
 	const cellM = shores.grid.cell;
 	const reachM = generator.seaReachMm * metersPerMm;
 	const bounds = getBoundsPaths(land);
@@ -65,6 +69,11 @@ export function seaField(input: SeaInput, cache: SeaCache): SeaField {
 	}
 
 	const offshore = depthInside(grid, water);
+	const place = `${settings}:${originI},${originJ},${width},${height}`;
+	if (cache.swell?.of !== place) {
+		cache.swell = { of: place, at: new Float64Array(width * height).fill(Number.NaN) };
+	}
+	const swells = cache.swell.at;
 	const depths = new Float32Array(width * height);
 	const wavelengthM = generator.seaWavelengthMm * metersPerMm;
 	const seed = hashString('terrain/sea', frame.seed);
@@ -79,7 +88,11 @@ export function seaField(input: SeaInput, cache: SeaCache): SeaField {
 				continue;
 			}
 			const x = (originI + i + HALF) * cellM;
-			const swell = noise3(x / wavelengthM, y / wavelengthM, SEA_Z, seed);
+			let swell = swells[k] ?? Number.NaN;
+			if (Number.isNaN(swell)) {
+				swell = noise3(x / wavelengthM, y / wavelengthM, SEA_Z, seed);
+				swells[k] = swell;
+			}
 			depths[k] =
 				generator.seaDepthM *
 				clamp01(out + generator.seaVariation * swell * MIDWAY_PEAK * out * (1 - out));

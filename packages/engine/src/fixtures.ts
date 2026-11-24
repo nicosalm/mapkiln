@@ -225,3 +225,39 @@ export function heavyContinent(strokes: number): SurfaceOp[] {
 	}
 	return ops;
 }
+
+const HEAVY_AREA_STROKES = 24;
+const HEAVY_RANGE_M = { length: 380_000, width: 160_000 };
+const HEAVY_FOREST_M = { length: 420_000, width: 200_000 };
+
+/**
+ * The heavy continent with mountain ranges, hills, forest and woodland painted across it: the
+ * reference for a big world with terrain (PLAN D39).
+ */
+export function heavyWorld(strokes: number): WorldLayers {
+	const random = new Random(3);
+	const along = (length: number): Polyline => {
+		const cx = random.between(-1_900_000, 1_900_000);
+		const cy = random.between(-900_000, 900_000);
+		return wanderingStroke(random, cx, cy, length, 4);
+	};
+	const relief: AreaOp[] = [];
+	const cover: AreaOp[] = [];
+	for (let i = 0; i < HEAVY_AREA_STROKES; i++) {
+		relief.push(
+			areaBrush(
+				along(HEAVY_RANGE_M.length),
+				HEAVY_RANGE_M.width,
+				i % 3 === 2 ? 'hills' : 'mountains',
+			),
+		);
+		cover.push(
+			areaBrush(
+				along(HEAVY_FOREST_M.length),
+				HEAVY_FOREST_M.width,
+				i % 4 === 3 ? 'woodland' : 'forest',
+			),
+		);
+	}
+	return { surface: heavyContinent(strokes), relief, cover };
+}

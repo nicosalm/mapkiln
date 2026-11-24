@@ -6,7 +6,15 @@ import { SURFACE_TILE_CELLS } from '@map/scene';
 import { Fingerprint, hashString } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
 import { addPaths, pathsToRings, type WorldFrame } from '../geometry';
-import { cropGrid, depthInside, type Grid, rasterize } from '../grid';
+import {
+	cropGrid,
+	depthInside,
+	type Grid,
+	maskWords,
+	rasterize,
+	wholeWords,
+	windowDigest,
+} from '../grid';
 import { smoothstep } from '../math';
 import { roomAround, roomPadCells, wanderShare } from './edge';
 import { groundReader, type Heights, tileKey } from './heightfield';
@@ -41,11 +49,28 @@ export type Cover = ReadonlyMap<string, CoverTile>;
 
 const NO_COVER: Cover = new Map();
 
+/**
+ * How densely a tile's cover would stand if nothing about the ground held it back: what was
+ * painted there, with its edges shaped. It reads the paint alone and is the costly part of a
+ * tile, so it is kept while only the ground under it changes.
+ */
+interface Spread {
+	/** What it was computed from: the paint near the tile, and how edges are shaped. */
+	fingerprint: string;
+	/** Density at each cell, 0 to 1. */
+	density: Float32Array;
+	/** The class painted at each cell: its place among the painted classes plus one, or zero for none. */
+	owner: Uint8Array;
+}
+
 /** Tile results from previous runs, reused when a tile's fingerprint matches. */
 export class CoverCache {
 	tiles = new Map<string, CoverTile>();
+	spreads = new Map<string, Spread>();
 	/** The whole result as last built: returned as is while nothing it reads has changed. */
 	last?: { inputs: string; heights: Heights; cover: Cover };
+	/** How many spreads were worked out: the rest were kept. */
+	spreadsComputed = 0;
 }
 
 export interface CoverOptions {
@@ -83,20 +108,123 @@ const BESIDE: readonly (readonly [number, number])[] = [
 	[0, 1],
 ];
 
-/** The class painted at a cell of the window: classes never overlap, so there is at most one. */
-function ownerAt(
-	windows: readonly Uint8Array[],
-	classes: readonly CoverClass[],
-	at: number,
-): CoverClass | undefined {
-	return classes[windows.findIndex((mask) => mask[at] === 1)];
-}
-
 /** How much of a class's cover survives at a height: all of it low down, none above its limit. */
 function atHeight(heightM: number, maxHeightM: number): number {
 	if (maxHeightM <= 0) return 0;
 	const from = maxHeightM * (1 - HEIGHT_FADE);
 	return 1 - smoothstep((heightM - from) / (maxHeightM - from));
+}
+
+/** How the edge of cover is shaped, and how far around a tile that reads. */
+interface EdgeShaping {
+	edgeM: number;
+	wanderM: number;
+	wanderWavelengthM: number;
+	/** Room is judged this many cells around a point. */
+	roomCells: number;
+	/** Cells a tile's window reaches beyond the tile on every side. */
+	pad: number;
+	seed: number;
+}
+
+/** The spread of the tile whose padded `window` holds these parts of the classes' masks. */
+function spreadOf(
+	window: Grid,
+	windows: readonly Uint8Array[],
+	classes: readonly CoverClass[],
+	{ edgeM, wanderM, wanderWavelengthM, roomCells, pad, seed }: EdgeShaping,
+	fingerprint: string,
+): Spread {
+	const cellM = window.cell;
+	const roomCapM = roomCells * cellM;
+	// Only the outer edge of all cover wanders and fades: where cover meets bare ground.
+	// Inside it, neighboring classes meet without a gap.
+	const everything = new Uint8Array(window.width * window.height);
+	for (const mask of windows) {
+		for (let at = 0; at < everything.length; at++) if (mask[at] === 1) everything[at] = 1;
+	}
+	const covered = depthInside(window, everything);
+	const room = roomAround(window, covered, roomCells);
+	const outer = new Float32Array(T * T);
+	const owner = new Uint8Array(T * T);
+	for (let lj = 0; lj < T; lj++) {
+		for (let li = 0; li < T; li++) {
+			const at = (lj + pad) * window.width + li + pad;
+			const depthIn = covered[at] ?? 0;
+			if (depthIn <= 0) continue;
+			const x = (window.originI + pad + li + HALF) * cellM;
+			const y = (window.originJ + pad + lj + HALF) * cellM;
+			const roomM = room[at] ?? 0;
+			const inside =
+				depthIn -
+				Math.min(wanderM, roomM * WANDER_OF_ROOM * (roomM / roomCapM)) *
+					wanderShare(x, y, wanderWavelengthM, EDGE_Z, seed);
+			const cell = lj * T + li;
+			outer[cell] = smoothstep(inside / Math.min(edgeM, roomM * EDGE_OF_ROOM));
+			// Classes never overlap, so at most one is painted here.
+			owner[cell] = windows.findIndex((mask) => mask[at] === 1) + 1;
+		}
+	}
+	// Classes nest by amount: a denser class rises out of a sparser one beside it over one
+	// cell, so forest meets woodland with no seam.
+	const members = classes
+		.map((cls, index) => ({ cls, mask: windows[index] as Uint8Array }))
+		.filter(({ mask }) => mask.includes(1))
+		.sort((a, b) => a.cls.amount - b.cls.amount);
+	const density = new Float32Array(T * T);
+	members.forEach(({ cls }, rank) => {
+		const atLeast = new Uint8Array(window.width * window.height);
+		for (const { mask } of members.slice(rank)) {
+			for (let at = 0; at < atLeast.length; at++) if (mask[at] === 1) atLeast[at] = 1;
+		}
+		const depth = depthInside(window, atLeast);
+		const step = cls.amount - (members[rank - 1]?.cls.amount ?? 0);
+		for (let lj = 0; lj < T; lj++) {
+			for (let li = 0; li < T; li++) {
+				const inside = depth[(lj + pad) * window.width + li + pad] ?? 0;
+				if (inside <= 0) continue;
+				const cell = lj * T + li;
+				density[cell] =
+					(density[cell] ?? 0) + step * Math.min(outer[cell] ?? 0, smoothstep(inside / cellM));
+			}
+		}
+	});
+	return { fingerprint, density, owner };
+}
+
+/**
+ * A tile's cover as the ground lets it stand: its spread, thinned as the land climbs toward
+ * each class's limit and steepens, and kept clear of watercourses.
+ */
+function onGround(
+	spread: Spread,
+	classes: readonly CoverClass[],
+	ground: { heights: Float32Array; clear?: Float32Array },
+	/** The ground's height at a cell of the tile, or of the tile beside it past a side. */
+	heightOf: (li: number, lj: number) => number,
+	steepest: number,
+	cellM: number,
+): Float32Array {
+	const canopy = new Float32Array(T * T);
+	for (let lj = 0; lj < T; lj++) {
+		for (let li = 0; li < T; li++) {
+			const cell = lj * T + li;
+			const density = spread.density[cell] ?? 0;
+			if (density <= 0) continue;
+			const east = (heightOf(li + 1, lj) - heightOf(li - 1, lj)) / (2 * cellM);
+			const south = (heightOf(li, lj + 1) - heightOf(li, lj - 1)) / (2 * cellM);
+			const slope = Math.sqrt(east * east + south * south);
+			const onSlope = 1 - smoothstep((slope / steepest - STEEP_FADE_FROM) / (1 - STEEP_FADE_FROM));
+			// The class painted at the cell decides how high its cover may climb.
+			const limitM = classes[(spread.owner[cell] ?? 0) - 1]?.maxHeightM ?? 0;
+			const allowed =
+				atHeight(ground.heights[cell] ?? 0, limitM) * onSlope * (ground.clear?.[cell] ?? 1);
+			// Both factors as the tile holds them, single precision, so a kept spread gives the
+			// very numbers a fresh one would.
+			canopy[cell] = density * Math.fround(allowed);
+		}
+	}
+	return canopy;
 }
 
 export function coverTiles(
@@ -108,6 +236,7 @@ export function coverTiles(
 	const painted = classes.filter((cls) => cls.outline.length > 0);
 	if (painted.length === 0) {
 		cache.tiles.clear();
+		cache.spreads.clear();
 		cache.last = undefined;
 		return NO_COVER;
 	}
@@ -120,6 +249,8 @@ export function coverTiles(
 		frame,
 		classes: painted.map(({ amount, maxHeightM }) => ({ amount, maxHeightM })),
 	});
+	// The key is long: tiles are fingerprinted with its digest, worked out once.
+	const keyDigest = new Fingerprint().addString(key).digest();
 	const inputs = new Fingerprint().addString(key);
 	for (const { outline } of painted) addPaths(inputs, outline);
 	const inputsKey = inputs.digest();
@@ -133,10 +264,16 @@ export function coverTiles(
 		1,
 		Math.ceil(Math.max(wanderM / WANDER_OF_ROOM, edgeM / EDGE_OF_ROOM) / cellM),
 	);
-	const roomCapM = roomCells * cellM;
 	const pad =
 		Math.max(Math.ceil((edgeM + wanderM) / cellM), roomPadCells(roomCells)) + PAD_EXTRA_CELLS;
-	const edgeSeed = hashString('cover/edge', frame.seed);
+	const shaping: EdgeShaping = {
+		edgeM,
+		wanderM,
+		wanderWavelengthM,
+		roomCells,
+		pad,
+		seed: hashString('cover/edge', frame.seed),
+	};
 	const bounds = getBoundsPaths(painted.flatMap((cls) => cls.outline));
 	const toTile = (units: number) => Math.floor((units * frame.quantumM) / tileM);
 	const first = { ti: toTile(bounds.left), tj: toTile(bounds.top) };
@@ -145,10 +282,12 @@ export function coverTiles(
 		cell: cellM,
 		originI: first.ti * T - pad,
 		originJ: first.tj * T - pad,
-		width: (last.ti - first.ti + 1) * T + pad * 2,
+		// Whole words wide, so each tile's part of the masks can be digested where it lies.
+		width: wholeWords((last.ti - first.ti + 1) * T + pad * 2),
 		height: (last.tj - first.tj + 1) * T + pad * 2,
 	};
 	const masks = painted.map((cls) => rasterize(region, pathsToRings(cls.outline, frame.quantumM)));
+	const words = masks.map(maskWords);
 	const read = groundReader(heights);
 	const cover = new Map<string, CoverTile>();
 	for (let tj = first.tj; tj <= last.tj; tj++) {
@@ -163,97 +302,45 @@ export function coverTiles(
 				width: T + pad * 2,
 				height: T + pad * 2,
 			};
-			const windows = masks.map((mask) => cropGrid(region, mask, window));
-			if (!windows.some((mask) => mask.includes(1))) continue;
-			const fingerprint = new Fingerprint().addString(key);
+			const paintedNear = windowDigest(region, words, window);
+			if (!paintedNear.any) continue;
+			const paint = new Fingerprint()
+				.addString(keyDigest)
+				.add(paintedNear.a)
+				.add(paintedNear.b)
+				.digest();
+			const fingerprint = new Fingerprint().addString(paint);
 			// Slopes along a tile's sides read the first cells of the tiles beside it.
 			for (const [di, dj] of BESIDE) {
 				fingerprint.addString(heights.tiles.get(tileKey(ti + di, tj + dj))?.fingerprint ?? '');
 			}
-			for (const mask of windows) fingerprint.addBytes(mask);
 			const digest = fingerprint.digest();
 			const known = cache.tiles.get(id);
 			if (known?.fingerprint === digest) {
 				cover.set(id, known);
 				continue;
 			}
-			/** The ground's height at a cell of the tile, or of the tile beside it past a side. */
+			let spread = cache.spreads.get(id);
+			if (spread?.fingerprint !== paint) {
+				const windows = masks.map((mask) => cropGrid(region, mask, window));
+				spread = spreadOf(window, windows, painted, shaping, paint);
+				cache.spreads.set(id, spread);
+				cache.spreadsComputed += 1;
+			}
 			const heightOf = (li: number, lj: number) =>
 				li >= 0 && li < T && lj >= 0 && lj < T
 					? (ground.heights[lj * T + li] ?? 0)
 					: read.heightAt((ti * T + li + HALF) * cellM, (tj * T + lj + HALF) * cellM);
-			/** How much cover the slope at a cell allows. */
-			const onSlope = (li: number, lj: number) => {
-				const east = (heightOf(li + 1, lj) - heightOf(li - 1, lj)) / (2 * cellM);
-				const south = (heightOf(li, lj + 1) - heightOf(li, lj - 1)) / (2 * cellM);
-				const slope = Math.sqrt(east * east + south * south);
-				return 1 - smoothstep((slope / steepest - STEEP_FADE_FROM) / (1 - STEEP_FADE_FROM));
+			const tile: CoverTile = {
+				fingerprint: digest,
+				canopy: onGround(spread, painted, ground, heightOf, steepest, cellM),
 			};
-			// Only the outer edge of all cover wanders and fades: where cover meets bare ground.
-			// Inside it, neighboring classes meet without a gap.
-			const everything = new Uint8Array(window.width * window.height);
-			for (const mask of windows) {
-				for (let at = 0; at < everything.length; at++) if (mask[at] === 1) everything[at] = 1;
-			}
-			const covered = depthInside(window, everything);
-			const room = roomAround(window, covered, roomCells);
-			const outer = new Float32Array(T * T);
-			const allowed = new Float32Array(T * T);
-			for (let lj = 0; lj < T; lj++) {
-				for (let li = 0; li < T; li++) {
-					const at = (lj + pad) * window.width + li + pad;
-					const depthIn = covered[at] ?? 0;
-					if (depthIn <= 0) continue;
-					const x = (ti * T + li + HALF) * cellM;
-					const y = (tj * T + lj + HALF) * cellM;
-					const roomM = room[at] ?? 0;
-					const inside =
-						depthIn -
-						Math.min(wanderM, roomM * WANDER_OF_ROOM * (roomM / roomCapM)) *
-							wanderShare(x, y, wanderWavelengthM, EDGE_Z, edgeSeed);
-					const cell = lj * T + li;
-					outer[cell] = smoothstep(inside / Math.min(edgeM, roomM * EDGE_OF_ROOM));
-					// The class painted at the cell decides how high its cover may climb.
-					const owner = ownerAt(windows, painted, at);
-					allowed[cell] =
-						atHeight(ground.heights[cell] ?? 0, owner?.maxHeightM ?? 0) *
-						onSlope(li, lj) *
-						(ground.clear?.[cell] ?? 1);
-				}
-			}
-			// Classes nest by amount: a denser class rises out of a sparser one beside it over one
-			// cell, so forest meets woodland with no seam.
-			const members = painted
-				.map((cls, index) => ({ cls, mask: windows[index] as Uint8Array }))
-				.filter(({ mask }) => mask.includes(1))
-				.sort((a, b) => a.cls.amount - b.cls.amount);
-			const canopy = new Float32Array(T * T);
-			members.forEach(({ cls }, rank) => {
-				const atLeast = new Uint8Array(window.width * window.height);
-				for (const { mask } of members.slice(rank)) {
-					for (let at = 0; at < atLeast.length; at++) if (mask[at] === 1) atLeast[at] = 1;
-				}
-				const depth = depthInside(window, atLeast);
-				const step = cls.amount - (members[rank - 1]?.cls.amount ?? 0);
-				for (let lj = 0; lj < T; lj++) {
-					for (let li = 0; li < T; li++) {
-						const inside = depth[(lj + pad) * window.width + li + pad] ?? 0;
-						if (inside <= 0) continue;
-						const cell = lj * T + li;
-						canopy[cell] =
-							(canopy[cell] ?? 0) + step * Math.min(outer[cell] ?? 0, smoothstep(inside / cellM));
-					}
-				}
-			});
-			for (let cell = 0; cell < canopy.length; cell++) {
-				canopy[cell] = (canopy[cell] ?? 0) * (allowed[cell] ?? 0);
-			}
-			const tile: CoverTile = { fingerprint: digest, canopy };
 			cache.tiles.set(id, tile);
 			cover.set(id, tile);
 		}
 	}
 	for (const id of cache.tiles.keys()) if (!cover.has(id)) cache.tiles.delete(id);
+	for (const id of cache.spreads.keys()) if (!cover.has(id)) cache.spreads.delete(id);
 	cache.last = { inputs: inputsKey, heights, cover };
 	return cover;
 }

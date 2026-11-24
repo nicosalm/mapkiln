@@ -18,7 +18,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 **No magic numbers**
 
-- Every tunable value is a named constant (`packages/shared/constants`) or comes from pack or style data. Literal `0`, `1` and `-1` are fine as identities or indexes.
+- Every tunable value is a named constant, beside the code that uses it, or comes from pack or style data. Literal `0`, `1` and `-1` are fine as identities or indexes.
 - Names carry units: `grainMm`, `corridorPx`, `radiusM`, `durationMs`, `quantumM`.
 - Visual values (colors, spacing, radii, type sizes, motion durations) come from design tokens only.
 
@@ -32,6 +32,8 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - Budgets (PLAN §2): one-feature edit < 16 ms, regional edit < 100 ms, otherwise progressive. 60 fps while magnifying.
 - Hot paths use typed arrays and avoid per-frame allocation. Heavy work goes in the engine worker. Instanced rendering for anything drawn in numbers.
 - Measure before optimizing. Add a benchmark or performance test when changing a hot path.
+- Engine timings come from `pnpm --filter @map/engine perf` (stage by stage, medians). Frame cost comes from `PERF=1 pnpm --filter web test:e2e magnify`: a laptop-size canvas at two device pixels, frame cap off. A reading under the cap says nothing.
+- A cache must give what a fresh computation gives, bit for bit: key it by everything the result reads, and test it against a fresh run.
 
 **Determinism** (PLAN §1)
 

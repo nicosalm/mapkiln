@@ -146,13 +146,16 @@ export function scatter(bounds: Bounds, spec: ScatterSpec): ScatterPoint[] {
 		const x = cells.x[k] ?? 0;
 		const y = cells.y[k] ?? 0;
 		if (x < bounds.minX || x >= bounds.maxX || y < bounds.minY || y >= bounds.maxY) continue;
-		const spacing = spec.spacingAt(x, y);
-		if (!Number.isFinite(spacing)) continue;
 		const level = cells.originLevel[k] ?? 0;
 		const i = cells.originI[k] ?? 0;
 		const j = cells.originJ[k] ?? 0;
 		const hash = dither(level, i, j, spec.seed);
-		if (spacing > cellSize(level) * (1 + hash)) continue;
+		const keptUpTo = cellSize(level) * (1 + hash);
+		// No spacing is finer than the finest: a point too fine even for that is dropped without
+		// asking for its own, which is most points of the finest levels.
+		if (spec.finestSpacingM > keptUpTo) continue;
+		const spacing = spec.spacingAt(x, y);
+		if (!Number.isFinite(spacing) || spacing > keptUpTo) continue;
 		points.push({ x, y, id: `${level}:${i}:${j}`, hash });
 	}
 	return points;

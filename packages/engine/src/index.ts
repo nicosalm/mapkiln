@@ -1,5 +1,6 @@
 export type { AreaLayerId, AreaOp } from './areas';
 export {
+	type Clock,
 	createCaches,
 	type Derived,
 	type DeriveInput,
@@ -10,5 +11,6 @@ export {
 export { type FoldSnapshot, restoreFold, snapshotFold } from './fold-snapshot';
 export { ringToPath, type WorldFrame } from './geometry';
 export { finestStrokeM } from './outline';
+export { restoreScene, type SceneSnapshot, snapshotScene } from './scene-snapshot';
 export { type StrokeSample, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';

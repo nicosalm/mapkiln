@@ -26,7 +26,8 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 └─────────────────────────────────────────────────┘
 ┌──────── Browser ────────────────────────────────┐
 │ IndexedDB: Yjs doc per world (y-indexeddb),     │
-│   guest world list, derived-result cache        │
+│   guest world list; per world, the paint fold   │
+│   and the derived scene (caches only)           │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -229,7 +230,7 @@ Each world has **exactly one** `surface` layer, one `relief` layer and one `cove
 - Relief and cover strokes keep exactly the shape they were painted with (PLAN D59). `corridor` and `roughness` shape coasts only; area layers store them like any paint op and ignore them.
 - Border tool: a line plus a chosen side becomes a political paint op.
 
-**Performance (R1):** the client folds the ops and **caches the result** (memoized per op prefix in IndexedDB). A newly appended op is applied to the cached state. A concurrent insert recomputes from the nearest cached prefix. No document compaction is needed until worlds get large (DEFERRED, with trigger).
+**Performance (R1):** the client folds the ops and **caches the result**: checkpoints by op prefix in memory, and the surface layer's latest fold in IndexedDB. A newly appended op is applied to the cached state. A concurrent insert recomputes from the nearest cached prefix. Area layers (relief, cover) fold again on a first open; a reopened world needs none of it to show, since its derived scene is stored too (§8). No document compaction is needed until worlds get large (DEFERRED, with trigger).
 
 ### 4.3 Features: lines, points, zones, text
 
@@ -654,9 +655,10 @@ The order is explicit, so nothing depends on itself:
 
 - **Provenance** (D26): every derived item records its sources (paint op IDs via Clipper2 Z, feature IDs, entity IDs). This powers hover, selection, patches, the outline panel and "why is this here?" explanations.
 - **Intent beats physics:** rivers follow the land people shape: paint high ground across one and it finds another way on the next derive. Step 4 carves the ground to every course, a gorge where it must cross high ground, so water never runs uphill.
-- **Tile-local evaluation:** paint folds, scatter and labels run per spatial tile with overlap padding, using only the inputs that touch the tile. Cost follows local density, not world size.
+- **Tiles, kept by what they read:** the coast field, heights, carving, cover and the surface are worked out per world-anchored tile with overlap padding, and a tile is kept while a fingerprint of everything it reads is unchanged. Painted masks, river courses and coarse region-wide fields are kept the same way, by their inputs. Paint folds are whole-layer, with checkpoints.
+- **What still follows the world's size:** on every change to the coast the land is rasterized and the sea floor rebuilt over the whole region, the coast's rings are put together and smoothed whole, and area layers are clipped to the whole coastline; on every change to the ground rain, drainage and flow run over the whole region. Measured in PROGRESS, next steps in DEFERRED.
 
-Each step is memoized and invalidated by bounding box (PLAN §2).
+Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 
 ---
 
@@ -675,23 +677,23 @@ Each step is memoized and invalidated by bounding box (PLAN §2).
 
 ## 8. Lifecycle & versioning
 
-| Event                      | What happens                                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create (guest)             | Client generates the UUID, initializes the doc in IndexedDB, adds the world to the local list. A clear note says it lives only in this browser until the user signs up. |
-| Create (signed in)         | RPC → `worlds` + owner row. The client initializes the doc and pushes it to the DO.                                                                                     |
-| Claim (guest signs up)     | RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs are rewritten in one transaction.                                 |
-| Open                       | Render from IndexedDB → connect → Yjs exchanges what's missing.                                                                                                         |
-| Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                  |
-| Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                          |
-| Thumbnail                  | Client renders → uploads to R2 via a signed URL from SvelteKit.                                                                                                         |
-| Snapshot                   | Nightly while active + "Save version as…" → R2 + `world_snapshots`.                                                                                                     |
-| Restore                    | Snapshot state applied as a new edit. History is never rewritten.                                                                                                       |
-| Export / import world file | `.world` file = Yjs state + metadata JSON (fflate). Lets guests back up, and anyone move worlds around.                                                                 |
-| Public link                | Owner toggles → new token. The latest thumbnail serves as the link-preview image. Rotating the token revokes the link.                                                  |
-| Admin action               | `/admin` server action (config + MFA verified) → audit row written **first** → action. If the audit write fails, the action doesn't run.                                |
-| Quota check                | Commands that create or grow things (new world, big doc) check **effective entitlements** before applying, with a clear message and no silent failure.                  |
-| Delete account             | Offer `.world` export of owned worlds → delete owned worlds (Postgres cascade + DO/R2 purge job) → remove memberships → delete auth user.                               |
-| Delete                     | Trash (`deleted_at`). Purged from DO and R2 after 30 days.                                                                                                              |
+| Event                      | What happens                                                                                                                                                                                                                                                 |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Create (guest)             | Client generates the UUID, initializes the doc in IndexedDB, adds the world to the local list. A clear note says it lives only in this browser until the user signs up.                                                                                      |
+| Create (signed in)         | RPC → `worlds` + owner row. The client initializes the doc and pushes it to the DO.                                                                                                                                                                          |
+| Claim (guest signs up)     | RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs are rewritten in one transaction.                                                                                                                      |
+| Open                       | Render from IndexedDB → connect → Yjs exchanges what's missing. A world opened before shows its stored scene at once, when this build of the app derived it from the same strokes and settings; otherwise, and always behind it, the engine derives the map. |
+| Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                                                                                                       |
+| Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                                                                                                               |
+| Thumbnail                  | Client renders → uploads to R2 via a signed URL from SvelteKit.                                                                                                                                                                                              |
+| Snapshot                   | Nightly while active + "Save version as…" → R2 + `world_snapshots`.                                                                                                                                                                                          |
+| Restore                    | Snapshot state applied as a new edit. History is never rewritten.                                                                                                                                                                                            |
+| Export / import world file | `.world` file = Yjs state + metadata JSON (fflate). Lets guests back up, and anyone move worlds around.                                                                                                                                                      |
+| Public link                | Owner toggles → new token. The latest thumbnail serves as the link-preview image. Rotating the token revokes the link.                                                                                                                                       |
+| Admin action               | `/admin` server action (config + MFA verified) → audit row written **first** → action. If the audit write fails, the action doesn't run.                                                                                                                     |
+| Quota check                | Commands that create or grow things (new world, big doc) check **effective entitlements** before applying, with a clear message and no silent failure.                                                                                                       |
+| Delete account             | Offer `.world` export of owned worlds → delete owned worlds (Postgres cascade + DO/R2 purge job) → remove memberships → delete auth user.                                                                                                                    |
+| Delete                     | Trash (`deleted_at`). Purged from DO and R2 after 30 days.                                                                                                                                                                                                   |
 
 **Schema migrations:** `meta.schemaVersion`. The DO migrates when a world loads, before accepting clients. Clients refuse newer documents and prompt a reload. Zod validation keeps unknown fields.
 
@@ -708,6 +710,7 @@ Until the DO exists each client migrates at open, so two tabs may upgrade the sa
 - Small changes ship freely. Scene goldens keep them imperceptible.
 - A change that visibly alters existing maps bumps the version and is announced. Each world gets an **automatic snapshot** before its first open on the new version, so the content state is always recoverable.
 - Keeping old engines runnable (frozen bundles, before/after preview) is DEFERRED until users actually need pixel-stable maps.
+- As built: `engineVersion` is written into every world and nothing reads it yet; the announcement and the snapshot arrive with M6. Local caches guard themselves: a stored fold carries `FOLD_SNAPSHOT_VERSION`, held to a golden by a test, and a stored scene carries the build of the app that derived it, so neither is shown by other engine code.
 
 **Soft limits:** document 20 MB; warn at 10 MB (the trigger for server compaction, DEFERRED).
 

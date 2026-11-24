@@ -20,7 +20,10 @@ import {
 	depthInside,
 	type Grid,
 	localMax,
+	maskWords,
+	type Rows,
 	rasterize,
+	rowsOf,
 	sampleGrid,
 	signedDistance,
 } from '../grid';
@@ -70,6 +73,12 @@ const SHORE_BLEND_CELLS = 2;
 /** The coastline's segments are sorted into buckets this many cells wide. */
 const SHORE_BUCKET_CELLS = 4;
 const FULL_TURN = Math.PI * 2;
+/**
+ * A tile is told from what it was last computed from in blocks this many cells wide: half a
+ * tile, which is as far beyond itself as a tile reads what is painted. Told apart by whole
+ * tiles, a stroke would recompute every tile around the ones it reaches.
+ */
+const BLOCK_CELLS = T / 2;
 /**
  * A faced peak's foot is a polygon around the circle a cone's would be. With the fewest
  * faces allowed (five), its corners lie this far out, as a share of the circle's radius.
@@ -181,12 +190,145 @@ export function groundReader(heights: Heights): GroundReader {
 	};
 }
 
+/** A painted outline as a mask over the region. */
+interface OutlineMask {
+	/** A digest of the outline: equal digests mean the same mask. */
+	digest: string;
+	mask: Uint8Array;
+	/** The rows the outline reaches: the mask is empty on every other. */
+	rows: Rows;
+}
+
+/**
+ * What a field holds over each block of a region: two numbers that differ when its values
+ * there do, both zero where it holds nothing. Only a cache key on this machine.
+ */
+interface Blocks {
+	a: Int32Array;
+	b: Int32Array;
+	/** Whether the block holds anything. */
+	any: Uint8Array;
+}
+
+/** A mask over the region, with what tells its tiles apart worked out once. */
+interface RegionMask {
+	mask: Uint8Array;
+	/** The mask on the region's coarse grid: a cell is set where any of its cells is. */
+	coarse: { grid: Grid; mask: Uint8Array };
+	blocks: Blocks;
+}
+
+/** Everything painted with a class or any higher one: where, and the room it has there. */
+interface PaintedZone extends RegionMask {
+	room: RoomField;
+	roomBlocks: Blocks;
+}
+
+/**
+ * The masks and room fields of what is painted over a region, kept from one derive to the
+ * next: most strokes change one outline and leave the others as they were, and each mask is
+ * as large as the region. Only what the latest derive used is kept.
+ */
+class PaintedMemo {
+	private key = '';
+	private masks = new Map<string, OutlineMask>();
+	private zones = new Map<string, PaintedZone>();
+	private usedMasks = new Map<string, OutlineMask>();
+	private usedZones = new Map<string, PaintedZone>();
+	private landHeld?: { digest: string; region: RegionMask };
+
+	/** Starts a derive: everything is forgotten if the region or how it is read has changed. */
+	begin(key: string): void {
+		if (key !== this.key) {
+			this.masks.clear();
+			this.zones.clear();
+			this.landHeld = undefined;
+			this.key = key;
+		}
+		this.usedMasks = new Map();
+		this.usedZones = new Map();
+	}
+
+	/** Ends a derive: what it did not use is dropped. */
+	end(): void {
+		this.masks = this.usedMasks;
+		this.zones = this.usedZones;
+	}
+
+	clear(): void {
+		this.begin('');
+		this.end();
+	}
+
+	mask(grid: Grid, outline: Paths64, quantumM: number): OutlineMask {
+		const print = new Fingerprint();
+		addPaths(print, outline);
+		const digest = print.digest();
+		let held = this.masks.get(digest);
+		if (!held) {
+			const rings = pathsToRings(outline, quantumM);
+			held = { digest, mask: rasterize(grid, rings), rows: rowsOf(grid, rings) };
+		}
+		this.usedMasks.set(digest, held);
+		return held;
+	}
+
+	/** The land, with what is worked out from its mask: kept while the coastline stands. */
+	land(
+		grid: Grid,
+		outline: Paths64,
+		quantumM: number,
+		make: (mask: Uint8Array, rows: Rows) => RegionMask,
+	): RegionMask {
+		const { digest, mask, rows } = this.mask(grid, outline, quantumM);
+		if (this.landHeld?.digest !== digest) this.landHeld = { digest, region: make(mask, rows) };
+		return this.landHeld.region;
+	}
+
+	/** Everything painted with any of the given outlines, as one mask, and the room it has. */
+	zone(
+		grid: Grid,
+		outlines: readonly OutlineMask[],
+		make: (mask: Uint8Array, rows: Rows) => PaintedZone,
+	): PaintedZone {
+		const key = outlines.map(({ digest }) => digest).join('+');
+		let held = this.zones.get(key);
+		if (!held) {
+			const [first, ...others] = outlines;
+			let mask = first?.mask ?? new Uint8Array();
+			const rows = { ...(first?.rows ?? { from: 0, to: 0 }) };
+			if (others.length > 0) {
+				mask = Uint8Array.from(mask);
+				// Cells are 0 or 1, so a word of the one mask or'ed into the other joins four at
+				// once, over the rows the other reaches.
+				const words = maskWords(mask);
+				const rowWords = grid.width / CELLS_PER_WORD;
+				for (const other of others) {
+					const added = maskWords(other.mask);
+					for (let w = other.rows.from * rowWords; w < other.rows.to * rowWords; w++) {
+						words[w] = (words[w] ?? 0) | (added[w] ?? 0);
+					}
+					if (other.rows.to > other.rows.from) {
+						rows.from =
+							rows.to > rows.from ? Math.min(rows.from, other.rows.from) : other.rows.from;
+						rows.to = Math.max(rows.to, other.rows.to);
+					}
+				}
+			}
+			held = make(mask, rows);
+		}
+		this.usedZones.set(key, held);
+		return held;
+	}
+}
+
 /** Tile results from previous runs, reused when a tile's fingerprint matches. */
 export class HeightCache {
 	tiles = new Map<string, HeightTile>();
 	/** Tiles found to be open water, by the fingerprint they were found with. */
 	open = new Map<string, string>();
 	sea = new SeaCache();
+	painted = new PaintedMemo();
 	/** The whole result as last built: returned as is while nothing it reads has changed. */
 	last?: { inputs: string; heights: Heights };
 	computed = 0;
@@ -210,13 +352,13 @@ interface IntentLevel {
 	/** How much of the intent this step adds once fully inside. */
 	share: number;
 	/** Cells painted with this class or any higher one, and their room; absent when there are none. */
-	painted?: { mask: Uint8Array; room: RoomField };
+	painted?: PaintedZone;
 }
 
 /** A class that lets the ground down inside what was painted with it, and where that is. */
 interface Basin {
 	dropM: number;
-	painted: { mask: Uint8Array; room: RoomField };
+	painted: PaintedZone;
 }
 
 /**
@@ -225,7 +367,7 @@ interface Basin {
  */
 interface RegionMasks {
 	grid: Grid;
-	land: Uint8Array;
+	land: RegionMask;
 	levels: IntentLevel[];
 	basins: Basin[];
 }
@@ -289,12 +431,10 @@ export function reliefSettledCells(generator: TerrainGenerator): number {
 }
 
 function roomField(
-	grid: Grid,
-	mask: Uint8Array,
+	coarse: { grid: Grid; mask: Uint8Array },
 	generator: TerrainGenerator,
 	metersPerMm: number,
 ): RoomField {
-	const coarse = coarsen(grid, mask, generator.coarseCells);
 	const capM = roomCapMm(generator) * metersPerMm;
 	const depth = depthInside(coarse.grid, coarse.mask);
 	for (let k = 0; k < depth.length; k++) depth[k] = Math.min(depth[k] ?? 0, capM);
@@ -588,6 +728,53 @@ class PeakField {
 	}
 }
 
+/** Whether two masks of one size hold the very same cells. */
+function sameCells(one: Uint8Array, other: Uint8Array): boolean {
+	const a = maskWords(one);
+	const b = maskWords(other);
+	for (let w = 0; w < a.length; w++) if (a[w] !== b[w]) return false;
+	return true;
+}
+
+/** A block of a region's coarse cells: columns and rows from the first up to the last. */
+interface CoarseCells {
+	fromI: number;
+	toI: number;
+	fromJ: number;
+	toJ: number;
+}
+
+/** The coarse cells a tile reads the room of what is painted from: see `roomReachCells`. */
+function roomCellsAround(
+	grid: Grid,
+	generator: TerrainGenerator,
+	ti: number,
+	tj: number,
+): CoarseCells {
+	const reach = roomReachCells(generator);
+	const per = generator.coarseCells;
+	const first = (tile: number, origin: number, count: number) =>
+		Math.max(0, Math.min(count, Math.floor((tile * T - reach - origin) / per)));
+	const last = (tile: number, origin: number, count: number) =>
+		Math.max(0, Math.min(count, Math.ceil(((tile + 1) * T + reach - origin) / per)));
+	return {
+		fromI: first(ti, grid.originI, grid.width / per),
+		toI: last(ti, grid.originI, grid.width / per),
+		fromJ: first(tj, grid.originJ, grid.height / per),
+		toJ: last(tj, grid.originJ, grid.height / per),
+	};
+}
+
+/** Whether two room fields of one region are the very same over a block of its coarse cells. */
+function sameRoom(one: RoomField, other: RoomField, cells: CoarseCells): boolean {
+	for (let j = cells.fromJ; j < cells.toJ; j++) {
+		for (let k = j * one.grid.width + cells.fromI; k < j * one.grid.width + cells.toI; k++) {
+			if (one.depth[k] !== other.depth[k] || one.widest[k] !== other.widest[k]) return false;
+		}
+	}
+	return true;
+}
+
 /** How far beyond the shore the coast is read: the land's rise inland, the water's reach out to sea. */
 function coastReachCells(generator: TerrainGenerator): number {
 	return Math.ceil(Math.max(generator.landRiseMm, generator.offshoreMm) / generator.cellMm);
@@ -621,7 +808,7 @@ function computeTile(
 		height: T + coastPad * 2,
 	};
 	// A window entirely on land is everywhere far inland; a level absent from it adds nothing.
-	const landWindow = cropGrid(masks.grid, masks.land, coastWindow);
+	const landWindow = cropGrid(masks.grid, masks.land.mask, coastWindow);
 	if (!landWindow.includes(1)) return undefined;
 	const coast = landWindow.includes(0) ? signedDistance(coastWindow, landWindow) : undefined;
 	const exactWithinM = (EXACT_SHORE_CELLS + SHORE_BLEND_CELLS) * window.cell;
@@ -635,17 +822,18 @@ function computeTile(
 		const eased = smoothstep((off / window.cell - EXACT_SHORE_CELLS) / SHORE_BLEND_CELLS);
 		return Math.sign(raster) * (exact + (off - exact) * eased);
 	};
-	// Levels that cover the same ground (a lower class with nothing of its own painted) share
-	// their mask, and so everything worked out from it.
-	const depthsOf = new Map<Uint8Array, Float64Array | undefined>();
+	// Levels that cover the very same ground around the tile share everything worked out from
+	// it: a lower class with nothing of its own painted here, as a range with no hills beside it.
+	const covered: { cells: Uint8Array; depth: Float64Array | undefined }[] = [];
 	const depths = masks.levels.map((level) => {
 		if (!level.painted) return undefined;
-		const { mask } = level.painted;
-		if (!depthsOf.has(mask)) {
-			const levelWindow = cropGrid(masks.grid, mask, window);
-			depthsOf.set(mask, levelWindow.includes(1) ? depthInside(window, levelWindow) : undefined);
+		const cells = cropGrid(masks.grid, level.painted.mask, window);
+		let held = covered.find((other) => sameCells(other.cells, cells));
+		if (!held) {
+			held = { cells, depth: cells.includes(1) ? depthInside(window, cells) : undefined };
+			covered.push(held);
 		}
-		return depthsOf.get(mask);
+		return held.depth;
 	});
 	const lowlandWavelengthM = generator.lowlandWavelengthMm * metersPerMm;
 	const hillWavelengthM = generator.hillWavelengthMm * metersPerMm;
@@ -663,7 +851,7 @@ function computeTile(
 			window,
 			basin.map((cell) => 1 - cell),
 		);
-		const landOf = cropGrid(masks.grid, masks.land, window);
+		const landOf = cropGrid(masks.grid, masks.land.mask, window);
 		return depthInside(
 			window,
 			basin.map((cell, k) =>
@@ -684,12 +872,16 @@ function computeTile(
 	const edgeSeed = hashString('terrain/edge', frame.seed);
 	const wander = edgeWander(generator, metersPerMm, edgeSeed);
 	// A level's peaks are built when the tile first needs them, once for all levels with the
-	// same room.
+	// same room as far as the tile reads it.
 	const fields = new Map<RoomField, PeakField>();
+	const sized = roomCellsAround(masks.grid, generator, ti, tj);
 	const peaksOf = (room: RoomField): PeakField => {
 		let field = fields.get(room);
 		if (!field) {
-			field = new PeakField(
+			for (const [other, built] of fields) {
+				if (sameRoom(room, other, sized)) field = built;
+			}
+			field ??= new PeakField(
 				{ cell: window.cell, originI: ti * T, originJ: tj * T, width: T, height: T },
 				generator,
 				metersPerMm,
@@ -826,73 +1018,177 @@ const HASH_SEED_B = 0x9747b28c;
 const HASH_PRIME_A = 0x01000193;
 const HASH_PRIME_B = 0x9e3779b1;
 const HASH_SHIFT = 15;
-const HEX = 16;
+
+/** The side of a block in cells: a whole number of coarse cells, however coarse those are. */
+function blockCellsOf(generator: TerrainGenerator): number {
+	return Math.max(BLOCK_CELLS, generator.coarseCells);
+}
+
+function emptyBlocks(grid: Grid, blockCells: number): Blocks {
+	const count = (grid.width / blockCells) * (grid.height / blockCells);
+	return { a: new Int32Array(count), b: new Int32Array(count), any: new Uint8Array(count) };
+}
 
 /**
- * Fingerprint of a tile's own cells in every mask and room field, the masks read four cells
- * to a 32-bit word. Only a cache key on this machine, so byte order doesn't matter. Every
- * tile is fingerprinted on every derive, so this is two plain multiply-and-mix streams, not
- * the shared fingerprint. A level with nothing painted in or near the tile adds nothing, so
- * the first stroke of a class leaves every tile it doesn't reach as it was.
+ * A mask's cells block by block, read four cells to a 32-bit word: two plain
+ * multiply-and-mix streams, since a whole mask is read whenever its outline changes. Most
+ * blocks of a region hold nothing: those are told from the coarse mask, a few cells to a
+ * block, without reading their own.
  */
-function coreFingerprint(
+function maskBlocks(
 	grid: Grid,
-	land: Uint32Array,
-	levels: readonly ({ mask: Uint32Array; room: RoomField } | undefined)[],
-	ti: number,
-	tj: number,
-): { digest: string; land: boolean } {
-	const rowWords = T / CELLS_PER_WORD;
-	/** The room over the tile: its peaks, and those of the tiles around it, are sized by it. */
-	const roomStream = ({ grid: coarse, depth, widest }: RoomField, salt: number) => {
-		const perTile = (T * grid.cell) / coarse.cell;
-		let a = HASH_SEED_A ^ salt;
-		let b = HASH_SEED_B + salt;
-		let any = false;
-		for (let lj = 0; lj < perTile; lj++) {
-			const row =
-				(tj * perTile + lj - coarse.originJ) * coarse.width + ti * perTile - coarse.originI;
-			for (let li = 0; li < perTile; li++) {
-				const reaches = Math.round(widest[row + li] ?? 0);
-				if (reaches !== 0) any = true;
-				a = Math.imul(a ^ reaches, HASH_PRIME_A);
-				b = Math.imul(b + Math.round(depth[row + li] ?? 0), HASH_PRIME_B);
-				b ^= b >>> HASH_SHIFT;
-			}
+	mask: Uint8Array,
+	coarse: { grid: Grid; mask: Uint8Array },
+	blockCells: number,
+): Blocks {
+	const blocks = emptyBlocks(grid, blockCells);
+	const words = maskWords(mask);
+	const rowWords = grid.width / CELLS_PER_WORD;
+	const blockWords = blockCells / CELLS_PER_WORD;
+	const coarsePerBlock = (blockCells * grid.cell) / coarse.grid.cell;
+	const wide = grid.width / blockCells;
+	for (let block = 0; block < blocks.any.length; block++) {
+		const bi = block % wide;
+		const bj = (block - bi) / wide;
+		let held = false;
+		for (let lj = 0; lj < coarsePerBlock && !held; lj++) {
+			const row = (bj * coarsePerBlock + lj) * coarse.grid.width + bi * coarsePerBlock;
+			for (let li = 0; li < coarsePerBlock; li++) held ||= coarse.mask[row + li] === 1;
 		}
-		return { a, b, any };
-	};
-	const stream = (mask: Uint32Array, salt: number) => {
-		let a = HASH_SEED_A ^ salt;
-		let b = HASH_SEED_B + salt;
-		let any = false;
-		for (let lj = 0; lj < T; lj++) {
-			const from =
-				((tj * T + lj - grid.originJ) * grid.width + ti * T - grid.originI) / CELLS_PER_WORD;
-			for (let w = 0; w < rowWords; w++) {
-				const word = mask[from + w] ?? 0;
-				if (word !== 0) any = true;
+		if (!held) continue;
+		let a = HASH_SEED_A;
+		let b = HASH_SEED_B;
+		for (let lj = 0; lj < blockCells; lj++) {
+			const from = (bj * blockCells + lj) * rowWords + bi * blockWords;
+			for (let w = 0; w < blockWords; w++) {
+				const word = words[from + w] ?? 0;
 				a = Math.imul(a ^ word, HASH_PRIME_A);
 				b = Math.imul(b + word, HASH_PRIME_B);
 				b ^= b >>> HASH_SHIFT;
 			}
 		}
-		return { a, b, any };
-	};
-	const ground = stream(land, 0);
-	let { a, b } = ground;
-	levels.forEach((painted, index) => {
-		if (!painted) return;
-		for (const level of [
-			stream(painted.mask, index + 1),
-			roomStream(painted.room, levels.length + index + 1),
-		]) {
-			if (!level.any) continue;
-			a = Math.imul(a ^ level.a, HASH_PRIME_A);
-			b = Math.imul(b ^ level.b, HASH_PRIME_B);
+		blocks.a[block] = a;
+		blocks.b[block] = b;
+		blocks.any[block] = 1;
+	}
+	return blocks;
+}
+
+/**
+ * A room field block by block, to the meter, wherever it is read: at points on what is
+ * painted and up to `beyondCells` of the heightfield's cells past its edge, between the
+ * coarse cells around each. What the field holds farther out sizes nothing, and is left out,
+ * so relief painted near other relief changes only the tiles whose peaks it does resize.
+ */
+function roomBlocks(
+	grid: Grid,
+	{ grid: coarse, depth, widest }: RoomField,
+	blockCells: number,
+	beyondCells: number,
+): Blocks {
+	const blocks = emptyBlocks(grid, blockCells);
+	const coarsePerBlock = (blockCells * grid.cell) / coarse.cell;
+	const wide = grid.width / blockCells;
+	const readWithin = Math.ceil((beyondCells * grid.cell) / coarse.cell) + 1;
+	const painted = localMax(coarse, depth, readWithin);
+	for (let block = 0; block < blocks.any.length; block++) {
+		const bi = block % wide;
+		const bj = (block - bi) / wide;
+		let a = HASH_SEED_A;
+		let b = HASH_SEED_B;
+		let held = false;
+		for (let lj = 0; lj < coarsePerBlock; lj++) {
+			const row = (bj * coarsePerBlock + lj) * coarse.width + bi * coarsePerBlock;
+			for (let li = 0; li < coarsePerBlock; li++) {
+				const read = (painted[row + li] ?? 0) > 0;
+				const reaches = read ? Math.round(widest[row + li] ?? 0) : 0;
+				const deep = read ? Math.round(depth[row + li] ?? 0) : 0;
+				held ||= read;
+				a = Math.imul(a ^ reaches, HASH_PRIME_A);
+				b = Math.imul(b + deep, HASH_PRIME_B);
+				b ^= b >>> HASH_SHIFT;
+			}
 		}
-	});
-	return { digest: `${(a >>> 0).toString(HEX)}:${(b >>> 0).toString(HEX)}`, land: ground.any };
+		if (!held) continue;
+		blocks.a[block] = a;
+		blocks.b[block] = b;
+		blocks.any[block] = 1;
+	}
+	return blocks;
+}
+
+function regionMask(
+	grid: Grid,
+	mask: Uint8Array,
+	rows: Rows,
+	generator: TerrainGenerator,
+): RegionMask {
+	const coarse = coarsen(grid, mask, generator.coarseCells, rows);
+	return { mask, coarse, blocks: maskBlocks(grid, mask, coarse, blockCellsOf(generator)) };
+}
+
+/**
+ * A zone over the region. Its room is read on what is painted, and for `beyondCells` past
+ * its edge: none for relief that rises, and as far as water counts as low ground beside a
+ * basin.
+ */
+function paintedZone(
+	grid: Grid,
+	mask: Uint8Array,
+	rows: Rows,
+	beyondCells: number,
+	generator: TerrainGenerator,
+	metersPerMm: number,
+): PaintedZone {
+	const region = regionMask(grid, mask, rows, generator);
+	const room = roomField(region.coarse, generator, metersPerMm);
+	const blockCells = blockCellsOf(generator);
+	return { ...region, room, roomBlocks: roomBlocks(grid, room, blockCells, beyondCells) };
+}
+
+/** A square of blocks around a tile: its first block each way, and how many it is across. */
+interface BlockSpan {
+	i: number;
+	j: number;
+	across: number;
+}
+
+/** The blocks of a region within `ring` blocks of a tile, the tile's own among them. */
+function blocksAround(
+	grid: Grid,
+	blockCells: number,
+	ti: number,
+	tj: number,
+	ring: number,
+): BlockSpan {
+	return {
+		i: (ti * T - grid.originI) / blockCells - ring,
+		j: (tj * T - grid.originJ) / blockCells - ring,
+		across: T / blockCells + ring * 2,
+	};
+}
+
+/** Whether a field holds anything in a span of blocks. Beyond the region nothing is painted. */
+function heldIn(blocks: Blocks, wide: number, span: BlockSpan): boolean {
+	const high = blocks.any.length / wide;
+	for (let bj = Math.max(0, span.j); bj < Math.min(high, span.j + span.across); bj++) {
+		for (let bi = Math.max(0, span.i); bi < Math.min(wide, span.i + span.across); bi++) {
+			if (blocks.any[bj * wide + bi] === 1) return true;
+		}
+	}
+	return false;
+}
+
+/** Adds what a field holds in a span of blocks to a fingerprint. */
+function addBlocks(print: Fingerprint, blocks: Blocks, wide: number, span: BlockSpan): void {
+	const high = blocks.any.length / wide;
+	for (let bj = span.j; bj < span.j + span.across; bj++) {
+		for (let bi = span.i; bi < span.i + span.across; bi++) {
+			const inside = bi >= 0 && bj >= 0 && bi < wide && bj < high;
+			const block = bj * wide + bi;
+			print.add(inside ? (blocks.a[block] ?? 0) : 0).add(inside ? (blocks.b[block] ?? 0) : 0);
+		}
+	}
 }
 
 /** The tallest the terrain can stand: bounds how far the tilted view lifts anything. */
@@ -914,6 +1210,7 @@ export function maxHeightM(generator: TerrainGenerator): number {
 function intentLevels(
 	{ relief, generator, frame, metersPerMm }: HeightInput,
 	grid: Grid,
+	memo: PaintedMemo,
 ): IntentLevel[] {
 	const ordered = relief
 		.filter(({ cls }) => cls.level > 0)
@@ -922,44 +1219,33 @@ function intentLevels(
 				a.cls.level - b.cls.level || (a.cls.id < b.cls.id ? -1 : a.cls.id > b.cls.id ? 1 : 0),
 		);
 	const own = ordered.map(({ outline }) =>
-		outline.length > 0 ? rasterize(grid, pathsToRings(outline, frame.quantumM)) : undefined,
+		outline.length > 0 ? memo.mask(grid, outline, frame.quantumM) : undefined,
 	);
-	// A level with nothing of its own painted covers the very ground of the level above: the
-	// two share one mask, and one room.
-	const rooms = new Map<Uint8Array, RoomField>();
-	const roomOf = (mask: Uint8Array) => {
-		let room = rooms.get(mask);
-		if (!room) {
-			room = roomField(grid, mask, generator, metersPerMm);
-			rooms.set(mask, room);
-		}
-		return room;
-	};
+	const zoneOf = (mask: Uint8Array, rows: Rows) =>
+		paintedZone(grid, mask, rows, 0, generator, metersPerMm);
 	return ordered.map(({ cls }, index) => {
+		// A level with nothing of its own painted covers the very ground of the level above: the
+		// two share one mask, and one room.
 		const painted = own.slice(index).filter((mask) => mask !== undefined);
-		const [first, ...higher] = painted;
-		let mask = first;
-		if (first && higher.length > 0) {
-			mask = Uint8Array.from(first);
-			for (const other of higher) {
-				for (let k = 0; k < mask.length; k++) if (other[k] === 1) mask[k] = 1;
-			}
-		}
 		return {
 			share: cls.level - (ordered[index - 1]?.cls.level ?? 0),
-			...(mask ? { painted: { mask, room: roomOf(mask) } } : {}),
+			...(painted.length > 0 ? { painted: memo.zone(grid, painted, zoneOf) } : {}),
 		};
 	});
 }
 
 /** The classes that let the ground down, each where it was painted. */
-function basinsOf({ relief, generator, frame, metersPerMm }: HeightInput, grid: Grid): Basin[] {
+function basinsOf(
+	{ relief, generator, frame, metersPerMm }: HeightInput,
+	grid: Grid,
+	memo: PaintedMemo,
+): Basin[] {
+	const zoneOf = (mask: Uint8Array, rows: Rows) =>
+		paintedZone(grid, mask, rows, edgeDepthCells(generator), generator, metersPerMm);
 	return relief.flatMap(({ cls, outline }): Basin[] => {
 		if (!cls.basinM || outline.length === 0) return [];
-		const mask = rasterize(grid, pathsToRings(outline, frame.quantumM));
-		return [
-			{ dropM: cls.basinM, painted: { mask, room: roomField(grid, mask, generator, metersPerMm) } },
-		];
+		const painted = memo.zone(grid, [memo.mask(grid, outline, frame.quantumM)], zoneOf);
+		return [{ dropM: cls.basinM, painted }];
 	});
 }
 
@@ -973,6 +1259,14 @@ export function heightReachM(generator: TerrainGenerator, metersPerMm: number): 
 		Math.max(generator.landRiseMm, generator.offshoreMm, ROOM_CELLS * generator.cellMm) *
 		metersPerMm
 	);
+}
+
+/**
+ * How far beyond itself a tile reads the room of what is painted, in cells: its peaks stand
+ * up to a foot beyond it, and the room at a point is read between the coarse cells around it.
+ */
+function roomReachCells(generator: TerrainGenerator): number {
+	return Math.ceil(peakFootMm(generator) / generator.cellMm) + generator.coarseCells;
 }
 
 /**
@@ -992,6 +1286,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	if (land.length === 0) {
 		cache.tiles.clear();
 		cache.open.clear();
+		cache.painted.clear();
 		cache.last = undefined;
 		cache.sea.last = undefined;
 		return { cellM, offshoreCells, tiles };
@@ -1007,6 +1302,8 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		classes: relief.map(({ cls }) => cls),
 	});
 	// Most derives change nothing the heights read: then the last result stands as it is.
+	// The key is long: tiles are fingerprinted with its digest, worked out once.
+	const keyDigest = new Fingerprint().addString(key).digest();
 	const inputs = new Fingerprint().addString(key);
 	addPaths(inputs, land);
 	for (const { outline } of relief) addPaths(inputs, outline);
@@ -1032,25 +1329,22 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		width: (last.ti - first.ti + 1 + margin * 2) * T,
 		height: (last.tj - first.tj + 1 + margin * 2) * T,
 	};
+	cache.painted.begin(`${key}:${grid.originI},${grid.originJ},${grid.width},${grid.height}`);
 	const masks: RegionMasks = {
 		grid,
-		land: rasterize(grid, pathsToRings(land, frame.quantumM)),
-		levels: intentLevels(input, grid),
-		basins: basinsOf(input, grid),
+		land: cache.painted.land(grid, land, frame.quantumM, (mask, rows) =>
+			regionMask(grid, mask, rows, generator),
+		),
+		levels: intentLevels(input, grid, cache.painted),
+		basins: basinsOf(input, grid, cache.painted),
 	};
-	const landWords = new Uint32Array(masks.land.buffer);
+	cache.painted.end();
 	// Everything painted that shapes the ground: each level, then each basin.
-	const levelWords = [...masks.levels, ...masks.basins].map((zone) =>
-		zone.painted
-			? { mask: new Uint32Array(zone.painted.mask.buffer), room: zone.painted.room }
-			: undefined,
-	);
-	const cores = new Map<string, { digest: string; land: boolean }>();
-	for (let tj = first.tj - margin; tj <= last.tj + margin; tj++) {
-		for (let ti = first.ti - margin; ti <= last.ti + margin; ti++) {
-			cores.set(tileKey(ti, tj), coreFingerprint(grid, landWords, levelWords, ti, tj));
-		}
-	}
+	const zones = [...masks.levels, ...masks.basins].map((zone) => zone.painted);
+	const blockCells = blockCellsOf(generator);
+	const blocksWide = grid.width / blockCells;
+	const maskRing = Math.ceil(padCells / blockCells);
+	const roomRing = Math.ceil(roomReachCells(generator) / blockCells);
 	let segments: SegmentIndex | undefined;
 	const coastline = () => {
 		segments ??= new SegmentIndex(land, frame.quantumM, SHORE_BUCKET_CELLS * cellM);
@@ -1059,17 +1353,22 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	const open = new Map<string, string>();
 	for (let tj = first.tj - reachTiles; tj <= last.tj + reachTiles; tj++) {
 		for (let ti = first.ti - reachTiles; ti <= last.ti + reachTiles; ti++) {
+			// A tile is what it reads: the land and whatever is painted, as far as its window
+			// goes, and the room of what is painted near it as far as its peaks are sized by it.
+			// A zone with nothing painted in the window adds nothing, so the first stroke of a
+			// class leaves every tile it doesn't reach as it was.
+			const read = blocksAround(grid, blockCells, ti, tj, maskRing);
+			if (!heldIn(masks.land.blocks, blocksWide, read)) continue;
 			const id = tileKey(ti, tj);
-			const fingerprint = new Fingerprint().addString(key).add(ti).add(tj);
-			let landNear = false;
-			for (let dj = -reachTiles; dj <= reachTiles; dj++) {
-				for (let di = -reachTiles; di <= reachTiles; di++) {
-					const core = cores.get(tileKey(ti + di, tj + dj));
-					fingerprint.addString(core?.digest ?? '');
-					landNear ||= core?.land === true;
-				}
-			}
-			if (!landNear) continue;
+			const fingerprint = new Fingerprint().addString(keyDigest).add(ti).add(tj);
+			addBlocks(fingerprint, masks.land.blocks, blocksWide, read);
+			zones.forEach((zone, index) => {
+				if (!zone || !heldIn(zone.blocks, blocksWide, read)) return;
+				fingerprint.add(index + 1);
+				addBlocks(fingerprint, zone.blocks, blocksWide, read);
+				const sized = blocksAround(grid, blockCells, ti, tj, roomRing);
+				addBlocks(fingerprint, zone.roomBlocks, blocksWide, sized);
+			});
 			const digest = fingerprint.digest();
 			if (cache.open.get(id) === digest) {
 				open.set(id, digest);
@@ -1098,7 +1397,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	for (const id of cache.tiles.keys()) if (!tiles.has(id)) cache.tiles.delete(id);
 	cache.open = open;
 	const sea = seaField(
-		{ land, mask: { grid, land: masks.land }, generator, frame, metersPerMm },
+		{ land, shores: masks.land.coarse, generator, frame, metersPerMm },
 		cache.sea,
 	);
 	const heights = { cellM, offshoreCells, tiles, sea };

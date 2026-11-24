@@ -58,6 +58,22 @@ export function rasterize(grid: Grid, rings: readonly Float64Array[]): Uint8Arra
 	return mask;
 }
 
+/** The rows of a grid that rings can set when rasterized onto it: every other row stays empty. */
+export function rowsOf(grid: Grid, rings: readonly Float64Array[]): Rows {
+	let top = Number.POSITIVE_INFINITY;
+	let bottom = Number.NEGATIVE_INFINITY;
+	for (const ring of rings) {
+		for (let k = 1; k < ring.length; k += 2) {
+			top = Math.min(top, ring[k] ?? 0);
+			bottom = Math.max(bottom, ring[k] ?? 0);
+		}
+	}
+	if (top > bottom) return { from: 0, to: 0 };
+	const from = Math.max(0, Math.ceil(top / grid.cell - HALF) - grid.originJ);
+	const to = Math.min(grid.height, Math.ceil(bottom / grid.cell - HALF) - grid.originJ);
+	return { from, to: Math.max(from, to) };
+}
+
 /** The part of a region's cell values that a window inside it covers. */
 export function cropGrid(region: Grid, values: Uint8Array, window: Grid): Uint8Array {
 	const out = new Uint8Array(window.width * window.height);
@@ -195,16 +211,98 @@ export function localMax(grid: Grid, values: Float64Array, radius: number): Floa
 }
 
 const CELLS_PER_WORD = 4;
+const DIGEST_SEED_A = 0x811c9dc5;
+const DIGEST_SEED_B = 0x9747b28c;
+const DIGEST_PRIME_A = 0x01000193;
+const DIGEST_PRIME_B = 0x9e3779b1;
+const DIGEST_SHIFT = 15;
+
+/**
+ * A mask's cells four to a 32-bit word, for reading many at once: its rows must be whole
+ * words (see `wholeWords`).
+ */
+export function maskWords(mask: Uint8Array): Uint32Array {
+	return new Uint32Array(mask.buffer, mask.byteOffset, mask.length / CELLS_PER_WORD);
+}
+
+/** A width in cells, rounded up to whole words. */
+export function wholeWords(cells: number): number {
+	return Math.ceil(cells / CELLS_PER_WORD) * CELLS_PER_WORD;
+}
+
+const CELL_BITS = 0xff;
+
+/**
+ * The bits of a word that hold its cells from a given cell on, and up to a given cell. Built
+ * through a view of the cells themselves, so they are right whatever the machine's byte order.
+ */
+function wordParts(): { from: Uint32Array; upTo: Uint32Array } {
+	const cells = new Uint8Array(CELLS_PER_WORD);
+	const word = new Uint32Array(cells.buffer);
+	const from = new Uint32Array(CELLS_PER_WORD);
+	const upTo = new Uint32Array(CELLS_PER_WORD);
+	for (let cell = 0; cell < CELLS_PER_WORD; cell++) {
+		cells.fill(0).fill(CELL_BITS, cell);
+		from[cell] = word[0] ?? 0;
+		cells.fill(0).fill(CELL_BITS, 0, cell + 1);
+		upTo[cell] = word[0] ?? 0;
+	}
+	return { from, upTo };
+}
+
+const WORD_PARTS = wordParts();
+
+/**
+ * What masks hold inside a window of their region, as two numbers that differ when the cells
+ * do, and whether any cell there is set. The masks are read where they lie, a word at a time:
+ * every tile is digested on every derive, changed or not. Only a cache key on this machine.
+ */
+export function windowDigest(
+	region: Grid,
+	masks: readonly Uint32Array[],
+	window: Grid,
+): { a: number; b: number; any: boolean } {
+	const firstColumn = window.originI - region.originI;
+	const firstRow = window.originJ - region.originJ;
+	let a = DIGEST_SEED_A;
+	let b = DIGEST_SEED_B;
+	let any = false;
+	for (const mask of masks) {
+		for (let j = 0; j < window.height; j++) {
+			const first = (firstRow + j) * region.width + firstColumn;
+			const last = first + window.width - 1;
+			const firstWord = Math.floor(first / CELLS_PER_WORD);
+			const lastWord = Math.floor(last / CELLS_PER_WORD);
+			for (let w = firstWord; w <= lastWord; w++) {
+				let word = mask[w] ?? 0;
+				if (w === firstWord) word &= WORD_PARTS.from[first % CELLS_PER_WORD] ?? 0;
+				if (w === lastWord) word &= WORD_PARTS.upTo[last % CELLS_PER_WORD] ?? 0;
+				if (word !== 0) any = true;
+				a = Math.imul(a ^ word, DIGEST_PRIME_A);
+				b = Math.imul(b + word, DIGEST_PRIME_B);
+				b ^= b >>> DIGEST_SHIFT;
+			}
+		}
+	}
+	return { a, b, any };
+}
+
+/** A run of a grid's rows: from the first up to, not including, the last. */
+export interface Rows {
+	from: number;
+	to: number;
+}
 
 /**
  * A mask on a grid `factor` times coarser: a coarse cell is set where any of its cells is.
  * The grid must be aligned to the coarse cells, and `factor` a multiple of four: cells are
- * read four at a time.
+ * read four at a time. Only `rows` are read, where the mask is known to be empty elsewhere.
  */
 export function coarsen(
 	grid: Grid,
 	mask: Uint8Array,
 	factor: number,
+	rows: Rows = { from: 0, to: grid.height },
 ): { grid: Grid; mask: Uint8Array } {
 	const width = grid.width / factor;
 	const height = grid.height / factor;
@@ -212,7 +310,7 @@ export function coarsen(
 	const wordsPerCell = factor / CELLS_PER_WORD;
 	const rowWords = grid.width / CELLS_PER_WORD;
 	const coarse = new Uint8Array(width * height);
-	for (let j = 0; j < grid.height; j++) {
+	for (let j = rows.from; j < rows.to; j++) {
 		const into = Math.floor(j / factor) * width;
 		const row = j * rowWords;
 		for (let i = 0; i < width; i++) {

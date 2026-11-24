@@ -18,21 +18,47 @@ import {
 	type TileRivers,
 	type Tone,
 } from '@map/scene';
-import { BufferImageSource, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
+import {
+	Buffer,
+	BufferImageSource,
+	BufferUsage,
+	Geometry,
+	GlProgram,
+	Mesh,
+	Shader,
+	UniformGroup,
+} from 'pixi.js';
+import { CORNERS, meshIndices, STRIDES, type TileRelief, tileRelief } from './mesh';
 
 const T = SURFACE_TILE_CELLS;
 const S = SURFACE_SAMPLES;
-const CORNERS = T + 1;
 /** Channels per sample in the ground texture: height, distance from the shore, trees, flat cover. */
 const GROUND_CHANNELS = 4;
 const HEX_RADIX = 16;
 const BYTE_MAX = 255;
 /**
- * Triangles are kept near this size on screen: smaller ones cost time without adding detail.
- * Coarser grids skip every second, fourth or eighth corner; tiles still meet on shared ones.
+ * No ground is drawn through corners nearer than about this on screen: smaller triangles cost
+ * time without adding detail. Where a cell is narrower than half of it, every second, fourth
+ * or eighth corner is the finest drawn.
  */
-const TRIANGLE_TARGET_PX = 1.5;
-const STRIDES = [1, 2, 4, 8] as const;
+const FINEST_TRIANGLE_PX = 1.5;
+/**
+ * Ground is drawn within this of where every corner would put it on the page, in device
+ * pixels: the leave that lets level ground go through few corners (see `mesh.ts`). Ground
+ * with more relief than that lifts into is drawn through every corner, as it always was.
+ */
+const DRAWN_WITHIN_PX = 0.5;
+/**
+ * Ground folds out of sight where it falls away northward by a cell's width for each cell, as
+ * the tilt draws it. A tile whose steepest fall comes within this share of that is taken to
+ * fold: the margin covers what its heights lose as half-floats on the GPU.
+ */
+const FOLDS_FROM = 0.9;
+/**
+ * A tile keeps its triangles for this many magnifications: the one it is drawn at and the
+ * one before, so zooming back and forth across a step builds nothing.
+ */
+const DETAILS_KEPT = 2;
 /**
  * The shore's softening divides by how fast the distance from it changes across a pixel; far
  * from any shore that is zero, and this stands in for it.
@@ -108,6 +134,7 @@ uniform sampler2D uSea;
 uniform vec4 uSeaFrame;
 uniform sampler2D uRivers;
 uniform float uHasRivers;
+uniform float uFolds;
 out vec4 finalColor;
 
 float unit(ivec2 cell, uint salt) {
@@ -224,14 +251,19 @@ void main() {
 		if (body.y >= 1.0) across = halfWidth + axis;
 	}
 
-	// The sea floor is read at this point of the world: uSeaFrame holds the sea grid's origin
-	// in its own cells, then how many of the ground's cells one of them spans.
-	vec2 seaCell = (uTileCell + place) / uSeaFrame.zw - uSeaFrame.xy;
-	float depthM = texture(uSea, seaCell / vec2(textureSize(uSea, 0))).r;
-	vec3 water = waterColor(depthM, offshore, across, toLand);
-	if (wet >= 1.0) {
-		finalColor = vec4(water, 1.0);
-		return;
+	// Only a pixel with water in it reads the sea floor, at this point of the world: uSeaFrame
+	// holds the sea grid's origin in its own cells, then how many of the ground's cells one of
+	// them spans. Past a branch a texture has no screen-space rates to choose a level by, so
+	// the level is named.
+	vec3 water = vec3(0.0);
+	if (wet > 0.0) {
+		vec2 seaCell = (uTileCell + place) / uSeaFrame.zw - uSeaFrame.xy;
+		float depthM = textureLod(uSea, seaCell / vec2(textureSize(uSea, 0)), 0.0).r;
+		water = waterColor(depthM, offshore, across, toLand);
+		if (wet >= 1.0) {
+			finalColor = vec4(water, 1.0);
+			return;
+		}
 	}
 	float east = eastward.r * uSlope;
 	float south = southward.r * uSlope;
@@ -277,8 +309,9 @@ void main() {
 
 	// The edge under a silhouette: look north; where the ground stops being drawn higher up
 	// the page and comes back down, it has folded out of sight.
+	// Where no ground of the tile is steep enough to fold, there is no edge to look for.
 	float edge = 0.0;
-	if (uEdge.a > 0.0 && uLiftCells > 0.0) {
+	if (uFolds > 0.5 && uEdge.a > 0.0 && uLiftCells > 0.0) {
 		float here = vSample.y - ground.r * uLiftCells;
 		float lowest = here;
 		float last = here;
@@ -424,36 +457,50 @@ function rgb(hex: string): [number, number, number] {
 	];
 }
 
-/** The triangles of a tile's grid using every `stride`-th corner, rows from the north. */
-function gridIndices(stride: number): Uint16Array {
-	const steps = T / stride;
-	const indices = new Uint16Array(steps * steps * 6);
-	let k = 0;
-	for (let row = 0; row < steps; row++) {
-		for (let column = 0; column < steps; column++) {
-			const northWest = row * stride * CORNERS + column * stride;
-			const northEast = northWest + stride;
-			const southWest = northWest + stride * CORNERS;
-			const southEast = southWest + stride;
-			indices[k++] = northWest;
-			indices[k++] = northEast;
-			indices[k++] = southWest;
-			indices[k++] = northEast;
-			indices[k++] = southEast;
-			indices[k++] = southWest;
-		}
-	}
-	return indices;
+/** Frees a tile's triangles; the corners they pick among are shared and stay. */
+function releaseTriangles(geometry: Geometry): void {
+	geometry.indexBuffer.destroy();
+	geometry.destroy();
 }
 
-/** Draws surface items. One program, one grid and one set of tones serve every tile. */
+/** How finely tiles are drawn at a magnification. */
+interface Detail {
+	/** Tells one detail from another: tiles drawn for the same key need nothing new. */
+	key: string;
+	/** Ground is drawn within this, in meters of height, of where every corner puts it. */
+	withinM: number;
+	/** Nothing is drawn finer than every this-many-th corner. */
+	finest: number;
+}
+
+/** A tile as drawn: its mesh, and what it takes to draw it at another detail. */
+interface DrawnTile {
+	mesh: Mesh<Geometry, Shader>;
+	relief: TileRelief;
+	/** The detail the mesh's triangles are for. */
+	detail: string;
+	/** The triangles built so far, by detail, oldest first. */
+	geometries: Map<string, Geometry>;
+	/** The most the ground falls from one sample to the next one north of it, in meters. */
+	northFallM: number;
+	/** The tile's own uniforms. */
+	own: UniformGroup;
+}
+
+/** Draws surface items. One program, one grid of corners and one set of tones serve every tile. */
 export class SurfaceRenderer {
 	private readonly program = GlProgram.from({
 		vertex: VERTEX,
 		fragment: FRAGMENT,
 		name: 'surface',
 	});
-	private readonly grids: Geometry[];
+	/** The corners of a tile's grid: every tile's triangles pick among these. */
+	private readonly corners: Buffer;
+	/** How far a meter of height lifts ground up the page, in cells. */
+	private liftCells = 0;
+	/** The width of a cell on screen, in device pixels. */
+	private cellPx = 0;
+	private detail: Detail = { key: '', withinM: 0, finest: 1 };
 	private readonly tones = new UniformGroup({
 		uLiftCells: { value: 0, type: 'f32' },
 		uLight: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -476,8 +523,7 @@ export class SurfaceRenderer {
 		uShadow: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uHighlight: { value: new Float32Array(4), type: 'vec4<f32>' },
 	});
-	private readonly meshes = new Set<Mesh<Geometry, Shader>>();
-	private detail = 0;
+	private readonly tiles = new Set<DrawnTile>();
 	private readonly seaProgram = GlProgram.from({
 		vertex: SEA_VERTEX,
 		fragment: SEA_FRAGMENT,
@@ -507,10 +553,8 @@ export class SurfaceRenderer {
 				corners[(row * CORNERS + column) * 2 + 1] = row;
 			}
 		}
-		this.grids = STRIDES.map(
-			(stride) =>
-				new Geometry({ attributes: { aPosition: corners }, indexBuffer: gridIndices(stride) }),
-		);
+		this.corners = new Buffer({ data: corners, usage: BufferUsage.VERTEX });
+		this.setDetail();
 	}
 
 	/** The tilt, light and tones every tile is drawn with. */
@@ -539,6 +583,15 @@ export class SurfaceRenderer {
 		tone(uniforms.uShadow, look.shadow);
 		tone(uniforms.uHighlight, look.highlight);
 		this.tones.update();
+		this.liftCells = look.liftPerM / cellM;
+		this.setDetail();
+		for (const tile of this.tiles) this.setFolds(tile);
+	}
+
+	/** Tells a tile's shader whether any of its ground can fold out of sight under this tilt. */
+	private setFolds(tile: DrawnTile): void {
+		tile.own.uniforms.uFolds = tile.northFallM * this.liftCells >= FOLDS_FROM ? 1 : 0;
+		tile.own.update();
 	}
 
 	/**
@@ -551,7 +604,9 @@ export class SurfaceRenderer {
 			this.seaKey = sea?.key;
 			const previous = this.seaSource;
 			this.seaSource = seaTexture(sea);
-			for (const { shader } of this.meshes) if (shader) shader.resources.uSea = this.seaSource;
+			for (const { mesh } of this.tiles) {
+				if (mesh.shader) mesh.shader.resources.uSea = this.seaSource;
+			}
 			this.seaMesh?.destroy();
 			this.seaMesh = sea
 				? new Mesh({
@@ -576,26 +631,65 @@ export class SurfaceRenderer {
 		return this.seaMesh;
 	}
 
-	/** Picks how fine a grid tiles are drawn with, from the size of a cell on screen. */
+	/** Sets how wide a cell is on screen, in device pixels: tiles are drawn as finely as that calls for. */
 	setCellPixels(cellPx: number): void {
-		let detail = 0;
-		while (
-			detail + 1 < STRIDES.length &&
-			(STRIDES[detail + 1] ?? 1) * cellPx <= TRIANGLE_TARGET_PX
-		) {
-			detail++;
+		this.cellPx = cellPx;
+		this.setDetail();
+	}
+
+	/**
+	 * Detail goes by doublings of the magnification. Within one, ground is held to the leave at
+	 * the widest a cell is drawn there, so it holds across all of it.
+	 */
+	private setDetail(): void {
+		const narrowestDrawn = FINEST_TRIANGLE_PX / 2;
+		const doubling = Math.floor(Math.log2(this.cellPx / narrowestDrawn));
+		const finest = STRIDES[Math.min(STRIDES.length - 1, Math.max(0, -doubling))] ?? 1;
+		const widestCellPx = narrowestDrawn * 2 ** (doubling + 1);
+		const liftPx = this.liftCells * widestCellPx;
+		this.detail = {
+			key: `${doubling}:${this.liftCells}`,
+			// Seen from straight above nothing is lifted, and any triangles draw the same.
+			withinM: liftPx > 0 ? DRAWN_WITHIN_PX / liftPx : Number.POSITIVE_INFINITY,
+			finest,
+		};
+	}
+
+	private geometryFor(relief: TileRelief): Geometry {
+		return new Geometry({
+			attributes: { aPosition: this.corners },
+			indexBuffer: meshIndices(relief, this.detail.withinM, this.detail.finest),
+		});
+	}
+
+	/** Gives a tile the triangles the current detail calls for, building them if it has none yet. */
+	private refine(tile: DrawnTile): void {
+		const { key } = this.detail;
+		if (tile.detail === key) return;
+		let geometry = tile.geometries.get(key);
+		if (!geometry) {
+			geometry = this.geometryFor(tile.relief);
+			tile.geometries.set(key, geometry);
 		}
-		if (detail === this.detail) return;
-		this.detail = detail;
-		for (const mesh of this.meshes) mesh.geometry = this.grid();
+		tile.mesh.geometry = geometry;
+		tile.detail = key;
+		for (const [kept, old] of tile.geometries) {
+			if (tile.geometries.size <= DETAILS_KEPT) break;
+			if (kept === key) continue;
+			tile.geometries.delete(kept);
+			releaseTriangles(old);
+		}
 	}
 
-	private grid(): Geometry {
-		return this.grids[this.detail] as Geometry;
-	}
-
-	/** A tile as a mesh in cell units, its origin at the tile's north-west corner. */
-	draw(item: SurfaceItem): { mesh: Mesh<Geometry, Shader>; release: () => void } {
+	/**
+	 * A tile as a mesh in cell units, its origin at the tile's north-west corner. `refine` gives
+	 * it the triangles the magnification now calls for: worth calling only while it is in view.
+	 */
+	draw(item: SurfaceItem): {
+		mesh: Mesh<Geometry, Shader>;
+		refine: () => void;
+		release: () => void;
+	} {
 		const ground = new Uint16Array(S * S * GROUND_CHANNELS);
 		for (let k = 0; k < S * S; k++) {
 			ground[k * GROUND_CHANNELS] = toHalf(item.heights[k] ?? 0);
@@ -614,6 +708,11 @@ export class SurfaceRenderer {
 			addressMode: 'clamp-to-edge',
 		});
 		const rivers = item.rivers ? riverTexture(item.rivers) : undefined;
+		const own = new UniformGroup({
+			uTileCell: { value: new Float32Array([item.ti * T, item.tj * T]), type: 'vec2<f32>' },
+			uHasRivers: { value: rivers ? 1 : 0, type: 'f32' },
+			uFolds: { value: 0, type: 'f32' },
+		});
 		const shader = new Shader({
 			glProgram: this.program,
 			resources: {
@@ -622,19 +721,33 @@ export class SurfaceRenderer {
 				uRivers: rivers ?? this.noRivers,
 				tones: this.tones,
 				sea: this.seaFrame,
-				tile: new UniformGroup({
-					uTileCell: { value: new Float32Array([item.ti * T, item.tj * T]), type: 'vec2<f32>' },
-					uHasRivers: { value: rivers ? 1 : 0, type: 'f32' },
-				}),
+				tile: own,
 			},
 		});
-		const mesh = new Mesh({ geometry: this.grid(), shader });
-		this.meshes.add(mesh);
+		let northFallM = 0;
+		for (let k = S; k < S * S; k++) {
+			northFallM = Math.max(northFallM, (item.heights[k] ?? 0) - (item.heights[k - S] ?? 0));
+		}
+		const relief = tileRelief(item.heights);
+		const geometry = this.geometryFor(relief);
+		const mesh = new Mesh({ geometry, shader });
+		const tile: DrawnTile = {
+			mesh,
+			relief,
+			detail: this.detail.key,
+			geometries: new Map([[this.detail.key, geometry]]),
+			northFallM,
+			own,
+		};
+		this.setFolds(tile);
+		this.tiles.add(tile);
 		return {
 			mesh,
+			refine: () => this.refine(tile),
 			release: () => {
-				this.meshes.delete(mesh);
+				this.tiles.delete(tile);
 				mesh.destroy();
+				for (const built of tile.geometries.values()) releaseTriangles(built);
 				shader.destroy();
 				source.destroy();
 				rivers?.destroy();
@@ -643,7 +756,7 @@ export class SurfaceRenderer {
 	}
 
 	destroy(): void {
-		for (const grid of this.grids) grid.destroy(true);
+		this.corners.destroy();
 		this.seaMesh?.destroy();
 		this.seaQuad.destroy(true);
 		this.seaSource.destroy();

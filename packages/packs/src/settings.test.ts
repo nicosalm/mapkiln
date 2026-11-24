@@ -61,9 +61,12 @@ describe('world settings', () => {
 					const read = setting.read(worldConfig(inkStyle, { [setting.id]: value }));
 					expect(read).toBeGreaterThanOrEqual(setting.min);
 					expect(read).toBeLessThanOrEqual(setting.max);
-					if (value >= setting.min && value <= setting.max) expect(read).toBe(value);
+					// Zero is kept as zero whatever its sign, and `toBe` tells the two zeros apart.
+					if (value >= setting.min && value <= setting.max) expect(read + 0).toBe(value + 0);
 				},
 			),
+			// A range that starts at zero takes negative zero as within it: always among the cases.
+			{ examples: WORLD_SETTINGS.filter(({ min }) => min === 0).map((setting) => [setting, -0]) },
 		);
 		expect(worldConfig(inkStyle, { 'weather.mood': 3, 'weather.rain': Number.NaN })).toEqual(packs);
 	});

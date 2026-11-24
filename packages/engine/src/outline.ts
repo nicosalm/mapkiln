@@ -9,7 +9,7 @@ import type { SurfaceGenerator } from '@map/packs';
 import type { Bounds, Ring } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { area, type Paths64 } from 'clipper2-ts';
-import { contourRings } from './contour';
+import { contourRings, type UniformBlocks } from './contour';
 import { distance, pathsToRings, ringToPath, type WorldFrame } from './geometry';
 import { cellX, cellY, type Grid, rasterize, signedDistance } from './grid';
 import { coastNoise, octaveLadder } from './outline-noise';
@@ -24,6 +24,9 @@ const SAMPLES_PER_BLEND_RADIUS = 4;
 const LATTICE_PER_BLEND_RADIUS = 2;
 const LATTICE_DIAGONAL = Math.SQRT2;
 const TILE_CELLS = 128;
+/** A tile notes the sign of its values in blocks this many cells wide, for the contour to skip. */
+const BLOCK_CELLS = 16;
+const TILE_BLOCKS = TILE_CELLS / BLOCK_CELLS;
 const EXTRA_PAD_CELLS = 2;
 const ROUGHNESS_PRECISION = 1000;
 
@@ -43,7 +46,7 @@ export interface OutlineOp {
 
 /** Tile values from previous runs, keyed by tile; reused when a tile's fingerprint matches. */
 export class OutlineCache {
-	tiles = new Map<string, { fingerprint: string; values: Float64Array }>();
+	tiles = new Map<string, { fingerprint: string; values: Float64Array; signs: Int8Array }>();
 	/** The finished outline, kept while the region and every tile under it are unchanged. */
 	last?: { key: string; outline: Paths64 };
 	computed = 0;
@@ -102,7 +105,7 @@ function fieldConstants({ frame, metersPerMm, generator }: OutlineOptions): Fiel
 			generator.finestWavelengthMm * metersPerMm,
 			maxCorridor * generator.baseWavelengthOfCorridor,
 		),
-		key: JSON.stringify({ generator, metersPerMm, frame }),
+		key: new Fingerprint().addString(JSON.stringify({ generator, metersPerMm, frame })).digest(),
 	};
 }
 
@@ -395,6 +398,23 @@ function computeTile(
 	return values;
 }
 
+/** The sign each block of a tile's values shares: 1 all above zero, -1 none above, 0 mixed. */
+function blockSigns(values: Float64Array): Int8Array {
+	const signs = new Int8Array(TILE_BLOCKS * TILE_BLOCKS);
+	for (let block = 0; block < signs.length; block++) {
+		const firstJ = Math.floor(block / TILE_BLOCKS) * BLOCK_CELLS;
+		const firstI = (block % TILE_BLOCKS) * BLOCK_CELLS;
+		let above = 0;
+		for (let j = firstJ; j < firstJ + BLOCK_CELLS; j++) {
+			for (let i = firstI; i < firstI + BLOCK_CELLS; i++) {
+				if ((values[j * TILE_CELLS + i] ?? 0) > 0) above++;
+			}
+		}
+		signs[block] = above === BLOCK_CELLS * BLOCK_CELLS ? 1 : above === 0 ? -1 : 0;
+	}
+	return signs;
+}
+
 /** Natural coastline (world units) for painted land. Pass a cache to reuse unchanged tiles. */
 export function naturalOutline(
 	land: Paths64,
@@ -427,7 +447,7 @@ export function naturalOutline(
 	);
 
 	const live = new Set<string>();
-	const placed: { ti: number; tj: number; values: Float64Array }[] = [];
+	const placed: { ti: number; tj: number; values: Float64Array; signs: Int8Array }[] = [];
 	const outlineKey = new Fingerprint()
 		.add(region.originI)
 		.add(region.originJ)
@@ -449,15 +469,13 @@ export function naturalOutline(
 			const fingerprint = tileFingerprint(region, mask, window, samples, constants);
 			let entry = cache.tiles.get(key);
 			if (entry?.fingerprint !== fingerprint) {
-				entry = {
-					fingerprint,
-					values: computeTile(tileI, tileJ, region, mask, window, samples, constants, options),
-				};
+				const tile = computeTile(tileI, tileJ, region, mask, window, samples, constants, options);
+				entry = { fingerprint, values: tile, signs: blockSigns(tile) };
 				cache.tiles.set(key, entry);
 				cache.computed += 1;
 			}
 			outlineKey.addString(fingerprint);
-			placed.push({ ti, tj, values: entry.values });
+			placed.push({ ti, tj, values: entry.values, signs: entry.signs });
 		}
 	}
 	for (const key of cache.tiles.keys()) if (!live.has(key)) cache.tiles.delete(key);
@@ -466,6 +484,11 @@ export function naturalOutline(
 
 	// Only a changed field is put together and contoured.
 	const values = new Float64Array(region.width * region.height);
+	const uniform: UniformBlocks = {
+		size: BLOCK_CELLS,
+		across: region.width / BLOCK_CELLS,
+		signs: new Int8Array((region.width / BLOCK_CELLS) * (region.height / BLOCK_CELLS)),
+	};
 	for (const tile of placed) {
 		for (let j = 0; j < TILE_CELLS; j++) {
 			values.set(
@@ -473,21 +496,34 @@ export function naturalOutline(
 				(tile.tj + j) * region.width + tile.ti,
 			);
 		}
+		for (let row = 0; row < TILE_BLOCKS; row++) {
+			uniform.signs.set(
+				tile.signs.subarray(row * TILE_BLOCKS, (row + 1) * TILE_BLOCKS),
+				(tile.tj / BLOCK_CELLS + row) * uniform.across + tile.ti / BLOCK_CELLS,
+			);
+		}
 	}
 
-	// The region's outer ring is water, so every contour closes.
+	// The region's outer ring is water, so every contour closes. A block of land on that ring
+	// is all of one sign no longer.
+	const water = (i: number, j: number) => {
+		const k = j * region.width + i;
+		values[k] = -Math.max(constants.cell, Math.abs(values[k] ?? 0));
+		const block = Math.floor(j / BLOCK_CELLS) * uniform.across + Math.floor(i / BLOCK_CELLS);
+		if (uniform.signs[block] === 1) uniform.signs[block] = 0;
+	};
+	for (let i = 0; i < region.width; i++) {
+		water(i, 0);
+		water(i, region.height - 1);
+	}
 	for (let j = 0; j < region.height; j++) {
-		for (let i = 0; i < region.width; i++) {
-			if (i === 0 || j === 0 || i === region.width - 1 || j === region.height - 1) {
-				const k = j * region.width + i;
-				values[k] = -Math.max(constants.cell, Math.abs(values[k] ?? 0));
-			}
-		}
+		water(0, j);
+		water(region.width - 1, j);
 	}
 
 	// Marching squares yields non-overlapping rings wound land-left (outer coasts positive,
 	// lakes negative), which is already the form Clipper and the renderers expect.
-	const result = contourRings(region, values).map((ring) =>
+	const result = contourRings(region, values, uniform).map((ring) =>
 		ringToPath(chaikin(ring, generator.smoothingPasses), frame.quantumM, 0),
 	);
 	const unitsPerMm = metersPerMm / frame.quantumM;

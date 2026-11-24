@@ -5,13 +5,15 @@ import {
 	type TerrainGenerator,
 	terrainGenerator,
 } from '@map/packs';
-import { groundSource, seenGroundY } from '@map/scene';
+import { groundSource, SURFACE_TILE_CELLS, seenGroundY } from '@map/scene';
 import type { Paths64 } from 'clipper2-ts';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ringToPath } from '../geometry';
 import { circle, FRAME, METERS_PER_MM } from '../test-fixtures';
 import {
 	HeightCache,
+	type HeightInput,
 	type Heights,
 	heightfield,
 	maxHeightM,
@@ -22,6 +24,11 @@ import { SurfaceCache, surfaceItems } from './surface';
 const ISLAND_RADIUS_M = 900_000;
 const RANGE_RADIUS_M = 220_000;
 const CELL_M = terrainGenerator.cellMm * METERS_PER_MM;
+const TILE_M = CELL_M * SURFACE_TILE_CELLS;
+/** A disc a tile wide, with half a tile around it, lies on at most this many tiles. */
+const REACHED_AT_MOST = 9;
+/** Ground this high stands only in a range. */
+const PEAKS_ABOVE_M = 1_500;
 const LIFT_PER_M = (inkStyle.terrain.liftMmPerKm / 1000) * METERS_PER_MM;
 const classOf = (id: string) => fantasyPack.relief.find((cls) => cls.id === id) as ReliefClass;
 const mountains = classOf('mountains');
@@ -184,6 +191,94 @@ describe('heightfield', () => {
 		const changed = cache.computed - computedBefore;
 		expect(changed).toBeGreaterThan(0);
 		expect(changed).toBeLessThan(fresh.tiles.size);
+	});
+});
+
+describe('a heightfield kept from one derive to the next', () => {
+	it('recomputes only the tiles a stroke reaches, not the range beside it', () => {
+		const cache = new HeightCache();
+		const before = heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, cache);
+		const computedBefore = cache.computed;
+		// Hills a tile and a half clear of the range, and smaller than a tile themselves.
+		const hillsAt = RANGE_RADIUS_M + TILE_M * 2;
+		const after = heightsOf(
+			{ mountains: disc(0, 0, RANGE_RADIUS_M), hills: disc(hillsAt, 0, TILE_M / 2) },
+			cache,
+		);
+		// A tile reads what is painted half a tile beyond itself: the hills and that much around them.
+		expect(cache.computed - computedBefore).toBeLessThanOrEqual(REACHED_AT_MOST);
+		const rangeTiles = [...before.tiles].filter(([, tile]) =>
+			tile.heights.some((h) => h > PEAKS_ABOVE_M),
+		);
+		expect(rangeTiles.length).toBeGreaterThan(0);
+		for (const [id, tile] of rangeTiles) expect(after.tiles.get(id)).toBe(tile);
+	});
+
+	/** An island small enough that working it out afresh is quick. */
+	const ISLET_RADIUS_M = 250_000;
+	/** Strokes land on the islet, across its shore, and clear of it. */
+	const PAINTED_WITHIN_M = 380_000;
+	type Layer = 'land' | 'mountains' | 'hills' | 'lowland';
+	const stroke = fc.record({
+		layer: fc.constantFrom<Layer>('land', 'mountains', 'hills', 'lowland'),
+		x: fc.integer({ min: -PAINTED_WITHIN_M, max: PAINTED_WITHIN_M }),
+		y: fc.integer({ min: -PAINTED_WITHIN_M, max: PAINTED_WITHIN_M }),
+		radius: fc.integer({ min: 12_000, max: 150_000 }),
+	});
+
+	function inputOf(painted: Record<Layer, Paths64>): HeightInput {
+		return {
+			land: painted.land,
+			relief: [mountains, hills, lowland].map((cls) => ({
+				cls,
+				outline: painted[cls.id as Layer] ?? [],
+			})),
+			generator: terrainGenerator,
+			frame: FRAME,
+			metersPerMm: METERS_PER_MM,
+		};
+	}
+
+	const same = (one: ArrayLike<number> | undefined, other: ArrayLike<number> | undefined) =>
+		one?.length === other?.length &&
+		Array.prototype.every.call(one ?? [], (value, k) => value === other?.[k]);
+
+	/** The tiles that are not the very same in two heightfields, and whether their seas differ. */
+	function differing(kept: Heights, fresh: Heights): string[] {
+		const ids = new Set([...kept.tiles.keys(), ...fresh.tiles.keys()]);
+		const tiles = [...ids].filter((id) => {
+			const held = kept.tiles.get(id);
+			const made = fresh.tiles.get(id);
+			return (
+				!held ||
+				!made ||
+				!same(held.heights, made.heights) ||
+				!same(held.inland, made.inland) ||
+				!same(held.low, made.low)
+			);
+		});
+		return same(kept.sea?.depths, fresh.sea?.depths) ? tiles : [...tiles, 'sea'];
+	}
+
+	it('gives what a fresh derive gives, whatever was painted before', () => {
+		fc.assert(
+			fc.property(fc.array(stroke, { minLength: 2, maxLength: 4 }), (strokes) => {
+				const cache = new HeightCache();
+				const painted: Record<Layer, Paths64> = {
+					land: disc(0, 0, ISLET_RADIUS_M),
+					mountains: [],
+					hills: [],
+					lowland: [],
+				};
+				heightfield(inputOf(painted), cache);
+				for (const { layer, x, y, radius } of strokes) {
+					painted[layer] = [...painted[layer], ...disc(x, y, radius)];
+					const kept = heightfield(inputOf(painted), cache);
+					expect(differing(kept, heightfield(inputOf(painted), new HeightCache()))).toEqual([]);
+				}
+			}),
+			{ numRuns: 12 },
+		);
 	});
 });
 

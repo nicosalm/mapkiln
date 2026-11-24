@@ -21,11 +21,14 @@ const ISLAND_RADIUS_M = 600_000;
 const RANGE_HALF_WIDTH_M = 70_000;
 const RANGE_HALF_LENGTH_M = 420_000;
 const CELL_M = terrainGenerator.cellMm * METERS_PER_MM;
+const HILLS_RADIUS_M = 80_000;
 const VALLEY_M = watercourseGenerator.valleyMm * METERS_PER_MM;
 const WIDEST_M = watercourseGenerator.widestMm * METERS_PER_MM;
 /** Ground between these heights is open plain: above the shore's rise, below any peak. */
 const PLAIN_ABOVE_M = 250;
 const PLAIN_BELOW_M = 450;
+/** How far an edit lifts the land of a tile it changes. */
+const RAISED_M = 5;
 
 const range: Paths64 = [
 	ringToPath(
@@ -193,6 +196,50 @@ describe('watercourses', () => {
 		const first = coursesOf({}, cache);
 		expect(coursesOf({}, cache)).toBe(first);
 		expect(coursesOf({ raininess: 1.2 }, cache)).not.toBe(first);
+	});
+
+	it('draws again only the courses a change to the ground comes near, each as a fresh run would', () => {
+		const heights = new HeightCache();
+		const groundWith = (hills: Paths64) =>
+			heightfield(
+				{
+					land: [ringToPath(circle(0, 0, ISLAND_RADIUS_M), FRAME.quantumM, 0)],
+					relief: fantasyPack.relief.map((cls: ReliefClass) => ({
+						cls,
+						outline: cls.id === 'mountains' ? range : cls.id === 'hills' ? hills : [],
+					})),
+					generator: terrainGenerator,
+					frame: FRAME,
+					metersPerMm: METERS_PER_MM,
+				},
+				heights,
+			);
+		const inferred = (onGround: Heights, cache: WatercourseCache) =>
+			watercourses(
+				{
+					ground: onGround,
+					generator: watercourseGenerator,
+					maxHeightM: maxHeightM(terrainGenerator),
+					seaDepthM: terrainGenerator.seaDepthM,
+					frame: FRAME,
+					metersPerMm: METERS_PER_MM,
+				},
+				cache,
+			);
+		const cache = new WatercourseCache();
+		const before = inferred(groundWith([]), cache);
+		const drawnBefore = cache.drawn;
+		expect(drawnBefore).toBe(before.length);
+		// Hills rise near the island's eastern shore: the west is as it was.
+		const hilly = groundWith([
+			ringToPath(circle(ISLAND_RADIUS_M * 0.6, 0, HILLS_RADIUS_M), FRAME.quantumM, 0),
+		]);
+		const after = inferred(hilly, cache);
+		expect(after).toEqual(inferred(hilly, new WatercourseCache()));
+		const keptAsTheyWere = after.filter((course) => before.includes(course)).length;
+		expect(keptAsTheyWere).toBeGreaterThan(0);
+		expect(cache.drawn - drawnBefore).toBe(after.length - keptAsTheyWere);
+		expect(cache.drawn - drawnBefore).toBeGreaterThan(0);
 	});
 
 	it('rains on the side the wind reaches first: each side carries more water under its own wind', () => {
@@ -480,6 +527,50 @@ describe('the ground carved by watercourses', () => {
 		for (const [id, tile] of carved(ground, fewer, options, new RiverCache()).tiles) {
 			expect(second.tiles.get(id)?.heights).toEqual(tile.heights);
 		}
+	});
+
+	it('gives what a fresh carve gives, whatever was carved before', () => {
+		const ids = [...ground.tiles.keys()];
+		const change = fc.record({
+			// Courses that have dried up, and tiles whose ground an edit has raised.
+			dry: fc.subarray(
+				courses.map((_, index) => index),
+				{ maxLength: 3 },
+			),
+			raised: fc.subarray(ids, { maxLength: 4 }),
+		});
+		fc.assert(
+			fc.property(fc.array(change, { minLength: 2, maxLength: 3 }), (changes) => {
+				const cache = new RiverCache();
+				for (const { dry, raised } of changes) {
+					const flowing = courses.filter((_, index) => !dry.includes(index));
+					const tiles = new Map(ground.tiles);
+					for (const id of raised) {
+						const tile = ground.tiles.get(id);
+						if (!tile) continue;
+						tiles.set(id, {
+							...tile,
+							fingerprint: `${tile.fingerprint}:raised`,
+							heights: tile.heights.map((height) => (height > 0 ? height + RAISED_M : height)),
+						});
+					}
+					const under = { ...ground, tiles };
+					const kept = carved(under, flowing, options, cache);
+					const fresh = carved(under, flowing, options, new RiverCache());
+					const differing = [...fresh.tiles].filter(([id, tile]) => {
+						const held = kept.tiles.get(id);
+						return (
+							held?.fingerprint !== tile.fingerprint ||
+							held.heights.some((height, cell) => height !== tile.heights[cell]) ||
+							JSON.stringify(held.rivers) !== JSON.stringify(tile.rivers)
+						);
+					});
+					expect(differing.map(([id]) => id)).toEqual([]);
+					expect(kept.tiles.size).toBe(fresh.tiles.size);
+				}
+			}),
+			{ numRuns: 12 },
+		);
 	});
 
 	it('is the ground itself where there are no courses', () => {

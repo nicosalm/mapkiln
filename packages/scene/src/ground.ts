@@ -2,6 +2,7 @@
 // slightly in front, so every point is drawn up the page in proportion to its height, and
 // nearer (southern) ground can hide what lies behind it. Everything that asks what a page
 // point shows goes through the functions here, on the same heights the backends draw.
+import type { Bounds } from './index';
 
 /** Cells along each side of a surface tile. */
 export const SURFACE_TILE_CELLS = 64;
@@ -15,6 +16,7 @@ export const SURFACE_MARGIN = 4;
  * neighboring tiles meet on shared samples), and the margin all round.
  */
 export const SURFACE_SAMPLES = SURFACE_TILE_CELLS + 1 + SURFACE_MARGIN * 2;
+const HALF = 0.5;
 
 /**
  * One tile of the ground. Sample (a, b) is the cell (ti * SURFACE_TILE_CELLS - SURFACE_MARGIN
@@ -44,6 +46,26 @@ export interface SurfaceTile {
 	rivers?: TileRivers;
 	/** The tallest height among the samples: bounds how far anything here is lifted. */
 	maxHeightM: number;
+}
+
+/**
+ * The part of the page a tile's ground can be drawn on, in world meters: from the center of
+ * its first cell to the center of the next tile's first, and as far north of that as its
+ * tallest ground is lifted. A backend may skip a tile whose bounds lie off the page it draws.
+ */
+export function pageBounds(
+	{ ti, tj, cellM, maxHeightM }: Pick<SurfaceTile, 'ti' | 'tj' | 'cellM' | 'maxHeightM'>,
+	liftPerM: number,
+): Bounds {
+	const west = (ti * SURFACE_TILE_CELLS + HALF) * cellM;
+	const north = (tj * SURFACE_TILE_CELLS + HALF) * cellM;
+	const span = SURFACE_TILE_CELLS * cellM;
+	return {
+		minX: west,
+		minY: north - maxHeightM * liftPerM,
+		maxX: west + span,
+		maxY: north + span,
+	};
 }
 
 /**
@@ -132,7 +154,6 @@ const INDEX_OFFSET = 2 ** 19;
 const INDEX_STRIDE = 2 ** 20;
 /** Where no tile holds a point, it is open water: farther from land than any tile tracks. */
 const OPEN_WATER_CELLS = Number.NEGATIVE_INFINITY;
-const HALF = 0.5;
 
 function tileKey(ti: number, tj: number): number {
 	return (ti + INDEX_OFFSET) * INDEX_STRIDE + (tj + INDEX_OFFSET);

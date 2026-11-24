@@ -33,6 +33,8 @@ const SHORE_BLEND_TOLERANCE = 48;
 /** Pixels this near the tile's edge belong to the tiles beyond it. */
 const EDGE_PX = PIXELS_PER_CELL * 2;
 const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
+/** The band under a silhouette is at least this much darker than the slope below it, of 255. */
+const SILHOUETTE_DARKER_BY = 40;
 const INLAND_LIMIT_CELLS = 4;
 const OFFSHORE_CELLS = 12;
 const SEA_DEEP_M = 3_000;
@@ -100,7 +102,7 @@ function rolling(x: number, y: number): number {
  * low ground in its southern half; 'island' is a round island rising from water all round;
  * 'rivers' is rolling ground crossed by a river that a thin stream joins.
  */
-type Kind = 'bare' | 'covered' | 'island' | 'rivers';
+type Kind = 'bare' | 'covered' | 'island' | 'rivers' | 'ridge';
 
 /** Courses as points in cells from the tile's north-west corner, each with half the water's width there. */
 const COURSES: readonly (readonly [x: number, y: number, half: number][])[] = [
@@ -179,6 +181,9 @@ function listed(): TileRivers {
 }
 const rivers = listed();
 
+/** A ridge running east across the middle of the tile, steep enough to hide its north face. */
+const RIDGE_M = 3_000;
+const RIDGE_HALF_WIDTH_M = CELL_M * 6;
 const ISLAND_RADIUS_M = TILE_M * 0.3;
 const ISLAND_SLOPE = 0.02;
 
@@ -202,6 +207,8 @@ function tile(kind: Kind = 'bare'): SurfaceItem {
 				heights[k] =
 					Math.max(0, ISLAND_RADIUS_M - Math.sqrt((x - TILE_M / 2) ** 2 + (y - TILE_M / 2) ** 2)) *
 					ISLAND_SLOPE;
+			} else if (kind === 'ridge') {
+				heights[k] = RIDGE_M * Math.max(0, 1 - Math.abs(y - TILE_M / 2) / RIDGE_HALF_WIDTH_M);
 			} else {
 				heights[k] = rolling(x, y);
 			}
@@ -365,5 +372,39 @@ describe('the surface shader', () => {
 		const { worst } = compare(await drawn(terrain), reference(terrain), liftedPx);
 		// Lifted corners are joined by flat triangles, the reference by curved patches.
 		expect(worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('darkens the ground under a silhouette, where a ridge hides what lies behind it', async () => {
+		const liftPerM = 12;
+		const terrain = look(liftPerM);
+		// The north face falls faster than the tilt lifts it: it folds out of sight.
+		expect((RIDGE_M / RIDGE_HALF_WIDTH_M) * liftPerM).toBeGreaterThan(1);
+		const actual = await drawn(terrain, 'ridge');
+		const expected = reference(terrain, 'ridge');
+		const pxPerM = PIXELS_PER_CELL / CELL_M;
+		// The tallest samples stand half a cell either side of the crest's line. The northern one
+		// is drawn this far up the page; the edge lies in the few rows under it.
+		const tallestM = RIDGE_M * (1 - CELL_M / 2 / RIDGE_HALF_WIDTH_M);
+		const crestRow = Math.round((TILE_M / 2 - CELL_M / 2 - tallestM * liftPerM) * pxPerM);
+		const edgeRows = Math.floor(terrain.edge.widthM * pxPerM);
+		const brightness = (pixels: Uint8Array, from: number, to: number) => {
+			let total = 0;
+			for (let row = from; row < to; row++) {
+				for (let column = EDGE_PX; column < SIZE - EDGE_PX; column++) {
+					total += pixels[(row * SIZE + column) * CHANNELS] ?? 0;
+				}
+			}
+			return total / ((to - from) * (SIZE - EDGE_PX * 2));
+		};
+		const underCrest = [crestRow, crestRow + edgeRows] as const;
+		const face = [crestRow + edgeRows * 6, crestRow + edgeRows * 12] as const;
+		for (const pixels of [actual, expected]) {
+			expect(brightness(pixels, ...face) - brightness(pixels, ...underCrest)).toBeGreaterThan(
+				SILHOUETTE_DARKER_BY,
+			);
+		}
+		expect(
+			Math.abs(brightness(actual, ...underCrest) - brightness(expected, ...underCrest)),
+		).toBeLessThan(TOLERANCE);
 	});
 });

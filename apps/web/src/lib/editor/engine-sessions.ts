@@ -1,5 +1,5 @@
 // Per-world engine state inside the worker: caches that make repeated derives cheap, and the
-// stored fold that makes reopening cheap.
+// stored fold and scene that make reopening cheap.
 import {
 	createCaches,
 	type Derived,
@@ -7,46 +7,77 @@ import {
 	deriveMap,
 	type EngineCaches,
 	restoreFold,
+	restoreScene,
+	type SceneSnapshot,
 	snapshotFold,
+	snapshotScene,
 	type WorldLayers,
 } from '@map/engine';
-import type { FoldStore } from './fold-store';
+import type { SnapshotStore } from './snapshot-store';
+
+export interface SnapshotStores {
+	fold: SnapshotStore;
+	scene: SnapshotStore;
+}
 
 interface Session {
 	caches: EngineCaches;
-	input?: DeriveInput;
+	/** The latest scene and what it was derived from. */
+	latest?: { input: DeriveInput; derived: Derived };
 	/** The surface strokes whose fold is stored, so an unchanged world is not written again. */
 	savedOps?: WorldLayers['surface'];
+	/** The digest of the scene that is stored, likewise. */
+	savedScene?: string;
 	saveTimer?: ReturnType<typeof setTimeout>;
+	/** Set from showing a stored scene until the engine has derived it for itself. */
+	warmUp?: ReturnType<typeof setTimeout>;
 	/** A derive still running when its world closed must not store anything afterwards. */
 	closed: boolean;
 }
 
 export class EngineSessions {
 	readonly #sessions = new Map<string, Promise<Session>>();
-	/** The last write per world; a reopen waits for it, so it never reads an older fold. */
+	/** The last write per world; a reopen waits for it, so it never reads an older snapshot. */
 	readonly #writes = new Map<string, Promise<void>>();
 
 	constructor(
-		private readonly store: FoldStore,
+		private readonly stores: SnapshotStores,
 		private readonly saveDelayMs: number,
+		/** Names this build of the app: a scene another build stored is never shown. */
+		private readonly build: string,
 	) {}
 
 	async derive(worldId: string, input: DeriveInput): Promise<Derived> {
+		const opening = !this.#sessions.has(worldId);
 		const session = await this.#session(worldId, input);
+		if (opening) {
+			const snapshot = await this.stores.scene.load(worldId);
+			const stored = restoreScene(snapshot, input, this.build);
+			if (stored) {
+				session.latest = { input, derived: stored };
+				session.savedScene = (snapshot as SceneSnapshot).digest;
+				// The stored scene goes out at once. The engine then derives it for itself, so
+				// its caches are ready for the first edit.
+				session.warmUp = setTimeout(() => this.#warmUp(session), 0);
+				return stored;
+			}
+		}
+		clearTimeout(session.warmUp);
+		session.warmUp = undefined;
 		const derived = deriveMap(input, session.caches);
-		session.input = input;
+		session.latest = { input, derived };
 		this.#scheduleSave(worldId, session);
 		return derived;
 	}
 
-	/** Stores the latest fold right away and forgets the world's caches. */
+	/** Stores the latest fold and scene right away and forgets the world's caches. */
 	async close(worldId: string): Promise<void> {
 		const pending = this.#sessions.get(worldId);
 		this.#sessions.delete(worldId);
 		const session = await pending;
 		if (!session) return;
 		clearTimeout(session.saveTimer);
+		clearTimeout(session.warmUp);
 		await this.#save(worldId, session);
 		session.closed = true;
 	}
@@ -63,8 +94,14 @@ export class EngineSessions {
 	async #open(worldId: string, input: DeriveInput): Promise<Session> {
 		const caches = createCaches();
 		await this.#writes.get(worldId);
-		restoreFold(caches.fold, await this.store.load(worldId), input.frame);
+		restoreFold(caches.fold, await this.stores.fold.load(worldId), input.frame);
 		return { caches, closed: false };
+	}
+
+	#warmUp(session: Session): void {
+		session.warmUp = undefined;
+		if (session.closed || !session.latest) return;
+		deriveMap(session.latest.input, session.caches);
 	}
 
 	#scheduleSave(worldId: string, session: Session): void {
@@ -74,17 +111,23 @@ export class EngineSessions {
 	}
 
 	#save(worldId: string, session: Session): Promise<void> {
-		const input = session.input;
-		const surface = input?.layers.surface;
-		if (session.closed || !input || !surface || surface === session.savedOps) {
-			return Promise.resolve();
-		}
-		const snapshot = snapshotFold(session.caches.fold, surface, input.frame);
-		if (!snapshot) return Promise.resolve();
-		session.savedOps = surface;
-		const write = (this.#writes.get(worldId) ?? Promise.resolve()).then(() =>
-			this.store.save(worldId, snapshot),
-		);
+		const { latest } = session;
+		if (session.closed || !latest) return Promise.resolve();
+		const { input, derived } = latest;
+		const surface = input.layers.surface;
+		const fold =
+			surface === session.savedOps
+				? undefined
+				: snapshotFold(session.caches.fold, surface, input.frame);
+		const snapshot = snapshotScene(input, derived, this.build);
+		const scene = snapshot.digest === session.savedScene ? undefined : snapshot;
+		if (!fold && !scene) return Promise.resolve();
+		if (fold) session.savedOps = surface;
+		if (scene) session.savedScene = scene.digest;
+		const write = (this.#writes.get(worldId) ?? Promise.resolve()).then(async () => {
+			if (fold) await this.stores.fold.save(worldId, fold);
+			if (scene) await this.stores.scene.save(worldId, scene);
+		});
 		this.#writes.set(worldId, write);
 		return write;
 	}

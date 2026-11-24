@@ -22,7 +22,20 @@ const CORNER_OFFSETS: readonly (readonly [number, number])[] = [
 	[1, 0],
 ];
 
-export function contourRings(grid: Grid, values: Float64Array): Ring[] {
+/**
+ * Square blocks of a grid whose values are known to share a sign: no contour runs inside one,
+ * so their cells need not be looked at. Blocks start at the grid's first cell.
+ */
+export interface UniformBlocks {
+	/** Cells along each side of a block: two at least. */
+	size: number;
+	/** Blocks across the grid. */
+	across: number;
+	/** Per block, row by row: 1 where every value is above zero, -1 where none is, 0 otherwise. */
+	signs: Int8Array;
+}
+
+export function contourRings(grid: Grid, values: Float64Array, uniform?: UniformBlocks): Ring[] {
 	const { width, height } = grid;
 	const verticalBase = width * height;
 	const points = new Map<number, EdgePoint>();
@@ -50,6 +63,17 @@ export function contourRings(grid: Grid, values: Float64Array): Ring[] {
 	const segments: Segment[] = [];
 	for (let j = 0; j + 1 < height; j++) {
 		for (let i = 0; i + 1 < width; i++) {
+			if (uniform && i % uniform.size === 0) {
+				// A cell reads this row and the next: where both lie in blocks of one sign, every
+				// cell of the block but its last, which reaches into the next block, is skipped.
+				const column = i / uniform.size;
+				const sign = uniform.signs[Math.floor(j / uniform.size) * uniform.across + column];
+				const below = uniform.signs[Math.floor((j + 1) / uniform.size) * uniform.across + column];
+				if (sign !== 0 && sign === below) {
+					i += uniform.size - 2;
+					continue;
+				}
+			}
 			const land = value(i, j) > 0;
 			if (
 				value(i, j + 1) > 0 === land &&

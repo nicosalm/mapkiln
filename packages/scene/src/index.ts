@@ -109,6 +109,7 @@ export {
 	groundSource,
 	type HeightSource,
 	nearestStretch,
+	pageBounds,
 	RIVERS,
 	type RiverReading,
 	type SeaField,

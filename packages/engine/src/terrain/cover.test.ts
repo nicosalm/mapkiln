@@ -166,6 +166,21 @@ describe('cover', () => {
 		expect(second.size).toBeGreaterThan(first.size);
 	});
 
+	it('keeps what was painted when only the ground changes, and gives what a fresh run gives', () => {
+		const cache = new CoverCache();
+		const classes = [forest(disc(0, 0, FOREST_RADIUS_M * 1.5), { maxHeightM: 4_000 })];
+		const onPlains = coverTiles(plains, classes, options, cache);
+		const painted = cache.spreadsComputed;
+		expect(painted).toBe(onPlains.size);
+		const range = heightsOf(disc(0, 0, FOREST_RADIUS_M));
+		const onRange = coverTiles(range, classes, options, cache);
+		// The ground rose under the trees: every tile there changed, and none was painted again.
+		expect(cache.spreadsComputed).toBe(painted);
+		expect([...onRange].some(([id, tile]) => onPlains.get(id) !== tile)).toBe(true);
+		const fresh = coverTiles(range, classes, options, new CoverCache());
+		expect(new Map(onRange)).toEqual(new Map(fresh));
+	});
+
 	it('is nothing at all when nothing is painted', () => {
 		expect(coverTiles(plains, [forest([])], options, new CoverCache()).size).toBe(0);
 	});

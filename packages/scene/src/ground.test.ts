@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
 	groundSource,
+	pageBounds,
 	SURFACE_MARGIN,
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
@@ -106,9 +107,46 @@ describe('the tilted view', () => {
 					// ...and no ground nearer the viewer is drawn at or above it.
 					const step = CELL_M / REFERENCE_STEPS_PER_CELL;
 					const reach = ground.maxHeightM * LIFT_PER_M;
+					let highestDrawn = Number.POSITIVE_INFINITY;
 					for (let y = seen + step; y <= pageY + reach; y += step) {
-						expect(y - ground.heightAt(x, y) * LIFT_PER_M).toBeGreaterThan(pageY - 1e-6);
+						highestDrawn = Math.min(highestDrawn, y - ground.heightAt(x, y) * LIFT_PER_M);
 					}
+					expect(highestDrawn).toBeGreaterThan(pageY - 1e-6);
+				},
+			),
+		);
+	});
+});
+
+describe('pageBounds', () => {
+	it('spans a tile from cell center to cell center, and north by its tallest lift', () => {
+		expect(pageBounds({ ti: 1, tj: -2, cellM: CELL_M, maxHeightM: PEAK_M }, LIFT_PER_M)).toEqual({
+			minX: TILE_M + CELL_M / 2,
+			maxX: 2 * TILE_M + CELL_M / 2,
+			minY: -2 * TILE_M + CELL_M / 2 - PEAK_M * LIFT_PER_M,
+			maxY: -TILE_M + CELL_M / 2,
+		});
+	});
+
+	it('holds every corner a backend draws, wherever its height lifts it', () => {
+		const corner = fc.integer({ min: 0, max: SURFACE_TILE_CELLS });
+		fc.assert(
+			fc.property(
+				fc.integer({ min: -50, max: 50 }),
+				fc.integer({ min: -50, max: 50 }),
+				fc.double({ min: 0, max: 20, noNaN: true }),
+				fc.double({ min: 0, max: PEAK_M, noNaN: true }),
+				fc.double({ min: 0, max: 1, noNaN: true }),
+				corner,
+				corner,
+				(ti, tj, liftPerM, maxHeightM, share, column, row) => {
+					const bounds = pageBounds({ ti, tj, cellM: CELL_M, maxHeightM }, liftPerM);
+					const x = (ti * SURFACE_TILE_CELLS + column + 0.5) * CELL_M;
+					const y = (tj * SURFACE_TILE_CELLS + row + 0.5) * CELL_M - share * maxHeightM * liftPerM;
+					expect(x).toBeGreaterThanOrEqual(bounds.minX);
+					expect(x).toBeLessThanOrEqual(bounds.maxX);
+					expect(y).toBeGreaterThanOrEqual(bounds.minY);
+					expect(y).toBeLessThanOrEqual(bounds.maxY);
 				},
 			),
 		);

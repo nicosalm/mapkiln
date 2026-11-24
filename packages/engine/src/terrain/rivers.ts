@@ -40,6 +40,94 @@ export class RiverCache {
 	tiles = new Map<string, HeightTile>();
 	/** The whole result as last built: returned as is while nothing it reads has changed. */
 	last?: { ground: Heights; courses: readonly Watercourse[]; heights: Heights };
+	/**
+	 * For each tile, what it was last carved from and what came of it. While the ground under
+	 * it and every course that could reach it are the very same objects, so is the result, and
+	 * nothing about the tile needs looking at.
+	 */
+	settled = new Map<string, Settled>();
+	/** Where each course runs: worked out once for as long as the course stands. */
+	spans = new WeakMap<Watercourse, CourseSpan>();
+}
+
+interface Settled {
+	ground: HeightTile;
+	courses: readonly Watercourse[];
+	/** How tiles were carved: the generator and the scale, as a digest. */
+	key: string;
+	/** The tile as carved, or nothing where no course came near and the ground stands as it was. */
+	carved: HeightTile | undefined;
+}
+
+interface CourseSpan {
+	minX: number;
+	minY: number;
+	maxX: number;
+	maxY: number;
+	widestHalfM: number;
+}
+
+function spanOf({ course, halves }: Watercourse): CourseSpan {
+	const span = {
+		minX: Number.POSITIVE_INFINITY,
+		minY: Number.POSITIVE_INFINITY,
+		maxX: Number.NEGATIVE_INFINITY,
+		maxY: Number.NEGATIVE_INFINITY,
+		widestHalfM: 0,
+	};
+	for (let i = 0; i < halves.length; i++) {
+		const x = course[i * 2] ?? 0;
+		const y = course[i * 2 + 1] ?? 0;
+		span.minX = Math.min(span.minX, x);
+		span.maxX = Math.max(span.maxX, x);
+		span.minY = Math.min(span.minY, y);
+		span.maxY = Math.max(span.maxY, y);
+		span.widestHalfM = Math.max(span.widestHalfM, halves[i] ?? 0);
+	}
+	return span;
+}
+
+const NO_COURSES: readonly Watercourse[] = [];
+
+/**
+ * For each tile, the courses that could come near enough to matter to it, in the order given:
+ * every course whose span, widened by its water and the reach, takes in the tile's center.
+ * More than `nearDigest` finds near, never fewer.
+ */
+function coursesByTile(
+	courses: readonly Watercourse[],
+	cellM: number,
+	reachM: number,
+	spans: WeakMap<Watercourse, CourseSpan>,
+): Map<string, Watercourse[]> {
+	const tileM = T * cellM;
+	const withinM = tileM * Math.SQRT1_2 + reachM;
+	const byTile = new Map<string, Watercourse[]>();
+	for (const course of courses) {
+		let span = spans.get(course);
+		if (!span) {
+			span = spanOf(course);
+			spans.set(course, span);
+		}
+		const widened = withinM + span.widestHalfM;
+		const firstTi = Math.ceil((span.minX - widened) / tileM - HALF);
+		const lastTi = Math.floor((span.maxX + widened) / tileM - HALF);
+		const firstTj = Math.ceil((span.minY - widened) / tileM - HALF);
+		const lastTj = Math.floor((span.maxY + widened) / tileM - HALF);
+		for (let tj = firstTj; tj <= lastTj; tj++) {
+			for (let ti = firstTi; ti <= lastTi; ti++) {
+				const id = tileKey(ti, tj);
+				const list = byTile.get(id);
+				if (list) list.push(course);
+				else byTile.set(id, [course]);
+			}
+		}
+	}
+	return byTile;
+}
+
+function sameCourses(a: readonly Watercourse[], b: readonly Watercourse[]): boolean {
+	return a.length === b.length && a.every((course, index) => course === b[index]);
 }
 
 /** Every stretch of every course, sorted into square buckets, so a point meets only those near it. */
@@ -406,6 +494,7 @@ export function carved(
 ): Heights {
 	if (courses.length === 0) {
 		cache.tiles.clear();
+		cache.settled.clear();
 		cache.last = undefined;
 		return ground;
 	}
@@ -415,30 +504,48 @@ export function carved(
 	const valleyM = generator.valleyMm * metersPerMm;
 	// The farthest a stretch can matter to a tile: its valley, or its place in a bucket's list.
 	const reachM = Math.max(valleyM, (T / RIVERS.buckets + RIVERS.marginCells) * cellM);
-	const stretches = new Stretches(courses, reachM, EVERY_POINT);
-	const cut = new Stretches(courses, reachM, CARVE_EVERY);
-	const key = JSON.stringify({ generator, metersPerMm });
+	// The stretches of every course are sorted out only if some tile has to be looked at.
+	let sorted: { drawn: Stretches; cut: Stretches } | undefined;
+	const stretches = () => {
+		sorted ??= {
+			drawn: new Stretches(courses, reachM, EVERY_POINT),
+			cut: new Stretches(courses, reachM, CARVE_EVERY),
+		};
+		return sorted;
+	};
+	// Tiles are fingerprinted with a digest of how they are carved, worked out once.
+	const key = new Fingerprint().addString(JSON.stringify({ generator, metersPerMm })).digest();
+	const near = coursesByTile(courses, cellM, reachM, cache.spans);
 	const tiles = new Map<string, HeightTile>();
 	const kept = new Map<string, HeightTile>();
+	const settled = new Map<string, Settled>();
 	for (const [id, tile] of ground.tiles) {
-		const near = nearDigest(tile, cellM, reachM, stretches);
-		if (near === undefined) {
-			tiles.set(id, tile);
-			continue;
+		const nearby = near.get(id) ?? NO_COURSES;
+		const held = cache.settled.get(id);
+		let carvedTile: HeightTile | undefined;
+		if (held && held.ground === tile && held.key === key && sameCourses(held.courses, nearby)) {
+			carvedTile = held.carved;
+		} else {
+			const { drawn, cut } = stretches();
+			const digest = nearDigest(tile, cellM, reachM, drawn);
+			if (digest !== undefined) {
+				const fingerprint = new Fingerprint()
+					.addString(key)
+					.addString(tile.fingerprint)
+					.addString(digest)
+					.digest();
+				const known = cache.tiles.get(id);
+				carvedTile =
+					known?.fingerprint === fingerprint
+						? known
+						: carveTile(tile, fingerprint, cellM, cut, drawn, options);
+			}
 		}
-		const fingerprint = new Fingerprint()
-			.addString(key)
-			.addString(tile.fingerprint)
-			.addString(near)
-			.digest();
-		const known = cache.tiles.get(tileKey(tile.ti, tile.tj));
-		const carvedTile =
-			known?.fingerprint === fingerprint
-				? known
-				: carveTile(tile, fingerprint, cellM, cut, stretches, options);
-		tiles.set(id, carvedTile);
-		kept.set(id, carvedTile);
+		settled.set(id, { ground: tile, courses: nearby, key, carved: carvedTile });
+		tiles.set(id, carvedTile ?? tile);
+		if (carvedTile) kept.set(id, carvedTile);
 	}
+	cache.settled = settled;
 	cache.tiles = kept;
 	const heights = { ...ground, tiles };
 	cache.last = { ground, courses, heights };

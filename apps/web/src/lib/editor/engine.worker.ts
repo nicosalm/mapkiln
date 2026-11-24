@@ -1,12 +1,21 @@
 // The engine runs here, off the main thread.
 import type { DeriveInput } from '@map/engine';
 import { expose } from 'comlink';
-import { FOLD_SAVE_DELAY_MS } from './config';
+import { SNAPSHOT_SAVE_DELAY_MS } from './config';
 import { EngineSessions } from './engine-sessions';
-import { indexedDbFoldStore } from './fold-store';
 import { type DerivedDelta, SceneSender } from './scene-delta';
+import { indexedDbFoldStore, indexedDbSceneStore, noStore } from './snapshot-store';
 
-const sessions = new EngineSessions(indexedDbFoldStore, FOLD_SAVE_DELAY_MS);
+const sessions = new EngineSessions(
+	{
+		fold: indexedDbFoldStore,
+		// In development the engine's code changes under one build id, and a scene stored by
+		// the old code would be shown as if the new code had derived it: there every open derives.
+		scene: import.meta.env.DEV ? noStore : indexedDbSceneStore,
+	},
+	SNAPSHOT_SAVE_DELAY_MS,
+	__BUILD_ID__,
+);
 /** What each page holds of each world's scene, so only what changed is sent. */
 const senders = new Map<string, { holder: string; sender: SceneSender }>();
 

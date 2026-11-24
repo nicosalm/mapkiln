@@ -50,8 +50,11 @@ export const CLOSE_OUTLINE_MIN_PX = 12;
 export const MOUSE_PRESSURE = 0.5;
 export const DEFAULT_ROUGHNESS = 1;
 
-/** The engine saves the paint fold this long after the last edit, so typing bursts write once. */
-export const FOLD_SAVE_DELAY_MS = 2_000;
+/**
+ * The engine stores the paint fold and the scene this long after the last edit, so a burst of
+ * strokes writes once.
+ */
+export const SNAPSHOT_SAVE_DELAY_MS = 2_000;
 
 /**
  * Grid lines fade in once a level is this far apart on screen, and are at full strength from

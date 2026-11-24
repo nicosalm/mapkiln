@@ -4,23 +4,23 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland and world settings are in; color and naming are next
-**Last updated:** 2026-11-24 (rivers are inferred from rain, marsh became lowland, ranges have foothills, worlds have settings)
+**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings and a performance pass are in; color and naming are next
+**Last updated:** 2026-11-24 (performance pass: see below)
 
 ## Milestones
 
-| Milestone                           | Status                    | Notes                                                                          |
-| ----------------------------------- | ------------------------- | ------------------------------------------------------------------------------ |
-| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                           |
-| Scaffold                            | Done                      | See below                                                                      |
-| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step          |
-| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                             |
-| M2: Terrain                         | In progress               | See "M2 so far". Left: biome tone and color, naming by pointing, outline panel |
-| M3: Civilization & politics         | Not started               |                                                                                |
-| M4: Labels & overrides              | Not started               |                                                                                |
-| M5: Accounts, cloud & collaboration | Not started               |                                                                                |
-| M6: Maps, export & polish → R1      | Not started               |                                                                                |
-| M7: Depth (R1.1)                    | Not started               |                                                                                |
+| Milestone                           | Status                    | Notes                                                                                                 |
+| ----------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                                  |
+| Scaffold                            | Done                      | See below                                                                                             |
+| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                 |
+| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                    |
+| M2: Terrain                         | In progress               | See "M2 so far" and "Performance pass". Left: biome tone and color, naming by pointing, outline panel |
+| M3: Civilization & politics         | Not started               |                                                                                                       |
+| M4: Labels & overrides              | Not started               |                                                                                                       |
+| M5: Accounts, cloud & collaboration | Not started               |                                                                                                       |
+| M6: Maps, export & polish → R1      | Not started               |                                                                                                       |
+| M7: Depth (R1.1)                    | Not started               |                                                                                                       |
 
 ## Scaffold (done 2026-11-23)
 
@@ -112,7 +112,7 @@ Goal: sleek, professional cartography, not a copy of any one reference.
 
 ## M2 so far (2026-11-23)
 
-**Phase 1** (commit `3040218`): pack system (fantasy content pack, Ink style, registry), schema v2 with relief and cover paint layers and the first migration, area folds, hierarchical cell-hashed scatter, Relief (`T`) and Cover (`F`) tools with a class options bar.
+**Phase 1:** pack system (fantasy content pack, Ink style, registry), schema v2 with relief and cover paint layers and the first migration, area folds, hierarchical cell-hashed scatter, Relief (`T`) and Cover (`F`) tools with a class options bar.
 
 **One lit surface** (PLAN D55–D60). Two rebuilds in one day. The first replaced a fixed-resolution CPU raster under vector outlines. The second, after the owner's review, removed every ink line for natural things (marsh ticks, coast stroke, water lining) and made peaks grade continuously. What stands:
 
@@ -146,17 +146,97 @@ Goal: sleek, professional cartography, not a copy of any one reference.
 - Rivers cost a stroke on the heavy continent ~105–155 ms (inference ~80–115, carving ~25–40): most of the rise from ~205–245 ms. The rest of such a stroke: fold and clip ~55–60, coast ~90–100, heightfield ~85–110, surface ~15–25.
 - The huge range: heightfield ~445 ms, rivers ~180, cover ~200.
 - A setting, on the archipelago: light 3 ms, tilt ~230 ms, weather and rivers ~0.5–0.65 s, mountains ~1.4 s (the whole heightfield).
-- **60 fps while magnifying** the 1,000-stroke continent with rivers in the shader: mean 59, p95 frame 16.7 ms (M1 Pro, Metal, against the dev server).
+- **60 fps while magnifying** the 1,000-stroke continent with rivers in the shader: mean 59, p95 frame 16.7 ms (M1 Pro, Metal, against the dev server). That run used a 1280 x 720 canvas under the display's frame cap, which hides the cost: see the performance pass for what a frame costs at a laptop's own size.
 - Handing a whole scene to the page costs ~8 ms for 17 MB; after the first, only changed tiles cross.
 - Over budget, with stage breakdowns and next steps in DEFERRED: strokes on big worlds, large relief edits and settings (100 ms budget), first open of the 1,000-stroke continent (3 s budget).
 
 **Tests:** 305 unit and property tests, 5 GPU agreement tests (tone, cover mound for mound, shore and water, a river and the stream joining it, lift), scene goldens identical in Chromium, Firefox and WebKit, 9 end-to-end tests (among them the relief and cover options, and world settings from the keyboard and by dragging).
 
-**Known gaps:** a river cannot be placed or named by hand; nothing shows while the map catches up on a setting; streams off one slope can run side by side for a long way; the Measure tool measures on the page, not the ground; recovery from a lost WebGL context is not exercised; hills and mountains share one peak character; detail stops at the heightfield's cells (0.2 mm on paper).
+**Known gaps:** `engineVersion` is written into every world and nothing reads it yet (M6); a river cannot be placed or named by hand; nothing shows while the map catches up on a setting; streams off one slope can run side by side for a long way; the Measure tool measures on the page, not the ground; recovery from a lost WebGL context is not exercised; hills and mountains share one peak character; detail stops at the heightfield's cells (0.2 mm on paper).
+
+## Performance pass (2026-11-24)
+
+An audit measured the build against PLAN §2 and found the cost in work done over the whole map on every edit and every frame, not in the tiles themselves. Fixed that day, with the output unchanged (scene goldens identical in three browsers):
+
+**Screen**
+
+- **Only what the canvas shows is drawn.** Each tile knows the part of the page it can draw on (`pageBounds`, lifted ground included) and is skipped when that is off the canvas: 21 draw calls at 1600% where there were 794.
+- **Nothing is drawn while nothing changes.** The renderer draws on the frame after a change and at no other time. It used to draw every tile 60 times a second at rest.
+- **Colors are the look's alone.** A theme or palette change sets uniforms and uploads nothing; it used to upload every texture again (1,113 of them on the heavy world, a 135 ms stall).
+- **Triangles follow the ground.** A tile is cut into patches of 8 by 8 cells, each drawn through every corner or through every second, fourth or eighth: as coarsely as keeps the drawn ground within half a device pixel of where every corner would put it, with the edge between two patches as fine as the finer of them (`render-pixi/mesh.ts`). Rough ground keeps every corner and is cut as it always was; level ground and open water go from 8,192 triangles a tile to as few as 128. Tiles still meet corner for corner: an edge on a tile's border is judged by the ground within half a patch on either side, which both tiles hold in their margins. Triangles are chosen for each doubling of the magnification, for the tiles in view: 6.5 million a frame at 100% became 1.9 million.
+- **A pixel pays only for what it can show.** The sea floor is read only under water, and the search for a silhouette runs only in tiles whose ground is steep enough to fold.
+
+**Engine** (each kept result is tested against a fresh computation)
+
+- **Cover:** a tile's painted part (edges shaped, classes nested: the costly part) is kept while only the ground under it changes, and the paint near a tile is digested a word at a time where it lies. The stage went from 80 to 6 ms on a typical land stroke, 320 to 20 ms on the heavy world.
+- **Rivers:** a course is drawn again only when something its drawing reads has changed (its nodes, what they carry, the ground tiles it comes near), and nodes are kept per ground tile. Inference went from 80-110 to 36-59 ms.
+- **Heights:** painted masks and room fields are kept between derives, and tiles with nothing in them are told from the coarse fields without reading their cells. A tile is told from what it was last computed from in blocks of half a tile, which is as far as it reads what is painted, and by the room of a zone only where that room sizes something: a stroke recomputes the tiles it reaches and not every tile around them (12 where it was 30 for a mountain stroke on a typical world, 20 where it was 38 for a land stroke). Levels of relief that cover the same ground around a tile share one distance field and one set of peaks; the scatter that places peaks drops a point too fine for any spacing before working out its own; masks are joined and coarsened only over the rows an outline reaches; the sea's swell is kept by place. The stage went from 118 to 49 ms on a typical mountain stroke and from 52 to 30 ms on a land stroke, 192 to 122 ms and 168 to 112 ms on the heavy world.
+- **Carving:** a tile whose ground and nearby courses are the very same as at the last derive is taken as it was, with no sorting of stretches and no digest of those near it. The stage went from 40 to 29 ms on a typical land stroke, 29 to 10 ms on the heavy world.
+- **Coast:** the contour skips blocks of one sign.
+- **Every stage:** long cache keys are hashed once a derive, not once a tile.
+
+**Opening**
+
+- **A reopened world shows its stored scene at once.** The engine worker stores the derived scene per world in IndexedDB, next to the fold, and shows it when this very build of the app derived it from the same strokes and settings (never in development, where the engine's code changes under a running app). The engine then derives the map again behind it, so a stroke made in the first seconds waits for that.
+- **New worlds get a seed of their own** (every world used to share one).
+
+**One stroke, before and after** (Apple M1 Pro, Node 26, medians of five; `pnpm --filter @map/engine perf`)
+
+| World                               | Edit            | Before | After  | After, by stage (ms)                                                        |
+| ----------------------------------- | --------------- | ------ | ------ | --------------------------------------------------------------------------- |
+| Archipelago (37 strokes, 425 tiles) | Land stroke     | 461 ms | 169 ms | coast 41, areas 17, heights 30, rivers 41, carve 25, cover 5, surface 8     |
+|                                     | Mountain stroke | 420 ms | 125 ms | areas 9, heights 49, rivers 32, carve 22, cover 5, surface 8                |
+|                                     | Forest stroke   | 64 ms  | 31 ms  | areas 7, cover 20, surface 4                                                |
+| Heavy with terrain (1,048 strokes)  | Land stroke     | 776 ms | 428 ms | coast 111, areas 116, heights 112, rivers 37, carve 9, cover 16, surface 21 |
+|                                     | Mountain stroke | 776 ms | 304 ms | areas 60, heights 122, rivers 59, carve 16, cover 19, surface 26            |
+|                                     | Forest stroke   | 245 ms | 107 ms | areas 61, cover 27, surface 17                                              |
+
+In the browser (dev build) a land stroke on the archipelago takes 284 ms from release to shown.
+
+**Opening** (in the browser, production build, M1 Pro)
+
+| World              | First open | Reopen, before | Reopen, after | First stroke right after reopening |
+| ------------------ | ---------- | -------------- | ------------- | ---------------------------------- |
+| Archipelago        | 1.9 s      | about as first | 0.16 s        | 1.3 s                              |
+| Heavy with terrain | 7.3 s      | 4.5 s          | 0.32 s        | 3.8 s                              |
+
+A stroke once the engine has caught up takes 0.8 s on the heavy world in the browser. In development no scene is stored, so a reopen there derives as a first open does. These times were taken before triangles followed the ground: working out a tile's relief takes about 50 µs and its triangles 6 to 33 µs, on the page when a tile is first drawn, which by that timing adds about 50 ms to showing the heavy world's 793 tiles.
+
+A first open in Node: 1.3 s for the archipelago, 10.1 s for the heavy world (7.1 s of it the coast stage, which folds the strokes, 1.8 s heights, 0.7 s cover).
+
+**A frame** (3456 x 2234 canvas, M1 Pro, frame cap off; `PERF=1 pnpm --filter web test:e2e magnify`)
+
+| Magnification | Frame, before | Culled, drawn on change | Triangles that follow the ground | Triangles a frame | Draw calls | At rest |
+| ------------- | ------------- | ----------------------- | -------------------------------- | ----------------- | ---------- | ------- |
+| 100%          | 11.6 ms       | 11.0 ms                 | 5.7 ms                           | 6.5 M to 1.9 M    | 795        | none    |
+| 200%          | 12.4 ms       | 11.5 ms                 | 6.9 ms                           | 4.5 M to 1.7 M    | 556        | none    |
+| 400%          | 5.8 ms        | 6.4 ms                  | 4.6 ms                           | 1.6 M to 0.7 M    | 192        | none    |
+| 1600%         | 4.0 ms        | 0.2 ms                  | 0.3 ms                           | 163 k to 115 k    | 21         | none    |
+
+(Before: 794 draw calls at every magnification, at rest too. The before and after worlds differ a little in where their land lies. At 1600% the frame is no longer bound by the GPU, so the reading is the script's own time.)
+
+The last step, by what gave it (the same day, old renderer and new measured one after the other):
+
+| Renderer                                        | 100%    | 200%    | 400%   |
+| ----------------------------------------------- | ------- | ------- | ------ |
+| Every corner of every tile in view              | 11.4 ms | 11.6 ms | 6.4 ms |
+| Triangles that follow the ground                | 6.4 ms  | 7.8 ms  | 5.0 ms |
+| and the sea floor read only under water         | 6.1 ms  | 7.3 ms  | 4.8 ms |
+| and no silhouette search where nothing can fold | 5.7 ms  | 6.9 ms  | 4.6 ms |
+
+Zooming without a pause from 100% to 1600% and back (280 frames, frame cap off) costs 2.7 ms a frame on average and 36 ms at worst, against 4.0 and 52 ms before: giving tiles new triangles as the magnification doubles adds no stall. Under the display's frame cap no frame of it is late.
+
+**The look is held to the old renderer's.** Both fixture worlds were drawn by the old renderer and the new at nine magnifications from 100% to 1600%, in both themes, and compared pixel by pixel (two runs of the old renderer differ by nothing in the map). Peaks, coasts, rivers and water are unchanged. What differs is lone pixels on the hard edges of the canopy's mounds, where ground drawn a fraction of a pixel off tips a pixel to the other side of an edge: from none to 2,000 of the 6 million in a view.
+
+**Against PLAN §2, still missed:** a regional edit in 100 ms (125 to 170 ms on a typical world, 300 to 430 ms on the heavy one); the frame at low magnification (5.7 to 6.9 ms against 4 ms: the tone shader and multisampling, now that triangles are few); a first open of the heavy world in 3 s. Each has its next step in DEFERRED: local heightfield and river updates, area layers cut to the land locally, silhouettes smoothed without multisampling, tile-local folding.
+
+**CI** passed its checks for the first time on 2026-11-24 (`verify`: lint, type checks, unit tests, the build, the three-browser goldens, the GPU tests on software rendering, and end-to-end). What it took: three early runs failed on a `wrangler types` check since fixed; two timed out in property tests at Vitest's default 5 s, so every package shares a 60 s test timeout (`vitest.shared.ts`); one end-to-end test that paints three strokes ran past Playwright's half minute on a runner that draws the map in software, so end-to-end tests have two minutes; and a settings property failed on a random case that told negative zero from zero, now pinned. Nothing has deployed yet: the `deploy` job stops at its own guard until the `preview` GitHub Environment holds `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+**Tests:** 338 unit and property tests (among them the mesh: it covers a tile once, draws the ground within its leave everywhere and not only at the grid's corners, comes north to south along every column, and meets its neighbors corner for corner), 11 GPU tests (the shader against its reference, with the edge under a silhouette; the renderer: draws on change only, culls, takes a palette without uploads, draws level ground through few corners), scene goldens identical in Chromium, Firefox and WebKit, 9 end-to-end tests.
 
 ## Next up: the rest of M2
 
-Biome tone and a color style pack (PLAN D62): the owner's next task. Then naming by pointing with the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: strokes and settings on big worlds (DEFERRED has the stage breakdown).
+Biome tone and a color style pack (PLAN D62): the owner's next task. Then naming by pointing with the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
 
 ## Known notes
 

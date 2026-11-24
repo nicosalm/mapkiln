@@ -8,9 +8,10 @@ import {
 import { fantasyPack, inkStyle } from '@map/packs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EngineSessions } from './engine-sessions';
-import type { FoldStore } from './fold-store';
+import type { SnapshotStore } from './snapshot-store';
 
 const SAVE_DELAY_MS = 1_000;
+const BUILD = 'this build';
 const WORLD = 'world_a';
 const ops = archipelago();
 const LATER_STROKES = 3;
@@ -27,7 +28,7 @@ function input(count = ops.length): DeriveInput {
 
 function memoryStore(initial: Record<string, unknown> = {}) {
 	const data = new Map(Object.entries(initial));
-	const store: FoldStore & { saves: number; data: Map<string, unknown> } = {
+	const store: SnapshotStore & { saves: number; data: Map<string, unknown> } = {
 		saves: 0,
 		data,
 		load: async (id) => structuredClone(data.get(id)),
@@ -42,6 +43,10 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 	return store;
 }
 
+function memoryStores(fold: Record<string, unknown> = {}) {
+	return { fold: memoryStore(fold), scene: memoryStore() };
+}
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
@@ -50,67 +55,129 @@ const SEVERAL_DERIVES_MS = 30_000;
 
 describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 	it('stores the fold once edits pause, then reopening replays only new strokes', async () => {
-		const store = memoryStore();
-		const first = new EngineSessions(store, SAVE_DELAY_MS);
+		const stores = memoryStores();
+		const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
 		await first.derive(WORLD, input(ops.length - LATER_STROKES));
-		expect(store.saves).toBe(0);
+		expect(stores.fold.saves).toBe(0);
 		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
-		expect(store.saves).toBe(1);
+		expect(stores.fold.saves).toBe(1);
 
-		const reopened = new EngineSessions(store, SAVE_DELAY_MS);
+		const reopened = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
 		const derived = await reopened.derive(WORLD, input());
 		expect(derived.stats.opsReplayed).toBe(LATER_STROKES);
 		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
 	it('writes once for a burst of edits', async () => {
-		const store = memoryStore();
-		const sessions = new EngineSessions(store, SAVE_DELAY_MS);
+		const stores = memoryStores();
+		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
 		for (let count = 1; count <= LATER_STROKES; count++) {
 			await sessions.derive(WORLD, input(count));
 			await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS / 2);
 		}
 		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
-		expect(store.saves).toBe(1);
-		expect((store.data.get(WORLD) as FoldSnapshot).ids).toHaveLength(LATER_STROKES);
+		expect(stores.fold.saves).toBe(1);
+		expect(stores.scene.saves).toBe(1);
+		expect((stores.fold.data.get(WORLD) as FoldSnapshot).ids).toHaveLength(LATER_STROKES);
 	});
 
 	it('stores right away on close, and a reopen in the same worker reads it', async () => {
-		const store = memoryStore();
-		const sessions = new EngineSessions(store, SAVE_DELAY_MS);
+		const stores = memoryStores();
+		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
 		await sessions.derive(WORLD, input());
 		await sessions.close(WORLD);
-		expect(store.saves).toBe(1);
+		expect(stores.fold.saves).toBe(1);
+		expect(stores.scene.saves).toBe(1);
 		const derived = await sessions.derive(WORLD, input());
 		expect(derived.stats.opsReplayed).toBe(0);
 	});
 
 	it('does not store again when nothing changed', async () => {
-		const store = memoryStore();
-		const sessions = new EngineSessions(store, SAVE_DELAY_MS);
+		const stores = memoryStores();
+		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
 		const same = input();
 		await sessions.derive(WORLD, same);
 		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
 		await sessions.derive(WORLD, same);
 		await sessions.close(WORLD);
-		expect(store.saves).toBe(1);
+		expect(stores.fold.saves).toBe(1);
+		expect(stores.scene.saves).toBe(1);
 	});
 
 	it('ignores an unreadable stored fold and derives the same map', async () => {
-		const store = memoryStore({ [WORLD]: { version: 'broken' } });
-		const derived = await new EngineSessions(store, SAVE_DELAY_MS).derive(WORLD, input());
+		const stores = memoryStores({ [WORLD]: { version: 'broken' } });
+		const derived = await new EngineSessions(stores, SAVE_DELAY_MS, BUILD).derive(WORLD, input());
 		expect(derived.stats.opsReplayed).toBe(ops.length);
 		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
 	it('keeps each world separate', async () => {
-		const store = memoryStore();
-		const sessions = new EngineSessions(store, SAVE_DELAY_MS);
+		const stores = memoryStores();
+		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
 		await sessions.derive(WORLD, input());
 		await sessions.derive('world_b', input(1));
 		await sessions.close(WORLD);
 		await sessions.close('world_b');
-		expect((store.data.get(WORLD) as FoldSnapshot).ids).toHaveLength(ops.length);
-		expect((store.data.get('world_b') as FoldSnapshot).ids).toHaveLength(1);
+		expect((stores.fold.data.get(WORLD) as FoldSnapshot).ids).toHaveLength(ops.length);
+		expect((stores.fold.data.get('world_b') as FoldSnapshot).ids).toHaveLength(1);
+	});
+
+	it('shows a reopened world from its stored scene, and derives the next edit as ever', async () => {
+		const stores = memoryStores();
+		const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		const before = await first.derive(WORLD, input(ops.length - 1));
+		await first.close(WORLD);
+
+		const reopened = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		const shown = await reopened.derive(WORLD, input(ops.length - 1));
+		expect(shown.scene).toEqual(before.scene);
+		// The engine now derives the scene for itself, once what it stored has gone out.
+		expect(vi.getTimerCount()).toBe(1);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.getTimerCount()).toBe(0);
+		expect(stores.scene.saves).toBe(1);
+
+		const edited = await reopened.derive(WORLD, input());
+		expect(edited.stats.opsReplayed).toBe(1);
+		expect(edited.scene).toEqual(deriveMap(input()).scene);
+		await reopened.close(WORLD);
+		expect(stores.scene.saves).toBe(2);
+	});
+
+	it('derives an edit that comes before it has caught up, and does not go back for the old scene', async () => {
+		const stores = memoryStores();
+		const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		await first.derive(WORLD, input(ops.length - 1));
+		await first.close(WORLD);
+
+		const reopened = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		await reopened.derive(WORLD, input(ops.length - 1));
+		const edited = await reopened.derive(WORLD, input());
+		expect(edited.scene).toEqual(deriveMap(input()).scene);
+		// Only the save is left to wait for.
+		expect(vi.getTimerCount()).toBe(1);
+	});
+
+	it('derives a world whose scene another build stored', async () => {
+		const stores = memoryStores();
+		const older = new EngineSessions(stores, SAVE_DELAY_MS, 'an older build');
+		await older.derive(WORLD, input());
+		await older.close(WORLD);
+
+		const derived = await new EngineSessions(stores, SAVE_DELAY_MS, BUILD).derive(WORLD, input());
+		// Derived, not restored: no timer is waiting to catch the engine up, only the save.
+		expect(vi.getTimerCount()).toBe(1);
+		expect(derived.scene).toEqual(deriveMap(input()).scene);
+	});
+
+	it('derives a world that changed since its scene was stored', async () => {
+		const stores = memoryStores();
+		const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		await first.derive(WORLD, input(ops.length - 1));
+		await first.close(WORLD);
+
+		const derived = await new EngineSessions(stores, SAVE_DELAY_MS, BUILD).derive(WORLD, input());
+		expect(derived.stats.opsReplayed).toBe(1);
+		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 });

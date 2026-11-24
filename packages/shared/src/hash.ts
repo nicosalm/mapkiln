@@ -29,7 +29,10 @@ const FNV_OFFSET_A = 0x811c9dc5;
 const FNV_OFFSET_B = 0x9747b28c;
 const FNV_PRIME = 0x01000193;
 
-/** Order-sensitive 64-bit fingerprint (two 32-bit FNV-1a streams) of integers and bytes. */
+const double = new Float64Array(1);
+const doubleHalves = new Int32Array(double.buffer);
+
+/** Order-sensitive 64-bit fingerprint (two 32-bit FNV-1a streams) of integers, numbers and strings. */
 export class Fingerprint {
 	private a = FNV_OFFSET_A;
 	private b = FNV_OFFSET_B;
@@ -41,10 +44,10 @@ export class Fingerprint {
 		return this;
 	}
 
-	addBytes(bytes: Uint8Array): this {
-		this.add(bytes.length);
-		for (const byte of bytes) this.add(byte);
-		return this;
+	/** Every bit of a number, where `add` keeps only its low 32 as an integer. */
+	addNumber(value: number): this {
+		double[0] = value;
+		return this.add(doubleHalves[0] ?? 0).add(doubleHalves[1] ?? 0);
 	}
 
 	addString(text: string): this {

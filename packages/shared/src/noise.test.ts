@@ -42,6 +42,22 @@ describe('noise3', () => {
 		);
 	});
 
+	it('gives a seed the same values however many other seeds are read in between', () => {
+		fc.assert(
+			fc.property(
+				coordinate,
+				coordinate,
+				seed,
+				fc.array(seed, { maxLength: 24 }),
+				(x, y, s, others) => {
+					const first = noise3(x, y, 0, s);
+					for (const other of others) noise3(x, y, 0, other);
+					expect(noise3(x, y, 0, s)).toBe(first);
+				},
+			),
+		);
+	});
+
 	it('changes with the seed', () => {
 		const a = noise3(0.37, 0.61, 0.13, 1);
 		const b = noise3(0.37, 0.61, 0.13, 2);

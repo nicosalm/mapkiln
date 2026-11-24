@@ -3,6 +3,7 @@
 import {
 	type Bounds,
 	type ColorRole,
+	pageBounds,
 	type Ring,
 	type Scene,
 	SURFACE_TILE_CELLS,
@@ -65,6 +66,10 @@ const MIN_RING_VALUES = 6;
 interface Drawn {
 	key: string | undefined;
 	graphics: Container;
+	/** Where on the page the item can draw, in world meters. */
+	bounds: Bounds;
+	/** Gives the item the detail the view now calls for; called while it is in view. */
+	refine: () => void;
 	/** Frees what the item holds on the GPU. */
 	release: () => void;
 }
@@ -81,8 +86,11 @@ export class MapRenderer {
 	private origin = { x: 0, y: 0 };
 	/** What each scene item was drawn as, so unchanged items are kept between scenes. */
 	private drawn = new Map<string, Drawn>();
-	private drawnPaletteKey = '';
 	private view: ViewTransform = { centerX: 0, centerY: 0, pixelsPerMeter: 1 };
+	/** The frame the next drawing waits for, while one is due. */
+	private frame: number | undefined;
+	private readonly onResize = () => this.applyView();
+	private readonly onContextRestored = () => this.requestRender();
 	private readonly surface = new SurfaceRenderer();
 	/** Size of a surface cell in meters in the scene drawn, or 0 when it is empty. */
 	private surfaceCellM = 0;
@@ -92,6 +100,8 @@ export class MapRenderer {
 		this.trail.filters = [this.trailFade];
 		this.world.addChild(this.content, this.grid, this.trail, this.overlay);
 		app.stage.addChild(this.world);
+		app.renderer.on('resize', this.onResize);
+		app.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
 	}
 
 	static async create(host: HTMLElement, background: number): Promise<MapRenderer> {
@@ -104,6 +114,8 @@ export class MapRenderer {
 			autoDensity: true,
 			// The terrain's shader is written for WebGL2 (PLAN D35).
 			preference: 'webgl',
+			// Nothing moves on its own: the map is drawn when something changes, not every frame.
+			autoStart: false,
 		});
 		host.appendChild(app.canvas);
 		return new MapRenderer(app);
@@ -115,19 +127,17 @@ export class MapRenderer {
 
 	setBackground(color: number): void {
 		this.app.renderer.background.color = color;
+		this.requestRender();
 	}
 
 	/**
 	 * Draws a scene. Items whose id and key match what is already drawn are kept as they are;
-	 * everything else is rebuilt, so a local edit redraws only the tiles it touched.
+	 * everything else is rebuilt, so a local edit redraws only the tiles it touched. Colors
+	 * belong to the look every item shares: another palette rebuilds nothing.
 	 */
 	setScene(scene: Scene, palette: ResolvedPalette): void {
 		const { minX, minY, maxX, maxY } = scene.extent;
-		const origin = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-		const paletteKey = `${JSON.stringify(palette)}:${origin.x}:${origin.y}:${scene.metersPerMm}`;
-		if (paletteKey !== this.drawnPaletteKey) this.clearDrawn();
-		this.drawnPaletteKey = paletteKey;
-		this.origin = origin;
+		this.origin = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 		const [first] = scene.items;
 		this.surfaceCellM = first?.cellM ?? 0;
 		const next = new Map<string, Drawn>();
@@ -145,10 +155,13 @@ export class MapRenderer {
 		for (const item of scene.items) {
 			const previous = this.drawn.get(item.id);
 			const reusable = previous && item.key !== undefined && previous.key === item.key;
-			const entry = reusable ? previous : this.drawSurface(item);
 			if (previous && !reusable) previous.release();
-			next.set(item.id, entry);
-			containers.push(entry.graphics);
+			const { graphics, refine, release } = reusable ? previous : this.drawSurface(item);
+			// The scene's origin and tilt may differ from the last, even for an item kept as it is.
+			this.place(graphics, item);
+			const bounds = pageBounds(item, scene.terrain.liftPerM);
+			next.set(item.id, { key: item.key, graphics, bounds, refine, release });
+			containers.push(graphics);
 		}
 		for (const [id, entry] of this.drawn) {
 			if (!next.has(id)) entry.release();
@@ -173,6 +186,7 @@ export class MapRenderer {
 	setGrid(grid: GridOverlay | undefined): void {
 		this.gridSpec = grid;
 		this.drawGrid();
+		this.requestRender();
 	}
 
 	setOverlay(overlay: Overlay, style: OverlayStyle): void {
@@ -192,6 +206,7 @@ export class MapRenderer {
 				width: style.cursorWidthPx / scale,
 			});
 		}
+		this.requestRender();
 	}
 
 	private drawMeasure(
@@ -217,9 +232,34 @@ export class MapRenderer {
 	}
 
 	destroy(): void {
+		if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+		this.app.renderer.off('resize', this.onResize);
+		this.app.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
 		this.clearDrawn();
 		this.surface.destroy();
 		this.app.destroy(true, { children: true });
+	}
+
+	/** Draws the stage on the next frame; however much changes before then, it is drawn once. */
+	private requestRender(): void {
+		if (this.frame !== undefined) return;
+		this.frame = requestAnimationFrame(() => {
+			this.frame = undefined;
+			this.app.render();
+		});
+	}
+
+	/** The part of the world the canvas shows. */
+	private visibleBounds(): Bounds {
+		const { pixelsPerMeter, centerX, centerY } = this.view;
+		const halfWidthM = this.app.screen.width / 2 / pixelsPerMeter;
+		const halfHeightM = this.app.screen.height / 2 / pixelsPerMeter;
+		return {
+			minX: centerX - halfWidthM,
+			maxX: centerX + halfWidthM,
+			minY: centerY - halfHeightM,
+			maxY: centerY + halfHeightM,
+		};
 	}
 
 	/** Only the visible part of the grid is drawn, so it is redrawn whenever the view moves. */
@@ -227,17 +267,15 @@ export class MapRenderer {
 		const g = this.grid.clear();
 		const spec = this.gridSpec;
 		if (!spec) return;
-		const { pixelsPerMeter, centerX, centerY } = this.view;
-		const halfWidthM = this.app.screen.width / 2 / pixelsPerMeter;
-		const halfHeightM = this.app.screen.height / 2 / pixelsPerMeter;
+		const shown = this.visibleBounds();
 		const visible = {
-			minX: Math.max(spec.extent.minX, centerX - halfWidthM),
-			maxX: Math.min(spec.extent.maxX, centerX + halfWidthM),
-			minY: Math.max(spec.extent.minY, centerY - halfHeightM),
-			maxY: Math.min(spec.extent.maxY, centerY + halfHeightM),
+			minX: Math.max(spec.extent.minX, shown.minX),
+			maxX: Math.min(spec.extent.maxX, shown.maxX),
+			minY: Math.max(spec.extent.minY, shown.minY),
+			maxY: Math.min(spec.extent.maxY, shown.maxY),
 		};
 		if (visible.minX > visible.maxX || visible.minY > visible.maxY) return;
-		const pxToLocal = 1 / (pixelsPerMeter * LOCAL_UNIT_M);
+		const pxToLocal = 1 / (this.view.pixelsPerMeter * LOCAL_UNIT_M);
 		for (const [index, level] of spec.levels.entries()) {
 			if (level.alpha <= 0) continue;
 			const coarser = spec.levels[index + 1];
@@ -286,6 +324,21 @@ export class MapRenderer {
 			this.app.screen.width / 2 - ((this.view.centerX - this.origin.x) / LOCAL_UNIT_M) * scale,
 			this.app.screen.height / 2 - ((this.view.centerY - this.origin.y) / LOCAL_UNIT_M) * scale,
 		);
+		this.cull();
+		this.requestRender();
+	}
+
+	/** Items off the canvas are not drawn: magnified, that is nearly all of them. */
+	private cull(): void {
+		const shown = this.visibleBounds();
+		for (const { graphics, bounds, refine } of this.drawn.values()) {
+			graphics.visible =
+				bounds.maxX >= shown.minX &&
+				bounds.minX <= shown.maxX &&
+				bounds.maxY >= shown.minY &&
+				bounds.minY <= shown.maxY;
+			if (graphics.visible) refine();
+		}
 	}
 
 	private local(ring: Ring): number[] {
@@ -297,11 +350,14 @@ export class MapRenderer {
 		return points;
 	}
 
-	private drawSurface(item: SurfaceItem): Drawn {
-		const { mesh, release } = this.surface.draw(item);
+	private drawSurface(item: SurfaceItem): Pick<Drawn, 'graphics' | 'refine' | 'release'> {
+		const { mesh, refine, release } = this.surface.draw(item);
+		return { graphics: mesh, refine, release };
+	}
+
+	private place(graphics: Container, item: SurfaceItem): void {
 		const tileM = item.cellM * SURFACE_TILE_CELLS;
-		mesh.position.set(this.localX(item.ti * tileM), this.localY(item.tj * tileM));
-		mesh.scale.set(item.cellM / LOCAL_UNIT_M);
-		return { key: item.key, graphics: mesh, release };
+		graphics.position.set(this.localX(item.ti * tileM), this.localY(item.tj * tileM));
+		graphics.scale.set(item.cellM / LOCAL_UNIT_M);
 	}
 }

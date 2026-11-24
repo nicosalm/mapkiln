@@ -14,7 +14,7 @@ import {
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { WORLD_FRAME, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../editor/config';
-import { indexedDbFoldStore } from '../editor/fold-store';
+import { indexedDbFoldStore, indexedDbSceneStore } from '../editor/snapshot-store';
 import { addWorld, findWorld, removeWorld, updateWorld, type WorldSummary } from './world-list';
 
 export const DEFAULT_WORLD_NAME = 'Untitled world';
@@ -22,6 +22,7 @@ const DOC_PREFIX = 'mapkiln:world:';
 const GUEST_ID_KEY = 'mapkiln:guest-id';
 const ENGINE_VERSION = 1;
 
+/** A new world's settings. The seed here is a fixed one for tests: see `newWorldInit`. */
 export const NEW_WORLD_INIT: WorldInit = {
 	engineVersion: ENGINE_VERSION,
 	seed: WORLD_FRAME.seed,
@@ -36,6 +37,15 @@ export const NEW_WORLD_INIT: WorldInit = {
 	packs: ['builtin:fantasy'],
 	defaultStyle: 'builtin:ink',
 };
+
+/**
+ * A new world's settings with a seed of its own, so two worlds painted alike still differ in
+ * every detail the engine adds.
+ */
+export function newWorldInit(): WorldInit {
+	const [seed = WORLD_FRAME.seed] = crypto.getRandomValues(new Uint32Array(1));
+	return { ...NEW_WORLD_INIT, seed };
+}
 
 export class WorldNotFoundError extends Error {}
 
@@ -96,7 +106,7 @@ async function register(doc: Y.Doc, name: string): Promise<string> {
 }
 
 export async function createWorld(name = DEFAULT_WORLD_NAME): Promise<string> {
-	return register(createWorldDoc(NEW_WORLD_INIT), name);
+	return register(createWorldDoc(newWorldInit()), name);
 }
 
 export async function openWorld(id: string): Promise<OpenWorld> {
@@ -135,6 +145,7 @@ export async function deleteWorld(id: string): Promise<void> {
 	await persistence.clearData();
 	doc.destroy();
 	await indexedDbFoldStore.remove(id);
+	await indexedDbSceneStore.remove(id);
 	await removeWorld(id);
 }
 

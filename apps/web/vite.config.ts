@@ -3,8 +3,13 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { TEST_TIMEOUT_MS } from '../../vitest.shared';
+
+/** The commit in CI; a local build is told apart by when it was made. */
+const buildId = process.env.GITHUB_SHA ?? `local-${Date.now()}`;
 
 export default defineConfig({
+	define: { __BUILD_ID__: JSON.stringify(buildId) },
 	plugins: [
 		tailwindcss(),
 		sveltekit({
@@ -18,6 +23,7 @@ export default defineConfig({
 	],
 	test: {
 		expect: { requireAssertions: true },
+		testTimeout: TEST_TIMEOUT_MS,
 		projects: [
 			{
 				extends: './vite.config.ts',

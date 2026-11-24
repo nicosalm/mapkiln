@@ -60,10 +60,16 @@ describe('Fingerprint', () => {
 		expect(new Fingerprint().add(2).add(1).digest()).not.toBe(ab);
 	});
 
-	it('distinguishes byte runs of different lengths', () => {
-		const one = new Fingerprint().addBytes(new Uint8Array([0])).digest();
-		const two = new Fingerprint().addBytes(new Uint8Array([0, 0])).digest();
-		expect(one).not.toBe(two);
+	it('tells numbers apart by every bit, not only their low 32 as integers', () => {
+		const of = (value: number) => new Fingerprint().addNumber(value).digest();
+		expect(of(0.5)).not.toBe(of(0.25));
+		expect(of(2 ** 32 + 1)).not.toBe(of(1));
+		expect(of(-0)).not.toBe(of(0));
+		fc.assert(
+			fc.property(fc.double({ noNaN: true }), fc.double({ noNaN: true }), (a, b) => {
+				expect(of(a) === of(b)).toBe(Object.is(a, b));
+			}),
+		);
 	});
 });
 

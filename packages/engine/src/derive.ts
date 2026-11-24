@@ -63,9 +63,26 @@ export interface DeriveInput {
 	generator?: SurfaceGenerator;
 }
 
+/** The pipeline's stages, in the order they run. */
+export const DERIVE_STAGES = [
+	'coast',
+	'areas',
+	'heights',
+	'watercourses',
+	'carve',
+	'cover',
+	'surface',
+] as const;
+export type DeriveStage = (typeof DERIVE_STAGES)[number];
+
+/** Reads the time in milliseconds. The engine reads no clock of its own, only one it is given. */
+export type Clock = () => number;
+
 export interface DeriveStats {
 	/** Paint strokes folded anew by this derive: the rest came from the fold's checkpoints. */
 	opsReplayed: number;
+	/** How long each stage took, in milliseconds: only for a derive that was given a clock. */
+	stageMs?: Record<DeriveStage, number>;
 }
 
 /** Results reused between derives. Keep one per world; the engine worker holds it. */
@@ -231,45 +248,65 @@ function coastOf(
 	return caches.land;
 }
 
-export function deriveMap(input: DeriveInput, caches: EngineCaches = createCaches()): Derived {
+export function deriveMap(
+	input: DeriveInput,
+	caches: EngineCaches = createCaches(),
+	clock?: Clock,
+): Derived {
 	const { layers, frame, view, content } = input;
 	const config = worldConfig(input.style, input.settings);
 	const { style } = config;
 	const replayedBefore = caches.fold.replayed;
-
-	const coastPaths = coastOf(input, layers.surface, caches);
-
-	const outlines = {
-		relief: areasOnLand(layers.relief, coastPaths, frame, caches.areas.relief),
-		cover: areasOnLand(layers.cover, coastPaths, frame, caches.areas.cover),
+	const stageMs = clock
+		? (Object.fromEntries(DERIVE_STAGES.map((stage) => [stage, 0])) as Record<DeriveStage, number>)
+		: undefined;
+	const timed = <T>(stage: DeriveStage, run: () => T): T => {
+		if (!clock || !stageMs) return run();
+		const started = clock();
+		const result = run();
+		stageMs[stage] += clock() - started;
+		return result;
 	};
 
-	const ground = heightfield(
-		{
-			land: coastPaths,
-			relief: content.relief.map((cls) => ({ cls, outline: outlines.relief.get(cls.id) ?? [] })),
-			generator: config.terrain,
-			frame,
-			metersPerMm: view.metersPerMm,
-		},
-		caches.heights,
+	const coastPaths = timed('coast', () => coastOf(input, layers.surface, caches));
+
+	const outlines = timed('areas', () => ({
+		relief: areasOnLand(layers.relief, coastPaths, frame, caches.areas.relief),
+		cover: areasOnLand(layers.cover, coastPaths, frame, caches.areas.cover),
+	}));
+
+	const ground = timed('heights', () =>
+		heightfield(
+			{
+				land: coastPaths,
+				relief: content.relief.map((cls) => ({ cls, outline: outlines.relief.get(cls.id) ?? [] })),
+				generator: config.terrain,
+				frame,
+				metersPerMm: view.metersPerMm,
+			},
+			caches.heights,
+		),
 	);
-	const courses = watercourses(
-		{
+	const courses = timed('watercourses', () =>
+		watercourses(
+			{
+				ground,
+				generator: config.watercourses,
+				maxHeightM: maxHeightM(config.terrain),
+				seaDepthM: config.terrain.seaDepthM,
+				frame,
+				metersPerMm: view.metersPerMm,
+			},
+			caches.watercourses,
+		),
+	);
+	const heights = timed('carve', () =>
+		carved(
 			ground,
-			generator: config.watercourses,
-			maxHeightM: maxHeightM(config.terrain),
-			seaDepthM: config.terrain.seaDepthM,
-			frame,
-			metersPerMm: view.metersPerMm,
-		},
-		caches.watercourses,
-	);
-	const heights = carved(
-		ground,
-		courses,
-		{ generator: config.watercourses, metersPerMm: view.metersPerMm },
-		caches.rivers,
+			courses,
+			{ generator: config.watercourses, metersPerMm: view.metersPerMm },
+			caches.rivers,
+		),
 	);
 	const look = terrainLook(config, view.metersPerMm);
 	// Cover is shown in the surface, as its grain. A class is drawn when the style says how and
@@ -281,27 +318,31 @@ export function deriveMap(input: DeriveInput, caches: EngineCaches = createCache
 			? [{ amount: treatment.density, maxHeightM: cls.maxHeightM, outline }]
 			: [];
 	});
-	const cover = coverTiles(
-		heights,
-		painted,
-		{
-			frame,
-			edgeM: style.terrain.coverEdgeMm * view.metersPerMm,
-			// Steepness is judged as the tilt draws it, so cover thins alike at every scale.
-			steepest: style.terrain.coverSteepest / look.liftPerM,
-			wanderM: style.terrain.coverWanderMm * view.metersPerMm,
-			wanderWavelengthM: style.terrain.coverWanderWavelengthMm * view.metersPerMm,
-		},
-		caches.cover,
+	const cover = timed('cover', () =>
+		coverTiles(
+			heights,
+			painted,
+			{
+				frame,
+				edgeM: style.terrain.coverEdgeMm * view.metersPerMm,
+				// Steepness is judged as the tilt draws it, so cover thins alike at every scale.
+				steepest: style.terrain.coverSteepest / look.liftPerM,
+				wanderM: style.terrain.coverWanderMm * view.metersPerMm,
+				wanderWavelengthM: style.terrain.coverWanderWavelengthMm * view.metersPerMm,
+			},
+			caches.cover,
+		),
 	);
-	const surface = surfaceItems(
-		heights,
-		cover,
-		terrainSources(layers, caches.sources),
-		// A stroke's edge is roughened within its corridor, then shapes the heights beyond it.
-		heightReachM(config.terrain, view.metersPerMm) +
-			surfaceGenerator.corridorMaxMm * surfaceGenerator.amplitudeOfCorridor * view.metersPerMm,
-		caches.surface,
+	const surface = timed('surface', () =>
+		surfaceItems(
+			heights,
+			cover,
+			terrainSources(layers, caches.sources),
+			// A stroke's edge is roughened within its corridor, then shapes the heights beyond it.
+			heightReachM(config.terrain, view.metersPerMm) +
+				surfaceGenerator.corridorMaxMm * surfaceGenerator.amplitudeOfCorridor * view.metersPerMm,
+			caches.surface,
+		),
 	);
 	return {
 		scene: {
@@ -313,6 +354,7 @@ export function deriveMap(input: DeriveInput, caches: EngineCaches = createCache
 		},
 		stats: {
 			opsReplayed: caches.fold.replayed - replayedBefore,
+			...(stageMs ? { stageMs } : {}),
 		},
 	};
 }
