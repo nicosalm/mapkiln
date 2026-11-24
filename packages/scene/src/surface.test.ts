@@ -42,7 +42,7 @@ const look: TerrainLook = {
 		grainM: GRAIN_M,
 		relief: 0.8,
 	},
-	flat: { color: 'relief-low', opacity: 0.4 },
+	flat: { color: 'relief-low', dry: 'relief-low-dry', opacity: 0.4 },
 	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
 	water: {
 		shallow: 'water-shallow',
@@ -61,6 +61,8 @@ const DEEP: Rgb = [120, 130, 140];
 const WET: Rgb = [90, 150, 90];
 const CANOPY_WET: Rgb = [100, 110, 100];
 const CANOPY_DRY: Rgb = [160, 150, 90];
+const LOW_WET: Rgb = [150, 160, 170];
+const LOW_DRY: Rgb = [200, 180, 140];
 const palette = {
 	paper: PAPER,
 	'land-wet': WET,
@@ -72,7 +74,8 @@ const palette = {
 	'relief-tint': [128, 128, 128],
 	'cover-canopy': CANOPY_WET,
 	'cover-canopy-dry': CANOPY_DRY,
-	'relief-low': [150, 160, 170],
+	'relief-low': LOW_WET,
+	'relief-low-dry': LOW_DRY,
 	'relief-edge': [20, 20, 20],
 } as unknown as Record<ColorRole, Rgb>;
 
@@ -657,12 +660,13 @@ describe('hard shading', () => {
 	});
 });
 
-describe('tree cover by the rain', () => {
+describe('cover and low ground by the rain', () => {
 	const SIZE = 8;
 	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
-	/** No wet tone on the ground, so only the trees tell wet land from dry. */
+	/** No wet tone on the ground, so only what lies on it tells wet land from dry. */
 	const treesOnly: TerrainLook = { ...look, wet: { ...look.wet, opacity: 0 } };
-	const forestUnder = (wetness: number) => {
+	const forestUnder = (wetness: number) => meanColor({ canopy: 1 }, wetness);
+	const meanColor = (cover: { canopy?: number; flat?: number }, wetness: number) => {
 		const rain: MoistureField = {
 			cellM: TILE_M,
 			originI: -1,
@@ -672,7 +676,7 @@ describe('tree cover by the rain', () => {
 			wetness: new Float32Array(9).fill(wetness),
 			key: `rain ${wetness}`,
 		};
-		const forest = groundSource([tile(() => 0, FAR_INLAND, { canopy: 1 })], undefined, rain);
+		const forest = groundSource([tile(() => 0, FAR_INLAND, cover)], undefined, rain);
 		const pixels = surfaceRaster(forest, treesOnly, palette, bounds, SIZE, SIZE);
 		const mean = [0, 0, 0];
 		for (let k = 0; k < SIZE * SIZE; k++) {
@@ -692,5 +696,20 @@ describe('tree cover by the rain', () => {
 		expect(dryBlue).toBeLessThan(wetBlue);
 		expect(midRed).toBeGreaterThan(wetRed);
 		expect(midRed).toBeLessThan(dryRed);
+	});
+
+	it('colors low ground by how wet the land is: a dry basin and a fen do not read alike', () => {
+		const opacity = treesOnly.flat.opacity;
+		const expected = (tone: Rgb) =>
+			tone.map((channel, k) => (PAPER[k] ?? 0) + (channel - (PAPER[k] ?? 0)) * opacity);
+		const lowUnder = (wetness: number) => meanColor({ flat: 1 }, wetness);
+		lowUnder(0).forEach((channel, k) => {
+			expect(channel).toBeCloseTo(expected(LOW_DRY)[k] ?? 0, 0);
+		});
+		lowUnder(1).forEach((channel, k) => {
+			expect(channel).toBeCloseTo(expected(LOW_WET)[k] ?? 0, 0);
+		});
+		const [midRed = 0] = lowUnder(0.5);
+		expect(midRed).toBeCloseTo(((expected(LOW_DRY)[0] ?? 0) + (expected(LOW_WET)[0] ?? 0)) / 2, 0);
 	});
 });

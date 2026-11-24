@@ -136,7 +136,7 @@ export function moundKept(mound: Mound, density: number): boolean {
 export interface SurfaceTones {
 	shadow: number;
 	highlight: number;
-	/** How wet the ground is: what tree cover is colored by. */
+	/** How wet the ground is: what tree cover and low ground are colored by. */
 	wetness: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
@@ -456,15 +456,18 @@ export function surfaceRaster(
 	const shallow = palette[look.water.shallow];
 	const deep = palette[look.water.deep];
 	const coast = palette[look.coast.color];
-	const canopyWet = palette[look.canopy.color];
-	const canopyDry = palette[look.canopy.dry];
-	/** The canopy's color where the land is this wet. */
+	/** Tones whose color runs from a dry one to a soaked one: each is set for a pixel's wetness. */
 	const canopy: [number, number, number] = [0, 0, 0];
+	const flat: [number, number, number] = [0, 0, 0];
+	const byWetness = [
+		{ rgb: canopy, dry: palette[look.canopy.dry], wet: palette[look.canopy.color] },
+		{ rgb: flat, dry: palette[look.flat.dry], wet: palette[look.flat.color] },
+	];
 	// Ground tones first, then the light and shadow that fall on all of them.
 	const tones = [
 		{ rgb: palette[look.wet.color], opacity: look.wet.opacity, key: 'wet' },
 		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
-		{ rgb: palette[look.flat.color], opacity: look.flat.opacity, key: 'flat' },
+		{ rgb: flat, opacity: look.flat.opacity, key: 'flat' },
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
 		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
@@ -480,8 +483,10 @@ export function surfaceRaster(
 			const at = surfaceTonesAt(source, look, x, y, pixelW);
 			let [r, g, b] = paper;
 			if (at.land > 0) {
-				for (let channel = 0; channel < canopy.length; channel++) {
-					canopy[channel] = mix(canopyDry[channel] ?? 0, canopyWet[channel] ?? 0, at.wetness);
+				for (const { rgb, dry, wet } of byWetness) {
+					for (let channel = 0; channel < rgb.length; channel++) {
+						rgb[channel] = mix(dry[channel] ?? 0, wet[channel] ?? 0, at.wetness);
+					}
 				}
 				for (const tone of tones) {
 					const amount = tone.opacity * at[tone.key];

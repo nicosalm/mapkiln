@@ -44,6 +44,7 @@ const light: ResolvedPalette = {
 	'cover-canopy': '#7f837d',
 	'cover-canopy-dry': '#b0a060',
 	'relief-low': '#b9c1c6',
+	'relief-low-dry': '#d8c690',
 	'relief-edge': '#1b1c1e',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
@@ -60,7 +61,7 @@ function look(liftPerM: number): TerrainLook {
 		wet: tone('land-wet'),
 		tint: { ...tone('relief-tint'), opacity: 0, fullM: PEAK_M },
 		canopy: { ...tone('cover-canopy'), dry: 'cover-canopy-dry', grainM: CELL_M, relief: 0 },
-		flat: tone('relief-low'),
+		flat: { ...tone('relief-low'), dry: 'relief-low-dry' },
 		edge: { ...tone('relief-edge'), widthM: CELL_M },
 		water: {
 			shallow: 'water-shallow',

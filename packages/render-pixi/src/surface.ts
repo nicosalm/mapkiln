@@ -219,6 +219,7 @@ uniform vec4 uTint;
 uniform vec4 uFlat;
 uniform vec4 uCanopy;
 uniform vec3 uCanopyDry;
+uniform vec3 uFlatDry;
 uniform vec4 uShadow;
 uniform vec4 uHighlight;
 uniform vec4 uEdge;
@@ -427,8 +428,9 @@ void main() {
 	// High ground holds less: the wet tone thins as the height's tone deepens.
 	vec3 color = mix(uPaper, uWet.rgb, uWet.a * wetness * (1.0 - tint));
 	color = mix(color, uTint.rgb, uTint.a * tint);
-	color = mix(color, uFlat.rgb, uFlat.a * ground.a);
-	// Forest follows the rain: its color runs from dry to soaked with the land under it.
+	// Low ground and forest follow the rain: each runs from its dry color to its soaked one
+	// with the land under it.
+	color = mix(color, mix(uFlatDry, uFlat.rgb, wetness), uFlat.a * ground.a);
 	color = mix(color, mix(uCanopyDry, uCanopy.rgb, wetness), uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
@@ -631,6 +633,7 @@ export class SurfaceRenderer {
 		uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uCanopy: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uCanopyDry: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFlatDry: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uHardness: { value: 0, type: 'f32' },
 		uBands: { value: 0, type: 'f32' },
 		uWanderCells: { value: 1, type: 'f32' },
@@ -706,6 +709,7 @@ export class SurfaceRenderer {
 		uniforms.uGrainCells = look.grain.sizeM / cellM;
 		uniforms.uHardness = look.hardness;
 		uniforms.uCanopyDry.set(rgb(palette[look.canopy.dry]));
+		uniforms.uFlatDry.set(rgb(palette[look.flat.dry]));
 		this.texture = {
 			wander: look.water.wander,
 			wanderCells: look.water.wanderM / cellM,

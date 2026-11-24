@@ -95,6 +95,7 @@ const hex: Record<string, string> = {
 	'cover-canopy': '#7f837d',
 	'cover-canopy-dry': '#b0a060',
 	'relief-low': '#b9c1c6',
+	'relief-low-dry': '#d8c690',
 	'relief-edge': '#1b1c1e',
 };
 const palette = hex as Record<ColorRole, string>;
@@ -124,7 +125,7 @@ function look(liftPerM: number): TerrainLook {
 			grainM: CELL_M * 2.1,
 			relief: 0.5,
 		},
-		flat: { color: 'relief-low', opacity: 0.5 },
+		flat: { color: 'relief-low', dry: 'relief-low-dry', opacity: 0.5 },
 		edge: { color: 'relief-edge', opacity: 0.6, widthM: CELL_M * 0.6 },
 		water: {
 			shallow: 'water-shallow',

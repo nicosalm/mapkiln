@@ -51,8 +51,11 @@ export interface TerrainStyle {
 	 * soaked: forest follows the rain.
 	 */
 	canopy: Tone & { dry: ColorRole; grainMm: number; relief: number };
-	/** Low ground (lowland) in the surface: a plain tone. */
-	flat: Tone;
+	/**
+	 * Low ground (lowland) in the surface: a tone that runs from `dry` on parched land to
+	 * `color` on soaked, so a fen and a dry basin are told apart.
+	 */
+	flat: Tone & { dry: ColorRole };
 	/** Cover fades in over this distance from the edge of what was painted. */
 	coverEdgeMm: number;
 	/**

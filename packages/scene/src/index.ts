@@ -18,7 +18,8 @@ export type ColorRole =
 	| 'relief-edge'
 	| 'cover-canopy'
 	| 'cover-canopy-dry'
-	| 'relief-low';
+	| 'relief-low'
+	| 'relief-low-dry';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -79,8 +80,11 @@ export interface TerrainLook {
 	 * where the land is soaked and `dry` where it is parched: forest follows the rain.
 	 */
 	canopy: Tone & { dry: ColorRole; grainM: number; relief: number };
-	/** Low ground that relief lets down (lowland): a plain tone. */
-	flat: Tone;
+	/**
+	 * Low ground that relief lets down (lowland): a tone, `color` where the land is soaked and
+	 * `dry` where it is parched, so a fen and a dry basin do not read alike.
+	 */
+	flat: Tone & { dry: ColorRole };
 	/**
 	 * The dark edge under a silhouette, where ground stands against whatever lies behind it:
 	 * what makes a peak read as sharp. It runs `widthM` down the page from the silhouette.

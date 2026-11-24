@@ -508,7 +508,7 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     tint;                     // a tone that deepens with height
     edge;                     // the dark edge under a silhouette, and how far it runs
     canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light
-    flat;                     // low ground (lowland): a tone
+    flat;                     // low ground (lowland): a tone from `dry` to its own color by how wet the land is
     coverEdgeMm; coverWanderMm; coverWanderWavelengthMm; coverSteepest;
     water;                    // shallow and deep roles, the depth at which water shows fully deep, and its bands: how many, and how far and how long their edges wander
     coast;                    // the dark line where the bank meets the water: tone, reach, share kept on lit shores

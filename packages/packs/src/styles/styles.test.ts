@@ -11,6 +11,8 @@ const CHANNELS = [1, 3, 5] as const;
 const TELLS_APART = 30;
 /** A grain stronger than this stops reading as texture and starts reading as noise. */
 const MOST_GRAIN = 0.06;
+/** Low ground is a quiet tone: it differs from the land around it by at least this, of 255. */
+const TELLS_LOW_APART = 8;
 /** Neighboring bands of water differ by at least this, across red, green and blue of 255. */
 const TELLS_BANDS_APART = 4;
 /** How strongly each of red, green and blue counts toward how light a color looks. */
@@ -59,6 +61,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			terrain.water.shallow,
 			terrain.water.deep,
 			terrain.canopy.dry,
+			terrain.flat.dry,
 			...tones.map((tone) => tone.color),
 		];
 
@@ -148,6 +151,17 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			},
 		);
 
+		it.each(SCHEMES)(
+			'tells low ground from the ground around it in the %s scheme, wet or dry',
+			(scheme) => {
+				const { dry, wet } = ground(style, scheme);
+				const low = (role: ColorRole, land: Rgb) =>
+					mix(land, rgb(palette[scheme][role]), terrain.flat.opacity);
+				expect(apart(low(terrain.flat.dry, dry), dry)).toBeGreaterThanOrEqual(TELLS_LOW_APART);
+				expect(apart(low(terrain.flat.color, wet), wet)).toBeGreaterThanOrEqual(TELLS_LOW_APART);
+			},
+		);
+
 		it('styles every class the content pack offers', () => {
 			for (const cls of fantasyPack.cover) expect(style.cover[cls.id]).toBeDefined();
 		});
@@ -180,10 +194,12 @@ describe('the styles together', () => {
 		expect(COLOR_STYLE.cover).toEqual(DEFAULT_STYLE.cover);
 	});
 
-	it('color forest by the rain far more strongly in color than without', () => {
-		const told = ({ palette, terrain }: StylePack) =>
-			apart(rgb(palette.light[terrain.canopy.dry]), rgb(palette.light[terrain.canopy.color]));
-		expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 2);
+	it('color forest and low ground by the rain far more strongly in color than without', () => {
+		for (const part of ['canopy', 'flat'] as const) {
+			const told = ({ palette, terrain }: StylePack) =>
+				apart(rgb(palette.light[terrain[part].dry]), rgb(palette.light[terrain[part].color]));
+			expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 2);
+		}
 	});
 
 	it('tone wet land far more strongly in color than without', () => {
