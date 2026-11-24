@@ -1,11 +1,17 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { createSession, InvalidCommandError, paintStroke, setWorldSetting } from './commands';
+import {
+	createSession,
+	InvalidCommandError,
+	paintStroke,
+	setWorldSetting,
+	setWorldStyle,
+} from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { readWorld } from './read';
 import { SCHEMA_VERSION } from './schema';
-import { QUANTUM_M, square, WORLD_INIT } from './test-world';
+import { QUANTUM_M, STYLE, square, WORLD_INIT } from './test-world';
 import { createWorldDoc, LAYER_IDS, layerOps, metaMap, ROOT, readMeta, settingsMap } from './world';
 import { exportWorldFile, importWorldFile, WorldFileError } from './world-file';
 
@@ -31,6 +37,7 @@ describe('world document', () => {
 		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
 		expect(readWorld(doc)).toEqual({
 			layers: { surface: [], relief: [], cover: [] },
+			style: STYLE,
 			settings: {},
 			quarantined: [],
 		});
@@ -255,6 +262,69 @@ describe('world settings', () => {
 		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
 		expect(readWorld(a).settings).toEqual(readWorld(b).settings);
 		expect([0.2, 1.8]).toContain(readWorld(a).settings['weather.rain']);
+	});
+});
+
+describe('world style', () => {
+	const COLOR = 'builtin:atlas';
+
+	it('sets the style the world is drawn in, and leaves the rest of its metadata alone', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const before = readMeta(doc);
+		setWorldStyle(createSession(doc, 'user_a'), COLOR);
+		expect(readWorld(doc).style).toBe(COLOR);
+		expect(readMeta(doc)).toEqual({ ...before, defaultStyle: COLOR });
+	});
+
+	it('is one undo step, in order with strokes and settings', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		paintStroke(session, stroke(0));
+		setWorldStyle(session, COLOR);
+		setWorldSetting(session, { id: 'weather.rain', value: 1.5 });
+		session.undo.undo();
+		expect(readWorld(doc).style).toBe(COLOR);
+		session.undo.undo();
+		expect(readWorld(doc).style).toBe(STYLE);
+		expect(readWorld(doc).layers.surface).toHaveLength(1);
+		session.undo.redo();
+		expect(readWorld(doc).style).toBe(COLOR);
+	});
+
+	it('adds no undo step for the style the world already has', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		setWorldStyle(session, STYLE);
+		expect(session.undo.canUndo()).toBe(false);
+	});
+
+	it('rejects references that are not references', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		for (const style of ['', 'x'.repeat(200)]) {
+			expect(() => setWorldStyle(session, style)).toThrow(InvalidCommandError);
+		}
+		expect(readWorld(doc).style).toBe(STYLE);
+	});
+
+	it('never undoes a migration: only what a session wrote', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		metaMap(doc).set('schemaVersion', SCHEMA_VERSION - 1);
+		migrate(doc);
+		expect(session.undo.canUndo()).toBe(false);
+		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
+	});
+
+	it('converges when two clients choose a style at once', () => {
+		const a = createWorldDoc(WORLD_INIT);
+		const b = new Y.Doc();
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+		setWorldStyle(createSession(a, 'user_a'), COLOR);
+		setWorldStyle(createSession(b, 'user_b'), 'style:other');
+		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+		expect(readWorld(a).style).toBe(readWorld(b).style);
 	});
 });
 

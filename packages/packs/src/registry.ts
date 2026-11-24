@@ -3,13 +3,17 @@
 // world still opens.
 import { fantasyPack } from './content/fantasy';
 import type { ContentPack } from './content/types';
-import { inkStyle, type StylePack } from './styles/ink';
+import { atlasStyle } from './styles/atlas';
+import { inkStyle } from './styles/ink';
+import type { StylePack } from './styles/types';
 
 const CONTENT_PACKS: readonly ContentPack[] = [fantasyPack];
-const STYLE_PACKS: readonly StylePack[] = [inkStyle];
+export const STYLE_PACKS: readonly StylePack[] = [inkStyle, atlasStyle];
 
 export const DEFAULT_CONTENT_PACK = fantasyPack;
 export const DEFAULT_STYLE = inkStyle;
+/** The style a world is drawn in when its color is switched on; `DEFAULT_STYLE` is the one without. */
+export const COLOR_STYLE = atlasStyle;
 
 /** The first content pack the world names that this app knows. */
 export function resolveContentPack(refs: readonly string[]): ContentPack {

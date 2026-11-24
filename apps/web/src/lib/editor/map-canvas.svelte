@@ -162,7 +162,7 @@
 
 	/** Open water fills the canvas; the surface is drawn over it. */
 	function seaColor(colorScheme: 'light' | 'dark'): number {
-		const { palette, terrain } = editor.style;
+		const { palette, terrain } = editor.sceneStyle;
 		return Number.parseInt(palette[colorScheme][terrain.water.deep].slice(1), 16);
 	}
 
@@ -203,7 +203,7 @@
 	});
 
 	$effect(() => {
-		if (editor.scene) renderer?.setScene(editor.scene, editor.style.palette[scheme]);
+		if (editor.scene) renderer?.setScene(editor.scene, editor.sceneStyle.palette[scheme]);
 	});
 
 	$effect(() => {
@@ -265,6 +265,7 @@
 	data-op-count={editor.strokeCount}
 	data-revision={editor.revision}
 	data-scene-revision={editor.sceneRevision}
+	data-style={editor.sceneStyle.id}
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}
 	onpointerup={onPointerUp}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	groundSource,
+	type MoistureField,
 	nearestStretch,
 	RIVERS,
 	type SeaField,
@@ -23,13 +24,16 @@ const DEEP_AT_M = 3_000;
 const COAST_WIDTH_M = 6_000;
 const LIT_SHARE = 0.25;
 const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
+const WET_OPACITY = 0.8;
+const TINT_FULL_M = 2_000;
 const look: TerrainLook = {
 	liftPerM: 12,
 	light: { x: -1 / LIGHT_LENGTH, y: 0.3 / LIGHT_LENGTH, z: 1.1 / LIGHT_LENGTH },
 	exaggeration: 12,
 	shadow: { color: 'relief-shadow', opacity: 0.5 },
 	highlight: { color: 'relief-light', opacity: 0.5 },
-	tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_000 },
+	wet: { color: 'land-wet', opacity: WET_OPACITY },
+	tint: { color: 'relief-tint', opacity: 0.1, fullM: TINT_FULL_M },
 	canopy: { color: 'cover-canopy', opacity: 0.5, grainM: GRAIN_M, relief: 0.8 },
 	flat: { color: 'relief-low', opacity: 0.4 },
 	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
@@ -39,8 +43,10 @@ const look: TerrainLook = {
 const PAPER: Rgb = [250, 250, 250];
 const SHALLOW: Rgb = [200, 210, 220];
 const DEEP: Rgb = [120, 130, 140];
+const WET: Rgb = [90, 150, 90];
 const palette = {
 	paper: PAPER,
+	'land-wet': WET,
 	'water-shallow': SHALLOW,
 	'water-deep': DEEP,
 	coast: [10, 10, 10],
@@ -110,6 +116,64 @@ describe('surfaceTonesAt', () => {
 		const tones = surfaceTonesAt(sea, look, CENTER, CENTER, PIXEL_M);
 		expect(tones.land).toBe(0);
 		expect(tones.shadow + tones.highlight + tones.edge + tones.canopy).toBe(0);
+	});
+});
+
+describe('biome tone', () => {
+	/** Rain falling off to the east: soaked from the tile's middle westward, parched a tile east of it. */
+	const rain: MoistureField = {
+		cellM: TILE_M,
+		originI: 0,
+		originJ: -1,
+		width: 2,
+		height: 2,
+		wetness: Float32Array.from([1, 0, 1, 0]),
+		key: 'drier eastward',
+	};
+	const wetAt = (height: number, x: number) =>
+		surfaceTonesAt(groundSource([tile(() => height)], undefined, rain), look, x, CENTER, PIXEL_M)
+			.wet;
+
+	it('tones land by how wet it is, read between the cells of the rain', () => {
+		expect(wetAt(0, CENTER)).toBe(1);
+		expect(wetAt(0, TILE_M * 0.75)).toBeCloseTo(0.75);
+		expect(wetAt(0, TILE_M * 0.9)).toBeCloseTo(0.6);
+	});
+
+	it('thins the tone as the ground climbs, to nothing where the height is toned in full', () => {
+		expect(wetAt(TINT_FULL_M / 2, CENTER)).toBeCloseTo(0.5);
+		expect(wetAt(TINT_FULL_M, CENTER)).toBe(0);
+		expect(wetAt(TINT_FULL_M * 2, CENTER)).toBe(0);
+	});
+
+	it('leaves land untoned where nothing says how wet it is', () => {
+		expect(surfaceTonesAt(groundSource([tile(() => 0)]), look, CENTER, CENTER, PIXEL_M).wet).toBe(
+			0,
+		);
+	});
+
+	it('reads the rain at the grid’s edge beyond it', () => {
+		const source = groundSource([], undefined, rain);
+		expect(source.wetnessAt(-TILE_M * 50, 0)).toBe(1);
+		expect(source.wetnessAt(TILE_M * 50, 0)).toBe(0);
+	});
+
+	it('paints wet land toward the wet color, by the tone’s opacity', () => {
+		const soaked: MoistureField = { ...rain, wetness: new Float32Array(4).fill(1), key: 'soaked' };
+		const SIZE = 8;
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+		const pixels = surfaceRaster(
+			groundSource([tile(() => 0, FAR_INLAND)], undefined, soaked),
+			look,
+			palette,
+			bounds,
+			SIZE,
+			SIZE,
+		);
+		const mixed = PAPER.map((channel, k) =>
+			Math.round(channel + ((WET[k] ?? 0) - channel) * WET_OPACITY),
+		);
+		expect([...pixels.subarray(0, 3)]).toEqual(mixed);
 	});
 });
 

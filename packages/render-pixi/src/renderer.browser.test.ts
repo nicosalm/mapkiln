@@ -2,6 +2,7 @@
 // tiles the canvas shows, and keeps what it has uploaded when only the colors change.
 import {
 	type ColorRole,
+	type MoistureField,
 	type Scene,
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
@@ -33,6 +34,7 @@ const everything = {
 
 const light: ResolvedPalette = {
 	paper: '#fdfcfa',
+	'land-wet': '#4f9a5c',
 	'water-shallow': '#dfe5ea',
 	'water-deep': '#8f9aa6',
 	coast: '#23262b',
@@ -53,6 +55,7 @@ function look(liftPerM: number): TerrainLook {
 		exaggeration: 1,
 		shadow: tone('relief-shadow'),
 		highlight: tone('relief-light'),
+		wet: tone('land-wet'),
 		tint: { ...tone('relief-tint'), opacity: 0, fullM: PEAK_M },
 		canopy: { ...tone('cover-canopy'), grainM: CELL_M, relief: 0 },
 		flat: tone('relief-low'),
@@ -224,5 +227,66 @@ describe('the map renderer', () => {
 		expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
 		expect(lit.slice(0, 3)).toEqual([0xfd, 0xfc, 0xfa]);
 		expect(dimmed.slice(0, 3)).toEqual([0x30, 0x33, 0x3a]);
+	});
+
+	describe('with rain on the land', () => {
+		/** The same wetness over every tile. */
+		const rain = (wetness: number, key: string): MoistureField => ({
+			cellM: TILE_M,
+			originI: 0,
+			originJ: 0,
+			width: GRID,
+			height: GRID,
+			wetness: new Float32Array(GRID * GRID).fill(wetness),
+			key,
+		});
+		/** A color as the bytes the canvas shows. */
+		const bytes = (color: string) =>
+			[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+		const halfway = (from: string, to: string) =>
+			bytes(from).map((channel, k) => Math.round((channel + (bytes(to)[k] ?? 0)) / 2));
+
+		it('tones soaked land by the look’s wet tone, and leaves parched land as paper', async () => {
+			renderer.setView(middleOnly);
+			renderer.setScene({ ...scene(0, 0), moisture: rain(1, 'soaked') }, light);
+			const soaked = await middlePixel();
+			const wet = halfway(light.paper, light['land-wet']);
+			soaked.slice(0, 3).forEach((channel, k) => {
+				expect(Math.abs(channel - (wet[k] ?? 0))).toBeLessThanOrEqual(1);
+			});
+			renderer.setScene({ ...scene(0, 0), moisture: rain(0, 'parched') }, light);
+			expect((await middlePixel()).slice(0, 3)).toEqual(bytes(light.paper));
+		});
+
+		it('takes other rain with one upload, and no tile again', async () => {
+			const land = scene(0, 0);
+			renderer.setScene({ ...land, moisture: rain(1, 'soaked') }, light);
+			renderer.setView(middleOnly);
+			await middlePixel();
+			const uploads = calls.texImage2D + calls.texSubImage2D;
+			renderer.setScene({ ...land, moisture: rain(0, 'parched') }, light);
+			await middlePixel();
+			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads + 1);
+			// The same rain again is the same texture.
+			renderer.setScene({ ...land, moisture: rain(0, 'parched') }, light);
+			await middlePixel();
+			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads + 1);
+		});
+
+		it('takes another style’s look and colors without uploading anything', async () => {
+			const land = { ...scene(0, 0), moisture: rain(1, 'soaked') };
+			renderer.setScene(land, light);
+			renderer.setView(middleOnly);
+			await middlePixel();
+			const uploads = calls.texImage2D + calls.texSubImage2D;
+			const full = {
+				...land,
+				terrain: { ...land.terrain, wet: { ...land.terrain.wet, opacity: 1 } },
+			};
+			const colored: ResolvedPalette = { ...light, 'land-wet': '#2f6f8f' };
+			renderer.setScene(full, colored);
+			expect((await middlePixel()).slice(0, 3)).toEqual(bytes(colored['land-wet']));
+			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
+		});
 	});
 });

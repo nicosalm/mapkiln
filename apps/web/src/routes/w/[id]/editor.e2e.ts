@@ -1,9 +1,17 @@
+import { COLOR_STYLE, DEFAULT_STYLE, type StylePack } from '@map/packs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 120;
 const SLIDER_DRAG_PX = 40;
 const SLIDER_DRAG_STEPS = 4;
+/** Open sea is sampled this far in from the canvas's top right corner, clear of every panel. */
+const SEA_INSET_PX = 40;
+/** Screens round a color a little differently: a channel may be this far off, of 255. */
+const COLOR_TOLERANCE = 3;
+/** Ground without color has its red, green and blue within this of each other, of 255. */
+const NEUTRAL_WITHIN = 12;
+type Scheme = 'light' | 'dark';
 
 async function newWorld(page: Page) {
 	await page.goto('/');
@@ -65,6 +73,103 @@ async function worldWithSettingsOpen(page: Page) {
 			expect(canvas).toHaveAttribute('data-scene-revision', String(drawn + changes)),
 	};
 }
+
+/** The red, green and blue the page shows at a point of the canvas. */
+async function colorAt(page: Page, canvas: Locator, x: number, y: number): Promise<number[]> {
+	const png = (await canvas.screenshot()).toString('base64');
+	return page.evaluate(
+		async ({ png, x, y }) => {
+			const image = await createImageBitmap(
+				await (await fetch(`data:image/png;base64,${png}`)).blob(),
+			);
+			const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+			if (!context) throw new Error('2D canvas context unavailable');
+			context.drawImage(image, 0, 0);
+			const scale =
+				image.width / (document.querySelector('[aria-label="Map canvas"]')?.clientWidth ?? 1);
+			return [
+				...context
+					.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1)
+					.data.slice(0, 3),
+			];
+		},
+		{ png, x, y },
+	);
+}
+
+function channels(hex: string): number[] {
+	return [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+}
+
+/** Waits until the map is drawn in a style and scheme: its open sea, and the tone of its land. */
+async function expectDrawnIn(page: Page, canvas: Locator, style: StylePack, scheme: Scheme) {
+	await expect(canvas).toHaveAttribute('data-style', style.id);
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const deep = channels(style.palette[scheme][style.terrain.water.deep]);
+	await expect
+		.poll(async () => {
+			const sea = await colorAt(page, canvas, box.width - SEA_INSET_PX, SEA_INSET_PX);
+			return Math.max(...sea.map((channel, k) => Math.abs(channel - (deep[k] ?? 0))));
+		})
+		.toBeLessThanOrEqual(COLOR_TOLERANCE);
+	const [red = 0, green = 0, blue = 0] = await colorAt(page, canvas, box.width / 2, box.height / 2);
+	if (style === COLOR_STYLE) {
+		expect(green).toBeGreaterThan(red);
+		expect(green).toBeGreaterThan(blue);
+	} else {
+		expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(NEUTRAL_WITHIN);
+	}
+}
+
+async function chooseTheme(page: Page, scheme: Scheme) {
+	await page.getByRole('button', { name: 'Theme' }).click();
+	await page.getByRole('menuitemradio', { name: scheme === 'dark' ? 'Dark' : 'Light' }).click();
+	const html = page.locator('html');
+	if (scheme === 'dark') await expect(html).toHaveClass(/dark/);
+	else await expect(html).not.toHaveClass(/dark/);
+}
+
+test('draws the map in color and without, in both themes, and keeps it across a reload', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await page.keyboard.press('ControlOrMeta+0');
+	const color = page.getByRole('button', { name: 'Color' });
+	// The pointer rests on the button from here on: no brush is drawn over the map.
+	await color.hover();
+	await expect(color).toHaveAttribute('aria-pressed', 'false');
+	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
+
+	await color.click();
+	await expect(color).toHaveAttribute('aria-pressed', 'true');
+	await expectDrawnIn(page, canvas, COLOR_STYLE, 'light');
+
+	// Switching color is a change to the world like any other: one undo step.
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(color).toHaveAttribute('aria-pressed', 'false');
+	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
+	await page.keyboard.press('ControlOrMeta+Shift+z');
+	await expect(color).toHaveAttribute('aria-pressed', 'true');
+
+	await chooseTheme(page, 'dark');
+	await color.hover();
+	await expectDrawnIn(page, canvas, COLOR_STYLE, 'dark');
+
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await expect(color).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('ControlOrMeta+0');
+	await color.hover();
+	await expectDrawnIn(page, canvas, COLOR_STYLE, 'dark');
+
+	await color.click();
+	await expect(color).toHaveAttribute('aria-pressed', 'false');
+	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'dark');
+});
 
 test('draws land, keeps it across a reload, then undoes and redoes', async ({ page }) => {
 	await newWorld(page);

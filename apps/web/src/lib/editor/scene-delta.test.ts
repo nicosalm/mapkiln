@@ -10,9 +10,10 @@ import { describe, expect, it } from 'vitest';
 import { SceneReceiver, SceneSender } from './scene-delta';
 
 const world = archipelagoWorld();
-const derive = (layers = world) =>
+const derive = (layers = world, settings: Record<string, number> = {}) =>
 	deriveMap({
 		layers,
+		settings,
 		frame: FIXTURE_FRAME,
 		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 		style: inkStyle,
@@ -44,8 +45,9 @@ describe('scene delta', { timeout: 30_000 }, () => {
 		const resent = next.scene.items.filter((item) => 'kind' in item);
 		expect(resent.length).toBeGreaterThan(0);
 		expect(resent.length).toBeLessThan(next.scene.items.length / 2);
-		// The coastline did not change, so neither did the sea.
+		// The coastline did not change, so neither did the sea; nor did the ground the rain falls on.
 		expect(next.scene.sea).toEqual({ held: true, id: 'sea' });
+		expect(next.scene.moisture).toEqual({ held: true, id: 'moisture' });
 	});
 
 	it('keeps the very same tile on the page when it did not change', () => {
@@ -55,6 +57,17 @@ describe('scene delta', { timeout: 30_000 }, () => {
 		const after = receiver.restore(sent(sender.shrink(edited))).scene.items;
 		const kept = after.filter((item) => before.includes(item));
 		expect(kept.length).toBeGreaterThan(after.length / 2);
+	});
+
+	it('sends how wet the land is again when the weather changes, and the tiles it leaves alone by name', () => {
+		const sender = new SceneSender();
+		const receiver = new SceneReceiver();
+		receiver.restore(sent(sender.shrink(whole)));
+		const windy = derive(world, { 'weather.windFrom': 90 });
+		const next = sender.shrink(windy);
+		expect(next.scene.moisture).toEqual(windy.scene.moisture);
+		expect(next.scene.sea).toEqual({ held: true, id: 'sea' });
+		expect(receiver.restore(sent(next))).toEqual(windy);
 	});
 
 	it('refuses a tile it was never sent', () => {

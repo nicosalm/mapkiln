@@ -108,21 +108,37 @@ export interface RiverReading {
 }
 
 /**
- * How deep the water is over the whole map, on a coarse world-anchored grid: cell (i, j) is
- * centered at ((originI + i + 0.5) * cellM, (originJ + j + 0.5) * cellM). The sea floor is
- * smooth, so it is kept far coarser than the land. Beyond the grid the sea is as deep as at
- * its edge.
+ * A coarse world-anchored grid over the whole map, for what varies slowly: cell (i, j) is
+ * centered at ((originI + i + 0.5) * cellM, (originJ + j + 0.5) * cellM). A field on it is
+ * read between cell centers, and beyond the grid it is as at the grid's edge.
  */
-export interface SeaField {
+export interface CoarseGrid {
 	cellM: number;
 	originI: number;
 	originJ: number;
 	width: number;
 	height: number;
+	/** Content fingerprint: equal keys mean the same field. */
+	key: string;
+}
+
+/**
+ * How deep the water is over the whole map. The sea floor is smooth, so it is kept far
+ * coarser than the land.
+ */
+export interface SeaField extends CoarseGrid {
 	/** Depth in meters at each cell center, row by row from the north-west; zero on land. */
 	depths: Float32Array;
-	/** Content fingerprint: equal keys mean the same sea. */
-	key: string;
+}
+
+/**
+ * How wet the land is over the whole map, from the rain that falls on it: what a style tones
+ * the ground by, together with its height. It is given over water too, where it is the rain
+ * the air there would let fall, so a shore reads it without a seam.
+ */
+export interface MoistureField extends CoarseGrid {
+	/** Wetness at each cell center, row by row from the north-west: 0 is parched, 1 soaked. */
+	wetness: Float32Array;
 }
 
 /** The ground as a function of position. */
@@ -140,6 +156,8 @@ export interface HeightSource {
 	flatAt(x: number, y: number): number;
 	/** How deep the water is at a world point, in meters. */
 	depthAt(x: number, y: number): number;
+	/** How wet the land is at a world point, 0 to 1. */
+	wetnessAt(x: number, y: number): number;
 	/** The nearest stretch of a watercourse to a world point, if any runs near it. */
 	riverAt(x: number, y: number): RiverReading | undefined;
 	/** No height a walk reaching `reachM` south of the point can meet exceeds this. */
@@ -159,6 +177,21 @@ function tileKey(ti: number, tj: number): number {
 	return (ti + INDEX_OFFSET) * INDEX_STRIDE + (tj + INDEX_OFFSET);
 }
 
+/** A coarse field at a world point: read between cell centers, and as at the edge beyond the grid. */
+function coarseAt(grid: CoarseGrid, values: Float32Array, x: number, y: number): number {
+	const gx = Math.min(grid.width - 1, Math.max(0, x / grid.cellM - HALF - grid.originI));
+	const gy = Math.min(grid.height - 1, Math.max(0, y / grid.cellM - HALF - grid.originJ));
+	const i = Math.max(0, Math.min(grid.width - 2, Math.floor(gx)));
+	const j = Math.max(0, Math.min(grid.height - 2, Math.floor(gy)));
+	const fx = gx - i;
+	const fy = gy - j;
+	const at = (di: number, dj: number) =>
+		values[Math.min(grid.height - 1, j + dj) * grid.width + Math.min(grid.width - 1, i + di)] ?? 0;
+	const north = at(0, 0) * (1 - fx) + at(1, 0) * fx;
+	const south = at(0, 1) * (1 - fx) + at(1, 1) * fx;
+	return north * (1 - fy) + south * fy;
+}
+
 class TileSource implements HeightSource {
 	readonly cellM: number;
 	readonly maxHeightM: number;
@@ -168,6 +201,7 @@ class TileSource implements HeightSource {
 	constructor(
 		tiles: Iterable<SurfaceTile>,
 		private readonly sea: SeaField | undefined,
+		private readonly moisture: MoistureField | undefined,
 	) {
 		let cellM = 1;
 		let maxHeightM = 0;
@@ -198,17 +232,12 @@ class TileSource implements HeightSource {
 
 	depthAt(x: number, y: number): number {
 		const { sea } = this;
-		if (!sea) return Number.POSITIVE_INFINITY;
-		const gx = Math.min(sea.width - 1, Math.max(0, x / sea.cellM - HALF - sea.originI));
-		const gy = Math.min(sea.height - 1, Math.max(0, y / sea.cellM - HALF - sea.originJ));
-		const i = Math.min(sea.width - 2, Math.floor(gx));
-		const j = Math.min(sea.height - 2, Math.floor(gy));
-		const fx = gx - i;
-		const fy = gy - j;
-		const at = (di: number, dj: number) => sea.depths[(j + dj) * sea.width + i + di] ?? 0;
-		const north = at(0, 0) * (1 - fx) + at(1, 0) * fx;
-		const south = at(0, 1) * (1 - fx) + at(1, 1) * fx;
-		return north * (1 - fy) + south * fy;
+		return sea ? coarseAt(sea, sea.depths, x, y) : Number.POSITIVE_INFINITY;
+	}
+
+	wetnessAt(x: number, y: number): number {
+		const { moisture } = this;
+		return moisture ? coarseAt(moisture, moisture.wetness, x, y) : 0;
 	}
 
 	riverAt(x: number, y: number): RiverReading | undefined {
@@ -340,11 +369,16 @@ export function nearestStretch(
 }
 
 /**
- * The ground the given tiles describe, over the given sea: open water wherever there is no
- * tile, and the deepest sea where there is no sea floor to read.
+ * The ground the given tiles describe, over the given sea and under the given rain: open
+ * water wherever there is no tile, the deepest sea where there is no sea floor to read, and
+ * parched land where nothing says how wet it is.
  */
-export function groundSource(tiles: Iterable<SurfaceTile>, sea?: SeaField): HeightSource {
-	return new TileSource(tiles, sea);
+export function groundSource(
+	tiles: Iterable<SurfaceTile>,
+	sea?: SeaField,
+	moisture?: MoistureField,
+): HeightSource {
+	return new TileSource(tiles, sea, moisture);
 }
 
 /**

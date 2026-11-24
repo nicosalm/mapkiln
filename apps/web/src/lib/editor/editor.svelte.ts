@@ -1,7 +1,9 @@
-import { type PaintTarget, paintStroke, readWorld, setWorldSetting } from '@map/doc';
+import { type PaintTarget, paintStroke, readWorld, setWorldSetting, setWorldStyle } from '@map/doc';
 import type { AreaLayerId, WorldLayers } from '@map/engine';
 import {
+	COLOR_STYLE,
 	type ContentPack,
+	DEFAULT_STYLE,
 	resolveContentPack,
 	resolveStyle,
 	type SettingValues,
@@ -86,7 +88,9 @@ export class Editor {
 	readonly bounds: Bounds;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
-	readonly style: StylePack;
+
+	/** The style the world asks to be drawn in. */
+	style = $state.raw<StylePack>(DEFAULT_STYLE);
 
 	/** Every stroke in the world, per paint layer. */
 	layers = $state.raw<WorldLayers>(NO_LAYERS);
@@ -120,6 +124,11 @@ export class Editor {
 	 * the engine works off the main thread.
 	 */
 	scene = $state.raw<Scene>();
+	/**
+	 * The style `scene` was derived in: what its colors are looked up in. It lags `style` as the
+	 * scene lags the world, so a scene is never drawn in another style's colors.
+	 */
+	sceneStyle = $state.raw<StylePack>(DEFAULT_STYLE);
 	/** The ground of the latest scene: where a pointer on the page really is. */
 	#ground: HeightSource | undefined;
 	#deriving = false;
@@ -142,7 +151,6 @@ export class Editor {
 		this.bounds = worldBounds(world);
 		this.frame = { quantumM: world.meta.surface.quantum, seed: world.meta.seed };
 		this.content = resolveContentPack(world.meta.packs);
-		this.style = resolveStyle(world.meta.defaultStyle);
 		this.areaClass = {
 			relief: this.content.relief[0]?.id ?? null,
 			cover: this.content.cover[0]?.id ?? null,
@@ -222,6 +230,16 @@ export class Editor {
 	/** Goes back to the packs' value for a setting. */
 	resetSetting(id: string): void {
 		setWorldSetting(this.world.session, { id, value: null });
+	}
+
+	/** Whether the world is drawn in color. */
+	get colorShown(): boolean {
+		return this.style === COLOR_STYLE;
+	}
+
+	/** Draws the world in color, or without: one undo step. */
+	toggleColor(): void {
+		setWorldStyle(this.world.session, (this.colorShown ? DEFAULT_STYLE : COLOR_STYLE).id);
 	}
 
 	undo(): void {
@@ -346,12 +364,13 @@ export class Editor {
 	}
 
 	private refresh(): void {
-		const { layers, settings, quarantined } = readWorld(this.world.doc);
+		const { layers, style, settings, quarantined } = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
 		this.quarantined = quarantined.length;
 		this.layers = layers;
+		this.style = resolveStyle(style);
 		this.settings = settings;
 		this.syncUndoState();
 		this.revision += 1;
@@ -373,15 +392,17 @@ export class Editor {
 			while (this.#deriveWanted) {
 				this.#deriveWanted = false;
 				const revision = this.revision;
+				const style = this.style;
 				const { scene } = await this.#engine.derive(this.world.summary.id, {
 					layers: this.layers,
 					frame: this.frame,
 					view: { extent: this.bounds, metersPerMm: METERS_PER_MM },
-					style: this.style,
+					style,
 					content: this.content,
 					settings: this.settings,
 				});
 				this.scene = scene;
+				this.sceneStyle = style;
 				this.#ground = groundSource(scene.items, scene.sea);
 				this.sceneRevision = revision;
 			}

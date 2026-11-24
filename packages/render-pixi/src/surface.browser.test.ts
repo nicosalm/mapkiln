@@ -3,6 +3,7 @@
 import {
 	type ColorRole,
 	groundSource,
+	type MoistureField,
 	nearestStretch,
 	type Rgb,
 	RIVERS,
@@ -35,6 +36,8 @@ const EDGE_PX = PIXELS_PER_CELL * 2;
 const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
 /** The band under a silhouette is at least this much darker than the slope below it, of 255. */
 const SILHOUETTE_DARKER_BY = 40;
+/** Wet ground is at least this far from dry in some channel, of 255. */
+const WET_DIFFERS_BY = 60;
 const INLAND_LIMIT_CELLS = 4;
 const OFFSHORE_CELLS = 12;
 const SEA_DEEP_M = 3_000;
@@ -53,8 +56,24 @@ const sea: SeaField = {
 	key: 'test sea',
 };
 
+/** Rain over the tile and beyond, on a grid of its own: soaked in the north-west, parched in the south-east. */
+const RAIN_CELLS = 4;
+const rain: MoistureField = {
+	cellM: TILE_M / 2,
+	originI: -1,
+	originJ: -1,
+	width: RAIN_CELLS,
+	height: RAIN_CELLS,
+	wetness: Float32Array.from(
+		{ length: RAIN_CELLS * RAIN_CELLS },
+		(_, k) => 1 - ((k % RAIN_CELLS) + Math.floor(k / RAIN_CELLS)) / (2 * (RAIN_CELLS - 1)),
+	),
+	key: 'test rain',
+};
+
 const hex: Record<string, string> = {
 	paper: '#fdfcfa',
+	'land-wet': '#4f9a5c',
 	'water-shallow': '#dfe5ea',
 	'water-deep': '#8f9aa6',
 	coast: '#23262b',
@@ -82,6 +101,7 @@ function look(liftPerM: number): TerrainLook {
 		exaggeration: 12,
 		shadow: { color: 'relief-shadow', opacity: 0.55 },
 		highlight: { color: 'relief-light', opacity: 0.7 },
+		wet: { color: 'land-wet', opacity: 0.8 },
 		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
 		canopy: { color: 'cover-canopy', opacity: 0.4, grainM: CELL_M * 2.1, relief: 0.5 },
 		flat: { color: 'relief-low', opacity: 0.5 },
@@ -235,18 +255,8 @@ function tile(kind: Kind = 'bare'): SurfaceItem {
 	};
 }
 
-/** The tile as the shader draws it: RGBA rows from the north. */
-async function drawn(terrain: TerrainLook, kind: Kind = 'bare'): Promise<Uint8Array> {
-	const app = new Application();
-	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
-	const surface = new SurfaceRenderer();
-	surface.setLook(terrain, CELL_M, palette);
-	surface.setSea(sea, CELL_M);
-	surface.setCellPixels(PIXELS_PER_CELL);
-	const { mesh, release } = surface.draw(tile(kind));
-	mesh.scale.set(PIXELS_PER_CELL);
-	app.stage.addChild(mesh);
-	app.render();
+/** What the canvas shows: RGBA rows from the north. */
+function readPixels(app: Application): Uint8Array {
 	const gl = (app.renderer as unknown as { gl: WebGL2RenderingContext }).gl;
 	const bottomUp = new Uint8Array(SIZE * SIZE * CHANNELS);
 	gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, bottomUp);
@@ -255,15 +265,41 @@ async function drawn(terrain: TerrainLook, kind: Kind = 'bare'): Promise<Uint8Ar
 		const from = (SIZE - 1 - row) * SIZE * CHANNELS;
 		pixels.set(bottomUp.subarray(from, from + SIZE * CHANNELS), row * SIZE * CHANNELS);
 	}
+	return pixels;
+}
+
+/** The tile as the shader draws it. */
+async function drawn(
+	terrain: TerrainLook,
+	kind: Kind = 'bare',
+	moisture?: MoistureField,
+): Promise<Uint8Array> {
+	const app = new Application();
+	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
+	const surface = new SurfaceRenderer();
+	surface.setLook(terrain, CELL_M, palette);
+	surface.setSea(sea, CELL_M);
+	surface.setMoisture(moisture, CELL_M);
+	surface.setCellPixels(PIXELS_PER_CELL);
+	const { mesh, release } = surface.draw(tile(kind));
+	mesh.scale.set(PIXELS_PER_CELL);
+	app.stage.addChild(mesh);
+	app.render();
+	const pixels = readPixels(app);
 	release();
 	surface.destroy();
 	app.destroy(true);
 	return pixels;
 }
 
-function reference(terrain: TerrainLook, kind: Kind = 'bare'): Uint8Array {
+function reference(
+	terrain: TerrainLook,
+	kind: Kind = 'bare',
+	moisture?: MoistureField,
+): Uint8Array {
 	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
-	return surfaceRaster(groundSource([tile(kind)], sea), terrain, colors, bounds, SIZE, SIZE);
+	const source = groundSource([tile(kind)], sea, moisture);
+	return surfaceRaster(source, terrain, colors, bounds, SIZE, SIZE);
 }
 
 /** Whether a pixel of the island's tile lies on its shoreline, within the blend across it. */
@@ -323,6 +359,51 @@ describe('the surface shader', () => {
 		const { worst, contrast } = compare(await drawn(terrain), reference(terrain), 0);
 		expect(contrast).toBeGreaterThan(60);
 		expect(worst).toBeLessThanOrEqual(TOLERANCE);
+	});
+
+	it('tones the ground by how wet and how high it is, as the reference does', async () => {
+		const terrain = look(0);
+		const expected = reference(terrain, 'bare', rain);
+		// The rain is really there: the ground differs from the same ground with none...
+		expect(compare(expected, reference(terrain), 0).worst).toBeGreaterThan(WET_DIFFERS_BY);
+		// ...and the shader reads it where the reference does.
+		const actual = await drawn(terrain, 'bare', rain);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE);
+	});
+
+	it('keeps wet ground under trees, low ground and water as the reference does', async () => {
+		const terrain = look(0);
+		for (const kind of ['covered', 'island'] as const) {
+			const actual = await drawn(terrain, kind, rain);
+			const expected = reference(terrain, kind, rain);
+			const offShore = (row: number, column: number) => !onIslandShore(row, column);
+			const compared = kind === 'island' ? offShore : undefined;
+			expect(compare(actual, expected, 0, compared).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		}
+	});
+
+	it('takes other rain without drawing the tile again', async () => {
+		const terrain = look(0);
+		const app = new Application();
+		await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
+		const surface = new SurfaceRenderer();
+		surface.setLook(terrain, CELL_M, palette);
+		surface.setSea(sea, CELL_M);
+		surface.setMoisture(undefined, CELL_M);
+		surface.setCellPixels(PIXELS_PER_CELL);
+		const { mesh, release } = surface.draw(tile());
+		mesh.scale.set(PIXELS_PER_CELL);
+		app.stage.addChild(mesh);
+		app.render();
+		surface.setMoisture(rain, CELL_M);
+		app.render();
+		const pixels = readPixels(app);
+		release();
+		surface.destroy();
+		app.destroy(true);
+		expect(compare(pixels, reference(terrain, 'bare', rain), 0).worst).toBeLessThanOrEqual(
+			TOLERANCE,
+		);
 	});
 
 	it('draws tree cover and flat cover as the reference does, mound for mound', async () => {

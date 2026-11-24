@@ -23,6 +23,12 @@ export const ROOT = {
 
 const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
 
+/** The keys of the metadata map that code writes by name. */
+export const META_KEYS = {
+	schemaVersion: 'schemaVersion',
+	defaultStyle: 'defaultStyle',
+} as const satisfies Partial<Record<keyof WorldMeta, string>>;
+
 const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'land' }> = {
 	surface: { name: 'Land & water', clipTo: 'none' },
 	relief: { name: 'Relief', clipTo: 'land' },

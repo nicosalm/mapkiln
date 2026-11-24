@@ -3,7 +3,7 @@
 // number: where it is read from, and how the world's configuration looks with it changed.
 import { type TerrainGenerator, terrainGenerator } from './content/terrain';
 import { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
-import type { StylePack, TerrainStyle } from './styles/ink';
+import type { StylePack, TerrainStyle } from './styles/types';
 
 /** Everything a world's settings can reach: how its ground and water are made, and how they are shown. */
 export interface WorldConfig {

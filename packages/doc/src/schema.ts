@@ -6,6 +6,8 @@ export const SCHEMA_VERSION = 3;
 export const MAX_ROUGHNESS = 1;
 /** Room for the longest setting ids, with margin. */
 export const MAX_SETTING_ID_LENGTH = 64;
+/** Room for the longest pack and style references, with margin. */
+export const MAX_REF_LENGTH = 64;
 
 export const SurfaceSchema = z.looseObject({
 	kind: z.literal('flat'),
@@ -13,6 +15,12 @@ export const SurfaceSchema = z.looseObject({
 	height: z.number().int().positive(),
 	quantum: z.number().positive(),
 });
+
+/**
+ * Names a style pack (DATA_MODEL §4.11). Which references mean something is the packs'
+ * business: a world naming a style this app does not know is drawn in the default one.
+ */
+export const StyleRefSchema = z.string().min(1).max(MAX_REF_LENGTH);
 
 export const WorldMetaSchema = z.looseObject({
 	schemaVersion: z.number().int().positive(),

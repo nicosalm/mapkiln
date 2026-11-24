@@ -11,10 +11,12 @@ export type {
 } from './content/types';
 export { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 export {
+	COLOR_STYLE,
 	DEFAULT_CONTENT_PACK,
 	DEFAULT_STYLE,
 	resolveContentPack,
 	resolveStyle,
+	STYLE_PACKS,
 } from './registry';
 export {
 	SETTING_GROUPS,
@@ -25,5 +27,8 @@ export {
 	type WorldSetting,
 	worldConfig,
 } from './settings';
-export { inkStyle, type StylePack, type TerrainStyle } from './styles/ink';
+export { atlasStyle } from './styles/atlas';
+export { inkStyle } from './styles/ink';
+export type { Palette } from './styles/palette';
 export type { CoverTreatment } from './styles/treatments';
+export type { StylePack, TerrainStyle } from './styles/types';

@@ -3,7 +3,7 @@
 // once: what a step adds either is the same whoever adds it, or is told apart by its id.
 import type * as Y from 'yjs';
 import { PaintOpSchema, SCHEMA_VERSION } from './schema';
-import { addLayersForAll, layerOps, metaMap, readMeta } from './world';
+import { addLayersForAll, layerOps, META_KEYS, metaMap, readMeta } from './world';
 
 export interface Migration {
 	from: number;
@@ -55,15 +55,13 @@ export const MIGRATIONS: readonly Migration[] = [
 
 export class NewerSchemaError extends Error {}
 
-const SCHEMA_KEY = 'schemaVersion';
-
 /** Brings `doc` up to `target`. Returns the number of steps applied. */
 export function migrate(
 	doc: Y.Doc,
 	migrations: readonly Migration[] = MIGRATIONS,
 	target: number = SCHEMA_VERSION,
 ): number {
-	const current = Number(metaMap(doc).get(SCHEMA_KEY));
+	const current = Number(metaMap(doc).get(META_KEYS.schemaVersion));
 	if (current > target) {
 		throw new NewerSchemaError(
 			`World uses schema ${current}; this app understands up to ${target}. Reload to update.`,
@@ -79,7 +77,7 @@ export function migrate(
 			version += 1;
 			applied += 1;
 		}
-		if (applied > 0) metaMap(doc).set(SCHEMA_KEY, version);
+		if (applied > 0) metaMap(doc).set(META_KEYS.schemaVersion, version);
 	}, MIGRATION_ORIGIN);
 	return applied;
 }

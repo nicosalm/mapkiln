@@ -1,0 +1,55 @@
+// Atlas: the same lit surface as Ink, in natural color. The ground is toned by how wet and how
+// high it is: green where rain falls, sand where it does not, paling to bare rock on the
+// heights. Forest is a darker green grain, low ground a damp one, and water runs from a pale
+// shelf to a deep blue. Tilt, light and grain are Ink's, so a map keeps its shape between the
+// two and changes only in tone.
+import { inkStyle } from './ink';
+import type { StylePack } from './types';
+
+const { terrain: ink } = inkStyle;
+
+export const atlasStyle: StylePack = {
+	id: 'builtin:atlas',
+	name: 'Atlas',
+	palette: {
+		light: {
+			paper: '#e2d5ae',
+			'land-wet': '#8fae7b',
+			'water-shallow': '#8fc4dc',
+			'water-deep': '#356a9c',
+			coast: '#1d4560',
+			'relief-shadow': '#3a3644',
+			'relief-light': '#fffbe9',
+			'relief-tint': '#f3efe6',
+			'cover-canopy': '#3f6e49',
+			'relief-low': '#6d9c8b',
+			'relief-edge': '#2b2620',
+		},
+		dark: {
+			paper: '#5d553f',
+			'land-wet': '#33503a',
+			'water-shallow': '#1d4257',
+			'water-deep': '#0b1b2c',
+			coast: '#040a11',
+			'relief-shadow': '#07080b',
+			'relief-light': '#a9a487',
+			'relief-tint': '#7d7b76',
+			'cover-canopy': '#142a1c',
+			'relief-low': '#234744',
+			'relief-edge': '#000000',
+		},
+	},
+	terrain: {
+		...ink,
+		shadow: { color: 'relief-shadow', opacity: 0.55 },
+		highlight: { color: 'relief-light', opacity: 0.3 },
+		wet: { color: 'land-wet', opacity: 1 },
+		tint: { color: 'relief-tint', opacity: 0.85, fullM: ink.tint.fullM },
+		canopy: { ...ink.canopy, color: 'cover-canopy', opacity: 0.7 },
+		flat: { color: 'relief-low', opacity: 0.55 },
+		edge: { ...ink.edge, color: 'relief-edge', opacity: 0.6 },
+		water: { ...ink.water, shallow: 'water-shallow', deep: 'water-deep' },
+		coast: { ...ink.coast, color: 'coast', opacity: 0.7 },
+	},
+	cover: inkStyle.cover,
+};

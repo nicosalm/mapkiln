@@ -17,6 +17,14 @@ export interface WatercourseGenerator {
 	rainShadow: number;
 	/** How much humidity the air takes up over water, at the water's full depth. */
 	evaporation: number;
+	/**
+	 * Rain is also how wet the land reads, which a style tones it by: parched where this little
+	 * falls, soaked where this much does, and in proportion between...
+	 */
+	parchedRain: number;
+	soakingRain: number;
+	/** ...evened out over this distance, so wet land and dry meet without an edge. */
+	moistureBlendMm: number;
 	/** Rain becomes flow: each square millimeter of land adds its rainfall squared, times this. */
 	flowOfRain: number;
 	/**
@@ -120,6 +128,9 @@ export const watercourseGenerator: WatercourseGenerator = {
 	raininess: 0.9,
 	rainShadow: 0.5,
 	evaporation: 0.5,
+	parchedRain: 0.35,
+	soakingRain: 1,
+	moistureBlendMm: 3,
 	flowOfRain: 0.2,
 	highlandFlow: 4,
 	sourceFlow: 12,

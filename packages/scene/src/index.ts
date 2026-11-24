@@ -1,6 +1,6 @@
 // Backend-agnostic display list. The engine produces it; Pixi (screen) and SVG (export)
 // draw it. Geometry is in world meters.
-import type { SeaField, SurfaceTile } from './ground';
+import type { MoistureField, SeaField, SurfaceTile } from './ground';
 
 /** A ring or polyline as interleaved x, y pairs in world meters. */
 export type Ring = Float64Array;
@@ -8,6 +8,7 @@ export type Ring = Float64Array;
 /** Color roles are resolved to concrete colors by the active style pack and scheme. */
 export type ColorRole =
 	| 'paper'
+	| 'land-wet'
 	| 'water-shallow'
 	| 'water-deep'
 	| 'coast'
@@ -58,6 +59,11 @@ export interface TerrainLook {
 	shadow: Tone;
 	/** Slopes facing the light. */
 	highlight: Tone;
+	/**
+	 * Land where rain falls, deepening with how wet the ground is. High ground holds less: the
+	 * tone thins as `tint` deepens, so a wet lowland, a dry one and the heights each read apart.
+	 */
+	wet: Tone;
 	/** High ground, deepening up to `fullM`. */
 	tint: Tone & { fullM: number };
 	/**
@@ -101,13 +107,17 @@ export interface Scene {
 	terrain: TerrainLook;
 	/** How deep the water is, everywhere; absent while there is no land. */
 	sea?: SeaField;
+	/** How wet the land is, everywhere; absent while there is no land. */
+	moisture?: MoistureField;
 	/** In draw order, back to front. */
 	items: SceneItem[];
 }
 
 export {
+	type CoarseGrid,
 	groundSource,
 	type HeightSource,
+	type MoistureField,
 	nearestStretch,
 	pageBounds,
 	RIVERS,

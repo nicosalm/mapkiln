@@ -5,7 +5,7 @@ import {
 	type WatercourseGenerator,
 	watercourseGenerator,
 } from '@map/packs';
-import { nearestStretch, RIVERS, SURFACE_TILE_CELLS } from '@map/scene';
+import { groundSource, nearestStretch, RIVERS, SURFACE_TILE_CELLS } from '@map/scene';
 import type { Paths64 } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,13 @@ import { ringToPath } from '../geometry';
 import { circle, FRAME, METERS_PER_MM } from '../test-fixtures';
 import { groundReader, HeightCache, type Heights, heightfield, maxHeightM } from './heightfield';
 import { carved, RiverCache } from './rivers';
-import { type Watercourse, WatercourseCache, watercourses } from './watercourses';
+import {
+	type Watercourse,
+	WatercourseCache,
+	type WatercourseInput,
+	type Watershed,
+	watercourses,
+} from './watercourses';
 
 const T = SURFACE_TILE_CELLS;
 const ISLAND_RADIUS_M = 600_000;
@@ -62,21 +68,32 @@ const ground: Heights = heightfield(
 );
 const read = groundReader(ground);
 
+function inputFor(
+	weather: Partial<WatercourseGenerator> = {},
+	on: Heights = ground,
+): WatercourseInput {
+	return {
+		ground: on,
+		generator: { ...watercourseGenerator, ...weather },
+		maxHeightM: maxHeightM(terrainGenerator),
+		seaDepthM: terrainGenerator.seaDepthM,
+		frame: FRAME,
+		metersPerMm: METERS_PER_MM,
+	};
+}
+
+function watershedOf(
+	weather: Partial<WatercourseGenerator> = {},
+	cache = new WatercourseCache(),
+): Watershed {
+	return watercourses(inputFor(weather), cache);
+}
+
 function coursesOf(
 	weather: Partial<WatercourseGenerator> = {},
 	cache = new WatercourseCache(),
 ): Watercourse[] {
-	return watercourses(
-		{
-			ground,
-			generator: { ...watercourseGenerator, ...weather },
-			maxHeightM: maxHeightM(terrainGenerator),
-			seaDepthM: terrainGenerator.seaDepthM,
-			frame: FRAME,
-			metersPerMm: METERS_PER_MM,
-		},
-		cache,
-	);
+	return watershedOf(weather, cache).courses;
 }
 
 const courses = coursesOf();
@@ -215,17 +232,7 @@ describe('watercourses', () => {
 				heights,
 			);
 		const inferred = (onGround: Heights, cache: WatercourseCache) =>
-			watercourses(
-				{
-					ground: onGround,
-					generator: watercourseGenerator,
-					maxHeightM: maxHeightM(terrainGenerator),
-					seaDepthM: terrainGenerator.seaDepthM,
-					frame: FRAME,
-					metersPerMm: METERS_PER_MM,
-				},
-				cache,
-			);
+			watercourses(inputFor({}, onGround), cache).courses;
 		const cache = new WatercourseCache();
 		const before = inferred(groundWith([]), cache);
 		const drawnBefore = cache.drawn;
@@ -350,19 +357,74 @@ describe('watercourses', () => {
 			},
 			new HeightCache(),
 		);
-		expect(
-			watercourses(
-				{
-					ground: sea,
-					generator: watercourseGenerator,
-					maxHeightM: maxHeightM(terrainGenerator),
-					seaDepthM: terrainGenerator.seaDepthM,
-					frame: FRAME,
-					metersPerMm: METERS_PER_MM,
-				},
-				new WatercourseCache(),
-			),
-		).toEqual([]);
+		expect(watercourses(inputFor({}, sea), new WatercourseCache())).toEqual({ courses: [] });
+	});
+});
+
+describe('how wet the land is', () => {
+	/** A band of points on one side of the range, clear of it and of the shore. */
+	const SIDE_FROM_M = RANGE_HALF_WIDTH_M * 2;
+	const SIDE_TO_M = ISLAND_RADIUS_M * 0.6;
+	const SIDE_STEPS = 6;
+	/** The mean wetness on a side of the range: -1 is west of it, 1 east. */
+	const wetnessOn = (side: 1 | -1, weather: Partial<WatercourseGenerator> = {}) => {
+		const { moisture } = watershedOf(weather);
+		const source = groundSource([], undefined, moisture);
+		let total = 0;
+		for (let across = 0; across <= SIDE_STEPS; across++) {
+			for (let along = -SIDE_STEPS; along <= SIDE_STEPS; along++) {
+				const x = side * (SIDE_FROM_M + ((SIDE_TO_M - SIDE_FROM_M) * across) / SIDE_STEPS);
+				total += source.wetnessAt(x, (RANGE_HALF_LENGTH_M * 0.5 * along) / SIDE_STEPS);
+			}
+		}
+		return total / ((SIDE_STEPS + 1) * (2 * SIDE_STEPS + 1));
+	};
+	const { moisture } = watershedOf();
+
+	it('lies on the sea floor’s grid, one value to each node of the rain, from parched to soaked', () => {
+		const { sea } = ground;
+		expect(moisture).toMatchObject({
+			cellM: sea?.cellM,
+			originI: sea?.originI,
+			originJ: sea?.originJ,
+			width: sea?.width,
+			height: sea?.height,
+		});
+		for (const wet of moisture?.wetness ?? []) {
+			expect(wet).toBeGreaterThanOrEqual(0);
+			expect(wet).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('is wetter on the side of a range the wind reaches first, and drier in its lee', () => {
+		expect(wetnessOn(-1, { windFromDeg: 270 })).toBeGreaterThan(
+			wetnessOn(1, { windFromDeg: 270 }) + 0.15,
+		);
+		expect(wetnessOn(1, { windFromDeg: 90 })).toBeGreaterThan(
+			wetnessOn(-1, { windFromDeg: 90 }) + 0.15,
+		);
+	});
+
+	it('has no lee without a rain shadow', () => {
+		const unshadowed = { windFromDeg: 270, rainShadow: 0 };
+		expect(wetnessOn(1, unshadowed)).toBeCloseTo(wetnessOn(-1, unshadowed), 1);
+	});
+
+	it('is nowhere drier under more rain, and parched under none', () => {
+		const wetness = (raininess: number) => watershedOf({ raininess }).moisture?.wetness ?? [];
+		const usual = wetness(watercourseGenerator.raininess);
+		const rainier = wetness(watercourseGenerator.raininess * 1.5);
+		expect(rainier.every((wet, k) => wet >= (usual[k] ?? 0))).toBe(true);
+		expect(rainier.some((wet, k) => wet > (usual[k] ?? 0))).toBe(true);
+		expect(wetness(0).every((wet) => wet === 0)).toBe(true);
+	});
+
+	it('is the same every time, and the very same while the ground and the weather stand', () => {
+		expect(watershedOf().moisture).toEqual(moisture);
+		const cache = new WatercourseCache();
+		const first = watershedOf({}, cache);
+		expect(watershedOf({}, cache)).toBe(first);
+		expect(watershedOf({ windFromDeg: 90 }, cache).moisture?.key).not.toBe(first.moisture?.key);
 	});
 });
 

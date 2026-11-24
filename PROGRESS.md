@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings and a performance pass are in; color and naming are next
-**Last updated:** 2026-11-24 (performance pass: see below)
+**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass and color are in; naming is next
+**Last updated:** 2026-11-24 (color: see below)
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 | Scaffold                            | Done                      | See below                                                                                             |
 | M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                 |
 | M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                    |
-| M2: Terrain                         | In progress               | See "M2 so far" and "Performance pass". Left: biome tone and color, naming by pointing, outline panel |
+| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass" and "Color" below. Left: naming by pointing and the outline panel |
 | M3: Civilization & politics         | Not started               |                                                                                                       |
 | M4: Labels & overrides              | Not started               |                                                                                                       |
 | M5: Accounts, cloud & collaboration | Not started               |                                                                                                       |
@@ -234,9 +234,30 @@ Zooming without a pause from 100% to 1600% and back (280 frames, frame cap off) 
 
 **Tests:** 338 unit and property tests (among them the mesh: it covers a tile once, draws the ground within its leave everywhere and not only at the grid's corners, comes north to south along every column, and meets its neighbors corner for corner), 11 GPU tests (the shader against its reference, with the edge under a silhouette; the renderer: draws on change only, culls, takes a palette without uploads, draws level ground through few corners), scene goldens identical in Chromium, Firefox and WebKit, 9 end-to-end tests.
 
+## Color (2026-11-24)
+
+Biome tone and a color style pack (PLAN D62), with a switch for it.
+
+- **How wet the land is.** The rain that feeds the rivers is also read as wetness, from parched to soaked, evened out over a few millimeters so wet country and dry meet without an edge. It travels in the scene as one coarse field over the whole map, on the sea floor's grid. The ground itself is untouched: the scene golden's tiles are bit for bit what they were, and the golden now holds the wetness too.
+- **Biome tone in the surface.** Both backends lay a wet tone on the land, thinning as the ground climbs and the height's tone takes over: wet lowland, dry lowland and the heights each read apart. Rain shadows show as dry country in the lee of a range; the Rain, Rain shadow and Wind from settings steer it.
+- **Atlas, the color style.** Ink's surface in natural color: green where rain falls, sand where it does not, pale rock on the heights, forest as a darker green grain, low ground a damp green, water from a pale shelf to deep blue. Every color is a named role in the style's palette, with a table for light and one for dark. Tilt, light, grain and sizes are Ink's, so switching changes tones and nothing else: the same tiles, no upload.
+- **Ink** keeps the wet tone faint (a few levels of gray), in both schemes.
+- **A Color switch** in the editor's header swaps a world between Ink and Atlas. It is stored in the world (`defaultStyle`), written by a document command as one undo step, kept across reloads and followed by collaborators. Each scene is drawn in the colors of the style it was derived in, so nothing flashes in the wrong palette while the next scene is on its way.
+- **Both themes, checked.** Style tests hold every style in both schemes to the same rules (every role a color, land told from water wet or dry, water deepening, lit above shaded, dark darker than light). An end-to-end test switches color on and off in light and dark and reads the canvas: the open sea is the style's own deep water, the land is green with color and neutral without. The shader is held to the reference with rain on bare ground, under trees and low ground, and beside water.
+
+**What it costs** (Apple M1 Pro)
+
+- Working out the wetness takes 3.8 ms a derive on the fixture worlds (about 95,000 coarse cells), on edits that change the ground or the weather; a forest stroke does not run it. It took 10 ms before its loops stopped asking where the grid ends.
+- A frame, measured back to back with the code before, two runs after: 6.0 ms to 6.2 and 6.3 at 100%, 4.7 ms to 4.8 and 5.0 at 400% (one more texture read on land; readings move by as much from run to run).
+- Switching color derives nothing anew and uploads nothing.
+
+**Tests:** 402 unit, property and component tests (64 new: the wetness field, the wet tone, both styles in both schemes, the style command, the editor and the switch with axe checks), 17 GPU tests (6 new), scene goldens identical in Chromium, Firefox and WebKit, 10 end-to-end tests (1 new).
+
+**Not done, on purpose** (DEFERRED): a style picker for more than two styles; a richer climate (level land is as wet far inland as at the coast); sea depth as a world setting.
+
 ## Next up: the rest of M2
 
-Biome tone and a color style pack (PLAN D62): the owner's next task. Then naming by pointing with the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
+Naming by pointing with the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
 
 ## Known notes
 

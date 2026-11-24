@@ -1,0 +1,77 @@
+// What a style pack declares (DATA_MODEL §4.11): how a map looks. Every color is a named role
+// in the pack's palette, one table per scheme; every size is in paper millimeters.
+import type { ColorRole, Tone } from '@map/scene';
+import type { Palette } from './palette';
+import type { CoverTreatment } from './treatments';
+
+export interface StylePack {
+	id: string;
+	/** What the style is called where one is chosen. */
+	name: string;
+	/** A color for every role, in each scheme: changing a scheme is editing this table. */
+	palette: Palette;
+	terrain: TerrainStyle;
+	/** Treatment per cover class id; a class the style doesn't list is not drawn. */
+	cover: Record<string, CoverTreatment>;
+}
+
+/** How the surface is shown: tilted toward the viewer, washed with light and shadow, edged. */
+export interface TerrainStyle {
+	/** The tilt: how far each kilometer of height lifts the ground up the page. */
+	liftMmPerKm: number;
+	/**
+	 * The one light that shades everything drawn: the compass bearing it comes from, in
+	 * degrees, and how high it stands, as its height over its distance along the ground. The
+	 * terrain is seen tilted from the south, so light from the west and a little toward the
+	 * viewer lights west faces, leaves east faces in shadow, and catches the faces seen most.
+	 */
+	light: { fromDeg: number; rise: number };
+	/** How strongly slopes catch the light, relative to how steep the tilt draws them. */
+	shading: number;
+	/** The wash on slopes turned from the light. */
+	shadow: Tone;
+	/** The wash on slopes turned to the light. */
+	highlight: Tone;
+	/**
+	 * Biome tone: a wash on land where rain falls, deepening with how wet the ground is and
+	 * thinning as the ground climbs. A monochrome style keeps it faint; a color style makes it
+	 * the difference between green country and dry.
+	 */
+	wet: Tone;
+	/** A wash that deepens with height, full at `fullM`: high ground reads as one mass. */
+	tint: Tone & { fullM: number };
+	/**
+	 * Tree cover in the surface: mounds `grainMm` apart, toned and lit (`relief` is how strongly
+	 * a mound catches the light).
+	 */
+	canopy: Tone & { grainMm: number; relief: number };
+	/** Low ground (lowland) in the surface: a plain tone. */
+	flat: Tone;
+	/** Cover fades in over this distance from the edge of what was painted. */
+	coverEdgeMm: number;
+	/**
+	 * The edge of cover wanders inward from what was painted by up to this far, in bays this
+	 * long: a forest keeps the shape it was given without keeping the brush's outline.
+	 */
+	coverWanderMm: number;
+	coverWanderWavelengthMm: number;
+	/**
+	 * Cover thins out on steep ground and stops where the tilt lifts the ground this much per
+	 * distance across it: slopes that steep are drawn stretched, and bare.
+	 */
+	coverSteepest: number;
+	/**
+	 * The dark edge under a silhouette, where ground stands against what lies behind it: it
+	 * makes peaks read as sharp. It runs this far down the page from the silhouette.
+	 */
+	edge: Tone & { widthMm: number };
+	/** Water: `shallow` where it has no depth, deepening to `deep` at this depth and below. */
+	water: { shallow: ColorRole; deep: ColorRole; deepAtM: number };
+	/**
+	 * The dark line on the water along a bank, where land meets it: what draws the coast. Full
+	 * where the bank faces away from the light, reaching this far out; where the bank faces the
+	 * light it keeps `litShare` of that, in strength and in reach. Both banks of a watercourse
+	 * lay theirs, so a stream narrower than the line is drawn as a line.
+	 */
+	coast: Tone & { widthMm: number; litShare: number };
+}

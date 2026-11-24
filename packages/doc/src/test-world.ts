@@ -2,6 +2,7 @@ import type { Ring } from '@map/scene';
 import type { WorldInit } from './world';
 
 export const QUANTUM_M = 10;
+export const STYLE = 'builtin:ink';
 
 export const WORLD_INIT: WorldInit = {
 	engineVersion: 1,
@@ -10,7 +11,7 @@ export const WORLD_INIT: WorldInit = {
 	surfaceDefault: 'water',
 	units: 'km',
 	packs: ['builtin:fantasy'],
-	defaultStyle: 'builtin:ink',
+	defaultStyle: STYLE,
 };
 
 const HALF_SIDE_M = 50_000;

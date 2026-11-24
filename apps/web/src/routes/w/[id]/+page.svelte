@@ -9,6 +9,7 @@
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import ColorToggle from '#lib/editor/color-toggle.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
@@ -160,6 +161,7 @@
 		<div class="ml-auto flex items-center gap-1">
 			{#if current.status === 'ready'}
 				{@const editor = current.editor}
+				<ColorToggle {editor} />
 				<Button
 					variant="ghost"
 					size="sm"

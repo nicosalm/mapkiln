@@ -1,6 +1,6 @@
-import { createSession, paintStroke } from '@map/doc';
+import { createSession, paintStroke, setWorldStyle } from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
-import { WORLD_SETTINGS, worldConfig } from '@map/packs';
+import { COLOR_STYLE, DEFAULT_STYLE, WORLD_SETTINGS, worldConfig } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import {
@@ -265,6 +265,73 @@ describe('Editor', () => {
 	// Regression: the cursor judged the point on the page and the press the ground drawn
 	// there, so over lifted ground at the world's edge the cursor promised what a press
 	// would not do.
+	describe('color', () => {
+		it('draws a new world without color, and switches it on and off as one undo step each', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			expect(editor.colorShown).toBe(false);
+			editor.toggleColor();
+			expect(editor.style).toBe(COLOR_STYLE);
+			expect(editor.colorShown).toBe(true);
+			editor.toggleColor();
+			expect(editor.style).toBe(DEFAULT_STYLE);
+			editor.undo();
+			expect(editor.style).toBe(COLOR_STYLE);
+			editor.undo();
+			expect(editor.style).toBe(DEFAULT_STYLE);
+			expect(editor.canUndo).toBe(false);
+		});
+
+		it('derives the map again in the new style', async () => {
+			const { engine, requests, settle } = controlledEngine();
+			const editor = new Editor(testWorld(), engine);
+			await settle();
+			editor.toggleColor();
+			expect(requests.at(-1)?.input.style).toBe(COLOR_STYLE);
+		});
+
+		// A scene drawn in another style's colors would flash wrong for a frame on every switch.
+		it('keeps each scene with the style it was derived in until the next one lands', async () => {
+			const { engine, settle } = controlledEngine();
+			const editor = new Editor(testWorld(), engine);
+			await settle();
+			editor.toggleColor();
+			expect(editor.style).toBe(COLOR_STYLE);
+			expect(editor.sceneStyle).toBe(DEFAULT_STYLE);
+			const before = editor.scene;
+			await settle();
+			expect(editor.sceneStyle).toBe(COLOR_STYLE);
+			expect(editor.scene).not.toBe(before);
+			expect(editor.scene?.terrain.wet).toEqual(COLOR_STYLE.terrain.wet);
+		});
+
+		it('keeps the world’s own settings across styles', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			editor.setSetting('relief.tilt', 2);
+			editor.toggleColor();
+			const tilt = editor.settingStates.find((state) => state.setting.id === 'relief.tilt');
+			expect(tilt).toMatchObject({ value: 2, own: true });
+		});
+
+		it('opens a world in the style it was left in, and one it does not know in the default', () => {
+			const colored = testWorld();
+			setWorldStyle(colored.session, COLOR_STYLE.id);
+			expect(new Editor(colored, immediateEngine).colorShown).toBe(true);
+			const unknown = testWorld();
+			setWorldStyle(unknown.session, 'style:from-the-future');
+			expect(new Editor(unknown, immediateEngine).style).toBe(DEFAULT_STYLE);
+		});
+
+		it('follows a collaborator who switches color on', () => {
+			const world = testWorld();
+			const editor = new Editor(world, immediateEngine);
+			const collaborator = createSession(world.doc, 'collaborator');
+			setWorldStyle(collaborator, COLOR_STYLE.id);
+			expect(editor.colorShown).toBe(true);
+			expect(editor.canUndo).toBe(false);
+			collaborator.undo.destroy();
+		});
+	});
+
 	it('lets a stroke start wherever the ground under the pointer is in the world', async () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		const { minY } = editor.bounds;

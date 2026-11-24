@@ -141,6 +141,7 @@ function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: numbe
 		exaggeration: liftPerM * terrain.shading,
 		shadow: terrain.shadow,
 		highlight: terrain.highlight,
+		wet: terrain.wet,
 		tint: terrain.tint,
 		canopy: {
 			color: terrain.canopy.color,
@@ -287,7 +288,7 @@ export function deriveMap(
 			caches.heights,
 		),
 	);
-	const courses = timed('watercourses', () =>
+	const { courses, moisture } = timed('watercourses', () =>
 		watercourses(
 			{
 				ground,
@@ -350,6 +351,7 @@ export function deriveMap(
 			extent: view.extent,
 			terrain: look,
 			...(heights.sea ? { sea: heights.sea } : {}),
+			...(moisture ? { moisture } : {}),
 			items: surface,
 		},
 		stats: {

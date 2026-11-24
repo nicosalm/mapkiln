@@ -20,6 +20,8 @@ export interface Quarantined {
 
 export interface WorldRead {
 	layers: WorldLayers;
+	/** The style the world asks to be drawn in: a reference, which may name one this app lacks. */
+	style: string;
 	/** What the world has tuned for itself: setting id to value. */
 	settings: Record<string, number>;
 	quarantined: Quarantined[];
@@ -84,7 +86,8 @@ function readSettings(doc: Y.Doc, quarantined: Quarantined[]): Record<string, nu
 }
 
 export function readWorld(doc: Y.Doc): WorldRead {
-	const { quantum } = readMeta(doc).surface;
+	const meta = readMeta(doc);
+	const { quantum } = meta.surface;
 	const quarantined: Quarantined[] = [];
 	const surface: SurfaceOp[] = readLayer(doc, 'surface', quantum, quarantined).map((op) => ({
 		...op,
@@ -97,6 +100,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		}));
 	return {
 		layers: { surface, relief: area('relief'), cover: area('cover') },
+		style: meta.defaultStyle,
 		settings: readSettings(doc, quarantined),
 		quarantined,
 	};

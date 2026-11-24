@@ -172,6 +172,8 @@ WorldMeta {
 ```
 The world **name is not here**. It lives in Postgres (or in the guest world list in IndexedDB).
 
+`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A reference this app does not know is kept and drawn in the default style, so a world styled by a newer app still opens. The editor's Color switch writes `builtin:atlas` or `builtin:ink` (PLAN D62).
+
 ### 4.2 PaintLayer: every area concept
 
 ```ts
@@ -478,6 +480,7 @@ TerrainGenerator {            // how intent becomes ground and sea floor (PLAN D
 
 WatercourseGenerator {        // how rivers come to be (PLAN D63); distances on paper, heights in meters
   windFromDeg; raininess; rainShadow; evaporation;        // the weather: where rain falls
+  parchedRain; soakingRain; moistureBlendMm;              // rain as how wet the land reads, for biome tone (PLAN D62)
   flowOfRain; highlandFlow; sourceFlow;                   // rain becomes flow; a river shows where enough has gathered
   widthOfRootFlow; widestMm; widthVariation; widthWavelengthMm;
   spotsTried; jitter; tiltMPerMm; lieM; lieWavelengthMm;  // the nodes flow runs between, and the lie of the land it follows
@@ -492,13 +495,14 @@ WatercourseGenerator {        // how rivers come to be (PLAN D63); distances on 
 }
 
 StylePack {                   // HOW it looks; every size in paper mm / pt
-  id; name;                   // 'ink', 'parchment', 'topographic'
+  id; name;                   // 'ink', 'atlas' (Ink's surface in color); later 'parchment', 'topographic'
   palette;                    // per scheme (light, dark): a color for every role the look names
   terrain: {                  // the look of the surface (PLAN D56 to D60); tones are a palette role and an opacity
     liftMmPerKm;              // the tilt; 0 = plan view
     light;                    // the one light: the bearing it comes from, and how high it stands
     shading;                  // how strongly slopes catch the light
     shadow; highlight;        // slopes turned from and to the light
+    wet;                      // biome tone: a tone that deepens with how wet the land is, thinning with height (PLAN D62)
     tint;                     // a tone that deepens with height
     edge;                     // the dark edge under a silhouette, and how far it runs
     canopy;                   // tree cover: a tone, the grain's size on paper, how strongly mounds catch the light
@@ -641,7 +645,7 @@ The order is explicit, so nothing depends on itself:
 
 1. **Surface**: fold the surface layer → land/water regions → landmass / sea / lake classification → the natural coastline.
 2. **Base heightfield h0** (PLAN D55, D60): land rises from the coast, with a short bank at the shore → each tile also carries the **signed distance to the shore**, measured from the coastline itself near it → the **sea floor**, a coarse depth field over the whole region, deepening away from land → the relief layer becomes a smooth **elevation intent** (each class a level; a step for each level, ramped inward from the wandered edge of everything painted at least that high, so higher classes rise out of lower ones) → **peaks** from the hierarchical scatter (stable IDs, peak patches applied) as faceted cones, each sized by how wide the relief is around it (a coarse field over the whole region, so every tile agrees), the ground taking the tallest → rolling ground blended into peaks by intent squared → a range's outer belt as foothills (peaks low and round until partway in) → classes that let the ground down sink a shallow basin, level with any water beside it (PLAN D64) → ridge features and elevation ops add to the same recipe. Computed in tiles, each fingerprinted by what it reads.
-3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes.
+3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes. The same rain gives the land's **moisture** (PLAN D62): at every node, how wet the ground reads from parched to soaked, evened out so wet land and dry meet without an edge.
 4. **Carved heightfield h1**: h0 with every course's valley, banks and gorge carved in, per tile (a tile no course comes near is the same object as before), so contours always bend upstream where rivers cross them. Each tile also lists the **stretches of course near it**: water is drawn from those, since a river is finer than the heightfield's cells.
 5. **Routes**: routing profile on h1, avoiding water → bridges at watercourse crossings.
 6. **Political**: fold the political layers → build the **shared-boundary graph** (each border edge stored once, shared by its two sides) → snap edges within tolerance onto watercourses and ridges (both neighbors move together) → clip children to parents.
@@ -649,14 +653,14 @@ The order is explicit, so nothing depends on itself:
 8. **Settlements**: cell blobs or dots by design scale, at their resolved anchors.
 9. **Projection** (PLAN D57, §2.4): the view's style sets the tilt. The surface is lifted where it is drawn; lines people add are lifted with it. Identity when the style has no tilt.
 10. **Labels**: local, deterministic placement per view, on the page (after projection).
-11. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it, with provenance) plus the **sea floor** (one coarse depth field): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The engine worker sends the page only the tiles that changed since the last scene.
+11. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it, with provenance) plus two coarse fields over the whole map on one grid, the **sea floor** (depth) and the land's **moisture** (wetness): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The scene also carries its **look** (tilt, light and tones, from the style and the world's settings); colors are not in it: tones name palette roles, which the page resolves in the style the scene was derived in and the scheme in use, so a theme or style change uploads nothing. The engine worker sends the page only the tiles and fields that changed since the last scene.
 
 **Cross-cutting rules**
 
 - **Provenance** (D26): every derived item records its sources (paint op IDs via Clipper2 Z, feature IDs, entity IDs). This powers hover, selection, patches, the outline panel and "why is this here?" explanations.
 - **Intent beats physics:** rivers follow the land people shape: paint high ground across one and it finds another way on the next derive. Step 4 carves the ground to every course, a gorge where it must cross high ground, so water never runs uphill.
 - **Tiles, kept by what they read:** the coast field, heights, carving, cover and the surface are worked out per world-anchored tile with overlap padding, and a tile is kept while a fingerprint of everything it reads is unchanged. Painted masks, river courses and coarse region-wide fields are kept the same way, by their inputs. Paint folds are whole-layer, with checkpoints.
-- **What still follows the world's size:** on every change to the coast the land is rasterized and the sea floor rebuilt over the whole region, the coast's rings are put together and smoothed whole, and area layers are clipped to the whole coastline; on every change to the ground rain, drainage and flow run over the whole region. Measured in PROGRESS, next steps in DEFERRED.
+- **What still follows the world's size:** on every change to the coast the land is rasterized and the sea floor rebuilt over the whole region, the coast's rings are put together and smoothed whole, and area layers are clipped to the whole coastline; on every change to the ground rain, moisture, drainage and flow run over the whole region. Measured in PROGRESS, next steps in DEFERRED.
 
 Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 

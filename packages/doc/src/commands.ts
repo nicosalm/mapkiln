@@ -11,8 +11,9 @@ import {
 	type PaintOpRecord,
 	SettingIdSchema,
 	SettingValueSchema,
+	StyleRefSchema,
 } from './schema';
-import { layerOps, ROOT, readMeta, settingsMap } from './world';
+import { layerOps, META_KEYS, metaMap, ROOT, readMeta, settingsMap } from './world';
 
 const MIN_RING_COORDINATES = 6;
 /** Room for the longest class ids packs use, with margin. */
@@ -36,6 +37,8 @@ export function createSession(doc: Y.Doc, userId: string): Session {
 			doc.getMap(ROOT.features),
 			doc.getMap(ROOT.entities),
 			settingsMap(doc),
+			// Only what a session's own commands write here is undone: the style, never the schema.
+			metaMap(doc),
 		],
 		{ trackedOrigins: new Set([origin]), captureTimeout: 0 },
 	);
@@ -124,4 +127,15 @@ export function setWorldSetting(session: Session, { id, value }: WorldSettingCha
 		if (value === null) settings.delete(id);
 		else settings.set(id, value);
 	}, session.origin);
+}
+
+/**
+ * Sets the style the world is drawn in (DATA_MODEL §4.1), as one undo step. Whether the
+ * reference names a style this app has is decided where styles are resolved.
+ */
+export function setWorldStyle(session: Session, style: string): void {
+	if (!StyleRefSchema.safeParse(style).success) throw new InvalidCommandError('Unknown style');
+	const meta = metaMap(session.doc);
+	if (meta.get(META_KEYS.defaultStyle) === style) return;
+	session.doc.transact(() => meta.set(META_KEYS.defaultStyle, style), session.origin);
 }

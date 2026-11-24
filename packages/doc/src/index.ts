@@ -5,6 +5,7 @@ export {
 	paintStroke,
 	type Session,
 	setWorldSetting,
+	setWorldStyle,
 	type WorldSettingChange,
 } from './commands';
 export { migrate, NewerSchemaError } from './migrate';

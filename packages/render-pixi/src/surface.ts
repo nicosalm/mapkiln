@@ -4,10 +4,12 @@
 // the open sea, one quad toned by the same depths. The arithmetic mirrors `surfaceTonesAt` in
 // @map/scene, which export and tests run on the CPU.
 import {
+	type CoarseGrid,
 	type ColorRole,
 	EDGE,
 	GRAIN,
 	MOUTH,
+	type MoistureField,
 	RIVERS,
 	type SeaField,
 	SURFACE_MARGIN,
@@ -116,6 +118,7 @@ uniform float uTintFullM;
 uniform float uGrainCells;
 uniform float uCanopyRelief;
 uniform vec3 uPaper;
+uniform vec4 uWet;
 uniform vec4 uTint;
 uniform vec4 uFlat;
 uniform vec4 uCanopy;
@@ -132,6 +135,8 @@ uniform float uCoastWidthCells;
 uniform float uCoastLitShare;
 uniform sampler2D uSea;
 uniform vec4 uSeaFrame;
+uniform sampler2D uMoisture;
+uniform vec4 uMoistureFrame;
 uniform sampler2D uRivers;
 uniform float uHasRivers;
 uniform float uFolds;
@@ -158,6 +163,13 @@ float smooth01(float value) {
 vec2 joined(float a, float b, float round) {
 	float near = round > 0.0 ? max(0.0, 1.0 - abs(a - b) / round) : 0.0;
 	return vec2(max(a, b) + near * near * round / 4.0, a >= b ? 1.0 - 0.5 * near : 0.5 * near);
+}
+
+// A coarse field over the whole map (the sea floor, the land's wetness) at a point given in
+// the ground's cells.
+float coarse(sampler2D field, vec4 frame, vec2 cell) {
+	vec2 at = cell / frame.zw - frame.xy;
+	return textureLod(field, at / vec2(textureSize(field, 0)), 0.0).r;
 }
 
 // The dark line a bank lays on its water, this many cells out from it. shaded is 1 where the
@@ -251,14 +263,13 @@ void main() {
 		if (body.y >= 1.0) across = halfWidth + axis;
 	}
 
-	// Only a pixel with water in it reads the sea floor, at this point of the world: uSeaFrame
-	// holds the sea grid's origin in its own cells, then how many of the ground's cells one of
-	// them spans. Past a branch a texture has no screen-space rates to choose a level by, so
+	// Only a pixel with water in it reads the sea floor, at this point of the world: a frame
+	// holds its coarse grid's origin in its own cells, then how many of the ground's cells one
+	// of them spans. Past a branch a texture has no screen-space rates to choose a level by, so
 	// the level is named.
 	vec3 water = vec3(0.0);
 	if (wet > 0.0) {
-		vec2 seaCell = (uTileCell + place) / uSeaFrame.zw - uSeaFrame.xy;
-		float depthM = textureLod(uSea, seaCell / vec2(textureSize(uSea, 0)), 0.0).r;
+		float depthM = coarse(uSea, uSeaFrame, uTileCell + place);
 		water = waterColor(depthM, offshore, across, toLand);
 		if (wet >= 1.0) {
 			finalColor = vec4(water, 1.0);
@@ -328,7 +339,10 @@ void main() {
 	float shadow = clamp((uLight.z - lit) / uLight.z, 0.0, 1.0);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
 	float tint = smooth01(ground.r / uTintFullM);
-	vec3 color = mix(uPaper, uTint.rgb, uTint.a * tint);
+	// High ground holds less: the wet tone thins as the height's tone deepens.
+	float wetness = coarse(uMoisture, uMoistureFrame, uTileCell + place);
+	vec3 color = mix(uPaper, uWet.rgb, uWet.a * wetness * (1.0 - tint));
+	color = mix(color, uTint.rgb, uTint.a * tint);
 	color = mix(color, uFlat.rgb, uFlat.a * ground.a);
 	color = mix(color, uCanopy.rgb, uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
@@ -400,25 +414,30 @@ function toHalf(value: number): number {
 }
 
 /**
- * Channels per cell in the sea texture: depth, and one unused. Two half-floats make four
- * bytes, so rows of any width meet the GPU's four-byte row alignment.
+ * Channels per cell in a coarse field's texture: its value, and one unused. Two half-floats
+ * make four bytes, so rows of any width meet the GPU's four-byte row alignment.
  */
-const SEA_CHANNELS = 2;
+const COARSE_CHANNELS = 2;
 
-/** The sea floor's depths as a texture; a single cell of no depth when there is none. */
-function seaTexture(sea: SeaField | undefined): BufferImageSource {
-	const depths = sea?.depths ?? new Float32Array(1);
-	const cells = new Uint16Array(depths.length * SEA_CHANNELS);
-	for (let k = 0; k < depths.length; k++) cells[k * SEA_CHANNELS] = toHalf(depths[k] ?? 0);
+/** A coarse field's values as a texture; a single cell of nothing when there is no field. */
+function coarseTexture(grid: CoarseGrid | undefined, values: Float32Array | undefined) {
+	const held = values ?? new Float32Array(1);
+	const cells = new Uint16Array(held.length * COARSE_CHANNELS);
+	for (let k = 0; k < held.length; k++) cells[k * COARSE_CHANNELS] = toHalf(held[k] ?? 0);
 	return new BufferImageSource({
 		resource: cells,
-		width: sea?.width ?? 1,
-		height: sea?.height ?? 1,
+		width: grid?.width ?? 1,
+		height: grid?.height ?? 1,
 		format: 'rg16float',
 		alphaMode: 'no-premultiply-alpha',
 		scaleMode: 'linear',
 		addressMode: 'clamp-to-edge',
 	});
+}
+
+/** Where a coarse grid lies, for the shader: its origin in its own cells, then a cell's size in the ground's. */
+function coarseFrame(grid: CoarseGrid, cellM: number): [number, number, number, number] {
+	return [grid.originI, grid.originJ, grid.cellM / cellM, grid.cellM / cellM];
 }
 
 /** A tile's watercourses as a texture (see `RIVER_LIST_TEXELS`); a single empty texel when it has none. */
@@ -509,6 +528,7 @@ export class SurfaceRenderer {
 		uGrainCells: { value: 1, type: 'f32' },
 		uCanopyRelief: { value: 0, type: 'f32' },
 		uPaper: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWet: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uTint: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uCanopy: { value: new Float32Array(4), type: 'vec4<f32>' },
@@ -535,10 +555,15 @@ export class SurfaceRenderer {
 		indexBuffer: new Uint16Array([0, 1, 2, 0, 2, 3]),
 	});
 	/** The sea floor's depths as a texture, shared by the sea's quad and every tile. */
-	private seaSource = seaTexture(undefined);
+	private seaSource = coarseTexture(undefined, undefined);
 	private seaKey: string | undefined;
-	private readonly seaFrame = new UniformGroup({
+	/** The land's wetness as a texture, shared by every tile. */
+	private moistureSource = coarseTexture(undefined, undefined);
+	private moistureKey: string | undefined;
+	/** Where the coarse fields lie over the ground. */
+	private readonly frames = new UniformGroup({
 		uSeaFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+		uMoistureFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 	});
 	/** The open sea under the tiles; absent while the scene has no sea floor. */
 	private seaMesh: Mesh<Geometry, Shader> | undefined;
@@ -575,6 +600,7 @@ export class SurfaceRenderer {
 		uniforms.uWaterDeep.set(rgb(palette[look.water.deep]));
 		const tone = (target: Float32Array, { color, opacity }: Tone) =>
 			target.set([...rgb(palette[color]), opacity]);
+		tone(uniforms.uWet, look.wet);
 		tone(uniforms.uTint, look.tint);
 		tone(uniforms.uFlat, look.flat);
 		tone(uniforms.uCanopy, look.canopy);
@@ -603,7 +629,7 @@ export class SurfaceRenderer {
 		if (sea?.key !== this.seaKey || (sea === undefined) !== (this.seaMesh === undefined)) {
 			this.seaKey = sea?.key;
 			const previous = this.seaSource;
-			this.seaSource = seaTexture(sea);
+			this.seaSource = coarseTexture(sea, sea?.depths);
 			for (const { mesh } of this.tiles) {
 				if (mesh.shader) mesh.shader.resources.uSea = this.seaSource;
 			}
@@ -620,15 +646,27 @@ export class SurfaceRenderer {
 			previous.destroy();
 		}
 		if (sea) {
-			this.seaFrame.uniforms.uSeaFrame.set([
-				sea.originI,
-				sea.originJ,
-				sea.cellM / cellM,
-				sea.cellM / cellM,
-			]);
-			this.seaFrame.update();
+			this.frames.uniforms.uSeaFrame.set(coarseFrame(sea, cellM));
+			this.frames.update();
 		}
 		return this.seaMesh;
+	}
+
+	/** How wet the land is, which every tile's ground is toned by. `cellM` is the size of a cell of the ground. */
+	setMoisture(moisture: MoistureField | undefined, cellM: number): void {
+		if (moisture?.key !== this.moistureKey) {
+			this.moistureKey = moisture?.key;
+			const previous = this.moistureSource;
+			this.moistureSource = coarseTexture(moisture, moisture?.wetness);
+			for (const { mesh } of this.tiles) {
+				if (mesh.shader) mesh.shader.resources.uMoisture = this.moistureSource;
+			}
+			previous.destroy();
+		}
+		if (moisture) {
+			this.frames.uniforms.uMoistureFrame.set(coarseFrame(moisture, cellM));
+			this.frames.update();
+		}
 	}
 
 	/** Sets how wide a cell is on screen, in device pixels: tiles are drawn as finely as that calls for. */
@@ -718,9 +756,10 @@ export class SurfaceRenderer {
 			resources: {
 				uGround: source,
 				uSea: this.seaSource,
+				uMoisture: this.moistureSource,
 				uRivers: rivers ?? this.noRivers,
 				tones: this.tones,
-				sea: this.seaFrame,
+				frames: this.frames,
 				tile: own,
 			},
 		});
@@ -760,6 +799,7 @@ export class SurfaceRenderer {
 		this.seaMesh?.destroy();
 		this.seaQuad.destroy(true);
 		this.seaSource.destroy();
+		this.moistureSource.destroy();
 		this.noRivers.destroy();
 		this.program.destroy();
 		this.seaProgram.destroy();

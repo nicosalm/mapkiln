@@ -2,7 +2,7 @@
 // costs time in proportion to its size. Most of its tiles are the same as last time, so the
 // worker names those instead of sending them again, and the page puts back the ones it holds.
 import type { Derived } from '@map/engine';
-import type { Scene, SeaField, SurfaceItem } from '@map/scene';
+import type { CoarseGrid, MoistureField, Scene, SeaField, SurfaceItem } from '@map/scene';
 
 /** Something the page already holds, named by what it is instead of sent again. */
 interface Held {
@@ -16,15 +16,17 @@ interface HeldItem extends Held {
 }
 
 const SEA_ID = 'sea';
+const MOISTURE_ID = 'moisture';
 
 export interface DerivedDelta extends Omit<Derived, 'scene'> {
-	scene: Omit<Scene, 'items' | 'sea'> & {
+	scene: Omit<Scene, 'items' | 'sea' | 'moisture'> & {
 		items: (SurfaceItem | HeldItem)[];
 		sea?: SeaField | Held;
+		moisture?: MoistureField | Held;
 	};
 }
 
-function isHeld(value: SurfaceItem | SeaField | Held): value is Held {
+function isHeld(value: SurfaceItem | CoarseGrid | Held): value is Held {
 	return 'held' in value;
 }
 
@@ -42,7 +44,10 @@ export class SceneSender {
 			keys.set(id, key);
 			return this.#keys.get(id) === key;
 		};
-		const { items, sea, ...rest } = scene;
+		/** A field over the whole map, or its name where the page holds it. */
+		const field = <Field extends CoarseGrid>(id: string, sent: Field): Field | Held =>
+			held(id, sent.key) ? { held: true, id } : sent;
+		const { items, sea, moisture, ...rest } = scene;
 		const delta: DerivedDelta = {
 			...derived,
 			scene: {
@@ -50,7 +55,8 @@ export class SceneSender {
 				items: items.map((item) =>
 					held(item.id, item.key) ? { held: true, id: item.id, provenance: item.provenance } : item,
 				),
-				...(sea ? { sea: held(SEA_ID, sea.key) ? { held: true, id: SEA_ID } : sea } : {}),
+				...(sea ? { sea: field(SEA_ID, sea) } : {}),
+				...(moisture ? { moisture: field(MOISTURE_ID, moisture) } : {}),
 			},
 		};
 		this.#keys = keys;
@@ -62,6 +68,7 @@ export class SceneSender {
 export class SceneReceiver {
 	#items = new Map<string, SurfaceItem>();
 	#sea: SeaField | undefined;
+	#moisture: MoistureField | undefined;
 
 	restore(delta: DerivedDelta): Derived {
 		const items = delta.scene.items.map((item) => {
@@ -74,11 +81,24 @@ export class SceneReceiver {
 				provenance.every((id, index) => id === held.provenance[index]);
 			return same ? held : { ...held, provenance };
 		});
-		const { sea: sent, ...rest } = delta.scene;
-		const sea = sent && isHeld(sent) ? this.#sea : sent;
-		if (sent && !sea) throw new Error('The engine named a sea the page does not hold');
+		/** A field as sent, or the one the page holds where the worker only named it. */
+		const field = <Field extends CoarseGrid>(
+			sent: Field | Held | undefined,
+			held: Field | undefined,
+		): Field | undefined => {
+			if (!sent || !isHeld(sent)) return sent;
+			if (!held) throw new Error(`The engine named a field the page does not hold: ${sent.id}`);
+			return held;
+		};
+		const { sea: sentSea, moisture: sentMoisture, ...rest } = delta.scene;
+		const sea = field(sentSea, this.#sea);
+		const moisture = field(sentMoisture, this.#moisture);
 		this.#items = new Map(items.map((item) => [item.id, item]));
 		this.#sea = sea;
-		return { ...delta, scene: { ...rest, items, ...(sea ? { sea } : {}) } };
+		this.#moisture = moisture;
+		return {
+			...delta,
+			scene: { ...rest, items, ...(sea ? { sea } : {}), ...(moisture ? { moisture } : {}) },
+		};
 	}
 }

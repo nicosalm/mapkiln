@@ -1,4 +1,4 @@
-import { fantasyPack, inkStyle, terrainGenerator } from '@map/packs';
+import { atlasStyle, fantasyPack, inkStyle, terrainGenerator } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
 import { createCaches, type DeriveInput, deriveMap } from './derive';
@@ -107,5 +107,36 @@ describe('deriveMap with relief and cover', () => {
 		const unknown = { ...world, cover: [areaOp(-600_000, 0, STROKE_RADIUS_M, 'lava-field')] };
 		const items = deriveMap(input(unknown)).scene.items;
 		expect(items.some((item) => item.canopy)).toBe(false);
+	});
+
+	it('says how wet the land is wherever there is land, and nothing where there is none', () => {
+		expect(scene.moisture?.wetness.some((wet) => wet > 0)).toBe(true);
+		expect(scene.moisture).toMatchObject({
+			cellM: scene.sea?.cellM,
+			width: scene.sea?.width,
+			height: scene.sea?.height,
+		});
+		expect(deriveMap(input({})).scene.moisture).toBeUndefined();
+	});
+
+	it('changes how wet the land is with the weather, and leaves the ground as it was', () => {
+		const caches = createCaches();
+		const before = deriveMap(input(world), caches).scene;
+		const windy = deriveMap(
+			{ ...input(world), settings: { 'weather.rainShadow': 2 } },
+			caches,
+		).scene;
+		expect(windy.moisture?.key).not.toBe(before.moisture?.key);
+		expect(windy.sea).toBe(before.sea);
+	});
+
+	it('draws another style from the very same tiles: only the look changes', () => {
+		const caches = createCaches();
+		const ink = deriveMap(input(world), caches).scene;
+		const atlas = deriveMap({ ...input(world), style: atlasStyle }, caches).scene;
+		expect(atlas.items).toEqual(ink.items);
+		expect(atlas.items.every((item, index) => item === ink.items[index])).toBe(true);
+		expect(atlas.moisture).toBe(ink.moisture);
+		expect(atlas.terrain).not.toEqual(ink.terrain);
 	});
 });

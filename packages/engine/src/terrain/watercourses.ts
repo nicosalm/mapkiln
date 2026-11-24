@@ -6,12 +6,13 @@
 // All of it runs on the sea floor's coarse grid over the whole region, one node to a cell. It
 // is recomputed whole when the ground or the weather changes.
 import type { WatercourseGenerator } from '@map/packs';
-import { MOUTH, SURFACE_TILE_CELLS } from '@map/scene';
+import { MOUTH, type MoistureField, SURFACE_TILE_CELLS } from '@map/scene';
 import { cosSin, Fingerprint, hash2, hashString, noise3, toUnit } from '@map/shared';
 import { distance, type WorldFrame } from '../geometry';
 import { depthInside } from '../grid';
 import { clamp01, smoothstep } from '../math';
 import { groundReader, type Heights, type HeightTile, tileKey } from './heightfield';
+import { moistureField } from './moisture';
 
 const T = SURFACE_TILE_CELLS;
 const HALF = 0.5;
@@ -84,6 +85,13 @@ export interface Watercourse {
 	drops: Float64Array;
 }
 
+/** What the weather makes of the ground: the watercourses its rain feeds, and how wet it leaves the land. */
+export interface Watershed {
+	courses: Watercourse[];
+	/** Absent while there is no land. */
+	moisture?: MoistureField;
+}
+
 export interface WatercourseInput {
 	/** The ground before any watercourse is carved, with the sea floor it stands in. */
 	ground: Heights;
@@ -111,9 +119,9 @@ interface NodeBlock {
 	lie: Float64Array;
 }
 
-/** Watercourses as last inferred, kept while the ground and the weather are the same. */
+/** The watershed as last inferred, kept while the ground and the weather are the same. */
 export class WatercourseCache {
-	last?: { ground: Heights; key: string; courses: Watercourse[] };
+	last?: { ground: Heights; key: string; watershed: Watershed };
 	/** What `blocks` and `courses` were made with: they are dropped when it changes. */
 	madeWith = '';
 	blocks = new WeakMap<HeightTile, NodeBlock>();
@@ -540,14 +548,14 @@ function easedNodes(
 	return { x, y };
 }
 
-export function watercourses(input: WatercourseInput, cache: WatercourseCache): Watercourse[] {
+export function watercourses(input: WatercourseInput, cache: WatercourseCache): Watershed {
 	const { ground, generator, metersPerMm } = input;
 	if (!ground.sea) {
 		cache.last = undefined;
-		return [];
+		return { courses: [] };
 	}
 	const key = inputsKey(input);
-	if (cache.last?.ground === ground && cache.last.key === key) return cache.last.courses;
+	if (cache.last?.ground === ground && cache.last.key === key) return cache.last.watershed;
 
 	// Nodes and courses are kept by what each reads of the ground; all of them go when how
 	// they are made changes.
@@ -560,13 +568,8 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 	const nodes = nodesOf(input, cache.blocks);
 	const drains = drainage(nodes);
 	const { down } = drains;
-	const valleys = valleysOf(
-		nodes,
-		rainfall(nodes, generator),
-		drains,
-		generator,
-		ground.sea.cellM / metersPerMm,
-	);
+	const rain = rainfall(nodes, generator);
+	const valleys = valleysOf(nodes, rain, drains, generator, ground.sea.cellM / metersPerMm);
 	const { flow, within, trunk } = valleys;
 	const eased = easedNodes(nodes, down, drains.reached, valleys);
 	const { groundM } = nodes;
@@ -822,6 +825,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 		courses.push(course);
 	}
 	cache.courses = kept;
-	cache.last = { ground, key, courses };
-	return courses;
+	const watershed = { courses, moisture: moistureField(ground.sea, rain, generator, metersPerMm) };
+	cache.last = { ground, key, watershed };
+	return watershed;
 }

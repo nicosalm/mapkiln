@@ -135,6 +135,8 @@ export function moundKept(mound: Mound, density: number): boolean {
 export interface SurfaceTones {
 	shadow: number;
 	highlight: number;
+	/** How wet the ground reads: its wetness, less what its height takes from it. */
+	wet: number;
 	tint: number;
 	canopy: number;
 	flat: number;
@@ -150,6 +152,7 @@ export interface SurfaceTones {
 const BARE: Omit<SurfaceTones, 'land' | 'depth' | 'coast'> = {
 	shadow: 0,
 	highlight: 0,
+	wet: 0,
 	tint: 0,
 	canopy: 0,
 	flat: 0,
@@ -341,10 +344,12 @@ export function surfaceTonesAt(
 	const { light } = look;
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
+	const tint = smooth(source.heightAt(x, y) / look.tint.fullM);
 	return {
 		shadow: clamp01((light.z - lit) / light.z),
 		highlight: clamp01((lit - light.z) / (1 - light.z)),
-		tint: smooth(source.heightAt(x, y) / look.tint.fullM),
+		wet: source.wetnessAt(x, y) * (1 - tint),
+		tint,
 		canopy,
 		flat: source.flatAt(x, y),
 		edge,
@@ -376,6 +381,7 @@ export function surfaceRaster(
 	const coast = palette[look.coast.color];
 	// Ground tones first, then the light and shadow that fall on all of them.
 	const tones = [
+		{ rgb: palette[look.wet.color], opacity: look.wet.opacity, key: 'wet' },
 		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
 		{ rgb: palette[look.flat.color], opacity: look.flat.opacity, key: 'flat' },
 		{ rgb: palette[look.canopy.color], opacity: look.canopy.opacity, key: 'canopy' },

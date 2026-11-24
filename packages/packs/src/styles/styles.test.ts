@@ -1,0 +1,147 @@
+import type { ColorRole, ColorScheme } from '@map/scene';
+import { describe, expect, it } from 'vitest';
+import { fantasyPack } from '../content/fantasy';
+import { COLOR_STYLE, DEFAULT_STYLE, STYLE_PACKS } from '../registry';
+import type { StylePack } from './types';
+
+const SCHEMES: readonly ColorScheme[] = ['light', 'dark'];
+const HEX_COLOR = /^#[0-9a-f]{6}$/;
+const CHANNELS = [1, 3, 5] as const;
+/** Two tones this far apart, across their red, green and blue of 255, read as different things. */
+const TELLS_APART = 30;
+/** How strongly each of red, green and blue counts toward how light a color looks. */
+const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
+
+type Rgb = [number, number, number];
+
+function rgb(hex: string): Rgb {
+	return CHANNELS.map((at) => Number.parseInt(hex.slice(at, at + 2), 16)) as Rgb;
+}
+
+function mix(from: Rgb, to: Rgb, amount: number): Rgb {
+	return from.map((channel, k) => channel + ((to[k] ?? 0) - channel) * amount) as Rgb;
+}
+
+function apart(a: Rgb, b: Rgb): number {
+	return Math.sqrt(a.reduce((sum, channel, k) => sum + (channel - (b[k] ?? 0)) ** 2, 0));
+}
+
+function lightness(color: Rgb): number {
+	return color.reduce((sum, channel, k) => sum + channel * (LIGHTNESS_SHARES[k] ?? 0), 0);
+}
+
+/** The ground as a style shows it on level lowland: dry, and soaked. */
+function ground({ palette, terrain }: StylePack, scheme: ColorScheme): { dry: Rgb; wet: Rgb } {
+	const dry = rgb(palette[scheme].paper);
+	return { dry, wet: mix(dry, rgb(palette[scheme][terrain.wet.color]), terrain.wet.opacity) };
+}
+
+describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
+	'the %s style',
+	(_, style) => {
+		const { palette, terrain } = style;
+		const tones = [
+			terrain.shadow,
+			terrain.highlight,
+			terrain.wet,
+			terrain.tint,
+			terrain.canopy,
+			terrain.flat,
+			terrain.edge,
+			terrain.coast,
+		];
+		const named: ColorRole[] = [
+			'paper',
+			terrain.water.shallow,
+			terrain.water.deep,
+			...tones.map((tone) => tone.color),
+		];
+
+		it.each(SCHEMES)('gives every color it draws with in the %s scheme', (scheme) => {
+			for (const role of named) expect(palette[scheme][role], role).toMatch(HEX_COLOR);
+		});
+
+		it('names the same roles in both schemes', () => {
+			expect(Object.keys(palette.dark).sort()).toEqual(Object.keys(palette.light).sort());
+		});
+
+		it('keeps every tone between nothing and full strength', () => {
+			for (const { opacity } of tones) {
+				expect(opacity).toBeGreaterThanOrEqual(0);
+				expect(opacity).toBeLessThanOrEqual(1);
+			}
+		});
+
+		it.each(SCHEMES)('tells land from water in the %s scheme, wet land or dry', (scheme) => {
+			const { dry, wet } = ground(style, scheme);
+			for (const role of [terrain.water.shallow, terrain.water.deep]) {
+				const water = rgb(palette[scheme][role]);
+				expect(apart(dry, water), `dry land and ${role}`).toBeGreaterThanOrEqual(TELLS_APART);
+				expect(apart(wet, water), `wet land and ${role}`).toBeGreaterThanOrEqual(TELLS_APART);
+			}
+		});
+
+		it.each(SCHEMES)('deepens water away from the shore in the %s scheme', (scheme) => {
+			const shallow = rgb(palette[scheme][terrain.water.shallow]);
+			const deep = rgb(palette[scheme][terrain.water.deep]);
+			expect(lightness(deep)).toBeLessThan(lightness(shallow));
+		});
+
+		it.each(SCHEMES)('lights slopes above their shade in the %s scheme', (scheme) => {
+			const lit = rgb(palette[scheme][terrain.highlight.color]);
+			const shaded = rgb(palette[scheme][terrain.shadow.color]);
+			const { dry, wet } = ground(style, scheme);
+			for (const land of [dry, wet]) {
+				expect(lightness(lit)).toBeGreaterThan(lightness(land));
+				expect(lightness(shaded)).toBeLessThan(lightness(land));
+			}
+		});
+
+		it('is darker in the dark scheme: ground and water both', () => {
+			const light = ground(style, 'light');
+			const dark = ground(style, 'dark');
+			expect(lightness(dark.dry)).toBeLessThan(lightness(light.dry));
+			expect(lightness(dark.wet)).toBeLessThan(lightness(light.wet));
+			for (const role of [terrain.water.shallow, terrain.water.deep]) {
+				expect(lightness(rgb(palette.dark[role]))).toBeLessThan(
+					lightness(rgb(palette.light[role])),
+				);
+			}
+		});
+
+		it('styles every class the content pack offers', () => {
+			for (const cls of fantasyPack.cover) expect(style.cover[cls.id]).toBeDefined();
+		});
+	},
+);
+
+describe('the styles together', () => {
+	it('have ids and names of their own', () => {
+		expect(new Set(STYLE_PACKS.map((style) => style.id)).size).toBe(STYLE_PACKS.length);
+		expect(new Set(STYLE_PACKS.map((style) => style.name)).size).toBe(STYLE_PACKS.length);
+	});
+
+	it('shape the surface alike with color on or off, so switching changes tones only', () => {
+		const shape = ({ terrain }: StylePack) => ({
+			liftMmPerKm: terrain.liftMmPerKm,
+			light: terrain.light,
+			shading: terrain.shading,
+			grainMm: terrain.canopy.grainMm,
+			coverEdgeMm: terrain.coverEdgeMm,
+			coverWanderMm: terrain.coverWanderMm,
+			coverWanderWavelengthMm: terrain.coverWanderWavelengthMm,
+			coverSteepest: terrain.coverSteepest,
+		});
+		expect(shape(COLOR_STYLE)).toEqual(shape(DEFAULT_STYLE));
+		expect(COLOR_STYLE.cover).toEqual(DEFAULT_STYLE.cover);
+	});
+
+	it('tone wet land far more strongly in color than without', () => {
+		const told = (style: StylePack) => {
+			const { dry, wet } = ground(style, 'light');
+			return apart(dry, wet);
+		};
+		expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 4);
+		expect(told(DEFAULT_STYLE)).toBeGreaterThan(0);
+	});
+});

@@ -144,6 +144,7 @@ export class MapRenderer {
 		const containers: Container[] = [];
 		if (first) {
 			this.surface.setLook(scene.terrain, first.cellM, palette);
+			this.surface.setMoisture(scene.moisture, first.cellM);
 			const sea = this.surface.setSea(scene.sea, first.cellM);
 			if (sea && scene.sea) {
 				const { cellM, originI, originJ, width, height } = scene.sea;
