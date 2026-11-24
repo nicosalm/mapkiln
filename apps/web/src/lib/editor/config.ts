@@ -63,5 +63,9 @@ export const SNAPSHOT_SAVE_DELAY_MS = 2_000;
 export const GRID_FADE_START_PX = 10;
 export const GRID_FULL_PX = 40;
 export const GRID_LINE_WIDTH_PX = 1;
-/** Faint, so the grid stays behind the map. */
-export const GRID_LINE_ALPHA = 0.3;
+/**
+ * Faint, so the grid stays behind the map. The lines are in the theme's strongest tone (dark
+ * on a light theme, light on a dark one), which holds against any map color: a middling gray
+ * vanished on colored land and on the sea's bands.
+ */
+export const GRID_LINE_ALPHA = 0.2;

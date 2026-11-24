@@ -28,6 +28,11 @@ export interface TerrainStyle {
 	light: { fromDeg: number; rise: number };
 	/** How strongly slopes catch the light, relative to how steep the tilt draws them. */
 	shading: number;
+	/**
+	 * How hard the shading is: 0 shades a slope in proportion to how far it turns from the
+	 * light, 1 deepens the half-shades so faces read as planes. Soft shading reads as molded.
+	 */
+	hardness: number;
 	/** The wash on slopes turned from the light. */
 	shadow: Tone;
 	/** The wash on slopes turned to the light. */
@@ -42,9 +47,10 @@ export interface TerrainStyle {
 	tint: Tone & { fullM: number };
 	/**
 	 * Tree cover in the surface: mounds `grainMm` apart, toned and lit (`relief` is how strongly
-	 * a mound catches the light).
+	 * a mound catches the light). Its color runs from `dry` on parched land to `color` on
+	 * soaked: forest follows the rain.
 	 */
-	canopy: Tone & { grainMm: number; relief: number };
+	canopy: Tone & { dry: ColorRole; grainMm: number; relief: number };
 	/** Low ground (lowland) in the surface: a plain tone. */
 	flat: Tone;
 	/** Cover fades in over this distance from the edge of what was painted. */
@@ -65,8 +71,19 @@ export interface TerrainStyle {
 	 * makes peaks read as sharp. It runs this far down the page from the silhouette.
 	 */
 	edge: Tone & { widthMm: number };
-	/** Water: `shallow` where it has no depth, deepening to `deep` at this depth and below. */
-	water: { shallow: ColorRole; deep: ColorRole; deepAtM: number };
+	/**
+	 * Water: `shallow` where it has no depth, deepening to `deep` at this depth and below, in
+	 * `bands` even steps with crisp edges (0 deepens it evenly). The bands' edges wander by up
+	 * to `wander` of a band, in swings `wanderMm` long, so they follow no ruled line.
+	 */
+	water: {
+		shallow: ColorRole;
+		deep: ColorRole;
+		deepAtM: number;
+		bands: number;
+		wander: number;
+		wanderMm: number;
+	};
 	/**
 	 * The dark line on the water along a bank, where land meets it: what draws the coast. Full
 	 * where the bank faces away from the light, reaching this far out; where the bank faces the
@@ -74,4 +91,10 @@ export interface TerrainStyle {
 	 * lay theirs, so a stream narrower than the line is drawn as a line.
 	 */
 	coast: Tone & { widthMm: number; litShare: number };
+	/**
+	 * The print's grain, on land and water alike: every tone is up to `strength` lighter or
+	 * darker from speck to speck, the coarsest specks `sizeMm` across with finer ones inside
+	 * them. It is what keeps a smooth surface from reading as plastic.
+	 */
+	grain: { strength: number; sizeMm: number };
 }

@@ -481,6 +481,7 @@ TerrainGenerator {            // how intent becomes ground and sea floor (PLAN D
 WatercourseGenerator {        // how rivers come to be (PLAN D63); distances on paper, heights in meters
   windFromDeg; raininess; rainShadow; evaporation;        // the weather: where rain falls
   parchedRain; soakingRain; moistureBlendMm;              // rain as how wet the land reads, for biome tone (PLAN D62)
+  moisturePatchiness; moisturePatchMm;                    // patches of wetter and drier ground, by the world's seed (PLAN D65)
   flowOfRain; highlandFlow; sourceFlow;                   // rain becomes flow; a river shows where enough has gathered
   widthOfRootFlow; widestMm; widthVariation; widthWavelengthMm;
   spotsTried; jitter; tiltMPerMm; lieM; lieWavelengthMm;  // the nodes flow runs between, and the lie of the land it follows
@@ -501,15 +502,17 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     liftMmPerKm;              // the tilt; 0 = plan view
     light;                    // the one light: the bearing it comes from, and how high it stands
     shading;                  // how strongly slopes catch the light
+    hardness;                 // 0 shades in proportion, 1 deepens the half-shades so faces read as planes (PLAN D65)
     shadow; highlight;        // slopes turned from and to the light
     wet;                      // biome tone: a tone that deepens with how wet the land is, thinning with height (PLAN D62)
     tint;                     // a tone that deepens with height
     edge;                     // the dark edge under a silhouette, and how far it runs
-    canopy;                   // tree cover: a tone, the grain's size on paper, how strongly mounds catch the light
+    canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light
     flat;                     // low ground (lowland): a tone
     coverEdgeMm; coverWanderMm; coverWanderWavelengthMm; coverSteepest;
-    water;                    // shallow and deep roles, and the depth at which water shows fully deep
+    water;                    // shallow and deep roles, the depth at which water shows fully deep, and its bands: how many, and how far and how long their edges wander
     coast;                    // the dark line where the bank meets the water: tone, reach, share kept on lit shores
+    grain;                    // the print's grain on land and water: its strength, and the size of its coarsest specks (PLAN D65)
   };
   cover: Record<ClassId, CoverTreatment>;  // per cover class: { density }, how closely its trees stand in the surface's grain
   // as they arrive: line weights, fonts, labelRules, decorationDefaults
@@ -645,7 +648,7 @@ The order is explicit, so nothing depends on itself:
 
 1. **Surface**: fold the surface layer → land/water regions → landmass / sea / lake classification → the natural coastline.
 2. **Base heightfield h0** (PLAN D55, D60): land rises from the coast, with a short bank at the shore → each tile also carries the **signed distance to the shore**, measured from the coastline itself near it → the **sea floor**, a coarse depth field over the whole region, deepening away from land → the relief layer becomes a smooth **elevation intent** (each class a level; a step for each level, ramped inward from the wandered edge of everything painted at least that high, so higher classes rise out of lower ones) → **peaks** from the hierarchical scatter (stable IDs, peak patches applied) as faceted cones, each sized by how wide the relief is around it (a coarse field over the whole region, so every tile agrees), the ground taking the tallest → rolling ground blended into peaks by intent squared → a range's outer belt as foothills (peaks low and round until partway in) → classes that let the ground down sink a shallow basin, level with any water beside it (PLAN D64) → ridge features and elevation ops add to the same recipe. Computed in tiles, each fingerprinted by what it reads.
-3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes. The same rain gives the land's **moisture** (PLAN D62): at every node, how wet the ground reads from parched to soaked, evened out so wet land and dry meet without an edge.
+3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes. The same rain gives the land's **moisture** (PLAN D62): at every node, how wet the ground reads from parched to soaked, evened out so wet land and dry meet without an edge, then made patchy (wet country up to a quarter wetter or drier in patches that belong to the place and the world's seed; dry country stays evenly dry).
 4. **Carved heightfield h1**: h0 with every course's valley, banks and gorge carved in, per tile (a tile no course comes near is the same object as before), so contours always bend upstream where rivers cross them. Each tile also lists the **stretches of course near it**: water is drawn from those, since a river is finer than the heightfield's cells.
 5. **Routes**: routing profile on h1, avoiding water → bridges at watercourse crossings.
 6. **Political**: fold the political layers → build the **shared-boundary graph** (each border edge stored once, shared by its two sides) → snap edges within tolerance onto watercourses and ridges (both neighbors move together) → clip children to parents.

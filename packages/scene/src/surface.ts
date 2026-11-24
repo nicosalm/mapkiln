@@ -2,6 +2,7 @@
 // backend runs the same arithmetic in a shader; export and tests run it here.
 import { type HeightSource, seenGroundY } from './ground';
 import type { Bounds, ColorRole, TerrainLook } from './index';
+import { layeredNoise, layerSlope, NOISE } from './noise';
 
 export type Rgb = readonly [number, number, number];
 
@@ -135,6 +136,8 @@ export function moundKept(mound: Mound, density: number): boolean {
 export interface SurfaceTones {
 	shadow: number;
 	highlight: number;
+	/** How wet the ground is: what tree cover is colored by. */
+	wetness: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
 	tint: number;
@@ -147,11 +150,14 @@ export interface SurfaceTones {
 	depth: number;
 	/** The dark line on the water along the shore. */
 	coast: number;
+	/** The print's grain: the share by which this point is lighter (or, below zero, darker). */
+	grain: number;
 }
 
-const BARE: Omit<SurfaceTones, 'land' | 'depth' | 'coast'> = {
+const BARE: Omit<SurfaceTones, 'land' | 'depth' | 'coast' | 'grain'> = {
 	shadow: 0,
 	highlight: 0,
+	wetness: 0,
 	wet: 0,
 	tint: 0,
 	canopy: 0,
@@ -260,6 +266,66 @@ function bankLine(look: TerrainLook, offshoreM: number, shaded: number): number 
 	return share * (1 - smooth(offshoreM / (look.coast.widthM * share)));
 }
 
+/** Noise from the surface's lattice at a world point, in layers that start `sizeM` across. */
+function textureAt(
+	x: number,
+	y: number,
+	sizeM: number,
+	pixelM: number,
+	apart: number,
+	layers: number,
+): number {
+	return layeredNoise(x / sizeM + apart, y / sizeM + apart, pixelM / sizeM, layers);
+}
+
+/**
+ * How water deepens in bands. The screen's shader is written from this same table.
+ */
+export const BANDS = {
+	/**
+	 * The wander never carries a band's edge this many bands from where the depth alone puts
+	 * it: water this far past the last band is fully deep without asking how it wanders.
+	 */
+	wanderWithin: 2,
+} as const;
+
+/** How many bands deep the sea floor puts the water at a point, with no wander. */
+function bandsDeep(source: HeightSource, { water }: TerrainLook, x: number, y: number): number {
+	return (source.depthAt(x, y) / water.deepAtM) * water.bands;
+}
+
+/**
+ * How deep the water is shown at a point, from 0 to 1. In bands, each is a level tone, and the
+ * step to the next is drawn over about one pixel, however the map is magnified: as wide as
+ * the bands change across a pixel, by the depth read at the next pixel each way and by how
+ * fast the wander typically moves.
+ */
+function depthTone(
+	source: HeightSource,
+	look: TerrainLook,
+	x: number,
+	y: number,
+	pixelM: number,
+): number {
+	const { bands, wander, wanderM } = look.water;
+	if (bands <= 0) return smooth(source.depthAt(x, y) / look.water.deepAtM);
+	const deep = bandsDeep(source, look, x, y);
+	// Past the last band, and where there is no sea floor to read, the water is fully deep.
+	if (!(deep < bands + BANDS.wanderWithin)) return 1;
+	const wandering = wander > 0;
+	const here =
+		deep +
+		(wandering ? wander * textureAt(x, y, wanderM, pixelM, NOISE.waterAt, NOISE.patchLayers) : 0);
+	if (here >= bands + 1) return 1;
+	const across =
+		Math.abs(bandsDeep(source, look, x + pixelM, y) - deep) +
+		Math.abs(bandsDeep(source, look, x, y + pixelM) - deep) +
+		(wandering ? (wander * layerSlope(pixelM / wanderM, NOISE.patchLayers) * pixelM) / wanderM : 0);
+	const level = Math.floor(here);
+	const step = across > 0 ? clamp01((here - level - 1) / across + 1) : 0;
+	return clamp01((level + step) / bands);
+}
+
 /** The water's tones at a point: its depth, and the dark line along its bank. */
 function waterTones(
 	source: HeightSource,
@@ -267,8 +333,9 @@ function waterTones(
 	x: number,
 	y: number,
 	water: WaterAt,
+	pixelM: number,
 ): Pick<SurfaceTones, 'depth' | 'coast'> {
-	const depth = smooth(source.depthAt(x, y) / look.water.deepAtM);
+	const depth = depthTone(source, look, x, y, pixelM);
 	if (Math.min(water.offshoreM, water.acrossM) >= look.coast.widthM) return { depth, coast: 0 };
 	const { light } = look;
 	const length = Math.sqrt(
@@ -297,8 +364,14 @@ export function surfaceTonesAt(
 	const cell = source.cellM;
 	const wet = waterAt(source, look, x, y, pixelM);
 	const land = 1 - wet.share;
-	const water = wet.share > 0 ? waterTones(source, look, x, y, wet) : { depth: 0, coast: 0 };
-	if (land <= 0) return { ...BARE, land, ...water };
+	const water =
+		wet.share > 0 ? waterTones(source, look, x, y, wet, pixelM) : { depth: 0, coast: 0 };
+	const grain =
+		look.grain.strength > 0
+			? look.grain.strength *
+				textureAt(x, y, look.grain.sizeM, pixelM, NOISE.grainAt, NOISE.grainLayers)
+			: 0;
+	if (land <= 0) return { ...BARE, land, ...water, grain };
 	const run = 2 * cell;
 	let east =
 		((source.heightAt(x + cell, y) - source.heightAt(x - cell, y)) / run) * look.exaggeration;
@@ -345,16 +418,20 @@ export function surfaceTonesAt(
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
 	const tint = smooth(source.heightAt(x, y) / look.tint.fullM);
+	const wetness = source.wetnessAt(x, y);
+	const shade = clamp01((light.z - lit) / light.z);
 	return {
-		shadow: clamp01((light.z - lit) / light.z),
+		shadow: shade + look.hardness * shade * (1 - shade),
 		highlight: clamp01((lit - light.z) / (1 - light.z)),
-		wet: source.wetnessAt(x, y) * (1 - tint),
+		wetness,
+		wet: wetness * (1 - tint),
 		tint,
 		canopy,
 		flat: source.flatAt(x, y),
 		edge,
 		land,
 		...water,
+		grain,
 	};
 }
 
@@ -379,12 +456,16 @@ export function surfaceRaster(
 	const shallow = palette[look.water.shallow];
 	const deep = palette[look.water.deep];
 	const coast = palette[look.coast.color];
+	const canopyWet = palette[look.canopy.color];
+	const canopyDry = palette[look.canopy.dry];
+	/** The canopy's color where the land is this wet. */
+	const canopy: [number, number, number] = [0, 0, 0];
 	// Ground tones first, then the light and shadow that fall on all of them.
 	const tones = [
 		{ rgb: palette[look.wet.color], opacity: look.wet.opacity, key: 'wet' },
 		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
 		{ rgb: palette[look.flat.color], opacity: look.flat.opacity, key: 'flat' },
-		{ rgb: palette[look.canopy.color], opacity: look.canopy.opacity, key: 'canopy' },
+		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
 		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
 		{ rgb: palette[look.edge.color], opacity: look.edge.opacity, key: 'edge' },
@@ -399,6 +480,9 @@ export function surfaceRaster(
 			const at = surfaceTonesAt(source, look, x, y, pixelW);
 			let [r, g, b] = paper;
 			if (at.land > 0) {
+				for (let channel = 0; channel < canopy.length; channel++) {
+					canopy[channel] = mix(canopyDry[channel] ?? 0, canopyWet[channel] ?? 0, at.wetness);
+				}
 				for (const tone of tones) {
 					const amount = tone.opacity * at[tone.key];
 					r = mix(r, tone.rgb[0], amount);
@@ -414,9 +498,10 @@ export function surfaceRaster(
 				b = mix(b, mix(mix(shallow[2], deep[2], at.depth), coast[2], shadow), wet);
 			}
 			const k = (row * width + column) * CHANNELS;
-			pixels[k] = Math.round(r);
-			pixels[k + 1] = Math.round(g);
-			pixels[k + 2] = Math.round(b);
+			const speck = 1 + at.grain;
+			pixels[k] = Math.round(Math.min(BYTE_MAX, r * speck));
+			pixels[k + 1] = Math.round(Math.min(BYTE_MAX, g * speck));
+			pixels[k + 2] = Math.round(Math.min(BYTE_MAX, b * speck));
 			pixels[k + 3] = BYTE_MAX;
 		}
 	}

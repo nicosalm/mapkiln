@@ -18,7 +18,12 @@
 
 	let { editor, spaceHeld }: { editor: Editor; spaceHeld: boolean } = $props();
 
-	const TRAIL_ALPHA = 0.1;
+	/**
+	 * The brush's trail is a veil in the theme's strongest tone (dark on a light theme, light on
+	 * a dark one): it shows on paper, on colored land and on the sea's bands alike, where a
+	 * tint of one hue vanished on ground of its own color.
+	 */
+	const TRAIL_ALPHA = 0.28;
 	const CURSOR_WIDTH_PX = 1.25;
 	const MEASURE_WIDTH_PX = 1.5;
 	const MEASURE_TICK_PX = 10;
@@ -245,7 +250,7 @@
 			},
 			{
 				cursorColor: toHex(tokens.fg),
-				trailColor: toHex(tokens.selection),
+				trailColor: toHex(tokens.fg),
 				trailAlpha: TRAIL_ALPHA,
 				cursorWidthPx: CURSOR_WIDTH_PX,
 				measureColor: toHex(tokens.fg),

@@ -38,6 +38,18 @@ const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
 const SILHOUETTE_DARKER_BY = 40;
 /** Wet ground is at least this far from dry in some channel, of 255. */
 const WET_DIFFERS_BY = 60;
+/** A texture that is really there moves some pixel at least this far, of 255. */
+const TEXTURE_DIFFERS_BY = 20;
+/**
+ * A step between two bands of water is one pixel of blend, which the shader may place a
+ * fraction of a pixel off: this share of the water's pixels may differ for it, and no more.
+ */
+const BAND_EDGE_SHARE = 0.03;
+const BANDS = 4;
+/** Water this many cells out from the shore lies beyond the dark line along it. */
+const OPEN_WATER_CELLS = 3;
+/** In bands, at least this share of open water is on a band's own tone: the rest is the steps between. */
+const LEVEL_SHARE_IN_BANDS = 0.9;
 const INLAND_LIMIT_CELLS = 4;
 const OFFSHORE_CELLS = 12;
 const SEA_DEEP_M = 3_000;
@@ -81,6 +93,7 @@ const hex: Record<string, string> = {
 	'relief-light': '#ffffff',
 	'relief-tint': '#8f8b84',
 	'cover-canopy': '#7f837d',
+	'cover-canopy-dry': '#b0a060',
 	'relief-low': '#b9c1c6',
 	'relief-edge': '#1b1c1e',
 };
@@ -99,15 +112,30 @@ function look(liftPerM: number): TerrainLook {
 		liftPerM,
 		light: { x: -1 / LIGHT_LENGTH, y: 0.3 / LIGHT_LENGTH, z: 1.1 / LIGHT_LENGTH },
 		exaggeration: 12,
+		hardness: 0,
 		shadow: { color: 'relief-shadow', opacity: 0.55 },
 		highlight: { color: 'relief-light', opacity: 0.7 },
 		wet: { color: 'land-wet', opacity: 0.8 },
 		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
-		canopy: { color: 'cover-canopy', opacity: 0.4, grainM: CELL_M * 2.1, relief: 0.5 },
+		canopy: {
+			color: 'cover-canopy',
+			dry: 'cover-canopy-dry',
+			opacity: 0.4,
+			grainM: CELL_M * 2.1,
+			relief: 0.5,
+		},
 		flat: { color: 'relief-low', opacity: 0.5 },
 		edge: { color: 'relief-edge', opacity: 0.6, widthM: CELL_M * 0.6 },
-		water: { shallow: 'water-shallow', deep: 'water-deep', deepAtM: SEA_DEEP_M },
+		water: {
+			shallow: 'water-shallow',
+			deep: 'water-deep',
+			deepAtM: SEA_DEEP_M,
+			bands: 0,
+			wander: 0,
+			wanderM: TILE_M,
+		},
 		coast: { color: 'coast', opacity: 0.75, widthM: CELL_M * 2.5, litShare: 0.35 },
+		grain: { strength: 0, sizeM: TILE_M },
 	};
 }
 
@@ -322,6 +350,74 @@ function onRiverBank(row: number, column: number): boolean {
 	);
 }
 
+/** The share of the tile's interior pixels where some channel differs by more than `tolerance`. */
+function mismatchShare(
+	actual: Uint8Array,
+	expected: Uint8Array,
+	tolerance: number,
+	only: (row: number, column: number) => boolean = () => true,
+): number {
+	let compared = 0;
+	let off = 0;
+	for (let row = EDGE_PX; row < SIZE - EDGE_PX; row++) {
+		for (let column = EDGE_PX; column < SIZE - EDGE_PX; column++) {
+			if (!only(row, column)) continue;
+			compared += 1;
+			const k = (row * SIZE + column) * CHANNELS;
+			for (let channel = 0; channel < CHANNELS; channel++) {
+				if (Math.abs((actual[k + channel] ?? 0) - (expected[k + channel] ?? 0)) > tolerance) {
+					off += 1;
+					break;
+				}
+			}
+		}
+	}
+	return off / compared;
+}
+
+/**
+ * The share of the picked pixels whose red is that of one of the water's bands: shallow, deep,
+ * or one of the even steps between.
+ */
+function shareOnBands(pixels: Uint8Array, only: (row: number, column: number) => boolean): number {
+	const [shallow = 0] = colors['water-shallow'];
+	const [deep = 0] = colors['water-deep'];
+	const levels = Array.from({ length: BANDS + 1 }, (_, band) =>
+		Math.round(shallow + ((deep - shallow) * band) / BANDS),
+	);
+	let picked = 0;
+	let level = 0;
+	for (let row = EDGE_PX; row < SIZE - EDGE_PX; row++) {
+		for (let column = EDGE_PX; column < SIZE - EDGE_PX; column++) {
+			if (!only(row, column)) continue;
+			picked += 1;
+			const red = pixels[(row * SIZE + column) * CHANNELS] ?? 0;
+			if (levels.some((tone) => Math.abs(tone - red) <= 1)) level += 1;
+		}
+	}
+	return level / picked;
+}
+
+/** The open sea alone, as the renderer's quad under the tiles draws it. */
+async function drawnSea(terrain: TerrainLook): Promise<Uint8Array> {
+	const app = new Application();
+	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
+	const surface = new SurfaceRenderer();
+	surface.setLook(terrain, CELL_M, palette);
+	const quad = surface.setSea(sea, CELL_M);
+	if (!quad) throw new Error('a sea floor draws a quad');
+	surface.setCellPixels(PIXELS_PER_CELL);
+	const cellPx = (sea.cellM / CELL_M) * PIXELS_PER_CELL;
+	quad.position.set(sea.originI * cellPx, sea.originJ * cellPx);
+	quad.scale.set(sea.width * cellPx, sea.height * cellPx);
+	app.stage.addChild(quad);
+	app.render();
+	const pixels = readPixels(app);
+	surface.destroy();
+	app.destroy(true);
+	return pixels;
+}
+
 /**
  * The largest difference in any channel over the tile's interior, and how varied it is. A
  * lone tile ends in a cliff no real terrain has; rows the lift carries across it are left out.
@@ -444,6 +540,80 @@ describe('the surface shader', () => {
 		expect(compare(actual, expected, 0, onRiverBank).worst).toBeLessThanOrEqual(
 			SHORE_BLEND_TOLERANCE,
 		);
+	});
+
+	it('lays the print’s grain where the reference does', async () => {
+		const plain = look(0);
+		const textured: TerrainLook = { ...plain, grain: { strength: 0.25, sizeM: CELL_M * 3 } };
+		const expected = reference(textured, 'bare', rain);
+		// The texture is really there: the ground differs from the same ground without it...
+		expect(compare(expected, reference(plain, 'bare', rain), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		// ...and the shader lays every speck where the reference does.
+		const actual = await drawn(textured, 'bare', rain);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('lays the same grain on water and on the trees', async () => {
+		const textured: TerrainLook = { ...look(0), grain: { strength: 0.25, sizeM: CELL_M * 3 } };
+		for (const kind of ['covered', 'island'] as const) {
+			const actual = await drawn(textured, kind, rain);
+			const expected = reference(textured, kind, rain);
+			const offShore = (row: number, column: number) => !onIslandShore(row, column);
+			const compared = kind === 'island' ? offShore : undefined;
+			expect(compare(actual, expected, 0, compared).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		}
+	});
+
+	it('shades as hard as the reference does', async () => {
+		const soft = look(0);
+		const hard: TerrainLook = { ...soft, hardness: 1 };
+		const expected = reference(hard);
+		expect(compare(expected, reference(soft), 0).worst).toBeGreaterThan(TEXTURE_DIFFERS_BY);
+		expect(compare(await drawn(hard), expected, 0).worst).toBeLessThanOrEqual(TOLERANCE);
+	});
+
+	it('deepens water in bands with wandering edges, as the reference does', async () => {
+		const smooth = look(0);
+		const banded: TerrainLook = {
+			...smooth,
+			water: { ...smooth.water, bands: BANDS, wander: 0.3, wanderM: CELL_M * 10 },
+		};
+		const expected = reference(banded, 'island');
+		// Bands are level tones: clear of the shore's line nearly all the water is on one of
+		// them, where water deepening evenly mostly falls between.
+		const openWater = (row: number, column: number) =>
+			islandInland(
+				((column + 0.5) / PIXELS_PER_CELL) * CELL_M,
+				((row + 0.5) / PIXELS_PER_CELL) * CELL_M,
+			) < -OPEN_WATER_CELLS;
+		expect(shareOnBands(expected, openWater)).toBeGreaterThan(LEVEL_SHARE_IN_BANDS);
+		expect(shareOnBands(reference(smooth, 'island'), openWater)).toBeLessThan(
+			LEVEL_SHARE_IN_BANDS / 2,
+		);
+		const actual = await drawn(banded, 'island');
+		const offShore = (row: number, column: number) => !onIslandShore(row, column);
+		expect(mismatchShare(actual, expected, TOLERANCE * 2, offShore)).toBeLessThanOrEqual(
+			BAND_EDGE_SHARE,
+		);
+	});
+
+	it('draws the open sea under the tiles in the same bands and grain as the tiles’ own water', async () => {
+		const plain = look(0);
+		const banded: TerrainLook = {
+			...plain,
+			water: { ...plain.water, bands: BANDS, wander: 0.3, wanderM: CELL_M * 10 },
+			grain: { strength: 0.25, sizeM: CELL_M * 3 },
+		};
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+		const open = (terrain: TerrainLook) =>
+			surfaceRaster(groundSource([], sea), terrain, colors, bounds, SIZE, SIZE);
+		expect(mismatchShare(await drawnSea(banded), open(banded), TOLERANCE * 2)).toBeLessThanOrEqual(
+			BAND_EDGE_SHARE,
+		);
+		// With neither, it deepens evenly, as before.
+		expect(compare(await drawnSea(plain), open(plain), 0).worst).toBeLessThanOrEqual(TOLERANCE);
 	});
 
 	it('lifts the ground up the page as the reference does', async () => {

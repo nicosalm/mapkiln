@@ -4,12 +4,17 @@
 // the open sea, one quad toned by the same depths. The arithmetic mirrors `surfaceTonesAt` in
 // @map/scene, which export and tests run on the CPU.
 import {
+	BANDS,
 	type CoarseGrid,
 	type ColorRole,
 	EDGE,
 	GRAIN,
+	layerSlope,
+	layerWeights,
 	MOUTH,
 	type MoistureField,
+	NOISE,
+	noiseLattice,
 	RIVERS,
 	type SeaField,
 	SURFACE_MARGIN,
@@ -106,6 +111,97 @@ void main() {
 	vSample = vec2(sampleIndex) + 0.5;
 }`;
 
+/** A layer of the surface's texture: the lattice at `point`, this many times finer, from -1 to 1. */
+function layerRead(point: string, layer: number): string {
+	const scale = NOISE.finer ** layer;
+	const apart = layer * NOISE.layerApart;
+	return `(2.0 * latticeAt(${point} * ${float(scale)} + ${float(apart)}) - 1.0)`;
+}
+
+/**
+ * Layered noise at `point`, each layer weighed by a component of `weights`: a layer of no
+ * weight is not read. The weights are the same for every pixel of a frame, so the branches
+ * are too.
+ */
+function layersRead(point: string, weights: string, layers: number): string {
+	return ['x', 'y', 'z', 'w']
+		.slice(0, layers)
+		.map(
+			(part, layer) =>
+				`(${weights}.${part} > 0.0 ? ${weights}.${part} * ${layerRead(point, layer)} : 0.0)`,
+		)
+		.join(' + ');
+}
+
+/**
+ * What the tiles' shader and the open sea's share: the surface's texture, read from the
+ * lattice in layers, and the water's tone by depth. It follows `noise.ts` and `depthTone` in
+ * @map/scene line for line, with their constants.
+ */
+const TEXTURE = `
+uniform sampler2D uNoise;
+uniform sampler2D uSea;
+uniform vec4 uSeaFrame;
+uniform vec3 uWaterShallow;
+uniform vec3 uWaterDeep;
+uniform float uDeepAtM;
+uniform float uBands;
+uniform float uWanderCells;
+uniform vec2 uWanderLayers;
+uniform float uWanderRate;
+uniform float uGrainCells;
+uniform vec3 uGrainLayers;
+
+float smooth01(float value) {
+	float t = clamp(value, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+
+// A coarse field over the whole map (the sea floor, the land's wetness) at a point given in
+// the ground's cells.
+float coarse(sampler2D field, vec4 frame, vec2 cell) {
+	vec2 at = cell / frame.zw - frame.xy;
+	return textureLod(field, at / vec2(textureSize(field, 0)), 0.0).r;
+}
+
+// The lattice between its points: the texture's own filtering does the blend, by a weight
+// that is level at each point.
+float latticeAt(vec2 point) {
+	vec2 whole = floor(point);
+	vec2 part = point - whole;
+	vec2 eased = part * part * (3.0 - 2.0 * part);
+	return textureLod(uNoise, (whole + eased + 0.5) / ${float(NOISE.period)}, 0.0).r;
+}
+
+// How many bands deep the sea floor puts the water at a point, with no wander.
+float bandsDeep(vec2 cell) {
+	return coarse(uSea, uSeaFrame, cell) / uDeepAtM * uBands;
+}
+
+// How deep the water is shown at a point given in the ground's cells, 0 to 1: in bands, each a
+// level tone, the step to the next drawn over about one pixel.
+float depthTone(vec2 cell, float pixelCells) {
+	if (uBands <= 0.0) return smooth01(coarse(uSea, uSeaFrame, cell) / uDeepAtM);
+	float deep = bandsDeep(cell);
+	if (!(deep < uBands + ${float(BANDS.wanderWithin)})) return 1.0;
+	vec2 wanderPoint = cell / uWanderCells + ${float(NOISE.waterAt)};
+	float here = deep + ${layersRead('wanderPoint', 'uWanderLayers', NOISE.patchLayers)};
+	if (here >= uBands + 1.0) return 1.0;
+	float across = abs(bandsDeep(cell + vec2(pixelCells, 0.0)) - deep)
+		+ abs(bandsDeep(cell + vec2(0.0, pixelCells)) - deep)
+		+ uWanderRate;
+	float level = floor(here);
+	float rise = across > 0.0 ? clamp((here - level - 1.0) / across + 1.0, 0.0, 1.0) : 0.0;
+	return clamp((level + rise) / uBands, 0.0, 1.0);
+}
+
+// The print's grain at a point: what every tone there is multiplied by.
+float speckAt(vec2 cell) {
+	vec2 grainPoint = cell / uGrainCells + ${float(NOISE.grainAt)};
+	return 1.0 + ${layersRead('grainPoint', 'uGrainLayers', NOISE.grainLayers)};
+}
+`;
+
 // The canopy's grain follows `surfaceTonesAt` in @map/scene line for line, with its constants.
 const FRAGMENT = `#version 300 es
 precision highp float;
@@ -115,33 +211,30 @@ uniform vec2 uTileCell;
 uniform vec3 uLight;
 uniform float uSlope;
 uniform float uTintFullM;
-uniform float uGrainCells;
+uniform float uMoundCells;
 uniform float uCanopyRelief;
 uniform vec3 uPaper;
 uniform vec4 uWet;
 uniform vec4 uTint;
 uniform vec4 uFlat;
 uniform vec4 uCanopy;
+uniform vec3 uCanopyDry;
 uniform vec4 uShadow;
 uniform vec4 uHighlight;
 uniform vec4 uEdge;
-uniform vec3 uWaterShallow;
-uniform vec3 uWaterDeep;
 uniform vec4 uCoast;
+uniform float uHardness;
 uniform float uLiftCells;
 uniform float uEdgeWidthCells;
-uniform float uDeepAtM;
 uniform float uCoastWidthCells;
 uniform float uCoastLitShare;
-uniform sampler2D uSea;
-uniform vec4 uSeaFrame;
 uniform sampler2D uMoisture;
 uniform vec4 uMoistureFrame;
 uniform sampler2D uRivers;
 uniform float uHasRivers;
 uniform float uFolds;
 out vec4 finalColor;
-
+${TEXTURE}
 float unit(ivec2 cell, uint salt) {
 	uint h = (uint(cell.x) * ${GRAIN.hashX}u) ^ (uint(cell.y) * ${GRAIN.hashY}u) ^ salt;
 	h ^= h >> 16;
@@ -152,24 +245,12 @@ float unit(ivec2 cell, uint salt) {
 	return float(h >> ${32 - GRAIN.unitBits}) / ${float(2 ** GRAIN.unitBits)};
 }
 
-float smooth01(float value) {
-	float t = clamp(value, 0.0, 1.0);
-	return t * t * (3.0 - 2.0 * t);
-}
-
 // How far inside the union of two shapes a point lies (x): the larger of its distances inside
 // each, rounded where they are within round of each other. And how much of that is the first
 // shape's doing (y).
 vec2 joined(float a, float b, float round) {
 	float near = round > 0.0 ? max(0.0, 1.0 - abs(a - b) / round) : 0.0;
 	return vec2(max(a, b) + near * near * round / 4.0, a >= b ? 1.0 - 0.5 * near : 0.5 * near);
-}
-
-// A coarse field over the whole map (the sea floor, the land's wetness) at a point given in
-// the ground's cells.
-float coarse(sampler2D field, vec4 frame, vec2 cell) {
-	vec2 at = cell / frame.zw - frame.xy;
-	return textureLod(field, at / vec2(textureSize(field, 0)), 0.0).r;
 }
 
 // The dark line a bank lays on its water, this many cells out from it. shaded is 1 where the
@@ -179,11 +260,11 @@ float bankLine(float offshore, float shaded) {
 	return share * (1.0 - smooth01(offshore / (uCoastWidthCells * share)));
 }
 
-// The water's color where it is this deep, this many cells out from its bank and (in a
-// watercourse) from the bank across it. toLand points to the nearer bank's land: that way lies
-// whatever casts a shadow.
-vec3 waterColor(float depthM, float offshore, float across, vec2 toLand) {
-	vec3 color = mix(uWaterShallow, uWaterDeep, smooth01(depthM / uDeepAtM));
+// The water's color where it is shown this deep (0 to 1), this many cells out from its bank
+// and (in a watercourse) from the bank across it. toLand points to the nearer bank's land:
+// that way lies whatever casts a shadow.
+vec3 waterColor(float depth, float offshore, float across, vec2 toLand) {
+	vec3 color = mix(uWaterShallow, uWaterDeep, depth);
 	if (min(offshore, across) >= uCoastWidthCells) return color;
 	float span = length(toLand) * length(uLight.xy);
 	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
@@ -199,7 +280,7 @@ void main() {
 	vec2 southward = texture(uGround, uv + vec2(0.0, texel.y)).rg - texture(uGround, uv - vec2(0.0, texel.y)).rg;
 	// Screen-space rates are taken here, before anything branches: past a branch they are undefined.
 	vec2 place = vSample - ${float(SURFACE_MARGIN)};
-	vec2 grain = (uTileCell + place) / uGrainCells;
+	vec2 grain = (uTileCell + place) / uMoundCells;
 	float grainPixels = max(fwidth(grain.x), fwidth(grain.y));
 	float pixelCells = fwidth(place.x);
 	// The shore is drawn where the distance crosses zero, softened over one pixel.
@@ -267,12 +348,13 @@ void main() {
 	// holds its coarse grid's origin in its own cells, then how many of the ground's cells one
 	// of them spans. Past a branch a texture has no screen-space rates to choose a level by, so
 	// the level is named.
+	vec2 cell = uTileCell + place;
+	float speck = speckAt(cell);
 	vec3 water = vec3(0.0);
 	if (wet > 0.0) {
-		float depthM = coarse(uSea, uSeaFrame, uTileCell + place);
-		water = waterColor(depthM, offshore, across, toLand);
+		water = waterColor(depthTone(cell, pixelCells), offshore, across, toLand);
 		if (wet >= 1.0) {
-			finalColor = vec4(water, 1.0);
+			finalColor = vec4(min(water * speck, 1.0), 1.0);
 			return;
 		}
 	}
@@ -305,7 +387,7 @@ void main() {
 		}
 		float cover = 0.0;
 		if (inside > 0.0) {
-			vec2 there = (at * uGrainCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
+			vec2 there = (at * uMoundCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
 			if (unit(best, ${GRAIN.saltKeep}u) < texture(uGround, there).b) {
 				float pillow = ${float(GRAIN.pillow)} * inside * (1.0 - inside);
 				float slope = (-2.0 * uCanopyRelief * detail * pillow) / (radius * radius);
@@ -336,19 +418,22 @@ void main() {
 	}
 
 	float lit = (uLight.z - east * uLight.x - south * uLight.y) / sqrt(east * east + south * south + 1.0);
-	float shadow = clamp((uLight.z - lit) / uLight.z, 0.0, 1.0);
+	float shade = clamp((uLight.z - lit) / uLight.z, 0.0, 1.0);
+	// Harder shading deepens the half-shades.
+	float shadow = shade + uHardness * shade * (1.0 - shade);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
 	float tint = smooth01(ground.r / uTintFullM);
+	float wetness = coarse(uMoisture, uMoistureFrame, cell);
 	// High ground holds less: the wet tone thins as the height's tone deepens.
-	float wetness = coarse(uMoisture, uMoistureFrame, uTileCell + place);
 	vec3 color = mix(uPaper, uWet.rgb, uWet.a * wetness * (1.0 - tint));
 	color = mix(color, uTint.rgb, uTint.a * tint);
 	color = mix(color, uFlat.rgb, uFlat.a * ground.a);
-	color = mix(color, uCanopy.rgb, uCanopy.a * canopy);
+	// Forest follows the rain: its color runs from dry to soaked with the land under it.
+	color = mix(color, mix(uCanopyDry, uCanopy.rgb, wetness), uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
-	finalColor = vec4(mix(color, water, wet), 1.0);
+	finalColor = vec4(min(mix(color, water, wet) * speck, 1.0), 1.0);
 }`;
 
 const SEA_VERTEX = `#version 300 es
@@ -368,15 +453,13 @@ void main() {
 const SEA_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
-uniform sampler2D uSea;
-uniform vec3 uWaterShallow;
-uniform vec3 uWaterDeep;
-uniform float uDeepAtM;
 out vec4 finalColor;
-
+${TEXTURE}
 void main() {
-	float t = clamp(texture(uSea, vUv).r / uDeepAtM, 0.0, 1.0);
-	finalColor = vec4(mix(uWaterShallow, uWaterDeep, t * t * (3.0 - 2.0 * t)), 1.0);
+	// The quad spans the sea floor's grid: where a point of it lies, in the ground's cells.
+	vec2 cell = (vUv * vec2(textureSize(uSea, 0)) + uSeaFrame.xy) * uSeaFrame.zw;
+	vec3 water = mix(uWaterShallow, uWaterDeep, depthTone(cell, fwidth(cell.x)));
+	finalColor = vec4(min(water * speckAt(cell), 1.0), 1.0);
 }`;
 
 /** IEEE 754 half-float bits of a number: what the ground texture stores. */
@@ -438,6 +521,19 @@ function coarseTexture(grid: CoarseGrid | undefined, values: Float32Array | unde
 /** Where a coarse grid lies, for the shader: its origin in its own cells, then a cell's size in the ground's. */
 function coarseFrame(grid: CoarseGrid, cellM: number): [number, number, number, number] {
 	return [grid.originI, grid.originJ, grid.cellM / cellM, grid.cellM / cellM];
+}
+
+/** The surface's noise lattice as a texture that repeats: one byte a point, blended between points. */
+function noiseTexture(): BufferImageSource {
+	return new BufferImageSource({
+		resource: noiseLattice(),
+		width: NOISE.period,
+		height: NOISE.period,
+		format: 'r8unorm',
+		alphaMode: 'no-premultiply-alpha',
+		scaleMode: 'linear',
+		addressMode: 'repeat',
+	});
 }
 
 /** A tile's watercourses as a texture (see `RIVER_LIST_TEXELS`); a single empty texel when it has none. */
@@ -520,18 +616,28 @@ export class SurfaceRenderer {
 	/** The width of a cell on screen, in device pixels. */
 	private cellPx = 0;
 	private detail: Detail = { key: '', withinM: 0, finest: 1 };
+	/** The look's texture: how strong and how large its grain and the wander of the water's bands are. */
+	private texture = { wander: 0, wanderCells: 1, grain: 0, grainCells: 1 };
 	private readonly tones = new UniformGroup({
 		uLiftCells: { value: 0, type: 'f32' },
 		uLight: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uSlope: { value: 0, type: 'f32' },
 		uTintFullM: { value: 1, type: 'f32' },
-		uGrainCells: { value: 1, type: 'f32' },
+		uMoundCells: { value: 1, type: 'f32' },
 		uCanopyRelief: { value: 0, type: 'f32' },
 		uPaper: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uWet: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uTint: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uCanopy: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uCanopyDry: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uHardness: { value: 0, type: 'f32' },
+		uBands: { value: 0, type: 'f32' },
+		uWanderCells: { value: 1, type: 'f32' },
+		uWanderLayers: { value: new Float32Array(2), type: 'vec2<f32>' },
+		uWanderRate: { value: 0, type: 'f32' },
+		uGrainCells: { value: 1, type: 'f32' },
+		uGrainLayers: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uEdge: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uWaterShallow: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uWaterDeep: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -569,6 +675,8 @@ export class SurfaceRenderer {
 	private seaMesh: Mesh<Geometry, Shader> | undefined;
 	/** What tiles without watercourses bind in place of theirs. */
 	private readonly noRivers = riverTexture(undefined);
+	/** The surface's texture: its grain, its patches and the wander of the water's bands. */
+	private readonly noise = noiseTexture();
 
 	constructor() {
 		const corners = new Float32Array(CORNERS * CORNERS * 2);
@@ -589,10 +697,22 @@ export class SurfaceRenderer {
 		uniforms.uLight.set([look.light.x, look.light.y, look.light.z]);
 		uniforms.uSlope = look.exaggeration / (2 * cellM);
 		uniforms.uTintFullM = look.tint.fullM;
-		uniforms.uGrainCells = look.canopy.grainM / cellM;
+		uniforms.uMoundCells = look.canopy.grainM / cellM;
 		uniforms.uCanopyRelief = look.canopy.relief;
 		uniforms.uEdgeWidthCells = look.edge.widthM / cellM;
 		uniforms.uDeepAtM = look.water.deepAtM;
+		uniforms.uBands = look.water.bands;
+		uniforms.uWanderCells = look.water.wanderM / cellM;
+		uniforms.uGrainCells = look.grain.sizeM / cellM;
+		uniforms.uHardness = look.hardness;
+		uniforms.uCanopyDry.set(rgb(palette[look.canopy.dry]));
+		this.texture = {
+			wander: look.water.wander,
+			wanderCells: look.water.wanderM / cellM,
+			grain: look.grain.strength,
+			grainCells: look.grain.sizeM / cellM,
+		};
+		this.setTexture();
 		uniforms.uCoastWidthCells = look.coast.widthM / cellM;
 		uniforms.uCoastLitShare = look.coast.litShare;
 		uniforms.uPaper.set(rgb(palette.paper));
@@ -639,7 +759,12 @@ export class SurfaceRenderer {
 						geometry: this.seaQuad,
 						shader: new Shader({
 							glProgram: this.seaProgram,
-							resources: { uSea: this.seaSource, tones: this.tones },
+							resources: {
+								uSea: this.seaSource,
+								uNoise: this.noise,
+								tones: this.tones,
+								frames: this.frames,
+							},
 						}),
 					})
 				: undefined;
@@ -673,6 +798,27 @@ export class SurfaceRenderer {
 	setCellPixels(cellPx: number): void {
 		this.cellPx = cellPx;
 		this.setDetail();
+		this.setTexture();
+	}
+
+	/**
+	 * How strongly each layer of the surface's texture shows at this magnification: the same for
+	 * every pixel, so it is worked out here, once, and not in the shader.
+	 */
+	private setTexture(): void {
+		if (this.cellPx <= 0) return;
+		const pixelCells = 1 / this.cellPx;
+		const { wander, wanderCells, grain, grainCells } = this.texture;
+		const { uniforms } = this.tones;
+		const wanderPixel = pixelCells / wanderCells;
+		uniforms.uWanderLayers.set(
+			layerWeights(wanderPixel, NOISE.patchLayers).map((weight) => weight * wander),
+		);
+		uniforms.uWanderRate = wander * layerSlope(wanderPixel, NOISE.patchLayers) * wanderPixel;
+		uniforms.uGrainLayers.set(
+			layerWeights(pixelCells / grainCells, NOISE.grainLayers).map((weight) => weight * grain),
+		);
+		this.tones.update();
 	}
 
 	/**
@@ -758,6 +904,7 @@ export class SurfaceRenderer {
 				uSea: this.seaSource,
 				uMoisture: this.moistureSource,
 				uRivers: rivers ?? this.noRivers,
+				uNoise: this.noise,
 				tones: this.tones,
 				frames: this.frames,
 				tile: own,
@@ -801,6 +948,7 @@ export class SurfaceRenderer {
 		this.seaSource.destroy();
 		this.moistureSource.destroy();
 		this.noRivers.destroy();
+		this.noise.destroy();
 		this.program.destroy();
 		this.seaProgram.destroy();
 	}

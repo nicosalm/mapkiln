@@ -25,6 +25,13 @@ export interface WatercourseGenerator {
 	soakingRain: number;
 	/** ...evened out over this distance, so wet land and dry meet without an edge. */
 	moistureBlendMm: number;
+	/**
+	 * No stretch of country is evenly wet: the land is up to this share wetter or drier than
+	 * its rain alone makes it, in patches this far across with smaller ones inside them. Dry
+	 * land, with little to vary, stays evenly dry.
+	 */
+	moisturePatchiness: number;
+	moisturePatchMm: number;
 	/** Rain becomes flow: each square millimeter of land adds its rainfall squared, times this. */
 	flowOfRain: number;
 	/**
@@ -131,6 +138,8 @@ export const watercourseGenerator: WatercourseGenerator = {
 	parchedRain: 0.35,
 	soakingRain: 1,
 	moistureBlendMm: 3,
+	moisturePatchiness: 0.25,
+	moisturePatchMm: 8,
 	flowOfRain: 0.2,
 	highlandFlow: 4,
 	sourceFlow: 12,

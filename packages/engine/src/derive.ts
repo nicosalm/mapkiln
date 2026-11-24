@@ -139,12 +139,14 @@ function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: numbe
 		light: lightFrom(terrain.light),
 		// Slopes are lit as steep as the tilt draws them, so shading reads alike at every scale.
 		exaggeration: liftPerM * terrain.shading,
+		hardness: terrain.hardness,
 		shadow: terrain.shadow,
 		highlight: terrain.highlight,
 		wet: terrain.wet,
 		tint: terrain.tint,
 		canopy: {
 			color: terrain.canopy.color,
+			dry: terrain.canopy.dry,
 			opacity: terrain.canopy.opacity,
 			grainM: terrain.canopy.grainMm * metersPerMm,
 			relief: terrain.canopy.relief,
@@ -155,7 +157,14 @@ function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: numbe
 			opacity: terrain.edge.opacity,
 			widthM: terrain.edge.widthMm * metersPerMm,
 		},
-		water: terrain.water,
+		water: {
+			shallow: terrain.water.shallow,
+			deep: terrain.water.deep,
+			deepAtM: terrain.water.deepAtM,
+			bands: terrain.water.bands,
+			wander: terrain.water.wander,
+			wanderM: terrain.water.wanderMm * metersPerMm,
+		},
 		coast: {
 			color: terrain.coast.color,
 			opacity: terrain.coast.opacity,
@@ -163,6 +172,7 @@ function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: numbe
 			widthM: Math.min(terrain.coast.widthMm, ground.offshoreMm) * metersPerMm,
 			litShare: terrain.coast.litShare,
 		},
+		grain: { strength: terrain.grain.strength, sizeM: terrain.grain.sizeMm * metersPerMm },
 	};
 }
 

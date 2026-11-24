@@ -53,7 +53,7 @@
 	--danger: var(--red-500);
 	--selection: var(--blue-500);
 	--snap-target: var(--teal-500);
-	--grid: var(--neutral-400);
+	--grid: var(--neutral-900);
 }
 
 .dark {
@@ -73,7 +73,7 @@
 	--danger: var(--red-400);
 	--selection: var(--blue-400);
 	--snap-target: var(--teal-400);
-	--grid: var(--neutral-600);
+	--grid: var(--neutral-50);
 	color-scheme: dark;
 }
 

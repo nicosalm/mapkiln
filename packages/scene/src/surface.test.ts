@@ -30,20 +30,37 @@ const look: TerrainLook = {
 	liftPerM: 12,
 	light: { x: -1 / LIGHT_LENGTH, y: 0.3 / LIGHT_LENGTH, z: 1.1 / LIGHT_LENGTH },
 	exaggeration: 12,
+	hardness: 0,
 	shadow: { color: 'relief-shadow', opacity: 0.5 },
 	highlight: { color: 'relief-light', opacity: 0.5 },
 	wet: { color: 'land-wet', opacity: WET_OPACITY },
 	tint: { color: 'relief-tint', opacity: 0.1, fullM: TINT_FULL_M },
-	canopy: { color: 'cover-canopy', opacity: 0.5, grainM: GRAIN_M, relief: 0.8 },
+	canopy: {
+		color: 'cover-canopy',
+		dry: 'cover-canopy-dry',
+		opacity: 0.5,
+		grainM: GRAIN_M,
+		relief: 0.8,
+	},
 	flat: { color: 'relief-low', opacity: 0.4 },
 	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
-	water: { shallow: 'water-shallow', deep: 'water-deep', deepAtM: DEEP_AT_M },
+	water: {
+		shallow: 'water-shallow',
+		deep: 'water-deep',
+		deepAtM: DEEP_AT_M,
+		bands: 0,
+		wander: 0,
+		wanderM: TILE_M,
+	},
 	coast: { color: 'coast', opacity: 0.8, widthM: COAST_WIDTH_M, litShare: LIT_SHARE },
+	grain: { strength: 0, sizeM: TILE_M },
 };
 const PAPER: Rgb = [250, 250, 250];
 const SHALLOW: Rgb = [200, 210, 220];
 const DEEP: Rgb = [120, 130, 140];
 const WET: Rgb = [90, 150, 90];
+const CANOPY_WET: Rgb = [100, 110, 100];
+const CANOPY_DRY: Rgb = [160, 150, 90];
 const palette = {
 	paper: PAPER,
 	'land-wet': WET,
@@ -53,7 +70,8 @@ const palette = {
 	'relief-shadow': [0, 0, 0],
 	'relief-light': [255, 255, 255],
 	'relief-tint': [128, 128, 128],
-	'cover-canopy': [100, 110, 100],
+	'cover-canopy': CANOPY_WET,
+	'cover-canopy-dry': CANOPY_DRY,
 	'relief-low': [150, 160, 170],
 	'relief-edge': [20, 20, 20],
 } as unknown as Record<ColorRole, Rgb>;
@@ -483,5 +501,196 @@ describe('surfaceRaster', () => {
 		const pixels = surfaceRaster(slope, look, palette, bounds, SIZE, SIZE);
 		const middle = (SIZE / 2) * SIZE + SIZE / 2;
 		expect(pixels[middle * 4] ?? 0).toBeLessThan(PAPER[0] - 20);
+	});
+});
+
+describe('water in bands', () => {
+	const BANDS = 3;
+	/** A sea floor falling away to the east, a band deeper with every tile's width. */
+	const SEA_CELLS = 8;
+	const floor: SeaField = {
+		cellM: TILE_M,
+		originI: 0,
+		originJ: 0,
+		width: SEA_CELLS,
+		height: 2,
+		depths: Float32Array.from(
+			{ length: SEA_CELLS * 2 },
+			(_, k) => ((k % SEA_CELLS) * DEEP_AT_M) / BANDS,
+		),
+		key: 'a band a tile',
+	};
+	const sea = groundSource([], floor);
+	const banded: TerrainLook = { ...look, water: { ...look.water, bands: BANDS } };
+	const depthAt = (x: number, pixelM = PIXEL_M, terrain = banded, y = TILE_M) =>
+		surfaceTonesAt(sea, terrain, x, y, pixelM).depth;
+	/** Where the water passes from one band into the next: the first such edge. */
+	const EDGE_X = TILE_M * 1.5;
+
+	it('shows each band as one level tone, a step deeper than the last', () => {
+		for (const [tiles, level] of [
+			[0.6, 0],
+			[1, 0],
+			[1.4, 0],
+			[1.6, 1],
+			[2, 1],
+			[3, 2],
+			[4, 3],
+			[6, 3],
+		] as const) {
+			expect(depthAt(TILE_M * tiles)).toBeCloseTo(level / BANDS, 12);
+		}
+	});
+
+	it('never shows deeper water as shallower', () => {
+		let last = 0;
+		for (let x = 0; x < TILE_M * SEA_CELLS; x += TILE_M / 37) {
+			const depth = depthAt(x);
+			expect(depth).toBeGreaterThanOrEqual(last);
+			last = depth;
+		}
+		expect(last).toBe(1);
+	});
+
+	it('draws the step between bands over one pixel, however large a pixel is', () => {
+		for (const pixelM of [PIXEL_M, PIXEL_M * 16]) {
+			expect(depthAt(EDGE_X - pixelM * 1.01, pixelM)).toBe(0);
+			const within = depthAt(EDGE_X - pixelM / 2, pixelM);
+			expect(within).toBeGreaterThan(0);
+			expect(within).toBeLessThan(1 / BANDS);
+			expect(depthAt(EDGE_X + pixelM * 0.01, pixelM)).toBeCloseTo(1 / BANDS, 12);
+		}
+	});
+
+	it('lets the edges wander: along one depth, the water falls in the band either side', () => {
+		const wandering: TerrainLook = {
+			...look,
+			water: { ...look.water, bands: BANDS, wander: 0.3, wanderM: TILE_M / 4 },
+		};
+		const levels = new Set<number>();
+		for (let k = 0; k < 400; k++) {
+			const depth = depthAt(EDGE_X, PIXEL_M, wandering, TILE_M * (0.6 + k * 0.002));
+			if (depth === 0 || Math.abs(depth - 1 / BANDS) < 1e-12) levels.add(depth);
+		}
+		expect(levels.size).toBe(2);
+		// Well inside a band nothing wanders that far.
+		expect(depthAt(TILE_M * 3, PIXEL_M, wandering)).toBeCloseTo(2 / BANDS, 12);
+	});
+
+	it('is fully deep where there is no sea floor to read', () => {
+		expect(surfaceTonesAt(groundSource([]), banded, CENTER, CENTER, PIXEL_M).depth).toBe(1);
+	});
+});
+
+describe('the print’s grain', () => {
+	const STRENGTH = 0.1;
+	const grained: TerrainLook = { ...look, grain: { strength: STRENGTH, sizeM: GRAIN_M } };
+	const land = groundSource([tile(() => 0, FAR_INLAND)]);
+	const grainAt = (x: number, y: number, pixelM = PIXEL_M) =>
+		surfaceTonesAt(land, grained, x, y, pixelM).grain;
+
+	it('is nothing in a look without it', () => {
+		expect(surfaceTonesAt(land, look, CENTER, CENTER, PIXEL_M).grain).toBe(0);
+	});
+
+	it('differs from speck to speck, lighter here and darker there, within its strength', () => {
+		const values = Array.from({ length: 200 }, (_, k) =>
+			grainAt(CENTER + k * GRAIN_M * 0.37, CENTER + k * GRAIN_M * 0.11),
+		);
+		expect(Math.max(...values)).toBeGreaterThan(STRENGTH / 4);
+		expect(Math.min(...values)).toBeLessThan(-STRENGTH / 4);
+		for (const value of values) expect(Math.abs(value)).toBeLessThanOrEqual(STRENGTH * 2);
+	});
+
+	it('lies on water as on land: the same speck whatever is under it', () => {
+		const water = groundSource([tile(() => 0, -10)]);
+		expect(surfaceTonesAt(water, grained, CENTER, CENTER, PIXEL_M).grain).toBe(
+			grainAt(CENTER, CENTER),
+		);
+	});
+
+	it('is gone where its coarsest specks are smaller than a pixel', () => {
+		expect(grainAt(CENTER, CENTER, GRAIN_M)).toBe(0);
+	});
+
+	it('lightens and darkens what is painted, and leaves white no whiter', () => {
+		const SIZE = 16;
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M / 8, maxY: TILE_M / 8 };
+		const pixels = surfaceRaster(land, grained, palette, bounds, SIZE, SIZE);
+		const reds = Array.from({ length: SIZE * SIZE }, (_, k) => pixels[k * 4] ?? 0);
+		expect(Math.min(...reds)).toBeLessThan(PAPER[0]);
+		expect(Math.max(...reds)).toBeGreaterThan(PAPER[0]);
+		expect(Math.max(...reds)).toBeLessThanOrEqual(255);
+		const pixelM = TILE_M / 8 / SIZE;
+		const at = surfaceTonesAt(land, grained, pixelM / 2, pixelM / 2, pixelM);
+		expect(pixels[0]).toBe(Math.round(Math.min(255, PAPER[0] * (1 + at.grain))));
+	});
+});
+
+describe('hard shading', () => {
+	const facingEast = (slope: number) => groundSource([tile((x) => (TILE_M - x) * slope)]);
+	const shadeOf = (slope: number, hardness: number) =>
+		surfaceTonesAt(facingEast(slope), { ...look, hardness }, CENTER, CENTER, PIXEL_M).shadow;
+
+	it('deepens the half-shades, and leaves no shade and full shade as they are', () => {
+		const soft = shadeOf(SLOPE / 4, 0);
+		expect(soft).toBeGreaterThan(0.05);
+		expect(soft).toBeLessThan(0.6);
+		expect(shadeOf(SLOPE / 4, 1)).toBeCloseTo(soft + soft * (1 - soft), 12);
+		expect(shadeOf(0, 1)).toBe(0);
+		// A slope steep enough to be in full shade is no darker for it.
+		const steep = SLOPE * 40;
+		expect(shadeOf(steep, 0)).toBe(1);
+		expect(shadeOf(steep, 1)).toBe(1);
+	});
+
+	it('keeps steeper slopes darker than gentler ones, however hard', () => {
+		for (const hardness of [0, 0.5, 1]) {
+			let last = 0;
+			for (let slope = 0; slope <= SLOPE * 4; slope += SLOPE / 8) {
+				const shade = shadeOf(slope, hardness);
+				expect(shade).toBeGreaterThanOrEqual(last);
+				expect(shade).toBeLessThanOrEqual(1);
+				last = shade;
+			}
+		}
+	});
+});
+
+describe('tree cover by the rain', () => {
+	const SIZE = 8;
+	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+	/** No wet tone on the ground, so only the trees tell wet land from dry. */
+	const treesOnly: TerrainLook = { ...look, wet: { ...look.wet, opacity: 0 } };
+	const forestUnder = (wetness: number) => {
+		const rain: MoistureField = {
+			cellM: TILE_M,
+			originI: -1,
+			originJ: -1,
+			width: 3,
+			height: 3,
+			wetness: new Float32Array(9).fill(wetness),
+			key: `rain ${wetness}`,
+		};
+		const forest = groundSource([tile(() => 0, FAR_INLAND, { canopy: 1 })], undefined, rain);
+		const pixels = surfaceRaster(forest, treesOnly, palette, bounds, SIZE, SIZE);
+		const mean = [0, 0, 0];
+		for (let k = 0; k < SIZE * SIZE; k++) {
+			for (let channel = 0; channel < mean.length; channel++) {
+				mean[channel] = (mean[channel] ?? 0) + (pixels[k * 4 + channel] ?? 0) / (SIZE * SIZE);
+			}
+		}
+		return mean;
+	};
+
+	it('colors forest by how wet the land is, from its dry color to its soaked one', () => {
+		const [dryRed = 0, , dryBlue = 0] = forestUnder(0);
+		const [wetRed = 0, , wetBlue = 0] = forestUnder(1);
+		const [midRed = 0] = forestUnder(0.5);
+		// The dry color is redder and less blue than the soaked one.
+		expect(dryRed).toBeGreaterThan(wetRed + 10);
+		expect(dryBlue).toBeLessThan(wetBlue);
+		expect(midRed).toBeGreaterThan(wetRed);
+		expect(midRed).toBeLessThan(dryRed);
 	});
 });

@@ -12,7 +12,7 @@ import { distance, type WorldFrame } from '../geometry';
 import { depthInside } from '../grid';
 import { clamp01, smoothstep } from '../math';
 import { groundReader, type Heights, type HeightTile, tileKey } from './heightfield';
-import { moistureField } from './moisture';
+import { moistureField, moisturePatches, PatchCache } from './moisture';
 
 const T = SURFACE_TILE_CELLS;
 const HALF = 0.5;
@@ -132,6 +132,7 @@ export class WatercourseCache {
 	courses = new Map<string, Watercourse>();
 	/** How many courses were drawn: the rest were kept. */
 	drawn = 0;
+	patches = new PatchCache();
 }
 
 /** The nodes: one to a cell of the sea floor's grid. */
@@ -825,7 +826,11 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 		courses.push(course);
 	}
 	cache.courses = kept;
-	const watershed = { courses, moisture: moistureField(ground.sea, rain, generator, metersPerMm) };
+	const patches = moisturePatches(ground.sea, generator, input.frame, metersPerMm, cache.patches);
+	const watershed = {
+		courses,
+		moisture: moistureField(ground.sea, rain, generator, metersPerMm, patches),
+	};
 	cache.last = { ground, key, watershed };
 	return watershed;
 }

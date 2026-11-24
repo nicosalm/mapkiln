@@ -5,7 +5,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 ## Current
 
 **Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass and color are in; naming is next
-**Last updated:** 2026-11-24 (color: see below)
+**Last updated:** 2026-11-24 (color and texture: see below)
 
 ## Milestones
 
@@ -254,6 +254,21 @@ Biome tone and a color style pack (PLAN D62), with a switch for it.
 **Tests:** 402 unit, property and component tests (64 new: the wetness field, the wet tone, both styles in both schemes, the style command, the editor and the switch with axe checks), 17 GPU tests (6 new), scene goldens identical in Chromium, Firefox and WebKit, 10 end-to-end tests (1 new).
 
 **Not done, on purpose** (DEFERRED): a style picker for more than two styles; a richer climate (level land is as wet far inland as at the coast); sea depth as a world setting.
+
+## Texture (2026-11-24)
+
+The surface read as soft and molded ("plasticky"). It is now printed, with restraint (PLAN D65):
+
+- **Water in bands.** The sea deepens in five level tones with crisp edges that wander, as mapgen4's does, where it used to be a blurred halo. The open sea under the tiles and the tiles' own water draw the same bands, so there is no seam.
+- **A print grain** over land and water: a few percent lighter or darker from speck to speck, with finer specks appearing as the map is magnified, so it is grit at 100% and at 1600%.
+- **Harder shading**, quieter highlights, a stronger edge under silhouettes and along coasts in color.
+- **Patchy ground.** Wet country is up to a quarter wetter or drier in patches, per world seed; dry country stays evenly dry. It is in the engine's wetness field, so both styles show it and the screen pays nothing for it.
+- **Forest follows the rain**: its color runs from a dry tone to a soaked one with the land under it.
+- **The grid and the brush's trail hold on any ground.** Both were a middling tone or a single hue, and vanished on colored land and on the sea's bands. They are now in the theme's strongest tone (dark on light, light on dark) at a low strength, in both themes and both styles.
+
+**What it costs** (Apple M1 Pro, 3456 x 2234 canvas, runs alternated with the code before): a frame went from 6.0 to 7.2 ms at 100%, 7.2 to 8.8 ms at 200% and 4.8 to 5.9 ms at 400%. The first version cost 3.9, 5.6 and 4.0 ms: every pixel worked out which layers of noise show (the same answer for the whole frame), the water read its bands three times to find how wide an edge to draw, and patches were three more reads on land. Now the layers' strengths are worked out once a frame, a band's edge takes one read of the noise, deep open sea reads none, and the patches are the engine's.
+
+**Tests:** 457 unit, property and component tests (the noise lattice and its layers, banded water, grain, hard shading, forest by the rain, the engine's patches, rules that hold both styles' texture in both schemes), 22 GPU tests (the shader against the reference for grain on land, water and trees, hard shading, bands, and the open sea's quad), goldens identical in three browsers (the wetness in them changed, deliberately), 11 end-to-end tests.
 
 ## Key cues (2026-11-24)
 

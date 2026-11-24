@@ -9,6 +9,10 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/;
 const CHANNELS = [1, 3, 5] as const;
 /** Two tones this far apart, across their red, green and blue of 255, read as different things. */
 const TELLS_APART = 30;
+/** A grain stronger than this stops reading as texture and starts reading as noise. */
+const MOST_GRAIN = 0.06;
+/** Neighboring bands of water differ by at least this, across red, green and blue of 255. */
+const TELLS_BANDS_APART = 4;
 /** How strongly each of red, green and blue counts toward how light a color looks. */
 const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 
@@ -54,6 +58,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			'paper',
 			terrain.water.shallow,
 			terrain.water.deep,
+			terrain.canopy.dry,
 			...tones.map((tone) => tone.color),
 		];
 
@@ -109,6 +114,40 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			}
 		});
 
+		it('textures the surface with restraint: a grain that never drowns the tones', () => {
+			expect(terrain.grain.strength).toBeGreaterThan(0);
+			expect(terrain.grain.strength).toBeLessThanOrEqual(MOST_GRAIN);
+			expect(terrain.grain.sizeMm).toBeGreaterThan(0);
+			expect(terrain.hardness).toBeGreaterThanOrEqual(0);
+			expect(terrain.hardness).toBeLessThanOrEqual(1);
+		});
+
+		it('deepens water in whole bands, whose edges wander by less than a band', () => {
+			expect(Number.isInteger(terrain.water.bands)).toBe(true);
+			expect(terrain.water.bands).toBeGreaterThanOrEqual(0);
+			expect(terrain.water.wander).toBeGreaterThanOrEqual(0);
+			expect(terrain.water.wander).toBeLessThan(1);
+			expect(terrain.water.wanderMm).toBeGreaterThan(0);
+		});
+
+		it.each(SCHEMES)('tells the steps between bands of water apart in the %s scheme', (scheme) => {
+			const shallow = rgb(palette[scheme][terrain.water.shallow]);
+			const deep = rgb(palette[scheme][terrain.water.deep]);
+			const bands = Math.max(1, terrain.water.bands);
+			expect(apart(shallow, deep) / bands).toBeGreaterThanOrEqual(TELLS_BANDS_APART);
+		});
+
+		it.each(SCHEMES)(
+			'keeps forest darker than the ground under it in the %s scheme, wet or dry',
+			(scheme) => {
+				const { dry, wet } = ground(style, scheme);
+				const forest = (role: ColorRole, land: Rgb) =>
+					mix(land, rgb(palette[scheme][role]), terrain.canopy.opacity);
+				expect(lightness(forest(terrain.canopy.dry, dry))).toBeLessThan(lightness(dry));
+				expect(lightness(forest(terrain.canopy.color, wet))).toBeLessThan(lightness(wet));
+			},
+		);
+
 		it('styles every class the content pack offers', () => {
 			for (const cls of fantasyPack.cover) expect(style.cover[cls.id]).toBeDefined();
 		});
@@ -127,6 +166,11 @@ describe('the styles together', () => {
 			light: terrain.light,
 			shading: terrain.shading,
 			grainMm: terrain.canopy.grainMm,
+			hardness: terrain.hardness,
+			bands: terrain.water.bands,
+			wander: terrain.water.wander,
+			wanderMm: terrain.water.wanderMm,
+			grainSizeMm: terrain.grain.sizeMm,
 			coverEdgeMm: terrain.coverEdgeMm,
 			coverWanderMm: terrain.coverWanderMm,
 			coverWanderWavelengthMm: terrain.coverWanderWavelengthMm,
@@ -134,6 +178,12 @@ describe('the styles together', () => {
 		});
 		expect(shape(COLOR_STYLE)).toEqual(shape(DEFAULT_STYLE));
 		expect(COLOR_STYLE.cover).toEqual(DEFAULT_STYLE.cover);
+	});
+
+	it('color forest by the rain far more strongly in color than without', () => {
+		const told = ({ palette, terrain }: StylePack) =>
+			apart(rgb(palette.light[terrain.canopy.dry]), rgb(palette.light[terrain.canopy.color]));
+		expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 2);
 	});
 
 	it('tone wet land far more strongly in color than without', () => {

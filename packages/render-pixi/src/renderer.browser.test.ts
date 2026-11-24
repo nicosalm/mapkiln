@@ -42,6 +42,7 @@ const light: ResolvedPalette = {
 	'relief-light': '#ffffff',
 	'relief-tint': '#8f8b84',
 	'cover-canopy': '#7f837d',
+	'cover-canopy-dry': '#b0a060',
 	'relief-low': '#b9c1c6',
 	'relief-edge': '#1b1c1e',
 };
@@ -53,15 +54,24 @@ function look(liftPerM: number): TerrainLook {
 		liftPerM,
 		light: { x: 0, y: 0, z: 1 },
 		exaggeration: 1,
+		hardness: 0,
 		shadow: tone('relief-shadow'),
 		highlight: tone('relief-light'),
 		wet: tone('land-wet'),
 		tint: { ...tone('relief-tint'), opacity: 0, fullM: PEAK_M },
-		canopy: { ...tone('cover-canopy'), grainM: CELL_M, relief: 0 },
+		canopy: { ...tone('cover-canopy'), dry: 'cover-canopy-dry', grainM: CELL_M, relief: 0 },
 		flat: tone('relief-low'),
 		edge: { ...tone('relief-edge'), widthM: CELL_M },
-		water: { shallow: 'water-shallow', deep: 'water-deep', deepAtM: PEAK_M },
+		water: {
+			shallow: 'water-shallow',
+			deep: 'water-deep',
+			deepAtM: PEAK_M,
+			bands: 0,
+			wander: 0,
+			wanderM: TILE_M,
+		},
 		coast: { ...tone('coast'), widthM: CELL_M, litShare: 1 },
+		grain: { strength: 0, sizeM: TILE_M },
 	};
 }
 

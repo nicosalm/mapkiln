@@ -17,6 +17,7 @@ export type ColorRole =
 	| 'relief-tint'
 	| 'relief-edge'
 	| 'cover-canopy'
+	| 'cover-canopy-dry'
 	| 'relief-low';
 
 export type ColorScheme = 'light' | 'dark';
@@ -55,6 +56,12 @@ export interface TerrainLook {
 	light: { x: number; y: number; z: number };
 	/** How strongly slopes catch the light: their vertical exaggeration. */
 	exaggeration: number;
+	/**
+	 * How hard the shading is. At 0 a slope is shaded in proportion to how far it turns from
+	 * the light; toward 1 the half-shades deepen, so faces read as planes and not as a soft
+	 * swelling.
+	 */
+	hardness: number;
 	/** Slopes facing away from the light. */
 	shadow: Tone;
 	/** Slopes facing the light. */
@@ -68,9 +75,10 @@ export interface TerrainLook {
 	tint: Tone & { fullM: number };
 	/**
 	 * Tree cover: a grain of small mounds, each `grainM` apart, toned and lit like the ground
-	 * they stand on. `relief` is how strongly a mound catches the light.
+	 * they stand on. `relief` is how strongly a mound catches the light. Its color is `color`
+	 * where the land is soaked and `dry` where it is parched: forest follows the rain.
 	 */
-	canopy: Tone & { grainM: number; relief: number };
+	canopy: Tone & { dry: ColorRole; grainM: number; relief: number };
 	/** Low ground that relief lets down (lowland): a plain tone. */
 	flat: Tone;
 	/**
@@ -78,8 +86,20 @@ export interface TerrainLook {
 	 * what makes a peak read as sharp. It runs `widthM` down the page from the silhouette.
 	 */
 	edge: Tone & { widthM: number };
-	/** Water: `shallow` where it has no depth, deepening to `deep` at `deepAtM` and below. */
-	water: { shallow: ColorRole; deep: ColorRole; deepAtM: number };
+	/**
+	 * Water: `shallow` where it has no depth, deepening to `deep` at `deepAtM` and below. With
+	 * `bands` it deepens in that many even steps, each a level tone with a crisp edge, and the
+	 * edges wander by up to `wander` of a band in swings `wanderM` long. Without, it deepens
+	 * evenly.
+	 */
+	water: {
+		shallow: ColorRole;
+		deep: ColorRole;
+		deepAtM: number;
+		bands: number;
+		wander: number;
+		wanderM: number;
+	};
 	/**
 	 * The dark line on the water along a bank, where land meets it: what draws the coast. It
 	 * is full where the bank faces away from the light, reaching `widthM` out; where the bank
@@ -87,6 +107,12 @@ export interface TerrainLook {
 	 * watercourse lay theirs, so a stream narrower than the line is drawn as a line.
 	 */
 	coast: Tone & { widthM: number; litShare: number };
+	/**
+	 * The print's grain, over land and water alike: every tone is up to `strength` lighter or
+	 * darker from speck to speck. The coarsest specks are `sizeM` across, with finer ones
+	 * inside them that show as the map is magnified.
+	 */
+	grain: { strength: number; sizeM: number };
 }
 
 export type SceneItem = SurfaceItem;
@@ -130,4 +156,5 @@ export {
 	seenGroundY,
 	type TileRivers,
 } from './ground';
-export { EDGE, GRAIN, MOUTH, type Rgb, surfaceRaster } from './surface';
+export { layerSlope, layerWeights, NOISE, noiseLattice } from './noise';
+export { BANDS, EDGE, GRAIN, MOUTH, type Rgb, surfaceRaster } from './surface';

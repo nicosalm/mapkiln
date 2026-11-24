@@ -3,7 +3,8 @@
 // is evened out so that wet land and dry meet without an edge.
 import type { WatercourseGenerator } from '@map/packs';
 import type { CoarseGrid, MoistureField } from '@map/scene';
-import { Fingerprint } from '@map/shared';
+import { Fingerprint, hashString, noise3 } from '@map/shared';
+import type { WorldFrame } from '../geometry';
 import { clamp01 } from '../math';
 
 /**
@@ -13,6 +14,47 @@ import { clamp01 } from '../math';
 const PASS_VARIANCE = 0.5;
 const OWN_WEIGHT = 2;
 const PASS_WEIGHT = OWN_WEIGHT + 2;
+const HALF = 0.5;
+const PATCH_Z = 77.3;
+/** Inside each patch lie smaller ones, this share as far across and this share as strong. */
+const SMALLER_PATCHES = 0.5;
+
+/** Where patches of wetter and drier ground lie, kept while the grid stays where it is. */
+export class PatchCache {
+	last?: { of: string; at: Float32Array };
+}
+
+/**
+ * How much wetter (above zero) or drier each cell of the grid is than its rain alone makes it,
+ * from -1 to 1. It belongs to the place and the world's seed, not to the weather, so it
+ * outlasts every change to the land that keeps the grid where it is.
+ */
+export function moisturePatches(
+	grid: CoarseGrid,
+	generator: WatercourseGenerator,
+	frame: WorldFrame,
+	metersPerMm: number,
+	cache: PatchCache,
+): Float32Array {
+	const { cellM, originI, originJ, width, height } = grid;
+	const sizeM = generator.moisturePatchMm * metersPerMm;
+	const of = `${frame.seed}:${sizeM}:${cellM}:${originI},${originJ},${width},${height}`;
+	if (cache.last?.of === of) return cache.last.at;
+	const seed = hashString('moisture/patches', frame.seed);
+	const at = new Float32Array(width * height);
+	for (let j = 0; j < height; j++) {
+		const v = ((originJ + j + HALF) * cellM) / sizeM;
+		for (let i = 0; i < width; i++) {
+			const u = ((originI + i + HALF) * cellM) / sizeM;
+			at[j * width + i] =
+				(noise3(u, v, PATCH_Z, seed) +
+					SMALLER_PATCHES * noise3(u / SMALLER_PATCHES, v / SMALLER_PATCHES, PATCH_Z, seed + 1)) /
+				(1 + SMALLER_PATCHES);
+		}
+	}
+	cache.last = { of, at };
+	return at;
+}
 
 /**
  * Evens a field out along its rows, then along its columns; past the grid's edge lies the
@@ -44,15 +86,16 @@ function evenOut(values: Float32Array, width: number, height: number, scratch: F
 }
 
 /**
- * The wetness of the land from the rain at each node of `grid`, row by row. Nothing is read
- * but the rain, the grid and how the generator reads rain as wetness, so the same rain gives
- * the same field, key and all.
+ * The wetness of the land from the rain at each node of `grid`, row by row, made patchy by
+ * `patches` (see `moisturePatches`). Nothing else is read but how the generator reads rain as
+ * wetness, so the same rain gives the same field, key and all.
  */
 export function moistureField(
 	grid: CoarseGrid,
 	rain: Float64Array,
 	generator: WatercourseGenerator,
 	metersPerMm: number,
+	patches?: Float32Array,
 ): MoistureField {
 	const { cellM, originI, originJ, width, height } = grid;
 	const { parchedRain, soakingRain } = generator;
@@ -64,6 +107,12 @@ export function moistureField(
 	const passes = Math.round((blendCells * blendCells) / PASS_VARIANCE);
 	const scratch = new Float32Array(wetness.length);
 	for (let pass = 0; pass < passes; pass++) evenOut(wetness, width, height, scratch);
+	if (patches && generator.moisturePatchiness > 0) {
+		for (let k = 0; k < wetness.length; k++) {
+			const patchy = (wetness[k] ?? 0) * (1 + generator.moisturePatchiness * (patches[k] ?? 0));
+			wetness[k] = clamp01(patchy);
+		}
+	}
 	const key = new Fingerprint().addNumber(cellM).add(originI).add(originJ).add(width).add(height);
 	// Every bit of every value, a whole value at a time.
 	const bits = new Int32Array(wetness.buffer);

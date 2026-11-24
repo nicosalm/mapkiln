@@ -2,8 +2,8 @@ import { type WatercourseGenerator, watercourseGenerator } from '@map/packs';
 import type { CoarseGrid } from '@map/scene';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { METERS_PER_MM } from '../test-fixtures';
-import { moistureField } from './moisture';
+import { FRAME, METERS_PER_MM } from '../test-fixtures';
+import { moistureField, moisturePatches, PatchCache } from './moisture';
 
 const CELL_M = 16_000;
 /** As heavy as rain is tried: well past soaking. */
@@ -106,5 +106,74 @@ describe('moistureField', () => {
 		const here = moistureField(grid(2, 2), rain, watercourseGenerator, METERS_PER_MM);
 		const there = moistureField(grid(2, 2, 5, 0), rain, watercourseGenerator, METERS_PER_MM);
 		expect(there.key).not.toBe(here.key);
+	});
+});
+
+describe('patches of wetter and drier ground', () => {
+	const WIDE = 60;
+	const HIGH = 40;
+	const land = grid(WIDE, HIGH, -11, 4);
+	const patchesOf = (onGrid = land, frame = FRAME, cache = new PatchCache()) =>
+		moisturePatches(onGrid, watercourseGenerator, frame, METERS_PER_MM, cache);
+	const evenRain = (fallen: number) => new Float64Array(WIDE * HIGH).fill(fallen);
+	const wetnessUnder = (fallen: number, generator = watercourseGenerator) =>
+		moistureField(land, evenRain(fallen), generator, METERS_PER_MM, patchesOf()).wetness;
+	const { parchedRain, soakingRain, moisturePatchiness } = watercourseGenerator;
+	const HALF_WET_RAIN = (parchedRain + soakingRain) / 2;
+
+	it('lie between drier and wetter, both ways, and are the same every time', () => {
+		const patches = patchesOf();
+		expect(patches).toHaveLength(WIDE * HIGH);
+		expect(Math.max(...patches)).toBeGreaterThan(0.2);
+		expect(Math.min(...patches)).toBeLessThan(-0.2);
+		for (const patch of patches) expect(Math.abs(patch)).toBeLessThanOrEqual(1);
+		expect(patchesOf()).toEqual(patches);
+	});
+
+	it('belong to the place: a grid laid elsewhere over the same ground finds the same patches', () => {
+		const SHIFT = 5;
+		const shifted = patchesOf(grid(WIDE, HIGH, land.originI + SHIFT, land.originJ));
+		const patches = patchesOf();
+		for (let j = 0; j < HIGH; j++) {
+			for (let i = SHIFT; i < WIDE; i++) {
+				expect(shifted[j * WIDE + i - SHIFT]).toBe(patches[j * WIDE + i]);
+			}
+		}
+	});
+
+	it('differ from world to world', () => {
+		expect(patchesOf(land, { ...FRAME, seed: FRAME.seed + 1 })).not.toEqual(patchesOf());
+	});
+
+	it('are kept while the grid stays where it is, and worked out again when it moves', () => {
+		const cache = new PatchCache();
+		const first = patchesOf(land, FRAME, cache);
+		expect(patchesOf(land, FRAME, cache)).toBe(first);
+		const moved = patchesOf(grid(WIDE, HIGH, 0, 0), FRAME, cache);
+		expect(moved).not.toBe(first);
+		expect(moved).toEqual(patchesOf(grid(WIDE, HIGH, 0, 0)));
+	});
+
+	it('make evenly rained-on land wetter here and drier there, by no more than its share', () => {
+		const wetness = wetnessUnder(HALF_WET_RAIN);
+		const HALF_WET = 0.5;
+		expect(Math.max(...wetness)).toBeGreaterThan(HALF_WET * (1 + moisturePatchiness / 4));
+		expect(Math.min(...wetness)).toBeLessThan(HALF_WET * (1 - moisturePatchiness / 4));
+		for (const wet of wetness) {
+			expect(wet).toBeGreaterThanOrEqual(HALF_WET * (1 - moisturePatchiness) - 1e-6);
+			expect(wet).toBeLessThanOrEqual(HALF_WET * (1 + moisturePatchiness) + 1e-6);
+		}
+	});
+
+	it('leave parched land parched, and never make land wetter than soaked', () => {
+		expect(wetnessUnder(0).every((wet) => wet === 0)).toBe(true);
+		const soaked = wetnessUnder(soakingRain * 2);
+		expect(Math.max(...soaked)).toBe(1);
+		expect(Math.min(...soaked)).toBeLessThan(1);
+	});
+
+	it('leave the land as its rain made it where a generator asks for none', () => {
+		const even = wetnessUnder(HALF_WET_RAIN, { ...watercourseGenerator, moisturePatchiness: 0 });
+		expect(new Set(even).size).toBe(1);
 	});
 });
