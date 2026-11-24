@@ -1,0 +1,77 @@
+import { WORLD_SETTINGS } from '@map/packs';
+import axe from 'axe-core';
+import { describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { immediateEngine, testWorld } from '../testing/test-world';
+import { Editor } from './editor.svelte';
+import WorldSettings from './world-settings.svelte';
+
+function shown({ open = true } = {}): Editor {
+	const editor = new Editor(testWorld(), immediateEngine);
+	editor.settingsOpen = open;
+	render(WorldSettings, { editor });
+	return editor;
+}
+
+const panel = () => page.getByRole('region', { name: 'World settings' });
+const slider = (name: string) => page.getByRole('slider', { name, exact: true });
+
+describe('world settings panel', () => {
+	it('is not there until it is opened', async () => {
+		const editor = shown({ open: false });
+		await expect.element(panel()).not.toBeInTheDocument();
+		editor.settingsOpen = true;
+		await expect.element(panel()).toBeVisible();
+	});
+
+	it('lists every setting under its group, with a slider named for it', async () => {
+		shown();
+		for (const group of ['Mountains', 'Weather', 'Rivers', 'Light']) {
+			await expect.element(page.getByRole('heading', { name: group })).toBeVisible();
+		}
+		for (const setting of WORLD_SETTINGS) {
+			await expect.element(slider(setting.label)).toBeInTheDocument();
+		}
+		expect(page.getByRole('slider').elements()).toHaveLength(WORLD_SETTINGS.length);
+	});
+
+	it('changes a setting from the keyboard, then offers to put it back', async () => {
+		const editor = shown();
+		const reset = page.getByRole('button', { name: 'Reset Rain' });
+		await expect.element(reset).not.toBeInTheDocument();
+		const rain = slider('Rain');
+		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.9');
+		(rain.element() as HTMLElement).focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.poll(() => editor.settings['weather.rain']).toBe(0.95);
+		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.95');
+		await reset.click();
+		expect(editor.settings).toEqual({});
+		await expect.element(reset).not.toBeInTheDocument();
+		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.9');
+	});
+
+	it('follows a change made elsewhere, such as an undo', async () => {
+		const editor = shown();
+		editor.setSetting('light.from', 90);
+		await expect.element(slider('Light from')).toHaveAttribute('aria-valuenow', '90');
+		editor.undo();
+		await expect.element(slider('Light from')).toHaveAttribute('aria-valuenow', '255');
+	});
+
+	it('closes from its own button', async () => {
+		const editor = shown();
+		await page.getByRole('button', { name: 'Close world settings' }).click();
+		expect(editor.settingsOpen).toBe(false);
+		await expect.element(panel()).not.toBeInTheDocument();
+	});
+
+	it('has no accessibility violations', async () => {
+		const editor = shown();
+		editor.setSetting('weather.rain', 1.5);
+		await expect.element(page.getByRole('button', { name: 'Reset Rain' })).toBeVisible();
+		const { violations } = await axe.run(document.body);
+		expect(violations).toEqual([]);
+	});
+});

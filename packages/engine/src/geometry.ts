@@ -1,4 +1,5 @@
 import type { Ring } from '@map/scene';
+import type { Fingerprint } from '@map/shared';
 import type { Path64, Paths64 } from 'clipper2-ts';
 
 export interface WorldFrame {
@@ -53,4 +54,13 @@ export function pathToRing(path: Path64, quantumM: number): Ring {
 
 export function pathsToRings(paths: Paths64, quantumM: number): Ring[] {
 	return paths.map((path) => pathToRing(path, quantumM));
+}
+
+/** Adds every point of the paths to a fingerprint: equal digests mean the same outline. */
+export function addPaths(fingerprint: Fingerprint, paths: Paths64): void {
+	fingerprint.add(paths.length);
+	for (const path of paths) {
+		fingerprint.add(path.length);
+		for (const point of path) fingerprint.add(point.x).add(point.y);
+	}
 }

@@ -1,0 +1,654 @@
+// The surface on the GPU. Each tile is a grid of triangles whose corners are lifted up the
+// page by their height, drawn north to south so nearer ground covers farther, and toned per
+// pixel by the scene's light: land and the water beside it in one pass. Under the tiles lies
+// the open sea, one quad toned by the same depths. The arithmetic mirrors `surfaceTonesAt` in
+// @map/scene, which export and tests run on the CPU.
+import {
+	type ColorRole,
+	EDGE,
+	GRAIN,
+	MOUTH,
+	RIVERS,
+	type SeaField,
+	SURFACE_MARGIN,
+	SURFACE_SAMPLES,
+	SURFACE_TILE_CELLS,
+	type SurfaceItem,
+	type TerrainLook,
+	type TileRivers,
+	type Tone,
+} from '@map/scene';
+import { BufferImageSource, Geometry, GlProgram, Mesh, Shader, UniformGroup } from 'pixi.js';
+
+const T = SURFACE_TILE_CELLS;
+const S = SURFACE_SAMPLES;
+const CORNERS = T + 1;
+/** Channels per sample in the ground texture: height, distance from the shore, trees, flat cover. */
+const GROUND_CHANNELS = 4;
+const HEX_RADIX = 16;
+const BYTE_MAX = 255;
+/**
+ * Triangles are kept near this size on screen: smaller ones cost time without adding detail.
+ * Coarser grids skip every second, fourth or eighth corner; tiles still meet on shared ones.
+ */
+const TRIANGLE_TARGET_PX = 1.5;
+const STRIDES = [1, 2, 4, 8] as const;
+/**
+ * The shore's softening divides by how fast the distance from it changes across a pixel; far
+ * from any shore that is zero, and this stands in for it.
+ */
+const SHORE_PIXEL_FLOOR = 1e-6;
+/** Values per texel of the river texture. */
+const RGBA = 4;
+/**
+ * A tile's watercourses as one texture. Its first rows list, for each square of the tile,
+ * the stretches near it: a row of the texture per row of squares, `RIVER_LIST_TEXELS` texels
+ * per square, four stretches to a texel. Below them lie the stretches, two texels each: their
+ * ends, then half their widths.
+ */
+const RIVER_LIST_TEXELS = RIVERS.slots / RGBA;
+const RIVER_TEXTURE_WIDTH = RIVERS.buckets * RIVER_LIST_TEXELS;
+const RIVER_LIST_ROWS = RIVERS.buckets;
+const STRETCH_TEXELS = 2;
+/** Farther than any stretch lies from a point of its tile. */
+const NO_RIVER_CELLS = 1e6;
+
+/** A number as a GLSL float literal. */
+function float(value: number): string {
+	return Number.isInteger(value) ? `${value}.0` : String(value);
+}
+
+const VERTEX = `#version 300 es
+precision highp float;
+in vec2 aPosition;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+uniform sampler2D uGround;
+uniform float uLiftCells;
+out vec2 vSample;
+
+void main() {
+	ivec2 sampleIndex = ivec2(aPosition) + ${SURFACE_MARGIN};
+	float height = texelFetch(uGround, sampleIndex, 0).r;
+	vec2 corner = aPosition + 0.5;
+	corner.y -= height * uLiftCells;
+	mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+	gl_Position = vec4((mvp * vec3(corner, 1.0)).xy, 0.0, 1.0);
+	vSample = vec2(sampleIndex) + 0.5;
+}`;
+
+// The canopy's grain follows `surfaceTonesAt` in @map/scene line for line, with its constants.
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vSample;
+uniform sampler2D uGround;
+uniform vec2 uTileCell;
+uniform vec3 uLight;
+uniform float uSlope;
+uniform float uTintFullM;
+uniform float uGrainCells;
+uniform float uCanopyRelief;
+uniform vec3 uPaper;
+uniform vec4 uTint;
+uniform vec4 uFlat;
+uniform vec4 uCanopy;
+uniform vec4 uShadow;
+uniform vec4 uHighlight;
+uniform vec4 uEdge;
+uniform vec3 uWaterShallow;
+uniform vec3 uWaterDeep;
+uniform vec4 uCoast;
+uniform float uLiftCells;
+uniform float uEdgeWidthCells;
+uniform float uDeepAtM;
+uniform float uCoastWidthCells;
+uniform float uCoastLitShare;
+uniform sampler2D uSea;
+uniform vec4 uSeaFrame;
+uniform sampler2D uRivers;
+uniform float uHasRivers;
+out vec4 finalColor;
+
+float unit(ivec2 cell, uint salt) {
+	uint h = (uint(cell.x) * ${GRAIN.hashX}u) ^ (uint(cell.y) * ${GRAIN.hashY}u) ^ salt;
+	h ^= h >> 16;
+	h *= ${GRAIN.mixA}u;
+	h ^= h >> 15;
+	h *= ${GRAIN.mixB}u;
+	h ^= h >> 16;
+	return float(h >> ${32 - GRAIN.unitBits}) / ${float(2 ** GRAIN.unitBits)};
+}
+
+float smooth01(float value) {
+	float t = clamp(value, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+
+// How far inside the union of two shapes a point lies (x): the larger of its distances inside
+// each, rounded where they are within round of each other. And how much of that is the first
+// shape's doing (y).
+vec2 joined(float a, float b, float round) {
+	float near = round > 0.0 ? max(0.0, 1.0 - abs(a - b) / round) : 0.0;
+	return vec2(max(a, b) + near * near * round / 4.0, a >= b ? 1.0 - 0.5 * near : 0.5 * near);
+}
+
+// The dark line a bank lays on its water, this many cells out from it. shaded is 1 where the
+// land stands between the water and the light, -1 where the bank faces it.
+float bankLine(float offshore, float shaded) {
+	float share = uCoastLitShare + (1.0 - uCoastLitShare) * smooth01(0.5 + 0.5 * shaded);
+	return share * (1.0 - smooth01(offshore / (uCoastWidthCells * share)));
+}
+
+// The water's color where it is this deep, this many cells out from its bank and (in a
+// watercourse) from the bank across it. toLand points to the nearer bank's land: that way lies
+// whatever casts a shadow.
+vec3 waterColor(float depthM, float offshore, float across, vec2 toLand) {
+	vec3 color = mix(uWaterShallow, uWaterDeep, smooth01(depthM / uDeepAtM));
+	if (min(offshore, across) >= uCoastWidthCells) return color;
+	float span = length(toLand) * length(uLight.xy);
+	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
+	float coast = max(bankLine(offshore, shaded), bankLine(across, -shaded));
+	return mix(color, uCoast.rgb, uCoast.a * coast);
+}
+
+void main() {
+	vec2 texel = 1.0 / vec2(textureSize(uGround, 0));
+	vec2 uv = vSample * texel;
+	vec4 ground = texture(uGround, uv);
+	vec2 eastward = texture(uGround, uv + vec2(texel.x, 0.0)).rg - texture(uGround, uv - vec2(texel.x, 0.0)).rg;
+	vec2 southward = texture(uGround, uv + vec2(0.0, texel.y)).rg - texture(uGround, uv - vec2(0.0, texel.y)).rg;
+	// Screen-space rates are taken here, before anything branches: past a branch they are undefined.
+	vec2 place = vSample - ${float(SURFACE_MARGIN)};
+	vec2 grain = (uTileCell + place) / uGrainCells;
+	float grainPixels = max(fwidth(grain.x), fwidth(grain.y));
+	float pixelCells = fwidth(place.x);
+	// The shore is drawn where the distance crosses zero, softened over one pixel.
+	float sea = 1.0 - clamp(ground.g / max(fwidth(ground.g), ${float(SHORE_PIXEL_FLOOR)}) + 0.5, 0.0, 1.0);
+
+	// The stretch of watercourse whose bank is nearest, among those listed for this square.
+	float bank = ${float(NO_RIVER_CELLS)};
+	float axis = ${float(NO_RIVER_CELLS)};
+	float halfWidth = 0.0;
+	vec2 away = vec2(0.0);
+	if (uHasRivers > 0.5) {
+		ivec2 square = clamp(ivec2(floor(place / ${float(SURFACE_TILE_CELLS / RIVERS.buckets)})), ivec2(0), ivec2(${RIVERS.buckets - 1}));
+		for (int list = 0; list < ${RIVER_LIST_TEXELS}; list++) {
+			vec4 listed = texelFetch(uRivers, ivec2(square.x * ${RIVER_LIST_TEXELS} + list, square.y), 0);
+			for (int slot = 0; slot < ${RGBA}; slot++) {
+				if (listed[slot] < 0.0) break;
+				int at = int(listed[slot]) * ${STRETCH_TEXELS};
+				ivec2 texel = ivec2(at % ${RIVER_TEXTURE_WIDTH}, ${RIVER_LIST_ROWS} + at / ${RIVER_TEXTURE_WIDTH});
+				vec4 ends = texelFetch(uRivers, texel, 0);
+				vec2 halves = texelFetch(uRivers, texel + ivec2(1, 0), 0).xy;
+				vec2 run = ends.zw - ends.xy;
+				float lengthSquared = dot(run, run);
+				float along = lengthSquared > 0.0 ? clamp(dot(place - ends.xy, run) / lengthSquared, 0.0, 1.0) : 0.0;
+				vec2 off = place - ends.xy - run * along;
+				float fromAxis = length(off);
+				float halfHere = mix(halves.x, halves.y, along);
+				if (fromAxis - halfHere < bank) {
+					bank = fromAxis - halfHere;
+					axis = fromAxis;
+					halfWidth = halfHere;
+					// Beside a stretch the bank lies straight across it, to the side the point is on;
+					// past an end it curves round it. On the axis itself the offset gives no
+					// direction: there the answer is straight across, either way.
+					vec2 straight = lengthSquared > 0.0 ? vec2(-run.y, run.x) / sqrt(lengthSquared) : vec2(0.0);
+					if ((along > 0.0 && along < 1.0) || fromAxis <= 0.0) {
+						away = dot(off, straight) >= 0.0 ? straight : -straight;
+					} else {
+						away = off / fromAxis;
+					}
+				}
+			}
+			if (listed.a < 0.0) break;
+		}
+	}
+	// The sea, the lakes and the watercourses running into them are one body of water, whose
+	// edge rounds the corner from shore to bank.
+	float wet = sea;
+	float offshore = -ground.g;
+	float across = ${float(NO_RIVER_CELLS)};
+	vec2 toLand = vec2(eastward.g, southward.g);
+	if (bank < ${float(NO_RIVER_CELLS)}) {
+		vec2 body = joined(halfWidth - axis, offshore, min(halfWidth * ${float(MOUTH.roundOfHalf)}, ${float(MOUTH.roundMostCells)}));
+		// The water's share of a pixel: what lies inside its edge, less what lies beyond a
+		// watercourse's other bank, so a stream thinner than a pixel fades instead of flickering.
+		float beyond = clamp((-halfWidth - axis) / pixelCells + 0.5, 0.0, 1.0);
+		wet = max(sea, clamp(body.x / pixelCells + 0.5, 0.0, 1.0) - beyond);
+		offshore = body.x;
+		float seaward = length(toLand);
+		toLand = body.y * away + (1.0 - body.y) * (seaward > 0.0 ? toLand / seaward : vec2(0.0));
+		// The bank across the water matters only where the water is the course's own.
+		if (body.y >= 1.0) across = halfWidth + axis;
+	}
+
+	// The sea floor is read at this point of the world: uSeaFrame holds the sea grid's origin
+	// in its own cells, then how many of the ground's cells one of them spans.
+	vec2 seaCell = (uTileCell + place) / uSeaFrame.zw - uSeaFrame.xy;
+	float depthM = texture(uSea, seaCell / vec2(textureSize(uSea, 0))).r;
+	vec3 water = waterColor(depthM, offshore, across, toLand);
+	if (wet >= 1.0) {
+		finalColor = vec4(water, 1.0);
+		return;
+	}
+	float east = eastward.r * uSlope;
+	float south = southward.r * uSlope;
+
+	float density = ground.b;
+	float canopy = 0.0;
+	if (density > 0.0) {
+		float detail = clamp((${float(GRAIN.fadeFromPixelsPerGrain)} - grainPixels) / ${float(GRAIN.fadeRange)}, 0.0, 1.0);
+		ivec2 cell = ivec2(floor(grain));
+		ivec2 best = cell;
+		vec2 at = vec2(0.0);
+		float radius = 1.0;
+		float inside = -1.0e9;
+		for (int dj = -1; dj <= 1; dj++) {
+			for (int di = -1; di <= 1; di++) {
+				ivec2 c = cell + ivec2(di, dj);
+				vec2 point = vec2(c) + 0.5 + ${float(GRAIN.jitter)} * (vec2(unit(c, ${GRAIN.saltX}u), unit(c, ${GRAIN.saltY}u)) - 0.5);
+				float r = ${float(GRAIN.radius)} * (1.0 + ${float(GRAIN.sizeSpread)} * (2.0 * unit(c, ${GRAIN.saltSize}u) - 1.0));
+				vec2 from = grain - point;
+				float over = 1.0 - dot(from, from) / (r * r);
+				if (over > inside) {
+					best = c;
+					at = point;
+					radius = r;
+					inside = over;
+				}
+			}
+		}
+		float cover = 0.0;
+		if (inside > 0.0) {
+			vec2 there = (at * uGrainCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
+			if (unit(best, ${GRAIN.saltKeep}u) < texture(uGround, there).b) {
+				float pillow = ${float(GRAIN.pillow)} * inside * (1.0 - inside);
+				float slope = (-2.0 * uCanopyRelief * detail * pillow) / (radius * radius);
+				east += slope * (grain.x - at.x);
+				south += slope * (grain.y - at.y);
+				cover = smooth01(inside / ${float(GRAIN.rim)});
+			}
+		}
+		float grained = ${float(GRAIN.groundShare)} * density + ${float(1 - GRAIN.groundShare)} * cover;
+		canopy = grained * detail + ${float(GRAIN.average)} * density * (1.0 - detail);
+	}
+
+	// The edge under a silhouette: look north; where the ground stops being drawn higher up
+	// the page and comes back down, it has folded out of sight.
+	float edge = 0.0;
+	if (uEdge.a > 0.0 && uLiftCells > 0.0) {
+		float here = vSample.y - ground.r * uLiftCells;
+		float lowest = here;
+		float last = here;
+		for (int n = 1; n <= ${EDGE.steps}; n++) {
+			float north = float(n) * ${float(EDGE.stepOfCell)};
+			last = vSample.y - north - texture(uGround, uv - vec2(0.0, north * texel.y)).r * uLiftCells;
+			lowest = min(lowest, last);
+		}
+		edge = (1.0 - smooth01((here - lowest) / uEdgeWidthCells))
+			* smooth01((last - lowest) / (${float(EDGE.fullFoldOfWidth)} * uEdgeWidthCells));
+	}
+
+	float lit = (uLight.z - east * uLight.x - south * uLight.y) / sqrt(east * east + south * south + 1.0);
+	float shadow = clamp((uLight.z - lit) / uLight.z, 0.0, 1.0);
+	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
+	float tint = smooth01(ground.r / uTintFullM);
+	vec3 color = mix(uPaper, uTint.rgb, uTint.a * tint);
+	color = mix(color, uFlat.rgb, uFlat.a * ground.a);
+	color = mix(color, uCanopy.rgb, uCanopy.a * canopy);
+	color = mix(color, uShadow.rgb, uShadow.a * shadow);
+	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
+	color = mix(color, uEdge.rgb, uEdge.a * edge);
+	finalColor = vec4(mix(color, water, wet), 1.0);
+}`;
+
+const SEA_VERTEX = `#version 300 es
+precision highp float;
+in vec2 aPosition;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+out vec2 vUv;
+
+void main() {
+	mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+	gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+	vUv = aPosition;
+}`;
+
+const SEA_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uSea;
+uniform vec3 uWaterShallow;
+uniform vec3 uWaterDeep;
+uniform float uDeepAtM;
+out vec4 finalColor;
+
+void main() {
+	float t = clamp(texture(uSea, vUv).r / uDeepAtM, 0.0, 1.0);
+	finalColor = vec4(mix(uWaterShallow, uWaterDeep, t * t * (3.0 - 2.0 * t)), 1.0);
+}`;
+
+/** IEEE 754 half-float bits of a number: what the ground texture stores. */
+const scratch = new Float32Array(1);
+const scratchBits = new Uint32Array(scratch.buffer);
+const HALF_EXPONENT_BIAS = 15;
+const SINGLE_EXPONENT_BIAS = 127;
+const HALF_MANTISSA_BITS = 10;
+const SINGLE_MANTISSA_BITS = 23;
+const HALF_EXPONENT_MAX = 31;
+const SIGN_SHIFT_SINGLE = 31;
+const SIGN_SHIFT_HALF = 15;
+
+function toHalf(value: number): number {
+	scratch[0] = value;
+	const bits = scratchBits[0] ?? 0;
+	const sign = (bits >>> SIGN_SHIFT_SINGLE) << SIGN_SHIFT_HALF;
+	const exponent =
+		((bits >>> SINGLE_MANTISSA_BITS) & BYTE_MAX) - SINGLE_EXPONENT_BIAS + HALF_EXPONENT_BIAS;
+	const mantissa = bits & ((1 << SINGLE_MANTISSA_BITS) - 1);
+	const dropped = SINGLE_MANTISSA_BITS - HALF_MANTISSA_BITS;
+	if (exponent <= 0) {
+		// Too small for a normal half: a subnormal, or zero below that.
+		if (exponent < -HALF_MANTISSA_BITS) return sign;
+		const whole = mantissa | (1 << SINGLE_MANTISSA_BITS);
+		return sign | (whole >>> (dropped + 1 - exponent));
+	}
+	if (exponent >= HALF_EXPONENT_MAX) return sign | (HALF_EXPONENT_MAX << HALF_MANTISSA_BITS);
+	// Rounded to nearest; a carry out of the mantissa rightly bumps the exponent.
+	const half = 1 << (dropped - 1);
+	return (
+		(sign | (exponent << HALF_MANTISSA_BITS) | (mantissa >>> dropped)) +
+		((mantissa & half) !== 0 ? 1 : 0)
+	);
+}
+
+/**
+ * Channels per cell in the sea texture: depth, and one unused. Two half-floats make four
+ * bytes, so rows of any width meet the GPU's four-byte row alignment.
+ */
+const SEA_CHANNELS = 2;
+
+/** The sea floor's depths as a texture; a single cell of no depth when there is none. */
+function seaTexture(sea: SeaField | undefined): BufferImageSource {
+	const depths = sea?.depths ?? new Float32Array(1);
+	const cells = new Uint16Array(depths.length * SEA_CHANNELS);
+	for (let k = 0; k < depths.length; k++) cells[k * SEA_CHANNELS] = toHalf(depths[k] ?? 0);
+	return new BufferImageSource({
+		resource: cells,
+		width: sea?.width ?? 1,
+		height: sea?.height ?? 1,
+		format: 'rg16float',
+		alphaMode: 'no-premultiply-alpha',
+		scaleMode: 'linear',
+		addressMode: 'clamp-to-edge',
+	});
+}
+
+/** A tile's watercourses as a texture (see `RIVER_LIST_TEXELS`); a single empty texel when it has none. */
+function riverTexture(rivers: TileRivers | undefined): BufferImageSource {
+	const stretches = (rivers?.stretches.length ?? 0) / RIVERS.values;
+	const stretchRows = Math.ceil((stretches * STRETCH_TEXELS) / RIVER_TEXTURE_WIDTH);
+	const width = rivers ? RIVER_TEXTURE_WIDTH : 1;
+	const height = rivers ? RIVER_LIST_ROWS + stretchRows : 1;
+	const texels = new Float32Array(width * height * RGBA);
+	if (rivers) {
+		texels.set(rivers.near);
+		for (let i = 0; i < stretches; i++) {
+			const from = i * RIVERS.values;
+			const to = (RIVER_LIST_ROWS * RIVER_TEXTURE_WIDTH + i * STRETCH_TEXELS) * RGBA;
+			texels.set(rivers.stretches.subarray(from, from + RIVERS.values), to);
+		}
+	}
+	return new BufferImageSource({
+		resource: texels,
+		width,
+		height,
+		format: 'rgba32float',
+		alphaMode: 'no-premultiply-alpha',
+		// Read texel by texel: float textures cannot be filtered everywhere.
+		scaleMode: 'nearest',
+		addressMode: 'clamp-to-edge',
+	});
+}
+
+function rgb(hex: string): [number, number, number] {
+	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
+	return [
+		((value >> 16) & BYTE_MAX) / BYTE_MAX,
+		((value >> 8) & BYTE_MAX) / BYTE_MAX,
+		(value & BYTE_MAX) / BYTE_MAX,
+	];
+}
+
+/** The triangles of a tile's grid using every `stride`-th corner, rows from the north. */
+function gridIndices(stride: number): Uint16Array {
+	const steps = T / stride;
+	const indices = new Uint16Array(steps * steps * 6);
+	let k = 0;
+	for (let row = 0; row < steps; row++) {
+		for (let column = 0; column < steps; column++) {
+			const northWest = row * stride * CORNERS + column * stride;
+			const northEast = northWest + stride;
+			const southWest = northWest + stride * CORNERS;
+			const southEast = southWest + stride;
+			indices[k++] = northWest;
+			indices[k++] = northEast;
+			indices[k++] = southWest;
+			indices[k++] = northEast;
+			indices[k++] = southEast;
+			indices[k++] = southWest;
+		}
+	}
+	return indices;
+}
+
+/** Draws surface items. One program, one grid and one set of tones serve every tile. */
+export class SurfaceRenderer {
+	private readonly program = GlProgram.from({
+		vertex: VERTEX,
+		fragment: FRAGMENT,
+		name: 'surface',
+	});
+	private readonly grids: Geometry[];
+	private readonly tones = new UniformGroup({
+		uLiftCells: { value: 0, type: 'f32' },
+		uLight: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uSlope: { value: 0, type: 'f32' },
+		uTintFullM: { value: 1, type: 'f32' },
+		uGrainCells: { value: 1, type: 'f32' },
+		uCanopyRelief: { value: 0, type: 'f32' },
+		uPaper: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uTint: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uCanopy: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uEdge: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uWaterShallow: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWaterDeep: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uCoast: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uEdgeWidthCells: { value: 1, type: 'f32' },
+		uDeepAtM: { value: 1, type: 'f32' },
+		uCoastWidthCells: { value: 1, type: 'f32' },
+		uCoastLitShare: { value: 0, type: 'f32' },
+		uShadow: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uHighlight: { value: new Float32Array(4), type: 'vec4<f32>' },
+	});
+	private readonly meshes = new Set<Mesh<Geometry, Shader>>();
+	private detail = 0;
+	private readonly seaProgram = GlProgram.from({
+		vertex: SEA_VERTEX,
+		fragment: SEA_FRAGMENT,
+		name: 'sea',
+	});
+	/** A unit square: the sea's quad is this, scaled to the sea's extent. */
+	private readonly seaQuad = new Geometry({
+		attributes: { aPosition: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]) },
+		indexBuffer: new Uint16Array([0, 1, 2, 0, 2, 3]),
+	});
+	/** The sea floor's depths as a texture, shared by the sea's quad and every tile. */
+	private seaSource = seaTexture(undefined);
+	private seaKey: string | undefined;
+	private readonly seaFrame = new UniformGroup({
+		uSeaFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+	});
+	/** The open sea under the tiles; absent while the scene has no sea floor. */
+	private seaMesh: Mesh<Geometry, Shader> | undefined;
+	/** What tiles without watercourses bind in place of theirs. */
+	private readonly noRivers = riverTexture(undefined);
+
+	constructor() {
+		const corners = new Float32Array(CORNERS * CORNERS * 2);
+		for (let row = 0; row < CORNERS; row++) {
+			for (let column = 0; column < CORNERS; column++) {
+				corners[(row * CORNERS + column) * 2] = column;
+				corners[(row * CORNERS + column) * 2 + 1] = row;
+			}
+		}
+		this.grids = STRIDES.map(
+			(stride) =>
+				new Geometry({ attributes: { aPosition: corners }, indexBuffer: gridIndices(stride) }),
+		);
+	}
+
+	/** The tilt, light and tones every tile is drawn with. */
+	setLook(look: TerrainLook, cellM: number, palette: Record<ColorRole, string>): void {
+		const { uniforms } = this.tones;
+		uniforms.uLiftCells = look.liftPerM / cellM;
+		uniforms.uLight.set([look.light.x, look.light.y, look.light.z]);
+		uniforms.uSlope = look.exaggeration / (2 * cellM);
+		uniforms.uTintFullM = look.tint.fullM;
+		uniforms.uGrainCells = look.canopy.grainM / cellM;
+		uniforms.uCanopyRelief = look.canopy.relief;
+		uniforms.uEdgeWidthCells = look.edge.widthM / cellM;
+		uniforms.uDeepAtM = look.water.deepAtM;
+		uniforms.uCoastWidthCells = look.coast.widthM / cellM;
+		uniforms.uCoastLitShare = look.coast.litShare;
+		uniforms.uPaper.set(rgb(palette.paper));
+		uniforms.uWaterShallow.set(rgb(palette[look.water.shallow]));
+		uniforms.uWaterDeep.set(rgb(palette[look.water.deep]));
+		const tone = (target: Float32Array, { color, opacity }: Tone) =>
+			target.set([...rgb(palette[color]), opacity]);
+		tone(uniforms.uTint, look.tint);
+		tone(uniforms.uFlat, look.flat);
+		tone(uniforms.uCanopy, look.canopy);
+		tone(uniforms.uEdge, look.edge);
+		tone(uniforms.uCoast, look.coast);
+		tone(uniforms.uShadow, look.shadow);
+		tone(uniforms.uHighlight, look.highlight);
+		this.tones.update();
+	}
+
+	/**
+	 * The sea floor every tile's water is toned by, and the quad that draws the open sea under
+	 * them: a unit square to be placed over the sea's extent. `cellM` is the size of a cell of
+	 * the ground.
+	 */
+	setSea(sea: SeaField | undefined, cellM: number): Mesh<Geometry, Shader> | undefined {
+		if (sea?.key !== this.seaKey || (sea === undefined) !== (this.seaMesh === undefined)) {
+			this.seaKey = sea?.key;
+			const previous = this.seaSource;
+			this.seaSource = seaTexture(sea);
+			for (const { shader } of this.meshes) if (shader) shader.resources.uSea = this.seaSource;
+			this.seaMesh?.destroy();
+			this.seaMesh = sea
+				? new Mesh({
+						geometry: this.seaQuad,
+						shader: new Shader({
+							glProgram: this.seaProgram,
+							resources: { uSea: this.seaSource, tones: this.tones },
+						}),
+					})
+				: undefined;
+			previous.destroy();
+		}
+		if (sea) {
+			this.seaFrame.uniforms.uSeaFrame.set([
+				sea.originI,
+				sea.originJ,
+				sea.cellM / cellM,
+				sea.cellM / cellM,
+			]);
+			this.seaFrame.update();
+		}
+		return this.seaMesh;
+	}
+
+	/** Picks how fine a grid tiles are drawn with, from the size of a cell on screen. */
+	setCellPixels(cellPx: number): void {
+		let detail = 0;
+		while (
+			detail + 1 < STRIDES.length &&
+			(STRIDES[detail + 1] ?? 1) * cellPx <= TRIANGLE_TARGET_PX
+		) {
+			detail++;
+		}
+		if (detail === this.detail) return;
+		this.detail = detail;
+		for (const mesh of this.meshes) mesh.geometry = this.grid();
+	}
+
+	private grid(): Geometry {
+		return this.grids[this.detail] as Geometry;
+	}
+
+	/** A tile as a mesh in cell units, its origin at the tile's north-west corner. */
+	draw(item: SurfaceItem): { mesh: Mesh<Geometry, Shader>; release: () => void } {
+		const ground = new Uint16Array(S * S * GROUND_CHANNELS);
+		for (let k = 0; k < S * S; k++) {
+			ground[k * GROUND_CHANNELS] = toHalf(item.heights[k] ?? 0);
+			ground[k * GROUND_CHANNELS + 1] = toHalf(item.inland[k] ?? 0);
+			ground[k * GROUND_CHANNELS + 2] = toHalf(item.canopy?.[k] ?? 0);
+			ground[k * GROUND_CHANNELS + 3] = toHalf(item.flat?.[k] ?? 0);
+		}
+		const source = new BufferImageSource({
+			resource: ground,
+			width: S,
+			height: S,
+			format: 'rgba16float',
+			// The four channels are data, not a color: nothing may be multiplied by the last.
+			alphaMode: 'no-premultiply-alpha',
+			scaleMode: 'linear',
+			addressMode: 'clamp-to-edge',
+		});
+		const rivers = item.rivers ? riverTexture(item.rivers) : undefined;
+		const shader = new Shader({
+			glProgram: this.program,
+			resources: {
+				uGround: source,
+				uSea: this.seaSource,
+				uRivers: rivers ?? this.noRivers,
+				tones: this.tones,
+				sea: this.seaFrame,
+				tile: new UniformGroup({
+					uTileCell: { value: new Float32Array([item.ti * T, item.tj * T]), type: 'vec2<f32>' },
+					uHasRivers: { value: rivers ? 1 : 0, type: 'f32' },
+				}),
+			},
+		});
+		const mesh = new Mesh({ geometry: this.grid(), shader });
+		this.meshes.add(mesh);
+		return {
+			mesh,
+			release: () => {
+				this.meshes.delete(mesh);
+				mesh.destroy();
+				shader.destroy();
+				source.destroy();
+				rivers?.destroy();
+			},
+		};
+	}
+
+	destroy(): void {
+		for (const grid of this.grids) grid.destroy(true);
+		this.seaMesh?.destroy();
+		this.seaQuad.destroy(true);
+		this.seaSource.destroy();
+		this.noRivers.destroy();
+		this.program.destroy();
+		this.seaProgram.destroy();
+	}
+}

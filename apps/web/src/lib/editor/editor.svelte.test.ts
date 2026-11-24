@@ -1,7 +1,8 @@
-import { createSession, createWorldDoc, paintStroke, readMeta } from '@map/doc';
+import { createSession, paintStroke } from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
+import { WORLD_SETTINGS, worldConfig } from '@map/packs';
 import { describe, expect, it } from 'vitest';
-import { NEW_WORLD_INIT, type OpenWorld } from '../worlds/worlds';
+import { immediateEngine, testWorld } from '../testing/test-world';
 import {
 	BRUSH_DEFAULT_PX,
 	BRUSH_MAX_PX,
@@ -33,36 +34,23 @@ function square(cx: number): Float64Array {
 	]);
 }
 
-function testWorld(): OpenWorld {
-	const doc = createWorldDoc(NEW_WORLD_INIT);
-	return {
-		summary: { id: 'world_test', name: 'Test', createdAt: 0, updatedAt: 0 },
-		meta: readMeta(doc),
-		doc,
-		session: createSession(doc, 'tester'),
-		flush: async () => {},
-		close: async () => {},
-	};
-}
-
-const immediateEngine: Engine = {
-	derive: async (_id, input) => deriveMap(input),
-	preview: async () => [],
-	close: async () => {},
-};
-
-/** An engine whose derive results resolve only when the test says so, in any order. */
+/** An engine whose derives finish only when the test says so, and which records each request. */
 function controlledEngine() {
-	const pending: { input: DeriveInput; resolve: (d: Derived) => void }[] = [];
+	const requests: { input: DeriveInput; resolve: (d: Derived) => void }[] = [];
 	const engine: Engine = {
 		...immediateEngine,
-		derive: (_id, input) => new Promise<Derived>((resolve) => pending.push({ input, resolve })),
+		derive: (_id, input) => new Promise<Derived>((resolve) => requests.push({ input, resolve })),
 	};
-	const settle = (index: number) => {
-		const job = pending[index];
+	/** Finishes the oldest unfinished derive, and lets the editor take its result. */
+	let settled = 0;
+	const settle = async () => {
+		const job = requests[settled];
+		settled += 1;
 		if (job) job.resolve(deriveMap(job.input));
+		await Promise.resolve();
+		await Promise.resolve();
 	};
-	return { engine, settle };
+	return { engine, requests, settle };
 }
 
 describe('Editor', () => {
@@ -87,18 +75,20 @@ describe('Editor', () => {
 		expect(editor.canRedo).toBe(false);
 	});
 
-	it('shows only the newest result when results arrive out of order', async () => {
-		const { engine, settle } = controlledEngine();
+	it('derives one map at a time, and then whatever is newest', async () => {
+		const { engine, requests, settle } = controlledEngine();
 		const editor = new Editor(testWorld(), engine);
 		editor.paint(LAND, [square(0)], CORRIDOR_M);
 		editor.paint(LAND, [square(SQUARE_HALF_M * 4)], CORRIDOR_M);
-		const newest = editor.revision;
-		settle(newest - 1);
-		await Promise.resolve();
-		expect(editor.sceneRevision).toBe(newest);
-		settle(newest - 2);
-		await Promise.resolve();
-		expect(editor.sceneRevision).toBe(newest);
+		editor.paint(LAND, [square(SQUARE_HALF_M * 8)], CORRIDOR_M);
+		// Only the first derive is running; the strokes painted since wait their turn together.
+		expect(requests).toHaveLength(1);
+		await settle();
+		expect(requests).toHaveLength(2);
+		expect(requests[1]?.input.layers.surface).toHaveLength(3);
+		await settle();
+		expect(editor.sceneRevision).toBe(editor.revision);
+		expect(requests).toHaveLength(2);
 	});
 
 	it('picks up strokes another author adds, but undoes only its own', () => {
@@ -174,7 +164,7 @@ describe('Editor', () => {
 	it('keeps the scale bar equal to the finest solid grid square at every zoom', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.viewport = { widthPx: 1400, heightPx: 900 };
-		editor.grid = 'lines';
+		editor.gridShown = true;
 		for (
 			let magnification = MIN_MAGNIFICATION;
 			magnification <= MAX_MAGNIFICATION;
@@ -185,7 +175,7 @@ describe('Editor', () => {
 			expect(solid?.strength).toBe(1);
 			expect(editor.scale.meters).toBe(solid?.meters);
 		}
-		editor.grid = 'off';
+		editor.gridShown = false;
 		expect(editor.gridLevels).toEqual([]);
 	});
 
@@ -218,6 +208,96 @@ describe('Editor', () => {
 		editor.chooseAreaOption('relief', relief.length + 5);
 		expect(editor.areaClass.relief).toBeNull();
 		expect(editor.paintTarget(toolById('pan'))).toBeUndefined();
+	});
+
+	describe('world settings', () => {
+		const rain = WORLD_SETTINGS.find((setting) => setting.id === 'weather.rain');
+		if (!rain) throw new Error('the packs list a rain setting');
+
+		it('lists every setting at the packs’ value until the world sets its own', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			const packs = worldConfig(editor.style);
+			expect(editor.settingStates.map((state) => state.setting.id)).toEqual(
+				WORLD_SETTINGS.map((setting) => setting.id),
+			);
+			for (const state of editor.settingStates) {
+				expect(state.own).toBe(false);
+				expect(state.value).toBe(state.setting.read(packs));
+			}
+		});
+
+		it('sets a value in whole steps, derives with it, and undoes it in one step', async () => {
+			const { engine, requests, settle } = controlledEngine();
+			const editor = new Editor(testWorld(), engine);
+			await settle();
+			editor.setSetting(rain.id, 1.5234);
+			const state = editor.settingStates.find(({ setting }) => setting.id === rain.id);
+			expect(state).toMatchObject({ value: 1.5, own: true });
+			expect(requests.at(-1)?.input.settings).toEqual({ [rain.id]: 1.5 });
+			editor.undo();
+			expect(editor.settings).toEqual({});
+		});
+
+		it('keeps a value within its setting’s range', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			editor.setSetting(rain.id, 99);
+			expect(editor.settings[rain.id]).toBe(rain.max);
+		});
+
+		it('clears the world’s value on reset, and when set back to the packs’ own', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			const packs = rain.read(worldConfig(editor.style));
+			editor.setSetting(rain.id, 0.2);
+			editor.resetSetting(rain.id);
+			expect(editor.settings).toEqual({});
+			editor.setSetting(rain.id, 0.2);
+			editor.setSetting(rain.id, packs);
+			expect(editor.settings).toEqual({});
+		});
+
+		it('ignores ids no setting has', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			editor.setSetting('weather.mood', 3);
+			expect(editor.settings).toEqual({});
+		});
+	});
+
+	// Regression: the cursor judged the point on the page and the press the ground drawn
+	// there, so over lifted ground at the world's edge the cursor promised what a press
+	// would not do.
+	it('lets a stroke start wherever the ground under the pointer is in the world', async () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		const { minY } = editor.bounds;
+		const HALF_M = 190_000;
+		const BEYOND_M = 500;
+		const atEdge = [
+			Float64Array.from([
+				-HALF_M,
+				minY,
+				HALF_M,
+				minY,
+				HALF_M,
+				minY + HALF_M * 2,
+				-HALF_M,
+				minY + HALF_M * 2,
+			]),
+		];
+		editor.paint(LAND, atEdge, CORRIDOR_M);
+		editor.paint({ layer: 'relief', value: 'mountains' }, atEdge, CORRIDOR_M);
+		// Tilted as far as it goes, peaks standing near the edge are drawn past it.
+		const tilt = WORLD_SETTINGS.find((setting) => setting.id === 'relief.tilt');
+		editor.setSetting('relief.tilt', tilt?.max ?? 0);
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		const beyond = Array.from({ length: 80 }, (_, k) => ({
+			x: -HALF_M + (k + 0.5) * (HALF_M / 40),
+			y: minY - BEYOND_M,
+		}));
+		const overPeaks = beyond.filter((page) => editor.groundPoint(page).y > minY);
+		expect(overPeaks.length).toBeGreaterThan(0);
+		for (const page of overPeaks) expect(editor.canPaintAt(page)).toBe(true);
+		// Out over open water beyond the edge, there is nothing to paint on.
+		expect(editor.canPaintAt({ x: HALF_M * 4, y: minY - BEYOND_M })).toBe(false);
+		expect(editor.canPaintAt({ x: 0, y: 0 })).toBe(true);
 	});
 
 	it('paints relief and cover as their own layers, one undo per stroke', () => {

@@ -22,9 +22,9 @@ export const FIT_FILL = 0.95;
 export const HOME_MAGNIFICATION = 2;
 export const MIN_MAGNIFICATION = 1;
 export const MAX_MAGNIFICATION = 16;
-export const ZOOM_STEP = 1.25;
+export const ZOOM_STEP = 1.5;
 /** Pinch and wheel deltas are converted to zoom factors with this sensitivity. */
-export const WHEEL_ZOOM_SENSITIVITY = 0.0015;
+export const WHEEL_ZOOM_SENSITIVITY = 0.004;
 /** Wheel deltas at least this large with no horizontal part come from a mouse wheel, not a trackpad. */
 export const MOUSE_WHEEL_MIN_DELTA = 50;
 
@@ -40,8 +40,13 @@ export const BRUSH_STEP = 1.2;
 export const CORRIDOR_OF_BRUSH = 0.3;
 /** Broad brushes block out land; their coasts wander at most this far on screen. */
 export const CORRIDOR_MAX_PX = 24;
-/** A stroke ending this close to its start is a drawn outline and gets filled. */
-export const CLOSE_OUTLINE_PX = 28;
+/**
+ * A stroke that ends within this many brush widths of where it began is a drawn outline and
+ * gets filled. Tied to the brush, so a fine open curve is never mistaken for a closed one...
+ */
+export const CLOSE_OUTLINE_OF_BRUSH = 1.25;
+/** ...but never tighter than a hand can aim. */
+export const CLOSE_OUTLINE_MIN_PX = 12;
 export const MOUSE_PRESSURE = 0.5;
 export const DEFAULT_ROUGHNESS = 1;
 
@@ -50,14 +55,10 @@ export const FOLD_SAVE_DELAY_MS = 2_000;
 
 /**
  * Grid lines fade in once a level is this far apart on screen, and are at full strength from
- * `GRID_FULL_PX`. The scale bar spans the finest full-strength level. Dots start later than
- * lines: a dense field of dots reads as noise sooner than faint lines do.
+ * `GRID_FULL_PX`. The scale bar spans the finest full-strength level.
  */
 export const GRID_FADE_START_PX = 10;
-export const GRID_DOT_FADE_START_PX = 16;
 export const GRID_FULL_PX = 40;
 export const GRID_LINE_WIDTH_PX = 1;
-export const GRID_DOT_RADIUS_PX = 1.25;
-/** Lines cover far more pixels than dots, so they are drawn fainter to stay behind the map. */
+/** Faint, so the grid stays behind the map. */
 export const GRID_LINE_ALPHA = 0.3;
-export const GRID_DOT_ALPHA = 0.6;

@@ -1,275 +1,1019 @@
-// The base heightfield h0 (DATA_MODEL §6, step 2): heights in meters on a world-anchored grid.
-// Land rises gently inland from the natural coast with a slow swell; each relief class raises
-// a massif from its (roughened) edge, carved into ridges by ridged noise, whose sharp crests
-// are where the tilted view folds out of sight and draws its outlines. Water is flat at zero.
+// The base heightfield h0 (DATA_MODEL §6, step 2), after mapgen4: heights in meters on a
+// world-anchored grid, with how far each cell lies from the shore. Land rises gently inland
+// from the natural coast; water is kept as far out as the coast is drawn. Painted relief is
+// elevation intent, rising smoothly inward from the edge of what was painted; low intent
+// gives rolling ground, and peaks blend in by the square of the intent, so plains become
+// foothills and foothills become mountains without a step anywhere. Peaks grow from a range's
+// edge to its middle, as large as the range is wide, and stand at scattered, world-anchored
+// points: repainting changes how high they reach, never where they are.
 //
-// Computed in tiles: a tile reads only the coast and relief outlines within a padding that
-// covers the farthest any of them reaches, so it is fingerprinted and recomputed only when
-// those change.
+// Computed in tiles: a tile reads only the coast and relief within a padding that covers the
+// farthest any of them reaches, so it is fingerprinted and recomputed only when those change.
 import type { ReliefClass, TerrainGenerator } from '@map/packs';
-import { Fingerprint, hashString, noise3 } from '@map/shared';
+import { type SeaField, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
+import { cosSin, Fingerprint, hashString, noise3 } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
-import { pathsToRings, type WorldFrame } from '../geometry';
-import { type Grid, rasterize, signedDistance } from '../grid';
-import { smoothstep } from '../math';
+import { addPaths, pathsToRings, type WorldFrame } from '../geometry';
+import {
+	coarsen,
+	cropGrid,
+	depthInside,
+	type Grid,
+	localMax,
+	rasterize,
+	sampleGrid,
+	signedDistance,
+} from '../grid';
+import { clamp01, smoothstep } from '../math';
+import { scatter, variations } from '../scatter';
+import { SegmentIndex } from '../segments';
+import { roomAround, roomPadCells, wanderShare } from './edge';
+import { SeaCache, seaField } from './sea';
 
-export const TERRAIN_TILE_CELLS = 64;
+const T = SURFACE_TILE_CELLS;
 const PAD_EXTRA_CELLS = 2;
 const LOWLAND_Z = 61.7;
-const RIDGE_Z = 83.3;
-const RIDGE_LACUNARITY = 2;
-/** Each ridge octave weighs this much of the one before: crests stay sharp, slopes stay rough. */
-const RIDGE_GAIN = 0.5;
-const MAX_RIDGE_OCTAVES = 8;
+const HILL_Z = 27.1;
+const FOLD_Z = 83.3;
+const MASSIF_Z = 45.9;
+const SIZE_Z = 12.6;
+/**
+ * For the ramp at its edge, how much room relief has around a point is judged within this
+ * many cells: enough to tell a thin stroke, which must rise at once, from a wide one.
+ */
+const ROOM_CELLS = 15;
+const OUTLINE_Z = 33.8;
+/**
+ * An edge wanders by at most this share of the room relief has around it, where it has all
+ * the room the largest peaks need. With less room the share shrinks by the square of how much
+ * less, so thin and middling strokes keep nearly all of their shape and a wide one gets a
+ * ragged edge.
+ */
+const ROOM_SHARE = 0.6;
+/**
+ * Even the thinnest stroke is raised: the ground is fully in within this share of the room,
+ * however short that is of the usual ramp.
+ */
+const RAMP_OF_ROOM = 0.35;
+/** The two axes of the fold's bend read the noise this far apart, so they are unrelated. */
+const FOLD_AXIS_OFFSET = 19.4;
+const HALF = 0.5;
+/** Distances inside the land are kept to this many cells: only the shore matters. */
+const INLAND_LIMIT_CELLS = 4;
+/**
+ * A raster distance is only good to half a cell, too coarse to draw the shore from. Within
+ * this many cells of the shore the distance is measured from the coastline itself...
+ */
+const EXACT_SHORE_CELLS = 2;
+/** ...and eases into the raster distance over this many more. */
+const SHORE_BLEND_CELLS = 2;
+/** The coastline's segments are sorted into buckets this many cells wide. */
+const SHORE_BUCKET_CELLS = 4;
+const FULL_TURN = Math.PI * 2;
+/**
+ * A faced peak's foot is a polygon around the circle a cone's would be. With the fewest
+ * faces allowed (five), its corners lie this far out, as a share of the circle's radius.
+ */
+const FEWEST_FACES = 5;
+const CORNER_REACH = 4 / (1 + Math.sqrt(5));
 
 export interface ReliefArea {
 	cls: ReliefClass;
-	/** The class's natural outline on land, in world units. */
+	/** The class's natural outline on land, in world units; empty where nothing is painted. */
 	outline: Paths64;
 }
 
 export interface HeightInput {
 	/** The natural coastline, in world units. */
 	land: Paths64;
+	/** Every relief class of the pack, painted or not: together they define the intent. */
 	relief: readonly ReliefArea[];
 	generator: TerrainGenerator;
 	frame: WorldFrame;
 	metersPerMm: number;
 }
 
-function tileKey(ti: number, tj: number): string {
+/** One tile's cells, row by row from the north-west. */
+export interface HeightTile {
+	ti: number;
+	tj: number;
+	/** What the tile was computed from: anything built on it depends on this. */
+	fingerprint: string;
+	/** Height in meters at each cell center; zero on water. */
+	heights: Float32Array;
+	/**
+	 * How far each cell center lies from the shore, in cells: positive on land, negative on
+	 * water, exact near the shore. Kept to `INLAND_LIMIT_CELLS` inland and to the generator's
+	 * offshore distance out to sea.
+	 */
+	inland: Float32Array;
+	/**
+	 * How far each cell lies into low ground that relief lets down, 0 to 1: none outside it,
+	 * all the way once well inside. Absent where there is none.
+	 */
+	low?: Float32Array;
+	/**
+	 * How much ground cover the watercourses near each cell leave it, 0 to 1: none in the water
+	 * and at its banks, all of it clear of them. Absent where no watercourse comes near.
+	 */
+	clear?: Float32Array;
+	/** The water of the watercourses on and near the tile. */
+	rivers?: TileRivers;
+}
+
+/** Heights in meters on a world-anchored grid, kept for every tile with land or water near it. */
+export interface Heights {
+	cellM: number;
+	/** Water farther from the shore than this many cells is open water: no tile holds it. */
+	offshoreCells: number;
+	tiles: ReadonlyMap<string, HeightTile>;
+	/** How deep the water is, everywhere; absent while there is no land. */
+	sea?: SeaField;
+}
+
+export function tileKey(ti: number, tj: number): string {
 	return `${ti},${tj}`;
 }
 
-/** Tile indexes fit in 20 bits on any world, so (ti, tj) packs into one exact number. */
-const INDEX_OFFSET = 2 ** 19;
-const INDEX_STRIDE = 2 ** 20;
-
-function packedKey(ti: number, tj: number): number {
-	return (ti + INDEX_OFFSET) * INDEX_STRIDE + (tj + INDEX_OFFSET);
+/** The ground at world points, read between cell centers. */
+export interface GroundReader {
+	/** Height in meters; zero where no tile holds the point. */
+	heightAt(x: number, y: number): number;
+	/**
+	 * How far the point lies from the shore, in cells: positive on land, negative on water.
+	 * Where no tile holds it, it is open water, as far out as water is tracked.
+	 */
+	inlandAt(x: number, y: number): number;
 }
 
-/** Heights in meters on a world-anchored grid; zero (water level) outside computed tiles. */
-export class Heightfield {
-	private readonly byIndex = new Map<number, Float32Array>();
-
-	constructor(
-		readonly cellM: number,
-		private readonly tiles: ReadonlyMap<string, Float32Array>,
-		/** The fingerprint each tile was computed from: views built on a tile depend on it. */
-		readonly fingerprints: ReadonlyMap<string, string>,
-	) {
-		for (const [key, heights] of tiles) {
-			const [ti = 0, tj = 0] = key.split(',').map(Number);
-			this.byIndex.set(packedKey(ti, tj), heights);
+/**
+ * A reader of the ground that remembers the tile it read last: following a course point by
+ * point, nearly every read lands on the same tile as the one before.
+ */
+export function groundReader(heights: Heights): GroundReader {
+	let lastTi = Number.NaN;
+	let lastTj = Number.NaN;
+	let last: HeightTile | undefined;
+	const cell = (field: 'heights' | 'inland', ci: number, cj: number, empty: number) => {
+		const ti = Math.floor(ci / T);
+		const tj = Math.floor(cj / T);
+		if (ti !== lastTi || tj !== lastTj) {
+			lastTi = ti;
+			lastTj = tj;
+			last = heights.tiles.get(tileKey(ti, tj));
 		}
-	}
-
-	/** Height at cell (i, j), whose center is ((i + 0.5) * cell, (j + 0.5) * cell). */
-	at(i: number, j: number): number {
-		const ti = Math.floor(i / TERRAIN_TILE_CELLS);
-		const tj = Math.floor(j / TERRAIN_TILE_CELLS);
-		const tile = this.byIndex.get(packedKey(ti, tj));
-		if (!tile) return 0;
-		const li = i - ti * TERRAIN_TILE_CELLS;
-		const lj = j - tj * TERRAIN_TILE_CELLS;
-		return tile[lj * TERRAIN_TILE_CELLS + li] ?? 0;
-	}
-
-	/** Bilinear height at a world point. */
-	sample(x: number, y: number): number {
-		const gx = x / this.cellM - 0.5;
-		const gy = y / this.cellM - 0.5;
+		return last ? (last[field][(cj - tj * T) * T + ci - ti * T] ?? empty) : empty;
+	};
+	const valueAt = (field: 'heights' | 'inland', x: number, y: number, empty: number) => {
+		const gx = x / heights.cellM - HALF;
+		const gy = y / heights.cellM - HALF;
 		const i = Math.floor(gx);
 		const j = Math.floor(gy);
 		const fx = gx - i;
 		const fy = gy - j;
-		const top = this.at(i, j) * (1 - fx) + this.at(i + 1, j) * fx;
-		const bottom = this.at(i, j + 1) * (1 - fx) + this.at(i + 1, j + 1) * fx;
-		return top * (1 - fy) + bottom * fy;
-	}
-
-	/** The tiles that hold land, as (ti, tj) indexes. */
-	tileIndexes(): [number, number][] {
-		return [...this.tiles.keys()].map((key) => {
-			const [ti = 0, tj = 0] = key.split(',').map(Number);
-			return [ti, tj];
-		});
-	}
-
-	fingerprintOf(ti: number, tj: number): string {
-		return this.fingerprints.get(tileKey(ti, tj)) ?? '';
-	}
+		const north = cell(field, i, j, empty) * (1 - fx) + cell(field, i + 1, j, empty) * fx;
+		const south = cell(field, i, j + 1, empty) * (1 - fx) + cell(field, i + 1, j + 1, empty) * fx;
+		return north * (1 - fy) + south * fy;
+	};
+	return {
+		heightAt: (x, y) => valueAt('heights', x, y, 0),
+		inlandAt: (x, y) => valueAt('inland', x, y, -heights.offshoreCells),
+	};
 }
 
 /** Tile results from previous runs, reused when a tile's fingerprint matches. */
 export class HeightCache {
-	tiles = new Map<string, { fingerprint: string; heights: Float32Array }>();
+	tiles = new Map<string, HeightTile>();
+	/** Tiles found to be open water, by the fingerprint they were found with. */
+	open = new Map<string, string>();
+	sea = new SeaCache();
+	/** The whole result as last built: returned as is while nothing it reads has changed. */
+	last?: { inputs: string; heights: Heights };
 	computed = 0;
-	reused = 0;
 }
 
 /**
- * Multifractal noise in [0, 1]. Sharp: ridged, with crests where the noise crosses zero.
- * Rounded: billowed, with soft tops and creases only in the valleys between them.
+ * How much room relief has around each point: how deep it runs nearby, as far as the largest
+ * peaks need. It varies slowly, so it is kept on a coarse grid over the whole region, where
+ * every tile reads the same values.
  */
-function ridges(
-	x: number,
-	y: number,
-	wavelengthM: number,
-	finestM: number,
-	seed: number,
-	crests: ReliefClass['crests'],
-): number {
-	let sum = 0;
-	let norm = 0;
-	let weight = 1;
-	let wavelength = wavelengthM;
-	for (let octave = 0; octave < MAX_RIDGE_OCTAVES && wavelength >= finestM; octave++) {
-		const n = Math.abs(noise3(x / wavelength, y / wavelength, RIDGE_Z + octave, seed + octave));
-		const ridge = (1 - n) * (1 - n);
-		const crest = crests === 'sharp' ? ridge * ridge : n;
-		sum += weight * crest;
-		norm += weight;
-		weight *= RIDGE_GAIN;
-		wavelength /= RIDGE_LACUNARITY;
-	}
-	return norm > 0 ? sum / norm : 0;
+interface RoomField {
+	grid: Grid;
+	/** How deep inside the relief each cell lies, in meters, up to the room the largest peaks need. */
+	depth: Float64Array;
+	/** The deepest the relief runs near each cell: about half its width there. */
+	widest: Float64Array;
 }
 
-interface ReliefPlan {
-	area: ReliefArea;
-	seed: number;
+/** One step of the intent: a class's share of it, over everything painted at least that high. */
+interface IntentLevel {
+	/** How much of the intent this step adds once fully inside. */
+	share: number;
+	/** Cells painted with this class or any higher one, and their room; absent when there are none. */
+	painted?: { mask: Uint8Array; room: RoomField };
 }
 
-/** Masks of the land and each relief class over the whole region, at the heightfield's cells. */
+/** A class that lets the ground down inside what was painted with it, and where that is. */
+interface Basin {
+	dropM: number;
+	painted: { mask: Uint8Array; room: RoomField };
+}
+
+/**
+ * Masks of the land, each intent level and each basin over the whole region, at the
+ * heightfield's cells.
+ */
 interface RegionMasks {
 	grid: Grid;
 	land: Uint8Array;
-	relief: Uint8Array[];
+	levels: IntentLevel[];
+	basins: Basin[];
 }
 
-function windowOf(masks: RegionMasks, mask: Uint8Array, window: Grid): Uint8Array {
-	const out = new Uint8Array(window.width * window.height);
-	const { grid } = masks;
-	for (let j = 0; j < window.height; j++) {
-		const from = (window.originJ - grid.originJ + j) * grid.width + (window.originI - grid.originI);
-		out.set(mask.subarray(from, from + window.width), j * window.width);
+/** One listed size of peak: its share of the largest size's spacing and of its height. */
+interface PeakSize {
+	sizeShare: number;
+	heightShare: number;
+}
+
+/**
+ * The sizes peaks are listed in, largest first. Each is a fixed step smaller than the last,
+ * and a little lower than its width alone would make it, so foothills are gentler than peaks.
+ * A peak of a size in between stands between its neighbors in height.
+ */
+function peakSizes(generator: TerrainGenerator): PeakSize[] {
+	const sizes: PeakSize[] = [];
+	let sizeShare = 1;
+	let heightShare = 1;
+	for (let k = 0; k < generator.peakSizes; k++) {
+		sizes.push({ sizeShare, heightShare });
+		sizeShare *= generator.peakSizeStep;
+		heightShare *= generator.peakHeightStep;
 	}
-	return out;
+	return sizes;
 }
 
-function computeTile(
-	window: Grid,
-	masks: RegionMasks,
-	plans: readonly ReliefPlan[],
-	input: HeightInput,
-): Float32Array {
-	const { generator, frame, metersPerMm } = input;
-	const pad = (window.width - TERRAIN_TILE_CELLS) / 2;
-	// A window entirely on land is everywhere far inland; a class absent from it adds nothing.
-	const landWindow = windowOf(masks, masks.land, window);
-	const coast = landWindow.includes(0)
-		? signedDistance(window, landWindow)
-		: new Float64Array(landWindow.length).fill(generator.landRiseDistanceM);
-	const inside = plans.map((_, index) => {
-		const classWindow = windowOf(masks, masks.relief[index] ?? new Uint8Array(), window);
-		return classWindow.includes(1) ? signedDistance(window, classWindow) : undefined;
-	});
-	const finestM = generator.finestRidgeMm * metersPerMm;
-	const lowlandSeed = hashString('terrain/lowland', frame.seed);
-	const heights = new Float32Array(TERRAIN_TILE_CELLS * TERRAIN_TILE_CELLS);
-	for (let lj = 0; lj < TERRAIN_TILE_CELLS; lj++) {
-		for (let li = 0; li < TERRAIN_TILE_CELLS; li++) {
-			const k = (lj + pad) * window.width + li + pad;
-			const toCoast = coast[k] ?? 0;
-			if (toCoast <= 0) continue;
-			const x = (window.originI + li + pad + 0.5) * window.cell;
-			const y = (window.originJ + lj + pad + 0.5) * window.cell;
-			const inland = smoothstep(toCoast / generator.landRiseDistanceM);
-			const swell = noise3(
-				x / generator.lowlandWavelengthM,
-				y / generator.lowlandWavelengthM,
-				LOWLAND_Z,
-				lowlandSeed,
+/** Where a size falls in the list: the listed size at or above it, and how far toward the next. */
+function placeInSizes(
+	sizes: readonly PeakSize[],
+	sizeShare: number,
+): { larger: number; toNext: number } {
+	let larger = 0;
+	while (larger + 1 < sizes.length && (sizes[larger + 1]?.sizeShare ?? 0) > sizeShare) larger++;
+	const from = sizes[larger]?.sizeShare ?? 1;
+	const to = sizes[larger + 1]?.sizeShare ?? from;
+	return { larger, toNext: from > to ? clamp01((from - sizeShare) / (from - to)) : 0 };
+}
+
+/** The room the largest peaks need: relief any deeper is as roomy as it gets. */
+function roomCapMm(generator: TerrainGenerator): number {
+	return generator.peakSpacingMm / generator.peakSizeOfRoom;
+}
+
+/** How far from its point the foot of the largest peak can lie, on paper. */
+function peakFootMm(generator: TerrainGenerator): number {
+	return (
+		generator.peakSpacingMm *
+		(generator.peakReachOfSpacing * CORNER_REACH + generator.foldOfSpacing)
+	);
+}
+
+/**
+ * How deep inside a painted edge relief has settled, in cells: beyond the room the largest
+ * peaks need and the foot of any peak still growing, moving the edge farther away changes
+ * nothing.
+ */
+export function reliefSettledCells(generator: TerrainGenerator): number {
+	const coarseMm = generator.coarseCells * generator.cellMm;
+	return Math.ceil((roomCapMm(generator) + coarseMm + peakFootMm(generator)) / generator.cellMm);
+}
+
+function roomField(
+	grid: Grid,
+	mask: Uint8Array,
+	generator: TerrainGenerator,
+	metersPerMm: number,
+): RoomField {
+	const coarse = coarsen(grid, mask, generator.coarseCells);
+	const capM = roomCapMm(generator) * metersPerMm;
+	const depth = depthInside(coarse.grid, coarse.mask);
+	for (let k = 0; k < depth.length; k++) depth[k] = Math.min(depth[k] ?? 0, capM);
+	const reach = Math.ceil(capM / coarse.grid.cell);
+	return { grid: coarse.grid, depth, widest: localMax(coarse.grid, depth, reach) };
+}
+
+/**
+ * How a relief edge wanders inward: by a share that swings from place to place, in broad bays
+ * with finer ones on them, of the most the room around allows. So a range keeps the shape it
+ * was given without keeping the brush's outline. One wander serves the ground's rise and the
+ * sizing of peaks, so both follow the same edge.
+ */
+interface EdgeWander {
+	/** The share of its full wander an edge takes at a point, 0 to 1. */
+	shareAt(x: number, y: number): number;
+	/** The most an edge wanders, in meters, where the relief around runs this deep. */
+	most(widestM: number): number;
+}
+
+function edgeWander(generator: TerrainGenerator, metersPerMm: number, seed: number): EdgeWander {
+	const mostM = generator.outlineWanderMm * metersPerMm;
+	const wavelengthM = generator.outlineWavelengthMm * metersPerMm;
+	const roomiestM = roomCapMm(generator) * metersPerMm;
+	return {
+		shareAt(x, y) {
+			return wanderShare(x, y, wavelengthM, OUTLINE_Z, seed);
+		},
+		most(widestM) {
+			const roomy = widestM / roomiestM;
+			return Math.min(mostM, widestM * ROOM_SHARE * roomy * roomy);
+		},
+	};
+}
+
+/**
+ * What a level's relief calls for at a point. Read from the region's coarse fields and
+ * world-anchored noise only, so every tile places and shapes a peak alike.
+ */
+interface PeakPlaces {
+	/**
+	 * The spacing of peaks wanted at a point, in meters, or infinity where there are none. Peaks
+	 * are small at a range's edge and grow toward its middle, as large there as the range is
+	 * wide, and a little larger here and smaller there in patches.
+	 */
+	spacingAt(x: number, y: number): number;
+	/**
+	 * How much of its size's full height a peak standing at a point has, 0 to 1. A range's
+	 * outer belt is foothills: low for their size at the edge, standing taller the farther in,
+	 * so a range meets the plain as gentle ground and not as a wall.
+	 */
+	standingAt(x: number, y: number): number;
+}
+
+function peakPlaces(
+	room: RoomField,
+	wander: EdgeWander,
+	generator: TerrainGenerator,
+	metersPerMm: number,
+	seed: number,
+): PeakPlaces {
+	const largestM = generator.peakSpacingMm * metersPerMm;
+	let smallestM = largestM;
+	for (let k = 1; k < generator.peakSizes; k++) smallestM *= generator.peakSizeStep;
+	const wavelengthM = generator.peakSizeWavelengthMm * metersPerMm;
+	/** How far in from the range's edge a point lies, as a share of the way to its middle. */
+	const wayAt = (x: number, y: number): { way: number; widest: number } | undefined => {
+		const widest = sampleGrid(room.grid, room.widest, x, y);
+		if (widest <= 0) return undefined;
+		const depth = sampleGrid(room.grid, room.depth, x, y);
+		if (depth <= 0) return undefined;
+		const inside = depth - wander.most(widest) * wander.shareAt(x, y);
+		return inside > 0 ? { way: clamp01(inside / widest), widest } : undefined;
+	};
+	return {
+		spacingAt(x, y) {
+			const at = wayAt(x, y);
+			if (!at) return Number.POSITIVE_INFINITY;
+			const grown = generator.peakSizeAtEdge + (1 - generator.peakSizeAtEdge) * at.way;
+			const patch =
+				1 + generator.peakSizeVariation * noise3(x / wavelengthM, y / wavelengthM, SIZE_Z, seed);
+			return Math.min(
+				largestM,
+				Math.max(smallestM, generator.peakSizeOfRoom * at.widest * grown * patch),
 			);
-			let height = inland * (generator.landRiseM + generator.lowlandNoiseM * swell);
-			plans.forEach((plan, index) => {
-				const depth = inside[index]?.[k] ?? 0;
-				if (depth <= 0) return;
-				const { cls } = plan.area;
-				const massif = smoothstep(depth / cls.rampM);
-				const shape = ridges(x, y, cls.ridgeWavelengthM, finestM, plan.seed, cls.crests);
-				height += cls.peakM * massif * (1 - cls.ruggedness + cls.ruggedness * shape);
-			});
-			heights[lj * TERRAIN_TILE_CELLS + li] = Math.max(0, height);
+		},
+		standingAt(x, y) {
+			const way = wayAt(x, y)?.way ?? 0;
+			return generator.foothillWay > 0 ? clamp01(way / generator.foothillWay) : 1;
+		},
+	};
+}
+
+interface Peak {
+	x: number;
+	y: number;
+	/** How far its slopes run before reaching its foot. */
+	reachM: number;
+	/** How high its size lets it stand, as a share of the tallest peaks. */
+	height: number;
+	/** How much of that height it reaches: some peaks stand lower, alone and in groups. */
+	top: number;
+	/** How cut its faces are, as a share of what the ground around allows: foothills are rounder. */
+	cut: number;
+	/** Its face directions: unit vectors pointing out across each face. */
+	faces: Float64Array;
+}
+
+/**
+ * Peaks of about one listed size, sorted into square buckets as wide as their slopes run, so
+ * a point meets only those near it.
+ */
+class PeakBand {
+	private readonly x: Float64Array;
+	private readonly y: Float64Array;
+	private readonly reach: Float64Array;
+	private readonly height: Float64Array;
+	private readonly top: Float64Array;
+	private readonly cut: Float64Array;
+	private readonly faces: Float64Array[];
+	private readonly bucketM: number;
+	private readonly bucketI0: number;
+	private readonly bucketJ0: number;
+	private readonly bucketsWide: number;
+	private readonly bucketsHigh: number;
+	private readonly bucketStart: Int32Array;
+	private readonly bucketed: Int32Array;
+
+	constructor(peaks: readonly Peak[]) {
+		this.x = Float64Array.from(peaks, (peak) => peak.x);
+		this.y = Float64Array.from(peaks, (peak) => peak.y);
+		this.reach = Float64Array.from(peaks, (peak) => peak.reachM);
+		this.height = Float64Array.from(peaks, (peak) => peak.height);
+		this.top = Float64Array.from(peaks, (peak) => peak.top);
+		this.cut = Float64Array.from(peaks, (peak) => peak.cut);
+		this.faces = peaks.map((peak) => peak.faces);
+		let widest = 0;
+		let minX = Number.POSITIVE_INFINITY;
+		let minY = Number.POSITIVE_INFINITY;
+		let maxX = Number.NEGATIVE_INFINITY;
+		let maxY = Number.NEGATIVE_INFINITY;
+		for (const peak of peaks) {
+			widest = Math.max(widest, peak.reachM);
+			minX = Math.min(minX, peak.x);
+			maxX = Math.max(maxX, peak.x);
+			minY = Math.min(minY, peak.y);
+			maxY = Math.max(maxY, peak.y);
+		}
+		this.bucketM = widest * CORNER_REACH;
+		this.bucketI0 = Math.floor(minX / this.bucketM);
+		this.bucketJ0 = Math.floor(minY / this.bucketM);
+		this.bucketsWide = Math.floor(maxX / this.bucketM) - this.bucketI0 + 1;
+		this.bucketsHigh = Math.floor(maxY / this.bucketM) - this.bucketJ0 + 1;
+		const bucketOf = (k: number) =>
+			(Math.floor((this.y[k] ?? 0) / this.bucketM) - this.bucketJ0) * this.bucketsWide +
+			Math.floor((this.x[k] ?? 0) / this.bucketM) -
+			this.bucketI0;
+		this.bucketStart = new Int32Array(this.bucketsWide * this.bucketsHigh + 1);
+		for (let k = 0; k < peaks.length; k++) {
+			this.bucketStart[bucketOf(k) + 1] = (this.bucketStart[bucketOf(k) + 1] ?? 0) + 1;
+		}
+		for (let b = 1; b < this.bucketStart.length; b++) {
+			this.bucketStart[b] = (this.bucketStart[b] ?? 0) + (this.bucketStart[b - 1] ?? 0);
+		}
+		this.bucketed = new Int32Array(peaks.length);
+		const filled = Int32Array.from(this.bucketStart);
+		for (let k = 0; k < peaks.length; k++) {
+			const bucket = bucketOf(k);
+			this.bucketed[filled[bucket] ?? 0] = k;
+			filled[bucket] = (filled[bucket] ?? 0) + 1;
 		}
 	}
-	return heights;
+
+	/**
+	 * The highest any of these peaks stands over a point, or `best` if none tops it. `facet` is
+	 * how cut faces are here, and `hollow` how far slopes sag below a straight line from summit
+	 * to foot: steep at the top, easing into the ground.
+	 */
+	at(x: number, y: number, facet: number, hollow: number, best: number): number {
+		const bi = Math.floor(x / this.bucketM) - this.bucketI0;
+		const bj = Math.floor(y / this.bucketM) - this.bucketJ0;
+		let highest = best;
+		for (let j = Math.max(0, bj - 1); j <= Math.min(this.bucketsHigh - 1, bj + 1); j++) {
+			for (let i = Math.max(0, bi - 1); i <= Math.min(this.bucketsWide - 1, bi + 1); i++) {
+				const bucket = j * this.bucketsWide + i;
+				const end = this.bucketStart[bucket + 1] ?? 0;
+				for (let at = this.bucketStart[bucket] ?? 0; at < end; at++) {
+					const k = this.bucketed[at] ?? 0;
+					const height = this.height[k] ?? 0;
+					const top = this.top[k] ?? 0;
+					const reach = this.reach[k] ?? 0;
+					// The peak can only stand above the highest so far within this far of its point:
+					// a hollow slope lies below the straight one, so the straight one bounds it.
+					const within = (top - highest / height) * reach * CORNER_REACH;
+					const dx = x - (this.x[k] ?? 0);
+					const dy = y - (this.y[k] ?? 0);
+					const squared = dx * dx + dy * dy;
+					if (within <= 0 || squared >= within * within) continue;
+					const normals = this.faces[k] ?? new Float64Array();
+					let across = 0;
+					for (let n = 0; n + 1 < normals.length; n += 2) {
+						across = Math.max(across, dx * (normals[n] ?? 0) + dy * (normals[n + 1] ?? 0));
+					}
+					const cut = facet * (this.cut[k] ?? 0);
+					const out = Math.sqrt(squared) * (1 - cut) + across * cut;
+					// From 1 at the summit to 0 at the foot.
+					const up = 1 - out / (top * reach);
+					if (up <= 0) continue;
+					highest = Math.max(highest, height * top * up * (1 - hollow + hollow * up));
+				}
+			}
+		}
+		return highest;
+	}
+}
+
+/**
+ * One level's peaks around a tile, as a function of position: how high they stand, as a share
+ * of the tallest. Each peak is as large as its own place calls for, so sizes vary from one to
+ * the next without a step. It falls away from its point along flat faces that meet in ridges,
+ * like a cut stone rather than a cone, and the ground takes the tallest peak over it.
+ *
+ * The scatter is hierarchical: where peaks are wanted larger, the smaller ones between them
+ * drop out and the rest stay where they are.
+ */
+class PeakField {
+	private readonly bands: PeakBand[];
+	private readonly hollow: number;
+
+	constructor(
+		tile: Grid,
+		generator: TerrainGenerator,
+		metersPerMm: number,
+		sizes: readonly PeakSize[],
+		places: PeakPlaces,
+		seed: number,
+	) {
+		this.hollow = generator.peakHollow;
+		const largestM = generator.peakSpacingMm * metersPerMm;
+		const smallestM = largestM * (sizes.at(-1)?.sizeShare ?? 1);
+		const margin = peakFootMm(generator) * metersPerMm;
+		const bounds = {
+			minX: tile.originI * tile.cell - margin,
+			minY: tile.originJ * tile.cell - margin,
+			maxX: (tile.originI + tile.width) * tile.cell + margin,
+			maxY: (tile.originJ + tile.height) * tile.cell + margin,
+		};
+		const massifM = largestM * generator.massifOfSpacing;
+		const banded: Peak[][] = sizes.map(() => []);
+		const spacingAt = (x: number, y: number) => places.spacingAt(x, y);
+		for (const site of scatter(bounds, { finestSpacingM: smallestM, spacingAt, seed })) {
+			const standing = places.standingAt(site.x, site.y);
+			if (standing <= 0) continue;
+			const spacingM = places.spacingAt(site.x, site.y);
+			const { larger, toNext } = placeInSizes(sizes, spacingM / largestM);
+			const from = sizes[larger]?.heightShare ?? 1;
+			const to = sizes[larger + 1]?.heightShare ?? from;
+			const [lower, count, turn] = variations(site.hash, 3);
+			// Neighboring peaks rise and fall together, so a range has high massifs and low passes.
+			const massif = HALF + HALF * noise3(site.x / massifM, site.y / massifM, MASSIF_Z, seed);
+			const faces =
+				FEWEST_FACES + Math.floor((count ?? 0) * (generator.peakFacesMost - FEWEST_FACES + 1));
+			const normals = new Float64Array(faces * 2);
+			for (let face = 0; face < faces; face++) {
+				const [cos, sin] = cosSin(((turn ?? 0) + face / faces) * FULL_TURN);
+				normals[face * 2] = cos;
+				normals[face * 2 + 1] = sin;
+			}
+			banded[larger]?.push({
+				x: site.x,
+				y: site.y,
+				reachM: spacingM * generator.peakReachOfSpacing,
+				height: (from + (to - from) * toNext) * standing,
+				cut: standing,
+				top:
+					(1 - generator.peakVariation * (lower ?? 0)) * (1 - generator.massifVariation * massif),
+				faces: normals,
+			});
+		}
+		this.bands = banded.filter((peaks) => peaks.length > 0).map((peaks) => new PeakBand(peaks));
+	}
+
+	/**
+	 * Height at a point (already bent by the folds), as a share of the tallest peaks. `facet`
+	 * is how cut the faces are here, 0 to 1: low ground keeps round tops.
+	 */
+	at(x: number, y: number, facet: number): number {
+		let highest = 0;
+		for (const band of this.bands) highest = band.at(x, y, facet, this.hollow, highest);
+		return highest;
+	}
+}
+
+/** How far beyond the shore the coast is read: the land's rise inland, the water's reach out to sea. */
+function coastReachCells(generator: TerrainGenerator): number {
+	return Math.ceil(Math.max(generator.landRiseMm, generator.offshoreMm) / generator.cellMm);
+}
+
+/**
+ * One tile's heights and shore distances, or nothing when the tile is open water: all of it
+ * farther from land than water is tracked.
+ */
+function computeTile(
+	ti: number,
+	tj: number,
+	fingerprint: string,
+	window: Grid,
+	masks: RegionMasks,
+	input: HeightInput,
+	coastline: () => SegmentIndex,
+): HeightTile | undefined {
+	const { generator, frame, metersPerMm } = input;
+	const pad = (window.width - T) / 2;
+	const riseM = generator.landRiseMm * metersPerMm;
+	const shoreBankM = generator.bankMm * metersPerMm;
+	const offshoreCells = generator.offshoreMm / generator.cellMm;
+	// The coast is read in a window just wide enough for its reach; relief needs more.
+	const coastPad = Math.min(pad, coastReachCells(generator) + PAD_EXTRA_CELLS);
+	const coastWindow: Grid = {
+		cell: window.cell,
+		originI: ti * T - coastPad,
+		originJ: tj * T - coastPad,
+		width: T + coastPad * 2,
+		height: T + coastPad * 2,
+	};
+	// A window entirely on land is everywhere far inland; a level absent from it adds nothing.
+	const landWindow = cropGrid(masks.grid, masks.land, coastWindow);
+	if (!landWindow.includes(1)) return undefined;
+	const coast = landWindow.includes(0) ? signedDistance(coastWindow, landWindow) : undefined;
+	const exactWithinM = (EXACT_SHORE_CELLS + SHORE_BLEND_CELLS) * window.cell;
+	/** Signed distance to the shore in meters at a cell of the tile: positive on land. */
+	const shoreAt = (li: number, lj: number, x: number, y: number): number => {
+		if (!coast) return riseM;
+		const raster = coast[(lj + coastPad) * coastWindow.width + li + coastPad] ?? 0;
+		const off = Math.abs(raster);
+		if (off >= exactWithinM) return raster;
+		const exact = coastline().distance(x, y, exactWithinM + window.cell);
+		const eased = smoothstep((off / window.cell - EXACT_SHORE_CELLS) / SHORE_BLEND_CELLS);
+		return Math.sign(raster) * (exact + (off - exact) * eased);
+	};
+	// Levels that cover the same ground (a lower class with nothing of its own painted) share
+	// their mask, and so everything worked out from it.
+	const depthsOf = new Map<Uint8Array, Float64Array | undefined>();
+	const depths = masks.levels.map((level) => {
+		if (!level.painted) return undefined;
+		const { mask } = level.painted;
+		if (!depthsOf.has(mask)) {
+			const levelWindow = cropGrid(masks.grid, mask, window);
+			depthsOf.set(mask, levelWindow.includes(1) ? depthInside(window, levelWindow) : undefined);
+		}
+		return depthsOf.get(mask);
+	});
+	const lowlandWavelengthM = generator.lowlandWavelengthMm * metersPerMm;
+	const hillWavelengthM = generator.hillWavelengthMm * metersPerMm;
+	const lowlandSeed = hashString('terrain/lowland', frame.seed);
+	const hillSeed = hashString('terrain/hills', frame.seed);
+	const peakSeed = hashString('terrain/peaks', frame.seed);
+	const relief = depths.some((depth) => depth !== undefined);
+	// Low ground has no edge where it meets water: the water beside it counts as part of it,
+	// as far out as an edge can matter, so it runs level into the sea or a lake.
+	const besideM = edgeDepthCells(generator) * window.cell;
+	const sunk = masks.basins.map(({ painted }) => {
+		const basin = cropGrid(masks.grid, painted.mask, window);
+		if (!basin.includes(1)) return undefined;
+		const fromBasin = depthInside(
+			window,
+			basin.map((cell) => 1 - cell),
+		);
+		const landOf = cropGrid(masks.grid, masks.land, window);
+		return depthInside(
+			window,
+			basin.map((cell, k) =>
+				cell === 1 || (landOf[k] === 0 && (fromBasin[k] ?? 0) <= besideM) ? 1 : 0,
+			),
+		);
+	});
+	const sizes = peakSizes(generator);
+	const edgeRampM = generator.edgeRampMm * metersPerMm;
+	/** How far each level has let the ground in at the cell in hand, 0 to 1. */
+	const entered = new Float64Array(masks.levels.length);
+	// Room: how deep relief runs near a point, as far as it matters for telling thin from wide.
+	// The lowest level covers everything painted, so its depth is the room for all of them.
+	const roomOf = (depth: Float64Array | undefined) =>
+		depth ? roomAround(window, depth, ROOM_CELLS) : undefined;
+	const room = roomOf(depths.find((depth) => depth !== undefined));
+	const sunkRooms = sunk.map(roomOf);
+	const edgeSeed = hashString('terrain/edge', frame.seed);
+	const wander = edgeWander(generator, metersPerMm, edgeSeed);
+	// A level's peaks are built when the tile first needs them, once for all levels with the
+	// same room.
+	const fields = new Map<RoomField, PeakField>();
+	const peaksOf = (room: RoomField): PeakField => {
+		let field = fields.get(room);
+		if (!field) {
+			field = new PeakField(
+				{ cell: window.cell, originI: ti * T, originJ: tj * T, width: T, height: T },
+				generator,
+				metersPerMm,
+				sizes,
+				peakPlaces(room, wander, generator, metersPerMm, edgeSeed),
+				peakSeed,
+			);
+			fields.set(room, field);
+		}
+		return field;
+	};
+	const foldM = generator.peakSpacingMm * metersPerMm * generator.foldOfSpacing;
+	const foldWavelengthM = generator.peakSpacingMm * metersPerMm * generator.foldWavelengthOfSpacing;
+	/** The height relief adds at a cell of the window: rolling ground, and each level's peaks. */
+	const reliefAt = (k: number, x: number, y: number): number => {
+		// The ground rises from each level's edge, wandered inward, over a ramp no longer than
+		// the room allows. Away from any relief there is no room, and nothing to work out.
+		const rampM = Math.min(edgeRampM, (room?.[k] ?? 0) * RAMP_OF_ROOM);
+		if (rampM <= 0) return 0;
+		const fromM = generator.peakStartOfRamp * rampM;
+		let wandered: number | undefined;
+		let intent = 0;
+		masks.levels.forEach((level, index) => {
+			const depth = depths[index]?.[k] ?? 0;
+			let within = 0;
+			if (level.painted && depth > fromM) {
+				wandered ??= wander.shareAt(x, y);
+				const { room: around } = level.painted;
+				const widest = sampleGrid(around.grid, around.widest, x, y);
+				const inside = depth - wander.most(widest) * wandered;
+				if (inside > fromM) within = smoothstep((inside - fromM) / (rampM - fromM));
+			}
+			entered[index] = within;
+			intent += level.share * within;
+		});
+		// `intent` is how far inside relief the point is at all, by its class's level.
+		if (intent <= 0) return 0;
+		// The slopes of every peak are bent by one slow noise, so no face is quite flat.
+		const u = x / foldWavelengthM;
+		const v = y / foldWavelengthM;
+		const bentX = x + foldM * noise3(u, v, FOLD_Z, peakSeed);
+		const bentY = y + foldM * noise3(u, v, FOLD_Z + FOLD_AXIS_OFFSET, peakSeed);
+		// Each level raises its own peaks, by the square of the intent it reaches.
+		let peaks = 0;
+		let before = 0;
+		let lastField: PeakField | undefined;
+		let lastHeight = 0;
+		masks.levels.forEach((level, index) => {
+			const reached = before + level.share;
+			const within = entered[index] ?? 0;
+			if (level.painted && within > 0) {
+				const field = peaksOf(level.painted.room);
+				if (field !== lastField) {
+					lastField = field;
+					lastHeight = field.at(bentX, bentY, generator.peakFacet * intent);
+				}
+				peaks += (reached * reached - before * before) * within * lastHeight;
+			}
+			before = reached;
+		});
+		const roll = HALF + HALF * noise3(x / hillWavelengthM, y / hillWavelengthM, HILL_Z, hillSeed);
+		return (1 - intent * intent) * intent * generator.hillM * roll + generator.peakM * peaks;
+	};
+	/**
+	 * How far into a basin a cell of the window lies, 0 to 1, and how far the ground is let
+	 * down there. A basin's edge wanders and eases in as a range's does.
+	 */
+	const basinAt = (k: number, x: number, y: number): { low: number; dropM: number } => {
+		let low = 0;
+		let dropM = 0;
+		masks.basins.forEach((basin, index) => {
+			const depth = sunk[index]?.[k] ?? 0;
+			const rampM = Math.min(edgeRampM, (sunkRooms[index]?.[k] ?? 0) * RAMP_OF_ROOM);
+			if (depth <= 0 || rampM <= 0) return;
+			const { room: around } = basin.painted;
+			const widest = sampleGrid(around.grid, around.widest, x, y);
+			const inside = depth - wander.most(widest) * wander.shareAt(x, y);
+			const fromM = generator.peakStartOfRamp * rampM;
+			if (inside <= fromM) return;
+			const within = smoothstep((inside - fromM) / (rampM - fromM));
+			low = Math.max(low, within);
+			dropM += basin.dropM * within;
+		});
+		return { low, dropM };
+	};
+	const basins = sunk.some((depth) => depth !== undefined);
+	const heights = new Float32Array(T * T);
+	const inland = new Float32Array(T * T);
+	const lows = basins ? new Float32Array(T * T) : undefined;
+	let nearShore = false;
+	for (let lj = 0; lj < T; lj++) {
+		for (let li = 0; li < T; li++) {
+			const k = (lj + pad) * window.width + li + pad;
+			const cell = lj * T + li;
+			const x = (window.originI + li + pad + HALF) * window.cell;
+			const y = (window.originJ + lj + pad + HALF) * window.cell;
+			const toCoast = shoreAt(li, lj, x, y);
+			const cells = toCoast / window.cell;
+			inland[cell] = Math.min(INLAND_LIMIT_CELLS, Math.max(-offshoreCells, cells));
+			if (cells > -offshoreCells) nearShore = true;
+			if (toCoast <= 0) {
+				// Water beside low ground is as low: its tone reaches the very shore.
+				if (lows) lows[cell] = basinAt(k, x, y).low;
+				continue;
+			}
+			const swell = noise3(x / lowlandWavelengthM, y / lowlandWavelengthM, LOWLAND_Z, lowlandSeed);
+			const bank = generator.bankM * smoothstep(toCoast / shoreBankM);
+			const rise =
+				smoothstep(toCoast / riseM) * (generator.landRiseM + generator.lowlandNoiseM * swell);
+			let height = bank + rise;
+			if (relief) height += reliefAt(k, x, y);
+			if (lows) {
+				const { low, dropM } = basinAt(k, x, y);
+				if (low > 0) {
+					// Low ground lies lower all over, and near the water has no bank: the shore's
+					// step is taken out of it, less and less as the land rises inland. It keeps a
+					// little of that rise, so it never sinks to the water's level.
+					const atShore = 1 - smoothstep(toCoast / riseM);
+					height = Math.max(height - dropM - low * atShore * bank, generator.basinFloor * rise);
+					lows[cell] = low;
+				}
+			}
+			heights[cell] = Math.max(0, height);
+		}
+	}
+	if (!nearShore) return undefined;
+	const low = lows?.some((share) => share > 0) ? lows : undefined;
+	return { ti, tj, fingerprint, heights, inland, ...(low ? { low } : {}) };
 }
 
 const CELLS_PER_WORD = 4;
+const HASH_SEED_A = 0x811c9dc5;
+const HASH_SEED_B = 0x9747b28c;
+const HASH_PRIME_A = 0x01000193;
+const HASH_PRIME_B = 0x9e3779b1;
+const HASH_SHIFT = 15;
+const HEX = 16;
 
 /**
- * Fingerprint of a tile's own cells in every mask, read four cells to a 32-bit word. Only a
- * cache key on this machine, so byte order doesn't matter.
+ * Fingerprint of a tile's own cells in every mask and room field, the masks read four cells
+ * to a 32-bit word. Only a cache key on this machine, so byte order doesn't matter. Every
+ * tile is fingerprinted on every derive, so this is two plain multiply-and-mix streams, not
+ * the shared fingerprint. A level with nothing painted in or near the tile adds nothing, so
+ * the first stroke of a class leaves every tile it doesn't reach as it was.
  */
 function coreFingerprint(
-	masks: RegionMasks,
-	words: Uint32Array[],
+	grid: Grid,
+	land: Uint32Array,
+	levels: readonly ({ mask: Uint32Array; room: RoomField } | undefined)[],
 	ti: number,
 	tj: number,
 ): { digest: string; land: boolean } {
-	const { grid } = masks;
-	const fingerprint = new Fingerprint();
-	let land = false;
-	const rowWords = TERRAIN_TILE_CELLS / CELLS_PER_WORD;
-	words.forEach((mask, index) => {
-		for (let lj = 0; lj < TERRAIN_TILE_CELLS; lj++) {
-			const cell =
-				(tj * TERRAIN_TILE_CELLS + lj - grid.originJ) * grid.width +
-				ti * TERRAIN_TILE_CELLS -
-				grid.originI;
-			const from = cell / CELLS_PER_WORD;
-			for (let w = 0; w < rowWords; w++) {
-				const word = mask[from + w] ?? 0;
-				if (word !== 0 && index === 0) land = true;
-				fingerprint.add(word);
+	const rowWords = T / CELLS_PER_WORD;
+	/** The room over the tile: its peaks, and those of the tiles around it, are sized by it. */
+	const roomStream = ({ grid: coarse, depth, widest }: RoomField, salt: number) => {
+		const perTile = (T * grid.cell) / coarse.cell;
+		let a = HASH_SEED_A ^ salt;
+		let b = HASH_SEED_B + salt;
+		let any = false;
+		for (let lj = 0; lj < perTile; lj++) {
+			const row =
+				(tj * perTile + lj - coarse.originJ) * coarse.width + ti * perTile - coarse.originI;
+			for (let li = 0; li < perTile; li++) {
+				const reaches = Math.round(widest[row + li] ?? 0);
+				if (reaches !== 0) any = true;
+				a = Math.imul(a ^ reaches, HASH_PRIME_A);
+				b = Math.imul(b + Math.round(depth[row + li] ?? 0), HASH_PRIME_B);
+				b ^= b >>> HASH_SHIFT;
 			}
 		}
+		return { a, b, any };
+	};
+	const stream = (mask: Uint32Array, salt: number) => {
+		let a = HASH_SEED_A ^ salt;
+		let b = HASH_SEED_B + salt;
+		let any = false;
+		for (let lj = 0; lj < T; lj++) {
+			const from =
+				((tj * T + lj - grid.originJ) * grid.width + ti * T - grid.originI) / CELLS_PER_WORD;
+			for (let w = 0; w < rowWords; w++) {
+				const word = mask[from + w] ?? 0;
+				if (word !== 0) any = true;
+				a = Math.imul(a ^ word, HASH_PRIME_A);
+				b = Math.imul(b + word, HASH_PRIME_B);
+				b ^= b >>> HASH_SHIFT;
+			}
+		}
+		return { a, b, any };
+	};
+	const ground = stream(land, 0);
+	let { a, b } = ground;
+	levels.forEach((painted, index) => {
+		if (!painted) return;
+		for (const level of [
+			stream(painted.mask, index + 1),
+			roomStream(painted.room, levels.length + index + 1),
+		]) {
+			if (!level.any) continue;
+			a = Math.imul(a ^ level.a, HASH_PRIME_A);
+			b = Math.imul(b ^ level.b, HASH_PRIME_B);
+		}
 	});
-	return { digest: fingerprint.digest(), land };
+	return { digest: `${(a >>> 0).toString(HEX)}:${(b >>> 0).toString(HEX)}`, land: ground.any };
 }
 
 /** The tallest the terrain can stand: bounds how far the tilted view lifts anything. */
-export function maxHeightM(generator: TerrainGenerator, relief: readonly ReliefClass[]): number {
-	const tallestRelief = relief.reduce((max, cls) => Math.max(max, cls.peakM), 0);
-	return generator.landRiseM + generator.lowlandNoiseM + tallestRelief;
+export function maxHeightM(generator: TerrainGenerator): number {
+	return (
+		generator.bankM +
+		generator.landRiseM +
+		generator.lowlandNoiseM +
+		Math.max(generator.hillM, generator.peakM)
+	);
 }
 
-export function heightfield(input: HeightInput, cache: HeightCache): Heightfield {
+/**
+ * The intent as steps, lowest class first. Each step covers everything painted at least that
+ * high, so a higher class rises out of the lower ones around it, and the steps add up to the
+ * class's level deep inside it. Every class of the pack takes part, painted or not, so the
+ * first stroke of one class never changes the shape of another.
+ */
+function intentLevels(
+	{ relief, generator, frame, metersPerMm }: HeightInput,
+	grid: Grid,
+): IntentLevel[] {
+	const ordered = relief
+		.filter(({ cls }) => cls.level > 0)
+		.sort(
+			(a, b) =>
+				a.cls.level - b.cls.level || (a.cls.id < b.cls.id ? -1 : a.cls.id > b.cls.id ? 1 : 0),
+		);
+	const own = ordered.map(({ outline }) =>
+		outline.length > 0 ? rasterize(grid, pathsToRings(outline, frame.quantumM)) : undefined,
+	);
+	// A level with nothing of its own painted covers the very ground of the level above: the
+	// two share one mask, and one room.
+	const rooms = new Map<Uint8Array, RoomField>();
+	const roomOf = (mask: Uint8Array) => {
+		let room = rooms.get(mask);
+		if (!room) {
+			room = roomField(grid, mask, generator, metersPerMm);
+			rooms.set(mask, room);
+		}
+		return room;
+	};
+	return ordered.map(({ cls }, index) => {
+		const painted = own.slice(index).filter((mask) => mask !== undefined);
+		const [first, ...higher] = painted;
+		let mask = first;
+		if (first && higher.length > 0) {
+			mask = Uint8Array.from(first);
+			for (const other of higher) {
+				for (let k = 0; k < mask.length; k++) if (other[k] === 1) mask[k] = 1;
+			}
+		}
+		return {
+			share: cls.level - (ordered[index - 1]?.cls.level ?? 0),
+			...(mask ? { painted: { mask, room: roomOf(mask) } } : {}),
+		};
+	});
+}
+
+/** The classes that let the ground down, each where it was painted. */
+function basinsOf({ relief, generator, frame, metersPerMm }: HeightInput, grid: Grid): Basin[] {
+	return relief.flatMap(({ cls, outline }): Basin[] => {
+		if (!cls.basinM || outline.length === 0) return [];
+		const mask = rasterize(grid, pathsToRings(outline, frame.quantumM));
+		return [
+			{ dropM: cls.basinM, painted: { mask, room: roomField(grid, mask, generator, metersPerMm) } },
+		];
+	});
+}
+
+/**
+ * How far beyond its own edge a painted stroke can change a tile: land as far as it rises
+ * inland and its water is tracked out to sea, relief as far as it changes the room of relief
+ * beside it.
+ */
+export function heightReachM(generator: TerrainGenerator, metersPerMm: number): number {
+	return (
+		Math.max(generator.landRiseMm, generator.offshoreMm, ROOM_CELLS * generator.cellMm) *
+		metersPerMm
+	);
+}
+
+/**
+ * How deep inside a painted edge the ground can still be rising, in cells: as far as the edge
+ * wanders at most, then its ramp. (How large peaks grow is read from the region's coarse
+ * fields, not from a tile's own window.)
+ */
+function edgeDepthCells(generator: TerrainGenerator): number {
+	return Math.ceil((generator.outlineWanderMm + generator.edgeRampMm) / generator.cellMm);
+}
+
+export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	const { land, relief, generator, frame, metersPerMm } = input;
 	const cellM = generator.cellMm * metersPerMm;
-	const tiles = new Map<string, Float32Array>();
-	const fingerprints = new Map<string, string>();
+	const offshoreCells = generator.offshoreMm / generator.cellMm;
+	const tiles = new Map<string, HeightTile>();
 	if (land.length === 0) {
 		cache.tiles.clear();
-		return new Heightfield(cellM, tiles, fingerprints);
+		cache.open.clear();
+		cache.last = undefined;
+		cache.sea.last = undefined;
+		return { cellM, offshoreCells, tiles };
 	}
-	const reachM = Math.max(generator.landRiseDistanceM, ...relief.map(({ cls }) => cls.rampM));
-	const padCells = Math.ceil(reachM / cellM) + PAD_EXTRA_CELLS;
-	const reachTiles = Math.ceil(padCells / TERRAIN_TILE_CELLS);
-	const plans: ReliefPlan[] = [...relief]
-		.sort((a, b) => (a.cls.id < b.cls.id ? -1 : a.cls.id > b.cls.id ? 1 : 0))
-		.map((area) => ({ area, seed: hashString(`terrain/${area.cls.id}`, frame.seed) }));
+	const padCells =
+		Math.max(coastReachCells(generator), edgeDepthCells(generator), roomPadCells(ROOM_CELLS)) +
+		PAD_EXTRA_CELLS;
+	const reachTiles = Math.ceil(padCells / T);
 	const key = JSON.stringify({
 		generator,
 		frame,
 		metersPerMm,
-		classes: plans.map((p) => p.area.cls),
+		classes: relief.map(({ cls }) => cls),
 	});
+	// Most derives change nothing the heights read: then the last result stands as it is.
+	const inputs = new Fingerprint().addString(key);
+	addPaths(inputs, land);
+	for (const { outline } of relief) addPaths(inputs, outline);
+	const inputsKey = inputs.digest();
+	if (cache.last?.inputs === inputsKey) return cache.last.heights;
 
-	const tileM = cellM * TERRAIN_TILE_CELLS;
+	const tileM = cellM * T;
 	const bounds = getBoundsPaths(land);
 	const first = {
 		ti: Math.floor((bounds.left * frame.quantumM) / tileM),
@@ -279,56 +1023,85 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heightfield
 		ti: Math.floor((bounds.right * frame.quantumM) / tileM),
 		tj: Math.floor((bounds.bottom * frame.quantumM) / tileM),
 	};
-	const margin = reachTiles + 1;
+	// Tiles are kept up to `reachTiles` beyond the land, and each reads that far beyond itself.
+	const margin = reachTiles * 2;
 	const grid: Grid = {
 		cell: cellM,
-		originI: (first.ti - margin) * TERRAIN_TILE_CELLS,
-		originJ: (first.tj - margin) * TERRAIN_TILE_CELLS,
-		width: (last.ti - first.ti + 1 + margin * 2) * TERRAIN_TILE_CELLS,
-		height: (last.tj - first.tj + 1 + margin * 2) * TERRAIN_TILE_CELLS,
+		originI: (first.ti - margin) * T,
+		originJ: (first.tj - margin) * T,
+		width: (last.ti - first.ti + 1 + margin * 2) * T,
+		height: (last.tj - first.tj + 1 + margin * 2) * T,
 	};
 	const masks: RegionMasks = {
 		grid,
 		land: rasterize(grid, pathsToRings(land, frame.quantumM)),
-		relief: plans.map((plan) => rasterize(grid, pathsToRings(plan.area.outline, frame.quantumM))),
+		levels: intentLevels(input, grid),
+		basins: basinsOf(input, grid),
 	};
-	const words = [masks.land, ...masks.relief].map((mask) => new Uint32Array(mask.buffer));
+	const landWords = new Uint32Array(masks.land.buffer);
+	// Everything painted that shapes the ground: each level, then each basin.
+	const levelWords = [...masks.levels, ...masks.basins].map((zone) =>
+		zone.painted
+			? { mask: new Uint32Array(zone.painted.mask.buffer), room: zone.painted.room }
+			: undefined,
+	);
 	const cores = new Map<string, { digest: string; land: boolean }>();
-	for (let tj = first.tj - reachTiles; tj <= last.tj + reachTiles; tj++) {
-		for (let ti = first.ti - reachTiles; ti <= last.ti + reachTiles; ti++) {
-			cores.set(tileKey(ti, tj), coreFingerprint(masks, words, ti, tj));
+	for (let tj = first.tj - margin; tj <= last.tj + margin; tj++) {
+		for (let ti = first.ti - margin; ti <= last.ti + margin; ti++) {
+			cores.set(tileKey(ti, tj), coreFingerprint(grid, landWords, levelWords, ti, tj));
 		}
 	}
-	for (let tj = first.tj; tj <= last.tj; tj++) {
-		for (let ti = first.ti; ti <= last.ti; ti++) {
+	let segments: SegmentIndex | undefined;
+	const coastline = () => {
+		segments ??= new SegmentIndex(land, frame.quantumM, SHORE_BUCKET_CELLS * cellM);
+		return segments;
+	};
+	const open = new Map<string, string>();
+	for (let tj = first.tj - reachTiles; tj <= last.tj + reachTiles; tj++) {
+		for (let ti = first.ti - reachTiles; ti <= last.ti + reachTiles; ti++) {
 			const id = tileKey(ti, tj);
-			if (!cores.get(id)?.land) continue;
 			const fingerprint = new Fingerprint().addString(key).add(ti).add(tj);
+			let landNear = false;
 			for (let dj = -reachTiles; dj <= reachTiles; dj++) {
 				for (let di = -reachTiles; di <= reachTiles; di++) {
-					fingerprint.addString(cores.get(tileKey(ti + di, tj + dj))?.digest ?? '');
+					const core = cores.get(tileKey(ti + di, tj + dj));
+					fingerprint.addString(core?.digest ?? '');
+					landNear ||= core?.land === true;
 				}
 			}
+			if (!landNear) continue;
 			const digest = fingerprint.digest();
-			let entry = cache.tiles.get(id);
-			if (entry && entry.fingerprint === digest) {
-				cache.reused += 1;
-			} else {
+			if (cache.open.get(id) === digest) {
+				open.set(id, digest);
+				continue;
+			}
+			let tile = cache.tiles.get(id);
+			if (tile?.fingerprint !== digest) {
 				const window: Grid = {
 					cell: cellM,
-					originI: ti * TERRAIN_TILE_CELLS - padCells,
-					originJ: tj * TERRAIN_TILE_CELLS - padCells,
-					width: TERRAIN_TILE_CELLS + padCells * 2,
-					height: TERRAIN_TILE_CELLS + padCells * 2,
+					originI: ti * T - padCells,
+					originJ: tj * T - padCells,
+					width: T + padCells * 2,
+					height: T + padCells * 2,
 				};
-				entry = { fingerprint: digest, heights: computeTile(window, masks, plans, input) };
-				cache.tiles.set(id, entry);
+				tile = computeTile(ti, tj, digest, window, masks, input, coastline);
 				cache.computed += 1;
 			}
-			tiles.set(id, entry.heights);
-			fingerprints.set(id, digest);
+			if (tile) {
+				cache.tiles.set(id, tile);
+				tiles.set(id, tile);
+			} else {
+				open.set(id, digest);
+			}
 		}
 	}
 	for (const id of cache.tiles.keys()) if (!tiles.has(id)) cache.tiles.delete(id);
-	return new Heightfield(cellM, tiles, fingerprints);
+	cache.open = open;
+	const sea = seaField(
+		{ land, mask: { grid, land: masks.land }, generator, frame, metersPerMm },
+		cache.sea,
+	);
+	const heights = { cellM, offshoreCells, tiles, sea };
+	cache.last = { inputs: inputsKey, heights };
+	return heights;
 }

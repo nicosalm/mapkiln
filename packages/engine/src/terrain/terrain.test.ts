@@ -1,123 +1,472 @@
-import { fantasyPack, inkStyle, type ReliefClass, terrainGenerator } from '@map/packs';
+import {
+	fantasyPack,
+	inkStyle,
+	type ReliefClass,
+	type TerrainGenerator,
+	terrainGenerator,
+} from '@map/packs';
+import { groundSource, seenGroundY } from '@map/scene';
+import type { Paths64 } from 'clipper2-ts';
 import { describe, expect, it } from 'vitest';
-import { groundY } from '../derive';
 import { ringToPath } from '../geometry';
 import { circle, FRAME, METERS_PER_MM } from '../test-fixtures';
-import { drape } from './drape';
-import { HeightCache, heightfield, maxHeightM, TERRAIN_TILE_CELLS } from './heightfield';
-import { terrainView, ViewCache } from './view';
+import {
+	HeightCache,
+	type Heights,
+	heightfield,
+	maxHeightM,
+	reliefSettledCells,
+} from './heightfield';
+import { SurfaceCache, surfaceItems } from './surface';
 
 const ISLAND_RADIUS_M = 900_000;
 const RANGE_RADIUS_M = 220_000;
-const mountains = fantasyPack.relief.find((cls) => cls.id === 'mountains') as ReliefClass;
-const land = [ringToPath(circle(0, 0, ISLAND_RADIUS_M), FRAME.quantumM, 0)];
-const range = [ringToPath(circle(0, 0, RANGE_RADIUS_M), FRAME.quantumM, 0)];
+const CELL_M = terrainGenerator.cellMm * METERS_PER_MM;
+const LIFT_PER_M = (inkStyle.terrain.liftMmPerKm / 1000) * METERS_PER_MM;
+const classOf = (id: string) => fantasyPack.relief.find((cls) => cls.id === id) as ReliefClass;
+const mountains = classOf('mountains');
+const hills = classOf('hills');
+const lowland = classOf('lowland');
+const disc = (x: number, y: number, radius: number): Paths64 => [
+	ringToPath(circle(x, y, radius), FRAME.quantumM, 0),
+];
+const land = disc(0, 0, ISLAND_RADIUS_M);
 
-function build(
-	relief = [{ cls: mountains, outline: range }],
-	caches = { h: new HeightCache(), v: new ViewCache() },
-) {
-	const heights = heightfield(
-		{ land, relief, generator: terrainGenerator, frame: FRAME, metersPerMm: METERS_PER_MM },
-		caches.h,
-	);
-	const view = terrainView(
-		heights,
-		heights.tileIndexes(),
-		{
-			style: inkStyle.terrain,
-			metersPerMm: METERS_PER_MM,
-			maxHeightM: maxHeightM(terrainGenerator, fantasyPack.relief),
-		},
-		caches.v,
-	);
-	return { heights, view, caches };
+interface Painted {
+	mountains?: Paths64;
+	hills?: Paths64;
+	lowland?: Paths64;
 }
 
-const { heights, view } = build();
+function heightsOf(
+	painted: Painted,
+	cache = new HeightCache(),
+	generator: TerrainGenerator = terrainGenerator,
+): Heights {
+	return heightfield(
+		{
+			land,
+			relief: [
+				{ cls: mountains, outline: painted.mountains ?? [] },
+				{ cls: hills, outline: painted.hills ?? [] },
+				{ cls: lowland, outline: painted.lowland ?? [] },
+			],
+			generator,
+			frame: FRAME,
+			metersPerMm: METERS_PER_MM,
+		},
+		cache,
+	);
+}
+
+function terrainOf(heights: Heights) {
+	const everywhere = {
+		minX: -ISLAND_RADIUS_M,
+		minY: -ISLAND_RADIUS_M,
+		maxX: ISLAND_RADIUS_M,
+		maxY: ISLAND_RADIUS_M,
+	};
+	const cache = new SurfaceCache();
+	const sources = { ground: [{ id: 'op', bounds: everywhere }], cover: [] };
+	const surface = surfaceItems(heights, new Map(), sources, 0, cache);
+	return { surface, terrain: groundSource(surface, heights.sea) };
+}
+
+/** Height at every cell center within `radius` of the origin, by cell index. */
+function cells(heights: Heights, radius: number): Map<string, number> {
+	const { terrain } = terrainOf(heights);
+	const reach = Math.ceil(radius / CELL_M);
+	const out = new Map<string, number>();
+	for (let j = -reach; j < reach; j++) {
+		for (let i = -reach; i < reach; i++) {
+			out.set(`${i},${j}`, terrain.heightAt((i + 0.5) * CELL_M, (j + 0.5) * CELL_M));
+		}
+	}
+	return out;
+}
+
+const range = heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) });
+const { surface, terrain } = terrainOf(range);
+/** Relief this far inside a painted edge no longer depends on where the edge is. */
+const settledM = reliefSettledCells(terrainGenerator) * CELL_M;
+/**
+ * A peak's own slope is steepened by at most this much, where its folds and the ramp at a
+ * range's edge add up.
+ */
+const STEEPEST_OF_PEAK = 3.5;
 
 describe('heightfield', () => {
 	it('is flat at sea level off the land, low on plains, high in the range', () => {
-		expect(heights.sample(ISLAND_RADIUS_M * 1.5, 0)).toBe(0);
-		const plain = heights.sample(-ISLAND_RADIUS_M * 0.6, 0);
+		expect(terrain.heightAt(ISLAND_RADIUS_M * 1.5, 0)).toBe(0);
+		const plain = terrain.heightAt(-ISLAND_RADIUS_M * 0.6, 0);
 		expect(plain).toBeGreaterThan(0);
-		expect(plain).toBeLessThan(terrainGenerator.landRiseM + terrainGenerator.lowlandNoiseM);
-		const peak = Math.max(
-			...Array.from({ length: 21 }, (_, k) => heights.sample((k - 10) * 10_000, 0)),
+		expect(plain).toBeLessThan(
+			terrainGenerator.bankM + terrainGenerator.landRiseM + terrainGenerator.lowlandNoiseM,
 		);
-		expect(peak).toBeGreaterThan(mountains.peakM / 2);
+		const tallest = Math.max(...cells(range, RANGE_RADIUS_M).values());
+		expect(tallest).toBeGreaterThan(terrainGenerator.peakM / 2);
+		expect(tallest).toBeLessThanOrEqual(maxHeightM(terrainGenerator));
 	});
 
-	it('is the same with warm caches, and recomputes only tiles near an edit', () => {
-		const warm = build();
-		const smaller = [
-			{
-				cls: mountains,
-				outline: [ringToPath(circle(0, 0, RANGE_RADIUS_M * 0.8), FRAME.quantumM, 0)],
-			},
-		];
-		const computedBefore = warm.caches.h.computed;
-		const edited = build(smaller, warm.caches).heights;
-		const fresh = build(smaller).heights;
-		for (let i = -50; i <= 50; i += 7) {
-			for (let j = -50; j <= 50; j += 7)
-				expect(edited.at(i * 9, j * 9)).toBe(fresh.at(i * 9, j * 9));
-		}
-		const changed = warm.caches.h.computed - computedBefore;
-		expect(changed).toBeGreaterThan(0);
-		expect(changed).toBeLessThan(heights.tileIndexes().length);
-	});
-});
-
-describe('tilted view', () => {
-	it('draws flat ground where it lies, and lifts high ground up the page', () => {
-		const flat = view.place(-ISLAND_RADIUS_M * 0.6, 0);
-		expect(flat.visible).toBe(true);
-		expect(flat.liftM).toBeLessThan(view.pixelM * 2 * (terrainGenerator.landRiseM / 100));
-		expect(view.liftAt(0, 0)).toBeGreaterThan(view.liftAt(-ISLAND_RADIUS_M * 0.6, 0) * 5);
-	});
-
-	it('hides ground behind nearer ridges, and shows the plain in front of the range', () => {
-		expect(view.place(0, RANGE_RADIUS_M * 1.05).visible).toBe(true);
-		// Terrain hides only what lies within its lift behind it: valleys inside the range.
-		const insideRange = Array.from({ length: 40 }, (_, k) => RANGE_RADIUS_M * (0.9 - k * 0.045));
-		expect(insideRange.some((y) => !view.place(0, y).visible)).toBe(true);
-	});
-
-	it('outlines the range where it folds out of sight, and nowhere on the plains', () => {
-		const outlines = [...view.tiles.values()].flatMap((tile) => tile.outlines);
-		expect(outlines.length).toBeGreaterThan(0);
-		for (const line of outlines) {
-			for (let i = 0; i + 1 < line.length; i += 2) {
-				const x = line[i] ?? 0;
-				expect(Math.abs(x)).toBeLessThan(RANGE_RADIUS_M * 1.2);
+	it('has no step anywhere: neighboring cells differ by a bounded slope', () => {
+		const peakReachM =
+			terrainGenerator.peakSpacingMm * terrainGenerator.peakReachOfSpacing * METERS_PER_MM;
+		const steepest = (terrainGenerator.peakM / peakReachM) * CELL_M * STEEPEST_OF_PEAK;
+		const heights = cells(range, RANGE_RADIUS_M * 1.2);
+		for (const [key, height] of heights) {
+			const [i = 0, j = 0] = key.split(',').map(Number);
+			for (const neighbor of [`${i + 1},${j}`, `${i},${j + 1}`]) {
+				const other = heights.get(neighbor);
+				if (other !== undefined) expect(Math.abs(other - height)).toBeLessThan(steepest);
 			}
 		}
 	});
 
-	it('points at the ground a pointer is over, lifted or not', () => {
-		const surface = {
-			cellM: view.pixelM,
-			tileCells: TERRAIN_TILE_CELLS * Math.round(heights.cellM / view.pixelM),
-			tiles: [...view.tiles.values()].map(({ ti, tj, seenY }) => ({ ti, tj, seenY })),
-		};
-		for (const [x, y] of [
-			[-ISLAND_RADIUS_M * 0.6, 0],
-			[30_000, RANGE_RADIUS_M * 0.5],
-		] as const) {
-			const pageY = y - view.liftAt(x, y);
-			expect(Math.abs(groundY(surface, x, pageY) - y)).toBeLessThan(view.pixelM * 3);
+	it('rises from the painted edge: nothing outside it, foothills just inside', () => {
+		const plains = heightsOf({});
+		const flat = terrainOf(plains).terrain;
+		for (let turn = 0; turn < 12; turn++) {
+			const angle = (turn / 12) * Math.PI * 2;
+			const at = (radius: number) => [Math.cos(angle) * radius, Math.sin(angle) * radius] as const;
+			const [ox, oy] = at(RANGE_RADIUS_M + CELL_M * 3);
+			expect(terrain.heightAt(ox, oy)).toBeCloseTo(flat.heightAt(ox, oy), 3);
+			const [ix, iy] = at(RANGE_RADIUS_M - CELL_M * 2);
+			const added = terrain.heightAt(ix, iy) - flat.heightAt(ix, iy);
+			expect(added).toBeGreaterThanOrEqual(0);
+			expect(added).toBeLessThan(terrainGenerator.peakM * 0.1);
+		}
+	});
+
+	it('keeps peaks where they are: repainting wider changes nothing deep inside', () => {
+		const core = CELL_M * 30;
+		const before = cells(heightsOf({ mountains: disc(0, 0, core + settledM) }), core);
+		const after = cells(heightsOf({ mountains: disc(0, 0, (core + settledM) * 1.2) }), core);
+		for (const [key, height] of before) {
+			const [i = 0, j = 0] = key.split(',').map(Number);
+			const distance = Math.sqrt((i + 0.5) ** 2 + (j + 0.5) ** 2) * CELL_M;
+			if (distance < core) expect(after.get(key)).toBe(height);
+		}
+	});
+
+	it('lets mountains rise out of the hills around them, never out of a trough', () => {
+		const hillsOnly = heightsOf({ hills: disc(0, 0, RANGE_RADIUS_M * 1.6) });
+		const both = heightsOf({
+			hills: disc(0, 0, RANGE_RADIUS_M * 1.6),
+			mountains: disc(0, 0, RANGE_RADIUS_M),
+		});
+		const lower = cells(hillsOnly, RANGE_RADIUS_M * 1.5);
+		const upper = cells(both, RANGE_RADIUS_M * 1.5);
+		for (const [key, height] of lower) {
+			expect(upper.get(key) ?? 0).toBeGreaterThan(height - terrainGenerator.hillM);
+		}
+	});
+
+	it('does not reshape one class when another is first painted far away', () => {
+		const withHills = heightsOf({
+			mountains: disc(0, 0, RANGE_RADIUS_M),
+			hills: disc(-600_000, 0, 60_000),
+		});
+		const before = cells(range, RANGE_RADIUS_M);
+		const after = cells(withHills, RANGE_RADIUS_M);
+		for (const [key, height] of before) expect(after.get(key)).toBe(height);
+	});
+
+	it('is the same with warm caches, and recomputes only tiles near an edit', () => {
+		const cache = new HeightCache();
+		heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, cache);
+		const computedBefore = cache.computed;
+		const smaller = { mountains: disc(0, 0, RANGE_RADIUS_M * 0.8) };
+		const edited = heightsOf(smaller, cache);
+		const fresh = heightsOf(smaller);
+		for (const [id, tile] of fresh.tiles) {
+			expect(edited.tiles.get(id)?.heights).toEqual(tile.heights);
+		}
+		const changed = cache.computed - computedBefore;
+		expect(changed).toBeGreaterThan(0);
+		expect(changed).toBeLessThan(fresh.tiles.size);
+	});
+});
+
+describe('how a range meets the plain', () => {
+	const heights = cells(range, RANGE_RADIUS_M * 1.1);
+	/** The step between neighboring cells that all but the steepest twentieth stay under, in a ring around the range's middle. */
+	function steepBetween(fromM: number, toM: number): number {
+		const steps: number[] = [];
+		for (const [key, height] of heights) {
+			const [i = 0, j = 0] = key.split(',').map(Number);
+			const distance = Math.sqrt((i + 0.5) ** 2 + (j + 0.5) ** 2) * CELL_M;
+			if (distance < fromM || distance >= toM) continue;
+			for (const neighbor of [`${i + 1},${j}`, `${i},${j + 1}`]) {
+				const other = heights.get(neighbor);
+				if (other !== undefined) steps.push(Math.abs(other - height));
+			}
+		}
+		steps.sort((a, b) => a - b);
+		return steps[Math.floor(steps.length * 0.95)] ?? 0;
+	}
+	function tallestBetween(fromM: number, toM: number): number {
+		let tallest = 0;
+		for (const [key, height] of heights) {
+			const [i = 0, j = 0] = key.split(',').map(Number);
+			const distance = Math.sqrt((i + 0.5) ** 2 + (j + 0.5) ** 2) * CELL_M;
+			if (distance >= fromM && distance < toM) tallest = Math.max(tallest, height);
+		}
+		return tallest;
+	}
+
+	// The range used to end in a ring of small peaks as steep as its tallest: a slab on the plain.
+	it('as foothills: its outer belt is far lower and far gentler than its middle', () => {
+		const belt = [RANGE_RADIUS_M * 0.93, RANGE_RADIUS_M] as const;
+		const middle = [0, RANGE_RADIUS_M * 0.5] as const;
+		expect(tallestBetween(...belt)).toBeLessThan(tallestBetween(...middle) * 0.25);
+		expect(steepBetween(...belt)).toBeLessThan(steepBetween(...middle) * 0.4);
+	});
+
+	it('with every peak at full height when the pack asks for no foothills', () => {
+		const abrupt = cells(
+			heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, new HeightCache(), {
+				...terrainGenerator,
+				foothillWay: 0,
+			}),
+			RANGE_RADIUS_M,
+		);
+		let taller = 0;
+		for (const [key, height] of abrupt) {
+			expect(height).toBeGreaterThanOrEqual((heights.get(key) ?? 0) - 1e-3);
+			if (height > (heights.get(key) ?? 0) + 1) taller += 1;
+		}
+		expect(taller).toBeGreaterThan(0);
+	});
+
+	it('on hollow slopes: lower everywhere than straight ones, but for the summits', () => {
+		const straight = cells(
+			heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, new HeightCache(), {
+				...terrainGenerator,
+				peakHollow: 0,
+			}),
+			RANGE_RADIUS_M,
+		);
+		let lower = 0;
+		for (const [key, height] of heights) {
+			if (!straight.has(key)) continue;
+			expect(height).toBeLessThanOrEqual((straight.get(key) ?? 0) + 1e-3);
+			if (height < (straight.get(key) ?? 0) - 1) lower += 1;
+		}
+		expect(lower).toBeGreaterThan(straight.size * 0.3);
+		// A summit is as high either way: the tallest ground hardly differs.
+		const tallest = (values: Map<string, number>) => Math.max(...values.values());
+		expect(tallest(heights)).toBeGreaterThan(tallest(straight) * 0.9);
+	});
+});
+
+describe('low ground', () => {
+	const LOW_RADIUS_M = 150_000;
+	const DROP_M = lowland.basinM ?? 0;
+	const plains = heightsOf({});
+	const flat = terrainOf(plains).terrain;
+
+	describe('inland', () => {
+		const basin = heightsOf({ lowland: disc(0, 0, LOW_RADIUS_M) });
+		const sunk = terrainOf(basin).terrain;
+
+		it('lies lower than the plain by its drop, well inside what was painted', () => {
+			for (const [x, y] of [
+				[0, 0],
+				[LOW_RADIUS_M * 0.4, 0],
+				[0, -LOW_RADIUS_M * 0.4],
+			] as const) {
+				expect(sunk.heightAt(x, y)).toBeCloseTo(flat.heightAt(x, y) - DROP_M, 0);
+				expect(sunk.flatAt(x, y)).toBeCloseTo(1);
+			}
+		});
+
+		it('changes nothing outside what was painted', () => {
+			for (let turn = 0; turn < 12; turn++) {
+				const angle = (turn / 12) * Math.PI * 2;
+				const x = Math.cos(angle) * (LOW_RADIUS_M + CELL_M * 3);
+				const y = Math.sin(angle) * (LOW_RADIUS_M + CELL_M * 3);
+				expect(sunk.heightAt(x, y)).toBeCloseTo(flat.heightAt(x, y), 3);
+				expect(sunk.flatAt(x, y)).toBe(0);
+			}
+		});
+
+		it('eases down from its edge: no step anywhere', () => {
+			const reach = Math.ceil((LOW_RADIUS_M * 1.1) / CELL_M);
+			for (let i = -reach; i < reach; i++) {
+				const here = sunk.heightAt((i + 0.5) * CELL_M, CELL_M / 2);
+				const next = sunk.heightAt((i + 1.5) * CELL_M, CELL_M / 2);
+				expect(Math.abs(next - here)).toBeLessThan(DROP_M * 0.5);
+			}
+		});
+
+		it('does not reshape a range when it is first painted far away', () => {
+			const withBasin = heightsOf({
+				mountains: disc(0, 0, RANGE_RADIUS_M),
+				lowland: disc(-600_000, 0, 60_000),
+			});
+			const before = cells(range, RANGE_RADIUS_M);
+			const after = cells(withBasin, RANGE_RADIUS_M);
+			for (const [key, height] of before) expect(after.get(key)).toBe(height);
+		});
+	});
+
+	// Low ground used to treat the shore as one of its own edges: it faded out along the
+	// water, and the shore's bank stood between the two as a pale rim.
+	describe('against the water', () => {
+		const SHORE_X = ISLAND_RADIUS_M;
+		const coastal = heightsOf({ lowland: disc(SHORE_X, 0, LOW_RADIUS_M) });
+		const wet = terrainOf(coastal).terrain;
+		/** Points along the x axis, this far inland of the shore. */
+		const inlandOf = (source: typeof wet, distanceM: number) => ({
+			height: source.heightAt(SHORE_X - distanceM, 0),
+			low: source.flatAt(SHORE_X - distanceM, 0),
+		});
+
+		it('runs level into it: the shore has no bank there', () => {
+			const bankReachM = terrainGenerator.bankMm * METERS_PER_MM;
+			expect(inlandOf(flat, bankReachM).height).toBeGreaterThan(terrainGenerator.bankM * 0.9);
+			expect(inlandOf(wet, bankReachM).height).toBeLessThan(terrainGenerator.bankM * 0.2);
+		});
+
+		it('is low ground right up to the shore, and still land', () => {
+			for (const cellsInland of [0.75, 2, 6]) {
+				const { height, low } = inlandOf(wet, cellsInland * CELL_M);
+				expect(low).toBeGreaterThan(0.95);
+				expect(height).toBeGreaterThan(0);
+			}
+		});
+
+		it('still rises inland, so water runs off it to the shore', () => {
+			expect(inlandOf(wet, LOW_RADIUS_M * 0.5).height).toBeGreaterThan(
+				inlandOf(wet, CELL_M * 2).height,
+			);
+		});
+	});
+});
+
+describe('terrain in the tilted view', () => {
+	it('draws flat ground where it lies, and lifts high ground up the page', () => {
+		const flatLiftM = terrain.heightAt(-ISLAND_RADIUS_M * 0.6, 0) * LIFT_PER_M;
+		const lowlandM =
+			terrainGenerator.bankM + terrainGenerator.landRiseM + terrainGenerator.lowlandNoiseM;
+		expect(flatLiftM).toBeLessThan(lowlandM * LIFT_PER_M);
+		const tallest = Math.max(...cells(range, RANGE_RADIUS_M).values()) * LIFT_PER_M;
+		expect(tallest).toBeGreaterThan(flatLiftM * 5);
+	});
+
+	it('hides ground behind nearer peaks, and shows the plain in front of the range', () => {
+		/** Whether the page point a spot is drawn at shows nearer ground instead. */
+		const hidden = (x: number, y: number) =>
+			seenGroundY(terrain, x, y - terrain.heightAt(x, y) * LIFT_PER_M, LIFT_PER_M) > y + CELL_M;
+		expect(hidden(0, RANGE_RADIUS_M * 1.05)).toBe(false);
+		let count = 0;
+		for (let j = -100; j < 100; j += 4) {
+			for (let i = -100; i < 100; i += 4) {
+				if (hidden((i + 0.5) * CELL_M, (j + 0.5) * CELL_M)) count++;
+			}
+		}
+		expect(count).toBeGreaterThan(0);
+	});
+
+	it('carries one surface tile per tile of heights, north to south', () => {
+		expect(surface.length).toBe(range.tiles.size);
+		for (let k = 1; k < surface.length; k++) {
+			expect(surface[k]?.tj ?? 0).toBeGreaterThanOrEqual(surface[k - 1]?.tj ?? 0);
 		}
 	});
 });
 
-describe('drape', () => {
-	it('leaves lines on open water untouched and cuts lines behind the range', () => {
-		const sea = Float64Array.from([ISLAND_RADIUS_M * 1.2, 0, ISLAND_RADIUS_M * 1.3, 0]);
-		const [kept] = drape(view, sea, false);
-		expect(kept?.[0]).toBeCloseTo(ISLAND_RADIUS_M * 1.2);
-		expect(kept?.at(-1)).toBeCloseTo(0);
-		const across = Float64Array.from([0, -RANGE_RADIUS_M * 2, 0, RANGE_RADIUS_M * 2]);
-		expect(drape(view, across, false).length).toBeGreaterThan(1);
+describe('the sea floor', () => {
+	const island = heightsOf({});
+	const floor = island.sea;
+	if (!floor) throw new Error('a world with land has a sea floor');
+	const sea = terrainOf(island).terrain;
+	const reachM = terrainGenerator.seaReachMm * METERS_PER_MM;
+
+	it('has no depth on land, deepens away from it, and is deepest beyond its reach', () => {
+		expect(sea.depthAt(0, 0)).toBe(0);
+		const near = sea.depthAt(ISLAND_RADIUS_M + reachM * 0.1, 0);
+		const midway = sea.depthAt(ISLAND_RADIUS_M + reachM * 0.5, 0);
+		expect(near).toBeGreaterThan(0);
+		expect(near).toBeLessThan(midway);
+		expect(midway).toBeLessThan(terrainGenerator.seaDepthM);
+		expect(sea.depthAt(ISLAND_RADIUS_M + reachM * 1.1, 0)).toBe(terrainGenerator.seaDepthM);
+		expect(sea.depthAt(ISLAND_RADIUS_M * 10, 0)).toBe(terrainGenerator.seaDepthM);
+	});
+
+	it('is deepest all along its own edge, so the open sea beyond it shows no seam', () => {
+		const { width, height, depths } = floor;
+		for (let i = 0; i < width; i++) {
+			expect(depths[i]).toBe(terrainGenerator.seaDepthM);
+			expect(depths[(height - 1) * width + i]).toBe(terrainGenerator.seaDepthM);
+		}
+		for (let j = 0; j < height; j++) {
+			expect(depths[j * width]).toBe(terrainGenerator.seaDepthM);
+			expect(depths[j * width + width - 1]).toBe(terrainGenerator.seaDepthM);
+		}
+	});
+
+	it('varies on the way out: not the same depth all round at one distance', () => {
+		const ring = Array.from({ length: 48 }, (_, turn) => {
+			const angle = (turn / 48) * Math.PI * 2;
+			const radius = ISLAND_RADIUS_M + reachM * 0.5;
+			return sea.depthAt(Math.cos(angle) * radius, Math.sin(angle) * radius);
+		});
+		expect(Math.max(...ring) - Math.min(...ring)).toBeGreaterThan(
+			terrainGenerator.seaDepthM * terrainGenerator.seaVariation * 0.25,
+		);
+	});
+
+	it('stands while the coastline does: painting relief leaves the very same sea', () => {
+		const cache = new HeightCache();
+		const before = heightsOf({}, cache).sea;
+		const after = heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, cache).sea;
+		expect(after).toBe(before);
+	});
+});
+
+describe('the shore', () => {
+	const island = heightsOf({});
+	const shore = terrainOf(island).terrain;
+	const offshoreCells = terrainGenerator.offshoreMm / terrainGenerator.cellMm;
+
+	it('measures the distance to the coastline exactly near it, on both sides', () => {
+		for (let turn = 0; turn < 24; turn++) {
+			const angle = (turn / 24) * Math.PI * 2;
+			for (const cells of [-1.5, -0.6, -0.2, 0.2, 0.6, 1.5]) {
+				const radius = ISLAND_RADIUS_M + cells * CELL_M;
+				const inland = shore.inlandAt(Math.cos(angle) * radius, Math.sin(angle) * radius);
+				// The fixture's circle is a polygon, and samples are read between cell centers.
+				expect(inland).toBeCloseTo(-cells, 1);
+			}
+		}
+	});
+
+	it('tracks water out to the offshore distance, and keeps no tile beyond it', () => {
+		const out = (cells: number) => shore.inlandAt(ISLAND_RADIUS_M + cells * CELL_M, 0);
+		expect(out(offshoreCells / 2)).toBeCloseTo(-offshoreCells / 2, 0);
+		expect(out(offshoreCells * 0.9)).toBeLessThan(out(offshoreCells / 2));
+		expect(out(offshoreCells + 1)).toBeLessThanOrEqual(-offshoreCells);
+		const tileM = CELL_M * 64;
+		for (const tile of island.tiles.values()) {
+			const farthest = Math.max(
+				Math.abs(tile.ti),
+				Math.abs(tile.ti + 1),
+				Math.abs(tile.tj),
+				Math.abs(tile.tj + 1),
+			);
+			expect(farthest * tileM).toBeLessThan(ISLAND_RADIUS_M + offshoreCells * CELL_M + tileM * 2);
+		}
+		expect([...island.tiles.values()].some((tile) => tile.heights.every((h) => h === 0))).toBe(
+			true,
+		);
+	});
+
+	it('keeps water level and land above it', () => {
+		for (const tile of island.tiles.values()) {
+			tile.heights.forEach((height, cell) => {
+				if ((tile.inland[cell] ?? 0) < 0) expect(height).toBe(0);
+			});
+		}
 	});
 });

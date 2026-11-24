@@ -1,0 +1,690 @@
+// Watercourses (DATA_MODEL §6, step 3), inferred after mapgen4. Wind carries humidity in from
+// the sea; the land wrings rain out of it; rain runs downhill and gathers; a watercourse is
+// drawn wherever enough of it has, and a dry valley leads down to each. Nothing here is drawn
+// by hand: shape the land and set the weather, and the rivers follow.
+//
+// All of it runs on the sea floor's coarse grid over the whole region, one node to a cell. It
+// is recomputed whole when the ground or the weather changes.
+import type { WatercourseGenerator } from '@map/packs';
+import { MOUTH, SURFACE_TILE_CELLS } from '@map/scene';
+import { cosSin, Fingerprint, hash2, hashString, noise3, toUnit } from '@map/shared';
+import { distance, type WorldFrame } from '../geometry';
+import { depthInside } from '../grid';
+import { clamp01, smoothstep } from '../math';
+import { groundReader, type Heights, tileKey } from './heightfield';
+
+const T = SURFACE_TILE_CELLS;
+const HALF = 0.5;
+const DEGREES_PER_TURN = 360;
+const FULL_TURN = Math.PI * 2;
+const NONE = -1;
+/** A node's neighbors: the eight cells around its own. */
+const NEIGHBORS: readonly (readonly [number, number])[] = [
+	[-1, -1],
+	[0, -1],
+	[1, -1],
+	[-1, 0],
+	[1, 0],
+	[-1, 1],
+	[0, 1],
+	[1, 1],
+];
+/**
+ * Widths are kept to this many steps a millimeter, and a valley's depth to this many steps in
+ * all, so a little more or less rain far upstream does not change every stretch downstream by
+ * a hair, and with it every tile the course crosses.
+ */
+const WIDTH_STEPS_PER_MM = 50;
+const VALLEY_STEPS = 16;
+/**
+ * A course is drawn through its nodes after each is eased toward its neighbors up and down
+ * the course, this many times over: its own place counts this much, each neighbor's once.
+ */
+const OWN_WEIGHT = 2;
+const EASINGS = 2;
+const MEANDER_Z = 64.9;
+/** The two axes of the swing read the noise this far apart, so they are unrelated. */
+const MEANDER_AXIS_OFFSET = 23.7;
+/** The lie of the land water is routed by swells broadly and, in this share, more finely. */
+const LIE_FINER_SHARE = 0.45;
+const LIE_FINER_WAVELENGTH = 0.4;
+const LIE_Z = 38.2;
+const WIDTH_Z = 91.6;
+/** What scales `bow` so that it peaks at one. */
+const BOW_PEAK = 16;
+/** A course leaves a node toward the cell before, beside or after its own, on each axis. */
+const WAYS_ACROSS = 3;
+/** Looking for the valley floor beside a course, the ground is read at this many places to either side. */
+const SEEK_STEPS = 2;
+/**
+ * A course runs on into the water it reaches until its end lies this many cells clear of
+ * where its mouth is drawn, so the end never shows.
+ */
+const MOUTH_CLEAR_CELLS = 1;
+
+/**
+ * A watercourse as derived, from the head of its valley to its mouth. Values are per point,
+ * in meters.
+ */
+export interface Watercourse {
+	/** x, y pairs. */
+	course: Float64Array;
+	/** Half the water's width; zero along the dry valley above its source. */
+	halves: Float64Array;
+	/** The water's level: it never rises downstream. */
+	levels: Float64Array;
+	/** How far below their tops the banks hold the water. */
+	beds: Float64Array;
+	/** How far the land falls to the course across its valley. */
+	drops: Float64Array;
+}
+
+export interface WatercourseInput {
+	/** The ground before any watercourse is carved, with the sea floor it stands in. */
+	ground: Heights;
+	generator: WatercourseGenerator;
+	/** The tallest the ground can stand and the deepest the sea: elevations are shares of them. */
+	maxHeightM: number;
+	seaDepthM: number;
+	frame: WorldFrame;
+	metersPerMm: number;
+}
+
+/** Watercourses as last inferred, kept while the ground and the weather are the same. */
+export class WatercourseCache {
+	last?: { ground: Heights; key: string; courses: Watercourse[] };
+}
+
+/** The nodes: one to a cell of the sea floor's grid. */
+interface Nodes {
+	width: number;
+	height: number;
+	x: Float64Array;
+	y: Float64Array;
+	/** The ground's height in meters where the node stands; zero on water. */
+	groundM: Float64Array;
+	/**
+	 * Elevation as a share: of the tallest ground on land, of the deepest sea (negative) on
+	 * water. On land it is the height of the ground around the node, peaks and all, not of the
+	 * low spot the node stands at: what the weather meets.
+	 */
+	elevation: Float64Array;
+	/**
+	 * The height water is routed by: the ground's, raised with the distance from the shore and
+	 * swelling a little from place to place, so that on the flattest plain water still finds
+	 * its way to the coast, gathering as it goes.
+	 */
+	routeM: Float64Array;
+	/**
+	 * How rugged the ground around the node is, 0 to 1: on rugged ground a course keeps to the
+	 * valley floor, on smooth ground it wanders.
+	 */
+	rugged: Float64Array;
+}
+
+function nodesOf({
+	ground,
+	generator,
+	maxHeightM,
+	seaDepthM,
+	frame,
+	metersPerMm,
+}: WatercourseInput): Nodes {
+	const sea = ground.sea;
+	if (!sea) throw new Error('Watercourses need a sea floor');
+	const { width, height, cellM, originI, originJ, depths } = sea;
+	const count = width * height;
+	const nodes: Nodes = {
+		width,
+		height,
+		x: new Float64Array(count),
+		y: new Float64Array(count),
+		groundM: new Float64Array(count),
+		elevation: new Float64Array(count),
+		routeM: new Float64Array(count),
+		rugged: new Float64Array(count),
+	};
+	/** Cells of the ground along each side of a node's cell. */
+	const fine = Math.round(cellM / ground.cellM);
+	const seedX = hashString('watercourse/node/x', frame.seed);
+	const seedY = hashString('watercourse/node/y', frame.seed);
+	for (let j = 0; j < height; j++) {
+		for (let i = 0; i < width; i++) {
+			const k = j * width + i;
+			nodes.x[k] = (originI + i + HALF) * cellM;
+			nodes.y[k] = (originJ + j + HALF) * cellM;
+			const depthM = depths[k] ?? 0;
+			nodes.elevation[k] = -depthM / seaDepthM;
+			// A cell with any depth is all water; only the others can hold land.
+			if (depthM > 0) continue;
+			const firstI = (originI + i) * fine;
+			const firstJ = (originJ + j) * fine;
+			const ti = Math.floor(firstI / T);
+			const tj = Math.floor(firstJ / T);
+			const tile = ground.tiles.get(tileKey(ti, tj));
+			if (!tile) continue;
+			let lowest = Number.POSITIVE_INFINITY;
+			let total = 0;
+			for (let spot = 0; spot < generator.spotsTried; spot++) {
+				const offX =
+					HALF + (toUnit(hash2(originI + i, originJ + j, seedX + spot)) - HALF) * generator.jitter;
+				const offY =
+					HALF + (toUnit(hash2(originI + i, originJ + j, seedY + spot)) - HALF) * generator.jitter;
+				const ci = firstI + Math.floor(offX * fine);
+				const cj = firstJ + Math.floor(offY * fine);
+				const groundM = tile.heights[(cj - tj * T) * T + ci - ti * T] ?? 0;
+				total += groundM;
+				if (groundM >= lowest) continue;
+				lowest = groundM;
+				nodes.x[k] = (ci + HALF) * ground.cellM;
+				nodes.y[k] = (cj + HALF) * ground.cellM;
+			}
+			if (lowest > 0 && lowest < Number.POSITIVE_INFINITY) {
+				const typical = total / generator.spotsTried;
+				nodes.groundM[k] = lowest;
+				nodes.elevation[k] = typical / maxHeightM;
+				nodes.rugged[k] = smoothstep(
+					(typical - lowest - generator.smoothM) / (generator.ruggedM - generator.smoothM),
+				);
+			}
+		}
+	}
+	const land = Uint8Array.from(nodes.groundM, (groundM) => (groundM > 0 ? 1 : 0));
+	const inlandM = depthInside({ cell: cellM, originI, originJ, width, height }, land);
+	const risePerM = generator.tiltMPerMm / metersPerMm;
+	const lieWavelengthM = generator.lieWavelengthMm * metersPerMm;
+	const lieSeed = hashString('watercourse/lie', frame.seed);
+	for (let k = 0; k < count; k++) {
+		const groundM = nodes.groundM[k] ?? 0;
+		if (groundM <= 0) continue;
+		const u = (nodes.x[k] ?? 0) / lieWavelengthM;
+		const v = (nodes.y[k] ?? 0) / lieWavelengthM;
+		const lie =
+			(1 - LIE_FINER_SHARE) * noise3(u, v, LIE_Z, lieSeed) +
+			LIE_FINER_SHARE *
+				noise3(u / LIE_FINER_WAVELENGTH, v / LIE_FINER_WAVELENGTH, LIE_Z, lieSeed + 1);
+		nodes.routeM[k] = groundM + (inlandM[k] ?? 0) * risePerM + generator.lieM * lie;
+	}
+	return nodes;
+}
+
+/**
+ * Rainfall at each node. Humidity comes in at the region's edge and off the water, is passed
+ * downwind, and falls as rain: a share of it everywhere, and more where rising ground cannot
+ * hold it, which leaves the air beyond drier.
+ */
+function rainfall(nodes: Nodes, generator: WatercourseGenerator): Float64Array {
+	const { width, height, elevation } = nodes;
+	// A bearing is clockwise from north, and north is up the page (toward smaller y): wind
+	// from a bearing travels the opposite way.
+	const [cos, sin] = cosSin((generator.windFromDeg / DEGREES_PER_TURN) * FULL_TURN);
+	const alongI = -sin;
+	const alongJ = cos;
+	const upwind = NEIGHBORS.filter(([di, dj]) => alongI * di + alongJ * dj < 0);
+	const humidity = new Float64Array(elevation.length);
+	const rain = new Float64Array(elevation.length);
+	const visit = (i: number, j: number) => {
+		const node = j * width + i;
+		let count = 0;
+		let carried = 0;
+		for (const [di, dj] of upwind) {
+			const ni = i + di;
+			const nj = j + dj;
+			if (ni < 0 || ni >= width || nj < 0 || nj >= height) continue;
+			count++;
+			carried += humidity[nj * width + ni] ?? 0;
+		}
+		let humid = count > 0 ? carried / count : 0;
+		let fallen = generator.raininess * humid;
+		if (i === 0 || j === 0 || i === width - 1 || j === height - 1) humid = 1;
+		const high = elevation[node] ?? 0;
+		if (high < 0) humid += generator.evaporation * -high;
+		if (humid > 1 - high) {
+			const wrung = generator.rainShadow * (humid - (1 - high));
+			fallen += generator.raininess * wrung;
+			humid -= wrung;
+		}
+		rain[node] = fallen;
+		humidity[node] = humid;
+	};
+	// Every node is visited after the neighbors the wind reaches first: lines across the wind's
+	// stronger axis, in the wind's direction, each walked in its direction along the other.
+	const order = (count: number, forward: boolean) =>
+		Array.from({ length: count }, (_, at) => (forward ? at : count - 1 - at));
+	const columns = order(width, alongI >= 0);
+	const rows = order(height, alongJ >= 0);
+	if (Math.abs(alongI) >= Math.abs(alongJ)) {
+		for (const i of columns) for (const j of rows) visit(i, j);
+	} else {
+		for (const j of rows) for (const i of columns) visit(i, j);
+	}
+	return rain;
+}
+
+/** Nodes waiting to be visited, lowest first; equal heights by node, so the order is fixed. */
+class LowestFirst {
+	private readonly heap: number[] = [];
+
+	constructor(private readonly heightM: Float64Array) {}
+
+	private before(a: number, b: number): boolean {
+		const ha = this.heightM[a] ?? 0;
+		const hb = this.heightM[b] ?? 0;
+		return ha < hb || (ha === hb && a < b);
+	}
+
+	push(node: number): void {
+		const { heap } = this;
+		let at = heap.length;
+		heap.push(node);
+		while (at > 0) {
+			const parent = (at - 1) >> 1;
+			if (!this.before(node, heap[parent] ?? 0)) break;
+			heap[at] = heap[parent] ?? 0;
+			at = parent;
+		}
+		heap[at] = node;
+	}
+
+	pop(): number | undefined {
+		const { heap } = this;
+		const top = heap[0];
+		const last = heap.pop();
+		if (heap.length === 0 || last === undefined) return top;
+		let at = 0;
+		for (;;) {
+			let child = at * 2 + 1;
+			if (child >= heap.length) break;
+			if (child + 1 < heap.length && this.before(heap[child + 1] ?? 0, heap[child] ?? 0)) child++;
+			if (!this.before(heap[child] ?? 0, last)) break;
+			heap[at] = heap[child] ?? 0;
+			at = child;
+		}
+		heap[at] = last;
+		return top;
+	}
+}
+
+/**
+ * Where water runs from each land node: the node it flows to, found by climbing from the
+ * water upward, lowest ground first, so every node drains to the sea or a lake and a hollow
+ * spills over its lowest rim. Also the land nodes in the order they were reached.
+ */
+function drainage(nodes: Nodes): { down: Int32Array; reached: number[] } {
+	const { width, height, groundM } = nodes;
+	const down = new Int32Array(groundM.length).fill(NONE);
+	const seen = new Uint8Array(groundM.length);
+	const waiting = new LowestFirst(nodes.routeM);
+	const eachNeighbor = (
+		node: number,
+		visit: (neighbor: number, di: number, dj: number) => void,
+	) => {
+		const i = node % width;
+		const j = (node - i) / width;
+		for (const [di, dj] of NEIGHBORS) {
+			const ni = i + di;
+			const nj = j + dj;
+			if (ni >= 0 && ni < width && nj >= 0 && nj < height) visit(nj * width + ni, di, dj);
+		}
+	};
+	// The climb starts from the water along every shore.
+	for (let node = 0; node < groundM.length; node++) {
+		if ((groundM[node] ?? 0) > 0) continue;
+		seen[node] = 1;
+		let shore = false;
+		eachNeighbor(node, (neighbor) => {
+			shore ||= (groundM[neighbor] ?? 0) > 0;
+		});
+		if (shore) waiting.push(node);
+	}
+	const reached: number[] = [];
+	for (let node = waiting.pop(); node !== undefined; node = waiting.pop()) {
+		eachNeighbor(node, (neighbor, di, dj) => {
+			if (seen[neighbor] === 1) return;
+			if (di !== 0 && dj !== 0) {
+				// Two courses never cross: a diagonal is not taken across one already running
+				// between the other two corners. The neighbor is reached another way.
+				const beside = node + di;
+				const along = node + dj * width;
+				if (down[beside] === along || down[along] === beside) return;
+			}
+			seen[neighbor] = 1;
+			down[neighbor] = node;
+			reached.push(neighbor);
+			waiting.push(neighbor);
+		});
+	}
+	return { down, reached };
+}
+
+/** A point on a smooth curve through four points in turn, between the middle two. */
+function through(p0: number, p1: number, p2: number, p3: number, t: number): number {
+	return (
+		HALF *
+		(2 * p1 +
+			(p2 - p0) * t +
+			(2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+			(3 * p1 - p0 - 3 * p2 + p3) * t * t * t)
+	);
+}
+
+/** How fast that curve moves at the same place: its heading. */
+function heading(p0: number, p1: number, p2: number, p3: number, t: number): number {
+	return (
+		HALF *
+		(p2 - p0 + 2 * (2 * p0 - 5 * p1 + 4 * p2 - p3) * t + 3 * (3 * p1 - p0 - 3 * p2 + p3) * t * t)
+	);
+}
+
+/**
+ * Between two nodes a course is moved to one side. The move is level and still at either
+ * node, so the course stays smooth through its nodes and still passes exactly through them.
+ * `t` runs from 0 at one node to 1 at the next; the move peaks at 1 midway.
+ */
+function bow(t: number): number {
+	const hump = t * (1 - t);
+	return BOW_PEAK * hump * hump;
+}
+
+function inputsKey({ generator, maxHeightM, seaDepthM, frame, metersPerMm }: WatercourseInput) {
+	return new Fingerprint()
+		.addString(JSON.stringify({ generator, maxHeightM, seaDepthM, frame, metersPerMm }))
+		.digest();
+}
+
+/** The valleys: which nodes lie in one, and how they join. */
+interface Valleys {
+	/** How much flows through each node. */
+	flow: Float64Array;
+	/** Whether a node lies in a valley: on land, with enough flow gathered. */
+	within(node: number): boolean;
+	/** For each node, the valley node upstream whose course goes on through it; the others end there. */
+	trunk: Int32Array;
+	/** For each node, how many valleys run into it: where more than one does, courses meet. */
+	inflows: Uint8Array;
+	/** The valley nodes no valley runs into, in a fixed order: where courses begin. */
+	heads: number[];
+}
+
+function valleysOf(
+	nodes: Nodes,
+	rain: Float64Array,
+	{ down, reached }: { down: Int32Array; reached: number[] },
+	generator: WatercourseGenerator,
+	cellMm: number,
+): Valleys {
+	const { groundM } = nodes;
+	const flow = new Float64Array(groundM.length);
+	for (const node of reached) {
+		const fallen = rain[node] ?? 0;
+		// High ground sheds more of what falls on it: rivers rise in the mountains.
+		const shed = 1 + generator.highlandFlow * (nodes.elevation[node] ?? 0);
+		flow[node] = generator.flowOfRain * fallen * fallen * cellMm * cellMm * shed;
+	}
+	// Nodes were reached from the water upward, so working backward gathers flow downhill.
+	for (let at = reached.length - 1; at >= 0; at--) {
+		const node = reached[at] ?? 0;
+		const to = down[node] ?? NONE;
+		if (to !== NONE && (groundM[to] ?? 0) > 0) flow[to] = (flow[to] ?? 0) + (flow[node] ?? 0);
+	}
+	const valleyFlow = generator.sourceFlow * generator.valleyFlowShare;
+	const within = (node: number) => (groundM[node] ?? 0) > 0 && (flow[node] ?? 0) >= valleyFlow;
+	// Where valleys meet, the one carrying more goes on; the others end there.
+	const trunk = new Int32Array(groundM.length).fill(NONE);
+	const inflows = new Uint8Array(groundM.length);
+	for (const node of reached) {
+		const to = down[node] ?? NONE;
+		if (!within(node) || to === NONE || !within(to)) continue;
+		inflows[to] = (inflows[to] ?? 0) + 1;
+		const rival = trunk[to] ?? NONE;
+		const more =
+			(flow[node] ?? 0) - (rival === NONE ? Number.NEGATIVE_INFINITY : (flow[rival] ?? 0));
+		if (more > 0 || (more === 0 && node < rival)) trunk[to] = node;
+	}
+	const heads = reached.filter((node) => within(node) && inflows[node] === 0).sort((a, b) => a - b);
+	return { flow, within, trunk, inflows, heads };
+}
+
+/**
+ * Where each valley node stands once eased toward its neighbors up and down its valley, so
+ * courses run in curves and a course joining another ends exactly on it.
+ */
+function easedNodes(
+	nodes: Nodes,
+	down: Int32Array,
+	reached: readonly number[],
+	{ within, trunk }: Valleys,
+): { x: Float64Array; y: Float64Array } {
+	let x = nodes.x;
+	let y = nodes.y;
+	for (let easing = 0; easing < EASINGS; easing++) {
+		const nextX = Float64Array.from(x);
+		const nextY = Float64Array.from(y);
+		for (const node of reached) {
+			if (!within(node)) continue;
+			const up = trunk[node] ?? NONE;
+			const to = down[node] ?? NONE;
+			const before = up === NONE ? node : up;
+			const after = to === NONE ? node : to;
+			const total = OWN_WEIGHT + 2;
+			nextX[node] = ((x[before] ?? 0) + OWN_WEIGHT * (x[node] ?? 0) + (x[after] ?? 0)) / total;
+			nextY[node] = ((y[before] ?? 0) + OWN_WEIGHT * (y[node] ?? 0) + (y[after] ?? 0)) / total;
+		}
+		x = nextX;
+		y = nextY;
+	}
+	return { x, y };
+}
+
+export function watercourses(input: WatercourseInput, cache: WatercourseCache): Watercourse[] {
+	const { ground, generator, metersPerMm } = input;
+	if (!ground.sea) {
+		cache.last = undefined;
+		return [];
+	}
+	const key = inputsKey(input);
+	if (cache.last?.ground === ground && cache.last.key === key) return cache.last.courses;
+
+	const nodes = nodesOf(input);
+	const drains = drainage(nodes);
+	const { down } = drains;
+	const valleys = valleysOf(
+		nodes,
+		rainfall(nodes, generator),
+		drains,
+		generator,
+		ground.sea.cellM / metersPerMm,
+	);
+	const { flow, within, trunk } = valleys;
+	const eased = easedNodes(nodes, down, drains.reached, valleys);
+	const { groundM } = nodes;
+	const read = groundReader(ground);
+
+	const { sourceFlow } = generator;
+	const valleyFlow = sourceFlow * generator.valleyFlowShare;
+	const stepM = generator.stepMm * metersPerMm;
+	const widestM = generator.widestMm * metersPerMm;
+	/** Half the water's width where this much flows. */
+	const halfOf = (carried: number) =>
+		(Math.round(
+			Math.min(
+				generator.widestMm,
+				generator.widthOfRootFlow * Math.sqrt(Math.max(0, carried - sourceFlow)),
+			) * WIDTH_STEPS_PER_MM,
+		) /
+			WIDTH_STEPS_PER_MM) *
+		metersPerMm *
+		HALF;
+	/** How deep the valley is where this much flows: nothing at its head, all of it from the source down. */
+	const dropOf = (carried: number) =>
+		(Math.round(clamp01((carried - valleyFlow) / (sourceFlow - valleyFlow)) * VALLEY_STEPS) /
+			VALLEY_STEPS) *
+		generator.valleyDropM;
+	// A world-anchored swing moves every point of the plane a little: bends on bends, each
+	// half as long and half as far as the last, so courses are as rough as a coast and still
+	// meet where they met. High ground confines a course: there only the finer bends remain.
+	const meanderM = generator.meanderMm * metersPerMm;
+	const meanderWavelengthM = generator.meanderWavelengthMm * metersPerMm;
+	const meanderSeed = hashString('watercourse/meander', input.frame.seed);
+	const swing = (x: number, y: number, z: number, open: number) => {
+		let total = 0;
+		let share = 1;
+		for (let bend = 0; bend < generator.meanderBends; bend++) {
+			const wavelengthM = meanderWavelengthM * share;
+			const kept = bend < generator.meanderConfined ? open : 1;
+			total += kept * share * noise3(x / wavelengthM, y / wavelengthM, z, meanderSeed + bend);
+			share *= HALF;
+		}
+		return meanderM * total;
+	};
+	/** How open the ground is at a height: 1 on the plain, falling to nothing in the highlands. */
+	const openAt = (heightM: number) =>
+		1 - smoothstep((heightM - generator.plainM) / (generator.highlandM - generator.plainM));
+	const widthWavelengthM = generator.widthWavelengthMm * metersPerMm;
+	const widthSeed = hashString('watercourse/width', input.frame.seed);
+	const wiggleM = generator.wiggleMm * metersPerMm;
+	const bowSeed = hashString('watercourse/bow', input.frame.seed);
+	const seekM = generator.seekMm * metersPerMm;
+	const { originI, originJ, width: nodesWide } = ground.sea;
+	/** A node's cell in the world: what its part of a course is hashed by, however the grid lies. */
+	const worldCell = (node: number): [number, number] => {
+		const i = node % nodesWide;
+		return [originI + i, originJ + (node - i) / nodesWide];
+	};
+	/**
+	 * How far to one side the valley floor lies from a point, looking across a course heading
+	 * (alongX, alongY): toward the lower ground, the more so the lower it is.
+	 */
+	const toValleyFloor = (x: number, y: number, alongX: number, alongY: number, pace: number) => {
+		let highest = Number.NEGATIVE_INFINITY;
+		const heights: number[] = [];
+		for (let k = -SEEK_STEPS; k <= SEEK_STEPS; k++) {
+			const aside = (k / SEEK_STEPS) * seekM;
+			const height = read.heightAt(x - (alongY / pace) * aside, y + (alongX / pace) * aside);
+			heights.push(height);
+			highest = Math.max(highest, height);
+		}
+		let pull = 0;
+		let weight = 0;
+		heights.forEach((height, at) => {
+			const lower = highest - height;
+			pull += lower * lower * ((at - SEEK_STEPS) / SEEK_STEPS) * seekM;
+			weight += lower * lower;
+		});
+		return weight > 0 ? pull / weight : 0;
+	};
+
+	const courses: Watercourse[] = [];
+	for (const head of valleys.heads) {
+		// From a valley's head downhill: until the water, or a valley that carries more.
+		const chain = [head];
+		const carried = [flow[head] ?? 0];
+		for (let node = head; ; ) {
+			const to = down[node] ?? NONE;
+			if (to === NONE) break;
+			chain.push(to);
+			const goesOn = within(to) && trunk[to] === node;
+			carried.push(goesOn ? (flow[to] ?? 0) : (flow[node] ?? 0));
+			if (!goesOn) break;
+			node = to;
+		}
+		const reachesWater = (groundM[chain.at(-1) ?? 0] ?? 0) <= 0;
+		const course: number[] = [];
+		const halves: number[] = [];
+		const beds: number[] = [];
+		const drops: number[] = [];
+		const point = (at: number) => chain[Math.min(chain.length - 1, Math.max(0, at))] ?? 0;
+		for (let s = 0; s + 1 < chain.length; s++) {
+			const [a, b, c, d] = [point(s - 1), point(s), point(s + 1), point(s + 2)];
+			const xs = [eased.x[a] ?? 0, eased.x[b] ?? 0, eased.x[c] ?? 0, eased.x[d] ?? 0] as const;
+			const ys = [eased.y[a] ?? 0, eased.y[b] ?? 0, eased.y[c] ?? 0, eased.y[d] ?? 0] as const;
+			const pieces = Math.max(1, Math.ceil(distance(xs[2] - xs[1], ys[2] - ys[1]) / stepM));
+			// How far this stretch bows aside on smooth ground, by the node it leaves and the way
+			// it goes. Into the water, and into a meeting of courses, it runs as it lies: courses
+			// that meet never cross on their way in.
+			const [cellI, cellJ] = worldCell(b);
+			const [nextI, nextJ] = worldCell(c);
+			const way = (nextI - cellI + 1) * WAYS_ACROSS + nextJ - cellJ + 1;
+			const unbowed = (groundM[c] ?? 0) <= 0 || (valleys.inflows[c] ?? 0) > 1;
+			const bowM = unbowed ? 0 : wiggleM * (2 * toUnit(hash2(cellI, cellJ, bowSeed + way)) - 1);
+			const rugged = unbowed ? 0 : Math.max(nodes.rugged[b] ?? 0, nodes.rugged[c] ?? 0);
+			for (let piece = s === 0 ? 0 : 1; piece <= pieces; piece++) {
+				const t = piece / pieces;
+				// At a node the curve is the node itself, to the last bit: where a course joins
+				// another, the two share that very point.
+				const atNode = piece === pieces;
+				let x = atNode ? xs[2] : through(...xs, t);
+				let y = atNode ? ys[2] : through(...ys, t);
+				const alongX = heading(...xs, t);
+				const alongY = heading(...ys, t);
+				const pace = distance(alongX, alongY);
+				const moved = bow(t);
+				if (pace > 0 && moved > 0) {
+					// On rugged ground the course keeps to the valley floor; on smooth ground it bows.
+					const floor = rugged > 0 ? toValleyFloor(x, y, alongX, alongY, pace) : 0;
+					const aside = (moved * (bowM * (1 - rugged) + floor * rugged)) / pace;
+					x -= alongY * aside;
+					y += alongX * aside;
+				}
+				const open = openAt(read.heightAt(x, y));
+				course.push(
+					x + swing(x, y, MEANDER_Z, open),
+					y + swing(x, y, MEANDER_Z + MEANDER_AXIS_OFFSET, open),
+				);
+				const from = carried[s] ?? 0;
+				const here = from + ((carried[s + 1] ?? 0) - from) * t;
+				// Banks are never quite parallel: the water is a little wider here, narrower there.
+				const half =
+					halfOf(here) *
+					(1 +
+						generator.widthVariation *
+							noise3(x / widthWavelengthM, y / widthWavelengthM, WIDTH_Z, widthSeed));
+				halves.push(half);
+				// Narrow water lies in a shallower bed, by the square root of its width.
+				beds.push(generator.depthM * Math.sqrt((half * 2) / widestM));
+				drops.push(dropOf(here));
+			}
+		}
+		if (reachesWater) {
+			// The course has reached the sea or a lake. It runs on, straight out from the shore,
+			// until it is well clear of it: the two waters are drawn as one, and its end must
+			// not show.
+			const last = halves.length - 1;
+			let x = course[last * 2] ?? 0;
+			let y = course[last * 2 + 1] ?? 0;
+			const cell = ground.cellM;
+			const clearCells = (halves[last] ?? 0) / cell + MOUTH.roundMostCells + MOUTH_CLEAR_CELLS;
+			// Water is tracked only so far from the shore: beyond, there is no way out to follow.
+			const farthest = Math.ceil((ground.offshoreCells * cell) / stepM);
+			for (let step = 0; step < farthest && read.inlandAt(x, y) > -clearCells; step++) {
+				// The distance from the shore falls fastest straight out to open water.
+				const outX = read.inlandAt(x - cell, y) - read.inlandAt(x + cell, y);
+				const outY = read.inlandAt(x, y - cell) - read.inlandAt(x, y + cell);
+				const out = distance(outX, outY);
+				if (out <= 0) break;
+				x += (outX / out) * stepM;
+				y += (outY / out) * stepM;
+				course.push(x, y);
+				halves.push(halves[last] ?? 0);
+				beds.push(beds[last] ?? 0);
+				drops.push(drops[last] ?? 0);
+			}
+		}
+		const levels = new Float64Array(halves.length);
+		let level = Number.POSITIVE_INFINITY;
+		for (let i = 0; i < levels.length; i++) {
+			const height = read.heightAt(course[i * 2] ?? 0, course[i * 2 + 1] ?? 0);
+			level = Math.min(level, Math.max(0, height - (beds[i] ?? 0) - (drops[i] ?? 0)));
+			levels[i] = level;
+		}
+		courses.push({
+			course: Float64Array.from(course),
+			halves: Float64Array.from(halves),
+			levels,
+			beds: Float64Array.from(beds),
+			drops: Float64Array.from(drops),
+		});
+	}
+	cache.last = { ground, key, courses };
+	return courses;
+}

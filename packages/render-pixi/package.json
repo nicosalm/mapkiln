@@ -7,7 +7,8 @@
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
-		"test": "vitest run --passWithNoTests"
+		"test": "vitest run --passWithNoTests",
+		"test:gpu": "vitest run --config vitest.browsers.config.ts"
 	},
 	"dependencies": {
 		"@map/scene": "workspace:*",
@@ -16,6 +17,8 @@
 	"devDependencies": {
 		"fast-check": "catalog:",
 		"typescript": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"@vitest/browser-playwright": "^5.1.1",
+		"playwright": "^1.65.1"
 	}
 }

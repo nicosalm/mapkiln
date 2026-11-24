@@ -1,5 +1,5 @@
 import BrushIcon from '@lucide/svelte/icons/brush';
-import EraserIcon from '@lucide/svelte/icons/eraser';
+import DropletIcon from '@lucide/svelte/icons/droplet';
 import HandIcon from '@lucide/svelte/icons/hand';
 import MountainIcon from '@lucide/svelte/icons/mountain';
 import RulerIcon from '@lucide/svelte/icons/ruler';
@@ -37,7 +37,7 @@ export const TOOLS: readonly ToolDef[] = [
 		label: 'Water',
 		hint: 'Paint water to carve coasts and lakes.',
 		shortcut: 'e',
-		icon: EraserIcon,
+		icon: DropletIcon,
 		paints: { layer: 'surface', value: 'water' },
 	},
 	{

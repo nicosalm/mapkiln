@@ -1,9 +1,8 @@
 // Area paint layers (relief, cover): each op paints a class over an area or clears it, with
-// overwrite semantics, so areas of different classes never overlap. Their edges get the same
-// natural roughening as coasts, then are cut to the land.
+// overwrite semantics, so areas of different classes never overlap. They are then cut to the
+// land.
 import type { ClassId } from '@map/packs';
-import type { Bounds, Ring } from '@map/scene';
-import { hashString } from '@map/shared';
+import type { Ring } from '@map/scene';
 import {
 	ClipType,
 	FillRule,
@@ -14,7 +13,6 @@ import {
 } from 'clipper2-ts';
 import { PrefixFold } from './fold';
 import { ringToPath, type WorldFrame } from './geometry';
-import { naturalOutline, OutlineCache, type OutlineOptions } from './outline';
 import { apply, sourceOf } from './surface';
 
 export type AreaLayerId = 'relief' | 'cover';
@@ -63,63 +61,31 @@ export class AreaFoldCache extends PrefixFold<AreaOp, AreaFold> {
 /** Results reused between derives, per area layer. */
 export class AreaCaches {
 	readonly fold = new AreaFoldCache();
-	readonly outlines = new Map<ClassId, OutlineCache>();
-	/** The outlines as last derived; previews compare against them. */
-	drawn: ReadonlyMap<ClassId, Paths64> = new Map();
-
-	outlineCache(classId: ClassId): OutlineCache {
-		let cache = this.outlines.get(classId);
-		if (!cache) {
-			cache = new OutlineCache();
-			this.outlines.set(classId, cache);
-		}
-		return cache;
-	}
-}
-
-export interface AreaOutlineOptions extends Omit<OutlineOptions, 'frame'> {
-	frame: WorldFrame;
-	layer: AreaLayerId;
-	extent: Bounds;
-}
-
-/** Each class's edge noise has its own seed, so forest edges never echo the coast. */
-function classFrame(frame: WorldFrame, layer: AreaLayerId, classId: ClassId): WorldFrame {
-	return { ...frame, seed: hashString(`${layer}/${classId}`, frame.seed) };
+	/** The areas on land as last cut, kept while what was painted and the coast both stand. */
+	onLand?: { painted: AreaFold; land: Paths64; areas: Map<ClassId, Paths64> };
 }
 
 /**
- * Natural outlines of every painted class, cut to the land. `land` is the derived coastline
- * in world units. Caches are reused tile by tile; classes no longer painted are forgotten.
+ * Every painted class, cut to the land. An area keeps exactly the shape it was painted with:
+ * areas are drawn as relief and soft cover, which fade at their edges on their own, so what
+ * is painted is what is covered. `land` is the derived coastline in world units.
  */
-export function areaOutlines(
+export function areasOnLand(
 	ops: readonly AreaOp[],
 	land: Paths64,
-	options: AreaOutlineOptions,
+	frame: WorldFrame,
 	caches: AreaCaches,
 ): Map<ClassId, Paths64> {
-	const fold = caches.fold.fold(ops, options.frame);
-	const result = new Map<ClassId, Paths64>();
-	for (const classId of caches.outlines.keys()) {
-		if (!fold.has(classId)) caches.outlines.delete(classId);
+	const painted = caches.fold.fold(ops, frame);
+	// The fold and the coast are the very same objects while nothing changed them.
+	if (caches.onLand?.painted === painted && caches.onLand.land === land) return caches.onLand.areas;
+	const areas = new Map<ClassId, Paths64>();
+	if (land.length > 0) {
+		for (const [classId, region] of painted) {
+			const onLand = intersect(region, land, FillRule.NonZero);
+			if (onLand.length > 0) areas.set(classId, onLand);
+		}
 	}
-	for (const [classId, painted] of fold) {
-		const outline = naturalOutline(
-			painted,
-			ops,
-			{ ...options, frame: classFrame(options.frame, options.layer, classId) },
-			caches.outlineCache(classId),
-		);
-		// Inward-only roughening keeps the edge inside the stroke; cutting to the painted area
-		// as well makes that exact, so marks never appear where nothing was painted.
-		const within = intersect(outline, painted, FillRule.NonZero);
-		const onLand = land.length > 0 ? intersect(within, land, FillRule.NonZero) : [];
-		if (onLand.length > 0) result.set(classId, onLand);
-	}
-	return result;
-}
-
-/** The ids of the ops that painted a class, for provenance. */
-export function opsOfClass(ops: readonly AreaOp[], classId: ClassId): string[] {
-	return ops.filter((op) => op.value === classId).map((op) => op.id);
+	caches.onLand = { painted, land, areas };
+	return areas;
 }

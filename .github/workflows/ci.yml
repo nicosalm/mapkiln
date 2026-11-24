@@ -24,6 +24,7 @@ jobs:
       - run: pnpm biome ci .
       - run: pnpm turbo run check test build
       - run: pnpm --filter @map/engine test:browsers
+      - run: pnpm --filter @map/render-pixi test:gpu
       - run: pnpm --filter web test:e2e
 
   # dev deploys to preview, main to production. Each GitHub Environment holds its own

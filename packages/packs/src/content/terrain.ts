@@ -1,25 +1,166 @@
-// How the land's height is built (DATA_MODEL §6, step 2). Genre-neutral: the content pack's
-// relief classes add their massifs and ridges on top of this.
+// How the land's height is built (DATA_MODEL §6, step 2), after mapgen4. Genre-neutral: the
+// content pack's relief classes say how high the land wants to be (its intent, 0 to 1), and
+// this turns intent into ground. Low intent gives rolling ground; as intent grows, peaks blend
+// in by its square, so plains become foothills and foothills become mountains with no step.
+//
+// Distances across the map are in paper millimeters, like every drawn size: terrain is shown
+// lifted by a fixed amount on paper, so its slopes read the same at any map scale. Heights
+// are in meters.
 
 export interface TerrainGenerator {
-	/** Resolution of the heightfield and of the rendered terrain, on paper. */
+	/** Resolution of the heightfield, on paper. */
 	cellMm: number;
 	/** Lowlands rise to this height... */
 	landRiseM: number;
 	/** ...over this distance inland from the coast. */
-	landRiseDistanceM: number;
+	landRiseMm: number;
+	/**
+	 * The shore's bank: the land's first, steeper step up from the water, this high and this
+	 * far in. Lit from one side, it gives every coast a bevel.
+	 */
+	bankM: number;
+	bankMm: number;
+	/**
+	 * How far out to sea the distance from the shore is tracked exactly: the coast is drawn
+	 * within it. Water beyond is known only by its depth.
+	 */
+	offshoreMm: number;
+	/** The sea floor falls away from the shore to this depth... */
+	seaDepthM: number;
+	/** ...reached this far from the nearest land. */
+	seaReachMm: number;
+	/**
+	 * On the way out the depth varies by up to this share of the full depth, in swells this
+	 * long: shelves and basins rather than even rings around the land.
+	 */
+	seaVariation: number;
+	seaWavelengthMm: number;
+	/**
+	 * What varies slowly (the sea floor, how much room relief has) is kept on a grid this many
+	 * cells coarser than the heightfield: a multiple of four.
+	 */
+	coarseCells: number;
+	/**
+	 * Low ground (a basin) keeps at least this share of the land's rise from the shore, however
+	 * far it is let down: it slopes to the water and never sinks to its level.
+	 */
+	basinFloor: number;
 	/** Gentle undulation everywhere on land: its height and the spacing of its swells. */
 	lowlandNoiseM: number;
-	lowlandWavelengthM: number;
-	/** Ridges get finer octaves down to this size on paper. */
-	finestRidgeMm: number;
+	lowlandWavelengthMm: number;
+	/** Rolling ground under partial intent (hills): its height and the spacing of its swells. */
+	hillM: number;
+	hillWavelengthMm: number;
+	/** Height of the tallest peaks, where intent is full. */
+	peakM: number;
+	/** Spacing between neighboring peaks of the largest size. */
+	peakSpacingMm: number;
+	/**
+	 * Peaks range over this many listed sizes, from the largest down. A peak may be any size in
+	 * that range: the list only says how height follows size.
+	 */
+	peakSizes: number;
+	/** Each listed size is this share of the one before in spacing... */
+	peakSizeStep: number;
+	/** ...and this share in height: a little less, so foothills are gentler than peaks. */
+	peakHeightStep: number;
+	/**
+	 * How large the peaks in the middle of a range are, as a share of its half-width: a wide
+	 * range gets the largest, a thin stroke a ridge of small ones, so every brush size makes
+	 * mountains its own size.
+	 */
+	peakSizeOfRoom: number;
+	/**
+	 * Peaks at a range's edge are this share of the size of those in its middle, and grow
+	 * evenly with the way in. Too small a share rims a wide range with a bead of tiny peaks.
+	 */
+	peakSizeAtEdge: number;
+	/** Peaks are this share larger or smaller than their place calls for, in patches this long. */
+	peakSizeVariation: number;
+	peakSizeWavelengthMm: number;
+	/**
+	 * A range's outer belt is foothills: peaks there stand low for their size, and rounder,
+	 * reaching their full height this share of the way from the range's edge to its middle. So
+	 * a range meets the plain as gentle ground that steepens inward, never as a wall. 0 stands
+	 * every peak at full height.
+	 */
+	foothillWay: number;
+	/** The ground rises from a painted edge to its full intent over this distance... */
+	edgeRampMm: number;
+	/** ...starting this share of the way along it, not at the edge itself. */
+	peakStartOfRamp: number;
+	/**
+	 * A range's outline swings inward from the painted edge by up to this far, in bays this
+	 * long, so a range keeps the shape it was given without keeping the brush's outline. A thin
+	 * stroke, with little room, hardly swings.
+	 */
+	outlineWanderMm: number;
+	outlineWavelengthMm: number;
+	/** How far a peak's slopes run before reaching its foot, as a multiple of the spacing. */
+	peakReachOfSpacing: number;
+	/**
+	 * How hollow a peak's slopes are: 0 runs them straight from summit to foot, 1 makes them
+	 * twice as steep at the summit and level at the foot. Hollow slopes ease into the ground
+	 * they stand on, and their shading fades with them.
+	 */
+	peakHollow: number;
+	/** The lowest peaks stand this share below the tallest. */
+	peakVariation: number;
+	/** Whole groups of peaks stand up to this share lower still, in massifs and passes... */
+	massifVariation: number;
+	/** ...this many peaks across. */
+	massifOfSpacing: number;
+	/**
+	 * How cut the peaks are: 0 gives round cones, 1 flat faces meeting in sharp ridges, which
+	 * catch the light as planes.
+	 */
+	peakFacet: number;
+	/** A peak has five faces at least, and at most this many. */
+	peakFacesMost: number;
+	/** Slopes are bent by this share of the spacing, so no peak is a perfect cone... */
+	foldOfSpacing: number;
+	/** ...in folds this long, as a multiple of the spacing. */
+	foldWavelengthOfSpacing: number;
 }
 
 export const terrainGenerator: TerrainGenerator = {
 	cellMm: 0.2,
 	landRiseM: 180,
-	landRiseDistanceM: 40_000,
+	landRiseMm: 4,
+	bankM: 120,
+	bankMm: 0.3,
+	offshoreMm: 1,
+	seaDepthM: 4_000,
+	seaReachMm: 40,
+	seaVariation: 0.3,
+	seaWavelengthMm: 24,
+	coarseCells: 8,
+	basinFloor: 0.15,
 	lowlandNoiseM: 60,
-	lowlandWavelengthM: 60_000,
-	finestRidgeMm: 1,
+	lowlandWavelengthMm: 6,
+	hillM: 320,
+	hillWavelengthMm: 2.4,
+	peakM: 5_000,
+	peakSpacingMm: 6.4,
+	peakSizes: 7,
+	peakSizeStep: Math.SQRT1_2,
+	peakHeightStep: 0.7,
+	peakSizeOfRoom: 0.65,
+	peakSizeAtEdge: 0.3,
+	peakSizeVariation: 0.3,
+	peakSizeWavelengthMm: 9,
+	foothillWay: 0.55,
+	edgeRampMm: 1.2,
+	peakStartOfRamp: 0.15,
+	outlineWanderMm: 2,
+	outlineWavelengthMm: 5,
+	peakReachOfSpacing: 1.05,
+	peakHollow: 0.7,
+	peakVariation: 0.3,
+	massifVariation: 0.35,
+	massifOfSpacing: 3.5,
+	peakFacet: 0.75,
+	peakFacesMost: 7,
+	foldOfSpacing: 0.1,
+	foldWavelengthOfSpacing: 0.9,
 };

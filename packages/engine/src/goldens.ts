@@ -1,9 +1,10 @@
 // Scene goldens: fixture worlds → scene fingerprints. Shared by the Node test (which can
 // update the files) and the browser test (which proves every browser derives the same map).
 import { fantasyPack, inkStyle } from '@map/packs';
-import type { Ring, Scene, SceneItem } from '@map/scene';
+import type { Scene } from '@map/scene';
 import { Fingerprint } from '@map/shared';
-import { deriveMap } from './derive';
+import type { Paths64 } from 'clipper2-ts';
+import { createCaches, deriveMap } from './derive';
 import {
 	archipelago,
 	archipelagoWorld,
@@ -11,56 +12,59 @@ import {
 	FIXTURE_FRAME,
 	FIXTURE_METERS_PER_MM,
 } from './fixtures';
+import { addPaths } from './geometry';
 import { FoldCache } from './surface';
+
+/** Shore distances are compared to this fraction of a cell. */
+const INLAND_STEPS = 8;
+/** Cover amounts are compared to this many steps from none to full. */
+const COVER_STEPS = 255;
+/** Watercourses are compared to this fraction of a cell. */
+const RIVER_STEPS = 64;
+const COAST_ID = 'coast';
 
 export interface SceneGolden {
 	fingerprint: string;
-	/** Vertex count per scene item, so a mismatch shows which item changed. */
+	/** Samples per surface tile and vertices of the coast, so a mismatch shows what changed. */
 	items: Record<string, number>;
 }
 
-/** Every coordinate list an item draws, in draw order. */
-function itemRings(item: SceneItem): Ring[] {
-	switch (item.kind) {
-		case 'path':
-			return item.rings;
-		case 'raster':
-			return item.clip;
-		case 'marks':
-			return item.marks.flatMap((mark) => [
-				...(mark.body ? [mark.body] : []),
-				...(mark.shade ?? []),
-				...mark.lines,
-			]);
-	}
-}
-
-export function sceneGolden(scene: Scene): SceneGolden {
+/** The scene's tiles and the coastline they were raised from. */
+export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 	const fingerprint = new Fingerprint();
 	const items: Record<string, number> = {};
+	addPaths(fingerprint, coast);
+	items[COAST_ID] = coast.reduce((vertices, path) => vertices + path.length, 0);
 	for (const item of scene.items) {
-		fingerprint.addString(item.id).addString(item.layer).addString(item.kind);
-		if (item.kind === 'raster') fingerprint.addBytes(item.coverage);
-		let vertices = 0;
-		for (const ring of itemRings(item)) {
-			fingerprint.add(ring.length);
-			for (const value of ring) fingerprint.add(Math.round(value));
-			vertices += ring.length / 2;
+		fingerprint.addString(item.id);
+		for (const height of item.heights) fingerprint.add(Math.round(height));
+		for (const inland of item.inland) fingerprint.add(Math.round(inland * INLAND_STEPS));
+		for (const cover of [item.canopy, item.flat]) {
+			fingerprint.add(cover ? cover.length : 0);
+			for (const amount of cover ?? []) fingerprint.add(Math.round(amount * COVER_STEPS));
 		}
-		items[item.id] = vertices;
+		fingerprint.add(item.rivers ? item.rivers.stretches.length : 0);
+		for (const value of item.rivers?.stretches ?? [])
+			fingerprint.add(Math.round(value * RIVER_STEPS));
+		for (const index of item.rivers?.near ?? []) fingerprint.add(index);
+		items[item.id] = item.heights.length;
 	}
 	return { fingerprint: fingerprint.digest(), items };
 }
 
 export function archipelagoGolden(): SceneGolden {
-	const { scene } = deriveMap({
-		layers: archipelagoWorld(),
-		frame: FIXTURE_FRAME,
-		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
-		style: inkStyle,
-		content: fantasyPack,
-	});
-	return sceneGolden(scene);
+	const caches = createCaches();
+	const { scene } = deriveMap(
+		{
+			layers: archipelagoWorld(),
+			frame: FIXTURE_FRAME,
+			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		},
+		caches,
+	);
+	return sceneGolden(scene, caches.land);
 }
 
 /** The raw fold, including provenance. Stored fold snapshots are only valid while this holds. */

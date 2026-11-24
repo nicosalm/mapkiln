@@ -4,6 +4,8 @@ export {
 	type PaintTarget,
 	paintStroke,
 	type Session,
+	setWorldSetting,
+	type WorldSettingChange,
 } from './commands';
 export { migrate, NewerSchemaError } from './migrate';
 export { type Quarantined, readWorld, type WorldRead } from './read';

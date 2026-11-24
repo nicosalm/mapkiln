@@ -5,8 +5,14 @@ import type { SurfaceValue } from '@map/engine';
 import type { Ring } from '@map/scene';
 import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
-import { MAX_ROUGHNESS, type PaintLayerRole, type PaintOpRecord } from './schema';
-import { layerOps, ROOT, readMeta } from './world';
+import {
+	MAX_ROUGHNESS,
+	type PaintLayerRole,
+	type PaintOpRecord,
+	SettingIdSchema,
+	SettingValueSchema,
+} from './schema';
+import { layerOps, ROOT, readMeta, settingsMap } from './world';
 
 const MIN_RING_COORDINATES = 6;
 /** Room for the longest class ids packs use, with margin. */
@@ -25,7 +31,12 @@ export interface Session {
 export function createSession(doc: Y.Doc, userId: string): Session {
 	const origin = { userId };
 	const undo = new Y.UndoManager(
-		[doc.getMap(ROOT.paint), doc.getMap(ROOT.features), doc.getMap(ROOT.entities)],
+		[
+			doc.getMap(ROOT.paint),
+			doc.getMap(ROOT.features),
+			doc.getMap(ROOT.entities),
+			settingsMap(doc),
+		],
 		{ trackedOrigins: new Set([origin]), captureTimeout: 0 },
 	);
 	return { doc, userId, origin, undo };
@@ -90,4 +101,27 @@ export function paintStroke(session: Session, stroke: PaintStroke): void {
 	};
 	const layer: PaintLayerRole = stroke.target.layer;
 	session.doc.transact(() => layerOps(session.doc, layer).push([record]), session.origin);
+}
+
+export interface WorldSettingChange {
+	/** The setting's id, as the packs list it. */
+	id: string;
+	/** Its new value, or null to go back to the packs' own. */
+	value: number | null;
+}
+
+/**
+ * Sets one of the world's own settings (PLAN D61), or clears it. Whether the id means
+ * anything, and what range its value is kept to, is decided where settings are applied.
+ */
+export function setWorldSetting(session: Session, { id, value }: WorldSettingChange): void {
+	if (!SettingIdSchema.safeParse(id).success) throw new InvalidCommandError('Unknown setting');
+	if (value !== null && !SettingValueSchema.safeParse(value).success) {
+		throw new InvalidCommandError('A setting is a finite number');
+	}
+	const settings = settingsMap(session.doc);
+	session.doc.transact(() => {
+		if (value === null) settings.delete(id);
+		else settings.set(id, value);
+	}, session.origin);
 }

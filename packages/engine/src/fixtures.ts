@@ -125,8 +125,8 @@ export function archipelago(): SurfaceOp[] {
 }
 
 /**
- * The archipelago with mountains, hills, forest, woodland and marsh painted on its
- * continent, including a forest stroke that clears a glade.
+ * The archipelago with mountains, hills, lowland by the lake, forest and woodland painted
+ * on its continent, including a forest stroke that clears a glade.
  */
 export function archipelagoWorld(): WorldLayers {
 	return {
@@ -157,6 +157,14 @@ export function archipelagoWorld(): WorldLayers {
 				200_000,
 				'hills',
 			),
+			areaBrush(
+				[
+					[-450_000, 150_000],
+					[-250_000, 50_000],
+				],
+				140_000,
+				'lowland',
+			),
 		],
 		cover: [
 			areaBrush(
@@ -183,14 +191,6 @@ export function archipelagoWorld(): WorldLayers {
 				],
 				180_000,
 				'woodland',
-			),
-			areaBrush(
-				[
-					[-450_000, 150_000],
-					[-250_000, 50_000],
-				],
-				140_000,
-				'marsh',
 			),
 			areaBrush(
 				[

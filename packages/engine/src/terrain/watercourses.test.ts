@@ -1,0 +1,488 @@
+import {
+	fantasyPack,
+	type ReliefClass,
+	terrainGenerator,
+	type WatercourseGenerator,
+	watercourseGenerator,
+} from '@map/packs';
+import { nearestStretch, RIVERS, SURFACE_TILE_CELLS } from '@map/scene';
+import type { Paths64 } from 'clipper2-ts';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { ringToPath } from '../geometry';
+import { circle, FRAME, METERS_PER_MM } from '../test-fixtures';
+import { groundReader, HeightCache, type Heights, heightfield, maxHeightM } from './heightfield';
+import { carved, RiverCache } from './rivers';
+import { type Watercourse, WatercourseCache, watercourses } from './watercourses';
+
+const T = SURFACE_TILE_CELLS;
+const ISLAND_RADIUS_M = 600_000;
+/** A range running north to south down the middle of the island. */
+const RANGE_HALF_WIDTH_M = 70_000;
+const RANGE_HALF_LENGTH_M = 420_000;
+const CELL_M = terrainGenerator.cellMm * METERS_PER_MM;
+const VALLEY_M = watercourseGenerator.valleyMm * METERS_PER_MM;
+const WIDEST_M = watercourseGenerator.widestMm * METERS_PER_MM;
+/** Ground between these heights is open plain: above the shore's rise, below any peak. */
+const PLAIN_ABOVE_M = 250;
+const PLAIN_BELOW_M = 450;
+
+const range: Paths64 = [
+	ringToPath(
+		Float64Array.from([
+			-RANGE_HALF_WIDTH_M,
+			-RANGE_HALF_LENGTH_M,
+			RANGE_HALF_WIDTH_M,
+			-RANGE_HALF_LENGTH_M,
+			RANGE_HALF_WIDTH_M,
+			RANGE_HALF_LENGTH_M,
+			-RANGE_HALF_WIDTH_M,
+			RANGE_HALF_LENGTH_M,
+		]),
+		FRAME.quantumM,
+		0,
+	),
+];
+
+const ground: Heights = heightfield(
+	{
+		land: [ringToPath(circle(0, 0, ISLAND_RADIUS_M), FRAME.quantumM, 0)],
+		relief: fantasyPack.relief.map((cls: ReliefClass) => ({
+			cls,
+			outline: cls.id === 'mountains' ? range : [],
+		})),
+		generator: terrainGenerator,
+		frame: FRAME,
+		metersPerMm: METERS_PER_MM,
+	},
+	new HeightCache(),
+);
+const read = groundReader(ground);
+
+function coursesOf(
+	weather: Partial<WatercourseGenerator> = {},
+	cache = new WatercourseCache(),
+): Watercourse[] {
+	return watercourses(
+		{
+			ground,
+			generator: { ...watercourseGenerator, ...weather },
+			maxHeightM: maxHeightM(terrainGenerator),
+			seaDepthM: terrainGenerator.seaDepthM,
+			frame: FRAME,
+			metersPerMm: METERS_PER_MM,
+		},
+		cache,
+	);
+}
+
+const courses = coursesOf();
+const pointsOf = ({ course }: Watercourse) =>
+	Array.from({ length: course.length / 2 }, (_, i) => [course[i * 2] ?? 0, course[i * 2 + 1] ?? 0]);
+const endOf = (course: Watercourse) => pointsOf(course).at(-1) ?? [0, 0];
+
+/** The length of the stretches that carry water and pass the test. */
+function wetLength(list: readonly Watercourse[], where: (x: number, y: number) => boolean): number {
+	let total = 0;
+	for (const course of list) {
+		const points = pointsOf(course);
+		for (let i = 0; i + 1 < points.length; i++) {
+			const [ax = 0, ay = 0] = points[i] ?? [];
+			const [bx = 0, by = 0] = points[i + 1] ?? [];
+			if ((course.halves[i] ?? 0) > 0 && where(ax, ay)) total += Math.hypot(bx - ax, by - ay);
+		}
+	}
+	return total;
+}
+
+/** The area of the water that passes the test. */
+function wetArea(list: readonly Watercourse[], where: (x: number, y: number) => boolean): number {
+	let total = 0;
+	for (const course of list) {
+		const points = pointsOf(course);
+		for (let i = 0; i + 1 < points.length; i++) {
+			const [ax = 0, ay = 0] = points[i] ?? [];
+			const [bx = 0, by = 0] = points[i + 1] ?? [];
+			if (where(ax, ay)) total += Math.hypot(bx - ax, by - ay) * (course.halves[i] ?? 0) * 2;
+		}
+	}
+	return total;
+}
+
+describe('watercourses', () => {
+	it('finds courses on an island, with a width, a level, a bed and a valley at every point', () => {
+		expect(courses.length).toBeGreaterThan(20);
+		for (const course of courses) {
+			const points = course.course.length / 2;
+			expect(points).toBeGreaterThan(1);
+			for (const values of [course.halves, course.levels, course.beds, course.drops]) {
+				expect(values.length).toBe(points);
+				expect(values.every((value) => Number.isFinite(value) && value >= 0)).toBe(true);
+			}
+		}
+		expect(wetLength(courses, () => true)).toBeGreaterThan(ISLAND_RADIUS_M);
+	});
+
+	it('runs every course to the water, or into another course exactly', () => {
+		const everyPoint = courses.flatMap((course) =>
+			pointsOf(course).map((point) => ({ course, point })),
+		);
+		for (const course of courses) {
+			const [x = 0, y = 0] = endOf(course);
+			if (read.inlandAt(x, y) <= 0) continue;
+			const joined = everyPoint.some(
+				({ course: other, point: [ox = 0, oy = 0] }) =>
+					other !== course && Math.abs(ox - x) < 1 && Math.abs(oy - y) < 1,
+			);
+			expect(joined).toBe(true);
+		}
+	});
+
+	it('never lets the water rise on its way down', () => {
+		for (const { levels } of courses) {
+			for (let i = 1; i < levels.length; i++) {
+				expect(levels[i] ?? 0).toBeLessThanOrEqual(levels[i - 1] ?? 0);
+			}
+		}
+	});
+
+	it('starts a course dry or as a thread, and never dries it up once it flows', () => {
+		const THREAD_M = 0.1 * METERS_PER_MM;
+		let dryHeads = 0;
+		for (const { halves } of courses) {
+			const first = halves.findIndex((half) => half > 0);
+			if (first === -1) continue;
+			if (first > 0) dryHeads += 1;
+			expect((halves[first] ?? 0) * 2).toBeLessThanOrEqual(first > 0 ? THREAD_M : WIDEST_M * 1.3);
+			expect(halves.subarray(first).every((half) => half > 0)).toBe(true);
+		}
+		expect(dryHeads).toBeGreaterThan(0);
+	});
+
+	it('widens where courses have joined: trunks carry wider water than the streams feeding them', () => {
+		const ends = courses.map(endOf);
+		const widest = (course: Watercourse) => Math.max(...course.halves);
+		const fedBy = (course: Watercourse) =>
+			ends.filter(([x = 0, y = 0], index) => {
+				if (courses[index] === course) return false;
+				return pointsOf(course).some(
+					([px = 0, py = 0]) => Math.abs(px - x) < 1 && Math.abs(py - y) < 1,
+				);
+			}).length;
+		const mean = (values: number[]) =>
+			values.reduce((sum, value) => sum + value, 0) / values.length;
+		const trunks = courses.filter((course) => fedBy(course) >= 2).map(widest);
+		const leaves = courses.filter((course) => fedBy(course) === 0).map(widest);
+		expect(trunks.length).toBeGreaterThan(0);
+		expect(mean(trunks)).toBeGreaterThan(mean(leaves) * 1.5);
+	});
+
+	it('never takes water wider than the widest allowed, give or take its banks’ wander', () => {
+		const most = WIDEST_M * (1 + watercourseGenerator.widthVariation);
+		for (const { halves } of courses) {
+			for (const half of halves) expect(half * 2).toBeLessThanOrEqual(most + 1e-6);
+		}
+	});
+
+	it('is the same every time', () => {
+		expect(coursesOf()).toEqual(courses);
+	});
+
+	it('is the very same result while the ground and the weather stand', () => {
+		const cache = new WatercourseCache();
+		const first = coursesOf({}, cache);
+		expect(coursesOf({}, cache)).toBe(first);
+		expect(coursesOf({ raininess: 1.2 }, cache)).not.toBe(first);
+	});
+
+	it('rains on the side the wind reaches first: each side carries more water under its own wind', () => {
+		const west = (x: number) => x < -RANGE_HALF_WIDTH_M;
+		const east = (x: number) => x > RANGE_HALF_WIDTH_M;
+		const fromWest = coursesOf({ windFromDeg: 270 });
+		const fromEast = coursesOf({ windFromDeg: 90 });
+		expect(wetArea(fromWest, west)).toBeGreaterThan(wetArea(fromEast, west) * 1.15);
+		expect(wetArea(fromEast, east)).toBeGreaterThan(wetArea(fromWest, east) * 1.15);
+	});
+
+	it('shows more water with more rain, and less with a higher threshold', () => {
+		const all = () => true;
+		const usual = wetLength(courses, all);
+		expect(wetLength(coursesOf({ raininess: 1.6 }), all)).toBeGreaterThan(usual * 1.1);
+		expect(wetLength(coursesOf({ raininess: 0.3 }), all)).toBeLessThan(usual * 0.8);
+		expect(wetLength(coursesOf({ sourceFlow: 40 }), all)).toBeLessThan(usual * 0.8);
+	});
+
+	it('keeps to low ground among the peaks', () => {
+		const inRange = (x: number, y: number) =>
+			Math.abs(x) < RANGE_HALF_WIDTH_M * 0.7 && Math.abs(y) < RANGE_HALF_LENGTH_M * 0.9;
+		let along = 0;
+		let alongCount = 0;
+		for (const course of courses) {
+			for (const [x = 0, y = 0] of pointsOf(course)) {
+				if (!inRange(x, y)) continue;
+				along += read.heightAt(x, y);
+				alongCount += 1;
+			}
+		}
+		let around = 0;
+		let aroundCount = 0;
+		for (let y = -RANGE_HALF_LENGTH_M * 0.9; y < RANGE_HALF_LENGTH_M * 0.9; y += CELL_M * 3) {
+			for (let x = -RANGE_HALF_WIDTH_M * 0.7; x < RANGE_HALF_WIDTH_M * 0.7; x += CELL_M * 3) {
+				around += read.heightAt(x, y);
+				aroundCount += 1;
+			}
+		}
+		expect(alongCount).toBeGreaterThan(50);
+		expect(along / alongCount).toBeLessThan((around / aroundCount) * 0.75);
+	});
+
+	it('never crosses one course over another', () => {
+		interface Stretch {
+			course: number;
+			ax: number;
+			ay: number;
+			bx: number;
+			by: number;
+		}
+		const stretches: Stretch[] = [];
+		courses.forEach((course, index) => {
+			const points = pointsOf(course);
+			for (let i = 0; i + 1 < points.length; i++) {
+				const [ax = 0, ay = 0] = points[i] ?? [];
+				const [bx = 0, by = 0] = points[i + 1] ?? [];
+				stretches.push({ course: index, ax, ay, bx, by });
+			}
+		});
+		const BUCKET_M = CELL_M * 4;
+		const buckets = new Map<string, Stretch[]>();
+		for (const stretch of stretches) {
+			for (const [x, y] of [
+				[stretch.ax, stretch.ay],
+				[stretch.bx, stretch.by],
+			] as const) {
+				const key = `${Math.floor(x / BUCKET_M)},${Math.floor(y / BUCKET_M)}`;
+				const bucket = buckets.get(key) ?? [];
+				if (!bucket.includes(stretch)) bucket.push(stretch);
+				buckets.set(key, bucket);
+			}
+		}
+		const side = (s: Stretch, x: number, y: number) =>
+			Math.sign((s.bx - s.ax) * (y - s.ay) - (s.by - s.ay) * (x - s.ax));
+		let crossings = 0;
+		for (const bucket of buckets.values()) {
+			for (let i = 0; i < bucket.length; i++) {
+				for (let j = i + 1; j < bucket.length; j++) {
+					const a = bucket[i] as Stretch;
+					const b = bucket[j] as Stretch;
+					if (a.course === b.course) continue;
+					// Two stretches cross when each has the other's ends on opposite sides of it.
+					if (
+						side(a, b.ax, b.ay) * side(a, b.bx, b.by) < 0 &&
+						side(b, a.ax, a.ay) * side(b, a.bx, a.by) < 0
+					) {
+						crossings += 1;
+					}
+				}
+			}
+		}
+		expect(crossings).toBe(0);
+	});
+
+	it('finds none where no rain falls', () => {
+		expect(coursesOf({ raininess: 0 })).toEqual([]);
+	});
+
+	it('finds none where there is no land', () => {
+		const sea = heightfield(
+			{
+				land: [],
+				relief: [],
+				generator: terrainGenerator,
+				frame: FRAME,
+				metersPerMm: METERS_PER_MM,
+			},
+			new HeightCache(),
+		);
+		expect(
+			watercourses(
+				{
+					ground: sea,
+					generator: watercourseGenerator,
+					maxHeightM: maxHeightM(terrainGenerator),
+					seaDepthM: terrainGenerator.seaDepthM,
+					frame: FRAME,
+					metersPerMm: METERS_PER_MM,
+				},
+				new WatercourseCache(),
+			),
+		).toEqual([]);
+	});
+});
+
+describe('the ground carved by watercourses', () => {
+	const options = { generator: watercourseGenerator, metersPerMm: METERS_PER_MM };
+	const cut = carved(ground, courses, options, new RiverCache());
+	const cutRead = groundReader(cut);
+
+	it('never raises the ground', () => {
+		let lowered = 0;
+		for (const [id, tile] of cut.tiles) {
+			const before = ground.tiles.get(id);
+			tile.heights.forEach((height, cell) => {
+				expect(height).toBeLessThanOrEqual(before?.heights[cell] ?? 0);
+				if (height < (before?.heights[cell] ?? 0)) lowered += 1;
+			});
+		}
+		expect(lowered).toBeGreaterThan(0);
+	});
+
+	it('leaves tiles no course comes near exactly as they were', () => {
+		// So dry a world that only a few courses are left.
+		const few = coursesOf({ sourceFlow: 400 });
+		expect(few.length).toBeGreaterThan(0);
+		const sparse = carved(ground, few, options, new RiverCache());
+		const untouched = [...sparse.tiles].filter(([id, tile]) => ground.tiles.get(id) === tile);
+		expect(untouched.length).toBeGreaterThan(0);
+		expect(untouched.length).toBeLessThan(sparse.tiles.size);
+	});
+
+	it('lets the land down to flowing water: a bed and a valley under every course on the plain', () => {
+		let checked = 0;
+		for (const course of courses) {
+			pointsOf(course).forEach(([x = 0, y = 0], i) => {
+				const before = read.heightAt(x, y);
+				// On the open plain, well above the shore: there the whole valley has room.
+				if ((course.halves[i] ?? 0) <= 0 || before < PLAIN_ABOVE_M || before > PLAIN_BELOW_M)
+					return;
+				expect(cutRead.heightAt(x, y)).toBeLessThan(before - (course.drops[i] ?? 0) * 0.5);
+				checked += 1;
+			});
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it('leaves the ground alone beyond a valley’s reach', () => {
+		const stretches = courses.flatMap((course) => pointsOf(course));
+		const FAR_M = VALLEY_M + WIDEST_M + CELL_M * 2;
+		let checked = 0;
+		for (let y = -ISLAND_RADIUS_M; y < ISLAND_RADIUS_M; y += CELL_M * 9) {
+			for (let x = -ISLAND_RADIUS_M; x < ISLAND_RADIUS_M; x += CELL_M * 9) {
+				const cx = (Math.floor(x / CELL_M) + 0.5) * CELL_M;
+				const cy = (Math.floor(y / CELL_M) + 0.5) * CELL_M;
+				if (stretches.some(([px = 0, py = 0]) => Math.hypot(px - cx, py - cy) < FAR_M)) continue;
+				expect(cutRead.heightAt(cx, cy)).toBe(read.heightAt(cx, cy));
+				checked += 1;
+			}
+		}
+		expect(checked).toBeGreaterThan(100);
+	});
+
+	it('keeps ground cover off the water and clear of its banks, and lets it stand elsewhere', () => {
+		let inWater = 0;
+		let clear = 0;
+		for (const tile of cut.tiles.values()) {
+			if (!tile.rivers || !tile.clear) continue;
+			for (let cell = 0; cell < T * T; cell++) {
+				// Only land can be covered: a course's run out into the sea clears nothing.
+				if ((ground.tiles.get(`${tile.ti},${tile.tj}`)?.heights[cell] ?? 0) <= 0) continue;
+				const reading = nearestStretch(tile.rivers, (cell % T) + 0.5, Math.floor(cell / T) + 0.5);
+				if (!reading) {
+					// No water is listed near this part of the tile: none is near enough to clear it.
+					expect(tile.clear[cell]).toBe(1);
+					clear += 1;
+					continue;
+				}
+				// The ground is carved along a course a little more coarsely than its water is drawn.
+				if ((reading.axis - reading.half) * CELL_M < -CELL_M / 4) {
+					expect(tile.clear[cell]).toBeLessThan(0.2);
+					inWater += 1;
+				}
+			}
+		}
+		expect(inWater).toBeGreaterThan(0);
+		expect(clear).toBeGreaterThan(0);
+	});
+
+	it('lists the water near every part of a tile: the nearest bank is found from the tile alone', () => {
+		interface Wet {
+			ax: number;
+			ay: number;
+			bx: number;
+			by: number;
+			halfA: number;
+			halfB: number;
+		}
+		const wet: Wet[] = [];
+		for (const course of courses) {
+			const points = pointsOf(course);
+			for (let i = 0; i + 1 < points.length; i++) {
+				const halfA = course.halves[i] ?? 0;
+				const halfB = course.halves[i + 1] ?? 0;
+				if (halfA <= 0 && halfB <= 0) continue;
+				const [ax = 0, ay = 0] = points[i] ?? [];
+				const [bx = 0, by = 0] = points[i + 1] ?? [];
+				wet.push({ ax, ay, bx, by, halfA, halfB });
+			}
+		}
+		/** How far a point lies from the nearest bank of any water, looking at every stretch. */
+		const fromNearestBank = (x: number, y: number) => {
+			let nearest = Number.POSITIVE_INFINITY;
+			for (const { ax, ay, bx, by, halfA, halfB } of wet) {
+				const lengthSquared = (bx - ax) ** 2 + (by - ay) ** 2;
+				const along =
+					lengthSquared > 0
+						? Math.min(
+								1,
+								Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / lengthSquared),
+							)
+						: 0;
+				const axis = Math.hypot(x - ax - (bx - ax) * along, y - ay - (by - ay) * along);
+				nearest = Math.min(nearest, axis - (halfA + (halfB - halfA) * along));
+			}
+			return nearest;
+		};
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 0, max: wet.length - 1 }),
+				fc.double({ min: 0, max: 1, noNaN: true }),
+				fc.double({ min: -1.5, max: 1.5, noNaN: true }),
+				fc.double({ min: -1.5, max: 1.5, noNaN: true }),
+				(index, along, offX, offY) => {
+					const { ax, ay, bx, by } = wet[index] as Wet;
+					const x = ax + (bx - ax) * along + offX * CELL_M;
+					const y = ay + (by - ay) * along + offY * CELL_M;
+					const ti = Math.floor(x / CELL_M / T);
+					const tj = Math.floor(y / CELL_M / T);
+					const rivers = cut.tiles.get(`${ti},${tj}`)?.rivers;
+					// Water this near is always on a tile that holds land or shore.
+					if (!rivers) return;
+					const reading = nearestStretch(rivers, x / CELL_M - ti * T, y / CELL_M - tj * T);
+					const expected = fromNearestBank(x, y) / CELL_M;
+					expect(reading).toBeDefined();
+					expect((reading?.axis ?? 0) - (reading?.half ?? 0)).toBeCloseTo(expected, 3);
+				},
+			),
+			{ numRuns: 300 },
+		);
+		expect(RIVERS.marginCells).toBeGreaterThanOrEqual(1.5);
+	});
+
+	it('is the very same ground while nothing changes, and recarves only near a course that did', () => {
+		const cache = new RiverCache();
+		const first = carved(ground, courses, options, cache);
+		expect(carved(ground, courses, options, cache)).toBe(first);
+		// One course fewer: tiles away from it are kept as they were.
+		const fewer = courses.slice(1);
+		const second = carved(ground, fewer, options, cache);
+		const kept = [...second.tiles].filter(([id, tile]) => first.tiles.get(id) === tile).length;
+		expect(kept).toBeGreaterThan(second.tiles.size * 0.5);
+		expect(kept).toBeLessThan(second.tiles.size);
+		for (const [id, tile] of carved(ground, fewer, options, new RiverCache()).tiles) {
+			expect(second.tiles.get(id)?.heights).toEqual(tile.heights);
+		}
+	});
+
+	it('is the ground itself where there are no courses', () => {
+		expect(carved(ground, [], options, new RiverCache())).toBe(ground);
+	});
+});

@@ -1,13 +1,11 @@
 import type { Derived, DeriveInput } from '@map/engine';
-import type { Ring } from '@map/scene';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
-import type { PreviewRequest } from './engine-sessions';
+import { SceneReceiver } from './scene-delta';
 
 /** What the editor needs from the engine; the worker implements it, tests can fake it. */
 export interface Engine {
 	derive(worldId: string, input: DeriveInput): Promise<Derived>;
-	preview(worldId: string, request: PreviewRequest): Promise<Ring[]>;
 	close(worldId: string): Promise<void>;
 }
 
@@ -18,10 +16,21 @@ export function workerEngine(): Engine {
 	if (!shared) {
 		const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
 		const remote = wrap<EngineApi>(worker);
+		/** The scene held for each open world, so the worker sends only what changed. */
+		const held = new Map<string, { holder: string; receiver: SceneReceiver }>();
 		shared = {
-			derive: (worldId, input) => remote.derive(worldId, input),
-			preview: (worldId, request) => remote.preview(worldId, request),
-			close: (worldId) => remote.close(worldId),
+			derive: async (worldId, input) => {
+				let holding = held.get(worldId);
+				if (!holding) {
+					holding = { holder: crypto.randomUUID(), receiver: new SceneReceiver() };
+					held.set(worldId, holding);
+				}
+				return holding.receiver.restore(await remote.derive(worldId, input, holding.holder));
+			},
+			close: (worldId) => {
+				held.delete(worldId);
+				return remote.close(worldId);
+			},
 		};
 	}
 	return shared;

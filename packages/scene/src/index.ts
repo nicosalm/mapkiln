@@ -1,29 +1,27 @@
 // Backend-agnostic display list. The engine produces it; Pixi (screen) and SVG (export)
-// draw it. Geometry is in world meters; visual sizes are in paper millimeters.
+// draw it. Geometry is in world meters.
+import type { SeaField, SurfaceTile } from './ground';
 
 /** A ring or polyline as interleaved x, y pairs in world meters. */
 export type Ring = Float64Array;
 
 /** Color roles are resolved to concrete colors by the active style pack and scheme. */
-export type ColorRole = 'paper' | 'water' | 'ink' | 'ink-soft' | 'ink-faint' | 'shade';
+export type ColorRole =
+	| 'paper'
+	| 'water-shallow'
+	| 'water-deep'
+	| 'coast'
+	| 'relief-shadow'
+	| 'relief-light'
+	| 'relief-tint'
+	| 'relief-edge'
+	| 'cover-canopy'
+	| 'relief-low';
 
 export type ColorScheme = 'light' | 'dark';
 
-/**
- * Draw order, back to front. The terrain's shading and outlines lie on the land; everything
- * that stands on it (trees, reeds) shares the one 'marks' layer, ordered by depth within it.
- */
-const SCENE_LAYERS = ['water', 'land', 'terrain', 'river', 'marks', 'coast', 'overlay'] as const;
-export type SceneLayer = (typeof SCENE_LAYERS)[number];
-
-export interface StrokeStyle {
-	color: ColorRole;
-	widthMm: number;
-}
-
 interface ItemBase {
 	id: string;
-	layer: SceneLayer;
 	/** IDs of the intent records this item was derived from. */
 	provenance: string[];
 	/**
@@ -33,61 +31,59 @@ interface ItemBase {
 	key?: string;
 }
 
-export interface PathItem extends ItemBase {
-	kind: 'path';
-	rings: Ring[];
-	closed: boolean;
-	stroke?: StrokeStyle;
-	fill?: ColorRole;
+/**
+ * One tile of the surface, land and the water near it: the ground as heights, which backends
+ * draw lifted up the page by the scene's tilt and toned by its light. Tiles are listed north
+ * to south, so drawing them in order puts nearer ground over farther.
+ */
+export interface SurfaceItem extends ItemBase, SurfaceTile {
+	kind: 'surface';
 }
 
-/**
- * A smooth tone over a rectangle of the page, such as terrain shading: one color whose
- * coverage varies pixel by pixel. Backends scale it smoothly and draw it only inside `clip`,
- * so its edges follow the vector shapes it shades.
- */
-export interface RasterItem extends ItemBase {
-	kind: 'raster';
-	/** The page rectangle the pixels cover, in world meters; pixel (0, 0) is its north-west. */
-	bounds: Bounds;
-	width: number;
-	height: number;
-	/** Coverage per pixel, 0 to 255, row by row from the north. */
-	coverage: Uint8Array;
+/** A color laid over the surface, at this opacity where it applies in full. */
+export interface Tone {
 	color: ColorRole;
-	/** Opacity of the color at full coverage. */
 	opacity: number;
-	/** Closed rings (outer positive, holes negative) the tone is confined to. */
-	clip: Ring[];
 }
 
-/** How a kind of glyph is filled and stroked. */
-export interface MarkStyle {
-	fill: ColorRole;
-	shadeFill: ColorRole;
-	stroke: StrokeStyle;
+/** How a scene shows its surface: tilted toward the viewer, lit, and toned. */
+export interface TerrainLook {
+	/** The tilt: map meters the ground is drawn up the page per meter of height. */
+	liftPerM: number;
+	/** Unit vector toward the light, in world axes (x east, y south, z up). */
+	light: { x: number; y: number; z: number };
+	/** How strongly slopes catch the light: their vertical exaggeration. */
+	exaggeration: number;
+	/** Slopes facing away from the light. */
+	shadow: Tone;
+	/** Slopes facing the light. */
+	highlight: Tone;
+	/** High ground, deepening up to `fullM`. */
+	tint: Tone & { fullM: number };
+	/**
+	 * Tree cover: a grain of small mounds, each `grainM` apart, toned and lit like the ground
+	 * they stand on. `relief` is how strongly a mound catches the light.
+	 */
+	canopy: Tone & { grainM: number; relief: number };
+	/** Low ground that relief lets down (lowland): a plain tone. */
+	flat: Tone;
+	/**
+	 * The dark edge under a silhouette, where ground stands against whatever lies behind it:
+	 * what makes a peak read as sharp. It runs `widthM` down the page from the silhouette.
+	 */
+	edge: Tone & { widthM: number };
+	/** Water: `shallow` where it has no depth, deepening to `deep` at `deepAtM` and below. */
+	water: { shallow: ColorRole; deep: ColorRole; deepAtM: number };
+	/**
+	 * The dark line on the water along a bank, where land meets it: what draws the coast. It
+	 * is full where the bank faces away from the light, reaching `widthM` out; where the bank
+	 * faces the light it keeps `litShare` of that, in strength and in reach. Both banks of a
+	 * watercourse lay theirs, so a stream narrower than the line is drawn as a line.
+	 */
+	coast: Tone & { widthM: number; litShare: number };
 }
 
-/**
- * One glyph, drawn in this order: an optional filled body (hiding whatever was drawn before
- * it), its shaded faces (always within the body), then its lines stroked on top.
- */
-export interface Mark {
-	/** Index into its item's `styles`. */
-	style: number;
-	body?: Ring;
-	shade?: Ring[];
-	lines: Ring[];
-}
-
-/** Glyphs drawn strictly in order, each fully before the next, so later marks occlude earlier ones. */
-export interface MarksItem extends ItemBase {
-	kind: 'marks';
-	styles: MarkStyle[];
-	marks: Mark[];
-}
-
-export type SceneItem = PathItem | MarksItem | RasterItem;
+export type SceneItem = SurfaceItem;
 
 export interface Bounds {
 	minX: number;
@@ -101,14 +97,26 @@ export interface Scene {
 	metersPerMm: number;
 	/** World bounds the scene covers. */
 	extent: Bounds;
+	/** How every surface item is drawn. */
+	terrain: TerrainLook;
+	/** How deep the water is, everywhere; absent while there is no land. */
+	sea?: SeaField;
+	/** In draw order, back to front. */
 	items: SceneItem[];
 }
 
-function layerIndex(layer: SceneLayer): number {
-	return SCENE_LAYERS.indexOf(layer);
-}
-
-/** Stable: items in one layer keep their order. */
-export function sortByLayer(items: readonly SceneItem[]): SceneItem[] {
-	return [...items].sort((a, b) => layerIndex(a.layer) - layerIndex(b.layer));
-}
+export {
+	groundSource,
+	type HeightSource,
+	nearestStretch,
+	RIVERS,
+	type RiverReading,
+	type SeaField,
+	SURFACE_MARGIN,
+	SURFACE_SAMPLES,
+	SURFACE_TILE_CELLS,
+	type SurfaceTile,
+	seenGroundY,
+	type TileRivers,
+} from './ground';
+export { EDGE, GRAIN, MOUTH, type Rgb, surfaceRaster } from './surface';

@@ -1,0 +1,418 @@
+// How the surface is toned, land and water: the reference every backend follows. The screen
+// backend runs the same arithmetic in a shader; export and tests run it here.
+import { type HeightSource, seenGroundY } from './ground';
+import type { Bounds, ColorRole, TerrainLook } from './index';
+
+export type Rgb = readonly [number, number, number];
+
+const CHANNELS = 4;
+const BYTE_MAX = 255;
+const HALF = 0.5;
+
+function clamp01(value: number): number {
+	return Math.min(1, Math.max(0, value));
+}
+
+function smooth(value: number): number {
+	const t = clamp01(value);
+	return t * t * (3 - 2 * t);
+}
+
+// Tree cover is a grain of mounds: one per cell of a world-anchored grid, `grainM` wide,
+// each standing somewhere inside its cell. Everything about a mound comes from an integer
+// hash of its cell, so the shader and export find the same mound in the same place.
+
+/**
+ * The grain's constants. The screen's shader is written from this same table, so the two
+ * cannot drift apart.
+ */
+export const GRAIN = {
+	/** A typical mound's radius, in grain cells: neighbors overlap, so a forest reads as one mass. */
+	radius: 0.8,
+	/** Mounds are this share smaller or larger than typical, each by its own hash. */
+	sizeSpread: 0.25,
+	/** How far from its cell's center a mound may stand, as a share of the cell. */
+	jitter: 0.8,
+	/** How steep a mound's flank is midway between its level top and its level rim. */
+	pillow: 6,
+	/** A mound's tone reaches full strength this share of the way in from its rim. */
+	rim: 0.6,
+	/** Between mounds the ground keeps this share of the canopy's tone, so gaps stay part of it. */
+	groundShare: 0.7,
+	/** Mounds smaller than a pixel cannot be drawn: their detail fades out over this range. */
+	fadeFromPixelsPerGrain: 1,
+	fadeRange: 0.6,
+	/** The tone a faded forest settles to: what its mounds and gaps average. */
+	average: 0.9,
+	saltX: 0x1f123bb5,
+	saltY: 0x5bd1e995,
+	saltSize: 0x3c6ef372,
+	saltKeep: 0x2545f491,
+	hashX: 0x9e3779b1,
+	hashY: 0x85ebca77,
+	mixA: 0x7feb352d,
+	mixB: 0x846ca68b,
+	/** Hashes become uniforms in [0, 1) from their top bits: as many as a 32-bit float holds exactly. */
+	unitBits: 24,
+} as const;
+const WORD_BITS = 32;
+const UNIT_RANGE = 2 ** GRAIN.unitBits;
+
+/**
+ * How a silhouette is found. From a point on the ground, look north in small steps: normally
+ * the ground there is drawn higher up the page. Where it stops rising and comes back down, the
+ * ground has folded out of sight, and the point lies under a silhouette. The shader is written
+ * from this same table.
+ */
+export const EDGE = {
+	/** Steps looked north, each this share of a cell. */
+	steps: 6,
+	stepOfCell: 0.5,
+	/** The edge is full where the ground behind drops back by this many edge widths or more. */
+	fullFoldOfWidth: 2,
+} as const;
+
+/** Uniform in [0, 1), from a grain cell and a salt. The shader computes the same bits. */
+function unit(i: number, j: number, salt: number): number {
+	let h = Math.imul(i, GRAIN.hashX) ^ Math.imul(j, GRAIN.hashY) ^ salt;
+	h ^= h >>> 16;
+	h = Math.imul(h, GRAIN.mixA);
+	h ^= h >>> 15;
+	h = Math.imul(h, GRAIN.mixB);
+	h ^= h >>> 16;
+	return (h >>> (WORD_BITS - GRAIN.unitBits)) / UNIT_RANGE;
+}
+
+export interface Mound {
+	/** The grain cell the mound belongs to. */
+	i: number;
+	j: number;
+	/** Where it stands, and its radius, in grain cells. */
+	x: number;
+	y: number;
+	radius: number;
+}
+
+/** The mound of a grain cell. */
+function moundOf(i: number, j: number): Mound {
+	return {
+		i,
+		j,
+		x: i + HALF + GRAIN.jitter * (unit(i, j, GRAIN.saltX) - HALF),
+		y: j + HALF + GRAIN.jitter * (unit(i, j, GRAIN.saltY) - HALF),
+		radius: GRAIN.radius * (1 + GRAIN.sizeSpread * (2 * unit(i, j, GRAIN.saltSize) - 1)),
+	};
+}
+
+/**
+ * The mound standing highest over a point given in grain cells, and how far inside it the
+ * point lies: 1 at its top, 0 at its rim, negative beyond.
+ */
+export function moundAt(gx: number, gy: number): Mound & { inside: number } {
+	const ci = Math.floor(gx);
+	const cj = Math.floor(gy);
+	let best: Mound | undefined;
+	let inside = Number.NEGATIVE_INFINITY;
+	for (let dj = -1; dj <= 1; dj++) {
+		for (let di = -1; di <= 1; di++) {
+			const mound = moundOf(ci + di, cj + dj);
+			const over = 1 - ((gx - mound.x) ** 2 + (gy - mound.y) ** 2) / (mound.radius * mound.radius);
+			if (over > inside) {
+				best = mound;
+				inside = over;
+			}
+		}
+	}
+	return { ...(best as Mound), inside };
+}
+
+/** Whether a mound stands, given how densely trees grow where it would: sparse cover keeps few. */
+export function moundKept(mound: Mound, density: number): boolean {
+	return unit(mound.i, mound.j, GRAIN.saltKeep) < density;
+}
+
+/** How strongly each tone applies at a point of the surface, 0 to 1. */
+export interface SurfaceTones {
+	shadow: number;
+	highlight: number;
+	tint: number;
+	canopy: number;
+	flat: number;
+	edge: number;
+	/** The share of the pixel that is land; the rest is water. */
+	land: number;
+	/** How deep the water is shown: 0 where it has no depth, 1 at full depth and below. */
+	depth: number;
+	/** The dark line on the water along the shore. */
+	coast: number;
+}
+
+const BARE: Omit<SurfaceTones, 'land' | 'depth' | 'coast'> = {
+	shadow: 0,
+	highlight: 0,
+	tint: 0,
+	canopy: 0,
+	flat: 0,
+	edge: 0,
+};
+
+/**
+ * How the sea and a watercourse join where one runs into the other (the same for lakes). The
+ * two are one body of water, and its edge rounds the corner from shore to bank: a mouth opens
+ * like a funnel. The screen's shader is written from this same table.
+ */
+export const MOUTH = {
+	/** The corner is rounded over this many times half the water's width... */
+	roundOfHalf: 2.5,
+	/** ...but no farther than this many cells: as far as a tile knows of the water near it. */
+	roundMostCells: 1.5,
+} as const;
+
+/**
+ * The larger of two distances, rounded where they are within `round` of each other: how far
+ * inside the union of two shapes a point lies, and how much of that is the first shape's
+ * doing (the rest is the second's).
+ */
+function union(a: number, b: number, round: number): { inside: number; first: number } {
+	const near = round > 0 ? Math.max(0, 1 - Math.abs(a - b) / round) : 0;
+	const first = a >= b ? 1 - HALF * near : HALF * near;
+	return { inside: Math.max(a, b) + (near * near * round) / 4, first };
+}
+
+/**
+ * The water at a point. The sea, the lakes and the watercourses running into them are one
+ * body of water: where a course opens into the sea, neither's edge runs across the other.
+ */
+interface WaterAt {
+	/** The share of the pixel that is water. */
+	share: number;
+	/** How far into the water the point lies from its bank, in meters; negative on land. */
+	offshoreM: number;
+	/** The way the land lies from here (not unit length). */
+	toLandX: number;
+	toLandY: number;
+	/**
+	 * In a watercourse, how far the point lies from the bank across the water, which faces the
+	 * other way; farther than any line reaches in the sea and in lakes, whose far shores are
+	 * too far to matter.
+	 */
+	acrossM: number;
+}
+
+/** What scales a vector to unit length; a vector of no length is left as it is. */
+function toUnitLength(x: number, y: number): number {
+	const length = Math.sqrt(x * x + y * y);
+	return length > 0 ? 1 / length : 0;
+}
+
+function waterAt(
+	source: HeightSource,
+	look: TerrainLook,
+	x: number,
+	y: number,
+	pixelM: number,
+): WaterAt {
+	const cell = source.cellM;
+	const shoreM = source.inlandAt(x, y) * cell;
+	const river = source.riverAt(x, y);
+	if (!river) {
+		// The shore is drawn where the distance crosses zero, softened over one pixel.
+		const share = clamp01(-shoreM / pixelM + HALF);
+		const lined = share > 0 && -shoreM < look.coast.widthM;
+		return {
+			share,
+			offshoreM: -shoreM,
+			// The distance from the shore grows toward the land.
+			toLandX: lined ? source.inlandAt(x + cell, y) - source.inlandAt(x - cell, y) : 0,
+			toLandY: lined ? source.inlandAt(x, y + cell) - source.inlandAt(x, y - cell) : 0,
+			acrossM: Number.POSITIVE_INFINITY,
+		};
+	}
+	const axisM = river.axis * cell;
+	const halfM = river.half * cell;
+	const round = Math.min(halfM * MOUTH.roundOfHalf, MOUTH.roundMostCells * cell);
+	const { inside, first } = union(halfM - axisM, -shoreM, round);
+	// The water's share of a pixel: what lies inside its edge, less what lies beyond a
+	// watercourse's other bank, so a stream thinner than a pixel fades instead of flickering.
+	const beyond = clamp01((-halfM - axisM) / pixelM + HALF);
+	const seaX = source.inlandAt(x + cell, y) - source.inlandAt(x - cell, y);
+	const seaY = source.inlandAt(x, y + cell) - source.inlandAt(x, y - cell);
+	const toSea = toUnitLength(seaX, seaY);
+	return {
+		share: Math.max(clamp01(-shoreM / pixelM + HALF), clamp01(inside / pixelM + HALF) - beyond),
+		offshoreM: inside,
+		toLandX: first * river.awayX + (1 - first) * seaX * toSea,
+		toLandY: first * river.awayY + (1 - first) * seaY * toSea,
+		// The bank across the water matters only where the water is the course's own.
+		acrossM: first >= 1 ? halfM + axisM : Number.POSITIVE_INFINITY,
+	};
+}
+
+/**
+ * The dark line a bank lays on its water, this far out from it. `shaded` is 1 where the land
+ * stands between the water and the light, -1 where the bank faces it.
+ */
+function bankLine(look: TerrainLook, offshoreM: number, shaded: number): number {
+	const share = look.coast.litShare + (1 - look.coast.litShare) * smooth(HALF + HALF * shaded);
+	return share * (1 - smooth(offshoreM / (look.coast.widthM * share)));
+}
+
+/** The water's tones at a point: its depth, and the dark line along its bank. */
+function waterTones(
+	source: HeightSource,
+	look: TerrainLook,
+	x: number,
+	y: number,
+	water: WaterAt,
+): Pick<SurfaceTones, 'depth' | 'coast'> {
+	const depth = smooth(source.depthAt(x, y) / look.water.deepAtM);
+	if (Math.min(water.offshoreM, water.acrossM) >= look.coast.widthM) return { depth, coast: 0 };
+	const { light } = look;
+	const length = Math.sqrt(
+		(water.toLandX * water.toLandX + water.toLandY * water.toLandY) *
+			(light.x * light.x + light.y * light.y),
+	);
+	const shaded = length > 0 ? (water.toLandX * light.x + water.toLandY * light.y) / length : 0;
+	// Each bank lays its line; in a narrow stream the two fill it.
+	return {
+		depth,
+		coast: Math.max(
+			bankLine(look, water.offshoreM, shaded),
+			bankLine(look, water.acrossM, -shaded),
+		),
+	};
+}
+
+export function surfaceTonesAt(
+	source: HeightSource,
+	look: TerrainLook,
+	x: number,
+	y: number,
+	/** Size of a pixel on the ground, in meters: detail finer than it fades out. */
+	pixelM: number,
+): SurfaceTones {
+	const cell = source.cellM;
+	const wet = waterAt(source, look, x, y, pixelM);
+	const land = 1 - wet.share;
+	const water = wet.share > 0 ? waterTones(source, look, x, y, wet) : { depth: 0, coast: 0 };
+	if (land <= 0) return { ...BARE, land, ...water };
+	const run = 2 * cell;
+	let east =
+		((source.heightAt(x + cell, y) - source.heightAt(x - cell, y)) / run) * look.exaggeration;
+	let south =
+		((source.heightAt(x, y + cell) - source.heightAt(x, y - cell)) / run) * look.exaggeration;
+
+	const density = source.canopyAt(x, y);
+	let canopy = 0;
+	if (density > 0) {
+		const { grainM, relief } = look.canopy;
+		const gx = x / grainM;
+		const gy = y / grainM;
+		const detail = clamp01((GRAIN.fadeFromPixelsPerGrain - pixelM / grainM) / GRAIN.fadeRange);
+		const mound = moundAt(gx, gy);
+		let cover = 0;
+		if (mound.inside > 0 && moundKept(mound, source.canopyAt(mound.x * grainM, mound.y * grainM))) {
+			// A pillow, level at its top and at its rim, so neighbors meet without a crease.
+			const pillow = GRAIN.pillow * mound.inside * (1 - mound.inside);
+			const slope = (-2 * relief * detail * pillow) / (mound.radius * mound.radius);
+			east += slope * (gx - mound.x);
+			south += slope * (gy - mound.y);
+			cover = smooth(mound.inside / GRAIN.rim);
+		}
+		const grained = GRAIN.groundShare * density + (1 - GRAIN.groundShare) * cover;
+		canopy = grained * detail + GRAIN.average * density * (1 - detail);
+	}
+
+	// The edge under a silhouette (see EDGE): how near the fold is up the page, and how deep.
+	let edge = 0;
+	if (look.edge.opacity > 0 && look.liftPerM > 0) {
+		const pageOf = (north: number) => y - north - source.heightAt(x, y - north) * look.liftPerM;
+		const here = pageOf(0);
+		let lowest = here;
+		let last = here;
+		for (let n = 1; n <= EDGE.steps; n++) {
+			last = pageOf(n * EDGE.stepOfCell * cell);
+			lowest = Math.min(lowest, last);
+		}
+		edge =
+			(1 - smooth((here - lowest) / look.edge.widthM)) *
+			smooth((last - lowest) / (EDGE.fullFoldOfWidth * look.edge.widthM));
+	}
+	const { light } = look;
+	const lit =
+		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
+	return {
+		shadow: clamp01((light.z - lit) / light.z),
+		highlight: clamp01((lit - light.z) / (1 - light.z)),
+		tint: smooth(source.heightAt(x, y) / look.tint.fullM),
+		canopy,
+		flat: source.flatAt(x, y),
+		edge,
+		land,
+		...water,
+	};
+}
+
+function mix(from: number, to: number, amount: number): number {
+	return from + (to - from) * amount;
+}
+
+/**
+ * The surface as pixels over a rectangle of the page: opaque RGBA, row by row from the
+ * north-west. Each pixel shows the nearest ground drawn at its center, or the water there.
+ */
+export function surfaceRaster(
+	source: HeightSource,
+	look: TerrainLook,
+	palette: Record<ColorRole, Rgb>,
+	bounds: Bounds,
+	width: number,
+	height: number,
+): Uint8Array {
+	const pixels = new Uint8Array(width * height * CHANNELS);
+	const paper = palette.paper;
+	const shallow = palette[look.water.shallow];
+	const deep = palette[look.water.deep];
+	const coast = palette[look.coast.color];
+	// Ground tones first, then the light and shadow that fall on all of them.
+	const tones = [
+		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
+		{ rgb: palette[look.flat.color], opacity: look.flat.opacity, key: 'flat' },
+		{ rgb: palette[look.canopy.color], opacity: look.canopy.opacity, key: 'canopy' },
+		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
+		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
+		{ rgb: palette[look.edge.color], opacity: look.edge.opacity, key: 'edge' },
+	] as const;
+	const pixelW = (bounds.maxX - bounds.minX) / width;
+	const pixelH = (bounds.maxY - bounds.minY) / height;
+	for (let row = 0; row < height; row++) {
+		const pageY = bounds.minY + (row + HALF) * pixelH;
+		for (let column = 0; column < width; column++) {
+			const x = bounds.minX + (column + HALF) * pixelW;
+			const y = seenGroundY(source, x, pageY, look.liftPerM);
+			const at = surfaceTonesAt(source, look, x, y, pixelW);
+			let [r, g, b] = paper;
+			if (at.land > 0) {
+				for (const tone of tones) {
+					const amount = tone.opacity * at[tone.key];
+					r = mix(r, tone.rgb[0], amount);
+					g = mix(g, tone.rgb[1], amount);
+					b = mix(b, tone.rgb[2], amount);
+				}
+			}
+			if (at.land < 1) {
+				const shadow = look.coast.opacity * at.coast;
+				const wet = 1 - at.land;
+				r = mix(r, mix(mix(shallow[0], deep[0], at.depth), coast[0], shadow), wet);
+				g = mix(g, mix(mix(shallow[1], deep[1], at.depth), coast[1], shadow), wet);
+				b = mix(b, mix(mix(shallow[2], deep[2], at.depth), coast[2], shadow), wet);
+			}
+			const k = (row * width + column) * CHANNELS;
+			pixels[k] = Math.round(r);
+			pixels[k + 1] = Math.round(g);
+			pixels[k + 2] = Math.round(b);
+			pixels[k + 3] = BYTE_MAX;
+		}
+	}
+	return pixels;
+}

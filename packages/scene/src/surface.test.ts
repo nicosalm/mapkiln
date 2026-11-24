@@ -1,0 +1,423 @@
+import { describe, expect, it } from 'vitest';
+import {
+	groundSource,
+	nearestStretch,
+	RIVERS,
+	type SeaField,
+	SURFACE_MARGIN,
+	SURFACE_SAMPLES,
+	SURFACE_TILE_CELLS,
+	type SurfaceTile,
+	type TileRivers,
+} from './ground';
+import type { ColorRole, TerrainLook } from './index';
+import { moundAt, moundKept, type Rgb, surfaceRaster, surfaceTonesAt } from './surface';
+
+const CELL_M = 2_000;
+const TILE_M = CELL_M * SURFACE_TILE_CELLS;
+const SLOPE = 0.05;
+const GRAIN_M = 4_000;
+/** Fine enough that the canopy's grain is drawn in full. */
+const PIXEL_M = GRAIN_M / 8;
+const DEEP_AT_M = 3_000;
+const COAST_WIDTH_M = 6_000;
+const LIT_SHARE = 0.25;
+const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
+const look: TerrainLook = {
+	liftPerM: 12,
+	light: { x: -1 / LIGHT_LENGTH, y: 0.3 / LIGHT_LENGTH, z: 1.1 / LIGHT_LENGTH },
+	exaggeration: 12,
+	shadow: { color: 'relief-shadow', opacity: 0.5 },
+	highlight: { color: 'relief-light', opacity: 0.5 },
+	tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_000 },
+	canopy: { color: 'cover-canopy', opacity: 0.5, grainM: GRAIN_M, relief: 0.8 },
+	flat: { color: 'relief-low', opacity: 0.4 },
+	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
+	water: { shallow: 'water-shallow', deep: 'water-deep', deepAtM: DEEP_AT_M },
+	coast: { color: 'coast', opacity: 0.8, widthM: COAST_WIDTH_M, litShare: LIT_SHARE },
+};
+const PAPER: Rgb = [250, 250, 250];
+const SHALLOW: Rgb = [200, 210, 220];
+const DEEP: Rgb = [120, 130, 140];
+const palette = {
+	paper: PAPER,
+	'water-shallow': SHALLOW,
+	'water-deep': DEEP,
+	coast: [10, 10, 10],
+	'relief-shadow': [0, 0, 0],
+	'relief-light': [255, 255, 255],
+	'relief-tint': [128, 128, 128],
+	'cover-canopy': [100, 110, 100],
+	'relief-low': [150, 160, 170],
+	'relief-edge': [20, 20, 20],
+} as unknown as Record<ColorRole, Rgb>;
+
+/** A tile from a height function and how far each point lies from the shore, in cells. */
+function tile(
+	height: (x: number, y: number) => number,
+	inland: number | ((x: number, y: number) => number) = 1,
+	cover: { canopy?: number; flat?: number } = {},
+): SurfaceTile {
+	const heights = new Float32Array(SURFACE_SAMPLES * SURFACE_SAMPLES);
+	const shore = new Float32Array(heights.length);
+	for (let b = 0; b < SURFACE_SAMPLES; b++) {
+		for (let a = 0; a < SURFACE_SAMPLES; a++) {
+			const x = (a - SURFACE_MARGIN + 0.5) * CELL_M;
+			const y = (b - SURFACE_MARGIN + 0.5) * CELL_M;
+			heights[b * SURFACE_SAMPLES + a] = height(x, y);
+			shore[b * SURFACE_SAMPLES + a] = typeof inland === 'number' ? inland : inland(x, y);
+		}
+	}
+	return {
+		ti: 0,
+		tj: 0,
+		cellM: CELL_M,
+		heights,
+		inland: shore,
+		...(cover.canopy ? { canopy: new Float32Array(heights.length).fill(cover.canopy) } : {}),
+		...(cover.flat ? { flat: new Float32Array(heights.length).fill(cover.flat) } : {}),
+		maxHeightM: Math.max(...heights),
+	};
+}
+
+const CENTER = TILE_M / 2;
+/** Cells from the shore: beyond the shore's rim. */
+const FAR_INLAND = 4;
+
+describe('surfaceTonesAt', () => {
+	it('leaves flat ground untoned', () => {
+		const flat = groundSource([tile(() => 0)]);
+		const tones = surfaceTonesAt(flat, look, CENTER, CENTER, PIXEL_M);
+		expect(tones.shadow).toBe(0);
+		expect(tones.highlight).toBe(0);
+		expect(tones.tint).toBe(0);
+		expect(tones.land).toBe(1);
+	});
+
+	it('shades slopes facing away from the light and lights those facing it', () => {
+		const facingEast = groundSource([tile((x) => (TILE_M - x) * SLOPE)]);
+		const facingWest = groundSource([tile((x) => x * SLOPE)]);
+		const east = surfaceTonesAt(facingEast, look, CENTER, CENTER, PIXEL_M);
+		const west = surfaceTonesAt(facingWest, look, CENTER, CENTER, PIXEL_M);
+		expect(east.shadow).toBeGreaterThan(0.3);
+		expect(east.highlight).toBe(0);
+		expect(west.highlight).toBeGreaterThan(0.3);
+		expect(west.shadow).toBe(0);
+	});
+
+	it('is all water offshore, with no tone of the land', () => {
+		const sea = groundSource([tile(() => 0, -10)]);
+		const tones = surfaceTonesAt(sea, look, CENTER, CENTER, PIXEL_M);
+		expect(tones.land).toBe(0);
+		expect(tones.shadow + tones.highlight + tones.edge + tones.canopy).toBe(0);
+	});
+});
+
+describe('water', () => {
+	/** Land west of a straight shore down the middle of the tile, water east of it. */
+	const landWest = groundSource([
+		tile(
+			() => 0,
+			(x) => (CENTER - x) / CELL_M,
+		),
+	]);
+	const landEast = groundSource([
+		tile(
+			() => 0,
+			(x) => (x - CENTER) / CELL_M,
+		),
+	]);
+	const at = (source: typeof landWest, x: number, pixelM = PIXEL_M) =>
+		surfaceTonesAt(source, look, x, CENTER, pixelM);
+
+	it('draws the shore where the distance crosses zero, softened over one pixel', () => {
+		expect(at(landWest, CENTER - PIXEL_M).land).toBe(1);
+		expect(at(landWest, CENTER).land).toBeCloseTo(0.5);
+		expect(at(landWest, CENTER + PIXEL_M).land).toBe(0);
+		const coarse = PIXEL_M * 8;
+		expect(at(landWest, CENTER + coarse / 4, coarse).land).toBeCloseTo(0.25);
+	});
+
+	it('shows water as deep as the sea floor under it, and no deeper than full depth', () => {
+		/** A sea floor falling away to the east: one cell per tile width, 1 km deeper each. */
+		const SEA_CELLS = 8;
+		const floor: SeaField = {
+			cellM: TILE_M,
+			originI: 0,
+			originJ: 0,
+			width: SEA_CELLS,
+			height: 2,
+			depths: Float32Array.from({ length: SEA_CELLS * 2 }, (_, k) => (k % SEA_CELLS) * 1_000),
+			key: 'falling east',
+		};
+		const sea = groundSource([], floor);
+		const depthAt = (x: number) => surfaceTonesAt(sea, look, x, TILE_M, PIXEL_M).depth;
+		expect(sea.depthAt(TILE_M * 2, TILE_M)).toBeCloseTo(1_500);
+		expect(depthAt(TILE_M / 2)).toBe(0);
+		expect(depthAt(TILE_M * 2)).toBeCloseTo(0.5);
+		expect(depthAt(TILE_M * 3.5)).toBe(1);
+		// Beyond the floor's grid the sea is as deep as at its edge.
+		expect(sea.depthAt(TILE_M * 100, TILE_M)).toBe((SEA_CELLS - 1) * 1_000);
+		expect(sea.depthAt(-TILE_M * 100, TILE_M)).toBe(0);
+		// With no floor to read, the sea is as deep as can be shown.
+		expect(surfaceTonesAt(groundSource([]), look, CENTER, CENTER, PIXEL_M).depth).toBe(1);
+	});
+
+	it("lays the land's shadow on water the land stands between and the light", () => {
+		// The light comes from the west: water east of land lies in its shadow.
+		const shaded = at(landWest, CENTER + CELL_M / 4).coast;
+		const lit = at(landEast, CENTER - CELL_M / 4).coast;
+		expect(shaded).toBeGreaterThan(0.9);
+		expect(lit).toBeGreaterThan(0);
+		expect(lit).toBeLessThan(LIT_SHARE);
+		expect(shaded).toBeGreaterThan(lit * 3);
+	});
+
+	it('fades the shadow out, sooner where the shore faces the light', () => {
+		const reach = COAST_WIDTH_M * LIT_SHARE;
+		expect(at(landEast, CENTER - reach * 1.5).coast).toBe(0);
+		expect(at(landWest, CENTER + reach * 1.5).coast).toBeGreaterThan(0);
+		expect(at(landWest, CENTER + COAST_WIDTH_M).coast).toBe(0);
+	});
+});
+
+describe('cover', () => {
+	const forest = groundSource([tile(() => 0, 1, { canopy: 1 })]);
+	const sample = (source: typeof forest, pixelM: number) => {
+		const tones = [];
+		for (let k = 0; k < 400; k++) {
+			const x = CENTER + (k % 20) * (GRAIN_M / 7);
+			const y = CENTER + Math.floor(k / 20) * (GRAIN_M / 7);
+			tones.push(surfaceTonesAt(source, look, x, y, pixelM));
+		}
+		return tones;
+	};
+
+	it('gives forest a grain: toned everywhere, and lit and shaded mound by mound', () => {
+		const tones = sample(forest, PIXEL_M);
+		expect(Math.min(...tones.map((t) => t.canopy))).toBeGreaterThan(0.5);
+		expect(Math.max(...tones.map((t) => t.canopy))).toBeGreaterThan(0.9);
+		expect(tones.some((t) => t.shadow > 0.2)).toBe(true);
+		expect(tones.some((t) => t.highlight > 0.2)).toBe(true);
+	});
+
+	it('settles to an even tone when a mound is smaller than a pixel', () => {
+		const tones = sample(forest, GRAIN_M * 2);
+		const amounts = tones.map((t) => t.canopy);
+		expect(Math.max(...amounts) - Math.min(...amounts)).toBeLessThan(1e-9);
+		expect(tones.every((t) => t.shadow === 0 && t.highlight === 0)).toBe(true);
+	});
+
+	it('finds the same mound from anywhere on it', () => {
+		const mound = moundAt(10.3, -4.7);
+		const again = moundAt(mound.x + 0.02, mound.y - 0.02);
+		expect([again.i, again.j]).toEqual([mound.i, mound.j]);
+		expect(again.inside).toBeGreaterThan(0.9);
+	});
+
+	it('keeps fewer mounds where trees are sparse', () => {
+		let dense = 0;
+		let sparse = 0;
+		for (let i = 0; i < 2_000; i++) {
+			const mound = moundAt(i * 1.37, i * 0.61);
+			if (moundKept(mound, 1)) dense++;
+			if (moundKept(mound, 0.3)) sparse++;
+		}
+		expect(dense).toBe(2_000);
+		expect(sparse).toBeGreaterThan(450);
+		expect(sparse).toBeLessThan(750);
+	});
+
+	it('tones flat cover plainly', () => {
+		const lowland = groundSource([tile(() => 0, 1, { flat: 0.6 })]);
+		const tones = surfaceTonesAt(lowland, look, CENTER, CENTER, PIXEL_M);
+		expect(tones.flat).toBeCloseTo(0.6);
+		expect(tones.canopy).toBe(0);
+	});
+});
+
+describe('watercourses', () => {
+	/** Cells from the tile's north-west corner. */
+	const MID = SURFACE_TILE_CELLS / 2;
+
+	/** Stretches listed for every square of the tile, as the engine lists them. */
+	function listed(stretches: readonly number[][]): TileRivers {
+		const near = new Int16Array(RIVERS.buckets * RIVERS.buckets * RIVERS.slots).fill(RIVERS.none);
+		for (let square = 0; square < RIVERS.buckets * RIVERS.buckets; square++) {
+			stretches.forEach((_, index) => {
+				near[square * RIVERS.slots + index] = index;
+			});
+		}
+		return { stretches: Float32Array.from(stretches.flat()), near };
+	}
+
+	/** A course running north to south down the middle of the tile, this many cells wide. */
+	const river = (
+		widthCells: number,
+		inland: number | ((x: number, y: number) => number) = FAR_INLAND,
+	) =>
+		groundSource([
+			{
+				...tile(() => 0, inland),
+				rivers: listed([
+					[MID, -4, MID, MID, widthCells / 2, widthCells / 2],
+					[MID, MID, MID, SURFACE_TILE_CELLS + 4, widthCells / 2, widthCells / 2],
+				]),
+			},
+		]);
+	/** Tones this many cells east of the course's axis, halfway down the tile. */
+	const across = (source: ReturnType<typeof river>, cells: number, pixelM = PIXEL_M, y = CENTER) =>
+		surfaceTonesAt(source, look, (MID + cells) * CELL_M, y, pixelM);
+
+	it('is water between its banks and land beyond them, a pixel of blend at each bank', () => {
+		const wide = river(4);
+		expect(across(wide, 0).land).toBe(0);
+		expect(across(wide, 1.5).land).toBe(0);
+		expect(across(wide, -1.5).land).toBe(0);
+		expect(across(wide, 2).land).toBeCloseTo(0.5);
+		expect(across(wide, 3).land).toBe(1);
+		expect(across(wide, -3).land).toBe(1);
+	});
+
+	it('fades a stream thinner than a pixel by the share of the pixel it covers', () => {
+		const thread = river(0.1);
+		const pixelM = CELL_M;
+		expect(across(thread, 0, pixelM).land).toBeCloseTo(0.9);
+		expect(across(thread, 0.3, pixelM).land).toBeCloseTo(0.9);
+		expect(across(thread, 2, pixelM).land).toBe(1);
+	});
+
+	it('lays each bank’s line: a clear middle in a wide river, all line in a narrow stream', () => {
+		const lineCells = COAST_WIDTH_M / CELL_M;
+		const wide = river(lineCells * 4);
+		expect(across(wide, 0).coast).toBe(0);
+		expect(across(wide, -lineCells * 1.9).coast).toBeGreaterThan(0.5);
+		const narrow = river(lineCells / 2);
+		for (const cells of [-0.2, 0, 0.2] as const) {
+			expect(across(narrow, cells * lineCells).coast).toBeGreaterThan(0.5);
+		}
+	});
+
+	it('darkens the bank that stands between the water and the light more than the lit one', () => {
+		const lineCells = COAST_WIDTH_M / CELL_M;
+		const wide = river(lineCells * 4);
+		// The light comes from the west: the west bank shades its water, the east bank is lit.
+		const underWestBank = across(wide, -lineCells * 1.95).coast;
+		const underEastBank = across(wide, lineCells * 1.95).coast;
+		expect(underWestBank).toBeGreaterThan(underEastBank);
+		expect(underEastBank).toBeGreaterThan(0);
+	});
+
+	it('tells the nearer bank even from the middle of the water', () => {
+		const rivers = listed([[MID, 0, MID, SURFACE_TILE_CELLS, 2, 2]]);
+		const east = nearestStretch(rivers, MID + 0.5, MID);
+		const west = nearestStretch(rivers, MID - 0.5, MID);
+		const middle = nearestStretch(rivers, MID, MID);
+		expect(east?.awayX).toBe(1);
+		expect(west?.awayX).toBe(-1);
+		expect(east?.awayY).toBeCloseTo(0);
+		expect(Math.abs(middle?.awayX ?? 0)).toBe(1);
+		expect(middle?.axis).toBe(0);
+	});
+
+	it('has no river where a square of the tile lists none', () => {
+		const rivers = listed([[MID, 0, MID, SURFACE_TILE_CELLS, 2, 2]]);
+		rivers.near.fill(RIVERS.none);
+		expect(nearestStretch(rivers, MID, MID)).toBeUndefined();
+		const dry = groundSource([{ ...tile(() => 0, FAR_INLAND), rivers }]);
+		expect(surfaceTonesAt(dry, look, CENTER, CENTER, PIXEL_M).land).toBe(1);
+	});
+
+	describe('where a river runs into the sea', () => {
+		/** Land north of a shore across the middle of the tile, sea south of it. */
+		const shore = (_x: number, y: number) => (CENTER - y) / CELL_M;
+		/** Wider than the bank lines reach, so only a shore's line could cross its middle. */
+		const WIDTH = (COAST_WIDTH_M / CELL_M) * 3;
+		const mouth = river(WIDTH, shore);
+		const coast = groundSource([tile(() => 0, shore)]);
+		const atShore = (source: ReturnType<typeof river>, cells: number, inlandCells: number) =>
+			surfaceTonesAt(source, look, (MID + cells) * CELL_M, CENTER - inlandCells * CELL_M, PIXEL_M);
+
+		it('opens like a funnel: the corner between bank and shore is water', () => {
+			// Just outside the river's bank and just inland of the shore: land, taken one by one.
+			const corner = [WIDTH / 2 + 0.25, 0.25] as const;
+			expect(atShore(coast, ...corner).land).toBe(1);
+			expect(atShore(mouth, ...corner).land).toBe(0);
+			// Away from the mouth the shore lies where it did, and upstream so do the banks.
+			expect(atShore(mouth, WIDTH * 2, 0.25).land).toBe(1);
+			expect(atShore(mouth, WIDTH / 2 + 0.25, 6).land).toBe(1);
+		});
+
+		it('lays no line across the mouth: the two waters are one', () => {
+			// On the shoreline itself, a coast lays its line at full strength...
+			expect(atShore(coast, 0, -0.2).coast).toBeGreaterThan(0.3);
+			// ...but not across the middle of a river running out through it.
+			expect(atShore(mouth, 0, -0.2).coast).toBe(0);
+			expect(atShore(mouth, 0, 0.2).coast).toBe(0);
+		});
+	});
+});
+
+describe('edges', () => {
+	/** A ridge running east to west, too steep on its far side to see: it folds out of sight. */
+	const RIDGE_Y = TILE_M / 2;
+	const ridge = groundSource([tile((_x, y) => Math.max(0, 3_000 - Math.abs(y - RIDGE_Y) * 0.25))]);
+
+	it('darkens the ground just under a silhouette, and nothing else', () => {
+		// Sampled at cell centers, the ridge's top is flat for a cell; its far lip is the silhouette.
+		const lip = RIDGE_Y - CELL_M / 2;
+		const underCrest = surfaceTonesAt(ridge, look, CENTER, lip + 100, PIXEL_M);
+		const nearSlope = surfaceTonesAt(ridge, look, CENTER, RIDGE_Y + CELL_M * 4, PIXEL_M);
+		const plain = surfaceTonesAt(ridge, look, CENTER, TILE_M * 0.9, PIXEL_M);
+		expect(underCrest.edge).toBeGreaterThan(0.8);
+		expect(nearSlope.edge).toBe(0);
+		expect(plain.edge).toBe(0);
+	});
+
+	it('draws no edge without a tilt: in plan view nothing hides anything', () => {
+		const flatOn = { ...look, liftPerM: 0 };
+		expect(surfaceTonesAt(ridge, flatOn, CENTER, RIDGE_Y - CELL_M / 2 + 100, PIXEL_M).edge).toBe(0);
+	});
+});
+
+describe('surfaceRaster', () => {
+	const SIZE = 8;
+	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+
+	it('paints flat land in the paper color and open water in the deep one', () => {
+		const land = surfaceRaster(
+			groundSource([tile(() => 0, FAR_INLAND)]),
+			look,
+			palette,
+			bounds,
+			SIZE,
+			SIZE,
+		);
+		expect([...land.subarray(0, 4)]).toEqual([...PAPER, 255]);
+		const sea = surfaceRaster(groundSource([]), look, palette, bounds, SIZE, SIZE);
+		expect([...sea.subarray(0, 4)]).toEqual([...DEEP, 255]);
+	});
+
+	it('paints water by its depth, between the shallow color and the deep one', () => {
+		const floor: SeaField = {
+			cellM: TILE_M,
+			originI: 0,
+			originJ: 0,
+			width: 2,
+			height: 2,
+			depths: new Float32Array(4).fill(DEEP_AT_M / 2),
+			key: 'half deep',
+		};
+		const offshoreCells = (COAST_WIDTH_M * 1.5) / CELL_M;
+		const water = groundSource([tile(() => 0, -offshoreCells)], floor);
+		const [r = 0] = surfaceRaster(water, look, palette, bounds, SIZE, SIZE);
+		expect(r).toBe(Math.round((SHALLOW[0] + DEEP[0]) / 2));
+	});
+
+	it('darkens a slope turned from the light', () => {
+		const slope = groundSource([tile((x) => (TILE_M - x) * SLOPE)]);
+		const pixels = surfaceRaster(slope, look, palette, bounds, SIZE, SIZE);
+		const middle = (SIZE / 2) * SIZE + SIZE / 2;
+		expect(pixels[middle * 4] ?? 0).toBeLessThan(PAPER[0] - 20);
+	});
+});

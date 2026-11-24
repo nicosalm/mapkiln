@@ -1,0 +1,369 @@
+// The screen and export must show the same surface (PLAN D27). Export runs the reference
+// arithmetic in @map/scene; this draws the same tile with the shader and compares pixels.
+import {
+	type ColorRole,
+	groundSource,
+	nearestStretch,
+	type Rgb,
+	RIVERS,
+	type SeaField,
+	SURFACE_MARGIN,
+	SURFACE_SAMPLES,
+	SURFACE_TILE_CELLS,
+	type SurfaceItem,
+	surfaceRaster,
+	type TerrainLook,
+	type TileRivers,
+} from '@map/scene';
+import { Application } from 'pixi.js';
+import { describe, expect, it } from 'vitest';
+import { SurfaceRenderer } from './surface';
+
+const CELL_M = 2_000;
+const TILE_M = CELL_M * SURFACE_TILE_CELLS;
+const PIXELS_PER_CELL = 4;
+const SIZE = SURFACE_TILE_CELLS * PIXELS_PER_CELL;
+const CHANNELS = 4;
+/** GPUs round and filter a little differently: channels may differ by this much of 255. */
+const TOLERANCE = 6;
+/** The shoreline's blend reaches this far to either side of it... */
+const SHORE_BLEND_PX = 1.5;
+/** ...and within it the shader and the reference may differ by this much of 255. */
+const SHORE_BLEND_TOLERANCE = 48;
+/** Pixels this near the tile's edge belong to the tiles beyond it. */
+const EDGE_PX = PIXELS_PER_CELL * 2;
+const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
+const INLAND_LIMIT_CELLS = 4;
+const OFFSHORE_CELLS = 12;
+const SEA_DEEP_M = 3_000;
+const SEA_CELLS = 5;
+/** A sea floor over the tile and beyond, coarser than the ground, deepening to the south-east. */
+const sea: SeaField = {
+	cellM: TILE_M / 3,
+	originI: -1,
+	originJ: -1,
+	width: SEA_CELLS,
+	height: SEA_CELLS,
+	depths: Float32Array.from(
+		{ length: SEA_CELLS * SEA_CELLS },
+		(_, k) => (((k % SEA_CELLS) + Math.floor(k / SEA_CELLS)) * SEA_DEEP_M) / (SEA_CELLS + 1),
+	),
+	key: 'test sea',
+};
+
+const hex: Record<string, string> = {
+	paper: '#fdfcfa',
+	'water-shallow': '#dfe5ea',
+	'water-deep': '#8f9aa6',
+	coast: '#23262b',
+	'relief-shadow': '#2b2e33',
+	'relief-light': '#ffffff',
+	'relief-tint': '#8f8b84',
+	'cover-canopy': '#7f837d',
+	'relief-low': '#b9c1c6',
+	'relief-edge': '#1b1c1e',
+};
+const palette = hex as Record<ColorRole, string>;
+const rgb = (value: string): Rgb => [
+	Number.parseInt(value.slice(1, 3), 16),
+	Number.parseInt(value.slice(3, 5), 16),
+	Number.parseInt(value.slice(5, 7), 16),
+];
+const colors = Object.fromEntries(
+	Object.entries(hex).map(([role, value]) => [role, rgb(value)]),
+) as Record<ColorRole, Rgb>;
+
+function look(liftPerM: number): TerrainLook {
+	return {
+		liftPerM,
+		light: { x: -1 / LIGHT_LENGTH, y: 0.3 / LIGHT_LENGTH, z: 1.1 / LIGHT_LENGTH },
+		exaggeration: 12,
+		shadow: { color: 'relief-shadow', opacity: 0.55 },
+		highlight: { color: 'relief-light', opacity: 0.7 },
+		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
+		canopy: { color: 'cover-canopy', opacity: 0.4, grainM: CELL_M * 2.1, relief: 0.5 },
+		flat: { color: 'relief-low', opacity: 0.5 },
+		edge: { color: 'relief-edge', opacity: 0.6, widthM: CELL_M * 0.6 },
+		water: { shallow: 'water-shallow', deep: 'water-deep', deepAtM: SEA_DEEP_M },
+		coast: { color: 'coast', opacity: 0.75, widthM: CELL_M * 2.5, litShare: 0.35 },
+	};
+}
+
+/** Rolling ground: slopes in every direction, none steep enough to fold out of sight. */
+function rolling(x: number, y: number): number {
+	const wave = TILE_M / 3;
+	return 900 + 350 * Math.sin((x / wave) * Math.PI * 2) * Math.cos((y / wave) * Math.PI * 2);
+}
+
+/**
+ * What the tile holds. 'covered' is rolling ground with trees thinning from west to east and
+ * low ground in its southern half; 'island' is a round island rising from water all round;
+ * 'rivers' is rolling ground crossed by a river that a thin stream joins.
+ */
+type Kind = 'bare' | 'covered' | 'island' | 'rivers';
+
+/** Courses as points in cells from the tile's north-west corner, each with half the water's width there. */
+const COURSES: readonly (readonly [x: number, y: number, half: number][])[] = [
+	[
+		[6, 9, 1.2],
+		[20, 16, 1.6],
+		[30, 30, 2.1],
+		[44, 38, 2.4],
+		[58, 54, 2.6],
+	],
+	[
+		[52, 6, 0.1],
+		[44, 14, 0.3],
+		[36, 20, 0.45],
+		[30, 30, 0.6],
+	],
+];
+const STRETCH_CELLS = 2;
+
+/** The courses cut into short stretches and listed by square, as the engine hands them over. */
+function listed(): TileRivers {
+	const stretches: number[] = [];
+	for (const course of COURSES) {
+		for (let k = 0; k + 1 < course.length; k++) {
+			const [ax, ay, halfA] = course[k] ?? [0, 0, 0];
+			const [bx, by, halfB] = course[k + 1] ?? [0, 0, 0];
+			const pieces = Math.ceil(Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2) / STRETCH_CELLS);
+			for (let piece = 0; piece < pieces; piece++) {
+				const from = piece / pieces;
+				const to = (piece + 1) / pieces;
+				stretches.push(
+					ax + (bx - ax) * from,
+					ay + (by - ay) * from,
+					ax + (bx - ax) * to,
+					ay + (by - ay) * to,
+					halfA + (halfB - halfA) * from,
+					halfA + (halfB - halfA) * to,
+				);
+			}
+		}
+	}
+	const count = stretches.length / RIVERS.values;
+	const squareCells = SURFACE_TILE_CELLS / RIVERS.buckets;
+	const reach = squareCells * Math.SQRT1_2 + RIVERS.marginCells;
+	const near = new Int16Array(RIVERS.buckets * RIVERS.buckets * RIVERS.slots).fill(RIVERS.none);
+	for (let bj = 0; bj < RIVERS.buckets; bj++) {
+		for (let bi = 0; bi < RIVERS.buckets; bi++) {
+			const x = (bi + 0.5) * squareCells;
+			const y = (bj + 0.5) * squareCells;
+			const found: { index: number; bank: number }[] = [];
+			for (let index = 0; index < count; index++) {
+				const [ax = 0, ay = 0, bx = 0, by = 0, halfA = 0, halfB = 0] = stretches.slice(
+					index * RIVERS.values,
+					(index + 1) * RIVERS.values,
+				);
+				const lengthSquared = (bx - ax) ** 2 + (by - ay) ** 2;
+				const along = Math.min(
+					1,
+					Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / lengthSquared),
+				);
+				const axis = Math.sqrt(
+					(x - ax - (bx - ax) * along) ** 2 + (y - ay - (by - ay) * along) ** 2,
+				);
+				const bank = axis - (halfA + (halfB - halfA) * along);
+				if (bank <= reach) found.push({ index, bank });
+			}
+			found
+				.sort((a, b) => a.bank - b.bank || a.index - b.index)
+				.slice(0, RIVERS.slots)
+				.forEach(({ index }, slot) => {
+					near[(bj * RIVERS.buckets + bi) * RIVERS.slots + slot] = index;
+				});
+		}
+	}
+	return { stretches: Float32Array.from(stretches), near };
+}
+const rivers = listed();
+
+const ISLAND_RADIUS_M = TILE_M * 0.3;
+const ISLAND_SLOPE = 0.02;
+
+/** Distance from the island's shore in cells, kept as the engine keeps it. */
+function islandInland(x: number, y: number): number {
+	const fromCenter = Math.sqrt((x - TILE_M / 2) ** 2 + (y - TILE_M / 2) ** 2);
+	const cells = (ISLAND_RADIUS_M - fromCenter) / CELL_M;
+	return Math.min(INLAND_LIMIT_CELLS, Math.max(-OFFSHORE_CELLS, cells));
+}
+
+function tile(kind: Kind = 'bare'): SurfaceItem {
+	const heights = new Float32Array(SURFACE_SAMPLES * SURFACE_SAMPLES);
+	const inland = new Float32Array(heights.length).fill(2);
+	for (let b = 0; b < SURFACE_SAMPLES; b++) {
+		for (let a = 0; a < SURFACE_SAMPLES; a++) {
+			const x = (a - SURFACE_MARGIN + 0.5) * CELL_M;
+			const y = (b - SURFACE_MARGIN + 0.5) * CELL_M;
+			const k = b * SURFACE_SAMPLES + a;
+			if (kind === 'island') {
+				inland[k] = islandInland(x, y);
+				heights[k] =
+					Math.max(0, ISLAND_RADIUS_M - Math.sqrt((x - TILE_M / 2) ** 2 + (y - TILE_M / 2) ** 2)) *
+					ISLAND_SLOPE;
+			} else {
+				heights[k] = rolling(x, y);
+			}
+		}
+	}
+	const cover = kind;
+	return {
+		kind: 'surface',
+		id: 'surface/0,0',
+		provenance: [],
+		ti: 0,
+		tj: 0,
+		cellM: CELL_M,
+		heights,
+		inland,
+		...(cover === 'covered'
+			? {
+					canopy: Float32Array.from(heights, (_, k) => 1 - (k % SURFACE_SAMPLES) / SURFACE_SAMPLES),
+					flat: Float32Array.from(heights, (_, k) => (k > heights.length / 2 ? 0.8 : 0)),
+				}
+			: {}),
+		...(kind === 'rivers' ? { rivers } : {}),
+		maxHeightM: Math.max(...heights),
+	};
+}
+
+/** The tile as the shader draws it: RGBA rows from the north. */
+async function drawn(terrain: TerrainLook, kind: Kind = 'bare'): Promise<Uint8Array> {
+	const app = new Application();
+	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
+	const surface = new SurfaceRenderer();
+	surface.setLook(terrain, CELL_M, palette);
+	surface.setSea(sea, CELL_M);
+	surface.setCellPixels(PIXELS_PER_CELL);
+	const { mesh, release } = surface.draw(tile(kind));
+	mesh.scale.set(PIXELS_PER_CELL);
+	app.stage.addChild(mesh);
+	app.render();
+	const gl = (app.renderer as unknown as { gl: WebGL2RenderingContext }).gl;
+	const bottomUp = new Uint8Array(SIZE * SIZE * CHANNELS);
+	gl.readPixels(0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, bottomUp);
+	const pixels = new Uint8Array(bottomUp.length);
+	for (let row = 0; row < SIZE; row++) {
+		const from = (SIZE - 1 - row) * SIZE * CHANNELS;
+		pixels.set(bottomUp.subarray(from, from + SIZE * CHANNELS), row * SIZE * CHANNELS);
+	}
+	release();
+	surface.destroy();
+	app.destroy(true);
+	return pixels;
+}
+
+function reference(terrain: TerrainLook, kind: Kind = 'bare'): Uint8Array {
+	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+	return surfaceRaster(groundSource([tile(kind)], sea), terrain, colors, bounds, SIZE, SIZE);
+}
+
+/** Whether a pixel of the island's tile lies on its shoreline, within the blend across it. */
+function onIslandShore(row: number, column: number): boolean {
+	const x = ((column + 0.5) / PIXELS_PER_CELL) * CELL_M;
+	const y = ((row + 0.5) / PIXELS_PER_CELL) * CELL_M;
+	return Math.abs(islandInland(x, y)) * PIXELS_PER_CELL < SHORE_BLEND_PX;
+}
+
+/** Whether a pixel lies on a bank of the rivers' tile, within the blend across it. */
+function onRiverBank(row: number, column: number): boolean {
+	const reading = nearestStretch(
+		rivers,
+		(column + 0.5) / PIXELS_PER_CELL,
+		(row + 0.5) / PIXELS_PER_CELL,
+	);
+	return (
+		reading !== undefined &&
+		Math.abs(reading.axis - reading.half) * PIXELS_PER_CELL < SHORE_BLEND_PX
+	);
+}
+
+/**
+ * The largest difference in any channel over the tile's interior, and how varied it is. A
+ * lone tile ends in a cliff no real terrain has; rows the lift carries across it are left out.
+ * `only` picks the pixels compared.
+ */
+function compare(
+	actual: Uint8Array,
+	expected: Uint8Array,
+	liftedPx: number,
+	only: (row: number, column: number) => boolean = () => true,
+) {
+	let worst = 0;
+	let darkest = 255;
+	let lightest = 0;
+	for (let row = EDGE_PX + liftedPx; row < SIZE - EDGE_PX - liftedPx; row++) {
+		for (let column = EDGE_PX; column < SIZE - EDGE_PX; column++) {
+			if (!only(row, column)) continue;
+			const k = (row * SIZE + column) * CHANNELS;
+			for (let channel = 0; channel < CHANNELS; channel++) {
+				worst = Math.max(
+					worst,
+					Math.abs((actual[k + channel] ?? 0) - (expected[k + channel] ?? 0)),
+				);
+			}
+			darkest = Math.min(darkest, expected[k] ?? 0);
+			lightest = Math.max(lightest, expected[k] ?? 0);
+		}
+	}
+	return { worst, contrast: lightest - darkest };
+}
+
+describe('the surface shader', () => {
+	it('tones flat-on ground exactly as the reference does', async () => {
+		const terrain = look(0);
+		const { worst, contrast } = compare(await drawn(terrain), reference(terrain), 0);
+		expect(contrast).toBeGreaterThan(60);
+		expect(worst).toBeLessThanOrEqual(TOLERANCE);
+	});
+
+	it('draws tree cover and flat cover as the reference does, mound for mound', async () => {
+		const terrain = look(0);
+		const actual = await drawn(terrain, 'covered');
+		const expected = reference(terrain, 'covered');
+		const bare = reference(terrain);
+		// The cover is really there: the covered tile differs from the bare one...
+		expect(compare(expected, bare, 0).worst).toBeGreaterThan(40);
+		// ...and the shader finds every mound where the reference does.
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it("draws the shore, the water deepening and the land's shadow on it as the reference does", async () => {
+		const terrain = look(0);
+		const expected = reference(terrain, 'island');
+		// Land, shallows, deep water and the shadowed shore are all in the picture.
+		expect(compare(expected, expected, 0).contrast).toBeGreaterThan(100);
+		const actual = await drawn(terrain, 'island');
+		const offShore = (row: number, column: number) => !onIslandShore(row, column);
+		expect(compare(actual, expected, 0, offShore).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		// The shoreline is one pixel of blend, which the shader may place a fraction of a pixel
+		// off: there it must only land between the land's tone and the water's.
+		expect(compare(actual, expected, 0, onIslandShore).worst).toBeLessThanOrEqual(
+			SHORE_BLEND_TOLERANCE,
+		);
+	});
+
+	it('draws a river and the stream joining it from their exact courses, as the reference does', async () => {
+		const terrain = look(0);
+		const expected = reference(terrain, 'rivers');
+		// The water is really there: the tile differs from the same ground without it.
+		expect(compare(expected, reference(terrain), 0).worst).toBeGreaterThan(100);
+		const actual = await drawn(terrain, 'rivers');
+		const offBank = (row: number, column: number) => !onRiverBank(row, column);
+		expect(compare(actual, expected, 0, offBank).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		// A bank is one pixel of blend, as the shore is.
+		expect(compare(actual, expected, 0, onRiverBank).worst).toBeLessThanOrEqual(
+			SHORE_BLEND_TOLERANCE,
+		);
+	});
+
+	it('lifts the ground up the page as the reference does', async () => {
+		const liftPerM = 12;
+		const terrain = look(liftPerM);
+		const liftedPx = Math.ceil(((1_250 * liftPerM) / CELL_M) * PIXELS_PER_CELL);
+		const { worst } = compare(await drawn(terrain), reference(terrain), liftedPx);
+		// Lifted corners are joined by flat triangles, the reference by curved patches.
+		expect(worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+});

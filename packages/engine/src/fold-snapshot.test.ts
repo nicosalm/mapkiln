@@ -62,12 +62,14 @@ describe('fold snapshots', () => {
 		);
 	});
 
-	it('still snapshots the derived ops after a preview folded a candidate on top', () => {
+	it('snapshots the latest fold, and has nothing for one a newer stroke replaced', () => {
 		const ops = [op(circle(0, 0, MAX_RADIUS_M))];
+		const more = [...ops, op(circle(SPAN_M, 0, MIN_RADIUS_M))];
 		const cache = new FoldCache();
 		cache.fold(ops, FRAME);
-		cache.fold([...ops, op(circle(SPAN_M, 0, MIN_RADIUS_M))], FRAME);
-		expect(snapshotFold(cache, ops, FRAME)?.ids).toEqual(ops.map((o) => o.id));
+		cache.fold(more, FRAME);
+		expect(snapshotFold(cache, more, FRAME)?.ids).toEqual(more.map((o) => o.id));
+		expect(snapshotFold(cache, ops, FRAME)).toBeUndefined();
 	});
 
 	it('rejects snapshots from another version, frame or in a broken shape', () => {

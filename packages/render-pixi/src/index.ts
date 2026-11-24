@@ -3,16 +3,13 @@
 import {
 	type Bounds,
 	type ColorRole,
-	type MarksItem,
-	type PathItem,
-	type RasterItem,
 	type Ring,
 	type Scene,
-	type SceneItem,
-	type StrokeStyle,
-	sortByLayer,
+	SURFACE_TILE_CELLS,
+	type SurfaceItem,
 } from '@map/scene';
-import { Application, BufferImageSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { AlphaFilter, Application, Container, Graphics } from 'pixi.js';
+import { SurfaceRenderer } from './surface';
 
 export type ResolvedPalette = Record<ColorRole, string>;
 
@@ -25,12 +22,8 @@ export interface ViewTransform {
 
 export interface OverlayStyle {
 	cursorColor: number;
-	previewColor: number;
-	previewAlpha: number;
-	/** The instant brush trail, drawn lighter beneath the exact preview. */
+	trailColor: number;
 	trailAlpha: number;
-	/** Crisp outline around the exact preview, so its shape reads at a glance. */
-	previewOutlineWidthPx: number;
 	cursorWidthPx: number;
 	measureColor: number;
 	measureWidthPx: number;
@@ -46,64 +39,34 @@ export interface GridLevel {
 }
 
 export interface GridOverlay {
-	kind: 'dots' | 'lines';
 	/** Finest first. Each spacing divides the next; a line is drawn once, by its coarsest level. */
 	levels: GridLevel[];
 	/** The grid stops at the world's edge. */
 	extent: Bounds;
 	color: number;
 	lineWidthPx: number;
-	dotRadiusPx: number;
 }
 
 export interface Overlay {
 	cursor?: { x: number; y: number; radiusM: number };
-	/** The brush stroke as drawn so far: instant feedback while the exact preview catches up. */
-	trail?: Ring;
-	/** Area a stroke will change: outer rings wind positive, holes negative. */
-	preview?: Ring[];
+	/**
+	 * What the brush stroke paints so far, as rings that may overlap: shown as one even tone
+	 * until the map itself shows the stroke.
+	 */
+	trail?: Ring[];
 	/** A measured distance: a straight line with a tick across each end. */
 	measure?: { from: { x: number; y: number }; to: { x: number; y: number } };
 }
 
-function signedArea(ring: Ring): number {
-	let twice = 0;
-	const n = ring.length / 2;
-	for (let i = 0; i < n; i++) {
-		const j = (i + 1) % n;
-		twice +=
-			(ring[i * 2] ?? 0) * (ring[j * 2 + 1] ?? 0) - (ring[j * 2] ?? 0) * (ring[i * 2 + 1] ?? 0);
-	}
-	return twice / 2;
-}
-
-function contains(ring: Ring, x: number, y: number): boolean {
-	let inside = false;
-	const n = ring.length / 2;
-	for (let i = 0, j = n - 1; i < n; j = i++) {
-		const xi = ring[i * 2] ?? 0;
-		const yi = ring[i * 2 + 1] ?? 0;
-		const xj = ring[j * 2] ?? 0;
-		const yj = ring[j * 2 + 1] ?? 0;
-		if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-	}
-	return inside;
-}
-
 const LOCAL_UNIT_M = 1000;
+/** A ring needs three points, each an x and a y, to enclose anything. */
+const MIN_RING_VALUES = 6;
 
 interface Drawn {
 	key: string | undefined;
 	graphics: Container;
-}
-
-const CHANNELS = 4;
-const BYTE_MAX = 255;
-const HEX_RADIX = 16;
-
-function rgb(hex: string): [number, number, number] {
-	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
-	return [(value >> 16) & BYTE_MAX, (value >> 8) & BYTE_MAX, value & BYTE_MAX];
+	/** Frees what the item holds on the GPU. */
+	release: () => void;
 }
 
 export class MapRenderer {
@@ -111,6 +74,8 @@ export class MapRenderer {
 	private readonly world = new Container();
 	private readonly content = new Container();
 	private readonly overlay = new Graphics();
+	private readonly trail = new Graphics();
+	private readonly trailFade = new AlphaFilter();
 	private readonly grid = new Graphics();
 	private gridSpec: GridOverlay | undefined;
 	private origin = { x: 0, y: 0 };
@@ -118,10 +83,14 @@ export class MapRenderer {
 	private drawn = new Map<string, Drawn>();
 	private drawnPaletteKey = '';
 	private view: ViewTransform = { centerX: 0, centerY: 0, pixelsPerMeter: 1 };
+	private readonly surface = new SurfaceRenderer();
+	/** Size of a surface cell in meters in the scene drawn, or 0 when it is empty. */
+	private surfaceCellM = 0;
 
 	private constructor(app: Application) {
 		this.app = app;
-		this.world.addChild(this.content, this.grid, this.overlay);
+		this.trail.filters = [this.trailFade];
+		this.world.addChild(this.content, this.grid, this.trail, this.overlay);
 		app.stage.addChild(this.world);
 	}
 
@@ -133,6 +102,8 @@ export class MapRenderer {
 			background,
 			resolution: window.devicePixelRatio,
 			autoDensity: true,
+			// The terrain's shader is written for WebGL2 (PLAN D35).
+			preference: 'webgl',
 		});
 		host.appendChild(app.canvas);
 		return new MapRenderer(app);
@@ -157,29 +128,40 @@ export class MapRenderer {
 		if (paletteKey !== this.drawnPaletteKey) this.clearDrawn();
 		this.drawnPaletteKey = paletteKey;
 		this.origin = origin;
+		const [first] = scene.items;
+		this.surfaceCellM = first?.cellM ?? 0;
 		const next = new Map<string, Drawn>();
-		const ordered: Container[] = [];
-		for (const item of sortByLayer(scene.items)) {
+		const containers: Container[] = [];
+		if (first) {
+			this.surface.setLook(scene.terrain, first.cellM, palette);
+			const sea = this.surface.setSea(scene.sea, first.cellM);
+			if (sea && scene.sea) {
+				const { cellM, originI, originJ, width, height } = scene.sea;
+				sea.position.set(this.localX(originI * cellM), this.localY(originJ * cellM));
+				sea.scale.set((width * cellM) / LOCAL_UNIT_M, (height * cellM) / LOCAL_UNIT_M);
+				containers.push(sea);
+			}
+		}
+		for (const item of scene.items) {
 			const previous = this.drawn.get(item.id);
 			const reusable = previous && item.key !== undefined && previous.key === item.key;
-			const graphics = reusable ? previous.graphics : this.drawItem(item, scene, palette);
-			if (previous && !reusable) previous.graphics.destroy({ children: true, texture: true });
-			next.set(item.id, { key: item.key, graphics });
-			ordered.push(graphics);
+			const entry = reusable ? previous : this.drawSurface(item);
+			if (previous && !reusable) previous.release();
+			next.set(item.id, entry);
+			containers.push(entry.graphics);
 		}
 		for (const [id, entry] of this.drawn) {
-			if (!next.has(id)) entry.graphics.destroy({ children: true, texture: true });
+			if (!next.has(id)) entry.release();
 		}
 		this.drawn = next;
 		this.content.removeChildren();
-		if (ordered.length > 0) this.content.addChild(...ordered);
+		if (containers.length > 0) this.content.addChild(...containers);
 		this.applyView();
 	}
 
 	private clearDrawn(): void {
 		this.content.removeChildren();
-		for (const entry of this.drawn.values())
-			entry.graphics.destroy({ children: true, texture: true });
+		for (const entry of this.drawn.values()) entry.release();
 		this.drawn.clear();
 	}
 
@@ -195,30 +177,11 @@ export class MapRenderer {
 
 	setOverlay(overlay: Overlay, style: OverlayStyle): void {
 		const g = this.overlay.clear();
-		if (overlay.trail && overlay.trail.length >= 6) {
-			g.poly(this.local(overlay.trail), true).fill({
-				color: style.previewColor,
-				alpha: style.trailAlpha,
-			});
-		}
-		const rings = (overlay.preview ?? []).filter((ring) => ring.length >= 6);
-		const holes = rings.filter((ring) => signedArea(ring) < 0);
-		for (const outer of rings.filter((ring) => signedArea(ring) > 0)) {
-			g.poly(this.local(outer), true).fill({
-				color: style.previewColor,
-				alpha: style.previewAlpha,
-			});
-			for (const hole of holes) {
-				if (contains(outer, hole[0] ?? 0, hole[1] ?? 0)) g.poly(this.local(hole), true).cut();
-			}
-		}
-		const outlineWidth = style.previewOutlineWidthPx / (this.view.pixelsPerMeter * LOCAL_UNIT_M);
-		for (const ring of rings) {
-			g.poly(this.local(ring), true).stroke({
-				color: style.previewColor,
-				width: outlineWidth,
-				join: 'round',
-			});
+		// The trail's rings overlap, so they are filled solid and faded together as one layer.
+		const trail = this.trail.clear();
+		this.trailFade.alpha = style.trailAlpha;
+		for (const ring of overlay.trail ?? []) {
+			if (ring.length >= MIN_RING_VALUES) trail.poly(this.local(ring), true).fill(style.trailColor);
 		}
 		if (overlay.measure) this.drawMeasure(g, overlay.measure, style);
 		if (overlay.cursor) {
@@ -254,7 +217,8 @@ export class MapRenderer {
 	}
 
 	destroy(): void {
-		this.drawn.clear();
+		this.clearDrawn();
+		this.surface.destroy();
 		this.app.destroy(true, { children: true });
 	}
 
@@ -279,13 +243,8 @@ export class MapRenderer {
 			const coarser = spec.levels[index + 1];
 			const ratio = coarser ? Math.round(coarser.spacingM / level.spacingM) : 0;
 			const ownedByCoarser = (k: number) => ratio > 0 && k % ratio === 0;
-			if (spec.kind === 'lines') {
-				this.gridLines(g, level.spacingM, visible, ownedByCoarser);
-				g.stroke({ color: spec.color, alpha: level.alpha, width: spec.lineWidthPx * pxToLocal });
-			} else {
-				this.gridDots(g, level.spacingM, visible, ownedByCoarser, spec.dotRadiusPx * pxToLocal);
-				g.fill({ color: spec.color, alpha: level.alpha });
-			}
+			this.gridLines(g, level.spacingM, visible, ownedByCoarser);
+			g.stroke({ color: spec.color, alpha: level.alpha, width: spec.lineWidthPx * pxToLocal });
 		}
 	}
 
@@ -308,22 +267,6 @@ export class MapRenderer {
 		}
 	}
 
-	private gridDots(
-		g: Graphics,
-		spacingM: number,
-		visible: Bounds,
-		ownedByCoarser: (k: number) => boolean,
-		radius: number,
-	): void {
-		const { minX, maxX, minY, maxY } = visible;
-		for (let i = Math.ceil(minX / spacingM); i <= Math.floor(maxX / spacingM); i++) {
-			for (let j = Math.ceil(minY / spacingM); j <= Math.floor(maxY / spacingM); j++) {
-				if (ownedByCoarser(i) && ownedByCoarser(j)) continue;
-				g.circle(this.localX(i * spacingM), this.localY(j * spacingM), radius);
-			}
-		}
-	}
-
 	private localX(x: number): number {
 		return (x - this.origin.x) / LOCAL_UNIT_M;
 	}
@@ -334,6 +277,9 @@ export class MapRenderer {
 
 	private applyView(): void {
 		this.drawGrid();
+		this.surface.setCellPixels(
+			this.surfaceCellM * this.view.pixelsPerMeter * this.app.renderer.resolution,
+		);
 		const scale = this.view.pixelsPerMeter * LOCAL_UNIT_M;
 		this.world.scale.set(scale);
 		this.world.position.set(
@@ -351,101 +297,11 @@ export class MapRenderer {
 		return points;
 	}
 
-	private drawItem(item: SceneItem, scene: Scene, palette: ResolvedPalette): Container {
-		switch (item.kind) {
-			case 'path':
-				return this.drawPath(item, scene, palette);
-			case 'marks':
-				return this.drawMarks(item, scene, palette);
-			case 'raster':
-				return this.drawRaster(item, palette);
-		}
-	}
-
-	/** A smooth tone, scaled with linear filtering and masked by its clip rings. */
-	private drawRaster(item: RasterItem, palette: ResolvedPalette): Container {
-		const [r, g, b] = rgb(palette[item.color]);
-		const pixels = new Uint8Array(item.width * item.height * CHANNELS);
-		item.coverage.forEach((coverage, k) => {
-			const alpha = (coverage * item.opacity) / BYTE_MAX;
-			pixels[k * CHANNELS] = Math.round(r * alpha);
-			pixels[k * CHANNELS + 1] = Math.round(g * alpha);
-			pixels[k * CHANNELS + 2] = Math.round(b * alpha);
-			pixels[k * CHANNELS + 3] = Math.round(BYTE_MAX * alpha);
-		});
-		const source = new BufferImageSource({
-			resource: pixels,
-			width: item.width,
-			height: item.height,
-			scaleMode: 'linear',
-			alphaMode: 'premultiplied-alpha',
-		});
-		const sprite = new Sprite(new Texture({ source }));
-		const { minX, minY, maxX, maxY } = item.bounds;
-		sprite.position.set(this.localX(minX), this.localY(minY));
-		sprite.width = (maxX - minX) / LOCAL_UNIT_M;
-		sprite.height = (maxY - minY) / LOCAL_UNIT_M;
-		const mask = new Graphics();
-		this.fillWithHoles(
-			mask,
-			item.clip.filter((ring) => ring.length >= 6),
-			'#ffffff',
-		);
-		const container = new Container();
-		container.addChild(sprite, mask);
-		sprite.mask = mask;
-		return container;
-	}
-
-	private strokeStyle(stroke: StrokeStyle, scene: Scene, palette: ResolvedPalette) {
-		return {
-			color: palette[stroke.color],
-			width: (stroke.widthMm * scene.metersPerMm) / LOCAL_UNIT_M,
-			join: 'round' as const,
-			cap: 'round' as const,
-		};
-	}
-
-	private drawPath(item: PathItem, scene: Scene, palette: ResolvedPalette): Graphics {
-		const g = new Graphics();
-		const rings = item.rings.filter((ring) => ring.length >= 6);
-		if (item.fill && item.closed) this.fillWithHoles(g, rings, palette[item.fill]);
-		if (item.stroke) {
-			const style = this.strokeStyle(item.stroke, scene, palette);
-			for (const ring of rings) g.poly(this.local(ring), item.closed).stroke(style);
-		}
-		return g;
-	}
-
-	/** Each mark in order (body, shade, lines), so later marks cover earlier ones. */
-	private drawMarks(item: MarksItem, scene: Scene, palette: ResolvedPalette): Graphics {
-		const g = new Graphics();
-		const styles = item.styles.map((style) => ({
-			fill: palette[style.fill],
-			shade: palette[style.shadeFill],
-			lines: this.strokeStyle(style.stroke, scene, palette),
-		}));
-		for (const mark of item.marks) {
-			const style = styles[mark.style];
-			if (!style) continue;
-			if (mark.body && mark.body.length >= 6) g.poly(this.local(mark.body), true).fill(style.fill);
-			for (const face of mark.shade ?? []) {
-				if (face.length >= 6) g.poly(this.local(face), true).fill(style.shade);
-			}
-			for (const line of mark.lines) g.poly(this.local(line), false);
-			if (mark.lines.length > 0) g.stroke(style.lines);
-		}
-		return g;
-	}
-
-	/** Outer rings wind positive and holes negative (Clipper's convention); holes are cut out. */
-	private fillWithHoles(g: Graphics, rings: Ring[], color: string): void {
-		const holes = rings.filter((ring) => signedArea(ring) < 0);
-		for (const outer of rings.filter((ring) => signedArea(ring) > 0)) {
-			g.poly(this.local(outer), true).fill(color);
-			for (const hole of holes) {
-				if (contains(outer, hole[0] ?? 0, hole[1] ?? 0)) g.poly(this.local(hole), true).cut();
-			}
-		}
+	private drawSurface(item: SurfaceItem): Drawn {
+		const { mesh, release } = this.surface.draw(item);
+		const tileM = item.cellM * SURFACE_TILE_CELLS;
+		mesh.position.set(this.localX(item.ti * tileM), this.localY(item.tj * tileM));
+		mesh.scale.set(item.cellM / LOCAL_UNIT_M);
+		return { key: item.key, graphics: mesh, release };
 	}
 }

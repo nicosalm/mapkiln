@@ -2,8 +2,10 @@
 // data written by newer clients survives older code.
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 export const MAX_ROUGHNESS = 1;
+/** Room for the longest setting ids, with margin. */
+export const MAX_SETTING_ID_LENGTH = 64;
 
 export const SurfaceSchema = z.looseObject({
 	kind: z.literal('flat'),
@@ -49,3 +51,11 @@ export const PaintOpSchema = z.looseObject({
 	editedAt: z.number(),
 });
 export type PaintOpRecord = z.infer<typeof PaintOpSchema>;
+
+/**
+ * One of a world's own settings (PLAN D61): a number under the id of what it tunes. Which ids
+ * mean something, and within what range, is the packs' business: a value for an id this app
+ * does not know is kept and ignored.
+ */
+export const SettingIdSchema = z.string().min(1).max(MAX_SETTING_ID_LENGTH);
+export const SettingValueSchema = z.number().refine(Number.isFinite, 'Expected a finite number');

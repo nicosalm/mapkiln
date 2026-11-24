@@ -42,11 +42,6 @@ export interface SurfaceGenerator {
 	 */
 	corridorMaxMm: number;
 	roughnessMax: number;
-	/**
-	 * When set, edges only roughen inward from what was painted, never beyond it: right for
-	 * areas such as forests, where marks must stay where the user painted.
-	 */
-	inwardOnly: boolean;
 }
 
 export const surfaceGenerator: SurfaceGenerator = {
@@ -65,16 +60,4 @@ export const surfaceGenerator: SurfaceGenerator = {
 	finestStrokeOfGrid: 1.6,
 	corridorMaxMm: 6,
 	roughnessMax: 1,
-	inwardOnly: false,
-};
-
-/**
- * Edges of painted areas (mountains, forests): gentler than coasts and inward only, so a
- * forest keeps a natural edge yet never reaches past the brush.
- */
-export const areaGenerator: SurfaceGenerator = {
-	...surfaceGenerator,
-	amplitudeOfCorridor: 1.2,
-	baseWavelengthOfCorridor: 5,
-	inwardOnly: true,
 };

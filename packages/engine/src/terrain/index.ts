@@ -1,10 +1,5 @@
-export { drape, lift } from './drape';
-export {
-	HeightCache,
-	heightfield,
-	maxHeightM,
-	type ReliefArea,
-	TERRAIN_TILE_CELLS,
-} from './heightfield';
-export { terrainScene } from './scene';
-export { TerrainView, terrainView, ViewCache } from './view';
+export { CoverCache, type CoverClass, coverTiles } from './cover';
+export { HeightCache, heightfield, heightReachM, maxHeightM } from './heightfield';
+export { carved, RiverCache } from './rivers';
+export { SurfaceCache, surfaceItems, type TerrainSource } from './surface';
+export { WatercourseCache, watercourses } from './watercourses';

@@ -1,7 +1,23 @@
-import { type PaintTarget, paintStroke, readWorld } from '@map/doc';
-import { type AreaLayerId, groundY, type SurfaceLookup, type WorldLayers } from '@map/engine';
-import { type ContentPack, resolveContentPack, resolveStyle, type StylePack } from '@map/packs';
-import type { Bounds, Ring, Scene } from '@map/scene';
+import { type PaintTarget, paintStroke, readWorld, setWorldSetting } from '@map/doc';
+import type { AreaLayerId, WorldLayers } from '@map/engine';
+import {
+	type ContentPack,
+	resolveContentPack,
+	resolveStyle,
+	type SettingValues,
+	type StylePack,
+	WORLD_SETTINGS,
+	type WorldSetting,
+	worldConfig,
+} from '@map/packs';
+import {
+	type Bounds,
+	groundSource,
+	type HeightSource,
+	type Ring,
+	type Scene,
+	seenGroundY,
+} from '@map/scene';
 import type { OpenWorld } from '../worlds/worlds';
 import { type BrushSizing, brushSizing } from './brush';
 import {
@@ -10,7 +26,6 @@ import {
 	BRUSH_MIN_PX,
 	BRUSH_STEP,
 	DEFAULT_ROUGHNESS,
-	GRID_DOT_FADE_START_PX,
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
@@ -18,12 +33,19 @@ import {
 	ZOOM_STEP,
 } from './config';
 import type { Engine } from './engine-client';
-import type { PreviewRequest } from './engine-sessions';
-import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
+import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
 import type { ToolDef, ToolId } from './tools';
-import { centeredView, type Point, pixelsPerMeter, type View, type Viewport, zoomAt } from './view';
+import {
+	centeredView,
+	contains,
+	type Point,
+	pixelsPerMeter,
+	type View,
+	type Viewport,
+	zoomAt,
+} from './view';
 
 /** One choice in a painting tool's options: a class, or null to clear the layer. */
 export interface AreaOption {
@@ -31,8 +53,23 @@ export interface AreaOption {
 	label: string;
 }
 
+/** One of the world's settings as the settings panel shows it. */
+export interface SettingState {
+	setting: WorldSetting;
+	value: number;
+	/** Whether the world has set it for itself; otherwise the value is the packs'. */
+	own: boolean;
+}
+
 const CLEAR_LABEL = 'Clear';
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [] };
+const NO_SETTINGS: SettingValues = {};
+
+/** A slider's value as its setting counts it: a whole number of steps, free of rounding noise. */
+function toStep({ step, min, max }: WorldSetting, value: number): number {
+	const decimals = Math.max(0, -Math.floor(Math.log10(step)));
+	return Number(Math.min(max, Math.max(min, Math.round(value / step) * step)).toFixed(decimals));
+}
 
 function worldBounds(world: OpenWorld): Bounds {
 	const { width, height, quantum } = world.meta.surface;
@@ -53,6 +90,10 @@ export class Editor {
 
 	/** Every stroke in the world, per paint layer. */
 	layers = $state.raw<WorldLayers>(NO_LAYERS);
+	/** What the world has tuned for itself: setting id to value. */
+	settings = $state.raw<SettingValues>(NO_SETTINGS);
+	/** Whether the world settings panel is showing. */
+	settingsOpen = $state(false);
 	/** The class each area tool paints; null clears. */
 	areaClass = $state<Record<AreaLayerId, string | null>>({ relief: null, cover: null });
 	/** Records that failed validation; skipped, never allowed to break the editor. */
@@ -63,7 +104,7 @@ export class Editor {
 	/** True while the measuring drag is in progress. */
 	measuring = $state(false);
 	/** The alignment grid drawn over the map; remembered per browser. */
-	grid = $state<GridMode>(readGridMode());
+	gridShown = $state(readGridShown());
 	/** The brush size the user chose. */
 	brushPx = $state(BRUSH_DEFAULT_PX);
 	view = $state.raw<View>({ centerX: 0, centerY: 0, magnification: HOME_MAGNIFICATION });
@@ -74,14 +115,15 @@ export class Editor {
 	saveState = $state<'saved' | 'saving'>('saved');
 	#pendingSaves = 0;
 
-	/** The latest derived map. Lags `layers` briefly while the engine works off the main thread. */
-	scene = $state.raw<Scene>({
-		metersPerMm: METERS_PER_MM,
-		extent: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
-		items: [],
-	});
-	/** Where the ground is drawn in the tilted view, as of the latest scene. */
-	surface = $state.raw<SurfaceLookup>({ cellM: 1, tileCells: 1, tiles: [] });
+	/**
+	 * The latest derived map; none until the engine's first answer. Lags `layers` briefly while
+	 * the engine works off the main thread.
+	 */
+	scene = $state.raw<Scene>();
+	/** The ground of the latest scene: where a pointer on the page really is. */
+	#ground: HeightSource | undefined;
+	#deriving = false;
+	#deriveWanted = false;
 	/** Increments on every change to `layers`. */
 	revision = $state(0);
 	/** Revision that `scene` reflects. */
@@ -106,7 +148,6 @@ export class Editor {
 			cover: this.content.cover[0]?.id ?? null,
 		};
 		this.view = centeredView(this.bounds, HOME_MAGNIFICATION);
-		this.scene = { metersPerMm: METERS_PER_MM, extent: this.bounds, items: [] };
 		world.doc.on('update', this.#onDocUpdate);
 		world.session.undo.on('stack-item-added', this.#onUndoStack);
 		world.session.undo.on('stack-item-popped', this.#onUndoStack);
@@ -159,6 +200,30 @@ export class Editor {
 		});
 	}
 
+	/** Every setting a world may tune, with the value it has now. */
+	get settingStates(): SettingState[] {
+		const config = worldConfig(this.style, this.settings);
+		return WORLD_SETTINGS.map((setting) => ({
+			setting,
+			value: setting.read(config),
+			own: setting.id in this.settings,
+		}));
+	}
+
+	/** Gives the world its own value for a setting; the packs' value clears it again. */
+	setSetting(id: string, value: number): void {
+		const setting = WORLD_SETTINGS.find((candidate) => candidate.id === id);
+		if (!setting) return;
+		const stepped = toStep(setting, value);
+		const packs = setting.read(worldConfig(this.style));
+		setWorldSetting(this.world.session, { id, value: stepped === packs ? null : stepped });
+	}
+
+	/** Goes back to the packs' value for a setting. */
+	resetSetting(id: string): void {
+		setWorldSetting(this.world.session, { id, value: null });
+	}
+
 	undo(): void {
 		this.world.session.undo.undo();
 	}
@@ -167,17 +232,23 @@ export class Editor {
 		this.world.session.undo.redo();
 	}
 
-	preview(request: PreviewRequest): Promise<Ring[]> {
-		return this.#engine.preview(this.world.summary.id, request);
-	}
-
 	/**
 	 * The point on the ground drawn at a point on the page. The terrain is tilted, so high
 	 * ground appears lifted: a pointer over a mountain means the mountain, not what lies
 	 * behind it.
 	 */
 	groundPoint(page: Point): Point {
-		return { x: page.x, y: groundY(this.surface, page.x, page.y) };
+		if (!this.#ground || !this.scene) return page;
+		const { liftPerM } = this.scene.terrain;
+		return { x: page.x, y: seenGroundY(this.#ground, page.x, page.y, liftPerM) };
+	}
+
+	/**
+	 * Whether a stroke may start at a point on the page: whether the ground drawn there lies
+	 * inside the world. The cursor and the press both ask this, so they always agree.
+	 */
+	canPaintAt(page: Point): boolean {
+		return contains(this.bounds, this.groundPoint(page));
 	}
 
 	get pixelsPerMeter(): number {
@@ -191,9 +262,7 @@ export class Editor {
 
 	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
 	get gridLevels(): GridLevel[] {
-		if (this.grid === 'off') return [];
-		const fadeStartPx = this.grid === 'dots' ? GRID_DOT_FADE_START_PX : GRID_FADE_START_PX;
-		return gridLevels(this.pixelsPerMeter, fadeStartPx, GRID_FULL_PX);
+		return this.gridShown ? gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX) : [];
 	}
 
 	get brush(): BrushSizing {
@@ -228,9 +297,9 @@ export class Editor {
 		this.measuring = false;
 	}
 
-	cycleGrid(): void {
-		this.grid = nextGridMode(this.grid);
-		saveGridMode(this.grid);
+	toggleGrid(): void {
+		this.gridShown = !this.gridShown;
+		saveGridShown(this.gridShown);
 	}
 
 	/** Steps from the size that paints, so every press visibly changes the brush. */
@@ -277,29 +346,47 @@ export class Editor {
 	}
 
 	private refresh(): void {
-		const { layers, quarantined } = readWorld(this.world.doc);
+		const { layers, settings, quarantined } = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
 		this.quarantined = quarantined.length;
 		this.layers = layers;
+		this.settings = settings;
 		this.syncUndoState();
 		this.revision += 1;
-		const revision = this.revision;
-		this.#engine
-			.derive(this.world.summary.id, {
-				layers,
-				frame: this.frame,
-				view: { extent: this.bounds, metersPerMm: METERS_PER_MM },
-				style: this.style,
-				content: this.content,
-			})
-			.then(({ scene, surface }) => {
-				// Results can arrive out of order; only the newest revision is shown.
-				if (revision < this.sceneRevision) return;
+		this.requestDerive();
+	}
+
+	/**
+	 * Derives the map as it stands. One derive runs at a time; whatever changes meanwhile is
+	 * derived next, so the latest state always wins.
+	 */
+	private requestDerive(): void {
+		this.#deriveWanted = true;
+		if (!this.#deriving) void this.derive();
+	}
+
+	private async derive(): Promise<void> {
+		this.#deriving = true;
+		try {
+			while (this.#deriveWanted) {
+				this.#deriveWanted = false;
+				const revision = this.revision;
+				const { scene } = await this.#engine.derive(this.world.summary.id, {
+					layers: this.layers,
+					frame: this.frame,
+					view: { extent: this.bounds, metersPerMm: METERS_PER_MM },
+					style: this.style,
+					content: this.content,
+					settings: this.settings,
+				});
 				this.scene = scene;
-				this.surface = surface;
+				this.#ground = groundSource(scene.items, scene.sea);
 				this.sceneRevision = revision;
-			});
+			}
+		} finally {
+			this.#deriving = false;
+		}
 	}
 }

@@ -1,7 +1,9 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 120;
+const SLIDER_DRAG_PX = 40;
+const SLIDER_DRAG_STEPS = 4;
 
 async function newWorld(page: Page) {
 	await page.goto('/');
@@ -30,6 +32,40 @@ async function drawLoop(page: Page) {
 	await page.mouse.up();
 }
 
+/** Every change to the world is one revision. */
+async function revision(canvas: Locator): Promise<number> {
+	return Number(await canvas.getAttribute('data-revision'));
+}
+
+/** Waits for the engine's answer to the latest change: the map shows the world as it stands. */
+async function expectMapCurrent(canvas: Locator) {
+	await expect(canvas).toHaveAttribute('data-scene-revision', String(await revision(canvas)));
+}
+
+/**
+ * A new world with land drawn and its settings panel open. `changes` counts the changes made
+ * to the world from here, and `expectMapAfter` waits for the map to show the world as it
+ * stands after exactly that many.
+ */
+async function worldWithSettingsOpen(page: Page) {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await expectMapCurrent(canvas);
+	const drawn = await revision(canvas);
+	await page.getByRole('button', { name: 'World settings' }).click();
+	const panel = page.getByRole('region', { name: 'World settings' });
+	return {
+		panel,
+		rain: panel.getByRole('slider', { name: 'Rain', exact: true }),
+		resetRain: panel.getByRole('button', { name: 'Reset Rain' }),
+		changes: async () => (await revision(canvas)) - drawn,
+		expectMapAfter: (changes: number) =>
+			expect(canvas).toHaveAttribute('data-scene-revision', String(drawn + changes)),
+	};
+}
+
 test('draws land, keeps it across a reload, then undoes and redoes', async ({ page }) => {
 	await newWorld(page);
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
@@ -37,7 +73,7 @@ test('draws land, keeps it across a reload, then undoes and redoes', async ({ pa
 
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
-	await expect(canvas).not.toHaveAttribute('data-scene-revision', '0');
+	await expectMapCurrent(canvas);
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 
 	await page.reload();
@@ -61,6 +97,87 @@ test('switches tools from the keyboard', async ({ page }) => {
 	await expect(page.getByRole('radio', { name: 'Water' })).toHaveAttribute('aria-checked', 'true');
 	await page.keyboard.press('b');
 	await expect(page.getByRole('radio', { name: 'Land' })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('paints relief and cover, choosing what to paint from the options bar', async ({ page }) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+
+	await page.keyboard.press('t');
+	const relief = page.getByRole('group', { name: 'Relief to paint' });
+	await expect(relief.getByRole('radio', { name: 'Mountains' })).toBeChecked();
+	await page.keyboard.press('3');
+	await expect(relief.getByRole('radio', { name: 'Lowland' })).toBeChecked();
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '2');
+	await expectMapCurrent(canvas);
+
+	await page.keyboard.press('f');
+	const cover = page.getByRole('group', { name: 'Cover to paint' });
+	await cover.getByRole('radio', { name: 'Woodland' }).click();
+	await expect(cover.getByRole('radio', { name: 'Woodland' })).toBeChecked();
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '3');
+	await expectMapCurrent(canvas);
+
+	await page.keyboard.press('b');
+	await expect(page.getByRole('group', { name: /to paint$/ })).toHaveCount(0);
+});
+
+test('tunes the world from the settings panel, and undoes it', async ({ page }) => {
+	const { panel, rain, resetRain, expectMapAfter } = await worldWithSettingsOpen(page);
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.9');
+	await expect(resetRain).toHaveCount(0);
+
+	await rain.focus();
+	await page.keyboard.press('ArrowRight');
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
+	await expect(resetRain).toBeVisible();
+	// The map is derived again with the setting.
+	await expectMapAfter(1);
+
+	// Undo reaches the setting while the keyboard is still in the panel.
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.9');
+	await expect(resetRain).toHaveCount(0);
+	await page.getByRole('button', { name: 'Redo' }).click();
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
+	await expectMapAfter(3);
+
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await page.getByRole('button', { name: 'World settings' }).click();
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
+	await resetRain.click();
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.9');
+	await expect(resetRain).toHaveCount(0);
+	await panel.getByRole('button', { name: 'Close world settings' }).click();
+	await expect(panel).toHaveCount(0);
+});
+
+test('changes a setting once, when its slider is let go', async ({ page }) => {
+	const { rain, changes, expectMapAfter } = await worldWithSettingsOpen(page);
+	await rain.scrollIntoViewIfNeeded();
+	const thumb = await rain.boundingBox();
+	if (!thumb) throw new Error('slider not visible');
+	const x = thumb.x + thumb.width / 2;
+	const y = thumb.y + thumb.height / 2;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x + SLIDER_DRAG_PX, y, { steps: SLIDER_DRAG_STEPS });
+	// The slider follows the pointer; the world waits until it is let go.
+	await expect(rain).not.toHaveAttribute('aria-valuenow', '0.9');
+	expect(await changes()).toBe(0);
+	await page.mouse.up();
+	await expectMapAfter(1);
+	expect(Number(await rain.getAttribute('aria-valuenow'))).toBeGreaterThan(0.9);
+
+	// The whole drag is one undo.
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.9');
+	await expectMapAfter(2);
 });
 
 test('renames, exports, imports and deletes worlds', async ({ page }) => {
@@ -109,16 +226,17 @@ test('renames, exports, imports and deletes worlds', async ({ page }) => {
 	);
 });
 
-test('cycles the alignment grid and remembers it', async ({ page }) => {
+test('toggles the alignment grid and remembers it', async ({ page }) => {
 	await newWorld(page);
-	await page.getByRole('button', { name: 'Show dot grid' }).click();
-	const grid = page.getByRole('button', { name: 'Show grid lines' });
-	await expect(grid).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('button', { name: 'Show grid' }).click();
+	await expect(page.getByRole('button', { name: 'Hide grid' })).toHaveAttribute(
+		'aria-pressed',
+		'true',
+	);
 	await page.reload();
-	await expect(page.getByRole('button', { name: 'Show grid lines' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Hide grid' })).toBeVisible();
 	await page.keyboard.press("ControlOrMeta+'");
-	await page.keyboard.press("ControlOrMeta+'");
-	await expect(page.getByRole('button', { name: 'Show dot grid' })).toHaveAttribute(
+	await expect(page.getByRole('button', { name: 'Show grid' })).toHaveAttribute(
 		'aria-pressed',
 		'false',
 	);

@@ -19,12 +19,12 @@
 
 <div class="bg-surface-raised absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border p-1 shadow-md">
 	<ToolButton
-		label={gridActionLabel(editor.grid)}
+		label={gridActionLabel(editor.gridShown)}
 		icon={Grid3x3Icon}
 		binding={SHORTCUTS.grid}
 		side="top"
-		pressed={editor.grid !== 'off'}
-		onclick={() => editor.cycleGrid()}
+		pressed={editor.gridShown}
+		onclick={() => editor.toggleGrid()}
 	/>
 	<ToolButton
 		label="Zoom out"

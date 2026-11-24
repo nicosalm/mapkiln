@@ -1,23 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { gridActionLabel, nextGridMode, readGridMode, saveGridMode } from './grid';
+import { gridActionLabel, readGridShown, saveGridShown } from './grid';
 
-describe('grid mode', () => {
-	it('cycles off → dots → lines → off', () => {
-		expect(nextGridMode('off')).toBe('dots');
-		expect(nextGridMode('dots')).toBe('lines');
-		expect(nextGridMode('lines')).toBe('off');
-	});
-
+describe('the alignment grid', () => {
 	it('names what the next click does', () => {
-		expect(gridActionLabel('off')).toBe('Show dot grid');
-		expect(gridActionLabel('dots')).toBe('Show grid lines');
-		expect(gridActionLabel('lines')).toBe('Hide grid');
+		expect(gridActionLabel(false)).toBe('Show grid');
+		expect(gridActionLabel(true)).toBe('Hide grid');
 	});
 
 	it('remembers the choice and ignores anything else stored', () => {
-		saveGridMode('lines');
-		expect(readGridMode()).toBe('lines');
+		saveGridShown(true);
+		expect(readGridShown()).toBe(true);
+		saveGridShown(false);
+		expect(readGridShown()).toBe(false);
 		localStorage.setItem('mapkiln:grid', 'checkerboard');
-		expect(readGridMode()).toBe('off');
+		expect(readGridShown()).toBe(false);
+	});
+
+	// Regression: the grid once came as lines or dots, and a grid left on then read as off.
+	it('still shows a grid that an earlier version stored as shown', () => {
+		for (const stored of ['lines', 'dots']) {
+			localStorage.setItem('mapkiln:grid', stored);
+			expect(readGridShown()).toBe(true);
+		}
+		localStorage.setItem('mapkiln:grid', 'off');
+		expect(readGridShown()).toBe(false);
 	});
 });

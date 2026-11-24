@@ -1,29 +1,60 @@
-// Schema migrations (DATA_MODEL §8). Each step upgrades one version inside a single
-// transaction. Steps are additive within a schema major, so older clients keep working.
+// Schema migrations (DATA_MODEL §8). Each step upgrades one version. Steps are additive
+// within a schema major, so older clients keep working, and safe to run on several clients at
+// once: what a step adds either is the same whoever adds it, or is told apart by its id.
 import type * as Y from 'yjs';
-import { SCHEMA_VERSION } from './schema';
-import { ensureLayer, metaMap } from './world';
+import { PaintOpSchema, SCHEMA_VERSION } from './schema';
+import { addLayersForAll, layerOps, metaMap, readMeta } from './world';
 
 export interface Migration {
 	from: number;
 	run: (doc: Y.Doc) => void;
 }
 
+const MIGRATION_ORIGIN = { system: 'migration' };
+/** The client id the relief and cover layers of schema 2 are created under, on every client. */
+const AREA_LAYERS_CLIENT_ID = 2;
+/**
+ * In schema 3 the fantasy pack's marsh, a ground cover, became lowland, a relief class: low
+ * ground is a shape of the land, and trees may grow on it.
+ */
+const MARSH = { pack: 'builtin:fantasy', cover: 'marsh', relief: 'lowland' } as const;
+const LOWLAND_ID_SUFFIX = ':lowland';
+
 /** Ordered migrations, one per schema version. */
 export const MIGRATIONS: readonly Migration[] = [
 	{
 		// v2: relief and cover paint layers (mountains, forests and the like).
 		from: 1,
+		run: (doc) =>
+			addLayersForAll(doc, ['relief', 'cover'], AREA_LAYERS_CLIENT_ID, MIGRATION_ORIGIN),
+	},
+	{
+		// v3: a world's own settings (a root map, nothing to create), and marsh as lowland.
+		// Every marsh stroke is painted again as lowland, under an id made from its own, so a
+		// second client doing the same adds nothing new. The strokes go first on the relief
+		// layer: whatever relief was painted since stays on top. The marsh strokes stay where
+		// they are, and are no longer drawn.
+		from: 2,
 		run: (doc) => {
-			ensureLayer(doc, 'relief');
-			ensureLayer(doc, 'cover');
+			if (!readMeta(doc).packs.includes(MARSH.pack)) return;
+			const lowland: unknown[] = [];
+			layerOps(doc, 'cover').forEach((raw) => {
+				const op = PaintOpSchema.safeParse(raw);
+				const value = op.success ? (op.data.value as { cover?: unknown } | null) : null;
+				if (!op.success || value?.cover !== MARSH.cover) return;
+				lowland.push({
+					...op.data,
+					id: `${op.data.id}${LOWLAND_ID_SUFFIX}`,
+					value: { relief: MARSH.relief },
+				});
+			});
+			if (lowland.length > 0) layerOps(doc, 'relief').insert(0, lowland);
 		},
 	},
 ];
 
 export class NewerSchemaError extends Error {}
 
-const MIGRATION_ORIGIN = { system: 'migration' };
 const SCHEMA_KEY = 'schemaVersion';
 
 /** Brings `doc` up to `target`. Returns the number of steps applied. */

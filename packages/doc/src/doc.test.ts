@@ -1,12 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { createSession, InvalidCommandError, paintStroke } from './commands';
+import { createSession, InvalidCommandError, paintStroke, setWorldSetting } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { readWorld } from './read';
 import { SCHEMA_VERSION } from './schema';
 import { QUANTUM_M, square, WORLD_INIT } from './test-world';
-import { createWorldDoc, LAYER_IDS, layerOps, metaMap, ROOT, readMeta } from './world';
+import { createWorldDoc, LAYER_IDS, layerOps, metaMap, ROOT, readMeta, settingsMap } from './world';
 import { exportWorldFile, importWorldFile, WorldFileError } from './world-file';
 
 const CORRIDOR_M = 20_000;
@@ -31,6 +31,7 @@ describe('world document', () => {
 		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
 		expect(readWorld(doc)).toEqual({
 			layers: { surface: [], relief: [], cover: [] },
+			settings: {},
 			quarantined: [],
 		});
 	});
@@ -192,6 +193,71 @@ describe('area layers', () => {
 	});
 });
 
+describe('world settings', () => {
+	it('sets, changes and clears a setting through commands', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		setWorldSetting(session, { id: 'weather.rain', value: 1.5 });
+		setWorldSetting(session, { id: 'light.from', value: 90 });
+		expect(readWorld(doc).settings).toEqual({ 'weather.rain': 1.5, 'light.from': 90 });
+		setWorldSetting(session, { id: 'weather.rain', value: 0.4 });
+		setWorldSetting(session, { id: 'light.from', value: null });
+		expect(readWorld(doc).settings).toEqual({ 'weather.rain': 0.4 });
+	});
+
+	it('undoes one change at a time, back to no setting at all', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		setWorldSetting(session, { id: 'weather.rain', value: 1.5 });
+		setWorldSetting(session, { id: 'weather.rain', value: 0.4 });
+		session.undo.undo();
+		expect(readWorld(doc).settings).toEqual({ 'weather.rain': 1.5 });
+		session.undo.undo();
+		expect(readWorld(doc).settings).toEqual({});
+		session.undo.redo();
+		expect(readWorld(doc).settings).toEqual({ 'weather.rain': 1.5 });
+	});
+
+	it('rejects values that are not finite numbers, and ids that are not ids', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		for (const value of [Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(() => setWorldSetting(session, { id: 'weather.rain', value })).toThrow(
+				InvalidCommandError,
+			);
+		}
+		expect(() => setWorldSetting(session, { id: '', value: 1 })).toThrow(InvalidCommandError);
+		expect(() => setWorldSetting(session, { id: 'x'.repeat(200), value: 1 })).toThrow(
+			InvalidCommandError,
+		);
+		expect(settingsMap(doc).size).toBe(0);
+	});
+
+	it('quarantines a bad value and still reads the rest', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		setWorldSetting(createSession(doc, 'user_a'), { id: 'weather.rain', value: 1.5 });
+		settingsMap(doc).set('light.from', 'north');
+		const { settings, quarantined } = readWorld(doc);
+		expect(settings).toEqual({ 'weather.rain': 1.5 });
+		expect(quarantined.map((q) => q.where)).toEqual(['settings/light.from']);
+	});
+
+	it('converges when two clients set the same setting at once', () => {
+		const origin = createWorldDoc(WORLD_INIT);
+		const [a, b] = [0, 1].map(() => {
+			const doc = new Y.Doc();
+			Y.applyUpdate(doc, Y.encodeStateAsUpdate(origin));
+			return doc;
+		}) as [Y.Doc, Y.Doc];
+		setWorldSetting(createSession(a, 'alice'), { id: 'weather.rain', value: 0.2 });
+		setWorldSetting(createSession(b, 'bob'), { id: 'weather.rain', value: 1.8 });
+		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+		expect(readWorld(a).settings).toEqual(readWorld(b).settings);
+		expect([0.2, 1.8]).toContain(readWorld(a).settings['weather.rain']);
+	});
+});
+
 describe('migrations', () => {
 	it('does nothing on a current document', () => {
 		expect(migrate(createWorldDoc(WORLD_INIT))).toBe(0);
@@ -214,20 +280,114 @@ describe('migrations', () => {
 		expect(metaMap(doc).get('schemaVersion')).toBe(SCHEMA_VERSION + 2);
 	});
 
-	it('adds relief and cover layers to schema 1 worlds, keeping their strokes', () => {
-		const doc = createWorldDoc(WORLD_INIT);
-		paintStroke(createSession(doc, 'user_a'), stroke(0));
+	/** A schema 1 world, as that schema made it: a surface layer and nothing else painted on. */
+	function schema1World(): Y.Doc {
+		const doc = new Y.Doc();
 		doc.transact(() => {
-			doc.getMap(ROOT.paint).delete(LAYER_IDS.relief);
-			doc.getMap(ROOT.paint).delete(LAYER_IDS.cover);
-			metaMap(doc).set('schemaVersion', 1);
+			for (const [key, value] of Object.entries({ ...WORLD_INIT, schemaVersion: 1 })) {
+				metaMap(doc).set(key, value);
+			}
+			const surface = new Y.Map<unknown>();
+			surface.set('role', 'surface');
+			surface.set('name', 'Land & water');
+			surface.set('clipTo', 'none');
+			surface.set('ops', new Y.Array());
+			doc.getMap(ROOT.paint).set(LAYER_IDS.surface, surface);
 		});
+		return doc;
+	}
+
+	it('adds relief and cover layers to schema 1 worlds, keeping their strokes', () => {
+		const doc = schema1World();
+		paintStroke(createSession(doc, 'user_a'), stroke(0));
 		expect(() => readWorld(doc)).toThrow();
 		expect(migrate(doc)).toBe(SCHEMA_VERSION - 1);
 		const { layers } = readWorld(doc);
 		expect(layers.surface).toHaveLength(1);
 		expect(layers.relief).toEqual([]);
 		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
+	});
+
+	/** Two copies of one document, as two tabs hold it. */
+	function twoTabs(origin: Y.Doc): [Y.Doc, Y.Doc] {
+		return [0, 1].map(() => {
+			const doc = new Y.Doc();
+			Y.applyUpdate(doc, Y.encodeStateAsUpdate(origin));
+			return doc;
+		}) as [Y.Doc, Y.Doc];
+	}
+
+	function sync(a: Y.Doc, b: Y.Doc): void {
+		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+	}
+
+	// Regression: each tab used to create its own relief layer under the same key, and the
+	// merge kept one of them: everything painted on the other was gone.
+	it('keeps what both tabs paint when they upgrade a schema 1 world at once', () => {
+		const [a, b] = twoTabs(schema1World());
+		migrate(a);
+		migrate(b);
+		const relief = (cx: number) => ({
+			...stroke(cx),
+			target: { layer: 'relief' as const, value: 'mountains' },
+		});
+		paintStroke(createSession(a, 'alice'), relief(0));
+		paintStroke(createSession(b, 'bob'), relief(150_000));
+		sync(a, b);
+		expect(readWorld(a).layers.relief).toHaveLength(2);
+		expect(readWorld(b).layers.relief).toHaveLength(2);
+		expect(readWorld(a).quarantined).toEqual([]);
+	});
+
+	describe('marsh becomes lowland in schema 3', () => {
+		const cover = (value: string, cx = 0) => ({
+			...stroke(cx),
+			target: { layer: 'cover' as const, value },
+		});
+		const relief = (value: string, cx = 0) => ({
+			...stroke(cx),
+			target: { layer: 'relief' as const, value },
+		});
+
+		/** A schema 2 world with a mountain range, a marsh and a forest. */
+		function schema2World(): Y.Doc {
+			const doc = createWorldDoc(WORLD_INIT);
+			const session = createSession(doc, 'user_a');
+			paintStroke(session, relief('mountains'));
+			paintStroke(session, cover('marsh', 100_000));
+			paintStroke(session, cover('forest', 200_000));
+			metaMap(doc).set('schemaVersion', 2);
+			return doc;
+		}
+
+		it('paints every marsh stroke again as lowland, under the relief already there', () => {
+			const doc = schema2World();
+			const marsh = readWorld(doc).layers.cover[0];
+			expect(migrate(doc)).toBe(1);
+			const { layers, quarantined } = readWorld(doc);
+			expect(layers.relief.map((op) => op.value)).toEqual(['lowland', 'mountains']);
+			expect(layers.relief[0]?.shape).toEqual(marsh?.shape);
+			expect(layers.relief[0]?.id).toBe(`${marsh?.id}:lowland`);
+			expect(layers.cover.map((op) => op.value)).toEqual(['marsh', 'forest']);
+			expect(quarantined).toEqual([]);
+		});
+
+		it('adds each lowland stroke once when two tabs upgrade at once', () => {
+			const [a, b] = twoTabs(schema2World());
+			migrate(a);
+			migrate(b);
+			sync(a, b);
+			expect(readWorld(a).layers.relief.map((op) => op.value)).toEqual(['lowland', 'mountains']);
+			expect(readWorld(b).layers.relief).toEqual(readWorld(a).layers.relief);
+		});
+
+		it('leaves worlds of other packs as they are', () => {
+			const doc = schema2World();
+			metaMap(doc).set('packs', ['pack:other']);
+			migrate(doc);
+			expect(readWorld(doc).layers.relief.map((op) => op.value)).toEqual(['mountains']);
+		});
 	});
 
 	it('refuses documents from a newer app', () => {

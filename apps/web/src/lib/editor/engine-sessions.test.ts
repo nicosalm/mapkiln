@@ -103,22 +103,6 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
-	it('never stores the candidate stroke of a preview', async () => {
-		const store = memoryStore();
-		const sessions = new EngineSessions(store, SAVE_DELAY_MS);
-		const derivedOps = input(1);
-		await sessions.derive(WORLD, derivedOps);
-		const candidate = ops[1];
-		if (!candidate) throw new Error('fixture has strokes');
-		expect((await sessions.preview(WORLD, { layer: 'surface', candidate })).length).toBeGreaterThan(
-			0,
-		);
-		await sessions.close(WORLD);
-		expect((store.data.get(WORLD) as FoldSnapshot).ids).toEqual(
-			derivedOps.layers.surface.map((o) => o.id),
-		);
-	});
-
 	it('keeps each world separate', async () => {
 		const store = memoryStore();
 		const sessions = new EngineSessions(store, SAVE_DELAY_MS);

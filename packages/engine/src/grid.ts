@@ -1,8 +1,6 @@
 // A scalar grid anchored to world coordinates: cell (i, j) is centered at
 // ((originI + i + 0.5) * cell, (originJ + j + 0.5) * cell), so the same world point always
 // falls on the same cell regardless of the grid's extent. That keeps results local.
-import type { Bounds } from '@map/scene';
-
 export interface Grid {
 	cell: number;
 	originI: number;
@@ -12,14 +10,6 @@ export interface Grid {
 }
 
 const HALF = 0.5;
-
-export function gridCovering(bounds: Bounds, cell: number, margin: number): Grid {
-	const originI = Math.floor((bounds.minX - margin) / cell);
-	const originJ = Math.floor((bounds.minY - margin) / cell);
-	const endI = Math.ceil((bounds.maxX + margin) / cell);
-	const endJ = Math.ceil((bounds.maxY + margin) / cell);
-	return { cell, originI, originJ, width: endI - originI, height: endJ - originJ };
-}
 
 export function cellX(grid: Grid, i: number): number {
 	return (grid.originI + i + HALF) * grid.cell;
@@ -66,6 +56,17 @@ export function rasterize(grid: Grid, rings: readonly Float64Array[]): Uint8Arra
 		}
 	});
 	return mask;
+}
+
+/** The part of a region's cell values that a window inside it covers. */
+export function cropGrid(region: Grid, values: Uint8Array, window: Grid): Uint8Array {
+	const out = new Uint8Array(window.width * window.height);
+	for (let j = 0; j < window.height; j++) {
+		const from =
+			(window.originJ - region.originJ + j) * region.width + (window.originI - region.originI);
+		out.set(values.subarray(from, from + window.width), j * window.width);
+	}
+	return out;
 }
 
 const INFINITE = 1e20;
@@ -139,6 +140,97 @@ export function signedDistance(grid: Grid, mask: Uint8Array): Float64Array {
 				: -(Math.sqrt(toInside[k] ?? 0) - HALF) * grid.cell;
 	}
 	return out;
+}
+
+/**
+ * Distance in meters from each cell of the mask to its edge; zero outside it. Half the work of
+ * `signedDistance`, for when only the inside matters.
+ */
+export function depthInside(grid: Grid, mask: Uint8Array): Float64Array {
+	const toOutside = squaredDistance(grid, mask, 0);
+	for (let k = 0; k < toOutside.length; k++) {
+		toOutside[k] = mask[k] === 1 ? (Math.sqrt(toOutside[k] ?? 0) - HALF) * grid.cell : 0;
+	}
+	return toOutside;
+}
+
+/**
+ * The largest value within `radius` places of each place along one line of `count` values,
+ * `stride` apart from `start`. One pass: `queue` holds the places still able to be the largest,
+ * in falling order of value.
+ */
+function slidingMax(
+	values: Float64Array,
+	out: Float64Array,
+	start: number,
+	stride: number,
+	count: number,
+	radius: number,
+	queue: Int32Array,
+): void {
+	let head = 0;
+	let tail = 0;
+	for (let at = 0; at < count + radius; at++) {
+		if (at < count) {
+			const value = values[start + at * stride] ?? 0;
+			while (tail > head && (values[start + (queue[tail - 1] ?? 0) * stride] ?? 0) <= value) tail--;
+			queue[tail++] = at;
+		}
+		const place = at - radius;
+		if (place < 0) continue;
+		while ((queue[head] ?? 0) < place - radius) head++;
+		out[start + place * stride] = values[start + (queue[head] ?? 0) * stride] ?? 0;
+	}
+}
+
+/** The largest value within `radius` cells of each cell, over a square neighborhood. */
+export function localMax(grid: Grid, values: Float64Array, radius: number): Float64Array {
+	const { width, height } = grid;
+	const queue = new Int32Array(Math.max(width, height));
+	const rows = new Float64Array(values.length);
+	for (let j = 0; j < height; j++) slidingMax(values, rows, j * width, 1, width, radius, queue);
+	const out = new Float64Array(values.length);
+	for (let i = 0; i < width; i++) slidingMax(rows, out, i, width, height, radius, queue);
+	return out;
+}
+
+const CELLS_PER_WORD = 4;
+
+/**
+ * A mask on a grid `factor` times coarser: a coarse cell is set where any of its cells is.
+ * The grid must be aligned to the coarse cells, and `factor` a multiple of four: cells are
+ * read four at a time.
+ */
+export function coarsen(
+	grid: Grid,
+	mask: Uint8Array,
+	factor: number,
+): { grid: Grid; mask: Uint8Array } {
+	const width = grid.width / factor;
+	const height = grid.height / factor;
+	const words = new Uint32Array(mask.buffer, mask.byteOffset, mask.length / CELLS_PER_WORD);
+	const wordsPerCell = factor / CELLS_PER_WORD;
+	const rowWords = grid.width / CELLS_PER_WORD;
+	const coarse = new Uint8Array(width * height);
+	for (let j = 0; j < grid.height; j++) {
+		const into = Math.floor(j / factor) * width;
+		const row = j * rowWords;
+		for (let i = 0; i < width; i++) {
+			for (let w = 0; w < wordsPerCell && coarse[into + i] === 0; w++) {
+				if (words[row + i * wordsPerCell + w] !== 0) coarse[into + i] = 1;
+			}
+		}
+	}
+	return {
+		grid: {
+			cell: grid.cell * factor,
+			originI: grid.originI / factor,
+			originJ: grid.originJ / factor,
+			width,
+			height,
+		},
+		mask: coarse,
+	};
 }
 
 /** Bilinear sample of cell-center values at a world point; edges clamp to the nearest cell. */

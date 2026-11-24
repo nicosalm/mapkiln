@@ -10,6 +10,7 @@ export const LAYER_IDS: Record<PaintLayerRole, string> = {
 
 export const ROOT = {
 	meta: 'meta',
+	settings: 'settings',
 	paint: 'paint',
 	features: 'features',
 	entities: 'entities',
@@ -30,16 +31,38 @@ const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'l
 
 export type WorldInit = Omit<WorldMeta, 'schemaVersion'>;
 
-/** Adds a role's layer if the world lacks it. Run inside a transaction. */
-export function ensureLayer(doc: Y.Doc, role: PaintLayerRole): void {
-	const paint = doc.getMap(ROOT.paint);
-	if (paint.has(LAYER_IDS[role])) return;
+/** Adds a role's layer. Run inside a transaction, on a document that lacks it. */
+function addLayer(doc: Y.Doc, role: PaintLayerRole): void {
 	const layer = new Y.Map<unknown>();
 	layer.set(LAYER_KEYS.role, role);
 	layer.set(LAYER_KEYS.name, LAYER_DEFAULTS[role].name);
 	layer.set(LAYER_KEYS.clipTo, LAYER_DEFAULTS[role].clipTo);
 	layer.set(LAYER_KEYS.ops, new Y.Array());
-	paint.set(LAYER_IDS[role], layer);
+	doc.getMap(ROOT.paint).set(LAYER_IDS[role], layer);
+}
+
+/**
+ * Adds layers to a world that lacks them, the same way on every client. Two clients that
+ * upgrade one world at the same moment would otherwise each create their own layer, and only
+ * one would survive the merge, with everything painted on the other lost. Here the layers
+ * are made in a scratch document under a fixed client id and applied as an update, which is
+ * the same update whoever makes it, so applying it twice changes nothing.
+ *
+ * `clientId` must be used for these roles only, ever: it names this one update.
+ */
+export function addLayersForAll(
+	doc: Y.Doc,
+	roles: readonly PaintLayerRole[],
+	clientId: number,
+	origin: object,
+): void {
+	const scratch = new Y.Doc();
+	scratch.clientID = clientId;
+	scratch.transact(() => {
+		for (const role of roles) addLayer(scratch, role);
+	});
+	Y.applyUpdate(doc, Y.encodeStateAsUpdate(scratch), origin);
+	scratch.destroy();
 }
 
 /** Creates a new world document. Call only once per world, by the client that creates it. */
@@ -50,13 +73,21 @@ export function createWorldDoc(init: WorldInit): Y.Doc {
 		for (const [key, value] of Object.entries({ ...init, schemaVersion: SCHEMA_VERSION })) {
 			meta.set(key, value);
 		}
-		for (const role of Object.keys(LAYER_IDS) as PaintLayerRole[]) ensureLayer(doc, role);
+		for (const role of Object.keys(LAYER_IDS) as PaintLayerRole[]) addLayer(doc, role);
 	});
 	return doc;
 }
 
 export function metaMap(doc: Y.Doc): Y.Map<unknown> {
 	return doc.getMap(ROOT.meta);
+}
+
+/**
+ * The world's own settings: setting id to value. A root map, which every client has from the
+ * start, so nothing has to create it.
+ */
+export function settingsMap(doc: Y.Doc): Y.Map<unknown> {
+	return doc.getMap(ROOT.settings);
 }
 
 export function readMeta(doc: Y.Doc): WorldMeta {

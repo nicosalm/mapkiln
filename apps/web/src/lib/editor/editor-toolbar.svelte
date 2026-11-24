@@ -24,11 +24,11 @@
 <div
 	class="bg-surface-raised absolute top-1/2 left-3 flex -translate-y-1/2 flex-col items-center gap-1 rounded-lg border p-1 shadow-md"
 >
+	<!-- One tool is always chosen: pressing the chosen one again leaves it chosen. -->
 	<ToggleGroup.Root
 		type="single"
 		orientation="vertical"
-		value={editor.tool}
-		onValueChange={selectTool}
+		bind:value={() => editor.tool, selectTool}
 		aria-label="Tools"
 		class="flex-col"
 	>

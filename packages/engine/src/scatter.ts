@@ -17,13 +17,15 @@ const TOP_LEVEL = 25;
 const JITTER_INSET = 0.15;
 const LEVEL_SALT = 0x9e3779b1;
 const DITHER_SALT = 0x85ebca77;
+const VARIATION_SALT = 0x27d4eb2f;
+const UINT32_RANGE = 2 ** 32;
 
 export interface ScatterPoint {
 	x: number;
 	y: number;
 	/** Stable id: origin level and cell. */
 	id: string;
-	/** Uniform in [0, 1), fixed per point: drives each mark's variations. */
+	/** Uniform in [0, 1), fixed per point: see `variations`. */
 	hash: number;
 }
 
@@ -154,4 +156,10 @@ export function scatter(bounds: Bounds, spec: ScatterSpec): ScatterPoint[] {
 		points.push({ x, y, id: `${level}:${i}:${j}`, hash });
 	}
 	return points;
+}
+
+/** Independent uniforms in [0, 1) derived from one point's hash: its size, turn and so on. */
+export function variations(hash: number, count: number): number[] {
+	const key = Math.floor(hash * UINT32_RANGE) | 0;
+	return Array.from({ length: count }, (_, k) => toUnit(hash2(key, k, VARIATION_SALT)));
 }

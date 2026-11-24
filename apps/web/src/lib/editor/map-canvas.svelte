@@ -1,16 +1,10 @@
 <script lang="ts">
-	import type { PaintTarget } from '@map/doc';
-	import { type StrokeSample, strokeOutline, strokeShape } from '@map/engine';
+	import { type StrokeSample, strokeShape } from '@map/engine';
 	import { MapRenderer } from '@map/render-pixi';
-	import type { Ring } from '@map/scene';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
 	import {
-		CLOSE_OUTLINE_PX,
-		DEFAULT_ROUGHNESS,
-		GRID_DOT_ALPHA,
-		GRID_DOT_RADIUS_PX,
 		GRID_LINE_ALPHA,
 		GRID_LINE_WIDTH_PX,
 		MOUSE_PRESSURE,
@@ -18,15 +12,13 @@
 		WHEEL_ZOOM_SENSITIVITY,
 	} from './config';
 	import type { Editor } from './editor.svelte';
-	import type { PreviewRequest } from './engine-sessions';
 	import { toolById } from './tools';
-	import { contains, type Point, panBy, screenToWorld } from './view';
+	import { StrokeTrail } from './trail.svelte';
+	import { type Point, panBy, screenToWorld } from './view';
 
 	let { editor, spaceHeld }: { editor: Editor; spaceHeld: boolean } = $props();
 
-	const PREVIEW_ALPHA = 0.2;
 	const TRAIL_ALPHA = 0.1;
-	const PREVIEW_OUTLINE_PX = 1.25;
 	const CURSOR_WIDTH_PX = 1.25;
 	const MEASURE_WIDTH_PX = 1.5;
 	const MEASURE_TICK_PX = 10;
@@ -37,24 +29,21 @@
 	let renderer = $state.raw<MapRenderer>();
 	let tokens = $state.raw<CanvasTokens>();
 	let cursor = $state.raw<Point>();
-	let preview = $state.raw<Ring[]>();
-	let trail = $state.raw<Ring>();
+	/**
+	 * What strokes paint, drawn where the brush went: the band, and its inside once the outline
+	 * closes. The map itself changes once per stroke, after it is released.
+	 */
+	const trail = new StrokeTrail();
 	let drag = $state.raw<{ kind: 'paint' | 'pan' | 'measure'; pointerId: number; last: Point }>();
 	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
 	let pageSamples: StrokeSample[] = [];
 	let pressureSensitive = false;
-	/** The committed stroke's preview stays visible until the engine delivers this revision. */
-	let holdUntilRevision = $state<number>();
-	/** Previews run in the engine worker: one at a time, latest wins, stale ones dropped. */
-	let previewInFlight = false;
-	let previewWanted = false;
-	let strokeToken = 0;
 
 	const scheme = $derived(mode.current ?? 'light');
 	const activeTool = $derived(spaceHeld ? toolById('pan') : toolById(editor.tool));
 	const ppm = $derived(editor.pixelsPerMeter);
-	const insideWorld = $derived(cursor === undefined || contains(editor.bounds, cursor));
+	const insideWorld = $derived(cursor === undefined || editor.canPaintAt(cursor));
 	const cursorStyle = $derived(
 		activeTool.paints
 			? insideWorld
@@ -91,47 +80,15 @@
 		return {
 			diameterM: editor.brush.paintPx / ppm,
 			pressureSensitive,
-			closeDistanceM: CLOSE_OUTLINE_PX / ppm,
+			closeDistanceM: editor.brush.closePx / ppm,
 		};
-	}
-
-	/** The stroke drawn so far, as the engine would paint it. */
-	function candidate(target: PaintTarget): PreviewRequest {
-		const stroke = {
-			id: 'preview',
-			shape: strokeShape(samples, brushOptions()),
-			corridorM: editor.brush.corridorPx / ppm,
-			roughness: DEFAULT_ROUGHNESS,
-		};
-		return target.layer === 'surface'
-			? { layer: 'surface', candidate: { ...stroke, value: target.value } }
-			: { layer: target.layer, candidate: { ...stroke, value: target.value } };
-	}
-
-	/** Shows exactly what the stroke will change. */
-	function schedulePreview(): void {
-		previewWanted = true;
-		if (!previewInFlight) void runPreview();
-	}
-
-	async function runPreview(): Promise<void> {
-		const target = editor.paintTarget(activeTool);
-		if (!previewWanted || !target || samples.length === 0) return;
-		previewWanted = false;
-		previewInFlight = true;
-		const token = strokeToken;
-		const rings = await editor.preview(candidate(target));
-		previewInFlight = false;
-		if (token === strokeToken && drag?.kind === 'paint') preview = rings;
-		if (previewWanted) void runPreview();
 	}
 
 	function onPointerDown(event: PointerEvent): void {
 		const primary = event.button === PRIMARY_BUTTON;
 		const measuring = primary && Boolean(activeTool.measures);
 		const panning = event.button === MIDDLE_BUTTON || (primary && !activeTool.paints && !activeTool.measures);
-		const painting =
-			primary && Boolean(activeTool.paints) && contains(editor.bounds, editor.groundPoint(worldPoint(event)));
+		const painting = primary && Boolean(activeTool.paints) && editor.canPaintAt(worldPoint(event));
 		if (!panning && !painting && !measuring) return;
 		host.setPointerCapture(event.pointerId);
 		drag = {
@@ -144,10 +101,8 @@
 			pressureSensitive = event.pointerType === 'pen';
 			samples = [];
 			pageSamples = [];
-			strokeToken += 1;
 			addSamples(event);
-			trail = strokeOutline(pageSamples, brushOptions());
-			schedulePreview();
+			trail.draw(strokeShape(pageSamples, brushOptions()));
 		}
 	}
 
@@ -165,8 +120,7 @@
 			return;
 		}
 		addSamples(event);
-		trail = strokeOutline(pageSamples, brushOptions());
-		schedulePreview();
+		trail.draw(strokeShape(pageSamples, brushOptions()));
 	}
 
 	function onPointerUp(event: PointerEvent): void {
@@ -178,10 +132,8 @@
 		}
 		const target = editor.paintTarget(activeTool);
 		if (drag.kind === 'paint' && target && samples.length > 0) {
-			const { candidate: stroke } = candidate(target);
-			editor.paint(target, stroke.shape, stroke.corridorM);
-			holdUntilRevision = editor.revision;
-			strokeToken += 1;
+			editor.paint(target, strokeShape(samples, brushOptions()), editor.brush.corridorPx / ppm);
+			trail.release(editor.revision);
 			drag = undefined;
 			samples = [];
 			pageSamples = [];
@@ -194,10 +146,7 @@
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
-		strokeToken += 1;
-		previewWanted = false;
-		preview = undefined;
-		trail = undefined;
+		trail.cancel();
 	}
 
 	function onWheel(event: WheelEvent): void {
@@ -211,9 +160,10 @@
 		}
 	}
 
-	/** The sea's tone fills the canvas; land is drawn over it. */
+	/** Open water fills the canvas; the surface is drawn over it. */
 	function seaColor(colorScheme: 'light' | 'dark'): number {
-		return Number.parseInt(editor.style.palette[colorScheme].water.slice(1), 16);
+		const { palette, terrain } = editor.style;
+		return Number.parseInt(palette[colorScheme][terrain.water.deep].slice(1), 16);
 	}
 
 	function refreshTokens(): void {
@@ -253,15 +203,11 @@
 	});
 
 	$effect(() => {
-		renderer?.setScene(editor.scene, editor.style.palette[scheme]);
+		if (editor.scene) renderer?.setScene(editor.scene, editor.style.palette[scheme]);
 	});
 
 	$effect(() => {
-		if (holdUntilRevision !== undefined && editor.sceneRevision >= holdUntilRevision) {
-			holdUntilRevision = undefined;
-			preview = undefined;
-			trail = undefined;
-		}
+		trail.shown(editor.sceneRevision);
 	});
 
 	$effect(() => {
@@ -271,21 +217,18 @@
 
 	$effect(() => {
 		if (!renderer || !tokens) return;
-		const alpha = editor.grid === 'lines' ? GRID_LINE_ALPHA : GRID_DOT_ALPHA;
 		renderer.setGrid(
-			editor.grid === 'off'
-				? undefined
-				: {
-						kind: editor.grid,
+			editor.gridShown
+				? {
 						levels: editor.gridLevels.map((level) => ({
 							spacingM: level.meters,
-							alpha: level.strength * alpha,
+							alpha: level.strength * GRID_LINE_ALPHA,
 						})),
 						extent: editor.bounds,
 						color: toHex(tokens.grid),
 						lineWidthPx: GRID_LINE_WIDTH_PX,
-						dotRadiusPx: GRID_DOT_RADIUS_PX,
-					},
+					}
+				: undefined,
 		);
 	});
 
@@ -297,16 +240,13 @@
 					activeTool.paints && cursor && insideWorld
 						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
 						: undefined,
-				trail,
-				preview,
+				trail: trail.rings,
 				measure: editor.tool === 'measure' ? editor.measurement : undefined,
 			},
 			{
 				cursorColor: toHex(tokens.fg),
-				previewColor: toHex(tokens.selection),
-				previewAlpha: PREVIEW_ALPHA,
+				trailColor: toHex(tokens.selection),
 				trailAlpha: TRAIL_ALPHA,
-				previewOutlineWidthPx: PREVIEW_OUTLINE_PX,
 				cursorWidthPx: CURSOR_WIDTH_PX,
 				measureColor: toHex(tokens.fg),
 				measureWidthPx: MEASURE_WIDTH_PX,
@@ -323,6 +263,7 @@
 	role="application"
 	aria-label="Map canvas"
 	data-op-count={editor.strokeCount}
+	data-revision={editor.revision}
 	data-scene-revision={editor.sceneRevision}
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}

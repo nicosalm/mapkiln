@@ -112,4 +112,17 @@ describe('FoldCache', () => {
 		cache.fold(ops.slice(0, 69), FRAME);
 		expect(cache.replayed - before).toBeLessThanOrEqual(32);
 	});
+
+	// Regression: every fold left its state behind, so painting stroke by stroke kept a copy
+	// of the whole layer per stroke and the engine's memory grew with every one.
+	it('keeps a state per checkpoint and the latest, not one per stroke', () => {
+		const ops = islands(70);
+		const cache = new FoldCache();
+		for (let length = 1; length <= ops.length; length++) cache.fold(ops.slice(0, length), FRAME);
+		expect(cache.checkpointFor(ops, FRAME)).toBeDefined();
+		expect(cache.checkpointFor(ops.slice(0, 64), FRAME)).toBeDefined();
+		for (const length of [1, 31, 50, 69]) {
+			expect(cache.checkpointFor(ops.slice(0, length), FRAME)).toBeUndefined();
+		}
+	});
 });

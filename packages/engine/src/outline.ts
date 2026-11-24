@@ -47,7 +47,6 @@ export class OutlineCache {
 	/** The finished outline, kept while the region and every tile under it are unchanged. */
 	last?: { key: string; outline: Paths64 };
 	computed = 0;
-	reused = 0;
 }
 
 interface BoundarySample {
@@ -69,11 +68,6 @@ interface FieldConstants {
 	sampleReach: number;
 	ladder: number[];
 	key: string;
-}
-
-/** Noise in [-1, 1] as a displacement: both ways, or (for inward-only edges) in [-1, 0]. */
-function displacement(noise: number, generator: SurfaceGenerator): number {
-	return generator.inwardOnly ? (noise - 1) / 2 : noise;
 }
 
 function fieldCellM(generator: SurfaceGenerator, metersPerMm: number): number {
@@ -387,16 +381,13 @@ function computeTile(
 				amplitude > 0 && Math.abs(d) < amplitude
 					? d +
 						amplitude *
-							displacement(
-								coastNoise(
-									x,
-									y,
-									corridor * generator.baseWavelengthOfCorridor,
-									constants.ladder,
-									generator,
-									frame.seed,
-								),
+							coastNoise(
+								x,
+								y,
+								corridor * generator.baseWavelengthOfCorridor,
+								constants.ladder,
 								generator,
+								frame.seed,
 							)
 					: clamped;
 		}
@@ -435,8 +426,8 @@ export function naturalOutline(
 		constants.kernelRadius,
 	);
 
-	const values = new Float64Array(region.width * region.height);
 	const live = new Set<string>();
+	const placed: { ti: number; tj: number; values: Float64Array }[] = [];
 	const outlineKey = new Fingerprint()
 		.add(region.originI)
 		.add(region.originJ)
@@ -457,9 +448,7 @@ export function naturalOutline(
 			live.add(key);
 			const fingerprint = tileFingerprint(region, mask, window, samples, constants);
 			let entry = cache.tiles.get(key);
-			if (entry && entry.fingerprint === fingerprint) {
-				cache.reused += 1;
-			} else {
+			if (entry?.fingerprint !== fingerprint) {
 				entry = {
 					fingerprint,
 					values: computeTile(tileI, tileJ, region, mask, window, samples, constants, options),
@@ -468,17 +457,23 @@ export function naturalOutline(
 				cache.computed += 1;
 			}
 			outlineKey.addString(fingerprint);
-			for (let j = 0; j < TILE_CELLS; j++) {
-				values.set(
-					entry.values.subarray(j * TILE_CELLS, (j + 1) * TILE_CELLS),
-					(tj + j) * region.width + ti,
-				);
-			}
+			placed.push({ ti, tj, values: entry.values });
 		}
 	}
 	for (const key of cache.tiles.keys()) if (!live.has(key)) cache.tiles.delete(key);
 	const key = outlineKey.digest();
 	if (cache.last?.key === key) return cache.last.outline;
+
+	// Only a changed field is put together and contoured.
+	const values = new Float64Array(region.width * region.height);
+	for (const tile of placed) {
+		for (let j = 0; j < TILE_CELLS; j++) {
+			values.set(
+				tile.values.subarray(j * TILE_CELLS, (j + 1) * TILE_CELLS),
+				(tile.tj + j) * region.width + tile.ti,
+			);
+		}
+	}
 
 	// The region's outer ring is water, so every contour closes.
 	for (let j = 0; j < region.height; j++) {

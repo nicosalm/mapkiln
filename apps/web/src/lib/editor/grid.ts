@@ -1,37 +1,29 @@
 // The editor's optional alignment grid: a drawing aid on screen, never part of the map.
 
-export type GridMode = 'off' | 'dots' | 'lines';
-
-const ORDER: readonly GridMode[] = ['off', 'dots', 'lines'];
 const STORAGE_KEY = 'mapkiln:grid';
-
-export function nextGridMode(mode: GridMode): GridMode {
-	return ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length] ?? 'off';
-}
+const SHOWN = 'on';
+const HIDDEN = 'off';
+/** What was stored for a shown grid while it came in two kinds: still read as shown. */
+const SHOWN_AS_KIND = ['lines', 'dots'];
 
 /** What clicking the grid button does next. */
-export function gridActionLabel(mode: GridMode): string {
-	const next = nextGridMode(mode);
-	return next === 'dots' ? 'Show dot grid' : next === 'lines' ? 'Show grid lines' : 'Hide grid';
+export function gridActionLabel(shown: boolean): string {
+	return shown ? 'Hide grid' : 'Show grid';
 }
 
-function isGridMode(value: unknown): value is GridMode {
-	return ORDER.includes(value as GridMode);
-}
-
-/** The grid this browser last used; storage may be unavailable, which just means "off". */
-export function readGridMode(): GridMode {
+/** Whether this browser last had the grid on; storage may be unavailable, which just means off. */
+export function readGridShown(): boolean {
 	try {
 		const stored = localStorage.getItem(STORAGE_KEY);
-		return isGridMode(stored) ? stored : 'off';
+		return stored === SHOWN || (stored !== null && SHOWN_AS_KIND.includes(stored));
 	} catch {
-		return 'off';
+		return false;
 	}
 }
 
-export function saveGridMode(mode: GridMode): void {
+export function saveGridShown(shown: boolean): void {
 	try {
-		localStorage.setItem(STORAGE_KEY, mode);
+		localStorage.setItem(STORAGE_KEY, shown ? SHOWN : HIDDEN);
 	} catch {
 		// A preference that can't be stored only lasts for this page.
 	}

@@ -1,36 +1,43 @@
 // The derivation pipeline (DATA_MODEL §6) for one view: fold each paint layer, grow natural
-// outlines, raise the terrain and view it tilted, then build the scene with everything on the
-// ground draped over it. Every stage keeps tile caches in `EngineCaches`, so a local edit
-// recomputes only what it touches.
+// outlines, raise the terrain, then build the scene: the surface, land and water, as tiles.
+// Every stage keeps tile caches in `EngineCaches`, so a local edit recomputes only what it
+// touches.
 import {
-	areaGenerator,
-	type ClassId,
 	type ContentPack,
+	type SettingValues,
 	type StylePack,
 	type SurfaceGenerator,
 	surfaceGenerator,
-	terrainGenerator,
+	type WorldConfig,
+	worldConfig,
 } from '@map/packs';
-import type { Bounds, Ring, Scene, SceneItem } from '@map/scene';
-import { difference, FillRule, intersect, type Paths64 } from 'clipper2-ts';
-import { areaMarks, MarksCache } from './area-marks';
-import { AreaCaches, type AreaLayerId, type AreaOp, areaOutlines, opsOfClass } from './areas';
-import { EchoCache, echoLines } from './echo';
-import { pathsToRings, ringToPath, type WorldFrame } from './geometry';
+import type { Bounds, Scene, TerrainLook } from '@map/scene';
+import { cosSin, Fingerprint } from '@map/shared';
+import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
+import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
+import { ringToPath, type WorldFrame } from './geometry';
 import { naturalOutline, OutlineCache } from './outline';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
-	drape,
+	CoverCache,
+	type CoverClass,
+	carved,
+	coverTiles,
 	HeightCache,
 	heightfield,
-	lift,
+	heightReachM,
 	maxHeightM,
-	TERRAIN_TILE_CELLS,
-	type TerrainView,
-	terrainScene,
-	terrainView,
-	ViewCache,
+	RiverCache,
+	SurfaceCache,
+	surfaceItems,
+	type TerrainSource,
+	WatercourseCache,
+	watercourses,
 } from './terrain';
+
+const METERS_PER_KM = 1000;
+const DEGREES_PER_TURN = 360;
+const FULL_TURN = Math.PI * 2;
 
 export interface ViewSpec {
 	/** The world's bounds: land is clipped to it. The canvas itself shows no border. */
@@ -51,14 +58,13 @@ export interface DeriveInput {
 	view: ViewSpec;
 	style: StylePack;
 	content: ContentPack;
+	/** What the world has tuned for itself (PLAN D61); everything else is the packs'. */
+	settings?: SettingValues;
 	generator?: SurfaceGenerator;
 }
 
 export interface DeriveStats {
-	coastVertices: number;
-	echoVertices: number;
-	tilesComputed: number;
-	tilesReused: number;
+	/** Paint strokes folded anew by this derive: the rest came from the fold's checkpoints. */
 	opsReplayed: number;
 }
 
@@ -66,65 +72,128 @@ export interface DeriveStats {
 export interface EngineCaches {
 	fold: FoldCache;
 	coast: OutlineCache;
-	echo: EchoCache;
 	areas: Record<AreaLayerId, AreaCaches>;
-	marks: MarksCache;
 	heights: HeightCache;
-	view: ViewCache;
-	/** The coastline as last derived, in world units. */
+	watercourses: WatercourseCache;
+	rivers: RiverCache;
+	cover: CoverCache;
+	surface: SurfaceCache;
+	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
-	/** The terrain as last derived: previews are lifted onto it. */
-	terrain?: TerrainView;
-	/** Coast and water lines as last draped, kept while both they and the terrain are unchanged. */
-	draped?: { coast: Paths64; terrain: string; coastLines: Ring[]; waterLines: Ring[][] };
+	coastInputs?: string;
+	/** The ground each stroke covers, by stroke id: strokes never change. */
+	sources: Map<string, TerrainSource>;
 }
 
 export function createCaches(): EngineCaches {
 	return {
 		fold: new FoldCache(),
 		coast: new OutlineCache(),
-		echo: new EchoCache(),
 		areas: { relief: new AreaCaches(), cover: new AreaCaches() },
-		marks: new MarksCache(),
 		heights: new HeightCache(),
-		view: new ViewCache(),
+		watercourses: new WatercourseCache(),
+		rivers: new RiverCache(),
+		cover: new CoverCache(),
+		surface: new SurfaceCache(),
 		land: [],
+		sources: new Map(),
 	};
-}
-
-/**
- * Where the ground is on the page: for each page pixel near terrain, the world y of the ground
- * seen there. The editor uses it to put a pointer on the ground it points at.
- */
-export interface SurfaceLookup {
-	cellM: number;
-	tileCells: number;
-	tiles: { ti: number; tj: number; seenY: Float32Array }[];
 }
 
 export interface Derived {
 	scene: Scene;
-	surface: SurfaceLookup;
 	stats: DeriveStats;
 }
 
-/** The world y of the ground seen at a point on the page: where a pointer there really is. */
-export function groundY(surface: SurfaceLookup, x: number, pageY: number): number {
-	const i = Math.floor(x / surface.cellM);
-	const s = Math.floor(pageY / surface.cellM);
-	const ti = Math.floor(i / surface.tileCells);
-	const tj = Math.floor(s / surface.tileCells);
-	const tile = surface.tiles.find((candidate) => candidate.ti === ti && candidate.tj === tj);
-	const k = (s - tj * surface.tileCells) * surface.tileCells + (i - ti * surface.tileCells);
-	return tile?.seenY[k] ?? pageY;
+/** Unit vector toward the light, in world axes (x east, y south, z up). */
+function lightFrom({ fromDeg, rise }: StylePack['terrain']['light']): TerrainLook['light'] {
+	// A bearing is clockwise from north, and north is up the page (toward smaller y).
+	const [cos, sin] = cosSin((fromDeg / DEGREES_PER_TURN) * FULL_TURN);
+	const length = Math.sqrt(1 + rise * rise);
+	return { x: sin / length, y: -cos / length, z: rise / length };
+}
+
+/** How the scene shows its surface, from the style: the tilt and the light, at the map's scale. */
+function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: number): TerrainLook {
+	const { terrain } = style;
+	const liftPerM = (terrain.liftMmPerKm / METERS_PER_KM) * metersPerMm;
+	return {
+		liftPerM,
+		light: lightFrom(terrain.light),
+		// Slopes are lit as steep as the tilt draws them, so shading reads alike at every scale.
+		exaggeration: liftPerM * terrain.shading,
+		shadow: terrain.shadow,
+		highlight: terrain.highlight,
+		tint: terrain.tint,
+		canopy: {
+			color: terrain.canopy.color,
+			opacity: terrain.canopy.opacity,
+			grainM: terrain.canopy.grainMm * metersPerMm,
+			relief: terrain.canopy.relief,
+		},
+		flat: terrain.flat,
+		edge: {
+			color: terrain.edge.color,
+			opacity: terrain.edge.opacity,
+			widthM: terrain.edge.widthMm * metersPerMm,
+		},
+		water: terrain.water,
+		coast: {
+			color: terrain.coast.color,
+			opacity: terrain.coast.opacity,
+			// The shore is only measured so far out: the coast cannot be drawn beyond that.
+			widthM: Math.min(terrain.coast.widthMm, ground.offshoreMm) * metersPerMm,
+			litShare: terrain.coast.litShare,
+		},
+	};
+}
+
+/**
+ * Strokes as the terrain's provenance: each one's id, and the ground its shape covers. What
+ * is known of strokes no longer in the world is forgotten.
+ */
+function terrainSources(
+	{ surface, relief, cover }: WorldLayers,
+	known: Map<string, TerrainSource>,
+): { ground: TerrainSource[]; cover: TerrainSource[] } {
+	const live = new Set<string>();
+	const sourcesOf = (ops: readonly (SurfaceOp | AreaOp)[]) =>
+		ops.map((op) => {
+			live.add(op.id);
+			let source = known.get(op.id);
+			if (!source) {
+				source = terrainSource(op);
+				known.set(op.id, source);
+			}
+			return source;
+		});
+	const sources = { ground: sourcesOf([...surface, ...relief]), cover: sourcesOf(cover) };
+	for (const id of known.keys()) if (!live.has(id)) known.delete(id);
+	return sources;
+}
+
+function terrainSource({ id, shape }: SurfaceOp | AreaOp): TerrainSource {
+	const bounds = {
+		minX: Number.POSITIVE_INFINITY,
+		minY: Number.POSITIVE_INFINITY,
+		maxX: Number.NEGATIVE_INFINITY,
+		maxY: Number.NEGATIVE_INFINITY,
+	};
+	for (const ring of shape) {
+		for (let i = 0; i + 1 < ring.length; i += 2) {
+			const x = ring[i] ?? 0;
+			const y = ring[i + 1] ?? 0;
+			bounds.minX = Math.min(bounds.minX, x);
+			bounds.maxX = Math.max(bounds.maxX, x);
+			bounds.minY = Math.min(bounds.minY, y);
+			bounds.maxY = Math.max(bounds.maxY, y);
+		}
+	}
+	return { id, bounds };
 }
 
 function boundsRing({ minX, minY, maxX, maxY }: Bounds): Float64Array {
 	return Float64Array.from([minX, minY, maxX, minY, maxX, maxY, minX, maxY]);
-}
-
-function vertexCount(rings: readonly Float64Array[]): number {
-	return rings.reduce((sum, ring) => sum + ring.length / 2, 0);
 }
 
 function clippedLand(
@@ -145,206 +214,104 @@ function coastOf(
 	surface: readonly SurfaceOp[],
 	caches: EngineCaches,
 ): Paths64 {
-	return naturalOutline(
-		clippedLand(surface, frame, view.extent, caches.fold),
-		surface,
-		{ frame, metersPerMm: view.metersPerMm, generator, extent: view.extent },
-		caches.coast,
-	);
-}
-
-function outlinesOf(
-	layer: AreaLayerId,
-	ops: readonly AreaOp[],
-	{ frame, view }: Omit<DeriveInput, 'style' | 'content'>,
-	caches: EngineCaches,
-): Map<ClassId, Paths64> {
-	return areaOutlines(
-		ops,
-		caches.land,
-		{ frame, layer, metersPerMm: view.metersPerMm, generator: areaGenerator, extent: view.extent },
-		caches.areas[layer],
-	);
-}
-
-/**
- * Exactly the land a candidate stroke would add or remove once committed: the coastline is
- * recomputed with the stroke (only the tiles it touches), then compared with the coast as
- * currently drawn. The engine is deterministic, so this matches the committed result.
- */
-export function previewStroke(
-	input: Omit<DeriveInput, 'style' | 'content'>,
-	candidate: SurfaceOp,
-	caches: EngineCaches,
-): Ring[] {
-	const next = coastOf(input, [...input.layers.surface, candidate], caches);
-	const changed =
-		candidate.value === 'land'
-			? difference(next, caches.land, FillRule.NonZero)
-			: difference(caches.land, next, FillRule.NonZero);
-	return onTerrain(pathsToRings(changed, input.frame.quantumM), caches);
-}
-
-/** Preview shapes on the ground, lifted to where the ground is drawn. */
-function onTerrain(rings: Ring[], caches: EngineCaches): Ring[] {
-	return caches.terrain ? lift(caches.terrain, rings) : rings;
-}
-
-/** Exactly the area a candidate relief or cover stroke would paint, or clear when its value is null. */
-export function previewArea(
-	input: Omit<DeriveInput, 'style' | 'content'>,
-	layer: AreaLayerId,
-	candidate: AreaOp,
-	caches: EngineCaches,
-): Ring[] {
-	const drawn = caches.areas[layer].drawn;
-	const next = outlinesOf(layer, [...input.layers[layer], candidate], input, caches);
-	const all = (outlines: ReadonlyMap<ClassId, Paths64>) => [...outlines.values()].flat();
-	const changed =
-		candidate.value === null
-			? difference(all(drawn), all(next), FillRule.NonZero)
-			: difference(
-					next.get(candidate.value) ?? [],
-					drawn.get(candidate.value) ?? [],
-					FillRule.NonZero,
-				);
-	return onTerrain(pathsToRings(changed, input.frame.quantumM), caches);
+	// Strokes never change, so the same strokes in the same order make the same coast: a
+	// stroke on another layer costs the coast nothing.
+	const inputs = new Fingerprint().addString(JSON.stringify({ frame, view, generator }));
+	for (const op of surface) inputs.addString(op.id);
+	const coastInputs = inputs.digest();
+	if (caches.coastInputs !== coastInputs) {
+		caches.land = naturalOutline(
+			clippedLand(surface, frame, view.extent, caches.fold),
+			surface,
+			{ frame, metersPerMm: view.metersPerMm, generator, extent: view.extent },
+			caches.coast,
+		);
+		caches.coastInputs = coastInputs;
+	}
+	return caches.land;
 }
 
 export function deriveMap(input: DeriveInput, caches: EngineCaches = createCaches()): Derived {
-	const { layers, frame, view, style, content } = input;
-	const stages = () => [caches.coast, caches.echo, caches.marks, caches.heights, caches.view];
-	const tileCount = () => stages().reduce((sum, stage) => sum + stage.computed, 0);
-	const reusedCount = () => stages().reduce((sum, stage) => sum + stage.reused, 0);
-	const tilesComputedBefore = tileCount();
-	const tilesReusedBefore = reusedCount();
+	const { layers, frame, view, content } = input;
+	const config = worldConfig(input.style, input.settings);
+	const { style } = config;
 	const replayedBefore = caches.fold.replayed;
 
 	const coastPaths = coastOf(input, layers.surface, caches);
-	caches.land = coastPaths;
-	const coast = pathsToRings(coastPaths, frame.quantumM);
-	const echoes = echoLines(
-		coastPaths,
-		style.echoLines,
-		{
-			frame,
-			metersPerMm: view.metersPerMm,
-			wobbleMm: style.echoWobbleMm,
-			wobbleWavelengthMm: style.echoWobbleWavelengthMm,
-			simplifyMm: style.echoSimplifyMm,
-		},
-		caches.echo,
-	);
-	const surfaceProvenance = layers.surface.map((op) => op.id);
 
 	const outlines = {
-		relief: outlinesOf('relief', layers.relief, input, caches),
-		cover: outlinesOf('cover', layers.cover, input, caches),
+		relief: areasOnLand(layers.relief, coastPaths, frame, caches.areas.relief),
+		cover: areasOnLand(layers.cover, coastPaths, frame, caches.areas.cover),
 	};
-	caches.areas.relief.drawn = outlines.relief;
-	caches.areas.cover.drawn = outlines.cover;
 
-	const heights = heightfield(
+	const ground = heightfield(
 		{
 			land: coastPaths,
-			relief: content.relief.flatMap((cls) => {
-				const outline = outlines.relief.get(cls.id);
-				return outline ? [{ cls, outline }] : [];
-			}),
-			generator: terrainGenerator,
+			relief: content.relief.map((cls) => ({ cls, outline: outlines.relief.get(cls.id) ?? [] })),
+			generator: config.terrain,
 			frame,
 			metersPerMm: view.metersPerMm,
 		},
 		caches.heights,
 	);
-	const ground = terrainView(
-		heights,
-		heights.tileIndexes(),
+	const courses = watercourses(
 		{
-			style: style.terrain,
+			ground,
+			generator: config.watercourses,
+			maxHeightM: maxHeightM(config.terrain),
+			seaDepthM: config.terrain.seaDepthM,
+			frame,
 			metersPerMm: view.metersPerMm,
-			maxHeightM: maxHeightM(terrainGenerator, content.relief),
 		},
-		caches.view,
+		caches.watercourses,
 	);
-	caches.terrain = ground;
-	const terrain = terrainScene(
+	const heights = carved(
 		ground,
-		coastPaths,
-		style,
-		frame,
-		[...surfaceProvenance, ...layers.relief.map((op) => op.id)],
-		caches.view,
+		courses,
+		{ generator: config.watercourses, metersPerMm: view.metersPerMm },
+		caches.rivers,
 	);
-
-	const coverMarks = areaMarks(
-		Object.entries(style.cover).flatMap(([classId, treatment]) => {
-			const outline = outlines.cover.get(classId);
-			return outline
-				? [{ classId, outline, treatment, provenance: opsOfClass(layers.cover, classId) }]
-				: [];
-		}),
-		{ frame, metersPerMm: view.metersPerMm, ground },
-		caches.marks,
+	const look = terrainLook(config, view.metersPerMm);
+	// Cover is shown in the surface, as its grain. A class is drawn when the style says how and
+	// the content pack knows it.
+	const painted = content.cover.flatMap((cls): CoverClass[] => {
+		const outline = outlines.cover.get(cls.id);
+		const treatment = style.cover[cls.id];
+		return outline && treatment
+			? [{ amount: treatment.density, maxHeightM: cls.maxHeightM, outline }]
+			: [];
+	});
+	const cover = coverTiles(
+		heights,
+		painted,
+		{
+			frame,
+			edgeM: style.terrain.coverEdgeMm * view.metersPerMm,
+			// Steepness is judged as the tilt draws it, so cover thins alike at every scale.
+			steepest: style.terrain.coverSteepest / look.liftPerM,
+			wanderM: style.terrain.coverWanderMm * view.metersPerMm,
+			wanderWavelengthM: style.terrain.coverWanderWavelengthMm * view.metersPerMm,
+		},
+		caches.cover,
 	);
-	const draped = (rings: readonly Ring[], closed: boolean) =>
-		rings.flatMap((ring) => drape(ground, ring, closed));
-	if (caches.draped?.coast !== coastPaths || caches.draped.terrain !== ground.key) {
-		caches.draped = {
-			coast: coastPaths,
-			terrain: ground.key,
-			coastLines: draped(coast, true),
-			waterLines: echoes.map((rings) => draped(rings, false)),
-		};
-	}
-	const { coastLines, waterLines } = caches.draped;
-
-	const items: SceneItem[] = [
-		...waterLines.map(
-			(rings, index): SceneItem => ({
-				kind: 'path',
-				id: `echo-${index}`,
-				layer: 'water',
-				rings,
-				closed: false,
-				stroke: { color: 'ink-soft', widthMm: style.echoLines[index]?.widthMm ?? 0 },
-				provenance: surfaceProvenance,
-			}),
-		),
-		{
-			kind: 'path',
-			id: 'land',
-			layer: 'land',
-			rings: pathsToRings(terrain.landSeen, frame.quantumM),
-			closed: true,
-			fill: 'paper',
-			provenance: surfaceProvenance,
-		},
-		...terrain.items,
-		...coverMarks,
-		{
-			kind: 'path',
-			id: 'coast',
-			layer: 'coast',
-			rings: coastLines,
-			closed: false,
-			stroke: { color: 'ink', widthMm: style.coastWidthMm },
-			provenance: surfaceProvenance,
-		},
-	];
-
+	const surface = surfaceItems(
+		heights,
+		cover,
+		terrainSources(layers, caches.sources),
+		// A stroke's edge is roughened within its corridor, then shapes the heights beyond it.
+		heightReachM(config.terrain, view.metersPerMm) +
+			surfaceGenerator.corridorMaxMm * surfaceGenerator.amplitudeOfCorridor * view.metersPerMm,
+		caches.surface,
+	);
 	return {
-		scene: { metersPerMm: view.metersPerMm, extent: view.extent, items },
-		surface: {
-			cellM: ground.pixelM,
-			tileCells: Math.round((heights.cellM * TERRAIN_TILE_CELLS) / ground.pixelM),
-			tiles: [...ground.tiles.values()].map(({ ti, tj, seenY }) => ({ ti, tj, seenY })),
+		scene: {
+			metersPerMm: view.metersPerMm,
+			extent: view.extent,
+			terrain: look,
+			...(heights.sea ? { sea: heights.sea } : {}),
+			items: surface,
 		},
 		stats: {
-			coastVertices: vertexCount(coast),
-			echoVertices: echoes.reduce((sum, rings) => sum + vertexCount(rings), 0),
-			tilesComputed: tileCount() - tilesComputedBefore,
-			tilesReused: reusedCount() - tilesReusedBefore,
 			opsReplayed: caches.fold.replayed - replayedBefore,
 		},
 	};

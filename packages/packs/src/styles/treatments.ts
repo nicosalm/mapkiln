@@ -1,35 +1,11 @@
-// How a style draws a cover class (forest, marsh...) as marks standing on the terrain. Each
-// treatment names a renderer the engine registers under the same kind; the numbers are its
-// parameters, all in paper millimeters.
-
-interface TreatmentBase {
-	/** Marks keep at least this far inside the area's edge. */
-	edgeMarginMm: number;
-	/** Clear space kept around rivers, beyond their banks. */
-	riverGapMm: number;
-}
+// How a style draws a cover class (forest, woodland...). Cover is shown the way the terrain
+// is: as tone in the surface.
 
 /**
- * Tree crowns, shaded on one side. Packed tightly with no trunks they read as a forest canopy
- * seen from above; spaced out on trunks, as open woodland.
+ * Tree cover: a grain of small mounds in the surface's wash, lit like the ground they stand
+ * on. The grain and its tone are the style's; a class only says how densely its trees stand.
  */
-export interface TreesTreatment extends TreatmentBase {
-	kind: 'trees';
-	spacingMm: number;
-	crownMm: number;
-	/** Trunk length as a share of the crown; 0 draws crowns only. */
-	trunkOfCrown: number;
-	lineWidthMm: number;
+export interface CoverTreatment {
+	/** Share of the grain's mounds that stand, 0 to 1: 1 is closed forest, less is open woodland. */
+	density: number;
 }
-
-/** Marsh: short level strokes with reed tufts. */
-export interface ReedsTreatment extends TreatmentBase {
-	kind: 'reeds';
-	spacingMm: number;
-	lengthMm: number;
-	lineWidthMm: number;
-}
-
-export type AreaTreatment = TreesTreatment | ReedsTreatment;
-
-export type TreatmentKind = AreaTreatment['kind'];

@@ -1,24 +1,12 @@
-import { fantasyPack, inkStyle } from '@map/packs';
-import type { Ring, SceneItem } from '@map/scene';
-import { difference, FillRule } from 'clipper2-ts';
+import { fantasyPack, inkStyle, terrainGenerator } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
-import { createCaches, type DeriveInput, deriveMap, previewArea, previewStroke } from './derive';
-import {
-	archipelago,
-	archipelagoWorld,
-	FIXTURE_EXTENT,
-	FIXTURE_FRAME,
-	FIXTURE_METERS_PER_MM,
-} from './fixtures';
-import { pathsToRings, ringToPath } from './geometry';
-import type { SurfaceOp } from './surface';
-import { lift } from './terrain';
+import { createCaches, type DeriveInput, deriveMap } from './derive';
+import { archipelagoWorld, FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from './fixtures';
 import { circle, op } from './test-fixtures';
 
 const view = { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM };
 const base = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack };
-const LAND_ITEM_ID = 'land';
 const STROKE_RADIUS_M = 200_000;
 const CANDIDATE_CORRIDOR_M = 60_000;
 
@@ -26,154 +14,35 @@ function input(layers: Partial<DeriveInput['layers']>): DeriveInput {
 	return { ...base, layers: { surface: [], relief: [], cover: [], ...layers } };
 }
 
-function landRings(ops: SurfaceOp[], caches = createCaches()) {
-	return (
-		deriveMap(input({ surface: ops }), caches).scene.items.find(
-			(item) => item.id === LAND_ITEM_ID,
-		) as Extract<SceneItem, { kind: 'path' }>
-	).rings;
-}
-
-function toPaths(rings: readonly Ring[]) {
-	return rings.map((ring) => ringToPath(ring, FIXTURE_FRAME.quantumM, 0));
-}
-
 function areaOp(cx: number, cy: number, radius: number, value: string | null): AreaOp {
 	return { ...op(circle(cx, cy, radius)), value, corridorM: CANDIDATE_CORRIDOR_M };
 }
 
-function centroid(ring: Ring): [number, number] {
-	let x = 0;
-	let y = 0;
-	const n = ring.length / 2;
-	for (let i = 0; i < n; i++) {
-		x += ring[i * 2] ?? 0;
-		y += ring[i * 2 + 1] ?? 0;
-	}
-	return [x / n, y / n];
-}
-
-/** Even-odd point-in-rings, so lakes count as outside. */
-function inside(rings: readonly Ring[], x: number, y: number): boolean {
-	let crossings = 0;
-	for (const ring of rings) {
-		const n = ring.length / 2;
-		for (let i = 0, j = n - 1; i < n; j = i++) {
-			const xi = ring[i * 2] ?? 0;
-			const yi = ring[i * 2 + 1] ?? 0;
-			const xj = ring[j * 2] ?? 0;
-			const yj = ring[j * 2 + 1] ?? 0;
-			if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) crossings++;
-		}
-	}
-	return crossings % 2 === 1;
-}
-
-describe('previewStroke', () => {
-	const ops = archipelago().slice(0, 4);
-	const candidate = {
-		...op(circle(600_000, 700_000, STROKE_RADIUS_M)),
-		corridorM: CANDIDATE_CORRIDOR_M,
-	};
-
-	it('shows exactly the land the committed stroke adds', () => {
-		const caches = createCaches();
-		const drawn = landRings(ops, caches);
-		const preview = previewStroke(input({ surface: ops }), candidate, caches);
-
-		const committed = landRings([...ops, { ...candidate, id: 'committed' }]);
-		const expected = pathsToRings(
-			difference(toPaths(committed), toPaths(drawn), FillRule.NonZero),
-			FIXTURE_FRAME.quantumM,
-		);
-		expect(preview).toEqual(expected);
-		expect(preview.length).toBeGreaterThan(0);
-	});
-
-	it('leaves the caches valid for the next real derive', () => {
-		const caches = createCaches();
-		deriveMap(input({ surface: ops }), caches);
-		previewStroke(input({ surface: ops }), candidate, caches);
-		expect(deriveMap(input({ surface: ops }), caches).scene).toEqual(
-			deriveMap(input({ surface: ops })).scene,
-		);
-	});
-
-	it('shows the land a water stroke removes', () => {
-		const caches = createCaches();
-		deriveMap(input({ surface: ops }), caches);
-		const water = {
-			...op(circle(-600_000, 0, STROKE_RADIUS_M), 'water'),
-			corridorM: CANDIDATE_CORRIDOR_M,
-		};
-		expect(previewStroke(input({ surface: ops }), water, caches).length).toBeGreaterThan(0);
-	});
-});
-
-describe('previewArea', () => {
-	const world = archipelagoWorld();
-	const forest = areaOp(-200_000, -100_000, STROKE_RADIUS_M, 'forest');
-
-	it('shows exactly the forest a committed stroke adds', () => {
-		const caches = createCaches();
-		deriveMap(input(world), caches);
-		const before = caches.areas.cover.drawn.get('forest') ?? [];
-		const preview = previewArea(input(world), 'cover', forest, caches);
-
-		const after = createCaches();
-		deriveMap(input({ ...world, cover: [...world.cover, { ...forest, id: 'committed' }] }), after);
-		const expected = difference(
-			after.areas.cover.drawn.get('forest') ?? [],
-			before,
-			FillRule.NonZero,
-		);
-		const terrain = caches.terrain;
-		if (!terrain) throw new Error('a derive leaves the terrain in the caches');
-		// Previews are drawn on the terrain, lifted to where the ground is shown.
-		expect(preview).toEqual(lift(terrain, pathsToRings(expected, FIXTURE_FRAME.quantumM)));
-		expect(preview.length).toBeGreaterThan(0);
-	});
-
-	it('shows the area a clearing stroke removes, and keeps caches valid', () => {
-		const caches = createCaches();
-		deriveMap(input(world), caches);
-		const clear = areaOp(-700_000, 150_000, STROKE_RADIUS_M, null);
-		expect(previewArea(input(world), 'cover', clear, caches).length).toBeGreaterThan(0);
-		expect(deriveMap(input(world), caches).scene).toEqual(deriveMap(input(world)).scene);
-	});
-});
-
 describe('deriveMap with relief and cover', () => {
 	const world = archipelagoWorld();
 	const { scene } = deriveMap(input(world));
-	const land = (scene.items.find((item) => item.id === LAND_ITEM_ID) as { rings: Ring[] }).rings;
-	const marks = scene.items.filter((item) => item.kind === 'marks');
 
-	it('raises relief as terrain and draws every painted cover class as marks', () => {
-		const terrain = scene.items.filter((item) => item.layer === 'terrain');
-		expect(terrain.some((item) => item.kind === 'raster')).toBe(true);
-		expect(terrain.some((item) => item.kind === 'path' && item.rings.length > 0)).toBe(true);
-		const classes = new Set(world.cover.map((op) => op.value).filter(Boolean));
-		const styles = marks[0]?.kind === 'marks' ? marks[0].styles : [];
-		expect(styles).toHaveLength(classes.size);
-		const used = new Set(marks.flatMap((item) => item.marks.map((mark) => mark.style)));
-		expect(used.size).toBe(classes.size);
-		expect(marks.every((item) => item.layer === 'marks')).toBe(true);
+	it('raises relief and shows trees and low ground in the surface', () => {
+		expect(scene.items.length).toBeGreaterThan(0);
+		expect(scene.items.some((item) => item.maxHeightM > 1_000)).toBe(true);
+		expect(scene.items.some((item) => item.canopy?.some((density) => density > 0.9))).toBe(true);
+		expect(scene.items.some((item) => item.flat?.some((tone) => tone > 0.9))).toBe(true);
 	});
 
-	it('keeps every glyph on land', () => {
-		for (const item of marks) {
-			for (const mark of item.marks) {
-				const [x, y] = centroid(mark.body ?? mark.lines[0] ?? new Float64Array());
-				expect(inside(land, x, y)).toBe(true);
-			}
+	it('carries the water near land in the surface, and nothing of the open sea', () => {
+		const offshoreCells = terrainGenerator.offshoreMm / terrainGenerator.cellMm;
+		const allWater = scene.items.filter((item) => item.maxHeightM === 0);
+		expect(allWater.length).toBeGreaterThan(0);
+		for (const item of scene.items) {
+			// Every tile holds land or water within reach of it.
+			expect(item.inland.some((cells) => cells > -offshoreCells)).toBe(true);
 		}
 	});
 
-	it('records which strokes the terrain and marks came from', () => {
+	it('records which strokes the surface came from', () => {
 		const provenance = new Set(scene.items.flatMap((item) => item.provenance));
-		for (const op of [...world.relief, ...world.cover]) {
-			if (op.value !== null) expect(provenance.has(op.id)).toBe(true);
+		for (const op of [...world.surface, ...world.relief, ...world.cover]) {
+			if (op.value !== null && op.value !== 'water') expect(provenance.has(op.id)).toBe(true);
 		}
 	});
 
@@ -182,23 +51,61 @@ describe('deriveMap with relief and cover', () => {
 
 	it('matches a fresh derive after edits, reusing tiles', { timeout: SEVERAL_DERIVES_MS }, () => {
 		const caches = createCaches();
-		deriveMap(input(world), caches);
+		const before = deriveMap(input(world), caches).scene.items;
 		const edited = {
 			...world,
 			cover: [...world.cover, areaOp(300_000, 500_000, 120_000, 'forest')],
 		};
-		const computedBefore = caches.marks.computed;
-		const reusedBefore = caches.marks.reused;
-		expect(deriveMap(input(edited), caches).scene).toEqual(deriveMap(input(edited)).scene);
-		expect(caches.marks.reused - reusedBefore).toBeGreaterThan(
-			caches.marks.computed - computedBefore,
-		);
+		const after = deriveMap(input(edited), caches).scene;
+		expect(after).toEqual(deriveMap(input(edited)).scene);
+		// Renderers keep what they drew for an item that is the very same object.
+		const kept = after.items.filter((item) => before.includes(item));
+		expect(kept.length).toBeGreaterThan(after.items.length * 0.9);
+		expect(kept.length).toBeLessThan(after.items.length);
 		expect(deriveMap(input(world), caches).scene).toEqual(deriveMap(input(world)).scene);
+	});
+
+	it('leaves tiles far from a new stroke exactly as they were', () => {
+		const caches = createCaches();
+		const before = deriveMap(input(world), caches).scene.items;
+		const islet = op(circle(3_300_000, 1_500_000, 60_000));
+		const after = deriveMap(input({ ...world, surface: [...world.surface, islet] }), caches).scene
+			.items;
+		const kept = after.filter((item) => before.includes(item));
+		expect(kept.length).toBeGreaterThan(before.length * 0.9);
+		expect(after.length).toBeGreaterThan(before.length);
+	});
+
+	// Regression: a tile's key took in the ids of every stroke within reach of it, so a stroke
+	// that changed nothing was redrawn, sent and uploaded all the same.
+	it('redraws nothing for a stroke that changes nothing, and still names it as a source', () => {
+		const caches = createCaches();
+		const before = deriveMap(input(world), caches).scene.items;
+		// Forest over ground that is forest already.
+		const again = areaOp(-700_000, 300_000, 30_000, 'forest');
+		const after = deriveMap(input({ ...world, cover: [...world.cover, again] }), caches).scene
+			.items;
+		expect(after.map((item) => item.key)).toEqual(before.map((item) => item.key));
+		after.forEach((item, index) => {
+			expect(item.heights).toBe(before[index]?.heights);
+		});
+		expect(after.some((item) => item.provenance.includes(again.id))).toBe(true);
+	});
+
+	// Regression: a stroke on any layer ran the whole coast again.
+	it('leaves the coast alone when a stroke paints another layer', () => {
+		const caches = createCaches();
+		deriveMap(input(world), caches);
+		const coast = caches.land;
+		const computed = caches.coast.computed;
+		deriveMap(input({ ...world, cover: [...world.cover, areaOp(0, 0, 50_000, 'forest')] }), caches);
+		expect(caches.land).toBe(coast);
+		expect(caches.coast.computed).toBe(computed);
 	});
 
 	it('draws nothing for classes the style does not know', () => {
 		const unknown = { ...world, cover: [areaOp(-600_000, 0, STROKE_RADIUS_M, 'lava-field')] };
 		const items = deriveMap(input(unknown)).scene.items;
-		expect(items.some((item) => item.id.includes('lava-field'))).toBe(false);
+		expect(items.some((item) => item.canopy)).toBe(false);
 	});
 });

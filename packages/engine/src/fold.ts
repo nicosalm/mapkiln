@@ -12,6 +12,8 @@ export class PrefixFold<Op extends { id: string }, State> {
 	private ids: string[] = [];
 	private frameKey = '';
 	private readonly checkpoints = new Map<number, State>();
+	/** How many ops the latest fold covered: its state is kept until the next fold. */
+	private tip = 0;
 	replayed = 0;
 
 	constructor(
@@ -24,6 +26,7 @@ export class PrefixFold<Op extends { id: string }, State> {
 		if (frameKey !== this.frameKey) {
 			this.checkpoints.clear();
 			this.ids = [];
+			this.tip = 0;
 			this.frameKey = frameKey;
 		}
 		let common = 0;
@@ -42,7 +45,13 @@ export class PrefixFold<Op extends { id: string }, State> {
 			this.replayed += 1;
 			if ((index + 1) % CHECKPOINT_INTERVAL === 0) this.checkpoints.set(index + 1, state);
 		}
+		// Only the latest fold's state is kept besides the regular checkpoints: a state per
+		// stroke would hold a copy of the whole layer for every stroke ever painted.
+		if (this.tip !== ops.length && this.tip % CHECKPOINT_INTERVAL !== 0) {
+			this.checkpoints.delete(this.tip);
+		}
 		this.checkpoints.set(ops.length, state);
+		this.tip = ops.length;
 		this.ids = ops.map((op) => op.id);
 		return state;
 	}
@@ -67,6 +76,7 @@ export class PrefixFold<Op extends { id: string }, State> {
 		this.frameKey = foldFrameKey(frame);
 		this.ids = [...ids];
 		this.checkpoints.set(ids.length, state);
+		this.tip = ids.length;
 	}
 }
 

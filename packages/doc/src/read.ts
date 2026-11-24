@@ -4,8 +4,14 @@ import type { AreaOp, SurfaceOp, WorldLayers } from '@map/engine';
 import type { Ring } from '@map/scene';
 import type * as Y from 'yjs';
 import { decodeRings } from './geometry';
-import { type PaintLayerRole, PaintOpSchema, PaintValueSchemas } from './schema';
-import { layerOps, readMeta } from './world';
+import {
+	type PaintLayerRole,
+	PaintOpSchema,
+	PaintValueSchemas,
+	SettingIdSchema,
+	SettingValueSchema,
+} from './schema';
+import { layerOps, readMeta, settingsMap } from './world';
 
 export interface Quarantined {
 	where: string;
@@ -14,6 +20,8 @@ export interface Quarantined {
 
 export interface WorldRead {
 	layers: WorldLayers;
+	/** What the world has tuned for itself: setting id to value. */
+	settings: Record<string, number>;
 	quarantined: Quarantined[];
 }
 
@@ -32,6 +40,7 @@ function readLayer(
 	quarantined: Quarantined[],
 ): DecodedOp[] {
 	const ops: DecodedOp[] = [];
+	const seen = new Set<string>();
 	layerOps(doc, role).forEach((raw, index) => {
 		const where = `paint/${role}/ops/${index}`;
 		const parsed = PaintOpSchema.safeParse(raw);
@@ -41,6 +50,9 @@ function readLayer(
 			quarantined.push({ where, reason: issues.map((issue) => issue.message).join('; ') });
 			return;
 		}
+		// A stroke is its id: clients that add the same one at once (a migration) add it once.
+		if (seen.has(parsed.data.id)) return;
+		seen.add(parsed.data.id);
 		try {
 			const { rings } = decodeRings(parsed.data.geom, quantum);
 			ops.push({
@@ -61,6 +73,16 @@ function classOf(value: unknown, key: 'relief' | 'cover'): string | null {
 	return value === null ? null : String((value as Record<string, unknown>)[key]);
 }
 
+function readSettings(doc: Y.Doc, quarantined: Quarantined[]): Record<string, number> {
+	const settings: Record<string, number> = {};
+	settingsMap(doc).forEach((raw, id) => {
+		const value = SettingValueSchema.safeParse(raw);
+		if (SettingIdSchema.safeParse(id).success && value.success) settings[id] = value.data;
+		else quarantined.push({ where: `settings/${id}`, reason: 'Expected a finite number' });
+	});
+	return settings;
+}
+
 export function readWorld(doc: Y.Doc): WorldRead {
 	const { quantum } = readMeta(doc).surface;
 	const quarantined: Quarantined[] = [];
@@ -73,5 +95,9 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			...op,
 			value: classOf(op.value, role),
 		}));
-	return { layers: { surface, relief: area('relief'), cover: area('cover') }, quarantined };
+	return {
+		layers: { surface, relief: area('relief'), cover: area('cover') },
+		settings: readSettings(doc, quarantined),
+		quarantined,
+	};
 }

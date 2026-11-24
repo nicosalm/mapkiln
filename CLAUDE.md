@@ -12,14 +12,14 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - **All document writes go through typed commands** (`doc/commands`). Never write Yjs directly from UI or tools.
 - **Every derived item carries provenance** (its source op, feature or entity IDs).
 - **The screen and export draw the same scene list.** A visual change in one backend without the other is a bug.
-- Extend through **registries**, not conditionals. Tools, generators, routing profiles, glyph renderers, water and elevation treatments, and decorations each register under a class or kind ID. Adding one should not touch a central `switch`.
+- Extend through **registries**, not conditionals. Tools, generators, routing profiles, cover and water treatments, and decorations each register under a class or kind ID. Adding one should not touch a central `switch`.
 - No genre in core code. Fantasy, modern and military specifics live in pack data (`packages/packs`).
 - Engine steps are pure functions of their inputs and seed. No hidden state, no `Date.now()`, no `Math.random()`.
 
 **No magic numbers**
 
 - Every tunable value is a named constant (`packages/shared/constants`) or comes from pack or style data. Literal `0`, `1` and `-1` are fine as identities or indexes.
-- Names carry units: `echoSpacingMm`, `corridorPx`, `radiusM`, `durationMs`, `quantumM`.
+- Names carry units: `grainMm`, `corridorPx`, `radiusM`, `durationMs`, `quantumM`.
 - Visual values (colors, spacing, radii, type sizes, motion durations) come from design tokens only.
 
 **Minimal comments**
@@ -30,7 +30,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Performant**
 
 - Budgets (PLAN §2): one-feature edit < 16 ms, regional edit < 100 ms, otherwise progressive. 60 fps while magnifying.
-- Hot paths use typed arrays and avoid per-frame allocation. Heavy work goes in the engine worker. Instanced rendering for glyphs and stipple.
+- Hot paths use typed arrays and avoid per-frame allocation. Heavy work goes in the engine worker. Instanced rendering for anything drawn in numbers.
 - Measure before optimizing. Add a benchmark or performance test when changing a hot path.
 
 **Determinism** (PLAN §1)

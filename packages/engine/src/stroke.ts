@@ -39,7 +39,7 @@ export function spacedSamples(samples: readonly StrokeSample[], diameterM: numbe
 }
 
 /** Outline polygon (meters) of a brush stroke. */
-export function strokeOutline(samples: readonly StrokeSample[], options: BrushOptions): Ring {
+function strokeOutline(samples: readonly StrokeSample[], options: BrushOptions): Ring {
 	const outline = getStroke(
 		spacedSamples(samples, options.diameterM).map((sample) => [
 			sample.x,
@@ -84,9 +84,26 @@ export function isClosedOutline(samples: readonly StrokeSample[], options: Brush
 	);
 }
 
-/** The rings a brush stroke paints: its outline, plus its interior when drawn as a closed outline. */
+/** The ring wound counter-clockwise (positive area), reversed if it was not. */
+function woundPositive(ring: Ring): Ring {
+	if (signedArea(ring) >= 0) return ring;
+	const reversed = new Float64Array(ring.length);
+	for (let i = 0; i < ring.length; i += 2) {
+		reversed[i] = ring[ring.length - 2 - i] ?? 0;
+		reversed[i + 1] = ring[ring.length - 1 - i] ?? 0;
+	}
+	return reversed;
+}
+
+/**
+ * The rings a brush stroke paints: its outline, plus its interior when drawn as a closed
+ * outline. Rings are painted together by winding, so both wind the same way: otherwise a loop
+ * drawn in one direction would cancel itself along the brush's band and leave a gap there.
+ */
 export function strokeShape(samples: readonly StrokeSample[], options: BrushOptions): Ring[] {
 	const spaced = spacedSamples(samples, options.diameterM);
-	const outline = strokeOutline(spaced, options);
-	return isClosedOutline(spaced, options) ? [outline, centerline(spaced)] : [outline];
+	const outline = woundPositive(strokeOutline(spaced, options));
+	return isClosedOutline(spaced, options)
+		? [outline, woundPositive(centerline(spaced))]
+		: [outline];
 }

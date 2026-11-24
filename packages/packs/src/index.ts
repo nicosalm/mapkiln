@@ -1,5 +1,5 @@
 export { fantasyPack } from './content/fantasy';
-export { areaGenerator, type SurfaceGenerator, surfaceGenerator } from './content/surface';
+export { type SurfaceGenerator, surfaceGenerator } from './content/surface';
 export { type TerrainGenerator, terrainGenerator } from './content/terrain';
 export type {
 	AreaClass,
@@ -9,16 +9,21 @@ export type {
 	ReliefClass,
 	WatercourseClass,
 } from './content/types';
+export { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 export {
 	DEFAULT_CONTENT_PACK,
 	DEFAULT_STYLE,
 	resolveContentPack,
 	resolveStyle,
 } from './registry';
-export { type EchoLine, inkStyle, type StylePack, type TerrainStyle } from './styles/ink';
-export type {
-	AreaTreatment,
-	ReedsTreatment,
-	TreatmentKind,
-	TreesTreatment,
-} from './styles/treatments';
+export {
+	SETTING_GROUPS,
+	type SettingGroup,
+	type SettingValues,
+	WORLD_SETTINGS,
+	type WorldConfig,
+	type WorldSetting,
+	worldConfig,
+} from './settings';
+export { inkStyle, type StylePack, type TerrainStyle } from './styles/ink';
+export type { CoverTreatment } from './styles/treatments';

@@ -69,15 +69,30 @@ type Surface = { kind: 'flat'; width: number; height: number; quantum: number };
 Two kinds of size exist, and the model keeps them apart:
 
 - **World sizes** (meters): coastline shape, river courses, a forest's extent, how wide a corridor is.
-- **Paper sizes** (millimeters at the view's design scale): echo-line spacing, glyph size, stipple dot size, line weights, label point sizes. These come from the **style pack**.
+- **Paper sizes** (millimeters at the view's design scale): how far the coast's dark line reaches, the edge under a silhouette, the grain of tree cover, line weights, label point sizes. These come from the **style pack**.
 
 Every map view has a **design scale**, derived from its extent and paper size (`MapView.paper`, §4.9). The editing canvas is **borderless** (PLAN D50): no sheet is drawn while editing, and the world's bounds are enforced invisibly. Zooming in the editor **magnifies** that composition, like looking at a print through a loupe. To get _more detail_, the user creates a **detail map** (a new view at a finer scale) in one click. Consequences:
 
 - Level of detail is predictable: it is a property of the map, not of the zoom level.
 - Noise octaves go down to about 0.2 mm on paper at the design scale. A detail map has a finer design scale, so its coastlines are rougher at the small end.
 - Scatter is **hierarchical** (the peaks at a coarse scale are a subset of those at a finer scale), so a detail map is clearly the same mountains, with more of them.
+- Terrain is sized on paper too (peak spacing, how far a slope runs, how far relief ramps in from a painted edge), because it is drawn lifted by a fixed amount on paper: its slopes then read the same at every map scale. Heights are in meters.
 
-### 2.4 World time (D4)
+### 2.4 Ground and page (PLAN D57)
+
+A style may show the terrain **tilted**: every point is drawn up the page in proportion to its height, and nearer (southern) ground hides what lies behind it. So a position can mean two things:
+
+- its **ground position** (world x, y): where the thing is. Everything stored is a ground position: paint strokes, features, anchors, seeds, manual label positions.
+- its **page position**: where the tilted view draws it. Never stored; computed when the scene is built.
+
+Rules:
+
+- Pointer input is mapped from the page back to the ground before any command (a pointer over a mountain means the mountain, not the plain behind it).
+- Everything natural is drawn in the surface itself, which the backends lift. Lines people add (roads, borders, labels) will be lifted with the ground and cut where nearer ground hides them when they arrive.
+- All of this goes through one module (`@map/scene` `ground.ts`), on the same heights the terrain is drawn from. A style with no tilt makes it the identity (plan view).
+- Known gap: the Measure tool still measures on the page (DEFERRED).
+
+### 2.5 World time (D4)
 
 ```ts
 type WorldTime = number; // world years; fractions allowed
@@ -118,6 +133,7 @@ All geometry is a compact binary blob (`Uint8Array`) inside Yjs:
 ```
 WorldDoc (Y.Doc)
 ├─ meta        Y.Map                    WorldMeta
+├─ settings    Y.Map<SettingId, number> what the world tunes for itself (§4.12)
 ├─ paint       Y.Map<Id, PaintLayer>    every AREA concept: land/water, relief, cover, political
 ├─ features    Y.Map<Id, Feature>       lines, points, zones, free text
 ├─ entities    Y.Map<Id, Entity>        named things and their data
@@ -181,7 +197,7 @@ PaintOp {
 
 type PaintValue =
   | { surface: 'land' | 'water' }                 // role 'surface'
-  | { relief: ClassId }                           // role 'relief': mountains, hills, plateau, dunes... (pack)
+  | { relief: ClassId }                           // role 'relief': elevation intent by class (mountains, hills...; pack)
   | { cover: ClassId }                            // role 'cover': forest, desert, swamp, farmland, urban... (pack)
   | { entityId: Id };                             // role 'political': the polity/region entity
 ```
@@ -208,6 +224,9 @@ Each world has **exactly one** `surface` layer, one `relief` layer and one `cove
 
 - Land brush = paint `{surface:'land'}`. Eraser on land = paint `{surface:'water'}`.
 - Forest brush = paint `{cover:'forest'}`. Eraser = paint `null`.
+- Relief brush = paint `{relief:'mountains'}`. A relief stroke is **elevation intent**, not a hard-edged area: the land rises smoothly inward from the stroke's edge, into peaks sized to the room they have, so a wide stroke makes a range of large peaks and a thin one a ridge of small ones. The layer still folds to a partition by class, which is what naming a mountain range by seed point uses (§4.4).
+- A relief class may let the ground down instead of raising it: the fantasy pack's **lowland** paints `{relief:'lowland'}`, a shallow basin that runs level into any water beside it (PLAN D64).
+- Relief and cover strokes keep exactly the shape they were painted with (PLAN D59). `corridor` and `roughness` shape coasts only; area layers store them like any paint op and ignore them.
 - Border tool: a line plus a chosen side becomes a political paint op.
 
 **Performance (R1):** the client folds the ops and **caches the result** (memoized per op prefix in IndexedDB). A newly appended op is applied to the cached state. A concurrent insert recomputes from the nearest cached prefix. No document compaction is needed until worlds get large (DEFERRED, with trigger).
@@ -251,7 +270,7 @@ StrokeIntent {
 }
 ```
 
-- `watercourse`: directional (source → mouth). Width and flow are derived from upstream length and tributaries.
+- `watercourse`: **not stored today.** Rivers are inferred from the land and the weather (§6 step 3, PLAN D63), so there is nothing to draw. The kind is kept for hand-placed hints the inference would honor: a spring, a course to follow, a stretch to remove (DEFERRED).
 - `route`: the pack class sets the **routing profile**. Rail: gentle grades, wide curves. Trail: steep grades OK. Highway: straight runs, cuts and bridges. Old road: follows valleys and passes.
 - `ridge`: an optional mountain spine. It shapes relief scatter and the heightfield, and is drawn only by styles that want it.
 - `annotation-line`: front lines, phase lines, march routes. Not routed.
@@ -309,6 +328,7 @@ type Locator =
 - If the seed's region disappears, the seed re-resolves to the nearest matching region within a tolerance. If none is found, the entity is listed as **unplaced**, and nothing is silently lost.
 - If two named seeds end up in one merged region, both names stay, each label placed near its seed. A named sea inside a larger ocean works this way.
 - **Entities are created lazily.** Unnamed things need none.
+- **Rivers have no features to point at**, since they are inferred. Naming one needs a seed on its course, re-resolved as a region's seed is (proposed in §10; decide with naming).
 
 ### 4.5 Anchor: snapping stored as a relationship
 
@@ -331,6 +351,8 @@ type Anchor =
 | Bridge                       | Derived (road × watercourse crossing)                           |
 | Border along river or ridge  | Derived (`snapToNatural`, §6 step 6)                            |
 
+The two river rows apply once hand-placed river hints exist (DEFERRED). A town or a border that holds on to an inferred river refers to it by a seed on its course (§10).
+
 ### 4.6 Patch: small tweaks to generated items
 
 ```ts
@@ -344,8 +366,9 @@ Patch {
 ```
 
 - Generated items have **stable IDs**: scatter is cell-hashed and hierarchical, keyed by `(level, cell)` in world space. Never use order-dependent sampling (e.g. Bridson Poisson-disk).
+- **Peaks are scatter points that shape the heightfield** (§6 step 2), so a peak patch (remove, offset, scale) changes the terrain itself, and rivers and routes respond. Peak patches are applied in step 2, not with the other scatter in step 7.
 - A patch whose target no longer exists does nothing and is kept. It reapplies if the target returns, which happens often with undo. Patches are deleted with their feature or layer.
-- **Dragging a river or road bend is not a patch.** It adds a `via`.
+- **Dragging a road bend is not a patch.** It adds a `via`.
 - **Detach** bakes a line feature's current output into `detached` for free editing. **Re-attach** discards it.
 
 ### 4.7 Labels
@@ -423,23 +446,94 @@ type AssetRef = `builtin:${string}` | `asset:${string}`;
 
 ContentPack {                 // WHAT exists
   id; name;                   // 'fantasy', 'modern', 'military'
-  classes: Record<FeatureKind | 'relief' | 'cover', ClassDef[]>;  // ids, display names, routing profiles, generators
+  relief: ReliefClass[];      // id, label, regionNoun, level (0..1 intent); basinM for a class that lets the ground down
+  cover: CoverClass[];        // id, label, regionNoun, maxHeightM (thins out and stops as the land climbs)
+  watercourses: ...;          // what a river is called; and, as they arrive: routes, settlements, routing profiles
   entitySubtypes: ...;
   symbols: ...;               // glyph set ids, or an external standard (milsymbol)
   defaultFieldDefs: ...;
 }
 
+TerrainGenerator {            // how intent becomes ground and sea floor (PLAN D55, D60, D64); distances on paper, heights in meters
+  cellMm;                     // heightfield resolution
+  landRiseM; landRiseMm; lowlandNoiseM; lowlandWavelengthMm;
+  bankM; bankMm;              // the shore's bank: a short, steep step, lit as the coast
+  offshoreMm;                 // how far out the distance from the shore is tracked exactly
+  seaDepthM; seaReachMm; seaVariation; seaWavelengthMm;   // the sea floor
+  coarseCells;                // slow fields (sea floor, relief's room, river nodes) are this much coarser
+  basinFloor;                 // low ground keeps this share of the land's rise from the shore
+  hillM; hillWavelengthMm;    // rolling ground under partial intent
+  peakM; peakSpacingMm;       // the tallest peaks and the spacing of the largest
+  peakSizes; peakSizeStep; peakHeightStep;                // the range of sizes, and how height follows size
+  peakSizeOfRoom; peakSizeAtEdge;                         // each peak is sized by how wide the relief is around it
+  peakSizeVariation; peakSizeWavelengthMm;                // larger here, smaller there
+  foothillWay;                                            // how far into a range its low outer belt reaches
+  edgeRampMm; peakStartOfRamp;                            // how the ground rises from a painted edge
+  outlineWanderMm; outlineWavelengthMm;                   // how a range's edge wanders inward
+  peakReachOfSpacing; peakHollow;                         // how far a peak's slopes run, and how hollow they are
+  peakVariation; massifVariation; massifOfSpacing;
+  peakFacet; peakFacesMost; foldOfSpacing; foldWavelengthOfSpacing;
+}
+
+WatercourseGenerator {        // how rivers come to be (PLAN D63); distances on paper, heights in meters
+  windFromDeg; raininess; rainShadow; evaporation;        // the weather: where rain falls
+  flowOfRain; highlandFlow; sourceFlow;                   // rain becomes flow; a river shows where enough has gathered
+  widthOfRootFlow; widestMm; widthVariation; widthWavelengthMm;
+  spotsTried; jitter; tiltMPerMm; lieM; lieWavelengthMm;  // the nodes flow runs between, and the lie of the land it follows
+  meanderMm; meanderWavelengthMm; meanderBends;           // bends on open ground...
+  meanderConfined; plainM; highlandM;                     // ...fewer where high ground confines a course
+  wiggleMm; seekMm; smoothM; ruggedM;                     // small turns on smooth ground, the valley floor on rugged ground
+  stepMm;                                                 // spacing of the points along a course
+  depthM; bankMm;                                         // the bed and its banks
+  valleyDropM; valleyMm; valleyNarrowest;                 // the valley a course lies in
+  gorgeM; valleyFlowShare;                                // its gorge through high ground; dry valleys above a source
+  clearMm;                                                // how far cover keeps from the banks
+}
+
 StylePack {                   // HOW it looks; every size in paper mm / pt
   id; name;                   // 'ink', 'parchment', 'topographic'
-  palette; lineWeights; fonts; glyphRenderers;
-  water: 'echo-lines' | 'shallow-band' | 'flat';
-  elevation: 'hidden' | 'contours' | 'hillshade' | 'both';
-  labelRules; decorationDefaults;
+  palette;                    // per scheme (light, dark): a color for every role the look names
+  terrain: {                  // the look of the surface (PLAN D56 to D60); tones are a palette role and an opacity
+    liftMmPerKm;              // the tilt; 0 = plan view
+    light;                    // the one light: the bearing it comes from, and how high it stands
+    shading;                  // how strongly slopes catch the light
+    shadow; highlight;        // slopes turned from and to the light
+    tint;                     // a tone that deepens with height
+    edge;                     // the dark edge under a silhouette, and how far it runs
+    canopy;                   // tree cover: a tone, the grain's size on paper, how strongly mounds catch the light
+    flat;                     // low ground (lowland): a tone
+    coverEdgeMm; coverWanderMm; coverWanderWavelengthMm; coverSteepest;
+    water;                    // shallow and deep roles, and the depth at which water shows fully deep
+    coast;                    // the dark line where the bank meets the water: tone, reach, share kept on lit shores
+  };
+  cover: Record<ClassId, CoverTreatment>;  // per cover class: { density }, how closely its trees stand in the surface's grain
+  // as they arrive: line weights, fonts, labelRules, decorationDefaults
 }
 ```
 
 - The engine sees kinds, opaque class IDs and generator parameters. **No genre names in engine code.**
 - Packs are data. Any style renders any content.
+
+### 4.12 World settings (PLAN D61)
+
+```ts
+settings: Y.Map<SettingId, number>   // a root map: 'weather.rain' → 1.2
+
+WorldSetting {                // one entry in the packs' registry (`WORLD_SETTINGS`), not stored
+  id: SettingId;              // stored in documents: never reused for another meaning
+  group: 'relief' | 'weather' | 'rivers' | 'light';
+  label; hint;                // what the panel shows
+  min; max; step; suffix?;
+  read(config): number;       // where the value lives in the world's configuration...
+  write(config, value): config;   // ...and the configuration with it changed
+}
+```
+
+- The packs give every value. A world stores only what it changed: the generators and the style, with the world's values written in, are the **configuration** a world is derived with (`worldConfig`). The engine reads the configuration and never a setting.
+- One command, `setWorldSetting(id, value | null)`. `null` goes back to the packs' value, and so does setting a value equal to it. One undo step each.
+- **Reads are tolerant.** An id this app does not know is kept and ignored, so a world tuned by a newer app still opens. A value outside its range is clamped where it is applied, not rejected. A value that is not a finite number is quarantined.
+- It is a root map, which every client has without creating it, so two clients can never each make their own.
+- Settings so far (17): `relief.peakHeight`, `.peakSize`, `.sharpness`, `.ruggedness`, `.folds`, `.foothills`, `.hillHeight`, `.tilt`; `weather.windFrom`, `.rain`, `.rainShadow`, `.evaporation`; `rivers.threshold`, `.width`, `.meander`, `.valleyDepth`; `light.from`.
 
 ---
 
@@ -544,21 +638,22 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 
 The order is explicit, so nothing depends on itself:
 
-1. **Surface**: fold the surface layer → land/water regions → landmass / sea / lake classification → distance to coast.
-2. **Base heightfield h0**: distance to coast + relief layer + ridges + elevation ops + low-frequency noise.
-3. **Watercourses**: route each one inside its corridor on h0 (through `vias`, to anchors) → flow and width.
-4. **Carved heightfield h1**: h0 with river valleys carved in, so contours always bend upstream where rivers cross them.
+1. **Surface**: fold the surface layer → land/water regions → landmass / sea / lake classification → the natural coastline.
+2. **Base heightfield h0** (PLAN D55, D60): land rises from the coast, with a short bank at the shore → each tile also carries the **signed distance to the shore**, measured from the coastline itself near it → the **sea floor**, a coarse depth field over the whole region, deepening away from land → the relief layer becomes a smooth **elevation intent** (each class a level; a step for each level, ramped inward from the wandered edge of everything painted at least that high, so higher classes rise out of lower ones) → **peaks** from the hierarchical scatter (stable IDs, peak patches applied) as faceted cones, each sized by how wide the relief is around it (a coarse field over the whole region, so every tile agrees), the ground taking the tallest → rolling ground blended into peaks by intent squared → a range's outer belt as foothills (peaks low and round until partway in) → classes that let the ground down sink a shallow basin, level with any water beside it (PLAN D64) → ridge features and elevation ops add to the same recipe. Computed in tiles, each fingerprinted by what it reads.
+3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes.
+4. **Carved heightfield h1**: h0 with every course's valley, banks and gorge carved in, per tile (a tile no course comes near is the same object as before), so contours always bend upstream where rivers cross them. Each tile also lists the **stretches of course near it**: water is drawn from those, since a river is finer than the heightfield's cells.
 5. **Routes**: routing profile on h1, avoiding water → bridges at watercourse crossings.
 6. **Political**: fold the political layers → build the **shared-boundary graph** (each border edge stored once, shared by its two sides) → snap edges within tolerance onto watercourses and ridges (both neighbors move together) → clip children to parents.
-7. **Scatter**: relief glyphs, cover (stipple, trees), marsh, with gaps around watercourses and routes. Hierarchical, stable IDs, patches applied.
+7. **Cover** (PLAN D58): each cover class becomes a field over the ground, per tile: how densely trees stand. A field fades in from the painted edge, thins toward the class's height limit and on steep ground, and keeps clear of watercourses (later of routes too). Classes that share a boundary meet with no gap; only the outer edge of all cover wanders.
 8. **Settlements**: cell blobs or dots by design scale, at their resolved anchors.
-9. **Labels**: local, deterministic placement per view.
-10. **Scene**: everything above becomes a backend-agnostic display list for the view (D27).
+9. **Projection** (PLAN D57, §2.4): the view's style sets the tilt. The surface is lifted where it is drawn; lines people add are lifted with it. Identity when the style has no tilt.
+10. **Labels**: local, deterministic placement per view, on the page (after projection).
+11. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it, with provenance) plus the **sea floor** (one coarse depth field): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The engine worker sends the page only the tiles that changed since the last scene.
 
 **Cross-cutting rules**
 
 - **Provenance** (D26): every derived item records its sources (paint op IDs via Clipper2 Z, feature IDs, entity IDs). This powers hover, selection, patches, the outline panel and "why is this here?" explanations.
-- **Intent beats physics:** watercourses are routed inside their corridor. If terrain blocks the corridor, the router goes through it, and step 4 carves a gorge. Step 4 also enforces strictly downhill flow along every watercourse.
+- **Intent beats physics:** rivers follow the land people shape: paint high ground across one and it finds another way on the next derive. Step 4 carves the ground to every course, a gorge where it must cross high ground, so water never runs uphill.
 - **Tile-local evaluation:** paint folds, scatter and labels run per spatial tile with overlap padding, using only the inputs that touch the tile. Cost follows local density, not world size.
 
 Each step is memoized and invalidated by bounding box (PLAN §2).
@@ -600,6 +695,13 @@ Each step is memoized and invalidated by bounding box (PLAN §2).
 
 **Schema migrations:** `meta.schemaVersion`. The DO migrates when a world loads, before accepting clients. Clients refuse newer documents and prompt a reload. Zod validation keeps unknown fields.
 
+Until the DO exists each client migrates at open, so two tabs may upgrade the same world at once. Every step is therefore safe to run more than once: what it adds is either the same whoever adds it, or told apart by its id.
+
+| Schema | Adds                                             | Safe on several clients because                                                                                                                                      |
+| ------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2      | Relief and cover paint layers                    | Both layers are created under one fixed client id, so every client creates the very same maps                                                                        |
+| 3      | World settings; marsh becomes lowland (PLAN D64) | Settings are a root map, with nothing to create. Each marsh stroke is painted again as lowland under an id made from its own, and a stroke id read twice counts once |
+
 **Engine versions** (kept simple):
 
 - `meta.engineVersion` records the engine generation a world was last rendered with.
@@ -613,13 +715,13 @@ Each step is memoized and invalidated by bounding box (PLAN §2).
 
 ## 9. Interaction principles → model consequences
 
-1. **Instant, then better.** The raw stroke appears the same frame. An augmented preview appears in about 50 ms, then full quality progressively. _Model:_ pure, memoized, incremental engine.
+1. **Instant, then better.** The stroke's own shape appears the same frame. The augmented result arrives once, when the stroke is released (PLAN D52), then full quality progressively. _Model:_ pure, memoized, incremental engine.
 2. **Never surprise.** Output stays within the drawn corridor. _Model:_ `corridor` per op and per stroke.
 3. **Precision follows magnification.** A loose stroke at low magnification gets a wide corridor, and a careful one zoomed in gets a tight one. _Model:_ corridor set at draw time.
 4. **Show snaps before committing.** Targets highlight while drawing, and **Alt** disables snapping. _Model:_ anchors are created only from shown snaps, plus the `snap` flag.
 5. **Snaps are relationships.** _Model:_ anchors (re-resolved), derived bridges, derived border snapping.
-6. **One gesture, one undo.** Undoing a river removes its bridges and label too. _Model:_ derived things aren't stored.
-7. **Adjust without breaking automation.** Drag a bend → `via`. Nudge a tree → `Patch`. Make one stretch of coast precise → per-op `roughness`. Detach is the last resort.
+6. **One gesture, one undo.** Undoing a road removes its bridges and label too. _Model:_ derived things aren't stored.
+7. **Adjust without breaking automation.** Drag a bend → `via`. Nudge a tree or drag a peak → `Patch`. Make one stretch of coast precise → per-op `roughness`. Detach is the last resort.
 8. **Naming is pointing.** Click a thing and type its name. _Model:_ region locators with seeds.
 9. **Maps are compositions at a scale.** Zoom magnifies, and "Detail map of this area" adds detail. _Model:_ `MapView.paper`, design scale, hierarchical scatter.
 10. **Consistent everywhere.** Collaborators see visually identical maps. _Model:_ determinism rules (PLAN §1).
@@ -628,11 +730,14 @@ Each step is memoized and invalidated by bounding box (PLAN §2).
 
 ## 10. Open questions (proposed answers; decide when relevant)
 
-| Question                                                                                            | Proposal                                                                           |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| When the time UI exists: do edits made while viewing year T default to timeless or "from T onward"? | An explicit "editing era" toggle; the default stays timeless.                      |
-| Undo window                                                                                         | Per user, last 100 gestures (Y.UndoManager scoped to the user's origin).           |
-| Maximum world size                                                                                  | 40,000 × 20,000 km continental, 4,000 × 2,000 km regional.                         |
-| Can `quantum` change after creation?                                                                | No. "Re-scale world" would be an explicit migration.                               |
-| Default surface for a new world                                                                     | Water with one generated starter continent, or blank. Decide in onboarding design. |
-| Magnification range per view                                                                        | 0.25× to 8× the design scale. Beyond that, prompt "create a detail map".           |
+| Question                                                                                            | Proposal                                                                                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| When the time UI exists: do edits made while viewing year T default to timeless or "from T onward"? | An explicit "editing era" toggle; the default stays timeless.                                                                                                                                                                                                                                          |
+| Undo window                                                                                         | Per user, last 100 gestures (Y.UndoManager scoped to the user's origin).                                                                                                                                                                                                                               |
+| Maximum world size                                                                                  | 40,000 × 20,000 km continental, 4,000 × 2,000 km regional.                                                                                                                                                                                                                                             |
+| Can `quantum` change after creation?                                                                | No. "Re-scale world" would be an explicit migration.                                                                                                                                                                                                                                                   |
+| Default surface for a new world                                                                     | Water with one generated starter continent, or blank. Decide in onboarding design.                                                                                                                                                                                                                     |
+| Magnification range per view                                                                        | 1× to 16× the design scale (as built). Beyond that, prompt "create a detail map".                                                                                                                                                                                                                      |
+| Rivers must be the same in every map of a world, though each map has its own scale                  | Rivers are inferred on a grid sized by the map's scale (PLAN D63), so a detail map would infer its own. Proposal: infer once, at the world's top-level map scale, and give those courses to every view; a detail map draws them finer and carves its own ground to them. Decide with detail maps (M6). |
+| How a name, a town or a border holds on to an inferred river                                        | A seed point on the course, as regions have: re-resolved on every derive to the nearest course within a tolerance that carries enough water, and listed as unplaced when there is none. A name runs from its seed downstream to the next larger river. Decide with naming (M2).                        |
+| A thin relief stroke used to raise nothing                                                          | Settled (PLAN D55, D59): peaks come in three sizes, so a thin stroke makes a ridge of small peaks and nothing extra is stored. Taller on demand still comes from peak patches and the elevation brush (M7).                                                                                            |

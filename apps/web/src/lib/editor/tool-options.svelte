@@ -18,12 +18,15 @@
 
 {#if layer}
 	<div class="bg-surface-raised absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border p-1 shadow-md">
+		<!-- One option is always chosen: pressing the chosen one again leaves it chosen. -->
 		<ToggleGroup.Root
 			type="single"
-			value={selected}
-			onValueChange={(value) => {
-				if (value !== '') editor.chooseAreaOption(layer, Number(value));
-			}}
+			bind:value={
+				() => selected,
+				(value) => {
+					if (value !== '') editor.chooseAreaOption(layer, Number(value));
+				}
+			}
 			aria-label={`${tool.label} to paint`}
 		>
 			{#each options as option, index (option.label)}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import DownloadIcon from '@lucide/svelte/icons/download';
+	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount } from 'svelte';
@@ -18,6 +19,7 @@
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
+	import WorldSettings from '#lib/editor/world-settings.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
 	import { exportWorld, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
@@ -41,11 +43,16 @@
 		);
 	}
 
-	function run(action: (editor: Editor) => void) {
+	/**
+	 * A shortcut's handler. It always keeps the key from the browser, so a shortcut held down or
+	 * pressed quickly never falls through to the browser's own (page zoom, for one). The action
+	 * itself runs again on a held key only when `repeats` says it should.
+	 */
+	function run(action: (editor: Editor) => void, { repeats = false } = {}) {
 		return (event: KeyboardEvent) => {
 			if (isTyping(event.target) || current.status !== 'ready') return;
 			event.preventDefault();
-			action(current.editor);
+			if (!event.repeat || repeats) action(current.editor);
 		};
 	}
 
@@ -82,22 +89,28 @@
 				}),
 			]),
 		);
-		const unbind = tinykeys(window, {
-			...toolKeys,
-			...optionKeys,
-			[SHORTCUTS.undo]: run((editor) => editor.undo()),
-			[SHORTCUTS.redo]: run((editor) => editor.redo()),
-			[SHORTCUTS.zoomIn]: run((editor) => editor.zoomIn()),
-			[SHORTCUTS.zoomOut]: run((editor) => editor.zoomOut()),
-			[SHORTCUTS.fit]: run((editor) => editor.fitWorld()),
-			[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1)),
-			[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1)),
-			[SHORTCUTS.grid]: run((editor) => editor.cycleGrid()),
-			Escape: run((editor) => {
-				canvas?.cancelStroke();
-				editor.clearMeasurement();
-			}),
-		});
+		const held = { repeats: true };
+		const unbind = tinykeys(
+			window,
+			{
+				...toolKeys,
+				...optionKeys,
+				[SHORTCUTS.undo]: run((editor) => editor.undo(), held),
+				[SHORTCUTS.redo]: run((editor) => editor.redo(), held),
+				[SHORTCUTS.zoomIn]: run((editor) => editor.zoomIn(), held),
+				[SHORTCUTS.zoomOut]: run((editor) => editor.zoomOut(), held),
+				[SHORTCUTS.fit]: run((editor) => editor.fitWorld()),
+				[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1), held),
+				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),
+				[SHORTCUTS.grid]: run((editor) => editor.toggleGrid()),
+				Escape: run((editor) => {
+					canvas?.cancelStroke();
+					editor.clearMeasurement();
+				}),
+			},
+			// The library skips held keys by default; `run` decides what a held key does.
+			{ ignore: (event) => event.isComposing },
+		);
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === SPACE && !isTyping(event.target)) {
 				event.preventDefault();
@@ -146,9 +159,20 @@
 		{/if}
 		<div class="ml-auto flex items-center gap-1">
 			{#if current.status === 'ready'}
+				{@const editor = current.editor}
+				<Button
+					variant="ghost"
+					size="sm"
+					aria-pressed={editor.settingsOpen}
+					class={editor.settingsOpen ? 'bg-surface-hover' : undefined}
+					onclick={() => (editor.settingsOpen = !editor.settingsOpen)}
+				>
+					<SlidersHorizontalIcon />
+					World settings
+				</Button>
 				<Button variant="ghost" size="sm" onclick={exportCurrent}>
 					<DownloadIcon />
-					Export
+					Export backup
 				</Button>
 			{/if}
 			<ThemeMenu />
@@ -162,6 +186,7 @@
 			<ToolOptions editor={current.editor} />
 			<ScaleBar editor={current.editor} />
 			<ZoomControls editor={current.editor} />
+			<WorldSettings editor={current.editor} />
 		{:else if current.status === 'missing'}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
 				<p class="font-medium">This world isn't in this browser.</p>
