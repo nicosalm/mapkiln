@@ -5,5 +5,5 @@
 		"types": ["$app/types", "./worker-configuration.d.ts"],
 		"checkJs": false
 	},
-	"include": ["src", "vite.config.ts", "playwright.config.ts"]
+	"include": ["src", "vite.config.ts", "build-id.ts", "playwright.config.ts"]
 }

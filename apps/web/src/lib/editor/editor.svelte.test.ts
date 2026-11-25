@@ -1,8 +1,19 @@
-import { createSession, paintStroke, setWorldStyle } from '@map/doc';
+import {
+	createSession,
+	moveSeed,
+	nameThing,
+	paintStroke,
+	readWorld,
+	removeEntity,
+	renameEntity,
+	setWorldSetting,
+	setWorldStyle,
+} from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
 import { COLOR_STYLE, DEFAULT_STYLE, WORLD_SETTINGS, worldConfig } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { immediateEngine, testWorld } from '../testing/test-world';
+import type { OpenWorld } from '../worlds/worlds';
 import {
 	BRUSH_DEFAULT_PX,
 	BRUSH_MAX_PX,
@@ -13,6 +24,7 @@ import {
 	MIN_MAGNIFICATION,
 	ZOOM_STEP,
 } from './config';
+import { deriveInput, mapState } from './derive-input';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import { toolById } from './tools';
@@ -109,6 +121,104 @@ describe('Editor', () => {
 		expect(editor.waitingSince).toBe(since);
 		await settle();
 		expect(editor.waitingSince).toBeUndefined();
+	});
+
+	describe('a map prepared ahead', () => {
+		const ISLE = 'ent_isle';
+		const ISLE_SEED = { x: 0, y: 0 };
+
+		/** A world with a named land on it, and its map as the worlds page would have had it derived. */
+		function preparedWorld() {
+			const world = testWorld();
+			paintStroke(world.session, {
+				id: 'op_before',
+				target: LAND,
+				shape: [square(0)],
+				corridorM: CORRIDOR_M,
+				roughness: 1,
+				now: 0,
+			});
+			nameThing(world.session, { id: ISLE, type: 'landmass', seed: ISLE_SEED, name: 'Isle' });
+			const input = deriveInput(mapState(world.meta, readWorld(world.doc)));
+			return { world, prepared: { input, derived: deriveMap(input) } };
+		}
+
+		it('is shown at once, and the engine is asked for nothing until the world changes', async () => {
+			const { world, prepared } = preparedWorld();
+			const { engine, requests, settle } = controlledEngine();
+			const editor = new Editor(world, engine, prepared);
+			expect(requests).toHaveLength(0);
+			expect(editor.scene).toBe(prepared.derived.scene);
+			expect(editor.sceneRevision).toBe(editor.revision);
+			expect(editor.waitingSince).toBeUndefined();
+			// The ground under the pointer is the prepared map's: a stroke can start on its land.
+			expect(editor.canPaintAt({ x: 0, y: 0 })).toBe(true);
+			editor.paint(LAND, [square(SQUARE_HALF_M * 3)], CORRIDOR_M);
+			expect(requests).toHaveLength(1);
+			expect(requests[0]?.input.layers.surface).toHaveLength(2);
+			expect(editor.waitingSince).toBeDefined();
+			await settle();
+			expect(editor.sceneRevision).toBe(editor.revision);
+		});
+
+		it('is passed over when the world has changed since: the map is derived as ever', async () => {
+			const { world, prepared } = preparedWorld();
+			paintStroke(world.session, {
+				id: 'op_since',
+				target: LAND,
+				shape: [square(SQUARE_HALF_M * 3)],
+				corridorM: CORRIDOR_M,
+				roughness: 1,
+				now: 0,
+			});
+			const { engine, requests, settle } = controlledEngine();
+			const editor = new Editor(world, engine, prepared);
+			expect(editor.scene).toBeUndefined();
+			expect(requests).toHaveLength(1);
+			expect(editor.waitingSince).toBeDefined();
+			await settle();
+			expect(editor.scene).not.toBe(prepared.derived.scene);
+			expect(editor.sceneRevision).toBe(editor.revision);
+		});
+
+		it.each<[string, (world: OpenWorld) => void]>([
+			['been given another style', (world) => setWorldStyle(world.session, COLOR_STYLE.id)],
+			[
+				'been set otherwise',
+				(world) => setWorldSetting(world.session, { id: 'weather.rain', value: 0 }),
+			],
+			[
+				'had a name pointed elsewhere',
+				(world) => moveSeed(world.session, { id: ISLE, seed: { x: SQUARE_HALF_M / 2, y: 0 } }),
+			],
+			['lost a name', (world) => removeEntity(world.session, ISLE)],
+		])('is passed over when the world has %s since', (_, change) => {
+			const { world, prepared } = preparedWorld();
+			change(world);
+			const { engine, requests } = controlledEngine();
+			const editor = new Editor(world, engine, prepared);
+			expect(editor.scene).toBeUndefined();
+			expect(requests).toHaveLength(1);
+			expect(JSON.stringify(requests[0]?.input)).not.toBe(JSON.stringify(prepared.input));
+		});
+
+		it('shows at once where its names stand, and what they say now', () => {
+			const { world, prepared } = preparedWorld();
+			renameEntity(world.session, { id: ISLE, name: 'Farhold' });
+			const { engine, requests } = controlledEngine();
+			const editor = new Editor(world, engine, prepared);
+			// What a name says is nothing to the engine: the prepared map is still the world's map.
+			expect(requests).toHaveLength(0);
+			expect(editor.places.get(ISLE)?.thing).toEqual({ type: 'landmass' });
+			expect(editor.entities.find(({ id }) => id === ISLE)?.name).toBe('Farhold');
+		});
+
+		it('asks for the map the engine was asked for ahead: the same request, key for key', () => {
+			const { world, prepared } = preparedWorld();
+			const { engine, requests } = controlledEngine();
+			new Editor(world, engine);
+			expect(JSON.stringify(requests[0]?.input)).toBe(JSON.stringify(prepared.input));
+		});
 	});
 
 	it('picks up strokes another author adds, but undoes only its own', () => {

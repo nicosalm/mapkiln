@@ -1,0 +1,61 @@
+// What the engine is asked to derive a world's map from. The editor asks, and so does the
+// worlds page ahead of it, for a world about to be opened: both ask through here, so that a
+// map prepared ahead is the very map the editor would have asked for.
+import type { WorldMeta, WorldRead } from '@map/doc';
+import type { DeriveInput, WorldFrame } from '@map/engine';
+import { type ContentPack, resolveContentPack, resolveStyle, type StylePack } from '@map/packs';
+import type { Bounds } from '@map/scene';
+import { METERS_PER_MM } from './config';
+
+/** The world's edges, in meters, around its origin. */
+export function worldBounds({ surface }: WorldMeta): Bounds {
+	const { width, height, quantum } = surface;
+	return {
+		minX: (-width / 2) * quantum,
+		minY: (-height / 2) * quantum,
+		maxX: (width / 2) * quantum,
+		maxY: (height / 2) * quantum,
+	};
+}
+
+export function worldFrame({ surface, seed }: WorldMeta): WorldFrame {
+	return { quantumM: surface.quantum, seed };
+}
+
+/** A world as it stands, for deriving: what its document holds, with its packs resolved. */
+export interface MapState {
+	layers: WorldRead['layers'];
+	entities: WorldRead['entities'];
+	settings: WorldRead['settings'];
+	style: StylePack;
+	content: ContentPack;
+	frame: WorldFrame;
+	bounds: Bounds;
+}
+
+/** A world's state as its document reads now. */
+export function mapState(meta: WorldMeta, read: WorldRead): MapState {
+	return {
+		layers: read.layers,
+		entities: read.entities,
+		settings: read.settings,
+		style: resolveStyle(read.style),
+		content: resolveContentPack(meta.packs),
+		frame: worldFrame(meta),
+		bounds: worldBounds(meta),
+	};
+}
+
+/** What the engine derives the map of a world in that state from. */
+export function deriveInput(state: MapState): DeriveInput {
+	return {
+		layers: state.layers,
+		// The engine looks a name's seed up; what the name says is nothing to it.
+		entities: state.entities.map(({ id, type, x, y }) => ({ id, type, x, y })),
+		frame: state.frame,
+		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
+		style: state.style,
+		content: state.content,
+		settings: state.settings,
+	};
+}

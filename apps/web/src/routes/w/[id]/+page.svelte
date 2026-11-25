@@ -24,7 +24,8 @@
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
-	import { exportWorld, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
+	import { exportWorld, type OpenWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -85,10 +86,11 @@
 	}
 
 	onMount(() => {
-		openWorld(data.worldId)
-			.then((opened) => {
-				world = opened;
-				current = { status: 'ready', editor: new Editor(opened, workerEngine()) };
+		worldPrefetcher()
+			.open(data.worldId)
+			.then(({ world: open, prepared }) => {
+				world = open;
+				current = { status: 'ready', editor: new Editor(open, workerEngine(), prepared) };
 			})
 			.catch((error: unknown) => {
 				if (error instanceof WorldNotFoundError) current = { status: 'missing' };

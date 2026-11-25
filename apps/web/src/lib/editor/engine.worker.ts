@@ -1,16 +1,13 @@
 // The engine runs here, off the main thread.
+
+import { BUILD_ID } from 'virtual:build-id';
 import type { DeriveInput, Pointing } from '@map/engine';
 import { expose } from 'comlink';
 import { drawPreview, PREVIEW, PREVIEW_CHANNEL, previewKey } from '../worlds/preview';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
 import { EngineSessions, type Pictures } from './engine-sessions';
 import { type DerivedDelta, SceneSender } from './scene-delta';
-import {
-	indexedDbFoldStore,
-	indexedDbPreviewStore,
-	indexedDbSceneStore,
-	noStore,
-} from './snapshot-store';
+import { indexedDbFoldStore, indexedDbPreviewStore, indexedDbSceneStore } from './snapshot-store';
 
 /** A picture's pixels as an image a card can show. */
 function imageOf(pixels: Uint8Array): Promise<Blob> {
@@ -45,12 +42,10 @@ const pictures: Pictures = {
 const sessions = new EngineSessions(
 	{
 		fold: indexedDbFoldStore,
-		// In development the engine's code changes under one build id, and a scene stored by
-		// the old code would be shown as if the new code had derived it: there every open derives.
-		scene: import.meta.env.DEV ? noStore : indexedDbSceneStore,
+		scene: indexedDbSceneStore,
 	},
 	SNAPSHOT_SAVE_DELAY_MS,
-	__BUILD_ID__,
+	BUILD_ID,
 	pictures,
 );
 /** What each page holds of each world's scene, so only what changed is sent. */

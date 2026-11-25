@@ -13,6 +13,9 @@
 		world,
 		now,
 		preview,
+		onrest,
+		onleave,
+		onpress,
 		onrename,
 		onexport,
 		ondelete,
@@ -21,6 +24,13 @@
 		now: number;
 		/** The address of the world's picture, in the color scheme the page is shown in. */
 		preview?: string;
+		/**
+		 * The pointer or the keyboard has come to the card, has left it, or has pressed it: what
+		 * says that the world is about to be opened, before the click that opens it.
+		 */
+		onrest?: () => void;
+		onleave?: () => void;
+		onpress?: () => void;
 		onrename: () => void;
 		onexport: () => void;
 		ondelete: () => void;
@@ -33,6 +43,11 @@
 	<a
 		href="/w/{world.id}"
 		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
+		onpointerenter={onrest}
+		onfocus={onrest}
+		onpointerleave={onleave}
+		onblur={onleave}
+		onpointerdown={onpress}
 	>
 		<!-- The world's map, as last drawn; a world not opened here yet has none to show. -->
 		<div class="bg-surface-sunken aspect-2/1 overflow-hidden rounded-t-lg border-b" data-slot="world-preview">

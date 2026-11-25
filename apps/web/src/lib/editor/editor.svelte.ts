@@ -10,7 +10,17 @@ import {
 	setWorldSetting,
 	setWorldStyle,
 } from '@map/doc';
-import type { AreaLayerId, Found, NamedType, Placement, Pointing, WorldLayers } from '@map/engine';
+import {
+	type AreaLayerId,
+	type Derived,
+	type DeriveInput,
+	type Found,
+	inputDigest,
+	type NamedType,
+	type Placement,
+	type Pointing,
+	type WorldLayers,
+} from '@map/engine';
 import {
 	COLOR_STYLE,
 	type ContentPack,
@@ -42,12 +52,12 @@ import {
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
-	METERS_PER_MM,
 	OUTLINE_STEP_PX,
 	POINT_REACH_PX,
 	REVEAL_MARGIN_PX,
 	ZOOM_STEP,
 } from './config';
+import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
@@ -111,14 +121,13 @@ function toStep({ step, min, max }: WorldSetting, value: number): number {
 	return Number(Math.min(max, Math.max(min, Math.round(value / step) * step)).toFixed(decimals));
 }
 
-function worldBounds(world: OpenWorld): Bounds {
-	const { width, height, quantum } = world.meta.surface;
-	return {
-		minX: (-width / 2) * quantum,
-		minY: (-height / 2) * quantum,
-		maxX: (width / 2) * quantum,
-		maxY: (height / 2) * quantum,
-	};
+/**
+ * A world's map as derived ahead of the editor (by the worlds page, for a world about to be
+ * opened), with what it was derived from.
+ */
+export interface PreparedMap {
+	input: DeriveInput;
+	derived: Derived;
 }
 
 export class Editor {
@@ -213,11 +222,15 @@ export class Editor {
 	};
 	readonly #onUndoStack = () => this.syncUndoState();
 
-	constructor(world: OpenWorld, engine: Engine) {
+	/**
+	 * `prepared` is the world's map derived ahead of time: if it is of the world as it stands,
+	 * the editor shows it at once and asks the engine for nothing until the world changes.
+	 */
+	constructor(world: OpenWorld, engine: Engine, prepared?: PreparedMap) {
 		this.world = world;
 		this.#engine = engine;
-		this.bounds = worldBounds(world);
-		this.frame = { quantumM: world.meta.surface.quantum, seed: world.meta.seed };
+		this.bounds = worldBounds(world.meta);
+		this.frame = worldFrame(world.meta);
 		this.content = resolveContentPack(world.meta.packs);
 		this.areaClass = {
 			relief: this.content.relief[0]?.id ?? null,
@@ -227,7 +240,7 @@ export class Editor {
 		world.doc.on('update', this.#onDocUpdate);
 		world.session.undo.on('stack-item-added', this.#onUndoStack);
 		world.session.undo.on('stack-item-popped', this.#onUndoStack);
-		this.refresh();
+		this.refresh(prepared);
 	}
 
 	destroy(): void {
@@ -739,7 +752,30 @@ export class Editor {
 		this.canRedo = this.world.session.undo.canRedo();
 	}
 
-	private refresh(): void {
+	/** What the engine derives the map of the world as it stands from. */
+	private input(): DeriveInput {
+		return deriveInput({
+			layers: this.layers,
+			entities: this.entities,
+			settings: this.settings,
+			style: this.style,
+			content: this.content,
+			frame: this.frame,
+			bounds: this.bounds,
+		});
+	}
+
+	/** Shows a derived map: the scene, the ground under the pointer, and where names stand. */
+	private show({ scene, places }: Derived, style: StylePack, revision: number): void {
+		this.scene = scene;
+		this.sceneStyle = style;
+		this.#ground = groundSource(scene.items, scene.sea);
+		this.places = new Map(places.map((place) => [place.id, place]));
+		this.sceneRevision = revision;
+		this.pointAgain();
+	}
+
+	private refresh(prepared?: PreparedMap): void {
 		const { layers, entities, style, settings, quarantined } = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
@@ -757,6 +793,11 @@ export class Editor {
 		this.settings = settings;
 		this.syncUndoState();
 		this.revision += 1;
+		// A map prepared of this very state is the map: there is nothing to wait for.
+		if (prepared && inputDigest(prepared.input) === inputDigest(this.input())) {
+			this.show(prepared.derived, this.style, this.revision);
+			return;
+		}
 		this.waitingSince ??= performance.now();
 		this.requestDerive();
 	}
@@ -777,21 +818,8 @@ export class Editor {
 				this.#deriveWanted = false;
 				const revision = this.revision;
 				const style = this.style;
-				const { scene, places } = await this.#engine.derive(this.world.summary.id, {
-					layers: this.layers,
-					entities: this.entities.map(({ id, type, x, y }) => ({ id, type, x, y })),
-					frame: this.frame,
-					view: { extent: this.bounds, metersPerMm: METERS_PER_MM },
-					style,
-					content: this.content,
-					settings: this.settings,
-				});
-				this.scene = scene;
-				this.sceneStyle = style;
-				this.#ground = groundSource(scene.items, scene.sea);
-				this.places = new Map(places.map((place) => [place.id, place]));
-				this.sceneRevision = revision;
-				this.pointAgain();
+				const derived = await this.#engine.derive(this.world.summary.id, this.input());
+				this.show(derived, style, revision);
 			}
 		} finally {
 			this.#deriving = false;

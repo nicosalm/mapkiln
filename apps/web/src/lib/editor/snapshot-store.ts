@@ -45,13 +45,6 @@ function indexedDbStore(database: string, what: string): SnapshotStore {
 	};
 }
 
-/** A store that keeps nothing: every world is worked out anew. */
-export const noStore: SnapshotStore = {
-	load: async () => undefined,
-	save: async () => {},
-	remove: async () => {},
-};
-
 export const indexedDbFoldStore = indexedDbStore('mapkiln:fold', 'fold');
 export const indexedDbSceneStore = indexedDbStore('mapkiln:scene', 'scene');
 export const indexedDbPreviewStore = indexedDbStore('mapkiln:preview', 'picture');

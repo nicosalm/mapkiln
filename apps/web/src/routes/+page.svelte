@@ -11,13 +11,14 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { notify } from '#lib/notify.js';
+	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
 	import { requestPersistentStorage } from '#lib/worlds/storage.js';
 	import WorldCard from '#lib/worlds/world-card.svelte';
 	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
 	import { createWorld, deleteWorld, exportWorld, importWorld, renameWorld } from '#lib/worlds/worlds.js';
-	import { goto } from '$app/navigation';
+	import { goto, preloadCode } from '$app/navigation';
 
 	const STORAGE_NOTICE_KEY = 'mapkiln:storage-notice-shown';
 
@@ -29,12 +30,25 @@
 	let fileInput = $state<HTMLInputElement>();
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
+	/** Opens ahead of the click the world a card says is about to be opened. */
+	const prefetcher = worldPrefetcher();
 	const scheme = $derived(mode.current ?? 'light');
 
 	async function refresh() {
 		worlds = await listWorlds();
 		now = Date.now();
 		await previews.load(worlds.map((world) => world.id));
+	}
+
+	/**
+	 * Before any card is meant: the editor's code is fetched, and the world edited last, the
+	 * likeliest to be opened, is made ready.
+	 */
+	function prepareAhead() {
+		const [latest] = worlds ?? [];
+		if (!latest) return;
+		void preloadCode('/w/[id]');
+		prefetcher.whenIdle(latest.id);
 	}
 
 	/** Explains once that guest worlds live only in this browser. */
@@ -101,6 +115,8 @@
 	async function confirmDelete() {
 		if (!deleting) return;
 		const name = deleting.name;
+		// A world made ready for opening is let go of first: its document must be closed to be deleted.
+		await prefetcher.drop(deleting.id);
 		await deleteWorld(deleting.id);
 		deleting = undefined;
 		await refresh();
@@ -118,8 +134,11 @@
 	}
 
 	onMount(() => {
-		void refresh();
-		return () => previews.destroy();
+		void refresh().then(prepareAhead);
+		return () => {
+			previews.destroy();
+			prefetcher.stopWaiting();
+		};
 	});
 </script>
 
@@ -181,6 +200,9 @@
 									{world}
 									{now}
 									preview={previews.shown.get(world.id)?.[scheme]}
+								onrest={() => prefetcher.rest(world.id)}
+								onleave={() => prefetcher.leave(world.id)}
+								onpress={() => void prefetcher.prepare(world.id)}
 									onrename={() => startRename(world)}
 									onexport={() => exportFromList(world)}
 									ondelete={() => (deleting = world)}

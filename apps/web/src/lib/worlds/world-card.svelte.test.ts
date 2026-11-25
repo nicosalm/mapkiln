@@ -2,7 +2,7 @@
 import '../../routes/layout.css';
 import axe from 'axe-core';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import WorldCard from './world-card.svelte';
 import type { WorldSummary } from './world-list';
@@ -19,14 +19,14 @@ const WORLD: WorldSummary = {
 const PICTURE =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-async function shown(preview?: string) {
+async function shown(preview?: string, signals: Record<string, () => void> = {}) {
 	// A card stands in a list on the worlds page.
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
 		target.remove();
 	});
 	const handlers = { onrename: () => {}, onexport: () => {}, ondelete: () => {} };
-	const props = { world: WORLD, now: NOW, preview, ...handlers };
+	const props = { world: WORLD, now: NOW, preview, ...handlers, ...signals };
 	return render(WorldCard, { target, props });
 }
 
@@ -59,6 +59,58 @@ describe('world card', () => {
 		const other = PICTURE.replace('YPhf', 'YPhg');
 		await screen.rerender({ preview: other });
 		await expect.poll(() => picture()?.getAttribute('src')).toBe(other);
+	});
+
+	describe('saying that its world is about to be opened', () => {
+		/** A card that records what it says, and whose link goes nowhere when clicked. */
+		async function listened() {
+			const said: string[] = [];
+			await shown(PICTURE, {
+				onrest: () => said.push('rest'),
+				onleave: () => said.push('leave'),
+				onpress: () => said.push('press'),
+			});
+			link()
+				.element()
+				.addEventListener('click', (event) => event.preventDefault());
+			// The pointer stays wherever an earlier test left it, which may be over this card.
+			await link().unhover();
+			said.length = 0;
+			return said;
+		}
+		const menu = () => page.getByRole('button', { name: 'Options for Aldmark' });
+
+		it('says when the pointer comes to it, presses it and leaves it', async () => {
+			const said = await listened();
+			await link().hover();
+			expect(said).toEqual(['rest']);
+			// A press also brings the focus to the link, which says it is come to once more: the
+			// prefetcher takes a world meant again while preparing as the same preparing.
+			await link().click();
+			expect(said).toEqual(['rest', 'press', 'rest']);
+			await link().unhover();
+			expect(said).toEqual(['rest', 'press', 'rest', 'leave']);
+		});
+
+		it('says when the keyboard comes to it and goes on past it', async () => {
+			const said = await listened();
+			await userEvent.tab();
+			await expect.element(link()).toHaveFocus();
+			expect(said).toEqual(['rest']);
+			await userEvent.tab();
+			await expect.element(menu()).toHaveFocus();
+			expect(said).toEqual(['rest', 'leave']);
+		});
+
+		it('says nothing of the menu beside it: opening that does not mean opening the world', async () => {
+			const said = await listened();
+			await link().hover();
+			await menu().hover();
+			expect(said).toEqual(['rest', 'leave']);
+			await menu().click();
+			await expect.element(page.getByRole('menu')).toBeVisible();
+			expect(said).toEqual(['rest', 'leave']);
+		});
 	});
 
 	it('has no accessibility violations with a picture', async () => {

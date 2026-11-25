@@ -4,13 +4,11 @@ import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 import { TEST_TIMEOUT_MS } from '../../vitest.shared';
-
-/** The commit in CI; a local build is told apart by when it was made. */
-const buildId = process.env.GITHUB_SHA ?? `local-${Date.now()}`;
+import { buildId } from './build-id';
 
 export default defineConfig({
-	define: { __BUILD_ID__: JSON.stringify(buildId) },
 	plugins: [
+		buildId(),
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {
