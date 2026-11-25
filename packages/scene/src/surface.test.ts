@@ -13,7 +13,16 @@ import {
 	type TileRivers,
 } from './ground';
 import type { ColorRole, TerrainLook } from './index';
-import { ICE, moundAt, moundKept, type Rgb, surfaceRaster, surfaceTonesAt } from './surface';
+import {
+	GRAIN,
+	ICE,
+	moundAt,
+	moundEmergent,
+	moundKept,
+	type Rgb,
+	surfaceRaster,
+	surfaceTonesAt,
+} from './surface';
 
 const CELL_M = 2_000;
 const TILE_M = CELL_M * SURFACE_TILE_CELLS;
@@ -1128,6 +1137,74 @@ describe('what the climate does to trees, low ground, snow and water', () => {
 			const canopyOf = (warmth: number) =>
 				surfaceTonesAt(forestIn(warmth), look, CENTER, CENTER, PIXEL_M).canopy;
 			expect(canopyOf(COLD_AT)).toBe(canopyOf(mild));
+		});
+	});
+
+	describe('trees in the heat', () => {
+		const MILD = (COOL_AT + WARM_AT) / 2;
+		const STEPS = 5;
+		const POINTS_ACROSS = 40;
+		/** Mounds low enough that light and shade grow with their slope all the way up it. */
+		const gentle: TerrainLook = { ...look, canopy: { ...look.canopy, relief: 0.1 } };
+		const onTop = (inside: number) => inside > 0.6;
+		const atRim = (inside: number) => inside > 0 && inside < 0.15;
+		const anywhere = (inside: number) => inside > 0;
+		const forestIn = (warmth: number) =>
+			groundSource([tile(() => 0, FAR_INLAND, { canopy: 1 })], undefined, climate(warmth, 1));
+		/**
+		 * How strongly a stretch of forest is lit and shaded, on average, at the points of its
+		 * mounds that `where` picks: on the trees that stand above the rest, or on the others.
+		 */
+		const shading = (warmth: number, where: (inside: number) => boolean, emergent = false) => {
+			const source = forestIn(warmth);
+			let lit = 0;
+			let points = 0;
+			for (let k = 0; k < POINTS_ACROSS * POINTS_ACROSS; k++) {
+				const x = CENTER + (k % POINTS_ACROSS) * GRAIN_M * 0.31;
+				const y = CENTER + Math.floor(k / POINTS_ACROSS) * GRAIN_M * 0.29;
+				const mound = moundAt(x / GRAIN_M, y / GRAIN_M);
+				if (!where(mound.inside) || moundEmergent(mound) !== emergent) continue;
+				const tones = surfaceTonesAt(source, gentle, x, y, PIXEL_M);
+				lit += tones.shadow + tones.highlight;
+				points += 1;
+			}
+			expect(points).toBeGreaterThan(20);
+			return lit / points;
+		};
+
+		it('are broad crowns: level across their tops, where a mild climate’s round trees already fall away', () => {
+			expect(shading(HOT_AT, onTop)).toBeLessThan(shading(MILD, onTop) * 0.5);
+		});
+
+		it('fall steeply at their rims, where round trees level out', () => {
+			expect(shading(HOT_AT, atRim)).toBeGreaterThan(shading(MILD, atRim) * 2);
+		});
+
+		it('turn from round crowns to broad ones as it grows hotter, never back', () => {
+			let last = Number.POSITIVE_INFINITY;
+			for (let step = 0; step <= STEPS; step++) {
+				const top = shading(WARM_AT + ((HOT_AT - WARM_AT) * step) / STEPS, onTop);
+				expect(top).toBeLessThanOrEqual(last);
+				last = top;
+			}
+		});
+
+		it('let a share of the trees stand above the rest: round crowns, taller than a mild climate’s', () => {
+			expect(shading(HOT_AT, anywhere, true)).toBeGreaterThan(shading(MILD, anywhere, true) * 1.5);
+			const CELLS = 60;
+			let standing = 0;
+			for (let k = 0; k < CELLS * CELLS; k++) {
+				if (moundEmergent(moundAt((k % CELLS) + 0.5, Math.floor(k / CELLS) + 0.5))) standing += 1;
+			}
+			const share = standing / (CELLS * CELLS);
+			expect(share).toBeGreaterThan(GRAIN.emergentShare - 0.03);
+			expect(share).toBeLessThan(GRAIN.emergentShare + 0.03);
+		});
+
+		it('stand as densely as any: a hot climate takes no tree away', () => {
+			const canopyOf = (warmth: number) =>
+				surfaceTonesAt(forestIn(warmth), look, CENTER, CENTER, PIXEL_M).canopy;
+			expect(canopyOf(HOT_AT)).toBe(canopyOf(MILD));
 		});
 	});
 });

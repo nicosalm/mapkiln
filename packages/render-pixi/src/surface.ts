@@ -478,12 +478,18 @@ void main() {
 			vec2 there = (at * uMoundCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
 			if (unit(best, ${GRAIN.saltKeep}u) < texture(uGround, there).b) {
 				// A crown is a pillow, level at its top and rim; in a cold climate a tree is a
-				// spire, a cone as steep at its tip as at its rim.
+				// spire, a cone as steep at its tip as at its rim; in a hot one a broad crown,
+				// level across its top and steep at its rim, and the trees that stand above the
+				// rest tall round crowns among them.
 				float pillow = ${float(GRAIN.pillow)} * inside * (1.0 - inside);
 				float crown = 2.0 * pillow / (radius * radius);
 				float fromTip = max(${float(GRAIN.spireTip)}, sqrt(1.0 - inside));
 				float spire = ${float(GRAIN.spire)} / (radius * radius * fromTip);
-				float slope = -uCanopyRelief * detail * mix(crown, spire, cold);
+				float fromTop = 1.0 - inside;
+				float broad = unit(best, ${GRAIN.saltEmergent}u) < ${float(GRAIN.emergentShare)}
+					? crown * ${float(GRAIN.emergentHeight)}
+					: ${float(GRAIN.broadRim)} * fromTop * fromTop / (radius * radius);
+				float slope = -uCanopyRelief * detail * (mix(crown, spire, cold) + (broad - crown) * hot);
 				east += slope * (grain.x - at.x);
 				south += slope * (grain.y - at.y);
 				cover = smooth01(inside / ${float(GRAIN.rim)});

@@ -102,6 +102,13 @@ const climates: ClimateField = {
 	key: 'test climates',
 };
 
+/** The same rain where it is hot all over, at every height. */
+const tropics: ClimateField = {
+	...rain,
+	warmth: new Float32Array(RAIN_CELLS * RAIN_CELLS).fill(1),
+	key: 'test tropics',
+};
+
 const hex: Record<string, string> = {
 	paper: '#fdfcfa',
 	'land-wet': '#4f9a5c',
@@ -614,6 +621,24 @@ describe('the surface shader', () => {
 		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
 		const actual = await drawn(snowy, 'covered', climates);
 		const expected = reference(snowy, 'covered', climates);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('draws a hot climate’s broad crowns, and the trees standing above them, as the reference does', async () => {
+		const plain = look(0);
+		// A hot climate in a mild one's colors, so that only the shape of its trees tells it.
+		const terrain: TerrainLook = {
+			...plain,
+			ground: { ...plain.ground, hot: { dry: 'paper', wet: plain.wet.color } },
+			canopy: { ...plain.canopy, hot: plain.canopy.color },
+			flat: { ...plain.flat, hot: plain.flat.color },
+		};
+		const expected = reference(terrain, 'covered', tropics);
+		// The trees there are really another shape: the same forest in a mild climate looks otherwise.
+		expect(compare(expected, reference(terrain, 'covered', rain), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		const actual = await drawn(terrain, 'covered', tropics);
 		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
 	});
 

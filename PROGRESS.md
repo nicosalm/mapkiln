@@ -9,18 +9,18 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Milestones
 
-| Milestone                           | Status                    | Notes                                                                                                 |
-| ----------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                                  |
-| Scaffold                            | Done                      | See below                                                                                             |
-| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                 |
-| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                    |
-| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass" and "Color" below. Left: naming by pointing and the outline panel |
-| M3: Civilization & politics         | Not started               |                                                                                                       |
-| M4: Labels & overrides              | Not started               |                                                                                                       |
-| M5: Accounts, cloud & collaboration | Not started               |                                                                                                       |
-| M6: Maps, export & polish → R1      | Not started               |                                                                                                       |
-| M7: Depth (R1.1)                    | Not started               |                                                                                                       |
+| Milestone                           | Status                    | Notes                                                                                                                        |
+| ----------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                                                         |
+| Scaffold                            | Done                      | See below                                                                                                                    |
+| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                                        |
+| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                                           |
+| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass" and "Color" below. Left: the Places stage, with naming by pointing and the outline panel |
+| M3: Civilization & politics         | Not started               |                                                                                                                              |
+| M4: Labels & overrides              | Not started               |                                                                                                                              |
+| M5: Accounts, cloud & collaboration | Not started               |                                                                                                                              |
+| M6: Maps, export & polish → R1      | Not started               |                                                                                                                              |
+| M7: Depth (R1.1)                    | Not started               |                                                                                                                              |
 
 ## Scaffold (done 2026-11-23)
 
@@ -280,11 +280,12 @@ Snow, tundra and real deserts (PLAN D66). A map is a window onto a planet:
 - **A ground for every climate** in Atlas: tundra and moor in the cold, desert sand and a saturated green in the heat, the ground there was between. Ink keeps one paper and shows only the snow.
 - **Rain by latitude and by the way to the sea.** Wet at the equator and around 60 degrees, dry around 30 and toward the poles; and rain that falls on land is partly lost, so country far downwind of the sea is drier. Deserts now form where they belong, and rivers follow the rain, so they change with the latitude. A default map is wetter to the north and drier to the south and east than it was.
 - **Forest and low ground follow warmth as well as rain**, and in the cold a tree is a spire: a sharp cone in a dark blue-green, where a mild climate's tree is a round crown. Climate never thins what was painted: a tree line was built and dropped the same day (the owner's call: a brush must paint what it shows).
+- **In the heat a tree is a broad crown**: level across its top and steep at its rim, so a hot forest reads as a closed canopy of pads, with about one tree in six standing above the rest as a tall round crown. The owner's pick of three shapes tried in renders (the same crowns without the taller trees, and a palm of fronds, which turned to noise wherever a frond was finer than a pixel). The shape eases in with the warmth, as the spire does with the cold; a mild climate's trees and a cold one's are bit for bit what they were.
 - **Sea ice** on cold water, the sea's, a lake's and a river's: a sheet with a broken margin of floes and open leads, thick here and thin there, edged as a coast is with a faint rim and a dark line. A switch in the Climate group turns it off; the settings panel gained switches for it.
 - **Snow sheds from steep rock**, and the climate is known over the whole world, not only near land, so the ice's margin runs true far out to sea.
 - **Cost:** nothing measurable. Warmth is worked out once and kept; a frame reads 7.3, 8.5 and 5.8 ms at 100%, 200% and 400%, as before.
 
-**Tests:** 539 unit, property and component tests (warmth and rain by latitude, ice and its margin, spires, the switch, the climate field kept and fresh, drying inland, the ground by its climate and snow in the reference, both styles' climates in both schemes), 26 GPU tests (the shader against the reference under every climate at once, with snow under trees and over low ground, and ice on tiles and on the open sea), goldens identical in three browsers (rain, wetness and warmth in them changed, deliberately), 11 end-to-end tests.
+**Tests:** 544 unit, property and component tests (warmth and rain by latitude, ice and its margin, spires, broad crowns and the trees above them, the switch, the climate field kept and fresh, drying inland, the ground by its climate and snow in the reference, both styles' climates in both schemes), 27 GPU tests (the shader against the reference under every climate at once, with snow under trees and over low ground, a hot climate's trees, and ice on tiles and on the open sea), goldens identical in three browsers (rain, wetness and warmth in them changed, deliberately), 11 end-to-end tests.
 
 **Deferred** (DEFERRED, each with its hook): dunes and glaciers, trees drawn by their kind, a climate brush, seasons.
 
@@ -294,7 +295,7 @@ Shortcuts were only in tooltips. Every control worked by a single key now shows 
 
 ## Next up: the rest of M2
 
-Naming by pointing with the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
+The Places stage (PLAN D67): a switch between Terrain and Places, a Select tool that names what it points at, name tags until labels (M4) and the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
 
 ## Known notes
 

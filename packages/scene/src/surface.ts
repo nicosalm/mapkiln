@@ -42,6 +42,17 @@ export const GRAIN = {
 	 */
 	spire: 2.6,
 	spireTip: 0.12,
+	/**
+	 * In a hot climate a tree is a broad crown: level across its top and falling away only
+	 * toward its rim, where its flank is this steep. It stands as tall as a mild climate's...
+	 */
+	broadRim: 6,
+	/**
+	 * ...but for this share of the trees there, which stand above the rest: round crowns, this
+	 * many times as tall as a mild climate's.
+	 */
+	emergentShare: 0.18,
+	emergentHeight: 2.2,
 	/** A mound's tone reaches full strength this share of the way in from its rim. */
 	rim: 0.6,
 	/** Between mounds the ground keeps this share of the canopy's tone, so gaps stay part of it. */
@@ -55,6 +66,7 @@ export const GRAIN = {
 	saltY: 0x5bd1e995,
 	saltSize: 0x3c6ef372,
 	saltKeep: 0x2545f491,
+	saltEmergent: 0x68bc21eb,
 	hashX: 0x9e3779b1,
 	hashY: 0x85ebca77,
 	mixA: 0x7feb352d,
@@ -136,6 +148,11 @@ export function moundAt(gx: number, gy: number): Mound & { inside: number } {
 /** Whether a mound stands, given how densely trees grow where it would: sparse cover keeps few. */
 export function moundKept(mound: Mound, density: number): boolean {
 	return unit(mound.i, mound.j, GRAIN.saltKeep) < density;
+}
+
+/** Whether a mound is one of the trees that stand above the rest in a hot climate. */
+export function moundEmergent(mound: Mound): boolean {
+	return unit(mound.i, mound.j, GRAIN.saltEmergent) < GRAIN.emergentShare;
 }
 
 /** How strongly each tone applies at a point of the surface, 0 to 1. */
@@ -477,6 +494,7 @@ export function surfaceTonesAt(
 	const { ground, snow } = look;
 	const warmth = source.warmthAt(x, y, source.heightAt(x, y));
 	const cold = 1 - smooth((warmth - ground.coldAt) / (ground.coolAt - ground.coldAt));
+	const hot = smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt));
 	const density = source.canopyAt(x, y);
 	let canopy = 0;
 	if (density > 0) {
@@ -489,11 +507,17 @@ export function surfaceTonesAt(
 		if (mound.inside > 0 && moundKept(mound, source.canopyAt(mound.x * grainM, mound.y * grainM))) {
 			// A pillow, level at its top and at its rim, so neighbors meet without a crease: a
 			// crown. In a cold climate a spire instead: a cone, as steep at its tip as at its rim.
+			// In a hot one a broad crown, level across its top and steep only at its rim, with
+			// the trees that stand above the rest as tall round crowns among them.
 			const pillow = GRAIN.pillow * mound.inside * (1 - mound.inside);
 			const crown = (2 * pillow) / (mound.radius * mound.radius);
 			const fromTip = Math.max(GRAIN.spireTip, Math.sqrt(1 - mound.inside));
 			const spire = GRAIN.spire / (mound.radius * mound.radius * fromTip);
-			const slope = -relief * detail * (crown + (spire - crown) * cold);
+			const fromTop = 1 - mound.inside;
+			const broad = moundEmergent(mound)
+				? crown * GRAIN.emergentHeight
+				: (GRAIN.broadRim * fromTop * fromTop) / (mound.radius * mound.radius);
+			const slope = -relief * detail * (crown + (spire - crown) * cold + (broad - crown) * hot);
 			east += slope * (gx - mound.x);
 			south += slope * (gy - mound.y);
 			cover = smooth(mound.inside / GRAIN.rim);
@@ -528,7 +552,7 @@ export function surfaceTonesAt(
 		highlight: clamp01((lit - light.z) / (1 - light.z)),
 		wetness,
 		cold,
-		hot: smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt)),
+		hot,
 		snow:
 			smooth((snow.below - warmth) / snow.band) *
 			(1 - snow.shed * smooth((2 * steep) / snow.steepest - 1)),
