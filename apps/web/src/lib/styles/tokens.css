@@ -35,6 +35,8 @@
 	--font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 	--duration-fast: 120ms;
 	--duration-base: 200ms;
+	/* One pass of something that runs for as long as a wait lasts. */
+	--duration-loop: 1400ms;
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
 	--surface: var(--neutral-0);

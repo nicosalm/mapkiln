@@ -91,6 +91,26 @@ describe('Editor', () => {
 		expect(requests).toHaveLength(2);
 	});
 
+	it('knows since when the map has been behind the world, until it has caught up', async () => {
+		const { engine, settle } = controlledEngine();
+		const before = performance.now();
+		const editor = new Editor(testWorld(), engine);
+		// A world just opened waits for its first map.
+		expect(editor.waitingSince).toBeGreaterThanOrEqual(before);
+		await settle();
+		expect(editor.waitingSince).toBeUndefined();
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		const since = editor.waitingSince;
+		expect(since).toBeGreaterThanOrEqual(before);
+		// A second change while the first is on its way is the same wait, counted from the first.
+		editor.paint(LAND, [square(SQUARE_HALF_M * 3)], CORRIDOR_M);
+		expect(editor.waitingSince).toBe(since);
+		await settle();
+		expect(editor.waitingSince).toBe(since);
+		await settle();
+		expect(editor.waitingSince).toBeUndefined();
+	});
+
 	it('picks up strokes another author adds, but undoes only its own', () => {
 		const world = testWorld();
 		const editor = new Editor(world, immediateEngine);

@@ -145,6 +145,29 @@ function wetArea(list: readonly Watercourse[], where: (x: number, y: number) => 
 	return total;
 }
 
+/** Every course ends in water, or exactly on another course. */
+function expectToReachWater(list: readonly Watercourse[], on: ReturnType<typeof groundReader>) {
+	const everyPoint = list.flatMap((course) => pointsOf(course).map((point) => ({ course, point })));
+	for (const course of list) {
+		const [x = 0, y = 0] = endOf(course);
+		if (on.inlandAt(x, y) <= 0) continue;
+		const joined = everyPoint.some(
+			({ course: other, point: [ox = 0, oy = 0] }) =>
+				other !== course && Math.abs(ox - x) < 1 && Math.abs(oy - y) < 1,
+		);
+		expect(joined).toBe(true);
+	}
+}
+
+/** No course's water rises on its way down. */
+function expectNeverToRise(list: readonly Watercourse[]) {
+	for (const { levels } of list) {
+		for (let i = 1; i < levels.length; i++) {
+			expect(levels[i] ?? 0).toBeLessThanOrEqual(levels[i - 1] ?? 0);
+		}
+	}
+}
+
 describe('watercourses', () => {
 	it('finds courses on an island, with a width, a level, a bed and a valley at every point', () => {
 		expect(courses.length).toBeGreaterThan(20);
@@ -160,26 +183,11 @@ describe('watercourses', () => {
 	});
 
 	it('runs every course to the water, or into another course exactly', () => {
-		const everyPoint = courses.flatMap((course) =>
-			pointsOf(course).map((point) => ({ course, point })),
-		);
-		for (const course of courses) {
-			const [x = 0, y = 0] = endOf(course);
-			if (read.inlandAt(x, y) <= 0) continue;
-			const joined = everyPoint.some(
-				({ course: other, point: [ox = 0, oy = 0] }) =>
-					other !== course && Math.abs(ox - x) < 1 && Math.abs(oy - y) < 1,
-			);
-			expect(joined).toBe(true);
-		}
+		expectToReachWater(courses, read);
 	});
 
 	it('never lets the water rise on its way down', () => {
-		for (const { levels } of courses) {
-			for (let i = 1; i < levels.length; i++) {
-				expect(levels[i] ?? 0).toBeLessThanOrEqual(levels[i - 1] ?? 0);
-			}
-		}
+		expectNeverToRise(courses);
 	});
 
 	it('starts a course dry or as a thread, and never dries it up once it flows', () => {
@@ -374,6 +382,60 @@ describe('watercourses', () => {
 			new HeightCache(),
 		);
 		expect(watercourses(inputFor({}, sea), new WatercourseCache())).toEqual({ courses: [] });
+	});
+});
+
+describe('mountains painted across a river', () => {
+	/** How wide a range is painted across the river, and how near its middle counts as through it. */
+	const ACROSS_M = 90_000;
+	const THROUGH_SHARE = 0.5;
+	const BESIDE_SHARE = 2;
+	const islandWith = (mountains: Paths64): Heights =>
+		heightfield(
+			{
+				land: [ringToPath(circle(0, 0, ISLAND_RADIUS_M), FRAME.quantumM, 0)],
+				relief: fantasyPack.relief.map((cls: ReliefClass) => ({
+					cls,
+					outline: cls.id === 'mountains' ? mountains : [],
+				})),
+				generator: terrainGenerator,
+				frame: FRAME,
+				metersPerMm: METERS_PER_MM,
+			},
+			new HeightCache(),
+		);
+	const plain = islandWith([]);
+	const before = watercourses(inputFor({}, plain), new WatercourseCache()).courses;
+	/** The island's widest river, and a point halfway down its water. */
+	const river = before.reduce((widest, course) =>
+		Math.max(...course.halves) > Math.max(...widest.halves) ? course : widest,
+	);
+	const source = river.halves.findIndex((half) => half > 0);
+	const midway = Math.floor((source + river.halves.length) / 2);
+	const [x = 0, y = 0] = pointsOf(river)[midway] ?? [];
+	const raised = islandWith([ringToPath(circle(x, y, ACROSS_M), FRAME.quantumM, 0)]);
+	const after = watercourses(inputFor({}, raised), new WatercourseCache()).courses;
+	const from = (px: number, py: number) => Math.hypot(px - x, py - y);
+	const through = (px: number, py: number) => from(px, py) < ACROSS_M * THROUGH_SHARE;
+	const beside = (px: number, py: number) =>
+		from(px, py) >= ACROSS_M && from(px, py) < ACROSS_M * BESIDE_SHARE;
+
+	it('takes the river round them: no water through the new range, and more beside it', () => {
+		// Water ran there, a river's width of it, on ground now raised into peaks.
+		expect((river.halves[midway] ?? 0) * 2).toBeGreaterThan(WIDEST_M * 0.3);
+		expect(wetArea(before, through)).toBeGreaterThan(0);
+		expect(groundReader(raised).heightAt(x, y)).toBeGreaterThan(PLAIN_BELOW_M);
+		expect(wetArea(after, through)).toBeLessThan(wetArea(before, through) * 0.1);
+		expect(wetArea(after, beside)).toBeGreaterThan(wetArea(before, beside) * 1.2);
+	});
+
+	it('still runs every course to the water, never uphill, and loses no river over it', () => {
+		expectToReachWater(after, groundReader(raised));
+		expectNeverToRise(after);
+		// The land carries about as much water as before: the river was moved, not ended.
+		const everywhere = () => true;
+		expect(wetArea(after, everywhere)).toBeGreaterThan(wetArea(before, everywhere) * 0.85);
+		expect(wetLength(after, everywhere)).toBeGreaterThan(wetLength(before, everywhere) * 0.85);
 	});
 });
 

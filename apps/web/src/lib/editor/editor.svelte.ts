@@ -196,6 +196,11 @@ export class Editor {
 	#ground: HeightSource | undefined;
 	#deriving = false;
 	#deriveWanted = false;
+	/**
+	 * When the map fell behind the world, by the page's clock; nothing while the map shows the
+	 * world as it stands. What a wait is counted from.
+	 */
+	waitingSince = $state<number>();
 	/** Increments on every change to `layers`. */
 	revision = $state(0);
 	/** Revision that `scene` reflects. */
@@ -752,6 +757,7 @@ export class Editor {
 		this.settings = settings;
 		this.syncUndoState();
 		this.revision += 1;
+		this.waitingSince ??= performance.now();
 		this.requestDerive();
 	}
 
@@ -789,6 +795,8 @@ export class Editor {
 			}
 		} finally {
 			this.#deriving = false;
+			// Caught up, or given up on: either way nothing more is on its way.
+			this.waitingSince = undefined;
 		}
 	}
 }

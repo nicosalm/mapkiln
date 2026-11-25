@@ -4,23 +4,23 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture, climate, and the Places stage with names are in; the close-out is next
-**Last updated:** 2026-11-24 (places and names: see below)
+**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture, climate, and the Places stage with names are in; the usability checkpoint is what is left
+**Last updated:** 2026-11-24 (places and names, and waiting: see below)
 
 ## Milestones
 
-| Milestone                           | Status                    | Notes                                                                                          |
-| ----------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
-| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                           |
-| Scaffold                            | Done                      | See below                                                                                      |
-| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                          |
-| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                             |
-| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass", "Color" and "Places and names" below. Left: the close-out |
-| M3: Civilization & politics         | Not started               |                                                                                                |
-| M4: Labels & overrides              | Not started               |                                                                                                |
-| M5: Accounts, cloud & collaboration | Not started               |                                                                                                |
-| M6: Maps, export & polish → R1      | Not started               |                                                                                                |
-| M7: Depth (R1.1)                    | Not started               |                                                                                                |
+| Milestone                           | Status                    | Notes                                                                                                     |
+| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                                      |
+| Scaffold                            | Done                      | See below                                                                                                 |
+| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                     |
+| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                        |
+| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass", "Color" and "Places and names" below. Left: the usability checkpoint |
+| M3: Civilization & politics         | Not started               |                                                                                                           |
+| M4: Labels & overrides              | Not started               |                                                                                                           |
+| M5: Accounts, cloud & collaboration | Not started               |                                                                                                           |
+| M6: Maps, export & polish → R1      | Not started               |                                                                                                           |
+| M7: Depth (R1.1)                    | Not started               |                                                                                                           |
 
 ## Scaffold (done 2026-11-23)
 
@@ -318,9 +318,18 @@ Before long rings kept their edges in a grid, the heavy world's 600 names cost a
 
 **Not done, on purpose** (DEFERRED): a handle for how far a sea's name reaches (with labels, M4), towns and borders that hold on to a river (M3), measuring by keyboard.
 
-## Next up: closing M2
+## Waiting (2026-11-24)
 
-What is left of M2 is its close-out: a test that holds its first exit criterion (mountains painted across a river re-route it; the other two are held, the third by this pass), a status while the map catches up on a setting, and the usability checkpoint, with M0's. Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
+A loading bar with a counter (PLAN D69). While a world opens, and whenever a change leaves the map behind (a stroke, a setting, an undo), a thin bar runs across the top of the canvas and a readout says what is waited for and how long it has taken, to the hundredth of a second; when the map has caught up it says how long that took ("Map updated in 0.42 s") for two and a half seconds. A wait under 150 ms shows nothing. The time runs from the change to the frame that draws its result, and several changes in a row count as one wait. The bar is one component (`loading-bar.svelte`) over a new progress primitive; the editor says since when its map is behind (`waitingSince`).
+
+**Tests:** 641 unit, property and component tests (12 new: the counter's format; the bar coming up, running, ending and making way, with axe checks; the editor's wait from a change until the map has caught up; a river taken round mountains painted across it), 27 GPU tests, 14 end-to-end tests (1 new: how long the map took, read in the built app).
+
+## Next up (the owner's call, 2026-11-24)
+
+1. **World previews on the worlds page**: a picture of each world's map on its card (DEFERRED has the hooks: the derived scene, and `surfaceRaster`, which draws one without WebGL).
+2. **A performance pass**: the edit and frame budgets of PLAN §2 are still missed (a stroke takes 125 to 170 ms on a typical world against 100 ms; a frame 7 to 9 ms at low magnification against 4). The next steps are in DEFERRED, each with what was measured.
+
+All three of M2's exit criteria are held by tests: mountains painted across a river take it round them, with no water through the new range and more beside it (added with the waiting pass); rivers appear on new land and the weather steers them; a forest's name outlives its merging with another. What is left of M2 itself is the usability checkpoint, with M0's.
 
 ## Known notes
 

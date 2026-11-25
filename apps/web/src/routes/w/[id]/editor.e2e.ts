@@ -566,3 +566,23 @@ test('points a name at another forest by dragging its tag there, as one undo ste
 	await page.keyboard.press('ControlOrMeta+z');
 	await expect.poll(middle).toBeCloseTo(cx + WEST_PX, -1);
 });
+
+test('says how long the map took to catch up with a change, to the hundredth of a second', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	const readout = page.locator('[data-slot="loading-readout"]');
+	// Whatever opening the world had to say has been said.
+	await expect(readout).toHaveCount(0);
+	// Seen whole, a stroke paints a land hundreds of kilometers across, raised from nothing:
+	// a wait long enough to follow on any machine.
+	await page.keyboard.press('ControlOrMeta+0');
+	await drawLoop(page);
+	await expectMapCurrent(canvas);
+	await expect(readout).toHaveText(/^Map updated in\s+\d+\.\d{2} s$/);
+	await expect(page.getByRole('progressbar')).toHaveCount(0);
+	// The time makes way again, and took no click from the map under it.
+	await expect(readout).toHaveCount(0);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+});

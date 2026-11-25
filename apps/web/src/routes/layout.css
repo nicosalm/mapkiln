@@ -49,10 +49,22 @@
 	--text-2xs: var(--font-size-2xs);
 	--text-2xs--line-height: 1;
 
+	/* A bar with no amount to show: a part of it runs along its length. */
+	--animate-progress: progress-run var(--duration-loop) var(--ease-standard) infinite;
+
 	--font-sans: var(--font-family-ui);
 	--font-mono: var(--font-family-mono);
 	--default-transition-duration: var(--duration-base);
 	--default-transition-timing-function: var(--ease-standard);
+}
+
+@keyframes progress-run {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(300%);
+	}
 }
 
 @layer base {

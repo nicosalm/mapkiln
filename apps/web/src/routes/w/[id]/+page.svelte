@@ -5,6 +5,7 @@
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount } from 'svelte';
 	import { tinykeys } from 'tinykeys';
+	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -36,6 +37,21 @@
 	let world: OpenWorld | undefined;
 
 	const SPACE = ' ';
+	/** When the page began to open its world, by the page's clock. */
+	const openingSince = performance.now();
+	const OPENING = { label: 'Opening the world', done: 'World opened' };
+	const UPDATING = { label: 'Updating the map', done: 'Map updated' };
+
+	/**
+	 * What the page waits for, and since when: its world, until the first map of it is drawn;
+	 * after that the map, whenever a change leaves it behind.
+	 */
+	const wait = $derived.by(() => {
+		if (current.status === 'loading') return { ...OPENING, since: openingSince };
+		if (current.status !== 'ready') return { ...OPENING, since: undefined };
+		const { scene, waitingSince } = current.editor;
+		return scene ? { ...UPDATING, since: waitingSince } : { ...OPENING, since: openingSince };
+	});
 
 	function isTyping(target: EventTarget | null): boolean {
 		return (
@@ -214,5 +230,11 @@
 				<Button href="/">Go to your worlds</Button>
 			</div>
 		{/if}
+		<LoadingBar
+			since={wait.since}
+			label={wait.label}
+			done={wait.done}
+			quiet={current.status === 'missing' || current.status === 'error'}
+		/>
 	</main>
 </div>
