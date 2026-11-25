@@ -273,6 +273,31 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 			expect(made.announced).toEqual([WORLD]);
 		});
 
+		it('is waited for by whoever keeps the engine running for it, and by no one else', async () => {
+			const { pictures, made } = pictureMaker();
+			const sessions = new EngineSessions(memoryStores(), SAVE_DELAY_MS, BUILD, pictures);
+			let release = () => {};
+			made.held = new Promise((resolve) => {
+				release = resolve;
+			});
+			// With nothing drawn the engine is idle at once.
+			await sessions.idle();
+			await sessions.derive(WORLD, input(1));
+			// Closing a world does not wait for its picture; the engine is idle only once it is stored.
+			await sessions.close(WORLD);
+			let idle = false;
+			void sessions.idle().then(() => {
+				idle = true;
+			});
+			await settled();
+			expect(idle).toBe(false);
+			expect(made.store.saves).toBe(0);
+			release();
+			await settled();
+			expect(idle).toBe(true);
+			expect(made.store.data.get(WORLD)).toMatchObject({ key: 'strokes:1' });
+		});
+
 		it('is drawn of a world shown from its stored scene, when that world has none', async () => {
 			const stores = memoryStores();
 			const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);

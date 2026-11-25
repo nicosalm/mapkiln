@@ -33,6 +33,8 @@
 	--font-family-ui:
 		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	/* As good as none, and still long enough for an animation to say that it has ended. */
+	--duration-instant: 0.01ms;
 	--duration-fast: 120ms;
 	--duration-base: 200ms;
 	/* One pass of something that runs for as long as a wait lasts. */

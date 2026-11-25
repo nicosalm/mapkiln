@@ -1,6 +1,6 @@
-// Each stage has a side panel of its own (PLAN D67): the world's settings while the land is
-// shaped, the outline of what is named while it is named. One button in the header opens the
-// panel of the stage in use.
+// Each stage has a side panel (PLAN D67): the world's settings while the land is shaped, the
+// outline of what is named while it is named and while the map is only viewed. One button in
+// the header opens the panel of the stage in use.
 import ListTreeIcon from '@lucide/svelte/icons/list-tree';
 import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 import type { Component } from 'svelte';
@@ -17,23 +17,28 @@ export interface StagePanel {
 	setOpen(editor: Editor, open: boolean): void;
 }
 
+const WORLD_SETTINGS_PANEL: StagePanel = {
+	label: 'World settings',
+	icon: SlidersHorizontalIcon,
+	component: WorldSettings,
+	isOpen: (editor) => editor.settingsOpen,
+	setOpen: (editor, open) => {
+		editor.settingsOpen = open;
+	},
+};
+
+const OUTLINE_PANEL: StagePanel = {
+	label: 'Outline',
+	icon: ListTreeIcon,
+	component: OutlinePanel,
+	isOpen: (editor) => editor.outlineOpen,
+	setOpen: (editor, open) => {
+		editor.outlineOpen = open;
+	},
+};
+
 export const STAGE_PANELS: Record<StageId, StagePanel> = {
-	terrain: {
-		label: 'World settings',
-		icon: SlidersHorizontalIcon,
-		component: WorldSettings,
-		isOpen: (editor) => editor.settingsOpen,
-		setOpen: (editor, open) => {
-			editor.settingsOpen = open;
-		},
-	},
-	places: {
-		label: 'Outline',
-		icon: ListTreeIcon,
-		component: OutlinePanel,
-		isOpen: (editor) => editor.outlineOpen,
-		setOpen: (editor, open) => {
-			editor.outlineOpen = open;
-		},
-	},
+	terrain: WORLD_SETTINGS_PANEL,
+	places: OUTLINE_PANEL,
+	view: OUTLINE_PANEL,
 };

@@ -181,6 +181,33 @@ describe('cover', () => {
 		expect(new Map(onRange)).toEqual(new Map(fresh));
 	});
 
+	// Every class was drawn as a mask over the whole region, and every tile read of it, on every
+	// derive that changed the ground, whether or not any cover had been painted.
+	it('draws a class’s mask once for as long as its outline stands, and gives what a fresh run gives', () => {
+		const cache = new CoverCache();
+		const woods = forest(disc(0, 0, FOREST_RADIUS_M), { maxHeightM: 4_000 });
+		const scrub = forest(disc(FOREST_RADIUS_M * 3, 0, FOREST_RADIUS_M), { amount: 0.5 });
+		coverTiles(plains, [woods, scrub], options, cache);
+		expect(cache.masksDrawn).toBe(2);
+		// The ground changes under them: neither mask is drawn again.
+		const range = heightsOf(disc(0, 0, FOREST_RADIUS_M));
+		const onRange = coverTiles(range, [woods, scrub], options, cache);
+		expect(cache.masksDrawn).toBe(2);
+		expect(new Map(onRange)).toEqual(
+			new Map(coverTiles(range, [woods, scrub], options, new CoverCache())),
+		);
+		// One class is painted on within the region the masks lie on: only its mask is drawn again.
+		const more = { ...scrub, outline: [...scrub.outline, ...disc(FOREST_RADIUS_M * 2, 0, 20_000)] };
+		const grown = coverTiles(range, [woods, more], options, cache);
+		expect(cache.masksDrawn).toBe(3);
+		expect(new Map(grown)).toEqual(
+			new Map(coverTiles(range, [woods, more], options, new CoverCache())),
+		);
+		// And back: what each tile reads of the masks is worked out anew, not taken from the last run.
+		const back = coverTiles(range, [woods, scrub], options, cache);
+		expect(new Map(back)).toEqual(new Map(onRange));
+	});
+
 	it('is nothing at all when nothing is painted', () => {
 		expect(coverTiles(plains, [forest([])], options, new CoverCache()).size).toBe(0);
 	});

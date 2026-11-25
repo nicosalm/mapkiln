@@ -4,23 +4,23 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture, climate, and the Places stage with names are in; the usability checkpoint is what is left
-**Last updated:** 2026-11-24 (places and names, waiting, and world previews: see below)
+**Milestone:** M2 (terrain) is built: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, color, texture, climate, the Places stage with names, the View stage, worlds opened ahead of their click, and two performance passes. Its usability checkpoint, with M0's, is what is left of it. M3 is next, opening with named regions
+**Last updated:** 2026-11-25 (opening ahead, edits, the View stage and the sliders: see below)
 
 ## Milestones
 
-| Milestone                           | Status                    | Notes                                                                                                     |
-| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                                      |
-| Scaffold                            | Done                      | See below                                                                                                 |
-| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                     |
-| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                        |
-| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass", "Color" and "Places and names" below. Left: the usability checkpoint |
-| M3: Civilization & politics         | Not started               |                                                                                                           |
-| M4: Labels & overrides              | Not started               |                                                                                                           |
-| M5: Accounts, cloud & collaboration | Not started               |                                                                                                           |
-| M6: Maps, export & polish → R1      | Not started               |                                                                                                           |
-| M7: Depth (R1.1)                    | Not started               |                                                                                                           |
+| Milestone                           | Status                    | Notes                                                                                   |
+| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                    |
+| Scaffold                            | Done                      | See below                                                                               |
+| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                   |
+| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                      |
+| M2: Terrain                         | Done (checkpoint pending) | See "M2 so far" through "M2 close-out" below. Left: the usability checkpoint, with M0's |
+| M3: Civilization & politics         | Not started               |                                                                                         |
+| M4: Labels & overrides              | Not started               |                                                                                         |
+| M5: Accounts, cloud & collaboration | Not started               |                                                                                         |
+| M6: Maps, export & polish → R1      | Not started               |                                                                                         |
+| M7: Depth (R1.1)                    | Not started               |                                                                                         |
 
 ## Scaffold (done 2026-11-23)
 
@@ -338,14 +338,96 @@ Each world's card on the worlds page shows its map (PLAN D70).
 
 **Tests:** 664 unit, property and component tests (23 new: a picture drawn in bands against one drawn at once; the frame round a wide land, a tall one, an islet and no land; the drawing given up when it is no longer wanted; the worker drawing once edits pause and on leaving, never twice of one map, and giving way to an edit; the card with a picture and without, with axe checks; the page's reading of pictures and reading them anew), 27 GPU tests, 16 end-to-end tests (2 new: a world's map on its card in both color schemes; the two sets of worlds, the second with nothing to press).
 
-## Next up (the owner's call, 2026-11-24)
+## Opening ahead (2026-11-24, closed out 2026-11-25)
 
-**A performance pass**, in this order:
+A world is opened before the click that asks for it (PLAN D72).
 
-1. **Prefetching** (the owner's ask): the engine worker started while the worlds page is idle, and a world's document opened and its engine session restored and warmed when its card is hovered or focused, so the map is there the moment the editor opens and the first stroke does not wait for the engine to catch up (1.3 s on a typical world, 3.8 s on the heavy one, today).
-2. **The edit and frame budgets** of PLAN §2, still missed (a stroke takes 125 to 170 ms on a typical world against 100 ms; a frame 7 to 9 ms at low magnification against 4). The steps are in DEFERRED, each with what was measured.
+- **Which world is meant.** The one whose card a pointer rests on or the keyboard is at (after 80 ms, so a pointer only crossing starts nothing), the one a card is pressed for, and, on a worlds page left alone for 0.8 s, the one edited last. Two are kept ready at most, each let go of after two minutes unopened.
+- **What is made ready.** The document is read and the engine derives the map: the stored scene comes back at once, and the engine catches up behind it for the first edit. The editor takes over both, shows the map on its first frame and asks the engine for nothing until the world changes. The editor's code is fetched ahead too.
+- **A worker to each world.** One engine worker served every world, so opening a world waited out a large one being made ready: 1.6 to 3.0 s for the archipelago beside the heavy world, against 0.25 s with nothing made ready. Each open world now has a worker of its own, which goes once the world is closed and its picture is drawn; the same opening takes 0.22 s.
+- **Scenes kept in development.** A stored scene is shown only if this very code derived it. The code was named by a time stamp outside CI, so development stored none; it is now named by a digest of the source a scene is derived by, and a scene is dropped the moment that source is edited.
+- **A bug found by measuring.** The app did not build: the engine worker reads the code's name, and a worker is bundled apart from the page with plugins of its own, which the name's plugin had not been given to. It was in no test's way, since none builds the app but the end-to-end suite, which had not been run. Fixed, and the end-to-end suite now opens a world from its card and checks its map is there when the canvas first appears.
 
-All three of M2's exit criteria are held by tests: mountains painted across a river take it round them, with no water through the new range and more beside it (added with the waiting pass); rivers appear on new land and the weather steers them; a forest's name outlives its merging with another. What is left of M2 itself is the usability checkpoint, with M0's.
+**What it gives** (the built app, Apple M1 Pro, 3456 x 2234 canvas, medians of three; from the press on a card to the frame that draws the map, and from the release of a stroke painted at once to the frame that draws it)
+
+| World       | How it is opened                   | Map, before | Map, now | First stroke, before | First stroke, now |
+| ----------- | ---------------------------------- | ----------- | -------- | -------------------- | ----------------- |
+| Archipelago | The pointer rested on its card     | 0.29 s      | 0.18 s   | 0.78 s               | 0.03 s            |
+|             | After a glance (0.3 s on the card) | 0.28 s      | 0.17 s   | 0.80 s               | 0.50 s            |
+|             | Clicked the moment the page is up  | 0.25 s      | 0.21 s   | 0.80 s               | 0.68 s            |
+|             | By its address (a reload, a link)  | 0.27 s      | 0.23 s   | 0.78 s               | 0.75 s            |
+| Heavy       | The pointer rested on its card     | 0.46 s      | 0.26 s   | 3.18 s               | 0.64 s            |
+|             | After a glance (0.3 s on the card) | 0.39 s      | 0.26 s   | 3.11 s               | 2.72 s            |
+|             | Clicked the moment the page is up  | 0.40 s      | 0.40 s   | 3.15 s               | 2.86 s            |
+|             | By its address (a reload, a link)  | 0.52 s      | 0.40 s   | 3.19 s               | 2.95 s            |
+
+- **The first stroke no longer waits for the engine** once the engine has had the time it needs to catch up: 0.7 s on the archipelago, 3 s on the heavy world. A pointer that rests that long, or a page left alone with the world edited last, gives it; a glance gives a third of a second of it. Opened at once or by its address, a world is as it was (DEFERRED: the engine's caches stored).
+- **The map is drawn about 40% sooner** when its world was made ready: the scene is on the page 40 ms after the press. The rest is the page's: its renderer is ready at 80 ms, and it then makes every tile ready for the GPU, in view or not, which was about 100 ms of the archipelago's opening when it was profiled, and more of the heavy world's, with nearly twice the tiles (DEFERRED: tiles made ready as they come into view). Filling a tile's texture has since been made to skip the fields the tile has none of.
+- A first open (an import: nothing stored) takes 1.5 s for the archipelago and 6.9 s for the heavy world, press to map.
+
+**Tests:** the prefetcher by fake timers (which card is meant, what is kept, what is let go of), the editor taking a map made ready and passing over one the world has moved on from, the engine's workers (one to a world, a derive of one never waiting on another's, a worker let go of once idle and kept if its world is opened again), the build's name, and one end-to-end test.
+
+## Edits (2026-11-25)
+
+The second performance pass: what a stroke costs the engine (PLAN §2). Output unchanged: the scene goldens are identical in three browsers, and every kept result is tested against a fresh computation.
+
+- **Painted classes are cut to the land by the coast near them.** Every class of a layer was cut against the whole coastline whenever any stroke of the layer or any part of the coast changed. A class is now cut by the rings of the coast whose bounds meet its own, and kept while those rings and its paint stand: a mountain stroke cuts one class, a coast edit the classes on that island. A property test holds the cut to what a cut against the whole coast gives, to the last point.
+- **Rivers are inferred without a lookup per node.** Nodes are gathered a tile of the ground at a time, rain and drainage visit a node's neighbors in place, every node's distance from the shore is kept while the shore stands, and a course's digest names its tiles by number.
+- **The coast keeps its noise by place.** A coast tile was worked out whole whenever anything in its reach changed. The noise at a cell depends on the place and the corridor there alone, so a cell whose corridor a stroke leaves alone keeps its noise. Tiles are told apart a word of the land's mask at a time, the edge's samples lie in typed arrays, and one corridor lattice serves a whole derive.
+- **Cover keeps its masks.** Each class's mask over the region, and what each tile reads of it, are kept while the class's outline stands: a stroke that paints no cover draws none.
+
+**One stroke, before and after** (Apple M1 Pro, Node 26, medians of five; `pnpm --filter @map/engine perf`; runs differ by about 5%)
+
+| World                               | Edit            | Before | After   | After, by stage (ms)                                                       |
+| ----------------------------------- | --------------- | ------ | ------- | -------------------------------------------------------------------------- |
+| Archipelago (37 strokes, 425 tiles) | Land stroke     | 164 ms | ~125 ms | coast 25, areas 7, heights 31, rivers 27, carve 18, cover 6, surface 9     |
+|                                     | Mountain stroke | 132 ms | ~100 ms | areas 2, heights 50, rivers 22, carve 16, cover 2, surface 8               |
+|                                     | Forest stroke   | 31 ms  | 28 ms   | areas 3, cover 21, surface 4                                               |
+| Heavy with terrain (1,048 strokes)  | Land stroke     | 493 ms | ~410 ms | coast 77, areas 105, heights 120, rivers 55, carve 8, cover 16, surface 22 |
+|                                     | Mountain stroke | 284 ms | ~235 ms | areas 52, heights 122, rivers 24, carve 6, cover 3, surface 22             |
+|                                     | Forest stroke   | 109 ms | 97 ms   | areas 49, cover 26, surface 17                                             |
+
+In the browser a stroke on the heavy world, with the engine caught up, went from 0.69 to 0.58 s from release to shown.
+
+**Against the budget of 100 ms:** on a typical world a forest stroke meets it, a mountain stroke sits on it, and a land stroke misses it by a quarter. A land stroke's time is spread thin: the coast's roughening shifts within about 250 km of a new stroke, so 20 tiles of ground are truly changed (31 ms), the rivers are inferred over the whole map (27 ms), the coast's changed tiles are worked out whole but for their noise (25 ms), and the tiles a changed course passes are carved (18 ms). The heavy world misses it everywhere, by its size: one ring of coast is the whole continent's. Each has its next step in DEFERRED. Tried and dropped: telling height tiles apart in finer blocks (it recomputed as many), working the distance transform's crossings out in place (no faster), and resolving the peaks' scatter one level less (wrong: its own tests said so).
+
+**Tests:** 6 new in the engine (the cut against the whole coast, and after any run of strokes and coast changes; a class kept through a stroke of another and a coast change far from it; the coast's noise worked out only near an edit; the shore's distances kept while the shore stands; cover's masks drawn once).
+
+## View (2026-11-25)
+
+A third stage beside Terrain and Places, which looks at the world and changes nothing (PLAN D71, the owner's ask).
+
+- **What is at hand:** Select, Pan and Measure. The pointer says the name of what it is over ("Greywood, forest"), a click selects it, a second click goes to the named thing under it, a drag moves the map, and the outline lists the names to select and bring into view. Tags are clicked to select. By keyboard the arrows move the pointer and Enter selects.
+- **What is not:** no brush, no undo or redo, no Color switch, no way to name, rename, move or remove a name; the outline's rows have no buttons and its keys for changing a name do nothing. What has no name is not pointed at: a click on it would do nothing, so no cue or outline says it would.
+- **It holds.** The keys of other stages' tools, of undo and of removing a name do nothing in it: it is left by the switch alone, so a key pressed by accident edits nothing on a map being shown. The editor passes over every change asked of it while the stage is in use, whatever asks: a property test asks for every kind of change in every order and finds the document byte for byte as it was.
+- Select belongs to two stages now, with its own hint in each, and a tool's key goes to the first of its stages from elsewhere: V still goes to Places from Terrain.
+
+**Tests:** 20 new (the stage and its tools, the hold, the property above, pointing at named things only, the toolbar, the switch by click and by keyboard, the outline and the canvas there, each with axe checks), and one end-to-end test that tries to paint, drag a tag, undo and delete in View, and then changes the world again from Places.
+
+## The sliders, and what the same fault hid (2026-11-25)
+
+The world settings' sliders showed a lone thumb and no track. The UI components style a part by its state under short names (`data-horizontal:`, `data-open:`), which the stylesheet never defined: each stood for an attribute of that very name, which nothing sets, so those styles never applied.
+
+- The four names are defined once, in `layout.css`, as what bits-ui does set. Sliders have their track and their filled part, in both themes; the thumb takes a token for its color where it had a raw white.
+- The same fault had hidden the toolbar's rules between its groups, the joined look of the stage switch (rounded ends, one border between stages), and the motion of what opens and closes: menus, tooltips and dialogs now come and go as their components were written to. Where motion is unwanted they do so at once.
+
+**Tests:** a slider's track, its filled part and its thumb measured against its value; the toolbar's rules measured. Checked by eye in both themes.
+
+## M2 close-out (2026-11-25)
+
+**Exit criteria, held by tests:** mountains painted across a river take it round them, with no water through the new range and more beside it; rivers appear on new land and the weather steers them; a forest's name outlives its merging with another.
+
+**Against PLAN §2:** reopening meets its budget; edits meet it for a forest stroke on a typical world and miss it elsewhere by what "Edits" above says; the frame at low magnification is 7 to 9 ms against 4, unchanged, with 60 fps held on this machine (left for its trigger in DEFERRED: a tester on a weaker GPU); a first open of the heavy world takes 6.9 s against 3.
+
+**Tests:** 734 unit, property and component tests, 27 GPU tests, scene goldens unchanged and identical in Chromium, Firefox and WebKit, 18 end-to-end tests.
+
+**Left of M2:** the usability checkpoint with 3 to 5 target users, with M0's.
+
+## Next up
+
+1. **The usability checkpoint** for M0 and M2, whenever testers are at hand.
+2. **M3, opening with named regions** (the owner's ask, 2026-11-25): an area painted in Places and named in place, such as a plain inside a kingdom; then kingdoms as political layers, settlements, roads and bridges (PLAN §8).
+3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 
 ## Known notes
 
@@ -354,4 +436,5 @@ All three of M2's exit criteria are held by tests: mountains painted across a ri
 - Deploying needs a `CLOUDFLARE_API_TOKEN` secret in the `preview` and `production` GitHub Environments (and optionally a `CLOUDFLARE_ACCOUNT_ID` variable).
 - Node 26: `fnm use` picks it up from `.node-version`.
 - Local dev: `pnpm dev` (port 5173 by default). The engine runs in a Web Worker, so the editor route has SSR disabled.
-- Running `pnpm --filter web test:e2e` builds into `.svelte-kit`, which disturbs a running dev server: restart `pnpm dev` afterwards.
+- Running `pnpm --filter web test:e2e` builds into `.svelte-kit`, which disturbs a running dev server: restart `pnpm dev` afterwards, or run it from a copy of the repo.
+- Nothing but the end-to-end suite builds the app: run it after a change to the build's configuration or to anything a worker imports.

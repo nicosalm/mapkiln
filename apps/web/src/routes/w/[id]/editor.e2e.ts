@@ -624,3 +624,102 @@ test('shows a world’s map on its card, in the color scheme the page is shown i
 	await picture.click();
 	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
 });
+
+test('opens a world from its card with its map already there, and ready for the next stroke', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await expectMapCurrent(canvas);
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.getByRole('link', { name: 'All worlds' }).click();
+	const card = page.getByRole('list', { name: 'Worlds' }).getByRole('listitem').first();
+	await expect(card).toBeVisible();
+	// What the canvas says of its map the moment it is on the page: the scene's revision of the world's.
+	await page.evaluate(() => {
+		const seen: { first?: string } = {};
+		(window as unknown as { mapAtFirst: typeof seen }).mapAtFirst = seen;
+		new MutationObserver(() => {
+			const map = document.querySelector('[aria-label="Map canvas"]');
+			if (!map) return;
+			seen.first ??= `${map.getAttribute('data-scene-revision')} of ${map.getAttribute('data-revision')}`;
+		}).observe(document.body, { childList: true, subtree: true });
+	});
+	// The press on a card has its world opened and its map derived before the editor is there.
+	await card.getByRole('link').click();
+	await expect(canvas).toBeVisible();
+	const atFirst = await page.evaluate(
+		() => (window as unknown as { mapAtFirst: { first?: string } }).mapAtFirst.first,
+	);
+	expect(atFirst).toBe('1 of 1');
+	// The engine that derived it ahead is the editor's own: a stroke goes on from there.
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '2');
+	await expectMapCurrent(canvas);
+});
+
+test('views the map without changing it: what is named is selected, and nothing is painted, named or taken back', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	await page.keyboard.press('f');
+	await drawAcross(page, WEST_PX - FOREST_HALF_PX, WEST_PX + FOREST_HALF_PX);
+	await expectMapCurrent(canvas);
+	await page.keyboard.press('v');
+	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
+	const tag = page.locator('[data-name-tag]', { hasText: 'Greywood' });
+	const outline = page.getByRole('region', { name: 'Outline' });
+	const row = outline.getByRole('button', { name: /^Greywood/ });
+	await page.keyboard.press('Escape');
+	await expect(row).not.toHaveAttribute('aria-current', 'true');
+	const changes = await revision(canvas);
+	const strokes = (await canvas.getAttribute('data-op-count')) ?? '';
+
+	await page.getByRole('radio', { name: 'View' }).click();
+	await expect(canvas).toHaveAttribute('data-stage', 'view');
+	// Only what looks is at hand: no brush, nothing to take back, no colors to change.
+	await expect(page.getByRole('group', { name: 'Tools' }).getByRole('radio')).toHaveCount(3);
+	await expect(page.getByRole('radio', { name: 'Select' })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Color' })).toHaveCount(0);
+	await expect(outline.getByRole('button', { name: 'Rename Greywood' })).toHaveCount(0);
+
+	// The pointer says what is named under it, and nothing over land with no name.
+	const cue = page.locator('[data-slot="point-cue"]');
+	await page.mouse.move(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await expect(cue).toHaveText('Greywood, forest');
+	await page.mouse.move(cx, cy + 80);
+	await expect(cue).toHaveCount(0);
+	await page.mouse.click(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await expect(row).toHaveAttribute('aria-current', 'true');
+
+	// A second click on a tag types no name, and a tag dragged stays where it is.
+	await tag.dblclick();
+	await expect(page.locator('[data-name-field]')).toHaveCount(0);
+	const before = await tag.boundingBox();
+	if (!before) throw new Error('tag not visible');
+	await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(cx + EAST_PX, cy, { steps: 5 });
+	await page.mouse.up();
+	expect((await tag.boundingBox())?.x).toBeCloseTo(before.x, 0);
+
+	// A brush's key does not leave the stage, a drag moves the map, and the keys that change a
+	// world do nothing to it.
+	await page.keyboard.press('b');
+	await expect(canvas).toHaveAttribute('data-stage', 'view');
+	await drawAcross(page, EAST_PX - FOREST_HALF_PX, EAST_PX + FOREST_HALF_PX);
+	await page.keyboard.press('ControlOrMeta+z');
+	await page.keyboard.press('Delete');
+	await expect(tag).toBeVisible();
+	expect(await revision(canvas)).toBe(changes);
+	await expect(canvas).toHaveAttribute('data-op-count', strokes);
+
+	// Left for the stage where things are named, the world can be changed again.
+	await page.getByRole('radio', { name: /^Places/ }).click();
+	await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
+});

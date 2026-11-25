@@ -1,3 +1,5 @@
+// The app's own styles: what a slider shows of its value is CSS.
+import '../../routes/layout.css';
 import { WORLD_SETTINGS } from '@map/packs';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
@@ -23,6 +25,33 @@ describe('world settings panel', () => {
 		await expect.element(panel()).not.toBeInTheDocument();
 		editor.settingsOpen = true;
 		await expect.element(panel()).toBeVisible();
+	});
+
+	// Regression: the styles that give a slider's track its size never applied, so a slider
+	// was a lone thumb with nothing to say where its value lay.
+	it('draws each slider as a track, filled from its start up to the thumb', async () => {
+		shown();
+		const rain = WORLD_SETTINGS.find((setting) => setting.id === 'weather.rain');
+		if (!rain) throw new Error('the packs list a Rain setting');
+		const root = slider('Rain').element().closest('[data-slot="slider"]');
+		const box = (slot: string) =>
+			root?.querySelector(`[data-slot="${slot}"]`)?.getBoundingClientRect();
+		const track = box('slider-track');
+		const range = box('slider-range');
+		const thumb = box('slider-thumb');
+		if (!track || !range || !thumb) throw new Error('a slider has a track, a range and a thumb');
+		expect(track.height).toBeGreaterThan(0);
+		expect(track.width).toBeGreaterThan(thumb.width);
+		expect(range.height).toBe(track.height);
+		expect(range.left).toBeCloseTo(track.left, 0);
+		const share =
+			(Number(slider('Rain').element().getAttribute('aria-valuenow')) - rain.min) /
+			(rain.max - rain.min);
+		expect(share).toBeGreaterThan(0);
+		expect(range.width / track.width).toBeCloseTo(share, 1);
+		// The thumb sits where the filled part ends, on the track's line.
+		expect(thumb.left + thumb.width / 2).toBeCloseTo(range.right, -1);
+		expect(thumb.top + thumb.height / 2).toBeCloseTo(track.top + track.height / 2, 0);
 	});
 
 	it('lists every setting under its group, with a slider named for it', async () => {

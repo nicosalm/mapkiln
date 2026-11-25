@@ -1,7 +1,7 @@
 import type { Derived, DeriveInput, Found, Pointing } from '@map/engine';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
-import { SceneReceiver } from './scene-delta';
+import { type DerivedDelta, SceneReceiver } from './scene-delta';
 
 /** What the editor needs from the engine; the worker implements it, tests can fake it. */
 export interface Engine {
@@ -11,30 +11,79 @@ export interface Engine {
 	close(worldId: string): Promise<void>;
 }
 
+/** An engine worker as the page reaches it. */
+export interface EngineWorker {
+	api: {
+		derive(worldId: string, input: DeriveInput, holder: string): Promise<DerivedDelta>;
+		pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]>;
+		close(worldId: string): Promise<void>;
+		/** Resolves once nothing a closed world left behind is still going on. */
+		idle(): Promise<void>;
+	};
+	terminate(): void;
+}
+
+interface WorldEngine {
+	worker: EngineWorker;
+	/** Names the page's store of the world's scene, so the worker sends only what changed. */
+	holder: string;
+	receiver: SceneReceiver;
+	/** The latest closing of the world, until it is opened again: only that one lets the worker go. */
+	closing?: symbol;
+}
+
+/**
+ * An engine to each world, in a worker of its own: a long derive of one world (a large world
+ * made ready ahead of being opened) never keeps another world waiting. A world's worker goes
+ * once the world is closed and what closing left it to do is done.
+ */
+export class WorldEngines implements Engine {
+	readonly #engines = new Map<string, WorldEngine>();
+
+	constructor(private readonly spawn: () => EngineWorker) {}
+
+	async derive(worldId: string, input: DeriveInput): Promise<Derived> {
+		let engine = this.#engines.get(worldId);
+		if (!engine) {
+			engine = { worker: this.spawn(), holder: crypto.randomUUID(), receiver: new SceneReceiver() };
+			this.#engines.set(worldId, engine);
+		}
+		engine.closing = undefined;
+		const { worker, holder, receiver } = engine;
+		return receiver.restore(await worker.api.derive(worldId, input, holder));
+	}
+
+	async pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]> {
+		return (await this.#engines.get(worldId)?.worker.api.pick(worldId, x, y, pointing)) ?? [];
+	}
+
+	async close(worldId: string): Promise<void> {
+		const engine = this.#engines.get(worldId);
+		if (!engine) return;
+		const closing = Symbol(worldId);
+		engine.closing = closing;
+		// What the page held of the scene goes with the world: opened again, it is sent whole.
+		engine.holder = crypto.randomUUID();
+		engine.receiver = new SceneReceiver();
+		const { worker } = engine;
+		await worker.api.close(worldId);
+		// The worker still draws the world's picture. It goes once that is done, unless the
+		// world has been opened again meanwhile.
+		void worker.api.idle().then(() => {
+			if (engine.closing !== closing) return;
+			this.#engines.delete(worldId);
+			worker.terminate();
+		});
+	}
+}
+
 let shared: Engine | undefined;
 
-/** One engine worker for the app, shared by every open world. */
+/** The app's engine: a worker to each open world. */
 export function workerEngine(): Engine {
-	if (!shared) {
+	shared ??= new WorldEngines(() => {
 		const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
-		const remote = wrap<EngineApi>(worker);
-		/** The scene held for each open world, so the worker sends only what changed. */
-		const held = new Map<string, { holder: string; receiver: SceneReceiver }>();
-		shared = {
-			derive: async (worldId, input) => {
-				let holding = held.get(worldId);
-				if (!holding) {
-					holding = { holder: crypto.randomUUID(), receiver: new SceneReceiver() };
-					held.set(worldId, holding);
-				}
-				return holding.receiver.restore(await remote.derive(worldId, input, holding.holder));
-			},
-			pick: (worldId, x, y, pointing) => remote.pick(worldId, x, y, pointing),
-			close: (worldId) => {
-				held.delete(worldId);
-				return remote.close(worldId);
-			},
-		};
-	}
+		return { api: wrap<EngineApi>(worker), terminate: () => worker.terminate() };
+	});
 	return shared;
 }

@@ -19,12 +19,18 @@ export default defineConfig({
 			adapter: adapter(),
 		}),
 	],
+	// A worker is bundled apart from the page, with plugins of its own: the engine's worker
+	// reads the build's name, so it needs the plugin that gives it as much as the page does.
+	worker: { plugins: () => [buildId()] },
 	test: {
 		expect: { requireAssertions: true },
 		testTimeout: TEST_TIMEOUT_MS,
 		projects: [
 			{
 				extends: './vite.config.ts',
+				// Bundled before the first test runs: a dependency first met mid-run makes the
+				// browser load every test file anew, and those then loading fail.
+				optimizeDeps: { include: ['fast-check'] },
 				test: {
 					name: 'client',
 					browser: {

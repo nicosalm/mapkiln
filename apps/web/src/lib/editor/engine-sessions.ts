@@ -58,6 +58,8 @@ export class EngineSessions {
 	readonly #sessions = new Map<string, Promise<Session>>();
 	/** The last write per world; a reopen waits for it, so it never reads an older snapshot. */
 	readonly #writes = new Map<string, Promise<void>>();
+	/** Pictures being drawn and stored: they go on after their worlds are closed. */
+	readonly #drawing = new Set<Promise<void>>();
 
 	constructor(
 		private readonly stores: SnapshotStores,
@@ -117,6 +119,14 @@ export class EngineSessions {
 		session.closed = true;
 	}
 
+	/**
+	 * Resolves once nothing a closed world left behind is still going on: no picture is being
+	 * drawn or stored. Whoever keeps the engine running for that alone may then let it go.
+	 */
+	async idle(): Promise<void> {
+		while (this.#drawing.size > 0) await Promise.allSettled([...this.#drawing]);
+	}
+
 	#session(worldId: string, input: DeriveInput): Promise<Session> {
 		let session = this.#sessions.get(worldId);
 		if (!session) {
@@ -174,7 +184,10 @@ export class EngineSessions {
 	#save(worldId: string, session: Session): Promise<void> {
 		const { latest } = session;
 		if (session.closed || !latest) return Promise.resolve();
-		void this.#picture(worldId, session);
+		const drawing: Promise<void> = this.#picture(worldId, session).finally(() => {
+			this.#drawing.delete(drawing);
+		});
+		this.#drawing.add(drawing);
 		const { input, derived } = latest;
 		const surface = input.layers.surface;
 		const fold =

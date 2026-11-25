@@ -1,4 +1,4 @@
-import { area, FillRule, intersect } from 'clipper2-ts';
+import { area, FillRule, intersect, type Paths64, union } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { AreaCaches, AreaFoldCache, type AreaOp, areasOnLand } from './areas';
@@ -117,5 +117,105 @@ describe('areas on land', () => {
 		const second = areasOnLand(more, land, FRAME, caches);
 		expect(second).not.toBe(first);
 		expect(areasOnLand(more, [...land], FRAME, caches)).not.toBe(second);
+	});
+
+	/** Islands as a coast has them: rings that never overlap, here by joining circles that do. */
+	const islandArbitrary = fc.record({
+		cx: fc.integer({ min: -SPAN_M * 3, max: SPAN_M * 3 }),
+		cy: fc.integer({ min: -SPAN_M, max: SPAN_M }),
+		radius: fc.integer({ min: MIN_RADIUS_M, max: MAX_RADIUS_M * 2 }),
+	});
+	const coastOf = (islands: { cx: number; cy: number; radius: number }[]): Paths64 =>
+		union(
+			islands.map(({ cx, cy, radius }) => ringToPath(circle(cx, cy, radius), FRAME.quantumM, 0)),
+			FillRule.NonZero,
+		);
+
+	it('cuts each class as a cut against the whole coast would, to the last point', () => {
+		fc.assert(
+			fc.property(
+				fc.array(opArbitrary, { minLength: 1, maxLength: 8 }),
+				fc.array(islandArbitrary, { minLength: 1, maxLength: 6 }),
+				(specs, islands) => {
+					const strokes = toOps(specs);
+					const coast = coastOf(islands);
+					const areas = areasOnLand(strokes, coast, FRAME, new AreaCaches());
+					for (const [classId, region] of new AreaFoldCache().fold(strokes, FRAME)) {
+						const whole = intersect(region, coast, FillRule.NonZero);
+						expect(areas.get(classId) ?? []).toEqual(whole);
+					}
+				},
+			),
+			{ numRuns: 60 },
+		);
+	});
+
+	it('gives what a fresh cut gives after any run of strokes and changes to the coast', () => {
+		fc.assert(
+			fc.property(
+				fc.array(opArbitrary, { minLength: 2, maxLength: 8 }),
+				fc.array(fc.array(islandArbitrary, { minLength: 1, maxLength: 5 }), {
+					minLength: 2,
+					maxLength: 4,
+				}),
+				fc.array(fc.tuple(fc.nat(), fc.nat()), { minLength: 2, maxLength: 6 }),
+				(specs, coasts, steps) => {
+					const strokes = toOps(specs);
+					const lands = coasts.map(coastOf);
+					const caches = new AreaCaches();
+					for (const [count, which] of steps) {
+						const some = strokes.slice(0, 1 + (count % strokes.length));
+						const coast = lands[which % lands.length] ?? [];
+						expect(areasOnLand(some, coast, FRAME, caches)).toEqual(
+							areasOnLand(some, coast, FRAME, new AreaCaches()),
+						);
+					}
+				},
+			),
+			{ numRuns: 40 },
+		);
+	});
+
+	// Every class was cut again whenever any stroke of the layer or any part of the coast
+	// changed, though most strokes touch one class and most coast edits one bay.
+	it('keeps a class’s area the very object it was when another class is painted, or the coast changes far from it', () => {
+		const island = (cx: number, radius = 250_000) =>
+			ringToPath(circle(cx, 0, radius), FRAME.quantumM, 0);
+		const west = island(-700_000);
+		const east = island(700_000);
+		const strokes = toOps([
+			{ cx: -700_000, cy: 0, radius: 100_000, value: 'forest' },
+			{ cx: 700_000, cy: 0, radius: 100_000, value: 'scrub' },
+		]);
+		const caches = new AreaCaches();
+		const first = areasOnLand(strokes, [west, east], FRAME, caches);
+		expect(caches.cuts).toBe(2);
+		// More scrub in the east: the forest in the west is as it was.
+		const more = [
+			...strokes,
+			...toOps([{ cx: 760_000, cy: 0, radius: 60_000, value: 'scrub' }]).map((op) => ({
+				...op,
+				id: 'more',
+			})),
+		];
+		const second = areasOnLand(more, [west, east], FRAME, caches);
+		expect(second.get('forest')).toBe(first.get('forest'));
+		expect(second.get('scrub')).not.toBe(first.get('scrub'));
+		expect(caches.cuts).toBe(3);
+		// The eastern island grows: only what is painted on it is cut again.
+		const third = areasOnLand(more, [west, island(700_000, 300_000)], FRAME, caches);
+		expect(third.get('forest')).toBe(second.get('forest'));
+		expect(third.get('scrub')).not.toBe(second.get('scrub'));
+		expect(caches.cuts).toBe(4);
+		// A new island far from both: nothing painted is cut again.
+		const fourth = areasOnLand(
+			more,
+			[west, island(700_000, 300_000), island(2_000_000)],
+			FRAME,
+			caches,
+		);
+		expect(fourth.get('forest')).toBe(third.get('forest'));
+		expect(fourth.get('scrub')).toBe(third.get('scrub'));
+		expect(caches.cuts).toBe(4);
 	});
 });

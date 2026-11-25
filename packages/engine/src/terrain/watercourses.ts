@@ -12,7 +12,7 @@ import { distance, type WorldFrame } from '../geometry';
 import { depthInside } from '../grid';
 import { clamp01, smoothstep } from '../math';
 import { latitudeAt, rainBeltAt } from './climate';
-import { groundReader, type Heights, type HeightTile, tileKey } from './heightfield';
+import { groundReader, type Heights, type HeightTile } from './heightfield';
 import { type Moisture, moistureField, moisturePatches, PatchCache } from './moisture';
 
 const T = SURFACE_TILE_CELLS;
@@ -20,17 +20,10 @@ const HALF = 0.5;
 const DEGREES_PER_TURN = 360;
 const FULL_TURN = Math.PI * 2;
 const NONE = -1;
-/** A node's neighbors: the eight cells around its own. */
-const NEIGHBORS: readonly (readonly [number, number])[] = [
-	[-1, -1],
-	[0, -1],
-	[1, -1],
-	[-1, 0],
-	[1, 0],
-	[-1, 1],
-	[0, 1],
-	[1, 1],
-];
+/** A node's neighbors: the eight cells around its own, as steps across and down, in the order they are visited. */
+const NEIGHBOR_DI = Int8Array.of(-1, 0, 1, -1, 1, -1, 0, 1);
+const NEIGHBOR_DJ = Int8Array.of(-1, -1, -1, 0, 0, 1, 1, 1);
+const NEIGHBOR_COUNT = NEIGHBOR_DI.length;
 /**
  * Widths are kept to this many steps a millimeter, and a valley's depth to this many steps in
  * all, so a little more or less rain far upstream does not change every stretch downstream by
@@ -138,6 +131,17 @@ export class WatercourseCache {
 	/** How many courses were drawn: the rest were kept. */
 	drawn = 0;
 	patches = new PatchCache();
+	/**
+	 * How far each node lies from the shore, by the land it was measured on: a change to the
+	 * ground that moves no shore (relief painted, a setting of the peaks) leaves it as it was.
+	 */
+	inland?: {
+		width: number;
+		height: number;
+		cellM: number;
+		land: Uint8Array;
+		inlandM: Float64Array;
+	};
 }
 
 /** The nodes: one to a cell of the sea floor's grid. */
@@ -226,7 +230,14 @@ function nodeBlock(
 	return block;
 }
 
-function nodesOf(input: WatercourseInput, blocks: WeakMap<HeightTile, NodeBlock>): Nodes {
+/** Whether two masks of one size hold the very same cells. */
+function sameMask(one: Uint8Array, other: Uint8Array): boolean {
+	if (one.length !== other.length) return false;
+	for (let k = 0; k < one.length; k++) if (one[k] !== other[k]) return false;
+	return true;
+}
+
+function nodesOf(input: WatercourseInput, cache: WatercourseCache): Nodes {
 	const { ground, generator, seaDepthM, metersPerMm } = input;
 	const sea = ground.sea;
 	if (!sea) throw new Error('Watercourses need a sea floor');
@@ -247,36 +258,58 @@ function nodesOf(input: WatercourseInput, blocks: WeakMap<HeightTile, NodeBlock>
 	const perTile = T / fine;
 	const lie = new Float64Array(count);
 	for (let j = 0; j < height; j++) {
+		const y = (originJ + j + HALF) * cellM;
 		for (let i = 0; i < width; i++) {
 			const k = j * width + i;
 			nodes.x[k] = (originI + i + HALF) * cellM;
-			nodes.y[k] = (originJ + j + HALF) * cellM;
-			const depthM = depths[k] ?? 0;
-			nodes.elevation[k] = -depthM / seaDepthM;
-			// A cell with any depth is all water; only the others can hold land.
-			if (depthM > 0) continue;
-			const ti = Math.floor((originI + i) / perTile);
-			const tj = Math.floor((originJ + j) / perTile);
-			const tile = ground.tiles.get(tileKey(ti, tj));
-			if (!tile) continue;
-			let block = blocks.get(tile);
-			if (!block) {
-				block = nodeBlock(tile, input, fine);
-				blocks.set(tile, block);
-			}
-			const at = (originJ + j - tj * perTile) * perTile + originI + i - ti * perTile;
-			nodes.x[k] = block.x[at] ?? 0;
-			nodes.y[k] = block.y[at] ?? 0;
-			const groundM = block.groundM[at] ?? 0;
-			if (groundM <= 0) continue;
-			nodes.groundM[k] = groundM;
-			nodes.elevation[k] = block.elevation[at] ?? 0;
-			nodes.rugged[k] = block.rugged[at] ?? 0;
-			lie[k] = block.lie[at] ?? 0;
+			nodes.y[k] = y;
+			nodes.elevation[k] = -(depths[k] ?? 0) / seaDepthM;
 		}
 	}
-	const land = Uint8Array.from(nodes.groundM, (groundM) => (groundM > 0 ? 1 : 0));
-	const inlandM = depthInside({ cell: cellM, originI, originJ, width, height }, land);
+	// Each tile of the ground gives the nodes standing in it: a tile at a time, so no node has
+	// its tile looked up.
+	for (const tile of ground.tiles.values()) {
+		let block = cache.blocks.get(tile);
+		if (!block) {
+			block = nodeBlock(tile, input, fine);
+			cache.blocks.set(tile, block);
+		}
+		const firstI = tile.ti * perTile - originI;
+		const firstJ = tile.tj * perTile - originJ;
+		for (let lj = Math.max(0, -firstJ); lj < Math.min(perTile, height - firstJ); lj++) {
+			const row = (firstJ + lj) * width + firstI;
+			for (let li = Math.max(0, -firstI); li < Math.min(perTile, width - firstI); li++) {
+				const k = row + li;
+				// A cell with any depth is all water; only the others can hold land.
+				if ((depths[k] ?? 0) > 0) continue;
+				const at = lj * perTile + li;
+				nodes.x[k] = block.x[at] ?? 0;
+				nodes.y[k] = block.y[at] ?? 0;
+				const groundM = block.groundM[at] ?? 0;
+				if (groundM <= 0) continue;
+				nodes.groundM[k] = groundM;
+				nodes.elevation[k] = block.elevation[at] ?? 0;
+				nodes.rugged[k] = block.rugged[at] ?? 0;
+				lie[k] = block.lie[at] ?? 0;
+			}
+		}
+	}
+	const land = new Uint8Array(count);
+	for (let k = 0; k < count; k++) if ((nodes.groundM[k] ?? 0) > 0) land[k] = 1;
+	const held = cache.inland;
+	let inlandM = held?.inlandM;
+	if (
+		!held ||
+		!inlandM ||
+		held.width !== width ||
+		held.height !== height ||
+		held.cellM !== cellM ||
+		!sameMask(held.land, land)
+	) {
+		// The distance does not depend on where the grid lies, only on its cells.
+		inlandM = depthInside({ cell: cellM, originI: 0, originJ: 0, width, height }, land);
+		cache.inland = { width, height, cellM, land, inlandM };
+	}
 	const risePerM = generator.tiltMPerMm / metersPerMm;
 	for (let k = 0; k < count; k++) {
 		const groundM = nodes.groundM[k] ?? 0;
@@ -304,45 +337,61 @@ function rainfall(
 	const [cos, sin] = cosSin((generator.windFromDeg / DEGREES_PER_TURN) * FULL_TURN);
 	const alongI = -sin;
 	const alongJ = cos;
-	const upwind = NEIGHBORS.filter(([di, dj]) => alongI * di + alongJ * dj < 0);
+	/** The neighbors the wind reaches a node from, in the order their humidity is added up. */
+	const upwindDi: number[] = [];
+	const upwindDj: number[] = [];
+	for (let n = 0; n < NEIGHBOR_COUNT; n++) {
+		const di = NEIGHBOR_DI[n] ?? 0;
+		const dj = NEIGHBOR_DJ[n] ?? 0;
+		if (alongI * di + alongJ * dj < 0) {
+			upwindDi.push(di);
+			upwindDj.push(dj);
+		}
+	}
+	const upwind = upwindDi.length;
+	const { raininess: rains, evaporation, rainShadow, inlandDrying } = generator;
 	const humidity = new Float64Array(elevation.length);
 	const rain = new Float64Array(elevation.length);
 	const visit = (i: number, j: number) => {
 		const node = j * width + i;
 		let count = 0;
 		let carried = 0;
-		for (const [di, dj] of upwind) {
-			const ni = i + di;
-			const nj = j + dj;
+		for (let n = 0; n < upwind; n++) {
+			const ni = i + (upwindDi[n] ?? 0);
+			const nj = j + (upwindDj[n] ?? 0);
 			if (ni < 0 || ni >= width || nj < 0 || nj >= height) continue;
 			count++;
 			carried += humidity[nj * width + ni] ?? 0;
 		}
 		let humid = count > 0 ? carried / count : 0;
-		const raininess = generator.raininess * (belts[j] ?? 1);
+		const raininess = rains * (belts[j] ?? 1);
 		let fallen = raininess * humid;
 		if (i === 0 || j === 0 || i === width - 1 || j === height - 1) humid = 1;
 		const high = elevation[node] ?? 0;
-		if (high < 0) humid += generator.evaporation * -high;
+		if (high < 0) humid += evaporation * -high;
 		if (humid > 1 - high) {
-			const wrung = generator.rainShadow * (humid - (1 - high));
+			const wrung = rainShadow * (humid - (1 - high));
 			fallen += raininess * wrung;
 			humid -= wrung;
 		}
-		if (high >= 0) humid = Math.max(0, humid - generator.inlandDrying * fallen);
+		if (high >= 0) humid = Math.max(0, humid - inlandDrying * fallen);
 		rain[node] = fallen;
 		humidity[node] = humid;
 	};
 	// Every node is visited after the neighbors the wind reaches first: lines across the wind's
 	// stronger axis, in the wind's direction, each walked in its direction along the other.
-	const order = (count: number, forward: boolean) =>
-		Array.from({ length: count }, (_, at) => (forward ? at : count - 1 - at));
-	const columns = order(width, alongI >= 0);
-	const rows = order(height, alongJ >= 0);
+	const firstI = alongI >= 0 ? 0 : width - 1;
+	const stepI = alongI >= 0 ? 1 : -1;
+	const firstJ = alongJ >= 0 ? 0 : height - 1;
+	const stepJ = alongJ >= 0 ? 1 : -1;
 	if (Math.abs(alongI) >= Math.abs(alongJ)) {
-		for (const i of columns) for (const j of rows) visit(i, j);
+		for (let a = 0, i = firstI; a < width; a++, i += stepI) {
+			for (let b = 0, j = firstJ; b < height; b++, j += stepJ) visit(i, j);
+		}
 	} else {
-		for (const j of rows) for (const i of columns) visit(i, j);
+		for (let b = 0, j = firstJ; b < height; b++, j += stepJ) {
+			for (let a = 0, i = firstI; a < width; a++, i += stepI) visit(i, j);
+		}
 	}
 	return rain;
 }
@@ -401,46 +450,56 @@ function drainage(nodes: Nodes): { down: Int32Array; reached: number[] } {
 	const down = new Int32Array(groundM.length).fill(NONE);
 	const seen = new Uint8Array(groundM.length);
 	const waiting = new LowestFirst(nodes.routeM);
-	const eachNeighbor = (
-		node: number,
-		visit: (neighbor: number, di: number, dj: number) => void,
-	) => {
-		const i = node % width;
-		const j = (node - i) / width;
-		for (const [di, dj] of NEIGHBORS) {
-			const ni = i + di;
-			const nj = j + dj;
-			if (ni >= 0 && ni < width && nj >= 0 && nj < height) visit(nj * width + ni, di, dj);
-		}
-	};
 	// The climb starts from the water along every shore.
-	for (let node = 0; node < groundM.length; node++) {
-		if ((groundM[node] ?? 0) > 0) continue;
-		seen[node] = 1;
-		let shore = false;
-		eachNeighbor(node, (neighbor) => {
-			shore ||= (groundM[neighbor] ?? 0) > 0;
-		});
-		if (shore) waiting.push(node);
+	for (let j = 0; j < height; j++) {
+		for (let i = 0; i < width; i++) {
+			const node = j * width + i;
+			if ((groundM[node] ?? 0) > 0) continue;
+			seen[node] = 1;
+			let shore = false;
+			for (let n = 0; n < NEIGHBOR_COUNT && !shore; n++) {
+				const ni = i + (NEIGHBOR_DI[n] ?? 0);
+				const nj = j + (NEIGHBOR_DJ[n] ?? 0);
+				if (ni < 0 || ni >= width || nj < 0 || nj >= height) continue;
+				shore = (groundM[nj * width + ni] ?? 0) > 0;
+			}
+			if (shore) waiting.push(node);
+		}
 	}
 	const reached: number[] = [];
 	for (let node = waiting.pop(); node !== undefined; node = waiting.pop()) {
-		eachNeighbor(node, (neighbor, di, dj) => {
-			if (seen[neighbor] === 1) return;
+		const i = node % width;
+		const j = (node - i) / width;
+		for (let n = 0; n < NEIGHBOR_COUNT; n++) {
+			const di = NEIGHBOR_DI[n] ?? 0;
+			const dj = NEIGHBOR_DJ[n] ?? 0;
+			const ni = i + di;
+			const nj = j + dj;
+			if (ni < 0 || ni >= width || nj < 0 || nj >= height) continue;
+			const neighbor = nj * width + ni;
+			if (seen[neighbor] === 1) continue;
 			if (di !== 0 && dj !== 0) {
 				// Two courses never cross: a diagonal is not taken across one already running
 				// between the other two corners. The neighbor is reached another way.
 				const beside = node + di;
 				const along = node + dj * width;
-				if (down[beside] === along || down[along] === beside) return;
+				if (down[beside] === along || down[along] === beside) continue;
 			}
 			seen[neighbor] = 1;
 			down[neighbor] = node;
 			reached.push(neighbor);
 			waiting.push(neighbor);
-		});
+		}
 	}
 	return { down, reached };
+}
+
+/** Tiles are told apart by one number: no world is this many tiles across. */
+const TILE_PLACE_SPAN = 2 ** 20;
+
+/** A tile's place among the tiles as one number, for keeping tiles in a set without naming each. */
+function tilePlace(ti: number, tj: number): number {
+	return (ti + TILE_PLACE_SPAN / 2) * TILE_PLACE_SPAN + tj + TILE_PLACE_SPAN / 2;
 }
 
 /** A point on a smooth curve through four points in turn, between the middle two. */
@@ -547,8 +606,8 @@ function easedNodes(
 	let x = nodes.x;
 	let y = nodes.y;
 	for (let easing = 0; easing < EASINGS; easing++) {
-		const nextX = Float64Array.from(x);
-		const nextY = Float64Array.from(y);
+		const nextX = x.slice();
+		const nextY = y.slice();
 		for (const node of reached) {
 			if (!within(node)) continue;
 			const up = trunk[node] ?? NONE;
@@ -582,7 +641,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 		cache.blocks = new WeakMap();
 		cache.courses = new Map();
 	}
-	const nodes = nodesOf(input, cache.blocks);
+	const nodes = nodesOf(input, cache);
 	const drains = drainage(nodes);
 	const { down } = drains;
 	const { cellM: nodeM, originJ: firstRow, height: rowCount } = ground.sea;
@@ -684,13 +743,18 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 		(ground.offshoreCells + READ_MARGIN_CELLS) * ground.cellM +
 		stepM;
 	const tileM = ground.cellM * T;
+	/** What each tile of the ground was computed from, by the tile's place as one number. */
+	const tilePrints = new Map<number, string>();
+	for (const tile of ground.tiles.values()) {
+		tilePrints.set(tilePlace(tile.ti, tile.tj), tile.fingerprint);
+	}
 	/**
 	 * A digest of everything the drawing of a course reads: its nodes, where they stand once
 	 * eased and what they carry, and every tile of the ground the course can come near.
 	 */
 	const digestOf = (chain: readonly number[], carried: readonly number[]): string => {
 		const print = new Fingerprint();
-		const tiles = new Set<string>();
+		const tiles = new Set<number>();
 		chain.forEach((node, at) => {
 			const [cellI, cellJ] = worldCell(node);
 			const wet = (groundM[node] ?? 0) <= 0 ? 1 : 0;
@@ -715,12 +779,12 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 					ti <= Math.floor((x + readReachM) / tileM);
 					ti++
 				) {
-					tiles.add(tileKey(ti, tj));
+					tiles.add(tilePlace(ti, tj));
 				}
 			}
 		});
-		for (const id of [...tiles].sort()) {
-			print.addString(id).addString(ground.tiles.get(id)?.fingerprint ?? '');
+		for (const place of [...tiles].sort((a, b) => a - b)) {
+			print.addNumber(place).addString(tilePrints.get(place) ?? '');
 		}
 		return print.digest();
 	};

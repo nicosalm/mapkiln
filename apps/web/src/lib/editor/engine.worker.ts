@@ -1,4 +1,4 @@
-// The engine runs here, off the main thread.
+// The engine runs here, off the main thread: one worker to each open world.
 
 import { BUILD_ID } from 'virtual:build-id';
 import type { DeriveInput, Pointing } from '@map/engine';
@@ -68,6 +68,7 @@ const api = {
 		senders.delete(worldId);
 		return sessions.close(worldId);
 	},
+	idle: () => sessions.idle(),
 };
 
 export type EngineApi = typeof api;

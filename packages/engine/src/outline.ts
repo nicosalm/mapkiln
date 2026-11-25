@@ -11,7 +11,17 @@ import { Fingerprint } from '@map/shared';
 import { area, type Paths64 } from 'clipper2-ts';
 import { contourRings, type UniformBlocks } from './contour';
 import { distance, pathsToRings, ringToPath, type WorldFrame } from './geometry';
-import { cellX, cellY, type Grid, rasterize, signedDistance } from './grid';
+import {
+	cellX,
+	cellY,
+	cropGrid,
+	type Grid,
+	maskWords,
+	rasterize,
+	signedDistance,
+	wholeWords,
+	windowDigest,
+} from './grid';
 import { coastNoise, octaveLadder } from './outline-noise';
 import { opForSource } from './surface';
 
@@ -44,19 +54,34 @@ export interface OutlineOp {
 	roughness: number;
 }
 
+/**
+ * The noise worked out at the cells of a tile, with the corridor each was worked out for. It
+ * belongs to the place and the corridor alone, so a cell whose corridor a change leaves as it
+ * was has its noise as it was: a stroke works the noise out again only near itself.
+ */
+interface TileNoise {
+	/** How the noise is made: the generator, the scale and the seed, as a digest. */
+	key: string;
+	/** The corridor at each cell when its noise was last worked out; not a number where it never was. */
+	corridor: Float64Array;
+	value: Float64Array;
+}
+
+interface OutlineTile {
+	fingerprint: string;
+	values: Float64Array;
+	signs: Int8Array;
+	noise?: TileNoise;
+}
+
 /** Tile values from previous runs, keyed by tile; reused when a tile's fingerprint matches. */
 export class OutlineCache {
-	tiles = new Map<string, { fingerprint: string; values: Float64Array; signs: Int8Array }>();
+	tiles = new Map<string, OutlineTile>();
 	/** The finished outline, kept while the region and every tile under it are unchanged. */
 	last?: { key: string; outline: Paths64 };
 	computed = 0;
-}
-
-interface BoundarySample {
-	x: number;
-	y: number;
-	corridor: number;
-	roughness: number;
+	/** How many cells had their noise worked out: the rest of each computed tile kept theirs. */
+	noised = 0;
 }
 
 /** Field constants that depend only on the generator and scale, never on the strokes. */
@@ -113,6 +138,14 @@ function bucketKey(bx: number, by: number): number {
 	return (bx + BUCKET_KEY_OFFSET) * BUCKET_KEY_STRIDE + (by + BUCKET_KEY_OFFSET);
 }
 
+/** Points along the painted edge, each with the corridor and roughness of the stroke it came from. */
+interface BoundarySamples {
+	x: Float64Array;
+	y: Float64Array;
+	corridor: Float64Array;
+	roughness: Float64Array;
+}
+
 function boundarySamples(
 	land: Paths64,
 	ops: readonly OutlineOp[],
@@ -120,8 +153,11 @@ function boundarySamples(
 	spacing: number,
 	constants: FieldConstants,
 	generator: SurfaceGenerator,
-): BoundarySample[] {
-	const samples: BoundarySample[] = [];
+): BoundarySamples {
+	const x: number[] = [];
+	const y: number[] = [];
+	const corridors: number[] = [];
+	const roughnesses: number[] = [];
 	for (const path of land) {
 		for (let i = 0; i < path.length; i++) {
 			const a = path[i];
@@ -135,75 +171,142 @@ function boundarySamples(
 			const dx = b.x * frame.quantumM - ax;
 			const dy = b.y * frame.quantumM - ay;
 			const steps = Math.max(1, Math.ceil(distance(dx, dy) / spacing));
-			for (let s = 0; s < steps; s++) {
-				samples.push({ x: ax + (dx * s) / steps, y: ay + (dy * s) / steps, corridor, roughness });
+			for (let step = 0; step < steps; step++) {
+				x.push(ax + (dx * step) / steps);
+				y.push(ay + (dy * step) / steps);
+				corridors.push(corridor);
+				roughnesses.push(roughness);
 			}
 		}
 	}
-	return samples;
+	return {
+		x: Float64Array.from(x),
+		y: Float64Array.from(y),
+		corridor: Float64Array.from(corridors),
+		roughness: Float64Array.from(roughnesses),
+	};
 }
 
-/** Edge samples bucketed on a grid, stored flat for fast neighborhood scans. */
+/**
+ * Edge samples sorted into square buckets, each bucket's samples in the order they were given.
+ * A scan visits buckets west to east, each column north to south: sums over the samples
+ * around a point are added up in that one order, whatever else the map holds.
+ */
 class SampleIndex {
-	private readonly buckets = new Map<number, BoundarySample[]>();
+	private readonly i0: number;
+	private readonly j0: number;
+	private readonly wide: number;
+	private readonly high: number;
+	/** Where each bucket's samples begin in `members`: buckets column by column. */
+	private readonly start: Int32Array;
+	private readonly members: Int32Array;
 
 	constructor(
-		samples: readonly BoundarySample[],
+		readonly samples: BoundarySamples,
 		private readonly size: number,
 	) {
-		for (const sample of samples) {
-			const key = bucketKey(Math.floor(sample.x / size), Math.floor(sample.y / size));
-			const bucket = this.buckets.get(key);
-			if (bucket) bucket.push(sample);
-			else this.buckets.set(key, [sample]);
+		const { x, y } = samples;
+		let minI = 0;
+		let maxI = -1;
+		let minJ = 0;
+		let maxJ = -1;
+		for (let k = 0; k < x.length; k++) {
+			const i = Math.floor((x[k] ?? 0) / size);
+			const j = Math.floor((y[k] ?? 0) / size);
+			if (maxI < minI) {
+				minI = i;
+				maxI = i;
+				minJ = j;
+				maxJ = j;
+			}
+			minI = Math.min(minI, i);
+			maxI = Math.max(maxI, i);
+			minJ = Math.min(minJ, j);
+			maxJ = Math.max(maxJ, j);
+		}
+		this.i0 = minI;
+		this.j0 = minJ;
+		this.wide = maxI - minI + 1;
+		this.high = maxJ - minJ + 1;
+		const bucketOf = (k: number) =>
+			(Math.floor((x[k] ?? 0) / size) - minI) * this.high + Math.floor((y[k] ?? 0) / size) - minJ;
+		this.start = new Int32Array(this.wide * this.high + 1);
+		for (let k = 0; k < x.length; k++) {
+			this.start[bucketOf(k) + 1] = (this.start[bucketOf(k) + 1] ?? 0) + 1;
+		}
+		for (let b = 1; b < this.start.length; b++) {
+			this.start[b] = (this.start[b] ?? 0) + (this.start[b - 1] ?? 0);
+		}
+		this.members = new Int32Array(x.length);
+		const filled = Int32Array.from(this.start);
+		for (let k = 0; k < x.length; k++) {
+			const bucket = bucketOf(k);
+			this.members[filled[bucket] ?? 0] = k;
+			filled[bucket] = (filled[bucket] ?? 0) + 1;
 		}
 	}
 
-	forEachWithin(bounds: Bounds, visit: (sample: BoundarySample) => void): void {
-		const minBx = Math.floor(bounds.minX / this.size);
-		const maxBx = Math.floor(bounds.maxX / this.size);
-		const minBy = Math.floor(bounds.minY / this.size);
-		const maxBy = Math.floor(bounds.maxY / this.size);
-		for (let bx = minBx; bx <= maxBx; bx++) {
-			for (let by = minBy; by <= maxBy; by++) {
-				const bucket = this.buckets.get(bucketKey(bx, by));
-				if (!bucket) continue;
-				for (const sample of bucket) {
-					if (
-						sample.x >= bounds.minX &&
-						sample.x <= bounds.maxX &&
-						sample.y >= bounds.minY &&
-						sample.y <= bounds.maxY
-					) {
+	/** Visits every sample inside the bounds, by its place among the samples. */
+	forEachWithin(bounds: Bounds, visit: (sample: number) => void): void {
+		const { x, y } = this.samples;
+		const fromI = Math.max(0, Math.floor(bounds.minX / this.size) - this.i0);
+		const toI = Math.min(this.wide - 1, Math.floor(bounds.maxX / this.size) - this.i0);
+		const fromJ = Math.max(0, Math.floor(bounds.minY / this.size) - this.j0);
+		const toJ = Math.min(this.high - 1, Math.floor(bounds.maxY / this.size) - this.j0);
+		for (let i = fromI; i <= toI; i++) {
+			for (let j = fromJ; j <= toJ; j++) {
+				const bucket = i * this.high + j;
+				const end = this.start[bucket + 1] ?? 0;
+				for (let at = this.start[bucket] ?? 0; at < end; at++) {
+					const sample = this.members[at] ?? 0;
+					const sx = x[sample] ?? 0;
+					const sy = y[sample] ?? 0;
+					if (sx >= bounds.minX && sx <= bounds.maxX && sy >= bounds.minY && sy <= bounds.maxY) {
 						visit(sample);
 					}
 				}
 			}
 		}
 	}
-}
 
-/** Smooth per-point corridor and roughness: kernel-weighted average of nearby edge samples. */
-function corridorAt(index: SampleIndex, radius: number, x: number, y: number) {
-	const radiusSquared = radius * radius;
-	let weightSum = 0;
-	let corridor = 0;
-	let roughness = 0;
-	index.forEachWithin(
-		{ minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius },
-		(s) => {
-			const r2 = (s.x - x) ** 2 + (s.y - y) ** 2;
-			if (r2 >= radiusSquared) return;
-			const falloff = 1 - r2 / radiusSquared;
-			const w = falloff * falloff;
-			weightSum += w;
-			corridor += w * s.corridor;
-			roughness += w * s.roughness;
-		},
-	);
-	return weightSum === 0
-		? { corridor: 0, roughness: 0 }
-		: { corridor: corridor / weightSum, roughness: roughness / weightSum };
+	/** Smooth corridor and roughness at a point: a kernel-weighted average of the edge samples near it. */
+	corridorAt(radius: number, px: number, py: number): { corridor: number; roughness: number } {
+		const { x, y, corridor: corridors, roughness: roughnesses } = this.samples;
+		const radiusSquared = radius * radius;
+		const minX = px - radius;
+		const maxX = px + radius;
+		const minY = py - radius;
+		const maxY = py + radius;
+		let weightSum = 0;
+		let corridor = 0;
+		let roughness = 0;
+		const fromI = Math.max(0, Math.floor(minX / this.size) - this.i0);
+		const toI = Math.min(this.wide - 1, Math.floor(maxX / this.size) - this.i0);
+		const fromJ = Math.max(0, Math.floor(minY / this.size) - this.j0);
+		const toJ = Math.min(this.high - 1, Math.floor(maxY / this.size) - this.j0);
+		for (let i = fromI; i <= toI; i++) {
+			for (let j = fromJ; j <= toJ; j++) {
+				const bucket = i * this.high + j;
+				const end = this.start[bucket + 1] ?? 0;
+				for (let at = this.start[bucket] ?? 0; at < end; at++) {
+					const sample = this.members[at] ?? 0;
+					const sx = x[sample] ?? 0;
+					const sy = y[sample] ?? 0;
+					if (sx < minX || sx > maxX || sy < minY || sy > maxY) continue;
+					const r2 = (sx - px) ** 2 + (sy - py) ** 2;
+					if (r2 >= radiusSquared) continue;
+					const falloff = 1 - r2 / radiusSquared;
+					const w = falloff * falloff;
+					weightSum += w;
+					corridor += w * (corridors[sample] ?? 0);
+					roughness += w * (roughnesses[sample] ?? 0);
+				}
+			}
+		}
+		return weightSum === 0
+			? { corridor: 0, roughness: 0 }
+			: { corridor: corridor / weightSum, roughness: roughness / weightSum };
+	}
 }
 
 /**
@@ -302,22 +405,13 @@ function regionGrid(painted: Bounds, extent: Bounds, constants: FieldConstants):
 	return { cell, originI, originJ, width: endI - originI, height: endJ - originJ };
 }
 
-function tileFingerprint(
-	region: Grid,
-	mask: Uint8Array,
+/** The samples near a tile, added to its fingerprint: every one that its lattice can read. */
+function addSamples(
+	fingerprint: Fingerprint,
 	window: Grid,
 	samples: SampleIndex,
 	constants: FieldConstants,
-): string {
-	const fingerprint = new Fingerprint().addString(constants.key);
-	for (let j = 0; j < window.height; j++) {
-		const rj = window.originJ + j - region.originJ;
-		for (let i = 0; i < window.width; i++) {
-			const ri = window.originI + i - region.originI;
-			const inside = ri >= 0 && rj >= 0 && ri < region.width && rj < region.height;
-			fingerprint.add(inside ? (mask[rj * region.width + ri] ?? 0) : 0);
-		}
-	}
+): void {
 	const tileMinI = window.originI + constants.padCells;
 	const tileMinJ = window.originJ + constants.padCells;
 	const reach = {
@@ -326,40 +420,43 @@ function tileFingerprint(
 		maxX: (tileMinI + TILE_CELLS) * constants.cell + constants.sampleReach,
 		maxY: (tileMinJ + TILE_CELLS) * constants.cell + constants.sampleReach,
 	};
-	samples.forEachWithin(reach, (s) => {
+	const { x, y, corridor, roughness } = samples.samples;
+	samples.forEachWithin(reach, (sample) => {
 		fingerprint
-			.add(Math.round(s.x))
-			.add(Math.round(s.y))
-			.add(Math.round(s.corridor))
-			.add(Math.round(s.roughness * ROUGHNESS_PRECISION));
+			.add(Math.round(x[sample] ?? 0))
+			.add(Math.round(y[sample] ?? 0))
+			.add(Math.round(corridor[sample] ?? 0))
+			.add(Math.round((roughness[sample] ?? 0) * ROUGHNESS_PRECISION));
 	});
-	return fingerprint.digest();
 }
 
+/** The noise of a tile with nothing worked out yet. */
+function emptyNoise(key: string): TileNoise {
+	return {
+		key,
+		corridor: new Float64Array(TILE_CELLS * TILE_CELLS).fill(Number.NaN),
+		value: new Float64Array(TILE_CELLS * TILE_CELLS),
+	};
+}
+
+/**
+ * One tile's values. `noise` is what was worked out for the tile before, if anything: cells
+ * whose corridor is the very same take their noise from it, and what is worked out now is
+ * written into it.
+ */
 function computeTile(
 	tileI: number,
 	tileJ: number,
-	region: Grid,
+	padded: Grid,
 	mask: Uint8Array,
 	window: Grid,
-	samples: SampleIndex,
+	localCorridor: (x: number, y: number) => { corridor: number; roughness: number },
 	constants: FieldConstants,
 	{ generator, frame }: OutlineOptions,
+	noise: TileNoise,
+	counts: { noised: number },
 ): Float64Array {
-	const windowMask = new Uint8Array(window.width * window.height);
-	for (let j = 0; j < window.height; j++) {
-		const rj = window.originJ + j - region.originJ;
-		for (let i = 0; i < window.width; i++) {
-			const ri = window.originI + i - region.originI;
-			if (ri >= 0 && rj >= 0 && ri < region.width && rj < region.height) {
-				windowMask[j * window.width + i] = mask[rj * region.width + ri] ?? 0;
-			}
-		}
-	}
-	const distance = signedDistance(window, windowMask);
-	const localCorridor = coarseLattice(constants.latticeSpacing, (x, y) =>
-		corridorAt(samples, constants.kernelRadius, x, y),
-	);
+	const distance = signedDistance(window, cropGrid(padded, mask, window));
 	const tileGrid: Grid = {
 		cell: constants.cell,
 		originI: tileI,
@@ -370,29 +467,36 @@ function computeTile(
 	const values = new Float64Array(TILE_CELLS * TILE_CELLS);
 	for (let j = 0; j < TILE_CELLS; j++) {
 		for (let i = 0; i < TILE_CELLS; i++) {
+			const cell = j * TILE_CELLS + i;
 			const d = distance[(j + constants.padCells) * window.width + i + constants.padCells] ?? 0;
 			const clamped = Math.max(-constants.maxAmplitude, Math.min(constants.maxAmplitude, d));
 			if (Math.abs(d) >= constants.maxAmplitude) {
-				values[j * TILE_CELLS + i] = clamped;
+				values[cell] = clamped;
 				continue;
 			}
 			const x = cellX(tileGrid, i);
 			const y = cellY(tileGrid, j);
 			const { corridor, roughness } = localCorridor(x, y);
 			const amplitude = corridor * generator.amplitudeOfCorridor * roughness;
-			values[j * TILE_CELLS + i] =
-				amplitude > 0 && Math.abs(d) < amplitude
-					? d +
-						amplitude *
-							coastNoise(
-								x,
-								y,
-								corridor * generator.baseWavelengthOfCorridor,
-								constants.ladder,
-								generator,
-								frame.seed,
-							)
-					: clamped;
+			if (!(amplitude > 0 && Math.abs(d) < amplitude)) {
+				values[cell] = clamped;
+				continue;
+			}
+			let swing = noise.value[cell] ?? 0;
+			if (noise.corridor[cell] !== corridor) {
+				swing = coastNoise(
+					x,
+					y,
+					corridor * generator.baseWavelengthOfCorridor,
+					constants.ladder,
+					generator,
+					frame.seed,
+				);
+				noise.corridor[cell] = corridor;
+				noise.value[cell] = swing;
+				counts.noised += 1;
+			}
+			values[cell] = d + amplitude * swing;
 		}
 	}
 	return values;
@@ -433,7 +537,17 @@ export function naturalOutline(
 		return [];
 	}
 
-	const mask = rasterize(region, pathsToRings(land, frame.quantumM));
+	// The mask reaches as far beyond the region as a tile reads beyond itself, in rows of whole
+	// words, so every tile's window lies inside it and is told apart a word at a time.
+	const padded: Grid = {
+		cell: constants.cell,
+		originI: region.originI - constants.padCells,
+		originJ: region.originJ - constants.padCells,
+		width: wholeWords(region.width + constants.padCells * 2),
+		height: region.height + constants.padCells * 2,
+	};
+	const mask = rasterize(padded, pathsToRings(land, frame.quantumM));
+	const words = [maskWords(mask)];
 	const samples = new SampleIndex(
 		boundarySamples(
 			land,
@@ -446,6 +560,10 @@ export function naturalOutline(
 		constants.kernelRadius,
 	);
 
+	// One lattice serves every tile: its nodes belong to the world, not to a tile.
+	const localCorridor = coarseLattice(constants.latticeSpacing, (x, y) =>
+		samples.corridorAt(constants.kernelRadius, x, y),
+	);
 	const live = new Set<string>();
 	const placed: { ti: number; tj: number; values: Float64Array; signs: Int8Array }[] = [];
 	const outlineKey = new Fingerprint()
@@ -466,11 +584,26 @@ export function naturalOutline(
 			};
 			const key = `${tileI},${tileJ}`;
 			live.add(key);
-			const fingerprint = tileFingerprint(region, mask, window, samples, constants);
+			const painted = windowDigest(padded, words, window);
+			const print = new Fingerprint().addString(constants.key).add(painted.a).add(painted.b);
+			addSamples(print, window, samples, constants);
+			const fingerprint = print.digest();
 			let entry = cache.tiles.get(key);
 			if (entry?.fingerprint !== fingerprint) {
-				const tile = computeTile(tileI, tileJ, region, mask, window, samples, constants, options);
-				entry = { fingerprint, values: tile, signs: blockSigns(tile) };
+				const noise = entry?.noise?.key === constants.key ? entry.noise : emptyNoise(constants.key);
+				const tile = computeTile(
+					tileI,
+					tileJ,
+					padded,
+					mask,
+					window,
+					localCorridor,
+					constants,
+					options,
+					noise,
+					cache,
+				);
+				entry = { fingerprint, values: tile, signs: blockSigns(tile), noise };
 				cache.tiles.set(key, entry);
 				cache.computed += 1;
 			}

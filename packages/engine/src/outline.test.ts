@@ -138,6 +138,28 @@ describe('tiled coast cache', () => {
 		);
 	});
 
+	// A tile was worked out whole whenever anything in reach of it changed, noise and all, though
+	// the noise at a cell changes only where a stroke near it changes its corridor.
+	it('works the noise out again only near an edit, in a tile it computes again, and gives what a fresh run gives', () => {
+		// Two islands in one tile of the coast's field, too far apart to share a corridor.
+		const west = op(circle(200_000, 500_000, RADIUS / 2));
+		const east = op(circle(800_000, 500_000, RADIUS / 2));
+		const cache = new OutlineCache();
+		naturalOutline(foldSurface([west, east], FRAME), [west, east], wide, cache);
+		const first = cache.noised;
+		const computed = cache.computed;
+		expect(first).toBeGreaterThan(0);
+		const nudged = [west, east, op(circle(800_000 + RADIUS / 2, 500_000, RADIUS / 6))];
+		const land = foldSurface(nudged, FRAME);
+		const coastline = naturalOutline(land, nudged, wide, cache);
+		expect(cache.computed).toBeGreaterThan(computed);
+		const again = cache.noised - first;
+		expect(again).toBeGreaterThan(0);
+		// The western island's noise is as it was: well under the whole tile's is worked out.
+		expect(again).toBeLessThan(first * 0.8);
+		expect(coastline).toEqual(naturalOutline(land, nudged, wide));
+	});
+
 	it('recomputes only tiles near a local edit', () => {
 		const ops = spread(15);
 		const cache = new OutlineCache();

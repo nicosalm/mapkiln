@@ -47,6 +47,25 @@ describe('stage switch', () => {
 		(stage('Terrain').element() as HTMLElement).focus();
 		await userEvent.keyboard('{ArrowRight}{Enter}');
 		await expect.poll(() => editor.stage).toBe('places');
+		await userEvent.keyboard('{ArrowRight}{Enter}');
+		await expect.poll(() => editor.stage).toBe('view');
+		await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{Enter}');
+		await expect.poll(() => editor.stage).toBe('terrain');
+	});
+
+	it('goes to View, where the world is only looked at, and leaves it by the switch alone', async () => {
+		const editor = shown();
+		await stage('View').click();
+		expect(editor.stage).toBe('view');
+		expect(editor.canEdit).toBe(false);
+		await expect.element(stage('View')).toBeChecked();
+		// A brush's key does not leave it.
+		editor.tool = 'land';
+		await expect.element(stage('View')).toBeChecked();
+		await stage('Terrain').click();
+		expect(editor.canEdit).toBe(true);
+		expect(editor.tool).toBe('land');
+		await expect.element(stage('Terrain')).toBeChecked();
 	});
 
 	it('follows the stage when a tool of another stage is taken up', async () => {
@@ -78,9 +97,12 @@ describe('stage switch', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
-	it('has no accessibility violations', async () => {
-		shown();
+	it('has no accessibility violations, in a stage that changes the world and in the one that views it', async () => {
+		const editor = shown();
 		await expect.element(stage('Terrain')).toBeChecked();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		editor.stage = 'view';
+		await expect.element(stage('View')).toBeChecked();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

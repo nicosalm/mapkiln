@@ -182,3 +182,72 @@ describe('outline panel', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });
+
+describe('outline panel, where the world is only viewed', () => {
+	it('says where names are given while nothing is named', async () => {
+		const editor = await shown();
+		editor.stage = 'view';
+		await expect
+			.element(page.getByText(/Nothing is named yet\. Names are given in Places\./))
+			.toBeVisible();
+	});
+
+	it('lists the same names, to select and bring into view, with nothing to change them by', async () => {
+		const editor = await shown();
+		const id = await name(editor, WEST, 'Greywood');
+		editor.select(undefined);
+		editor.stage = 'view';
+		await expect.element(row('Greywood')).toBeVisible();
+		await expect.element(button('Rename Greywood')).not.toBeInTheDocument();
+		await expect.element(button('Remove the name Greywood')).not.toBeInTheDocument();
+		await expect.element(row('Greywood')).not.toHaveAttribute('aria-keyshortcuts');
+		editor.view = { ...editor.view, centerX: 3_000_000, magnification: 8 };
+		await row('Greywood').click();
+		expect(editor.selectedId).toBe(id);
+		expect(editor.view.centerX).toBeCloseTo(WEST.x, -3);
+		await expect.element(row('Greywood')).toHaveAttribute('aria-current', 'true');
+		// The keys that change a name do nothing on its row.
+		(row('Greywood').element() as HTMLElement).focus();
+		await userEvent.keyboard('{F2}{Delete}');
+		expect(editor.naming).toBeUndefined();
+		expect(editor.entity(id)?.name).toBe('Greywood');
+		// In the stage where things are named, the row has its buttons and its keys again.
+		editor.stage = 'places';
+		await expect.element(button('Rename Greywood')).toBeInTheDocument();
+		await expect.element(row('Greywood')).toHaveAttribute('aria-keyshortcuts', 'F2 Delete');
+	});
+
+	it('lists a name with nothing to hold on to, without offering to place or remove it', async () => {
+		const editor = await shown();
+		const id = await name(editor, WEST, 'Greywood');
+		editor.paint({ layer: 'cover', value: null }, [square(WEST, FOREST_HALF_M * 2)], CORRIDOR_M);
+		await derived(editor);
+		editor.stage = 'view';
+		await expect.element(group('Unplaced')).toBeVisible();
+		await expect.element(page.getByText('No cover where it was.')).toBeVisible();
+		await expect.element(page.getByText(/What these named is gone from the map\./)).toBeVisible();
+		await expect.element(page.getByText(/Place a name on another/)).not.toBeInTheDocument();
+		await expect.element(button('Place Greywood')).not.toBeInTheDocument();
+		await expect.element(button('Remove the name Greywood')).not.toBeInTheDocument();
+		expect(editor.entity(id)?.name).toBe('Greywood');
+	});
+
+	it('has no accessibility violations, empty, listing names, and with one unplaced', async () => {
+		const editor = await shown();
+		editor.stage = 'view';
+		await expect.element(page.getByText(/Nothing is named yet/)).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		editor.stage = 'places';
+		await name(editor, WEST, 'Greywood');
+		await name(editor, BARE, 'Aldmark');
+		editor.stage = 'view';
+		await expect.element(row('Greywood')).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		editor.stage = 'places';
+		editor.paint({ layer: 'cover', value: null }, [square(WEST, FOREST_HALF_M * 2)], CORRIDOR_M);
+		await derived(editor);
+		editor.stage = 'view';
+		await expect.element(group('Unplaced')).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});

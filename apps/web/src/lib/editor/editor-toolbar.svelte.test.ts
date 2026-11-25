@@ -1,3 +1,5 @@
+// The app's own styles: what parts the bar's groups is CSS.
+import '../../routes/layout.css';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
@@ -7,8 +9,8 @@ import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
 import EditorToolbar from './editor-toolbar.svelte';
 import { SHORTCUTS } from './shortcuts';
-import type { StageId } from './stages';
-import { TOOLS, type ToolId } from './tools';
+import { STAGES } from './stages';
+import { type ToolId, toolsOf } from './tools';
 
 function shown(tool: ToolId = 'land'): Editor {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -17,8 +19,12 @@ function shown(tool: ToolId = 'land'): Editor {
 	return editor;
 }
 
-/** The tools a stage shows: its own, then those at hand in every stage. */
-const toolsOf = (stage: StageId) => TOOLS.filter((tool) => !tool.stage || tool.stage === stage);
+/** The tools the bar shows, as they are named, from the top. */
+const labels = () =>
+	page
+		.getByRole('radio')
+		.elements()
+		.map((control) => control.getAttribute('aria-label'));
 const toolButton = (name: string) => page.getByRole('radio', { name, exact: true });
 const button = (name: string) => page.getByRole('button', { name, exact: true });
 /** The key cue a control shows, or nothing. */
@@ -28,11 +34,6 @@ const cueOf = (control: Element) =>
 describe('editor toolbar', () => {
 	it('shows the tools of the stage in use, and those at hand in every stage', async () => {
 		const editor = shown();
-		const labels = () =>
-			page
-				.getByRole('radio')
-				.elements()
-				.map((control) => control.getAttribute('aria-label'));
 		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Pan', 'Measure']);
 		editor.stage = 'places';
 		await expect.element(toolButton('Select')).toBeChecked();
@@ -47,7 +48,7 @@ describe('editor toolbar', () => {
 
 	it('shows each tool’s key in its corner, and names it for assistive technology', async () => {
 		const editor = shown();
-		for (const stage of ['terrain', 'places'] as const) {
+		for (const { id: stage } of STAGES) {
 			editor.stage = stage;
 			for (const tool of toolsOf(stage)) {
 				const control = toolButton(tool.label);
@@ -78,6 +79,38 @@ describe('editor toolbar', () => {
 		for (const name of ['Undo', 'Redo']) {
 			expect(cueOf(button(name).element())).toBeUndefined();
 			await expect.element(button(name)).not.toHaveAttribute('aria-keyshortcuts');
+		}
+	});
+
+	it('shows only what looks where the world is only viewed: no brush, and nothing to take back', async () => {
+		const editor = shown();
+		editor.stage = 'view';
+		await expect.element(toolButton('Select')).toBeChecked();
+		expect(labels()).toEqual(['Select', 'Pan', 'Measure']);
+		for (const name of ['Undo', 'Redo', 'Larger brush', 'Smaller brush']) {
+			await expect.element(button(name)).not.toBeInTheDocument();
+		}
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		// A brush's key takes up nothing there; the stages that change the world have it all again.
+		editor.tool = 'relief';
+		await expect.element(toolButton('Select')).toBeChecked();
+		editor.stage = 'terrain';
+		await expect.element(button('Undo')).toBeInTheDocument();
+		await expect.element(button('Redo')).toBeInTheDocument();
+	});
+
+	// Regression: the styles that give a rule its size never applied, so nothing showed
+	// between the tools, the brush's size and what takes a change back.
+	it('parts its groups with a rule across the bar', async () => {
+		shown('land');
+		await expect.element(button('Undo')).toBeInTheDocument();
+		const rules = Array.from(document.querySelectorAll('[data-slot="separator"]'), (rule) =>
+			rule.getBoundingClientRect(),
+		);
+		expect(rules).toHaveLength(2);
+		for (const rule of rules) {
+			expect(rule.height).toBe(1);
+			expect(rule.width).toBeGreaterThan(0);
 		}
 	});
 

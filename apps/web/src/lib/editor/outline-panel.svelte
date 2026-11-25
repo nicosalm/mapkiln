@@ -1,7 +1,9 @@
 <!--
 	The outline (PLAN D34): everything named on the map as a list, by kind, with the names
 	that have nothing to hold on to first. It is how the map's content is reached without a
-	pointer: a name is selected, changed, removed or pointed at another place from here.
+	pointer: a name is selected, changed, removed or pointed at another place from here. Where
+	the world is only viewed it lists the same names, to select and bring into view, with
+	nothing to change them by.
 -->
 <script lang="ts">
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -33,7 +35,7 @@
 
 	/** What the keyboard does to the name whose row it is on, beyond pressing its buttons. */
 	function onRowKeyDown(event: KeyboardEvent, entity: NamedEntity): void {
-		if (event.target !== event.currentTarget) return;
+		if (event.target !== event.currentTarget || !editor.canEdit) return;
 		if (event.key === 'F2') {
 			event.preventDefault();
 			editor.rename(entity.id);
@@ -80,7 +82,11 @@
 		<div class="flex flex-col gap-5 overflow-y-auto p-3">
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
-					Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name.
+					{#if editor.canEdit}
+						Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name.
+					{:else}
+						Nothing is named yet. Names are given in Places.
+					{/if}
 				</p>
 			{/if}
 			{#if unplaced.length > 0}
@@ -89,7 +95,11 @@
 						Unplaced
 					</h3>
 					<p class="text-fg-muted text-xs">
-						What these named is gone from the map. Place a name on another of its kind, or remove it.
+						{#if editor.canEdit}
+							What these named is gone from the map. Place a name on another of its kind, or remove it.
+						{:else}
+							What these named is gone from the map.
+						{/if}
 					</p>
 					<ul class="flex flex-col gap-1">
 						{#each unplaced as entity (entity.id)}
@@ -98,21 +108,23 @@
 								<span class="text-fg-muted text-xs">
 									No {NAME_GROUPS[entity.type].noun} where it was.
 								</span>
-								<div class="flex items-center gap-1">
-									<Button
-										variant="outline"
-										size="sm"
-										aria-label={`Place ${entity.name}`}
-										aria-pressed={editor.placingId === entity.id}
-										onclick={() =>
-											editor.placingId === entity.id ? editor.stopPlacing() : editor.startPlacing(entity.id)}
-									>
-										<MapPinIcon />
-										Place
-									</Button>
-									<span class="flex-1"></span>
-									{@render actions(entity)}
-								</div>
+								{#if editor.canEdit}
+									<div class="flex items-center gap-1">
+										<Button
+											variant="outline"
+											size="sm"
+											aria-label={`Place ${entity.name}`}
+											aria-pressed={editor.placingId === entity.id}
+											onclick={() =>
+												editor.placingId === entity.id ? editor.stopPlacing() : editor.startPlacing(entity.id)}
+										>
+											<MapPinIcon />
+											Place
+										</Button>
+										<span class="flex-1"></span>
+										{@render actions(entity)}
+									</div>
+								{/if}
 							</li>
 						{/each}
 					</ul>
@@ -136,7 +148,7 @@
 									type="button"
 									class="hover:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3"
 									aria-current={entity.id === editor.selectedId ? 'true' : undefined}
-									aria-keyshortcuts="F2 Delete"
+									aria-keyshortcuts={editor.canEdit ? 'F2 Delete' : undefined}
 									onclick={() => editor.reveal(entity.id)}
 									onkeydown={(event) => onRowKeyDown(event, entity)}
 								>
@@ -145,11 +157,13 @@
 										{capitalized(editor.nounOfEntity(entity))}
 									</span>
 								</button>
-								<div
-									class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100"
-								>
-									{@render actions(entity)}
-								</div>
+								{#if editor.canEdit}
+									<div
+										class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100"
+									>
+										{@render actions(entity)}
+									</div>
+								{/if}
 							</li>
 						{/each}
 					</ul>

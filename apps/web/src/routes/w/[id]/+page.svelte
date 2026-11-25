@@ -189,7 +189,10 @@
 				{@const editor = current.editor}
 				{@const panel = STAGE_PANELS[editor.stage]}
 				{@const open = panel.isOpen(editor)}
-				<ColorToggle {editor} />
+				<!-- The world's colors are part of the world: where it is only viewed they are not changed. -->
+				{#if editor.canEdit}
+					<ColorToggle {editor} />
+				{/if}
 				<Button
 					variant="ghost"
 					size="sm"

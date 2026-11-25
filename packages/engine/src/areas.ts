@@ -6,8 +6,10 @@ import type { Ring } from '@map/scene';
 import {
 	ClipType,
 	FillRule,
+	getBounds,
 	getBoundsPaths,
 	intersect,
+	type Path64,
 	type Paths64,
 	type Rect64,
 } from 'clipper2-ts';
@@ -58,17 +60,52 @@ export class AreaFoldCache extends PrefixFold<AreaOp, AreaFold> {
 	}
 }
 
+/** One class's area on land as last cut, with what it was cut from. */
+interface CutArea {
+	/** What was painted with the class. */
+	painted: Paths64;
+	/** The rings of the coast near enough to cut it. */
+	coast: Path64[];
+	area: Paths64;
+}
+
 /** Results reused between derives, per area layer. */
 export class AreaCaches {
 	readonly fold = new AreaFoldCache();
 	/** The areas on land as last cut, kept while what was painted and the coast both stand. */
 	onLand?: { painted: AreaFold; land: Paths64; areas: Map<ClassId, Paths64> };
+	/**
+	 * Each class's area as last cut. A stroke of another class, or a change to the coast far
+	 * from what a class covers, leaves that class's area the very object it was.
+	 */
+	cut = new Map<ClassId, CutArea>();
+	/** How many classes were cut to the land: the rest were kept. */
+	cuts = 0;
+}
+
+/** Whether two lists of rings hold the very same points in the same order. */
+function sameRings(a: readonly Path64[], b: readonly Path64[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let r = 0; r < a.length; r++) {
+		const one = a[r];
+		const other = b[r];
+		if (!one || !other || one.length !== other.length) return false;
+		if (one === other) continue;
+		for (let k = 0; k < one.length; k++) {
+			if (one[k]?.x !== other[k]?.x || one[k]?.y !== other[k]?.y) return false;
+		}
+	}
+	return true;
 }
 
 /**
  * Every painted class, cut to the land. An area keeps exactly the shape it was painted with:
  * areas are drawn as relief and soft cover, which fade at their edges on their own, so what
  * is painted is what is covered. `land` is the derived coastline in world units.
+ *
+ * A class is cut by the rings of the coast whose bounds meet its own: no other can touch it.
+ * While those rings and what was painted with the class stand, so does its area, whatever
+ * else on the map has changed.
  */
 export function areasOnLand(
 	ops: readonly AreaOp[],
@@ -80,12 +117,27 @@ export function areasOnLand(
 	// The fold and the coast are the very same objects while nothing changed them.
 	if (caches.onLand?.painted === painted && caches.onLand.land === land) return caches.onLand.areas;
 	const areas = new Map<ClassId, Paths64>();
-	if (land.length > 0) {
+	const cut = new Map<ClassId, CutArea>();
+	if (land.length > 0 && painted.size > 0) {
+		const ringBounds = land.map((ring) => getBounds(ring));
 		for (const [classId, region] of painted) {
-			const onLand = intersect(region, land, FillRule.NonZero);
-			if (onLand.length > 0) areas.set(classId, onLand);
+			const bounds = getBoundsPaths(region);
+			const coast = land.filter((_, index) => {
+				const ring = ringBounds[index];
+				return ring !== undefined && overlaps(ring, bounds);
+			});
+			const held = caches.cut.get(classId);
+			let area = held?.area;
+			if (!held || held.painted !== region || !sameRings(held.coast, coast)) {
+				area = intersect(region, coast, FillRule.NonZero);
+				caches.cuts += 1;
+			}
+			if (!area) continue;
+			cut.set(classId, { painted: region, coast, area });
+			if (area.length > 0) areas.set(classId, area);
 		}
 	}
+	caches.cut = cut;
 	caches.onLand = { painted, land, areas };
 	return areas;
 }

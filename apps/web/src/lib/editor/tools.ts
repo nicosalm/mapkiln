@@ -20,8 +20,13 @@ export interface ToolDef {
 	hint: string;
 	shortcut: string;
 	icon: Component;
-	/** The stage the tool belongs to (PLAN D67); a tool with none is at hand in every stage. */
-	stage?: StageId;
+	/**
+	 * The stages the tool belongs to (PLAN D67), the first being the one its key goes to from
+	 * elsewhere; a tool with none is at hand in every stage.
+	 */
+	stages?: readonly StageId[];
+	/** What the tool does in a stage where that is not what `hint` says. */
+	hintIn?: Partial<Record<StageId, string>>;
 	paints?: ToolPaint;
 	/** Pointing names things: a click picks what is under it. */
 	points?: boolean;
@@ -36,7 +41,7 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Paint land. Draw a closed outline to fill it.',
 		shortcut: 'b',
 		icon: BrushIcon,
-		stage: 'terrain',
+		stages: ['terrain'],
 		paints: { layer: 'surface', value: 'land' },
 	},
 	{
@@ -45,7 +50,7 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Paint water to carve coasts and lakes.',
 		shortcut: 'e',
 		icon: DropletIcon,
-		stage: 'terrain',
+		stages: ['terrain'],
 		paints: { layer: 'surface', value: 'water' },
 	},
 	{
@@ -54,7 +59,7 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Paint mountains and other high ground on land. Choose Clear to remove it.',
 		shortcut: 't',
 		icon: MountainIcon,
-		stage: 'terrain',
+		stages: ['terrain'],
 		paints: { layer: 'relief' },
 	},
 	{
@@ -63,7 +68,7 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Paint forests and other ground cover on land. Choose Clear to remove it.',
 		shortcut: 'f',
 		icon: TreesIcon,
-		stage: 'terrain',
+		stages: ['terrain'],
 		paints: { layer: 'cover' },
 	},
 	{
@@ -72,7 +77,8 @@ export const TOOLS: readonly ToolDef[] = [
 		hint: 'Click a land, a sea, a lake, a range, a forest or a river to name it. Click a name to change it.',
 		shortcut: 'v',
 		icon: MousePointer2Icon,
-		stage: 'places',
+		stages: ['places', 'view'],
+		hintIn: { view: 'Click a name, or what it names, to select it. Drag to move around.' },
 		points: true,
 	},
 	{
@@ -96,4 +102,19 @@ export function toolById(id: ToolId): ToolDef {
 	const tool = TOOLS.find((candidate) => candidate.id === id);
 	if (!tool) throw new Error(`Unknown tool: ${id}`);
 	return tool;
+}
+
+/** The tools a stage shows: its own, then those at hand in every stage. */
+export function toolsOf(stage: StageId): ToolDef[] {
+	return TOOLS.filter((tool) => !tool.stages || tool.stages.includes(stage));
+}
+
+/** What a tool does in a stage, as its tooltip says it. */
+export function toolHint(tool: ToolDef, stage: StageId): string {
+	return tool.hintIn?.[stage] ?? tool.hint;
+}
+
+/** Whether a stage has a tool that points at what is named: its selection is then drawn. */
+export function stagePoints(stage: StageId): boolean {
+	return toolsOf(stage).some((tool) => tool.points === true);
 }

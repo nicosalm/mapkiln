@@ -12,12 +12,12 @@
 	import KeyCue from './key-cue.svelte';
 	import { keyCue, SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
-	import { TOOLS, type ToolId, toolById } from './tools';
+	import { TOOLS, type ToolId, toolById, toolHint, toolsOf } from './tools';
 
 	let { editor }: { editor: Editor } = $props();
 
 	/** The tools of the stage in use, then those at hand in every stage (PLAN D67). */
-	const tools = $derived(TOOLS.filter((tool) => !tool.stage || tool.stage === editor.stage));
+	const tools = $derived(toolsOf(editor.stage));
 
 	function selectTool(value: string) {
 		const tool = TOOLS.find((candidate) => candidate.id === value);
@@ -58,7 +58,7 @@
 						{tool.label}
 						<Kbd.Root>{tool.shortcut.toUpperCase()}</Kbd.Root>
 					</div>
-					<p class="opacity-80">{tool.hint}</p>
+					<p class="opacity-80">{toolHint(tool, editor.stage)}</p>
 				</Tooltip.Content>
 			</Tooltip.Root>
 		{/each}
@@ -89,21 +89,24 @@
 		/>
 	{/if}
 
-	<Separator />
-	<ToolButton
-		size="icon-lg"
-		label="Undo"
-		icon={Undo2Icon}
-		binding={SHORTCUTS.undo}
-		disabledReason={editor.canUndo ? undefined : 'Nothing to undo'}
-		onclick={() => editor.undo()}
-	/>
-	<ToolButton
-		size="icon-lg"
-		label="Redo"
-		icon={Redo2Icon}
-		binding={SHORTCUTS.redo}
-		disabledReason={editor.canRedo ? undefined : 'Nothing to redo'}
-		onclick={() => editor.redo()}
-	/>
+	<!-- Where the world is only viewed there is nothing to take back: no change is made there. -->
+	{#if editor.canEdit}
+		<Separator />
+		<ToolButton
+			size="icon-lg"
+			label="Undo"
+			icon={Undo2Icon}
+			binding={SHORTCUTS.undo}
+			disabledReason={editor.canUndo ? undefined : 'Nothing to undo'}
+			onclick={() => editor.undo()}
+		/>
+		<ToolButton
+			size="icon-lg"
+			label="Redo"
+			icon={Redo2Icon}
+			binding={SHORTCUTS.redo}
+			disabledReason={editor.canRedo ? undefined : 'Nothing to redo'}
+			onclick={() => editor.redo()}
+		/>
+	{/if}
 </div>

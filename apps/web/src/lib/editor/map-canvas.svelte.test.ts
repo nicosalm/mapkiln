@@ -192,3 +192,75 @@ describe('map canvas, naming', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });
+
+/** The same land with its forest named Greywood, seen in the stage where the world is only viewed. */
+async function viewed(center: Point = BARE): Promise<{ editor: Editor; forest: string }> {
+	const editor = await shown(center);
+	await editor.clickAt(editor.pageOf(WEST));
+	editor.commitName('Greywood');
+	await derived(editor);
+	const forest = editor.selectedId ?? '';
+	editor.select(undefined);
+	editor.stage = 'view';
+	return { editor, forest };
+}
+
+describe('map canvas, where the world is only viewed', () => {
+	it('says the name of what the pointer is over, and nothing over what has none', async () => {
+		const { editor } = await viewed(WEST);
+		focusCanvas();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.poll(() => cue()).toBe('Greywood, forest');
+		// The land the forest stands on has no name: a click there would do nothing, and nothing is said.
+		const bare = editor.pageOf(BARE);
+		editor.view = { ...editor.view, centerX: bare.x, centerY: bare.y };
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.poll(() => editor.pointed?.found).toEqual([]);
+		expect(cue()).toBeUndefined();
+	});
+
+	it('selects what is named on Enter, and neither names, renames nor removes', async () => {
+		const { editor, forest } = await viewed(WEST);
+		focusCanvas();
+		// With no pointer on the map yet, Enter has nothing to select and types no name.
+		await userEvent.keyboard('{Enter}');
+		expect(editor.naming).toBeUndefined();
+		await userEvent.keyboard('{ArrowRight}{Enter}');
+		await expect.poll(() => editor.selectedId).toBe(forest);
+		await userEvent.keyboard('{F2}');
+		await expect.element(field('Name of this forest')).not.toBeInTheDocument();
+		await userEvent.keyboard('{Delete}');
+		expect(editor.entity(forest)?.name).toBe('Greywood');
+		await expect.element(tag('Greywood')).toBeInTheDocument();
+	});
+
+	it('selects a name by a click on its tag, and types no other for it on a second', async () => {
+		const { editor, forest } = await viewed(WEST);
+		expect(getComputedStyle(tag('Greywood').element()).pointerEvents).toBe('auto');
+		await tag('Greywood').click();
+		expect(editor.selectedId).toBe(forest);
+		await tag('Greywood').dblClick();
+		expect(editor.naming).toBeUndefined();
+		await expect.element(field('Name of this forest')).not.toBeInTheDocument();
+	});
+
+	it('tells assistive technology what the keys do there, and nothing of the keys that change a name', async () => {
+		const { editor } = await viewed();
+		const hint = () =>
+			(
+				document.getElementById(canvas().element().getAttribute('aria-describedby') ?? '')
+					?.textContent ?? ''
+			).replace(/\s+/g, ' ');
+		expect(hint()).toMatch(/Enter selects what is named/);
+		expect(hint()).not.toMatch(/F2|Delete|renames|removes/);
+		editor.stage = 'places';
+		await expect.poll(() => hint()).toMatch(/F2 renames the selected name and Delete removes it/);
+	});
+
+	it('has no accessibility violations, with a name selected', async () => {
+		const { editor, forest } = await viewed(WEST);
+		editor.select(forest);
+		await expect.element(tag('Greywood')).toBeInTheDocument();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});

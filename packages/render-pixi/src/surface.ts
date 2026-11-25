@@ -575,6 +575,9 @@ void main() {
 	finalColor = vec4(min(water * speckAt(cell), 1.0), 1.0);
 }`;
 
+/** Where each of a tile's fields lies among the channels of its ground texture. */
+const GROUND = { heights: 0, inland: 1, canopy: 2, flat: 3 } as const;
+
 /** IEEE 754 half-float bits of a number: what the ground texture stores. */
 const scratch = new Float32Array(1);
 const scratchBits = new Uint32Array(scratch.buffer);
@@ -588,7 +591,11 @@ const SIGN_SHIFT_HALF = 15;
 
 function toHalf(value: number): number {
 	scratch[0] = value;
-	const bits = scratchBits[0] ?? 0;
+	return halfOfBits(scratchBits[0] ?? 0);
+}
+
+/** The half-float bits of a single-precision number given by its own bits. */
+function halfOfBits(bits: number): number {
 	const sign = (bits >>> SIGN_SHIFT_SINGLE) << SIGN_SHIFT_HALF;
 	const exponent =
 		((bits >>> SINGLE_MANTISSA_BITS) & BYTE_MAX) - SINGLE_EXPONENT_BIAS + HALF_EXPONENT_BIAS;
@@ -620,6 +627,17 @@ const COARSE_CHANNELS = 2;
  * A coarse field's values as a texture, a second set of them in its second channel; a single
  * cell holding `empty` when there is no field.
  */
+/**
+ * Fills one channel of a tile's ground texture with a field's values as half floats. The
+ * values are read by their bits where they lie: every tile of a map is filled when it opens.
+ */
+function fillChannel(texture: Uint16Array, channel: number, values: Float32Array): void {
+	const bits = new Uint32Array(values.buffer, values.byteOffset, values.length);
+	for (let k = 0; k < bits.length; k++) {
+		texture[k * GROUND_CHANNELS + channel] = halfOfBits(bits[k] ?? 0);
+	}
+}
+
 function coarseTexture(
 	grid: CoarseGrid | undefined,
 	values: Float32Array | undefined,
@@ -1054,13 +1072,12 @@ export class SurfaceRenderer {
 		refine: () => void;
 		release: () => void;
 	} {
+		// A channel the tile has nothing for stays as it was made: all zeros.
 		const ground = new Uint16Array(S * S * GROUND_CHANNELS);
-		for (let k = 0; k < S * S; k++) {
-			ground[k * GROUND_CHANNELS] = toHalf(item.heights[k] ?? 0);
-			ground[k * GROUND_CHANNELS + 1] = toHalf(item.inland[k] ?? 0);
-			ground[k * GROUND_CHANNELS + 2] = toHalf(item.canopy?.[k] ?? 0);
-			ground[k * GROUND_CHANNELS + 3] = toHalf(item.flat?.[k] ?? 0);
-		}
+		fillChannel(ground, GROUND.heights, item.heights);
+		fillChannel(ground, GROUND.inland, item.inland);
+		if (item.canopy) fillChannel(ground, GROUND.canopy, item.canopy);
+		if (item.flat) fillChannel(ground, GROUND.flat, item.flat);
 		const source = new BufferImageSource({
 			resource: ground,
 			width: S,

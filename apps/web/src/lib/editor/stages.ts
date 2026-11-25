@@ -1,10 +1,12 @@
-// The editor's stages (PLAN D67). Shaping a world and naming what is on it are different
-// work, done one after the other: each stage shows its own tools and its own panel, on the
-// same canvas. A stage locks nothing out: choosing a tool of the other stage goes there.
+// The editor's stages (PLAN D67, D71). Shaping a world, naming what is on it and looking at it
+// are different work: each stage shows its own tools and its own panel, on the same canvas.
+// The stages that change the world lock nothing out: choosing a tool of another goes there.
+// The stage that only views it holds: nothing done in it changes the world, and no tool's key
+// leaves it.
 import type { Editor } from './editor.svelte';
 import type { ToolId } from './tools';
 
-export type StageId = 'terrain' | 'places';
+export type StageId = 'terrain' | 'places' | 'view';
 
 export interface StageDef {
 	id: StageId;
@@ -12,6 +14,8 @@ export interface StageDef {
 	hint: string;
 	/** The tool the stage opens with, until another of its tools has been used. */
 	tool: ToolId;
+	/** A stage for looking at the world: nothing done in it changes the world. */
+	viewOnly?: true;
 	/** What in the stage waits to be seen to, counted on its switch. */
 	waiting?: { count(editor: Editor): number; what: string };
 }
@@ -29,6 +33,13 @@ export const STAGES: readonly StageDef[] = [
 		hint: 'Name what is on the map.',
 		tool: 'select',
 		waiting: { count: (editor) => editor.unplaced.length, what: 'unplaced' },
+	},
+	{
+		id: 'view',
+		label: 'View',
+		hint: 'Look around the map. Nothing done here changes it.',
+		tool: 'select',
+		viewOnly: true,
 	},
 ];
 

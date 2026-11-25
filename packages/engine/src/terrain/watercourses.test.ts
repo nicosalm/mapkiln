@@ -273,6 +273,41 @@ describe('watercourses', () => {
 		expect(cache.drawn - drawnBefore).toBeGreaterThan(0);
 	});
 
+	// How far each node lies from the shore was measured over the whole map on every change to
+	// the ground, though relief painted inland moves no shore.
+	it('measures how far each node lies from the shore once for as long as the shore stands, and anew when it moves', () => {
+		const heights = new HeightCache();
+		const groundOn = (radiusM: number, hills: Paths64) =>
+			heightfield(
+				{
+					land: [ringToPath(circle(0, 0, radiusM), FRAME.quantumM, 0)],
+					relief: fantasyPack.relief.map((cls: ReliefClass) => ({
+						cls,
+						outline: cls.id === 'mountains' ? range : cls.id === 'hills' ? hills : [],
+					})),
+					generator: terrainGenerator,
+					frame: FRAME,
+					metersPerMm: METERS_PER_MM,
+				},
+				heights,
+			);
+		const hills = [ringToPath(circle(ISLAND_RADIUS_M * 0.6, 0, HILLS_RADIUS_M), FRAME.quantumM, 0)];
+		const cache = new WatercourseCache();
+		watercourses(inputFor({}, groundOn(ISLAND_RADIUS_M, [])), cache);
+		const measured = cache.inland?.inlandM;
+		expect(measured).toBeDefined();
+		// Hills rise inland: the shore is where it was.
+		const hilly = groundOn(ISLAND_RADIUS_M, hills);
+		const afterHills = watercourses(inputFor({}, hilly), cache);
+		expect(cache.inland?.inlandM).toBe(measured);
+		expect(afterHills).toEqual(watercourses(inputFor({}, hilly), new WatercourseCache()));
+		// The island grows: its shore has moved.
+		const larger = groundOn(ISLAND_RADIUS_M * 1.1, hills);
+		const afterGrowth = watercourses(inputFor({}, larger), cache);
+		expect(cache.inland?.inlandM).not.toBe(measured);
+		expect(afterGrowth).toEqual(watercourses(inputFor({}, larger), new WatercourseCache()));
+	});
+
 	it('rains on the side the wind reaches first: each side carries more water under its own wind', () => {
 		const west = (x: number) => x < -RANGE_HALF_WIDTH_M;
 		const east = (x: number) => x > RANGE_HALF_WIDTH_M;

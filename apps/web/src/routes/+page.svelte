@@ -200,9 +200,9 @@
 									{world}
 									{now}
 									preview={previews.shown.get(world.id)?.[scheme]}
-								onrest={() => prefetcher.rest(world.id)}
-								onleave={() => prefetcher.leave(world.id)}
-								onpress={() => void prefetcher.prepare(world.id)}
+									onrest={() => prefetcher.rest(world.id)}
+									onleave={() => prefetcher.leave(world.id)}
+									onpress={() => void prefetcher.prepare(world.id)}
 									onrename={() => startRename(world)}
 									onexport={() => exportFromList(world)}
 									ondelete={() => (deleting = world)}

@@ -298,7 +298,7 @@ class PaintedMemo {
 			let mask = first?.mask ?? new Uint8Array();
 			const rows = { ...(first?.rows ?? { from: 0, to: 0 }) };
 			if (others.length > 0) {
-				mask = Uint8Array.from(mask);
+				mask = mask.slice();
 				// Cells are 0 or 1, so a word of the one mask or'ed into the other joins four at
 				// once, over the rows the other reaches.
 				const words = maskWords(mask);

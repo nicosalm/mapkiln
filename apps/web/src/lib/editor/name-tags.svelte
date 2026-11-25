@@ -2,8 +2,9 @@
 	Names on the map until labels are drawn in it (PLAN D67): a tag where each name stands. An
 	editing aid, never in the scene or an export. While pointing names things a tag is clicked
 	to select its name, clicked twice to change it, and dragged to point it at another place;
-	otherwise it stays out of the brush's way. The outline panel lists the same names for
-	assistive technology, so the tags are hidden from it.
+	otherwise it stays out of the brush's way. Where the world is only viewed a tag is clicked
+	to select its name, and nothing more. The outline panel lists the same names for assistive
+	technology, so the tags are hidden from it.
 -->
 <script lang="ts">
 	import { CLICK_SLOP_PX } from './config';
@@ -63,27 +64,34 @@
 		held = { id, pointerId: event.pointerId, from: at, at, dragged: false };
 	}
 
+	/** Whether a press has traveled too far to be a click. */
+	function traveled(from: Point, at: Point): boolean {
+		return Math.hypot(at.x - from.x, at.y - from.y) > CLICK_SLOP_PX;
+	}
+
 	function onPointerMove(event: PointerEvent): void {
 		if (!held || held.pointerId !== event.pointerId) return;
 		event.stopPropagation();
 		const at = local(event);
-		const far = Math.hypot(at.x - held.from.x, at.y - held.from.y) > CLICK_SLOP_PX;
-		if (far && !held.dragged) editor.startPlacing(held.id);
-		held = { ...held, at, dragged: held.dragged || far };
+		// A tag is taken along only where its name may be pointed at another place.
+		const taken = editor.canEdit && traveled(held.from, at);
+		if (taken && !held.dragged) editor.startPlacing(held.id);
+		held = { ...held, at, dragged: held.dragged || taken };
 		if (held.dragged) editor.pointAt(pageAt(at));
 	}
 
 	function onPointerUp(event: PointerEvent): void {
 		if (!held || held.pointerId !== event.pointerId) return;
 		event.stopPropagation();
-		const { id, at, dragged } = held;
+		const { id, from, at, dragged } = held;
 		held = undefined;
-		if (!dragged) {
-			editor.select(id);
+		if (dragged) {
+			editor.pointAt(undefined);
+			void editor.placeAt(id, pageAt(at));
 			return;
 		}
-		editor.pointAt(undefined);
-		void editor.placeAt(id, pageAt(at));
+		// A press that traveled without taking the tag along was no click on it.
+		if (!traveled(from, at)) editor.select(id);
 	}
 
 	function onPointerCancel(): void {

@@ -18,7 +18,7 @@
 	import NameField from './name-field.svelte';
 	import NameTags from './name-tags.svelte';
 	import PointCue from './point-cue.svelte';
-	import { toolById } from './tools';
+	import { stagePoints, toolById } from './tools';
 	import { StrokeTrail } from './trail.svelte';
 	import { type Point, panBy, screenToWorld } from './view';
 
@@ -399,10 +399,9 @@
 		const colors = tokens;
 		renderer.setOverlay(
 			{
-				outlines:
-					editor.stage === 'places'
-						? editor.outlines.flatMap((outline) => outlineOf(outline, colors))
-						: [],
+				outlines: stagePoints(editor.stage)
+					? editor.outlines.flatMap((outline) => outlineOf(outline, colors))
+					: [],
 				cursor:
 					activeTool.paints && cursor && insideWorld
 						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
@@ -453,8 +452,12 @@
 	onfocusout={onFocusOut}
 >
 	<p id={KEYS_HINT_ID} class="sr-only">
-		With the Select tool, the arrow keys move a pointer over the map and Enter names or selects what is under it. F2
-		renames the selected name and Delete removes it.
+		{#if editor.canEdit}
+			With the Select tool, the arrow keys move a pointer over the map and Enter names or selects what is under it. F2
+			renames the selected name and Delete removes it.
+		{:else}
+			With the Select tool, the arrow keys move a pointer over the map and Enter selects what is named under it.
+		{/if}
 	</p>
 	<NameTags {editor} />
 	<PointCue {editor} />

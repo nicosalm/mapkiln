@@ -63,10 +63,31 @@ interface Spread {
 	owner: Uint8Array;
 }
 
+/** What is painted near a tile, as `windowDigest` tells it. */
+type PaintNear = ReturnType<typeof windowDigest>;
+
+/**
+ * The painted classes as masks over the region, with what each tile reads of them. A stroke
+ * that paints no cover leaves every outline the very object it was: the masks, as large as
+ * the region, and every tile's digest of them are then kept.
+ */
+interface PaintedMasks {
+	/** The region the masks lie on and how far a tile reads into them. */
+	region: string;
+	/** The outline each mask was drawn from. */
+	outlines: Paths64[];
+	masks: Uint8Array[];
+	/** What is painted near each tile, by tile, where it has been asked for. */
+	near: Map<string, PaintNear>;
+}
+
 /** Tile results from previous runs, reused when a tile's fingerprint matches. */
 export class CoverCache {
 	tiles = new Map<string, CoverTile>();
 	spreads = new Map<string, Spread>();
+	masks?: PaintedMasks;
+	/** How many class masks were drawn: the rest were kept. */
+	masksDrawn = 0;
 	/** The whole result as last built: returned as is while nothing it reads has changed. */
 	last?: { inputs: string; heights: Heights; cover: Cover };
 	/** How many spreads were worked out: the rest were kept. */
@@ -237,6 +258,7 @@ export function coverTiles(
 	if (painted.length === 0) {
 		cache.tiles.clear();
 		cache.spreads.clear();
+		cache.masks = undefined;
 		cache.last = undefined;
 		return NO_COVER;
 	}
@@ -286,7 +308,18 @@ export function coverTiles(
 		width: wholeWords((last.ti - first.ti + 1) * T + pad * 2),
 		height: (last.tj - first.tj + 1) * T + pad * 2,
 	};
-	const masks = painted.map((cls) => rasterize(region, pathsToRings(cls.outline, frame.quantumM)));
+	const regionKey = `${cellM}:${region.originI},${region.originJ},${region.width},${region.height}:${pad}`;
+	const held = cache.masks?.region === regionKey ? cache.masks : undefined;
+	let kept = held !== undefined && held.outlines.length === painted.length;
+	const masks = painted.map((cls, index) => {
+		const mask = held?.outlines[index] === cls.outline ? held.masks[index] : undefined;
+		if (mask) return mask;
+		kept = false;
+		cache.masksDrawn += 1;
+		return rasterize(region, pathsToRings(cls.outline, frame.quantumM));
+	});
+	const near = kept && held ? held.near : new Map<string, PaintNear>();
+	cache.masks = { region: regionKey, outlines: painted.map((cls) => cls.outline), masks, near };
 	const words = masks.map(maskWords);
 	const read = groundReader(heights);
 	const cover = new Map<string, CoverTile>();
@@ -302,7 +335,11 @@ export function coverTiles(
 				width: T + pad * 2,
 				height: T + pad * 2,
 			};
-			const paintedNear = windowDigest(region, words, window);
+			let paintedNear = near.get(id);
+			if (!paintedNear) {
+				paintedNear = windowDigest(region, words, window);
+				near.set(id, paintedNear);
+			}
 			if (!paintedNear.any) continue;
 			const paint = new Fingerprint()
 				.addString(keyDigest)

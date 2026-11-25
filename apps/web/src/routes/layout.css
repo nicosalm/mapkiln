@@ -4,6 +4,17 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * The UI components style a part by its state under short names (`data-open:`,
+ * `data-vertical:`), and bits-ui tells a state as an attribute's value. Left undefined, each
+ * name stands for an attribute of that very name, which nothing sets, and the styles never
+ * apply: a slider had no track, a separator no size, and what opens came without its motion.
+ */
+@custom-variant data-open (&[data-state="open"]);
+@custom-variant data-closed (&[data-state="closed"]);
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+
 /* Semantic roles exposed as Tailwind utilities (bg-surface, text-fg-muted, ...). */
 @theme inline {
 	--color-surface: var(--surface);
@@ -77,5 +88,18 @@
 	}
 	body {
 		@apply bg-surface text-fg font-sans antialiased;
+	}
+}
+
+/*
+ * Where motion is unwanted, what comes and goes (a menu, a tooltip, a dialog) does so at once.
+ * These rules lie in no layer, so they come before every utility, which all lie in one.
+ */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		animation-duration: var(--duration-instant);
+		animation-iteration-count: 1;
 	}
 }

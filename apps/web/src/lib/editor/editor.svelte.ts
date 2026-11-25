@@ -63,7 +63,7 @@ import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
 import { NAME_GROUPS, nounOf } from './names';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
-import { STAGES, type StageId } from './stages';
+import { STAGES, type StageId, stageById } from './stages';
 import { type ToolDef, type ToolId, toolById } from './tools';
 import {
 	centeredView,
@@ -254,13 +254,22 @@ export class Editor {
 		return this.#tool;
 	}
 
-	/** Takes up a tool, and goes to the stage it belongs to. */
+	/**
+	 * Takes up a tool, and goes to the stage it belongs to. From a stage that only views the
+	 * world, a tool of another stage is not taken up: the stage holds until it is left.
+	 */
 	set tool(id: ToolId) {
-		const { stage } = toolById(id);
+		const { stages } = toolById(id);
+		if (!stages) {
+			this.#tool = id;
+			return;
+		}
+		const here = stages.includes(this.#stage);
+		const [stage] = stages;
+		if (!stage || (!here && !this.canEdit)) return;
 		this.#tool = id;
-		if (!stage) return;
-		this.#lastTool[stage] = id;
-		if (stage !== this.#stage) this.enter(stage);
+		this.#lastTool[here ? this.#stage : stage] = id;
+		if (!here) this.enter(stage);
 	}
 
 	get stage(): StageId {
@@ -279,6 +288,14 @@ export class Editor {
 		this.pointAt(undefined);
 		this.naming = undefined;
 		this.placingId = undefined;
+	}
+
+	/**
+	 * Whether the world may be changed from the stage in use. Where it may not, every change
+	 * asked of the editor is passed over, whatever asked for it.
+	 */
+	get canEdit(): boolean {
+		return !stageById(this.#stage).viewOnly;
 	}
 
 	/** Total strokes across every layer. */
@@ -310,6 +327,7 @@ export class Editor {
 	}
 
 	paint(target: PaintTarget, shape: Ring[], corridorM: number): void {
+		if (!this.canEdit) return;
 		paintStroke(this.world.session, {
 			id: `op_${crypto.randomUUID()}`,
 			target,
@@ -333,7 +351,7 @@ export class Editor {
 	/** Gives the world its own value for a setting; the packs' value clears it again. */
 	setSetting(id: string, value: number): void {
 		const setting = WORLD_SETTINGS.find((candidate) => candidate.id === id);
-		if (!setting) return;
+		if (!setting || !this.canEdit) return;
 		const stepped = toStep(setting, value);
 		const packs = setting.read(worldConfig(this.style));
 		setWorldSetting(this.world.session, { id, value: stepped === packs ? null : stepped });
@@ -341,6 +359,7 @@ export class Editor {
 
 	/** Goes back to the packs' value for a setting. */
 	resetSetting(id: string): void {
+		if (!this.canEdit) return;
 		setWorldSetting(this.world.session, { id, value: null });
 	}
 
@@ -351,6 +370,7 @@ export class Editor {
 
 	/** Draws the world in color, or without: one undo step. */
 	toggleColor(): void {
+		if (!this.canEdit) return;
 		setWorldStyle(this.world.session, (this.colorShown ? DEFAULT_STYLE : COLOR_STYLE).id);
 	}
 
@@ -410,11 +430,21 @@ export class Editor {
 		};
 	}
 
-	/** Everything a point of the page shows; of a name's own type alone, while it is being placed. */
-	private find(page: Point): Promise<Found[]> {
+	/**
+	 * Everything a point of the page shows; of a name's own type alone, while it is being
+	 * placed. Where nothing can be named, only what has a name is there to point at.
+	 */
+	private async find(page: Point): Promise<Found[]> {
 		const ground = this.groundPoint(page);
 		const only = this.entity(this.placingId)?.type;
-		return this.#engine.pick(this.world.summary.id, ground.x, ground.y, this.pointing(only));
+		const namedOnly = !this.canEdit;
+		const found = await this.#engine.pick(
+			this.world.summary.id,
+			ground.x,
+			ground.y,
+			this.pointing(only),
+		);
+		return namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
 	}
 
 	/**
@@ -551,7 +581,7 @@ export class Editor {
 
 	/** Starts typing another name for a named thing: the selected one, unless one is given. */
 	rename(id = this.selectedId): void {
-		if (!id || !this.entity(id)) return;
+		if (!id || !this.entity(id) || !this.canEdit) return;
 		this.select(id);
 		this.naming = { entityId: id };
 	}
@@ -574,7 +604,7 @@ export class Editor {
 		const naming = this.naming;
 		this.naming = undefined;
 		const name = text.trim();
-		if (!naming || name.length === 0) return;
+		if (!naming || name.length === 0 || !this.canEdit) return;
 		if ('entityId' in naming) {
 			renameEntity(this.world.session, { id: naming.entityId, name });
 			return;
@@ -593,12 +623,12 @@ export class Editor {
 
 	/** Takes a name off the map: the selected one, unless one is given. One undo step. */
 	removeName(id = this.selectedId): void {
-		if (id && this.entity(id)) removeEntity(this.world.session, id);
+		if (id && this.entity(id) && this.canEdit) removeEntity(this.world.session, id);
 	}
 
 	/** Starts pointing a name at another place: the next click on a thing of its type moves it there. */
 	startPlacing(id: string): void {
-		if (!this.entity(id)) return;
+		if (!this.entity(id) || !this.canEdit) return;
 		this.tool = 'select';
 		this.select(id);
 		this.placingId = id;
@@ -613,13 +643,14 @@ export class Editor {
 	/** Moves the name being placed to the thing found, if one of its type was. */
 	private place([there]: Found[]): void {
 		const id = this.placingId;
-		if (!id || !there) return;
+		if (!id || !there || !this.canEdit) return;
 		this.placingId = undefined;
 		moveSeed(this.world.session, { id, seed: { x: there.x, y: there.y } });
 	}
 
 	/** Points a name at the thing of its type at a point of the page, if there is one. */
 	async placeAt(id: string, page: Point): Promise<void> {
+		if (!this.canEdit) return;
 		this.placingId = id;
 		this.place(await this.find(page));
 		this.placingId = undefined;
@@ -632,11 +663,11 @@ export class Editor {
 	}
 
 	undo(): void {
-		this.world.session.undo.undo();
+		if (this.canEdit) this.world.session.undo.undo();
 	}
 
 	redo(): void {
-		this.world.session.undo.redo();
+		if (this.canEdit) this.world.session.undo.redo();
 	}
 
 	/**
