@@ -1,11 +1,13 @@
 // The only way to change a world (D25). Each command validates its input and applies exactly
 // one transaction tagged with the session's origin, so one gesture is one undo step for its
 // author only.
-import type { SurfaceValue } from '@map/engine';
+import { NAMED_TYPES, type NamedType, type SurfaceValue } from '@map/engine';
 import type { Ring } from '@map/scene';
 import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
 import {
+	type LocatorRecord,
+	MAX_NAME_LENGTH,
 	MAX_ROUGHNESS,
 	type PaintLayerRole,
 	type PaintOpRecord,
@@ -13,11 +15,23 @@ import {
 	SettingValueSchema,
 	StyleRefSchema,
 } from './schema';
-import { layerOps, META_KEYS, metaMap, ROOT, readMeta, settingsMap } from './world';
+import {
+	ENTITY_KEYS,
+	entitiesMap,
+	layerOps,
+	META_KEYS,
+	metaMap,
+	REGION_LAYERS,
+	ROOT,
+	readMeta,
+	settingsMap,
+} from './world';
 
 const MIN_RING_COORDINATES = 6;
 /** Room for the longest class ids packs use, with margin. */
 const MAX_CLASS_ID_LENGTH = 64;
+/** Room for the ids commands are given, with margin. */
+const MAX_ID_LENGTH = 64;
 
 export class InvalidCommandError extends Error {}
 
@@ -138,4 +152,93 @@ export function setWorldStyle(session: Session, style: string): void {
 	const meta = metaMap(session.doc);
 	if (meta.get(META_KEYS.defaultStyle) === style) return;
 	session.doc.transact(() => meta.set(META_KEYS.defaultStyle, style), session.origin);
+}
+
+/** A point on the ground, in world meters. */
+export interface SeedPoint {
+	x: number;
+	y: number;
+}
+
+function validName(name: string): string {
+	const trimmed = name.trim();
+	if (trimmed.length === 0 || trimmed.length > MAX_NAME_LENGTH) {
+		throw new InvalidCommandError(`A name is 1 to ${MAX_NAME_LENGTH} characters`);
+	}
+	return trimmed;
+}
+
+function namedType(type: unknown): NamedType {
+	const known = NAMED_TYPES.find((candidate) => candidate === type);
+	if (!known) throw new InvalidCommandError('Unknown kind of thing to name');
+	return known;
+}
+
+/** A seed as the document keeps it: where its type's geometry comes from (DATA_MODEL §4.4). */
+function locatorOf(doc: Y.Doc, type: NamedType, { x, y }: SeedPoint): LocatorRecord {
+	const { width, height, quantum } = readMeta(doc).surface;
+	const inside =
+		Number.isFinite(x) &&
+		Number.isFinite(y) &&
+		Math.abs(x) <= (width / 2) * quantum &&
+		Math.abs(y) <= (height / 2) * quantum;
+	if (!inside) throw new InvalidCommandError('A name holds on to a point inside the world');
+	const seed = encodeRings([Float64Array.of(x, y)], GeometryKind.point, quantum);
+	const layerId = REGION_LAYERS[type];
+	return layerId ? { kind: 'region', layerId, seed } : { kind: 'course', seed };
+}
+
+function entityOf(doc: Y.Doc, id: string): Y.Map<unknown> {
+	const entity = entitiesMap(doc).get(id);
+	if (!(entity instanceof Y.Map)) throw new InvalidCommandError('Nothing has that name to change');
+	return entity;
+}
+
+export interface NewName {
+	id: string;
+	type: NamedType;
+	/** The point that says which thing of its type is meant. */
+	seed: SeedPoint;
+	name: string;
+}
+
+/**
+ * Names a thing by pointing at it (DATA_MODEL §4.4): a new entity whose seed lies in the
+ * thing. Whether anything of that type stands there is found on every derive, not here.
+ */
+export function nameThing(session: Session, { id, type, seed, name }: NewName): void {
+	if (id.length === 0 || id.length > MAX_ID_LENGTH) throw new InvalidCommandError('Unknown id');
+	const entities = entitiesMap(session.doc);
+	if (entities.has(id)) throw new InvalidCommandError('That name exists already');
+	const named = validName(name);
+	const known = namedType(type);
+	const locator = locatorOf(session.doc, known, seed);
+	session.doc.transact(() => {
+		const entity = new Y.Map<unknown>();
+		entity.set(ENTITY_KEYS.type, known);
+		entity.set(ENTITY_KEYS.name, named);
+		entity.set(ENTITY_KEYS.locator, locator);
+		entities.set(id, entity);
+	}, session.origin);
+}
+
+/** Gives an entity another name. The name it has already adds no undo step. */
+export function renameEntity(session: Session, { id, name }: { id: string; name: string }): void {
+	const entity = entityOf(session.doc, id);
+	const named = validName(name);
+	if (entity.get(ENTITY_KEYS.name) === named) return;
+	session.doc.transact(() => entity.set(ENTITY_KEYS.name, named), session.origin);
+}
+
+/** Points an entity's name at another place: its seed moves, its type stays. */
+export function moveSeed(session: Session, { id, seed }: { id: string; seed: SeedPoint }): void {
+	const entity = entityOf(session.doc, id);
+	const locator = locatorOf(session.doc, namedType(entity.get(ENTITY_KEYS.type)), seed);
+	session.doc.transact(() => entity.set(ENTITY_KEYS.locator, locator), session.origin);
+}
+
+/** Takes a name off the map: the entity goes, the thing it named stays. */
+export function removeEntity(session: Session, id: string): void {
+	entityOf(session.doc, id);
+	session.doc.transact(() => entitiesMap(session.doc).delete(id), session.origin);
 }

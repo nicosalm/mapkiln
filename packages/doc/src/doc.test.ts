@@ -4,15 +4,30 @@ import * as Y from 'yjs';
 import {
 	createSession,
 	InvalidCommandError,
+	moveSeed,
+	nameThing,
 	paintStroke,
+	removeEntity,
+	renameEntity,
+	type Session,
 	setWorldSetting,
 	setWorldStyle,
 } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
-import { readWorld } from './read';
-import { SCHEMA_VERSION } from './schema';
+import { type NamedEntity, readWorld } from './read';
+import { MAX_NAME_LENGTH, SCHEMA_VERSION } from './schema';
 import { QUANTUM_M, STYLE, square, WORLD_INIT } from './test-world';
-import { createWorldDoc, LAYER_IDS, layerOps, metaMap, ROOT, readMeta, settingsMap } from './world';
+import {
+	createWorldDoc,
+	ENTITY_KEYS,
+	entitiesMap,
+	LAYER_IDS,
+	layerOps,
+	metaMap,
+	ROOT,
+	readMeta,
+	settingsMap,
+} from './world';
 import { exportWorldFile, importWorldFile, WorldFileError } from './world-file';
 
 const CORRIDOR_M = 20_000;
@@ -37,6 +52,7 @@ describe('world document', () => {
 		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
 		expect(readWorld(doc)).toEqual({
 			layers: { surface: [], relief: [], cover: [] },
+			entities: [],
 			style: STYLE,
 			settings: {},
 			quarantined: [],
@@ -325,6 +341,237 @@ describe('world style', () => {
 		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
 		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
 		expect(readWorld(a).style).toBe(readWorld(b).style);
+	});
+});
+
+describe('names', () => {
+	const GREYWOOD: NamedEntity = {
+		id: 'e_greywood',
+		type: 'cover-area',
+		name: 'Greywood',
+		x: 120_000,
+		y: -40_000,
+	};
+	const named = ({ id, type, name, x, y }: NamedEntity) => ({ id, type, name, seed: { x, y } });
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		return { doc, session: createSession(doc, 'user_a') };
+	};
+
+	it('names a thing by a seed, kept in whole world units, and lists names by id', () => {
+		const { doc, session } = world();
+		nameThing(session, named({ ...GREYWOOD, name: '  Greywood ', x: 120_004, y: -39_996 }));
+		nameThing(session, {
+			id: 'e_anduin',
+			type: 'watercourse',
+			name: 'Anduin',
+			seed: { x: 0, y: 0 },
+		});
+		expect(readWorld(doc).entities).toEqual([
+			{ id: 'e_anduin', type: 'watercourse', name: 'Anduin', x: 0, y: 0 },
+			GREYWOOD,
+		]);
+		expect(readWorld(doc).quarantined).toEqual([]);
+	});
+
+	it('finds a region by its paint layer and a river by its course', () => {
+		const { doc, session } = world();
+		const layers = {
+			landmass: LAYER_IDS.surface,
+			'water-body': LAYER_IDS.surface,
+			relief: LAYER_IDS.relief,
+			'cover-area': LAYER_IDS.cover,
+		} as const;
+		for (const [type, layerId] of Object.entries(layers)) {
+			nameThing(
+				session,
+				named({ ...GREYWOOD, id: `e_${type}`, type: type as NamedEntity['type'] }),
+			);
+			const record = (entitiesMap(doc).get(`e_${type}`) as Y.Map<unknown>).toJSON();
+			expect(record.locator).toMatchObject({ kind: 'region', layerId });
+		}
+		nameThing(session, named({ ...GREYWOOD, id: 'e_river', type: 'watercourse' }));
+		const river = (entitiesMap(doc).get('e_river') as Y.Map<unknown>).toJSON();
+		expect(river.locator.kind).toBe('course');
+		expect(readWorld(doc).entities).toHaveLength(Object.keys(layers).length + 1);
+	});
+
+	it('renames, points elsewhere and removes, each as one undo step', () => {
+		const { doc, session } = world();
+		const names = () => readWorld(doc).entities;
+		nameThing(session, named(GREYWOOD));
+		renameEntity(session, { id: GREYWOOD.id, name: 'Mirkwood' });
+		moveSeed(session, { id: GREYWOOD.id, seed: { x: -500_000, y: 300_000 } });
+		expect(names()).toEqual([{ ...GREYWOOD, name: 'Mirkwood', x: -500_000, y: 300_000 }]);
+		removeEntity(session, GREYWOOD.id);
+		expect(names()).toEqual([]);
+		session.undo.undo();
+		expect(names()).toEqual([{ ...GREYWOOD, name: 'Mirkwood', x: -500_000, y: 300_000 }]);
+		session.undo.undo();
+		expect(names()).toEqual([{ ...GREYWOOD, name: 'Mirkwood' }]);
+		session.undo.undo();
+		expect(names()).toEqual([GREYWOOD]);
+		session.undo.undo();
+		expect(names()).toEqual([]);
+		session.undo.redo();
+		session.undo.redo();
+		expect(names()).toEqual([{ ...GREYWOOD, name: 'Mirkwood' }]);
+	});
+
+	it('adds no undo step for the name a thing already has', () => {
+		const { session } = world();
+		nameThing(session, named(GREYWOOD));
+		renameEntity(session, { id: GREYWOOD.id, name: ' Greywood ' });
+		expect(session.undo.undoStack).toHaveLength(1);
+	});
+
+	it('rejects what is no name, no kind, no place in the world, or not there to change', () => {
+		const { doc, session } = world();
+		nameThing(session, named(GREYWOOD));
+		const { width, quantum } = readMeta(doc).surface;
+		const beyond = (width / 2) * quantum + quantum;
+		const bad: (() => void)[] = [
+			() => nameThing(session, named({ ...GREYWOOD, id: 'e_2', name: '   ' })),
+			() =>
+				nameThing(
+					session,
+					named({ ...GREYWOOD, id: 'e_2', name: 'x'.repeat(MAX_NAME_LENGTH + 1) }),
+				),
+			() => nameThing(session, named({ ...GREYWOOD, id: 'e_2', type: 'polity' as never })),
+			() => nameThing(session, named({ ...GREYWOOD, id: 'e_2', x: beyond })),
+			() => nameThing(session, named({ ...GREYWOOD, id: 'e_2', y: Number.NaN })),
+			() => nameThing(session, named({ ...GREYWOOD, id: '' })),
+			() => nameThing(session, named(GREYWOOD)),
+			() => renameEntity(session, { id: GREYWOOD.id, name: '' }),
+			() => renameEntity(session, { id: 'e_none', name: 'Nowhere' }),
+			() => moveSeed(session, { id: GREYWOOD.id, seed: { x: beyond, y: 0 } }),
+			() => moveSeed(session, { id: 'e_none', seed: { x: 0, y: 0 } }),
+			() => removeEntity(session, 'e_none'),
+		];
+		for (const command of bad) expect(command).toThrow(InvalidCommandError);
+		expect(readWorld(doc).entities).toEqual([GREYWOOD]);
+		expect(session.undo.undoStack).toHaveLength(1);
+	});
+
+	it('quarantines a broken record, passes by a kind from a newer app, and reads the rest', () => {
+		const { doc, session } = world();
+		nameThing(session, named(GREYWOOD));
+		const entities = entitiesMap(doc);
+		const record = (fields: Record<string, unknown>) => new Y.Map(Object.entries(fields));
+		const locator = (entities.get(GREYWOOD.id) as Y.Map<unknown>).get(ENTITY_KEYS.locator);
+		entities.set('e_nameless', record({ type: 'relief', locator }));
+		entities.set('e_misplaced', record({ type: 'watercourse', name: 'Anduin', locator }));
+		entities.set(
+			'e_torn',
+			record({
+				type: 'cover-area',
+				name: 'Old Forest',
+				locator: { kind: 'region', layerId: LAYER_IDS.cover, seed: new Uint8Array([9, 9]) },
+			}),
+		);
+		entities.set('e_plain', 'not a record');
+		entities.set(
+			'e_realm',
+			record({ type: 'polity', name: 'Gondor', locator: { kind: 'territory' } }),
+		);
+		const { entities: read, quarantined } = readWorld(doc);
+		expect(read).toEqual([GREYWOOD]);
+		expect(quarantined.map(({ where }) => where).sort()).toEqual([
+			'entities/e_misplaced',
+			'entities/e_nameless',
+			'entities/e_plain',
+			'entities/e_realm',
+			'entities/e_torn',
+		]);
+	});
+
+	it('reads a name that changes over world time as its base', () => {
+		const { doc, session } = world();
+		nameThing(session, named(GREYWOOD));
+		(entitiesMap(doc).get(GREYWOOD.id) as Y.Map<unknown>).set(ENTITY_KEYS.name, {
+			base: 'Greenwood',
+			keys: [{ at: 1_050, value: 'Mirkwood' }],
+		});
+		expect(readWorld(doc).entities).toEqual([{ ...GREYWOOD, name: 'Greenwood' }]);
+	});
+
+	it('keeps a rename and a new seed that two clients gave one thing at once', () => {
+		const { doc, session } = world();
+		nameThing(session, named(GREYWOOD));
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		renameEntity(session, { id: GREYWOOD.id, name: 'Mirkwood' });
+		moveSeed(createSession(other, 'user_b'), { id: GREYWOOD.id, seed: { x: 0, y: 10_000 } });
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		for (const replica of [doc, other]) {
+			expect(readWorld(replica).entities).toEqual([
+				{ ...GREYWOOD, name: 'Mirkwood', x: 0, y: 10_000 },
+			]);
+		}
+	});
+
+	it('undoes only its own author’s names', () => {
+		const { doc, session } = world();
+		const other = createSession(doc, 'user_b');
+		nameThing(session, named(GREYWOOD));
+		nameThing(other, named({ ...GREYWOOD, id: 'e_other', name: 'Fangorn' }));
+		session.undo.undo();
+		expect(readWorld(doc).entities.map(({ name }) => name)).toEqual(['Fangorn']);
+	});
+
+	it('stays readable through any run of naming, renaming, pointing, removing and undoing', () => {
+		const IDS = ['e_a', 'e_b', 'e_c'] as const;
+		const id = fc.constantFrom(...IDS);
+		const coordinate = fc.integer({ min: -1_000, max: 1_000 }).map((units) => units * QUANTUM_M);
+		const command = fc.oneof(
+			fc.record({
+				run: fc.constant('name' as const),
+				id,
+				name: fc.string({ minLength: 1, maxLength: 12 }),
+				x: coordinate,
+				y: coordinate,
+			}),
+			fc.record({
+				run: fc.constant('rename' as const),
+				id,
+				name: fc.string({ minLength: 1, maxLength: 12 }),
+			}),
+			fc.record({ run: fc.constant('move' as const), id, x: coordinate, y: coordinate }),
+			fc.record({ run: fc.constant('remove' as const), id }),
+			fc.record({ run: fc.constant('undo' as const) }),
+			fc.record({ run: fc.constant('redo' as const) }),
+		);
+		type Step = typeof command extends fc.Arbitrary<infer Run> ? Run : never;
+		const apply = (session: Session, step: Step) => {
+			try {
+				if (step.run === 'name')
+					nameThing(session, { id: step.id, type: 'relief', name: step.name, seed: step });
+				else if (step.run === 'rename') renameEntity(session, step);
+				else if (step.run === 'move') moveSeed(session, { id: step.id, seed: step });
+				else if (step.run === 'remove') removeEntity(session, step.id);
+				else if (step.run === 'undo') session.undo.undo();
+				else session.undo.redo();
+			} catch (error) {
+				// A command the document's state rules out is refused, and changes nothing.
+				if (!(error instanceof InvalidCommandError)) throw error;
+			}
+		};
+		fc.assert(
+			fc.property(fc.array(command, { maxLength: 30 }), (steps) => {
+				const { doc, session } = world();
+				for (const step of steps) apply(session, step);
+				const { entities, quarantined } = readWorld(doc);
+				expect(quarantined).toEqual([]);
+				expect(entities.map((entity) => entity.id)).toEqual(
+					IDS.filter((candidate) => entitiesMap(doc).has(candidate)),
+				);
+				for (const entity of entities) expect(entity.name).toBe(entity.name.trim());
+				// Undoing everything a session did leaves nothing named.
+				while (session.undo.canUndo()) session.undo.undo();
+				expect(readWorld(doc).entities).toEqual([]);
+			}),
+		);
 	});
 });
 

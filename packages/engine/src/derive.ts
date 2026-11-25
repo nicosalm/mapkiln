@@ -17,6 +17,7 @@ import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
 import { naturalOutline, OutlineCache } from './outline';
+import { type EntitySeed, PlaceCache, type Placement, placesOf } from './places';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
@@ -63,6 +64,8 @@ export interface DeriveInput {
 	content: ContentPack;
 	/** What the world has tuned for itself (PLAN D61); everything else is the packs'. */
 	settings?: SettingValues;
+	/** The seeds of what is named (DATA_MODEL §4.4): each is looked up in what the derive makes. */
+	entities?: readonly EntitySeed[];
 	generator?: SurfaceGenerator;
 }
 
@@ -75,6 +78,7 @@ export const DERIVE_STAGES = [
 	'carve',
 	'cover',
 	'surface',
+	'places',
 ] as const;
 export type DeriveStage = (typeof DERIVE_STAGES)[number];
 
@@ -99,6 +103,7 @@ export interface EngineCaches {
 	cover: CoverCache;
 	surface: SurfaceCache;
 	climate: ClimateCache;
+	places: PlaceCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -117,6 +122,7 @@ export function createCaches(): EngineCaches {
 		cover: new CoverCache(),
 		surface: new SurfaceCache(),
 		climate: new ClimateCache(),
+		places: new PlaceCache(),
 		land: [],
 		sources: new Map(),
 	};
@@ -124,6 +130,8 @@ export function createCaches(): EngineCaches {
 
 export interface Derived {
 	scene: Scene;
+	/** Where every name stands, in the order its entity was given. */
+	places: Placement[];
 	stats: DeriveStats;
 }
 
@@ -380,6 +388,27 @@ export function deriveMap(
 			caches.surface,
 		),
 	);
+	// A name holds on to what is drawn: a class the pack knows, a cover the style shows.
+	const places = timed('places', () =>
+		placesOf(
+			input.entities ?? [],
+			{
+				land: coastPaths,
+				relief: content.relief.flatMap(({ id }) => {
+					const outline = outlines.relief.get(id);
+					return outline ? [{ classId: id, outline }] : [];
+				}),
+				cover: content.cover.flatMap(({ id }) => {
+					const outline = outlines.cover.get(id);
+					return outline && style.cover[id] ? [{ classId: id, outline }] : [];
+				}),
+				courses,
+				frame,
+				metersPerMm: view.metersPerMm,
+			},
+			caches.places,
+		),
+	);
 	return {
 		scene: {
 			metersPerMm: view.metersPerMm,
@@ -389,6 +418,7 @@ export function deriveMap(
 			...(climate ? { climate } : {}),
 			items: surface,
 		},
+		places,
 		stats: {
 			opsReplayed: caches.fold.replayed - replayedBefore,
 			...(stageMs ? { stageMs } : {}),

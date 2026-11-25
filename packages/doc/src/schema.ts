@@ -8,6 +8,8 @@ export const MAX_ROUGHNESS = 1;
 export const MAX_SETTING_ID_LENGTH = 64;
 /** Room for the longest pack and style references, with margin. */
 export const MAX_REF_LENGTH = 64;
+/** Room for a long name, with margin. */
+export const MAX_NAME_LENGTH = 120;
 
 export const SurfaceSchema = z.looseObject({
 	kind: z.literal('flat'),
@@ -67,3 +69,41 @@ export type PaintOpRecord = z.infer<typeof PaintOpSchema>;
  */
 export const SettingIdSchema = z.string().min(1).max(MAX_SETTING_ID_LENGTH);
 export const SettingValueSchema = z.number().refine(Number.isFinite, 'Expected a finite number');
+
+const BinarySchema = z.custom<Uint8Array>(
+	(value) => value instanceof Uint8Array,
+	'Expected binary geometry',
+);
+const NameTextSchema = z.string().min(1).max(MAX_NAME_LENGTH);
+
+/**
+ * A name, or one that changes over world time (DATA_MODEL §2.5). Nothing writes the second
+ * form until there is a time UI; it reads as its base.
+ */
+export const NameSchema = z.union([
+	NameTextSchema,
+	z.looseObject({
+		base: NameTextSchema,
+		keys: z.array(z.looseObject({ at: z.number(), value: NameTextSchema })),
+	}),
+]);
+
+/**
+ * Where a named thing's geometry comes from (DATA_MODEL §4.4): the region of a paint layer
+ * that holds a seed point, or the watercourse a seed lies on.
+ */
+export const LocatorSchema = z.union([
+	z.looseObject({ kind: z.literal('region'), layerId: z.string().min(1), seed: BinarySchema }),
+	z.looseObject({ kind: z.literal('course'), seed: BinarySchema }),
+]);
+export type LocatorRecord = z.infer<typeof LocatorSchema>;
+
+/**
+ * A named thing. Which types mean something is the engine's business: an entity of a type
+ * this app does not know is kept and passed by.
+ */
+export const EntitySchema = z.looseObject({
+	type: z.string().min(1),
+	name: NameSchema,
+	locator: LocatorSchema,
+});

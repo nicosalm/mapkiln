@@ -1,0 +1,44 @@
+<script lang="ts">
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import type { Editor } from './editor.svelte';
+	import { STAGES } from './stages';
+
+	let { editor }: { editor: Editor } = $props();
+
+	function enter(value: string) {
+		const stage = STAGES.find((candidate) => candidate.id === value);
+		if (stage) editor.stage = stage.id;
+	}
+</script>
+
+<!-- One stage is always the one in use: pressing it again leaves it so. -->
+<ToggleGroup.Root
+	type="single"
+	variant="outline"
+	size="sm"
+	bind:value={() => editor.stage, enter}
+	aria-label="Stage"
+>
+	{#each STAGES as stage (stage.id)}
+		{@const waiting = stage.waiting?.count(editor) ?? 0}
+		<Tooltip.Root>
+			<Tooltip.Trigger>
+				{#snippet child({ props })}
+					<ToggleGroup.Item {...props} value={stage.id} class="gap-1.5 px-3! text-sm">
+						{stage.label}
+						{#if stage.waiting && waiting > 0}
+							<span
+								class="bg-fg text-surface text-2xs rounded-full px-1.5 py-0.5 font-semibold tabular-nums"
+								data-slot="stage-waiting"
+							>
+								{waiting}<span class="sr-only">{` ${stage.waiting.what}`}</span>
+							</span>
+						{/if}
+					</ToggleGroup.Item>
+				{/snippet}
+			</Tooltip.Trigger>
+			<Tooltip.Content side="bottom" class="max-w-56">{stage.hint}</Tooltip.Content>
+		</Tooltip.Root>
+	{/each}
+</ToggleGroup.Root>

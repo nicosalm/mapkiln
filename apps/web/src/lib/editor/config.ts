@@ -50,6 +50,18 @@ export const CLOSE_OUTLINE_MIN_PX = 12;
 export const MOUSE_PRESSURE = 0.5;
 export const DEFAULT_ROUGHNESS = 1;
 
+/** A pointer this near a river's water is on it. */
+export const POINT_REACH_PX = 6;
+/** The outline of what is pointed at comes with its points about this far apart on screen. */
+export const OUTLINE_STEP_PX = 2;
+/** A press that travels less than this is a click, not a drag. */
+export const CLICK_SLOP_PX = 4;
+/** The keyboard's pointer moves this far a key press, and this far with Shift held. */
+export const KEY_POINTER_STEP_PX = 16;
+export const KEY_POINTER_LEAP_PX = 96;
+/** A name brought into view is shown at least this far inside the canvas. */
+export const REVEAL_MARGIN_PX = 96;
+
 /**
  * The engine stores the paint fold and the scene this long after the last edit, so a burst of
  * strokes writes once.

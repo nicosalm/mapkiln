@@ -1,5 +1,5 @@
 // The engine runs here, off the main thread.
-import type { DeriveInput } from '@map/engine';
+import type { DeriveInput, Pointing } from '@map/engine';
 import { expose } from 'comlink';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
 import { EngineSessions } from './engine-sessions';
@@ -30,6 +30,8 @@ const api = {
 		}
 		return sending.sender.shrink(derived);
 	},
+	pick: (worldId: string, x: number, y: number, pointing: Pointing) =>
+		sessions.pick(worldId, x, y, pointing),
 	close: (worldId: string) => {
 		senders.delete(worldId);
 		return sessions.close(worldId);

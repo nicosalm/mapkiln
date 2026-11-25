@@ -16,6 +16,9 @@
 
 	let { editor }: { editor: Editor } = $props();
 
+	/** The tools of the stage in use, then those at hand in every stage (PLAN D67). */
+	const tools = $derived(TOOLS.filter((tool) => !tool.stage || tool.stage === editor.stage));
+
 	function selectTool(value: string) {
 		const tool = TOOLS.find((candidate) => candidate.id === value);
 		if (tool) editor.tool = tool.id as ToolId;
@@ -34,7 +37,7 @@
 		aria-label="Tools"
 		class="flex-col"
 	>
-		{#each TOOLS as tool (tool.id)}
+		{#each tools as tool (tool.id)}
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}

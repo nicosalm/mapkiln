@@ -1,0 +1,672 @@
+// Naming is pointing (DATA_MODEL §4.4). A name holds on to the map by a seed: it belongs to
+// whatever of its kind stands where the seed lies, so merging, splitting and erasing never
+// break it. None of that is stored. On every derive each seed is looked up again in what the
+// derive made: the land, the painted areas cut to it, and the watercourses. A seed whose
+// thing is gone holds on to the nearest of its kind, if one is near, and is otherwise
+// unplaced. The same lookups say what a pointer is over.
+import type { ClassId } from '@map/packs';
+import type { Ring } from '@map/scene';
+import { cosSin } from '@map/shared';
+import { area, ClipType, getBounds, type Path64, type Paths64, type Rect64 } from 'clipper2-ts';
+import { distance, pathToRing, type WorldFrame } from './geometry';
+import { type RingEdges, ringEdges } from './ring-edges';
+import { apply } from './surface';
+import type { Watercourse } from './terrain/watercourses';
+
+/** The kinds of thing a seed can name. */
+export const NAMED_TYPES = [
+	'landmass',
+	'water-body',
+	'watercourse',
+	'relief',
+	'cover-area',
+] as const;
+export type NamedType = (typeof NAMED_TYPES)[number];
+
+/** A name's hold on the map: the kind of thing it names, and the point that says which. */
+export interface EntitySeed {
+	/** The entity's id. */
+	id: string;
+	type: NamedType;
+	/** In world meters. */
+	x: number;
+	y: number;
+}
+
+/** What stands at a point. */
+export type Thing =
+	| { type: 'landmass' }
+	| { type: 'water-body'; body: 'lake' | 'sea' }
+	| { type: 'watercourse' }
+	| { type: 'relief' | 'cover-area'; classId: ClassId };
+
+/** Where a name stands, as derived. */
+export interface Placement {
+	/** The entity's id: what this was derived from. */
+	id: string;
+	/** Where the name holds on, in world meters: its seed, or a point of the thing found near it. */
+	x: number;
+	y: number;
+	/** What it names; absent when its thing is gone and none of its kind is near. */
+	thing?: Thing;
+}
+
+/** Something a pointer is over. */
+export interface Found {
+	thing: Thing;
+	/** Where a name given here would hold on: the point itself, or the nearest of a watercourse. */
+	x: number;
+	y: number;
+	/** The name it already has: of several, the one whose seed lies nearest. */
+	entityId?: string;
+	/** Its outline in world meters: closed rings, and for a watercourse its course. */
+	rings: Ring[];
+	lines: Ring[];
+}
+
+/** One class of an area layer, with the ground painted as it, cut to the land, in world units. */
+export interface PaintedClass {
+	classId: ClassId;
+	outline: Paths64;
+}
+
+/** What a derive made that names hold on to. */
+export interface Nameable {
+	/** The coastline, in world units. */
+	land: Paths64;
+	relief: readonly PaintedClass[];
+	cover: readonly PaintedClass[];
+	courses: readonly Watercourse[];
+	frame: WorldFrame;
+	metersPerMm: number;
+}
+
+/** How a pointer picks. */
+export interface Pointing {
+	/** How far from a watercourse's water a point still counts as on it. */
+	reachM: number;
+	/** Outlines come back with their points about this far apart. */
+	stepM: number;
+	/** Look for this kind of thing alone. */
+	only?: NamedType;
+}
+
+export const PLACES = {
+	/** A seed whose thing is gone holds on to the nearest of its kind within this far on paper. */
+	nearMm: 4,
+	/**
+	 * A name on open water covers the water within this many times its seed's distance from the
+	 * shore: a bay to its shores, a sea to about its width...
+	 */
+	seaReachOfShore: 1.5,
+	/** ...and never less, nor more, than this on paper. */
+	seaReachLeastMm: 6,
+	seaReachMostMm: 60,
+	/** The round that bounds a sea's reach is drawn through this many points. */
+	seaReachSides: 64,
+	/** A point moved onto a thing is set this many coordinate units inside it, clear of its edge. */
+	insideUnits: 2,
+} as const;
+
+const FULL_TURN = Math.PI * 2;
+const MIN_RING_POINTS = 3;
+
+const LANDMASS: Thing = { type: 'landmass' };
+const LAKE: Thing = { type: 'water-body', body: 'lake' };
+const SEA: Thing = { type: 'water-body', body: 'sea' };
+const WATERCOURSE: Thing = { type: 'watercourse' };
+
+/** A ring of an outline, with what is asked of it again and again. */
+interface IndexedRing {
+	path: Path64;
+	bounds: Rect64;
+	/** The area it encloses. */
+	size: number;
+	hole: boolean;
+	/** Its edges, for looking up by place, once asked for. */
+	edges?: RingEdges;
+	/** The rings standing directly inside it, once asked for. */
+	within?: IndexedRing[];
+	/** The ring with its points thinned, as last asked for. */
+	thin?: { stepUnits: number; path: Path64 };
+}
+
+/** The rings of each outline, smallest first: outlines never change, so each is indexed once. */
+const indexes = new WeakMap<Paths64, IndexedRing[]>();
+
+function ringsOf(outline: Paths64): IndexedRing[] {
+	let rings = indexes.get(outline);
+	if (!rings) {
+		rings = outline
+			.map((path) => {
+				const signed = area(path);
+				return { path, bounds: getBounds(path), size: Math.abs(signed), hole: signed < 0 };
+			})
+			.sort((a, b) => a.size - b.size);
+		indexes.set(outline, rings);
+	}
+	return rings;
+}
+
+function edgesOf(ring: IndexedRing): RingEdges {
+	ring.edges ??= ringEdges(ring.path, ring.bounds);
+	return ring.edges;
+}
+
+function inBounds({ left, top, right, bottom }: Rect64, x: number, y: number, by = 0): boolean {
+	return x >= left - by && x <= right + by && y >= top - by && y <= bottom + by;
+}
+
+/**
+ * The smallest ring around a point: the point lies in the outline when that ring is no hole.
+ * Rings of one outline never cross, so the smallest decides.
+ */
+function innermost(
+	rings: readonly IndexedRing[],
+	x: number,
+	y: number,
+	largerThan?: IndexedRing,
+): IndexedRing | undefined {
+	for (const ring of rings) {
+		if (largerThan && (ring === largerThan || ring.size <= largerThan.size)) continue;
+		if (inBounds(ring.bounds, x, y) && edgesOf(ring).contains(x, y)) return ring;
+	}
+	return undefined;
+}
+
+/** The region of an outline a point lies in: the ring that bounds it from outside. */
+function regionAt(outline: Paths64, x: number, y: number): IndexedRing | undefined {
+	const ring = innermost(ringsOf(outline), x, y);
+	return ring && !ring.hole ? ring : undefined;
+}
+
+interface Nearest {
+	ring: IndexedRing;
+	x: number;
+	y: number;
+	/** In whole coordinate units: nearness is compared rounded, so every browser picks alike. */
+	distance: number;
+}
+
+/**
+ * The nearest point of any ring's edge to a point, among those within a distance; equally
+ * near, the first found stays. `nearerThan` asks only for one nearer than something already
+ * found elsewhere.
+ */
+function nearestEdge(
+	rings: readonly IndexedRing[],
+	x: number,
+	y: number,
+	within: number,
+	nearerThan?: number,
+): Nearest | undefined {
+	let best: Nearest | undefined;
+	for (const ring of rings) {
+		const bar = best?.distance ?? nearerThan;
+		if (!inBounds(ring.bounds, x, y, Math.min(within, bar ?? within))) continue;
+		const nearest = edgesOf(ring).nearest(x, y, within, bar);
+		if (nearest) best = { ring, ...nearest };
+	}
+	return best;
+}
+
+/** A point just past an edge, seen from a point: on the other side of that edge. */
+function across(edge: Nearest, x: number, y: number): { x: number; y: number } {
+	const length = distance(edge.x - x, edge.y - y);
+	if (length <= 0) return { x: edge.x, y: edge.y };
+	const past = PLACES.insideUnits / length;
+	return { x: edge.x + (edge.x - x) * past, y: edge.y + (edge.y - y) * past };
+}
+
+/** How a name holds on, with what tells its thing from others of its kind. */
+interface Hold {
+	thing?: Thing;
+	x: number;
+	y: number;
+	/** The ring a region is told by: a landmass's shore, a lake's, a painted area's edge. */
+	ring?: Path64;
+	course?: Watercourse;
+	/** On open water: how far the name reaches. */
+	reachM?: number;
+}
+
+function unplaced({ x, y }: EntitySeed): Hold {
+	return { x, y };
+}
+
+function nearUnits({ metersPerMm, frame }: Nameable): number {
+	return (PLACES.nearMm * metersPerMm) / frame.quantumM;
+}
+
+/** How far a name on open water reaches from a point, by how far the shore lies from it. */
+function seaReachM(nameable: Nameable, x: number, y: number): number {
+	const { metersPerMm, frame } = nameable;
+	const most = PLACES.seaReachMostMm * metersPerMm;
+	// A shore farther off than this gives the widest reach there is: no need to find it.
+	const farthest = most / PLACES.seaReachOfShore / frame.quantumM;
+	const shore = nearestEdge(ringsOf(nameable.land), x, y, farthest);
+	if (!shore) return most;
+	return Math.min(
+		most,
+		Math.max(
+			PLACES.seaReachLeastMm * metersPerMm,
+			PLACES.seaReachOfShore * shore.distance * frame.quantumM,
+		),
+	);
+}
+
+/** The water at a point given in world units, if it is water. */
+function waterAt(nameable: Nameable, x: number, y: number): Hold | undefined {
+	const { quantumM } = nameable.frame;
+	const ring = innermost(ringsOf(nameable.land), x, y);
+	const at = { x: x * quantumM, y: y * quantumM };
+	if (!ring) return { thing: SEA, ...at, reachM: seaReachM(nameable, x, y) };
+	return ring.hole ? { thing: LAKE, ...at, ring: ring.path } : undefined;
+}
+
+function landAt(nameable: Nameable, x: number, y: number): Hold | undefined {
+	const { quantumM } = nameable.frame;
+	const ring = regionAt(nameable.land, x, y);
+	return ring && { thing: LANDMASS, x: x * quantumM, y: y * quantumM, ring: ring.path };
+}
+
+function areaAt(
+	type: 'relief' | 'cover-area',
+	classes: readonly PaintedClass[],
+	{ frame }: Nameable,
+	x: number,
+	y: number,
+): Hold | undefined {
+	for (const { classId, outline } of classes) {
+		const ring = regionAt(outline, x, y);
+		if (ring) {
+			return {
+				thing: { type, classId },
+				x: x * frame.quantumM,
+				y: y * frame.quantumM,
+				ring: ring.path,
+			};
+		}
+	}
+	return undefined;
+}
+
+/** The stretch of a course that carries water, and where it lies. */
+interface Wet {
+	/** The first and last points of the stretch. */
+	from: number;
+	to: number;
+	bounds: { minX: number; minY: number; maxX: number; maxY: number };
+	/** Half the water's width where it is widest. */
+	widestHalf: number;
+}
+
+const wetStretches = new WeakMap<Watercourse, Wet | null>();
+
+function wetOf(course: Watercourse): Wet | undefined {
+	let wet = wetStretches.get(course);
+	if (wet === undefined) {
+		const { halves, course: points } = course;
+		const from = halves.findIndex((half) => half > 0);
+		wet = null;
+		if (from >= 0) {
+			const bounds = {
+				minX: Number.POSITIVE_INFINITY,
+				minY: Number.POSITIVE_INFINITY,
+				maxX: Number.NEGATIVE_INFINITY,
+				maxY: Number.NEGATIVE_INFINITY,
+			};
+			let to = from;
+			let widestHalf = 0;
+			// A course has its dry valley above its source, and never dries up below it.
+			for (let i = Math.max(0, from - 1); i < halves.length; i++) {
+				const x = points[i * 2] ?? 0;
+				const y = points[i * 2 + 1] ?? 0;
+				bounds.minX = Math.min(bounds.minX, x);
+				bounds.maxX = Math.max(bounds.maxX, x);
+				bounds.minY = Math.min(bounds.minY, y);
+				bounds.maxY = Math.max(bounds.maxY, y);
+				widestHalf = Math.max(widestHalf, halves[i] ?? 0);
+				to = i;
+			}
+			wet = { from: Math.max(0, from - 1), to, bounds, widestHalf };
+		}
+		wetStretches.set(course, wet);
+	}
+	return wet ?? undefined;
+}
+
+interface NearestCourse {
+	course: Watercourse;
+	x: number;
+	y: number;
+	/** How far the point lies from the water's edge, in whole coordinate units; none inside it. */
+	distance: number;
+}
+
+/** The nearest water of any course to a point in world meters, within a distance of its banks. */
+function nearestCourse(
+	{ courses, frame }: Nameable,
+	x: number,
+	y: number,
+	withinM: number,
+): NearestCourse | undefined {
+	let best: NearestCourse | undefined;
+	for (const course of courses) {
+		const wet = wetOf(course);
+		if (!wet) continue;
+		const reach = withinM + wet.widestHalf;
+		const { bounds } = wet;
+		if (
+			x < bounds.minX - reach ||
+			x > bounds.maxX + reach ||
+			y < bounds.minY - reach ||
+			y > bounds.maxY + reach
+		) {
+			continue;
+		}
+		const { course: points, halves } = course;
+		for (let i = wet.from; i < wet.to; i++) {
+			const ax = points[i * 2] ?? 0;
+			const ay = points[i * 2 + 1] ?? 0;
+			const alongX = (points[i * 2 + 2] ?? 0) - ax;
+			const alongY = (points[i * 2 + 3] ?? 0) - ay;
+			const lengthSquared = alongX * alongX + alongY * alongY;
+			const t =
+				lengthSquared > 0
+					? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
+					: 0;
+			const onX = ax + alongX * t;
+			const onY = ay + alongY * t;
+			const half = (halves[i] ?? 0) + ((halves[i + 1] ?? 0) - (halves[i] ?? 0)) * t;
+			const fromBank = Math.max(0, distance(x - onX, y - onY) - half);
+			if (fromBank > withinM) continue;
+			const away = Math.round(fromBank / frame.quantumM);
+			if (!best || away < best.distance) best = { course, x: onX, y: onY, distance: away };
+		}
+	}
+	return best;
+}
+
+function courseAt(nameable: Nameable, x: number, y: number, withinM: number): Hold | undefined {
+	const near = nearestCourse(nameable, x, y, withinM);
+	return near && { thing: WATERCOURSE, x: near.x, y: near.y, course: near.course };
+}
+
+/** A kind of thing a seed can name: how its seed is looked up, and what the lookup reads. */
+interface NamedKind {
+	/** What stands at a point given in world units, of this kind. */
+	at(nameable: Nameable, x: number, y: number): Hold | undefined;
+	/** The outlines a seed gone astray is brought back to the nearest edge of. */
+	edges(nameable: Nameable): readonly Paths64[];
+	/** Everything a lookup reads: a hold is kept while each of these is the very same. */
+	reads(nameable: Nameable): readonly unknown[];
+}
+
+const paintedReads = (classes: readonly PaintedClass[]) =>
+	classes.flatMap(({ classId, outline }) => [classId, outline]);
+
+const REGIONS: Record<Exclude<NamedType, 'watercourse'>, NamedKind> = {
+	landmass: {
+		at: landAt,
+		edges: ({ land }) => [land],
+		reads: ({ land }) => [land],
+	},
+	'water-body': {
+		at: waterAt,
+		edges: ({ land }) => [land],
+		reads: ({ land }) => [land],
+	},
+	relief: {
+		at: (nameable, x, y) => areaAt('relief', nameable.relief, nameable, x, y),
+		edges: ({ relief }) => relief.map(({ outline }) => outline),
+		reads: ({ relief }) => paintedReads(relief),
+	},
+	'cover-area': {
+		at: (nameable, x, y) => areaAt('cover-area', nameable.cover, nameable, x, y),
+		edges: ({ cover }) => cover.map(({ outline }) => outline),
+		reads: ({ cover }) => paintedReads(cover),
+	},
+};
+
+function readsOf(type: NamedType, nameable: Nameable): readonly unknown[] {
+	const { frame, metersPerMm } = nameable;
+	const own = type === 'watercourse' ? [nameable.courses] : REGIONS[type].reads(nameable);
+	return [frame.quantumM, metersPerMm, ...own];
+}
+
+/** How a seed holds on: to what stands at it, or to the nearest of its kind within reach. */
+function holdOf(seed: EntitySeed, nameable: Nameable): Hold {
+	if (seed.type === 'watercourse') {
+		const withinM = PLACES.nearMm * nameable.metersPerMm;
+		return courseAt(nameable, seed.x, seed.y, withinM) ?? unplaced(seed);
+	}
+	const kind = REGIONS[seed.type];
+	const x = seed.x / nameable.frame.quantumM;
+	const y = seed.y / nameable.frame.quantumM;
+	const here = kind.at(nameable, x, y);
+	if (here) return here;
+	// Of several outlines, the nearest edge wins; equally near, the first listed.
+	let nearest: Nearest | undefined;
+	for (const outline of kind.edges(nameable)) {
+		nearest =
+			nearestEdge(ringsOf(outline), x, y, nearUnits(nameable), nearest?.distance) ?? nearest;
+	}
+	if (!nearest) return unplaced(seed);
+	const onto = across(nearest, x, y);
+	return kind.at(nameable, onto.x, onto.y) ?? unplaced(seed);
+}
+
+interface Kept {
+	seed: EntitySeed;
+	reads: readonly unknown[];
+	hold: Hold;
+}
+
+/** Results reused between derives. */
+export class PlaceCache {
+	/** What the last derive made, for saying what a pointer is over between derives. */
+	nameable?: Nameable;
+	/** Each name's hold as last found, kept while its seed and everything it reads are the same. */
+	held = new Map<string, Kept>();
+	/** How many holds were looked up: the rest were kept. */
+	looked = 0;
+}
+
+function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
+	return a.length === b.length && a.every((read, index) => read === b[index]);
+}
+
+/** Where every name stands in what a derive made. */
+export function placesOf(
+	seeds: readonly EntitySeed[],
+	nameable: Nameable,
+	cache: PlaceCache,
+): Placement[] {
+	const held = new Map<string, Kept>();
+	const places = seeds.map((seed) => {
+		const reads = readsOf(seed.type, nameable);
+		const last = cache.held.get(seed.id);
+		let kept =
+			last &&
+			last.seed.type === seed.type &&
+			last.seed.x === seed.x &&
+			last.seed.y === seed.y &&
+			sameReads(last.reads, reads)
+				? last
+				: undefined;
+		if (!kept) {
+			kept = { seed, reads, hold: holdOf(seed, nameable) };
+			cache.looked += 1;
+		}
+		held.set(seed.id, kept);
+		const { thing, x, y } = kept.hold;
+		return { id: seed.id, x, y, ...(thing ? { thing } : {}) };
+	});
+	cache.nameable = nameable;
+	cache.held = held;
+	return places;
+}
+
+/** A ring with its points no closer together than a step, for showing. */
+function thinned(ring: IndexedRing, stepUnits: number): Path64 {
+	if (ring.thin?.stepUnits === stepUnits) return ring.thin.path;
+	const path: Path64 = [];
+	let last: Path64[number] | undefined;
+	for (const point of ring.path) {
+		if (!last || distance(point.x - last.x, point.y - last.y) >= stepUnits) {
+			path.push(point);
+			last = point;
+		}
+	}
+	const thin = path.length >= MIN_RING_POINTS ? path : ring.path;
+	ring.thin = { stepUnits, path: thin };
+	return thin;
+}
+
+/** The rings standing directly inside a ring: a landmass's lakes, a lake's islands. */
+function ringsWithin(rings: readonly IndexedRing[], ring: IndexedRing): IndexedRing[] {
+	if (!ring.within) {
+		ring.within = rings.filter((inner) => {
+			const first = inner.path[0];
+			return (
+				first !== undefined &&
+				inner.hole !== ring.hole &&
+				inner.size < ring.size &&
+				inBounds(ring.bounds, first.x, first.y) &&
+				innermost(rings, first.x, first.y, inner) === ring
+			);
+		});
+	}
+	return ring.within;
+}
+
+/** A region's outline for showing: its own ring and those directly inside it. */
+function shownRegion(outline: Paths64, path: Path64, { frame }: Nameable, stepM: number): Ring[] {
+	const rings = ringsOf(outline);
+	const ring = rings.find((candidate) => candidate.path === path);
+	if (!ring) return [];
+	const stepUnits = stepM / frame.quantumM;
+	return [ring, ...ringsWithin(rings, ring)].map((shown) =>
+		pathToRing(thinned(shown, stepUnits), frame.quantumM),
+	);
+}
+
+/** The water a name on open water covers: what lies within its reach, less the land. */
+function shownSea(nameable: Nameable, hold: Hold, stepM: number): Ring[] {
+	const { frame } = nameable;
+	const reach = (hold.reachM ?? 0) / frame.quantumM;
+	const x = hold.x / frame.quantumM;
+	const y = hold.y / frame.quantumM;
+	const round: Path64 = Array.from({ length: PLACES.seaReachSides }, (_, side) => {
+		const [cos, sin] = cosSin((side / PLACES.seaReachSides) * FULL_TURN);
+		return { x: Math.round(x + cos * reach), y: Math.round(y + sin * reach) };
+	});
+	const stepUnits = stepM / frame.quantumM;
+	const near = ringsOf(nameable.land)
+		.filter(
+			({ bounds }) =>
+				bounds.left <= x + reach &&
+				bounds.right >= x - reach &&
+				bounds.top <= y + reach &&
+				bounds.bottom >= y - reach,
+		)
+		.map((ring) => thinned(ring, stepUnits));
+	return apply(ClipType.Difference, [round], near).map((path) => pathToRing(path, frame.quantumM));
+}
+
+/** A course's water as a line for showing, its points no closer together than a step. */
+function shownCourse(course: Watercourse, stepM: number): Ring[] {
+	const wet = wetOf(course);
+	if (!wet) return [];
+	const line: number[] = [];
+	for (let i = wet.from; i <= wet.to; i++) {
+		const x = course.course[i * 2] ?? 0;
+		const y = course.course[i * 2 + 1] ?? 0;
+		const lastX = line[line.length - 2];
+		const lastY = line[line.length - 1];
+		const far =
+			lastX === undefined || lastY === undefined || distance(x - lastX, y - lastY) >= stepM;
+		if (far || i === wet.to) line.push(x, y);
+	}
+	return [Float64Array.from(line)];
+}
+
+/** Whether a name holds on to the very thing a pointer found. */
+function sameThing(named: Hold, found: Hold): boolean {
+	if (!named.thing || !found.thing || named.thing.type !== found.thing.type) return false;
+	if (found.course) return named.course === found.course;
+	if (found.ring) return named.ring === found.ring;
+	// Open water is one body: a name covers what lies within its reach.
+	return (
+		named.ring === undefined &&
+		distance(named.x - found.x, named.y - found.y) <= (named.reachM ?? 0)
+	);
+}
+
+/** The name a found thing already has: of several, the one holding on nearest; then by id. */
+function nameOf(cache: PlaceCache, found: Hold, quantumM: number): string | undefined {
+	let best: { id: string; distance: number } | undefined;
+	for (const [id, { hold }] of cache.held) {
+		if (!sameThing(hold, found)) continue;
+		const away = Math.round(distance(hold.x - found.x, hold.y - found.y) / quantumM);
+		if (!best || away < best.distance || (away === best.distance && id < best.id)) {
+			best = { id, distance: away };
+		}
+	}
+	return best?.id;
+}
+
+function shown(nameable: Nameable, hold: Hold, stepM: number): Pick<Found, 'rings' | 'lines'> {
+	if (hold.course) return { rings: [], lines: shownCourse(hold.course, stepM) };
+	if (!hold.thing) return { rings: [], lines: [] };
+	if (!hold.ring) return { rings: shownSea(nameable, hold, stepM), lines: [] };
+	const outlines =
+		hold.thing.type === 'relief' || hold.thing.type === 'cover-area'
+			? (hold.thing.type === 'relief' ? nameable.relief : nameable.cover).map(
+					({ outline }) => outline,
+				)
+			: [nameable.land];
+	for (const outline of outlines) {
+		const rings = shownRegion(outline, hold.ring, nameable, stepM);
+		if (rings.length > 0) return { rings, lines: [] };
+	}
+	return { rings: [], lines: [] };
+}
+
+/** What a pointer can be over, uppermost first: water running over cover over relief over land or sea. */
+const UPPERMOST_FIRST: readonly NamedType[] = [
+	'watercourse',
+	'cover-area',
+	'relief',
+	'landmass',
+	'water-body',
+];
+
+/**
+ * Everything at a point of the last derived map, uppermost first, each with the name it has
+ * and its outline. Nothing while nothing has been derived.
+ */
+export function thingsAt(cache: PlaceCache, x: number, y: number, pointing: Pointing): Found[] {
+	const { nameable } = cache;
+	if (!nameable) return [];
+	const { quantumM } = nameable.frame;
+	const found: Found[] = [];
+	for (const type of UPPERMOST_FIRST) {
+		if (pointing.only && pointing.only !== type) continue;
+		const hold =
+			type === 'watercourse'
+				? courseAt(nameable, x, y, pointing.reachM)
+				: REGIONS[type].at(nameable, x / quantumM, y / quantumM);
+		if (!hold?.thing) continue;
+		const entityId = nameOf(cache, hold, quantumM);
+		found.push({
+			thing: hold.thing,
+			x: hold.x,
+			y: hold.y,
+			...(entityId ? { entityId } : {}),
+			...shown(nameable, hold, pointing.stepM),
+		});
+	}
+	return found;
+}

@@ -2,15 +2,19 @@ import { fantasyPack, inkStyle } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { type DeriveInput, deriveMap } from './derive';
 import { archipelagoWorld, FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from './fixtures';
+import type { EntitySeed } from './places';
 import { inputDigest, restoreScene, snapshotScene } from './scene-snapshot';
 
 const world = archipelagoWorld();
+const LAND: EntitySeed = { id: 'e_land', type: 'landmass', x: -900_000, y: 150_000 };
+const SEA: EntitySeed = { id: 'e_sea', type: 'water-body', x: 3_500_000, y: -1_500_000 };
 const input: DeriveInput = {
 	layers: world,
 	frame: FIXTURE_FRAME,
 	view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 	style: inkStyle,
 	content: fantasyPack,
+	entities: [LAND, SEA],
 };
 const BUILD = 'build a';
 const derived = deriveMap(input);
@@ -49,9 +53,23 @@ describe('scene snapshots', () => {
 		}
 	});
 
+	it('gives back where each name stood, and nothing once a seed moves or a name comes or goes', () => {
+		expect(derived.places.map(({ id, thing }) => [id, thing?.type])).toEqual([
+			['e_land', 'landmass'],
+			['e_sea', 'water-body'],
+		]);
+		expect(restoreScene(stored, input, BUILD)?.places).toEqual(derived.places);
+		const moved = { ...LAND, x: LAND.x + FIXTURE_FRAME.quantumM };
+		for (const entities of [[moved, SEA], [LAND], [LAND, SEA, { ...SEA, id: 'e_other' }]]) {
+			expect(restoreScene(stored, { ...input, entities }, BUILD)).toBeUndefined();
+		}
+	});
+
 	it('gives nothing for a scene another build stored, or for anything damaged', () => {
 		expect(restoreScene(stored, input, 'build b')).toBeUndefined();
 		expect(restoreScene({ ...stored, derived: {} }, input, BUILD)).toBeUndefined();
+		const { places: _, ...nameless } = stored.derived;
+		expect(restoreScene({ ...stored, derived: nameless }, input, BUILD)).toBeUndefined();
 		expect(restoreScene(undefined, input, BUILD)).toBeUndefined();
 		expect(restoreScene('scene', input, BUILD)).toBeUndefined();
 	});

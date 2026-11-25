@@ -4,6 +4,7 @@
 import { cosSin, hash2, toUnit } from '@map/shared';
 import type { AreaOp } from './areas';
 import type { WorldLayers } from './derive';
+import { type EntitySeed, NAMED_TYPES } from './places';
 import { strokeShape } from './stroke';
 import type { SurfaceOp, SurfaceValue } from './surface';
 
@@ -18,6 +19,7 @@ export const FIXTURE_EXTENT = {
 };
 
 const STEPS_PER_SEGMENT = 12;
+const HALF = 0.5;
 const PRESSURE = 0.5;
 const CORRIDOR_OF_DIAMETER = 0.4;
 
@@ -260,4 +262,24 @@ export function heavyWorld(strokes: number): WorldLayers {
 		);
 	}
 	return { surface: heavyContinent(strokes), relief, cover };
+}
+
+/**
+ * Seeds of names spread evenly over the fixtures' extent, of every kind in turn. On a painted
+ * world some find their kind where they lie and the rest look for the nearest of it, which is
+ * the costlier lookup: the mix a much-named world would have after its land was reshaped.
+ */
+export function scatteredNames(count: number): EntitySeed[] {
+	const width = FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX;
+	const height = FIXTURE_EXTENT.maxY - FIXTURE_EXTENT.minY;
+	const columns = Math.ceil(Math.sqrt((count * width) / height));
+	const rows = Math.ceil(count / columns);
+	const onGrid = (meters: number) =>
+		Math.round(meters / FIXTURE_FRAME.quantumM) * FIXTURE_FRAME.quantumM;
+	return Array.from({ length: count }, (_, k) => ({
+		id: `e_${k}`,
+		type: NAMED_TYPES[k % NAMED_TYPES.length] ?? 'landmass',
+		x: onGrid(FIXTURE_EXTENT.minX + (((k % columns) + HALF) / columns) * width),
+		y: onGrid(FIXTURE_EXTENT.minY + ((Math.floor(k / columns) + HALF) / rows) * height),
+	}));
 }

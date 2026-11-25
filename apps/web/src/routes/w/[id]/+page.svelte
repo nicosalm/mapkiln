@@ -1,7 +1,6 @@
 <script lang="ts">
 	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount } from 'svelte';
@@ -18,9 +17,10 @@
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
+	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
+	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
-	import WorldSettings from '#lib/editor/world-settings.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
 	import { exportWorld, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
@@ -107,6 +107,7 @@
 				Escape: run((editor) => {
 					canvas?.cancelStroke();
 					editor.clearMeasurement();
+					editor.escape();
 				}),
 			},
 			// The library skips held keys by default; `run` decides what a held key does.
@@ -141,7 +142,8 @@
 </svelte:head>
 
 <div class="flex h-full flex-col">
-	<header class="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+	<header class="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
+		<div class="flex min-w-0 items-center gap-2">
 		<Tooltip.Root>
 			<Tooltip.Trigger>
 				{#snippet child({ props })}
@@ -158,19 +160,27 @@
 		{#if current.status === 'ready'}
 			<SaveStatus editor={current.editor} />
 		{/if}
-		<div class="ml-auto flex items-center gap-1">
+		</div>
+		<div class="flex items-center">
+			{#if current.status === 'ready'}
+				<StageSwitch editor={current.editor} />
+			{/if}
+		</div>
+		<div class="flex items-center justify-end gap-1">
 			{#if current.status === 'ready'}
 				{@const editor = current.editor}
+				{@const panel = STAGE_PANELS[editor.stage]}
+				{@const open = panel.isOpen(editor)}
 				<ColorToggle {editor} />
 				<Button
 					variant="ghost"
 					size="sm"
-					aria-pressed={editor.settingsOpen}
-					class={editor.settingsOpen ? 'bg-surface-hover' : undefined}
-					onclick={() => (editor.settingsOpen = !editor.settingsOpen)}
+					aria-pressed={open}
+					class={open ? 'bg-surface-hover' : undefined}
+					onclick={() => panel.setOpen(editor, !open)}
 				>
-					<SlidersHorizontalIcon />
-					World settings
+					<panel.icon />
+					{panel.label}
 				</Button>
 				<Button variant="ghost" size="sm" onclick={exportCurrent}>
 					<DownloadIcon />
@@ -188,7 +198,8 @@
 			<ToolOptions editor={current.editor} />
 			<ScaleBar editor={current.editor} />
 			<ZoomControls editor={current.editor} />
-			<WorldSettings editor={current.editor} />
+			{@const Panel = STAGE_PANELS[current.editor.stage].component}
+			<Panel editor={current.editor} />
 		{:else if current.status === 'missing'}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
 				<p class="font-medium">This world isn't in this browser.</p>

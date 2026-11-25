@@ -46,6 +46,11 @@ export function restoreScene(
 	const stored = snapshot as Partial<SceneSnapshot>;
 	if (stored.build !== build || stored.digest !== inputDigest(input)) return undefined;
 	if (!Array.isArray(stored.derived?.scene?.items)) return undefined;
+	if (!Array.isArray(stored.derived.places)) return undefined;
 	// Nothing was folded to show it.
-	return { scene: stored.derived.scene, stats: { opsReplayed: 0 } };
+	return {
+		scene: stored.derived.scene,
+		places: stored.derived.places,
+		stats: { opsReplayed: 0 },
+	};
 }

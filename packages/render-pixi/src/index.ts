@@ -48,7 +48,19 @@ export interface GridOverlay {
 	lineWidthPx: number;
 }
 
+/** The outline of something on the map, where it is drawn on the page: an editing aid. */
+export interface Outline {
+	/** Closed rings and open lines, in world meters on the page. */
+	rings: readonly Ring[];
+	lines: readonly Ring[];
+	color: number;
+	alpha: number;
+	widthPx: number;
+}
+
 export interface Overlay {
+	/** What is pointed at or selected, drawn in order. */
+	outlines?: readonly Outline[];
 	cursor?: { x: number; y: number; radiusM: number };
 	/**
 	 * What the brush stroke paints so far, as rings that may overlap: shown as one even tone
@@ -62,6 +74,8 @@ export interface Overlay {
 const LOCAL_UNIT_M = 1000;
 /** A ring needs three points, each an x and a y, to enclose anything. */
 const MIN_RING_VALUES = 6;
+/** A line needs two points. */
+const MIN_LINE_VALUES = 4;
 
 interface Drawn {
 	key: string | undefined;
@@ -198,6 +212,7 @@ export class MapRenderer {
 		for (const ring of overlay.trail ?? []) {
 			if (ring.length >= MIN_RING_VALUES) trail.poly(this.local(ring), true).fill(style.trailColor);
 		}
+		for (const outline of overlay.outlines ?? []) this.drawOutline(g, outline);
 		if (overlay.measure) this.drawMeasure(g, overlay.measure, style);
 		if (overlay.cursor) {
 			const { x, y, radiusM } = overlay.cursor;
@@ -208,6 +223,17 @@ export class MapRenderer {
 			});
 		}
 		this.requestRender();
+	}
+
+	private drawOutline(g: Graphics, { rings, lines, color, alpha, widthPx }: Outline): void {
+		const width = widthPx / (this.view.pixelsPerMeter * LOCAL_UNIT_M);
+		const stroke = { color, alpha, width, cap: 'round', join: 'round' } as const;
+		for (const ring of rings) {
+			if (ring.length >= MIN_RING_VALUES) g.poly(this.local(ring), true).stroke(stroke);
+		}
+		for (const line of lines) {
+			if (line.length >= MIN_LINE_VALUES) g.poly(this.local(line), false).stroke(stroke);
+		}
 	}
 
 	private drawMeasure(

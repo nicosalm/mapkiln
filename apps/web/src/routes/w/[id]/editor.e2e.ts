@@ -414,3 +414,155 @@ test('measures a distance and clears it with Escape', async ({ page }) => {
 	await page.keyboard.press('Escape');
 	await expect(page.getByText(/^Measured/)).toHaveCount(0);
 });
+
+/** Paints a straight stroke across the canvas's middle, between two offsets from its center. */
+async function drawAcross(page: Page, fromPx: number, toPx: number) {
+	const box = await page.getByRole('application', { name: 'Map canvas' }).boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const cy = box.y + box.height / 2;
+	await page.mouse.move(box.x + box.width / 2 + fromPx, cy);
+	await page.mouse.down();
+	for (let i = 1; i <= STROKE_STEPS; i++) {
+		await page.mouse.move(
+			box.x + box.width / 2 + fromPx + ((toPx - fromPx) * i) / STROKE_STEPS,
+			cy,
+		);
+	}
+	await page.mouse.up();
+}
+
+/**
+ * A new world with a round land and no rain on it, so that no river runs where a test points.
+ * Returns the canvas and where its middle is on the page.
+ */
+async function dryLand(page: Page) {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await page.getByRole('button', { name: 'World settings' }).click();
+	await page.getByRole('slider', { name: 'Rain', exact: true }).focus();
+	await page.keyboard.press('Home');
+	await page.getByRole('button', { name: 'Close world settings' }).click();
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await expectMapCurrent(canvas);
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	return { canvas, cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
+}
+
+/** Names what is at a point of the page, in the stage where things are named. */
+async function nameAt(page: Page, x: number, y: number, noun: string, name: string) {
+	await page.mouse.click(x, y);
+	await expect(page.getByRole('textbox', { name: `Name this ${noun}` })).toBeFocused();
+	await page.keyboard.type(name);
+	await page.keyboard.press('Enter');
+	await expect(page.locator('[data-name-tag]', { hasText: name })).toBeVisible();
+}
+
+const WEST_PX = -60;
+const EAST_PX = 60;
+const FOREST_HALF_PX = 15;
+
+test('names a forest in Places, and the name outlives a merge, a reload and its forest’s return', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	await page.keyboard.press('f');
+	await drawAcross(page, WEST_PX - FOREST_HALF_PX, WEST_PX + FOREST_HALF_PX);
+	await expectMapCurrent(canvas);
+
+	// The other stage: its own tools, its own panel, and a pointer that says what a click would do.
+	await page.getByRole('radio', { name: 'Places' }).click();
+	await expect(canvas).toHaveAttribute('data-stage', 'places');
+	await expect(page.getByRole('radio', { name: 'Select' })).toBeChecked();
+	await expect(page.getByRole('radio', { name: 'Cover' })).toHaveCount(0);
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline.getByText(/Nothing is named yet/)).toBeVisible();
+	await page.mouse.move(cx + WEST_PX, cy);
+	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Name this forest');
+	await page.mouse.move(cx, cy + 80);
+	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Name this land');
+
+	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
+	const tag = page.locator('[data-name-tag]', { hasText: 'Greywood' });
+	const row = outline.getByRole('button', { name: /^Greywood/ });
+	await expect(row).toHaveAttribute('aria-current', 'true');
+	await page.mouse.move(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Greywood, forest');
+
+	// A brush's key goes back to the stage where the land is shaped; the tag stays, out of the way.
+	await page.keyboard.press('f');
+	await expect(page.getByRole('radio', { name: 'Terrain' })).toBeChecked();
+	await expect(tag).toHaveCSS('pointer-events', 'none');
+	await drawAcross(page, EAST_PX - FOREST_HALF_PX, EAST_PX + FOREST_HALF_PX);
+	await drawAcross(page, WEST_PX, EAST_PX);
+	await expect(canvas).toHaveAttribute('data-op-count', '4');
+	await expectMapCurrent(canvas);
+	await expect(tag).toBeVisible();
+
+	// One forest now, and the name is its: a click at its far end finds the same name.
+	await page.keyboard.press('v');
+	await expect(outline.getByRole('heading', { name: 'Unplaced' })).toHaveCount(0);
+	await page.mouse.click(cx, cy + 80);
+	await page.keyboard.press('Escape');
+	await expect(row).not.toHaveAttribute('aria-current', 'true');
+	await page.mouse.click(cx + EAST_PX, cy);
+	await expect(row).toHaveAttribute('aria-current', 'true');
+
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await expect(page.locator('[data-name-tag]', { hasText: 'Greywood' })).toBeVisible();
+
+	// The forest cleared from under it, the name has nothing to hold on to, and says so...
+	await page.keyboard.press('f');
+	await page.keyboard.press('3');
+	await drawLoop(page);
+	const reloaded = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(reloaded);
+	const places = page.getByRole('radio', { name: /^Places/ });
+	await expect(places).toHaveAccessibleName('Places 1 unplaced');
+	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
+	// ...until the forest is back.
+	await page.keyboard.press('ControlOrMeta+z');
+	await expectMapCurrent(reloaded);
+	await expect(places).toHaveAccessibleName('Places');
+	await expect(page.locator('[data-name-tag]', { hasText: 'Greywood' })).toBeVisible();
+});
+
+test('points a name at another forest by dragging its tag there, as one undo step', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	await page.keyboard.press('f');
+	await drawAcross(page, WEST_PX - FOREST_HALF_PX, WEST_PX + FOREST_HALF_PX);
+	await drawAcross(page, EAST_PX - FOREST_HALF_PX, EAST_PX + FOREST_HALF_PX);
+	await expectMapCurrent(canvas);
+	await page.keyboard.press('v');
+	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
+	const tag = page.locator('[data-name-tag]', { hasText: 'Greywood' });
+	const middle = async () => {
+		const box = await tag.boundingBox();
+		if (!box) throw new Error('tag not visible');
+		return box.x + box.width / 2;
+	};
+	expect(await middle()).toBeCloseTo(cx + WEST_PX, -1);
+
+	// Let go over bare land, the name stays where it was: there is no forest there to name.
+	await page.mouse.move(cx + WEST_PX, cy);
+	await page.mouse.down();
+	await page.mouse.move(cx, cy + 80, { steps: 5 });
+	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('No cover here');
+	await page.mouse.up();
+	await expect.poll(middle).toBeCloseTo(cx + WEST_PX, -1);
+
+	await page.mouse.move(cx + WEST_PX, cy);
+	await page.mouse.down();
+	await page.mouse.move(cx + EAST_PX, cy, { steps: 5 });
+	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Place Greywood here');
+	await page.mouse.up();
+	await expectMapCurrent(canvas);
+	await expect.poll(middle).toBeCloseTo(cx + EAST_PX, -1);
+
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect.poll(middle).toBeCloseTo(cx + WEST_PX, -1);
+});

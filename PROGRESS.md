@@ -4,23 +4,23 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture and climate are in; naming is next
-**Last updated:** 2026-11-24 (color, texture and climate: see below)
+**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture, climate, and the Places stage with names are in; the close-out is next
+**Last updated:** 2026-11-24 (places and names: see below)
 
 ## Milestones
 
-| Milestone                           | Status                    | Notes                                                                                                                        |
-| ----------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                                                         |
-| Scaffold                            | Done                      | See below                                                                                                                    |
-| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                                                        |
-| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                                                           |
-| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass" and "Color" below. Left: the Places stage, with naming by pointing and the outline panel |
-| M3: Civilization & politics         | Not started               |                                                                                                                              |
-| M4: Labels & overrides              | Not started               |                                                                                                                              |
-| M5: Accounts, cloud & collaboration | Not started               |                                                                                                                              |
-| M6: Maps, export & polish → R1      | Not started               |                                                                                                                              |
-| M7: Depth (R1.1)                    | Not started               |                                                                                                                              |
+| Milestone                           | Status                    | Notes                                                                                          |
+| ----------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                           |
+| Scaffold                            | Done                      | See below                                                                                      |
+| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                          |
+| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                             |
+| M2: Terrain                         | In progress               | See "M2 so far", "Performance pass", "Color" and "Places and names" below. Left: the close-out |
+| M3: Civilization & politics         | Not started               |                                                                                                |
+| M4: Labels & overrides              | Not started               |                                                                                                |
+| M5: Accounts, cloud & collaboration | Not started               |                                                                                                |
+| M6: Maps, export & polish → R1      | Not started               |                                                                                                |
+| M7: Depth (R1.1)                    | Not started               |                                                                                                |
 
 ## Scaffold (done 2026-11-23)
 
@@ -293,9 +293,34 @@ Snow, tundra and real deserts (PLAN D66). A map is a window onto a planet:
 
 Shortcuts were only in tooltips. Every control worked by a single key now shows that key small in its corner: the tools (B, E, T, F, H, M), a painting tool's options (1, 2, 3...) and the brush size buttons ([ and ]). Shortcuts with modifiers keep to their tooltips: they do not fit a corner. The cue is one component (`key-cue.svelte`) reading the one shortcut registry, hidden from a control's name and given to assistive technology as `aria-keyshortcuts`. The toolbar's buttons grew from 32 to 36 px, all alike, so a cue clears its icon. Tests: 411 unit, property and component tests (the cue's rule, the toolbar and the options bar with axe checks), 11 end-to-end tests (one measures, in the built app, that each cue sits inside its button and clear of its icon, and that every button of the bar is one size).
 
-## Next up: the rest of M2
+## Places and names (2026-11-24)
 
-The Places stage (PLAN D67): a switch between Terrain and Places, a Select tool that names what it points at, name tags until labels (M4) and the outline panel, including how a name holds on to an inferred river (DATA_MODEL §10). Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
+Two stages on one canvas, and naming by pointing (PLAN D67, D68).
+
+- **Terrain and Places.** A switch in the header moves between shaping the land and naming what is on it. The toolbar shows the stage's own tools, with Pan and Measure in both; the side panel is the world's settings in Terrain and the outline in Places. A tool's key reaches it from either stage (V for Select; B, E, T and F for the brushes), so no stage locks anything out.
+- **Naming is pointing.** In Places the Select tool says what the pointer is over and outlines it: a land, a sea, a lake, a range, a forest, a river. A click on something unnamed opens a field in place, and Enter names it as one undo step; where several unnamed things lie under the click, the field says which of them the name is for. A click on something named selects it, and a second click goes to what lies under it.
+- **A name holds on by a seed.** It stays with its forest when another is painted into it (both names stand, and a pointer finds the nearer), with the part its seed lies in when the forest is cut in two, and with a lake that is opened to the sea. A river's name holds on to the course whose water lies nearest. A name whose thing is erased moves to the nearest of its kind within 4 mm on paper, and is otherwise listed as unplaced: counted on the Places switch, placed by a click on another thing of its type, or by itself when its own returns.
+- **Tags until labels.** A name shows as a tag in the editor's own type where it stands: clicked to select, clicked twice to rename, dragged to point the name at another thing of its type. In Terrain the tags are dimmed and out of the brush's way. They are an editing aid, not in the scene or an export; M4's labels replace them.
+- **The outline panel** lists the names by kind, the unplaced first, each to select and bring into view, rename, remove or place. It is how the map's content is reached without a pointer.
+- **By keyboard.** The canvas takes focus: the arrows move a pointer that says what it is over, Enter clicks, F2 renames, Delete removes, and at the canvas's edge the map moves under the pointer.
+- **In the engine** names are a stage of their own, after the surface. Each lookup is kept while its seed and the outlines it reads are the very same, and a ring with many edges keeps them in a grid, so a lookup reads the edges near its point.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, with names scattered evenly over the map, so that most must look for the nearest of their kind: the costlier lookup)
+
+| World              | Names | First open | Land stroke | Mountain stroke | Forest stroke |
+| ------------------ | ----- | ---------- | ----------- | --------------- | ------------- |
+| Archipelago        | 40    | 5 ms       | 2 ms        | under 1 ms      | under 1 ms    |
+| Heavy with terrain | 600   | 25 ms      | 12 ms       | 3 ms            | 1 ms          |
+
+Before long rings kept their edges in a grid, the heavy world's 600 names cost a land stroke 139 ms and a first open 134 ms: every lookup read every edge of its coast. Renaming costs the engine nothing: a name is not among what it reads.
+
+**Tests:** 629 unit, property and component tests (85 new: names in the document with their commands, undo and merges between clients; where a seed holds on through merges, cuts, repaints, erasures and returns, each kept lookup against a fresh one; what a pointer is over; the edge grid against a read of every edge; names through the derive and the stored scene; the editor's stages, naming, selecting and placing; the stage switch, the outline panel and the canvas by keyboard, with axe checks), 27 GPU tests, scene goldens unchanged and identical in three browsers, 13 end-to-end tests (2 new: a name through a merge, a reload, the loss of its forest and its return; a tag dragged from one forest to another).
+
+**Not done, on purpose** (DEFERRED): a handle for how far a sea's name reaches (with labels, M4), towns and borders that hold on to a river (M3), measuring by keyboard.
+
+## Next up: closing M2
+
+What is left of M2 is its close-out: a test that holds its first exit criterion (mountains painted across a river re-route it; the other two are held, the third by this pass), a status while the map catches up on a setting, and the usability checkpoint, with M0's. Performance: the next steps for the edit and frame budgets are in DEFERRED, each with what was measured.
 
 ## Known notes
 

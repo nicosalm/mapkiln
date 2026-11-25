@@ -1,5 +1,16 @@
-import { type PaintTarget, paintStroke, readWorld, setWorldSetting, setWorldStyle } from '@map/doc';
-import type { AreaLayerId, WorldLayers } from '@map/engine';
+import {
+	moveSeed,
+	type NamedEntity,
+	nameThing,
+	type PaintTarget,
+	paintStroke,
+	readWorld,
+	removeEntity,
+	renameEntity,
+	setWorldSetting,
+	setWorldStyle,
+} from '@map/doc';
+import type { AreaLayerId, Found, NamedType, Placement, Pointing, WorldLayers } from '@map/engine';
 import {
 	COLOR_STYLE,
 	type ContentPack,
@@ -32,20 +43,27 @@ import {
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
 	METERS_PER_MM,
+	OUTLINE_STEP_PX,
+	POINT_REACH_PX,
+	REVEAL_MARGIN_PX,
 	ZOOM_STEP,
 } from './config';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
+import { NAME_GROUPS, nounOf } from './names';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
-import type { ToolDef, ToolId } from './tools';
+import { STAGES, type StageId } from './stages';
+import { type ToolDef, type ToolId, toolById } from './tools';
 import {
 	centeredView,
+	clampToBounds,
 	contains,
 	type Point,
 	pixelsPerMeter,
 	type View,
 	type Viewport,
+	worldToScreen,
 	zoomAt,
 } from './view';
 
@@ -62,6 +80,26 @@ export interface SettingState {
 	/** Whether the world has set it for itself; otherwise the value is the packs'. */
 	own: boolean;
 }
+
+/** What a pointer is over: everything there, uppermost first, and the point of the page asked. */
+export interface Pointed {
+	page: Point;
+	found: Found[];
+}
+
+/** An outline where it is drawn on the page, in world meters. */
+export interface ShownOutline {
+	rings: Ring[];
+	lines: Ring[];
+	/** Whether it is what is selected or being named; otherwise it is only pointed at. */
+	chosen: boolean;
+}
+
+/**
+ * A name being typed: another for an entity that has one, or the first for one of the
+ * unnamed things found at a point.
+ */
+export type Naming = { entityId: string } | { candidates: Found[]; chosen: number };
 
 const CLEAR_LABEL = 'Clear';
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [] };
@@ -102,7 +140,32 @@ export class Editor {
 	areaClass = $state<Record<AreaLayerId, string | null>>({ relief: null, cover: null });
 	/** Records that failed validation; skipped, never allowed to break the editor. */
 	quarantined = $state(0);
-	tool = $state<ToolId>('land');
+	#stage = $state<StageId>('terrain');
+	#tool = $state<ToolId>('land');
+	/** The tool each stage was last used with: what it opens with again. */
+	readonly #lastTool = Object.fromEntries(STAGES.map(({ id, tool }) => [id, tool])) as Record<
+		StageId,
+		ToolId
+	>;
+	/** Everything named, as the document has it. */
+	entities = $state.raw<NamedEntity[]>([]);
+	/** Where each name stands in the latest scene, by entity id. */
+	places = $state.raw<ReadonlyMap<string, Placement>>(new Map());
+	/** The named thing that is selected. */
+	selectedId = $state<string>();
+	/** The outline of what is selected, as the engine last gave it. */
+	selectedFound = $state.raw<Found>();
+	/** What is under the pointer, while pointing names things. */
+	pointed = $state.raw<Pointed>();
+	/** The name being typed. */
+	naming = $state.raw<Naming>();
+	/** The entity whose name is being pointed at another place. */
+	placingId = $state<string>();
+	/** Whether the outline of what is named is showing, in the stage it belongs to. */
+	outlineOpen = $state(true);
+	/** The point of the page last asked about; the newest asked wins. */
+	#pointWanted: Point | undefined;
+	#pointing = false;
 	/** The last distance measured, kept until the next one or Escape. */
 	measurement = $state.raw<Measurement>();
 	/** True while the measuring drag is in progress. */
@@ -167,6 +230,37 @@ export class Editor {
 		this.world.session.undo.off('stack-item-added', this.#onUndoStack);
 		this.world.session.undo.off('stack-item-popped', this.#onUndoStack);
 		void this.#engine.close(this.world.summary.id);
+	}
+
+	get tool(): ToolId {
+		return this.#tool;
+	}
+
+	/** Takes up a tool, and goes to the stage it belongs to. */
+	set tool(id: ToolId) {
+		const { stage } = toolById(id);
+		this.#tool = id;
+		if (!stage) return;
+		this.#lastTool[stage] = id;
+		if (stage !== this.#stage) this.enter(stage);
+	}
+
+	get stage(): StageId {
+		return this.#stage;
+	}
+
+	/** Goes to a stage, with the tool it was last used with. */
+	set stage(id: StageId) {
+		if (id === this.#stage) return;
+		this.#tool = this.#lastTool[id];
+		this.enter(id);
+	}
+
+	private enter(stage: StageId): void {
+		this.#stage = stage;
+		this.pointAt(undefined);
+		this.naming = undefined;
+		this.placingId = undefined;
 	}
 
 	/** Total strokes across every layer. */
@@ -240,6 +334,283 @@ export class Editor {
 	/** Draws the world in color, or without: one undo step. */
 	toggleColor(): void {
 		setWorldStyle(this.world.session, (this.colorShown ? DEFAULT_STYLE : COLOR_STYLE).id);
+	}
+
+	entity(id: string | undefined): NamedEntity | undefined {
+		return id === undefined ? undefined : this.entities.find((entity) => entity.id === id);
+	}
+
+	/**
+	 * Where a name stands on the ground: where the latest scene puts it, or at its seed until
+	 * a scene knows of it.
+	 */
+	standing(entity: NamedEntity): Point {
+		return this.places.get(entity.id) ?? entity;
+	}
+
+	/** Whether the latest scene has nothing for a name to hold on to. */
+	isUnplaced(entity: NamedEntity): boolean {
+		const place = this.places.get(entity.id);
+		return place !== undefined && !place.thing;
+	}
+
+	get unplaced(): NamedEntity[] {
+		return this.entities.filter((entity) => this.isUnplaced(entity));
+	}
+
+	/** What a named thing is called: by what it names now, or by its type while it names nothing. */
+	nounOfEntity(entity: NamedEntity): string {
+		const thing = this.places.get(entity.id)?.thing;
+		return thing ? nounOf(this.content, thing) : NAME_GROUPS[entity.type].noun;
+	}
+
+	/** Where a point of the ground is drawn on the page: high ground is lifted up it. */
+	pageOf(ground: Point): Point {
+		if (!this.#ground || !this.scene) return ground;
+		const lifted = this.#ground.heightAt(ground.x, ground.y) * this.scene.terrain.liftPerM;
+		return { x: ground.x, y: ground.y - lifted };
+	}
+
+	/** Where a point of the ground is drawn on the canvas, in pixels. */
+	screenOf(ground: Point): Point {
+		return worldToScreen(this.pageOf(ground), this.view, this.bounds, this.viewport);
+	}
+
+	/**
+	 * How far apart the points of an outline are asked for: about `OUTLINE_STEP_PX` on screen,
+	 * in steps that double, so the engine thins an outline once for a range of magnifications.
+	 */
+	get outlineStepM(): number {
+		return 2 ** Math.ceil(Math.log2(OUTLINE_STEP_PX / this.pixelsPerMeter));
+	}
+
+	private pointing(only?: NamedType): Pointing {
+		return {
+			reachM: POINT_REACH_PX / this.pixelsPerMeter,
+			stepM: this.outlineStepM,
+			...(only ? { only } : {}),
+		};
+	}
+
+	/** Everything a point of the page shows; of a name's own type alone, while it is being placed. */
+	private find(page: Point): Promise<Found[]> {
+		const ground = this.groundPoint(page);
+		const only = this.entity(this.placingId)?.type;
+		return this.#engine.pick(this.world.summary.id, ground.x, ground.y, this.pointing(only));
+	}
+
+	/**
+	 * Says what a point of the page shows, for as long as the pointer rests there; no point
+	 * says nothing more. One question is out at a time, and the newest point asked wins.
+	 */
+	pointAt(page: Point | undefined): void {
+		this.#pointWanted = page;
+		if (!page) this.pointed = undefined;
+		else if (!this.#pointing) void this.point();
+	}
+
+	private async point(): Promise<void> {
+		this.#pointing = true;
+		try {
+			let asked: Point | undefined;
+			while (this.#pointWanted && this.#pointWanted !== asked) {
+				asked = this.#pointWanted;
+				const found = await this.find(asked);
+				if (this.#pointWanted) this.pointed = { page: asked, found };
+			}
+		} finally {
+			this.#pointing = false;
+		}
+	}
+
+	/** Asks again what the pointer is over: the map under it has changed. */
+	private pointAgain(): void {
+		if (this.#pointWanted) this.pointAt({ ...this.#pointWanted });
+	}
+
+	/** An outline of the ground as it is drawn on the page. */
+	private shown({ rings, lines }: Pick<Found, 'rings' | 'lines'>, chosen: boolean): ShownOutline {
+		const onPage = (ring: Ring) => {
+			const drawn = new Float64Array(ring.length);
+			for (let i = 0; i + 1 < ring.length; i += 2) {
+				const page = this.pageOf({ x: ring[i] ?? 0, y: ring[i + 1] ?? 0 });
+				drawn[i] = page.x;
+				drawn[i + 1] = page.y;
+			}
+			return drawn;
+		};
+		return { rings: rings.map(onPage), lines: lines.map(onPage), chosen };
+	}
+
+	/**
+	 * The outlines to draw over the map: what is being named or is selected, and what the
+	 * pointer is over, unless that is the same thing.
+	 */
+	get outlines(): ShownOutline[] {
+		const naming = this.naming;
+		const named = naming && 'candidates' in naming ? naming.candidates[naming.chosen] : undefined;
+		const chosen = named ?? this.selectedFound;
+		const [pointed] = this.pointed?.found ?? [];
+		const same = pointed?.entityId !== undefined && pointed.entityId === this.selectedId;
+		return [
+			...(pointed && !same && !named ? [this.shown(pointed, false)] : []),
+			...(chosen ? [this.shown(chosen, true)] : []),
+		];
+	}
+
+	/** Finds the outline of what is selected again: it, the map or the magnification changed. */
+	async outlineSelected(): Promise<void> {
+		const entity = this.entity(this.selectedId);
+		if (!entity || this.isUnplaced(entity)) {
+			this.selectedFound = undefined;
+			return;
+		}
+		const { x, y } = this.standing(entity);
+		const found = await this.#engine.pick(this.world.summary.id, x, y, this.pointing(entity.type));
+		if (this.selectedId !== entity.id) return;
+		this.selectedFound = found.find(({ entityId }) => entityId === entity.id) ?? found[0];
+	}
+
+	select(id: string | undefined): void {
+		this.selectedId = id;
+		this.naming = undefined;
+		if (id === undefined) this.selectedFound = undefined;
+	}
+
+	/** Selects a name and brings it into view. */
+	reveal(id: string): void {
+		const entity = this.entity(id);
+		if (!entity) return;
+		this.select(id);
+		const page = this.pageOf(this.standing(entity));
+		const screen = worldToScreen(page, this.view, this.bounds, this.viewport);
+		const { widthPx, heightPx } = this.viewport;
+		const margin = Math.min(REVEAL_MARGIN_PX, widthPx / 2, heightPx / 2);
+		const seen =
+			screen.x >= margin &&
+			screen.x <= widthPx - margin &&
+			screen.y >= margin &&
+			screen.y <= heightPx - margin;
+		if (!seen) {
+			this.view = clampToBounds({ ...this.view, centerX: page.x, centerY: page.y }, this.bounds);
+		}
+	}
+
+	/**
+	 * A click on the map while pointing names things. A thing with a name is selected; one
+	 * without gets a name to type. A click on what is already selected goes to what lies
+	 * under it.
+	 */
+	async clickAt(page: Point): Promise<void> {
+		const found = await this.find(page);
+		if (this.placingId) {
+			this.place(found);
+			return;
+		}
+		const selected = found.findIndex(
+			({ entityId }) => entityId !== undefined && entityId === this.selectedId,
+		);
+		const from = selected >= 0 && selected + 1 < found.length ? selected + 1 : 0;
+		const top = found[from];
+		if (!top || top.entityId) {
+			this.select(top?.entityId);
+			return;
+		}
+		this.select(undefined);
+		this.naming = {
+			candidates: found.slice(from).filter(({ entityId }) => entityId === undefined),
+			chosen: 0,
+		};
+	}
+
+	/** Types a name for another of the unnamed things found where the click was. */
+	chooseCandidate(index: number): void {
+		const naming = this.naming;
+		if (naming && 'candidates' in naming && naming.candidates[index]) {
+			this.naming = { ...naming, chosen: index };
+		}
+	}
+
+	/** Starts typing another name for a named thing: the selected one, unless one is given. */
+	rename(id = this.selectedId): void {
+		if (!id || !this.entity(id)) return;
+		this.select(id);
+		this.naming = { entityId: id };
+	}
+
+	/** Where on the ground the name being typed belongs. */
+	get namingAt(): Point | undefined {
+		const naming = this.naming;
+		if (!naming) return undefined;
+		if ('candidates' in naming) return naming.candidates[naming.chosen];
+		const entity = this.entity(naming.entityId);
+		return entity && this.standing(entity);
+	}
+
+	cancelNaming(): void {
+		this.naming = undefined;
+	}
+
+	/** Gives the name typed, as one undo step; nothing typed gives none. */
+	commitName(text: string): void {
+		const naming = this.naming;
+		this.naming = undefined;
+		const name = text.trim();
+		if (!naming || name.length === 0) return;
+		if ('entityId' in naming) {
+			renameEntity(this.world.session, { id: naming.entityId, name });
+			return;
+		}
+		const chosen = naming.candidates[naming.chosen];
+		if (!chosen) return;
+		const id = `e_${crypto.randomUUID()}`;
+		nameThing(this.world.session, {
+			id,
+			type: chosen.thing.type,
+			seed: { x: chosen.x, y: chosen.y },
+			name,
+		});
+		this.selectedId = id;
+	}
+
+	/** Takes a name off the map: the selected one, unless one is given. One undo step. */
+	removeName(id = this.selectedId): void {
+		if (id && this.entity(id)) removeEntity(this.world.session, id);
+	}
+
+	/** Starts pointing a name at another place: the next click on a thing of its type moves it there. */
+	startPlacing(id: string): void {
+		if (!this.entity(id)) return;
+		this.tool = 'select';
+		this.select(id);
+		this.placingId = id;
+		this.pointAgain();
+	}
+
+	stopPlacing(): void {
+		this.placingId = undefined;
+		this.pointAgain();
+	}
+
+	/** Moves the name being placed to the thing found, if one of its type was. */
+	private place([there]: Found[]): void {
+		const id = this.placingId;
+		if (!id || !there) return;
+		this.placingId = undefined;
+		moveSeed(this.world.session, { id, seed: { x: there.x, y: there.y } });
+	}
+
+	/** Points a name at the thing of its type at a point of the page, if there is one. */
+	async placeAt(id: string, page: Point): Promise<void> {
+		this.placingId = id;
+		this.place(await this.find(page));
+		this.placingId = undefined;
+	}
+
+	/** What Escape does while pointing names things: gives up placing a name, or lets go of the selection. */
+	escape(): void {
+		if (this.placingId) this.stopPlacing();
+		else this.select(undefined);
 	}
 
 	undo(): void {
@@ -364,12 +735,19 @@ export class Editor {
 	}
 
 	private refresh(): void {
-		const { layers, style, settings, quarantined } = readWorld(this.world.doc);
+		const { layers, entities, style, settings, quarantined } = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
 		this.quarantined = quarantined.length;
 		this.layers = layers;
+		this.entities = entities;
+		// A name that is gone, by an undo or another's hand, is no longer selected, typed or placed.
+		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);
+		if (!named(this.selectedId)) this.select(undefined);
+		if (!named(this.placingId)) this.placingId = undefined;
+		const naming = this.naming;
+		if (naming && 'entityId' in naming && !named(naming.entityId)) this.naming = undefined;
 		this.style = resolveStyle(style);
 		this.settings = settings;
 		this.syncUndoState();
@@ -393,8 +771,9 @@ export class Editor {
 				this.#deriveWanted = false;
 				const revision = this.revision;
 				const style = this.style;
-				const { scene } = await this.#engine.derive(this.world.summary.id, {
+				const { scene, places } = await this.#engine.derive(this.world.summary.id, {
 					layers: this.layers,
+					entities: this.entities.map(({ id, type, x, y }) => ({ id, type, x, y })),
 					frame: this.frame,
 					view: { extent: this.bounds, metersPerMm: METERS_PER_MM },
 					style,
@@ -404,7 +783,9 @@ export class Editor {
 				this.scene = scene;
 				this.sceneStyle = style;
 				this.#ground = groundSource(scene.items, scene.sea);
+				this.places = new Map(places.map((place) => [place.id, place]));
 				this.sceneRevision = revision;
+				this.pointAgain();
 			}
 		} finally {
 			this.#deriving = false;

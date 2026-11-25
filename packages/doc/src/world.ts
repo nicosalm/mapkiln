@@ -1,3 +1,4 @@
+import type { NamedType } from '@map/engine';
 import * as Y from 'yjs';
 import { type PaintLayerRole, SCHEMA_VERSION, type WorldMeta, WorldMetaSchema } from './schema';
 
@@ -6,6 +7,14 @@ export const LAYER_IDS: Record<PaintLayerRole, string> = {
 	surface: 'pl_surface',
 	relief: 'pl_relief',
 	cover: 'pl_cover',
+};
+
+/** The paint layer whose regions a type of named thing is, for the types that are regions. */
+export const REGION_LAYERS: Partial<Record<NamedType, string>> = {
+	landmass: LAYER_IDS.surface,
+	'water-body': LAYER_IDS.surface,
+	relief: LAYER_IDS.relief,
+	'cover-area': LAYER_IDS.cover,
 };
 
 export const ROOT = {
@@ -22,6 +31,9 @@ export const ROOT = {
 } as const;
 
 const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
+
+/** The fields of an entity's record: each a key of its own, so edits to different ones merge. */
+export const ENTITY_KEYS = { type: 'type', name: 'name', locator: 'locator' } as const;
 
 /** The keys of the metadata map that code writes by name. */
 export const META_KEYS = {
@@ -94,6 +106,11 @@ export function metaMap(doc: Y.Doc): Y.Map<unknown> {
  */
 export function settingsMap(doc: Y.Doc): Y.Map<unknown> {
 	return doc.getMap(ROOT.settings);
+}
+
+/** Named things by id. A root map, which every client has from the start. */
+export function entitiesMap(doc: Y.Doc): Y.Map<unknown> {
+	return doc.getMap(ROOT.entities);
 }
 
 export function readMeta(doc: Y.Doc): WorldMeta {

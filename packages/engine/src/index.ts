@@ -11,6 +11,16 @@ export {
 export { type FoldSnapshot, restoreFold, snapshotFold } from './fold-snapshot';
 export { ringToPath, type WorldFrame } from './geometry';
 export { finestStrokeM } from './outline';
+export {
+	type EntitySeed,
+	type Found,
+	NAMED_TYPES,
+	type NamedType,
+	type Placement,
+	type Pointing,
+	type Thing,
+	thingsAt,
+} from './places';
 export { restoreScene, type SceneSnapshot, snapshotScene } from './scene-snapshot';
 export { type StrokeSample, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';

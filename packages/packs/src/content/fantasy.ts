@@ -3,6 +3,7 @@ import type { ContentPack } from './types';
 export const fantasyPack: ContentPack = {
 	id: 'builtin:fantasy',
 	name: 'Fantasy',
+	surface: { landmass: 'land', lake: 'lake', sea: 'sea' },
 	relief: [
 		{ id: 'mountains', label: 'Mountains', regionNoun: 'mountain range', level: 1 },
 		{ id: 'hills', label: 'Hills', regionNoun: 'hills', level: 0.5 },

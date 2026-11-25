@@ -77,6 +77,16 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/web/src/lib/editor/map-canvas.svelte"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"noNoninteractiveTabindex": "off"
+					}
+				}
+			}
 		}
 	],
 	"css": {

@@ -6,11 +6,14 @@ import {
 	type DeriveInput,
 	deriveMap,
 	type EngineCaches,
+	type Found,
+	type Pointing,
 	restoreFold,
 	restoreScene,
 	type SceneSnapshot,
 	snapshotFold,
 	snapshotScene,
+	thingsAt,
 	type WorldLayers,
 } from '@map/engine';
 import type { SnapshotStore } from './snapshot-store';
@@ -68,6 +71,21 @@ export class EngineSessions {
 		session.latest = { input, derived };
 		this.#scheduleSave(worldId, session);
 		return derived;
+	}
+
+	/**
+	 * Everything at a point of a world's map as last derived, uppermost first; nothing for a
+	 * world that is not open. A world showing its stored scene is derived first: names hold on
+	 * to what the engine made, and it has made nothing yet.
+	 */
+	async pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]> {
+		const session = await this.#sessions.get(worldId);
+		if (!session || session.closed) return [];
+		if (session.warmUp !== undefined) {
+			clearTimeout(session.warmUp);
+			this.#warmUp(session);
+		}
+		return thingsAt(session.caches.places, x, y, pointing);
 	}
 
 	/** Stores the latest fold and scene right away and forgets the world's caches. */

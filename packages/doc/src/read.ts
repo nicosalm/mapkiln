@@ -1,25 +1,39 @@
 // Tolerant reads: each record is validated on its own. A bad record (from a buggy or
 // malicious client) is quarantined and reported, never allowed to break the editor.
-import type { AreaOp, SurfaceOp, WorldLayers } from '@map/engine';
-import type { Ring } from '@map/scene';
-import type * as Y from 'yjs';
-import { decodeRings } from './geometry';
 import {
+	type AreaOp,
+	type EntitySeed,
+	NAMED_TYPES,
+	type SurfaceOp,
+	type WorldLayers,
+} from '@map/engine';
+import type { Ring } from '@map/scene';
+import * as Y from 'yjs';
+import { decodeRings, GeometryKind } from './geometry';
+import {
+	EntitySchema,
 	type PaintLayerRole,
 	PaintOpSchema,
 	PaintValueSchemas,
 	SettingIdSchema,
 	SettingValueSchema,
 } from './schema';
-import { layerOps, readMeta, settingsMap } from './world';
+import { entitiesMap, layerOps, REGION_LAYERS, readMeta, settingsMap } from './world';
 
 export interface Quarantined {
 	where: string;
 	reason: string;
 }
 
+/** A named thing: its name, and the seed by which it holds on to the map, in world meters. */
+export interface NamedEntity extends EntitySeed {
+	name: string;
+}
+
 export interface WorldRead {
 	layers: WorldLayers;
+	/** Everything named, by id, so every client lists them alike. */
+	entities: NamedEntity[];
 	/** The style the world asks to be drawn in: a reference, which may name one this app lacks. */
 	style: string;
 	/** What the world has tuned for itself: setting id to value. */
@@ -85,6 +99,48 @@ function readSettings(doc: Y.Doc, quarantined: Quarantined[]): Record<string, nu
 	return settings;
 }
 
+function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): NamedEntity[] {
+	const entities: NamedEntity[] = [];
+	entitiesMap(doc).forEach((raw, id) => {
+		const where = `entities/${id}`;
+		const parsed = EntitySchema.safeParse(raw instanceof Y.Map ? raw.toJSON() : raw);
+		if (!parsed.success) {
+			const reason = parsed.error.issues.map((issue) => issue.message).join('; ');
+			quarantined.push({ where, reason });
+			return;
+		}
+		const { name, locator } = parsed.data;
+		// A type from a newer app is kept and passed by.
+		const type = NAMED_TYPES.find((candidate) => candidate === parsed.data.type);
+		if (!type) return;
+		const layerId = REGION_LAYERS[type];
+		const held = layerId
+			? locator.kind === 'region' && locator.layerId === layerId
+			: locator.kind === 'course';
+		if (!held) {
+			quarantined.push({ where, reason: `A ${type} is not found by a ${locator.kind}` });
+			return;
+		}
+		try {
+			const { kind, rings } = decodeRings(locator.seed, quantum);
+			const [seed] = rings;
+			if (kind !== GeometryKind.point || rings.length !== 1 || seed?.length !== 2) {
+				throw new Error('Expected one point');
+			}
+			entities.push({
+				id,
+				type,
+				name: typeof name === 'string' ? name : name.base,
+				x: seed[0] ?? 0,
+				y: seed[1] ?? 0,
+			});
+		} catch (error) {
+			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
+		}
+	});
+	return entities.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 export function readWorld(doc: Y.Doc): WorldRead {
 	const meta = readMeta(doc);
 	const { quantum } = meta.surface;
@@ -100,6 +156,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		}));
 	return {
 		layers: { surface, relief: area('relief'), cover: area('cover') },
+		entities: readEntities(doc, quantum, quarantined),
 		style: meta.defaultStyle,
 		settings: readSettings(doc, quarantined),
 		quarantined,

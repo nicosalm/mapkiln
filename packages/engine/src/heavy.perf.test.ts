@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	createCaches,
 	DERIVE_STAGES,
+	type DeriveInput,
 	type DeriveStage,
 	deriveMap,
 	type EngineCaches,
@@ -17,11 +18,15 @@ import {
 	FIXTURE_METERS_PER_MM,
 	heavyContinent,
 	heavyWorld,
+	scatteredNames,
 } from './fixtures';
 import { restoreFold, snapshotFold } from './fold-snapshot';
 import { strokeShape } from './stroke';
 
 const SIZES = [400, 1_000];
+/** Names on a typical world, and as many as the heavy reference world is to hold (PLAN D39). */
+const TYPICAL_NAMES = 40;
+const HEAVY_NAMES = 600;
 const view = { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM };
 
 function time(run: () => void): number {
@@ -100,8 +105,14 @@ function medians(runs: (Record<DeriveStage, number> | undefined)[]) {
 }
 
 /** One more stroke of each kind on a world already open, timed stage by stage. */
-function editRows(world: string, layers: WorldLayers, spot: EditSpot, caches: EngineCaches) {
-	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack };
+function editRows(
+	world: string,
+	layers: WorldLayers,
+	spot: EditSpot,
+	caches: EngineCaches,
+	entities: DeriveInput['entities'],
+) {
+	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack, entities };
 	return EDITS.map(({ edit, layer, value, at, lengthM, widthM }) => {
 		const [x, y] = spot[at];
 		const painted = (count: number): WorldLayers => ({
@@ -213,29 +224,34 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				world: 'archipelago',
 				layers: archipelagoWorld(),
 				spot: { coast: [-600_000, 750_000], inland: [-200_000, -350_000] },
+				names: TYPICAL_NAMES,
 			},
 			{
 				world: 'heavy with terrain',
 				layers: heavyWorld(1_000),
 				spot: { coast: [0, 1_200_000], inland: [300_000, 0] },
+				names: HEAVY_NAMES,
 			},
-		] satisfies { world: string; layers: WorldLayers; spot: EditSpot }[];
-		for (const { world, layers, spot } of worlds) {
+		] satisfies { world: string; layers: WorldLayers; spot: EditSpot; names: number }[];
+		for (const { world, layers, spot, names } of worlds) {
 			const caches = createCaches();
+			const entities = scatteredNames(names);
 			let derived = deriveMap({ ...input, layers: { surface: [], relief: [], cover: [] } });
 			const openMs = time(() => {
-				derived = deriveMap({ ...input, layers }, caches, clock);
+				derived = deriveMap({ ...input, layers, entities }, caches, clock);
 			});
-			const unchangedMs = time(() => deriveMap({ ...input, layers }, caches, clock));
+			const unchangedMs = time(() => deriveMap({ ...input, layers, entities }, caches, clock));
 			const open = {
 				world,
 				edit: 'first open',
 				ms: openMs,
 				unchangedMs,
 				tiles: derived.scene.items.length,
+				names,
+				placed: derived.places.filter(({ thing }) => thing).length,
 				stages: medians([derived.stats.stageMs]),
 			};
-			for (const row of [open, ...editRows(world, layers, spot, caches)]) {
+			for (const row of [open, ...editRows(world, layers, spot, caches, entities)]) {
 				process.stdout.write(`${JSON.stringify(row)}\n`);
 			}
 		}

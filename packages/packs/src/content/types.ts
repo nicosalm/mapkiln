@@ -41,9 +41,17 @@ export interface WatercourseClass {
 	noun: string;
 }
 
+/** What a stretch of land and a body of water are called. */
+export interface SurfaceNouns {
+	landmass: string;
+	lake: string;
+	sea: string;
+}
+
 export interface ContentPack {
 	id: string;
 	name: string;
+	surface: SurfaceNouns;
 	relief: ReliefClass[];
 	cover: CoverClass[];
 	watercourses: WatercourseClass[];
