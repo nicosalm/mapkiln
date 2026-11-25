@@ -117,6 +117,16 @@ export interface TerrainGenerator {
 	peakFacet: number;
 	/** A peak has five faces at least, and at most this many. */
 	peakFacesMost: number;
+	/**
+	 * How round the tops of low peaks are: 0 leaves them as pointed as the tallest, 1 makes
+	 * them domes, level at the summit and easing into the ground at the foot, with no faces
+	 * cut into them. It is what tells hills from mountains.
+	 */
+	peakRound: number;
+	/** Peaks are that round where the intent is at most this, which is a hill's... */
+	peakRoundBelow: number;
+	/** ...and as pointed as ever from this intent up, sharpening in between. */
+	peakSharpFrom: number;
 	/** Slopes are bent by this share of the spacing, so no peak is a perfect cone... */
 	foldOfSpacing: number;
 	/** ...in folds this long, as a multiple of the spacing. */
@@ -160,6 +170,9 @@ export const terrainGenerator: TerrainGenerator = {
 	massifVariation: 0.35,
 	massifOfSpacing: 3.5,
 	peakFacet: 0.75,
+	peakRound: 1,
+	peakRoundBelow: 0.5,
+	peakSharpFrom: 0.9,
 	peakFacesMost: 7,
 	foldOfSpacing: 0.1,
 	foldWavelengthOfSpacing: 0.9,

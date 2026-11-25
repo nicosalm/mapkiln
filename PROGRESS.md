@@ -5,7 +5,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 ## Current
 
 **Milestone:** M2 (terrain) is built: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, color, texture, climate, the Places stage with names, the View stage, worlds opened ahead of their click, and two performance passes. Its usability checkpoint, with M0's, is what is left of it. M3 is next, opening with named regions
-**Last updated:** 2026-11-25 (opening ahead, edits, the View stage and the sliders: see below)
+**Last updated:** 2026-11-25 (opening ahead, edits, the View stage, the sliders and round hills: see below)
 
 ## Milestones
 
@@ -413,13 +413,23 @@ The world settings' sliders showed a lone thumb and no track. The UI components 
 
 **Tests:** a slider's track, its filled part and its thumb measured against its value; the toolbar's rules measured. Checked by eye in both themes.
 
+## Hills (2026-11-25)
+
+Hills read as too pointed: they were mountains at a quarter of the height, with the same sharp summits and cut faces. They are domes now (PLAN D55).
+
+- **A peak is as round as its land is low.** Where the intent is a hill's or less, a peak is a dome: level at its summit, easing into the ground at its foot, with no faces cut into it. From nine tenths of full intent up it is as pointed as ever, sharpening in between. Hills are round; a range's foothills are round where its land has not risen far; its peaks deep inside are what they were, to the last bit.
+- **The owner's pick** of three shapes rendered side by side: as it was, half round, and round. Built as the round one was rendered: the scene is the very same, by its fingerprint.
+- The scene golden changed, deliberately: the fixture's hills and the edges of its ranges. Hills stand about as tall as before and fuller (mean height up by about a seventh). Strokes cost what they did.
+
+**Tests:** 4 new (a hill's summit about level where a pointed peak's falls away at once; hills as tall and fuller; a range unchanged deep inside, bit for bit; its foothills rounded).
+
 ## M2 close-out (2026-11-25)
 
 **Exit criteria, held by tests:** mountains painted across a river take it round them, with no water through the new range and more beside it; rivers appear on new land and the weather steers them; a forest's name outlives its merging with another.
 
 **Against PLAN §2:** reopening meets its budget; edits meet it for a forest stroke on a typical world and miss it elsewhere by what "Edits" above says; the frame at low magnification is 7 to 9 ms against 4, unchanged, with 60 fps held on this machine (left for its trigger in DEFERRED: a tester on a weaker GPU); a first open of the heavy world takes 6.9 s against 3.
 
-**Tests:** 734 unit, property and component tests, 27 GPU tests, scene goldens unchanged and identical in Chromium, Firefox and WebKit, 18 end-to-end tests.
+**Tests:** 738 unit, property and component tests, 27 GPU tests, scene goldens identical in Chromium, Firefox and WebKit (changed once, deliberately, for the hills), 18 end-to-end tests.
 
 **Left of M2:** the usability checkpoint with 3 to 5 target users, with M0's.
 

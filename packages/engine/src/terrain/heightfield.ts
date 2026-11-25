@@ -85,6 +85,17 @@ const BLOCK_CELLS = T / 2;
  */
 const FEWEST_FACES = 5;
 const CORNER_REACH = 4 / (1 + Math.sqrt(5));
+/**
+ * A dome's height from its foot to its summit, as the way up goes from 0 to 1, is the way up
+ * squared times (this, less the next times the way up): level at either end.
+ */
+const DOME_LEVEL = 3;
+const DOME_EASE = 2;
+/**
+ * A dome stands above a straight slope from its summit to its foot by at most this much, as a
+ * multiple of the slope's height at the same place: where it is three quarters of the way up.
+ */
+const DOME_BULGE = 9 / 8;
 
 export interface ReliefArea {
 	cls: ReliefClass;
@@ -611,9 +622,12 @@ class PeakBand {
 	/**
 	 * The highest any of these peaks stands over a point, or `best` if none tops it. `facet` is
 	 * how cut faces are here, and `hollow` how far slopes sag below a straight line from summit
-	 * to foot: steep at the top, easing into the ground.
+	 * to foot: steep at the top, easing into the ground. `round` is how far a peak is a dome
+	 * instead, 0 to 1: level at its summit and at its foot.
 	 */
-	at(x: number, y: number, facet: number, hollow: number, best: number): number {
+	at(x: number, y: number, facet: number, hollow: number, round: number, best: number): number {
+		// A hollow slope lies below the straight one; a dome stands above it by a bounded share.
+		const bulge = round > 0 ? DOME_BULGE : 1;
 		const bi = Math.floor(x / this.bucketM) - this.bucketI0;
 		const bj = Math.floor(y / this.bucketM) - this.bucketJ0;
 		let highest = best;
@@ -627,8 +641,8 @@ class PeakBand {
 					const top = this.top[k] ?? 0;
 					const reach = this.reach[k] ?? 0;
 					// The peak can only stand above the highest so far within this far of its point:
-					// a hollow slope lies below the straight one, so the straight one bounds it.
-					const within = (top - highest / height) * reach * CORNER_REACH;
+					// the straight slope, raised by as much as a dome can stand above it, bounds it.
+					const within = (top - highest / (height * bulge)) * reach * CORNER_REACH;
 					const dx = x - (this.x[k] ?? 0);
 					const dy = y - (this.y[k] ?? 0);
 					const squared = dx * dx + dy * dy;
@@ -643,7 +657,9 @@ class PeakBand {
 					// From 1 at the summit to 0 at the foot.
 					const up = 1 - out / (top * reach);
 					if (up <= 0) continue;
-					highest = Math.max(highest, height * top * up * (1 - hollow + hollow * up));
+					const sharp = up * (1 - hollow + hollow * up);
+					const dome = up * up * (DOME_LEVEL - DOME_EASE * up);
+					highest = Math.max(highest, height * top * (sharp + (dome - sharp) * round));
 				}
 			}
 		}
@@ -719,11 +735,12 @@ class PeakField {
 
 	/**
 	 * Height at a point (already bent by the folds), as a share of the tallest peaks. `facet`
-	 * is how cut the faces are here, 0 to 1: low ground keeps round tops.
+	 * is how cut the faces are here and `round` how far peaks are domes, each 0 to 1: low
+	 * ground keeps round tops.
 	 */
-	at(x: number, y: number, facet: number): number {
+	at(x: number, y: number, facet: number, round: number): number {
 		let highest = 0;
-		for (const band of this.bands) highest = band.at(x, y, facet, this.hollow, highest);
+		for (const band of this.bands) highest = band.at(x, y, facet, this.hollow, round, highest);
 		return highest;
 	}
 }
@@ -924,6 +941,14 @@ function computeTile(
 		const v = y / foldWavelengthM;
 		const bentX = x + foldM * noise3(u, v, FOLD_Z, peakSeed);
 		const bentY = y + foldM * noise3(u, v, FOLD_Z + FOLD_AXIS_OFFSET, peakSeed);
+		// Low ground keeps round tops: hills are domes, and a range's peaks sharpen as it rises.
+		const round =
+			generator.peakRound *
+			(1 -
+				smoothstep(
+					(intent - generator.peakRoundBelow) /
+						(generator.peakSharpFrom - generator.peakRoundBelow),
+				));
 		// Each level raises its own peaks, by the square of the intent it reaches.
 		let peaks = 0;
 		let before = 0;
@@ -936,7 +961,7 @@ function computeTile(
 				const field = peaksOf(level.painted.room);
 				if (field !== lastField) {
 					lastField = field;
-					lastHeight = field.at(bentX, bentY, generator.peakFacet * intent);
+					lastHeight = field.at(bentX, bentY, generator.peakFacet * intent * (1 - round), round);
 				}
 				peaks += (reached * reached - before * before) * within * lastHeight;
 			}

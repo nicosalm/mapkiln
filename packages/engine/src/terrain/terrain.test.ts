@@ -354,6 +354,108 @@ describe('how a range meets the plain', () => {
 	});
 });
 
+describe('hills', () => {
+	/** How far out from a summit the ground's fall is measured, against its fall one cell out. */
+	const FAR_CELLS = 3;
+	const HILLS_RADIUS_M = RANGE_RADIUS_M;
+	/** Well inside what was painted, where the ground has risen all the way. */
+	const INSIDE_M = HILLS_RADIUS_M * 0.8;
+	/** Deep inside a range: its edge, with its ramp and its wander, is far off. */
+	const DEEP_M = RANGE_RADIUS_M * 0.6;
+	const pointedPeaks: TerrainGenerator = { ...terrainGenerator, peakRound: 0 };
+	const hillsOf = (generator: TerrainGenerator) =>
+		cells(
+			heightsOf({ hills: disc(0, 0, HILLS_RADIUS_M) }, new HeightCache(), generator),
+			HILLS_RADIUS_M,
+		);
+	const round = hillsOf(terrainGenerator);
+	const pointed = hillsOf(pointedPeaks);
+
+	/** The cells within a distance of the middle, by cell index. */
+	function within(values: Map<string, number>, radiusM: number): [number, number, number][] {
+		const found: [number, number, number][] = [];
+		for (const [key, height] of values) {
+			const [i = 0, j = 0] = key.split(',').map(Number);
+			if (Math.sqrt((i + 0.5) ** 2 + (j + 0.5) ** 2) * CELL_M < radiusM) found.push([i, j, height]);
+		}
+		return found;
+	}
+
+	/**
+	 * How the ground falls away from a summit: its fall `FAR_CELLS` out as a multiple of its
+	 * fall one cell out, for the middle one of the summits. A straight slope has fallen
+	 * `FAR_CELLS` times as far; a top that is level, about that squared.
+	 */
+	function summitFall(values: Map<string, number>): number {
+		const at = (i: number, j: number) => values.get(`${i},${j}`);
+		const falls: number[] = [];
+		for (const [i, j, height] of within(values, INSIDE_M)) {
+			const around = [-1, 0, 1].flatMap((dj) => [-1, 0, 1].map((di) => at(i + di, j + dj)));
+			const summit = around.every((other, k) => k === 4 || (other !== undefined && other < height));
+			if (!summit) continue;
+			const fall = (cellsOut: number) =>
+				height -
+				[at(i + cellsOut, j), at(i - cellsOut, j), at(i, j + cellsOut), at(i, j - cellsOut)].reduce(
+					(sum: number, other) => sum + (other ?? height),
+					0,
+				) /
+					4;
+			if (fall(1) > 0) falls.push(fall(FAR_CELLS) / fall(1));
+		}
+		expect(falls.length).toBeGreaterThan(10);
+		falls.sort((a, b) => a - b);
+		return falls[Math.floor(falls.length / 2)] ?? 0;
+	}
+
+	// Hills were mountains at a quarter of the height: as pointed, with faces cut into them.
+	it('are domes: about level at their summits, where pointed peaks fall away at once', () => {
+		expect(summitFall(pointed)).toBeLessThan(FAR_CELLS * 1.5);
+		expect(summitFall(round)).toBeGreaterThan(FAR_CELLS * 2);
+	});
+
+	it('stand about as tall as pointed ones would, and fuller', () => {
+		const tallest = (values: Map<string, number>) =>
+			Math.max(...within(values, INSIDE_M).map(([, , height]) => height));
+		const mean = (values: Map<string, number>) => {
+			const heights = within(values, INSIDE_M).map(([, , height]) => height);
+			return heights.reduce((sum, height) => sum + height, 0) / heights.length;
+		};
+		expect(tallest(round)).toBeGreaterThan(tallest(pointed) * 0.95);
+		expect(tallest(round)).toBeLessThan(tallest(pointed) * 1.05);
+		expect(mean(round)).toBeGreaterThan(mean(pointed) * 1.05);
+	});
+
+	it('leave a range as pointed as ever deep inside it, to the last bit', () => {
+		const sharp = cells(
+			heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, new HeightCache(), pointedPeaks),
+			RANGE_RADIUS_M,
+		);
+		const deep = within(cells(range, RANGE_RADIUS_M), DEEP_M);
+		expect(deep.length).toBeGreaterThan(0);
+		for (const [i, j, height] of deep) expect(height).toBe(sharp.get(`${i},${j}`));
+	});
+
+	it('round a range’s foothills too, where its land has not risen far', () => {
+		const sharp = cells(
+			heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, new HeightCache(), pointedPeaks),
+			RANGE_RADIUS_M,
+		);
+		const rounded = cells(range, RANGE_RADIUS_M);
+		const belt = within(rounded, RANGE_RADIUS_M).filter(
+			([i, j]) => Math.sqrt((i + 0.5) ** 2 + (j + 0.5) ** 2) * CELL_M > RANGE_RADIUS_M * 0.85,
+		);
+		const fuller = belt.filter(([i, j, height]) => height > (sharp.get(`${i},${j}`) ?? 0) + 1);
+		expect(fuller.length).toBeGreaterThan(belt.length * 0.1);
+		// A dome eases into the ground at its foot, so it lies a little lower there; on the
+		// whole the belt stands higher.
+		const total = (heightOf: (cell: [number, number, number]) => number) =>
+			belt.reduce((sum, cell) => sum + heightOf(cell), 0);
+		expect(total(([, , height]) => height)).toBeGreaterThan(
+			total(([i, j]) => sharp.get(`${i},${j}`) ?? 0),
+		);
+	});
+});
+
 describe('low ground', () => {
 	const LOW_RADIUS_M = 150_000;
 	const DROP_M = lowland.basinM ?? 0;
