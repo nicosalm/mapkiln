@@ -7,7 +7,7 @@ import {
 } from '@map/engine/fixtures';
 import { fantasyPack, inkStyle } from '@map/packs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EngineSessions } from './engine-sessions';
+import { EngineSessions, type Pictures } from './engine-sessions';
 import type { SnapshotStore } from './snapshot-store';
 
 const SAVE_DELAY_MS = 1_000;
@@ -45,6 +45,33 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 
 function memoryStores(fold: Record<string, unknown> = {}) {
 	return { fold: memoryStore(fold), scene: memoryStore() };
+}
+
+/**
+ * Pictures as the worker makes them, but drawn at once: each is told by how many strokes its
+ * map has. While `held` is set a drawing waits for it, then asks whether it is still wanted.
+ */
+function pictureMaker(stored: Record<string, unknown> = {}) {
+	const store = memoryStore(stored);
+	const made = {
+		store,
+		/** The maps whose pictures were drawn to the end, and the worlds said to have a new one. */
+		drawn: [] as string[],
+		announced: [] as string[],
+		held: undefined as Promise<void> | undefined,
+	};
+	const pictures: Pictures = {
+		store,
+		key: (map) => `strokes:${map.layers.surface.length}`,
+		draw: async (map, _derived, wanted) => {
+			await made.held;
+			if (!wanted()) return undefined;
+			made.drawn.push(pictures.key(map));
+			return { of: pictures.key(map) };
+		},
+		stored: (worldId) => made.announced.push(worldId),
+	};
+	return { pictures, made };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -179,5 +206,84 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 		const derived = await new EngineSessions(stores, SAVE_DELAY_MS, BUILD).derive(WORLD, input());
 		expect(derived.stats.opsReplayed).toBe(1);
 		expect(derived.scene).toEqual(deriveMap(input()).scene);
+	});
+	describe('a world’s picture', () => {
+		const settled = () => vi.advanceTimersByTimeAsync(0);
+
+		it('is drawn and stored once edits pause, and the page is told', async () => {
+			const { pictures, made } = pictureMaker();
+			const sessions = new EngineSessions(memoryStores(), SAVE_DELAY_MS, BUILD, pictures);
+			await sessions.derive(WORLD, input(1));
+			await sessions.derive(WORLD, input(2));
+			expect(made.drawn).toEqual([]);
+			await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+			expect(made.drawn).toEqual(['strokes:2']);
+			expect(made.store.data.get(WORLD)).toEqual({
+				key: 'strokes:2',
+				picture: { of: 'strokes:2' },
+			});
+			expect(made.announced).toEqual([WORLD]);
+		});
+
+		it('is not drawn again while the map is the same, by this session or the next', async () => {
+			const { pictures, made } = pictureMaker();
+			const stores = memoryStores();
+			const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD, pictures);
+			await sessions.derive(WORLD, input(1));
+			await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+			await sessions.derive(WORLD, input(1));
+			await sessions.close(WORLD);
+			await settled();
+			const reopened = new EngineSessions(stores, SAVE_DELAY_MS, BUILD, pictures);
+			await reopened.derive(WORLD, input(1));
+			await reopened.close(WORLD);
+			await settled();
+			expect(made.drawn).toEqual(['strokes:1']);
+			expect(made.store.saves).toBe(1);
+		});
+
+		it('is drawn when its world is closed, for a world that has none of this map', async () => {
+			const { pictures, made } = pictureMaker({ [WORLD]: { key: 'strokes:1', picture: {} } });
+			const sessions = new EngineSessions(memoryStores(), SAVE_DELAY_MS, BUILD, pictures);
+			await sessions.derive(WORLD, input(2));
+			await sessions.close(WORLD);
+			await settled();
+			expect(made.drawn).toEqual(['strokes:2']);
+			expect(made.store.data.get(WORLD)).toMatchObject({ key: 'strokes:2' });
+		});
+
+		it('is given up when an edit lands while it is drawn, and drawn of the newer map after it', async () => {
+			const { pictures, made } = pictureMaker();
+			const sessions = new EngineSessions(memoryStores(), SAVE_DELAY_MS, BUILD, pictures);
+			let release = () => {};
+			made.held = new Promise((resolve) => {
+				release = resolve;
+			});
+			await sessions.derive(WORLD, input(1));
+			await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+			// The drawing is under way when another stroke is derived.
+			await sessions.derive(WORLD, input(2));
+			release();
+			made.held = undefined;
+			await settled();
+			expect(made.drawn).toEqual([]);
+			expect(made.store.saves).toBe(0);
+			await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+			expect(made.drawn).toEqual(['strokes:2']);
+			expect(made.announced).toEqual([WORLD]);
+		});
+
+		it('is drawn of a world shown from its stored scene, when that world has none', async () => {
+			const stores = memoryStores();
+			const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+			await first.derive(WORLD, input());
+			await first.close(WORLD);
+			const { pictures, made } = pictureMaker();
+			const reopened = new EngineSessions(stores, SAVE_DELAY_MS, BUILD, pictures);
+			await reopened.derive(WORLD, input());
+			await reopened.close(WORLD);
+			await settled();
+			expect(made.drawn).toEqual([`strokes:${ops.length}`]);
+		});
 	});
 });

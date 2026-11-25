@@ -1,6 +1,7 @@
 // What the engine worker keeps per world in IndexedDB so that reopening it skips most of the
-// work: its paint fold and its derived scene. A snapshot is only a cache: losing or failing to
-// read one costs time, never correctness.
+// work: its paint fold and its derived scene; and its picture, for its card on the worlds
+// page. A snapshot is only a cache: losing or failing to read one costs time, never
+// correctness.
 import { createStore, del, get, set, type UseStore } from 'idb-keyval';
 
 const STORE_NAME = 'snapshots';
@@ -53,3 +54,4 @@ export const noStore: SnapshotStore = {
 
 export const indexedDbFoldStore = indexedDbStore('mapkiln:fold', 'fold');
 export const indexedDbSceneStore = indexedDbStore('mapkiln:scene', 'scene');
+export const indexedDbPreviewStore = indexedDbStore('mapkiln:preview', 'picture');

@@ -12,12 +12,15 @@
 	let {
 		world,
 		now,
+		preview,
 		onrename,
 		onexport,
 		ondelete,
 	}: {
 		world: WorldSummary;
 		now: number;
+		/** The address of the world's picture, in the color scheme the page is shown in. */
+		preview?: string;
 		onrename: () => void;
 		onexport: () => void;
 		ondelete: () => void;
@@ -29,13 +32,21 @@
 <article class="bg-surface-raised hover:border-border-strong group relative flex flex-col rounded-lg border transition-colors">
 	<a
 		href="/w/{world.id}"
-		class="flex flex-1 flex-col gap-1 rounded-lg p-4 pr-12 outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
+		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
 	>
-		<h2 class="truncate text-sm font-medium">{world.name}</h2>
-		<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>
-		<p class={['text-xs', backup.stale ? 'text-fg' : 'text-fg-muted']}>{backup.label}</p>
+		<!-- The world's map, as last drawn; a world not opened here yet has none to show. -->
+		<div class="bg-surface-sunken aspect-2/1 overflow-hidden rounded-t-lg border-b" data-slot="world-preview">
+			{#if preview}
+				<img src={preview} alt="" class="size-full object-cover" draggable="false" />
+			{/if}
+		</div>
+		<div class="flex flex-col gap-1 p-4 pr-12">
+			<h2 class="truncate text-sm font-medium">{world.name}</h2>
+			<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>
+			<p class={['text-xs', backup.stale ? 'text-fg' : 'text-fg-muted']}>{backup.label}</p>
+		</div>
 	</a>
-	<div class="absolute top-2 right-2">
+	<div class="absolute right-2 bottom-2">
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}

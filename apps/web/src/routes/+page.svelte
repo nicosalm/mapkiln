@@ -3,6 +3,7 @@
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
 	import { SITE } from '@map/shared';
+	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -10,6 +11,8 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { notify } from '#lib/notify.js';
+	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
+	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
 	import { requestPersistentStorage } from '#lib/worlds/storage.js';
 	import WorldCard from '#lib/worlds/world-card.svelte';
 	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
@@ -24,10 +27,14 @@
 	let renameValue = $state('');
 	let deleting = $state.raw<WorldSummary>();
 	let fileInput = $state<HTMLInputElement>();
+	/** Each world's picture, for its card. */
+	const previews = new WorldPreviews();
+	const scheme = $derived(mode.current ?? 'light');
 
 	async function refresh() {
 		worlds = await listWorlds();
 		now = Date.now();
+		await previews.load(worlds.map((world) => world.id));
 	}
 
 	/** Explains once that guest worlds live only in this browser. */
@@ -112,6 +119,7 @@
 
 	onMount(() => {
 		void refresh();
+		return () => previews.destroy();
 	});
 </script>
 
@@ -126,58 +134,63 @@
 	</header>
 
 	<main class="bg-surface-sunken flex-1 overflow-y-auto">
-		<div class="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-10">
-			<div class="flex flex-wrap items-end justify-between gap-4">
-				<div class="flex flex-col gap-1">
-					<h1 class="text-xl font-semibold tracking-tight">Your worlds</h1>
-					<p class="text-fg-muted text-sm">Saved in this browser.</p>
+		<div class="mx-auto flex max-w-5xl flex-col gap-12 px-6 py-10">
+			<h1 class="sr-only">Worlds</h1>
+			<section aria-labelledby="your-worlds" class="flex flex-col gap-6">
+				<div class="flex flex-wrap items-end justify-between gap-4">
+					<div class="flex flex-col gap-1">
+						<h2 id="your-worlds" class="text-xl font-semibold tracking-tight">Your worlds</h2>
+						<p class="text-fg-muted text-sm">Saved in this browser.</p>
+					</div>
+					<div class="flex gap-2">
+						<Button variant="outline" onclick={() => fileInput?.click()}>
+							<UploadIcon />
+							Import
+						</Button>
+						<Button onclick={create}>
+							<PlusIcon />
+							New world
+						</Button>
+					</div>
+					<input
+						bind:this={fileInput}
+						type="file"
+						accept={WORLD_FILE_EXTENSION}
+						class="hidden"
+						onchange={onFileChosen}
+						aria-label="Import a world file"
+					/>
 				</div>
-				<div class="flex gap-2">
-					<Button variant="outline" onclick={() => fileInput?.click()}>
-						<UploadIcon />
-						Import
-					</Button>
-					<Button onclick={create}>
-						<PlusIcon />
-						New world
-					</Button>
-				</div>
-				<input
-					bind:this={fileInput}
-					type="file"
-					accept={WORLD_FILE_EXTENSION}
-					class="hidden"
-					onchange={onFileChosen}
-					aria-label="Import a world file"
-				/>
-			</div>
 
-			{#if worlds === undefined}
-				<div class="h-24" aria-busy="true"></div>
-			{:else if worlds.length === 0}
-				<div class="bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
-					<p class="font-medium">No worlds yet</p>
-					<p class="text-fg-muted max-w-sm text-sm">Start a new world and paint your first coastline, or import a .world backup.</p>
-					<Button onclick={create}>
-						<PlusIcon />
-						New world
-					</Button>
-				</div>
-			{:else}
-				<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Worlds">
-					{#each worlds as world (world.id)}
-						<li>
-							<WorldCard
-								{world}
-								{now}
-								onrename={() => startRename(world)}
-								onexport={() => exportFromList(world)}
-								ondelete={() => (deleting = world)}
-							/>
-						</li>
-					{/each}
-				</ul>
-			{/if}
+				{#if worlds === undefined}
+					<div class="h-24" aria-busy="true"></div>
+				{:else if worlds.length === 0}
+					<div class="bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
+						<p class="font-medium">No worlds yet</p>
+						<p class="text-fg-muted max-w-sm text-sm">Start a new world and paint your first coastline, or import a .world backup.</p>
+						<Button onclick={create}>
+							<PlusIcon />
+							New world
+						</Button>
+					</div>
+				{:else}
+					<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Worlds">
+						{#each worlds as world (world.id)}
+							<li>
+								<WorldCard
+									{world}
+									{now}
+									preview={previews.shown.get(world.id)?.[scheme]}
+									onrename={() => startRename(world)}
+									onexport={() => exportFromList(world)}
+									ondelete={() => (deleting = world)}
+								/>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
+			<SharedWorlds />
 		</div>
 	</main>
 </div>

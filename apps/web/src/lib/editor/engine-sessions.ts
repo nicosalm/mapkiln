@@ -23,6 +23,20 @@ export interface SnapshotStores {
 	scene: SnapshotStore;
 }
 
+/**
+ * How a world's picture is made and kept (its card on the worlds page shows it). Drawing takes
+ * a while, so it is done once edits pause, and given up when another edit lands first.
+ */
+export interface Pictures {
+	store: SnapshotStore;
+	/** What a picture is drawn from: equal keys mean the same picture. */
+	key(input: DeriveInput): string;
+	/** Draws the picture, or nothing once `wanted` says the map has moved on. */
+	draw(input: DeriveInput, derived: Derived, wanted: () => boolean): Promise<unknown | undefined>;
+	/** Told once a world's picture is stored. */
+	stored?(worldId: string): void;
+}
+
 interface Session {
 	caches: EngineCaches;
 	/** The latest scene and what it was derived from. */
@@ -31,6 +45,8 @@ interface Session {
 	savedOps?: WorldLayers['surface'];
 	/** The digest of the scene that is stored, likewise. */
 	savedScene?: string;
+	/** The key of the picture that is stored or being drawn, likewise. */
+	pictured?: string;
 	saveTimer?: ReturnType<typeof setTimeout>;
 	/** Set from showing a stored scene until the engine has derived it for itself. */
 	warmUp?: ReturnType<typeof setTimeout>;
@@ -48,6 +64,7 @@ export class EngineSessions {
 		private readonly saveDelayMs: number,
 		/** Names this build of the app: a scene another build stored is never shown. */
 		private readonly build: string,
+		private readonly pictures?: Pictures,
 	) {}
 
 	async derive(worldId: string, input: DeriveInput): Promise<Derived> {
@@ -128,9 +145,36 @@ export class EngineSessions {
 		session.saveTimer = setTimeout(() => void this.#save(worldId, session), this.saveDelayMs);
 	}
 
+	/**
+	 * Draws and stores the world's picture, unless the one stored is of this very map. Not
+	 * waited for: it goes on after its world is closed, and gives way to the next edit.
+	 */
+	async #picture(worldId: string, session: Session): Promise<void> {
+		const { pictures } = this;
+		const { latest } = session;
+		if (!pictures || !latest) return;
+		const key = pictures.key(latest.input);
+		if (session.pictured === key) return;
+		session.pictured = key;
+		const stored = (await pictures.store.load(worldId)) as { key?: unknown } | undefined;
+		if (stored?.key === key) return;
+		const wanted = () => session.latest === latest;
+		const picture = wanted()
+			? await pictures.draw(latest.input, latest.derived, wanted)
+			: undefined;
+		if (picture === undefined) {
+			// Given up for a newer map: that one's save draws its own.
+			if (session.pictured === key) session.pictured = undefined;
+			return;
+		}
+		await pictures.store.save(worldId, { key, picture });
+		pictures.stored?.(worldId);
+	}
+
 	#save(worldId: string, session: Session): Promise<void> {
 		const { latest } = session;
 		if (session.closed || !latest) return Promise.resolve();
+		void this.#picture(worldId, session);
 		const { input, derived } = latest;
 		const surface = input.layers.surface;
 		const fold =

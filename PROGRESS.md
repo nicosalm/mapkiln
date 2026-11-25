@@ -5,7 +5,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 ## Current
 
 **Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture, climate, and the Places stage with names are in; the usability checkpoint is what is left
-**Last updated:** 2026-11-24 (places and names, and waiting: see below)
+**Last updated:** 2026-11-24 (places and names, waiting, and world previews: see below)
 
 ## Milestones
 
@@ -324,10 +324,26 @@ A loading bar with a counter (PLAN D69). While a world opens, and whenever a cha
 
 **Tests:** 641 unit, property and component tests (12 new: the counter's format; the bar coming up, running, ending and making way, with axe checks; the editor's wait from a change until the map has caught up; a river taken round mountains painted across it), 27 GPU tests, 14 end-to-end tests (1 new: how long the map took, read in the built app).
 
+## World previews (2026-11-24)
+
+Each world's card on the worlds page shows its map (PLAN D70).
+
+- **Drawn by the engine worker**, from the scene it holds, with the reference arithmetic export uses: no WebGL, and nothing for the page to load but a small image. The land is framed with clear water round it, never closer than an eighth of the world's width, so an islet is not blown up past what the map holds.
+- **In the world's own style and both color schemes**, so the card follows the page's theme.
+- **Out of the way of editing.** It is drawn two seconds after edits pause and when a world is left, sixteen rows at a time; an edit that lands meanwhile is derived first and the drawing is given up for the newer map's. A picture of the very same map is not drawn twice, and names are no change to it.
+- **Kept per world** beside the fold and the scene, and removed with the world. A world never opened in this browser (a fresh import) shows a plain place for its picture until it is opened (DEFERRED).
+- **Two sets on the worlds page**: your worlds, and worlds shared with you to view or to edit. The second holds its place, with nothing in it to press, until sharing arrives with accounts (M5).
+
+**What it costs** (Apple M1 Pro, Node 26): drawing 640 by 320 pixels framed on the land takes about 0.38 s a scheme on the archipelago and 0.48 s on the heavy world, in bands of about 20 ms each; a 320 by 160 picture would take 0.10 to 0.13 s and read soft on a dense screen.
+
+**Tests:** 664 unit, property and component tests (23 new: a picture drawn in bands against one drawn at once; the frame round a wide land, a tall one, an islet and no land; the drawing given up when it is no longer wanted; the worker drawing once edits pause and on leaving, never twice of one map, and giving way to an edit; the card with a picture and without, with axe checks; the page's reading of pictures and reading them anew), 27 GPU tests, 16 end-to-end tests (2 new: a world's map on its card in both color schemes; the two sets of worlds, the second with nothing to press).
+
 ## Next up (the owner's call, 2026-11-24)
 
-1. **World previews on the worlds page**: a picture of each world's map on its card (DEFERRED has the hooks: the derived scene, and `surfaceRaster`, which draws one without WebGL).
-2. **A performance pass**: the edit and frame budgets of PLAN §2 are still missed (a stroke takes 125 to 170 ms on a typical world against 100 ms; a frame 7 to 9 ms at low magnification against 4). The next steps are in DEFERRED, each with what was measured.
+**A performance pass**, in this order:
+
+1. **Prefetching** (the owner's ask): the engine worker started while the worlds page is idle, and a world's document opened and its engine session restored and warmed when its card is hovered or focused, so the map is there the moment the editor opens and the first stroke does not wait for the engine to catch up (1.3 s on a typical world, 3.8 s on the heavy one, today).
+2. **The edit and frame budgets** of PLAN §2, still missed (a stroke takes 125 to 170 ms on a typical world against 100 ms; a frame 7 to 9 ms at low magnification against 4). The steps are in DEFERRED, each with what was measured.
 
 All three of M2's exit criteria are held by tests: mountains painted across a river take it round them, with no water through the new range and more beside it (added with the waiting pass); rivers appear on new land and the weather steers them; a forest's name outlives its merging with another. What is left of M2 itself is the usability checkpoint, with M0's.
 

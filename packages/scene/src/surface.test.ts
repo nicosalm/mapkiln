@@ -572,6 +572,32 @@ describe('surfaceRaster', () => {
 		const middle = (SIZE / 2) * SIZE + SIZE / 2;
 		expect(pixels[middle * 4] ?? 0).toBeLessThan(PAPER[0] - 20);
 	});
+
+	it('draws some of a picture’s rows alone: drawn a few rows at a time, it is the picture drawn at once', () => {
+		const WIDTH = 24;
+		const HEIGHT = 18;
+		const BAND = 5;
+		// Sloping ground under trees beside water: every tone there is, across the picture.
+		const ground = groundSource([
+			tile(
+				(x, y) => (TILE_M - x) * SLOPE + y * SLOPE * 0.3,
+				(x) => (x - TILE_M / 2) / CELL_M,
+				{
+					canopy: 1,
+				},
+			),
+		]);
+		const whole = surfaceRaster(ground, look, palette, bounds, WIDTH, HEIGHT);
+		expect(new Set(whole).size).toBeGreaterThan(8);
+		const banded = new Uint8Array(whole.length);
+		for (let from = 0; from < HEIGHT; from += BAND) {
+			const rows = { from, to: Math.min(HEIGHT, from + BAND) };
+			const band = surfaceRaster(ground, look, palette, bounds, WIDTH, HEIGHT, rows);
+			expect(band.length).toBe((rows.to - rows.from) * WIDTH * 4);
+			banded.set(band, from * WIDTH * 4);
+		}
+		expect(banded).toEqual(whole);
+	});
 });
 
 describe('water in bands', () => {

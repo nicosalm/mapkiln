@@ -574,6 +574,8 @@ function mix(from: number, to: number, amount: number): number {
 /**
  * The surface as pixels over a rectangle of the page: opaque RGBA, row by row from the
  * north-west. Each pixel shows the nearest ground drawn at its center, or the water there.
+ * `rows` asks for some of the picture's rows alone: a picture drawn a few rows at a time is,
+ * bit for bit, the picture drawn at once.
  */
 export function surfaceRaster(
 	source: HeightSource,
@@ -582,8 +584,9 @@ export function surfaceRaster(
 	bounds: Bounds,
 	width: number,
 	height: number,
+	rows: { from: number; to: number } = { from: 0, to: height },
 ): Uint8Array {
-	const pixels = new Uint8Array(width * height * CHANNELS);
+	const pixels = new Uint8Array(width * (rows.to - rows.from) * CHANNELS);
 	const paper = palette.paper;
 	/** The ground's colors, dry and wet, in a cold, a mild and a hot climate. */
 	const dryGround = [palette[look.ground.cold.dry], paper, palette[look.ground.hot.dry]] as const;
@@ -632,7 +635,7 @@ export function surfaceRaster(
 	] as const;
 	const pixelW = (bounds.maxX - bounds.minX) / width;
 	const pixelH = (bounds.maxY - bounds.minY) / height;
-	for (let row = 0; row < height; row++) {
+	for (let row = rows.from; row < rows.to; row++) {
 		const pageY = bounds.minY + (row + HALF) * pixelH;
 		for (let column = 0; column < width; column++) {
 			const x = bounds.minX + (column + HALF) * pixelW;
@@ -684,7 +687,7 @@ export function surfaceRaster(
 				g = mix(g, water(1), wet);
 				b = mix(b, water(2), wet);
 			}
-			const k = (row * width + column) * CHANNELS;
+			const k = ((row - rows.from) * width + column) * CHANNELS;
 			const speck = 1 + at.grain;
 			pixels[k] = Math.round(Math.min(BYTE_MAX, r * speck));
 			pixels[k + 1] = Math.round(Math.min(BYTE_MAX, g * speck));

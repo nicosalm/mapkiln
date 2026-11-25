@@ -26,8 +26,9 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 └─────────────────────────────────────────────────┘
 ┌──────── Browser ────────────────────────────────┐
 │ IndexedDB: Yjs doc per world (y-indexeddb),     │
-│   guest world list; per world, the paint fold   │
-│   and the derived scene (caches only)           │
+│   guest world list; per world, the paint fold,  │
+│   the derived scene and the picture for its     │
+│   card (caches only)                            │
 └─────────────────────────────────────────────────┘
 ```
 

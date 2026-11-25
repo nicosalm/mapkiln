@@ -586,3 +586,41 @@ test('says how long the map took to catch up with a change, to the hundredth of 
 	await expect(readout).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 });
+
+test('shows a world’s map on its card, in the color scheme the page is shown in', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expectMapCurrent(canvas);
+	await page.getByRole('link', { name: 'All worlds' }).click();
+	const card = page.getByRole('list', { name: 'Worlds' }).getByRole('listitem').first();
+	const picture = card.locator('[data-slot="world-preview"] img');
+	// Drawn once the world is left: it takes the engine a moment.
+	await expect(picture).toBeVisible();
+	const seen = () =>
+		picture.evaluate(async (image: HTMLImageElement) => {
+			await image.decode();
+			const { naturalWidth: width, naturalHeight: height } = image;
+			const context = new OffscreenCanvas(width, height).getContext('2d');
+			if (!context) throw new Error('2D canvas context unavailable');
+			context.drawImage(image, 0, 0);
+			const at = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data.slice(0, 3)];
+			return { width, height, middle: at(width / 2, height / 2), corner: at(4, 4) };
+		});
+	const light = await seen();
+	expect([light.width, light.height]).toEqual([640, 320]);
+	// The land fills the middle of its picture, with the sea round it.
+	const differs = (a: number[], b: number[]) =>
+		Math.max(...a.map((channel, k) => Math.abs(channel - (b[k] ?? 0))));
+	expect(differs(light.middle, light.corner)).toBeGreaterThan(COLOR_TOLERANCE * 4);
+	const shownInLight = await picture.getAttribute('src');
+	await chooseTheme(page, 'dark');
+	await expect(picture).not.toHaveAttribute('src', shownInLight ?? '');
+	const dark = await seen();
+	expect(differs(dark.corner, light.corner)).toBeGreaterThan(COLOR_TOLERANCE * 4);
+	// The card still opens its world, by its picture as by its name.
+	await picture.click();
+	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
+});

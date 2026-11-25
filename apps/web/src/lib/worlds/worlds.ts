@@ -14,7 +14,11 @@ import {
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { WORLD_FRAME, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../editor/config';
-import { indexedDbFoldStore, indexedDbSceneStore } from '../editor/snapshot-store';
+import {
+	indexedDbFoldStore,
+	indexedDbPreviewStore,
+	indexedDbSceneStore,
+} from '../editor/snapshot-store';
 import { addWorld, findWorld, removeWorld, updateWorld, type WorldSummary } from './world-list';
 
 export const DEFAULT_WORLD_NAME = 'Untitled world';
@@ -146,6 +150,7 @@ export async function deleteWorld(id: string): Promise<void> {
 	doc.destroy();
 	await indexedDbFoldStore.remove(id);
 	await indexedDbSceneStore.remove(id);
+	await indexedDbPreviewStore.remove(id);
 	await removeWorld(id);
 }
 
