@@ -1,3 +1,4 @@
+export { type ClimateGenerator, climateGenerator } from './content/climate';
 export { fantasyPack } from './content/fantasy';
 export { type SurfaceGenerator, surfaceGenerator } from './content/surface';
 export { type TerrainGenerator, terrainGenerator } from './content/terrain';

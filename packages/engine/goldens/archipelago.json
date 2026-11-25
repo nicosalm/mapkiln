@@ -1,5 +1,5 @@
 {
-	"fingerprint": "50e8ff19:728ab983",
+	"fingerprint": "19685ed8:d04f7447",
 	"items": {
 		"coast": 17712,
 		"surface/-1,-13": 5329,
@@ -427,6 +427,6 @@
 		"surface/-6,10": 5329,
 		"surface/11,10": 5329,
 		"surface/12,10": 5329,
-		"moisture": 95511
+		"climate": 95511
 	}
 }

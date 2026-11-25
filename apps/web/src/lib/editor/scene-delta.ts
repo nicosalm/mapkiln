@@ -2,7 +2,7 @@
 // costs time in proportion to its size. Most of its tiles are the same as last time, so the
 // worker names those instead of sending them again, and the page puts back the ones it holds.
 import type { Derived } from '@map/engine';
-import type { CoarseGrid, MoistureField, Scene, SeaField, SurfaceItem } from '@map/scene';
+import type { ClimateField, CoarseGrid, Scene, SeaField, SurfaceItem } from '@map/scene';
 
 /** Something the page already holds, named by what it is instead of sent again. */
 interface Held {
@@ -16,13 +16,13 @@ interface HeldItem extends Held {
 }
 
 const SEA_ID = 'sea';
-const MOISTURE_ID = 'moisture';
+const CLIMATE_ID = 'climate';
 
 export interface DerivedDelta extends Omit<Derived, 'scene'> {
-	scene: Omit<Scene, 'items' | 'sea' | 'moisture'> & {
+	scene: Omit<Scene, 'items' | 'sea' | 'climate'> & {
 		items: (SurfaceItem | HeldItem)[];
 		sea?: SeaField | Held;
-		moisture?: MoistureField | Held;
+		climate?: ClimateField | Held;
 	};
 }
 
@@ -47,7 +47,7 @@ export class SceneSender {
 		/** A field over the whole map, or its name where the page holds it. */
 		const field = <Field extends CoarseGrid>(id: string, sent: Field): Field | Held =>
 			held(id, sent.key) ? { held: true, id } : sent;
-		const { items, sea, moisture, ...rest } = scene;
+		const { items, sea, climate, ...rest } = scene;
 		const delta: DerivedDelta = {
 			...derived,
 			scene: {
@@ -56,7 +56,7 @@ export class SceneSender {
 					held(item.id, item.key) ? { held: true, id: item.id, provenance: item.provenance } : item,
 				),
 				...(sea ? { sea: field(SEA_ID, sea) } : {}),
-				...(moisture ? { moisture: field(MOISTURE_ID, moisture) } : {}),
+				...(climate ? { climate: field(CLIMATE_ID, climate) } : {}),
 			},
 		};
 		this.#keys = keys;
@@ -68,7 +68,7 @@ export class SceneSender {
 export class SceneReceiver {
 	#items = new Map<string, SurfaceItem>();
 	#sea: SeaField | undefined;
-	#moisture: MoistureField | undefined;
+	#climate: ClimateField | undefined;
 
 	restore(delta: DerivedDelta): Derived {
 		const items = delta.scene.items.map((item) => {
@@ -90,15 +90,15 @@ export class SceneReceiver {
 			if (!held) throw new Error(`The engine named a field the page does not hold: ${sent.id}`);
 			return held;
 		};
-		const { sea: sentSea, moisture: sentMoisture, ...rest } = delta.scene;
+		const { sea: sentSea, climate: sentClimate, ...rest } = delta.scene;
 		const sea = field(sentSea, this.#sea);
-		const moisture = field(sentMoisture, this.#moisture);
+		const climate = field(sentClimate, this.#climate);
 		this.#items = new Map(items.map((item) => [item.id, item]));
 		this.#sea = sea;
-		this.#moisture = moisture;
+		this.#climate = climate;
 		return {
 			...delta,
-			scene: { ...rest, items, ...(sea ? { sea } : {}), ...(moisture ? { moisture } : {}) },
+			scene: { ...rest, items, ...(sea ? { sea } : {}), ...(climate ? { climate } : {}) },
 		};
 	}
 }

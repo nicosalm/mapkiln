@@ -19,9 +19,11 @@ import { ringToPath, type WorldFrame } from './geometry';
 import { naturalOutline, OutlineCache } from './outline';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
+	ClimateCache,
 	CoverCache,
 	type CoverClass,
 	carved,
+	climateField,
 	coverTiles,
 	HeightCache,
 	heightfield,
@@ -95,6 +97,7 @@ export interface EngineCaches {
 	rivers: RiverCache;
 	cover: CoverCache;
 	surface: SurfaceCache;
+	climate: ClimateCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -112,6 +115,7 @@ export function createCaches(): EngineCaches {
 		rivers: new RiverCache(),
 		cover: new CoverCache(),
 		surface: new SurfaceCache(),
+		climate: new ClimateCache(),
 		land: [],
 		sources: new Map(),
 	};
@@ -143,6 +147,8 @@ function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: numbe
 		shadow: terrain.shadow,
 		highlight: terrain.highlight,
 		wet: terrain.wet,
+		ground: terrain.ground,
+		snow: terrain.snow,
 		tint: terrain.tint,
 		canopy: {
 			color: terrain.canopy.color,
@@ -303,6 +309,8 @@ export function deriveMap(
 			{
 				ground,
 				generator: config.watercourses,
+				climate: config.climate,
+				extent: view.extent,
 				maxHeightM: maxHeightM(config.terrain),
 				seaDepthM: config.terrain.seaDepthM,
 				frame,
@@ -319,6 +327,19 @@ export function deriveMap(
 			caches.rivers,
 		),
 	);
+	// The climate is no stage of its own: it is the rain's wetness and a kept field of warmth.
+	const climate =
+		moisture &&
+		climateField(
+			{
+				moisture,
+				generator: config.climate,
+				extent: view.extent,
+				frame,
+				metersPerMm: view.metersPerMm,
+			},
+			caches.climate,
+		);
 	const look = terrainLook(config, view.metersPerMm);
 	// Cover is shown in the surface, as its grain. A class is drawn when the style says how and
 	// the content pack knows it.
@@ -361,7 +382,7 @@ export function deriveMap(
 			extent: view.extent,
 			terrain: look,
 			...(heights.sea ? { sea: heights.sea } : {}),
-			...(moisture ? { moisture } : {}),
+			...(climate ? { climate } : {}),
 			items: surface,
 		},
 		stats: {

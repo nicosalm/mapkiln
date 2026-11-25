@@ -1,6 +1,6 @@
 // Backend-agnostic display list. The engine produces it; Pixi (screen) and SVG (export)
 // draw it. Geometry is in world meters.
-import type { MoistureField, SeaField, SurfaceTile } from './ground';
+import type { ClimateField, SeaField, SurfaceTile } from './ground';
 
 /** A ring or polyline as interleaved x, y pairs in world meters. */
 export type Ring = Float64Array;
@@ -9,6 +9,11 @@ export type Ring = Float64Array;
 export type ColorRole =
 	| 'paper'
 	| 'land-wet'
+	| 'land-cold'
+	| 'land-cold-wet'
+	| 'land-hot'
+	| 'land-hot-wet'
+	| 'snow'
 	| 'water-shallow'
 	| 'water-deep'
 	| 'coast'
@@ -72,6 +77,26 @@ export interface TerrainLook {
 	 * tone thins as `tint` deepens, so a wet lowland, a dry one and the heights each read apart.
 	 */
 	wet: Tone;
+	/**
+	 * The ground by how warm it is. `paper` and the wet tone's color are the ground in a mild
+	 * climate, dry and wet; these are the same in a cold one and a hot one. The ground is all
+	 * cold where warmth is `coldAt` or less, mild from `coolAt` to `warmAt`, and all hot from
+	 * `hotAt` up, easing between.
+	 */
+	ground: {
+		cold: { dry: ColorRole; wet: ColorRole };
+		hot: { dry: ColorRole; wet: ColorRole };
+		coldAt: number;
+		coolAt: number;
+		warmAt: number;
+		hotAt: number;
+	};
+	/**
+	 * Snow: lies in full where warmth is `band` or more below `below`, and thins out up to
+	 * `below`. Warmth falls with height, so it caps high ground first and lies down to the sea
+	 * only in the cold. It lies over the ground and under the trees.
+	 */
+	snow: Tone & { below: number; band: number };
 	/** High ground, deepening up to `fullM`. */
 	tint: Tone & { fullM: number };
 	/**
@@ -137,17 +162,17 @@ export interface Scene {
 	terrain: TerrainLook;
 	/** How deep the water is, everywhere; absent while there is no land. */
 	sea?: SeaField;
-	/** How wet the land is, everywhere; absent while there is no land. */
-	moisture?: MoistureField;
+	/** How wet and how warm the land is, everywhere; absent while there is no land. */
+	climate?: ClimateField;
 	/** In draw order, back to front. */
 	items: SceneItem[];
 }
 
 export {
+	type ClimateField,
 	type CoarseGrid,
 	groundSource,
 	type HeightSource,
-	type MoistureField,
 	nearestStretch,
 	pageBounds,
 	RIVERS,
@@ -158,6 +183,7 @@ export {
 	SURFACE_TILE_CELLS,
 	type SurfaceTile,
 	seenGroundY,
+	TEMPERATE,
 	type TileRivers,
 } from './ground';
 export { layerSlope, layerWeights, NOISE, noiseLattice } from './noise';

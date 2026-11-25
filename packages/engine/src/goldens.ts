@@ -21,18 +21,18 @@ const INLAND_STEPS = 8;
 const COVER_STEPS = 255;
 /** Watercourses are compared to this fraction of a cell. */
 const RIVER_STEPS = 64;
-/** Wetness is compared to this many steps from parched to soaked. */
-const WETNESS_STEPS = 255;
+/** Wetness and warmth are compared to this many steps from none to full. */
+const CLIMATE_STEPS = 255;
 const COAST_ID = 'coast';
-const MOISTURE_ID = 'moisture';
+const CLIMATE_ID = 'climate';
 
 export interface SceneGolden {
 	fingerprint: string;
-	/** Samples per surface tile, cells of moisture and vertices of the coast, so a mismatch shows what changed. */
+	/** Samples per surface tile, cells of climate and vertices of the coast, so a mismatch shows what changed. */
 	items: Record<string, number>;
 }
 
-/** The scene's tiles, how wet its land is, and the coastline they were raised from. */
+/** The scene's tiles, its land's climate, and the coastline they were raised from. */
 export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 	const fingerprint = new Fingerprint();
 	const items: Record<string, number> = {};
@@ -52,10 +52,11 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 		for (const index of item.rivers?.near ?? []) fingerprint.add(index);
 		items[item.id] = item.heights.length;
 	}
-	const wetness = scene.moisture?.wetness ?? [];
-	fingerprint.add(wetness.length);
-	for (const wet of wetness) fingerprint.add(Math.round(wet * WETNESS_STEPS));
-	items[MOISTURE_ID] = wetness.length;
+	for (const field of [scene.climate?.wetness ?? [], scene.climate?.warmth ?? []]) {
+		fingerprint.add(field.length);
+		for (const value of field) fingerprint.add(Math.round(value * CLIMATE_STEPS));
+	}
+	items[CLIMATE_ID] = scene.climate?.wetness.length ?? 0;
 	return { fingerprint: fingerprint.digest(), items };
 }
 

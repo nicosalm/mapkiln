@@ -27,7 +27,7 @@ describe('world settings panel', () => {
 
 	it('lists every setting under its group, with a slider named for it', async () => {
 		shown();
-		for (const group of ['Mountains', 'Weather', 'Rivers', 'Light']) {
+		for (const group of ['Mountains', 'Weather', 'Climate', 'Rivers', 'Light']) {
 			await expect.element(page.getByRole('heading', { name: group })).toBeVisible();
 		}
 		for (const setting of WORLD_SETTINGS) {

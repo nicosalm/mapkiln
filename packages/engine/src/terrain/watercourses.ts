@@ -5,14 +5,15 @@
 //
 // All of it runs on the sea floor's coarse grid over the whole region, one node to a cell. It
 // is recomputed whole when the ground or the weather changes.
-import type { WatercourseGenerator } from '@map/packs';
-import { MOUTH, type MoistureField, SURFACE_TILE_CELLS } from '@map/scene';
+import type { ClimateGenerator, WatercourseGenerator } from '@map/packs';
+import { type Bounds, MOUTH, SURFACE_TILE_CELLS } from '@map/scene';
 import { cosSin, Fingerprint, hash2, hashString, noise3, toUnit } from '@map/shared';
 import { distance, type WorldFrame } from '../geometry';
 import { depthInside } from '../grid';
 import { clamp01, smoothstep } from '../math';
+import { latitudeAt, rainBeltAt } from './climate';
 import { groundReader, type Heights, type HeightTile, tileKey } from './heightfield';
-import { moistureField, moisturePatches, PatchCache } from './moisture';
+import { type Moisture, moistureField, moisturePatches, PatchCache } from './moisture';
 
 const T = SURFACE_TILE_CELLS;
 const HALF = 0.5;
@@ -89,13 +90,17 @@ export interface Watercourse {
 export interface Watershed {
 	courses: Watercourse[];
 	/** Absent while there is no land. */
-	moisture?: MoistureField;
+	moisture?: Moisture;
 }
 
 export interface WatercourseInput {
 	/** The ground before any watercourse is carved, with the sea floor it stands in. */
 	ground: Heights;
 	generator: WatercourseGenerator;
+	/** Where on its planet the map lies: rain falls in belts by latitude. */
+	climate: ClimateGenerator;
+	/** The world's bounds: latitude runs from its north edge to its south. */
+	extent: Bounds;
 	/** The tallest the ground can stand and the deepest the sea: elevations are shares of them. */
 	maxHeightM: number;
 	seaDepthM: number;
@@ -284,9 +289,15 @@ function nodesOf(input: WatercourseInput, blocks: WeakMap<HeightTile, NodeBlock>
 /**
  * Rainfall at each node. Humidity comes in at the region's edge and off the water, is passed
  * downwind, and falls as rain: a share of it everywhere, and more where rising ground cannot
- * hold it, which leaves the air beyond drier.
+ * hold it, which leaves the air beyond drier. `belts` says, row by row, how much rain a
+ * latitude gets for the same air. Rain that falls on land is partly lost to the air, so the
+ * wind arrives drier the farther it has come over land.
  */
-function rainfall(nodes: Nodes, generator: WatercourseGenerator): Float64Array {
+function rainfall(
+	nodes: Nodes,
+	generator: WatercourseGenerator,
+	belts: Float64Array,
+): Float64Array {
 	const { width, height, elevation } = nodes;
 	// A bearing is clockwise from north, and north is up the page (toward smaller y): wind
 	// from a bearing travels the opposite way.
@@ -308,15 +319,17 @@ function rainfall(nodes: Nodes, generator: WatercourseGenerator): Float64Array {
 			carried += humidity[nj * width + ni] ?? 0;
 		}
 		let humid = count > 0 ? carried / count : 0;
-		let fallen = generator.raininess * humid;
+		const raininess = generator.raininess * (belts[j] ?? 1);
+		let fallen = raininess * humid;
 		if (i === 0 || j === 0 || i === width - 1 || j === height - 1) humid = 1;
 		const high = elevation[node] ?? 0;
 		if (high < 0) humid += generator.evaporation * -high;
 		if (humid > 1 - high) {
 			const wrung = generator.rainShadow * (humid - (1 - high));
-			fallen += generator.raininess * wrung;
+			fallen += raininess * wrung;
 			humid -= wrung;
 		}
+		if (high >= 0) humid = Math.max(0, humid - generator.inlandDrying * fallen);
 		rain[node] = fallen;
 		humidity[node] = humid;
 	};
@@ -459,9 +472,12 @@ function bow(t: number): number {
 	return BOW_PEAK * hump * hump;
 }
 
-function inputsKey({ generator, maxHeightM, seaDepthM, frame, metersPerMm }: WatercourseInput) {
+function inputsKey(input: WatercourseInput) {
+	const { generator, climate, extent, maxHeightM, seaDepthM, frame, metersPerMm } = input;
 	return new Fingerprint()
-		.addString(JSON.stringify({ generator, maxHeightM, seaDepthM, frame, metersPerMm }))
+		.addString(
+			JSON.stringify({ generator, climate, extent, maxHeightM, seaDepthM, frame, metersPerMm }),
+		)
 		.digest();
 }
 
@@ -569,7 +585,14 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 	const nodes = nodesOf(input, cache.blocks);
 	const drains = drainage(nodes);
 	const { down } = drains;
-	const rain = rainfall(nodes, generator);
+	const { cellM: nodeM, originJ: firstRow, height: rowCount } = ground.sea;
+	const belts = Float64Array.from({ length: rowCount }, (_, j) =>
+		rainBeltAt(
+			latitudeAt((firstRow + j + HALF) * nodeM, input.climate, input.extent),
+			generator.rainBelts,
+		),
+	);
+	const rain = rainfall(nodes, generator, belts);
 	const valleys = valleysOf(nodes, rain, drains, generator, ground.sea.cellM / metersPerMm);
 	const { flow, within, trunk } = valleys;
 	const eased = easedNodes(nodes, down, drains.reached, valleys);

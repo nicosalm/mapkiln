@@ -11,6 +11,11 @@ export const inkStyle: StylePack = {
 		light: {
 			paper: '#fdfcfa',
 			'land-wet': '#8d948b',
+			'land-cold': '#fdfcfa',
+			'land-cold-wet': '#8d948b',
+			'land-hot': '#fdfcfa',
+			'land-hot-wet': '#8d948b',
+			snow: '#ffffff',
 			'water-shallow': '#dfe5ea',
 			'water-deep': '#c5ced6',
 			coast: '#23262b',
@@ -26,6 +31,11 @@ export const inkStyle: StylePack = {
 		dark: {
 			paper: '#30333a',
 			'land-wet': '#141a1c',
+			'land-cold': '#30333a',
+			'land-cold-wet': '#141a1c',
+			'land-hot': '#30333a',
+			'land-hot-wet': '#141a1c',
+			snow: '#4b505a',
 			'water-shallow': '#1b1e23',
 			'water-deep': '#0e1013',
 			coast: '#000000',
@@ -47,6 +57,16 @@ export const inkStyle: StylePack = {
 		shadow: { color: 'relief-shadow', opacity: 0.72 },
 		highlight: { color: 'relief-light', opacity: 0.7 },
 		wet: { color: 'land-wet', opacity: 0.06 },
+		// Ink has one ground in every climate: its paper. Only snow tells the cold.
+		ground: {
+			cold: { dry: 'land-cold', wet: 'land-cold-wet' },
+			hot: { dry: 'land-hot', wet: 'land-hot-wet' },
+			coldAt: 0.12,
+			coolAt: 0.3,
+			warmAt: 0.72,
+			hotAt: 0.9,
+		},
+		snow: { color: 'snow', opacity: 0.85, below: 0.15, band: 0.05 },
 		tint: { color: 'relief-tint', opacity: 0.18, fullM: 4_000 },
 		canopy: {
 			color: 'cover-canopy',

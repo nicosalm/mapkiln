@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass and color are in; naming is next
-**Last updated:** 2026-11-24 (color and texture: see below)
+**Milestone:** M2 (terrain) in progress: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, a performance pass, color, texture and climate are in; naming is next
+**Last updated:** 2026-11-24 (color, texture and climate: see below)
 
 ## Milestones
 
@@ -269,6 +269,21 @@ The surface read as soft and molded ("plasticky"). It is now printed, with restr
 **What it costs** (Apple M1 Pro, 3456 x 2234 canvas, runs alternated with the code before): a frame went from 6.0 to 7.2 ms at 100%, 7.2 to 8.8 ms at 200% and 4.8 to 5.9 ms at 400%. The first version cost 3.9, 5.6 and 4.0 ms: every pixel worked out which layers of noise show (the same answer for the whole frame), the water read its bands three times to find how wide an edge to draw, and patches were three more reads on land. Now the layers' strengths are worked out once a frame, a band's edge takes one read of the noise, deep open sea reads none, and the patches are the engine's.
 
 **Tests:** 462 unit, property and component tests (the noise lattice and its layers, banded water, grain, hard shading, forest and low ground by the rain, the engine's patches, rules that hold both styles' texture in both schemes), 22 GPU tests (the shader against the reference for grain on land, water and trees, hard shading, bands, and the open sea's quad), goldens identical in three browsers (the wetness in them changed, deliberately), 11 end-to-end tests.
+
+## Climate (2026-11-24)
+
+Snow, tundra and real deserts (PLAN D66). A map is a window onto a planet:
+
+- **One world setting**, in a new Climate group: Latitude, of the map's middle (negative puts the cold to the south). A map spans 30 degrees from north to south, so there is a long stretch of the slider on which it holds two climates: at 62 snow lies across its north over tundra and green country, at 25 a desert crosses its middle above a jungle coast. At the default, 45, it is mild from top to bottom.
+- **Warmth** falls from the equator to the poles and with height. It rides beside wetness in the scene's coarse field: one texture, no extra read, and the cooling of high ground is per pixel, so a snow line follows the relief.
+- **Snow** lies where it is cold enough: on high peaks in mild country, down to the sea toward the poles, over the ground and under the trees.
+- **A ground for every climate** in Atlas: tundra and moor in the cold, desert sand and a saturated green in the heat, the ground there was between. Ink keeps one paper and shows only the snow.
+- **Rain by latitude and by the way to the sea.** Wet at the equator and around 60 degrees, dry around 30 and toward the poles; and rain that falls on land is partly lost, so country far downwind of the sea is drier. Deserts now form where they belong, and rivers follow the rain, so they change with the latitude. A default map is wetter to the north and drier to the south and east than it was.
+- **Cost:** nothing measurable. Warmth is worked out once and kept; a frame reads 7.3, 8.5 and 5.8 ms at 100%, 200% and 400%, as before.
+
+**Tests:** 503 unit, property and component tests (warmth and rain by latitude, the climate field kept and fresh, drying inland, the ground by its climate and snow in the reference, both styles' climates in both schemes), 24 GPU tests (the shader against the reference under every climate at once, with snow under trees and over low ground), goldens identical in three browsers (rain, wetness and warmth in them changed, deliberately), 11 end-to-end tests.
+
+**Deferred** (DEFERRED, each with its hook): a tree line, sea ice, forest and low ground by warmth, dunes and other landforms a climate brings, a climate brush, seasons.
 
 ## Key cues (2026-11-24)
 

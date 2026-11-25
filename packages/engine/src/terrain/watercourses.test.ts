@@ -1,11 +1,13 @@
 import {
+	type ClimateGenerator,
+	climateGenerator,
 	fantasyPack,
 	type ReliefClass,
 	terrainGenerator,
 	type WatercourseGenerator,
 	watercourseGenerator,
 } from '@map/packs';
-import { groundSource, nearestStretch, RIVERS, SURFACE_TILE_CELLS } from '@map/scene';
+import { groundSource, nearestStretch, RIVERS, SURFACE_TILE_CELLS, TEMPERATE } from '@map/scene';
 import type { Paths64 } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -68,13 +70,26 @@ const ground: Heights = heightfield(
 );
 const read = groundReader(ground);
 
+/** The island's world: twice the island's width each way. */
+const EXTENT = {
+	minX: -ISLAND_RADIUS_M * 2,
+	minY: -ISLAND_RADIUS_M * 2,
+	maxX: ISLAND_RADIUS_M * 2,
+	maxY: ISLAND_RADIUS_M * 2,
+};
+/** The middle latitudes with no span: one climate everywhere, in which rain falls by its share. */
+const EVEN_CLIMATE: ClimateGenerator = { ...climateGenerator, latitudeDeg: 45, spanDeg: 0 };
+
 function inputFor(
 	weather: Partial<WatercourseGenerator> = {},
 	on: Heights = ground,
+	climate: ClimateGenerator = EVEN_CLIMATE,
 ): WatercourseInput {
 	return {
 		ground: on,
 		generator: { ...watercourseGenerator, ...weather },
+		climate,
+		extent: EXTENT,
 		maxHeightM: maxHeightM(terrainGenerator),
 		seaDepthM: terrainGenerator.seaDepthM,
 		frame: FRAME,
@@ -85,8 +100,9 @@ function inputFor(
 function watershedOf(
 	weather: Partial<WatercourseGenerator> = {},
 	cache = new WatercourseCache(),
+	climate: ClimateGenerator = EVEN_CLIMATE,
 ): Watershed {
-	return watercourses(inputFor(weather), cache);
+	return watercourses(inputFor(weather, ground, climate), cache);
 }
 
 function coursesOf(
@@ -367,9 +383,18 @@ describe('how wet the land is', () => {
 	const SIDE_TO_M = ISLAND_RADIUS_M * 0.6;
 	const SIDE_STEPS = 6;
 	/** The mean wetness on a side of the range: -1 is west of it, 1 east. */
-	const wetnessOn = (side: 1 | -1, weather: Partial<WatercourseGenerator> = {}) => {
-		const { moisture } = watershedOf(weather);
-		const source = groundSource([], undefined, moisture);
+	const wetnessOn = (
+		side: 1 | -1,
+		weather: Partial<WatercourseGenerator> = {},
+		climate: ClimateGenerator = EVEN_CLIMATE,
+	) => {
+		const { moisture } = watershedOf(weather, undefined, climate);
+		if (!moisture) throw new Error('an island has moisture');
+		const source = groundSource([], undefined, {
+			...moisture,
+			warmth: new Float32Array(moisture.wetness.length).fill(TEMPERATE),
+			coolingPerM: 0,
+		});
 		let total = 0;
 		for (let across = 0; across <= SIDE_STEPS; across++) {
 			for (let along = -SIDE_STEPS; along <= SIDE_STEPS; along++) {
@@ -405,9 +430,12 @@ describe('how wet the land is', () => {
 		);
 	});
 
-	it('has no lee without a rain shadow', () => {
-		const unshadowed = { windFromDeg: 270, rainShadow: 0 };
-		expect(wetnessOn(1, unshadowed)).toBeCloseTo(wetnessOn(-1, unshadowed), 1);
+	it('has a drier lee the more the high ground wrings out of the air', () => {
+		const lee = (rainShadow: number) => {
+			const weather = { windFromDeg: 270, raininess: 0.6, rainShadow };
+			return wetnessOn(-1, weather) - wetnessOn(1, weather);
+		};
+		expect(lee(1.5)).toBeGreaterThan(lee(0.3) + 0.05);
 	});
 
 	it('is nowhere drier under more rain, and parched under none', () => {
@@ -417,6 +445,62 @@ describe('how wet the land is', () => {
 		expect(rainier.every((wet, k) => wet >= (usual[k] ?? 0))).toBe(true);
 		expect(rainier.some((wet, k) => wet > (usual[k] ?? 0))).toBe(true);
 		expect(wetness(0).every((wet) => wet === 0)).toBe(true);
+	});
+
+	describe('by latitude and by the way to the sea', () => {
+		/** Rain light enough that the island's inland is neither soaked nor parched: wetter and drier both show. */
+		const LIGHT_RAIN = { raininess: 0.6 };
+		const at = (latitudeDeg: number): ClimateGenerator => ({ ...EVEN_CLIMATE, latitudeDeg });
+		const wetnessAt = (latitudeDeg: number) =>
+			(wetnessOn(-1, LIGHT_RAIN, at(latitudeDeg)) + wetnessOn(1, LIGHT_RAIN, at(latitudeDeg))) / 2;
+		const waterAt = (latitudeDeg: number) =>
+			wetLength(watershedOf({}, undefined, at(latitudeDeg)).courses, () => true);
+
+		it('is dry in the belts around 30 degrees and toward the poles, wet at the equator and around 60', () => {
+			const middling = wetnessAt(45);
+			for (const dry of [30, -30, 90]) expect(wetnessAt(dry)).toBeLessThan(middling - 0.1);
+			for (const wet of [0, 60, -60]) expect(wetnessAt(wet)).toBeGreaterThan(middling + 0.1);
+		});
+
+		it('feeds more and longer rivers in a wet belt than in a dry one', () => {
+			expect(waterAt(60)).toBeGreaterThan(waterAt(45) * 1.1);
+			expect(waterAt(30)).toBeLessThan(waterAt(45) * 0.9);
+		});
+
+		it('rains alike north and south of the equator', () => {
+			expect(wetnessAt(-52)).toBeCloseTo(wetnessAt(52), 6);
+		});
+
+		it('is drier the farther the wind has come over land, by the rain lost to the air on the way', () => {
+			/** A line across the island south of its range: level land from shore to shore. */
+			const SOUTH_M = RANGE_HALF_LENGTH_M * 1.2;
+			const ASHORE_M = -ISLAND_RADIUS_M * 0.4;
+			const ACROSS_M = ISLAND_RADIUS_M * 0.4;
+			const wetnessAlong = (weather: Partial<WatercourseGenerator>, x: number) => {
+				const { moisture } = watershedOf({ ...LIGHT_RAIN, windFromDeg: 270, ...weather });
+				if (!moisture) throw new Error('an island has moisture');
+				const climate = {
+					...moisture,
+					warmth: new Float32Array(moisture.wetness.length),
+					coolingPerM: 0,
+				};
+				return groundSource([], undefined, climate).wetnessAt(x, SOUTH_M);
+			};
+			const kept = { inlandDrying: 0 };
+			const lost = { inlandDrying: 0.01 };
+			const lostAshore = wetnessAlong(kept, ASHORE_M) - wetnessAlong(lost, ASHORE_M);
+			const lostAcross = wetnessAlong(kept, ACROSS_M) - wetnessAlong(lost, ACROSS_M);
+			expect(lostAshore).toBeGreaterThanOrEqual(0);
+			expect(lostAcross).toBeGreaterThan(0.05);
+			expect(lostAcross).toBeGreaterThan(lostAshore * 1.5);
+		});
+
+		it('infers the rivers anew when the map is moved on its planet', () => {
+			const cache = new WatercourseCache();
+			const first = watershedOf({}, cache, at(45));
+			expect(watershedOf({}, cache, at(45))).toBe(first);
+			expect(watershedOf({}, cache, at(30))).not.toBe(first);
+		});
 	});
 
 	it('is the same every time, and the very same while the ground and the weather stand', () => {

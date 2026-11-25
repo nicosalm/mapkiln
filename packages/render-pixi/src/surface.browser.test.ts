@@ -1,9 +1,9 @@
 // The screen and export must show the same surface (PLAN D27). Export runs the reference
 // arithmetic in @map/scene; this draws the same tile with the shader and compares pixels.
 import {
+	type ClimateField,
 	type ColorRole,
 	groundSource,
-	type MoistureField,
 	nearestStretch,
 	type Rgb,
 	RIVERS,
@@ -13,6 +13,7 @@ import {
 	SURFACE_TILE_CELLS,
 	type SurfaceItem,
 	surfaceRaster,
+	TEMPERATE,
 	type TerrainLook,
 	type TileRivers,
 } from '@map/scene';
@@ -70,7 +71,7 @@ const sea: SeaField = {
 
 /** Rain over the tile and beyond, on a grid of its own: soaked in the north-west, parched in the south-east. */
 const RAIN_CELLS = 4;
-const rain: MoistureField = {
+const rain: ClimateField = {
 	cellM: TILE_M / 2,
 	originI: -1,
 	originJ: -1,
@@ -80,12 +81,30 @@ const rain: MoistureField = {
 		{ length: RAIN_CELLS * RAIN_CELLS },
 		(_, k) => 1 - ((k % RAIN_CELLS) + Math.floor(k / RAIN_CELLS)) / (2 * (RAIN_CELLS - 1)),
 	),
+	warmth: new Float32Array(RAIN_CELLS * RAIN_CELLS).fill(TEMPERATE),
+	coolingPerM: 0,
 	key: 'test rain',
+};
+
+/** The same rain under every climate at once: warmth by the sea from none to full across the tile, cooling with height. */
+const climates: ClimateField = {
+	...rain,
+	warmth: Float32Array.from(
+		{ length: RAIN_CELLS * RAIN_CELLS },
+		(_, k) => ((k % RAIN_CELLS) + Math.floor(k / RAIN_CELLS)) / (2 * (RAIN_CELLS - 1)),
+	),
+	coolingPerM: 2e-4,
+	key: 'test climates',
 };
 
 const hex: Record<string, string> = {
 	paper: '#fdfcfa',
 	'land-wet': '#4f9a5c',
+	'land-cold': '#b4b4c0',
+	'land-cold-wet': '#6e828c',
+	'land-hot': '#f0d296',
+	'land-hot-wet': '#3ca03c',
+	snow: '#ffffff',
 	'water-shallow': '#dfe5ea',
 	'water-deep': '#8f9aa6',
 	coast: '#23262b',
@@ -117,6 +136,15 @@ function look(liftPerM: number): TerrainLook {
 		shadow: { color: 'relief-shadow', opacity: 0.55 },
 		highlight: { color: 'relief-light', opacity: 0.7 },
 		wet: { color: 'land-wet', opacity: 0.8 },
+		ground: {
+			cold: { dry: 'land-cold', wet: 'land-cold-wet' },
+			hot: { dry: 'land-hot', wet: 'land-hot-wet' },
+			coldAt: 0.1,
+			coolAt: 0.3,
+			warmAt: 0.7,
+			hotAt: 0.9,
+		},
+		snow: { color: 'snow', opacity: 0, below: 0.2, band: 0.1 },
 		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
 		canopy: {
 			color: 'cover-canopy',
@@ -301,14 +329,14 @@ function readPixels(app: Application): Uint8Array {
 async function drawn(
 	terrain: TerrainLook,
 	kind: Kind = 'bare',
-	moisture?: MoistureField,
+	climate?: ClimateField,
 ): Promise<Uint8Array> {
 	const app = new Application();
 	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
 	const surface = new SurfaceRenderer();
 	surface.setLook(terrain, CELL_M, palette);
 	surface.setSea(sea, CELL_M);
-	surface.setMoisture(moisture, CELL_M);
+	surface.setClimate(climate, CELL_M);
 	surface.setCellPixels(PIXELS_PER_CELL);
 	const { mesh, release } = surface.draw(tile(kind));
 	mesh.scale.set(PIXELS_PER_CELL);
@@ -321,13 +349,9 @@ async function drawn(
 	return pixels;
 }
 
-function reference(
-	terrain: TerrainLook,
-	kind: Kind = 'bare',
-	moisture?: MoistureField,
-): Uint8Array {
+function reference(terrain: TerrainLook, kind: Kind = 'bare', climate?: ClimateField): Uint8Array {
 	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
-	const source = groundSource([tile(kind)], sea, moisture);
+	const source = groundSource([tile(kind)], sea, climate);
 	return surfaceRaster(source, terrain, colors, bounds, SIZE, SIZE);
 }
 
@@ -486,13 +510,13 @@ describe('the surface shader', () => {
 		const surface = new SurfaceRenderer();
 		surface.setLook(terrain, CELL_M, palette);
 		surface.setSea(sea, CELL_M);
-		surface.setMoisture(undefined, CELL_M);
+		surface.setClimate(undefined, CELL_M);
 		surface.setCellPixels(PIXELS_PER_CELL);
 		const { mesh, release } = surface.draw(tile());
 		mesh.scale.set(PIXELS_PER_CELL);
 		app.stage.addChild(mesh);
 		app.render();
-		surface.setMoisture(rain, CELL_M);
+		surface.setClimate(rain, CELL_M);
 		app.render();
 		const pixels = readPixels(app);
 		release();
@@ -541,6 +565,32 @@ describe('the surface shader', () => {
 		expect(compare(actual, expected, 0, onRiverBank).worst).toBeLessThanOrEqual(
 			SHORE_BLEND_TOLERANCE,
 		);
+	});
+
+	it('colors the ground by its climate and lays snow where the reference does', async () => {
+		const plain = look(0);
+		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
+		// The ground stands hundreds of meters high, and cools as it climbs: polar in the
+		// north-west of the tile, hot in the south-east, with every climate between.
+		const expected = reference(snowy, 'bare', climates);
+		// The climate is really there: ground under one mild climate looks otherwise...
+		expect(compare(expected, reference(snowy, 'bare', rain), 0).worst).toBeGreaterThan(
+			WET_DIFFERS_BY,
+		);
+		// ...as does the same ground with no snow to lie on it.
+		expect(compare(expected, reference(plain, 'bare', climates), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		const actual = await drawn(snowy, 'bare', climates);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('lays snow under the trees and over low ground, as the reference does', async () => {
+		const plain = look(0);
+		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
+		const actual = await drawn(snowy, 'covered', climates);
+		const expected = reference(snowy, 'covered', climates);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
 	});
 
 	it('lays the print’s grain where the reference does', async () => {

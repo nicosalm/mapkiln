@@ -1,12 +1,13 @@
 // What the renderer does around the shader: it draws only when something changes, only the
 // tiles the canvas shows, and keeps what it has uploaded when only the colors change.
 import {
+	type ClimateField,
 	type ColorRole,
-	type MoistureField,
 	type Scene,
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
 	type SurfaceItem,
+	TEMPERATE,
 	type TerrainLook,
 } from '@map/scene';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -35,6 +36,11 @@ const everything = {
 const light: ResolvedPalette = {
 	paper: '#fdfcfa',
 	'land-wet': '#4f9a5c',
+	'land-cold': '#b4b4c0',
+	'land-cold-wet': '#6e828c',
+	'land-hot': '#f0d296',
+	'land-hot-wet': '#3ca03c',
+	snow: '#ffffff',
 	'water-shallow': '#dfe5ea',
 	'water-deep': '#8f9aa6',
 	coast: '#23262b',
@@ -59,6 +65,15 @@ function look(liftPerM: number): TerrainLook {
 		shadow: tone('relief-shadow'),
 		highlight: tone('relief-light'),
 		wet: tone('land-wet'),
+		ground: {
+			cold: { dry: 'land-cold', wet: 'land-cold-wet' },
+			hot: { dry: 'land-hot', wet: 'land-hot-wet' },
+			coldAt: 0.1,
+			coolAt: 0.3,
+			warmAt: 0.7,
+			hotAt: 0.9,
+		},
+		snow: { ...tone('snow'), opacity: 0, below: 0.2, band: 0.1 },
 		tint: { ...tone('relief-tint'), opacity: 0, fullM: PEAK_M },
 		canopy: { ...tone('cover-canopy'), dry: 'cover-canopy-dry', grainM: CELL_M, relief: 0 },
 		flat: { ...tone('relief-low'), dry: 'relief-low-dry' },
@@ -242,13 +257,15 @@ describe('the map renderer', () => {
 
 	describe('with rain on the land', () => {
 		/** The same wetness over every tile. */
-		const rain = (wetness: number, key: string): MoistureField => ({
+		const rain = (wetness: number, key: string): ClimateField => ({
 			cellM: TILE_M,
 			originI: 0,
 			originJ: 0,
 			width: GRID,
 			height: GRID,
 			wetness: new Float32Array(GRID * GRID).fill(wetness),
+			warmth: new Float32Array(GRID * GRID).fill(TEMPERATE),
+			coolingPerM: 0,
 			key,
 		});
 		/** A color as the bytes the canvas shows. */
@@ -259,33 +276,33 @@ describe('the map renderer', () => {
 
 		it('tones soaked land by the look’s wet tone, and leaves parched land as paper', async () => {
 			renderer.setView(middleOnly);
-			renderer.setScene({ ...scene(0, 0), moisture: rain(1, 'soaked') }, light);
+			renderer.setScene({ ...scene(0, 0), climate: rain(1, 'soaked') }, light);
 			const soaked = await middlePixel();
 			const wet = halfway(light.paper, light['land-wet']);
 			soaked.slice(0, 3).forEach((channel, k) => {
 				expect(Math.abs(channel - (wet[k] ?? 0))).toBeLessThanOrEqual(1);
 			});
-			renderer.setScene({ ...scene(0, 0), moisture: rain(0, 'parched') }, light);
+			renderer.setScene({ ...scene(0, 0), climate: rain(0, 'parched') }, light);
 			expect((await middlePixel()).slice(0, 3)).toEqual(bytes(light.paper));
 		});
 
 		it('takes other rain with one upload, and no tile again', async () => {
 			const land = scene(0, 0);
-			renderer.setScene({ ...land, moisture: rain(1, 'soaked') }, light);
+			renderer.setScene({ ...land, climate: rain(1, 'soaked') }, light);
 			renderer.setView(middleOnly);
 			await middlePixel();
 			const uploads = calls.texImage2D + calls.texSubImage2D;
-			renderer.setScene({ ...land, moisture: rain(0, 'parched') }, light);
+			renderer.setScene({ ...land, climate: rain(0, 'parched') }, light);
 			await middlePixel();
 			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads + 1);
 			// The same rain again is the same texture.
-			renderer.setScene({ ...land, moisture: rain(0, 'parched') }, light);
+			renderer.setScene({ ...land, climate: rain(0, 'parched') }, light);
 			await middlePixel();
 			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads + 1);
 		});
 
 		it('takes another style’s look and colors without uploading anything', async () => {
-			const land = { ...scene(0, 0), moisture: rain(1, 'soaked') };
+			const land = { ...scene(0, 0), climate: rain(1, 'soaked') };
 			renderer.setScene(land, light);
 			renderer.setView(middleOnly);
 			await middlePixel();

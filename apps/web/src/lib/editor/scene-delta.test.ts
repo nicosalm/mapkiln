@@ -47,7 +47,7 @@ describe('scene delta', { timeout: 30_000 }, () => {
 		expect(resent.length).toBeLessThan(next.scene.items.length / 2);
 		// The coastline did not change, so neither did the sea; nor did the ground the rain falls on.
 		expect(next.scene.sea).toEqual({ held: true, id: 'sea' });
-		expect(next.scene.moisture).toEqual({ held: true, id: 'moisture' });
+		expect(next.scene.climate).toEqual({ held: true, id: 'climate' });
 	});
 
 	it('keeps the very same tile on the page when it did not change', () => {
@@ -65,7 +65,7 @@ describe('scene delta', { timeout: 30_000 }, () => {
 		receiver.restore(sent(sender.shrink(whole)));
 		const windy = derive(world, { 'weather.windFrom': 90 });
 		const next = sender.shrink(windy);
-		expect(next.scene.moisture).toEqual(windy.scene.moisture);
+		expect(next.scene.climate).toEqual(windy.scene.climate);
 		expect(next.scene.sea).toEqual({ held: true, id: 'sea' });
 		expect(receiver.restore(sent(next))).toEqual(windy);
 	});

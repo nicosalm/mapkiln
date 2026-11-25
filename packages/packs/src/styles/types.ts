@@ -43,6 +43,25 @@ export interface TerrainStyle {
 	 * the difference between green country and dry.
 	 */
 	wet: Tone;
+	/**
+	 * The ground by how warm it is (PLAN D66). `paper` and the wet tone's color are the ground
+	 * in a mild climate, dry and wet; these are the same in a cold one (tundra, moor) and a hot
+	 * one (desert, jungle). Warmth runs from 0 at a pole to 1 at the equator: the ground is all
+	 * cold at `coldAt` or less, mild from `coolAt` to `warmAt`, all hot from `hotAt` up.
+	 */
+	ground: {
+		cold: { dry: ColorRole; wet: ColorRole };
+		hot: { dry: ColorRole; wet: ColorRole };
+		coldAt: number;
+		coolAt: number;
+		warmAt: number;
+		hotAt: number;
+	};
+	/**
+	 * Snow: lies in full where warmth is `band` or more below `below`, thinning out up to it.
+	 * High ground is colder, so snow caps peaks first and reaches the sea only in the cold.
+	 */
+	snow: Tone & { below: number; band: number };
 	/** A wash that deepens with height, full at `fullM`: high ground reads as one mass. */
 	tint: Tone & { fullM: number };
 	/**

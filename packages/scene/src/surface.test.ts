@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	type ClimateField,
 	groundSource,
-	type MoistureField,
 	nearestStretch,
 	RIVERS,
 	type SeaField,
@@ -9,6 +9,7 @@ import {
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
 	type SurfaceTile,
+	TEMPERATE,
 	type TileRivers,
 } from './ground';
 import type { ColorRole, TerrainLook } from './index';
@@ -25,6 +26,13 @@ const COAST_WIDTH_M = 6_000;
 const LIT_SHARE = 0.25;
 const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
 const WET_OPACITY = 0.8;
+/** Warmth at which the ground is all cold, mild again, still mild, and all hot. */
+const COLD_AT = 0.1;
+const COOL_AT = 0.3;
+const WARM_AT = 0.7;
+const HOT_AT = 0.9;
+const SNOW_BELOW = 0.2;
+const SNOW_BAND = 0.1;
 const TINT_FULL_M = 2_000;
 const look: TerrainLook = {
 	liftPerM: 12,
@@ -34,6 +42,15 @@ const look: TerrainLook = {
 	shadow: { color: 'relief-shadow', opacity: 0.5 },
 	highlight: { color: 'relief-light', opacity: 0.5 },
 	wet: { color: 'land-wet', opacity: WET_OPACITY },
+	ground: {
+		cold: { dry: 'land-cold', wet: 'land-cold-wet' },
+		hot: { dry: 'land-hot', wet: 'land-hot-wet' },
+		coldAt: COLD_AT,
+		coolAt: COOL_AT,
+		warmAt: WARM_AT,
+		hotAt: HOT_AT,
+	},
+	snow: { color: 'snow', opacity: 0, below: SNOW_BELOW, band: SNOW_BAND },
 	tint: { color: 'relief-tint', opacity: 0.1, fullM: TINT_FULL_M },
 	canopy: {
 		color: 'cover-canopy',
@@ -59,6 +76,11 @@ const PAPER: Rgb = [250, 250, 250];
 const SHALLOW: Rgb = [200, 210, 220];
 const DEEP: Rgb = [120, 130, 140];
 const WET: Rgb = [90, 150, 90];
+const COLD_DRY: Rgb = [180, 180, 190];
+const COLD_WET: Rgb = [110, 130, 140];
+const HOT_DRY: Rgb = [240, 210, 150];
+const HOT_WET: Rgb = [60, 160, 60];
+const SNOW: Rgb = [255, 255, 255];
 const CANOPY_WET: Rgb = [100, 110, 100];
 const CANOPY_DRY: Rgb = [160, 150, 90];
 const LOW_WET: Rgb = [150, 160, 170];
@@ -66,6 +88,11 @@ const LOW_DRY: Rgb = [200, 180, 140];
 const palette = {
 	paper: PAPER,
 	'land-wet': WET,
+	'land-cold': COLD_DRY,
+	'land-cold-wet': COLD_WET,
+	'land-hot': HOT_DRY,
+	'land-hot-wet': HOT_WET,
+	snow: SNOW,
 	'water-shallow': SHALLOW,
 	'water-deep': DEEP,
 	coast: [10, 10, 10],
@@ -142,13 +169,15 @@ describe('surfaceTonesAt', () => {
 
 describe('biome tone', () => {
 	/** Rain falling off to the east: soaked from the tile's middle westward, parched a tile east of it. */
-	const rain: MoistureField = {
+	const rain: ClimateField = {
 		cellM: TILE_M,
 		originI: 0,
 		originJ: -1,
 		width: 2,
 		height: 2,
 		wetness: Float32Array.from([1, 0, 1, 0]),
+		warmth: new Float32Array(4).fill(TEMPERATE),
+		coolingPerM: 0,
 		key: 'drier eastward',
 	};
 	const wetAt = (height: number, x: number) =>
@@ -180,7 +209,7 @@ describe('biome tone', () => {
 	});
 
 	it('paints wet land toward the wet color, by the tone’s opacity', () => {
-		const soaked: MoistureField = { ...rain, wetness: new Float32Array(4).fill(1), key: 'soaked' };
+		const soaked: ClimateField = { ...rain, wetness: new Float32Array(4).fill(1), key: 'soaked' };
 		const SIZE = 8;
 		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
 		const pixels = surfaceRaster(
@@ -667,13 +696,15 @@ describe('cover and low ground by the rain', () => {
 	const treesOnly: TerrainLook = { ...look, wet: { ...look.wet, opacity: 0 } };
 	const forestUnder = (wetness: number) => meanColor({ canopy: 1 }, wetness);
 	const meanColor = (cover: { canopy?: number; flat?: number }, wetness: number) => {
-		const rain: MoistureField = {
+		const rain: ClimateField = {
 			cellM: TILE_M,
 			originI: -1,
 			originJ: -1,
 			width: 3,
 			height: 3,
 			wetness: new Float32Array(9).fill(wetness),
+			warmth: new Float32Array(9).fill(TEMPERATE),
+			coolingPerM: 0,
 			key: `rain ${wetness}`,
 		};
 		const forest = groundSource([tile(() => 0, FAR_INLAND, cover)], undefined, rain);
@@ -711,5 +742,116 @@ describe('cover and low ground by the rain', () => {
 		});
 		const [midRed = 0] = lowUnder(0.5);
 		expect(midRed).toBeCloseTo(((expected(LOW_DRY)[0] ?? 0) + (expected(LOW_WET)[0] ?? 0)) / 2, 0);
+	});
+});
+
+describe('the ground by its climate', () => {
+	const SIZE = 8;
+	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+	const COOLING_PER_M = 1e-4;
+	/** One climate over the tile: this wet, and this warm by the sea. */
+	const climate = (warmth: number, wetness = 0): ClimateField => ({
+		cellM: TILE_M,
+		originI: -1,
+		originJ: -1,
+		width: 3,
+		height: 3,
+		wetness: new Float32Array(9).fill(wetness),
+		warmth: new Float32Array(9).fill(warmth),
+		coolingPerM: COOLING_PER_M,
+		key: `climate ${warmth} ${wetness}`,
+	});
+	const tonesIn = (warmth: number, heightM = 0, terrain = look) =>
+		surfaceTonesAt(
+			groundSource([tile(() => heightM)], undefined, climate(warmth)),
+			terrain,
+			CENTER,
+			CENTER,
+			PIXEL_M,
+		);
+	/** The color of level, bare land in a climate: every pixel of it is the same. */
+	const landIn = (warmth: number, wetness: number, terrain = look) => {
+		const land = groundSource([tile(() => 0, FAR_INLAND)], undefined, climate(warmth, wetness));
+		return [...surfaceRaster(land, terrain, palette, bounds, SIZE, SIZE).subarray(0, 3)];
+	};
+	const wetOver = (dry: Rgb, wet: Rgb) =>
+		dry.map((channel, k) => Math.round(channel + ((wet[k] ?? 0) - channel) * WET_OPACITY));
+	const snowy: TerrainLook = { ...look, snow: { ...look.snow, opacity: 1 } };
+
+	it('is a mild climate’s ground between cool and warm, and where nothing says how warm it is', () => {
+		for (const warmth of [COOL_AT, (COOL_AT + WARM_AT) / 2, WARM_AT]) {
+			expect(tonesIn(warmth)).toMatchObject({ cold: 0, hot: 0 });
+			expect(landIn(warmth, 0)).toEqual([...PAPER]);
+		}
+		const unknown = surfaceTonesAt(groundSource([tile(() => 0)]), look, CENTER, CENTER, PIXEL_M);
+		expect(unknown).toMatchObject({ cold: 0, hot: 0, snow: 0 });
+	});
+
+	it('is a cold climate’s ground in the cold and a hot one’s in the heat, dry and wet', () => {
+		expect(landIn(COLD_AT, 0)).toEqual([...COLD_DRY]);
+		expect(landIn(0, 0)).toEqual([...COLD_DRY]);
+		expect(landIn(HOT_AT, 0)).toEqual([...HOT_DRY]);
+		expect(landIn(1, 0)).toEqual([...HOT_DRY]);
+		expect(landIn(COLD_AT, 1)).toEqual(wetOver(COLD_DRY, COLD_WET));
+		expect(landIn(HOT_AT, 1)).toEqual(wetOver(HOT_DRY, HOT_WET));
+	});
+
+	it('eases from one climate’s ground to the next, never past either', () => {
+		let lastCold = 1;
+		let lastHot = 0;
+		for (let warmth = 0; warmth <= 1; warmth += 0.02) {
+			const { cold, hot } = tonesIn(warmth);
+			expect(cold).toBeLessThanOrEqual(lastCold);
+			expect(hot).toBeGreaterThanOrEqual(lastHot);
+			expect(cold * hot).toBe(0);
+			lastCold = cold;
+			lastHot = hot;
+		}
+		expect(lastCold).toBe(0);
+		expect(lastHot).toBe(1);
+	});
+
+	it('is colder the higher the ground stands', () => {
+		const MILD = (COOL_AT + WARM_AT) / 2;
+		const toColdM = (MILD - COLD_AT) / COOLING_PER_M;
+		expect(tonesIn(MILD, 0).cold).toBe(0);
+		const partWay = tonesIn(MILD, toColdM * 0.75).cold;
+		expect(partWay).toBeGreaterThan(0);
+		expect(partWay).toBeLessThan(1);
+		expect(tonesIn(MILD, toColdM).cold).toBe(1);
+	});
+
+	it('lays snow where it is cold enough: in full a band below its line, none at the line', () => {
+		expect(tonesIn(SNOW_BELOW).snow).toBe(0);
+		expect(tonesIn(SNOW_BELOW - SNOW_BAND / 2).snow).toBeCloseTo(0.5, 6);
+		expect(tonesIn(SNOW_BELOW - SNOW_BAND).snow).toBeCloseTo(1, 6);
+		expect(tonesIn(0).snow).toBe(1);
+		expect(tonesIn(1).snow).toBe(0);
+	});
+
+	it('caps high ground with snow in a climate too warm for it by the sea', () => {
+		const MILD = (COOL_AT + WARM_AT) / 2;
+		const snowLineM = (MILD - SNOW_BELOW) / COOLING_PER_M;
+		expect(tonesIn(MILD, snowLineM * 0.9).snow).toBe(0);
+		expect(tonesIn(MILD, snowLineM + SNOW_BAND / COOLING_PER_M).snow).toBe(1);
+	});
+
+	it('paints snow over the ground, wet or dry, and leaves a look without snow bare', () => {
+		expect(landIn(0, 1, snowy)).toEqual([...SNOW]);
+		expect(landIn(0, 0, snowy)).toEqual([...SNOW]);
+		expect(landIn(0, 0)).toEqual([...COLD_DRY]);
+	});
+
+	it('keeps the trees dark on snow: snow lies under them', () => {
+		const forest = groundSource(
+			[tile(() => 0, FAR_INLAND, { canopy: 1 })],
+			undefined,
+			climate(0, 1),
+		);
+		const pixels = surfaceRaster(forest, snowy, palette, bounds, SIZE, SIZE);
+		let red = 0;
+		for (let k = 0; k < SIZE * SIZE; k++) red += (pixels[k * 4] ?? 0) / (SIZE * SIZE);
+		expect(red).toBeLessThan(SNOW[0] - 30);
+		expect(red).toBeGreaterThan(CANOPY_WET[0]);
 	});
 });

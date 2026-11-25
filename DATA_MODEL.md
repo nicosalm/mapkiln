@@ -478,8 +478,15 @@ TerrainGenerator {            // how intent becomes ground and sea floor (PLAN D
   peakFacet; peakFacesMost; foldOfSpacing; foldWavelengthOfSpacing;
 }
 
+ClimateGenerator {            // where on its planet the map lies, and how warm that makes it (PLAN D66)
+  latitudeDeg; spanDeg;       // the latitude of the map's middle (a world setting), and the degrees from its north edge to its south (the pack's)
+  coolingPerKm;               // warmth lost per kilometer of height: what puts snow on peaks
+  variation; variationMm;     // swells in warmth, so no line of equal warmth is ruled
+}
+
 WatercourseGenerator {        // how rivers come to be (PLAN D63); distances on paper, heights in meters
   windFromDeg; raininess; rainShadow; evaporation;        // the weather: where rain falls
+  rainBelts; inlandDrying;                                // rain by latitude, and lost to the air over land (PLAN D66)
   parchedRain; soakingRain; moistureBlendMm;              // rain as how wet the land reads, for biome tone (PLAN D62)
   moisturePatchiness; moisturePatchMm;                    // patches of wetter and drier ground, by the world's seed (PLAN D65)
   flowOfRain; highlandFlow; sourceFlow;                   // rain becomes flow; a river shows where enough has gathered
@@ -505,6 +512,8 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     hardness;                 // 0 shades in proportion, 1 deepens the half-shades so faces read as planes (PLAN D65)
     shadow; highlight;        // slopes turned from and to the light
     wet;                      // biome tone: a tone that deepens with how wet the land is, thinning with height (PLAN D62)
+    ground;                   // the ground in a cold and a hot climate, dry and wet, and the warmths at which it is cold, mild and hot (PLAN D66)
+    snow;                     // a tone, the warmth below which it lies, and the band over which it thins
     tint;                     // a tone that deepens with height
     edge;                     // the dark edge under a silhouette, and how far it runs
     canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light
@@ -529,7 +538,7 @@ settings: Y.Map<SettingId, number>   // a root map: 'weather.rain' → 1.2
 
 WorldSetting {                // one entry in the packs' registry (`WORLD_SETTINGS`), not stored
   id: SettingId;              // stored in documents: never reused for another meaning
-  group: 'relief' | 'weather' | 'rivers' | 'light';
+  group: 'relief' | 'weather' | 'climate' | 'rivers' | 'light';
   label; hint;                // what the panel shows
   min; max; step; suffix?;
   read(config): number;       // where the value lives in the world's configuration...
@@ -541,7 +550,7 @@ WorldSetting {                // one entry in the packs' registry (`WORLD_SETTIN
 - One command, `setWorldSetting(id, value | null)`. `null` goes back to the packs' value, and so does setting a value equal to it. One undo step each.
 - **Reads are tolerant.** An id this app does not know is kept and ignored, so a world tuned by a newer app still opens. A value outside its range is clamped where it is applied, not rejected. A value that is not a finite number is quarantined.
 - It is a root map, which every client has without creating it, so two clients can never each make their own.
-- Settings so far (17): `relief.peakHeight`, `.peakSize`, `.sharpness`, `.ruggedness`, `.folds`, `.foothills`, `.hillHeight`, `.tilt`; `weather.windFrom`, `.rain`, `.rainShadow`, `.evaporation`; `rivers.threshold`, `.width`, `.meander`, `.valleyDepth`; `light.from`.
+- Settings so far (18; `climate.latitude` joined with PLAN D66): `relief.peakHeight`, `.peakSize`, `.sharpness`, `.ruggedness`, `.folds`, `.foothills`, `.hillHeight`, `.tilt`; `weather.windFrom`, `.rain`, `.rainShadow`, `.evaporation`; `rivers.threshold`, `.width`, `.meander`, `.valleyDepth`; `light.from`.
 
 ---
 
@@ -648,7 +657,7 @@ The order is explicit, so nothing depends on itself:
 
 1. **Surface**: fold the surface layer → land/water regions → landmass / sea / lake classification → the natural coastline.
 2. **Base heightfield h0** (PLAN D55, D60): land rises from the coast, with a short bank at the shore → each tile also carries the **signed distance to the shore**, measured from the coastline itself near it → the **sea floor**, a coarse depth field over the whole region, deepening away from land → the relief layer becomes a smooth **elevation intent** (each class a level; a step for each level, ramped inward from the wandered edge of everything painted at least that high, so higher classes rise out of lower ones) → **peaks** from the hierarchical scatter (stable IDs, peak patches applied) as faceted cones, each sized by how wide the relief is around it (a coarse field over the whole region, so every tile agrees), the ground taking the tallest → rolling ground blended into peaks by intent squared → a range's outer belt as foothills (peaks low and round until partway in) → classes that let the ground down sink a shallow basin, level with any water beside it (PLAN D64) → ridge features and elevation ops add to the same recipe. Computed in tiles, each fingerprinted by what it reads.
-3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes. The same rain gives the land's **moisture** (PLAN D62): at every node, how wet the ground reads from parched to soaked, evened out so wet land and dry meet without an edge, then made patchy (wet country up to a quarter wetter or drier in patches that belong to the place and the world's seed; dry country stays evenly dry).
+3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes. The same rain gives the land's **moisture** (PLAN D62): at every node, how wet the ground reads from parched to soaked, evened out so wet land and dry meet without an edge, then made patchy (wet country up to a quarter wetter or drier in patches that belong to the place and the world's seed; dry country stays evenly dry). Rain falls in belts by latitude and is partly lost to the air over land (PLAN D66), so moving the map on its planet infers the rivers anew. **Warmth** at sea level is kept beside it: by latitude across the map, with slow swells, the same until the grid or the climate's settings change.
 4. **Carved heightfield h1**: h0 with every course's valley, banks and gorge carved in, per tile (a tile no course comes near is the same object as before), so contours always bend upstream where rivers cross them. Each tile also lists the **stretches of course near it**: water is drawn from those, since a river is finer than the heightfield's cells.
 5. **Routes**: routing profile on h1, avoiding water → bridges at watercourse crossings.
 6. **Political**: fold the political layers → build the **shared-boundary graph** (each border edge stored once, shared by its two sides) → snap edges within tolerance onto watercourses and ridges (both neighbors move together) → clip children to parents.
@@ -656,7 +665,7 @@ The order is explicit, so nothing depends on itself:
 8. **Settlements**: cell blobs or dots by design scale, at their resolved anchors.
 9. **Projection** (PLAN D57, §2.4): the view's style sets the tilt. The surface is lifted where it is drawn; lines people add are lifted with it. Identity when the style has no tilt.
 10. **Labels**: local, deterministic placement per view, on the page (after projection).
-11. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it, with provenance) plus two coarse fields over the whole map on one grid, the **sea floor** (depth) and the land's **moisture** (wetness): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The scene also carries its **look** (tilt, light and tones, from the style and the world's settings); colors are not in it: tones name palette roles, which the page resolves in the style the scene was derived in and the scheme in use, so a theme or style change uploads nothing. The engine worker sends the page only the tiles and fields that changed since the last scene.
+11. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it, with provenance) plus two coarse fields over the whole map on one grid, the **sea floor** (depth) and the **climate** (wetness, warmth at sea level, and how fast high ground cools): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The scene also carries its **look** (tilt, light and tones, from the style and the world's settings); colors are not in it: tones name palette roles, which the page resolves in the style the scene was derived in and the scheme in use, so a theme or style change uploads nothing. The engine worker sends the page only the tiles and fields that changed since the last scene.
 
 **Cross-cutting rules**
 

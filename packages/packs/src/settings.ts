@@ -1,6 +1,7 @@
 // What a world may tune (PLAN D61). The packs give every value; a world overrides the ones
 // listed here, each within its range, and everything else stays the packs'. A setting is one
 // number: where it is read from, and how the world's configuration looks with it changed.
+import { type ClimateGenerator, climateGenerator } from './content/climate';
 import { type TerrainGenerator, terrainGenerator } from './content/terrain';
 import { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 import type { StylePack, TerrainStyle } from './styles/types';
@@ -9,14 +10,16 @@ import type { StylePack, TerrainStyle } from './styles/types';
 export interface WorldConfig {
 	terrain: TerrainGenerator;
 	watercourses: WatercourseGenerator;
+	climate: ClimateGenerator;
 	style: StylePack;
 }
 
-export type SettingGroup = 'relief' | 'weather' | 'rivers' | 'light';
+export type SettingGroup = 'relief' | 'weather' | 'climate' | 'rivers' | 'light';
 
 export const SETTING_GROUPS: readonly { id: SettingGroup; label: string }[] = [
 	{ id: 'relief', label: 'Mountains' },
 	{ id: 'weather', label: 'Weather' },
+	{ id: 'climate', label: 'Climate' },
 	{ id: 'rivers', label: 'Rivers' },
 	{ id: 'light', label: 'Light' },
 ];
@@ -62,6 +65,14 @@ function ofWatercourses(key: NumberKey<WatercourseGenerator>, described: Describ
 	};
 }
 
+function ofClimate(key: NumberKey<ClimateGenerator>, described: Described): WorldSetting {
+	return {
+		...described,
+		read: (config) => config.climate[key],
+		write: (config, value) => ({ ...config, climate: { ...config.climate, [key]: value } }),
+	};
+}
+
 function withTerrainStyle(config: WorldConfig, terrain: Partial<TerrainStyle>): WorldConfig {
 	return {
 		...config,
@@ -70,6 +81,7 @@ function withTerrainStyle(config: WorldConfig, terrain: Partial<TerrainStyle>): 
 }
 
 const FULL_TURN_DEG = 360;
+const POLE_DEG = 90;
 
 export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	ofTerrain('peakM', {
@@ -186,6 +198,16 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		max: 1,
 		step: 0.05,
 	}),
+	ofClimate('latitudeDeg', {
+		id: 'climate.latitude',
+		group: 'climate',
+		label: 'Latitude',
+		hint: 'Where on its planet the middle of the map lies: 0 at the equator, 90 at the north pole, below zero in the south, where the cold lies southward. Between two climates the map holds some of each.',
+		min: -POLE_DEG,
+		max: POLE_DEG,
+		step: 1,
+		suffix: '°',
+	}),
 	ofWatercourses('sourceFlow', {
 		id: 'rivers.threshold',
 		group: 'rivers',
@@ -251,6 +273,7 @@ export function worldConfig(style: StylePack, values: SettingValues = {}): World
 	let config: WorldConfig = {
 		terrain: terrainGenerator,
 		watercourses: watercourseGenerator,
+		climate: climateGenerator,
 		style,
 	};
 	for (const setting of WORLD_SETTINGS) {

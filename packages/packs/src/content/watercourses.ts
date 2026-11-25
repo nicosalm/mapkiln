@@ -18,6 +18,16 @@ export interface WatercourseGenerator {
 	/** How much humidity the air takes up over water, at the water's full depth. */
 	evaporation: number;
 	/**
+	 * Rain by latitude (PLAN D66): wet at the equator and in the middle latitudes, dry in the
+	 * belts between them and toward the poles. Rain is up to this share more or less for it.
+	 */
+	rainBelts: number;
+	/**
+	 * Rain that falls on land is lost to the air: this share of it, so country far from the sea
+	 * the way the wind blows is drier than its coast.
+	 */
+	inlandDrying: number;
+	/**
 	 * Rain is also how wet the land reads, which a style tones it by: parched where this little
 	 * falls, soaked where this much does, and in proportion between...
 	 */
@@ -135,6 +145,8 @@ export const watercourseGenerator: WatercourseGenerator = {
 	raininess: 0.9,
 	rainShadow: 0.5,
 	evaporation: 0.5,
+	rainBelts: 0.3,
+	inlandDrying: 0.005,
 	parchedRain: 0.35,
 	soakingRain: 1,
 	moistureBlendMm: 3,

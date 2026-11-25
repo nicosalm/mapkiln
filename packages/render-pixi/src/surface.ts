@@ -5,6 +5,7 @@
 // @map/scene, which export and tests run on the CPU.
 import {
 	BANDS,
+	type ClimateField,
 	type CoarseGrid,
 	type ColorRole,
 	EDGE,
@@ -12,7 +13,6 @@ import {
 	layerSlope,
 	layerWeights,
 	MOUTH,
-	type MoistureField,
 	NOISE,
 	noiseLattice,
 	RIVERS,
@@ -21,6 +21,7 @@ import {
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
 	type SurfaceItem,
+	TEMPERATE,
 	type TerrainLook,
 	type TileRivers,
 	type Tone,
@@ -229,8 +230,16 @@ uniform float uLiftCells;
 uniform float uEdgeWidthCells;
 uniform float uCoastWidthCells;
 uniform float uCoastLitShare;
-uniform sampler2D uMoisture;
-uniform vec4 uMoistureFrame;
+uniform sampler2D uClimate;
+uniform vec4 uClimateFrame;
+uniform float uCoolingPerM;
+uniform vec3 uColdDry;
+uniform vec3 uColdWet;
+uniform vec3 uHotDry;
+uniform vec3 uHotWet;
+uniform vec4 uGroundAt;
+uniform vec4 uSnow;
+uniform vec2 uSnowAt;
 uniform sampler2D uRivers;
 uniform float uHasRivers;
 uniform float uFolds;
@@ -424,13 +433,23 @@ void main() {
 	float shadow = shade + uHardness * shade * (1.0 - shade);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
 	float tint = smooth01(ground.r / uTintFullM);
-	float wetness = coarse(uMoisture, uMoistureFrame, cell);
+	// The climate here: how wet the land is, and how warm, which is colder the higher it stands.
+	vec2 climateAt = cell / uClimateFrame.zw - uClimateFrame.xy;
+	vec2 climate = textureLod(uClimate, climateAt / vec2(textureSize(uClimate, 0)), 0.0).rg;
+	float wetness = climate.r;
+	float warmth = climate.g - uCoolingPerM * ground.r;
+	// The ground is a cold climate's, a mild one's or a hot one's, dry and wet.
+	float cold = 1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x));
+	float hot = smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z));
+	vec3 dryGround = mix(mix(uPaper, uColdDry, cold), uHotDry, hot);
+	vec3 wetGround = mix(mix(uWet.rgb, uColdWet, cold), uHotWet, hot);
 	// High ground holds less: the wet tone thins as the height's tone deepens.
-	vec3 color = mix(uPaper, uWet.rgb, uWet.a * wetness * (1.0 - tint));
+	vec3 color = mix(dryGround, wetGround, uWet.a * wetness * (1.0 - tint));
 	color = mix(color, uTint.rgb, uTint.a * tint);
 	// Low ground and forest follow the rain: each runs from its dry color to its soaked one
-	// with the land under it.
+	// with the land under it. Snow lies over the ground and under the trees.
 	color = mix(color, mix(uFlatDry, uFlat.rgb, wetness), uFlat.a * ground.a);
+	color = mix(color, uSnow.rgb, uSnow.a * smooth01((uSnowAt.x - warmth) / uSnowAt.y));
 	color = mix(color, mix(uCanopyDry, uCanopy.rgb, wetness), uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
@@ -499,16 +518,29 @@ function toHalf(value: number): number {
 }
 
 /**
- * Channels per cell in a coarse field's texture: its value, and one unused. Two half-floats
- * make four bytes, so rows of any width meet the GPU's four-byte row alignment.
+ * Channels per cell in a coarse field's texture: two values, of which a field may use one.
+ * Two half-floats make four bytes, so rows of any width meet the GPU's four-byte row
+ * alignment.
  */
 const COARSE_CHANNELS = 2;
 
-/** A coarse field's values as a texture; a single cell of nothing when there is no field. */
-function coarseTexture(grid: CoarseGrid | undefined, values: Float32Array | undefined) {
-	const held = values ?? new Float32Array(1);
+/**
+ * A coarse field's values as a texture, a second set of them in its second channel; a single
+ * cell holding `empty` when there is no field.
+ */
+function coarseTexture(
+	grid: CoarseGrid | undefined,
+	values: Float32Array | undefined,
+	second?: Float32Array,
+	empty: readonly [number, number] = [0, 0],
+) {
+	const held = values ?? Float32Array.of(empty[0]);
+	const other = second ?? (values ? undefined : Float32Array.of(empty[1]));
 	const cells = new Uint16Array(held.length * COARSE_CHANNELS);
-	for (let k = 0; k < held.length; k++) cells[k * COARSE_CHANNELS] = toHalf(held[k] ?? 0);
+	for (let k = 0; k < held.length; k++) {
+		cells[k * COARSE_CHANNELS] = toHalf(held[k] ?? 0);
+		if (other) cells[k * COARSE_CHANNELS + 1] = toHalf(other[k] ?? 0);
+	}
 	return new BufferImageSource({
 		resource: cells,
 		width: grid?.width ?? 1,
@@ -518,6 +550,14 @@ function coarseTexture(grid: CoarseGrid | undefined, values: Float32Array | unde
 		scaleMode: 'linear',
 		addressMode: 'clamp-to-edge',
 	});
+}
+
+/**
+ * The land's climate as a texture: wetness, then warmth at sea level. With no climate the land
+ * is parched and temperate.
+ */
+function climateTexture(climate: ClimateField | undefined) {
+	return coarseTexture(climate, climate?.wetness, climate?.warmth, [0, TEMPERATE]);
 }
 
 /** Where a coarse grid lies, for the shader: its origin in its own cells, then a cell's size in the ground's. */
@@ -628,6 +668,13 @@ export class SurfaceRenderer {
 		uMoundCells: { value: 1, type: 'f32' },
 		uCanopyRelief: { value: 0, type: 'f32' },
 		uPaper: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uColdDry: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uColdWet: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uHotDry: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uHotWet: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uGroundAt: { value: new Float32Array([0, 1, 2, 3]), type: 'vec4<f32>' },
+		uSnow: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uSnowAt: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
 		uWet: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uTint: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
@@ -666,13 +713,14 @@ export class SurfaceRenderer {
 	/** The sea floor's depths as a texture, shared by the sea's quad and every tile. */
 	private seaSource = coarseTexture(undefined, undefined);
 	private seaKey: string | undefined;
-	/** The land's wetness as a texture, shared by every tile. */
-	private moistureSource = coarseTexture(undefined, undefined);
-	private moistureKey: string | undefined;
+	/** The land's climate as a texture, shared by every tile. */
+	private climateSource = climateTexture(undefined);
+	private climateKey: string | undefined;
 	/** Where the coarse fields lie over the ground. */
 	private readonly frames = new UniformGroup({
 		uSeaFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
-		uMoistureFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+		uClimateFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+		uCoolingPerM: { value: 0, type: 'f32' },
 	});
 	/** The open sea under the tiles; absent while the scene has no sea floor. */
 	private seaMesh: Mesh<Geometry, Shader> | undefined;
@@ -720,11 +768,19 @@ export class SurfaceRenderer {
 		uniforms.uCoastWidthCells = look.coast.widthM / cellM;
 		uniforms.uCoastLitShare = look.coast.litShare;
 		uniforms.uPaper.set(rgb(palette.paper));
+		const { ground, snow } = look;
+		uniforms.uColdDry.set(rgb(palette[ground.cold.dry]));
+		uniforms.uColdWet.set(rgb(palette[ground.cold.wet]));
+		uniforms.uHotDry.set(rgb(palette[ground.hot.dry]));
+		uniforms.uHotWet.set(rgb(palette[ground.hot.wet]));
+		uniforms.uGroundAt.set([ground.coldAt, ground.coolAt, ground.warmAt, ground.hotAt]);
+		uniforms.uSnowAt.set([snow.below, snow.band]);
 		uniforms.uWaterShallow.set(rgb(palette[look.water.shallow]));
 		uniforms.uWaterDeep.set(rgb(palette[look.water.deep]));
 		const tone = (target: Float32Array, { color, opacity }: Tone) =>
 			target.set([...rgb(palette[color]), opacity]);
 		tone(uniforms.uWet, look.wet);
+		tone(uniforms.uSnow, look.snow);
 		tone(uniforms.uTint, look.tint);
 		tone(uniforms.uFlat, look.flat);
 		tone(uniforms.uCanopy, look.canopy);
@@ -781,21 +837,24 @@ export class SurfaceRenderer {
 		return this.seaMesh;
 	}
 
-	/** How wet the land is, which every tile's ground is toned by. `cellM` is the size of a cell of the ground. */
-	setMoisture(moisture: MoistureField | undefined, cellM: number): void {
-		if (moisture?.key !== this.moistureKey) {
-			this.moistureKey = moisture?.key;
-			const previous = this.moistureSource;
-			this.moistureSource = coarseTexture(moisture, moisture?.wetness);
+	/**
+	 * How wet and how warm the land is, which every tile's ground is toned by. `cellM` is the
+	 * size of a cell of the ground.
+	 */
+	setClimate(climate: ClimateField | undefined, cellM: number): void {
+		if (climate?.key !== this.climateKey) {
+			this.climateKey = climate?.key;
+			const previous = this.climateSource;
+			this.climateSource = climateTexture(climate);
 			for (const { mesh } of this.tiles) {
-				if (mesh.shader) mesh.shader.resources.uMoisture = this.moistureSource;
+				if (mesh.shader) mesh.shader.resources.uClimate = this.climateSource;
 			}
 			previous.destroy();
 		}
-		if (moisture) {
-			this.frames.uniforms.uMoistureFrame.set(coarseFrame(moisture, cellM));
-			this.frames.update();
-		}
+		const { uniforms } = this.frames;
+		uniforms.uCoolingPerM = climate?.coolingPerM ?? 0;
+		if (climate) uniforms.uClimateFrame.set(coarseFrame(climate, cellM));
+		this.frames.update();
 	}
 
 	/** Sets how wide a cell is on screen, in device pixels: tiles are drawn as finely as that calls for. */
@@ -906,7 +965,7 @@ export class SurfaceRenderer {
 			resources: {
 				uGround: source,
 				uSea: this.seaSource,
-				uMoisture: this.moistureSource,
+				uClimate: this.climateSource,
 				uRivers: rivers ?? this.noRivers,
 				uNoise: this.noise,
 				tones: this.tones,
@@ -950,7 +1009,7 @@ export class SurfaceRenderer {
 		this.seaMesh?.destroy();
 		this.seaQuad.destroy(true);
 		this.seaSource.destroy();
-		this.moistureSource.destroy();
+		this.climateSource.destroy();
 		this.noRivers.destroy();
 		this.noise.destroy();
 		this.program.destroy();

@@ -62,6 +62,11 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			terrain.water.deep,
 			terrain.canopy.dry,
 			terrain.flat.dry,
+			terrain.ground.cold.dry,
+			terrain.ground.cold.wet,
+			terrain.ground.hot.dry,
+			terrain.ground.hot.wet,
+			terrain.snow.color,
 			...tones.map((tone) => tone.color),
 		];
 
@@ -162,6 +167,54 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			},
 		);
 
+		it('reads warmth in order: all cold, then mild from cool to warm, then all hot', () => {
+			const { coldAt, coolAt, warmAt, hotAt } = terrain.ground;
+			expect(coldAt).toBeGreaterThanOrEqual(0);
+			expect(coolAt).toBeGreaterThan(coldAt);
+			expect(warmAt).toBeGreaterThan(coolAt);
+			expect(hotAt).toBeGreaterThan(warmAt);
+			expect(hotAt).toBeLessThanOrEqual(1);
+		});
+
+		it('lays snow only in the cold, and thins it out over a band of its own', () => {
+			expect(terrain.snow.below).toBeLessThanOrEqual(terrain.ground.coolAt);
+			expect(terrain.snow.below).toBeGreaterThan(0);
+			expect(terrain.snow.band).toBeGreaterThan(0);
+			expect(terrain.snow.opacity).toBeGreaterThan(0);
+		});
+
+		it.each(SCHEMES)('makes snow the lightest ground there is in the %s scheme', (scheme) => {
+			const snow = rgb(palette[scheme][terrain.snow.color]);
+			const grounds = [
+				'paper',
+				terrain.wet.color,
+				terrain.ground.cold.dry,
+				terrain.ground.cold.wet,
+				terrain.ground.hot.dry,
+				terrain.ground.hot.wet,
+			] as const;
+			for (const role of grounds) {
+				expect(lightness(snow), role).toBeGreaterThanOrEqual(lightness(rgb(palette[scheme][role])));
+			}
+		});
+
+		it.each(SCHEMES)('tells every climate’s ground from water in the %s scheme', (scheme) => {
+			const { cold, hot } = terrain.ground;
+			const wetOver = (dry: ColorRole, wet: ColorRole) =>
+				mix(rgb(palette[scheme][dry]), rgb(palette[scheme][wet]), terrain.wet.opacity);
+			const lands = [
+				rgb(palette[scheme][cold.dry]),
+				wetOver(cold.dry, cold.wet),
+				rgb(palette[scheme][hot.dry]),
+				wetOver(hot.dry, hot.wet),
+				rgb(palette[scheme][terrain.snow.color]),
+			];
+			for (const role of [terrain.water.shallow, terrain.water.deep]) {
+				const water = rgb(palette[scheme][role]);
+				for (const land of lands) expect(apart(land, water)).toBeGreaterThanOrEqual(TELLS_APART);
+			}
+		});
+
 		it('styles every class the content pack offers', () => {
 			for (const cls of fantasyPack.cover) expect(style.cover[cls.id]).toBeDefined();
 		});
@@ -200,6 +253,33 @@ describe('the styles together', () => {
 				apart(rgb(palette.light[terrain[part].dry]), rgb(palette.light[terrain[part].color]));
 			expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 2);
 		}
+	});
+
+	it('tell a cold land, a mild one and a hot one apart in color; without, the ground is one paper', () => {
+		const told = ({ palette, terrain }: StylePack, scheme: ColorScheme) => {
+			const mild = rgb(palette[scheme].paper);
+			return Math.min(
+				apart(rgb(palette[scheme][terrain.ground.cold.dry]), mild),
+				apart(rgb(palette[scheme][terrain.ground.hot.dry]), mild),
+			);
+		};
+		for (const scheme of SCHEMES) {
+			expect(told(COLOR_STYLE, scheme)).toBeGreaterThanOrEqual(TELLS_APART);
+			expect(told(DEFAULT_STYLE, scheme)).toBe(0);
+		}
+	});
+
+	it('read warmth alike: the same land is cold, mild or hot in either, and snowed on in either', () => {
+		expect(COLOR_STYLE.terrain.ground).toMatchObject({
+			coldAt: DEFAULT_STYLE.terrain.ground.coldAt,
+			coolAt: DEFAULT_STYLE.terrain.ground.coolAt,
+			warmAt: DEFAULT_STYLE.terrain.ground.warmAt,
+			hotAt: DEFAULT_STYLE.terrain.ground.hotAt,
+		});
+		expect(COLOR_STYLE.terrain.snow).toMatchObject({
+			below: DEFAULT_STYLE.terrain.snow.below,
+			band: DEFAULT_STYLE.terrain.snow.band,
+		});
 	});
 
 	it('tone wet land far more strongly in color than without', () => {

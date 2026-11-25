@@ -132,14 +132,21 @@ export interface SeaField extends CoarseGrid {
 }
 
 /**
- * How wet the land is over the whole map, from the rain that falls on it: what a style tones
- * the ground by, together with its height. It is given over water too, where it is the rain
- * the air there would let fall, so a shore reads it without a seam.
+ * The land's climate over the whole map: how wet it is, from the rain that falls on it, and
+ * how warm, from where on its planet it lies. A style tones the ground by both, together with
+ * its height. Both are given over water too, so a shore reads them without a seam.
  */
-export interface MoistureField extends CoarseGrid {
+export interface ClimateField extends CoarseGrid {
 	/** Wetness at each cell center, row by row from the north-west: 0 is parched, 1 soaked. */
 	wetness: Float32Array;
+	/** Warmth at sea level at each cell center: 0 as at a pole, 1 as at the equator. */
+	warmth: Float32Array;
+	/** Warmth lost for every meter the ground stands above the sea. */
+	coolingPerM: number;
 }
+
+/** How warm land is taken to be where nothing says: neither cold nor hot. */
+export const TEMPERATE = 0.5;
 
 /** The ground as a function of position. */
 export interface HeightSource {
@@ -158,6 +165,11 @@ export interface HeightSource {
 	depthAt(x: number, y: number): number;
 	/** How wet the land is at a world point, 0 to 1. */
 	wetnessAt(x: number, y: number): number;
+	/**
+	 * How warm it is at a world point where the ground stands this high: 1 as at the equator
+	 * by the sea, 0 as at a pole, and colder yet on high ground.
+	 */
+	warmthAt(x: number, y: number, heightM: number): number;
 	/** The nearest stretch of a watercourse to a world point, if any runs near it. */
 	riverAt(x: number, y: number): RiverReading | undefined;
 	/** No height a walk reaching `reachM` south of the point can meet exceeds this. */
@@ -201,7 +213,7 @@ class TileSource implements HeightSource {
 	constructor(
 		tiles: Iterable<SurfaceTile>,
 		private readonly sea: SeaField | undefined,
-		private readonly moisture: MoistureField | undefined,
+		private readonly climate: ClimateField | undefined,
 	) {
 		let cellM = 1;
 		let maxHeightM = 0;
@@ -236,8 +248,15 @@ class TileSource implements HeightSource {
 	}
 
 	wetnessAt(x: number, y: number): number {
-		const { moisture } = this;
-		return moisture ? coarseAt(moisture, moisture.wetness, x, y) : 0;
+		const { climate } = this;
+		return climate ? coarseAt(climate, climate.wetness, x, y) : 0;
+	}
+
+	warmthAt(x: number, y: number, heightM: number): number {
+		const { climate } = this;
+		return climate
+			? coarseAt(climate, climate.warmth, x, y) - climate.coolingPerM * heightM
+			: TEMPERATE;
 	}
 
 	riverAt(x: number, y: number): RiverReading | undefined {
@@ -369,16 +388,16 @@ export function nearestStretch(
 }
 
 /**
- * The ground the given tiles describe, over the given sea and under the given rain: open
+ * The ground the given tiles describe, over the given sea and in the given climate: open
  * water wherever there is no tile, the deepest sea where there is no sea floor to read, and
- * parched land where nothing says how wet it is.
+ * parched, temperate land where nothing says how wet or how warm it is.
  */
 export function groundSource(
 	tiles: Iterable<SurfaceTile>,
 	sea?: SeaField,
-	moisture?: MoistureField,
+	climate?: ClimateField,
 ): HeightSource {
-	return new TileSource(tiles, sea, moisture);
+	return new TileSource(tiles, sea, climate);
 }
 
 /**

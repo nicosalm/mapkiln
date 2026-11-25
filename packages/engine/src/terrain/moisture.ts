@@ -2,7 +2,7 @@
 // the ground by. It lies on the sea floor's coarse grid, one value to a node of the rain, and
 // is evened out so that wet land and dry meet without an edge.
 import type { WatercourseGenerator } from '@map/packs';
-import type { CoarseGrid, MoistureField } from '@map/scene';
+import type { CoarseGrid } from '@map/scene';
 import { Fingerprint, hashString, noise3 } from '@map/shared';
 import type { WorldFrame } from '../geometry';
 import { clamp01 } from '../math';
@@ -18,6 +18,12 @@ const HALF = 0.5;
 const PATCH_Z = 77.3;
 /** Inside each patch lie smaller ones, this share as far across and this share as strong. */
 const SMALLER_PATCHES = 0.5;
+
+/** How wet the land is over the whole map, on the grid of the rain's nodes. */
+export interface Moisture extends CoarseGrid {
+	/** Wetness at each cell center, row by row from the north-west: 0 is parched, 1 soaked. */
+	wetness: Float32Array;
+}
 
 /** Where patches of wetter and drier ground lie, kept while the grid stays where it is. */
 export class PatchCache {
@@ -96,7 +102,7 @@ export function moistureField(
 	generator: WatercourseGenerator,
 	metersPerMm: number,
 	patches?: Float32Array,
-): MoistureField {
+): Moisture {
 	const { cellM, originI, originJ, width, height } = grid;
 	const { parchedRain, soakingRain } = generator;
 	const wetness = new Float32Array(rain.length);

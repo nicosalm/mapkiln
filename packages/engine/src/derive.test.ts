@@ -110,13 +110,13 @@ describe('deriveMap with relief and cover', () => {
 	});
 
 	it('says how wet the land is wherever there is land, and nothing where there is none', () => {
-		expect(scene.moisture?.wetness.some((wet) => wet > 0)).toBe(true);
-		expect(scene.moisture).toMatchObject({
+		expect(scene.climate?.wetness.some((wet) => wet > 0)).toBe(true);
+		expect(scene.climate).toMatchObject({
 			cellM: scene.sea?.cellM,
 			width: scene.sea?.width,
 			height: scene.sea?.height,
 		});
-		expect(deriveMap(input({})).scene.moisture).toBeUndefined();
+		expect(deriveMap(input({})).scene.climate).toBeUndefined();
 	});
 
 	it('changes how wet the land is with the weather, and leaves the ground as it was', () => {
@@ -126,7 +126,7 @@ describe('deriveMap with relief and cover', () => {
 			{ ...input(world), settings: { 'weather.rainShadow': 2 } },
 			caches,
 		).scene;
-		expect(windy.moisture?.key).not.toBe(before.moisture?.key);
+		expect(windy.climate?.key).not.toBe(before.climate?.key);
 		expect(windy.sea).toBe(before.sea);
 	});
 
@@ -136,7 +136,7 @@ describe('deriveMap with relief and cover', () => {
 		const atlas = deriveMap({ ...input(world), style: atlasStyle }, caches).scene;
 		expect(atlas.items).toEqual(ink.items);
 		expect(atlas.items.every((item, index) => item === ink.items[index])).toBe(true);
-		expect(atlas.moisture).toBe(ink.moisture);
+		expect(atlas.climate).toBe(ink.climate);
 		expect(atlas.terrain).not.toEqual(ink.terrain);
 	});
 });

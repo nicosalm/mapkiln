@@ -138,6 +138,12 @@ export interface SurfaceTones {
 	highlight: number;
 	/** How wet the ground is: what tree cover and low ground are colored by. */
 	wetness: number;
+	/** How far the ground is a cold climate's (1) and not a mild one's (0). */
+	cold: number;
+	/** How far the ground is a hot climate's (1) and not a mild one's (0). */
+	hot: number;
+	/** How much snow lies. */
+	snow: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
 	tint: number;
@@ -158,6 +164,9 @@ const BARE: Omit<SurfaceTones, 'land' | 'depth' | 'coast' | 'grain'> = {
 	shadow: 0,
 	highlight: 0,
 	wetness: 0,
+	cold: 0,
+	hot: 0,
+	snow: 0,
 	wet: 0,
 	tint: 0,
 	canopy: 0,
@@ -419,11 +428,16 @@ export function surfaceTonesAt(
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
 	const tint = smooth(source.heightAt(x, y) / look.tint.fullM);
 	const wetness = source.wetnessAt(x, y);
+	const warmth = source.warmthAt(x, y, source.heightAt(x, y));
+	const { ground, snow } = look;
 	const shade = clamp01((light.z - lit) / light.z);
 	return {
 		shadow: shade + look.hardness * shade * (1 - shade),
 		highlight: clamp01((lit - light.z) / (1 - light.z)),
 		wetness,
+		cold: 1 - smooth((warmth - ground.coldAt) / (ground.coolAt - ground.coldAt)),
+		hot: smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt)),
+		snow: smooth((snow.below - warmth) / snow.band),
 		wet: wetness * (1 - tint),
 		tint,
 		canopy,
@@ -453,6 +467,20 @@ export function surfaceRaster(
 ): Uint8Array {
 	const pixels = new Uint8Array(width * height * CHANNELS);
 	const paper = palette.paper;
+	/** The ground's colors, dry and wet, in a cold, a mild and a hot climate. */
+	const dryGround = [palette[look.ground.cold.dry], paper, palette[look.ground.hot.dry]] as const;
+	const wetGround = [
+		palette[look.ground.cold.wet],
+		palette[look.wet.color],
+		palette[look.ground.hot.wet],
+	] as const;
+	/** A climate's ground between cold, mild and hot. */
+	const byWarmth = (
+		[cold, mild, hot]: readonly [Rgb, Rgb, Rgb],
+		channel: number,
+		at: { cold: number; hot: number },
+	) => mix(mix(mild[channel] ?? 0, cold[channel] ?? 0, at.cold), hot[channel] ?? 0, at.hot);
+	const wetTone: [number, number, number] = [0, 0, 0];
 	const shallow = palette[look.water.shallow];
 	const deep = palette[look.water.deep];
 	const coast = palette[look.coast.color];
@@ -465,9 +493,10 @@ export function surfaceRaster(
 	];
 	// Ground tones first, then the light and shadow that fall on all of them.
 	const tones = [
-		{ rgb: palette[look.wet.color], opacity: look.wet.opacity, key: 'wet' },
+		{ rgb: wetTone, opacity: look.wet.opacity, key: 'wet' },
 		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
 		{ rgb: flat, opacity: look.flat.opacity, key: 'flat' },
+		{ rgb: palette[look.snow.color], opacity: look.snow.opacity, key: 'snow' },
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
 		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
@@ -481,8 +510,16 @@ export function surfaceRaster(
 			const x = bounds.minX + (column + HALF) * pixelW;
 			const y = seenGroundY(source, x, pageY, look.liftPerM);
 			const at = surfaceTonesAt(source, look, x, y, pixelW);
-			let [r, g, b] = paper;
+			let r = 0;
+			let g = 0;
+			let b = 0;
 			if (at.land > 0) {
+				r = byWarmth(dryGround, 0, at);
+				g = byWarmth(dryGround, 1, at);
+				b = byWarmth(dryGround, 2, at);
+				for (let channel = 0; channel < wetTone.length; channel++) {
+					wetTone[channel] = byWarmth(wetGround, channel, at);
+				}
 				for (const { rgb, dry, wet } of byWetness) {
 					for (let channel = 0; channel < rgb.length; channel++) {
 						rgb[channel] = mix(dry[channel] ?? 0, wet[channel] ?? 0, at.wetness);

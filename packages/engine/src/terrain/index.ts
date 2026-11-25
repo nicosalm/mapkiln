@@ -1,3 +1,4 @@
+export { ClimateCache, climateField } from './climate';
 export { CoverCache, type CoverClass, coverTiles } from './cover';
 export { HeightCache, heightfield, heightReachM, maxHeightM } from './heightfield';
 export { carved, RiverCache } from './rivers';

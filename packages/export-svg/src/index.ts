@@ -46,7 +46,7 @@ function surfaceToSvg(scene: Scene, palette: ResolvedPalette, pixelsPerMm: numbe
 	const look = scene.terrain;
 	const [first] = scene.items;
 	if (!first) return '';
-	const source = groundSource(scene.items, scene.sea, scene.moisture);
+	const source = groundSource(scene.items, scene.sea, scene.climate);
 	const tileM = first.cellM * SURFACE_TILE_CELLS;
 	const colors = Object.fromEntries(
 		Object.entries(palette).map(([role, hex]) => [role, rgb(hex)]),
