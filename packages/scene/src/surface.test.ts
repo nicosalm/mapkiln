@@ -13,7 +13,7 @@ import {
 	type TileRivers,
 } from './ground';
 import type { ColorRole, TerrainLook } from './index';
-import { moundAt, moundKept, type Rgb, surfaceRaster, surfaceTonesAt } from './surface';
+import { ICE, moundAt, moundKept, type Rgb, surfaceRaster, surfaceTonesAt } from './surface';
 
 const CELL_M = 2_000;
 const TILE_M = CELL_M * SURFACE_TILE_CELLS;
@@ -33,6 +33,9 @@ const WARM_AT = 0.7;
 const HOT_AT = 0.9;
 const SNOW_BELOW = 0.2;
 const SNOW_BAND = 0.1;
+/** The slope, as it is lit, at which steep ground has shed all the snow it sheds. */
+const SNOW_STEEPEST = 2;
+const ICE_BELOW = 0.15;
 const TINT_FULL_M = 2_000;
 const look: TerrainLook = {
 	liftPerM: 12,
@@ -50,16 +53,32 @@ const look: TerrainLook = {
 		warmAt: WARM_AT,
 		hotAt: HOT_AT,
 	},
-	snow: { color: 'snow', opacity: 0, below: SNOW_BELOW, band: SNOW_BAND },
+	snow: {
+		color: 'snow',
+		opacity: 0,
+		below: SNOW_BELOW,
+		band: SNOW_BAND,
+		steepest: SNOW_STEEPEST,
+		shed: 0,
+	},
+	ice: { color: 'sea-ice', opacity: 0, below: ICE_BELOW },
 	tint: { color: 'relief-tint', opacity: 0.1, fullM: TINT_FULL_M },
 	canopy: {
 		color: 'cover-canopy',
 		dry: 'cover-canopy-dry',
+		cold: 'cover-canopy-cold',
+		hot: 'cover-canopy-hot',
 		opacity: 0.5,
 		grainM: GRAIN_M,
 		relief: 0.8,
 	},
-	flat: { color: 'relief-low', dry: 'relief-low-dry', opacity: 0.4 },
+	flat: {
+		color: 'relief-low',
+		dry: 'relief-low-dry',
+		cold: 'relief-low-cold',
+		hot: 'relief-low-hot',
+		opacity: 0.4,
+	},
 	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
 	water: {
 		shallow: 'water-shallow',
@@ -85,6 +104,11 @@ const CANOPY_WET: Rgb = [100, 110, 100];
 const CANOPY_DRY: Rgb = [160, 150, 90];
 const LOW_WET: Rgb = [150, 160, 170];
 const LOW_DRY: Rgb = [200, 180, 140];
+const CANOPY_COLD: Rgb = [60, 90, 100];
+const CANOPY_HOT: Rgb = [40, 140, 50];
+const LOW_COLD: Rgb = [170, 180, 200];
+const LOW_HOT: Rgb = [90, 170, 110];
+const ICE_COLOR: Rgb = [240, 245, 250];
 const palette = {
 	paper: PAPER,
 	'land-wet': WET,
@@ -101,8 +125,13 @@ const palette = {
 	'relief-tint': [128, 128, 128],
 	'cover-canopy': CANOPY_WET,
 	'cover-canopy-dry': CANOPY_DRY,
+	'cover-canopy-cold': CANOPY_COLD,
+	'cover-canopy-hot': CANOPY_HOT,
 	'relief-low': LOW_WET,
 	'relief-low-dry': LOW_DRY,
+	'relief-low-cold': LOW_COLD,
+	'relief-low-hot': LOW_HOT,
+	'sea-ice': ICE_COLOR,
 	'relief-edge': [20, 20, 20],
 } as unknown as Record<ColorRole, Rgb>;
 
@@ -853,5 +882,252 @@ describe('the ground by its climate', () => {
 		for (let k = 0; k < SIZE * SIZE; k++) red += (pixels[k * 4] ?? 0) / (SIZE * SIZE);
 		expect(red).toBeLessThan(SNOW[0] - 30);
 		expect(red).toBeGreaterThan(CANOPY_WET[0]);
+	});
+});
+
+describe('what the climate does to trees, low ground, snow and water', () => {
+	const SIZE = 8;
+	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+	const climate = (warmth: number, wetness: number): ClimateField => ({
+		cellM: TILE_M,
+		originI: -1,
+		originJ: -1,
+		width: 3,
+		height: 3,
+		wetness: new Float32Array(9).fill(wetness),
+		warmth: new Float32Array(9).fill(warmth),
+		coolingPerM: 0,
+		key: `climate ${warmth} ${wetness}`,
+	});
+	/** No tone on the ground itself, and cover at full strength: a pixel is its cover's color. */
+	const coverOnly: TerrainLook = {
+		...look,
+		wet: { ...look.wet, opacity: 0 },
+		flat: { ...look.flat, opacity: 1 },
+	};
+	const lowIn = (warmth: number, wetness: number) => {
+		const low = groundSource(
+			[tile(() => 0, FAR_INLAND, { flat: 1 })],
+			undefined,
+			climate(warmth, wetness),
+		);
+		return [...surfaceRaster(low, coverOnly, palette, bounds, SIZE, SIZE).subarray(0, 3)];
+	};
+
+	it('colors low ground a cold climate’s in the cold, wet or dry', () => {
+		expect(lowIn(COLD_AT, 0)).toEqual([...LOW_COLD]);
+		expect(lowIn(COLD_AT, 1)).toEqual([...LOW_COLD]);
+	});
+
+	it('colors soaked low ground a hot climate’s in the heat, and leaves dry low ground its dry color', () => {
+		expect(lowIn(HOT_AT, 1)).toEqual([...LOW_HOT]);
+		expect(lowIn(HOT_AT, 0)).toEqual([...LOW_DRY]);
+		const mild = (COOL_AT + WARM_AT) / 2;
+		expect(lowIn(mild, 1)).toEqual([...LOW_WET]);
+		expect(lowIn(mild, 0)).toEqual([...LOW_DRY]);
+	});
+
+	it('colors trees by the climate as it does low ground', () => {
+		const redOf = (warmth: number, wetness: number) => {
+			const forest = groundSource(
+				[tile(() => 0, FAR_INLAND, { canopy: 1 })],
+				undefined,
+				climate(warmth, wetness),
+			);
+			const pixels = surfaceRaster(forest, coverOnly, palette, bounds, SIZE, SIZE);
+			let red = 0;
+			for (let k = 0; k < SIZE * SIZE; k++) red += (pixels[k * 4] ?? 0) / (SIZE * SIZE);
+			return red;
+		};
+		const mild = (COOL_AT + WARM_AT) / 2;
+		// The cold canopy is the least red, the hot one less red than the mild, the dry the most.
+		expect(redOf(COLD_AT, 1)).toBeLessThan(redOf(mild, 1));
+		expect(redOf(COLD_AT, 0)).toBeCloseTo(redOf(COLD_AT, 1), 6);
+		expect(redOf(HOT_AT, 1)).toBeLessThan(redOf(mild, 1));
+		// Dry trees keep their dry color in the heat: redder than the soaked ones beside them.
+		expect(redOf(HOT_AT, 0)).toBeGreaterThan(redOf(HOT_AT, 1) + 20);
+	});
+
+	describe('snow on steep ground', () => {
+		const SHED = 0.6;
+		const shedding: TerrainLook = { ...look, snow: { ...look.snow, opacity: 1, shed: SHED } };
+		/** Snow on ground rising eastward at this slope as it is lit, in a climate cold enough for all of it. */
+		const snowOn = (litSlope: number, terrain = shedding) =>
+			surfaceTonesAt(
+				groundSource([tile((x) => (x * litSlope) / look.exaggeration)], undefined, climate(0, 0)),
+				terrain,
+				CENTER,
+				CENTER,
+				PIXEL_M,
+			).snow;
+
+		it('lies in full on level and gentle ground', () => {
+			expect(snowOn(0)).toBe(1);
+			expect(snowOn(SNOW_STEEPEST / 2)).toBeCloseTo(1, 6);
+		});
+
+		it('is shed by its share where the ground is as steep as snow holds, and beyond', () => {
+			expect(snowOn(SNOW_STEEPEST)).toBeCloseTo(1 - SHED, 6);
+			expect(snowOn(SNOW_STEEPEST * 3)).toBeCloseTo(1 - SHED, 6);
+			const partWay = snowOn(SNOW_STEEPEST * 0.75);
+			expect(partWay).toBeLessThan(1);
+			expect(partWay).toBeGreaterThan(1 - SHED);
+		});
+
+		it('is not shed at all by a look that sheds none', () => {
+			const holding: TerrainLook = { ...look, snow: { ...look.snow, opacity: 1, shed: 0 } };
+			expect(snowOn(SNOW_STEEPEST * 3, holding)).toBe(1);
+		});
+	});
+
+	describe('ice on water', () => {
+		const ICE_OPACITY = 0.8;
+		const FLOE_M = TILE_M / 8;
+		const icy: TerrainLook = {
+			...look,
+			ice: { ...look.ice, opacity: ICE_OPACITY },
+			water: { ...look.water, wanderM: FLOE_M },
+		};
+		/** Open water, colder to the north: warmth by the sea rises with every tile's width south. */
+		const PER_TILE = ICE.wander / 2;
+		const ROWS = 40;
+		const colderNorth: ClimateField = {
+			cellM: TILE_M,
+			originI: -1,
+			originJ: -1,
+			width: 3,
+			height: ROWS,
+			wetness: new Float32Array(ROWS * 3),
+			warmth: Float32Array.from({ length: ROWS * 3 }, (_, k) => (Math.floor(k / 3) - 1) * PER_TILE),
+			coolingPerM: 0,
+			key: 'colder north',
+		};
+		const sea = groundSource([], undefined, colderNorth);
+		/** Where warmth by the sea is the ice's limit: rows are centered half a tile in. */
+		const EDGE_Y = (ICE_BELOW / PER_TILE + 0.5) * TILE_M;
+		/** How far north or south of that the wander can still make ice or open water. */
+		const BELT_M = ((ICE.wander * ICE.reach) / PER_TILE) * TILE_M;
+		const at = (x: number, y: number, pixelM = PIXEL_M, terrain = icy) =>
+			surfaceTonesAt(sea, terrain, x, y, pixelM);
+		/** Tones along a line of latitude, a fraction of a floe apart. */
+		const along = (y: number) => Array.from({ length: 300 }, (_, k) => at(k * FLOE_M * 0.137, y));
+
+		it('lies over all the water well into the cold, thick here and thin there', () => {
+			const sheet = along(EDGE_Y - BELT_M * 1.5);
+			for (const { ice, coast, iceRim } of sheet) {
+				expect(ice).toBeGreaterThanOrEqual(1 - ICE.thin - 1e-9);
+				expect(ice).toBeLessThanOrEqual(1);
+				expect(coast).toBe(0);
+				expect(iceRim).toBe(0);
+			}
+			const amounts = sheet.map(({ ice }) => ice);
+			expect(Math.max(...amounts) - Math.min(...amounts)).toBeGreaterThan(ICE.thin / 3);
+		});
+
+		it('leaves the water open well clear of the cold', () => {
+			for (const { ice, coast, iceRim } of along(EDGE_Y + BELT_M * 1.5)) {
+				expect(ice).toBe(0);
+				expect(coast).toBe(0);
+				expect(iceRim).toBe(0);
+			}
+		});
+
+		it('breaks up at its margin: floes on open water and leads in the ice, along one latitude', () => {
+			const margin = along(EDGE_Y);
+			const frozen = margin.filter(({ ice }) => ice > 0.5).length;
+			const open = margin.filter(({ ice }) => ice === 0).length;
+			expect(frozen).toBeGreaterThan(margin.length / 5);
+			expect(open).toBeGreaterThan(margin.length / 5);
+		});
+
+		it('is mostly ice toward the cold side of its margin and mostly open toward the warm', () => {
+			const share = (y: number) => along(y).filter(({ ice }) => ice > 0.5).length / 300;
+			expect(share(EDGE_Y - BELT_M * 0.6)).toBeGreaterThan(share(EDGE_Y) + 0.1);
+			expect(share(EDGE_Y + BELT_M * 0.6)).toBeLessThan(share(EDGE_Y) - 0.1);
+		});
+
+		it('draws its edges as a coast’s: a dark line on the water beside it, a rim on the ice', () => {
+			const margin = along(EDGE_Y);
+			const lined = margin.filter(({ ice, coast }) => ice === 0 && coast > 0);
+			const rimmed = margin.filter(({ ice, iceRim }) => ice > 0.5 && iceRim !== 0);
+			expect(lined.length).toBeGreaterThan(0);
+			expect(rimmed.length).toBeGreaterThan(0);
+			for (const { coast } of lined) expect(coast).toBeLessThanOrEqual(ICE.line);
+			for (const { iceRim } of rimmed) expect(Math.abs(iceRim)).toBeLessThanOrEqual(ICE.rim);
+			// Edges that face the light are lit, those turned from it shaded: both occur.
+			expect(rimmed.some(({ iceRim }) => iceRim > 0)).toBe(true);
+			expect(rimmed.some(({ iceRim }) => iceRim < 0)).toBe(true);
+		});
+
+		it('keeps its edges crisp however large a pixel is: few points lie partly frozen', () => {
+			for (const pixelM of [PIXEL_M, PIXEL_M * 4]) {
+				const partly = Array.from({ length: 300 }, (_, k) =>
+					at(k * FLOE_M * 0.137, EDGE_Y, pixelM),
+				).filter(({ ice }) => ice > 0 && ice < 1 - ICE.thin).length;
+				expect(partly).toBeLessThan(300 * 0.2 * (pixelM / PIXEL_M));
+			}
+		});
+
+		it('lies on no water where nothing says how warm it is, or in a look without it', () => {
+			const unknown = surfaceTonesAt(groundSource([]), icy, CENTER, CENTER, PIXEL_M);
+			expect(unknown).toMatchObject({ ice: 0, iceRim: 0, coast: 0 });
+			expect(at(CENTER, EDGE_Y - BELT_M * 2, PIXEL_M, look).ice).toBe(0);
+		});
+
+		it('paints the water under it toward the ice’s color by how much lies there', () => {
+			const y = EDGE_Y - BELT_M * 1.5;
+			const SIZE = 4;
+			const frozen = { minX: 0, minY: y, maxX: FLOE_M, maxY: y + FLOE_M };
+			const pixelM = FLOE_M / SIZE;
+			const [r = 0] = surfaceRaster(sea, icy, palette, frozen, SIZE, SIZE);
+			const { ice } = at(pixelM / 2, y + pixelM / 2, pixelM);
+			expect(r).toBe(Math.round(DEEP[0] + (ICE_COLOR[0] - DEEP[0]) * ICE_OPACITY * ice));
+			const [open = 0] = surfaceRaster(sea, look, palette, frozen, SIZE, SIZE);
+			expect(open).toBe(DEEP[0]);
+		});
+	});
+
+	describe('trees in the cold', () => {
+		/** Forest on level ground under one climate, read on the flank of the mound there. */
+		const forestIn = (warmth: number) =>
+			groundSource([tile(() => 0, FAR_INLAND, { canopy: 1 })], undefined, climate(warmth, 1));
+		/** The shade and light at points near the tips of the mounds across a stretch of forest. */
+		const nearTips = (warmth: number) => {
+			const source = forestIn(warmth);
+			let lit = 0;
+			for (let k = 0; k < 400; k++) {
+				const tones = surfaceTonesAt(
+					source,
+					look,
+					CENTER + (k % 20) * GRAIN_M * 0.31,
+					CENTER + Math.floor(k / 20) * GRAIN_M * 0.29,
+					PIXEL_M,
+				);
+				lit += tones.shadow + tones.highlight;
+			}
+			return lit / 400;
+		};
+
+		it('are spires, not crowns: lit and shaded more sharply than the round trees of a mild climate', () => {
+			const mild = (COOL_AT + WARM_AT) / 2;
+			expect(nearTips(COLD_AT)).toBeGreaterThan(nearTips(mild) * 1.2);
+		});
+
+		it('turn from crowns to spires as it grows colder, never back', () => {
+			let last = 0;
+			for (let warmth = COOL_AT; warmth >= COLD_AT; warmth -= (COOL_AT - COLD_AT) / 5) {
+				const sharpness = nearTips(warmth);
+				// Give or take which trees the points fall on.
+				expect(sharpness).toBeGreaterThanOrEqual(last * 0.97);
+				last = sharpness;
+			}
+		});
+
+		it('stand as densely as any: a cold climate takes no tree away', () => {
+			const mild = (COOL_AT + WARM_AT) / 2;
+			const canopyOf = (warmth: number) =>
+				surfaceTonesAt(forestIn(warmth), look, CENTER, CENTER, PIXEL_M).canopy;
+			expect(canopyOf(COLD_AT)).toBe(canopyOf(mild));
+		});
 	});
 });

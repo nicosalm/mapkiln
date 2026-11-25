@@ -23,8 +23,13 @@ export type ColorRole =
 	| 'relief-edge'
 	| 'cover-canopy'
 	| 'cover-canopy-dry'
+	| 'cover-canopy-cold'
+	| 'cover-canopy-hot'
 	| 'relief-low'
-	| 'relief-low-dry';
+	| 'relief-low-dry'
+	| 'relief-low-cold'
+	| 'relief-low-hot'
+	| 'sea-ice';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -94,22 +99,38 @@ export interface TerrainLook {
 	/**
 	 * Snow: lies in full where warmth is `band` or more below `below`, and thins out up to
 	 * `below`. Warmth falls with height, so it caps high ground first and lies down to the sea
-	 * only in the cold. It lies over the ground and under the trees.
+	 * only in the cold. It lies over the ground and under the trees. Steep ground sheds it: by
+	 * `shed` of it where the slope, as it is lit, reaches `steepest`, and by less from half that.
 	 */
-	snow: Tone & { below: number; band: number };
+	snow: Tone & { below: number; band: number; steepest: number; shed: number };
+	/**
+	 * Ice on water, the sea's and a lake's and a river's alike: where warmth by the water is
+	 * below `below`, give or take, so its margin is broken: floes stand off it and leads open
+	 * in it. Its edges are crisp at any magnification, and drawn as a coast is: a dark line on
+	 * the water and a rim lit or shaded by the scene's light.
+	 */
+	ice: Tone & { below: number };
 	/** High ground, deepening up to `fullM`. */
 	tint: Tone & { fullM: number };
 	/**
 	 * Tree cover: a grain of small mounds, each `grainM` apart, toned and lit like the ground
-	 * they stand on. `relief` is how strongly a mound catches the light. Its color is `color`
-	 * where the land is soaked and `dry` where it is parched: forest follows the rain.
+	 * they stand on. `relief` is how strongly a mound catches the light. Its color follows the
+	 * climate: `color` where the land is soaked and `dry` where it is parched, in a mild one;
+	 * `hot` in place of `color` in a hot one; and `cold` in a cold one, wet or dry.
 	 */
-	canopy: Tone & { dry: ColorRole; grainM: number; relief: number };
+	canopy: Tone & {
+		dry: ColorRole;
+		cold: ColorRole;
+		hot: ColorRole;
+		grainM: number;
+		relief: number;
+	};
 	/**
 	 * Low ground that relief lets down (lowland): a tone, `color` where the land is soaked and
-	 * `dry` where it is parched, so a fen and a dry basin do not read alike.
+	 * `dry` where it is parched, so a fen and a dry basin do not read alike; `hot` in place of
+	 * `color` in a hot climate, and `cold` in a cold one, wet or dry.
 	 */
-	flat: Tone & { dry: ColorRole };
+	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
 	/**
 	 * The dark edge under a silhouette, where ground stands against whatever lies behind it:
 	 * what makes a peak read as sharp. It runs `widthM` down the page from the silhouette.
@@ -187,4 +208,4 @@ export {
 	type TileRivers,
 } from './ground';
 export { layerSlope, layerWeights, NOISE, noiseLattice } from './noise';
-export { BANDS, EDGE, GRAIN, MOUTH, type Rgb, surfaceRaster } from './surface';
+export { BANDS, EDGE, GRAIN, ICE, MOUTH, type Rgb, surfaceRaster } from './surface';

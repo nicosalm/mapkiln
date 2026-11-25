@@ -47,6 +47,11 @@ const TEXTURE_DIFFERS_BY = 20;
  */
 const BAND_EDGE_SHARE = 0.03;
 const BANDS = 4;
+/**
+ * Ice breaks into floes at its margin, each with an edge one pixel of blend wide that the
+ * shader may place a fraction of a pixel off: this share of the water's pixels may differ.
+ */
+const ICE_EDGE_SHARE = 0.12;
 /** Water this many cells out from the shore lies beyond the dark line along it. */
 const OPEN_WATER_CELLS = 3;
 /** In bands, at least this share of open water is on a band's own tone: the rest is the steps between. */
@@ -113,8 +118,13 @@ const hex: Record<string, string> = {
 	'relief-tint': '#8f8b84',
 	'cover-canopy': '#7f837d',
 	'cover-canopy-dry': '#b0a060',
+	'cover-canopy-cold': '#3c5a64',
+	'cover-canopy-hot': '#288c32',
 	'relief-low': '#b9c1c6',
 	'relief-low-dry': '#d8c690',
+	'relief-low-cold': '#aab4c8',
+	'relief-low-hot': '#5aaa6e',
+	'sea-ice': '#f0f5fa',
 	'relief-edge': '#1b1c1e',
 };
 const palette = hex as Record<ColorRole, string>;
@@ -144,16 +154,25 @@ function look(liftPerM: number): TerrainLook {
 			warmAt: 0.7,
 			hotAt: 0.9,
 		},
-		snow: { color: 'snow', opacity: 0, below: 0.2, band: 0.1 },
+		snow: { color: 'snow', opacity: 0, below: 0.2, band: 0.1, steepest: 12, shed: 0 },
+		ice: { color: 'sea-ice', opacity: 0, below: 0.15 },
 		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
 		canopy: {
 			color: 'cover-canopy',
 			dry: 'cover-canopy-dry',
+			cold: 'cover-canopy-cold',
+			hot: 'cover-canopy-hot',
 			opacity: 0.4,
 			grainM: CELL_M * 2.1,
 			relief: 0.5,
 		},
-		flat: { color: 'relief-low', dry: 'relief-low-dry', opacity: 0.5 },
+		flat: {
+			color: 'relief-low',
+			dry: 'relief-low-dry',
+			cold: 'relief-low-cold',
+			hot: 'relief-low-hot',
+			opacity: 0.5,
+		},
 		edge: { color: 'relief-edge', opacity: 0.6, widthM: CELL_M * 0.6 },
 		water: {
 			shallow: 'water-shallow',
@@ -424,11 +443,12 @@ function shareOnBands(pixels: Uint8Array, only: (row: number, column: number) =>
 }
 
 /** The open sea alone, as the renderer's quad under the tiles draws it. */
-async function drawnSea(terrain: TerrainLook): Promise<Uint8Array> {
+async function drawnSea(terrain: TerrainLook, climate?: ClimateField): Promise<Uint8Array> {
 	const app = new Application();
 	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
 	const surface = new SurfaceRenderer();
 	surface.setLook(terrain, CELL_M, palette);
+	surface.setClimate(climate, CELL_M);
 	const quad = surface.setSea(sea, CELL_M);
 	if (!quad) throw new Error('a sea floor draws a quad');
 	surface.setCellPixels(PIXELS_PER_CELL);
@@ -569,7 +589,11 @@ describe('the surface shader', () => {
 
 	it('colors the ground by its climate and lays snow where the reference does', async () => {
 		const plain = look(0);
-		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
+		// Snow that the steeper of the rolling ground sheds most of.
+		const snowy: TerrainLook = {
+			...plain,
+			snow: { ...plain.snow, opacity: 0.9, steepest: 3, shed: 0.7 },
+		};
 		// The ground stands hundreds of meters high, and cools as it climbs: polar in the
 		// north-west of the tile, hot in the south-east, with every climate between.
 		const expected = reference(snowy, 'bare', climates);
@@ -591,6 +615,51 @@ describe('the surface shader', () => {
 		const actual = await drawn(snowy, 'covered', climates);
 		const expected = reference(snowy, 'covered', climates);
 		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('lays ice on cold water, floes and edges and all, where the reference does', async () => {
+		const open = look(0);
+		const icy: TerrainLook = { ...open, ice: { ...open.ice, opacity: 0.9, below: 0.45 } };
+		// Warmth runs from none to full across the tile: the ice's edge crosses the island's sea.
+		const expected = reference(icy, 'island', climates);
+		const offShore = (row: number, column: number) => !onIslandShore(row, column);
+		// The ice is really there: the same sea without it looks otherwise.
+		expect(
+			compare(expected, reference(open, 'island', climates), 0, offShore).worst,
+		).toBeGreaterThan(TEXTURE_DIFFERS_BY);
+		const actual = await drawn(icy, 'island', climates);
+		// Its edge is one pixel of blend, as a band's is.
+		expect(mismatchShare(actual, expected, TOLERANCE * 2, offShore)).toBeLessThanOrEqual(
+			ICE_EDGE_SHARE,
+		);
+	});
+
+	it('lays the same ice on the open sea under the tiles', async () => {
+		const open = look(0);
+		const icy: TerrainLook = { ...open, ice: { ...open.ice, opacity: 0.9, below: 0.45 } };
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+		const expected = surfaceRaster(
+			groundSource([], sea, climates),
+			icy,
+			colors,
+			bounds,
+			SIZE,
+			SIZE,
+		);
+		const unfrozen = surfaceRaster(
+			groundSource([], sea, climates),
+			open,
+			colors,
+			bounds,
+			SIZE,
+			SIZE,
+		);
+		expect(compare(expected, unfrozen, 0).worst).toBeGreaterThan(TEXTURE_DIFFERS_BY);
+		expect(
+			mismatchShare(await drawnSea(icy, climates), expected, TOLERANCE * 2),
+		).toBeLessThanOrEqual(ICE_EDGE_SHARE);
+		// A map warm enough everywhere reads no climate for its water, and shows none.
+		expect(compare(await drawnSea(icy, rain), unfrozen, 0).worst).toBeLessThanOrEqual(TOLERANCE);
 	});
 
 	it('lays the print’s grain where the reference does', async () => {

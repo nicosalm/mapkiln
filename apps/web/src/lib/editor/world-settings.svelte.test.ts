@@ -30,10 +30,17 @@ describe('world settings panel', () => {
 		for (const group of ['Mountains', 'Weather', 'Climate', 'Rivers', 'Light']) {
 			await expect.element(page.getByRole('heading', { name: group })).toBeVisible();
 		}
+		const switches = WORLD_SETTINGS.filter((setting) => setting.toggle);
 		for (const setting of WORLD_SETTINGS) {
-			await expect.element(slider(setting.label)).toBeInTheDocument();
+			const control = setting.toggle
+				? page.getByRole('switch', { name: setting.label, exact: true })
+				: slider(setting.label);
+			await expect.element(control).toBeInTheDocument();
 		}
-		expect(page.getByRole('slider').elements()).toHaveLength(WORLD_SETTINGS.length);
+		expect(page.getByRole('slider').elements()).toHaveLength(
+			WORLD_SETTINGS.length - switches.length,
+		);
+		expect(page.getByRole('switch').elements()).toHaveLength(switches.length);
 	});
 
 	it('changes a setting from the keyboard, then offers to put it back', async () => {
@@ -50,6 +57,22 @@ describe('world settings panel', () => {
 		expect(editor.settings).toEqual({});
 		await expect.element(reset).not.toBeInTheDocument();
 		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.9');
+	});
+
+	it('switches sea ice off and on, by click and from the keyboard, one undo step each', async () => {
+		const editor = shown();
+		const seaIce = page.getByRole('switch', { name: 'Sea ice', exact: true });
+		await expect.element(seaIce).toBeChecked();
+		await seaIce.click();
+		await expect.element(seaIce).not.toBeChecked();
+		expect(editor.settings['climate.seaIce']).toBe(0);
+		await expect.element(page.getByRole('button', { name: 'Reset Sea ice' })).toBeVisible();
+		seaIce.element().focus();
+		await userEvent.keyboard(' ');
+		await expect.element(seaIce).toBeChecked();
+		expect(editor.settings['climate.seaIce']).toBeUndefined();
+		editor.undo();
+		await expect.element(seaIce).not.toBeChecked();
 	});
 
 	it('follows a change made elsewhere, such as an undo', async () => {

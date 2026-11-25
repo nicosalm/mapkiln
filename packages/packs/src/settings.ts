@@ -36,12 +36,17 @@ export interface WorldSetting {
 	step: number;
 	/** What follows the number where it is shown, such as a unit. */
 	suffix?: string;
+	/**
+	 * A setting that is only on (its `max`) or off (its `min`): shown as a switch, not a slider.
+	 * It is stored as the number, like any other.
+	 */
+	toggle?: true;
 	read(config: WorldConfig): number;
 	write(config: WorldConfig, value: number): WorldConfig;
 }
 
 type Described = Pick<WorldSetting, 'id' | 'group' | 'label' | 'hint' | 'min' | 'max' | 'step'> &
-	Partial<Pick<WorldSetting, 'suffix'>>;
+	Partial<Pick<WorldSetting, 'suffix' | 'toggle'>>;
 
 /** Keys of a record whose values are numbers. */
 type NumberKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
@@ -207,6 +212,16 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		max: POLE_DEG,
 		step: 1,
 		suffix: '°',
+	}),
+	ofClimate('seaIce', {
+		id: 'climate.seaIce',
+		group: 'climate',
+		label: 'Sea ice',
+		hint: 'Whether cold seas, lakes and rivers freeze over. Off leaves all water open, however far north or south.',
+		min: 0,
+		max: 1,
+		step: 1,
+		toggle: true,
 	}),
 	ofWatercourses('sourceFlow', {
 		id: 'rivers.threshold',

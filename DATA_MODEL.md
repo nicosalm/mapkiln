@@ -481,6 +481,7 @@ TerrainGenerator {            // how intent becomes ground and sea floor (PLAN D
 ClimateGenerator {            // where on its planet the map lies, and how warm that makes it (PLAN D66)
   latitudeDeg; spanDeg;       // the latitude of the map's middle (a world setting), and the degrees from its north edge to its south (the pack's)
   coolingPerKm;               // warmth lost per kilometer of height: what puts snow on peaks
+  seaIce;                     // 1 or 0: whether cold water freezes over (a world setting, shown as a switch)
   variation; variationMm;     // swells in warmth, so no line of equal warmth is ruled
 }
 
@@ -513,7 +514,8 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     shadow; highlight;        // slopes turned from and to the light
     wet;                      // biome tone: a tone that deepens with how wet the land is, thinning with height (PLAN D62)
     ground;                   // the ground in a cold and a hot climate, dry and wet, and the warmths at which it is cold, mild and hot (PLAN D66)
-    snow;                     // a tone, the warmth below which it lies, and the band over which it thins
+    snow;                     // a tone, the warmth below which it lies, the band over which it thins, and how steep ground sheds it
+    ice;                      // ice on cold water: a tone, and the warmth below which it lies
     tint;                     // a tone that deepens with height
     edge;                     // the dark edge under a silhouette, and how far it runs
     canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light
@@ -550,7 +552,7 @@ WorldSetting {                // one entry in the packs' registry (`WORLD_SETTIN
 - One command, `setWorldSetting(id, value | null)`. `null` goes back to the packs' value, and so does setting a value equal to it. One undo step each.
 - **Reads are tolerant.** An id this app does not know is kept and ignored, so a world tuned by a newer app still opens. A value outside its range is clamped where it is applied, not rejected. A value that is not a finite number is quarantined.
 - It is a root map, which every client has without creating it, so two clients can never each make their own.
-- Settings so far (18; `climate.latitude` joined with PLAN D66): `relief.peakHeight`, `.peakSize`, `.sharpness`, `.ruggedness`, `.folds`, `.foothills`, `.hillHeight`, `.tilt`; `weather.windFrom`, `.rain`, `.rainShadow`, `.evaporation`; `rivers.threshold`, `.width`, `.meander`, `.valleyDepth`; `light.from`.
+- Settings so far (19; `climate.latitude` and `climate.seaIce`, a switch, joined with PLAN D66; a setting may be a `toggle`: on or off, stored as its number): `relief.peakHeight`, `.peakSize`, `.sharpness`, `.ruggedness`, `.folds`, `.foothills`, `.hillHeight`, `.tilt`; `weather.windFrom`, `.rain`, `.rainShadow`, `.evaporation`; `rivers.threshold`, `.width`, `.meander`, `.valleyDepth`; `light.from`.
 
 ---
 

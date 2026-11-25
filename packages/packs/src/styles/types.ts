@@ -60,21 +60,36 @@ export interface TerrainStyle {
 	/**
 	 * Snow: lies in full where warmth is `band` or more below `below`, thinning out up to it.
 	 * High ground is colder, so snow caps peaks first and reaches the sea only in the cold.
+	 * Steep ground sheds it: by `shed` of it where the tilt draws the slope as steep as
+	 * `steepest`, and by less from half that, so rock shows on the steepest faces.
 	 */
-	snow: Tone & { below: number; band: number };
+	snow: Tone & { below: number; band: number; steepest: number; shed: number };
+	/**
+	 * Ice on water, the sea's, a lake's and a river's alike: wherever warmth by the water is
+	 * below `below`, with a crisp edge.
+	 */
+	ice: Tone & { below: number };
 	/** A wash that deepens with height, full at `fullM`: high ground reads as one mass. */
 	tint: Tone & { fullM: number };
 	/**
 	 * Tree cover in the surface: mounds `grainMm` apart, toned and lit (`relief` is how strongly
-	 * a mound catches the light). Its color runs from `dry` on parched land to `color` on
-	 * soaked: forest follows the rain.
+	 * a mound catches the light). Its color follows the climate: from `dry` on parched land to
+	 * `color` on soaked in a mild one, to `hot` on soaked land in a hot one, and `cold` in a
+	 * cold one, wet or dry.
 	 */
-	canopy: Tone & { dry: ColorRole; grainMm: number; relief: number };
+	canopy: Tone & {
+		dry: ColorRole;
+		cold: ColorRole;
+		hot: ColorRole;
+		grainMm: number;
+		relief: number;
+	};
 	/**
 	 * Low ground (lowland) in the surface: a tone that runs from `dry` on parched land to
-	 * `color` on soaked, so a fen and a dry basin are told apart.
+	 * `color` on soaked, so a fen and a dry basin are told apart; to `hot` on soaked land in a
+	 * hot climate, and `cold` in a cold one, wet or dry.
 	 */
-	flat: Tone & { dry: ColorRole };
+	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
 	/** Cover fades in over this distance from the edge of what was painted. */
 	coverEdgeMm: number;
 	/**

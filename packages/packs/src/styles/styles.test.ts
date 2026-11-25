@@ -67,6 +67,11 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			terrain.ground.hot.dry,
 			terrain.ground.hot.wet,
 			terrain.snow.color,
+			terrain.ice.color,
+			terrain.canopy.cold,
+			terrain.canopy.hot,
+			terrain.flat.cold,
+			terrain.flat.hot,
 			...tones.map((tone) => tone.color),
 		];
 
@@ -183,6 +188,46 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			expect(terrain.snow.opacity).toBeGreaterThan(0);
 		});
 
+		it('lets steep ground shed some of its snow, never more than all of it', () => {
+			expect(terrain.snow.steepest).toBeGreaterThan(0);
+			expect(terrain.snow.shed).toBeGreaterThanOrEqual(0);
+			expect(terrain.snow.shed).toBeLessThanOrEqual(1);
+		});
+
+		it('freezes water only where it is colder than snow needs: the sea is the last to freeze', () => {
+			expect(terrain.ice.below).toBeGreaterThan(0);
+			expect(terrain.ice.below).toBeLessThanOrEqual(terrain.snow.below);
+			expect(terrain.ice.opacity).toBeGreaterThan(0);
+		});
+
+		it.each(SCHEMES)(
+			'tells ice from open water and makes it the lighter in the %s scheme',
+			(scheme) => {
+				const ice = (water: Rgb) =>
+					mix(water, rgb(palette[scheme][terrain.ice.color]), terrain.ice.opacity);
+				for (const role of [terrain.water.shallow, terrain.water.deep]) {
+					const water = rgb(palette[scheme][role]);
+					expect(apart(ice(water), water)).toBeGreaterThanOrEqual(TELLS_APART);
+					expect(lightness(ice(water))).toBeGreaterThan(lightness(water));
+				}
+			},
+		);
+
+		it.each(SCHEMES)(
+			'keeps forest darker than its ground in every climate in the %s scheme',
+			(scheme) => {
+				const { cold, hot } = terrain.ground;
+				const forest = (role: ColorRole, land: Rgb) =>
+					mix(land, rgb(palette[scheme][role]), terrain.canopy.opacity);
+				const wetOver = (dry: ColorRole, wet: ColorRole) =>
+					mix(rgb(palette[scheme][dry]), rgb(palette[scheme][wet]), terrain.wet.opacity);
+				const coldLand = wetOver(cold.dry, cold.wet);
+				const hotLand = wetOver(hot.dry, hot.wet);
+				expect(lightness(forest(terrain.canopy.cold, coldLand))).toBeLessThan(lightness(coldLand));
+				expect(lightness(forest(terrain.canopy.hot, hotLand))).toBeLessThan(lightness(hotLand));
+			},
+		);
+
 		it.each(SCHEMES)('makes snow the lightest ground there is in the %s scheme', (scheme) => {
 			const snow = rgb(palette[scheme][terrain.snow.color]);
 			const grounds = [
@@ -247,6 +292,22 @@ describe('the styles together', () => {
 		expect(COLOR_STYLE.cover).toEqual(DEFAULT_STYLE.cover);
 	});
 
+	it('color forest and low ground by warmth in color; without, each keeps its tone in every climate', () => {
+		for (const part of ['canopy', 'flat'] as const) {
+			for (const scheme of SCHEMES) {
+				const told = ({ palette, terrain }: StylePack) => {
+					const mild = rgb(palette[scheme][terrain[part].color]);
+					return Math.min(
+						apart(rgb(palette[scheme][terrain[part].cold]), mild),
+						apart(rgb(palette[scheme][terrain[part].hot]), mild),
+					);
+				};
+				expect(told(COLOR_STYLE)).toBeGreaterThan(0);
+				expect(told(DEFAULT_STYLE)).toBe(0);
+			}
+		}
+	});
+
 	it('color forest and low ground by the rain far more strongly in color than without', () => {
 		for (const part of ['canopy', 'flat'] as const) {
 			const told = ({ palette, terrain }: StylePack) =>
@@ -279,7 +340,10 @@ describe('the styles together', () => {
 		expect(COLOR_STYLE.terrain.snow).toMatchObject({
 			below: DEFAULT_STYLE.terrain.snow.below,
 			band: DEFAULT_STYLE.terrain.snow.band,
+			steepest: DEFAULT_STYLE.terrain.snow.steepest,
+			shed: DEFAULT_STYLE.terrain.snow.shed,
 		});
+		expect(COLOR_STYLE.terrain.ice.below).toBe(DEFAULT_STYLE.terrain.ice.below);
 	});
 
 	it('tone wet land far more strongly in color than without', () => {

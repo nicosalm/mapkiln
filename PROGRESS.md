@@ -279,11 +279,14 @@ Snow, tundra and real deserts (PLAN D66). A map is a window onto a planet:
 - **Snow** lies where it is cold enough: on high peaks in mild country, down to the sea toward the poles, over the ground and under the trees.
 - **A ground for every climate** in Atlas: tundra and moor in the cold, desert sand and a saturated green in the heat, the ground there was between. Ink keeps one paper and shows only the snow.
 - **Rain by latitude and by the way to the sea.** Wet at the equator and around 60 degrees, dry around 30 and toward the poles; and rain that falls on land is partly lost, so country far downwind of the sea is drier. Deserts now form where they belong, and rivers follow the rain, so they change with the latitude. A default map is wetter to the north and drier to the south and east than it was.
+- **Forest and low ground follow warmth as well as rain**, and in the cold a tree is a spire: a sharp cone in a dark blue-green, where a mild climate's tree is a round crown. Climate never thins what was painted: a tree line was built and dropped the same day (the owner's call: a brush must paint what it shows).
+- **Sea ice** on cold water, the sea's, a lake's and a river's: a sheet with a broken margin of floes and open leads, thick here and thin there, edged as a coast is with a faint rim and a dark line. A switch in the Climate group turns it off; the settings panel gained switches for it.
+- **Snow sheds from steep rock**, and the climate is known over the whole world, not only near land, so the ice's margin runs true far out to sea.
 - **Cost:** nothing measurable. Warmth is worked out once and kept; a frame reads 7.3, 8.5 and 5.8 ms at 100%, 200% and 400%, as before.
 
-**Tests:** 503 unit, property and component tests (warmth and rain by latitude, the climate field kept and fresh, drying inland, the ground by its climate and snow in the reference, both styles' climates in both schemes), 24 GPU tests (the shader against the reference under every climate at once, with snow under trees and over low ground), goldens identical in three browsers (rain, wetness and warmth in them changed, deliberately), 11 end-to-end tests.
+**Tests:** 539 unit, property and component tests (warmth and rain by latitude, ice and its margin, spires, the switch, the climate field kept and fresh, drying inland, the ground by its climate and snow in the reference, both styles' climates in both schemes), 26 GPU tests (the shader against the reference under every climate at once, with snow under trees and over low ground, and ice on tiles and on the open sea), goldens identical in three browsers (rain, wetness and warmth in them changed, deliberately), 11 end-to-end tests.
 
-**Deferred** (DEFERRED, each with its hook): a tree line, sea ice, forest and low ground by warmth, dunes and other landforms a climate brings, a climate brush, seasons.
+**Deferred** (DEFERRED, each with its hook): dunes and glaciers, trees drawn by their kind, a climate brush, seasons.
 
 ## Key cues (2026-11-24)
 

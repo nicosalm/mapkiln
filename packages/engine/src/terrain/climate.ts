@@ -14,15 +14,31 @@ const DEGREES_PER_TURN = 360;
 const FULL_TURN = Math.PI * 2;
 const METERS_PER_KM = 1000;
 const WARMTH_Z = 58.6;
+/** Inside each swell of warmth lie smaller ones, this share as far across and this share as strong. */
+const SMALLER_SWELLS = 0.4;
 
-export interface ClimateInput {
-	/** How wet the land is: the climate lies on its grid. */
-	moisture: Moisture;
+/** What warmth by the sea is made of: where the map lies, and the swells in it. */
+export interface WarmthInput {
 	generator: ClimateGenerator;
 	/** The world's bounds: latitude runs from its north edge to its south. */
 	extent: Bounds;
 	frame: WorldFrame;
 	metersPerMm: number;
+}
+
+export interface ClimateInput extends WarmthInput {
+	/** How wet the land is: the climate lies on its grid. */
+	moisture: Moisture;
+}
+
+/** How warm it is by the sea, anywhere on the map. */
+export interface Warmth {
+	/** Warmth at sea level at a world point: 0 as at a pole, 1 as at the equator. */
+	at(x: number, y: number): number;
+	/** Warmth lost for every meter the ground stands above the sea. */
+	coolingPerM: number;
+	/** Names everything the warmth is made of: equal keys mean the same warmth everywhere. */
+	key: string;
 }
 
 /** The climate as last put together, and the warmth it was put together with. */
@@ -59,46 +75,86 @@ export function latitudeAt(y: number, generator: ClimateGenerator, extent: Bound
 	return generator.latitudeDeg - ((y - middle) / height) * generator.spanDeg;
 }
 
+/**
+ * How warm it is by the sea at any point of the map: its latitude's warmth, with slow swells
+ * so that no line of equal warmth is ruled. It belongs to the place and the climate's
+ * settings alone, not to the ground or to any grid.
+ */
+export function warmthOf({ generator, extent, frame, metersPerMm }: WarmthInput): Warmth {
+	const sizeM = generator.variationMm * metersPerMm;
+	const seed = hashString('climate/warmth', frame.seed);
+	return {
+		at: (x, y) => {
+			// Swells within swells, so a line of equal warmth runs like a coast and not in lobes.
+			const swell =
+				generator.variation > 0
+					? (noise3(x / sizeM, y / sizeM, WARMTH_Z, seed) +
+							SMALLER_SWELLS *
+								noise3(
+									x / (sizeM * SMALLER_SWELLS),
+									y / (sizeM * SMALLER_SWELLS),
+									WARMTH_Z,
+									seed + 1,
+								)) /
+						(1 + SMALLER_SWELLS)
+					: 0;
+			return clamp01(
+				warmthAtLatitude(latitudeAt(y, generator, extent)) + generator.variation * swell,
+			);
+		},
+		coolingPerM: generator.coolingPerKm / METERS_PER_KM,
+		key: new Fingerprint()
+			.addString(JSON.stringify({ generator, extent, seed: frame.seed, metersPerMm }))
+			.digest(),
+	};
+}
+
 /** Warmth at sea level at every cell of the grid, row by row. */
 function seaLevelWarmth(
 	grid: CoarseGrid,
-	{ generator, extent, frame, metersPerMm }: ClimateInput,
+	warmth: Warmth,
 	cache: ClimateCache,
 ): { at: Float32Array; key: string } {
 	const { cellM, originI, originJ, width, height } = grid;
-	const of = JSON.stringify({
-		generator,
-		extent,
-		seed: frame.seed,
-		metersPerMm,
-		grid: [cellM, originI, originJ, width, height],
-	});
+	const of = `${warmth.key}:${cellM}:${originI},${originJ},${width},${height}`;
 	if (cache.warmth?.of === of) return cache.warmth;
 	const at = new Float32Array(width * height);
-	const sizeM = generator.variationMm * metersPerMm;
-	const seed = hashString('climate/warmth', frame.seed);
 	for (let j = 0; j < height; j++) {
 		const y = (originJ + j + HALF) * cellM;
-		const ofLatitude = warmthAtLatitude(latitudeAt(y, generator, extent));
-		for (let i = 0; i < width; i++) {
-			const x = (originI + i + HALF) * cellM;
-			const swell = generator.variation > 0 ? noise3(x / sizeM, y / sizeM, WARMTH_Z, seed) : 0;
-			at[j * width + i] = clamp01(ofLatitude + generator.variation * swell);
-		}
+		for (let i = 0; i < width; i++) at[j * width + i] = warmth.at((originI + i + HALF) * cellM, y);
 	}
-	const warmth = { of, at, key: new Fingerprint().addString(of).digest() };
-	cache.warmth = warmth;
-	return warmth;
+	const kept = { of, at, key: new Fingerprint().addString(of).digest() };
+	cache.warmth = kept;
+	return kept;
 }
 
 /**
- * The climate over the whole map. The very same field comes back while the land's wetness and
- * the climate's settings stand, so nothing downstream takes it for a change.
+ * The grid the climate lies on: the moisture's, widened to the whole world. The moisture is
+ * only known as far from land as the sea floor is, but warmth matters wherever there is
+ * water: ice lies on the open sea too.
  */
-export function climateField(input: ClimateInput, cache: ClimateCache): ClimateField {
-	const { moisture, generator } = input;
-	const warmth = seaLevelWarmth(moisture, input, cache);
-	const coolingPerM = generator.coolingPerKm / METERS_PER_KM;
+function climateGrid(moisture: Moisture, extent: Bounds): CoarseGrid {
+	const { cellM } = moisture;
+	const originI = Math.min(moisture.originI, Math.floor(extent.minX / cellM));
+	const originJ = Math.min(moisture.originJ, Math.floor(extent.minY / cellM));
+	const endI = Math.max(moisture.originI + moisture.width, Math.ceil(extent.maxX / cellM));
+	const endJ = Math.max(moisture.originJ + moisture.height, Math.ceil(extent.maxY / cellM));
+	return { cellM, originI, originJ, width: endI - originI, height: endJ - originJ, key: '' };
+}
+
+/**
+ * The climate over the whole world. The very same field comes back while the land's wetness
+ * and the climate's settings stand, so nothing downstream takes it for a change.
+ */
+export function climateField(
+	moisture: Moisture,
+	warmthBySea: Warmth,
+	extent: Bounds,
+	cache: ClimateCache,
+): ClimateField {
+	const grid = climateGrid(moisture, extent);
+	const warmth = seaLevelWarmth(grid, warmthBySea, cache);
+	const { coolingPerM } = warmthBySea;
 	const { last } = cache;
 	if (
 		last?.moisture === moisture &&
@@ -107,7 +163,15 @@ export function climateField(input: ClimateInput, cache: ClimateCache): ClimateF
 	) {
 		return last.climate;
 	}
-	const { cellM, originI, originJ, width, height, wetness } = moisture;
+	const { cellM, originI, originJ, width, height } = grid;
+	// Beyond the moisture's own grid lies open water, where nothing reads how wet the land is.
+	const wetness = new Float32Array(width * height);
+	const across = moisture.originI - originI;
+	const down = moisture.originJ - originJ;
+	for (let j = 0; j < moisture.height; j++) {
+		const row = j * moisture.width;
+		wetness.set(moisture.wetness.subarray(row, row + moisture.width), (j + down) * width + across);
+	}
 	const key = new Fingerprint()
 		.addString(moisture.key)
 		.addString(warmth.key)

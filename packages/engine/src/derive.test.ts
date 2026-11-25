@@ -109,13 +109,23 @@ describe('deriveMap with relief and cover', () => {
 		expect(items.some((item) => item.canopy)).toBe(false);
 	});
 
-	it('says how wet the land is wherever there is land, and nothing where there is none', () => {
-		expect(scene.climate?.wetness.some((wet) => wet > 0)).toBe(true);
-		expect(scene.climate).toMatchObject({
-			cellM: scene.sea?.cellM,
-			width: scene.sea?.width,
-			height: scene.sea?.height,
-		});
+	it('says how wet and how warm it is over the whole world, and nothing where there is no land', () => {
+		const climate = scene.climate;
+		if (!climate || !scene.sea) throw new Error('land has a climate and a sea');
+		expect(climate.wetness.some((wet) => wet > 0)).toBe(true);
+		expect(climate.warmth.every((warmth) => warmth >= 0 && warmth <= 1)).toBe(true);
+		expect(climate.cellM).toBe(scene.sea.cellM);
+		// It covers the world, and the sea floor's grid where that reaches past it.
+		const west = Math.min(scene.sea.originI * scene.sea.cellM, FIXTURE_EXTENT.minX);
+		const north = Math.min(scene.sea.originJ * scene.sea.cellM, FIXTURE_EXTENT.minY);
+		expect(climate.originI * climate.cellM).toBeLessThanOrEqual(west);
+		expect(climate.originJ * climate.cellM).toBeLessThanOrEqual(north);
+		expect((climate.originI + climate.width) * climate.cellM).toBeGreaterThanOrEqual(
+			FIXTURE_EXTENT.maxX,
+		);
+		expect((climate.originJ + climate.height) * climate.cellM).toBeGreaterThanOrEqual(
+			FIXTURE_EXTENT.maxY,
+		);
 		expect(deriveMap(input({})).scene.climate).toBeUndefined();
 	});
 

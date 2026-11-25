@@ -44,6 +44,7 @@ export const NOISE = {
 	/** Where each use reads the lattice, in points from its origin: none lines up with another. */
 	grainAt: 0,
 	waterAt: 173.1,
+	iceAt: 61.9,
 } as const;
 
 const BYTE_MAX = 255;

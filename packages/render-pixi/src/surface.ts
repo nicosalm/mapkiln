@@ -10,6 +10,7 @@ import {
 	type ColorRole,
 	EDGE,
 	GRAIN,
+	ICE,
 	layerSlope,
 	layerWeights,
 	MOUTH,
@@ -152,6 +153,18 @@ uniform vec2 uWanderLayers;
 uniform float uWanderRate;
 uniform float uGrainCells;
 uniform vec3 uGrainLayers;
+uniform sampler2D uClimate;
+uniform vec4 uClimateFrame;
+uniform float uColdest;
+uniform vec4 uIce;
+uniform float uIceBelow;
+uniform vec2 uPatchLayers;
+uniform vec3 uLight;
+uniform vec4 uShadow;
+uniform vec4 uHighlight;
+uniform vec4 uCoast;
+uniform float uCoastWidthCells;
+uniform float uCoastLitShare;
 
 float smooth01(float value) {
 	float t = clamp(value, 0.0, 1.0);
@@ -196,6 +209,72 @@ float depthTone(vec2 cell, float pixelCells) {
 	return clamp((level + rise) / uBands, 0.0, 1.0);
 }
 
+// Warmth by the sea at a point given in the ground's cells.
+float warmthBySea(vec2 cell) {
+	vec2 at = cell / uClimateFrame.zw - uClimateFrame.xy;
+	return textureLod(uClimate, at / vec2(textureSize(uClimate, 0)), 0.0).g;
+}
+
+// The dark line a bank lays on its water, this many cells out from it. shaded is 1 where the
+// land (or the ice) stands between the water and the light, -1 where the bank faces it.
+float bankLine(float offshore, float shaded) {
+	float share = uCoastLitShare + (1.0 - uCoastLitShare) * smooth01(0.5 + 0.5 * shaded);
+	return share * (1.0 - smooth01(offshore / (uCoastWidthCells * share)));
+}
+
+// How far the wander of the ice's margin moves it at a point, in warmth.
+float iceWander(vec2 cell) {
+	vec2 icePoint = cell / uWanderCells + ${float(NOISE.iceAt)};
+	return ${float(ICE.wander)} * (${layersRead('icePoint', 'uPatchLayers', NOISE.patchLayers)});
+}
+
+// Above zero where ice lies: how much colder it is than ice needs, with the wander counted in.
+float iceField(vec2 cell) {
+	return uIceBelow - warmthBySea(cell) + iceWander(cell);
+}
+
+// The ice at a point of water. x: how much lies there; y: the dark line its edge lays on the
+// water beside it; z: the rim along its edge, above zero in shade and below zero lit. The
+// climate is read only on a map cold enough somewhere to have any ice, which is the same for
+// every pixel of a frame.
+vec3 frozen(vec2 cell, float pixelCells) {
+	float belt = ${float(ICE.wander * ICE.reach)};
+	if (uIce.a <= 0.0 || uColdest > uIceBelow + belt) return vec3(0.0);
+	float colder = uIceBelow - warmthBySea(cell);
+	if (colder < -belt) return vec3(0.0);
+	float wander = iceWander(cell);
+	float thickness = 1.0 - ${float(ICE.thin)} * clamp(0.5 - 0.5 * wander / ${float(ICE.wander)}, 0.0, 1.0);
+	if (colder > belt) return vec3(thickness, 0.0, 0.0);
+	// In the belt, ice lies where it is cold enough with the wander counted in. Its edge is one
+	// pixel wide, and the way the ice lies from here is the way that grows fastest.
+	float here = colder + wander;
+	vec2 toIce = vec2(
+		iceField(cell + vec2(pixelCells, 0.0)) - here,
+		iceField(cell + vec2(0.0, pixelCells)) - here
+	);
+	float across = abs(toIce.x) + abs(toIce.y);
+	if (across <= 0.0) return here > 0.0 ? vec3(thickness, 0.0, 0.0) : vec3(0.0);
+	float cover = clamp(here / across + 0.5, 0.0, 1.0);
+	float inside = here / across * pixelCells;
+	float span = length(toIce) * length(uLight.xy);
+	float shaded = span > 0.0 ? dot(toIce, uLight.xy) / span : 0.0;
+	return vec3(
+		cover * thickness,
+		inside < 0.0 ? ${float(ICE.line)} * bankLine(-inside, shaded) : 0.0,
+		inside > 0.0
+			? (1.0 - smooth01(inside / (${float(ICE.rimOfLine)} * uCoastWidthCells))) * ${float(ICE.rim)} * shaded
+			: 0.0
+	);
+}
+
+// Water under its ice, with the dark line of a bank or of the ice's edge over both. The ice's
+// rim takes the light's tones.
+vec3 withIce(vec3 water, vec3 ice, float line) {
+	vec3 sheet = mix(uIce.rgb, ice.z > 0.0 ? uShadow.rgb : uHighlight.rgb, abs(ice.z));
+	vec3 color = mix(water, sheet, uIce.a * ice.x);
+	return mix(color, uCoast.rgb, uCoast.a * max(line, ice.y));
+}
+
 // The print's grain at a point: what every tone there is multiplied by.
 float speckAt(vec2 cell) {
 	vec2 grainPoint = cell / uGrainCells + ${float(NOISE.grainAt)};
@@ -209,7 +288,6 @@ precision highp float;
 in vec2 vSample;
 uniform sampler2D uGround;
 uniform vec2 uTileCell;
-uniform vec3 uLight;
 uniform float uSlope;
 uniform float uTintFullM;
 uniform float uMoundCells;
@@ -220,18 +298,16 @@ uniform vec4 uTint;
 uniform vec4 uFlat;
 uniform vec4 uCanopy;
 uniform vec3 uCanopyDry;
+uniform vec3 uCanopyCold;
+uniform vec3 uCanopyHot;
 uniform vec3 uFlatDry;
-uniform vec4 uShadow;
-uniform vec4 uHighlight;
+uniform vec3 uFlatCold;
+uniform vec3 uFlatHot;
+uniform vec2 uSnowShed;
 uniform vec4 uEdge;
-uniform vec4 uCoast;
 uniform float uHardness;
 uniform float uLiftCells;
 uniform float uEdgeWidthCells;
-uniform float uCoastWidthCells;
-uniform float uCoastLitShare;
-uniform sampler2D uClimate;
-uniform vec4 uClimateFrame;
 uniform float uCoolingPerM;
 uniform vec3 uColdDry;
 uniform vec3 uColdWet;
@@ -263,23 +339,16 @@ vec2 joined(float a, float b, float round) {
 	return vec2(max(a, b) + near * near * round / 4.0, a >= b ? 1.0 - 0.5 * near : 0.5 * near);
 }
 
-// The dark line a bank lays on its water, this many cells out from it. shaded is 1 where the
-// land stands between the water and the light, -1 where the bank faces it.
-float bankLine(float offshore, float shaded) {
-	float share = uCoastLitShare + (1.0 - uCoastLitShare) * smooth01(0.5 + 0.5 * shaded);
-	return share * (1.0 - smooth01(offshore / (uCoastWidthCells * share)));
-}
-
 // The water's color where it is shown this deep (0 to 1), this many cells out from its bank
 // and (in a watercourse) from the bank across it. toLand points to the nearer bank's land:
 // that way lies whatever casts a shadow.
-vec3 waterColor(float depth, float offshore, float across, vec2 toLand) {
+vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float across, vec2 toLand) {
 	vec3 color = mix(uWaterShallow, uWaterDeep, depth);
-	if (min(offshore, across) >= uCoastWidthCells) return color;
+	vec3 ice = frozen(cell, pixelCells);
+	if (min(offshore, across) >= uCoastWidthCells) return withIce(color, ice, 0.0);
 	float span = length(toLand) * length(uLight.xy);
 	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
-	float coast = max(bankLine(offshore, shaded), bankLine(across, -shaded));
-	return mix(color, uCoast.rgb, uCoast.a * coast);
+	return withIce(color, ice, max(bankLine(offshore, shaded), bankLine(across, -shaded)));
 }
 
 void main() {
@@ -362,7 +431,7 @@ void main() {
 	float speck = speckAt(cell);
 	vec3 water = vec3(0.0);
 	if (wet > 0.0) {
-		water = waterColor(depthTone(cell, pixelCells), offshore, across, toLand);
+		water = waterColor(depthTone(cell, pixelCells), cell, pixelCells, offshore, across, toLand);
 		if (wet >= 1.0) {
 			finalColor = vec4(min(water * speck, 1.0), 1.0);
 			return;
@@ -370,6 +439,15 @@ void main() {
 	}
 	float east = eastward.r * uSlope;
 	float south = southward.r * uSlope;
+	// Steep ground sheds snow: by the slope of the ground itself, as it is lit.
+	float steep = length(vec2(east, south));
+	// The climate here: how wet the land is, and how warm, which is colder the higher it stands.
+	vec2 climateAt = cell / uClimateFrame.zw - uClimateFrame.xy;
+	vec2 climate = textureLod(uClimate, climateAt / vec2(textureSize(uClimate, 0)), 0.0).rg;
+	float wetness = climate.r;
+	float warmth = climate.g - uCoolingPerM * ground.r;
+	float cold = 1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x));
+	float hot = smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z));
 
 	float density = ground.b;
 	float canopy = 0.0;
@@ -399,8 +477,13 @@ void main() {
 		if (inside > 0.0) {
 			vec2 there = (at * uMoundCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
 			if (unit(best, ${GRAIN.saltKeep}u) < texture(uGround, there).b) {
+				// A crown is a pillow, level at its top and rim; in a cold climate a tree is a
+				// spire, a cone as steep at its tip as at its rim.
 				float pillow = ${float(GRAIN.pillow)} * inside * (1.0 - inside);
-				float slope = (-2.0 * uCanopyRelief * detail * pillow) / (radius * radius);
+				float crown = 2.0 * pillow / (radius * radius);
+				float fromTip = max(${float(GRAIN.spireTip)}, sqrt(1.0 - inside));
+				float spire = ${float(GRAIN.spire)} / (radius * radius * fromTip);
+				float slope = -uCanopyRelief * detail * mix(crown, spire, cold);
 				east += slope * (grain.x - at.x);
 				south += slope * (grain.y - at.y);
 				cover = smooth01(inside / ${float(GRAIN.rim)});
@@ -433,24 +516,22 @@ void main() {
 	float shadow = shade + uHardness * shade * (1.0 - shade);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
 	float tint = smooth01(ground.r / uTintFullM);
-	// The climate here: how wet the land is, and how warm, which is colder the higher it stands.
-	vec2 climateAt = cell / uClimateFrame.zw - uClimateFrame.xy;
-	vec2 climate = textureLod(uClimate, climateAt / vec2(textureSize(uClimate, 0)), 0.0).rg;
-	float wetness = climate.r;
-	float warmth = climate.g - uCoolingPerM * ground.r;
 	// The ground is a cold climate's, a mild one's or a hot one's, dry and wet.
-	float cold = 1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x));
-	float hot = smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z));
 	vec3 dryGround = mix(mix(uPaper, uColdDry, cold), uHotDry, hot);
 	vec3 wetGround = mix(mix(uWet.rgb, uColdWet, cold), uHotWet, hot);
 	// High ground holds less: the wet tone thins as the height's tone deepens.
 	vec3 color = mix(dryGround, wetGround, uWet.a * wetness * (1.0 - tint));
 	color = mix(color, uTint.rgb, uTint.a * tint);
-	// Low ground and forest follow the rain: each runs from its dry color to its soaked one
-	// with the land under it. Snow lies over the ground and under the trees.
-	color = mix(color, mix(uFlatDry, uFlat.rgb, wetness), uFlat.a * ground.a);
-	color = mix(color, uSnow.rgb, uSnow.a * smooth01((uSnowAt.x - warmth) / uSnowAt.y));
-	color = mix(color, mix(uCanopyDry, uCanopy.rgb, wetness), uCanopy.a * canopy);
+	// Low ground and forest follow the climate: each runs from its dry color to its soaked
+	// one, the soaked one a hot climate's in the heat, and all of it a cold climate's in the
+	// cold. Snow lies over the ground and under the trees, less of it on steep ground.
+	vec3 low = mix(mix(uFlatDry, mix(uFlat.rgb, uFlatHot, hot), wetness), uFlatCold, cold);
+	color = mix(color, low, uFlat.a * ground.a);
+	float snow = smooth01((uSnowAt.x - warmth) / uSnowAt.y)
+		* (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
+	color = mix(color, uSnow.rgb, uSnow.a * snow);
+	vec3 trees = mix(mix(uCanopyDry, mix(uCanopy.rgb, uCanopyHot, hot), wetness), uCanopyCold, cold);
+	color = mix(color, trees, uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
@@ -479,7 +560,12 @@ ${TEXTURE}
 void main() {
 	// The quad spans the sea floor's grid: where a point of it lies, in the ground's cells.
 	vec2 cell = (vUv * vec2(textureSize(uSea, 0)) + uSeaFrame.xy) * uSeaFrame.zw;
-	vec3 water = mix(uWaterShallow, uWaterDeep, depthTone(cell, fwidth(cell.x)));
+	float pixelCells = fwidth(cell.x);
+	vec3 water = withIce(
+		mix(uWaterShallow, uWaterDeep, depthTone(cell, pixelCells)),
+		frozen(cell, pixelCells),
+		0.0
+	);
 	finalColor = vec4(min(water * speckAt(cell), 1.0), 1.0);
 }`;
 
@@ -675,12 +761,20 @@ export class SurfaceRenderer {
 		uGroundAt: { value: new Float32Array([0, 1, 2, 3]), type: 'vec4<f32>' },
 		uSnow: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uSnowAt: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
+		uSnowShed: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+		uIce: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uIceBelow: { value: 0, type: 'f32' },
+		uPatchLayers: { value: new Float32Array(2), type: 'vec2<f32>' },
 		uWet: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uTint: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uFlat: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uCanopy: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uCanopyDry: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uCanopyCold: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uCanopyHot: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFlatDry: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFlatCold: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFlatHot: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uHardness: { value: 0, type: 'f32' },
 		uBands: { value: 0, type: 'f32' },
 		uWanderCells: { value: 1, type: 'f32' },
@@ -721,6 +815,7 @@ export class SurfaceRenderer {
 		uSeaFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 		uClimateFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 		uCoolingPerM: { value: 0, type: 'f32' },
+		uColdest: { value: TEMPERATE, type: 'f32' },
 	});
 	/** The open sea under the tiles; absent while the scene has no sea floor. */
 	private seaMesh: Mesh<Geometry, Shader> | undefined;
@@ -757,7 +852,11 @@ export class SurfaceRenderer {
 		uniforms.uGrainCells = look.grain.sizeM / cellM;
 		uniforms.uHardness = look.hardness;
 		uniforms.uCanopyDry.set(rgb(palette[look.canopy.dry]));
+		uniforms.uCanopyCold.set(rgb(palette[look.canopy.cold]));
+		uniforms.uCanopyHot.set(rgb(palette[look.canopy.hot]));
 		uniforms.uFlatDry.set(rgb(palette[look.flat.dry]));
+		uniforms.uFlatCold.set(rgb(palette[look.flat.cold]));
+		uniforms.uFlatHot.set(rgb(palette[look.flat.hot]));
 		this.texture = {
 			wander: look.water.wander,
 			wanderCells: look.water.wanderM / cellM,
@@ -775,12 +874,15 @@ export class SurfaceRenderer {
 		uniforms.uHotWet.set(rgb(palette[ground.hot.wet]));
 		uniforms.uGroundAt.set([ground.coldAt, ground.coolAt, ground.warmAt, ground.hotAt]);
 		uniforms.uSnowAt.set([snow.below, snow.band]);
+		uniforms.uSnowShed.set([snow.steepest, snow.shed]);
+		uniforms.uIceBelow = look.ice.below;
 		uniforms.uWaterShallow.set(rgb(palette[look.water.shallow]));
 		uniforms.uWaterDeep.set(rgb(palette[look.water.deep]));
 		const tone = (target: Float32Array, { color, opacity }: Tone) =>
 			target.set([...rgb(palette[color]), opacity]);
 		tone(uniforms.uWet, look.wet);
 		tone(uniforms.uSnow, look.snow);
+		tone(uniforms.uIce, look.ice);
 		tone(uniforms.uTint, look.tint);
 		tone(uniforms.uFlat, look.flat);
 		tone(uniforms.uCanopy, look.canopy);
@@ -822,6 +924,7 @@ export class SurfaceRenderer {
 							resources: {
 								uSea: this.seaSource,
 								uNoise: this.noise,
+								uClimate: this.climateSource,
 								tones: this.tones,
 								frames: this.frames,
 							},
@@ -849,7 +952,15 @@ export class SurfaceRenderer {
 			for (const { mesh } of this.tiles) {
 				if (mesh.shader) mesh.shader.resources.uClimate = this.climateSource;
 			}
+			if (this.seaMesh?.shader) this.seaMesh.shader.resources.uClimate = this.climateSource;
 			previous.destroy();
+			// The coldest it is by the sea anywhere: a map with no ice reads no climate for its water.
+			let coldest = TEMPERATE;
+			if (climate) {
+				coldest = Number.POSITIVE_INFINITY;
+				for (const warmth of climate.warmth) if (warmth < coldest) coldest = warmth;
+			}
+			this.frames.uniforms.uColdest = coldest;
 		}
 		const { uniforms } = this.frames;
 		uniforms.uCoolingPerM = climate?.coolingPerM ?? 0;
@@ -874,9 +985,9 @@ export class SurfaceRenderer {
 		const { wander, wanderCells, grain, grainCells } = this.texture;
 		const { uniforms } = this.tones;
 		const wanderPixel = pixelCells / wanderCells;
-		uniforms.uWanderLayers.set(
-			layerWeights(wanderPixel, NOISE.patchLayers).map((weight) => weight * wander),
-		);
+		const patchLayers = layerWeights(wanderPixel, NOISE.patchLayers);
+		uniforms.uPatchLayers.set(patchLayers);
+		uniforms.uWanderLayers.set(patchLayers.map((weight) => weight * wander));
 		uniforms.uWanderRate = wander * layerSlope(wanderPixel, NOISE.patchLayers) * wanderPixel;
 		uniforms.uGrainLayers.set(
 			layerWeights(pixelCells / grainCells, NOISE.grainLayers).map((weight) => weight * grain),

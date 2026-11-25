@@ -34,6 +34,7 @@ import {
 	surfaceItems,
 	type TerrainSource,
 	WatercourseCache,
+	warmthOf,
 	watercourses,
 } from './terrain';
 
@@ -135,7 +136,10 @@ function lightFrom({ fromDeg, rise }: StylePack['terrain']['light']): TerrainLoo
 }
 
 /** How the scene shows its surface, from the style: the tilt and the light, at the map's scale. */
-function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: number): TerrainLook {
+function terrainLook(
+	{ style, terrain: ground, climate }: WorldConfig,
+	metersPerMm: number,
+): TerrainLook {
 	const { terrain } = style;
 	const liftPerM = (terrain.liftMmPerKm / METERS_PER_KM) * metersPerMm;
 	return {
@@ -148,11 +152,16 @@ function terrainLook({ style, terrain: ground }: WorldConfig, metersPerMm: numbe
 		highlight: terrain.highlight,
 		wet: terrain.wet,
 		ground: terrain.ground,
-		snow: terrain.snow,
+		// Slopes are lit steeper than the tilt draws them by the shading's strength.
+		snow: { ...terrain.snow, steepest: terrain.snow.steepest * terrain.shading },
+		// A world may keep its cold water open: its ice is then no tone at all.
+		ice: { ...terrain.ice, opacity: climate.seaIce > 0 ? terrain.ice.opacity : 0 },
 		tint: terrain.tint,
 		canopy: {
 			color: terrain.canopy.color,
 			dry: terrain.canopy.dry,
+			cold: terrain.canopy.cold,
+			hot: terrain.canopy.hot,
 			opacity: terrain.canopy.opacity,
 			grainM: terrain.canopy.grainMm * metersPerMm,
 			relief: terrain.canopy.relief,
@@ -328,18 +337,13 @@ export function deriveMap(
 		),
 	);
 	// The climate is no stage of its own: it is the rain's wetness and a kept field of warmth.
-	const climate =
-		moisture &&
-		climateField(
-			{
-				moisture,
-				generator: config.climate,
-				extent: view.extent,
-				frame,
-				metersPerMm: view.metersPerMm,
-			},
-			caches.climate,
-		);
+	const warmth = warmthOf({
+		generator: config.climate,
+		extent: view.extent,
+		frame,
+		metersPerMm: view.metersPerMm,
+	});
+	const climate = moisture && climateField(moisture, warmth, view.extent, caches.climate);
 	const look = terrainLook(config, view.metersPerMm);
 	// Cover is shown in the surface, as its grain. A class is drawn when the style says how and
 	// the content pack knows it.

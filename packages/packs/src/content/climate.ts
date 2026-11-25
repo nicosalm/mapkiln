@@ -18,6 +18,8 @@ export interface ClimateGenerator {
 	spanDeg: number;
 	/** Warmth lost for every kilometer the ground stands above the sea: what puts snow on peaks. */
 	coolingPerKm: number;
+	/** Whether cold water freezes over (1) or stays open however cold it is (0). */
+	seaIce: number;
 	/**
 	 * Lines of equal warmth follow no ruled line: warmth varies by up to this much from place
 	 * to place, in swells this far across.
@@ -30,6 +32,7 @@ export const climateGenerator: ClimateGenerator = {
 	latitudeDeg: 45,
 	spanDeg: 30,
 	coolingPerKm: 0.1,
+	seaIce: 1,
 	variation: 0.04,
 	variationMm: 30,
 };
