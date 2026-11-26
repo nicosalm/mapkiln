@@ -6,6 +6,7 @@ import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
 import OutlinePanel from './outline-panel.svelte';
+import { toolById } from './tools';
 import type { Point } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -37,6 +38,15 @@ async function derived(editor: Editor): Promise<void> {
 
 async function name(editor: Editor, ground: Point, text: string): Promise<string> {
 	await editor.clickAt(editor.pageOf(ground));
+	editor.commitName(text);
+	await derived(editor);
+	return editor.selectedId ?? '';
+}
+
+/** Paints an area over a square of ground and names it; gives the id it is named by. */
+async function area(editor: Editor, ground: Point, text: string, half = 50_000): Promise<string> {
+	editor.select(undefined);
+	editor.stroke(toolById('zone'), [square(ground, half)], CORRIDOR_M);
 	editor.commitName(text);
 	await derived(editor);
 	return editor.selectedId ?? '';
@@ -136,6 +146,66 @@ describe('outline panel', () => {
 		expect(editor.entities).toEqual([]);
 		editor.undo();
 		expect(editor.entity(id)?.name).toBe('Greywood');
+	});
+
+	it('lists areas under a heading of their own, after what the land holds, to select, rename and remove', async () => {
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		const field = await area(editor, BARE, 'Hyrule Field');
+		await area(editor, EAST, 'Ashen March');
+		const headings = page
+			.getByRole('heading', { level: 3 })
+			.elements()
+			.map((heading) => heading.textContent?.trim());
+		expect(headings).toEqual(['Cover', 'Areas']);
+		const rows = Array.from(group('Areas').element().querySelectorAll('li')).map((item) =>
+			item.querySelector('button')?.textContent?.replace(/\s+/g, ' ').trim(),
+		);
+		expect(rows).toEqual(['Ashen March Area', 'Hyrule Field Area']);
+		await row('Hyrule Field').click();
+		expect(editor.selectedId).toBe(field);
+		await button('Rename Hyrule Field').click();
+		expect(editor.naming).toEqual({ entityId: field });
+		editor.cancelNaming();
+		await button('Remove the name Hyrule Field').click();
+		await expect.element(row('Hyrule Field')).not.toBeInTheDocument();
+		expect(editor.zones.map(({ id }) => id)).not.toContain(field);
+	});
+
+	it('offers to paint an area’s ground again when none of it is left, where a seed’s name is placed', async () => {
+		const editor = await shown();
+		const field = await area(editor, BARE, 'Hyrule Field');
+		editor.tool = 'zone';
+		editor.zoneMode = 'erase';
+		editor.stroke(toolById('zone'), [square(BARE, 200_000)], CORRIDOR_M);
+		await derived(editor);
+		await expect.element(group('Unplaced')).toBeVisible();
+		await expect.element(page.getByText('No area where it was.')).toBeVisible();
+		await expect.element(button('Place Hyrule Field')).not.toBeInTheDocument();
+		editor.select(undefined);
+		editor.tool = 'select';
+		await button('Paint ground for Hyrule Field').click();
+		expect([editor.tool, editor.selectedId, editor.zoneMode]).toEqual(['zone', field, 'add']);
+		editor.stroke(toolById('zone'), [square(BARE, 50_000)], CORRIDOR_M);
+		await derived(editor);
+		await expect.element(group('Unplaced')).not.toBeInTheDocument();
+		await expect.element(row('Hyrule Field')).toBeVisible();
+		// The rest of what a name is given by its row is there for it too.
+		await expect.element(button('Rename Hyrule Field')).toBeInTheDocument();
+	});
+
+	it('has no accessibility violations with areas listed, and with one that has no ground left', async () => {
+		const editor = await shown();
+		await area(editor, BARE, 'Hyrule Field');
+		await area(editor, EAST, 'Ashen March');
+		await expect.element(row('Ashen March')).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		editor.tool = 'zone';
+		editor.zoneMode = 'erase';
+		editor.stroke(toolById('zone'), [square(EAST, 200_000)], CORRIDOR_M);
+		await derived(editor);
+		await expect.element(button('Paint ground for Ashen March')).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
 	it('lists a name with nothing to hold on to first, and places it where the next click finds its kind', async () => {

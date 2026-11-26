@@ -32,7 +32,7 @@ export interface AreaOp {
 /** Painted area per class, in world units, with each vertex's source op in Z. */
 export type AreaFold = ReadonlyMap<ClassId, Paths64>;
 
-function overlaps(a: Rect64, b: Rect64): boolean {
+export function overlaps(a: Rect64, b: Rect64): boolean {
 	return a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom;
 }
 
@@ -84,7 +84,7 @@ export class AreaCaches {
 }
 
 /** Whether two lists of rings hold the very same points in the same order. */
-function sameRings(a: readonly Path64[], b: readonly Path64[]): boolean {
+export function sameRings(a: readonly Path64[], b: readonly Path64[]): boolean {
 	if (a.length !== b.length) return false;
 	for (let r = 0; r < a.length; r++) {
 		const one = a[r];

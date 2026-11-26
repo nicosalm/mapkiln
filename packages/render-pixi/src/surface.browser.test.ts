@@ -15,6 +15,7 @@ import {
 	surfaceRaster,
 	TEMPERATE,
 	type TerrainLook,
+	type TileRealms,
 	type TileRivers,
 } from '@map/scene';
 import { Application } from 'pixi.js';
@@ -57,6 +58,15 @@ const OPEN_WATER_CELLS = 3;
 /** In bands, at least this share of open water is on a band's own tone: the rest is the steps between. */
 const LEVEL_SHARE_IN_BANDS = 0.9;
 const INLAND_LIMIT_CELLS = 4;
+/** A realm's band moves some pixel of its tile at least this far, of 255. */
+const REALM_DIFFERS_BY = 30;
+/**
+ * A realm's edges, a line's sides and a strip's end are each one pixel of blend, which the
+ * shader may place a fraction of a pixel off: this share of a tile's pixels may differ for them.
+ */
+const REALM_EDGE_SHARE = 0.03;
+/** A pixel all on a border's line is within this of the line's own color, of 255, under its opacity. */
+const LINE_WITHIN = 80;
 const OFFSHORE_CELLS = 12;
 const SEA_DEEP_M = 3_000;
 const SEA_CELLS = 5;
@@ -133,6 +143,15 @@ const hex: Record<string, string> = {
 	'relief-low-hot': '#5aaa6e',
 	'sea-ice': '#f0f5fa',
 	'relief-edge': '#1b1c1e',
+	'realm-1': '#c8566c',
+	'realm-2': '#d99a2e',
+	'realm-3': '#7a62b9',
+	'realm-4': '#2f9189',
+	'realm-5': '#4a7fc4',
+	'realm-6': '#d2643a',
+	'realm-7': '#b3569c',
+	'realm-8': '#9a3046',
+	border: '#3a2f2a',
 };
 const palette = hex as Record<ColorRole, string>;
 const rgb = (value: string): Rgb => [
@@ -143,6 +162,13 @@ const rgb = (value: string): Rgb => [
 const colors = Object.fromEntries(
 	Object.entries(hex).map(([role, value]) => [role, rgb(value)]),
 ) as Record<ColorRole, Rgb>;
+
+/** How realms are shown where a test has any: a band this strong and this far in, a strip, a line. */
+const REALM = { band: 0.34, bandCells: 17, strip: 0.3, stripCells: 3.5, lineCells: 1.1 };
+/** A tile's realms hold their distances no farther than this many cells. */
+const REALM_FAR_CELLS = REALM.bandCells + 2;
+/** The colors of the realms the tests lay on a tile: the west's and the east's, by their numbers in the look's list. */
+const REALM_COLORS = [2, 5] as const;
 
 function look(liftPerM: number): TerrainLook {
 	return {
@@ -191,6 +217,77 @@ function look(liftPerM: number): TerrainLook {
 		},
 		coast: { color: 'coast', opacity: 0.75, widthM: CELL_M * 2.5, litShare: 0.35 },
 		grain: { strength: 0, sizeM: TILE_M },
+		realm: {
+			band: REALM.band,
+			bandM: REALM.bandCells * CELL_M,
+			strip: REALM.strip,
+			stripM: REALM.stripCells * CELL_M,
+			line: { color: 'border', opacity: 0.75, widthM: REALM.lineCells * CELL_M },
+			colors: [
+				'realm-1',
+				'realm-2',
+				'realm-3',
+				'realm-4',
+				'realm-5',
+				'realm-6',
+				'realm-7',
+				'realm-8',
+			],
+		},
+	};
+}
+
+/**
+ * Who holds a tile's ground. A border slants across it between a realm to the west and one
+ * to the east, running overland in the north and carried by water in the south, where no
+ * line is drawn; no one holds the south-east corner, and that frontier runs overland.
+ */
+function held(): TileRealms {
+	const holders = new Uint8Array(SURFACE_SAMPLES * SURFACE_SAMPLES);
+	const edges = new Float32Array(holders.length);
+	const overland = new Uint8Array(holders.length);
+	for (let b = 0; b < SURFACE_SAMPLES; b++) {
+		for (let a = 0; a < SURFACE_SAMPLES; a++) {
+			const x = a - SURFACE_MARGIN + 0.5;
+			const y = b - SURFACE_MARGIN + 0.5;
+			const k = b * SURFACE_SAMPLES + a;
+			const { border, frontier } = realmEdges(x, y);
+			holders[k] = frontier > 0 ? 0 : border < 0 ? 1 : 2;
+			const nearBorder = frontier > 0 || Math.abs(border) < Math.abs(frontier);
+			edges[k] = Math.min(
+				REALM_FAR_CELLS,
+				frontier > 0 ? frontier : Math.min(Math.abs(border), Math.abs(frontier)),
+			);
+			overland[k] = frontier > 0 || !nearBorder || y < 30 ? 1 : 0;
+		}
+	}
+	return { holders, colors: Uint8Array.from(REALM_COLORS), edges, overland };
+}
+
+/** How far a point given in cells lies from the border `held` draws, east of it, and from its frontier, beyond it. */
+function realmEdges(x: number, y: number): { border: number; frontier: number } {
+	return { border: (x - 27) * 0.96 + (y - 32) * 0.28, frontier: (x + y - 101) * Math.SQRT1_2 };
+}
+
+/** A realm that holds the whole island: its only edge is the shore, which is no line. */
+function heldIsland(): TileRealms {
+	const holders = new Uint8Array(SURFACE_SAMPLES * SURFACE_SAMPLES);
+	const edges = new Float32Array(holders.length);
+	for (let b = 0; b < SURFACE_SAMPLES; b++) {
+		for (let a = 0; a < SURFACE_SAMPLES; a++) {
+			const ashore = islandAshore(
+				(a - SURFACE_MARGIN + 0.5) * CELL_M,
+				(b - SURFACE_MARGIN + 0.5) * CELL_M,
+			);
+			holders[b * SURFACE_SAMPLES + a] = ashore > 0 ? 1 : 0;
+			edges[b * SURFACE_SAMPLES + a] = Math.min(REALM_FAR_CELLS, Math.abs(ashore));
+		}
+	}
+	return {
+		holders,
+		colors: Uint8Array.of(REALM_COLORS[1]),
+		edges,
+		overland: new Uint8Array(holders.length),
 	};
 }
 
@@ -290,14 +387,18 @@ const RIDGE_HALF_WIDTH_M = CELL_M * 6;
 const ISLAND_RADIUS_M = TILE_M * 0.3;
 const ISLAND_SLOPE = 0.02;
 
-/** Distance from the island's shore in cells, kept as the engine keeps it. */
-function islandInland(x: number, y: number): number {
+/** Distance from the island's shore in cells: positive on the island. */
+function islandAshore(x: number, y: number): number {
 	const fromCenter = Math.sqrt((x - TILE_M / 2) ** 2 + (y - TILE_M / 2) ** 2);
-	const cells = (ISLAND_RADIUS_M - fromCenter) / CELL_M;
-	return Math.min(INLAND_LIMIT_CELLS, Math.max(-OFFSHORE_CELLS, cells));
+	return (ISLAND_RADIUS_M - fromCenter) / CELL_M;
 }
 
-function tile(kind: Kind = 'bare'): SurfaceItem {
+/** Distance from the island's shore in cells, kept as the engine keeps it. */
+function islandInland(x: number, y: number): number {
+	return Math.min(INLAND_LIMIT_CELLS, Math.max(-OFFSHORE_CELLS, islandAshore(x, y)));
+}
+
+function tile(kind: Kind = 'bare', realms = false): SurfaceItem {
 	const heights = new Float32Array(SURFACE_SAMPLES * SURFACE_SAMPLES);
 	const inland = new Float32Array(heights.length).fill(2);
 	for (let b = 0; b < SURFACE_SAMPLES; b++) {
@@ -334,6 +435,7 @@ function tile(kind: Kind = 'bare'): SurfaceItem {
 				}
 			: {}),
 		...(kind === 'rivers' ? { rivers } : {}),
+		...(realms ? { realms: kind === 'island' ? heldIsland() : held() } : {}),
 		maxHeightM: Math.max(...heights),
 	};
 }
@@ -356,6 +458,7 @@ async function drawn(
 	terrain: TerrainLook,
 	kind: Kind = 'bare',
 	climate?: ClimateField,
+	realms = false,
 ): Promise<Uint8Array> {
 	const app = new Application();
 	await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
@@ -364,7 +467,7 @@ async function drawn(
 	surface.setSea(sea, CELL_M);
 	surface.setClimate(climate, CELL_M);
 	surface.setCellPixels(PIXELS_PER_CELL);
-	const { mesh, release } = surface.draw(tile(kind));
+	const { mesh, release } = surface.draw(tile(kind, realms));
 	mesh.scale.set(PIXELS_PER_CELL);
 	app.stage.addChild(mesh);
 	app.render();
@@ -375,9 +478,14 @@ async function drawn(
 	return pixels;
 }
 
-function reference(terrain: TerrainLook, kind: Kind = 'bare', climate?: ClimateField): Uint8Array {
+function reference(
+	terrain: TerrainLook,
+	kind: Kind = 'bare',
+	climate?: ClimateField,
+	realms = false,
+): Uint8Array {
 	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
-	const source = groundSource([tile(kind)], sea, climate);
+	const source = groundSource([tile(kind, realms)], sea, climate);
 	return surfaceRaster(source, terrain, colors, bounds, SIZE, SIZE);
 }
 
@@ -386,6 +494,30 @@ function onIslandShore(row: number, column: number): boolean {
 	const x = ((column + 0.5) / PIXELS_PER_CELL) * CELL_M;
 	const y = ((row + 0.5) / PIXELS_PER_CELL) * CELL_M;
 	return Math.abs(islandInland(x, y)) * PIXELS_PER_CELL < SHORE_BLEND_PX;
+}
+
+/**
+ * Whether a pixel lies where a realm's look is crisp, within the blend across it: on an edge
+ * itself, where one realm's color meets another's or none; at a line's sides; at the strip's
+ * inner edge; and where a border stops running overland.
+ */
+function onRealmEdge(row: number, column: number): boolean {
+	const x = (column + 0.5) / PIXELS_PER_CELL;
+	const y = (row + 0.5) / PIXELS_PER_CELL;
+	const { border, frontier } = realmEdges(x, y);
+	const crisp = [0, REALM.lineCells / 2, REALM.stripCells];
+	const near = (cells: number) =>
+		crisp.some((at) => Math.abs(Math.abs(cells) - at) * PIXELS_PER_CELL < SHORE_BLEND_PX);
+	// Whether an edge runs overland is told by the nearest sample: a cell either side of where it changes.
+	const lineEnds = Math.abs(y - 30) < 1 && Math.abs(border) < REALM.lineCells;
+	return near(border) || near(frontier) || lineEnds;
+}
+
+/** Whether a pixel of the island's tile lies at the inner edge of its realm's strip, within the blend across it. */
+function onIslandStrip(row: number, column: number): boolean {
+	const x = ((column + 0.5) / PIXELS_PER_CELL) * CELL_M;
+	const y = ((row + 0.5) / PIXELS_PER_CELL) * CELL_M;
+	return Math.abs(islandAshore(x, y) - REALM.stripCells) * PIXELS_PER_CELL < SHORE_BLEND_PX;
 }
 
 /** Whether a pixel lies on a bank of the rivers' tile, within the blend across it. */
@@ -802,5 +934,80 @@ describe('the surface shader', () => {
 		expect(
 			Math.abs(brightness(actual, ...underCrest) - brightness(expected, ...underCrest)),
 		).toBeLessThan(TOLERANCE);
+	});
+
+	it('lays a realm’s band inside its edge and a line on an overland border, as the reference does', async () => {
+		const terrain = look(0);
+		const expected = reference(terrain, 'bare', undefined, true);
+		// The realms are really there: the tile differs from the same ground with no one holding it.
+		expect(compare(expected, reference(terrain), 0).worst).toBeGreaterThan(REALM_DIFFERS_BY);
+		const actual = await drawn(terrain, 'bare', undefined, true);
+		const offEdges = (row: number, column: number) => !onRealmEdge(row, column);
+		expect(compare(actual, expected, 0, offEdges).worst).toBeLessThanOrEqual(TOLERANCE);
+		// An edge, a line's side and the strip's end are each a pixel of blend, which the shader
+		// may place a fraction of a pixel off: there it lands between the tones either side.
+		expect(compare(actual, expected, 0, onRealmEdge).worst).toBeLessThanOrEqual(
+			SHORE_BLEND_TOLERANCE * 2,
+		);
+		expect(mismatchShare(actual, expected, TOLERANCE)).toBeLessThan(REALM_EDGE_SHARE);
+	});
+
+	it('draws no line where water carries a border, and none of a realm on ground no one holds', async () => {
+		const terrain = look(0);
+		const actual = await drawn(terrain, 'bare', undefined, true);
+		const bare = await drawn(terrain);
+		const at = (pixels: Uint8Array, x: number, y: number) => {
+			const k =
+				(Math.floor(y * PIXELS_PER_CELL) * SIZE + Math.floor(x * PIXELS_PER_CELL)) * CHANNELS;
+			return [pixels[k] ?? 0, pixels[k + 1] ?? 0, pixels[k + 2] ?? 0];
+		};
+		const apart = (a: number[], b: number[]) =>
+			Math.max(...a.map((channel, c) => Math.abs(channel - (b[c] ?? 0))));
+		const [lineRed = 0] = colors.border;
+		// On the border in the north, where it runs overland, the line is drawn: dark, as the border's color is.
+		const onLine = at(actual, 27 + ((32 - 12) * 0.28) / 0.96, 12);
+		expect(onLine[0]).toBeLessThan(lineRed + LINE_WITHIN);
+		// On the border in the south, where water carries it, there is none: only the two bands meeting.
+		const onWaterBorder = at(actual, 27 + ((32 - 50) * 0.28) / 0.96 + 0.4, 50);
+		expect(onWaterBorder[0]).toBeGreaterThan(lineRed + REALM_DIFFERS_BY);
+		// Deep in the corner no one holds, the ground is as it is with no realms at all.
+		expect(apart(at(actual, 58, 58), at(bare, 58, 58))).toBeLessThanOrEqual(1);
+		// Deep inside a realm, past its band, likewise.
+		expect(apart(at(actual, 4, 40), at(bare, 4, 40))).toBeLessThanOrEqual(1);
+	});
+
+	it('lays a realm’s band along its shore, on the land alone, as the reference does', async () => {
+		const terrain = look(0);
+		const expected = reference(terrain, 'island', undefined, true);
+		expect(compare(expected, reference(terrain, 'island'), 0).worst).toBeGreaterThan(
+			REALM_DIFFERS_BY,
+		);
+		const actual = await drawn(terrain, 'island', undefined, true);
+		const level = (row: number, column: number) =>
+			!onIslandShore(row, column) && !onIslandStrip(row, column);
+		expect(compare(actual, expected, 0, level).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		const blends = (row: number, column: number) =>
+			onIslandShore(row, column) || onIslandStrip(row, column);
+		expect(compare(actual, expected, 0, blends).worst).toBeLessThanOrEqual(
+			SHORE_BLEND_TOLERANCE * 2,
+		);
+		// The water beside the realm's shore is the water it was.
+		const bare = await drawn(terrain, 'island');
+		const atSea = (row: number, column: number) => {
+			const x = ((column + 0.5) / PIXELS_PER_CELL) * CELL_M;
+			const y = ((row + 0.5) / PIXELS_PER_CELL) * CELL_M;
+			return islandAshore(x, y) < -1;
+		};
+		expect(compare(actual, bare, 0, atSea).worst).toBeLessThanOrEqual(1);
+	});
+
+	it('lifts a realm’s band and a border’s line with the ground they lie on', async () => {
+		const liftPerM = 12;
+		const terrain = look(liftPerM);
+		const expected = reference(terrain, 'bare', undefined, true);
+		const actual = await drawn(terrain, 'bare', undefined, true);
+		// Lifted, an edge is drawn a little off where it lies flat-on, by the ground's height
+		// there: the pixels that differ are the edges' own, and few more of them than flat-on.
+		expect(mismatchShare(actual, expected, TOLERANCE * 2)).toBeLessThan(REALM_EDGE_SHARE * 2);
 	});
 });

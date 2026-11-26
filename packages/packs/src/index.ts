@@ -1,5 +1,6 @@
 export { type ClimateGenerator, climateGenerator } from './content/climate';
 export { fantasyPack } from './content/fantasy';
+export { type PoliticalGenerator, politicalGenerator } from './content/political';
 export { type SurfaceGenerator, surfaceGenerator } from './content/surface';
 export { type TerrainGenerator, terrainGenerator } from './content/terrain';
 export type {
@@ -7,8 +8,10 @@ export type {
 	ClassId,
 	ContentPack,
 	CoverClass,
+	PolityClass,
 	ReliefClass,
 	WatercourseClass,
+	ZoneClass,
 } from './content/types';
 export { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 export {

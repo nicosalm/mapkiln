@@ -2,6 +2,9 @@
 	Where a name is typed, on the map at the thing it names (naming is pointing). Enter gives
 	the name, Escape gives it up, and leaving the field gives what was typed. Where several
 	unnamed things lie under the point clicked, it also says which of them the name is for.
+	Ground painted for an area or for a new realm waits here for its name: it stays, with what
+	was painted and what was typed so far, through further strokes, until a name is given or
+	Escape gives it up.
 -->
 <script lang="ts">
 	import { MAX_NAME_LENGTH } from '@map/doc';
@@ -19,14 +22,26 @@
 
 	const naming = $derived(editor.naming);
 	const renamed = $derived(naming && 'entityId' in naming ? editor.entity(naming.entityId) : undefined);
+	const ground = $derived(naming && 'ground' in naming ? naming.ground : undefined);
 	const candidates = $derived(naming && 'candidates' in naming ? naming.candidates : []);
 	const chosen = $derived(naming && 'candidates' in naming ? naming.chosen : 0);
 	const nouns = $derived(candidates.map(({ thing }) => nounOf(editor.content, thing)));
-	const noun = $derived(renamed ? editor.nounOfEntity(renamed) : (nouns[chosen] ?? ''));
+	const groundNoun = $derived(ground?.kind === 'polity' ? editor.polityNoun : editor.zoneNoun);
+	const noun = $derived(
+		renamed ? editor.nounOfEntity(renamed) : ground ? groundNoun : (nouns[chosen] ?? ''),
+	);
 	const label = $derived(renamed ? `Name of this ${noun}` : `Name this ${noun}`);
 	const at = $derived(editor.namingAt && editor.screenOf(editor.namingAt));
-	/** What the typing is for: another thing, or another set of things found, starts it afresh. */
-	const subject = $derived(naming && ('entityId' in naming ? naming.entityId : naming.candidates));
+	/**
+	 * What the typing is for: another thing, or another set of things found, starts it afresh.
+	 * Ground that waits for its name is one thing to name, however many strokes join it: it is
+	 * told by its first.
+	 */
+	const subject = $derived.by(() => {
+		if (!naming) return undefined;
+		if ('entityId' in naming) return naming.entityId;
+		return 'ground' in naming ? (naming.ground.strokes[0]?.id ?? '') : naming.candidates;
+	});
 
 	$effect(() => {
 		if (subject === undefined) return;
@@ -37,13 +52,18 @@
 		});
 	});
 
+	$effect(() => {
+		// A stroke that joins ground waiting for its name took the keyboard: it comes back here.
+		if (ground) void tick().then(() => input?.focus());
+	});
+
 	function onKeyDown(event: KeyboardEvent): void {
 		if (event.key !== 'Enter' && event.key !== 'Escape') return;
-		// The keyboard goes back to the map the name was typed on.
 		const map = field?.closest<HTMLElement>('[role="application"]');
 		if (event.key === 'Enter') editor.commitName(text);
 		else editor.cancelNaming();
-		map?.focus();
+		// The keyboard goes back to the map the name was typed on, unless a name is still awaited.
+		if (!editor.naming) map?.focus();
 	}
 
 	function onFocusOut(event: FocusEvent): void {

@@ -102,10 +102,7 @@
 		const optionKeys = Object.fromEntries(
 			AREA_OPTION_KEYS.map((key, index) => [
 				key,
-				run((editor) => {
-					const paints = toolById(editor.tool).paints;
-					if (paints && paints.layer !== 'surface') editor.chooseAreaOption(paints.layer, index);
-				}),
+				run((editor) => editor.chooseToolOption(toolById(editor.tool), index)),
 			]),
 		);
 		const held = { repeats: true };

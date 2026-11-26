@@ -13,6 +13,8 @@ export interface Migration {
 const MIGRATION_ORIGIN = { system: 'migration' };
 /** The client id the relief and cover layers of schema 2 are created under, on every client. */
 const AREA_LAYERS_CLIENT_ID = 2;
+/** The client id the political layer of schema 4 is created under, on every client. */
+const POLITICAL_LAYER_CLIENT_ID = 4;
 /**
  * In schema 3 the fantasy pack's marsh, a ground cover, became lowland, a relief class: low
  * ground is a shape of the land, and trees may grow on it.
@@ -50,6 +52,11 @@ export const MIGRATIONS: readonly Migration[] = [
 			});
 			if (lowland.length > 0) layerOps(doc, 'relief').insert(0, lowland);
 		},
+	},
+	{
+		// v4: the political paint layer, where the land polities hold is painted (PLAN D74).
+		from: 3,
+		run: (doc) => addLayersForAll(doc, ['political'], POLITICAL_LAYER_CLIENT_ID, MIGRATION_ORIGIN),
 	},
 ];
 

@@ -46,7 +46,7 @@ describe('indexedDbSceneStore', () => {
 	it('round-trips a scene through IndexedDB, typed arrays and all, and removes it', async () => {
 		const id = `world_${crypto.randomUUID()}`;
 		const input: DeriveInput = {
-			layers: { surface: archipelago(), relief: [], cover: [] },
+			layers: { surface: archipelago(), relief: [], cover: [], political: [] },
 			frame: FIXTURE_FRAME,
 			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 			style: inkStyle,

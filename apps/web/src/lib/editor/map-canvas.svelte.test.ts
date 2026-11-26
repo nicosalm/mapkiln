@@ -8,7 +8,7 @@ import { immediateEngine, testWorld } from '../testing/test-world';
 import { KEY_POINTER_LEAP_PX, KEY_POINTER_STEP_PX } from './config';
 import { Editor } from './editor.svelte';
 import MapCanvas from './map-canvas.svelte';
-import type { Point } from './view';
+import { type Point, screenToWorld } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
 const FOREST = { layer: 'cover', value: 'forest' } as const;
@@ -189,6 +189,271 @@ describe('map canvas, naming', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		editor.rename();
 		await expect.element(field('Name of this land')).toHaveFocus();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});
+
+/** The mouse, as the browser numbers it: a pointer it always knows, so a press with it can be held. */
+const MOUSE = 1;
+
+/** A pointer event at a point of the canvas, given in its own pixels. */
+function pointer(type: string, target: Element, at: Point): void {
+	const host = canvas().element().getBoundingClientRect();
+	target.dispatchEvent(
+		new PointerEvent(type, {
+			bubbles: true,
+			cancelable: true,
+			pointerId: MOUSE,
+			pointerType: 'mouse',
+			isPrimary: true,
+			button: 0,
+			buttons: type === 'pointerup' ? 0 : 1,
+			clientX: host.left + at.x,
+			clientY: host.top + at.y,
+		}),
+	);
+}
+
+/** A brush stroke round a point of the ground: a closed loop, so its inside is painted too. */
+function strokeRound(editor: Editor, ground: Point, radiusPx = 60): void {
+	const STEPS = 24;
+	const middle = editor.screenOf(ground);
+	const host = canvas().element();
+	const at = (step: number) => {
+		const angle = (step / STEPS) * Math.PI * 2;
+		return {
+			x: middle.x + Math.cos(angle) * radiusPx,
+			y: middle.y + Math.sin(angle) * radiusPx,
+		};
+	};
+	pointer('pointerdown', host, at(0));
+	for (let step = 1; step <= STEPS; step++) pointer('pointermove', host, at(step));
+	pointer('pointerup', host, at(STEPS));
+}
+
+/** Where a name's tag stands, in the canvas's own pixels. */
+function tagAt(name: string): Point {
+	const at = tag(name).element().getBoundingClientRect();
+	const host = canvas().element().getBoundingClientRect();
+	return { x: at.left + at.width / 2 - host.left, y: at.top + at.height / 2 - host.top };
+}
+
+/** Takes a name's tag from where it stands to a point of the canvas, and lets it go there. */
+function dragTag(name: string, to: Point): void {
+	const element = tag(name).element();
+	const start = tagAt(name);
+	pointer('pointerdown', element, start);
+	pointer('pointermove', element, { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 });
+	pointer('pointermove', element, to);
+	pointer('pointerup', element, to);
+}
+
+describe('map canvas, areas', () => {
+	const FIELD = 'Name this area';
+	/** The loop an area is painted round, and points well inside and well outside it. */
+	const LOOP_PX = 60;
+	const INSIDE_PX = { x: LOOP_PX / 3, y: -LOOP_PX / 4 };
+	const OUTSIDE_PX = { x: LOOP_PX * 3, y: 0 };
+
+	/** A point of the canvas that far from where a point of the ground is drawn. */
+	function beside(editor: Editor, ground: Point, by: Point): Point {
+		const at = editor.screenOf(ground);
+		return { x: at.x + by.x, y: at.y + by.y };
+	}
+
+	/** An area painted round the land's bare middle and named, with Select in hand to point at it. */
+	async function named(text: string): Promise<{ editor: Editor; id: string }> {
+		const editor = await painting();
+		strokeRound(editor, BARE, LOOP_PX);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard(`${text}{Enter}`);
+		await derived(editor);
+		editor.tool = 'select';
+		await expect.element(canvas()).toHaveAttribute('tabindex', '0');
+		return { editor, id: editor.entities[0]?.id ?? '' };
+	}
+
+	/** The Area tool in hand, on a canvas that has taken its size: strokes are aimed by it. */
+	async function painting(): Promise<Editor> {
+		const editor = await shown();
+		const host = canvas().element().getBoundingClientRect();
+		await expect
+			.poll(() => editor.viewport)
+			.toEqual({ widthPx: host.width, heightPx: host.height });
+		editor.tool = 'zone';
+		return editor;
+	}
+
+	it('paints an area by a stroke, takes its name where the ground is, and shows it as a tag', async () => {
+		const editor = await painting();
+		strokeRound(editor, BARE);
+		await expect.element(field(FIELD)).toHaveFocus();
+		expect(editor.entities).toEqual([]);
+		// What the brush drew stays in view while the name is typed.
+		expect(editor.trailRings?.length).toBeGreaterThan(0);
+		const typedAt = field(FIELD).element().getBoundingClientRect();
+		await userEvent.keyboard('Hyrule Field{Enter}');
+		await expect
+			.poll(() => editor.entities)
+			.toMatchObject([{ type: 'zone', name: 'Hyrule Field' }]);
+		await expect.element(field(FIELD)).not.toBeInTheDocument();
+		await derived(editor);
+		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
+		// The tag stands where the name was typed, in the middle of the loop.
+		const stands = tag('Hyrule Field').element().getBoundingClientRect();
+		expect(stands.left + stands.width / 2).toBeCloseTo(typedAt.left + typedAt.width / 2, 0);
+		expect(stands.top + stands.height / 2).toBeCloseTo(typedAt.top + typedAt.height / 2, 0);
+		const middle = editor.screenOf(BARE);
+		const host = canvas().element().getBoundingClientRect();
+		expect(Math.abs(stands.left + stands.width / 2 - host.left - middle.x)).toBeLessThan(8);
+		expect(editor.selectedId).toBe(editor.entities[0]?.id);
+		expect(editor.trailRings).toBeUndefined();
+	});
+
+	it('gives the ground up on Escape, and makes nothing of it', async () => {
+		const editor = await painting();
+		const { revision } = editor;
+		strokeRound(editor, BARE);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard('Nowhere{Escape}');
+		await expect.element(field(FIELD)).not.toBeInTheDocument();
+		expect(editor.entities).toEqual([]);
+		expect(editor.revision).toBe(revision);
+		expect(editor.trailRings).toBeUndefined();
+	});
+
+	it('keeps the ground waiting when the field is left with nothing typed, and takes further strokes into it', async () => {
+		const editor = await painting();
+		strokeRound(editor, BARE, 40);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(field(FIELD)).toHaveFocus();
+		(field(FIELD).element() as HTMLElement).blur();
+		await expect.element(field(FIELD)).toBeInTheDocument();
+		expect(editor.entities).toEqual([]);
+		// Another stroke joins the same ground, and the keyboard is back on the name.
+		strokeRound(editor, { x: BARE.x + 20_000, y: BARE.y }, 40);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard('The Marches{Enter}');
+		await expect
+			.poll(() => editor.zones)
+			.toMatchObject([{ ops: [{ adds: true }, { adds: true }] }]);
+		expect(editor.entities).toHaveLength(1);
+	});
+
+	it('keeps what was typed when a stroke takes the keyboard from the field: the stroke joins the ground', async () => {
+		const editor = await painting();
+		strokeRound(editor, BARE, 40);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard('Hyrule');
+		// A press on the map begins a stroke, and the field loses the keyboard to it.
+		const host = canvas().element();
+		const next = editor.screenOf({ x: BARE.x + 20_000, y: BARE.y });
+		pointer('pointerdown', host, next);
+		(field(FIELD).element() as HTMLElement).blur();
+		pointer('pointermove', host, { x: next.x + 30, y: next.y });
+		pointer('pointerup', host, { x: next.x + 30, y: next.y });
+		await expect.element(field(FIELD)).toHaveFocus();
+		await expect.element(field(FIELD)).toHaveValue('Hyrule');
+		expect(editor.entities).toEqual([]);
+		await userEvent.keyboard(' Field{Enter}');
+		await expect.poll(() => editor.entities.map(({ name }) => name)).toEqual(['Hyrule Field']);
+		expect(editor.zones[0]?.ops).toHaveLength(2);
+	});
+
+	it('gives what was typed when the field is left for anything but a stroke', async () => {
+		const editor = await painting();
+		strokeRound(editor, BARE, 40);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard('Hyrule Field');
+		(field(FIELD).element() as HTMLElement).blur();
+		await expect.poll(() => editor.entities.map(({ name }) => name)).toEqual(['Hyrule Field']);
+		// The next stroke is another area's ground, with a name of its own to type.
+		strokeRound(editor, { x: BARE.x + 40_000, y: BARE.y }, 40);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await expect.element(field(FIELD)).toHaveValue('');
+		expect(editor.entities).toHaveLength(1);
+	});
+
+	it('says an area’s name under the pointer, and puts its name where its tag is dragged on its own ground', async () => {
+		const { editor, id } = await named('Hyrule Field');
+		focusCanvas();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.poll(() => cue()).toBe('Hyrule Field, area');
+		const before = editor.places.get(id);
+		const { revision } = editor;
+		// Off its ground there is nowhere to put it: nothing changes.
+		dragTag('Hyrule Field', beside(editor, BARE, OUTSIDE_PX));
+		await expect.poll(() => editor.selectedId).toBe(id);
+		await expect.poll(() => editor.placingId).toBeUndefined();
+		expect(editor.revision).toBe(revision);
+		const to = beside(editor, BARE, INSIDE_PX);
+		const ground = editor.groundPoint(
+			screenToWorld(to, editor.view, editor.bounds, editor.viewport),
+		);
+		dragTag('Hyrule Field', to);
+		await expect.poll(() => editor.revision).toBe(revision + 1);
+		await derived(editor);
+		const after = editor.places.get(id);
+		expect(after?.x).toBeCloseTo(ground.x, -2);
+		expect(after?.y).toBeCloseTo(ground.y, -2);
+		// The tag stands where it was let go.
+		await expect.poll(() => Math.abs(tagAt('Hyrule Field').x - to.x)).toBeLessThan(2);
+		expect(Math.abs(tagAt('Hyrule Field').y - to.y)).toBeLessThan(2);
+		editor.undo();
+		await derived(editor);
+		expect(editor.places.get(id)).toEqual(before);
+	});
+
+	it('says where an area’s name can go and where it cannot, while its tag is taken along', async () => {
+		const { editor } = await named('Hyrule Field');
+		const element = tag('Hyrule Field').element();
+		pointer('pointerdown', element, tagAt('Hyrule Field'));
+		pointer('pointermove', element, beside(editor, BARE, OUTSIDE_PX));
+		await expect.poll(() => cue()).toBe('Outside Hyrule Field');
+		await expect.poll(() => getComputedStyle(canvas().element()).cursor).toBe('not-allowed');
+		pointer('pointermove', element, beside(editor, BARE, INSIDE_PX));
+		await expect.poll(() => cue()).toBe('Place Hyrule Field here');
+		// Given up, the name stays where it stood.
+		const { revision } = editor;
+		pointer('pointercancel', element, beside(editor, BARE, INSIDE_PX));
+		await expect.poll(() => editor.placingId).toBeUndefined();
+		expect(editor.revision).toBe(revision);
+	});
+
+	it('takes a click on an area’s tag as a click: it selects the name, and moves nothing', async () => {
+		const { editor, id } = await named('Hyrule Field');
+		editor.select(undefined);
+		const { revision } = editor;
+		const element = tag('Hyrule Field').element();
+		pointer('pointerdown', element, tagAt('Hyrule Field'));
+		pointer('pointerup', element, tagAt('Hyrule Field'));
+		expect(editor.selectedId).toBe(id);
+		expect(editor.placingId).toBeUndefined();
+		expect(editor.revision).toBe(revision);
+	});
+
+	it('leaves the tags to the brush while areas are painted: they are not for clicking', async () => {
+		const editor = await painting();
+		strokeRound(editor, BARE);
+		await expect.element(field(FIELD)).toHaveFocus();
+		await userEvent.keyboard('Hyrule Field{Enter}');
+		await derived(editor);
+		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
+		const style = () => getComputedStyle(tag('Hyrule Field').element());
+		expect(style().pointerEvents).toBe('none');
+		editor.tool = 'select';
+		await expect.poll(() => style().pointerEvents).toBe('auto');
+	});
+
+	it('has no accessibility violations while an area waits for its name, and with it named', async () => {
+		const editor = await painting();
+		strokeRound(editor, BARE);
+		await expect.element(field(FIELD)).toHaveFocus();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		await userEvent.keyboard('Hyrule Field{Enter}');
+		await derived(editor);
+		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M2 (terrain) is built: packs, relief and cover, one lit surface, inferred rivers, lowland, world settings, color, texture, climate, the Places stage with names, the View stage, worlds opened ahead of their click, and two performance passes. Its usability checkpoint, with M0's, is what is left of it. M3 is next, opening with named regions
-**Last updated:** 2026-11-25 (opening ahead, edits, the View stage, the sliders and round hills: see below)
+**Milestone:** M3 (civilization and politics) is under way: named areas, which open it, and realms are built (see "Areas" and "Realms" below). Next in it: settlements, roads and bridges. M2 (terrain) is built; its usability checkpoint, with M0's, is what is left of it
+**Last updated:** 2026-11-25 (realms and areas; before them opening ahead, edits, the View stage, the sliders and round hills: see below)
 
 ## Milestones
 
@@ -16,7 +16,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 | M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                   |
 | M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                      |
 | M2: Terrain                         | Done (checkpoint pending) | See "M2 so far" through "M2 close-out" below. Left: the usability checkpoint, with M0's |
-| M3: Civilization & politics         | Not started               |                                                                                         |
+| M3: Civilization & politics         | In progress               | Areas and realms built (see "Areas", "Realms"). Left: settlements, roads, bridges       |
 | M4: Labels & overrides              | Not started               |                                                                                         |
 | M5: Accounts, cloud & collaboration | Not started               |                                                                                         |
 | M6: Maps, export & polish → R1      | Not started               |                                                                                         |
@@ -433,10 +433,84 @@ Hills read as too pointed: they were mountains at a quarter of the height, with 
 
 **Left of M2:** the usability checkpoint with 3 to 5 target users, with M0's.
 
+## Areas (2026-11-25)
+
+M3 opens with named areas (PLAN D73, the owner's ask): ground painted in Places and named in place, such as a plain inside a realm. They were built as regions and renamed the same day (the owner's word), with the tool's key: A.
+
+- **The Area tool** (A) belongs to Places and paints with the brush, as land is painted. When a stroke is let go a field opens where the name will stand, and the name makes the area: its ground and its name are one undo step. Until then nothing is in the world: further strokes join the ground that waits, a half-typed name waiting with it, and Escape gives it up.
+- **New, Add, Erase.** The tool's options say what a stroke does. Add and Erase work on the area that is selected, a stroke and an undo step at a time; with none selected they stay in reach, dimmed, and say how to select one.
+- **Nothing in the terrain changes.** An area may lie over anything, land and sea, a forest, another area, and every tile of the scene stays the object it was.
+- **Seen while it is worked on.** An area shows nothing on the map, so with the tool in hand every area is outlined, the selected one as what is chosen. With Select the pointer says its name and outlines it: under a forest or a range, over the land or the sea, and of several areas the smallest first.
+- **Its name** is typed where it will stand, so the field becomes the tag in place: where the area's ground is roomiest, the point farthest from its edge. **The tag is dragged like any other** (the owner's ask the same day), anywhere on the area's own ground, as one undo step; off its ground the cue says "Outside Hyrule Field" and nothing changes. If the ground under a name put by hand is erased the name stands where the ground is roomiest, and where it was put again once the ground is back.
+- **In the outline** areas have a heading of their own, to select, rename and remove. One whose ground is all erased is listed as unplaced with Paint, which takes up the tool to add ground to it. Removing an area's name removes the area.
+- **Where the world is only viewed** an area is selected like any name, and neither painted, reshaped nor moved.
+- **In the document** an area is a zone, the first feature the app writes, made with the entity that names it (DATA_MODEL §4.3, §4.4); where its name was put is that entity's label placement (§4.7). No schema step: older code passes both by. Three commands: `paintZone`, `reshapeZone`, `setLabelPlacement`. A zone with no name, a name with no zone and a second zone for one name are quarantined, never shown by halves.
+- **In the engine** zones are a stage of their own before names: each is folded by itself and kept while its strokes stand, and a name put elsewhere works no ground out again.
+- **Found on the way.** A derive that changes nothing the surface shows (a name, an area, a style) still went through every tile to say which strokes lie near it: 15 of the heavy world's 19 ms. The list of tiles is now kept whole while nothing it reads has changed. And a test of the loading bar failed now and then when every suite ran at once: the browser's test files share one thread, so a poll in one stood still while another derived a map and its second ran out. Polls now wait ten.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, which now paints areas too)
+
+| World              | Areas | Their share of a first open | An area's stroke | A derive that changes nothing, before | Now  |
+| ------------------ | ----- | --------------------------- | ---------------- | ------------------------------------- | ---- |
+| Archipelago        | 8     | 3 ms                        | 1 ms             | 3 ms                                  | 1 ms |
+| Heavy with terrain | 60    | 15 to 20 ms                 | 2 ms             | 19 ms                                 | 3 ms |
+
+An area's stroke took 2 and 18 ms before the list of tiles was kept: on the heavy world that was over the 16 ms a one-feature edit has (PLAN §2). Naming, renaming's derive and switching color gain the same. Land, mountain and forest strokes cost what they did (about 125, 100 and 27 ms on the archipelago; 400, 233 and 95 ms on the heavy world).
+
+**Tests:** 843 unit, property and component tests (105 new: the roomiest point of an area against probes of it; zones folded, kept and fresh, and a name put by hand; zones under the pointer and among the names; the document's commands with undo, merges between clients and quarantine; the editor painting, naming, reshaping and moving areas; the tool's options, the outline, the canvas by pointer and the View stage's hold, with axe checks), 27 GPU tests, scene goldens unchanged, 19 end-to-end tests (1 new: an area painted, named, reshaped, its name dragged, kept across a reload and removed).
+
+**Not done, on purpose** (DEFERRED): an area's own look on the map and in exports, more kinds of zone with a choice among them, and a control that lets a name put by hand stand by itself again.
+
+## Realms (2026-11-25)
+
+Realms follow areas in M3 (PLAN D74): land held under a name, painted in Places. They were built as kingdoms and renamed the same day (the owner's word), with the tool's key; how they look is the owner's pick of three renders.
+
+- **The Realm tool** (R) belongs to Places and paints with the brush. The world's pack names it and what it paints (the fantasy pack calls a polity a realm), so no genre is in the app's own words. When a stroke is let go a field opens where the name will stand, on the land the stroke takes in, which the engine says; the name founds the realm, its land and its name as one undo step. Until then nothing is in the world: further strokes join the land that waits, and Escape or another stage gives it up. Strokes that take in no land found nothing, and a notice says so.
+- **New, Add, Clear.** The tool's options say what a stroke does. Add paints more land for the selected realm, taken from whoever holds it; Clear paints land that no one holds. With no realm selected Add stays in reach, dimmed, and says how to select one.
+- **No two realms hold the same ground.** Their land is one paint layer (schema step 4), where a stroke overwrites what lay under it: a realm is what was painted for it and not painted over since, cut to the land.
+- **Borders keep to rivers.** On every derive a territory's edge painted within 4 mm on paper of a watercourse runs along it, through the course's own points, and one painted within 4 mm more is drawn toward it, so a border leaves a river in a curve. Both sides of a border are carried alike: nothing opens between two realms and nothing is held twice. A river the land moves takes the border with it. Toward a river's source the pull fades out. Where two watercourses both draw a point, it is drawn toward the one that draws it more strongly, by as much as that one outdoes the other: midway between two rivers a border stays where it was painted.
+- **The look.** Each realm lays a band of its color inside its own edge, along shores and borders alike: strongest at the edge and gone 3.4 mm in, with a level strip over the first 0.7 mm. A border that runs overland is drawn as a fine line; along a river or a shore the water is the line. Band and line are part of the surface: they lie on the ground, behind nearer peaks, and are as crisp as the shore at any magnification, on screen, on a world's card and in export.
+- **Colors.** A style lists eight realm colors, each a role with a light and a dark tone, the same in Ink and Atlas. A realm takes the first that the fewest realms have, and keeps it in every style and scheme. Tests hold every band apart from every ground it may lie on (mild, cold and hot, dry and soaked, and snow) and any two bands apart from each other, in both schemes.
+- **Its name** is a tag where its land is roomiest, dragged anywhere on its own land as one undo step. A realm that holds no land is listed as unplaced with Paint, which takes up the tool to paint land for it. Removing its name leaves its land to no one; the strokes stay, so undo brings back the name and all of the land.
+- **To a pointer** a realm lies under rivers, cover, relief and areas, and over the land. **Where the world is only viewed** it is selected like any name, and never changed.
+- **In the document** a realm is a polity: an entity with its class and its color, found by `territory`, and the strokes of the political layer painted with its id (DATA_MODEL §4.2, §4.4). Two commands, one undo step each: `paintPolity`, `paintTerritory`. A polity with no class is quarantined; a color gone wrong costs a realm its color and nothing else.
+- **In the engine** territories are a stage of their own: folded, carried onto the rivers, cut to the land, and for the tiles near an edge worked into fields (who holds each sample, how far the edge lies, whether it runs overland), each kept while what it reads stands. The terrain is untouched: fingerprinted the way the commit before did it, the fixture's coast, heights, cover, rivers and climate come out the very same, with realms and without.
+- **Found on the way**, in a border: each point of an outline was drawn toward whichever water lay nearest, so a border between two watercourses within reach of both, or past the head of a stream with a river beyond it, was thrown from one side to the other between two neighboring points: a notch tens of kilometers deep, seen in the built app. The pull now falls to nothing wherever the water a point is drawn toward changes, and such a border crosses in a curve. Along one river nothing changed; the fixture's borders moved in four places, by a few pixels each.
+- **Found on the way**, in the tests: two randomized tests failed about one run in four, before the border was mended and after. Neither had found a wrong border. Where two borders part within reach of a river each outline cuts the corner by its own points, and the two may hold a sliver twice: 12 km² at most over 3,000 random paintings, a tenth of a square millimeter on paper, where the test allowed a millionth of the land. And where a border meets the shore, the two edges that meet there lie equally near the samples round the corner, so a tile may say either runs overland. Both tests now allow exactly that, and pass over thousands of random cases.
+- **Found on the way**, in what a frame costs:
+  - The realm colors were a uniform array. The renderer sends an array again with every draw, where it sends a single value only when it changes, and that cost **every** world's frame 1.4 ms at 1600%, realms or none, and 1.9 ms with them. Each color has a uniform of its own now, and a world with no realms draws in the time it did. (The switch that turns the realm drawing on per tile was suspected first and is not the cause: with the colors in single uniforms it costs nothing that can be measured, so it stays as the rivers' switch is.)
+  - Name tags followed the map by `left` and `top`, so a dozen of them were laid out and painted again on every frame of a pan: 1.2 ms at 100%. They follow it by a transform now, each on a layer of its own. The frame measurement's world had never had a name on it; it has twelve realms now.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, which now paints realms too, three realms on the archipelago and a grid of twelve on the heavy world; medians of five)
+
+| World              | Realms | Their share of a first open | A realm's stroke | A land stroke, before and now | A mountain stroke, before and now |
+| ------------------ | ------ | --------------------------- | ---------------- | ----------------------------- | --------------------------------- |
+| Archipelago        | 3      | about 180 ms of 1.5 s       | 50 ms            | 125 and 172 ms                | 100 and 120 ms                    |
+| Heavy with terrain | 12     | about 0.8 s of 11 s         | 145 ms           | 400 and 650 ms                | 233 and 270 ms                    |
+
+Where a first open's share goes on the archipelago: 108 ms the tiles' fields, 34 ms the roomiest point of each realm, 19 ms carrying onto the rivers, 10 ms cutting to the land. A realm's stroke there: 20 ms the two territories it changes, 17 ms their roomiest points, 8 ms the tiles. A land stroke carries and cuts every realm near the coast it moves; on the heavy world, whose continent is one ring of coast, that is all twelve (134 of its 242 ms). An area's stroke stays 1 and 3 ms, and a forest stroke 29 and 103 ms.
+
+**A frame** (3456 x 2234 canvas, M1 Pro, frame cap off; `PERF=1 pnpm --filter web test:e2e magnify`, runs alternated, two of each)
+
+| Magnification | The commit before | Now, no realms | Now, twelve realms | Twelve realms as first built |
+| ------------- | ----------------- | -------------- | ------------------ | ---------------------------- |
+| 100%          | 7.4 ms            | 7.4 ms         | 8.5 ms             | 9.9 ms                       |
+| 200%          | 9.0 ms            | 9.0 ms         | 10.4 ms            | 11.3 ms                      |
+| 400%          | 6.0 ms            | 6.0 ms         | 7.0 ms             | 7.9 ms                       |
+| 1600%         | 0.3 ms            | 0.3 ms         | 0.3 ms             | 2.2 ms                       |
+
+Realms cost a frame about 1.1 ms where they show: four reads of the tile's fields and the band's arithmetic, on every pixel of a tile near an edge (as first built, without realms, 1600% read 1.7 ms). Three ways to make that cheaper were tried and gained nothing on this GPU: skipping the work for pixels deep inside a realm by one read, the holder worked out without a loop, and a second variant of the shader for tiles with realms.
+
+**Against PLAN §2:** a realm's stroke is a regional edit and meets its 100 ms on a typical world; on the heavy world it misses, as every stroke there does. With realms on the map a land stroke and a mountain stroke take 48 and 17 ms longer on a typical world, and a first open 12% longer; the frame at low magnification, already over its 4 ms, is 1.1 ms further over where realms show.
+
+**Tests:** 963 unit, property and component tests (120 new: an outline carried onto a river, eased off it and past a stream's mouth, between two rivers and past a stream's head with no jump, and the two sides of a border carried alike, whatever is painted; territories as a partition of the land, kept and fresh; the tiles' fields against a measure of every edge; a point between samples, the band and the line in the reference; the realm colors told apart on every ground; the document's commands with undo, merges and quarantine, and schema step 4; the editor founding, adding and clearing; the tool's options, the outline, the canvas by pointer and the View stage's hold, with axe checks), 32 GPU tests (5 new: band, line and shore against the reference, flat and lifted, and a realm recolored by a palette with no tile sent again), the scene golden updated to pin who holds each tile and unchanged in three browsers, 20 end-to-end tests (1 new: two realms founded, their colors and the border's line read off the canvas, Add and Clear, the outline, and a reload).
+
+**Not done, on purpose** (DEFERRED): provinces nested in realms, borders along ridges, a border tool, a choice of a realm's color, more kinds of polity with a choice among them, and the three costs above that are left (the roomiest point, carrying every realm when any river changes, cutting every realm to a one-ring coast).
+
 ## Next up
 
 1. **The usability checkpoint** for M0 and M2, whenever testers are at hand.
-2. **M3, opening with named regions** (the owner's ask, 2026-11-25): an area painted in Places and named in place, such as a plain inside a kingdom; then kingdoms as political layers, settlements, roads and bridges (PLAN §8).
+2. **M3, on from realms:** settlements and sites with anchors, then routes with their bridges (PLAN §8).
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 
 ## Known notes

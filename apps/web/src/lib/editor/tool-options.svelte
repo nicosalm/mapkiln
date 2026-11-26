@@ -1,3 +1,8 @@
+<!--
+	The choices of the painting tool in hand: the classes an area tool paints, or what a stroke
+	of the Area tool does. A choice that cannot be made now stays in reach of the pointer and
+	the keyboard, so that its tooltip can say why and what would allow it.
+-->
 <script lang="ts">
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
@@ -10,14 +15,11 @@
 	let { editor }: { editor: Editor } = $props();
 
 	const tool = $derived(toolById(editor.tool));
-	const layer = $derived(tool.paints && tool.paints.layer !== 'surface' ? tool.paints.layer : undefined);
-	const options = $derived(layer ? editor.areaOptions(layer) : []);
-	const selected = $derived(
-		layer ? String(options.findIndex((option) => option.value === editor.areaClass[layer])) : '',
-	);
+	const options = $derived(editor.toolOptions(tool));
+	const selected = $derived(String(options.findIndex((option) => option.chosen)));
 </script>
 
-{#if layer}
+{#if options.length > 0}
 	<div class="bg-surface-raised absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border p-1 shadow-md">
 		<!-- One option is always chosen: pressing the chosen one again leaves it chosen. -->
 		<ToggleGroup.Root
@@ -25,10 +27,10 @@
 			bind:value={
 				() => selected,
 				(value) => {
-					if (value !== '') editor.chooseAreaOption(layer, Number(value));
+					if (value !== '') editor.chooseToolOption(tool, Number(value));
 				}
 			}
-			aria-label={`${tool.label} to paint`}
+			aria-label={tool.options}
 		>
 			{#each options as option, index (option.label)}
 				{@const key = AREA_OPTION_KEYS[index]}
@@ -39,15 +41,21 @@
 								{...props}
 								value={String(index)}
 								aria-keyshortcuts={key}
-								class="relative pr-4! text-sm"
+								aria-disabled={option.disabledReason ? 'true' : undefined}
+								class="relative pr-4! text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
 							>
 								{option.label}
 								{#if key}<KeyCue binding={key} />{/if}
 							</ToggleGroup.Item>
 						{/snippet}
 					</Tooltip.Trigger>
-					{#if key}
-						<Tooltip.Content side="bottom"><Kbd.Root>{key}</Kbd.Root></Tooltip.Content>
+					{#if option.disabledReason}
+						<Tooltip.Content side="bottom" class="max-w-56">{option.disabledReason}</Tooltip.Content>
+					{:else if key || option.hint}
+						<Tooltip.Content side="bottom" class="flex max-w-64 items-center gap-2">
+							{#if option.hint}<span>{option.hint}</span>{/if}
+							{#if key}<Kbd.Root>{key}</Kbd.Root>{/if}
+						</Tooltip.Content>
 					{/if}
 				</Tooltip.Root>
 			{/each}

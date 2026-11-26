@@ -12,12 +12,15 @@
 	import KeyCue from './key-cue.svelte';
 	import { keyCue, SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
-	import { TOOLS, type ToolId, toolById, toolHint, toolsOf } from './tools';
+	import { TOOLS, type ToolId, toolById, toolHint, toolLabel, toolsOf } from './tools';
 
 	let { editor }: { editor: Editor } = $props();
 
-	/** The tools of the stage in use, then those at hand in every stage (PLAN D67). */
-	const tools = $derived(toolsOf(editor.stage));
+	/**
+	 * The tools of the stage in use, then those at hand in every stage (PLAN D67): those the
+	 * world's content pack has anything for, each called what the pack calls it.
+	 */
+	const tools = $derived(toolsOf(editor.stage, editor.content));
 
 	function selectTool(value: string) {
 		const tool = TOOLS.find((candidate) => candidate.id === value);
@@ -44,7 +47,7 @@
 						<ToggleGroup.Item
 							{...props}
 							value={tool.id}
-							aria-label={tool.label}
+							aria-label={toolLabel(tool, editor.content)}
 							aria-keyshortcuts={keyCue(tool.shortcut)}
 							class="relative"
 						>
@@ -55,10 +58,10 @@
 				</Tooltip.Trigger>
 				<Tooltip.Content side="right" class="max-w-56">
 					<div class="flex items-center gap-2 font-medium">
-						{tool.label}
+						{toolLabel(tool, editor.content)}
 						<Kbd.Root>{tool.shortcut.toUpperCase()}</Kbd.Root>
 					</div>
-					<p class="opacity-80">{toolHint(tool, editor.stage)}</p>
+					<p class="opacity-80">{toolHint(tool, editor.stage, editor.content)}</p>
 				</Tooltip.Content>
 			</Tooltip.Root>
 		{/each}

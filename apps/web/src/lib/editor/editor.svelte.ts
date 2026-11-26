@@ -3,23 +3,34 @@ import {
 	type NamedEntity,
 	nameThing,
 	type PaintTarget,
+	paintPolity,
 	paintStroke,
+	paintTerritory,
+	paintZone,
 	readWorld,
 	removeEntity,
 	renameEntity,
+	reshapeZone,
+	setLabelPlacement,
 	setWorldSetting,
 	setWorldStyle,
+	type ZoneStroke,
 } from '@map/doc';
 import {
 	type AreaLayerId,
+	type AreaOp,
 	type Derived,
 	type DeriveInput,
 	type Found,
 	inputDigest,
 	type NamedType,
+	type PaintedType,
 	type Placement,
 	type Pointing,
+	type Polity,
 	type WorldLayers,
+	type Zone,
+	zoneStanding,
 } from '@map/engine';
 import {
 	COLOR_STYLE,
@@ -41,6 +52,7 @@ import {
 	type Scene,
 	seenGroundY,
 } from '@map/scene';
+import { notify } from '../notify';
 import type { OpenWorld } from '../worlds/worlds';
 import { type BrushSizing, brushSizing } from './brush';
 import {
@@ -52,6 +64,7 @@ import {
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
+	METERS_PER_MM,
 	OUTLINE_STEP_PX,
 	POINT_REACH_PX,
 	REVEAL_MARGIN_PX,
@@ -61,10 +74,22 @@ import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
-import { NAME_GROUPS, nounOf } from './names';
+import { isPainted, isSeeded, NAME_GROUPS, nounOf } from './names';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
 import { STAGES, type StageId, stageById } from './stages';
-import { type ToolDef, type ToolId, toolById } from './tools';
+import {
+	POLITY_MODES,
+	type PolityMode,
+	type ToolDef,
+	type ToolId,
+	toolById,
+	toolNoun,
+	toolPainting,
+	withNoun,
+	ZONE_MODES,
+	type ZoneMode,
+} from './tools';
+import { StrokeTrail } from './trail.svelte';
 import {
 	centeredView,
 	clampToBounds,
@@ -81,6 +106,16 @@ import {
 export interface AreaOption {
 	value: string | null;
 	label: string;
+}
+
+/** One choice in a painting tool's options bar, as the bar shows it. */
+export interface ToolOption {
+	label: string;
+	chosen: boolean;
+	/** What choosing it does, where its label alone does not say. */
+	hint?: string;
+	/** Why it cannot be chosen now, and what would let it be. */
+	disabledReason?: string;
 }
 
 /** One of the world's settings as the settings panel shows it. */
@@ -106,14 +141,49 @@ export interface ShownOutline {
 }
 
 /**
- * A name being typed: another for an entity that has one, or the first for one of the
- * unnamed things found at a point.
+ * Ground painted for a name it does not have yet: a zone's (PLAN D73), or the first land of
+ * a polity (PLAN D74). Either is nothing but its name and its ground, so nothing of it is in
+ * the world until the name is given.
  */
-export type Naming = { entityId: string } | { candidates: Found[]; chosen: number };
+export interface WaitingGround {
+	/** What the ground is painted for. */
+	kind: PaintedType;
+	/** The entity it will be named by, once it has its name. */
+	entityId: string;
+	strokes: ZoneStroke[];
+	/** The strokes as they were drawn on the page: shown until the map itself shows them. */
+	trail: Ring[];
+	/** Where the name will stand, on the ground. */
+	at: Point;
+}
+
+/**
+ * A name being typed: another for an entity that has one, the first for one of the unnamed
+ * things found at a point, or the name of a zone or a polity whose ground was just painted.
+ */
+export type Naming =
+	| { entityId: string }
+	| { candidates: Found[]; chosen: number }
+	| { ground: WaitingGround };
 
 const CLEAR_LABEL = 'Clear';
-const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [] };
+const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
 const NO_SETTINGS: SettingValues = {};
+const NEEDS_A_ZONE =
+	'Select an area first: click its name in the outline, or the area itself with Select.';
+const NEEDS_A_POLITY =
+	'Select a {noun} first: click its name in the outline, or the {noun} itself with Select.';
+const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over land to found one.';
+
+/** A stroke as the political layer would hold it, for asking the engine what it would come to. */
+function territoryOp({ id, shape }: ZoneStroke, entityId: string): AreaOp {
+	return { id, value: entityId, shape: [...shape], corridorM: 0, roughness: 0 };
+}
+
+/** Whether a tool's layer is ground painted for a name, and not a class painted on a paint layer. */
+function isPaintedLayer(layer: NonNullable<ToolDef['paints']>['layer']): layer is PaintedType {
+	return layer === 'zone' || layer === 'polity';
+}
 
 /** A slider's value as its setting counts it: a whole number of steps, free of rounding noise. */
 function toStep({ step, min, max }: WorldSetting, value: number): number {
@@ -141,6 +211,28 @@ export class Editor {
 
 	/** Every stroke in the world, per paint layer. */
 	layers = $state.raw<WorldLayers>(NO_LAYERS);
+	/** The zones painted over the world, as the document has them. */
+	zones = $state.raw<Zone[]>([]);
+	/** The polities there are, as the document has them. */
+	polities = $state.raw<Polity[]>([]);
+	/** What a stroke of the zone tool does, while a zone is selected for it to work on. */
+	#zoneMode = $state<ZoneMode>('new');
+	/** What a stroke of the polity tool does. */
+	#polityMode = $state<PolityMode>('new');
+	/**
+	 * Ground painted for a new polity while the engine says where its name will stand: it
+	 * waits for its name from then on.
+	 */
+	#founding = $state.raw<Omit<WaitingGround, 'at'>>();
+	/**
+	 * Every zone's outline where it is drawn on the page, by the id of its entity: zones show
+	 * nothing on the map, so they are outlined while the tool that paints them is in hand.
+	 */
+	zoneOutlines = $state.raw<(ShownOutline & { entityId: string })[]>([]);
+	/** What strokes paint, shown where the brush went until the map itself shows it (PLAN D52). */
+	readonly trail = new StrokeTrail();
+	/** Whether the stroke being drawn will join ground that waits for its name. */
+	#joining = false;
 	/** What the world has tuned for itself: setting id to value. */
 	settings = $state.raw<SettingValues>(NO_SETTINGS);
 	/** Whether the world settings panel is showing. */
@@ -287,6 +379,7 @@ export class Editor {
 		this.#stage = stage;
 		this.pointAt(undefined);
 		this.naming = undefined;
+		this.#founding = undefined;
 		this.placingId = undefined;
 	}
 
@@ -300,13 +393,17 @@ export class Editor {
 
 	/** Total strokes across every layer. */
 	get strokeCount(): number {
-		return this.layers.surface.length + this.layers.relief.length + this.layers.cover.length;
+		const { surface, relief, cover, political } = this.layers;
+		return surface.length + relief.length + cover.length + political.length;
 	}
 
-	/** What a painting tool paints right now, or undefined for tools that don't paint. */
+	/**
+	 * What a tool that paints a class on a layer paints right now; nothing for a tool that
+	 * paints none: one that paints ground for a name (a zone's, a polity's land).
+	 */
 	paintTarget(tool: ToolDef): PaintTarget | undefined {
 		const paints = tool.paints;
-		if (!paints) return undefined;
+		if (!paints || paints.layer === 'zone' || paints.layer === 'polity') return undefined;
 		return paints.layer === 'surface'
 			? paints
 			: { layer: paints.layer, value: this.areaClass[paints.layer] };
@@ -326,6 +423,125 @@ export class Editor {
 		if (option) this.areaClass = { ...this.areaClass, [layer]: option.value };
 	}
 
+	/** The zone that is selected: what the zone tool adds ground to and takes it from. */
+	get selectedZone(): NamedEntity | undefined {
+		const entity = this.entity(this.selectedId);
+		return entity?.type === 'zone' ? entity : undefined;
+	}
+
+	/**
+	 * What a stroke of the zone tool does. Reshaping works on the zone that is selected: with
+	 * none selected, a stroke makes a new one.
+	 */
+	get zoneMode(): ZoneMode {
+		return this.selectedZone ? this.#zoneMode : 'new';
+	}
+
+	set zoneMode(mode: ZoneMode) {
+		const reshapes = ZONE_MODES.find(({ id }) => id === mode)?.reshapes;
+		if (!reshapes || this.selectedZone) this.#zoneMode = mode;
+	}
+
+	/** The polity that is selected: what the polity tool paints more land for. */
+	get selectedPolity(): NamedEntity | undefined {
+		const entity = this.entity(this.selectedId);
+		return entity?.type === 'polity' ? entity : undefined;
+	}
+
+	/**
+	 * What a stroke of the polity tool does. Giving land to a polity works on the one that is
+	 * selected: with none selected, a stroke founds a new one.
+	 */
+	get polityMode(): PolityMode {
+		const needs = POLITY_MODES.find(({ id }) => id === this.#polityMode)?.needsSelected;
+		return needs && !this.selectedPolity ? 'new' : this.#polityMode;
+	}
+
+	set polityMode(mode: PolityMode) {
+		const needs = POLITY_MODES.find(({ id }) => id === mode)?.needsSelected;
+		if (!needs || this.selectedPolity) this.#polityMode = mode;
+	}
+
+	/** The kind of polity this world's strokes found: the first its content pack lists. */
+	private get polityClass() {
+		return this.content.polities[0];
+	}
+
+	/** What the polities this world's strokes found are called. */
+	get polityNoun(): string {
+		return this.polityClass?.noun ?? NAME_GROUPS.polity.noun;
+	}
+
+	/**
+	 * The color a new polity takes: of the realm colors the style has, the first that the
+	 * fewest polities have, so neighbors are told apart for as long as there are colors.
+	 */
+	private get nextRealmColor(): number {
+		const uses = this.style.terrain.realm.colors.map(() => 0);
+		for (const { color } of this.polities) {
+			if (color >= 1 && color <= uses.length) uses[color - 1] = (uses[color - 1] ?? 0) + 1;
+		}
+		return uses.indexOf(Math.min(...uses)) + 1;
+	}
+
+	/** The kind of zone this world's strokes make: the first its content pack lists. */
+	private get zoneClass() {
+		return this.content.zones[0];
+	}
+
+	/** What the zones this world's strokes make are called. */
+	get zoneNoun(): string {
+		return this.zoneClass?.noun ?? NAME_GROUPS.zone.noun;
+	}
+
+	/**
+	 * What a painting tool's options bar offers: the classes of an area tool, or what a stroke
+	 * of the zone tool or the polity tool does. Nothing for a tool with nothing to choose.
+	 */
+	toolOptions(tool: ToolDef): ToolOption[] {
+		const paints = tool.paints;
+		if (!paints || paints.layer === 'surface') return [];
+		if (paints.layer === 'polity') {
+			const noun = toolNoun(tool, this.content);
+			const unusable = this.selectedPolity ? undefined : withNoun(NEEDS_A_POLITY, noun);
+			return POLITY_MODES.map(({ id, label, hint, needsSelected }) => ({
+				label,
+				hint: withNoun(hint, noun),
+				chosen: this.polityMode === id,
+				...(needsSelected && unusable ? { disabledReason: unusable } : {}),
+			}));
+		}
+		if (paints.layer === 'zone') {
+			const unusable = this.selectedZone ? undefined : NEEDS_A_ZONE;
+			return ZONE_MODES.map(({ id, label, hint, reshapes }) => ({
+				label,
+				hint,
+				chosen: this.zoneMode === id,
+				...(reshapes && unusable ? { disabledReason: unusable } : {}),
+			}));
+		}
+		const chosen = this.areaClass[paints.layer];
+		return this.areaOptions(paints.layer).map(({ value, label }) => ({
+			label,
+			chosen: value === chosen,
+		}));
+	}
+
+	/** Picks a painting tool's option by position (shortcut keys 1, 2, 3...). */
+	chooseToolOption(tool: ToolDef, index: number): void {
+		const paints = tool.paints;
+		if (!paints || paints.layer === 'surface') return;
+		if (paints.layer === 'zone') {
+			const mode = ZONE_MODES[index];
+			if (mode) this.zoneMode = mode.id;
+		} else if (paints.layer === 'polity') {
+			const mode = POLITY_MODES[index];
+			if (mode) this.polityMode = mode.id;
+		} else {
+			this.chooseAreaOption(paints.layer, index);
+		}
+	}
+
 	paint(target: PaintTarget, shape: Ring[], corridorM: number): void {
 		if (!this.canEdit) return;
 		paintStroke(this.world.session, {
@@ -336,6 +552,156 @@ export class Editor {
 			roughness: DEFAULT_ROUGHNESS,
 			now: Date.now(),
 		});
+	}
+
+	/**
+	 * A stroke of a painting tool begins. One that will join ground waiting for its name takes
+	 * the keyboard from the name being typed, not the name: what was typed waits with the ground.
+	 */
+	beginStroke(tool: ToolDef): void {
+		const layer = tool.paints?.layer;
+		this.#joining =
+			layer !== undefined && isPaintedLayer(layer) && this.waiting(layer) !== undefined;
+	}
+
+	/** The ground of a kind that waits for its name, if any does. */
+	private waiting(kind: PaintedType): WaitingGround | undefined {
+		const ground = this.naming && 'ground' in this.naming ? this.naming.ground : undefined;
+		return ground?.kind === kind ? ground : undefined;
+	}
+
+	/** The stroke being drawn was abandoned: nothing of it is painted. */
+	cancelStroke(): void {
+		this.#joining = false;
+		this.trail.cancel();
+	}
+
+	/**
+	 * A stroke of a painting tool was let go: paints what it covers, as the tool and its
+	 * options say. Its trail stays in view until the map shows what it painted.
+	 */
+	stroke(tool: ToolDef, shape: Ring[], corridorM: number): void {
+		this.#joining = false;
+		const target = this.paintTarget(tool);
+		if (!this.canEdit || !tool.paints) {
+			this.trail.cancel();
+		} else if (target) {
+			this.paint(target, shape, corridorM);
+			this.trail.release(this.revision);
+		} else if (tool.paints.layer === 'polity') {
+			void this.strokePolity(shape);
+		} else {
+			this.strokeZone(shape);
+		}
+	}
+
+	/**
+	 * A stroke of the zone tool. It reshapes the selected zone at once; ground for a new zone
+	 * waits for its name, and further strokes before the name is given join the same ground.
+	 */
+	private strokeZone(shape: Ring[]): void {
+		const stroke: ZoneStroke = { id: `op_${crypto.randomUUID()}`, shape };
+		const mode = this.zoneMode;
+		const zone = this.selectedZone;
+		if (zone && mode !== 'new') {
+			reshapeZone(this.world.session, {
+				entityId: zone.id,
+				stroke,
+				adds: mode === 'add',
+				now: Date.now(),
+			});
+			this.trail.release(this.revision);
+			return;
+		}
+		const waiting = this.waiting('zone');
+		const strokes = [...(waiting?.strokes ?? []), stroke];
+		const at = zoneStanding(
+			strokes.map(({ id, shape: rings }) => ({ id, shape: [...rings], adds: true })),
+			{ frame: this.frame, extent: this.bounds, metersPerMm: METERS_PER_MM },
+		);
+		// A stroke that takes in no ground of the world is nothing to name, and neither is any
+		// stroke in a world whose pack has no kind of zone to make of it.
+		if (!at || !this.zoneClass) {
+			this.trail.cancel();
+			return;
+		}
+		const trail = [...(waiting?.trail ?? []), ...this.trail.take()];
+		const entityId = waiting?.entityId ?? `e_${crypto.randomUUID()}`;
+		this.select(undefined);
+		this.naming = { ground: { kind: 'zone', entityId, strokes, trail, at } };
+	}
+
+	/**
+	 * A stroke of the polity tool. It gives its ground to the selected polity, or to no one, at
+	 * once. Ground for a new polity waits for its name where that name will stand: on the land
+	 * the strokes take in, which the engine says. Further strokes before the name is given join
+	 * the same ground, and strokes that take in no land found nothing.
+	 */
+	private async strokePolity(shape: Ring[]): Promise<void> {
+		const stroke: ZoneStroke = { id: `op_${crypto.randomUUID()}`, shape };
+		const mode = this.polityMode;
+		if (mode !== 'new') {
+			const entityId = mode === 'add' ? (this.selectedPolity?.id ?? null) : null;
+			paintTerritory(this.world.session, { entityId, stroke, now: Date.now() });
+			this.trail.release(this.revision);
+			return;
+		}
+		if (!this.polityClass) {
+			this.trail.cancel();
+			return;
+		}
+		const named = this.waiting('polity');
+		const before = named ?? this.#founding;
+		const gathered = {
+			kind: 'polity' as const,
+			entityId: before?.entityId ?? `e_${crypto.randomUUID()}`,
+			strokes: [...(before?.strokes ?? []), stroke],
+			trail: [...(before?.trail ?? []), ...this.trail.take()],
+		};
+		// Ground that waits for its name already keeps its field where it is until the engine
+		// says where the name stands with this stroke taken in.
+		if (named) this.naming = { ground: { ...gathered, at: named.at } };
+		else this.#founding = gathered;
+		const at = await this.#engine.standing(
+			this.world.summary.id,
+			gathered.strokes.map((painted) => territoryOp(painted, gathered.entityId)),
+		);
+		// A later stroke has joined the ground meanwhile, or the ground was given up: that
+		// stroke's own answer places the name, or there is none to place.
+		const now = this.waiting('polity') ?? this.#founding;
+		if (now?.strokes.at(-1)?.id !== stroke.id) return;
+		if (!at) {
+			if (this.#founding) {
+				this.#founding = undefined;
+				notify.info(withNoun(NO_LAND_FOR_A_POLITY, this.polityNoun));
+			}
+			return;
+		}
+		if (this.#founding) this.select(undefined);
+		this.#founding = undefined;
+		this.naming = { ground: { ...gathered, at } };
+	}
+
+	/** Everything a brush has painted that the map does not show yet, where it was drawn. */
+	get trailRings(): Ring[] | undefined {
+		const waiting = this.naming && 'ground' in this.naming ? this.naming.ground.trail : [];
+		const rings = [...(this.trail.rings ?? []), ...waiting, ...(this.#founding?.trail ?? [])];
+		return rings.length > 0 ? rings : undefined;
+	}
+
+	/**
+	 * Takes up the tool that paints ground for a name, to paint more for it: what a zone with
+	 * no ground left needs, and a polity that holds no land.
+	 */
+	paintInto(id: string): void {
+		const entity = this.entity(id);
+		if (!entity || !isPainted(entity.type) || !this.canEdit) return;
+		const tool = toolPainting(entity.type);
+		if (!tool) return;
+		this.tool = tool.id;
+		this.select(id);
+		if (entity.type === 'zone') this.zoneMode = 'add';
+		else this.polityMode = 'add';
 	}
 
 	/** Every setting a world may tune, with the value it has now. */
@@ -396,10 +762,18 @@ export class Editor {
 		return this.entities.filter((entity) => this.isUnplaced(entity));
 	}
 
-	/** What a named thing is called: by what it names now, or by its type while it names nothing. */
+	/**
+	 * What a named thing is called: by what it names now; while it names nothing, by its class
+	 * if it was painted for its name, and else by its type.
+	 */
 	nounOfEntity(entity: NamedEntity): string {
 		const thing = this.places.get(entity.id)?.thing;
-		return thing ? nounOf(this.content, thing) : NAME_GROUPS[entity.type].noun;
+		if (thing) return nounOf(this.content, thing);
+		const { type } = entity;
+		if (!isPainted(type)) return NAME_GROUPS[type].noun;
+		const painted = type === 'zone' ? this.zones : this.polities;
+		const classId = painted.find(({ id }) => id === entity.id)?.classId;
+		return classId === undefined ? NAME_GROUPS[type].noun : nounOf(this.content, { type, classId });
 	}
 
 	/** Where a point of the ground is drawn on the page: high ground is lifted up it. */
@@ -432,18 +806,22 @@ export class Editor {
 
 	/**
 	 * Everything a point of the page shows; of a name's own type alone, while it is being
-	 * placed. Where nothing can be named, only what has a name is there to point at.
+	 * placed, and for a zone's name its own zone alone: it stands on no other ground. Where
+	 * nothing can be named, only what has a name is there to point at.
 	 */
 	private async find(page: Point): Promise<Found[]> {
 		const ground = this.groundPoint(page);
-		const only = this.entity(this.placingId)?.type;
+		const placing = this.entity(this.placingId);
 		const namedOnly = !this.canEdit;
 		const found = await this.#engine.pick(
 			this.world.summary.id,
 			ground.x,
 			ground.y,
-			this.pointing(only),
+			this.pointing(placing?.type),
 		);
+		if (placing && !isSeeded(placing.type)) {
+			return found.filter(({ entityId }) => entityId === placing.id);
+		}
 		return namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
 	}
 
@@ -491,8 +869,9 @@ export class Editor {
 	}
 
 	/**
-	 * The outlines to draw over the map: what is being named or is selected, and what the
-	 * pointer is over, unless that is the same thing.
+	 * The outlines to draw over the map: every zone while the tool that paints zones is in
+	 * hand, what is being named or is selected, and what the pointer is over, unless that is
+	 * the same thing.
 	 */
 	get outlines(): ShownOutline[] {
 		const naming = this.naming;
@@ -501,6 +880,7 @@ export class Editor {
 		const [pointed] = this.pointed?.found ?? [];
 		const same = pointed?.entityId !== undefined && pointed.entityId === this.selectedId;
 		return [
+			...this.zoneOutlines.filter(({ entityId }) => entityId !== this.selectedId),
 			...(pointed && !same && !named ? [this.shown(pointed, false)] : []),
 			...(chosen ? [this.shown(chosen, true)] : []),
 		];
@@ -516,12 +896,43 @@ export class Editor {
 		const { x, y } = this.standing(entity);
 		const found = await this.#engine.pick(this.world.summary.id, x, y, this.pointing(entity.type));
 		if (this.selectedId !== entity.id) return;
-		this.selectedFound = found.find(({ entityId }) => entityId === entity.id) ?? found[0];
+		// Several names may hold on to one thing a seed finds; a zone is found by its own alone.
+		const another = isSeeded(entity.type) ? found[0] : undefined;
+		this.selectedFound = found.find(({ entityId }) => entityId === entity.id) ?? another;
+	}
+
+	/** Whether the tool that paints zones is in hand: every zone is then outlined. */
+	get paintsZones(): boolean {
+		return toolById(this.#tool).paints?.layer === 'zone';
+	}
+
+	/**
+	 * Finds every zone's outline again, for as long as the tool that paints zones is in hand:
+	 * that tool was taken up or put down, or the map or the magnification changed.
+	 */
+	async outlineZones(): Promise<void> {
+		if (!this.paintsZones) {
+			this.zoneOutlines = [];
+			return;
+		}
+		const found = await this.#engine.zones(this.world.summary.id, this.outlineStepM);
+		if (!this.paintsZones) return;
+		this.zoneOutlines = found.flatMap((zone) =>
+			zone.entityId === undefined ? [] : [{ ...this.shown(zone, false), entityId: zone.entityId }],
+		);
 	}
 
 	select(id: string | undefined): void {
+		// What a tool does to the thing selected is chosen for that thing: another starts afresh.
+		if (id !== this.selectedId) {
+			this.#zoneMode = 'new';
+			if (POLITY_MODES.find(({ id: mode }) => mode === this.#polityMode)?.needsSelected) {
+				this.#polityMode = 'new';
+			}
+		}
 		this.selectedId = id;
 		this.naming = undefined;
+		this.#founding = undefined;
 		if (id === undefined) this.selectedFound = undefined;
 	}
 
@@ -590,6 +1001,7 @@ export class Editor {
 	get namingAt(): Point | undefined {
 		const naming = this.naming;
 		if (!naming) return undefined;
+		if ('ground' in naming) return naming.ground.at;
 		if ('candidates' in naming) return naming.candidates[naming.chosen];
 		const entity = this.entity(naming.entityId);
 		return entity && this.standing(entity);
@@ -597,20 +1009,31 @@ export class Editor {
 
 	cancelNaming(): void {
 		this.naming = undefined;
+		this.#founding = undefined;
 	}
 
-	/** Gives the name typed, as one undo step; nothing typed gives none. */
+	/**
+	 * Gives the name typed, as one undo step; nothing typed gives none. Ground painted for a
+	 * zone becomes the zone with its name. It goes on waiting while nothing is typed, and while
+	 * a stroke that joins it is drawn: only giving the name up lets it go.
+	 */
 	commitName(text: string): void {
 		const naming = this.naming;
-		this.naming = undefined;
 		const name = text.trim();
-		if (!naming || name.length === 0 || !this.canEdit) return;
+		if (!naming || ('ground' in naming && (name.length === 0 || this.#joining))) return;
+		this.naming = undefined;
+		if (name.length === 0 || !this.canEdit) return;
 		if ('entityId' in naming) {
 			renameEntity(this.world.session, { id: naming.entityId, name });
 			return;
 		}
+		if ('ground' in naming) {
+			this.nameGround(naming.ground, name);
+			return;
+		}
 		const chosen = naming.candidates[naming.chosen];
-		if (!chosen) return;
+		// Only what a seed finds is named by pointing: a zone has its name from the start.
+		if (!chosen || !isSeeded(chosen.thing.type)) return;
 		const id = `e_${crypto.randomUUID()}`;
 		nameThing(this.world.session, {
 			id,
@@ -621,12 +1044,38 @@ export class Editor {
 		this.selectedId = id;
 	}
 
+	/**
+	 * Makes a zone or a polity of ground that waited for its name: the ground and the name,
+	 * one undo step.
+	 */
+	private nameGround({ kind, entityId, strokes, trail, at }: WaitingGround, name: string): void {
+		const classId = (kind === 'zone' ? this.zoneClass : this.polityClass)?.id;
+		if (classId === undefined) return;
+		const now = Date.now();
+		if (kind === 'zone') {
+			const featureId = `f_${crypto.randomUUID()}`;
+			paintZone(this.world.session, { entityId, featureId, classId, name, strokes, now });
+		} else {
+			const color = this.nextRealmColor;
+			paintPolity(this.world.session, { entityId, classId, name, color, strokes, now });
+		}
+		this.trail.hold(trail, this.revision);
+		// The name stands where it was typed from the start: the engine will say the same point,
+		// having worked it out the same way.
+		const typedAt: Placement = { id: entityId, ...at, thing: { type: kind, classId } };
+		this.places = new Map(this.places).set(entityId, typedAt);
+		this.selectedId = entityId;
+	}
+
 	/** Takes a name off the map: the selected one, unless one is given. One undo step. */
 	removeName(id = this.selectedId): void {
 		if (id && this.entity(id) && this.canEdit) removeEntity(this.world.session, id);
 	}
 
-	/** Starts pointing a name at another place: the next click on a thing of its type moves it there. */
+	/**
+	 * Starts pointing a name at another place: the next click on a thing of its type moves it
+	 * there. A zone's name is put that way on its zone's own ground.
+	 */
 	startPlacing(id: string): void {
 		if (!this.entity(id) || !this.canEdit) return;
 		this.tool = 'select';
@@ -640,12 +1089,17 @@ export class Editor {
 		this.pointAgain();
 	}
 
-	/** Moves the name being placed to the thing found, if one of its type was. */
+	/**
+	 * Moves the name being placed to the thing found, if one of its type was: a seed moves to
+	 * it, and a zone's name is put at the point found on its ground.
+	 */
 	private place([there]: Found[]): void {
-		const id = this.placingId;
-		if (!id || !there || !this.canEdit) return;
+		const entity = this.entity(this.placingId);
+		if (!entity || !there || !this.canEdit) return;
 		this.placingId = undefined;
-		moveSeed(this.world.session, { id, seed: { x: there.x, y: there.y } });
+		const at = { x: there.x, y: there.y };
+		if (isSeeded(entity.type)) moveSeed(this.world.session, { id: entity.id, seed: at });
+		else setLabelPlacement(this.world.session, { id: entity.id, at });
 	}
 
 	/** Points a name at the thing of its type at a point of the page, if there is one. */
@@ -787,6 +1241,8 @@ export class Editor {
 	private input(): DeriveInput {
 		return deriveInput({
 			layers: this.layers,
+			zones: this.zones,
+			polities: this.polities,
 			entities: this.entities,
 			settings: this.settings,
 			style: this.style,
@@ -803,16 +1259,21 @@ export class Editor {
 		this.#ground = groundSource(scene.items, scene.sea);
 		this.places = new Map(places.map((place) => [place.id, place]));
 		this.sceneRevision = revision;
+		this.trail.shown(revision);
 		this.pointAgain();
 	}
 
 	private refresh(prepared?: PreparedMap): void {
-		const { layers, entities, style, settings, quarantined } = readWorld(this.world.doc);
+		const { layers, zones, polities, entities, style, settings, quarantined } = readWorld(
+			this.world.doc,
+		);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
 		this.quarantined = quarantined.length;
 		this.layers = layers;
+		this.zones = zones;
+		this.polities = polities;
 		this.entities = entities;
 		// A name that is gone, by an undo or another's hand, is no longer selected, typed or placed.
 		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);

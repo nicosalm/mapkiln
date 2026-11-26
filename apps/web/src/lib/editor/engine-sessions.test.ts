@@ -18,7 +18,7 @@ const LATER_STROKES = 3;
 
 function input(count = ops.length): DeriveInput {
 	return {
-		layers: { surface: ops.slice(0, count), relief: [], cover: [] },
+		layers: { surface: ops.slice(0, count), relief: [], cover: [], political: [] },
 		frame: FIXTURE_FRAME,
 		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 		style: inkStyle,
@@ -183,6 +183,43 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 		expect(edited.scene).toEqual(deriveMap(input()).scene);
 		// Only the save is left to wait for.
 		expect(vi.getTimerCount()).toBe(1);
+	});
+
+	it('lists a world’s zones from what the engine itself derived, catching up first on a stored scene', async () => {
+		const [stroke] = ops;
+		const zoned: DeriveInput = {
+			...input(),
+			zones: [
+				{
+					id: 'e_field',
+					classId: 'area',
+					ops: [{ id: 'zop_1', shape: stroke?.shape ?? [], adds: true }],
+				},
+			],
+		};
+		const stores = memoryStores();
+		const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		// A world that is not open has nothing to list.
+		expect(await first.zones(WORLD, 10_000)).toEqual([]);
+		await first.derive(WORLD, zoned);
+		const listed = await first.zones(WORLD, 10_000);
+		expect(listed).toMatchObject([
+			{ entityId: 'e_field', thing: { type: 'zone', classId: 'area' } },
+		]);
+		expect(listed[0]?.rings.length).toBeGreaterThan(0);
+		await first.close(WORLD);
+		expect(await first.zones(WORLD, 10_000)).toEqual([]);
+
+		// Shown from its stored scene, the engine has made nothing yet: asked, it derives first.
+		const reopened = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);
+		await reopened.derive(WORLD, zoned);
+		expect(vi.getTimerCount()).toBe(1);
+		expect(await reopened.zones(WORLD, 10_000)).toEqual(listed);
+		expect(vi.getTimerCount()).toBe(0);
+		// A finer step gives the same zones with more of their outline.
+		const points = (found: typeof listed) =>
+			found.reduce((sum, { rings }) => sum + rings.reduce((n, ring) => n + ring.length, 0), 0);
+		expect(points(await reopened.zones(WORLD, 1_000))).toBeGreaterThanOrEqual(points(listed));
 	});
 
 	it('derives a world whose scene another build stored', async () => {

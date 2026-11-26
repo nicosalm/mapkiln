@@ -22,9 +22,23 @@ export class StrokeTrail {
 
 	/** The stroke was released and committed: it stays in view until `revision` is shown. */
 	release(revision: number): void {
-		const rings = [...(this.#held?.rings ?? []), ...(this.#drawing ?? [])];
-		this.#held = rings.length > 0 ? { rings, untilRevision: revision } : undefined;
+		this.hold(this.take(), revision);
+	}
+
+	/**
+	 * Takes what the stroke being drawn painted out of the trail: it is whoever took it that
+	 * shows it from here on, until what it paints is committed.
+	 */
+	take(): Ring[] {
+		const rings = this.#drawing ?? [];
 		this.#drawing = undefined;
+		return rings;
+	}
+
+	/** Strokes committed some time after they were let go stay in view until `revision` is shown. */
+	hold(rings: Ring[], revision: number): void {
+		const held = [...(this.#held?.rings ?? []), ...rings];
+		this.#held = held.length > 0 ? { rings: held, untilRevision: revision } : undefined;
 	}
 
 	/** The stroke being drawn was abandoned. */

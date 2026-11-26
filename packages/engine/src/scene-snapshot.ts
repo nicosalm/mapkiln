@@ -17,11 +17,21 @@ export interface SceneSnapshot {
 
 /**
  * A digest of everything a derive reads. Strokes never change, so each stands for itself by
- * its id; everything else goes in whole.
+ * its id, a zone's strokes as much as a layer's; everything else goes in whole, the polities
+ * among it.
  */
-export function inputDigest({ layers, ...rest }: DeriveInput): string {
+export function inputDigest({ layers, zones = [], ...rest }: DeriveInput): string {
 	const digest = new Fingerprint().addString(JSON.stringify(rest));
-	for (const ops of [layers.surface, layers.relief, layers.cover]) {
+	for (const ops of [layers.surface, layers.relief, layers.cover, layers.political]) {
+		digest.add(ops.length);
+		for (const op of ops) digest.addString(op.id);
+	}
+	digest.add(zones.length);
+	for (const { id, classId, ops, stand } of zones) {
+		digest
+			.addString(id)
+			.addString(classId)
+			.addString(JSON.stringify(stand ?? null));
 		digest.add(ops.length);
 		for (const op of ops) digest.addString(op.id);
 	}

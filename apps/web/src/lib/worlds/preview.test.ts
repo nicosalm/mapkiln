@@ -34,7 +34,7 @@ function land(id: string, x: number, y: number, halfWidth: number, halfHeight: n
 
 function input(surface: DeriveInput['layers']['surface'], style = atlasStyle): DeriveInput {
 	return {
-		layers: { surface, relief: [], cover: [] },
+		layers: { surface, relief: [], cover: [], political: [] },
 		frame: FIXTURE_FRAME,
 		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 		style,
@@ -122,9 +122,22 @@ describe('a world’s picture', () => {
 		expect(asked).toBe(3);
 	});
 
-	it('is the same picture for the same map, whatever is named on it, and another for another map', () => {
+	it('is the same picture for the same map, whatever is named or zoned on it, and another for another map', () => {
 		const named = { ...island, entities: [{ id: 'e_1', type: 'landmass' as const, x: 0, y: 0 }] };
 		expect(previewKey(named)).toBe(previewKey(island));
+		const [stroke] = island.layers.surface;
+		const zoned = {
+			...named,
+			zones: [
+				{
+					id: 'e_field',
+					classId: 'area',
+					ops: [{ id: 'zop_1', shape: stroke?.shape ?? [], adds: true }],
+					stand: { x: ISLAND.x, y: ISLAND.y },
+				},
+			],
+		};
+		expect(previewKey(zoned)).toBe(previewKey(island));
 		expect(previewKey(input(island.layers.surface, inkStyle))).not.toBe(previewKey(island));
 		expect(previewKey({ ...island, settings: { 'weather.rain': 0 } })).not.toBe(previewKey(island));
 		const more = input([...island.layers.surface, land('op_more', 0, 0, 50_000, 50_000)]);

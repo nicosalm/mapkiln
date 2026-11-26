@@ -3,31 +3,50 @@
 // break it. None of that is stored. On every derive each seed is looked up again in what the
 // derive made: the land, the painted areas cut to it, and the watercourses. A seed whose
 // thing is gone holds on to the nearest of its kind, if one is near, and is otherwise
-// unplaced. The same lookups say what a pointer is over.
+// unplaced. A zone and a polity need no seed: each was painted for its name, which stands
+// where its ground is roomiest or where it was put by hand. The same lookups say what a
+// pointer is over.
 import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
 import { cosSin } from '@map/shared';
-import { area, ClipType, getBounds, type Path64, type Paths64, type Rect64 } from 'clipper2-ts';
+import { ClipType, type Path64, type Paths64 } from 'clipper2-ts';
 import { distance, pathToRing, type WorldFrame } from './geometry';
-import { type RingEdges, ringEdges } from './ring-edges';
+import type { NamedArea } from './named-area';
+import {
+	type IndexedRing,
+	inBounds,
+	innermost,
+	type Nearest,
+	nearestEdge,
+	regionAt,
+	ringsOf,
+} from './rings';
 import { apply } from './surface';
 import type { Watercourse } from './terrain/watercourses';
 
-/** The kinds of thing a seed can name. */
-export const NAMED_TYPES = [
+/** The kinds of thing a seed can name: what the land and the weather make of what is painted. */
+export const SEEDED_TYPES = [
 	'landmass',
 	'water-body',
 	'watercourse',
 	'relief',
 	'cover-area',
 ] as const;
+export type SeededType = (typeof SEEDED_TYPES)[number];
+
+/** The kinds of thing painted for their names: a zone's ground, a polity's territory. */
+export const PAINTED_TYPES = ['zone', 'polity'] as const;
+export type PaintedType = (typeof PAINTED_TYPES)[number];
+
+/** Every kind of thing that has a name: those a seed names, and those painted for theirs. */
+export const NAMED_TYPES = [...SEEDED_TYPES, ...PAINTED_TYPES] as const;
 export type NamedType = (typeof NAMED_TYPES)[number];
 
 /** A name's hold on the map: the kind of thing it names, and the point that says which. */
 export interface EntitySeed {
 	/** The entity's id. */
 	id: string;
-	type: NamedType;
+	type: SeededType;
 	/** In world meters. */
 	x: number;
 	y: number;
@@ -38,16 +57,22 @@ export type Thing =
 	| { type: 'landmass' }
 	| { type: 'water-body'; body: 'lake' | 'sea' }
 	| { type: 'watercourse' }
-	| { type: 'relief' | 'cover-area'; classId: ClassId };
+	| { type: 'relief' | 'cover-area' | PaintedType; classId: ClassId };
 
 /** Where a name stands, as derived. */
 export interface Placement {
 	/** The entity's id: what this was derived from. */
 	id: string;
-	/** Where the name holds on, in world meters: its seed, or a point of the thing found near it. */
+	/**
+	 * Where the name holds on, in world meters: its seed, or a point of the thing found near
+	 * it; for a zone or a polity, where its ground is roomiest or where its name was put by hand.
+	 */
 	x: number;
 	y: number;
-	/** What it names; absent when its thing is gone and none of its kind is near. */
+	/**
+	 * What it names; absent when its thing is gone and none of its kind is near, when every
+	 * part of its zone was let go, or when its polity holds no land.
+	 */
 	thing?: Thing;
 }
 
@@ -57,7 +82,10 @@ export interface Found {
 	/** Where a name given here would hold on: the point itself, or the nearest of a watercourse. */
 	x: number;
 	y: number;
-	/** The name it already has: of several, the one whose seed lies nearest. */
+	/**
+	 * The name it already has: of several, the one whose seed lies nearest. A zone and a polity
+	 * always have their own.
+	 */
 	entityId?: string;
 	/** Its outline in world meters: closed rings, and for a watercourse its course. */
 	rings: Ring[];
@@ -77,6 +105,10 @@ export interface Nameable {
 	relief: readonly PaintedClass[];
 	cover: readonly PaintedClass[];
 	courses: readonly Watercourse[];
+	/** Every zone, with or without ground left. */
+	zones: readonly NamedArea[];
+	/** Every polity, with or without land: no two hold the same ground. */
+	polities: readonly NamedArea[];
 	frame: WorldFrame;
 	metersPerMm: number;
 }
@@ -115,100 +147,6 @@ const LANDMASS: Thing = { type: 'landmass' };
 const LAKE: Thing = { type: 'water-body', body: 'lake' };
 const SEA: Thing = { type: 'water-body', body: 'sea' };
 const WATERCOURSE: Thing = { type: 'watercourse' };
-
-/** A ring of an outline, with what is asked of it again and again. */
-interface IndexedRing {
-	path: Path64;
-	bounds: Rect64;
-	/** The area it encloses. */
-	size: number;
-	hole: boolean;
-	/** Its edges, for looking up by place, once asked for. */
-	edges?: RingEdges;
-	/** The rings standing directly inside it, once asked for. */
-	within?: IndexedRing[];
-	/** The ring with its points thinned, as last asked for. */
-	thin?: { stepUnits: number; path: Path64 };
-}
-
-/** The rings of each outline, smallest first: outlines never change, so each is indexed once. */
-const indexes = new WeakMap<Paths64, IndexedRing[]>();
-
-function ringsOf(outline: Paths64): IndexedRing[] {
-	let rings = indexes.get(outline);
-	if (!rings) {
-		rings = outline
-			.map((path) => {
-				const signed = area(path);
-				return { path, bounds: getBounds(path), size: Math.abs(signed), hole: signed < 0 };
-			})
-			.sort((a, b) => a.size - b.size);
-		indexes.set(outline, rings);
-	}
-	return rings;
-}
-
-function edgesOf(ring: IndexedRing): RingEdges {
-	ring.edges ??= ringEdges(ring.path, ring.bounds);
-	return ring.edges;
-}
-
-function inBounds({ left, top, right, bottom }: Rect64, x: number, y: number, by = 0): boolean {
-	return x >= left - by && x <= right + by && y >= top - by && y <= bottom + by;
-}
-
-/**
- * The smallest ring around a point: the point lies in the outline when that ring is no hole.
- * Rings of one outline never cross, so the smallest decides.
- */
-function innermost(
-	rings: readonly IndexedRing[],
-	x: number,
-	y: number,
-	largerThan?: IndexedRing,
-): IndexedRing | undefined {
-	for (const ring of rings) {
-		if (largerThan && (ring === largerThan || ring.size <= largerThan.size)) continue;
-		if (inBounds(ring.bounds, x, y) && edgesOf(ring).contains(x, y)) return ring;
-	}
-	return undefined;
-}
-
-/** The region of an outline a point lies in: the ring that bounds it from outside. */
-function regionAt(outline: Paths64, x: number, y: number): IndexedRing | undefined {
-	const ring = innermost(ringsOf(outline), x, y);
-	return ring && !ring.hole ? ring : undefined;
-}
-
-interface Nearest {
-	ring: IndexedRing;
-	x: number;
-	y: number;
-	/** In whole coordinate units: nearness is compared rounded, so every browser picks alike. */
-	distance: number;
-}
-
-/**
- * The nearest point of any ring's edge to a point, among those within a distance; equally
- * near, the first found stays. `nearerThan` asks only for one nearer than something already
- * found elsewhere.
- */
-function nearestEdge(
-	rings: readonly IndexedRing[],
-	x: number,
-	y: number,
-	within: number,
-	nearerThan?: number,
-): Nearest | undefined {
-	let best: Nearest | undefined;
-	for (const ring of rings) {
-		const bar = best?.distance ?? nearerThan;
-		if (!inBounds(ring.bounds, x, y, Math.min(within, bar ?? within))) continue;
-		const nearest = edgesOf(ring).nearest(x, y, within, bar);
-		if (nearest) best = { ring, ...nearest };
-	}
-	return best;
-}
 
 /** A point just past an edge, seen from a point: on the other side of that edge. */
 function across(edge: Nearest, x: number, y: number): { x: number; y: number } {
@@ -292,7 +230,7 @@ function areaAt(
 }
 
 /** The stretch of a course that carries water, and where it lies. */
-interface Wet {
+export interface Wet {
 	/** The first and last points of the stretch. */
 	from: number;
 	to: number;
@@ -303,7 +241,7 @@ interface Wet {
 
 const wetStretches = new WeakMap<Watercourse, Wet | null>();
 
-function wetOf(course: Watercourse): Wet | undefined {
+export function wetOf(course: Watercourse): Wet | undefined {
 	let wet = wetStretches.get(course);
 	if (wet === undefined) {
 		const { halves, course: points } = course;
@@ -406,7 +344,7 @@ interface NamedKind {
 const paintedReads = (classes: readonly PaintedClass[]) =>
 	classes.flatMap(({ classId, outline }) => [classId, outline]);
 
-const REGIONS: Record<Exclude<NamedType, 'watercourse'>, NamedKind> = {
+const REGIONS: Record<Exclude<SeededType, 'watercourse'>, NamedKind> = {
 	landmass: {
 		at: landAt,
 		edges: ({ land }) => [land],
@@ -429,7 +367,7 @@ const REGIONS: Record<Exclude<NamedType, 'watercourse'>, NamedKind> = {
 	},
 };
 
-function readsOf(type: NamedType, nameable: Nameable): readonly unknown[] {
+function readsOf(type: SeededType, nameable: Nameable): readonly unknown[] {
 	const { frame, metersPerMm } = nameable;
 	const own = type === 'watercourse' ? [nameable.courses] : REGIONS[type].reads(nameable);
 	return [frame.quantumM, metersPerMm, ...own];
@@ -477,7 +415,20 @@ function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
 	return a.length === b.length && a.every((read, index) => read === b[index]);
 }
 
-/** Where every name stands in what a derive made. */
+/** Where the name of ground painted for it stands, and what it names, while it has any ground. */
+function areaPlace(type: PaintedType, { id, classId, outline, x, y }: NamedArea): Placement {
+	return outline.length > 0 ? { id, x, y, thing: { type, classId } } : { id, x, y };
+}
+
+/** What a derive made of each kind of thing painted for its name. */
+function paintedAreas(nameable: Nameable, type: PaintedType): readonly NamedArea[] {
+	return type === 'zone' ? nameable.zones : nameable.polities;
+}
+
+/**
+ * Where every name stands in what a derive made: those a seed holds, in the order they were
+ * given, then the zones in theirs, then the polities in theirs.
+ */
 export function placesOf(
 	seeds: readonly EntitySeed[],
 	nameable: Nameable,
@@ -505,7 +456,12 @@ export function placesOf(
 	});
 	cache.nameable = nameable;
 	cache.held = held;
-	return places;
+	return [
+		...places,
+		...PAINTED_TYPES.flatMap((type) =>
+			paintedAreas(nameable, type).map((area) => areaPlace(type, area)),
+		),
+	];
 }
 
 /** A ring with its points no closer together than a step, for showing. */
@@ -634,14 +590,57 @@ function shown(nameable: Nameable, hold: Hold, stepM: number): Pick<Found, 'ring
 	return { rings: [], lines: [] };
 }
 
-/** What a pointer can be over, uppermost first: water running over cover over relief over land or sea. */
+/**
+ * What a pointer can be over, uppermost first: water running over cover over relief, then
+ * the zones painted there, the polity that holds the ground, and the land or the sea under it
+ * all. A zone is often wide, and a forest or a range inside it is the more particular thing to
+ * mean; a polity is wider yet.
+ */
 const UPPERMOST_FIRST: readonly NamedType[] = [
 	'watercourse',
 	'cover-area',
 	'relief',
+	'zone',
+	'polity',
 	'landmass',
 	'water-body',
 ];
+
+function isPainted(type: NamedType): type is PaintedType {
+	return PAINTED_TYPES.some((painted) => painted === type);
+}
+
+/** The areas a point given in world units lies in, the smallest first; of equals, by id. */
+function areasAt(areas: readonly NamedArea[], x: number, y: number): NamedArea[] {
+	return areas
+		.filter(({ outline }) => outline.length > 0 && regionAt(outline, x, y) !== undefined)
+		.sort((a, b) => a.size - b.size || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/**
+ * Ground painted for its name, as it is found: under that name, with every ring of it. Found
+ * under a pointer, its name would hold on at the point pointed at; listed, it is where its
+ * name stands.
+ */
+function foundArea(
+	type: PaintedType,
+	area: NamedArea,
+	{ frame }: Nameable,
+	stepM: number,
+	at: { x: number; y: number } = area,
+): Found {
+	const stepUnits = stepM / frame.quantumM;
+	return {
+		thing: { type, classId: area.classId },
+		x: at.x,
+		y: at.y,
+		entityId: area.id,
+		rings: ringsOf(area.outline).map((ring) =>
+			pathToRing(thinned(ring, stepUnits), frame.quantumM),
+		),
+		lines: [],
+	};
+}
 
 /**
  * Everything at a point of the last derived map, uppermost first, each with the name it has
@@ -654,6 +653,12 @@ export function thingsAt(cache: PlaceCache, x: number, y: number, pointing: Poin
 	const found: Found[] = [];
 	for (const type of UPPERMOST_FIRST) {
 		if (pointing.only && pointing.only !== type) continue;
+		if (isPainted(type)) {
+			for (const area of areasAt(paintedAreas(nameable, type), x / quantumM, y / quantumM)) {
+				found.push(foundArea(type, area, nameable, pointing.stepM, { x, y }));
+			}
+			continue;
+		}
 		const hold =
 			type === 'watercourse'
 				? courseAt(nameable, x, y, pointing.reachM)
@@ -669,4 +674,16 @@ export function thingsAt(cache: PlaceCache, x: number, y: number, pointing: Poin
 		});
 	}
 	return found;
+}
+
+/**
+ * Every zone of the last derived map that has ground, in the order the zones were given, each
+ * with its outline: zones show nothing on the map, so this is how they are seen.
+ */
+export function zonesShown(cache: PlaceCache, stepM: number): Found[] {
+	const { nameable } = cache;
+	if (!nameable) return [];
+	return nameable.zones
+		.filter(({ outline }) => outline.length > 0)
+		.map((zone) => foundArea('zone', zone, nameable, stepM));
 }

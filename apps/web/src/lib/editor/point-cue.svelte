@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 	import type { Editor } from './editor.svelte';
-	import { NAME_GROUPS, nounOf } from './names';
+	import { isSeeded, NAME_GROUPS, nounOf } from './names';
 	import { toolById } from './tools';
 	import { worldToScreen } from './view';
 
@@ -22,9 +22,11 @@
 		const [top] = pointed.found;
 		const placing = editor.entity(editor.placingId);
 		if (placing) {
-			return top
-				? { text: `Place ${placing.name} here` }
-				: { text: `No ${NAME_GROUPS[placing.type].noun} here` };
+			if (top) return { text: `Place ${placing.name} here` };
+			// A seed's name goes to any thing of its kind; an area's stays on that area's ground.
+			return isSeeded(placing.type)
+				? { text: `No ${NAME_GROUPS[placing.type].noun} here` }
+				: { text: `Outside ${placing.name}` };
 		}
 		if (!top) return undefined;
 		const noun = nounOf(editor.content, top.thing);

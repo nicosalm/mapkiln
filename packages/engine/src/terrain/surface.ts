@@ -9,20 +9,57 @@ import {
 	type SurfaceItem,
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
+import type { RealmTiles } from '../realms';
 import type { Cover } from './cover';
 import { type Heights, type HeightTile, tileKey } from './heightfield';
 
 const T = SURFACE_TILE_CELLS;
 const S = SURFACE_SAMPLES;
-/** Surface items as last built, reused while a tile and its neighbors are unchanged. */
-export class SurfaceCache {
-	items = new Map<string, SurfaceItem>();
-}
-
 /** A stroke that shaped the terrain or its cover, and the ground it covers. */
 export interface TerrainSource {
 	id: string;
 	bounds: Bounds;
+}
+
+/**
+ * The strokes that shaped the ground (land and relief), those that cover it, and those that
+ * say who holds it.
+ */
+export interface TerrainSources {
+	ground: readonly TerrainSource[];
+	cover: readonly TerrainSource[];
+	political: readonly TerrainSource[];
+}
+
+/** How far a stroke's effect reaches beyond its own bounds, in meters. */
+export interface SurfaceReach {
+	/** On the ground: where a stroke's edge is roughened, then where it shapes the heights. */
+	groundM: number;
+	/** On who holds it: where a border may run from where it was painted, then where its band lies. */
+	politicalM: number;
+}
+
+/** Surface items as last built, reused while a tile and its neighbors are unchanged. */
+export class SurfaceCache {
+	items = new Map<string, SurfaceItem>();
+	/**
+	 * What each item's ground was built from, by tile: while that stands, a change in who
+	 * holds the tile keeps the ground it had.
+	 */
+	grounds = new Map<string, string>();
+	/**
+	 * Everything the items were last built from, and the list of them: while all of it is the
+	 * very same, so is the list, and no tile is looked at. A change to what the surface does
+	 * not show (a name, a zone) is such a derive.
+	 */
+	last?: {
+		heights: Heights;
+		cover: Cover;
+		realms: RealmTiles;
+		sources: TerrainSources;
+		reach: SurfaceReach;
+		list: SurfaceItem[];
+	};
 }
 
 /**
@@ -44,6 +81,7 @@ function buildItem(
 	tile: HeightTile,
 	heights: Heights,
 	cover: Cover,
+	realms: RealmTiles,
 	key: string,
 	provenance: string[],
 ): SurfaceItem {
@@ -72,6 +110,7 @@ function buildItem(
 	}
 	let maxHeightM = 0;
 	for (const height of samples) if (height > maxHeightM) maxHeightM = height;
+	const held = realms.get(tileKey(tile.ti, tile.tj));
 	return {
 		kind: 'surface',
 		id: `surface/${tile.ti},${tile.tj}`,
@@ -83,6 +122,7 @@ function buildItem(
 		...(canopy ? { canopy } : {}),
 		...(flat ? { flat } : {}),
 		...(tile.rivers ? { rivers: tile.rivers } : {}),
+		...(held ? { realms: held.realms } : {}),
 		maxHeightM,
 		provenance,
 		key,
@@ -93,20 +133,40 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 	return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
+/** Whether two lists hold the very same strokes in the same order: a stroke never changes. */
+function sameSources(a: readonly TerrainSource[], b: readonly TerrainSource[]): boolean {
+	return a.length === b.length && a.every((source, index) => source === b[index]);
+}
+
 /** One surface item per tile, north to south: nearer tiles draw over farther ones. */
 export function surfaceItems(
 	heights: Heights,
 	cover: Cover,
-	/** The strokes that shaped the ground (land and relief), and those that cover it. */
-	sources: { ground: readonly TerrainSource[]; cover: readonly TerrainSource[] },
-	/** How far a stroke's effect on the ground reaches beyond its own bounds. */
-	reachM: number,
+	/** Whose land each tile is, for the tiles near a territory's edge. */
+	realms: RealmTiles,
+	sources: TerrainSources,
+	reach: SurfaceReach,
 	cache: SurfaceCache,
 ): SurfaceItem[] {
+	const { last } = cache;
+	if (
+		last &&
+		last.heights === heights &&
+		last.cover === cover &&
+		last.realms === realms &&
+		last.reach.groundM === reach.groundM &&
+		last.reach.politicalM === reach.politicalM &&
+		sameSources(last.sources.ground, sources.ground) &&
+		sameSources(last.sources.cover, sources.cover) &&
+		sameSources(last.sources.political, sources.political)
+	) {
+		return last.list;
+	}
 	const tileM = heights.cellM * T;
 	// Cover never spreads beyond what was painted: a tile only carries a margin of its neighbors.
 	const coverReachM = SURFACE_MARGIN * heights.cellM;
 	const items = new Map<string, SurfaceItem>();
+	const grounds = new Map<string, string>();
 	const ordered = [...heights.tiles.values()].sort((a, b) => a.tj - b.tj || a.ti - b.ti);
 	for (const tile of ordered) {
 		// A tile's provenance is the strokes near enough to have shaped it, so a stroke far
@@ -121,7 +181,11 @@ export function surfaceItems(
 						bounds.maxY >= tile.tj * tileM - reach,
 				)
 				.map((source) => source.id);
-		const provenance = [...near(sources.ground, reachM), ...near(sources.cover, coverReachM)];
+		const provenance = [
+			...near(sources.ground, reach.groundM),
+			...near(sources.cover, coverReachM),
+			...near(sources.political, reach.politicalM),
+		];
 		// The key is what the tile shows, and nothing else: a stroke that changes nothing here
 		// must not make a backend draw the tile again.
 		const fingerprint = new Fingerprint();
@@ -132,11 +196,21 @@ export function surfaceItems(
 				fingerprint.addString(cover.get(id)?.fingerprint ?? '');
 			}
 		}
-		const key = fingerprint.digest();
 		const id = tileKey(tile.ti, tile.tj);
+		const ground = fingerprint.digest();
+		grounds.set(id, ground);
+		const held = realms.get(id);
+		// A tile no realm's edge comes near is keyed by its ground alone, as it always was.
+		const key = held ? fingerprint.addString(held.key).digest() : ground;
 		const previous = cache.items.get(id);
 		if (previous?.key !== key) {
-			items.set(id, buildItem(tile, heights, cover, key, provenance));
+			if (previous && cache.grounds.get(id) === ground) {
+				// The same ground under other realms: its heights and cover are the arrays they were.
+				const { realms: _, ...rest } = previous;
+				items.set(id, { ...rest, ...(held ? { realms: held.realms } : {}), key, provenance });
+			} else {
+				items.set(id, buildItem(tile, heights, cover, realms, key, provenance));
+			}
 		} else if (sameIds(previous.provenance, provenance)) {
 			items.set(id, previous);
 		} else {
@@ -144,6 +218,9 @@ export function surfaceItems(
 			items.set(id, { ...previous, provenance });
 		}
 	}
+	const list = [...items.values()];
 	cache.items = items;
-	return [...items.values()];
+	cache.grounds = grounds;
+	cache.last = { heights, cover, realms, sources, reach, list };
+	return list;
 }

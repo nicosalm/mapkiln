@@ -185,9 +185,23 @@ export interface SurfaceTones {
 	iceRim: number;
 	/** The print's grain: the share by which this point is lighter (or, below zero, darker). */
 	grain: number;
+	/**
+	 * The color of the realm that holds the ground here: its number in the look's list, from 1;
+	 * 0 where no one's color lies.
+	 */
+	realm: number;
+	/** How strongly that realm's color lies on its ground here: its band, strongest at its edge. */
+	band: number;
+	/** The line on an overland border. */
+	border: number;
 }
 
-const BARE: Omit<SurfaceTones, 'land' | 'depth' | 'coast' | 'ice' | 'iceRim' | 'grain'> = {
+const UNHELD = { realm: 0, band: 0, border: 0 };
+
+const BARE: Omit<
+	SurfaceTones,
+	'land' | 'depth' | 'coast' | 'ice' | 'iceRim' | 'grain' | 'realm' | 'band' | 'border'
+> = {
 	shadow: 0,
 	highlight: 0,
 	wetness: 0,
@@ -482,7 +496,7 @@ export function surfaceTonesAt(
 			? look.grain.strength *
 				textureAt(x, y, look.grain.sizeM, pixelM, NOISE.grainAt, NOISE.grainLayers)
 			: 0;
-	if (land <= 0) return { ...BARE, land, ...water, grain };
+	if (land <= 0) return { ...BARE, land, ...water, grain, ...UNHELD };
 	const run = 2 * cell;
 	let east =
 		((source.heightAt(x + cell, y) - source.heightAt(x - cell, y)) / run) * look.exaggeration;
@@ -548,6 +562,7 @@ export function surfaceTonesAt(
 	const wetness = source.wetnessAt(x, y);
 	const shade = clamp01((light.z - lit) / light.z);
 	return {
+		...realmTones(source, look, x, y, pixelM),
 		shadow: shade + look.hardness * shade * (1 - shade),
 		highlight: clamp01((lit - light.z) / (1 - light.z)),
 		wetness,
@@ -564,6 +579,32 @@ export function surfaceTonesAt(
 		land,
 		...water,
 		grain,
+	};
+}
+
+/**
+ * What a realm lays on its ground at a point: the band of its color inside its edge, and the
+ * line where a border runs overland. Both are drawn from how far inside its holder's ground
+ * the point lies, their edges softened over one pixel, however the map is magnified.
+ */
+function realmTones(
+	source: HeightSource,
+	look: TerrainLook,
+	x: number,
+	y: number,
+	pixelM: number,
+): Pick<SurfaceTones, 'realm' | 'band' | 'border'> {
+	const { band, bandM, strip, stripM, line } = look.realm;
+	const held = source.realmAt(x, y);
+	if (!held) return UNHELD;
+	const insideM = Math.max(0, held.inside) * source.cellM;
+	const colored = held.color > 0 && held.color <= look.realm.colors.length;
+	return {
+		realm: colored ? held.color : 0,
+		band: colored
+			? band * smooth(1 - insideM / bandM) + strip * clamp01((stripM - insideM) / pixelM + HALF)
+			: 0,
+		border: held.overland ? clamp01((line.widthM * HALF - insideM) / pixelM + HALF) : 0,
 	};
 }
 
@@ -620,6 +661,8 @@ export function surfaceRaster(
 		hot: palette[tone.hot],
 	}));
 	const ice = palette[look.ice.color];
+	const realms = look.realm.colors.map((role) => palette[role]);
+	const border = palette[look.realm.line.color];
 	const shade = palette[look.shadow.color];
 	const highlight = palette[look.highlight.color];
 	// Ground tones first, then the light and shadow that fall on all of them.
@@ -689,9 +732,27 @@ export function surfaceRaster(
 			}
 			const k = ((row - rows.from) * width + column) * CHANNELS;
 			const speck = 1 + at.grain;
-			pixels[k] = Math.round(Math.min(BYTE_MAX, r * speck));
-			pixels[k + 1] = Math.round(Math.min(BYTE_MAX, g * speck));
-			pixels[k + 2] = Math.round(Math.min(BYTE_MAX, b * speck));
+			r = Math.min(BYTE_MAX, r * speck);
+			g = Math.min(BYTE_MAX, g * speck);
+			b = Math.min(BYTE_MAX, b * speck);
+			// What people put on the map lies over the finished ground: a realm's band, then the
+			// line of an overland border, each on the land's share of the pixel.
+			const realm = at.realm > 0 ? realms[at.realm - 1] : undefined;
+			if (realm) {
+				const banded = at.band * at.land;
+				r = mix(r, realm[0], banded);
+				g = mix(g, realm[1], banded);
+				b = mix(b, realm[2], banded);
+			}
+			if (at.border > 0) {
+				const lined = look.realm.line.opacity * at.border * at.land;
+				r = mix(r, border[0], lined);
+				g = mix(g, border[1], lined);
+				b = mix(b, border[2], lined);
+			}
+			pixels[k] = Math.round(r);
+			pixels[k + 1] = Math.round(g);
+			pixels[k + 2] = Math.round(b);
 			pixels[k + 3] = BYTE_MAX;
 		}
 	}

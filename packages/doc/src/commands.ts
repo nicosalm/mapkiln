@@ -1,12 +1,15 @@
 // The only way to change a world (D25). Each command validates its input and applies exactly
 // one transaction tagged with the session's origin, so one gesture is one undo step for its
 // author only.
-import { NAMED_TYPES, type NamedType, type SurfaceValue } from '@map/engine';
+import { SEEDED_TYPES, type SeededType, type SurfaceValue } from '@map/engine';
 import type { Ring } from '@map/scene';
 import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
 import {
+	ColorSchema,
 	type LocatorRecord,
+	MAX_CLASS_ID_LENGTH,
+	MAX_ID_LENGTH,
 	MAX_NAME_LENGTH,
 	MAX_ROUGHNESS,
 	type PaintLayerRole,
@@ -18,20 +21,22 @@ import {
 import {
 	ENTITY_KEYS,
 	entitiesMap,
+	FEATURE_KEYS,
+	featuresMap,
+	LABEL_KEYS,
 	layerOps,
 	META_KEYS,
 	metaMap,
+	POLITY,
 	REGION_LAYERS,
 	ROOT,
 	readMeta,
 	settingsMap,
+	ZONE,
+	zoneFeatures,
 } from './world';
 
 const MIN_RING_COORDINATES = 6;
-/** Room for the longest class ids packs use, with margin. */
-const MAX_CLASS_ID_LENGTH = 64;
-/** Room for the ids commands are given, with margin. */
-const MAX_ID_LENGTH = 64;
 
 export class InvalidCommandError extends Error {}
 
@@ -86,19 +91,28 @@ function encodeValue(target: PaintTarget): PaintOpRecord['value'] {
 	}
 }
 
+function validClass(classId: unknown): classId is string {
+	return typeof classId === 'string' && classId.length > 0 && classId.length <= MAX_CLASS_ID_LENGTH;
+}
+
+function validId(id: unknown): id is string {
+	return typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH;
+}
+
 function validTarget(target: PaintTarget): boolean {
 	if (target.layer === 'surface') return target.value === 'land' || target.value === 'water';
-	return (
-		target.value === null ||
-		(typeof target.value === 'string' &&
-			target.value.length > 0 &&
-			target.value.length <= MAX_CLASS_ID_LENGTH)
-	);
+	return target.value === null || validClass(target.value);
+}
+
+/** The rings of a stroke that enclose something: a stroke needs one at least. */
+function strokeRings(shape: readonly Ring[]): Ring[] {
+	const rings = shape.filter((ring) => ring.length >= MIN_RING_COORDINATES);
+	if (rings.length === 0) throw new InvalidCommandError('A stroke needs at least one ring');
+	return rings;
 }
 
 export function paintStroke(session: Session, stroke: PaintStroke): void {
-	const rings = stroke.shape.filter((ring) => ring.length >= MIN_RING_COORDINATES);
-	if (rings.length === 0) throw new InvalidCommandError('A stroke needs at least one ring');
+	const rings = strokeRings(stroke.shape);
 	if (!validTarget(stroke.target)) throw new InvalidCommandError('Unknown paint value');
 	if (!Number.isFinite(stroke.corridorM) || stroke.corridorM < 0) {
 		throw new InvalidCommandError('Corridor must be a non-negative distance');
@@ -168,14 +182,15 @@ function validName(name: string): string {
 	return trimmed;
 }
 
-function namedType(type: unknown): NamedType {
-	const known = NAMED_TYPES.find((candidate) => candidate === type);
-	if (!known) throw new InvalidCommandError('Unknown kind of thing to name');
+/** A kind of thing a seed names: a zone is none, it holds on by the ground painted for it. */
+function seededType(type: unknown): SeededType {
+	const known = SEEDED_TYPES.find((candidate) => candidate === type);
+	if (!known) throw new InvalidCommandError('Unknown kind of thing to name by a point');
 	return known;
 }
 
-/** A seed as the document keeps it: where its type's geometry comes from (DATA_MODEL §4.4). */
-function locatorOf(doc: Y.Doc, type: NamedType, { x, y }: SeedPoint): LocatorRecord {
+/** A point of the world as the document keeps it: a name holds on to none beyond the world's edge. */
+function pointOf(doc: Y.Doc, { x, y }: SeedPoint): Uint8Array {
 	const { width, height, quantum } = readMeta(doc).surface;
 	const inside =
 		Number.isFinite(x) &&
@@ -183,7 +198,12 @@ function locatorOf(doc: Y.Doc, type: NamedType, { x, y }: SeedPoint): LocatorRec
 		Math.abs(x) <= (width / 2) * quantum &&
 		Math.abs(y) <= (height / 2) * quantum;
 	if (!inside) throw new InvalidCommandError('A name holds on to a point inside the world');
-	const seed = encodeRings([Float64Array.of(x, y)], GeometryKind.point, quantum);
+	return encodeRings([Float64Array.of(x, y)], GeometryKind.point, quantum);
+}
+
+/** A seed as the document keeps it: where its type's geometry comes from (DATA_MODEL §4.4). */
+function locatorOf(doc: Y.Doc, type: SeededType, point: SeedPoint): LocatorRecord {
+	const seed = pointOf(doc, point);
 	const layerId = REGION_LAYERS[type];
 	return layerId ? { kind: 'region', layerId, seed } : { kind: 'course', seed };
 }
@@ -196,7 +216,7 @@ function entityOf(doc: Y.Doc, id: string): Y.Map<unknown> {
 
 export interface NewName {
 	id: string;
-	type: NamedType;
+	type: SeededType;
 	/** The point that says which thing of its type is meant. */
 	seed: SeedPoint;
 	name: string;
@@ -207,11 +227,11 @@ export interface NewName {
  * thing. Whether anything of that type stands there is found on every derive, not here.
  */
 export function nameThing(session: Session, { id, type, seed, name }: NewName): void {
-	if (id.length === 0 || id.length > MAX_ID_LENGTH) throw new InvalidCommandError('Unknown id');
+	if (!validId(id)) throw new InvalidCommandError('Unknown id');
 	const entities = entitiesMap(session.doc);
 	if (entities.has(id)) throw new InvalidCommandError('That name exists already');
 	const named = validName(name);
-	const known = namedType(type);
+	const known = seededType(type);
 	const locator = locatorOf(session.doc, known, seed);
 	session.doc.transact(() => {
 		const entity = new Y.Map<unknown>();
@@ -233,12 +253,253 @@ export function renameEntity(session: Session, { id, name }: { id: string; name:
 /** Points an entity's name at another place: its seed moves, its type stays. */
 export function moveSeed(session: Session, { id, seed }: { id: string; seed: SeedPoint }): void {
 	const entity = entityOf(session.doc, id);
-	const locator = locatorOf(session.doc, namedType(entity.get(ENTITY_KEYS.type)), seed);
+	const locator = locatorOf(session.doc, seededType(entity.get(ENTITY_KEYS.type)), seed);
 	session.doc.transact(() => entity.set(ENTITY_KEYS.locator, locator), session.origin);
 }
 
-/** Takes a name off the map: the entity goes, the thing it named stays. */
+/**
+ * Takes a name off the map: the entity goes, the thing it named stays. A zone is nothing but
+ * its name and the ground painted for it, so a zone's ground goes with its name. A polity is
+ * its name and the land painted for it: with its name gone, that land is held by no one, and
+ * the strokes painted for it stay where they are, so an undo brings back all of it.
+ */
 export function removeEntity(session: Session, id: string): void {
-	entityOf(session.doc, id);
-	session.doc.transact(() => entitiesMap(session.doc).delete(id), session.origin);
+	const { doc } = session;
+	const entity = entityOf(doc, id);
+	const ground =
+		entity.get(ENTITY_KEYS.type) === ZONE
+			? zoneFeatures(doc).filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id)
+			: [];
+	doc.transact(() => {
+		entitiesMap(doc).delete(id);
+		for (const [featureId] of ground) featuresMap(doc).delete(featureId);
+	}, session.origin);
+}
+
+export interface LabelPlacement {
+	/** The entity whose name is placed. */
+	id: string;
+	/** Where the name is put, or null to let it stand by itself again. */
+	at: SeedPoint | null;
+}
+
+/** The types of entity named by the ground painted for them: a zone's, a polity's territory. */
+const PAINTED: readonly unknown[] = [ZONE, POLITY];
+
+/**
+ * Puts a name's label at a point (DATA_MODEL §4.7), or lets it place itself again: one undo
+ * step. Only the name of ground painted for it is put this way so far, a zone's or a
+ * polity's: a name a seed holds stands at its seed, and is moved by moving that. Whether the
+ * point lies on that ground is found on every derive, not here: off it, the name stands where
+ * the ground is roomiest.
+ */
+export function setLabelPlacement(session: Session, { id, at }: LabelPlacement): void {
+	const entity = entityOf(session.doc, id);
+	if (!PAINTED.includes(entity.get(ENTITY_KEYS.type))) {
+		throw new InvalidCommandError('That name stands at its seed: move its seed');
+	}
+	const placement = at === null ? undefined : { manual: { pos: pointOf(session.doc, at) } };
+	const label = entity.get(ENTITY_KEYS.label);
+	const placed = label instanceof Y.Map && label.has(LABEL_KEYS.placement);
+	if (!placement && !placed) return;
+	session.doc.transact(() => {
+		if (!placement) {
+			if (label instanceof Y.Map) label.delete(LABEL_KEYS.placement);
+			return;
+		}
+		if (label instanceof Y.Map) {
+			label.set(LABEL_KEYS.placement, placement);
+			return;
+		}
+		const settings = new Y.Map<unknown>();
+		settings.set(LABEL_KEYS.placement, placement);
+		entity.set(ENTITY_KEYS.label, settings);
+	}, session.origin);
+}
+
+/** One stroke of a zone. */
+export interface ZoneStroke {
+	id: string;
+	/** Rings in world meters, painted together (nonzero). */
+	shape: readonly Ring[];
+}
+
+/** A zone's stroke as the document keeps it: ground taken in, or let go (DATA_MODEL §4.3). */
+function zoneOp(session: Session, stroke: ZoneStroke, adds: boolean, now: number): PaintOpRecord {
+	if (!validId(stroke.id)) throw new InvalidCommandError('Unknown id');
+	const { quantum } = readMeta(session.doc).surface;
+	return {
+		id: stroke.id,
+		value: adds ? { in: true } : null,
+		geom: encodeRings(strokeRings(stroke.shape), GeometryKind.polygon, quantum),
+		// A zone is exactly the ground that was painted: nothing wanders from the stroke.
+		corridor: 0,
+		roughness: 0,
+		by: session.userId,
+		editedAt: now,
+	};
+}
+
+export interface NewZone {
+	/** The entity the zone is named by, and the feature that holds its ground. */
+	entityId: string;
+	featureId: string;
+	/** The zone's class, as the world's content pack lists it. */
+	classId: string;
+	name: string;
+	/** The strokes that paint its first ground: one at least. */
+	strokes: readonly ZoneStroke[];
+	/** Wall-clock time in ms; passed in so commands stay deterministic in tests. */
+	now: number;
+}
+
+/**
+ * Paints a zone and names it (DATA_MODEL §4.3), as one undo step: an area that may lie over
+ * anything, another zone included, and changes nothing under it. A zone is nothing but its
+ * name and its ground, so the two are made together.
+ */
+export function paintZone(session: Session, zone: NewZone): void {
+	const { doc } = session;
+	const { entityId, featureId, classId } = zone;
+	if (!validId(entityId) || !validId(featureId)) throw new InvalidCommandError('Unknown id');
+	if (entitiesMap(doc).has(entityId)) throw new InvalidCommandError('That name exists already');
+	if (featuresMap(doc).has(featureId)) throw new InvalidCommandError('That zone exists already');
+	if (!validClass(classId)) throw new InvalidCommandError('Unknown class of zone');
+	const named = validName(zone.name);
+	if (zone.strokes.length === 0) throw new InvalidCommandError('A zone needs a stroke');
+	if (new Set(zone.strokes.map(({ id }) => id)).size !== zone.strokes.length) {
+		throw new InvalidCommandError('Each stroke needs an id of its own');
+	}
+	const records = zone.strokes.map((stroke) => zoneOp(session, stroke, true, zone.now));
+	const locator: LocatorRecord = { kind: 'features' };
+	doc.transact(() => {
+		const entity = new Y.Map<unknown>();
+		entity.set(ENTITY_KEYS.type, ZONE);
+		entity.set(ENTITY_KEYS.name, named);
+		entity.set(ENTITY_KEYS.locator, locator);
+		entitiesMap(doc).set(entityId, entity);
+		const ops = new Y.Array<unknown>();
+		ops.push(records);
+		const feature = new Y.Map<unknown>();
+		feature.set(FEATURE_KEYS.kind, ZONE);
+		feature.set(FEATURE_KEYS.class, classId);
+		feature.set(FEATURE_KEYS.entityId, entityId);
+		feature.set(FEATURE_KEYS.ops, ops);
+		featuresMap(doc).set(featureId, feature);
+	}, session.origin);
+}
+
+export interface ZoneChange {
+	/** The entity the zone is named by. */
+	entityId: string;
+	stroke: ZoneStroke;
+	/** Whether the stroke's ground joins the zone; otherwise the zone lets it go. */
+	adds: boolean;
+	now: number;
+}
+
+/** Adds ground to a zone, or takes ground from it: one stroke, one undo step. */
+export function reshapeZone(session: Session, { entityId, stroke, adds, now }: ZoneChange): void {
+	const [ground] = zoneFeatures(session.doc).filter(
+		([, feature]) => feature.get(FEATURE_KEYS.entityId) === entityId,
+	);
+	const ops = ground?.[1].get(FEATURE_KEYS.ops);
+	if (!(ops instanceof Y.Array)) throw new InvalidCommandError('No zone has that name');
+	const record = zoneOp(session, stroke, adds, now);
+	session.doc.transact(() => ops.push([record]), session.origin);
+}
+
+/** A territory's stroke as the document keeps it: ground given to a polity, or to no one. */
+function territoryOp(
+	session: Session,
+	stroke: ZoneStroke,
+	entityId: string | null,
+	now: number,
+): PaintOpRecord {
+	if (!validId(stroke.id)) throw new InvalidCommandError('Unknown id');
+	const { quantum } = readMeta(session.doc).surface;
+	return {
+		id: stroke.id,
+		value: entityId === null ? null : { entityId },
+		geom: encodeRings(strokeRings(stroke.shape), GeometryKind.polygon, quantum),
+		// A territory is what was painted: its edge moves only onto a watercourse it runs near,
+		// which is worked out on every derive and never stored.
+		corridor: 0,
+		roughness: 0,
+		by: session.userId,
+		editedAt: now,
+	};
+}
+
+export interface NewPolity {
+	/** The entity the polity is named by: what its strokes are painted for. */
+	entityId: string;
+	/** The polity's class, as the world's content pack lists it. */
+	classId: string;
+	name: string;
+	/** The color its land is shown in: its number among the realm colors a style has, from 1. */
+	color: number;
+	/** The strokes that paint its first land: one at least. */
+	strokes: readonly ZoneStroke[];
+	/** Wall-clock time in ms; passed in so commands stay deterministic in tests. */
+	now: number;
+}
+
+/**
+ * Founds a polity (DATA_MODEL §4.2, §4.4), as one undo step: names it and paints its first
+ * land on the political layer, where no two polities hold the same ground, so what is
+ * painted for it is taken from whoever held it. How much of that is land, and where its
+ * borders run, is found on every derive, not here.
+ */
+export function paintPolity(session: Session, polity: NewPolity): void {
+	const { doc } = session;
+	const { entityId, classId, color } = polity;
+	if (!validId(entityId)) throw new InvalidCommandError('Unknown id');
+	if (entitiesMap(doc).has(entityId)) throw new InvalidCommandError('That name exists already');
+	if (!validClass(classId)) throw new InvalidCommandError('Unknown class of polity');
+	if (!ColorSchema.safeParse(color).success) throw new InvalidCommandError('Unknown color');
+	const named = validName(polity.name);
+	if (polity.strokes.length === 0) throw new InvalidCommandError('A polity needs a stroke');
+	if (new Set(polity.strokes.map(({ id }) => id)).size !== polity.strokes.length) {
+		throw new InvalidCommandError('Each stroke needs an id of its own');
+	}
+	const records = polity.strokes.map((stroke) =>
+		territoryOp(session, stroke, entityId, polity.now),
+	);
+	const ops = layerOps(doc, 'political');
+	const locator: LocatorRecord = { kind: 'territory' };
+	doc.transact(() => {
+		const entity = new Y.Map<unknown>();
+		entity.set(ENTITY_KEYS.type, POLITY);
+		entity.set(ENTITY_KEYS.subtype, classId);
+		entity.set(ENTITY_KEYS.name, named);
+		entity.set(ENTITY_KEYS.locator, locator);
+		entity.set(ENTITY_KEYS.color, color);
+		entitiesMap(doc).set(entityId, entity);
+		ops.push(records);
+	}, session.origin);
+}
+
+export interface TerritoryChange {
+	/** The polity the stroke's ground goes to, by its entity's id; null for no one. */
+	entityId: string | null;
+	stroke: ZoneStroke;
+	now: number;
+}
+
+/**
+ * Gives ground to a polity, or to no one: one stroke of the political layer, one undo step.
+ * Whoever held that ground holds it no more.
+ */
+export function paintTerritory(session: Session, { entityId, stroke, now }: TerritoryChange): void {
+	const { doc } = session;
+	if (entityId !== null) {
+		const entity = entitiesMap(doc).get(entityId);
+		if (!(entity instanceof Y.Map) || entity.get(ENTITY_KEYS.type) !== POLITY) {
+			throw new InvalidCommandError('No polity has that name');
+		}
+	}
+	const record = territoryOp(session, stroke, entityId, now);
+	const ops = layerOps(doc, 'political');
+	doc.transact(() => ops.push([record]), session.origin);
 }

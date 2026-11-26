@@ -6,6 +6,7 @@ import type { DeriveInput, WorldFrame } from '@map/engine';
 import { type ContentPack, resolveContentPack, resolveStyle, type StylePack } from '@map/packs';
 import type { Bounds } from '@map/scene';
 import { METERS_PER_MM } from './config';
+import { isSeeded } from './names';
 
 /** The world's edges, in meters, around its origin. */
 export function worldBounds({ surface }: WorldMeta): Bounds {
@@ -25,6 +26,8 @@ export function worldFrame({ surface, seed }: WorldMeta): WorldFrame {
 /** A world as it stands, for deriving: what its document holds, with its packs resolved. */
 export interface MapState {
 	layers: WorldRead['layers'];
+	zones: WorldRead['zones'];
+	polities: WorldRead['polities'];
 	entities: WorldRead['entities'];
 	settings: WorldRead['settings'];
 	style: StylePack;
@@ -37,6 +40,8 @@ export interface MapState {
 export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 	return {
 		layers: read.layers,
+		zones: read.zones,
+		polities: read.polities,
 		entities: read.entities,
 		settings: read.settings,
 		style: resolveStyle(read.style),
@@ -50,8 +55,13 @@ export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 export function deriveInput(state: MapState): DeriveInput {
 	return {
 		layers: state.layers,
-		// The engine looks a name's seed up; what the name says is nothing to it.
-		entities: state.entities.map(({ id, type, x, y }) => ({ id, type, x, y })),
+		// The engine looks a name's seed up; what the name says is nothing to it. A zone and a
+		// polity have no seed: their names stand on the ground painted for them.
+		entities: state.entities.flatMap(({ id, type, x, y }) =>
+			isSeeded(type) ? [{ id, type, x, y }] : [],
+		),
+		zones: state.zones,
+		polities: state.polities,
 		frame: state.frame,
 		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
 		style: state.style,

@@ -31,7 +31,7 @@ const island: SurfaceOp = {
 
 function svgFor(ops: SurfaceOp[]) {
 	const { scene } = deriveMap({
-		layers: { surface: ops, relief: [], cover: [] },
+		layers: { surface: ops, relief: [], cover: [], political: [] },
 		frame: { quantumM: 10, seed: 7 },
 		view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
 		style: inkStyle,
@@ -81,7 +81,7 @@ describe('sceneToSvg terrain', () => {
 		roughness: 1,
 	};
 	const { scene } = deriveMap({
-		layers: { surface: [island], relief: [range], cover: [] },
+		layers: { surface: [island], relief: [range], cover: [], political: [] },
 		frame: { quantumM: 10, seed: 7 },
 		view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
 		style: inkStyle,

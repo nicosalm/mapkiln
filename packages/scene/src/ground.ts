@@ -44,6 +44,11 @@ export interface SurfaceTile {
 	 * the tile's cells, so they are kept as exact geometry and drawn from it.
 	 */
 	rivers?: TileRivers;
+	/**
+	 * Whose land the tile's ground is, where a territory's edge comes near; absent elsewhere:
+	 * nothing is drawn of a realm deeper inside it than its band reaches.
+	 */
+	realms?: TileRealms;
 	/** The tallest height among the samples: bounds how far anything here is lifted. */
 	maxHeightM: number;
 }
@@ -94,6 +99,49 @@ export interface TileRivers {
 	 * indexes into `stretches`, nearest first, then `RIVERS.none`.
 	 */
 	near: Int16Array;
+}
+
+/**
+ * How a tile says whose land its ground is: for each sample, who holds it, and how far the
+ * nearest edge of any territory lies. Between samples the two are read together (see
+ * `realmBetween`), so a border is as crisp as the shore at any magnification.
+ */
+export interface TileRealms {
+	/**
+	 * Who holds each sample: a realm's number among those on this tile, counted from 1; 0 where
+	 * no one does. The numbers are the tile's own, so a realm founded elsewhere changes nothing
+	 * here.
+	 */
+	holders: Uint8Array;
+	/**
+	 * The color of each realm on the tile: for the holder numbered n, `colors[n - 1]` is its
+	 * color's number in the look's list, counted from 1.
+	 */
+	colors: Uint8Array;
+	/**
+	 * How far each sample lies from the nearest edge of any territory, in cells: measured from
+	 * the edge itself, and kept to `REALMS.farCells` beyond where a band has faded out.
+	 */
+	edges: Float32Array;
+	/** For each sample, 1 where its nearest edge runs overland: where a line is drawn on it. */
+	overland: Uint8Array;
+}
+
+export const REALMS = {
+	/** Past a band's reach a tile says no more than "this far at least": this many cells on. */
+	farCells: 2,
+} as const;
+
+/** Whose land a point is, and how far inside it. */
+export interface RealmReading {
+	/** The realm that holds the point: its number on the tile, from 1; 0 where no one does. */
+	holder: number;
+	/** That realm's color: its number in the look's list, from 1; 0 where no one holds the point. */
+	color: number;
+	/** How far inside that holder's ground the point lies from the nearest territory's edge, in cells. */
+	inside: number;
+	/** Whether that edge runs overland. */
+	overland: boolean;
 }
 
 /** The nearest stretch of a watercourse to a point. */
@@ -172,6 +220,8 @@ export interface HeightSource {
 	warmthAt(x: number, y: number, heightM: number): number;
 	/** The nearest stretch of a watercourse to a world point, if any runs near it. */
 	riverAt(x: number, y: number): RiverReading | undefined;
+	/** Whose land a world point is, where a territory's edge is near enough to show. */
+	realmAt(x: number, y: number): RealmReading | undefined;
 	/** No height a walk reaching `reachM` south of the point can meet exceeds this. */
 	ceilingNear(x: number, y: number, reachM: number): number;
 }
@@ -268,6 +318,17 @@ class TileSource implements HeightSource {
 		return rivers ? nearestStretch(rivers, cellX - ti * T, cellY - tj * T) : undefined;
 	}
 
+	realmAt(x: number, y: number): RealmReading | undefined {
+		const gx = x / this.cellM - HALF;
+		const gy = y / this.cellM - HALF;
+		const i = Math.floor(gx);
+		const j = Math.floor(gy);
+		const tile = this.tileFor(i, j);
+		if (!tile?.realms) return undefined;
+		const k = (j - tile.tj * T + SURFACE_MARGIN) * S + (i - tile.ti * T + SURFACE_MARGIN);
+		return realmBetween(tile.realms, k, gx - i, gy - j);
+	}
+
 	/** The tallest height over the tiles a walk from the point can meet. */
 	ceilingNear(x: number, y: number, reachM: number): number {
 		const ti = Math.floor(Math.floor(x / this.cellM - HALF) / T);
@@ -328,6 +389,50 @@ class TileSource implements HeightSource {
 		const south = (values[k + S] ?? 0) * (1 - fx) + (values[k + S + 1] ?? 0) * fx;
 		return north * (1 - fy) + south * fy;
 	}
+}
+
+/** The four samples round a point, as steps from the first: across a row, then down one. */
+const AROUND = [0, 1, S, S + 1] as const;
+
+/**
+ * Whose land a point between four samples is: `first` is the sample to its north-west, and
+ * (fx, fy) how far east and south of it the point lies, in cells. For each holder among the
+ * four, the point's depth inside that holder's ground is read between the samples, a sample
+ * of another holder counting as that far outside: across a straight edge that is exact, so
+ * the edge is drawn where it lies and not where the samples are. The point is the holder's
+ * in whose ground it lies deepest; of equals, the first in the order of `AROUND`. Whether the
+ * edge runs overland is what the nearest of the four says. Both backends follow this.
+ */
+export function realmBetween(
+	{ holders, colors, edges, overland }: TileRealms,
+	first: number,
+	fx: number,
+	fy: number,
+): RealmReading {
+	const weights = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+	let holder = 0;
+	let inside = Number.NEGATIVE_INFINITY;
+	let nearest = 0;
+	for (let c = 0; c < AROUND.length; c++) {
+		const candidate = holders[first + (AROUND[c] ?? 0)] ?? 0;
+		let depth = 0;
+		for (let d = 0; d < AROUND.length; d++) {
+			const at = first + (AROUND[d] ?? 0);
+			const edge = edges[at] ?? 0;
+			depth += (weights[d] ?? 0) * ((holders[at] ?? 0) === candidate ? edge : -edge);
+		}
+		if (depth > inside) {
+			inside = depth;
+			holder = candidate;
+		}
+		if ((weights[c] ?? 0) > (weights[nearest] ?? 0)) nearest = c;
+	}
+	return {
+		holder,
+		color: holder > 0 ? (colors[holder - 1] ?? 0) : 0,
+		inside,
+		overland: (overland[first + (AROUND[nearest] ?? 0)] ?? 0) > 0,
+	};
 }
 
 /**

@@ -26,6 +26,7 @@ const IDLE_FRAMES = 6;
 const CHANNELS = 4;
 /** The view shows the middle half of the middle tile, so no other tile reaches the canvas. */
 const MIDDLE = (GRID / 2) * TILE_M;
+const MIDDLE_TILE = Math.floor(GRID / 2);
 const middleOnly = { centerX: MIDDLE, centerY: MIDDLE, pixelsPerMeter: CANVAS_PX / (TILE_M / 2) };
 const everything = {
 	centerX: MIDDLE,
@@ -57,9 +58,21 @@ const light: ResolvedPalette = {
 	'relief-low-hot': '#5aaa6e',
 	'sea-ice': '#f0f5fa',
 	'relief-edge': '#1b1c1e',
+	'realm-1': '#c8566c',
+	'realm-2': '#d99a2e',
+	'realm-3': '#7a62b9',
+	'realm-4': '#2f9189',
+	'realm-5': '#4a7fc4',
+	'realm-6': '#d2643a',
+	'realm-7': '#b3569c',
+	'realm-8': '#9a3046',
+	border: '#3a2f2a',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
 const tone = (color: ColorRole) => ({ color, opacity: 0.5 });
+/** A color as the bytes the canvas shows. */
+const bytes = (color: string) =>
+	[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
 
 function look(liftPerM: number): TerrainLook {
 	return {
@@ -106,6 +119,14 @@ function look(liftPerM: number): TerrainLook {
 		},
 		coast: { ...tone('coast'), widthM: CELL_M, litShare: 1 },
 		grain: { strength: 0, sizeM: TILE_M },
+		realm: {
+			band: 0.3,
+			bandM: CELL_M * 10,
+			strip: 0.3,
+			stripM: CELL_M * 2,
+			line: { ...tone('border'), widthM: CELL_M },
+			colors: ['realm-1', 'realm-2'],
+		},
 	};
 }
 
@@ -273,6 +294,46 @@ describe('the map renderer', () => {
 		expect(dimmed.slice(0, 3)).toEqual([0x30, 0x33, 0x3a]);
 	});
 
+	it('gives a realm another palette’s color without uploading a tile again', async () => {
+		const land = scene(0, 0);
+		const samples = SURFACE_SAMPLES * SURFACE_SAMPLES;
+		// The middle tile is one realm's, at its very edge all over: its band lies at its strongest.
+		const held = land.items.map((item) =>
+			item.ti === MIDDLE_TILE && item.tj === MIDDLE_TILE
+				? {
+						...item,
+						key: 'held',
+						realms: {
+							holders: new Uint8Array(samples).fill(1),
+							colors: Uint8Array.of(1),
+							edges: new Float32Array(samples),
+							overland: new Uint8Array(samples),
+						},
+					}
+				: item,
+		);
+		const { band, strip } = land.terrain.realm;
+		const banded = (palette: ResolvedPalette) => {
+			const ground = bytes(palette.paper);
+			return bytes(palette['realm-1']).map((channel, k) =>
+				Math.round((ground[k] ?? 0) + (channel - (ground[k] ?? 0)) * (band + strip)),
+			);
+		};
+		const near = (pixel: number[], expected: number[]) =>
+			pixel.slice(0, 3).forEach((channel, k) => {
+				expect(Math.abs(channel - (expected[k] ?? 0))).toBeLessThanOrEqual(1);
+			});
+		renderer.setScene({ ...land, items: held }, light);
+		renderer.setView(middleOnly);
+		near(await middlePixel(), banded(light));
+		const uploads = calls.texImage2D + calls.texSubImage2D;
+		const recolored: ResolvedPalette = { ...light, 'realm-1': light['realm-4'] };
+		renderer.setScene({ ...land, items: held }, recolored);
+		near(await middlePixel(), banded(recolored));
+		expect(banded(recolored)).not.toEqual(banded(light));
+		expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
+	});
+
 	describe('with rain on the land', () => {
 		/** The same wetness over every tile. */
 		const rain = (wetness: number, key: string): ClimateField => ({
@@ -286,9 +347,6 @@ describe('the map renderer', () => {
 			coolingPerM: 0,
 			key,
 		});
-		/** A color as the bytes the canvas shows. */
-		const bytes = (color: string) =>
-			[1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
 		const halfway = (from: string, to: string) =>
 			bytes(from).map((channel, k) => Math.round((channel + (bytes(to)[k] ?? 0)) / 2));
 

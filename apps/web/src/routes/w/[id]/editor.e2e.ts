@@ -24,22 +24,22 @@ async function newWorld(page: Page) {
 	).toBeVisible();
 }
 
+/** Paints a closed loop round a point of the page with the brush in hand. */
+async function drawLoopAt(page: Page, cx: number, cy: number, radiusPx: number) {
+	await page.mouse.move(cx + radiusPx, cy);
+	await page.mouse.down();
+	for (let i = 1; i <= STROKE_STEPS; i++) {
+		const angle = (i / STROKE_STEPS) * Math.PI * 2;
+		await page.mouse.move(cx + Math.cos(angle) * radiusPx, cy + Math.sin(angle) * radiusPx);
+	}
+	await page.mouse.up();
+}
+
 async function drawLoop(page: Page) {
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	const box = await canvas.boundingBox();
 	if (!box) throw new Error('canvas not visible');
-	const cx = box.x + box.width / 2;
-	const cy = box.y + box.height / 2;
-	await page.mouse.move(cx + STROKE_RADIUS_PX, cy);
-	await page.mouse.down();
-	for (let i = 1; i <= STROKE_STEPS; i++) {
-		const angle = (i / STROKE_STEPS) * Math.PI * 2;
-		await page.mouse.move(
-			cx + Math.cos(angle) * STROKE_RADIUS_PX,
-			cy + Math.sin(angle) * STROKE_RADIUS_PX,
-		);
-	}
-	await page.mouse.up();
+	await drawLoopAt(page, box.x + box.width / 2, box.y + box.height / 2, STROKE_RADIUS_PX);
 }
 
 /** Every change to the world is one revision. */
@@ -710,6 +710,8 @@ test('views the map without changing it: what is named is selected, and nothing 
 	// world do nothing to it.
 	await page.keyboard.press('b');
 	await expect(canvas).toHaveAttribute('data-stage', 'view');
+	await page.keyboard.press('a');
+	await expect(page.getByRole('radio', { name: 'Select' })).toBeChecked();
 	await drawAcross(page, EAST_PX - FOREST_HALF_PX, EAST_PX + FOREST_HALF_PX);
 	await page.keyboard.press('ControlOrMeta+z');
 	await page.keyboard.press('Delete');
@@ -722,4 +724,351 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+z');
 	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
+});
+
+const FIELD_PX = -50;
+const FIELD_RADIUS_PX = 30;
+const FAR_END_PX = 60;
+/** A second, smaller loop below the first: clear of the field the name is typed in, and joined to its ground. */
+const JOINED_BELOW_PX = 50;
+const JOINED_RADIUS_PX = 20;
+/** A point of the first loop's ground that no tag covers, from the canvas's middle. */
+const ON_FIELD_PX = { x: FIELD_PX - 25, y: 30 };
+
+test('paints an area in Places, names it where it lies, reshapes it, and puts its name where its tag is dragged', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	const cue = page.locator('[data-slot="point-cue"]');
+	const field = page.getByRole('textbox', { name: 'Name this area' });
+	const tag = page.locator('[data-name-tag]', { hasText: 'Hyrule Field' });
+	const tagMiddle = async () => {
+		const box = await tag.boundingBox();
+		if (!box) throw new Error('tag not visible');
+		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	};
+
+	// The Area tool's key goes to the stage where the map is named, with a brush to paint by.
+	await page.keyboard.press('a');
+	await expect(canvas).toHaveAttribute('data-stage', 'places');
+	await expect(page.getByRole('radio', { name: 'Area' })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
+	const strokes = page.getByRole('group', { name: 'What a stroke does' });
+	await expect(strokes.getByRole('radio', { name: 'New' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Add' })).toHaveAttribute(
+		'aria-disabled',
+		'true',
+	);
+
+	// Ground given up with Escape leaves nothing behind.
+	const untouched = await revision(canvas);
+	await drawLoopAt(page, cx + FIELD_PX, cy, FIELD_RADIUS_PX);
+	await expect(field).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(field).toHaveCount(0);
+	expect(await revision(canvas)).toBe(untouched);
+
+	// Painted and named: one change to the world, and none to the land. A stroke begun while
+	// the name is half typed joins the same ground, and what was typed waits with it.
+	await drawLoopAt(page, cx + FIELD_PX, cy, FIELD_RADIUS_PX);
+	await expect(field).toBeFocused();
+	expect(await revision(canvas)).toBe(untouched);
+	await page.keyboard.type('Hyrule');
+	await drawLoopAt(page, cx + FIELD_PX, cy + JOINED_BELOW_PX, JOINED_RADIUS_PX);
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue('Hyrule');
+	expect(await revision(canvas)).toBe(untouched);
+	await page.keyboard.type(' Field');
+	await page.keyboard.press('Enter');
+	await expect(tag).toBeVisible();
+	expect(await revision(canvas)).toBe(untouched + 1);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await expectMapCurrent(canvas);
+	const stood = await tagMiddle();
+	expect(stood.x).toBeCloseTo(cx + FIELD_PX, -1);
+	expect(stood.y).toBeCloseTo(cy, -1);
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline.getByRole('heading', { name: 'Areas' })).toBeVisible();
+	await expect(outline.getByRole('button', { name: /^Hyrule Field/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+
+	// The pointer says its name on its ground, and the land's beside it.
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
+	await expect(cue).toHaveText('Hyrule Field, area');
+	await page.mouse.move(cx + FAR_END_PX, cy);
+	await expect(cue).toHaveText('Name this land');
+
+	// A stroke adds ground to the area that is selected...
+	await page.keyboard.press('a');
+	await expect(strokes.getByRole('radio', { name: 'Add' })).not.toHaveAttribute('aria-disabled');
+	await page.keyboard.press('2');
+	await expect(strokes.getByRole('radio', { name: 'Add' })).toBeChecked();
+	await drawAcross(page, FIELD_PX, FAR_END_PX);
+	expect(await revision(canvas)).toBe(untouched + 2);
+	await expect(field).toHaveCount(0);
+	await expectMapCurrent(canvas);
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + FAR_END_PX, cy + 4);
+	await expect(cue).toHaveText('Hyrule Field, area');
+
+	// ...and another takes it away again.
+	await page.keyboard.press('a');
+	await page.keyboard.press('3');
+	await expect(strokes.getByRole('radio', { name: 'Erase' })).toBeChecked();
+	await drawLoopAt(page, cx + FAR_END_PX, cy, FIELD_RADIUS_PX);
+	await expectMapCurrent(canvas);
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + FAR_END_PX, cy + 4);
+	await expect(cue).toHaveText('Name this land');
+
+	// Its tag is dragged like any other: let go off its ground, the name stays where it stood.
+	const from = await tagMiddle();
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(cx + FAR_END_PX, cy + 60, { steps: 5 });
+	await expect(cue).toHaveText('Outside Hyrule Field');
+	await page.mouse.up();
+	await expect.poll(async () => (await tagMiddle()).x).toBeCloseTo(from.x, 0);
+
+	// Let go on its own ground, the name stands there: one change, taken back by one undo.
+	const to = { x: from.x + 14, y: from.y - 16 };
+	const beforeDrag = await revision(canvas);
+	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(to.x, to.y, { steps: 5 });
+	await expect(cue).toHaveText('Place Hyrule Field here');
+	await page.mouse.up();
+	await expect.poll(() => revision(canvas)).toBe(beforeDrag + 1);
+	await expectMapCurrent(canvas);
+	await expect.poll(async () => (await tagMiddle()).x).toBeCloseTo(to.x, 0);
+	expect((await tagMiddle()).y).toBeCloseTo(to.y, 0);
+
+	// The area, its shape and where its name was put are kept across a reload.
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await expect(tag).toBeVisible();
+	const reloaded = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(reloaded);
+	// A reload opens in Terrain at the same view: the tag stands where it was put.
+	await expect.poll(async () => (await tagMiddle()).x).toBeCloseTo(to.x, 0);
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
+	await expect(cue).toHaveText('Hyrule Field, area');
+
+	// Removed with its name: its ground goes with it.
+	await page.mouse.click(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
+	await expect(outline.getByRole('button', { name: /^Hyrule Field/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+	await page.keyboard.press('Delete');
+	await expect(tag).toHaveCount(0);
+	await page.mouse.move(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
+	await expect(cue).toHaveText('Name this land');
+});
+
+/** Where the test's two realms are painted, from the canvas's middle: a loop round each half of the land. */
+const REALM_OFF_PX = 75;
+const REALM_RADIUS_PX = 60;
+/** A loop out at sea, west of the land and clear of every panel: nothing for a realm to hold. */
+const AT_SEA_PX = -330;
+const AT_SEA_RADIUS_PX = 30;
+/**
+ * From the canvas's middle: a point of each realm that no tag covers, where the east takes
+ * land from the west, and where land is given to no one.
+ */
+const IN_WEST_PX = { x: -80, y: 38 };
+const IN_EAST_PX = { x: 70, y: 38 };
+const TAKEN_PX = { x: -30, y: -45 };
+const CLEARED_PX = { x: 60, y: -50 };
+/** A realm's band is at least this much warmer than the ground it lies on, of 255. */
+const REALM_TINT = 20;
+/** A border's line is at least this much darker than the land beside it, of 255. */
+const LINE_DARKER_BY = 40;
+
+/** The red, green and blue of every pixel along a level line of the canvas, between two points of it. */
+async function rowColors(
+	page: Page,
+	canvas: Locator,
+	y: number,
+	fromX: number,
+	toX: number,
+): Promise<number[][]> {
+	const png = (await canvas.screenshot()).toString('base64');
+	return page.evaluate(
+		async ({ png, y, fromX, toX }) => {
+			const image = await createImageBitmap(
+				await (await fetch(`data:image/png;base64,${png}`)).blob(),
+			);
+			const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+			if (!context) throw new Error('2D canvas context unavailable');
+			context.drawImage(image, 0, 0);
+			const scale =
+				image.width / (document.querySelector('[aria-label="Map canvas"]')?.clientWidth ?? 1);
+			const from = Math.round(fromX * scale);
+			const width = Math.max(1, Math.round((toX - fromX) * scale));
+			const { data } = context.getImageData(from, Math.round(y * scale), width, 1);
+			return Array.from({ length: width }, (_, k) => [...data.slice(k * 4, k * 4 + 3)]);
+		},
+		{ png, y, fromX, toX },
+	);
+}
+
+test('founds realms in Places, shows whose land is whose, and keeps them across a reload', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const cue = page.locator('[data-slot="point-cue"]');
+	const field = page.getByRole('textbox', { name: 'Name this realm' });
+	const tag = (name: string) => page.locator('[data-name-tag]', { hasText: name });
+	/** The colors along the canvas's middle line, from a point of it to another, by where the land's middle is. */
+	const along = (fromPx: number, toPx: number, downPx = 0) =>
+		rowColors(page, canvas, cy - box.y + downPx, cx - box.x + fromPx, cx - box.x + toPx);
+	const warmest = (colors: number[][], cooler: 1 | 2) =>
+		Math.max(...colors.map((color) => (color[0] ?? 0) - (color[cooler] ?? 0)));
+	// The pointer rests off the map while its colors are read: no brush is drawn over them.
+	const rest = () => page.getByRole('button', { name: 'Color' }).hover();
+
+	// The Realm tool's key goes to the stage where the map is named, with a brush to paint by.
+	await page.keyboard.press('r');
+	await expect(canvas).toHaveAttribute('data-stage', 'places');
+	await expect(page.getByRole('radio', { name: 'Realm' })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
+	const strokes = page.getByRole('group', { name: 'What a stroke does' });
+	await expect(strokes.getByRole('radio', { name: 'New' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Add' })).toHaveAttribute(
+		'aria-disabled',
+		'true',
+	);
+	await expect(strokes.getByRole('radio', { name: 'Clear' })).not.toHaveAttribute('aria-disabled');
+	await rest();
+	const bare = await along(-REALM_OFF_PX - REALM_RADIUS_PX, 0);
+	expect(warmest(bare, 1)).toBeLessThan(REALM_TINT);
+
+	// A stroke that takes in no land founds nothing, and says so.
+	const untouched = await revision(canvas);
+	await drawLoopAt(page, cx + AT_SEA_PX, cy, AT_SEA_RADIUS_PX);
+	await expect(page.getByText(/No land there for a realm to hold/)).toBeVisible();
+	await expect(field).toHaveCount(0);
+	expect(await revision(canvas)).toBe(untouched);
+
+	// Land given up with Escape leaves nothing behind.
+	await drawLoopAt(page, cx - REALM_OFF_PX, cy, REALM_RADIUS_PX);
+	await expect(field).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(field).toHaveCount(0);
+	expect(await revision(canvas)).toBe(untouched);
+
+	// Painted and named: one change to the world. The realm is the land the stroke took in,
+	// and its name stands on it.
+	await drawLoopAt(page, cx - REALM_OFF_PX, cy, REALM_RADIUS_PX);
+	await expect(field).toBeFocused();
+	await page.keyboard.type('Arendor');
+	await page.keyboard.press('Enter');
+	await expect(tag('Arendor')).toBeVisible();
+	expect(await revision(canvas)).toBe(untouched + 1);
+	await expect(canvas).toHaveAttribute('data-op-count', '2');
+	await expectMapCurrent(canvas);
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline.getByRole('heading', { name: 'Realms' })).toBeVisible();
+	await expect(outline.getByRole('button', { name: /^Arendor/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+
+	// Its land shows in its color, banded inside its edge: red where the bare ground was not.
+	await rest();
+	await expect
+		.poll(async () => warmest(await along(-REALM_OFF_PX - REALM_RADIUS_PX, 0), 1))
+		.toBeGreaterThan(REALM_TINT);
+
+	// A second realm takes the next color, and a line is drawn where the two meet overland.
+	await page.keyboard.press('r');
+	await page.keyboard.press('Escape');
+	await drawLoopAt(page, cx + REALM_OFF_PX, cy, REALM_RADIUS_PX);
+	await expect(field).toBeFocused();
+	await page.keyboard.type('Belmark');
+	await page.keyboard.press('Enter');
+	await expect(tag('Belmark')).toBeVisible();
+	await expectMapCurrent(canvas);
+	await rest();
+	// Belmark's band is amber, where Arendor's is rose: green well above blue.
+	await expect
+		.poll(async () =>
+			warmest(
+				(await along(0, REALM_OFF_PX + REALM_RADIUS_PX)).map(([, g = 0, b = 0]) => [g, b, b]),
+				1,
+			),
+		)
+		.toBeGreaterThan(REALM_TINT);
+	const across = await along(-REALM_RADIUS_PX, REALM_RADIUS_PX, REALM_RADIUS_PX / 2);
+	const lightness = across.map(([r = 0, g = 0, b = 0]) => (r + g + b) / 3);
+	expect(Math.max(...lightness) - Math.min(...lightness)).toBeGreaterThan(LINE_DARKER_BY);
+
+	// The pointer says whose land it is over.
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y);
+	await expect(cue).toHaveText('Arendor, realm');
+	await page.mouse.move(cx + IN_EAST_PX.x, cy + IN_EAST_PX.y);
+	await expect(cue).toHaveText('Belmark, realm');
+
+	// Belmark, founded last, is selected still: a stroke gives it more land, taken from whoever
+	// holds it...
+	await expect(outline.getByRole('button', { name: /^Belmark/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+	await page.keyboard.press('r');
+	await expect(strokes.getByRole('radio', { name: 'Add' })).not.toHaveAttribute('aria-disabled');
+	await page.keyboard.press('2');
+	await expect(strokes.getByRole('radio', { name: 'Add' })).toBeChecked();
+	const beforeAdd = await revision(canvas);
+	await drawLoopAt(page, cx + TAKEN_PX.x, cy + TAKEN_PX.y, AT_SEA_RADIUS_PX / 2);
+	expect(await revision(canvas)).toBe(beforeAdd + 1);
+	await expect(field).toHaveCount(0);
+	await expectMapCurrent(canvas);
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + TAKEN_PX.x, cy + TAKEN_PX.y);
+	await expect(cue).toHaveText('Belmark, realm');
+
+	// ...and another gives land to no one.
+	await page.keyboard.press('r');
+	await page.keyboard.press('3');
+	await expect(strokes.getByRole('radio', { name: 'Clear' })).toBeChecked();
+	await drawLoopAt(page, cx + CLEARED_PX.x, cy + CLEARED_PX.y, AT_SEA_RADIUS_PX / 2);
+	await expectMapCurrent(canvas);
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + CLEARED_PX.x, cy + CLEARED_PX.y);
+	await expect(cue).toHaveText('Name this land');
+
+	// The realms, their land and their colors are kept across a reload.
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await expect(tag('Arendor')).toBeVisible();
+	await expect(tag('Belmark')).toBeVisible();
+	const reloaded = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(reloaded);
+	await rest();
+	await expect
+		.poll(async () => warmest(await along(-REALM_OFF_PX - REALM_RADIUS_PX, 0), 1))
+		.toBeGreaterThan(REALM_TINT);
+	await page.keyboard.press('v');
+	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y);
+	await expect(cue).toHaveText('Arendor, realm');
+
+	// Removed with its name, a realm's land is no one's: the pointer finds only the land there.
+	await page.mouse.click(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y);
+	await expect(outline.getByRole('button', { name: /^Arendor/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+	await page.keyboard.press('Delete');
+	await expect(tag('Arendor')).toHaveCount(0);
+	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y + 6);
+	await expect(cue).toHaveText('Name this land');
 });

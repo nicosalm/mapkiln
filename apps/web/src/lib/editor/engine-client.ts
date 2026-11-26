@@ -1,4 +1,4 @@
-import type { Derived, DeriveInput, Found, Pointing } from '@map/engine';
+import type { AreaOp, Derived, DeriveInput, Found, GroundPoint, Pointing } from '@map/engine';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
 import { type DerivedDelta, SceneReceiver } from './scene-delta';
@@ -8,6 +8,13 @@ export interface Engine {
 	derive(worldId: string, input: DeriveInput): Promise<Derived>;
 	/** Everything at a point of the world's map as last derived, uppermost first. */
 	pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]>;
+	/** Every zone of the world's map as last derived, with its outline at points `stepM` apart. */
+	zones(worldId: string, stepM: number): Promise<Found[]>;
+	/**
+	 * Where the name of a polity about to be founded with these strokes would stand on the
+	 * world's map as last derived; nothing where they would give it no land.
+	 */
+	standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
 	close(worldId: string): Promise<void>;
 }
 
@@ -16,6 +23,8 @@ export interface EngineWorker {
 	api: {
 		derive(worldId: string, input: DeriveInput, holder: string): Promise<DerivedDelta>;
 		pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]>;
+		zones(worldId: string, stepM: number): Promise<Found[]>;
+		standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
 		close(worldId: string): Promise<void>;
 		/** Resolves once nothing a closed world left behind is still going on. */
 		idle(): Promise<void>;
@@ -55,6 +64,14 @@ export class WorldEngines implements Engine {
 
 	async pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]> {
 		return (await this.#engines.get(worldId)?.worker.api.pick(worldId, x, y, pointing)) ?? [];
+	}
+
+	async zones(worldId: string, stepM: number): Promise<Found[]> {
+		return (await this.#engines.get(worldId)?.worker.api.zones(worldId, stepM)) ?? [];
+	}
+
+	async standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined> {
+		return await this.#engines.get(worldId)?.worker.api.standing(worldId, strokes);
 	}
 
 	async close(worldId: string): Promise<void> {

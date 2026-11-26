@@ -14,4 +14,6 @@ export const fantasyPack: ContentPack = {
 		{ id: 'woodland', label: 'Woodland', regionNoun: 'woodland', maxHeightM: 1_200 },
 	],
 	watercourses: [{ id: 'river', label: 'River', noun: 'river' }],
+	zones: [{ id: 'area', label: 'Area', noun: 'area' }],
+	polities: [{ id: 'realm', label: 'Realm', noun: 'realm', plural: 'realms' }],
 };

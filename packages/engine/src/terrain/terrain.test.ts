@@ -74,8 +74,15 @@ function terrainOf(heights: Heights) {
 		maxY: ISLAND_RADIUS_M,
 	};
 	const cache = new SurfaceCache();
-	const sources = { ground: [{ id: 'op', bounds: everywhere }], cover: [] };
-	const surface = surfaceItems(heights, new Map(), sources, 0, cache);
+	const sources = { ground: [{ id: 'op', bounds: everywhere }], cover: [], political: [] };
+	const surface = surfaceItems(
+		heights,
+		new Map(),
+		new Map(),
+		sources,
+		{ groundM: 0, politicalM: 0 },
+		cache,
+	);
 	return { surface, terrain: groundSource(surface, heights.sea) };
 }
 

@@ -11,13 +11,15 @@ import {
 	type WorldConfig,
 	worldConfig,
 } from '@map/packs';
-import type { Bounds, Scene, TerrainLook } from '@map/scene';
+import { type Bounds, REALMS, type Scene, type TerrainLook } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
+import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
 import { type EntitySeed, PlaceCache, type Placement, placesOf } from './places';
+import { RealmCache, realmTiles } from './realms';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
@@ -34,10 +36,19 @@ import {
 	SurfaceCache,
 	surfaceItems,
 	type TerrainSource,
+	type TerrainSources,
 	WatercourseCache,
 	warmthOf,
 	watercourses,
 } from './terrain';
+import {
+	type Polity,
+	TerritoryCache,
+	type TerritoryView,
+	territories,
+	territoryAreas,
+} from './territories';
+import { type Zone, ZoneCache, zoneAreas } from './zones';
 
 const METERS_PER_KM = 1000;
 const DEGREES_PER_TURN = 360;
@@ -54,6 +65,11 @@ export interface WorldLayers {
 	surface: readonly SurfaceOp[];
 	relief: readonly AreaOp[];
 	cover: readonly AreaOp[];
+	/**
+	 * The land polities hold (DATA_MODEL §4.2): each stroke gives its ground to the polity
+	 * whose entity's id is its value, or to no one.
+	 */
+	political: readonly AreaOp[];
 }
 
 export interface DeriveInput {
@@ -66,6 +82,10 @@ export interface DeriveInput {
 	settings?: SettingValues;
 	/** The seeds of what is named (DATA_MODEL §4.4): each is looked up in what the derive makes. */
 	entities?: readonly EntitySeed[];
+	/** The zones painted over the map (DATA_MODEL §4.3), each under the name it was painted for. */
+	zones?: readonly Zone[];
+	/** The polities there are (DATA_MODEL §4.4): the political layer's strokes are painted for these. */
+	polities?: readonly Polity[];
 	generator?: SurfaceGenerator;
 }
 
@@ -77,7 +97,9 @@ export const DERIVE_STAGES = [
 	'watercourses',
 	'carve',
 	'cover',
+	'territories',
 	'surface',
+	'zones',
 	'places',
 ] as const;
 export type DeriveStage = (typeof DERIVE_STAGES)[number];
@@ -103,6 +125,9 @@ export interface EngineCaches {
 	cover: CoverCache;
 	surface: SurfaceCache;
 	climate: ClimateCache;
+	territories: TerritoryCache;
+	realms: RealmCache;
+	zones: ZoneCache;
 	places: PlaceCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
@@ -122,6 +147,9 @@ export function createCaches(): EngineCaches {
 		cover: new CoverCache(),
 		surface: new SurfaceCache(),
 		climate: new ClimateCache(),
+		territories: new TerritoryCache(),
+		realms: new RealmCache(),
+		zones: new ZoneCache(),
 		places: new PlaceCache(),
 		land: [],
 		sources: new Map(),
@@ -130,7 +158,10 @@ export function createCaches(): EngineCaches {
 
 export interface Derived {
 	scene: Scene;
-	/** Where every name stands, in the order its entity was given. */
+	/**
+	 * Where every name stands: seeded names in the order they were given, then the zones in
+	 * theirs, then the polities in theirs.
+	 */
 	places: Placement[];
 	stats: DeriveStats;
 }
@@ -196,6 +227,18 @@ function terrainLook(
 			litShare: terrain.coast.litShare,
 		},
 		grain: { strength: terrain.grain.strength, sizeM: terrain.grain.sizeMm * metersPerMm },
+		realm: {
+			band: terrain.realm.band,
+			bandM: terrain.realm.bandMm * metersPerMm,
+			strip: terrain.realm.strip,
+			stripM: terrain.realm.stripMm * metersPerMm,
+			line: {
+				color: terrain.realm.line.color,
+				opacity: terrain.realm.line.opacity,
+				widthM: terrain.realm.line.widthMm * metersPerMm,
+			},
+			colors: terrain.realm.colors,
+		},
 	};
 }
 
@@ -204,9 +247,9 @@ function terrainLook(
  * is known of strokes no longer in the world is forgotten.
  */
 function terrainSources(
-	{ surface, relief, cover }: WorldLayers,
+	{ surface, relief, cover, political }: WorldLayers,
 	known: Map<string, TerrainSource>,
-): { ground: TerrainSource[]; cover: TerrainSource[] } {
+): TerrainSources {
 	const live = new Set<string>();
 	const sourcesOf = (ops: readonly (SurfaceOp | AreaOp)[]) =>
 		ops.map((op) => {
@@ -218,7 +261,11 @@ function terrainSources(
 			}
 			return source;
 		});
-	const sources = { ground: sourcesOf([...surface, ...relief]), cover: sourcesOf(cover) };
+	const sources = {
+		ground: sourcesOf([...surface, ...relief]),
+		cover: sourcesOf(cover),
+		political: sourcesOf(political),
+	};
 	for (const id of known.keys()) if (!live.has(id)) known.delete(id);
 	return sources;
 }
@@ -241,6 +288,53 @@ function terrainSource({ id, shape }: SurfaceOp | AreaOp): TerrainSource {
 		}
 	}
 	return { id, bounds };
+}
+
+/** How a world's territories are worked out: how near a watercourse a border runs along it. */
+function territoryView(
+	{ political }: WorldConfig,
+	frame: WorldFrame,
+	{ metersPerMm }: ViewSpec,
+): TerritoryView {
+	return {
+		frame,
+		metersPerMm,
+		snapM: political.snapMm * metersPerMm,
+		easeM: political.easeMm * metersPerMm,
+	};
+}
+
+/**
+ * Where the name of a new polity would stand if these strokes were painted for it: on the
+ * land they would give it, in the world as `caches` last derived it from `input`. Nothing
+ * where they would give it no land. A derive of the world with the polity founded says the
+ * same point, having worked it out the same way.
+ */
+export function polityStanding(
+	input: DeriveInput,
+	strokes: readonly AreaOp[],
+	caches: EngineCaches,
+): GroundPoint | undefined {
+	const id = strokes[0]?.value;
+	if (typeof id !== 'string') return undefined;
+	const view = territoryView(worldConfig(input.style, input.settings), input.frame, input.view);
+	const ops = [...input.layers.political, ...strokes];
+	const made = territories(
+		ops,
+		[...(input.polities ?? []).map((polity) => polity.id), id],
+		caches.land,
+		caches.watercourses.last?.watershed.courses ?? [],
+		view,
+		caches.territories,
+	);
+	const [founded] = territoryAreas(
+		[{ id, classId: '', color: 0 }],
+		made,
+		ops,
+		view,
+		caches.territories,
+	);
+	return founded && founded.outline.length > 0 ? { x: founded.x, y: founded.y } : undefined;
 }
 
 function boundsRing({ minX, minY, maxX, maxY }: Bounds): Float64Array {
@@ -377,15 +471,68 @@ export function deriveMap(
 			caches.cover,
 		),
 	);
+	// Who holds the land: what was painted for each polity, with its borders on the rivers they
+	// were painted near, and for the tiles near an edge, whose ground each sample is.
+	const polities = input.polities ?? [];
+	const borders = territoryView(config, frame, view);
+	const { made, realms } = timed('territories', () => {
+		const held = territories(
+			layers.political,
+			polities.map(({ id }) => id),
+			coastPaths,
+			courses,
+			borders,
+			caches.territories,
+		);
+		const tiles = realmTiles(
+			held,
+			polities,
+			heights,
+			{
+				colors: look.realm.colors.length,
+				bandM: look.realm.bandM,
+				lineM: look.realm.line.widthM,
+				quantumM: frame.quantumM,
+			},
+			caches.realms,
+		);
+		return { made: held, realms: tiles };
+	});
 	const surface = timed('surface', () =>
 		surfaceItems(
 			heights,
 			cover,
+			realms,
 			terrainSources(layers, caches.sources),
-			// A stroke's edge is roughened within its corridor, then shapes the heights beyond it.
-			heightReachM(config.terrain, view.metersPerMm) +
-				surfaceGenerator.corridorMaxMm * surfaceGenerator.amplitudeOfCorridor * view.metersPerMm,
+			{
+				// A stroke's edge is roughened within its corridor, then shapes the heights beyond it.
+				groundM:
+					heightReachM(config.terrain, view.metersPerMm) +
+					surfaceGenerator.corridorMaxMm * surfaceGenerator.amplitudeOfCorridor * view.metersPerMm,
+				// A border runs along a river within the snap distance of where it was painted, and
+				// its band lies inside it.
+				politicalM:
+					borders.snapM + borders.easeM + look.realm.bandM + REALMS.farCells * heights.cellM,
+			},
 			caches.surface,
+		),
+	);
+	// Zones read nothing the land or the weather made: only their own strokes and the world's edge.
+	const zones = timed('zones', () =>
+		zoneAreas(
+			input.zones ?? [],
+			{ frame, extent: view.extent, metersPerMm: view.metersPerMm },
+			caches.zones,
+		),
+	);
+	// A polity's name stands on the land it holds.
+	const realmsNamed = timed('territories', () =>
+		territoryAreas(
+			polities,
+			made,
+			layers.political,
+			{ frame, metersPerMm: view.metersPerMm },
+			caches.territories,
 		),
 	);
 	// A name holds on to what is drawn: a class the pack knows, a cover the style shows.
@@ -403,6 +550,8 @@ export function deriveMap(
 					return outline && style.cover[id] ? [{ classId: id, outline }] : [];
 				}),
 				courses,
+				zones,
+				polities: realmsNamed,
 				frame,
 				metersPerMm: view.metersPerMm,
 			},

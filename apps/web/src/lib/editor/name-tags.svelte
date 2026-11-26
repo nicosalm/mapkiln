@@ -1,8 +1,9 @@
 <!--
 	Names on the map until labels are drawn in it (PLAN D67): a tag where each name stands. An
 	editing aid, never in the scene or an export. While pointing names things a tag is clicked
-	to select its name, clicked twice to change it, and dragged to point it at another place;
-	otherwise it stays out of the brush's way. Where the world is only viewed a tag is clicked
+	to select its name, clicked twice to change it, and dragged to point it at another place
+	(an area's name anywhere on that area's own ground); otherwise it stays out of the
+	brush's way. Where the world is only viewed a tag is clicked
 	to select its name, and nothing more. The outline panel lists the same names for assistive
 	technology, so the tags are hidden from it.
 -->

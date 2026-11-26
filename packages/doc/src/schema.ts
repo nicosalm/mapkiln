@@ -2,7 +2,7 @@
 // data written by newer clients survives older code.
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const MAX_ROUGHNESS = 1;
 /** Room for the longest setting ids, with margin. */
 export const MAX_SETTING_ID_LENGTH = 64;
@@ -10,6 +10,12 @@ export const MAX_SETTING_ID_LENGTH = 64;
 export const MAX_REF_LENGTH = 64;
 /** Room for a long name, with margin. */
 export const MAX_NAME_LENGTH = 120;
+/** Room for the longest class ids packs use, with margin. */
+export const MAX_CLASS_ID_LENGTH = 64;
+/** Room for the ids commands are given, with margin. */
+export const MAX_ID_LENGTH = 64;
+/** Room for the realm colors a style may list, with margin. */
+export const MAX_COLOR = 64;
 
 export const SurfaceSchema = z.looseObject({
 	kind: z.literal('flat'),
@@ -46,6 +52,7 @@ export const PaintValueSchemas = {
 	surface: z.looseObject({ surface: z.enum(['land', 'water']) }),
 	relief: z.looseObject({ relief: ClassIdSchema }).nullable(),
 	cover: z.looseObject({ cover: ClassIdSchema }).nullable(),
+	political: z.looseObject({ entityId: z.string().min(1).max(MAX_ID_LENGTH) }).nullable(),
 } as const;
 export type PaintLayerRole = keyof typeof PaintValueSchemas;
 
@@ -90,13 +97,54 @@ export const NameSchema = z.union([
 
 /**
  * Where a named thing's geometry comes from (DATA_MODEL §4.4): the region of a paint layer
- * that holds a seed point, or the watercourse a seed lies on.
+ * that holds a seed point, the watercourse a seed lies on, the features that point at the
+ * entity, or whatever the political layer was painted with for it.
  */
 export const LocatorSchema = z.union([
 	z.looseObject({ kind: z.literal('region'), layerId: z.string().min(1), seed: BinarySchema }),
 	z.looseObject({ kind: z.literal('course'), seed: BinarySchema }),
+	z.looseObject({ kind: z.literal('features') }),
+	z.looseObject({ kind: z.literal('territory') }),
 ]);
 export type LocatorRecord = z.infer<typeof LocatorSchema>;
+
+/**
+ * What a zone's stroke does with its ground (DATA_MODEL §4.3): takes it in, or lets it go.
+ */
+export const ZoneValueSchema = z.looseObject({ in: z.literal(true) }).nullable();
+
+/**
+ * A feature, less its strokes (DATA_MODEL §4.3). Which kinds mean something is the reader's
+ * business: a feature of a kind this app does not know is kept and passed by.
+ */
+export const FeatureSchema = z.looseObject({
+	kind: z.string().min(1),
+	class: z.string().min(1).max(MAX_CLASS_ID_LENGTH),
+	entityId: z.string().min(1).max(MAX_ID_LENGTH).optional(),
+});
+
+/**
+ * How a name's label is placed (DATA_MODEL §4.7): by itself, or at a point it was put at by
+ * hand. Read on its own, so that a label gone wrong costs a name nothing but its placement.
+ */
+export const LabelSchema = z.looseObject({
+	placement: z
+		.union([z.literal('auto'), z.looseObject({ manual: z.looseObject({ pos: BinarySchema }) })])
+		.optional(),
+});
+
+/**
+ * The class of a named thing that has one of its own (DATA_MODEL §4.4): a polity's, as its
+ * world's content pack lists it. Which classes mean something is the pack's business.
+ */
+export const SubtypeSchema = z.string().min(1).max(MAX_CLASS_ID_LENGTH);
+
+/**
+ * The color a polity's land is shown in: its number among the realm colors a style has,
+ * counted from 1. How many a style has is the style's business. Read on its own, so that a
+ * color gone wrong costs a polity nothing but its color.
+ */
+export const ColorSchema = z.number().int().min(1).max(MAX_COLOR);
 
 /**
  * A named thing. Which types mean something is the engine's business: an entity of a type
@@ -106,4 +154,7 @@ export const EntitySchema = z.looseObject({
 	type: z.string().min(1),
 	name: NameSchema,
 	locator: LocatorSchema,
+	label: z.unknown().optional(),
+	subtype: z.unknown().optional(),
+	color: z.unknown().optional(),
 });

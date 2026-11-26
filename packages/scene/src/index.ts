@@ -29,7 +29,16 @@ export type ColorRole =
 	| 'relief-low-dry'
 	| 'relief-low-cold'
 	| 'relief-low-hot'
-	| 'sea-ice';
+	| 'sea-ice'
+	| 'realm-1'
+	| 'realm-2'
+	| 'realm-3'
+	| 'realm-4'
+	| 'realm-5'
+	| 'realm-6'
+	| 'realm-7'
+	| 'realm-8'
+	| 'border';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -163,6 +172,21 @@ export interface TerrainLook {
 	 * inside them that show as the map is magnified.
 	 */
 	grain: { strength: number; sizeM: number };
+	/**
+	 * The realms that hold the land (PLAN D74). Each lays a band of its color inside its own
+	 * edge, along shores and borders alike: `band` strong at the edge and gone `bandM` in, with
+	 * a level strip of `strip` more over the first `stripM`. Where a border runs overland a
+	 * `line` is drawn on it; along a watercourse or a shore the water is the line. `colors`
+	 * are what a realm may take: a tile says which of them each of its realms has.
+	 */
+	realm: {
+		band: number;
+		bandM: number;
+		strip: number;
+		stripM: number;
+		line: Tone & { widthM: number };
+		colors: readonly ColorRole[];
+	};
 }
 
 export type SceneItem = SurfaceItem;
@@ -196,8 +220,11 @@ export {
 	type HeightSource,
 	nearestStretch,
 	pageBounds,
+	REALMS,
+	type RealmReading,
 	RIVERS,
 	type RiverReading,
+	realmBetween,
 	type SeaField,
 	SURFACE_MARGIN,
 	SURFACE_SAMPLES,
@@ -205,6 +232,7 @@ export {
 	type SurfaceTile,
 	seenGroundY,
 	TEMPERATE,
+	type TileRealms,
 	type TileRivers,
 } from './ground';
 export { layerSlope, layerWeights, NOISE, noiseLattice } from './noise';

@@ -134,4 +134,19 @@ export interface TerrainStyle {
 	 * them. It is what keeps a smooth surface from reading as plastic.
 	 */
 	grain: { strength: number; sizeMm: number };
+	/**
+	 * Realms: the land polities hold (PLAN D74). Each lays a band of its color inside its own
+	 * edge, along shores and borders alike: `band` strong at the edge and gone `bandMm` in, with
+	 * a level strip of `strip` more over the first `stripMm`. A border that runs overland is
+	 * drawn as a `line` this wide; along a watercourse or a shore the water is the line.
+	 * `colors` are what a realm may take: each takes one of them, by its place in the list.
+	 */
+	realm: {
+		band: number;
+		bandMm: number;
+		strip: number;
+		stripMm: number;
+		line: Tone & { widthMm: number };
+		colors: readonly ColorRole[];
+	};
 }

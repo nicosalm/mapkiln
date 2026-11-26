@@ -53,6 +53,26 @@ describe('the stroke trail', () => {
 		expect(trail.rings).toBeUndefined();
 	});
 
+	it('hands a stroke let go to whoever shows it until it is painted, and takes it back to hold', () => {
+		const trail = new StrokeTrail();
+		trail.draw([ring(0)]);
+		const taken = trail.take();
+		expect(taken).toEqual([ring(0)]);
+		expect(trail.rings).toBeUndefined();
+		expect(trail.take()).toEqual([]);
+		// Painted some time later, it is held like any stroke let go, beside those still awaited.
+		trail.draw([ring(5)]);
+		trail.release(1);
+		trail.hold(taken, 2);
+		expect(trail.rings).toEqual([ring(5), ring(0)]);
+		trail.shown(1);
+		expect(trail.rings).toEqual([ring(5), ring(0)]);
+		trail.shown(2);
+		expect(trail.rings).toBeUndefined();
+		trail.hold([], 3);
+		expect(trail.rings).toBeUndefined();
+	});
+
 	it('abandoning a new stroke leaves the released one in view', () => {
 		const trail = new StrokeTrail();
 		trail.draw([ring(0)]);

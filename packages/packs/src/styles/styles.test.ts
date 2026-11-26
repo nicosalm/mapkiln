@@ -17,6 +17,8 @@ const TELLS_LOW_APART = 8;
 const TELLS_BANDS_APART = 4;
 /** How strongly each of red, green and blue counts toward how light a color looks. */
 const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
+/** Two realms' bands, where each is strongest, differ by at least this, of 255. */
+const TELLS_REALMS_APART = 25;
 
 type Rgb = [number, number, number];
 
@@ -73,7 +75,27 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			terrain.flat.cold,
 			terrain.flat.hot,
 			...tones.map((tone) => tone.color),
+			...terrain.realm.colors,
+			terrain.realm.line.color,
 		];
+		/** Every ground a realm's band may lie on: a mild climate's, a cold one's and a hot one's, dry and soaked, and snow. */
+		const groundsOf = (scheme: ColorScheme): Rgb[] => {
+			const { cold, hot } = terrain.ground;
+			const wetOver = (dry: ColorRole, wet: ColorRole) =>
+				mix(rgb(palette[scheme][dry]), rgb(palette[scheme][wet]), terrain.wet.opacity);
+			return [
+				rgb(palette[scheme].paper),
+				wetOver('paper', terrain.wet.color),
+				rgb(palette[scheme][cold.dry]),
+				wetOver(cold.dry, cold.wet),
+				rgb(palette[scheme][hot.dry]),
+				wetOver(hot.dry, hot.wet),
+				rgb(palette[scheme][terrain.snow.color]),
+			];
+		};
+		/** A realm's band on a ground, where it is strongest: at its very edge. */
+		const bandOn = (scheme: ColorScheme, role: ColorRole, land: Rgb): Rgb =>
+			mix(land, rgb(palette[scheme][role]), terrain.realm.band + terrain.realm.strip);
 
 		it.each(SCHEMES)('gives every color it draws with in the %s scheme', (scheme) => {
 			for (const role of named) expect(palette[scheme][role], role).toMatch(HEX_COLOR);
@@ -260,6 +282,68 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			}
 		});
 
+		it('lays a realm’s band inside its edge: a strip at the edge, within a band that fades out', () => {
+			const { band, bandMm, strip, stripMm, line, colors } = terrain.realm;
+			expect(band).toBeGreaterThan(0);
+			expect(strip).toBeGreaterThan(0);
+			expect(band + strip).toBeLessThanOrEqual(1);
+			expect(stripMm).toBeGreaterThan(0);
+			expect(bandMm).toBeGreaterThan(stripMm);
+			expect(line.widthMm).toBeGreaterThan(0);
+			expect(line.widthMm).toBeLessThan(stripMm);
+			expect(line.opacity).toBeGreaterThan(0);
+			expect(line.opacity).toBeLessThanOrEqual(1);
+			expect(colors.length).toBeGreaterThan(1);
+			expect(new Set(colors).size).toBe(colors.length);
+		});
+
+		it.each(SCHEMES)(
+			'tells every realm’s band from the ground it lies on in the %s scheme, in every climate',
+			(scheme) => {
+				for (const land of groundsOf(scheme)) {
+					for (const role of terrain.realm.colors) {
+						expect(apart(bandOn(scheme, role, land), land), role).toBeGreaterThanOrEqual(
+							TELLS_APART,
+						);
+					}
+				}
+			},
+		);
+
+		it.each(SCHEMES)(
+			'tells any two realms’ bands apart in the %s scheme, on any ground',
+			(scheme) => {
+				const { colors } = terrain.realm;
+				for (const land of groundsOf(scheme)) {
+					for (const [index, one] of colors.entries()) {
+						for (const other of colors.slice(index + 1)) {
+							expect(
+								apart(bandOn(scheme, one, land), bandOn(scheme, other, land)),
+								`${one} and ${other}`,
+							).toBeGreaterThanOrEqual(TELLS_REALMS_APART);
+						}
+					}
+				}
+			},
+		);
+
+		it.each(SCHEMES)(
+			'draws a border’s line darker than the ground and than any band beside it in the %s scheme',
+			(scheme) => {
+				const { line, colors } = terrain.realm;
+				const lined = (under: Rgb) => mix(under, rgb(palette[scheme][line.color]), line.opacity);
+				for (const land of groundsOf(scheme)) {
+					expect(lightness(lined(land))).toBeLessThan(lightness(land));
+					expect(apart(lined(land), land)).toBeGreaterThanOrEqual(TELLS_APART);
+					for (const role of colors) {
+						const band = bandOn(scheme, role, land);
+						expect(lightness(lined(band)), role).toBeLessThan(lightness(band));
+						expect(apart(lined(band), band), role).toBeGreaterThanOrEqual(TELLS_APART);
+					}
+				}
+			},
+		);
+
 		it('styles every class the content pack offers', () => {
 			for (const cls of fantasyPack.cover) expect(style.cover[cls.id]).toBeDefined();
 		});
@@ -287,6 +371,14 @@ describe('the styles together', () => {
 			coverWanderMm: terrain.coverWanderMm,
 			coverWanderWavelengthMm: terrain.coverWanderWavelengthMm,
 			coverSteepest: terrain.coverSteepest,
+			realm: {
+				band: terrain.realm.band,
+				bandMm: terrain.realm.bandMm,
+				strip: terrain.realm.strip,
+				stripMm: terrain.realm.stripMm,
+				lineMm: terrain.realm.line.widthMm,
+				colors: terrain.realm.colors,
+			},
 		});
 		expect(shape(COLOR_STYLE)).toEqual(shape(DEFAULT_STYLE));
 		expect(COLOR_STYLE.cover).toEqual(DEFAULT_STYLE.cover);

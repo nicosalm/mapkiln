@@ -16,6 +16,8 @@ const PATCH_HALF_M = 50_000;
 const WEST = { x: -150_000, y: 0 };
 const BARE = { x: 0, y: 250_000 };
 const OPEN_SEA = { x: 2_500_000, y: 0 };
+/** Far from everything a test points at: an area lies here, on the sea. */
+const FAR = { x: -2_500_000, y: 0 };
 /** Sequences of things asked of the editor: enough to meet every pair of them in a row. */
 const SEQUENCES = 60;
 
@@ -49,9 +51,15 @@ async function name(editor: Editor, ground: Point, text: string): Promise<string
 	return id;
 }
 
+const AREA = toolById('zone');
+const REALM = toolById('polity');
+/** Where the realm of the viewed world is founded: in the land's east. */
+const REALM_AT = { x: 200_000, y: 0 };
+
 /**
- * A rainless land, named Aldmere, with a forest in its west, named Greywood, and a sea with
- * no name: seen in the stage where the world is only viewed.
+ * A rainless land, named Aldmere, with a forest in its west, named Greywood, a realm in its
+ * east, a sea with no name and an area far out on it: seen in the stage where the world is
+ * only viewed.
  */
 async function viewed(): Promise<{ editor: Editor; forest: string; land: string }> {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -63,6 +71,16 @@ async function viewed(): Promise<{ editor: Editor; forest: string; land: string 
 	await derived(editor);
 	const forest = await name(editor, WEST, 'Greywood');
 	const land = await name(editor, BARE, 'Aldmere');
+	editor.tool = 'zone';
+	editor.stroke(AREA, [square(FAR, PATCH_HALF_M)], CORRIDOR_M);
+	editor.commitName('The Far Deep');
+	await derived(editor);
+	editor.select(undefined);
+	editor.tool = 'polity';
+	editor.stroke(REALM, [square(REALM_AT, PATCH_HALF_M)], CORRIDOR_M);
+	await expect.poll(() => editor.naming).toBeDefined();
+	editor.commitName('Arendor');
+	await derived(editor);
 	editor.select(undefined);
 	editor.stage = 'view';
 	return { editor, forest, land };
@@ -96,6 +114,40 @@ const ASKED: Record<string, (editor: Editor, at: Point) => void | Promise<void>>
 	},
 	select: (editor) => editor.select(editor.entities[0]?.id),
 	escape: (editor) => editor.escape(),
+	area: (editor, at) => {
+		editor.stroke(AREA, [square(at, PATCH_HALF_M)], CORRIDOR_M);
+		editor.commitName('Nowhere');
+	},
+	reshape: (editor, at) => {
+		editor.select(editor.entities.find(({ type }) => type === 'zone')?.id);
+		editor.zoneMode = 'erase';
+		editor.stroke(AREA, [square(at, PATCH_HALF_M)], CORRIDOR_M);
+	},
+	paintInto: (editor) =>
+		editor.paintInto(editor.entities.find(({ type }) => type === 'zone')?.id ?? ''),
+	areaTool: (editor) => {
+		editor.tool = 'zone';
+	},
+	option: (editor) => editor.chooseToolOption(AREA, 1),
+	realm: (editor, at) => {
+		editor.stroke(REALM, [square(at, PATCH_HALF_M)], CORRIDOR_M);
+		editor.commitName('Nowhere');
+	},
+	territory: (editor, at) => {
+		editor.select(editor.entities.find(({ type }) => type === 'polity')?.id);
+		editor.polityMode = 'add';
+		editor.stroke(REALM, [square(at, PATCH_HALF_M)], CORRIDOR_M);
+	},
+	clearLand: (editor, at) => {
+		editor.polityMode = 'clear';
+		editor.stroke(REALM, [square(at, PATCH_HALF_M)], CORRIDOR_M);
+	},
+	paintIntoRealm: (editor) =>
+		editor.paintInto(editor.entities.find(({ type }) => type === 'polity')?.id ?? ''),
+	realmTool: (editor) => {
+		editor.tool = 'polity';
+	},
+	realmOption: (editor) => editor.chooseToolOption(REALM, 2),
 };
 
 describe('the View stage', () => {
@@ -127,7 +179,7 @@ describe('the View stage', () => {
 	it('holds against the keys of other stages’ tools, and takes up its own', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.stage = 'view';
-		for (const tool of ['land', 'water', 'relief', 'cover'] as const) {
+		for (const tool of ['land', 'water', 'relief', 'cover', 'zone'] as const) {
 			editor.tool = tool;
 			expect(editor.stage).toBe('view');
 			expect(editor.tool).toBe('select');
@@ -157,7 +209,7 @@ describe('the View stage', () => {
 		const { editor } = await viewed();
 		const { doc } = editor.world;
 		const before = encodeStateAsUpdate(doc);
-		const { revision, layers, entities, settings, style } = editor;
+		const { revision, layers, zones, polities, entities, settings, style } = editor;
 		const asked = fc.tuple(
 			fc.constantFrom(...Object.keys(ASKED)),
 			fc.constantFrom(WEST, BARE, OPEN_SEA),
@@ -174,6 +226,8 @@ describe('the View stage', () => {
 			{ numRuns: SEQUENCES },
 		);
 		expect(editor.layers).toBe(layers);
+		expect(editor.zones).toBe(zones);
+		expect(editor.polities).toBe(polities);
 		expect(editor.entities).toBe(entities);
 		expect(editor.settings).toBe(settings);
 		expect(editor.style).toBe(style);
@@ -211,6 +265,33 @@ describe('the View stage', () => {
 		await click(editor, OPEN_SEA);
 		expect(editor.selectedId).toBeUndefined();
 		expect(editor.naming).toBeUndefined();
+	});
+
+	it('selects an area as it does any name, and neither paints, reshapes nor moves one', async () => {
+		const { editor } = await viewed();
+		editor.stage = 'places';
+		editor.tool = 'zone';
+		editor.stroke(AREA, [square(BARE, PATCH_HALF_M)], CORRIDOR_M);
+		editor.commitName('Hyrule Field');
+		await derived(editor);
+		const field = editor.selectedId ?? '';
+		editor.select(undefined);
+		editor.stage = 'view';
+		const { doc } = editor.world;
+		const before = encodeStateAsUpdate(doc);
+		await click(editor, BARE);
+		expect(editor.selectedId).toBe(field);
+		// What the Area tool does in the stages that change the world does nothing here.
+		editor.stroke(AREA, [square(WEST, PATCH_HALF_M)], CORRIDOR_M);
+		expect(editor.naming).toBeUndefined();
+		expect(editor.trailRings).toBeUndefined();
+		editor.zoneMode = 'add';
+		editor.stroke(AREA, [square(WEST, PATCH_HALF_M)], CORRIDOR_M);
+		editor.paintInto(field);
+		editor.startPlacing(field);
+		await editor.placeAt(field, editor.pageOf({ x: BARE.x + 10_000, y: BARE.y }));
+		expect([editor.stage, editor.tool, editor.placingId]).toEqual(['view', 'select', undefined]);
+		expect(encodeStateAsUpdate(doc)).toEqual(before);
 	});
 
 	it('brings a name into view from the outline, as the stage where things are named does', async () => {

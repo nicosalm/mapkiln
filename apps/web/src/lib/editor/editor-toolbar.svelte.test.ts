@@ -10,7 +10,7 @@ import { Editor } from './editor.svelte';
 import EditorToolbar from './editor-toolbar.svelte';
 import { SHORTCUTS } from './shortcuts';
 import { STAGES } from './stages';
-import { type ToolId, toolsOf } from './tools';
+import { type ToolId, toolLabel, toolsOf } from './tools';
 
 function shown(tool: ToolId = 'land'): Editor {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -37,9 +37,13 @@ describe('editor toolbar', () => {
 		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Pan', 'Measure']);
 		editor.stage = 'places';
 		await expect.element(toolButton('Select')).toBeChecked();
-		expect(labels()).toEqual(['Select', 'Pan', 'Measure']);
-		// No brush in the stage where things are named: nothing to size.
+		// The tools a pack names are called what the pack calls them.
+		expect(labels()).toEqual(['Select', 'Area', 'Realm', 'Pan', 'Measure']);
+		// Pointing takes no brush: there is nothing to size until areas are painted.
 		await expect.element(button('Larger brush')).not.toBeInTheDocument();
+		editor.tool = 'zone';
+		await expect.element(toolButton('Area')).toBeChecked();
+		await expect.element(button('Larger brush')).toBeInTheDocument();
 		// A tool of the other stage, taken up by its key, brings its stage back with it.
 		editor.tool = 'cover';
 		await expect.element(toolButton('Cover')).toBeChecked();
@@ -50,8 +54,8 @@ describe('editor toolbar', () => {
 		const editor = shown();
 		for (const { id: stage } of STAGES) {
 			editor.stage = stage;
-			for (const tool of toolsOf(stage)) {
-				const control = toolButton(tool.label);
+			for (const tool of toolsOf(stage, editor.content)) {
+				const control = toolButton(toolLabel(tool, editor.content));
 				await expect.element(control).toBeVisible();
 				const key = tool.shortcut.toUpperCase();
 				expect(cueOf(control.element())).toBe(key);

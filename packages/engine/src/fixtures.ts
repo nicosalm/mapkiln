@@ -4,9 +4,11 @@
 import { cosSin, hash2, toUnit } from '@map/shared';
 import type { AreaOp } from './areas';
 import type { WorldLayers } from './derive';
-import { type EntitySeed, NAMED_TYPES } from './places';
+import { type EntitySeed, SEEDED_TYPES } from './places';
 import { strokeShape } from './stroke';
 import type { SurfaceOp, SurfaceValue } from './surface';
+import type { Polity } from './territories';
+import type { Zone } from './zones';
 
 export const FIXTURE_FRAME = { quantumM: 10, seed: 7 };
 /** 1 : 10,000,000. */
@@ -128,11 +130,13 @@ export function archipelago(): SurfaceOp[] {
 
 /**
  * The archipelago with mountains, hills, lowland by the lake, forest and woodland painted
- * on its continent, including a forest stroke that clears a glade.
+ * on its continent, including a forest stroke that clears a glade. No one holds its land:
+ * `archipelagoRealms` paints who does.
  */
 export function archipelagoWorld(): WorldLayers {
 	return {
 		surface: archipelago(),
+		political: [],
 		relief: [
 			areaBrush(
 				[
@@ -261,7 +265,114 @@ export function heavyWorld(strokes: number): WorldLayers {
 			),
 		);
 	}
-	return { surface: heavyContinent(strokes), relief, cover };
+	return { surface: heavyContinent(strokes), relief, cover, political: [] };
+}
+
+const METERS_PER_KM = 1_000;
+
+/** A stroke that paints exactly the ground inside a ring through points given in kilometers. */
+function territory(id: string, value: string | null, points: Polyline): AreaOp {
+	return {
+		id,
+		value,
+		shape: [Float64Array.from(points.flatMap(([x, y]) => [x * METERS_PER_KM, y * METERS_PER_KM]))],
+		corridorM: 0,
+		roughness: 0,
+	};
+}
+
+/** Who holds a fixture world's land: the strokes of its political layer, and the polities they are for. */
+export interface FixtureRealms {
+	political: AreaOp[];
+	polities: Polity[];
+}
+
+/** The colors a style has for realms: the fixtures' realms take them in turn. */
+const REALM_COLORS = 8;
+
+function realmOf(index: number): Polity {
+	return { id: `realm_${index}`, classId: 'realm', color: (index % REALM_COLORS) + 1 };
+}
+
+/**
+ * Three realms across the archipelago's continent. Each border is painted from the mouth of
+ * a river on the north coast to the mouth of one on the south, so it runs along both rivers
+ * where they keep near the stroke and overland between them. Then a march no one holds is
+ * cleared out of two of them, and the west takes a salient of the middle's land.
+ */
+export function archipelagoRealms(): FixtureRealms {
+	const [west, middle, east] = [0, 1, 2].map(realmOf) as [Polity, Polity, Polity];
+	const northWest = [-856, -799] as const;
+	const southWest = [-1_256, 714] as const;
+	const northEast = [231, -641] as const;
+	const southEast = [25, 717] as const;
+	const [north, south, farWest, farEast] = [-1_100, 1_100, -2_200, 1_900];
+	return {
+		polities: [west, middle, east],
+		political: [
+			territory('realm_stroke_0', west.id, [
+				[farWest, north],
+				[northWest[0], north],
+				northWest,
+				southWest,
+				[southWest[0], south],
+				[farWest, south],
+			]),
+			territory('realm_stroke_1', middle.id, [
+				[northWest[0], north],
+				[northEast[0], north],
+				northEast,
+				southEast,
+				[southEast[0], south],
+				[southWest[0], south],
+				southWest,
+				northWest,
+			]),
+			territory('realm_stroke_2', east.id, [
+				[northEast[0], north],
+				[farEast, north],
+				[farEast, south],
+				[southEast[0], south],
+				southEast,
+				northEast,
+			]),
+			territory('realm_stroke_3', null, [
+				[-80, 330],
+				[120, 300],
+				[180, 480],
+				[-20, 520],
+			]),
+			territory('realm_stroke_4', west.id, [
+				[-1_120, -120],
+				[-900, -160],
+				[-860, 60],
+				[-1_090, 90],
+			]),
+		],
+	};
+}
+
+/**
+ * Realms in a grid over the fixtures' extent, each painted as the box of its cell: every
+ * border between two of them crosses whatever rivers run there.
+ */
+export function gridRealms(columns: number, rows: number): FixtureRealms {
+	const width = (FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX) / METERS_PER_KM / columns;
+	const height = (FIXTURE_EXTENT.maxY - FIXTURE_EXTENT.minY) / METERS_PER_KM / rows;
+	const polities = Array.from({ length: columns * rows }, (_, index) => realmOf(index));
+	return {
+		polities,
+		political: polities.map(({ id }, index) => {
+			const left = FIXTURE_EXTENT.minX / METERS_PER_KM + (index % columns) * width;
+			const top = FIXTURE_EXTENT.minY / METERS_PER_KM + Math.floor(index / columns) * height;
+			return territory(`${id}_stroke`, id, [
+				[left, top],
+				[left + width, top],
+				[left + width, top + height],
+				[left, top + height],
+			]);
+		}),
+	};
 }
 
 /**
@@ -278,8 +389,36 @@ export function scatteredNames(count: number): EntitySeed[] {
 		Math.round(meters / FIXTURE_FRAME.quantumM) * FIXTURE_FRAME.quantumM;
 	return Array.from({ length: count }, (_, k) => ({
 		id: `e_${k}`,
-		type: NAMED_TYPES[k % NAMED_TYPES.length] ?? 'landmass',
+		type: SEEDED_TYPES[k % SEEDED_TYPES.length] ?? 'landmass',
 		x: onGrid(FIXTURE_EXTENT.minX + (((k % columns) + HALF) / columns) * width),
 		y: onGrid(FIXTURE_EXTENT.minY + ((Math.floor(k / columns) + HALF) / rows) * height),
 	}));
+}
+
+/** A zone's loop is drawn through this many points, and with a brush this share of its width. */
+const ZONE_LOOP_POINTS = 24;
+const ZONE_BRUSH_OF_WIDTH = 0.15;
+/** How much of the room it has a zone takes up, across. */
+const ZONE_OF_SPACING = 0.7;
+
+/**
+ * Zones spread evenly over the fixtures' extent, each a loop drawn round its ground with a
+ * brush, as an area is painted: over land and sea alike, since a zone lies over anything.
+ */
+export function scatteredZones(count: number): Zone[] {
+	const width = FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX;
+	const height = FIXTURE_EXTENT.maxY - FIXTURE_EXTENT.minY;
+	const columns = Math.ceil(Math.sqrt((count * width) / height));
+	const rows = Math.ceil(count / columns);
+	const radius = (Math.min(width / columns, height / rows) * ZONE_OF_SPACING) / 2;
+	return Array.from({ length: count }, (_, k) => {
+		const cx = FIXTURE_EXTENT.minX + (((k % columns) + HALF) / columns) * width;
+		const cy = FIXTURE_EXTENT.minY + ((Math.floor(k / columns) + HALF) / rows) * height;
+		const loop = Array.from({ length: ZONE_LOOP_POINTS + 1 }, (_, i) => {
+			const [cos, sin] = cosSin((i / ZONE_LOOP_POINTS) * Math.PI * 2);
+			return [cx + cos * radius, cy + sin * radius] as const;
+		});
+		const { id, shape } = stroke(loop, radius * 2 * ZONE_BRUSH_OF_WIDTH);
+		return { id: `z_${k}`, classId: 'area', ops: [{ id, shape, adds: true }] };
+	});
 }

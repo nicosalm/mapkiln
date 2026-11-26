@@ -7,6 +7,7 @@ export const LAYER_IDS: Record<PaintLayerRole, string> = {
 	surface: 'pl_surface',
 	relief: 'pl_relief',
 	cover: 'pl_cover',
+	political: 'pl_political',
 };
 
 /** The paint layer whose regions a type of named thing is, for the types that are regions. */
@@ -33,7 +34,31 @@ export const ROOT = {
 const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
 
 /** The fields of an entity's record: each a key of its own, so edits to different ones merge. */
-export const ENTITY_KEYS = { type: 'type', name: 'name', locator: 'locator' } as const;
+export const ENTITY_KEYS = {
+	type: 'type',
+	name: 'name',
+	locator: 'locator',
+	label: 'label',
+	subtype: 'subtype',
+	color: 'color',
+} as const;
+
+/** The fields of an entity's label settings (DATA_MODEL §4.7): a record of its own in the entity's. */
+export const LABEL_KEYS = { placement: 'placement' } as const;
+
+/** The fields of a feature's record, likewise; `ops` is the op log of a feature that is painted. */
+export const FEATURE_KEYS = {
+	kind: 'kind',
+	class: 'class',
+	entityId: 'entityId',
+	ops: 'ops',
+} as const;
+
+/** The kind of feature a zone is (DATA_MODEL §4.3), and the type of the entity that names one. */
+export const ZONE = 'zone';
+
+/** The type of the entity a territory is painted for (DATA_MODEL §4.4). */
+export const POLITY = 'polity';
 
 /** The keys of the metadata map that code writes by name. */
 export const META_KEYS = {
@@ -45,6 +70,7 @@ const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'l
 	surface: { name: 'Land & water', clipTo: 'none' },
 	relief: { name: 'Relief', clipTo: 'land' },
 	cover: { name: 'Vegetation', clipTo: 'land' },
+	political: { name: 'Realms', clipTo: 'land' },
 };
 
 export type WorldInit = Omit<WorldMeta, 'schemaVersion'>;
@@ -111,6 +137,22 @@ export function settingsMap(doc: Y.Doc): Y.Map<unknown> {
 /** Named things by id. A root map, which every client has from the start. */
 export function entitiesMap(doc: Y.Doc): Y.Map<unknown> {
 	return doc.getMap(ROOT.entities);
+}
+
+/** Features by id (DATA_MODEL §4.3). A root map, which every client has from the start. */
+export function featuresMap(doc: Y.Doc): Y.Map<unknown> {
+	return doc.getMap(ROOT.features);
+}
+
+/** The zones among the features, by id, so every client reads and writes them in one order. */
+export function zoneFeatures(doc: Y.Doc): [string, Y.Map<unknown>][] {
+	const zones: [string, Y.Map<unknown>][] = [];
+	featuresMap(doc).forEach((feature, id) => {
+		if (feature instanceof Y.Map && feature.get(FEATURE_KEYS.kind) === ZONE) {
+			zones.push([id, feature]);
+		}
+	});
+	return zones.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function readMeta(doc: Y.Doc): WorldMeta {

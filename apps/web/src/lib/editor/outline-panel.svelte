@@ -14,7 +14,8 @@
 	import { NAMED_TYPES } from '@map/engine';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { Editor } from './editor.svelte';
-	import { capitalized, NAME_GROUPS } from './names';
+	import { capitalized, groupLabel, isPainted } from './names';
+	import { toolLabel, toolPainting, toolsOf } from './tools';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -26,11 +27,18 @@
 	const groups = $derived(
 		NAMED_TYPES.map((type) => ({
 			type,
-			label: NAME_GROUPS[type].label,
+			label: groupLabel(type, editor.content),
 			entities: editor.entities
 				.filter((entity) => entity.type === type && !editor.isUnplaced(entity))
 				.toSorted(byName),
 		})).filter(({ entities }) => entities.length > 0),
+	);
+
+	/** The tools that paint ground for a name in this world, as they are called there: "Area", "Realm". */
+	const paintingTools = $derived(
+		toolsOf('places', editor.content)
+			.filter((tool) => tool.named)
+			.map((tool) => toolLabel(tool, editor.content)),
 	);
 
 	/** What the keyboard does to the name whose row it is on, beyond pressing its buttons. */
@@ -83,7 +91,8 @@
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}
-						Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name.
+						Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name,
+						or paint one of your own with the {paintingTools.join(' or the ')} tool.
 					{:else}
 						Nothing is named yet. Names are given in Places.
 					{/if}
@@ -96,7 +105,8 @@
 					</h3>
 					<p class="text-fg-muted text-xs">
 						{#if editor.canEdit}
-							What these named is gone from the map. Place a name on another of its kind, or remove it.
+							What these named is gone from the map. Place a name on another of its kind, paint ground again
+							for one that was painted, or remove the name.
 						{:else}
 							What these named is gone from the map.
 						{/if}
@@ -106,21 +116,34 @@
 							<li class="flex flex-col gap-1 rounded-md border p-2" data-entity={entity.id}>
 								<span class="text-sm font-medium">{entity.name}</span>
 								<span class="text-fg-muted text-xs">
-									No {NAME_GROUPS[entity.type].noun} where it was.
+									No {editor.nounOfEntity(entity)} where it was.
 								</span>
 								{#if editor.canEdit}
 									<div class="flex items-center gap-1">
-										<Button
-											variant="outline"
-											size="sm"
-											aria-label={`Place ${entity.name}`}
-											aria-pressed={editor.placingId === entity.id}
-											onclick={() =>
-												editor.placingId === entity.id ? editor.stopPlacing() : editor.startPlacing(entity.id)}
-										>
-											<MapPinIcon />
-											Place
-										</Button>
+										{#if isPainted(entity.type)}
+											{@const PaintIcon = toolPainting(entity.type)?.icon}
+											<Button
+												variant="outline"
+												size="sm"
+												aria-label={`Paint ground for ${entity.name}`}
+												onclick={() => editor.paintInto(entity.id)}
+											>
+												{#if PaintIcon}<PaintIcon />{/if}
+												Paint
+											</Button>
+										{:else}
+											<Button
+												variant="outline"
+												size="sm"
+												aria-label={`Place ${entity.name}`}
+												aria-pressed={editor.placingId === entity.id}
+												onclick={() =>
+													editor.placingId === entity.id ? editor.stopPlacing() : editor.startPlacing(entity.id)}
+											>
+												<MapPinIcon />
+												Place
+											</Button>
+										{/if}
 										<span class="flex-1"></span>
 										{@render actions(entity)}
 									</div>

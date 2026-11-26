@@ -35,6 +35,8 @@ function engine(failing: readonly string[] = []) {
 			return deriveMap(input);
 		},
 		pick: async () => [],
+		zones: async () => [],
+		standing: async () => undefined,
 		close: async (id) => {
 			closed.push(id);
 		},

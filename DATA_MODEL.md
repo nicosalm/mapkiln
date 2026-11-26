@@ -90,7 +90,7 @@ A style may show the terrain **tilted**: every point is drawn up the page in pro
 Rules:
 
 - Pointer input is mapped from the page back to the ground before any command (a pointer over a mountain means the mountain, not the plain behind it).
-- Everything natural is drawn in the surface itself, which the backends lift. Lines people add (roads, borders, labels) will be lifted with the ground and cut where nearer ground hides them when they arrive.
+- Everything natural is drawn in the surface itself, which the backends lift. So are a realm's band and a border's line (PLAN D74): they lie on the ground, and nearer ground hides them as it hides the ground. Lines people add (roads, labels) will be lifted with the ground and cut where nearer ground hides them when they arrive.
 - All of this goes through one module (`@map/scene` `ground.ts`), on the same heights the terrain is drawn from. A style with no tilt makes it the identity (plan view).
 - Known gap: the Measure tool still measures on the page (DEFERRED).
 
@@ -181,8 +181,8 @@ The world **name is not here**. It lives in Postgres (or in the guest world list
 PaintLayer {
   id: Id;
   role: 'surface' | 'relief' | 'cover' | 'political';
-  name: string;                       // "Land & water", "Relief", "Vegetation", "Kingdoms", "Provinces"
-  parentLayerId?: Id;                 // political nesting: provinces inside kingdoms
+  name: string;                       // "Land & water", "Relief", "Vegetation", "Realms", "Provinces"
+  parentLayerId?: Id;                 // political nesting: provinces inside realms
   clipTo: 'none' | 'land' | 'land-minus-water';
   snapToNatural?: { enabled: boolean; toleranceM: number };   // political borders follow rivers/ridges
   ops: Y.Array<PaintOp>;
@@ -206,7 +206,7 @@ type PaintValue =
   | { entityId: Id };                             // role 'political': the polity/region entity
 ```
 
-Each world has **exactly one** `surface` layer, one `relief` layer and one `cover` layer, plus any number of `political` layers (one per level: empires, kingdoms, provinces).
+Each world has **exactly one** `surface` layer, one `relief` layer and one `cover` layer, plus any number of `political` layers (one per level: empires, realms, provinces).
 
 **Evaluating a layer at world time T:**
 
@@ -232,6 +232,7 @@ Each world has **exactly one** `surface` layer, one `relief` layer and one `cove
 - A relief class may let the ground down instead of raising it: the fantasy pack's **lowland** paints `{relief:'lowland'}`, a shallow basin that runs level into any water beside it (PLAN D64).
 - Relief and cover strokes keep exactly the shape they were painted with (PLAN D59). `corridor` and `roughness` shape coasts only; area layers store them like any paint op and ignore them.
 - Border tool: a line plus a chosen side becomes a political paint op.
+- **The political layer as built** (PLAN D74): a world has one, made by schema step 4 (§8), and it holds the land of every polity. A stroke's value is `{ entityId }`, the polity its ground goes to, or `null` for ground no one holds, with `corridor` and `roughness` 0: a territory is what was painted, and where its border runs is found on every derive (§6 step 6), never stored. Paint overwrites, so no two polities hold the same ground, and a stroke takes its ground from whoever held it. A stroke that names an entity which is no polity (one removed since) is kept and gives its ground to no one, so undoing the removal brings all the land back. Two commands paint the layer, one undo step each: `paintPolity` founds a polity, its entity and its first land together (§4.4), and `paintTerritory` gives one stroke's ground to a polity or to no one. Not built: nesting (`parentLayerId`), `snapToNatural` per layer (how near a watercourse a border keeps to it is the pack's, §4.11) and the border tool.
 
 **Performance (R1):** the client folds the ops and **caches the result**: checkpoints by op prefix in memory, and the surface layer's latest fold in IndexedDB. A newly appended op is applied to the cached state. A concurrent insert recomputes from the nearest cached prefix. Area layers (relief, cover) fold again on a first open; a reopened world needs none of it to show, since its derived scene is stored too (§8). No document compaction is needed until worlds get large (DEFERRED, with trigger).
 
@@ -297,6 +298,10 @@ ZoneFeature extends FeatureBase {
 }
 ```
 
+- **As built** (PLAN D73): zones are the first features the app writes. A zone's record holds `kind`, `class`, `entityId` and `ops`, each a key of its own; the rest of `FeatureBase` arrives with what uses it. A stroke's value is `{ in: true }` where it takes ground into the zone and `null` where it lets ground go, with `corridor` and `roughness` 0: a zone is exactly the ground that was painted, less what was let go, inside the world's bounds. It lies over anything, another zone included, and changes nothing in the terrain.
+- **A zone is painted for its name.** It is made together with the entity that names it, in one transaction (`paintZone`), and goes with it (`removeEntity`); `reshapeZone` adds one stroke. A named area ("Hyrule Field") is a zone of the pack's class `area`.
+- **Reads are tolerant, and never by halves.** A zone whose entity is missing or unreadable, an entity of type `zone` that no zone points at, and a second zone pointing at an entity that has one are each quarantined. A feature of a kind this app does not know is kept and passed by.
+
 **Text:** free-floating labels not tied to an entity ("Here be dragons").
 
 ### 4.4 Entity: the named thing
@@ -304,16 +309,16 @@ ZoneFeature extends FeatureBase {
 ```ts
 Entity {
   id: Id;
-  type: EntityType;           // 'landmass'|'water-body'|'watercourse'|'relief'|'cover-area'|'polity'
+  type: EntityType;           // 'landmass'|'water-body'|'watercourse'|'relief'|'cover-area'|'zone'|'polity'
                               // |'settlement'|'route'|'site'|'unit'|'custom'
-  subtype?: ClassId;          // pack-defined: 'continent', 'kingdom', 'bay', 'airbase', ...
+  subtype?: ClassId;          // pack-defined: 'continent', 'realm', 'bay', 'airbase', ...
   name: TimeVarying<string>;
   description?: string;
   tags: string[];
-  parentId?: Id;              // province → kingdom; city → polity
+  parentId?: Id;              // province → realm; city → polity
   span?: Span;
   importance: 1|2|3|4|5;      // label size and which maps show it
-  color?: string;             // polities, zones
+  color?: number;             // a polity's: its number among the realm colors a style lists, from 1
   locator: Locator;           // where its geometry comes from
   fields: Y.Map<FieldId, TimeVarying<FieldValue>>;
   label?: LabelSettings;
@@ -335,7 +340,9 @@ type Locator =
 - If two named seeds end up in one merged region, both names stay, each label placed near its seed. A named sea inside a larger ocean works this way.
 - **Entities are created lazily.** Unnamed things need none.
 - **Rivers have no features to point at**, since they are inferred. A river's entity holds on by a seed too (`course`): on every derive it is the course whose water lies nearest the seed, within the same tolerance, and the name is that one course's, from its source to where it joins a larger one or the sea. The seed is set on the water when the river is named.
-- **As built** (PLAN D68): an entity's record holds `type`, `name` and `locator`, each a key of its own, so a rename and a new seed made at once both stand. The rest of the fields above arrive with what uses them. Four commands write entities, one undo step each: `nameThing`, `renameEntity`, `moveSeed`, `removeEntity`. Entities are read sorted by id, so every client lists and looks them up alike. A record of a type this app does not know is kept and passed by; a broken one is quarantined.
+- **As built** (PLAN D68): an entity's record holds `type`, `name` and `locator`, each a key of its own, so a rename and a new seed made at once both stand. The rest of the fields above arrive with what uses them (`label`, for the name of a zone or a polity: §4.7; `subtype` and `color`, for a polity). Four commands write the entities a seed holds, one undo step each: `nameThing`, `renameEntity`, `moveSeed`, `removeEntity`. Entities are read sorted by id, so every client lists and looks them up alike. A record of a type this app does not know is kept and passed by; a broken one is quarantined.
+- **A zone's entity** (PLAN D73) has the type `zone` and the locator `features`: its geometry is the zone that points at it, so it needs no seed, and `moveSeed` refuses it. It is made with its zone (`paintZone`) and renamed and removed as any entity. Its name stands where its ground is roomiest (the point farthest from the ground's edge), unless it was put somewhere by hand (§4.7).
+- **A polity's entity** (PLAN D74) has the type `polity`, the locator `territory`, its class in `subtype` (one of the pack's `polities`) and its `color`: the number, from 1, of one of the realm colors a style lists, so any style colors any world. Its land is whatever the political layer was painted with for its id (§4.2), so it needs no seed, and `moveSeed` refuses it. It is made with its first land (`paintPolity`) and renamed and removed as any entity; once removed, its strokes stay in the layer and hold nothing. Its name stands where its land is roomiest, unless it was put somewhere by hand (§4.7), and it is listed as unplaced while it holds no land. A polity with no class, or not found by `territory`, is quarantined. A color gone wrong is quarantined by itself: the polity keeps its land and its name and is read with the first color.
 - **The tolerance** is 4 mm on paper. A seed brought back to a nearby thing is set just inside its nearest edge, and only as derived: the stored seed stays, so a thing that returns (an undo) has its name where it was.
 - **`reachM` is not stored yet.** A name on open water reaches as far as 1.5 times its seed's distance from the shore, between 6 and 60 mm on paper; a handle that stores another reach waits for labels (DEFERRED).
 
@@ -358,9 +365,9 @@ type Anchor =
 | Road ↔ town                  | `start/end: { to: 'feature', featureId }`                       |
 | Town on river / coast / road | `anchor`                                                        |
 | Bridge                       | Derived (road × watercourse crossing)                           |
-| Border along river or ridge  | Derived (`snapToNatural`, §6 step 6)                            |
+| Border along river or ridge  | Derived (§6 step 6); along rivers as built, ridges DEFERRED     |
 
-The two river rows apply once hand-placed river hints exist (DEFERRED). A town or a border that holds on to an inferred river refers to it as a name does: by a seed on its course (§4.4).
+The two river rows apply once hand-placed river hints exist (DEFERRED). A town that holds on to an inferred river will refer to it as a name does: by a seed on its course (§4.4). A border refers to nothing (PLAN D74): it runs along whichever watercourse its territory was painted near, found again on every derive.
 
 ### 4.6 Patch: small tweaks to generated items
 
@@ -397,6 +404,7 @@ LabelSettings {
 
 - Sizes are in **points on paper**, from the style pack.
 - Placement is **spatially local** and deterministic: priority by importance, then entity ID. An edit only moves labels near it.
+- **As built** (PLAN D73, D74): only `placement` is stored, and only for the name of ground painted for it: a zone's, and a polity's, whose ground is its territory. `label` is a record of its own in the entity's, so that settings to come merge field by field; it holds `placement: { manual: { pos } }` once the name's tag has been dragged (`setLabelPlacement`; `null` lets the name place itself again). The name stands at that point while it is on that ground, and where the ground is roomiest otherwise. The stored point stays, so ground that returns (an undo) has its name where it was put. A label gone wrong is quarantined by itself: its name is read as one left to itself. A name a seed holds stands at its seed until labels (M4).
 
 ### 4.8 Elevation
 
@@ -458,6 +466,8 @@ ContentPack {                 // WHAT exists
   relief: ReliefClass[];      // id, label, regionNoun, level (0..1 intent); basinM for a class that lets the ground down
   cover: CoverClass[];        // id, label, regionNoun, maxHeightM (thins out and stops as the land climbs)
   watercourses: ...;          // what a river is called; and, as they arrive: routes, settlements, routing profiles
+  zones: ZoneClass[];         // id, label, noun: the kinds of zone people paint over the map (an area; PLAN D73)
+  polities: PolityClass[];    // id, label, noun, plural: the kinds of polity whose land people paint (a realm; PLAN D74)
   entitySubtypes: ...;
   symbols: ...;               // glyph set ids, or an external standard (milsymbol)
   defaultFieldDefs: ...;
@@ -509,6 +519,11 @@ WatercourseGenerator {        // how rivers come to be (PLAN D63); distances on 
   clearMm;                                                // how far cover keeps from the banks
 }
 
+PoliticalGenerator {          // how painted territories become borders (PLAN D74); distances on paper
+  snapMm;                     // a territory's edge painted within this far of a watercourse runs along it
+  easeMm;                     // one painted within this much farther is drawn toward it, the less the farther it lies
+}
+
 StylePack {                   // HOW it looks; every size in paper mm / pt
   id; name;                   // 'ink', 'atlas' (Ink's surface in color); later 'parchment', 'topographic'
   palette;                    // per scheme (light, dark): a color for every role the look names
@@ -530,6 +545,7 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     water;                    // shallow and deep roles, the depth at which water shows fully deep, and its bands: how many, and how far and how long their edges wander
     coast;                    // the dark line where the bank meets the water: tone, reach, share kept on lit shores
     grain;                    // the print's grain on land and water: its strength, and the size of its coarsest specks (PLAN D65)
+    realm;                    // the land polities hold (PLAN D74): the band of a realm's color inside its edge (how strong, how far in, and a level strip at the edge), the line on an overland border, and the roles a realm's color may be
   };
   cover: Record<ClassId, CoverTreatment>;  // per cover class: { density }, how closely its trees stand in the surface's grain
   // as they arrive: line weights, fonts, labelRules, decorationDefaults
@@ -668,20 +684,21 @@ The order is explicit, so nothing depends on itself:
 3. **Watercourses** (PLAN D63): inferred, not stored. On the sea floor's coarse grid, one node to a cell: rain from the wind (humidity in from the sea and the region's edge, wrung out by rising ground) → drainage from the shore upward, lowest ground first → flow gathered downhill → a course wherever enough has gathered, from the head of its dry valley to its mouth, carrying at every point a width, a level that never rises downstream, a bed and a valley depth. Inferred whole when h0 or the weather changes. The same rain gives the land's **moisture** (PLAN D62): at every node, how wet the ground reads from parched to soaked, evened out so wet land and dry meet without an edge, then made patchy (wet country up to a quarter wetter or drier in patches that belong to the place and the world's seed; dry country stays evenly dry). Rain falls in belts by latitude and is partly lost to the air over land (PLAN D66), so moving the map on its planet infers the rivers anew. **Warmth** at sea level is kept beside it: by latitude across the map, with slow swells, the same until the grid or the climate's settings change.
 4. **Carved heightfield h1**: h0 with every course's valley, banks and gorge carved in, per tile (a tile no course comes near is the same object as before), so contours always bend upstream where rivers cross them. Each tile also lists the **stretches of course near it**: water is drawn from those, since a river is finer than the heightfield's cells.
 5. **Routes**: routing profile on h1, avoiding water → bridges at watercourse crossings.
-6. **Political**: fold the political layers → build the **shared-boundary graph** (each border edge stored once, shared by its two sides) → snap edges within tolerance onto watercourses and ridges (both neighbors move together) → clip children to parents.
+6. **Political** (PLAN D74): fold the political layer: what was painted for each polity, less what later strokes took → carry each outline **onto the watercourses** it was painted near: a point within the snap distance moves to the nearest point of the course, between two such points the outline runs through the course's own points and no others, and a little farther off it is drawn toward the water, the less the farther it lies, so a border leaves a river in a curve. Toward a river's source the pull fades out, and past the end of a course nothing is carried. Where several watercourses draw a point, it is drawn toward the one that draws it most strongly, by as much as that one outdoes the next, so the pull falls to nothing wherever the water it is drawn toward changes: midway between two rivers an outline stays where it was painted, and nowhere is it thrown from side to side. Where a point is carried depends on where it lies and on the outline round it, never on whose outline it is: the territories either side of a border are carried alike, and nothing opens between them → cut to the land: each polity's **territory**. Every edge of a territory is told apart as running along a shore, along a watercourse or **overland**. Then, for the surface's tiles near an edge: who holds each sample, how far the nearest edge lies, and whether that edge runs overland; a tile no edge comes near says nothing. It reads the coast (step 1) and the watercourses (step 3) and is worked out again on every derive, so a river the land moves takes the border with it and leaves no sliver. A territory is carried again when its paint or any watercourse changes, and cut again when the coast near it does; one that comes out as it was is the very outline it was, so nothing that reads it works again, and a tile's realms are kept while the edges near it stand. Not built: the shared-boundary graph (each territory carries its own edges, and the two sides of a border agree because they are carried alike), snapping to ridges, and nested layers (children cut to parents).
 7. **Cover** (PLAN D58): each cover class becomes a field over the ground, per tile: how densely trees stand. A field fades in from the painted edge, thins toward the class's height limit and on steep ground, and keeps clear of watercourses (later of routes too). Classes that share a boundary meet with no gap; only the outer edge of all cover wanders.
 8. **Settlements**: cell blobs or dots by design scale, at their resolved anchors.
 9. **Projection** (PLAN D57, §2.4): the view's style sets the tilt. The surface is lifted where it is drawn; lines people add are lifted with it. Identity when the style has no tilt.
 10. **Labels**: local, deterministic placement per view, on the page (after projection).
-11. **Names** (PLAN D68): every entity's seed is looked up in what the steps above made (the coastline, each painted class cut to the land, the watercourses) and comes out as a **placement**: the entity's id, where its name stands, and what it names now, or nothing when its thing is gone with none of its kind near. Placements travel beside the scene, not in it: until labels (step 10, M4) the editor shows them as tags. Each lookup is kept while its seed and the outlines it reads are the very same; a ring with many edges keeps them in a grid, so a lookup reads the edges near its point.
-12. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it, with provenance) plus two coarse fields over the whole map on one grid, the **sea floor** (depth) and the **climate** (wetness, warmth at sea level, and how fast high ground cools): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The scene also carries its **look** (tilt, light and tones, from the style and the world's settings); colors are not in it: tones name palette roles, which the page resolves in the style the scene was derived in and the scheme in use, so a theme or style change uploads nothing. The engine worker sends the page only the tiles and fields that changed since the last scene.
+11. **Zones** (PLAN D73): each zone's strokes are folded on their own, in order (a stroke takes ground in or lets it go), and cut to the world's bounds: its **ground**. Nothing the land or the weather made is read, and nothing in the surface changes. A zone's ground, and the roomiest point of it, are kept while its strokes stand.
+12. **Names** (PLAN D68): every entity's seed is looked up in what the steps above made (the coastline, each painted class cut to the land, the watercourses) and comes out as a **placement**: the entity's id, where its name stands, and what it names now, or nothing when its thing is gone with none of its kind near. A zone's name needs no lookup: it stands where its ground is roomiest, or where it was put by hand while that point is on its ground, and names nothing once all its ground was let go. A polity's name stands on its territory in the same way, and names nothing while it holds no land. Placements travel beside the scene, not in it: until labels (step 10, M4) the editor shows them as tags. Each lookup is kept while its seed and the outlines it reads are the very same; a ring with many edges keeps them in a grid, so a lookup reads the edges near its point.
+13. **Scene**: everything above becomes a backend-agnostic display list for the view (D27). The surface is carried as **tiles** of land and the water near it (per tile: heights, shore distance, tree density, low-ground tone, the stretches of watercourse near it and, near a territory's edge, whose land each sample is and how far that edge lies, with provenance) plus two coarse fields over the whole map on one grid, the **sea floor** (depth) and the **climate** (wetness, warmth at sea level, and how fast high ground cools): the screen draws them with a shader, export with the same arithmetic on the CPU. The grain of tree cover is world-anchored and hashed, so both draw the same mound in the same place. The scene also carries its **look** (tilt, light and tones, from the style and the world's settings); colors are not in it: tones name palette roles, which the page resolves in the style the scene was derived in and the scheme in use, so a theme or style change uploads nothing. The engine worker sends the page only the tiles and fields that changed since the last scene.
 
 **Cross-cutting rules**
 
 - **Provenance** (D26): every derived item records its sources (paint op IDs via Clipper2 Z, feature IDs, entity IDs). This powers hover, selection, patches, the outline panel and "why is this here?" explanations.
 - **Intent beats physics:** rivers follow the land people shape: paint high ground across one and it finds another way on the next derive. Step 4 carves the ground to every course, a gorge where it must cross high ground, so water never runs uphill.
 - **Tiles, kept by what they read:** the coast field, heights, carving, cover and the surface are worked out per world-anchored tile with overlap padding, and a tile is kept while a fingerprint of everything it reads is unchanged. Painted masks, river courses and coarse region-wide fields are kept the same way, by their inputs. Paint folds are whole-layer, with checkpoints.
-- **What still follows the world's size:** on every change to the coast the land is rasterized and the sea floor rebuilt over the whole region, and the coast's rings are put together and smoothed whole; on every change to the ground rain, moisture, drainage and flow run over the whole region. A painted class is cut to the land by the rings of the coast whose bounds meet its own, and kept while those and its paint stand: on a continent that is one ring, every class is cut again on every change to the coast. Measured in PROGRESS, next steps in DEFERRED.
+- **What still follows the world's size:** on every change to the coast the land is rasterized and the sea floor rebuilt over the whole region, and the coast's rings are put together and smoothed whole; on every change to the ground rain, moisture, drainage and flow run over the whole region. A painted class is cut to the land by the rings of the coast whose bounds meet its own, and kept while those and its paint stand: on a continent that is one ring, every class is cut again on every change to the coast. A territory is cut the same way, and every territory is carried onto the watercourses again when any course changes. Measured in PROGRESS, next steps in DEFERRED.
 
 Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 
@@ -728,8 +745,9 @@ Until the DO exists each client migrates at open, so two tabs may upgrade the sa
 | ------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2      | Relief and cover paint layers                    | Both layers are created under one fixed client id, so every client creates the very same maps                                                                        |
 | 3      | World settings; marsh becomes lowland (PLAN D64) | Settings are a root map, with nothing to create. Each marsh stroke is painted again as lowland under an id made from its own, and a stroke id read twice counts once |
+| 4      | The political paint layer (PLAN D74)             | The layer is created under one fixed client id, as those of schema 2 are, so every client creates the very same map                                                  |
 
-Entities (PLAN D68) took no schema step: they live in a root map every client has from the start, and code that does not know them passes them by.
+Entities (PLAN D68) took no schema step: they live in a root map every client has from the start, and code that does not know them passes them by. Zones (PLAN D73) took none either: features live in a root map too, and the entity that names a zone is of a type older code passes by. Polities (PLAN D74) took step 4 for the layer their land is painted on; their entities needed none.
 
 **Engine versions** (kept simple):
 
@@ -769,5 +787,5 @@ Entities (PLAN D68) took no schema step: they live in a root map every client ha
 | Default surface for a new world                                                                     | Water with one generated starter continent, or blank. Decide in onboarding design.                                                                                                                                                                                                                     |
 | Magnification range per view                                                                        | 1× to 16× the design scale (as built). Beyond that, prompt "create a detail map".                                                                                                                                                                                                                      |
 | Rivers must be the same in every map of a world, though each map has its own scale                  | Rivers are inferred on a grid sized by the map's scale (PLAN D63), so a detail map would infer its own. Proposal: infer once, at the world's top-level map scale, and give those courses to every view; a detail map draws them finer and carves its own ground to them. Decide with detail maps (M6). |
-| How a name, a town or a border holds on to an inferred river                                        | Settled for names (PLAN D68): a seed, looked up on every derive as the course whose water lies nearest within 4 mm on paper, and unplaced when there is none; a name is one course's, from its source to where it joins a larger one or the sea. Towns and borders take the same lookup with M3.       |
+| How a name, a town or a border holds on to an inferred river                                        | Settled for names (PLAN D68): a seed, looked up on every derive as the course whose water lies nearest within 4 mm on paper, and unplaced when there is none. A border needs no seed (PLAN D74): it runs along the course its territory was painted near. Towns take the lookup with settlements.      |
 | A thin relief stroke used to raise nothing                                                          | Settled (PLAN D55, D59): peaks come in three sizes, so a thin stroke makes a ridge of small peaks and nothing extra is stored. Taller on demand still comes from peak patches and the elevation brush (M7).                                                                                            |

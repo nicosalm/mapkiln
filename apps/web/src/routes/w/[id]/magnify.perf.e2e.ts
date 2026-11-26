@@ -6,12 +6,15 @@
 // The frame rate cap is off, so the time per drawing is the GPU's real cost, not the display's
 // refresh interval: under the cap every reading is 16.7 ms, or noise from whatever else is
 // using the GPU.
-import { createSession, createWorldDoc, exportWorldFile, paintStroke } from '@map/doc';
-import { heavyWorld } from '@map/engine/fixtures';
+import { createSession, createWorldDoc, exportWorldFile, paintPolity, paintStroke } from '@map/doc';
+import { gridRealms, heavyWorld } from '@map/engine/fixtures';
 import { expect, test } from '@playwright/test';
 import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 
 const STROKES = 1_000;
+/** Realms in a grid across the continent: their bands and borders are in every frame. */
+const REALM_COLUMNS = 4;
+const REALM_ROWS = 3;
 /** A 16-inch laptop's default scaled resolution, at two device pixels to each. */
 const SCREEN = { width: 1728, height: 1117, deviceScaleFactor: 2 };
 const MAGNIFICATIONS = [1, 2, 4, 16];
@@ -66,6 +69,17 @@ test('draws the heavy world within the frame budget at every magnification', asy
 	}
 	for (const op of cover) {
 		paintStroke(session, { ...op, target: { layer: 'cover', value: op.value }, now: 0 });
+	}
+	const { political, polities } = gridRealms(REALM_COLUMNS, REALM_ROWS);
+	for (const [index, { id, classId, color }] of polities.entries()) {
+		paintPolity(session, {
+			entityId: id,
+			classId,
+			name: `Realm ${index + 1}`,
+			color,
+			strokes: political.filter(({ value }) => value === id),
+			now: 0,
+		});
 	}
 	const file = testInfo.outputPath('heavy.world');
 	const { writeFile } = await import('node:fs/promises');

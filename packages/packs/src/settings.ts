@@ -2,6 +2,7 @@
 // listed here, each within its range, and everything else stays the packs'. A setting is one
 // number: where it is read from, and how the world's configuration looks with it changed.
 import { type ClimateGenerator, climateGenerator } from './content/climate';
+import { type PoliticalGenerator, politicalGenerator } from './content/political';
 import { type TerrainGenerator, terrainGenerator } from './content/terrain';
 import { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 import type { StylePack, TerrainStyle } from './styles/types';
@@ -11,6 +12,7 @@ export interface WorldConfig {
 	terrain: TerrainGenerator;
 	watercourses: WatercourseGenerator;
 	climate: ClimateGenerator;
+	political: PoliticalGenerator;
 	style: StylePack;
 }
 
@@ -289,6 +291,7 @@ export function worldConfig(style: StylePack, values: SettingValues = {}): World
 		terrain: terrainGenerator,
 		watercourses: watercourseGenerator,
 		climate: climateGenerator,
+		political: politicalGenerator,
 		style,
 	};
 	for (const setting of WORLD_SETTINGS) {

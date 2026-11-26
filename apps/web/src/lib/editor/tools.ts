@@ -1,23 +1,114 @@
 import BrushIcon from '@lucide/svelte/icons/brush';
 import DropletIcon from '@lucide/svelte/icons/droplet';
+import FlagIcon from '@lucide/svelte/icons/flag';
 import HandIcon from '@lucide/svelte/icons/hand';
+import LandPlotIcon from '@lucide/svelte/icons/land-plot';
 import MountainIcon from '@lucide/svelte/icons/mountain';
 import MousePointer2Icon from '@lucide/svelte/icons/mouse-pointer-2';
 import RulerIcon from '@lucide/svelte/icons/ruler';
 import TreesIcon from '@lucide/svelte/icons/trees';
-import type { AreaLayerId, SurfaceValue } from '@map/engine';
+import type { AreaLayerId, PaintedType, SurfaceValue } from '@map/engine';
+import type { ContentPack } from '@map/packs';
 import type { Component } from 'svelte';
 import type { StageId } from './stages';
 
-export type ToolId = 'land' | 'water' | 'relief' | 'cover' | 'select' | 'pan' | 'measure';
+export type ToolId =
+	| 'land'
+	| 'water'
+	| 'relief'
+	| 'cover'
+	| 'select'
+	| 'zone'
+	| 'polity'
+	| 'pan'
+	| 'measure';
 
-/** What a painting tool paints: a fixed surface value, or the class chosen for an area layer. */
-export type ToolPaint = { layer: 'surface'; value: SurfaceValue } | { layer: AreaLayerId };
+/**
+ * What a painting tool paints: a fixed surface value, the class chosen for an area layer, the
+ * ground of a zone (PLAN D73), or the land a polity holds (PLAN D74).
+ */
+export type ToolPaint =
+	| { layer: 'surface'; value: SurfaceValue }
+	| { layer: AreaLayerId }
+	| { layer: PaintedType };
+
+/** What a stroke of the zone tool does: makes a zone, or reshapes the one selected. */
+export type ZoneMode = 'new' | 'add' | 'erase';
+
+export interface ZoneModeDef {
+	id: ZoneMode;
+	label: string;
+	hint: string;
+	/** Whether the mode works on the zone that is selected, and so needs one. */
+	reshapes: boolean;
+}
+
+export const ZONE_MODES: readonly ZoneModeDef[] = [
+	{
+		id: 'new',
+		label: 'New',
+		hint: 'Paint a new area, and name it when the stroke is let go.',
+		reshapes: false,
+	},
+	{ id: 'add', label: 'Add', hint: 'Paint more ground into the selected area.', reshapes: true },
+	{
+		id: 'erase',
+		label: 'Erase',
+		hint: 'Take ground away from the selected area.',
+		reshapes: true,
+	},
+];
+
+/** What a stroke of the polity tool does: founds a polity, gives land to the one selected, or to no one. */
+export type PolityMode = 'new' | 'add' | 'clear';
+
+export interface PolityModeDef {
+	id: PolityMode;
+	label: string;
+	/** What the mode does, with `{noun}` where the pack says what a polity is called. */
+	hint: string;
+	/** Whether the mode works on the polity that is selected, and so needs one. */
+	needsSelected: boolean;
+}
+
+export const POLITY_MODES: readonly PolityModeDef[] = [
+	{
+		id: 'new',
+		label: 'New',
+		hint: 'Paint the land of a new {noun}, and name it when the stroke is let go.',
+		needsSelected: false,
+	},
+	{
+		id: 'add',
+		label: 'Add',
+		hint: 'Paint more land for the selected {noun}. It is taken from whoever holds it.',
+		needsSelected: true,
+	},
+	{
+		id: 'clear',
+		label: 'Clear',
+		hint: 'Paint land that no {noun} holds.',
+		needsSelected: false,
+	},
+];
+
+/** What a pack calls the things a tool paints: the tool is named by it. */
+export interface ToolNaming {
+	label: string;
+	noun: string;
+}
 
 export interface ToolDef {
 	id: ToolId;
+	/** What the tool is called; for one a pack names (see `named`), what it is called without. */
 	label: string;
+	/** What the tool does, with `{noun}` where a pack says what the things it paints are called. */
 	hint: string;
+	/**
+	 * What the world's content pack calls the things the tool paints, for a tool the pack names
+	 * (PLAN D74: no genre in the app's own words). A pack with nothing for it has no such tool.
+	 */
+	named?: (content: ContentPack) => ToolNaming | undefined;
 	shortcut: string;
 	icon: Component;
 	/**
@@ -28,6 +119,8 @@ export interface ToolDef {
 	/** What the tool does in a stage where that is not what `hint` says. */
 	hintIn?: Partial<Record<StageId, string>>;
 	paints?: ToolPaint;
+	/** What its options bar is called, for a painting tool with choices to make. */
+	options?: string;
 	/** Pointing names things: a click picks what is under it. */
 	points?: boolean;
 	/** Dragging measures a distance instead of painting or panning. */
@@ -61,6 +154,7 @@ export const TOOLS: readonly ToolDef[] = [
 		icon: MountainIcon,
 		stages: ['terrain'],
 		paints: { layer: 'relief' },
+		options: 'Relief to paint',
 	},
 	{
 		id: 'cover',
@@ -70,6 +164,7 @@ export const TOOLS: readonly ToolDef[] = [
 		icon: TreesIcon,
 		stages: ['terrain'],
 		paints: { layer: 'cover' },
+		options: 'Cover to paint',
 	},
 	{
 		id: 'select',
@@ -80,6 +175,28 @@ export const TOOLS: readonly ToolDef[] = [
 		stages: ['places', 'view'],
 		hintIn: { view: 'Click a name, or what it names, to select it. Drag to move around.' },
 		points: true,
+	},
+	{
+		id: 'zone',
+		label: 'Area',
+		hint: 'Paint an area of your own and name it. It may lie over anything, and changes nothing under it.',
+		named: (content) => content.zones[0],
+		shortcut: 'a',
+		icon: LandPlotIcon,
+		stages: ['places'],
+		paints: { layer: 'zone' },
+		options: 'What a stroke does',
+	},
+	{
+		id: 'polity',
+		label: 'Realm',
+		hint: 'Paint the land a {noun} holds, and name it. Its borders keep to the rivers they are painted along.',
+		named: (content) => content.polities[0],
+		shortcut: 'r',
+		icon: FlagIcon,
+		stages: ['places'],
+		paints: { layer: 'polity' },
+		options: 'What a stroke does',
 	},
 	{
 		id: 'pan',
@@ -104,14 +221,45 @@ export function toolById(id: ToolId): ToolDef {
 	return tool;
 }
 
-/** The tools a stage shows: its own, then those at hand in every stage. */
-export function toolsOf(stage: StageId): ToolDef[] {
-	return TOOLS.filter((tool) => !tool.stages || tool.stages.includes(stage));
+/**
+ * The tools a stage shows: its own, then those at hand in every stage. Given a world's content
+ * pack, only those the pack has anything for: a tool a pack would name, and names nothing for,
+ * is no tool in that world.
+ */
+export function toolsOf(stage: StageId, content?: ContentPack): ToolDef[] {
+	return TOOLS.filter(
+		(tool) =>
+			(!tool.stages || tool.stages.includes(stage)) &&
+			(!content || !tool.named || tool.named(content) !== undefined),
+	);
+}
+
+const NOUN = '{noun}';
+
+/** Words with what a pack calls a thing where they leave room for it. */
+export function withNoun(words: string, noun: string): string {
+	return words.replaceAll(NOUN, noun);
+}
+
+/** What a tool is called in a world: by its content pack where the pack names it. */
+export function toolLabel(tool: ToolDef, content: ContentPack): string {
+	return tool.named?.(content)?.label ?? tool.label;
+}
+
+/** What the things a tool paints are called in a world, in a sentence. */
+export function toolNoun(tool: ToolDef, content: ContentPack): string {
+	return tool.named?.(content)?.noun ?? tool.label.toLowerCase();
 }
 
 /** What a tool does in a stage, as its tooltip says it. */
-export function toolHint(tool: ToolDef, stage: StageId): string {
-	return tool.hintIn?.[stage] ?? tool.hint;
+export function toolHint(tool: ToolDef, stage: StageId, content?: ContentPack): string {
+	const hint = tool.hintIn?.[stage] ?? tool.hint;
+	return content ? withNoun(hint, toolNoun(tool, content)) : hint;
+}
+
+/** The tool that paints a kind of thing painted for its name. */
+export function toolPainting(type: PaintedType): ToolDef | undefined {
+	return TOOLS.find((tool) => tool.paints?.layer === type);
 }
 
 /** Whether a stage has a tool that points at what is named: its selection is then drawn. */

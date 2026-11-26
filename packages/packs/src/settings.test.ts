@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { climateGenerator } from './content/climate';
+import { politicalGenerator } from './content/political';
 import { terrainGenerator } from './content/terrain';
 import { watercourseGenerator } from './content/watercourses';
 import { SETTING_GROUPS, WORLD_SETTINGS, worldConfig } from './settings';
@@ -16,6 +17,7 @@ describe('world settings', () => {
 			terrain: terrainGenerator,
 			watercourses: watercourseGenerator,
 			climate: climateGenerator,
+			political: politicalGenerator,
 			style: inkStyle,
 		});
 	});

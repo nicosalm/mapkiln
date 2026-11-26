@@ -7,6 +7,7 @@ import type { Paths64 } from 'clipper2-ts';
 import { createCaches, deriveMap } from './derive';
 import {
 	archipelago,
+	archipelagoRealms,
 	archipelagoWorld,
 	FIXTURE_EXTENT,
 	FIXTURE_FRAME,
@@ -21,6 +22,8 @@ const INLAND_STEPS = 8;
 const COVER_STEPS = 255;
 /** Watercourses are compared to this fraction of a cell. */
 const RIVER_STEPS = 64;
+/** How far a territory's edge lies is compared to this fraction of a cell. */
+const REALM_STEPS = 64;
 /** Wetness and warmth are compared to this many steps from none to full. */
 const CLIMATE_STEPS = 255;
 const COAST_ID = 'coast';
@@ -50,6 +53,14 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 		for (const value of item.rivers?.stretches ?? [])
 			fingerprint.add(Math.round(value * RIVER_STEPS));
 		for (const index of item.rivers?.near ?? []) fingerprint.add(index);
+		fingerprint.add(item.realms ? item.realms.colors.length : 0);
+		if (item.realms) {
+			const { holders, colors, edges, overland } = item.realms;
+			for (const color of colors) fingerprint.add(color);
+			for (const holder of holders) fingerprint.add(holder);
+			for (const edge of edges) fingerprint.add(Math.round(edge * REALM_STEPS));
+			for (const flag of overland) fingerprint.add(flag);
+		}
 		items[item.id] = item.heights.length;
 	}
 	for (const field of [scene.climate?.wetness ?? [], scene.climate?.warmth ?? []]) {
@@ -62,9 +73,11 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 
 export function archipelagoGolden(): SceneGolden {
 	const caches = createCaches();
+	const { political, polities } = archipelagoRealms();
 	const { scene } = deriveMap(
 		{
-			layers: archipelagoWorld(),
+			layers: { ...archipelagoWorld(), political },
+			polities,
 			frame: FIXTURE_FRAME,
 			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 			style: inkStyle,

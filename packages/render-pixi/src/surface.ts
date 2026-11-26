@@ -24,6 +24,7 @@ import {
 	type SurfaceItem,
 	TEMPERATE,
 	type TerrainLook,
+	type TileRealms,
 	type TileRivers,
 	type Tone,
 } from '@map/scene';
@@ -87,6 +88,24 @@ const RIVER_LIST_ROWS = RIVERS.buckets;
 const STRETCH_TEXELS = 2;
 /** Farther than any stretch lies from a point of its tile. */
 const NO_RIVER_CELLS = 1e6;
+/** Values per color. */
+const RGB = 3;
+/** The shader holds this many realm colors: a look that lists more is drawn with its first. */
+const REALM_COLORS = 8;
+/**
+ * The uniform each realm color is held in, by its place among the look's. Each has a uniform
+ * of its own: an array of them is sent again with every draw, where a single value is sent
+ * when it changes, and that cost every world's frame up to two milliseconds at high
+ * magnification, realms or none.
+ */
+const REALM_COLOR_UNIFORMS = Array.from(
+	{ length: REALM_COLORS },
+	(_, index) => `uRealmColor${index}`,
+);
+/** A color's number is a whole one read from a texture: halfway to the next tells it from the next. */
+const ROUNDS_UP_FROM = 0.5;
+/** Deeper inside a realm than any point lies: where the search for a point's holder starts. */
+const NOWHERE_INSIDE = -1e9;
 
 /** A number as a GLSL float literal. */
 function float(value: number): string {
@@ -319,6 +338,13 @@ uniform vec2 uSnowAt;
 uniform sampler2D uRivers;
 uniform float uHasRivers;
 uniform float uFolds;
+uniform sampler2D uRealms;
+uniform float uHasRealms;
+uniform vec4 uRealmBand;
+uniform vec4 uRealmLine;
+uniform float uRealmLineCells;
+uniform float uRealmCount;
+${REALM_COLOR_UNIFORMS.map((name) => `uniform vec3 ${name};`).join('\n')}
 out vec4 finalColor;
 ${TEXTURE}
 float unit(ivec2 cell, uint salt) {
@@ -349,6 +375,54 @@ vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float 
 	float span = length(toLand) * length(uLight.xy);
 	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
 	return withIce(color, ice, max(bankLine(offshore, shaded), bankLine(across, -shaded)));
+}
+
+// A realm's color by its number among the look's, counted from 1.
+vec3 realmColor(float number) {
+	return ${REALM_COLOR_UNIFORMS.reduceRight(
+		(otherwise, name, index) =>
+			otherwise ? `number < ${float(index + 1 + ROUNDS_UP_FROM)} ? ${name} : ${otherwise}` : name,
+		'',
+	)};
+}
+
+// Whose land a point is, by the four samples round it: \`realmBetween\` in @map/scene, line for
+// line. Each sample holds how far the nearest edge of any territory lies (r), who holds it
+// (g), whether that edge runs overland (b) and its holder's color (a). x: the color of the
+// realm the point is; y: how far inside that realm's edge it lies; z: 1 where the edge runs
+// overland.
+vec3 realmAt(vec2 at) {
+	vec2 between = at - 0.5;
+	ivec2 first = ivec2(floor(between));
+	vec2 part = between - vec2(first);
+	vec4 northWest = texelFetch(uRealms, first, 0);
+	vec4 northEast = texelFetch(uRealms, first + ivec2(1, 0), 0);
+	vec4 southWest = texelFetch(uRealms, first + ivec2(0, 1), 0);
+	vec4 southEast = texelFetch(uRealms, first + ivec2(1, 1), 0);
+	vec4 weights = vec4(
+		(1.0 - part.x) * (1.0 - part.y),
+		part.x * (1.0 - part.y),
+		(1.0 - part.x) * part.y,
+		part.x * part.y
+	);
+	vec4 edges = vec4(northWest.r, northEast.r, southWest.r, southEast.r);
+	vec4 holders = vec4(northWest.g, northEast.g, southWest.g, southEast.g);
+	vec4 overland = vec4(northWest.b, northEast.b, southWest.b, southEast.b);
+	vec4 colors = vec4(northWest.a, northEast.a, southWest.a, southEast.a);
+	float inside = ${float(NOWHERE_INSIDE)};
+	float color = 0.0;
+	int nearest = 0;
+	for (int c = 0; c < 4; c++) {
+		// A sample of another holder counts as that far outside this one's ground.
+		vec4 sides = vec4(equal(holders, vec4(holders[c]))) * 2.0 - 1.0;
+		float depth = dot(weights, edges * sides);
+		if (depth > inside) {
+			inside = depth;
+			color = colors[c];
+		}
+		if (weights[c] > weights[nearest]) nearest = c;
+	}
+	return vec3(color, inside, overland[nearest]);
 }
 
 void main() {
@@ -541,7 +615,24 @@ void main() {
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
-	finalColor = vec4(min(mix(color, water, wet) * speck, 1.0), 1.0);
+	vec3 shown = min(mix(color, water, wet) * speck, 1.0);
+	// What people put on the map lies over the finished ground: a realm's band inside its edge,
+	// then the line of a border that runs overland, each on the land's share of the pixel.
+	if (uHasRealms > 0.5) {
+		vec3 held = realmAt(vSample);
+		float inside = max(held.y, 0.0);
+		float land = 1.0 - wet;
+		if (held.x > 0.5 && held.x < uRealmCount + 0.5) {
+			float band = uRealmBand.x * smooth01(1.0 - inside / uRealmBand.y)
+				+ uRealmBand.z * clamp((uRealmBand.w - inside) / pixelCells + 0.5, 0.0, 1.0);
+			shown = mix(shown, realmColor(held.x), band * land);
+		}
+		if (held.z > 0.5) {
+			float border = clamp((uRealmLineCells * 0.5 - inside) / pixelCells + 0.5, 0.0, 1.0);
+			shown = mix(shown, uRealmLine.rgb, uRealmLine.a * border * land);
+		}
+	}
+	finalColor = vec4(shown, 1.0);
 }`;
 
 const SEA_VERTEX = `#version 300 es
@@ -715,6 +806,36 @@ function riverTexture(rivers: TileRivers | undefined): BufferImageSource {
 	});
 }
 
+/**
+ * Whose land a tile's ground is, as a texture: for each sample, how far the nearest edge of
+ * any territory lies, who holds it, whether that edge runs overland, and its holder's color;
+ * a single texel of no one's land when the tile has no realms.
+ */
+function realmTexture(realms: TileRealms | undefined): BufferImageSource {
+	const side = realms ? S : 1;
+	const texels = new Uint16Array(side * side * RGBA);
+	if (realms) {
+		const { holders, colors, edges, overland } = realms;
+		for (let k = 0; k < holders.length; k++) {
+			const holder = holders[k] ?? 0;
+			texels[k * RGBA] = toHalf(edges[k] ?? 0);
+			texels[k * RGBA + 1] = toHalf(holder);
+			texels[k * RGBA + 2] = toHalf(overland[k] ?? 0);
+			texels[k * RGBA + 3] = toHalf(holder > 0 ? (colors[holder - 1] ?? 0) : 0);
+		}
+	}
+	return new BufferImageSource({
+		resource: texels,
+		width: side,
+		height: side,
+		format: 'rgba16float',
+		alphaMode: 'no-premultiply-alpha',
+		// Read sample by sample: who holds a point is told between samples, never blended.
+		scaleMode: 'nearest',
+		addressMode: 'clamp-to-edge',
+	});
+}
+
 function rgb(hex: string): [number, number, number] {
 	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
 	return [
@@ -816,7 +937,20 @@ export class SurfaceRenderer {
 		uCoastLitShare: { value: 0, type: 'f32' },
 		uShadow: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uHighlight: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uRealmBand: { value: new Float32Array([0, 1, 0, 1]), type: 'vec4<f32>' },
+		uRealmLine: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uRealmLineCells: { value: 0, type: 'f32' },
+		uRealmCount: { value: 0, type: 'f32' },
 	});
+	/** The colors realms take, each a value of its own. */
+	private readonly realmColors = new UniformGroup(
+		Object.fromEntries(
+			REALM_COLOR_UNIFORMS.map((name) => [
+				name,
+				{ value: new Float32Array(RGB), type: 'vec3<f32>' as const },
+			]),
+		),
+	);
 	private readonly tiles = new Set<DrawnTile>();
 	private readonly seaProgram = GlProgram.from({
 		vertex: SEA_VERTEX,
@@ -845,6 +979,8 @@ export class SurfaceRenderer {
 	private seaMesh: Mesh<Geometry, Shader> | undefined;
 	/** What tiles without watercourses bind in place of theirs. */
 	private readonly noRivers = riverTexture(undefined);
+	/** What tiles no realm's edge comes near bind in place of theirs. */
+	private readonly noRealms = realmTexture(undefined);
 	/** The surface's texture: its grain, its patches and the wander of the water's bands. */
 	private readonly noise = noiseTexture();
 
@@ -914,6 +1050,16 @@ export class SurfaceRenderer {
 		tone(uniforms.uCoast, look.coast);
 		tone(uniforms.uShadow, look.shadow);
 		tone(uniforms.uHighlight, look.highlight);
+		const { realm } = look;
+		uniforms.uRealmBand.set([realm.band, realm.bandM / cellM, realm.strip, realm.stripM / cellM]);
+		tone(uniforms.uRealmLine, realm.line);
+		uniforms.uRealmLineCells = realm.line.widthM / cellM;
+		const shown = realm.colors.slice(0, REALM_COLORS);
+		uniforms.uRealmCount = shown.length;
+		for (const [index, role] of shown.entries()) {
+			this.realmColors.uniforms[REALM_COLOR_UNIFORMS[index] ?? '']?.set(rgb(palette[role]));
+		}
+		this.realmColors.update();
 		this.tones.update();
 		this.liftCells = look.liftPerM / cellM;
 		this.setDetail();
@@ -1089,9 +1235,11 @@ export class SurfaceRenderer {
 			addressMode: 'clamp-to-edge',
 		});
 		const rivers = item.rivers ? riverTexture(item.rivers) : undefined;
+		const realms = item.realms ? realmTexture(item.realms) : undefined;
 		const own = new UniformGroup({
 			uTileCell: { value: new Float32Array([item.ti * T, item.tj * T]), type: 'vec2<f32>' },
 			uHasRivers: { value: rivers ? 1 : 0, type: 'f32' },
+			uHasRealms: { value: realms ? 1 : 0, type: 'f32' },
 			uFolds: { value: 0, type: 'f32' },
 		});
 		const shader = new Shader({
@@ -1101,8 +1249,10 @@ export class SurfaceRenderer {
 				uSea: this.seaSource,
 				uClimate: this.climateSource,
 				uRivers: rivers ?? this.noRivers,
+				uRealms: realms ?? this.noRealms,
 				uNoise: this.noise,
 				tones: this.tones,
+				realmColors: this.realmColors,
 				frames: this.frames,
 				tile: own,
 			},
@@ -1134,6 +1284,7 @@ export class SurfaceRenderer {
 				shader.destroy();
 				source.destroy();
 				rivers?.destroy();
+				realms?.destroy();
 			},
 		};
 	}
@@ -1145,6 +1296,7 @@ export class SurfaceRenderer {
 		this.seaSource.destroy();
 		this.climateSource.destroy();
 		this.noRivers.destroy();
+		this.noRealms.destroy();
 		this.noise.destroy();
 		this.program.destroy();
 		this.seaProgram.destroy();

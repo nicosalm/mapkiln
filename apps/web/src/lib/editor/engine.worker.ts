@@ -1,7 +1,7 @@
 // The engine runs here, off the main thread: one worker to each open world.
 
 import { BUILD_ID } from 'virtual:build-id';
-import type { DeriveInput, Pointing } from '@map/engine';
+import type { AreaOp, DeriveInput, Pointing } from '@map/engine';
 import { expose } from 'comlink';
 import { drawPreview, PREVIEW, PREVIEW_CHANNEL, previewKey } from '../worlds/preview';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
@@ -64,6 +64,8 @@ const api = {
 	},
 	pick: (worldId: string, x: number, y: number, pointing: Pointing) =>
 		sessions.pick(worldId, x, y, pointing),
+	zones: (worldId: string, stepM: number) => sessions.zones(worldId, stepM),
+	standing: (worldId: string, strokes: AreaOp[]) => sessions.standing(worldId, strokes),
 	close: (worldId: string) => {
 		senders.delete(worldId);
 		return sessions.close(worldId);

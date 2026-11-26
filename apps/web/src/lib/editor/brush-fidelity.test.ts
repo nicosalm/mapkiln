@@ -63,7 +63,7 @@ function paintedFidelity(chosenPx: number, magnification: number) {
 	const caches = createCaches();
 	deriveMap(
 		{
-			layers: { surface: [op], relief: [], cover: [] },
+			layers: { surface: [op], relief: [], cover: [], political: [] },
 			frame: WORLD_FRAME,
 			view: { extent: WORLD, metersPerMm: METERS_PER_MM },
 			style: inkStyle,
@@ -182,11 +182,12 @@ function areaFidelity(
 		shape: [circleRing((STROKE_LENGTH_PX / ppm + widthM) * LAND_OF_STROKE)],
 	};
 	const stroke = { ...base, id: `area_${layer}_${chosenPx}_${magnification}`, value, shape };
-	const plain = groundOf({ surface: [land], relief: [], cover: [] });
+	const plain = groundOf({ surface: [land], relief: [], cover: [], political: [] });
 	const painted = groundOf({
 		surface: [land],
 		relief: layer === 'relief' ? [stroke] : [],
 		cover: layer === 'cover' ? [stroke] : [],
+		political: [],
 	});
 	const beyondM = painted.cellM * BEYOND_CELLS;
 	const near = inflatePaths(

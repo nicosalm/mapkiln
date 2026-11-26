@@ -19,7 +19,6 @@
 	import NameTags from './name-tags.svelte';
 	import PointCue from './point-cue.svelte';
 	import { stagePoints, toolById } from './tools';
-	import { StrokeTrail } from './trail.svelte';
 	import { type Point, panBy, screenToWorld } from './view';
 
 	let { editor, spaceHeld }: { editor: Editor; spaceHeld: boolean } = $props();
@@ -64,11 +63,6 @@
 	 * mouse moves or the canvas loses the keyboard.
 	 */
 	let keyPointer = $state.raw<Point>();
-	/**
-	 * What strokes paint, drawn where the brush went: the band, and its inside once the outline
-	 * closes. The map itself changes once per stroke, after it is released.
-	 */
-	const trail = new StrokeTrail();
 	let drag = $state.raw<{
 		kind: 'paint' | 'pan' | 'measure' | 'point';
 		pointerId: number;
@@ -155,11 +149,12 @@
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
+			editor.beginStroke(activeTool);
 			pressureSensitive = event.pointerType === 'pen';
 			samples = [];
 			pageSamples = [];
 			addSamples(event);
-			trail.draw(strokeShape(pageSamples, brushOptions()));
+			editor.trail.draw(strokeShape(pageSamples, brushOptions()));
 		}
 	}
 
@@ -190,7 +185,7 @@
 		}
 		if (drag.kind === 'point') return;
 		addSamples(event);
-		trail.draw(strokeShape(pageSamples, brushOptions()));
+		editor.trail.draw(strokeShape(pageSamples, brushOptions()));
 	}
 
 	function onPointerUp(event: PointerEvent): void {
@@ -205,10 +200,10 @@
 			void editor.clickAt(worldPoint(event));
 			return;
 		}
-		const target = editor.paintTarget(activeTool);
-		if (drag.kind === 'paint' && target && samples.length > 0) {
-			editor.paint(target, strokeShape(samples, brushOptions()), editor.brush.corridorPx / ppm);
-			trail.release(editor.revision);
+		if (drag.kind === 'paint' && activeTool.paints && samples.length > 0) {
+			// The band the brush drew, and its inside once the outline closed, is what is painted:
+			// the map itself changes once per stroke, after it is let go.
+			editor.stroke(activeTool, strokeShape(samples, brushOptions()), editor.brush.corridorPx / ppm);
 			drag = undefined;
 			samples = [];
 			pageSamples = [];
@@ -221,7 +216,7 @@
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
-		trail.cancel();
+		editor.cancelStroke();
 	}
 
 	function onPointerLeave(): void {
@@ -353,10 +348,6 @@
 	});
 
 	$effect(() => {
-		trail.shown(editor.sceneRevision);
-	});
-
-	$effect(() => {
 		editor.viewport;
 		renderer?.setView({ centerX: editor.view.centerX, centerY: editor.view.centerY, pixelsPerMeter: ppm });
 	});
@@ -375,6 +366,14 @@
 		editor.places;
 		editor.outlineStepM;
 		void editor.outlineSelected();
+	});
+
+	$effect(() => {
+		// Every zone's outline follows the map and the magnification, while zones are painted.
+		editor.paintsZones;
+		editor.places;
+		editor.outlineStepM;
+		void editor.outlineZones();
 	});
 
 	$effect(() => {
@@ -406,7 +405,7 @@
 					activeTool.paints && cursor && insideWorld
 						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
 						: undefined,
-				trail: trail.rings,
+				trail: editor.trailRings,
 				measure: editor.tool === 'measure' ? editor.measurement : undefined,
 			},
 			{

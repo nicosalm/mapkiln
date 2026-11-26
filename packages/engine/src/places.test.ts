@@ -3,6 +3,7 @@ import { ClipType, type Paths64 } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ringToPath } from './geometry';
+import type { NamedArea } from './named-area';
 import {
 	type EntitySeed,
 	type Nameable,
@@ -11,10 +12,12 @@ import {
 	type Pointing,
 	placesOf,
 	thingsAt,
+	zonesShown,
 } from './places';
 import { apply } from './surface';
 import type { Watercourse } from './terrain/watercourses';
 import { circle, FRAME, METERS_PER_MM } from './test-fixtures';
+import { type Zone, ZoneCache, zoneAreas } from './zones';
 
 const NEAR_M = PLACES.nearMm * METERS_PER_MM;
 const ISLAND_M = 600_000;
@@ -62,6 +65,8 @@ function island(parts: Partial<Nameable> = {}): Nameable {
 		relief: [{ classId: 'mountains', outline: union(circle(RANGE.x, RANGE.y, RANGE.radius)) }],
 		cover: [{ classId: 'forest', outline: union(circle(FOREST.x, FOREST.y, FOREST.radius)) }],
 		courses: [courseAlong(350_000)],
+		zones: [],
+		polities: [],
 		frame: FRAME,
 		metersPerMm: METERS_PER_MM,
 		...parts,
@@ -441,5 +446,159 @@ describe('what a pointer is over', () => {
 	it('says which name a thing has: none for one no seed holds on to', () => {
 		expect(at(FOREST.x + 50_000, 0, { only: 'cover-area' })[0]?.entityId).toBe('e_forest');
 		expect(at(-200_000, 350_000 + 50_000, { only: 'relief' })[0]?.entityId).toBeUndefined();
+	});
+});
+
+describe('zones among what is named', () => {
+	const EXTENT = { minX: -4_000_000, minY: -2_000_000, maxX: 4_000_000, maxY: 2_000_000 };
+	const WIDE = { x: -250_000, y: 0, radius: 300_000 };
+	const GLADE = { x: FOREST.x, y: FOREST.y, radius: 40_000 };
+	const OFFSHORE = { x: 900_000, y: 0, radius: 150_000 };
+	let nextStroke = 0;
+	const ground = (
+		id: string,
+		...discs: { x: number; y: number; radius: number; adds?: boolean }[]
+	): Zone => ({
+		id,
+		classId: 'area',
+		ops: discs.map(({ x, y, radius, adds = true }) => {
+			nextStroke += 1;
+			return { id: `zop_${nextStroke}`, shape: [circle(x, y, radius)], adds };
+		}),
+	});
+	const zones = (...painted: Zone[]): NamedArea[] =>
+		zoneAreas(
+			painted,
+			{ frame: FRAME, extent: EXTENT, metersPerMm: METERS_PER_MM },
+			new ZoneCache(),
+		);
+	const AREA = { type: 'zone', classId: 'area' };
+
+	it('places a zone’s name where its ground is roomiest, after the names seeds hold', () => {
+		const world = island({ zones: zones(ground('z_wide', WIDE), ground('z_gone')) });
+		const places = placesOf(seeds, world, new PlaceCache());
+		expect(places.map(({ id }) => id)).toEqual([...seeds.map(({ id }) => id), 'z_wide', 'z_gone']);
+		const [wide, gone] = places.slice(-2);
+		expect(wide?.thing).toEqual(AREA);
+		expect(wide?.x).toBeCloseTo(WIDE.x, -4);
+		expect(wide?.y).toBeCloseTo(WIDE.y, -4);
+		// A zone with no ground names nothing: it is listed, never dropped.
+		expect(gone).toEqual({ id: 'z_gone', x: 0, y: 0 });
+	});
+
+	it('is found under cover and relief and over the land, each zone under its own name', () => {
+		const cache = new PlaceCache();
+		placesOf(seeds, island({ zones: zones(ground('z_wide', WIDE)) }), cache);
+		const inForest = thingsAt(cache, FOREST.x, FOREST.y, pointing);
+		expect(inForest.map(({ thing }) => thing)).toEqual([
+			{ type: 'cover-area', classId: 'forest' },
+			AREA,
+			{ type: 'landmass' },
+		]);
+		expect(inForest[1]?.entityId).toBe('z_wide');
+		// On bare land the zone is what is meant first.
+		const bare = thingsAt(cache, WIDE.x, WIDE.y + 200_000, pointing);
+		expect(bare.map(({ thing }) => thing.type)).toEqual(['zone', 'landmass']);
+		// A name put here would stand at the very point pointed at.
+		expect(bare[0]).toMatchObject({ entityId: 'z_wide', x: WIDE.x, y: WIDE.y + 200_000 });
+		expect(thingsAt(cache, WIDE.x, WIDE.y - WIDE.radius - 50_000, pointing)[0]?.thing.type).toBe(
+			'landmass',
+		);
+	});
+
+	it('lies over water as over land', () => {
+		const cache = new PlaceCache();
+		placesOf([], island({ zones: zones(ground('z_offshore', OFFSHORE)) }), cache);
+		expect(
+			thingsAt(cache, OFFSHORE.x, OFFSHORE.y, pointing).map(({ thing }) => thing.type),
+		).toEqual(['zone', 'water-body']);
+	});
+
+	it('finds every zone a point lies in, the smallest first, and of equals the first by id', () => {
+		const cache = new PlaceCache();
+		const world = island({
+			zones: zones(
+				ground('z_wide', WIDE),
+				ground('z_glade', GLADE),
+				ground('z_b', { ...GLADE, radius: 60_000 }),
+				ground('z_a', { ...GLADE, radius: 60_000 }),
+			),
+		});
+		placesOf([], world, cache);
+		const found = thingsAt(cache, GLADE.x, GLADE.y, { ...pointing, only: 'zone' });
+		expect(found.map(({ entityId }) => entityId)).toEqual(['z_glade', 'z_a', 'z_b', 'z_wide']);
+		expect(
+			thingsAt(cache, WIDE.x + 200_000, WIDE.y, { ...pointing, only: 'zone' }).map(
+				({ entityId }) => entityId,
+			),
+		).toEqual(['z_wide']);
+	});
+
+	it('outlines a zone by every ring of its ground, and is not found in a hole of it', () => {
+		const cache = new PlaceCache();
+		const parted = ground(
+			'z_parted',
+			WIDE,
+			{ ...WIDE, radius: 80_000, adds: false },
+			{ x: 1_200_000, y: 400_000, radius: 100_000 },
+		);
+		placesOf([], island({ zones: zones(parted) }), cache);
+		const [found] = thingsAt(cache, WIDE.x + 200_000, WIDE.y, { ...pointing, only: 'zone' });
+		expect(found?.rings).toHaveLength(3);
+		expect(found?.lines).toEqual([]);
+		expect(thingsAt(cache, WIDE.x, WIDE.y, { ...pointing, only: 'zone' })).toEqual([]);
+		// The part far off is the same zone.
+		expect(thingsAt(cache, 1_200_000, 400_000, { ...pointing, only: 'zone' })[0]?.entityId).toBe(
+			'z_parted',
+		);
+		const coarse = thingsAt(cache, 1_200_000, 400_000, {
+			...pointing,
+			only: 'zone',
+			stepM: 100_000,
+		})[0];
+		expect(coarse?.rings.reduce((points, ring) => points + ring.length, 0)).toBeLessThan(
+			found?.rings.reduce((points, ring) => points + ring.length, 0) ?? 0,
+		);
+	});
+
+	it('lists every zone that has ground, each with its outline, and none before a derive', () => {
+		expect(zonesShown(new PlaceCache(), 1_000)).toEqual([]);
+		const cache = new PlaceCache();
+		const world = island({
+			zones: zones(ground('z_wide', WIDE), ground('z_gone'), ground('z_offshore', OFFSHORE)),
+		});
+		placesOf([], world, cache);
+		const shown = zonesShown(cache, 1_000);
+		expect(shown.map(({ entityId }) => entityId)).toEqual(['z_wide', 'z_offshore']);
+		expect(shown.every(({ rings }) => rings.length === 1)).toBe(true);
+		expect(shown[0]).toMatchObject({ thing: AREA });
+		// Listed, a zone is where its name stands.
+		expect(shown[0]?.x).toBeCloseTo(WIDE.x, -4);
+		expect(shown[0]?.y).toBeCloseTo(WIDE.y, -4);
+	});
+
+	it('stands a zone’s name where it was put, and its pointer and its listing follow', () => {
+		const PUT = { x: WIDE.x + 150_000, y: WIDE.y + 100_000 };
+		const cache = new PlaceCache();
+		const world = island({ zones: zones({ ...ground('z_wide', WIDE), stand: PUT }) });
+		expect(placesOf([], world, cache)).toEqual([{ id: 'z_wide', ...PUT, thing: AREA }]);
+		expect(zonesShown(cache, 1_000)[0]).toMatchObject(PUT);
+		expect(thingsAt(cache, WIDE.x, WIDE.y, { ...pointing, only: 'zone' })[0]).toMatchObject({
+			x: WIDE.x,
+			y: WIDE.y,
+		});
+	});
+
+	it('leaves the names seeds hold as they were: a zone is nothing a seed reads', () => {
+		const cache = new PlaceCache();
+		const before = placesOf(seeds, island(), cache);
+		const looked = cache.looked;
+		const after = placesOf(
+			seeds,
+			island({ ...cache.nameable, zones: zones(ground('z', WIDE)) }),
+			cache,
+		);
+		expect(after.slice(0, seeds.length)).toEqual(before);
+		expect(cache.looked).toBe(looked);
 	});
 });

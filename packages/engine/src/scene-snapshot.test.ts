@@ -65,6 +65,29 @@ describe('scene snapshots', () => {
 		}
 	});
 
+	it('gives nothing once a zone is painted, grown, taken away or put under another class', () => {
+		const stroke = (id: string) => ({ id, shape: world.cover[0]?.shape ?? [], adds: true });
+		const field = { id: 'e_field', classId: 'area', ops: [stroke('zop_1')] };
+		const zoned = { ...input, zones: [field] };
+		expect(restoreScene(stored, zoned, BUILD)).toBeUndefined();
+		const kept = structuredClone(snapshotScene(zoned, deriveMap(zoned), BUILD));
+		expect(restoreScene(kept, structuredClone(zoned), BUILD)?.places.at(-1)?.id).toBe('e_field');
+		const others = [
+			[{ ...field, ops: [...field.ops, stroke('zop_2')] }],
+			[{ ...field, ops: [{ ...stroke('zop_1'), id: 'zop_other' }] }],
+			[{ ...field, classId: 'march' }],
+			[{ ...field, stand: { x: 0, y: 10 } }],
+			[{ ...field, id: 'e_other' }],
+			[field, { ...field, id: 'e_other' }],
+			[],
+		];
+		for (const zones of others) {
+			expect(restoreScene(kept, { ...zoned, zones }, BUILD)).toBeUndefined();
+		}
+		// A world with no zones reads the same whether it says so or not.
+		expect(inputDigest({ ...input, zones: [] })).toBe(inputDigest(input));
+	});
+
 	it('gives nothing for a scene another build stored, or for anything damaged', () => {
 		expect(restoreScene(stored, input, 'build b')).toBeUndefined();
 		expect(restoreScene({ ...stored, derived: {} }, input, BUILD)).toBeUndefined();

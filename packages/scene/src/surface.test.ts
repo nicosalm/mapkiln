@@ -99,6 +99,14 @@ const look: TerrainLook = {
 	},
 	coast: { color: 'coast', opacity: 0.8, widthM: COAST_WIDTH_M, litShare: LIT_SHARE },
 	grain: { strength: 0, sizeM: TILE_M },
+	realm: {
+		band: 0,
+		bandM: CELL_M,
+		strip: 0,
+		stripM: CELL_M,
+		line: { color: 'border', opacity: 0, widthM: CELL_M },
+		colors: [],
+	},
 };
 const PAPER: Rgb = [250, 250, 250];
 const SHALLOW: Rgb = [200, 210, 220];

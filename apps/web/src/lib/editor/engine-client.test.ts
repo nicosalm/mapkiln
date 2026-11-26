@@ -53,6 +53,8 @@ function workers() {
 					return emptyDelta();
 				},
 				pick: async () => [],
+				zones: async () => [],
+				standing: async () => undefined,
 				close: async (worldId) => {
 					made.closed.push(worldId);
 				},
@@ -151,6 +153,7 @@ describe('WorldEngines', () => {
 		const { spawned, spawn } = workers();
 		const engines = new WorldEngines(spawn);
 		expect(await engines.pick('a', 0, 0, POINTING)).toEqual([]);
+		expect(await engines.zones('a', 1)).toEqual([]);
 		await engines.close('a');
 		expect(spawned).toHaveLength(0);
 	});

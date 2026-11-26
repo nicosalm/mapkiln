@@ -41,6 +41,33 @@ export interface WatercourseClass {
 	noun: string;
 }
 
+/**
+ * A zone is an area people paint over the map (DATA_MODEL §4.3): it may lie over anything,
+ * another zone included, and changes nothing under it.
+ */
+export interface ZoneClass {
+	id: ClassId;
+	/** Tool label, e.g. "Area". */
+	label: string;
+	/** What one zone of the class is called, e.g. "area". */
+	noun: string;
+}
+
+/**
+ * A polity is land held under one name (DATA_MODEL §4.2, political layers): its territory is
+ * painted, no two hold the same ground, and its borders follow the rivers they are painted
+ * along.
+ */
+export interface PolityClass {
+	id: ClassId;
+	/** What one is called where it is chosen, e.g. "Realm". */
+	label: string;
+	/** What one is called in a sentence, e.g. "realm". */
+	noun: string;
+	/** What several are called, e.g. "realms". */
+	plural: string;
+}
+
 /** What a stretch of land and a body of water are called. */
 export interface SurfaceNouns {
 	landmass: string;
@@ -55,4 +82,6 @@ export interface ContentPack {
 	relief: ReliefClass[];
 	cover: CoverClass[];
 	watercourses: WatercourseClass[];
+	zones: ZoneClass[];
+	polities: PolityClass[];
 }

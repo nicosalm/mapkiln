@@ -1,13 +1,16 @@
 // Per-world engine state inside the worker: caches that make repeated derives cheap, and the
 // stored fold and scene that make reopening cheap.
 import {
+	type AreaOp,
 	createCaches,
 	type Derived,
 	type DeriveInput,
 	deriveMap,
 	type EngineCaches,
 	type Found,
+	type GroundPoint,
 	type Pointing,
+	polityStanding,
 	restoreFold,
 	restoreScene,
 	type SceneSnapshot,
@@ -15,6 +18,7 @@ import {
 	snapshotScene,
 	thingsAt,
 	type WorldLayers,
+	zonesShown,
 } from '@map/engine';
 import type { SnapshotStore } from './snapshot-store';
 
@@ -98,13 +102,36 @@ export class EngineSessions {
 	 * to what the engine made, and it has made nothing yet.
 	 */
 	async pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]> {
+		const session = await this.#derived(worldId);
+		return session ? thingsAt(session.caches.places, x, y, pointing) : [];
+	}
+
+	/** Every zone of a world's map as last derived, each with its outline; none for a world not open. */
+	async zones(worldId: string, stepM: number): Promise<Found[]> {
+		const session = await this.#derived(worldId);
+		return session ? zonesShown(session.caches.places, stepM) : [];
+	}
+
+	/**
+	 * Where the name of a polity about to be founded with some strokes would stand on a world's
+	 * map as last derived: on the land they would give it. Nothing where they would give it
+	 * none, and nothing for a world that is not open.
+	 */
+	async standing(worldId: string, strokes: readonly AreaOp[]): Promise<GroundPoint | undefined> {
+		const session = await this.#derived(worldId);
+		if (!session?.latest) return undefined;
+		return polityStanding(session.latest.input, strokes, session.caches);
+	}
+
+	/** A world's session with its map derived by the engine itself, if the world is open. */
+	async #derived(worldId: string): Promise<Session | undefined> {
 		const session = await this.#sessions.get(worldId);
-		if (!session || session.closed) return [];
+		if (!session || session.closed) return undefined;
 		if (session.warmUp !== undefined) {
 			clearTimeout(session.warmUp);
 			this.#warmUp(session);
 		}
-		return thingsAt(session.caches.places, x, y, pointing);
+		return session;
 	}
 
 	/** Stores the latest fold and scene right away and forgets the world's caches. */
