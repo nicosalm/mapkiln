@@ -47,6 +47,15 @@
 			);
 	});
 
+	/**
+	 * A tag follows the map by a transform, on a layer of its own: moved by `left` and `top`,
+	 * a dozen tags were laid out and painted again on every frame of a pan, over a millisecond
+	 * of it. On a whole device pixel its text stays sharp.
+	 */
+	function onPixel(px: number): number {
+		return Math.round(px * devicePixelRatio) / devicePixelRatio;
+	}
+
 	function local(event: PointerEvent): Point {
 		const rect = layer.getBoundingClientRect();
 		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -108,13 +117,12 @@
 			tabindex="-1"
 			data-name-tag={entity.id}
 			class={[
-				'bg-surface-raised/90 text-fg absolute -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-sm select-none',
+				'bg-surface-raised/90 text-fg absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-sm will-change-transform select-none',
 				live ? 'hover:bg-surface-hover pointer-events-auto' : 'opacity-70',
 				live && (held?.id === entity.id && held.dragged ? 'cursor-grabbing' : 'cursor-pointer'),
 				entity.id === editor.selectedId && 'border-selection ring-selection/40 ring-2',
 			]}
-			style:left="{at.x}px"
-			style:top="{at.y}px"
+			style:transform="translate({onPixel(at.x)}px, {onPixel(at.y)}px)"
 			onpointerdown={(event) => onPointerDown(event, entity.id)}
 			onpointermove={onPointerMove}
 			onpointerup={onPointerUp}

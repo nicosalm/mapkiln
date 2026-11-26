@@ -6,6 +6,13 @@ import { defineConfig } from 'vitest/config';
 import { TEST_TIMEOUT_MS } from '../../vitest.shared';
 import { buildId } from './build-id';
 
+/**
+ * How long a poll waits for what it expects. The browser's test files share one thread, so a
+ * poll in one file stands still while another file derives a map: the default second ran out
+ * before the frame that would have satisfied it was drawn.
+ */
+const POLL_TIMEOUT_MS = 10_000;
+
 export default defineConfig({
 	plugins: [
 		buildId(),
@@ -23,7 +30,7 @@ export default defineConfig({
 	// reads the build's name, so it needs the plugin that gives it as much as the page does.
 	worker: { plugins: () => [buildId()] },
 	test: {
-		expect: { requireAssertions: true },
+		expect: { requireAssertions: true, poll: { timeout: POLL_TIMEOUT_MS } },
 		testTimeout: TEST_TIMEOUT_MS,
 		projects: [
 			{
