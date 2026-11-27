@@ -1404,7 +1404,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expect(road).toContainText(/Road, [\d,.]+ km/);
 
 	// A trail, by its number key, drawn up to the road: it joins the road where the brush is
-	// let go on it.
+	// let go on it, and is told by that road, as the settlements the road runs between name it.
 	await page.keyboard.press('2');
 	await expect(kinds.getByRole('radio', { name: 'Trail' })).toBeChecked();
 	await page.mouse.move(cx, cy + TRAIL_FROM_PX);
@@ -1415,7 +1415,9 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expect.poll(() => revision(canvas)).toBe(before + 2);
 	await expectMapCurrent(canvas);
 	await expect(roads.getByRole('listitem')).toHaveCount(2);
-	await expect(roads.getByRole('button', { name: /^Trail/ })).toContainText(/[\d,.]+ km/);
+	await expect(roads.getByRole('button', { name: /^To the Holt–Wick road/ })).toContainText(
+		/Trail, [\d,.]+ km/,
+	);
 
 	// The map draws both. Seen from closer, where a line is more than a pixel wide, the road
 	// crosses a strip from north to south through the map's middle, the trail one from west to

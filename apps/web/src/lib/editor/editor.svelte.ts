@@ -105,16 +105,9 @@ import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
-import {
-	isPainted,
-	isPoint,
-	isSeeded,
-	type MapThing,
-	NAME_GROUPS,
-	nounOf,
-	routeTitle,
-} from './names';
+import { isPainted, isPoint, isSeeded, type MapThing, NAME_GROUPS, nounOf } from './names';
 import { drawnRoutes, middleOf, nearestOnRoutes, type OnRoute, showsWithin } from './route-lines';
+import { routeTitles } from './route-titles';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
 import { STAGES, type StageId, stageById } from './stages';
 import {
@@ -382,6 +375,16 @@ export class Editor {
 	routes = $state.raw<RouteFeature[]>([]);
 	/** Each of them by its feature's id. */
 	#routeById = $derived(new Map(this.routes.map((route) => [route.id, route])));
+	/**
+	 * What each route is told by, having no name: where its ends lead. Worked out for every
+	 * route at once whenever a route, a name or the content changes, never per pointer move.
+	 */
+	#routeTitles = $derived(
+		routeTitles(this.routes, {
+			nameOf: (id) => this.entity(id)?.name,
+			nounOf: (classId) => this.routeClassOf(classId).noun,
+		}),
+	);
 	/** How long each route's way is in the latest scene, by the route's id. */
 	#routeLengths = $state.raw<ReadonlyMap<string, number>>(new Map());
 	/** The class the route tool draws: the pack's first until another is chosen. */
@@ -1904,20 +1907,24 @@ export class Editor {
 		return this.routes.map((route) => this.listed(route));
 	}
 
-	private listed({ id, classId, from, to }: RouteFeature): RouteListing {
-		const named = (end: RouteEnd | undefined) =>
-			end !== undefined && 'point' in end ? this.entity(end.point)?.name : undefined;
-		const { routes } = this.content;
-		const cls = routes.classes.find((each) => each.id === classId);
-		const title = routeTitle(named(from), named(to));
+	private listed({ id, classId }: RouteFeature): RouteListing {
+		const { label, noun } = this.routeClassOf(classId);
+		const title = this.#routeTitles.get(id);
 		const lengthM = this.#routeLengths.get(id);
 		return {
 			id,
-			label: cls?.label ?? routes.label,
-			noun: cls?.noun ?? routes.noun,
+			label,
+			noun,
 			...(title === undefined ? {} : { title }),
 			...(lengthM === undefined ? {} : { lengthM }),
 		};
+	}
+
+	/** What a route class is called, as a choice and in a sentence: the pack's own where it has none. */
+	private routeClassOf(classId: string): { label: string; noun: string } {
+		const { routes } = this.content;
+		const cls = routes.classes.find((each) => each.id === classId);
+		return { label: cls?.label ?? routes.label, noun: cls?.noun ?? routes.noun };
 	}
 
 	/** Takes a route off the map: one undo step. Its bridges go with it, being nothing kept. */

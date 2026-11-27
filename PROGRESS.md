@@ -672,6 +672,18 @@ M3's code was reviewed for correctness bugs, as M2's was: read by hand and by a 
 
 **Left of M3:** nothing of its plan. Its tools join the usability checkpoint with M0's and M2's, with two design questions parked for it (a border painted just beside a river, and a road band too narrow to reach a pass).
 
+## Roads told by where they lead (2026-11-27)
+
+A road was told only by the settlements at its own ends: a trail from Holt up to a road read "From Holt", and one between two roads "Trail, 40 km". Roads are now told by where their ends lead, as people name roads, for the towns they go to (PLAN D79, the owner's ask):
+
+- An end at a settlement is that settlement. An end on another road is that road, called by the towns at its own ends: "Holt to the Wick road", "Holt to the Ash–Wick road", "The Ash road to the Wick road".
+- A road with no towns of its own is called by the nearest towns it leads on to: the fewest joins away, two at most, never back through the road being told, and eight joins at most, as a signpost names the places a few junctions on. A trail from Holt up a chain of connectors to a road that reaches Wick is "Holt to the Wick road".
+- The length is the road's own. A title follows the names and the roads it is made of: rename Wick and the trail reads "To the Holt–Wickham road"; remove the road it joins and it reads "Trail". In the outline such roads now sort among the others by where they lead.
+
+**What it costs** (Apple M1 Pro, Node 26, medians of 15): every road's title is worked out at once, over the roads as numbers, and only when a road or a name changes, never as the pointer moves. A thousand roads, town to town, spurs and connectors: 0.6 to 1.1 ms. Contrived worst cases: a chain of a thousand roads with towns only at its ends, 0.6 ms (6.8 ms before the bound of eight joins); a mesh of 1,024 roads with towns only at its four corners, 3.5 ms (13 ms before it).
+
+**Tests:** 9 new: each kind of end, a road with one town and with two, a trail, the look through a chain and the nearest of a fork, two towns at most, never back through the road being told, a road that is gone and a ring, a loop off one road, the bound of eight joins, a property over 2,000 random networks against a plain search, and the editor following a rename and a removed road; the end-to-end test reads the joined trail's row by where it leads.
+
 ## Next up
 
 1. **M4:** labels and overrides (PLAN §8).

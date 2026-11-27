@@ -740,6 +740,26 @@ describe('roads on the map', () => {
 		expect(editor.routeListing('f_nowhere')).toBeUndefined();
 	});
 
+	it('are told by where they lead: one that joins a road, by the towns that road runs between', async () => {
+		const { editor, road, wick } = await roaded();
+		editor.tool = 'route';
+		editor.chooseToolOption(ROAD, 1);
+		const on = along(editor, road);
+		const trail = await drawn(editor, [SOUTH, { x: on.x, y: on.y + 5_000 }]);
+		expect(routeOf(editor, trail).to).toEqual({ route: road });
+		expect(editor.routeListing(trail)).toMatchObject({
+			title: 'To the Holt–Wick road',
+			label: 'Trail',
+		});
+		// It is told by the names as they are now, and by nothing once the road it joins is gone.
+		editor.rename(wick);
+		editor.commitName('Wickham');
+		expect(editor.routeListing(trail)?.title).toBe('To the Holt–Wickham road');
+		editor.removeRoute(road);
+		await derived(editor);
+		expect(editor.routeListing(trail)).not.toHaveProperty('title');
+	});
+
 	it('are taken off the map as one undo step, and are selected no more once they are gone', async () => {
 		const { editor, road, holt } = await roaded();
 		const undoable = editor.world.session.undo.undoStack.length;
