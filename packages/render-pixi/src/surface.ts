@@ -1086,7 +1086,7 @@ export class SurfaceRenderer {
 			for (const { mesh } of this.tiles) {
 				if (mesh.shader) mesh.shader.resources.uSea = this.seaSource;
 			}
-			this.seaMesh?.destroy();
+			this.dropSeaMesh();
 			this.seaMesh = sea
 				? new Mesh({
 						geometry: this.seaQuad,
@@ -1109,6 +1109,17 @@ export class SurfaceRenderer {
 			this.frames.update();
 		}
 		return this.seaMesh;
+	}
+
+	/**
+	 * Lets the open sea's quad go, and the shader that binds its textures with it: a mesh leaves
+	 * its shader alive when it is destroyed, and a shader holds on to every texture it binds,
+	 * so one left behind would be kept by the noise for as long as the map is open.
+	 */
+	private dropSeaMesh(): void {
+		this.seaMesh?.shader?.destroy();
+		this.seaMesh?.destroy();
+		this.seaMesh = undefined;
 	}
 
 	/**
@@ -1292,7 +1303,7 @@ export class SurfaceRenderer {
 
 	destroy(): void {
 		this.corners.destroy();
-		this.seaMesh?.destroy();
+		this.dropSeaMesh();
 		this.seaQuad.destroy(true);
 		this.seaSource.destroy();
 		this.climateSource.destroy();

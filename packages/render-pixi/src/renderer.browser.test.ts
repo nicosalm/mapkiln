@@ -7,13 +7,14 @@ import {
 	type LineRun,
 	type MarkItem,
 	type Scene,
+	type SeaField,
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
 	type SurfaceItem,
 	TEMPERATE,
 	type TerrainLook,
 } from '@map/scene';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { MapRenderer, type OverlayStyle, type ResolvedPalette } from './index';
 import { PARTS_ACROSS } from './parts';
 
@@ -632,6 +633,58 @@ describe('the map renderer', () => {
 			expect((await middlePixel()).slice(0, 3)).toEqual(bytes(colored['land-wet']));
 			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
 		});
+	});
+});
+
+describe('the open sea', () => {
+	const SHALLOW_M = 200;
+	const DEEP_M = 2_000;
+	/** One depth under the whole scene. */
+	const seaFloor = (depthM: number): SeaField => ({
+		cellM: TILE_M,
+		originI: 0,
+		originJ: 0,
+		width: GRID,
+		height: GRID,
+		depths: new Float32Array(GRID * GRID).fill(depthM),
+		key: `${depthM} m`,
+	});
+	/** What PixiJS warns of when a texture is destroyed while a shader still has it bound. */
+	const STILL_BOUND = '[BindGroup]';
+	const stillBound = (warn: MockInstance<typeof console.warn>) =>
+		warn.mock.calls.map((args) => args.join(' ')).filter((text) => text.includes(STILL_BOUND));
+
+	it('takes another sea floor and leaves nothing bound to the one it let go of', async () => {
+		const warn = vi.spyOn(console, 'warn');
+		try {
+			renderer.setView(everything);
+			renderer.setScene({ ...scene(0, 0), sea: seaFloor(SHALLOW_M) }, light);
+			await frames(SETTLE_FRAMES);
+			renderer.setScene({ ...scene(0, 0), sea: seaFloor(DEEP_M) }, light);
+			await frames(SETTLE_FRAMES);
+			expect(stillBound(warn)).toEqual([]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it('leaves nothing bound to what it destroys when the renderer goes', async () => {
+		const own = document.createElement('div');
+		own.style.width = `${CANVAS_PX}px`;
+		own.style.height = `${CANVAS_PX}px`;
+		document.body.appendChild(own);
+		const going = await MapRenderer.create(own, 0);
+		const warn = vi.spyOn(console, 'warn');
+		try {
+			going.setView(everything);
+			going.setScene({ ...scene(0, 0), sea: seaFloor(SHALLOW_M) }, light);
+			await frames(SETTLE_FRAMES);
+			going.destroy();
+			expect(stillBound(warn)).toEqual([]);
+		} finally {
+			warn.mockRestore();
+			own.remove();
+		}
 	});
 });
 

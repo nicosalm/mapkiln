@@ -654,6 +654,8 @@ M3's code was reviewed for correctness bugs, as M2's was: read by hand and by a 
 - SVG export wrote ids into attributes unescaped (latent until export ships): they are written as text.
 - The areas property failed about one run in 35 (M2's): a vertex one coordinate unit off, where the two cuts it compares round a crossing apart. It holds them to that rounding now, with the counterexample pinned, and passes 4,000 random cases.
 
+**Found after the close-out**, in the warnings the app's tests printed: the open sea's shader was never destroyed. A mesh leaves its shader alive when it goes, so on every land or water stroke, which gives the sea floor another key, the old sea's shader stayed bound to the noise texture for as long as the map was open, and warned in the console as the textures it held were let go. It goes with its quad now (2 GPU tests: a sea floor swapped, and a renderer let go), and the app's tests print no PixiJS warning.
+
 **Logged in DEFERRED, not fixed:** a border's line kept beside a lake or a river's head that comes within 2 coordinate units of it without touching any outline (no case known; working every line out again would cost each land and mountain stroke 1.4 ms on a typical world and about 8 ms on the heavy one), and routes joined round a ring, which only a document from elsewhere can hold. **Checked, no fault:** a way's first and last stretches cannot be impassable, since each runs from an end of its stroke to a lattice point within reach of it.
 
 **What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, two runs of each, alternated with the commit before): a land stroke on a typical world takes 3 to 5 ms more, for the two keys above. Every other edit, and every edit on the heavy world, takes what it did, the new border rule included: a realm's stroke 35 ms on the archipelago and 95 to 100 ms on the heavy world, before and after.
@@ -666,7 +668,7 @@ M3's code was reviewed for correctness bugs, as M2's was: read by hand and by a 
 
 **Against PLAN §2:** a one-feature edit meets its 16 ms on both worlds: an area's stroke, a settlement put and a road drawn take 1 to 6 ms. A regional edit meets its 100 ms on a typical world for a forest stroke (28 ms) and a realm's stroke (36 ms), sits on it for a mountain stroke (about 120 ms) and misses it for a land stroke (about 175 ms); on the heavy world every stroke but those of an area, a settlement and a road misses it, as before. A first open of the heavy world takes about 6 s against 3. The frame at low magnification is 9 to 11 ms against 4 on the heavy world with its realms, settlements and roads, unchanged since roads, with 60 fps held on this machine. Each has its next step in DEFERRED.
 
-**Tests:** 1,260 unit, property and component tests, 59 GPU tests, scene goldens identical in Chromium, Firefox and WebKit (changed once in the review, deliberately, for the borders), 22 end-to-end tests.
+**Tests:** 1,260 unit, property and component tests, 61 GPU tests, scene goldens identical in Chromium, Firefox and WebKit (changed once in the review, deliberately, for the borders), 22 end-to-end tests.
 
 **Left of M3:** nothing of its plan. Its tools join the usability checkpoint with M0's and M2's, with two design questions parked for it (a border painted just beside a river, and a road band too narrow to reach a pass).
 
