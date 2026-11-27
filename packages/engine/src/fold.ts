@@ -5,6 +5,8 @@ import type { WorldFrame } from './geometry';
 
 /** A checkpoint is kept every this many ops, so undo replays at most this many. */
 const CHECKPOINT_INTERVAL = 32;
+/** No fold covers fewer ops than none: what `held` says while no fold is held. */
+const NOTHING_HELD = -1;
 
 export type ApplyOp<Op, State> = (state: State, op: Op, index: number, frame: WorldFrame) => State;
 
@@ -14,6 +16,8 @@ export class PrefixFold<Op extends { id: string }, State> {
 	private readonly checkpoints = new Map<number, State>();
 	/** How many ops the latest fold covered: its state is kept until the next fold. */
 	private tip = 0;
+	/** How many ops the fold held beside the latest covers; none is held at `NOTHING_HELD`. */
+	private held = NOTHING_HELD;
 	replayed = 0;
 
 	constructor(
@@ -27,6 +31,7 @@ export class PrefixFold<Op extends { id: string }, State> {
 			this.checkpoints.clear();
 			this.ids = [];
 			this.tip = 0;
+			this.held = NOTHING_HELD;
 			this.frameKey = frameKey;
 		}
 		let common = 0;
@@ -45,15 +50,28 @@ export class PrefixFold<Op extends { id: string }, State> {
 			this.replayed += 1;
 			if ((index + 1) % CHECKPOINT_INTERVAL === 0) this.checkpoints.set(index + 1, state);
 		}
-		// Only the latest fold's state is kept besides the regular checkpoints: a state per
-		// stroke would hold a copy of the whole layer for every stroke ever painted.
-		if (this.tip !== ops.length && this.tip % CHECKPOINT_INTERVAL !== 0) {
-			this.checkpoints.delete(this.tip);
-		}
+		// Only the latest fold's state is kept besides the regular checkpoints and the one held:
+		// a state per stroke would hold a copy of the whole layer for every stroke ever painted.
+		if (this.tip !== ops.length && this.tip !== this.held) this.forget(this.tip);
 		this.checkpoints.set(ops.length, state);
 		this.tip = ops.length;
 		this.ids = ops.map((op) => op.id);
 		return state;
+	}
+
+	/**
+	 * Holds the fold of the first `length` ops beside whatever is folded next. A look ahead at
+	 * strokes that may never be painted then leaves what was painted folded: going back to it
+	 * replays nothing. One fold is held at a time.
+	 */
+	hold(length: number): void {
+		if (this.held !== length && this.held !== this.tip) this.forget(this.held);
+		this.held = length;
+	}
+
+	/** Lets a fold's state go, unless it is one of the regular checkpoints. */
+	private forget(length: number): void {
+		if (length % CHECKPOINT_INTERVAL !== 0) this.checkpoints.delete(length);
 	}
 
 	/** The cached fold of exactly these ops, if it is still held. */
@@ -73,6 +91,7 @@ export class PrefixFold<Op extends { id: string }, State> {
 	 */
 	seed(ids: readonly string[], frame: WorldFrame, state: State): void {
 		this.checkpoints.clear();
+		this.held = NOTHING_HELD;
 		this.frameKey = foldFrameKey(frame);
 		this.ids = [...ids];
 		this.checkpoints.set(ids.length, state);

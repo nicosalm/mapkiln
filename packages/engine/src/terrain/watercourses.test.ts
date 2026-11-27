@@ -816,6 +816,27 @@ describe('the ground carved by watercourses', () => {
 		);
 	});
 
+	it('gives what a fresh carve gives when a course rises a point farther down', () => {
+		// The ground is cut along every second point of a course's water, counted from where the
+		// water begins. A source one point farther down moves every point the cut joins, as far
+		// as the mouth, though below the source the water is drawn exactly where it was.
+		const wetPoints = ({ halves }: Watercourse) => halves.filter((half) => half > 0).length;
+		const longest = courses.reduce((a, b) => (wetPoints(b) > wetPoints(a) ? b : a));
+		const source = longest.halves.findIndex((half) => half > 0);
+		const halves = Float64Array.from(longest.halves);
+		halves[source] = 0;
+		const moved = courses.map((course) => (course === longest ? { ...longest, halves } : course));
+		const cache = new RiverCache();
+		carved(ground, courses, options, cache);
+		const kept = carved(ground, moved, options, cache);
+		const fresh = carved(ground, moved, options, new RiverCache());
+		const differing = [...fresh.tiles].filter(([id, tile]) => {
+			const held = kept.tiles.get(id);
+			return !held || held.heights.some((height, cell) => height !== tile.heights[cell]);
+		});
+		expect(differing.map(([id]) => id)).toEqual([]);
+	});
+
 	it('is the ground itself where there are no courses', () => {
 		expect(carved(ground, [], options, new RiverCache())).toBe(ground);
 	});

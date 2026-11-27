@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
 	groundSource,
+	REALMS,
 	realmBetween,
 	SURFACE_MARGIN,
 	SURFACE_SAMPLES,
@@ -290,6 +291,27 @@ describe('a realm on its ground', () => {
 			band: 0,
 			border: 0,
 		});
+	});
+
+	it('lays no color past as many as every backend holds, though a look lists more', () => {
+		// The screen holds each realm color as a value of its own, so many and no more: what it
+		// cannot draw, nothing draws.
+		const most = REALMS.mostColors;
+		const many: TerrainLook = {
+			...look,
+			realm: { ...look.realm, colors: Array.from({ length: most + 1 }, () => 'realm-1') },
+		};
+		const tonesOf = (color: number) =>
+			surfaceTonesAt(
+				groundSource([borderTile(straight, { colors: [color, 2] })]),
+				many,
+				BORDER_X - LINE_M * 2,
+				MID_Y,
+				PIXEL_M,
+			);
+		expect(tonesOf(most).realm).toBe(most);
+		expect(tonesOf(most).band).toBeGreaterThan(0);
+		expect(tonesOf(most + 1)).toMatchObject({ realm: 0, band: 0 });
 	});
 
 	it('reads a point between two tiles from the samples they share', () => {

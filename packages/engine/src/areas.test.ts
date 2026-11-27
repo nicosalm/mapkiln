@@ -1,4 +1,4 @@
-import { area, FillRule, intersect, type Paths64, union } from 'clipper2-ts';
+import { area, FillRule, intersect, type Paths64, union, xor } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { AreaCaches, AreaFoldCache, type AreaOp, areasOnLand } from './areas';
@@ -11,6 +11,25 @@ const MIN_RADIUS_M = 40_000;
 const MAX_RADIUS_M = 160_000;
 /** Shared edges may overlap by rounding; anything beyond this is a real overlap. */
 const OVERLAP_TOLERANCE_UNITS2 = 1e6;
+/** The clipper rounds where two edges cross to a whole coordinate unit: one way or the other, by this much. */
+const ROUNDED_BY_UNITS = 1;
+
+/** How much ground one of two outlines covers and the other does not, in square units. */
+function apartBy(one: Paths64, other: Paths64): number {
+	return xor(one, other, FillRule.NonZero).reduce((sum, path) => sum + Math.abs(area(path)), 0);
+}
+
+/** The most rounding can move an outline by: a coordinate unit along the whole of its edge. */
+function rounding(outline: Paths64): number {
+	let edge = 0;
+	for (const ring of outline) {
+		ring.forEach((point, index) => {
+			const next = ring[(index + 1) % ring.length] ?? point;
+			edge += Math.hypot(next.x - point.x, next.y - point.y);
+		});
+	}
+	return edge * ROUNDED_BY_UNITS;
+}
 
 const opArbitrary = fc.record({
 	cx: fc.integer({ min: -SPAN_M, max: SPAN_M }),
@@ -131,7 +150,31 @@ describe('areas on land', () => {
 			FillRule.NonZero,
 		);
 
-	it('cuts each class as a cut against the whole coast would, to the last point', () => {
+	// Regression: the property below asked for the very points of a cut against the whole coast,
+	// and failed about one run in thirty-five. The clipper works out where two edges cross within
+	// the band between two neighboring heights of vertices, of any ring it is given: here the
+	// far island rounds one crossing of the forest's cut a coordinate unit the other way.
+	it('cuts a class to the rounding of a cut against the whole coast, whatever island lies far off', () => {
+		const strokes = toOps([
+			{ cx: -148_622, cy: 0, radius: 157_710, value: 'forest' },
+			{ cx: 0, cy: 0, radius: 40_000, value: 'forest' },
+		]);
+		const coast = coastOf([
+			{ cx: 0, cy: -131_579, radius: 204_364 },
+			{ cx: -346_336, cy: -177_779, radius: 40_000 },
+		]);
+		const near = areasOnLand(strokes, coast, FRAME, new AreaCaches()).get('forest') ?? [];
+		const region = new AreaFoldCache().fold(strokes, FRAME).get('forest') ?? [];
+		const whole = intersect(region, coast, FillRule.NonZero);
+		expect(near.map((ring) => ring.length)).toEqual(whole.map((ring) => ring.length));
+		const moved = near.flatMap((ring, r) =>
+			ring.filter((point, k) => point.x !== whole[r]?.[k]?.x || point.y !== whole[r]?.[k]?.y),
+		);
+		expect(moved).toHaveLength(1);
+		expect(apartBy(near, whole)).toBeLessThanOrEqual(rounding(whole));
+	});
+
+	it('cuts each class as a cut against the whole coast would, to the rounding of a crossing', () => {
 		fc.assert(
 			fc.property(
 				fc.array(opArbitrary, { minLength: 1, maxLength: 8 }),
@@ -142,7 +185,7 @@ describe('areas on land', () => {
 					const areas = areasOnLand(strokes, coast, FRAME, new AreaCaches());
 					for (const [classId, region] of new AreaFoldCache().fold(strokes, FRAME)) {
 						const whole = intersect(region, coast, FillRule.NonZero);
-						expect(areas.get(classId) ?? []).toEqual(whole);
+						expect(apartBy(areas.get(classId) ?? [], whole)).toBeLessThanOrEqual(rounding(whole));
 					}
 				},
 			),

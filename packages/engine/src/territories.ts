@@ -157,8 +157,11 @@ export class TerritoryCache {
 		view: string;
 		territories: Territories;
 	};
-	/** Where a name left to itself stands on each territory, by its outline. */
-	grounds = new WeakMap<Paths64, Ground>();
+	/**
+	 * Where a name left to itself stands on each territory, by its outline, with the scale it
+	 * was found at: how near the roomiest point it stands is counted on paper.
+	 */
+	grounds = new WeakMap<Paths64, { scale: string; ground: Ground }>();
 	/** How many times the territories were worked out: otherwise they were kept. */
 	worked = 0;
 	/** How many territories were carried onto the watercourses, and how many cut to the land: the rest were kept. */
@@ -284,13 +287,17 @@ export function territoryAreas(
 	view: { frame: WorldFrame; metersPerMm: number },
 	cache: TerritoryCache,
 ): NamedArea[] {
+	const scale = JSON.stringify([view.frame.quantumM, view.metersPerMm]);
 	return polities.map((polity) => {
 		const outline = outlines.get(polity.id);
-		let ground = outline && cache.grounds.get(outline);
+		const kept = outline && cache.grounds.get(outline);
+		let ground = kept?.scale === scale ? kept.ground : undefined;
 		if (!ground) {
 			const painted = ops.filter(({ value }) => value === polity.id);
 			ground = groundOf(outline ?? [], polity.stand ?? middleOfStrokes(painted), view);
-			if (outline) cache.grounds.set(outline, ground);
+			// Land too thin to stand on stands its name where the strokes say, which is not the
+			// outline's to keep: only ground that was found is.
+			if (outline && ground.outline.length > 0) cache.grounds.set(outline, { scale, ground });
 		}
 		return namedArea(polity, ground, view.frame.quantumM);
 	});

@@ -363,6 +363,8 @@ function carveTile(
 	fingerprint: string,
 	cellM: number,
 	cut: Stretches,
+	/** The stretches of `cut` the tile is cut along: what `cutAlong` gives. */
+	along: readonly number[],
 	drawn: Stretches,
 	{ generator, metersPerMm }: RiverOptions,
 ): HeightTile {
@@ -377,18 +379,12 @@ function carveTile(
 	// Ground cover keeps clear of the banks by a share of the valley's width: wide water
 	// clears a wide way through a forest, a thread hardly parts the trees.
 	const clearOfValley = generator.clearMm / generator.valleyMm;
-	const reachM = valleyM + cut.widestHalfM;
 	const heights = Float32Array.from(tile.heights);
 	const clear = new Float32Array(T * T).fill(1);
 	const originX = tile.ti * T * cellM;
 	const originY = tile.tj * T * cellM;
 	const { values } = cut;
-	for (const s of cut.within(
-		originX - reachM,
-		originY - reachM,
-		originX + T * cellM + reachM,
-		originY + T * cellM + reachM,
-	)) {
+	for (const s of along) {
 		const ax = values[s] ?? 0;
 		const ay = values[s + 1] ?? 0;
 		const dx = (values[s + 2] ?? 0) - ax;
@@ -455,7 +451,34 @@ function carveTile(
 	return { ...tile, fingerprint, heights, clear, ...(rivers ? { rivers } : {}) };
 }
 
-/** A tile's own digest of the courses near it: every stretch that can change the tile. */
+/** The stretches a tile's ground is cut along: every one whose valley can reach into it. */
+function cutAlong(tile: HeightTile, cellM: number, valleyM: number, cut: Stretches): number[] {
+	const reachM = valleyM + cut.widestHalfM;
+	const originX = tile.ti * T * cellM;
+	const originY = tile.tj * T * cellM;
+	return cut.within(
+		originX - reachM,
+		originY - reachM,
+		originX + T * cellM + reachM,
+		originY + T * cellM + reachM,
+	);
+}
+
+/**
+ * A digest of the stretches a tile's ground is cut along, to the last bit. They are not the
+ * stretches its water is drawn from: they join every few points of a course, counted from its
+ * head and from where its water begins. A course that begins one point farther off is cut
+ * along other points all the way down, where it is drawn exactly as it was.
+ */
+function cutDigest(along: readonly number[], { values }: Stretches): string {
+	const digest = new Fingerprint().add(along.length);
+	for (const stretch of along) {
+		for (let k = 0; k < STRETCH; k++) digest.addNumber(values[stretch + k] ?? 0);
+	}
+	return digest.digest();
+}
+
+/** A tile's own digest of the courses drawn near it: every stretch whose water can show on the tile. */
 function nearDigest(
 	tile: HeightTile,
 	cellM: number,
@@ -529,16 +552,18 @@ export function carved(
 			const { drawn, cut } = stretches();
 			const digest = nearDigest(tile, cellM, reachM, drawn);
 			if (digest !== undefined) {
+				const along = cutAlong(tile, cellM, valleyM, cut);
 				const fingerprint = new Fingerprint()
 					.addString(key)
 					.addString(tile.fingerprint)
 					.addString(digest)
+					.addString(cutDigest(along, cut))
 					.digest();
 				const known = cache.tiles.get(id);
 				carvedTile =
 					known?.fingerprint === fingerprint
 						? known
-						: carveTile(tile, fingerprint, cellM, cut, drawn, options);
+						: carveTile(tile, fingerprint, cellM, cut, along, drawn, options);
 			}
 		}
 		settled.set(id, { ground: tile, courses: nearby, key, carved: carvedTile });

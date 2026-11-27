@@ -38,9 +38,19 @@ function rgb(hex: string): Rgb {
 	return [(value >> 16) & BYTE_MAX, (value >> 8) & BYTE_MAX, value & BYTE_MAX];
 }
 
+const ENTITIES: Record<string, string> = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' };
+
+/**
+ * Text as the value of an attribute. An item's id is made of ids the document keeps, and a
+ * document from elsewhere may keep anything: it is written as text, never as markup.
+ */
+function attribute(text: string): string {
+	return text.replace(/[&"<>]/g, (mark) => ENTITIES[mark] ?? mark);
+}
+
 function image(id: string, bounds: Bounds, width: number, height: number, pixels: Uint8Array) {
 	const href = `data:image/png;base64,${base64(encodePng(width, height, pixels))}`;
-	return `<image data-id="${id}" x="${bounds.minX}" y="${bounds.minY}" width="${bounds.maxX - bounds.minX}" height="${bounds.maxY - bounds.minY}" preserveAspectRatio="none" href="${href}"/>`;
+	return `<image data-id="${attribute(id)}" x="${bounds.minX}" y="${bounds.minY}" width="${bounds.maxX - bounds.minX}" height="${bounds.maxY - bounds.minY}" preserveAspectRatio="none" href="${href}"/>`;
 }
 
 /**
@@ -126,7 +136,7 @@ function linesToSvg(
 				polyline(stroke, palette[look.color], look.widthM),
 			),
 		);
-		return `<g data-id="${id}">${strokes.join('')}</g>`;
+		return `<g data-id="${attribute(id)}">${strokes.join('')}</g>`;
 	});
 	return `<g data-id="lines"><g data-id="rims">${rims.join('')}</g>${inked.join('')}</g>`;
 }
@@ -158,7 +168,7 @@ function marksToSvg(
 		const elements = shapes.map((shape) =>
 			(SHAPE_ELEMENTS[shape.kind] as ShapeElement<MarkShape['kind']>)(shape, palette[shape.color]),
 		);
-		return `<g data-id="${id}" transform="translate(${x} ${y - heightM * liftPerM})">${elements.join('')}</g>`;
+		return `<g data-id="${attribute(id)}" transform="translate(${x} ${y - heightM * liftPerM})">${elements.join('')}</g>`;
 	});
 	return `<g data-id="marks">${drawn.join('')}</g>`;
 }

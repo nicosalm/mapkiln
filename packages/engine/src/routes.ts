@@ -170,8 +170,9 @@ class Region {
 		}
 		this.i0 = Math.floor(Math.max(extent.minX, minX - reachM) / stepM) - 1;
 		this.j0 = Math.floor(Math.max(extent.minY, minY - reachM) / stepM) - 1;
-		this.w = Math.ceil(Math.min(extent.maxX, maxX + reachM) / stepM) + 1 - this.i0 + 1;
-		this.h = Math.ceil(Math.min(extent.maxY, maxY + reachM) / stepM) + 1 - this.j0 + 1;
+		// A stroke that lies beyond the world has no part of the lattice: nothing is searched.
+		this.w = Math.max(0, Math.ceil(Math.min(extent.maxX, maxX + reachM) / stepM) + 1 - this.i0 + 1);
+		this.h = Math.max(0, Math.ceil(Math.min(extent.maxY, maxY + reachM) / stepM) + 1 - this.j0 + 1);
 	}
 
 	get size(): number {

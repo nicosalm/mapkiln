@@ -1,9 +1,13 @@
 // Line segments sorted into buckets, for asking how far a point is from the nearest one. A
 // raster distance is only good to half a cell; where an edge is drawn from distances (the
 // shore), it has to be measured from the outline itself.
+import type { Fingerprint } from '@map/shared';
 import type { Paths64 } from 'clipper2-ts';
+import { WORD_DIGEST } from './grid';
 
 const COORDINATES = 4;
+/** A coordinate is a 64-bit number: two 32-bit words. */
+const WORDS_PER_COORDINATE = 2;
 
 export class SegmentIndex {
 	/** Each segment as ax, ay, bx, by in meters. */
@@ -15,6 +19,11 @@ export class SegmentIndex {
 	private readonly high: number;
 	private readonly start: Int32Array;
 	private readonly members: Int32Array;
+	/**
+	 * Each bucket's segments told apart by two words, worked out the first time a bucket is
+	 * asked for: only a heightfield asks.
+	 */
+	private digests?: { words: Int32Array; a: Int32Array; b: Int32Array; done: Uint8Array };
 
 	/** Every edge of closed paths given in units of `quantumM`, in square buckets `bucketM` wide. */
 	constructor(paths: Paths64, quantumM: number, bucketM: number) {
@@ -79,6 +88,66 @@ export class SegmentIndex {
 				for (let i = fromI; i <= toI; i++) visit(j * this.wide + i, s);
 			}
 		}
+	}
+
+	/**
+	 * Adds to a fingerprint every segment `distance` can read from anywhere in a rectangle given
+	 * in meters: those of the buckets the rectangle touches, each with where it lies. Two
+	 * indexes that add the same answer alike everywhere in it.
+	 */
+	addWithin(print: Fingerprint, minX: number, minY: number, maxX: number, maxY: number): void {
+		const fromI = Math.max(0, Math.floor(minX / this.bucketM) - this.i0);
+		const toI = Math.min(this.wide - 1, Math.floor(maxX / this.bucketM) - this.i0);
+		const fromJ = Math.max(0, Math.floor(minY / this.bucketM) - this.j0);
+		const toJ = Math.min(this.high - 1, Math.floor(maxY / this.bucketM) - this.j0);
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				const bucket = j * this.wide + i;
+				if (this.start[bucket] === this.start[bucket + 1]) continue;
+				const digests = this.digestOf(bucket);
+				print
+					.add(i + this.i0)
+					.add(j + this.j0)
+					.add(digests.a[bucket] ?? 0)
+					.add(digests.b[bucket] ?? 0);
+			}
+		}
+	}
+
+	/**
+	 * The words that tell a bucket's segments apart: every bit of every coordinate, read as
+	 * 32-bit words. A whole coastline is read whenever it changes, and a tile reads a bucket
+	 * at a time.
+	 */
+	private digestOf(bucket: number): { a: Int32Array; b: Int32Array } {
+		const buckets = this.wide * this.high;
+		this.digests ??= {
+			words: new Int32Array(this.segments.buffer),
+			a: new Int32Array(buckets),
+			b: new Int32Array(buckets),
+			done: new Uint8Array(buckets),
+		};
+		const { digests } = this;
+		if (digests.done[bucket] === 1) return digests;
+		const { words } = digests;
+		const { seedA, seedB, primeA, primeB, shift } = WORD_DIGEST;
+		const wordsPerSegment = COORDINATES * WORDS_PER_COORDINATE;
+		let a: number = seedA;
+		let b: number = seedB;
+		const end = this.start[bucket + 1] ?? 0;
+		for (let at = this.start[bucket] ?? 0; at < end; at++) {
+			const from = (this.members[at] ?? 0) * WORDS_PER_COORDINATE;
+			for (let w = from; w < from + wordsPerSegment; w++) {
+				const word = words[w] ?? 0;
+				a = Math.imul(a ^ word, primeA);
+				b = Math.imul(b + word, primeB);
+				b ^= b >>> shift;
+			}
+		}
+		digests.a[bucket] = a;
+		digests.b[bucket] = b;
+		digests.done[bucket] = 1;
+		return digests;
 	}
 
 	/** Distance from a point to the nearest segment, or `withinM` when none is that near. */

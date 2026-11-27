@@ -92,9 +92,10 @@
 		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
 		if (activeTool.places) {
-			// Over a mark a click selects it; elsewhere it puts what the ghost shows, if anything.
+			// Over a mark a click selects it; elsewhere in the world it puts what is chosen. The
+			// press asks no more than this, so the two agree before the ghost is shown.
 			if (pointsAtSomething) return 'pointer';
-			return editor.pointGhost || cursor === undefined ? 'crosshair' : 'not-allowed';
+			return insideWorld && editor.canEdit ? 'crosshair' : 'not-allowed';
 		}
 		if (!activeTool.points) return 'grab';
 		if (pointsAtSomething) return 'pointer';

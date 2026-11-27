@@ -91,6 +91,7 @@ function steepestSwing(edge: readonly { x: number; y: number }[]): number {
 /** No step of a border that was painted straight south swings more than this for each kilometer south. */
 const STEEPEST_SWING = 5;
 const SQUARE_KM = (KM / QUANTUM_M) ** 2;
+const HALF_OF = 0.5;
 
 /** The river every test but the last few has: straight south down the middle. */
 const MAIN = river([0, -600], [0, 600]);
@@ -353,6 +354,122 @@ describe('the territories either side of a border', () => {
 		const { twice, neither } = parted(west, east);
 		expect(twice).toBeLessThan(ROUNDING);
 		expect(neither).toBeLessThan(ROUNDING);
+	});
+
+	it('carry it alike onto one of two rivers that both run within the snap distance of it', () => {
+		// Two rivers 30 km apart, and a border painted between them: midway, and nearer the west one.
+		const index = courseIndex([MAIN, river([30, -600], [30, 600])], VIEW);
+		for (const x of [15, 10, 22]) {
+			const line: Point[] = [
+				[x, -500],
+				[x, 500],
+			];
+			const west = snapOutline(westOf(...line), index, VIEW);
+			const east = snapOutline(eastOf(...line), index, VIEW);
+			const { twice, neither } = parted(west, east);
+			expect(twice).toBeLessThan(ROUNDING);
+			expect(neither).toBeLessThan(ROUNDING);
+		}
+	});
+
+	it('carry it onto the very same points of the water, where it crosses midway between two rivers', () => {
+		// Each outline divides the border's edges itself, and a place on the water halfway
+		// between two of a river's points is rounded to one of them: the two must agree to the
+		// last bit, or one takes the river's next point and the other does not.
+		const index = courseIndex([MAIN, river([79, -600], [79, 600])], VIEW);
+		const line: Point[] = [
+			[39.5, -500],
+			[78, -405],
+			[-6, -87],
+			[59, 130],
+			[78, 164],
+			[39.5, 500],
+		];
+		const west = snapOutline(westOf(...line), index, VIEW);
+		const east = snapOutline(eastOf(...line), index, VIEW);
+		const twice = intersect(intersect(west, east, FillRule.NonZero), BETWEEN, FillRule.NonZero);
+		expect(sizeOf(twice) / SQUARE_KM).toBeLessThan(ROUNDING);
+		expect(parted(west, east).neither).toBeLessThan(ROUNDING);
+	});
+
+	it('leave no hole where three meet at a stream’s mouth, and none of it to the wrong one', () => {
+		// A stream from the north-east joins the river at the origin. The west was painted a
+		// little east of the river and only as far north as 150 km; the wedge between the river
+		// and the stream, and the ground south-east of the stream, were painted a little off it.
+		const index = courseIndex([MAIN, river([300, -300], [0, 0])], VIEW);
+		const west = snapOutline(
+			outline([-500, -150], [8, -150], [8, 5], [8, 500], [-500, 500]),
+			index,
+			VIEW,
+		);
+		const wedge = snapOutline(
+			outline([8, -500], [500, -500], [500, -294], [306, -294], [8, 5]),
+			index,
+			VIEW,
+		);
+		const southEast = snapOutline(
+			outline([8, 5], [306, -294], [500, -294], [500, 500], [8, 500]),
+			index,
+			VIEW,
+		);
+		const near = outline([-120, -120], [200, -120], [200, 120], [-120, 120]);
+		const held = [west, wedge, southEast].reduce((all, each) => union(all, each, FillRule.NonZero));
+		const twice = [
+			[west, wedge],
+			[west, southEast],
+			[wedge, southEast],
+		].reduce(
+			(sum, [one = [], other = []]) =>
+				sum + sizeOf(intersect(intersect(one, other, FillRule.NonZero), near, FillRule.NonZero)),
+			0,
+		);
+		expect(sizeOf(difference(near, held, FillRule.NonZero)) / SQUARE_KM).toBeLessThan(ROUNDING);
+		expect(twice / SQUARE_KM).toBeLessThan(ROUNDING);
+		// The ground between the river and the stream, near where they meet, is the wedge's.
+		const between = outline([0, 0], [0, -100], [100, -100]);
+		const inWedge = sizeOf(intersect(between, wedge, FillRule.NonZero)) / SQUARE_KM;
+		expect(inWedge).toBeGreaterThan(sizeOf(between) / SQUARE_KM - ROUNDING);
+		expect(sizeOf(intersect(between, southEast, FillRule.NonZero)) / SQUARE_KM).toBeLessThan(
+			ROUNDING,
+		);
+	});
+
+	it('carry it alike between two rivers, however near they run and however the border was painted', () => {
+		// Where the two outlines stop sharing the border, at its ends, each turns its own way and
+		// carries what lies near there by itself: what three territories make of that is the
+		// junction's test. Along the border they share, they carry it alike.
+		const bend = fc.record({
+			x: fc.integer({ min: -20, max: 110 }),
+			y: fc.integer({ min: -420, max: 420 }),
+		});
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 6, max: 90 }),
+				fc.integer({ min: 0, max: 10 }),
+				fc.array(bend, { minLength: 1, maxLength: 5 }),
+				(apart, swing, bends) => {
+					const line: Point[] = [
+						[apart * HALF_OF, -500],
+						...bends.sort((a, b) => a.y - b.y).map(({ x, y }): Point => [x, y]),
+						[apart * HALF_OF, 500],
+					];
+					const index = courseIndex(
+						[river([0, -600], [0, 600], swing), river([apart, -600], [apart, 600], swing)],
+						VIEW,
+					);
+					const west = snapOutline(westOf(...line), index, VIEW);
+					const east = snapOutline(eastOf(...line), index, VIEW);
+					const twice = intersect(
+						intersect(west, east, FillRule.NonZero),
+						BETWEEN,
+						FillRule.NonZero,
+					);
+					expect(sizeOf(twice) / SQUARE_KM).toBeLessThan(ROUNDING);
+					expect(parted(west, east).neither).toBeLessThan(ROUNDING);
+				},
+			),
+			{ numRuns: 60 },
+		);
 	});
 
 	it('still part the ground between them, however the border was painted and however the river runs', () => {

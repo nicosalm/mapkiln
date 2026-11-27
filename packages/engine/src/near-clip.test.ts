@@ -319,21 +319,21 @@ describe('rings as the clipper leaves them', () => {
 
 describe('the fold of a large layer', () => {
 	const ops: SurfaceOp[] = heavyContinent(120);
+	// A ring of land round open water on the continent's east: the last stroke closes it.
+	const loop = Array.from({ length: 8 }, (_, k): SurfaceOp => {
+		const [cos, sin] = [Math.cos((k / 8) * Math.PI * 2), Math.sin((k / 8) * Math.PI * 2)];
+		return {
+			id: `loop_${k}`,
+			value: 'land',
+			shape: [circle(3_200_000 + cos * 260_000, sin * 260_000, 130_000)],
+			corridorM: 20_000,
+			roughness: 1,
+		};
+	});
 
 	it('fills a pocket a stroke closes off as a whole fold does', () => {
 		const near = new FoldCache();
 		const whole = new FoldCache(WHOLE_CLIPPING);
-		// A ring of land round open water on the continent's east: the last stroke closes it.
-		const loop = Array.from({ length: 8 }, (_, k): SurfaceOp => {
-			const [cos, sin] = [Math.cos((k / 8) * Math.PI * 2), Math.sin((k / 8) * Math.PI * 2)];
-			return {
-				id: `loop_${k}`,
-				value: 'land',
-				shape: [circle(3_200_000 + cos * 260_000, sin * 260_000, 130_000)],
-				corridorM: 20_000,
-				roughness: 1,
-			};
-		});
 		const painted = [...ops, ...loop];
 		const filled = near.fold(painted, FIXTURE_FRAME);
 		expect(sameNumbers(filled)).toEqual(sameNumbers(whole.fold(painted, FIXTURE_FRAME)));
@@ -353,5 +353,22 @@ describe('the fold of a large layer', () => {
 		// The pocket is land once the loop is closed: more land than the last stroke covers.
 		const dab = Math.PI * 13_000 ** 2;
 		expect(areaOf(filled.land) - areaOf(open.land)).toBeGreaterThan(dab);
+	});
+
+	it('makes one ground of a filled pocket and the island that stood in it, as a whole fold does', () => {
+		// An island in the water the loop will close round: once the pocket is land it is no
+		// island, and its shore is no ring of the land.
+		const island: SurfaceOp = {
+			id: 'island',
+			value: 'land',
+			shape: [circle(3_200_000, 0, 60_000)],
+			corridorM: 20_000,
+			roughness: 1,
+		};
+		const painted = [...ops, island, ...loop];
+		const filled = new FoldCache().fold(painted, FIXTURE_FRAME);
+		const whole = new FoldCache(WHOLE_CLIPPING).fold(painted, FIXTURE_FRAME);
+		expect(filled.land).toHaveLength(whole.land.length);
+		expect(sameNumbers(filled)).toEqual(sameNumbers(whole));
 	});
 });

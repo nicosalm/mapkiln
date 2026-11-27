@@ -237,6 +237,48 @@ describe('the routes of a world that changes', () => {
 		);
 	});
 
+	it('keeps a long road while the ground changes far from its way, inside the box round its stroke', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		// From corner to corner of the continent: the box round its stroke is most of the map.
+		const long: RouteFeature = {
+			id: 'long',
+			classId: 'road',
+			path: Float64Array.from([-1_500_000, -700_000, 500_000, 700_000]),
+			corridorM: toCity.corridorM,
+		};
+		const caches = createCaches();
+		const crossed = { ...input, routes: [long] };
+		const first = deriveMap(crossed, caches);
+		const found = caches.routes.found;
+		expect(first.routes.map(({ id }) => id)).toEqual(['long']);
+		// High ground raised seven hundred kilometers from the road, in the box's north-east corner.
+		const FAR: [number, number] = [300_000, -400_000];
+		const raised = {
+			...crossed,
+			layers: {
+				...world,
+				relief: [
+					...world.relief,
+					{ ...op(circle(...FAR, 30_000)), value: 'mountains', corridorM: 20_000 },
+				],
+			},
+		};
+		const kept = deriveMap(raised, caches);
+		expect(kept.scene.items).not.toEqual(first.scene.items);
+		expect(caches.routes.found).toBe(found);
+		expect(kept.scene.lines).toEqual(first.scene.lines);
+		expect(kept.scene.lines).toEqual(deriveMap(raised).scene.lines);
+		// A lake dug on the road itself: it is found again.
+		const onIt = {
+			...crossed,
+			layers: { ...world, surface: [...world.surface, op(circle(-500_000, 0, 30_000), 'water')] },
+		};
+		const again = deriveMap(onIt, caches);
+		expect(caches.routes.found).toBe(found + 1);
+		expect(again.scene.lines).toEqual(deriveMap(onIt).scene.lines);
+	});
+
 	it('go where the settlements they were drawn between go, and from where they were drawn once those are gone', {
 		timeout: SEVERAL_DERIVES_MS,
 	}, () => {
@@ -276,6 +318,28 @@ describe('the routes of a world that changes', () => {
 		expect(lineOf(scene.lines, `route/${toTown.id}`)).toBeDefined();
 		const plain = { ...inkStyle, routes: {} };
 		expect(deriveMap({ ...input, style: plain }, caches).scene.lines).toBeUndefined();
+	});
+
+	it('are derived where a stroke lies beyond the world: no way is searched there, and nothing breaks', () => {
+		// The editor keeps every stroke inside the world; a document from elsewhere may not.
+		const { maxX, maxY } = FIXTURE_EXTENT;
+		const farM = 300_000;
+		const beyond = (id: string, x: number, y: number): RouteFeature => ({
+			id,
+			classId: 'road',
+			path: Float64Array.from([x, y, x + farM, y + farM]),
+			corridorM: toCity.corridorM,
+		});
+		const strays = [
+			beyond('east', maxX + farM, 0),
+			beyond('south', 0, maxY + farM),
+			beyond('both', maxX + farM, maxY + farM),
+		];
+		const derived = deriveMap({ ...input, routes: [...routes, ...strays] }, createCaches());
+		// Each runs straight between its ends: there is no ground out there to find a way over.
+		const lengths = new Map(derived.routes.map(({ id, lengthM }) => [id, lengthM]));
+		for (const { id } of strays) expect(lengths.get(id)).toBeCloseTo(farM * Math.SQRT2, 0);
+		expect(derived.routes.map(({ id }) => id)).toEqual([...routes, ...strays].map(({ id }) => id));
 	});
 
 	it('are part of what a stored scene was derived from: another stroke, another digest', () => {

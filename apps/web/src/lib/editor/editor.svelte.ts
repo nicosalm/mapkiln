@@ -306,6 +306,8 @@ const NEEDS_A_ZONE =
 const NEEDS_A_POLITY =
 	'Select a {noun} first: click its name in the outline, or the {noun} itself with Select.';
 const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over land to found one.';
+/** Realm colors are numbered from one: the first is what a polity has where no other can be told. */
+const FIRST_REALM_COLOR = 1;
 
 /** A stroke as the political layer would hold it, for asking the engine what it would come to. */
 function territoryOp({ id, shape }: ZoneStroke, entityId: string): AreaOp {
@@ -371,6 +373,11 @@ export class Editor {
 	#ghosting = false;
 	/** Marks put or moved that the map does not show yet, each until the scene of its revision. */
 	#settling = $state.raw<{ ghost: PointGhost; revision: number }[]>([]);
+	/**
+	 * Where names just given stand, said ahead of the map: each until the scene of its revision
+	 * says so itself. A scene of the world as it was before knows nothing of them.
+	 */
+	#placedAhead: { placed: Placement; revision: number }[] = [];
 	/** The routes drawn on the world, as the document has them. */
 	routes = $state.raw<RouteFeature[]>([]);
 	/** Each of them by its feature's id. */
@@ -479,6 +486,11 @@ export class Editor {
 	 */
 	#drawnRoutes = $derived(drawnRoutes(this.scene?.lines ?? [], this.scene?.terrain.liftPerM ?? 0));
 	/**
+	 * Those of them that are still in the world: what another road may join. The scene lags the
+	 * world, and goes on showing a route for a moment after it is gone.
+	 */
+	#joinableRoutes = $derived(this.#drawnRoutes.filter(({ id }) => this.#routeById.has(id)));
+	/**
 	 * The narrowest the route tool's brush goes: the least room a way has, to both sides of its
 	 * stroke. A narrower band would show less room than the route is given.
 	 */
@@ -545,6 +557,8 @@ export class Editor {
 	set tool(id: ToolId) {
 		const { stages } = toolById(id);
 		if (!stages) {
+			// A route half drawn is given up with the tool that drew it, whichever is taken up.
+			if (id !== this.#tool && this.#routeStroke) this.cancelStroke();
 			this.#tool = id;
 			return;
 		}
@@ -676,14 +690,15 @@ export class Editor {
 
 	/**
 	 * The color a new polity takes: of the realm colors the style has, the first that the
-	 * fewest polities have, so neighbors are told apart for as long as there are colors.
+	 * fewest polities have, so neighbors are told apart for as long as there are colors. A
+	 * style with none draws none: the polity takes the first, for a style that has them.
 	 */
 	private get nextRealmColor(): number {
 		const uses = this.style.terrain.realm.colors.map(() => 0);
 		for (const { color } of this.polities) {
 			if (color >= 1 && color <= uses.length) uses[color - 1] = (uses[color - 1] ?? 0) + 1;
 		}
-		return uses.indexOf(Math.min(...uses)) + 1;
+		return Math.max(FIRST_REALM_COLOR, uses.indexOf(Math.min(...uses)) + 1);
 	}
 
 	/** The kind of zone this world's strokes make: the first its content pack lists. */
@@ -1178,6 +1193,11 @@ export class Editor {
 		if (this.#pointWanted) this.pointAt({ ...this.#pointWanted });
 	}
 
+	/** Asks again what a click of the point tool would put where the pointer rests, likewise. */
+	private aimAgain(): void {
+		if (this.#ghostWanted) this.aimPoint(this.#ghostWanted.page, this.#ghostWanted.free);
+	}
+
 	/** An outline of the ground as it is drawn on the page. */
 	private shown(found: FoundHere, chosen: boolean): ShownOutline {
 		const { rings, lines, thing } = found;
@@ -1435,8 +1455,7 @@ export class Editor {
 		this.trail.hold(trail, this.revision);
 		// The name stands where it was typed from the start: the engine will say the same point,
 		// having worked it out the same way.
-		const typedAt: Placement = { id: entityId, ...at, thing: { type: kind, classId } };
-		this.places = new Map(this.places).set(entityId, typedAt);
+		this.placeAhead({ id: entityId, ...at, thing: { type: kind, classId } });
 		this.selectedId = entityId;
 	}
 
@@ -1462,17 +1481,25 @@ export class Editor {
 	 */
 	private settle(ghost: PointGhost & { entityId: string }, thing: Placement['thing']): void {
 		const { entityId, stand, on } = ghost;
-		const placed: Placement = {
+		this.placeAhead({
 			id: entityId,
 			...stand,
 			...(thing ? { thing } : {}),
 			...(on ? { on } : {}),
-		};
-		this.places = new Map(this.places).set(entityId, placed);
+		});
 		this.#settling = [
 			...this.#settling.filter(({ ghost: other }) => other.moving !== entityId),
 			{ ghost: { ...ghost, moving: entityId }, revision: this.revision },
 		];
+	}
+
+	/**
+	 * Stands a name where the map will stand it, ahead of the map: the change that put it there
+	 * has just been made, and every scene of the world before that leaves it standing.
+	 */
+	private placeAhead(placed: Placement): void {
+		this.places = new Map(this.places).set(placed.id, placed);
+		this.#placedAhead.push({ placed, revision: this.revision });
 	}
 
 	/** A point of the ground as the document keeps one: in whole coordinate units. */
@@ -1671,12 +1698,12 @@ export class Editor {
 				reachM: markReachM(mark),
 			};
 		}
-		let on = nearestOnRoutes(this.#drawnRoutes, page, reachM);
+		let on = nearestOnRoutes(this.#joinableRoutes, page, reachM);
 		// A route may be left and joined again farther on, but not where the brush still lies
 		// on the point it left by: there another route is meant, if any.
 		if (on && other && 'route' in other.end && other.end.route === on.id) {
 			const apartM = Math.hypot(on.page.x - other.page.x, on.page.y - other.page.y);
-			if (apartM <= reachM * 2) on = nearestOnRoutes(this.#drawnRoutes, page, reachM, on.id);
+			if (apartM <= reachM * 2) on = nearestOnRoutes(this.#joinableRoutes, page, reachM, on.id);
 		}
 		return on && { end: { route: on.id }, at: on.ground, page: on.page, reachM: 0 };
 	}
@@ -2147,12 +2174,16 @@ export class Editor {
 		this.scene = scene;
 		this.sceneStyle = style;
 		this.#ground = groundSource(scene.items, scene.sea);
-		this.places = new Map(places.map((place) => [place.id, place]));
+		this.#placedAhead = this.#placedAhead.filter((ahead) => ahead.revision > revision);
+		const stood = new Map(places.map((place) => [place.id, place]));
+		for (const { placed } of this.#placedAhead) stood.set(placed.id, placed);
+		this.places = stood;
 		this.#routeLengths = new Map(routes.map(({ id, lengthM }) => [id, lengthM]));
 		this.sceneRevision = revision;
 		this.trail.shown(revision);
 		this.#settling = this.#settling.filter((settling) => settling.revision > revision);
 		this.pointAgain();
+		this.aimAgain();
 	}
 
 	private refresh(prepared?: PreparedMap): void {
@@ -2177,8 +2208,9 @@ export class Editor {
 		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);
 		if (this.selectedId !== undefined && !named(this.selectedId)) this.select(undefined);
 		if (!named(this.placingId)) this.placingId = undefined;
-		if (!named(this.movingId)) this.cancelMoving();
+		if (this.movingId !== undefined && !named(this.movingId)) this.cancelMoving();
 		this.#settling = this.#settling.filter(({ ghost }) => named(ghost.moving));
+		this.#placedAhead = this.#placedAhead.filter(({ placed }) => named(placed.id));
 		const naming = this.naming;
 		if (naming && 'entityId' in naming && !named(naming.entityId)) this.naming = undefined;
 		this.style = resolveStyle(style);

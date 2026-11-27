@@ -125,4 +125,25 @@ describe('FoldCache', () => {
 			expect(cache.checkpointFor(ops.slice(0, length), FRAME)).toBeUndefined();
 		}
 	});
+
+	it('holds one fold beside the latest when asked to: a look ahead and back replays nothing', () => {
+		const ops = islands(46);
+		const cache = new FoldCache();
+		const painted = ops.slice(0, 40);
+		const land = cache.fold(painted, FRAME);
+		// Strokes that may never be painted are folded on top, one more each time.
+		cache.hold(painted.length);
+		cache.fold(ops.slice(0, 41), FRAME);
+		cache.hold(painted.length);
+		cache.fold(ops.slice(0, 42), FRAME);
+		const before = cache.replayed;
+		expect(cache.fold(painted, FRAME)).toBe(land);
+		expect(cache.fold(ops.slice(0, 42), FRAME).land).toEqual(foldSurface(ops.slice(0, 42), FRAME));
+		expect(cache.replayed - before).toBe(2);
+		// One fold is held, not each that ever was: holding another lets the first go.
+		cache.hold(42);
+		cache.fold(ops.slice(0, 45), FRAME);
+		expect(cache.checkpointFor(ops.slice(0, 42), FRAME)).toBeDefined();
+		expect(cache.checkpointFor(painted, FRAME)).toBeUndefined();
+	});
 });

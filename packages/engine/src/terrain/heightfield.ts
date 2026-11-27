@@ -26,6 +26,7 @@ import {
 	rowsOf,
 	sampleGrid,
 	signedDistance,
+	WORD_DIGEST,
 } from '../grid';
 import { clamp01, smoothstep } from '../math';
 import { scatter, variations } from '../scatter';
@@ -342,6 +343,8 @@ export class HeightCache {
 	painted = new PaintedMemo();
 	/** The whole result as last built: returned as is while nothing it reads has changed. */
 	last?: { inputs: string; heights: Heights };
+	/** The coastline's segments by place, kept while the coastline stands. */
+	coast?: { land: Paths64; quantumM: number; bucketM: number; index: SegmentIndex };
 	computed = 0;
 }
 
@@ -1038,11 +1041,6 @@ function computeTile(
 }
 
 const CELLS_PER_WORD = 4;
-const HASH_SEED_A = 0x811c9dc5;
-const HASH_SEED_B = 0x9747b28c;
-const HASH_PRIME_A = 0x01000193;
-const HASH_PRIME_B = 0x9e3779b1;
-const HASH_SHIFT = 15;
 
 /** The side of a block in cells: a whole number of coarse cells, however coarse those are. */
 function blockCellsOf(generator: TerrainGenerator): number {
@@ -1066,6 +1064,7 @@ function maskBlocks(
 	coarse: { grid: Grid; mask: Uint8Array },
 	blockCells: number,
 ): Blocks {
+	const { seedA, seedB, primeA, primeB, shift } = WORD_DIGEST;
 	const blocks = emptyBlocks(grid, blockCells);
 	const words = maskWords(mask);
 	const rowWords = grid.width / CELLS_PER_WORD;
@@ -1081,15 +1080,15 @@ function maskBlocks(
 			for (let li = 0; li < coarsePerBlock; li++) held ||= coarse.mask[row + li] === 1;
 		}
 		if (!held) continue;
-		let a = HASH_SEED_A;
-		let b = HASH_SEED_B;
+		let a: number = seedA;
+		let b: number = seedB;
 		for (let lj = 0; lj < blockCells; lj++) {
 			const from = (bj * blockCells + lj) * rowWords + bi * blockWords;
 			for (let w = 0; w < blockWords; w++) {
 				const word = words[from + w] ?? 0;
-				a = Math.imul(a ^ word, HASH_PRIME_A);
-				b = Math.imul(b + word, HASH_PRIME_B);
-				b ^= b >>> HASH_SHIFT;
+				a = Math.imul(a ^ word, primeA);
+				b = Math.imul(b + word, primeB);
+				b ^= b >>> shift;
 			}
 		}
 		blocks.a[block] = a;
@@ -1111,6 +1110,7 @@ function roomBlocks(
 	blockCells: number,
 	beyondCells: number,
 ): Blocks {
+	const { seedA, seedB, primeA, primeB, shift } = WORD_DIGEST;
 	const blocks = emptyBlocks(grid, blockCells);
 	const coarsePerBlock = (blockCells * grid.cell) / coarse.cell;
 	const wide = grid.width / blockCells;
@@ -1119,8 +1119,8 @@ function roomBlocks(
 	for (let block = 0; block < blocks.any.length; block++) {
 		const bi = block % wide;
 		const bj = (block - bi) / wide;
-		let a = HASH_SEED_A;
-		let b = HASH_SEED_B;
+		let a: number = seedA;
+		let b: number = seedB;
 		let held = false;
 		for (let lj = 0; lj < coarsePerBlock; lj++) {
 			const row = (bj * coarsePerBlock + lj) * coarse.width + bi * coarsePerBlock;
@@ -1129,9 +1129,9 @@ function roomBlocks(
 				const reaches = read ? Math.round(widest[row + li] ?? 0) : 0;
 				const deep = read ? Math.round(depth[row + li] ?? 0) : 0;
 				held ||= read;
-				a = Math.imul(a ^ reaches, HASH_PRIME_A);
-				b = Math.imul(b + deep, HASH_PRIME_B);
-				b ^= b >>> HASH_SHIFT;
+				a = Math.imul(a ^ reaches, primeA);
+				b = Math.imul(b + deep, primeB);
+				b ^= b >>> shift;
 			}
 		}
 		if (!held) continue;
@@ -1313,6 +1313,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		cache.open.clear();
 		cache.painted.clear();
 		cache.last = undefined;
+		cache.coast = undefined;
 		cache.sea.last = undefined;
 		return { cellM, offshoreCells, tiles };
 	}
@@ -1370,11 +1371,18 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	const blocksWide = grid.width / blockCells;
 	const maskRing = Math.ceil(padCells / blockCells);
 	const roomRing = Math.ceil(roomReachCells(generator) / blockCells);
-	let segments: SegmentIndex | undefined;
+	const bucketM = SHORE_BUCKET_CELLS * cellM;
 	const coastline = () => {
-		segments ??= new SegmentIndex(land, frame.quantumM, SHORE_BUCKET_CELLS * cellM);
-		return segments;
+		const { coast } = cache;
+		if (coast?.land === land && coast.quantumM === frame.quantumM && coast.bucketM === bucketM) {
+			return coast.index;
+		}
+		const index = new SegmentIndex(land, frame.quantumM, bucketM);
+		cache.coast = { land, quantumM: frame.quantumM, bucketM, index };
+		return index;
 	};
+	// A tile measures its shore from the coastline itself, as far from its cells as this.
+	const shoreReadM = (EXACT_SHORE_CELLS + SHORE_BLEND_CELLS + 1) * cellM;
 	const open = new Map<string, string>();
 	for (let tj = first.tj - reachTiles; tj <= last.tj + reachTiles; tj++) {
 		for (let ti = first.ti - reachTiles; ti <= last.ti + reachTiles; ti++) {
@@ -1387,6 +1395,15 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 			const id = tileKey(ti, tj);
 			const fingerprint = new Fingerprint().addString(keyDigest).add(ti).add(tj);
 			addBlocks(fingerprint, masks.land.blocks, blocksWide, read);
+			// The mask says which cells are land, not where between two of them the shore runs:
+			// near the shore a tile is also the stretch of coastline it measures itself from.
+			coastline().addWithin(
+				fingerprint,
+				ti * tileM - shoreReadM,
+				tj * tileM - shoreReadM,
+				(ti + 1) * tileM + shoreReadM,
+				(tj + 1) * tileM + shoreReadM,
+			);
 			zones.forEach((zone, index) => {
 				if (!zone || !heldIn(zone.blocks, blocksWide, read)) return;
 				fingerprint.add(index + 1);

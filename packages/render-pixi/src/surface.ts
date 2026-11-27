@@ -16,6 +16,7 @@ import {
 	MOUTH,
 	NOISE,
 	noiseLattice,
+	REALMS,
 	RIVERS,
 	type SeaField,
 	SURFACE_MARGIN,
@@ -90,8 +91,8 @@ const STRETCH_TEXELS = 2;
 const NO_RIVER_CELLS = 1e6;
 /** Values per color. */
 const RGB = 3;
-/** The shader holds this many realm colors: a look that lists more is drawn with its first. */
-const REALM_COLORS = 8;
+/** The shader holds this many realm colors: a realm of a color past them has no band, here or in export. */
+const REALM_COLORS = REALMS.mostColors;
 /**
  * The uniform each realm color is held in, by its place among the look's. Each has a uniform
  * of its own: an array of them is sent again with every draw, where a single value is sent

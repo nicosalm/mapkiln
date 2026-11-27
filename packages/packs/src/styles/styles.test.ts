@@ -1,4 +1,4 @@
-import type { ColorRole, ColorScheme } from '@map/scene';
+import { type ColorRole, type ColorScheme, REALMS } from '@map/scene';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
 import { COLOR_STYLE, DEFAULT_STYLE, STYLE_PACKS } from '../registry';
@@ -341,6 +341,8 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			expect(line.opacity).toBeGreaterThan(0);
 			expect(line.opacity).toBeLessThanOrEqual(1);
 			expect(colors.length).toBeGreaterThan(1);
+			// A color past as many as every backend holds would be drawn by none.
+			expect(colors.length).toBeLessThanOrEqual(REALMS.mostColors);
 			expect(new Set(colors).size).toBe(colors.length);
 		});
 

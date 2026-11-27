@@ -565,6 +565,33 @@ describe('deriveMap with polities', () => {
 		expect(polityStanding(held, atSea, caches)).toBeUndefined();
 	});
 
+	it('folds no stroke again once a polity that was about to be founded is given up', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const caches = createCaches();
+		deriveMap(held, caches);
+		const { fold } = caches.territories.areas;
+		const north = hold('e_north', ...box(-FAR_M, -FAR_M, FAR_M, -250_000));
+		const farther = hold('e_north', ...box(-FAR_M, 250_000, FAR_M, FAR_M));
+		// Asked of one stroke, then of two: each is folded once, on what was painted.
+		expect(polityStanding(held, [north], caches)).toBeDefined();
+		expect(polityStanding(held, [north, farther], caches)).toBeDefined();
+		const folded = fold.replayed;
+		// Given up: the world is as it was, and what was painted is still folded.
+		deriveMap(held, caches);
+		expect(fold.replayed).toBe(folded);
+		// Founded after all: its strokes are folded already.
+		deriveMap(
+			{
+				...held,
+				layers: { ...held.layers, political: [...halves, north, farther] },
+				polities: [EAST, { id: 'e_north', classId: 'realm', color: 3 }, WEST],
+			},
+			caches,
+		);
+		expect(fold.replayed).toBe(folded + 2);
+	});
+
 	it('works the territories out as a stage of its own, and not again while nothing they read changes', () => {
 		const caches = createCaches();
 		let now = 0;

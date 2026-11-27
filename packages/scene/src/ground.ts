@@ -130,6 +130,11 @@ export interface TileRealms {
 export const REALMS = {
 	/** Past a band's reach a tile says no more than "this far at least": this many cells on. */
 	farCells: 2,
+	/**
+	 * A look's realm colors are drawn up to this many: the screen holds each as a value of its
+	 * own, and what one backend cannot draw none draws. A realm of a color past it has no band.
+	 */
+	mostColors: 8,
 } as const;
 
 /** Whose land a point is, and how far inside it. */

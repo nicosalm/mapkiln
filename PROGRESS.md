@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M3 (civilization and politics) is built: named areas, realms, settlements, and roads with their bridges (see "Areas", "Realms", "Settlements" and "Roads" below). M2 (terrain) is built; its usability checkpoint, with M0's, is what is left of it
-**Last updated:** 2026-11-26 (rounder roads and Measure on the ground; before them roads and bridges, settlements, a faster first open, realms and areas: see below)
+**Milestone:** M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out" below). M4 (labels and overrides) is next. M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
+**Last updated:** 2026-11-27 (M3's review and close-out; before them rounder roads, roads and bridges, settlements, a faster first open, realms and areas: see below)
 
 ## Milestones
 
@@ -16,7 +16,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 | M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                   |
 | M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                      |
 | M2: Terrain                         | Done (checkpoint pending) | See "M2 so far" through "M2 close-out" below. Left: the usability checkpoint, with M0's |
-| M3: Civilization & politics         | Done (2026-11-26)         | See "Areas" through "Roads" below                                                       |
+| M3: Civilization & politics         | Done (closed 2026-11-27)  | See "Areas" through "M3 close-out" below                                                |
 | M4: Labels & overrides              | Not started               |                                                                                         |
 | M5: Accounts, cloud & collaboration | Not started               |                                                                                         |
 | M6: Maps, export & polish → R1      | Not started               |                                                                                         |
@@ -618,10 +618,62 @@ A way takes about 0.8 ms to find where it took 0.7: the wider rounding tries mor
 
 **Not done, on purpose** (DEFERRED): a road eased round a sharp bend drawn with a narrow brush, where any curve would leave the band.
 
+## M3 review (2026-11-27)
+
+M3's code was reviewed for correctness bugs, as M2's was: read by hand and by a code review, and probed by a random walk of edits on the archipelago (land, water, relief, cover and political strokes, settlements moved, roads added and removed, undos and settings, 40 to a seed), each step derived once with the caches kept and once fresh, and every array of every tile, every line and mark, every place and every route compared. 19 findings, all fixed: every bug from a failing test, the one cost by measuring it, and a flaky test by pinning its case. The worst two were the walk's, in M2's terrain, where every test of a stage kept against fresh had passed.
+
+**Kept is fresh again**
+
+- **Carved ground.** A carved tile was told apart by the water drawn near it, but the ground is cut along every second point of a course, counted from where its water begins. A river whose source moved by one point was cut along other points all the way down, while it was drawn as before: three seeds of six kept tiles up to 5 m off. A tile is now also told apart by the stretches it is cut along.
+- **Shore tiles.** A height tile was told apart by the land's mask, which says which cells are land and not where between two of them the shore runs: a coast moved by less than a cell left a tile's shore as it was (one seed of six). DEFERRED had listed the case with none known. A tile is now also told apart by the stretch of coastline it measures its shore from, two words to each bucket of it.
+- Together the two cost a land stroke on a typical world 3 to 5 ms, and nothing else measurably. The coastline's words first took 12.6 ms a land stroke on the heavy world, worked out through the general fingerprint; read as plain words, 2.9. **Found on the way**, in that: under the test runner a constant imported from another module and read inside a loop is read through a getter on every pass, so the timings showed a hot loop 6 times slower than it is. Such constants are read into locals before the loop (`WORD_DIGEST`).
+- Six seeds of 40 random edits now agree, kept and fresh, to the bit.
+
+**Borders** (PLAN D78)
+
+- **The two sides of a border could take two rivers.** Each territory carried a point onto the watercourse its own outline ran along longest, and the two outlines of one border run along different lengths of water. With two rivers 30 km apart and a border painted between them, the whole strip between them, 24,000 km², was held by no one; where three realms met at a stream's mouth a hole opened, and 515 km² went to the wrong realm. A point now goes onto the watercourse its border runs nearest along, over a stretch about the point that both sides share. Three renders were shown: the borders as they were, this, and ground held twice given to whoever painted it (which left the strip between two rivers to no one, and drew a dark wedge where three meet). The owner picked this one; the fixture's borders moved 56 km² in all, and its scene is the very one rendered, by its fingerprint.
+- **Found on the way:** the two sides of a border divided its edges each from its own end, so the same point came out a few bits apart on each, and a place on the water halfway between two of a river's points could round to either: a triangle 2 km by 79 km held twice, in one random border of 3,000. Every edge is divided from the same one of its ends now, and the stretches are averaged in whole coordinate units, so both sides carry the very same points. Of 3,000 random borders between two rivers none holds ground twice or leaves it to no one along the border; near its ends, where the two outlines part, 5 held up to 64 km² twice (DEFERRED, with the corner sliver).
+
+**Roads**
+
+- **Long roads.** A road was read, and found again, by the box round its whole stroke: one drawn corner to corner across a continent was found again (35 to 58 ms) by a stroke anywhere in that box. It is read in boxes along its stroke now: a far-off forest or mountain stroke leaves it as it was, and a change to the ground or the water it crosses still finds it again, as it must. Finding a long road still costs by the box round it (DEFERRED).
+- A road let go on a road just removed threw, and its band stayed on screen: only roads still in the world are joined now. A road begun by keyboard stayed half drawn, band and all, when Pan or Measure was taken up. A road stored beyond the world's east or south edge, which only a document from elsewhere can hold, made every derive throw.
+
+**Settlements and names**
+
+- The Settlement tool's faint mark went at every change to the document (a name given, an undo) until the pointer moved, and its cursor said a click would do nothing until the engine first answered, though a click put a settlement. Both say what a click does, at once.
+- A name just given could jump back to where an older map stood it, when that map landed after the naming. A name put ahead of the map stands until the map of its own change arrives.
+- Where a realm's name stands was kept by its outline alone, though how near the roomiest point it stands is counted on paper; and a name standing where the strokes say, on land too thin to hold it, was kept as if found. It is kept by scale now, and only where it was found.
+
+**Realms, folds and export**
+
+- A founding given up refolded the political layer, up to 31 strokes: the painted fold is held beside the look ahead (`PrefixFold.hold`).
+- The shader held eight realm colors where the export's raster drew any number: both draw up to eight (`REALMS.mostColors`). A new realm in a style that lists no realm colors took the color 0, which no style draws: it takes the first.
+- Reading the realms from the document went through every stroke once for each realm, on every update: once in all now (about 5.3 to 4.3 ms for 50 realms and 2,000 strokes).
+- An island in a pocket that a stroke fills was left a ring of its own inside the land round it, in the fold only (the coast was right). It is one ground with that land now; stored folds are of version 3.
+- SVG export wrote ids into attributes unescaped (latent until export ships): they are written as text.
+- The areas property failed about one run in 35 (M2's): a vertex one coordinate unit off, where the two cuts it compares round a crossing apart. It holds them to that rounding now, with the counterexample pinned, and passes 4,000 random cases.
+
+**Logged in DEFERRED, not fixed:** a border's line kept beside a lake or a river's head that comes within 2 coordinate units of it without touching any outline (no case known; working every line out again would cost each land and mountain stroke 1.4 ms on a typical world and about 8 ms on the heavy one), and routes joined round a ring, which only a document from elsewhere can hold. **Checked, no fault:** a way's first and last stretches cannot be impassable, since each runs from an end of its stroke to a lattice point within reach of it.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, two runs of each, alternated with the commit before): a land stroke on a typical world takes 3 to 5 ms more, for the two keys above. Every other edit, and every edit on the heavy world, takes what it did, the new border rule included: a realm's stroke 35 ms on the archipelago and 95 to 100 ms on the heavy world, before and after.
+
+**Tests:** 24 new, and the areas property rewritten: the two keys, each against a fresh derive; the border's two sides on two rivers, at a stream's mouth, midway between two rivers and over random rivers and borders; long roads kept while the ground changes far from their way, and a stroke beyond the world; roads joined only while they are in the world and given up with the tool; the Settlement tool's mark and cursor; names put ahead of the map; a realm's name ground by scale; a held fold; a filled pocket; ids as text; the realm colors' limit and the first color; and the areas property pinned.
+
+## M3 close-out (2026-11-27)
+
+**Exit criteria, held by tests:** a road from A to B threads a pass and bridges the river unaided ("threads the pass" and "bridges every watercourse a road crosses" in `route-items.test.ts`; "takes the pass, though it lies well off the straight line" in `routes.test.ts`). Moving a river moves the border along it, with no slivers ("runs along the river, and along it still once the land has moved it: no sliver is left" in `derive.test.ts`; "follow the watercourse when the land moves it, and leave no sliver between them" in `territories.test.ts`; the two sides of a border carried alike, on one river and between two, in `snap.test.ts`). Two slivers are left, both in DEFERRED, and the owner counts them as meeting the exit: where two borders part within reach of a river, at most 12 km² over 3,000 random paintings, about a tenth of a square millimeter on paper; and near the end of a border between two rivers, where three territories meet, 5 of 3,000 random borders held up to 64 km² twice.
+
+**Against PLAN §2:** a one-feature edit meets its 16 ms on both worlds: an area's stroke, a settlement put and a road drawn take 1 to 6 ms. A regional edit meets its 100 ms on a typical world for a forest stroke (28 ms) and a realm's stroke (36 ms), sits on it for a mountain stroke (about 120 ms) and misses it for a land stroke (about 175 ms); on the heavy world every stroke but those of an area, a settlement and a road misses it, as before. A first open of the heavy world takes about 6 s against 3. The frame at low magnification is 9 to 11 ms against 4 on the heavy world with its realms, settlements and roads, unchanged since roads, with 60 fps held on this machine. Each has its next step in DEFERRED.
+
+**Tests:** 1,260 unit, property and component tests, 59 GPU tests, scene goldens identical in Chromium, Firefox and WebKit (changed once in the review, deliberately, for the borders), 22 end-to-end tests.
+
+**Left of M3:** nothing of its plan. Its tools join the usability checkpoint with M0's and M2's, with two design questions parked for it (a border painted just beside a river, and a road band too narrow to reach a pass).
+
 ## Next up
 
-1. **The usability checkpoint** for M0 and M2, whenever testers are at hand.
-2. **M4:** labels and overrides (PLAN §8).
+1. **M4:** labels and overrides (PLAN §8).
+2. **The usability checkpoint** for M0 and M2, with M3's tools, whenever testers are at hand.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 
 ## Known notes

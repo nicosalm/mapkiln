@@ -1,6 +1,6 @@
 // How the surface is toned, land and water: the reference every backend follows. The screen
 // backend runs the same arithmetic in a shader; export and tests run it here.
-import { type HeightSource, seenGroundY } from './ground';
+import { type HeightSource, REALMS, seenGroundY } from './ground';
 import type { Bounds, ColorRole, TerrainLook } from './index';
 import { layeredNoise, layerSlope, NOISE } from './noise';
 
@@ -598,7 +598,8 @@ function realmTones(
 	const held = source.realmAt(x, y);
 	if (!held) return UNHELD;
 	const insideM = Math.max(0, held.inside) * source.cellM;
-	const colored = held.color > 0 && held.color <= look.realm.colors.length;
+	const colors = Math.min(look.realm.colors.length, REALMS.mostColors);
+	const colored = held.color > 0 && held.color <= colors;
 	return {
 		realm: colored ? held.color : 0,
 		band: colored

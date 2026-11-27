@@ -82,6 +82,12 @@ export const ROUTE_ITEMS = {
 
 /** A height is read from the cells round a point: a route reads this many cells past its reach. */
 const READ_PAD_CELLS = 2;
+/**
+ * A route's stroke is read in boxes no longer than this many times its reach. One box round a
+ * long road drawn corner to corner would hold most of a map: every change in it would have
+ * the way found again.
+ */
+const READ_BOX_OF_REACH = 2;
 
 const HALF = 0.5;
 /** The two sides of a way a rail stands on, and the two ends of a rail. */
@@ -113,7 +119,12 @@ interface Kept {
 	stroke: Float64Array;
 	/** Where each of its ends joins another route, for an end that does. */
 	joins: [Join | undefined, Join | undefined];
-	/** The part of the world it read: the ground within its reach and south of it, and the water there. */
+	/**
+	 * The parts of the world it read, box after box along its stroke: the ground within its
+	 * reach and south of it, and the water there.
+	 */
+	reads: readonly Bounds[];
+	/** The box round them all: what lies outside it lies in none of them. */
 	read: Bounds;
 	lines: LineItem[];
 	marks: MarkItem[];
@@ -180,6 +191,79 @@ function lookOf(
 
 function overlap(a: Bounds, b: Bounds): boolean {
 	return a.maxX >= b.minX && a.minX <= b.maxX && a.maxY >= b.minY && a.minY <= b.maxY;
+}
+
+/** Whether a part of the world meets any of the boxes a route read. */
+function wasRead(part: Bounds, { read, reads }: Pick<Kept, 'read' | 'reads'>): boolean {
+	return overlap(part, read) && reads.some((box) => overlap(part, box));
+}
+
+/**
+ * The boxes a stroke is read in, in order along it: each round a run of it that spans no more
+ * than `spanM` either way, widened by `reachM` and, to the south, by `southM` more: ground
+ * south of a way can stand between it and the viewer. Every stretch of the stroke lies in one
+ * of them, so whatever lies within `reachM` of the stroke lies in one too.
+ */
+function readBoxes(stroke: Float64Array, reachM: number, spanM: number, southM: number): Bounds[] {
+	const boxes: Bounds[] = [];
+	let run: Bounds | undefined;
+	const close = () => {
+		if (!run) return;
+		boxes.push({
+			minX: run.minX - reachM,
+			minY: run.minY - reachM,
+			maxX: run.maxX + reachM,
+			maxY: run.maxY + reachM + southM,
+		});
+	};
+	for (let k = 0; k + 3 < stroke.length; k += 2) {
+		const ax = stroke[k] ?? 0;
+		const ay = stroke[k + 1] ?? 0;
+		const bx = stroke[k + 2] ?? 0;
+		const by = stroke[k + 3] ?? 0;
+		// A long stretch is taken in pieces: a straight road is two points however far it runs.
+		const pieces = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) / spanM));
+		for (let piece = 0; piece < pieces; piece++) {
+			const fromX = ax + ((bx - ax) * piece) / pieces;
+			const fromY = ay + ((by - ay) * piece) / pieces;
+			const toX = piece + 1 === pieces ? bx : ax + ((bx - ax) * (piece + 1)) / pieces;
+			const toY = piece + 1 === pieces ? by : ay + ((by - ay) * (piece + 1)) / pieces;
+			const minX = Math.min(run?.minX ?? fromX, fromX, toX);
+			const minY = Math.min(run?.minY ?? fromY, fromY, toY);
+			const maxX = Math.max(run?.maxX ?? fromX, fromX, toX);
+			const maxY = Math.max(run?.maxY ?? fromY, fromY, toY);
+			if (run && (maxX - minX > spanM || maxY - minY > spanM)) {
+				close();
+				run = {
+					minX: Math.min(fromX, toX),
+					minY: Math.min(fromY, toY),
+					maxX: Math.max(fromX, toX),
+					maxY: Math.max(fromY, toY),
+				};
+			} else {
+				run = { minX, minY, maxX, maxY };
+			}
+		}
+	}
+	close();
+	return boxes;
+}
+
+/** The box round some boxes. */
+function around(boxes: readonly Bounds[]): Bounds {
+	const all = {
+		minX: Number.POSITIVE_INFINITY,
+		minY: Number.POSITIVE_INFINITY,
+		maxX: Number.NEGATIVE_INFINITY,
+		maxY: Number.NEGATIVE_INFINITY,
+	};
+	for (const { minX, minY, maxX, maxY } of boxes) {
+		all.minX = Math.min(all.minX, minX);
+		all.minY = Math.min(all.minY, minY);
+		all.maxX = Math.max(all.maxX, maxX);
+		all.maxY = Math.max(all.maxY, maxY);
+	}
+	return all;
 }
 
 /**
@@ -650,7 +734,7 @@ export function routedItems(
 			last.corridorM === feature.corridorM &&
 			last.stroke.length === stroke.length &&
 			last.stroke.every((value, k) => value === stroke[k]) &&
-			!changed.some((part) => overlap(part, last.read))
+			!changed.some((part) => wasRead(part, last))
 				? last
 				: undefined;
 		// A route kept as it was is still told by what its ends lie on now.
@@ -661,26 +745,16 @@ export function routedItems(
 				wayView.stepM * 2 +
 				reachOfRead +
 				wanderReachM(wayView);
-			let minX = Number.POSITIVE_INFINITY;
-			let minY = Number.POSITIVE_INFINITY;
-			let maxX = Number.NEGATIVE_INFINITY;
-			let maxY = Number.NEGATIVE_INFINITY;
-			for (let k = 0; k + 1 < stroke.length; k += 2) {
-				minX = Math.min(minX, stroke[k] ?? 0);
-				maxX = Math.max(maxX, stroke[k] ?? 0);
-				minY = Math.min(minY, stroke[k + 1] ?? 0);
-				maxY = Math.max(maxY, stroke[k + 1] ?? 0);
-			}
-			const read = {
-				minX: minX - reachM,
-				minY: minY - reachM,
-				maxX: maxX + reachM,
-				// Ground south of the way can stand between it and the viewer.
-				maxY: maxY + reachM + view.maxHeightM * view.liftPerM,
-			};
+			const reads = readBoxes(
+				stroke,
+				reachM,
+				reachM * READ_BOX_OF_REACH,
+				view.maxHeightM * view.liftPerM,
+			);
+			const read = around(reads);
 			const near = courses.filter((course) => {
 				const bounds = wetOf(course)?.bounds;
-				return bounds !== undefined && overlap(bounds, read);
+				return bounds !== undefined && wasRead(bounds, { read, reads });
 			});
 			const profile: RoutingProfile | undefined =
 				generator.profiles[view.classes.find(({ id }) => id === feature.classId)?.profile ?? ''];
@@ -693,6 +767,7 @@ export function routedItems(
 				corridorM: feature.corridorM,
 				stroke,
 				joins,
+				reads,
 				read,
 				way,
 				lengthM: way ? lengthOf(way) : 0,

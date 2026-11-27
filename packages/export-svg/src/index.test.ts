@@ -229,6 +229,24 @@ describe('sceneToSvg lines', () => {
 		expect(lastX).toBe(EAST.x);
 	});
 
+	it('writes an id the document made up as text and nothing else, whatever is in it', () => {
+		// A document from elsewhere may call a route or a name anything at all.
+		const odd = '"><script>alert(1)</script><g data-id="';
+		const named = "&<'>";
+		const svg = svgFor([island], [town(named, WEST), town('e_east', EAST)], light, [
+			{ ...road, id: odd, from: { point: named } },
+		]);
+		expect(svg).not.toContain('<script');
+		expect(svg).toContain(
+			'<g data-id="route/&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g data-id=&quot;">',
+		);
+		expect(svg).toContain('<g data-id="point/&amp;&lt;\'&gt;" transform=');
+		// Every mark of markup is one the export wrote: as many elements closed as opened.
+		const opened = svg.match(/<[a-z]/g)?.length ?? 0;
+		const closed = (svg.match(/<\/[a-z]/g)?.length ?? 0) + (svg.match(/\/>/g)?.length ?? 0);
+		expect(opened).toBe(closed);
+	});
+
 	it('draws nothing of lines where no road was drawn, and follows the palette where one was', () => {
 		expect(svgFor([island], towns)).not.toContain('data-id="lines"');
 		const svg = svgFor([island], towns, dark, [road]);

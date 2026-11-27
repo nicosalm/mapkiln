@@ -267,6 +267,26 @@ describe('a heightfield kept from one derive to the next', () => {
 		return same(kept.sea?.depths, fresh.sea?.depths) ? tiles : [...tiles, 'sea'];
 	}
 
+	it('gives what a fresh derive gives when a shore moves by less than a cell', () => {
+		// A square islet whose eastern shore stands between two columns of cells. Moved a third of
+		// a cell it passes the middle of none, so the land covers the very cells it covered: only
+		// the shore itself says it has moved.
+		const HALF_M = 200_000;
+		const islet = (eastM: number): Paths64 => [
+			ringToPath(
+				Float64Array.from([-HALF_M, -HALF_M, eastM, -HALF_M, eastM, HALF_M, -HALF_M, HALF_M]),
+				FRAME.quantumM,
+				0,
+			),
+		];
+		const none = { mountains: [], hills: [], lowland: [] };
+		const [nearer, farther] = [0.1, 0.4].map((share) => islet(HALF_M + share * CELL_M));
+		const cache = new HeightCache();
+		heightfield(inputOf({ land: nearer ?? [], ...none }), cache);
+		const moved = inputOf({ land: farther ?? [], ...none });
+		expect(differing(heightfield(moved, cache), heightfield(moved, new HeightCache()))).toEqual([]);
+	});
+
 	it('gives what a fresh derive gives, whatever was painted before', () => {
 		fc.assert(
 			fc.property(fc.array(stroke, { minLength: 2, maxLength: 4 }), (strokes) => {

@@ -60,3 +60,37 @@ export const immediateEngine: Engine = {
 		inputs.delete(id);
 	},
 };
+
+/**
+ * An engine whose derives can be held back: while it holds, each waits its turn, so a test can
+ * let an older map land after the world has gone on.
+ */
+export function heldEngine(): {
+	engine: Engine;
+	/** From now on every derive waits to be let through. */
+	hold(): void;
+	/** Lets the derive that has waited longest through. */
+	next(): void;
+	/** Lets every derive through, now and from now on. */
+	free(): void;
+} {
+	const waiting: (() => void)[] = [];
+	let holding = false;
+	return {
+		engine: {
+			...immediateEngine,
+			derive: async (id, input) => {
+				if (holding) await new Promise<void>((resolve) => waiting.push(resolve));
+				return immediateEngine.derive(id, input);
+			},
+		},
+		hold: () => {
+			holding = true;
+		},
+		next: () => waiting.shift()?.(),
+		free: () => {
+			holding = false;
+			for (const through of waiting.splice(0)) through();
+		},
+	};
+}

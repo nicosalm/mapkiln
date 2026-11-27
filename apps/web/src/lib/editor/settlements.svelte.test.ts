@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
-import { immediateEngine, testWorld } from '../testing/test-world';
+import { heldEngine, immediateEngine, testWorld } from '../testing/test-world';
 import { MAX_MAGNIFICATION, MOST_MARK_TAGS, POINT_SNAP_REACH_PX, POINT_TAG_GAP_PX } from './config';
 import { Editor } from './editor.svelte';
 import MapCanvas from './map-canvas.svelte';
@@ -53,8 +53,8 @@ async function derived(editor: Editor): Promise<void> {
 }
 
 /** A land in the stage where settlements are put, with the tool that puts them in hand. */
-async function world({ rain = false } = {}): Promise<Editor> {
-	const editor = new Editor(testWorld(), immediateEngine);
+async function world({ rain = false, engine = immediateEngine } = {}): Promise<Editor> {
+	const editor = new Editor(testWorld(), engine);
 	editor.viewport = { widthPx: 1_200, heightPx: 600 };
 	if (!rain) editor.setSetting('weather.rain', 0);
 	editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
@@ -147,6 +147,33 @@ describe('putting a settlement on the map', () => {
 		editor.aimPoint(undefined);
 		expect(editor.pointGhost).toBeUndefined();
 		expect(editor.ghostMarks).toEqual([]);
+	});
+
+	it('goes on showing what a click would put while the world changes under a resting pointer', async () => {
+		const editor = await world();
+		editor.aimPoint(editor.pageOf(INLAND));
+		await expect.poll(() => editor.pointGhost?.classId).toBe('village');
+		// Any change to the world, here a stroke far off, leaves it where the pointer rests.
+		editor.paint(LAND, [square(OPEN_SEA, CORRIDOR_M)], CORRIDOR_M);
+		expect(editor.pointGhost).toMatchObject({ at: INLAND });
+		await derived(editor);
+		expect(editor.pointGhost).toMatchObject({ at: INLAND });
+		expect(editor.ghostMarks).toHaveLength(1);
+	});
+
+	it('shows again where a click would put it once the map under a resting pointer is another', async () => {
+		const editor = await world({ rain: true });
+		const river = await onTheRiver(editor);
+		const beside = { x: river.x, y: river.y + POINT_SNAP_REACH_PX / editor.pixelsPerMeter / 2 };
+		const resting = editor.pageOf(beside);
+		editor.aimPoint(resting);
+		await expect.poll(() => editor.pointGhost?.on).toBe('course');
+		// No rain, no river: a click there would now put it on the ground under the pointer.
+		editor.setSetting('weather.rain', 0);
+		await derived(editor);
+		await expect.poll(() => editor.pointGhost && editor.pointGhost.on === undefined).toBe(true);
+		const under = editor.groundPoint(resting);
+		expect(apart(editor.pointGhost?.stand ?? OPEN_SEA, under)).toBeLessThan(UNIT_M);
 	});
 
 	it('holds what was put until it has a name: nothing is in the world before', async () => {
@@ -296,6 +323,32 @@ describe('a settlement by a river or a shore', () => {
 		expect(under?.thing.type).toBe('landmass');
 	});
 
+	it('keeps its name on the river while a map of the world before it lands', async () => {
+		const held = heldEngine();
+		const editor = await world({ rain: true, engine: held.engine });
+		const river = await onTheRiver(editor);
+		const beside = { x: river.x, y: river.y + POINT_SNAP_REACH_PX / editor.pixelsPerMeter / 2 };
+		// A change far off is still on its way to the map when the settlement is named.
+		held.hold();
+		editor.paint(LAND, [square(OPEN_SEA, CORRIDOR_M)], CORRIDOR_M);
+		const before = editor.revision;
+		await click(editor, beside);
+		const stand = { ...(waiting(editor)?.stand ?? OPEN_SEA) };
+		expect(apart(stand, beside)).toBeGreaterThan(UNIT_M);
+		editor.commitName('Riverton');
+		const [riverton] = editor.entities;
+		if (!riverton) throw new Error('nothing was named Riverton');
+		expect(apart(editor.standing(riverton), stand)).toBeLessThan(UNIT_M);
+		// The map of the world before Riverton says nothing of it: its name stays where it will stand.
+		held.next();
+		await expect.poll(() => editor.sceneRevision).toBe(before);
+		expect(apart(editor.standing(riverton), stand)).toBeLessThan(UNIT_M);
+		held.free();
+		await derived(editor);
+		expect(apart(editor.standing(riverton), stand)).toBeLessThan(UNIT_M);
+		expect(editor.places.get(riverton.id)?.on).toBe('course');
+	});
+
 	it('goes where its river goes: with the river gone it stands where it was put, and takes it up again', async () => {
 		const editor = await world({ rain: true });
 		const river = await onTheRiver(editor);
@@ -432,8 +485,8 @@ describe('settlements in the editor’s parts', () => {
 	const cue = () => document.querySelector('[data-slot="point-cue"]')?.textContent?.trim();
 
 	/** The canvas with a land on it, the tool in hand and a point of the land in its middle. */
-	async function shown(center: Point = INLAND): Promise<Editor> {
-		const editor = await world();
+	async function shown(center: Point = INLAND, engine = immediateEngine): Promise<Editor> {
+		const editor = await world({ engine });
 		const middle = editor.pageOf(center);
 		editor.view = { centerX: middle.x, centerY: middle.y, magnification: MAGNIFICATION };
 		render(MapCanvas, { editor, spaceHeld: false });
@@ -690,6 +743,28 @@ describe('settlements in the editor’s parts', () => {
 			expect(shownTags()).toBeLessThan(MOST_MARK_TAGS);
 			expect(shownTags()).toBeGreaterThan(1);
 		});
+	});
+
+	it('says by its cursor what a click would do before the engine has said where it would stand', async () => {
+		let answer = () => {};
+		const asked = new Promise<void>((resolve) => {
+			answer = resolve;
+		});
+		const editor = await shown(INLAND, {
+			...immediateEngine,
+			stand: async (id, at, reachM) => {
+				await asked;
+				return immediateEngine.stand(id, at, reachM);
+			},
+		});
+		const cursor = () => getComputedStyle(canvas().element()).cursor;
+		pointer('pointermove', editor.screenOf(INLAND));
+		// A click here puts a settlement, though where it would stand is not known yet.
+		await expect.poll(cursor).toBe('crosshair');
+		expect(editor.pointGhost).toBeUndefined();
+		pointer('pointermove', editor.screenOf(BEYOND_THE_WORLD));
+		await expect.poll(cursor).toBe('not-allowed');
+		answer();
 	});
 
 	it('moves a mark dragged with the pointer, and leaves it where it was on Escape', async () => {

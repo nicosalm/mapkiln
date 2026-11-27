@@ -417,12 +417,19 @@ function readPolitical(
 		...op,
 		value: op.value === null ? null : String((op.value as { entityId: unknown }).entityId),
 	}));
+	/** The strokes painted for each polity, by its id: every stroke is looked at once, however many polities. */
+	const paintedFor = new Map<string, AreaOp[]>();
+	for (const op of political) {
+		if (op.value === null) continue;
+		const own = paintedFor.get(op.value);
+		if (own) own.push(op);
+		else paintedFor.set(op.value, [op]);
+	}
 	const polities: Polity[] = [];
 	const entities: NamedEntity[] = [];
 	for (const [id, { name, classId, color, stand }] of polityNames) {
 		polities.push({ id, classId, color, ...(stand ? { stand } : {}) });
-		const own = political.filter(({ value }) => value === id);
-		entities.push({ id, type: POLITY, name, ...(stand ?? middleOf(own)) });
+		entities.push({ id, type: POLITY, name, ...(stand ?? middleOf(paintedFor.get(id) ?? [])) });
 	}
 	const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 	return { political, polities: polities.sort(byId), entities };

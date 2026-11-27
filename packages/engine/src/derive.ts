@@ -343,6 +343,8 @@ export function polityStanding(
 	if (typeof id !== 'string') return undefined;
 	const view = territoryView(worldConfig(input.style, input.settings), input.frame, input.view);
 	const ops = [...input.layers.political, ...strokes];
+	// The strokes may never be painted: what was painted stays folded beside them.
+	caches.territories.areas.fold.hold(input.layers.political.length);
 	const made = territories(
 		ops,
 		[...(input.polities ?? []).map((polity) => polity.id), id],

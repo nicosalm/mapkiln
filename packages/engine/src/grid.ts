@@ -211,11 +211,20 @@ export function localMax(grid: Grid, values: Float64Array, radius: number): Floa
 }
 
 const CELLS_PER_WORD = 4;
-const DIGEST_SEED_A = 0x811c9dc5;
-const DIGEST_SEED_B = 0x9747b28c;
-const DIGEST_PRIME_A = 0x01000193;
-const DIGEST_PRIME_B = 0x9e3779b1;
-const DIGEST_SHIFT = 15;
+
+/**
+ * Two plain multiply-and-mix streams over 32-bit words, for cache keys read in hot loops:
+ * `a = imul(a ^ word, primeA)`, `b = imul(b + word, primeB)`, `b ^= b >>> shift`. Quicker
+ * than `Fingerprint`, and only a cache key on this machine. Read its values into locals
+ * before a loop: the test runner reads an imported binding through a getter, every time.
+ */
+export const WORD_DIGEST = {
+	seedA: 0x811c9dc5,
+	seedB: 0x9747b28c,
+	primeA: 0x01000193,
+	primeB: 0x9e3779b1,
+	shift: 15,
+} as const;
 
 /**
  * A mask's cells four to a 32-bit word, for reading many at once: its rows must be whole
@@ -264,8 +273,9 @@ export function windowDigest(
 ): { a: number; b: number; any: boolean } {
 	const firstColumn = window.originI - region.originI;
 	const firstRow = window.originJ - region.originJ;
-	let a = DIGEST_SEED_A;
-	let b = DIGEST_SEED_B;
+	const { seedA, seedB, primeA, primeB, shift } = WORD_DIGEST;
+	let a: number = seedA;
+	let b: number = seedB;
 	let any = false;
 	for (const mask of masks) {
 		for (let j = 0; j < window.height; j++) {
@@ -278,9 +288,9 @@ export function windowDigest(
 				if (w === firstWord) word &= WORD_PARTS.from[first % CELLS_PER_WORD] ?? 0;
 				if (w === lastWord) word &= WORD_PARTS.upTo[last % CELLS_PER_WORD] ?? 0;
 				if (word !== 0) any = true;
-				a = Math.imul(a ^ word, DIGEST_PRIME_A);
-				b = Math.imul(b + word, DIGEST_PRIME_B);
-				b ^= b >>> DIGEST_SHIFT;
+				a = Math.imul(a ^ word, primeA);
+				b = Math.imul(b + word, primeB);
+				b ^= b >>> shift;
 			}
 		}
 	}

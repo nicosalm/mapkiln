@@ -10,6 +10,8 @@ import {
 	type Path64,
 	type Paths64,
 	type Point64,
+	PointInPolygonResult,
+	pointInPolygon,
 	type Rect64,
 	reversePath,
 } from 'clipper2-ts';
@@ -98,24 +100,35 @@ function overlaps(a: Rect64, b: Rect64): boolean {
  * an outline drawn in several strokes becomes land. Water painted afterwards carves lakes.
  * Only a pocket the stroke touches can be newly enclosed, so only those are checked.
  */
-function fillEnclosed(
-	land: Paths64,
-	water: Paths64,
-	stroke: Paths64,
-	{ settle }: Clipping,
-): Paths64 {
+function fillEnclosed(land: Paths64, water: Paths64, stroke: Paths64, clipping: Clipping): Paths64 {
 	const strokeBounds = getBoundsPaths(stroke);
+	const filled: { pocket: Path64; bounds: Rect64 }[] = [];
 	const kept = land.filter((path) => {
 		if (!isHole(path)) return true;
 		const bounds = getBounds(path);
 		if (!overlaps(bounds, strokeBounds)) return true;
 		const nearbyWater = water.filter((w) => overlaps(getBounds(w), bounds));
-		return (
+		const painted =
 			nearbyWater.length > 0 &&
-			intersect([reversePath(path)], nearbyWater, FillRule.NonZero).length > 0
-		);
+			intersect([reversePath(path)], nearbyWater, FillRule.NonZero).length > 0;
+		if (!painted) filled.push({ pocket: path, bounds });
+		return painted;
 	});
-	return kept.length === land.length ? land : settle(kept);
+	if (filled.length === 0) return land;
+	// What stood in a pocket now stands in land, an island no more: only a pass over everything
+	// makes one ground of the two. Rings never cross, so where a ring's first point lies, it lies.
+	const island = kept.some(([first]) =>
+		filled.some(
+			({ pocket, bounds }) =>
+				first !== undefined &&
+				first.x > bounds.left &&
+				first.x < bounds.right &&
+				first.y > bounds.top &&
+				first.y < bounds.bottom &&
+				pointInPolygon(first, pocket) === PointInPolygonResult.IsInside,
+		),
+	);
+	return (island ? WHOLE_CLIPPING : clipping).settle(kept);
 }
 
 export interface FoldState {

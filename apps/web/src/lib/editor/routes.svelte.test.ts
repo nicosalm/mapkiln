@@ -375,6 +375,18 @@ describe('drawing a road', () => {
 		expect(editor.routes).toEqual([]);
 	});
 
+	it('gives up the stroke being drawn when a tool at hand in every stage is taken up', async () => {
+		const editor = await world();
+		for (const tool of ['pan', 'measure'] as const) {
+			editor.tool = 'route';
+			editor.beginRoute(editor.pageOf(WEST));
+			editor.extendRoute([editor.pageOf(EAST)]);
+			expect(editor.drawingRoute).toBe(true);
+			editor.tool = tool;
+			expect([editor.drawingRoute, editor.trailRings]).toEqual([false, undefined]);
+		}
+	});
+
 	it('is of the kind chosen when it is let go: one being drawn becomes what is chosen', async () => {
 		const editor = await world();
 		editor.beginRoute(editor.pageOf(WEST));
@@ -605,6 +617,21 @@ describe('a road and other roads', () => {
 		editor.undo();
 		await derived(editor);
 		expect(routeOf(editor, id).from).toEqual({ route: trunk });
+	});
+
+	it('joins no road that has left the map, though the map still shows its line', async () => {
+		const { editor, trunk } = await trunked();
+		const on = along(editor, trunk);
+		const beside = { x: on.x, y: on.y + 5_000 };
+		// Off the map by an undo or another hand: the scene that shows it gone is still on its way.
+		editor.removeRoute(trunk);
+		expect(linesOf(editor, trunk).length).toBeGreaterThan(0);
+		editor.aimRoute(editor.pageOf(beside));
+		expect(editor.routeHold).toBeUndefined();
+		const id = await drawn(editor, [SOUTH, beside]);
+		expect(routeOf(editor, id)).not.toHaveProperty('to');
+		expect(apart(groundOf(editor, id).at(-1) ?? SOUTH, beside)).toBeLessThan(UNIT_M);
+		expect(editor.trailRings).toBeUndefined();
 	});
 
 	it('prefers a settlement the brush touches to a road it touches too', async () => {

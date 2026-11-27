@@ -329,6 +329,49 @@ describe('where a polity’s name stands', () => {
 		expect(gone).toMatchObject({ outline: [], size: 0, x: 0, y: 0 });
 	});
 
+	it('is found afresh at another scale: what was found at one is not what another would find', () => {
+		// Land of no simple shape: where it is roomiest takes looking for.
+		const ops = [
+			paint('e_west', circle(-250_000, 60_000, 180_000)),
+			paint('e_west', circle(-380_000, -150_000, 140_000)),
+			paint('e_east', circle(300_000, 0, 150_000)),
+		];
+		const cache = new TerritoryCache();
+		const made = derived(ops, [], cache);
+		const spots = (found: ReturnType<typeof territoryAreas>) => found.map(({ x, y }) => ({ x, y }));
+		// A name stands within a quarter of a millimeter on paper of the roomiest point: at a
+		// scale forty times smaller that is forty times as far on the ground.
+		const coarse = { frame: FRAME, metersPerMm: METERS_PER_MM * 40 };
+		const coarsely = spots(territoryAreas(polities, made, ops, coarse, cache));
+		const kept = spots(territoryAreas(polities, made, ops, view, cache));
+		expect(kept).toEqual(spots(territoryAreas(polities, made, ops, view, new TerritoryCache())));
+		expect(kept).not.toEqual(coarsely);
+	});
+
+	it('is the middle of what was painted where its land is too thin to hold a name, wherever that middle moves', () => {
+		const cache = new TerritoryCache();
+		// One coordinate unit a side: the only point looked at lies on its edge, not inside it.
+		const sliver: Paths64 = [
+			[
+				{ x: 0, y: 0, z: 0 },
+				{ x: 1, y: 0, z: 0 },
+				{ x: 0, y: 1, z: 0 },
+			],
+		];
+		const made: Territories = {
+			...derived([], [], cache),
+			outlines: new Map([['e_west', sliver]]),
+		};
+		const west = [{ id: 'e_west', classId: 'realm', color: 1 }];
+		const first = [paint('e_west', box(-100_000, -100_000, 100_000, 100_000))];
+		const [before] = territoryAreas(west, made, first, view, cache);
+		expect(before).toMatchObject({ outline: [], x: 0, y: 0 });
+		// More is painted for it, all of it at sea: its land is the very outline it was.
+		const more = [...first, paint('e_west', box(300_000, 300_000, 500_000, 500_000))];
+		const [after] = territoryAreas(west, made, more, view, cache);
+		expect(after).toMatchObject({ outline: [], x: 200_000, y: 200_000 });
+	});
+
 	it('is where it was put while that is on its territory, and where it was painted once it holds nothing', () => {
 		const cache = new TerritoryCache();
 		const ops = [WEST, EAST];

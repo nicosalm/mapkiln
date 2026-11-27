@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
-import { immediateEngine, testWorld } from '../testing/test-world';
+import { heldEngine, immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
 import { groupLabel } from './names';
 import OutlinePanel from './outline-panel.svelte';
@@ -45,8 +45,8 @@ async function derived(editor: Editor): Promise<void> {
 }
 
 /** A rainless square of land, in the stage where realms are painted, the Realm tool in hand. */
-async function world(): Promise<Editor> {
-	const editor = new Editor(testWorld(), immediateEngine);
+async function world(engine = immediateEngine): Promise<Editor> {
+	const editor = new Editor(testWorld(), engine);
 	editor.viewport = { widthPx: 1_200, heightPx: 600 };
 	editor.setSetting('weather.rain', 0);
 	editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
@@ -171,6 +171,28 @@ describe('founding a realm', () => {
 		expect({ x: place?.x, y: place?.y }).toEqual(at);
 	});
 
+	it('keeps the name where it was typed while a map of the world before it lands', async () => {
+		const held = heldEngine();
+		const editor = await world(held.engine);
+		// Half of this stroke lies out at sea: the name stands on the half on land.
+		await stroke(editor, { x: LAND_HALF_M, y: 0 });
+		const at = { ...(editor.namingAt ?? OPEN_SEA) };
+		// A change far off is still on its way to the map when the realm is named.
+		held.hold();
+		editor.paint(LAND, [square(OPEN_SEA, CORRIDOR_M)], CORRIDOR_M);
+		const before = editor.revision;
+		editor.commitName('Arendor');
+		const [arendor] = editor.entities;
+		if (!arendor) throw new Error('nothing was named Arendor');
+		expect(editor.standing(arendor)).toMatchObject(at);
+		held.next();
+		await expect.poll(() => editor.sceneRevision).toBe(before);
+		expect(editor.standing(arendor)).toMatchObject(at);
+		held.free();
+		await derived(editor);
+		expect(editor.standing(arendor)).toMatchObject(at);
+	});
+
 	it('founds the realm with its name as one undo step, selects it, and stands its name where it was typed', async () => {
 		const editor = await world();
 		const undoable = editor.world.session.undo.undoStack.length;
@@ -215,6 +237,19 @@ describe('founding a realm', () => {
 		editor.removeName(belmark);
 		const dunmore = await realm(editor, EAST, 'Dunmore', 60_000);
 		expect(colorOf(editor, dunmore)).toBe(2);
+	});
+
+	it('founds a realm where the style has no realm colors: it takes the first, for a style that has', async () => {
+		const editor = await world();
+		const { terrain } = editor.style;
+		editor.style = {
+			...editor.style,
+			terrain: { ...terrain, realm: { ...terrain.realm, colors: [] } },
+		};
+		await stroke(editor, EAST);
+		editor.commitName('Arendor');
+		expect(editor.entities.map(({ name }) => name)).toEqual(['Arendor']);
+		expect(editor.polities.map(({ color }) => color)).toEqual([1]);
 	});
 
 	it('joins further strokes to land that waits, and founds one realm of them', async () => {

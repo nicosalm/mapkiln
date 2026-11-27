@@ -9,9 +9,10 @@ import type { FoldCache, SurfaceOp } from './surface';
  * Bump whenever fold output changes (the fold golden test fails when it does), so snapshots
  * written by older code are ignored instead of restored. 2: a large layer is clipped near each
  * stroke (`near-clip.ts`), which leaves alone the far spikes thinner than a coordinate unit
- * that clipping everything now and then took the tip off.
+ * that clipping everything now and then took the tip off. 3: an island in a pocket that a
+ * stroke fills is one ground with the land round it, where its shore was left as a ring.
  */
-export const FOLD_SNAPSHOT_VERSION = 2;
+export const FOLD_SNAPSHOT_VERSION = 3;
 
 const INT32_MIN = -(2 ** 31);
 const INT32_MAX = 2 ** 31 - 1;

@@ -10,9 +10,11 @@
 // outline stays where it was painted, and one that passes from one river's hold into
 // another's is never thrown from side to side.
 //
-// Where a point is carried depends on where it lies and on the outline around it, never on
-// which territory's outline it is: the two territories either side of a border carry it
-// alike, and nothing opens between them.
+// Where a point is carried depends on where it lies and on the stretch of outline around it,
+// never on which territory's outline it is: the two territories either side of a border carry
+// it alike, onto the same water, and nothing opens between them. Where two watercourses both
+// run within the snap distance, a point goes onto the one its stretch of border runs nearest
+// along.
 import { area, FillRule, type Path64, type Paths64, union } from 'clipper2-ts';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
@@ -52,6 +54,12 @@ export const SNAP = {
 	 * no ground and no gap: it is what rounding leaves where an outline ran back along itself.
 	 */
 	sliverUnits: 2,
+	/**
+	 * Of two watercourses within the snap distance of a point, the one a border runs nearest
+	 * along is told over this many snap distances of the border either side of the point: a
+	 * stretch the two territories either side of it share.
+	 */
+	windowOfSnap: 2,
 } as const;
 
 const HALF = 0.5;
@@ -250,6 +258,12 @@ export class CourseIndex {
 		return Math.sqrt(nearest);
 	}
 
+	/** Where a course's water ends: its last point, and that point's place on it. */
+	mouth(course: number): { at: number; x: number; y: number } {
+		const at = this.lastWet[course] ?? 0;
+		return { at, ...this.pointAt(course, at) };
+	}
+
 	/** Where on a course the point nearest a place on it lies, in meters. */
 	pointAt(course: number, at: number): { x: number; y: number } {
 		const points = this.courses[course]?.course;
@@ -295,6 +309,7 @@ function divided(ring: Path64, index: CourseIndex, view: SnapView): number[] {
 	const reachM = snapM + easeM;
 	const points: number[] = [];
 	const divisions: number[] = [];
+	const divided: number[] = [];
 	for (const [k, from] of ring.entries()) {
 		const to = ring[(k + 1) % ring.length] ?? from;
 		const ax = from.x * quantumM;
@@ -309,10 +324,15 @@ function divided(ring: Path64, index: CourseIndex, view: SnapView): number[] {
 			Math.max(ay, by) + reachM,
 		);
 		if (!near) continue;
+		// An edge is divided from the same one of its ends whichever outline it belongs to: two
+		// outlines that share a border run it in opposite directions, and must come to the very
+		// same points, to the last bit, or the two may round a place on the water apart.
+		const forward = from.x < to.x || (from.x === to.x && from.y < to.y);
+		const [ox, oy, ex, ey] = forward ? [ax, ay, bx, by] : [bx, by, ax, ay];
 		divisions.length = 0;
 		for (const [a, b] of [
-			[ax, bx],
-			[ay, by],
+			[ox, ex],
+			[oy, ey],
 		] as const) {
 			if (a === b) continue;
 			const last = Math.floor(Math.max(a, b) / gridM);
@@ -322,11 +342,19 @@ function divided(ring: Path64, index: CourseIndex, view: SnapView): number[] {
 			}
 		}
 		divisions.sort((a, b) => a - b);
+		divided.length = 0;
 		let before = 0;
 		for (const share of divisions) {
 			if (share - before < SAME_DIVISION) continue;
-			points.push(ax + (bx - ax) * share, ay + (by - ay) * share);
+			divided.push(ox + (ex - ox) * share, oy + (ey - oy) * share);
 			before = share;
+		}
+		if (forward) {
+			points.push(...divided);
+		} else {
+			for (let d = divided.length - 2; d >= 0; d -= 2) {
+				points.push(divided[d] ?? 0, divided[d + 1] ?? 0);
+			}
 		}
 	}
 	return points;
@@ -334,66 +362,137 @@ function divided(ring: Path64, index: CourseIndex, view: SnapView): number[] {
 
 /**
  * For each point of a ring, the course it is carried onto: of the courses running within the
- * snap distance of it, the one the ring keeps to the longest there. A border along a river
- * stays on it past the mouths of the streams that join it, and one that follows a stream down
- * to a river stays on the stream until it gets there.
+ * snap distance of it, the one the ring runs nearest along over a stretch either side of the
+ * point (`SNAP.windowOfSnap`), and of two it runs as near, the nearer to the point itself. A
+ * border is one stretch of the two outlines either side of it, so both carry it onto the same
+ * water. A border along a river stays on it past the mouths of the streams that join it, and
+ * one that follows a stream down to a river stays on the stream until it gets there.
  */
 function carriedOnto(
 	points: readonly number[],
 	hits: readonly Hit[][],
-	snapM: number,
+	{ snapM, easeM, quantumM }: SnapView,
 ): (Hit | undefined)[] {
 	const count = points.length / 2;
-	const within = hits.map((found) => found.filter(({ distance: away }) => away <= snapM));
-	const courses = new Set(within.flatMap((found) => found.map(({ course }) => course)));
-	const stepTo = (k: number) => {
+	const reachM = snapM + easeM;
+	const windowUnits = Math.round((snapM * SNAP.windowOfSnap) / quantumM);
+	const steps = Float64Array.from({ length: count }, (_, k) => {
 		const next = (k + 1) % count;
-		return distance(
+		const stepM = distance(
 			(points[next * 2] ?? 0) - (points[k * 2] ?? 0),
 			(points[next * 2 + 1] ?? 0) - (points[k * 2 + 1] ?? 0),
 		);
-	};
-	/** For each course, how long the run of the ring's points near it is at each of them. */
-	const runs = new Map<number, Float64Array>();
-	for (const course of courses) {
-		const near = within.map((found) => found.some((hit) => hit.course === course));
-		const lengths = new Float64Array(count);
-		const start = near.indexOf(false);
-		if (start < 0) {
-			let around = 0;
-			for (let k = 0; k < count; k++) around += stepTo(k);
-			lengths.fill(around);
-		} else {
-			for (let offset = 1; offset <= count; ) {
-				if (!near[(start + offset) % count]) {
-					offset += 1;
-					continue;
-				}
-				let length = 0;
-				let end = offset;
-				while (near[(start + end + 1) % count]) {
-					length += stepTo((start + end) % count);
-					end += 1;
-				}
-				for (let k = offset; k <= end; k++) lengths[(start + k) % count] = length;
-				offset = end + 1;
-			}
-		}
-		runs.set(course, lengths);
+		return Math.round(stepM / quantumM);
+	});
+	const courses = new Set<number>();
+	for (const found of hits) {
+		for (const hit of found) if (hit.distance <= snapM) courses.add(hit.course);
 	}
-	return within.map((found, k) => {
+	/**
+	 * For each course, how far from it the ring runs on average over the stretch about each
+	 * point within the snap distance of it. Where the course is out of reach, it counts as
+	 * being at the edge of reach. Distances and steps are whole coordinate units, so the sums
+	 * are exact: the two outlines either side of a border walk it in opposite directions, and
+	 * must come to the very same average.
+	 */
+	const nearAlong = new Map<number, Float64Array>();
+	const reachUnits = Math.round(reachM / quantumM);
+	for (const course of courses) {
+		const away = new Float64Array(count).fill(reachUnits);
+		const within = new Uint8Array(count);
+		hits.forEach((found, k) => {
+			const hit = found.find((each) => each.course === course);
+			if (!hit) return;
+			away[k] = Math.min(reachUnits, Math.round(hit.distance / quantumM));
+			if (hit.distance <= snapM) within[k] = 1;
+		});
+		const mean = new Float64Array(count).fill(Number.POSITIVE_INFINITY);
+		for (let k = 0; k < count; k++) {
+			if (!within[k]) continue;
+			// Twice each step's mean distance, so every term is a whole number.
+			let sum = 0;
+			let length = 0;
+			for (const way of [1, -1]) {
+				let run = 0;
+				let i = k;
+				for (let taken = 0; taken < count; taken++) {
+					const j = (i + way + count) % count;
+					const step = steps[way > 0 ? i : j] ?? 0;
+					if (run + step > windowUnits) break;
+					sum += ((away[i] ?? 0) + (away[j] ?? 0)) * step;
+					run += step;
+					i = j;
+				}
+				length += run;
+			}
+			mean[k] = length > 0 ? sum / (length * 2) : (away[k] ?? reachUnits);
+		}
+		nearAlong.set(course, mean);
+	}
+	// Compared in whole coordinate units, so a tie is a tie in every browser; of courses that
+	// tie both ways, the first listed: the hits come in the courses' order.
+	return hits.map((found, k) => {
 		let chosen: Hit | undefined;
-		let longest = -1;
-		// Of equally long runs the first course listed: the hits come in the courses' order.
+		let least = Number.POSITIVE_INFINITY;
+		let nearest = Number.POSITIVE_INFINITY;
 		for (const hit of found) {
-			const length = runs.get(hit.course)?.[k] ?? 0;
-			if (length > longest) {
-				longest = length;
+			if (hit.distance > snapM) continue;
+			const along = Math.round(nearAlong.get(hit.course)?.[k] ?? reachUnits);
+			const here = Math.round(hit.distance / quantumM);
+			if (along < least || (along === least && here < nearest)) {
+				least = along;
+				nearest = here;
 				chosen = hit;
 			}
 		}
 		return chosen;
 	});
+}
+
+/**
+ * The water from a place on one course to a place on another by way of where the two meet,
+ * where one of them ends in the other: added to `out` when both places lie near that meeting,
+ * down each course, and the border was painted near it at both points. A border goes round by
+ * a meeting of waters it was painted near, never by one far off.
+ */
+function throughTheirMeeting(
+	index: CourseIndex,
+	from: Hit,
+	to: Hit,
+	/** Where the two points were painted: x and y of the one, then of the other. */
+	painted: readonly [number, number, number, number],
+	{ snapM, quantumM }: SnapView,
+	out: number[],
+): void {
+	const alongMostM = snapM * SNAP.alongMostOfSnap;
+	const nearMeeting = (course: number, place: number, hit: Hit) =>
+		Math.abs(index.downAt(course, place) - hit.down) <= alongMostM;
+	const paintedNear = ({ x, y }: { x: number; y: number }) =>
+		distance(painted[0] - x, painted[1] - y) <= snapM &&
+		distance(painted[2] - x, painted[3] - y) <= snapM;
+	const mouth = index.mouth(from.course);
+	const joins = index.placeOn(to.course, mouth.x, mouth.y, quantumM);
+	if (
+		joins !== undefined &&
+		paintedNear(mouth) &&
+		nearMeeting(from.course, mouth.at, from) &&
+		nearMeeting(to.course, joins, to)
+	) {
+		index.through(from.course, from.at, mouth.at, out);
+		index.through(to.course, joins, to.at, out);
+		return;
+	}
+	const other = index.mouth(to.course);
+	const joined = index.placeOn(from.course, other.x, other.y, quantumM);
+	if (
+		joined !== undefined &&
+		paintedNear(other) &&
+		nearMeeting(from.course, joined, from) &&
+		nearMeeting(to.course, other.at, to)
+	) {
+		index.through(from.course, from.at, joined, out);
+		index.through(to.course, other.at, to.at, out);
+	}
 }
 
 /** Where a point of a ring is drawn: toward a place on a course, by a share of the way there. */
@@ -462,7 +561,7 @@ function snapRing(ring: Path64, index: CourseIndex, view: SnapView): Path64 | un
 		any ||= found.length > 0;
 	}
 	if (!any) return undefined;
-	const onto = carriedOnto(points, hits, snapM);
+	const onto = carriedOnto(points, hits, view);
 	const drawn = hits.map((found, k) => drawnToward(found, onto[k], view));
 	const alongMostM = snapM * SNAP.alongMostOfSnap;
 	const out: Path64 = [];
@@ -503,24 +602,10 @@ function snapRing(ring: Path64, index: CourseIndex, view: SnapView): Path64 | un
 			push(fromX + ((along[b] ?? 0) - fromX) * by, fromY + ((along[b + 1] ?? 0) - fromY) * by);
 		}
 		if (next && pull >= 1 && next.pull >= 1 && next.toward.course !== toward.course) {
-			// From one course to another the outline keeps to the water where the two meet: along
-			// this one to where the other joins it, or from where this one joins the other along that.
-			const from = index.pointAt(toward.course, toward.at);
-			const to = index.pointAt(next.toward.course, next.toward.at);
-			const joined = index.placeOn(toward.course, to.x, to.y, quantumM);
-			const joins = index.placeOn(next.toward.course, from.x, from.y, quantumM);
+			// From one course to another the outline keeps to the water where the two meet: down
+			// this one to where it joins the other, or along this one to where the other joins it.
 			along.length = 0;
-			if (
-				joined !== undefined &&
-				Math.abs(index.downAt(toward.course, joined) - toward.down) <= alongMostM
-			) {
-				index.through(toward.course, toward.at, joined, along);
-			} else if (
-				joins !== undefined &&
-				Math.abs(index.downAt(next.toward.course, joins) - next.toward.down) <= alongMostM
-			) {
-				index.through(next.toward.course, joins, next.toward.at, along);
-			}
+			throughTheirMeeting(index, toward, next.toward, [x, y, nextX, nextY], view, along);
 			for (let b = 0; b + 1 < along.length; b += 2) push(along[b] ?? 0, along[b + 1] ?? 0);
 		}
 	}
