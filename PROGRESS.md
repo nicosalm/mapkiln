@@ -27,7 +27,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 - pnpm workspace + Turborepo, TypeScript 6, Biome 2.6 (Svelte templates, Tailwind directives), Husky hooks, GitHub Actions CI (runs on `dev` and `main`).
 - `apps/web`: SvelteKit 3 + Svelte 5, Tailwind v4, shadcn-svelte, Cloudflare adapter, Vitest (node + browser), Playwright.
 - Two-tier CSS tokens with **light and dark** themes, canvas token bridge, themed toasts via `notify`.
-- Product name and domain in one constant: `SITE` in `@map/shared` (MapKiln, mapkiln.com).
+- Product name, tagline and domain in one constant: `SITE` in `@map/shared` (MapKiln, "Forge Your World.", mapkiln.com). The name titles every page; the tagline (2026-11-27) stands beside it in the worlds page's header and is every page's description.
 
 ## M0 so far
 

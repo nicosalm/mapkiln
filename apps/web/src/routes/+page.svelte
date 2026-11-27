@@ -147,8 +147,11 @@
 </svelte:head>
 
 <div class="flex h-full flex-col">
-	<header class="flex h-12 shrink-0 items-center justify-between border-b px-3">
-		<span class="text-sm font-semibold tracking-tight">{SITE.name}</span>
+	<header class="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-3">
+		<p class="flex min-w-0 items-baseline gap-2 text-sm">
+			<span class="shrink-0 font-semibold tracking-tight">{SITE.name}</span>
+			<span class="text-fg-muted min-w-0 truncate">{SITE.tagline}</span>
+		</p>
 		<ThemeMenu />
 	</header>
 

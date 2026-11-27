@@ -1,5 +1,6 @@
 <script lang="ts">
 	import './layout.css';
+	import { SITE } from '@map/shared';
 	import { ModeWatcher } from 'mode-watcher';
 	import favicon from '#lib/assets/favicon.svg';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
@@ -11,6 +12,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<meta name="description" content={SITE.tagline} />
 </svelte:head>
 
 <ModeWatcher />

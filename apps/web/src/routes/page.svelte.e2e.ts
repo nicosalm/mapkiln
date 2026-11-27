@@ -1,4 +1,16 @@
+import { SITE } from '@map/shared';
 import { expect, test } from '@playwright/test';
+
+test('is titled by the product’s name and described by its tagline, which stands beside the name', async ({
+	page,
+}) => {
+	await page.goto('/');
+	await expect(page).toHaveTitle(`Your worlds · ${SITE.name}`);
+	await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', SITE.tagline);
+	const banner = page.getByRole('banner');
+	await expect(banner.getByText(SITE.name, { exact: true })).toBeVisible();
+	await expect(banner.getByText(SITE.tagline, { exact: true })).toBeVisible();
+});
 
 test('switches between light and dark themes', async ({ page }) => {
 	await page.goto('/');
