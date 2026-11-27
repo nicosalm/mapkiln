@@ -4,13 +4,15 @@
 	unnamed things lie under the point clicked, it also says which of them the name is for.
 	Ground painted for an area or for a new realm waits here for its name: it stays, with what
 	was painted and what was typed so far, through further strokes, until a name is given or
-	Escape gives it up.
+	Escape gives it up. A settlement put on the map waits for its name likewise, beside its
+	mark.
 -->
 <script lang="ts">
 	import { MAX_NAME_LENGTH } from '@map/doc';
 	import { tick } from 'svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { POINT_TAG_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized, nounOf } from './names';
 
@@ -23,15 +25,31 @@
 	const naming = $derived(editor.naming);
 	const renamed = $derived(naming && 'entityId' in naming ? editor.entity(naming.entityId) : undefined);
 	const ground = $derived(naming && 'ground' in naming ? naming.ground : undefined);
+	const point = $derived(naming && 'point' in naming ? naming.point : undefined);
 	const candidates = $derived(naming && 'candidates' in naming ? naming.candidates : []);
 	const chosen = $derived(naming && 'candidates' in naming ? naming.chosen : 0);
 	const nouns = $derived(candidates.map(({ thing }) => nounOf(editor.content, thing)));
 	const groundNoun = $derived(ground?.kind === 'polity' ? editor.polityNoun : editor.zoneNoun);
+	const pointNoun = $derived(
+		point ? nounOf(editor.content, { type: point.kind, classId: point.classId }) : '',
+	);
 	const noun = $derived(
-		renamed ? editor.nounOfEntity(renamed) : ground ? groundNoun : (nouns[chosen] ?? ''),
+		renamed
+			? editor.nounOfEntity(renamed)
+			: ground
+				? groundNoun
+				: point
+					? pointNoun
+					: (nouns[chosen] ?? ''),
 	);
 	const label = $derived(renamed ? `Name of this ${noun}` : `Name this ${noun}`);
 	const at = $derived(editor.namingAt && editor.screenOf(editor.namingAt));
+	/** How far to the side of that point the field starts: a mark's name is typed beside the mark. */
+	const beside = $derived(
+		editor.namingBesideM === undefined
+			? undefined
+			: editor.namingBesideM * editor.pixelsPerMeter + POINT_TAG_GAP_PX,
+	);
 	/**
 	 * What the typing is for: another thing, or another set of things found, starts it afresh.
 	 * Ground that waits for its name is one thing to name, however many strokes join it: it is
@@ -40,6 +58,8 @@
 	const subject = $derived.by(() => {
 		if (!naming) return undefined;
 		if ('entityId' in naming) return naming.entityId;
+		// A settlement that waits for its name is one thing to name, wherever it is put meanwhile.
+		if ('point' in naming) return naming.point.entityId;
 		return 'ground' in naming ? (naming.ground.strokes[0]?.id ?? '') : naming.candidates;
 	});
 
@@ -54,7 +74,8 @@
 
 	$effect(() => {
 		// A stroke that joins ground waiting for its name took the keyboard: it comes back here.
-		if (ground) void tick().then(() => input?.focus());
+		// So does a click that puts a waiting settlement somewhere else.
+		if (ground || point) void tick().then(() => input?.focus());
 	});
 
 	function onKeyDown(event: KeyboardEvent): void {
@@ -81,8 +102,11 @@
 	<fieldset
 		bind:this={field}
 		data-name-field
-		class="absolute z-20 flex min-w-0 -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1"
-		style:left="{at.x}px"
+		class={[
+			'absolute z-20 flex min-w-0 -translate-y-1/2 flex-col gap-1',
+			beside === undefined ? '-translate-x-1/2 items-center' : 'items-start',
+		]}
+		style:left="{at.x + (beside ?? 0)}px"
 		style:top="{at.y}px"
 		onfocusout={onFocusOut}
 	>

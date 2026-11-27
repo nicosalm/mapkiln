@@ -68,6 +68,56 @@ export interface PolityClass {
 	plural: string;
 }
 
+/**
+ * A point feature is something people put on the map at a point (DATA_MODEL §4.3): a
+ * settlement, where people live, or a site, any other place of note. Each has a name.
+ */
+export interface PointClass {
+	id: ClassId;
+	/** What one is called where it is chosen, e.g. "Town". */
+	label: string;
+	/** What one is called in a sentence, e.g. "town". */
+	noun: string;
+	/** The kind of feature one is kept as. */
+	kind: 'settlement' | 'site';
+}
+
+/** The point features a pack has, and what the tool that puts them on the map is called. */
+export interface PointClasses {
+	/** What the tool is called, e.g. "Settlement". */
+	label: string;
+	/** What it puts on the map, in a sentence, e.g. "settlement". */
+	noun: string;
+	/** In the order they are offered. */
+	classes: PointClass[];
+}
+
+/**
+ * A route is a way people draw from one place to another (DATA_MODEL §4.3): a road, a trail.
+ * Its class says how it finds its way, by the routing profile it names.
+ */
+export interface RouteClass {
+	id: ClassId;
+	/** What one is called where it is chosen, e.g. "Road". */
+	label: string;
+	/** What one is called in a sentence, e.g. "road". */
+	noun: string;
+	/** The routing profile its way is found by (`RouteGenerator.profiles`). */
+	profile: string;
+}
+
+/** The routes a pack has, and what the tool that draws them is called. */
+export interface RouteClasses {
+	/** What the tool is called, e.g. "Road". */
+	label: string;
+	/** What it draws, in a sentence, e.g. "road". */
+	noun: string;
+	/** What several are called, e.g. "roads". */
+	plural: string;
+	/** In the order they are offered. */
+	classes: RouteClass[];
+}
+
 /** What a stretch of land and a body of water are called. */
 export interface SurfaceNouns {
 	landmass: string;
@@ -84,4 +134,6 @@ export interface ContentPack {
 	watercourses: WatercourseClass[];
 	zones: ZoneClass[];
 	polities: PolityClass[];
+	points: PointClasses;
+	routes: RouteClasses;
 }

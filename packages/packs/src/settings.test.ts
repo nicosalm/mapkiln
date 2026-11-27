@@ -1,7 +1,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { climateGenerator } from './content/climate';
+import { pointGenerator } from './content/points';
 import { politicalGenerator } from './content/political';
+import { routeGenerator } from './content/routes';
 import { terrainGenerator } from './content/terrain';
 import { watercourseGenerator } from './content/watercourses';
 import { SETTING_GROUPS, WORLD_SETTINGS, worldConfig } from './settings';
@@ -18,6 +20,8 @@ describe('world settings', () => {
 			watercourses: watercourseGenerator,
 			climate: climateGenerator,
 			political: politicalGenerator,
+			points: pointGenerator,
+			routes: routeGenerator,
 			style: inkStyle,
 		});
 	});

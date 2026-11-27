@@ -22,10 +22,14 @@ import {
 	heavyContinent,
 	heavyWorld,
 	scatteredNames,
+	scatteredPoints,
+	scatteredRoutes,
 	scatteredZones,
 } from './fixtures';
 import { restoreFold, snapshotFold } from './fold-snapshot';
 import { strokeShape } from './stroke';
+import { FoldCache, WHOLE_CLIPPING } from './surface';
+import { unsigned } from './test-fixtures';
 
 const SIZES = [400, 1_000];
 /** Names on a typical world, and as many as the heavy reference world is to hold (PLAN D39). */
@@ -34,6 +38,12 @@ const HEAVY_NAMES = 600;
 /** Zones on a typical world, and on a much-zoned one. */
 const TYPICAL_ZONES = 8;
 const HEAVY_ZONES = 60;
+/** Settlements on a typical world, and as many as the heavy reference world is to hold (PLAN D39). */
+const TYPICAL_SETTLEMENTS = 40;
+const HEAVY_SETTLEMENTS = 1_500;
+/** Routes on a typical world, and as many as the heavy reference world is to hold (PLAN D39). */
+const TYPICAL_ROUTES = 12;
+const HEAVY_ROUTES = 1_000;
 /** Realms on the heavy world: a grid of them, so borders cross the whole continent. */
 const HEAVY_REALM_COLUMNS = 4;
 const HEAVY_REALM_ROWS = 3;
@@ -126,12 +136,31 @@ function realmEdit({ polities }: FixtureRealms): Edit {
 	};
 }
 
+/** A road drawn for the timings: this long, with this far to either side to find its way in. */
+const ROUTE_M = 300_000;
+const ROUTE_CORRIDOR_M = 50_000;
+
 /** Timings vary from run to run (the collector, mostly): each edit is timed this many times. */
 const REPEATS = 5;
 
 function median(values: number[]): number {
 	const sorted = [...values].sort((a, b) => a - b);
 	return Math.round(sorted[Math.floor(sorted.length / 2)] ?? 0);
+}
+
+/** A step too short to tell in whole milliseconds: how long it takes, unrounded. */
+function fine(run: () => void): number {
+	const started = performance.now();
+	run();
+	return performance.now() - started;
+}
+
+const TENTHS = 10;
+
+/** The median of such timings, to a tenth of a millisecond. */
+function tenths(values: number[]): number {
+	const sorted = [...values].sort((a, b) => a - b);
+	return Math.round((sorted[Math.floor(sorted.length / 2)] ?? 0) * TENTHS) / TENTHS;
 }
 
 function medians(runs: (Record<DeriveStage, number> | undefined)[]) {
@@ -141,7 +170,73 @@ function medians(runs: (Record<DeriveStage, number> | undefined)[]) {
 }
 
 /** What is named on a world, beside its layers. */
-type Named = Pick<DeriveInput, 'entities' | 'zones' | 'polities'>;
+type Named = Pick<DeriveInput, 'entities' | 'zones' | 'polities' | 'points' | 'routes'>;
+
+/** One more route drawn on a world already open: nothing of the land changes. */
+function routeRow(
+	world: string,
+	layers: WorldLayers,
+	spot: EditSpot,
+	caches: EngineCaches,
+	named: Named,
+) {
+	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack, layers };
+	const [x, y] = spot.inland;
+	const drawn = (count: number) => [
+		...(named.routes ?? []),
+		...Array.from({ length: count }, (_, i) => ({
+			id: `perf_route_${i}`,
+			classId: 'road',
+			path: Float64Array.from([x, y + i * STROKE_APART_M, x + ROUTE_M, y + i * STROKE_APART_M]),
+			corridorM: ROUTE_CORRIDOR_M,
+		})),
+	];
+	const totals: number[] = [];
+	const stages: (Record<DeriveStage, number> | undefined)[] = [];
+	for (let repeat = 0; repeat < REPEATS; repeat++) {
+		deriveMap({ ...input, ...named, routes: drawn(1) }, caches);
+		const started = clock();
+		const derived = deriveMap({ ...input, ...named, routes: drawn(2) }, caches, clock);
+		totals.push(clock() - started);
+		stages.push(derived.stats.stageMs);
+	}
+	deriveMap({ ...input, ...named }, caches);
+	return { world, edit: 'road drawn', ms: median(totals), stages: medians(stages) };
+}
+
+/** One more settlement put on a world already open: nothing of the land changes. */
+function settlementRow(
+	world: string,
+	layers: WorldLayers,
+	spot: EditSpot,
+	caches: EngineCaches,
+	named: Named,
+) {
+	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack, layers };
+	const [x, y] = spot.inland;
+	const settled = (count: number) => [
+		...(named.points ?? []),
+		...Array.from({ length: count }, (_, i) => ({
+			id: `perf_point_${i}`,
+			kind: 'settlement' as const,
+			classId: 'town',
+			x: x + i * STROKE_APART_M,
+			y,
+			anchor: 'course' as const,
+		})),
+	];
+	const totals: number[] = [];
+	const stages: (Record<DeriveStage, number> | undefined)[] = [];
+	for (let repeat = 0; repeat < REPEATS; repeat++) {
+		deriveMap({ ...input, ...named, points: settled(1) }, caches);
+		const started = clock();
+		const derived = deriveMap({ ...input, ...named, points: settled(2) }, caches, clock);
+		totals.push(clock() - started);
+		stages.push(derived.stats.stageMs);
+	}
+	deriveMap({ ...input, ...named }, caches);
+	return { world, edit: 'settlement put', ms: median(totals), stages: medians(stages) };
+}
 
 /** One more stroke of a zone on a world already open: ground added to one of its zones. */
 function zoneRow(
@@ -260,6 +355,24 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 		expect(rows).toHaveLength(SIZES.length);
 	});
 
+	it('reports the fold with each stroke clipped near it and against the whole layer, and holds the two equal', {
+		timeout: 600_000,
+	}, () => {
+		const rows = SIZES.map((strokes) => {
+			const ops = heavyContinent(strokes);
+			const near = new FoldCache();
+			const whole = new FoldCache(WHOLE_CLIPPING);
+			const nearMs = time(() => near.fold(ops, FIXTURE_FRAME));
+			const wholeMs = time(() => whole.fold(ops, FIXTURE_FRAME));
+			const made = near.fold(ops, FIXTURE_FRAME);
+			const held = whole.fold(ops, FIXTURE_FRAME);
+			expect(unsigned(made.land)).toEqual(unsigned(held.land));
+			expect(unsigned(made.water)).toEqual(unsigned(held.water));
+			return { strokes, nearMs, wholeMs };
+		});
+		process.stdout.write(`${JSON.stringify(rows)}\n`);
+	});
+
 	it('reports terrain: cold open, an unchanged re-derive, a relief edit, and handing over the scene', {
 		timeout: 600_000,
 	}, () => {
@@ -311,6 +424,8 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				spot: { coast: [-600_000, 750_000], inland: [-200_000, -350_000] },
 				names: TYPICAL_NAMES,
 				zoned: TYPICAL_ZONES,
+				settled: TYPICAL_SETTLEMENTS,
+				routed: TYPICAL_ROUTES,
 			},
 			{
 				world: 'heavy with terrain',
@@ -319,6 +434,8 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				spot: { coast: [0, 1_200_000], inland: [300_000, 0] },
 				names: HEAVY_NAMES,
 				zoned: HEAVY_ZONES,
+				settled: HEAVY_SETTLEMENTS,
+				routed: HEAVY_ROUTES,
 			},
 		] satisfies {
 			world: string;
@@ -327,14 +444,18 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 			spot: EditSpot;
 			names: number;
 			zoned: number;
+			settled: number;
+			routed: number;
 		}[];
-		for (const { world, terrain, realms, spot, names, zoned } of worlds) {
+		for (const { world, terrain, realms, spot, names, zoned, settled, routed } of worlds) {
 			const caches = createCaches();
 			const layers = { ...terrain, political: realms.political };
 			const named = {
 				entities: scatteredNames(names),
 				zones: scatteredZones(zoned),
 				polities: realms.polities,
+				points: scatteredPoints(settled),
+				routes: scatteredRoutes(routed),
 			};
 			let derived = deriveMap({
 				...input,
@@ -344,6 +465,14 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				derived = deriveMap({ ...input, layers, ...named }, caches, clock);
 			});
 			const unchangedMs = time(() => deriveMap({ ...input, layers, ...named }, caches, clock));
+			// Lines and marks cross to the page whole once, and by name while they stand; where
+			// names stand and how long routes are crosses whole on every derive.
+			const { lines = [], marks = [] } = derived.scene;
+			const { places, routes: lengths } = derived;
+			const copied = (what: unknown) =>
+				tenths(Array.from({ length: REPEATS }, () => fine(() => structuredClone(what))));
+			const overMs = copied({ lines, marks });
+			const wholeMs = copied({ places, routes: lengths });
 			const open = {
 				world,
 				edit: 'first open',
@@ -353,6 +482,16 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				names,
 				zones: zoned,
 				realms: realms.polities.length,
+				settlements: settled,
+				routes: routed,
+				bridges: marks.filter(({ id }) => id.startsWith('bridge/')).length,
+				overMs,
+				wholeMs,
+				linePoints: lines.reduce(
+					(sum, { runs }) => sum + runs.reduce((points, run) => points + run.points.length / 2, 0),
+					0,
+				),
+				held: derived.places.filter(({ on }) => on).length,
 				placed: derived.places.filter(({ thing }) => thing).length,
 				stages: medians([derived.stats.stageMs]),
 			};
@@ -360,6 +499,8 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				open,
 				...editRows(world, layers, spot, caches, named, [...EDITS, realmEdit(realms)]),
 				zoneRow(world, layers, spot, caches, named),
+				settlementRow(world, layers, spot, caches, named),
+				routeRow(world, layers, spot, caches, named),
 			];
 			for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);
 		}

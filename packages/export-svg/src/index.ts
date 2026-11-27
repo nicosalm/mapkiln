@@ -1,13 +1,19 @@
 // Export backend: a scene as SVG. The surface is embedded as images drawn by the same
 // arithmetic the screen's shader runs: the open sea as one coarse image, then the tiles of
-// land and coast over it.
+// land and coast over it. What people put on the map is drawn over that as vectors: the
+// lines they drew, then the marks at points.
 import {
 	type Bounds,
 	type ColorRole,
 	groundSource,
+	type LineItem,
+	type MarkItem,
+	type MarkShape,
 	type Rgb,
+	runOnPage,
 	type Scene,
 	SURFACE_TILE_CELLS,
+	strokesOf,
 	surfaceRaster,
 } from '@map/scene';
 import { base64, encodePng } from './png';
@@ -85,6 +91,78 @@ function surfaceToSvg(scene: Scene, palette: ResolvedPalette, pixelsPerMm: numbe
 	return images.join('');
 }
 
+/** A stroke given as x, y pairs, as a line this wide with round ends and joins. */
+function polyline(stroke: Float64Array, color: string, widthM: number): string {
+	const points: string[] = [];
+	for (let k = 0; k + 1 < stroke.length; k += 2) points.push(`${stroke[k]},${stroke[k + 1]}`);
+	return `<polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="${widthM}" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+
+/**
+ * The scene's lines as vector strokes, each where the ground it runs on is drawn. The rims
+ * come first, all of them, so the paper under one line never covers the ink of another; the
+ * dashes are those the scene cuts, as on screen.
+ */
+function linesToSvg(
+	lines: readonly LineItem[],
+	liftPerM: number,
+	palette: ResolvedPalette,
+): string {
+	if (lines.length === 0) return '';
+	const rims = lines.flatMap(({ look, runs }) =>
+		look.rim
+			? runs.map((run) =>
+					polyline(
+						runOnPage(run, liftPerM),
+						palette[look.rim?.color ?? look.color],
+						look.widthM + (look.rim?.widthM ?? 0) * 2,
+					),
+				)
+			: [],
+	);
+	const inked = lines.map(({ id, look, runs }) => {
+		const strokes = runs.flatMap((run) =>
+			strokesOf(run, look, liftPerM).map((stroke) =>
+				polyline(stroke, palette[look.color], look.widthM),
+			),
+		);
+		return `<g data-id="${id}">${strokes.join('')}</g>`;
+	});
+	return `<g data-id="lines"><g data-id="rims">${rims.join('')}</g>${inked.join('')}</g>`;
+}
+
+/** One shape of a mark as an SVG element about the origin, in the color given. */
+type ShapeElement<Kind extends MarkShape['kind']> = (
+	shape: Extract<MarkShape, { kind: Kind }>,
+	color: string,
+) => string;
+
+const SHAPE_ELEMENTS: { [Kind in MarkShape['kind']]: ShapeElement<Kind> } = {
+	disc: ({ radiusM }, color) => `<circle r="${radiusM}" fill="${color}"/>`,
+	ring: ({ radiusM, widthM }, color) =>
+		`<circle r="${radiusM}" fill="none" stroke="${color}" stroke-width="${widthM}"/>`,
+	polygon: ({ points }, color) => `<polygon points="${points.join(' ')}" fill="${color}"/>`,
+};
+
+/**
+ * The scene's marks as vector shapes, each where the ground it stands on is drawn: up the
+ * page by its height, as the surface under it is.
+ */
+function marksToSvg(
+	marks: readonly MarkItem[],
+	liftPerM: number,
+	palette: ResolvedPalette,
+): string {
+	if (marks.length === 0) return '';
+	const drawn = marks.map(({ id, x, y, heightM, shapes }) => {
+		const elements = shapes.map((shape) =>
+			(SHAPE_ELEMENTS[shape.kind] as ShapeElement<MarkShape['kind']>)(shape, palette[shape.color]),
+		);
+		return `<g data-id="${id}" transform="translate(${x} ${y - heightM * liftPerM})">${elements.join('')}</g>`;
+	});
+	return `<g data-id="marks">${drawn.join('')}</g>`;
+}
+
 /** Serializes a scene as SVG at its design scale (1 user unit = 1 world meter). */
 export function sceneToSvg(
 	scene: Scene,
@@ -101,7 +179,9 @@ export function sceneToSvg(
 	);
 	// Beyond the surface's tiles lies open water.
 	const background = `<rect x="${minX}" y="${minY}" width="${maxX - minX}" height="${maxY - minY}" fill="${palette[scene.terrain.water.deep]}"/>`;
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}mm" height="${heightMm}mm" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${background}${surface}</svg>`;
+	const lines = linesToSvg(scene.lines ?? [], scene.terrain.liftPerM, palette);
+	const marks = marksToSvg(scene.marks ?? [], scene.terrain.liftPerM, palette);
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}mm" height="${heightMm}mm" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${background}${surface}${lines}${marks}</svg>`;
 }
 
 export function pixelsForMm(mm: number, dpi: number): number {

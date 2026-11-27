@@ -38,7 +38,9 @@ export type ColorRole =
 	| 'realm-6'
 	| 'realm-7'
 	| 'realm-8'
-	| 'border';
+	| 'border'
+	| 'symbol'
+	| 'symbol-halo';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -191,6 +193,147 @@ export interface TerrainLook {
 
 export type SceneItem = SurfaceItem;
 
+/**
+ * One shape of a mark, about the mark's own point: sizes in world meters at the map's scale,
+ * x to the east and y down the page. A backend draws each kind of shape by what it has
+ * registered for the kind.
+ */
+export type MarkShape =
+	| { kind: 'disc'; radiusM: number; color: ColorRole }
+	| { kind: 'ring'; radiusM: number; widthM: number; color: ColorRole }
+	/** A filled outline through points given as x, y pairs. */
+	| { kind: 'polygon'; points: readonly number[]; color: ColorRole };
+
+/**
+ * A mark at a point of the map: what people put there (a settlement, a site), drawn over the
+ * surface and never hidden by it. It stands on the ground at (x, y) and is drawn where that
+ * ground is drawn: up the page by the scene's tilt, in proportion to `heightM`.
+ */
+export interface MarkItem {
+	id: string;
+	/** IDs of the intent records this mark was derived from. */
+	provenance: string[];
+	/** Content fingerprint: two marks with the same id and key draw identically. */
+	key: string;
+	/** Where it stands on the ground, in world meters. */
+	x: number;
+	y: number;
+	/** How high the ground stands there. */
+	heightM: number;
+	/** Its shapes, the first lowest. */
+	shapes: readonly MarkShape[];
+}
+
+/** How far a mark reaches from its point: the farthest any of its shapes does. */
+export function markReachM({ shapes }: Pick<MarkItem, 'shapes'>): number {
+	let reach = 0;
+	for (const shape of shapes) {
+		if (shape.kind === 'disc') reach = Math.max(reach, shape.radiusM);
+		else if (shape.kind === 'ring') reach = Math.max(reach, shape.radiusM + shape.widthM / 2);
+		else {
+			for (let i = 0; i + 1 < shape.points.length; i += 2) {
+				const x = shape.points[i] ?? 0;
+				const y = shape.points[i + 1] ?? 0;
+				reach = Math.max(reach, Math.sqrt(x * x + y * y));
+			}
+		}
+	}
+	return reach;
+}
+
+/** How a line is drawn: sizes in world meters at the map's scale. */
+export interface LineLook {
+	widthM: number;
+	color: ColorRole;
+	/** A rim of this color, this wide on either side, laid under the line: it reads on any ground. */
+	rim?: { widthM: number; color: ColorRole };
+	/** Drawn in dashes: how long each is, and the gap after it. A solid line without. */
+	dashM?: readonly [number, number];
+}
+
+/** A stretch of a line that is in sight. */
+export interface LineRun {
+	/** x, y pairs on the ground, in world meters. */
+	points: Float64Array;
+	/** How high the ground stands at each point: what lifts it up the page. */
+	heightsM: Float32Array;
+	/**
+	 * How far along the whole line the stretch begins, as the line is drawn on the page: its
+	 * dashes keep the step of the dashes before whatever hides the line between.
+	 */
+	fromM: number;
+}
+
+/**
+ * A line people put on the map (a route), drawn over the surface where the ground it runs on
+ * is drawn: up the page by the scene's tilt. Nearer ground hides it as it hides the ground
+ * behind it, so only the stretches in sight are listed.
+ */
+export interface LineItem {
+	id: string;
+	/** IDs of the intent records this line was derived from. */
+	provenance: string[];
+	/** Content fingerprint: two lines with the same id and key draw identically. */
+	key: string;
+	look: LineLook;
+	runs: readonly LineRun[];
+}
+
+/** A stretch of a line as it is drawn on the page: x, y pairs, each lifted by the height of its ground. */
+export function runOnPage({ points, heightsM }: LineRun, liftPerM: number): Float64Array {
+	const drawn = new Float64Array(points.length);
+	for (let k = 0; k + 1 < points.length; k += 2) {
+		drawn[k] = points[k] ?? 0;
+		drawn[k + 1] = (points[k + 1] ?? 0) - (heightsM[k / 2] ?? 0) * liftPerM;
+	}
+	return drawn;
+}
+
+/**
+ * What to draw of a stretch of a line, on the page: the stretch itself for a solid line, and
+ * for a dashed one each dash, in step with the dashes of the stretches before it. Every
+ * backend draws these, so a dash falls in the same place on screen and in export.
+ */
+export function strokesOf(run: LineRun, { dashM }: LineLook, liftPerM: number): Float64Array[] {
+	const drawn = runOnPage(run, liftPerM);
+	if (!dashM) return [drawn];
+	const [dash, gap] = dashM;
+	const period = dash + gap;
+	if (!(dash > 0) || !(period > 0)) return [drawn];
+	const strokes: Float64Array[] = [];
+	// How far into its period the pattern is where the stretch begins.
+	let into = run.fromM - Math.floor(run.fromM / period) * period;
+	let stroke: number[] = [];
+	for (let k = 0; k + 3 < drawn.length; k += 2) {
+		const ax = drawn[k] ?? 0;
+		const ay = drawn[k + 1] ?? 0;
+		const bx = drawn[k + 2] ?? 0;
+		const by = drawn[k + 3] ?? 0;
+		const length = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+		let at = 0;
+		while (at < length) {
+			const inked = into < dash;
+			const left = (inked ? dash : period) - into;
+			const step = Math.min(left, length - at);
+			if (inked) {
+				if (stroke.length === 0)
+					stroke.push(ax + ((bx - ax) * at) / length, ay + ((by - ay) * at) / length);
+				const to = at + step;
+				stroke.push(ax + ((bx - ax) * to) / length, ay + ((by - ay) * to) / length);
+			}
+			at += step;
+			into += step;
+			if (into >= period) into = 0;
+			else if (inked && into >= dash && stroke.length > 0) {
+				strokes.push(Float64Array.from(stroke));
+				stroke = [];
+			}
+		}
+	}
+	if (stroke.length > 0) strokes.push(Float64Array.from(stroke));
+	return strokes;
+}
+
 export interface Bounds {
 	minX: number;
 	minY: number;
@@ -211,6 +354,10 @@ export interface Scene {
 	climate?: ClimateField;
 	/** In draw order, back to front. */
 	items: SceneItem[];
+	/** The lines people put on the map, drawn over the surface and under the marks, in this order; absent where there is none. */
+	lines?: LineItem[];
+	/** What people put on the map at a point, drawn over the surface in this order; absent where there is none. */
+	marks?: MarkItem[];
 }
 
 export {

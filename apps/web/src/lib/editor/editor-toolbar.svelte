@@ -10,9 +10,19 @@
 	import { BRUSH_MIN_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import KeyCue from './key-cue.svelte';
+	import KeyedText from './keyed-text.svelte';
 	import { keyCue, SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
-	import { TOOLS, type ToolId, toolById, toolHint, toolLabel, toolsOf } from './tools';
+	import {
+		finestBrushReason,
+		TOOLS,
+		type ToolId,
+		toolBrushes,
+		toolById,
+		toolHint,
+		toolLabel,
+		toolsOf,
+	} from './tools';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -21,6 +31,7 @@
 	 * world's content pack has anything for, each called what the pack calls it.
 	 */
 	const tools = $derived(toolsOf(editor.stage, editor.content));
+	const inHand = $derived(toolById(editor.tool));
 
 	function selectTool(value: string) {
 		const tool = TOOLS.find((candidate) => candidate.id === value);
@@ -56,18 +67,22 @@
 						</ToggleGroup.Item>
 					{/snippet}
 				</Tooltip.Trigger>
-				<Tooltip.Content side="right" class="max-w-56">
-					<div class="flex items-center gap-2 font-medium">
+				<!--
+					The tool's name and key over what it does. A tooltip is laid out as a row with a
+					key at its end, and padded for that: this one is a column, padded alike on both sides.
+				-->
+				<Tooltip.Content side="right" class="max-w-56 flex-col items-start gap-1 has-data-[slot=kbd]:pr-3">
+					<div class="flex items-center gap-2 font-medium" data-slot="tool-name">
 						{toolLabel(tool, editor.content)}
 						<Kbd.Root>{tool.shortcut.toUpperCase()}</Kbd.Root>
 					</div>
-					<p class="opacity-80">{toolHint(tool, editor.stage, editor.content)}</p>
+					<p class="opacity-80"><KeyedText words={toolHint(tool, editor.stage, editor.content)} /></p>
 				</Tooltip.Content>
 			</Tooltip.Root>
 		{/each}
 	</ToggleGroup.Root>
 
-	{#if toolById(editor.tool).paints}
+	{#if toolBrushes(inHand)}
 		<Separator />
 		<ToolButton
 			size="icon-lg"
@@ -86,7 +101,7 @@
 			disabledReason={editor.canShrinkBrush
 				? undefined
 				: editor.brush.paintPx > BRUSH_MIN_PX
-					? 'Finest detail the map holds at this zoom. Zoom out to paint with a smaller brush.'
+					? finestBrushReason(inHand, editor.content)
 					: 'Smallest brush size'}
 			onclick={() => editor.resizeBrush(-1)}
 		/>

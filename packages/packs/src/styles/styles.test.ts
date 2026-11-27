@@ -2,7 +2,7 @@ import type { ColorRole, ColorScheme } from '@map/scene';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
 import { COLOR_STYLE, DEFAULT_STYLE, STYLE_PACKS } from '../registry';
-import type { StylePack } from './types';
+import type { StylePack, SymbolShape } from './types';
 
 const SCHEMES: readonly ColorScheme[] = ['light', 'dark'];
 const HEX_COLOR = /^#[0-9a-f]{6}$/;
@@ -19,6 +19,21 @@ const TELLS_BANDS_APART = 4;
 const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 /** Two realms' bands, where each is strongest, differ by at least this, of 255. */
 const TELLS_REALMS_APART = 25;
+/** A mark's ink and what it lies on differ by at least this, across red, green and blue of 255. */
+const TELLS_MARKS_APART = 120;
+/** No shape of a mark reaches farther from its point than this, on paper. */
+const MOST_MARK_REACH_MM = 2;
+/** No route's line is wider than this, on paper: a line is finer than the smallest settlement's mark. */
+const MOST_LINE_WIDTH_MM = 0.4;
+/** A round shape's edge is tried at this many points round it. */
+const EDGE_POINTS = 32;
+/** A star has this many points, and a corner between each two. */
+const STAR_POINTS = 5;
+/** Lengths that are meant to be alike differ by no more than this share. */
+const ALIKE = 0.002;
+const FULL_TURN_DEG = 360;
+/** Corners that are meant to be evenly turned are within this of it, in degrees. */
+const EVENLY_DEG = 0.1;
 
 type Rgb = [number, number, number];
 
@@ -36,6 +51,31 @@ function apart(a: Rgb, b: Rgb): number {
 
 function lightness(color: Rgb): number {
 	return color.reduce((sum, channel, k) => sum + channel * (LIGHTNESS_SHARES[k] ?? 0), 0);
+}
+
+/** Whether a point lies on a shape of a mark: in a disc or a polygon, on a ring's line. */
+function covers(shape: SymbolShape, x: number, y: number): boolean {
+	const out = Math.sqrt(x * x + y * y);
+	if (shape.kind === 'disc') return out <= shape.radiusMm;
+	if (shape.kind === 'ring') return Math.abs(out - shape.radiusMm) <= shape.widthMm / 2;
+	let inside = false;
+	const corners = shape.pointsMm;
+	for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+		const [ax, ay] = corners[i] ?? [0, 0];
+		const [bx, by] = corners[j] ?? [0, 0];
+		if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+	}
+	return inside;
+}
+
+/** Points along the outer edge of a shape: a round one's at even turns, a polygon's corners. */
+function edgeOf(shape: SymbolShape): (readonly [number, number])[] {
+	if (shape.kind === 'polygon') return [...shape.pointsMm];
+	const out = shape.kind === 'disc' ? shape.radiusMm : shape.radiusMm + shape.widthMm / 2;
+	return Array.from({ length: EDGE_POINTS }, (_, k) => {
+		const turn = (k / EDGE_POINTS) * Math.PI * 2;
+		return [Math.cos(turn) * out, Math.sin(turn) * out] as const;
+	});
 }
 
 /** The ground as a style shows it on level lowland: dry, and soaked. */
@@ -77,6 +117,13 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			...tones.map((tone) => tone.color),
 			...terrain.realm.colors,
 			terrain.realm.line.color,
+			...Object.values(style.symbols).flatMap((shapes) => shapes.map(({ color }) => color)),
+			...Object.values(style.routes).flatMap(({ color, rim }) => [
+				color,
+				...(rim ? [rim.color] : []),
+			]),
+			style.bridge.color,
+			style.bridge.rim,
 		];
 		/** Every ground a realm's band may lie on: a mild climate's, a cold one's and a hot one's, dry and soaked, and snow. */
 		const groundsOf = (scheme: ColorScheme): Rgb[] => {
@@ -347,6 +394,136 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 		it('styles every class the content pack offers', () => {
 			for (const cls of fantasyPack.cover) expect(style.cover[cls.id]).toBeDefined();
 		});
+
+		it('has a mark for every settlement and site the content pack offers', () => {
+			for (const { id } of fantasyPack.points.classes) {
+				expect(style.symbols[id]?.length, id).toBeGreaterThan(0);
+			}
+		});
+
+		it('gives every mark shapes with a size, each no larger than a name beside it could clear', () => {
+			for (const [classId, shapes] of Object.entries(style.symbols)) {
+				for (const shape of shapes) {
+					// A polygon is sized by the corner farthest from its point.
+					const sizes =
+						shape.kind === 'disc'
+							? [shape.radiusMm]
+							: shape.kind === 'ring'
+								? [shape.radiusMm, shape.widthMm]
+								: [Math.max(...shape.pointsMm.map(([x, y]) => Math.sqrt(x * x + y * y)))];
+					for (const size of sizes) {
+						expect(size, classId).toBeGreaterThan(0);
+						expect(size, classId).toBeLessThanOrEqual(MOST_MARK_REACH_MM);
+					}
+					if (shape.kind === 'ring') expect(shape.widthMm).toBeLessThan(shape.radiusMm * 2);
+					if (shape.kind === 'polygon') expect(shape.pointsMm.length).toBeGreaterThanOrEqual(3);
+				}
+			}
+		});
+
+		it('lays every mark’s ink on its paper, no edge or corner of it over the paper’s edge', () => {
+			for (const [classId, shapes] of Object.entries(style.symbols)) {
+				const paper = shapes.filter(({ color }) => color === 'symbol-halo');
+				const ink = shapes.filter(({ color }) => color === 'symbol');
+				expect(ink.length, classId).toBeGreaterThan(0);
+				for (const [x, y] of ink.flatMap(edgeOf)) {
+					expect(
+						paper.some((under) => covers(under, x, y)),
+						`${classId} at ${x}, ${y}`,
+					).toBe(true);
+				}
+			}
+		});
+
+		it('marks a capital with a star inside its ring: one point up, its five points alike', () => {
+			const shapes = style.symbols.capital ?? [];
+			const star = shapes.find((shape) => shape.kind === 'polygon');
+			const ring = shapes.find((shape) => shape.kind === 'ring');
+			if (star?.kind !== 'polygon' || ring?.kind !== 'ring') throw new Error('no star in a ring');
+			const corners = star.pointsMm.map(([x, y]) => ({
+				out: Math.sqrt(x * x + y * y),
+				turnDeg: (Math.atan2(y, x) * FULL_TURN_DEG) / (Math.PI * 2),
+			}));
+			expect(corners).toHaveLength(STAR_POINTS * 2);
+			const [top] = star.pointsMm;
+			expect(top?.[0]).toBe(0);
+			expect(top?.[1]).toBeLessThan(0);
+			const tips = corners.filter((_, k) => k % 2 === 0);
+			const inner = corners.filter((_, k) => k % 2 === 1);
+			const [tip] = tips;
+			const [waist] = inner;
+			if (!tip || !waist) throw new Error('no corners');
+			expect(waist.out).toBeLessThan(tip.out);
+			for (const { out } of tips) expect(Math.abs(out / tip.out - 1)).toBeLessThan(ALIKE);
+			for (const { out } of inner) expect(Math.abs(out / waist.out - 1)).toBeLessThan(ALIKE);
+			// Each corner is a tenth of a turn on from the last, clockwise down the page.
+			const step = FULL_TURN_DEG / corners.length;
+			corners.forEach(({ turnDeg }, k) => {
+				const from = corners[(k + corners.length - 1) % corners.length]?.turnDeg ?? 0;
+				const turned = (turnDeg - from + FULL_TURN_DEG) % FULL_TURN_DEG;
+				expect(Math.abs(turned - step)).toBeLessThan(EVENLY_DEG);
+			});
+			// The ring is drawn round the star, not through it.
+			expect(tip.out).toBeLessThanOrEqual(ring.radiusMm - ring.widthMm / 2);
+		});
+
+		it('draws every class of route the content pack offers, each in a line with a size and dashes that show', () => {
+			for (const { id } of fantasyPack.routes.classes) {
+				const line = style.routes[id];
+				if (!line) throw new Error(`no line for ${id}`);
+				expect(line.widthMm, id).toBeGreaterThan(0);
+				expect(line.widthMm, id).toBeLessThanOrEqual(MOST_LINE_WIDTH_MM);
+				for (const [dash, gap] of [line.dashMm ?? [1, 1], line.afloatDashMm]) {
+					expect(dash, id).toBeGreaterThan(0);
+					// A gap narrower than the line is closed by the line's round ends.
+					expect(gap, id).toBeGreaterThan(line.widthMm);
+				}
+				// Over water a route is told apart: its dashes there are not its dashes on land.
+				expect(line.afloatDashMm).not.toEqual(line.dashMm);
+				if (line.rim) expect(line.rim.widthMm, id).toBeGreaterThan(0);
+			}
+		});
+
+		it('tells the classes of route apart by their lines', () => {
+			const lines = fantasyPack.routes.classes.map(({ id }) => {
+				const { widthMm, dashMm } = style.routes[id] ?? { widthMm: 0 };
+				return JSON.stringify([widthMm, dashMm]);
+			});
+			expect(new Set(lines).size).toBe(lines.length);
+		});
+
+		it('marks a bridge with rails that clear the widest route between them, and are long enough to see', () => {
+			const { bridge } = style;
+			const widest = Math.max(
+				...Object.values(style.routes).map(({ widthMm, rim }) => widthMm + (rim?.widthMm ?? 0)),
+			);
+			for (const size of [bridge.gapMm, bridge.railMm, bridge.leastMm, bridge.flareMm]) {
+				expect(size).toBeGreaterThan(0);
+			}
+			expect(bridge.pastMm).toBeGreaterThanOrEqual(0);
+			expect(bridge.rimMm).toBeGreaterThanOrEqual(0);
+			// Between the rails' inner edges there is room for the line and half its rim either side.
+			expect(bridge.gapMm - bridge.railMm).toBeGreaterThanOrEqual(widest);
+			expect(bridge.leastMm).toBeGreaterThan(bridge.gapMm);
+		});
+
+		it.each(SCHEMES)(
+			'tells a mark’s ink from the paper round it, and that paper or the ink from every ground, in the %s scheme',
+			(scheme) => {
+				const ink = rgb(palette[scheme].symbol);
+				const rim = rgb(palette[scheme]['symbol-halo']);
+				expect(apart(ink, rim)).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
+				const water = [terrain.water.shallow, terrain.water.deep].map((role) =>
+					rgb(palette[scheme][role]),
+				);
+				// On ground the ink is as dark or light as, the rim still sets the mark off.
+				for (const land of [...groundsOf(scheme), ...water]) {
+					expect(Math.max(apart(ink, land), apart(rim, land))).toBeGreaterThanOrEqual(
+						TELLS_MARKS_APART,
+					);
+				}
+			},
+		);
 	},
 );
 

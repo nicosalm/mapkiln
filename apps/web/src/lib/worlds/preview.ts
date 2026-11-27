@@ -54,11 +54,12 @@ const T = SURFACE_TILE_CELLS;
 
 /**
  * What a world's picture is drawn from: everything the scene is derived from but its names,
- * its zones and where its polities' names were put, which the picture does not show.
+ * its zones, its settlements, its routes and where its polities' names were put, none of
+ * which the picture shows.
  */
 export function previewKey(input: DeriveInput): string {
-	const { entities: _, zones: __, polities = [], ...drawn } = input;
-	const held = polities.map(({ stand: ___, ...polity }) => polity);
+	const { entities: _, zones: __, points: ___, routes: ____, polities = [], ...drawn } = input;
+	const held = polities.map(({ stand: _____, ...polity }) => polity);
 	return `${PREVIEW.version}:${inputDigest({ ...drawn, polities: held })}`;
 }
 

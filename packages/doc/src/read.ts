@@ -3,7 +3,12 @@
 import {
 	type AreaOp,
 	type NamedType,
+	POINT_ANCHORS,
+	type PointFeature,
+	type PointKind,
 	type Polity,
+	type RouteEnd,
+	type RouteFeature,
 	SEEDED_TYPES,
 	type SurfaceOp,
 	type WorldLayers,
@@ -14,13 +19,17 @@ import * as Y from 'yjs';
 import type { z } from 'zod';
 import { decodeRings, GeometryKind } from './geometry';
 import {
+	AnchorSchema,
 	ColorSchema,
 	EntitySchema,
+	FeatureAnchorSchema,
 	FeatureSchema,
 	LabelSchema,
 	type PaintLayerRole,
 	PaintOpSchema,
 	PaintValueSchemas,
+	PointFeatureSchema,
+	RouteFeatureSchema,
 	SettingIdSchema,
 	SettingValueSchema,
 	SubtypeSchema,
@@ -32,8 +41,11 @@ import {
 	featuresMap,
 	layerOps,
 	POLITY,
+	pointFeatures,
+	pointKind,
 	REGION_LAYERS,
 	readMeta,
+	routeFeatures,
 	settingsMap,
 	ZONE,
 	zoneFeatures,
@@ -52,7 +64,8 @@ export interface NamedEntity {
 	/**
 	 * Where it holds on to the map, in world meters: its seed, or for a zone or a polity where
 	 * its name was put by hand; one left to itself has the middle of what was painted for it,
-	 * which stands in until a scene says where its name stands.
+	 * which stands in until a scene says where its name stands. For a settlement or a site,
+	 * where it was put.
 	 */
 	x: number;
 	y: number;
@@ -64,6 +77,10 @@ export interface WorldRead {
 	zones: Zone[];
 	/** The polities there are, by id: what the political layer's strokes are painted for. */
 	polities: Polity[];
+	/** The settlements and sites put on the map, by the id of the entity each is named by. */
+	points: PointFeature[];
+	/** The routes drawn on the map, by id, each as the stroke it was drawn with. */
+	routes: RouteFeature[];
 	/** Everything named, by id, so every client lists them alike. */
 	entities: NamedEntity[];
 	/** The style the world asks to be drawn in: a reference, which may name one this app lacks. */
@@ -173,6 +190,14 @@ interface Named {
 	zoneNames: Map<string, ZoneName>;
 	/** Each polity, by its entity's id. */
 	polityNames: Map<string, PolityName>;
+	/** The name of each entity that names a point feature, by its id, with the kind it names. */
+	pointNames: Map<string, PointName>;
+}
+
+/** The name a settlement or a site was put on the map for. */
+interface PointName {
+	name: string;
+	kind: PointKind;
 }
 
 /** The one point a record keeps, in world meters. */
@@ -215,6 +240,7 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 	const seeded: NamedEntity[] = [];
 	const zoneNames = new Map<string, ZoneName>();
 	const polityNames = new Map<string, PolityName>();
+	const pointNames = new Map<string, PointName>();
 	entitiesMap(doc).forEach((raw, id) => {
 		const where = `entities/${id}`;
 		const parsed = EntitySchema.safeParse(raw instanceof Y.Map ? raw.toJSON() : raw);
@@ -255,6 +281,15 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			});
 			return;
 		}
+		const kind = pointKind(parsed.data.type);
+		if (kind) {
+			if (locator.kind !== 'features') {
+				quarantined.push({ where, reason: `A ${kind} is not found by a ${locator.kind}` });
+				return;
+			}
+			pointNames.set(id, { name, kind });
+			return;
+		}
 		// A type from a newer app is kept and passed by.
 		const type = SEEDED_TYPES.find((candidate) => candidate === parsed.data.type);
 		if (!type) return;
@@ -275,7 +310,7 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
 		}
 	});
-	return { seeded, zoneNames, polityNames };
+	return { seeded, zoneNames, polityNames, pointNames };
 }
 
 const HALF = 0.5;
@@ -393,6 +428,192 @@ function readPolitical(
 	return { political, polities: polities.sort(byId), entities };
 }
 
+/**
+ * What a point feature holds on to (DATA_MODEL §4.5), if anything this app knows. An anchor
+ * gone wrong is quarantined by itself: its feature stands where it was put.
+ */
+function readAnchor(
+	raw: unknown,
+	where: string,
+	quarantined: Quarantined[],
+): PointFeature['anchor'] {
+	if (raw === undefined) return undefined;
+	const parsed = AnchorSchema.safeParse(raw);
+	if (!parsed.success) {
+		quarantined.push({ where: `${where}/anchor`, reason: 'Expected an anchor' });
+		return undefined;
+	}
+	return POINT_ANCHORS.find((anchor) => anchor === parsed.data.to);
+}
+
+/**
+ * The settlements and sites (DATA_MODEL §4.3), each under the entity it was put on the map
+ * for. One is nothing but a name and a point: one with no readable name of its kind, a name
+ * with no feature, and a second feature for a name that has one are each quarantined, never
+ * shown by halves.
+ */
+function readPoints(
+	doc: Y.Doc,
+	quantum: number,
+	pointNames: ReadonlyMap<string, PointName>,
+	quarantined: Quarantined[],
+): { points: PointFeature[]; entities: NamedEntity[]; namedBy: Map<string, string> } {
+	const points: PointFeature[] = [];
+	const entities: NamedEntity[] = [];
+	const put = new Set<string>();
+	/** The entity each point feature that was read is named by, by the feature's id. */
+	const namedBy = new Map<string, string>();
+	for (const [featureId, feature] of pointFeatures(doc)) {
+		const where = `features/${featureId}`;
+		const parsed = PointFeatureSchema.safeParse({
+			kind: feature.get(FEATURE_KEYS.kind),
+			class: feature.get(FEATURE_KEYS.class),
+			entityId: feature.get(FEATURE_KEYS.entityId),
+			pos: feature.get(FEATURE_KEYS.pos),
+			anchor: feature.get(FEATURE_KEYS.anchor),
+		});
+		if (!parsed.success) {
+			const reason = parsed.error.issues.map((issue) => issue.message).join('; ');
+			quarantined.push({ where, reason });
+			continue;
+		}
+		const { entityId } = parsed.data;
+		const named = pointNames.get(entityId);
+		const kind = pointKind(parsed.data.kind);
+		if (!named || !kind || named.kind !== kind) {
+			quarantined.push({ where, reason: `A ${parsed.data.kind} with no name` });
+			continue;
+		}
+		if (put.has(entityId)) {
+			quarantined.push({ where, reason: `A second ${kind} for one name` });
+			continue;
+		}
+		try {
+			const at = readPoint(parsed.data.pos, quantum);
+			const anchor = readAnchor(parsed.data.anchor, where, quarantined);
+			put.add(entityId);
+			namedBy.set(featureId, entityId);
+			points.push({
+				id: entityId,
+				kind,
+				classId: parsed.data.class,
+				...at,
+				...(anchor ? { anchor } : {}),
+			});
+			entities.push({ id: entityId, type: kind, name: named.name, ...at });
+		} catch (error) {
+			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	for (const [id, { kind }] of pointNames) {
+		if (!put.has(id)) {
+			quarantined.push({
+				where: `entities/${id}`,
+				reason: `The name of a ${kind} that is not there`,
+			});
+		}
+	}
+	const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+	return { points: points.sort(byId), entities, namedBy };
+}
+
+/** A route's stroke is a line through two points at least. */
+const MIN_PATH_VALUES = 4;
+
+/**
+ * What an end of a route holds on to: a settlement or a site, by the id of the entity it is
+ * named by, or another route that was read, by its own id. An anchor that cannot be read is
+ * quarantined by itself; one to a feature that is gone, to the route's own, or to something a
+ * newer app knows, is passed by. Either way the end lies where the stroke was drawn.
+ */
+function readEnd(
+	raw: unknown,
+	where: string,
+	own: string,
+	named: ReadonlyMap<string, string>,
+	routes: ReadonlySet<string>,
+	quarantined: Quarantined[],
+): RouteEnd | undefined {
+	if (raw === undefined) return undefined;
+	if (!AnchorSchema.safeParse(raw).success) {
+		quarantined.push({ where, reason: 'Expected an anchor' });
+		return undefined;
+	}
+	const held = FeatureAnchorSchema.safeParse(raw);
+	if (!held.success) return undefined;
+	const { featureId } = held.data;
+	const point = named.get(featureId);
+	if (point !== undefined) return { point };
+	return featureId !== own && routes.has(featureId) ? { route: featureId } : undefined;
+}
+
+/**
+ * The routes (DATA_MODEL §4.3), by id: each as the stroke it was drawn with, how far from it
+ * its way may run, and what its ends were drawn from and to. One whose record or stroke
+ * cannot be read is quarantined.
+ */
+function readRoutes(
+	doc: Y.Doc,
+	quantum: number,
+	named: ReadonlyMap<string, string>,
+	quarantined: Quarantined[],
+): RouteFeature[] {
+	/** Each route whose stroke was read, with what its record says its ends hold on to. */
+	const drawn: { route: RouteFeature; where: string; start: unknown; end: unknown }[] = [];
+	for (const [featureId, feature] of routeFeatures(doc)) {
+		const where = `features/${featureId}`;
+		const parsed = RouteFeatureSchema.safeParse({
+			kind: feature.get(FEATURE_KEYS.kind),
+			class: feature.get(FEATURE_KEYS.class),
+			path: feature.get(FEATURE_KEYS.path),
+			start: feature.get(FEATURE_KEYS.start),
+			end: feature.get(FEATURE_KEYS.end),
+		});
+		if (!parsed.success) {
+			const reason = parsed.error.issues.map((issue) => issue.message).join('; ');
+			quarantined.push({ where, reason });
+			continue;
+		}
+		try {
+			const { kind, rings } = decodeRings(parsed.data.path.points, quantum);
+			const [path] = rings;
+			if (
+				kind !== GeometryKind.path ||
+				rings.length !== 1 ||
+				!path ||
+				path.length < MIN_PATH_VALUES
+			) {
+				quarantined.push({ where, reason: 'Expected a line through two points or more' });
+				continue;
+			}
+			drawn.push({
+				route: {
+					id: featureId,
+					classId: parsed.data.class,
+					path,
+					corridorM: parsed.data.path.corridor * quantum,
+				},
+				where,
+				start: parsed.data.start,
+				end: parsed.data.end,
+			});
+		} catch (error) {
+			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	// An end holds on to a route only where that route was read: so the ends come last.
+	const read = new Set(drawn.map(({ route }) => route.id));
+	return drawn.map(({ route, where, start, end }) => {
+		const from = readEnd(start, `${where}/start`, route.id, named, read, quarantined);
+		const to = readEnd(end, `${where}/end`, route.id, named, read, quarantined);
+		return {
+			...route,
+			...(from === undefined ? {} : { from }),
+			...(to === undefined ? {} : { to }),
+		};
+	});
+}
+
 export function readWorld(doc: Y.Doc): WorldRead {
 	const meta = readMeta(doc);
 	const { quantum } = meta.surface;
@@ -406,8 +627,10 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			...op,
 			value: classOf(op.value, role),
 		}));
-	const { seeded, zoneNames, polityNames } = readEntities(doc, quantum, quarantined);
+	const { seeded, zoneNames, polityNames, pointNames } = readEntities(doc, quantum, quarantined);
 	const { zones, entities: zoned } = readZones(doc, quantum, zoneNames, quarantined);
+	const { points, entities: put, namedBy } = readPoints(doc, quantum, pointNames, quarantined);
+	const routes = readRoutes(doc, quantum, namedBy, quarantined);
 	const {
 		political,
 		polities,
@@ -418,7 +641,9 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		layers,
 		zones,
 		polities,
-		entities: [...seeded, ...zoned, ...held].sort((a, b) =>
+		points,
+		routes,
+		entities: [...seeded, ...zoned, ...held, ...put].sort((a, b) =>
 			a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
 		),
 		style: meta.defaultStyle,

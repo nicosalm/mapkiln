@@ -5,6 +5,7 @@ import {
 	type DeriveInput,
 	deriveMap,
 	type EngineCaches,
+	pointStandingAt,
 	polityStanding,
 	thingsAt,
 	zonesShown,
@@ -49,6 +50,10 @@ export const immediateEngine: Engine = {
 	standing: async (id, strokes) => {
 		const input = inputs.get(id);
 		return input && polityStanding(input, strokes, cachesOf(id));
+	},
+	stand: async (id, at, reachM) => {
+		const input = inputs.get(id);
+		return input ? pointStandingAt(input, at, reachM, cachesOf(id)) : at;
 	},
 	close: async (id) => {
 		caches.delete(id);

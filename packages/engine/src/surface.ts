@@ -15,6 +15,7 @@ import {
 } from 'clipper2-ts';
 import { PrefixFold } from './fold';
 import { ringToPath, type WorldFrame } from './geometry';
+import { type ClipWhole, clipNear, settledAll } from './near-clip';
 
 export type SurfaceValue = 'land' | 'water';
 
@@ -61,6 +62,29 @@ export function apply(clipType: ClipType, subject: Paths64, clip: Paths64): Path
 	return result;
 }
 
+/**
+ * How a stroke is clipped into a layer. Both ways give the very same rings: the second spares
+ * the clipper what lies far from the stroke, and is what makes a large layer quick to fold.
+ */
+export interface Clipping {
+	clip: ClipWhole;
+	/** The rings as one more pass of the clipper would leave them, with nothing to clip. */
+	settle(rings: Paths64): Paths64;
+}
+
+/** Every stroke against the whole of the layer: what `NEAR_CLIPPING` is held to. */
+export const WHOLE_CLIPPING: Clipping = {
+	clip: apply,
+	settle: (rings) => apply(ClipType.Union, rings, []),
+};
+
+/** Every stroke against what lies near it, and against the whole wherever that cannot be vouched for. */
+export const NEAR_CLIPPING: Clipping = {
+	clip: (clipType, subject, clip) =>
+		clipNear(clipType, subject, clip, apply) ?? apply(clipType, subject, clip),
+	settle: (rings) => settledAll(rings) ?? WHOLE_CLIPPING.settle(rings),
+};
+
 function isHole(path: Path64): boolean {
 	return area(path) < 0;
 }
@@ -74,7 +98,12 @@ function overlaps(a: Rect64, b: Rect64): boolean {
  * an outline drawn in several strokes becomes land. Water painted afterwards carves lakes.
  * Only a pocket the stroke touches can be newly enclosed, so only those are checked.
  */
-function fillEnclosed(land: Paths64, water: Paths64, stroke: Paths64): Paths64 {
+function fillEnclosed(
+	land: Paths64,
+	water: Paths64,
+	stroke: Paths64,
+	{ settle }: Clipping,
+): Paths64 {
 	const strokeBounds = getBoundsPaths(stroke);
 	const kept = land.filter((path) => {
 		if (!isHole(path)) return true;
@@ -86,7 +115,7 @@ function fillEnclosed(land: Paths64, water: Paths64, stroke: Paths64): Paths64 {
 			intersect([reversePath(path)], nearbyWater, FillRule.NonZero).length > 0
 		);
 	});
-	return kept.length === land.length ? land : apply(ClipType.Union, kept, []);
+	return kept.length === land.length ? land : settle(kept);
 }
 
 export interface FoldState {
@@ -96,24 +125,31 @@ export interface FoldState {
 
 const EMPTY_FOLD: FoldState = { land: [], water: [] };
 
-function applyOp(state: FoldState, op: SurfaceOp, index: number, frame: WorldFrame): FoldState {
+function applyOp(
+	state: FoldState,
+	op: SurfaceOp,
+	index: number,
+	frame: WorldFrame,
+	clipping: Clipping,
+): FoldState {
+	const { clip } = clipping;
 	const paths = opPaths(op, index, frame);
 	if (op.value === 'land') {
 		return {
-			land: fillEnclosed(apply(ClipType.Union, state.land, paths), state.water, paths),
+			land: fillEnclosed(clip(ClipType.Union, state.land, paths), state.water, paths, clipping),
 			water: state.water,
 		};
 	}
 	return {
-		land: apply(ClipType.Difference, state.land, paths),
-		water: apply(ClipType.Union, state.water, paths),
+		land: clip(ClipType.Difference, state.land, paths),
+		water: clip(ClipType.Union, state.water, paths),
 	};
 }
 
 /** The surface layer's fold: land, and the water painted explicitly (for the enclosure rule). */
 export class FoldCache extends PrefixFold<SurfaceOp, FoldState> {
-	constructor() {
-		super(EMPTY_FOLD, applyOp);
+	constructor(clipping: Clipping = NEAR_CLIPPING) {
+		super(EMPTY_FOLD, (state, op, index, frame) => applyOp(state, op, index, frame, clipping));
 	}
 }
 

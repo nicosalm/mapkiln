@@ -1,4 +1,5 @@
 import type { Ring } from '@map/scene';
+import type { Paths64 } from 'clipper2-ts';
 import type { WorldFrame } from './geometry';
 import type { SurfaceOp, SurfaceValue } from './surface';
 
@@ -34,4 +35,13 @@ export function op(
 		roughness: 1,
 		...overrides,
 	};
+}
+
+/**
+ * Paths with no negative zeros. The clipper may give a coordinate as -0 or as 0 by the way
+ * it came to it; the two are the same number to every later computation, and a stored fold
+ * keeps neither apart, so results are compared without the sign.
+ */
+export function unsigned(paths: Paths64): Paths64 {
+	return paths.map((path) => path.map((p) => ({ x: p.x + 0, y: p.y + 0, z: (p.z ?? 0) + 0 })));
 }

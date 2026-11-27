@@ -53,13 +53,26 @@ async function name(editor: Editor, ground: Point, text: string): Promise<string
 
 const AREA = toolById('zone');
 const REALM = toolById('polity');
+const ROAD = toolById('route');
 /** Where the realm of the viewed world is founded: in the land's east. */
 const REALM_AT = { x: 200_000, y: 0 };
+/** The road of the viewed world runs across the land's north, clear of what the tests point at. */
+const ROAD_FROM = { x: -300_000, y: -250_000 };
+const ROAD_TO = { x: 300_000, y: -250_000 };
+/** How far a road asked for in a test would run. */
+const ROAD_M = 100_000;
+
+/** Draws a road with the brush from one point of the ground to another. */
+function road(editor: Editor, from: Point, to: Point): void {
+	editor.beginRoute(editor.pageOf(from));
+	editor.extendRoute([editor.pageOf(to)]);
+	editor.endRoute(editor.pageOf(to));
+}
 
 /**
  * A rainless land, named Aldmere, with a forest in its west, named Greywood, a realm in its
- * east, a sea with no name and an area far out on it: seen in the stage where the world is
- * only viewed.
+ * east, a road across its north, a sea with no name and an area far out on it: seen in the
+ * stage where the world is only viewed.
  */
 async function viewed(): Promise<{ editor: Editor; forest: string; land: string }> {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -82,6 +95,9 @@ async function viewed(): Promise<{ editor: Editor; forest: string; land: string 
 	editor.commitName('Arendor');
 	await derived(editor);
 	editor.select(undefined);
+	editor.tool = 'route';
+	road(editor, ROAD_FROM, ROAD_TO);
+	await derived(editor);
 	editor.stage = 'view';
 	return { editor, forest, land };
 }
@@ -148,6 +164,20 @@ const ASKED: Record<string, (editor: Editor, at: Point) => void | Promise<void>>
 		editor.tool = 'polity';
 	},
 	realmOption: (editor) => editor.chooseToolOption(REALM, 2),
+	road: (editor, at) => road(editor, at, { x: at.x + ROAD_M, y: at.y }),
+	roadByKey: (editor, at) => {
+		editor.keyRoute(editor.pageOf(at));
+		editor.keyRoute(editor.pageOf({ x: at.x + ROAD_M, y: at.y }));
+	},
+	removeRoad: (editor) => {
+		editor.selectRoute(editor.routes[0]?.id);
+		editor.removeSelected();
+	},
+	removeRoadFromList: (editor) => editor.removeRoute(editor.routes[0]?.id ?? ''),
+	roadTool: (editor) => {
+		editor.tool = 'route';
+	},
+	roadOption: (editor) => editor.chooseToolOption(ROAD, 1),
 };
 
 describe('the View stage', () => {
@@ -179,7 +209,16 @@ describe('the View stage', () => {
 	it('holds against the keys of other stages’ tools, and takes up its own', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.stage = 'view';
-		for (const tool of ['land', 'water', 'relief', 'cover', 'zone'] as const) {
+		for (const tool of [
+			'land',
+			'water',
+			'relief',
+			'cover',
+			'zone',
+			'polity',
+			'point',
+			'route',
+		] as const) {
 			editor.tool = tool;
 			expect(editor.stage).toBe('view');
 			expect(editor.tool).toBe('select');
@@ -209,7 +248,8 @@ describe('the View stage', () => {
 		const { editor } = await viewed();
 		const { doc } = editor.world;
 		const before = encodeStateAsUpdate(doc);
-		const { revision, layers, zones, polities, entities, settings, style } = editor;
+		const { revision, layers, zones, polities, routes, entities, settings, style } = editor;
+		expect(routes).toHaveLength(1);
 		const asked = fc.tuple(
 			fc.constantFrom(...Object.keys(ASKED)),
 			fc.constantFrom(WEST, BARE, OPEN_SEA),
@@ -221,6 +261,7 @@ describe('the View stage', () => {
 				expect(editor.revision).toBe(revision);
 				expect(editor.naming).toBeUndefined();
 				expect(editor.placingId).toBeUndefined();
+				expect(editor.drawingRoute).toBe(false);
 				expect(encodeStateAsUpdate(doc)).toEqual(before);
 			}),
 			{ numRuns: SEQUENCES },
@@ -228,6 +269,7 @@ describe('the View stage', () => {
 		expect(editor.layers).toBe(layers);
 		expect(editor.zones).toBe(zones);
 		expect(editor.polities).toBe(polities);
+		expect(editor.routes).toBe(routes);
 		expect(editor.entities).toBe(entities);
 		expect(editor.settings).toBe(settings);
 		expect(editor.style).toBe(style);

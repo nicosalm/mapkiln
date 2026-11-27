@@ -10,8 +10,10 @@ import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
 import { cosSin } from '@map/shared';
 import { ClipType, type Path64, type Paths64 } from 'clipper2-ts';
+import { nearestCourse, wetOf } from './course-water';
 import { distance, pathToRing, type WorldFrame } from './geometry';
 import type { NamedArea } from './named-area';
+import { POINT_KINDS, type PointAnchor, type PointKind, type PointStanding } from './points';
 import {
 	type IndexedRing,
 	inBounds,
@@ -38,8 +40,11 @@ export type SeededType = (typeof SEEDED_TYPES)[number];
 export const PAINTED_TYPES = ['zone', 'polity'] as const;
 export type PaintedType = (typeof PAINTED_TYPES)[number];
 
-/** Every kind of thing that has a name: those a seed names, and those painted for theirs. */
-export const NAMED_TYPES = [...SEEDED_TYPES, ...PAINTED_TYPES] as const;
+/**
+ * Every kind of thing that has a name: those a seed names, those painted for theirs, and
+ * those put on the map at a point for theirs.
+ */
+export const NAMED_TYPES = [...SEEDED_TYPES, ...PAINTED_TYPES, ...POINT_KINDS] as const;
 export type NamedType = (typeof NAMED_TYPES)[number];
 
 /** A name's hold on the map: the kind of thing it names, and the point that says which. */
@@ -57,7 +62,7 @@ export type Thing =
 	| { type: 'landmass' }
 	| { type: 'water-body'; body: 'lake' | 'sea' }
 	| { type: 'watercourse' }
-	| { type: 'relief' | 'cover-area' | PaintedType; classId: ClassId };
+	| { type: 'relief' | 'cover-area' | PaintedType | PointKind; classId: ClassId };
 
 /** Where a name stands, as derived. */
 export interface Placement {
@@ -65,7 +70,8 @@ export interface Placement {
 	id: string;
 	/**
 	 * Where the name holds on, in world meters: its seed, or a point of the thing found near
-	 * it; for a zone or a polity, where its ground is roomiest or where its name was put by hand.
+	 * it; for a zone or a polity, where its ground is roomiest or where its name was put by
+	 * hand; for a point feature, where it stands.
 	 */
 	x: number;
 	y: number;
@@ -74,6 +80,8 @@ export interface Placement {
 	 * part of its zone was let go, or when its polity holds no land.
 	 */
 	thing?: Thing;
+	/** What a point feature stands on now, where it holds on to anything. */
+	on?: PointAnchor;
 }
 
 /** Something a pointer is over. */
@@ -109,6 +117,8 @@ export interface Nameable {
 	zones: readonly NamedArea[];
 	/** Every polity, with or without land: no two hold the same ground. */
 	polities: readonly NamedArea[];
+	/** Every point feature, where it stands. */
+	points: readonly PointStanding[];
 	frame: WorldFrame;
 	metersPerMm: number;
 }
@@ -229,105 +239,8 @@ function areaAt(
 	return undefined;
 }
 
-/** The stretch of a course that carries water, and where it lies. */
-export interface Wet {
-	/** The first and last points of the stretch. */
-	from: number;
-	to: number;
-	bounds: { minX: number; minY: number; maxX: number; maxY: number };
-	/** Half the water's width where it is widest. */
-	widestHalf: number;
-}
-
-const wetStretches = new WeakMap<Watercourse, Wet | null>();
-
-export function wetOf(course: Watercourse): Wet | undefined {
-	let wet = wetStretches.get(course);
-	if (wet === undefined) {
-		const { halves, course: points } = course;
-		const from = halves.findIndex((half) => half > 0);
-		wet = null;
-		if (from >= 0) {
-			const bounds = {
-				minX: Number.POSITIVE_INFINITY,
-				minY: Number.POSITIVE_INFINITY,
-				maxX: Number.NEGATIVE_INFINITY,
-				maxY: Number.NEGATIVE_INFINITY,
-			};
-			let to = from;
-			let widestHalf = 0;
-			// A course has its dry valley above its source, and never dries up below it.
-			for (let i = Math.max(0, from - 1); i < halves.length; i++) {
-				const x = points[i * 2] ?? 0;
-				const y = points[i * 2 + 1] ?? 0;
-				bounds.minX = Math.min(bounds.minX, x);
-				bounds.maxX = Math.max(bounds.maxX, x);
-				bounds.minY = Math.min(bounds.minY, y);
-				bounds.maxY = Math.max(bounds.maxY, y);
-				widestHalf = Math.max(widestHalf, halves[i] ?? 0);
-				to = i;
-			}
-			wet = { from: Math.max(0, from - 1), to, bounds, widestHalf };
-		}
-		wetStretches.set(course, wet);
-	}
-	return wet ?? undefined;
-}
-
-interface NearestCourse {
-	course: Watercourse;
-	x: number;
-	y: number;
-	/** How far the point lies from the water's edge, in whole coordinate units; none inside it. */
-	distance: number;
-}
-
-/** The nearest water of any course to a point in world meters, within a distance of its banks. */
-function nearestCourse(
-	{ courses, frame }: Nameable,
-	x: number,
-	y: number,
-	withinM: number,
-): NearestCourse | undefined {
-	let best: NearestCourse | undefined;
-	for (const course of courses) {
-		const wet = wetOf(course);
-		if (!wet) continue;
-		const reach = withinM + wet.widestHalf;
-		const { bounds } = wet;
-		if (
-			x < bounds.minX - reach ||
-			x > bounds.maxX + reach ||
-			y < bounds.minY - reach ||
-			y > bounds.maxY + reach
-		) {
-			continue;
-		}
-		const { course: points, halves } = course;
-		for (let i = wet.from; i < wet.to; i++) {
-			const ax = points[i * 2] ?? 0;
-			const ay = points[i * 2 + 1] ?? 0;
-			const alongX = (points[i * 2 + 2] ?? 0) - ax;
-			const alongY = (points[i * 2 + 3] ?? 0) - ay;
-			const lengthSquared = alongX * alongX + alongY * alongY;
-			const t =
-				lengthSquared > 0
-					? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
-					: 0;
-			const onX = ax + alongX * t;
-			const onY = ay + alongY * t;
-			const half = (halves[i] ?? 0) + ((halves[i + 1] ?? 0) - (halves[i] ?? 0)) * t;
-			const fromBank = Math.max(0, distance(x - onX, y - onY) - half);
-			if (fromBank > withinM) continue;
-			const away = Math.round(fromBank / frame.quantumM);
-			if (!best || away < best.distance) best = { course, x: onX, y: onY, distance: away };
-		}
-	}
-	return best;
-}
-
 function courseAt(nameable: Nameable, x: number, y: number, withinM: number): Hold | undefined {
-	const near = nearestCourse(nameable, x, y, withinM);
+	const near = nearestCourse(nameable.courses, nameable.frame.quantumM, x, y, withinM);
 	return near && { thing: WATERCOURSE, x: near.x, y: near.y, course: near.course };
 }
 
@@ -427,7 +340,7 @@ function paintedAreas(nameable: Nameable, type: PaintedType): readonly NamedArea
 
 /**
  * Where every name stands in what a derive made: those a seed holds, in the order they were
- * given, then the zones in theirs, then the polities in theirs.
+ * given, then the zones in theirs, the polities in theirs and the point features in theirs.
  */
 export function placesOf(
 	seeds: readonly EntitySeed[],
@@ -461,6 +374,13 @@ export function placesOf(
 		...PAINTED_TYPES.flatMap((type) =>
 			paintedAreas(nameable, type).map((area) => areaPlace(type, area)),
 		),
+		...nameable.points.map(({ id, kind, classId, x, y, on }) => ({
+			id,
+			x,
+			y,
+			thing: { type: kind, classId },
+			...(on ? { on } : {}),
+		})),
 	];
 }
 
@@ -594,9 +514,10 @@ function shown(nameable: Nameable, hold: Hold, stepM: number): Pick<Found, 'ring
  * What a pointer can be over, uppermost first: water running over cover over relief, then
  * the zones painted there, the polity that holds the ground, and the land or the sea under it
  * all. A zone is often wide, and a forest or a range inside it is the more particular thing to
- * mean; a polity is wider yet.
+ * mean; a polity is wider yet. A point feature is not among them: it is no part of the
+ * ground, and a pointer is over one where its mark is drawn, which whoever draws it says.
  */
-const UPPERMOST_FIRST: readonly NamedType[] = [
+const UPPERMOST_FIRST: readonly Exclude<NamedType, PointKind>[] = [
 	'watercourse',
 	'cover-area',
 	'relief',

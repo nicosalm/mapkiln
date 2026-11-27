@@ -16,4 +16,24 @@ export const fantasyPack: ContentPack = {
 	watercourses: [{ id: 'river', label: 'River', noun: 'river' }],
 	zones: [{ id: 'area', label: 'Area', noun: 'area' }],
 	polities: [{ id: 'realm', label: 'Realm', noun: 'realm', plural: 'realms' }],
+	points: {
+		label: 'Settlement',
+		noun: 'settlement',
+		classes: [
+			{ id: 'village', label: 'Village', noun: 'village', kind: 'settlement' },
+			{ id: 'town', label: 'Town', noun: 'town', kind: 'settlement' },
+			{ id: 'city', label: 'City', noun: 'city', kind: 'settlement' },
+			{ id: 'capital', label: 'Capital', noun: 'capital', kind: 'settlement' },
+			{ id: 'landmark', label: 'Landmark', noun: 'landmark', kind: 'site' },
+		],
+	},
+	routes: {
+		label: 'Road',
+		noun: 'road',
+		plural: 'roads',
+		classes: [
+			{ id: 'road', label: 'Road', noun: 'road', profile: 'road' },
+			{ id: 'trail', label: 'Trail', noun: 'trail', profile: 'trail' },
+		],
+	},
 };

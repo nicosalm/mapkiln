@@ -19,7 +19,18 @@ import { ringToPath, type WorldFrame } from './geometry';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
 import { type EntitySeed, PlaceCache, type Placement, placesOf } from './places';
+import {
+	markShapes,
+	PointCache,
+	type PointFeature,
+	type PointView,
+	pointMarks,
+	pointStandings,
+	type Standing,
+	standingAt,
+} from './points';
 import { RealmCache, realmTiles } from './realms';
+import { RouteCache, type RouteFeature, type RouteFound, routedItems } from './route-items';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
@@ -28,6 +39,7 @@ import {
 	carved,
 	climateField,
 	coverTiles,
+	groundReader,
 	HeightCache,
 	heightfield,
 	heightReachM,
@@ -86,6 +98,10 @@ export interface DeriveInput {
 	zones?: readonly Zone[];
 	/** The polities there are (DATA_MODEL §4.4): the political layer's strokes are painted for these. */
 	polities?: readonly Polity[];
+	/** The settlements and sites put on the map (DATA_MODEL §4.3), each under the name it was put for. */
+	points?: readonly PointFeature[];
+	/** The routes drawn on the map (DATA_MODEL §4.3), each as the stroke it was drawn with. */
+	routes?: readonly RouteFeature[];
 	generator?: SurfaceGenerator;
 }
 
@@ -99,6 +115,8 @@ export const DERIVE_STAGES = [
 	'cover',
 	'territories',
 	'surface',
+	'points',
+	'routes',
 	'zones',
 	'places',
 ] as const;
@@ -128,6 +146,8 @@ export interface EngineCaches {
 	territories: TerritoryCache;
 	realms: RealmCache;
 	zones: ZoneCache;
+	points: PointCache;
+	routes: RouteCache;
 	places: PlaceCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
@@ -150,6 +170,8 @@ export function createCaches(): EngineCaches {
 		territories: new TerritoryCache(),
 		realms: new RealmCache(),
 		zones: new ZoneCache(),
+		points: new PointCache(),
+		routes: new RouteCache(),
 		places: new PlaceCache(),
 		land: [],
 		sources: new Map(),
@@ -163,6 +185,8 @@ export interface Derived {
 	 * theirs, then the polities in theirs.
 	 */
 	places: Placement[];
+	/** Each route that has a way, in the order the routes were given: how long that way is. */
+	routes: RouteFound[];
 	stats: DeriveStats;
 }
 
@@ -335,6 +359,42 @@ export function polityStanding(
 		caches.territories,
 	);
 	return founded && founded.outline.length > 0 ? { x: founded.x, y: founded.y } : undefined;
+}
+
+/** How a world's point features hold on: how far a river or a shore may lie from where one was put. */
+function pointView(
+	{ points }: WorldConfig,
+	frame: WorldFrame,
+	{ metersPerMm }: ViewSpec,
+): PointView {
+	return {
+		frame,
+		holdM: points.holdMm * metersPerMm,
+		shoreInsetM: points.shoreInsetMm * metersPerMm,
+	};
+}
+
+/**
+ * Where a point feature put at a point would stand, in the world as `caches` last derived it
+ * from `input`: on the watercourse or the shore within `reachM` of the point, and otherwise
+ * at the point itself. A derive of the world with it put there says the same, having worked
+ * it out the same way, for as long as what it stands on lies within the hold of where it
+ * was put.
+ */
+export function pointStandingAt(
+	input: DeriveInput,
+	at: GroundPoint,
+	reachM: number,
+	caches: EngineCaches,
+): Standing {
+	const view = pointView(worldConfig(input.style, input.settings), input.frame, input.view);
+	return standingAt(
+		at.x,
+		at.y,
+		Math.min(reachM, view.holdM),
+		{ land: caches.land, courses: caches.watercourses.last?.watershed.courses ?? [] },
+		view,
+	);
 }
 
 function boundsRing({ minX, minY, maxX, maxY }: Bounds): Float64Array {
@@ -517,6 +577,47 @@ export function deriveMap(
 			caches.surface,
 		),
 	);
+	// Where each settlement and site stands: on the river or the shore it was put on, while
+	// one lies near where it was put. Its mark is drawn where the ground there is drawn.
+	const { standings, marks } = timed('points', () => {
+		const stood = pointStandings(
+			input.points ?? [],
+			{ land: coastPaths, courses },
+			pointView(config, frame, view),
+			caches.points,
+		);
+		const ground = groundReader(heights);
+		return {
+			standings: stood,
+			marks: pointMarks(
+				stood,
+				markShapes(style.symbols, view.metersPerMm),
+				(x, y) => ground.heightAt(x, y),
+				caches.points,
+			),
+		};
+	});
+	// The way each route takes over the ground as the rivers carved it, between where the
+	// things it was drawn from and to stand now: its line where it is in sight, and a bridge
+	// where it crosses a watercourse.
+	const routed = timed('routes', () =>
+		routedItems(
+			input.routes ?? [],
+			new Map(standings.map(({ id, x, y }) => [id, { x, y }])),
+			heights,
+			courses,
+			{
+				generator: config.routes,
+				classes: content.routes.classes,
+				style,
+				metersPerMm: view.metersPerMm,
+				liftPerM: look.liftPerM,
+				maxHeightM: maxHeightM(config.terrain),
+				extent: view.extent,
+			},
+			caches.routes,
+		),
+	);
 	// Zones read nothing the land or the weather made: only their own strokes and the world's edge.
 	const zones = timed('zones', () =>
 		zoneAreas(
@@ -552,6 +653,7 @@ export function deriveMap(
 				courses,
 				zones,
 				polities: realmsNamed,
+				points: standings,
 				frame,
 				metersPerMm: view.metersPerMm,
 			},
@@ -566,8 +668,12 @@ export function deriveMap(
 			...(heights.sea ? { sea: heights.sea } : {}),
 			...(climate ? { climate } : {}),
 			items: surface,
+			...(routed.lines.length > 0 ? { lines: routed.lines } : {}),
+			// A bridge lies under the mark of a town that stands at it.
+			...(routed.marks.length + marks.length > 0 ? { marks: [...routed.marks, ...marks] } : {}),
 		},
 		places,
+		routes: routed.found,
 		stats: {
 			opsReplayed: caches.fold.replayed - replayedBefore,
 			...(stageMs ? { stageMs } : {}),

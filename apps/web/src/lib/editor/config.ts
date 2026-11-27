@@ -81,3 +81,39 @@ export const GRID_LINE_WIDTH_PX = 1;
  * vanished on colored land and on the sea's bands.
  */
 export const GRID_LINE_ALPHA = 0.2;
+
+/** A settlement or a site put within this far, on screen, of a river or a shore stands on it. */
+export const POINT_SNAP_REACH_PX = 14;
+/** A mark is pointed at from at least this far off its middle, on screen, however small it is drawn. */
+export const POINT_HIT_MIN_PX = 9;
+/** The ring that shows a mark is selected or pointed at stands this far outside it, on screen. */
+export const POINT_OUTLINE_GAP_PX = 4;
+/** That ring is drawn through this many points. */
+export const POINT_OUTLINE_SIDES = 48;
+/** A mark's name stands this far beside it, on screen. */
+export const POINT_TAG_GAP_PX = 6;
+/**
+ * Name tags are laid out again once a pan has carried the view this far on screen: between,
+ * one transform moves them all.
+ */
+export const TAG_ANCHOR_STEP_PX = 256;
+/** At most this many names of marks are shown at once: past it, those of the largest marks. */
+export const MOST_MARK_TAGS = 120;
+/** How strongly a mark not yet on the map shows. */
+export const GHOST_MARK_ALPHA = 0.55;
+/** The ring round a mark that would stand on a river or a shore: this far outside it, this wide. */
+export const SNAP_RING_GAP_PX = 5;
+export const SNAP_RING_WIDTH_PX = 1.5;
+
+/**
+ * The brush that draws routes opens this wide. Its band is room for a way to be found in, not
+ * ground to be painted, so it is wider than a brush that paints and keeps a size of its own:
+ * a fine brush taken up for a coast would otherwise leave a road no room to go round a hill.
+ */
+export const ROUTE_BRUSH_DEFAULT_PX = 72;
+/** The ring that shows where a route would join another is this far across, on screen. */
+export const ROUTE_JOIN_RING_PX = 5;
+/** A route's stroke is kept to within this far, on screen, of the line the brush took. */
+export const ROUTE_STROKE_WITHIN_PX = 1;
+/** A stroke whose ends come to lie nearer each other than this, on screen, draws no route. */
+export const ROUTE_MIN_PX = 8;

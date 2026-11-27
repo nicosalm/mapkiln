@@ -1,6 +1,8 @@
 export { type ClimateGenerator, climateGenerator } from './content/climate';
 export { fantasyPack } from './content/fantasy';
+export { type PointGenerator, pointGenerator } from './content/points';
 export { type PoliticalGenerator, politicalGenerator } from './content/political';
+export { type RouteGenerator, type RoutingProfile, routeGenerator } from './content/routes';
 export { type SurfaceGenerator, surfaceGenerator } from './content/surface';
 export { type TerrainGenerator, terrainGenerator } from './content/terrain';
 export type {
@@ -8,8 +10,12 @@ export type {
 	ClassId,
 	ContentPack,
 	CoverClass,
+	PointClass,
+	PointClasses,
 	PolityClass,
 	ReliefClass,
+	RouteClass,
+	RouteClasses,
 	WatercourseClass,
 	ZoneClass,
 } from './content/types';
@@ -35,4 +41,10 @@ export { atlasStyle } from './styles/atlas';
 export { inkStyle } from './styles/ink';
 export type { Palette } from './styles/palette';
 export type { CoverTreatment } from './styles/treatments';
-export type { StylePack, TerrainStyle } from './styles/types';
+export type {
+	BridgeStyle,
+	LineStyle,
+	StylePack,
+	SymbolShape,
+	TerrainStyle,
+} from './styles/types';

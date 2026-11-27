@@ -67,6 +67,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - One token set (color, spacing, type scale, radius, elevation, motion) for both themes. Build UI from shadcn-svelte/bits-ui components; no one-off styled controls.
 - One icon set (Lucide), one tooltip style, one way to show shortcuts, consistent placement of panels and toolbars.
 - The same action has the same name, icon and shortcut everywhere.
+- A key named in a sentence (a tool's hint) is written with `keyCap` and shown as a key cap, called what the keyboard in use calls it (`#lib/editor/shortcuts.ts`, `keyed-text.svelte`): Option on an Apple keyboard, Alt on any other. Never spell a key out in the words.
 
 **Accessibility**
 

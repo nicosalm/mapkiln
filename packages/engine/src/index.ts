@@ -6,6 +6,7 @@ export {
 	type DeriveInput,
 	deriveMap,
 	type EngineCaches,
+	pointStandingAt,
 	polityStanding,
 	type WorldLayers,
 } from './derive';
@@ -28,6 +29,22 @@ export {
 	thingsAt,
 	zonesShown,
 } from './places';
+export {
+	markShapes,
+	POINT_ANCHORS,
+	POINT_KINDS,
+	type PointAnchor,
+	type PointFeature,
+	type PointKind,
+	type Standing,
+} from './points';
+export {
+	leastCorridorM,
+	type RouteEnd,
+	type RouteFeature,
+	type RouteFound,
+} from './route-items';
+export { type Crossing, thinnedStroke, type Way } from './routes';
 export { inputDigest, restoreScene, type SceneSnapshot, snapshotScene } from './scene-snapshot';
 export { type StrokeSample, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';

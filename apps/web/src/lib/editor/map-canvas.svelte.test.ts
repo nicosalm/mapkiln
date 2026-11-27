@@ -19,6 +19,11 @@ const WEST = { x: -150_000, y: 0 };
 const BARE = { x: 150_000, y: 0 };
 /** Close enough that the forest is many steps of the keyboard's pointer across. */
 const MAGNIFICATION = 16;
+/**
+ * A tag stands on a whole pixel, and all the tags are moved together by whole pixels: each is
+ * within this of where its name stands.
+ */
+const TAG_WITHIN_PX = 1;
 
 function square({ x, y }: Point, half: number): Float64Array {
 	return Float64Array.from([
@@ -301,8 +306,12 @@ describe('map canvas, areas', () => {
 		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
 		// The tag stands where the name was typed, in the middle of the loop.
 		const stands = tag('Hyrule Field').element().getBoundingClientRect();
-		expect(stands.left + stands.width / 2).toBeCloseTo(typedAt.left + typedAt.width / 2, 0);
-		expect(stands.top + stands.height / 2).toBeCloseTo(typedAt.top + typedAt.height / 2, 0);
+		expect(
+			Math.abs(stands.left + stands.width / 2 - (typedAt.left + typedAt.width / 2)),
+		).toBeLessThanOrEqual(TAG_WITHIN_PX);
+		expect(
+			Math.abs(stands.top + stands.height / 2 - (typedAt.top + typedAt.height / 2)),
+		).toBeLessThanOrEqual(TAG_WITHIN_PX);
 		const middle = editor.screenOf(BARE);
 		const host = canvas().element().getBoundingClientRect();
 		expect(Math.abs(stands.left + stands.width / 2 - host.left - middle.x)).toBeLessThan(8);
@@ -519,7 +528,9 @@ describe('map canvas, where the world is only viewed', () => {
 		expect(hint()).toMatch(/Enter selects what is named/);
 		expect(hint()).not.toMatch(/F2|Delete|renames|removes/);
 		editor.stage = 'places';
-		await expect.poll(() => hint()).toMatch(/F2 renames the selected name and Delete removes it/);
+		await expect
+			.poll(() => hint())
+			.toMatch(/F2 renames the selected name and Delete removes what is selected/);
 	});
 
 	it('has no accessibility violations, with a name selected', async () => {

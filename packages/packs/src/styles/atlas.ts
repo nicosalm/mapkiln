@@ -45,6 +45,8 @@ export const atlasStyle: StylePack = {
 			'realm-7': '#b3569c',
 			'realm-8': '#9a3046',
 			border: '#3a2f2a',
+			symbol: '#3a2a24',
+			'symbol-halo': '#f6efd9',
 		},
 		dark: {
 			paper: '#5d553f',
@@ -79,6 +81,8 @@ export const atlasStyle: StylePack = {
 			'realm-7': '#964884',
 			'realm-8': '#8c2d40',
 			border: '#0b0806',
+			symbol: '#f1e6cf',
+			'symbol-halo': '#1c1a14',
 		},
 	},
 	terrain: {
@@ -97,4 +101,7 @@ export const atlasStyle: StylePack = {
 		grain: { ...ink.grain, strength: 0.04 },
 	},
 	cover: inkStyle.cover,
+	symbols: inkStyle.symbols,
+	routes: inkStyle.routes,
+	bridge: inkStyle.bridge,
 };

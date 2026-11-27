@@ -122,7 +122,7 @@ describe('a world’s picture', () => {
 		expect(asked).toBe(3);
 	});
 
-	it('is the same picture for the same map, whatever is named or zoned on it, and another for another map', () => {
+	it('is the same picture for the same map, whatever is named, zoned, settled or drawn on it, and another for another map', () => {
 		const named = { ...island, entities: [{ id: 'e_1', type: 'landmass' as const, x: 0, y: 0 }] };
 		expect(previewKey(named)).toBe(previewKey(island));
 		const [stroke] = island.layers.surface;
@@ -138,6 +138,23 @@ describe('a world’s picture', () => {
 			],
 		};
 		expect(previewKey(zoned)).toBe(previewKey(island));
+		// Nor do a settlement and a road change it: the picture shows the land, not what is put on it.
+		const settled = {
+			...zoned,
+			points: [
+				{ id: 'e_holt', kind: 'settlement' as const, classId: 'town', x: ISLAND.x, y: ISLAND.y },
+			],
+			routes: [
+				{
+					id: 'f_road',
+					classId: 'road',
+					path: Float64Array.from([ISLAND.x, ISLAND.y, ISLAND.x + 100_000, ISLAND.y]),
+					corridorM: 20_000,
+					from: { point: 'e_holt' },
+				},
+			],
+		};
+		expect(previewKey(settled)).toBe(previewKey(island));
 		expect(previewKey(input(island.layers.surface, inkStyle))).not.toBe(previewKey(island));
 		expect(previewKey({ ...island, settings: { 'weather.rain': 0 } })).not.toBe(previewKey(island));
 		const more = input([...island.layers.surface, land('op_more', 0, 0, 50_000, 50_000)]);

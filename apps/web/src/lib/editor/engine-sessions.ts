@@ -10,10 +10,12 @@ import {
 	type Found,
 	type GroundPoint,
 	type Pointing,
+	pointStandingAt,
 	polityStanding,
 	restoreFold,
 	restoreScene,
 	type SceneSnapshot,
+	type Standing,
 	snapshotFold,
 	snapshotScene,
 	thingsAt,
@@ -121,6 +123,17 @@ export class EngineSessions {
 		const session = await this.#derived(worldId);
 		if (!session?.latest) return undefined;
 		return polityStanding(session.latest.input, strokes, session.caches);
+	}
+
+	/**
+	 * Where a settlement or a site put at a point would stand on a world's map as last derived:
+	 * on the watercourse or the shore within `reachM` of the point, and otherwise at the point
+	 * itself, as it does for a world that is not open.
+	 */
+	async stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing> {
+		const session = await this.#derived(worldId);
+		if (!session?.latest) return at;
+		return pointStandingAt(session.latest.input, at, reachM, session.caches);
 	}
 
 	/** A world's session with its map derived by the engine itself, if the world is open. */

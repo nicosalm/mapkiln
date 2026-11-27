@@ -1,4 +1,7 @@
 import {
+	drawRoute,
+	MAX_PATH_POINTS,
+	movePoint,
 	moveSeed,
 	type NamedEntity,
 	nameThing,
@@ -7,8 +10,10 @@ import {
 	paintStroke,
 	paintTerritory,
 	paintZone,
+	placePoint,
 	readWorld,
 	removeEntity,
+	removeRoute as removeRouteFeature,
 	renameEntity,
 	reshapeZone,
 	setLabelPlacement,
@@ -23,11 +28,22 @@ import {
 	type DeriveInput,
 	type Found,
 	inputDigest,
+	leastCorridorM,
+	markShapes,
 	type NamedType,
 	type PaintedType,
 	type Placement,
+	type PointAnchor,
+	type PointFeature,
 	type Pointing,
+	type PointKind,
 	type Polity,
+	type RouteEnd,
+	type RouteFeature,
+	type Standing,
+	type StrokeSample,
+	strokeShape,
+	thinnedStroke,
 	type WorldLayers,
 	type Zone,
 	zoneStanding,
@@ -36,6 +52,8 @@ import {
 	COLOR_STYLE,
 	type ContentPack,
 	DEFAULT_STYLE,
+	type PointClass,
+	type RouteClass,
 	resolveContentPack,
 	resolveStyle,
 	type SettingValues,
@@ -48,6 +66,9 @@ import {
 	type Bounds,
 	groundSource,
 	type HeightSource,
+	type MarkItem,
+	type MarkShape,
+	markReachM,
 	type Ring,
 	type Scene,
 	seenGroundY,
@@ -65,16 +86,35 @@ import {
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
 	METERS_PER_MM,
+	MOUSE_PRESSURE,
 	OUTLINE_STEP_PX,
+	POINT_HIT_MIN_PX,
+	POINT_OUTLINE_GAP_PX,
+	POINT_OUTLINE_SIDES,
 	POINT_REACH_PX,
+	POINT_SNAP_REACH_PX,
 	REVEAL_MARGIN_PX,
+	ROUTE_BRUSH_DEFAULT_PX,
+	ROUTE_JOIN_RING_PX,
+	ROUTE_MIN_PX,
+	ROUTE_STROKE_WITHIN_PX,
+	SNAP_RING_GAP_PX,
 	ZOOM_STEP,
 } from './config';
 import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement } from './measure';
-import { isPainted, isSeeded, NAME_GROUPS, nounOf } from './names';
+import {
+	isPainted,
+	isPoint,
+	isSeeded,
+	type MapThing,
+	NAME_GROUPS,
+	nounOf,
+	routeTitle,
+} from './names';
+import { drawnRoutes, middleOf, nearestOnRoutes, type OnRoute, showsWithin } from './route-lines';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
 import { STAGES, type StageId, stageById } from './stages';
 import {
@@ -96,6 +136,7 @@ import {
 	contains,
 	type Point,
 	pixelsPerMeter,
+	screenToWorld,
 	type View,
 	type Viewport,
 	worldToScreen,
@@ -126,10 +167,20 @@ export interface SettingState {
 	own: boolean;
 }
 
+/**
+ * Something at a point of the map: what the engine finds there, the mark of a settlement or a
+ * site, or a route, which has no name and is told by its feature.
+ */
+export interface FoundHere extends Omit<Found, 'thing'> {
+	thing: MapThing;
+	/** The route's feature, for a route. */
+	routeId?: string;
+}
+
 /** What a pointer is over: everything there, uppermost first, and the point of the page asked. */
 export interface Pointed {
 	page: Point;
-	found: Found[];
+	found: FoundHere[];
 }
 
 /** An outline where it is drawn on the page, in world meters. */
@@ -158,13 +209,94 @@ export interface WaitingGround {
 }
 
 /**
+ * A settlement or a site where it would be put (PLAN D75): the point it would be kept at,
+ * and where it would stand, on the river or the shore near that point or at the point itself.
+ */
+export interface PointGhost {
+	classId: string;
+	/** The point it would be kept at, in whole coordinate units. */
+	at: Point;
+	/** Where it would stand, on the ground. */
+	stand: Point;
+	/** What it would stand on, where it would hold on to anything. */
+	on?: PointAnchor;
+	/** The entity of the one being moved; none for one about to be put. */
+	moving?: string;
+}
+
+/**
+ * A settlement or a site that waits for its name where it was clicked: it is nothing but its
+ * name and its place, so nothing of it is in the world until the name is given.
+ */
+export interface WaitingPoint extends PointGhost {
+	/** The entity it will be named by, once it has its name. */
+	entityId: string;
+	kind: PointKind;
+}
+
+/** A mark drawn over the map that is not on it, or not yet: where it is drawn on the page. */
+export interface GhostMark {
+	x: number;
+	y: number;
+	shapes: readonly MarkShape[];
+	/** Whether it stands on a river or a shore it was put near. */
+	snapped: boolean;
+}
+
+/**
+ * What an end of a route would hold on to where the brush is (PLAN D76): a settlement or a
+ * site whose mark the brush touches, or another route whose line it touches.
+ */
+export interface RouteHold {
+	end: RouteEnd;
+	/** Where the end would lie, on the ground. */
+	at: Point;
+	/** Where that is drawn on the page. */
+	page: Point;
+	/** How far what is held on to reaches from there: a mark does, a route's line does not. */
+	reachM: number;
+}
+
+/** A ring drawn over the map round what a route's end holds on to: on the page, in world meters. */
+export interface SnapRing {
+	x: number;
+	y: number;
+	radiusM: number;
+}
+
+/** A route as it is listed and pointed at: it has no name, so it is told by what it runs between. */
+export interface RouteListing {
+	id: string;
+	/** The settlements it was drawn between, where it was drawn from or to any. */
+	title?: string;
+	/** What its class is called where it is chosen, and in a sentence. */
+	label: string;
+	noun: string;
+	/** How long its way is, once a scene has found it. */
+	lengthM?: number;
+}
+
+/** A stroke of the route tool as it is drawn. */
+interface RouteStroke {
+	classId: string;
+	/** Where the brush went on the ground: x, y pairs in world meters. */
+	ground: number[];
+	/** Where it went on the page: what its band is drawn from. */
+	page: StrokeSample[];
+	/** What it began on, if on anything. */
+	from?: RouteHold;
+}
+
+/**
  * A name being typed: another for an entity that has one, the first for one of the unnamed
- * things found at a point, or the name of a zone or a polity whose ground was just painted.
+ * things found at a point, the name of a zone or a polity whose ground was just painted, or
+ * the name of a settlement or a site just put on the map.
  */
 export type Naming =
 	| { entityId: string }
 	| { candidates: Found[]; chosen: number }
-	| { ground: WaitingGround };
+	| { ground: WaitingGround }
+	| { point: WaitingPoint };
 
 const CLEAR_LABEL = 'Clear';
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
@@ -178,6 +310,11 @@ const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over lan
 /** A stroke as the political layer would hold it, for asking the engine what it would come to. */
 function territoryOp({ id, shape }: ZoneStroke, entityId: string): AreaOp {
 	return { id, value: entityId, shape: [...shape], corridorM: 0, roughness: 0 };
+}
+
+/** Whether something found may be named by pointing at it: it has no name, and is no route. */
+function isNameable(found: FoundHere): found is Found {
+	return found.entityId === undefined && found.thing.type !== 'route';
 }
 
 /** Whether a tool's layer is ground painted for a name, and not a class painted on a paint layer. */
@@ -215,6 +352,42 @@ export class Editor {
 	zones = $state.raw<Zone[]>([]);
 	/** The polities there are, as the document has them. */
 	polities = $state.raw<Polity[]>([]);
+	/** The settlements and sites put on the world, as the document has them. */
+	points = $state.raw<PointFeature[]>([]);
+	/**
+	 * Each of them by the id of the entity it is named by. A name's tag asks for its mark on
+	 * every change of the view: looked up one by one in the list, fifteen hundred of them cost
+	 * a frame three milliseconds.
+	 */
+	#pointById = $derived(new Map(this.points.map((point) => [point.id, point])));
+	/** The class the point tool puts on the map: the pack's first until another is chosen. */
+	#pointClass = $state<string>();
+	/** What a click of the point tool would put where the pointer is, or where a mark being moved would go. */
+	pointGhost = $state.raw<PointGhost>();
+	/** The settlement or site being dragged to another place, by its entity's id. */
+	movingId = $state<string>();
+	/** The point of the page a ghost was last asked for; the newest asked wins. */
+	#ghostWanted: { page: Point; free: boolean } | undefined;
+	#ghosting = false;
+	/** Marks put or moved that the map does not show yet, each until the scene of its revision. */
+	#settling = $state.raw<{ ghost: PointGhost; revision: number }[]>([]);
+	/** The routes drawn on the world, as the document has them. */
+	routes = $state.raw<RouteFeature[]>([]);
+	/** Each of them by its feature's id. */
+	#routeById = $derived(new Map(this.routes.map((route) => [route.id, route])));
+	/** How long each route's way is in the latest scene, by the route's id. */
+	#routeLengths = $state.raw<ReadonlyMap<string, number>>(new Map());
+	/** The class the route tool draws: the pack's first until another is chosen. */
+	#routeClass = $state<string>();
+	/** The route that is selected, by its feature's id. */
+	selectedRouteId = $state<string>();
+	/**
+	 * What a stroke of the route tool begun where the pointer is would begin on; while one is
+	 * drawn, what it would end on if it were let go there.
+	 */
+	routeHold = $state.raw<RouteHold>();
+	/** The stroke of the route tool being drawn: its samples are added to in place. */
+	#routeStroke = $state.raw<RouteStroke>();
 	/** What a stroke of the zone tool does, while a zone is selected for it to work on. */
 	#zoneMode = $state<ZoneMode>('new');
 	/** What a stroke of the polity tool does. */
@@ -250,6 +423,8 @@ export class Editor {
 	>;
 	/** Everything named, as the document has it. */
 	entities = $state.raw<NamedEntity[]>([]);
+	/** Each of them by its id: the outline and the names' tags look them up by the hundred. */
+	#entityById = $derived(new Map(this.entities.map((entity) => [entity.id, entity])));
 	/** Where each name stands in the latest scene, by entity id. */
 	places = $state.raw<ReadonlyMap<string, Placement>>(new Map());
 	/** The named thing that is selected. */
@@ -273,8 +448,11 @@ export class Editor {
 	measuring = $state(false);
 	/** The alignment grid drawn over the map; remembered per browser. */
 	gridShown = $state(readGridShown());
-	/** The brush size the user chose. */
-	brushPx = $state(BRUSH_DEFAULT_PX);
+	/**
+	 * The brush sizes the user chose: one for the brushes that paint, and one for the tool that
+	 * draws routes, whose band is room to find a way in.
+	 */
+	#brushPx = $state({ paints: BRUSH_DEFAULT_PX, draws: ROUTE_BRUSH_DEFAULT_PX });
 	view = $state.raw<View>({ centerX: 0, centerY: 0, magnification: HOME_MAGNIFICATION });
 	viewport = $state.raw<Viewport>({ widthPx: 1, heightPx: 1 });
 	canUndo = $state(false);
@@ -293,6 +471,20 @@ export class Editor {
 	 * scene lags the world, so a scene is never drawn in another style's colors.
 	 */
 	sceneStyle = $state.raw<StylePack>(DEFAULT_STYLE);
+	/** The marks of that style at the map's scale, by class: worked out once for the style. */
+	#shapesOf = $derived(markShapes(this.sceneStyle.symbols, METERS_PER_MM));
+	/**
+	 * The routes of the latest scene where they are drawn: what a pointer meets of a road, and
+	 * what another road joins.
+	 */
+	#drawnRoutes = $derived(drawnRoutes(this.scene?.lines ?? [], this.scene?.terrain.liftPerM ?? 0));
+	/**
+	 * The narrowest the route tool's brush goes: the least room a way has, to both sides of its
+	 * stroke. A narrower band would show less room than the route is given.
+	 */
+	#routeBrushFloorM = $derived(
+		2 * leastCorridorM(worldConfig(this.style, this.settings).routes, METERS_PER_MM),
+	);
 	/** The ground of the latest scene: where a pointer on the page really is. */
 	#ground: HeightSource | undefined;
 	#deriving = false;
@@ -359,6 +551,12 @@ export class Editor {
 		const here = stages.includes(this.#stage);
 		const [stage] = stages;
 		if (!stage || (!here && !this.canEdit)) return;
+		// A settlement that waits for its name is given up with the tool that put it, and a
+		// route half drawn with the tool that drew it.
+		if (id !== this.#tool && this.naming && 'point' in this.naming) this.naming = undefined;
+		if (id !== this.#tool && this.#routeStroke) this.cancelStroke();
+		this.aimPoint(undefined);
+		this.aimRoute(undefined);
 		this.#tool = id;
 		this.#lastTool[here ? this.#stage : stage] = id;
 		if (!here) this.enter(stage);
@@ -381,6 +579,10 @@ export class Editor {
 		this.naming = undefined;
 		this.#founding = undefined;
 		this.placingId = undefined;
+		this.movingId = undefined;
+		this.aimPoint(undefined);
+		if (this.#routeStroke) this.cancelStroke();
+		this.aimRoute(undefined);
 	}
 
 	/**
@@ -494,11 +696,32 @@ export class Editor {
 		return this.zoneClass?.noun ?? NAME_GROUPS.zone.noun;
 	}
 
+	/** The class of settlement or site the point tool puts on the map. */
+	get pointClass(): PointClass | undefined {
+		const { classes } = this.content.points;
+		return classes.find(({ id }) => id === this.#pointClass) ?? classes[0];
+	}
+
+	/** The class of route the route tool draws. */
+	get routeClass(): RouteClass | undefined {
+		const { classes } = this.content.routes;
+		return classes.find(({ id }) => id === this.#routeClass) ?? classes[0];
+	}
+
 	/**
-	 * What a painting tool's options bar offers: the classes of an area tool, or what a stroke
-	 * of the zone tool or the polity tool does. Nothing for a tool with nothing to choose.
+	 * What a tool's options bar offers: the classes of an area tool, what a stroke of the zone
+	 * tool or the polity tool does, what the point tool puts on the map, or what the route tool
+	 * draws. Nothing for a tool with nothing to choose.
 	 */
 	toolOptions(tool: ToolDef): ToolOption[] {
+		if (tool.places) {
+			const chosen = this.pointClass?.id;
+			return this.content.points.classes.map(({ id, label }) => ({ label, chosen: id === chosen }));
+		}
+		if (tool.draws) {
+			const chosen = this.routeClass?.id;
+			return this.content.routes.classes.map(({ id, label }) => ({ label, chosen: id === chosen }));
+		}
 		const paints = tool.paints;
 		if (!paints || paints.layer === 'surface') return [];
 		if (paints.layer === 'polity') {
@@ -527,8 +750,16 @@ export class Editor {
 		}));
 	}
 
-	/** Picks a painting tool's option by position (shortcut keys 1, 2, 3...). */
+	/** Picks a tool's option by position (shortcut keys 1, 2, 3...). */
 	chooseToolOption(tool: ToolDef, index: number): void {
+		if (tool.places) {
+			this.choosePointClass(this.content.points.classes[index]);
+			return;
+		}
+		if (tool.draws) {
+			this.chooseRouteClass(this.content.routes.classes[index]);
+			return;
+		}
 		const paints = tool.paints;
 		if (!paints || paints.layer === 'surface') return;
 		if (paints.layer === 'zone') {
@@ -540,6 +771,28 @@ export class Editor {
 		} else {
 			this.chooseAreaOption(paints.layer, index);
 		}
+	}
+
+	/**
+	 * Chooses what the point tool puts on the map. One that waits for its name becomes what was
+	 * chosen: nothing of it is in the world yet.
+	 */
+	private choosePointClass(chosen: PointClass | undefined): void {
+		if (!chosen) return;
+		this.#pointClass = chosen.id;
+		const { id: classId, kind } = chosen;
+		if (this.pointGhost && !this.pointGhost.moving)
+			this.pointGhost = { ...this.pointGhost, classId };
+		if (this.naming && 'point' in this.naming) {
+			this.naming = { point: { ...this.naming.point, classId, kind } };
+		}
+	}
+
+	/** Chooses what the route tool draws. One being drawn becomes what was chosen. */
+	private chooseRouteClass(chosen: RouteClass | undefined): void {
+		if (!chosen) return;
+		this.#routeClass = chosen.id;
+		if (this.#routeStroke) this.#routeStroke = { ...this.#routeStroke, classId: chosen.id };
 	}
 
 	paint(target: PaintTarget, shape: Ring[], corridorM: number): void {
@@ -570,9 +823,11 @@ export class Editor {
 		return ground?.kind === kind ? ground : undefined;
 	}
 
-	/** The stroke being drawn was abandoned: nothing of it is painted. */
+	/** The stroke being drawn was abandoned: nothing of it is painted or drawn. */
 	cancelStroke(): void {
 		this.#joining = false;
+		this.#routeStroke = undefined;
+		this.routeHold = undefined;
 		this.trail.cancel();
 	}
 
@@ -741,7 +996,7 @@ export class Editor {
 	}
 
 	entity(id: string | undefined): NamedEntity | undefined {
-		return id === undefined ? undefined : this.entities.find((entity) => entity.id === id);
+		return id === undefined ? undefined : this.#entityById.get(id);
 	}
 
 	/**
@@ -770,6 +1025,12 @@ export class Editor {
 		const thing = this.places.get(entity.id)?.thing;
 		if (thing) return nounOf(this.content, thing);
 		const { type } = entity;
+		if (isPoint(type)) {
+			const classId = this.#pointById.get(entity.id)?.classId;
+			return classId === undefined
+				? NAME_GROUPS[type].noun
+				: nounOf(this.content, { type, classId });
+		}
 		if (!isPainted(type)) return NAME_GROUPS[type].noun;
 		const painted = type === 'zone' ? this.zones : this.polities;
 		const classId = painted.find(({ id }) => id === entity.id)?.classId;
@@ -809,7 +1070,7 @@ export class Editor {
 	 * placed, and for a zone's name its own zone alone: it stands on no other ground. Where
 	 * nothing can be named, only what has a name is there to point at.
 	 */
-	private async find(page: Point): Promise<Found[]> {
+	private async find(page: Point): Promise<FoundHere[]> {
 		const ground = this.groundPoint(page);
 		const placing = this.entity(this.placingId);
 		const namedOnly = !this.canEdit;
@@ -822,7 +1083,70 @@ export class Editor {
 		if (placing && !isSeeded(placing.type)) {
 			return found.filter(({ entityId }) => entityId === placing.id);
 		}
-		return namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
+		// A settlement or a site is drawn over everything: where its mark is, it is what is meant.
+		// A route is drawn under the marks and over the land: its line comes next.
+		const over = placing ? undefined : this.foundMark(this.markAt(page));
+		const road = placing ? undefined : this.foundRoute(this.routeAt(page));
+		const under = namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
+		return [...(over ? [over] : []), ...(road ? [road] : []), ...under];
+	}
+
+	/** Where a mark is drawn on the page: its ground lifted by the scene's tilt. */
+	private markPage({ x, y, heightM }: Pick<MarkItem, 'x' | 'y' | 'heightM'>): Point {
+		return { x, y: y - heightM * (this.scene?.terrain.liftPerM ?? 0) };
+	}
+
+	/** The mark of a settlement or a site in the latest scene, by its entity's id. */
+	private markOf(entityId: string | undefined): MarkItem | undefined {
+		return this.scene?.marks?.find(({ provenance }) => provenance[0] === entityId);
+	}
+
+	/**
+	 * The mark a point of the page is on, the uppermost first: the settlement or the site a
+	 * pointer there means. A small mark is met from a little way off, so it can be aimed at. A
+	 * bridge is a mark of the scene's too, and none to point at: it is part of its route.
+	 */
+	markAt(page: Point): MarkItem | undefined {
+		const marks = this.scene?.marks ?? [];
+		const least = POINT_HIT_MIN_PX / this.pixelsPerMeter;
+		for (let i = marks.length - 1; i >= 0; i--) {
+			const mark = marks[i];
+			if (!mark || !this.#pointById.has(mark.provenance[0] ?? '')) continue;
+			const at = this.markPage(mark);
+			const reach = Math.max(markReachM(mark), least);
+			if (Math.hypot(page.x - at.x, page.y - at.y) <= reach) return mark;
+		}
+		return undefined;
+	}
+
+	/** A settlement or a site as something found: under its name, where it stands. */
+	private foundMark(mark: MarkItem | undefined): Found | undefined {
+		const feature = this.#pointById.get(mark?.provenance[0] ?? '');
+		if (!mark || !feature) return undefined;
+		const { id: entityId, kind: type, classId } = feature;
+		return { thing: { type, classId }, x: mark.x, y: mark.y, entityId, rings: [], lines: [] };
+	}
+
+	/** The shapes of a class's mark at the map's scale, as the scene would draw it. */
+	private shapesOf(classId: string): readonly MarkShape[] {
+		return this.#shapesOf(classId) ?? [];
+	}
+
+	/** How far a class's mark reaches from its point, in world meters. */
+	shapesReachM(classId: string): number {
+		return markReachM({ shapes: this.shapesOf(classId) });
+	}
+
+	/** A ring on the page round a mark drawn at a point of it: what shows it pointed at or selected. */
+	private ringRound(page: Point, shapes: readonly MarkShape[]): Ring {
+		const radius = markReachM({ shapes }) + POINT_OUTLINE_GAP_PX / this.pixelsPerMeter;
+		const ring = new Float64Array(POINT_OUTLINE_SIDES * 2);
+		for (let side = 0; side < POINT_OUTLINE_SIDES; side++) {
+			const turn = (side / POINT_OUTLINE_SIDES) * Math.PI * 2;
+			ring[side * 2] = page.x + Math.cos(turn) * radius;
+			ring[side * 2 + 1] = page.y + Math.sin(turn) * radius;
+		}
+		return ring;
 	}
 
 	/**
@@ -855,7 +1179,15 @@ export class Editor {
 	}
 
 	/** An outline of the ground as it is drawn on the page. */
-	private shown({ rings, lines }: Pick<Found, 'rings' | 'lines'>, chosen: boolean): ShownOutline {
+	private shown(found: FoundHere, chosen: boolean): ShownOutline {
+		const { rings, lines, thing } = found;
+		if (found.routeId !== undefined) return this.shownRoute(found.routeId, chosen);
+		if (thing.type === 'settlement' || thing.type === 'site') {
+			// A mark is drawn on the page, not on the ground: so is the ring round it.
+			const mark = this.markOf(found.entityId);
+			const page = mark ? this.markPage(mark) : this.pageOf(found);
+			return { rings: [this.ringRound(page, this.shapesOf(thing.classId))], lines: [], chosen };
+		}
 		const onPage = (ring: Ring) => {
 			const drawn = new Float64Array(ring.length);
 			for (let i = 0; i + 1 < ring.length; i += 2) {
@@ -868,6 +1200,12 @@ export class Editor {
 		return { rings: rings.map(onPage), lines: lines.map(onPage), chosen };
 	}
 
+	/** Whether something found is what is selected: a route by its feature, anything else by its name. */
+	private isSelected({ routeId, entityId }: FoundHere): boolean {
+		if (routeId !== undefined) return routeId === this.selectedRouteId;
+		return entityId !== undefined && entityId === this.selectedId;
+	}
+
 	/**
 	 * The outlines to draw over the map: every zone while the tool that paints zones is in
 	 * hand, what is being named or is selected, and what the pointer is over, unless that is
@@ -877,12 +1215,14 @@ export class Editor {
 		const naming = this.naming;
 		const named = naming && 'candidates' in naming ? naming.candidates[naming.chosen] : undefined;
 		const chosen = named ?? this.selectedFound;
+		const road = this.selectedRouteId;
 		const [pointed] = this.pointed?.found ?? [];
-		const same = pointed?.entityId !== undefined && pointed.entityId === this.selectedId;
+		const same = pointed !== undefined && this.isSelected(pointed);
 		return [
 			...this.zoneOutlines.filter(({ entityId }) => entityId !== this.selectedId),
 			...(pointed && !same && !named ? [this.shown(pointed, false)] : []),
 			...(chosen ? [this.shown(chosen, true)] : []),
+			...(road === undefined ? [] : [this.shownRoute(road, true)]),
 		];
 	}
 
@@ -894,6 +1234,22 @@ export class Editor {
 			return;
 		}
 		const { x, y } = this.standing(entity);
+		if (isPoint(entity.type)) {
+			// A settlement or a site is found where it stands: the engine has no more to say of it.
+			const classId = this.#pointById.get(entity.id)?.classId;
+			this.selectedFound =
+				classId === undefined
+					? undefined
+					: {
+							thing: { type: entity.type, classId },
+							x,
+							y,
+							entityId: entity.id,
+							rings: [],
+							lines: [],
+						};
+			return;
+		}
 		const found = await this.#engine.pick(this.world.summary.id, x, y, this.pointing(entity.type));
 		if (this.selectedId !== entity.id) return;
 		// Several names may hold on to one thing a seed finds; a zone is found by its own alone.
@@ -931,9 +1287,29 @@ export class Editor {
 			}
 		}
 		this.selectedId = id;
+		this.selectedRouteId = undefined;
 		this.naming = undefined;
 		this.#founding = undefined;
 		if (id === undefined) this.selectedFound = undefined;
+	}
+
+	/** The part of the page the canvas shows, less a margin: what is drawn inside it is in view. */
+	private get pageInView(): Bounds {
+		const { widthPx, heightPx } = this.viewport;
+		const margin = Math.min(REVEAL_MARGIN_PX, widthPx / 2, heightPx / 2);
+		const from = screenToWorld({ x: margin, y: margin }, this.view, this.bounds, this.viewport);
+		const to = screenToWorld(
+			{ x: widthPx - margin, y: heightPx - margin },
+			this.view,
+			this.bounds,
+			this.viewport,
+		);
+		return { minX: from.x, minY: from.y, maxX: to.x, maxY: to.y };
+	}
+
+	/** Puts a point of the page in the middle of the canvas. */
+	private centerOn(page: Point): void {
+		this.view = clampToBounds({ ...this.view, centerX: page.x, centerY: page.y }, this.bounds);
 	}
 
 	/** Selects a name and brings it into view. */
@@ -942,17 +1318,7 @@ export class Editor {
 		if (!entity) return;
 		this.select(id);
 		const page = this.pageOf(this.standing(entity));
-		const screen = worldToScreen(page, this.view, this.bounds, this.viewport);
-		const { widthPx, heightPx } = this.viewport;
-		const margin = Math.min(REVEAL_MARGIN_PX, widthPx / 2, heightPx / 2);
-		const seen =
-			screen.x >= margin &&
-			screen.x <= widthPx - margin &&
-			screen.y >= margin &&
-			screen.y <= heightPx - margin;
-		if (!seen) {
-			this.view = clampToBounds({ ...this.view, centerX: page.x, centerY: page.y }, this.bounds);
-		}
+		if (!contains(this.pageInView, page)) this.centerOn(page);
 	}
 
 	/**
@@ -966,20 +1332,19 @@ export class Editor {
 			this.place(found);
 			return;
 		}
-		const selected = found.findIndex(
-			({ entityId }) => entityId !== undefined && entityId === this.selectedId,
-		);
+		const selected = found.findIndex((each) => this.isSelected(each));
 		const from = selected >= 0 && selected + 1 < found.length ? selected + 1 : 0;
 		const top = found[from];
+		if (top?.routeId !== undefined) {
+			this.selectRoute(top.routeId);
+			return;
+		}
 		if (!top || top.entityId) {
 			this.select(top?.entityId);
 			return;
 		}
 		this.select(undefined);
-		this.naming = {
-			candidates: found.slice(from).filter(({ entityId }) => entityId === undefined),
-			chosen: 0,
-		};
+		this.naming = { candidates: found.slice(from).filter(isNameable), chosen: 0 };
 	}
 
 	/** Types a name for another of the unnamed things found where the click was. */
@@ -1002,6 +1367,7 @@ export class Editor {
 		const naming = this.naming;
 		if (!naming) return undefined;
 		if ('ground' in naming) return naming.ground.at;
+		if ('point' in naming) return naming.point.stand;
 		if ('candidates' in naming) return naming.candidates[naming.chosen];
 		const entity = this.entity(naming.entityId);
 		return entity && this.standing(entity);
@@ -1021,6 +1387,9 @@ export class Editor {
 		const naming = this.naming;
 		const name = text.trim();
 		if (!naming || ('ground' in naming && (name.length === 0 || this.#joining))) return;
+		// A settlement put on the map waits for its name likewise: a click elsewhere, with
+		// nothing typed, puts it there instead.
+		if ('point' in naming && name.length === 0) return;
 		this.naming = undefined;
 		if (name.length === 0 || !this.canEdit) return;
 		if ('entityId' in naming) {
@@ -1029,6 +1398,10 @@ export class Editor {
 		}
 		if ('ground' in naming) {
 			this.nameGround(naming.ground, name);
+			return;
+		}
+		if ('point' in naming) {
+			this.namePoint(naming.point, name);
 			return;
 		}
 		const chosen = naming.candidates[naming.chosen];
@@ -1067,6 +1440,470 @@ export class Editor {
 		this.selectedId = entityId;
 	}
 
+	/** Makes a settlement or a site of one that waited for its name: its place and its name, one undo step. */
+	private namePoint(point: WaitingPoint, name: string): void {
+		const { entityId, kind, classId, at, on } = point;
+		placePoint(this.world.session, {
+			entityId,
+			featureId: `f_${crypto.randomUUID()}`,
+			kind,
+			classId,
+			name,
+			at,
+			...(on ? { anchor: on } : {}),
+		});
+		this.settle(point, { type: kind, classId });
+		this.selectedId = entityId;
+	}
+
+	/**
+	 * Keeps a mark just put or moved in view where it will stand, and its name with it, until
+	 * the map shows it: the engine will say the same place, having worked it out the same way.
+	 */
+	private settle(ghost: PointGhost & { entityId: string }, thing: Placement['thing']): void {
+		const { entityId, stand, on } = ghost;
+		const placed: Placement = {
+			id: entityId,
+			...stand,
+			...(thing ? { thing } : {}),
+			...(on ? { on } : {}),
+		};
+		this.places = new Map(this.places).set(entityId, placed);
+		this.#settling = [
+			...this.#settling.filter(({ ghost: other }) => other.moving !== entityId),
+			{ ghost: { ...ghost, moving: entityId }, revision: this.revision },
+		];
+	}
+
+	/** A point of the ground as the document keeps one: in whole coordinate units. */
+	private onGrid({ x, y }: Point): Point {
+		const { quantumM } = this.frame;
+		return { x: Math.round(x / quantumM) * quantumM, y: Math.round(y / quantumM) * quantumM };
+	}
+
+	/**
+	 * Where a settlement or a site of a class would be put by a click at a point of the page:
+	 * on the river or the shore the click is near, unless it is put `free`, exactly where it
+	 * was clicked. Nothing beyond the world's edge.
+	 */
+	private async ghostAt(
+		page: Point,
+		free: boolean,
+		classId: string,
+		moving?: string,
+	): Promise<PointGhost | undefined> {
+		const at = this.onGrid(this.groundPoint(page));
+		if (!contains(this.bounds, at)) return undefined;
+		const reachM = POINT_SNAP_REACH_PX / this.pixelsPerMeter;
+		const standing: Standing = free
+			? at
+			: await this.#engine.stand(this.world.summary.id, at, reachM);
+		return {
+			classId,
+			at,
+			stand: { x: standing.x, y: standing.y },
+			...(standing.on ? { on: standing.on } : {}),
+			...(moving ? { moving } : {}),
+		};
+	}
+
+	/**
+	 * Shows where a click of the point tool would put a settlement or a site, or where the one
+	 * being moved would go, for as long as the pointer rests there; no point shows nothing.
+	 * Over a mark already on the map nothing would be put: a click there selects it. One
+	 * question is out at a time, and the newest point asked wins.
+	 */
+	aimPoint(page: Point | undefined, free = false): void {
+		this.#ghostWanted = page && { page, free };
+		if (!page) this.pointGhost = undefined;
+		else if (!this.#ghosting) void this.aim();
+	}
+
+	private async aim(): Promise<void> {
+		this.#ghosting = true;
+		try {
+			let asked: { page: Point; free: boolean } | undefined;
+			while (this.#ghostWanted && this.#ghostWanted !== asked) {
+				asked = this.#ghostWanted;
+				const moving = this.#pointById.get(this.movingId ?? '');
+				const classId = moving?.classId ?? this.pointClass?.id;
+				const over = moving ? undefined : this.markAt(asked.page);
+				const ghost =
+					!this.canEdit || classId === undefined || over
+						? undefined
+						: await this.ghostAt(asked.page, asked.free, classId, moving?.id);
+				if (this.#ghostWanted === asked) {
+					this.pointGhost = ghost;
+					// A mark the pointer is over says its name, as one pointed at does.
+					const found = this.foundMark(over);
+					this.pointed = found && { page: asked.page, found: [found] };
+				}
+			}
+		} finally {
+			this.#ghosting = false;
+		}
+	}
+
+	/**
+	 * A click of the point tool. On a mark already on the map it selects that settlement or
+	 * site. Elsewhere it puts one of the class chosen, which waits there for its name: another
+	 * click before the name is given puts it at that click instead.
+	 */
+	async putPointAt(page: Point, free = false): Promise<void> {
+		const over = this.foundMark(this.markAt(page));
+		if (over) {
+			this.select(over.entityId);
+			return;
+		}
+		const chosen = this.pointClass;
+		if (!chosen || !this.canEdit) return;
+		const ghost = await this.ghostAt(page, free, chosen.id);
+		if (!ghost) return;
+		const waiting = this.naming && 'point' in this.naming ? this.naming.point : undefined;
+		const entityId = waiting?.entityId ?? `e_${crypto.randomUUID()}`;
+		this.select(undefined);
+		this.naming = { point: { ...ghost, entityId, kind: chosen.kind } };
+	}
+
+	/** Takes up a settlement or a site to move it: it follows the pointer until it is let go. */
+	startMoving(id: string): void {
+		const entity = this.entity(id);
+		if (!entity || !isPoint(entity.type) || !this.canEdit) return;
+		this.select(id);
+		this.movingId = id;
+	}
+
+	/**
+	 * Lets go of the settlement or site being moved at a point of the page: it is put there, on
+	 * the river or the shore it is let go near unless it is put `free`. One undo step.
+	 */
+	async dropMoving(page: Point, free = false): Promise<void> {
+		const moving = this.#pointById.get(this.movingId ?? '');
+		this.movingId = undefined;
+		this.aimPoint(undefined);
+		if (!moving || !this.canEdit) return;
+		const ghost = await this.ghostAt(page, free, moving.classId, moving.id);
+		if (!ghost) return;
+		movePoint(this.world.session, {
+			entityId: moving.id,
+			at: ghost.at,
+			...(ghost.on ? { anchor: ghost.on } : {}),
+		});
+		this.settle({ ...ghost, entityId: moving.id }, { type: moving.kind, classId: moving.classId });
+	}
+
+	cancelMoving(): void {
+		this.movingId = undefined;
+		this.aimPoint(undefined);
+	}
+
+	/**
+	 * The marks to draw over the map that are not on it, or not yet: what a click would put,
+	 * what waits for its name, what is being moved, and what was put or moved a moment ago.
+	 */
+	get ghostMarks(): GhostMark[] {
+		const waiting = this.naming && 'point' in this.naming ? [this.naming.point] : [];
+		const settling = this.#settling
+			.filter(({ revision }) => revision > this.sceneRevision)
+			.map(({ ghost }) => ghost);
+		const ghosts = [...settling, ...waiting, ...(this.pointGhost ? [this.pointGhost] : [])];
+		return ghosts.map(({ classId, stand, on }) => ({
+			...this.pageOf(stand),
+			shapes: this.shapesOf(classId),
+			snapped: on !== undefined,
+		}));
+	}
+
+	/**
+	 * How far the mark reaches that the name being typed is for, in world meters: the name is
+	 * typed beside it. Nothing for a name that is typed where it stands.
+	 */
+	get namingBesideM(): number | undefined {
+		const naming = this.naming;
+		if (!naming) return undefined;
+		if ('point' in naming) return markReachM({ shapes: this.shapesOf(naming.point.classId) });
+		return 'entityId' in naming ? this.tagOffsetM(this.entity(naming.entityId)) : undefined;
+	}
+
+	/** How far beside where it stands a settlement's or a site's name is shown, in world meters; nothing for any other name. */
+	tagOffsetM(entity: NamedEntity | undefined): number | undefined {
+		if (!entity || !isPoint(entity.type)) return undefined;
+		const classId = this.#pointById.get(entity.id)?.classId;
+		return classId === undefined ? undefined : markReachM({ shapes: this.shapesOf(classId) });
+	}
+
+	/** Whether a stroke of the route tool is being drawn. */
+	get drawingRoute(): boolean {
+		return this.#routeStroke !== undefined;
+	}
+
+	/**
+	 * How far the brush reaches from its middle, in world meters: the room a route drawn with it
+	 * has to either side of its stroke, and how near a thing lies for an end to hold on to it.
+	 */
+	private get brushReachM(): number {
+		return this.brush.paintPx / 2 / this.pixelsPerMeter;
+	}
+
+	/**
+	 * What an end of a route drawn at a point of the page would hold on to: the settlement or
+	 * the site whose mark the brush touches there, the nearest first; with none, the route whose
+	 * line it touches, at the point of it nearest. `other` is what the route's other end holds
+	 * on to: the two hold on to different things, or to one route in two places.
+	 */
+	private routeHoldAt(page: Point, other?: RouteHold): RouteHold | undefined {
+		const reachM = this.brushReachM;
+		let touched: { mark: MarkItem; awayM: number } | undefined;
+		for (const mark of this.scene?.marks ?? []) {
+			const entityId = mark.provenance[0] ?? '';
+			if (!this.#pointById.has(entityId)) continue;
+			if (other && 'point' in other.end && other.end.point === entityId) continue;
+			const at = this.markPage(mark);
+			const awayM = Math.hypot(page.x - at.x, page.y - at.y) - markReachM(mark);
+			if (awayM <= reachM && (!touched || awayM < touched.awayM)) touched = { mark, awayM };
+		}
+		if (touched) {
+			const { mark } = touched;
+			return {
+				end: { point: mark.provenance[0] ?? '' },
+				at: { x: mark.x, y: mark.y },
+				page: this.markPage(mark),
+				reachM: markReachM(mark),
+			};
+		}
+		let on = nearestOnRoutes(this.#drawnRoutes, page, reachM);
+		// A route may be left and joined again farther on, but not where the brush still lies
+		// on the point it left by: there another route is meant, if any.
+		if (on && other && 'route' in other.end && other.end.route === on.id) {
+			const apartM = Math.hypot(on.page.x - other.page.x, on.page.y - other.page.y);
+			if (apartM <= reachM * 2) on = nearestOnRoutes(this.#drawnRoutes, page, reachM, on.id);
+		}
+		return on && { end: { route: on.id }, at: on.ground, page: on.page, reachM: 0 };
+	}
+
+	/**
+	 * Says what a stroke of the route tool begun at a point of the page would begin on, or what
+	 * the stroke being drawn would end on if it were let go there, for as long as the brush
+	 * rests there; no point says nothing. A stroke drawn `free` holds on to nothing.
+	 */
+	aimRoute(page: Point | undefined, free = false): void {
+		const able = page !== undefined && !free && this.canEdit && this.routeClass !== undefined;
+		this.routeHold = able ? this.routeHoldAt(page, this.#routeStroke?.from) : undefined;
+	}
+
+	/**
+	 * A stroke of the route tool begins at a point of the page, on what the brush touches there
+	 * unless it is drawn `free`. Says whether one began: none does beyond the world's edge, or
+	 * where the world is only viewed.
+	 */
+	beginRoute(page: Point, free = false): boolean {
+		const chosen = this.routeClass;
+		if (!chosen || !this.canEdit || !this.canPaintAt(page)) return false;
+		const from = free ? undefined : this.routeHoldAt(page);
+		this.#routeStroke = { classId: chosen.id, ground: [], page: [], ...(from ? { from } : {}) };
+		this.extendRoute([page], free);
+		return true;
+	}
+
+	/** The brush of the route being drawn has gone on through these points of the page. */
+	extendRoute(pages: readonly Point[], free = false): void {
+		const stroke = this.#routeStroke;
+		const last = pages.at(-1);
+		if (!stroke || !last) return;
+		for (const page of pages) {
+			const ground = this.groundPoint(page);
+			stroke.ground.push(ground.x, ground.y);
+			stroke.page.push({ x: page.x, y: page.y, pressure: MOUSE_PRESSURE });
+		}
+		this.trail.draw(this.routeBand(stroke.page));
+		this.aimRoute(last, free);
+	}
+
+	/** The band the brush has taken so far: the room the route has to find its way in. */
+	private routeBand(samples: readonly StrokeSample[]): Ring[] {
+		const [band] = strokeShape(samples, {
+			diameterM: this.brush.paintPx / this.pixelsPerMeter,
+			pressureSensitive: false,
+			// A route's stroke is a line however it turns back on itself: it encloses nothing.
+			closeDistanceM: 0,
+		});
+		return band ? [band] : [];
+	}
+
+	/**
+	 * The stroke of the route tool was let go at a point of the page: the route is drawn, one
+	 * undo step, to what the brush touches there unless it is let go `free`. Its band stays in
+	 * view until the map shows the way it found.
+	 */
+	endRoute(page: Point, free = false): void {
+		const before = this.#routeStroke?.page.at(-1);
+		if (before && (before.x !== page.x || before.y !== page.y)) this.extendRoute([page], free);
+		const stroke = this.#routeStroke;
+		this.#routeStroke = undefined;
+		this.routeHold = undefined;
+		const from = this.stillThere(stroke?.from);
+		const to = free || !stroke ? undefined : this.routeHoldAt(page, from);
+		const path = stroke && this.canEdit ? this.routePath(stroke, from, to) : undefined;
+		if (!stroke || !path) {
+			this.trail.cancel();
+			return;
+		}
+		drawRoute(this.world.session, {
+			featureId: `f_${crypto.randomUUID()}`,
+			classId: stroke.classId,
+			path,
+			corridorM: this.brushReachM,
+			...(from ? { from: from.end } : {}),
+			...(to ? { to: to.end } : {}),
+		});
+		this.trail.release(this.revision);
+	}
+
+	/** What an end holds on to, while that is on the map: another hand may have taken it off since. */
+	private stillThere(hold: RouteHold | undefined): RouteHold | undefined {
+		if (!hold) return undefined;
+		const there =
+			'point' in hold.end
+				? this.#pointById.has(hold.end.point)
+				: this.#routeById.has(hold.end.route);
+		return there ? hold : undefined;
+	}
+
+	/**
+	 * The stroke a route is kept as: from where its first end holds on, through where the brush
+	 * went, to where its last end holds on, inside the world, in no more points than say where
+	 * it went. Nothing for a stroke whose ends come to lie in one place: that is no route.
+	 */
+	private routePath(
+		stroke: RouteStroke,
+		from: RouteHold | undefined,
+		to: RouteHold | undefined,
+	): Float64Array | undefined {
+		const { minX, minY, maxX, maxY } = this.bounds;
+		const drawn = [
+			...(from ? [from.at.x, from.at.y] : []),
+			...stroke.ground,
+			...(to ? [to.at.x, to.at.y] : []),
+		];
+		const inside = Float64Array.from(drawn, (value, k) =>
+			k % 2 === 0 ? Math.min(maxX, Math.max(minX, value)) : Math.min(maxY, Math.max(minY, value)),
+		);
+		let withinM = ROUTE_STROKE_WITHIN_PX / this.pixelsPerMeter;
+		let path = thinnedStroke(inside, withinM);
+		// A stroke of more points than a route may keep is thinned until it has few enough.
+		while (path.length / 2 > MAX_PATH_POINTS) {
+			withinM *= 2;
+			path = thinnedStroke(path, withinM);
+		}
+		const apartM = Math.hypot(
+			(path.at(-2) ?? 0) - (path[0] ?? 0),
+			(path.at(-1) ?? 0) - (path[1] ?? 0),
+		);
+		return path.length >= 4 && apartM * this.pixelsPerMeter >= ROUTE_MIN_PX ? path : undefined;
+	}
+
+	/**
+	 * Enter with the route tool in hand: begins a stroke where the keyboard's pointer is, or
+	 * lets go there of the one being drawn.
+	 */
+	keyRoute(page: Point, free = false): void {
+		if (this.#routeStroke) this.endRoute(page, free);
+		else this.beginRoute(page, free);
+	}
+
+	/**
+	 * The rings to draw round what the ends of a route hold on to: what the stroke being drawn
+	 * began on, and what the brush touches now.
+	 */
+	get routeSnaps(): SnapRing[] {
+		return [this.#routeStroke?.from, this.routeHold].flatMap((hold) => {
+			if (!hold) return [];
+			const gapPx = 'point' in hold.end ? SNAP_RING_GAP_PX : ROUTE_JOIN_RING_PX;
+			return [{ ...hold.page, radiusM: hold.reachM + gapPx / this.pixelsPerMeter }];
+		});
+	}
+
+	/** The route whose line a point of the page is on, the uppermost first, at the point of it nearest. */
+	private routeAt(page: Point): OnRoute | undefined {
+		return nearestOnRoutes(this.#drawnRoutes, page, POINT_REACH_PX / this.pixelsPerMeter);
+	}
+
+	/** A route as something found, where its line was met. */
+	private foundRoute(on: OnRoute | undefined): FoundHere | undefined {
+		const route = on && this.#routeById.get(on.id);
+		if (!on || !route) return undefined;
+		return {
+			thing: { type: 'route', classId: route.classId },
+			...on.ground,
+			routeId: route.id,
+			rings: [],
+			lines: [],
+		};
+	}
+
+	/** A route's line where it is drawn on the page, as an outline. */
+	private shownRoute(id: string, chosen: boolean): ShownOutline {
+		const drawn = this.#drawnRoutes.find((route) => route.id === id);
+		return { rings: [], lines: drawn?.runs.map(({ page }) => page) ?? [], chosen };
+	}
+
+	/** Selects a route; none lets go of whatever is selected. */
+	selectRoute(id: string | undefined): void {
+		this.select(undefined);
+		if (id !== undefined && this.#routeById.has(id)) this.selectedRouteId = id;
+	}
+
+	/** Selects a route and brings it into view. */
+	revealRoute(id: string): void {
+		const route = this.#routeById.get(id);
+		if (!route) return;
+		this.selectRoute(id);
+		const drawn = this.#drawnRoutes.find((each) => each.id === id);
+		if (drawn && showsWithin(drawn, this.pageInView)) return;
+		// One the map does not show, or not yet, is shown by the middle of its stroke.
+		const middle = Math.floor(route.path.length / 4) * 2;
+		const stroked = { x: route.path[middle] ?? 0, y: route.path[middle + 1] ?? 0 };
+		this.centerOn((drawn && middleOf(drawn)) ?? this.pageOf(stroked));
+	}
+
+	/** A route as it is listed and pointed at: what it runs between, what it is, and how long. */
+	routeListing(id: string | undefined): RouteListing | undefined {
+		const route = id === undefined ? undefined : this.#routeById.get(id);
+		return route && this.listed(route);
+	}
+
+	/** Every route as it is listed, in the document's order. */
+	get routeListings(): RouteListing[] {
+		return this.routes.map((route) => this.listed(route));
+	}
+
+	private listed({ id, classId, from, to }: RouteFeature): RouteListing {
+		const named = (end: RouteEnd | undefined) =>
+			end !== undefined && 'point' in end ? this.entity(end.point)?.name : undefined;
+		const { routes } = this.content;
+		const cls = routes.classes.find((each) => each.id === classId);
+		const title = routeTitle(named(from), named(to));
+		const lengthM = this.#routeLengths.get(id);
+		return {
+			id,
+			label: cls?.label ?? routes.label,
+			noun: cls?.noun ?? routes.noun,
+			...(title === undefined ? {} : { title }),
+			...(lengthM === undefined ? {} : { lengthM }),
+		};
+	}
+
+	/** Takes a route off the map: one undo step. Its bridges go with it, being nothing kept. */
+	removeRoute(id: string): void {
+		if (this.canEdit && this.#routeById.has(id)) removeRouteFeature(this.world.session, id);
+	}
+
+	/** Takes what is selected off the map: a route, or else a name. One undo step. */
+	removeSelected(): void {
+		if (this.selectedRouteId === undefined) this.removeName();
+		else this.removeRoute(this.selectedRouteId);
+	}
+
 	/** Takes a name off the map: the selected one, unless one is given. One undo step. */
 	removeName(id = this.selectedId): void {
 		if (id && this.entity(id) && this.canEdit) removeEntity(this.world.session, id);
@@ -1077,7 +1914,13 @@ export class Editor {
 	 * there. A zone's name is put that way on its zone's own ground.
 	 */
 	startPlacing(id: string): void {
-		if (!this.entity(id) || !this.canEdit) return;
+		const entity = this.entity(id);
+		if (!entity || !this.canEdit) return;
+		// A settlement or a site is its place: its name goes where it is moved.
+		if (isPoint(entity.type)) {
+			this.startMoving(id);
+			return;
+		}
 		this.tool = 'select';
 		this.select(id);
 		this.placingId = id;
@@ -1086,14 +1929,24 @@ export class Editor {
 
 	stopPlacing(): void {
 		this.placingId = undefined;
+		this.cancelMoving();
 		this.pointAgain();
+	}
+
+	/**
+	 * Says what letting go of a name at a point of the page would do, while it is dragged: where
+	 * a settlement or a site would stand, or what its name would be pointed at.
+	 */
+	aimPlacing(page: Point, free = false): void {
+		if (this.movingId) this.aimPoint(page, free);
+		else this.pointAt(page);
 	}
 
 	/**
 	 * Moves the name being placed to the thing found, if one of its type was: a seed moves to
 	 * it, and a zone's name is put at the point found on its ground.
 	 */
-	private place([there]: Found[]): void {
+	private place([there]: FoundHere[]): void {
 		const entity = this.entity(this.placingId);
 		if (!entity || !there || !this.canEdit) return;
 		this.placingId = undefined;
@@ -1102,9 +1955,16 @@ export class Editor {
 		else setLabelPlacement(this.world.session, { id: entity.id, at });
 	}
 
-	/** Points a name at the thing of its type at a point of the page, if there is one. */
-	async placeAt(id: string, page: Point): Promise<void> {
+	/**
+	 * Points a name at the thing of its type at a point of the page, if there is one; a
+	 * settlement or a site is moved there.
+	 */
+	async placeAt(id: string, page: Point, free = false): Promise<void> {
 		if (!this.canEdit) return;
+		if (this.movingId === id) {
+			await this.dropMoving(page, free);
+			return;
+		}
 		this.placingId = id;
 		this.place(await this.find(page));
 		this.placingId = undefined;
@@ -1112,7 +1972,7 @@ export class Editor {
 
 	/** What Escape does while pointing names things: gives up placing a name, or lets go of the selection. */
 	escape(): void {
-		if (this.placingId) this.stopPlacing();
+		if (this.placingId || this.movingId) this.stopPlacing();
 		else this.select(undefined);
 	}
 
@@ -1157,8 +2017,23 @@ export class Editor {
 		return this.gridShown ? gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX) : [];
 	}
 
+	/** Which of the brush's sizes the tool in hand works with. */
+	private get brushUse(): 'paints' | 'draws' {
+		return toolById(this.#tool).draws ? 'draws' : 'paints';
+	}
+
+	/** The brush size chosen for the tool in hand. */
+	get brushPx(): number {
+		return this.#brushPx[this.brushUse];
+	}
+
+	set brushPx(px: number) {
+		this.#brushPx[this.brushUse] = px;
+	}
+
 	get brush(): BrushSizing {
-		return brushSizing(this.brushPx, this.pixelsPerMeter);
+		const finestM = this.brushUse === 'draws' ? this.#routeBrushFloorM : undefined;
+		return brushSizing(this.brushPx, this.pixelsPerMeter, finestM);
 	}
 
 	get canShrinkBrush(): boolean {
@@ -1243,6 +2118,8 @@ export class Editor {
 			layers: this.layers,
 			zones: this.zones,
 			polities: this.polities,
+			points: this.points,
+			routes: this.routes,
 			entities: this.entities,
 			settings: this.settings,
 			style: this.style,
@@ -1253,20 +2130,21 @@ export class Editor {
 	}
 
 	/** Shows a derived map: the scene, the ground under the pointer, and where names stand. */
-	private show({ scene, places }: Derived, style: StylePack, revision: number): void {
+	private show({ scene, places, routes }: Derived, style: StylePack, revision: number): void {
 		this.scene = scene;
 		this.sceneStyle = style;
 		this.#ground = groundSource(scene.items, scene.sea);
 		this.places = new Map(places.map((place) => [place.id, place]));
+		this.#routeLengths = new Map(routes.map(({ id, lengthM }) => [id, lengthM]));
 		this.sceneRevision = revision;
 		this.trail.shown(revision);
+		this.#settling = this.#settling.filter((settling) => settling.revision > revision);
 		this.pointAgain();
 	}
 
 	private refresh(prepared?: PreparedMap): void {
-		const { layers, zones, polities, entities, style, settings, quarantined } = readWorld(
-			this.world.doc,
-		);
+		const { layers, zones, polities, points, routes, entities, style, settings, quarantined } =
+			readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
@@ -1274,11 +2152,20 @@ export class Editor {
 		this.layers = layers;
 		this.zones = zones;
 		this.polities = polities;
+		this.points = points;
+		this.routes = routes;
 		this.entities = entities;
-		// A name that is gone, by an undo or another's hand, is no longer selected, typed or placed.
+		// A route that is gone, by an undo or another's hand, is no longer selected.
+		const selectedRoute = this.selectedRouteId;
+		if (selectedRoute !== undefined && !routes.some(({ id }) => id === selectedRoute)) {
+			this.selectedRouteId = undefined;
+		}
+		// A name that is gone likewise is no longer selected, typed or placed.
 		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);
-		if (!named(this.selectedId)) this.select(undefined);
+		if (this.selectedId !== undefined && !named(this.selectedId)) this.select(undefined);
 		if (!named(this.placingId)) this.placingId = undefined;
+		if (!named(this.movingId)) this.cancelMoving();
+		this.#settling = this.#settling.filter(({ ghost }) => named(ghost.moving));
 		const naming = this.naming;
 		if (naming && 'entityId' in naming && !named(naming.entityId)) this.naming = undefined;
 		this.style = resolveStyle(style);

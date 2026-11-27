@@ -1,24 +1,29 @@
 <script lang="ts">
 	import { type StrokeSample, strokeShape } from '@map/engine';
 	import { MapRenderer, type Outline } from '@map/render-pixi';
+	import { markReachM } from '@map/scene';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
 	import {
 		CLICK_SLOP_PX,
+		GHOST_MARK_ALPHA,
 		GRID_LINE_ALPHA,
 		GRID_LINE_WIDTH_PX,
 		KEY_POINTER_LEAP_PX,
 		KEY_POINTER_STEP_PX,
 		MOUSE_PRESSURE,
 		MOUSE_WHEEL_MIN_DELTA,
+		SNAP_RING_GAP_PX,
+		SNAP_RING_WIDTH_PX,
 		WHEEL_ZOOM_SENSITIVITY,
 	} from './config';
 	import type { Editor } from './editor.svelte';
 	import NameField from './name-field.svelte';
 	import NameTags from './name-tags.svelte';
 	import PointCue from './point-cue.svelte';
-	import { stagePoints, toolById } from './tools';
+	import { keyName } from './shortcuts';
+	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun } from './tools';
 	import { type Point, panBy, screenToWorld } from './view';
 
 	let { editor, spaceHeld }: { editor: Editor; spaceHeld: boolean } = $props();
@@ -64,10 +69,12 @@
 	 */
 	let keyPointer = $state.raw<Point>();
 	let drag = $state.raw<{
-		kind: 'paint' | 'pan' | 'measure' | 'point';
+		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move';
 		pointerId: number;
 		last: Point;
 		from: Point;
+		/** The settlement or site the press began on: a press that travels takes it along. */
+		markId?: string;
 	}>();
 	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
@@ -81,9 +88,14 @@
 	/** Whether a click now would do something: there is a thing to name, select or place a name on. */
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
 	const cursorStyle = $derived.by(() => {
-		if (drag?.kind === 'pan') return 'grabbing';
-		if (activeTool.paints) return insideWorld ? 'none' : 'not-allowed';
+		if (drag?.kind === 'pan' || drag?.kind === 'move') return 'grabbing';
+		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
+		if (activeTool.places) {
+			// Over a mark a click selects it; elsewhere it puts what the ghost shows, if anything.
+			if (pointsAtSomething) return 'pointer';
+			return editor.pointGhost || cursor === undefined ? 'crosshair' : 'not-allowed';
+		}
 		if (!activeTool.points) return 'grab';
 		if (pointsAtSomething) return 'pointer';
 		return editor.placingId ? 'not-allowed' : 'default';
@@ -133,19 +145,23 @@
 		if (!onMap(event)) return;
 		const primary = event.button === PRIMARY_BUTTON;
 		const measuring = primary && Boolean(activeTool.measures);
-		const pointing = primary && Boolean(activeTool.points);
-		const panning =
-			event.button === MIDDLE_BUTTON ||
-			(primary && !activeTool.paints && !activeTool.measures && !activeTool.points);
+		const brushing = toolBrushes(activeTool);
+		const pointing = primary && toolAims(activeTool) && !brushing;
+		const panning = event.button === MIDDLE_BUTTON || (primary && !brushing && !measuring && !pointing);
 		const painting = primary && Boolean(activeTool.paints) && editor.canPaintAt(worldPoint(event));
-		if (!panning && !painting && !measuring && !pointing) return;
+		// A route begins where the brush is pressed, on what it touches there; none beyond the world.
+		const drawing =
+			primary && Boolean(activeTool.draws) && editor.beginRoute(worldPoint(event), event.altKey);
+		if (!panning && !painting && !drawing && !measuring && !pointing) return;
 		host.setPointerCapture(event.pointerId);
 		const at = localPoint(event);
+		const pressed = pointing ? editor.markAt(worldPoint(event))?.provenance[0] : undefined;
 		drag = {
-			kind: painting ? 'paint' : measuring ? 'measure' : pointing ? 'point' : 'pan',
+			kind: painting ? 'paint' : drawing ? 'route' : measuring ? 'measure' : pointing ? 'point' : 'pan',
 			pointerId: event.pointerId,
 			last: at,
 			from: at,
+			...(pressed ? { markId: pressed } : {}),
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
@@ -160,19 +176,31 @@
 
 	function onPointerMove(event: PointerEvent): void {
 		cursor = worldPoint(event);
+		// The pointer takes over from the keyboard's: a route that was drawing is given up.
+		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
 		keyPointer = undefined;
 		if (!drag || drag.pointerId !== event.pointerId) {
 			if (activeTool.points) editor.pointAt(onMap(event) ? cursor : undefined);
+			if (activeTool.places) editor.aimPoint(onMap(event) ? cursor : undefined, event.altKey);
+			if (activeTool.draws) editor.aimRoute(onMap(event) ? cursor : undefined, event.altKey);
 			return;
 		}
 		const now = localPoint(event);
-		// A press that travels is no click: with nothing to drag, it moves the map.
+		// A press that travels is no click: on a settlement or a site it takes that along, and
+		// with nothing to drag it moves the map.
 		if (
 			drag.kind === 'point' &&
 			Math.hypot(now.x - drag.from.x, now.y - drag.from.y) > CLICK_SLOP_PX
 		) {
-			drag = { ...drag, kind: 'pan' };
+			const moves = drag.markId !== undefined && editor.canEdit;
+			drag = { ...drag, kind: moves ? 'move' : 'pan' };
 			editor.pointAt(undefined);
+			editor.aimPoint(undefined);
+			if (moves && drag.markId) editor.startMoving(drag.markId);
+		}
+		if (drag.kind === 'move') {
+			editor.aimPoint(worldPoint(event), event.altKey);
+			return;
 		}
 		if (drag.kind === 'pan') {
 			editor.view = panBy(editor.view, now.x - drag.last.x, now.y - drag.last.y, editor.bounds, editor.viewport);
@@ -184,6 +212,11 @@
 			return;
 		}
 		if (drag.kind === 'point') return;
+		if (drag.kind === 'route') {
+			const events = event.getCoalescedEvents?.() ?? [];
+			editor.extendRoute((events.length > 0 ? events : [event]).map(worldPoint), event.altKey);
+			return;
+		}
 		addSamples(event);
 		editor.trail.draw(strokeShape(pageSamples, brushOptions()));
 	}
@@ -195,9 +228,20 @@
 			drag = undefined;
 			return;
 		}
+		if (drag.kind === 'move') {
+			drag = undefined;
+			void editor.dropMoving(worldPoint(event), event.altKey);
+			return;
+		}
 		if (drag.kind === 'point') {
 			drag = undefined;
-			void editor.clickAt(worldPoint(event));
+			if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
+			else void editor.clickAt(worldPoint(event));
+			return;
+		}
+		if (drag.kind === 'route') {
+			drag = undefined;
+			editor.endRoute(worldPoint(event), event.altKey);
 			return;
 		}
 		if (drag.kind === 'paint' && activeTool.paints && samples.length > 0) {
@@ -213,6 +257,7 @@
 	}
 
 	export function cancelStroke(): void {
+		if (drag?.kind === 'move') editor.cancelMoving();
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
@@ -221,7 +266,25 @@
 
 	function onPointerLeave(): void {
 		cursor = undefined;
-		if (!keyPointer) editor.pointAt(undefined);
+		if (keyPointer) return;
+		editor.pointAt(undefined);
+		if (!drag) {
+			editor.aimPoint(undefined);
+			editor.aimRoute(undefined);
+		}
+	}
+
+	/**
+	 * Alt puts a settlement exactly where the pointer is, and leaves a route's end free of what
+	 * the brush touches: pressed or let go while the pointer rests, it shows at once what a
+	 * click or a stroke would now do.
+	 */
+	function onAltChange(event: KeyboardEvent): void {
+		if (event.key !== 'Alt') return;
+		const at = keyPointer ? pageAt(keyPointer) : cursor;
+		if (!at) return;
+		if (drag?.kind === 'move' || (activeTool.places && !drag)) editor.aimPoint(at, event.altKey);
+		if (drag?.kind === 'route' || (activeTool.draws && !drag)) editor.aimRoute(at, event.altKey);
 	}
 
 	/**
@@ -240,14 +303,20 @@
 			editor.view = panBy(editor.view, kept.x - wanted.x, kept.y - wanted.y, editor.bounds, editor.viewport);
 		}
 		keyPointer = kept;
-		editor.pointAt(pageAt(kept));
+		if (activeTool.places) editor.aimPoint(pageAt(kept));
+		else if (!activeTool.draws) editor.pointAt(pageAt(kept));
+		// The keyboard's pointer is the brush: it takes a route being drawn along with it.
+		else if (editor.drawingRoute) editor.extendRoute([pageAt(kept)]);
+		else editor.aimRoute(pageAt(kept));
 	}
 
 	/** Pointing by keyboard: the arrows move a pointer, Enter clicks where it is. */
 	function onKeyDown(event: KeyboardEvent): void {
 		const onTag = event.target instanceof Element && event.target.closest('[data-name-tag]');
 		if (!onMap(event) && !onTag) return;
-		if (!activeTool.points || event.altKey || event.ctrlKey || event.metaKey) return;
+		if (!toolAims(activeTool) || event.ctrlKey || event.metaKey) return;
+		// Alt goes with Enter alone: it puts a settlement exactly where the pointer is.
+		if (event.altKey && event.key !== 'Enter') return;
 		const move = KEY_MOVES[event.key];
 		if (move) {
 			event.preventDefault();
@@ -255,20 +324,28 @@
 			moveKeyPointer(move[0] * step, move[1] * step);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			if (keyPointer) void editor.clickAt(pageAt(keyPointer));
+			if (keyPointer && activeTool.places) void editor.putPointAt(pageAt(keyPointer), event.altKey);
+			else if (keyPointer && activeTool.draws) editor.keyRoute(pageAt(keyPointer), event.altKey);
+			else if (keyPointer) void editor.clickAt(pageAt(keyPointer));
 			else editor.rename();
 		} else if (event.key === 'F2') {
 			event.preventDefault();
 			editor.rename();
 		} else if (event.key === 'Delete' || event.key === 'Backspace') {
 			event.preventDefault();
-			editor.removeName();
+			editor.removeSelected();
 		}
 	}
 
 	function onFocusOut(event: FocusEvent): void {
 		if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return;
-		if (keyPointer) editor.pointAt(undefined);
+		if (keyPointer) {
+			editor.pointAt(undefined);
+			editor.aimPoint(undefined);
+			editor.aimRoute(undefined);
+			// A route drawn by the keyboard's pointer goes with it.
+			if (!drag && editor.drawingRoute) editor.cancelStroke();
+		}
 		keyPointer = undefined;
 	}
 
@@ -320,6 +397,8 @@
 		});
 		observer.observe(host);
 		host.addEventListener('wheel', onWheel, { passive: false });
+		window.addEventListener('keydown', onAltChange);
+		window.addEventListener('keyup', onAltChange);
 		const initial = readCanvasTokens();
 		tokens = initial;
 		MapRenderer.create(host, seaColor(scheme)).then((created) => {
@@ -330,6 +409,8 @@
 			disposed = true;
 			observer.disconnect();
 			host.removeEventListener('wheel', onWheel);
+			window.removeEventListener('keydown', onAltChange);
+			window.removeEventListener('keyup', onAltChange);
 			renderer?.destroy();
 		};
 	});
@@ -353,11 +434,12 @@
 	});
 
 	$effect(() => {
-		// A tool that does not point says nothing of what the pointer is over.
-		if (!activeTool.points) {
-			keyPointer = undefined;
-			editor.pointAt(undefined);
-		}
+		// A tool that does not point says nothing of what the pointer is over, and one that puts
+		// or draws nothing on the map shows nothing about to be put or joined.
+		if (!toolAims(activeTool)) keyPointer = undefined;
+		if (!activeTool.points) editor.pointAt(undefined);
+		if (!activeTool.places) editor.aimPoint(undefined);
+		if (!activeTool.draws) editor.aimRoute(undefined);
 	});
 
 	$effect(() => {
@@ -402,11 +484,20 @@
 					? editor.outlines.flatMap((outline) => outlineOf(outline, colors))
 					: [],
 				cursor:
-					activeTool.paints && cursor && insideWorld
+					toolBrushes(activeTool) && cursor && insideWorld
 						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
 						: undefined,
 				trail: editor.trailRings,
 				measure: editor.tool === 'measure' ? editor.measurement : undefined,
+				// A ring shows only round a mark that will stand on the river or the shore it is near.
+				marks: editor.ghostMarks.map(({ x, y, shapes, snapped }) => ({
+					x,
+					y,
+					shapes,
+					...(snapped ? { snapRadiusM: markReachM({ shapes }) + SNAP_RING_GAP_PX / ppm } : {}),
+				})),
+				// A ring shows round what a route's end would hold on to: a settlement, a point of a road.
+				snaps: editor.routeSnaps,
 			},
 			{
 				cursorColor: toHex(tokens.fg),
@@ -416,6 +507,9 @@
 				measureColor: toHex(tokens.fg),
 				measureWidthPx: MEASURE_WIDTH_PX,
 				measureTickPx: MEASURE_TICK_PX,
+				markAlpha: GHOST_MARK_ALPHA,
+				snapColor: toHex(tokens['snap-target']),
+				snapWidthPx: SNAP_RING_WIDTH_PX,
 			},
 		);
 	});
@@ -424,9 +518,9 @@
 <!--
 	The canvas takes the keyboard so that pointing at the map needs no mouse: it is an
 	application region that handles its own keys, which the linters take for a plain block
-	(Svelte's here, Biome's in `biome.json`). It takes it only while a tool points: with a
-	brush in hand the keyboard does nothing here, and a ring round the whole map would say
-	otherwise.
+	(Svelte's here, Biome's in `biome.json`). It takes it only while a tool aims at a point of
+	the map: with a brush in hand the keyboard does nothing here, and a ring round the whole
+	map would say otherwise.
 -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
@@ -434,7 +528,7 @@
 	class="focus-visible:outline-focus-ring absolute inset-0 isolate touch-none outline-offset-[-2px] select-none focus-visible:outline-2"
 	style:cursor={cursorStyle}
 	role="application"
-	tabindex={activeTool.points ? 0 : undefined}
+	tabindex={toolAims(activeTool) ? 0 : undefined}
 	aria-label="Map canvas"
 	aria-describedby={KEYS_HINT_ID}
 	data-op-count={editor.strokeCount}
@@ -451,9 +545,17 @@
 	onfocusout={onFocusOut}
 >
 	<p id={KEYS_HINT_ID} class="sr-only">
-		{#if editor.canEdit}
+		{#if activeTool.places}
+			The arrow keys move a pointer over the map, and Enter puts what is chosen there, on the river or the shore
+			beside it; {keyName('Alt')} with Enter puts it exactly there. F2 renames the selected name and Delete removes it.
+		{:else if activeTool.draws}
+			{@const noun = toolNoun(activeTool, editor.content)}
+			The arrow keys move a pointer over the map. Enter begins a {noun} where the pointer is, the arrow keys take it
+			along, and Enter again ends it there: it finds its way between, within the brush's width, and joins a
+			settlement or another {noun} it begins or ends on. {keyName('Alt')} with Enter leaves that end free.
+		{:else if editor.canEdit}
 			With the Select tool, the arrow keys move a pointer over the map and Enter names or selects what is under it. F2
-			renames the selected name and Delete removes it.
+			renames the selected name and Delete removes what is selected.
 		{:else}
 			With the Select tool, the arrow keys move a pointer over the map and Enter selects what is named under it.
 		{/if}

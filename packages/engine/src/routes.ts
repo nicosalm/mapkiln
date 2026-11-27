@@ -1,0 +1,923 @@
+// Routes (DATA_MODEL §4.3, §6 step 5): ways people draw from one place to another. A route is
+// kept as the rough stroke it was drawn with. The way on the map is found on every derive: the
+// easiest between the stroke's ends that keeps within reach of the stroke, on the ground as
+// the rivers carved it. It winds to keep its climbs gentle, takes the lowest pass through
+// high ground, crosses a watercourse where a crossing costs least, and runs over a lake or
+// the sea only where there is no land to keep to.
+//
+// The way is searched through a lattice of points anchored to the world, so a way changes
+// only when the ground under its reach does. What a stretch costs is a whole number of
+// meters, so sums of them are exact in any order, and ties go to the point that comes first:
+// every browser finds the same way. Only + - * / and sqrt are used.
+import type { RoutingProfile } from '@map/packs';
+import type { Bounds } from '@map/scene';
+import { wetOf } from './course-water';
+import { distance } from './geometry';
+import type { GroundReader } from './terrain/heightfield';
+import type { Watercourse } from './terrain/watercourses';
+
+/** Where a way crosses a watercourse. */
+export interface Crossing {
+	x: number;
+	y: number;
+	/** The way's heading there: a unit vector. */
+	alongX: number;
+	alongY: number;
+	/** How wide the water is where it is crossed. */
+	widthM: number;
+}
+
+/** A way as found: the line it takes over the ground, and what it crosses. */
+export interface Way {
+	/** x, y pairs in world meters, from one end to the other. */
+	points: Float64Array;
+	/** For each point but the last, 1 where the stretch from it to the next runs over a lake or the sea. */
+	afloat: Uint8Array;
+	/** The watercourses it crosses, in the order it comes to them. */
+	crossings: Crossing[];
+}
+
+/** What a way is found by, beside its profile: lengths in world meters at the map's scale. */
+export interface WayView {
+	/** The spacing of the points a way is searched through. */
+	stepM: number;
+	/** A way has at least this far to either side of its stroke to find itself in. */
+	leastCorridorM: number;
+	/** A stretch is drawn straight where that costs no more than this share of its length above the stretch as found. */
+	straightenWithin: number;
+	/** A corner is rounded from this far before it to this far after. */
+	roundM: number;
+	/** A rounded corner is drawn through this many points. */
+	roundPoints: number;
+	/** What a watercourse's crossing costs as level road: the profile's length on paper, at the map's scale. */
+	metersPerMm: number;
+	/** The world's bounds: no way is searched beyond them. */
+	extent: Bounds;
+}
+
+export const ROUTES = {
+	/** A corner that turns the way by less than this (the sine of the turn) is left as it is. */
+	leastTurn: 0.02,
+	/** A straight stretch is costed in pieces this share of the lattice's spacing long. */
+	pieceOfStep: 0.5,
+	/** A stretch drawn straight may cost this many meters more than the stretch as found: what rounding costs to whole meters can add. */
+	straightenSlackM: 2,
+	/** A stroke is thinned to within this share of the lattice's spacing of the line as drawn. */
+	thinOfStep: 0.5,
+	/** A corner's curve is tried this many times, half as large each time. */
+	roundAttempts: 4,
+} as const;
+
+const SQRT2 = Math.SQRT2;
+/**
+ * The steps from a lattice point to its neighbors: east, south, south-east and south-west,
+ * then each of those the other way. A stretch between two points is kept once, under the
+ * first four, at the point it leaves by one of them.
+ */
+const STEPS = [
+	[1, 0],
+	[0, 1],
+	[1, 1],
+	[-1, 1],
+	[-1, 0],
+	[0, -1],
+	[-1, -1],
+	[1, -1],
+] as const;
+const KEPT_STEPS = 4;
+const UNKNOWN = 0;
+const LAND = 1;
+const WATER = 2;
+const WITHIN = 1;
+const BEYOND = 2;
+
+/** Whether the stretch from p to q crosses the stretch from a to b. A touch counts on one side only, so a crossing is never counted twice. */
+function crosses(
+	px: number,
+	py: number,
+	qx: number,
+	qy: number,
+	ax: number,
+	ay: number,
+	bx: number,
+	by: number,
+): boolean {
+	const p = (bx - ax) * (py - ay) - (by - ay) * (px - ax) >= 0;
+	const q = (bx - ax) * (qy - ay) - (by - ay) * (qx - ax) >= 0;
+	if (p === q) return false;
+	const a = (qx - px) * (ay - py) - (qy - py) * (ax - px) >= 0;
+	const b = (qx - px) * (by - py) - (qy - py) * (bx - px) >= 0;
+	return a !== b;
+}
+
+/** The part of the lattice a way is searched in: every point within reach of its stroke lies in it. */
+class Region {
+	readonly i0: number;
+	readonly j0: number;
+	readonly w: number;
+	readonly h: number;
+
+	constructor(
+		stroke: Float64Array,
+		reachM: number,
+		readonly stepM: number,
+		extent: Bounds,
+	) {
+		let minX = Number.POSITIVE_INFINITY;
+		let minY = Number.POSITIVE_INFINITY;
+		let maxX = Number.NEGATIVE_INFINITY;
+		let maxY = Number.NEGATIVE_INFINITY;
+		for (let k = 0; k + 1 < stroke.length; k += 2) {
+			minX = Math.min(minX, stroke[k] ?? 0);
+			maxX = Math.max(maxX, stroke[k] ?? 0);
+			minY = Math.min(minY, stroke[k + 1] ?? 0);
+			maxY = Math.max(maxY, stroke[k + 1] ?? 0);
+		}
+		this.i0 = Math.floor(Math.max(extent.minX, minX - reachM) / stepM) - 1;
+		this.j0 = Math.floor(Math.max(extent.minY, minY - reachM) / stepM) - 1;
+		this.w = Math.ceil(Math.min(extent.maxX, maxX + reachM) / stepM) + 1 - this.i0 + 1;
+		this.h = Math.ceil(Math.min(extent.maxY, maxY + reachM) / stepM) + 1 - this.j0 + 1;
+	}
+
+	get size(): number {
+		return this.w * this.h;
+	}
+
+	index(i: number, j: number): number {
+		return (j - this.j0) * this.w + (i - this.i0);
+	}
+
+	holds(i: number, j: number): boolean {
+		return i >= this.i0 && j >= this.j0 && i < this.i0 + this.w && j < this.j0 + this.h;
+	}
+}
+
+/** The stretches of watercourse that carry water in a part of the world, sorted into the squares of a lattice. */
+class Waters {
+	readonly ax: number[] = [];
+	readonly ay: number[] = [];
+	readonly bx: number[] = [];
+	readonly by: number[] = [];
+	/** The water's width along each stretch: the wider of its two ends. */
+	readonly width: number[] = [];
+	/** The stretches that reach into each square, by the square's number. */
+	readonly inSquare = new Map<number, number[]>();
+
+	constructor(
+		courses: readonly Watercourse[],
+		private readonly region: Region,
+	) {
+		const { stepM } = region;
+		const west = region.i0 * stepM;
+		const north = region.j0 * stepM;
+		const east = (region.i0 + region.w) * stepM;
+		const south = (region.j0 + region.h) * stepM;
+		for (const course of courses) {
+			const wet = wetOf(course);
+			if (!wet) continue;
+			const { bounds } = wet;
+			if (bounds.maxX < west || bounds.minX > east || bounds.maxY < north || bounds.minY > south)
+				continue;
+			const { course: points, halves } = course;
+			for (let k = wet.from; k < wet.to; k++) {
+				const ax = points[k * 2] ?? 0;
+				const ay = points[k * 2 + 1] ?? 0;
+				const bx = points[k * 2 + 2] ?? 0;
+				const by = points[k * 2 + 3] ?? 0;
+				const half = Math.max(halves[k] ?? 0, halves[k + 1] ?? 0);
+				if (!(half > 0)) continue;
+				// A stretch is listed in the squares it reaches and in those round them: one that
+				// runs along a line of the lattice, or ends on a point of it, touches squares its
+				// bounds do not reach into.
+				const fromI = Math.max(region.i0, Math.floor(Math.min(ax, bx) / stepM) - 1);
+				const toI = Math.min(region.i0 + region.w - 1, Math.floor(Math.max(ax, bx) / stepM) + 1);
+				const fromJ = Math.max(region.j0, Math.floor(Math.min(ay, by) / stepM) - 1);
+				const toJ = Math.min(region.j0 + region.h - 1, Math.floor(Math.max(ay, by) / stepM) + 1);
+				if (fromI > toI || fromJ > toJ) continue;
+				const stretch = this.ax.length;
+				this.ax.push(ax);
+				this.ay.push(ay);
+				this.bx.push(bx);
+				this.by.push(by);
+				this.width.push(half * 2);
+				for (let j = fromJ; j <= toJ; j++) {
+					for (let i = fromI; i <= toI; i++) {
+						const square = region.index(i, j);
+						const listed = this.inSquare.get(square);
+						if (listed) listed.push(stretch);
+						else this.inSquare.set(square, [stretch]);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * The water a straight stretch from p to q crosses: the number of each stretch of
+	 * watercourse it crosses, added to `into` in no order. Every square its bounds reach is
+	 * looked in, so it is asked for short stretches.
+	 */
+	crossedBy(px: number, py: number, qx: number, qy: number, into: number[]): number[] {
+		const { region } = this;
+		const { stepM } = region;
+		const fromI = Math.max(region.i0, Math.floor(Math.min(px, qx) / stepM));
+		const toI = Math.min(region.i0 + region.w - 1, Math.floor(Math.max(px, qx) / stepM));
+		const fromJ = Math.max(region.j0, Math.floor(Math.min(py, qy) / stepM));
+		const toJ = Math.min(region.j0 + region.h - 1, Math.floor(Math.max(py, qy) / stepM));
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				for (const stretch of this.inSquare.get(region.index(i, j)) ?? []) {
+					if (into.includes(stretch)) continue;
+					if (
+						crosses(
+							px,
+							py,
+							qx,
+							qy,
+							this.ax[stretch] ?? 0,
+							this.ay[stretch] ?? 0,
+							this.bx[stretch] ?? 0,
+							this.by[stretch] ?? 0,
+						)
+					)
+						into.push(stretch);
+				}
+			}
+		}
+		return into;
+	}
+}
+
+/** How far a point lies from the nearest point of a stroke, squared. */
+function squaredFromStroke(stroke: Float64Array, x: number, y: number): number {
+	let nearest = Number.POSITIVE_INFINITY;
+	for (let k = 0; k + 3 < stroke.length; k += 2) {
+		const ax = stroke[k] ?? 0;
+		const ay = stroke[k + 1] ?? 0;
+		const alongX = (stroke[k + 2] ?? 0) - ax;
+		const alongY = (stroke[k + 3] ?? 0) - ay;
+		const lengthSquared = alongX * alongX + alongY * alongY;
+		const t =
+			lengthSquared > 0
+				? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
+				: 0;
+		const dx = x - (ax + alongX * t);
+		const dy = y - (ay + alongY * t);
+		nearest = Math.min(nearest, dx * dx + dy * dy);
+	}
+	return nearest;
+}
+
+/**
+ * A stroke with the points it can do without left out: every point left out lies within
+ * `withinM` of the line through the points kept, and its ends are kept. A stroke drawn by
+ * hand has hundreds, and every point of the lattice is measured against each stretch of it.
+ */
+export function thinnedStroke(stroke: Float64Array, withinM: number): Float64Array {
+	const count = stroke.length / 2;
+	if (count <= 2) return stroke;
+	const keep = new Uint8Array(count);
+	keep[0] = 1;
+	keep[count - 1] = 1;
+	const spans: [number, number][] = [[0, count - 1]];
+	while (spans.length > 0) {
+		const [from, to] = spans.pop() ?? [0, 0];
+		const ax = stroke[from * 2] ?? 0;
+		const ay = stroke[from * 2 + 1] ?? 0;
+		const alongX = (stroke[to * 2] ?? 0) - ax;
+		const alongY = (stroke[to * 2 + 1] ?? 0) - ay;
+		const lengthSquared = alongX * alongX + alongY * alongY;
+		let farthest = -1;
+		let most = withinM * withinM;
+		for (let k = from + 1; k < to; k++) {
+			const x = (stroke[k * 2] ?? 0) - ax;
+			const y = (stroke[k * 2 + 1] ?? 0) - ay;
+			const t =
+				lengthSquared > 0 ? Math.min(1, Math.max(0, (x * alongX + y * alongY) / lengthSquared)) : 0;
+			const dx = x - alongX * t;
+			const dy = y - alongY * t;
+			const away = dx * dx + dy * dy;
+			if (away > most) {
+				most = away;
+				farthest = k;
+			}
+		}
+		if (farthest < 0) continue;
+		keep[farthest] = 1;
+		spans.push([from, farthest], [farthest, to]);
+	}
+	const kept: number[] = [];
+	for (let k = 0; k < count; k++) {
+		if (keep[k]) kept.push(stroke[k * 2] ?? 0, stroke[k * 2 + 1] ?? 0);
+	}
+	return Float64Array.from(kept);
+}
+
+/** A heap of lattice points, the cheapest first; of two as cheap, the one that comes first in the lattice. */
+class Cheapest {
+	readonly #points: number[] = [];
+	readonly #costs: number[] = [];
+
+	get size(): number {
+		return this.#points.length;
+	}
+
+	#before(a: number, b: number): boolean {
+		const costA = this.#costs[a] ?? 0;
+		const costB = this.#costs[b] ?? 0;
+		return costA < costB || (costA === costB && (this.#points[a] ?? 0) < (this.#points[b] ?? 0));
+	}
+
+	#swap(a: number, b: number): void {
+		const point = this.#points[a] ?? 0;
+		const cost = this.#costs[a] ?? 0;
+		this.#points[a] = this.#points[b] ?? 0;
+		this.#costs[a] = this.#costs[b] ?? 0;
+		this.#points[b] = point;
+		this.#costs[b] = cost;
+	}
+
+	push(point: number, cost: number): void {
+		let at = this.#points.length;
+		this.#points.push(point);
+		this.#costs.push(cost);
+		while (at > 0) {
+			const parent = (at - 1) >> 1;
+			if (!this.#before(at, parent)) break;
+			this.#swap(at, parent);
+			at = parent;
+		}
+	}
+
+	pop(): number {
+		const top = this.#points[0] ?? -1;
+		const last = this.#points.length - 1;
+		this.#swap(0, last);
+		this.#points.pop();
+		this.#costs.pop();
+		let at = 0;
+		for (;;) {
+			const left = at * 2 + 1;
+			const right = left + 1;
+			let least = at;
+			if (left < last && this.#before(left, least)) least = left;
+			if (right < last && this.#before(right, least)) least = right;
+			if (least === at) break;
+			this.#swap(at, least);
+			at = least;
+		}
+		return top;
+	}
+}
+
+/** What a stretch of a way costs, in meters of level road, with what of it is owed to water. */
+interface Stretch {
+	cost: number;
+	/** What crossing the watercourses on it costs: part of `cost`. */
+	bridges: number;
+	/** How much of its length runs over a lake or the sea. */
+	afloatM: number;
+}
+
+/** Everything a search reads of the world, each point of the lattice read once. */
+class Country {
+	readonly region: Region;
+	readonly waters: Waters;
+	readonly #reachSquared: number;
+	readonly #heights: Float64Array;
+	readonly #ground: Uint8Array;
+	readonly #within: Uint8Array;
+	/** The widest water each kept stretch of the lattice crosses; none where it crosses none. */
+	readonly #crossed: Float32Array;
+	readonly bridgeM: number;
+
+	constructor(
+		readonly stroke: Float64Array,
+		readonly reachM: number,
+		readonly ground: GroundReader,
+		courses: readonly Watercourse[],
+		readonly profile: RoutingProfile,
+		readonly view: WayView,
+	) {
+		this.region = new Region(stroke, reachM, view.stepM, view.extent);
+		this.waters = new Waters(courses, this.region);
+		this.#reachSquared = reachM * reachM;
+		const { size } = this.region;
+		this.#heights = new Float64Array(size);
+		this.#ground = new Uint8Array(size);
+		this.#within = new Uint8Array(size);
+		this.#crossed = new Float32Array(size * KEPT_STEPS);
+		this.bridgeM = profile.bridgeMm * view.metersPerMm;
+		this.#markCrossings();
+	}
+
+	/** Which stretches of the lattice a watercourse crosses: each is tried against the stretches of water in the squares it borders. */
+	#markCrossings(): void {
+		const { region, waters } = this;
+		const { stepM } = region;
+		const mark = (i: number, j: number, step: number, width: number) => {
+			if (!region.holds(i, j)) return;
+			const at = region.index(i, j) * KEPT_STEPS + step;
+			this.#crossed[at] = Math.max(this.#crossed[at] ?? 0, width);
+		};
+		for (const [square, stretches] of waters.inSquare) {
+			const i = region.i0 + (square % region.w);
+			const j = region.j0 + Math.floor(square / region.w);
+			const west = i * stepM;
+			const north = j * stepM;
+			const east = west + stepM;
+			const south = north + stepM;
+			for (const stretch of stretches) {
+				const ax = waters.ax[stretch] ?? 0;
+				const ay = waters.ay[stretch] ?? 0;
+				const bx = waters.bx[stretch] ?? 0;
+				const by = waters.by[stretch] ?? 0;
+				const width = waters.width[stretch] ?? 0;
+				// The square's north and west sides, its two diagonals, and its south and east sides,
+				// which are the north and west of the squares beyond them.
+				if (crosses(west, north, east, north, ax, ay, bx, by)) mark(i, j, 0, width);
+				if (crosses(west, north, west, south, ax, ay, bx, by)) mark(i, j, 1, width);
+				if (crosses(west, north, east, south, ax, ay, bx, by)) mark(i, j, 2, width);
+				if (crosses(east, north, west, south, ax, ay, bx, by)) mark(i + 1, j, 3, width);
+				if (crosses(west, south, east, south, ax, ay, bx, by)) mark(i, j + 1, 0, width);
+				if (crosses(east, north, east, south, ax, ay, bx, by)) mark(i + 1, j, 1, width);
+			}
+		}
+	}
+
+	/** Whether a lattice point lies within the stroke's reach, and in the world. */
+	reaches(point: number, x: number, y: number): boolean {
+		let known = this.#within[point] ?? UNKNOWN;
+		if (known === UNKNOWN) {
+			const { extent } = this.view;
+			const inWorld = x >= extent.minX && x <= extent.maxX && y >= extent.minY && y <= extent.maxY;
+			known =
+				inWorld && squaredFromStroke(this.stroke, x, y) <= this.#reachSquared ? WITHIN : BEYOND;
+			this.#within[point] = known;
+		}
+		return known === WITHIN;
+	}
+
+	#read(point: number, x: number, y: number): number {
+		let known = this.#ground[point] ?? UNKNOWN;
+		if (known === UNKNOWN) {
+			known = this.ground.inlandAt(x, y) < 0 ? WATER : LAND;
+			this.#ground[point] = known;
+			this.#heights[point] = known === LAND ? this.ground.heightAt(x, y) : 0;
+		}
+		return known;
+	}
+
+	/** What a stretch of level length between two points of the ground costs, before any water it crosses. */
+	overGround(length: number, fromM: number, toM: number, afloat: boolean): number {
+		const { easyGrade, steepestCost, waterCost } = this.profile;
+		if (afloat) return length * waterCost;
+		const grade = Math.abs(toM - fromM) / length / easyGrade;
+		return length * Math.min(1 + grade * grade, steepestCost);
+	}
+
+	/** What crossing water this wide costs. */
+	bridged(widthM: number): number {
+		return this.bridgeM + this.profile.bridgeOfWidth * widthM;
+	}
+
+	/** What the last stretch asked for by `stepCost` owes to the water it crosses, and how far it runs afloat. */
+	#bridges = 0;
+	#afloatM = 0;
+
+	/**
+	 * What the stretch from a lattice point to its neighbor by one of the eight steps costs, in
+	 * whole meters. The search asks this of every stretch it tries, so it makes nothing to be
+	 * thrown away: what else there is to say of the stretch is left for `step` to give.
+	 */
+	stepCost(i: number, j: number, step: number): number {
+		const { region } = this;
+		const [di, dj] = STEPS[step] ?? [0, 0];
+		const from = region.index(i, j);
+		const to = region.index(i + di, j + dj);
+		const { stepM } = region;
+		const here = this.#read(from, i * stepM, j * stepM);
+		const there = this.#read(to, (i + di) * stepM, (j + dj) * stepM);
+		const length = di !== 0 && dj !== 0 ? stepM * SQRT2 : stepM;
+		const afloat = here === WATER || there === WATER;
+		const ground = this.overGround(
+			length,
+			this.#heights[from] ?? 0,
+			this.#heights[to] ?? 0,
+			afloat,
+		);
+		// The stretch is kept where it leaves by one of the first four steps.
+		const kept = step < KEPT_STEPS ? from * KEPT_STEPS + step : to * KEPT_STEPS + step - KEPT_STEPS;
+		const width = this.#crossed[kept] ?? 0;
+		this.#bridges = width > 0 ? this.bridged(width) : 0;
+		this.#afloatM = afloat ? length : 0;
+		return Math.round(ground + this.#bridges);
+	}
+
+	/** The stretch from a lattice point to its neighbor by one of the eight steps. */
+	step(i: number, j: number, step: number): Stretch {
+		const cost = this.stepCost(i, j, step);
+		return { cost, bridges: this.#bridges, afloatM: this.#afloatM };
+	}
+
+	/**
+	 * A straight stretch from a to b, and nothing where it leaves the stroke's reach: costed
+	 * piece by piece as the lattice's stretches are, with the ground read along it.
+	 */
+	straight(ax: number, ay: number, bx: number, by: number): Stretch | undefined {
+		const length = distance(bx - ax, by - ay);
+		if (!(length > 0)) return { cost: 0, bridges: 0, afloatM: 0 };
+		const pieces = Math.max(1, Math.ceil(length / (this.region.stepM * ROUTES.pieceOfStep)));
+		const piece = length / pieces;
+		let ground = 0;
+		let bridges = 0;
+		let afloatM = 0;
+		let fromX = ax;
+		let fromY = ay;
+		let fromM = this.ground.heightAt(ax, ay);
+		let fromWet = this.ground.inlandAt(ax, ay) < 0;
+		const crossed: number[] = [];
+		for (let k = 1; k <= pieces; k++) {
+			const toX = ax + ((bx - ax) * k) / pieces;
+			const toY = ay + ((by - ay) * k) / pieces;
+			if (squaredFromStroke(this.stroke, toX, toY) > this.#reachSquared) return undefined;
+			const toM = this.ground.heightAt(toX, toY);
+			const toWet = this.ground.inlandAt(toX, toY) < 0;
+			const afloat = fromWet || toWet;
+			ground += this.overGround(piece, afloat ? 0 : fromM, afloat ? 0 : toM, afloat);
+			if (afloat) afloatM += piece;
+			const before = crossed.length;
+			this.waters.crossedBy(fromX, fromY, toX, toY, crossed);
+			for (let c = before; c < crossed.length; c++) {
+				bridges += this.bridged(this.waters.width[crossed[c] ?? 0] ?? 0);
+			}
+			fromX = toX;
+			fromY = toY;
+			fromM = toM;
+			fromWet = toWet;
+		}
+		return { cost: ground + bridges, bridges, afloatM };
+	}
+}
+
+/** The lattice points of the cheapest way from one to another, and the stretch to each from the one before. */
+function cheapestPath(
+	country: Country,
+	start: [number, number],
+	goal: [number, number],
+): { path: [number, number][]; stretches: Stretch[] } | undefined {
+	const { region } = country;
+	const { stepM } = region;
+	const cost = new Float64Array(region.size).fill(Number.POSITIVE_INFINITY);
+	const cameBy = new Int8Array(region.size).fill(-1);
+	const done = new Uint8Array(region.size);
+	const open = new Cheapest();
+	const [goalI, goalJ] = goal;
+	const goalPoint = region.index(goalI, goalJ);
+	// No way from a point to the goal costs less than the straightest run of steps between
+	// them over level ground: each step costs at least its length, to the whole meter.
+	const level = Math.round(stepM);
+	const diagonal = Math.round(stepM * SQRT2);
+	const atLeast = (i: number, j: number) => {
+		const across = Math.abs(i - goalI);
+		const down = Math.abs(j - goalJ);
+		const both = Math.min(across, down);
+		return both * diagonal + (Math.max(across, down) - both) * level;
+	};
+	const startPoint = region.index(start[0], start[1]);
+	cost[startPoint] = 0;
+	open.push(startPoint, atLeast(start[0], start[1]));
+	while (open.size > 0) {
+		const point = open.pop();
+		if (done[point]) continue;
+		done[point] = 1;
+		if (point === goalPoint) break;
+		const i = region.i0 + (point % region.w);
+		const j = region.j0 + Math.floor(point / region.w);
+		const soFar = cost[point] ?? 0;
+		for (let step = 0; step < STEPS.length; step++) {
+			const [di, dj] = STEPS[step] ?? [0, 0];
+			const ni = i + di;
+			const nj = j + dj;
+			if (!region.holds(ni, nj)) continue;
+			const next = region.index(ni, nj);
+			if (done[next] || !country.reaches(next, ni * stepM, nj * stepM)) continue;
+			const reached = soFar + country.stepCost(i, j, step);
+			if (reached < (cost[next] ?? 0)) {
+				cost[next] = reached;
+				cameBy[next] = step;
+				open.push(next, reached + atLeast(ni, nj));
+			}
+		}
+	}
+	if (!done[goalPoint]) return undefined;
+	const path: [number, number][] = [];
+	const stretches: Stretch[] = [];
+	let i = goalI;
+	let j = goalJ;
+	for (;;) {
+		path.push([i, j]);
+		const step = cameBy[region.index(i, j)] ?? -1;
+		if (step < 0) break;
+		const [di, dj] = STEPS[step] ?? [0, 0];
+		i -= di;
+		j -= dj;
+		stretches.push(country.step(i, j, step));
+	}
+	path.reverse();
+	stretches.reverse();
+	return { path, stretches };
+}
+
+/** The lattice point nearest a point of the world that lies within the stroke's reach. */
+function nearestWithin(country: Country, x: number, y: number): [number, number] | undefined {
+	const { region } = country;
+	const { stepM } = region;
+	const i = Math.round(x / stepM);
+	const j = Math.round(y / stepM);
+	let best: [number, number] | undefined;
+	let least = Number.POSITIVE_INFINITY;
+	for (let dj = -1; dj <= 1; dj++) {
+		for (let di = -1; di <= 1; di++) {
+			const ni = i + di;
+			const nj = j + dj;
+			if (!region.holds(ni, nj)) continue;
+			if (!country.reaches(region.index(ni, nj), ni * stepM, nj * stepM)) continue;
+			const away = (ni * stepM - x) * (ni * stepM - x) + (nj * stepM - y) * (nj * stepM - y);
+			if (away < least) {
+				least = away;
+				best = [ni, nj];
+			}
+		}
+	}
+	return best;
+}
+
+/**
+ * A way drawn as straight as it may be. From each point kept, the way runs straight to the
+ * farthest point after it that a straight stretch reaches as well as the stretches between
+ * do: crossing no more water, running no farther afloat, and costing no more over the ground
+ * than a small share of its length. The lattice's zigzags go; every bend the ground asks for
+ * stays, and so does every choice of where to cross.
+ */
+function straightened(
+	country: Country,
+	xs: number[],
+	ys: number[],
+	stretches: Stretch[],
+): number[] {
+	const { straightenWithin } = country.view;
+	const cost = [0];
+	const bridges = [0];
+	const afloat = [0];
+	for (const stretch of stretches) {
+		cost.push((cost[cost.length - 1] ?? 0) + stretch.cost);
+		bridges.push((bridges[bridges.length - 1] ?? 0) + stretch.bridges);
+		afloat.push((afloat[afloat.length - 1] ?? 0) + stretch.afloatM);
+	}
+	const last = xs.length - 1;
+	const reaches = (from: number, to: number) => {
+		if (to === from + 1) return true;
+		const ax = xs[from] ?? 0;
+		const ay = ys[from] ?? 0;
+		const bx = xs[to] ?? 0;
+		const by = ys[to] ?? 0;
+		const straight = country.straight(ax, ay, bx, by);
+		if (!straight) return false;
+		const found = {
+			cost: (cost[to] ?? 0) - (cost[from] ?? 0),
+			bridges: (bridges[to] ?? 0) - (bridges[from] ?? 0),
+			afloatM: (afloat[to] ?? 0) - (afloat[from] ?? 0),
+		};
+		const { straightenSlackM } = ROUTES;
+		return (
+			straight.bridges <= found.bridges + straightenSlackM &&
+			straight.afloatM <= found.afloatM + straightenSlackM &&
+			straight.cost - straight.bridges <=
+				found.cost -
+					found.bridges +
+					straightenWithin * distance(bx - ax, by - ay) +
+					straightenSlackM
+		);
+	};
+	const kept = [0];
+	let from = 0;
+	while (from < last) {
+		// Twice as far each time while a straight stretch reaches, then the farthest between.
+		let near = from + 1;
+		let far = near;
+		for (let span = 2; from + span <= last && reaches(from, from + span); span *= 2) {
+			near = from + span;
+			far = Math.min(last, from + span * 2);
+		}
+		if (near < last && far === near) far = Math.min(last, near + 1);
+		while (near < far) {
+			const middle = (near + far + 1) >> 1;
+			if (reaches(from, middle)) near = middle;
+			else far = middle - 1;
+		}
+		kept.push(near);
+		from = near;
+	}
+	return kept;
+}
+
+/**
+ * A line with each of its corners rounded: a curve from a little before the corner to a little
+ * after, by the corner. A curve that may not replace the corner is tried smaller, and the
+ * corner is left as it is where none will do.
+ */
+function rounded(
+	xs: number[],
+	ys: number[],
+	roundM: number,
+	points: number,
+	mayReplace: (curveX: number[], curveY: number[], cornerX: number, cornerY: number) => boolean,
+): [number[], number[]] {
+	const outX = [xs[0] ?? 0];
+	const outY = [ys[0] ?? 0];
+	for (let k = 1; k + 1 < xs.length; k++) {
+		const x = xs[k] ?? 0;
+		const y = ys[k] ?? 0;
+		const beforeX = (xs[k - 1] ?? 0) - x;
+		const beforeY = (ys[k - 1] ?? 0) - y;
+		const afterX = (xs[k + 1] ?? 0) - x;
+		const afterY = (ys[k + 1] ?? 0) - y;
+		const before = distance(beforeX, beforeY);
+		const after = distance(afterX, afterY);
+		const turn =
+			before > 0 && after > 0
+				? Math.abs(beforeX * afterY - beforeY * afterX) / (before * after)
+				: 0;
+		// A corner that doubles back turns as little by this measure as one that hardly turns.
+		const turnsBack = beforeX * afterX + beforeY * afterY > 0;
+		let curve: [number[], number[]] | undefined;
+		if (turn >= ROUTES.leastTurn || turnsBack) {
+			let reach = Math.min(roundM, before / 2, after / 2);
+			for (let attempt = 0; attempt < ROUTES.roundAttempts && !curve; attempt++) {
+				const fromX = x + (beforeX / before) * reach;
+				const fromY = y + (beforeY / before) * reach;
+				const toX = x + (afterX / after) * reach;
+				const toY = y + (afterY / after) * reach;
+				const curveX: number[] = [];
+				const curveY: number[] = [];
+				for (let p = 0; p <= points; p++) {
+					const t = p / points;
+					const a = (1 - t) * (1 - t);
+					const b = 2 * (1 - t) * t;
+					const c = t * t;
+					curveX.push(a * fromX + b * x + c * toX);
+					curveY.push(a * fromY + b * y + c * toY);
+				}
+				if (mayReplace(curveX, curveY, x, y)) curve = [curveX, curveY];
+				reach /= 2;
+			}
+		}
+		if (curve) {
+			outX.push(...curve[0]);
+			outY.push(...curve[1]);
+		} else {
+			outX.push(x);
+			outY.push(y);
+		}
+	}
+	outX.push(xs[xs.length - 1] ?? 0);
+	outY.push(ys[ys.length - 1] ?? 0);
+	return [outX, outY];
+}
+
+/** A line with no stretch longer than a length: longer ones are cut into equal parts. */
+function resampled(xs: number[], ys: number[], most: number): [number[], number[]] {
+	const outX = [xs[0] ?? 0];
+	const outY = [ys[0] ?? 0];
+	for (let k = 1; k < xs.length; k++) {
+		const ax = xs[k - 1] ?? 0;
+		const ay = ys[k - 1] ?? 0;
+		const bx = xs[k] ?? 0;
+		const by = ys[k] ?? 0;
+		const parts = Math.max(1, Math.ceil(distance(bx - ax, by - ay) / most));
+		for (let p = 1; p <= parts; p++) {
+			outX.push(p === parts ? bx : ax + ((bx - ax) * p) / parts);
+			outY.push(p === parts ? by : ay + ((by - ay) * p) / parts);
+		}
+	}
+	return [outX, outY];
+}
+
+/**
+ * The way a route takes: from the first point of its stroke to the last, within `corridorM`
+ * of the stroke, by what its profile finds easiest. A stroke of fewer than two points has no
+ * way.
+ */
+export function findWay(
+	drawn: Float64Array,
+	corridorM: number,
+	ground: GroundReader,
+	courses: readonly Watercourse[],
+	profile: RoutingProfile,
+	view: WayView,
+): Way | undefined {
+	if (drawn.length < 4) return undefined;
+	const stroke = thinnedStroke(drawn, view.stepM * ROUTES.thinOfStep);
+	const reachM = Math.max(corridorM, view.leastCorridorM, view.stepM * SQRT2);
+	const country = new Country(stroke, reachM, ground, courses, profile, view);
+	const startX = stroke[0] ?? 0;
+	const startY = stroke[1] ?? 0;
+	const endX = stroke[stroke.length - 2] ?? 0;
+	const endY = stroke[stroke.length - 1] ?? 0;
+	const start = nearestWithin(country, startX, startY);
+	const goal = nearestWithin(country, endX, endY);
+	const found = start && goal ? cheapestPath(country, start, goal) : undefined;
+	const { stepM } = country.region;
+	// The way as found: from the stroke's own first point, through the lattice, to its last.
+	let xs = [startX];
+	let ys = [startY];
+	const none: Stretch = { cost: Number.POSITIVE_INFINITY, bridges: 0, afloatM: 0 };
+	const stretches: Stretch[] = [];
+	if (found) {
+		for (const [i, j] of found.path) {
+			xs.push(i * stepM);
+			ys.push(j * stepM);
+		}
+		const lastX = xs[xs.length - 1] ?? endX;
+		const lastY = ys[ys.length - 1] ?? endY;
+		stretches.push(
+			country.straight(startX, startY, xs[1] ?? startX, ys[1] ?? startY) ?? none,
+			...found.stretches,
+			country.straight(lastX, lastY, endX, endY) ?? none,
+		);
+	} else {
+		stretches.push(none);
+	}
+	xs.push(endX);
+	ys.push(endY);
+	const kept = straightened(country, xs, ys, stretches);
+	xs = kept.map((k) => xs[k] ?? 0);
+	ys = kept.map((k) => ys[k] ?? 0);
+	// A corner's curve keeps to the stroke's reach, and crosses no more water and runs no
+	// farther afloat than the corner it replaces: rounding moves no crossing to wider water,
+	// and cuts into no lake.
+	const { straightenSlackM } = ROUTES;
+	[xs, ys] = rounded(xs, ys, view.roundM, view.roundPoints, (curveX, curveY, x, y) => {
+		const last = curveX.length - 1;
+		const before = country.straight(curveX[0] ?? x, curveY[0] ?? y, x, y);
+		const after = country.straight(x, y, curveX[last] ?? x, curveY[last] ?? y);
+		if (!before || !after) return false;
+		let bridges = 0;
+		let afloatM = 0;
+		for (let p = 1; p <= last; p++) {
+			const piece = country.straight(
+				curveX[p - 1] ?? x,
+				curveY[p - 1] ?? y,
+				curveX[p] ?? x,
+				curveY[p] ?? y,
+			);
+			if (!piece) return false;
+			bridges += piece.bridges;
+			afloatM += piece.afloatM;
+		}
+		return (
+			bridges <= before.bridges + after.bridges + straightenSlackM &&
+			afloatM <= before.afloatM + after.afloatM + straightenSlackM
+		);
+	});
+	[xs, ys] = resampled(xs, ys, stepM);
+	const points = new Float64Array(xs.length * 2);
+	const afloat = new Uint8Array(xs.length);
+	const crossings: Crossing[] = [];
+	for (let k = 0; k < xs.length; k++) {
+		const x = xs[k] ?? 0;
+		const y = ys[k] ?? 0;
+		points[k * 2] = x;
+		points[k * 2 + 1] = y;
+		if (k + 1 === xs.length) break;
+		const nextX = xs[k + 1] ?? 0;
+		const nextY = ys[k + 1] ?? 0;
+		afloat[k] = ground.inlandAt(x, y) < 0 || ground.inlandAt(nextX, nextY) < 0 ? 1 : 0;
+		const length = distance(nextX - x, nextY - y);
+		if (!(length > 0)) continue;
+		const { waters } = country;
+		const here: { t: number; widthM: number }[] = [];
+		for (const stretch of waters.crossedBy(x, y, nextX, nextY, [])) {
+			const ax = waters.ax[stretch] ?? 0;
+			const ay = waters.ay[stretch] ?? 0;
+			const bx = waters.bx[stretch] ?? 0;
+			const by = waters.by[stretch] ?? 0;
+			// How far along this stretch of the way the water lies.
+			const across = (bx - ax) * (nextY - y) - (by - ay) * (nextX - x);
+			const t = across !== 0 ? ((bx - ax) * (ay - y) - (by - ay) * (ax - x)) / across : 0;
+			here.push({ t: Math.min(1, Math.max(0, t)), widthM: waters.width[stretch] ?? 0 });
+		}
+		here.sort((a, b) => a.t - b.t || a.widthM - b.widthM);
+		for (const { t, widthM } of here) {
+			crossings.push({
+				x: x + (nextX - x) * t,
+				y: y + (nextY - y) * t,
+				alongX: (nextX - x) / length,
+				alongY: (nextY - y) / length,
+				widthM,
+			});
+		}
+	}
+	return { points, afloat, crossings };
+}

@@ -8,6 +8,8 @@ import { createCaches, deriveMap } from './derive';
 import {
 	archipelago,
 	archipelagoRealms,
+	archipelagoRoutes,
+	archipelagoSettlements,
 	archipelagoWorld,
 	FIXTURE_EXTENT,
 	FIXTURE_FRAME,
@@ -28,14 +30,20 @@ const REALM_STEPS = 64;
 const CLIMATE_STEPS = 255;
 const COAST_ID = 'coast';
 const CLIMATE_ID = 'climate';
+const MARKS_ID = 'marks';
+const LINES_ID = 'lines';
 
 export interface SceneGolden {
 	fingerprint: string;
-	/** Samples per surface tile, cells of climate and vertices of the coast, so a mismatch shows what changed. */
+	/** Samples per surface tile, cells of climate, vertices of the coast, marks and lines, so a mismatch shows what changed. */
 	items: Record<string, number>;
 }
 
-/** The scene's tiles, its land's climate, and the coastline they were raised from. */
+/**
+ * The scene's tiles, its land's climate, the coastline they were raised from, its marks
+ * (where each stands, to the meter, and its shapes) and its lines (every point each is drawn
+ * through, to the meter, with the height of its ground and how it is drawn).
+ */
 export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 	const fingerprint = new Fingerprint();
 	const items: Record<string, number> = {};
@@ -68,6 +76,24 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 		for (const value of field) fingerprint.add(Math.round(value * CLIMATE_STEPS));
 	}
 	items[CLIMATE_ID] = scene.climate?.wetness.length ?? 0;
+	const marks = scene.marks ?? [];
+	fingerprint.add(marks.length);
+	for (const { id, x, y, heightM, shapes } of marks) {
+		fingerprint.addString(id).add(Math.round(x)).add(Math.round(y)).add(Math.round(heightM));
+		fingerprint.addString(JSON.stringify(shapes));
+	}
+	items[MARKS_ID] = marks.length;
+	const lines = scene.lines ?? [];
+	fingerprint.add(lines.length);
+	for (const { id, look, runs } of lines) {
+		fingerprint.addString(id).addString(JSON.stringify(look)).add(runs.length);
+		for (const { points, heightsM, fromM } of runs) {
+			fingerprint.add(points.length).add(Math.round(fromM));
+			for (const value of points) fingerprint.add(Math.round(value));
+			for (const height of heightsM) fingerprint.add(Math.round(height));
+		}
+	}
+	items[LINES_ID] = lines.length;
 	return { fingerprint: fingerprint.digest(), items };
 }
 
@@ -78,6 +104,8 @@ export function archipelagoGolden(): SceneGolden {
 		{
 			layers: { ...archipelagoWorld(), political },
 			polities,
+			points: archipelagoSettlements(),
+			routes: archipelagoRoutes(),
 			frame: FIXTURE_FRAME,
 			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 			style: inkStyle,

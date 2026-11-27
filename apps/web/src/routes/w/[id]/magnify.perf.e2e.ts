@@ -6,8 +6,16 @@
 // The frame rate cap is off, so the time per drawing is the GPU's real cost, not the display's
 // refresh interval: under the cap every reading is 16.7 ms, or noise from whatever else is
 // using the GPU.
-import { createSession, createWorldDoc, exportWorldFile, paintPolity, paintStroke } from '@map/doc';
-import { gridRealms, heavyWorld } from '@map/engine/fixtures';
+import {
+	createSession,
+	createWorldDoc,
+	drawRoute,
+	exportWorldFile,
+	paintPolity,
+	paintStroke,
+	placePoint,
+} from '@map/doc';
+import { gridRealms, heavyWorld, scatteredPoints, scatteredRoutes } from '@map/engine/fixtures';
 import { expect, test } from '@playwright/test';
 import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 
@@ -15,6 +23,10 @@ const STROKES = 1_000;
 /** Realms in a grid across the continent: their bands and borders are in every frame. */
 const REALM_COLUMNS = 4;
 const REALM_ROWS = 3;
+/** As many settlements as the heavy reference world is to hold (PLAN D39): their marks and their names are in every frame. */
+const SETTLEMENTS = 1_500;
+/** As many routes as it is to hold, a quarter of them joined to another: their lines are in every frame. */
+const ROUTES = 1_000;
 /** A 16-inch laptop's default scaled resolution, at two device pixels to each. */
 const SCREEN = { width: 1728, height: 1117, deviceScaleFactor: 2 };
 const MAGNIFICATIONS = [1, 2, 4, 16];
@@ -79,6 +91,30 @@ test('draws the heavy world within the frame budget at every magnification', asy
 			color,
 			strokes: political.filter(({ value }) => value === id),
 			now: 0,
+		});
+	}
+	for (const [index, { id, kind, classId, x, y, anchor }] of scatteredPoints(
+		SETTLEMENTS,
+	).entries()) {
+		placePoint(session, {
+			entityId: id,
+			featureId: `f_${index}`,
+			kind,
+			classId,
+			name: `Settlement ${index + 1}`,
+			at: { x, y },
+			...(anchor ? { anchor } : {}),
+		});
+	}
+	// A route that joins another comes after it in the list: it is drawn once that one is.
+	for (const { id, classId, path, corridorM, from, to } of scatteredRoutes(ROUTES)) {
+		drawRoute(session, {
+			featureId: id,
+			classId,
+			path,
+			corridorM,
+			...(from ? { from } : {}),
+			...(to ? { to } : {}),
 		});
 	}
 	const file = testInfo.outputPath('heavy.world');

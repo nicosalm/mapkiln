@@ -1,0 +1,58 @@
+// How routes find their way (DATA_MODEL §6 step 5). People draw a road roughly, from one
+// place to another; the road on the map is the easiest way between its ends within reach of
+// the stroke: along valleys, over the lowest pass, across a river where a crossing costs
+// least. Which kinds of route there are is the content pack's; what each finds easy is a
+// routing profile, registered here under its id. Genre-neutral.
+
+/** What a kind of route finds easy and hard: what its way is chosen by. */
+export interface RoutingProfile {
+	/**
+	 * The grade (rise over run) at which a stretch costs twice its length. Cost grows with the
+	 * square of the grade, so a way winds to keep its climbs gentle.
+	 */
+	easyGrade: number;
+	/** However steep, a stretch costs no more than this many times its length: a way is always found. */
+	steepestCost: number;
+	/**
+	 * What crossing a watercourse costs: this much level road, on paper, and this many times
+	 * the water's width besides. A way crosses as seldom as it can, and where the water is narrow.
+	 */
+	bridgeMm: number;
+	bridgeOfWidth: number;
+	/**
+	 * What a stretch over a lake or the sea costs, in times its length: a way keeps to the land
+	 * while there is land to keep to, and is still found where there is none.
+	 */
+	waterCost: number;
+}
+
+export interface RouteGenerator {
+	/** The spacing, on paper, of the points a way is searched through. */
+	stepMm: number;
+	/** A way has at least this far to either side of its stroke to find itself in, on paper. */
+	leastCorridorMm: number;
+	/**
+	 * A way found is drawn as straight as it may be: a stretch of it is drawn straight where
+	 * that crosses no more water and costs no more than this share of the stretch's length
+	 * above the stretch as found.
+	 */
+	straightenWithin: number;
+	/** A corner of the way is rounded from this far before it to this far after, on paper. */
+	roundMm: number;
+	/** A rounded corner is drawn through this many points. */
+	roundPoints: number;
+	/** Routing profiles by id: each of a content pack's route classes names its own. */
+	profiles: Record<string, RoutingProfile>;
+}
+
+export const routeGenerator: RouteGenerator = {
+	stepMm: 0.3,
+	leastCorridorMm: 1,
+	straightenWithin: 0.02,
+	roundMm: 0.8,
+	roundPoints: 6,
+	profiles: {
+		road: { easyGrade: 0.03, steepestCost: 40, bridgeMm: 3, bridgeOfWidth: 20, waterCost: 12 },
+		trail: { easyGrade: 0.08, steepestCost: 25, bridgeMm: 1.5, bridgeOfWidth: 30, waterCost: 20 },
+	},
+};

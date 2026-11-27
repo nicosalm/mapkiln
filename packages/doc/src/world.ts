@@ -1,4 +1,4 @@
-import type { NamedType } from '@map/engine';
+import { type NamedType, POINT_KINDS, type PointKind } from '@map/engine';
 import * as Y from 'yjs';
 import { type PaintLayerRole, SCHEMA_VERSION, type WorldMeta, WorldMetaSchema } from './schema';
 
@@ -46,13 +46,34 @@ export const ENTITY_KEYS = {
 /** The fields of an entity's label settings (DATA_MODEL §4.7): a record of its own in the entity's. */
 export const LABEL_KEYS = { placement: 'placement' } as const;
 
-/** The fields of a feature's record, likewise; `ops` is the op log of a feature that is painted. */
+/**
+ * The fields of a feature's record, likewise; `ops` is the op log of a feature that is
+ * painted, `pos` and `anchor` where a feature put at a point was put and what it holds on to,
+ * `path` the stroke a line was drawn with, and `start` and `end` what its ends hold on to.
+ */
 export const FEATURE_KEYS = {
 	kind: 'kind',
 	class: 'class',
 	entityId: 'entityId',
 	ops: 'ops',
+	pos: 'pos',
+	anchor: 'anchor',
+	path: 'path',
+	start: 'start',
+	end: 'end',
 } as const;
+
+/**
+ * The fields of an anchor (DATA_MODEL §4.5) this app writes: what kind of thing is held on to,
+ * and for one that holds on to a feature, which.
+ */
+export const ANCHOR_KEYS = { to: 'to', featureId: 'featureId' } as const;
+
+/** What an anchor to another feature says it holds on to. */
+export const FEATURE_ANCHOR = 'feature';
+
+/** The kind of feature a route is (DATA_MODEL §4.3). */
+export const ROUTE = 'route';
 
 /** The kind of feature a zone is (DATA_MODEL §4.3), and the type of the entity that names one. */
 export const ZONE = 'zone';
@@ -153,6 +174,36 @@ export function zoneFeatures(doc: Y.Doc): [string, Y.Map<unknown>][] {
 		}
 	});
 	return zones.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** The kind of point feature a record's kind names, if it names one. */
+export function pointKind(kind: unknown): PointKind | undefined {
+	return POINT_KINDS.find((candidate) => candidate === kind);
+}
+
+/**
+ * The features put on the map at a point (DATA_MODEL §4.3), by id, so every client reads and
+ * writes them in one order.
+ */
+export function pointFeatures(doc: Y.Doc): [string, Y.Map<unknown>][] {
+	const points: [string, Y.Map<unknown>][] = [];
+	featuresMap(doc).forEach((feature, id) => {
+		if (feature instanceof Y.Map && pointKind(feature.get(FEATURE_KEYS.kind)) !== undefined) {
+			points.push([id, feature]);
+		}
+	});
+	return points.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** The routes drawn on the map (DATA_MODEL §4.3), by id, so every client reads them in one order. */
+export function routeFeatures(doc: Y.Doc): [string, Y.Map<unknown>][] {
+	const routes: [string, Y.Map<unknown>][] = [];
+	featuresMap(doc).forEach((feature, id) => {
+		if (feature instanceof Y.Map && feature.get(FEATURE_KEYS.kind) === ROUTE) {
+			routes.push([id, feature]);
+		}
+	});
+	return routes.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function readMeta(doc: Y.Doc): WorldMeta {

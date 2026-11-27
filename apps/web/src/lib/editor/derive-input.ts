@@ -28,6 +28,8 @@ export interface MapState {
 	layers: WorldRead['layers'];
 	zones: WorldRead['zones'];
 	polities: WorldRead['polities'];
+	points: WorldRead['points'];
+	routes: WorldRead['routes'];
 	entities: WorldRead['entities'];
 	settings: WorldRead['settings'];
 	style: StylePack;
@@ -42,6 +44,8 @@ export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 		layers: read.layers,
 		zones: read.zones,
 		polities: read.polities,
+		points: read.points,
+		routes: read.routes,
 		entities: read.entities,
 		settings: read.settings,
 		style: resolveStyle(read.style),
@@ -56,12 +60,15 @@ export function deriveInput(state: MapState): DeriveInput {
 	return {
 		layers: state.layers,
 		// The engine looks a name's seed up; what the name says is nothing to it. A zone and a
-		// polity have no seed: their names stand on the ground painted for them.
+		// polity have no seed: their names stand on the ground painted for them. Nor has a
+		// settlement or a site: its name stands where it does.
 		entities: state.entities.flatMap(({ id, type, x, y }) =>
 			isSeeded(type) ? [{ id, type, x, y }] : [],
 		),
 		zones: state.zones,
 		polities: state.polities,
+		points: state.points,
+		routes: state.routes,
 		frame: state.frame,
 		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
 		style: state.style,

@@ -14,6 +14,8 @@ export const MAX_NAME_LENGTH = 120;
 export const MAX_CLASS_ID_LENGTH = 64;
 /** Room for the ids commands are given, with margin. */
 export const MAX_ID_LENGTH = 64;
+/** A stroke kept as a line is thinned to no more points than this before it is kept. */
+export const MAX_PATH_POINTS = 2_048;
 /** Room for the realm colors a style may list, with margin. */
 export const MAX_COLOR = 64;
 
@@ -121,6 +123,54 @@ export const FeatureSchema = z.looseObject({
 	kind: z.string().min(1),
 	class: z.string().min(1).max(MAX_CLASS_ID_LENGTH),
 	entityId: z.string().min(1).max(MAX_ID_LENGTH).optional(),
+});
+
+/**
+ * What a point feature holds on to (DATA_MODEL §4.5): `to` says what kind of thing. Which
+ * kinds mean something is the reader's business: an anchor to a kind this app does not know
+ * is kept, and its feature stands where it was put.
+ */
+export const AnchorSchema = z.looseObject({ to: z.string().min(1).max(MAX_ID_LENGTH) });
+
+/**
+ * A feature put on the map at a point (DATA_MODEL §4.3): a settlement, a site. It has a name
+ * from the start, so it always names its entity. Its anchor is read on its own, so that an
+ * anchor gone wrong costs it nothing but its hold.
+ */
+export const PointFeatureSchema = z.looseObject({
+	kind: z.string().min(1),
+	class: z.string().min(1).max(MAX_CLASS_ID_LENGTH),
+	entityId: z.string().min(1).max(MAX_ID_LENGTH),
+	pos: BinarySchema,
+	anchor: z.unknown().optional(),
+});
+
+/**
+ * The stroke a line was drawn with (DATA_MODEL §4.3): the points it was drawn through, and
+ * how far from them, in coordinate units, what is made of it may run.
+ */
+export const StrokeIntentSchema = z.looseObject({
+	points: BinarySchema,
+	corridor: z.number().int().min(0),
+});
+
+/**
+ * A route (DATA_MODEL §4.3): a line drawn from one place to another. It needs no name, so it
+ * names no entity. What its ends hold on to is read on its own, so that an anchor gone wrong
+ * costs an end nothing but its hold.
+ */
+export const RouteFeatureSchema = z.looseObject({
+	kind: z.literal('route'),
+	class: z.string().min(1).max(MAX_CLASS_ID_LENGTH),
+	path: StrokeIntentSchema,
+	start: z.unknown().optional(),
+	end: z.unknown().optional(),
+});
+
+/** An anchor to another feature (DATA_MODEL §4.5): the end of a route at a settlement. */
+export const FeatureAnchorSchema = z.looseObject({
+	to: z.literal('feature'),
+	featureId: z.string().min(1).max(MAX_ID_LENGTH),
 });
 
 /**

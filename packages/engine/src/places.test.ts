@@ -67,6 +67,7 @@ function island(parts: Partial<Nameable> = {}): Nameable {
 		courses: [courseAlong(350_000)],
 		zones: [],
 		polities: [],
+		points: [],
 		frame: FRAME,
 		metersPerMm: METERS_PER_MM,
 		...parts,

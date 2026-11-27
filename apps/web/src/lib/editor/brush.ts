@@ -21,8 +21,16 @@ export interface BrushSizing {
 	closePx: number;
 }
 
-export function brushSizing(chosenPx: number, pixelsPerMeter: number): BrushSizing {
-	const finestPx = Math.ceil(finestStrokeM(surfaceGenerator, METERS_PER_MM) * pixelsPerMeter);
+/**
+ * `finestM` is the narrowest a stroke of the tool in hand may be on the ground: for a brush
+ * that paints, the finest the surface holds at the map's scale.
+ */
+export function brushSizing(
+	chosenPx: number,
+	pixelsPerMeter: number,
+	finestM = finestStrokeM(surfaceGenerator, METERS_PER_MM),
+): BrushSizing {
+	const finestPx = Math.ceil(finestM * pixelsPerMeter);
 	const paintPx = Math.max(chosenPx, finestPx);
 	return {
 		finestPx,

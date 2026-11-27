@@ -1,15 +1,18 @@
 import BrushIcon from '@lucide/svelte/icons/brush';
+import CircleDotIcon from '@lucide/svelte/icons/circle-dot';
 import DropletIcon from '@lucide/svelte/icons/droplet';
 import FlagIcon from '@lucide/svelte/icons/flag';
 import HandIcon from '@lucide/svelte/icons/hand';
 import LandPlotIcon from '@lucide/svelte/icons/land-plot';
 import MountainIcon from '@lucide/svelte/icons/mountain';
 import MousePointer2Icon from '@lucide/svelte/icons/mouse-pointer-2';
+import RouteIcon from '@lucide/svelte/icons/route';
 import RulerIcon from '@lucide/svelte/icons/ruler';
 import TreesIcon from '@lucide/svelte/icons/trees';
 import type { AreaLayerId, PaintedType, SurfaceValue } from '@map/engine';
 import type { ContentPack } from '@map/packs';
 import type { Component } from 'svelte';
+import { keyCap } from './shortcuts';
 import type { StageId } from './stages';
 
 export type ToolId =
@@ -20,6 +23,8 @@ export type ToolId =
 	| 'select'
 	| 'zone'
 	| 'polity'
+	| 'point'
+	| 'route'
 	| 'pan'
 	| 'measure';
 
@@ -102,7 +107,10 @@ export interface ToolDef {
 	id: ToolId;
 	/** What the tool is called; for one a pack names (see `named`), what it is called without. */
 	label: string;
-	/** What the tool does, with `{noun}` where a pack says what the things it paints are called. */
+	/**
+	 * What the tool does, with `{noun}` where a pack says what the things it paints are called
+	 * and each key it names given by `keyCap`.
+	 */
 	hint: string;
 	/**
 	 * What the world's content pack calls the things the tool paints, for a tool the pack names
@@ -123,6 +131,13 @@ export interface ToolDef {
 	options?: string;
 	/** Pointing names things: a click picks what is under it. */
 	points?: boolean;
+	/** A click puts a point feature on the map, of the class chosen: a settlement, a site. */
+	places?: boolean;
+	/**
+	 * A stroke of the brush draws a line of the class chosen: a route, which finds its way inside
+	 * the band the brush takes.
+	 */
+	draws?: boolean;
 	/** Dragging measures a distance instead of painting or panning. */
 	measures?: boolean;
 }
@@ -199,16 +214,38 @@ export const TOOLS: readonly ToolDef[] = [
 		options: 'What a stroke does',
 	},
 	{
+		id: 'point',
+		label: 'Settlement',
+		hint: `Click to put a {noun} on the map, and name it. Near a river or a shore it stands on it, and goes where that goes: hold ${keyCap('Alt')} to put it exactly where you click. Drag one to move it.`,
+		named: ({ points }) => (points.classes.length > 0 ? points : undefined),
+		shortcut: 's',
+		icon: CircleDotIcon,
+		stages: ['places'],
+		places: true,
+		options: 'What to put on the map',
+	},
+	{
+		id: 'route',
+		label: 'Road',
+		hint: `Drag roughly along the way a {noun} should take. It finds the easiest way inside the band you draw, round high ground and over rivers by bridges. Begun or let go on a settlement or another {noun}, it joins that and goes where that goes: hold ${keyCap('Alt')} to leave that end free.`,
+		named: ({ routes }) => (routes.classes.length > 0 ? routes : undefined),
+		shortcut: 'd',
+		icon: RouteIcon,
+		stages: ['places'],
+		draws: true,
+		options: 'What to draw',
+	},
+	{
 		id: 'pan',
 		label: 'Pan',
-		hint: 'Drag to move around. Hold Space for a moment.',
+		hint: `Drag to move around. Hold ${keyCap('Space')} for a moment.`,
 		shortcut: 'h',
 		icon: HandIcon,
 	},
 	{
 		id: 'measure',
 		label: 'Measure',
-		hint: 'Drag to measure a distance. Hold Shift to keep the line straight.',
+		hint: `Drag to measure a distance. Hold ${keyCap('Shift')} to keep the line straight.`,
 		shortcut: 'm',
 		icon: RulerIcon,
 		measures: true,
@@ -260,6 +297,26 @@ export function toolHint(tool: ToolDef, stage: StageId, content?: ContentPack): 
 /** The tool that paints a kind of thing painted for its name. */
 export function toolPainting(type: PaintedType): ToolDef | undefined {
 	return TOOLS.find((tool) => tool.paints?.layer === type);
+}
+
+/** Whether a tool aims at a point of the map: it acts there, so the keyboard's pointer serves it. */
+export function toolAims(tool: ToolDef): boolean {
+	return tool.points === true || tool.places === true || tool.draws === true;
+}
+
+/** Whether a tool works with the brush: its size is then chosen in the toolbar, and shown at the pointer. */
+export function toolBrushes(tool: ToolDef): boolean {
+	return tool.paints !== undefined || tool.draws === true;
+}
+
+const FINEST_PAINT =
+	'Finest detail the map holds at this zoom. Zoom out to paint with a smaller brush.';
+const FINEST_DRAWN =
+	'The least room a {noun} needs to find its way at this zoom. Zoom out to draw with a smaller brush.';
+
+/** Why a tool's brush goes no smaller, where the map and not the brush sets the limit. */
+export function finestBrushReason(tool: ToolDef, content: ContentPack): string {
+	return tool.draws ? withNoun(FINEST_DRAWN, toolNoun(tool, content)) : FINEST_PAINT;
 }
 
 /** Whether a stage has a tool that points at what is named: its selection is then drawn. */

@@ -3,6 +3,10 @@
 // covered with square cells, and whichever cell could still hold a point farther inside than
 // the best found is cut in four, until none could by more than the precision asked for.
 //
+// A cell is measured against the edges near enough to matter to it, handed down from the cell
+// it was cut from, and told inside from outside by the edges in its own row: what measuring it
+// against every edge would give, to the last bit.
+//
 // Only + - * / and sqrt are used, and cells are taken in a fixed order, so every browser
 // finds the same point.
 import type { Path64, Paths64 } from 'clipper2-ts';
@@ -22,6 +26,11 @@ interface Cell {
 	inside: number;
 	/** The farthest inside any point of the cell could lie. */
 	most: number;
+	/**
+	 * The edges its middle was measured against: the nearest edge to any point of the square it
+	 * was cut from is among them. Every edge where none is given.
+	 */
+	near: Int32Array | undefined;
 }
 
 /** A square's corner lies this many half sides from its middle. */
@@ -34,18 +43,45 @@ const QUARTERS = [
 	[-1, 1],
 	[1, 1],
 ] as const;
+/**
+ * Edges are handed down when they lie within reach of a cell, and this much farther: rounding
+ * moves a distance by far less than one coordinate unit, so no edge that matters is left out.
+ */
+const REACH_SLACK = 1;
+/** The rows edges are sorted into are sized to hold about this many edges each, and are no more than this many. */
+const EDGES_PER_ROW = 8;
+const MOST_ROWS = 1024;
 
-function squaredDistanceToEdge(x: number, y: number, a: Path64[number], b: Path64[number]): number {
-	const alongX = b.x - a.x;
-	const alongY = b.y - a.y;
+function squaredDistance(
+	x: number,
+	y: number,
+	ax: number,
+	ay: number,
+	bx: number,
+	by: number,
+): number {
+	const alongX = bx - ax;
+	const alongY = by - ay;
 	const lengthSquared = alongX * alongX + alongY * alongY;
 	const t =
 		lengthSquared > 0
-			? Math.min(1, Math.max(0, ((x - a.x) * alongX + (y - a.y) * alongY) / lengthSquared))
+			? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
 			: 0;
-	const dx = x - (a.x + alongX * t);
-	const dy = y - (a.y + alongY * t);
+	const dx = x - (ax + alongX * t);
+	const dy = y - (ay + alongY * t);
 	return dx * dx + dy * dy;
+}
+
+/** Whether the edge from a to b is crossed by the level line through a point, east of it. */
+function crossesEastOf(
+	x: number,
+	y: number,
+	ax: number,
+	ay: number,
+	bx: number,
+	by: number,
+): boolean {
+	return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax;
 }
 
 /**
@@ -59,10 +95,8 @@ export function insideBy(outline: Paths64, x: number, y: number): number {
 		let a = ring[ring.length - 1];
 		for (const b of ring) {
 			if (a) {
-				if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) {
-					inside = !inside;
-				}
-				nearest = Math.min(nearest, squaredDistanceToEdge(x, y, a, b));
+				if (crossesEastOf(x, y, a.x, a.y, b.x, b.y)) inside = !inside;
+				nearest = Math.min(nearest, squaredDistance(x, y, a.x, a.y, b.x, b.y));
 			}
 			a = b;
 		}
@@ -71,9 +105,166 @@ export function insideBy(outline: Paths64, x: number, y: number): number {
 	return inside ? away : -away;
 }
 
-function cellAt(outline: Paths64, x: number, y: number, half: number): Cell {
-	const inside = insideBy(outline, x, y);
-	return { x, y, half, inside, most: inside + half * CORNER_OF_HALF };
+/**
+ * An outline's edges as the search reads them: their ends side by side, and each listed in
+ * every row of the outline's height that it reaches into, so the edges a level line can cross
+ * are those of one row.
+ */
+class Edges {
+	readonly count: number;
+	readonly #ax: Float64Array;
+	readonly #ay: Float64Array;
+	readonly #bx: Float64Array;
+	readonly #by: Float64Array;
+	readonly #top: number;
+	readonly #rowHeight: number;
+	readonly #rows: number;
+	/** Where each row's edges start in `#byRow`, and where the last row's end. */
+	readonly #starts: Int32Array;
+	readonly #byRow: Int32Array;
+
+	constructor(outline: Paths64, top: number, bottom: number) {
+		this.count = outline.reduce((sum, ring) => sum + ring.length, 0);
+		this.#ax = new Float64Array(this.count);
+		this.#ay = new Float64Array(this.count);
+		this.#bx = new Float64Array(this.count);
+		this.#by = new Float64Array(this.count);
+		let edge = 0;
+		for (const ring of outline) {
+			let a: Path64[number] | undefined = ring[ring.length - 1];
+			for (const b of ring) {
+				if (a) {
+					this.#ax[edge] = a.x;
+					this.#ay[edge] = a.y;
+					this.#bx[edge] = b.x;
+					this.#by[edge] = b.y;
+					edge += 1;
+				}
+				a = b;
+			}
+		}
+		this.#top = top;
+		this.#rows = Math.min(MOST_ROWS, Math.max(1, Math.ceil(this.count / EDGES_PER_ROW)));
+		this.#rowHeight = Math.max(1, (bottom - top) / this.#rows);
+		const starts = new Int32Array(this.#rows + 1);
+		for (let e = 0; e < this.count; e++) {
+			const last = this.#rowOf(Math.max(this.#ay[e] ?? 0, this.#by[e] ?? 0));
+			for (
+				let row = this.#rowOf(Math.min(this.#ay[e] ?? 0, this.#by[e] ?? 0));
+				row <= last;
+				row++
+			) {
+				starts[row + 1] = (starts[row + 1] ?? 0) + 1;
+			}
+		}
+		for (let row = 0; row < this.#rows; row++) {
+			starts[row + 1] = (starts[row + 1] ?? 0) + (starts[row] ?? 0);
+		}
+		this.#starts = starts;
+		this.#byRow = new Int32Array(starts[this.#rows] ?? 0);
+		const next = starts.slice(0, this.#rows);
+		for (let e = 0; e < this.count; e++) {
+			const last = this.#rowOf(Math.max(this.#ay[e] ?? 0, this.#by[e] ?? 0));
+			for (
+				let row = this.#rowOf(Math.min(this.#ay[e] ?? 0, this.#by[e] ?? 0));
+				row <= last;
+				row++
+			) {
+				const at = next[row] ?? 0;
+				this.#byRow[at] = e;
+				next[row] = at + 1;
+			}
+		}
+	}
+
+	#rowOf(y: number): number {
+		return Math.min(this.#rows - 1, Math.max(0, Math.floor((y - this.#top) / this.#rowHeight)));
+	}
+
+	/** Whether a point lies inside the outline: every edge its level line crosses is in its row. */
+	contains(x: number, y: number): boolean {
+		const row = this.#rowOf(y);
+		const end = this.#starts[row + 1] ?? 0;
+		let inside = false;
+		for (let k = this.#starts[row] ?? 0; k < end; k++) {
+			const e = this.#byRow[k] ?? 0;
+			if (
+				crossesEastOf(x, y, this.#ax[e] ?? 0, this.#ay[e] ?? 0, this.#bx[e] ?? 0, this.#by[e] ?? 0)
+			) {
+				inside = !inside;
+			}
+		}
+		return inside;
+	}
+
+	#squared(e: number, x: number, y: number): number {
+		return squaredDistance(
+			x,
+			y,
+			this.#ax[e] ?? 0,
+			this.#ay[e] ?? 0,
+			this.#bx[e] ?? 0,
+			this.#by[e] ?? 0,
+		);
+	}
+
+	/** The square of how far a point lies from the nearest of the edges given, or of them all. */
+	nearestSquared(x: number, y: number, among: Int32Array | undefined): number {
+		let nearest = Number.POSITIVE_INFINITY;
+		if (among) {
+			for (let k = 0; k < among.length; k++) {
+				const squared = this.#squared(among[k] ?? 0, x, y);
+				if (squared < nearest) nearest = squared;
+			}
+		} else {
+			for (let e = 0; e < this.count; e++) {
+				const squared = this.#squared(e, x, y);
+				if (squared < nearest) nearest = squared;
+			}
+		}
+		return nearest;
+	}
+
+	/** Those of the edges given, or of them all, that lie within `reach` of a point. */
+	within(x: number, y: number, reach: number, among: Int32Array | undefined): Int32Array {
+		const reachSquared = reach * reach;
+		const kept = new Int32Array(among ? among.length : this.count);
+		let count = 0;
+		if (among) {
+			for (let k = 0; k < among.length; k++) {
+				const e = among[k] ?? 0;
+				if (this.#squared(e, x, y) <= reachSquared) kept[count++] = e;
+			}
+		} else {
+			for (let e = 0; e < this.count; e++) {
+				if (this.#squared(e, x, y) <= reachSquared) kept[count++] = e;
+			}
+		}
+		return kept.subarray(0, count);
+	}
+}
+
+function cellAt(
+	edges: Edges,
+	x: number,
+	y: number,
+	half: number,
+	near: Int32Array | undefined,
+): Cell {
+	const away = Math.sqrt(edges.nearestSquared(x, y, near));
+	const inside = edges.contains(x, y) ? away : -away;
+	return { x, y, half, inside, most: inside + half * CORNER_OF_HALF, near };
+}
+
+/**
+ * The edges that can be nearest to a point of a cell, among those its middle was measured
+ * against. A point of the cell lies no farther from its middle than the cell's corner, so its
+ * nearest edge lies no farther from that point than the corner and the middle's own nearest
+ * edge together, and from the middle no farther than that and the corner again.
+ */
+function nearCell(edges: Edges, { x, y, half, inside, near }: Cell): Int32Array {
+	const corner = half * CORNER_OF_HALF;
+	return edges.within(x, y, Math.abs(inside) + corner + corner + REACH_SLACK, near);
 }
 
 /** Cells waiting to be looked into, the most promising first; of equals, the first put in. */
@@ -154,20 +345,24 @@ export function poleOf(outline: Paths64, precision: number): Pole | undefined {
 	}
 	const side = Math.min(right - left, bottom - top);
 	if (!(side > 0)) return undefined;
+	const edges = new Edges(outline, top, bottom);
 	const within = Math.max(precision, FINEST_PRECISION);
 	const half = side / 2;
 	const waiting = new Waiting();
 	for (let x = left; x < right; x += side) {
-		for (let y = top; y < bottom; y += side) waiting.put(cellAt(outline, x + half, y + half, half));
+		for (let y = top; y < bottom; y += side) {
+			waiting.put(cellAt(edges, x + half, y + half, half, undefined));
+		}
 	}
-	let best = cellAt(outline, (left + right) / 2, (top + bottom) / 2, 0);
+	let best = cellAt(edges, (left + right) / 2, (top + bottom) / 2, 0, undefined);
 	for (let cell = waiting.take(); cell; cell = waiting.take()) {
 		if (cell.inside > best.inside) best = cell;
 		// The most promising cell is first: once it cannot do better, none can.
 		if (cell.most - best.inside <= within) break;
 		const quarter = cell.half / 2;
+		const near = nearCell(edges, cell);
 		for (const [dx, dy] of QUARTERS) {
-			waiting.put(cellAt(outline, cell.x + dx * quarter, cell.y + dy * quarter, quarter));
+			waiting.put(cellAt(edges, cell.x + dx * quarter, cell.y + dy * quarter, quarter, near));
 		}
 	}
 	return best.inside > 0 ? { x: best.x, y: best.y, room: best.inside } : undefined;

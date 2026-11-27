@@ -4,6 +4,8 @@ import {
 	type NamedType,
 	PAINTED_TYPES,
 	type PaintedType,
+	POINT_KINDS,
+	type PointKind,
 	SEEDED_TYPES,
 	type SeededType,
 	type Thing,
@@ -20,9 +22,30 @@ export function isPainted(type: NamedType): type is PaintedType {
 	return PAINTED_TYPES.some((painted) => painted === type);
 }
 
-/** What a thing is called: "forest", "mountain range", "lake". */
-export function nounOf(content: ContentPack, thing: Thing): string {
+/** Whether a type of thing is put on the map at a point for its name: a settlement, a site. */
+export function isPoint(type: NamedType): type is PointKind {
+	return POINT_KINDS.some((kind) => kind === type);
+}
+
+/**
+ * A route as something a pointer finds. It has no name of its own, so the engine, which finds
+ * what names hold on to, says nothing of it: the editor finds it where its line is drawn.
+ */
+export interface RouteThing {
+	type: 'route';
+	classId: string;
+}
+
+/** What a pointer finds on the map: a thing a name may hold on to, or a route drawn over it. */
+export type MapThing = Thing | RouteThing;
+
+/** What a thing is called: "forest", "mountain range", "lake", "road". */
+export function nounOf(content: ContentPack, thing: MapThing): string {
 	switch (thing.type) {
+		case 'route':
+			return (
+				content.routes.classes.find(({ id }) => id === thing.classId)?.noun ?? content.routes.noun
+			);
 		case 'landmass':
 			return content.surface.landmass;
 		case 'water-body':
@@ -44,6 +67,12 @@ export function nounOf(content: ContentPack, thing: Thing): string {
 			return (
 				content.polities.find(({ id }) => id === thing.classId)?.noun ?? NAME_GROUPS.polity.noun
 			);
+		case 'settlement':
+		case 'site':
+			return (
+				content.points.classes.find(({ id }) => id === thing.classId)?.noun ??
+				NAME_GROUPS[thing.type].noun
+			);
 	}
 }
 
@@ -63,6 +92,8 @@ export const NAME_GROUPS: Record<NamedType, NameGroup> = {
 	'cover-area': { label: 'Cover', noun: 'cover' },
 	zone: { label: 'Areas', noun: 'area' },
 	polity: { label: 'Realms', noun: 'realm' },
+	settlement: { label: 'Settlements', noun: 'settlement' },
+	site: { label: 'Sites', noun: 'site' },
 };
 
 /**
@@ -72,6 +103,16 @@ export const NAME_GROUPS: Record<NamedType, NameGroup> = {
 export function groupLabel(type: NamedType, content: ContentPack): string {
 	const [polity] = content.polities;
 	return type === 'polity' && polity ? capitalized(polity.plural) : NAME_GROUPS[type].label;
+}
+
+/**
+ * What a route is told by, having no name: the settlements it was drawn between, where it was
+ * drawn from or to any.
+ */
+export function routeTitle(from: string | undefined, to: string | undefined): string | undefined {
+	if (from !== undefined && to !== undefined) return `${from} to ${to}`;
+	if (from !== undefined) return `From ${from}`;
+	return to === undefined ? undefined : `To ${to}`;
 }
 
 /** With its first letter a capital, to start a line. */

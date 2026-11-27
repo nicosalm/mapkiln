@@ -3,6 +3,9 @@
 import {
 	type ClimateField,
 	type ColorRole,
+	type LineItem,
+	type LineRun,
+	type MarkItem,
 	type Scene,
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
@@ -11,7 +14,8 @@ import {
 	type TerrainLook,
 } from '@map/scene';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MapRenderer, type ResolvedPalette } from './index';
+import { MapRenderer, type OverlayStyle, type ResolvedPalette } from './index';
+import { PARTS_ACROSS } from './parts';
 
 const CELL_M = 2_000;
 const TILE_M = CELL_M * SURFACE_TILE_CELLS;
@@ -67,6 +71,8 @@ const light: ResolvedPalette = {
 	'realm-7': '#b3569c',
 	'realm-8': '#9a3046',
 	border: '#3a2f2a',
+	symbol: '#23262b',
+	'symbol-halo': '#fdf6e3',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
 const tone = (color: ColorRole) => ({ color, opacity: 0.5 });
@@ -227,6 +233,240 @@ function middlePixel(): Promise<number[]> {
 		});
 	});
 }
+
+/**
+ * The colors at places given in canvas pixels east and south of the canvas's middle, all read
+ * in the frame they were drawn in: the canvas keeps no drawing past its frame.
+ */
+function pixelsFromMiddle(...places: [eastPx: number, southPx: number][]): Promise<number[][]> {
+	return new Promise((resolve) => {
+		requestAnimationFrame(() => {
+			const context = renderer.canvas.getContext('webgl2');
+			const { width, height } = renderer.canvas;
+			const scale = width / CANVAS_PX;
+			resolve(
+				places.map(([eastPx, southPx]) => {
+					const pixel = new Uint8Array(CHANNELS);
+					// The canvas is read from its bottom row up.
+					const x = Math.round(width / 2 + eastPx * scale);
+					const y = Math.round(height / 2 - southPx * scale);
+					context?.readPixels(x, y, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+					return [...pixel].slice(0, 3);
+				}),
+			);
+		});
+	});
+}
+
+describe('marks over the surface', () => {
+	/** A mark as wide as an eighth of the view: a plate of paper under a dot of ink. */
+	const DOT_M = TILE_M / 32;
+	const PLATE_M = DOT_M * 2;
+	const pxOf = (meters: number) => meters * middleOnly.pixelsPerMeter;
+	const dot = (parts: Partial<MarkItem> = {}): MarkItem => ({
+		id: 'point/holt',
+		provenance: ['holt'],
+		key: 'dot',
+		x: MIDDLE,
+		y: MIDDLE,
+		heightM: 0,
+		shapes: [
+			{ kind: 'disc', radiusM: PLATE_M, color: 'symbol-halo' },
+			{ kind: 'disc', radiusM: DOT_M, color: 'symbol' },
+		],
+		...parts,
+	});
+	const style: OverlayStyle = {
+		cursorColor: 0,
+		trailColor: 0,
+		trailAlpha: 1,
+		cursorWidthPx: 1,
+		measureColor: 0,
+		measureWidthPx: 1,
+		measureTickPx: 1,
+		markAlpha: 1,
+		snapColor: 0x00ff00,
+		snapWidthPx: 4,
+	};
+	const rgb = (pixel: number[]) => pixel.slice(0, 3);
+
+	it('are drawn over the land, their shapes one over another', async () => {
+		renderer.setScene({ ...scene(0, 0), marks: [dot()] }, light);
+		renderer.setView(middleOnly);
+		const [ink, plate, land] = await pixelsFromMiddle(
+			[0, 0],
+			[pxOf((DOT_M + PLATE_M) / 2), 0],
+			[pxOf(PLATE_M * 2), 0],
+		);
+		expect(ink).toEqual(bytes(light.symbol));
+		expect(plate).toEqual(bytes(light['symbol-halo']));
+		expect(land).toEqual(bytes(light.paper));
+	});
+
+	it('are drawn where the ground they stand on is drawn: up the page by its height', async () => {
+		// Level ground at a height: everything on it is drawn up the page by the same amount.
+		const liftedBy = PEAK_M * LIFT_PER_M;
+		const high = {
+			...scene(LIFT_PER_M, PEAK_M),
+			marks: [dot({ y: MIDDLE + liftedBy, heightM: PEAK_M })],
+		};
+		renderer.setScene(high, light);
+		renderer.setView(middleOnly);
+		expect(rgb(await middlePixel())).toEqual(bytes(light.symbol));
+		// Taken for standing at sea level, the same mark is drawn where it stands: off the middle.
+		renderer.setScene({ ...high, marks: [dot({ key: 'low', y: MIDDLE + liftedBy })] }, light);
+		expect(rgb(await middlePixel())).not.toEqual(bytes(light.symbol));
+	});
+
+	it('draw a ring as a ring, and a polygon filled', async () => {
+		const ring = dot({
+			key: 'ring',
+			shapes: [{ kind: 'ring', radiusM: PLATE_M, widthM: DOT_M, color: 'symbol' }],
+		});
+		renderer.setScene({ ...scene(0, 0), marks: [ring] }, light);
+		renderer.setView(middleOnly);
+		const [hole, line] = await pixelsFromMiddle([0, 0], [pxOf(PLATE_M), 0]);
+		expect(hole).toEqual(bytes(light.paper));
+		expect(line).toEqual(bytes(light.symbol));
+		const triangle = dot({
+			key: 'triangle',
+			shapes: [
+				{
+					kind: 'polygon',
+					points: [0, -PLATE_M, PLATE_M, PLATE_M, -PLATE_M, PLATE_M],
+					color: 'symbol',
+				},
+			],
+		});
+		renderer.setScene({ ...scene(0, 0), marks: [triangle] }, light);
+		// Beside its point the triangle is narrow: the land shows.
+		const [filled, beside] = await pixelsFromMiddle(
+			[0, 0],
+			[pxOf(PLATE_M * 0.8), -pxOf(PLATE_M * 0.8)],
+		);
+		expect(filled).toEqual(bytes(light.symbol));
+		expect(beside).toEqual(bytes(light.paper));
+	});
+
+	it('fill a polygon that turns inward only where it lies: the land shows between a star’s points', async () => {
+		const STAR_POINTS = 5;
+		const INNER_OF_TIP = 0.4;
+		// One point up, its tips at the plate's edge; y runs down the page.
+		const corners = Array.from({ length: STAR_POINTS * 2 }, (_, corner) => {
+			const turn = (corner / (STAR_POINTS * 2) - 1 / 4) * Math.PI * 2;
+			const out = corner % 2 === 0 ? PLATE_M : PLATE_M * INNER_OF_TIP;
+			return [Math.cos(turn) * out, Math.sin(turn) * out];
+		});
+		const star = dot({
+			key: 'star',
+			shapes: [{ kind: 'polygon', points: corners.flat(), color: 'symbol' }],
+		});
+		renderer.setScene({ ...scene(0, 0), marks: [star] }, light);
+		renderer.setView(middleOnly);
+		// Straight up lies a point of the star; straight down, and up to the right, a gap between two.
+		const [middle, point, below, beside] = await pixelsFromMiddle(
+			[0, 0],
+			[0, -pxOf(PLATE_M * 0.5)],
+			[0, pxOf(PLATE_M * 0.7)],
+			[pxOf(PLATE_M * 0.4), -pxOf(PLATE_M * 0.6)],
+		);
+		expect(middle).toEqual(bytes(light.symbol));
+		expect(point).toEqual(bytes(light.symbol));
+		expect(below).toEqual(bytes(light.paper));
+		expect(beside).toEqual(bytes(light.paper));
+	});
+
+	it('take another palette’s colors without uploading a tile again, and go with their scene', async () => {
+		const land = { ...scene(0, 0), marks: [dot()] };
+		renderer.setScene(land, light);
+		renderer.setView(middleOnly);
+		await middlePixel();
+		const uploads = calls.texImage2D + calls.texSubImage2D;
+		const inked: ResolvedPalette = { ...light, symbol: '#aa3311' };
+		renderer.setScene(land, inked);
+		expect(rgb(await middlePixel())).toEqual(bytes(inked.symbol));
+		expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
+		renderer.setScene(scene(0, 0), inked);
+		expect(rgb(await middlePixel())).toEqual(bytes(inked.paper));
+	});
+
+	it('shows a mark not yet on the map, fainter, with a ring where it would hold on', async () => {
+		renderer.setScene(scene(0, 0), light);
+		renderer.setView(middleOnly);
+		const { shapes } = dot();
+		const ghost = { x: MIDDLE, y: MIDDLE, shapes };
+		renderer.setOverlay({ marks: [ghost] }, style);
+		expect(rgb(await middlePixel())).toEqual(bytes(light.symbol));
+		renderer.setOverlay({ marks: [ghost] }, { ...style, markAlpha: 0.5 });
+		const faint = rgb(await middlePixel());
+		const halfway = bytes(light.symbol).map((channel, k) =>
+			Math.round((channel + (bytes(light.paper)[k] ?? 0)) / 2),
+		);
+		faint.forEach((channel, k) => {
+			expect(Math.abs(channel - (halfway[k] ?? 0))).toBeLessThanOrEqual(2);
+		});
+		const snapRadiusM = PLATE_M * 2;
+		renderer.setOverlay({ marks: [{ ...ghost, snapRadiusM }] }, style);
+		expect(await pixelsFromMiddle([pxOf(snapRadiusM), 0])).toEqual([[0, 255, 0]]);
+		renderer.setOverlay({}, style);
+		expect(rgb(await middlePixel())).toEqual(bytes(light.paper));
+	});
+
+	it('lie each over the marks listed before it, though two that overlap are drawn in different parts of the map', async () => {
+		// A plate of ink and a plate of paper, either side of the line between two parts of the
+		// map, each reaching over it: the view's middle lies on that line.
+		const partM = (GRID * TILE_M) / PARTS_ACROSS;
+		expect(MIDDLE % partM).toBe(0);
+		const plate = (id: string, x: number, color: 'symbol' | 'symbol-halo'): MarkItem =>
+			dot({
+				id: `point/${id}`,
+				provenance: [id],
+				x,
+				shapes: [{ kind: 'disc', radiusM: PLATE_M, color }],
+			});
+		const ink = plate('west', MIDDLE - PLATE_M / 4, 'symbol');
+		const paper = plate('east', MIDDLE + PLATE_M / 4, 'symbol-halo');
+		renderer.setScene({ ...scene(0, 0), marks: [ink, paper] }, light);
+		renderer.setView(middleOnly);
+		expect(rgb(await middlePixel())).toEqual(bytes(light['symbol-halo']));
+		renderer.setScene({ ...scene(0, 0), marks: [paper, ink] }, light);
+		expect(rgb(await middlePixel())).toEqual(bytes(light.symbol));
+	});
+
+	it('are drawn in parts of the map: a mark that is another redraws its part and no other', async () => {
+		const west = dot({ id: 'point/west', provenance: ['west'], x: TILE_M / 4 });
+		const east = (key = 'dot') =>
+			dot({ id: 'point/east', provenance: ['east'], key, x: GRID * TILE_M - TILE_M / 4 });
+		renderer.setScene({ ...scene(0, 0), marks: [west, east()] }, light);
+		const first = renderer.partsPainted.marks;
+		expect(first).toBe(2);
+		renderer.setScene({ ...scene(0, 0), marks: [west, east()] }, light);
+		expect(renderer.partsPainted.marks).toBe(first);
+		renderer.setScene({ ...scene(0, 0), marks: [west, east('moved')] }, light);
+		expect(renderer.partsPainted.marks).toBe(first + 1);
+		// Another palette's ink is every part's: both are drawn again.
+		renderer.setScene(
+			{ ...scene(0, 0), marks: [west, east('moved')] },
+			{ ...light, symbol: '#aa3311' },
+		);
+		expect(renderer.partsPainted.marks).toBe(first + 3);
+	});
+
+	it('rings what is on the map and would be held on to: a ring alone, round nothing of its own', async () => {
+		renderer.setScene(scene(0, 0), light);
+		renderer.setView(middleOnly);
+		const radiusM = PLATE_M * 2;
+		renderer.setOverlay({ snaps: [{ x: MIDDLE, y: MIDDLE, radiusM }] }, style);
+		// The ring's line, and the land inside it left as it was.
+		expect(await pixelsFromMiddle([pxOf(radiusM), 0], [0, pxOf(radiusM)], [0, 0])).toEqual([
+			[0, 255, 0],
+			[0, 255, 0],
+			bytes(light.paper),
+		]);
+		renderer.setOverlay({}, style);
+		expect(await pixelsFromMiddle([pxOf(radiusM), 0])).toEqual([bytes(light.paper)]);
+	});
+});
 
 describe('the map renderer', () => {
 	it('draws when something changes and at no other time', async () => {
@@ -392,5 +632,198 @@ describe('the map renderer', () => {
 			expect((await middlePixel()).slice(0, 3)).toEqual(bytes(colored['land-wet']));
 			expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
 		});
+	});
+});
+
+describe('lines over the surface', () => {
+	/** A line a thirty-second of a tile thick, on a rim half as wide again on either side. */
+	const LINE_M = TILE_M / 32;
+	const RIM_M = LINE_M / 2;
+	/** The view shows half a tile: this far from its middle to its edge. */
+	const HALF_VIEW_M = TILE_M / 4;
+	const pxOf = (meters: number) => meters * middleOnly.pixelsPerMeter;
+	/** A stretch running east across the whole view, through its middle, on ground this high. */
+	const across = (heightM = 0, y = MIDDLE): LineRun => ({
+		points: Float64Array.from([MIDDLE - HALF_VIEW_M, y, MIDDLE + HALF_VIEW_M, y]),
+		heightsM: Float32Array.from([heightM, heightM]),
+		fromM: 0,
+	});
+	const line = (parts: Partial<LineItem> = {}): LineItem => ({
+		id: 'route/way',
+		provenance: ['way'],
+		key: 'solid',
+		look: { widthM: LINE_M, color: 'symbol', rim: { widthM: RIM_M, color: 'symbol-halo' } },
+		runs: [across()],
+		...parts,
+	});
+
+	it('are drawn over the land: ink along the line, and its rim either side', async () => {
+		renderer.setScene({ ...scene(0, 0), lines: [line()] }, light);
+		renderer.setView(middleOnly);
+		const [ink, rim, land] = await pixelsFromMiddle(
+			[0, 0],
+			[0, pxOf(LINE_M / 2 + RIM_M / 2)],
+			[0, pxOf(LINE_M * 3)],
+		);
+		expect(ink).toEqual(bytes(light.symbol));
+		expect(rim).toEqual(bytes(light['symbol-halo']));
+		expect(land).toEqual(bytes(light.paper));
+	});
+
+	it('are drawn in the dashes the scene cuts, on a rim that runs unbroken under them', async () => {
+		// A dash and a gap, twice over, across the view from its west edge.
+		const DASH_M = HALF_VIEW_M / 2;
+		const dashed = line({
+			key: 'dashed',
+			look: { ...line().look, dashM: [DASH_M, DASH_M] },
+		});
+		renderer.setScene({ ...scene(0, 0), lines: [dashed] }, light);
+		renderer.setView(middleOnly);
+		const fromWest = (meters: number) => pxOf(meters - HALF_VIEW_M);
+		const [dash, gap, next] = await pixelsFromMiddle(
+			[fromWest(DASH_M / 2), 0],
+			[fromWest(DASH_M * 1.5), 0],
+			[fromWest(DASH_M * 2.5), 0],
+		);
+		expect(dash).toEqual(bytes(light.symbol));
+		expect(gap).toEqual(bytes(light['symbol-halo']));
+		expect(next).toEqual(bytes(light.symbol));
+	});
+
+	it('draw a dash too short to see as a dot as wide as the line: the round of its two ends', async () => {
+		// Dots a quarter of the view apart, from its west edge.
+		const DOT_M = LINE_M / 1_000;
+		const APART_M = HALF_VIEW_M / 2 - DOT_M;
+		const dotted = line({ key: 'dotted', look: { ...line().look, dashM: [DOT_M, APART_M] } });
+		renderer.setScene({ ...scene(0, 0), lines: [dotted] }, light);
+		renderer.setView(middleOnly);
+		const fromWest = (meters: number) => pxOf(meters - HALF_VIEW_M);
+		const second = HALF_VIEW_M / 2;
+		const [middle, within, beside, between] = await pixelsFromMiddle(
+			[fromWest(second), 0],
+			[fromWest(second), pxOf(LINE_M / 4)],
+			[fromWest(second + LINE_M), 0],
+			[fromWest(second * 1.5), 0],
+		);
+		expect(middle).toEqual(bytes(light.symbol));
+		expect(within).toEqual(bytes(light.symbol));
+		// Past the dot's round edge the rim shows, as it does between two dots.
+		expect(beside).toEqual(bytes(light['symbol-halo']));
+		expect(between).toEqual(bytes(light['symbol-halo']));
+	});
+
+	it('are drawn where the ground they run on is drawn: up the page by its height', async () => {
+		const liftedBy = PEAK_M * LIFT_PER_M;
+		const high = {
+			...scene(LIFT_PER_M, PEAK_M),
+			lines: [line({ runs: [across(PEAK_M, MIDDLE + liftedBy)] })],
+		};
+		renderer.setScene(high, light);
+		renderer.setView(middleOnly);
+		expect((await middlePixel()).slice(0, 3)).toEqual(bytes(light.symbol));
+		// Taken for running at sea level, the same line is drawn where it runs: off the middle.
+		const low = line({ key: 'low', runs: [across(0, MIDDLE + liftedBy)] });
+		renderer.setScene({ ...high, lines: [low] }, light);
+		expect((await middlePixel()).slice(0, 3)).not.toEqual(bytes(light.symbol));
+	});
+
+	it('are drawn in parts of the map: a line that is another redraws its part and no other', async () => {
+		/** A short line that begins at a point of the map's middle row. */
+		const begun = (id: string, x: number, key = 'solid'): LineItem =>
+			line({
+				id: `route/${id}`,
+				provenance: [id],
+				key,
+				runs: [
+					{
+						points: Float64Array.from([x, MIDDLE, x + LINE_M * 4, MIDDLE]),
+						heightsM: Float32Array.from([0, 0]),
+						fromM: 0,
+					},
+				],
+			});
+		const west = begun('west', TILE_M / 4);
+		const east = (key?: string) => begun('east', GRID * TILE_M - TILE_M / 4, key);
+		renderer.setScene({ ...scene(0, 0), lines: [west, east()] }, light);
+		const first = renderer.partsPainted.lines;
+		expect(first).toBe(2);
+		renderer.setScene({ ...scene(0, 0), lines: [west, east()] }, light);
+		expect(renderer.partsPainted.lines).toBe(first);
+		renderer.setScene({ ...scene(0, 0), lines: [west, east('rerouted')] }, light);
+		expect(renderer.partsPainted.lines).toBe(first + 1);
+		// Another tilt draws every line somewhere else: both parts are drawn again.
+		renderer.setScene({ ...scene(LIFT_PER_M, 0), lines: [west, east('rerouted')] }, light);
+		expect(renderer.partsPainted.lines).toBe(first + 3);
+	});
+
+	it('lay no line’s rim over another’s ink, though the two are drawn in different parts of the map', async () => {
+		// A line from the map's west through the view's middle, and one that begins beside the
+		// middle and crosses it there: beside the crossing the first's ink lies in the second's rim.
+		const through = line({
+			id: 'route/through',
+			provenance: ['through'],
+			runs: [
+				{
+					points: Float64Array.from([TILE_M / 4, MIDDLE, GRID * TILE_M - TILE_M / 4, MIDDLE]),
+					heightsM: Float32Array.from([0, 0]),
+					fromM: 0,
+				},
+			],
+		});
+		const crossing = line({
+			id: 'route/crossing',
+			provenance: ['crossing'],
+			runs: [
+				{
+					points: Float64Array.from([MIDDLE, MIDDLE - HALF_VIEW_M, MIDDLE, MIDDLE + HALF_VIEW_M]),
+					heightsM: Float32Array.from([0, 0]),
+					fromM: 0,
+				},
+			],
+		});
+		const inTheRim = pxOf(LINE_M / 2 + RIM_M / 2);
+		for (const lines of [
+			[through, crossing],
+			[crossing, through],
+		]) {
+			renderer.setScene({ ...scene(0, 0), lines }, light);
+			renderer.setView(middleOnly);
+			const [onThrough, onCrossing] = await pixelsFromMiddle([inTheRim, 0], [0, inTheRim]);
+			expect(onThrough).toEqual(bytes(light.symbol));
+			expect(onCrossing).toEqual(bytes(light.symbol));
+		}
+		expect(renderer.partsPainted.lines).toBeGreaterThanOrEqual(2);
+	});
+
+	it('lie under the marks: where a mark stands on a line, the mark is what shows', async () => {
+		const PLATE_M = LINE_M * 4;
+		const mark: MarkItem = {
+			id: 'point/holt',
+			provenance: ['holt'],
+			key: 'plate',
+			x: MIDDLE,
+			y: MIDDLE,
+			heightM: 0,
+			shapes: [{ kind: 'disc', radiusM: PLATE_M, color: 'symbol-halo' }],
+		};
+		renderer.setScene({ ...scene(0, 0), lines: [line()], marks: [mark] }, light);
+		renderer.setView(middleOnly);
+		const [onMark, beyond] = await pixelsFromMiddle([0, 0], [pxOf(PLATE_M * 1.5), 0]);
+		expect(onMark).toEqual(bytes(light['symbol-halo']));
+		expect(beyond).toEqual(bytes(light.symbol));
+	});
+
+	it('take another palette’s colors without uploading a tile again, and go with their scene', async () => {
+		const land = { ...scene(0, 0), lines: [line()] };
+		renderer.setScene(land, light);
+		renderer.setView(middleOnly);
+		await middlePixel();
+		const uploads = calls.texImage2D + calls.texSubImage2D;
+		const inked: ResolvedPalette = { ...light, symbol: '#aa3311' };
+		renderer.setScene(land, inked);
+		expect((await middlePixel()).slice(0, 3)).toEqual(bytes(inked.symbol));
+		expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
+		renderer.setScene(scene(0, 0), inked);
+		expect((await middlePixel()).slice(0, 3)).toEqual(bytes(inked.paper));
 	});
 });

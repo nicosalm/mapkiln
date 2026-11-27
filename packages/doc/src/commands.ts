@@ -1,7 +1,15 @@
 // The only way to change a world (D25). Each command validates its input and applies exactly
 // one transaction tagged with the session's origin, so one gesture is one undo step for its
 // author only.
-import { SEEDED_TYPES, type SeededType, type SurfaceValue } from '@map/engine';
+import {
+	POINT_ANCHORS,
+	type PointAnchor,
+	type PointKind,
+	type RouteEnd,
+	SEEDED_TYPES,
+	type SeededType,
+	type SurfaceValue,
+} from '@map/engine';
 import type { Ring } from '@map/scene';
 import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
@@ -11,6 +19,7 @@ import {
 	MAX_CLASS_ID_LENGTH,
 	MAX_ID_LENGTH,
 	MAX_NAME_LENGTH,
+	MAX_PATH_POINTS,
 	MAX_ROUGHNESS,
 	type PaintLayerRole,
 	type PaintOpRecord,
@@ -19,8 +28,10 @@ import {
 	StyleRefSchema,
 } from './schema';
 import {
+	ANCHOR_KEYS,
 	ENTITY_KEYS,
 	entitiesMap,
+	FEATURE_ANCHOR,
 	FEATURE_KEYS,
 	featuresMap,
 	LABEL_KEYS,
@@ -28,8 +39,11 @@ import {
 	META_KEYS,
 	metaMap,
 	POLITY,
+	pointFeatures,
+	pointKind,
 	REGION_LAYERS,
 	ROOT,
+	ROUTE,
 	readMeta,
 	settingsMap,
 	ZONE,
@@ -259,20 +273,20 @@ export function moveSeed(session: Session, { id, seed }: { id: string; seed: See
 
 /**
  * Takes a name off the map: the entity goes, the thing it named stays. A zone is nothing but
- * its name and the ground painted for it, so a zone's ground goes with its name. A polity is
- * its name and the land painted for it: with its name gone, that land is held by no one, and
- * the strokes painted for it stay where they are, so an undo brings back all of it.
+ * its name and the ground painted for it, so a zone's ground goes with its name; so does a
+ * settlement or a site, which is nothing but its name and the point it was put at. A polity
+ * is its name and the land painted for it: with its name gone, that land is held by no one,
+ * and the strokes painted for it stay where they are, so an undo brings back all of it.
  */
 export function removeEntity(session: Session, id: string): void {
 	const { doc } = session;
 	const entity = entityOf(doc, id);
-	const ground =
-		entity.get(ENTITY_KEYS.type) === ZONE
-			? zoneFeatures(doc).filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id)
-			: [];
+	const type = entity.get(ENTITY_KEYS.type);
+	const made = type === ZONE ? zoneFeatures(doc) : pointKind(type) ? pointFeatures(doc) : [];
+	const own = made.filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id);
 	doc.transact(() => {
 		entitiesMap(doc).delete(id);
-		for (const [featureId] of ground) featuresMap(doc).delete(featureId);
+		for (const [featureId] of own) featuresMap(doc).delete(featureId);
 	}, session.origin);
 }
 
@@ -502,4 +516,197 @@ export function paintTerritory(session: Session, { entityId, stroke, now }: Terr
 	const record = territoryOp(session, stroke, entityId, now);
 	const ops = layerOps(doc, 'political');
 	doc.transact(() => ops.push([record]), session.origin);
+}
+
+/** What a point feature holds on to, as the document keeps it (DATA_MODEL §4.5). */
+function anchorOf(anchor: PointAnchor | undefined): Record<string, string> | undefined {
+	if (anchor === undefined) return undefined;
+	if (!POINT_ANCHORS.includes(anchor)) throw new InvalidCommandError('Unknown kind of anchor');
+	return { [ANCHOR_KEYS.to]: anchor };
+}
+
+export interface NewPoint {
+	/** The entity the feature is named by, and the feature that keeps where it was put. */
+	entityId: string;
+	featureId: string;
+	/** Whether it is a place people live or another place of note. */
+	kind: PointKind;
+	/** Its class, as the world's content pack lists it. */
+	classId: string;
+	name: string;
+	/** Where it is put. */
+	at: SeedPoint;
+	/** What it is put on, if anything: it stands on the nearest of that, found on every derive. */
+	anchor?: PointAnchor;
+}
+
+/**
+ * Puts a settlement or a site on the map and names it (DATA_MODEL §4.3), as one undo step. It
+ * is nothing but its name and the point it was put at, so the two are made together. Where
+ * it stands, on the watercourse or the shore it was put on, is found on every derive, not
+ * here.
+ */
+export function placePoint(session: Session, point: NewPoint): void {
+	const { doc } = session;
+	const { entityId, featureId, classId } = point;
+	if (!validId(entityId) || !validId(featureId)) throw new InvalidCommandError('Unknown id');
+	if (entitiesMap(doc).has(entityId)) throw new InvalidCommandError('That name exists already');
+	if (featuresMap(doc).has(featureId)) throw new InvalidCommandError('That feature exists already');
+	const kind = pointKind(point.kind);
+	if (!kind) throw new InvalidCommandError('Unknown kind of point feature');
+	if (!validClass(classId)) throw new InvalidCommandError(`Unknown class of ${kind}`);
+	const named = validName(point.name);
+	const pos = pointOf(doc, point.at);
+	const anchor = anchorOf(point.anchor);
+	const locator: LocatorRecord = { kind: 'features' };
+	doc.transact(() => {
+		const entity = new Y.Map<unknown>();
+		entity.set(ENTITY_KEYS.type, kind);
+		entity.set(ENTITY_KEYS.name, named);
+		entity.set(ENTITY_KEYS.locator, locator);
+		entitiesMap(doc).set(entityId, entity);
+		const feature = new Y.Map<unknown>();
+		feature.set(FEATURE_KEYS.kind, kind);
+		feature.set(FEATURE_KEYS.class, classId);
+		feature.set(FEATURE_KEYS.entityId, entityId);
+		feature.set(FEATURE_KEYS.pos, pos);
+		if (anchor) feature.set(FEATURE_KEYS.anchor, anchor);
+		featuresMap(doc).set(featureId, feature);
+	}, session.origin);
+}
+
+export interface PointMove {
+	/** The entity the feature is named by. */
+	entityId: string;
+	/** Where it is put now. */
+	at: SeedPoint;
+	/** What it is put on there, if anything. */
+	anchor?: PointAnchor;
+}
+
+/** Puts a settlement or a site somewhere else, on something else or on nothing: one undo step. */
+export function movePoint(session: Session, { entityId, at, anchor }: PointMove): void {
+	const { doc } = session;
+	const [own] = pointFeatures(doc).filter(
+		([, feature]) => feature.get(FEATURE_KEYS.entityId) === entityId,
+	);
+	if (!own) throw new InvalidCommandError('No settlement or site has that name');
+	const [, feature] = own;
+	const pos = pointOf(doc, at);
+	const held = anchorOf(anchor);
+	doc.transact(() => {
+		feature.set(FEATURE_KEYS.pos, pos);
+		if (held) feature.set(FEATURE_KEYS.anchor, held);
+		else feature.delete(FEATURE_KEYS.anchor);
+	}, session.origin);
+}
+
+/** A line needs two points to run between. */
+const MIN_PATH_POINTS = 2;
+
+export interface NewRoute {
+	/** The feature that keeps the route. */
+	featureId: string;
+	/** Its class, as the world's content pack lists it: what its way is found by. */
+	classId: string;
+	/** The stroke it was drawn with: x, y pairs in world meters, from one end to the other. */
+	path: Float64Array;
+	/** How far from the stroke its way may run. */
+	corridorM: number;
+	/**
+	 * What it was drawn from and to: a settlement or a site, by the id of the entity it is
+	 * named by, or another route, by its feature's id. That end is then wherever the
+	 * settlement stands, or on that route's way where it runs nearest.
+	 */
+	from?: RouteEnd;
+	to?: RouteEnd;
+}
+
+/**
+ * What an end of a route holds on to, as the document keeps it (DATA_MODEL §4.5): the feature
+ * of a settlement or a site, or of another route.
+ */
+function endOf(doc: Y.Doc, end: RouteEnd | undefined): Record<string, string> | undefined {
+	if (end === undefined) return undefined;
+	if ('point' in end) {
+		const [held] = pointFeatures(doc).filter(
+			([, feature]) => feature.get(FEATURE_KEYS.entityId) === end.point,
+		);
+		if (!held) throw new InvalidCommandError('No settlement or site has that name');
+		return { [ANCHOR_KEYS.to]: FEATURE_ANCHOR, [ANCHOR_KEYS.featureId]: held[0] };
+	}
+	const route = featuresMap(doc).get(end.route);
+	if (!(route instanceof Y.Map) || route.get(FEATURE_KEYS.kind) !== ROUTE) {
+		throw new InvalidCommandError('There is no such route to draw from or to');
+	}
+	return { [ANCHOR_KEYS.to]: FEATURE_ANCHOR, [ANCHOR_KEYS.featureId]: end.route };
+}
+
+/**
+ * Draws a route (DATA_MODEL §4.3): one undo step. What is kept is the stroke and what its
+ * ends were drawn from and to; the way it takes is found on every derive, not here. A route
+ * runs from one place to another: its stroke ends somewhere other than where it began, and
+ * its ends hold on to two different things, if to any. It needs no name, so nothing names it.
+ */
+export function drawRoute(session: Session, route: NewRoute): void {
+	const { doc } = session;
+	const { featureId, classId, path, corridorM } = route;
+	if (!validId(featureId)) throw new InvalidCommandError('Unknown id');
+	if (featuresMap(doc).has(featureId)) throw new InvalidCommandError('That feature exists already');
+	if (!validClass(classId)) throw new InvalidCommandError('Unknown class of route');
+	const points = path.length / 2;
+	if (!Number.isInteger(points) || points < MIN_PATH_POINTS || points > MAX_PATH_POINTS) {
+		throw new InvalidCommandError(
+			`A route is drawn through ${MIN_PATH_POINTS} to ${MAX_PATH_POINTS} points`,
+		);
+	}
+	if (!Number.isFinite(corridorM) || corridorM < 0) {
+		throw new InvalidCommandError('Corridor must be a non-negative distance');
+	}
+	const { width, height, quantum } = readMeta(doc).surface;
+	for (let k = 0; k < path.length; k += 2) {
+		const x = path[k] ?? Number.NaN;
+		const y = path[k + 1] ?? Number.NaN;
+		const inside =
+			Number.isFinite(x) &&
+			Number.isFinite(y) &&
+			Math.abs(x) <= (width / 2) * quantum &&
+			Math.abs(y) <= (height / 2) * quantum;
+		if (!inside) throw new InvalidCommandError('A route is drawn inside the world');
+	}
+	const unit = (meters: number | undefined) => Math.round((meters ?? 0) / quantum);
+	if (unit(path[0]) === unit(path.at(-2)) && unit(path[1]) === unit(path.at(-1))) {
+		throw new InvalidCommandError('A route runs from one place to another');
+	}
+	const start = endOf(doc, route.from);
+	const end = endOf(doc, route.to);
+	// Two ends on one settlement would both lie where it stands; on one route they may lie apart.
+	const onePoint =
+		route.from !== undefined &&
+		'point' in route.from &&
+		start?.[ANCHOR_KEYS.featureId] === end?.[ANCHOR_KEYS.featureId];
+	if (onePoint) throw new InvalidCommandError('A route runs from one place to another');
+	const stroke = {
+		points: encodeRings([path], GeometryKind.path, quantum),
+		corridor: Math.round(corridorM / quantum),
+	};
+	doc.transact(() => {
+		const feature = new Y.Map<unknown>();
+		feature.set(FEATURE_KEYS.kind, ROUTE);
+		feature.set(FEATURE_KEYS.class, classId);
+		feature.set(FEATURE_KEYS.path, stroke);
+		if (start) feature.set(FEATURE_KEYS.start, start);
+		if (end) feature.set(FEATURE_KEYS.end, end);
+		featuresMap(doc).set(featureId, feature);
+	}, session.origin);
+}
+
+/** Takes a route off the map: one undo step. Its bridges go with it, being nothing kept. */
+export function removeRoute(session: Session, featureId: string): void {
+	const { doc } = session;
+	const feature = featuresMap(doc).get(featureId);
+	if (!(feature instanceof Y.Map) || feature.get(FEATURE_KEYS.kind) !== ROUTE) {
+		throw new InvalidCommandError('There is no such route to remove');
+	}
+	doc.transact(() => featuresMap(doc).delete(featureId), session.origin);
 }

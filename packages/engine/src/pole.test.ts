@@ -14,6 +14,55 @@ const PROBES_A_SIDE = 40;
 
 const path = (ring: Ring) => ringToPath(ring, 1, 0);
 
+/** Each cell of the search is cut into these four, in this order. */
+const QUARTERS = [
+	[-1, -1],
+	[1, -1],
+	[-1, 1],
+	[1, 1],
+] as const;
+
+/**
+ * The search with nothing spared: every cell measured against every edge of the outline, and
+ * the most promising cell found by looking through all that wait. What `poleOf` must give.
+ */
+function poleByEveryEdge(outline: Paths64, precision: number) {
+	const xs = outline.flatMap((ring) => ring.map(({ x }) => x));
+	const ys = outline.flatMap((ring) => ring.map(({ y }) => y));
+	const left = Math.min(...xs);
+	const top = Math.min(...ys);
+	const right = Math.max(...xs);
+	const bottom = Math.max(...ys);
+	const side = Math.min(right - left, bottom - top);
+	if (!(side > 0)) return undefined;
+	const cellAt = (x: number, y: number, half: number) => {
+		const inside = insideBy(outline, x, y);
+		return { x, y, half, inside, most: inside + half * Math.SQRT2 };
+	};
+	const half = side / 2;
+	const waiting: ReturnType<typeof cellAt>[] = [];
+	for (let x = left; x < right; x += side) {
+		for (let y = top; y < bottom; y += side) waiting.push(cellAt(x + half, y + half, half));
+	}
+	let best = cellAt((left + right) / 2, (top + bottom) / 2, 0);
+	while (waiting.length > 0) {
+		// The most promising first; of equals, the one that has waited longest.
+		let first = 0;
+		for (let k = 1; k < waiting.length; k++) {
+			if ((waiting[k]?.most ?? 0) > (waiting[first]?.most ?? 0)) first = k;
+		}
+		const [cell] = waiting.splice(first, 1);
+		if (!cell) break;
+		if (cell.inside > best.inside) best = cell;
+		if (cell.most - best.inside <= Math.max(precision, 1)) break;
+		const quarter = cell.half / 2;
+		for (const [dx, dy] of QUARTERS) {
+			waiting.push(cellAt(cell.x + dx * quarter, cell.y + dy * quarter, quarter));
+		}
+	}
+	return best.inside > 0 ? { x: best.x, y: best.y, room: best.inside } : undefined;
+}
+
 function union(...rings: Ring[]): Paths64 {
 	return apply(ClipType.Union, rings.map(path), []);
 }
@@ -113,6 +162,45 @@ describe('the roomiest point of an area', () => {
 			),
 			{ numRuns: 40 },
 		);
+	});
+
+	it('is the very point a search that measures every cell against every edge finds', () => {
+		const blob = fc.record({
+			x: fc.integer({ min: -30_000, max: 30_000 }),
+			y: fc.integer({ min: -30_000, max: 30_000 }),
+			radius: fc.integer({ min: 2_000, max: 15_000 }),
+		});
+		fc.assert(
+			fc.property(
+				fc.array(blob, { minLength: 1, maxLength: 8 }),
+				fc.array(blob, { maxLength: 4 }),
+				fc.constantFrom(0, PRECISION, 20 * PRECISION),
+				(added, removed, precision) => {
+					const outline = less(
+						union(...added.map(({ x, y, radius }) => circle(x, y, radius))),
+						...removed.map(({ x, y, radius }) => circle(x, y, radius / 2)),
+					);
+					expect(poleOf(outline, precision)).toEqual(poleByEveryEdge(outline, precision));
+				},
+			),
+			{ numRuns: 60 },
+		);
+	});
+
+	it('is that very point on an outline of many short edges, in rows a few edges deep', () => {
+		// A coast: a ring of thousands of edges, with bays cut into it and islands beside it.
+		const bays = Array.from({ length: 40 }, (_, k) => {
+			const [cos, sin] = [Math.cos(k * 2.4), Math.sin(k * 2.4)];
+			return circle(cos * 190_000, sin * 110_000, 9_000 + (k % 7) * 2_500, 160);
+		});
+		const coast = less(
+			union(circle(0, 0, 200_000, 2_400), circle(260_000, 40_000, 30_000, 400)),
+			...bays,
+		);
+		expect(coast.reduce((sum, ring) => sum + ring.length, 0)).toBeGreaterThan(3_000);
+		for (const precision of [0, PRECISION, 2_500]) {
+			expect(poleOf(coast, precision)).toEqual(poleByEveryEdge(coast, precision));
+		}
 	});
 
 	it('is the same point however often it is asked for', () => {

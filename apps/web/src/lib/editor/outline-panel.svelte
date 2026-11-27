@@ -3,7 +3,9 @@
 	that have nothing to hold on to first. It is how the map's content is reached without a
 	pointer: a name is selected, changed, removed or pointed at another place from here. Where
 	the world is only viewed it lists the same names, to select and bring into view, with
-	nothing to change them by.
+	nothing to change them by. Routes have no names: they are listed after the names, each told
+	by the settlements it runs between and by how long it is, to select, bring into view and
+	remove.
 -->
 <script lang="ts">
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -13,13 +15,15 @@
 	import type { NamedEntity } from '@map/doc';
 	import { NAMED_TYPES } from '@map/engine';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import type { Editor } from './editor.svelte';
+	import type { Editor, RouteListing } from './editor.svelte';
 	import { capitalized, groupLabel, isPainted } from './names';
+	import { formatDistance } from './scale';
 	import { toolLabel, toolPainting, toolsOf } from './tools';
 
 	let { editor }: { editor: Editor } = $props();
 
 	const UNPLACED_ID = 'unplaced';
+	const ROUTES_ID = 'routes';
 
 	const byName = (a: NamedEntity, b: NamedEntity) =>
 		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1);
@@ -34,11 +38,46 @@
 		})).filter(({ entities }) => entities.length > 0),
 	);
 
-	/** The tools that paint ground for a name in this world, as they are called there: "Area", "Realm". */
-	const paintingTools = $derived(
-		toolsOf('places', editor.content)
-			.filter((tool) => tool.named)
-			.map((tool) => toolLabel(tool, editor.content)),
+	const text = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+	/** Routes told by settlements first, by what they are told by; then the rest, the longest first. */
+	const byTitle = (a: RouteListing, b: RouteListing) => {
+		if (a.title !== undefined && b.title !== undefined) return text(a.title, b.title) || text(a.id, b.id);
+		if (a.title !== undefined || b.title !== undefined) return a.title === undefined ? 1 : -1;
+		return text(a.label, b.label) || (b.lengthM ?? 0) - (a.lengthM ?? 0) || text(a.id, b.id);
+	};
+	const routes = $derived(editor.routeListings.toSorted(byTitle));
+
+	/** What a route is beside what it is told by: its class where that does not head the row, and its length. */
+	function noteOf({ title, label, lengthM }: RouteListing): string {
+		const length = lengthM === undefined ? [] : [formatDistance(lengthM)];
+		return [...(title === undefined ? [] : [label]), ...length].join(', ');
+	}
+
+	/** What a route is called where a control acts on it. */
+	function spoken(route: RouteListing): string {
+		const note = route.title ?? noteOf(route);
+		return note.length > 0 ? `the ${route.noun}: ${note}` : `the ${route.noun}`;
+	}
+
+	/** What the keyboard does to the route whose row it is on, beyond pressing its buttons. */
+	function onRouteKeyDown(event: KeyboardEvent, id: string): void {
+		if (event.target !== event.currentTarget || !editor.canEdit) return;
+		if (event.key === 'Delete' || event.key === 'Backspace') {
+			event.preventDefault();
+			editor.removeRoute(id);
+		}
+	}
+
+	/**
+	 * The tools that put something of one's own on the map with a name, as this world calls
+	 * them: "the Area, the Realm or the Settlement".
+	 */
+	const namingTools = $derived(
+		new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(
+			toolsOf('places', editor.content)
+				.filter((tool) => tool.named && (tool.paints || tool.places))
+				.map((tool) => `the ${toolLabel(tool, editor.content)}`),
+		),
 	);
 
 	/** What the keyboard does to the name whose row it is on, beyond pressing its buttons. */
@@ -92,7 +131,7 @@
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}
 						Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name,
-						or paint one of your own with the {paintingTools.join(' or the ')} tool.
+						or put something of your own there with {namingTools} tool.
 					{:else}
 						Nothing is named yet. Names are given in Places.
 					{/if}
@@ -192,6 +231,51 @@
 					</ul>
 				</section>
 			{/each}
+			{#if routes.length > 0}
+				<section aria-labelledby={`outline-${ROUTES_ID}`} class="flex flex-col gap-1">
+					<h3 id={`outline-${ROUTES_ID}`} class="text-fg-muted text-xs font-semibold tracking-wide uppercase">
+						{capitalized(editor.content.routes.plural)}
+					</h3>
+					<ul class="flex flex-col">
+						{#each routes as route (route.id)}
+							{@const note = noteOf(route)}
+							<li
+								class={[
+									'group/row flex items-center gap-1 rounded-md pr-1',
+									route.id === editor.selectedRouteId && 'bg-surface-hover',
+								]}
+								data-route={route.id}
+							>
+								<button
+									type="button"
+									class="hover:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3"
+									aria-current={route.id === editor.selectedRouteId ? 'true' : undefined}
+									aria-keyshortcuts={editor.canEdit ? 'Delete' : undefined}
+									onclick={() => editor.revealRoute(route.id)}
+									onkeydown={(event) => onRouteKeyDown(event, route.id)}
+								>
+									<span class="truncate font-medium">{route.title ?? route.label}</span>
+									{#if note.length > 0}
+										<span class="text-fg-muted shrink-0 text-xs tabular-nums">{note}</span>
+									{/if}
+								</button>
+								{#if editor.canEdit}
+									<div class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={`Remove ${spoken(route)}`}
+											onclick={() => editor.removeRoute(route.id)}
+										>
+											<Trash2Icon />
+										</Button>
+									</div>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 		</div>
 	</section>
 {/if}

@@ -3,6 +3,9 @@
 import {
 	type Bounds,
 	type ColorRole,
+	type LineItem,
+	type MarkItem,
+	type MarkShape,
 	pageBounds,
 	type Ring,
 	type Scene,
@@ -10,6 +13,9 @@ import {
 	type SurfaceItem,
 } from '@map/scene';
 import { AlphaFilter, Application, Container, Graphics } from 'pixi.js';
+import { linePlaced, paintLines } from './lines';
+import { markPlaced, paintMark } from './marks';
+import { PARTS_ACROSS, Parts, type Placed } from './parts';
 import { SurfaceRenderer } from './surface';
 
 export type ResolvedPalette = Record<ColorRole, string>;
@@ -30,6 +36,11 @@ export interface OverlayStyle {
 	measureWidthPx: number;
 	/** Length of the ticks across each end of a measured line. */
 	measureTickPx: number;
+	/** How strongly a mark not yet on the map shows. */
+	markAlpha: number;
+	/** The ring round a mark that stands on what it was put near. */
+	snapColor: number;
+	snapWidthPx: number;
 }
 
 /** An alignment grid over the map: an editing aid, never part of the scene or exports. */
@@ -69,9 +80,42 @@ export interface Overlay {
 	trail?: Ring[];
 	/** A measured distance: a straight line with a tick across each end. */
 	measure?: { from: { x: number; y: number }; to: { x: number; y: number } };
+	/**
+	 * Marks that are not on the map yet: one about to be put there, or being moved. Each is
+	 * drawn where it would stand, in the colors of the scene drawn, and `snapped` rings the
+	 * one that would stand on something it was put near.
+	 */
+	marks?: readonly OverlayMark[];
+	/**
+	 * Rings round what is already on the map and would be held on to: the settlement a route
+	 * being drawn would begin at, the point of another route it would join.
+	 */
+	snaps?: readonly OverlaySnap[];
+}
+
+/** A snap ring as the overlay draws it: about a point of the page, in world meters. */
+export interface OverlaySnap {
+	x: number;
+	y: number;
+	radiusM: number;
+}
+
+/** A mark as the overlay draws it: where it is drawn on the page, in world meters. */
+export interface OverlayMark {
+	x: number;
+	y: number;
+	shapes: readonly MarkShape[];
+	/** How far from the mark's point its snap ring is drawn; none for a mark that holds on to nothing. */
+	snapRadiusM?: number;
 }
 
 const LOCAL_UNIT_M = 1000;
+const HEX_RADIX = 16;
+
+/** A palette's colors as the numbers the renderer draws with, by role. */
+function colorIn(palette: ResolvedPalette): (role: ColorRole) => number {
+	return (role) => Number.parseInt(palette[role].slice(1), HEX_RADIX);
+}
 /** A ring needs three points, each an x and a y, to enclose anything. */
 const MIN_RING_VALUES = 6;
 /** A line needs two points. */
@@ -95,6 +139,22 @@ export class MapRenderer {
 	private readonly overlay = new Graphics();
 	private readonly trail = new Graphics();
 	private readonly trailFade = new AlphaFilter();
+	/** The scene's lines, over the surface and under its marks: every rim under every line's ink. */
+	private readonly lineRims = new Container();
+	private readonly lineInks = new Container();
+	private readonly lineParts = new Parts<LineItem>([this.lineRims, this.lineInks]);
+	/** The scene's marks, over its lines and under every editing aid. */
+	private readonly markLayer = new Container();
+	private readonly markParts = new Parts<MarkItem>([this.markLayer]);
+	/** Where each line and mark is drawn, for as long as the scene's tilt is the one it was worked out for. */
+	private placedAtLift = Number.NaN;
+	private placedLines = new WeakMap<LineItem, Placed>();
+	private placedMarks = new WeakMap<MarkItem, Placed>();
+	/** Marks not yet on the map, faded together as one layer. */
+	private readonly ghost = new Graphics();
+	private readonly ghostFade = new AlphaFilter();
+	/** The colors of the scene drawn: what marks over it are drawn in. */
+	private palette: ResolvedPalette | undefined;
 	private readonly grid = new Graphics();
 	private gridSpec: GridOverlay | undefined;
 	private origin = { x: 0, y: 0 };
@@ -112,7 +172,17 @@ export class MapRenderer {
 	private constructor(app: Application) {
 		this.app = app;
 		this.trail.filters = [this.trailFade];
-		this.world.addChild(this.content, this.grid, this.trail, this.overlay);
+		this.ghost.filters = [this.ghostFade];
+		this.world.addChild(
+			this.content,
+			this.lineRims,
+			this.lineInks,
+			this.markLayer,
+			this.grid,
+			this.trail,
+			this.ghost,
+			this.overlay,
+		);
 		app.stage.addChild(this.world);
 		app.renderer.on('resize', this.onResize);
 		app.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -137,6 +207,14 @@ export class MapRenderer {
 
 	get canvas(): HTMLCanvasElement {
 		return this.app.canvas;
+	}
+
+	/**
+	 * How many parts of the scene's lines and of its marks have been drawn anew so far: what a
+	 * measurement reads to tell an edit that redrew one part from one that redrew them all.
+	 */
+	get partsPainted(): { lines: number; marks: number } {
+		return { lines: this.lineParts.painted, marks: this.markParts.painted };
 	}
 
 	setBackground(color: number): void {
@@ -184,7 +262,108 @@ export class MapRenderer {
 		this.drawn = next;
 		this.content.removeChildren();
 		if (containers.length > 0) this.content.addChild(...containers);
+		this.palette = palette;
+		if (scene.terrain.liftPerM !== this.placedAtLift) {
+			this.placedAtLift = scene.terrain.liftPerM;
+			this.placedLines = new WeakMap();
+			this.placedMarks = new WeakMap();
+		}
+		this.drawLines(scene, palette);
+		this.drawMarks(scene, palette);
 		this.applyView();
+	}
+
+	/** What every part of a kind is drawn with beside its own items: the origin, the tilt and the colors in use. */
+	private drawnWith(scene: Scene, palette: ResolvedPalette, roles: Iterable<ColorRole>): string {
+		const colors = [...new Set(roles)].map((role) => palette[role]);
+		return [this.origin.x, this.origin.y, scene.terrain.liftPerM, ...colors].join('|');
+	}
+
+	/** The side of a part of the map: the scene's lines and marks are drawn part by part. */
+	private partM({ extent }: Scene): number {
+		return Math.max(extent.maxX - extent.minX, extent.maxY - extent.minY) / PARTS_ACROSS;
+	}
+
+	/**
+	 * Draws the scene's lines, each where the ground it runs on is drawn, in the part of the
+	 * map it begins in: a part is drawn again only when a line of it, the tilt or a color is
+	 * another.
+	 */
+	private drawLines(scene: Scene, palette: ResolvedPalette): void {
+		const { lines = [], terrain } = scene;
+		const inks = new Set(lines.map(({ look }) => look.color));
+		const colorOf = colorIn(palette);
+		this.lineParts.draw(lines, {
+			cellM: this.partM(scene),
+			placed: (line) => {
+				let placed = this.placedLines.get(line);
+				if (!placed) {
+					placed = linePlaced(line, terrain.liftPerM);
+					this.placedLines.set(line, placed);
+				}
+				return placed;
+			},
+			// Ink of one color covers ink of that color unseen: only lines of different inks show
+			// which of them was drawn last.
+			...(inks.size > 1
+				? {
+						clashes: (earlier: LineItem, later: LineItem) =>
+							earlier.look.color !== later.look.color,
+					}
+				: {}),
+			common: this.drawnWith(
+				scene,
+				palette,
+				lines.flatMap(({ look }) => [look.color, ...(look.rim ? [look.rim.color] : [])]),
+			),
+			paint: ([rims, ink], own) => {
+				if (!rims || !ink) return;
+				paintLines(
+					rims,
+					ink,
+					own,
+					terrain.liftPerM,
+					(stroke) => this.local(stroke),
+					LOCAL_UNIT_M,
+					colorOf,
+				);
+			},
+		});
+	}
+
+	/**
+	 * Draws the scene's marks, each where the ground it stands on is drawn, in the part of the
+	 * map it stands in: a part is drawn again only when a mark of it, the tilt or a color is
+	 * another.
+	 */
+	private drawMarks(scene: Scene, palette: ResolvedPalette): void {
+		const { marks = [], terrain } = scene;
+		const colorOf = colorIn(palette);
+		this.markParts.draw(marks, {
+			cellM: this.partM(scene),
+			placed: (mark) => {
+				let placed = this.placedMarks.get(mark);
+				if (!placed) {
+					placed = markPlaced(mark, terrain.liftPerM);
+					this.placedMarks.set(mark, placed);
+				}
+				return placed;
+			},
+			// A mark lies over every mark listed before it, wherever the two overlap.
+			clashes: () => true,
+			common: this.drawnWith(
+				scene,
+				palette,
+				marks.flatMap(({ shapes }) => shapes.map(({ color }) => color)),
+			),
+			paint: ([drawing], own) => {
+				if (!drawing) return;
+				for (const { x, y, heightM, shapes } of own) {
+					const drawnY = y - heightM * terrain.liftPerM;
+					paintMark(drawing, shapes, this.localX(x), this.localY(drawnY), LOCAL_UNIT_M, colorOf);
+				}
+			},
+		});
 	}
 
 	private clearDrawn(): void {
@@ -213,6 +392,8 @@ export class MapRenderer {
 			if (ring.length >= MIN_RING_VALUES) trail.poly(this.local(ring), true).fill(style.trailColor);
 		}
 		for (const outline of overlay.outlines ?? []) this.drawOutline(g, outline);
+		this.drawGhosts(g, overlay.marks ?? [], style);
+		for (const snap of overlay.snaps ?? []) this.drawSnap(g, snap, style);
 		if (overlay.measure) this.drawMeasure(g, overlay.measure, style);
 		if (overlay.cursor) {
 			const { x, y, radiusM } = overlay.cursor;
@@ -223,6 +404,26 @@ export class MapRenderer {
 			});
 		}
 		this.requestRender();
+	}
+
+	/** Marks not yet on the map, and a ring round each that would stand on what it is near. */
+	private drawGhosts(g: Graphics, marks: readonly OverlayMark[], style: OverlayStyle): void {
+		const ghost = this.ghost.clear();
+		this.ghostFade.alpha = style.markAlpha;
+		if (!this.palette) return;
+		const colorOf = colorIn(this.palette);
+		for (const { x, y, shapes, snapRadiusM } of marks) {
+			paintMark(ghost, shapes, this.localX(x), this.localY(y), LOCAL_UNIT_M, colorOf);
+			if (snapRadiusM !== undefined) this.drawSnap(g, { x, y, radiusM: snapRadiusM }, style);
+		}
+	}
+
+	/** The ring that says what is ringed will be held on to. */
+	private drawSnap(g: Graphics, { x, y, radiusM }: OverlaySnap, style: OverlayStyle): void {
+		g.circle(this.localX(x), this.localY(y), radiusM / LOCAL_UNIT_M).stroke({
+			color: style.snapColor,
+			width: style.snapWidthPx / (this.view.pixelsPerMeter * LOCAL_UNIT_M),
+		});
 	}
 
 	private drawOutline(g: Graphics, { rings, lines, color, alpha, widthPx }: Outline): void {
@@ -263,6 +464,8 @@ export class MapRenderer {
 		this.app.renderer.off('resize', this.onResize);
 		this.app.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
 		this.clearDrawn();
+		this.lineParts.destroy();
+		this.markParts.destroy();
 		this.surface.destroy();
 		this.app.destroy(true, { children: true });
 	}
@@ -366,6 +569,8 @@ export class MapRenderer {
 				bounds.minY <= shown.maxY;
 			if (graphics.visible) refine();
 		}
+		this.lineParts.cull(shown);
+		this.markParts.cull(shown);
 	}
 
 	private local(ring: Ring): number[] {

@@ -13,7 +13,59 @@ export interface StylePack {
 	terrain: TerrainStyle;
 	/** Treatment per cover class id; a class the style doesn't list is not drawn. */
 	cover: Record<string, CoverTreatment>;
+	/**
+	 * The mark of each class of point feature, by class id (a settlement, a site): shapes laid
+	 * one over another, the first lowest. A class the style doesn't list is not drawn.
+	 */
+	symbols: Record<string, readonly SymbolShape[]>;
+	/**
+	 * How each class of route is drawn, by class id (a road, a trail): a line over the surface.
+	 * A class the style doesn't list is not drawn.
+	 */
+	routes: Record<string, LineStyle>;
+	/** How a route's crossing of a watercourse is marked. */
+	bridge: BridgeStyle;
 }
+
+/** How a line people put on the map is drawn, sized on paper. */
+export interface LineStyle {
+	widthMm: number;
+	color: ColorRole;
+	/** A rim of this color, this wide on either side, under the line: it reads on any ground. None without. */
+	rim?: { widthMm: number; color: ColorRole };
+	/** Dashes: how long each is, and the gap after it. A solid line without. */
+	dashMm?: readonly [number, number];
+	/** The dashes of the stretches that run over a lake or the sea: those are told apart by them. */
+	afloatDashMm: readonly [number, number];
+}
+
+/**
+ * A bridge: two rails, one either side of the way, across the water and a little past it,
+ * each turned outward at its ends.
+ */
+export interface BridgeStyle {
+	/** How far apart the rails stand, middle to middle, and how thick each is. */
+	gapMm: number;
+	railMm: number;
+	/** A rail runs this far past the water on either bank, and is at least this long in all. */
+	pastMm: number;
+	leastMm: number;
+	/** How long the turned-out end of a rail is. */
+	flareMm: number;
+	/** A rim of paper this wide stands round the rails. */
+	rimMm: number;
+	color: ColorRole;
+	rim: ColorRole;
+}
+
+/**
+ * One shape of a point feature's mark, about the point it stands on, sized on paper: x to the
+ * east, y down the page.
+ */
+export type SymbolShape =
+	| { kind: 'disc'; radiusMm: number; color: ColorRole }
+	| { kind: 'ring'; radiusMm: number; widthMm: number; color: ColorRole }
+	| { kind: 'polygon'; pointsMm: readonly (readonly [number, number])[]; color: ColorRole };
 
 /** How the surface is shown: tilted toward the viewer, washed with light and shadow, edged. */
 export interface TerrainStyle {

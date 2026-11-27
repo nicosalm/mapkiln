@@ -1,4 +1,4 @@
-import { deriveMap, type SurfaceOp } from '@map/engine';
+import { deriveMap, type PointFeature, type RouteFeature, type SurfaceOp } from '@map/engine';
 import { fantasyPack, inkStyle } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { pixelsForMm, sceneToSvg } from './index';
@@ -9,6 +9,8 @@ const EXTENT = { minX: -HALF_M * 2, minY: -HALF_M, maxX: HALF_M * 2, maxY: HALF_
 const ISLAND_HALF_M = 200_000;
 /** Coarse on purpose: the tests check what is drawn, not how finely. */
 const OPTIONS = { surfacePixelsPerMm: 2 };
+/** A five-pointed star is an outline through its five points and the corner between each two. */
+const STAR_CORNERS = 10;
 
 const island: SurfaceOp = {
 	id: 'op_1',
@@ -29,15 +31,22 @@ const island: SurfaceOp = {
 	roughness: 1,
 };
 
-function svgFor(ops: SurfaceOp[]) {
+function svgFor(
+	ops: SurfaceOp[],
+	points: PointFeature[] = [],
+	palette = inkStyle.palette.light,
+	routes: RouteFeature[] = [],
+) {
 	const { scene } = deriveMap({
 		layers: { surface: ops, relief: [], cover: [], political: [] },
+		points,
+		routes,
 		frame: { quantumM: 10, seed: 7 },
 		view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
 		style: inkStyle,
 		content: fantasyPack,
 	});
-	return sceneToSvg(scene, inkStyle.palette.light, OPTIONS);
+	return sceneToSvg(scene, palette, OPTIONS);
 }
 
 describe('sceneToSvg', () => {
@@ -57,6 +66,178 @@ describe('sceneToSvg', () => {
 
 	it('is deterministic', () => {
 		expect(svgFor([island])).toBe(svgFor([island]));
+	});
+});
+
+describe('sceneToSvg marks', () => {
+	const town: PointFeature = {
+		id: 'e_holt',
+		kind: 'settlement',
+		classId: 'town',
+		x: 20_000,
+		y: -30_000,
+	};
+	const capital: PointFeature = {
+		id: 'e_seat',
+		kind: 'settlement',
+		classId: 'capital',
+		x: -60_000,
+		y: 40_000,
+	};
+	const landmark: PointFeature = {
+		id: 'e_oak',
+		kind: 'site',
+		classId: 'landmark',
+		x: 90_000,
+		y: 90_000,
+	};
+	const { light, dark } = inkStyle.palette;
+
+	it('draws each settlement and site as vector shapes over the surface, where it stands', () => {
+		const svg = svgFor([island], [town, capital, landmark]);
+		expect(svg.indexOf('<g data-id="marks">')).toBeGreaterThan(svg.lastIndexOf('<image'));
+		for (const { id } of [town, capital, landmark]) expect(svg).toContain(`data-id="point/${id}"`);
+		// A town is a ring on its plate; a capital a ring round a star; a landmark a triangle.
+		const group = (id: string) =>
+			svg.slice(svg.indexOf(`<g data-id="point/${id}"`)).split('</g>')[0] ?? '';
+		expect(group(town.id).match(/<circle/g)).toHaveLength(2);
+		expect(group(town.id)).toContain(`stroke="${light.symbol}"`);
+		expect(group(town.id)).toContain(`fill="${light['symbol-halo']}"`);
+		expect(group(capital.id).match(/stroke-width/g)).toHaveLength(1);
+		const [star, ...others] =
+			group(capital.id).match(/<polygon points="[^"]*" fill="[^"]*"/g) ?? [];
+		expect(others).toHaveLength(0);
+		expect(star).toContain(`fill="${light.symbol}"`);
+		expect(star?.match(/points="([^"]*)"/)?.[1]?.split(' ')).toHaveLength(STAR_CORNERS * 2);
+		expect(group(landmark.id).match(/<polygon/g)).toHaveLength(2);
+		// Level ground by the sea is drawn where it lies.
+		expect(group(town.id)).toMatch(/translate\(20000 -3\d{4}(\.\d+)?\)/);
+	});
+
+	it('draws nothing of marks where nothing was put, and follows the palette where something was', () => {
+		expect(svgFor([island])).not.toContain('data-id="marks"');
+		expect(svgFor([island], [town], dark)).toContain(`stroke="${dark.symbol}"`);
+	});
+
+	it('is deterministic', () => {
+		expect(svgFor([island], [town, landmark])).toBe(svgFor([island], [town, landmark]));
+	});
+});
+
+describe('sceneToSvg lines', () => {
+	const WEST = { x: -120_000, y: 20_000 };
+	const EAST = { x: 130_000, y: -40_000 };
+	const town = (id: string, at: { x: number; y: number }): PointFeature => ({
+		id,
+		kind: 'settlement',
+		classId: 'town',
+		...at,
+	});
+	const road: RouteFeature = {
+		id: 'f_road',
+		classId: 'road',
+		path: Float64Array.from([WEST.x, WEST.y, EAST.x, EAST.y]),
+		corridorM: 40_000,
+		from: { point: 'e_west' },
+		to: { point: 'e_east' },
+	};
+	const towns = [town('e_west', WEST), town('e_east', EAST)];
+	const { light, dark } = inkStyle.palette;
+	const style = inkStyle.routes.road;
+	if (!style) throw new Error('the style draws roads');
+	const widthM = style.widthMm * METERS_PER_MM;
+	const rimmedM = widthM + (style.rim?.widthMm ?? 0) * METERS_PER_MM * 2;
+	const part = (svg: string, id: string) =>
+		svg.slice(svg.indexOf(`<g data-id="${id}">`)).split('</g>')[0] ?? '';
+
+	it('draws a road as vector strokes over the surface and under the marks', () => {
+		const svg = svgFor([island], towns, light, [road]);
+		const lines = svg.indexOf('<g data-id="lines">');
+		expect(lines).toBeGreaterThan(svg.lastIndexOf('<image'));
+		expect(lines).toBeLessThan(svg.indexOf('<g data-id="marks">'));
+		const strokes = part(svg, `route/${road.id}`).match(/<polyline [^>]*>/g) ?? [];
+		// A road is a solid line: one stroke for the stretch of it in sight, in the marks' ink,
+		// round at its ends.
+		expect(strokes).toHaveLength(1);
+		for (const stroke of strokes) {
+			expect(stroke).toContain(`stroke="${light.symbol}"`);
+			expect(stroke).toContain(`stroke-width="${widthM}"`);
+			expect(stroke).toContain('stroke-linecap="round"');
+			expect(stroke).toContain('fill="none"');
+		}
+	});
+
+	it('draws a trail in the dashes the scene cuts, each its own stroke, on a rim that runs unbroken', () => {
+		const trail = { ...road, id: 'f_trail', classId: 'trail' };
+		const svg = svgFor([island], towns, light, [trail]);
+		const strokes = part(svg, `route/${trail.id}`).match(/<polyline [^>]*>/g) ?? [];
+		expect(strokes.length).toBeGreaterThan(1);
+		const trailWidthM = (inkStyle.routes.trail?.widthMm ?? 0) * METERS_PER_MM;
+		for (const stroke of strokes) expect(stroke).toContain(`stroke-width="${trailWidthM}"`);
+		expect(part(svg, 'rims').match(/<polyline [^>]*>/g)).toHaveLength(1);
+	});
+
+	it('draws a trail over open water in dots: strokes too short to see, each round at its ends', () => {
+		// From the western town out past the island's shore, far over the sea.
+		const OUT_AT_SEA_M = ISLAND_HALF_M * 3;
+		const trail: RouteFeature = {
+			id: 'f_ferry',
+			classId: 'trail',
+			path: Float64Array.from([WEST.x, WEST.y, OUT_AT_SEA_M, WEST.y]),
+			corridorM: 40_000,
+		};
+		const svg = svgFor([island], towns, light, [trail]);
+		const dots = part(svg, `route/${trail.id}/afloat`).match(/points="[^"]*"/g) ?? [];
+		expect(dots.length).toBeGreaterThan(1);
+		const trailWidthM = (inkStyle.routes.trail?.widthMm ?? 0) * METERS_PER_MM;
+		for (const dot of dots) {
+			const [from = '', to = ''] = dot.slice('points="'.length, -1).split(' ');
+			const [ax = 0, ay = 0] = from.split(',').map(Number);
+			const [bx = 0, by = 0] = to.split(',').map(Number);
+			// Far shorter than the line is wide: what shows is the round of its two ends.
+			expect(Math.hypot(bx - ax, by - ay)).toBeLessThan(trailWidthM / 10);
+		}
+		// The road's stretch over water is dashed where its stretch over land is solid.
+		const ferry = { ...trail, id: 'f_sea_road', classId: 'road' };
+		const overSea = svgFor([island], towns, light, [ferry]);
+		expect(part(overSea, `route/${ferry.id}`).match(/<polyline [^>]*>/g)).toHaveLength(1);
+		expect(
+			(part(overSea, `route/${ferry.id}/afloat`).match(/<polyline [^>]*>/g) ?? []).length,
+		).toBeGreaterThan(1);
+	});
+
+	it('lays the paper under every line before any line is inked, unbroken and wider than the line', () => {
+		const svg = svgFor([island], towns, light, [road]);
+		const rims = part(svg, 'rims').match(/<polyline [^>]*>/g) ?? [];
+		expect(rims).toHaveLength(1);
+		expect(rims[0]).toContain(`stroke="${light['symbol-halo']}"`);
+		expect(rims[0]).toContain(`stroke-width="${rimmedM}"`);
+		expect(svg.indexOf('<g data-id="rims">')).toBeLessThan(
+			svg.indexOf(`<g data-id="route/${road.id}">`),
+		);
+	});
+
+	it('begins and ends the road at the towns it was drawn between', () => {
+		const svg = svgFor([island], towns, light, [road]);
+		const [rim = ''] = part(svg, 'rims').match(/points="[^"]*"/g) ?? [];
+		const points = rim.slice('points="'.length, -1).split(' ');
+		const [firstX, firstY] = (points[0] ?? '').split(',').map(Number);
+		const [lastX] = (points.at(-1) ?? '').split(',').map(Number);
+		expect(firstX).toBe(WEST.x);
+		// Drawn where its ground is drawn: at the town's place, or up the page from it.
+		expect(firstY).toBeLessThanOrEqual(WEST.y);
+		expect(lastX).toBe(EAST.x);
+	});
+
+	it('draws nothing of lines where no road was drawn, and follows the palette where one was', () => {
+		expect(svgFor([island], towns)).not.toContain('data-id="lines"');
+		const svg = svgFor([island], towns, dark, [road]);
+		expect(part(svg, `route/${road.id}`)).toContain(`stroke="${dark.symbol}"`);
+		expect(part(svg, 'rims')).toContain(`stroke="${dark['symbol-halo']}"`);
+	});
+
+	it('is deterministic', () => {
+		expect(svgFor([island], towns, light, [road])).toBe(svgFor([island], towns, light, [road]));
 	});
 });
 

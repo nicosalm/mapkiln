@@ -11,6 +11,7 @@ function emptyDelta(): DerivedDelta {
 	return {
 		scene: { items: [] } as unknown as DerivedDelta['scene'],
 		places: [],
+		routes: [],
 		stats: { opsReplayed: 0 },
 	};
 }
@@ -55,6 +56,7 @@ function workers() {
 				pick: async () => [],
 				zones: async () => [],
 				standing: async () => undefined,
+				stand: async (_id, at) => at,
 				close: async (worldId) => {
 					made.closed.push(worldId);
 				},

@@ -1,5 +1,7 @@
 import { deriveMap } from '@map/engine';
 import {
+	archipelagoRoutes,
+	archipelagoSettlements,
 	archipelagoWorld,
 	FIXTURE_EXTENT,
 	FIXTURE_FRAME,
@@ -74,5 +76,71 @@ describe('scene delta', { timeout: 30_000 }, () => {
 		const sender = new SceneSender();
 		sender.shrink(whole);
 		expect(() => new SceneReceiver().restore(sender.shrink(whole))).toThrow();
+	});
+});
+
+describe('scene delta, of what is drawn over the surface', { timeout: 60_000 }, () => {
+	const settled = archipelagoSettlements();
+	const routes = archipelagoRoutes();
+	const input = {
+		layers: world,
+		frame: FIXTURE_FRAME,
+		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
+		style: inkStyle,
+		content: fantasyPack,
+	};
+	const roaded = deriveMap({ ...input, points: settled, routes });
+	/** One road fewer: its line and its bridges are gone, and nothing else is another. */
+	const [gone, ...kept] = routes;
+	const fewer = deriveMap({ ...input, points: settled, routes: kept });
+	const named = (items: readonly object[] | undefined) =>
+		(items ?? []).filter((item) => 'held' in item).length;
+
+	it('restores exactly the lines and the marks that were derived, whole and then from what changed', () => {
+		const sender = new SceneSender();
+		const receiver = new SceneReceiver();
+		expect(roaded.scene.lines?.length).toBeGreaterThan(0);
+		expect(receiver.restore(sent(sender.shrink(roaded)))).toEqual(roaded);
+		expect(receiver.restore(sent(sender.shrink(fewer)))).toEqual(fewer);
+		expect(receiver.restore(sent(sender.shrink(roaded)))).toEqual(roaded);
+		// A scene with none of either lists none: nothing is left of what the page held.
+		const bare = deriveMap(input);
+		expect(bare.scene.lines).toBeUndefined();
+		expect(receiver.restore(sent(sender.shrink(bare)))).toEqual(bare);
+	});
+
+	it('sends every line and mark the first time, and after that only those that are another', () => {
+		const sender = new SceneSender();
+		const first = sender.shrink(roaded);
+		expect([named(first.scene.lines), named(first.scene.marks)]).toEqual([0, 0]);
+		// The very same scene again: every one of them crosses by its name.
+		const again = sender.shrink(roaded);
+		expect(named(again.scene.lines)).toBe(roaded.scene.lines?.length);
+		expect(named(again.scene.marks)).toBe(roaded.scene.marks?.length);
+		// With a road gone, what is left crosses by name; put back, that road alone is sent.
+		const less = sender.shrink(fewer);
+		expect(named(less.scene.lines)).toBe(fewer.scene.lines?.length);
+		expect(named(less.scene.marks)).toBe(fewer.scene.marks?.length);
+		const back = sender.shrink(roaded);
+		const resent = (back.scene.lines ?? []).filter((line) => !('held' in line));
+		expect(resent.length).toBeGreaterThan(0);
+		expect(resent.every((line) => 'provenance' in line && line.provenance[0] === gone?.id)).toBe(
+			true,
+		);
+	});
+
+	it('keeps the very same line and mark on the page when it did not change', () => {
+		const sender = new SceneSender();
+		const receiver = new SceneReceiver();
+		const before = receiver.restore(sent(sender.shrink(roaded))).scene;
+		const after = receiver.restore(sent(sender.shrink(roaded))).scene;
+		expect(after.lines?.every((line, k) => line === before.lines?.[k])).toBe(true);
+		expect(after.marks?.every((mark, k) => mark === before.marks?.[k])).toBe(true);
+	});
+
+	it('refuses a line it was never sent', () => {
+		const sender = new SceneSender();
+		sender.shrink(roaded);
+		expect(() => new SceneReceiver().restore(sender.shrink(roaded))).toThrow();
 	});
 });

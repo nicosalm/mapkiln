@@ -1,4 +1,12 @@
-import type { AreaOp, Derived, DeriveInput, Found, GroundPoint, Pointing } from '@map/engine';
+import type {
+	AreaOp,
+	Derived,
+	DeriveInput,
+	Found,
+	GroundPoint,
+	Pointing,
+	Standing,
+} from '@map/engine';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
 import { type DerivedDelta, SceneReceiver } from './scene-delta';
@@ -15,6 +23,11 @@ export interface Engine {
 	 * world's map as last derived; nothing where they would give it no land.
 	 */
 	standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
+	/**
+	 * Where a settlement or a site put at a point would stand on the world's map as last
+	 * derived: on the watercourse or the shore within `reachM` of it, or at the point itself.
+	 */
+	stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing>;
 	close(worldId: string): Promise<void>;
 }
 
@@ -25,6 +38,7 @@ export interface EngineWorker {
 		pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]>;
 		zones(worldId: string, stepM: number): Promise<Found[]>;
 		standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
+		stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing>;
 		close(worldId: string): Promise<void>;
 		/** Resolves once nothing a closed world left behind is still going on. */
 		idle(): Promise<void>;
@@ -72,6 +86,10 @@ export class WorldEngines implements Engine {
 
 	async standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined> {
 		return await this.#engines.get(worldId)?.worker.api.standing(worldId, strokes);
+	}
+
+	async stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing> {
+		return (await this.#engines.get(worldId)?.worker.api.stand(worldId, at, reachM)) ?? at;
 	}
 
 	async close(worldId: string): Promise<void> {

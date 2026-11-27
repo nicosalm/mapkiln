@@ -1,6 +1,26 @@
-import { describe, expect, it } from 'vitest';
-import { AREA_OPTION_KEYS, keyCue, SHORTCUTS } from './shortcuts';
-import { TOOLS } from './tools';
+import fc from 'fast-check';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+	AREA_OPTION_KEYS,
+	type KeyedPart,
+	keyCap,
+	keyCue,
+	keyedParts,
+	keyName,
+	SHORTCUTS,
+	shortcutKeys,
+} from './shortcuts';
+import { STAGES } from './stages';
+import { TOOLS, toolById, toolHint } from './tools';
+
+const APPLE = 'MacIntel';
+const OTHERS = ['Win32', 'Linux x86_64'];
+/** The keys a sentence could spell out instead of naming them as caps. */
+const SPELLED_KEY = /\b(Alt|Option|Shift|Space|Ctrl|Control|Command|Enter|Escape|Esc)\b/;
+
+function onKeyboard(platform: string): void {
+	vi.stubGlobal('navigator', { platform });
+}
 
 describe('keyCue', () => {
 	it('is the key itself where one key is the whole shortcut, letters in capitals', () => {
@@ -19,5 +39,106 @@ describe('keyCue', () => {
 		const cues = [...TOOLS.map((tool) => tool.shortcut), ...AREA_OPTION_KEYS].map(keyCue);
 		expect(cues.every((cue) => cue !== undefined)).toBe(true);
 		expect(new Set(cues).size).toBe(cues.length);
+	});
+});
+
+describe('keyName', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('calls a modifier what an Apple keyboard calls it, there', () => {
+		onKeyboard(APPLE);
+		expect(keyName('Alt')).toBe('Option');
+		expect(keyName('$mod')).toBe('Command');
+		expect(keyName('Shift')).toBe('Shift');
+	});
+
+	it.each(OTHERS)('calls a modifier what any other keyboard calls it, on %s', (platform) => {
+		onKeyboard(platform);
+		expect(keyName('Alt')).toBe('Alt');
+		expect(keyName('$mod')).toBe('Ctrl');
+		expect(keyName('Shift')).toBe('Shift');
+	});
+
+	it.each([APPLE, ...OTHERS])('calls any other key what a binding calls it, on %s', (platform) => {
+		onKeyboard(platform);
+		expect(keyName('Space')).toBe('Space');
+		expect(keyName('Enter')).toBe('Enter');
+	});
+
+	it('leaves a shortcut its signs on an Apple keyboard: a name is for a sentence', () => {
+		onKeyboard(APPLE);
+		expect(shortcutKeys('$mod+Alt+Shift+z')).toEqual(['⌘', '⌥', '⇧', 'Z']);
+		onKeyboard(OTHERS[0] ?? '');
+		expect(shortcutKeys('$mod+Alt+Shift+z')).toEqual(['Ctrl', 'Alt', 'Shift', 'Z']);
+	});
+});
+
+describe('keyedParts', () => {
+	it('parts a sentence into its words and the keys it names, in order', () => {
+		const sentence = `Hold ${keyCap('Alt')} to put it there, or ${keyCap('Shift')}.`;
+		expect(keyedParts(sentence)).toEqual([
+			{ text: 'Hold ' },
+			{ key: 'Alt' },
+			{ text: ' to put it there, or ' },
+			{ key: 'Shift' },
+			{ text: '.' },
+		]);
+	});
+
+	it('gives a sentence that names no key whole, a key alone as itself, and nothing for nothing', () => {
+		expect(keyedParts('Drag to move around.')).toEqual([{ text: 'Drag to move around.' }]);
+		expect(keyedParts(keyCap('Space'))).toEqual([{ key: 'Space' }]);
+		expect(keyedParts('')).toEqual([]);
+	});
+
+	it('leaves what a pack’s noun stands for in the words: only a key is a cap', () => {
+		expect(keyedParts(`Put a {noun}: hold ${keyCap('Alt')}`)).toEqual([
+			{ text: 'Put a {noun}: hold ' },
+			{ key: 'Alt' },
+		]);
+	});
+
+	it('gives back every word and every key of any sentence', () => {
+		const words = fc.string({ minLength: 1 }).filter((text) => !/[{}]/.test(text));
+		const key = fc.string({ minLength: 1 }).filter((name) => !name.includes('}'));
+		const part: fc.Arbitrary<KeyedPart> = fc.oneof(fc.record({ text: words }), fc.record({ key }));
+		fc.assert(
+			fc.property(fc.array(part), (parts) => {
+				const sentence = parts
+					.map((each) => ('key' in each ? keyCap(each.key) : each.text))
+					.join('');
+				// Words that follow words are one run of words.
+				const runs: KeyedPart[] = [];
+				for (const each of parts) {
+					const last = runs.at(-1);
+					if ('text' in each && last && 'text' in last) last.text += each.text;
+					else runs.push({ ...each });
+				}
+				expect(keyedParts(sentence)).toEqual(runs);
+			}),
+		);
+	});
+});
+
+describe('the keys a tool’s hint names', () => {
+	const named = (words: string) =>
+		keyedParts(words).flatMap((part) => ('key' in part ? [part.key] : []));
+
+	it('are the ones that work the tool: Alt to put a settlement exactly or leave a road’s end free, Space to move around, Shift for a straight line', () => {
+		expect(named(toolById('point').hint)).toEqual(['Alt']);
+		expect(named(toolById('route').hint)).toEqual(['Alt']);
+		expect(named(toolById('pan').hint)).toEqual(['Space']);
+		expect(named(toolById('measure').hint)).toEqual(['Shift']);
+	});
+
+	it('are all shown as caps: no hint spells a key out in its words', () => {
+		for (const tool of TOOLS) {
+			for (const { id: stage } of STAGES) {
+				for (const part of keyedParts(toolHint(tool, stage))) {
+					if ('text' in part) expect(part.text, tool.id).not.toMatch(SPELLED_KEY);
+					else expect(part.key, tool.id).toMatch(/^\S+$/);
+				}
+			}
+		}
 	});
 });

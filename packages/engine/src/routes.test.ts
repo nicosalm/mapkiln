@@ -1,0 +1,319 @@
+import { type RoutingProfile, routeGenerator } from '@map/packs';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { findWay, type Way, type WayView } from './routes';
+import type { GroundReader } from './terrain/heightfield';
+import type { Watercourse } from './terrain/watercourses';
+import { METERS_PER_MM } from './test-fixtures';
+
+const KM = 1_000;
+const HALF_WORLD_M = 2_000 * KM;
+const view: WayView = {
+	stepM: routeGenerator.stepMm * METERS_PER_MM,
+	leastCorridorM: routeGenerator.leastCorridorMm * METERS_PER_MM,
+	straightenWithin: routeGenerator.straightenWithin,
+	roundM: routeGenerator.roundMm * METERS_PER_MM,
+	roundPoints: routeGenerator.roundPoints,
+	metersPerMm: METERS_PER_MM,
+	extent: { minX: -HALF_WORLD_M, minY: -HALF_WORLD_M, maxX: HALF_WORLD_M, maxY: HALF_WORLD_M },
+};
+function profileOf(id: string): RoutingProfile {
+	const profile = routeGenerator.profiles[id];
+	if (!profile) throw new Error(`the pack has no routing profile called ${id}`);
+	return profile;
+}
+const road = profileOf('road');
+const trail = profileOf('trail');
+/** Ground this many cells inland is land, to a reader of the shore. */
+const INLAND = 10;
+const LEVEL_M = 100;
+
+/** Level land everywhere. */
+const plain: GroundReader = { heightAt: () => LEVEL_M, inlandAt: () => INLAND };
+
+const RIDGE_HALF_M = 30 * KM;
+const RIDGE_M = 3_000;
+const PASS_Y = 70 * KM;
+const PASS_HALF_M = 15 * KM;
+const PASS_DEPTH = 0.92;
+/** A ridge running north and south along x = 0, with a pass through it well south of the middle. */
+const ridge: GroundReader = {
+	heightAt: (x, y) => {
+		const across = Math.max(0, 1 - Math.abs(x) / RIDGE_HALF_M);
+		const notch = Math.max(0, 1 - Math.abs(y - PASS_Y) / PASS_HALF_M) * PASS_DEPTH;
+		return LEVEL_M + RIDGE_M * across * (1 - notch);
+	},
+	inlandAt: () => INLAND,
+};
+
+const LAKE_M = 30 * KM;
+/** Level land with a round lake at the middle. */
+const lake: GroundReader = {
+	heightAt: (x, y) => (Math.sqrt(x * x + y * y) < LAKE_M ? 0 : LEVEL_M),
+	inlandAt: (x, y) => (Math.sqrt(x * x + y * y) < LAKE_M ? -1 : INLAND),
+};
+
+const RIVER_STEP_M = 2 * KM;
+const WIDE_M = 3_000;
+const NARROW_M = 400;
+const FORD_Y = 60 * KM;
+const FORD_HALF_M = 10 * KM;
+const RIVER_FROM_Y = -400 * KM;
+const RIVER_TO_Y = 400 * KM;
+/**
+ * A river running south, wide but for a narrow stretch south of the middle. Along x = 0 it
+ * lies on the lattice a way is searched through, its every point on a line of it.
+ */
+function river(narrowAt: number | null = FORD_Y, x = 0): Watercourse {
+	const count = Math.round((RIVER_TO_Y - RIVER_FROM_Y) / RIVER_STEP_M) + 1;
+	const course = new Float64Array(count * 2);
+	const halves = new Float64Array(count);
+	for (let k = 0; k < count; k++) {
+		const y = RIVER_FROM_Y + k * RIVER_STEP_M;
+		course[k * 2] = x;
+		course[k * 2 + 1] = y;
+		const narrow = narrowAt !== null && Math.abs(y - narrowAt) <= FORD_HALF_M;
+		halves[k] = (narrow ? NARROW_M : WIDE_M) / 2;
+	}
+	const level = new Float64Array(count);
+	return { course, halves, levels: level, beds: level, drops: level };
+}
+
+function stroke(...points: [number, number][]): Float64Array {
+	return Float64Array.from(points.flat());
+}
+
+function way(
+	drawn: Float64Array,
+	corridorM: number,
+	ground: GroundReader,
+	courses: Watercourse[] = [],
+	profile = road,
+): Way {
+	const found = findWay(drawn, corridorM, ground, courses, profile, view);
+	if (!found) throw new Error('no way was found');
+	return found;
+}
+
+const pointsOf = ({ points }: Way) =>
+	Array.from({ length: points.length / 2 }, (_, k) => ({
+		x: points[k * 2] ?? 0,
+		y: points[k * 2 + 1] ?? 0,
+	}));
+const lengthOf = (found: Way) => {
+	const points = pointsOf(found);
+	return points.slice(1).reduce((sum, p, k) => {
+		const q = points[k] ?? p;
+		return sum + Math.hypot(p.x - q.x, p.y - q.y);
+	}, 0);
+};
+/** How far a point lies from a stroke. */
+function fromStroke(drawn: Float64Array, x: number, y: number): number {
+	let nearest = Number.POSITIVE_INFINITY;
+	for (let k = 0; k + 3 < drawn.length; k += 2) {
+		const ax = drawn[k] ?? 0;
+		const ay = drawn[k + 1] ?? 0;
+		const bx = drawn[k + 2] ?? 0;
+		const by = drawn[k + 3] ?? 0;
+		const lengthSquared = (bx - ax) ** 2 + (by - ay) ** 2;
+		const t =
+			lengthSquared > 0
+				? Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / lengthSquared))
+				: 0;
+		nearest = Math.min(nearest, Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t));
+	}
+	return nearest;
+}
+
+const WEST: [number, number] = [-150 * KM, 0];
+const EAST: [number, number] = [150 * KM, 0];
+const ACROSS_M = 300 * KM;
+const WIDE_CORRIDOR_M = 100 * KM;
+const TIGHT_CORRIDOR_M = 12 * KM;
+
+describe('a way over level ground', () => {
+	it('runs straight from the first point of its stroke to the last', () => {
+		const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain);
+		const points = pointsOf(found);
+		expect(points[0]).toEqual({ x: WEST[0], y: WEST[1] });
+		expect(points.at(-1)).toEqual({ x: EAST[0], y: EAST[1] });
+		for (const { y } of points) expect(Math.abs(y)).toBeLessThan(1);
+		expect(lengthOf(found)).toBeCloseTo(ACROSS_M, 0);
+		expect(found.crossings).toEqual([]);
+		expect(found.afloat.every((flag) => flag === 0)).toBe(true);
+	});
+
+	it('runs straight at any heading, not only along the lattice', () => {
+		const to: [number, number] = [137 * KM, 61 * KM];
+		const found = way(stroke(WEST, to), WIDE_CORRIDOR_M, plain);
+		const straight = Math.hypot(to[0] - WEST[0], to[1] - WEST[1]);
+		expect(lengthOf(found) / straight).toBeLessThan(1.001);
+		for (const { x, y } of pointsOf(found)) {
+			expect(fromStroke(stroke(WEST, to), x, y)).toBeLessThan(view.stepM / 10);
+		}
+	});
+
+	it('is drawn through points no farther apart than the lattice’s, so it can follow the ground it is lifted by', () => {
+		const points = pointsOf(way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain));
+		for (let k = 1; k < points.length; k++) {
+			const a = points[k - 1] ?? { x: 0, y: 0 };
+			const b = points[k] ?? { x: 0, y: 0 };
+			expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeLessThanOrEqual(view.stepM + 1e-6);
+		}
+	});
+
+	it('keeps to the bends of its stroke where they lie farther apart than its reach', () => {
+		const bend: [number, number] = [0, 120 * KM];
+		const drawn = stroke(WEST, bend, EAST);
+		const found = way(drawn, TIGHT_CORRIDOR_M, plain);
+		const farthest = Math.max(...pointsOf(found).map(({ y }) => y));
+		// It cuts the corner as far as its reach allows, and rounds what is left of it.
+		expect(farthest).toBeGreaterThan(bend[1] - TIGHT_CORRIDOR_M - view.roundM);
+		expect(farthest).toBeLessThan(bend[1]);
+		expect(lengthOf(found)).toBeLessThan(lengthOf({ points: drawn } as Way));
+	});
+
+	it('has no way for a stroke of one point, and a straight one for a stroke beyond the world', () => {
+		expect(findWay(stroke(WEST), WIDE_CORRIDOR_M, plain, [], road, view)).toBeUndefined();
+		const beyond: [number, number] = [HALF_WORLD_M + 50 * KM, 0];
+		const out = way(stroke([HALF_WORLD_M - 20 * KM, 0], beyond), WIDE_CORRIDOR_M, plain);
+		expect(pointsOf(out).at(-1)).toEqual({ x: beyond[0], y: beyond[1] });
+	});
+});
+
+describe('a way through high ground', () => {
+	const highest = (found: Way) =>
+		Math.max(...pointsOf(found).map(({ x, y }) => ridge.heightAt(x, y)));
+	const crossesAt = (found: Way) => {
+		const points = pointsOf(found);
+		const over = points.findIndex(({ x }) => x >= 0);
+		return points[over]?.y ?? Number.NaN;
+	};
+
+	it('takes the pass, though it lies well off the straight line', () => {
+		const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, ridge);
+		expect(Math.abs(crossesAt(found) - PASS_Y)).toBeLessThan(PASS_HALF_M);
+		expect(highest(found)).toBeLessThan(LEVEL_M + RIDGE_M * (1 - PASS_DEPTH) * 2);
+		expect(lengthOf(found)).toBeGreaterThan(ACROSS_M);
+	});
+
+	it('climbs straight over where the pass lies out of its reach, and is still found', () => {
+		const found = way(stroke(WEST, EAST), TIGHT_CORRIDOR_M, ridge);
+		expect(Math.abs(crossesAt(found))).toBeLessThanOrEqual(TIGHT_CORRIDOR_M + view.stepM);
+		expect(highest(found)).toBeGreaterThan(LEVEL_M + RIDGE_M / 2);
+	});
+
+	it('goes farther round for a road than for a trail, which minds a climb less', () => {
+		const NEAR_PASS_M = 45 * KM;
+		const byRoad = way(stroke(WEST, EAST), NEAR_PASS_M, ridge, [], road);
+		const byTrail = way(stroke(WEST, EAST), NEAR_PASS_M, ridge, [], trail);
+		expect(highest(byTrail)).toBeGreaterThanOrEqual(highest(byRoad));
+		expect(lengthOf(byTrail)).toBeLessThanOrEqual(lengthOf(byRoad));
+	});
+});
+
+describe('a way and the water', () => {
+	// Off the lattice's lines, as a river lies; and on them, where a crossing touches its points.
+	it.each([700, 0])(
+		'crosses a river %d m east of the lattice’s line once, where the river is narrow',
+		(x) => {
+			const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain, [river(FORD_Y, x)]);
+			expect(found.crossings).toHaveLength(1);
+			const [crossing] = found.crossings;
+			expect(crossing?.x).toBeCloseTo(x, 6);
+			expect(Math.abs((crossing?.y ?? 0) - FORD_Y)).toBeLessThanOrEqual(FORD_HALF_M + RIVER_STEP_M);
+			expect(crossing?.widthM).toBe(NARROW_M);
+			// It heads east across it: the heading is a unit vector.
+			expect(crossing?.alongX).toBeGreaterThan(0);
+			expect(Math.hypot(crossing?.alongX ?? 0, crossing?.alongY ?? 0)).toBeCloseTo(1, 9);
+		},
+	);
+
+	it('crosses straight where the river is as wide everywhere', () => {
+		const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain, [river(null)]);
+		expect(found.crossings).toHaveLength(1);
+		expect(Math.abs(found.crossings[0]?.y ?? Number.NaN)).toBeLessThan(view.stepM);
+		expect(found.crossings[0]?.widthM).toBe(WIDE_M);
+	});
+
+	it('does not cross a river it has no need to cross', () => {
+		const alongside = stroke([-40 * KM, -150 * KM], [-40 * KM, 150 * KM]);
+		const found = way(alongside, WIDE_CORRIDOR_M, plain, [river()]);
+		expect(found.crossings).toEqual([]);
+	});
+
+	it('crosses no dry valley: a course is crossed only where it carries water', () => {
+		const dry = river();
+		dry.halves.fill(0);
+		expect(way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain, [dry]).crossings).toEqual([]);
+	});
+
+	it('goes round a lake while there is land within reach to go round on', () => {
+		const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, lake);
+		expect(found.afloat.every((flag) => flag === 0)).toBe(true);
+		for (const { x, y } of pointsOf(found)) {
+			expect(Math.hypot(x, y)).toBeGreaterThan(LAKE_M - view.stepM);
+		}
+		expect(lengthOf(found)).toBeGreaterThan(ACROSS_M);
+	});
+
+	it('runs over the water where there is no land within reach, and says where', () => {
+		const found = way(stroke(WEST, EAST), TIGHT_CORRIDOR_M, lake);
+		const points = pointsOf(found);
+		const afloat = points.filter((_, k) => found.afloat[k] === 1);
+		expect(afloat.length).toBeGreaterThan(0);
+		for (const { x, y } of afloat) expect(Math.hypot(x, y)).toBeLessThan(LAKE_M + view.stepM);
+		// Over water it runs straight: nothing there makes one way dearer than another.
+		for (const { y } of afloat) expect(Math.abs(y)).toBeLessThan(view.stepM);
+	});
+});
+
+describe('any way', () => {
+	const coordinate = fc.integer({ min: -300, max: 300 }).map((km) => km * KM);
+	const point = fc.tuple(coordinate, coordinate);
+	const drawnStroke = fc.array(point, { minLength: 2, maxLength: 5 }).filter((points) => {
+		const [first] = points;
+		const last = points.at(-1);
+		return (
+			first !== undefined &&
+			last !== undefined &&
+			Math.hypot(first[0] - last[0], first[1] - last[1]) > 20 * KM
+		);
+	});
+	const corridor = fc.integer({ min: 5, max: 80 }).map((km) => km * KM);
+	const grounds = [plain, ridge, lake];
+	const ground = fc.integer({ min: 0, max: grounds.length - 1 });
+	const RUNS = 40;
+
+	it('begins and ends where its stroke does, keeps within reach of it, and comes out the same every time', () => {
+		fc.assert(
+			fc.property(drawnStroke, corridor, ground, fc.boolean(), (points, corridorM, which, wet) => {
+				const drawn = stroke(...points);
+				const on = grounds[which] ?? plain;
+				const courses = wet ? [river()] : [];
+				const found = way(drawn, corridorM, on, courses);
+				const along = pointsOf(found);
+				expect(along[0]).toEqual({ x: points[0]?.[0], y: points[0]?.[1] });
+				expect(along.at(-1)).toEqual({ x: points.at(-1)?.[0], y: points.at(-1)?.[1] });
+				const reach = Math.max(corridorM, view.leastCorridorM) + view.stepM;
+				for (const { x, y } of along) expect(fromStroke(drawn, x, y)).toBeLessThanOrEqual(reach);
+				expect(way(drawn, corridorM, on, courses)).toEqual(found);
+			}),
+			{ numRuns: RUNS },
+		);
+	});
+
+	it('crosses a river between its ends an odd number of times, and one beside them an even number', () => {
+		fc.assert(
+			fc.property(drawnStroke, corridor, (points, corridorM) => {
+				const [first] = points;
+				const last = points.at(-1);
+				fc.pre(first !== undefined && last !== undefined && first[0] !== 0 && last[0] !== 0);
+				const found = way(stroke(...points), corridorM, plain, [river()]);
+				const opposite = (first?.[0] ?? 0) < 0 !== (last?.[0] ?? 0) < 0;
+				expect(found.crossings.length % 2).toBe(opposite ? 1 : 0);
+			}),
+			{ numRuns: RUNS },
+		);
+	});
+});

@@ -4,14 +4,18 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
 	createSession,
+	drawRoute,
 	InvalidCommandError,
+	movePoint,
 	moveSeed,
 	nameThing,
 	paintPolity,
 	paintStroke,
 	paintTerritory,
 	paintZone,
+	placePoint,
 	removeEntity,
+	removeRoute,
 	renameEntity,
 	reshapeZone,
 	type Session,
@@ -21,7 +25,7 @@ import {
 } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
-import { MAX_NAME_LENGTH, SCHEMA_VERSION } from './schema';
+import { MAX_NAME_LENGTH, MAX_PATH_POINTS, SCHEMA_VERSION } from './schema';
 import { QUANTUM_M, STYLE, square, WORLD_INIT } from './test-world';
 import {
 	createWorldDoc,
@@ -63,6 +67,8 @@ describe('world document', () => {
 			layers: { surface: [], relief: [], cover: [], political: [] },
 			zones: [],
 			polities: [],
+			points: [],
+			routes: [],
 			entities: [],
 			style: STYLE,
 			settings: {},
@@ -872,7 +878,7 @@ describe('zones', () => {
 		features.set('f_empty', record({ kind: 'zone', class: 'area', entityId: FIELD.entityId }));
 		features.set('f_plain', 'not a record');
 		// A kind from a newer app is kept and passed by.
-		features.set('f_road', record({ kind: 'route', class: 'highway', entityId: 'e_road' }));
+		features.set('f_wall', record({ kind: 'barrier', class: 'wall', entityId: 'e_wall' }));
 		entities.set(
 			'e_lonely',
 			record({ type: 'zone', name: 'Nowhere', locator: { kind: 'features' } }),
@@ -1420,6 +1426,695 @@ describe('polities', () => {
 					);
 					for (const { value } of read.layers.political) {
 						expect(value === null || typeof value === 'string').toBe(true);
+					}
+				}
+			}),
+		);
+	});
+});
+
+describe('point features', () => {
+	const HOLT = {
+		entityId: 'e_holt',
+		featureId: 'f_holt',
+		kind: 'settlement' as const,
+		classId: 'town',
+		name: 'Holt',
+	};
+	const AT = { x: 120_000, y: -40_000 };
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		return { doc, session: createSession(doc, 'user_a') };
+	};
+	const record = (fields: Record<string, unknown>) => new Y.Map(Object.entries(fields));
+	const pos = (doc: Y.Doc, id = HOLT.featureId) =>
+		(featuresMap(doc).get(id) as Y.Map<unknown>).get(FEATURE_KEYS.pos) as Uint8Array;
+
+	it('puts a settlement on the map and names it as one undo step, read back where it was put', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, name: '  Holt ', at: AT, anchor: 'course' });
+		const { points, entities, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(points).toEqual([
+			{ id: HOLT.entityId, kind: 'settlement', classId: 'town', ...AT, anchor: 'course' },
+		]);
+		expect(entities).toEqual([{ id: HOLT.entityId, type: 'settlement', name: 'Holt', ...AT }]);
+		expect(session.undo.undoStack).toHaveLength(1);
+		session.undo.undo();
+		expect(readWorld(doc)).toMatchObject({ points: [], entities: [], quarantined: [] });
+		expect(featuresMap(doc).size).toBe(0);
+		expect(entitiesMap(doc).size).toBe(0);
+		session.undo.redo();
+		expect(readWorld(doc).points).toEqual(points);
+	});
+
+	it('keeps it as its name, and a feature of its kind with its class, its point and what it holds on to', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT, anchor: 'coast' });
+		const entity = (entitiesMap(doc).get(HOLT.entityId) as Y.Map<unknown>).toJSON();
+		expect(entity).toEqual({ type: 'settlement', name: 'Holt', locator: { kind: 'features' } });
+		const feature = featuresMap(doc).get(HOLT.featureId) as Y.Map<unknown>;
+		expect(feature.get(FEATURE_KEYS.kind)).toBe('settlement');
+		expect(feature.get(FEATURE_KEYS.class)).toBe('town');
+		expect(feature.get(FEATURE_KEYS.entityId)).toBe(HOLT.entityId);
+		expect(feature.get(FEATURE_KEYS.anchor)).toEqual({ to: 'coast' });
+		expect(feature.get(FEATURE_KEYS.pos)).toBeInstanceOf(Uint8Array);
+		// One that holds on to nothing keeps no anchor at all.
+		placePoint(session, {
+			entityId: 'e_oak',
+			featureId: 'f_oak',
+			kind: 'site',
+			classId: 'landmark',
+			name: 'The Old Oak',
+			at: { x: 0, y: 0 },
+		});
+		expect((featuresMap(doc).get('f_oak') as Y.Map<unknown>).has(FEATURE_KEYS.anchor)).toBe(false);
+		expect(readWorld(doc).entities.map(({ type, name }) => [type, name])).toEqual([
+			['settlement', 'Holt'],
+			['site', 'The Old Oak'],
+		]);
+	});
+
+	it('moves it, on to something else or on to nothing, each move one undo step', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT, anchor: 'course' });
+		const there = { x: -30_000, y: 70_000 };
+		movePoint(session, { entityId: HOLT.entityId, at: there, anchor: 'coast' });
+		expect(readWorld(doc).points[0]).toMatchObject({ ...there, anchor: 'coast' });
+		movePoint(session, { entityId: HOLT.entityId, at: AT });
+		expect(readWorld(doc).points[0]).toEqual({
+			id: HOLT.entityId,
+			kind: 'settlement',
+			classId: 'town',
+			...AT,
+		});
+		expect(session.undo.undoStack).toHaveLength(3);
+		session.undo.undo();
+		expect(readWorld(doc).points[0]).toMatchObject({ ...there, anchor: 'coast' });
+		session.undo.undo();
+		expect(readWorld(doc).points[0]).toMatchObject({ ...AT, anchor: 'course' });
+	});
+
+	it('renames it as any name, and takes it off the map with its name', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT });
+		renameEntity(session, { id: HOLT.entityId, name: 'Holt-on-Wye' });
+		expect(readWorld(doc).entities[0]?.name).toBe('Holt-on-Wye');
+		removeEntity(session, HOLT.entityId);
+		expect(readWorld(doc)).toMatchObject({ points: [], entities: [], quarantined: [] });
+		expect(featuresMap(doc).size).toBe(0);
+		// One undo brings back the name and the place together.
+		session.undo.undo();
+		const { points, entities, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(points.map(({ id }) => id)).toEqual([HOLT.entityId]);
+		expect(entities.map(({ name }) => name)).toEqual(['Holt-on-Wye']);
+	});
+
+	it('is no name to point elsewhere by a seed, and none to put a label for', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT });
+		expect(() => moveSeed(session, { id: HOLT.entityId, seed: AT })).toThrow(InvalidCommandError);
+		expect(() => setLabelPlacement(session, { id: HOLT.entityId, at: AT })).toThrow(
+			InvalidCommandError,
+		);
+		expect(readWorld(doc).points[0]).toMatchObject(AT);
+	});
+
+	it('rejects what is no point feature to put or to move, and leaves the document alone', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT });
+		const before = Y.encodeStateAsUpdate(doc);
+		const { width, quantum } = readMeta(doc).surface;
+		const beyond = { x: (width / 2) * quantum + quantum, y: 0 };
+		const bad: (() => void)[] = [
+			() => placePoint(session, { ...HOLT, featureId: 'f_other', at: AT }),
+			() => placePoint(session, { ...HOLT, entityId: 'e_other', at: AT }),
+			() => placePoint(session, { ...HOLT, entityId: '', featureId: 'f_x', at: AT }),
+			() => placePoint(session, { ...HOLT, entityId: 'e_x', featureId: 'f_x', name: '  ', at: AT }),
+			() =>
+				placePoint(session, { ...HOLT, entityId: 'e_x', featureId: 'f_x', classId: '', at: AT }),
+			() => placePoint(session, { ...HOLT, entityId: 'e_x', featureId: 'f_x', at: beyond }),
+			() =>
+				placePoint(session, {
+					...HOLT,
+					entityId: 'e_x',
+					featureId: 'f_x',
+					at: AT,
+					kind: 'zone' as never,
+				}),
+			() =>
+				placePoint(session, {
+					...HOLT,
+					entityId: 'e_x',
+					featureId: 'f_x',
+					at: AT,
+					anchor: 'road' as never,
+				}),
+			() => movePoint(session, { entityId: 'e_nowhere', at: AT }),
+			() => movePoint(session, { entityId: HOLT.entityId, at: beyond }),
+			() => movePoint(session, { entityId: HOLT.entityId, at: AT, anchor: 'road' as never }),
+		];
+		for (const run of bad) expect(run).toThrow(InvalidCommandError);
+		expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+	});
+
+	it('quarantines one with no name, a name with no feature, a second for one name and a broken point, and reads the rest', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT });
+		const point = pos(doc);
+		doc.transact(() => {
+			// A feature whose name is gone, and one whose name is another kind's.
+			featuresMap(doc).set(
+				'f_orphan',
+				record({ kind: 'settlement', class: 'town', entityId: 'e_gone', pos: point }),
+			);
+			entitiesMap(doc).set(
+				'e_site',
+				record({ type: 'site', name: 'The Stones', locator: { kind: 'features' } }),
+			);
+			featuresMap(doc).set(
+				'f_wrong_kind',
+				record({ kind: 'settlement', class: 'town', entityId: 'e_site', pos: point }),
+			);
+			// A second feature for a name that has one.
+			featuresMap(doc).set(
+				'f_twin',
+				record({ kind: 'settlement', class: 'city', entityId: HOLT.entityId, pos: point }),
+			);
+			// A name with a feature whose point cannot be read.
+			entitiesMap(doc).set(
+				'e_lost',
+				record({ type: 'settlement', name: 'Lost', locator: { kind: 'features' } }),
+			);
+			featuresMap(doc).set(
+				'f_lost',
+				record({ kind: 'settlement', class: 'town', entityId: 'e_lost', pos: new Uint8Array([9]) }),
+			);
+			// A name found another way than by its feature.
+			entitiesMap(doc).set(
+				'e_seeded',
+				record({ type: 'settlement', name: 'Astray', locator: { kind: 'territory' } }),
+			);
+		});
+		const { points, entities, quarantined } = readWorld(doc);
+		expect(points.map(({ id }) => id)).toEqual([HOLT.entityId]);
+		expect(entities.map(({ name }) => name)).toEqual(['Holt']);
+		expect(quarantined.map(({ where }) => where).sort()).toEqual([
+			'entities/e_lost',
+			'entities/e_seeded',
+			'entities/e_site',
+			'features/f_lost',
+			'features/f_orphan',
+			'features/f_twin',
+			'features/f_wrong_kind',
+		]);
+	});
+
+	it('reads an anchor gone wrong, or to something a newer app knows, as holding on to nothing', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT, anchor: 'course' });
+		const feature = featuresMap(doc).get(HOLT.featureId) as Y.Map<unknown>;
+		feature.set(FEATURE_KEYS.anchor, 'the river');
+		expect(readWorld(doc)).toMatchObject({
+			points: [{ id: HOLT.entityId, ...AT }],
+			quarantined: [{ where: `features/${HOLT.featureId}/anchor` }],
+		});
+		expect(readWorld(doc).points[0]).not.toHaveProperty('anchor');
+		feature.set(FEATURE_KEYS.anchor, { to: 'feature', featureId: 'f_road' });
+		expect(readWorld(doc).quarantined).toEqual([]);
+		expect(readWorld(doc).points[0]).not.toHaveProperty('anchor');
+		// What it holds on to is kept for the app that knows it.
+		expect(feature.get(FEATURE_KEYS.anchor)).toEqual({ to: 'feature', featureId: 'f_road' });
+	});
+
+	it('keeps a move one client makes and a name another gives at once', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT });
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		renameEntity(session, { id: HOLT.entityId, name: 'Holt-on-Wye' });
+		const there = { x: 10_000, y: 20_000 };
+		movePoint(createSession(other, 'user_b'), {
+			entityId: HOLT.entityId,
+			at: there,
+			anchor: 'coast',
+		});
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		for (const replica of [doc, other]) {
+			const { points, entities, quarantined } = readWorld(replica);
+			expect(quarantined).toEqual([]);
+			expect(entities.map(({ name }) => name)).toEqual(['Holt-on-Wye']);
+			expect(points[0]).toMatchObject({ ...there, anchor: 'coast' });
+		}
+	});
+
+	it('is gone for both when one client removes it while another moves it', () => {
+		const { doc, session } = world();
+		placePoint(session, { ...HOLT, at: AT });
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		removeEntity(session, HOLT.entityId);
+		movePoint(createSession(other, 'user_b'), { entityId: HOLT.entityId, at: { x: 0, y: 0 } });
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		for (const replica of [doc, other]) {
+			expect(readWorld(replica)).toMatchObject({ points: [], entities: [], quarantined: [] });
+		}
+	});
+
+	it('undoes only its own author’s places and moves', () => {
+		const { doc, session } = world();
+		const other = createSession(doc, 'user_b');
+		placePoint(session, { ...HOLT, at: AT });
+		movePoint(other, { entityId: HOLT.entityId, at: { x: 0, y: 0 } });
+		placePoint(other, {
+			entityId: 'e_other',
+			featureId: 'f_other',
+			kind: 'settlement',
+			classId: 'village',
+			name: 'Elsewhere',
+			at: { x: 5_000, y: 5_000 },
+		});
+		other.undo.undo();
+		expect(readWorld(doc).entities.map(({ name }) => name)).toEqual(['Holt']);
+		other.undo.undo();
+		expect(readWorld(doc).points[0]).toMatchObject(AT);
+		expect(other.undo.canUndo()).toBe(false);
+	});
+
+	it('stays readable through any run of putting, moving, renaming, removing and undoing', () => {
+		const IDS = ['a', 'b', 'c'] as const;
+		const id = fc.constantFrom(...IDS);
+		const coordinate = fc.integer({ min: -1_000, max: 1_000 }).map((units) => units * QUANTUM_M);
+		const anchor = fc.constantFrom(undefined, 'course' as const, 'coast' as const);
+		const command = fc.oneof(
+			fc.record({
+				run: fc.constant('put' as const),
+				id,
+				x: coordinate,
+				y: coordinate,
+				anchor,
+				kind: fc.constantFrom('settlement' as const, 'site' as const),
+			}),
+			fc.record({ run: fc.constant('move' as const), id, x: coordinate, y: coordinate, anchor }),
+			fc.record({
+				run: fc.constant('rename' as const),
+				id,
+				name: fc.string({ minLength: 1, maxLength: 12 }),
+			}),
+			fc.record({ run: fc.constant('remove' as const), id }),
+			fc.record({ run: fc.constant('undo' as const) }),
+			fc.record({ run: fc.constant('redo' as const) }),
+		);
+		type Step = typeof command extends fc.Arbitrary<infer Run> ? Run : never;
+		const apply = (session: Session, step: Step) => {
+			try {
+				if (step.run === 'put') {
+					placePoint(session, {
+						entityId: `e_${step.id}`,
+						featureId: `f_${step.id}`,
+						kind: step.kind,
+						classId: 'town',
+						name: step.id,
+						at: step,
+						...(step.anchor ? { anchor: step.anchor } : {}),
+					});
+				} else if (step.run === 'move') {
+					movePoint(session, {
+						entityId: `e_${step.id}`,
+						at: step,
+						...(step.anchor ? { anchor: step.anchor } : {}),
+					});
+				} else if (step.run === 'rename') {
+					renameEntity(session, { id: `e_${step.id}`, name: step.name });
+				} else if (step.run === 'remove') removeEntity(session, `e_${step.id}`);
+				else if (step.run === 'undo') session.undo.undo();
+				else session.undo.redo();
+			} catch (error) {
+				// A command the document's state rules out is refused, and changes nothing.
+				if (!(error instanceof InvalidCommandError)) throw error;
+			}
+		};
+		fc.assert(
+			fc.property(fc.array(command, { maxLength: 30 }), (steps) => {
+				const { doc, session } = world();
+				for (const step of steps) apply(session, step);
+				const { points, entities, quarantined } = readWorld(doc);
+				expect(quarantined).toEqual([]);
+				// A name and its place come and go together.
+				const named = IDS.filter((candidate) => entitiesMap(doc).has(`e_${candidate}`));
+				expect(IDS.filter((candidate) => featuresMap(doc).has(`f_${candidate}`))).toEqual(named);
+				expect(entities.map((entity) => entity.id)).toEqual(named.map((name) => `e_${name}`));
+				expect(points.map((point) => point.id)).toEqual(named.map((name) => `e_${name}`));
+				for (const point of points) {
+					expect(entities.find((entity) => entity.id === point.id)).toMatchObject({
+						type: point.kind,
+						x: point.x,
+						y: point.y,
+					});
+				}
+				while (session.undo.canUndo()) session.undo.undo();
+				expect(readWorld(doc)).toMatchObject({ points: [], entities: [], quarantined: [] });
+			}),
+		);
+	});
+});
+
+describe('routes', () => {
+	const HOLT = {
+		entityId: 'e_holt',
+		featureId: 'f_holt',
+		kind: 'settlement' as const,
+		classId: 'town',
+		name: 'Holt',
+		at: { x: -100_000, y: 20_000 },
+	};
+	const SEAT = {
+		entityId: 'e_seat',
+		featureId: 'f_seat',
+		kind: 'settlement' as const,
+		classId: 'capital',
+		name: 'Seat',
+		at: { x: 150_000, y: -30_000 },
+	};
+	/** A stroke from one town to the other by way of a bend, its points on whole coordinate units. */
+	const PATH = Float64Array.from([HOLT.at.x, HOLT.at.y, 20_000, 60_000, SEAT.at.x, SEAT.at.y]);
+	const ROAD = { featureId: 'f_road', classId: 'road', path: PATH, corridorM: 40_000 };
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		placePoint(session, HOLT);
+		placePoint(session, SEAT);
+		return { doc, session };
+	};
+	const FROM_HOLT = { point: HOLT.entityId };
+	const TO_SEAT = { point: SEAT.entityId };
+	/** A stroke from open country to the middle of the road: a branch drawn to it. */
+	const BRANCH = {
+		featureId: 'f_branch',
+		classId: 'trail',
+		path: Float64Array.from([0, -200_000, 20_000, 60_000]),
+		corridorM: 40_000,
+	};
+	const record = (fields: Record<string, unknown>) => new Y.Map(Object.entries(fields));
+	const featureOf = (doc: Y.Doc, id = ROAD.featureId) => featuresMap(doc).get(id) as Y.Map<unknown>;
+
+	it('draws a route as one undo step, read back as it was drawn', () => {
+		const { doc, session } = world();
+		const steps = session.undo.undoStack.length;
+		drawRoute(session, ROAD);
+		const { routes, entities, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes).toEqual([{ id: 'f_road', classId: 'road', path: PATH, corridorM: 40_000 }]);
+		// A route needs no name: nothing is named by it.
+		expect(entities.map(({ name }) => name)).toEqual(['Holt', 'Seat']);
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		session.undo.undo();
+		expect(readWorld(doc).routes).toEqual([]);
+		expect(featuresMap(doc).has(ROAD.featureId)).toBe(false);
+		session.undo.redo();
+		expect(readWorld(doc).routes).toEqual(routes);
+	});
+
+	it('keeps it as a feature of its kind with its class and its stroke, and its ends by the features they hold on to', () => {
+		const { doc, session } = world();
+		drawRoute(session, { ...ROAD, from: FROM_HOLT, to: TO_SEAT });
+		const feature = featureOf(doc);
+		expect(feature.get(FEATURE_KEYS.kind)).toBe('route');
+		expect(feature.get(FEATURE_KEYS.class)).toBe('road');
+		expect(feature.has(FEATURE_KEYS.entityId)).toBe(false);
+		const path = feature.get(FEATURE_KEYS.path) as { points: Uint8Array; corridor: number };
+		expect(path.points).toBeInstanceOf(Uint8Array);
+		expect(path.corridor).toBe(40_000 / QUANTUM_M);
+		expect(feature.get(FEATURE_KEYS.start)).toEqual({ to: 'feature', featureId: HOLT.featureId });
+		expect(feature.get(FEATURE_KEYS.end)).toEqual({ to: 'feature', featureId: SEAT.featureId });
+		expect(readWorld(doc).routes[0]).toMatchObject({ from: FROM_HOLT, to: TO_SEAT });
+		// One drawn from open country keeps no anchor for that end.
+		drawRoute(session, { ...ROAD, featureId: 'f_trail', classId: 'trail', to: TO_SEAT });
+		expect(featureOf(doc, 'f_trail').has(FEATURE_KEYS.start)).toBe(false);
+		expect(readWorld(doc).routes.map(({ id, from, to }) => [id, from, to])).toEqual([
+			['f_road', FROM_HOLT, TO_SEAT],
+			['f_trail', undefined, TO_SEAT],
+		]);
+	});
+
+	it('keeps an end drawn to another route by that route’s feature, and reads it back as that route', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		const steps = session.undo.undoStack.length;
+		drawRoute(session, { ...BRANCH, to: { route: ROAD.featureId } });
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		const branch = featureOf(doc, BRANCH.featureId);
+		expect(branch.get(FEATURE_KEYS.end)).toEqual({ to: 'feature', featureId: ROAD.featureId });
+		expect(branch.has(FEATURE_KEYS.start)).toBe(false);
+		const { routes, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes.map(({ id, from, to }) => [id, from, to])).toEqual([
+			['f_branch', undefined, { route: ROAD.featureId }],
+			['f_road', undefined, undefined],
+		]);
+		// Both its ends may lie on one route: a way off it and back.
+		drawRoute(session, {
+			...BRANCH,
+			featureId: 'f_loop',
+			from: { route: ROAD.featureId },
+			to: { route: ROAD.featureId },
+		});
+		expect(readWorld(doc).routes.find(({ id }) => id === 'f_loop')).toMatchObject({
+			from: { route: ROAD.featureId },
+			to: { route: ROAD.featureId },
+		});
+	});
+
+	it('lets an end go when the route it was drawn to is taken off the map, and takes it up again when that is back', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		drawRoute(session, { ...BRANCH, to: { route: ROAD.featureId } });
+		removeRoute(session, ROAD.featureId);
+		const { routes, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes.map(({ id }) => id)).toEqual([BRANCH.featureId]);
+		expect(routes[0]).not.toHaveProperty('to');
+		// The stroke still ends where it was drawn to, and the anchor is kept for the road's return.
+		expect(routes[0]?.path).toEqual(BRANCH.path);
+		session.undo.undo();
+		expect(readWorld(doc).routes.find(({ id }) => id === BRANCH.featureId)).toMatchObject({
+			to: { route: ROAD.featureId },
+		});
+	});
+
+	it('lets an end go when its settlement is taken off the map, and takes it up again when the settlement is back', () => {
+		const { doc, session } = world();
+		drawRoute(session, { ...ROAD, from: FROM_HOLT, to: TO_SEAT });
+		removeEntity(session, SEAT.entityId);
+		const { routes, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes[0]).toMatchObject({ from: FROM_HOLT });
+		expect(routes[0]).not.toHaveProperty('to');
+		// The stroke still ends where it was drawn to, and the anchor is kept for the town's return.
+		expect(routes[0]?.path).toEqual(PATH);
+		session.undo.undo();
+		expect(readWorld(doc).routes[0]).toMatchObject({ from: FROM_HOLT, to: TO_SEAT });
+	});
+
+	it('takes a route off the map as one undo step', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		removeRoute(session, ROAD.featureId);
+		expect(readWorld(doc)).toMatchObject({ routes: [], quarantined: [] });
+		session.undo.undo();
+		expect(readWorld(doc).routes.map(({ id }) => id)).toEqual([ROAD.featureId]);
+	});
+
+	it('rejects what is no route to draw or to remove, and leaves the document alone', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		const before = Y.encodeStateAsUpdate(doc);
+		const { width, quantum } = readMeta(doc).surface;
+		const beyond = (width / 2) * quantum + quantum;
+		const other = { ...ROAD, featureId: 'f_other' };
+		const bad: (() => void)[] = [
+			() => drawRoute(session, ROAD),
+			() => drawRoute(session, { ...other, featureId: '' }),
+			() => drawRoute(session, { ...other, featureId: HOLT.featureId }),
+			() => drawRoute(session, { ...other, classId: '' }),
+			() => drawRoute(session, { ...other, path: Float64Array.of(0, 0) }),
+			() => drawRoute(session, { ...other, path: Float64Array.of(0, 0, 10) }),
+			() => drawRoute(session, { ...other, path: new Float64Array((MAX_PATH_POINTS + 1) * 2) }),
+			() => drawRoute(session, { ...other, path: Float64Array.of(0, 0, Number.NaN, 0) }),
+			() => drawRoute(session, { ...other, path: Float64Array.of(0, 0, beyond, 0) }),
+			() => drawRoute(session, { ...other, corridorM: -1 }),
+			() => drawRoute(session, { ...other, corridorM: Number.POSITIVE_INFINITY }),
+			() => drawRoute(session, { ...other, from: { point: 'e_nowhere' } }),
+			() => drawRoute(session, { ...other, to: { point: 'e_nowhere' } }),
+			() => drawRoute(session, { ...other, to: { route: 'f_nowhere' } }),
+			// A settlement's feature is no route to draw to, and a route cannot be drawn to itself.
+			() => drawRoute(session, { ...other, to: { route: HOLT.featureId } }),
+			() => drawRoute(session, { ...other, from: { route: other.featureId } }),
+			// A route runs from one place to another: not from a point back to it, nor from a town to itself.
+			() => drawRoute(session, { ...other, path: Float64Array.of(0, 0, 4_000, 0, 0, 0) }),
+			() => drawRoute(session, { ...other, path: Float64Array.of(0, 0, QUANTUM_M / 4, 0) }),
+			() => drawRoute(session, { ...other, from: FROM_HOLT, to: FROM_HOLT }),
+			() => removeRoute(session, 'f_nowhere'),
+			// A settlement's feature is no route to remove.
+			() => removeRoute(session, HOLT.featureId),
+		];
+		for (const run of bad) expect(run).toThrow(InvalidCommandError);
+		expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+	});
+
+	it('quarantines a route whose record or stroke is broken, and reads the rest', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		const { points } = featureOf(doc).get(FEATURE_KEYS.path) as { points: Uint8Array };
+		const pos = featureOf(doc, HOLT.featureId).get(FEATURE_KEYS.pos) as Uint8Array;
+		doc.transact(() => {
+			const features = featuresMap(doc);
+			features.set('f_no_stroke', record({ kind: 'route', class: 'road' }));
+			features.set('f_no_class', record({ kind: 'route', path: { points, corridor: 0 } }));
+			features.set(
+				'f_torn',
+				record({
+					kind: 'route',
+					class: 'road',
+					path: { points: new Uint8Array([9]), corridor: 0 },
+				}),
+			);
+			// A stroke of one point, and one whose corridor is no distance.
+			features.set(
+				'f_point',
+				record({ kind: 'route', class: 'road', path: { points: pos, corridor: 0 } }),
+			);
+			features.set(
+				'f_narrow',
+				record({ kind: 'route', class: 'road', path: { points, corridor: -4 } }),
+			);
+		});
+		const { routes, quarantined } = readWorld(doc);
+		expect(routes.map(({ id }) => id)).toEqual([ROAD.featureId]);
+		expect(quarantined.map(({ where }) => where).sort()).toEqual([
+			'features/f_narrow',
+			'features/f_no_class',
+			'features/f_no_stroke',
+			'features/f_point',
+			'features/f_torn',
+		]);
+	});
+
+	it('reads an end gone wrong, or held on to something a newer app knows, as the end of the stroke', () => {
+		const { doc, session } = world();
+		drawRoute(session, { ...ROAD, from: FROM_HOLT, to: TO_SEAT });
+		const feature = featureOf(doc);
+		feature.set(FEATURE_KEYS.start, 'the town');
+		expect(readWorld(doc)).toMatchObject({
+			routes: [{ id: ROAD.featureId, to: TO_SEAT }],
+			quarantined: [{ where: `features/${ROAD.featureId}/start` }],
+		});
+		expect(readWorld(doc).routes[0]).not.toHaveProperty('from');
+		// An end on a crossroads a newer app made is passed by, and kept for that app; so is one
+		// that holds on to its own route, which no command writes.
+		feature.set(FEATURE_KEYS.start, { to: 'junction', at: 3 });
+		feature.set(FEATURE_KEYS.end, { to: 'feature', featureId: ROAD.featureId });
+		const { routes, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes[0]).not.toHaveProperty('from');
+		expect(routes[0]).not.toHaveProperty('to');
+		expect(feature.get(FEATURE_KEYS.start)).toEqual({ to: 'junction', at: 3 });
+	});
+
+	it('keeps the routes two clients draw at once, and is rid of one for both when either removes it', () => {
+		const { doc, session } = world();
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		const theirs = createSession(other, 'user_b');
+		drawRoute(session, ROAD);
+		drawRoute(theirs, { ...ROAD, featureId: 'f_trail', classId: 'trail', from: FROM_HOLT });
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		for (const replica of [doc, other]) {
+			expect(readWorld(replica).routes.map(({ id }) => id)).toEqual(['f_road', 'f_trail']);
+		}
+		removeRoute(theirs, ROAD.featureId);
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		for (const replica of [doc, other]) {
+			expect(readWorld(replica)).toMatchObject({ routes: [{ id: 'f_trail' }], quarantined: [] });
+		}
+	});
+
+	it('undoes only its own author’s routes', () => {
+		const { doc, session } = world();
+		const other = createSession(doc, 'user_b');
+		drawRoute(other, ROAD);
+		drawRoute(session, { ...ROAD, featureId: 'f_trail', classId: 'trail' });
+		other.undo.undo();
+		expect(readWorld(doc).routes.map(({ id }) => id)).toEqual(['f_trail']);
+		expect(other.undo.canUndo()).toBe(false);
+	});
+
+	it('stays readable through any run of drawing, removing, taking settlements away and undoing', () => {
+		const IDS = ['a', 'b', 'c'] as const;
+		const id = fc.constantFrom(...IDS);
+		const town = fc.constantFrom(undefined, HOLT.entityId, SEAT.entityId);
+		/** What an end is drawn from or to: nothing, a town, or one of the routes, there or not. */
+		const end = fc.oneof(
+			fc.constant(undefined),
+			fc.constantFrom(FROM_HOLT, TO_SEAT),
+			id.map((route) => ({ route: `f_${route}` })),
+		);
+		const coordinate = fc.integer({ min: -1_000, max: 1_000 }).map((units) => units * QUANTUM_M);
+		const command = fc.oneof(
+			fc.record({
+				run: fc.constant('draw' as const),
+				id,
+				path: fc.array(coordinate, { minLength: 4, maxLength: 12 }),
+				from: end,
+				to: end,
+			}),
+			fc.record({ run: fc.constant('remove' as const), id }),
+			fc.record({ run: fc.constant('raze' as const), town }),
+			fc.record({ run: fc.constant('undo' as const) }),
+			fc.record({ run: fc.constant('redo' as const) }),
+		);
+		type Step = typeof command extends fc.Arbitrary<infer Run> ? Run : never;
+		const apply = (session: Session, step: Step) => {
+			try {
+				if (step.run === 'draw') {
+					drawRoute(session, {
+						featureId: `f_${step.id}`,
+						classId: 'road',
+						path: Float64Array.from(step.path.slice(0, step.path.length - (step.path.length % 2))),
+						corridorM: 20_000,
+						...(step.from ? { from: step.from } : {}),
+						...(step.to ? { to: step.to } : {}),
+					});
+				} else if (step.run === 'remove') removeRoute(session, `f_${step.id}`);
+				else if (step.run === 'raze') removeEntity(session, step.town ?? 'e_nowhere');
+				else if (step.run === 'undo') session.undo.undo();
+				else session.undo.redo();
+			} catch (error) {
+				// A command the document's state rules out is refused, and changes nothing.
+				if (!(error instanceof InvalidCommandError)) throw error;
+			}
+		};
+		fc.assert(
+			fc.property(fc.array(command, { maxLength: 30 }), (steps) => {
+				const { doc, session } = world();
+				for (const step of steps) apply(session, step);
+				const { routes, points, quarantined } = readWorld(doc);
+				expect(quarantined).toEqual([]);
+				const drawn = IDS.filter((candidate) => featuresMap(doc).has(`f_${candidate}`));
+				expect(routes.map((route) => route.id)).toEqual(drawn.map((name) => `f_${name}`));
+				// An end is read only where what it holds on to is there: a settlement that
+				// still stands, or another route that was read.
+				const standing = new Set(points.map((point) => point.id));
+				const read = new Set(routes.map((route) => route.id));
+				for (const { id: own, from, to } of routes) {
+					for (const held of [from, to]) {
+						if (held === undefined) continue;
+						if ('point' in held) expect(standing.has(held.point)).toBe(true);
+						else expect(held.route !== own && read.has(held.route)).toBe(true);
 					}
 				}
 			}),

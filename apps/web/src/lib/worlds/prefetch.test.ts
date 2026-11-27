@@ -37,6 +37,7 @@ function engine(failing: readonly string[] = []) {
 		pick: async () => [],
 		zones: async () => [],
 		standing: async () => undefined,
+		stand: async (_id, at) => at,
 		close: async (id) => {
 			closed.push(id);
 		},

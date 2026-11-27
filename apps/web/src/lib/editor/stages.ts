@@ -30,7 +30,7 @@ export const STAGES: readonly StageDef[] = [
 	{
 		id: 'places',
 		label: 'Places',
-		hint: 'Name what is on the map, and paint what people have made of it: areas, and who holds the land.',
+		hint: 'Name what is on the map, and put on it what people have made of it: settlements, roads, areas, and who holds the land.',
 		tool: 'select',
 		waiting: { count: (editor) => editor.unplaced.length, what: 'unplaced' },
 	},

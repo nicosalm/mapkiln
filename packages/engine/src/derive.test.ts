@@ -1,16 +1,18 @@
-import { atlasStyle, fantasyPack, inkStyle, terrainGenerator } from '@map/packs';
+import { atlasStyle, fantasyPack, inkStyle, pointGenerator, terrainGenerator } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
+import { wetOf } from './course-water';
 import { createCaches, type DeriveInput, deriveMap, polityStanding } from './derive';
 import {
 	archipelagoRealms,
+	archipelagoSettlements,
 	archipelagoWorld,
 	FIXTURE_EXTENT,
 	FIXTURE_FRAME,
 	FIXTURE_METERS_PER_MM,
 	scatteredNames,
 } from './fixtures';
-import { type EntitySeed, PLACES, thingsAt, wetOf, zonesShown } from './places';
+import { type EntitySeed, PLACES, thingsAt, zonesShown } from './places';
 import type { Watercourse } from './terrain/watercourses';
 import type { Polity } from './territories';
 import { circle, op } from './test-fixtures';
@@ -777,5 +779,68 @@ describe('deriveMap with polities', () => {
 		expect(places.filter(({ thing }) => thing?.type === 'polity')).toHaveLength(3);
 		const colors = new Set(scene.items.flatMap(({ realms }) => [...(realms?.colors ?? [])]));
 		expect(colors).toEqual(new Set([1, 2, 3]));
+	});
+});
+
+describe('deriveMap with settlements', () => {
+	const SEVERAL_DERIVES_MS = 60_000;
+	const world = archipelagoWorld();
+	const settled = archipelagoSettlements();
+	const holdM = pointGenerator.holdMm * FIXTURE_METERS_PER_MM;
+
+	it('stands the fixture’s settlements on what each was put on, marks them, and leaves the ground as it was', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const caches = createCaches();
+		const bare = deriveMap(input(world), caches);
+		const { scene, places } = deriveMap({ ...input(world), points: settled }, caches);
+		for (const feature of settled) {
+			const place = places.find(({ id }) => id === feature.id);
+			if (!place) throw new Error(`${feature.id} stands nowhere`);
+			expect(place.thing).toEqual({ type: feature.kind, classId: feature.classId });
+			expect(place.on, feature.id).toBe(feature.anchor);
+			const carried = Math.hypot(place.x - feature.x, place.y - feature.y);
+			// One that holds on to something was put a little off it, and is carried there.
+			if (feature.anchor) {
+				expect(carried, feature.id).toBeGreaterThan(0);
+				expect(carried, feature.id).toBeLessThanOrEqual(holdM);
+			} else expect(carried).toBe(0);
+		}
+		expect(scene.marks?.map(({ id, provenance }) => [id, provenance])).toEqual(
+			settled.map(({ id }) => [`point/${id}`, [id]]),
+		);
+		for (const mark of scene.marks ?? []) {
+			const place = places.find(({ id }) => id === mark.provenance[0]);
+			expect(mark).toMatchObject({ x: place?.x, y: place?.y });
+			expect(mark.shapes.length).toBeGreaterThan(0);
+		}
+		// Nothing of the surface reads them: every tile is the very object it was.
+		expect(scene.items).toHaveLength(bare.scene.items.length);
+		scene.items.forEach((item, k) => {
+			expect(item).toBe(bare.scene.items[k]);
+		});
+		expect(scene.sea).toBe(bare.scene.sea);
+		expect(scene.climate).toBe(bare.scene.climate);
+		expect(bare.scene.marks).toBeUndefined();
+	});
+
+	it('gives the same marks from what it kept as from nothing, after the land they stand on has moved', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const caches = createCaches();
+		deriveMap({ ...input(world), points: settled }, caches);
+		// More land by the capital's shore, and high ground across the city's river.
+		const moved = {
+			...world,
+			surface: [
+				...world.surface,
+				{ ...op(circle(-470_000, 60_000, 60_000)), value: 'land' as const },
+			],
+			relief: [...world.relief, areaOp(-838_000, -180_000, 70_000, 'mountains')],
+		};
+		const kept = deriveMap({ ...input(moved), points: settled }, caches);
+		const fresh = deriveMap({ ...input(moved), points: settled });
+		expect(kept.scene.marks).toEqual(fresh.scene.marks);
+		expect(kept.places).toEqual(fresh.places);
 	});
 });

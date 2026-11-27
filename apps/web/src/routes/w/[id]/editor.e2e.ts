@@ -1072,3 +1072,410 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y + 6);
 	await expect(cue).toHaveText('Name this land');
 });
+
+/** The red, green and blue of the pixels along a straight line of the canvas, a pixel apart, from one point of it to another. */
+async function lineColors(
+	page: Page,
+	canvas: Locator,
+	from: { x: number; y: number },
+	to: { x: number; y: number },
+): Promise<number[][]> {
+	const png = (await canvas.screenshot()).toString('base64');
+	return page.evaluate(
+		async ({ png, from, to }) => {
+			const image = await createImageBitmap(
+				await (await fetch(`data:image/png;base64,${png}`)).blob(),
+			);
+			const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+			if (!context) throw new Error('2D canvas context unavailable');
+			context.drawImage(image, 0, 0);
+			const scale =
+				image.width / (document.querySelector('[aria-label="Map canvas"]')?.clientWidth ?? 1);
+			const steps = Math.max(1, Math.round(Math.hypot(to.x - from.x, to.y - from.y) * scale));
+			return Array.from({ length: steps + 1 }, (_, k) => {
+				const x = Math.round((from.x + ((to.x - from.x) * k) / steps) * scale);
+				const y = Math.round((from.y + ((to.y - from.y) * k) / steps) * scale);
+				return [...context.getImageData(x, y, 1, 1).data.slice(0, 3)];
+			});
+		},
+		{ png, from, to },
+	);
+}
+
+/** From the canvas's middle: where the test's village is put, and how far it is then dragged. */
+const VILLAGE_PX = { x: -40, y: -30 };
+const DRAGGED_BY_PX = { x: -30, y: 50 };
+/** The land's shore lies about this far east of its middle: the loop's radius and half the brush. */
+const SHORE_PX = 138;
+/** Zooming in this many times from where a world opens reaches the closest magnification. */
+const ZOOMS_TO_CLOSEST = 6;
+/** At the closest magnification a line this long from a capital's middle runs out past its ring. */
+const MARK_SCAN_PX = 40;
+/** A point of a star runs out at least this many times as far as the gap between two of its points. */
+const POINT_OF_GAP = 1.5;
+
+test('puts settlements in Places, each named beside its mark and held to the shore it is put by, and moves one by a drag', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const cue = page.locator('[data-slot="point-cue"]');
+	const field = (noun: string) => page.getByRole('textbox', { name: `Name this ${noun}` });
+	const tag = (name: string) => page.locator('[data-name-tag]', { hasText: name });
+	const outline = page.getByRole('region', { name: 'Outline' });
+	const row = (name: string) => outline.getByRole('button', { name: new RegExp(`^${name}`) });
+	const village = { x: cx + VILLAGE_PX.x, y: cy + VILLAGE_PX.y };
+	const tagLeft = async (name: string) => {
+		const at = await tag(name).boundingBox();
+		if (!at) throw new Error(`no tag for ${name}`);
+		return { x: at.x, y: at.y + at.height / 2 };
+	};
+
+	// The Settlement tool's key goes to the stage where the map is named. It takes no brush:
+	// what it puts is chosen in the options bar.
+	await page.keyboard.press('s');
+	await expect(canvas).toHaveAttribute('data-stage', 'places');
+	await expect(page.getByRole('radio', { name: 'Settlement' })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Larger brush' })).toHaveCount(0);
+	const kinds = page.getByRole('group', { name: 'What to put on the map' });
+	await expect(kinds.getByRole('radio', { name: 'Village' })).toBeChecked();
+
+	// Its tooltip shows the key that frees a settlement from the shore as a key cap, called
+	// what the keyboard in use calls it.
+	const apple = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform));
+	await page.getByRole('radio', { name: 'Settlement' }).hover();
+	const hint = page.locator('[data-slot="tooltip-content"] p');
+	await expect(hint.locator('kbd')).toHaveText(apple ? 'Option' : 'Alt');
+	await expect(hint).toContainText('to put it exactly where you click');
+
+	// The pointer says what a click would put, and one given up with Escape leaves nothing.
+	const untouched = await revision(canvas);
+	await page.mouse.move(village.x, village.y);
+	await expect(cue).toHaveText('Village here');
+	await page.mouse.click(village.x, village.y);
+	await expect(field('village')).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(field('village')).toHaveCount(0);
+	expect(await revision(canvas)).toBe(untouched);
+
+	// Put and named: one change to the world and none to the land. Its name stands beside it.
+	await page.mouse.click(village.x, village.y);
+	await expect(field('village')).toBeFocused();
+	await page.keyboard.type('Holt');
+	await page.keyboard.press('Enter');
+	await expect(tag('Holt')).toBeVisible();
+	expect(await revision(canvas)).toBe(untouched + 1);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await expectMapCurrent(canvas);
+	await expect(outline.getByRole('heading', { name: 'Settlements' })).toBeVisible();
+	await expect(row('Holt')).toHaveAttribute('aria-current', 'true');
+	await expect(row('Holt')).toContainText('Village');
+	const stood = await tagLeft('Holt');
+	expect(stood.x).toBeGreaterThan(village.x);
+	expect(stood.y).toBeCloseTo(village.y, 0);
+
+	// Over its mark the pointer says its name, and a click there selects it and puts nothing.
+	await page.keyboard.press('Escape');
+	await expect(row('Holt')).not.toHaveAttribute('aria-current', 'true');
+	await page.mouse.move(village.x + 1, village.y);
+	await page.mouse.move(village.x, village.y);
+	await expect(cue).toHaveText('Holt, village');
+	await page.mouse.click(village.x, village.y);
+	await expect(row('Holt')).toHaveAttribute('aria-current', 'true');
+	await expect(page.locator('[data-name-field]')).toHaveCount(0);
+	expect(await revision(canvas)).toBe(untouched + 1);
+
+	// By the shore a town would stand on it, and the key that frees it puts it where the
+	// pointer is: the pointer says which before the click.
+	await page.keyboard.press('2');
+	await expect(kinds.getByRole('radio', { name: 'Town' })).toBeChecked();
+	await page.mouse.move(cx + SHORE_PX - 1, cy);
+	await page.mouse.move(cx + SHORE_PX, cy);
+	await expect(cue).toHaveText('Town here, on the shore');
+	await page.keyboard.down('Alt');
+	await expect(cue).toHaveText('Town here');
+	await page.keyboard.up('Alt');
+	await expect(cue).toHaveText('Town here, on the shore');
+	await page.mouse.click(cx + SHORE_PX, cy);
+	await expect(field('town')).toBeFocused();
+	await page.keyboard.type('Port');
+	await page.keyboard.press('Enter');
+	await expect(tag('Port')).toBeVisible();
+	await expectMapCurrent(canvas);
+	await expect(row('Port')).toContainText('Town');
+
+	// A capital, put at the map's very middle: a number key chooses what the tool puts.
+	await page.keyboard.press('4');
+	await expect(kinds.getByRole('radio', { name: 'Capital' })).toBeChecked();
+	await page.mouse.move(cx + 1, cy);
+	await page.mouse.move(cx, cy);
+	await expect(cue).toHaveText('Capital here');
+	await page.mouse.click(cx, cy);
+	await expect(field('capital')).toBeFocused();
+	await page.keyboard.type('Seat');
+	await page.keyboard.press('Enter');
+	await expect(tag('Seat')).toBeVisible();
+	await expectMapCurrent(canvas);
+	expect(await revision(canvas)).toBe(untouched + 3);
+
+	// A drag takes a mark along, and its name with it: one change, taken back by one undo.
+	const from = await tagLeft('Holt');
+	const beforeDrag = await revision(canvas);
+	await page.mouse.move(village.x, village.y);
+	await page.mouse.down();
+	await page.mouse.move(village.x + DRAGGED_BY_PX.x, village.y + DRAGGED_BY_PX.y, { steps: 5 });
+	await expect(cue).toHaveText('Move Holt here');
+	await page.mouse.up();
+	await expect.poll(() => revision(canvas)).toBe(beforeDrag + 1);
+	await expectMapCurrent(canvas);
+	await expect.poll(async () => (await tagLeft('Holt')).x).toBeCloseTo(from.x + DRAGGED_BY_PX.x, 0);
+	expect((await tagLeft('Holt')).y).toBeCloseTo(from.y + DRAGGED_BY_PX.y, 0);
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect.poll(async () => (await tagLeft('Holt')).x).toBeCloseTo(from.x, 0);
+	await expectMapCurrent(canvas);
+
+	// The settlements are kept across a reload, each as what it was.
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	for (const name of ['Holt', 'Port', 'Seat']) await expect(tag(name)).toBeVisible();
+	const reloaded = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(reloaded);
+	await page.keyboard.press('s');
+	await page.mouse.move(village.x + 1, village.y);
+	await page.mouse.move(village.x, village.y);
+	await expect(cue).toHaveText('Holt, village');
+
+	// Seen from close, the capital is drawn as a star in a ring. A line from its middle runs
+	// through ink, paper, then the ring's ink; and the star's ink runs farther up, along one of
+	// its points, than to the side, into the gap between two.
+	for (let i = 0; i < ZOOMS_TO_CLOSEST; i++) await page.keyboard.press('ControlOrMeta+=');
+	await page.getByRole('button', { name: 'Color' }).hover();
+	const { symbol, 'symbol-halo': halo } = DEFAULT_STYLE.palette.light;
+	const apart = (color: number[], hex: string) =>
+		Math.hypot(...channels(hex).map((channel, k) => channel - (color[k] ?? 0)));
+	/** How many pixels each run of ink and of paper takes along a line from the capital's middle. */
+	const runs = async (dx: number, dy: number) => {
+		const middle = { x: cx - box.x, y: cy - box.y };
+		const colors = await lineColors(page, reloaded, middle, {
+			x: middle.x + dx * MARK_SCAN_PX,
+			y: middle.y + dy * MARK_SCAN_PX,
+		});
+		const lengths: { ink: boolean; length: number }[] = [];
+		for (const color of colors) {
+			const ink = apart(color, symbol) < apart(color, halo);
+			const last = lengths.at(-1);
+			if (last && last.ink === ink) last.length += 1;
+			else lengths.push({ ink, length: 1 });
+		}
+		return lengths;
+	};
+	await expect
+		.poll(async () => (await runs(1, 0)).slice(0, 4).map(({ ink }) => ink))
+		.toEqual([true, false, true, false]);
+	const [side] = await runs(1, 0);
+	const up = await runs(0, -1);
+	expect(up.slice(0, 4).map(({ ink }) => ink)).toEqual([true, false, true, false]);
+	expect(up[0]?.length ?? 0).toBeGreaterThan((side?.length ?? 0) * POINT_OF_GAP);
+
+	// Removed with its name: its mark goes with it.
+	await page.keyboard.press('ControlOrMeta+0');
+	await page
+		.getByRole('region', { name: 'Outline' })
+		.getByRole('button', { name: /^Seat/ })
+		.click();
+	await page.keyboard.press('Delete');
+	await expect(tag('Seat')).toHaveCount(0);
+	await expect(
+		page.getByRole('region', { name: 'Outline' }).getByRole('button', { name: /^Seat/ }),
+	).toHaveCount(0);
+});
+
+/** From the canvas's middle: where the test's two settlements stand, either side of it. */
+const HOLT_PX = { x: -75, y: 0 };
+const WICK_PX = { x: 75, y: 0 };
+/** A trail is drawn up to the road from this far south of the canvas's middle. */
+const TRAIL_FROM_PX = 80;
+/** Zooming in this many times makes a road's line more than a pixel wide: each time by this much. */
+const ZOOMS_TO_READ_A_LINE = 2;
+const ZOOM_STEP = 1.5;
+/** A line is looked for across a strip this long and this wide, about where it is expected. */
+const STRIP_PX = { along: 70, across: 4 };
+/** A line's ink is at least this much darker than the land it crosses, of 255. */
+const ROAD_DARKER_BY = 60;
+
+/**
+ * The darkest pixel of a part of the canvas about a point of it: where it is, and how much
+ * darker it is than the part's middling tone, of 255.
+ */
+async function darkestAbout(
+	page: Page,
+	canvas: Locator,
+	at: { x: number; y: number },
+	half: { x: number; y: number },
+): Promise<{ x: number; y: number; darkerBy: number }> {
+	const png = (await canvas.screenshot()).toString('base64');
+	return page.evaluate(
+		async ({ png, at, half }) => {
+			const image = await createImageBitmap(
+				await (await fetch(`data:image/png;base64,${png}`)).blob(),
+			);
+			const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+			if (!context) throw new Error('2D canvas context unavailable');
+			context.drawImage(image, 0, 0);
+			const scale =
+				image.width / (document.querySelector('[aria-label="Map canvas"]')?.clientWidth ?? 1);
+			const left = Math.round((at.x - half.x) * scale);
+			const top = Math.round((at.y - half.y) * scale);
+			const width = Math.max(1, Math.round(half.x * 2 * scale));
+			const height = Math.max(1, Math.round(half.y * 2 * scale));
+			const { data } = context.getImageData(left, top, width, height);
+			const tones = Array.from(
+				{ length: width * height },
+				(_, k) => ((data[k * 4] ?? 0) + (data[k * 4 + 1] ?? 0) + (data[k * 4 + 2] ?? 0)) / 3,
+			);
+			const middling = [...tones].sort((a, b) => a - b)[Math.floor(tones.length / 2)] ?? 0;
+			const least = Math.min(...tones);
+			const k = tones.indexOf(least);
+			return {
+				x: (left + (k % width)) / scale,
+				y: (top + Math.floor(k / width)) / scale,
+				darkerBy: middling - least,
+			};
+		},
+		{ png, at, half },
+	);
+}
+
+test('draws roads in Places from one settlement to another, joins a trail to a road, and removes one', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const cue = page.locator('[data-slot="point-cue"]');
+	const tag = (name: string) => page.locator('[data-name-tag]', { hasText: name });
+	const tools = page.getByRole('group', { name: 'Tools' });
+	const outline = page.getByRole('region', { name: 'Outline' });
+	const roads = outline.getByRole('region', { name: 'Roads' });
+	const holt = { x: cx + HOLT_PX.x, y: cy + HOLT_PX.y };
+	const wick = { x: cx + WICK_PX.x, y: cy + WICK_PX.y };
+
+	// Two settlements for a road to run between.
+	await page.keyboard.press('s');
+	for (const [name, at] of [
+		['Holt', holt],
+		['Wick', wick],
+	] as const) {
+		await page.mouse.click(at.x, at.y);
+		await expect(page.getByRole('textbox', { name: 'Name this village' })).toBeFocused();
+		await page.keyboard.type(name);
+		await page.keyboard.press('Enter');
+		await expect(tag(name)).toBeVisible();
+	}
+	await expectMapCurrent(canvas);
+
+	// The Road tool's key takes it up. It works with the brush, and what it draws is chosen in
+	// the options bar.
+	await page.keyboard.press('d');
+	await expect(tools.getByRole('radio', { name: 'Road', exact: true })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
+	const kinds = page.getByRole('group', { name: 'What to draw' });
+	await expect(kinds.getByRole('radio', { name: 'Road' })).toBeChecked();
+
+	// The brush says what a stroke begun there would run from, and what it would end on.
+	const before = await revision(canvas);
+	await page.mouse.move(holt.x + 1, holt.y);
+	await page.mouse.move(holt.x, holt.y);
+	await expect(cue).toHaveText('Road from Holt');
+	await page.mouse.down();
+	await page.mouse.move(cx, cy - 10, { steps: 5 });
+	await expect(cue).toHaveCount(0);
+	await page.mouse.move(wick.x, wick.y, { steps: 5 });
+	await expect(cue).toHaveText('Road to Wick');
+	await page.mouse.up();
+	await expect.poll(() => revision(canvas)).toBe(before + 1);
+	await expectMapCurrent(canvas);
+	// One change to the world, and none to the land.
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+
+	// It is listed after the names, by what it runs between, with what it is and how long.
+	const road = roads.getByRole('button', { name: /^Holt to Wick/ });
+	await expect(road).toContainText(/Road, [\d,.]+ km/);
+
+	// A trail, by its number key, drawn up to the road: it joins the road where the brush is
+	// let go on it.
+	await page.keyboard.press('2');
+	await expect(kinds.getByRole('radio', { name: 'Trail' })).toBeChecked();
+	await page.mouse.move(cx, cy + TRAIL_FROM_PX);
+	await page.mouse.down();
+	await page.mouse.move(cx, cy + 4, { steps: 8 });
+	await expect(cue).toHaveText('Trail to this road');
+	await page.mouse.up();
+	await expect.poll(() => revision(canvas)).toBe(before + 2);
+	await expectMapCurrent(canvas);
+	await expect(roads.getByRole('listitem')).toHaveCount(2);
+	await expect(roads.getByRole('button', { name: /^Trail/ })).toContainText(/[\d,.]+ km/);
+
+	// The map draws both. Seen from closer, where a line is more than a pixel wide, the road
+	// crosses a strip from north to south through the map's middle, the trail one from west to
+	// east south of it, and the bare land beside them has no such ink.
+	const zoom = ZOOM_STEP ** ZOOMS_TO_READ_A_LINE;
+	const closer = async () => {
+		for (let i = 0; i < ZOOMS_TO_READ_A_LINE; i++) await page.keyboard.press('ControlOrMeta+=');
+		// The pointer rests on the page's header: the brush is drawn where it is, over the map.
+		await page.mouse.move(box.x + 420, box.y - 24);
+	};
+	const middle = { x: cx - box.x, y: cy - box.y };
+	const acrossRoad = { x: STRIP_PX.across, y: STRIP_PX.along };
+	const acrossTrail = { x: STRIP_PX.along, y: STRIP_PX.across };
+	const onTrail = { x: middle.x, y: middle.y + (TRAIL_FROM_PX / 2) * zoom };
+	const bare = { x: middle.x + STRIP_PX.along * 2, y: middle.y + STRIP_PX.along * 2 };
+	const inked = async (at: { x: number; y: number }, half: { x: number; y: number }) =>
+		(await darkestAbout(page, canvas, at, half)).darkerBy;
+	await closer();
+	await expect.poll(() => inked(middle, acrossRoad)).toBeGreaterThan(ROAD_DARKER_BY);
+	await expect.poll(() => inked(onTrail, acrossTrail)).toBeGreaterThan(ROAD_DARKER_BY);
+	expect(await inked(bare, acrossRoad)).toBeLessThan(ROAD_DARKER_BY);
+
+	// With Select the pointer says what the road is, where its line is drawn, and a click
+	// selects it. Delete takes it off the map as one change, and one undo brings it back.
+	await page.keyboard.press('v');
+	const west = { x: middle.x - STRIP_PX.along, y: middle.y };
+	const line = await darkestAbout(page, canvas, west, acrossRoad);
+	expect(line.darkerBy).toBeGreaterThan(ROAD_DARKER_BY);
+	await page.mouse.move(box.x + line.x + 1, box.y + line.y);
+	await page.mouse.move(box.x + line.x, box.y + line.y);
+	await expect(cue).toHaveText(/^Holt to Wick, road, [\d,.]+ km$/);
+	await page.mouse.click(box.x + line.x, box.y + line.y);
+	await expect(road).toHaveAttribute('aria-current', 'true');
+	await page.keyboard.press('Delete');
+	await expect(road).toHaveCount(0);
+	await expect(roads.getByRole('listitem')).toHaveCount(1);
+	await expect.poll(() => revision(canvas)).toBe(before + 3);
+	await expectMapCurrent(canvas);
+	// West of where the trail came up to it, nothing is left of its line.
+	await page.mouse.move(box.x + 420, box.y - 24);
+	await expect.poll(() => inked(west, acrossRoad)).toBeLessThan(ROAD_DARKER_BY);
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(road).toBeVisible();
+	await expectMapCurrent(canvas);
+	await expect.poll(() => inked(west, acrossRoad)).toBeGreaterThan(ROAD_DARKER_BY);
+
+	// Both are kept across a reload, the road still told by its settlements, and drawn again.
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await expect(tag('Holt')).toBeVisible();
+	const reloaded = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(reloaded);
+	await page.keyboard.press('v');
+	const kept = page.getByRole('region', { name: 'Outline' }).getByRole('region', { name: 'Roads' });
+	await expect(kept.getByRole('listitem')).toHaveCount(2);
+	await expect(kept.getByRole('button', { name: /^Holt to Wick/ })).toContainText(
+		/Road, [\d,.]+ km/,
+	);
+	await closer();
+	await expect
+		.poll(async () => (await darkestAbout(page, reloaded, middle, acrossRoad)).darkerBy)
+		.toBeGreaterThan(ROAD_DARKER_BY);
+});

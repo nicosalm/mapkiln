@@ -5,6 +5,8 @@ import { cosSin, hash2, toUnit } from '@map/shared';
 import type { AreaOp } from './areas';
 import type { WorldLayers } from './derive';
 import { type EntitySeed, SEEDED_TYPES } from './places';
+import { POINT_ANCHORS, type PointAnchor, type PointFeature } from './points';
+import type { RouteEnd, RouteFeature } from './route-items';
 import { strokeShape } from './stroke';
 import type { SurfaceOp, SurfaceValue } from './surface';
 import type { Polity } from './territories';
@@ -393,6 +395,167 @@ export function scatteredNames(count: number): EntitySeed[] {
 		x: onGrid(FIXTURE_EXTENT.minX + (((k % columns) + HALF) / columns) * width),
 		y: onGrid(FIXTURE_EXTENT.minY + ((Math.floor(k / columns) + HALF) / rows) * height),
 	}));
+}
+
+/**
+ * Settlements and a site on the archipelago's continent, in kilometers: one of every class,
+ * each put a little off the river or the shore it holds on to, or on open ground, which holds
+ * on to nothing. A derive carries the first two kinds to where they stand.
+ */
+export function archipelagoSettlements(): PointFeature[] {
+	const put: readonly (readonly [string, PointFeature['kind'], number, number, PointAnchor?])[] = [
+		['capital', 'settlement', -439, 67, 'coast'],
+		['city', 'settlement', -838, -120, 'course'],
+		['town', 'settlement', -300, 43, 'course'],
+		['town', 'settlement', -656, 18, 'coast'],
+		['village', 'settlement', -205, 32, 'course'],
+		['village', 'settlement', -250, 170],
+		['landmark', 'site', -560, 210],
+	];
+	return put.map(([classId, kind, xKm, yKm, anchor], index) => ({
+		id: `settled_${index}`,
+		kind,
+		classId,
+		x: xKm * METERS_PER_KM,
+		y: yKm * METERS_PER_KM,
+		...(anchor ? { anchor } : {}),
+	}));
+}
+
+/** How far from its stroke a fixture's route may run. */
+const ROUTE_CORRIDOR_KM = 60;
+
+/** The fixture's road from the capital to the town: a trail is drawn to it. */
+const TOWN_ROAD_ID = 'routed_1';
+
+/**
+ * Routes on the archipelago's continent, each drawn as a straight stroke between two of its
+ * settlements, out to open country or to another route: roads from the capital to the city
+ * and to a town, a road from the city north over the range to the far coast, a trail up to
+ * the landmark, and a trail from a village to the road to the town, which it joins.
+ */
+export function archipelagoRoutes(): RouteFeature[] {
+	const settled = archipelagoSettlements();
+	const at = (index: number): [number, number] => {
+		const feature = settled[index];
+		if (!feature) throw new Error(`the archipelago has no settlement ${index}`);
+		return [feature.x / METERS_PER_KM, feature.y / METERS_PER_KM];
+	};
+	const held = (index: number): RouteEnd => ({ point: settled[index]?.id ?? '' });
+	const drawn: readonly (readonly [
+		string,
+		[number, number],
+		[number, number],
+		RouteEnd?,
+		RouteEnd?,
+	])[] = [
+		['road', at(0), at(1), held(0), held(1)],
+		['road', at(0), at(2), held(0), held(2)],
+		['road', at(1), [-850, -700], held(1)],
+		['trail', at(3), at(6), held(3), held(6)],
+		['trail', at(5), [-370, 62], held(5), { route: TOWN_ROAD_ID }],
+	];
+	return drawn.map(([classId, [fromX, fromY], [toX, toY], from, to], index) => ({
+		id: `routed_${index}`,
+		classId,
+		path: Float64Array.from([
+			fromX * METERS_PER_KM,
+			fromY * METERS_PER_KM,
+			toX * METERS_PER_KM,
+			toY * METERS_PER_KM,
+		]),
+		corridorM: ROUTE_CORRIDOR_KM * METERS_PER_KM,
+		...(from === undefined ? {} : { from }),
+		...(to === undefined ? {} : { to }),
+	}));
+}
+
+/** The classes of route the fixtures draw, in turn. */
+const ROUTE_CLASSES = ['road', 'trail'] as const;
+/** How long a scattered route's stroke is, and how far from it its way may run. */
+const SCATTERED_ROUTE_KM = { length: 160, corridor: 40 };
+/** Each scattered route heads this much of a turn on from the one before: no two run alike. */
+const ROUTE_TURN = 0.381966;
+
+/** Of the scattered routes, one in this many is a spur off one of the others, which it joins. */
+const SPUR_EVERY = 4;
+
+/**
+ * Routes spread evenly over the fixtures' extent, each a straight stroke as long as the way
+ * between two neighboring towns, at a heading of its own; and for every three of them a spur
+ * half as long, drawn from beside one of the three to its middle, which it joins: a network
+ * has its junctions. Over land a way is searched for; over the sea it runs straight.
+ */
+export function scatteredRoutes(count: number): RouteFeature[] {
+	const spurs = Math.floor(count / SPUR_EVERY);
+	const apart = count - spurs;
+	const width = FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX;
+	const height = FIXTURE_EXTENT.maxY - FIXTURE_EXTENT.minY;
+	const columns = Math.ceil(Math.sqrt((apart * width) / height));
+	const rows = Math.ceil(apart / columns);
+	const half = (SCATTERED_ROUTE_KM.length * METERS_PER_KM) / 2;
+	const corridorM = SCATTERED_ROUTE_KM.corridor * METERS_PER_KM;
+	const classOf = (k: number) => ROUTE_CLASSES[k % ROUTE_CLASSES.length] ?? 'road';
+	/** Where a route's stroke has its middle, and the heading it runs at. */
+	const laid = (k: number) => {
+		const [cos, sin] = cosSin(k * ROUTE_TURN * Math.PI * 2);
+		return {
+			x: FIXTURE_EXTENT.minX + (((k % columns) + HALF) / columns) * width,
+			y: FIXTURE_EXTENT.minY + ((Math.floor(k / columns) + HALF) / rows) * height,
+			cos,
+			sin,
+		};
+	};
+	const routes: RouteFeature[] = Array.from({ length: apart }, (_, k) => {
+		const { x, y, cos, sin } = laid(k);
+		return {
+			id: `r_${k}`,
+			classId: classOf(k),
+			path: Float64Array.from([x - cos * half, y - sin * half, x + cos * half, y + sin * half]),
+			corridorM,
+		};
+	});
+	for (let spur = 0; spur < spurs; spur++) {
+		// Off the middle of every third route, at a right angle to it.
+		const joined = spur * (SPUR_EVERY - 1);
+		const { x, y, cos, sin } = laid(joined);
+		routes.push({
+			id: `r_${apart + spur}`,
+			classId: classOf(apart + spur),
+			path: Float64Array.from([x - sin * half, y + cos * half, x, y]),
+			corridorM,
+			to: { route: `r_${joined}` },
+		});
+	}
+	return routes;
+}
+
+/** The classes of settlement the fixtures put on the map, in turn. */
+const SETTLEMENT_CLASSES = ['village', 'town', 'city', 'capital'] as const;
+
+/**
+ * Settlements spread evenly over the fixtures' extent, of every class in turn. One in three
+ * was put on a river, one on a shore and one on nothing: each of the first two looks for the
+ * nearest of what it holds on to, on every derive that moved it.
+ */
+export function scatteredPoints(count: number): PointFeature[] {
+	const width = FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX;
+	const height = FIXTURE_EXTENT.maxY - FIXTURE_EXTENT.minY;
+	const columns = Math.ceil(Math.sqrt((count * width) / height));
+	const rows = Math.ceil(count / columns);
+	const onGrid = (meters: number) =>
+		Math.round(meters / FIXTURE_FRAME.quantumM) * FIXTURE_FRAME.quantumM;
+	return Array.from({ length: count }, (_, k) => {
+		const anchor = POINT_ANCHORS[k % (POINT_ANCHORS.length + 1)];
+		return {
+			id: `p_${k}`,
+			kind: 'settlement',
+			classId: SETTLEMENT_CLASSES[k % SETTLEMENT_CLASSES.length] ?? 'village',
+			x: onGrid(FIXTURE_EXTENT.minX + (((k % columns) + HALF) / columns) * width),
+			y: onGrid(FIXTURE_EXTENT.minY + ((Math.floor(k / columns) + HALF) / rows) * height),
+			...(anchor ? { anchor } : {}),
+		};
+	});
 }
 
 /** A zone's loop is drawn through this many points, and with a brush this share of its width. */

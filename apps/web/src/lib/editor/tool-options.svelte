@@ -1,7 +1,8 @@
 <!--
-	The choices of the painting tool in hand: the classes an area tool paints, or what a stroke
-	of the Area tool does. A choice that cannot be made now stays in reach of the pointer and
-	the keyboard, so that its tooltip can say why and what would allow it.
+	The choices of the tool in hand: the classes an area tool paints, what a stroke of the Area
+	or the Realm tool does, or what the Settlement tool puts on the map. A choice that cannot be
+	made now stays in reach of the pointer and the keyboard, so that its tooltip can say why and
+	what would allow it.
 -->
 <script lang="ts">
 	import * as Kbd from '#lib/components/ui/kbd/index.js';

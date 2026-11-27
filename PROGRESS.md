@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M3 (civilization and politics) is under way: named areas, which open it, and realms are built (see "Areas" and "Realms" below). Next in it: settlements, roads and bridges. M2 (terrain) is built; its usability checkpoint, with M0's, is what is left of it
-**Last updated:** 2026-11-25 (realms and areas; before them opening ahead, edits, the View stage, the sliders and round hills: see below)
+**Milestone:** M3 (civilization and politics) is built: named areas, realms, settlements, and roads with their bridges (see "Areas", "Realms", "Settlements" and "Roads" below). M2 (terrain) is built; its usability checkpoint, with M0's, is what is left of it
+**Last updated:** 2026-11-26 (roads and bridges; before them settlements, a faster first open, realms and areas: see below)
 
 ## Milestones
 
@@ -16,7 +16,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 | M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                   |
 | M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                      |
 | M2: Terrain                         | Done (checkpoint pending) | See "M2 so far" through "M2 close-out" below. Left: the usability checkpoint, with M0's |
-| M3: Civilization & politics         | In progress               | Areas and realms built (see "Areas", "Realms"). Left: settlements, roads, bridges       |
+| M3: Civilization & politics         | Done (2026-11-26)         | See "Areas" through "Roads" below                                                       |
 | M4: Labels & overrides              | Not started               |                                                                                         |
 | M5: Accounts, cloud & collaboration | Not started               |                                                                                         |
 | M6: Maps, export & polish → R1      | Not started               |                                                                                         |
@@ -507,10 +507,88 @@ Realms cost a frame about 1.1 ms where they show: four reads of the tile's field
 
 **Not done, on purpose** (DEFERRED): provinces nested in realms, borders along ridges, a border tool, a choice of a realm's color, more kinds of polity with a choice among them, and the three costs above that are left (the roomiest point, carrying every realm when any river changes, cutting every realm to a one-ring coast).
 
+## A faster first open (2026-11-26)
+
+Two costs went, with nothing in any map changed.
+
+- **The roomiest point, ten times faster.** `poleOf` measured every cell it tried against every edge of an outline. A cell is now measured against the edges near enough to matter, handed down from the cell it was cut from, and told inside from outside by the edges in its own row. It finds the very same point, held by a test against a search of every edge. Three realms on the archipelago: 33 to 3.3 ms; twelve on the heavy world: 184 to 18.6 ms.
+- **A stroke is clipped against what it comes near** (`near-clip.ts`). The clipper reads every vertex it is given, and a fold gave it the whole coast for every stroke. Now only the rings a stroke comes near are sent, and of those only the stretches near it, each far stretch stood in for by a few chords and put back afterwards. What comes out is what clipping everything gives, point for point and in order; wherever that cannot be made sure of, everything is clipped as before (75 of the heavy fixture's 1,158 clips). What was learned of the clipper on the way is in `docs/clipper2-ts-notes.md`. Stored folds are of version 2.
+
+**What it gives** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`): the heavy world with terrain opens for the first time in 5.2 s where it took 11.1 s (its coast stage 1.5 s, from 7.2 s); 1,000 strokes fold in 1.3 s, from 6.8 s; a realm's stroke takes 90 ms on the heavy world, from 142 ms, and 36 ms on the archipelago, from 49 ms. Left of the heavy first open: heights 1.8 s, the coast 1.5 s, cover 0.7 s, territories 0.6 s.
+
+**Tests:** 17 new in the engine (the roomiest point against a search of every edge; near clipping against clipping everything, each thing it reproduces checked by taking it out).
+
+## Settlements (2026-11-26)
+
+Settlements follow realms in M3 (PLAN D75): marks put on the map at a point, each with a name. How they look is the owner's pick of three rounds of renders.
+
+- **The Settlement tool** (S) belongs to Places and has no brush. The pack names it and lists what it puts: a village, a town, a city and a capital, and a landmark, which is a site. A mark not yet on the map is drawn faint where a click would put it; the click puts it there to wait for its name, typed beside it, and the name makes it: one undo step.
+- **Near a river or a shore it stands on it**, shown before the click by a ring and by the words beside the pointer; Alt (Option on an Apple keyboard) puts it exactly where clicked. The document keeps where it was put and what kind of thing it was put on, never where it stands: on every derive it stands on the nearest of that kind within 4 mm on paper, so a river that moves takes its towns along.
+- **Moved by a drag** of its mark or its name, one undo step; renamed and removed like any name. In the outline, under the pointer, by keyboard, and selected only in the View stage.
+- **The look**: a dot, a ring, a ring round a dot, a ring round a star for a capital, a triangle for a landmark, each on a rimmed plate of paper, sized on paper. Marks are a list of their own in the scene, drawn over the surface by Pixi and as vector shapes in SVG export.
+- **Keys in a tool's hint are key caps** (the owner's ask), called what the keyboard in use calls them: Option or Alt. A hint names a key with `keyCap`; a test keeps keys from being spelled out.
+- **Found on the way**, in what a frame costs: with 1,500 settlements a frame of a pan took 52 ms at 100% against 8.6 ms with none. The marks cost nothing; the names did: each tag was looked up through the whole list and moved by a transform of its own on every frame. Tags are now laid out from a point near the view's middle and moved all together by one transform, and past 120 marks in view only the largest keep their names. With 1,500 settlements a frame costs what it does with none (8.6, 10.6, 7.1 and 0.4 ms at 100%, 200%, 400% and 1600%).
+- **Found on the way**, in the tokens: muted text read 4.15:1 on a hovered or selected row and 4.42:1 on a sunken surface, where AA asks 4.5:1. The muted tone is a little darker now, and a test holds the text tokens to 4.5:1 on every surface in both themes.
+- **Found on the way**, in the tools' tooltips: a tool's name and what it does stood side by side, the words in a narrow column. The name and its key now stand over the words.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, 40 settlements on the archipelago and 1,500 on the heavy world): 3 and 19 ms of a first open; a land stroke 1 and 18 ms, a mountain stroke under 1 and 8 ms, any other change 3 ms at most; putting or moving one, 1 and 4 ms in all.
+
+**Tests:** 1,094 unit, property and component tests (131 new since realms: the 17 above, and 114 here: where a point feature stands, on a river, on a shore, kept and fresh, and the marks made of it; the document's commands with undo, merges and quarantine; the marks of both styles, the star among them, each on its paper and told from every ground; the editor putting, moving, renaming and removing; the tool's options, the outline, the canvas by pointer and by keyboard and the View stage's hold, with axe checks; names moved by one transform, held beside their marks, and the largest first; key names by keyboard and key caps in hints; the tooltip's layout; the text tokens' contrast), 38 GPU tests (6 new: marks over the land, lifted with it, a ring, a triangle, a star's gaps, a palette change, and a mark not yet on the map), the scene golden extended to pin where seven settlements stand, the same in Chromium, Firefox and WebKit, and 21 end-to-end tests (1 new: settlements put, held to a shore, freed by the key, moved, undone, kept across a reload, and the capital's star read off the canvas).
+
+**Not done, on purpose** (DEFERRED): settlements as blocks of streets, a change of class, a least size for a mark on screen, marks on a world's card, and the danger color's contrast as text.
+
+## Roads (2026-11-26)
+
+Roads follow settlements in M3 (PLAN D76): routes drawn roughly from one place to another, each finding its own way, with a bridge wherever it crosses a river. How they look is the owner's pick of three renders (dashed, dotted, a solid road with a dashed trail): the third.
+
+- **The Road tool** (D) belongs to Places and draws with the brush. The pack names it and lists what it draws: a road, and a trail, which minds a climb less. A stroke is drawn roughly along the way the road should take. The band it takes is the room the road has to find its way in, shown while it is drawn and until the map shows the road. One stroke, one undo step.
+- **It finds its own way.** On every derive the way is the easiest between the stroke's ends inside the band, on the ground as the rivers carved it: it winds to keep its climbs gentle, takes the lowest pass in reach, crosses a river where that costs least, and goes round a lake while there is land to go round on. Over open water it runs in sparse dots. The document keeps the stroke and never the way, so land that moves a pass moves the road.
+- **Bridges are derived.** Two rails stand wherever a road crosses a watercourse that carries water, as long as the water is wide. Nothing of them is stored: a road removed takes its bridges with it.
+- **A road joins what it is begun or let go on**: a settlement whose mark the brush touches, or another road. A ring shows the hold before the press and while the road is drawn, with the words beside it ("Road from Holt", "Trail to this road"); Alt (Option on an Apple keyboard) leaves that end free. An end at a settlement lies where the settlement stands, so a town that is moved takes its roads along. An end on a road lies on that road's way, at the point nearest where it was drawn to, found again on every derive: a branch stays joined when the road it joins finds another way. With the town or the road gone the end lies where it was drawn, and takes it up again on an undo.
+- **A brush of its own.** The Road tool's brush opens twice as wide as one that paints and keeps a size of its own: a fine brush taken up for a coast would leave a road no room to go round a hill. It goes no narrower than the room every road is given, 1 mm on paper to either side, and its button says why.
+- **By keyboard.** Enter begins a road where the keyboard's pointer is, the arrows take it along, and Enter ends it. Escape gives it up.
+- **Told without a name.** A road has no name of its own. The outline lists roads after the names, each by the settlements it runs between and by how long its way is ("Holt to Wick", "Road, 905 km"), and the pointer says the same with Select. A road is selected with Select or from its row, outlined along its line, and removed with Delete or its row's button: one undo step. Where the world is only viewed a road is selected, and never drawn or removed.
+- **In the document** a road is a route: a line feature that keeps its class, its stroke, how far from the stroke its way may run, and what each end holds on to (DATA_MODEL §4.3, §4.5). Two commands, one undo step each: `drawRoute`, `removeRoute`. A broken record or stroke is quarantined; an end gone wrong costs a road nothing but that end's hold.
+- **In the engine** routes are a stage of their own, after the surface and the points. A way is searched through a lattice of points anchored to the world, in whole meters with ties to the first point, so every browser finds the same way: the scene golden now pins the fixture's five routes, their join and their nine bridges, and is identical in Chromium, Firefox and WebKit. A way is kept while its stroke, its ends, its class and the ground and the water in its reach stand. The terrain is untouched: with routes and without, every tile of the fixture is the very object it was.
+- **The look**: a road is a solid line in the marks' ink on a rim of paper, a trail a finer one in dashes. Over a lake or the sea a road runs in dashes and a trail in sparse dots. Built with the very values the pick was rendered with, in Ink and in Atlas.
+- **In the scene** a road is a line listed apart from the surface: the stretches of it that are in sight, cut where nearer ground hides it, each point with the height of its ground, its dashes in step across whatever hides them. Pixi and SVG export draw the same strokes.
+- **Found on the way**, in what the page pays for a change:
+  - A scene's lines and marks crossed from the engine worker whole on every derive: 6.9 ms on the heavy world, where the engine takes 6 ms to draw a road. They cross by name while they stand, as tiles do: 1.7 ms is left, for where names stand and how long roads are.
+  - The renderer made one drawing of every line and one of every mark, and made it again when any one changed: about 80 ms on the page for one road drawn among a thousand, about 20 ms for one settlement moved among 1,500. Both are drawn in parts of the map now, eight across its longer side: a change redraws the part it is in (about 3 ms, and 1 to 2 ms), parts out of view are passed over, and a frame costs what it did. Where two things of different parts overlap, the one listed later is still drawn over the other.
+- **Found on the way**, in the parts: the randomized test of the order things are drawn in found, about one run in four, two things that meet in a part of the map neither begins in, drawn in whichever order their parts came. They are looked for there too now. The case is pinned, and the property tries 2,000 listings where it tried 100.
+- **Found on the way**, in how tests are kept: `pnpm test` kept each package's result by that package's own files alone, so a change in a package it imports brought back an old pass. When the roads' look changed, the export's tests showed green with one of them failing. A package's tests now depend on the type checks of the packages it imports, and run again when those change.
+- **Found on the way**, in the settlements: a bridge is a mark of the scene's, and every mark was something to point at, so over a bridge the Settlement tool showed nothing to put and a drag moved nothing. Only the marks of settlements and sites are pointed at now. And a world's card was drawn again for every settlement put, though it shows none: its picture is of the land alone.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, 12 routes on the archipelago and 1,000 on the heavy world, a quarter of them spurs that join another; medians of five)
+
+| World              | Routes | Their share of a first open | A road drawn, in all | Their share of a land stroke | Of a mountain stroke | Of any other change |
+| ------------------ | ------ | --------------------------- | -------------------- | ---------------------------- | -------------------- | ------------------- |
+| Archipelago        | 12     | 27 ms of 1.6 s              | 3 ms                 | 1 ms                         | under 1 ms           | under 1 ms          |
+| Heavy with terrain | 1,000  | 0.7 s of 6.2 s              | 6 ms                 | 44 ms                        | 18 ms                | 1 ms                |
+
+A way takes about 0.7 ms to find, and an edit finds again only the ways whose reach it changed. A road drawn on the heavy world reaches the page in about 11 ms: 6 in the engine, 1.7 crossing over, about 3 drawn.
+
+**A frame** (3456 x 2234 canvas, M1 Pro, frame cap off; `PERF=1 pnpm --filter web test:e2e magnify`, the heavy world with twelve realms and 1,500 settlements, runs alternated)
+
+| Magnification | No roads | 1,000 roads | Triangles a frame, without and with |
+| ------------- | -------- | ----------- | ----------------------------------- |
+| 100%          | 8.6 ms   | 8.8 ms      | 2.0 M and 2.8 M                     |
+| 200%          | 10.6 ms  | 10.7 ms     | 1.8 M and 2.1 M                     |
+| 400%          | 7.1 ms   | 7.2 ms      | 0.81 M and 0.86 M                   |
+| 1600%         | 0.4 ms   | 0.5 ms      | 0.27 M and 0.14 M                   |
+
+Roads cost a frame 0.1 to 0.2 ms at 100% and 200% and nothing that can be measured closer in. Drawn in parts they measure what one drawing did, run against it by turns (9.1 and 9.0 ms at 100% on a busier machine), with 94 more draw calls at 100% and, closer in, fewer triangles than before there were roads: marks out of view are passed over too. The heavy world opens for the first time in 6.4 s in the browser where it took 5.6 s.
+
+**Against PLAN §2:** a road drawn is a one-feature edit and meets its 16 ms on both worlds, the page's share counted. A land stroke on the heavy world, which misses its budget as every stroke there does, takes 44 ms longer with 1,000 roads; a first open takes 0.7 s longer.
+
+**Tests:** 1,224 unit, property and component tests (130 new since settlements: a way over level ground, through high ground and across water, and what any way keeps to; the routes of a derived world, kept and fresh, and a route joined to another, in any order and round a ring; the document's commands with undo, merges and quarantine; a line's dashes; the pack's routes and both styles' lines; the editor drawing, joining, selecting and removing roads; the tool's options and brush, the outline, the canvas by pointer and by keyboard and the View stage's hold, with axe checks; a road under the pointer; lines and marks crossing by name), 59 GPU tests (21 new: lines over the land, dashed, dotted, lifted, under the marks and recolored; the ring round what a road would join; parts drawn again one at a time, passed over out of view, and in the order the scene lists), the scene golden extended to pin the fixture's routes and bridges, the same in Chromium, Firefox and WebKit, and 22 end-to-end tests (1 new: two settlements joined by a road, a trail joined to it, both read off the canvas, one removed and brought back, and a reload).
+
+**Not done, on purpose** (DEFERRED): named roads, a bend dragged or a road drawn again, a settlement that holds on to a road, roads that share a way, cover cleared along roads, a least width for a line on screen and roads on a world's card, ways found off the derive, and lines drawn through fewer triangles.
+
 ## Next up
 
 1. **The usability checkpoint** for M0 and M2, whenever testers are at hand.
-2. **M3, on from realms:** settlements and sites with anchors, then routes with their bridges (PLAN §8).
+2. **M4:** labels and overrides (PLAN §8).
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 
 ## Known notes

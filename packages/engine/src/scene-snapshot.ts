@@ -17,10 +17,10 @@ export interface SceneSnapshot {
 
 /**
  * A digest of everything a derive reads. Strokes never change, so each stands for itself by
- * its id, a zone's strokes as much as a layer's; everything else goes in whole, the polities
- * among it.
+ * its id, a zone's strokes as much as a layer's; a route goes in by every point of its
+ * stroke; everything else goes in whole, the polities among it.
  */
-export function inputDigest({ layers, zones = [], ...rest }: DeriveInput): string {
+export function inputDigest({ layers, zones = [], routes = [], ...rest }: DeriveInput): string {
 	const digest = new Fingerprint().addString(JSON.stringify(rest));
 	for (const ops of [layers.surface, layers.relief, layers.cover, layers.political]) {
 		digest.add(ops.length);
@@ -34,6 +34,13 @@ export function inputDigest({ layers, zones = [], ...rest }: DeriveInput): strin
 			.addString(JSON.stringify(stand ?? null));
 		digest.add(ops.length);
 		for (const op of ops) digest.addString(op.id);
+	}
+	digest.add(routes.length);
+	for (const { id, classId, path, corridorM, from, to } of routes) {
+		digest.addString(id).addString(classId).addNumber(corridorM);
+		digest.addString(JSON.stringify([from ?? null, to ?? null]));
+		digest.add(path.length);
+		for (const value of path) digest.addNumber(value);
 	}
 	return digest.digest();
 }
@@ -56,11 +63,14 @@ export function restoreScene(
 	const stored = snapshot as Partial<SceneSnapshot>;
 	if (stored.build !== build || stored.digest !== inputDigest(input)) return undefined;
 	if (!Array.isArray(stored.derived?.scene?.items)) return undefined;
-	if (!Array.isArray(stored.derived.places)) return undefined;
+	if (!Array.isArray(stored.derived.places) || !Array.isArray(stored.derived.routes)) {
+		return undefined;
+	}
 	// Nothing was folded to show it.
 	return {
 		scene: stored.derived.scene,
 		places: stored.derived.places,
+		routes: stored.derived.routes,
 		stats: { opsReplayed: 0 },
 	};
 }

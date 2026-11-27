@@ -14,8 +14,8 @@
 // which territory's outline it is: the two territories either side of a border carry it
 // alike, and nothing opens between them.
 import { area, FillRule, type Path64, type Paths64, union } from 'clipper2-ts';
+import { wetOf } from './course-water';
 import { distance } from './geometry';
-import { wetOf } from './places';
 import type { Watercourse } from './terrain/watercourses';
 
 export interface SnapView {

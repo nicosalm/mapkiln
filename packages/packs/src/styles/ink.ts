@@ -2,7 +2,120 @@
 // slopes turn from the light and edged where the ground folds out of sight; water is a tone
 // that deepens with the sea floor, and the coast is the lit bank and the dark line where it
 // meets the water. Nothing natural is drawn as a stroke. Sizes are paper millimeters.
-import type { StylePack } from './types';
+import type { BridgeStyle, LineStyle, StylePack, SymbolShape } from './types';
+
+/** A mark's ink line is this wide, and a rim of paper this wide stands round its ink on any ground. */
+const MARK_LINE_MM = 0.15;
+const MARK_RIM_MM = 0.14;
+
+const disc = (radiusMm: number, color: SymbolShape['color'] = 'symbol'): SymbolShape => ({
+	kind: 'disc',
+	radiusMm,
+	color,
+});
+/** A ring whose line lies about the radius given. */
+const ring = (radiusMm: number): SymbolShape => ({
+	kind: 'ring',
+	radiusMm,
+	widthMm: MARK_LINE_MM,
+	color: 'symbol',
+});
+/** The paper under a mark whose ink reaches this far from its point. */
+const plate = (inkReachMm: number): SymbolShape => disc(inkReachMm + MARK_RIM_MM, 'symbol-halo');
+
+/** A triangle with its point up, its corners this far from its middle. */
+const TRIANGLE_CORNERS = [
+	[0, -1],
+	[0.866, 0.5],
+	[-0.866, 0.5],
+] as const;
+const triangle = (cornerMm: number, color: SymbolShape['color']): SymbolShape => ({
+	kind: 'polygon',
+	pointsMm: TRIANGLE_CORNERS.map(([x, y]) => [x * cornerMm, y * cornerMm] as const),
+	color,
+});
+const LANDMARK_CORNER_MM = 0.5;
+/** A triangle's rim is as wide at its sides as a round mark's: its corners then stand twice that far out. */
+const TRIANGLE_RIM_OF_SIDE = 2;
+
+/**
+ * The ten corners of a five-pointed star with one point up, as directions from its middle: a
+ * tip, then the inner corner beside it, in turn. An inner corner stands this share of a tip's
+ * distance out: that of a star drawn in five straight strokes.
+ */
+const STAR_CORNERS = [
+	[0, -1],
+	[0.588, -0.809],
+	[0.951, -0.309],
+	[0.951, 0.309],
+	[0.588, 0.809],
+	[0, 1],
+	[-0.588, 0.809],
+	[-0.951, 0.309],
+	[-0.951, -0.309],
+	[-0.588, -0.809],
+] as const;
+const STAR_INNER_OF_TIP = 0.382;
+/** A star with its tips this far from its middle. */
+const star = (tipMm: number): SymbolShape => ({
+	kind: 'polygon',
+	pointsMm: STAR_CORNERS.map(([x, y], corner) => {
+		const outMm = corner % 2 === 0 ? tipMm : tipMm * STAR_INNER_OF_TIP;
+		return [x * outMm, y * outMm] as const;
+	}),
+	color: 'symbol',
+});
+
+/**
+ * Settlements by size, each with a design of its own (the owner's picks of renders,
+ * 2026-11-26): a village is a dot, a town a ring, a city a ring round a dot, a capital a
+ * larger ring round a star. A landmark is a triangle with its point up.
+ */
+const SYMBOLS: Record<string, readonly SymbolShape[]> = {
+	village: [plate(0.26), disc(0.26)],
+	town: [plate(0.44), ring(0.44 - MARK_LINE_MM / 2)],
+	city: [plate(0.66 + MARK_LINE_MM / 2), ring(0.66), disc(0.27)],
+	capital: [plate(0.96 + MARK_LINE_MM / 2), ring(0.96), star(0.72)],
+	landmark: [
+		triangle(LANDMARK_CORNER_MM + MARK_RIM_MM * TRIANGLE_RIM_OF_SIDE, 'symbol-halo'),
+		triangle(LANDMARK_CORNER_MM, 'symbol'),
+	],
+};
+
+/** A dash this short is a dot: the line's round ends are all there is of it. */
+const DOT_MM = 0.001;
+
+/**
+ * Routes are lines in the marks' ink, each on a rim of paper (the owner's pick of three
+ * renders, 2026-11-26): a road is a solid line, a trail a finer one in dashes. Over a lake
+ * or the sea a road runs in dashes and a trail in sparse dots.
+ */
+const ROUTES: Record<string, LineStyle> = {
+	road: {
+		widthMm: 0.17,
+		color: 'symbol',
+		rim: { widthMm: MARK_RIM_MM, color: 'symbol-halo' },
+		afloatDashMm: [0.5, 0.4],
+	},
+	trail: {
+		widthMm: 0.12,
+		color: 'symbol',
+		rim: { widthMm: MARK_RIM_MM, color: 'symbol-halo' },
+		dashMm: [0.5, 0.3],
+		afloatDashMm: [DOT_MM, 0.5],
+	},
+};
+
+const BRIDGE: BridgeStyle = {
+	gapMm: 0.55,
+	railMm: MARK_LINE_MM,
+	pastMm: 0.25,
+	leastMm: 0.8,
+	flareMm: 0.25,
+	rimMm: MARK_RIM_MM,
+	color: 'symbol',
+	rim: 'symbol-halo',
+};
 
 export const inkStyle: StylePack = {
 	id: 'builtin:ink',
@@ -41,6 +154,8 @@ export const inkStyle: StylePack = {
 			'realm-7': '#b3569c',
 			'realm-8': '#9a3046',
 			border: '#23262b',
+			symbol: '#23262b',
+			'symbol-halo': '#fdfcfa',
 		},
 		dark: {
 			paper: '#30333a',
@@ -75,6 +190,8 @@ export const inkStyle: StylePack = {
 			'realm-7': '#964884',
 			'realm-8': '#8c2d40',
 			border: '#07080a',
+			symbol: '#e8e6e1',
+			'symbol-halo': '#15171a',
 		},
 	},
 	terrain: {
@@ -150,4 +267,7 @@ export const inkStyle: StylePack = {
 		forest: { density: 1 },
 		woodland: { density: 0.3 },
 	},
+	symbols: SYMBOLS,
+	routes: ROUTES,
+	bridge: BRIDGE,
 };
