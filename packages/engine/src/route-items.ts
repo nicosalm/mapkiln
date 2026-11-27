@@ -20,10 +20,10 @@ import {
 	type MarkShape,
 	SURFACE_TILE_CELLS,
 } from '@map/scene';
-import { Fingerprint } from '@map/shared';
+import { Fingerprint, hashString } from '@map/shared';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
-import { type Crossing, findWay, type Way, type WayView } from './routes';
+import { type Crossing, findWay, type Way, type WayView, wanderReachM } from './routes';
 import { type GroundReader, groundReader, type Heights } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 
@@ -64,6 +64,8 @@ export interface RouteView {
 	/** The classes of route the world's content pack has: each names its routing profile. */
 	classes: readonly RouteClass[];
 	style: Pick<StylePack, 'routes' | 'bridge'>;
+	/** The world's seed: where a way wanders is anchored to the world by it. */
+	seed: number;
 	metersPerMm: number;
 	/** The scene's tilt: map meters the ground is drawn up the page per meter of height. */
 	liftPerM: number;
@@ -585,6 +587,11 @@ export function routedItems(
 		straightenWithin: generator.straightenWithin,
 		roundM: generator.roundMm * metersPerMm,
 		roundPoints: generator.roundPoints,
+		wanderM: generator.wanderMm * metersPerMm,
+		wanderWavelengthM: generator.wanderWavelengthMm * metersPerMm,
+		wanderBends: generator.wanderBends,
+		wanderSeed: hashString('route/wander', view.seed),
+		cellM: heights.cellM,
 		metersPerMm,
 		extent: view.extent,
 	};
@@ -593,6 +600,7 @@ export function routedItems(
 		view.classes,
 		view.style.routes,
 		view.style.bridge,
+		view.seed,
 		metersPerMm,
 		view.liftPerM,
 		view.maxHeightM,
@@ -649,7 +657,10 @@ export function routedItems(
 		if (made) made.joins = joins;
 		else {
 			const reachM =
-				Math.max(feature.corridorM, wayView.leastCorridorM) + wayView.stepM * 2 + reachOfRead;
+				Math.max(feature.corridorM, wayView.leastCorridorM) +
+				wayView.stepM * 2 +
+				reachOfRead +
+				wanderReachM(wayView);
 			let minX = Number.POSITIVE_INFINITY;
 			let minY = Number.POSITIVE_INFINITY;
 			let maxX = Number.NEGATIVE_INFINITY;

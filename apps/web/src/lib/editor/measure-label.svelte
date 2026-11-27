@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Editor } from './editor.svelte';
-	import { measuredMeters } from './measure';
 	import { formatDistance } from './scale';
 	import { worldToScreen } from './view';
 
@@ -11,7 +10,8 @@
 	const EDGE_MARGIN_PX = 72;
 
 	const measurement = $derived(editor.tool === 'measure' ? editor.measurement : undefined);
-	const distance = $derived(measurement && formatDistance(measuredMeters(measurement)));
+	const measuredM = $derived(measurement && editor.measuredM);
+	const distance = $derived(measuredM === undefined ? undefined : formatDistance(measuredM));
 	const position = $derived.by(() => {
 		if (!measurement) return undefined;
 		const end = worldToScreen(measurement.to, editor.view, editor.bounds, editor.viewport);

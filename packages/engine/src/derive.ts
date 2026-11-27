@@ -610,6 +610,7 @@ export function deriveMap(
 				generator: config.routes,
 				classes: content.routes.classes,
 				style,
+				seed: frame.seed,
 				metersPerMm: view.metersPerMm,
 				liftPerM: look.liftPerM,
 				maxHeightM: maxHeightM(config.terrain),

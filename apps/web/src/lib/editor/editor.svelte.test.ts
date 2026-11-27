@@ -322,6 +322,42 @@ describe('Editor', () => {
 		expect(editor.measurement).toBeUndefined();
 	});
 
+	it('measures how far apart the places at the ends lie, not how far apart they are drawn', async () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		editor.paint({ layer: 'relief', value: 'mountains' }, [square(0)], CORRIDOR_M);
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		// The highest place in sight on the mountains: drawn farthest up the page, and found
+		// again under the pointer where it is drawn.
+		const PROBES = 24;
+		let high = { x: 0, y: 0 };
+		let liftM = 0;
+		for (let i = 0; i < PROBES; i++) {
+			for (let j = 0; j < PROBES; j++) {
+				const place = {
+					x: -SQUARE_HALF_M + ((i + 0.5) / PROBES) * SQUARE_HALF_M * 2,
+					y: -SQUARE_HALF_M + ((j + 0.5) / PROBES) * SQUARE_HALF_M * 2,
+				};
+				const drawn = editor.pageOf(place);
+				const seen = Math.abs(editor.groundPoint(drawn).y - place.y) < 1;
+				if (seen && place.y - drawn.y > liftM) {
+					high = place;
+					liftM = place.y - drawn.y;
+				}
+			}
+		}
+		const MIN_LIFT_M = 1_000;
+		expect(liftM).toBeGreaterThan(MIN_LIFT_M);
+		// Out on the sea to the south, the ground is drawn where it lies.
+		const SEA_PAST_M = 100_000;
+		const low = { x: high.x, y: SQUARE_HALF_M + SEA_PAST_M };
+		expect(editor.pageOf(low)).toEqual(low);
+		editor.startMeasure(editor.pageOf(low));
+		editor.moveMeasure(editor.pageOf(high), false);
+		editor.endMeasure();
+		expect(editor.measuredM).toBeCloseTo(low.y - high.y, 0);
+	});
+
 	it('offers the content pack classes plus Clear for area tools', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		const relief = editor.areaOptions('relief');

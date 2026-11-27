@@ -5,7 +5,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 ## Current
 
 **Milestone:** M3 (civilization and politics) is built: named areas, realms, settlements, and roads with their bridges (see "Areas", "Realms", "Settlements" and "Roads" below). M2 (terrain) is built; its usability checkpoint, with M0's, is what is left of it
-**Last updated:** 2026-11-26 (roads and bridges; before them settlements, a faster first open, realms and areas: see below)
+**Last updated:** 2026-11-26 (rounder roads and Measure on the ground; before them roads and bridges, settlements, a faster first open, realms and areas: see below)
 
 ## Milestones
 
@@ -584,6 +584,39 @@ Roads cost a frame 0.1 to 0.2 ms at 100% and 200% and nothing that can be measur
 **Tests:** 1,224 unit, property and component tests (130 new since settlements: a way over level ground, through high ground and across water, and what any way keeps to; the routes of a derived world, kept and fresh, and a route joined to another, in any order and round a ring; the document's commands with undo, merges and quarantine; a line's dashes; the pack's routes and both styles' lines; the editor drawing, joining, selecting and removing roads; the tool's options and brush, the outline, the canvas by pointer and by keyboard and the View stage's hold, with axe checks; a road under the pointer; lines and marks crossing by name), 59 GPU tests (21 new: lines over the land, dashed, dotted, lifted, under the marks and recolored; the ring round what a road would join; parts drawn again one at a time, passed over out of view, and in the order the scene lists), the scene golden extended to pin the fixture's routes and bridges, the same in Chromium, Firefox and WebKit, and 22 end-to-end tests (1 new: two settlements joined by a road, a trail joined to it, both read off the canvas, one removed and brought back, and a reload).
 
 **Not done, on purpose** (DEFERRED): named roads, a bend dragged or a road drawn again, a settlement that holds on to a road, roads that share a way, cover cleared along roads, a least width for a line on screen and roads on a world's card, ways found off the derive, and lines drawn through fewer triangles.
+
+## Rounder roads, and Measure on the ground (2026-11-26)
+
+Roads read as too sharp and straight (the owner's words). Three looks were rendered beside the roads as they were: rounder bends, rounder bends with a gentle wander, and with more wander. The owner picked the gentle wander (PLAN D77), and it is built as rendered: the scene's fingerprint matched the render's, and after the fixes below the panels differ only where a road keeps off a river's bank and where one corner is now eased.
+
+- **Wide bends.** A corner of a way is rounded over up to 2.5 mm on paper either side of it (it was 0.8 mm), through 16 points, so a bend turns a few degrees from one stretch to the next. A curve that does not fit is tried smaller, six times, down to under a tenth of a millimeter. A curve may not cost more over the ground than the corner it replaces, beyond what a stretch drawn straight may: without that, a wide curve went over the shoulder of a pass, 56 m higher on the test ridge.
+- **A gentle wander.** On level ground away from water a way swings aside by up to about 0.5 mm on paper, in bends about 6 mm long with bends half as long and half as far on them: a swing of the plane anchored to the world, as rivers meander, so two roads over the same ground wander alike. It holds at its ends, over and across water and within a lattice step of any water's bank, and eases into its wander over a bend's length from each hold. A point swings less where the swing would climb, so a road keeps to a valley floor and to its pass. A wandered way crosses what the way as found crosses and runs as far afloat, or it does not wander.
+- **Measure reads the ground.** Roads say how long they are over the ground, which was the trigger to make Measure do the same (DEFERRED): it says how far apart the places under the ends of its line lie, however high either stands. The line is drawn where it was dragged.
+- **Found on the way**:
+  - The wander as first built held still wherever water lay within its widest swing. On a map with a river every few millimeters that held most of every road, and where it was free it moved less than a quarter millimeter. It now swings, and holds only where the swung way comes near water, leaves its band or crosses a river, and then swings again.
+  - A river's water reaches past its course's middle line. The wander kept clear of the line, so on the widest rivers a road could have wandered into the water. It keeps clear of the bank.
+  - A swing stretches a way here and there, up to one and a half lattice steps between points on the fixture, and a line is drawn through points no farther apart than the lattice's so it can follow the ground it is lifted by. A wandered way is drawn through points as close as before.
+  - The wider rounding, tried four times, no longer fit its smallest curve into a bend pressed against the edge of its band, and left such a bend sharp: 68 degrees at one point, where the old rounding turned 13 at most. It is tried six times.
+  - A test held a road to climbing no higher than a trail on a ridge, but both ran straight over its crest and it passed on a tie. Given room to reach the pass, the road takes it and the trail goes over the shoulder, and the test holds them apart.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, four runs of each, alternated with the commit before; medians):
+
+| World                             | Edit            | Routes, before | Routes, now | In all, before | In all, now |
+| --------------------------------- | --------------- | -------------- | ----------- | -------------- | ----------- |
+| Archipelago (12 routes)           | First open      | 23 ms          | 24 ms       | 1.67 s         | 1.66 s      |
+|                                   | Road drawn      | 2 ms           | 3 ms        | 2.5 ms         | 3 ms        |
+| Heavy with terrain (1,000 routes) | First open      | 665 ms         | 792 ms      | 5.78 s         | 6.03 s      |
+|                                   | Land stroke     | 40.5 ms        | 56 ms       | 633 ms         | 671 ms      |
+|                                   | Mountain stroke | 16.5 ms        | 23.5 ms     | 289 ms         | 301 ms      |
+|                                   | Road drawn      | 2 ms           | 2 ms        | 6.5 ms         | 6.5 ms      |
+
+A way takes about 0.8 ms to find where it took 0.7: the wider rounding tries more curves, and the wander reads the ground along each swing and looks for water near every point it moves. A road drawn meets its 16 ms (PLAN §2) as before; a land and a mountain stroke on the heavy world, over their budget before, take 16 and 7 ms more.
+
+**A frame** (3456 x 2234 canvas, M1 Pro, frame cap off; `PERF=1 pnpm --filter web test:e2e magnify`, the heavy world with 1,000 roads, runs alternated, two of each): 9.0 and 9.7 ms before against 9.3 and 9.4 now at 100%, 10.8 and 11.3 against 10.7 and 11.3 at 200%, 7.7 and 6.8 against 7.3 and 7.5 at 400%, and 0.5 at 1600% throughout: no change the runs can tell apart (they varied by up to 0.9 ms between runs this time). Roads are drawn through more points, 61,000 on the heavy world where they had 51,600, most of them in the rounder bends: a frame at 100% draws 2.91 million triangles where it drew 2.82 million.
+
+**Tests:** 1,236 unit, property and component tests (12 new: the wander on level ground, alike on the same ground, kept to a valley floor, clear of a river's bank at two widths, reading water as far as the widest bank, crossing where the way as found crosses, and a property over random strokes on every test ground that it crosses no other water, runs no farther afloat and keeps its points close; bends no higher than the way as found, turning gradually, even against the edge of the band; the pack's wander gentler than a river's meander; Measure across lifted ground), scene goldens updated deliberately for the roads and identical in Chromium, Firefox and WebKit, 22 end-to-end tests.
+
+**Not done, on purpose** (DEFERRED): a road eased round a sharp bend drawn with a narrow brush, where any curve would leave the band.
 
 ## Next up
 

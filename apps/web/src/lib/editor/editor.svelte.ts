@@ -104,7 +104,7 @@ import {
 import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
-import { constrainToAngles, type Measurement } from './measure';
+import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
 	isPainted,
 	isPoint,
@@ -2062,6 +2062,19 @@ export class Editor {
 	clearMeasurement(): void {
 		this.measurement = undefined;
 		this.measuring = false;
+	}
+
+	/**
+	 * How far apart the places at the ends of the measured line lie: the ground under each end,
+	 * which on high ground is drawn farther up the page than it lies.
+	 */
+	get measuredM(): number | undefined {
+		const { measurement } = this;
+		if (!measurement) return undefined;
+		return measuredMeters({
+			from: this.groundPoint(measurement.from),
+			to: this.groundPoint(measurement.to),
+		});
 	}
 
 	toggleGrid(): void {

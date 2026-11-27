@@ -41,6 +41,14 @@ export interface RouteGenerator {
 	roundMm: number;
 	/** A rounded corner is drawn through this many points. */
 	roundPoints: number;
+	/**
+	 * Where the ground is level and no water is near, a way wanders aside from the line it was
+	 * found on, as far as this on paper: bends on bends, `wanderBends` sizes in all, each half as
+	 * long and half as far as the last, the longest `wanderWavelengthMm`. Nothing wanders at 0.
+	 */
+	wanderMm: number;
+	wanderWavelengthMm: number;
+	wanderBends: number;
 	/** Routing profiles by id: each of a content pack's route classes names its own. */
 	profiles: Record<string, RoutingProfile>;
 }
@@ -49,8 +57,11 @@ export const routeGenerator: RouteGenerator = {
 	stepMm: 0.3,
 	leastCorridorMm: 1,
 	straightenWithin: 0.02,
-	roundMm: 0.8,
-	roundPoints: 6,
+	roundMm: 2.5,
+	roundPoints: 16,
+	wanderMm: 0.5,
+	wanderWavelengthMm: 6,
+	wanderBends: 2,
 	profiles: {
 		road: { easyGrade: 0.03, steepestCost: 40, bridgeMm: 3, bridgeOfWidth: 20, waterCost: 12 },
 		trail: { easyGrade: 0.08, steepestCost: 25, bridgeMm: 1.5, bridgeOfWidth: 30, waterCost: 20 },

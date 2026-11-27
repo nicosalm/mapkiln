@@ -3,16 +3,20 @@
 // easiest between the stroke's ends that keeps within reach of the stroke, on the ground as
 // the rivers carved it. It winds to keep its climbs gentle, takes the lowest pass through
 // high ground, crosses a watercourse where a crossing costs least, and runs over a lake or
-// the sea only where there is no land to keep to.
+// the sea only where there is no land to keep to. Its bends are wide, and on level ground away
+// from water it wanders a little, as a road does.
 //
 // The way is searched through a lattice of points anchored to the world, so a way changes
 // only when the ground under its reach does. What a stretch costs is a whole number of
 // meters, so sums of them are exact in any order, and ties go to the point that comes first:
-// every browser finds the same way. Only + - * / and sqrt are used.
+// every browser finds the same way. The wander is anchored to the world too. Only + - * / and
+// sqrt are used, and noise built from them.
 import type { RoutingProfile } from '@map/packs';
 import type { Bounds } from '@map/scene';
+import { noise3 } from '@map/shared';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
+import { smoothstep } from './math';
 import type { GroundReader } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 
@@ -49,6 +53,17 @@ export interface WayView {
 	roundM: number;
 	/** A rounded corner is drawn through this many points. */
 	roundPoints: number;
+	/**
+	 * How far a way wanders aside where the ground leaves it free, how long its longest bend is,
+	 * and how many sizes of bend it has, each half as long and half as far as the last.
+	 */
+	wanderM: number;
+	wanderWavelengthM: number;
+	wanderBends: number;
+	/** What the wander is anchored to the world by. */
+	wanderSeed: number;
+	/** The spacing of the ground's cells: what its distance from the shore is counted in. */
+	cellM: number;
 	/** What a watercourse's crossing costs as level road: the profile's length on paper, at the map's scale. */
 	metersPerMm: number;
 	/** The world's bounds: no way is searched beyond them. */
@@ -64,9 +79,29 @@ export const ROUTES = {
 	straightenSlackM: 2,
 	/** A stroke is thinned to within this share of the lattice's spacing of the line as drawn. */
 	thinOfStep: 0.5,
-	/** A corner's curve is tried this many times, half as large each time. */
-	roundAttempts: 4,
+	/**
+	 * A corner's curve is tried this many times, half as large each time: down to under a tenth
+	 * of a millimeter on paper, so a bend pressed against the edge of its reach is still eased.
+	 */
+	roundAttempts: 6,
+	/** A way eases into its wander over this share of its longest bend's length. */
+	wanderEaseOfWavelength: 1,
+	/** How far a swing would climb is read at this many points along it. */
+	wanderRiseSamples: 4,
+	/** A wandering way keeps this many of the lattice's spacings clear of water. */
+	wanderClearOfStep: 1,
+	/** A point swings freely where the swing climbs less than this share of what its profile finds easy, and not at all from one more share up. */
+	wanderFreeOfEasy: 0.5,
+	/** A way is swung again this many times at most, held wherever the last swing met water. */
+	wanderAttempts: 8,
 } as const;
+
+/** The depths in the noise the wander reads, one for each axis of the world. */
+const WANDER_Z_X = 11.3;
+const WANDER_Z_Y = 37.9;
+/** The shared noise lies within this of zero. */
+const NOISE_MOST = 1;
+const HALF = 0.5;
 
 const SQRT2 = Math.SQRT2;
 /**
@@ -160,6 +195,8 @@ class Waters {
 	readonly by: number[] = [];
 	/** The water's width along each stretch: the wider of its two ends. */
 	readonly width: number[] = [];
+	/** The widest water of any stretch. */
+	widestM = 0;
 	/** The stretches that reach into each square, by the square's number. */
 	readonly inSquare = new Map<number, number[]>();
 
@@ -200,6 +237,7 @@ class Waters {
 				this.bx.push(bx);
 				this.by.push(by);
 				this.width.push(half * 2);
+				this.widestM = Math.max(this.widestM, half * 2);
 				for (let j = fromJ; j <= toJ; j++) {
 					for (let i = fromI; i <= toI; i++) {
 						const square = region.index(i, j);
@@ -210,6 +248,34 @@ class Waters {
 				}
 			}
 		}
+	}
+
+	/** Whether the water of any stretch lies within a distance of a point: its bank, where it is wide. */
+	near(x: number, y: number, withinM: number): boolean {
+		const { region } = this;
+		const { stepM } = region;
+		const reachM = withinM + this.widestM * HALF;
+		const fromI = Math.max(region.i0, Math.floor((x - reachM) / stepM));
+		const toI = Math.min(region.i0 + region.w - 1, Math.floor((x + reachM) / stepM));
+		const fromJ = Math.max(region.j0, Math.floor((y - reachM) / stepM));
+		const toJ = Math.min(region.j0 + region.h - 1, Math.floor((y + reachM) / stepM));
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				for (const stretch of this.inSquare.get(region.index(i, j)) ?? []) {
+					const away = squaredFromStretch(
+						x,
+						y,
+						this.ax[stretch] ?? 0,
+						this.ay[stretch] ?? 0,
+						this.bx[stretch] ?? 0,
+						this.by[stretch] ?? 0,
+					);
+					const bankM = withinM + (this.width[stretch] ?? 0) * HALF;
+					if (away <= bankM * bankM) return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -252,20 +318,40 @@ class Waters {
 function squaredFromStroke(stroke: Float64Array, x: number, y: number): number {
 	let nearest = Number.POSITIVE_INFINITY;
 	for (let k = 0; k + 3 < stroke.length; k += 2) {
-		const ax = stroke[k] ?? 0;
-		const ay = stroke[k + 1] ?? 0;
-		const alongX = (stroke[k + 2] ?? 0) - ax;
-		const alongY = (stroke[k + 3] ?? 0) - ay;
-		const lengthSquared = alongX * alongX + alongY * alongY;
-		const t =
-			lengthSquared > 0
-				? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
-				: 0;
-		const dx = x - (ax + alongX * t);
-		const dy = y - (ay + alongY * t);
-		nearest = Math.min(nearest, dx * dx + dy * dy);
+		nearest = Math.min(
+			nearest,
+			squaredFromStretch(
+				x,
+				y,
+				stroke[k] ?? 0,
+				stroke[k + 1] ?? 0,
+				stroke[k + 2] ?? 0,
+				stroke[k + 3] ?? 0,
+			),
+		);
 	}
 	return nearest;
+}
+
+/** How far a point lies from the nearest point of the stretch from a to b, squared. */
+function squaredFromStretch(
+	x: number,
+	y: number,
+	ax: number,
+	ay: number,
+	bx: number,
+	by: number,
+): number {
+	const alongX = bx - ax;
+	const alongY = by - ay;
+	const lengthSquared = alongX * alongX + alongY * alongY;
+	const t =
+		lengthSquared > 0
+			? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
+			: 0;
+	const dx = x - (ax + alongX * t);
+	const dy = y - (ay + alongY * t);
+	return dx * dx + dy * dy;
 }
 
 /**
@@ -399,7 +485,8 @@ class Country {
 		readonly profile: RoutingProfile,
 		readonly view: WayView,
 	) {
-		this.region = new Region(stroke, reachM, view.stepM, view.extent);
+		// The wander looks for water a little beyond the reach of the stroke.
+		this.region = new Region(stroke, reachM + wanderReachM(view), view.stepM, view.extent);
 		this.waters = new Waters(courses, this.region);
 		this.#reachSquared = reachM * reachM;
 		const { size } = this.region;
@@ -443,6 +530,11 @@ class Country {
 				if (crosses(east, north, east, south, ax, ay, bx, by)) mark(i + 1, j, 1, width);
 			}
 		}
+	}
+
+	/** Whether a point lies beyond the stroke's reach. */
+	beyondReach(x: number, y: number): boolean {
+		return squaredFromStroke(this.stroke, x, y) > this.#reachSquared;
 	}
 
 	/** Whether a lattice point lies within the stroke's reach, and in the world. */
@@ -804,6 +896,158 @@ function resampled(xs: number[], ys: number[], most: number): [number[], number[
 	return [outX, outY];
 }
 
+/** The farthest the wander can swing a point from where the way was found. */
+function wanderMostM({ wanderM, wanderBends }: WayView): number {
+	let shares = 0;
+	let share = 1;
+	for (let bend = 0; bend < wanderBends; bend++) {
+		shares += share;
+		share *= HALF;
+	}
+	// Each axis swings by at most the noise's reach in every bend at once.
+	return wanderM * shares * NOISE_MOST * SQRT2;
+}
+
+/**
+ * How far beyond a way its wander reads the world: as far as it can swing, the water it keeps
+ * clear of beyond that, and the ground's height there.
+ */
+export function wanderReachM(view: WayView): number {
+	return view.wanderM > 0
+		? wanderMostM(view) + view.stepM * ROUTES.wanderClearOfStep + view.cellM
+		: 0;
+}
+
+/** How far the wander swings a point along one axis of the world: its bends there, summed. */
+function swing(
+	{ wanderM, wanderWavelengthM, wanderBends, wanderSeed }: WayView,
+	x: number,
+	y: number,
+	z: number,
+): number {
+	let total = 0;
+	let share = 1;
+	let wavelengthM = wanderWavelengthM;
+	for (let bend = 0; bend < wanderBends; bend++) {
+		total += share * noise3(x / wavelengthM, y / wavelengthM, z, wanderSeed + bend);
+		share *= HALF;
+		wavelengthM *= HALF;
+	}
+	return wanderM * total;
+}
+
+/** How far along a line each of its points lies from the nearest point that is held. */
+function freeAlong(along: Float64Array, held: Uint8Array): Float64Array {
+	const count = along.length;
+	const free = new Float64Array(count);
+	let last = Number.NEGATIVE_INFINITY;
+	for (let k = 0; k < count; k++) {
+		if (held[k]) last = along[k] ?? 0;
+		free[k] = (along[k] ?? 0) - last;
+	}
+	let next = Number.POSITIVE_INFINITY;
+	for (let k = count - 1; k >= 0; k--) {
+		if (held[k]) next = along[k] ?? 0;
+		free[k] = Math.min(free[k] ?? 0, next - (along[k] ?? 0));
+	}
+	return free;
+}
+
+/**
+ * A way swung aside where the ground leaves it free to wander, by a swing of the whole plane
+ * anchored to the world, as a river meanders: two ways over the same ground wander alike. A
+ * point is swung less where that would take it up or down the slope, as its profile minds a
+ * climb. The way is held where it was found at its ends and wherever it runs over or across
+ * water, and eases into its wander from each hold. Wherever the swung way comes near water or
+ * leaves its stroke's reach, it is held there too, and swung again.
+ */
+function wandered(country: Country, xs: number[], ys: number[]): [number[], number[]] {
+	const { view, profile, waters, ground } = country;
+	const count = xs.length;
+	if (!(view.wanderM > 0) || count < 3) return [xs, ys];
+	const easeM = view.wanderWavelengthM * ROUTES.wanderEaseOfWavelength;
+	const clearM = view.stepM * ROUTES.wanderClearOfStep;
+	const along = new Float64Array(count);
+	const swingX = new Float64Array(count);
+	const swingY = new Float64Array(count);
+	const held = new Uint8Array(count);
+	held[0] = 1;
+	held[count - 1] = 1;
+	for (let k = 0; k < count; k++) {
+		const x = xs[k] ?? 0;
+		const y = ys[k] ?? 0;
+		if (k > 0) {
+			const beforeX = xs[k - 1] ?? 0;
+			const beforeY = ys[k - 1] ?? 0;
+			along[k] = (along[k - 1] ?? 0) + distance(x - beforeX, y - beforeY);
+			const wet =
+				ground.inlandAt(x, y) < 0 ||
+				ground.inlandAt(beforeX, beforeY) < 0 ||
+				waters.crossedBy(beforeX, beforeY, x, y, []).length > 0;
+			if (wet) {
+				held[k - 1] = 1;
+				held[k] = 1;
+			}
+		}
+		const dx = swing(view, x, y, WANDER_Z_X);
+		const dy = swing(view, x, y, WANDER_Z_Y);
+		const moved = distance(dx, dy);
+		if (!(moved > 0)) continue;
+		// The most the ground rises or falls anywhere along the swing, over the swing's length:
+		// on the floor of a valley a swing across it climbs, though its far wall may stand level.
+		const heightM = ground.heightAt(x, y);
+		let rise = 0;
+		for (let sample = 1; sample <= ROUTES.wanderRiseSamples; sample++) {
+			const t = sample / ROUTES.wanderRiseSamples;
+			rise = Math.max(rise, Math.abs(ground.heightAt(x + dx * t, y + dy * t) - heightM));
+		}
+		const level = 1 - smoothstep(rise / moved / profile.easyGrade - ROUTES.wanderFreeOfEasy);
+		swingX[k] = dx * level;
+		swingY[k] = dy * level;
+	}
+	for (let attempt = 0; attempt < ROUTES.wanderAttempts; attempt++) {
+		const free = freeAlong(along, held);
+		const outX: number[] = [];
+		const outY: number[] = [];
+		for (let k = 0; k < count; k++) {
+			const share = held[k] ? 0 : smoothstep((free[k] ?? 0) / easeM);
+			outX.push((xs[k] ?? 0) + share * (swingX[k] ?? 0));
+			outY.push((ys[k] ?? 0) + share * (swingY[k] ?? 0));
+		}
+		let met = false;
+		for (let k = 0; k < count; k++) {
+			if (held[k]) continue;
+			const x = outX[k] ?? 0;
+			const y = outY[k] ?? 0;
+			if (
+				ground.inlandAt(x, y) * view.cellM < clearM ||
+				waters.near(x, y, clearM) ||
+				country.beyondReach(x, y)
+			) {
+				held[k] = 1;
+				met = true;
+			}
+		}
+		for (let k = 0; k + 1 < count; k++) {
+			if (held[k] && held[k + 1]) continue;
+			const crossed = waters.crossedBy(
+				outX[k] ?? 0,
+				outY[k] ?? 0,
+				outX[k + 1] ?? 0,
+				outY[k + 1] ?? 0,
+				[],
+			);
+			if (crossed.length > 0) {
+				held[k] = 1;
+				held[k + 1] = 1;
+				met = true;
+			}
+		}
+		if (!met) return [outX, outY];
+	}
+	return [xs, ys];
+}
+
 /**
  * The way a route takes: from the first point of its stroke to the last, within `corridorM`
  * of the stroke, by what its profile finds easiest. A stroke of fewer than two points has no
@@ -860,9 +1104,14 @@ export function findWay(
 	const { straightenSlackM } = ROUTES;
 	[xs, ys] = rounded(xs, ys, view.roundM, view.roundPoints, (curveX, curveY, x, y) => {
 		const last = curveX.length - 1;
-		const before = country.straight(curveX[0] ?? x, curveY[0] ?? y, x, y);
-		const after = country.straight(x, y, curveX[last] ?? x, curveY[last] ?? y);
+		const fromX = curveX[0] ?? x;
+		const fromY = curveY[0] ?? y;
+		const toX = curveX[last] ?? x;
+		const toY = curveY[last] ?? y;
+		const before = country.straight(fromX, fromY, x, y);
+		const after = country.straight(x, y, toX, toY);
 		if (!before || !after) return false;
+		let cost = 0;
 		let bridges = 0;
 		let afloatM = 0;
 		for (let p = 1; p <= last; p++) {
@@ -873,15 +1122,49 @@ export function findWay(
 				curveY[p] ?? y,
 			);
 			if (!piece) return false;
+			cost += piece.cost;
 			bridges += piece.bridges;
 			afloatM += piece.afloatM;
 		}
+		// Nor does a curve cost more over the ground than the corner, beyond what a stretch drawn
+		// straight may: a bend is not rounded over the shoulder of a pass.
+		const corner = before.cost - before.bridges + after.cost - after.bridges;
+		const legsM = distance(x - fromX, y - fromY) + distance(toX - x, toY - y);
 		return (
 			bridges <= before.bridges + after.bridges + straightenSlackM &&
-			afloatM <= before.afloatM + after.afloatM + straightenSlackM
+			afloatM <= before.afloatM + after.afloatM + straightenSlackM &&
+			cost - bridges <= corner + view.straightenWithin * legsM + straightenSlackM
 		);
 	});
 	[xs, ys] = resampled(xs, ys, stepM);
+	const still = traced(country, xs, ys);
+	const [swungX, swungY] = wandered(country, xs, ys);
+	if (swungX === xs) return still;
+	// A swing stretches the way here and there: it is drawn through points as close as before.
+	const swung = traced(country, ...resampled(swungX, swungY, stepM));
+	// A swung way is held wherever it came near water, so it crosses and runs afloat where the
+	// way it left does; should it ever not, the way does not wander.
+	const sameWater =
+		swung.crossings.length === still.crossings.length && afloatOf(swung) === afloatOf(still);
+	return sameWater ? swung : still;
+}
+
+/** How far a way runs over a lake or the sea. */
+function afloatOf({ points, afloat }: Way): number {
+	let afloatM = 0;
+	for (let k = 0; k + 1 < afloat.length; k++) {
+		if (afloat[k] !== 1) continue;
+		afloatM += distance(
+			(points[k * 2 + 2] ?? 0) - (points[k * 2] ?? 0),
+			(points[k * 2 + 3] ?? 0) - (points[k * 2 + 1] ?? 0),
+		);
+	}
+	return afloatM;
+}
+
+/** A way through a line's points: which of its stretches run afloat, and where it crosses water. */
+function traced(country: Country, xs: number[], ys: number[]): Way {
+	const { ground } = country;
 	const points = new Float64Array(xs.length * 2);
 	const afloat = new Uint8Array(xs.length);
 	const crossings: Crossing[] = [];
