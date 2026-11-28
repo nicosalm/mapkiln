@@ -92,11 +92,6 @@ export const POINT_OUTLINE_GAP_PX = 4;
 export const POINT_OUTLINE_SIDES = 48;
 /** A mark's name field, and what the pointer says of it, stand this far beside it on screen. */
 export const POINT_TAG_GAP_PX = 6;
-/**
- * Name tags are laid out again once a pan has carried the view this far on screen: between,
- * one transform moves them all.
- */
-export const TAG_ANCHOR_STEP_PX = 256;
 /** How strongly a mark not yet on the map shows. */
 export const GHOST_MARK_ALPHA = 0.55;
 /** The ring round a mark that would stand on a river or a shore: this far outside it, this wide. */

@@ -28,6 +28,8 @@ const BEYOND_THE_WORLD = { x: 5_000_000, y: 0 };
 const MAGNIFICATION = 8;
 /** Where a mark stands is said in whole coordinate units: two places a unit apart are one. */
 const UNIT_M = 10;
+/** A field set over a label stands this near the label's middle, as pixels round. */
+const FIELD_WITHIN_PX = 1;
 
 function square({ x, y }: Point, half: number): Float64Array {
 	return Float64Array.from([
@@ -615,6 +617,13 @@ describe('settlements in the editor’s parts', () => {
 			};
 			return worldToScreen(page, editor.view, editor.bounds, editor.viewport);
 		};
+		/** The middle of the field a name is typed in, in pixels from the canvas's corner. */
+		function fieldMiddle(): Point {
+			const box = document.querySelector('[data-name-field]')?.getBoundingClientRect();
+			if (!box) throw new Error('no name is being typed');
+			const host = canvas().element().getBoundingClientRect();
+			return { x: box.left + box.width / 2 - host.left, y: box.top + box.height / 2 - host.top };
+		}
 		/** A double click of the mouse at a point of the canvas, in pixels from its corner. */
 		function doubleClick(at: Point): void {
 			const host = canvas().element();
@@ -676,9 +685,14 @@ describe('settlements in the editor’s parts', () => {
 			const editor = await shown();
 			const holt = await put(editor, INLAND, 'Holt');
 			editor.select(undefined);
-			doubleClick(labelMiddle(editor, holt));
+			const read = labelMiddle(editor, holt);
+			doubleClick(read);
 			await expect.element(field('Name of this village')).toHaveFocus();
 			expect(editor.hiddenLabels.has(holt)).toBe(true);
+			// The name is typed where it was read: the field stands over its label.
+			const typed = fieldMiddle();
+			expect(Math.abs(typed.x - read.x)).toBeLessThanOrEqual(FIELD_WITHIN_PX);
+			expect(Math.abs(typed.y - read.y)).toBeLessThanOrEqual(FIELD_WITHIN_PX);
 			await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}Holt End{Enter}');
 			await expect.poll(() => labelOf(editor, holt)?.text).toBe('Holt End');
 			expect(editor.hiddenLabels.has(holt)).toBe(false);

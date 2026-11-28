@@ -10,7 +10,7 @@
 // Computed in tiles: a tile reads only the coast and relief within a padding that covers the
 // farthest any of them reaches, so it is fingerprinted and recomputed only when those change.
 import type { ReliefClass, TerrainGenerator } from '@map/packs';
-import { type SeaField, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
+import { type Bounds, type SeaField, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
 import { cosSin, Fingerprint, hashString, noise3 } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
 import { addPaths, pathsToRings, type WorldFrame } from '../geometry';
@@ -154,6 +154,21 @@ export interface Heights {
 
 export function tileKey(ti: number, tj: number): string {
 	return `${ti},${tj}`;
+}
+
+/**
+ * What of the map a tile's heights are read for, by its key: a reader reads the two cells
+ * either side of a point, so a tile is read for points up to a cell past its edge.
+ */
+export function tileReadFor(heights: Heights, key: string): Bounds {
+	const [ti = 0, tj = 0] = key.split(',').map(Number);
+	const tileM = T * heights.cellM;
+	return {
+		minX: ti * tileM - heights.cellM,
+		minY: tj * tileM - heights.cellM,
+		maxX: (ti + 1) * tileM + heights.cellM,
+		maxY: (tj + 1) * tileM + heights.cellM,
+	};
 }
 
 /** The ground at world points, read between cell centers. */

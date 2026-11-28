@@ -42,6 +42,7 @@ export { inkStyle } from './styles/ink';
 export type { Palette } from './styles/palette';
 export type { CoverTreatment } from './styles/treatments';
 export type {
+	AreaLabelStyle,
 	BridgeStyle,
 	LabelStyle,
 	LineLabelStyle,

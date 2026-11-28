@@ -16,6 +16,7 @@ import {
 import { Fingerprint } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, faceIdOf, type Typeface } from '@map/text';
 import {
+	boxesBefore,
 	Crossings,
 	grown,
 	LABEL_PREFIX,
@@ -23,7 +24,9 @@ import {
 	MM_PER_PT,
 	meetsBox,
 	meetsCircle,
+	type NamesBefore,
 	Near,
+	NO_NAMES_BEFORE,
 	type Segment,
 	type Setting,
 	setIn,
@@ -124,6 +127,8 @@ export class LabelCache {
 	placed = new Map<string, { rank: number; box: Bounds; turn: number } | null>();
 	/** Each mark as it was at the last derive, by its id: what it is, and what of the page it covers. */
 	marks = new Map<string, { key: string; box: Bounds }>();
+	/** Each name set before these as at the last derive, by its label's id: what it is, and what of the page it covers. */
+	before = new Map<string, { key: string; boxes: readonly Bounds[] }>();
 
 	/** Lets go of everything worked out for each name, as when the rules or the view change. */
 	forget(): void {
@@ -192,19 +197,41 @@ interface Named {
 }
 
 /**
- * The names of settlements and sites, each set beside its mark where the scene draws it. A
- * point with no name, no mark or no label in the style has none.
+ * The roads and water names keep off where they can, brought up to what is drawn now: each line
+ * and watercourse gives its segments once, and what came or went since they were last gathered
+ * is the index's `lastChanged`. Gathered once a derive, before any name is set, so every name
+ * reads the very same roads and water and sees the very same changes.
+ */
+export function gatherCrossings(
+	over: { lines: readonly LineItem[]; courses: readonly Watercourse[] },
+	{ metersPerMm, liftPerM, extent }: LabelView,
+	cache: LabelCache,
+): Crossings {
+	const cellM = CROSSING_CELL_MM * metersPerMm;
+	if (!cache.crossings?.fits(cellM, extent, liftPerM)) {
+		cache.crossings = new Crossings(cellM, extent, liftPerM);
+		cache.forget();
+	}
+	cache.crossings.update(crossingSources(over.lines, over.courses, liftPerM, cache));
+	return cache.crossings;
+}
+
+/**
+ * The names of settlements and sites, each set beside its mark where the scene draws it, off
+ * the roads and water `crossings` gathered for this derive where they can. A point with no
+ * name, no mark or no label in the style has none.
  */
 export function pointLabels(
 	points: readonly PointStanding[],
 	names: Readonly<Record<string, string>>,
 	marks: readonly MarkItem[],
-	over: { lines: readonly LineItem[]; courses: readonly Watercourse[] },
+	crossings: Crossings,
 	style: LabelStyle,
 	faces: FaceSet,
 	view: LabelView,
 	cache: LabelCache,
 	typeface: Typeface = DEFAULT_TYPEFACE,
+	earlier: NamesBefore = NO_NAMES_BEFORE,
 ): LabelItem[] {
 	const { metersPerMm, liftPerM, extent } = view;
 	const named: Named[] = [];
@@ -225,19 +252,13 @@ export function pointLabels(
 		markIndex.set(mark.id, index);
 		return { x, y, reach };
 	});
-	const crossingCellM = CROSSING_CELL_MM * metersPerMm;
 	// The typeface is part of the rules: each class's face is the style of it the class asks for.
 	const rules = `${typeface}\n${JSON.stringify(style)}`;
-	if (!cache.crossings?.fits(crossingCellM, extent, liftPerM)) {
-		cache.crossings = new Crossings(crossingCellM, extent, liftPerM);
-		cache.forget();
-	}
 	if (cache.rules !== rules || cache.faces !== faces) {
 		cache.forget();
 		cache.rules = rules;
 		cache.faces = faces;
 	}
-	const crossings = cache.crossings;
 	// What changed since the last derive, and where on the page: roads or water that came or
 	// went (what crosses a place near there is measured again), marks that came, went or
 	// moved, and names that took another place. A name with no change near any of its places
@@ -249,12 +270,10 @@ export function pointLabels(
 	const change = ({ minX, minY, maxX, maxY }: Bounds) => {
 		changed.add(changes++, minX, minY, maxX, maxY);
 	};
-	crossings
-		.update(crossingSources(over.lines, over.courses, liftPerM, cache))
-		.forEach((box, index) => {
-			wet.add(index, box.minX, box.minY, box.maxX, box.maxY);
-			change(box);
-		});
+	crossings.lastChanged.forEach((box, index) => {
+		wet.add(index, box.minX, box.minY, box.maxX, box.maxY);
+		change(box);
+	});
 	const marksNow: LabelCache['marks'] = new Map();
 	marks.forEach(({ id, key }, index) => {
 		const drawn = drawnMarks[index];
@@ -272,6 +291,20 @@ export function pointLabels(
 		if (last) change(last.box);
 	});
 	for (const [id, { box }] of cache.marks) if (!marksNow.has(id)) change(box);
+	// Names set before these, as a realm's across its land, bar the places they lie over.
+	const beforeNow: LabelCache['before'] = new Map();
+	for (const label of earlier.labels) {
+		const last = cache.before.get(label.id);
+		const kept = last?.key === label.key ? last : undefined;
+		const now = kept ?? { key: label.key, boxes: boxesBefore(label, liftPerM, earlier.boxes) };
+		beforeNow.set(label.id, now);
+		if (kept) continue;
+		for (const box of now.boxes) change(box);
+		for (const box of last?.boxes ?? []) change(box);
+	}
+	for (const [id, { boxes }] of cache.before) {
+		if (!beforeNow.has(id)) for (const box of boxes) change(box);
+	}
 	// A name gone, or now set in another turn, no longer bars the names set after it where it
 	// stood: those it was set before may now be set after it, and the other way round.
 	const turns = new Map(named.map(({ point, rule }) => [point.id, rule.rank]));
@@ -291,6 +324,12 @@ export function pointLabels(
 	const settingsMade = new Map<string, Setting>();
 	const setNear = new Near(cellM, extent);
 	const set: Bounds[] = [];
+	for (const { boxes } of beforeNow.values()) {
+		for (const box of boxes) {
+			setNear.add(set.length, box.minX, box.minY, box.maxX, box.maxY);
+			set.push(box);
+		}
+	}
 	const items: LabelItem[] = [];
 	const made: LabelCache['items'] = new Map();
 	const spotsMade = new Map<string, Spots>();
@@ -423,6 +462,7 @@ export function pointLabels(
 	cache.spots = spotsMade;
 	cache.placed = placedNow;
 	cache.marks = marksNow;
+	cache.before = beforeNow;
 	return items;
 }
 

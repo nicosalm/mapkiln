@@ -1,14 +1,16 @@
-// The app's own styles: where the pointer and the tags sit, and what takes a click, is CSS.
+// The app's own styles: where the pointer sits, and what takes a click, is CSS.
 import '../../routes/layout.css';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { labelAnchor, labelOf, onGlyph } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { KEY_POINTER_LEAP_PX, KEY_POINTER_STEP_PX } from './config';
 import { Editor } from './editor.svelte';
+import type { Engine } from './engine-client';
 import MapCanvas from './map-canvas.svelte';
-import { type Point, screenToWorld } from './view';
+import { type Point, screenToWorld, worldToScreen } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
 const FOREST = { layer: 'cover', value: 'forest' } as const;
@@ -19,11 +21,10 @@ const WEST = { x: -150_000, y: 0 };
 const BARE = { x: 150_000, y: 0 };
 /** Close enough that the forest is many steps of the keyboard's pointer across. */
 const MAGNIFICATION = 16;
-/**
- * A tag stands on a whole pixel, and all the tags are moved together by whole pixels: each is
- * within this of where its name stands.
- */
-const TAG_WITHIN_PX = 1;
+/** Long enough for an answer the engine was slow to give to have come and done what it would. */
+const LATE_ANSWER_MS = 100;
+/** A field set over a label stands this near the label's middle, as pixels round. */
+const FIELD_WITHIN_PX = 1;
 
 function square({ x, y }: Point, half: number): Float64Array {
 	return Float64Array.from([
@@ -43,8 +44,8 @@ async function derived(editor: Editor): Promise<void> {
 }
 
 /** A rainless land with a forest, seen close, with one point of it in the middle of the canvas. */
-async function shown(center: Point = BARE): Promise<Editor> {
-	const editor = new Editor(testWorld(), immediateEngine);
+async function shown(center: Point = BARE, engine: Engine = immediateEngine): Promise<Editor> {
+	const editor = new Editor(testWorld(), engine);
 	editor.setSetting('weather.rain', 0);
 	editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
 	editor.paint(FOREST, [square(WEST, FOREST_HALF_M)], CORRIDOR_M);
@@ -58,7 +59,6 @@ async function shown(center: Point = BARE): Promise<Editor> {
 
 const canvas = () => page.getByRole('application', { name: 'Map canvas' });
 const field = (name: string) => page.getByRole('textbox', { name, exact: true });
-const tag = (name: string) => page.getByRole('button', { name, exact: true, includeHidden: true });
 const cue = () => document.querySelector('[data-slot="point-cue"]')?.textContent?.trim();
 const keyPointer = () => document.querySelector<HTMLElement>('[data-slot="key-pointer"]');
 const focusCanvas = () => (canvas().element() as HTMLElement).focus();
@@ -104,11 +104,12 @@ describe('map canvas, naming', () => {
 		);
 	});
 
-	it('names what the pointer is over on Enter, and shows the name as a tag', async () => {
+	it('names what the pointer is over on Enter, and sets the name on the map across the land', async () => {
 		const editor = await shown();
 		await nameByKeyboard('Aldmark');
 		await expect.poll(() => editor.entities.map(({ name }) => name)).toEqual(['Aldmark']);
-		await expect.element(tag('Aldmark')).toBeInTheDocument();
+		const id = editor.entities[0]?.id ?? '';
+		await expect.poll(() => labelOf(editor, id)?.text.toLowerCase()).toBe('aldmark');
 		await expect.element(field('Name this land')).not.toBeInTheDocument();
 		// The keyboard is back on the map, and what was named is selected.
 		await expect.element(canvas()).toHaveFocus();
@@ -139,14 +140,18 @@ describe('map canvas, naming', () => {
 		const renaming = field('Name of this land');
 		await expect.element(renaming).toHaveFocus();
 		await expect.element(renaming).toHaveValue('Aldmark');
-		// Its tag makes way for the field while the name is typed.
-		await expect.element(tag('Aldmark')).not.toBeInTheDocument();
+		// Its label makes way for the field while the name is typed.
+		const id = editor.entities[0]?.id ?? '';
+		expect(editor.hiddenLabels.has(id)).toBe(true);
 		await userEvent.keyboard('Eldmark{Enter}');
 		await expect.poll(() => editor.entities.map(({ name }) => name)).toEqual(['Eldmark']);
+		await expect.poll(() => labelOf(editor, id)?.text.toLowerCase()).toBe('eldmark');
+		expect(editor.hiddenLabels.has(id)).toBe(false);
 		await expect.element(canvas()).toHaveFocus();
 		await userEvent.keyboard('{Delete}');
 		expect(editor.entities).toEqual([]);
-		await expect.element(tag('Eldmark')).not.toBeInTheDocument();
+		await derived(editor);
+		expect(labelOf(editor, id)).toBeUndefined();
 	});
 
 	it('says which of the things under the pointer a name is for, and names the one chosen', async () => {
@@ -162,24 +167,213 @@ describe('map canvas, naming', () => {
 		await expect.poll(() => editor.entities).toMatchObject([{ type: 'landmass', name: 'Aldmark' }]);
 	});
 
-	it('selects a name by a click on its tag, and types another for it on a second', async () => {
+	it('selects a name by a click on its label, and types another for it on a double click', async () => {
 		const editor = await shown();
 		await nameByKeyboard('Aldmark');
+		const id = editor.entities[0]?.id ?? '';
+		await expect.poll(() => labelOf(editor, id)).toBeDefined();
 		editor.select(undefined);
-		await tag('Aldmark').click();
-		expect(editor.selectedId).toBe(editor.entities[0]?.id);
-		await tag('Aldmark').dblClick();
+		const on = onGlyph(editor, id);
+		const host = canvas().element();
+		pointer('pointerdown', host, on);
+		pointer('pointerup', host, on);
+		await expect.poll(() => editor.selectedId).toBe(id);
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
 		await expect.element(field('Name of this land')).toHaveFocus();
+		// The name is typed where it was read: the field stands over the middle of its label.
+		const label = labelOf(editor, id);
+		if (!label) throw new Error('Aldmark has no label');
+		const liftPerM = editor.scene?.terrain.liftPerM ?? 0;
+		const read = worldToScreen(
+			{
+				x: label.x + (label.bounds.minX + label.bounds.maxX) / 2,
+				y: label.y - label.heightM * liftPerM + (label.bounds.minY + label.bounds.maxY) / 2,
+			},
+			editor.view,
+			editor.bounds,
+			editor.viewport,
+		);
+		const typed = document.querySelector('[data-name-field]')?.getBoundingClientRect();
+		expect(
+			Math.abs((typed?.left ?? 0) + (typed?.width ?? 0) / 2 - left - read.x),
+		).toBeLessThanOrEqual(FIELD_WITHIN_PX);
+		expect(
+			Math.abs((typed?.top ?? 0) + (typed?.height ?? 0) / 2 - top - read.y),
+		).toBeLessThanOrEqual(FIELD_WITHIN_PX);
 	});
 
-	it('keeps the tags out of the way while the land is shaped: dimmed, and not for clicking', async () => {
+	it('renames by a double click on a name, and keeps the field though its clicks are answered after it', async () => {
+		let answer = () => {};
+		let slow = false;
+		let asked = Promise.resolve();
+		const engine: Engine = {
+			...immediateEngine,
+			pick: async (...args) => {
+				if (slow) await asked;
+				return immediateEngine.pick(...args);
+			},
+		};
+		const editor = await shown(BARE, engine);
+		await nameByKeyboard('Aldmark');
+		const id = editor.entities[0]?.id ?? '';
+		await expect.poll(() => labelOf(editor, id)).toBeDefined();
+		editor.select(undefined);
+		const host = canvas().element();
+		const on = onGlyph(editor, id);
+		// The engine is slow to say what the clicks were on: the double click comes first.
+		slow = true;
+		asked = new Promise((resolve) => {
+			answer = resolve;
+		});
+		for (let click = 0; click < 2; click++) {
+			pointer('pointerdown', host, on);
+			pointer('pointerup', host, on);
+		}
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
+		await expect.element(field('Name of this land')).toHaveFocus();
+		slow = false;
+		answer();
+		await new Promise((resolve) => setTimeout(resolve, LATE_ANSWER_MS));
+		await expect.element(field('Name of this land')).toHaveFocus();
+		expect(editor.selectedId).toBe(id);
+	});
+
+	it('renames a named thing by a double click on it, where its name is too small to draw', async () => {
 		const editor = await shown();
 		await nameByKeyboard('Aldmark');
-		const style = () => getComputedStyle(tag('Aldmark').element());
-		expect(style().pointerEvents).toBe('auto');
+		const id = editor.entities[0]?.id ?? '';
+		editor.select(undefined);
+		editor.view = { ...editor.view, magnification: 1 };
+		const on = editor.screenOf(BARE);
+		expect(editor.labelAt(editor.pageOf(BARE))).toBeUndefined();
+		const host = canvas().element();
+		await expect
+			.poll(() => editor.viewport)
+			.toEqual({
+				widthPx: host.getBoundingClientRect().width,
+				heightPx: host.getBoundingClientRect().height,
+			});
+		for (let click = 0; click < 2; click++) {
+			pointer('pointerdown', host, on);
+			pointer('pointerup', host, on);
+		}
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
+		await expect.element(field('Name of this land')).toHaveFocus();
+		expect(editor.selectedId).toBe(id);
+	});
+
+	it('renames the uppermost named thing under a double click, though its second click goes to what lies under', async () => {
+		const editor = await shown(WEST);
+		await editor.clickAt(editor.pageOf(WEST));
+		editor.commitName('Greywood');
+		await derived(editor);
+		const forest = editor.selectedId;
+		await editor.clickAt(editor.pageOf(BARE));
+		editor.commitName('Aldmark');
+		await derived(editor);
+		editor.select(undefined);
+		const host = canvas().element();
+		await expect
+			.poll(() => editor.viewport)
+			.toEqual({
+				widthPx: host.getBoundingClientRect().width,
+				heightPx: host.getBoundingClientRect().height,
+			});
+		// A point of the forest clear of its name.
+		const on = editor.screenOf({ x: WEST.x, y: WEST.y + FOREST_HALF_M / 2 });
+		expect(
+			editor.labelAt(editor.pageOf({ x: WEST.x, y: WEST.y + FOREST_HALF_M / 2 })),
+		).toBeUndefined();
+		for (let click = 0; click < 2; click++) {
+			pointer('pointerdown', host, on);
+			pointer('pointerup', host, on);
+		}
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
+		await expect.element(field('Name of this forest')).toHaveFocus();
+		await new Promise((resolve) => setTimeout(resolve, LATE_ANSWER_MS));
+		await expect.element(field('Name of this forest')).toHaveFocus();
+		expect(editor.selectedId).toBe(forest);
+	});
+
+	it('types a name for an unnamed thing on a double click, as a click does, though its clicks are answered after it', async () => {
+		let answer = () => {};
+		let asked = Promise.resolve();
+		const engine: Engine = {
+			...immediateEngine,
+			pick: async (...args) => {
+				await asked;
+				return immediateEngine.pick(...args);
+			},
+		};
+		const editor = await shown(WEST, engine);
+		const host = canvas().element();
+		await expect
+			.poll(() => editor.viewport)
+			.toEqual({
+				widthPx: host.getBoundingClientRect().width,
+				heightPx: host.getBoundingClientRect().height,
+			});
+		asked = new Promise((resolve) => {
+			answer = resolve;
+		});
+		const on = editor.screenOf(WEST);
+		for (let click = 0; click < 2; click++) {
+			pointer('pointerdown', host, on);
+			pointer('pointerup', host, on);
+		}
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
+		answer();
+		await expect.element(field('Name this forest')).toHaveFocus();
+	});
+
+	it('names the unnamed thing a double click is on, not a named one under it', async () => {
+		const editor = await shown(WEST);
+		await editor.clickAt(editor.pageOf(BARE));
+		editor.commitName('Aldmark');
+		await derived(editor);
+		editor.select(undefined);
+		const host = canvas().element();
+		await expect
+			.poll(() => editor.viewport)
+			.toEqual({
+				widthPx: host.getBoundingClientRect().width,
+				heightPx: host.getBoundingClientRect().height,
+			});
+		const on = editor.screenOf(WEST);
+		expect(editor.labelAt(editor.pageOf(WEST))).toBeUndefined();
+		for (let click = 0; click < 2; click++) {
+			pointer('pointerdown', host, on);
+			pointer('pointerup', host, on);
+		}
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
+		await expect.element(field('Name this forest')).toHaveFocus();
+		await new Promise((resolve) => setTimeout(resolve, LATE_ANSWER_MS));
+		await expect.element(field('Name this forest')).toHaveFocus();
+		expect(editor.entities.map(({ name }) => name)).toEqual(['Aldmark']);
+	});
+
+	it('gives the keyboard no pointer while the land is shaped: no tool of that stage points', async () => {
+		const editor = await shown();
+		await nameByKeyboard('Aldmark');
 		editor.stage = 'terrain';
-		await expect.poll(() => style().pointerEvents).toBe('none');
-		expect(Number(style().opacity)).toBeLessThan(1);
 		// The keyboard has nothing to do there: no tool of that stage points, so the canvas takes no focus.
 		await expect.element(canvas()).not.toHaveAttribute('tabindex');
 		focusCanvas();
@@ -190,7 +384,7 @@ describe('map canvas, naming', () => {
 	it('has no accessibility violations, with a name on the map and another being typed', async () => {
 		const editor = await shown();
 		await nameByKeyboard('Aldmark');
-		await expect.element(tag('Aldmark')).toBeInTheDocument();
+		await expect.poll(() => labelOf(editor, editor.entities[0]?.id ?? '')).toBeDefined();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		editor.rename();
 		await expect.element(field('Name of this land')).toHaveFocus();
@@ -236,27 +430,27 @@ function strokeRound(editor: Editor, ground: Point, radiusPx = 60): void {
 	pointer('pointerup', host, at(STEPS));
 }
 
-/** Where a name's tag stands, in the canvas's own pixels. */
-function tagAt(name: string): Point {
-	const at = tag(name).element().getBoundingClientRect();
-	const host = canvas().element().getBoundingClientRect();
-	return { x: at.left + at.width / 2 - host.left, y: at.top + at.height / 2 - host.top };
+/** Takes a name's label by its first glyph to a point of the canvas, and lets it go there. */
+function dragLabel(editor: Editor, id: string, to: Point): void {
+	const host = canvas().element();
+	const start = onGlyph(editor, id);
+	pointer('pointerdown', host, start);
+	pointer('pointermove', host, { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 });
+	pointer('pointermove', host, to);
+	pointer('pointerup', host, to);
 }
 
-/** Takes a name's tag from where it stands to a point of the canvas, and lets it go there. */
-function dragTag(name: string, to: Point): void {
-	const element = tag(name).element();
-	const start = tagAt(name);
-	pointer('pointerdown', element, start);
-	pointer('pointermove', element, { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 });
-	pointer('pointermove', element, to);
-	pointer('pointerup', element, to);
+/** How far apart two points of the canvas are, in pixels. */
+function apart(a: Point, b: Point): number {
+	return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 describe('map canvas, areas', () => {
 	const FIELD = 'Name this area';
-	/** The loop an area is painted round, and points well inside and well outside it. */
-	const LOOP_PX = 60;
+	/** An area's name runs through where it stands, within this on the canvas. */
+	const LABEL_THROUGH_PX = 8;
+	/** The loop an area is painted round, wide enough to hold its name, and points well inside and well outside it. */
+	const LOOP_PX = 120;
 	const INSIDE_PX = { x: LOOP_PX / 3, y: -LOOP_PX / 4 };
 	const OUTSIDE_PX = { x: LOOP_PX * 3, y: 0 };
 
@@ -289,9 +483,9 @@ describe('map canvas, areas', () => {
 		return editor;
 	}
 
-	it('paints an area by a stroke, takes its name where the ground is, and shows it as a tag', async () => {
+	it('paints an area by a stroke, takes its name where the ground is, and sets it across the area there', async () => {
 		const editor = await painting();
-		strokeRound(editor, BARE);
+		strokeRound(editor, BARE, LOOP_PX);
 		await expect.element(field(FIELD)).toHaveFocus();
 		expect(editor.entities).toEqual([]);
 		// What the brush drew stays in view while the name is typed.
@@ -303,19 +497,17 @@ describe('map canvas, areas', () => {
 			.toMatchObject([{ type: 'zone', name: 'Hyrule Field' }]);
 		await expect.element(field(FIELD)).not.toBeInTheDocument();
 		await derived(editor);
-		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
-		// The tag stands where the name was typed, in the middle of the loop.
-		const stands = tag('Hyrule Field').element().getBoundingClientRect();
-		expect(
-			Math.abs(stands.left + stands.width / 2 - (typedAt.left + typedAt.width / 2)),
-		).toBeLessThanOrEqual(TAG_WITHIN_PX);
-		expect(
-			Math.abs(stands.top + stands.height / 2 - (typedAt.top + typedAt.height / 2)),
-		).toBeLessThanOrEqual(TAG_WITHIN_PX);
-		const middle = editor.screenOf(BARE);
+		const id = editor.entities[0]?.id ?? '';
+		await expect.poll(() => labelOf(editor, id)?.text.toLowerCase()).toBe('hyrule field');
+		// The label runs through where the name was typed, in the middle of the loop.
 		const host = canvas().element().getBoundingClientRect();
-		expect(Math.abs(stands.left + stands.width / 2 - host.left - middle.x)).toBeLessThan(8);
-		expect(editor.selectedId).toBe(editor.entities[0]?.id);
+		const typed = {
+			x: typedAt.left + typedAt.width / 2 - host.left,
+			y: typedAt.top + typedAt.height / 2 - host.top,
+		};
+		expect(apart(labelAnchor(editor, id), typed)).toBeLessThan(LABEL_THROUGH_PX);
+		expect(apart(labelAnchor(editor, id), editor.screenOf(BARE))).toBeLessThan(LABEL_THROUGH_PX);
+		expect(editor.selectedId).toBe(id);
 		expect(editor.trailRings).toBeUndefined();
 	});
 
@@ -384,7 +576,7 @@ describe('map canvas, areas', () => {
 		expect(editor.entities).toHaveLength(1);
 	});
 
-	it('says an area’s name under the pointer, and puts its name where its tag is dragged on its own ground', async () => {
+	it('says an area’s name under the pointer, and puts its name where its label is dragged on its own ground', async () => {
 		const { editor, id } = await named('Hyrule Field');
 		focusCanvas();
 		await userEvent.keyboard('{ArrowRight}');
@@ -392,7 +584,7 @@ describe('map canvas, areas', () => {
 		const before = editor.places.get(id);
 		const { revision } = editor;
 		// Off its ground there is nowhere to put it: nothing changes.
-		dragTag('Hyrule Field', beside(editor, BARE, OUTSIDE_PX));
+		dragLabel(editor, id, beside(editor, BARE, OUTSIDE_PX));
 		await expect.poll(() => editor.selectedId).toBe(id);
 		await expect.poll(() => editor.placingId).toBeUndefined();
 		expect(editor.revision).toBe(revision);
@@ -400,69 +592,76 @@ describe('map canvas, areas', () => {
 		const ground = editor.groundPoint(
 			screenToWorld(to, editor.view, editor.bounds, editor.viewport),
 		);
-		dragTag('Hyrule Field', to);
+		const from = labelAnchor(editor, id);
+		dragLabel(editor, id, to);
 		await expect.poll(() => editor.revision).toBe(revision + 1);
 		await derived(editor);
 		const after = editor.places.get(id);
 		expect(after?.x).toBeCloseTo(ground.x, -2);
 		expect(after?.y).toBeCloseTo(ground.y, -2);
-		// The tag stands where it was let go.
-		await expect.poll(() => Math.abs(tagAt('Hyrule Field').x - to.x)).toBeLessThan(2);
-		expect(Math.abs(tagAt('Hyrule Field').y - to.y)).toBeLessThan(2);
+		// The label stands as near where it was let go as the area lets it: nearer than before.
+		await expect.poll(() => apart(labelAnchor(editor, id), to)).toBeLessThan(apart(from, to));
 		editor.undo();
 		await derived(editor);
 		expect(editor.places.get(id)).toEqual(before);
 	});
 
-	it('says where an area’s name can go and where it cannot, while its tag is taken along', async () => {
-		const { editor } = await named('Hyrule Field');
-		const element = tag('Hyrule Field').element();
-		pointer('pointerdown', element, tagAt('Hyrule Field'));
-		pointer('pointermove', element, beside(editor, BARE, OUTSIDE_PX));
+	it('says where an area’s name can go and where it cannot, while its label is taken along', async () => {
+		const { editor, id } = await named('Hyrule Field');
+		const host = canvas().element();
+		pointer('pointerdown', host, onGlyph(editor, id));
+		pointer('pointermove', host, beside(editor, BARE, OUTSIDE_PX));
 		await expect.poll(() => cue()).toBe('Outside Hyrule Field');
-		await expect.poll(() => getComputedStyle(canvas().element()).cursor).toBe('not-allowed');
-		pointer('pointermove', element, beside(editor, BARE, INSIDE_PX));
+		await expect.poll(() => getComputedStyle(host).cursor).toBe('grabbing');
+		// The name goes along at the pointer, and its label is left out until it is let go.
+		const taken = () => document.querySelector('[data-slot="name-drag"]')?.textContent?.trim();
+		await expect.poll(taken).toBe('Hyrule Field');
+		expect(editor.hiddenLabels.has(id)).toBe(true);
+		pointer('pointermove', host, beside(editor, BARE, INSIDE_PX));
 		await expect.poll(() => cue()).toBe('Place Hyrule Field here');
 		// Given up, the name stays where it stood.
 		const { revision } = editor;
-		pointer('pointercancel', element, beside(editor, BARE, INSIDE_PX));
+		pointer('pointercancel', host, beside(editor, BARE, INSIDE_PX));
 		await expect.poll(() => editor.placingId).toBeUndefined();
 		expect(editor.revision).toBe(revision);
+		expect(editor.hiddenLabels.has(id)).toBe(false);
+		expect(taken()).toBeUndefined();
 	});
 
-	it('takes a click on an area’s tag as a click: it selects the name, and moves nothing', async () => {
+	it('takes a click on an area’s label as a click: it selects the name, and moves nothing', async () => {
 		const { editor, id } = await named('Hyrule Field');
 		editor.select(undefined);
 		const { revision } = editor;
-		const element = tag('Hyrule Field').element();
-		pointer('pointerdown', element, tagAt('Hyrule Field'));
-		pointer('pointerup', element, tagAt('Hyrule Field'));
-		expect(editor.selectedId).toBe(id);
+		const host = canvas().element();
+		pointer('pointerdown', host, onGlyph(editor, id));
+		pointer('pointerup', host, onGlyph(editor, id));
+		await expect.poll(() => editor.selectedId).toBe(id);
 		expect(editor.placingId).toBeUndefined();
 		expect(editor.revision).toBe(revision);
 	});
 
-	it('leaves the tags to the brush while areas are painted: they are not for clicking', async () => {
-		const editor = await painting();
-		strokeRound(editor, BARE);
+	it('paints over names while areas are painted: a press on one begins a stroke', async () => {
+		const { editor, id } = await named('Hyrule Field');
+		editor.tool = 'zone';
+		const { revision } = editor;
+		const host = canvas().element();
+		const on = onGlyph(editor, id);
+		pointer('pointerdown', host, on);
+		pointer('pointermove', host, { x: on.x + 40, y: on.y });
+		pointer('pointerup', host, { x: on.x + 40, y: on.y });
+		expect(editor.placingId).toBeUndefined();
 		await expect.element(field(FIELD)).toHaveFocus();
-		await userEvent.keyboard('Hyrule Field{Enter}');
-		await derived(editor);
-		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
-		const style = () => getComputedStyle(tag('Hyrule Field').element());
-		expect(style().pointerEvents).toBe('none');
-		editor.tool = 'select';
-		await expect.poll(() => style().pointerEvents).toBe('auto');
+		expect(editor.revision).toBe(revision);
 	});
 
 	it('has no accessibility violations while an area waits for its name, and with it named', async () => {
 		const editor = await painting();
-		strokeRound(editor, BARE);
+		strokeRound(editor, BARE, LOOP_PX);
 		await expect.element(field(FIELD)).toHaveFocus();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		await userEvent.keyboard('Hyrule Field{Enter}');
 		await derived(editor);
-		await expect.element(tag('Hyrule Field')).toBeInTheDocument();
+		await expect.poll(() => labelOf(editor, editor.entities[0]?.id ?? '')).toBeDefined();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });
@@ -505,15 +704,35 @@ describe('map canvas, where the world is only viewed', () => {
 		await expect.element(field('Name of this forest')).not.toBeInTheDocument();
 		await userEvent.keyboard('{Delete}');
 		expect(editor.entity(forest)?.name).toBe('Greywood');
-		await expect.element(tag('Greywood')).toBeInTheDocument();
+		expect(labelOf(editor, forest)?.text.toLowerCase()).toBe('greywood');
 	});
 
-	it('selects a name by a click on its tag, and types no other for it on a second', async () => {
+	it('selects a name by a click on its label, and neither takes it along nor types another for it', async () => {
 		const { editor, forest } = await viewed(WEST);
-		expect(getComputedStyle(tag('Greywood').element()).pointerEvents).toBe('auto');
-		await tag('Greywood').click();
-		expect(editor.selectedId).toBe(forest);
-		await tag('Greywood').dblClick();
+		await expect.poll(() => labelOf(editor, forest)).toBeDefined();
+		const host = canvas().element();
+		const { width, height } = host.getBoundingClientRect();
+		await expect.poll(() => editor.viewport).toEqual({ widthPx: width, heightPx: height });
+		const on = onGlyph(editor, forest);
+		pointer('pointerdown', host, on);
+		pointer('pointerup', host, on);
+		await expect.poll(() => editor.selectedId).toBe(forest);
+		// A press that travels moves the map, not the name.
+		const { centerX } = editor.view;
+		pointer('pointerdown', host, on);
+		pointer('pointermove', host, { x: on.x + 40, y: on.y });
+		pointer('pointerup', host, { x: on.x + 40, y: on.y });
+		expect(editor.placingId).toBeUndefined();
+		expect(editor.view.centerX).not.toBe(centerX);
+		const { left, top } = host.getBoundingClientRect();
+		const again = onGlyph(editor, forest);
+		host.dispatchEvent(
+			new MouseEvent('dblclick', {
+				bubbles: true,
+				clientX: left + again.x,
+				clientY: top + again.y,
+			}),
+		);
 		expect(editor.naming).toBeUndefined();
 		await expect.element(field('Name of this forest')).not.toBeInTheDocument();
 	});
@@ -536,7 +755,7 @@ describe('map canvas, where the world is only viewed', () => {
 	it('has no accessibility violations, with a name selected', async () => {
 		const { editor, forest } = await viewed(WEST);
 		editor.select(forest);
-		await expect.element(tag('Greywood')).toBeInTheDocument();
+		await expect.poll(() => labelOf(editor, forest)).toBeDefined();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

@@ -87,8 +87,29 @@ const light: ResolvedPalette = {
 	symbol: '#23262b',
 	'symbol-halo': '#fdf6e3',
 	'water-ink': '#3c5566',
+	'area-ink': '#4a4e55',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
+const overlayStyle: OverlayStyle = {
+	cursorColor: 0,
+	trailColor: 0,
+	trailAlpha: 1,
+	cursorWidthPx: 1,
+	measureColor: 0,
+	measureWidthPx: 1,
+	measureTickPx: 1,
+	markAlpha: 1,
+	snapColor: 0x00ff00,
+	snapWidthPx: 4,
+};
+/** The outline of what is selected, in a color nothing in the scene is drawn in. */
+const SELECTED = { color: 0x00ff00, alpha: 1, widthPx: 8 };
+/** A selected thing's outline run level across the canvas's middle, through what stands there. */
+const throughMiddle = (halfM: number) => ({
+	rings: [],
+	lines: [Float64Array.from([MIDDLE - halfM, MIDDLE, MIDDLE + halfM, MIDDLE])],
+	...SELECTED,
+});
 const tone = (color: ColorRole) => ({ color, opacity: 0.5 });
 /** A color as the bytes the canvas shows. */
 const bytes = (color: string) =>
@@ -290,18 +311,6 @@ describe('marks over the surface', () => {
 		],
 		...parts,
 	});
-	const style: OverlayStyle = {
-		cursorColor: 0,
-		trailColor: 0,
-		trailAlpha: 1,
-		cursorWidthPx: 1,
-		measureColor: 0,
-		measureWidthPx: 1,
-		measureTickPx: 1,
-		markAlpha: 1,
-		snapColor: 0x00ff00,
-		snapWidthPx: 4,
-	};
 	const rgb = (pixel: number[]) => pixel.slice(0, 3);
 
 	it('are drawn over the land, their shapes one over another', async () => {
@@ -330,6 +339,20 @@ describe('marks over the surface', () => {
 		// Taken for standing at sea level, the same mark is drawn where it stands: off the middle.
 		renderer.setScene({ ...high, marks: [dot({ key: 'low', y: MIDDLE + liftedBy })] }, light);
 		expect(rgb(await middlePixel())).not.toEqual(bytes(light.symbol));
+	});
+
+	it('stand whole on the outline of what is selected, which shows past them', async () => {
+		renderer.setScene({ ...scene(0, 0), marks: [dot()] }, light);
+		renderer.setView(middleOnly);
+		renderer.setOverlay({ outlines: [throughMiddle(PLATE_M * 4)] }, overlayStyle);
+		const [ink, plate, outline] = await pixelsFromMiddle(
+			[0, 0],
+			[pxOf((DOT_M + PLATE_M) / 2), 0],
+			[pxOf(PLATE_M * 3), 0],
+		);
+		expect(ink).toEqual(bytes(light.symbol));
+		expect(plate).toEqual(bytes(light['symbol-halo']));
+		expect(outline).toEqual(bytes('#00ff00'));
 	});
 
 	it('draw a ring as a ring, and a polygon filled', async () => {
@@ -409,9 +432,9 @@ describe('marks over the surface', () => {
 		renderer.setView(middleOnly);
 		const { shapes } = dot();
 		const ghost = { x: MIDDLE, y: MIDDLE, shapes };
-		renderer.setOverlay({ marks: [ghost] }, style);
+		renderer.setOverlay({ marks: [ghost] }, overlayStyle);
 		expect(rgb(await middlePixel())).toEqual(bytes(light.symbol));
-		renderer.setOverlay({ marks: [ghost] }, { ...style, markAlpha: 0.5 });
+		renderer.setOverlay({ marks: [ghost] }, { ...overlayStyle, markAlpha: 0.5 });
 		const faint = rgb(await middlePixel());
 		const halfway = bytes(light.symbol).map((channel, k) =>
 			Math.round((channel + (bytes(light.paper)[k] ?? 0)) / 2),
@@ -420,9 +443,9 @@ describe('marks over the surface', () => {
 			expect(Math.abs(channel - (halfway[k] ?? 0))).toBeLessThanOrEqual(2);
 		});
 		const snapRadiusM = PLATE_M * 2;
-		renderer.setOverlay({ marks: [{ ...ghost, snapRadiusM }] }, style);
+		renderer.setOverlay({ marks: [{ ...ghost, snapRadiusM }] }, overlayStyle);
 		expect(await pixelsFromMiddle([pxOf(snapRadiusM), 0])).toEqual([[0, 255, 0]]);
-		renderer.setOverlay({}, style);
+		renderer.setOverlay({}, overlayStyle);
 		expect(rgb(await middlePixel())).toEqual(bytes(light.paper));
 	});
 
@@ -470,14 +493,14 @@ describe('marks over the surface', () => {
 		renderer.setScene(scene(0, 0), light);
 		renderer.setView(middleOnly);
 		const radiusM = PLATE_M * 2;
-		renderer.setOverlay({ snaps: [{ x: MIDDLE, y: MIDDLE, radiusM }] }, style);
+		renderer.setOverlay({ snaps: [{ x: MIDDLE, y: MIDDLE, radiusM }] }, overlayStyle);
 		// The ring's line, and the land inside it left as it was.
 		expect(await pixelsFromMiddle([pxOf(radiusM), 0], [0, pxOf(radiusM)], [0, 0])).toEqual([
 			[0, 255, 0],
 			[0, 255, 0],
 			bytes(light.paper),
 		]);
-		renderer.setOverlay({}, style);
+		renderer.setOverlay({}, overlayStyle);
 		expect(await pixelsFromMiddle([pxOf(radiusM), 0])).toEqual([bytes(light.paper)]);
 	});
 });
@@ -562,6 +585,21 @@ describe('labels over the surface', () => {
 		expect(ink).toEqual(bytes(light.symbol));
 		expect(round).toEqual(bytes(light['symbol-halo']));
 		expect(land).toEqual(bytes(light.paper));
+	});
+
+	it('stay whole over the outline of what is selected, which shows past them', async () => {
+		renderer.setScene({ ...scene(0, 0), labels: [label()] }, light);
+		renderer.setView(middleOnly);
+		renderer.setOverlay({ outlines: [throughMiddle(EM_M * 2)] }, overlayStyle);
+		const halo = pxOf(HALO_M);
+		const [ink, round, outline] = await pixelsFromMiddle(
+			[0, 0],
+			[stemHalfPx + halo / 2, 0],
+			[stemHalfPx + halo * 2, 0],
+		);
+		expect(ink).toEqual(bytes(light.symbol));
+		expect(round).toEqual(bytes(light['symbol-halo']));
+		expect(outline).toEqual(bytes('#00ff00'));
 	});
 
 	it('turn each glyph the way its baseline runs: a capital laid up the page lies across it', async () => {

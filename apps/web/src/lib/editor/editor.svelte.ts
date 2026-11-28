@@ -110,7 +110,16 @@ import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
-import { isLine, isPainted, isPoint, isSeeded, type MapThing, NAME_GROUPS, nounOf } from './names';
+import {
+	isArea,
+	isLine,
+	isPainted,
+	isPoint,
+	isSeeded,
+	type MapThing,
+	NAME_GROUPS,
+	nounOf,
+} from './names';
 import { drawnRoutes, middleOf, nearestOnRoutes, type OnRoute, showsWithin } from './route-lines';
 import { routeTitles } from './route-titles';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
@@ -310,6 +319,7 @@ const NEEDS_A_POLITY =
 const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over land to found one.';
 /** Realm colors are numbered from one: the first is what a polity has where no other can be told. */
 const FIRST_REALM_COLOR = 1;
+const HALF = 0.5;
 
 /** A stroke as the political layer would hold it, for asking the engine what it would come to. */
 function territoryOp({ id, shape }: ZoneStroke, entityId: string): AreaOp {
@@ -460,6 +470,12 @@ export class Editor {
 	naming = $state.raw<Naming>();
 	/** The entity whose name is being pointed at another place. */
 	placingId = $state<string>();
+	/**
+	 * How many clicks and renames have been asked for: a click is worked out against the map in
+	 * the engine, and its answer is taken only while nothing newer has been asked, as the clicks
+	 * of a double click are overtaken by the rename it starts, though answered after it.
+	 */
+	#asked = 0;
 	/** Whether the outline of what is named is showing, in the stage it belongs to. */
 	outlineOpen = $state(true);
 	/** The point of the page last asked about; the newest asked wins. */
@@ -1124,19 +1140,23 @@ export class Editor {
 		if (placing && !isSeeded(placing.type)) {
 			return found.filter(({ entityId }) => entityId === placing.id);
 		}
-		// Names are drawn over everything: on a river's or a road's, that river or that road is
+		// Names are drawn over everything: on a river's, a road's or an area's, what it names is
 		// meant. A settlement or a site is drawn over all but names: where its mark or its name
 		// is, it is what is meant. A route is drawn under the marks and over the land: its line
 		// comes next.
-		const along = placing ? undefined : await this.foundAlong(this.labelAt(page));
+		const along = placing ? undefined : await this.foundNamed(this.labelAt(page));
 		const over = placing ? undefined : this.foundMark(this.markAt(page));
 		const road = placing ? undefined : this.foundRoute(this.routeAt(page));
 		const under = namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
 		return [...(along ? [along] : []), ...(over ? [over] : []), ...(road ? [road] : []), ...under];
 	}
 
-	/** What a name set along a line stands for: its river, found where its name holds on, or its road. */
-	private async foundAlong(label: LabelItem | undefined): Promise<FoundHere | undefined> {
+	/**
+	 * What a name set on the map along a line or across an area stands for: its road, or its
+	 * river or area, found where its name holds on. Two names may hold on to one area: whichever
+	 * is pointed at is meant.
+	 */
+	private async foundNamed(label: LabelItem | undefined): Promise<FoundHere | undefined> {
 		const entity = this.entity(label?.provenance[0]);
 		if (!entity) return undefined;
 		if (isLine(entity.type)) {
@@ -1146,15 +1166,12 @@ export class Editor {
 				road && at && this.foundRoute({ id: road.id, page: this.pageOf(at), ground: at, awayM: 0 })
 			);
 		}
-		if (entity.type !== 'watercourse') return undefined;
+		if (entity.type !== 'watercourse' && !isArea(entity.type)) return undefined;
 		const { x, y } = this.standing(entity);
-		const found = await this.#engine.pick(
-			this.world.summary.id,
-			x,
-			y,
-			this.pointing('watercourse'),
-		);
-		return found.find(({ entityId }) => entityId === entity.id);
+		const found = await this.#engine.pick(this.world.summary.id, x, y, this.pointing(entity.type));
+		const own = found.find(({ entityId }) => entityId === entity.id);
+		const shared = found.find(({ thing }) => thing.type === entity.type);
+		return own ?? (shared && { ...shared, entityId: entity.id });
 	}
 
 	/** Where a mark is drawn on the page: its ground lifted by the scene's tilt. */
@@ -1205,15 +1222,36 @@ export class Editor {
 	}
 
 	/**
-	 * The names whose labels are not drawn for now, by their entities' ids: a settlement's while
-	 * its name is typed over it, and while the settlement is dragged to another place, where its
-	 * label goes once it is let go.
+	 * The label of a name being typed anew, while the latest scene sets one on the map: its field
+	 * takes the label's place, so what is typed stands where the name is read.
+	 */
+	get renamedLabel(): LabelItem | undefined {
+		const naming = this.naming;
+		if (!naming || !('entityId' in naming)) return undefined;
+		return this.scene?.labels?.find(({ provenance }) => provenance[0] === naming.entityId);
+	}
+
+	/** The middle of what a label covers, where it is drawn on the canvas, in pixels. */
+	labelMiddle({ x, y, heightM, bounds }: LabelItem): Point {
+		const liftPerM = this.scene?.terrain.liftPerM ?? 0;
+		const page = {
+			x: x + (bounds.minX + bounds.maxX) * HALF,
+			y: y - heightM * liftPerM + (bounds.minY + bounds.maxY) * HALF,
+		};
+		return worldToScreen(page, this.view, this.bounds, this.viewport);
+	}
+
+	/**
+	 * The names whose labels are not drawn for now, by their entities' ids: one while it is typed
+	 * over it, a settlement's while the settlement is dragged to another place, and an area's
+	 * while it is taken to another: each label goes where it is let go.
 	 */
 	get hiddenLabels(): ReadonlySet<string> {
 		const naming = this.naming;
 		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
 		const moved = this.pointGhost?.moving;
-		return new Set([renamed, moved].flatMap((id) => (id === undefined ? [] : [id])));
+		const placed = this.placingId;
+		return new Set([renamed, moved, placed].flatMap((id) => (id === undefined ? [] : [id])));
 	}
 
 	/** A settlement or a site as something found: under its name, where it stands. */
@@ -1429,13 +1467,19 @@ export class Editor {
 	 * under it.
 	 */
 	async clickAt(page: Point): Promise<void> {
+		const asked = ++this.#asked;
 		const found = await this.find(page);
+		if (asked !== this.#asked) return;
 		if (this.placingId) {
 			this.place(found);
 			return;
 		}
 		const selected = found.findIndex((each) => this.isSelected(each));
-		const from = selected >= 0 && selected + 1 < found.length ? selected + 1 : 0;
+		this.take(found, selected >= 0 && selected + 1 < found.length ? selected + 1 : 0);
+	}
+
+	/** Selects one of the things found at a point, or types a name for it where it has none. */
+	private take(found: readonly FoundHere[], from: number): void {
 		const top = found[from];
 		if (top?.routeId !== undefined) {
 			this.selectRoute(top.routeId);
@@ -1458,6 +1502,22 @@ export class Editor {
 	}
 
 	/**
+	 * Starts typing a name for the uppermost thing at a point of the page: another for a road
+	 * or a named thing, which a double click on its ground reaches even where its name is too
+	 * small to draw; a first one for a thing with none, as a click does.
+	 */
+	async renameAt(page: Point): Promise<void> {
+		if (!this.canEdit) return;
+		const asked = ++this.#asked;
+		const found = await this.find(page);
+		if (asked !== this.#asked) return;
+		const top = found[0];
+		if (top?.routeId !== undefined) this.renameRoute(top.routeId);
+		else if (top?.entityId !== undefined) this.rename(top.entityId);
+		else this.take(found, 0);
+	}
+
+	/**
 	 * Starts typing another name for a named thing: the selected one, unless one is given. A
 	 * road's name is typed as the road's, and a selected road with none is named.
 	 */
@@ -1473,6 +1533,7 @@ export class Editor {
 			if (road) this.renameRoute(road.id);
 			return;
 		}
+		this.#asked += 1;
 		this.select(entity.id);
 		this.naming = { entityId: entity.id };
 	}
@@ -1481,6 +1542,7 @@ export class Editor {
 	renameRoute(routeId: string): void {
 		const route = this.#routeById.get(routeId);
 		if (!route || !this.canEdit) return;
+		this.#asked += 1;
 		this.selectRoute(routeId);
 		const { entityId } = route;
 		this.naming =

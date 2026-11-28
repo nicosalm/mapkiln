@@ -8,13 +8,15 @@
 // pointer is over.
 import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
-import { cosSin } from '@map/shared';
+import { cosSin, Fingerprint } from '@map/shared';
 import { ClipType, type Path64, type Paths64 } from 'clipper2-ts';
+import type { AreaShape } from './area-room';
 import { nearestCourse, wetOf } from './course-water';
 import { distance, pathToRing, type WorldFrame } from './geometry';
 import type { NamedArea } from './named-area';
 import { POINT_KINDS, type PointAnchor, type PointKind, type PointStanding } from './points';
 import {
+	edgesOf,
 	type IndexedRing,
 	inBounds,
 	innermost,
@@ -331,6 +333,11 @@ export class PlaceCache {
 	held = new Map<string, Kept>();
 	/** How many holds were looked up: the rest were kept. */
 	looked = 0;
+	/**
+	 * Each area's shape, by the hold or the painted area it is the ground of, kept for as long
+	 * as that is the very same object; nothing where it holds no ground.
+	 */
+	areaShapes = new WeakMap<object, AreaShape | null>();
 }
 
 function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
@@ -403,6 +410,149 @@ export function heldCourses(
 	const held: { id: string; course: Watercourse; x: number; y: number }[] = [];
 	for (const [id, { hold }] of cache.held) {
 		if (hold.course) held.push({ id, course: hold.course, x: hold.x, y: hold.y });
+	}
+	return held;
+}
+
+/** The ground a name of an area holds on to, as last looked up: what its label is set across. */
+export interface AreaHeld {
+	/** The entity's id. */
+	id: string;
+	thing: Thing;
+	/** Where the name holds on, in world meters: its label stands as near there as its ground lets it. */
+	x: number;
+	y: number;
+	shape: AreaShape;
+}
+
+/** The outline a region a seed holds was found in: the land, or a painted class cut to it. */
+function outlineOfHold(nameable: Nameable, hold: Hold): Paths64 | undefined {
+	const type = hold.thing?.type;
+	if (type === 'landmass' || type === 'water-body') return nameable.land;
+	if (type !== 'relief' && type !== 'cover-area') return undefined;
+	const classes = type === 'relief' ? nameable.relief : nameable.cover;
+	return classes.find(({ outline }) => ringsOf(outline).some(({ path }) => path === hold.ring))
+		?.outline;
+}
+
+/** A digest of every point of a ring, kept for as long as the ring is held. */
+const ringDigests = new WeakMap<Path64, string>();
+
+function ringDigest(path: Path64): string {
+	let digest = ringDigests.get(path);
+	if (digest === undefined) {
+		const print = new Fingerprint().add(path.length);
+		for (const { x, y } of path) print.add(x).add(y);
+		digest = print.digest();
+		ringDigests.set(path, digest);
+	}
+	return digest;
+}
+
+/** A region of an outline as an area: its ring and those directly inside it, by the even-odd rule. */
+function regionShape(outline: Paths64, ring: IndexedRing, quantumM: number): AreaShape {
+	const { left, top, right, bottom } = ring.bounds;
+	const rings = [ring, ...ringsWithin(ringsOf(outline), ring)].map(({ path }) => path);
+	return {
+		key: `region\n${rings.map(ringDigest).join('\n')}`,
+		rings,
+		bounds: {
+			minX: left * quantumM,
+			minY: top * quantumM,
+			maxX: right * quantumM,
+			maxY: bottom * quantumM,
+		},
+	};
+}
+
+/**
+ * The water a name on open water covers: within its reach, off every shore near it. It is told
+ * by the shores inside its reach alone, so land changed elsewhere leaves it as it was: whether a
+ * point is land changes only where an edge passes near it.
+ */
+function seaShape({ land, frame }: Nameable, x: number, y: number, reachM: number): AreaShape {
+	const { quantumM } = frame;
+	const reach = reachM / quantumM;
+	const box = {
+		left: Math.floor((x - reachM) / quantumM),
+		top: Math.floor((y - reachM) / quantumM),
+		right: Math.ceil((x + reachM) / quantumM),
+		bottom: Math.ceil((y + reachM) / quantumM),
+	};
+	const near = ringsOf(land).filter(
+		({ bounds }) =>
+			bounds.left <= box.right &&
+			bounds.right >= box.left &&
+			bounds.top <= box.bottom &&
+			bounds.bottom >= box.top,
+	);
+	const print = new Fingerprint().addNumber(x).addNumber(y).addNumber(reachM);
+	for (const ring of near) {
+		let met = 0;
+		edgesOf(ring).eachMeeting(box, (a, b) => {
+			print.add(a.x).add(a.y).add(b.x).add(b.y);
+			met += 1;
+		});
+		// A ring with no edge in reach lies wholly outside it or round it: which, it says.
+		if (met === 0) print.add(edgesOf(ring).contains(x / quantumM, y / quantumM) ? 1 : 0);
+	}
+	return {
+		key: `sea\n${reach}\n${print.digest()}`,
+		rings: near.map(({ path }) => path),
+		outside: true,
+		round: { x, y, radiusM: reachM },
+		bounds: { minX: x - reachM, minY: y - reachM, maxX: x + reachM, maxY: y + reachM },
+	};
+}
+
+/**
+ * The ground each name of an area holds on to in what the last derive made: those a seed holds,
+ * in the order they were given, then the zones and the polities, each on the part of its ground
+ * its name stands on. A name whose thing is gone holds on to none.
+ */
+export function areasHeld(cache: PlaceCache): AreaHeld[] {
+	const { nameable } = cache;
+	if (!nameable) return [];
+	const { quantumM } = nameable.frame;
+	const shapes = cache.areaShapes;
+	const held: AreaHeld[] = [];
+	for (const [id, { hold }] of cache.held) {
+		const { thing } = hold;
+		if (!thing || thing.type === 'watercourse') continue;
+		let shape = shapes.get(hold);
+		if (!shape) {
+			if (thing.type === 'water-body' && thing.body === 'sea') {
+				shape = seaShape(nameable, hold.x, hold.y, hold.reachM ?? 0);
+			} else {
+				const outline = outlineOfHold(nameable, hold);
+				const ring = outline && ringsOf(outline).find(({ path }) => path === hold.ring);
+				shape = outline && ring ? regionShape(outline, ring, quantumM) : null;
+			}
+			shapes.set(hold, shape);
+		}
+		if (shape) held.push({ id, thing, x: hold.x, y: hold.y, shape });
+	}
+	for (const type of PAINTED_TYPES) {
+		for (const area of paintedAreas(nameable, type)) {
+			let shape = shapes.get(area);
+			if (shape === undefined) {
+				const ring =
+					area.outline.length > 0
+						? regionAt(area.outline, area.x / quantumM, area.y / quantumM)
+						: undefined;
+				shape = ring ? regionShape(area.outline, ring, quantumM) : null;
+				shapes.set(area, shape);
+			}
+			if (shape) {
+				held.push({
+					id: area.id,
+					thing: { type, classId: area.classId },
+					x: area.x,
+					y: area.y,
+					shape,
+				});
+			}
+		}
 	}
 	return held;
 }

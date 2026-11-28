@@ -22,6 +22,8 @@ const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 const TELLS_REALMS_APART = 25;
 /** A mark's ink and what it lies on differ by at least this, across red, green and blue of 255. */
 const TELLS_MARKS_APART = 120;
+/** An area's name never stands further off the line between its ends than this share of its length. */
+const MOST_AREA_BEND = 0.15;
 /** No shape of a mark reaches farther from its point than this, on paper. */
 const MOST_MARK_REACH_MM = 2;
 /** No route's line is wider than this, on paper: a line is finer than the smallest settlement's mark. */
@@ -572,6 +574,81 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 					expect(Math.max(apart(ink, land), apart(rim, land))).toBeGreaterThanOrEqual(
 						TELLS_MARKS_APART,
 					);
+				}
+			},
+		);
+
+		it('sets the name of every class of area the content pack offers, in a face there is, growing with its area', () => {
+			const { areas, spacingMm } = style.labels;
+			const classes = [
+				'landmass',
+				'sea',
+				'lake',
+				...[
+					...fantasyPack.relief,
+					...fantasyPack.cover,
+					...fantasyPack.zones,
+					...fantasyPack.polities,
+				].map(({ id }) => id),
+			];
+			for (const id of classes) {
+				const rule = areas[id];
+				if (!rule) throw new Error(`no label for ${id}`);
+				expect(FACE_STYLES).toContain(rule.face);
+				expect(rule.sizePt.least).toBeGreaterThan(0);
+				expect(rule.sizePt.most).toBeGreaterThanOrEqual(rule.sizePt.least);
+				expect(rule.extentMm.most).toBeGreaterThan(rule.extentMm.least);
+				expect(rule.trackingEm.least).toBeGreaterThanOrEqual(0);
+				expect(rule.trackingEm.most).toBeGreaterThanOrEqual(rule.trackingEm.least);
+				expect(rule.spread).toBeGreaterThan(0);
+				expect(rule.spread).toBeLessThanOrEqual(1);
+				expect(rule.bend).toBeGreaterThanOrEqual(0);
+				expect(rule.bend).toBeLessThanOrEqual(MOST_AREA_BEND);
+				expect(rule.steepest).toBeGreaterThan(0);
+				expect(rule.insetMm).toBeGreaterThanOrEqual(0);
+				expect(rule.overflow ?? 0).toBeGreaterThanOrEqual(0);
+				expect(rule.halo?.opacity ?? 1).toBeGreaterThan(0);
+				expect(rule.halo?.opacity ?? 1).toBeLessThanOrEqual(1);
+				expect(spacingMm).toBeGreaterThanOrEqual(2 * (rule.halo?.widthMm ?? 0));
+			}
+			// Water's names in the water's ink; a realm's set before what lies in it.
+			expect(areas.sea?.color).toBe('water-ink');
+			expect(areas.lake?.color).toBe('water-ink');
+			const [realm] = fantasyPack.polities;
+			for (const id of classes.filter((each) => each !== realm?.id && each !== 'sea')) {
+				expect(areas[realm?.id ?? '']?.rank).toBeLessThan(areas[id]?.rank ?? 0);
+			}
+		});
+
+		it.each(SCHEMES)(
+			'tells a realm’s or an area’s name from the paper round it, as a mark’s ink is told, in the %s scheme',
+			(scheme) => {
+				const ink = rgb(palette[scheme]['area-ink']);
+				const rim = rgb(palette[scheme]['symbol-halo']);
+				expect(apart(ink, rim)).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
+				for (const land of groundsOf(scheme)) {
+					expect(Math.max(apart(ink, land), apart(rim, land))).toBeGreaterThanOrEqual(
+						TELLS_MARKS_APART,
+					);
+				}
+			},
+		);
+
+		it.each(SCHEMES)(
+			'tells a sea’s or a lake’s name from the shallows round it, and those from the deep, in the %s scheme',
+			(scheme) => {
+				for (const id of ['sea', 'lake']) {
+					const rule = style.labels.areas[id];
+					if (!rule?.halo) throw new Error(`${id}'s name has no halo`);
+					const ink = rgb(palette[scheme][rule.color]);
+					const halo = rgb(palette[scheme][rule.halo.color]);
+					expect(apart(ink, halo)).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
+					for (const role of [terrain.water.shallow, terrain.water.deep]) {
+						const water = rgb(palette[scheme][role]);
+						expect(Math.max(apart(ink, water), apart(halo, water))).toBeGreaterThanOrEqual(
+							TELLS_APART,
+						);
+					}
 				}
 			},
 		);

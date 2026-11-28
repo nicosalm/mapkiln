@@ -22,7 +22,7 @@
 	import type { Editor } from './editor.svelte';
 	import { faces } from './faces';
 	import NameField from './name-field.svelte';
-	import NameTags from './name-tags.svelte';
+	import { isArea } from './names';
 	import PointCue from './point-cue.svelte';
 	import { keyName } from './shortcuts';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun } from './tools';
@@ -71,12 +71,17 @@
 	 */
 	let keyPointer = $state.raw<Point>();
 	let drag = $state.raw<{
-		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move';
+		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name';
 		pointerId: number;
 		last: Point;
 		from: Point;
 		/** The settlement or site the press began on: a press that travels takes it along. */
 		markId?: string;
+		/**
+		 * The area whose name the press began on: a press that travels takes the name along, to
+		 * point it at another thing of its type or put it elsewhere on its ground.
+		 */
+		nameId?: string;
 		/**
 		 * How far from the press its mark is drawn, in canvas pixels: pressed on its name, the
 		 * mark keeps that far from the pointer as it is taken along.
@@ -94,8 +99,9 @@
 	const insideWorld = $derived(cursor === undefined || editor.canPaintAt(cursor));
 	/** Whether a click now would do something: there is a thing to name, select or place a name on. */
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
+	const draggedName = $derived(drag?.nameId ? editor.entity(drag.nameId)?.name : undefined);
 	const cursorStyle = $derived.by(() => {
-		if (drag?.kind === 'pan' || drag?.kind === 'move') return 'grabbing';
+		if (drag?.kind === 'pan' || drag?.kind === 'move' || drag?.kind === 'name') return 'grabbing';
 		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
 		if (activeTool.places) {
@@ -173,12 +179,14 @@
 		const mark = pointing ? editor.markAt(worldPoint(event)) : undefined;
 		const pressed = mark?.provenance[0];
 		const drawnAt = mark && editor.screenOf(mark);
+		const named = pointing && !mark ? editor.entity(editor.labelAt(worldPoint(event))?.provenance[0]) : undefined;
 		drag = {
 			kind: painting ? 'paint' : drawing ? 'route' : measuring ? 'measure' : pointing ? 'point' : 'pan',
 			pointerId: event.pointerId,
 			last: at,
 			from: at,
 			...(pressed && drawnAt ? { markId: pressed, grip: { x: drawnAt.x - at.x, y: drawnAt.y - at.y } } : {}),
+			...(named && isArea(named.type) ? { nameId: named.id } : {}),
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
@@ -210,13 +218,20 @@
 			Math.hypot(now.x - drag.from.x, now.y - drag.from.y) > CLICK_SLOP_PX
 		) {
 			const moves = drag.markId !== undefined && editor.canEdit;
-			drag = { ...drag, kind: moves ? 'move' : 'pan' };
+			const names = drag.nameId !== undefined && editor.canEdit;
+			drag = { ...drag, kind: moves ? 'move' : names ? 'name' : 'pan' };
 			editor.pointAt(undefined);
 			editor.aimPoint(undefined);
 			if (moves && drag.markId) editor.startMoving(drag.markId);
+			if (names && drag.nameId) editor.startPlacing(drag.nameId);
 		}
 		if (drag.kind === 'move') {
 			editor.aimPoint(gripped(event), event.altKey);
+			return;
+		}
+		if (drag.kind === 'name') {
+			drag = { ...drag, last: now };
+			editor.aimPlacing(worldPoint(event), event.altKey);
 			return;
 		}
 		if (drag.kind === 'pan') {
@@ -251,6 +266,13 @@
 			void editor.dropMoving(to, event.altKey);
 			return;
 		}
+		if (drag.kind === 'name' && drag.nameId) {
+			const { nameId } = drag;
+			drag = undefined;
+			editor.pointAt(undefined);
+			void editor.placeAt(nameId, worldPoint(event), event.altKey);
+			return;
+		}
 		if (drag.kind === 'point') {
 			drag = undefined;
 			if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
@@ -276,6 +298,7 @@
 
 	export function cancelStroke(): void {
 		if (drag?.kind === 'move') editor.cancelMoving();
+		if (drag?.kind === 'name') editor.stopPlacing();
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
@@ -283,14 +306,16 @@
 	}
 
 	/**
-	 * A double click on a name set on the map renames what it names, as one on a tag does; so
-	 * does one on a settlement's or a site's mark.
+	 * A double click renames what it is on: a name set on the map, a settlement's or a site's
+	 * mark, and with Select whatever named thing lies uppermost there, though its name be too
+	 * small to draw.
 	 */
 	function onDoubleClick(event: MouseEvent): void {
 		if (!onMap(event) || !(activeTool.points || activeTool.places) || !editor.canEdit) return;
 		const page = pageAt(localPoint(event));
 		const named = (editor.labelAt(page) ?? editor.markAt(page))?.provenance[0];
 		if (named) editor.rename(named);
+		else if (activeTool.points) void editor.renameAt(page);
 	}
 
 	function onPointerLeave(): void {
@@ -341,8 +366,7 @@
 
 	/** Pointing by keyboard: the arrows move a pointer, Enter clicks where it is. */
 	function onKeyDown(event: KeyboardEvent): void {
-		const onTag = event.target instanceof Element && event.target.closest('[data-name-tag]');
-		if (!onMap(event) && !onTag) return;
+		if (!onMap(event)) return;
 		if (!toolAims(activeTool) || event.ctrlKey || event.metaKey) return;
 		// Alt goes with Enter alone: it puts a settlement exactly where the pointer is.
 		if (event.altKey && event.key !== 'Enter') return;
@@ -617,7 +641,17 @@
 			With the Select tool, the arrow keys move a pointer over the map and Enter selects what is named under it.
 		{/if}
 	</p>
-	<NameTags {editor} />
+	{#if drag?.kind === 'name' && draggedName}
+		<!-- The name being taken along, at the pointer, until it is let go where it is to point. -->
+		<div
+			class="bg-surface-raised/90 text-fg border-selection ring-selection/40 pointer-events-none absolute top-0 left-0 z-10 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-sm ring-2"
+			style:transform="translate(calc({drag.last.x}px - 50%), calc({drag.last.y}px - 50%))"
+			aria-hidden="true"
+			data-slot="name-drag"
+		>
+			{draggedName}
+		</div>
+	{/if}
 	<PointCue {editor} />
 	{#if keyPointer}
 		<div

@@ -452,6 +452,32 @@ export function archipelagoLineNames(): Record<string, string> {
 	return { n_esk: 'River Esk', n_tarrow: 'Tarrow', e_long: 'The Long Road' };
 }
 
+/**
+ * Areas of the archipelago named where they lie: the sea off its north coast, the lake by the
+ * capital, the range across its west and the forest north of the lake.
+ */
+export function archipelagoAreas(): EntitySeed[] {
+	return [
+		{ id: 'n_wends', type: 'water-body', x: -700 * METERS_PER_KM, y: -990 * METERS_PER_KM },
+		{ id: 'n_calder', type: 'water-body', x: -600 * METERS_PER_KM, y: -120 * METERS_PER_KM },
+		{ id: 'n_fells', type: 'relief', x: -1_300 * METERS_PER_KM, y: -380 * METERS_PER_KM },
+		{ id: 'n_thornwood', type: 'cover-area', x: -800 * METERS_PER_KM, y: -250 * METERS_PER_KM },
+	];
+}
+
+/** What the archipelago's named areas and its realms are called, by their entities' ids. */
+export function archipelagoAreaNames(): Record<string, string> {
+	return {
+		n_wends: 'Sea of Wends',
+		n_calder: 'Lake Calder',
+		n_fells: 'Ashen Fells',
+		n_thornwood: 'Thornwood',
+		realm_0: 'Vellard',
+		realm_1: 'Kestria',
+		realm_2: 'Ormondy',
+	};
+}
+
 /** How far from its stroke a fixture's route may run. */
 const ROUTE_CORRIDOR_KM = 60;
 

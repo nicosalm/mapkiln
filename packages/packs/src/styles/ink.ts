@@ -158,6 +158,7 @@ export const inkStyle: StylePack = {
 			symbol: '#23262b',
 			'symbol-halo': '#fdfcfa',
 			'water-ink': '#3c5566',
+			'area-ink': '#4a4e55',
 		},
 		dark: {
 			paper: '#30333a',
@@ -195,6 +196,7 @@ export const inkStyle: StylePack = {
 			symbol: '#e8e6e1',
 			'symbol-halo': '#15171a',
 			'water-ink': '#a6bccb',
+			'area-ink': '#c4c1bb',
 		},
 	},
 	terrain: {

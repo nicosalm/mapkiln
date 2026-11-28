@@ -1,0 +1,624 @@
+import { type AreaLabelStyle, inkStyle, type LabelStyle } from '@map/packs';
+import {
+	type Bounds,
+	GLYPH_STRIDE,
+	type LabelItem,
+	type LineItem,
+	type MarkItem,
+	markReachM,
+} from '@map/scene';
+import { faceIdOf } from '@map/text';
+import { testFaces } from '@map/text/testing';
+import type { Path64 } from 'clipper2-ts';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+	type AreaGround,
+	AreaLabelCache,
+	type AreaName,
+	areaLabels,
+	areaSizePt,
+} from './area-labels';
+import { type AreaShape, depthAt, roomOf } from './area-room';
+import { type Crossings, type LabelView, MM_PER_PT } from './label-room';
+import { gatherCrossings, LabelCache } from './labels';
+import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
+import { FRAME, METERS_PER_MM } from './test-fixtures';
+
+const faces = await testFaces();
+const MM = METERS_PER_MM;
+const EXTENT: Bounds = { minX: -4_000_000, minY: -2_000_000, maxX: 4_000_000, maxY: 2_000_000 };
+const VIEW: LabelView = { metersPerMm: MM, liftPerM: 0, extent: EXTENT };
+const { labels: style } = inkStyle;
+const shapesOf = markShapes(inkStyle.symbols, MM);
+/** Two glyphs' places may differ by this much where arithmetic rounds. */
+const ROUNDING_M = 1e-6;
+const LEVEL_GROUND: AreaGround = { heightAt: () => 0, tiles: new Map(), readFor: () => EXTENT };
+
+/** A class of area every test sets, by its rule: spaced capitals, as land's names are. */
+const LAND_CLASS = 'area';
+const land = style.areas[LAND_CLASS] as AreaLabelStyle;
+
+/** A polygon's ring in world units, from points given in millimeters on paper. */
+function ringOf(points: readonly (readonly [number, number])[]): Path64 {
+	return points.map(([x, y]) => ({ x: (x * MM) / FRAME.quantumM, y: (y * MM) / FRAME.quantumM }));
+}
+
+function shapeOf(rings: readonly Path64[], key = JSON.stringify(rings)): AreaShape {
+	const xs = rings.flatMap((ring) => ring.map(({ x }) => x * FRAME.quantumM));
+	const ys = rings.flatMap((ring) => ring.map(({ y }) => y * FRAME.quantumM));
+	return {
+		key,
+		rings,
+		bounds: {
+			minX: Math.min(...xs),
+			minY: Math.min(...ys),
+			maxX: Math.max(...xs),
+			maxY: Math.max(...ys),
+		},
+	};
+}
+
+/** An area of a class, its name holding on at a point given in millimeters. */
+function area(
+	id: string,
+	text: string,
+	points: readonly (readonly [number, number])[],
+	at: readonly [number, number],
+	classId = LAND_CLASS,
+): AreaName {
+	return {
+		id,
+		text,
+		classId,
+		shape: shapeOf([ringOf(points)]),
+		x: at[0] * MM,
+		y: at[1] * MM,
+		water: false,
+	};
+}
+
+/** A rectangle given in millimeters. */
+function box(minX: number, minY: number, maxX: number, maxY: number): [number, number][] {
+	return [
+		[minX, minY],
+		[maxX, minY],
+		[maxX, maxY],
+		[minX, maxY],
+	];
+}
+
+function set(
+	names: readonly AreaName[],
+	{
+		marks = [],
+		labels = [],
+		rules = style,
+		ground = LEVEL_GROUND,
+		view = VIEW,
+		cache = new AreaLabelCache(),
+		crossings,
+	}: {
+		marks?: readonly MarkItem[];
+		labels?: readonly LabelItem[];
+		rules?: LabelStyle;
+		ground?: AreaGround;
+		view?: LabelView;
+		cache?: AreaLabelCache;
+		crossings?: Crossings;
+	} = {},
+): LabelItem[] {
+	return areaLabels(
+		names,
+		{ marks, labels },
+		rules,
+		faces,
+		view,
+		ground,
+		FRAME.quantumM,
+		cache,
+		crossings,
+	).items;
+}
+
+/** A road on level ground through points given in millimeters. */
+function road(id: string, points: readonly (readonly [number, number])[]): LineItem {
+	return {
+		id,
+		provenance: [id],
+		key: JSON.stringify(points),
+		look: { widthM: 0.17 * MM, color: 'symbol' },
+		runs: [
+			{
+				points: Float64Array.from(points.flatMap(([x, y]) => [x * MM, y * MM])),
+				heightsM: new Float32Array(points.length),
+				fromM: 0,
+			},
+		],
+	};
+}
+
+/** The roads names keep off, gathered as a derive gathers them, into a cache kept across calls. */
+function roadsOf(lines: readonly LineItem[], cache = new LabelCache()): Crossings {
+	return gatherCrossings({ lines, courses: [] }, VIEW, cache);
+}
+
+/** How far a label's ink reaches up and down the page from a level line at `y` millimeters: whether the line passes through it. */
+function inkStraddles(label: LabelItem, y: number): boolean {
+	const ys = inkCorners(label).map((corner) => corner.y);
+	return Math.min(...ys) < y * MM && Math.max(...ys) > y * MM;
+}
+
+/** A village at a point given in millimeters. */
+function village(id: string, x: number, y: number): PointStanding {
+	return { id, kind: 'settlement', classId: 'village', x: x * MM, y: y * MM };
+}
+
+/** A name taken before: a box of the page about a point given in millimeters. */
+function takenName(id: string, x: number, y: number): LabelItem {
+	const halfM = 3 * MM;
+	return {
+		id: `label/${id}`,
+		provenance: [id],
+		key: `${x},${y}`,
+		text: 'Holt',
+		x: x * MM,
+		y: y * MM,
+		heightM: 0,
+		face: 'kiln-sans-regular',
+		emM: MM,
+		color: 'symbol',
+		glyphs: new Float64Array(),
+		bounds: { minX: -halfM, minY: -halfM / 2, maxX: halfM, maxY: halfM / 2 },
+	};
+}
+
+/** Each glyph of a label: its origin on the page and the way its baseline runs. */
+function glyphsOf({ x, y, heightM, glyphs }: LabelItem, liftPerM = 0) {
+	const out: { glyph: number; x: number; y: number; ux: number; uy: number }[] = [];
+	for (let at = 0; at < glyphs.length; at += GLYPH_STRIDE) {
+		out.push({
+			glyph: glyphs[at] ?? 0,
+			x: x + (glyphs[at + 1] ?? 0),
+			y: y - heightM * liftPerM + (glyphs[at + 2] ?? 0),
+			ux: glyphs[at + 3] ?? 0,
+			uy: glyphs[at + 4] ?? 0,
+		});
+	}
+	return out;
+}
+
+/** The corners of each glyph's ink, turned the way it runs, on the page. */
+function inkCorners(label: LabelItem): { x: number; y: number }[] {
+	const face = faces.get(label.face as ReturnType<typeof faceIdOf>);
+	if (!face) throw new Error('no face');
+	const scale = label.emM / face.unitsPerEm;
+	return glyphsOf(label).flatMap(({ glyph, x, y, ux, uy }) => {
+		const ink = face.box(glyph);
+		if (ink.maxX <= ink.minX) return [];
+		return [
+			[ink.minX, ink.minY],
+			[ink.maxX, ink.minY],
+			[ink.maxX, ink.maxY],
+			[ink.minX, ink.maxY],
+		].map(([along = 0, up = 0]) => ({
+			x: x + along * scale * ux + up * scale * uy,
+			y: y + along * scale * uy - up * scale * ux,
+		}));
+	});
+}
+
+/** How steeply a label runs from its first glyph's origin to its last's, as climb for each step across. */
+function climb(label: LabelItem): number {
+	const glyphs = glyphsOf(label);
+	const first = glyphs[0];
+	const last = glyphs[glyphs.length - 1];
+	if (!first || !last) return 0;
+	return Math.abs((last.y - first.y) / (last.x - first.x));
+}
+
+function sizePt(label: LabelItem): number {
+	return label.emM / MM_PER_PT / MM;
+}
+
+describe('names across areas', () => {
+	const LONG = box(-40, -6, 40, 6);
+
+	it('run level along the middle of a long area, spaced out in capitals, read left to right', () => {
+		const [label] = set([area('a', 'Hyrule Field', LONG, [0, 0])]);
+		if (!label) throw new Error('no label');
+		expect(label.text).toBe('HYRULE FIELD');
+		const glyphs = glyphsOf(label);
+		for (const { ux, uy } of glyphs) {
+			expect(ux).toBeGreaterThan(0);
+			expect(Math.abs(uy)).toBeLessThan(ROUNDING_M);
+		}
+		// About the middle, across and along.
+		expect(Math.abs(label.y)).toBeLessThan(MM);
+		expect(Math.abs(label.x)).toBeLessThan(MM);
+		// Spaced out: wider apart than the face sets its letters.
+		const face = faces.get(label.face as ReturnType<typeof faceIdOf>);
+		const scale = label.emM / (face?.unitsPerEm ?? 1);
+		const first = glyphs[0];
+		const second = glyphs[1];
+		const advance = (face?.advance(first?.glyph ?? 0) ?? 0) * scale;
+		expect((second?.x ?? 0) - (first?.x ?? 0)).toBeGreaterThan(
+			advance + land.trackingEm.least * label.emM * 0.99,
+		);
+	});
+
+	it('keep their ink inside their area, by its inset', () => {
+		const name = area('a', 'Hyrule Field', LONG, [0, 0]);
+		const [label] = set([name]);
+		if (!label) throw new Error('no label');
+		const room = roomOf(name.shape, FRAME.quantumM, MM / 10);
+		for (const corner of inkCorners(label)) {
+			expect(depthAt(room, corner.x, corner.y)).toBeGreaterThan(0);
+		}
+	});
+
+	it('follow the way an area lies, no steeper than their style allows', () => {
+		const slanted = [
+			[-40, -26],
+			[40, 14],
+			[40, 26],
+			[-40, -14],
+		] as const;
+		const steep = { ...land, steepest: 0.8 };
+		const [following] = set([area('a', 'Hyrule Field', slanted, [0, 0])], {
+			rules: { ...style, areas: { ...style.areas, [LAND_CLASS]: steep } },
+		});
+		if (!following) throw new Error('no label');
+		expect(Math.abs(climb(following) - 0.5)).toBeLessThan(0.1);
+		const level = { ...land, steepest: 0.15 };
+		const [held] = set([area('a', 'Hyrule Field', slanted, [0, 0])], {
+			rules: { ...style, areas: { ...style.areas, [LAND_CLASS]: level } },
+		});
+		if (held) expect(climb(held)).toBeLessThanOrEqual(0.15 + ROUNDING_M);
+	});
+
+	it('bend along one gentle arc through a bowed area, turning one way only', () => {
+		// A bow of an area, its middle 8 mm above its ends.
+		const bow: [number, number][] = [];
+		const STEPS = 24;
+		for (let k = 0; k <= STEPS; k++) {
+			const x = -40 + (80 * k) / STEPS;
+			bow.push([x, -6 - 8 * (1 - (x / 40) ** 2)]);
+		}
+		for (let k = STEPS; k >= 0; k--) {
+			const x = -40 + (80 * k) / STEPS;
+			bow.push([x, 6 - 8 * (1 - (x / 40) ** 2)]);
+		}
+		const arched = { ...land, bend: 0.1 };
+		const [label] = set([area('a', 'Hyrule Field', bow, [0, -8])], {
+			rules: { ...style, areas: { ...style.areas, [LAND_CLASS]: arched } },
+		});
+		if (!label) throw new Error('no label');
+		const turns = glyphsOf(label).map(({ uy }) => uy);
+		// Climbing at its west end, falling at its east: it arches as its area does.
+		expect(turns[0]).toBeLessThan(0);
+		expect(turns[turns.length - 1]).toBeGreaterThan(0);
+		for (let k = 1; k < turns.length; k++) {
+			expect(turns[k] ?? 0).toBeGreaterThanOrEqual((turns[k - 1] ?? 0) - ROUNDING_M);
+		}
+	});
+
+	it('are sized by how large their area is, between their style’s least and most, in half points', () => {
+		const sizes = [6, 20, 60].map((half) => {
+			const [label] = set([area('a', 'Mere', box(-half, -half, half, half), [0, 0])]);
+			return label ? sizePt(label) : 0;
+		});
+		expect(sizes[0]).toBeCloseTo(land.sizePt.least, 6);
+		expect(sizes[2]).toBeCloseTo(land.sizePt.most, 6);
+		expect(sizes[1] ?? 0).toBeGreaterThan(sizes[0] ?? 0);
+		expect(sizes[1] ?? 0).toBeLessThan(sizes[2] ?? 0);
+		for (const size of sizes) expect(size * 2).toBeCloseTo(Math.round(size * 2), 6);
+		expect(areaSizePt(land, 0, MM)).toBe(land.sizePt.least);
+	});
+
+	it('run on past a small area’s ends by their style’s share, and are not set where even that is too short', () => {
+		const WIDE_MM = 17;
+		const small = box(-WIDE_MM / 2, -4, WIDE_MM / 2, 4);
+		const [label] = set([area('a', 'Hyrule Field', small, [0, 0])]);
+		if (!label) throw new Error('no label');
+		const xs = inkCorners(label).map(({ x }) => x);
+		const spanM = Math.max(...xs) - Math.min(...xs);
+		expect(spanM).toBeGreaterThan(WIDE_MM * MM);
+		expect(spanM).toBeLessThanOrEqual(WIDE_MM * MM * (1 + (land.overflow ?? 0)));
+		expect(set([area('a', 'Hyrule Field', box(-3, -4, 3, 4), [0, 0])])).toEqual([]);
+		const none = { ...land, overflow: 0 };
+		expect(
+			set([area('a', 'Hyrule Field', small, [0, 0])], {
+				rules: { ...style, areas: { ...style.areas, [LAND_CLASS]: none } },
+			}),
+		).toEqual([]);
+	});
+
+	it('stand as near where they hold on as their area lets them', () => {
+		const west = set([area('a', 'Mere', LONG, [-25, 0])]);
+		const east = set([area('a', 'Mere', LONG, [25, 0])]);
+		expect(west[0]?.x ?? 0).toBeLessThan(-15 * MM);
+		expect(east[0]?.x ?? 0).toBeGreaterThan(15 * MM);
+	});
+
+	it('lift a name over land by its ground’s height, and leave one over water at the water’s level', () => {
+		const ground: AreaGround = { ...LEVEL_GROUND, heightAt: () => 1_000 };
+		const view = { ...VIEW, liftPerM: 2 };
+		const [lifted] = set([area('a', 'Mere', LONG, [0, 0])], { ground, view });
+		expect(lifted?.heightM).toBe(1_000);
+		const [afloat] = set([{ ...area('a', 'Mere', LONG, [0, 0]), water: true }], { ground, view });
+		expect(afloat?.heightM).toBe(0);
+	});
+
+	it('keep off a road that would run along them, where their area has room elsewhere', () => {
+		const WIDE = box(-40, -14, 40, 14);
+		const name = area('a', 'Long Heath', WIDE, [0, 0]);
+		const [alone] = set([name]);
+		expect(alone && inkStraddles(alone, 0)).toBe(true);
+		const along = roadsOf([
+			road('r', [
+				[-45, 0],
+				[45, 0],
+			]),
+		]);
+		const [kept] = set([name], { crossings: along });
+		expect(kept).toBeDefined();
+		expect(kept && inkStraddles(kept, 0)).toBe(false);
+	});
+
+	it('still cross a road that runs across them', () => {
+		const WIDE = box(-40, -14, 40, 14);
+		const name = area('a', 'Long Heath', WIDE, [0, 0]);
+		const [alone] = set([name]);
+		const across = roadsOf([
+			road('r', [
+				[2, -20],
+				[2, 20],
+			]),
+		]);
+		expect(set([name], { crossings: across })).toEqual([alone]);
+	});
+
+	it('run along a road where nothing else holds them, rather than not at all', () => {
+		const name = area('a', 'Heath', box(-40, -3, 40, 3), [0, 0]);
+		const along = roadsOf([
+			road('r', [
+				[-45, 0],
+				[45, 0],
+			]),
+		]);
+		const [kept] = set([name], { crossings: along });
+		expect(kept).toBeDefined();
+		expect(kept && inkStraddles(kept, 0)).toBe(true);
+	});
+
+	it('are set again as roads come and go near them, as they would be afresh', () => {
+		const WIDE = box(-40, -14, 40, 14);
+		const names = [area('a', 'Long Heath', WIDE, [0, 0])];
+		const cache = new AreaLabelCache();
+		const roads = new LabelCache();
+		const steps: LineItem[][] = [
+			[],
+			[
+				road('r', [
+					[-45, 0],
+					[45, 0],
+				]),
+			],
+			[
+				road('r', [
+					[-45, 0],
+					[45, 0],
+				]),
+				road('s', [
+					[-45, 6],
+					[45, 6],
+				]),
+			],
+			[
+				road('s', [
+					[-45, 6],
+					[45, 6],
+				]),
+			],
+			[],
+			[
+				road('t', [
+					[30, -20],
+					[30, 20],
+				]),
+			],
+		];
+		for (const lines of steps) {
+			const kept = set(names, { cache, crossings: roadsOf(lines, roads) });
+			const fresh = set(names, { crossings: roadsOf(lines) });
+			expect(kept).toEqual(fresh);
+		}
+	});
+
+	it('keep clear of every mark and every name set before them, and of one another', () => {
+		const at = fc.tuple(fc.integer({ min: -30, max: 30 }), fc.integer({ min: -15, max: 15 }));
+		fc.assert(
+			fc.property(
+				fc.array(at, { maxLength: 6 }),
+				fc.array(at, { maxLength: 3 }),
+				fc.array(fc.tuple(at, fc.integer({ min: 8, max: 25 }), fc.integer({ min: 5, max: 12 })), {
+					minLength: 1,
+					maxLength: 4,
+				}),
+				(villages, names, areas) => {
+					const marks = pointMarks(
+						villages.map(([x, y], k) => village(`v${k}`, x, y)),
+						shapesOf,
+						() => 0,
+						new PointCache(),
+					);
+					const taken = names.map(([x, y], k) => takenName(`n${k}`, x, y));
+					const labels = set(
+						areas.map(([[x, y], w, h], k) =>
+							area(
+								`a${k}`,
+								k % 2 ? 'Greywood' : 'The Long Heath',
+								box(x - w, y - h, x + w, y + h),
+								[x, y],
+							),
+						),
+						{ marks, labels: taken },
+					);
+					const spacing = style.spacingMm * MM;
+					for (const label of labels) {
+						for (const corner of inkCorners(label)) {
+							for (const mark of marks) {
+								const reach = markReachM(mark);
+								expect(Math.hypot(corner.x - mark.x, corner.y - mark.y)).toBeGreaterThanOrEqual(
+									reach,
+								);
+							}
+							for (const name of taken) {
+								const inside =
+									corner.x > name.x + name.bounds.minX - spacing &&
+									corner.x < name.x + name.bounds.maxX + spacing &&
+									corner.y > name.y + name.bounds.minY - spacing &&
+									corner.y < name.y + name.bounds.maxY + spacing;
+								expect(inside).toBe(false);
+							}
+						}
+					}
+				},
+			),
+			{ numRuns: 60 },
+		);
+	});
+
+	it('are set alike whatever order their areas come in', () => {
+		const names = [
+			area('a', 'Hyrule Field', box(-40, -10, 0, 10), [-20, 0]),
+			area('b', 'Greywood', box(-10, -8, 30, 8), [10, 0]),
+			area('c', 'The Long Heath', box(-30, -12, 30, 12), [0, 0]),
+		];
+		const forward = set(names).map(({ id, key }) => `${id} ${key}`);
+		const backward = set([...names].reverse()).map(({ id, key }) => `${id} ${key}`);
+		expect(new Set(backward)).toEqual(new Set(forward));
+	});
+
+	it('keep each name as it was while nothing it read has changed, and set it afresh where something has', () => {
+		const cache = new AreaLabelCache();
+		const names = [
+			area('a', 'Hyrule Field', box(-60, -10, -20, 10), [-40, 0]),
+			area('b', 'Greywood', box(20, -10, 60, 10), [40, 0]),
+		];
+		const first = set(names, { cache });
+		expect(cache.worked).toBe(2);
+		const again = set(names, { cache });
+		expect(again).toEqual(first);
+		expect(again[0]).toBe(first[0]);
+		expect(cache.worked).toBe(0);
+		// A village put by the second name sets that one afresh, and leaves the first as it was.
+		const marks = pointMarks([village('v', 40, 0)], shapesOf, () => 0, new PointCache());
+		const after = set(names, { cache, marks });
+		expect(cache.worked).toBe(1);
+		expect(after.find(({ id }) => id === 'label/a')).toBe(first[0]);
+	});
+
+	it('come out kept as they do fresh, over random changes to marks, names, areas and ground', () => {
+		const at = fc.tuple(fc.integer({ min: -60, max: 60 }), fc.integer({ min: -30, max: 30 }));
+		const change = fc.oneof(
+			fc.record({ kind: fc.constant('mark' as const), k: fc.nat(3), at }),
+			fc.record({ kind: fc.constant('name' as const), k: fc.nat(2), at }),
+			fc.record({
+				kind: fc.constant('area' as const),
+				k: fc.nat(3),
+				at,
+				w: fc.integer({ min: 6, max: 30 }),
+			}),
+			fc.record({
+				kind: fc.constant('rename' as const),
+				k: fc.nat(3),
+				text: fc.constantFrom('Mere', 'Greywood', 'The Long Heath'),
+			}),
+			fc.record({
+				kind: fc.constant('ground' as const),
+				k: fc.nat(3),
+				heightM: fc.integer({ min: 0, max: 2_000 }),
+			}),
+		);
+		fc.assert(
+			fc.property(fc.array(change, { minLength: 1, maxLength: 12 }), (changes) => {
+				const view = { ...VIEW, liftPerM: 0.5 };
+				const cache = new AreaLabelCache();
+				const villages = new Map<number, [number, number]>();
+				const takenAt = new Map<number, [number, number]>();
+				const areas = new Map<number, { text: string; at: [number, number]; w: number }>(
+					[0, 1, 2, 3].map((k) => [k, { text: 'Hyrule Field', at: [-45 + k * 30, 0], w: 12 }]),
+				);
+				// The ground in four tiles across the map's width, each its own height.
+				const heights = [0, 0, 0, 0];
+				let tiles = new Map(heights.map((h, k) => [String(k), { h }]));
+				const tileOf = (x: number) => Math.min(3, Math.max(0, Math.floor((x / MM + 80) / 40)));
+				// The first and last tiles hold the ground beyond them too, as the reader reads it.
+				const readFor = (key: string): Bounds => ({
+					minX: key === '0' ? EXTENT.minX : (Number(key) * 40 - 80) * MM,
+					minY: EXTENT.minY,
+					maxX: key === '3' ? EXTENT.maxX : (Number(key) * 40 - 40) * MM,
+					maxY: EXTENT.maxY,
+				});
+				for (const step of changes) {
+					if (step.kind === 'mark') villages.set(step.k, step.at);
+					if (step.kind === 'name') takenAt.set(step.k, step.at);
+					if (step.kind === 'area') {
+						const now = areas.get(step.k);
+						if (now) areas.set(step.k, { ...now, at: step.at, w: step.w });
+					}
+					if (step.kind === 'rename') {
+						const now = areas.get(step.k);
+						if (now) areas.set(step.k, { ...now, text: step.text });
+					}
+					if (step.kind === 'ground') {
+						heights[step.k] = step.heightM;
+						tiles = new Map(tiles);
+						tiles.set(String(step.k), { h: step.heightM });
+					}
+					const ground: AreaGround = {
+						heightAt: (x) => heights[tileOf(x)] ?? 0,
+						tiles,
+						readFor,
+					};
+					const marks = pointMarks(
+						[...villages].map(([k, [x, y]]) => village(`v${k}`, x, y)),
+						shapesOf,
+						() => 0,
+						new PointCache(),
+					);
+					const labels = [...takenAt].map(([k, [x, y]]) => takenName(`n${k}`, x, y));
+					const names = [...areas].map(
+						([
+							k,
+							{
+								text,
+								at: [x, y],
+								w,
+							},
+						]) => area(`a${k}`, text, box(x - w, y - 8, x + w, y + 8), [x, y]),
+					);
+					const kept = set(names, { marks, labels, ground, view, cache });
+					const fresh = set(names, { marks, labels, ground, view });
+					expect(kept.map(({ id, key }) => `${id} ${key}`)).toEqual(
+						fresh.map(({ id, key }) => `${id} ${key}`),
+					);
+				}
+			}),
+			{ numRuns: 150 },
+		);
+	});
+});
+
+describe('the styles’ names of areas', () => {
+	it('are set in a face there is, each at a size that grows with its area', () => {
+		for (const [classId, rule] of Object.entries(style.areas)) {
+			expect(faces.get(faceIdOf('sans', rule.face)), classId).toBeDefined();
+			expect(rule.sizePt.least).toBeLessThanOrEqual(rule.sizePt.most);
+			expect(rule.extentMm.least).toBeLessThan(rule.extentMm.most);
+			expect(rule.trackingEm.least).toBeLessThanOrEqual(rule.trackingEm.most);
+		}
+	});
+});

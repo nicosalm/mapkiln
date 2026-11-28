@@ -72,7 +72,10 @@ export interface Outline {
 }
 
 export interface Overlay {
-	/** What is pointed at or selected, drawn in order. */
+	/**
+	 * What is pointed at or selected, drawn in order over the scene's lines and under its marks
+	 * and names: what is selected is shown, and what is drawn over it stays whole.
+	 */
 	outlines?: readonly Outline[];
 	cursor?: { x: number; y: number; radiusM: number };
 	/**
@@ -139,6 +142,8 @@ export class MapRenderer {
 	private readonly world = new Container();
 	private readonly content = new Container();
 	private readonly overlay = new Graphics();
+	/** The outlines of what is pointed at or selected, over the scene's lines and under its marks. */
+	private readonly outlines = new Graphics();
 	private readonly trail = new Graphics();
 	private readonly trailFade = new AlphaFilter();
 	/** The scene's lines, over the surface and under its marks: every rim under every line's ink. */
@@ -148,7 +153,10 @@ export class MapRenderer {
 	/** The scene's marks, over its lines and under its labels. */
 	private readonly markLayer = new Container();
 	private readonly markParts = new Parts<MarkItem>([this.markLayer]);
-	/** The scene's labels, over everything else the scene draws and under every editing aid. */
+	/**
+	 * The scene's labels, over everything else the scene draws and the outline of what is
+	 * selected, and under every other editing aid.
+	 */
 	private readonly labels = new LabelRenderer();
 	/** The names whose labels are not drawn for now, by their entities' ids. */
 	private hiddenLabels: ReadonlySet<string> = new Set();
@@ -184,6 +192,7 @@ export class MapRenderer {
 			this.content,
 			this.lineRims,
 			this.lineInks,
+			this.outlines,
 			this.markLayer,
 			this.labels.container,
 			this.grid,
@@ -439,7 +448,8 @@ export class MapRenderer {
 		for (const ring of overlay.trail ?? []) {
 			if (ring.length >= MIN_RING_VALUES) trail.poly(this.local(ring), true).fill(style.trailColor);
 		}
-		for (const outline of overlay.outlines ?? []) this.drawOutline(g, outline);
+		const outlines = this.outlines.clear();
+		for (const outline of overlay.outlines ?? []) this.drawOutline(outlines, outline);
 		this.drawGhosts(g, overlay.marks ?? [], style);
 		for (const snap of overlay.snaps ?? []) this.drawSnap(g, snap, style);
 		if (overlay.measure) this.drawMeasure(g, overlay.measure, style);

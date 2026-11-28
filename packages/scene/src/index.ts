@@ -41,7 +41,8 @@ export type ColorRole =
 	| 'border'
 	| 'symbol'
 	| 'symbol-halo'
-	| 'water-ink';
+	| 'water-ink'
+	| 'area-ink';
 
 export type ColorScheme = 'light' | 'dark';
 

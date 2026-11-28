@@ -42,6 +42,12 @@ export interface LabelStyle {
 	 * for a road), set along it. A class the style doesn't list has no label.
 	 */
 	lines: Record<string, LineLabelStyle>;
+	/**
+	 * The name of each kind of area, by its class (`landmass`, `sea` or `lake` for the land and
+	 * the water, a painted class's id for the rest), set across it. A class the style doesn't
+	 * list has no label.
+	 */
+	areas: Record<string, AreaLabelStyle>;
 	/** A name beside a mark stands this far from the mark's edge. */
 	gapMm: number;
 	/** No two names come nearer each other than this. */
@@ -76,6 +82,47 @@ export interface LineLabelStyle {
 	/** A name never runs steeper than this, as how far it climbs on the page for each step across. */
 	steepest: number;
 	/** Names are set by rank, the lowest first, after every name beside a mark. */
+	rank: number;
+}
+
+/** How the name of a kind of area is set across it. */
+export interface AreaLabelStyle {
+	/** The style of the world's typeface it is set in. */
+	face: FaceStyle;
+	/** The size of the face's em in points on paper: the least, for a small area, and the most. */
+	sizePt: { least: number; most: number };
+	/**
+	 * How large an area is where its name takes the least size and where the most, as the side
+	 * of a square as large as the area, on paper: between them the size grows with the area's.
+	 */
+	extentMm: { least: number; most: number };
+	/** Set in capitals, whatever case it was given in. */
+	capitals: boolean;
+	/** How far apart its characters are spaced beyond the face's own spacing, in ems: the least and the most. */
+	trackingEm: { least: number; most: number };
+	/** The share of its area's length a name is spaced out to span, as far as its spacing allows. */
+	spread: number;
+	/** How far its arc's middle may stand off the line between its ends, as a share of its length. */
+	bend: number;
+	/** A name never runs steeper than this, as how far it climbs on the page for each step across. */
+	steepest: number;
+	/** How far inside its area's edge a name keeps, on paper. */
+	insetMm: number;
+	/**
+	 * Where its area is too short for it, how far past the area's ends a name may run, as a share
+	 * of the area's length; none without.
+	 */
+	overflow?: number;
+	color: ColorRole;
+	/** A halo round the glyphs: none on water, where a name lies over nothing else. */
+	halo?: { color: ColorRole; widthMm: number; opacity: number };
+	/**
+	 * Set before every name beside a mark and along a line, which keep clear of it: so large a
+	 * name is what a map shows from afar, and takes the middle of its area while the smaller
+	 * names round it find their room. Otherwise it is set after them.
+	 */
+	leads?: boolean;
+	/** Names are set by rank, the lowest first: those that lead, then the rest. */
 	rank: number;
 }
 

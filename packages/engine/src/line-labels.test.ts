@@ -45,18 +45,28 @@ function set(
 	{
 		marks = [],
 		labels = [],
+		boxes,
 		rules = style,
 		crossings,
 		cache = new LineLabelCache(),
 	}: {
 		marks?: readonly MarkItem[];
 		labels?: readonly LabelItem[];
+		boxes?: ReadonlyMap<string, readonly Bounds[]>;
 		rules?: LabelStyle;
 		crossings?: Crossings;
 		cache?: LineLabelCache;
 	} = {},
 ): LabelItem[] {
-	return lineLabels(lines, { marks, labels }, rules, faces, VIEW, cache, crossings);
+	return lineLabels(
+		lines,
+		{ marks, labels, ...(boxes ? { boxes } : {}) },
+		rules,
+		faces,
+		VIEW,
+		cache,
+		crossings,
+	);
 }
 
 /** Random runs of changes kept against fresh, and how many changes each run makes at most. */
@@ -130,6 +140,27 @@ function standing(id: string, classId: string, x: number, y: number): PointStand
 }
 
 describe('the names of lines', () => {
+	it('keep clear of the glyphs of a name set before them across an area, not of its bounds', () => {
+		const straight = line('w', 'Esk', [
+			[-20, 0],
+			[20, 0],
+		]);
+		const [alone] = set([straight]);
+		if (!alone) throw new Error('no label');
+		// A name across an area whose bounds reach over the river, its glyphs well below it.
+		const across: LabelItem = {
+			...besideName(0, 8 * MM),
+			id: 'label/r',
+			provenance: ['r'],
+			bounds: { minX: -30 * MM, minY: -20 * MM, maxX: 30 * MM, maxY: 20 * MM },
+		};
+		const glyphs = [{ minX: -30 * MM, minY: 7 * MM, maxX: 30 * MM, maxY: 9 * MM }];
+		const [beside] = set([straight], { labels: [across], boxes: new Map([[across.id, glyphs]]) });
+		expect(beside?.key).toBe(alone.key);
+		// Without its glyphs' boxes its bounds bar the river's whole stretch.
+		expect(set([straight], { labels: [across] })).toEqual([]);
+	});
+
 	it('run along a straight river, above its water, in the face, size and spacing of its class', () => {
 		const [label, ...more] = set([
 			line('esk', 'Esk', [

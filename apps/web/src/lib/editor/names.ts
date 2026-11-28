@@ -30,11 +30,12 @@ export function isPoint(type: NamedType): type is PointKind {
 }
 
 /**
- * Whether a type of thing has its name set on the map as a label, which is pointed at, not a
- * tag: a settlement's and a site's beside their marks, a river's and a road's along their lines.
+ * Whether a type of thing is an area whose name is set across it (PLAN D83): the land, water,
+ * relief, cover, a zone or a polity. Its name is taken along to point it elsewhere, as a seed's
+ * is pointed at another thing of its type and a zone's or a polity's put elsewhere on its ground.
  */
-export function isLabeled(type: NamedType): boolean {
-	return isPoint(type) || isLine(type) || type === 'watercourse';
+export function isArea(type: NamedType): boolean {
+	return (isSeeded(type) && type !== 'watercourse') || isPainted(type);
 }
 
 /** Whether a type of thing is a line drawn on the map, named by an entity of its own: a road. */

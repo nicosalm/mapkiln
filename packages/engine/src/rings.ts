@@ -36,7 +36,7 @@ export function ringsOf(outline: Paths64): IndexedRing[] {
 	return rings;
 }
 
-function edgesOf(ring: IndexedRing): RingEdges {
+export function edgesOf(ring: IndexedRing): RingEdges {
 	ring.edges ??= ringEdges(ring.path, ring.bounds);
 	return ring.edges;
 }

@@ -1,10 +1,13 @@
-// How names are set on the map (PLAN D80, D81): in the world's typeface, Kiln Sans until it
+// How names are set on the map (PLAN D80, D81, D83): in the world's typeface, Kiln Sans until it
 // chooses (the owner's pick of three rendered side by side, 2026-11-27), in the style of it its
-// class asks for, each with a halo of the paper round it, so a
-// name reads on any ground: a settlement's in the marks' ink beside its mark, a river's in the
-// water's ink spaced out along its course, a road's compact beside it (the owner's pick of
-// three renders, 2026-11-28). Ink and Atlas set names alike; only the colors differ.
-import type { LabelStyle, LineLabelStyle, PointLabelStyle } from './types';
+// class asks for, each with a halo of the paper round it, so a name reads on any ground: a
+// settlement's in the marks' ink beside its mark, a river's in the water's ink spaced out along
+// its course, a road's compact beside it (the owner's pick of three renders, 2026-11-28), and an
+// area's across it on one gentle arc, spaced out in capitals over land and in italic over water
+// (the owner's pick of three renders, 2026-11-28), a sea's, a realm's and a land's set before
+// any other (the owner's call, the same day). Ink and Atlas set names alike; only the colors
+// differ.
+import type { AreaLabelStyle, LabelStyle, LineLabelStyle, PointLabelStyle } from './types';
 
 const HALO: PointLabelStyle['halo'] = { color: 'symbol-halo', widthMm: 0.3, opacity: 0.85 };
 
@@ -21,6 +24,20 @@ const ROAD: LineLabelStyle = {
 	steepest: 20,
 	rank: 1,
 };
+
+/**
+ * Water's names, in italic in the water's ink, with a halo of the shallows: lost over the shelf,
+ * where the ink reads on its own, it keeps a name clear of the deep, which may be nearly as dark.
+ */
+const WATER: Pick<AreaLabelStyle, 'face' | 'capitals' | 'color' | 'halo'> = {
+	face: 'italic',
+	capitals: false,
+	color: 'water-ink',
+	halo: { color: 'water-shallow', widthMm: 0.3, opacity: 0.85 },
+};
+
+/** Land's names, spaced out in capitals over the ground they name, each with a halo of the paper. */
+const LAND: Pick<AreaLabelStyle, 'capitals' | 'halo'> = { capitals: true, halo: HALO };
 
 /** A settlement's name is set larger and heavier the larger the settlement; a landmark's in italic. */
 export const LABELS: LabelStyle = {
@@ -47,6 +64,146 @@ export const LABELS: LabelStyle = {
 		},
 		road: ROAD,
 		trail: ROAD,
+	},
+	areas: {
+		sea: {
+			...WATER,
+			sizePt: { least: 7.5, most: 15 },
+			extentMm: { least: 15, most: 100 },
+			trackingEm: { least: 0.15, most: 0.5 },
+			spread: 0.5,
+			bend: 0.05,
+			steepest: 0.1,
+			insetMm: 1,
+			leads: true,
+			rank: 0,
+		},
+		realm: {
+			...LAND,
+			face: 'medium',
+			sizePt: { least: 9, most: 14 },
+			extentMm: { least: 20, most: 120 },
+			trackingEm: { least: 0.3, most: 1.1 },
+			spread: 0.6,
+			bend: 0.05,
+			steepest: 0.15,
+			insetMm: 1,
+			color: 'area-ink',
+			leads: true,
+			rank: 1,
+		},
+		landmass: {
+			...LAND,
+			face: 'regular',
+			sizePt: { least: 7, most: 16 },
+			extentMm: { least: 10, most: 150 },
+			trackingEm: { least: 0.1, most: 0.8 },
+			spread: 0.5,
+			bend: 0.05,
+			steepest: 0.3,
+			insetMm: 0.5,
+			overflow: 1,
+			color: 'symbol',
+			leads: true,
+			rank: 2,
+		},
+		lake: {
+			...WATER,
+			sizePt: { least: 6.5, most: 9 },
+			extentMm: { least: 8, most: 50 },
+			trackingEm: { least: 0.04, most: 0.25 },
+			spread: 0.55,
+			bend: 0.08,
+			steepest: 0.85,
+			insetMm: 0.5,
+			overflow: 0.6,
+			rank: 3,
+		},
+		mountains: {
+			...LAND,
+			face: 'medium',
+			sizePt: { least: 6.5, most: 9 },
+			extentMm: { least: 15, most: 80 },
+			trackingEm: { least: 0.2, most: 0.8 },
+			spread: 0.55,
+			bend: 0.1,
+			steepest: 0.85,
+			insetMm: 0.3,
+			overflow: 0.4,
+			color: 'symbol',
+			rank: 4,
+		},
+		forest: {
+			...LAND,
+			face: 'regular',
+			sizePt: { least: 6.5, most: 8.5 },
+			extentMm: { least: 15, most: 80 },
+			trackingEm: { least: 0.2, most: 0.6 },
+			spread: 0.5,
+			bend: 0.1,
+			steepest: 0.85,
+			insetMm: 0.3,
+			overflow: 0.5,
+			color: 'symbol',
+			rank: 5,
+		},
+		hills: {
+			...LAND,
+			face: 'regular',
+			sizePt: { least: 6, most: 7.5 },
+			extentMm: { least: 15, most: 80 },
+			trackingEm: { least: 0.2, most: 0.6 },
+			spread: 0.5,
+			bend: 0.1,
+			steepest: 0.85,
+			insetMm: 0.3,
+			overflow: 0.4,
+			color: 'symbol',
+			rank: 6,
+		},
+		area: {
+			...LAND,
+			face: 'regular',
+			sizePt: { least: 6.5, most: 8.5 },
+			extentMm: { least: 15, most: 80 },
+			trackingEm: { least: 0.25, most: 0.8 },
+			spread: 0.55,
+			bend: 0.05,
+			steepest: 0.3,
+			insetMm: 0.5,
+			overflow: 0.5,
+			color: 'area-ink',
+			rank: 7,
+		},
+		woodland: {
+			...LAND,
+			face: 'regular',
+			sizePt: { least: 6, most: 7.5 },
+			extentMm: { least: 15, most: 80 },
+			trackingEm: { least: 0.2, most: 0.6 },
+			spread: 0.5,
+			bend: 0.1,
+			steepest: 0.85,
+			insetMm: 0.3,
+			overflow: 0.5,
+			color: 'symbol',
+			rank: 8,
+		},
+		lowland: {
+			...LAND,
+			face: 'italic',
+			capitals: false,
+			sizePt: { least: 6, most: 7.5 },
+			extentMm: { least: 15, most: 80 },
+			trackingEm: { least: 0.05, most: 0.3 },
+			spread: 0.5,
+			bend: 0.08,
+			steepest: 0.3,
+			insetMm: 0.3,
+			overflow: 0.6,
+			color: 'symbol',
+			rank: 9,
+		},
 	},
 	gapMm: 0.5,
 	spacingMm: 0.8,

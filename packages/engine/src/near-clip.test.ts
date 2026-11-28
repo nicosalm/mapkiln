@@ -69,9 +69,10 @@ function pathsOf({ x, y, steps, widthM, round }: Stroke, index: number): Paths64
 
 /**
  * Whether two results differ only as a second pass of the clipper makes them differ: run
- * again over a ring it made, it now and then takes the tip off a spike thinner than a
- * coordinate unit, and clipping the whole runs it over everything. Such a difference lies
- * away from the stroke, and what clipping near has more of was in the layer before.
+ * again over rings it made, it now and then takes the tip off a spike thinner than a
+ * coordinate unit, or joins a sliver to the ring it touches, and clipping the whole runs it
+ * over everything. Such a difference lies away from the stroke, and what clipping near has
+ * more of was in the layer before.
  */
 function differOnlyFarFromStroke(
 	subject: Paths64,
@@ -92,11 +93,40 @@ function differOnlyFarFromStroke(
 		y > Math.max(...ys) + reach;
 	const onlyNear = near.flat().filter((p) => !inWhole?.has(key(p)));
 	const onlyWhole = whole.flat().filter((p) => !inNear?.has(key(p)));
+	if (onlyNear.length + onlyWhole.length > 0) {
+		return onlyNear.every((p) => far(p) && inSubject?.has(key(p))) && onlyWhole.every(far);
+	}
+	// The very same points, joined into rings otherwise: every ring that differs lies away.
+	const ringOf = (ring: Path64) => ring.map(key).join(' ');
+	const [ringsNear, ringsWhole] = [near, whole].map((rings) => new Set(rings.map(ringOf)));
+	const joined = [
+		...near.filter((ring) => !ringsWhole?.has(ringOf(ring))),
+		...whole.filter((ring) => !ringsNear?.has(ringOf(ring))),
+	];
 	return (
-		onlyNear.length + onlyWhole.length > 0 &&
-		onlyNear.every((p) => far(p) && inSubject?.has(key(p))) &&
-		onlyWhole.every(far)
+		joined.length > 0 && joined.every((ring) => ring.every((p) => far(p) && inSubject?.has(key(p))))
 	);
+}
+
+/**
+ * Clips each stroke into the layer both ways, holding clipping near to what clipping the whole
+ * gives; how many strokes were clipped near.
+ */
+function clipBothWays(strokes: readonly Stroke[]): number {
+	let near = 0;
+	let land: Paths64 = [];
+	strokes.forEach((one, index) => {
+		const paths = pathsOf(one, index);
+		const type = one.water ? ClipType.Difference : ClipType.Union;
+		const whole = apply(type, land, paths);
+		const made = clipNear(type, land, paths, apply, ANY_SIZE);
+		if (made && !differOnlyFarFromStroke(land, paths, made, whole)) {
+			near += 1;
+			expect(unsigned(made)).toEqual(unsigned(whole));
+		}
+		land = whole;
+	});
+	return near;
 }
 
 /** A fold that counts how its strokes were clipped. */
@@ -120,22 +150,42 @@ describe('clipping near a stroke', () => {
 		let near = 0;
 		fc.assert(
 			fc.property(fc.array(stroke, { minLength: 8, maxLength: 28 }), (strokes) => {
-				let land: Paths64 = [];
-				strokes.forEach((one, index) => {
-					const paths = pathsOf(one, index);
-					const type = one.water ? ClipType.Difference : ClipType.Union;
-					const whole = apply(type, land, paths);
-					const made = clipNear(type, land, paths, apply, ANY_SIZE);
-					if (made && !differOnlyFarFromStroke(land, paths, made, whole)) {
-						near += 1;
-						expect(unsigned(made)).toEqual(unsigned(whole));
-					}
-					land = whole;
-				});
+				near += clipBothWays(strokes);
 			}),
 			{ numRuns: 40 },
 		);
 		expect(near).toBeGreaterThan(100);
+	});
+
+	it('leaves a sliver far from a stroke as it was, where clipping the whole joins it to the ring it touches', () => {
+		// A stroke drawn out and back leaves a sliver beside its outline; water dabbed inside
+		// the land is clipped near, and the whole clip's pass over the outline takes the sliver in.
+		const doubledBack: Stroke = {
+			x: 0,
+			y: 0,
+			steps: [
+				{ dx: 68_793, dy: 11_038 },
+				{ dx: -47_745, dy: -9_583 },
+				{ dx: 0, dy: 0 },
+			],
+			widthM: 55_668,
+			round: false,
+			water: false,
+		};
+		const dab: Stroke = {
+			x: 0,
+			y: 0,
+			steps: [{ dx: 0, dy: 0 }],
+			widthM: 30_000,
+			round: false,
+			water: true,
+		};
+		const land = apply(ClipType.Union, [], pathsOf(doubledBack, 0));
+		const paths = pathsOf(dab, 1);
+		const whole = apply(ClipType.Difference, land, paths);
+		const made = clipNear(ClipType.Difference, land, paths, apply, ANY_SIZE);
+		expect(made && unsigned(made)).not.toEqual(unsigned(whole));
+		expect(made && differOnlyFarFromStroke(land, paths, made, whole)).toBe(true);
 	});
 
 	it('folds a continent of many strokes to the very land and water a whole fold gives', () => {

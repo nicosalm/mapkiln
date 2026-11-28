@@ -15,13 +15,21 @@ import { type Bounds, REALMS, type Scene, type TerrainLook } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
+import { AreaLabelCache, areaClassOf, areaLabels } from './area-labels';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
-import { courseSource, LabelCache, lineSource, pointLabels } from './labels';
+import { courseSource, gatherCrossings, LabelCache, lineSource, pointLabels } from './labels';
 import { LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
-import { type EntitySeed, heldCourses, PlaceCache, type Placement, placesOf } from './places';
+import {
+	areasHeld,
+	type EntitySeed,
+	heldCourses,
+	PlaceCache,
+	type Placement,
+	placesOf,
+} from './places';
 import {
 	markShapes,
 	PointCache,
@@ -58,6 +66,7 @@ import {
 	surfaceItems,
 	type TerrainSource,
 	type TerrainSources,
+	tileReadFor,
 	WatercourseCache,
 	warmthOf,
 	watercourses,
@@ -167,6 +176,9 @@ export interface EngineCaches {
 	places: PlaceCache;
 	labels: LabelCache;
 	lineLabels: LineLabelCache;
+	/** Names of the largest areas, set before every other name, and the names of the rest, set after. */
+	leadingAreaLabels: AreaLabelCache;
+	areaLabels: AreaLabelCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -193,6 +205,8 @@ export function createCaches(): EngineCaches {
 		places: new PlaceCache(),
 		labels: new LabelCache(),
 		lineLabels: new LineLabelCache(),
+		leadingAreaLabels: new AreaLabelCache(),
+		areaLabels: new AreaLabelCache(),
 		land: [],
 		sources: new Map(),
 	};
@@ -685,8 +699,9 @@ export function deriveMap(
 	);
 	// A bridge lies under the mark of a town that stands at it.
 	const allMarks = [...routed.marks, ...marks];
-	// The names of settlements and sites, each beside its mark and clear of every mark and name;
-	// then those of rivers, each along its course and clear of them.
+	// The names set on the map: the largest areas' first, then settlements' and sites', each beside
+	// its mark, rivers' and roads' along their lines, and the other areas' across them, each clear
+	// of every mark and every name set before it.
 	const labels = timed('labels', () => {
 		const { faces, typeface = DEFAULT_TYPEFACE } = input;
 		if (!faces) return [];
@@ -696,16 +711,46 @@ export function deriveMap(
 			liftPerM: look.liftPerM,
 			extent: view.extent,
 		};
+		const heightsAt = groundReader(heights);
+		const areaGround = {
+			heightAt: (x: number, y: number) => heightsAt.heightAt(x, y),
+			tiles: heights.tiles,
+			readFor: (key: string) => tileReadFor(heights, key),
+		};
+		const areaNames = areasHeld(caches.places).flatMap(({ id, thing, x, y, shape }) => {
+			const text = names[id];
+			const classId = areaClassOf(thing);
+			return text && classId
+				? [{ id, text, classId, shape, x, y, water: thing.type === 'water-body' }]
+				: [];
+		});
+		const crossings = gatherCrossings({ lines: routed.lines, courses }, labelView, caches.labels);
+		const leads = ({ classId }: { classId: string }) => style.labels.areas[classId]?.leads === true;
+		// The largest areas' names first: from afar they are what the map shows, so they take the
+		// middle of their areas, and every smaller name keeps clear of them.
+		const leading = areaLabels(
+			areaNames.filter(leads),
+			{ marks: allMarks, labels: [] },
+			style.labels,
+			faces,
+			labelView,
+			areaGround,
+			frame.quantumM,
+			caches.leadingAreaLabels,
+			crossings,
+			typeface,
+		);
 		const beside = pointLabels(
 			standings,
 			names,
 			allMarks,
-			{ lines: routed.lines, courses },
+			crossings,
 			style.labels,
 			faces,
 			labelView,
 			caches.labels,
 			typeface,
+			{ labels: leading.items, boxes: leading.boxes },
 		);
 		const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
 		const rivers = riverLines(
@@ -731,15 +776,27 @@ export function deriveMap(
 		);
 		const along = lineLabels(
 			[...rivers, ...roads],
-			{ marks: allMarks, labels: beside },
+			{ marks: allMarks, labels: [...leading.items, ...beside], boxes: leading.boxes },
 			style.labels,
 			faces,
 			labelView,
 			caches.lineLabels,
-			caches.labels.crossings,
+			crossings,
 			typeface,
 		);
-		return [...beside, ...along];
+		const across = areaLabels(
+			areaNames.filter((name) => !leads(name)),
+			{ marks: allMarks, labels: [...leading.items, ...beside, ...along], boxes: leading.boxes },
+			style.labels,
+			faces,
+			labelView,
+			areaGround,
+			frame.quantumM,
+			caches.areaLabels,
+			crossings,
+			typeface,
+		);
+		return [...leading.items, ...beside, ...along, ...across.items];
 	});
 	return {
 		scene: {

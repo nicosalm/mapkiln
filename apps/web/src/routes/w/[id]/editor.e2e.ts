@@ -483,12 +483,45 @@ async function nameAt(page: Page, x: number, y: number, noun: string, name: stri
 	await expect(page.getByRole('textbox', { name: `Name this ${noun}` })).toBeFocused();
 	await page.keyboard.type(name);
 	await page.keyboard.press('Enter');
-	await expect(page.locator('[data-name-tag]', { hasText: name })).toBeVisible();
+	await expect(outlineRow(page, name)).toBeVisible();
+}
+
+/** A name's row in the outline panel. */
+function outlineRow(page: Page, name: string): Locator {
+	return page
+		.getByRole('region', { name: 'Outline' })
+		.getByRole('button', { name: new RegExp(`^${name}`) });
+}
+
+/**
+ * Where a name set across an area is drawn about a point of the page: the darkest pixel of a
+ * strip along it, which lies in a glyph's ink. Far enough in, a name is drawn large enough to
+ * read and to point at.
+ */
+async function nameInkAbout(
+	page: Page,
+	canvas: Locator,
+	at: { x: number; y: number },
+	half: { x: number; y: number } = AREA_NAME_STRIP_PX,
+): Promise<{ x: number; y: number; darkerBy: number }> {
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const ink = await darkestAbout(page, canvas, { x: at.x - box.x, y: at.y - box.y }, half);
+	return { x: box.x + ink.x, y: box.y + ink.y, darkerBy: ink.darkerBy };
 }
 
 const WEST_PX = -60;
 const EAST_PX = 60;
 const FOREST_HALF_PX = 15;
+/** Where the pointer waits while the canvas is read, below the canvas's middle: on bare land. */
+const PARK_BELOW_PX = 80;
+/**
+ * A name across an area is looked for this far either side of a point and either way across:
+ * it runs through the roomiest part of its ground, about where it holds on.
+ */
+const AREA_NAME_STRIP_PX = { x: 60, y: 30 };
+/** A drag this long moves the map. */
+const PAN_BY_PX = 60;
 
 test('names a forest in Places, and the name outlives a merge, a reload and its forest’s return', async ({
 	page,
@@ -511,24 +544,44 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Name this land');
 
 	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
-	const tag = page.locator('[data-name-tag]', { hasText: 'Greywood' });
 	const row = outline.getByRole('button', { name: /^Greywood/ });
 	await expect(row).toHaveAttribute('aria-current', 'true');
 	await page.mouse.move(cx + WEST_PX, cy + FOREST_HALF_PX);
 	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Greywood, forest');
 
-	// A brush's key goes back to the stage where the land is shaped; the tag stays, out of the way.
+	// Its name is set across the forest: closer in it is ink where it was named, and a click
+	// there selects it. Back out as far, about the same middle: the view is as it was.
+	await page.keyboard.press('Escape');
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
+	await page.mouse.move(cx, cy + PARK_BELOW_PX);
+	const ink = await nameInkAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
+	expect(ink.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	await page.mouse.click(ink.x, ink.y);
+	await expect(row).toHaveAttribute('aria-current', 'true');
+	// A double click on it types another name for it...
+	const renaming = page.getByRole('textbox', { name: 'Name of this forest' });
+	await page.mouse.dblclick(ink.x, ink.y);
+	await expect(renaming).toBeFocused();
+	await expect(renaming).toHaveValue('Greywood');
+	await page.keyboard.press('Escape');
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
+	// ...and so does one on the forest itself, where its name is too small to draw.
+	await page.mouse.dblclick(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await expect(renaming).toBeFocused();
+	await page.keyboard.press('Escape');
+
+	// A brush's key goes back to the stage where the land is shaped; the name stays on the map.
 	await page.keyboard.press('f');
 	await expect(page.getByRole('radio', { name: 'Terrain' })).toBeChecked();
-	await expect(tag).toHaveCSS('pointer-events', 'none');
 	await drawAcross(page, EAST_PX - FOREST_HALF_PX, EAST_PX + FOREST_HALF_PX);
 	await drawAcross(page, WEST_PX, EAST_PX);
 	await expect(canvas).toHaveAttribute('data-op-count', '4');
 	await expectMapCurrent(canvas);
-	await expect(tag).toBeVisible();
 
 	// One forest now, and the name is its: a click at its far end finds the same name.
 	await page.keyboard.press('v');
+	await expect(row).toBeVisible();
 	await expect(outline.getByRole('heading', { name: 'Unplaced' })).toHaveCount(0);
 	await page.mouse.click(cx, cy + 80);
 	await page.keyboard.press('Escape');
@@ -538,25 +591,30 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	await expect(page.locator('[data-name-tag]', { hasText: 'Greywood' })).toBeVisible();
+	const reloaded = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(reloaded);
+	// A reload opens in Terrain, whose panel is the world's settings: the outline is Places'.
+	await page.keyboard.press('v');
+	await expect(row).toBeVisible();
 
 	// The forest cleared from under it, the name has nothing to hold on to, and says so...
 	await page.keyboard.press('f');
 	await page.keyboard.press('3');
 	await drawLoop(page);
-	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
 	const places = page.getByRole('radio', { name: /^Places/ });
 	await expect(places).toHaveAccessibleName('Places 1 unplaced');
-	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
+	await page.keyboard.press('v');
+	await expect(outline.getByRole('heading', { name: 'Unplaced' })).toBeVisible();
 	// ...until the forest is back.
 	await page.keyboard.press('ControlOrMeta+z');
 	await expectMapCurrent(reloaded);
 	await expect(places).toHaveAccessibleName('Places');
-	await expect(page.locator('[data-name-tag]', { hasText: 'Greywood' })).toBeVisible();
+	await expect(outline.getByRole('heading', { name: 'Unplaced' })).toHaveCount(0);
+	await expect(row).toBeVisible();
 });
 
-test('points a name at another forest by dragging its tag there, as one undo step', async ({
+test('points a name at another forest by dragging its label there, as one undo step', async ({
 	page,
 }) => {
 	const { canvas, cx, cy } = await dryLand(page);
@@ -566,32 +624,54 @@ test('points a name at another forest by dragging its tag there, as one undo ste
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');
 	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
-	const tag = page.locator('[data-name-tag]', { hasText: 'Greywood' });
-	const middle = async () => {
-		const box = await tag.boundingBox();
-		if (!box) throw new Error('tag not visible');
-		return box.x + box.width / 2;
+	await page.keyboard.press('Escape');
+	const cue = page.locator('[data-slot="point-cue"]');
+	// Close enough that the name is drawn large enough to point at.
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
+	const west = { x: cx + WEST_PX * zoomed, y: cy };
+	const east = { x: cx + EAST_PX * zoomed, y: cy };
+	const bare = { x: cx, y: cy + PARK_BELOW_PX };
+	const nameOver = async (at: { x: number; y: number }) => {
+		await page.mouse.move(at.x + 1, at.y);
+		await page.mouse.move(at.x, at.y);
+		return cue;
 	};
-	expect(await middle()).toBeCloseTo(cx + WEST_PX, -1);
+	await page.mouse.move(bare.x, bare.y);
+	const from = await nameInkAbout(page, canvas, west);
+	expect(from.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	await expect(await nameOver(from)).toHaveText('Greywood, forest');
 
 	// Let go over bare land, the name stays where it was: there is no forest there to name.
-	await page.mouse.move(cx + WEST_PX, cy);
+	const untouched = await revision(canvas);
 	await page.mouse.down();
-	await page.mouse.move(cx, cy + 80, { steps: 5 });
-	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('No cover here');
+	await page.mouse.move(bare.x, bare.y, { steps: 5 });
+	await expect(cue).toHaveText('No cover here');
 	await page.mouse.up();
-	await expect.poll(middle).toBeCloseTo(cx + WEST_PX, -1);
+	expect(await revision(canvas)).toBe(untouched);
+	await expect(await nameOver(east)).toHaveText('Name this forest');
 
-	await page.mouse.move(cx + WEST_PX, cy);
+	// Let go over the other forest, the name is its: one change.
+	await page.mouse.move(bare.x, bare.y);
+	const again = await nameInkAbout(page, canvas, west);
+	await page.mouse.move(again.x, again.y);
 	await page.mouse.down();
-	await page.mouse.move(cx + EAST_PX, cy, { steps: 5 });
-	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Place Greywood here');
+	await page.mouse.move(east.x, east.y, { steps: 5 });
+	await expect(cue).toHaveText('Place Greywood here');
 	await page.mouse.up();
+	await expect.poll(() => revision(canvas)).toBe(untouched + 1);
 	await expectMapCurrent(canvas);
-	await expect.poll(middle).toBeCloseTo(cx + EAST_PX, -1);
+	await expect(await nameOver(east)).toHaveText('Greywood, forest');
+	await expect(await nameOver(west)).toHaveText('Name this forest');
+	await page.mouse.move(bare.x, bare.y);
+	await expect
+		.poll(async () => (await nameInkAbout(page, canvas, east)).darkerBy)
+		.toBeGreaterThan(NAME_DARKER_BY);
 
+	// One undo takes it back.
 	await page.keyboard.press('ControlOrMeta+z');
-	await expect.poll(middle).toBeCloseTo(cx + WEST_PX, -1);
+	await expectMapCurrent(canvas);
+	await expect(await nameOver(west)).toHaveText('Greywood, forest');
 });
 
 test('says how long the map took to catch up with a change, to the hundredth of a second', async ({
@@ -696,7 +776,6 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');
 	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
-	const tag = page.locator('[data-name-tag]', { hasText: 'Greywood' });
 	const outline = page.getByRole('region', { name: 'Outline' });
 	const row = outline.getByRole('button', { name: /^Greywood/ });
 	await page.keyboard.press('Escape');
@@ -722,16 +801,24 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await page.mouse.click(cx + WEST_PX, cy + FOREST_HALF_PX);
 	await expect(row).toHaveAttribute('aria-current', 'true');
 
-	// A second click on a tag types no name, and a tag dragged stays where it is.
-	await tag.dblclick();
+	// Closer in, a double click on its name types none, and a drag from its name moves the map
+	// and leaves the name where it is.
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
+	await page.mouse.move(cx, cy + PARK_BELOW_PX);
+	const ink = await nameInkAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
+	expect(ink.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	await page.mouse.dblclick(ink.x, ink.y);
 	await expect(page.locator('[data-name-field]')).toHaveCount(0);
-	const before = await tag.boundingBox();
-	if (!before) throw new Error('tag not visible');
-	await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+	await page.mouse.move(ink.x, ink.y);
 	await page.mouse.down();
-	await page.mouse.move(cx + EAST_PX, cy, { steps: 5 });
+	await page.mouse.move(ink.x + PAN_BY_PX, ink.y, { steps: 5 });
 	await page.mouse.up();
-	expect((await tag.boundingBox())?.x).toBeCloseTo(before.x, 0);
+	await page.mouse.move(cx, cy + PARK_BELOW_PX);
+	const moved = await nameInkAbout(page, canvas, { x: cx + WEST_PX * zoomed + PAN_BY_PX, y: cy });
+	expect(moved.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
+	await page.keyboard.press('ControlOrMeta+0');
 
 	// A brush's key does not leave the stage, a drag moves the map, and the keys that change a
 	// world do nothing to it.
@@ -742,7 +829,7 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await drawAcross(page, EAST_PX - FOREST_HALF_PX, EAST_PX + FOREST_HALF_PX);
 	await page.keyboard.press('ControlOrMeta+z');
 	await page.keyboard.press('Delete');
-	await expect(tag).toBeVisible();
+	await expect(row).toBeVisible();
 	expect(await revision(canvas)).toBe(changes);
 	await expect(canvas).toHaveAttribute('data-op-count', strokes);
 
@@ -750,7 +837,7 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await page.getByRole('radio', { name: /^Places/ }).click();
 	await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+z');
-	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
+	await expect(row).toHaveCount(0);
 });
 
 const FIELD_PX = -50;
@@ -759,20 +846,35 @@ const FAR_END_PX = 60;
 /** A second, smaller loop below the first: clear of the field the name is typed in, and joined to its ground. */
 const JOINED_BELOW_PX = 50;
 const JOINED_RADIUS_PX = 20;
-/** A point of the first loop's ground that no tag covers, from the canvas's middle. */
+/** A point of the first loop's ground that its name does not cover, from the canvas's middle. */
 const ON_FIELD_PX = { x: FIELD_PX - 25, y: 30 };
+/** Where the pointer waits while the canvas is read: on land, clear of every area and name. */
+const PARK_PX = { x: FAR_END_PX + 40, y: 80 };
+/**
+ * Closer in, the area's name is looked for this far either side of its first loop's middle and
+ * either way across: it runs through the roomiest part of both loops, below that middle.
+ */
+const FIELD_NAME_PX = { x: 60, y: 90 };
 
-test('paints an area in Places, names it where it lies, reshapes it, and puts its name where its tag is dragged', async ({
+test('paints an area in Places, names it where it lies, reshapes it, and puts its name where it is dragged', async ({
 	page,
 }) => {
 	const { canvas, cx, cy } = await dryLand(page);
 	const cue = page.locator('[data-slot="point-cue"]');
 	const field = page.getByRole('textbox', { name: 'Name this area' });
-	const tag = page.locator('[data-name-tag]', { hasText: 'Hyrule Field' });
-	const tagMiddle = async () => {
-		const box = await tag.boundingBox();
-		if (!box) throw new Error('tag not visible');
-		return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const row = outlineRow(page, 'Hyrule Field');
+	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
+	/** Where a point of the page, from the canvas's middle where the world opens, is drawn closer in. */
+	const closer = (at: { x: number; y: number }) => ({
+		x: cx + (at.x - cx) * zoomed,
+		y: cy + (at.y - cy) * zoomed,
+	});
+	const zoomIn = async () => {
+		for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+		await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
+	};
+	const zoomOut = async () => {
+		for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
 	};
 
 	// The Area tool's key goes to the stage where the map is named, with a brush to paint by.
@@ -807,13 +909,24 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	expect(await revision(canvas)).toBe(untouched);
 	await page.keyboard.type(' Field');
 	await page.keyboard.press('Enter');
-	await expect(tag).toBeVisible();
+	await expect(row).toBeVisible();
 	expect(await revision(canvas)).toBe(untouched + 1);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await expectMapCurrent(canvas);
-	const stood = await tagMiddle();
-	expect(stood.x).toBeCloseTo(cx + FIELD_PX, -1);
-	expect(stood.y).toBeCloseTo(cy, -1);
+	// Its name is set across it, through where its ground is roomiest: in its first loop, a
+	// little toward the second. Read with Select in hand, which outlines no area.
+	await page.keyboard.press('v');
+	await page.keyboard.press('Escape');
+	await zoomIn();
+	const stood = await nameInkAbout(
+		page,
+		canvas,
+		closer({ x: cx + FIELD_PX, y: cy }),
+		FIELD_NAME_PX,
+	);
+	expect(stood.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	await zoomOut();
+	await page.mouse.click(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
 	const outline = page.getByRole('region', { name: 'Outline' });
 	await expect(outline.getByRole('heading', { name: 'Areas' })).toBeVisible();
 	await expect(outline.getByRole('button', { name: /^Hyrule Field/ })).toHaveAttribute(
@@ -851,37 +964,54 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	await page.mouse.move(cx + FAR_END_PX, cy + 4);
 	await expect(cue).toHaveText('Name this land');
 
-	// Its tag is dragged like any other: let go off its ground, the name stays where it stood.
-	const from = await tagMiddle();
-	await page.mouse.move(from.x, from.y);
-	await page.mouse.down();
-	await page.mouse.move(cx + FAR_END_PX, cy + 60, { steps: 5 });
-	await expect(cue).toHaveText('Outside Hyrule Field');
-	await page.mouse.up();
-	await expect.poll(async () => (await tagMiddle()).x).toBeCloseTo(from.x, 0);
-
-	// Let go on its own ground, the name stands there: one change, taken back by one undo.
-	const to = { x: from.x + 14, y: from.y - 16 };
+	// Its name is taken along by a drag, closer in where it is drawn large enough to point at:
+	// let go off its ground, the name stays where it stood.
+	await zoomIn();
+	const from = await nameInkAbout(page, canvas, closer({ x: cx + FIELD_PX, y: cy }), FIELD_NAME_PX);
+	expect(from.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
 	const beforeDrag = await revision(canvas);
 	await page.mouse.move(from.x, from.y);
+	await page.mouse.down();
+	await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y, { steps: 5 });
+	await expect(cue).toHaveText('Outside Hyrule Field');
+	await page.mouse.up();
+	expect(await revision(canvas)).toBe(beforeDrag);
+
+	// Let go on its own ground, where it has room, the name runs through there: one change.
+	const to = closer({ x: cx + FIELD_PX, y: cy - FIELD_RADIUS_PX / 3 });
+	await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
+	const again = await nameInkAbout(
+		page,
+		canvas,
+		closer({ x: cx + FIELD_PX, y: cy }),
+		FIELD_NAME_PX,
+	);
+	await page.mouse.move(again.x, again.y);
 	await page.mouse.down();
 	await page.mouse.move(to.x, to.y, { steps: 5 });
 	await expect(cue).toHaveText('Place Hyrule Field here');
 	await page.mouse.up();
 	await expect.poll(() => revision(canvas)).toBe(beforeDrag + 1);
 	await expectMapCurrent(canvas);
-	await expect.poll(async () => (await tagMiddle()).x).toBeCloseTo(to.x, 0);
-	expect((await tagMiddle()).y).toBeCloseTo(to.y, 0);
+	await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
+	await expect
+		.poll(async () => (await nameInkAbout(page, canvas, to)).darkerBy)
+		.toBeGreaterThan(NAME_DARKER_BY);
 
-	// The area, its shape and where its name was put are kept across a reload.
+	// The area, its shape and where its name was put are kept across a reload, which opens at
+	// the world's own view: closer in again, the name runs through where it was put.
+	await zoomOut();
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	await expect(tag).toBeVisible();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
-	// A reload opens in Terrain at the same view: the tag stands where it was put.
-	await expect.poll(async () => (await tagMiddle()).x).toBeCloseTo(to.x, 0);
+	await zoomIn();
+	await expect
+		.poll(async () => (await nameInkAbout(page, reloaded, to)).darkerBy)
+		.toBeGreaterThan(NAME_DARKER_BY);
+	await zoomOut();
 	await page.keyboard.press('v');
+	await expect(row).toBeVisible();
 	await page.mouse.move(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
 	await expect(cue).toHaveText('Hyrule Field, area');
 
@@ -892,7 +1022,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 		'true',
 	);
 	await page.keyboard.press('Delete');
-	await expect(tag).toHaveCount(0);
+	await expect(row).toHaveCount(0);
 	await page.mouse.move(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
 	await expect(cue).toHaveText('Name this land');
 });
@@ -904,8 +1034,8 @@ const REALM_RADIUS_PX = 60;
 const AT_SEA_PX = -330;
 const AT_SEA_RADIUS_PX = 30;
 /**
- * From the canvas's middle: a point of each realm that no tag covers, where the east takes
- * land from the west, and where land is given to no one.
+ * From the canvas's middle: a point of each realm that its name does not cover, where the east
+ * takes land from the west, and where land is given to no one.
  */
 const IN_WEST_PX = { x: -80, y: 38 };
 const IN_EAST_PX = { x: 70, y: 38 };
@@ -952,7 +1082,6 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	if (!box) throw new Error('canvas not visible');
 	const cue = page.locator('[data-slot="point-cue"]');
 	const field = page.getByRole('textbox', { name: 'Name this realm' });
-	const tag = (name: string) => page.locator('[data-name-tag]', { hasText: name });
 	/** The colors along the canvas's middle line, from a point of it to another, by where the land's middle is. */
 	const along = (fromPx: number, toPx: number, downPx = 0) =>
 		rowColors(page, canvas, cy - box.y + downPx, cx - box.x + fromPx, cx - box.x + toPx);
@@ -997,7 +1126,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	await expect(field).toBeFocused();
 	await page.keyboard.type('Arendor');
 	await page.keyboard.press('Enter');
-	await expect(tag('Arendor')).toBeVisible();
+	await expect(outlineRow(page, 'Arendor')).toBeVisible();
 	expect(await revision(canvas)).toBe(untouched + 1);
 	await expect(canvas).toHaveAttribute('data-op-count', '2');
 	await expectMapCurrent(canvas);
@@ -1021,7 +1150,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	await expect(field).toBeFocused();
 	await page.keyboard.type('Belmark');
 	await page.keyboard.press('Enter');
-	await expect(tag('Belmark')).toBeVisible();
+	await expect(outlineRow(page, 'Belmark')).toBeVisible();
 	await expectMapCurrent(canvas);
 	await rest();
 	// Belmark's band is amber, where Arendor's is rose: green well above blue.
@@ -1076,8 +1205,6 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	// The realms, their land and their colors are kept across a reload.
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	await expect(tag('Arendor')).toBeVisible();
-	await expect(tag('Belmark')).toBeVisible();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
 	await rest();
@@ -1085,6 +1212,8 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 		.poll(async () => warmest(await along(-REALM_OFF_PX - REALM_RADIUS_PX, 0), 1))
 		.toBeGreaterThan(REALM_TINT);
 	await page.keyboard.press('v');
+	await expect(outlineRow(page, 'Arendor')).toBeVisible();
+	await expect(outlineRow(page, 'Belmark')).toBeVisible();
 	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y);
 	await expect(cue).toHaveText('Arendor, realm');
 
@@ -1095,7 +1224,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 		'true',
 	);
 	await page.keyboard.press('Delete');
-	await expect(tag('Arendor')).toHaveCount(0);
+	await expect(outlineRow(page, 'Arendor')).toHaveCount(0);
 	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y + 6);
 	await expect(cue).toHaveText('Name this land');
 });
@@ -1204,7 +1333,6 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await expect(outline.getByRole('heading', { name: 'Settlements' })).toBeVisible();
 	await expect(row('Holt')).toHaveAttribute('aria-current', 'true');
 	await expect(row('Holt')).toContainText('Village');
-	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
 
 	// Its name is set on the map, to the right of its mark: closer in it is ink beside the
 	// mark, and nothing is to the mark's left. Over it the pointer means the village. The

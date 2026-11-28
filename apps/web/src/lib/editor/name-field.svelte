@@ -1,5 +1,6 @@
 <!--
-	Where a name is typed, on the map at the thing it names (naming is pointing). Enter gives
+	Where a name is typed, on the map at the thing it names (naming is pointing), over its label
+	where the map sets one, so another name is typed where the name was read. Enter gives
 	the name, Escape gives it up, and leaving the field gives what was typed. Where several
 	unnamed things lie under the point clicked, it also says which of them the name is for.
 	Ground painted for an area or for a new realm waits here for its name: it stays, with what
@@ -46,10 +47,14 @@
 						: (nouns[chosen] ?? ''),
 	);
 	const label = $derived(renamed ? `Name of this ${noun}` : `Name this ${noun}`);
-	const at = $derived(editor.namingAt && editor.screenOf(editor.namingAt));
-	/** How far to the side of that point the field starts: a mark's name is typed beside the mark. */
+	/** A name set on the map is typed over its label: the field stands where the name was read. */
+	const over = $derived(editor.renamedLabel);
+	const at = $derived(
+		over ? editor.labelMiddle(over) : editor.namingAt && editor.screenOf(editor.namingAt),
+	);
+	/** How far to the side of that point the field starts: a mark's new name is typed beside the mark. */
 	const beside = $derived(
-		editor.namingBesideM === undefined
+		over || editor.namingBesideM === undefined
 			? undefined
 			: editor.namingBesideM * editor.pixelsPerMeter + POINT_TAG_GAP_PX,
 	);

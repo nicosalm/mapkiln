@@ -199,12 +199,17 @@ function worldNames(
 	points: readonly { id: string }[],
 	entities: readonly { id: string }[],
 	routes: readonly RouteFeature[],
+	painted: readonly { id: string }[] = [],
 ): Record<string, string> {
 	const roads = routes.flatMap(({ entityId }) => (entityId ? [entityId] : []));
 	return Object.fromEntries(
-		[...points.map(({ id }) => id), ...PUT_IDS, ...entities.map(({ id }) => id), ...roads].map(
-			(id, k) => [id, PERF_NAMES[k % PERF_NAMES.length] ?? id],
-		),
+		[
+			...points.map(({ id }) => id),
+			...PUT_IDS,
+			...entities.map(({ id }) => id),
+			...roads,
+			...painted.map(({ id }) => id),
+		].map((id, k) => [id, PERF_NAMES[k % PERF_NAMES.length] ?? id]),
 	);
 }
 
@@ -523,13 +528,14 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 			const points = scatteredPoints(settled);
 			const seeds = scatteredNames(names);
 			const roads = namedRoads(scatteredRoutes(routed));
+			const zones = scatteredZones(zoned);
 			const named = {
 				entities: seeds,
-				zones: scatteredZones(zoned),
+				zones,
 				polities: realms.polities,
 				points,
 				routes: roads,
-				names: worldNames(points, seeds, roads),
+				names: worldNames(points, seeds, roads, [...zones, ...realms.polities]),
 				faces,
 			};
 			let derived = deriveMap({
@@ -544,6 +550,15 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 			// names stand and how long routes are crosses whole on every derive.
 			const { lines = [], marks = [] } = derived.scene;
 			const { places, routes: lengths } = derived;
+			const alongIds = new Set([
+				...seeds.filter(({ type }) => type === 'watercourse').map(({ id }) => id),
+				...roads.flatMap(({ entityId }) => (entityId ? [entityId] : [])),
+			]);
+			const acrossIds = new Set([
+				...seeds.filter(({ type }) => type !== 'watercourse').map(({ id }) => id),
+				...zones.map(({ id }) => id),
+				...realms.polities.map(({ id }) => id),
+			]);
 			const copied = (what: unknown) =>
 				tenths(Array.from({ length: REPEATS }, () => fine(() => structuredClone(what))));
 			const overMs = copied({ lines, marks });
@@ -560,10 +575,10 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				settlements: settled,
 				labels: derived.scene.labels?.length ?? 0,
 				labelsAlong: (derived.scene.labels ?? []).filter(({ provenance }) =>
-					[...seeds, ...roads].some(
-						({ id, entityId }: { id: string; entityId?: string }) =>
-							(entityId ?? id) === provenance[0],
-					),
+					alongIds.has(provenance[0] ?? ''),
+				).length,
+				labelsAcross: (derived.scene.labels ?? []).filter(({ provenance }) =>
+					acrossIds.has(provenance[0] ?? ''),
 				).length,
 				routes: routed,
 				bridges: marks.filter(({ id }) => id.startsWith('bridge/')).length,

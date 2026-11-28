@@ -7,7 +7,6 @@
 import type { LabelStyle, LineLabelStyle, LineSide } from '@map/packs';
 import {
 	type Bounds,
-	GLYPH_STRIDE,
 	type LabelItem,
 	type LineItem,
 	type MarkItem,
@@ -25,14 +24,17 @@ import {
 } from '@map/text';
 import type { Paths64 } from 'clipper2-ts';
 import { wetOf } from './course-water';
+import { type Laid, laidAlong, maxOf, segmentMeets, type Turned, type Walked } from './label-along';
 import {
+	boxesBefore,
+	boxRound,
 	type Crossings,
 	LABEL_PREFIX,
 	type LabelView,
-	lengthInside,
 	MM_PER_PT,
 	meetsBox,
 	meetsCircle,
+	type NamesBefore,
 	Near,
 	type Segment,
 	type Setting,
@@ -106,18 +108,12 @@ export interface NamedLine {
 	own?: string;
 }
 
-/** What names along lines keep clear of besides one another: the marks, and the names beside them. */
-export interface Taken {
+/**
+ * What names along lines keep clear of besides one another: the marks, and the names set before
+ * them, across areas and beside marks, each by what of the page its glyphs cover where it says.
+ */
+export interface Taken extends NamesBefore {
 	marks: readonly MarkItem[];
-	labels: readonly LabelItem[];
-}
-
-/** A line walked in even steps on the page and eased, with what was read at each step. */
-interface Walked {
-	xs: Float64Array;
-	ys: Float64Array;
-	heights: Float64Array;
-	halves: Float64Array;
 }
 
 /** A stretch of a walked line a name may run along, on a side of it. */
@@ -127,29 +123,6 @@ interface Candidate {
 	from: number;
 	to: number;
 	side: LineSide;
-}
-
-/** The strip under a glyph as laid: its origin, the way it runs, and the strip along and down from there. */
-interface Turned {
-	ox: number;
-	oy: number;
-	ux: number;
-	uy: number;
-	box: Bounds;
-}
-
-/**
- * A name laid along a stretch: each glyph's origin and direction, what of the page the strip
- * under each glyph covers, and that strip turned the way the glyph runs.
- */
-interface Laid {
-	glyphs: Float64Array;
-	boxes: Bounds[];
-	turned: Turned[];
-	/** The point of the page it is drawn about, with the ground there. */
-	x: number;
-	y: number;
-	heightM: number;
 }
 
 /** Results kept between derives: each is what a fresh computation would give. */
@@ -533,155 +506,6 @@ function grownBy({ minX, minY, maxX, maxY }: Bounds, by: number): Bounds {
 	return { minX: minX - by, minY: minY - by, maxX: maxX + by, maxY: maxY + by };
 }
 
-/** The most of some values from one index to another, both in. */
-function maxOf(values: ArrayLike<number>, from: number, to: number): number {
-	let most = 0;
-	for (let k = Math.max(0, from); k <= to && k < values.length; k++) {
-		most = Math.max(most, values[k] ?? 0);
-	}
-	return most;
-}
-
-/** How far a name's baseline runs from its line's middle, toward the top of the page as it reads. */
-function baselineOff(
-	side: LineSide,
-	setting: Setting,
-	scale: number,
-	halfM: number,
-	gapM: number,
-	haloM: number,
-): number {
-	if (side === 'on') return (-(setting.ink.minY + setting.ink.maxY) / 2) * scale;
-	const clear = halfM + gapM + haloM;
-	return side === 'above' ? clear - setting.ink.minY * scale : -(clear + setting.ink.maxY * scale);
-}
-
-/**
- * A name laid along a stretch of a walked line on a side of it: centered on the stretch, each
- * glyph turned to the way the line runs under it, read left to right.
- */
-function laidAlong(
-	walk: Walked,
-	{ from, to, side }: Candidate,
-	setting: Setting,
-	face: Face,
-	scale: number,
-	gapM: number,
-	haloM: number,
-	liftPerM: number,
-	leastBendM: number,
-	fits: (box: Bounds, glyph: Turned) => boolean,
-): Laid | undefined {
-	const { xs, ys, heights, halves } = walk;
-	const forward = (xs[to] ?? 0) >= (xs[from] ?? 0);
-	const count = to - from + 1;
-	const index = (k: number) => (forward ? from + k : to - k);
-	const off = baselineOff(side, setting, scale, maxOf(halves, from, to), gapM, haloM);
-	// The baseline: the eased line moved off it, square to the way it reads.
-	const bx = new Float64Array(count);
-	const by = new Float64Array(count);
-	const length = new Float64Array(count);
-	for (let k = 0; k < count; k++) {
-		const before = index(Math.max(0, k - 1));
-		const after = index(Math.min(count - 1, k + 1));
-		const tx = (xs[after] ?? 0) - (xs[before] ?? 0);
-		const ty = (ys[after] ?? 0) - (ys[before] ?? 0);
-		const tl = Math.sqrt(tx * tx + ty * ty);
-		if (tl === 0) return undefined;
-		const i = index(k);
-		bx[k] = (xs[i] ?? 0) + (ty / tl) * off;
-		by[k] = (ys[i] ?? 0) - (tx / tl) * off;
-		if (k > 0) {
-			const dx = (bx[k] ?? 0) - (bx[k - 1] ?? 0);
-			const dy = (by[k] ?? 0) - (by[k - 1] ?? 0);
-			length[k] = (length[k - 1] ?? 0) + Math.sqrt(dx * dx + dy * dy);
-		}
-	}
-	const total = length[count - 1] ?? 0;
-	const textM = setting.advance * scale;
-	if (textM > total) return undefined;
-	const start = (total - textM) / 2;
-	const middle = index(Math.floor(count / 2));
-	const ax = xs[middle] ?? 0;
-	const ay = ys[middle] ?? 0;
-	const glyphs = new Float64Array(setting.glyphs.length * GLYPH_STRIDE);
-	const boxes: Bounds[] = [];
-	const turned: Turned[] = [];
-	let segment = 0;
-	for (let g = 0; g < setting.glyphs.length; g++) {
-		const glyph = setting.glyphs[g] ?? 0;
-		const advanceM = face.advance(glyph) * scale;
-		const center = start + (setting.offsets[g] ?? 0) * scale + advanceM / 2;
-		while (segment < count - 2 && (length[segment + 1] ?? 0) < center) segment++;
-		const span = (length[segment + 1] ?? 0) - (length[segment] ?? 0);
-		const t = span > 0 ? (center - (length[segment] ?? 0)) / span : 0;
-		const dx = (bx[segment + 1] ?? 0) - (bx[segment] ?? 0);
-		const dy = (by[segment + 1] ?? 0) - (by[segment] ?? 0);
-		const dl = Math.sqrt(dx * dx + dy * dy);
-		const ux = dl > 0 ? dx / dl : 1;
-		const uy = dl > 0 ? dy / dl : 0;
-		const ox = (bx[segment] ?? 0) + dx * t - (ux * advanceM) / 2;
-		const oy = (by[segment] ?? 0) + dy * t - (uy * advanceM) / 2;
-		const at = g * GLYPH_STRIDE;
-		glyphs[at] = glyph;
-		glyphs[at + 1] = ox - ax;
-		glyphs[at + 2] = oy - ay;
-		glyphs[at + 3] = ux;
-		glyphs[at + 4] = uy;
-		// The strip the glyph's part of the name covers, from its origin to the next glyph's, as
-		// high as the name's ink reaches, with the halo round it: nothing stands between letters
-		// a name is spaced out in. Along the baseline and down from it, turned the way it runs.
-		const ink = face.box(glyph);
-		const next = setting.offsets[g + 1];
-		const reach = next === undefined ? advanceM : (next - (setting.offsets[g] ?? 0)) * scale;
-		const left = Math.min(0, ink.minX * scale) - haloM;
-		const right = Math.max(reach, ink.maxX * scale) + haloM;
-		const top = -setting.ink.maxY * scale - haloM;
-		const bottom = -setting.ink.minY * scale + haloM;
-		const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-		for (const [along, down] of [
-			[left, top],
-			[right, top],
-			[right, bottom],
-			[left, bottom],
-		] as const) {
-			const x = ox + along * ux - down * uy;
-			const y = oy + along * uy + down * ux;
-			box.minX = Math.min(box.minX, x);
-			box.minY = Math.min(box.minY, y);
-			box.maxX = Math.max(box.maxX, x);
-			box.maxY = Math.max(box.maxY, y);
-		}
-		const strip = { ox, oy, ux, uy, box: { minX: left, minY: top, maxX: right, maxY: bottom } };
-		// A stretch is given up at the first glyph that bends too sharply or meets anything.
-		if (g > 0 && !bendsGently(glyphs.subarray(at - GLYPH_STRIDE, at + GLYPH_STRIDE), leastBendM)) {
-			return undefined;
-		}
-		if (!fits(box, strip)) return undefined;
-		boxes.push(box);
-		turned.push(strip);
-	}
-	const heightM = heights[middle] ?? 0;
-	return { glyphs, boxes, turned, x: ax, y: ay + heightM * liftPerM, heightM };
-}
-
-/** Whether a segment comes within `apart` of a glyph's box, read in the glyph's own frame. */
-function segmentMeets([ax, ay, bx, by]: Segment, glyph: Turned, apart: number): boolean {
-	const { ox, oy, ux, uy, box } = glyph;
-	// The segment along the glyph's baseline and down from it.
-	const aAlong = (ax - ox) * ux + (ay - oy) * uy;
-	const aDown = (ay - oy) * ux - (ax - ox) * uy;
-	const bAlong = (bx - ox) * ux + (by - oy) * uy;
-	const bDown = (by - oy) * ux - (bx - ox) * uy;
-	const near = {
-		minX: box.minX - apart,
-		minY: box.minY - apart,
-		maxX: box.maxX + apart,
-		maxY: box.maxY + apart,
-	};
-	return lengthInside(aAlong, aDown, bAlong, bDown, near) > 0;
-}
-
 /** A line's own segments as drawn, every stretch of it, sorted into cells: kept with the line. */
 function ownSegments(
 	line: NamedLine,
@@ -738,24 +562,6 @@ function lineMeets(
 		},
 	);
 	return met;
-}
-
-/**
- * Whether a name bends round no tighter a radius than `leastM`: each two glyphs side by side
- * turn from each other by at most the angle that radius turns over the distance between them.
- * For an angle that small its cosine is one less half its square, so no trigonometry is read.
- */
-function bendsGently(glyphs: Float64Array, leastM: number): boolean {
-	for (let at = GLYPH_STRIDE; at < glyphs.length; at += GLYPH_STRIDE) {
-		const before = at - GLYPH_STRIDE;
-		const dx = (glyphs[at + 1] ?? 0) - (glyphs[before + 1] ?? 0);
-		const dy = (glyphs[at + 2] ?? 0) - (glyphs[before + 2] ?? 0);
-		const turn =
-			(glyphs[at + 3] ?? 1) * (glyphs[before + 3] ?? 1) +
-			(glyphs[at + 4] ?? 0) * (glyphs[before + 4] ?? 0);
-		if (turn < 1 - (dx * dx + dy * dy) / (2 * leastM * leastM)) return false;
-	}
-	return true;
 }
 
 function labelItem(
@@ -837,15 +643,8 @@ export function lineLabels(
 		setNear.add(set.length, box.minX, box.minY, box.maxX, box.maxY);
 		set.push(box);
 	};
-	for (const { x, y, heightM, bounds } of taken.labels) {
-		const drawnY = y - heightM * liftPerM;
-		take({
-			minX: x + bounds.minX,
-			minY: drawnY + bounds.minY,
-			maxX: x + bounds.maxX,
-			maxY: drawnY + bounds.maxY,
-		});
-	}
+	const takenBoxes = taken.labels.map((label) => boxesBefore(label, liftPerM, taken.boxes));
+	for (const boxes of takenBoxes) for (const box of boxes) take(box);
 	const spacingM = style.spacingMm * metersPerMm;
 	// Everything kept was worked out in one view, under one spacing, in one set of faces and
 	// against one gathering of roads and water: under others none of it holds.
@@ -912,7 +711,7 @@ export function lineLabels(
 		}),
 	);
 	const besidesNow = new Map(
-		taken.labels.map(({ id, key }, index) => [id, { key, box: set[index] ?? EMPTY }]),
+		taken.labels.map(({ id, key }, index) => [id, { key, box: boxRound(takenBoxes[index] ?? []) }]),
 	);
 	differ(cache.marks, marksNow);
 	differ(cache.besides, besidesNow);

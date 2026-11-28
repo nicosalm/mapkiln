@@ -19,6 +19,31 @@ export interface RingEdges {
 	contains(x: number, y: number): boolean;
 	/** The nearest edge point no farther than `within`, and nearer than `nearerThan` if given. */
 	nearest(x: number, y: number, within: number, nearerThan?: number): NearestOnRing | undefined;
+	/** Visits each edge whose own bounds meet a box once, in the order of the ring. */
+	eachMeeting(box: Rect64, visit: (a: Path64[number], b: Path64[number]) => void): void;
+}
+
+/** Whether an edge's own bounds meet a box. */
+function edgeMeets(a: Path64[number], b: Path64[number], box: Rect64): boolean {
+	return (
+		Math.max(a.x, b.x) >= box.left &&
+		Math.min(a.x, b.x) <= box.right &&
+		Math.max(a.y, b.y) >= box.top &&
+		Math.min(a.y, b.y) <= box.bottom
+	);
+}
+
+/** Each edge of a ring whose own bounds meet a box, by every edge of it. */
+function eachMeetingOn(
+	path: Path64,
+	box: Rect64,
+	visit: (a: Path64[number], b: Path64[number]) => void,
+): void {
+	let a = path[path.length - 1];
+	for (const b of path) {
+		if (a && edgeMeets(a, b, box)) visit(a, b);
+		a = b;
+	}
 }
 
 export const EDGE_GRID = {
@@ -180,6 +205,35 @@ class EdgeGrid implements RingEdges {
 		return inside;
 	}
 
+	eachMeeting(box: Rect64, visit: (a: Path64[number], b: Path64[number]) => void): void {
+		const fromColumn = this.#columnOf(box.left);
+		const toColumn = this.#columnOf(box.right);
+		const fromRow = this.#rowOf(box.top);
+		const toRow = this.#rowOf(box.bottom);
+		const met: number[] = [];
+		for (let row = fromRow; row <= toRow; row++) {
+			for (let column = fromColumn; column <= toColumn; column++) {
+				const cell = row * this.#columns + column;
+				for (let k = this.#starts[cell] ?? 0; k < (this.#starts[cell + 1] ?? 0); k++) {
+					const edge = this.#edges[k] ?? 0;
+					const a = this.#from(edge);
+					const b = this.#path[edge];
+					if (!a || !b || !edgeMeets(a, b, box)) continue;
+					// An edge listed in several cells of the box is taken in the first of them.
+					const firstRow = Math.max(fromRow, this.#rowOf(Math.min(a.y, b.y)));
+					const firstColumn = Math.max(fromColumn, this.#columnOf(Math.min(a.x, b.x)));
+					if (row === firstRow && column === firstColumn) met.push(edge);
+				}
+			}
+		}
+		met.sort((p, q) => p - q);
+		for (const edge of met) {
+			const a = this.#from(edge);
+			const b = this.#path[edge];
+			if (a && b) visit(a, b);
+		}
+	}
+
 	nearest(x: number, y: number, within: number, nearerThan?: number): NearestOnRing | undefined {
 		const column = this.#columnOf(x);
 		const row = this.#rowOf(y);
@@ -226,5 +280,6 @@ export function ringEdges(path: Path64, bounds: Rect64): RingEdges {
 	return {
 		contains: (x, y) => contains(path, x, y),
 		nearest: (x, y, within, nearerThan) => nearestOn(path, x, y, within, nearerThan),
+		eachMeeting: (box, visit) => eachMeetingOn(path, box, visit),
 	};
 }

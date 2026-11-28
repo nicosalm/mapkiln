@@ -4,7 +4,8 @@ import { type FaceSet, faceIdOf } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { LabelCache, type LabelView, pointLabels } from './labels';
+import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
+import { gatherCrossings, LabelCache, type LabelView, pointLabels } from './labels';
 import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
 import type { Watercourse } from './terrain/watercourses';
 import { METERS_PER_MM } from './test-fixtures';
@@ -37,6 +38,7 @@ function labels(
 		liftPerM = 0,
 		rules = style,
 		setIn = faces,
+		earlier = NO_NAMES_BEFORE,
 	}: {
 		over?: Over;
 		cache?: LabelCache;
@@ -44,10 +46,59 @@ function labels(
 		liftPerM?: number;
 		rules?: LabelStyle;
 		setIn?: FaceSet;
+		earlier?: NamesBefore;
 	} = {},
 ): LabelItem[] {
 	const marks = pointMarks(points, shapesOf, heightAt, new PointCache());
-	return pointLabels(points, names, marks, over, rules, setIn, { ...VIEW, liftPerM }, cache);
+	const view = { ...VIEW, liftPerM };
+	return pointLabels(
+		points,
+		names,
+		marks,
+		gatherCrossings(over, view, cache),
+		rules,
+		setIn,
+		view,
+		cache,
+		undefined,
+		earlier,
+	);
+}
+
+/**
+ * A name set before these across an area: a label whose bounds reach far, and the boxes its
+ * glyphs take, a run of them along a line from a point given in millimeters, eastward.
+ */
+function nameBefore(
+	id: string,
+	x: number,
+	y: number,
+	glyphs: number,
+): { label: LabelItem; boxes: Bounds[] } {
+	const MM = METERS_PER_MM;
+	const GLYPH_MM = 3;
+	const boxes = Array.from({ length: glyphs }, (_, k) => ({
+		minX: (x + k * GLYPH_MM) * MM,
+		minY: (y - 1) * MM,
+		maxX: (x + (k + 1) * GLYPH_MM) * MM,
+		maxY: (y + 1) * MM,
+	}));
+	const label: LabelItem = {
+		id: `label/${id}`,
+		provenance: [id],
+		key: `${id} ${x} ${y} ${glyphs}`,
+		text: 'KESTRIA',
+		x: x * MM,
+		y: y * MM,
+		heightM: 0,
+		face: 'kiln-sans-medium',
+		emM: MM,
+		color: 'area-ink',
+		glyphs: new Float64Array(),
+		// Bounds as an arched name's would be: far taller than the run of its glyphs.
+		bounds: { minX: 0, minY: -20 * MM, maxX: glyphs * GLYPH_MM * MM, maxY: 20 * MM },
+	};
+	return { label, boxes };
 }
 
 /** What of the page a label covers, its halo included. */
@@ -290,16 +341,17 @@ describe('the names of settlements and sites', () => {
 		expect(labels([standing('holt', 'town', 0, 0)], {})).toEqual([]);
 		expect(labels([standing('holt', 'hamlet', 0, 0)], { holt: 'Holt' })).toEqual([]);
 		const marks = pointMarks([standing('holt', 'town', 0, 0)], shapesOf, () => 0, new PointCache());
+		const cache = new LabelCache();
 		expect(
 			pointLabels(
 				[standing('holt', 'town', 0, 0)],
 				{ holt: 'Holt' },
 				marks,
-				NOTHING_OVER,
+				gatherCrossings(NOTHING_OVER, VIEW, cache),
 				style,
 				new Map(),
 				VIEW,
-				new LabelCache(),
+				cache,
 			),
 		).toEqual([]);
 	});
@@ -381,6 +433,71 @@ describe('the names of settlements and sites', () => {
 			);
 			const held = cache.crossings?.held ?? 0;
 			expect(cache.crossings?.numbered).toBeLessThanOrEqual(2 * held);
+		}
+	});
+
+	it('keep clear of the glyphs of names set before them, and not of their bounds', () => {
+		const holt = standing('p', 'town', 0, 0);
+		const alone = labels([holt], { p: 'Holt' });
+		const [free] = alone;
+		if (!free) throw new Error('no label');
+		// A run of glyphs from just east of the mark, across where the name stood: it takes another place.
+		const across = nameBefore('r', 2, 0, 20);
+		const [moved] = labels(
+			[holt],
+			{ p: 'Holt' },
+			{
+				earlier: { labels: [across.label], boxes: new Map([[across.label.id, across.boxes]]) },
+			},
+		);
+		if (!moved) throw new Error('no label');
+		for (const box of across.boxes) {
+			const page = onPage(moved);
+			const meet =
+				page.minX < box.maxX &&
+				box.minX < page.maxX &&
+				page.minY < box.maxY &&
+				box.minY < page.maxY;
+			expect(meet).toBe(false);
+		}
+		expect(moved.key).not.toBe(free.key);
+		// Glyphs far below, under bounds that reach over it: the name stands where it stood alone.
+		const below = nameBefore('r', -5, 12, 20);
+		const [kept] = labels(
+			[holt],
+			{ p: 'Holt' },
+			{
+				earlier: { labels: [below.label], boxes: new Map([[below.label.id, below.boxes]]) },
+			},
+		);
+		expect(kept?.key).toBe(free.key);
+		// Without its glyphs' boxes, a name set before bars all of its bounds.
+		const [barred] = labels([holt], { p: 'Holt' }, { earlier: { labels: [below.label] } });
+		expect(barred?.key).not.toBe(free.key);
+		expect(moved.bounds.maxX).toBeLessThan(0);
+	});
+
+	it('are set again as names set before them come, go and move near them, as they would be afresh', () => {
+		const cache = new LabelCache();
+		const points = [standing('p', 'town', 0, 0), standing('q', 'village', 40 * METERS_PER_MM, 0)];
+		const names = { p: 'Holt', q: 'Wick' };
+		const at = (x: number, y: number) => {
+			const { label, boxes } = nameBefore('r', x, y, 12);
+			return { labels: [label], boxes: new Map([[label.id, boxes]]) };
+		};
+		for (const earlier of [
+			NO_NAMES_BEFORE,
+			at(-5, 0),
+			at(-5, 6),
+			at(35, 0),
+			NO_NAMES_BEFORE,
+			at(-5, 0),
+		]) {
+			const kept = labels(points, names, { cache, earlier });
+			const fresh = labels(points, names, { earlier });
+			expect(kept.map(({ id, key }) => `${id} ${key}`)).toEqual(
+				fresh.map(({ id, key }) => `${id} ${key}`),
+			);
 		}
 	});
 

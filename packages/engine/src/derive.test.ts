@@ -3,10 +3,13 @@ import { type Bounds, GLYPH_STRIDE, type LabelItem } from '@map/scene';
 import { type FaceId, type FaceSet, faceIdOf } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
+import { areaClassOf } from './area-labels';
 import type { AreaOp } from './areas';
 import { wetOf } from './course-water';
 import { createCaches, type DeriveInput, deriveMap, polityStanding } from './derive';
 import {
+	archipelagoAreaNames,
+	archipelagoAreas,
 	archipelagoLineNames,
 	archipelagoNamedRoad,
 	archipelagoNames,
@@ -1062,6 +1065,151 @@ describe('deriveMap with names set on the map', () => {
 		// are set in it alike, told apart by size and color.
 		const hand = deriveMap({ ...named, typeface: 'hand' }).scene.labels ?? [];
 		expect(new Set(hand.map(({ face }) => faces.get(face as FaceId))).size).toBe(1);
+	});
+
+	const AREAS = archipelagoAreas();
+	const areaNames = archipelagoAreaNames();
+
+	it('sets the largest areas’ names first, then the names beside marks and along lines, then the rest, none over another', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const { political, polities } = archipelagoRealms();
+		const { scene, places } = deriveMap({
+			...input({ ...world, political }),
+			polities,
+			points: settled,
+			routes: namedRoutes(),
+			entities: [...RIVERS, ...AREAS],
+			names: { ...names, ...lineNames, ...areaNames },
+			faces,
+		});
+		const labels = scene.labels ?? [];
+		const byId = (id: string) => labels.find(({ provenance }) => provenance[0] === id);
+		for (const id of Object.keys(areaNames)) {
+			const label = byId(id);
+			expect(label, id).toBeDefined();
+			const rule = inkStyle.labels.areas;
+			const thing = places.find((place) => place.id === id)?.thing;
+			const classId = thing && areaClassOf(thing);
+			const text = areaNames[id] ?? '';
+			expect(label?.text).toBe(classId && rule[classId]?.capitals ? text.toUpperCase() : text);
+		}
+		// A realm's and a sea's names lead: they read nothing but the marks, so the names set
+		// after them leave them as they would stand alone.
+		const leading = (scene: typeof labels) =>
+			scene.filter(({ provenance }) => {
+				const thing = places.find(({ id }) => id === provenance[0])?.thing;
+				const classId = thing && areaClassOf(thing);
+				return classId !== undefined && inkStyle.labels.areas[classId]?.leads === true;
+			});
+		const alone = deriveMap({
+			...input({ ...world, political }),
+			polities,
+			points: settled,
+			routes: namedRoutes(),
+			entities: AREAS,
+			names: areaNames,
+			faces,
+		});
+		expect(leading(labels).length).toBeGreaterThan(0);
+		expect(leading(labels)).toEqual(leading(alone.scene.labels ?? []));
+		// No glyph of a name across an area meets a glyph of any other name.
+		const liftPerM = scene.terrain.liftPerM;
+		const glyphBoxes = (label: LabelItem) => {
+			const face = faces.get(label.face as FaceId);
+			if (!face) throw new Error('no face');
+			const scale = label.emM / face.unitsPerEm;
+			const boxes: Bounds[] = [];
+			for (let at = 0; at < label.glyphs.length; at += GLYPH_STRIDE) {
+				const ink = face.box(label.glyphs[at] ?? 0);
+				if (ink.maxX <= ink.minX) continue;
+				const ox = label.x + (label.glyphs[at + 1] ?? 0);
+				const oy = label.y - label.heightM * liftPerM + (label.glyphs[at + 2] ?? 0);
+				const ux = label.glyphs[at + 3] ?? 1;
+				const uy = label.glyphs[at + 4] ?? 0;
+				const corners = [
+					[ink.minX, ink.minY],
+					[ink.maxX, ink.minY],
+					[ink.maxX, ink.maxY],
+					[ink.minX, ink.maxY],
+				].map(([along = 0, up = 0]) => ({
+					x: ox + along * scale * ux + up * scale * uy,
+					y: oy + along * scale * uy - up * scale * ux,
+				}));
+				boxes.push({
+					minX: Math.min(...corners.map(({ x }) => x)),
+					minY: Math.min(...corners.map(({ y }) => y)),
+					maxX: Math.max(...corners.map(({ x }) => x)),
+					maxY: Math.max(...corners.map(({ y }) => y)),
+				});
+			}
+			return boxes;
+		};
+		const across = labels.filter(({ provenance }) => areaNames[provenance[0] ?? ''] !== undefined);
+		for (const label of across) {
+			for (const other of labels) {
+				if (other === label) continue;
+				for (const a of glyphBoxes(label)) {
+					for (const b of glyphBoxes(other)) {
+						const meet = a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+						expect(meet, `${label.text} meets ${other.text}`).toBe(false);
+					}
+				}
+			}
+		}
+	});
+
+	it('sets the same names across areas from what it kept as from nothing, as land, names and realms change', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const caches = createCaches();
+		const { political, polities } = archipelagoRealms();
+		const named = {
+			...input({ ...world, political }),
+			polities,
+			points: settled,
+			routes: namedRoutes(),
+			entities: [...RIVERS, ...AREAS],
+			faces,
+		};
+		const all = { ...names, ...lineNames, ...areaNames };
+		deriveMap({ ...named, names: all }, caches);
+		const steps: DeriveInput[] = [
+			{ ...named, names: { ...all, n_fells: 'The Ashen Fells' } },
+			{
+				...named,
+				names: all,
+				entities: [
+					...RIVERS,
+					...AREAS.map((seed) => (seed.id === 'n_wends' ? { ...seed, x: seed.x + 200_000 } : seed)),
+				],
+			},
+			{
+				...named,
+				...input({
+					...world,
+					political,
+					surface: [...world.surface, op(circle(-700_000, -900_000, 60_000))],
+				}),
+				names: all,
+			},
+			{
+				...named,
+				...input({
+					...world,
+					political,
+					relief: [...world.relief, areaOp(-1_250_000, -380_000, 60_000, 'mountains')],
+				}),
+				names: all,
+			},
+		];
+		for (const step of steps) {
+			const kept = deriveMap(step, caches);
+			const fresh = deriveMap(step);
+			expect(kept.scene.labels).toEqual(fresh.scene.labels);
+		}
 	});
 
 	it('sets the same names along lines from what it kept as from nothing, as the land moves a river and names change', {

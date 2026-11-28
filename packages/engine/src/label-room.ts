@@ -1,7 +1,7 @@
 // What names are set against on the page: square cells to find what lies near a box, the
 // tests of a box against a mark and another box, and a text set in a face with how far its
 // ink reaches. Shared by the names set beside marks and those set along lines.
-import type { Bounds } from '@map/scene';
+import type { Bounds, LabelItem } from '@map/scene';
 import { type Face, shape } from '@map/text';
 
 export const MM_PER_PT = 25.4 / 72;
@@ -13,6 +13,50 @@ export interface LabelView {
 	liftPerM: number;
 	/** The world's bounds: no name is set past them. */
 	extent: Bounds;
+}
+
+/**
+ * Names set before others, which those keep clear of: each label, and for one spaced out across
+ * an area what of the page its glyphs cover, by its id. Such a name runs along a bend, and its
+ * bounds would bar far more of the page than its glyphs do; any other is barred by its bounds.
+ */
+export interface NamesBefore {
+	labels: readonly LabelItem[];
+	boxes?: ReadonlyMap<string, readonly Bounds[]>;
+}
+
+export const NO_NAMES_BEFORE: NamesBefore = { labels: [] };
+
+/** What of the page a name set before covers, drawn where its ground is drawn. */
+export function boxesBefore(
+	label: LabelItem,
+	liftPerM: number,
+	boxes?: ReadonlyMap<string, readonly Bounds[]>,
+): readonly Bounds[] {
+	const own = boxes?.get(label.id);
+	if (own) return own;
+	const { x, y, heightM, bounds } = label;
+	const drawnY = y - heightM * liftPerM;
+	return [
+		{
+			minX: x + bounds.minX,
+			minY: drawnY + bounds.minY,
+			maxX: x + bounds.maxX,
+			maxY: drawnY + bounds.maxY,
+		},
+	];
+}
+
+/** The smallest box round some boxes; an empty box round none. */
+export function boxRound(boxes: readonly Bounds[]): Bounds {
+	const round = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+	for (const box of boxes) {
+		round.minX = Math.min(round.minX, box.minX);
+		round.minY = Math.min(round.minY, box.minY);
+		round.maxX = Math.max(round.maxX, box.maxX);
+		round.maxY = Math.max(round.maxY, box.maxY);
+	}
+	return round.minX <= round.maxX ? round : { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 }
 
 /** A text set in a face, with how far its ink reaches, in font units with y up. */
