@@ -17,6 +17,8 @@ export { finestStrokeM } from './outline';
 export {
 	type EntitySeed,
 	type Found,
+	LINE_KINDS,
+	type LineKind,
 	NAMED_TYPES,
 	type NamedType,
 	PAINTED_TYPES,

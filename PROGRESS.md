@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M4 (labels and overrides) is under way: the type is picked and settlements and sites have their labels (see "Labels: the type, and the names of settlements" below). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
-**Last updated:** 2026-11-27 (M4 opened: the type, and the names of settlements; before it M3's review and close-out: see below)
+**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing (see "Labels: the type, and the names of settlements" and "Rivers' and roads' names" below). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
+**Last updated:** 2026-11-28 (rivers' and roads' names; before them M4's type and settlements' names: see below)
 
 ## Milestones
 
@@ -17,7 +17,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 | M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                      |
 | M2: Terrain                         | Done (checkpoint pending) | See "M2 so far" through "M2 close-out" below. Left: the usability checkpoint, with M0's |
 | M3: Civilization & politics         | Done (closed 2026-11-27)  | See "Areas" through "M3 close-out" below                                                |
-| M4: Labels & overrides              | In progress               | See "Labels: the type, and the names of settlements" below                              |
+| M4: Labels & overrides              | In progress               | See "Labels: the type, and the names of settlements" and after below                    |
 | M5: Accounts, cloud & collaboration | Not started               |                                                                                         |
 | M6: Maps, export & polish → R1      | Not started               |                                                                                         |
 | M7: Depth (R1.1)                    | Not started               |                                                                                         |
@@ -713,11 +713,35 @@ M4 opens with the type, then the first names set on the map: those of settlement
 
 **Tests:** 1,314 unit, property and component tests (45 new: faces, setting text, glyph fields and their outlines; the styles' label rules; names beside their marks, never over another name or mark, by rank, in any order of points, off roads and water, inside the world, lifted with the ground; kept and fresh over random edits that put, move, rename, remove and change the class of points spread over many cells, and in the two cases that found; set afresh under other rules and in other faces; road and water numbered afresh as they come and go; faces read again after a failed read; names through the derive and the stored scene; names in export; labels in the editor, pointed at, dragged, renamed and too small to point at), 68 GPU tests (7 new: ink, halo, over marks, lifted, too small to read, left out while renamed, recolored without uploads), the scene golden extended to pin the fixture's seven labels and identical in Chromium, Firefox and WebKit (the rest of the scene the very same, bit for bit), 23 end-to-end tests (the settlement test reads a name off the canvas and points at it).
 
-**Next in M4:** rivers' names, with named roads; then the names of areas (the land, seas, lakes, ranges, forests, areas, realms), curved along each; then overrides, peak patches and the exit check.
+**Next in M4:** rivers' names, with named roads (done: see below); then the names of areas (the land, seas, lakes, ranges, forests, areas, realms), curved along each; then overrides, peak patches and the exit check.
+
+## Rivers' and roads' names (2026-11-28)
+
+Rivers' names now run along their courses, and a road may have a name of its own, set along it (PLAN D81). Both replace their tags in the editor.
+
+- **The look, picked from renders.** The type sheets' map was rendered with five named rivers and six named roads in three looks, in Ink and Atlas, light and dark, at an ordinary zoom and close: names beside their line, names spaced out along it, and names over it. The owner leaned to the spaced one; on my advice rivers are spaced out (7.5 pt italic in the water's ink, 0.3 em apart) and roads compact beside theirs (6 pt in the marks' ink), so spacing tells water from all else. A river's name closes its spacing up to 0.1 em where its course has no room for it spaced, before it gives up. The water's ink is a role of its own in both styles and schemes, the blue the type sheets showed.
+- **The engine sets names along lines** after every name beside a mark. A line is walked in even steps and eased; its stretches that hold the name are scored by how far they stray from straight, how steep they run and how far they lie from where the name holds on (a river's seed, a road's middle); the name is laid along the first that keeps it clear of every mark, every name set before it and its own line, and that no road or other water crosses, else the first that keeps it clear. It reads left to right, never upside down, above its line and else below, follows no bend tighter than 3 mm across, and a long line has it again every 120 mm. A river's name runs only where its course is drawn over land.
+- **Kept between derives**: each river's line while its course, the coast and the tilt stand; each road's while its drawn line does; each line's stretches walked and scored while the line is the very same; and the names set along it while nothing near the line changed (a mark, a name beside one, a road or water, a name along another line set before it), as names beside marks are kept.
+- **Named roads.** A route may point at an entity of type `route` (DATA_MODEL §4.3, §4.4): `nameRoute` makes the name and the link as one undo step; a road's name is renamed as any, taken off by typing none (the road stays) and goes with its road. Reads are tolerant: a link that cannot be read, to a name that is not there or to one another road has is quarantined by itself, and a road's name no road holds is quarantined. In the editor a road is named from its row in the outline (a pencil, or F2) or by renaming it; its name heads its row, and a road that joins it is told by it ("Holt to The King's Road").
+- **In the editor** a river's and a named road's names have no tags: a name is pointed at by its glyphs, each turned the way it runs, so a click beside a slanting name meets nothing; a click selects its river or road, a double click renames it, and its label is left out while its name is typed over it.
+- **Found on the way**: a river's name was set out at sea, where its course runs on unseen past its mouth: names keep to the land now. Spaced names let a road run between their letters, each letter clear of it: a name now keeps the whole strip it runs along clear. A line drawn right to left set its name elsewhere than one drawn left to right: lines are walked from their left ends. A name with nowhere it holds on went to the first stretch from its line's start: it goes to the middle. Dragging a line's name is logged in DEFERRED: it could mean sliding it along its line, an override, or pointing a river's name at another river.
+
+**What it costs** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, which now names every seeded name, rivers among them, and one road in four; medians of five):
+
+| World              | Along lines | Of a first open | Renamed      | Settlement put | Road drawn   | Land stroke |
+| ------------------ | ----------- | --------------- | ------------ | -------------- | ------------ | ----------- |
+| Archipelago        | 3           | 17 ms of 1.5 s  | under 1 ms   | under 1 ms     | under 1 ms   | 4 ms        |
+| Heavy with terrain | 52          | 73 ms of 6.4 s  | 7 ms (13 ms) | 8 ms (14 ms)   | 7 ms (14 ms) | 16 ms       |
+
+(Labels in all, and in brackets the whole derive.) As first built, setting names along lines afresh on every derive put the heavy world's one-feature edits at 20 to 24 ms, over the 16 ms they have (PLAN §2); keeping each line's stretches scored brought them to 16 to 18, and keeping the names set along a line while nothing near it changed, to 13 to 14. The frame is as measured for settlements' names: the frame test's world names no rivers or roads.
+
+**Tests:** 1,345 unit, property and component tests (31 new: names along a straight line, either way it was drawn, up a slanting line, closing their spacing up and giving up, none too steep, round a corner and on one leg of it, repeated on a long line, off a mark on the other side, clear of names before them, off a road across them, alike in any order, over random lines and marks never over a mark, a name or their own line, and kept and fresh over random changes of lines, names, marks, roads, names beside marks, spacing and rank; a river's course on land; rivers' and a road's names through the derive, kept and fresh; road names named, renamed, unnamed, removed with their road, refused, read tolerantly and over random runs; the styles' line names and the water's ink against its halo and every ground; a glyph turned in export; titles by a road's own name; a road named from the outline; a river's name pointed at and renamed), 69 GPU tests (1 new: a glyph turned up the page), the scene golden extended to the fixture's two named rivers and named road and identical in Chromium, Firefox and WebKit, 23 end-to-end tests (the roads test names its road from the outline).
+
+**Next in M4:** the typefaces (the owner's ask: the serif, the sans and the hand-lettered, chosen per world as color is), then the names of areas, curved along each, then overrides, peak patches and the exit check.
 
 ## Next up
 
-1. **M4:** labels and overrides (PLAN §8): rivers' names with named roads next, then the names of areas, overrides, peak patches and the exit check.
+1. **M4:** labels and overrides (PLAN §8): the typefaces next, then the names of areas, overrides, peak patches and the exit check.
 2. **The usability checkpoint** for M0 and M2, with M3's tools, whenever testers are at hand.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 

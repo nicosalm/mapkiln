@@ -40,7 +40,8 @@ export type ColorRole =
 	| 'realm-8'
 	| 'border'
 	| 'symbol'
-	| 'symbol-halo';
+	| 'symbol-halo'
+	| 'water-ink';
 
 export type ColorScheme = 'light' | 'dark';
 

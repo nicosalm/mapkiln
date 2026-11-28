@@ -45,6 +45,7 @@ import {
 	ROOT,
 	ROUTE,
 	readMeta,
+	routeFeatures,
 	settingsMap,
 	ZONE,
 	zoneFeatures,
@@ -276,7 +277,8 @@ export function moveSeed(session: Session, { id, seed }: { id: string; seed: See
  * its name and the ground painted for it, so a zone's ground goes with its name; so does a
  * settlement or a site, which is nothing but its name and the point it was put at. A polity
  * is its name and the land painted for it: with its name gone, that land is held by no one,
- * and the strokes painted for it stay where they are, so an undo brings back all of it.
+ * and the strokes painted for it stay where they are, so an undo brings back all of it. A
+ * road stays as it was drawn, with no name.
  */
 export function removeEntity(session: Session, id: string): void {
 	const { doc } = session;
@@ -284,9 +286,14 @@ export function removeEntity(session: Session, id: string): void {
 	const type = entity.get(ENTITY_KEYS.type);
 	const made = type === ZONE ? zoneFeatures(doc) : pointKind(type) ? pointFeatures(doc) : [];
 	const own = made.filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id);
+	const roads =
+		type === ROUTE
+			? routeFeatures(doc).filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id)
+			: [];
 	doc.transact(() => {
 		entitiesMap(doc).delete(id);
 		for (const [featureId] of own) featuresMap(doc).delete(featureId);
+		for (const [, road] of roads) road.delete(FEATURE_KEYS.entityId);
 	}, session.origin);
 }
 
@@ -701,12 +708,63 @@ export function drawRoute(session: Session, route: NewRoute): void {
 	}, session.origin);
 }
 
-/** Takes a route off the map: one undo step. Its bridges go with it, being nothing kept. */
+/**
+ * Takes a route off the map: one undo step. Its bridges go with it, being nothing kept, and
+ * its name, which names nothing else.
+ */
 export function removeRoute(session: Session, featureId: string): void {
 	const { doc } = session;
 	const feature = featuresMap(doc).get(featureId);
 	if (!(feature instanceof Y.Map) || feature.get(FEATURE_KEYS.kind) !== ROUTE) {
 		throw new InvalidCommandError('There is no such route to remove');
 	}
-	doc.transact(() => featuresMap(doc).delete(featureId), session.origin);
+	const entityId = feature.get(FEATURE_KEYS.entityId);
+	const named = typeof entityId === 'string' && namesRoute(doc, entityId) ? entityId : undefined;
+	doc.transact(() => {
+		featuresMap(doc).delete(featureId);
+		if (named !== undefined) entitiesMap(doc).delete(named);
+	}, session.origin);
+}
+
+/** Whether an entity of the document is a road's name. */
+function namesRoute(doc: Y.Doc, entityId: string): boolean {
+	const entity = entitiesMap(doc).get(entityId);
+	return entity instanceof Y.Map && entity.get(ENTITY_KEYS.type) === ROUTE;
+}
+
+export interface RouteName {
+	/** The route named, by its feature's id. */
+	featureId: string;
+	/** The entity made to name it. */
+	entityId: string;
+	name: string;
+}
+
+/**
+ * Names a road by pointing at it (DATA_MODEL §4.3): an entity of its own that the route's
+ * record points at, made with the link in one undo step. A road that has a name is renamed
+ * by its entity, not named again.
+ */
+export function nameRoute(session: Session, { featureId, entityId, name }: RouteName): void {
+	const { doc } = session;
+	if (!validId(entityId)) throw new InvalidCommandError('Unknown id');
+	if (entitiesMap(doc).has(entityId)) throw new InvalidCommandError('That name exists already');
+	const feature = featuresMap(doc).get(featureId);
+	if (!(feature instanceof Y.Map) || feature.get(FEATURE_KEYS.kind) !== ROUTE) {
+		throw new InvalidCommandError('There is no such route to name');
+	}
+	const own = feature.get(FEATURE_KEYS.entityId);
+	if (typeof own === 'string' && namesRoute(doc, own)) {
+		throw new InvalidCommandError('That road has a name: rename it');
+	}
+	const named = validName(name);
+	const locator: LocatorRecord = { kind: 'features' };
+	doc.transact(() => {
+		const entity = new Y.Map<unknown>();
+		entity.set(ENTITY_KEYS.type, ROUTE);
+		entity.set(ENTITY_KEYS.name, named);
+		entity.set(ENTITY_KEYS.locator, locator);
+		entitiesMap(doc).set(entityId, entity);
+		feature.set(FEATURE_KEYS.entityId, entityId);
+	}, session.origin);
 }

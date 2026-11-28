@@ -167,6 +167,9 @@ export const RouteFeatureSchema = z.looseObject({
 	end: z.unknown().optional(),
 });
 
+/** The entity a route is named by (DATA_MODEL §4.3): read on its own, so a link gone wrong costs the route nothing but its name. */
+export const RouteNameSchema = z.string().min(1).max(MAX_ID_LENGTH);
+
 /** An anchor to another feature (DATA_MODEL §4.5): the end of a route at a settlement. */
 export const FeatureAnchorSchema = z.looseObject({
 	to: z.literal('feature'),

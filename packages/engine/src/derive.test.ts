@@ -1,12 +1,17 @@
 import { atlasStyle, fantasyPack, inkStyle, pointGenerator, terrainGenerator } from '@map/packs';
+import { type Bounds, GLYPH_STRIDE, type LabelItem } from '@map/scene';
+import type { FaceId, FaceSet } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
 import { wetOf } from './course-water';
 import { createCaches, type DeriveInput, deriveMap, polityStanding } from './derive';
 import {
+	archipelagoLineNames,
+	archipelagoNamedRoad,
 	archipelagoNames,
 	archipelagoRealms,
+	archipelagoRivers,
 	archipelagoRoutes,
 	archipelagoSettlements,
 	archipelagoWorld,
@@ -28,6 +33,39 @@ const CANDIDATE_CORRIDOR_M = 60_000;
 
 function input(layers: Partial<DeriveInput['layers']>): DeriveInput {
 	return { ...base, layers: { surface: [], relief: [], cover: [], political: [], ...layers } };
+}
+
+/** The page's box round each inked glyph of a label, its halo included, turned the way it runs. */
+function inkBoxes(label: LabelItem, faces: FaceSet, liftPerM: number): Bounds[] {
+	const face = faces.get(label.face as FaceId);
+	if (!face) return [];
+	const scale = label.emM / face.unitsPerEm;
+	const halo = label.halo?.widthM ?? 0;
+	const anchorY = label.y - label.heightM * liftPerM;
+	const boxes: Bounds[] = [];
+	for (let at = 0; at < label.glyphs.length; at += GLYPH_STRIDE) {
+		const ink = face.box(label.glyphs[at] ?? 0);
+		if (ink.maxX <= ink.minX) continue;
+		const ox = label.x + (label.glyphs[at + 1] ?? 0);
+		const oy = anchorY + (label.glyphs[at + 2] ?? 0);
+		const ux = label.glyphs[at + 3] ?? 1;
+		const uy = label.glyphs[at + 4] ?? 0;
+		const corners = [
+			[ink.minX * scale - halo, -ink.maxY * scale - halo],
+			[ink.maxX * scale + halo, -ink.maxY * scale - halo],
+			[ink.maxX * scale + halo, -ink.minY * scale + halo],
+			[ink.minX * scale - halo, -ink.minY * scale + halo],
+		].map(([along = 0, down = 0]) => [ox + along * ux - down * uy, oy + along * uy + down * ux]);
+		const xs = corners.map(([x = 0]) => x);
+		const ys = corners.map(([, y = 0]) => y);
+		boxes.push({
+			minX: Math.min(...xs),
+			minY: Math.min(...ys),
+			maxX: Math.max(...xs),
+			maxY: Math.max(...ys),
+		});
+	}
+	return boxes;
 }
 
 function areaOp(cx: number, cy: number, radius: number, value: string | null): AreaOp {
@@ -931,6 +969,100 @@ describe('deriveMap with names set on the map', () => {
 						from: { point: capital.id },
 					},
 				],
+			},
+		];
+		for (const step of steps) {
+			const kept = deriveMap(step, caches);
+			const fresh = deriveMap(step);
+			expect(kept.scene.labels).toEqual(fresh.scene.labels);
+		}
+	});
+
+	const RIVERS = archipelagoRivers();
+	const lineNames = archipelagoLineNames();
+	const namedRoutes = () => [...archipelagoRoutes(), archipelagoNamedRoad()];
+
+	it('sets each river’s name along its course and a named road’s along its way, clear of the names beside marks', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const { scene } = deriveMap({
+			...input(world),
+			points: settled,
+			routes: namedRoutes(),
+			entities: RIVERS,
+			names: { ...names, ...lineNames },
+			faces,
+		});
+		const labels = scene.labels ?? [];
+		const byId = (id: string) => labels.find(({ provenance }) => provenance[0] === id);
+		const rivers = inkStyle.labels.lines.watercourse;
+		const roads = inkStyle.labels.lines.road;
+		for (const id of ['n_esk', 'n_tarrow']) {
+			expect(byId(id)).toMatchObject({
+				face: rivers?.face,
+				color: rivers?.color,
+				text: lineNames[id],
+			});
+		}
+		expect(byId('e_long')).toMatchObject({
+			face: roads?.face,
+			color: roads?.color,
+			text: 'The Long Road',
+		});
+		// Names beside marks come first, and no name along a line stands within their spacing.
+		const spacing = inkStyle.labels.spacingMm * view.metersPerMm;
+		const onPage = ({ x, y, heightM, bounds }: (typeof labels)[number]) => {
+			const drawnY = y - heightM * scene.terrain.liftPerM;
+			return {
+				minX: x + bounds.minX,
+				minY: drawnY + bounds.minY,
+				maxX: x + bounds.maxX,
+				maxY: drawnY + bounds.maxY,
+			};
+		};
+		const beside = labels.filter(({ provenance }) => names[provenance[0] ?? ''] !== undefined);
+		const along = labels.filter(({ provenance }) => names[provenance[0] ?? ''] === undefined);
+		expect(along.length).toBeGreaterThanOrEqual(3);
+		const apart = (a: Bounds, b: Bounds) =>
+			a.maxX + spacing <= b.minX ||
+			b.maxX + spacing <= a.minX ||
+			a.maxY + spacing <= b.minY ||
+			b.maxY + spacing <= a.minY;
+		for (const line of along) {
+			// A name along a line keeps each of its glyphs clear, its box round them all may not be.
+			for (const glyph of inkBoxes(line, faces, scene.terrain.liftPerM)) {
+				for (const point of beside) expect(apart(glyph, onPage(point))).toBe(true);
+			}
+		}
+	});
+
+	it('sets the same names along lines from what it kept as from nothing, as the land moves a river and names change', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const caches = createCaches();
+		const named = {
+			...input(world),
+			points: settled,
+			routes: namedRoutes(),
+			entities: RIVERS,
+			faces,
+		};
+		deriveMap({ ...named, names: { ...names, ...lineNames } }, caches);
+		const steps: DeriveInput[] = [
+			{ ...named, names: { ...names, ...lineNames, n_esk: 'Eskwater' } },
+			{ ...named, names: { ...names, ...lineNames, e_long: 'Old Road' } },
+			{
+				...input({
+					...world,
+					relief: [...world.relief, areaOp(-1_050_000, -140_000, 80_000, 'mountains')],
+				}),
+				points: settled,
+				routes: namedRoutes(),
+				entities: RIVERS,
+				faces,
+				names: { ...names, ...lineNames },
 			},
 		];
 		for (const step of steps) {

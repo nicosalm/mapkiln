@@ -926,7 +926,7 @@ describe('roads in the editor’s parts', () => {
 		await row.click();
 		expect(editor.selectedRouteId).toBe(road);
 		await expect.element(row).toHaveAttribute('aria-current', 'true');
-		await expect.element(row).toHaveAttribute('aria-keyshortcuts', 'Delete');
+		await expect.element(row).toHaveAttribute('aria-keyshortcuts', 'F2 Delete');
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		// Delete on its row removes it; the other is removed by its button.
 		await userEvent.keyboard('{Delete}');
@@ -934,6 +934,48 @@ describe('roads in the editor’s parts', () => {
 		await button(`Remove the trail: ${length(trail)}`).click();
 		await expect.poll(() => editor.routes).toEqual([]);
 		await expect.element(roads).not.toBeInTheDocument();
+	});
+
+	it('names a road from its row in the outline, renames it, and takes its name off by typing none', async () => {
+		const editor = await world();
+		await settle(editor, 'Holt', WEST);
+		await settle(editor, 'Wick', EAST, 'town');
+		const road = await drawn(editor, [WEST, EAST]);
+		render(EditorPart, { component: OutlinePanel, editor });
+		const roads = region('Roads');
+		await button('Name the road: Holt to Wick').click();
+		expect(editor.selectedRouteId).toBe(road);
+		expect(editor.naming).toEqual({ route: road });
+		const steps = editor.world.session.undo.undoStack.length;
+		editor.commitName("  The King's Road ");
+		await derived(editor);
+		expect(editor.world.session.undo.undoStack.length).toBe(steps + 1);
+		const named = editor.routes.find(({ id }) => id === road)?.entityId;
+		expect(named).toBeDefined();
+		expect(editor.routeListing(road)).toMatchObject({ title: "The King's Road", named: true });
+		expect(editor.nounOfEntity(editor.entity(named) ?? ({} as never))).toBe('road');
+		await expect.element(roads.getByRole('button', { name: /^The King's Road/ })).toBeVisible();
+		// A road's name is not listed again with the names: it heads its road's row.
+		expect(
+			page
+				.getByRole('heading', { level: 3 })
+				.elements()
+				.map((h) => h.textContent?.trim()),
+		).toEqual(['Settlements', 'Roads']);
+		await button("Rename The King's Road").click();
+		expect(editor.naming).toEqual({ entityId: named });
+		editor.commitName('Old Road');
+		await derived(editor);
+		expect(editor.routeListing(road)?.title).toBe('Old Road');
+		// Typing none takes the name off: the road stays, told by where it leads again.
+		editor.rename(named);
+		editor.commitName('   ');
+		await derived(editor);
+		expect(editor.routes.map(({ id }) => id)).toEqual([road]);
+		expect(editor.routes[0]).not.toHaveProperty('entityId');
+		expect(editor.entity(named)).toBeUndefined();
+		expect(editor.routeListing(road)).toMatchObject({ title: 'Holt to Wick', named: false });
+		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
 	it('lists roads where the world is only viewed, to select, with nothing to remove them by', async () => {

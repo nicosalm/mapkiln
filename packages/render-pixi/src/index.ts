@@ -643,4 +643,4 @@ export class MapRenderer {
 		graphics.scale.set(item.cellM / LOCAL_UNIT_M);
 	}
 }
-export { LABEL_LEGIBILITY, labelAnchor, labelShown } from './labels';
+export { LABEL_LEGIBILITY, labelAnchor, labelCovers, labelShown } from './labels';

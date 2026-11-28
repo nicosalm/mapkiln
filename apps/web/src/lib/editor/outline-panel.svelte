@@ -16,7 +16,7 @@
 	import { NAMED_TYPES } from '@map/engine';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { Editor, RouteListing } from './editor.svelte';
-	import { capitalized, groupLabel, isPainted } from './names';
+	import { capitalized, groupLabel, isLine, isPainted } from './names';
 	import { formatDistance } from './scale';
 	import { toolLabel, toolPainting, toolsOf } from './tools';
 
@@ -28,8 +28,9 @@
 	const byName = (a: NamedEntity, b: NamedEntity) =>
 		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1);
 	const unplaced = $derived(editor.unplaced.toSorted(byName));
+	// Roads are listed with the routes, by their names where they have them.
 	const groups = $derived(
-		NAMED_TYPES.map((type) => ({
+		NAMED_TYPES.filter((type) => !isLine(type)).map((type) => ({
 			type,
 			label: groupLabel(type, editor.content),
 			entities: editor.entities
@@ -62,10 +63,18 @@
 	/** What the keyboard does to the route whose row it is on, beyond pressing its buttons. */
 	function onRouteKeyDown(event: KeyboardEvent, id: string): void {
 		if (event.target !== event.currentTarget || !editor.canEdit) return;
-		if (event.key === 'Delete' || event.key === 'Backspace') {
+		if (event.key === 'F2') {
+			event.preventDefault();
+			editor.renameRoute(id);
+		} else if (event.key === 'Delete' || event.key === 'Backspace') {
 			event.preventDefault();
 			editor.removeRoute(id);
 		}
+	}
+
+	/** What the button that names a road says: it renames one that has a name. */
+	function namingLabel(route: RouteListing): string {
+		return route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`;
 	}
 
 	/**
@@ -250,7 +259,7 @@
 									type="button"
 									class="hover:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3"
 									aria-current={route.id === editor.selectedRouteId ? 'true' : undefined}
-									aria-keyshortcuts={editor.canEdit ? 'Delete' : undefined}
+									aria-keyshortcuts={editor.canEdit ? 'F2 Delete' : undefined}
 									onclick={() => editor.revealRoute(route.id)}
 									onkeydown={(event) => onRouteKeyDown(event, route.id)}
 								>
@@ -261,6 +270,17 @@
 								</button>
 								{#if editor.canEdit}
 									<div class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+										<Button
+											variant="ghost"
+											size="icon-sm"
+											aria-label={namingLabel(route)}
+											onclick={() => {
+												editor.revealRoute(route.id);
+												editor.renameRoute(route.id);
+											}}
+										>
+											<PencilIcon />
+										</Button>
 										<Button
 											variant="ghost"
 											size="icon-sm"

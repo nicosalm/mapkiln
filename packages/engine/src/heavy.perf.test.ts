@@ -28,6 +28,7 @@ import {
 	scatteredZones,
 } from './fixtures';
 import { restoreFold, snapshotFold } from './fold-snapshot';
+import type { RouteFeature } from './route-items';
 import { strokeShape } from './stroke';
 import { FoldCache, WHOLE_CLIPPING } from './surface';
 import { unsigned } from './test-fixtures';
@@ -190,12 +191,30 @@ const PERF_NAMES = [
 /** The settlements a row puts on a world already open, named alongside the rest. */
 const PUT_IDS = ['perf_point_0', 'perf_point_1'];
 
-function pointNames(points: readonly { id: string }[]): Record<string, string> {
+/**
+ * Every name on a timed world: its settlements', those a seed holds (rivers' among them) and
+ * its named roads', each one of names of the lengths real ones have.
+ */
+function worldNames(
+	points: readonly { id: string }[],
+	entities: readonly { id: string }[],
+	routes: readonly RouteFeature[],
+): Record<string, string> {
+	const roads = routes.flatMap(({ entityId }) => (entityId ? [entityId] : []));
 	return Object.fromEntries(
-		[...points.map(({ id }) => id), ...PUT_IDS].map((id, k) => [
-			id,
-			PERF_NAMES[k % PERF_NAMES.length] ?? id,
-		]),
+		[...points.map(({ id }) => id), ...PUT_IDS, ...entities.map(({ id }) => id), ...roads].map(
+			(id, k) => [id, PERF_NAMES[k % PERF_NAMES.length] ?? id],
+		),
+	);
+}
+
+/** Of the timed worlds' routes, one in this many is named by an entity of its own. */
+const NAMED_ROAD_EVERY = 4;
+
+/** A world's routes, one in every `NAMED_ROAD_EVERY` named. */
+function namedRoads(routes: readonly RouteFeature[]): RouteFeature[] {
+	return routes.map((route, k) =>
+		k % NAMED_ROAD_EVERY === 0 ? { ...route, entityId: `road_${route.id}` } : route,
 	);
 }
 
@@ -502,13 +521,15 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 			const caches = createCaches();
 			const layers = { ...terrain, political: realms.political };
 			const points = scatteredPoints(settled);
+			const seeds = scatteredNames(names);
+			const roads = namedRoads(scatteredRoutes(routed));
 			const named = {
-				entities: scatteredNames(names),
+				entities: seeds,
 				zones: scatteredZones(zoned),
 				polities: realms.polities,
 				points,
-				routes: scatteredRoutes(routed),
-				names: pointNames(points),
+				routes: roads,
+				names: worldNames(points, seeds, roads),
 				faces,
 			};
 			let derived = deriveMap({
@@ -538,6 +559,12 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				realms: realms.polities.length,
 				settlements: settled,
 				labels: derived.scene.labels?.length ?? 0,
+				labelsAlong: (derived.scene.labels ?? []).filter(({ provenance }) =>
+					[...seeds, ...roads].some(
+						({ id, entityId }: { id: string; entityId?: string }) =>
+							(entityId ?? id) === provenance[0],
+					),
+				).length,
 				routes: routed,
 				bridges: marks.filter(({ id }) => id.startsWith('bridge/')).length,
 				overMs,

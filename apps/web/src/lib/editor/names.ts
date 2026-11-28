@@ -1,6 +1,8 @@
 // What named things are called in the editor: a thing by its class in the world's content
 // pack, a type of thing by the group the outline lists it under.
 import {
+	LINE_KINDS,
+	type LineKind,
 	type NamedType,
 	PAINTED_TYPES,
 	type PaintedType,
@@ -28,8 +30,21 @@ export function isPoint(type: NamedType): type is PointKind {
 }
 
 /**
- * A route as something a pointer finds. It has no name of its own, so the engine, which finds
- * what names hold on to, says nothing of it: the editor finds it where its line is drawn.
+ * Whether a type of thing has its name set on the map as a label, which is pointed at, not a
+ * tag: a settlement's and a site's beside their marks, a river's and a road's along their lines.
+ */
+export function isLabeled(type: NamedType): boolean {
+	return isPoint(type) || isLine(type) || type === 'watercourse';
+}
+
+/** Whether a type of thing is a line drawn on the map, named by an entity of its own: a road. */
+export function isLine(type: NamedType): type is LineKind {
+	return LINE_KINDS.some((kind) => kind === type);
+}
+
+/**
+ * A route as something a pointer finds. The engine, which finds what names hold on to, says
+ * nothing of it, named or not: the editor finds it where its line is drawn.
  */
 export interface RouteThing {
 	type: 'route';
@@ -94,6 +109,7 @@ export const NAME_GROUPS: Record<NamedType, NameGroup> = {
 	polity: { label: 'Realms', noun: 'realm' },
 	settlement: { label: 'Settlements', noun: 'settlement' },
 	site: { label: 'Sites', noun: 'site' },
+	route: { label: 'Roads', noun: 'road' },
 };
 
 /**

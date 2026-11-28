@@ -49,6 +49,13 @@ export interface RouteFeature {
 	 */
 	from?: RouteEnd;
 	to?: RouteEnd;
+	/** The entity it is named by, where it has a name of its own. */
+	entityId?: string;
+}
+
+/** The id of the line a route is drawn with over land. */
+export function routeLineId(id: string): string {
+	return `route/${id}`;
 }
 
 /** What a derive says of a route, beside what the scene draws of it. */
@@ -532,9 +539,9 @@ function itemsOf(
 	const sight = sighted(way, ground, view, cellM);
 	const lines: LineItem[] = [];
 	const looks = [
-		{ id: `route/${id}`, afloat: false, look: lookOf(style, style.dashMm, view.metersPerMm) },
+		{ id: routeLineId(id), afloat: false, look: lookOf(style, style.dashMm, view.metersPerMm) },
 		{
-			id: `route/${id}/afloat`,
+			id: `${routeLineId(id)}/afloat`,
 			afloat: true,
 			look: lookOf(style, style.afloatDashMm, view.metersPerMm),
 		},

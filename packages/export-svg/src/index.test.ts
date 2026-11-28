@@ -1,6 +1,6 @@
 import { deriveMap, type PointFeature, type RouteFeature, type SurfaceOp } from '@map/engine';
 import { fantasyPack, inkStyle } from '@map/packs';
-import { GLYPH_STRIDE } from '@map/scene';
+import { GLYPH_STRIDE, type LabelItem } from '@map/scene';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import { pixelsForMm, sceneToSvg } from './index';
@@ -353,6 +353,45 @@ describe('sceneToSvg labels', () => {
 		}
 		// One outline begins for every glyph with ink: H, o and l have one each, t one.
 		expect(group.match(/M/g)?.length).toBeGreaterThanOrEqual(label.glyphs.length / GLYPH_STRIDE);
+	});
+
+	it('turns each glyph the way its baseline runs: a capital laid up the page lies across it', async () => {
+		const { scene, faces } = await named({ e_holt: 'Holt' });
+		const face = faces.get('kiln-sans-regular');
+		if (!face) throw new Error('the faces hold a regular');
+		const glyph = face.glyphOf('I'.codePointAt(0) ?? 0);
+		const emM = 30_000;
+		const upright: LabelItem = {
+			id: 'label/i',
+			provenance: ['i'],
+			key: 'i',
+			text: 'I',
+			x: 0,
+			y: 0,
+			heightM: 0,
+			face: 'kiln-sans-regular',
+			emM,
+			color: 'symbol',
+			glyphs: Float64Array.from([glyph, 0, 0, 1, 0]),
+			bounds: { minX: -emM, minY: -emM, maxX: emM, maxY: emM },
+		};
+		/** How wide and how tall the outlines a label is written with spread. */
+		const spread = (label: LabelItem): [number, number] => {
+			const svg = sceneToSvg({ ...scene, labels: [label] }, light, { ...OPTIONS, faces });
+			const group = svg.slice(svg.indexOf('<g data-id="label/i"')).split('</g>')[0] ?? '';
+			const values =
+				(group.match(/<path d="([^"]*)"/)?.[1] ?? '').match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+			const xs = values.filter((_, k) => k % 2 === 0);
+			const ys = values.filter((_, k) => k % 2 === 1);
+			return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+		};
+		const [stem, tall] = spread(upright);
+		expect(tall).toBeGreaterThan(stem * 2);
+		// Read upward: along its baseline is up the page, and down from it is to the right.
+		const [across, high] = spread({ ...upright, glyphs: Float64Array.from([glyph, 0, 0, 0, -1]) });
+		const ROUNDING_M = 0.2;
+		expect(Math.abs(across - tall)).toBeLessThanOrEqual(ROUNDING_M);
+		expect(Math.abs(high - stem)).toBeLessThanOrEqual(ROUNDING_M);
 	});
 
 	it('writes a name as text and nothing else, whatever is in it', async () => {

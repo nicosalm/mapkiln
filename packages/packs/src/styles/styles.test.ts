@@ -126,6 +126,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			style.bridge.color,
 			style.bridge.rim,
 			...Object.values(style.labels.points).flatMap(({ color, halo }) => [color, halo.color]),
+			...Object.values(style.labels.lines).flatMap(({ color, halo }) => [color, halo.color]),
 		];
 		/** Every ground a realm's band may lie on: a mild climate's, a cold one's and a hot one's, dry and soaked, and snow. */
 		const groundsOf = (scheme: ColorScheme): Rgb[] => {
@@ -532,6 +533,31 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			expect(gapMm).toBeGreaterThan(0);
 		});
 
+		it('sets the name of rivers and of every class of route along them, in a face there is, a river’s first', () => {
+			const { lines, spacingMm } = style.labels;
+			const classes = ['watercourse', ...fantasyPack.routes.classes.map(({ id }) => id)];
+			for (const id of classes) {
+				const rule = lines[id];
+				if (!rule) throw new Error(`no label for ${id}`);
+				expect(FACE_IDS).toContain(rule.face);
+				expect(rule.sizePt).toBeGreaterThan(0);
+				expect(rule.trackingEm).toBeGreaterThanOrEqual(rule.leastTrackingEm ?? rule.trackingEm);
+				expect(rule.leastTrackingEm ?? 0).toBeGreaterThanOrEqual(0);
+				expect(rule.sides.length).toBeGreaterThan(0);
+				expect(new Set(rule.sides).size).toBe(rule.sides.length);
+				expect(rule.gapMm).toBeGreaterThanOrEqual(0);
+				expect(rule.repeatMm).toBeGreaterThan(0);
+				expect(rule.steepest).toBeGreaterThan(0);
+				expect(rule.halo.opacity).toBeGreaterThan(0);
+				expect(rule.halo.opacity).toBeLessThanOrEqual(1);
+				expect(spacingMm).toBeGreaterThanOrEqual(2 * rule.halo.widthMm);
+			}
+			const river = lines.watercourse;
+			for (const { id } of fantasyPack.routes.classes) {
+				expect(river?.rank).toBeLessThan(lines[id]?.rank ?? 0);
+			}
+		});
+
 		it.each(SCHEMES)(
 			'tells a mark’s ink from the paper round it, and that paper or the ink from every ground, in the %s scheme',
 			(scheme) => {
@@ -543,6 +569,20 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				);
 				// On ground the ink is as dark or light as, the rim still sets the mark off.
 				for (const land of [...groundsOf(scheme), ...water]) {
+					expect(Math.max(apart(ink, land), apart(rim, land))).toBeGreaterThanOrEqual(
+						TELLS_MARKS_APART,
+					);
+				}
+			},
+		);
+
+		it.each(SCHEMES)(
+			'tells a river’s name from the paper round it, as a mark’s ink is told, in the %s scheme',
+			(scheme) => {
+				const ink = rgb(palette[scheme]['water-ink']);
+				const rim = rgb(palette[scheme]['symbol-halo']);
+				expect(apart(ink, rim)).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
+				for (const land of groundsOf(scheme)) {
 					expect(Math.max(apart(ink, land), apart(rim, land))).toBeGreaterThanOrEqual(
 						TELLS_MARKS_APART,
 					);

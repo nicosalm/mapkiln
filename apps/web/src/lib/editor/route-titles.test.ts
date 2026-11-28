@@ -9,6 +9,7 @@ const TOWNS: Record<string, string> = {
 	p_wick: 'Wick',
 	p_ash: 'Ash',
 	p_fen: 'Fen',
+	e_kings: "The King's Road",
 };
 const titling = {
 	nameOf: (id: string) => TOWNS[id],
@@ -35,6 +36,17 @@ describe('a road’s title', () => {
 		expect(titleOf('r', [road('r', at('p_holt'))])).toBe('From Holt');
 		expect(titleOf('r', [road('r', undefined, at('p_wick'))])).toBe('To Wick');
 		expect(titleOf('r', [road('r')])).toBeUndefined();
+	});
+
+	it('is the road’s own name where it has one, and a road that joins it is told by that name', () => {
+		const kings = { ...road('k', at('p_ash'), at('p_wick')), entityId: 'e_kings' };
+		const trail = road('t', at('p_holt'), on('k'), 'trail');
+		expect(titleOf('k', [kings, trail])).toBe("The King's Road");
+		expect(titleOf('t', [kings, trail])).toBe("Holt to The King's Road");
+		// A name that is gone leaves the road told by where it leads.
+		const unnamed = { ...kings, entityId: 'e_gone' };
+		expect(titleOf('k', [unnamed, trail])).toBe('Ash to Wick');
+		expect(titleOf('t', [unnamed, trail])).toBe('Holt to the Ash–Wick road');
 	});
 
 	it('names a road it joins by the towns at that road’s ends', () => {

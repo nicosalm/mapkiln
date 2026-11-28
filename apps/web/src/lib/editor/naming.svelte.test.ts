@@ -1,7 +1,10 @@
 import type { Found } from '@map/engine';
+import { GLYPH_STRIDE, type LabelItem } from '@map/scene';
+import type { FaceId } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
+import { faces } from './faces';
 import type { Point } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -59,6 +62,23 @@ async function name(editor: Editor, ground: Point, text: string): Promise<string
 	const id = editor.selectedId;
 	if (!id) throw new Error(`Nothing was named ${text}`);
 	return id;
+}
+
+/** The middle of a label's middle glyph on the page: halfway along its advance, half its capitals up. */
+function glyphMiddle(label: LabelItem, editor: Editor): Point {
+	const face = editor.faces?.get(label.face as FaceId);
+	const scale = label.emM / (face?.unitsPerEm ?? 1);
+	const at = Math.floor(label.glyphs.length / GLYPH_STRIDE / 2) * GLYPH_STRIDE;
+	const glyph = label.glyphs[at] ?? 0;
+	const along = ((face?.advance(glyph) ?? 0) * scale) / 2;
+	const up = ((face?.capHeight ?? 0) * scale) / 2;
+	const ux = label.glyphs[at + 3] ?? 1;
+	const uy = label.glyphs[at + 4] ?? 0;
+	const drawnY = label.y - label.heightM * (editor.scene?.terrain.liftPerM ?? 0);
+	return {
+		x: label.x + (label.glyphs[at + 1] ?? 0) + along * ux + up * uy,
+		y: drawnY + (label.glyphs[at + 2] ?? 0) + along * uy - up * ux,
+	};
 }
 
 const nouns = (editor: Editor) =>
@@ -191,6 +211,38 @@ describe('naming by pointing', () => {
 		editor.setSetting('weather.rain', 0);
 		await derived(editor);
 		expect(editor.unplaced.map((entity) => entity.name)).toEqual(['Anduin']);
+	});
+
+	it('sets a river’s name along its course, which a click selects it by and renaming hides', async () => {
+		const editor = await world({ rain: true });
+		editor.faces = await faces();
+		const SPAN = 7;
+		const STEP_M = 50_000;
+		let river: Found | undefined;
+		for (let k = 0; k < SPAN * SPAN && !river; k++) {
+			const x = ((k % SPAN) - (SPAN - 1) / 2) * STEP_M;
+			const y = (Math.floor(k / SPAN) - (SPAN - 1) / 2) * STEP_M;
+			const pointing = { reachM: STEP_M / 2, stepM: STEP_M, only: 'watercourse' } as const;
+			[river] = await immediateEngine.pick(editor.world.summary.id, x, y, pointing);
+		}
+		if (!river) throw new Error('No river on the land');
+		await click(editor, { x: river.x, y: river.y });
+		editor.commitName('Ise');
+		await derived(editor);
+		const id = editor.selectedId ?? '';
+		const label = editor.scene?.labels?.find(({ provenance }) => provenance[0] === id);
+		expect(label).toMatchObject({ text: 'Ise', color: 'water-ink' });
+		// A point inside the ink of its middle glyph.
+		const on = label ? glyphMiddle(label, editor) : { x: 0, y: 0 };
+		expect(editor.labelAt(on)?.provenance).toEqual([id]);
+		editor.select(undefined);
+		await editor.clickAt(on);
+		expect(editor.selectedId).toBe(id);
+		editor.rename(id);
+		expect(editor.hiddenLabels.has(id)).toBe(true);
+		expect(editor.labelAt(on)).toBeUndefined();
+		editor.cancelNaming();
+		expect(editor.labelAt(on)?.provenance).toEqual([id]);
 	});
 
 	it('selects what has a name, and goes to what lies under it on the next click', async () => {

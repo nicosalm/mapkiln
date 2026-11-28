@@ -5,7 +5,7 @@
 	Ground painted for an area or for a new realm waits here for its name: it stays, with what
 	was painted and what was typed so far, through further strokes, until a name is given or
 	Escape gives it up. A settlement put on the map waits for its name likewise, beside its
-	mark.
+	mark. A road needs no name: typing none takes its name off, and the road stays.
 -->
 <script lang="ts">
 	import { MAX_NAME_LENGTH } from '@map/doc';
@@ -26,6 +26,7 @@
 	const renamed = $derived(naming && 'entityId' in naming ? editor.entity(naming.entityId) : undefined);
 	const ground = $derived(naming && 'ground' in naming ? naming.ground : undefined);
 	const point = $derived(naming && 'point' in naming ? naming.point : undefined);
+	const road = $derived(naming && 'route' in naming ? editor.routeListing(naming.route) : undefined);
 	const candidates = $derived(naming && 'candidates' in naming ? naming.candidates : []);
 	const chosen = $derived(naming && 'candidates' in naming ? naming.chosen : 0);
 	const nouns = $derived(candidates.map(({ thing }) => nounOf(editor.content, thing)));
@@ -40,7 +41,9 @@
 				? groundNoun
 				: point
 					? pointNoun
-					: (nouns[chosen] ?? ''),
+					: road
+						? road.noun
+						: (nouns[chosen] ?? ''),
 	);
 	const label = $derived(renamed ? `Name of this ${noun}` : `Name this ${noun}`);
 	const at = $derived(editor.namingAt && editor.screenOf(editor.namingAt));
@@ -60,6 +63,7 @@
 		if ('entityId' in naming) return naming.entityId;
 		// A settlement that waits for its name is one thing to name, wherever it is put meanwhile.
 		if ('point' in naming) return naming.point.entityId;
+		if ('route' in naming) return naming.route;
 		return 'ground' in naming ? (naming.ground.strokes[0]?.id ?? '') : naming.candidates;
 	});
 

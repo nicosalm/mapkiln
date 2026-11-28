@@ -37,10 +37,45 @@ export interface LabelStyle {
 	 * its mark. A class the style doesn't list has no label.
 	 */
 	points: Record<string, PointLabelStyle>;
+	/**
+	 * The name of each kind of line, by its class (`watercourse` for a river, a route's class
+	 * for a road), set along it. A class the style doesn't list has no label.
+	 */
+	lines: Record<string, LineLabelStyle>;
 	/** A name beside a mark stands this far from the mark's edge. */
 	gapMm: number;
 	/** No two names come nearer each other than this. */
 	spacingMm: number;
+}
+
+/** Where along a line its name runs: beside it, above or below, or over it. */
+export type LineSide = 'above' | 'below' | 'on';
+
+/** How the name of a kind of line is set along it. */
+export interface LineLabelStyle {
+	face: FaceId;
+	/** The size of the face's em, in points on paper. */
+	sizePt: number;
+	/** How far apart its characters are spaced beyond the face's own spacing, in ems. */
+	trackingEm: number;
+	/**
+	 * Where its line has no room for it, its name closes that spacing up as far as this before
+	 * it gives up. Absent, the spacing stays as it is.
+	 */
+	leastTrackingEm?: number;
+	color: ColorRole;
+	/** A halo round the glyphs: its color, how far out from their outline it reaches, how strong it is. */
+	halo: { color: ColorRole; widthMm: number; opacity: number };
+	/** The sides of its line a name may run on, the most wanted first. */
+	sides: readonly LineSide[];
+	/** A name beside its line runs this far from the line's edge. */
+	gapMm: number;
+	/** A long line has its name once more for every so much of its length. */
+	repeatMm: number;
+	/** A name never runs steeper than this, as how far it climbs on the page for each step across. */
+	steepest: number;
+	/** Names are set by rank, the lowest first, after every name beside a mark. */
+	rank: number;
 }
 
 /** How the name of a class of point feature is set. */

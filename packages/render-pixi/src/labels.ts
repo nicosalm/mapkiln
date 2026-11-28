@@ -214,6 +214,50 @@ export function labelAnchor(
 }
 
 /**
+ * Whether a point of the page lies on a label: inside the ink of one of its glyphs, or the
+ * halo round it, each glyph read in its own frame, turned the way it runs.
+ */
+export function labelCovers(
+	label: LabelItem,
+	face: Face | undefined,
+	liftPerM: number,
+	page: { x: number; y: number },
+): boolean {
+	if (!face) return false;
+	const anchor = labelAnchor(label, liftPerM);
+	const { bounds, glyphs } = label;
+	if (
+		page.x < anchor.x + bounds.minX ||
+		page.x > anchor.x + bounds.maxX ||
+		page.y < anchor.y + bounds.minY ||
+		page.y > anchor.y + bounds.maxY
+	) {
+		return false;
+	}
+	const scale = label.emM / face.unitsPerEm;
+	const halo = label.halo?.widthM ?? 0;
+	for (let at = 0; at < glyphs.length; at += GLYPH_STRIDE) {
+		const ink = face.box(glyphs[at] ?? 0);
+		if (ink.maxX <= ink.minX) continue;
+		const dx = page.x - (anchor.x + (glyphs[at + 1] ?? 0));
+		const dy = page.y - (anchor.y + (glyphs[at + 2] ?? 0));
+		const ux = glyphs[at + 3] ?? 1;
+		const uy = glyphs[at + 4] ?? 0;
+		const along = dx * ux + dy * uy;
+		const down = dy * ux - dx * uy;
+		if (
+			along >= ink.minX * scale - halo &&
+			along <= ink.maxX * scale + halo &&
+			down >= -ink.maxY * scale - halo &&
+			down <= -ink.minY * scale + halo
+		) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * How strongly a label is drawn at a magnification, from 0 to 1, by how tall its capitals stand
  * on screen: what can be read is drawn, and what is drawn can be pointed at.
  */

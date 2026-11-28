@@ -86,6 +86,7 @@ const light: ResolvedPalette = {
 	border: '#3a2f2a',
 	symbol: '#23262b',
 	'symbol-halo': '#fdf6e3',
+	'water-ink': '#3c5566',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
 const tone = (color: ColorRole) => ({ color, opacity: 0.5 });
@@ -561,6 +562,36 @@ describe('labels over the surface', () => {
 		expect(ink).toEqual(bytes(light.symbol));
 		expect(round).toEqual(bytes(light['symbol-halo']));
 		expect(land).toEqual(bytes(light.paper));
+	});
+
+	it('turn each glyph the way its baseline runs: a capital laid up the page lies across it', async () => {
+		const glyph = face.glyphOf('I'.codePointAt(0) ?? 0);
+		const box = face.box(glyph);
+		const scale = EM_M / face.unitsPerEm;
+		// Read upward, the stem's middle on the label's point: along the baseline is up the page,
+		// and down from it is to the right.
+		const turned = label({
+			key: 'I upward',
+			glyphs: Float64Array.from([
+				glyph,
+				(face.capHeight / 2) * scale,
+				((box.minX + box.maxX) / 2) * scale,
+				0,
+				-1,
+			]),
+		});
+		renderer.setScene({ ...scene(0, 0), labels: [turned] }, light);
+		renderer.setView(middleOnly);
+		const capPx = pxOf(face.capHeight * scale);
+		const halo = pxOf(HALO_M);
+		const [middle, across, beside] = await pixelsFromMiddle(
+			[0, 0],
+			[capPx / 3, 0],
+			[0, stemHalfPx + halo * 2],
+		);
+		expect(middle).toEqual(bytes(light.symbol));
+		expect(across).toEqual(bytes(light.symbol));
+		expect(beside).toEqual(bytes(light.paper));
 	});
 
 	it('are drawn over the marks', async () => {

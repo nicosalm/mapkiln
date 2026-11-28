@@ -428,6 +428,30 @@ export function archipelagoNames(): Record<string, string> {
 	return Object.fromEntries(archipelagoSettlements().map(({ id }, k) => [id, names[k] ?? id]));
 }
 
+/** Two of the archipelago's rivers, named where they run: the Esk west of its range, the Tarrow by Holt. */
+export function archipelagoRivers(): EntitySeed[] {
+	return [
+		{ id: 'n_esk', type: 'watercourse', x: -1_050 * METERS_PER_KM, y: -123 * METERS_PER_KM },
+		{ id: 'n_tarrow', type: 'watercourse', x: -203 * METERS_PER_KM, y: 31 * METERS_PER_KM },
+	];
+}
+
+/** A road across the open country north-east of the archipelago's lake, named by an entity of its own. */
+export function archipelagoNamedRoad(): RouteFeature {
+	return {
+		id: 'r_open',
+		classId: 'road',
+		path: Float64Array.from([-300, -400, 0, -400].map((km) => km * METERS_PER_KM)),
+		corridorM: ROUTE_CORRIDOR_KM * METERS_PER_KM,
+		entityId: 'e_long',
+	};
+}
+
+/** What the archipelago's named rivers and its named road are called, by their entities' ids. */
+export function archipelagoLineNames(): Record<string, string> {
+	return { n_esk: 'River Esk', n_tarrow: 'Tarrow', e_long: 'The Long Road' };
+}
+
 /** How far from its stroke a fixture's route may run. */
 const ROUTE_CORRIDOR_KM = 60;
 

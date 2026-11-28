@@ -1507,4 +1507,21 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expect
 		.poll(async () => (await darkestAbout(page, reloaded, middle, acrossRoad)).darkerBy)
 		.toBeGreaterThan(ROAD_DARKER_BY);
+
+	// The road is named from its row: it is told by its name from then on, and the trail that
+	// joins it by that name too.
+	await page.keyboard.press('ControlOrMeta+0');
+	const named = kept.getByRole('button', { name: /^Holt to Wick/ });
+	await named.hover();
+	await kept.getByRole('button', { name: 'Name the road: Holt to Wick' }).click();
+	await expect(page.getByRole('textbox', { name: 'Name this road' })).toBeFocused();
+	await page.keyboard.type("The King's Road");
+	await page.keyboard.press('Enter');
+	await expect(kept.getByRole('button', { name: /^The King's Road/ })).toContainText(
+		/Road, [\d,.]+ km/,
+	);
+	await expect(kept.getByRole('button', { name: /^To The King's Road/ })).toContainText(
+		/Trail, [\d,.]+ km/,
+	);
+	await expectMapCurrent(reloaded);
 });

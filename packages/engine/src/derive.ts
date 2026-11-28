@@ -17,10 +17,11 @@ import type { FaceSet } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
-import { LabelCache, pointLabels } from './labels';
+import { courseSource, LabelCache, lineSource, pointLabels } from './labels';
+import { LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
-import { type EntitySeed, PlaceCache, type Placement, placesOf } from './places';
+import { type EntitySeed, heldCourses, PlaceCache, type Placement, placesOf } from './places';
 import {
 	markShapes,
 	PointCache,
@@ -32,7 +33,13 @@ import {
 	standingAt,
 } from './points';
 import { RealmCache, realmTiles } from './realms';
-import { RouteCache, type RouteFeature, type RouteFound, routedItems } from './route-items';
+import {
+	RouteCache,
+	type RouteFeature,
+	type RouteFound,
+	routedItems,
+	routeLineId,
+} from './route-items';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
@@ -157,6 +164,7 @@ export interface EngineCaches {
 	routes: RouteCache;
 	places: PlaceCache;
 	labels: LabelCache;
+	lineLabels: LineLabelCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -182,6 +190,7 @@ export function createCaches(): EngineCaches {
 		routes: new RouteCache(),
 		places: new PlaceCache(),
 		labels: new LabelCache(),
+		lineLabels: new LineLabelCache(),
 		land: [],
 		sources: new Map(),
 	};
@@ -674,21 +683,60 @@ export function deriveMap(
 	);
 	// A bridge lies under the mark of a town that stands at it.
 	const allMarks = [...routed.marks, ...marks];
-	// The names of settlements and sites, each beside its mark and clear of every mark and name.
-	const labels = timed('labels', () =>
-		input.faces
-			? pointLabels(
-					standings,
-					input.names ?? {},
-					allMarks,
-					{ lines: routed.lines, courses },
-					style.labels,
-					input.faces,
-					{ metersPerMm: view.metersPerMm, liftPerM: look.liftPerM, extent: view.extent },
-					caches.labels,
-				)
-			: [],
-	);
+	// The names of settlements and sites, each beside its mark and clear of every mark and name;
+	// then those of rivers, each along its course and clear of them.
+	const labels = timed('labels', () => {
+		const { faces } = input;
+		if (!faces) return [];
+		const names = input.names ?? {};
+		const labelView = {
+			metersPerMm: view.metersPerMm,
+			liftPerM: look.liftPerM,
+			extent: view.extent,
+		};
+		const beside = pointLabels(
+			standings,
+			names,
+			allMarks,
+			{ lines: routed.lines, courses },
+			style.labels,
+			faces,
+			labelView,
+			caches.labels,
+		);
+		const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
+		const rivers = riverLines(
+			heldCourses(caches.places),
+			names,
+			ground,
+			(course) => courseSource(caches.labels, course),
+			caches.lineLabels,
+		);
+		const routeNames = new Map(
+			(input.routes ?? []).flatMap(({ id, classId, entityId }) => {
+				const text = entityId ? names[entityId] : undefined;
+				return entityId && text ? [[routeLineId(id), { entityId, text, classId }]] : [];
+			}),
+		);
+		const roads = roadLines(
+			routed.lines.flatMap((item) => {
+				const named = routeNames.get(item.id);
+				return named ? [{ ...named, item, own: lineSource(item) }] : [];
+			}),
+			look.liftPerM,
+			caches.lineLabels,
+		);
+		const along = lineLabels(
+			[...rivers, ...roads],
+			{ marks: allMarks, labels: beside },
+			style.labels,
+			faces,
+			labelView,
+			caches.lineLabels,
+			caches.labels.crossings,
+		);
+		return [...beside, ...along];
+	});
 	return {
 		scene: {
 			metersPerMm: view.metersPerMm,

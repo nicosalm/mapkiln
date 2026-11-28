@@ -47,6 +47,7 @@ export const atlasStyle: StylePack = {
 			border: '#3a2f2a',
 			symbol: '#3a2a24',
 			'symbol-halo': '#f6efd9',
+			'water-ink': '#1c4a6e',
 		},
 		dark: {
 			paper: '#5d553f',
@@ -83,6 +84,7 @@ export const atlasStyle: StylePack = {
 			border: '#0b0806',
 			symbol: '#f1e6cf',
 			'symbol-halo': '#1c1a14',
+			'water-ink': '#9ccbe6',
 		},
 	},
 	terrain: {

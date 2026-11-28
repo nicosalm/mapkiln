@@ -8,8 +8,11 @@ import type { Paths64 } from 'clipper2-ts';
 import { createCaches, deriveMap } from './derive';
 import {
 	archipelago,
+	archipelagoLineNames,
+	archipelagoNamedRoad,
 	archipelagoNames,
 	archipelagoRealms,
+	archipelagoRivers,
 	archipelagoRoutes,
 	archipelagoSettlements,
 	archipelagoWorld,
@@ -123,8 +126,9 @@ export function archipelagoGolden(faces: FaceSet): SceneGolden {
 			layers: { ...archipelagoWorld(), political },
 			polities,
 			points: archipelagoSettlements(),
-			routes: archipelagoRoutes(),
-			names: archipelagoNames(),
+			routes: [...archipelagoRoutes(), archipelagoNamedRoad()],
+			entities: archipelagoRivers(),
+			names: { ...archipelagoNames(), ...archipelagoLineNames() },
 			faces,
 			frame: FIXTURE_FRAME,
 			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },

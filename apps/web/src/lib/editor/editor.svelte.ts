@@ -4,6 +4,7 @@ import {
 	movePoint,
 	moveSeed,
 	type NamedEntity,
+	nameRoute,
 	nameThing,
 	type PaintTarget,
 	paintPolity,
@@ -62,7 +63,7 @@ import {
 	type WorldSetting,
 	worldConfig,
 } from '@map/packs';
-import { labelAnchor, labelShown } from '@map/render-pixi';
+import { labelCovers, labelShown } from '@map/render-pixi';
 import {
 	type Bounds,
 	groundSource,
@@ -108,7 +109,7 @@ import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
-import { isPainted, isPoint, isSeeded, type MapThing, NAME_GROUPS, nounOf } from './names';
+import { isLine, isPainted, isPoint, isSeeded, type MapThing, NAME_GROUPS, nounOf } from './names';
 import { drawnRoutes, middleOf, nearestOnRoutes, type OnRoute, showsWithin } from './route-lines';
 import { routeTitles } from './route-titles';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
@@ -263,8 +264,10 @@ export interface SnapRing {
 /** A route as it is listed and pointed at: it has no name, so it is told by what it runs between. */
 export interface RouteListing {
 	id: string;
-	/** The settlements it was drawn between, where it was drawn from or to any. */
+	/** Its own name, where it has one; else where its ends lead, where they lead anywhere named. */
 	title?: string;
+	/** Whether the title is a name of its own. */
+	named: boolean;
 	/** What its class is called where it is chosen, and in a sentence. */
 	label: string;
 	noun: string;
@@ -292,7 +295,9 @@ export type Naming =
 	| { entityId: string }
 	| { candidates: Found[]; chosen: number }
 	| { ground: WaitingGround }
-	| { point: WaitingPoint };
+	| { point: WaitingPoint }
+	/** A road with no name yet, by its feature's id. */
+	| { route: string };
 
 const CLEAR_LABEL = 'Clear';
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
@@ -1048,6 +1053,10 @@ export class Editor {
 		const thing = this.places.get(entity.id)?.thing;
 		if (thing) return nounOf(this.content, thing);
 		const { type } = entity;
+		if (isLine(type)) {
+			const road = this.routeNamed(entity.id);
+			return road ? this.routeClassOf(road.classId).noun : NAME_GROUPS[type].noun;
+		}
 		if (isPoint(type)) {
 			const classId = this.#pointById.get(entity.id)?.classId;
 			return classId === undefined
@@ -1106,12 +1115,37 @@ export class Editor {
 		if (placing && !isSeeded(placing.type)) {
 			return found.filter(({ entityId }) => entityId === placing.id);
 		}
-		// A settlement or a site is drawn over everything: where its mark is, it is what is meant.
-		// A route is drawn under the marks and over the land: its line comes next.
+		// Names are drawn over everything: on a river's or a road's, that river or that road is
+		// meant. A settlement or a site is drawn over all but names: where its mark or its name
+		// is, it is what is meant. A route is drawn under the marks and over the land: its line
+		// comes next.
+		const along = placing ? undefined : await this.foundAlong(this.labelAt(page));
 		const over = placing ? undefined : this.foundMark(this.markAt(page));
 		const road = placing ? undefined : this.foundRoute(this.routeAt(page));
 		const under = namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
-		return [...(over ? [over] : []), ...(road ? [road] : []), ...under];
+		return [...(along ? [along] : []), ...(over ? [over] : []), ...(road ? [road] : []), ...under];
+	}
+
+	/** What a name set along a line stands for: its river, found where its name holds on, or its road. */
+	private async foundAlong(label: LabelItem | undefined): Promise<FoundHere | undefined> {
+		const entity = this.entity(label?.provenance[0]);
+		if (!entity) return undefined;
+		if (isLine(entity.type)) {
+			const road = this.routeNamed(entity.id);
+			const at = label && { x: label.x, y: label.y };
+			return (
+				road && at && this.foundRoute({ id: road.id, page: this.pageOf(at), ground: at, awayM: 0 })
+			);
+		}
+		if (entity.type !== 'watercourse') return undefined;
+		const { x, y } = this.standing(entity);
+		const found = await this.#engine.pick(
+			this.world.summary.id,
+			x,
+			y,
+			this.pointing('watercourse'),
+		);
+		return found.find(({ entityId }) => entityId === entity.id);
 	}
 
 	/** Where a mark is drawn on the page: its ground lifted by the scene's tilt. */
@@ -1154,13 +1188,9 @@ export class Editor {
 		for (let i = labels.length - 1; i >= 0; i--) {
 			const label = labels[i];
 			if (!label || hidden.has(label.provenance[0] ?? '')) continue;
-			const { x, y } = labelAnchor(label, liftPerM);
-			const { minX, minY, maxX, maxY } = label.bounds;
-			if (page.x < x + minX || page.x > x + maxX || page.y < y + minY || page.y > y + maxY)
-				continue;
-			if (labelShown(label, this.faces?.get(label.face as FaceId), this.pixelsPerMeter) > 0) {
-				return label;
-			}
+			const face = this.faces?.get(label.face as FaceId);
+			if (!labelCovers(label, face, liftPerM, page)) continue;
+			if (labelShown(label, face, this.pixelsPerMeter) > 0) return label;
 		}
 		return undefined;
 	}
@@ -1418,11 +1448,52 @@ export class Editor {
 		}
 	}
 
-	/** Starts typing another name for a named thing: the selected one, unless one is given. */
+	/**
+	 * Starts typing another name for a named thing: the selected one, unless one is given. A
+	 * road's name is typed as the road's, and a selected road with none is named.
+	 */
 	rename(id = this.selectedId): void {
-		if (!id || !this.entity(id) || !this.canEdit) return;
-		this.select(id);
-		this.naming = { entityId: id };
+		if (id === undefined && this.selectedRouteId !== undefined) {
+			this.renameRoute(this.selectedRouteId);
+			return;
+		}
+		const entity = this.entity(id);
+		if (!entity || !this.canEdit) return;
+		if (isLine(entity.type)) {
+			const road = this.routeNamed(entity.id);
+			if (road) this.renameRoute(road.id);
+			return;
+		}
+		this.select(entity.id);
+		this.naming = { entityId: entity.id };
+	}
+
+	/** Starts typing a road's name: another, where it has one; its first, where it has none. */
+	renameRoute(routeId: string): void {
+		const route = this.#routeById.get(routeId);
+		if (!route || !this.canEdit) return;
+		this.selectRoute(routeId);
+		const { entityId } = route;
+		this.naming =
+			entityId !== undefined && this.entity(entityId) ? { entityId } : { route: routeId };
+	}
+
+	/** The road a name names, by the name's entity's id. */
+	private routeNamed(entityId: string): RouteFeature | undefined {
+		return this.routes.find((route) => route.entityId === entityId);
+	}
+
+	/**
+	 * Where on the ground a road's name is typed: where its name is set, where it is; else the
+	 * middle of the way the latest scene drew, or of its stroke before one has.
+	 */
+	private roadNameAt(route: RouteFeature): Point {
+		const label = this.scene?.labels?.find(
+			({ provenance }) => route.entityId !== undefined && provenance[0] === route.entityId,
+		);
+		if (label) return { x: label.x, y: label.y };
+		const middle = Math.floor(route.path.length / 4) * 2;
+		return { x: route.path[middle] ?? 0, y: route.path[middle + 1] ?? 0 };
 	}
 
 	/** Where on the ground the name being typed belongs. */
@@ -1432,6 +1503,12 @@ export class Editor {
 		if ('ground' in naming) return naming.ground.at;
 		if ('point' in naming) return naming.point.stand;
 		if ('candidates' in naming) return naming.candidates[naming.chosen];
+		if ('route' in naming) {
+			const route = this.#routeById.get(naming.route);
+			return route && this.roadNameAt(route);
+		}
+		const road = this.routeNamed(naming.entityId);
+		if (road) return this.roadNameAt(road);
 		const entity = this.entity(naming.entityId);
 		return entity && this.standing(entity);
 	}
@@ -1454,9 +1531,24 @@ export class Editor {
 		// nothing typed, puts it there instead.
 		if ('point' in naming && name.length === 0) return;
 		this.naming = undefined;
-		if (name.length === 0 || !this.canEdit) return;
+		if (!this.canEdit) return;
 		if ('entityId' in naming) {
-			renameEntity(this.world.session, { id: naming.entityId, name });
+			if (name.length > 0) {
+				renameEntity(this.world.session, { id: naming.entityId, name });
+				return;
+			}
+			// A road needs no name: typing none takes its name off, and the road stays.
+			const entity = this.entity(naming.entityId);
+			if (entity && isLine(entity.type)) removeEntity(this.world.session, entity.id);
+			return;
+		}
+		if (name.length === 0) return;
+		if ('route' in naming) {
+			nameRoute(this.world.session, {
+				featureId: naming.route,
+				entityId: `e_${crypto.randomUUID()}`,
+				name,
+			});
 			return;
 		}
 		if ('ground' in naming) {
@@ -1947,7 +2039,7 @@ export class Editor {
 		return this.routes.map((route) => this.listed(route));
 	}
 
-	private listed({ id, classId }: RouteFeature): RouteListing {
+	private listed({ id, classId, entityId }: RouteFeature): RouteListing {
 		const { label, noun } = this.routeClassOf(classId);
 		const title = this.#routeTitles.get(id);
 		const lengthM = this.#routeLengths.get(id);
@@ -1955,6 +2047,7 @@ export class Editor {
 			id,
 			label,
 			noun,
+			named: entityId !== undefined && this.entity(entityId) !== undefined,
 			...(title === undefined ? {} : { title }),
 			...(lengthM === undefined ? {} : { lengthM }),
 		};

@@ -1,8 +1,8 @@
-// What a road is told by, having no name: where each of its ends leads, as people name roads,
-// by the towns they go to. An end at a settlement is that settlement. An end on another road
-// is that road, known by the towns at its own ends, or else by the nearest towns it leads on
-// to through the roads it meets: a trail from Holt that joins a road to Wick is "Holt to the
-// Wick road", with up to `MOST_JOINS` roads without towns between.
+// What a road is told by: its own name, where it has one, or else where each of its ends leads,
+// as people name roads, by the towns they go to. An end at a settlement is that settlement. An
+// end on another road is that road, by its own name, by the towns at its own ends, or else by
+// the nearest towns it leads on to through the roads it meets: a trail from Holt that joins a
+// road to Wick is "Holt to the Wick road", with up to `MOST_JOINS` roads without towns between.
 import type { RouteEnd, RouteFeature } from '@map/engine';
 import { capitalized, routeTitle } from './names';
 
@@ -19,8 +19,8 @@ const MOST_JOINS = 8;
 const NONE = -1;
 
 export interface RouteTitling {
-	/** The name of a point feature, if it still has one. */
-	nameOf(pointId: string): string | undefined;
+	/** The name of a point feature or a road, by its entity's id, if it still has one. */
+	nameOf(entityId: string): string | undefined;
 	/** What a route of a class is called in a sentence: "road", "trail". */
 	nounOf(classId: string): string;
 }
@@ -44,6 +44,10 @@ export function routeTitles(
 	});
 	const joined = (end: RouteEnd | undefined) =>
 		end !== undefined && 'route' in end ? (indexOf.get(end.route) ?? NONE) : NONE;
+	const ownName = (road: number) => {
+		const entityId = routes[road]?.entityId;
+		return entityId === undefined ? undefined : nameOf(entityId);
+	};
 	const meets = meetings(routes, joined);
 	const reachesTowns = componentsWithTowns(meets, towns);
 	/** Each road's mark from the latest look through the roads that passed it. */
@@ -87,6 +91,8 @@ export function routeTitles(
 		if ('point' in end) return nameOf(end.point);
 		const road = joined(end);
 		if (road === NONE || road === self) return undefined;
+		const named = ownName(road);
+		if (named !== undefined) return named;
 		const lead = leadOf(road, self);
 		const meetsRoad = routes[road];
 		return lead.length > 0 && meetsRoad
@@ -96,6 +102,11 @@ export function routeTitles(
 
 	const titles = new Map<string, string>();
 	routes.forEach(({ id, from, to }, self) => {
+		const named = ownName(self);
+		if (named !== undefined) {
+			titles.set(id, named);
+			return;
+		}
 		const first = endTitle(from, self);
 		const last = endTitle(to, self);
 		// A loop off one road, or from one town and back, is told by that one.

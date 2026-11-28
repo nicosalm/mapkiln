@@ -1,0 +1,296 @@
+// What names are set against on the page: square cells to find what lies near a box, the
+// tests of a box against a mark and another box, and a text set in a face with how far its
+// ink reaches. Shared by the names set beside marks and those set along lines.
+import type { Bounds } from '@map/scene';
+import { type Face, shape } from '@map/text';
+
+export const MM_PER_PT = 25.4 / 72;
+export const LABEL_PREFIX = 'label/';
+
+export interface LabelView {
+	metersPerMm: number;
+	/** How far each meter of height lifts the ground up the page. */
+	liftPerM: number;
+	/** The world's bounds: no name is set past them. */
+	extent: Bounds;
+}
+
+/** A text set in a face, with how far its ink reaches, in font units with y up. */
+export interface Setting {
+	glyphs: readonly number[];
+	offsets: readonly number[];
+	advance: number;
+	ink: Bounds;
+}
+
+/** Things sorted into square cells by the part of the page they cover, to find those near a box. */
+export class Near {
+	private readonly cells = new Map<number, number[]>();
+	private readonly columns: number;
+	/** The visit at which each thing was last seen: dense, so a look-up is a read of memory. */
+	private seen = new Float64Array(0);
+	private stamp = 0;
+
+	constructor(
+		private readonly cellM: number,
+		private readonly extent: Bounds,
+	) {
+		this.columns = Math.ceil((extent.maxX - extent.minX) / cellM) + 1;
+	}
+
+	private span(minX: number, minY: number, maxX: number, maxY: number) {
+		const { minX: x0, minY: y0 } = this.extent;
+		return {
+			fromI: Math.floor((minX - x0) / this.cellM),
+			toI: Math.floor((maxX - x0) / this.cellM),
+			fromJ: Math.floor((minY - y0) / this.cellM),
+			toJ: Math.floor((maxY - y0) / this.cellM),
+		};
+	}
+
+	add(index: number, minX: number, minY: number, maxX: number, maxY: number): void {
+		if (index >= this.seen.length) {
+			const seen = new Float64Array(Math.max(index + 1, this.seen.length * 2));
+			seen.set(this.seen);
+			this.seen = seen;
+		}
+		const { fromI, toI, fromJ, toJ } = this.span(minX, minY, maxX, maxY);
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				const key = j * this.columns + i;
+				const list = this.cells.get(key);
+				if (list) list.push(index);
+				else this.cells.set(key, [index]);
+			}
+		}
+	}
+
+	/** Visits each thing whose cells meet the box once. */
+	visit(box: Bounds, each: (index: number) => void): void {
+		this.stamp += 1;
+		const { fromI, toI, fromJ, toJ } = this.span(box.minX, box.minY, box.maxX, box.maxY);
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				for (const index of this.cells.get(j * this.columns + i) ?? []) {
+					if (this.seen[index] === this.stamp) continue;
+					this.seen[index] = this.stamp;
+					each(index);
+				}
+			}
+		}
+	}
+}
+
+/** How much of a segment lies inside a box. */
+export function lengthInside(ax: number, ay: number, bx: number, by: number, box: Bounds): number {
+	const dx = bx - ax;
+	const dy = by - ay;
+	let from = 0;
+	let to = 1;
+	const edges = [
+		[-dx, ax - box.minX],
+		[dx, box.maxX - ax],
+		[-dy, ay - box.minY],
+		[dy, box.maxY - ay],
+	] as const;
+	for (const [p, q] of edges) {
+		if (p === 0) {
+			if (q < 0) return 0;
+			continue;
+		}
+		const t = q / p;
+		if (p < 0) from = Math.max(from, t);
+		else to = Math.min(to, t);
+		if (from > to) return 0;
+	}
+	return (to - from) * Math.sqrt(dx * dx + dy * dy);
+}
+
+export function meetsCircle(box: Bounds, x: number, y: number, r: number): boolean {
+	const dx = Math.max(box.minX - x, 0, x - box.maxX);
+	const dy = Math.max(box.minY - y, 0, y - box.maxY);
+	return dx * dx + dy * dy < r * r;
+}
+
+export function grown({ minX, minY, maxX, maxY }: Bounds, by: number): Bounds {
+	return { minX: minX - by, minY: minY - by, maxX: maxX + by, maxY: maxY + by };
+}
+
+export function meetsBox(a: Bounds, b: Bounds, apart: number): boolean {
+	return (
+		a.minX - apart < b.maxX &&
+		b.minX - apart < a.maxX &&
+		a.minY - apart < b.maxY &&
+		b.minY - apart < a.maxY
+	);
+}
+
+/**
+ * A text set in a face, spaced out by `trackingEm` of the em between each two characters: as
+ * kept, or set afresh. Either way it is kept for the next derive.
+ */
+export function setIn(
+	face: Face,
+	text: string,
+	kept: ReadonlyMap<string, Setting>,
+	now: Map<string, Setting>,
+	trackingEm = 0,
+): Setting {
+	const key = `${face.id}\n${trackingEm}\n${text}`;
+	let setting = now.get(key) ?? kept.get(key);
+	if (!setting) {
+		const { glyphs, offsets, advance } = shape(face, text, trackingEm);
+		const ink = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+		let inked = false;
+		glyphs.forEach((glyph, index) => {
+			const box = face.box(glyph);
+			if (box.maxX <= box.minX) return;
+			const offset = offsets[index] ?? 0;
+			ink.minX = inked ? Math.min(ink.minX, offset + box.minX) : offset + box.minX;
+			ink.maxX = inked ? Math.max(ink.maxX, offset + box.maxX) : offset + box.maxX;
+			ink.minY = inked ? Math.min(ink.minY, box.minY) : box.minY;
+			ink.maxY = inked ? Math.max(ink.maxY, box.maxY) : box.maxY;
+			inked = true;
+		});
+		setting = { glyphs, offsets, advance, ink };
+	}
+	now.set(key, setting);
+	return setting;
+}
+
+/** A segment of road or water on the page: ax, ay, bx, by. */
+export type Segment = readonly [number, number, number, number];
+
+/**
+ * The roads and the water a name keeps off where it can, as segments on the page, sorted into
+ * fine cells. Each line and each watercourse gives its segments once, and they are kept for
+ * as long as it stands: a change brings in only the segments of what is new and lets go of
+ * those of what is gone, and says where on the page that was.
+ */
+export class Crossings {
+	private cells: Near;
+	/** Each segment by its number; one let go of is no longer here, though cells may name it. */
+	private segments = new Map<number, Segment>();
+	/** The line or watercourse each segment came from, by its number. */
+	private from = new Map<number, string>();
+	/** The numbers of the segments each line or watercourse gave, and what of the page they cover. */
+	private readonly sources = new Map<string, { ids: number[]; box: Bounds }>();
+	private next = 0;
+	/** How many numbers the cells still hold of segments let go of. */
+	private gone = 0;
+	/** What of the page the sources that came or went at the last update cover. */
+	lastChanged: Bounds[] = [];
+
+	constructor(
+		private readonly cellM: number,
+		private readonly extent: Bounds,
+		readonly liftPerM: number,
+	) {
+		this.cells = new Near(cellM, extent);
+	}
+
+	/** How many segments there are. */
+	get held(): number {
+		return this.segments.size;
+	}
+
+	/** How many numbers have been given out since the cells were last sorted. */
+	get numbered(): number {
+		return this.next;
+	}
+
+	/** Whether this was gathered for a view such as this one. */
+	fits(cellM: number, extent: Bounds, liftPerM: number): boolean {
+		return (
+			cellM === this.cellM &&
+			liftPerM === this.liftPerM &&
+			extent.minX === this.extent.minX &&
+			extent.minY === this.extent.minY &&
+			extent.maxX === this.extent.maxX &&
+			extent.maxY === this.extent.maxY
+		);
+	}
+
+	/**
+	 * Brings the segments up to these sources, each a key and what gives its segments: gives
+	 * what of the page the sources that came or went cover.
+	 */
+	update(wanted: ReadonlyMap<string, () => Segment[]>): Bounds[] {
+		const changed: Bounds[] = [];
+		for (const [key, { ids, box }] of this.sources) {
+			if (wanted.has(key)) continue;
+			for (const id of ids) {
+				this.segments.delete(id);
+				this.from.delete(id);
+			}
+			this.gone += ids.length;
+			this.sources.delete(key);
+			changed.push(box);
+		}
+		for (const [key, give] of wanted) {
+			if (this.sources.has(key)) continue;
+			const ids: number[] = [];
+			const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+			for (const segment of give()) {
+				const id = this.file(segment, key);
+				ids.push(id);
+				const [ax, ay, bx, by] = segment;
+				box.minX = Math.min(box.minX, ax, bx);
+				box.minY = Math.min(box.minY, ay, by);
+				box.maxX = Math.max(box.maxX, ax, bx);
+				box.maxY = Math.max(box.maxY, ay, by);
+			}
+			this.sources.set(key, { ids, box });
+			if (ids.length > 0) changed.push(box);
+		}
+		// The cells keep the numbers of segments let go of; past as many as they hold of the rest,
+		// the segments there are are numbered and sorted again, so neither grows with every edit.
+		if (this.gone > this.segments.size) {
+			const segments = this.segments;
+			this.cells = new Near(this.cellM, this.extent);
+			this.segments = new Map();
+			this.from = new Map();
+			this.next = 0;
+			for (const [key, source] of this.sources) {
+				source.ids = source.ids.flatMap((id) => {
+					const segment = segments.get(id);
+					return segment ? [this.file(segment, key)] : [];
+				});
+			}
+			this.gone = 0;
+		}
+		this.lastChanged = changed;
+		return changed;
+	}
+
+	/** Numbers a segment of a source and sorts it into the cells it crosses. */
+	private file(segment: Segment, source: string): number {
+		const id = this.next++;
+		const [ax, ay, bx, by] = segment;
+		this.segments.set(id, segment);
+		this.from.set(id, source);
+		this.cells.add(id, Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by));
+		return id;
+	}
+
+	/** Whether any segment near a box, of any source but `except`, passes a test. */
+	any(box: Bounds, except: string | undefined, test: (segment: Segment) => boolean): boolean {
+		let found = false;
+		this.cells.visit(box, (id) => {
+			if (found) return;
+			const segment = this.segments.get(id);
+			if (segment && this.from.get(id) !== except && test(segment)) found = true;
+		});
+		return found;
+	}
+
+	/** How much road and water lies inside a box, in meters. */
+	lengthIn(box: Bounds): number {
+		let length = 0;
+		this.cells.visit(box, (id) => {
+			const segment = this.segments.get(id);
+			if (segment) length += lengthInside(segment[0], segment[1], segment[2], segment[3], box);
+		});
+		return length;
+	}
+}

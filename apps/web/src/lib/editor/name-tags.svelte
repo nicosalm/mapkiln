@@ -3,15 +3,16 @@
 	An editing aid, never in the scene or an export. While pointing names things a tag is
 	clicked to select its name, clicked twice to change it, and dragged to point it at another
 	place (an area's name anywhere on that area's own ground); otherwise it stays out of the
-	brush's way. A settlement's or a site's name has no tag: it is set on the map as a label
-	(PLAN D80), pointed at as the settlement is. Where the world is only viewed a tag is clicked
+	brush's way. A settlement's, a site's, a river's or a road's name has no tag: it is set on
+	the map as a label (PLAN D80, D81), pointed at as what it names is. Where the world is only
+	viewed a tag is clicked
 	to select its name, and nothing more. The outline panel lists the same names for assistive
 	technology, so the tags are hidden from it.
 -->
 <script lang="ts">
 	import { CLICK_SLOP_PX, TAG_ANCHOR_STEP_PX } from './config';
 	import type { Editor } from './editor.svelte';
-	import { isPoint } from './names';
+	import { isLabeled } from './names';
 	import { toolAims, toolById } from './tools';
 	import { type Point, screenToWorld } from './view';
 
@@ -44,7 +45,7 @@
 	const stood = $derived(
 		editor.entities
 			.filter(
-				(entity) => !isPoint(entity.type) && !editor.isUnplaced(entity) && entity.id !== renamed,
+				(entity) => !isLabeled(entity.type) && !editor.isUnplaced(entity) && entity.id !== renamed,
 			)
 			.map((entity) => ({ entity, page: editor.pageOf(editor.standing(entity)) })),
 	);

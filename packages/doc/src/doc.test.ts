@@ -8,6 +8,7 @@ import {
 	InvalidCommandError,
 	movePoint,
 	moveSeed,
+	nameRoute,
 	nameThing,
 	paintPolity,
 	paintStroke,
@@ -2024,6 +2025,142 @@ describe('routes', () => {
 		expect(feature.get(FEATURE_KEYS.start)).toEqual({ to: 'junction', at: 3 });
 	});
 
+	it('names a road by an entity of its own, as one undo step, read back under that name', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		const steps = session.undo.undoStack.length;
+		nameRoute(session, {
+			featureId: ROAD.featureId,
+			entityId: 'e_kings',
+			name: " The King's Road ",
+		});
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		const { routes, entities, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes).toMatchObject([{ id: ROAD.featureId, entityId: 'e_kings' }]);
+		// It holds on at the middle of its stroke until a scene says where its name stands.
+		expect(entities.find(({ id }) => id === 'e_kings')).toEqual({
+			id: 'e_kings',
+			type: 'route',
+			name: "The King's Road",
+			x: (HOLT.at.x + SEAT.at.x) / 2,
+			y: (SEAT.at.y + 60_000) / 2,
+		});
+		session.undo.undo();
+		const undone = readWorld(doc);
+		expect(undone.routes[0]).not.toHaveProperty('entityId');
+		expect(undone.entities.map(({ id }) => id)).not.toContain('e_kings');
+		expect(undone.quarantined).toEqual([]);
+	});
+
+	it('renames a road by its name, and takes the name off leaving the road as it was drawn', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_kings', name: "The King's Road" });
+		renameEntity(session, { id: 'e_kings', name: 'Old Road' });
+		expect(readWorld(doc).entities.find(({ id }) => id === 'e_kings')?.name).toBe('Old Road');
+		removeEntity(session, 'e_kings');
+		const { routes, entities, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		expect(routes).toEqual([
+			{ id: ROAD.featureId, classId: 'road', path: PATH, corridorM: 40_000 },
+		]);
+		expect(entities.map(({ id }) => id)).not.toContain('e_kings');
+		// The road can be named again.
+		nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_east', name: 'East Road' });
+		expect(readWorld(doc).routes[0]?.entityId).toBe('e_east');
+	});
+
+	it('takes a road’s name with it when the road is removed, and brings both back on undo', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_kings', name: "The King's Road" });
+		removeRoute(session, ROAD.featureId);
+		expect(readWorld(doc)).toMatchObject({ routes: [], quarantined: [] });
+		expect(entitiesMap(doc).has('e_kings')).toBe(false);
+		session.undo.undo();
+		expect(readWorld(doc)).toMatchObject({
+			routes: [{ id: ROAD.featureId, entityId: 'e_kings' }],
+			quarantined: [],
+		});
+	});
+
+	it('refuses to name what is no road, a road that has a name, or by a name or id that cannot be', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_kings', name: "The King's Road" });
+		const before = Y.encodeStateAsUpdate(doc);
+		const bad = [
+			() => nameRoute(session, { featureId: 'f_nowhere', entityId: 'e_new', name: 'A' }),
+			() => nameRoute(session, { featureId: HOLT.featureId, entityId: 'e_new', name: 'A' }),
+			() => nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_new', name: 'A' }),
+			() => nameRoute(session, { featureId: ROAD.featureId, entityId: HOLT.entityId, name: 'A' }),
+			() => nameRoute(session, { featureId: ROAD.featureId, entityId: '', name: 'A' }),
+		];
+		drawRoute(session, { ...BRANCH });
+		const afterBranch = Y.encodeStateAsUpdate(doc);
+		for (const run of bad) expect(run).toThrow(InvalidCommandError);
+		expect(() =>
+			nameRoute(session, { featureId: BRANCH.featureId, entityId: 'e_new', name: '   ' }),
+		).toThrow(InvalidCommandError);
+		expect(Y.encodeStateAsUpdate(doc)).toEqual(afterBranch);
+		expect(before).not.toEqual(afterBranch);
+	});
+
+	it('reads a road’s name gone wrong as no name, and quarantines a name no road holds', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		drawRoute(session, { ...BRANCH });
+		nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_kings', name: "The King's Road" });
+		const branch = featureOf(doc, BRANCH.featureId);
+		// A second road on one name: the first read, by id, keeps it.
+		branch.set(FEATURE_KEYS.entityId, 'e_kings');
+		const twice = readWorld(doc);
+		expect(twice.routes).toMatchObject([
+			{ id: BRANCH.featureId, entityId: 'e_kings' },
+			{ id: ROAD.featureId },
+		]);
+		expect(twice.routes[1]).not.toHaveProperty('entityId');
+		expect(twice.quarantined).toEqual([
+			{ where: `features/${ROAD.featureId}/entityId`, reason: 'A second route for one name' },
+		]);
+		branch.set(FEATURE_KEYS.entityId, 7);
+		branch.set(FEATURE_KEYS.entityId, 'e_nowhere');
+		const gone = readWorld(doc);
+		expect(gone.routes[0]).not.toHaveProperty('entityId');
+		expect(gone.quarantined).toEqual([
+			{
+				where: `features/${BRANCH.featureId}/entityId`,
+				reason: "A route's name that is not there",
+			},
+		]);
+		branch.set(FEATURE_KEYS.entityId, 7);
+		expect(readWorld(doc).quarantined).toEqual([
+			{ where: `features/${BRANCH.featureId}/entityId`, reason: 'Expected the id of a name' },
+		]);
+		branch.delete(FEATURE_KEYS.entityId);
+		// The road's own name, held by no road once its link is gone; and one found by a seed.
+		featureOf(doc).delete(FEATURE_KEYS.entityId);
+		doc.transact(() => {
+			entitiesMap(doc).set(
+				'e_seeded',
+				new Y.Map<unknown>(
+					Object.entries({
+						type: 'route',
+						name: 'Seeded',
+						locator: { kind: 'course', seed: new Uint8Array() },
+					}),
+				),
+			);
+		});
+		const { quarantined, entities } = readWorld(doc);
+		expect(quarantined.map(({ where }) => where).sort()).toEqual([
+			'entities/e_kings',
+			'entities/e_seeded',
+		]);
+		expect(entities.map(({ id }) => id)).not.toContain('e_kings');
+	});
+
 	it('keeps the routes two clients draw at once, and is rid of one for both when either removes it', () => {
 		const { doc, session } = world();
 		const other = new Y.Doc();
@@ -2073,6 +2210,8 @@ describe('routes', () => {
 				to: end,
 			}),
 			fc.record({ run: fc.constant('remove' as const), id }),
+			fc.record({ run: fc.constant('name' as const), id, as: id }),
+			fc.record({ run: fc.constant('unname' as const), as: id }),
 			fc.record({ run: fc.constant('raze' as const), town }),
 			fc.record({ run: fc.constant('undo' as const) }),
 			fc.record({ run: fc.constant('redo' as const) }),
@@ -2090,6 +2229,13 @@ describe('routes', () => {
 						...(step.to ? { to: step.to } : {}),
 					});
 				} else if (step.run === 'remove') removeRoute(session, `f_${step.id}`);
+				else if (step.run === 'name') {
+					nameRoute(session, {
+						featureId: `f_${step.id}`,
+						entityId: `e_road_${step.as}`,
+						name: `Road ${step.as}`,
+					});
+				} else if (step.run === 'unname') removeEntity(session, `e_road_${step.as}`);
 				else if (step.run === 'raze') removeEntity(session, step.town ?? 'e_nowhere');
 				else if (step.run === 'undo') session.undo.undo();
 				else session.undo.redo();
@@ -2102,8 +2248,12 @@ describe('routes', () => {
 			fc.property(fc.array(command, { maxLength: 30 }), (steps) => {
 				const { doc, session } = world();
 				for (const step of steps) apply(session, step);
-				const { routes, points, quarantined } = readWorld(doc);
+				const { routes, points, entities, quarantined } = readWorld(doc);
 				expect(quarantined).toEqual([]);
+				// Every road's name is held by one road, and every road's link is to its own name.
+				const roadNames = entities.filter(({ type }) => type === 'route').map(({ id }) => id);
+				const held = routes.flatMap(({ entityId }) => (entityId ? [entityId] : []));
+				expect(held.toSorted()).toEqual(roadNames.toSorted());
 				const drawn = IDS.filter((candidate) => featuresMap(doc).has(`f_${candidate}`));
 				expect(routes.map((route) => route.id)).toEqual(drawn.map((name) => `f_${name}`));
 				// An end is read only where what it holds on to is there: a settlement that

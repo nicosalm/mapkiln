@@ -40,11 +40,20 @@ export type SeededType = (typeof SEEDED_TYPES)[number];
 export const PAINTED_TYPES = ['zone', 'polity'] as const;
 export type PaintedType = (typeof PAINTED_TYPES)[number];
 
+/** The kinds of line drawn on the map that may be named: a route, by an entity of its own. */
+export const LINE_KINDS = ['route'] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
+
 /**
- * Every kind of thing that has a name: those a seed names, those painted for theirs, and
- * those put on the map at a point for theirs.
+ * Every kind of thing that has a name: those a seed names, those painted for theirs, those
+ * put on the map at a point for theirs, and lines drawn on it.
  */
-export const NAMED_TYPES = [...SEEDED_TYPES, ...PAINTED_TYPES, ...POINT_KINDS] as const;
+export const NAMED_TYPES = [
+	...SEEDED_TYPES,
+	...PAINTED_TYPES,
+	...POINT_KINDS,
+	...LINE_KINDS,
+] as const;
 export type NamedType = (typeof NAMED_TYPES)[number];
 
 /** A name's hold on the map: the kind of thing it names, and the point that says which. */
@@ -384,6 +393,20 @@ export function placesOf(
 	];
 }
 
+/**
+ * The watercourse each name of one holds on to as last looked up, with the point of it the name
+ * holds on at, in the order the names were given.
+ */
+export function heldCourses(
+	cache: PlaceCache,
+): { id: string; course: Watercourse; x: number; y: number }[] {
+	const held: { id: string; course: Watercourse; x: number; y: number }[] = [];
+	for (const [id, { hold }] of cache.held) {
+		if (hold.course) held.push({ id, course: hold.course, x: hold.x, y: hold.y });
+	}
+	return held;
+}
+
 /** A ring with its points no closer together than a step, for showing. */
 function thinned(ring: IndexedRing, stepUnits: number): Path64 {
 	if (ring.thin?.stepUnits === stepUnits) return ring.thin.path;
@@ -514,10 +537,10 @@ function shown(nameable: Nameable, hold: Hold, stepM: number): Pick<Found, 'ring
  * What a pointer can be over, uppermost first: water running over cover over relief, then
  * the zones painted there, the polity that holds the ground, and the land or the sea under it
  * all. A zone is often wide, and a forest or a range inside it is the more particular thing to
- * mean; a polity is wider yet. A point feature is not among them: it is no part of the
- * ground, and a pointer is over one where its mark is drawn, which whoever draws it says.
+ * mean; a polity is wider yet. A point feature is not among them, nor a route: neither is
+ * part of the ground, and a pointer is over one where it is drawn, which whoever draws it says.
  */
-const UPPERMOST_FIRST: readonly Exclude<NamedType, PointKind>[] = [
+const UPPERMOST_FIRST: readonly Exclude<NamedType, PointKind | LineKind>[] = [
 	'watercourse',
 	'cover-area',
 	'relief',

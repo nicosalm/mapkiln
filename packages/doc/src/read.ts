@@ -30,6 +30,7 @@ import {
 	PaintValueSchemas,
 	PointFeatureSchema,
 	RouteFeatureSchema,
+	RouteNameSchema,
 	SettingIdSchema,
 	SettingValueSchema,
 	SubtypeSchema,
@@ -44,6 +45,7 @@ import {
 	pointFeatures,
 	pointKind,
 	REGION_LAYERS,
+	ROUTE,
 	readMeta,
 	routeFeatures,
 	settingsMap,
@@ -192,6 +194,8 @@ interface Named {
 	polityNames: Map<string, PolityName>;
 	/** The name of each entity that names a point feature, by its id, with the kind it names. */
 	pointNames: Map<string, PointName>;
+	/** The name of each entity that names a route, by its id. */
+	routeNames: Map<string, string>;
 }
 
 /** The name a settlement or a site was put on the map for. */
@@ -241,6 +245,7 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 	const zoneNames = new Map<string, ZoneName>();
 	const polityNames = new Map<string, PolityName>();
 	const pointNames = new Map<string, PointName>();
+	const routeNames = new Map<string, string>();
 	entitiesMap(doc).forEach((raw, id) => {
 		const where = `entities/${id}`;
 		const parsed = EntitySchema.safeParse(raw instanceof Y.Map ? raw.toJSON() : raw);
@@ -290,6 +295,14 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			pointNames.set(id, { name, kind });
 			return;
 		}
+		if (parsed.data.type === ROUTE) {
+			if (locator.kind !== 'features') {
+				quarantined.push({ where, reason: `A ${ROUTE} is not found by a ${locator.kind}` });
+				return;
+			}
+			routeNames.set(id, name);
+			return;
+		}
 		// A type from a newer app is kept and passed by.
 		const type = SEEDED_TYPES.find((candidate) => candidate === parsed.data.type);
 		if (!type) return;
@@ -310,7 +323,7 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
 		}
 	});
-	return { seeded, zoneNames, polityNames, pointNames };
+	return { seeded, zoneNames, polityNames, pointNames, routeNames };
 }
 
 const HALF = 0.5;
@@ -556,17 +569,27 @@ function readEnd(
 
 /**
  * The routes (DATA_MODEL §4.3), by id: each as the stroke it was drawn with, how far from it
- * its way may run, and what its ends were drawn from and to. One whose record or stroke
- * cannot be read is quarantined.
+ * its way may run, what its ends were drawn from and to, and the entity it is named by. One
+ * whose record or stroke cannot be read is quarantined. Its name is read on its own: a link
+ * that cannot be read, to a name that is not there, or to one another route already has is
+ * quarantined by itself, and the route reads as one with no name; a road's name that no
+ * route holds is quarantined.
  */
 function readRoutes(
 	doc: Y.Doc,
 	quantum: number,
 	named: ReadonlyMap<string, string>,
+	routeNames: ReadonlyMap<string, string>,
 	quarantined: Quarantined[],
-): RouteFeature[] {
+): { routes: RouteFeature[]; entities: NamedEntity[] } {
 	/** Each route whose stroke was read, with what its record says its ends hold on to. */
-	const drawn: { route: RouteFeature; where: string; start: unknown; end: unknown }[] = [];
+	const drawn: {
+		route: RouteFeature;
+		where: string;
+		start: unknown;
+		end: unknown;
+		entityId: unknown;
+	}[] = [];
 	for (const [featureId, feature] of routeFeatures(doc)) {
 		const where = `features/${featureId}`;
 		const parsed = RouteFeatureSchema.safeParse({
@@ -603,6 +626,7 @@ function readRoutes(
 				where,
 				start: parsed.data.start,
 				end: parsed.data.end,
+				entityId: feature.get(FEATURE_KEYS.entityId),
 			});
 		} catch (error) {
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
@@ -610,15 +634,76 @@ function readRoutes(
 	}
 	// An end holds on to a route only where that route was read: so the ends come last.
 	const read = new Set(drawn.map(({ route }) => route.id));
-	return drawn.map(({ route, where, start, end }) => {
+	const entities: NamedEntity[] = [];
+	const held = new Set<string>();
+	const routes = drawn.map(({ route, where, start, end, entityId }) => {
 		const from = readEnd(start, `${where}/start`, route.id, named, read, quarantined);
 		const to = readEnd(end, `${where}/end`, route.id, named, read, quarantined);
+		const nameOf = readRouteName(entityId, `${where}/entityId`, routeNames, held, quarantined);
+		if (nameOf) {
+			held.add(nameOf.id);
+			entities.push({ id: nameOf.id, type: ROUTE, name: nameOf.name, ...middleOfPath(route.path) });
+		}
 		return {
 			...route,
 			...(from === undefined ? {} : { from }),
 			...(to === undefined ? {} : { to }),
+			...(nameOf ? { entityId: nameOf.id } : {}),
 		};
 	});
+	for (const id of routeNames.keys()) {
+		if (!held.has(id)) {
+			quarantined.push({
+				where: `entities/${id}`,
+				reason: `The name of a ${ROUTE} that is not there`,
+			});
+		}
+	}
+	return { routes, entities };
+}
+
+/**
+ * The name a route's record links it to, if the link can be read, names a road that is there
+ * and no route read before it has that name already; else nothing, the link quarantined.
+ */
+function readRouteName(
+	raw: unknown,
+	where: string,
+	routeNames: ReadonlyMap<string, string>,
+	held: ReadonlySet<string>,
+	quarantined: Quarantined[],
+): { id: string; name: string } | undefined {
+	if (raw === undefined) return undefined;
+	const parsed = RouteNameSchema.safeParse(raw);
+	if (!parsed.success) {
+		quarantined.push({ where, reason: 'Expected the id of a name' });
+		return undefined;
+	}
+	const name = routeNames.get(parsed.data);
+	if (name === undefined) {
+		quarantined.push({ where, reason: `A ${ROUTE}'s name that is not there` });
+		return undefined;
+	}
+	if (held.has(parsed.data)) {
+		quarantined.push({ where, reason: `A second ${ROUTE} for one name` });
+		return undefined;
+	}
+	return { id: parsed.data, name };
+}
+
+/** The middle of a line's extent: where a road's name is said to hold on, until a scene says where it stands. */
+function middleOfPath(path: Float64Array): { x: number; y: number } {
+	let minX = Number.POSITIVE_INFINITY;
+	let minY = Number.POSITIVE_INFINITY;
+	let maxX = Number.NEGATIVE_INFINITY;
+	let maxY = Number.NEGATIVE_INFINITY;
+	for (let i = 0; i + 1 < path.length; i += 2) {
+		minX = Math.min(minX, path[i] ?? 0);
+		maxX = Math.max(maxX, path[i] ?? 0);
+		minY = Math.min(minY, path[i + 1] ?? 0);
+		maxY = Math.max(maxY, path[i + 1] ?? 0);
+	}
+	return { x: (minX + maxX) * HALF, y: (minY + maxY) * HALF };
 }
 
 export function readWorld(doc: Y.Doc): WorldRead {
@@ -634,10 +719,14 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			...op,
 			value: classOf(op.value, role),
 		}));
-	const { seeded, zoneNames, polityNames, pointNames } = readEntities(doc, quantum, quarantined);
+	const { seeded, zoneNames, polityNames, pointNames, routeNames } = readEntities(
+		doc,
+		quantum,
+		quarantined,
+	);
 	const { zones, entities: zoned } = readZones(doc, quantum, zoneNames, quarantined);
 	const { points, entities: put, namedBy } = readPoints(doc, quantum, pointNames, quarantined);
-	const routes = readRoutes(doc, quantum, namedBy, quarantined);
+	const { routes, entities: roads } = readRoutes(doc, quantum, namedBy, routeNames, quarantined);
 	const {
 		political,
 		polities,
@@ -650,7 +739,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		polities,
 		points,
 		routes,
-		entities: [...seeded, ...zoned, ...held, ...put].sort((a, b) =>
+		entities: [...seeded, ...zoned, ...held, ...put, ...roads].sort((a, b) =>
 			a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
 		),
 		style: meta.defaultStyle,

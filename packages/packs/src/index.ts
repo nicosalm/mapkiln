@@ -44,6 +44,8 @@ export type { CoverTreatment } from './styles/treatments';
 export type {
 	BridgeStyle,
 	LabelStyle,
+	LineLabelStyle,
+	LineSide,
 	LineStyle,
 	PointLabelStyle,
 	StylePack,

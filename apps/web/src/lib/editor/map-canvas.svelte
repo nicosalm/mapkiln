@@ -281,10 +281,14 @@
 		editor.cancelStroke();
 	}
 
-	/** A double click on a settlement's or a site's mark or name renames it, as one on a tag does. */
+	/**
+	 * A double click on a name set on the map renames what it names, as one on a tag does; so
+	 * does one on a settlement's or a site's mark.
+	 */
 	function onDoubleClick(event: MouseEvent): void {
 		if (!onMap(event) || !(activeTool.points || activeTool.places) || !editor.canEdit) return;
-		const named = editor.markAt(pageAt(localPoint(event)))?.provenance[0];
+		const page = pageAt(localPoint(event));
+		const named = (editor.labelAt(page) ?? editor.markAt(page))?.provenance[0];
 		if (named) editor.rename(named);
 	}
 

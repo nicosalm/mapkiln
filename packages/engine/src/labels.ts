@@ -14,11 +14,25 @@ import {
 	runOnPage,
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
-import { type Face, type FaceSet, shape } from '@map/text';
+import type { FaceSet } from '@map/text';
+import {
+	Crossings,
+	grown,
+	LABEL_PREFIX,
+	type LabelView,
+	MM_PER_PT,
+	meetsBox,
+	meetsCircle,
+	Near,
+	type Segment,
+	type Setting,
+	setIn,
+} from './label-room';
 import type { PointStanding } from './points';
 import type { Watercourse } from './terrain/watercourses';
 
-const MM_PER_PT = 25.4 / 72;
+export type { LabelView } from './label-room';
+
 /** A place on a diagonal lies as far from the mark as one straight beside it. */
 const DIAGONAL = Math.SQRT1_2;
 /**
@@ -45,29 +59,12 @@ const CELL_MM = 4;
  * every piece of one in a cell the place touches is measured against it.
  */
 const CROSSING_CELL_MM = 1;
-const LABEL_PREFIX = 'label/';
 const MARK_PREFIX = 'point/';
 /** What tells a line's segments from a watercourse's among what names keep off. */
 const LINE_SOURCE = 'line\n';
 const COURSE_SOURCE = 'course\n';
 /** The way a straight label's baseline runs: east. */
 const EAST = [1, 0] as const;
-
-export interface LabelView {
-	metersPerMm: number;
-	/** How far each meter of height lifts the ground up the page. */
-	liftPerM: number;
-	/** The world's bounds: no name is set past them. */
-	extent: Bounds;
-}
-
-/** A text set in a face, with how far its ink reaches, in font units with y up. */
-interface Setting {
-	glyphs: readonly number[];
-	offsets: readonly number[];
-	advance: number;
-	ink: Bounds;
-}
 
 /** One of the places a name may stand in: where it would be set, and what of the page it would cover. */
 interface Spot {
@@ -138,251 +135,15 @@ export class LabelCache {
 	}
 }
 
-/** Things sorted into square cells by the part of the page they cover, to find those near a box. */
-class Near {
-	private readonly cells = new Map<number, number[]>();
-	private readonly columns: number;
-	/** The visit at which each thing was last seen: dense, so a look-up is a read of memory. */
-	private seen = new Float64Array(0);
-	private stamp = 0;
-
-	constructor(
-		private readonly cellM: number,
-		private readonly extent: Bounds,
-	) {
-		this.columns = Math.ceil((extent.maxX - extent.minX) / cellM) + 1;
-	}
-
-	private span(minX: number, minY: number, maxX: number, maxY: number) {
-		const { minX: x0, minY: y0 } = this.extent;
-		return {
-			fromI: Math.floor((minX - x0) / this.cellM),
-			toI: Math.floor((maxX - x0) / this.cellM),
-			fromJ: Math.floor((minY - y0) / this.cellM),
-			toJ: Math.floor((maxY - y0) / this.cellM),
-		};
-	}
-
-	add(index: number, minX: number, minY: number, maxX: number, maxY: number): void {
-		if (index >= this.seen.length) {
-			const seen = new Float64Array(Math.max(index + 1, this.seen.length * 2));
-			seen.set(this.seen);
-			this.seen = seen;
-		}
-		const { fromI, toI, fromJ, toJ } = this.span(minX, minY, maxX, maxY);
-		for (let j = fromJ; j <= toJ; j++) {
-			for (let i = fromI; i <= toI; i++) {
-				const key = j * this.columns + i;
-				const list = this.cells.get(key);
-				if (list) list.push(index);
-				else this.cells.set(key, [index]);
-			}
-		}
-	}
-
-	/** Visits each thing whose cells meet the box once. */
-	visit(box: Bounds, each: (index: number) => void): void {
-		this.stamp += 1;
-		const { fromI, toI, fromJ, toJ } = this.span(box.minX, box.minY, box.maxX, box.maxY);
-		for (let j = fromJ; j <= toJ; j++) {
-			for (let i = fromI; i <= toI; i++) {
-				for (const index of this.cells.get(j * this.columns + i) ?? []) {
-					if (this.seen[index] === this.stamp) continue;
-					this.seen[index] = this.stamp;
-					each(index);
-				}
-			}
-		}
-	}
+/** The key a line's segments go by among the roads and water names keep off. */
+export function lineSource({ id, key }: LineItem): string {
+	return `${LINE_SOURCE}${id}\n${key}`;
 }
 
-/** How much of a segment lies inside a box. */
-function lengthInside(ax: number, ay: number, bx: number, by: number, box: Bounds): number {
-	const dx = bx - ax;
-	const dy = by - ay;
-	let from = 0;
-	let to = 1;
-	const edges = [
-		[-dx, ax - box.minX],
-		[dx, box.maxX - ax],
-		[-dy, ay - box.minY],
-		[dy, box.maxY - ay],
-	] as const;
-	for (const [p, q] of edges) {
-		if (p === 0) {
-			if (q < 0) return 0;
-			continue;
-		}
-		const t = q / p;
-		if (p < 0) from = Math.max(from, t);
-		else to = Math.min(to, t);
-		if (from > to) return 0;
-	}
-	return (to - from) * Math.sqrt(dx * dx + dy * dy);
-}
-
-function meetsCircle(box: Bounds, x: number, y: number, r: number): boolean {
-	const dx = Math.max(box.minX - x, 0, x - box.maxX);
-	const dy = Math.max(box.minY - y, 0, y - box.maxY);
-	return dx * dx + dy * dy < r * r;
-}
-
-function grown({ minX, minY, maxX, maxY }: Bounds, by: number): Bounds {
-	return { minX: minX - by, minY: minY - by, maxX: maxX + by, maxY: maxY + by };
-}
-
-function meetsBox(a: Bounds, b: Bounds, apart: number): boolean {
-	return (
-		a.minX - apart < b.maxX &&
-		b.minX - apart < a.maxX &&
-		a.minY - apart < b.maxY &&
-		b.minY - apart < a.maxY
-	);
-}
-
-/** A text set in a face: as kept, or set afresh. Either way it is kept for the next derive. */
-function setIn(
-	face: Face,
-	text: string,
-	kept: ReadonlyMap<string, Setting>,
-	now: Map<string, Setting>,
-): Setting {
-	const key = `${face.id}\n${text}`;
-	let setting = now.get(key) ?? kept.get(key);
-	if (!setting) {
-		const { glyphs, offsets, advance } = shape(face, text);
-		const ink = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-		let inked = false;
-		glyphs.forEach((glyph, index) => {
-			const box = face.box(glyph);
-			if (box.maxX <= box.minX) return;
-			const offset = offsets[index] ?? 0;
-			ink.minX = inked ? Math.min(ink.minX, offset + box.minX) : offset + box.minX;
-			ink.maxX = inked ? Math.max(ink.maxX, offset + box.maxX) : offset + box.maxX;
-			ink.minY = inked ? Math.min(ink.minY, box.minY) : box.minY;
-			ink.maxY = inked ? Math.max(ink.maxY, box.maxY) : box.maxY;
-			inked = true;
-		});
-		setting = { glyphs, offsets, advance, ink };
-	}
-	now.set(key, setting);
-	return setting;
-}
-
-/** A segment of road or water on the page: ax, ay, bx, by. */
-type Segment = readonly [number, number, number, number];
-
-/**
- * The roads and the water a name keeps off where it can, as segments on the page, sorted into
- * fine cells. Each line and each watercourse gives its segments once, and they are kept for
- * as long as it stands: a change brings in only the segments of what is new and lets go of
- * those of what is gone, and says where on the page that was.
- */
-class Crossings {
-	private cells: Near;
-	/** Each segment by its number; one let go of is no longer here, though cells may name it. */
-	private segments = new Map<number, Segment>();
-	/** The numbers of the segments each line or watercourse gave, and what of the page they cover. */
-	private readonly sources = new Map<string, { ids: number[]; box: Bounds }>();
-	private next = 0;
-	/** How many numbers the cells still hold of segments let go of. */
-	private gone = 0;
-
-	constructor(
-		private readonly cellM: number,
-		private readonly extent: Bounds,
-		readonly liftPerM: number,
-	) {
-		this.cells = new Near(cellM, extent);
-	}
-
-	/** How many segments there are. */
-	get held(): number {
-		return this.segments.size;
-	}
-
-	/** How many numbers have been given out since the cells were last sorted. */
-	get numbered(): number {
-		return this.next;
-	}
-
-	/** Whether this was gathered for a view such as this one. */
-	fits(cellM: number, extent: Bounds, liftPerM: number): boolean {
-		return (
-			cellM === this.cellM &&
-			liftPerM === this.liftPerM &&
-			extent.minX === this.extent.minX &&
-			extent.minY === this.extent.minY &&
-			extent.maxX === this.extent.maxX &&
-			extent.maxY === this.extent.maxY
-		);
-	}
-
-	/**
-	 * Brings the segments up to these sources, each a key and what gives its segments: gives
-	 * what of the page the sources that came or went cover.
-	 */
-	update(wanted: ReadonlyMap<string, () => Segment[]>): Bounds[] {
-		const changed: Bounds[] = [];
-		for (const [key, { ids, box }] of this.sources) {
-			if (wanted.has(key)) continue;
-			for (const id of ids) this.segments.delete(id);
-			this.gone += ids.length;
-			this.sources.delete(key);
-			changed.push(box);
-		}
-		for (const [key, give] of wanted) {
-			if (this.sources.has(key)) continue;
-			const ids: number[] = [];
-			const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-			for (const segment of give()) {
-				const id = this.file(segment);
-				ids.push(id);
-				const [ax, ay, bx, by] = segment;
-				box.minX = Math.min(box.minX, ax, bx);
-				box.minY = Math.min(box.minY, ay, by);
-				box.maxX = Math.max(box.maxX, ax, bx);
-				box.maxY = Math.max(box.maxY, ay, by);
-			}
-			this.sources.set(key, { ids, box });
-			if (ids.length > 0) changed.push(box);
-		}
-		// The cells keep the numbers of segments let go of; past as many as they hold of the rest,
-		// the segments there are are numbered and sorted again, so neither grows with every edit.
-		if (this.gone > this.segments.size) {
-			const segments = this.segments;
-			this.cells = new Near(this.cellM, this.extent);
-			this.segments = new Map();
-			this.next = 0;
-			for (const source of this.sources.values()) {
-				source.ids = source.ids.flatMap((id) => {
-					const segment = segments.get(id);
-					return segment ? [this.file(segment)] : [];
-				});
-			}
-			this.gone = 0;
-		}
-		return changed;
-	}
-
-	/** Numbers a segment and sorts it into the cells it crosses. */
-	private file(segment: Segment): number {
-		const id = this.next++;
-		const [ax, ay, bx, by] = segment;
-		this.segments.set(id, segment);
-		this.cells.add(id, Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by));
-		return id;
-	}
-
-	/** How much road and water lies inside a box, in meters. */
-	lengthIn(box: Bounds): number {
-		let length = 0;
-		this.cells.visit(box, (id) => {
-			const segment = this.segments.get(id);
-			if (segment) length += lengthInside(segment[0], segment[1], segment[2], segment[3], box);
-		});
-		return length;
-	}
+/** The key a watercourse's segments go by among the roads and water names keep off, once they have been gathered. */
+export function courseSource(cache: LabelCache, course: Watercourse): string | undefined {
+	const number = cache.courses.get(course);
+	return number === undefined ? undefined : `${COURSE_SOURCE}${number}`;
 }
 
 /** Each line and each watercourse with what gives its segments on the page, by a key that tells it from any other. */
@@ -401,10 +162,9 @@ function crossingSources(
 		}
 		return segments;
 	};
-	for (const { id, key, runs } of lines) {
-		sources.set(`${LINE_SOURCE}${id}\n${key}`, () =>
-			runs.flatMap((run) => along(runOnPage(run, liftPerM))),
-		);
+	for (const line of lines) {
+		const { runs } = line;
+		sources.set(lineSource(line), () => runs.flatMap((run) => along(runOnPage(run, liftPerM))));
 	}
 	for (const course of courses) {
 		let number = cache.courses.get(course);
