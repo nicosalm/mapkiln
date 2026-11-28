@@ -35,7 +35,7 @@ export const PREVIEW = {
 	imageType: 'image/webp',
 	imageQuality: 0.9,
 	/** Raised when pictures drawn by older code should be drawn again. */
-	version: 1,
+	version: 2,
 } as const;
 
 /** Where the engine worker says, by a world's id, that its picture was stored anew. */

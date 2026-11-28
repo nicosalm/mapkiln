@@ -257,12 +257,6 @@ export interface TerrainStyle {
 	/** Cover fades in over this distance from the edge of what was painted. */
 	coverEdgeMm: number;
 	/**
-	 * The edge of cover wanders inward from what was painted by up to this far, in bays this
-	 * long: a forest keeps the shape it was given without keeping the brush's outline.
-	 */
-	coverWanderMm: number;
-	coverWanderWavelengthMm: number;
-	/**
 	 * Cover thins out on steep ground and stops where the tilt lifts the ground this much per
 	 * distance across it: slopes that steep are drawn stretched, and bare.
 	 */

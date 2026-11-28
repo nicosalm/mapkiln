@@ -18,7 +18,7 @@ import {
 	strokesOf,
 	surfaceRaster,
 } from '@map/scene';
-import type { FaceId, FaceSet, PathStep } from '@map/text';
+import { type FaceId, type FaceSet, type PathStep, pathData } from '@map/text';
 import { base64, encodePng } from './png';
 
 export type ResolvedPalette = Record<ColorRole, string>;
@@ -202,16 +202,7 @@ function glyphPath(
 		const down = -y * scale;
 		return `${rounded(originX + along * ux - down * uy)} ${rounded(originY + along * uy + down * ux)}`;
 	};
-	return steps
-		.map((step) => {
-			if (step.type === 'M' || step.type === 'L') return `${step.type}${at(step.x, step.y)}`;
-			if (step.type === 'Q') return `Q${at(step.x1, step.y1)} ${at(step.x, step.y)}`;
-			if (step.type === 'C') {
-				return `C${at(step.x1, step.y1)} ${at(step.x2, step.y2)} ${at(step.x, step.y)}`;
-			}
-			return 'Z';
-		})
-		.join('');
+	return pathData(steps, at);
 }
 
 /**

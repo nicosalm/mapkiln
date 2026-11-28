@@ -16,8 +16,6 @@ const options = {
 	frame: FRAME,
 	edgeM: EDGE_M,
 	steepest: 0.06,
-	wanderM: 0,
-	wanderWavelengthM: 30_000,
 };
 const disc = (x: number, y: number, radius: number): Paths64 => [
 	ringToPath(circle(x, y, radius), FRAME.quantumM, 0),
@@ -103,7 +101,6 @@ describe('cover', () => {
 				0,
 			),
 		];
-		const wandering = { ...options, wanderM: 1.2 * METERS_PER_MM };
 		const NEAR_CELLS = 4;
 		/** Rows along the middle stretch of the blocks, clear of their north and south edges. */
 		const ROWS = Array.from({ length: 41 }, (_, k) => (k - 20) * 2 * CELL_M);
@@ -114,20 +111,23 @@ describe('cover', () => {
 			}
 		}
 
-		it('meets forest and woodland with no bare gap, however the outer edge wanders', () => {
+		it('meets forest and woodland with no bare gap, while the outer edge fades in', () => {
 			const WOODLAND = 0.3;
 			const cover = coverTiles(
 				plains,
 				[forest(block(-HALF_WIDTH_M, 0)), forest(block(0, HALF_WIDTH_M), { amount: WOODLAND })],
-				wandering,
+				options,
 				new CoverCache(),
 			);
 			for (const [x, y] of acrossBoundary()) {
 				expect(at(cover, x, y)).toBeGreaterThanOrEqual(WOODLAND - 1e-6);
 			}
-			// The outer edge does wander: somewhere along it, painted ground is left bare.
-			const bare = ROWS.filter((y) => at(cover, -HALF_WIDTH_M + CELL_M * 2.5, y) === 0);
-			expect(bare.length).toBeGreaterThan(0);
+			// The outer edge fades in from bare ground: just inside it, trees stand thin.
+			for (const y of ROWS) {
+				const edge = at(cover, -HALF_WIDTH_M + CELL_M * 0.5, y);
+				expect(edge).toBeGreaterThan(0);
+				expect(edge).toBeLessThan(at(cover, -HALF_WIDTH_M + EDGE_M * 2, y));
+			}
 		});
 	});
 
@@ -216,27 +216,19 @@ describe('cover', () => {
 	// tile borders was judged with more room than it had, and edges jumped at the borders.
 	it('does not depend on where tile borders fall across what was painted', () => {
 		const SHIFT_CELLS = SURFACE_TILE_CELLS / 2;
-		const wandering = { ...options, wanderM: 1.2 * METERS_PER_MM };
-		const here = coverTiles(
+		const still = coverTiles(
 			plains,
 			[forest(disc(0, 0, FOREST_RADIUS_M))],
-			wandering,
+			options,
 			new CoverCache(),
 		);
 		const shifted = coverTiles(
 			plains,
 			[forest(disc(SHIFT_CELLS * CELL_M, 0, FOREST_RADIUS_M))],
-			// The wander is anchored to the world: with none, only the room decides the edge.
-			{ ...wandering, wanderWavelengthM: Number.MAX_VALUE },
+			options,
 			new CoverCache(),
 		);
-		const still = coverTiles(
-			plains,
-			[forest(disc(0, 0, FOREST_RADIUS_M))],
-			{ ...wandering, wanderWavelengthM: Number.MAX_VALUE },
-			new CoverCache(),
-		);
-		expect(here.size).toBeGreaterThan(0);
+		expect(still.size).toBeGreaterThan(0);
 		const reach = Math.ceil(FOREST_RADIUS_M / CELL_M) + 2;
 		for (let j = -reach; j < reach; j += 3) {
 			for (let i = -reach; i < reach; i += 3) {

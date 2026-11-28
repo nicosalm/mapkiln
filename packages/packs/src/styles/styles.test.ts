@@ -687,8 +687,6 @@ describe('the styles together', () => {
 			wanderMm: terrain.water.wanderMm,
 			grainSizeMm: terrain.grain.sizeMm,
 			coverEdgeMm: terrain.coverEdgeMm,
-			coverWanderMm: terrain.coverWanderMm,
-			coverWanderWavelengthMm: terrain.coverWanderWavelengthMm,
 			coverSteepest: terrain.coverSteepest,
 			realm: {
 				band: terrain.realm.band,

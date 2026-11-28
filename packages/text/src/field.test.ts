@@ -46,6 +46,70 @@ describe('glyph fields', () => {
 		}
 	});
 
+	// A pixel is measured against the segments near it alone: that must change no byte.
+	it('gives the very bytes that measuring every pixel against every segment gives', async () => {
+		/** The field as it was first made: every pixel against every segment. */
+		const measuredWhole = (
+			contours: readonly Float64Array[],
+			pxPerUnit: number,
+			spread: number,
+		) => {
+			const field = glyphField(contours, pxPerUnit, spread);
+			const data = new Uint8Array(field.width * field.height);
+			for (let j = 0; j < field.height; j++) {
+				for (let i = 0; i < field.width; i++) {
+					const x = field.left + i + 0.5;
+					const y = field.top + j + 0.5;
+					let nearest = Number.POSITIVE_INFINITY;
+					let winding = 0;
+					for (const contour of contours) {
+						const n = contour.length / 2;
+						for (let k = 0; k < n; k++) {
+							const ax = (contour[k * 2] ?? 0) * pxPerUnit;
+							const ay = -(contour[k * 2 + 1] ?? 0) * pxPerUnit;
+							const bx = (contour[((k + 1) % n) * 2] ?? 0) * pxPerUnit;
+							const by = -(contour[((k + 1) % n) * 2 + 1] ?? 0) * pxPerUnit;
+							const dx = bx - ax;
+							const dy = by - ay;
+							const lengthSquared = dx * dx + dy * dy;
+							const t =
+								lengthSquared > 0
+									? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / lengthSquared))
+									: 0;
+							const ex = x - ax - dx * t;
+							const ey = y - ay - dy * t;
+							nearest = Math.min(nearest, ex * ex + ey * ey);
+							if (ay > y !== by > y && ax + ((y - ay) * dx) / dy <= x) winding += by > ay ? 1 : -1;
+						}
+					}
+					const distance = winding !== 0 ? Math.sqrt(nearest) : -Math.sqrt(nearest);
+					const value = Math.min(1, Math.max(0, 0.5 + distance / (2 * spread)));
+					data[j * field.width + i] = Math.round(value * BYTE_MAX);
+				}
+			}
+			return data;
+		};
+		const faces = await testFaces();
+		for (const id of ['kiln-sans-regular', 'kiln-serif-italic', 'kiln-hand-regular'] as const) {
+			const face = faces.get(id);
+			if (!face) throw new Error(`the face ${id} is missing`);
+			for (const [emPx, spread] of [
+				[64, 12],
+				[24, 3],
+				[40, 60],
+			] as const) {
+				for (const char of 'gW&i.Ж') {
+					const contours = face.contours(face.glyphOf(char.codePointAt(0) ?? 0));
+					const scale = emPx / face.unitsPerEm;
+					expect(
+						glyphField(contours, scale, spread).data,
+						`${id} ${char} ${emPx} ${spread}`,
+					).toEqual(measuredWhole(contours, scale, spread));
+				}
+			}
+		}
+	});
+
 	it('leaves an o open in its counter', async () => {
 		const regular = (await testFaces()).get('kiln-sans-regular');
 		if (!regular) throw new Error('the regular face is missing');

@@ -1,7 +1,15 @@
 import { fantasyPack, inkStyle } from '@map/packs';
+import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import { type DeriveInput, deriveMap } from './derive';
-import { archipelagoWorld, FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from './fixtures';
+import {
+	archipelagoRoutes,
+	archipelagoSettlements,
+	archipelagoWorld,
+	FIXTURE_EXTENT,
+	FIXTURE_FRAME,
+	FIXTURE_METERS_PER_MM,
+} from './fixtures';
 import type { EntitySeed } from './places';
 import { inputDigest, restoreScene, snapshotScene } from './scene-snapshot';
 
@@ -65,7 +73,7 @@ describe('scene snapshots', () => {
 		}
 	});
 
-	it('gives nothing once a name changes, and the same whatever faces are at hand', () => {
+	it('gives nothing once a name changes', () => {
 		const named = { ...input, names: { e_land: 'Aldmark' } };
 		const storedNamed = structuredClone(snapshotScene(named, derived, BUILD));
 		expect(restoreScene(storedNamed, named, BUILD)).toBeDefined();
@@ -73,7 +81,43 @@ describe('scene snapshots', () => {
 			restoreScene(storedNamed, { ...input, names: { e_land: 'Eldmark' } }, BUILD),
 		).toBeUndefined();
 		expect(restoreScene(storedNamed, input, BUILD)).toBeUndefined();
-		expect(restoreScene(storedNamed, { ...named, faces: new Map() }, BUILD)).toBeDefined();
+	});
+
+	// Regression: the faces were left out of the digest, so a map derived while its faces could
+	// not be read, with no name set on it, was stored and then shown in place of the named map
+	// on every later open, until an edit.
+	it('gives nothing once the faces names are set in come or go', async () => {
+		const faces = await testFaces();
+		const named = { ...input, names: { e_land: 'Aldmark' } };
+		const unread = deriveMap(named);
+		expect(unread.scene.labels ?? []).toHaveLength(0);
+		const storedUnread = structuredClone(snapshotScene(named, unread, BUILD));
+		expect(restoreScene(storedUnread, { ...named, faces }, BUILD)).toBeUndefined();
+		// With no faces and with an empty set of them no name is set: the two are one map.
+		expect(restoreScene(storedUnread, { ...named, faces: new Map() }, BUILD)).toBeDefined();
+		const read = deriveMap({ ...named, faces });
+		expect(read.scene.labels?.map(({ text }) => text)).toEqual(['ALDMARK']);
+		const storedRead = snapshotScene({ ...named, faces }, read, BUILD);
+		expect(restoreScene(storedRead, { ...named, faces }, BUILD)?.scene.labels).toHaveLength(1);
+		expect(restoreScene(storedRead, named, BUILD)).toBeUndefined();
+	});
+
+	// Regression: a route went into the digest without the name it bears, which says along
+	// which road a name is set.
+	it("gives nothing once a road's name is another road's", () => {
+		const [first, second, ...rest] = archipelagoRoutes();
+		if (!first || !second) throw new Error('the fixture draws routes');
+		const roads = {
+			...input,
+			points: archipelagoSettlements(),
+			names: { e_road: 'Salt Way' },
+		};
+		const one = { ...roads, routes: [{ ...first, entityId: 'e_road' }, second, ...rest] };
+		const other = { ...roads, routes: [first, { ...second, entityId: 'e_road' }, ...rest] };
+		expect(inputDigest(other)).not.toBe(inputDigest(one));
+		const storedOne = structuredClone(snapshotScene(one, deriveMap(one), BUILD));
+		expect(restoreScene(storedOne, one, BUILD)).toBeDefined();
+		expect(restoreScene(storedOne, other, BUILD)).toBeUndefined();
 	});
 
 	it('gives nothing once a zone is painted, grown, taken away or put under another class', () => {

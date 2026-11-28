@@ -2,7 +2,9 @@ import type { Found } from '@map/engine';
 import { GLYPH_STRIDE, type LabelItem } from '@map/scene';
 import type { FaceId } from '@map/text';
 import { describe, expect, it } from 'vitest';
+import { labelOf } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
+import { REVEAL_MARGIN_PX } from './config';
 import { Editor } from './editor.svelte';
 import { faces } from './faces';
 import type { Point } from './view';
@@ -17,6 +19,10 @@ const WEST = { x: -150_000, y: 0 };
 const EAST = { x: 150_000, y: 0 };
 const BARE = { x: 0, y: 250_000 };
 const OPEN_SEA = { x: 2_500_000, y: 0 };
+/** A point of the land near its corner, far from its middle. */
+const CORNER = { x: 300_000, y: 300_000 };
+/** Close enough that the canvas shows a part of the land only. */
+const CLOSE = 16;
 
 function square({ x, y }: Point, half: number): Float64Array {
 	return Float64Array.from([
@@ -401,5 +407,50 @@ describe('naming by pointing', () => {
 		editor.reveal(id);
 		expect(editor.view.centerX).toBeCloseTo(WEST.x, -3);
 		expect(editor.selectedId).toBe(id);
+	});
+
+	// Regression: the names whose labels are hidden were a new set at every read, and one that
+	// followed whatever a settlement in hand would be put as: every move of the pointer told
+	// the canvas they had changed, and it laid every label out for drawing again.
+	it('hides the same names as the very same set, wherever the pointer goes meanwhile', async () => {
+		const editor = await world();
+		const id = await name(editor, BARE, 'Aldmark');
+		const none = editor.hiddenLabels;
+		expect(none.size).toBe(0);
+		editor.aimPoint(editor.pageOf(EAST));
+		await expect.poll(() => editor.pointGhost?.at).toEqual(EAST);
+		expect(editor.hiddenLabels).toBe(none);
+		editor.rename(id);
+		const hidden = editor.hiddenLabels;
+		expect([...hidden]).toEqual([id]);
+		editor.aimPoint(editor.pageOf(BARE));
+		await expect.poll(() => editor.pointGhost?.at).toEqual(BARE);
+		expect(editor.hiddenLabels).toBe(hidden);
+	});
+
+	// Regression: another name is typed over the label, and a label may lie far from where its
+	// name holds on (a land's holds the middle of its land, wherever its seed lies). Renamed
+	// from its row in the outline, such a name was typed in a field off the canvas.
+	it('brings a name’s label into view when another name is typed for it', async () => {
+		const editor = await world();
+		const id = await name(editor, CORNER, 'Aldmark');
+		const label = labelOf(editor, id);
+		if (!label) throw new Error('Aldmark has no label');
+		const { widthPx, heightPx } = editor.viewport;
+		const onCanvas = ({ x, y }: Point, margin: number) =>
+			x >= margin && x <= widthPx - margin && y >= margin && y <= heightPx - margin;
+		editor.view = { ...editor.view, magnification: CLOSE };
+		// As its row's pencil does: the name is brought into view where it holds on, and renamed.
+		editor.reveal(id);
+		expect(onCanvas(editor.screenOf(CORNER), REVEAL_MARGIN_PX)).toBe(true);
+		expect(onCanvas(editor.labelMiddle(label), 0)).toBe(false);
+		editor.rename(id);
+		expect(editor.renamedLabel).toBe(label);
+		expect(onCanvas(editor.labelMiddle(label), REVEAL_MARGIN_PX)).toBe(true);
+		// A name whose label is in sight is renamed where the map is.
+		editor.cancelNaming();
+		const before = editor.view;
+		editor.rename(id);
+		expect(editor.view).toBe(before);
 	});
 });

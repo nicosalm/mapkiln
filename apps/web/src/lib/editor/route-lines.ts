@@ -119,10 +119,10 @@ export function nearestOnRoutes(
 }
 
 /**
- * The point halfway along a route's line as it is drawn, on the page: where the view goes to
- * show it. Nothing for a route with no line in sight.
+ * The point halfway along a route's line as it is drawn, with the ground there. Nothing for a
+ * route with no line in sight.
  */
-export function middleOf({ runs }: DrawnRoute): Point | undefined {
+export function middleOn({ id, runs }: DrawnRoute): OnRoute | undefined {
 	const lengths = runs.map(({ page }) => {
 		let length = 0;
 		for (let k = 0; k + 3 < page.length; k += 2) {
@@ -133,29 +133,40 @@ export function middleOf({ runs }: DrawnRoute): Point | undefined {
 		}
 		return length;
 	});
+	/** The point a share of the way along one stretch of a run, on the page and on the ground. */
+	const along = ({ page, ground }: DrawnRun, k: number, t: number): OnRoute => {
+		const between = (points: Float64Array, at: number) =>
+			(points[at] ?? 0) + ((points[at + 2] ?? 0) - (points[at] ?? 0)) * t;
+		return {
+			id,
+			page: { x: between(page, k), y: between(page, k + 1) },
+			ground: { x: between(ground, k), y: between(ground, k + 1) },
+			awayM: 0,
+		};
+	};
 	let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
-	for (const [index, { page }] of runs.entries()) {
+	for (const [index, run] of runs.entries()) {
 		if (left > (lengths[index] ?? 0)) {
 			left -= lengths[index] ?? 0;
 			continue;
 		}
+		const { page } = run;
 		for (let k = 0; k + 3 < page.length; k += 2) {
-			const ax = page[k] ?? 0;
-			const ay = page[k + 1] ?? 0;
-			const bx = page[k + 2] ?? 0;
-			const by = page[k + 3] ?? 0;
-			const length = Math.hypot(bx - ax, by - ay);
-			if (left <= length) {
-				const t = length > 0 ? left / length : 0;
-				return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t };
-			}
+			const length = Math.hypot(
+				(page[k + 2] ?? 0) - (page[k] ?? 0),
+				(page[k + 3] ?? 0) - (page[k + 1] ?? 0),
+			);
+			if (left <= length) return along(run, k, length > 0 ? left / length : 0);
 			left -= length;
 		}
 	}
 	const [first] = runs;
-	return first && first.page.length >= 2
-		? { x: first.page[0] ?? 0, y: first.page[1] ?? 0 }
-		: undefined;
+	return first && first.page.length >= 2 ? along(first, 0, 0) : undefined;
+}
+
+/** The point halfway along a route's line as it is drawn, on the page: where the view goes to show it. */
+export function middleOf(route: DrawnRoute): Point | undefined {
+	return middleOn(route)?.page;
 }
 
 /** Whether any point a route's line is drawn through lies within some bounds of the page. */

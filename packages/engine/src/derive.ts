@@ -3,6 +3,7 @@
 // Every stage keeps tile caches in `EngineCaches`, so a local edit recomputes only what it
 // touches.
 import {
+	type ClassId,
 	type ContentPack,
 	type SettingValues,
 	type StylePack,
@@ -12,7 +13,7 @@ import {
 	worldConfig,
 } from '@map/packs';
 import { type Bounds, REALMS, type Scene, type TerrainLook } from '@map/scene';
-import { cosSin, Fingerprint } from '@map/shared';
+import { cosSin, Fingerprint, hashString } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaLabelCache, areaClassOf, areaLabels } from './area-labels';
@@ -494,9 +495,36 @@ export function deriveMap(
 
 	const coastPaths = timed('coast', () => coastOf(input, layers.surface, caches));
 
+	// Relief rises class out of class by level, and cover in the order the pack gives it, the
+	// densest first: each layer's edges have a seed of their own, so a forest's edge never
+	// echoes a range's.
+	const edgesOf = (layer: AreaLayerId, order: readonly ClassId[]) => ({
+		generator: config.edges,
+		order,
+		metersPerMm: view.metersPerMm,
+		seed: hashString(`edge/${layer}`, frame.seed),
+	});
 	const outlines = timed('areas', () => ({
-		relief: areasOnLand(layers.relief, coastPaths, frame, caches.areas.relief),
-		cover: areasOnLand(layers.cover, coastPaths, frame, caches.areas.cover),
+		relief: areasOnLand(
+			layers.relief,
+			coastPaths,
+			frame,
+			caches.areas.relief,
+			edgesOf(
+				'relief',
+				[...content.relief].sort((a, b) => b.level - a.level).map(({ id }) => id),
+			),
+		),
+		cover: areasOnLand(
+			layers.cover,
+			coastPaths,
+			frame,
+			caches.areas.cover,
+			edgesOf(
+				'cover',
+				content.cover.map(({ id }) => id),
+			),
+		),
 	}));
 
 	const ground = timed('heights', () =>
@@ -561,8 +589,6 @@ export function deriveMap(
 				edgeM: style.terrain.coverEdgeMm * view.metersPerMm,
 				// Steepness is judged as the tilt draws it, so cover thins alike at every scale.
 				steepest: style.terrain.coverSteepest / look.liftPerM,
-				wanderM: style.terrain.coverWanderMm * view.metersPerMm,
-				wanderWavelengthM: style.terrain.coverWanderWavelengthMm * view.metersPerMm,
 			},
 			caches.cover,
 		),

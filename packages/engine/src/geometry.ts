@@ -56,6 +56,21 @@ export function pathsToRings(paths: Paths64, quantumM: number): Ring[] {
 	return paths.map((path) => pathToRing(path, quantumM));
 }
 
+/** Whether two lists of rings hold the very same points in the same order. */
+export function sameRings(a: readonly Path64[], b: readonly Path64[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let r = 0; r < a.length; r++) {
+		const one = a[r];
+		const other = b[r];
+		if (!one || !other || one.length !== other.length) return false;
+		if (one === other) continue;
+		for (let k = 0; k < one.length; k++) {
+			if (one[k]?.x !== other[k]?.x || one[k]?.y !== other[k]?.y) return false;
+		}
+	}
+	return true;
+}
+
 /** Adds every point of the paths to a fingerprint: equal digests mean the same outline. */
 export function addPaths(fingerprint: Fingerprint, paths: Paths64): void {
 	fingerprint.add(paths.length);

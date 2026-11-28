@@ -39,13 +39,13 @@ import {
 	Shader,
 	UniformGroup,
 } from 'pixi.js';
+import { rgb } from './color';
 import { CORNERS, meshIndices, STRIDES, type TileRelief, tileRelief } from './mesh';
 
 const T = SURFACE_TILE_CELLS;
 const S = SURFACE_SAMPLES;
 /** Channels per sample in the ground texture: height, distance from the shore, trees, flat cover. */
 const GROUND_CHANNELS = 4;
-const HEX_RADIX = 16;
 const BYTE_MAX = 255;
 /**
  * No ground is drawn through corners nearer than about this on screen: smaller triangles cost
@@ -835,15 +835,6 @@ function realmTexture(realms: TileRealms | undefined): BufferImageSource {
 		scaleMode: 'nearest',
 		addressMode: 'clamp-to-edge',
 	});
-}
-
-function rgb(hex: string): [number, number, number] {
-	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
-	return [
-		((value >> 16) & BYTE_MAX) / BYTE_MAX,
-		((value >> 8) & BYTE_MAX) / BYTE_MAX,
-		(value & BYTE_MAX) / BYTE_MAX,
-	];
 }
 
 /** Frees a tile's triangles; the corners they pick among are shared and stay. */

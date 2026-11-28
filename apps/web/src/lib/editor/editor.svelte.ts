@@ -120,7 +120,14 @@ import {
 	NAME_GROUPS,
 	nounOf,
 } from './names';
-import { drawnRoutes, middleOf, nearestOnRoutes, type OnRoute, showsWithin } from './route-lines';
+import {
+	drawnRoutes,
+	middleOf,
+	middleOn,
+	nearestOnRoutes,
+	type OnRoute,
+	showsWithin,
+} from './route-lines';
 import { routeTitles } from './route-titles';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
 import { STAGES, type StageId, stageById } from './stages';
@@ -182,6 +189,24 @@ export interface FoundHere extends Omit<Found, 'thing'> {
 	thing: MapThing;
 	/** The route's feature, for a route. */
 	routeId?: string;
+}
+
+/** What stands between ids listed in one text: no id holds it. */
+const ID_BREAK = '\n';
+
+/**
+ * Things found at a point, each once, in the order given: what a name set on the map stands
+ * for often lies under its own name, and is then found there too.
+ */
+function eachOnce(found: readonly FoundHere[]): FoundHere[] {
+	const seen = new Set<string>();
+	return found.filter(({ routeId, entityId }) => {
+		const key = routeId === undefined ? entityId : `route${ID_BREAK}${routeId}`;
+		if (key === undefined) return true;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 }
 
 /** What a pointer is over: everything there, uppermost first, and the point of the page asked. */
@@ -458,6 +483,17 @@ export class Editor {
 	entities = $state.raw<NamedEntity[]>([]);
 	/** Each of them by its id: the outline and the names' tags look them up by the hundred. */
 	#entityById = $derived(new Map(this.entities.map((entity) => [entity.id, entity])));
+	/**
+	 * The ids of the names whose labels are not drawn for now, as one text: the same names give
+	 * the same text, so what reads the set below is not told of a change while they are.
+	 */
+	#hiddenIds = $derived.by(() => {
+		const naming = this.naming;
+		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
+		const ids = [renamed, this.pointGhost?.moving, this.placingId];
+		return ids.filter((id) => id !== undefined).join(ID_BREAK);
+	});
+	#hiddenLabels = $derived(new Set(this.#hiddenIds === '' ? [] : this.#hiddenIds.split(ID_BREAK)));
 	/** Where each name stands in the latest scene, by entity id. */
 	places = $state.raw<ReadonlyMap<string, Placement>>(new Map());
 	/** The named thing that is selected. */
@@ -1148,7 +1184,12 @@ export class Editor {
 		const over = placing ? undefined : this.foundMark(this.markAt(page));
 		const road = placing ? undefined : this.foundRoute(this.routeAt(page));
 		const under = namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
-		return [...(along ? [along] : []), ...(over ? [over] : []), ...(road ? [road] : []), ...under];
+		return eachOnce([
+			...(along ? [along] : []),
+			...(over ? [over] : []),
+			...(road ? [road] : []),
+			...under,
+		]);
 	}
 
 	/**
@@ -1231,14 +1272,18 @@ export class Editor {
 		return this.scene?.labels?.find(({ provenance }) => provenance[0] === naming.entityId);
 	}
 
-	/** The middle of what a label covers, where it is drawn on the canvas, in pixels. */
-	labelMiddle({ x, y, heightM, bounds }: LabelItem): Point {
+	/** The middle of what a label covers, where it is drawn on the page. */
+	private labelPage({ x, y, heightM, bounds }: LabelItem): Point {
 		const liftPerM = this.scene?.terrain.liftPerM ?? 0;
-		const page = {
+		return {
 			x: x + (bounds.minX + bounds.maxX) * HALF,
 			y: y - heightM * liftPerM + (bounds.minY + bounds.maxY) * HALF,
 		};
-		return worldToScreen(page, this.view, this.bounds, this.viewport);
+	}
+
+	/** The middle of what a label covers, where it is drawn on the canvas, in pixels. */
+	labelMiddle(label: LabelItem): Point {
+		return worldToScreen(this.labelPage(label), this.view, this.bounds, this.viewport);
 	}
 
 	/**
@@ -1247,11 +1292,7 @@ export class Editor {
 	 * while it is taken to another: each label goes where it is let go.
 	 */
 	get hiddenLabels(): ReadonlySet<string> {
-		const naming = this.naming;
-		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
-		const moved = this.pointGhost?.moving;
-		const placed = this.placingId;
-		return new Set([renamed, moved, placed].flatMap((id) => (id === undefined ? [] : [id])));
+		return this.#hiddenLabels;
 	}
 
 	/** A settlement or a site as something found: under its name, where it stands. */
@@ -1452,6 +1493,30 @@ export class Editor {
 		this.view = clampToBounds({ ...this.view, centerX: page.x, centerY: page.y }, this.bounds);
 	}
 
+	/** Moves the map no farther than brings a point of the page into view. */
+	private bringIntoView(page: Point): void {
+		const { minX, minY, maxX, maxY } = this.pageInView;
+		const byX = page.x - Math.min(maxX, Math.max(minX, page.x));
+		const byY = page.y - Math.min(maxY, Math.max(minY, page.y));
+		if (byX === 0 && byY === 0) return;
+		const { centerX, centerY } = this.view;
+		this.view = clampToBounds(
+			{ ...this.view, centerX: centerX + byX, centerY: centerY + byY },
+			this.bounds,
+		);
+	}
+
+	/**
+	 * Brings where the name being typed is typed into view: over its label, where the map sets
+	 * one, which may lie far from where the name holds on.
+	 */
+	private showNaming(): void {
+		const label = this.renamedLabel;
+		const ground = this.namingAt;
+		const page = label ? this.labelPage(label) : ground && this.pageOf(ground);
+		if (page) this.bringIntoView(page);
+	}
+
 	/** Selects a name and brings it into view. */
 	reveal(id: string): void {
 		const entity = this.entity(id);
@@ -1536,6 +1601,7 @@ export class Editor {
 		this.#asked += 1;
 		this.select(entity.id);
 		this.naming = { entityId: entity.id };
+		this.showNaming();
 	}
 
 	/** Starts typing a road's name: another, where it has one; its first, where it has none. */
@@ -1547,6 +1613,7 @@ export class Editor {
 		const { entityId } = route;
 		this.naming =
 			entityId !== undefined && this.entity(entityId) ? { entityId } : { route: routeId };
+		this.showNaming();
 	}
 
 	/** The road a name names, by the name's entity's id. */
@@ -1563,6 +1630,9 @@ export class Editor {
 			({ provenance }) => route.entityId !== undefined && provenance[0] === route.entityId,
 		);
 		if (label) return { x: label.x, y: label.y };
+		const drawn = this.#drawnRoutes.find((each) => each.id === route.id);
+		const halfway = drawn && middleOn(drawn);
+		if (halfway) return halfway.ground;
 		const middle = Math.floor(route.path.length / 4) * 2;
 		return { x: route.path[middle] ?? 0, y: route.path[middle + 1] ?? 0 };
 	}
@@ -1783,6 +1853,7 @@ export class Editor {
 	 * click before the name is given puts it at that click instead.
 	 */
 	async putPointAt(page: Point, free = false): Promise<void> {
+		const asked = ++this.#asked;
 		const over = this.foundMark(this.markAt(page));
 		if (over) {
 			this.select(over.entityId);
@@ -1791,7 +1862,8 @@ export class Editor {
 		const chosen = this.pointClass;
 		if (!chosen || !this.canEdit) return;
 		const ghost = await this.ghostAt(page, free, chosen.id);
-		if (!ghost) return;
+		// Whatever was asked for meanwhile wins: a later click, or the name a double click types.
+		if (!ghost || asked !== this.#asked) return;
 		const waiting = this.naming && 'point' in this.naming ? this.naming.point : undefined;
 		const entityId = waiting?.entityId ?? `e_${crypto.randomUUID()}`;
 		this.select(undefined);
@@ -2435,6 +2507,13 @@ export class Editor {
 		this.#placedAhead = this.#placedAhead.filter(({ placed }) => named(placed.id));
 		const naming = this.naming;
 		if (naming && 'entityId' in naming && !named(naming.entityId)) this.naming = undefined;
+		// So is a road's first name once the road is gone; of a road named meanwhile, the name
+		// it has got is the one typed over.
+		if (naming && 'route' in naming) {
+			const route = routes.find(({ id }) => id === naming.route);
+			const got = route?.entityId;
+			this.naming = got !== undefined && named(got) ? { entityId: got } : route && naming;
+		}
 		this.style = resolveStyle(style);
 		this.typeface = typeface;
 		this.settings = settings;

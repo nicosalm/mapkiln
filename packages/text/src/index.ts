@@ -7,6 +7,7 @@ export {
 	type GlyphBox,
 	loadFaces,
 	type PathStep,
+	pathData,
 } from './face';
 export {
 	DEFAULT_TYPEFACE,

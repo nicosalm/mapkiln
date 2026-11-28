@@ -1,7 +1,14 @@
 // Coastline noise on a fixed world-space octave ladder: a finer-scale map adds octaves
 // without moving the coarse shape. Integer-hashed noise keeps it identical in every browser.
+// The edges of painted relief and cover are roughened by it too.
 import type { SurfaceGenerator } from '@map/packs';
 import { noise3 } from '@map/shared';
+
+/** What of a generator shapes the noise: its octaves, how they fade, and how it is warped. */
+export type NoiseSpectrum = Pick<
+	SurfaceGenerator,
+	'lacunarity' | 'ladderAnchorM' | 'spectralSlope' | 'warpOfWavelength'
+>;
 
 const WARP_Z_X = 101.3;
 const WARP_Z_Y = 202.7;
@@ -24,7 +31,7 @@ function spectralSpread(lacunarity: number, slope: SurfaceGenerator['spectralSlo
 }
 
 export function octaveLadder(
-	generator: SurfaceGenerator,
+	generator: Pick<NoiseSpectrum, 'lacunarity' | 'ladderAnchorM'>,
 	finestM: number,
 	coarsestM: number,
 ): number[] {
@@ -47,7 +54,7 @@ export function coastNoise(
 	y: number,
 	baseWavelength: number,
 	ladder: readonly number[],
-	generator: SurfaceGenerator,
+	generator: NoiseSpectrum,
 	seed: number,
 ): number {
 	const warp = generator.warpOfWavelength * baseWavelength;

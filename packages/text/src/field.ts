@@ -18,6 +18,60 @@ export interface GlyphField {
 
 const BYTE_MAX = 255;
 const HALF = 0.5;
+/** A segment is four numbers: ax, ay, bx, by. */
+const SEGMENT_STRIDE = 4;
+
+/**
+ * The segments near each of the square cells, `cellPx` wide, that a grid is cut into: those
+ * that cross the cell or one beside it. Any segment within `cellPx` of a point of a cell is
+ * among them, so with cells as wide as the spread a pixel is measured against every segment
+ * that can say anything of it, and against few of the others.
+ */
+function segmentsNear(
+	segments: readonly number[],
+	left: number,
+	top: number,
+	columns: number,
+	rows: number,
+	cellPx: number,
+): Int32Array[] {
+	const count = segments.length / SEGMENT_STRIDE;
+	const column = (x: number) => Math.min(columns - 1, Math.max(0, Math.floor((x - left) / cellPx)));
+	const row = (y: number) => Math.min(rows - 1, Math.max(0, Math.floor((y - top) / cellPx)));
+	// The cells each segment's box crosses: fromI, toI, fromJ, toJ.
+	const spans = new Int32Array(count * SEGMENT_STRIDE);
+	for (let s = 0; s < count; s++) {
+		const at = s * SEGMENT_STRIDE;
+		const ax = segments[at] ?? 0;
+		const ay = segments[at + 1] ?? 0;
+		const bx = segments[at + 2] ?? 0;
+		const by = segments[at + 3] ?? 0;
+		spans[at] = column(Math.min(ax, bx));
+		spans[at + 1] = column(Math.max(ax, bx));
+		spans[at + 2] = row(Math.min(ay, by));
+		spans[at + 3] = row(Math.max(ay, by));
+	}
+	const near: Int32Array[] = [];
+	const found = new Int32Array(count);
+	for (let j = 0; j < rows; j++) {
+		for (let i = 0; i < columns; i++) {
+			let n = 0;
+			for (let s = 0; s < count; s++) {
+				const at = s * SEGMENT_STRIDE;
+				if (
+					(spans[at] ?? 0) <= i + 1 &&
+					(spans[at + 1] ?? 0) >= i - 1 &&
+					(spans[at + 2] ?? 0) <= j + 1 &&
+					(spans[at + 3] ?? 0) >= j - 1
+				) {
+					found[n++] = at;
+				}
+			}
+			near.push(found.slice(0, n));
+		}
+	}
+	return near;
+}
 
 /**
  * The field of a glyph's outline drawn `pxPerUnit` pixels to each font unit, reaching
@@ -55,12 +109,19 @@ export function glyphField(contours: Contours, pxPerUnit: number, spreadPx: numb
 	const width = Math.ceil(maxX + spreadPx) - left;
 	const height = Math.ceil(maxY + spreadPx) - top;
 	const data = new Uint8Array(width * height);
+	// No pixel farther than the spread from the outline reads otherwise than one at the spread:
+	// each is measured against the segments near its cell alone.
+	const cellPx = Math.max(spreadPx, 1);
+	const columns = Math.ceil(width / cellPx);
+	const near = segmentsNear(segments, left, top, columns, Math.ceil(height / cellPx), cellPx);
+	const farthest = spreadPx * spreadPx;
 	const crossings: number[] = [];
 	for (let j = 0; j < height; j++) {
 		const y = top + j + HALF;
+		const cellRow = Math.floor((j + HALF) / cellPx) * columns;
 		// Where each edge crosses this row, and which way: the winding inside the outline is not zero.
 		crossings.length = 0;
-		for (let s = 0; s < segments.length; s += 4) {
+		for (let s = 0; s < segments.length; s += SEGMENT_STRIDE) {
 			const ay = segments[s + 1] ?? 0;
 			const by = segments[s + 3] ?? 0;
 			if (ay > y === by > y) continue;
@@ -79,8 +140,11 @@ export function glyphField(contours: Contours, pxPerUnit: number, spreadPx: numb
 				winding += crossings[(order[next] ?? 0) * 2 + 1] ?? 0;
 				next++;
 			}
-			let nearest = Number.POSITIVE_INFINITY;
-			for (let s = 0; s < segments.length; s += 4) {
+			let nearest = farthest;
+			const beside = near[cellRow + Math.floor((i + HALF) / cellPx)];
+			if (!beside) continue;
+			for (let k = 0; k < beside.length; k++) {
+				const s = beside[k] ?? 0;
 				const ax = segments[s] ?? 0;
 				const ay = segments[s + 1] ?? 0;
 				const dx = (segments[s + 2] ?? 0) - ax;

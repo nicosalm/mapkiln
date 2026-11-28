@@ -501,6 +501,41 @@ describe('the names of settlements and sites', () => {
 		}
 	});
 
+	// Regression: what a name set before these covers was kept by the name's key, though it is
+	// drawn where the view's tilt lifts it. Under another tilt a kept cache went on barring the
+	// place the name had been drawn at, and left free the place it is drawn at now.
+	it('keep clear of a name set before them where the tilt at hand draws it, kept as afresh', () => {
+		const LIFT_PER_M = 2;
+		/** Lifted, the name is drawn this far up the page from where it lies. */
+		const LIFTED_M = 30 * METERS_PER_MM;
+		const points = [standing('p', 'town', 0, 0)];
+		const names = { p: 'Holt' };
+		const [alone] = labels(points, names);
+		if (!alone) throw new Error('a town with nothing near it has its name');
+		const wanted = onPage(alone);
+		// A name that covers the town's first place while the view is tilted, and lies far south.
+		const before: LabelItem = {
+			...nameBefore('r', 0, 0, 1).label,
+			x: wanted.minX,
+			y: wanted.minY + LIFTED_M,
+			heightM: LIFTED_M / LIFT_PER_M,
+			bounds: {
+				minX: 0,
+				minY: 0,
+				maxX: wanted.maxX - wanted.minX,
+				maxY: wanted.maxY - wanted.minY,
+			},
+		};
+		const earlier = { labels: [before] };
+		const cache = new LabelCache();
+		const [tilted] = labels(points, names, { cache, earlier, liftPerM: LIFT_PER_M });
+		expect(tilted && onPage(tilted)).not.toEqual(wanted);
+		const [kept] = labels(points, names, { cache, earlier });
+		const [fresh] = labels(points, names, { earlier });
+		expect(fresh && onPage(fresh)).toEqual(wanted);
+		expect(kept?.key).toBe(fresh?.key);
+	});
+
 	it('are the same from a kept cache as worked out afresh, whatever changes between', () => {
 		// Spread over several of the cells marks and names are looked up in, so a name may stand
 		// near another across the line between two cells.

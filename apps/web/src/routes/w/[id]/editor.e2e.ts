@@ -513,6 +513,11 @@ async function nameInkAbout(
 const WEST_PX = -60;
 const EAST_PX = 60;
 const FOREST_HALF_PX = 15;
+/**
+ * A point of the forest off its middle line: inside its edge wherever that has moved to, since
+ * the edge of a stroke of the default brush, 18 pixels from the line, moves in by 7 at most.
+ */
+const IN_FOREST_PX = 8;
 /** Where the pointer waits while the canvas is read, below the canvas's middle: on bare land. */
 const PARK_BELOW_PX = 80;
 /**
@@ -546,7 +551,7 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
 	const row = outline.getByRole('button', { name: /^Greywood/ });
 	await expect(row).toHaveAttribute('aria-current', 'true');
-	await page.mouse.move(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await page.mouse.move(cx + WEST_PX, cy + IN_FOREST_PX);
 	await expect(page.locator('[data-slot="point-cue"]')).toHaveText('Greywood, forest');
 
 	// Its name is set across the forest: closer in it is ink where it was named, and a click
@@ -567,7 +572,7 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await page.keyboard.press('Escape');
 	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
 	// ...and so does one on the forest itself, where its name is too small to draw.
-	await page.mouse.dblclick(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await page.mouse.dblclick(cx + WEST_PX, cy + IN_FOREST_PX);
 	await expect(renaming).toBeFocused();
 	await page.keyboard.press('Escape');
 
@@ -794,11 +799,11 @@ test('views the map without changing it: what is named is selected, and nothing 
 
 	// The pointer says what is named under it, and nothing over land with no name.
 	const cue = page.locator('[data-slot="point-cue"]');
-	await page.mouse.move(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await page.mouse.move(cx + WEST_PX, cy + IN_FOREST_PX);
 	await expect(cue).toHaveText('Greywood, forest');
 	await page.mouse.move(cx, cy + 80);
 	await expect(cue).toHaveCount(0);
-	await page.mouse.click(cx + WEST_PX, cy + FOREST_HALF_PX);
+	await page.mouse.click(cx + WEST_PX, cy + IN_FOREST_PX);
 	await expect(row).toHaveAttribute('aria-current', 'true');
 
 	// Closer in, a double click on its name types none, and a drag from its name moves the map

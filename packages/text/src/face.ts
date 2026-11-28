@@ -22,12 +22,35 @@ export type PathStep =
 	| { type: 'C'; x1: number; y1: number; x2: number; y2: number; x: number; y: number }
 	| { type: 'Z' };
 
+/** A glyph's outline as SVG path data, each of its points written as `at` places it. */
+export function pathData(steps: readonly PathStep[], at: (x: number, y: number) => string): string {
+	let d = '';
+	for (const step of steps) {
+		if (step.type === 'M' || step.type === 'L') d += `${step.type}${at(step.x, step.y)}`;
+		else if (step.type === 'Q') d += `Q${at(step.x1, step.y1)} ${at(step.x, step.y)}`;
+		else if (step.type === 'C') {
+			d += `C${at(step.x1, step.y1)} ${at(step.x2, step.y2)} ${at(step.x, step.y)}`;
+		} else d += 'Z';
+	}
+	return d;
+}
+
 /** How far a flattened curve may stray from the curve itself, in font units. */
 const FLATNESS_UNITS = 0.25;
 /** A quadratic's points stray from its chord by at most a quarter of its control's offset. */
 const QUADRATIC_STRAY = 0.25;
 /** A cubic's points stray from its chord by at most three quarters of its controls' offsets. */
 const CUBIC_STRAY = 0.75;
+/** A contour closes round some ink from three points on: x, y pairs. */
+const MIN_CONTOUR_COORDS = 6;
+
+/**
+ * Euclidean length. `Math.hypot` may round differently between JavaScript engines, while
+ * `Math.sqrt` is correctly rounded everywhere, so every browser cuts a curve into as many pieces.
+ */
+function length(dx: number, dy: number): number {
+	return Math.sqrt(dx * dx + dy * dy);
+}
 
 function step(command: PathCommand): PathStep {
 	const { type, x = 0, y = 0, x1 = 0, y1 = 0, x2 = 0, y2 = 0 } = command;
@@ -56,7 +79,7 @@ function flattened(steps: readonly PathStep[]): Contours {
 	let x = 0;
 	let y = 0;
 	const close = () => {
-		if (points.length >= 6) contours.push(Float64Array.from(points));
+		if (points.length >= MIN_CONTOUR_COORDS) contours.push(Float64Array.from(points));
 		points = [];
 	};
 	for (const s of steps) {
@@ -70,7 +93,7 @@ function flattened(steps: readonly PathStep[]): Contours {
 			y = s.y;
 			points.push(x, y);
 		} else if (s.type === 'Q') {
-			const n = pieces(QUADRATIC_STRAY * Math.hypot(x - 2 * s.x1 + s.x, y - 2 * s.y1 + s.y));
+			const n = pieces(QUADRATIC_STRAY * length(x - 2 * s.x1 + s.x, y - 2 * s.y1 + s.y));
 			for (let k = 1; k <= n; k++) {
 				const t = k / n;
 				const u = 1 - t;
@@ -85,8 +108,8 @@ function flattened(steps: readonly PathStep[]): Contours {
 			const stray =
 				CUBIC_STRAY *
 				Math.max(
-					Math.hypot(x - 2 * s.x1 + s.x2, y - 2 * s.y1 + s.y2),
-					Math.hypot(s.x1 - 2 * s.x2 + s.x, s.y1 - 2 * s.y2 + s.y),
+					length(x - 2 * s.x1 + s.x2, y - 2 * s.y1 + s.y2),
+					length(s.x1 - 2 * s.x2 + s.x, s.y1 - 2 * s.y2 + s.y),
 				);
 			const n = pieces(stray);
 			for (let k = 1; k <= n; k++) {

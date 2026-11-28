@@ -2,6 +2,7 @@
 // listed here, each within its range, and everything else stays the packs'. A setting is one
 // number: where it is read from, and how the world's configuration looks with it changed.
 import { type ClimateGenerator, climateGenerator } from './content/climate';
+import { type EdgeGenerator, edgeGenerator } from './content/edge';
 import { type PointGenerator, pointGenerator } from './content/points';
 import { type PoliticalGenerator, politicalGenerator } from './content/political';
 import { type RouteGenerator, routeGenerator } from './content/routes';
@@ -12,6 +13,8 @@ import type { StylePack, TerrainStyle } from './styles/types';
 /** Everything a world's settings can reach: how its ground and water are made, and how they are shown. */
 export interface WorldConfig {
 	terrain: TerrainGenerator;
+	/** How the edges of painted relief and cover are roughened. */
+	edges: EdgeGenerator;
 	watercourses: WatercourseGenerator;
 	climate: ClimateGenerator;
 	political: PoliticalGenerator;
@@ -293,6 +296,7 @@ export type SettingValues = Readonly<Record<string, number>>;
 export function worldConfig(style: StylePack, values: SettingValues = {}): WorldConfig {
 	let config: WorldConfig = {
 		terrain: terrainGenerator,
+		edges: edgeGenerator,
 		watercourses: watercourseGenerator,
 		climate: climateGenerator,
 		political: politicalGenerator,

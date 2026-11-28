@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { FACE_IDS, FACE_STYLES, type FaceId, faceIdOf, TYPEFACES } from './faces';
+import { readFile } from 'node:fs/promises';
+import { describe, expect, it, vi } from 'vitest';
+import { Face } from './face';
+import { FACE_IDS, FACE_STYLES, type FaceId, faceIdOf, TYPEFACE_FILES, TYPEFACES } from './faces';
 import { testFaces } from './testing';
 
 const faces = await testFaces();
@@ -74,6 +76,29 @@ describe('faces', () => {
 		// An o has two contours: its outside and its counter.
 		expect(regular.contours(glyph('o'))).toHaveLength(2);
 		expect(regular.box(glyph(' '))).toEqual({ minX: 0, minY: 0, maxX: 0, maxY: 0 });
+	});
+
+	// Regression: the pieces a curve is cut into were counted from `Math.hypot`, which engines
+	// may round differently, so two browsers could cut a glyph differently and box its ink
+	// differently. `Math.sqrt` is rounded alike everywhere.
+	it('cuts curves into pieces without Math.hypot, so every browser cuts them alike', async () => {
+		const file = new URL(`../fonts/${TYPEFACE_FILES.sans.regular}`, import.meta.url);
+		const bytes = await readFile(file);
+		const fresh = new Face(
+			'kiln-sans-regular',
+			bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+		);
+		const hypot = vi.spyOn(Math, 'hypot').mockImplementation(() => {
+			throw new Error('Math.hypot was called');
+		});
+		try {
+			for (const char of 'OSga&') {
+				const g = fresh.glyphOf(char.codePointAt(0) ?? 0);
+				expect(fresh.contours(g)).toEqual(regular.contours(g));
+			}
+		} finally {
+			hypot.mockRestore();
+		}
 	});
 
 	it('flattens every curve to within a quarter of a font unit of the curve', () => {

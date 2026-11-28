@@ -340,8 +340,10 @@ describe('how a range meets the plain', () => {
 	it('as foothills: its outer belt is far lower and far gentler than its middle', () => {
 		const belt = [RANGE_RADIUS_M * 0.93, RANGE_RADIUS_M] as const;
 		const middle = [0, RANGE_RADIUS_M * 0.5] as const;
-		expect(tallestBetween(...belt)).toBeLessThan(tallestBetween(...middle) * 0.25);
-		expect(steepBetween(...belt)).toBeLessThan(steepBetween(...middle) * 0.4);
+		// The belt begins at the range's edge itself, where the ground first rises: an edge is
+		// roughened before the ground is raised from it, and nothing of it wanders in after.
+		expect(tallestBetween(...belt)).toBeLessThan(tallestBetween(...middle) * 0.3);
+		expect(steepBetween(...belt)).toBeLessThan(steepBetween(...middle) * 0.6);
 	});
 
 	it('with every peak at full height when the pack asks for no foothills', () => {

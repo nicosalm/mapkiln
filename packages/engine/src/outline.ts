@@ -1,6 +1,6 @@
-// Natural outlines of painted areas, after mapgen4's coastlines: the zero contour of signed
-// distance to the painted edge plus corridor-scaled noise in a band around it. Coasts use it,
-// and so do the edges of mountain ranges, forests and other painted areas.
+// The natural outline of painted land, after mapgen4's coastlines: the zero contour of signed
+// distance to the painted edge plus corridor-scaled noise in a band around it. The edges of
+// painted relief and cover are roughened by themselves (`natural-edge.ts`): inward only.
 //
 // The field is computed in world-anchored tiles. A tile's values depend only on the land mask
 // and edge samples within a fixed padding, so each tile is fingerprinted and recomputed only

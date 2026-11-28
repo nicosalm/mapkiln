@@ -13,8 +13,8 @@ import {
 	type Path64,
 	type Paths64,
 } from 'clipper2-ts';
-import { AreaCaches, type AreaOp, overlaps, sameRings } from './areas';
-import type { WorldFrame } from './geometry';
+import { AreaCaches, type AreaOp, overlaps } from './areas';
+import { sameRings, type WorldFrame } from './geometry';
 import {
 	type Ground,
 	type GroundPoint,

@@ -1,6 +1,6 @@
 // Area paint layers (relief, cover): each op paints a class over an area or clears it, with
-// overwrite semantics, so areas of different classes never overlap. They are then cut to the
-// land.
+// overwrite semantics, so areas of different classes never overlap. Their edges are roughened
+// (`natural-edge.ts`), and they are then cut to the land.
 import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
 import {
@@ -14,7 +14,8 @@ import {
 	type Rect64,
 } from 'clipper2-ts';
 import { PrefixFold } from './fold';
-import { ringToPath, type WorldFrame } from './geometry';
+import { ringToPath, sameRings, type WorldFrame } from './geometry';
+import { EdgeCache, type NaturalEdges, naturalAreas } from './natural-edge';
 import { apply, sourceOf } from './surface';
 
 export type AreaLayerId = 'relief' | 'cover';
@@ -72,6 +73,7 @@ interface CutArea {
 /** Results reused between derives, per area layer. */
 export class AreaCaches {
 	readonly fold = new AreaFoldCache();
+	readonly edges = new EdgeCache();
 	/** The areas on land as last cut, kept while what was painted and the coast both stand. */
 	onLand?: { painted: AreaFold; land: Paths64; areas: Map<ClassId, Paths64> };
 	/**
@@ -83,25 +85,10 @@ export class AreaCaches {
 	cuts = 0;
 }
 
-/** Whether two lists of rings hold the very same points in the same order. */
-export function sameRings(a: readonly Path64[], b: readonly Path64[]): boolean {
-	if (a.length !== b.length) return false;
-	for (let r = 0; r < a.length; r++) {
-		const one = a[r];
-		const other = b[r];
-		if (!one || !other || one.length !== other.length) return false;
-		if (one === other) continue;
-		for (let k = 0; k < one.length; k++) {
-			if (one[k]?.x !== other[k]?.x || one[k]?.y !== other[k]?.y) return false;
-		}
-	}
-	return true;
-}
-
 /**
- * Every painted class, cut to the land. An area keeps exactly the shape it was painted with:
- * areas are drawn as relief and soft cover, which fade at their edges on their own, so what
- * is painted is what is covered. `land` is the derived coastline in world units.
+ * Every painted class, cut to the land. What was painted bounds an area: given `edges`, its
+ * edge is roughened inward from there, and without them it keeps exactly the shape it was
+ * painted with. `land` is the derived coastline in world units.
  *
  * A class is cut by the rings of the coast whose bounds meet its own: no other can touch it.
  * While those rings and what was painted with the class stand, so does its area, whatever
@@ -112,8 +99,12 @@ export function areasOnLand(
 	land: Paths64,
 	frame: WorldFrame,
 	caches: AreaCaches,
+	edges?: Omit<NaturalEdges, 'quantumM'>,
 ): Map<ClassId, Paths64> {
-	const painted = caches.fold.fold(ops, frame);
+	const folded = caches.fold.fold(ops, frame);
+	const painted = edges
+		? naturalAreas(folded, ops, { ...edges, quantumM: frame.quantumM }, caches.edges)
+		: folded;
 	// The fold and the coast are the very same objects while nothing changed them.
 	if (caches.onLand?.painted === painted && caches.onLand.land === land) return caches.onLand.areas;
 	const areas = new Map<ClassId, Paths64>();

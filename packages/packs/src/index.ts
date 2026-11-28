@@ -1,4 +1,5 @@
 export { type ClimateGenerator, climateGenerator } from './content/climate';
+export { type EdgeGenerator, edgeGenerator } from './content/edge';
 export { fantasyPack } from './content/fantasy';
 export { type PointGenerator, pointGenerator } from './content/points';
 export { type PoliticalGenerator, politicalGenerator } from './content/political';

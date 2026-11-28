@@ -31,7 +31,7 @@ import {
 import { clamp01, smoothstep } from '../math';
 import { scatter, variations } from '../scatter';
 import { SegmentIndex } from '../segments';
-import { roomAround, roomPadCells, wanderShare } from './edge';
+import { roomAround, roomPadCells } from './edge';
 import { SeaCache, seaField } from './sea';
 
 const T = SURFACE_TILE_CELLS;
@@ -46,14 +46,6 @@ const SIZE_Z = 12.6;
  * many cells: enough to tell a thin stroke, which must rise at once, from a wide one.
  */
 const ROOM_CELLS = 15;
-const OUTLINE_Z = 33.8;
-/**
- * An edge wanders by at most this share of the room relief has around it, where it has all
- * the room the largest peaks need. With less room the share shrinks by the square of how much
- * less, so thin and middling strokes keep nearly all of their shape and a wide one gets a
- * ragged edge.
- */
-const ROOM_SHARE = 0.6;
 /**
  * Even the thinnest stroke is raised: the ground is fully in within this share of the room,
  * however short that is of the usual ramp.
@@ -472,34 +464,6 @@ function roomField(
 }
 
 /**
- * How a relief edge wanders inward: by a share that swings from place to place, in broad bays
- * with finer ones on them, of the most the room around allows. So a range keeps the shape it
- * was given without keeping the brush's outline. One wander serves the ground's rise and the
- * sizing of peaks, so both follow the same edge.
- */
-interface EdgeWander {
-	/** The share of its full wander an edge takes at a point, 0 to 1. */
-	shareAt(x: number, y: number): number;
-	/** The most an edge wanders, in meters, where the relief around runs this deep. */
-	most(widestM: number): number;
-}
-
-function edgeWander(generator: TerrainGenerator, metersPerMm: number, seed: number): EdgeWander {
-	const mostM = generator.outlineWanderMm * metersPerMm;
-	const wavelengthM = generator.outlineWavelengthMm * metersPerMm;
-	const roomiestM = roomCapMm(generator) * metersPerMm;
-	return {
-		shareAt(x, y) {
-			return wanderShare(x, y, wavelengthM, OUTLINE_Z, seed);
-		},
-		most(widestM) {
-			const roomy = widestM / roomiestM;
-			return Math.min(mostM, widestM * ROOM_SHARE * roomy * roomy);
-		},
-	};
-}
-
-/**
  * What a level's relief calls for at a point. Read from the region's coarse fields and
  * world-anchored noise only, so every tile places and shapes a peak alike.
  */
@@ -520,7 +484,6 @@ interface PeakPlaces {
 
 function peakPlaces(
 	room: RoomField,
-	wander: EdgeWander,
 	generator: TerrainGenerator,
 	metersPerMm: number,
 	seed: number,
@@ -534,9 +497,7 @@ function peakPlaces(
 		const widest = sampleGrid(room.grid, room.widest, x, y);
 		if (widest <= 0) return undefined;
 		const depth = sampleGrid(room.grid, room.depth, x, y);
-		if (depth <= 0) return undefined;
-		const inside = depth - wander.most(widest) * wander.shareAt(x, y);
-		return inside > 0 ? { way: clamp01(inside / widest), widest } : undefined;
+		return depth > 0 ? { way: clamp01(depth / widest), widest } : undefined;
 	};
 	return {
 		spacingAt(x, y) {
@@ -905,7 +866,6 @@ function computeTile(
 	const room = roomOf(depths.find((depth) => depth !== undefined));
 	const sunkRooms = sunk.map(roomOf);
 	const edgeSeed = hashString('terrain/edge', frame.seed);
-	const wander = edgeWander(generator, metersPerMm, edgeSeed);
 	// A level's peaks are built when the tile first needs them, once for all levels with the
 	// same room as far as the tile reads it.
 	const fields = new Map<RoomField, PeakField>();
@@ -921,7 +881,7 @@ function computeTile(
 				generator,
 				metersPerMm,
 				sizes,
-				peakPlaces(room, wander, generator, metersPerMm, edgeSeed),
+				peakPlaces(room, generator, metersPerMm, edgeSeed),
 				peakSeed,
 			);
 			fields.set(room, field);
@@ -932,23 +892,16 @@ function computeTile(
 	const foldWavelengthM = generator.peakSpacingMm * metersPerMm * generator.foldWavelengthOfSpacing;
 	/** The height relief adds at a cell of the window: rolling ground, and each level's peaks. */
 	const reliefAt = (k: number, x: number, y: number): number => {
-		// The ground rises from each level's edge, wandered inward, over a ramp no longer than
-		// the room allows. Away from any relief there is no room, and nothing to work out.
+		// The ground rises from each level's edge over a ramp no longer than the room allows.
+		// Away from any relief there is no room, and nothing to work out.
 		const rampM = Math.min(edgeRampM, (room?.[k] ?? 0) * RAMP_OF_ROOM);
 		if (rampM <= 0) return 0;
 		const fromM = generator.peakStartOfRamp * rampM;
-		let wandered: number | undefined;
 		let intent = 0;
 		masks.levels.forEach((level, index) => {
 			const depth = depths[index]?.[k] ?? 0;
-			let within = 0;
-			if (level.painted && depth > fromM) {
-				wandered ??= wander.shareAt(x, y);
-				const { room: around } = level.painted;
-				const widest = sampleGrid(around.grid, around.widest, x, y);
-				const inside = depth - wander.most(widest) * wandered;
-				if (inside > fromM) within = smoothstep((inside - fromM) / (rampM - fromM));
-			}
+			const within =
+				level.painted && depth > fromM ? smoothstep((depth - fromM) / (rampM - fromM)) : 0;
 			entered[index] = within;
 			intent += level.share * within;
 		});
@@ -990,21 +943,18 @@ function computeTile(
 	};
 	/**
 	 * How far into a basin a cell of the window lies, 0 to 1, and how far the ground is let
-	 * down there. A basin's edge wanders and eases in as a range's does.
+	 * down there. A basin's edge eases in as a range's does.
 	 */
-	const basinAt = (k: number, x: number, y: number): { low: number; dropM: number } => {
+	const basinAt = (k: number): { low: number; dropM: number } => {
 		let low = 0;
 		let dropM = 0;
 		masks.basins.forEach((basin, index) => {
 			const depth = sunk[index]?.[k] ?? 0;
 			const rampM = Math.min(edgeRampM, (sunkRooms[index]?.[k] ?? 0) * RAMP_OF_ROOM);
 			if (depth <= 0 || rampM <= 0) return;
-			const { room: around } = basin.painted;
-			const widest = sampleGrid(around.grid, around.widest, x, y);
-			const inside = depth - wander.most(widest) * wander.shareAt(x, y);
 			const fromM = generator.peakStartOfRamp * rampM;
-			if (inside <= fromM) return;
-			const within = smoothstep((inside - fromM) / (rampM - fromM));
+			if (depth <= fromM) return;
+			const within = smoothstep((depth - fromM) / (rampM - fromM));
 			low = Math.max(low, within);
 			dropM += basin.dropM * within;
 		});
@@ -1027,7 +977,7 @@ function computeTile(
 			if (cells > -offshoreCells) nearShore = true;
 			if (toCoast <= 0) {
 				// Water beside low ground is as low: its tone reaches the very shore.
-				if (lows) lows[cell] = basinAt(k, x, y).low;
+				if (lows) lows[cell] = basinAt(k).low;
 				continue;
 			}
 			const swell = noise3(x / lowlandWavelengthM, y / lowlandWavelengthM, LOWLAND_Z, lowlandSeed);
@@ -1037,7 +987,7 @@ function computeTile(
 			let height = bank + rise;
 			if (relief) height += reliefAt(k, x, y);
 			if (lows) {
-				const { low, dropM } = basinAt(k, x, y);
+				const { low, dropM } = basinAt(k);
 				if (low > 0) {
 					// Low ground lies lower all over, and near the water has no bank: the shore's
 					// step is taken out of it, less and less as the land rises inland. It keeps a
@@ -1310,12 +1260,12 @@ function roomReachCells(generator: TerrainGenerator): number {
 }
 
 /**
- * How deep inside a painted edge the ground can still be rising, in cells: as far as the edge
- * wanders at most, then its ramp. (How large peaks grow is read from the region's coarse
- * fields, not from a tile's own window.)
+ * How deep inside a painted edge the ground can still be rising, in cells: as far as its
+ * ramp runs. (How large peaks grow is read from the region's coarse fields, not from a tile's
+ * own window.)
  */
 function edgeDepthCells(generator: TerrainGenerator): number {
-	return Math.ceil((generator.outlineWanderMm + generator.edgeRampMm) / generator.cellMm);
+	return Math.ceil(generator.edgeRampMm / generator.cellMm);
 }
 
 export function heightfield(input: HeightInput, cache: HeightCache): Heights {

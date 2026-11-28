@@ -18,17 +18,19 @@ export interface SceneSnapshot {
 /**
  * A digest of everything a derive reads. Strokes never change, so each stands for itself by
  * its id, a zone's strokes as much as a layer's; a route goes in by every point of its
- * stroke; the faces are the build's own, which the snapshot names; everything else goes in
- * whole, the polities and the names among it.
+ * stroke and by the name it bears; the faces are the build's own, which the snapshot names,
+ * so they go in by which of them are at hand: with none, as when their files could not be
+ * read, no name is set. Everything else goes in whole, the polities and the names among it.
  */
 export function inputDigest({
 	layers,
 	zones = [],
 	routes = [],
-	faces: _faces,
+	faces,
 	...rest
 }: DeriveInput): string {
 	const digest = new Fingerprint().addString(JSON.stringify(rest));
+	digest.addString(JSON.stringify([...(faces?.keys() ?? [])].sort()));
 	for (const ops of [layers.surface, layers.relief, layers.cover, layers.political]) {
 		digest.add(ops.length);
 		for (const op of ops) digest.addString(op.id);
@@ -43,9 +45,9 @@ export function inputDigest({
 		for (const op of ops) digest.addString(op.id);
 	}
 	digest.add(routes.length);
-	for (const { id, classId, path, corridorM, from, to } of routes) {
+	for (const { id, classId, path, corridorM, from, to, entityId } of routes) {
 		digest.addString(id).addString(classId).addNumber(corridorM);
-		digest.addString(JSON.stringify([from ?? null, to ?? null]));
+		digest.addString(JSON.stringify([from ?? null, to ?? null, entityId ?? null]));
 		digest.add(path.length);
 		for (const value of path) digest.addNumber(value);
 	}

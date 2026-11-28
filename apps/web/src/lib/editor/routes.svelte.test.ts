@@ -1,6 +1,6 @@
 // The app's own styles: what takes a click, and where a cue stands, is CSS.
 import '../../routes/layout.css';
-import { placePoint } from '@map/doc';
+import { nameRoute, placePoint } from '@map/doc';
 import { leastCorridorM } from '@map/engine';
 import { routeGenerator } from '@map/packs';
 import type { LineItem } from '@map/scene';
@@ -976,6 +976,56 @@ describe('roads in the editor’s parts', () => {
 		expect(editor.entity(named)).toBeUndefined();
 		expect(editor.routeListing(road)).toMatchObject({ title: 'Holt to Wick', named: false });
 		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	// Regression: a road's first name was typed at the middle point of the stroke it was drawn
+	// with, where the road need not run: its way rounds the corners of its stroke.
+	it('types a road’s first name on the road, halfway along it as it is drawn', async () => {
+		const editor = await world();
+		const CORNER = { x: (WEST.x + EAST.x) / 2, y: WEST.y - (EAST.x - WEST.x) / 2 };
+		const road = await drawn(editor, [WEST, CORNER, EAST], true);
+		const line = groundOf(editor, road);
+		// The stroke's middle point is its corner, and the road passes that by.
+		const passedBy = awayFrom(line, CORNER);
+		expect(passedBy).toBeGreaterThan(0);
+		editor.renameRoute(road);
+		const at = editor.namingAt;
+		if (!at) throw new Error('a road being named has a place its name is typed at');
+		expect(awayFrom(line, at)).toBeLessThan(passedBy / 10);
+		// Halfway: as far from one end of the line as from the other, as the line runs.
+		const lengthTo = (to: number) => {
+			let length = 0;
+			for (let k = 0; k < to; k++) length += apart(line[k] ?? at, line[k + 1] ?? at);
+			return length;
+		};
+		const nearest = line.reduce(
+			(best, point, k) => (apart(point, at) < apart(line[best] ?? point, at) ? k : best),
+			0,
+		);
+		const whole = lengthTo(line.length - 1);
+		expect(Math.abs(lengthTo(nearest) - whole / 2)).toBeLessThan(whole / 20);
+	});
+
+	// Regression: a road whose first name was being typed could leave the map, or be named, by
+	// an undo or another's hand, and the typing stayed for it: giving the name then threw.
+	it('lets go of a first name being typed once the road is gone, and renames the name a road has got meanwhile', async () => {
+		const editor = await world();
+		await settle(editor, 'Holt', WEST);
+		await settle(editor, 'Wick', EAST, 'town');
+		const road = await drawn(editor, [WEST, EAST]);
+		editor.renameRoute(road);
+		expect(editor.naming).toEqual({ route: road });
+		editor.undo();
+		expect(editor.routes).toEqual([]);
+		expect(editor.naming).toBeUndefined();
+		expect(() => editor.commitName('The King’s Road')).not.toThrow();
+		editor.redo();
+		editor.renameRoute(road);
+		expect(editor.naming).toEqual({ route: road });
+		nameRoute(editor.world.session, { featureId: road, entityId: 'e_salt_way', name: 'Salt Way' });
+		expect(editor.naming).toEqual({ entityId: 'e_salt_way' });
+		expect(() => editor.commitName('Old Road')).not.toThrow();
+		expect(editor.entity('e_salt_way')?.name).toBe('Old Road');
 	});
 
 	it('lists roads where the world is only viewed, to select, with nothing to remove them by', async () => {

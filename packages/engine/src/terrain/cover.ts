@@ -3,7 +3,7 @@
 // clear of watercourses, so forest gives way to bare peaks and to river banks without a line.
 // Computed in tiles and reused while a tile's cover and the ground under it are unchanged.
 import { SURFACE_TILE_CELLS } from '@map/scene';
-import { Fingerprint, hashString } from '@map/shared';
+import { Fingerprint } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
 import { addPaths, pathsToRings, type WorldFrame } from '../geometry';
 import {
@@ -16,7 +16,7 @@ import {
 	windowDigest,
 } from '../grid';
 import { smoothstep } from '../math';
-import { roomAround, roomPadCells, wanderShare } from './edge';
+import { roomAround, roomPadCells } from './edge';
 import { groundReader, type Heights, tileKey } from './heightfield';
 
 const T = SURFACE_TILE_CELLS;
@@ -100,22 +100,8 @@ export interface CoverOptions {
 	edgeM: number;
 	/** Cover thins out as the ground steepens to this slope (rise per run), and stops there. */
 	steepest: number;
-	/**
-	 * The edge of cover wanders inward from what was painted by up to this far, in bays this
-	 * long, so no area keeps the brush's outline. A thin stroke, with little room, hardly
-	 * wanders: it stays covered.
-	 */
-	wanderM: number;
-	wanderWavelengthM: number;
 }
 
-const EDGE_Z = 71.3;
-/**
- * An edge wanders by at most this share of the room its cover has around it, where the room
- * is as large as is judged. With less room the share shrinks in proportion, so a thin stroke
- * stays covered.
- */
-const WANDER_OF_ROOM = 0.3;
 /** Cover fades in over at most this share of the room it has, so a thin stroke fills quickly. */
 const EDGE_OF_ROOM = 0.35;
 /** Cover starts to thin at this share of the steepest slope it stands on. */
@@ -139,13 +125,10 @@ function atHeight(heightM: number, maxHeightM: number): number {
 /** How the edge of cover is shaped, and how far around a tile that reads. */
 interface EdgeShaping {
 	edgeM: number;
-	wanderM: number;
-	wanderWavelengthM: number;
 	/** Room is judged this many cells around a point. */
 	roomCells: number;
 	/** Cells a tile's window reaches beyond the tile on every side. */
 	pad: number;
-	seed: number;
 }
 
 /** The spread of the tile whose padded `window` holds these parts of the classes' masks. */
@@ -153,13 +136,12 @@ function spreadOf(
 	window: Grid,
 	windows: readonly Uint8Array[],
 	classes: readonly CoverClass[],
-	{ edgeM, wanderM, wanderWavelengthM, roomCells, pad, seed }: EdgeShaping,
+	{ edgeM, roomCells, pad }: EdgeShaping,
 	fingerprint: string,
 ): Spread {
 	const cellM = window.cell;
-	const roomCapM = roomCells * cellM;
-	// Only the outer edge of all cover wanders and fades: where cover meets bare ground.
-	// Inside it, neighboring classes meet without a gap.
+	// Only the outer edge of all cover fades: where cover meets bare ground. Inside it,
+	// neighboring classes meet without a gap.
 	const everything = new Uint8Array(window.width * window.height);
 	for (const mask of windows) {
 		for (let at = 0; at < everything.length; at++) if (mask[at] === 1) everything[at] = 1;
@@ -173,15 +155,9 @@ function spreadOf(
 			const at = (lj + pad) * window.width + li + pad;
 			const depthIn = covered[at] ?? 0;
 			if (depthIn <= 0) continue;
-			const x = (window.originI + pad + li + HALF) * cellM;
-			const y = (window.originJ + pad + lj + HALF) * cellM;
 			const roomM = room[at] ?? 0;
-			const inside =
-				depthIn -
-				Math.min(wanderM, roomM * WANDER_OF_ROOM * (roomM / roomCapM)) *
-					wanderShare(x, y, wanderWavelengthM, EDGE_Z, seed);
 			const cell = lj * T + li;
-			outer[cell] = smoothstep(inside / Math.min(edgeM, roomM * EDGE_OF_ROOM));
+			outer[cell] = smoothstep(depthIn / Math.min(edgeM, roomM * EDGE_OF_ROOM));
 			// Classes never overlap, so at most one is painted here.
 			owner[cell] = windows.findIndex((mask) => mask[at] === 1) + 1;
 		}
@@ -262,12 +238,10 @@ export function coverTiles(
 		cache.last = undefined;
 		return NO_COVER;
 	}
-	const { frame, edgeM, steepest, wanderM, wanderWavelengthM } = options;
+	const { frame, edgeM, steepest } = options;
 	const key = JSON.stringify({
 		edgeM,
 		steepest,
-		wanderM,
-		wanderWavelengthM,
 		frame,
 		classes: painted.map(({ amount, maxHeightM }) => ({ amount, maxHeightM })),
 	});
@@ -280,22 +254,10 @@ export function coverTiles(
 
 	const cellM = heights.cellM;
 	const tileM = cellM * T;
-	// Room is judged as far around a point as it takes for the wander and the edge's fade to
-	// reach their full size.
-	const roomCells = Math.max(
-		1,
-		Math.ceil(Math.max(wanderM / WANDER_OF_ROOM, edgeM / EDGE_OF_ROOM) / cellM),
-	);
-	const pad =
-		Math.max(Math.ceil((edgeM + wanderM) / cellM), roomPadCells(roomCells)) + PAD_EXTRA_CELLS;
-	const shaping: EdgeShaping = {
-		edgeM,
-		wanderM,
-		wanderWavelengthM,
-		roomCells,
-		pad,
-		seed: hashString('cover/edge', frame.seed),
-	};
+	// Room is judged as far around a point as it takes for the edge's fade to reach its full size.
+	const roomCells = Math.max(1, Math.ceil(edgeM / EDGE_OF_ROOM / cellM));
+	const pad = Math.max(Math.ceil(edgeM / cellM), roomPadCells(roomCells)) + PAD_EXTRA_CELLS;
+	const shaping: EdgeShaping = { edgeM, roomCells, pad };
 	const bounds = getBoundsPaths(painted.flatMap((cls) => cls.outline));
 	const toTile = (units: number) => Math.floor((units * frame.quantumM) / tileM);
 	const first = { ti: toTile(bounds.left), tj: toTile(bounds.top) };

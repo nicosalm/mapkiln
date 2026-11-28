@@ -14,6 +14,7 @@ import {
 	Shader,
 	UniformGroup,
 } from 'pixi.js';
+import { rgb } from './color';
 
 /** A glyph's field is drawn this many pixels to the em: magnified, its corners stay sharp. */
 export const FIELD_EM_PX = 64;
@@ -33,8 +34,6 @@ const COLOR_SLOTS = 8;
 /** Where a field does not change across a pixel, its edge is taken as this sharp: nothing is divided by nothing. */
 const LEAST_FIELD_STEP = 1e-4;
 const RGB = 3;
-const HEX_RADIX = 16;
-const BYTE_MAX = 255;
 const VERTICES_PER_GLYPH = 4;
 const INDICES_PER_GLYPH = 6;
 const HALO_PASS = 0;
@@ -194,15 +193,6 @@ class GlyphAtlas {
 	destroy(): void {
 		this.source.destroy();
 	}
-}
-
-function rgb(hex: string): [number, number, number] {
-	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
-	return [
-		((value >> 16) & BYTE_MAX) / BYTE_MAX,
-		((value >> 8) & BYTE_MAX) / BYTE_MAX,
-		(value & BYTE_MAX) / BYTE_MAX,
-	];
 }
 
 /** Where on the page a label is drawn about, in world meters: its ground, lifted by the tilt. */

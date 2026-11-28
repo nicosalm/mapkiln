@@ -25,6 +25,8 @@ const MAGNIFICATION = 16;
 const LATE_ANSWER_MS = 100;
 /** A field set over a label stands this near the label's middle, as pixels round. */
 const FIELD_WITHIN_PX = 1;
+/** Which letter of an eight-letter name stands nearest its middle, counted from none. */
+const MIDDLE_LETTER = 4;
 
 function square({ x, y }: Point, half: number): Float64Array {
 	return Float64Array.from([
@@ -48,7 +50,9 @@ async function shown(center: Point = BARE, engine: Engine = immediateEngine): Pr
 	const editor = new Editor(testWorld(), engine);
 	editor.setSetting('weather.rain', 0);
 	editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
-	editor.paint(FOREST, [square(WEST, FOREST_HALF_M)], CORRIDOR_M);
+	// Painted exactly, with no corridor for its edge to move in: the forest is just large enough
+	// to hold the name the tests give it.
+	editor.paint(FOREST, [square(WEST, FOREST_HALF_M)], 0);
 	editor.stage = 'places';
 	await derived(editor);
 	const page = editor.pageOf(center);
@@ -305,6 +309,92 @@ describe('map canvas, naming', () => {
 		await new Promise((resolve) => setTimeout(resolve, LATE_ANSWER_MS));
 		await expect.element(field('Name of this forest')).toHaveFocus();
 		expect(editor.selectedId).toBe(forest);
+	});
+
+	// Regression: on a name's label the thing it names was found twice, by its label and as
+	// what lies there, so a second click took the same thing again and never what lies under.
+	it('goes to what lies under a name at a second click on its label', async () => {
+		const editor = await shown(WEST);
+		await editor.clickAt(editor.pageOf(WEST));
+		editor.commitName('Greywood');
+		await derived(editor);
+		const forest = editor.selectedId ?? '';
+		await editor.clickAt(editor.pageOf(BARE));
+		editor.commitName('Aldmark');
+		await derived(editor);
+		const land = editor.selectedId;
+		editor.select(undefined);
+		const host = canvas().element();
+		await expect
+			.poll(() => editor.viewport)
+			.toEqual({
+				widthPx: host.getBoundingClientRect().width,
+				heightPx: host.getBoundingClientRect().height,
+			});
+		await expect.poll(() => labelOf(editor, forest)).toBeDefined();
+		// A letter in the middle of the name: the name of a small forest runs on past its ends.
+		const on = screenToWorld(
+			onGlyph(editor, forest, MIDDLE_LETTER),
+			editor.view,
+			editor.bounds,
+			editor.viewport,
+		);
+		expect(editor.labelAt(on)?.provenance[0]).toBe(forest);
+		const under = await immediateEngine.pick(editor.world.summary.id, on.x, on.y, {
+			reachM: 0,
+			stepM: FOREST_HALF_M,
+		});
+		expect(under.map(({ entityId }) => entityId)).toEqual([forest, land]);
+		await editor.clickAt(on);
+		expect(editor.selectedId).toBe(forest);
+		await editor.clickAt(on);
+		expect(editor.selectedId).toBe(land);
+		// Past the last thing there, a click begins again with the name.
+		await editor.clickAt(on);
+		expect(editor.selectedId).toBe(forest);
+	});
+
+	// Regression: with the Settlement tool each click of a double click asked where a settlement
+	// would stand there, and each answer, coming after the double click, put one to name in
+	// place of the name being typed.
+	it('renames by a double click on an area’s name with the Settlement tool in hand, though its clicks are answered after it', async () => {
+		let answer = () => {};
+		let slow = false;
+		let asked = Promise.resolve();
+		const engine: Engine = {
+			...immediateEngine,
+			stand: async (...args) => {
+				if (slow) await asked;
+				return immediateEngine.stand(...args);
+			},
+		};
+		const editor = await shown(BARE, engine);
+		await nameByKeyboard('Aldmark');
+		const id = editor.entities[0]?.id ?? '';
+		await expect.poll(() => labelOf(editor, id)).toBeDefined();
+		editor.select(undefined);
+		editor.tool = 'point';
+		const host = canvas().element();
+		const on = onGlyph(editor, id);
+		slow = true;
+		asked = new Promise((resolve) => {
+			answer = resolve;
+		});
+		for (let click = 0; click < 2; click++) {
+			pointer('pointerdown', host, on);
+			pointer('pointerup', host, on);
+		}
+		const { left, top } = host.getBoundingClientRect();
+		host.dispatchEvent(
+			new MouseEvent('dblclick', { bubbles: true, clientX: left + on.x, clientY: top + on.y }),
+		);
+		await expect.element(field('Name of this land')).toHaveFocus();
+		slow = false;
+		answer();
+		await new Promise((resolve) => setTimeout(resolve, LATE_ANSWER_MS));
+		await expect.element(field('Name of this land')).toHaveFocus();
+		expect(editor.naming).toEqual({ entityId: id });
+		expect(editor.selectedId).toBe(id);
 	});
 
 	it('types a name for an unnamed thing on a double click, as a click does, though its clicks are answered after it', async () => {

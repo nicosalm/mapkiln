@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { climateGenerator } from './content/climate';
+import { edgeGenerator } from './content/edge';
 import { pointGenerator } from './content/points';
 import { politicalGenerator } from './content/political';
 import { routeGenerator } from './content/routes';
@@ -17,6 +18,7 @@ describe('world settings', () => {
 	it('gives the packs’ own values when a world has set nothing', () => {
 		expect(packs).toEqual({
 			terrain: terrainGenerator,
+			edges: edgeGenerator,
 			watercourses: watercourseGenerator,
 			climate: climateGenerator,
 			political: politicalGenerator,

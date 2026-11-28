@@ -55,6 +55,12 @@ const PLACES: readonly (readonly [number, number])[] = [
 ];
 /** A road or water across a place costs it one for each length of it this long on paper. */
 const CROSSING_UNIT_MM = 0.25;
+/**
+ * What crosses a place is measured in whole steps, this many to that length, each piece of road
+ * or water to the nearest: fine enough to count as the length itself does, and the same in
+ * whatever order the pieces are found.
+ */
+const CROSSING_STEPS_PER_UNIT = 2 ** 20;
 /** Marks and names near a place are looked up in square cells this wide on paper. */
 const CELL_MM = 4;
 /**
@@ -130,13 +136,17 @@ export class LabelCache {
 	/** Each name set before these as at the last derive, by its label's id: what it is, and what of the page it covers. */
 	before = new Map<string, { key: string; boxes: readonly Bounds[] }>();
 
-	/** Lets go of everything worked out for each name, as when the rules or the view change. */
+	/**
+	 * Lets go of everything worked out for each name, as when the rules or the view change: what
+	 * the names set before these cover among it, which the view's tilt has a hand in.
+	 */
 	forget(): void {
 		this.spots = new Map();
 		this.settings = new Map();
 		this.items = new Map();
 		this.placed = new Map();
 		this.marks = new Map();
+		this.before = new Map();
 	}
 }
 
@@ -317,8 +327,9 @@ export function pointLabels(
 		return met;
 	};
 	const placedNow: LabelCache['placed'] = new Map();
-	const crossingUnitM = CROSSING_UNIT_MM * metersPerMm;
-	const crossedIn = (box: Bounds): number => Math.floor(crossings.lengthIn(box) / crossingUnitM);
+	const crossingStepM = (CROSSING_UNIT_MM * metersPerMm) / CROSSING_STEPS_PER_UNIT;
+	const crossedIn = (box: Bounds): number =>
+		Math.floor(crossings.stepsIn(box, crossingStepM) / CROSSING_STEPS_PER_UNIT);
 	const gapM = style.gapMm * metersPerMm;
 	const spacingM = style.spacingMm * metersPerMm;
 	const settingsMade = new Map<string, Setting>();

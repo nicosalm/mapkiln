@@ -89,13 +89,6 @@ export interface TerrainGenerator {
 	edgeRampMm: number;
 	/** ...starting this share of the way along it, not at the edge itself. */
 	peakStartOfRamp: number;
-	/**
-	 * A range's outline swings inward from the painted edge by up to this far, in bays this
-	 * long, so a range keeps the shape it was given without keeping the brush's outline. A thin
-	 * stroke, with little room, hardly swings.
-	 */
-	outlineWanderMm: number;
-	outlineWavelengthMm: number;
 	/** How far a peak's slopes run before reaching its foot, as a multiple of the spacing. */
 	peakReachOfSpacing: number;
 	/**
@@ -162,8 +155,6 @@ export const terrainGenerator: TerrainGenerator = {
 	foothillWay: 0.55,
 	edgeRampMm: 1.2,
 	peakStartOfRamp: 0.15,
-	outlineWanderMm: 2,
-	outlineWavelengthMm: 5,
 	peakReachOfSpacing: 1.05,
 	peakHollow: 0.7,
 	peakVariation: 0.3,

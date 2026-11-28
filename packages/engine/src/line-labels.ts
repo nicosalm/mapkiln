@@ -29,6 +29,7 @@ import {
 	boxesBefore,
 	boxRound,
 	type Crossings,
+	grown,
 	LABEL_PREFIX,
 	type LabelView,
 	MM_PER_PT,
@@ -502,10 +503,6 @@ function maxHalf(line: NamedLine): number {
 	return most;
 }
 
-function grownBy({ minX, minY, maxX, maxY }: Bounds, by: number): Bounds {
-	return { minX: minX - by, minY: minY - by, maxX: maxX + by, maxY: maxY + by };
-}
-
 /** A line's own segments as drawn, every stretch of it, sorted into cells: kept with the line. */
 function ownSegments(
 	line: NamedLine,
@@ -918,7 +915,7 @@ export function lineLabels(
 		}
 		items.push(...own);
 		const reach = maxHalf(line) + gapM + 2 * haloM + READ_EMS * emM + spacingM;
-		const reads = grownBy(extentOf(line), reach);
+		const reads = grown(extentOf(line), reach);
 		placedNow.set(line.id, { line, rule: ruleKey, rank: rule.rank, items: own, boxes, reads });
 		const same =
 			last !== undefined &&

@@ -236,8 +236,6 @@ export const inkStyle: StylePack = {
 			opacity: 0.5,
 		},
 		coverEdgeMm: 0.3,
-		coverWanderMm: 1.2,
-		coverWanderWavelengthMm: 4,
 		coverSteepest: 0.8,
 		edge: { color: 'relief-edge', opacity: 0.6, widthMm: 0.12 },
 		water: {

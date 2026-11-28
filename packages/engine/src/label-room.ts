@@ -328,13 +328,20 @@ export class Crossings {
 		return found;
 	}
 
-	/** How much road and water lies inside a box, in meters. */
-	lengthIn(box: Bounds): number {
-		let length = 0;
+	/**
+	 * How much road and water lies inside a box, in whole steps `stepM` long: each segment's
+	 * part is counted to the nearest step. A sum of whole numbers is the same in any order, so
+	 * segments kept through many edits measure as those gathered afresh do, to the last bit.
+	 */
+	stepsIn(box: Bounds, stepM: number): number {
+		let steps = 0;
 		this.cells.visit(box, (id) => {
 			const segment = this.segments.get(id);
-			if (segment) length += lengthInside(segment[0], segment[1], segment[2], segment[3], box);
+			if (!segment) return;
+			steps += Math.round(
+				lengthInside(segment[0], segment[1], segment[2], segment[3], box) / stepM,
+			);
 		});
-		return length;
+		return steps;
 	}
 }
