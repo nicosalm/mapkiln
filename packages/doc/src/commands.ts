@@ -11,6 +11,7 @@ import {
 	type SurfaceValue,
 } from '@map/engine';
 import type { Ring } from '@map/scene';
+import { isTypeface } from '@map/text';
 import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
 import {
@@ -181,6 +182,17 @@ export function setWorldStyle(session: Session, style: string): void {
 	const meta = metaMap(session.doc);
 	if (meta.get(META_KEYS.defaultStyle) === style) return;
 	session.doc.transact(() => meta.set(META_KEYS.defaultStyle, style), session.origin);
+}
+
+/**
+ * Sets the world's names in another typeface (PLAN D82): one undo step. The one it has already
+ * adds none.
+ */
+export function setWorldTypeface(session: Session, typeface: string): void {
+	if (!isTypeface(typeface)) throw new InvalidCommandError('Unknown typeface');
+	const meta = metaMap(session.doc);
+	if (meta.get(META_KEYS.typeface) === typeface) return;
+	session.doc.transact(() => meta.set(META_KEYS.typeface, typeface), session.origin);
 }
 
 /** A point on the ground, in world meters. */

@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing (see "Labels: the type, and the names of settlements" and "Rivers' and roads' names" below). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
-**Last updated:** 2026-11-28 (rivers' and roads' names; before them M4's type and settlements' names: see below)
+**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in (see "Labels: the type, and the names of settlements" through "Typefaces" below). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
+**Last updated:** 2026-11-28 (typefaces, and rivers' and roads' names; before them M4's type and settlements' names: see below)
 
 ## Milestones
 
@@ -737,11 +737,24 @@ Rivers' names now run along their courses, and a road may have a name of its own
 
 **Tests:** 1,345 unit, property and component tests (31 new: names along a straight line, either way it was drawn, up a slanting line, closing their spacing up and giving up, none too steep, round a corner and on one leg of it, repeated on a long line, off a mark on the other side, clear of names before them, off a road across them, alike in any order, over random lines and marks never over a mark, a name or their own line, and kept and fresh over random changes of lines, names, marks, roads, names beside marks, spacing and rank; a river's course on land; rivers' and a road's names through the derive, kept and fresh; road names named, renamed, unnamed, removed with their road, refused, read tolerantly and over random runs; the styles' line names and the water's ink against its halo and every ground; a glyph turned in export; titles by a road's own name; a road named from the outline; a river's name pointed at and renamed), 69 GPU tests (1 new: a glyph turned up the page), the scene golden extended to the fixture's two named rivers and named road and identical in Chromium, Firefox and WebKit, 23 end-to-end tests (the roads test names its road from the outline).
 
-**Next in M4:** the typefaces (the owner's ask: the serif, the sans and the hand-lettered, chosen per world as color is), then the names of areas, curved along each, then overrides, peak patches and the exit check.
+**Next in M4:** the typefaces (done: see below), then the names of areas, curved along each, then overrides, peak patches and the exit check.
+
+## Typefaces (2026-11-28)
+
+A world's names are now set in the typeface it chooses, of the three the type was picked from (PLAN D82, the owner's ask): the sans (Kiln Sans, the default), a serif and a hand-lettered one, chosen as color is.
+
+- **The faces.** Kiln Serif is Source Serif 4 at its default optical size, in the same four styles as the sans; Kiln Hand is Neucha, which has one style that every role takes, so its names are told apart by size and color. `packages/text/fonts/build.py` now makes all three, each trimmed to Latin, Greek and Cyrillic and given what it lacks of those from Source Sans 3 (262 characters for Neucha, most of Latin Extended and all of Greek; 21 rare ones for the serif), and keeps each face's own kerning, which a merge had hidden from opentype.js. Rebuilt, Kiln Sans comes out the very same in every outline and metric. Their licenses and notices are in THIRD_PARTY_NOTICES.
+- **Per world.** The typeface is kept in the world's metadata (`setWorldTypeface`, one undo step; a value this app lacks reads as the sans). A style's rule asks for a style of the typeface (regular, medium, semibold, italic), and the engine sets names in the world's, so a switch sets every name again in it. Both label caches start over under another typeface.
+- **In the top bar**, beside Color and for those who edit, three buttons each show an "Aa" drawn from its own face's outlines, the world's own pressed; named Sans, Serif and Hand-lettered for screen readers and in their tooltips.
+- **Faces load a typeface at a time**: the world's own when it opens, another when it is chosen, and only the regular of the others for their buttons; each file is read once, wherever. They stay TTF: opentype.js reads no WOFF2, and compressed by the server the nine files come within about 35 KB of WOFF2 (284 KB against 250).
+
+**What it costs:** a world in the sans fetches what it did; one in another typeface fetches its own instead, the serif about 146 KB compressed and the hand-lettered 33 KB, plus the regular of the others for their buttons. A switch sets every name afresh, about what the labels stage takes on a first open (PROGRESS above).
+
+**Tests:** 1,362 unit, property and component tests (17 new: every face of every typeface read and its metrics, the hand-lettered face one face for every style, Latin, Greek and Cyrillic in every face, weights in each typeface that has them; the world's typeface stored, undone, refused, read tolerantly and converging; names set in each typeface and the same kept as fresh across switches; a face's letters drawn from its outlines; the toggle pressed, clicked, undone, from the keyboard and with axe; faces read a typeface at a time, once), 69 GPU tests, the scene golden unchanged in Chromium, Firefox and WebKit, 24 end-to-end tests (1 new: a typeface chosen in the top bar, undone and kept across a reload).
 
 ## Next up
 
-1. **M4:** labels and overrides (PLAN §8): the typefaces next, then the names of areas, overrides, peak patches and the exit check.
+1. **M4:** labels and overrides (PLAN §8): the names of areas next, then overrides, peak patches and the exit check.
 2. **The usability checkpoint** for M0 and M2, with M3's tools, whenever testers are at hand.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 

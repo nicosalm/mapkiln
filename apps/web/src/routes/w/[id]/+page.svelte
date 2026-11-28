@@ -22,6 +22,7 @@
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
+	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
@@ -186,9 +187,10 @@
 				{@const editor = current.editor}
 				{@const panel = STAGE_PANELS[editor.stage]}
 				{@const open = panel.isOpen(editor)}
-				<!-- The world's colors are part of the world: where it is only viewed they are not changed. -->
+				<!-- The world's colors and typeface are part of the world: where it is only viewed they are not changed. -->
 				{#if editor.canEdit}
 					<ColorToggle {editor} />
+					<TypefaceToggle {editor} />
 				{/if}
 				<Button
 					variant="ghost"

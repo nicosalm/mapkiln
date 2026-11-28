@@ -14,7 +14,7 @@ import {
 	runOnPage,
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
-import type { FaceSet } from '@map/text';
+import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, faceIdOf, type Typeface } from '@map/text';
 import {
 	Crossings,
 	grown,
@@ -204,6 +204,7 @@ export function pointLabels(
 	faces: FaceSet,
 	view: LabelView,
 	cache: LabelCache,
+	typeface: Typeface = DEFAULT_TYPEFACE,
 ): LabelItem[] {
 	const { metersPerMm, liftPerM, extent } = view;
 	const named: Named[] = [];
@@ -225,7 +226,8 @@ export function pointLabels(
 		return { x, y, reach };
 	});
 	const crossingCellM = CROSSING_CELL_MM * metersPerMm;
-	const rules = JSON.stringify(style);
+	// The typeface is part of the rules: each class's face is the style of it the class asks for.
+	const rules = `${typeface}\n${JSON.stringify(style)}`;
 	if (!cache.crossings?.fits(crossingCellM, extent, liftPerM)) {
 		cache.crossings = new Crossings(crossingCellM, extent, liftPerM);
 		cache.forget();
@@ -293,7 +295,8 @@ export function pointLabels(
 	const made: LabelCache['items'] = new Map();
 	const spotsMade = new Map<string, Spots>();
 	for (const { point, rule, text } of named) {
-		const face = faces.get(rule.face);
+		const faceId = faceIdOf(typeface, rule.face);
+		const face = faces.get(faceId);
 		const own = markIndex.get(`${MARK_PREFIX}${point.id}`);
 		const mark = own === undefined ? undefined : drawnMarks[own];
 		if (!face || !mark || own === undefined) continue;
@@ -305,7 +308,7 @@ export function pointLabels(
 		const same =
 			kept !== undefined &&
 			kept.text === text &&
-			kept.face === rule.face &&
+			kept.face === faceId &&
 			kept.emM === emM &&
 			kept.haloM === haloM &&
 			kept.x === mark.x &&
@@ -315,7 +318,7 @@ export function pointLabels(
 		if (!kept || !same) {
 			kept = {
 				text,
-				face: rule.face,
+				face: faceId,
 				emM,
 				haloM,
 				x: mark.x,
@@ -391,14 +394,27 @@ export function pointLabels(
 			last &&
 			last.startX === startX &&
 			last.baseline === baseline &&
-			sameLabel(last.item, point, text, rule, emM, haloM, heightM)
+			sameLabel(last.item, point, text, rule, faceId, emM, haloM, heightM)
 				? last.item
-				: labelItem(point, text, rule, emM, haloM, heightM, setting, scale, startX, baseline, {
-						minX: box.minX - mark.x,
-						minY: box.minY - mark.y,
-						maxX: box.maxX - mark.x,
-						maxY: box.maxY - mark.y,
-					});
+				: labelItem(
+						point,
+						text,
+						rule,
+						faceId,
+						emM,
+						haloM,
+						heightM,
+						setting,
+						scale,
+						startX,
+						baseline,
+						{
+							minX: box.minX - mark.x,
+							minY: box.minY - mark.y,
+							maxX: box.maxX - mark.x,
+							maxY: box.maxY - mark.y,
+						},
+					);
 		made.set(point.id, { item, startX, baseline });
 		items.push(item);
 	}
@@ -458,13 +474,14 @@ function sameLabel(
 	point: PointStanding,
 	text: string,
 	rule: PointLabelStyle,
+	faceId: FaceId,
 	emM: number,
 	haloM: number,
 	heightM: number,
 ): boolean {
 	return (
 		label.text === text &&
-		label.face === rule.face &&
+		label.face === faceId &&
 		label.emM === emM &&
 		label.color === rule.color &&
 		label.halo?.color === rule.halo.color &&
@@ -485,6 +502,7 @@ function labelItem(
 	point: PointStanding,
 	text: string,
 	rule: PointLabelStyle,
+	faceId: FaceId,
 	emM: number,
 	haloM: number,
 	heightM: number,
@@ -497,7 +515,7 @@ function labelItem(
 	const halo = { color: rule.halo.color, widthM: haloM, opacity: rule.halo.opacity };
 	const key = new Fingerprint()
 		.addString(text)
-		.addString(rule.face)
+		.addString(faceId)
 		.addNumber(emM)
 		.addString(rule.color)
 		.addString(halo.color)
@@ -526,7 +544,7 @@ function labelItem(
 		x: point.x,
 		y: point.y,
 		heightM,
-		face: rule.face,
+		face: faceId,
 		emM,
 		color: rule.color,
 		halo,

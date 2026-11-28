@@ -15,7 +15,14 @@ import {
 	runOnPage,
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
-import type { Face, FaceSet } from '@map/text';
+import {
+	DEFAULT_TYPEFACE,
+	type Face,
+	type FaceId,
+	type FaceSet,
+	faceIdOf,
+	type Typeface,
+} from '@map/text';
 import type { Paths64 } from 'clipper2-ts';
 import { wetOf } from './course-water';
 import {
@@ -755,6 +762,7 @@ function labelItem(
 	id: string,
 	line: NamedLine,
 	rule: LineLabelStyle,
+	faceId: FaceId,
 	emM: number,
 	haloM: number,
 	laid: Laid,
@@ -771,7 +779,7 @@ function labelItem(
 	}
 	const key = new Fingerprint()
 		.addString(line.text)
-		.addString(rule.face)
+		.addString(faceId)
 		.addNumber(emM)
 		.addString(rule.color)
 		.addString(halo.color)
@@ -789,7 +797,7 @@ function labelItem(
 		x: laid.x,
 		y: laid.y,
 		heightM: laid.heightM,
-		face: rule.face,
+		face: faceId,
 		emM,
 		color: rule.color,
 		halo,
@@ -811,6 +819,7 @@ export function lineLabels(
 	view: LabelView,
 	cache: LineLabelCache,
 	crossings?: Crossings,
+	typeface: Typeface = DEFAULT_TYPEFACE,
 ): LabelItem[] {
 	const { metersPerMm, liftPerM, extent } = view;
 	const cellM = CELL_MM * metersPerMm;
@@ -848,6 +857,7 @@ export function lineLabels(
 		extent.maxX,
 		extent.maxY,
 		style.spacingMm,
+		typeface,
 	].join('\n');
 	if (cache.madeIn !== madeIn || cache.faces !== faces || cache.crossings !== crossings) {
 		cache.placed = new Map();
@@ -1040,7 +1050,8 @@ export function lineLabels(
 		return placed.map(({ laid }) => laid);
 	};
 	for (const { line, rule } of named) {
-		const face = faces.get(rule.face);
+		const faceId = faceIdOf(typeface, rule.face);
+		const face = faces.get(faceId);
 		if (!face) continue;
 		const ruleKey = rules.get(line.classId) ?? '';
 		const last = cache.placed.get(line.id);
@@ -1091,7 +1102,16 @@ export function lineLabels(
 			placed.forEach((laid, index) => {
 				const repeat = index > 0 ? `${REPEAT_SEPARATOR}${index + 1}` : '';
 				own.push(
-					labelItem(`${LABEL_PREFIX}${line.id}${repeat}`, line, rule, emM, haloM, laid, liftPerM),
+					labelItem(
+						`${LABEL_PREFIX}${line.id}${repeat}`,
+						line,
+						rule,
+						faceId,
+						emM,
+						haloM,
+						laid,
+						liftPerM,
+					),
 				);
 				boxes.push(...laid.boxes);
 			});

@@ -85,6 +85,7 @@ export const POLITY = 'polity';
 export const META_KEYS = {
 	schemaVersion: 'schemaVersion',
 	defaultStyle: 'defaultStyle',
+	typeface: 'typeface',
 } as const satisfies Partial<Record<keyof WorldMeta, string>>;
 
 const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'land' }> = {

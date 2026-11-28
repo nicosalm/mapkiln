@@ -23,6 +23,7 @@ import {
 	setLabelPlacement,
 	setWorldSetting,
 	setWorldStyle,
+	setWorldTypeface,
 } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
@@ -72,6 +73,7 @@ describe('world document', () => {
 			routes: [],
 			entities: [],
 			style: STYLE,
+			typeface: 'sans',
 			settings: {},
 			quarantined: [],
 		});
@@ -359,6 +361,58 @@ describe('world style', () => {
 		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
 		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
 		expect(readWorld(a).style).toBe(readWorld(b).style);
+	});
+});
+
+describe('world typeface', () => {
+	it('sets names in the sans until the world chooses another, as one undo step, leaving the rest of its metadata alone', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		expect(readWorld(doc).typeface).toBe('sans');
+		const before = readMeta(doc);
+		setWorldTypeface(session, 'serif');
+		expect(readWorld(doc).typeface).toBe('serif');
+		expect(readMeta(doc)).toEqual({ ...before, typeface: 'serif' });
+		setWorldTypeface(session, 'hand');
+		session.undo.undo();
+		expect(readWorld(doc).typeface).toBe('serif');
+		session.undo.undo();
+		expect(readWorld(doc).typeface).toBe('sans');
+		session.undo.redo();
+		expect(readWorld(doc).typeface).toBe('serif');
+	});
+
+	it('adds no undo step for the typeface the world has, and refuses one this app does not know', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		setWorldTypeface(session, 'serif');
+		const steps = session.undo.undoStack.length;
+		setWorldTypeface(session, 'serif');
+		expect(session.undo.undoStack.length).toBe(steps);
+		for (const typeface of ['', 'gothic', 'Sans']) {
+			expect(() => setWorldTypeface(session, typeface)).toThrow(InvalidCommandError);
+		}
+		expect(readWorld(doc).typeface).toBe('serif');
+	});
+
+	it('reads a typeface it does not know, from a newer app, as the sans, and keeps it for that app', () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		metaMap(doc).set('typeface', 'blackletter');
+		expect(readWorld(doc)).toMatchObject({ typeface: 'sans', quarantined: [] });
+		expect(metaMap(doc).get('typeface')).toBe('blackletter');
+		metaMap(doc).set('typeface', 7);
+		expect(readWorld(doc).typeface).toBe('sans');
+	});
+
+	it('converges when two clients choose a typeface at once', () => {
+		const a = createWorldDoc(WORLD_INIT);
+		const b = new Y.Doc();
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+		setWorldTypeface(createSession(a, 'user_a'), 'serif');
+		setWorldTypeface(createSession(b, 'user_b'), 'hand');
+		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+		expect(readWorld(a).typeface).toBe(readWorld(b).typeface);
 	});
 });
 

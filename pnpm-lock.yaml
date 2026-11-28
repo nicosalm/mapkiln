@@ -342,6 +342,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      '@map/text':
+        specifier: workspace:*
+        version: link:../text
       fflate:
         specifier: ^0.8.3
         version: 0.8.3

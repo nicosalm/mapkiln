@@ -20,6 +20,7 @@ import {
 	setLabelPlacement,
 	setWorldSetting,
 	setWorldStyle,
+	setWorldTypeface,
 	type ZoneStroke,
 } from '@map/doc';
 import {
@@ -76,7 +77,7 @@ import {
 	type Scene,
 	seenGroundY,
 } from '@map/scene';
-import type { FaceId, FaceSet } from '@map/text';
+import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
 import { notify } from '../notify';
 import type { OpenWorld } from '../worlds/worlds';
 import { type BrushSizing, brushSizing } from './brush';
@@ -348,6 +349,8 @@ export class Editor {
 
 	/** The style the world asks to be drawn in. */
 	style = $state.raw<StylePack>(DEFAULT_STYLE);
+	/** The typeface the world's names are set in. */
+	typeface = $state<Typeface>(DEFAULT_TYPEFACE);
 
 	/** Every stroke in the world, per paint layer. */
 	layers = $state.raw<WorldLayers>(NO_LAYERS);
@@ -1021,6 +1024,12 @@ export class Editor {
 	toggleColor(): void {
 		if (!this.canEdit) return;
 		setWorldStyle(this.world.session, (this.colorShown ? DEFAULT_STYLE : COLOR_STYLE).id);
+	}
+
+	/** Sets the world's names in another typeface: one undo step. */
+	setTypeface(typeface: Typeface): void {
+		if (!this.canEdit) return;
+		setWorldTypeface(this.world.session, typeface);
 	}
 
 	entity(id: string | undefined): NamedEntity | undefined {
@@ -2303,6 +2312,7 @@ export class Editor {
 			entities: this.entities,
 			settings: this.settings,
 			style: this.style,
+			typeface: this.typeface,
 			content: this.content,
 			frame: this.frame,
 			bounds: this.bounds,
@@ -2327,8 +2337,18 @@ export class Editor {
 	}
 
 	private refresh(prepared?: PreparedMap): void {
-		const { layers, zones, polities, points, routes, entities, style, settings, quarantined } =
-			readWorld(this.world.doc);
+		const {
+			layers,
+			zones,
+			polities,
+			points,
+			routes,
+			entities,
+			style,
+			typeface,
+			settings,
+			quarantined,
+		} = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
 		}
@@ -2354,6 +2374,7 @@ export class Editor {
 		const naming = this.naming;
 		if (naming && 'entityId' in naming && !named(naming.entityId)) this.naming = undefined;
 		this.style = resolveStyle(style);
+		this.typeface = typeface;
 		this.settings = settings;
 		this.syncUndoState();
 		this.revision += 1;

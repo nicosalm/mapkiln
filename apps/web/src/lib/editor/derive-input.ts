@@ -33,6 +33,7 @@ export interface MapState {
 	entities: WorldRead['entities'];
 	settings: WorldRead['settings'];
 	style: StylePack;
+	typeface: WorldRead['typeface'];
 	content: ContentPack;
 	frame: WorldFrame;
 	bounds: Bounds;
@@ -49,6 +50,7 @@ export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 		entities: read.entities,
 		settings: read.settings,
 		style: resolveStyle(read.style),
+		typeface: read.typeface,
 		content: resolveContentPack(meta.packs),
 		frame: worldFrame(meta),
 		bounds: worldBounds(meta),
@@ -74,6 +76,7 @@ export function deriveInput(state: MapState): DeriveInput {
 		frame: state.frame,
 		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
 		style: state.style,
+		typeface: state.typeface,
 		content: state.content,
 		settings: state.settings,
 	};

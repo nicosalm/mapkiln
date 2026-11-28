@@ -15,6 +15,7 @@ import {
 	type Zone,
 } from '@map/engine';
 import type { Ring } from '@map/scene';
+import { DEFAULT_TYPEFACE, isTypeface, type Typeface } from '@map/text';
 import * as Y from 'yjs';
 import type { z } from 'zod';
 import { decodeRings, GeometryKind } from './geometry';
@@ -87,6 +88,8 @@ export interface WorldRead {
 	entities: NamedEntity[];
 	/** The style the world asks to be drawn in: a reference, which may name one this app lacks. */
 	style: string;
+	/** The typeface its names are set in: one this app lacks reads as the default. */
+	typeface: Typeface;
 	/** What the world has tuned for itself: setting id to value. */
 	settings: Record<string, number>;
 	quarantined: Quarantined[];
@@ -743,6 +746,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
 		),
 		style: meta.defaultStyle,
+		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
 		settings: readSettings(doc, quarantined),
 		quarantined,
 	};

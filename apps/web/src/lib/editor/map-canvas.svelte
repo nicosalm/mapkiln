@@ -2,6 +2,7 @@
 	import { type StrokeSample, strokeShape } from '@map/engine';
 	import { MapRenderer, type Outline } from '@map/render-pixi';
 	import { markReachM } from '@map/scene';
+	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
@@ -457,13 +458,16 @@
 	});
 
 	$effect(() => {
-		if (editor.faces) return;
+		const { typeface } = editor;
+		const held = editor.faces;
+		if (held && FACE_STYLES.every((style) => held.has(faceIdOf(typeface, style)))) return;
 		// Asked for again with each map until read: a read that failed is tried once more.
 		editor.scene;
 		let gone = false;
-		faces().then(
+		faces(typeface).then(
 			(read) => {
-				if (!gone) editor.faces = read;
+				// Every typeface read so far: a map set in the one before is drawn until the next comes.
+				if (!gone) editor.faces = new Map([...(editor.faces ?? []), ...read]);
 			},
 			(error: unknown) => console.error('The faces names are set in could not be read', error),
 		);

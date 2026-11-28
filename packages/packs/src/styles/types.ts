@@ -1,7 +1,7 @@
 // What a style pack declares (DATA_MODEL §4.11): how a map looks. Every color is a named role
 // in the pack's palette, one table per scheme; every size is in paper millimeters.
 import type { ColorRole, Tone } from '@map/scene';
-import type { FaceId } from '@map/text';
+import type { FaceStyle } from '@map/text';
 import type { Palette } from './palette';
 import type { CoverTreatment } from './treatments';
 
@@ -53,7 +53,8 @@ export type LineSide = 'above' | 'below' | 'on';
 
 /** How the name of a kind of line is set along it. */
 export interface LineLabelStyle {
-	face: FaceId;
+	/** The style of the world's typeface it is set in. */
+	face: FaceStyle;
 	/** The size of the face's em, in points on paper. */
 	sizePt: number;
 	/** How far apart its characters are spaced beyond the face's own spacing, in ems. */
@@ -80,7 +81,8 @@ export interface LineLabelStyle {
 
 /** How the name of a class of point feature is set. */
 export interface PointLabelStyle {
-	face: FaceId;
+	/** The style of the world's typeface it is set in. */
+	face: FaceStyle;
 	/** The size of the face's em, in points on paper. */
 	sizePt: number;
 	color: ColorRole;

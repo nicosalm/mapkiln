@@ -10,6 +10,7 @@ import {
 	thingsAt,
 	zonesShown,
 } from '@map/engine';
+import { DEFAULT_TYPEFACE } from '@map/text';
 import type { Engine } from '../editor/engine-client';
 import { faces } from '../editor/faces';
 import { NEW_WORLD_INIT, type OpenWorld } from '../worlds/worlds';
@@ -43,7 +44,7 @@ function cachesOf(worldId: string): EngineCaches {
 /** An engine that derives on the spot, in the test's own thread, setting names in the app's faces. */
 export const immediateEngine: Engine = {
 	derive: async (id, asked) => {
-		const input = { ...asked, faces: await faces() };
+		const input = { ...asked, faces: await faces(asked.typeface ?? DEFAULT_TYPEFACE) };
 		inputs.set(id, input);
 		return deriveMap(input, cachesOf(id));
 	},

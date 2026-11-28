@@ -1,5 +1,5 @@
 import { type ColorRole, type ColorScheme, REALMS } from '@map/scene';
-import { FACE_IDS } from '@map/text';
+import { FACE_STYLES } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
 import { COLOR_STYLE, DEFAULT_STYLE, STYLE_PACKS } from '../registry';
@@ -517,7 +517,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			for (const { id } of fantasyPack.points.classes) {
 				const rule = points[id];
 				if (!rule) throw new Error(`no label for ${id}`);
-				expect(FACE_IDS).toContain(rule.face);
+				expect(FACE_STYLES).toContain(rule.face);
 				expect(rule.sizePt).toBeGreaterThan(0);
 				expect(rule.halo.widthMm).toBeGreaterThan(0);
 				expect(rule.halo.opacity).toBeGreaterThan(0);
@@ -539,7 +539,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			for (const id of classes) {
 				const rule = lines[id];
 				if (!rule) throw new Error(`no label for ${id}`);
-				expect(FACE_IDS).toContain(rule.face);
+				expect(FACE_STYLES).toContain(rule.face);
 				expect(rule.sizePt).toBeGreaterThan(0);
 				expect(rule.trackingEm).toBeGreaterThanOrEqual(rule.leastTrackingEm ?? rule.trackingEm);
 				expect(rule.leastTrackingEm ?? 0).toBeGreaterThanOrEqual(0);

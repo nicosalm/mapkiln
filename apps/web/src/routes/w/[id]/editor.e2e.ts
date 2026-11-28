@@ -173,6 +173,33 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'dark');
 });
 
+test('sets the world’s names in another typeface from the top bar, and keeps it across a reload', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await expectMapCurrent(canvas);
+	const typeface = (name: string) =>
+		page.getByRole('group', { name: 'Typeface' }).getByRole('radio', { name, exact: true });
+	await expect(typeface('Sans')).toBeChecked();
+	// Each typeface is shown by letters drawn from its own face.
+	for (const each of ['sans', 'serif', 'hand']) {
+		await expect(page.locator(`[data-typeface-mark="${each}"] path`)).toHaveCount(1);
+	}
+	await typeface('Serif').click();
+	await expect(typeface('Serif')).toBeChecked();
+	await expectMapCurrent(canvas);
+	// Choosing a typeface is a change to the world like any other: one undo step.
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(typeface('Sans')).toBeChecked();
+	await page.keyboard.press('ControlOrMeta+Shift+z');
+	await expect(typeface('Serif')).toBeChecked();
+	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await page.reload();
+	await expect(typeface('Serif')).toBeChecked();
+	await expectMapCurrent(page.getByRole('application', { name: 'Map canvas' }));
+});
+
 test('draws land, keeps it across a reload, then undoes and redoes', async ({ page }) => {
 	await newWorld(page);
 	const canvas = page.getByRole('application', { name: 'Map canvas' });

@@ -29,6 +29,7 @@ export {
 	setLabelPlacement,
 	setWorldSetting,
 	setWorldStyle,
+	setWorldTypeface,
 	type TerritoryChange,
 	type WorldSettingChange,
 	type ZoneChange,

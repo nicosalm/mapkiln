@@ -3,7 +3,14 @@
 // from the font file and kept, so the same text always comes out the same.
 /// <reference path="./opentype.d.ts" />
 import { type Font, type PathCommand, parse } from 'opentype.js/dist/opentype.mjs';
-import { FACE_IDS, type FaceId } from './faces';
+import {
+	FACE_STYLES,
+	type FaceId,
+	faceIdOf,
+	TYPEFACE_FILES,
+	TYPEFACES,
+	type Typeface,
+} from './faces';
 
 /** A glyph's outline as closed contours, each x, y pairs in font units with y up. */
 export type Contours = readonly Float64Array[];
@@ -204,8 +211,28 @@ function boxOf(contours: Contours): GlyphBox {
 /** Faces by id: what a derive sets text in, and what the backends draw it with. */
 export type FaceSet = ReadonlyMap<FaceId, Face>;
 
-/** Every face, each read from its file by whatever reads files where this runs. */
-export async function loadFaces(read: (id: FaceId) => Promise<ArrayBuffer>): Promise<FaceSet> {
-	const faces = await Promise.all(FACE_IDS.map(async (id) => new Face(id, await read(id))));
-	return new Map(faces.map((face) => [face.id, face]));
+/**
+ * The faces of some typefaces, each file read once by whatever reads files where this runs: a
+ * file every style of a typeface is set in is one face, under the id of its first style.
+ */
+export async function loadFaces(
+	read: (file: string) => Promise<ArrayBuffer>,
+	typefaces: readonly Typeface[] = TYPEFACES,
+): Promise<FaceSet> {
+	const byFile = new Map<string, Promise<Face>>();
+	const faces = await Promise.all(
+		typefaces.flatMap((typeface) =>
+			FACE_STYLES.map(async (style) => {
+				const file = TYPEFACE_FILES[typeface][style];
+				const id = faceIdOf(typeface, style);
+				let face = byFile.get(file);
+				if (!face) {
+					face = read(file).then((bytes) => new Face(id, bytes));
+					byFile.set(file, face);
+				}
+				return [id, await face] as const;
+			}),
+		),
+	);
+	return new Map(faces);
 }

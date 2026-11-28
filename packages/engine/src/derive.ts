@@ -13,7 +13,7 @@ import {
 } from '@map/packs';
 import { type Bounds, REALMS, type Scene, type TerrainLook } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
-import type { FaceSet } from '@map/text';
+import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
@@ -115,6 +115,8 @@ export interface DeriveInput {
 	names?: Readonly<Record<string, string>>;
 	/** The faces names are set in. Without them no name is set. */
 	faces?: FaceSet;
+	/** The typeface the world's names are set in: its own choice, or the default. */
+	typeface?: Typeface;
 	generator?: SurfaceGenerator;
 }
 
@@ -686,7 +688,7 @@ export function deriveMap(
 	// The names of settlements and sites, each beside its mark and clear of every mark and name;
 	// then those of rivers, each along its course and clear of them.
 	const labels = timed('labels', () => {
-		const { faces } = input;
+		const { faces, typeface = DEFAULT_TYPEFACE } = input;
 		if (!faces) return [];
 		const names = input.names ?? {};
 		const labelView = {
@@ -703,6 +705,7 @@ export function deriveMap(
 			faces,
 			labelView,
 			caches.labels,
+			typeface,
 		);
 		const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
 		const rivers = riverLines(
@@ -734,6 +737,7 @@ export function deriveMap(
 			labelView,
 			caches.lineLabels,
 			caches.labels.crossings,
+			typeface,
 		);
 		return [...beside, ...along];
 	});

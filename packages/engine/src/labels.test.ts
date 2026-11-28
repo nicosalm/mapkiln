@@ -1,6 +1,6 @@
 import { inkStyle, type LabelStyle } from '@map/packs';
 import { type Bounds, GLYPH_STRIDE, type LabelItem, type LineItem, markReachM } from '@map/scene';
-import type { FaceSet } from '@map/text';
+import { type FaceSet, faceIdOf } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -138,7 +138,7 @@ describe('the names of settlements and sites', () => {
 		const set = labels(points, Object.fromEntries(CLASSES.map((id) => [id, 'Ashbury'])));
 		for (const classId of CLASSES) {
 			const label = set.find(({ id }) => id === `label/${classId}`);
-			expect(label?.face).toBe(style.points[classId]?.face);
+			expect(label?.face).toBe(faceIdOf('sans', style.points[classId]?.face ?? 'regular'));
 			expect(label?.emM).toBeCloseTo(emOf(classId), 9);
 		}
 		expect(set.find(({ id }) => id === 'label/landmark')?.face).toBe('kiln-sans-italic');

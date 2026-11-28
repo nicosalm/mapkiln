@@ -1,6 +1,6 @@
 import { atlasStyle, fantasyPack, inkStyle, pointGenerator, terrainGenerator } from '@map/packs';
 import { type Bounds, GLYPH_STRIDE, type LabelItem } from '@map/scene';
-import type { FaceId, FaceSet } from '@map/text';
+import { type FaceId, type FaceSet, faceIdOf } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
@@ -1000,13 +1000,13 @@ describe('deriveMap with names set on the map', () => {
 		const roads = inkStyle.labels.lines.road;
 		for (const id of ['n_esk', 'n_tarrow']) {
 			expect(byId(id)).toMatchObject({
-				face: rivers?.face,
+				face: faceIdOf('sans', rivers?.face ?? 'regular'),
 				color: rivers?.color,
 				text: lineNames[id],
 			});
 		}
 		expect(byId('e_long')).toMatchObject({
-			face: roads?.face,
+			face: faceIdOf('sans', roads?.face ?? 'regular'),
 			color: roads?.color,
 			text: 'The Long Road',
 		});
@@ -1035,6 +1035,33 @@ describe('deriveMap with names set on the map', () => {
 				for (const point of beside) expect(apart(glyph, onPage(point))).toBe(true);
 			}
 		}
+	});
+
+	it('sets every name in the world’s typeface, and the same from what it kept as from nothing as the typeface changes', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const caches = createCaches();
+		const named = {
+			...input(world),
+			points: settled,
+			routes: namedRoutes(),
+			entities: RIVERS,
+			names: { ...names, ...lineNames },
+			faces,
+		};
+		const sans = deriveMap(named, caches).scene.labels ?? [];
+		expect(sans.every(({ face }) => face.startsWith('kiln-sans-'))).toBe(true);
+		for (const typeface of ['serif', 'hand', 'sans'] as const) {
+			const kept = deriveMap({ ...named, typeface }, caches).scene.labels ?? [];
+			expect(kept).toEqual(deriveMap({ ...named, typeface }).scene.labels);
+			expect(kept.length).toBeGreaterThan(0);
+			expect(kept.every(({ face }) => face.startsWith(`kiln-${typeface}-`))).toBe(true);
+		}
+		// Every style of the hand-lettered face is the one face: a capital's name and a river's
+		// are set in it alike, told apart by size and color.
+		const hand = deriveMap({ ...named, typeface: 'hand' }).scene.labels ?? [];
+		expect(new Set(hand.map(({ face }) => faces.get(face as FaceId))).size).toBe(1);
 	});
 
 	it('sets the same names along lines from what it kept as from nothing, as the land moves a river and names change', {

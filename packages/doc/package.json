@@ -12,6 +12,7 @@
 	"dependencies": {
 		"@map/engine": "workspace:*",
 		"@map/scene": "workspace:*",
+		"@map/text": "workspace:*",
 		"lib0": "^0.2.120",
 		"yjs": "^13.6.33",
 		"zod": "^4.6.7",

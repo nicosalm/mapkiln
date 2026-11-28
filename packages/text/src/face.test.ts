@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FACE_IDS } from './faces';
+import { FACE_IDS, FACE_STYLES, type FaceId, faceIdOf, TYPEFACES } from './faces';
 import { testFaces } from './testing';
 
 const faces = await testFaces();
@@ -8,19 +8,33 @@ if (!regular) throw new Error('the regular face is missing');
 const glyph = (char: string) => regular.glyphOf(char.codePointAt(0) ?? 0);
 
 describe('faces', () => {
-	it('reads every face, each with the metrics labels are set by', () => {
+	it('reads every face of every typeface, each with the metrics labels are set by', () => {
 		expect([...faces.keys()]).toEqual(FACE_IDS);
-		for (const face of faces.values()) {
-			expect(face.unitsPerEm).toBe(1000);
-			expect(face.capHeight).toBe(660);
-			expect(face.xHeight).toBeGreaterThan(400);
-			expect(face.xHeight).toBeLessThan(face.capHeight);
+		const UNITS: Record<string, number> = { sans: 1000, serif: 1000, hand: 1024 };
+		for (const typeface of TYPEFACES) {
+			for (const style of FACE_STYLES) {
+				const face = faces.get(faceIdOf(typeface, style));
+				expect(face?.unitsPerEm).toBe(UNITS[typeface]);
+				expect(face?.xHeight).toBeGreaterThan((face?.unitsPerEm ?? 0) * 0.4);
+				expect(face?.xHeight).toBeLessThan(face?.capHeight ?? 0);
+			}
 		}
 	});
 
-	it('has the glyphs of Latin, Greek and Cyrillic, and none of other scripts', () => {
-		for (const char of 'AzÆøŁłŠžČΩωЖжё–“”…') expect(glyph(char)).toBeGreaterThan(0);
-		for (const char of '漢あא') expect(glyph(char)).toBe(0);
+	it('reads a file every style of a typeface is set in once: the hand-lettered face is one face', () => {
+		const hand = FACE_STYLES.map((style) => faces.get(faceIdOf('hand', style)));
+		for (const face of hand) expect(face).toBe(hand[0]);
+		expect(faces.get('kiln-serif-italic')).not.toBe(faces.get('kiln-serif-regular'));
+	});
+
+	it('has the glyphs of Latin, Greek and Cyrillic in every face, and none of other scripts', () => {
+		for (const face of faces.values()) {
+			for (const char of 'AzÆøŁłŠžČΩωЖжё–“”…') {
+				expect(face.glyphOf(char.codePointAt(0) ?? 0), `${face.id} ${char}`).toBeGreaterThan(0);
+				expect(face.contours(face.glyphOf(char.codePointAt(0) ?? 0)).length).toBeGreaterThan(0);
+			}
+			for (const char of '漢あא') expect(face.glyphOf(char.codePointAt(0) ?? 0)).toBe(0);
+		}
 	});
 
 	it('kerns the pairs the font kerns, in every face', () => {
@@ -32,8 +46,8 @@ describe('faces', () => {
 		}
 	});
 
-	it('weights its styles: a heavier face sets a word wider', () => {
-		const width = (id: (typeof FACE_IDS)[number]) => {
+	it('weights its styles: a heavier face sets a word wider, in each typeface that has weights', () => {
+		const width = (id: FaceId) => {
 			const face = faces.get(id);
 			if (!face) throw new Error(id);
 			return [...'Gullhaven'].reduce(
@@ -41,8 +55,14 @@ describe('faces', () => {
 				0,
 			);
 		};
-		expect(width('kiln-sans-medium')).toBeGreaterThan(width('kiln-sans-regular'));
-		expect(width('kiln-sans-semibold')).toBeGreaterThan(width('kiln-sans-medium'));
+		for (const typeface of ['sans', 'serif'] as const) {
+			expect(width(faceIdOf(typeface, 'medium'))).toBeGreaterThan(
+				width(faceIdOf(typeface, 'regular')),
+			);
+			expect(width(faceIdOf(typeface, 'semibold'))).toBeGreaterThan(
+				width(faceIdOf(typeface, 'medium')),
+			);
+		}
 	});
 
 	it('outlines a glyph as closed contours whose ink stands where the metrics say', () => {

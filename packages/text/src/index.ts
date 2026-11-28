@@ -8,6 +8,17 @@ export {
 	loadFaces,
 	type PathStep,
 } from './face';
-export { FACE_FILES, FACE_IDS, type FaceId } from './faces';
+export {
+	DEFAULT_TYPEFACE,
+	FACE_IDS,
+	FACE_STYLES,
+	type FaceId,
+	type FaceStyle,
+	faceIdOf,
+	isTypeface,
+	TYPEFACE_FILES,
+	TYPEFACES,
+	type Typeface,
+} from './faces';
 export { type GlyphField, glyphField } from './field';
 export { type Shaped, shape } from './shape';

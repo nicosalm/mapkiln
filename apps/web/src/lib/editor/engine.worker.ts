@@ -2,6 +2,7 @@
 
 import { BUILD_ID } from 'virtual:build-id';
 import type { AreaOp, DeriveInput, GroundPoint, Pointing } from '@map/engine';
+import { DEFAULT_TYPEFACE } from '@map/text';
 import { expose } from 'comlink';
 import { drawPreview, PREVIEW, PREVIEW_CHANNEL, previewKey } from '../worlds/preview';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
@@ -55,9 +56,10 @@ const senders = new Map<string, { holder: string; sender: SceneSender }>();
 const api = {
 	/** `holder` names the page-side store the result goes to: a new one holds nothing yet. */
 	derive: async (worldId: string, input: DeriveInput, holder: string): Promise<DerivedDelta> => {
-		// The page cannot send faces: they are read here, once, and set every name. Until they
-		// can be read the map is derived without names, and they are asked for again next time.
-		const read = await faces().catch((error: unknown) => {
+		// The page cannot send faces: those of the world's typeface are read here, once, and set
+		// every name. Until they can be read the map is derived without names, and they are asked
+		// for again next time.
+		const read = await faces(input.typeface ?? DEFAULT_TYPEFACE).catch((error: unknown) => {
 			console.error('The faces names are set in could not be read', error);
 			return undefined;
 		});

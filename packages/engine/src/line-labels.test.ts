@@ -1,5 +1,6 @@
 import { inkStyle, type LabelStyle, type LineLabelStyle } from '@map/packs';
 import { type Bounds, GLYPH_STRIDE, type LabelItem, type MarkItem, markReachM } from '@map/scene';
+import { faceIdOf } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -139,7 +140,7 @@ describe('the names of lines', () => {
 		expect(more).toEqual([]);
 		expect(label?.id).toBe('label/esk');
 		expect(label?.provenance).toEqual(['esk']);
-		expect(label?.face).toBe(river.face);
+		expect(label?.face).toBe(faceIdOf('sans', river.face));
 		expect(label?.color).toBe(river.color);
 		expect(label?.emM).toBeCloseTo(river.sizePt * MM_PER_PT * MM, 6);
 		const glyphs = label ? glyphsOf(label) : [];
@@ -150,7 +151,7 @@ describe('the names of lines', () => {
 			// Above the water: its baseline clears the water and the gap, its descenders too.
 			expect(glyph.y).toBeLessThan(-(HALF_M + river.gapMm * MM));
 		}
-		const face = faces.get(river.face);
+		const face = faces.get(faceIdOf('sans', river.face));
 		const glyph = face?.glyphOf('E'.codePointAt(0) ?? 0) ?? 0;
 		const advanceM = (face?.advance(glyph) ?? 0) * ((label?.emM ?? 0) / (face?.unitsPerEm ?? 1));
 		const second = glyphs[1];

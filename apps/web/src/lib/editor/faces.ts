@@ -1,29 +1,78 @@
 // The faces names are set in on the map: the text package's files, served with the app. The
-// page reads them to draw labels and the engine worker to set them, each once.
-import { type FaceId, type FaceSet, loadFaces } from '@map/text';
-import italic from '@map/text/fonts/KilnSans-Italic.ttf?url';
-import medium from '@map/text/fonts/KilnSans-Medium.ttf?url';
-import regular from '@map/text/fonts/KilnSans-Regular.ttf?url';
-import semibold from '@map/text/fonts/KilnSans-SemiBold.ttf?url';
+// page reads them to draw labels and the engine worker to set them, a typeface at a time, as
+// a world asks for it; each file is read once wherever this runs.
+import {
+	FACE_STYLES,
+	Face,
+	type FaceSet,
+	type FaceStyle,
+	faceIdOf,
+	TYPEFACE_FILES,
+	type Typeface,
+} from '@map/text';
+import handRegular from '@map/text/fonts/KilnHand-Regular.ttf?url';
+import sansItalic from '@map/text/fonts/KilnSans-Italic.ttf?url';
+import sansMedium from '@map/text/fonts/KilnSans-Medium.ttf?url';
+import sansRegular from '@map/text/fonts/KilnSans-Regular.ttf?url';
+import sansSemibold from '@map/text/fonts/KilnSans-SemiBold.ttf?url';
+import serifItalic from '@map/text/fonts/KilnSerif-Italic.ttf?url';
+import serifMedium from '@map/text/fonts/KilnSerif-Medium.ttf?url';
+import serifRegular from '@map/text/fonts/KilnSerif-Regular.ttf?url';
+import serifSemibold from '@map/text/fonts/KilnSerif-SemiBold.ttf?url';
 
-const URLS: Record<FaceId, string> = {
-	'kiln-sans-regular': regular,
-	'kiln-sans-medium': medium,
-	'kiln-sans-semibold': semibold,
-	'kiln-sans-italic': italic,
+/** Where each file is served, by its name. */
+const URLS: Readonly<Record<string, string>> = {
+	[TYPEFACE_FILES.sans.regular]: sansRegular,
+	[TYPEFACE_FILES.sans.medium]: sansMedium,
+	[TYPEFACE_FILES.sans.semibold]: sansSemibold,
+	[TYPEFACE_FILES.sans.italic]: sansItalic,
+	[TYPEFACE_FILES.serif.regular]: serifRegular,
+	[TYPEFACE_FILES.serif.medium]: serifMedium,
+	[TYPEFACE_FILES.serif.semibold]: serifSemibold,
+	[TYPEFACE_FILES.serif.italic]: serifItalic,
+	[TYPEFACE_FILES.hand.regular]: handRegular,
 };
 
-let loading: Promise<FaceSet> | undefined;
+/** Each file read, as a face, by its name: a file every style of a typeface takes is one face. */
+const read = new Map<string, Promise<Face>>();
 
-/** Every face, read once wherever this runs. A read that fails is tried again at the next call. */
-export function faces(): Promise<FaceSet> {
-	loading ??= loadFaces(async (id) => {
-		const response = await fetch(URLS[id]);
-		if (!response.ok) throw new Error(`The face ${id} could not be read: ${response.status}`);
-		return response.arrayBuffer();
-	}).catch((error: unknown) => {
-		loading = undefined;
-		throw error;
-	});
-	return loading;
+/** A typeface's face for a style, its file read once. A read that fails is tried again at the next call. */
+export function face(typeface: Typeface, style: FaceStyle): Promise<Face> {
+	const file = TYPEFACE_FILES[typeface][style];
+	let reading = read.get(file);
+	if (!reading) {
+		const first = FACE_STYLES.find((each) => TYPEFACE_FILES[typeface][each] === file) ?? style;
+		reading = (async () => {
+			const response = await fetch(URLS[file] ?? file);
+			if (!response.ok) throw new Error(`The face ${file} could not be read: ${response.status}`);
+			return new Face(faceIdOf(typeface, first), await response.arrayBuffer());
+		})().catch((error: unknown) => {
+			read.delete(file);
+			throw error;
+		});
+		read.set(file, reading);
+	}
+	return reading;
+}
+
+/** The faces of each typeface asked for, by typeface: the same set each time, once read. */
+const sets = new Map<Typeface, Promise<FaceSet>>();
+
+/** Every face of a typeface, read once wherever this runs. A read that fails is tried again at the next call. */
+export function faces(typeface: Typeface): Promise<FaceSet> {
+	let reading = sets.get(typeface);
+	if (!reading) {
+		reading = Promise.all(
+			FACE_STYLES.map(
+				async (style) => [faceIdOf(typeface, style), await face(typeface, style)] as const,
+			),
+		)
+			.then((read): FaceSet => new Map(read))
+			.catch((error: unknown) => {
+				sets.delete(typeface);
+				throw error;
+			});
+		sets.set(typeface, reading);
+	}
+	return reading;
 }

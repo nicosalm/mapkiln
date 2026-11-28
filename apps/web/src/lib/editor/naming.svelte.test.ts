@@ -215,7 +215,7 @@ describe('naming by pointing', () => {
 
 	it('sets a river’s name along its course, which a click selects it by and renaming hides', async () => {
 		const editor = await world({ rain: true });
-		editor.faces = await faces();
+		editor.faces = await faces(editor.typeface);
 		const SPAN = 7;
 		const STEP_M = 50_000;
 		let river: Found | undefined;

@@ -169,11 +169,12 @@ WorldMeta {
   units: 'km' | 'mi';         // display only
   packs: PackRef[];           // content packs, e.g. ['builtin:fantasy']
   defaultStyle: StyleRef;
+  typeface?: 'sans' | 'serif' | 'hand';  // what its names are set in (PLAN D82); absent, the sans
 }
 ```
 The world **name is not here**. It lives in Postgres (or in the guest world list in IndexedDB).
 
-`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A reference this app does not know is kept and drawn in the default style, so a world styled by a newer app still opens. The editor's Color switch writes `builtin:atlas` or `builtin:ink` (PLAN D62).
+`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A reference this app does not know is kept and drawn in the default style, so a world styled by a newer app still opens. The editor's Color switch writes `builtin:atlas` or `builtin:ink` (PLAN D62). `typeface` is written likewise by `setWorldTypeface(typeface)`, as one undo step; a value this app does not know is kept and read as the sans (PLAN D82).
 
 ### 4.2 PaintLayer: every area concept
 
@@ -590,8 +591,9 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
   routes: Record<ClassId, LineStyle>;      // per class of route, its line (PLAN D76): a width, a palette role, a rim of paper under it,
                                            // its dashes, and the dashes of the stretches that run over open water
   bridge: BridgeStyle;                     // a crossing's two rails: how far apart, how thick, how far past the water, their turned ends
-  labels: LabelStyle;                      // how names are set (PLAN D80): per class of point feature its face, size in points,
-                                           // ink and halo roles and rank; how far a name stands from its mark, how near two may come
+  labels: LabelStyle;                      // how names are set (PLAN D80, D81, D82): per class of point feature, and of line (a river,
+                                           // a road), the style of the world's typeface it is set in, its size in points, ink and halo
+                                           // roles and rank, and for a line how it is spaced and on which side; how near two may come
   // as they arrive: decorationDefaults
 }
 ```

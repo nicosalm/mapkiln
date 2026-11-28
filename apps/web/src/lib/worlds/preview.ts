@@ -65,10 +65,11 @@ export function previewKey(input: DeriveInput): string {
 		routes: ____,
 		names: _____,
 		faces: ______,
+		typeface: _______,
 		polities = [],
 		...drawn
 	} = input;
-	const held = polities.map(({ stand: _______, ...polity }) => polity);
+	const held = polities.map(({ stand: ________, ...polity }) => polity);
 	return `${PREVIEW.version}:${inputDigest({ ...drawn, polities: held })}`;
 }
 
