@@ -192,6 +192,8 @@ describe('Editor', () => {
 				(world) => moveSeed(world.session, { id: ISLE, seed: { x: SQUARE_HALF_M / 2, y: 0 } }),
 			],
 			['lost a name', (world) => removeEntity(world.session, ISLE)],
+			// Names are set on the map: one that says otherwise is another map.
+			['renamed a thing', (world) => renameEntity(world.session, { id: ISLE, name: 'Farhold' })],
 		])('is passed over when the world has %s since', (_, change) => {
 			const { world, prepared } = preparedWorld();
 			change(world);
@@ -202,15 +204,12 @@ describe('Editor', () => {
 			expect(JSON.stringify(requests[0]?.input)).not.toBe(JSON.stringify(prepared.input));
 		});
 
-		it('shows at once where its names stand, and what they say now', () => {
+		it('shows at once where its names stand', () => {
 			const { world, prepared } = preparedWorld();
-			renameEntity(world.session, { id: ISLE, name: 'Farhold' });
 			const { engine, requests } = controlledEngine();
 			const editor = new Editor(world, engine, prepared);
-			// What a name says is nothing to the engine: the prepared map is still the world's map.
 			expect(requests).toHaveLength(0);
 			expect(editor.places.get(ISLE)?.thing).toEqual({ type: 'landmass' });
-			expect(editor.entities.find(({ id }) => id === ISLE)?.name).toBe('Farhold');
 		});
 
 		it('asks for the map the engine was asked for ahead: the same request, key for key', () => {

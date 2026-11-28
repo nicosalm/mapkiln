@@ -1,6 +1,7 @@
 // Timings on the heavy reference worlds (PLAN D39). Run on demand with `pnpm perf`; results
 // are reported, not asserted, because machines and CI runners vary.
 import { fantasyPack, inkStyle } from '@map/packs';
+import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import {
 	createCaches,
@@ -170,7 +171,56 @@ function medians(runs: (Record<DeriveStage, number> | undefined)[]) {
 }
 
 /** What is named on a world, beside its layers. */
-type Named = Pick<DeriveInput, 'entities' | 'zones' | 'polities' | 'points' | 'routes'>;
+type Named = Pick<
+	DeriveInput,
+	'entities' | 'zones' | 'polities' | 'points' | 'routes' | 'names' | 'faces'
+>;
+
+/** What the timed worlds' settlements are called: names of the lengths real ones have. */
+const PERF_NAMES = [
+	'Holt',
+	'Wick',
+	'Ashbury',
+	'Caldmoor',
+	'Fenby',
+	'Gullhaven',
+	'Oldstones',
+	'Brackwater',
+];
+/** The settlements a row puts on a world already open, named alongside the rest. */
+const PUT_IDS = ['perf_point_0', 'perf_point_1'];
+
+function pointNames(points: readonly { id: string }[]): Record<string, string> {
+	return Object.fromEntries(
+		[...points.map(({ id }) => id), ...PUT_IDS].map((id, k) => [
+			id,
+			PERF_NAMES[k % PERF_NAMES.length] ?? id,
+		]),
+	);
+}
+
+/** One settlement renamed on a world already open: only its name changes. */
+function renameRow(world: string, layers: WorldLayers, caches: EngineCaches, named: Named) {
+	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack, layers };
+	const [first] = named.points ?? [];
+	if (!first) throw new Error('the world has settlements');
+	const renamed = (name: string) => ({ ...named.names, [first.id]: name });
+	const totals: number[] = [];
+	const stages: (Record<DeriveStage, number> | undefined)[] = [];
+	for (let repeat = 0; repeat < REPEATS; repeat++) {
+		deriveMap({ ...input, ...named, names: renamed(`Renamed ${repeat}`) }, caches);
+		const started = clock();
+		const derived = deriveMap(
+			{ ...input, ...named, names: renamed(`Again ${repeat}`) },
+			caches,
+			clock,
+		);
+		totals.push(clock() - started);
+		stages.push(derived.stats.stageMs);
+	}
+	deriveMap({ ...input, ...named }, caches);
+	return { world, edit: 'settlement renamed', ms: median(totals), stages: medians(stages) };
+}
 
 /** One more route drawn on a world already open: nothing of the land changes. */
 function routeRow(
@@ -414,7 +464,8 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 
 	it('reports where a first open and a single stroke go, stage by stage', {
 		timeout: 600_000,
-	}, () => {
+	}, async () => {
+		const faces = await testFaces();
 		const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack };
 		const worlds = [
 			{
@@ -450,12 +501,15 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 		for (const { world, terrain, realms, spot, names, zoned, settled, routed } of worlds) {
 			const caches = createCaches();
 			const layers = { ...terrain, political: realms.political };
+			const points = scatteredPoints(settled);
 			const named = {
 				entities: scatteredNames(names),
 				zones: scatteredZones(zoned),
 				polities: realms.polities,
-				points: scatteredPoints(settled),
+				points,
 				routes: scatteredRoutes(routed),
+				names: pointNames(points),
+				faces,
 			};
 			let derived = deriveMap({
 				...input,
@@ -483,6 +537,7 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				zones: zoned,
 				realms: realms.polities.length,
 				settlements: settled,
+				labels: derived.scene.labels?.length ?? 0,
 				routes: routed,
 				bridges: marks.filter(({ id }) => id.startsWith('bridge/')).length,
 				overMs,
@@ -500,6 +555,7 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				...editRows(world, layers, spot, caches, named, [...EDITS, realmEdit(realms)]),
 				zoneRow(world, layers, spot, caches, named),
 				settlementRow(world, layers, spot, caches, named),
+				renameRow(world, layers, caches, named),
 				routeRow(world, layers, spot, caches, named),
 			];
 			for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);

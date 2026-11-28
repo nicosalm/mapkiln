@@ -18,9 +18,16 @@ export interface SceneSnapshot {
 /**
  * A digest of everything a derive reads. Strokes never change, so each stands for itself by
  * its id, a zone's strokes as much as a layer's; a route goes in by every point of its
- * stroke; everything else goes in whole, the polities among it.
+ * stroke; the faces are the build's own, which the snapshot names; everything else goes in
+ * whole, the polities and the names among it.
  */
-export function inputDigest({ layers, zones = [], routes = [], ...rest }: DeriveInput): string {
+export function inputDigest({
+	layers,
+	zones = [],
+	routes = [],
+	faces: _faces,
+	...rest
+}: DeriveInput): string {
 	const digest = new Fingerprint().addString(JSON.stringify(rest));
 	for (const ops of [layers.surface, layers.relief, layers.cover, layers.political]) {
 		digest.add(ops.length);

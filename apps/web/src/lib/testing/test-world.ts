@@ -11,6 +11,7 @@ import {
 	zonesShown,
 } from '@map/engine';
 import type { Engine } from '../editor/engine-client';
+import { faces } from '../editor/faces';
 import { NEW_WORLD_INIT, type OpenWorld } from '../worlds/worlds';
 
 export function testWorld(): OpenWorld {
@@ -39,9 +40,10 @@ function cachesOf(worldId: string): EngineCaches {
 	return kept;
 }
 
-/** An engine that derives on the spot, in the test's own thread. */
+/** An engine that derives on the spot, in the test's own thread, setting names in the app's faces. */
 export const immediateEngine: Engine = {
-	derive: async (id, input) => {
+	derive: async (id, asked) => {
+		const input = { ...asked, faces: await faces() };
 		inputs.set(id, input);
 		return deriveMap(input, cachesOf(id));
 	},

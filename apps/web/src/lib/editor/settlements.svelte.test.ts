@@ -1,13 +1,12 @@
 // The app's own styles: where a name stands beside its mark, and what takes a click, is CSS.
 import '../../routes/layout.css';
-import { placePoint } from '@map/doc';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { heldEngine, immediateEngine, testWorld } from '../testing/test-world';
-import { MAX_MAGNIFICATION, MOST_MARK_TAGS, POINT_SNAP_REACH_PX, POINT_TAG_GAP_PX } from './config';
+import { POINT_SNAP_REACH_PX } from './config';
 import { Editor } from './editor.svelte';
 import MapCanvas from './map-canvas.svelte';
 import OutlinePanel from './outline-panel.svelte';
@@ -15,7 +14,7 @@ import { AREA_OPTION_KEYS } from './shortcuts';
 import { stageById } from './stages';
 import ToolOptions from './tool-options.svelte';
 import { toolById, toolLabel, toolsOf } from './tools';
-import { type Point, panBy } from './view';
+import { type Point, worldToScreen } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
 const SETTLEMENT = toolById('point');
@@ -29,11 +28,6 @@ const BEYOND_THE_WORLD = { x: 5_000_000, y: 0 };
 const MAGNIFICATION = 8;
 /** Where a mark stands is said in whole coordinate units: two places a unit apart are one. */
 const UNIT_M = 10;
-/**
- * A tag stands on a whole pixel, and all the tags are moved together by whole pixels: each is
- * within this of where its name belongs.
- */
-const TAG_WITHIN_PX = 1;
 
 function square({ x, y }: Point, half: number): Float64Array {
 	return Float64Array.from([
@@ -480,8 +474,6 @@ describe('settlements in the editor’s parts', () => {
 	const option = (name: string) => page.getByRole('radio', { name });
 	const canvas = () => page.getByRole('application', { name: 'Map canvas' });
 	const field = (name: string) => page.getByRole('textbox', { name, exact: true });
-	const tag = (name: string) =>
-		page.getByRole('button', { name, exact: true, includeHidden: true });
 	const cue = () => document.querySelector('[data-slot="point-cue"]')?.textContent?.trim();
 
 	/** The canvas with a land on it, the tool in hand and a point of the land in its middle. */
@@ -580,11 +572,9 @@ describe('settlements in the editor’s parts', () => {
 		await userEvent.keyboard('Holt{Enter}');
 		await expect.poll(() => editor.entities.map(({ name }) => name)).toEqual(['Holt']);
 		await expect.element(canvas()).toHaveFocus();
-		// Its name stands as a tag beside its mark.
-		await expect.element(tag('Holt')).toBeInTheDocument();
-		const mark = editor.screenOf(editor.points[0] ?? INLAND);
-		const label = tag('Holt').element().getBoundingClientRect();
-		expect(label.left - host.left).toBeGreaterThan(mark.x);
+		// Its name is set on the map beside its mark, as a label.
+		await expect.poll(() => editor.scene?.labels?.map(({ text }) => text)).toEqual(['Holt']);
+		expect(editor.scene?.labels?.[0]?.bounds.minX).toBeGreaterThan(0);
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
@@ -612,136 +602,102 @@ describe('settlements in the editor’s parts', () => {
 	});
 
 	describe('their names', () => {
-		const layer = () => document.querySelector<HTMLElement>('[data-slot="name-tags"]');
-		const own = (name: string) => (tag(name).element() as HTMLElement).style.transform;
-		/** Where a tag stands: its left edge and the height of its middle, from the canvas's corner. */
-		const tagAt = (name: string): Point => {
-			const host = canvas().element().getBoundingClientRect();
-			const box = tag(name).element().getBoundingClientRect();
-			return { x: box.left - host.left, y: (box.top + box.bottom) / 2 - host.top };
+		const labelOf = (editor: Editor, id: string) =>
+			editor.scene?.labels?.find(({ provenance }) => provenance[0] === id);
+		/** The middle of a settlement's label, where the canvas draws it. */
+		const labelMiddle = (editor: Editor, id: string): Point => {
+			const label = labelOf(editor, id);
+			if (!label) throw new Error(`${id} has no label`);
+			const liftPerM = editor.scene?.terrain.liftPerM ?? 0;
+			const page = {
+				x: label.x + (label.bounds.minX + label.bounds.maxX) / 2,
+				y: label.y - label.heightM * liftPerM + (label.bounds.minY + label.bounds.maxY) / 2,
+			};
+			return worldToScreen(page, editor.view, editor.bounds, editor.viewport);
 		};
-		/** Where the tag of a mark belongs: beside the mark, clear of it. */
-		const besideMark = (editor: Editor, id: string): Point => {
-			const entity = editor.entity(id);
-			if (!entity) throw new Error(`Nothing is named by ${id}`);
-			const mark = editor.screenOf(editor.standing(entity));
-			const clear = (editor.tagOffsetM(entity) ?? 0) * editor.pixelsPerMeter + POINT_TAG_GAP_PX;
-			return { x: mark.x + clear, y: mark.y };
-		};
-		const off = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-
-		/** A village and a capital, both in view. */
-		async function two(): Promise<{ editor: Editor; holt: string; seat: string }> {
-			const editor = await shown();
-			const holt = await put(editor, INLAND, 'Holt');
-			editor.chooseToolOption(SETTLEMENT, 3);
-			const seat = await put(editor, ELSEWHERE, 'Seat');
-			await expect.element(tag('Holt')).toBeInTheDocument();
-			await expect.element(tag('Seat')).toBeInTheDocument();
-			return { editor, holt, seat };
+		/** A double click of the mouse at a point of the canvas, in pixels from its corner. */
+		function doubleClick(at: Point): void {
+			const host = canvas().element();
+			const { left, top } = host.getBoundingClientRect();
+			host.dispatchEvent(
+				new MouseEvent('dblclick', { bubbles: true, clientX: left + at.x, clientY: top + at.y }),
+			);
 		}
 
-		it('go with the map by one move of them all: a pan lays none of them out again', async () => {
-			const { editor } = await two();
-			const NUDGE = { x: 7, y: -5 };
-			const before = {
-				layer: layer()?.style.transform,
-				own: [own('Holt'), own('Seat')],
-				at: [tagAt('Holt'), tagAt('Seat')],
-			};
-			editor.view = panBy(editor.view, NUDGE.x, NUDGE.y, editor.bounds, editor.viewport);
-			await expect.poll(() => layer()?.style.transform).not.toBe(before.layer);
-			expect([own('Holt'), own('Seat')]).toEqual(before.own);
-			for (const [k, name] of ['Holt', 'Seat'].entries()) {
-				const was = before.at[k] ?? { x: 0, y: 0 };
-				expect(off(tagAt(name), { x: was.x + NUDGE.x, y: was.y + NUDGE.y })).toBeLessThanOrEqual(
-					TAG_WITHIN_PX,
-				);
-			}
+		it('are set on the map beside their marks, as labels, and have no tags', async () => {
+			const editor = await shown();
+			const holt = await put(editor, INLAND, 'Holt');
+			await expect.poll(() => labelOf(editor, holt)?.text).toBe('Holt');
+			expect(document.querySelector('[data-name-tag]')).toBeNull();
+			// To the right of the mark, its middle level with the mark's.
+			const label = labelOf(editor, holt);
+			expect(label?.bounds.minX).toBeGreaterThan(0);
+			expect(label?.bounds.minY).toBeLessThan(0);
+			expect(label?.bounds.maxY).toBeGreaterThan(0);
 		});
 
-		it('stand beside their marks wherever the map is taken, far or near', async () => {
-			const { editor, holt, seat } = await two();
-			const checked = async () => {
-				for (const [name, id] of [
-					['Holt', holt],
-					['Seat', seat],
-				] as const) {
-					await expect
-						.poll(() => off(tagAt(name), besideMark(editor, id)))
-						.toBeLessThanOrEqual(TAG_WITHIN_PX);
-				}
-			};
-			await checked();
-			// Far enough that the tags are laid out afresh, then nearer, then back again.
-			const MOVES: readonly (Point | number)[] = [
-				{ x: 150, y: 100 },
-				{ x: 3, y: 2 },
-				1.5,
-				{ x: -170, y: -120 },
-				1 / 3,
-				{ x: 40, y: -30 },
-			];
-			for (const move of MOVES) {
-				if (typeof move === 'number') editor.zoomBy(move);
-				else editor.view = panBy(editor.view, move.x, move.y, editor.bounds, editor.viewport);
-				await checked();
-			}
-		});
-
-		it('are shown for the largest marks first, where more marks stand in view than names can be read', async () => {
-			const editor = await shown({ x: 0, y: 0 });
-			// A grid of villages, wide enough that from near only some of it is in view.
-			const SPACING_M = 100_000;
-			const COLUMNS = 12;
-			const CAPITALS = ['Seat', 'Throne'];
-			const villages = MOST_MARK_TAGS + 10;
-			const at = (k: number) => ({
-				x: ((k % COLUMNS) - COLUMNS / 2) * SPACING_M,
-				y: (Math.floor(k / COLUMNS) - COLUMNS / 2) * SPACING_M,
-			});
-			const village = (k: number) => `e_village_${String(k).padStart(3, '0')}`;
-			for (let k = 0; k < villages; k++) {
-				placePoint(editor.world.session, {
-					entityId: village(k),
-					featureId: `f_village_${k}`,
-					kind: 'settlement',
-					classId: 'village',
-					name: `Village ${k}`,
-					at: at(k),
-				});
-			}
-			// The capitals come last, by where they stand and by their ids.
-			for (const [k, name] of CAPITALS.entries()) {
-				placePoint(editor.world.session, {
-					entityId: `e_zz_capital_${k}`,
-					featureId: `f_capital_${k}`,
-					kind: 'settlement',
-					classId: 'capital',
-					name,
-					at: at(villages + k),
-				});
-			}
-			await derived(editor);
-			const shownTags = () => document.querySelectorAll('[data-name-tag]').length;
-			await expect.poll(shownTags).toBe(MOST_MARK_TAGS);
-			// The capitals have their names, and as many villages as there is room left for.
-			for (const name of CAPITALS) await expect.element(tag(name)).toBeInTheDocument();
-			const unnamed = MOST_MARK_TAGS - CAPITALS.length;
-			await expect.element(tag(`Village ${unnamed - 1}`)).toBeInTheDocument();
-			await expect.element(tag(`Village ${unnamed}`)).not.toBeInTheDocument();
-			// One that is selected has its name shown, whatever its size.
-			editor.select(village(unnamed));
-			await expect.element(tag(`Village ${unnamed}`)).toBeInTheDocument();
-			expect(shownTags()).toBe(MOST_MARK_TAGS + 1);
+		it('are pointed at as their settlements are: the pointer over one says it, a click selects it', async () => {
+			const editor = await shown();
+			const holt = await put(editor, INLAND, 'Holt');
 			editor.select(undefined);
-			await expect.element(tag(`Village ${unnamed}`)).not.toBeInTheDocument();
-			// Seen from near, fewer stand in view, and every one of them has its name.
-			const near = editor.pageOf(at(unnamed));
-			editor.view = { centerX: near.x, centerY: near.y, magnification: MAX_MAGNIFICATION };
-			await expect.element(tag(`Village ${unnamed}`)).toBeInTheDocument();
-			expect(shownTags()).toBeLessThan(MOST_MARK_TAGS);
-			expect(shownTags()).toBeGreaterThan(1);
+			const at = labelMiddle(editor, holt);
+			pointer('pointermove', { x: at.x + 1, y: at.y });
+			pointer('pointermove', at);
+			await expect.poll(() => cue()).toBe('Holt, village');
+			pointer('pointerdown', at);
+			pointer('pointerup', at);
+			await expect.poll(() => editor.selectedId).toBe(holt);
+			expect(editor.naming).toBeUndefined();
+			expect(editor.points).toHaveLength(1);
+		});
+
+		it('take their settlement along when dragged, and stand beside it where it is let go', async () => {
+			const editor = await shown();
+			const holt = await put(editor, INLAND, 'Holt', true);
+			const from = labelMiddle(editor, holt);
+			const DRAG_PX = { x: 60, y: 40 };
+			const to = { x: from.x + DRAG_PX.x, y: from.y + DRAG_PX.y };
+			pointer('pointerdown', from);
+			pointer('pointermove', { x: from.x + DRAG_PX.x / 2, y: from.y + DRAG_PX.y / 2 }, true);
+			pointer('pointermove', to, true);
+			// While it is moved its label is left out: the mark being moved shows where it goes.
+			await expect.poll(() => editor.hiddenLabels.has(holt)).toBe(true);
+			pointer('pointerup', to, true);
+			await derived(editor);
+			const moved = editor.points.find(({ id }) => id === holt);
+			const ppm = editor.pixelsPerMeter;
+			expect(Math.abs((moved?.x ?? 0) - INLAND.x - DRAG_PX.x / ppm)).toBeLessThanOrEqual(2 / ppm);
+			expect(Math.abs((moved?.y ?? 0) - INLAND.y - DRAG_PX.y / ppm)).toBeLessThanOrEqual(2 / ppm);
+			expect(editor.hiddenLabels.has(holt)).toBe(false);
+			await expect.poll(() => labelOf(editor, holt)?.x).toBe(moved?.x);
+		});
+
+		it('are renamed by a double click, the label left out while the name is typed over it', async () => {
+			const editor = await shown();
+			const holt = await put(editor, INLAND, 'Holt');
+			editor.select(undefined);
+			doubleClick(labelMiddle(editor, holt));
+			await expect.element(field('Name of this village')).toHaveFocus();
+			expect(editor.hiddenLabels.has(holt)).toBe(true);
+			await userEvent.keyboard('{Control>}a{/Control}{Meta>}a{/Meta}Holt End{Enter}');
+			await expect.poll(() => labelOf(editor, holt)?.text).toBe('Holt End');
+			expect(editor.hiddenLabels.has(holt)).toBe(false);
+			expect((await axe.run(document.body)).violations).toEqual([]);
+		});
+
+		it('draw none too small to read, and point at none there', async () => {
+			const editor = await shown();
+			const holt = await put(editor, INLAND, 'Holt');
+			const label = labelOf(editor, holt);
+			if (!label) throw new Error('Holt has no label');
+			const liftPerM = editor.scene?.terrain.liftPerM ?? 0;
+			const on = {
+				x: label.x + (label.bounds.minX + label.bounds.maxX) / 2,
+				y: label.y - label.heightM * liftPerM + (label.bounds.minY + label.bounds.maxY) / 2,
+			};
+			expect(editor.labelAt(on)).toBe(label);
+			editor.view = { ...editor.view, magnification: 1 };
+			expect(editor.labelAt(on)).toBeUndefined();
 		});
 	});
 

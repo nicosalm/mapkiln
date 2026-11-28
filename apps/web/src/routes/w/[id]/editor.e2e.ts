@@ -1113,6 +1113,14 @@ const ZOOMS_TO_CLOSEST = 6;
 const MARK_SCAN_PX = 40;
 /** A point of a star runs out at least this many times as far as the gap between two of its points. */
 const POINT_OF_GAP = 1.5;
+/** Zooming in this many times from where a world opens draws a village's name large enough to read off the canvas. */
+const ZOOMS_TO_READ_A_NAME = 4;
+/** A village's name is looked for in a strip beside its mark: this far out to its middle, this long and this tall. */
+const NAME_STRIP_PX = { out: 22, half: { x: 14, y: 3 } };
+/** A name's ink is at least this much darker than the land it is set on, of 255. */
+const NAME_DARKER_BY = 60;
+/** The pointer waits this far inside a corner of the canvas, out of the way of what is read. */
+const CORNER_INSET_PX = 20;
 
 test('puts settlements in Places, each named beside its mark and held to the shore it is put by, and moves one by a drag', async ({
 	page,
@@ -1122,15 +1130,13 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	if (!box) throw new Error('canvas not visible');
 	const cue = page.locator('[data-slot="point-cue"]');
 	const field = (noun: string) => page.getByRole('textbox', { name: `Name this ${noun}` });
-	const tag = (name: string) => page.locator('[data-name-tag]', { hasText: name });
 	const outline = page.getByRole('region', { name: 'Outline' });
 	const row = (name: string) => outline.getByRole('button', { name: new RegExp(`^${name}`) });
 	const village = { x: cx + VILLAGE_PX.x, y: cy + VILLAGE_PX.y };
-	const tagLeft = async (name: string) => {
-		const at = await tag(name).boundingBox();
-		if (!at) throw new Error(`no tag for ${name}`);
-		return { x: at.x, y: at.y + at.height / 2 };
-	};
+	/** How much darker than the land the darkest pixel of a strip about a point of the page is. */
+	const inkAbout = async (at: { x: number; y: number }) =>
+		(await darkestAbout(page, canvas, { x: at.x - box.x, y: at.y - box.y }, NAME_STRIP_PX.half))
+			.darkerBy;
 
 	// The Settlement tool's key goes to the stage where the map is named. It takes no brush:
 	// what it puts is chosen in the options bar.
@@ -1159,21 +1165,37 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await expect(field('village')).toHaveCount(0);
 	expect(await revision(canvas)).toBe(untouched);
 
-	// Put and named: one change to the world and none to the land. Its name stands beside it.
+	// Put and named: one change to the world and none to the land.
 	await page.mouse.click(village.x, village.y);
 	await expect(field('village')).toBeFocused();
 	await page.keyboard.type('Holt');
 	await page.keyboard.press('Enter');
-	await expect(tag('Holt')).toBeVisible();
+	await expect(row('Holt')).toBeVisible();
 	expect(await revision(canvas)).toBe(untouched + 1);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await expectMapCurrent(canvas);
 	await expect(outline.getByRole('heading', { name: 'Settlements' })).toBeVisible();
 	await expect(row('Holt')).toHaveAttribute('aria-current', 'true');
 	await expect(row('Holt')).toContainText('Village');
-	const stood = await tagLeft('Holt');
-	expect(stood.x).toBeGreaterThan(village.x);
-	expect(stood.y).toBeCloseTo(village.y, 0);
+	await expect(page.locator('[data-name-tag]')).toHaveCount(0);
+
+	// Its name is set on the map, to the right of its mark: closer in it is ink beside the
+	// mark, and nothing is to the mark's left. Over it the pointer means the village. The
+	// pointer waits in a far corner while the canvas is read, and nothing is selected, so
+	// neither what the pointer says nor a ring round the mark is taken for the name.
+	await page.keyboard.press('Escape');
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
+	const near = { x: cx + VILLAGE_PX.x * zoomed, y: cy + VILLAGE_PX.y * zoomed };
+	const named = { x: near.x + NAME_STRIP_PX.out, y: near.y };
+	await page.mouse.move(box.x + CORNER_INSET_PX, box.y + box.height - CORNER_INSET_PX);
+	await expect.poll(() => inkAbout(named)).toBeGreaterThan(NAME_DARKER_BY);
+	expect(await inkAbout({ x: near.x - NAME_STRIP_PX.out, y: near.y })).toBeLessThan(NAME_DARKER_BY);
+	await page.mouse.move(named.x + 1, named.y);
+	await page.mouse.move(named.x, named.y);
+	await expect(cue).toHaveText('Holt, village');
+	// Back out as far, about the same middle: the view is as it was.
+	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
 
 	// Over its mark the pointer says its name, and a click there selects it and puts nothing.
 	await page.keyboard.press('Escape');
@@ -1201,7 +1223,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await expect(field('town')).toBeFocused();
 	await page.keyboard.type('Port');
 	await page.keyboard.press('Enter');
-	await expect(tag('Port')).toBeVisible();
+	await expect(row('Port')).toBeVisible();
 	await expectMapCurrent(canvas);
 	await expect(row('Port')).toContainText('Town');
 
@@ -1215,33 +1237,36 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await expect(field('capital')).toBeFocused();
 	await page.keyboard.type('Seat');
 	await page.keyboard.press('Enter');
-	await expect(tag('Seat')).toBeVisible();
+	await expect(row('Seat')).toBeVisible();
 	await expectMapCurrent(canvas);
 	expect(await revision(canvas)).toBe(untouched + 3);
 
 	// A drag takes a mark along, and its name with it: one change, taken back by one undo.
-	const from = await tagLeft('Holt');
 	const beforeDrag = await revision(canvas);
+	const dropped = { x: village.x + DRAGGED_BY_PX.x, y: village.y + DRAGGED_BY_PX.y };
 	await page.mouse.move(village.x, village.y);
 	await page.mouse.down();
-	await page.mouse.move(village.x + DRAGGED_BY_PX.x, village.y + DRAGGED_BY_PX.y, { steps: 5 });
+	await page.mouse.move(dropped.x, dropped.y, { steps: 5 });
 	await expect(cue).toHaveText('Move Holt here');
 	await page.mouse.up();
 	await expect.poll(() => revision(canvas)).toBe(beforeDrag + 1);
 	await expectMapCurrent(canvas);
-	await expect.poll(async () => (await tagLeft('Holt')).x).toBeCloseTo(from.x + DRAGGED_BY_PX.x, 0);
-	expect((await tagLeft('Holt')).y).toBeCloseTo(from.y + DRAGGED_BY_PX.y, 0);
+	await page.mouse.move(dropped.x + 1, dropped.y);
+	await page.mouse.move(dropped.x, dropped.y);
+	await expect(cue).toHaveText('Holt, village');
 	await page.keyboard.press('ControlOrMeta+z');
-	await expect.poll(async () => (await tagLeft('Holt')).x).toBeCloseTo(from.x, 0);
 	await expectMapCurrent(canvas);
+	await page.mouse.move(village.x + 1, village.y);
+	await page.mouse.move(village.x, village.y);
+	await expect(cue).toHaveText('Holt, village');
 
 	// The settlements are kept across a reload, each as what it was.
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	for (const name of ['Holt', 'Port', 'Seat']) await expect(tag(name)).toBeVisible();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
 	await page.keyboard.press('s');
+	for (const name of ['Holt', 'Port', 'Seat']) await expect(row(name)).toBeVisible();
 	await page.mouse.move(village.x + 1, village.y);
 	await page.mouse.move(village.x, village.y);
 	await expect(cue).toHaveText('Holt, village');
@@ -1285,7 +1310,6 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 		.getByRole('button', { name: /^Seat/ })
 		.click();
 	await page.keyboard.press('Delete');
-	await expect(tag('Seat')).toHaveCount(0);
 	await expect(
 		page.getByRole('region', { name: 'Outline' }).getByRole('button', { name: /^Seat/ }),
 	).toHaveCount(0);
@@ -1354,9 +1378,12 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	const box = await canvas.boundingBox();
 	if (!box) throw new Error('canvas not visible');
 	const cue = page.locator('[data-slot="point-cue"]');
-	const tag = (name: string) => page.locator('[data-name-tag]', { hasText: name });
 	const tools = page.getByRole('group', { name: 'Tools' });
 	const outline = page.getByRole('region', { name: 'Outline' });
+	const settled = (name: string) =>
+		outline
+			.getByRole('region', { name: 'Settlements' })
+			.getByRole('button', { name: new RegExp(`^${name}`) });
 	const roads = outline.getByRole('region', { name: 'Roads' });
 	const holt = { x: cx + HOLT_PX.x, y: cy + HOLT_PX.y };
 	const wick = { x: cx + WICK_PX.x, y: cy + WICK_PX.y };
@@ -1371,7 +1398,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 		await expect(page.getByRole('textbox', { name: 'Name this village' })).toBeFocused();
 		await page.keyboard.type(name);
 		await page.keyboard.press('Enter');
-		await expect(tag(name)).toBeVisible();
+		await expect(settled(name)).toBeVisible();
 	}
 	await expectMapCurrent(canvas);
 
@@ -1467,10 +1494,10 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	// Both are kept across a reload, the road still told by its settlements, and drawn again.
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	await expect(tag('Holt')).toBeVisible();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
 	await page.keyboard.press('v');
+	await expect(settled('Holt')).toBeVisible();
 	const kept = page.getByRole('region', { name: 'Outline' }).getByRole('region', { name: 'Roads' });
 	await expect(kept.getByRole('listitem')).toHaveCount(2);
 	await expect(kept.getByRole('button', { name: /^Holt to Wick/ })).toContainText(

@@ -3,6 +3,7 @@
 import {
 	type ClimateField,
 	type ColorRole,
+	type LabelItem,
 	type LineItem,
 	type LineRun,
 	type MarkItem,
@@ -14,7 +15,18 @@ import {
 	TEMPERATE,
 	type TerrainLook,
 } from '@map/scene';
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { Face } from '@map/text';
+import regularUrl from '@map/text/fonts/KilnSans-Regular.ttf?url';
+import {
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type MockInstance,
+	vi,
+} from 'vitest';
 import { MapRenderer, type OverlayStyle, type ResolvedPalette } from './index';
 import { PARTS_ACROSS } from './parts';
 
@@ -466,6 +478,161 @@ describe('marks over the surface', () => {
 		]);
 		renderer.setOverlay({}, style);
 		expect(await pixelsFromMiddle([pxOf(radiusM), 0])).toEqual([bytes(light.paper)]);
+	});
+});
+
+describe('labels over the surface', () => {
+	/** The label's em: its capital I's stem is about twenty pixels wide at `middleOnly`. */
+	const EM_M = 30_000;
+	const HALO_M = 1_000;
+	const pxOf = (meters: number) => meters * middleOnly.pixelsPerMeter;
+	let face: Face;
+	let stemHalfPx = 0;
+
+	beforeAll(async () => {
+		face = new Face('kiln-sans-regular', await (await fetch(regularUrl)).arrayBuffer());
+		const box = face.box(face.glyphOf('I'.codePointAt(0) ?? 0));
+		stemHalfPx = pxOf(((box.maxX - box.minX) / 2) * (EM_M / face.unitsPerEm));
+	});
+
+	/** A capital I whose stem stands on the label's point, its middle level with the point. */
+	function label(parts: Partial<LabelItem> = {}, emM = EM_M): LabelItem {
+		const glyph = face.glyphOf('I'.codePointAt(0) ?? 0);
+		const box = face.box(glyph);
+		const scale = emM / face.unitsPerEm;
+		const startX = -((box.minX + box.maxX) / 2) * scale;
+		const baseline = (face.capHeight / 2) * scale;
+		return {
+			id: 'label/holt',
+			provenance: ['holt'],
+			key: `I ${emM}`,
+			text: 'I',
+			x: MIDDLE,
+			y: MIDDLE,
+			heightM: 0,
+			face: 'kiln-sans-regular',
+			emM,
+			color: 'symbol',
+			halo: { color: 'symbol-halo', widthM: HALO_M * (emM / EM_M), opacity: 1 },
+			glyphs: Float64Array.from([glyph, startX, baseline, 1, 0]),
+			bounds: { minX: -emM, minY: -emM, maxX: emM, maxY: emM },
+			...parts,
+		};
+	}
+
+	/** How many pixels of a block about the canvas's middle differ from a color, read in their frame. */
+	function differing(color: string, halfPx: number): Promise<number> {
+		return new Promise((resolve) => {
+			requestAnimationFrame(() => {
+				const context = renderer.canvas.getContext('webgl2');
+				const { width, height } = renderer.canvas;
+				const side = Math.round(2 * halfPx * (width / CANVAS_PX));
+				const block = new Uint8Array(side * side * CHANNELS);
+				context?.readPixels(
+					Math.round(width / 2 - side / 2),
+					Math.round(height / 2 - side / 2),
+					side,
+					side,
+					context.RGBA,
+					context.UNSIGNED_BYTE,
+					block,
+				);
+				const [r, g, b] = bytes(color);
+				let count = 0;
+				for (let k = 0; k < block.length; k += CHANNELS) {
+					if (block[k] !== r || block[k + 1] !== g || block[k + 2] !== b) count += 1;
+				}
+				resolve(count);
+			});
+		});
+	}
+
+	beforeEach(() => renderer.setFaces(new Map([['kiln-sans-regular', face]])));
+
+	it('are drawn over the land: ink in the glyphs, the halo round them, and nothing past it', async () => {
+		renderer.setScene({ ...scene(0, 0), labels: [label()] }, light);
+		renderer.setView(middleOnly);
+		const halo = pxOf(HALO_M);
+		const [ink, round, land] = await pixelsFromMiddle(
+			[0, 0],
+			[stemHalfPx + halo / 2, 0],
+			[stemHalfPx + halo * 2, 0],
+		);
+		expect(ink).toEqual(bytes(light.symbol));
+		expect(round).toEqual(bytes(light['symbol-halo']));
+		expect(land).toEqual(bytes(light.paper));
+	});
+
+	it('are drawn over the marks', async () => {
+		const plate: MarkItem = {
+			id: 'point/holt',
+			provenance: ['holt'],
+			key: 'plate',
+			x: MIDDLE,
+			y: MIDDLE,
+			heightM: 0,
+			shapes: [{ kind: 'disc', radiusM: EM_M, color: 'border' }],
+		};
+		renderer.setScene({ ...scene(0, 0), marks: [plate], labels: [label()] }, light);
+		renderer.setView(middleOnly);
+		const [ink] = await pixelsFromMiddle([0, 0]);
+		expect(ink).toEqual(bytes(light.symbol));
+	});
+
+	it('are drawn where the ground they stand on is drawn: up the page by its height', async () => {
+		const liftedBy = PEAK_M * LIFT_PER_M;
+		const high = {
+			...scene(LIFT_PER_M, PEAK_M),
+			labels: [label({ y: MIDDLE + liftedBy, heightM: PEAK_M })],
+		};
+		renderer.setScene(high, light);
+		renderer.setView(middleOnly);
+		const [ink] = await pixelsFromMiddle([0, 0]);
+		expect(ink).toEqual(bytes(light.symbol));
+	});
+
+	it('draw nothing too small to read, and are drawn whole once they can be read', async () => {
+		// Capitals three pixels tall at this magnification, and six at twice it.
+		const emM = 3 / ((face.capHeight / face.unitsPerEm) * middleOnly.pixelsPerMeter);
+		renderer.setScene({ ...scene(0, 0), labels: [label({ key: 'small' }, emM)] }, light);
+		renderer.setView(middleOnly);
+		expect(await differing(light.paper, 8)).toBe(0);
+		renderer.setView({ ...middleOnly, pixelsPerMeter: middleOnly.pixelsPerMeter * 2 });
+		expect(await differing(light.paper, 8)).toBeGreaterThan(0);
+	});
+
+	it('leave out a name being typed over its label, and draw it again after', async () => {
+		renderer.setScene({ ...scene(0, 0), labels: [label()] }, light);
+		renderer.setView(middleOnly);
+		renderer.setHiddenLabels(new Set(['holt']));
+		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.paper));
+		renderer.setHiddenLabels(new Set());
+		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
+	});
+
+	it('take another palette’s colors without building or uploading anything again', async () => {
+		const shown = { ...scene(0, 0), labels: [label()] };
+		renderer.setScene(shown, light);
+		renderer.setView(middleOnly);
+		await frames(SETTLE_FRAMES);
+		const built = renderer.labelsBuilt;
+		const uploads = calls.texImage2D + calls.texSubImage2D;
+		const recolored: ResolvedPalette = { ...light, symbol: '#c8566c' };
+		renderer.setScene(shown, recolored);
+		const [ink] = await pixelsFromMiddle([0, 0]);
+		expect(ink).toEqual(bytes(recolored.symbol));
+		expect(renderer.labelsBuilt).toEqual(built);
+		expect(calls.texImage2D + calls.texSubImage2D).toBe(uploads);
+	});
+
+	it('draw each glyph’s field once, however often its labels are built again', async () => {
+		renderer.setScene({ ...scene(0, 0), labels: [label()] }, light);
+		const { fields } = renderer.labelsBuilt;
+		renderer.setScene(
+			{ ...scene(0, 0), labels: [label({ key: 'moved', x: MIDDLE + 1_000 })] },
+			light,
+		);
+		expect(renderer.labelsBuilt.fields).toBe(fields);
 	});
 });
 

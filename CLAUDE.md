@@ -8,7 +8,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 **Modular and extensible**
 
-- Respect package boundaries (pnpm strict dependencies + Biome `noRestrictedImports` enforce them). `engine`, `doc`, `packs`, `scene` and `shared` contain no DOM, Pixi, Svelte or vendor code. Rendering backends (`render-pixi`, `export-svg`) only consume scene lists and never touch the document. UI talks to the engine only through its typed worker API.
+- Respect package boundaries (pnpm strict dependencies + Biome `noRestrictedImports` enforce them). `engine`, `doc`, `packs`, `scene`, `shared` and `text` contain no DOM, Pixi, Svelte or vendor code. Rendering backends (`render-pixi`, `export-svg`) only consume scene lists and never touch the document. UI talks to the engine only through its typed worker API.
 - **All document writes go through typed commands** (`doc/commands`). Never write Yjs directly from UI or tools.
 - **Every derived item carries provenance** (its source op, feature or entity IDs).
 - **The screen and export draw the same scene list.** A visual change in one backend without the other is a bug.

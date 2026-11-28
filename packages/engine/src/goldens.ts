@@ -1,12 +1,14 @@
 // Scene goldens: fixture worlds → scene fingerprints. Shared by the Node test (which can
 // update the files) and the browser test (which proves every browser derives the same map).
 import { fantasyPack, inkStyle } from '@map/packs';
-import type { Scene } from '@map/scene';
+import { GLYPH_STRIDE, type Scene } from '@map/scene';
 import { Fingerprint } from '@map/shared';
+import type { FaceSet } from '@map/text';
 import type { Paths64 } from 'clipper2-ts';
 import { createCaches, deriveMap } from './derive';
 import {
 	archipelago,
+	archipelagoNames,
 	archipelagoRealms,
 	archipelagoRoutes,
 	archipelagoSettlements,
@@ -32,6 +34,7 @@ const COAST_ID = 'coast';
 const CLIMATE_ID = 'climate';
 const MARKS_ID = 'marks';
 const LINES_ID = 'lines';
+const LABELS_ID = 'labels';
 
 export interface SceneGolden {
 	fingerprint: string;
@@ -41,8 +44,9 @@ export interface SceneGolden {
 
 /**
  * The scene's tiles, its land's climate, the coastline they were raised from, its marks
- * (where each stands, to the meter, and its shapes) and its lines (every point each is drawn
- * through, to the meter, with the height of its ground and how it is drawn).
+ * (where each stands, to the meter, and its shapes), its lines (every point each is drawn
+ * through, to the meter, with the height of its ground and how it is drawn) and its labels
+ * (each glyph and where it stands, to the meter, with the face, size and colors it is set in).
  */
 export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 	const fingerprint = new Fingerprint();
@@ -94,10 +98,24 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 		}
 	}
 	items[LINES_ID] = lines.length;
+	const labels = scene.labels ?? [];
+	fingerprint.add(labels.length);
+	for (const { id, text, x, y, heightM, face, emM, color, halo, glyphs } of labels) {
+		fingerprint.addString(id).addString(text).addString(face).addString(color);
+		fingerprint.add(Math.round(x)).add(Math.round(y)).add(Math.round(heightM)).add(Math.round(emM));
+		fingerprint.addString(JSON.stringify(halo ?? null));
+		fingerprint.add(glyphs.length / GLYPH_STRIDE);
+		for (let at = 0; at < glyphs.length; at += GLYPH_STRIDE) {
+			fingerprint.add(glyphs[at] ?? 0);
+			for (let k = 1; k < GLYPH_STRIDE; k++) fingerprint.add(Math.round(glyphs[at + k] ?? 0));
+		}
+	}
+	items[LABELS_ID] = labels.length;
 	return { fingerprint: fingerprint.digest(), items };
 }
 
-export function archipelagoGolden(): SceneGolden {
+/** The archipelago's scene, its settlements named and set in `faces`. */
+export function archipelagoGolden(faces: FaceSet): SceneGolden {
 	const caches = createCaches();
 	const { political, polities } = archipelagoRealms();
 	const { scene } = deriveMap(
@@ -106,6 +124,8 @@ export function archipelagoGolden(): SceneGolden {
 			polities,
 			points: archipelagoSettlements(),
 			routes: archipelagoRoutes(),
+			names: archipelagoNames(),
+			faces,
 			frame: FIXTURE_FRAME,
 			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
 			style: inkStyle,

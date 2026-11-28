@@ -1,0 +1,446 @@
+// Labels: names set on the map, drawn over everything else and never hidden by the ground (PLAN
+// D80). Each glyph is a quad over its distance field in one atlas: ink where the field crosses
+// its middle, a halo a little further out, crisp at any magnification. Every label's halo is
+// drawn before any ink, so no glyph's halo covers another's ink. A name too small to read on
+// screen fades out; colors are uniforms, so another palette uploads nothing.
+import { type ColorRole, GLYPH_STRIDE, type LabelItem } from '@map/scene';
+import { type Face, type FaceId, type FaceSet, glyphField } from '@map/text';
+import {
+	BufferImageSource,
+	Container,
+	Geometry,
+	GlProgram,
+	Mesh,
+	Shader,
+	UniformGroup,
+} from 'pixi.js';
+
+/** A glyph's field is drawn this many pixels to the em: magnified, its corners stay sharp. */
+export const FIELD_EM_PX = 64;
+/** The field reaches this far past the ink, in field pixels: no halo reaches further. */
+const FIELD_SPREAD_PX = 12;
+const ATLAS_WIDTH_PX = 1024;
+const ATLAS_FIRST_HEIGHT_PX = 256;
+/** Fields in the atlas stand this far apart, so filtering never reads a neighbor. */
+const ATLAS_GAP_PX = 1;
+/**
+ * How tall a name's capitals must stand on screen, in CSS pixels, to be drawn: from `fromPx` a
+ * name fades in, and from `fullPx` it is drawn whole.
+ */
+export const LABEL_LEGIBILITY = { fromPx: 4, fullPx: 5 } as const;
+/** How many colors one draw of labels tells apart: the roles names are set in. */
+const COLOR_SLOTS = 8;
+/** Where a field does not change across a pixel, its edge is taken as this sharp: nothing is divided by nothing. */
+const LEAST_FIELD_STEP = 1e-4;
+const RGB = 3;
+const HEX_RADIX = 16;
+const BYTE_MAX = 255;
+const VERTICES_PER_GLYPH = 4;
+const INDICES_PER_GLYPH = 6;
+const HALO_PASS = 0;
+const INK_PASS = 1;
+
+const COLOR_UNIFORMS = Array.from({ length: COLOR_SLOTS }, (_, slot) => `uColor${slot}`);
+
+const VERTEX = `#version 300 es
+precision highp float;
+in vec2 aPosition;
+in vec2 aUv;
+in vec4 aStyle;
+in float aCap;
+uniform mat3 uProjectionMatrix;
+uniform mat3 uWorldTransformMatrix;
+uniform mat3 uTransformMatrix;
+uniform float uPixelsPerLocal;
+uniform vec2 uLegible;
+${COLOR_UNIFORMS.map((name) => `uniform vec3 ${name};`).join('\n')}
+out vec2 vUv;
+out vec3 vInk;
+out vec4 vHalo;
+out float vHaloField;
+out float vShown;
+
+vec3 slot(float which) {
+	int index = int(which + 0.5);
+	${COLOR_UNIFORMS.map((name, slot) => `if (index == ${slot}) return ${name};`).join('\n\t')}
+	return uColor0;
+}
+
+void main() {
+	mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
+	gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+	vUv = aUv;
+	vInk = slot(aStyle.x);
+	vHalo = vec4(slot(aStyle.y), aStyle.z);
+	vHaloField = aStyle.w;
+	vShown = clamp((aCap * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
+}`;
+
+const FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vInk;
+in vec4 vHalo;
+in float vHaloField;
+in float vShown;
+uniform sampler2D uAtlas;
+uniform float uSpread;
+uniform float uPass;
+out vec4 finalColor;
+
+void main() {
+	// How far inside the glyph's outline this pixel lies, in field pixels.
+	float inside = (texture(uAtlas, vUv).r - 0.5) * 2.0 * uSpread;
+	float pixel = max(fwidth(inside), ${LEAST_FIELD_STEP});
+	bool halo = uPass < 0.5;
+	float cover = halo
+		? clamp((inside + vHaloField) / pixel + 0.5, 0.0, 1.0) * vHalo.a
+		: clamp(inside / pixel + 0.5, 0.0, 1.0);
+	float alpha = cover * vShown;
+	finalColor = vec4((halo ? vHalo.rgb : vInk) * alpha, alpha);
+}`;
+
+/** Where a glyph's field lies in the atlas, in atlas pixels, and where its grid lies from the glyph's origin. */
+interface Placed {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	left: number;
+	top: number;
+}
+
+/** Every glyph's field drawn so far, packed in rows into one single-channel texture that grows. */
+class GlyphAtlas {
+	private data = new Uint8Array(ATLAS_WIDTH_PX * ATLAS_FIRST_HEIGHT_PX);
+	private height = ATLAS_FIRST_HEIGHT_PX;
+	private readonly placed = new Map<string, Placed | undefined>();
+	private rowY = 0;
+	private rowX = 0;
+	private rowHeight = 0;
+	private changed = false;
+	source = this.makeSource();
+	/** How many glyph fields were drawn, in all: each is drawn once. */
+	drawn = 0;
+
+	private makeSource(): BufferImageSource {
+		return new BufferImageSource({
+			resource: this.data,
+			width: ATLAS_WIDTH_PX,
+			height: this.height,
+			format: 'r8unorm',
+			alphaMode: 'no-premultiply-alpha',
+			scaleMode: 'linear',
+			addressMode: 'clamp-to-edge',
+		});
+	}
+
+	/** A glyph's field in the atlas, drawn the first time it is asked for; none for a glyph with no ink. */
+	field(face: Face, glyph: number): Placed | undefined {
+		const key = `${face.id}/${glyph}`;
+		if (this.placed.has(key)) return this.placed.get(key);
+		const field = glyphField(face.contours(glyph), FIELD_EM_PX / face.unitsPerEm, FIELD_SPREAD_PX);
+		this.drawn += 1;
+		if (field.width === 0) {
+			this.placed.set(key, undefined);
+			return undefined;
+		}
+		if (this.rowX + field.width > ATLAS_WIDTH_PX) {
+			this.rowY += this.rowHeight + ATLAS_GAP_PX;
+			this.rowX = 0;
+			this.rowHeight = 0;
+		}
+		while (this.rowY + field.height > this.height) this.grow();
+		for (let row = 0; row < field.height; row++) {
+			this.data.set(
+				field.data.subarray(row * field.width, (row + 1) * field.width),
+				(this.rowY + row) * ATLAS_WIDTH_PX + this.rowX,
+			);
+		}
+		const placed = { x: this.rowX, y: this.rowY, ...field };
+		this.placed.set(key, placed);
+		this.rowX += field.width + ATLAS_GAP_PX;
+		this.rowHeight = Math.max(this.rowHeight, field.height);
+		this.changed = true;
+		return placed;
+	}
+
+	private grow(): void {
+		const data = new Uint8Array(ATLAS_WIDTH_PX * this.height * 2);
+		data.set(this.data);
+		this.data = data;
+		this.height *= 2;
+		this.source.destroy();
+		this.source = this.makeSource();
+		this.changed = false;
+	}
+
+	/** Sends what was drawn since the last time to the GPU; says whether the texture is another. */
+	upload(): void {
+		if (!this.changed) return;
+		this.source.update();
+		this.changed = false;
+	}
+
+	/** Where an atlas pixel lies in texture coordinates. */
+	u(x: number): number {
+		return x / ATLAS_WIDTH_PX;
+	}
+
+	v(y: number): number {
+		return y / this.height;
+	}
+
+	destroy(): void {
+		this.source.destroy();
+	}
+}
+
+function rgb(hex: string): [number, number, number] {
+	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
+	return [
+		((value >> 16) & BYTE_MAX) / BYTE_MAX,
+		((value >> 8) & BYTE_MAX) / BYTE_MAX,
+		(value & BYTE_MAX) / BYTE_MAX,
+	];
+}
+
+/** Where on the page a label is drawn about, in world meters: its ground, lifted by the tilt. */
+export function labelAnchor(
+	{ x, y, heightM }: LabelItem,
+	liftPerM: number,
+): { x: number; y: number } {
+	return { x, y: y - heightM * liftPerM };
+}
+
+/**
+ * How strongly a label is drawn at a magnification, from 0 to 1, by how tall its capitals stand
+ * on screen: what can be read is drawn, and what is drawn can be pointed at.
+ */
+export function labelShown(
+	label: LabelItem,
+	face: Face | undefined,
+	pixelsPerMeter: number,
+): number {
+	if (!face) return 0;
+	const capPx = ((label.emM * face.capHeight) / face.unitsPerEm) * pixelsPerMeter;
+	const { fromPx, fullPx } = LABEL_LEGIBILITY;
+	return Math.min(1, Math.max(0, (capPx - fromPx) / (fullPx - fromPx)));
+}
+
+/** Draws a scene's labels: one mesh for every halo, then one for every glyph's ink. */
+export class LabelRenderer {
+	readonly container = new Container();
+	private readonly program = GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'labels' });
+	private readonly atlas = new GlyphAtlas();
+	private readonly colors = new UniformGroup(
+		Object.fromEntries(
+			COLOR_UNIFORMS.map((name) => [
+				name,
+				{ value: new Float32Array(RGB), type: 'vec3<f32>' as const },
+			]),
+		),
+	);
+	private readonly view = new UniformGroup({
+		uPixelsPerLocal: { value: 0, type: 'f32' },
+		uLegible: {
+			value: new Float32Array([LABEL_LEGIBILITY.fromPx, LABEL_LEGIBILITY.fullPx]),
+			type: 'vec2<f32>',
+		},
+		uSpread: { value: FIELD_SPREAD_PX, type: 'f32' },
+	});
+	private readonly passes = [HALO_PASS, INK_PASS].map(
+		(pass) => new UniformGroup({ uPass: { value: pass, type: 'f32' } }),
+	);
+	private faces: FaceSet = new Map();
+	private meshes: Mesh<Geometry, Shader>[] = [];
+	/** What the meshes were built from: the same again builds nothing. */
+	private built = '';
+	/** The color role each slot holds. */
+	private slots: ColorRole[] = [];
+	/** How many times the labels' triangles were built, in all. */
+	builds = 0;
+
+	/** How many glyph fields have been drawn into the atlas, in all. */
+	get fieldsDrawn(): number {
+		return this.atlas.drawn;
+	}
+
+	setFaces(faces: FaceSet): void {
+		this.faces = faces;
+		this.built = '';
+	}
+
+	/** How many CSS pixels a local unit spans on screen: what tells a name too small to read. */
+	setScale(pixelsPerLocal: number): void {
+		this.view.uniforms.uPixelsPerLocal = pixelsPerLocal;
+		this.view.update();
+	}
+
+	/**
+	 * Draws labels about their ground, lifted by the tilt, in local units of `unitM` meters about
+	 * `origin`, leaving out the labels of the `hidden` names, by the ids of their entities.
+	 * Labels, tilt, origin and what is hidden the same as last time build nothing; the colors
+	 * are set either way.
+	 */
+	draw(
+		labels: readonly LabelItem[],
+		liftPerM: number,
+		origin: { x: number; y: number },
+		unitM: number,
+		palette: Readonly<Record<ColorRole, string>>,
+		hidden: ReadonlySet<string>,
+	): void {
+		const roles = [
+			...new Set(labels.flatMap(({ color, halo }) => [color, ...(halo ? [halo.color] : [])])),
+		];
+		const key = [
+			liftPerM,
+			origin.x,
+			origin.y,
+			unitM,
+			roles.join(','),
+			[...hidden].sort().join(','),
+			...labels.map(({ id, key: drawn }) => `${id}:${drawn}`),
+		].join('|');
+		if (key !== this.built) {
+			this.built = key;
+			this.slots = roles.slice(0, COLOR_SLOTS);
+			this.build(
+				labels.filter(({ provenance }) => !hidden.has(provenance[0] ?? '')),
+				liftPerM,
+				origin,
+				unitM,
+			);
+		}
+		this.slots.forEach((role, slot) => {
+			const name = COLOR_UNIFORMS[slot];
+			if (name) this.colors.uniforms[name] = new Float32Array(rgb(palette[role]));
+		});
+		this.colors.update();
+	}
+
+	private slotOf(role: ColorRole): number {
+		return Math.max(0, this.slots.indexOf(role));
+	}
+
+	private build(
+		labels: readonly LabelItem[],
+		liftPerM: number,
+		origin: { x: number; y: number },
+		unitM: number,
+	): void {
+		this.clear();
+		this.builds += 1;
+		// Every field is in the atlas before any quad says where in it: the atlas may grow.
+		const fields: (Placed | undefined)[][] = labels.map((label) => {
+			const face = this.faces.get(label.face as FaceId);
+			const placed: (Placed | undefined)[] = [];
+			for (let at = 0; at < label.glyphs.length; at += GLYPH_STRIDE) {
+				placed.push(face ? this.atlas.field(face, label.glyphs[at] ?? 0) : undefined);
+			}
+			return placed;
+		});
+		this.atlas.upload();
+		const glyphs = fields.reduce((sum, placed) => sum + placed.filter(Boolean).length, 0);
+		if (glyphs === 0) return;
+		const positions = new Float32Array(glyphs * VERTICES_PER_GLYPH * 2);
+		const uvs = new Float32Array(glyphs * VERTICES_PER_GLYPH * 2);
+		const styles = new Float32Array(glyphs * VERTICES_PER_GLYPH * 4);
+		const caps = new Float32Array(glyphs * VERTICES_PER_GLYPH);
+		const indices = new Uint32Array(glyphs * INDICES_PER_GLYPH);
+		let quad = 0;
+		labels.forEach((label, index) => {
+			const face = this.faces.get(label.face as FaceId);
+			if (!face) return;
+			const anchor = labelAnchor(label, liftPerM);
+			const fieldM = label.emM / FIELD_EM_PX;
+			const haloField = ((label.halo?.widthM ?? 0) / label.emM) * FIELD_EM_PX;
+			const style = [
+				this.slotOf(label.color),
+				this.slotOf(label.halo?.color ?? label.color),
+				label.halo?.opacity ?? 0,
+				haloField,
+			];
+			const cap = (label.emM * face.capHeight) / face.unitsPerEm / unitM;
+			(fields[index] ?? []).forEach((placed, g) => {
+				if (!placed) return;
+				const at = g * GLYPH_STRIDE;
+				const ox = anchor.x + (label.glyphs[at + 1] ?? 0);
+				const oy = anchor.y + (label.glyphs[at + 2] ?? 0);
+				const ux = label.glyphs[at + 3] ?? 1;
+				const uy = label.glyphs[at + 4] ?? 0;
+				const corners = [
+					[placed.left, placed.top],
+					[placed.left + placed.width, placed.top],
+					[placed.left + placed.width, placed.top + placed.height],
+					[placed.left, placed.top + placed.height],
+				] as const;
+				const atlasCorners = [
+					[placed.x, placed.y],
+					[placed.x + placed.width, placed.y],
+					[placed.x + placed.width, placed.y + placed.height],
+					[placed.x, placed.y + placed.height],
+				] as const;
+				corners.forEach(([fx, fy], corner) => {
+					// Along the baseline and down from it, in meters, then turned the way it runs.
+					const along = fx * fieldM;
+					const down = fy * fieldM;
+					const vertex = quad * VERTICES_PER_GLYPH + corner;
+					positions[vertex * 2] = (ox + along * ux - down * uy - origin.x) / unitM;
+					positions[vertex * 2 + 1] = (oy + along * uy + down * ux - origin.y) / unitM;
+					const [ax, ay] = atlasCorners[corner] ?? [0, 0];
+					uvs[vertex * 2] = this.atlas.u(ax);
+					uvs[vertex * 2 + 1] = this.atlas.v(ay);
+					styles.set(style, vertex * 4);
+					caps[vertex] = cap;
+				});
+				const first = quad * VERTICES_PER_GLYPH;
+				indices.set(
+					[first, first + 1, first + 2, first, first + 2, first + 3],
+					quad * INDICES_PER_GLYPH,
+				);
+				quad += 1;
+			});
+		});
+		const geometry = new Geometry({
+			attributes: {
+				aPosition: positions,
+				aUv: uvs,
+				aStyle: { buffer: styles, format: 'float32x4' },
+				aCap: { buffer: caps, format: 'float32' },
+			},
+			indexBuffer: indices,
+		});
+		this.meshes = this.passes.map(
+			(pass) =>
+				new Mesh({
+					geometry,
+					shader: new Shader({
+						glProgram: this.program,
+						resources: { uAtlas: this.atlas.source, colors: this.colors, view: this.view, pass },
+					}),
+				}),
+		);
+		this.container.addChild(...this.meshes);
+	}
+
+	private clear(): void {
+		// The passes share one geometry, which goes once they have.
+		const geometry = this.meshes[0]?.geometry;
+		for (const mesh of this.meshes) {
+			// A mesh leaves its shader alive when it goes, and a shader holds what it binds.
+			mesh.shader?.destroy();
+			mesh.destroy();
+		}
+		geometry?.destroy(true);
+		this.meshes = [];
+		this.container.removeChildren();
+	}
+
+	destroy(): void {
+		this.clear();
+		this.atlas.destroy();
+		this.container.destroy();
+	}
+}

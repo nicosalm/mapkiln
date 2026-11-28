@@ -58,8 +58,17 @@ const T = SURFACE_TILE_CELLS;
  * which the picture shows.
  */
 export function previewKey(input: DeriveInput): string {
-	const { entities: _, zones: __, points: ___, routes: ____, polities = [], ...drawn } = input;
-	const held = polities.map(({ stand: _____, ...polity }) => polity);
+	const {
+		entities: _,
+		zones: __,
+		points: ___,
+		routes: ____,
+		names: _____,
+		faces: ______,
+		polities = [],
+		...drawn
+	} = input;
+	const held = polities.map(({ stand: _______, ...polity }) => polity);
 	return `${PREVIEW.version}:${inputDigest({ ...drawn, polities: held })}`;
 }
 

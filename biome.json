@@ -43,7 +43,8 @@
 				"packages/engine/**",
 				"packages/scene/**",
 				"packages/packs/**",
-				"packages/doc/**"
+				"packages/doc/**",
+				"packages/text/**"
 			],
 			"linter": {
 				"rules": {

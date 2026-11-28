@@ -10,7 +10,8 @@
 		"test": "vitest run --passWithNoTests"
 	},
 	"dependencies": {
-		"@map/scene": "workspace:*"
+		"@map/scene": "workspace:*",
+		"@map/text": "workspace:*"
 	},
 	"devDependencies": {
 		"fast-check": "catalog:",

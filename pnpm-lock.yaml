@@ -233,6 +233,9 @@ importers:
       '@map/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@map/text':
+        specifier: workspace:*
+        version: link:../../packages/text
       comlink:
         specifier: ^4.4.2
         version: 4.4.2
@@ -373,6 +376,9 @@ importers:
       '@map/shared':
         specifier: workspace:*
         version: link:../shared
+      '@map/text':
+        specifier: workspace:*
+        version: link:../text
       clipper2-ts:
         specifier: 2.0.1-19
         version: 2.0.1-19
@@ -404,6 +410,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      '@map/text':
+        specifier: workspace:*
+        version: link:../text
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -414,6 +423,9 @@ importers:
       '@map/packs':
         specifier: workspace:*
         version: link:../packs
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -426,6 +438,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      '@map/text':
+        specifier: workspace:*
+        version: link:../text
     devDependencies:
       fast-check:
         specifier: 'catalog:'
@@ -442,6 +457,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      '@map/text':
+        specifier: workspace:*
+        version: link:../text
       pixi.js:
         specifier: ^8.23.0
         version: 8.23.0
@@ -476,6 +494,25 @@ importers:
 
   packages/shared:
     devDependencies:
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.1(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0))
+
+  packages/text:
+    dependencies:
+      opentype.js:
+        specifier: ^2.0.0
+        version: 2.0.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
       fast-check:
         specifier: 'catalog:'
         version: 4.11.0
@@ -1849,6 +1886,10 @@ packages:
     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
     engines: {node: '>=12.20.0'}
 
+  opentype.js@2.0.0:
+    resolution: {integrity: sha512-kCyjv6xdDY1W/jLWZ/L3QhhTlKUqDZMQ5+Jdlw12b3dXkKNpYBqqlMMj0YDQPShWFTMwgZI1hG14kN3XUDSg/A==}
+    hasBin: true
+
   parse-svg-path@0.2.0:
     resolution: {integrity: sha512-Tf7FFIrguPKQwzD4pWnYkR2VOv3raoHeKED80Bm+BYHI3KxC8KsgsGC5+fSMzAGDA6UEk4bHvmi+RsjmL3khpg==}
 
@@ -2857,7 +2898,7 @@ snapshots:
 
   '@types/node-fetch@2.6.13':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 26.6.6
       form-data: 4.0.6
 
   '@types/node@18.19.130':
@@ -3323,6 +3364,8 @@ snapshots:
   obug@2.2.1: {}
 
   obug@3.0.0: {}
+
+  opentype.js@2.0.0: {}
 
   parse-svg-path@0.2.0: {}
 

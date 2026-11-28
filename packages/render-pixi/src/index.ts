@@ -12,7 +12,9 @@ import {
 	SURFACE_TILE_CELLS,
 	type SurfaceItem,
 } from '@map/scene';
+import type { FaceSet } from '@map/text';
 import { AlphaFilter, Application, Container, Graphics } from 'pixi.js';
+import { LabelRenderer } from './labels';
 import { linePlaced, paintLines } from './lines';
 import { markPlaced, paintMark } from './marks';
 import { PARTS_ACROSS, Parts, type Placed } from './parts';
@@ -143,9 +145,14 @@ export class MapRenderer {
 	private readonly lineRims = new Container();
 	private readonly lineInks = new Container();
 	private readonly lineParts = new Parts<LineItem>([this.lineRims, this.lineInks]);
-	/** The scene's marks, over its lines and under every editing aid. */
+	/** The scene's marks, over its lines and under its labels. */
 	private readonly markLayer = new Container();
 	private readonly markParts = new Parts<MarkItem>([this.markLayer]);
+	/** The scene's labels, over everything else the scene draws and under every editing aid. */
+	private readonly labels = new LabelRenderer();
+	/** The names whose labels are not drawn for now, by their entities' ids. */
+	private hiddenLabels: ReadonlySet<string> = new Set();
+	private scene: Scene | undefined;
 	/** Where each line and mark is drawn, for as long as the scene's tilt is the one it was worked out for. */
 	private placedAtLift = Number.NaN;
 	private placedLines = new WeakMap<LineItem, Placed>();
@@ -178,6 +185,7 @@ export class MapRenderer {
 			this.lineRims,
 			this.lineInks,
 			this.markLayer,
+			this.labels.container,
 			this.grid,
 			this.trail,
 			this.ghost,
@@ -215,6 +223,32 @@ export class MapRenderer {
 	 */
 	get partsPainted(): { lines: number; marks: number } {
 		return { lines: this.lineParts.painted, marks: this.markParts.painted };
+	}
+
+	/** How many times the labels' triangles were built, and how many glyph fields drawn, in all. */
+	get labelsBuilt(): { builds: number; fields: number } {
+		return { builds: this.labels.builds, fields: this.labels.fieldsDrawn };
+	}
+
+	/** The faces the scene's labels are set in: without them none is drawn. */
+	setFaces(faces: FaceSet): void {
+		this.labels.setFaces(faces);
+		this.redrawLabels();
+	}
+
+	/**
+	 * Leaves out the labels of these names, by their entities' ids, until told otherwise: a name
+	 * being typed over its own label.
+	 */
+	setHiddenLabels(ids: ReadonlySet<string>): void {
+		this.hiddenLabels = ids;
+		this.redrawLabels();
+	}
+
+	private redrawLabels(): void {
+		if (!this.scene || !this.palette) return;
+		this.drawLabels(this.scene, this.palette);
+		this.requestRender();
 	}
 
 	setBackground(color: number): void {
@@ -270,7 +304,21 @@ export class MapRenderer {
 		}
 		this.drawLines(scene, palette);
 		this.drawMarks(scene, palette);
+		this.scene = scene;
+		this.drawLabels(scene, palette);
 		this.applyView();
+	}
+
+	/** Draws the scene's labels about their ground, lifted with it, over everything else. */
+	private drawLabels(scene: Scene, palette: ResolvedPalette): void {
+		this.labels.draw(
+			scene.labels ?? [],
+			scene.terrain.liftPerM,
+			this.origin,
+			LOCAL_UNIT_M,
+			palette,
+			this.hiddenLabels,
+		);
 	}
 
 	/** What every part of a kind is drawn with beside its own items: the origin, the tilt and the colors in use. */
@@ -466,6 +514,7 @@ export class MapRenderer {
 		this.clearDrawn();
 		this.lineParts.destroy();
 		this.markParts.destroy();
+		this.labels.destroy();
 		this.surface.destroy();
 		this.app.destroy(true, { children: true });
 	}
@@ -550,6 +599,7 @@ export class MapRenderer {
 		);
 		const scale = this.view.pixelsPerMeter * LOCAL_UNIT_M;
 		this.world.scale.set(scale);
+		this.labels.setScale(scale);
 		this.world.position.set(
 			this.app.screen.width / 2 - ((this.view.centerX - this.origin.x) / LOCAL_UNIT_M) * scale,
 			this.app.screen.height / 2 - ((this.view.centerY - this.origin.y) / LOCAL_UNIT_M) * scale,
@@ -593,3 +643,4 @@ export class MapRenderer {
 		graphics.scale.set(item.cellM / LOCAL_UNIT_M);
 	}
 }
+export { LABEL_LEGIBILITY, labelAnchor, labelShown } from './labels';

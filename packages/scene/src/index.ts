@@ -279,6 +279,48 @@ export interface LineItem {
 	runs: readonly LineRun[];
 }
 
+/** How many numbers each glyph of a label takes: its index in the face, its origin, its baseline's direction. */
+export const GLYPH_STRIDE = 5;
+
+/** A halo round a label's glyphs: its color, how far out from their outline it reaches, how strong it is. */
+export interface Halo {
+	color: ColorRole;
+	widthM: number;
+	opacity: number;
+}
+
+/**
+ * A name set on the map: glyphs of a face, each along its baseline, about a point. It stands
+ * on the ground at (x, y) and is drawn where that ground is drawn, up the page by the scene's
+ * tilt in proportion to `heightM`, and whole: no ground is drawn over it.
+ */
+export interface LabelItem {
+	id: string;
+	/** IDs of the intent records this label was derived from: the entity whose name it is first. */
+	provenance: string[];
+	/** Content fingerprint: two labels with the same id and key draw identically. */
+	key: string;
+	/** The name it sets. */
+	text: string;
+	/** The ground it stands on, in world meters, and how high that ground stands. */
+	x: number;
+	y: number;
+	heightM: number;
+	/** The face its glyphs are of, by id, and the size of the face's em in world meters at the map's scale. */
+	face: string;
+	emM: number;
+	color: ColorRole;
+	halo?: Halo;
+	/**
+	 * `GLYPH_STRIDE` numbers to each glyph: its index in the face; where its origin lies from the
+	 * point the label is drawn about, x to the east and y down the page, in meters; and the
+	 * direction its baseline runs, as a unit vector x and y.
+	 */
+	glyphs: Float64Array;
+	/** What of the page its glyphs and their halo may cover, from the point it is drawn about. */
+	bounds: Bounds;
+}
+
 /** A stretch of a line as it is drawn on the page: x, y pairs, each lifted by the height of its ground. */
 export function runOnPage({ points, heightsM }: LineRun, liftPerM: number): Float64Array {
 	const drawn = new Float64Array(points.length);
@@ -358,6 +400,8 @@ export interface Scene {
 	lines?: LineItem[];
 	/** What people put on the map at a point, drawn over the surface in this order; absent where there is none. */
 	marks?: MarkItem[];
+	/** The names set on the map, drawn over everything else in this order; absent where there is none. */
+	labels?: LabelItem[];
 }
 
 export {

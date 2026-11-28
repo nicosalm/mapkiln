@@ -6,17 +6,19 @@
 		".": "./src/index.ts"
 	},
 	"scripts": {
-		"check": "tsc --noEmit",
+		"check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
 		"test": "vitest run"
 	},
 	"dependencies": {
 		"@map/scene": "workspace:*",
-		"fflate": "^0.8.3"
+		"fflate": "^0.8.3",
+		"@map/text": "workspace:*"
 	},
 	"devDependencies": {
 		"@map/engine": "workspace:*",
 		"@map/packs": "workspace:*",
 		"typescript": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"@types/node": "catalog:"
 	}
 }

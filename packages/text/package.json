@@ -1,0 +1,23 @@
+{
+	"name": "@map/text",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./testing": "./src/testing.ts",
+		"./fonts/*": "./fonts/*"
+	},
+	"scripts": {
+		"check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"opentype.js": "^2.0.0"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"fast-check": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

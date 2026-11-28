@@ -13,9 +13,11 @@ import {
 } from '@map/packs';
 import { type Bounds, REALMS, type Scene, type TerrainLook } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
+import type { FaceSet } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
+import { LabelCache, pointLabels } from './labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
 import { type EntitySeed, PlaceCache, type Placement, placesOf } from './places';
@@ -102,6 +104,10 @@ export interface DeriveInput {
 	points?: readonly PointFeature[];
 	/** The routes drawn on the map (DATA_MODEL §4.3), each as the stroke it was drawn with. */
 	routes?: readonly RouteFeature[];
+	/** What each named thing is called, by its entity's id: the names set on the map are these. */
+	names?: Readonly<Record<string, string>>;
+	/** The faces names are set in. Without them no name is set. */
+	faces?: FaceSet;
 	generator?: SurfaceGenerator;
 }
 
@@ -119,6 +125,7 @@ export const DERIVE_STAGES = [
 	'routes',
 	'zones',
 	'places',
+	'labels',
 ] as const;
 export type DeriveStage = (typeof DERIVE_STAGES)[number];
 
@@ -149,6 +156,7 @@ export interface EngineCaches {
 	points: PointCache;
 	routes: RouteCache;
 	places: PlaceCache;
+	labels: LabelCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -173,6 +181,7 @@ export function createCaches(): EngineCaches {
 		points: new PointCache(),
 		routes: new RouteCache(),
 		places: new PlaceCache(),
+		labels: new LabelCache(),
 		land: [],
 		sources: new Map(),
 	};
@@ -663,6 +672,23 @@ export function deriveMap(
 			caches.places,
 		),
 	);
+	// A bridge lies under the mark of a town that stands at it.
+	const allMarks = [...routed.marks, ...marks];
+	// The names of settlements and sites, each beside its mark and clear of every mark and name.
+	const labels = timed('labels', () =>
+		input.faces
+			? pointLabels(
+					standings,
+					input.names ?? {},
+					allMarks,
+					{ lines: routed.lines, courses },
+					style.labels,
+					input.faces,
+					{ metersPerMm: view.metersPerMm, liftPerM: look.liftPerM, extent: view.extent },
+					caches.labels,
+				)
+			: [],
+	);
 	return {
 		scene: {
 			metersPerMm: view.metersPerMm,
@@ -672,8 +698,8 @@ export function deriveMap(
 			...(climate ? { climate } : {}),
 			items: surface,
 			...(routed.lines.length > 0 ? { lines: routed.lines } : {}),
-			// A bridge lies under the mark of a town that stands at it.
-			...(routed.marks.length + marks.length > 0 ? { marks: [...routed.marks, ...marks] } : {}),
+			...(allMarks.length > 0 ? { marks: allMarks } : {}),
+			...(labels.length > 0 ? { labels } : {}),
 		},
 		places,
 		routes: routed.found,

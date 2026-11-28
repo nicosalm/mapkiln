@@ -2,6 +2,7 @@
 // slopes turn from the light and edged where the ground folds out of sight; water is a tone
 // that deepens with the sea floor, and the coast is the lit bank and the dark line where it
 // meets the water. Nothing natural is drawn as a stroke. Sizes are paper millimeters.
+import { LABELS } from './labels';
 import type { BridgeStyle, LineStyle, StylePack, SymbolShape } from './types';
 
 /** A mark's ink line is this wide, and a rim of paper this wide stands round its ink on any ground. */
@@ -270,4 +271,5 @@ export const inkStyle: StylePack = {
 	symbols: SYMBOLS,
 	routes: ROUTES,
 	bridge: BRIDGE,
+	labels: LABELS,
 };

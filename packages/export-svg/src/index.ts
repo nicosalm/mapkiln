@@ -1,11 +1,13 @@
 // Export backend: a scene as SVG. The surface is embedded as images drawn by the same
 // arithmetic the screen's shader runs: the open sea as one coarse image, then the tiles of
 // land and coast over it. What people put on the map is drawn over that as vectors: the
-// lines they drew, then the marks at points.
+// lines they drew, the marks at points, then the names, each glyph by its outline.
 import {
 	type Bounds,
 	type ColorRole,
+	GLYPH_STRIDE,
 	groundSource,
+	type LabelItem,
 	type LineItem,
 	type MarkItem,
 	type MarkShape,
@@ -16,6 +18,7 @@ import {
 	strokesOf,
 	surfaceRaster,
 } from '@map/scene';
+import type { FaceId, FaceSet, PathStep } from '@map/text';
 import { base64, encodePng } from './png';
 
 export type ResolvedPalette = Record<ColorRole, string>;
@@ -31,7 +34,12 @@ const SEA_PIXELS_PER_CELL = 2;
 export interface SvgOptions {
 	/** Resolution of the surface on paper. */
 	surfacePixelsPerMm?: number;
+	/** The faces the scene's labels are set in: without them no label is drawn. */
+	faces?: FaceSet;
 }
+
+/** Glyph outlines are written to the tenth of a meter: far finer than any print shows. */
+const OUTLINE_STEPS_PER_M = 10;
 
 function rgb(hex: string): Rgb {
 	const value = Number.parseInt(hex.slice(1), HEX_RADIX);
@@ -173,6 +181,77 @@ function marksToSvg(
 	return `<g data-id="marks">${drawn.join('')}</g>`;
 }
 
+function rounded(value: number): number {
+	return Math.round(value * OUTLINE_STEPS_PER_M) / OUTLINE_STEPS_PER_M;
+}
+
+/**
+ * A glyph's outline as path data, placed on the page: its origin at a point, its baseline
+ * running along a unit direction, `scale` meters to each font unit. A font's y runs up.
+ */
+function glyphPath(
+	steps: readonly PathStep[],
+	originX: number,
+	originY: number,
+	ux: number,
+	uy: number,
+	scale: number,
+): string {
+	const at = (x: number, y: number) => {
+		const along = x * scale;
+		const down = -y * scale;
+		return `${rounded(originX + along * ux - down * uy)} ${rounded(originY + along * uy + down * ux)}`;
+	};
+	return steps
+		.map((step) => {
+			if (step.type === 'M' || step.type === 'L') return `${step.type}${at(step.x, step.y)}`;
+			if (step.type === 'Q') return `Q${at(step.x1, step.y1)} ${at(step.x, step.y)}`;
+			if (step.type === 'C') {
+				return `C${at(step.x1, step.y1)} ${at(step.x2, step.y2)} ${at(step.x, step.y)}`;
+			}
+			return 'Z';
+		})
+		.join('');
+}
+
+/**
+ * The scene's labels as the outlines of their glyphs, each where the ground it stands on is
+ * drawn, over everything else: the ink filled, the halo a stroke laid under it.
+ */
+function labelsToSvg(
+	labels: readonly LabelItem[],
+	liftPerM: number,
+	palette: ResolvedPalette,
+	faces: FaceSet,
+): string {
+	const drawn = labels.flatMap(
+		({ id, text, x, y, heightM, face: faceId, emM, color, halo, glyphs }) => {
+			const face = faces.get(faceId as FaceId);
+			if (!face) return [];
+			const scale = emM / face.unitsPerEm;
+			const anchorY = y - heightM * liftPerM;
+			let d = '';
+			for (let at = 0; at < glyphs.length; at += GLYPH_STRIDE) {
+				d += glyphPath(
+					face.steps(glyphs[at] ?? 0),
+					x + (glyphs[at + 1] ?? 0),
+					anchorY + (glyphs[at + 2] ?? 0),
+					glyphs[at + 3] ?? 1,
+					glyphs[at + 4] ?? 0,
+					scale,
+				);
+			}
+			const stroke = halo
+				? ` stroke="${palette[halo.color]}" stroke-opacity="${halo.opacity}" stroke-width="${2 * halo.widthM}" stroke-linejoin="round" paint-order="stroke"`
+				: '';
+			return [
+				`<g data-id="${attribute(id)}" data-name="${attribute(text)}"><path d="${d}" fill="${palette[color]}"${stroke}/></g>`,
+			];
+		},
+	);
+	return drawn.length > 0 ? `<g data-id="labels">${drawn.join('')}</g>` : '';
+}
+
 /** Serializes a scene as SVG at its design scale (1 user unit = 1 world meter). */
 export function sceneToSvg(
 	scene: Scene,
@@ -191,7 +270,10 @@ export function sceneToSvg(
 	const background = `<rect x="${minX}" y="${minY}" width="${maxX - minX}" height="${maxY - minY}" fill="${palette[scene.terrain.water.deep]}"/>`;
 	const lines = linesToSvg(scene.lines ?? [], scene.terrain.liftPerM, palette);
 	const marks = marksToSvg(scene.marks ?? [], scene.terrain.liftPerM, palette);
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}mm" height="${heightMm}mm" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${background}${surface}${lines}${marks}</svg>`;
+	const labels = options.faces
+		? labelsToSvg(scene.labels ?? [], scene.terrain.liftPerM, palette, options.faces)
+		: '';
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}mm" height="${heightMm}mm" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${background}${surface}${lines}${marks}${labels}</svg>`;
 }
 
 export function pixelsForMm(mm: number, dpi: number): number {

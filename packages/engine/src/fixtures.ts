@@ -422,6 +422,12 @@ export function archipelagoSettlements(): PointFeature[] {
 	}));
 }
 
+/** What the archipelago's settlements and its site are called, by their ids. */
+export function archipelagoNames(): Record<string, string> {
+	const names = ['Caldmoor', 'Ashbury', 'Holt', 'Wick', 'Fenby', 'Morrow', 'Oldstones'];
+	return Object.fromEntries(archipelagoSettlements().map(({ id }, k) => [id, names[k] ?? id]));
+}
+
 /** How far from its stroke a fixture's route may run. */
 const ROUTE_CORRIDOR_KM = 60;
 

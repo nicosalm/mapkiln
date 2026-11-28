@@ -69,6 +69,8 @@ export function deriveInput(state: MapState): DeriveInput {
 		polities: state.polities,
 		points: state.points,
 		routes: state.routes,
+		// What each thing is called: the names set on the map are these.
+		names: Object.fromEntries(state.entities.map(({ id, name }) => [id, name])),
 		frame: state.frame,
 		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
 		style: state.style,

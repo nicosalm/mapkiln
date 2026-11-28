@@ -62,10 +62,12 @@ import {
 	type WorldSetting,
 	worldConfig,
 } from '@map/packs';
+import { labelAnchor, labelShown } from '@map/render-pixi';
 import {
 	type Bounds,
 	groundSource,
 	type HeightSource,
+	type LabelItem,
 	type MarkItem,
 	type MarkShape,
 	markReachM,
@@ -73,6 +75,7 @@ import {
 	type Scene,
 	seenGroundY,
 } from '@map/scene';
+import type { FaceId, FaceSet } from '@map/text';
 import { notify } from '../notify';
 import type { OpenWorld } from '../worlds/worlds';
 import { type BrushSizing, brushSizing } from './brush';
@@ -359,6 +362,8 @@ export class Editor {
 	#pointClass = $state<string>();
 	/** What a click of the point tool would put where the pointer is, or where a mark being moved would go. */
 	pointGhost = $state.raw<PointGhost>();
+	/** The faces labels are set in, once read: what tells a label too small to read, and so not drawn. */
+	faces = $state.raw<FaceSet>();
 	/** The settlement or site being dragged to another place, by its entity's id. */
 	movingId = $state<string>();
 	/** The point of the page a ghost was last asked for; the newest asked wins. */
@@ -1134,7 +1139,42 @@ export class Editor {
 			const reach = Math.max(markReachM(mark), least);
 			if (Math.hypot(page.x - at.x, page.y - at.y) <= reach) return mark;
 		}
+		// A settlement's name is drawn over everything, beside its mark: on it, the settlement is meant.
+		return this.markOf(this.labelAt(page)?.provenance[0]);
+	}
+
+	/**
+	 * The label a point of the page is on, the uppermost first: one drawn, and drawn large enough
+	 * to read. A name too small to read is not drawn, and is no more there to point at.
+	 */
+	labelAt(page: Point): LabelItem | undefined {
+		const labels = this.scene?.labels ?? [];
+		const liftPerM = this.scene?.terrain.liftPerM ?? 0;
+		const hidden = this.hiddenLabels;
+		for (let i = labels.length - 1; i >= 0; i--) {
+			const label = labels[i];
+			if (!label || hidden.has(label.provenance[0] ?? '')) continue;
+			const { x, y } = labelAnchor(label, liftPerM);
+			const { minX, minY, maxX, maxY } = label.bounds;
+			if (page.x < x + minX || page.x > x + maxX || page.y < y + minY || page.y > y + maxY)
+				continue;
+			if (labelShown(label, this.faces?.get(label.face as FaceId), this.pixelsPerMeter) > 0) {
+				return label;
+			}
+		}
 		return undefined;
+	}
+
+	/**
+	 * The names whose labels are not drawn for now, by their entities' ids: a settlement's while
+	 * its name is typed over it, and while the settlement is dragged to another place, where its
+	 * label goes once it is let go.
+	 */
+	get hiddenLabels(): ReadonlySet<string> {
+		const naming = this.naming;
+		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
+		const moved = this.pointGhost?.moving;
+		return new Set([renamed, moved].flatMap((id) => (id === undefined ? [] : [id])));
 	}
 
 	/** A settlement or a site as something found: under its name, where it stands. */

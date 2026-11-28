@@ -19,6 +19,7 @@
 		WHEEL_ZOOM_SENSITIVITY,
 	} from './config';
 	import type { Editor } from './editor.svelte';
+	import { faces } from './faces';
 	import NameField from './name-field.svelte';
 	import NameTags from './name-tags.svelte';
 	import PointCue from './point-cue.svelte';
@@ -75,6 +76,11 @@
 		from: Point;
 		/** The settlement or site the press began on: a press that travels takes it along. */
 		markId?: string;
+		/**
+		 * How far from the press its mark is drawn, in canvas pixels: pressed on its name, the
+		 * mark keeps that far from the pointer as it is taken along.
+		 */
+		grip?: Point;
 	}>();
 	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
@@ -102,7 +108,7 @@
 		return editor.placingId ? 'not-allowed' : 'default';
 	});
 
-	function localPoint(event: PointerEvent | WheelEvent): Point {
+	function localPoint(event: MouseEvent): Point {
 		const rect = host.getBoundingClientRect();
 		return { x: event.clientX - rect.left, y: event.clientY - rect.top };
 	}
@@ -113,6 +119,13 @@
 
 	function worldPoint(event: PointerEvent): Point {
 		return pageAt(localPoint(event));
+	}
+
+	/** Where the mark being taken along is drawn: as far from the pointer as it was at the press. */
+	function gripped(event: PointerEvent): Point {
+		const at = localPoint(event);
+		const grip = drag?.grip ?? { x: 0, y: 0 };
+		return pageAt({ x: at.x + grip.x, y: at.y + grip.y });
 	}
 
 	function addSamples(event: PointerEvent): void {
@@ -156,13 +169,15 @@
 		if (!panning && !painting && !drawing && !measuring && !pointing) return;
 		host.setPointerCapture(event.pointerId);
 		const at = localPoint(event);
-		const pressed = pointing ? editor.markAt(worldPoint(event))?.provenance[0] : undefined;
+		const mark = pointing ? editor.markAt(worldPoint(event)) : undefined;
+		const pressed = mark?.provenance[0];
+		const drawnAt = mark && editor.screenOf(mark);
 		drag = {
 			kind: painting ? 'paint' : drawing ? 'route' : measuring ? 'measure' : pointing ? 'point' : 'pan',
 			pointerId: event.pointerId,
 			last: at,
 			from: at,
-			...(pressed ? { markId: pressed } : {}),
+			...(pressed && drawnAt ? { markId: pressed, grip: { x: drawnAt.x - at.x, y: drawnAt.y - at.y } } : {}),
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
@@ -200,7 +215,7 @@
 			if (moves && drag.markId) editor.startMoving(drag.markId);
 		}
 		if (drag.kind === 'move') {
-			editor.aimPoint(worldPoint(event), event.altKey);
+			editor.aimPoint(gripped(event), event.altKey);
 			return;
 		}
 		if (drag.kind === 'pan') {
@@ -230,8 +245,9 @@
 			return;
 		}
 		if (drag.kind === 'move') {
+			const to = gripped(event);
 			drag = undefined;
-			void editor.dropMoving(worldPoint(event), event.altKey);
+			void editor.dropMoving(to, event.altKey);
 			return;
 		}
 		if (drag.kind === 'point') {
@@ -263,6 +279,13 @@
 		samples = [];
 		pageSamples = [];
 		editor.cancelStroke();
+	}
+
+	/** A double click on a settlement's or a site's mark or name renames it, as one on a tag does. */
+	function onDoubleClick(event: MouseEvent): void {
+		if (!onMap(event) || !(activeTool.points || activeTool.places) || !editor.canEdit) return;
+		const named = editor.markAt(pageAt(localPoint(event)))?.provenance[0];
+		if (named) editor.rename(named);
 	}
 
 	function onPointerLeave(): void {
@@ -430,6 +453,30 @@
 	});
 
 	$effect(() => {
+		if (editor.faces) return;
+		// Asked for again with each map until read: a read that failed is tried once more.
+		editor.scene;
+		let gone = false;
+		faces().then(
+			(read) => {
+				if (!gone) editor.faces = read;
+			},
+			(error: unknown) => console.error('The faces names are set in could not be read', error),
+		);
+		return () => {
+			gone = true;
+		};
+	});
+
+	$effect(() => {
+		if (editor.faces) renderer?.setFaces(editor.faces);
+	});
+
+	$effect(() => {
+		renderer?.setHiddenLabels(editor.hiddenLabels);
+	});
+
+	$effect(() => {
 		editor.viewport;
 		renderer?.setView({ centerX: editor.view.centerX, centerY: editor.view.centerY, pixelsPerMeter: ppm });
 	});
@@ -542,6 +589,7 @@
 	onpointerup={onPointerUp}
 	onpointercancel={cancelStroke}
 	onpointerleave={onPointerLeave}
+	ondblclick={onDoubleClick}
 	onkeydown={onKeyDown}
 	onfocusout={onFocusOut}
 >

@@ -1,5 +1,7 @@
 import { deriveMap, type PointFeature, type RouteFeature, type SurfaceOp } from '@map/engine';
 import { fantasyPack, inkStyle } from '@map/packs';
+import { GLYPH_STRIDE } from '@map/scene';
+import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import { pixelsForMm, sceneToSvg } from './index';
 
@@ -298,6 +300,77 @@ describe('sceneToSvg terrain', () => {
 	it('is deterministic, and follows the palette', () => {
 		expect(sceneToSvg(scene, inkStyle.palette.light, OPTIONS)).toBe(svg);
 		expect(sceneToSvg(scene, inkStyle.palette.dark, OPTIONS)).not.toBe(svg);
+	});
+});
+
+describe('sceneToSvg labels', () => {
+	const town: PointFeature = {
+		id: 'e_holt',
+		kind: 'settlement',
+		classId: 'town',
+		x: 20_000,
+		y: -30_000,
+	};
+	const { light } = inkStyle.palette;
+	const named = async (names: Record<string, string>) => {
+		const faces = await testFaces();
+		const { scene } = deriveMap({
+			layers: { surface: [island], relief: [], cover: [], political: [] },
+			points: [town],
+			names,
+			faces,
+			frame: { quantumM: 10, seed: 7 },
+			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		});
+		return { scene, faces, svg: sceneToSvg(scene, light, { ...OPTIONS, faces }) };
+	};
+
+	it('draws each name over everything else as its glyphs’ outlines, its halo a stroke under the ink', async () => {
+		const { scene, svg } = await named({ e_holt: 'Holt' });
+		const [label] = scene.labels ?? [];
+		if (!label) throw new Error('the town has a label');
+		expect(svg.indexOf('<g data-id="labels">')).toBeGreaterThan(svg.indexOf('<g data-id="marks">'));
+		const group = svg.slice(svg.indexOf('<g data-id="label/e_holt"')).split('</g>')[0] ?? '';
+		expect(group).toContain('data-name="Holt"');
+		expect(group).toContain(`fill="${light.symbol}"`);
+		expect(group).toContain(`stroke="${light['symbol-halo']}"`);
+		expect(group).toContain(`stroke-width="${2 * (label.halo?.widthM ?? 0)}"`);
+		expect(group).toContain('paint-order="stroke"');
+		// Every point of the outlines lies inside what the label covers, about where it is drawn.
+		const values =
+			(group.match(/<path d="([^"]*)"/)?.[1] ?? '').match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
+		expect(values.length).toBeGreaterThan(0);
+		const anchorY = label.y - label.heightM * scene.terrain.liftPerM;
+		for (let k = 0; k + 1 < values.length; k += 2) {
+			const x = (values[k] ?? 0) - label.x;
+			const y = (values[k + 1] ?? 0) - anchorY;
+			expect(x).toBeGreaterThanOrEqual(label.bounds.minX);
+			expect(x).toBeLessThanOrEqual(label.bounds.maxX);
+			expect(y).toBeGreaterThanOrEqual(label.bounds.minY);
+			expect(y).toBeLessThanOrEqual(label.bounds.maxY);
+		}
+		// One outline begins for every glyph with ink: H, o and l have one each, t one.
+		expect(group.match(/M/g)?.length).toBeGreaterThanOrEqual(label.glyphs.length / GLYPH_STRIDE);
+	});
+
+	it('writes a name as text and nothing else, whatever is in it', async () => {
+		const { svg } = await named({ e_holt: 'Holt <&> "Wick"' });
+		expect(svg).toContain('data-name="Holt &lt;&amp;&gt; &quot;Wick&quot;"');
+		expect(svg).not.toContain('<&>');
+	});
+
+	it('draws no label without the faces it is set in', async () => {
+		const { scene } = await named({ e_holt: 'Holt' });
+		expect(sceneToSvg(scene, light, OPTIONS)).not.toContain('data-id="labels"');
+	});
+
+	it('is deterministic', async () => {
+		const { scene, faces } = await named({ e_holt: 'Holt' });
+		expect(sceneToSvg(scene, light, { ...OPTIONS, faces })).toBe(
+			sceneToSvg(scene, light, { ...OPTIONS, faces }),
+		);
 	});
 });
 

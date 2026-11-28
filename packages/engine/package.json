@@ -17,7 +17,8 @@
 		"@map/scene": "workspace:*",
 		"@map/packs": "workspace:*",
 		"clipper2-ts": "2.0.1-19",
-		"perfect-freehand": "^1.2.3"
+		"perfect-freehand": "^1.2.3",
+		"@map/text": "workspace:*"
 	},
 	"devDependencies": {
 		"fast-check": "catalog:",

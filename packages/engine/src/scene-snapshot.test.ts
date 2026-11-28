@@ -65,6 +65,17 @@ describe('scene snapshots', () => {
 		}
 	});
 
+	it('gives nothing once a name changes, and the same whatever faces are at hand', () => {
+		const named = { ...input, names: { e_land: 'Aldmark' } };
+		const storedNamed = structuredClone(snapshotScene(named, derived, BUILD));
+		expect(restoreScene(storedNamed, named, BUILD)).toBeDefined();
+		expect(
+			restoreScene(storedNamed, { ...input, names: { e_land: 'Eldmark' } }, BUILD),
+		).toBeUndefined();
+		expect(restoreScene(storedNamed, input, BUILD)).toBeUndefined();
+		expect(restoreScene(storedNamed, { ...named, faces: new Map() }, BUILD)).toBeDefined();
+	});
+
 	it('gives nothing once a zone is painted, grown, taken away or put under another class', () => {
 		const stroke = (id: string) => ({ id, shape: world.cover[0]?.shape ?? [], adds: true });
 		const field = { id: 'e_field', classId: 'area', ops: [stroke('zop_1')] };

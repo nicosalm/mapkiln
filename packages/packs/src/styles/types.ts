@@ -1,6 +1,7 @@
 // What a style pack declares (DATA_MODEL §4.11): how a map looks. Every color is a named role
 // in the pack's palette, one table per scheme; every size is in paper millimeters.
 import type { ColorRole, Tone } from '@map/scene';
+import type { FaceId } from '@map/text';
 import type { Palette } from './palette';
 import type { CoverTreatment } from './treatments';
 
@@ -25,6 +26,33 @@ export interface StylePack {
 	routes: Record<string, LineStyle>;
 	/** How a route's crossing of a watercourse is marked. */
 	bridge: BridgeStyle;
+	/** How names are set on the map. */
+	labels: LabelStyle;
+}
+
+/** How names are set on the map (PLAN D80), sized on paper. */
+export interface LabelStyle {
+	/**
+	 * The name of each class of point feature, by class id (a settlement, a site), set beside
+	 * its mark. A class the style doesn't list has no label.
+	 */
+	points: Record<string, PointLabelStyle>;
+	/** A name beside a mark stands this far from the mark's edge. */
+	gapMm: number;
+	/** No two names come nearer each other than this. */
+	spacingMm: number;
+}
+
+/** How the name of a class of point feature is set. */
+export interface PointLabelStyle {
+	face: FaceId;
+	/** The size of the face's em, in points on paper. */
+	sizePt: number;
+	color: ColorRole;
+	/** A halo round the glyphs: its color, how far out from their outline it reaches, how strong it is. */
+	halo: { color: ColorRole; widthMm: number; opacity: number };
+	/** Names are placed by rank, the lowest first: a capital's name takes its place before a village's. */
+	rank: number;
 }
 
 /** How a line people put on the map is drawn, sized on paper. */

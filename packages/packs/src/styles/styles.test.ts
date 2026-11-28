@@ -1,4 +1,5 @@
 import { type ColorRole, type ColorScheme, REALMS } from '@map/scene';
+import { FACE_IDS } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
 import { COLOR_STYLE, DEFAULT_STYLE, STYLE_PACKS } from '../registry';
@@ -124,6 +125,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			]),
 			style.bridge.color,
 			style.bridge.rim,
+			...Object.values(style.labels.points).flatMap(({ color, halo }) => [color, halo.color]),
 		];
 		/** Every ground a realm's band may lie on: a mild climate's, a cold one's and a hot one's, dry and soaked, and snow. */
 		const groundsOf = (scheme: ColorScheme): Rgb[] => {
@@ -507,6 +509,27 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			// Between the rails' inner edges there is room for the line and half its rim either side.
 			expect(bridge.gapMm - bridge.railMm).toBeGreaterThanOrEqual(widest);
 			expect(bridge.leastMm).toBeGreaterThan(bridge.gapMm);
+		});
+
+		it('sets the name of every class of point feature, in a face there is, a larger settlement’s first and no smaller', () => {
+			const { points, gapMm, spacingMm } = style.labels;
+			for (const { id } of fantasyPack.points.classes) {
+				const rule = points[id];
+				if (!rule) throw new Error(`no label for ${id}`);
+				expect(FACE_IDS).toContain(rule.face);
+				expect(rule.sizePt).toBeGreaterThan(0);
+				expect(rule.halo.widthMm).toBeGreaterThan(0);
+				expect(rule.halo.opacity).toBeGreaterThan(0);
+				expect(rule.halo.opacity).toBeLessThanOrEqual(1);
+				// Two names never come so near that their halos touch.
+				expect(spacingMm).toBeGreaterThanOrEqual(2 * rule.halo.widthMm);
+			}
+			const ranked = Object.values(points).sort((a, b) => a.rank - b.rank);
+			expect(new Set(ranked.map(({ rank }) => rank)).size).toBe(ranked.length);
+			for (let k = 1; k < ranked.length; k++) {
+				expect(ranked[k]?.sizePt ?? 0).toBeLessThanOrEqual(ranked[k - 1]?.sizePt ?? 0);
+			}
+			expect(gapMm).toBeGreaterThan(0);
 		});
 
 		it.each(SCHEMES)(

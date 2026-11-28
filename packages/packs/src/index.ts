@@ -43,7 +43,9 @@ export type { Palette } from './styles/palette';
 export type { CoverTreatment } from './styles/treatments';
 export type {
 	BridgeStyle,
+	LabelStyle,
 	LineStyle,
+	PointLabelStyle,
 	StylePack,
 	SymbolShape,
 	TerrainStyle,

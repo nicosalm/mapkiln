@@ -6,6 +6,7 @@ import { expose } from 'comlink';
 import { drawPreview, PREVIEW, PREVIEW_CHANNEL, previewKey } from '../worlds/preview';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
 import { EngineSessions, type Pictures } from './engine-sessions';
+import { faces } from './faces';
 import { type DerivedDelta, SceneSender } from './scene-delta';
 import { indexedDbFoldStore, indexedDbPreviewStore, indexedDbSceneStore } from './snapshot-store';
 
@@ -54,7 +55,13 @@ const senders = new Map<string, { holder: string; sender: SceneSender }>();
 const api = {
 	/** `holder` names the page-side store the result goes to: a new one holds nothing yet. */
 	derive: async (worldId: string, input: DeriveInput, holder: string): Promise<DerivedDelta> => {
-		const derived = await sessions.derive(worldId, input);
+		// The page cannot send faces: they are read here, once, and set every name. Until they
+		// can be read the map is derived without names, and they are asked for again next time.
+		const read = await faces().catch((error: unknown) => {
+			console.error('The faces names are set in could not be read', error);
+			return undefined;
+		});
+		const derived = await sessions.derive(worldId, read ? { ...input, faces: read } : input);
 		let sending = senders.get(worldId);
 		if (sending?.holder !== holder) {
 			sending = { holder, sender: new SceneSender() };

@@ -1,10 +1,13 @@
 import { atlasStyle, fantasyPack, inkStyle, pointGenerator, terrainGenerator } from '@map/packs';
+import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
 import { wetOf } from './course-water';
 import { createCaches, type DeriveInput, deriveMap, polityStanding } from './derive';
 import {
+	archipelagoNames,
 	archipelagoRealms,
+	archipelagoRoutes,
 	archipelagoSettlements,
 	archipelagoWorld,
 	FIXTURE_EXTENT,
@@ -869,5 +872,71 @@ describe('deriveMap with settlements', () => {
 		const fresh = deriveMap({ ...input(moved), points: settled });
 		expect(kept.scene.marks).toEqual(fresh.scene.marks);
 		expect(kept.places).toEqual(fresh.places);
+	});
+});
+
+describe('deriveMap with names set on the map', () => {
+	const SEVERAL_DERIVES_MS = 60_000;
+	const world = archipelagoWorld();
+	const settled = archipelagoSettlements();
+	const names = archipelagoNames();
+
+	it('sets each settlement’s name beside its mark, and nothing of the terrain reads it', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const caches = createCaches();
+		const unnamed = deriveMap({ ...input(world), points: settled }, caches);
+		const { scene } = deriveMap({ ...input(world), points: settled, names, faces }, caches);
+		expect(scene.labels?.map(({ text }) => text).sort()).toEqual(Object.values(names).sort());
+		for (const label of scene.labels ?? []) {
+			const mark = scene.marks?.find(({ provenance }) => provenance[0] === label.provenance[0]);
+			expect(label).toMatchObject({ x: mark?.x, y: mark?.y, heightM: mark?.heightM });
+		}
+		scene.items.forEach((item, k) => {
+			expect(item).toBe(unnamed.scene.items[k]);
+		});
+		expect(scene.marks).toEqual(unnamed.scene.marks);
+		expect(unnamed.scene.labels).toBeUndefined();
+	});
+
+	it('sets the same names from what it kept as from nothing, after a rename, a move and a new road', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const caches = createCaches();
+		const named = { ...input(world), points: settled, routes: archipelagoRoutes(), faces };
+		deriveMap({ ...named, names }, caches);
+		const [capital, , town] = settled;
+		if (!capital || !town) throw new Error('the fixture puts a capital and a town');
+		const steps: DeriveInput[] = [
+			{ ...named, names: { ...names, [town.id]: 'Holt under Edge' } },
+			{
+				...named,
+				names,
+				points: settled.map((point) =>
+					point.id === town.id ? { ...point, x: point.x + 40_000, y: point.y - 30_000 } : point,
+				),
+			},
+			{
+				...named,
+				names,
+				routes: [
+					...archipelagoRoutes(),
+					{
+						id: 'r_new',
+						classId: 'road',
+						path: Float64Array.from([capital.x, capital.y, capital.x + 300_000, capital.y]),
+						corridorM: 60_000,
+						from: { point: capital.id },
+					},
+				],
+			},
+		];
+		for (const step of steps) {
+			const kept = deriveMap(step, caches);
+			const fresh = deriveMap(step);
+			expect(kept.scene.labels).toEqual(fresh.scene.labels);
+		}
 	});
 });
