@@ -161,6 +161,55 @@ export function scatter(bounds: Bounds, spec: ScatterSpec): ScatterPoint[] {
 	return points;
 }
 
+/** The level and cell a point originates in, read from its id; nothing for an id of no point. */
+function originOf(id: string): { level: number; i: number; j: number } | undefined {
+	const parts = id.split(':');
+	if (parts.length !== 3) return undefined;
+	const [level, i, j] = parts.map(Number);
+	if (level === undefined || i === undefined || j === undefined) return undefined;
+	const whole = [level, i, j].every(Number.isSafeInteger);
+	return whole && level >= 0 && level <= TOP_LEVEL ? { level, i, j } : undefined;
+}
+
+/** Where the point of an id would stand, were it a point of the scatter: its own cell's position. */
+export function sitePosition(id: string, seed: number): { x: number; y: number } | undefined {
+	const origin = originOf(id);
+	if (!origin) return undefined;
+	const [x, y] = ownPosition(origin.level, origin.i, origin.j, seed);
+	return { x, y };
+}
+
+/**
+ * The point of the scatter with an id, as `scatter` gives it over any bounds that hold it, or
+ * nothing where the scatter has no such point: a coarser point falls in its cell, or the
+ * spacing wanted where it stands drops it.
+ */
+export function siteOf(id: string, spec: ScatterSpec): ScatterPoint | undefined {
+	const origin = originOf(id);
+	if (!origin || origin.level < finestLevel(spec.finestSpacingM)) return undefined;
+	const { level, i, j } = origin;
+	const inCell = (x: number, y: number, at: number, ci: number, cj: number) => {
+		const size = cellSize(at);
+		return x >= ci * size && x < (ci + 1) * size && y >= cj * size && y < (cj + 1) * size;
+	};
+	// The cells holding it, from the root down, each keeping the point above it that falls inside.
+	let [px, py] = [Number.NaN, Number.NaN];
+	for (let up = TOP_LEVEL; up > level; up--) {
+		const span = 2 ** (up - level);
+		const ci = Math.floor(i / span);
+		const cj = Math.floor(j / span);
+		if (!inCell(px, py, up, ci, cj)) [px, py] = ownPosition(up, ci, cj, spec.seed);
+	}
+	if (inCell(px, py, level, i, j)) return undefined;
+	const [x, y] = ownPosition(level, i, j, spec.seed);
+	const hash = dither(level, i, j, spec.seed);
+	const keptUpTo = cellSize(level) * (1 + hash);
+	if (spec.finestSpacingM > keptUpTo) return undefined;
+	const spacing = spec.spacingAt(x, y);
+	if (!Number.isFinite(spacing) || spacing > keptUpTo) return undefined;
+	return { x, y, id, hash };
+}
+
 /** Independent uniforms in [0, 1) derived from one point's hash: its size, turn and so on. */
 export function variations(hash: number, count: number): number[] {
 	const key = Math.floor(hash * UINT32_RANGE) | 0;

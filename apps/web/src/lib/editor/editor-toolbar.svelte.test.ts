@@ -43,7 +43,7 @@ const PAGE_CORNER = { x: 1, y: 1 };
 describe('editor toolbar', () => {
 	it('shows the tools of the stage in use, and those at hand in every stage', async () => {
 		const editor = shown();
-		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Pan', 'Measure']);
+		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Peak', 'Pan', 'Measure']);
 		editor.stage = 'places';
 		await expect.element(toolButton('Select')).toBeChecked();
 		// The tools a pack names are called what the pack calls them.
@@ -56,7 +56,7 @@ describe('editor toolbar', () => {
 		// A tool of the other stage, taken up by its key, brings its stage back with it.
 		editor.tool = 'cover';
 		await expect.element(toolButton('Cover')).toBeChecked();
-		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Pan', 'Measure']);
+		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Peak', 'Pan', 'Measure']);
 	});
 
 	it('shows each tool’s key in its corner, and names it for assistive technology', async () => {

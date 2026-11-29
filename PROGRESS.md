@@ -4,24 +4,24 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in; and areas have their names, set across them, the largest first (see "Labels: the type, and the names of settlements" through "Areas' names" below); its code so far is reviewed ("M4 review"), and the edges of relief and cover are natural ones, which the outline of what is selected follows ("Edges of relief and cover"); the names of small ranges, forests and roads are set smaller and run on past their ends, and a range's or a forest's name is laid out in its area as painted ("Small names"); and the largest names leave every settlement's name a place ("A village's name beside a realm's"); a name is found by typing part of it ("Finding a name"); and names are hidden, sized and put by hand, with a bar over the selected name ("Overrides"). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
-**Last updated:** 2026-11-28 (overrides, with the top bar and its keys; before them finding a name, a village's name beside a realm's, small names, the edges of relief and cover, M4's review, areas' names, typefaces, rivers' and roads' names, and M4's type and settlements' names: see below)
+**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in; and areas have their names, set across them, the largest first (see "Labels: the type, and the names of settlements" through "Areas' names" below); its code so far is reviewed ("M4 review"), and the edges of relief and cover are natural ones, which the outline of what is selected follows ("Edges of relief and cover"); the names of small ranges, forests and roads are set smaller and run on past their ends, and a range's or a forest's name is laid out in its area as painted ("Small names"); and the largest names leave every settlement's name a place ("A village's name beside a realm's"); a name is found by typing part of it ("Finding a name"); and names are hidden, sized and put by hand, with a bar over the selected name ("Overrides"); and peaks are taken off the map, moved, sized and made volcanoes by hand, with the Peak tool ("Peak patches"). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
+**Last updated:** 2026-11-28 (peak patches, with volcanoes and the Peak tool; before them overrides, with the top bar and its keys, finding a name, a village's name beside a realm's, small names, the edges of relief and cover, M4's review, areas' names, typefaces, rivers' and roads' names, and M4's type and settlements' names: see below)
 
 ## Milestones
 
-| Milestone                           | Status                   | Notes                                                                           |
-| ----------------------------------- | ------------------------ | ------------------------------------------------------------------------------- |
-| Planning                            | Done                     | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                            |
-| Scaffold                            | Done                     | See below                                                                       |
-| M0: Ink coastline spike             | Done                     | 60 fps measured; friends test it in place of a checkpoint (PLAN §8)             |
-| M1: Document & engine foundation    | Done (closed 2026-11-23) | See below, including the close-out                                              |
-| M2: Terrain                         | Done                     | See "M2 so far" through "M2 close-out" below                                    |
-| M3: Civilization & politics         | Done (closed 2026-11-27) | See "Areas" through "M3 close-out" below                                        |
-| M4: Labels & overrides              | In progress              | See "Labels: the type, and the names of settlements" and after below            |
-| M5: Accounts, cloud & collaboration | Not started              | Idle tabs disconnect (D89); world size limits set from measured documents (D87) |
-| M6: Maps, export & polish           | Not started              | Its community and launch work moved to M6b (2026-11-28)                         |
-| M6b: Community & launch → R1        | Not started              | The gallery, pricing, referrals, codes, marks, policies, launch (D86–D95)       |
-| M7: Depth (R1.1)                    | Not started              |                                                                                 |
+| Milestone                           | Status                   | Notes                                                                         |
+| ----------------------------------- | ------------------------ | ----------------------------------------------------------------------------- |
+| Planning                            | Done                     | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                          |
+| Scaffold                            | Done                     | See below                                                                     |
+| M0: Ink coastline spike             | Done                     | 60 fps measured; friends test it in place of a checkpoint (PLAN §8)           |
+| M1: Document & engine foundation    | Done (closed 2026-11-23) | See below, including the close-out                                            |
+| M2: Terrain                         | Done                     | See "M2 so far" through "M2 close-out" below                                  |
+| M3: Civilization & politics         | Done (closed 2026-11-27) | See "Areas" through "M3 close-out" below                                      |
+| M4: Labels & overrides              | In progress              | See "Labels: the type, and the names of settlements" and after below          |
+| M5: Accounts, cloud & collaboration | Not started              | Idle tabs disconnect (D89); one size limit, set from measured documents (D87) |
+| M6: Maps, export & polish           | Not started              | Its community and launch work moved to M6b (2026-11-28)                       |
+| M6b: Community & launch → R1        | Not started              | The gallery, pricing, codes, marks, policies, pages, launch (D86–D101)        |
+| M7: Depth (R1.1)                    | Not started              |                                                                               |
 
 ## Scaffold (done 2026-11-23)
 
@@ -892,9 +892,25 @@ A name may now be hidden, sized and put by hand (PLAN D85), each part of its lab
 
 **Tests:** 50 new: the document's label commands and parts (8, among them a property of every run of changes and two clients at once); the engine's overrides (9: hidden, sized, put round a mark and off it, the preview the derive's label, a river's put by hand, kept against fresh, the nudge's reach, a sea's reach), line names put by hand (2), the places a mark's name is tried in (1) and the near-clip example (1); the editor (18: names taken in hand and dropped, Alt, the canvas's drags, Escape, a road's name, the engine asked one point at a time, the bar from the keyboard and its reasons, Default placement for a land and a realm, a sea's handle, double clicks, a click's step under dropped by what is chosen meanwhile, Escape), Find (3), keys (5); the halo (1); end to end, the top bar and Escape closing a panel last (2).
 
+## Peak patches (2026-11-28)
+
+A peak may now be taken off the map, moved, set larger or smaller, or made a volcano (PLAN D102, the owner's ask; the volcano the owner's idea, its look the owner's pick of three renders). Each part of a peak's patch is a record of its own (DATA_MODEL §4.6), one undo step, and two people setting different parts of one peak at once both stand.
+
+- **A peak by its id.** A peak is a point of the terrain's scatter, known by its level and cell, and every class of relief scatters its peaks from one seed, so one id names one summit. `siteOf` finds a scatter point from its id alone, as the scatter of any bounds holding it gives it, and no point the scatter lacks (a property holds the two together).
+- **Applied where the heights are made.** A patched peak is made where it first stood, as its place there makes it, then set where it now stands, its reach and height scaled; no peak stands taller than the tallest, so one set larger than that only grows wider. Rivers, roads and the surface follow. A tile's fingerprint takes every patch whose peak reached or reaches it, so moving a peak makes again only the tiles about its old and new places, and a tile a patch touches builds each class's peaks on its own, since a peak made where it first stood may lie beyond what the tile reads. Without patches every tile is made as before, to the bit: the goldens are unchanged.
+- **The volcano** is the first shape registered for a peak to be made in: a smooth cone with no faces cut into it, its flanks sweeping down from the rim of a crater sunk in its top. Its measures are the terrain generator's: the crater reaches 0.3 of the way to its foot and sinks half the volcano's height, and the flanks are 0.75 hollow (look B of three, the owner's pick; the others were a smaller crater on longer flanks and a smaller one on the range's own slopes).
+- **The Peak tool** (P, in Terrain). The round of a peak's foot is outlined under the pointer; a click selects it, and Escape lets it go; a drag moves it, the round following the pointer and the map following the drop; Delete takes it off the map. A bar over the selected peak, as over a name, holds Remove peak, Smaller and Larger peak (⇧[ ⇧]), the size as a percent that resets it (⇧S), Volcano (⇧V) and Reset peak (⇧P): the name bar's keys do the same to a peak. The keyboard's pointer and Enter select a peak as well.
+- **Which peak a pointer means.** Each tile keeps the summits that stand above every other peak there; of those, the peak whose slopes stand highest at the pointer is the one meant.
+
+**Not done, on purpose** (DEFERRED): a removed peak put back other than by undo, the ground following a peak while it is dragged, and patches of other generated things.
+
+**What it costs** (`pnpm --filter @map/engine perf`, medians of five, a new row there): moving the archipelago's tallest peak by half its reach takes 263 ms, a mountain stroke 158 ms and a land stroke 226 ms in the same run. It is a regional edit and misses the 100 ms one has (PLAN §2), as relief strokes do: the heights take 54 ms, and the rivers it moves are inferred again (53 ms) and carved again (82 ms). A world without patches costs what it did: its tiles are made as before, and the shapes' loop is empty. On the heavy world moving its tallest peak takes 391 ms, against 398 ms for a mountain stroke.
+
+**Tests:** 22 new: scatter points found by their ids (1, a property); the heightfield's patches (9: the peaks a range shows and the one a point means, a peak taken off, moved, set larger and smaller, made a volcano, a patch while its peak is gone and once it is back, only the tiles it reaches made again, kept against fresh over runs of patches, and the volcano's shape); the document's peak commands (7, among them a property over runs of changes, two clients at once and a part gone wrong); the Peak tool (5: selecting and Escape, a drag on the canvas as one undo step, the bar with axe, the bar's keys and Delete, another tool taken up).
+
 ## Next up
 
-1. **M4:** labels and overrides (PLAN §8): peak patches next, then the exit check (a dense map of 50+ names read with no nudging).
+1. **M4:** labels and overrides (PLAN §8): the exit check (a dense map of 50+ names read with no nudging).
 2. **Friends testing it** (PLAN §8): the owner's friends try the tool, in place of formal checkpoints.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
 

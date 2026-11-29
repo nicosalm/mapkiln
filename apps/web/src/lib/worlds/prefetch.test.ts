@@ -40,6 +40,8 @@ function engine(failing: readonly string[] = []) {
 		stand: async (_id, at) => at,
 		holdName: async () => undefined,
 		roomiest: async () => undefined,
+		peak: async () => undefined,
+		summit: async () => undefined,
 		close: async (id) => {
 			closed.push(id);
 		},

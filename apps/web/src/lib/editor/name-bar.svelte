@@ -80,7 +80,7 @@
 		<ToolButton
 			label="Smaller name"
 			icon={AArrowDownIcon}
-			binding={SHORTCUTS.nameSmaller}
+			binding={SHORTCUTS.barSmaller}
 			side="top"
 			disabledReason={nextScale(scale, -1) === undefined ? 'Smallest size' : undefined}
 			onclick={() => editor.resizeName(entity.id, -1)}
@@ -95,7 +95,7 @@
 							size="sm"
 							class="min-w-12 tabular-nums"
 							aria-label={`${RESET_SIZE}, ${percentOf(scale)}`}
-							aria-keyshortcuts={ariaShortcut(SHORTCUTS.nameSize)}
+							aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
 							disabled={scale === 1}
 							onclick={() => editor.resizeName(entity.id, 0)}
 						>
@@ -106,18 +106,18 @@
 			</Tooltip.Trigger>
 			<Tooltip.Content side="top" class={scale === 1 ? 'flex-col items-start gap-1' : 'flex items-center gap-2'}>
 				{#if scale === 1}
-					<div class="flex items-center gap-2 font-medium">{RESET_SIZE} <ShortcutHint binding={SHORTCUTS.nameSize} /></div>
+					<div class="flex items-center gap-2 font-medium">{RESET_SIZE} <ShortcutHint binding={SHORTCUTS.barSize} /></div>
 					<p class="opacity-80">{ALREADY}</p>
 				{:else}
 					{RESET_SIZE}
-					<ShortcutHint binding={SHORTCUTS.nameSize} />
+					<ShortcutHint binding={SHORTCUTS.barSize} />
 				{/if}
 			</Tooltip.Content>
 		</Tooltip.Root>
 		<ToolButton
 			label="Larger name"
 			icon={AArrowUpIcon}
-			binding={SHORTCUTS.nameLarger}
+			binding={SHORTCUTS.barLarger}
 			side="top"
 			disabledReason={nextScale(scale, 1) === undefined ? 'Largest size' : undefined}
 			onclick={() => editor.resizeName(entity.id, 1)}
@@ -127,7 +127,7 @@
 			<ToolButton
 				label={resetLabel}
 				icon={reset === 'reach' ? RotateCcwIcon : PinOffIcon}
-				binding={SHORTCUTS.namePlacement}
+				binding={SHORTCUTS.barDefault}
 				side="top"
 				disabledReason={placed ? undefined : ALREADY}
 				onclick={() => editor.placeByItself(entity.id)}

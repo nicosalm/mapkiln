@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { cellSize, finestLevel, type ScatterPoint, scatter } from './scatter';
+import { cellSize, finestLevel, type ScatterPoint, scatter, siteOf, sitePosition } from './scatter';
 
 const SEED = 11;
 const SPACING_M = 3_000;
@@ -74,6 +74,36 @@ describe('scatter', () => {
 		expect(points.length).toBeGreaterThan(expected / DENSITY_TOLERANCE);
 		expect(points.length).toBeLessThan(expected * DENSITY_TOLERANCE);
 		expect(new Set(ids(points)).size).toBe(points.length);
+	});
+
+	it('finds a point by its id alone, as the scatter of any bounds holding it gives it, and no point the scatter lacks', () => {
+		/** Coarser to the east, so points of several levels are kept and dropped. */
+		const spacingAt = (x: number) => SPACING_M * (1 + (((Math.floor(x / SPACING_M) % 4) + 4) % 4));
+		const spec = { finestSpacingM: SPACING_M, spacingAt, seed: SEED };
+		const LEVELS_ABOVE = 3;
+		fc.assert(
+			fc.property(blockOrigin, blockOrigin, (x, y) => {
+				const bounds = { minX: x, minY: y, maxX: x + BLOCK_M, maxY: y + BLOCK_M };
+				const points = scatter(bounds, spec);
+				for (const point of points) expect(siteOf(point.id, spec)).toEqual(point);
+				const held = new Set(ids(points));
+				for (let level = LEVEL; level <= LEVEL + LEVELS_ABOVE; level++) {
+					const size = cellSize(level);
+					for (let j = Math.floor(y / size); j < Math.ceil((y + BLOCK_M) / size); j++) {
+						for (let i = Math.floor(x / size); i < Math.ceil((x + BLOCK_M) / size); i++) {
+							const id = `${level}:${i}:${j}`;
+							const at = sitePosition(id, SEED);
+							const inside =
+								at && at.x >= x && at.x < x + BLOCK_M && at.y >= y && at.y < y + BLOCK_M;
+							if (inside) expect(siteOf(id, spec) !== undefined).toBe(held.has(id));
+						}
+					}
+				}
+			}),
+			{ numRuns: 20 },
+		);
+		expect(siteOf('not an id', spec)).toBeUndefined();
+		expect(siteOf(`${LEVEL - 1}:0:0`, spec)).toBeUndefined();
 	});
 
 	it('leaves areas with infinite spacing empty', () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { type StrokeSample, strokeShape } from '@map/engine';
+	import { type StrokeSample, type Summit, strokeShape } from '@map/engine';
 	import { MapRenderer, type Outline } from '@map/render-pixi';
 	import { markReachM } from '@map/scene';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
@@ -24,6 +24,7 @@
 	import NameBar from './name-bar.svelte';
 	import NameField from './name-field.svelte';
 	import { isArea } from './names';
+	import PeakBar from './peak-bar.svelte';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
 	import { keyName } from './shortcuts';
@@ -75,7 +76,7 @@
 	 */
 	let keyPointer = $state.raw<Point>();
 	let drag = $state.raw<{
-		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold';
+		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold' | 'peak';
 		pointerId: number;
 		last: Point;
 		from: Point;
@@ -98,6 +99,8 @@
 		holdId?: string;
 		/** How far from the press the middle of that name is, in canvas pixels: it keeps so as it is taken. */
 		nameGrip?: Point;
+		/** The peak the press began on, with the Peak tool: a press that travels moves it. */
+		peak?: Summit;
 	}>();
 	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
@@ -112,9 +115,17 @@
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
 	const draggedName = $derived(drag?.nameId ? editor.entity(drag.nameId)?.name : undefined);
 	const cursorStyle = $derived.by(() => {
-		if (drag?.kind === 'pan' || drag?.kind === 'move' || drag?.kind === 'name' || drag?.kind === 'hold') {
+		if (
+			drag?.kind === 'pan' ||
+			drag?.kind === 'move' ||
+			drag?.kind === 'name' ||
+			drag?.kind === 'hold' ||
+			drag?.kind === 'peak'
+		) {
 			return 'grabbing';
 		}
+		// Over a peak a click selects it and a drag moves it.
+		if (activeTool.peaks) return editor.peaks.pointed ? (editor.canEdit ? 'grab' : 'pointer') : 'default';
 		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
 		if (activeTool.places) {
@@ -196,11 +207,14 @@
 		if (!panning && !painting && !drawing && !measuring && !pointing) return;
 		host.setPointerCapture(event.pointerId);
 		const at = localPoint(event);
-		// The mark itself takes its settlement along; its name, the name alone.
-		const mark = pointing ? editor.markAt(worldPoint(event), false) : undefined;
+		// The mark itself takes its settlement along; its name, the name alone. The Peak tool
+		// takes neither: a press on a name over a peak means the peak.
+		const naming = pointing && !activeTool.peaks;
+		const mark = naming ? editor.markAt(worldPoint(event), false) : undefined;
 		const pressed = mark?.provenance[0];
 		const drawnAt = mark && editor.screenOf(mark);
-		const label = pointing && !mark ? editor.labelAt(worldPoint(event)) : undefined;
+		const label = naming && !mark ? editor.labelAt(worldPoint(event)) : undefined;
+		const peak = pointing && activeTool.peaks ? editor.peaks.pointed : undefined;
 		const named = editor.entity(label?.provenance[0]);
 		const middle = label && editor.labelMiddle(label);
 		drag = {
@@ -213,6 +227,7 @@
 			...(named && middle && editor.takesInHand(named.type)
 				? { holdId: named.id, nameGrip: { x: middle.x - at.x, y: middle.y - at.y } }
 				: {}),
+			...(peak ? { peak } : {}),
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
@@ -232,6 +247,7 @@
 		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
 		keyPointer = undefined;
 		if (!drag || drag.pointerId !== event.pointerId) {
+			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? cursor : undefined);
 			if (activeTool.points) editor.pointAt(onMap(event) ? cursor : undefined);
 			if (activeTool.places) editor.aimPoint(onMap(event) ? cursor : undefined, event.altKey);
 			if (activeTool.draws) editor.aimRoute(onMap(event) ? cursor : undefined, event.altKey);
@@ -247,15 +263,21 @@
 			const moves = drag.markId !== undefined && editor.canEdit;
 			const names = drag.nameId !== undefined && editor.canEdit;
 			const holds = drag.holdId !== undefined && editor.canEdit;
-			drag = { ...drag, kind: moves ? 'move' : names ? 'name' : holds ? 'hold' : 'pan' };
+			const lifts = drag.peak !== undefined && editor.canEdit;
+			drag = { ...drag, kind: moves ? 'move' : names ? 'name' : holds ? 'hold' : lifts ? 'peak' : 'pan' };
 			editor.pointAt(undefined);
 			editor.aimPoint(undefined);
+			if (lifts && drag.peak) editor.peaks.startDrag(drag.peak, pageAt(drag.from));
 			if (moves && drag.markId) editor.startMoving(drag.markId);
 			if (names && drag.nameId) editor.startPlacing(drag.nameId);
 			if (holds && drag.holdId) editor.takeName(drag.holdId);
 		}
 		if (drag.kind === 'hold') {
 			void editor.aimName(heldAt(event), event.altKey);
+			return;
+		}
+		if (drag.kind === 'peak') {
+			editor.peaks.drag(worldPoint(event));
 			return;
 		}
 		if (drag.kind === 'move') {
@@ -312,9 +334,15 @@
 			void editor.dropName(at, event.altKey);
 			return;
 		}
+		if (drag.kind === 'peak') {
+			drag = undefined;
+			editor.peaks.drop(worldPoint(event));
+			return;
+		}
 		if (drag.kind === 'point') {
 			drag = undefined;
-			if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
+			if (activeTool.peaks) void editor.peaks.click(worldPoint(event));
+			else if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
 			else void editor.clickAt(worldPoint(event));
 			return;
 		}
@@ -341,6 +369,7 @@
 		if (drag?.kind === 'move') editor.cancelMoving();
 		if (drag?.kind === 'name') editor.stopPlacing();
 		if (drag?.kind === 'hold') editor.cancelName();
+		if (drag?.kind === 'peak') editor.peaks.cancelDrag();
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
@@ -365,6 +394,7 @@
 		cursor = undefined;
 		if (keyPointer) return;
 		editor.pointAt(undefined);
+		editor.peaks.aim(undefined);
 		if (!drag) {
 			editor.aimPoint(undefined);
 			editor.aimRoute(undefined);
@@ -402,7 +432,8 @@
 			editor.view = panBy(editor.view, kept.x - wanted.x, kept.y - wanted.y, editor.bounds, editor.viewport);
 		}
 		keyPointer = kept;
-		if (activeTool.places) editor.aimPoint(pageAt(kept));
+		if (activeTool.peaks) editor.peaks.aim(pageAt(kept));
+		else if (activeTool.places) editor.aimPoint(pageAt(kept));
 		else if (!activeTool.draws) editor.pointAt(pageAt(kept));
 		// The keyboard's pointer is the brush: it takes a route being drawn along with it.
 		else if (editor.drawingRoute) editor.extendRoute([pageAt(kept)]);
@@ -422,7 +453,8 @@
 			moveKeyPointer(move[0] * step, move[1] * step);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			if (keyPointer && activeTool.places) void editor.putPointAt(pageAt(keyPointer), event.altKey);
+			if (keyPointer && activeTool.peaks) void editor.peaks.click(pageAt(keyPointer));
+			else if (keyPointer && activeTool.places) void editor.putPointAt(pageAt(keyPointer), event.altKey);
 			else if (keyPointer && activeTool.draws) editor.keyRoute(pageAt(keyPointer), event.altKey);
 			else if (keyPointer) void editor.clickAt(pageAt(keyPointer));
 			else editor.rename();
@@ -439,6 +471,7 @@
 		if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return;
 		if (keyPointer) {
 			editor.pointAt(undefined);
+			editor.peaks.aim(undefined);
 			editor.aimPoint(undefined);
 			editor.aimRoute(undefined);
 			// A route drawn by the keyboard's pointer goes with it.
@@ -616,9 +649,9 @@
 		const colors = tokens;
 		renderer.setOverlay(
 			{
-				outlines: stagePoints(editor.stage)
-					? editor.outlines.flatMap((outline) => outlineOf(outline, colors))
-					: [],
+				outlines: [...(stagePoints(editor.stage) ? editor.outlines : []), ...editor.peaks.outlines].flatMap(
+					(outline) => outlineOf(outline, colors),
+				),
 				cursor:
 					toolBrushes(activeTool) && cursor && insideWorld
 						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
@@ -682,7 +715,10 @@
 	onfocusout={onFocusOut}
 >
 	<p id={KEYS_HINT_ID} class="sr-only">
-		{#if activeTool.places}
+		{#if activeTool.peaks}
+			The arrow keys move a pointer over the map, and Enter selects the peak under it. Delete takes the selected peak
+			off the map.
+		{:else if activeTool.places}
 			The arrow keys move a pointer over the map, and Enter puts what is chosen there, on the river or the shore
 			beside it; {keyName('Alt')} with Enter puts it exactly there. F2 renames the selected name and Delete removes it.
 		{:else if activeTool.draws}
@@ -721,4 +757,5 @@
 	<NameField {editor} />
 	<ReachHandle {editor} />
 	<NameBar {editor} />
+	<PeakBar {editor} />
 </div>

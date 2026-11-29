@@ -26,6 +26,7 @@ export { type NameHold, type NameTaken, nameHeldAt, roomiestOf } from './name-ho
 export type { GroundPoint } from './named-area';
 export { STANDING } from './named-area';
 export { finestStrokeM } from './outline';
+export { peakOn, peakShown } from './peaks';
 export {
 	type EntitySeed,
 	type Found,
@@ -63,5 +64,15 @@ export { type Crossing, thinnedStroke, type Way } from './routes';
 export { inputDigest, restoreScene, type SceneSnapshot, snapshotScene } from './scene-snapshot';
 export { type StrokeSample, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';
+export type { Summit } from './terrain/heightfield';
+export {
+	NO_PEAK_PATCHES,
+	PEAK_SCALE,
+	type PeakPatch,
+	type PeakPatches,
+	peakOffsetOf,
+	peakScaleOf,
+} from './terrain/peak-patches';
+export { PEAK_SHAPES } from './terrain/peak-shapes';
 export type { Polity } from './territories';
 export { type Zone, type ZoneOp, type ZoneView, zoneStanding } from './zones';

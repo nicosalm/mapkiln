@@ -146,10 +146,11 @@
 				[SHORTCUTS.grid]: run((editor) => editor.toggleGrid()),
 				[SHORTCUTS.find]: run(() => find?.show()),
 				[SHORTCUTS.nameHidden]: run((editor) => editor.toggleBarName()),
-				[SHORTCUTS.nameSmaller]: run((editor) => editor.resizeBarName(-1), held),
-				[SHORTCUTS.nameLarger]: run((editor) => editor.resizeBarName(1), held),
-				[SHORTCUTS.nameSize]: run((editor) => editor.resizeBarName(0)),
-				[SHORTCUTS.namePlacement]: run((editor) => editor.placeBarName()),
+				[SHORTCUTS.barSmaller]: run((editor) => editor.resizeBar(-1), held),
+				[SHORTCUTS.barLarger]: run((editor) => editor.resizeBar(1), held),
+				[SHORTCUTS.barSize]: run((editor) => editor.resizeBar(0)),
+				[SHORTCUTS.barDefault]: run((editor) => editor.resetBar()),
+				[SHORTCUTS.peakShape]: run((editor) => editor.toggleBarShape()),
 				// Escape backs out of the innermost thing first: a press under way, a line measured,
 				// what is being placed or is selected; only with nothing else does the panel close.
 				Escape: run((editor) => {

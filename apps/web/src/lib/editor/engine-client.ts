@@ -8,6 +8,7 @@ import type {
 	NameTaken,
 	Pointing,
 	Standing,
+	Summit,
 } from '@map/engine';
 import { wrap } from 'comlink';
 import type { EngineApi } from './engine.worker';
@@ -37,6 +38,10 @@ export interface Engine {
 	holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined>;
 	/** Where an area's name would stand by itself on the world's map as last derived. */
 	roomiest(worldId: string, id: string): Promise<GroundPoint | undefined>;
+	/** The peak a point of the ground means on the world's map as last derived, if any. */
+	peak(worldId: string, x: number, y: number): Promise<Summit | undefined>;
+	/** A peak as the world's map as last derived shows it, by its id, if it shows. */
+	summit(worldId: string, id: string): Promise<Summit | undefined>;
 	close(worldId: string): Promise<void>;
 }
 
@@ -50,6 +55,8 @@ export interface EngineWorker {
 		stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing>;
 		holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined>;
 		roomiest(worldId: string, id: string): Promise<GroundPoint | undefined>;
+		peak(worldId: string, x: number, y: number): Promise<Summit | undefined>;
+		summit(worldId: string, id: string): Promise<Summit | undefined>;
 		close(worldId: string): Promise<void>;
 		/** Resolves once nothing a closed world left behind is still going on. */
 		idle(): Promise<void>;
@@ -109,6 +116,14 @@ export class WorldEngines implements Engine {
 
 	async roomiest(worldId: string, id: string): Promise<GroundPoint | undefined> {
 		return await this.#engines.get(worldId)?.worker.api.roomiest(worldId, id);
+	}
+
+	async peak(worldId: string, x: number, y: number): Promise<Summit | undefined> {
+		return await this.#engines.get(worldId)?.worker.api.peak(worldId, x, y);
+	}
+
+	async summit(worldId: string, id: string): Promise<Summit | undefined> {
+		return await this.#engines.get(worldId)?.worker.api.summit(worldId, id);
 	}
 
 	async close(worldId: string): Promise<void> {

@@ -6,6 +6,8 @@ import {
 	deriveMap,
 	type EngineCaches,
 	nameHeldAt,
+	peakOn,
+	peakShown,
 	pointStandingAt,
 	polityStanding,
 	roomiestOf,
@@ -68,6 +70,11 @@ export const immediateEngine: Engine = {
 		const input = inputs.get(id);
 		return input && roomiestOf(input, cachesOf(id), entityId);
 	},
+	peak: async (id, x, y) => {
+		const input = inputs.get(id);
+		return input && peakOn(input, cachesOf(id), x, y);
+	},
+	summit: async (id, peakId) => peakShown(cachesOf(id), peakId),
 	close: async (id) => {
 		caches.delete(id);
 		inputs.delete(id);

@@ -32,6 +32,7 @@ export interface MapState {
 	routes: WorldRead['routes'];
 	entities: WorldRead['entities'];
 	labels: WorldRead['labels'];
+	peaks: WorldRead['peaks'];
 	settings: WorldRead['settings'];
 	style: StylePack;
 	typeface: WorldRead['typeface'];
@@ -50,6 +51,7 @@ export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 		routes: read.routes,
 		entities: read.entities,
 		labels: read.labels,
+		peaks: read.peaks,
 		settings: read.settings,
 		style: resolveStyle(read.style),
 		typeface: read.typeface,
@@ -77,6 +79,8 @@ export function deriveInput(state: MapState): DeriveInput {
 		names: Object.fromEntries(state.entities.map(({ id, name }) => [id, name])),
 		// What the world says of their labels: hidden, sized, put by hand.
 		labels: state.labels,
+		// What the world says of its peaks: taken away, moved, set larger or smaller.
+		peaks: state.peaks,
 		frame: state.frame,
 		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
 		style: state.style,

@@ -346,7 +346,7 @@ test('shows each tool’s key in the corner of its button, clear of its icon’s
 			}),
 		ICON_MARGIN_SHARE,
 	);
-	expect(keys.map(({ key }) => key)).toEqual(['B', 'E', 'T', 'F', 'H', 'M']);
+	expect(keys.map(({ key }) => key)).toEqual(['B', 'E', 'T', 'F', 'P', 'H', 'M']);
 	for (const { key, named, clearOfIcon, inside } of keys) {
 		expect(named).toBe(key);
 		expect(clearOfIcon).toBe(true);

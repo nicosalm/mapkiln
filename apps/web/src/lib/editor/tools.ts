@@ -5,6 +5,7 @@ import FlagIcon from '@lucide/svelte/icons/flag';
 import HandIcon from '@lucide/svelte/icons/hand';
 import LandPlotIcon from '@lucide/svelte/icons/land-plot';
 import MountainIcon from '@lucide/svelte/icons/mountain';
+import MountainSnowIcon from '@lucide/svelte/icons/mountain-snow';
 import MousePointer2Icon from '@lucide/svelte/icons/mouse-pointer-2';
 import RouteIcon from '@lucide/svelte/icons/route';
 import RulerIcon from '@lucide/svelte/icons/ruler';
@@ -20,6 +21,7 @@ export type ToolId =
 	| 'water'
 	| 'relief'
 	| 'cover'
+	| 'peak'
 	| 'select'
 	| 'zone'
 	| 'polity'
@@ -140,6 +142,8 @@ export interface ToolDef {
 	draws?: boolean;
 	/** Dragging measures a distance instead of painting or panning. */
 	measures?: boolean;
+	/** Pointing finds peaks: a click selects the one under it, and a drag moves it. */
+	peaks?: boolean;
 }
 
 export const TOOLS: readonly ToolDef[] = [
@@ -180,6 +184,15 @@ export const TOOLS: readonly ToolDef[] = [
 		stages: ['terrain'],
 		paints: { layer: 'cover' },
 		options: 'Cover to paint',
+	},
+	{
+		id: 'peak',
+		label: 'Peak',
+		hint: 'Click a peak to select it. Drag it to move it.',
+		shortcut: 'p',
+		icon: MountainSnowIcon,
+		stages: ['terrain'],
+		peaks: true,
 	},
 	{
 		id: 'select',
@@ -301,7 +314,7 @@ export function toolPainting(type: PaintedType): ToolDef | undefined {
 
 /** Whether a tool aims at a point of the map: it acts there, so the keyboard's pointer serves it. */
 export function toolAims(tool: ToolDef): boolean {
-	return tool.points === true || tool.places === true || tool.draws === true;
+	return tool.points === true || tool.places === true || tool.draws === true || tool.peaks === true;
 }
 
 /** Whether a tool works with the brush: its size is then chosen in the toolbar, and shown at the pointer. */

@@ -32,8 +32,8 @@ describe('a key bound where it lies', () => {
 			onKeyboard(platform);
 			const shift = platform === APPLE ? '⇧' : 'Shift';
 			expect(shortcutKeys('Shift+Digit1')).toEqual([shift, '1']);
-			expect(shortcutKeys(SHORTCUTS.nameSmaller)).toEqual([shift, '[']);
-			expect(shortcutKeys(SHORTCUTS.nameLarger)).toEqual([shift, ']']);
+			expect(shortcutKeys(SHORTCUTS.barSmaller)).toEqual([shift, '[']);
+			expect(shortcutKeys(SHORTCUTS.barLarger)).toEqual([shift, ']']);
 		}
 	});
 
@@ -43,7 +43,7 @@ describe('a key bound where it lies', () => {
 		expect(ariaShortcut(SHORTCUTS.find)).toBe('Meta+F');
 		onKeyboard('Win32');
 		expect(ariaShortcut(SHORTCUTS.find)).toBe('Control+F');
-		expect(ariaShortcut(SHORTCUTS.nameLarger)).toBe('Shift+]');
+		expect(ariaShortcut(SHORTCUTS.barLarger)).toBe('Shift+]');
 	});
 
 	it('shows Shift as its arrow beside a name, every stage’s key its own, and no other modifier', () => {

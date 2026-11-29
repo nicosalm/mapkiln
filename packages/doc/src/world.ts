@@ -160,6 +160,32 @@ export function settingsMap(doc: Y.Doc): Y.Map<unknown> {
 	return doc.getMap(ROOT.settings);
 }
 
+/**
+ * Small tweaks to what the engine makes (DATA_MODEL §4.6), one record to each part of each:
+ * keyed by what the part changes, so parts set at once by two people both stand. A root map,
+ * which every client has from the start.
+ */
+export function patchesMap(doc: Y.Doc): Y.Map<unknown> {
+	return doc.getMap(ROOT.patches);
+}
+
+/** What a patch of a peak targets: the peak, by the id of the scatter point it stands at. */
+export const PEAK_TARGET = 'peak/';
+
+/** The parts of a peak's patch, each a record of its own. */
+export const PEAK_PARTS = {
+	removed: 'remove',
+	offset: 'offset',
+	scale: 'scale',
+	shape: 'shape',
+} as const;
+export type PeakPart = (typeof PEAK_PARTS)[keyof typeof PEAK_PARTS];
+
+/** The key a part of a peak's patch is kept under. */
+export function peakPatchKey(peakId: string, part: PeakPart): string {
+	return `${PEAK_TARGET}${peakId}/${part}`;
+}
+
 /** Named things by id. A root map, which every client has from the start. */
 export function entitiesMap(doc: Y.Doc): Y.Map<unknown> {
 	return doc.getMap(ROOT.entities);

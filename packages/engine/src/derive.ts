@@ -83,6 +83,7 @@ import {
 	warmthOf,
 	watercourses,
 } from './terrain';
+import type { PeakPatches } from './terrain/peak-patches';
 import {
 	type Polity,
 	TerritoryCache,
@@ -136,6 +137,8 @@ export interface DeriveInput {
 	names?: Readonly<Record<string, string>>;
 	/** What the world says of its names' labels beside their style: hidden, sized, put by hand. */
 	labels?: LabelOverrides;
+	/** Peaks changed by hand (DATA_MODEL §4.6), by the ids of the scatter points they stand at. */
+	peaks?: PeakPatches;
 	/** The faces names are set in. Without them no name is set. */
 	faces?: FaceSet;
 	/** The typeface the world's names are set in: its own choice, or the default. */
@@ -548,6 +551,7 @@ export function deriveMap(
 				generator: config.terrain,
 				frame,
 				metersPerMm: view.metersPerMm,
+				...(input.peaks ? { peaks: input.peaks } : {}),
 			},
 			caches.heights,
 		),

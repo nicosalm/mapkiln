@@ -6,8 +6,20 @@ export {
 	heightfield,
 	heightReachM,
 	maxHeightM,
+	peakAt,
+	peakReachM,
+	type Summit,
+	summitOf,
 	tileReadFor,
 } from './heightfield';
+export {
+	NO_PEAK_PATCHES,
+	PEAK_SCALE,
+	type PeakPatch,
+	type PeakPatches,
+	peakOffsetOf,
+	peakScaleOf,
+} from './peak-patches';
 export { carved, RiverCache } from './rivers';
 export {
 	SurfaceCache,

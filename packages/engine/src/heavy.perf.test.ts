@@ -31,6 +31,7 @@ import { restoreFold, snapshotFold } from './fold-snapshot';
 import type { RouteFeature } from './route-items';
 import { strokeShape } from './stroke';
 import { FoldCache, WHOLE_CLIPPING } from './surface';
+import type { Summit } from './terrain';
 import { unsigned } from './test-fixtures';
 
 const SIZES = [400, 1_000];
@@ -310,6 +311,42 @@ function settlementRow(
 	}
 	deriveMap({ ...input, ...named }, caches);
 	return { world, edit: 'settlement put', ms: median(totals), stages: medians(stages) };
+}
+
+/** How far a peak is moved for the timings, as a share of how far its foot reaches. */
+const PEAK_MOVED_OF_FOOT = 0.5;
+
+/**
+ * A peak moved on a world already open, its tallest the ranges show: its heights change, and
+ * with them the rivers and the surface about it.
+ */
+function peakRow(world: string, layers: WorldLayers, caches: EngineCaches, named: Named) {
+	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack, layers };
+	deriveMap({ ...input, ...named }, caches);
+	let tallest: Summit | undefined;
+	for (const tile of caches.heights.last?.heights.tiles.values() ?? []) {
+		for (const summit of tile.summits ?? []) {
+			if (!tallest || summit.share > tallest.share) tallest = summit;
+		}
+	}
+	if (!tallest) throw new Error('the world has peaks');
+	const { id, footM } = tallest;
+	const moved = (share: number) => ({ [id]: { offsetM: { x: footM * share, y: 0 } } });
+	const totals: number[] = [];
+	const stages: (Record<DeriveStage, number> | undefined)[] = [];
+	for (let repeat = 0; repeat < REPEATS; repeat++) {
+		deriveMap({ ...input, ...named, peaks: moved(PEAK_MOVED_OF_FOOT) }, caches);
+		const started = clock();
+		const derived = deriveMap(
+			{ ...input, ...named, peaks: moved(-PEAK_MOVED_OF_FOOT) },
+			caches,
+			clock,
+		);
+		totals.push(clock() - started);
+		stages.push(derived.stats.stageMs);
+	}
+	deriveMap({ ...input, ...named }, caches);
+	return { world, edit: 'peak moved', ms: median(totals), stages: medians(stages) };
 }
 
 /** One more stroke of a zone on a world already open: ground added to one of its zones. */
@@ -599,6 +636,7 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				settlementRow(world, layers, spot, caches, named),
 				renameRow(world, layers, caches, named),
 				routeRow(world, layers, spot, caches, named),
+				peakRow(world, layers, caches, named),
 			];
 			for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);
 		}

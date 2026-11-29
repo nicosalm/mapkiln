@@ -6,6 +6,7 @@ import {
 	createSession,
 	drawRoute,
 	InvalidCommandError,
+	movePeak,
 	movePoint,
 	moveSeed,
 	nameRoute,
@@ -16,9 +17,12 @@ import {
 	paintZone,
 	placePoint,
 	removeEntity,
+	removePeak,
 	removeRoute,
 	renameEntity,
+	resetPeak,
 	reshapeZone,
+	resizePeak,
 	type Session,
 	setLabelHidden,
 	setLabelPlacement,
@@ -28,6 +32,7 @@ import {
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
+	shapePeak,
 } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
@@ -43,6 +48,8 @@ import {
 	LAYER_IDS,
 	layerOps,
 	metaMap,
+	patchesMap,
+	peakPatchKey,
 	ROOT,
 	readMeta,
 	settingsMap,
@@ -80,6 +87,7 @@ describe('world document', () => {
 			typeface: 'sans',
 			settings: {},
 			labels: {},
+			peaks: {},
 			quarantined: [],
 		});
 	});
@@ -2623,6 +2631,176 @@ describe('labels', () => {
 				expect(labelsOf(doc)).toEqual({});
 			}),
 			{ numRuns: 150 },
+		);
+	});
+});
+
+describe('peak patches', () => {
+	const PEAK = '12:-40:31';
+	const OTHER = '11:7:-3';
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		return { doc, session };
+	};
+	const peaksOf = (doc: Y.Doc) => {
+		const { peaks, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		return peaks;
+	};
+
+	it('takes a peak off the map, moves it and sets it larger, each one undo step, and lets it be as the terrain makes it again in one more', () => {
+		const { doc, session } = world();
+		const { undoStack } = session.undo;
+		removePeak(session, { peakId: OTHER, removed: true, now: NOW });
+		movePeak(session, { peakId: PEAK, offsetM: { x: 3_000, y: -1_500 }, now: NOW });
+		resizePeak(session, { peakId: PEAK, scale: 1.5, now: NOW });
+		expect(undoStack).toHaveLength(3);
+		expect(peaksOf(doc)).toEqual({
+			[OTHER]: { removed: true },
+			[PEAK]: { offsetM: { x: 3_000, y: -1_500 }, scale: 1.5 },
+		});
+		resetPeak(session, { peakId: PEAK });
+		expect(undoStack).toHaveLength(4);
+		expect(peaksOf(doc)).toEqual({ [OTHER]: { removed: true } });
+		session.undo.undo();
+		expect(peaksOf(doc)[PEAK]).toEqual({ offsetM: { x: 3_000, y: -1_500 }, scale: 1.5 });
+		removePeak(session, { peakId: OTHER, removed: false, now: NOW });
+		expect(peaksOf(doc)[OTHER]).toBeUndefined();
+	});
+
+	it('keeps how far a peak was moved in whole world units, and no distance or a share of one as nothing', () => {
+		const { doc, session } = world();
+		movePeak(session, { peakId: PEAK, offsetM: { x: 1_234.6, y: -0.4 }, now: NOW });
+		expect(peaksOf(doc)[PEAK]).toEqual({ offsetM: { x: 1_230, y: 0 } });
+		const steps = session.undo.undoStack.length;
+		movePeak(session, { peakId: PEAK, offsetM: { x: 1_231, y: 2 }, now: NOW });
+		expect(session.undo.undoStack).toHaveLength(steps);
+		movePeak(session, { peakId: PEAK, offsetM: { x: 2, y: -3 }, now: NOW });
+		resizePeak(session, { peakId: PEAK, scale: 1, now: NOW });
+		expect(peaksOf(doc)).toEqual({});
+	});
+
+	it('refuses what no gesture makes, and leaves the document alone', () => {
+		const { doc, session } = world();
+		const before = Y.encodeStateAsUpdate(doc);
+		expect(() => removePeak(session, { peakId: 'peak', removed: true, now: NOW })).toThrow(
+			InvalidCommandError,
+		);
+		expect(() =>
+			movePeak(session, { peakId: PEAK, offsetM: { x: Number.NaN, y: 0 }, now: NOW }),
+		).toThrow(InvalidCommandError);
+		expect(() => resizePeak(session, { peakId: PEAK, scale: 3, now: NOW })).toThrow(
+			InvalidCommandError,
+		);
+		expect(() => resetPeak(session, { peakId: '1:2' })).toThrow(InvalidCommandError);
+		expect(() => shapePeak(session, { peakId: PEAK, shape: 'geyser', now: NOW })).toThrow(
+			InvalidCommandError,
+		);
+		expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+	});
+
+	it('reads each part on its own: one gone wrong costs its peak only that part', () => {
+		const { doc, session } = world();
+		movePeak(session, { peakId: PEAK, offsetM: { x: 500, y: 0 }, now: NOW });
+		const scale = peakPatchKey(PEAK, 'scale');
+		patchesMap(doc).set(scale, {
+			target: `peak/${PEAK}`,
+			action: 'scale',
+			value: 9,
+			by: 'user_b',
+			editedAt: NOW,
+		});
+		patchesMap(doc).set('peak/oops', 'not a patch');
+		// A patch of something this app does not know is kept and passed by.
+		patchesMap(doc).set('tree/1:2:3/remove', {
+			target: 'tree/1:2:3',
+			action: 'remove',
+			value: true,
+			by: 'user_b',
+			editedAt: NOW,
+		});
+		const { peaks, quarantined } = readWorld(doc);
+		expect(peaks).toEqual({ [PEAK]: { offsetM: { x: 500, y: 0 } } });
+		expect(quarantined.map(({ where }) => where).sort()).toEqual([
+			`patches/${scale}`,
+			'patches/peak/oops',
+		]);
+	});
+
+	it('makes a peak a volcano and a peak again, each one undo step', () => {
+		const { doc, session } = world();
+		shapePeak(session, { peakId: PEAK, shape: 'volcano', now: NOW });
+		expect(peaksOf(doc)).toEqual({ [PEAK]: { shape: 'volcano' } });
+		expect(session.undo.undoStack).toHaveLength(1);
+		shapePeak(session, { peakId: PEAK, shape: null, now: NOW });
+		expect(peaksOf(doc)).toEqual({});
+		expect(session.undo.undoStack).toHaveLength(2);
+	});
+
+	it('keeps the parts two clients set at once', () => {
+		const { doc, session } = world();
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		const theirs = createSession(other, 'user_b');
+		shapePeak(theirs, { peakId: OTHER, shape: 'volcano', now: NOW });
+		movePeak(session, { peakId: PEAK, offsetM: { x: 800, y: 0 }, now: NOW });
+		resizePeak(theirs, { peakId: PEAK, scale: 0.7, now: NOW });
+		removePeak(theirs, { peakId: OTHER, removed: true, now: NOW });
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		const merged = {
+			[PEAK]: { offsetM: { x: 800, y: 0 }, scale: 0.7 },
+			[OTHER]: { removed: true, shape: 'volcano' },
+		};
+		expect(peaksOf(doc)).toEqual(merged);
+		expect(peaksOf(other)).toEqual(merged);
+	});
+
+	it('reads back what the last of any run of peak changes left, and nothing once all are undone', () => {
+		const change = fc.record({
+			peak: fc.constantFrom(PEAK, OTHER),
+			does: fc.oneof(
+				fc.boolean().map((removed) => ({ removed })),
+				fc
+					.record({ x: fc.integer({ min: -9, max: 9 }), y: fc.integer({ min: -9, max: 9 }) })
+					.map((at) => ({ offsetM: { x: at.x * QUANTUM_M, y: at.y * QUANTUM_M } })),
+				fc.constantFrom(0.5, 0.8, 1, 1.25, 2).map((scale) => ({ scale })),
+				fc.constant({ reset: true }),
+			),
+		});
+		fc.assert(
+			fc.property(fc.array(change, { minLength: 1, maxLength: 12 }), (changes) => {
+				const { doc, session } = world();
+				const model: Record<
+					string,
+					{ removed?: true; offsetM?: { x: number; y: number }; scale?: number }
+				> = {};
+				for (const { peak, does } of changes) {
+					const now = { ...model[peak] };
+					if ('removed' in does) {
+						removePeak(session, { peakId: peak, removed: does.removed, now: NOW });
+						if (does.removed) now.removed = true;
+						else delete now.removed;
+					} else if ('offsetM' in does) {
+						movePeak(session, { peakId: peak, offsetM: does.offsetM, now: NOW });
+						if (does.offsetM.x === 0 && does.offsetM.y === 0) delete now.offsetM;
+						else now.offsetM = does.offsetM;
+					} else if ('scale' in does) {
+						resizePeak(session, { peakId: peak, scale: does.scale, now: NOW });
+						if (does.scale === 1) delete now.scale;
+						else now.scale = does.scale;
+					} else {
+						resetPeak(session, { peakId: peak });
+						for (const key of Object.keys(now)) delete now[key as keyof typeof now];
+					}
+					if (Object.keys(now).length > 0) model[peak] = now;
+					else delete model[peak];
+					expect(peaksOf(doc)).toEqual(model);
+				}
+				while (session.undo.undoStack.length > 0) session.undo.undo();
+				expect(peaksOf(doc)).toEqual({});
+			}),
 		);
 	});
 });

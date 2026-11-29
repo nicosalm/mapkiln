@@ -124,6 +124,16 @@ export interface TerrainGenerator {
 	foldOfSpacing: number;
 	/** ...in folds this long, as a multiple of the spacing. */
 	foldWavelengthOfSpacing: number;
+	/** A volcano's crater reaches this share of the way from its middle to its foot... */
+	volcanoCraterOfFoot: number;
+	/** ...and sinks this share of its height at its middle, below its rim. */
+	volcanoCraterDepth: number;
+	/**
+	 * How hollow a volcano's flanks are, as `peakHollow` says of a peak's: they sweep down
+	 * steeply from the rim and ease far out into the ground they stand on. A volcano has no
+	 * faces cut into it.
+	 */
+	volcanoHollow: number;
 }
 
 export const terrainGenerator: TerrainGenerator = {
@@ -167,4 +177,7 @@ export const terrainGenerator: TerrainGenerator = {
 	peakFacesMost: 7,
 	foldOfSpacing: 0.1,
 	foldWavelengthOfSpacing: 0.9,
+	volcanoCraterOfFoot: 0.3,
+	volcanoCraterDepth: 0.5,
+	volcanoHollow: 0.75,
 };

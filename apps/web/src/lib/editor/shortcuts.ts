@@ -10,12 +10,16 @@ export const SHORTCUTS = {
 	brushLarger: ']',
 	grid: "$mod+'",
 	find: '$mod+f',
-	/** The selected name's own controls (PLAN D85): Shift, so no tool's key is taken. */
+	/**
+	 * The controls of the bar over what is selected, a name's (PLAN D85) or a peak's: Shift, so
+	 * no tool's key is taken. The same key does the same to either.
+	 */
 	nameHidden: 'Shift+h',
-	nameSmaller: 'Shift+BracketLeft',
-	nameLarger: 'Shift+BracketRight',
-	nameSize: 'Shift+s',
-	namePlacement: 'Shift+p',
+	barSmaller: 'Shift+BracketLeft',
+	barLarger: 'Shift+BracketRight',
+	barSize: 'Shift+s',
+	barDefault: 'Shift+p',
+	peakShape: 'Shift+v',
 } as const;
 
 export type ShortcutAction = keyof typeof SHORTCUTS;

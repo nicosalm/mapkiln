@@ -1,6 +1,6 @@
 // Zod schemas for document records (DATA_MODEL §4). Loose objects keep unknown fields, so
 // data written by newer clients survives older code.
-import { LABEL_SIZE_SCALE, PLACES_ROUND_A_MARK } from '@map/engine';
+import { LABEL_SIZE_SCALE, PEAK_SCALE, PLACES_ROUND_A_MARK } from '@map/engine';
 import { z } from 'zod';
 
 export const SCHEMA_VERSION = 4;
@@ -224,6 +224,37 @@ export const LabelSizeScaleSchema = z
 	.number()
 	.min(LABEL_SIZE_SCALE.least)
 	.max(LABEL_SIZE_SCALE.most);
+
+/** A peak, by the id of the scatter point it stands at: its level and cell. */
+export const PeakIdSchema = z
+	.string()
+	.max(MAX_ID_LENGTH)
+	.regex(/^\d+:-?\d+:-?\d+$/);
+
+/**
+ * One part of a patch (DATA_MODEL §4.6): what it targets, what it does, and with what. Read on
+ * its own, so that a part gone wrong costs its patch nothing but that part.
+ */
+export const PatchSchema = z.looseObject({
+	target: z
+		.string()
+		.min(1)
+		.max(MAX_ID_LENGTH * 2),
+	action: z.string().min(1),
+	value: z.unknown().optional(),
+	by: z.string(),
+	editedAt: z.number(),
+});
+export type PatchRecord = z.infer<typeof PatchSchema>;
+
+/** How far a peak was moved, in world meters. */
+export const PeakOffsetSchema = z.looseObject({ x: z.number().finite(), y: z.number().finite() });
+
+/** The shape a peak is made in instead of its own, by the id it is registered under. */
+export const PeakShapeSchema = z.string().min(1).max(MAX_CLASS_ID_LENGTH);
+
+/** How much larger or smaller a peak is made than its place makes it. */
+export const PeakScaleSchema = z.number().min(PEAK_SCALE.least).max(PEAK_SCALE.most);
 
 /**
  * The class of a named thing that has one of its own (DATA_MODEL §4.4): a polity's, as its

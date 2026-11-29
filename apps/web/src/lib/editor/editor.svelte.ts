@@ -43,6 +43,7 @@ import {
 	type NameHold,
 	nameLabelId,
 	type PaintedType,
+	type PeakPatches,
 	type Placement,
 	type PointAnchor,
 	type PointFeature,
@@ -54,6 +55,7 @@ import {
 	STANDING,
 	type Standing,
 	type StrokeSample,
+	type Summit,
 	strokeShape,
 	thinnedStroke,
 	type WorldLayers,
@@ -133,6 +135,7 @@ import {
 	NAME_GROUPS,
 	nounOf,
 } from './names';
+import { PeakEditing } from './peak-editing.svelte';
 import {
 	drawnRoutes,
 	middleOf,
@@ -499,6 +502,10 @@ export class Editor {
 	entities = $state.raw<NamedEntity[]>([]);
 	/** What the world says of each name's label beside its style, by entity id (PLAN D85). */
 	labels = $state.raw<LabelOverrides>({});
+	/** What the world says of its peaks beside what the terrain makes of them, by peak id. */
+	peakPatches = $state.raw<PeakPatches>({});
+	/** What the Peak tool points at, selects and drags. */
+	readonly peaks: PeakEditing;
 	/**
 	 * A name taken in hand to be put elsewhere: whose, and where it would stand if let go now,
 	 * with its labels there. Once let go it stays shown there until the map shows it so.
@@ -635,6 +642,20 @@ export class Editor {
 	constructor(world: OpenWorld, engine: Engine, prepared?: PreparedMap) {
 		this.world = world;
 		this.#engine = engine;
+		const editor = this;
+		this.peaks = new PeakEditing({
+			worldId: world.summary.id,
+			engine,
+			session: world.session,
+			get canEdit() {
+				return editor.canEdit;
+			},
+			get patches() {
+				return editor.peakPatches;
+			},
+			pageOf: (ground) => this.pageOf(ground),
+			groundPoint: (page) => this.groundPoint(page),
+		});
 		this.bounds = worldBounds(world.meta);
 		this.frame = worldFrame(world.meta);
 		this.content = resolveContentPack(world.meta.packs);
@@ -666,6 +687,7 @@ export class Editor {
 	 */
 	set tool(id: ToolId) {
 		this.#asked += 1;
+		if (id !== 'peak') this.peaks.clear();
 		const { stages } = toolById(id);
 		if (!stages) {
 			// A route half drawn is given up with the tool that drew it, whichever is taken up.
@@ -695,6 +717,7 @@ export class Editor {
 	set stage(id: StageId) {
 		if (id === this.#stage) return;
 		this.#tool = this.#lastTool[id];
+		if (this.#tool !== 'peak') this.peaks.clear();
 		this.enter(id);
 	}
 
@@ -2049,16 +2072,38 @@ export class Editor {
 		if (name) this.hideName(name.id, this.labels[name.id]?.hidden !== true);
 	}
 
-	/** Sets the name the bar acts on a step larger (1), smaller (-1) or back to its own size (0): its keys' action. */
-	resizeBarName(step: 1 | -1 | 0): void {
+	/**
+	 * Sets what the bar acts on a step larger (1), smaller (-1) or back to its own size (0): its
+	 * keys' action, on the selected peak or the bar's name.
+	 */
+	resizeBar(step: 1 | -1 | 0): void {
+		if (this.barPeak) {
+			this.peaks.resize(step);
+			return;
+		}
 		const name = this.barName;
 		if (name) this.resizeName(name.id, step);
 	}
 
-	/** Lets the name the bar acts on place itself again: its key's action. */
-	placeBarName(): void {
+	/** Lets what the bar acts on be as it would by itself: its key's action. */
+	resetBar(): void {
+		if (this.barPeak) {
+			this.peaks.reset();
+			return;
+		}
 		const name = this.barName;
 		if (name) this.placeByItself(name.id);
+	}
+
+	/** The selected peak the bar over it acts on: with the Peak tool in hand, where the world is edited, while none is dragged. */
+	get barPeak(): Summit | undefined {
+		if (this.#tool !== 'peak' || !this.canEdit || this.peaks.draggedTo) return undefined;
+		return this.peaks.selected;
+	}
+
+	/** Makes the selected peak a volcano, or a peak again: its key's action. */
+	toggleBarShape(): void {
+		if (this.barPeak) this.peaks.toggleVolcano();
 	}
 
 	/**
@@ -2580,6 +2625,10 @@ export class Editor {
 
 	/** Takes what is selected off the map: a route, or else a name. One undo step. */
 	removeSelected(): void {
+		if (this.#tool === 'peak') {
+			this.peaks.remove();
+			return;
+		}
 		if (this.selectedRouteId === undefined) this.removeName();
 		else this.removeRoute(this.selectedRouteId);
 	}
@@ -2657,6 +2706,14 @@ export class Editor {
 	 * of, Escape closes the stage's panel instead.
 	 */
 	escape(): boolean {
+		if (this.peaks.draggedTo) {
+			this.peaks.cancelDrag();
+			return true;
+		}
+		if (this.peaks.selected) {
+			this.peaks.deselect();
+			return true;
+		}
 		if (this.placingId || this.movingId) {
 			this.stopPlacing();
 			return true;
@@ -2834,6 +2891,7 @@ export class Editor {
 			routes: this.routes,
 			entities: this.entities,
 			labels: this.labels,
+			peaks: this.peakPatches,
 			settings: this.settings,
 			style: this.style,
 			typeface: this.typeface,
@@ -2860,6 +2918,7 @@ export class Editor {
 		if (settlesAt !== undefined && settlesAt <= revision) this.nameHold = undefined;
 		this.pointAgain();
 		this.aimAgain();
+		void this.peaks.refresh();
 	}
 
 	private refresh(prepared?: PreparedMap): void {
@@ -2871,6 +2930,7 @@ export class Editor {
 			routes,
 			entities,
 			labels,
+			peaks,
 			style,
 			typeface,
 			settings,
@@ -2887,6 +2947,7 @@ export class Editor {
 		this.routes = routes;
 		this.entities = entities;
 		this.labels = labels;
+		this.peakPatches = peaks;
 		// A route that is gone, by an undo or another's hand, is no longer selected.
 		const selectedRoute = this.selectedRouteId;
 		if (selectedRoute !== undefined && !routes.some(({ id }) => id === selectedRoute)) {

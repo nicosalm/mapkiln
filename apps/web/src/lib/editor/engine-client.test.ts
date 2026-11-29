@@ -59,6 +59,8 @@ function workers() {
 				stand: async (_id, at) => at,
 				holdName: async () => undefined,
 				roomiest: async () => undefined,
+				peak: async () => undefined,
+				summit: async () => undefined,
 				close: async (worldId) => {
 					made.closed.push(worldId);
 				},

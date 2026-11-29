@@ -13,6 +13,8 @@ import {
 	type NameTaken,
 	nameHeldAt,
 	type Pointing,
+	peakOn,
+	peakShown,
 	pointStandingAt,
 	polityStanding,
 	restoreFold,
@@ -20,6 +22,7 @@ import {
 	roomiestOf,
 	type SceneSnapshot,
 	type Standing,
+	type Summit,
 	snapshotFold,
 	snapshotScene,
 	thingsAt,
@@ -159,6 +162,22 @@ export class EngineSessions {
 		const session = await this.#derived(worldId);
 		if (!session?.latest) return undefined;
 		return roomiestOf(session.latest.input, session.caches, id);
+	}
+
+	/**
+	 * The peak a point of the ground means on a world's map as last derived: the one whose slopes
+	 * stand highest there; nothing where none reach, or for a world that is not open.
+	 */
+	async peak(worldId: string, x: number, y: number): Promise<Summit | undefined> {
+		const session = await this.#derived(worldId);
+		if (!session?.latest) return undefined;
+		return peakOn(session.latest.input, session.caches, x, y);
+	}
+
+	/** A peak as a world's map as last derived shows it, by its id; nothing where it does not show. */
+	async summit(worldId: string, id: string): Promise<Summit | undefined> {
+		const session = await this.#derived(worldId);
+		return session?.latest ? peakShown(session.caches, id) : undefined;
 	}
 
 	/** A world's session with its map derived by the engine itself, if the world is open. */

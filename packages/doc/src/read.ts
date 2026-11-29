@@ -6,6 +6,8 @@ import {
 	type LabelOverrides,
 	type NamedType,
 	type NameHeld,
+	type PeakPatch,
+	type PeakPatches,
 	POINT_ANCHORS,
 	type PointFeature,
 	type PointKind,
@@ -35,6 +37,11 @@ import {
 	type PaintLayerRole,
 	PaintOpSchema,
 	PaintValueSchemas,
+	PatchSchema,
+	PeakIdSchema,
+	PeakOffsetSchema,
+	PeakScaleSchema,
+	PeakShapeSchema,
 	PlacedAtSchema,
 	PlacedOffSchema,
 	PlacedRoundSchema,
@@ -51,7 +58,11 @@ import {
 	FEATURE_KEYS,
 	featuresMap,
 	layerOps,
+	PEAK_PARTS,
+	PEAK_TARGET,
+	type PeakPart,
 	POLITY,
+	patchesMap,
 	pointFeatures,
 	pointKind,
 	REGION_LAYERS,
@@ -109,6 +120,8 @@ export interface WorldRead {
 	 * own `stand`.
 	 */
 	labels: LabelOverrides;
+	/** What the world says of its peaks beside what the terrain makes of them, by peak id. */
+	peaks: PeakPatches;
 	quarantined: Quarantined[];
 }
 
@@ -175,6 +188,52 @@ function readLayer(
 
 function classOf(value: unknown, key: 'relief' | 'cover'): string | null {
 	return value === null ? null : String((value as Record<string, unknown>)[key]);
+}
+
+/** What each part of a peak's patch reads as, where its value is one it may have. */
+const PEAK_PART_VALUES: Record<PeakPart, (value: unknown) => PeakPatch | undefined> = {
+	[PEAK_PARTS.removed]: (value) => (value === true ? { removed: true } : undefined),
+	[PEAK_PARTS.offset]: (value) => {
+		const parsed = PeakOffsetSchema.safeParse(value);
+		return parsed.success ? { offsetM: { x: parsed.data.x, y: parsed.data.y } } : undefined;
+	},
+	[PEAK_PARTS.scale]: (value) => {
+		const parsed = PeakScaleSchema.safeParse(value);
+		return parsed.success ? { scale: parsed.data } : undefined;
+	},
+	[PEAK_PARTS.shape]: (value) => {
+		const parsed = PeakShapeSchema.safeParse(value);
+		return parsed.success ? { shape: parsed.data } : undefined;
+	},
+};
+
+/**
+ * The peaks' patches (DATA_MODEL §4.6), by peak id, each part read on its own. A patch of
+ * something else, or a part this app does not know, is kept and passed by.
+ */
+function readPeakPatches(doc: Y.Doc, quarantined: Quarantined[]): PeakPatches {
+	const peaks: Record<string, PeakPatch> = {};
+	patchesMap(doc).forEach((raw, key) => {
+		const where = `patches/${key}`;
+		const record = PatchSchema.safeParse(raw);
+		if (!record.success) {
+			quarantined.push({
+				where,
+				reason: record.error.issues.map((issue) => issue.message).join('; '),
+			});
+			return;
+		}
+		const { target, action, value } = record.data;
+		if (!target.startsWith(PEAK_TARGET) || !Object.hasOwn(PEAK_PART_VALUES, action)) return;
+		const peakId = target.slice(PEAK_TARGET.length);
+		const part = PEAK_PART_VALUES[action as PeakPart](value);
+		if (!PeakIdSchema.safeParse(peakId).success || !part) {
+			quarantined.push({ where, reason: 'Not a part of a peak’s patch' });
+			return;
+		}
+		peaks[peakId] = { ...peaks[peakId], ...part };
+	});
+	return peaks;
 }
 
 function readSettings(doc: Y.Doc, quarantined: Quarantined[]): Record<string, number> {
@@ -846,6 +905,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
 		settings: readSettings(doc, quarantined),
 		labels,
+		peaks: readPeakPatches(doc, quarantined),
 		quarantined,
 	};
 }

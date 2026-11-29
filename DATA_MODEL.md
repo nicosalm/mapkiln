@@ -1,6 +1,6 @@
 # DATA MODEL
 
-Companion to [PLAN.md](PLAN.md). This document defines what is stored, where it lives, and why. Decisions are numbered in **PLAN §4** (D1–D24) and referenced here. Deferred work is tracked in [DEFERRED.md](DEFERRED.md).
+Companion to [PLAN.md](PLAN.md). This document defines what is stored, where it lives, and why. Decisions are numbered in **PLAN §4** (D1 onward) and referenced here. Deferred work is tracked in [DEFERRED.md](DEFERRED.md).
 
 The TypeScript-style types below become **Zod schemas** in `packages/doc`, which is the single source of truth for validation.
 
@@ -386,17 +386,17 @@ The two river rows apply once hand-placed river hints exist (DEFERRED). A town o
 ### 4.6 Patch: small tweaks to generated items
 
 ```ts
-Patch {
-  id: Id;
-  target: DerivedRef;        // "pl_relief/peak/L3:1203:442", "pl_cover/tree/L5:88:19", "f_x/cell/12"
-  action: 'remove' | 'offset' | 'scale' | 'set';
-  value?: unknown;
+Patch {                      // one record to each part of a patch, under the key `${target}/${action}`
+  target: DerivedRef;        // "peak/15:-37:-10": a peak, by the level and cell of its scatter point
+  action: 'remove' | 'offset' | 'scale' | 'shape';
+  value?: unknown;           // true | {x, y} world meters | 0.5 to 2 | a registered shape's id
   by: UserId; editedAt: number;
 }
 ```
 
 - Generated items have **stable IDs**: scatter is cell-hashed and hierarchical, keyed by `(level, cell)` in world space. Never use order-dependent sampling (e.g. Bridson Poisson-disk).
-- **Peaks are scatter points that shape the heightfield** (§6 step 2), so a peak patch (remove, offset, scale) changes the terrain itself, and rivers and routes respond. Peak patches are applied in step 2, not with the other scatter in step 7.
+- **As built (PLAN D102), peaks alone are patched.** A patch is a record to each part, keyed by its target and part, so two people setting different parts of one peak at once both stand, and two setting the same part keep the later. **remove** takes the peak off the map; **offset** moves it, in whole world units; **scale** sets its reach and its height alike (no peak stands taller than the tallest); **shape** makes it in a registered shape instead of its own (the volcano). Parts are read one by one: one gone wrong is quarantined and costs its peak only that part, and a patch of a target or part this app does not know is kept and passed by.
+- **Peaks are scatter points that shape the heightfield** (§6 step 2), so a peak patch changes the terrain itself, and rivers and routes respond. Peak patches are applied in step 2, not with the other scatter in step 7. Every class of relief scatters its peaks from one seed, so one id names one summit across them. A peak changed by hand is made where it first stood and set where it now stands; a tile's fingerprint takes the patches whose peaks reached or reach it.
 - A patch whose target no longer exists does nothing and is kept. It reapplies if the target returns, which happens often with undo. Patches are deleted with their feature or layer.
 - **Dragging a road bend is not a patch.** It adds a `via`.
 - **Detach** bakes a line feature's current output into `detached` for free editing. **Re-attach** discards it.
@@ -651,9 +651,10 @@ create table worlds (
   doc_bytes integer,
   visibility text not null default 'private' check (visibility in ('private','link','listed')),
   public_token_hash text unique,         -- rotate to revoke a public link
-  listed_at timestamptz,                 -- when it entered the gallery (PLAN D86); New and Hot read it
+  listed_at timestamptz,                 -- when it first entered the gallery (PLAN D86), kept on listing again, so Hot cannot be bumped
   vote_count int not null default 0,     -- cache of world_votes, written only by its trigger
-  gallery_blocked_reason text,           -- an admin's takedown; while set it cannot be listed
+  takedown_reason text,                  -- a takedown (PLAN D92): private while set, cleared by a counter-notice or an admin
+  card_key text,                         -- R2 key of the card and preview image rendered on the server (PLAN D101)
   created_at timestamptz default now(),
   updated_at timestamptz default now(),
   deleted_at timestamptz                 -- trash
@@ -688,7 +689,7 @@ create table world_snapshots (           -- version history; blobs in R2
   world_id uuid references worlds on delete cascade,
   label text, r2_key text not null, doc_bytes int, engine_version int,
   created_by uuid references profiles,
-  created_at timestamptz default now()
+  created_at timestamptz default now()   -- history past the owner's tier is hidden by date, never deleted (PLAN D99)
 );
 ```
 
@@ -702,24 +703,36 @@ create table world_votes (               -- one upvote per person per listed wor
   primary key (world_id, user_id)
 );
 
-create table world_flags (               -- the admin area's queue
+create table reports (                  -- the admin area's queue (PLAN D86, D92): a flag, or a copyright notice from anyone
   id uuid primary key default gen_random_uuid(),
   world_id uuid not null references worlds on delete cascade,
-  flagged_by uuid not null references profiles on delete cascade,
-  reason text not null check (reason in ('spam','offensive','copyright','other')),
-  note text,
-  created_at timestamptz default now(),
-  resolved_at timestamptz, resolved_by uuid,  -- an admin's id, from config
-  unique (world_id, flagged_by)
+  kind text not null check (kind in ('spam','offensive','copyright','other')),
+  reporter_id uuid references profiles on delete set null,  -- null for a notice from someone without an account
+  details jsonb,                         -- a note; for a notice, the claimant, the work and the sworn statements
+  status text not null default 'open' check (status in ('open','dismissed','taken_down','countered','restored')),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz, resolved_by uuid  -- an admin's id, from config
+);
+create unique index one_report_per_person on reports (world_id, reporter_id) where reporter_id is not null;
+
+create table takedowns (                 -- an admin's action, audited first; a standing copyright one is a strike
+  id uuid primary key default gen_random_uuid(),
+  world_id uuid not null references worlds on delete cascade,
+  owner_id uuid not null references profiles on delete cascade,  -- the owner at the time, whom the strike counts against
+  kind text not null check (kind in ('copyright','policy')),
+  report_id uuid references reports,
+  reason text not null,
+  taken_at timestamptz not null default now(), taken_by uuid not null,  -- an admin's id, from config
+  countered_at timestamptz, restored_at timestamptz
 );
 
 create view gallery_cards as             -- all the gallery reads: a card's fields, nothing of profiles beyond them
-  select w.id, w.name, w.description, w.thumbnail_key, w.listed_at, w.vote_count,
+  select w.id, w.name, w.description, w.card_key, w.listed_at, w.vote_count,
          p.display_name, p.id as owner_id,
-         exists (select 1 from entitlements e    -- the founder mark (PLAN D87)
-                 where e.user_id = w.owner_id and e.source = 'purchase' and e.ends_at is null) as founder
+         exists (select 1 from entitlements e    -- the founder mark (PLAN D87, D91)
+                 where e.user_id = w.owner_id and e.product = 'founder_lifetime' and e.ends_at is null) as founder
   from worlds w join profiles p on p.id = w.owner_id
-  where w.visibility = 'listed' and w.deleted_at is null;
+  where w.visibility = 'listed' and w.deleted_at is null and w.takedown_reason is null and p.suspended_at is null;
 
 create view profile_karma as             -- worked out live, so it moves with ownership and drops on unlisting
   select owner_id as user_id, sum(vote_count) as karma
@@ -729,7 +742,8 @@ create view profile_karma as             -- worked out live, so it moves with ow
 
 - The votes are the truth and `vote_count` their cache: a trigger on `world_votes` keeps it, column privileges keep every other writer off it, and a pgTAP test holds it to `count(*)` after a random run of votes and unvotes.
 - Avatars are served by profile ID from the app's own route (PLAN D54), so a card carries no `avatar_url` and no viewer's address reaches the sign-in provider; `avatar_hidden`, or no photo, makes the route give initials.
-- A founder is anyone with a `purchase` entitlement and no `ends_at`: only the founder lifetime is ever sold without an end (PLAN D90), and a refund ends the row, taking the mark with it. No column stores it; wherever an avatar is shown, the mark is read with it.
+- A founder is anyone holding an unended entitlement whose `product` is `founder_lifetime`; a refund ends the row, taking the mark with it. Wherever an avatar is shown, the mark is read with it.
+- Both views run with their owner's rights (Postgres's default, not `security_invoker`), so they read `entitlements` and `profiles` for the columns they list and nothing more. `gallery_cards` is granted to `anon` and `authenticated`; `profile_karma` to no one, and the account menu reads your own through `my_karma()`. Karma can be summed from public cards, so it is kept to your own menu by choice (PLAN D86), not as a secret.
 - Staff are the profiles in `ADMIN_USER_IDS` (PLAN D44, D91). Postgres cannot read that config, so server code adds the staff mark to what it sends with an avatar, including `gallery_cards` rows; the list itself never reaches the browser.
 - Hot is `vote_count / (hoursListed + 2)^1.8`, computed in the query with named constants. A stored score waits until that query is slow.
 
@@ -738,16 +752,15 @@ create view profile_karma as             -- worked out live, so it moves with ow
 ```sql
 alter table profiles add column last_seen_at timestamptz;     -- batched from DO connects
 alter table profiles add column suspended_at timestamptz;     -- mirrors the Supabase Auth ban for display/filtering
-alter table profiles add column referral_code text unique;    -- the account's /r/<code> link (PLAN D88)
-alter table profiles add column referred_by uuid references profiles on delete set null;
 
 create table entitlements (                -- what a user may do; the app never checks plan names
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references profiles on delete cascade,
-  source text not null check (source in ('default','grant','purchase','promo','referral')),
-  source_ref text,                         -- the purchase, the promo code's id, or the referred profile's id
+  source text not null check (source in ('grant','purchase','promo')),  -- defaults are config, not rows
+  source_ref text,                         -- the Stripe Checkout session's id, or the promo code's id
+  product text,                            -- what was bought, e.g. 'founder_lifetime' (PLAN D87)
   tier text check (tier in ('regular','ultimate')),  -- resolved through config, so a tier's later features reach it (PLAN D87)
-  grants jsonb,                            -- e.g. {"maxWorlds": 50, "maxDocBytes": 20971520, "features": ["exportSvgHiRes"]}
+  grants jsonb,                            -- e.g. {"maxWorlds": 50, "features": ["exportSvgHiRes"]}
   reason text,                             -- required when source = 'grant'
   granted_by uuid references profiles,
   starts_at timestamptz not null default now(),
@@ -755,19 +768,20 @@ create table entitlements (                -- what a user may do; the app never 
   created_at timestamptz default now(),
   check (source <> 'grant' or (reason is not null and granted_by is not null)),
   check (tier is not null or grants is not null),
-  unique (user_id, source, source_ref)     -- one reward per referral, one redemption per code, one row per purchase
+  unique (user_id, source, source_ref)     -- one row per purchase and per code, so a webhook applied twice adds nothing
 );
--- effective entitlements = defaults (config) merged with active rows: each row's tier from config, then its grants
--- (later source wins per key). A lifetime purchase is a 'purchase' row with no ends_at.
+-- effective entitlements = defaults (config) merged with every active row, each row's tier from config, then its grants:
+-- the most generous value wins per key and features combine, so no row can lower another (a code never downgrades a founder).
 
-create table promo_codes (                 -- grant codes (PLAN D88); discount codes live in the merchant of record
+create table promo_codes (                 -- grant codes (PLAN D88); discount codes are Stripe promotion codes
   id uuid primary key default gen_random_uuid(),
-  code text not null unique,               -- stored upper-case; meant to be shared, so kept readable
+  code text not null unique,               -- upper-case, readable, ending in a random part of 10+ characters (PLAN D88)
   tier text not null check (tier in ('regular','ultimate')),
   days int,                                -- null = for good
-  max_uses int, uses int not null default 0,
   expires_at timestamptz,
-  note text,                               -- who it is for
+  batch text,                              -- what the batch is for (testers, a school)
+  redeemed_by uuid references profiles on delete set null,  -- single-use (PLAN D88)
+  redeemed_at timestamptz,
   created_by uuid not null,                -- an admin's id, from config; the creation is audited
   created_at timestamptz not null default now()
 );
@@ -785,11 +799,16 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 
 - Stats are plain SQL over `profiles`, `worlds` and `world_snapshots`, run on demand. A rollup table is DEFERRED until those queries get slow.
 - None of these tables is readable or writable by normal users through RLS (except reading your own `entitlements`). `/admin` server code accesses them **with the service role**, after checking the `ADMIN_USER_IDS` config and `aal2`.
-- Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration. So do the tiers' grants and the prices (PLAN D87).
-- Redeeming a code, crediting a referral and recording a purchase are each one `security definer` RPC or webhook handler that writes the entitlement row in the same transaction as what earned it. A referral's months stack: each row starts where the person's latest referral row ends, at most 12 in all.
+- Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration. So do the tiers' grants and Stripe's price IDs; the amounts live in Stripe (PLAN D87).
+- Redeeming a code and recording a purchase are each one `security definer` function that writes the entitlement row in the same transaction as what earned it.
+- **Redeeming** claims the code in the step that checks it (`update promo_codes set redeemed_by = …, redeemed_at = now() where code = … and redeemed_by is null and (expires_at is null or expires_at > now()) returning …`), after the Worker's limits per account and per address.
+- **The founder count** (PLAN D87): the server opens a founder checkout only while unended `founder_lifetime` rows number under 200, and the pricing page shows that count. Checkouts opened in the same moment may sell a few past 200, and every one is honored. A refund ends its row, so the place returns while the window is open.
+- **The webhook** verifies the `Stripe-Signature` header and takes the buyer from the session's `client_reference_id`, which only the server sets when it creates the session. The session's id is the row's `source_ref`, so an event applied twice adds nothing. A refund or a dispute ends the row.
 
-- **RLS:** one `security definer` helper, `world_role_of(world_id)`, used by every policy. Members read. Editors and owners update metadata. Only owners manage members, invites, visibility and deletion. pgTAP tests for every policy.
-- **Gallery RLS** (PLAN D86): anyone, signed in or not, reads `gallery_cards`. A signed-in person adds or removes only their own vote, only on a listed world they have no role in, and adds only their own flag; no one reads flags but `/admin`. An owner cannot list a world while `gallery_blocked_reason` is set.
+- **RLS:** one `security definer` helper, `world_role_of(world_id)`, used by every policy. Members read. Editors and owners update `name` and `description`, and only those columns (column privileges). Only owners manage members, invites, visibility and deletion, through functions: `set_visibility` refuses while `takedown_reason` is set and sets `listed_at` only when it is null, and an invite refuses past the owner's editor limit. Every other column of `worlds` (`owner_id`, `doc_bytes`, `vote_count`, `listed_at`, `takedown_reason`) is written only by functions, triggers and the mirror. pgTAP tests for every policy and every column privilege.
+- **Profiles:** a person reads their own row and writes only `display_name` and `avatar_hidden`, through `set_profile`, which refuses reserved words (PLAN D91) with case and look-alike letters folded; a trigger makes the same check on the name a sign-in provider gives. `last_seen_at` and `suspended_at` are written only by functions and the mirror.
+- **Functions and writers:** every `security definer` function revokes execute from `public` and grants it only to the role that calls it. Writers outside a person's session use the service-role key in three server-only modules: `/admin`, the Stripe webhook, and the DO's mirror and purge job. It never reaches shared code or the browser.
+- **Gallery RLS** (PLAN D86): anyone, signed in or not, reads `gallery_cards`. A signed-in person adds or removes only their own vote, only on a listed world they have no role in, and files only their own report; no one reads reports or takedowns but `/admin`. The copyright form files a report as `anon` through `submit_report`, after Turnstile and a limit per address.
 - Claiming or creating a world is a single RPC that inserts `worlds` + the owner's `world_members` row in one transaction.
 
 ---
@@ -826,11 +845,11 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 ## 7. Sync, auth, permissions
 
 0. **Handshake** (D42): the first WebSocket message carries credentials (a JWT or public token, **never in the URL**, where logs and referrers would capture it) plus the client's app and schema versions. Clients that are too old are turned away with "reload to update". The DO doesn't sync anything before a valid handshake.
-1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys, looks up the role (cached per connection, refreshed every few minutes, and invalidated by a membership-change webhook).
-2. **Editors/owners** sync fully. **Viewers** receive updates only, and the DO **drops document updates they send**. (Verify `y-partyserver` supports a per-connection read-only mode; otherwise wrap its message handler.)
-3. **Public link viewers** connect with the public token in the handshake as anonymous, rate-limited, read-only viewers with no presence broadcast (D41).
+1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys, looks up the role (cached per connection, refreshed every few minutes, and invalidated by a webhook on any change of membership, visibility or takedown).
+2. **Editors/owners** sync fully. **Viewers** receive updates only, and the DO **drops document updates they send** and says so; the client keeps them on the device and tells the person (PLAN D100). (Verify `y-partyserver` supports a per-connection read-only mode; otherwise wrap its message handler.)
+3. **Public link viewers** connect with the public token in the handshake as anonymous, rate-limited, read-only viewers with no presence broadcast (D41). **Gallery viewers** connect the same way by the world's ID alone, accepted while it is listed (PLAN D86). When a world turns private or is taken down, the webhook closes its anonymous connections.
 4. **Guests** never connect. Their worlds live in IndexedDB until claimed.
-5. The DO enforces a **document size limit** per world and rejects oversized updates.
+5. The DO enforces one **document size limit**, the same for every world (PLAN D87), and rejects oversized updates.
 6. **Admin read-only access:** `/admin` server code mints a short-lived, single-world, read-only token after recording `world.view_content` (with reason) in `admin_audit_log`. The DO accepts it as an audited viewer with no presence broadcast. Admins never get write access through the DO.
 7. World-level roles mean members see the whole world. Per-entity secrets are DEFERRED; ID-only references keep that possible.
 
@@ -842,18 +861,23 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Create (guest)             | Client generates the UUID, initializes the doc in IndexedDB, adds the world to the local list. A clear note says it lives only in this browser until the user signs up.                                                                                      |
 | Create (signed in)         | RPC → `worlds` + owner row. The client initializes the doc and pushes it to the DO.                                                                                                                                                                          |
-| Claim (guest signs up)     | RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs are rewritten in one transaction.                                                                                                                      |
+| Claim (guest signs up)     | Every guest world is uploaded, past the limit too, up to fair use (PLAN D90, D99). RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs are rewritten in one transaction.                                   |
 | Open                       | Render from IndexedDB → connect → Yjs exchanges what's missing. A world opened before shows its stored scene at once, when this build of the app derived it from the same strokes and settings; otherwise, and always behind it, the engine derives the map. |
 | Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                                                                                                       |
 | Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                                                                                                               |
-| Thumbnail                  | Client renders → uploads to R2 via a signed URL from SvelteKit.                                                                                                                                                                                              |
+| Thumbnail                  | Client renders → uploads to R2 via a signed URL, shown on its owner's worlds page only. A public world's card and preview image are rendered on the server from its document (PLAN D101).                                                                    |
 | Snapshot                   | Nightly while active + "Save version as…" → R2 + `world_snapshots`.                                                                                                                                                                                          |
 | Restore                    | Snapshot state applied as a new edit. History is never rewritten.                                                                                                                                                                                            |
 | Export / import world file | `.world` file = Yjs state + metadata JSON (fflate). Lets guests back up, and anyone move worlds around.                                                                                                                                                      |
-| Public link                | Owner toggles → new token. The latest thumbnail serves as the link-preview image. Rotating the token revokes the link.                                                                                                                                       |
+| Public link                | Owner toggles → new token. The preview image drawn on the server serves for unfurls (PLAN D101). Rotating the token revokes the link.                                                                                                                        |
 | Admin action               | `/admin` server action (config + MFA verified) → audit row written **first** → action. If the audit write fails, the action doesn't run.                                                                                                                     |
-| Quota check                | Commands that create or grow things (new world, big doc) check **effective entitlements** before applying, with a clear message and no silent failure.                                                                                                       |
-| Delete account             | Offer `.world` export of owned worlds → delete owned worlds (Postgres cascade + DO/R2 purge job) → remove memberships → delete auth user.                                                                                                                    |
+| Transfer ownership         | An admin action (PLAN D46). The world joins what the new owner has, editable even past their limits (PLAN D99); karma moves with it.                                                                                                                         |
+| Quota check                | Making a world and inviting an editor check **effective entitlements** before applying, with a clear message and no silent failure.                                                                                                                          |
+| Change tier                | An upgrade applies at once, prorated; a downgrade or cancellation at the period's end. Everything kept stays editable; past the limits, creating worlds and inviting editors is refused (PLAN D99).                                                          |
+| Lapse or expiry            | A timed tier ending is a downgrade (PLAN D99), with an email 7 days before. Nothing changes for what exists; history past the tier is hidden by date.                                                                                                        |
+| Takedown                   | From a notice or a review of flags (PLAN D92): audit row → private, `takedown_reason` set, live viewers closed, the owner emailed why. A counter-notice restores it after the legal wait; 3 standing strikes close the account.                              |
+| Delete account             | Warns that a lifetime plan ends with it → offer the export → delete owned worlds (cascade + DO/R2 purge job, cached photos too) → remove memberships → delete auth user.                                                                                     |
+| Export account             | Account settings → one archive: each owned world's `.world` file and the account's records as JSON (profile, entitlements, votes, memberships). Meets data requests (PLAN D92).                                                                              |
 | Delete                     | Trash (`deleted_at`). Purged from DO and R2 after 30 days.                                                                                                                                                                                                   |
 
 **Schema migrations:** `meta.schemaVersion`. The DO migrates when a world loads, before accepting clients. Clients refuse newer documents and prompt a reload. Zod validation keeps unknown fields.
@@ -876,7 +900,7 @@ Entities (PLAN D68) took no schema step: they live in a root map every client ha
 - Keeping old engines runnable (frozen bundles, before/after preview) is DEFERRED until users actually need pixel-stable maps.
 - As built: `engineVersion` is written into every world and nothing reads it yet; the announcement and the snapshot arrive with M6. Local caches guard themselves: a stored fold carries `FOLD_SNAPSHOT_VERSION`, held to a golden by a test, and a stored scene carries the build of the app that derived it, so neither is shown by other engine code.
 
-**Soft limits:** document 20 MB; warn at 10 MB (the trigger for server compaction, DEFERRED).
+**Size limit:** one for every world (PLAN D87), set in M5 from documents measured after long runs of edits (thousands, at random), so editing history alone never reaches it, with a warning at half of it. Server compaction (DEFERRED) is triggered at 10 MB.
 
 ---
 
@@ -903,7 +927,7 @@ Entities (PLAN D68) took no schema step: they live in a root map every client ha
 | Undo window                                                                                         | Per user, last 100 gestures (Y.UndoManager scoped to the user's origin).                                                                                                                                                                                                                               |
 | Maximum world size                                                                                  | 40,000 × 20,000 km continental, 4,000 × 2,000 km regional.                                                                                                                                                                                                                                             |
 | Can `quantum` change after creation?                                                                | No. "Re-scale world" would be an explicit migration.                                                                                                                                                                                                                                                   |
-| Default surface for a new world                                                                     | Water with one generated starter continent, or blank. Decide in onboarding design.                                                                                                                                                                                                                     |
+| Default surface for a new world                                                                     | Settled (PLAN D94): New world offers a blank world or a generated starter continent, made as ordinary paint ops.                                                                                                                                                                                       |
 | Magnification range per view                                                                        | 1× to 16× the design scale (as built). Beyond that, prompt "create a detail map".                                                                                                                                                                                                                      |
 | Rivers must be the same in every map of a world, though each map has its own scale                  | Rivers are inferred on a grid sized by the map's scale (PLAN D63), so a detail map would infer its own. Proposal: infer once, at the world's top-level map scale, and give those courses to every view; a detail map draws them finer and carves its own ground to them. Decide with detail maps (M6). |
 | How a name, a town or a border holds on to an inferred river                                        | Settled. A name holds on by a seed (PLAN D68): the course whose water lies nearest within 4 mm on paper, unplaced when there is none. A border needs no seed (PLAN D74): it runs along the course it was painted near. A town keeps where it was put and stands on the nearest course so near (D75).   |

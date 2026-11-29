@@ -5,6 +5,8 @@ import {
 	LABEL_OFFSET,
 	LABEL_SIZE_SCALE,
 	type PaperOffset,
+	PEAK_SCALE,
+	PEAK_SHAPES,
 	PLACES_ROUND_A_MARK,
 	POINT_ANCHORS,
 	type PointAnchor,
@@ -30,6 +32,11 @@ import {
 	MAX_ROUGHNESS,
 	type PaintLayerRole,
 	type PaintOpRecord,
+	type PatchRecord,
+	PatchSchema,
+	PeakIdSchema,
+	PeakOffsetSchema,
+	PeakScaleSchema,
 	SettingIdSchema,
 	SettingValueSchema,
 	StyleRefSchema,
@@ -45,7 +52,12 @@ import {
 	layerOps,
 	META_KEYS,
 	metaMap,
+	PEAK_PARTS,
+	PEAK_TARGET,
+	type PeakPart,
 	POLITY,
+	patchesMap,
+	peakPatchKey,
 	pointFeatures,
 	pointKind,
 	REGION_LAYERS,
@@ -77,6 +89,7 @@ export function createSession(doc: Y.Doc, userId: string): Session {
 			doc.getMap(ROOT.paint),
 			doc.getMap(ROOT.features),
 			doc.getMap(ROOT.entities),
+			patchesMap(doc),
 			settingsMap(doc),
 			// Only what a session's own commands write here is undone: the style, never the schema.
 			metaMap(doc),
@@ -893,5 +906,119 @@ export function nameRoute(session: Session, { featureId, entityId, name }: Route
 	doc.transact(() => {
 		entitiesMap(doc).set(entityId, newEntity(ROUTE, named, locator));
 		feature.set(FEATURE_KEYS.entityId, entityId);
+	}, session.origin);
+}
+
+/** A change to one peak (DATA_MODEL §4.6): the peak, by the id of the scatter point it stands at. */
+export interface PeakChange {
+	peakId: string;
+	/** When the change was made, as the session's clock says. */
+	now: number;
+}
+
+/** A peak's id, or an error saying it names no peak. */
+function peakIdOf(peakId: string): string {
+	if (!PeakIdSchema.safeParse(peakId).success) throw new InvalidCommandError('Unknown peak');
+	return peakId;
+}
+
+/**
+ * Sets one part of a peak's patch, or takes it away (`undefined`): one undo step. A part
+ * already so adds none.
+ */
+function setPeakPart(
+	session: Session,
+	{ peakId, now }: PeakChange,
+	part: PeakPart,
+	value: unknown,
+): void {
+	const key = peakPatchKey(peakIdOf(peakId), part);
+	const patches = patchesMap(session.doc);
+	const held = PatchSchema.safeParse(patches.get(key));
+	if (value === undefined ? !patches.has(key) : held.success && sameValue(held.data.value, value)) {
+		return;
+	}
+	session.doc.transact(() => {
+		if (value === undefined) {
+			patches.delete(key);
+			return;
+		}
+		const record: PatchRecord = {
+			target: `${PEAK_TARGET}${peakId}`,
+			action: part,
+			value,
+			by: session.userId,
+			editedAt: now,
+		};
+		patches.set(key, record);
+	}, session.origin);
+}
+
+/** Takes a peak off the map (DATA_MODEL §4.6), or puts it back: one undo step. */
+export function removePeak(
+	session: Session,
+	{ removed, ...change }: PeakChange & { removed: boolean },
+): void {
+	setPeakPart(session, change, PEAK_PARTS.removed, removed ? true : undefined);
+}
+
+/**
+ * Moves a peak (DATA_MODEL §4.6) this far from where the terrain makes it, in world meters,
+ * kept in whole world units: one undo step. No distance puts it back.
+ */
+export function movePeak(
+	session: Session,
+	{ offsetM, ...change }: PeakChange & { offsetM: { x: number; y: number } },
+): void {
+	if (!PeakOffsetSchema.safeParse(offsetM).success) {
+		throw new InvalidCommandError('A peak is moved a finite distance');
+	}
+	const { quantum } = readMeta(session.doc).surface;
+	const kept = {
+		x: Math.round(offsetM.x / quantum) * quantum + 0,
+		y: Math.round(offsetM.y / quantum) * quantum + 0,
+	};
+	setPeakPart(session, change, PEAK_PARTS.offset, kept.x === 0 && kept.y === 0 ? undefined : kept);
+}
+
+/**
+ * Sets a peak larger or smaller than its place makes it (DATA_MODEL §4.6), its slopes' reach
+ * and its height alike: one undo step. A share of one lets the terrain's own size stand.
+ */
+export function resizePeak(
+	session: Session,
+	{ scale, ...change }: PeakChange & { scale: number },
+): void {
+	if (!PeakScaleSchema.safeParse(scale).success) {
+		throw new InvalidCommandError(
+			`A peak is made ${PEAK_SCALE.least} to ${PEAK_SCALE.most} times its size`,
+		);
+	}
+	setPeakPart(session, change, PEAK_PARTS.scale, scale === 1 ? undefined : scale);
+}
+
+/**
+ * Makes a peak in a shape of its own instead of the terrain's (DATA_MODEL §4.6), a volcano say,
+ * by the id the engine registers it under; or in the terrain's own again: one undo step.
+ */
+export function shapePeak(
+	session: Session,
+	{ shape, ...change }: PeakChange & { shape: string | null },
+): void {
+	if (shape !== null && !Object.hasOwn(PEAK_SHAPES, shape)) {
+		throw new InvalidCommandError('There is no such shape for a peak');
+	}
+	setPeakPart(session, change, PEAK_PARTS.shape, shape ?? undefined);
+}
+
+/** Lets a peak be as the terrain makes it again, every part of its patch taken away: one undo step. */
+export function resetPeak(session: Session, { peakId }: { peakId: string }): void {
+	const patches = patchesMap(session.doc);
+	const keys = Object.values(PEAK_PARTS)
+		.map((part) => peakPatchKey(peakIdOf(peakId), part))
+		.filter((key) => patches.has(key));
+	if (keys.length === 0) return;
+	session.doc.transact(() => {
+		for (const key of keys) patches.delete(key);
 	}, session.origin);
 }

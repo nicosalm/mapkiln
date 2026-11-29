@@ -60,7 +60,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Imports**
 
 - The app uses Node subpath imports (`#lib/...`), which need explicit files: `#lib/editor/tools.js` (TS modules use `.js`), `#lib/components/ui/button/index.js` (no folder indexes), `.svelte` for components. Inside `src/lib`, prefer relative imports.
-- Routes that draw with WebGL disable SSR (`export const ssr = false` in `+page.ts`).
+- Routes that draw with WebGL disable SSR (`export const ssr = false` in `+page.ts`). The exception is a public world's page, which renders its head and preview image on the server and loads the canvas in the browser (PLAN D94).
 
 **Visually consistent**
 
@@ -68,6 +68,13 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - One icon set (Lucide), one tooltip style, one way to show shortcuts, consistent placement of panels and toolbars.
 - The same action has the same name, icon and shortcut everywhere.
 - A key named in a sentence (a tool's hint) is written with `keyCap` and shown as a key cap, called what the keyboard in use calls it (`#lib/editor/shortcuts.ts`, `keyed-text.svelte`): Option on an Apple keyboard, Alt on any other. Never spell a key out in the words.
+
+**Copy** (PLAN D96, D97)
+
+- Professional, plain and specific: complete sentences and exact terms, neither casual nor enterprise. Say what the product does and show it with a real render.
+- No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets, no exclamation marks.
+- No generative AI anywhere: no generated images, names, lore or copy. Images are maps made in MapKiln.
+- Draft factual copy only; the owner writes the copy that carries the voice and approves every public word.
 
 **Accessibility**
 
@@ -98,7 +105,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 - Admins come only from the `ADMIN_USER_IDS` environment config (validated, fail closed). Never hard-code user IDs or emails.
 - Every admin action writes to `admin_audit_log` **before** it runs. Content views need a reason. No impersonation.
-- The service-role key is used only in `/admin` server code (loaders and actions), never in shared modules or the browser.
+- The service-role key is used only in three server-only modules: `/admin` (loaders and actions), the Stripe webhook, and the DO's mirror and purge job. Never in shared modules or the browser.
 - Feature and quota checks ask for **entitlements** (`can(user, 'exportSvgHiRes')`, `quota(user, 'maxWorlds')`), never plan names.
 
 ## Tooling & workflow
