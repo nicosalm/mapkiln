@@ -3,7 +3,8 @@
 // longest, no steeper than its style allows, on one gentle arc, spaced out over a share of the
 // area's length and sized by how large the area is. It stands as near where it holds on as the
 // area lets it, and runs on past the ends of an area too short for it by a share of the area's
-// length. The names of the kinds of area their style says lead are set before every other name;
+// length; or, where its style says, it is set smaller step by step and runs on only at its
+// smallest. The names of the kinds of area their style says lead are set before every other name;
 // the rest after every name beside a mark and along a line. Each is set by rank and then by id,
 // inside its area and clear of every mark and every name set before it; a name with no such room
 // is not set.
@@ -41,6 +42,8 @@ import {
 	type NamesBefore,
 	Near,
 	type Setting,
+	SIZE_EPSILON_PT,
+	SMALLER_BY,
 	setIn,
 } from './label-room';
 import type { Thing } from './places';
@@ -122,6 +125,11 @@ const COST = { way: 2, spacing: 1.5, slide: 1, middle: 1, shift: 1 } as const;
 /** No more placements than this are tried for one name. */
 const MOST_TRIES = 48;
 /**
+ * At its smallest, a name still too long for its area runs on past both its ends by as much as
+ * this share of the area's length.
+ */
+const RUN_ON_SHARE = 8;
+/**
  * Road and water inside a name's glyphs may come to this many times as long as the name is
  * tall: a crossing or two, not a line run along the name, threaded through its spaced letters.
  */
@@ -144,6 +152,46 @@ export function areaSizePt(rule: AreaLabelStyle, areaM2: number, metersPerMm: nu
 	const share = most > least ? Math.min(1, Math.max(0, (extentMm - least) / (most - least))) : 1;
 	const size = rule.sizePt.least + share * (rule.sizePt.most - rule.sizePt.least);
 	return Math.round(size / SIZE_STEP_PT) * SIZE_STEP_PT;
+}
+
+/** A size a name is tried at, with how it is set there. */
+interface Try {
+	sizePt: number;
+	rule: AreaLabelStyle;
+	/** How far past its area's ends the name may run, as a share of the area's length. */
+	overflow: number;
+	/** Run on as far as it needs: set straight, its glyphs free of the area's edge. */
+	runsOn: boolean;
+}
+
+/**
+ * The sizes a name is tried at, its own first. Where its style lets it shrink, each after is
+ * `SMALLER_BY` of the one before, in half points, down to the style's smallest, its spacing let
+ * close up; each of those keeps inside its area, and the last is tried again running on past the
+ * area's ends.
+ */
+function triesOf(rule: AreaLabelStyle, sizePt: number): Try[] {
+	const { smallest } = rule;
+	if (!smallest) return [{ sizePt, rule, overflow: rule.overflow ?? 0, runsOn: false }];
+	const closed: AreaLabelStyle = {
+		...rule,
+		trackingEm: {
+			...rule.trackingEm,
+			least: Math.min(rule.trackingEm.least, smallest.trackingEm),
+		},
+	};
+	const tries: Try[] = [{ sizePt, rule, overflow: 0, runsOn: false }];
+	let last = sizePt;
+	for (
+		let size = sizePt * SMALLER_BY;
+		size >= smallest.sizePt - SIZE_EPSILON_PT;
+		size *= SMALLER_BY
+	) {
+		last = Math.round(size / SIZE_STEP_PT) * SIZE_STEP_PT;
+		tries.push({ sizePt: last, rule: closed, overflow: 0, runsOn: false });
+	}
+	tries.push({ sizePt: last, rule: closed, overflow: RUN_ON_SHARE, runsOn: true });
+	return tries;
 }
 
 /** The way across the page a way runs at, turned no steeper than `steepest`: never west. */
@@ -336,7 +384,8 @@ function climbs({ ux, uy }: Way, steepest: number): { least: number; most: numbe
  * `centerU`, each as near the middles as its curve comes, the most wanted first: one gentle
  * arc, a parabola whose bend is held to `bend` of the name's length; a straight line; and one
  * along the way through the middle there. Each climbs no steeper than the rule's steepest and
- * stays in the room.
+ * stays in the room. A name that runs on past its area is not set on an arc: one fitted to a
+ * short corridor bends too far beyond it.
  */
 function linesThrough(
 	corridor: Corridor,
@@ -346,6 +395,7 @@ function linesThrough(
 	lengthM: number,
 	rule: AreaLabelStyle,
 	leans: boolean,
+	runsOn: boolean,
 ): Float64Array[] {
 	const halfM = lengthM * HALF;
 	const tOf = (bin: number) => (corridor.fromU + bin * corridor.stepM - centerU) / halfM;
@@ -360,7 +410,7 @@ function linesThrough(
 	const highest = Math.min(most, ARC_TILT) * halfM;
 	const held = (climb: number) => Math.min(highest, Math.max(lowest, climb));
 	const tries: number[][] = [];
-	const parabola = fitted(ts, mids, 2);
+	const parabola = runsOn ? undefined : fitted(ts, mids, 2);
 	if (parabola) {
 		const [c0 = 0, c1 = 0, c2 = 0] = parabola;
 		const sag = rule.bend * lengthM;
@@ -486,6 +536,10 @@ interface Placing {
 	scale: number;
 	haloM: number;
 	room: Room;
+	/** How far past its area's ends the name may run, as a share of the area's length. */
+	overflow: number;
+	/** Run on as far as it needs: set straight, its glyphs free of the area's edge. */
+	runsOn: boolean;
 }
 
 /**
@@ -729,29 +783,42 @@ export function areaLabels(
 			continue;
 		}
 		cache.worked += 1;
-		const emM = areaSizePt(rule, room.areaM2, metersPerMm) * MM_PER_PT * metersPerMm;
-		const placing: Placing = {
-			name,
-			rule,
-			face,
-			faceId,
-			text,
-			emM,
-			scale: emM / face.unitsPerEm,
-			haloM: (rule.halo?.widthMm ?? 0) * metersPerMm,
-			room,
-		};
 		const reads: Reads = { page: NOWHERE, ground: NOWHERE, crossed: NOWHERE };
-		const laid = placeAcross(
-			placing,
-			{ kept: cache.settings, now: settingsNow },
-			view,
-			ground,
-			clear,
-			reads,
-			crossings,
-		);
-		const item = laid && labelItem(placing, laid, liftPerM);
+		let set: { placing: Placing; laid: Laid } | undefined;
+		for (const { sizePt, rule: setAs, overflow, runsOn } of triesOf(
+			rule,
+			areaSizePt(rule, room.areaM2, metersPerMm),
+		)) {
+			const emM = sizePt * MM_PER_PT * metersPerMm;
+			const placing: Placing = {
+				name,
+				rule: setAs,
+				face,
+				faceId,
+				text,
+				emM,
+				scale: emM / face.unitsPerEm,
+				haloM: (rule.halo?.widthMm ?? 0) * metersPerMm,
+				room,
+				overflow,
+				runsOn,
+			};
+			const laid = placeAcross(
+				placing,
+				{ kept: cache.settings, now: settingsNow },
+				view,
+				ground,
+				clear,
+				reads,
+				crossings,
+			);
+			if (laid) {
+				set = { placing, laid };
+				break;
+			}
+		}
+		const laid = set?.laid;
+		const item = set && labelItem(set.placing, set.laid, liftPerM);
 		const boxes = laid?.boxes ?? [];
 		for (const box of boxes) take(box);
 		if (item) {
@@ -842,7 +909,7 @@ function placeAcross(
 					// area's length, its middle in the middle of the area: the corridor falls short of
 					// the area's ends by the room the name's height takes.
 					const areaM = roomM + 2 * (spareM + needM);
-					const fits = lengthM <= areaM * (1 + (rule.overflow ?? 0));
+					const fits = lengthM <= areaM * (1 + placing.overflow);
 					const middle = corridor.fromU + (count - 1) * stepM * HALF;
 					return { setting, lengthM, centers: fits ? [{ u: middle, slide: 0 }] : [] };
 				}
@@ -916,6 +983,7 @@ function placeAcross(
 				spacing.lengthM,
 				rule,
 				option.leans,
+				placing.runsOn,
 			).find((each) => bendsWithin(corridor, from, each, leastBendM, emM));
 			line = vs ? { from, vs, ...freedom(corridor, from, vs) } : null;
 			lines.set(key, line);
@@ -983,7 +1051,7 @@ function layAcross(
 	clear: (box: Bounds) => boolean,
 	reads: Reads,
 ): Laid | undefined {
-	const { name, rule, face, scale, haloM, room } = placing;
+	const { name, rule, face, scale, haloM, room, runsOn } = placing;
 	const count = vs.length;
 	const xs = new Float64Array(count);
 	const ys = new Float64Array(count);
@@ -1018,6 +1086,7 @@ function layAcross(
 		const gy = oy + midAlong * uy + midDown * ux + liftM - corridor.y;
 		const u = gx * way.ux + gy * way.uy;
 		if (u < firstU || u > lastU) return true;
+		if (runsOn && setting.advance * scale > lastU - firstU) return true;
 		for (const along of [box.minX, (box.minX + box.maxX) * HALF, box.maxX]) {
 			for (const down of [box.minY, (box.minY + box.maxY) * HALF, box.maxY]) {
 				const x = ox + along * ux - down * uy;

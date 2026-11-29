@@ -334,6 +334,65 @@ describe('names across areas', () => {
 		).toEqual([]);
 	});
 
+	describe('of a class that shrinks', () => {
+		const FOREST = 'forest';
+		const forest = style.areas[FOREST] as AreaLabelStyle;
+		const smallest = forest.smallest?.sizePt ?? 0;
+		const HALF_HIGH_MM = 4;
+		const greywood = (wideMm: number, classId = FOREST) =>
+			set([
+				area(
+					'a',
+					'Greywood',
+					box(-wideMm / 2, -HALF_HIGH_MM, wideMm / 2, HALF_HIGH_MM),
+					[0, 0],
+					classId,
+				),
+			])[0];
+
+		it('keep their own size where their area holds them', () => {
+			const label = greywood(20);
+			expect(label && sizePt(label)).toBeCloseTo(forest.sizePt.least, 6);
+		});
+
+		it('are set smaller a step at a time where their area has no room, inside it, in half points', () => {
+			const WIDE_MM = 14;
+			const label = greywood(WIDE_MM);
+			if (!label) throw new Error('no label');
+			expect(sizePt(label)).toBeLessThan(forest.sizePt.least);
+			expect(sizePt(label)).toBeGreaterThanOrEqual(smallest);
+			expect(sizePt(label) * 2).toBeCloseTo(Math.round(sizePt(label) * 2), 6);
+			for (const { x } of inkCorners(label)) {
+				expect(Math.abs(x)).toBeLessThanOrEqual((WIDE_MM / 2 - forest.insetMm) * MM);
+			}
+			// Hills step from 6 pt to 5.1, which is set at 5.
+			const hills = greywood(12, 'hills');
+			expect(hills && sizePt(hills)).toBeCloseTo(5, 6);
+		});
+
+		it('run on past a small area’s ends at their smallest, straight, where even that has no room', () => {
+			const WIDE_MM = 6;
+			const label = greywood(WIDE_MM);
+			if (!label) throw new Error('no label');
+			expect(sizePt(label)).toBeGreaterThanOrEqual(smallest);
+			const xs = inkCorners(label).map(({ x }) => x);
+			expect(Math.min(...xs)).toBeLessThan((-WIDE_MM / 2) * MM);
+			expect(Math.max(...xs)).toBeGreaterThan((WIDE_MM / 2) * MM);
+			const [first, ...rest] = glyphsOf(label);
+			for (const { ux, uy } of rest) {
+				expect(ux).toBeCloseTo(first?.ux ?? 0, 9);
+				expect(uy).toBeCloseTo(first?.uy ?? 0, 9);
+			}
+		});
+
+		it('are never smaller than their style’s smallest', () => {
+			for (const wideMm of [3, 5, 8, 11, 14, 17, 25, 40]) {
+				const label = greywood(wideMm);
+				if (label) expect(sizePt(label)).toBeGreaterThanOrEqual(smallest);
+			}
+		});
+	});
+
 	it('stand as near where they hold on as their area lets them', () => {
 		const west = set([area('a', 'Mere', LONG, [-25, 0])]);
 		const east = set([area('a', 'Mere', LONG, [25, 0])]);
@@ -529,7 +588,12 @@ describe('names across areas', () => {
 				kind: fc.constant('area' as const),
 				k: fc.nat(3),
 				at,
-				w: fc.integer({ min: 6, max: 30 }),
+				w: fc.integer({ min: 2, max: 30 }),
+			}),
+			fc.record({
+				kind: fc.constant('class' as const),
+				k: fc.nat(3),
+				classId: fc.constantFrom(LAND_CLASS, 'forest', 'hills'),
 			}),
 			fc.record({
 				kind: fc.constant('rename' as const),
@@ -548,8 +612,14 @@ describe('names across areas', () => {
 				const cache = new AreaLabelCache();
 				const villages = new Map<number, [number, number]>();
 				const takenAt = new Map<number, [number, number]>();
-				const areas = new Map<number, { text: string; at: [number, number]; w: number }>(
-					[0, 1, 2, 3].map((k) => [k, { text: 'Hyrule Field', at: [-45 + k * 30, 0], w: 12 }]),
+				const areas = new Map<
+					number,
+					{ text: string; at: [number, number]; w: number; classId: string }
+				>(
+					[0, 1, 2, 3].map((k) => [
+						k,
+						{ text: 'Hyrule Field', at: [-45 + k * 30, 0], w: 12, classId: LAND_CLASS },
+					]),
 				);
 				// The ground in four tiles across the map's width, each its own height.
 				const heights = [0, 0, 0, 0];
@@ -572,6 +642,10 @@ describe('names across areas', () => {
 					if (step.kind === 'rename') {
 						const now = areas.get(step.k);
 						if (now) areas.set(step.k, { ...now, text: step.text });
+					}
+					if (step.kind === 'class') {
+						const now = areas.get(step.k);
+						if (now) areas.set(step.k, { ...now, classId: step.classId });
 					}
 					if (step.kind === 'ground') {
 						heights[step.k] = step.heightM;
@@ -597,8 +671,9 @@ describe('names across areas', () => {
 								text,
 								at: [x, y],
 								w,
+								classId,
 							},
-						]) => area(`a${k}`, text, box(x - w, y - 8, x + w, y + 8), [x, y]),
+						]) => area(`a${k}`, text, box(x - w, y - 8, x + w, y + 8), [x, y], classId),
 					);
 					const kept = set(names, { marks, labels, ground, view, cache });
 					const fresh = set(names, { marks, labels, ground, view });

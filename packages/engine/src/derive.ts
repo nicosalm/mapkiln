@@ -29,6 +29,7 @@ import {
 	heldCourses,
 	PlaceCache,
 	type Placement,
+	paintedGrounds,
 	placesOf,
 } from './places';
 import {
@@ -743,7 +744,21 @@ export function deriveMap(
 			tiles: heights.tiles,
 			readFor: (key: string) => tileReadFor(heights, key),
 		};
-		const areaNames = areasHeld(caches.places).flatMap(({ id, thing, x, y, shape }) => {
+		// A range's or a forest's name is laid out in its area as it was painted: its natural
+		// edge is drawn, and pointed at, and takes no name away. The folds are the very ones
+		// the areas were roughened from.
+		const painted = {
+			relief: caches.areas.relief.fold.fold(layers.relief, frame),
+			cover: caches.areas.cover.fold.fold(layers.cover, frame),
+		};
+		const held = areasHeld(caches.places).filter(({ id }) => names[id]);
+		const areaNames = paintedGrounds(
+			held,
+			painted,
+			coastPaths,
+			frame.quantumM,
+			caches.places,
+		).flatMap(({ id, thing, x, y, shape }) => {
 			const text = names[id];
 			const classId = areaClassOf(thing);
 			return text && classId

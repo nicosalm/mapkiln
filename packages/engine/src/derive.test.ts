@@ -23,7 +23,9 @@ import {
 	FIXTURE_METERS_PER_MM,
 	scatteredNames,
 } from './fixtures';
+import { MM_PER_PT } from './label-room';
 import { type EntitySeed, PLACES, thingsAt, zonesShown } from './places';
+import { strokeShape } from './stroke';
 import type { Watercourse } from './terrain/watercourses';
 import type { Polity } from './territories';
 import { circle, op } from './test-fixtures';
@@ -939,6 +941,107 @@ describe('deriveMap with names set on the map', () => {
 		});
 		expect(scene.marks).toEqual(unnamed.scene.marks);
 		expect(unnamed.scene.labels).toBeUndefined();
+	});
+
+	/** A forest painted with one stroke of the brush between two points, as the editor paints it. */
+	function forestStroke(
+		id: string,
+		from: { x: number; y: number },
+		to: { x: number; y: number },
+		widthM: number,
+	): AreaOp {
+		const STEPS = 12;
+		const samples = Array.from({ length: STEPS + 1 }, (_, k) => ({
+			x: from.x + ((to.x - from.x) * k) / STEPS,
+			y: from.y + ((to.y - from.y) * k) / STEPS,
+			pressure: 0.5,
+		}));
+		return {
+			id,
+			value: 'forest',
+			shape: strokeShape(samples, {
+				diameterM: widthM,
+				pressureSensitive: false,
+				closeDistanceM: widthM,
+			}),
+			// Three tenths of the brush's width, as the editor gives a stroke.
+			corridorM: widthM * 0.3,
+			roughness: 1,
+		};
+	}
+
+	// Regression: a name was laid out inside its area's natural edge, whose bays pinch the room
+	// a line through the area has: a forest 20 mm long and 8 across lost the name it held as
+	// painted.
+	it('sets a forest’s name across it as it was painted: a rough edge takes no name away', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const FROM = { x: -300_000, y: 520_000 };
+		const TO = { x: -180_000, y: 520_000 };
+		const forest = forestStroke('elderwood', FROM, TO, 80_000);
+		const seed: EntitySeed = {
+			id: 'e_elder',
+			type: 'cover-area',
+			x: (FROM.x + TO.x) / 2,
+			y: FROM.y,
+		};
+		const { scene } = deriveMap({
+			...input({ ...world, cover: [...world.cover, forest] }),
+			entities: [seed],
+			names: { e_elder: 'Elderwood' },
+			faces,
+		});
+		expect(scene.labels?.map(({ text }) => text)).toEqual(['ELDERWOOD']);
+	});
+
+	it('sets a small forest’s name and a short trail’s smaller, running the forest’s on past its ends', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		// As the owner's pick was rendered: a forest painted 20 km long with a brush 40 km wide,
+		// and a trail of 10 mm between two villages.
+		const FROM = { x: -1_010_000, y: 520_000 };
+		const TO = { x: -990_000, y: 520_000 };
+		const WIDTH_M = 40_000;
+		const oak = forestStroke('oak', FROM, TO, WIDTH_M);
+		const villages = [
+			{ id: 'v_pell', kind: 'settlement' as const, classId: 'village', x: 500_000, y: 85_000 },
+			{ id: 'v_roke', kind: 'settlement' as const, classId: 'village', x: 600_000, y: 92_000 },
+		];
+		const { scene } = deriveMap({
+			...input({ ...world, cover: [...world.cover, oak] }),
+			points: villages,
+			routes: [
+				{
+					id: 'r_ridge',
+					classId: 'trail',
+					path: Float64Array.from([500_000, 85_000, 600_000, 92_000]),
+					corridorM: 30_000,
+					from: { point: 'v_pell' },
+					to: { point: 'v_roke' },
+					entityId: 'n_ridge',
+				},
+			],
+			entities: [{ id: 'e_oak', type: 'cover-area', x: (FROM.x + TO.x) / 2, y: FROM.y }],
+			names: { e_oak: 'Oak Holt', v_pell: 'Pell', v_roke: 'Roke', n_ridge: 'Ridge Way' },
+			faces,
+		});
+		const sizePt = (text: string) => {
+			const label = scene.labels?.find((each) => each.text === text);
+			return label ? label.emM / MM_PER_PT / FIXTURE_METERS_PER_MM : 0;
+		};
+		const { forest } = inkStyle.labels.areas;
+		const { trail } = inkStyle.labels.lines;
+		expect(sizePt('OAK HOLT')).toBeLessThan(forest?.sizePt.least ?? 0);
+		expect(sizePt('OAK HOLT')).toBeGreaterThanOrEqual(forest?.smallest?.sizePt ?? 0);
+		expect(sizePt('Ridge Way')).toBeLessThan(trail?.sizePt ?? 0);
+		expect(sizePt('Ridge Way')).toBeGreaterThanOrEqual(trail?.smallestPt ?? 0);
+		const oakLabel = scene.labels?.find(({ text }) => text === 'OAK HOLT');
+		const boxes = oakLabel ? inkBoxes(oakLabel, faces, scene.terrain.liftPerM) : [];
+		const spanM =
+			Math.max(...boxes.map(({ maxX }) => maxX)) - Math.min(...boxes.map(({ minX }) => minX));
+		expect(spanM).toBeGreaterThan(TO.x - FROM.x + WIDTH_M);
 	});
 
 	it('sets the same names from what it kept as from nothing, after a rename, a move and a new road', {

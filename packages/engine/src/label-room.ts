@@ -6,6 +6,10 @@ import { type Face, shape } from '@map/text';
 
 export const MM_PER_PT = 25.4 / 72;
 export const LABEL_PREFIX = 'label/';
+/** A name with no room at its size is tried again at this share of it, and again, down to its style's smallest. */
+export const SMALLER_BY = 0.85;
+/** A size the steps come to within this many points of a style's smallest is tried: they reach it. */
+export const SIZE_EPSILON_PT = 1e-9;
 
 export interface LabelView {
 	metersPerMm: number;

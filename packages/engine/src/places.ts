@@ -9,8 +9,17 @@
 import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
-import { ClipType, type Path64, type Paths64 } from 'clipper2-ts';
+import {
+	ClipType,
+	FillRule,
+	intersect,
+	type Path64,
+	type Paths64,
+	type Rect64,
+	rectClip,
+} from 'clipper2-ts';
 import type { AreaShape } from './area-room';
+import { type AreaFold, overlaps } from './areas';
 import { nearestCourse, wetOf } from './course-water';
 import { distance, pathToRing, type WorldFrame } from './geometry';
 import type { NamedArea } from './named-area';
@@ -325,6 +334,20 @@ interface Kept {
 	hold: Hold;
 }
 
+/** A painted region cut to the land: the pieces the names painted there are set across. */
+interface PaintedCut {
+	onLand: Paths64;
+	/** Each piece's shape, by its ring, once asked for. */
+	shapes: WeakMap<Path64, AreaShape>;
+}
+
+/** What tells a painted ring's cut, as told for one land and one size of coordinate unit. */
+interface PaintedTold {
+	land: Paths64;
+	quantumM: number;
+	key: string;
+}
+
 /** Results reused between derives. */
 export class PlaceCache {
 	/** What the last derive made, for saying what a pointer is over between derives. */
@@ -338,6 +361,13 @@ export class PlaceCache {
 	 * as that is the very same object; nothing where it holds no ground.
 	 */
 	areaShapes = new WeakMap<object, AreaShape | null>();
+	/**
+	 * What tells each painted ring of relief and cover cut to the land, by the ring, while the
+	 * land is the very same object: a ring is never changed.
+	 */
+	paintedTold = new WeakMap<Path64, PaintedTold>();
+	/** Each painted region cut to the land at the last derive, by what tells it. */
+	paintedCuts = new Map<string, PaintedCut>();
 }
 
 function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
@@ -503,6 +533,144 @@ function seaShape({ land, frame }: Nameable, x: number, y: number, reachM: numbe
 		round: { x, y, radiusM: reachM },
 		bounds: { minX: x - reachM, minY: y - reachM, maxX: x + reachM, maxY: y + reachM },
 	};
+}
+
+/**
+ * The coast a painted region is cut by is first clipped to the region's bounds, grown by this
+ * many units so the clip's sides keep clear of the region.
+ */
+const CUT_MARGIN_UNITS = 1;
+
+/** A painted ring and the rings standing directly inside it: one region of what was painted. */
+function regionOf(outline: Paths64, ring: IndexedRing): Path64[] {
+	return [ring, ...ringsWithin(ringsOf(outline), ring)].map(({ path }) => path);
+}
+
+/** Each edge of a ring whose own bounds meet a box, as its ends' coordinates, sorted by where it lies. */
+function edgesIn(ring: IndexedRing, box: Rect64): number[][] {
+	const edges: number[][] = [];
+	edgesOf(ring).eachMeeting(box, (a, b) => {
+		edges.push([a.x, a.y, b.x, b.y]);
+	});
+	return edges.sort((p, q) => {
+		for (let k = 0; k < p.length; k++) {
+			const apart = (p[k] ?? 0) - (q[k] ?? 0);
+			if (apart !== 0) return apart;
+		}
+		return 0;
+	});
+}
+
+/**
+ * What tells a painted region's cut to the land from any other: the rings it is made of, and
+ * the land in its bounds. Only an edge of the land there can cut it, and a ring of the land with
+ * no edge there lies wholly round its bounds or wholly beside them: which, it says. Edges are
+ * listed by where they lie, not from where their ring starts, so land changed elsewhere leaves
+ * the cut as it was.
+ */
+function paintedKey(region: readonly Path64[], box: Rect64, land: Paths64, quantumM: number) {
+	const print = new Fingerprint().addNumber(quantumM);
+	for (const shore of ringsOf(land)) {
+		if (!overlaps(shore.bounds, box)) continue;
+		const edges = edgesIn(shore, box);
+		print.add(edges.length);
+		if (edges.length === 0) print.add(edgesOf(shore).contains(box.left, box.top) ? 1 : 0);
+		for (const edge of edges) for (const value of edge) print.add(value);
+	}
+	return `painted\n${region.map(ringDigest).join('\n')}\n${print.digest()}`;
+}
+
+/** A painted region cut to the land: whole where no coast runs through its bounds, else by the coast there. */
+function cutToLand(region: Paths64, box: Rect64, land: Paths64): Paths64 {
+	const shores = ringsOf(land).filter(({ bounds }) => overlaps(bounds, box));
+	if (shores.every((shore) => edgesIn(shore, box).length === 0)) {
+		const ring = innermost(ringsOf(land), box.left, box.top);
+		return ring && !ring.hole ? region : [];
+	}
+	const grown = {
+		left: box.left - CUT_MARGIN_UNITS,
+		top: box.top - CUT_MARGIN_UNITS,
+		right: box.right + CUT_MARGIN_UNITS,
+		bottom: box.bottom + CUT_MARGIN_UNITS,
+	};
+	const coast = rectClip(
+		grown,
+		shores.map(({ path }) => path),
+	);
+	return intersect(region, coast, FillRule.NonZero);
+}
+
+/**
+ * The ground the name of painted relief or cover is set across: its area as it was painted,
+ * cut to the land. An area's natural edge keeps inside what was painted, and its bays pinch
+ * the room a line through the area has, enough to take a name from an area that holds it as
+ * painted: so a name is laid out in the brush's own shape, and runs through the middle of the
+ * area the edge is cut into. Of a painted ring the sea cuts into pieces, a name takes the piece
+ * it holds on in. Nothing where the point it holds on at lies on no painted land.
+ */
+function groundOf(
+	outline: Paths64,
+	at: { x: number; y: number },
+	land: Paths64,
+	quantumM: number,
+	cache: PlaceCache,
+	cuts: Map<string, PaintedCut>,
+): AreaShape | undefined {
+	const x = at.x / quantumM;
+	const y = at.y / quantumM;
+	const ring = regionAt(outline, x, y);
+	if (!ring) return undefined;
+	let told = cache.paintedTold.get(ring.path);
+	if (told?.land !== land || told.quantumM !== quantumM) {
+		told = {
+			land,
+			quantumM,
+			key: paintedKey(regionOf(outline, ring), ring.bounds, land, quantumM),
+		};
+		cache.paintedTold.set(ring.path, told);
+	}
+	const cut = cuts.get(told.key) ??
+		cache.paintedCuts.get(told.key) ?? {
+			onLand: cutToLand(regionOf(outline, ring), ring.bounds, land),
+			shapes: new WeakMap(),
+		};
+	cuts.set(told.key, cut);
+	const piece = regionAt(cut.onLand, x, y);
+	if (!piece) return undefined;
+	let shape = cut.shapes.get(piece.path);
+	if (!shape) {
+		shape = regionShape(cut.onLand, piece, quantumM);
+		cut.shapes.set(piece.path, shape);
+	}
+	return shape;
+}
+
+/**
+ * The names of areas, each of painted relief or cover on the ground it was painted on, cut to
+ * the land (see `groundOf`); every other on its own. `painted` is what was painted with each
+ * class, before its edge was roughened.
+ */
+export function paintedGrounds(
+	held: readonly AreaHeld[],
+	painted: { relief: AreaFold; cover: AreaFold },
+	land: Paths64,
+	quantumM: number,
+	cache: PlaceCache,
+): AreaHeld[] {
+	const cuts = new Map<string, PaintedCut>();
+	const grounds = held.map((name) => {
+		const { thing } = name;
+		const outline =
+			thing.type === 'relief'
+				? painted.relief.get(thing.classId)
+				: thing.type === 'cover-area'
+					? painted.cover.get(thing.classId)
+					: undefined;
+		const shape = outline && groundOf(outline, name, land, quantumM, cache, cuts);
+		return shape ? { ...name, shape } : name;
+	});
+	cache.paintedCuts = cuts;
+	return grounds;
 }
 
 /**

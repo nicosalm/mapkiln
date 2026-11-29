@@ -2,14 +2,17 @@ import type { Ring } from '@map/scene';
 import { ClipType, type Paths64 } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { type AreaShape, roomOf } from './area-room';
 import { ringToPath } from './geometry';
 import type { NamedArea } from './named-area';
 import {
+	type AreaHeld,
 	type EntitySeed,
 	type Nameable,
 	PLACES,
 	PlaceCache,
 	type Pointing,
+	paintedGrounds,
 	placesOf,
 	thingsAt,
 	zonesShown,
@@ -601,5 +604,176 @@ describe('zones among what is named', () => {
 		);
 		expect(after.slice(0, seeds.length)).toEqual(before);
 		expect(cache.looked).toBe(looked);
+	});
+});
+
+describe('the ground a painted area’s name is set across', () => {
+	const ISLE_M = 220_000;
+	const WEST = { x: -250_000, y: 0 };
+	const EAST = { x: 250_000, y: 0 };
+	const BAND = { fromX: -400_000, toX: 400_000, halfM: 80_000 };
+	const band = Float64Array.from([
+		BAND.fromX,
+		-BAND.halfM,
+		BAND.toX,
+		-BAND.halfM,
+		BAND.toX,
+		BAND.halfM,
+		BAND.fromX,
+		BAND.halfM,
+	]);
+	const isles = union(circle(WEST.x, WEST.y, ISLE_M), circle(EAST.x, EAST.y, ISLE_M));
+	const CLEARING = { x: WEST.x, y: 0, radius: 40_000 };
+	const LAKE_IN = { x: EAST.x, y: 0, radius: 30_000 };
+	const FAR = { x: 0, y: 2_000_000 };
+	/** Cells of the room a test lays: about a hundred across the band. */
+	const ROOM_CELL_M = 8_000;
+	/** The ground a name had before: what it keeps where nothing painted lies under it. */
+	const OWN: AreaShape = {
+		key: 'own',
+		rings: [],
+		bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 },
+	};
+
+	/** The ground each name of a forest is set across, holding on at each point; none where it keeps its own. */
+	function grounds(
+		painted: Paths64 | undefined,
+		land: Paths64,
+		points: readonly { x: number; y: number }[],
+		cache: PlaceCache,
+	): (AreaShape | undefined)[] {
+		const held: AreaHeld[] = points.map((at, k) => ({
+			id: `e_${k}`,
+			thing: { type: 'cover-area', classId: 'forest' },
+			...at,
+			shape: OWN,
+		}));
+		const cover = new Map(painted ? [['forest', painted]] : []);
+		return paintedGrounds(held, { relief: new Map(), cover }, land, FRAME.quantumM, cache).map(
+			({ shape }) => (shape === OWN ? undefined : shape),
+		);
+	}
+
+	/** What a shape lays out: the room on its grid, cell for cell. */
+	const laid = (shape: AreaShape | undefined) => {
+		if (!shape) return undefined;
+		const { depth, areaM2, columns, rows } = roomOf(shape, FRAME.quantumM, ROOM_CELL_M);
+		return { bounds: shape.bounds, columns, rows, areaM2, depth: Array.from(depth) };
+	};
+
+	it('gives each piece of an area the sea cuts in two its own ground', () => {
+		const forest = union(band);
+		const [west, east] = grounds(forest, isles, [WEST, EAST], new PlaceCache());
+		expect(west?.bounds.maxX).toBeLessThan(0);
+		expect(east?.bounds.minX).toBeGreaterThan(0);
+		const cache = new PlaceCache();
+		grounds(forest, isles, [WEST], cache);
+		expect(grounds(forest, isles, [EAST], cache)[0]?.bounds).toEqual(east?.bounds);
+	});
+
+	it('is the area as painted, cut to the land, with its clearings and the lakes in it', () => {
+		const forest = less(union(band), circle(CLEARING.x, CLEARING.y, CLEARING.radius));
+		const land = less(isles, circle(LAKE_IN.x, LAKE_IN.y, LAKE_IN.radius));
+		const north = (x: number) => ({ x, y: BAND.halfM / 2 });
+		const [west, east] = grounds(forest, land, [north(WEST.x), north(EAST.x)], new PlaceCache());
+		expect(west?.rings).toHaveLength(2);
+		expect(east?.rings).toHaveLength(2);
+		expect(west?.bounds).toMatchObject({
+			minX: BAND.fromX,
+			minY: -BAND.halfM,
+			maxY: BAND.halfM,
+		});
+		expect(west?.bounds.maxX).toBeCloseTo(WEST.x + ISLE_M, -4);
+	});
+
+	it('is the area as painted where no coast runs through it', () => {
+		const forest = union(band);
+		const [ground] = grounds(forest, union(circle(0, 0, ISLE_M * 3)), [WEST], new PlaceCache());
+		expect(ground?.rings).toEqual(forest);
+	});
+
+	it('leaves a name its own ground where no paint of its class lies, or where the sea has the paint', () => {
+		const forest = less(union(band), circle(CLEARING.x, CLEARING.y, CLEARING.radius));
+		const cache = new PlaceCache();
+		expect(grounds(undefined, isles, [WEST], cache)).toEqual([undefined]);
+		expect(
+			grounds(forest, isles, [CLEARING, { x: 0, y: 0 }, { x: WEST.x, y: BAND.halfM * 2 }], cache),
+		).toEqual([undefined, undefined, undefined]);
+	});
+
+	it('keeps a cut while the land in its bounds stands, wherever else the land changes', () => {
+		const forest = union(band);
+		const cache = new PlaceCache();
+		const [first] = grounds(forest, isles, [WEST], cache);
+		const far = union(circle(FAR.x, FAR.y, ISLE_M));
+		expect(grounds(forest, [...isles, ...far], [WEST], cache)[0]).toBe(first);
+		// The west isle grown far to the south: the same ring, changed only outside the band.
+		const grown = union(
+			circle(WEST.x, WEST.y, ISLE_M),
+			circle(WEST.x, WEST.y + ISLE_M, ISLE_M),
+			circle(EAST.x, EAST.y, ISLE_M),
+		);
+		expect(laid(grounds(forest, grown, [WEST], cache)[0])).toEqual(laid(first));
+		const joined = union(circle(0, 0, ISLE_M * 2));
+		const [whole] = grounds(forest, joined, [WEST], cache);
+		expect(whole?.bounds).toMatchObject({ minX: BAND.fromX, maxX: BAND.toX });
+	});
+
+	it('lays out what a fresh cut lays out, whatever was cut before', () => {
+		const westIsle = union(circle(WEST.x, WEST.y, ISLE_M));
+		const eastIsle = union(circle(EAST.x, EAST.y, ISLE_M));
+		const STRAIT_SHUT_M = 40_000;
+		const NORTH_M = 40_000;
+		const lands: Paths64[] = [
+			[...westIsle, ...eastIsle],
+			[...westIsle, ...union(circle(EAST.x - STRAIT_SHUT_M, EAST.y, ISLE_M))],
+			union(circle(WEST.x, WEST.y, ISLE_M), circle(EAST.x, EAST.y, ISLE_M)),
+			[...less(westIsle, circle(WEST.x, BAND.halfM / 2, LAKE_IN.radius)), ...eastIsle],
+			union(circle(0, 0, ISLE_M * 2)),
+			[...westIsle, ...eastIsle, ...union(circle(FAR.x, FAR.y, ISLE_M))],
+			union(
+				circle(WEST.x, WEST.y, ISLE_M),
+				circle(WEST.x, WEST.y + ISLE_M, ISLE_M),
+				circle(EAST.x, EAST.y, ISLE_M),
+			),
+			union(circle(0, 0, ISLE_M * 3)),
+			[],
+		];
+		const forest = union(band);
+		const paints: Paths64[] = [
+			forest,
+			less(forest, circle(CLEARING.x, CLEARING.y, CLEARING.radius)),
+			apply(ClipType.Union, forest, []),
+			union(band.map((v, k) => (k % 2 === 1 ? v - NORTH_M : v))),
+			union(band, circle(FAR.x, FAR.y, ISLE_M / 2)),
+		];
+		const points = [
+			WEST,
+			EAST,
+			{ x: 0, y: 0 },
+			{ x: WEST.x, y: BAND.halfM / 2 },
+			{ x: EAST.x, y: -BAND.halfM / 2 },
+			FAR,
+			CLEARING,
+		];
+		const step = fc.record({
+			land: fc.integer({ min: 0, max: lands.length - 1 }),
+			painted: fc.integer({ min: 0, max: paints.length - 1 }),
+			at: fc.uniqueArray(fc.integer({ min: 0, max: points.length - 1 }), {
+				minLength: 1,
+				maxLength: 3,
+			}),
+		});
+		fc.assert(
+			fc.property(fc.array(step, { minLength: 1, maxLength: 10 }), (steps) => {
+				const cache = new PlaceCache();
+				for (const { land, painted, at } of steps) {
+					const held = at.map((k) => points[k] ?? WEST);
+					const ground = (kept: PlaceCache) =>
+						grounds(paints[painted], lands[land] ?? [], held, kept).map(laid);
+					expect(ground(cache)).toEqual(ground(new PlaceCache()));
+				}
+			}),
+		);
 	});
 });

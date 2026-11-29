@@ -70,6 +70,13 @@ export interface LineLabelStyle {
 	 * it gives up. Absent, the spacing stays as it is.
 	 */
 	leastTrackingEm?: number;
+	/**
+	 * Where its line has no room for it at its size, its name is set smaller a step at a time,
+	 * down to this size in points. Absent, it keeps its size.
+	 */
+	smallestPt?: number;
+	/** A name may run on, straight, past either end of its line by this much on paper; none without. */
+	runOnMm?: number;
 	color: ColorRole;
 	/** A halo round the glyphs: its color, how far out from their outline it reaches, how strong it is. */
 	halo: { color: ColorRole; widthMm: number; opacity: number };
@@ -110,9 +117,16 @@ export interface AreaLabelStyle {
 	insetMm: number;
 	/**
 	 * Where its area is too short for it, how far past the area's ends a name may run, as a share
-	 * of the area's length; none without.
+	 * of the area's length; none without. A name that shrinks (`smallest`) runs on only at its
+	 * smallest.
 	 */
 	overflow?: number;
+	/**
+	 * Where its area has no room for it at its size, a name is set smaller a step at a time, down
+	 * to this size in points, its spacing closing up as far as `trackingEm`; at the smallest it
+	 * runs on past its area's ends, straight, as far as it needs. Absent, it keeps its size.
+	 */
+	smallest?: { sizePt: number; trackingEm: number };
 	color: ColorRole;
 	/** A halo round the glyphs: none on water, where a name lies over nothing else. */
 	halo?: { color: ColorRole; widthMm: number; opacity: number };

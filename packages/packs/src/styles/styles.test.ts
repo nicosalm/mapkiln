@@ -549,6 +549,9 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				expect(new Set(rule.sides).size).toBe(rule.sides.length);
 				expect(rule.gapMm).toBeGreaterThanOrEqual(0);
 				expect(rule.repeatMm).toBeGreaterThan(0);
+				expect(rule.smallestPt ?? rule.sizePt).toBeGreaterThan(0);
+				expect(rule.smallestPt ?? rule.sizePt).toBeLessThanOrEqual(rule.sizePt);
+				expect(rule.runOnMm ?? 0).toBeGreaterThanOrEqual(0);
 				expect(rule.steepest).toBeGreaterThan(0);
 				expect(rule.halo.opacity).toBeGreaterThan(0);
 				expect(rule.halo.opacity).toBeLessThanOrEqual(1);
@@ -607,6 +610,11 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				expect(rule.steepest).toBeGreaterThan(0);
 				expect(rule.insetMm).toBeGreaterThanOrEqual(0);
 				expect(rule.overflow ?? 0).toBeGreaterThanOrEqual(0);
+				expect(rule.smallest?.sizePt ?? rule.sizePt.least).toBeGreaterThan(0);
+				expect(rule.smallest?.sizePt ?? rule.sizePt.least).toBeLessThanOrEqual(rule.sizePt.least);
+				expect(rule.smallest?.trackingEm ?? 0).toBeGreaterThanOrEqual(0);
+				// A name that shrinks runs on only at its smallest, as far as it needs.
+				if (rule.smallest) expect(rule.overflow).toBeUndefined();
 				expect(rule.halo?.opacity ?? 1).toBeGreaterThan(0);
 				expect(rule.halo?.opacity ?? 1).toBeLessThanOrEqual(1);
 				expect(spacingMm).toBeGreaterThanOrEqual(2 * (rule.halo?.widthMm ?? 0));
@@ -618,6 +626,18 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			for (const id of classes.filter((each) => each !== realm?.id && each !== 'sea')) {
 				expect(areas[realm?.id ?? '']?.rank).toBeLessThan(areas[id]?.rank ?? 0);
 			}
+		});
+
+		it('sets the names of small ranges, forests and roads smaller, and runs them on, but keeps a river’s to its course', () => {
+			const { areas, lines } = style.labels;
+			for (const { id } of [...fantasyPack.relief, ...fantasyPack.cover]) {
+				expect(areas[id]?.smallest).toBeDefined();
+			}
+			for (const { id } of fantasyPack.routes.classes) {
+				expect(lines[id]?.smallestPt).toBeLessThan(lines[id]?.sizePt ?? 0);
+				expect(lines[id]?.runOnMm).toBeGreaterThan(0);
+			}
+			expect(lines.watercourse?.runOnMm).toBeUndefined();
 		});
 
 		it.each(SCHEMES)(

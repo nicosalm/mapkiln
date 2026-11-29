@@ -269,6 +269,67 @@ describe('the names of lines', () => {
 		).toEqual([]);
 	});
 
+	it('are set smaller where their line has no room for them at their size, down to their style’s smallest', () => {
+		const road = style.lines.road as LineLabelStyle;
+		const rules: LabelStyle = { ...style, lines: { road: { ...road, runOnMm: 0 } } };
+		const ridge = (lengthMm: number) =>
+			set(
+				[
+					{
+						...line('r', 'Ridge Way', [
+							[-lengthMm / 2, 0],
+							[lengthMm / 2, 0],
+						]),
+						classId: 'road',
+					},
+				],
+				{ rules },
+			)[0];
+		expect(ridge(30)?.emM).toBeCloseTo(road.sizePt * MM_PER_PT * MM, 6);
+		const SHORT_MM = 11;
+		const short = ridge(SHORT_MM);
+		if (!short) throw new Error('no label');
+		expect(short.emM).toBeLessThan(road.sizePt * MM_PER_PT * MM);
+		expect(short.emM).toBeGreaterThanOrEqual((road.smallestPt ?? 0) * MM_PER_PT * MM);
+		const { minX, maxX } = onPage(short);
+		expect(minX).toBeGreaterThanOrEqual((-SHORT_MM / 2) * MM);
+		expect(maxX).toBeLessThanOrEqual((SHORT_MM / 2) * MM);
+		expect(ridge(8)).toBeUndefined();
+	});
+
+	it('run on past their line’s ends where their style lets them, by no more than it says', () => {
+		const road = style.lines.road as LineLabelStyle;
+		const runOnMm = road.runOnMm ?? 0;
+		const rules: LabelStyle = { ...style, lines: { road: { ...road, smallestPt: undefined } } };
+		const HALF_MM = 1.5;
+		const [label] = set(
+			[
+				{
+					...line('r', 'Ridge Way', [
+						[-HALF_MM, 0],
+						[HALF_MM, 0],
+					]),
+					classId: 'road',
+				},
+			],
+			{ rules },
+		);
+		if (!label) throw new Error('no label');
+		expect(label.emM).toBeCloseTo(road.sizePt * MM_PER_PT * MM, 6);
+		const { minX, maxX } = onPage(label);
+		expect(minX).toBeLessThan(-HALF_MM * MM);
+		expect(maxX).toBeGreaterThan(HALF_MM * MM);
+		expect(minX).toBeGreaterThanOrEqual(-(HALF_MM + runOnMm) * MM);
+		expect(maxX).toBeLessThanOrEqual((HALF_MM + runOnMm) * MM);
+		const asRiver = set([
+			line('r', 'Ridge Way', [
+				[-HALF_MM, 0],
+				[HALF_MM, 0],
+			]),
+		]);
+		expect(asRiver).toEqual([]);
+	});
+
 	it('are none on a line steeper than the style lets a name run, nor for a line with no name or no rule', () => {
 		// Eighty millimeters down the page for each one across: steeper than any name runs.
 		expect(
@@ -453,13 +514,27 @@ describe('the names of lines', () => {
 				[-35, -20],
 				[35, 15],
 			],
+			[
+				[-5, 4],
+				[5, 4],
+			],
 		] as const;
 		const change = fc.oneof(
 			fc.record({
 				kind: fc.constant('line' as const),
 				which: fc.nat(2),
-				shape: fc.nat(2),
+				shape: fc.nat(3),
 				dy: fc.integer({ min: -20, max: 20 }),
+			}),
+			fc.record({
+				kind: fc.constant('class' as const),
+				which: fc.nat(2),
+				classId: fc.constantFrom('watercourse', 'road'),
+			}),
+			fc.record({
+				kind: fc.constant('small' as const),
+				smallestPt: fc.constantFrom(undefined, 4, 5),
+				runOnMm: fc.constantFrom(undefined, 4, 8),
 			}),
 			fc.record({
 				kind: fc.constant('rename' as const),
@@ -501,8 +576,28 @@ describe('the names of lines', () => {
 							([x, y]): [number, number] => [x, y + step.dy],
 						);
 						lines = lines.map((each, k) =>
-							k === step.which ? { ...line(each.id, each.text, points), own: each.own } : each,
+							k === step.which
+								? { ...line(each.id, each.text, points), classId: each.classId, own: each.own }
+								: each,
 						);
+					} else if (step.kind === 'class') {
+						lines = lines.map((each, k) =>
+							k === step.which ? { ...each, classId: step.classId } : each,
+						);
+					} else if (step.kind === 'small') {
+						const road = rules.lines.road ?? (style.lines.road as LineLabelStyle);
+						const { smallestPt: _, runOnMm: __, ...rest } = road;
+						rules = {
+							...rules,
+							lines: {
+								...rules.lines,
+								road: {
+									...rest,
+									...(step.smallestPt ? { smallestPt: step.smallestPt } : {}),
+									...(step.runOnMm ? { runOnMm: step.runOnMm } : {}),
+								},
+							},
+						};
 					} else if (step.kind === 'rename') {
 						lines = lines.map((each, k) =>
 							k === step.which ? { ...each, text: step.name } : each,
@@ -519,11 +614,17 @@ describe('the names of lines', () => {
 					} else if (step.kind === 'road') {
 						road = [step.x * MM, -40 * MM, step.x * MM, 40 * MM];
 					} else if (step.kind === 'spacing') {
-						rules = { ...rules, lines: { watercourse: { ...river, trackingEm: step.trackingEm } } };
+						rules = {
+							...rules,
+							lines: { ...rules.lines, watercourse: { ...river, trackingEm: step.trackingEm } },
+						};
 					} else {
 						rules = {
 							...rules,
-							lines: { watercourse: { ...(rules.lines.watercourse ?? river), rank: step.rank } },
+							lines: {
+								...rules.lines,
+								watercourse: { ...(rules.lines.watercourse ?? river), rank: step.rank },
+							},
 						};
 					}
 					// As a derive does: the roads and water gathered afresh once, then names set.
@@ -539,6 +640,56 @@ describe('the names of lines', () => {
 					expect(set(lines, { marks, labels, rules, cache, crossings })).toEqual(
 						set(lines, { marks, labels, rules, crossings }),
 					);
+				}
+			}),
+			{ numRuns: KEPT_RUNS },
+		);
+	});
+
+	it('are the same from a kept cache as afresh, as marks and names come and go past a short road’s ends', () => {
+		// Names beside marks crowd the road, so its own name runs on far past its ends.
+		const HALF_MM = 2;
+		const NEAR_MM = 14;
+		const CLOSE_MM = 3;
+		const at = fc.tuple(
+			fc.integer({ min: -NEAR_MM, max: NEAR_MM }),
+			fc.integer({ min: -CLOSE_MM, max: CLOSE_MM }),
+		);
+		const change = fc.oneof(
+			fc.record({ kind: fc.constant('mark' as const), k: fc.nat(2), at }),
+			fc.record({ kind: fc.constant('beside' as const), k: fc.nat(3), at }),
+			fc.record({ kind: fc.constant('gone' as const), k: fc.nat(3) }),
+		);
+		const road = {
+			...line('r', 'Ridge Way', [
+				[-HALF_MM, 0],
+				[HALF_MM, 0],
+			]),
+			classId: 'road',
+		};
+		fc.assert(
+			fc.property(fc.array(change, { minLength: 1, maxLength: KEPT_STEPS }), (changes) => {
+				const cache = new LineLabelCache();
+				const towns = new Map<number, readonly [number, number]>();
+				const besides = new Map<number, readonly [number, number]>();
+				for (const step of changes) {
+					if (step.kind === 'mark') towns.set(step.k, step.at);
+					else if (step.kind === 'beside') besides.set(step.k, step.at);
+					else {
+						towns.delete(step.k);
+						besides.delete(step.k);
+					}
+					const marks = pointMarks(
+						[...towns].map(([k, [x, y]]) => standing(`p${k}`, 'town', x * MM, y * MM)),
+						shapesOf,
+						() => 0,
+						new PointCache(),
+					);
+					const labels = [...besides].map(([k, [x, y]]) => ({
+						...besideName(x * MM, y * MM),
+						id: `label/b${k}`,
+					}));
+					expect(set([road], { marks, labels, cache })).toEqual(set([road], { marks, labels }));
 				}
 			}),
 			{ numRuns: KEPT_RUNS },

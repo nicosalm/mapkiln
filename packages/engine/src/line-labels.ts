@@ -3,7 +3,8 @@
 // and never steeper than its style allows, beside the line or over it; a long line has its
 // name again further along. Names along lines are set after every name beside a mark, by
 // rank and then by id, each clear of every mark, of every name set before it and of its own
-// line; a line none of whose stretches holds its name clear has none.
+// line; a line none of whose stretches holds its name clear has none. Where its style says, a
+// name with no room at its size is set smaller step by step, and may run on past its line's ends.
 import type { LabelStyle, LineLabelStyle, LineSide } from '@map/packs';
 import {
 	type Bounds,
@@ -39,6 +40,8 @@ import {
 	Near,
 	type Segment,
 	type Setting,
+	SIZE_EPSILON_PT,
+	SMALLER_BY,
 	setIn,
 } from './label-room';
 import { regionAt } from './rings';
@@ -422,6 +425,45 @@ function walked(stretch: LineStretch, stepM: number, easeSteps: number): Walked 
 	return { xs, ys, heights, halves };
 }
 
+/**
+ * A walk run on straight past both its ends by so many steps, each end's last step taken again
+ * and again, with the height and the ink of its end: where a name may run on past its line.
+ */
+function runOn(walk: Walked, steps: number): Walked {
+	const count = walk.xs.length;
+	const last = count - 1;
+	const total = count + steps * 2;
+	const xs = new Float64Array(total);
+	const ys = new Float64Array(total);
+	const heights = new Float64Array(total);
+	const halves = new Float64Array(total);
+	const firstDx = (walk.xs[1] ?? 0) - (walk.xs[0] ?? 0);
+	const firstDy = (walk.ys[1] ?? 0) - (walk.ys[0] ?? 0);
+	const lastDx = (walk.xs[last] ?? 0) - (walk.xs[last - 1] ?? 0);
+	const lastDy = (walk.ys[last] ?? 0) - (walk.ys[last - 1] ?? 0);
+	for (let k = 0; k < total; k++) {
+		const at = k - steps;
+		if (at < 0) {
+			xs[k] = (walk.xs[0] ?? 0) + firstDx * at;
+			ys[k] = (walk.ys[0] ?? 0) + firstDy * at;
+			heights[k] = walk.heights[0] ?? 0;
+			halves[k] = walk.halves[0] ?? 0;
+		} else if (at > last) {
+			const past = at - last;
+			xs[k] = (walk.xs[last] ?? 0) + lastDx * past;
+			ys[k] = (walk.ys[last] ?? 0) + lastDy * past;
+			heights[k] = walk.heights[last] ?? 0;
+			halves[k] = walk.halves[last] ?? 0;
+		} else {
+			xs[k] = walk.xs[at] ?? 0;
+			ys[k] = walk.ys[at] ?? 0;
+			heights[k] = walk.heights[at] ?? 0;
+			halves[k] = walk.halves[at] ?? 0;
+		}
+	}
+	return { xs, ys, heights, halves };
+}
+
 /** Every stretch of a walked line that holds a name this many steps long, scored. */
 function stretchesOf(
 	walk: Walked,
@@ -478,6 +520,18 @@ function trackingsOf({ trackingEm, leastTrackingEm = trackingEm }: LineLabelStyl
 	);
 }
 
+/**
+ * The sizes a line's name is tried at: its style's own, then each `SMALLER_BY` of the one
+ * before, down to its style's smallest.
+ */
+function sizesOf({ sizePt, smallestPt = sizePt }: LineLabelStyle): number[] {
+	const sizes = [sizePt];
+	for (let size = sizePt * SMALLER_BY; size >= smallestPt - SIZE_EPSILON_PT; size *= SMALLER_BY) {
+		sizes.push(size);
+	}
+	return sizes;
+}
+
 const EMPTY: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 
 /** What of the page a line's stretches cover. */
@@ -492,6 +546,20 @@ function extentOf(line: NamedLine): Bounds {
 		}
 	}
 	return box.minX <= box.maxX ? box : EMPTY;
+}
+
+/** What of the page walks cover, joined to a box. */
+function joinedWalks(box: Bounds, walks: readonly Walked[]): Bounds {
+	const joined = { ...box };
+	for (const { xs, ys } of walks) {
+		for (let k = 0; k < xs.length; k++) {
+			joined.minX = Math.min(joined.minX, xs[k] ?? 0);
+			joined.maxX = Math.max(joined.maxX, xs[k] ?? 0);
+			joined.minY = Math.min(joined.minY, ys[k] ?? 0);
+			joined.maxY = Math.max(joined.maxY, ys[k] ?? 0);
+		}
+	}
+	return joined;
 }
 
 /** How far a line's ink reaches to either side of it, at the most. */
@@ -781,7 +849,7 @@ export function lineLabels(
 		const span = Math.ceil((setting.advance * scale * (1 + 2 * END_ROOM)) / stepM);
 		const own = ownSegments(line, cellM, extent, cache);
 		// Scored once for each span, rule and scale a line is set at: nothing else is read.
-		const key = `${metersPerMm}\n${span}\n${rule.steepest}\n${rule.sides.join(',')}`;
+		const key = `${metersPerMm}\n${span}\n${rule.steepest}\n${rule.sides.join(',')}\n${rule.runOnMm ?? 0}`;
 		let scored = cache.scored.get(line);
 		if (!scored) {
 			scored = new Map();
@@ -862,8 +930,6 @@ export function lineLabels(
 			placedNow.set(line.id, last);
 			continue;
 		}
-		const emM = rule.sizePt * MM_PER_PT * metersPerMm;
-		const scale = emM / face.unitsPerEm;
 		const haloM = rule.halo.widthMm * metersPerMm;
 		const gapM = rule.gapMm * metersPerMm;
 		// In the order their left ends stand, so the order the line gives them in counts for nothing.
@@ -875,47 +941,60 @@ export function lineLabels(
 						.flatMap((stretch) => walked(stretch, stepM, easeSteps) ?? [])
 						.sort((a, b) => (a.xs[0] ?? 0) - (b.xs[0] ?? 0) || (a.ys[0] ?? 0) - (b.ys[0] ?? 0));
 		if (kept?.stepM !== stepM) cache.walks.set(line, { stepM, walks });
+		const runOnSteps = Math.round((rule.runOnMm ?? 0) / STEP_MM);
+		const along = runOnSteps > 0 ? walks.map((walk) => runOn(walk, runOnSteps)) : walks;
 		const lengthM = walks.reduce((sum, walk) => sum + (walk.xs.length - 1) * stepM, 0);
 		const repeatM = rule.repeatMm * metersPerMm;
 		const wanted = Math.max(1, Math.floor(lengthM / repeatM));
 		const own: LabelItem[] = [];
 		const boxes: Bounds[] = [];
-		// Spaced as its style says where its line has room, closer step by step where it has not.
-		for (const trackingEm of trackingsOf(rule)) {
-			const setting = setIn(face, line.text, settings, settings, trackingEm);
-			const placed = placeAlong(
-				line,
-				walks,
-				setting,
-				face,
-				scale,
-				gapM,
-				haloM,
-				wanted,
-				repeatM / 2,
-				rule,
-			);
-			placed.forEach((laid, index) => {
-				const repeat = index > 0 ? `${REPEAT_SEPARATOR}${index + 1}` : '';
-				own.push(
-					labelItem(
-						`${LABEL_PREFIX}${line.id}${repeat}`,
-						line,
-						rule,
-						faceId,
-						emM,
-						haloM,
-						laid,
-						liftPerM,
-					),
+		// At its own size, spaced as its style says, where its line has room; closer step by step
+		// where it has not, and then smaller.
+		sizes: for (const sizePt of sizesOf(rule)) {
+			const emM = sizePt * MM_PER_PT * metersPerMm;
+			const scale = emM / face.unitsPerEm;
+			for (const trackingEm of trackingsOf(rule)) {
+				const setting = setIn(face, line.text, settings, settings, trackingEm);
+				const placed = placeAlong(
+					line,
+					along,
+					setting,
+					face,
+					scale,
+					gapM,
+					haloM,
+					wanted,
+					repeatM / 2,
+					rule,
 				);
-				boxes.push(...laid.boxes);
-			});
-			if (placed.length > 0) break;
+				placed.forEach((laid, index) => {
+					const repeat = index > 0 ? `${REPEAT_SEPARATOR}${index + 1}` : '';
+					own.push(
+						labelItem(
+							`${LABEL_PREFIX}${line.id}${repeat}`,
+							line,
+							rule,
+							faceId,
+							emM,
+							haloM,
+							laid,
+							liftPerM,
+						),
+					);
+					boxes.push(...laid.boxes);
+				});
+				if (placed.length > 0) break sizes;
+			}
 		}
 		items.push(...own);
-		const reach = maxHalf(line) + gapM + 2 * haloM + READ_EMS * emM + spacingM;
-		const reads = grown(extentOf(line), reach);
+		// Its own size reads farthest, and a name running on reads past its line's ends.
+		const reach =
+			maxHalf(line) +
+			gapM +
+			2 * haloM +
+			READ_EMS * rule.sizePt * MM_PER_PT * metersPerMm +
+			spacingM;
+		const reads = grown(joinedWalks(extentOf(line), along), reach);
 		placedNow.set(line.id, { line, rule: ruleKey, rank: rule.rank, items: own, boxes, reads });
 		const same =
 			last !== undefined &&
