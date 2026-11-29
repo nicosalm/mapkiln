@@ -5,10 +5,10 @@
 // its course, a road's compact beside it (the owner's pick of three renders, 2026-11-28), and an
 // area's across it on one gentle arc, spaced out in capitals over land and in italic over water
 // (the owner's pick of three renders, 2026-11-28), a sea's, a realm's and a land's set before
-// any other (the owner's call, the same day). A small range's, forest's or road's name is set
-// smaller where it has no room, down to 5 pt, and then runs on past its ends (the owner's pick
-// of three renders, the same day): it shows once a view is close enough to read it. Ink and
-// Atlas set names alike; only the colors differ.
+// any other (the owner's call, the same day). A small range's, forest's, lake's, island's or
+// road's name is set smaller where it has no room, down to 5 pt, and then runs on past its ends
+// (the owner's pick of three renders, the same day): it shows once a view is close enough to
+// read it. Ink and Atlas set names alike; only the colors differ.
 import type { AreaLabelStyle, LabelStyle, LineLabelStyle, PointLabelStyle } from './types';
 
 const HALO: PointLabelStyle['halo'] = { color: 'symbol-halo', widthMm: 0.3, opacity: 0.85 };
@@ -43,7 +43,7 @@ const WATER: Pick<AreaLabelStyle, 'face' | 'capitals' | 'color' | 'halo'> = {
 /** Land's names, spaced out in capitals over the ground they name, each with a halo of the paper. */
 const LAND: Pick<AreaLabelStyle, 'capitals' | 'halo'> = { capitals: true, halo: HALO };
 
-/** How small a range's or a forest's name is set, and how close its spacing, where its area has no room for it. */
+/** How small the name of a range, a forest, a lake or an island is set, and how close its spacing, where its area has no room for it. */
 const SMALL_AREA: AreaLabelStyle['smallest'] = { sizePt: 5, trackingEm: 0.05 };
 
 /** A settlement's name is set larger and heavier the larger the settlement; a landmark's in italic. */
@@ -109,7 +109,7 @@ export const LABELS: LabelStyle = {
 			bend: 0.05,
 			steepest: 0.3,
 			insetMm: 0.5,
-			overflow: 1,
+			smallest: SMALL_AREA,
 			color: 'symbol',
 			leads: true,
 			rank: 2,
@@ -123,7 +123,7 @@ export const LABELS: LabelStyle = {
 			bend: 0.08,
 			steepest: 0.85,
 			insetMm: 0.5,
-			overflow: 0.6,
+			smallest: SMALL_AREA,
 			rank: 3,
 		},
 		mountains: {
