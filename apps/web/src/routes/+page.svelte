@@ -5,6 +5,7 @@
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
+	import Wordmark from '#lib/components/brand/wordmark.svelte';
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -148,10 +149,12 @@
 
 <div class="flex h-full flex-col">
 	<header class="flex h-12 shrink-0 items-center justify-between gap-3 border-b px-3">
-		<p class="flex min-w-0 items-baseline gap-2 text-sm">
-			<span class="shrink-0 font-semibold tracking-tight">{SITE.name}</span>
-			<span class="text-fg-muted min-w-0 truncate">{SITE.tagline}</span>
-		</p>
+		<div class="flex min-w-0 items-center gap-3">
+			<a href="/" class="group/brand focus-visible:ring-focus-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-3">
+				<Wordmark class="h-5 w-auto" />
+			</a>
+			<p class="text-fg-muted min-w-0 truncate text-sm">{SITE.tagline}</p>
+		</div>
 		<ThemeMenu />
 	</header>
 

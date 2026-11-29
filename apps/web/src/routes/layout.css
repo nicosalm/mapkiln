@@ -31,6 +31,7 @@
 	--color-danger: var(--danger);
 	--color-selection: var(--selection);
 	--color-snap-target: var(--snap-target);
+	--color-brand-flame: var(--brand-flame);
 
 	/* shadcn-svelte vocabulary, mapped onto the same roles. */
 	--color-background: var(--surface);
@@ -63,6 +64,8 @@
 
 	/* A bar with no amount to show: a part of it runs along its length. */
 	--animate-progress: progress-run var(--duration-loop) var(--ease-standard) infinite;
+	/* The flame of the brand's mark, for as long as the pointer or the focus is on the mark. */
+	--animate-flicker: flame-flicker var(--duration-loop) var(--ease-standard) infinite;
 
 	--font-sans: var(--font-family-ui);
 	--font-mono: var(--font-family-mono);
@@ -76,6 +79,34 @@
 	}
 	to {
 		transform: translateX(300%);
+	}
+}
+
+:root {
+	/* How far the flame leans as it flickers, and how much of its height it gives up. */
+	--flame-lean: 5deg;
+	--flame-dip: 0.14;
+}
+
+/*
+ * The flame stands close under the kiln's arch, with its tip to the right: it never grows, and
+ * a lean to the right (a negative skew, about its foot) always comes with a dip.
+ */
+@keyframes flame-flicker {
+	15% {
+		transform: skewX(var(--flame-lean)) scaleY(calc(1 - var(--flame-dip) / 2));
+	}
+	30% {
+		transform: skewX(calc(var(--flame-lean) / -2)) scaleY(calc(1 - var(--flame-dip)));
+	}
+	45% {
+		transform: skewX(calc(var(--flame-lean) / 2));
+	}
+	60% {
+		transform: skewX(calc(var(--flame-lean) * -1)) scaleY(calc(1 - var(--flame-dip)));
+	}
+	80% {
+		transform: skewX(calc(var(--flame-lean) / 2)) scaleY(calc(1 - var(--flame-dip) / 2));
 	}
 }
 

@@ -1,10 +1,10 @@
 <script lang="ts">
-	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
+	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -202,8 +202,8 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} href="/" variant="ghost" size="icon" aria-label="All worlds">
-							<ArrowLeftIcon />
+						<Button {...props} href="/" variant="ghost" size="icon" aria-label="All worlds" class="group/brand">
+							<KilnMark class="size-5" />
 						</Button>
 					{/snippet}
 				</Tooltip.Trigger>

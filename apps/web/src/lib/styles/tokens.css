@@ -27,6 +27,7 @@
 	--teal-500: oklch(0.66 0.12 188);
 	--red-400: oklch(0.7 0.17 22);
 	--red-500: oklch(0.6 0.2 25);
+	--ember-500: oklch(0.64 0.19 38);
 
 	--radius-base: 0.5rem;
 	--font-size-2xs: 0.625rem;
@@ -60,6 +61,8 @@
 	--selection: var(--blue-500);
 	--snap-target: var(--teal-500);
 	--grid: var(--neutral-900);
+	/* The flame in the brand's mark: the one color it keeps in every theme. */
+	--brand-flame: var(--ember-500);
 }
 
 .dark {

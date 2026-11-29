@@ -8,7 +8,7 @@ test('is titled by the product’s name and described by its tagline, which stan
 	await expect(page).toHaveTitle(`Your worlds · ${SITE.name}`);
 	await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', SITE.tagline);
 	const banner = page.getByRole('banner');
-	await expect(banner.getByText(SITE.name, { exact: true })).toBeVisible();
+	await expect(banner.getByRole('link', { name: SITE.name })).toBeVisible();
 	await expect(banner.getByText(SITE.tagline, { exact: true })).toBeVisible();
 });
 
