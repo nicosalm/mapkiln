@@ -1,7 +1,7 @@
 // The engine runs here, off the main thread: one worker to each open world.
 
 import { BUILD_ID } from 'virtual:build-id';
-import type { AreaOp, DeriveInput, GroundPoint, Pointing } from '@map/engine';
+import type { AreaOp, DeriveInput, GroundPoint, NameTaken, Pointing } from '@map/engine';
 import { DEFAULT_TYPEFACE } from '@map/text';
 import { expose } from 'comlink';
 import { drawPreview, PREVIEW, PREVIEW_CHANNEL, previewKey } from '../worlds/preview';
@@ -76,6 +76,8 @@ const api = {
 	zones: (worldId: string, stepM: number) => sessions.zones(worldId, stepM),
 	standing: (worldId: string, strokes: AreaOp[]) => sessions.standing(worldId, strokes),
 	stand: (worldId: string, at: GroundPoint, reachM: number) => sessions.stand(worldId, at, reachM),
+	holdName: (worldId: string, taken: NameTaken) => sessions.holdName(worldId, taken),
+	roomiest: (worldId: string, id: string) => sessions.roomiest(worldId, id),
 	close: (worldId: string) => {
 		senders.delete(worldId);
 		return sessions.close(worldId);

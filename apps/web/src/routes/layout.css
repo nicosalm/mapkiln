@@ -21,6 +21,7 @@
 	--color-surface-sunken: var(--surface-sunken);
 	--color-surface-raised: var(--surface-raised);
 	--color-surface-hover: var(--surface-hover);
+	--color-overlay-hover: var(--overlay-hover);
 	--color-overlay: var(--overlay);
 	--color-fg: var(--fg);
 	--color-fg-muted: var(--fg-muted);
@@ -44,7 +45,7 @@
 	--color-secondary-foreground: var(--fg);
 	--color-muted: var(--surface-hover);
 	--color-muted-foreground: var(--fg-muted);
-	--color-accent: var(--surface-hover);
+	--color-accent: var(--overlay-hover);
 	--color-accent-foreground: var(--fg);
 	--color-destructive: var(--danger);
 	--color-border: var(--border);

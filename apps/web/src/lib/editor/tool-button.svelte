@@ -51,9 +51,14 @@
 			</span>
 		{/snippet}
 	</Tooltip.Trigger>
-	<Tooltip.Content {side} class="flex items-center gap-2">
+	<!-- The control's name and key, as every tooltip leads with; a disabled one says why below. -->
+	<Tooltip.Content {side} class={disabledReason ? 'max-w-56 flex-col items-start gap-1 has-data-[slot=kbd]:pr-3' : 'flex items-center gap-2'}>
 		{#if disabledReason}
-			{disabledReason}
+			<div class="flex items-center gap-2 font-medium">
+				{label}
+				{#if binding}<ShortcutHint {binding} />{/if}
+			</div>
+			<p class="opacity-80">{disabledReason}</p>
 		{:else}
 			{label}
 			{#if binding}<ShortcutHint {binding} />{/if}

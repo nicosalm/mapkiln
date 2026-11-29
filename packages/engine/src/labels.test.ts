@@ -4,8 +4,9 @@ import { type FaceSet, faceIdOf } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { PLACES_ROUND_A_MARK } from './label-overrides';
 import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
-import { gatherCrossings, LabelCache, type LabelView, pointLabels } from './labels';
+import { gatherCrossings, LabelCache, type LabelView, namesBeside, pointLabels } from './labels';
 import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
 import type { Watercourse } from './terrain/watercourses';
 import { METERS_PER_MM } from './test-fixtures';
@@ -156,6 +157,21 @@ const PUT_WEIGHT = 4;
 const ROADS_REDRAWN = 60;
 
 describe('the names of settlements and sites', () => {
+	it('are tried in as many places round their marks as a name may be put in by hand', () => {
+		const points = [standing('holt', 'town', 0, 0)];
+		const marks = pointMarks(points, shapesOf, () => 0, new PointCache());
+		const { named } = namesBeside(
+			points,
+			{ holt: 'Holt' },
+			marks,
+			style,
+			faces,
+			VIEW,
+			new LabelCache(),
+		);
+		expect(named[0]?.places).toHaveLength(PLACES_ROUND_A_MARK);
+	});
+
 	it('stand to the right of a lone mark, level with its middle, in the face and size of their class', () => {
 		const [label] = labels([standing('holt', 'town', 0, 0)], { holt: 'Holt' });
 		if (!label) throw new Error('no label');

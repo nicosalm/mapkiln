@@ -19,15 +19,18 @@ import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaLabelCache, areaClassOf, areaLabels } from './area-labels';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
+import { type LabelOverrides, shownNames, sizeScaleOf } from './label-overrides';
 import {
 	courseSource,
 	gatherCrossings,
+	heldBeside,
 	LabelCache,
 	lineSource,
 	namesBeside,
+	placedByThemselves,
 	setBeside,
 } from './labels';
-import { LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
+import { heldAlong, LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
 import {
@@ -131,6 +134,8 @@ export interface DeriveInput {
 	routes?: readonly RouteFeature[];
 	/** What each named thing is called, by its entity's id: the names set on the map are these. */
 	names?: Readonly<Record<string, string>>;
+	/** What the world says of its names' labels beside their style: hidden, sized, put by hand. */
+	labels?: LabelOverrides;
 	/** The faces names are set in. Without them no name is set. */
 	faces?: FaceSet;
 	/** The typeface the world's names are set in: its own choice, or the default. */
@@ -733,13 +738,15 @@ export function deriveMap(
 	);
 	// A bridge lies under the mark of a town that stands at it.
 	const allMarks = [...routed.marks, ...marks];
-	// The names set on the map: the largest areas' first, then settlements' and sites', each beside
-	// its mark, rivers' and roads' along their lines, and the other areas' across them, each clear
-	// of every mark and every name set before it.
+	// The names set on the map: those put by hand first, then the largest areas', settlements' and
+	// sites' beside their marks, rivers' and roads' along their lines, and the other areas'
+	// across them, each clear of every mark and every name set before it.
 	const labels = timed('labels', () => {
 		const { faces, typeface = DEFAULT_TYPEFACE } = input;
 		if (!faces) return [];
-		const names = input.names ?? {};
+		const overrides = input.labels ?? {};
+		// A hidden name is set nowhere, and bars no other.
+		const names = shownNames(input.names ?? {}, overrides);
 		const labelView = {
 			metersPerMm: view.metersPerMm,
 			liftPerM: look.liftPerM,
@@ -768,16 +775,26 @@ export function deriveMap(
 		).flatMap(({ id, thing, x, y, shape }) => {
 			const text = names[id];
 			const classId = areaClassOf(thing);
+			const sizeScale = sizeScaleOf(overrides[id]);
 			return text && classId
-				? [{ id, text, classId, shape, x, y, water: thing.type === 'water-body' }]
+				? [
+						{
+							id,
+							text,
+							classId,
+							shape,
+							x,
+							y,
+							water: thing.type === 'water-body',
+							...(sizeScale === 1 ? {} : { sizeScale }),
+						},
+					]
 				: [];
 		});
+		caches.labels.areas = new Map(areaNames.map(({ id, shape }) => [id, shape]));
 		const crossings = gatherCrossings({ lines: routed.lines, courses }, labelView, caches.labels);
 		const leads = ({ classId }: { classId: string }) => style.labels.areas[classId]?.leads === true;
-		// The largest areas' names first: from afar they are what the map shows, so they take the
-		// middle of their areas, and every smaller name keeps clear of them.
-		// Settlements' and sites' names, with their places round their marks: the largest names
-		// leave each one a place.
+		// Settlements' and sites' names, with their places round their marks.
 		const toSet = namesBeside(
 			standings,
 			names,
@@ -787,23 +804,8 @@ export function deriveMap(
 			labelView,
 			caches.labels,
 			typeface,
+			overrides,
 		);
-		const leading = areaLabels(
-			areaNames.filter(leads),
-			{ marks: allMarks, labels: [], beside: toSet.named },
-			style.labels,
-			faces,
-			labelView,
-			areaGround,
-			frame.quantumM,
-			caches.leadingAreaLabels,
-			crossings,
-			typeface,
-		);
-		const beside = setBeside(toSet, crossings, style.labels, labelView, caches.labels, {
-			labels: leading.items,
-			boxes: leading.boxes,
-		});
 		const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
 		const rivers = riverLines(
 			heldCourses(caches.places),
@@ -811,6 +813,7 @@ export function deriveMap(
 			ground,
 			(course) => courseSource(caches.labels, course),
 			caches.lineLabels,
+			overrides,
 		);
 		const routeNames = new Map(
 			(input.routes ?? []).flatMap(({ id, classId, entityId }) => {
@@ -825,20 +828,55 @@ export function deriveMap(
 			}),
 			look.liftPerM,
 			caches.lineLabels,
+			overrides,
 		);
+		const lines = [...rivers, ...roads];
+		// Names put by hand first, each where it was put, whatever else is there: every other name
+		// keeps clear of them, so nudging one moves only the names near it.
+		const putBeside = heldBeside(toSet, labelView, caches.labels);
+		const putAlong = heldAlong(lines, style.labels, faces, labelView, caches.lineLabels, typeface);
+		const put = [...putBeside, ...putAlong.items];
+		// The largest areas' names next: from afar they are what the map shows, so they take the
+		// middle of their areas, and every smaller name keeps clear of them. Settlements' and
+		// sites' names that find their own places come after, and the largest names leave each
+		// of them a place.
+		const leading = areaLabels(
+			areaNames.filter(leads),
+			{
+				marks: allMarks,
+				labels: put,
+				boxes: putAlong.boxes,
+				beside: placedByThemselves(toSet.named),
+			},
+			style.labels,
+			faces,
+			labelView,
+			areaGround,
+			frame.quantumM,
+			caches.leadingAreaLabels,
+			crossings,
+			typeface,
+		);
+		const boxes = new Map([...putAlong.boxes, ...leading.boxes]);
+		const before = [...put, ...leading.items];
+		const beside = setBeside(toSet, crossings, style.labels, labelView, caches.labels, {
+			labels: before,
+			boxes,
+		});
 		const along = lineLabels(
-			[...rivers, ...roads],
-			{ marks: allMarks, labels: [...leading.items, ...beside], boxes: leading.boxes },
+			lines,
+			{ marks: allMarks, labels: [...before, ...beside], boxes },
 			style.labels,
 			faces,
 			labelView,
 			caches.lineLabels,
 			crossings,
 			typeface,
+			putAlong.laid,
 		);
 		const across = areaLabels(
 			areaNames.filter((name) => !leads(name)),
-			{ marks: allMarks, labels: [...leading.items, ...beside, ...along], boxes: leading.boxes },
+			{ marks: allMarks, labels: [...before, ...beside, ...along], boxes },
 			style.labels,
 			faces,
 			labelView,
@@ -848,7 +886,8 @@ export function deriveMap(
 			crossings,
 			typeface,
 		);
-		return [...leading.items, ...beside, ...along, ...across.items];
+		// Names put by hand are drawn over the rest.
+		return [...leading.items, ...beside, ...along, ...across.items, ...put];
 	});
 	return {
 		scene: {

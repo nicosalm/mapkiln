@@ -8,6 +8,7 @@
 	remove.
 -->
 <script lang="ts">
+	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -227,6 +228,11 @@
 									<span class="text-fg-muted shrink-0 text-xs">
 										{capitalized(editor.nounOfEntity(entity))}
 									</span>
+									{#if editor.labelOf(entity.id)?.hidden}
+										<!-- A hidden name is set nowhere on the map: here is where it is found to show it again. -->
+										<EyeOffIcon class="text-fg-muted size-3.5 shrink-0 self-center" aria-hidden="true" />
+										<span class="sr-only">, name hidden</span>
+									{/if}
 								</button>
 								{#if editor.canEdit}
 									<div

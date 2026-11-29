@@ -20,7 +20,11 @@ import {
 	renameEntity,
 	reshapeZone,
 	type Session,
+	setLabelHidden,
 	setLabelPlacement,
+	setLabelSize,
+	setNameBeside,
+	setNameReach,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
@@ -75,6 +79,7 @@ describe('world document', () => {
 			style: STYLE,
 			typeface: 'sans',
 			settings: {},
+			labels: {},
 			quarantined: [],
 		});
 	});
@@ -698,7 +703,12 @@ describe('zones', () => {
 		const { doc, session } = world();
 		paintZone(session, { ...FIELD, strokes: [stroke()], now: NOW });
 		const entity = (entitiesMap(doc).get(FIELD.entityId) as Y.Map<unknown>).toJSON();
-		expect(entity).toEqual({ type: 'zone', name: FIELD.name, locator: { kind: 'features' } });
+		expect(entity).toEqual({
+			type: 'zone',
+			name: FIELD.name,
+			locator: { kind: 'features' },
+			label: {},
+		});
 		const feature = featuresMap(doc).get(FIELD.featureId) as Y.Map<unknown>;
 		expect(feature.get(FEATURE_KEYS.kind)).toBe('zone');
 		expect(feature.get(FEATURE_KEYS.class)).toBe('area');
@@ -810,16 +820,17 @@ describe('zones', () => {
 		const { doc, session } = world();
 		paintZone(session, { ...FIELD, strokes: [stroke()], now: NOW });
 		const entity = entitiesMap(doc).get(FIELD.entityId) as Y.Map<unknown>;
-		const broken: unknown[] = [
-			'not settings',
-			{ placement: 'somewhere' },
-			{ placement: { manual: { pos: new Uint8Array([9, 9]) } } },
-			{ placement: { manual: {} } },
+		const at = `entities/${FIELD.entityId}/label`;
+		const broken: [unknown, string][] = [
+			['not settings', at],
+			[{ placement: 'somewhere' }, `${at}/placement`],
+			[{ placement: { manual: { pos: new Uint8Array([9, 9]) } } }, `${at}/placement`],
+			[{ placement: { manual: {} } }, `${at}/placement`],
 		];
-		for (const label of broken) {
+		for (const [label, where] of broken) {
 			entity.set(ENTITY_KEYS.label, label);
 			const { zones, entities, quarantined } = readWorld(doc);
-			expect(quarantined.map(({ where }) => where)).toEqual([`entities/${FIELD.entityId}/label`]);
+			expect(quarantined.map(({ where }) => where)).toEqual([where]);
 			expect(zones).toMatchObject([{ id: FIELD.entityId }]);
 			expect(zones[0]?.stand).toBeUndefined();
 			expect(entities).toMatchObject([{ name: FIELD.name, ...AT }]);
@@ -1170,6 +1181,7 @@ describe('polities', () => {
 			name: WEST.name,
 			locator: { kind: 'territory' },
 			color: 1,
+			label: {},
 		});
 		const [op] = (political(doc) as Y.Array<Record<string, unknown>>).toArray();
 		expect(op).toMatchObject({
@@ -1343,7 +1355,9 @@ describe('polities', () => {
 		);
 		const { polities, quarantined } = readWorld(doc);
 		expect(polities).toEqual([{ id: WEST.entityId, classId: 'realm', color: 1 }]);
-		expect(quarantined.map(({ where }) => where)).toEqual([`entities/${WEST.entityId}/label`]);
+		expect(quarantined.map(({ where }) => where)).toEqual([
+			`entities/${WEST.entityId}/label/placement`,
+		]);
 	});
 
 	/** Two copies of one document, as two clients hold it. */
@@ -1527,7 +1541,12 @@ describe('point features', () => {
 		const { doc, session } = world();
 		placePoint(session, { ...HOLT, at: AT, anchor: 'coast' });
 		const entity = (entitiesMap(doc).get(HOLT.entityId) as Y.Map<unknown>).toJSON();
-		expect(entity).toEqual({ type: 'settlement', name: 'Holt', locator: { kind: 'features' } });
+		expect(entity).toEqual({
+			type: 'settlement',
+			name: 'Holt',
+			locator: { kind: 'features' },
+			label: {},
+		});
 		const feature = featuresMap(doc).get(HOLT.featureId) as Y.Map<unknown>;
 		expect(feature.get(FEATURE_KEYS.kind)).toBe('settlement');
 		expect(feature.get(FEATURE_KEYS.class)).toBe('town');
@@ -2322,6 +2341,288 @@ describe('routes', () => {
 					}
 				}
 			}),
+		);
+	});
+});
+
+describe('labels', () => {
+	const AT = { x: 120_000, y: -40_000 };
+	const HOLT = {
+		entityId: 'e_holt',
+		featureId: 'f_holt',
+		kind: 'settlement' as const,
+		classId: 'town',
+		name: 'Holt',
+		at: AT,
+	};
+	const SEA = { x: -200_000, y: 0 };
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		placePoint(session, HOLT);
+		nameThing(session, { id: 'e_esk', type: 'watercourse', name: 'Esk', seed: { x: 0, y: 0 } });
+		nameThing(session, { id: 'e_wends', type: 'water-body', name: 'Wends', seed: SEA });
+		nameThing(session, { id: 'e_fells', type: 'relief', name: 'Fells', seed: AT });
+		drawRoute(session, {
+			featureId: 'f_road',
+			classId: 'road',
+			path: Float64Array.from([-100_000, 20_000, 150_000, -30_000]),
+			corridorM: 40_000,
+		});
+		nameRoute(session, { featureId: 'f_road', entityId: 'e_road', name: 'Kings Way' });
+		return { doc, session, steps: session.undo.undoStack.length };
+	};
+	const labelsOf = (doc: Y.Doc) => {
+		const { labels, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		return labels;
+	};
+	const labelOf = (doc: Y.Doc, id: string) =>
+		(entitiesMap(doc).get(id) as Y.Map<unknown>).get(ENTITY_KEYS.label) as Y.Map<unknown>;
+
+	it('puts a settlement’s name in a place round its mark or as far from it as it was taken, each as one undo step', () => {
+		const { doc, session, steps } = world();
+		expect(labelsOf(doc)).toEqual({});
+		setNameBeside(session, { id: HOLT.entityId, beside: { place: 3 } });
+		expect(labelsOf(doc)).toEqual({ [HOLT.entityId]: { held: { place: 3 } } });
+		setNameBeside(session, { id: HOLT.entityId, beside: { offsetMm: { x: -2.5, y: 1.25 } } });
+		expect(labelsOf(doc)).toEqual({
+			[HOLT.entityId]: { held: { offsetMm: { x: -2.5, y: 1.25 } } },
+		});
+		// Put where it is already, it adds no undo step.
+		setNameBeside(session, { id: HOLT.entityId, beside: { offsetMm: { x: -2.5, y: 1.25 } } });
+		setNameBeside(session, { id: HOLT.entityId, beside: null });
+		setNameBeside(session, { id: HOLT.entityId, beside: null });
+		expect(labelsOf(doc)).toEqual({});
+		expect(session.undo.undoStack).toHaveLength(steps + 3);
+		session.undo.undo();
+		expect(labelsOf(doc)[HOLT.entityId]?.held).toEqual({ offsetMm: { x: -2.5, y: 1.25 } });
+		session.undo.undo();
+		expect(labelsOf(doc)[HOLT.entityId]?.held).toEqual({ place: 3 });
+	});
+
+	it('sets a river’s and a road’s name on its line at a point, kept in whole world units', () => {
+		const { doc, session, steps } = world();
+		setLabelPlacement(session, { id: 'e_esk', at: { x: 40_004, y: -9_996 } });
+		setLabelPlacement(session, { id: 'e_road', at: { x: 20_000, y: 0 } });
+		expect(labelsOf(doc)).toEqual({
+			e_esk: { held: { at: { x: 40_000, y: -10_000 } } },
+			e_road: { held: { at: { x: 20_000, y: 0 } } },
+		});
+		// A river's seed stays where it was: what it names is not where its name is set.
+		expect(readWorld(doc).entities.find(({ id }) => id === 'e_esk')).toMatchObject({ x: 0, y: 0 });
+		setLabelPlacement(session, { id: 'e_esk', at: null });
+		expect(Object.keys(labelsOf(doc))).toEqual(['e_road']);
+		expect(session.undo.undoStack).toHaveLength(steps + 3);
+	});
+
+	it('hides a name and shows it again, and sets it larger or smaller, a share of one letting its style’s size stand', () => {
+		const { doc, session, steps } = world();
+		setLabelHidden(session, { id: 'e_fells', hidden: true });
+		setLabelHidden(session, { id: 'e_fells', hidden: true });
+		setLabelSize(session, { id: HOLT.entityId, scale: 1.25 });
+		expect(labelsOf(doc)).toEqual({
+			e_fells: { hidden: true },
+			[HOLT.entityId]: { sizeScale: 1.25 },
+		});
+		expect(labelOf(doc, 'e_fells').get(LABEL_KEYS.hidden)).toBe(true);
+		setLabelHidden(session, { id: 'e_fells', hidden: false });
+		setLabelSize(session, { id: HOLT.entityId, scale: 1 });
+		expect(labelsOf(doc)).toEqual({});
+		expect(labelOf(doc, 'e_fells').has(LABEL_KEYS.hidden)).toBe(false);
+		expect(session.undo.undoStack).toHaveLength(steps + 4);
+		// The name itself is untouched throughout.
+		expect(readWorld(doc).entities.map(({ name }) => name)).toEqual([
+			'Esk',
+			'Fells',
+			'Holt',
+			'Kings Way',
+			'Wends',
+		]);
+	});
+
+	it('refuses what no gesture makes, and leaves the document alone', () => {
+		const { doc, session } = world();
+		const before = Y.encodeStateAsUpdate(doc);
+		const bad: (() => void)[] = [
+			() => setNameBeside(session, { id: 'e_esk', beside: { place: 0 } }),
+			() => setNameBeside(session, { id: HOLT.entityId, beside: { place: 8 } }),
+			() => setNameBeside(session, { id: HOLT.entityId, beside: { place: 1.5 } }),
+			() =>
+				setNameBeside(session, {
+					id: HOLT.entityId,
+					beside: { offsetMm: { x: Number.NaN, y: 0 } },
+				}),
+			() => setNameBeside(session, { id: HOLT.entityId, beside: { offsetMm: { x: 0, y: 1_000 } } }),
+			() => setLabelPlacement(session, { id: HOLT.entityId, at: AT }),
+			() => setLabelPlacement(session, { id: 'e_fells', at: AT }),
+			() => setLabelSize(session, { id: HOLT.entityId, scale: 0 }),
+			() => setLabelSize(session, { id: HOLT.entityId, scale: 3 }),
+			() => setLabelSize(session, { id: HOLT.entityId, scale: Number.POSITIVE_INFINITY }),
+			() => setLabelHidden(session, { id: 'e_none', hidden: true }),
+			() => setNameReach(session, { id: 'e_fells', reachM: 10_000 }),
+			() => setNameReach(session, { id: 'e_wends', reachM: -1 }),
+			() => setNameReach(session, { id: 'e_wends', reachM: Number.POSITIVE_INFINITY }),
+		];
+		for (const command of bad) expect(command).toThrow(InvalidCommandError);
+		expect(Y.encodeStateAsUpdate(doc)).toEqual(before);
+	});
+
+	it('reads each part of a label on its own: one gone wrong costs the label only that part', () => {
+		const { doc, session } = world();
+		setNameBeside(session, { id: HOLT.entityId, beside: { place: 5 } });
+		const label = labelOf(doc, HOLT.entityId);
+		const at = `entities/${HOLT.entityId}/label`;
+		const broken: [string, unknown][] = [
+			[LABEL_KEYS.hidden, 'yes'],
+			[LABEL_KEYS.sizeScale, 9],
+			[LABEL_KEYS.sizeScale, 'large'],
+		];
+		for (const [key, value] of broken) {
+			label.set(key, value);
+			const { labels, quarantined, entities } = readWorld(doc);
+			expect(quarantined.map(({ where }) => where)).toEqual([`${at}/${key}`]);
+			expect(labels[HOLT.entityId]).toEqual({ held: { place: 5 } });
+			expect(entities.map(({ name }) => name)).toContain('Holt');
+			label.delete(key);
+		}
+		// A part this app does not know is kept and passed by.
+		label.set('leading', 2);
+		expect(readWorld(doc)).toMatchObject({
+			quarantined: [],
+			labels: { [HOLT.entityId]: { held: { place: 5 } } },
+		});
+	});
+
+	it('keeps the parts two clients set at once', () => {
+		const { doc, session } = world();
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		const theirs = createSession(other, 'user_b');
+		setNameBeside(session, { id: HOLT.entityId, beside: { place: 2 } });
+		setLabelSize(theirs, { id: HOLT.entityId, scale: 0.8 });
+		setLabelHidden(theirs, { id: 'e_esk', hidden: true });
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		const merged = {
+			[HOLT.entityId]: { held: { place: 2 }, sizeScale: 0.8 },
+			e_esk: { hidden: true },
+		};
+		expect(labelsOf(doc)).toEqual(merged);
+		expect(labelsOf(other)).toEqual(merged);
+	});
+
+	it('sets how far a name on water reaches, works it out again once its seed moves, and reads a reach gone wrong as none', () => {
+		const { doc, session, steps } = world();
+		const wends = () => readWorld(doc).entities.find(({ id }) => id === 'e_wends');
+		expect(wends()).not.toHaveProperty('reachM');
+		setNameReach(session, { id: 'e_wends', reachM: 250_000 });
+		setNameReach(session, { id: 'e_wends', reachM: 250_000 });
+		expect(wends()).toMatchObject({ ...SEA, reachM: 250_000 });
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		setNameReach(session, { id: 'e_wends', reachM: null });
+		expect(wends()).not.toHaveProperty('reachM');
+		setNameReach(session, { id: 'e_wends', reachM: 90_000 });
+		moveSeed(session, { id: 'e_wends', seed: { x: -300_000, y: 0 } });
+		expect(wends()).not.toHaveProperty('reachM');
+		session.undo.undo();
+		expect(wends()).toMatchObject({ reachM: 90_000 });
+		const entity = entitiesMap(doc).get('e_wends') as Y.Map<unknown>;
+		entity.set(ENTITY_KEYS.locator, {
+			...(entity.get(ENTITY_KEYS.locator) as object),
+			reachM: 'far',
+		});
+		const { entities, quarantined } = readWorld(doc);
+		expect(quarantined.map(({ where }) => where)).toEqual(['entities/e_wends/locator/reachM']);
+		expect(entities.find(({ id }) => id === 'e_wends')).toEqual({
+			id: 'e_wends',
+			type: 'water-body',
+			name: 'Wends',
+			...SEA,
+		});
+	});
+
+	it('reads back what the last of any run of label changes left, and nothing once all are undone', () => {
+		type Change =
+			| { kind: 'beside'; value: { place: number } | { offsetMm: { x: number; y: number } } | null }
+			| { kind: 'at'; id: 'e_esk' | 'e_road'; value: { x: number; y: number } | null }
+			| { kind: 'hidden'; id: string; value: boolean }
+			| { kind: 'size'; id: string; value: number };
+		const ids = [HOLT.entityId, 'e_esk', 'e_road', 'e_fells', 'e_wends'];
+		// Kept in whole world units; a coordinate of no units reads as zero, whatever its sign.
+		const quantized = (meters: number) => Math.round(meters / QUANTUM_M) * QUANTUM_M + 0;
+		const change: fc.Arbitrary<Change> = fc.oneof(
+			fc.record({
+				kind: fc.constant('beside' as const),
+				value: fc.oneof(
+					fc.constant(null),
+					fc.record({ place: fc.integer({ min: 0, max: 7 }) }),
+					fc.record({
+						offsetMm: fc.record({
+							x: fc.integer({ min: -40, max: 40 }).map((n) => n / 4),
+							y: fc.integer({ min: -40, max: 40 }).map((n) => n / 4),
+						}),
+					}),
+				),
+			}),
+			fc.record({
+				kind: fc.constant('at' as const),
+				id: fc.constantFrom('e_esk' as const, 'e_road' as const),
+				value: fc.option(
+					fc.record({
+						x: fc.integer({ min: -400_000, max: 400_000 }),
+						y: fc.integer({ min: -400_000, max: 400_000 }),
+					}),
+					{ nil: null },
+				),
+			}),
+			fc.record({
+				kind: fc.constant('hidden' as const),
+				id: fc.constantFrom(...ids),
+				value: fc.boolean(),
+			}),
+			fc.record({
+				kind: fc.constant('size' as const),
+				id: fc.constantFrom(...ids),
+				value: fc.constantFrom(0.5, 0.7, 0.85, 1, 1.15, 1.3, 1.5, 1.75, 2),
+			}),
+		);
+		fc.assert(
+			fc.property(fc.array(change, { maxLength: 24 }), (changes) => {
+				const { doc, session, steps } = world();
+				const model: Record<string, { hidden?: true; sizeScale?: number; held?: unknown }> = {};
+				const part = (id: string) => {
+					model[id] ??= {};
+					return model[id];
+				};
+				for (const one of changes) {
+					if (one.kind === 'beside') {
+						setNameBeside(session, { id: HOLT.entityId, beside: one.value });
+						if (one.value) part(HOLT.entityId).held = one.value;
+						else delete part(HOLT.entityId).held;
+					} else if (one.kind === 'at') {
+						setLabelPlacement(session, { id: one.id, at: one.value });
+						if (one.value) {
+							part(one.id).held = { at: { x: quantized(one.value.x), y: quantized(one.value.y) } };
+						} else delete part(one.id).held;
+					} else if (one.kind === 'hidden') {
+						setLabelHidden(session, { id: one.id, hidden: one.value });
+						if (one.value) part(one.id).hidden = true;
+						else delete part(one.id).hidden;
+					} else {
+						setLabelSize(session, { id: one.id, scale: one.value });
+						if (one.value === 1) delete part(one.id).sizeScale;
+						else part(one.id).sizeScale = one.value;
+					}
+				}
+				const expected = Object.fromEntries(
+					Object.entries(model).filter(([, parts]) => Object.keys(parts).length > 0),
+				);
+				expect(labelsOf(doc)).toEqual(expected);
+				while (session.undo.undoStack.length > steps) session.undo.undo();
+				expect(labelsOf(doc)).toEqual({});
+			}),
+			{ numRuns: 150 },
 		);
 	});
 });

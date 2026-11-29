@@ -2,7 +2,10 @@
 // malicious client) is quarantined and reported, never allowed to break the editor.
 import {
 	type AreaOp,
+	type LabelOverride,
+	type LabelOverrides,
 	type NamedType,
+	type NameHeld,
 	POINT_ANCHORS,
 	type PointFeature,
 	type PointKind,
@@ -17,7 +20,7 @@ import {
 import type { Ring } from '@map/scene';
 import { DEFAULT_TYPEFACE, isTypeface, type Typeface } from '@map/text';
 import * as Y from 'yjs';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { decodeRings, GeometryKind } from './geometry';
 import {
 	AnchorSchema,
@@ -25,10 +28,16 @@ import {
 	EntitySchema,
 	FeatureAnchorSchema,
 	FeatureSchema,
+	LabelHiddenSchema,
+	LabelPlacementSchema,
 	LabelSchema,
+	LabelSizeScaleSchema,
 	type PaintLayerRole,
 	PaintOpSchema,
 	PaintValueSchemas,
+	PlacedAtSchema,
+	PlacedOffSchema,
+	PlacedRoundSchema,
 	PointFeatureSchema,
 	RouteFeatureSchema,
 	RouteNameSchema,
@@ -72,6 +81,8 @@ export interface NamedEntity {
 	 */
 	x: number;
 	y: number;
+	/** For a name on open water, how far it was set to reach, in world meters. */
+	reachM?: number;
 }
 
 export interface WorldRead {
@@ -92,6 +103,12 @@ export interface WorldRead {
 	typeface: Typeface;
 	/** What the world has tuned for itself: setting id to value. */
 	settings: Record<string, number>;
+	/**
+	 * What each name's label says beside its style, by its entity's id, for those that say
+	 * anything: hidden, sized, or put by hand. Where a zone's or a polity's name was put is its
+	 * own `stand`.
+	 */
+	labels: LabelOverrides;
 	quarantined: Quarantined[];
 }
 
@@ -199,6 +216,8 @@ interface Named {
 	pointNames: Map<string, PointName>;
 	/** The name of each entity that names a route, by its id. */
 	routeNames: Map<string, string>;
+	/** What each name's label says to the engine, for those that say anything. */
+	labels: Record<string, LabelOverride>;
 }
 
 /** The name a settlement or a site was put on the map for. */
@@ -217,34 +236,91 @@ function readPoint(encoded: Uint8Array, quantum: number): { x: number; y: number
 	return { x: point[0] ?? 0, y: point[1] ?? 0 };
 }
 
+/** What a name's label says (DATA_MODEL §4.7), each part as it was read. */
+interface LabelRead {
+	/** A point it was put at: on a zone's or a polity's ground, or on a river's or a road's line. */
+	at?: { x: number; y: number };
+	/** Where round its mark a settlement's or a site's name was put. */
+	beside?: NameHeld;
+	hidden?: true;
+	sizeScale?: number;
+}
+
 /**
- * Where a name was put by hand (DATA_MODEL §4.7), if it was. A label gone wrong is
- * quarantined by itself: its name stands as one left to itself does.
+ * What a name's label says. A label gone wrong is quarantined by itself, and so is each part of
+ * it: the name stands as one left to itself in what went wrong, and keeps the rest.
  */
-function readStand(
+function readLabel(
 	label: unknown,
 	where: string,
 	quantum: number,
 	quarantined: Quarantined[],
-): { x: number; y: number } | undefined {
-	if (label === undefined) return undefined;
+): LabelRead {
+	if (label === undefined) return {};
+	const at = `${where}/label`;
 	const parsed = LabelSchema.safeParse(label);
-	try {
-		if (!parsed.success)
-			throw new Error(parsed.error.issues.map(({ message }) => message).join('; '));
-		const { placement } = parsed.data;
-		return placement === undefined || placement === 'auto'
-			? undefined
-			: readPoint(placement.manual.pos, quantum);
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-		quarantined.push({ where: `${where}/label`, reason });
-		return undefined;
+	if (!parsed.success) {
+		quarantined.push({ where: at, reason: issuesOf(parsed.error) });
+		return {};
 	}
+	const read: LabelRead = {};
+	const part = <T>(key: string, schema: z.ZodType<T>, use: (value: T) => void) => {
+		const raw = parsed.data[key];
+		if (raw === undefined) return;
+		const value = schema.safeParse(raw);
+		try {
+			if (!value.success) throw new Error(issuesOf(value.error));
+			use(value.data);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			quarantined.push({ where: `${at}/${key}`, reason });
+		}
+	};
+	part('placement', LabelPlacementSchema, (placement) => {
+		const at = PlacedAtSchema.safeParse(placement);
+		const round = PlacedRoundSchema.safeParse(placement);
+		const off = PlacedOffSchema.safeParse(placement);
+		if (at.success) read.at = readPoint(at.data.manual.pos, quantum);
+		else if (round.success) read.beside = { place: round.data.manual.place };
+		else if (off.success) {
+			const { x, y } = off.data.manual.offsetMm;
+			read.beside = { offsetMm: { x, y } };
+		}
+	});
+	part('hidden', LabelHiddenSchema, () => {
+		read.hidden = true;
+	});
+	part('sizeScale', LabelSizeScaleSchema, (scale) => {
+		read.sizeScale = scale;
+	});
+	return read;
 }
+
+function issuesOf(error: z.ZodError): string {
+	return error.issues.map(({ message }) => message).join('; ');
+}
+
+/** What a label says to the engine of a name of this type: where it was put, if a name of that type is put so. */
+function overrideOf(type: unknown, read: LabelRead): LabelOverride | undefined {
+	const held: NameHeld | undefined = pointKind(type)
+		? read.beside
+		: (type === ROUTE || type === 'watercourse') && read.at
+			? { at: read.at }
+			: undefined;
+	const override: LabelOverride = {
+		...(read.hidden ? { hidden: true } : {}),
+		...(read.sizeScale === undefined ? {} : { sizeScale: read.sizeScale }),
+		...(held ? { held } : {}),
+	};
+	return Object.keys(override).length > 0 ? override : undefined;
+}
+
+/** How far a name on open water was set to reach, if it was: a reach gone wrong costs it only that. */
+const ReachSchema = z.number().positive();
 
 function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): Named {
 	const seeded: NamedEntity[] = [];
+	const labels: Record<string, LabelOverride> = {};
 	const zoneNames = new Map<string, ZoneName>();
 	const polityNames = new Map<string, PolityName>();
 	const pointNames = new Map<string, PointName>();
@@ -259,12 +335,15 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 		}
 		const { locator } = parsed.data;
 		const name = typeof parsed.data.name === 'string' ? parsed.data.name : parsed.data.name.base;
+		const label = readLabel(parsed.data.label, where, quantum, quarantined);
+		const override = overrideOf(parsed.data.type, label);
+		if (override) labels[id] = override;
+		const stand = label.at;
 		if (parsed.data.type === ZONE) {
 			if (locator.kind !== 'features') {
 				quarantined.push({ where, reason: `A ${ZONE} is not found by a ${locator.kind}` });
 				return;
 			}
-			const stand = readStand(parsed.data.label, where, quantum, quarantined);
 			zoneNames.set(id, { name, ...(stand ? { stand } : {}) });
 			return;
 		}
@@ -280,7 +359,6 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			// A color gone wrong is quarantined by itself: the polity keeps its land and its name.
 			const color = ColorSchema.safeParse(parsed.data.color);
 			if (!color.success) quarantined.push({ where: `${where}/color`, reason: 'Expected a color' });
-			const stand = readStand(parsed.data.label, where, quantum, quarantined);
 			polityNames.set(id, {
 				name,
 				classId: subtype.data,
@@ -321,12 +399,31 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			return;
 		}
 		try {
-			seeded.push({ id, type, name, ...readPoint(seed, quantum) });
+			seeded.push({
+				id,
+				type,
+				name,
+				...readPoint(seed, quantum),
+				...readReach(locator, where, quarantined),
+			});
 		} catch (error) {
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
 		}
 	});
-	return { seeded, zoneNames, polityNames, pointNames, routeNames };
+	return { seeded, zoneNames, polityNames, pointNames, routeNames, labels };
+}
+
+/** How far a seed's name was set to reach over open water, if it was. */
+function readReach(
+	locator: object,
+	where: string,
+	quarantined: Quarantined[],
+): { reachM?: number } {
+	if (!('reachM' in locator) || locator.reachM === undefined) return {};
+	const reach = ReachSchema.safeParse(locator.reachM);
+	if (reach.success) return { reachM: reach.data };
+	quarantined.push({ where: `${where}/locator/reachM`, reason: issuesOf(reach.error) });
+	return {};
 }
 
 const HALF = 0.5;
@@ -722,7 +819,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			...op,
 			value: classOf(op.value, role),
 		}));
-	const { seeded, zoneNames, polityNames, pointNames, routeNames } = readEntities(
+	const { seeded, zoneNames, polityNames, pointNames, routeNames, labels } = readEntities(
 		doc,
 		quantum,
 		quarantined,
@@ -748,6 +845,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		style: meta.defaultStyle,
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
 		settings: readSettings(doc, quarantined),
+		labels,
 		quarantined,
 	};
 }

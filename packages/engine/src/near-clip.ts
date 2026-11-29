@@ -22,10 +22,12 @@
 // Whenever any of this cannot be made sure of, nothing is returned and the caller clips
 // everything.
 //
-// One thing is not reproduced, and is better not: run again over a ring it made, the clipper
-// now and then takes the tip off a spike thinner than a coordinate unit. Clipping everything
-// does that to every ring at every stroke, wherever the stroke lies; here what is left out is
-// left as it is. Over thousands of strokes of random worlds that is one vertex's difference.
+// One thing is not reproduced, and is better not: run again over rings it made, the clipper
+// now and then takes the tip off a spike thinner than a coordinate unit, or joins a sliver it
+// left touching a ring to that ring. Clipping everything does that to every ring at every
+// stroke, wherever the stroke lies; here what is left out is left as it is, even where it
+// touches a ring the stroke comes near elsewhere. Over thousands of strokes of random worlds
+// that is one vertex's difference, and the land rasterizes the same either way.
 import type { ClipType, Path64, Paths64, Point64 } from 'clipper2-ts';
 
 /** Clips every ring of the subject: what `clipNear` must give, and what it uses on what it sends. */

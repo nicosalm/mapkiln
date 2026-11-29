@@ -56,6 +56,11 @@ export const POINT_REACH_PX = 6;
 export const OUTLINE_STEP_PX = 2;
 /** A press that travels less than this is a click, not a drag. */
 export const CLICK_SLOP_PX = 4;
+/**
+ * A click that would step under what is selected waits this long first: a double click takes
+ * no longer, and one that comes renames what it is on, so the step is never seen.
+ */
+export const DOUBLE_CLICK_MS = 500;
 /** The keyboard's pointer moves this far a key press, and this far with Shift held. */
 export const KEY_POINTER_STEP_PX = 16;
 export const KEY_POINTER_LEAP_PX = 96;
@@ -92,6 +97,8 @@ export const POINT_OUTLINE_GAP_PX = 4;
 export const POINT_OUTLINE_SIDES = 48;
 /** A mark's name field, and what the pointer says of it, stand this far beside it on screen. */
 export const POINT_TAG_GAP_PX = 6;
+/** The bar over a selected name stands this far above its label on screen, or below it where there is no room above. */
+export const NAME_BAR_GAP_PX = 8;
 /** How strongly a mark not yet on the map shows. */
 export const GHOST_MARK_ALPHA = 0.55;
 /** The ring round a mark that would stand on a river or a shore: this far outside it, this wide. */

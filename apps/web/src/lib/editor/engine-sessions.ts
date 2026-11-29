@@ -9,11 +9,15 @@ import {
 	type EngineCaches,
 	type Found,
 	type GroundPoint,
+	type NameHold,
+	type NameTaken,
+	nameHeldAt,
 	type Pointing,
 	pointStandingAt,
 	polityStanding,
 	restoreFold,
 	restoreScene,
+	roomiestOf,
 	type SceneSnapshot,
 	type Standing,
 	snapshotFold,
@@ -134,6 +138,27 @@ export class EngineSessions {
 		const session = await this.#derived(worldId);
 		if (!session?.latest) return at;
 		return pointStandingAt(session.latest.input, at, reachM, session.caches);
+	}
+
+	/**
+	 * Where a name taken in hand would stand if it were let go at a point of a world's map as
+	 * last derived, and its labels there; nothing for a world that is not open, or a name the
+	 * map does not set.
+	 */
+	async holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined> {
+		const session = await this.#derived(worldId);
+		if (!session?.latest) return undefined;
+		return nameHeldAt(session.latest.input, session.caches, taken);
+	}
+
+	/**
+	 * Where an area's name would stand by itself on a world's map as last derived: the roomiest
+	 * point of its ground; nothing for a world that is not open, or a name set across no ground.
+	 */
+	async roomiest(worldId: string, id: string): Promise<GroundPoint | undefined> {
+		const session = await this.#derived(worldId);
+		if (!session?.latest) return undefined;
+		return roomiestOf(session.latest.input, session.caches, id);
 	}
 
 	/** A world's session with its map derived by the engine itself, if the world is open. */

@@ -15,6 +15,14 @@ import {
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, faceIdOf, type Typeface } from '@map/text';
+import type { AreaShape } from './area-room';
+import {
+	heldOffset,
+	heldPlace,
+	type LabelOverrides,
+	type NameHeld,
+	sizeScaleOf,
+} from './label-overrides';
 import {
 	boxesBefore,
 	Crossings,
@@ -134,6 +142,14 @@ export class LabelCache {
 	placed = new Map<string, { rank: number; box: Bounds; turn: number } | null>();
 	/** Each mark as it was at the last derive, by its id: what it is, and what of the page it covers. */
 	marks = new Map<string, { key: string; box: Bounds }>();
+	/** The names beside marks of the last derive: what a name taken in hand is put from. */
+	beside?: NamesBeside;
+	/** The view the last derive set names in. */
+	view?: LabelView;
+	/** The ground each area's name was set across at the last derive, by its entity's id. */
+	areas = new Map<string, AreaShape>();
+	/** Each label of a name put by hand as last made, by its point's id: one the same again is the very same object. */
+	held = new Map<string, { item: LabelItem; startX: number; baseline: number }>();
 	/** Each name set before these as at the last derive, by its label's id: what it is, and what of the page it covers. */
 	before = new Map<string, { key: string; boxes: readonly Bounds[] }>();
 
@@ -148,6 +164,8 @@ export class LabelCache {
 		this.placed = new Map();
 		this.marks = new Map();
 		this.before = new Map();
+		this.beside = undefined;
+		this.held = new Map();
 	}
 }
 
@@ -217,6 +235,8 @@ export interface NameBeside extends PlacesRound {
 	spots: Spots;
 	/** Its places are the very ones of the last derive. */
 	same: boolean;
+	/** Where it was put by hand: it stands there, set before every other name. */
+	held?: NameHeld;
 }
 
 /**
@@ -268,6 +288,7 @@ export function namesBeside(
 	view: LabelView,
 	cache: LabelCache,
 	typeface: Typeface = DEFAULT_TYPEFACE,
+	overrides: LabelOverrides = {},
 ): NamesBeside {
 	const { metersPerMm, liftPerM, extent } = view;
 	const toName: { point: PointStanding; rule: PointLabelStyle; text: string }[] = [];
@@ -305,7 +326,8 @@ export function namesBeside(
 		const own = markIndex.get(markId);
 		const mark = own === undefined ? undefined : drawn[own];
 		if (!face || !mark || own === undefined) continue;
-		const emM = rule.sizePt * MM_PER_PT * metersPerMm;
+		const override = overrides[point.id];
+		const emM = rule.sizePt * sizeScaleOf(override) * MM_PER_PT * metersPerMm;
 		const scale = emM / face.unitsPerEm;
 		const haloM = rule.halo.widthMm * metersPerMm;
 		const setting = setIn(face, text, cache.settings, settings);
@@ -359,10 +381,131 @@ export function namesBeside(
 			mark,
 			spots,
 			same,
+			...(override?.held ? { held: override.held } : {}),
 		});
 	}
-	const turns = new Map(toName.map(({ point, rule }) => [point.id, rule.rank]));
-	return { named, turns, marks, drawn, markNear, settings };
+	// Only the names set by their places take turns: one put by hand is set before them all.
+	const turns = new Map(
+		named.filter((name) => !isHeld(name)).map(({ id, rule }) => [id, rule.rank]),
+	);
+	const beside = { named, turns, marks, drawn, markNear, settings };
+	cache.beside = beside;
+	cache.view = view;
+	return beside;
+}
+
+/** Whether a name beside its mark was put there by hand, in a place there is or off its places. */
+function isHeld({ held }: Pick<NameBeside, 'held'>): boolean {
+	return heldPlace(held) !== undefined || heldOffset(held) !== undefined;
+}
+
+/** The names beside marks that find their own places: those put by hand are set before them. */
+export function placedByThemselves(names: readonly NameBeside[]): NameBeside[] {
+	return names.filter((name) => !isHeld(name));
+}
+
+/**
+ * Where a name put by hand round its mark stands: in its place there, or with the middle of
+ * what it covers as far from its mark on paper as it was put. Nothing for one not put by hand.
+ */
+export function heldSpot(
+	name: Pick<NameBeside, 'held' | 'spots' | 'setting' | 'scale' | 'haloM' | 'mark'>,
+	metersPerMm: number,
+): Pick<Spot, 'startX' | 'baseline' | 'box'> | undefined {
+	const place = heldPlace(name.held);
+	if (place !== undefined) return name.spots.spots[place];
+	const offset = heldOffset(name.held);
+	if (!offset) return undefined;
+	const { setting, scale, haloM, mark } = name;
+	const { ink } = setting;
+	const startX = mark.x + offset.x * metersPerMm - ((ink.minX + ink.maxX) / 2) * scale;
+	const baseline = mark.y + offset.y * metersPerMm + ((ink.minY + ink.maxY) / 2) * scale;
+	return {
+		startX,
+		baseline,
+		box: {
+			minX: startX + ink.minX * scale - haloM,
+			minY: baseline - ink.maxY * scale - haloM,
+			maxX: startX + ink.maxX * scale + haloM,
+			maxY: baseline - ink.minY * scale + haloM,
+		},
+	};
+}
+
+/**
+ * The label of a name beside its mark, standing in a spot: kept as the very same object from
+ * `kept` where it is the same again. What it was made as goes into `made`.
+ */
+function labelAt(
+	name: NameBeside,
+	spot: Pick<Spot, 'startX' | 'baseline' | 'box'>,
+	marks: readonly MarkItem[],
+	kept: ReadonlyMap<string, { item: LabelItem; startX: number; baseline: number }>,
+	made: Map<string, { item: LabelItem; startX: number; baseline: number }>,
+): LabelItem {
+	const { point, rule, text, faceId, emM, haloM, own, mark, setting, scale } = name;
+	// Where the text begins and its baseline runs, from the point the label is drawn about.
+	const startX = spot.startX - mark.x;
+	const baseline = spot.baseline - mark.y;
+	const heightM = marks[own]?.heightM ?? 0;
+	const last = kept.get(point.id);
+	const item =
+		last &&
+		last.startX === startX &&
+		last.baseline === baseline &&
+		sameLabel(last.item, point, text, rule, faceId, emM, haloM, heightM)
+			? last.item
+			: labelItem(
+					point,
+					text,
+					rule,
+					faceId,
+					emM,
+					haloM,
+					heightM,
+					setting,
+					scale,
+					startX,
+					baseline,
+					{
+						minX: spot.box.minX - mark.x,
+						minY: spot.box.minY - mark.y,
+						maxX: spot.box.maxX - mark.x,
+						maxY: spot.box.maxY - mark.y,
+					},
+				);
+	made.set(point.id, { item, startX, baseline });
+	return item;
+}
+
+/**
+ * A settlement's or a site's name as it would be set if it were put by hand: in a place round
+ * its mark, or off its places. Nothing where it was not set beside its mark by the last derive.
+ */
+export function labelHeld(
+	beside: NamesBeside,
+	id: string,
+	held: NameHeld,
+	metersPerMm: number,
+): LabelItem | undefined {
+	const name = beside.named.find((each) => each.id === id);
+	const spot = name && heldSpot({ ...name, held }, metersPerMm);
+	return name && spot && labelAt(name, spot, beside.marks, new Map(), new Map());
+}
+
+/**
+ * The names of settlements and sites put by hand round their marks, each where it was put,
+ * whatever else is there: they are set before every other name, which keeps clear of them.
+ */
+export function heldBeside(beside: NamesBeside, view: LabelView, cache: LabelCache): LabelItem[] {
+	const made: LabelCache['held'] = new Map();
+	const items: LabelItem[] = [];
+	for (const name of beside.named) {
+		const spot = heldSpot(name, view.metersPerMm);
+		if (spot) items.push(labelAt(name, spot, beside.marks, cache.held, made));
+	}
+	cache.held = made;
+	return items;
 }
 
 /**
@@ -479,24 +622,14 @@ export function setBeside(
 	const items: LabelItem[] = [];
 	const made: LabelCache['items'] = new Map();
 	const spotsMade = new Map<string, Spots>();
-	for (const {
-		point,
-		rule,
-		text,
-		faceId,
-		setting,
-		emM,
-		scale,
-		haloM,
-		own,
-		mark,
-		spots: kept,
-		same,
-	} of named) {
+	for (const name of named) {
+		const { point, rule, own, spots: kept, same } = name;
 		if (same && meets(wet, kept.covers)) {
 			for (const spot of kept.spots) spot.crossed = undefined;
 		}
 		spotsMade.set(point.id, kept);
+		// A name put by hand was set before every other: it takes no place here.
+		if (isHeld(name)) continue;
 		const clearAt = (box: Bounds): boolean => {
 			let clear = true;
 			markNear.visit(box, (index) => {
@@ -540,41 +673,10 @@ export function setBeside(
 			spot && taken !== undefined ? { rank: taken, box: spot.box, turn: rule.rank } : null,
 		);
 		if (!spot) continue;
-		const { startX: drawnX, baseline: drawnBaseline, box } = spot;
+		const { box } = spot;
 		setNear.add(set.length, box.minX, box.minY, box.maxX, box.maxY);
 		set.push(box);
-		// Where the text begins and its baseline runs, from the point the label is drawn about.
-		const startX = drawnX - mark.x;
-		const baseline = drawnBaseline - mark.y;
-		const heightM = marks[own]?.heightM ?? 0;
-		const last = cache.items.get(point.id);
-		const item =
-			last &&
-			last.startX === startX &&
-			last.baseline === baseline &&
-			sameLabel(last.item, point, text, rule, faceId, emM, haloM, heightM)
-				? last.item
-				: labelItem(
-						point,
-						text,
-						rule,
-						faceId,
-						emM,
-						haloM,
-						heightM,
-						setting,
-						scale,
-						startX,
-						baseline,
-						{
-							minX: box.minX - mark.x,
-							minY: box.minY - mark.y,
-							maxX: box.maxX - mark.x,
-							maxY: box.maxY - mark.y,
-						},
-					);
-		made.set(point.id, { item, startX, baseline });
-		items.push(item);
+		items.push(labelAt(name, spot, marks, cache.items, made));
 	}
 	cache.items = made;
 	cache.settings = beside.settings;

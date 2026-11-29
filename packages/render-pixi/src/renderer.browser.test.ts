@@ -28,6 +28,7 @@ import {
 	vi,
 } from 'vitest';
 import { MapRenderer, type OverlayStyle, type ResolvedPalette } from './index';
+import { FIELD_EM_PX, FIELD_SPREAD_PX } from './labels';
 import { PARTS_ACROSS } from './parts';
 
 const CELL_M = 2_000;
@@ -585,6 +586,29 @@ describe('labels over the surface', () => {
 		expect(ink).toEqual(bytes(light.symbol));
 		expect(round).toEqual(bytes(light['symbol-halo']));
 		expect(land).toEqual(bytes(light.paper));
+	});
+
+	// Regression: a halo wider than a glyph's field reaches filled the glyph's whole square, so
+	// a small name, or one set smaller by hand, stood in boxes of its halo's color.
+	it('end a halo wider than a glyph’s field reaches before the glyph’s square does: no box round it', async () => {
+		const reachM = (FIELD_SPREAD_PX / FIELD_EM_PX) * EM_M;
+		renderer.setScene(
+			{
+				...scene(0, 0),
+				labels: [label({ halo: { color: 'symbol-halo', widthM: reachM * 2, opacity: 1 } })],
+			},
+			light,
+		);
+		renderer.setView(middleOnly);
+		const capHalfPx = pxOf(((face.capHeight / 2) * EM_M) / face.unitsPerEm);
+		// Toward a corner of the glyph's square, past its ink both ways: farther than the field reaches.
+		const CORNER = 0.9;
+		const [corner, round] = await pixelsFromMiddle(
+			[stemHalfPx + pxOf(reachM) * CORNER, -(capHalfPx + pxOf(reachM) * CORNER)],
+			[stemHalfPx + pxOf(reachM) / 2, 0],
+		);
+		expect(corner).toEqual(bytes(light.paper));
+		expect(round).toEqual(bytes(light['symbol-halo']));
 	});
 
 	it('stay whole over the outline of what is selected, which shows past them', async () => {

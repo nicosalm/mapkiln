@@ -8,6 +8,7 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import {
@@ -19,7 +20,6 @@ import {
 } from './config';
 import { Editor } from './editor.svelte';
 import EditorToolbar from './editor-toolbar.svelte';
-import MapCanvas from './map-canvas.svelte';
 import OutlinePanel from './outline-panel.svelte';
 import { formatDistance } from './scale';
 import { AREA_OPTION_KEYS as OPTION_KEYS, SHORTCUTS } from './shortcuts';
@@ -843,7 +843,7 @@ describe('roads in the editor’s parts', () => {
 		const editor = await world();
 		const holt = await settle(editor, 'Holt', WEST);
 		const wick = await settle(editor, 'Wick', EAST, 'town');
-		render(MapCanvas, { editor, spaceHeld: false });
+		render(EditorPart, { component: CanvasPart, editor });
 		const host = canvas().element().getBoundingClientRect();
 		await expect.poll(() => editor.viewport.widthPx).toBe(host.width);
 		return { editor, holt, wick };

@@ -129,7 +129,9 @@ const ASKED: Record<string, (editor: Editor, at: Point) => void | Promise<void>>
 		editor.tool = 'land';
 	},
 	select: (editor) => editor.select(editor.entities[0]?.id),
-	escape: (editor) => editor.escape(),
+	escape: (editor) => {
+		editor.escape();
+	},
 	area: (editor, at) => {
 		editor.stroke(AREA, [square(at, PATCH_HALF_M)], CORRIDOR_M);
 		editor.commitName('Nowhere');

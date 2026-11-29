@@ -2,6 +2,10 @@
 // one transaction tagged with the session's origin, so one gesture is one undo step for its
 // author only.
 import {
+	LABEL_OFFSET,
+	LABEL_SIZE_SCALE,
+	type PaperOffset,
+	PLACES_ROUND_A_MARK,
 	POINT_ANCHORS,
 	type PointAnchor,
 	type PointKind,
@@ -16,7 +20,9 @@ import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
 import {
 	ColorSchema,
+	LabelSizeScaleSchema,
 	type LocatorRecord,
+	LocatorSchema,
 	MAX_CLASS_ID_LENGTH,
 	MAX_ID_LENGTH,
 	MAX_NAME_LENGTH,
@@ -235,6 +241,20 @@ function locatorOf(doc: Y.Doc, type: SeededType, point: SeedPoint): LocatorRecor
 	return layerId ? { kind: 'region', layerId, seed } : { kind: 'course', seed };
 }
 
+/**
+ * A new entity's record, with its type, name and locator, and its label's record (DATA_MODEL
+ * §4.7) made with it: parts of the label two people set at once then land in one record and
+ * both stand, where two records made at once would leave only one.
+ */
+function newEntity(type: string, name: string, locator: LocatorRecord): Y.Map<unknown> {
+	const entity = new Y.Map<unknown>();
+	entity.set(ENTITY_KEYS.type, type);
+	entity.set(ENTITY_KEYS.name, name);
+	entity.set(ENTITY_KEYS.locator, locator);
+	entity.set(ENTITY_KEYS.label, new Y.Map<unknown>());
+	return entity;
+}
+
 function entityOf(doc: Y.Doc, id: string): Y.Map<unknown> {
 	const entity = entitiesMap(doc).get(id);
 	if (!(entity instanceof Y.Map)) throw new InvalidCommandError('Nothing has that name to change');
@@ -261,11 +281,7 @@ export function nameThing(session: Session, { id, type, seed, name }: NewName): 
 	const known = seededType(type);
 	const locator = locatorOf(session.doc, known, seed);
 	session.doc.transact(() => {
-		const entity = new Y.Map<unknown>();
-		entity.set(ENTITY_KEYS.type, known);
-		entity.set(ENTITY_KEYS.name, named);
-		entity.set(ENTITY_KEYS.locator, locator);
-		entities.set(id, entity);
+		entities.set(id, newEntity(known, named, locator));
 	}, session.origin);
 }
 
@@ -312,42 +328,156 @@ export function removeEntity(session: Session, id: string): void {
 export interface LabelPlacement {
 	/** The entity whose name is placed. */
 	id: string;
-	/** Where the name is put, or null to let it stand by itself again. */
+	/**
+	 * Where the name is put, or null to let it stand by itself again: for a zone's or a
+	 * polity's, the point of its ground it stands nearest; for a river's or a road's, the point
+	 * of its line it is set on, the nearest to this.
+	 */
 	at: SeedPoint | null;
 }
 
-/** The types of entity named by the ground painted for them: a zone's, a polity's territory. */
-const PAINTED: readonly unknown[] = [ZONE, POLITY];
+/** The types of entity whose names are put at a point: the name of ground painted for it, a river's, a road's. */
+const PUT_AT: readonly unknown[] = [ZONE, POLITY, 'watercourse', ROUTE];
 
 /**
  * Puts a name's label at a point (DATA_MODEL §4.7), or lets it place itself again: one undo
- * step. Only the name of ground painted for it is put this way so far, a zone's or a
- * polity's: a name a seed holds stands at its seed, and is moved by moving that. Whether the
- * point lies on that ground is found on every derive, not here: off it, the name stands where
- * the ground is roomiest.
+ * step. A zone's or a polity's name stands nearest that point of its ground, and a river's or a
+ * road's is set on its line there; a name a seed holds of anything else stands at its seed, and
+ * is moved by moving that, and a settlement's or a site's is put round its mark. Whether the
+ * point lies on the ground or the line is found on every derive, not here: off its ground, a
+ * name stands where the ground is roomiest, and a line's is set on its line nearest the point.
  */
 export function setLabelPlacement(session: Session, { id, at }: LabelPlacement): void {
 	const entity = entityOf(session.doc, id);
-	if (!PAINTED.includes(entity.get(ENTITY_KEYS.type))) {
-		throw new InvalidCommandError('That name stands at its seed: move its seed');
+	const type = entity.get(ENTITY_KEYS.type);
+	if (!PUT_AT.includes(type)) {
+		throw new InvalidCommandError(
+			pointKind(type)
+				? 'That name is put round its mark'
+				: 'That name stands at its seed: move its seed',
+		);
 	}
 	const placement = at === null ? undefined : { manual: { pos: pointOf(session.doc, at) } };
+	setLabelPart(session, entity, LABEL_KEYS.placement, placement);
+}
+
+/** Where round its mark a settlement's or a site's name is put: in one of its places, or as far from it on paper. */
+export type BesideMark = { place: number } | { offsetMm: PaperOffset };
+
+/**
+ * Puts a settlement's or a site's name round its mark (DATA_MODEL §4.7): in one of the places a
+ * name is tried in there, or as far from the mark as it was taken, on paper; or lets it find its
+ * place again. One undo step. A name put there stands there whatever else does.
+ */
+export function setNameBeside(
+	session: Session,
+	{ id, beside }: { id: string; beside: BesideMark | null },
+): void {
+	const entity = entityOf(session.doc, id);
+	if (!pointKind(entity.get(ENTITY_KEYS.type))) {
+		throw new InvalidCommandError('Only the name of a settlement or a site is put round its mark');
+	}
+	setLabelPart(session, entity, LABEL_KEYS.placement, beside ? besideRecord(beside) : undefined);
+}
+
+function besideRecord(beside: BesideMark): { manual: BesideMark } {
+	if ('place' in beside) {
+		const { place } = beside;
+		if (!Number.isInteger(place) || place < 0 || place >= PLACES_ROUND_A_MARK) {
+			throw new InvalidCommandError(`A name is put in one of ${PLACES_ROUND_A_MARK} places`);
+		}
+		return { manual: { place } };
+	}
+	const { x, y } = beside.offsetMm;
+	if (!(Number.isFinite(x) && Number.isFinite(y) && Math.hypot(x, y) <= LABEL_OFFSET.mostMm)) {
+		throw new InvalidCommandError(`A name is put within ${LABEL_OFFSET.mostMm} mm of its mark`);
+	}
+	return { manual: { offsetMm: { x, y } } };
+}
+
+/** Hides a name's label, or shows it again (DATA_MODEL §4.7): one undo step. The name stays. */
+export function setLabelHidden(
+	session: Session,
+	{ id, hidden }: { id: string; hidden: boolean },
+): void {
+	setLabelPart(session, entityOf(session.doc, id), LABEL_KEYS.hidden, hidden ? true : undefined);
+}
+
+/**
+ * Sets a name larger or smaller than its style sets it (DATA_MODEL §4.7), as a share of every
+ * size it is set at: one undo step. A share of one lets the style's sizes stand.
+ */
+export function setLabelSize(session: Session, { id, scale }: { id: string; scale: number }): void {
+	if (!LabelSizeScaleSchema.safeParse(scale).success) {
+		throw new InvalidCommandError(
+			`A name is set at ${LABEL_SIZE_SCALE.least} to ${LABEL_SIZE_SCALE.most} times its size`,
+		);
+	}
+	const entity = entityOf(session.doc, id);
+	setLabelPart(session, entity, LABEL_KEYS.sizeScale, scale === 1 ? undefined : scale);
+}
+
+/** Whether two values a label keeps say the very same: plain data, binary geometry among it. */
+function sameValue(a: unknown, b: unknown): boolean {
+	const plain = (value: unknown) =>
+		JSON.stringify(value, (_, part) => (part instanceof Uint8Array ? [...part] : part));
+	return plain(a) === plain(b);
+}
+
+/**
+ * Sets one part of a name's label, or takes it away (`undefined`): one undo step. A part
+ * already so adds none. The label is a record of its own in the entity's, so parts set at once
+ * by two people both stand.
+ */
+function setLabelPart(
+	session: Session,
+	entity: Y.Map<unknown>,
+	key: (typeof LABEL_KEYS)[keyof typeof LABEL_KEYS],
+	value: unknown,
+): void {
 	const label = entity.get(ENTITY_KEYS.label);
-	const placed = label instanceof Y.Map && label.has(LABEL_KEYS.placement);
-	if (!placement && !placed) return;
+	const settings = label instanceof Y.Map ? label : undefined;
+	const now = settings?.get(key);
+	if (value === undefined ? now === undefined : now !== undefined && sameValue(now, value)) return;
 	session.doc.transact(() => {
-		if (!placement) {
-			if (label instanceof Y.Map) label.delete(LABEL_KEYS.placement);
+		if (value === undefined) {
+			settings?.delete(key);
 			return;
 		}
-		if (label instanceof Y.Map) {
-			label.set(LABEL_KEYS.placement, placement);
+		if (settings) {
+			settings.set(key, value);
 			return;
 		}
-		const settings = new Y.Map<unknown>();
-		settings.set(LABEL_KEYS.placement, placement);
-		entity.set(ENTITY_KEYS.label, settings);
+		const made = new Y.Map<unknown>();
+		made.set(key, value);
+		entity.set(ENTITY_KEYS.label, made);
 	}, session.origin);
+}
+
+/**
+ * How far a name on open water reaches (DATA_MODEL §4.4), in world meters, or null to let it
+ * reach as far as its seed's distance from the shore gives: one undo step. Whether its seed
+ * lies on open water is found on every derive: a lake's name reaches its shores. Moving the
+ * seed lets the reach be worked out again.
+ */
+export function setNameReach(
+	session: Session,
+	{ id, reachM }: { id: string; reachM: number | null },
+): void {
+	const entity = entityOf(session.doc, id);
+	const parsed = LocatorSchema.safeParse(entity.get(ENTITY_KEYS.locator));
+	if (entity.get(ENTITY_KEYS.type) !== 'water-body' || parsed.data?.kind !== 'region') {
+		throw new InvalidCommandError('Only the name of a body of water reaches over it');
+	}
+	const { width, height, quantum } = readMeta(session.doc).surface;
+	const most = Math.hypot(width, height) * quantum;
+	if (reachM !== null && !(Number.isFinite(reachM) && reachM > 0 && reachM <= most)) {
+		throw new InvalidCommandError('A name reaches some way across the world');
+	}
+	const { reachM: _was, ...rest } = parsed.data;
+	const locator = reachM === null ? rest : { ...rest, reachM };
+	if (sameValue(locator, parsed.data)) return;
+	session.doc.transact(() => entity.set(ENTITY_KEYS.locator, locator), session.origin);
 }
 
 /** One stroke of a zone. */
@@ -406,11 +536,7 @@ export function paintZone(session: Session, zone: NewZone): void {
 	const records = zone.strokes.map((stroke) => zoneOp(session, stroke, true, zone.now));
 	const locator: LocatorRecord = { kind: 'features' };
 	doc.transact(() => {
-		const entity = new Y.Map<unknown>();
-		entity.set(ENTITY_KEYS.type, ZONE);
-		entity.set(ENTITY_KEYS.name, named);
-		entity.set(ENTITY_KEYS.locator, locator);
-		entitiesMap(doc).set(entityId, entity);
+		entitiesMap(doc).set(entityId, newEntity(ZONE, named, locator));
 		const ops = new Y.Array<unknown>();
 		ops.push(records);
 		const feature = new Y.Map<unknown>();
@@ -502,11 +628,8 @@ export function paintPolity(session: Session, polity: NewPolity): void {
 	const ops = layerOps(doc, 'political');
 	const locator: LocatorRecord = { kind: 'territory' };
 	doc.transact(() => {
-		const entity = new Y.Map<unknown>();
-		entity.set(ENTITY_KEYS.type, POLITY);
+		const entity = newEntity(POLITY, named, locator);
 		entity.set(ENTITY_KEYS.subtype, classId);
-		entity.set(ENTITY_KEYS.name, named);
-		entity.set(ENTITY_KEYS.locator, locator);
 		entity.set(ENTITY_KEYS.color, color);
 		entitiesMap(doc).set(entityId, entity);
 		ops.push(records);
@@ -579,11 +702,7 @@ export function placePoint(session: Session, point: NewPoint): void {
 	const anchor = anchorOf(point.anchor);
 	const locator: LocatorRecord = { kind: 'features' };
 	doc.transact(() => {
-		const entity = new Y.Map<unknown>();
-		entity.set(ENTITY_KEYS.type, kind);
-		entity.set(ENTITY_KEYS.name, named);
-		entity.set(ENTITY_KEYS.locator, locator);
-		entitiesMap(doc).set(entityId, entity);
+		entitiesMap(doc).set(entityId, newEntity(kind, named, locator));
 		const feature = new Y.Map<unknown>();
 		feature.set(FEATURE_KEYS.kind, kind);
 		feature.set(FEATURE_KEYS.class, classId);
@@ -772,11 +891,7 @@ export function nameRoute(session: Session, { featureId, entityId, name }: Route
 	const named = validName(name);
 	const locator: LocatorRecord = { kind: 'features' };
 	doc.transact(() => {
-		const entity = new Y.Map<unknown>();
-		entity.set(ENTITY_KEYS.type, ROUTE);
-		entity.set(ENTITY_KEYS.name, named);
-		entity.set(ENTITY_KEYS.locator, locator);
-		entitiesMap(doc).set(entityId, entity);
+		entitiesMap(doc).set(entityId, newEntity(ROUTE, named, locator));
 		feature.set(FEATURE_KEYS.entityId, entityId);
 	}, session.origin);
 }

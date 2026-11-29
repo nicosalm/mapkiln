@@ -75,6 +75,8 @@ export interface EntitySeed {
 	/** In world meters. */
 	x: number;
 	y: number;
+	/** For a name on open water, how far it was set to reach, in world meters. */
+	reachM?: number;
 }
 
 /** What stands at a point. */
@@ -118,6 +120,8 @@ export interface Found {
 	/** Its outline in world meters: closed rings, and for a watercourse its course. */
 	rings: Ring[];
 	lines: Ring[];
+	/** On open water, the round its name reaches over: about its seed where it has a name. */
+	reach?: { x: number; y: number; radiusM: number };
 }
 
 /** One class of an area layer, with the ground painted as it, cut to the land, in world units. */
@@ -164,6 +168,8 @@ export const PLACES = {
 	/** ...and never less, nor more, than this on paper. */
 	seaReachLeastMm: 6,
 	seaReachMostMm: 60,
+	/** A reach set by hand may be as much as this on paper: an ocean's name across a wide map. */
+	seaReachHeldMostMm: 160,
 	/** The round that bounds a sea's reach is drawn through this many points. */
 	seaReachSides: 64,
 	/** A point moved onto a thing is set this many coordinate units inside it, clear of its edge. */
@@ -306,8 +312,26 @@ function readsOf(type: SeededType, nameable: Nameable): readonly unknown[] {
 	return [frame.quantumM, metersPerMm, ...own];
 }
 
+/**
+ * How far a name on open water reaches when it was set to reach `reachM`: no less than a name
+ * left to itself may, and no more than a reach set by hand may, on paper.
+ */
+export function heldSeaReachM(reachM: number, metersPerMm: number): number {
+	const least = PLACES.seaReachLeastMm * metersPerMm;
+	const most = PLACES.seaReachHeldMostMm * metersPerMm;
+	return Math.min(most, Math.max(least, reachM));
+}
+
 /** How a seed holds on: to what stands at it, or to the nearest of its kind within reach. */
 function holdOf(seed: EntitySeed, nameable: Nameable): Hold {
+	const hold = foundHold(seed, nameable);
+	// Open water has no shore of its own to bound it: a name there reaches as far as it was set to.
+	const open = hold.thing?.type === 'water-body' && hold.ring === undefined;
+	if (!open || seed.reachM === undefined) return hold;
+	return { ...hold, reachM: heldSeaReachM(seed.reachM, nameable.metersPerMm) };
+}
+
+function foundHold(seed: EntitySeed, nameable: Nameable): Hold {
 	if (seed.type === 'watercourse') {
 		const withinM = PLACES.nearMm * nameable.metersPerMm;
 		return courseAt(nameable, seed.x, seed.y, withinM) ?? unplaced(seed);
@@ -402,6 +426,7 @@ export function placesOf(
 			last.seed.type === seed.type &&
 			last.seed.x === seed.x &&
 			last.seed.y === seed.y &&
+			last.seed.reachM === seed.reachM &&
 			sameReads(last.reads, reads)
 				? last
 				: undefined;
@@ -927,12 +952,19 @@ export function thingsAt(cache: PlaceCache, x: number, y: number, pointing: Poin
 				: REGIONS[type].at(nameable, x / quantumM, y / quantumM);
 		if (!hold?.thing) continue;
 		const entityId = nameOf(cache, hold, quantumM);
+		// Open water is shown as far as its name reaches, about its seed; unnamed, as far as a
+		// name given here would.
+		const named = entityId === undefined ? undefined : cache.held.get(entityId)?.hold;
+		const reached = hold.ring === undefined && named?.ring === undefined ? (named ?? hold) : hold;
 		found.push({
 			thing: hold.thing,
 			x: hold.x,
 			y: hold.y,
 			...(entityId ? { entityId } : {}),
-			...shown(nameable, hold, pointing.stepM),
+			...shown(nameable, reached, pointing.stepM),
+			...(reached.ring === undefined && reached.reachM !== undefined
+				? { reach: { x: reached.x, y: reached.y, radiusM: reached.reachM } }
+				: {}),
 		});
 	}
 	return found;

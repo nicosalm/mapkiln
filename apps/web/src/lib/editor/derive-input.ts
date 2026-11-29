@@ -31,6 +31,7 @@ export interface MapState {
 	points: WorldRead['points'];
 	routes: WorldRead['routes'];
 	entities: WorldRead['entities'];
+	labels: WorldRead['labels'];
 	settings: WorldRead['settings'];
 	style: StylePack;
 	typeface: WorldRead['typeface'];
@@ -48,6 +49,7 @@ export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 		points: read.points,
 		routes: read.routes,
 		entities: read.entities,
+		labels: read.labels,
 		settings: read.settings,
 		style: resolveStyle(read.style),
 		typeface: read.typeface,
@@ -64,8 +66,8 @@ export function deriveInput(state: MapState): DeriveInput {
 		// The engine looks a name's seed up; what the name says is nothing to it. A zone and a
 		// polity have no seed: their names stand on the ground painted for them. Nor has a
 		// settlement or a site: its name stands where it does.
-		entities: state.entities.flatMap(({ id, type, x, y }) =>
-			isSeeded(type) ? [{ id, type, x, y }] : [],
+		entities: state.entities.flatMap(({ id, type, x, y, reachM }) =>
+			isSeeded(type) ? [{ id, type, x, y, ...(reachM === undefined ? {} : { reachM }) }] : [],
 		),
 		zones: state.zones,
 		polities: state.polities,
@@ -73,6 +75,8 @@ export function deriveInput(state: MapState): DeriveInput {
 		routes: state.routes,
 		// What each thing is called: the names set on the map are these.
 		names: Object.fromEntries(state.entities.map(({ id, name }) => [id, name])),
+		// What the world says of their labels: hidden, sized, put by hand.
+		labels: state.labels,
 		frame: state.frame,
 		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
 		style: state.style,

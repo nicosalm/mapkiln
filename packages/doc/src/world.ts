@@ -44,7 +44,11 @@ export const ENTITY_KEYS = {
 } as const;
 
 /** The fields of an entity's label settings (DATA_MODEL §4.7): a record of its own in the entity's. */
-export const LABEL_KEYS = { placement: 'placement' } as const;
+export const LABEL_KEYS = {
+	placement: 'placement',
+	hidden: 'hidden',
+	sizeScale: 'sizeScale',
+} as const;
 
 /**
  * The fields of a feature's record, likewise; `ops` is the op log of a feature that is

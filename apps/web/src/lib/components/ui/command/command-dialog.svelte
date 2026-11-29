@@ -3,12 +3,13 @@
 	import type { Snippet } from "svelte";
 	import * as Dialog from "#lib/components/ui/dialog/index.js";
 	import { cn, type WithoutChildrenOrChild } from "#lib/utils.js";
-	import Command from "./command.svelte";
+	import Command, { type CommandRootApi } from "./command.svelte";
 
 	let {
 		open = $bindable(false),
 		ref = $bindable(null),
 		value = $bindable(""),
+		api = $bindable(null),
 		title = "Command Palette",
 		description = "Search for a command to run...",
 		showCloseButton = false,
@@ -20,6 +21,7 @@
 		WithoutChildrenOrChild<CommandPrimitive.RootProps> & {
 			portalProps?: DialogPrimitive.PortalProps;
 			children: Snippet;
+			api?: CommandRootApi | null;
 			title?: string;
 			description?: string;
 			showCloseButton?: boolean;
@@ -37,6 +39,6 @@
 		{showCloseButton}
 		{portalProps}
 	>
-		<Command {...restProps} bind:value bind:ref {children} />
+		<Command {...restProps} bind:value bind:ref bind:api {children} />
 	</Dialog.Content>
 </Dialog.Root>

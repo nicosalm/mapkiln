@@ -19,7 +19,7 @@ import { rgb } from './color';
 /** A glyph's field is drawn this many pixels to the em: magnified, its corners stay sharp. */
 export const FIELD_EM_PX = 64;
 /** The field reaches this far past the ink, in field pixels: no halo reaches further. */
-const FIELD_SPREAD_PX = 12;
+export const FIELD_SPREAD_PX = 12;
 const ATLAS_WIDTH_PX = 1024;
 const ATLAS_FIRST_HEIGHT_PX = 256;
 /** Fields in the atlas stand this far apart, so filtering never reads a neighbor. */
@@ -92,8 +92,11 @@ void main() {
 	float inside = (texture(uAtlas, vUv).r - 0.5) * 2.0 * uSpread;
 	float pixel = max(fwidth(inside), ${LEAST_FIELD_STEP});
 	bool halo = uPass < 0.5;
+	// The field reaches only so far past the ink: a halo wider than that ends a pixel inside
+	// where it does, never at the edge of the glyph's square, where a small name stood in boxes.
+	float reached = clamp((inside + uSpread) / pixel - 0.5, 0.0, 1.0);
 	float cover = halo
-		? clamp((inside + vHaloField) / pixel + 0.5, 0.0, 1.0) * vHalo.a
+		? clamp((inside + vHaloField) / pixel + 0.5, 0.0, 1.0) * reached * vHalo.a
 		: clamp(inside / pixel + 0.5, 0.0, 1.0);
 	float alpha = cover * vShown;
 	finalColor = vec4((halo ? vHalo.rgb : vInk) * alpha, alpha);

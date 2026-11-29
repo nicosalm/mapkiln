@@ -4,11 +4,11 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { heldEngine, immediateEngine, testWorld } from '../testing/test-world';
 import { POINT_SNAP_REACH_PX } from './config';
 import { Editor } from './editor.svelte';
-import MapCanvas from './map-canvas.svelte';
 import OutlinePanel from './outline-panel.svelte';
 import { AREA_OPTION_KEYS } from './shortcuts';
 import { stageById } from './stages';
@@ -483,7 +483,7 @@ describe('settlements in the editor’s parts', () => {
 		const editor = await world({ engine });
 		const middle = editor.pageOf(center);
 		editor.view = { centerX: middle.x, centerY: middle.y, magnification: MAGNIFICATION };
-		render(MapCanvas, { editor, spaceHeld: false });
+		render(EditorPart, { component: CanvasPart, editor });
 		const host = canvas().element().getBoundingClientRect();
 		await expect.poll(() => editor.viewport.widthPx).toBe(host.width);
 		return editor;
@@ -660,25 +660,26 @@ describe('settlements in the editor’s parts', () => {
 			expect(editor.points).toHaveLength(1);
 		});
 
-		it('take their settlement along when dragged, and stand beside it where it is let go', async () => {
+		it('are taken round their mark when dragged, the settlement staying where it stands', async () => {
 			const editor = await shown();
 			const holt = await put(editor, INLAND, 'Holt', true);
+			editor.tool = 'select';
+			const before = editor.points.find(({ id }) => id === holt);
 			const from = labelMiddle(editor, holt);
-			const DRAG_PX = { x: 60, y: 40 };
-			const to = { x: from.x + DRAG_PX.x, y: from.y + DRAG_PX.y };
+			// The name's middle mirrored across its mark: the place to its left.
+			const mark = editor.screenOf(INLAND);
+			const to = { x: 2 * mark.x - from.x, y: from.y };
 			pointer('pointerdown', from);
-			pointer('pointermove', { x: from.x + DRAG_PX.x / 2, y: from.y + DRAG_PX.y / 2 }, true);
-			pointer('pointermove', to, true);
-			// While it is moved its label is left out: the mark being moved shows where it goes.
+			pointer('pointermove', { x: (from.x + to.x) / 2, y: from.y });
+			pointer('pointermove', to);
+			// While it is taken its label is left out: the name is shown where it would stand.
 			await expect.poll(() => editor.hiddenLabels.has(holt)).toBe(true);
-			pointer('pointerup', to, true);
+			await expect.poll(() => editor.previewLabels.length).toBe(1);
+			pointer('pointerup', to);
+			await expect.poll(() => editor.labelOf(holt)?.held).toEqual({ place: 3 });
 			await derived(editor);
-			const moved = editor.points.find(({ id }) => id === holt);
-			const ppm = editor.pixelsPerMeter;
-			expect(Math.abs((moved?.x ?? 0) - INLAND.x - DRAG_PX.x / ppm)).toBeLessThanOrEqual(2 / ppm);
-			expect(Math.abs((moved?.y ?? 0) - INLAND.y - DRAG_PX.y / ppm)).toBeLessThanOrEqual(2 / ppm);
+			expect(editor.points.find(({ id }) => id === holt)).toEqual(before);
 			expect(editor.hiddenLabels.has(holt)).toBe(false);
-			await expect.poll(() => labelOf(editor, holt)?.x).toBe(moved?.x);
 		});
 
 		it('are renamed by a double click, the label left out while the name is typed over it', async () => {

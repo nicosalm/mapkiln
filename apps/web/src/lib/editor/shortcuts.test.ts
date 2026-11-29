@@ -2,6 +2,8 @@ import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	AREA_OPTION_KEYS,
+	ariaShortcut,
+	chordCue,
 	type KeyedPart,
 	keyCap,
 	keyCue,
@@ -21,6 +23,46 @@ const SPELLED_KEY = /\b(Alt|Option|Shift|Space|Ctrl|Control|Command|Enter|Escape
 function onKeyboard(platform: string): void {
 	vi.stubGlobal('navigator', { platform });
 }
+
+describe('a key bound where it lies', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('reads as its cap: a digit Shift turns into a sign reads as the digit, a bracket as the bracket', () => {
+		for (const platform of [APPLE, ...OTHERS]) {
+			onKeyboard(platform);
+			const shift = platform === APPLE ? '⇧' : 'Shift';
+			expect(shortcutKeys('Shift+Digit1')).toEqual([shift, '1']);
+			expect(shortcutKeys(SHORTCUTS.nameSmaller)).toEqual([shift, '[']);
+			expect(shortcutKeys(SHORTCUTS.nameLarger)).toEqual([shift, ']']);
+		}
+	});
+
+	it('is said to assistive technology as the keys it is pressed with', () => {
+		onKeyboard(APPLE);
+		expect(ariaShortcut('Shift+Digit1')).toBe('Shift+1');
+		expect(ariaShortcut(SHORTCUTS.find)).toBe('Meta+F');
+		onKeyboard('Win32');
+		expect(ariaShortcut(SHORTCUTS.find)).toBe('Control+F');
+		expect(ariaShortcut(SHORTCUTS.nameLarger)).toBe('Shift+]');
+	});
+
+	it('shows Shift as its arrow beside a name, every stage’s key its own, and no other modifier', () => {
+		expect(STAGES.map(({ shortcut }) => chordCue(shortcut))).toEqual(['⇧1', '⇧2', '⇧3']);
+		expect(chordCue('b')).toBe('B');
+		expect(chordCue(SHORTCUTS.find)).toBeUndefined();
+		expect(chordCue(SHORTCUTS.redo)).toBeUndefined();
+	});
+
+	it('takes no key a tool, an option or another shortcut has', () => {
+		const bindings = [
+			...TOOLS.map((tool) => tool.shortcut),
+			...AREA_OPTION_KEYS,
+			...STAGES.map((stage) => stage.shortcut),
+			...Object.values(SHORTCUTS),
+		];
+		expect(new Set(bindings.map((binding) => binding.toLowerCase())).size).toBe(bindings.length);
+	});
+});
 
 describe('keyCue', () => {
 	it('is the key itself where one key is the whole shortcut, letters in capitals', () => {

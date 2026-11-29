@@ -3,6 +3,7 @@
 import {
 	type Bounds,
 	type ColorRole,
+	type LabelItem,
 	type LineItem,
 	type MarkItem,
 	type MarkShape,
@@ -115,6 +116,8 @@ export interface OverlayMark {
 }
 
 const LOCAL_UNIT_M = 1000;
+/** A preview leaves out no name's label. */
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
 const HEX_RADIX = 16;
 
 /** A palette's colors as the numbers the renderer draws with, by role. */
@@ -160,6 +163,9 @@ export class MapRenderer {
 	private readonly labels = new LabelRenderer();
 	/** The names whose labels are not drawn for now, by their entities' ids. */
 	private hiddenLabels: ReadonlySet<string> = new Set();
+	/** Labels not on the map yet, over the rest: a name taken in hand, where it would stand. */
+	private readonly previewLabels = new LabelRenderer();
+	private previewed: readonly LabelItem[] = [];
 	private scene: Scene | undefined;
 	/** Where each line and mark is drawn, for as long as the scene's tilt is the one it was worked out for. */
 	private placedAtLift = Number.NaN;
@@ -195,6 +201,7 @@ export class MapRenderer {
 			this.outlines,
 			this.markLayer,
 			this.labels.container,
+			this.previewLabels.container,
 			this.grid,
 			this.trail,
 			this.ghost,
@@ -242,6 +249,16 @@ export class MapRenderer {
 	/** The faces the scene's labels are set in: without them none is drawn. */
 	setFaces(faces: FaceSet): void {
 		this.labels.setFaces(faces);
+		this.previewLabels.setFaces(faces);
+		this.redrawLabels();
+	}
+
+	/**
+	 * Draws labels that are not on the map yet over those that are, until told otherwise: a
+	 * name taken in hand, where letting it go would put it.
+	 */
+	setPreviewLabels(labels: readonly LabelItem[]): void {
+		this.previewed = labels;
 		this.redrawLabels();
 	}
 
@@ -327,6 +344,14 @@ export class MapRenderer {
 			LOCAL_UNIT_M,
 			palette,
 			this.hiddenLabels,
+		);
+		this.previewLabels.draw(
+			this.previewed,
+			scene.terrain.liftPerM,
+			this.origin,
+			LOCAL_UNIT_M,
+			palette,
+			NOTHING_HIDDEN,
 		);
 	}
 
@@ -525,6 +550,7 @@ export class MapRenderer {
 		this.lineParts.destroy();
 		this.markParts.destroy();
 		this.labels.destroy();
+		this.previewLabels.destroy();
 		this.surface.destroy();
 		this.app.destroy(true, { children: true });
 	}
@@ -610,6 +636,7 @@ export class MapRenderer {
 		const scale = this.view.pixelsPerMeter * LOCAL_UNIT_M;
 		this.world.scale.set(scale);
 		this.labels.setScale(scale);
+		this.previewLabels.setScale(scale);
 		this.world.position.set(
 			this.app.screen.width / 2 - ((this.view.centerX - this.origin.x) / LOCAL_UNIT_M) * scale,
 			this.app.screen.height / 2 - ((this.view.centerY - this.origin.y) / LOCAL_UNIT_M) * scale,

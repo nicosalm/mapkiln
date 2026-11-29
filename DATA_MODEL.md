@@ -355,7 +355,7 @@ type Locator =
 - **A settlement's or a site's entity** (PLAN D75) has the type `settlement` or `site` and the locator `features`: its place is the point feature that points at it (§4.3), so it needs no seed, and `moveSeed` refuses it. It is made with its feature (`placePoint`), renamed as any entity and removed with its feature. Its name stands where the feature stands (§4.5).
 - **A road's entity** (PLAN D81) has the type `route` and the locator `features`: its geometry is the route that points at it (§4.3), so it needs no seed, and `moveSeed` refuses it. It is made with the link (`nameRoute`), renamed as any entity, removed by itself (the road stays) and with its route. It stands, until a scene says where its name is set, at the middle of its route's stroke.
 - **The tolerance** is 4 mm on paper. A seed brought back to a nearby thing is set just inside its nearest edge, and only as derived: the stored seed stays, so a thing that returns (an undo) has its name where it was.
-- **`reachM` is not stored yet.** A name on open water reaches as far as 1.5 times its seed's distance from the shore, between 6 and 60 mm on paper, and its label is set across that water (PLAN D83); a handle that stores another reach waits for M4's overrides (DEFERRED).
+- **`reachM`** (PLAN D85): left out, a name on open water reaches as far as 1.5 times its seed's distance from the shore, between 6 and 60 mm on paper, and its label is set across that water (PLAN D83). A handle on the reach's edge stores another in the locator, in world meters (`setNameReach`, one undo step; null takes it out), applied between 6 and 160 mm on paper. `moveSeed` writes a new locator without it, so a seed moved has its reach worked out again. A reach gone wrong is quarantined by itself: the name keeps its seed.
 
 ### 4.5 Anchor: snapping stored as a relationship
 
@@ -411,7 +411,11 @@ LabelSettings {
   role?: LabelRole;          // overrides the role inferred from entity type
   sizeScale?: number;
   letterSpacing?: number;
-  placement: 'auto' | { manual: { pos: EncodedPoint; rotation?: number; curve?: EncodedPath } };
+  placement:
+    | 'auto'
+    | { manual: { pos: EncodedPoint; rotation?: number; curve?: EncodedPath } }
+    | { manual: { place: number } }                  // a mark's name: a place round the mark, 0–7
+    | { manual: { offsetMm: { x: number; y: number } } }; // a mark's name: its middle, from the mark, on paper
   perView?: Record<Id, Partial<LabelSettings>>;
 }
 ```
@@ -422,6 +426,7 @@ LabelSettings {
 - **As built for rivers and roads** (PLAN D81): a river's label is the name of the watercourse its seed holds, set along that course where it runs over land; a road's is the name of its entity, set along its line where it is drawn over land. Nothing is stored for either: no placement, no settings yet.
 - **As built** (PLAN D73, D74): only `placement` is stored, and only for the name of ground painted for it: a zone's, and a polity's, whose ground is its territory. `label` is a record of its own in the entity's, so that settings to come merge field by field; it holds `placement: { manual: { pos } }` once the name has been dragged (`setLabelPlacement`; `null` lets the name place itself again). The name stands at that point while it is on that ground, and where the ground is roomiest otherwise. The stored point stays, so ground that returns (an undo) has its name where it was put. A label gone wrong is quarantined by itself: its name is read as one left to itself.
 - **As built for areas** (PLAN D83): an area's label is its entity's name set across the ground it names: the region its seed holds (a land, a lake, a range, a forest), the water within a sea's reach, or the part of a zone's or a polity's ground its name stands on. It runs as near where the name stands as that ground lets it: the seed, or the point stored above, or the roomiest. Nothing more is stored: dragging an area's name moves its seed, or stores where a zone's or a polity's name was put.
+- **As built for overrides** (PLAN D85): the label record holds three parts, each read on its own, so one gone wrong costs the label only that part. `placement` is a zone's or a polity's `{ manual: { pos } }` as above, or a river's or a road's (`setLabelPlacement`: the point of its line nearest `pos` is where its name is set), or a settlement's or a site's `{ manual: { place } }` (one of the eight places round its mark, 0 to 7, by rank) or `{ manual: { offsetMm } }` (the middle of what its name covers, that far from its mark on paper, in steps of 0.05 mm and within 100 mm: `setNameBeside`). `hidden` is `true` or absent (`setLabelHidden`); `sizeScale` a share from 0.5 to 2, absent at 1 (`setLabelSize`). Each command is one undo step, and a part set as it is adds none. The record is made with every entity, so parts two people set at once both stand; an entity named before it was (2026-11-28) gets its record with its first part (DEFERRED). The engine is given the parts as `labels` (DATA_MODEL §6, step 10) by entity id: a name put by hand round its mark or along its line is set first, where it was put. `rotation`, `curve`, `role`, `letterSpacing` and `perView` are not built (DEFERRED).
 
 ### 4.8 Elevation
 
@@ -633,6 +638,7 @@ create type world_role as enum ('owner','editor','viewer');   -- 'commenter' add
 create table profiles (
   id uuid primary key references auth.users on delete cascade,
   display_name text, avatar_url text,
+  avatar_hidden boolean not null default false,  -- initials in place of any photo (PLAN D54)
   created_at timestamptz default now()
 );
 
@@ -643,8 +649,11 @@ create table worlds (
   description text,
   thumbnail_key text,                    -- R2 key
   doc_bytes integer,
-  visibility text not null default 'private' check (visibility in ('private','link')),
+  visibility text not null default 'private' check (visibility in ('private','link','listed')),
   public_token_hash text unique,         -- rotate to revoke a public link
+  listed_at timestamptz,                 -- when it entered the gallery (PLAN D86); New and Hot read it
+  vote_count int not null default 0,     -- cache of world_votes, written only by its trigger
+  gallery_blocked_reason text,           -- an admin's takedown; while set it cannot be listed
   created_at timestamptz default now(),
   updated_at timestamptz default now(),
   deleted_at timestamptz                 -- trash
@@ -682,25 +691,86 @@ create table world_snapshots (           -- version history; blobs in R2
   created_at timestamptz default now()
 );
 ```
+
+**Gallery** (PLAN D86)
+
+```sql
+create table world_votes (               -- one upvote per person per listed world
+  world_id uuid references worlds on delete cascade,
+  user_id uuid references profiles on delete cascade,
+  created_at timestamptz default now(),
+  primary key (world_id, user_id)
+);
+
+create table world_flags (               -- the admin area's queue
+  id uuid primary key default gen_random_uuid(),
+  world_id uuid not null references worlds on delete cascade,
+  flagged_by uuid not null references profiles on delete cascade,
+  reason text not null check (reason in ('spam','offensive','copyright','other')),
+  note text,
+  created_at timestamptz default now(),
+  resolved_at timestamptz, resolved_by uuid,  -- an admin's id, from config
+  unique (world_id, flagged_by)
+);
+
+create view gallery_cards as             -- all the gallery reads: a card's fields, nothing of profiles beyond them
+  select w.id, w.name, w.description, w.thumbnail_key, w.listed_at, w.vote_count,
+         p.display_name, p.id as owner_id,
+         exists (select 1 from entitlements e    -- the founder mark (PLAN D87)
+                 where e.user_id = w.owner_id and e.source = 'purchase' and e.ends_at is null) as founder
+  from worlds w join profiles p on p.id = w.owner_id
+  where w.visibility = 'listed' and w.deleted_at is null;
+
+create view profile_karma as             -- worked out live, so it moves with ownership and drops on unlisting
+  select owner_id as user_id, sum(vote_count) as karma
+  from worlds where visibility = 'listed' and deleted_at is null
+  group by owner_id;
+```
+
+- The votes are the truth and `vote_count` their cache: a trigger on `world_votes` keeps it, column privileges keep every other writer off it, and a pgTAP test holds it to `count(*)` after a random run of votes and unvotes.
+- Avatars are served by profile ID from the app's own route (PLAN D54), so a card carries no `avatar_url` and no viewer's address reaches the sign-in provider; `avatar_hidden`, or no photo, makes the route give initials.
+- A founder is anyone with a `purchase` entitlement and no `ends_at`: only the founder lifetime is ever sold without an end (PLAN D90), and a refund ends the row, taking the mark with it. No column stores it; wherever an avatar is shown, the mark is read with it.
+- Staff are the profiles in `ADMIN_USER_IDS` (PLAN D44, D91). Postgres cannot read that config, so server code adds the staff mark to what it sends with an avatar, including `gallery_cards` rows; the list itself never reaches the browser.
+- Hot is `vote_count / (hoursListed + 2)^1.8`, computed in the query with named constants. A stored score waits until that query is slow.
+
 **Administration & entitlements** (PLAN D43–D49)
 
 ```sql
 alter table profiles add column last_seen_at timestamptz;     -- batched from DO connects
 alter table profiles add column suspended_at timestamptz;     -- mirrors the Supabase Auth ban for display/filtering
+alter table profiles add column referral_code text unique;    -- the account's /r/<code> link (PLAN D88)
+alter table profiles add column referred_by uuid references profiles on delete set null;
 
 create table entitlements (                -- what a user may do; the app never checks plan names
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references profiles on delete cascade,
-  source text not null check (source in ('default','grant','stripe')),
-  grants jsonb not null,                   -- e.g. {"maxWorlds": 50, "maxDocBytes": 20971520, "features": ["exportSvgHiRes"]}
+  source text not null check (source in ('default','grant','purchase','promo','referral')),
+  source_ref text,                         -- the purchase, the promo code's id, or the referred profile's id
+  tier text check (tier in ('regular','ultimate')),  -- resolved through config, so a tier's later features reach it (PLAN D87)
+  grants jsonb,                            -- e.g. {"maxWorlds": 50, "maxDocBytes": 20971520, "features": ["exportSvgHiRes"]}
   reason text,                             -- required when source = 'grant'
   granted_by uuid references profiles,
   starts_at timestamptz not null default now(),
   ends_at timestamptz,                     -- null = no expiry
   created_at timestamptz default now(),
-  check (source <> 'grant' or (reason is not null and granted_by is not null))
+  check (source <> 'grant' or (reason is not null and granted_by is not null)),
+  check (tier is not null or grants is not null),
+  unique (user_id, source, source_ref)     -- one reward per referral, one redemption per code, one row per purchase
 );
--- effective entitlements = defaults (config) merged with active rows (later source wins per key)
+-- effective entitlements = defaults (config) merged with active rows: each row's tier from config, then its grants
+-- (later source wins per key). A lifetime purchase is a 'purchase' row with no ends_at.
+
+create table promo_codes (                 -- grant codes (PLAN D88); discount codes live in the merchant of record
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,               -- stored upper-case; meant to be shared, so kept readable
+  tier text not null check (tier in ('regular','ultimate')),
+  days int,                                -- null = for good
+  max_uses int, uses int not null default 0,
+  expires_at timestamptz,
+  note text,                               -- who it is for
+  created_by uuid not null,                -- an admin's id, from config; the creation is audited
+  created_at timestamptz not null default now()
+);
 
 create table admin_audit_log (             -- append-only: triggers reject UPDATE and DELETE
   id bigint generated always as identity primary key,
@@ -715,9 +785,11 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 
 - Stats are plain SQL over `profiles`, `worlds` and `world_snapshots`, run on demand. A rollup table is DEFERRED until those queries get slow.
 - None of these tables is readable or writable by normal users through RLS (except reading your own `entitlements`). `/admin` server code accesses them **with the service role**, after checking the `ADMIN_USER_IDS` config and `aal2`.
-- Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration.
+- Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration. So do the tiers' grants and the prices (PLAN D87).
+- Redeeming a code, crediting a referral and recording a purchase are each one `security definer` RPC or webhook handler that writes the entitlement row in the same transaction as what earned it. A referral's months stack: each row starts where the person's latest referral row ends, at most 12 in all.
 
 - **RLS:** one `security definer` helper, `world_role_of(world_id)`, used by every policy. Members read. Editors and owners update metadata. Only owners manage members, invites, visibility and deletion. pgTAP tests for every policy.
+- **Gallery RLS** (PLAN D86): anyone, signed in or not, reads `gallery_cards`. A signed-in person adds or removes only their own vote, only on a listed world they have no role in, and adds only their own flag; no one reads flags but `/admin`. An owner cannot list a world while `gallery_blocked_reason` is set.
 - Claiming or creating a world is a single RPC that inserts `worlds` + the owner's `world_members` row in one transaction.
 
 ---

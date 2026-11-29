@@ -4,12 +4,13 @@ import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import CanvasPart from '../testing/canvas-part.svelte';
+import EditorPart from '../testing/editor-part.svelte';
 import { labelAnchor, labelOf, onGlyph } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { KEY_POINTER_LEAP_PX, KEY_POINTER_STEP_PX } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
-import MapCanvas from './map-canvas.svelte';
 import { type Point, screenToWorld, worldToScreen } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -57,7 +58,7 @@ async function shown(center: Point = BARE, engine: Engine = immediateEngine): Pr
 	await derived(editor);
 	const page = editor.pageOf(center);
 	editor.view = { centerX: page.x, centerY: page.y, magnification: MAGNIFICATION };
-	render(MapCanvas, { editor, spaceHeld: false });
+	render(EditorPart, { component: CanvasPart, editor });
 	return editor;
 }
 

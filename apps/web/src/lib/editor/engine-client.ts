@@ -4,6 +4,8 @@ import type {
 	DeriveInput,
 	Found,
 	GroundPoint,
+	NameHold,
+	NameTaken,
 	Pointing,
 	Standing,
 } from '@map/engine';
@@ -28,6 +30,13 @@ export interface Engine {
 	 * derived: on the watercourse or the shore within `reachM` of it, or at the point itself.
 	 */
 	stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing>;
+	/**
+	 * Where a name taken in hand would stand if it were let go at a point of the world's map as
+	 * last derived, and its labels there; nothing for a name the map does not set.
+	 */
+	holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined>;
+	/** Where an area's name would stand by itself on the world's map as last derived. */
+	roomiest(worldId: string, id: string): Promise<GroundPoint | undefined>;
 	close(worldId: string): Promise<void>;
 }
 
@@ -39,6 +48,8 @@ export interface EngineWorker {
 		zones(worldId: string, stepM: number): Promise<Found[]>;
 		standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
 		stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing>;
+		holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined>;
+		roomiest(worldId: string, id: string): Promise<GroundPoint | undefined>;
 		close(worldId: string): Promise<void>;
 		/** Resolves once nothing a closed world left behind is still going on. */
 		idle(): Promise<void>;
@@ -90,6 +101,14 @@ export class WorldEngines implements Engine {
 
 	async stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing> {
 		return (await this.#engines.get(worldId)?.worker.api.stand(worldId, at, reachM)) ?? at;
+	}
+
+	async holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined> {
+		return await this.#engines.get(worldId)?.worker.api.holdName(worldId, taken);
+	}
+
+	async roomiest(worldId: string, id: string): Promise<GroundPoint | undefined> {
+		return await this.#engines.get(worldId)?.worker.api.roomiest(worldId, id);
 	}
 
 	async close(worldId: string): Promise<void> {

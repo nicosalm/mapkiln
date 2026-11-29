@@ -21,9 +21,11 @@
 	} from './config';
 	import type { Editor } from './editor.svelte';
 	import { faces } from './faces';
+	import NameBar from './name-bar.svelte';
 	import NameField from './name-field.svelte';
 	import { isArea } from './names';
 	import PointCue from './point-cue.svelte';
+	import ReachHandle from './reach-handle.svelte';
 	import { keyName } from './shortcuts';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun } from './tools';
 	import { type Point, panBy, screenToWorld } from './view';
@@ -65,13 +67,15 @@
 	let renderer = $state.raw<MapRenderer>();
 	let tokens = $state.raw<CanvasTokens>();
 	let cursor = $state.raw<Point>();
+	/** Where the pointer last was on the screen: Alt pressed or let go reads it. */
+	let cursorClient: { clientX: number; clientY: number } | undefined;
 	/**
 	 * The keyboard's pointer, in canvas pixels: shown once an arrow key moves it, gone when the
 	 * mouse moves or the canvas loses the keyboard.
 	 */
 	let keyPointer = $state.raw<Point>();
 	let drag = $state.raw<{
-		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name';
+		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold';
 		pointerId: number;
 		last: Point;
 		from: Point;
@@ -87,6 +91,13 @@
 		 * mark keeps that far from the pointer as it is taken along.
 		 */
 		grip?: Point;
+		/**
+		 * The settlement's, site's, river's or road's name the press began on: a press that
+		 * travels takes the name in hand, to put it elsewhere round its mark or along its line.
+		 */
+		holdId?: string;
+		/** How far from the press the middle of that name is, in canvas pixels: it keeps so as it is taken. */
+		nameGrip?: Point;
 	}>();
 	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
@@ -101,7 +112,9 @@
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
 	const draggedName = $derived(drag?.nameId ? editor.entity(drag.nameId)?.name : undefined);
 	const cursorStyle = $derived.by(() => {
-		if (drag?.kind === 'pan' || drag?.kind === 'move' || drag?.kind === 'name') return 'grabbing';
+		if (drag?.kind === 'pan' || drag?.kind === 'move' || drag?.kind === 'name' || drag?.kind === 'hold') {
+			return 'grabbing';
+		}
 		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
 		if (activeTool.places) {
@@ -133,6 +146,13 @@
 		const at = localPoint(event);
 		const grip = drag?.grip ?? { x: 0, y: 0 };
 		return pageAt({ x: at.x + grip.x, y: at.y + grip.y });
+	}
+
+	/** Where the middle of the name in hand is taken: as far from the pointer as it was at the press. */
+	function heldAt(event: { clientX: number; clientY: number }): Point {
+		const rect = host.getBoundingClientRect();
+		const grip = drag?.nameGrip ?? { x: 0, y: 0 };
+		return pageAt({ x: event.clientX - rect.left + grip.x, y: event.clientY - rect.top + grip.y });
 	}
 
 	function addSamples(event: PointerEvent): void {
@@ -176,10 +196,13 @@
 		if (!panning && !painting && !drawing && !measuring && !pointing) return;
 		host.setPointerCapture(event.pointerId);
 		const at = localPoint(event);
-		const mark = pointing ? editor.markAt(worldPoint(event)) : undefined;
+		// The mark itself takes its settlement along; its name, the name alone.
+		const mark = pointing ? editor.markAt(worldPoint(event), false) : undefined;
 		const pressed = mark?.provenance[0];
 		const drawnAt = mark && editor.screenOf(mark);
-		const named = pointing && !mark ? editor.entity(editor.labelAt(worldPoint(event))?.provenance[0]) : undefined;
+		const label = pointing && !mark ? editor.labelAt(worldPoint(event)) : undefined;
+		const named = editor.entity(label?.provenance[0]);
+		const middle = label && editor.labelMiddle(label);
 		drag = {
 			kind: painting ? 'paint' : drawing ? 'route' : measuring ? 'measure' : pointing ? 'point' : 'pan',
 			pointerId: event.pointerId,
@@ -187,6 +210,9 @@
 			from: at,
 			...(pressed && drawnAt ? { markId: pressed, grip: { x: drawnAt.x - at.x, y: drawnAt.y - at.y } } : {}),
 			...(named && isArea(named.type) ? { nameId: named.id } : {}),
+			...(named && middle && editor.takesInHand(named.type)
+				? { holdId: named.id, nameGrip: { x: middle.x - at.x, y: middle.y - at.y } }
+				: {}),
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
@@ -201,6 +227,7 @@
 
 	function onPointerMove(event: PointerEvent): void {
 		cursor = worldPoint(event);
+		cursorClient = { clientX: event.clientX, clientY: event.clientY };
 		// The pointer takes over from the keyboard's: a route that was drawing is given up.
 		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
 		keyPointer = undefined;
@@ -219,11 +246,17 @@
 		) {
 			const moves = drag.markId !== undefined && editor.canEdit;
 			const names = drag.nameId !== undefined && editor.canEdit;
-			drag = { ...drag, kind: moves ? 'move' : names ? 'name' : 'pan' };
+			const holds = drag.holdId !== undefined && editor.canEdit;
+			drag = { ...drag, kind: moves ? 'move' : names ? 'name' : holds ? 'hold' : 'pan' };
 			editor.pointAt(undefined);
 			editor.aimPoint(undefined);
 			if (moves && drag.markId) editor.startMoving(drag.markId);
 			if (names && drag.nameId) editor.startPlacing(drag.nameId);
+			if (holds && drag.holdId) editor.takeName(drag.holdId);
+		}
+		if (drag.kind === 'hold') {
+			void editor.aimName(heldAt(event), event.altKey);
+			return;
 		}
 		if (drag.kind === 'move') {
 			editor.aimPoint(gripped(event), event.altKey);
@@ -273,6 +306,12 @@
 			void editor.placeAt(nameId, worldPoint(event), event.altKey);
 			return;
 		}
+		if (drag.kind === 'hold') {
+			const at = heldAt(event);
+			drag = undefined;
+			void editor.dropName(at, event.altKey);
+			return;
+		}
 		if (drag.kind === 'point') {
 			drag = undefined;
 			if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
@@ -296,13 +335,17 @@
 		cancelStroke();
 	}
 
-	export function cancelStroke(): void {
+	/** Gives up the press under way, and any stroke or route it draws; whether there was one. */
+	export function cancelStroke(): boolean {
+		const pressed = drag !== undefined || editor.drawingRoute;
 		if (drag?.kind === 'move') editor.cancelMoving();
 		if (drag?.kind === 'name') editor.stopPlacing();
+		if (drag?.kind === 'hold') editor.cancelName();
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
 		editor.cancelStroke();
+		return pressed;
 	}
 
 	/**
@@ -338,6 +381,8 @@
 		const at = keyPointer ? pageAt(keyPointer) : cursor;
 		if (!at) return;
 		if (drag?.kind === 'move' || (activeTool.places && !drag)) editor.aimPoint(at, event.altKey);
+		// Alt takes a name in hand off the places round its mark, to stand right where it is taken.
+		if (drag?.kind === 'hold' && cursorClient) void editor.aimName(heldAt(cursorClient), event.altKey);
 		if (drag?.kind === 'route' || (activeTool.draws && !drag)) editor.aimRoute(at, event.altKey);
 	}
 
@@ -509,6 +554,10 @@
 	});
 
 	$effect(() => {
+		renderer?.setPreviewLabels(editor.previewLabels);
+	});
+
+	$effect(() => {
 		editor.viewport;
 		renderer?.setView({ centerX: editor.view.centerX, centerY: editor.view.centerY, pixelsPerMeter: ppm });
 	});
@@ -528,6 +577,13 @@
 		editor.places;
 		editor.outlineStepM;
 		void editor.outlineSelected();
+	});
+
+	$effect(() => {
+		// So does where the selected area's name would stand by itself.
+		editor.selectedId;
+		editor.places;
+		void editor.findRoomiest();
 	});
 
 	$effect(() => {
@@ -663,4 +719,6 @@
 		></div>
 	{/if}
 	<NameField {editor} />
+	<ReachHandle {editor} />
+	<NameBar {editor} />
 </div>

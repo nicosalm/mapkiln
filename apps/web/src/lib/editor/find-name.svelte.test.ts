@@ -68,7 +68,7 @@ function inView(editor: Editor, ground: Point): boolean {
 	return x >= 0 && x <= widthPx && y >= 0 && y <= heightPx;
 }
 
-const findButton = () => page.getByRole('button', { name: 'Find', exact: true });
+const findButton = () => page.getByRole('button', { name: /^Find/ });
 const field = () => page.getByPlaceholder('Type part of a name');
 const option = (name: string) => page.getByRole('option', { name: new RegExp(`^${name}`) });
 
@@ -85,7 +85,7 @@ describe('finding a name', () => {
 		await expect.element(page.getByText('No name holds “ash”.')).toBeVisible();
 	});
 
-	it('selects the name chosen and brings it into view, from the keyboard', async () => {
+	it('selects the name chosen and puts it in the middle of the map, from the keyboard', async () => {
 		const { editor, grey } = await shown();
 		// Close in on the west forest, which leaves the east one out of view.
 		editor.zoomBy(CLOSER, editor.screenOf(WEST));
@@ -99,6 +99,25 @@ describe('finding a name', () => {
 		expect(editor.selectedId).toBe(grey);
 		await expect.element(field()).not.toBeInTheDocument();
 		expect(inView(editor, EAST)).toBe(true);
+		const label = editor.scene?.labels?.find(({ provenance }) => provenance[0] === grey);
+		if (!label) throw new Error('Greywood has no name on the map');
+		const { x, y } = editor.labelMiddle(label);
+		expect(x).toBeCloseTo(editor.viewport.widthPx / 2, 0);
+		expect(y).toBeCloseTo(editor.viewport.heightPx / 2, 0);
+	});
+
+	it('puts a name chosen in the middle of the map though it was in view already', async () => {
+		const { editor, elder } = await shown();
+		expect(inView(editor, WEST)).toBe(true);
+		await findButton().click();
+		await userEvent.type(field(), 'elder');
+		await option('Elderwood').click();
+		expect(editor.selectedId).toBe(elder);
+		const label = editor.scene?.labels?.find(({ provenance }) => provenance[0] === elder);
+		if (!label) throw new Error('Elderwood has no name on the map');
+		const { x, y } = editor.labelMiddle(label);
+		expect(x).toBeCloseTo(editor.viewport.widthPx / 2, 0);
+		expect(y).toBeCloseTo(editor.viewport.heightPx / 2, 0);
 	});
 
 	it('selects the name clicked, and opens again empty', async () => {
@@ -112,12 +131,55 @@ describe('finding a name', () => {
 		await expect.element(page.getByText('Type part of a name.')).toBeVisible();
 	});
 
+	it('goes down the names found with Tab and up them with Shift Tab, as with the arrow keys', async () => {
+		await shown();
+		await findButton().click();
+		await userEvent.type(field(), 'wood');
+		await expect.element(option('Elderwood')).toHaveAttribute('aria-selected', 'true');
+		await userEvent.keyboard('{Tab}');
+		await expect.element(option('Greywood')).toHaveAttribute('aria-selected', 'true');
+		await expect.element(field()).toHaveFocus();
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+		await expect.element(option('Elderwood')).toHaveAttribute('aria-selected', 'true');
+		await expect.element(field()).toHaveFocus();
+	});
+
+	it('shows the name the keyboard is on, in a tone of its own on the dialog, in either scheme', async () => {
+		await shown();
+		await findButton().click();
+		await userEvent.type(field(), 'wood');
+		await expect.element(option('Elderwood')).toHaveAttribute('aria-selected', 'true');
+		await Promise.all(document.getAnimations().map((animation) => animation.finished));
+		const dialog = page.getByRole('dialog').element();
+		const tones = () => ({
+			on: getComputedStyle(option('Elderwood').element()).backgroundColor,
+			off: getComputedStyle(option('Greywood').element()).backgroundColor,
+			dialog: getComputedStyle(dialog.querySelector('[data-slot=command]') ?? dialog)
+				.backgroundColor,
+		});
+		try {
+			for (const dark of [false, true]) {
+				document.documentElement.classList.toggle('dark', dark);
+				// Read once the colors have changed: mid-change they are the last scheme's blended in.
+				await Promise.all(document.getAnimations().map((animation) => animation.finished));
+				const { on, off, dialog: under } = tones();
+				expect(on, dark ? 'dark' : 'light').not.toBe(under);
+				expect(off).not.toBe(on);
+			}
+		} finally {
+			document.documentElement.classList.remove('dark');
+		}
+	});
+
 	it('has no accessibility violations, closed and listing names', async () => {
 		await shown();
 		expect((await axe.run(document.body)).violations).toEqual([]);
-		await findButton().click();
+		// Opened from the keyboard: a pointer left on the button would hold its tooltip open.
+		findButton().element().focus();
+		await userEvent.keyboard('{Enter}');
 		await userEvent.type(field(), 'wood');
 		await expect.element(option('Greywood')).toBeVisible();
+		await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
 		// Read once the dialog has faded in: mid-fade its colors are the page's blended in.
 		await Promise.all(document.getAnimations().map((animation) => animation.finished));
 		expect((await axe.run(document.body)).violations).toEqual([]);

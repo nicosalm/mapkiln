@@ -3,11 +3,13 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import ThemeMenu from '#lib/components/theme-menu.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ColorToggle from '#lib/editor/color-toggle.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
@@ -21,6 +23,7 @@
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
+	import { STAGES } from '#lib/editor/stages.js';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
@@ -37,10 +40,15 @@
 	let current = $state.raw<LoadState>({ status: 'loading' });
 	let canvas = $state<MapCanvas>();
 	let find = $state<FindName>();
+	/** The top bar's button for the stage's panel: the keyboard goes back to it when Escape closes the panel. */
+	let panelToggle = $state<HTMLButtonElement | null>(null);
 	let spaceHeld = $state(false);
 	let world: OpenWorld | undefined;
 
 	const SPACE = ' ';
+	const EXPORT_LABEL = 'Export backup';
+	/** A divider between the top bar's groups of controls, as tall as a control's icon. */
+	const GROUP_GAP = 'mx-1 data-vertical:h-5 data-vertical:self-center';
 	/** When the page began to open its world, by the page's clock. */
 	const openingSince = performance.now();
 	const OPENING = { label: 'Opening the world', done: 'World opened' };
@@ -77,6 +85,16 @@
 		};
 	}
 
+	/** Closes the stage's panel, giving the keyboard back to its button if the keyboard was in it. */
+	function closePanel(editor: Editor): void {
+		const panel = STAGE_PANELS[editor.stage];
+		if (!panel.isOpen(editor)) return;
+		panel.setOpen(editor, false);
+		void tick().then(() => {
+			if (document.activeElement === document.body) panelToggle?.focus();
+		});
+	}
+
 	async function exportCurrent() {
 		try {
 			await exportWorld(data.worldId);
@@ -102,6 +120,9 @@
 			});
 
 		const toolKeys = Object.fromEntries(TOOLS.map((tool) => [tool.shortcut, run((editor) => (editor.tool = tool.id))]));
+		const stageKeys = Object.fromEntries(
+			STAGES.map((stage) => [stage.shortcut, run((editor) => (editor.stage = stage.id))]),
+		);
 		const optionKeys = Object.fromEntries(
 			AREA_OPTION_KEYS.map((key, index) => [
 				key,
@@ -113,6 +134,7 @@
 			window,
 			{
 				...toolKeys,
+				...stageKeys,
 				...optionKeys,
 				[SHORTCUTS.undo]: run((editor) => editor.undo(), held),
 				[SHORTCUTS.redo]: run((editor) => editor.redo(), held),
@@ -123,10 +145,18 @@
 				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),
 				[SHORTCUTS.grid]: run((editor) => editor.toggleGrid()),
 				[SHORTCUTS.find]: run(() => find?.show()),
+				[SHORTCUTS.nameHidden]: run((editor) => editor.toggleBarName()),
+				[SHORTCUTS.nameSmaller]: run((editor) => editor.resizeBarName(-1), held),
+				[SHORTCUTS.nameLarger]: run((editor) => editor.resizeBarName(1), held),
+				[SHORTCUTS.nameSize]: run((editor) => editor.resizeBarName(0)),
+				[SHORTCUTS.namePlacement]: run((editor) => editor.placeBarName()),
+				// Escape backs out of the innermost thing first: a press under way, a line measured,
+				// what is being placed or is selected; only with nothing else does the panel close.
 				Escape: run((editor) => {
-					canvas?.cancelStroke();
-					editor.clearMeasurement();
-					editor.escape();
+					const pressed = canvas?.cancelStroke() ?? false;
+					const measured = editor.clearMeasurement();
+					if (pressed || measured || editor.escape()) return;
+					closePanel(editor);
 				}),
 			},
 			// The library skips held keys by default; `run` decides what a held key does.
@@ -161,55 +191,65 @@
 </svelte:head>
 
 <div class="flex h-full flex-col">
-	<header class="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-b px-3">
+	<!--
+		The top bar: the world, the stages, and what acts on the whole world, in groups: its look
+		(where it is edited), finding and the stage's panel, then its backup and the theme. Every
+		control is one height, and the stages stay in the middle however the sides fill.
+	-->
+	<header class="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b px-3">
 		<div class="flex min-w-0 items-center gap-2">
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<Button {...props} href="/" variant="ghost" size="icon" aria-label="All worlds">
-						<ArrowLeftIcon />
-					</Button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content side="bottom">All worlds</Tooltip.Content>
-		</Tooltip.Root>
-		<h1 class="min-w-0 truncate text-sm font-semibold tracking-tight">
-			{current.status === 'ready' ? current.editor.world.summary.name : SITE.name}
-		</h1>
-		{#if current.status === 'ready'}
-			<SaveStatus editor={current.editor} />
-		{/if}
+			<Tooltip.Root>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} href="/" variant="ghost" size="icon" aria-label="All worlds">
+							<ArrowLeftIcon />
+						</Button>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content side="bottom">All worlds</Tooltip.Content>
+			</Tooltip.Root>
+			<h1 class="min-w-0 truncate text-sm font-semibold tracking-tight">
+				{current.status === 'ready' ? current.editor.world.summary.name : SITE.name}
+			</h1>
+			{#if current.status === 'ready'}
+				<SaveStatus editor={current.editor} />
+			{/if}
 		</div>
 		<div class="flex items-center">
 			{#if current.status === 'ready'}
 				<StageSwitch editor={current.editor} />
 			{/if}
 		</div>
-		<div class="flex items-center justify-end gap-1">
+		<div class="flex min-w-0 items-center justify-end gap-1">
 			{#if current.status === 'ready'}
 				{@const editor = current.editor}
 				{@const panel = STAGE_PANELS[editor.stage]}
-				{@const open = panel.isOpen(editor)}
 				<!-- The world's colors and typeface are part of the world: where it is only viewed they are not changed. -->
 				{#if editor.canEdit}
 					<ColorToggle {editor} />
 					<TypefaceToggle {editor} />
+					<Separator orientation="vertical" class={GROUP_GAP} />
 				{/if}
 				<FindName bind:this={find} {editor} />
-				<Button
-					variant="ghost"
-					size="sm"
-					aria-pressed={open}
-					class={open ? 'bg-surface-hover' : undefined}
-					onclick={() => panel.setOpen(editor, !open)}
+				<Toggle
+					bind:ref={panelToggle}
+					pressed={panel.isOpen(editor)}
+					onPressedChange={(open) => panel.setOpen(editor, open)}
 				>
 					<panel.icon />
 					{panel.label}
-				</Button>
-				<Button variant="ghost" size="sm" onclick={exportCurrent}>
-					<DownloadIcon />
-					Export backup
-				</Button>
+				</Toggle>
+				<Separator orientation="vertical" class={GROUP_GAP} />
+				<Tooltip.Root>
+					<Tooltip.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="ghost" size="icon" aria-label={EXPORT_LABEL} onclick={exportCurrent}>
+								<DownloadIcon />
+							</Button>
+						{/snippet}
+					</Tooltip.Trigger>
+					<Tooltip.Content side="bottom">{EXPORT_LABEL}</Tooltip.Content>
+				</Tooltip.Root>
 			{/if}
 			<ThemeMenu />
 		</div>

@@ -1,5 +1,6 @@
 // Zod schemas for document records (DATA_MODEL §4). Loose objects keep unknown fields, so
 // data written by newer clients survives older code.
+import { LABEL_SIZE_SCALE, PLACES_ROUND_A_MARK } from '@map/engine';
 import { z } from 'zod';
 
 export const SCHEMA_VERSION = 4;
@@ -179,14 +180,50 @@ export const FeatureAnchorSchema = z.looseObject({
 });
 
 /**
- * How a name's label is placed (DATA_MODEL §4.7): by itself, or at a point it was put at by
- * hand. Read on its own, so that a label gone wrong costs a name nothing but its placement.
+ * How a name's label is set (DATA_MODEL §4.7), beside what its style says. Read on its own, so
+ * that a label gone wrong costs a name nothing but its label; each part is read on its own too,
+ * so that one gone wrong costs the label nothing but that part.
  */
 export const LabelSchema = z.looseObject({
-	placement: z
-		.union([z.literal('auto'), z.looseObject({ manual: z.looseObject({ pos: BinarySchema }) })])
-		.optional(),
+	placement: z.unknown().optional(),
+	hidden: z.unknown().optional(),
+	sizeScale: z.unknown().optional(),
 });
+
+/**
+ * Where a name's label stands: by itself, or where it was put by hand. A zone's or a polity's
+ * name stands nearest a point of its ground, a river's or a road's on the point of its line
+ * nearest a point, both kept as points of the world; a settlement's or a site's in a place
+ * round its mark, or as far from its mark on paper as it was put.
+ */
+export const PlacedAtSchema = z.looseObject({ manual: z.looseObject({ pos: BinarySchema }) });
+export const PlacedRoundSchema = z.looseObject({
+	manual: z.looseObject({
+		place: z
+			.number()
+			.int()
+			.min(0)
+			.max(PLACES_ROUND_A_MARK - 1),
+	}),
+});
+export const PlacedOffSchema = z.looseObject({
+	manual: z.looseObject({ offsetMm: z.looseObject({ x: z.number(), y: z.number() }) }),
+});
+export const LabelPlacementSchema = z.union([
+	z.literal('auto'),
+	PlacedAtSchema,
+	PlacedRoundSchema,
+	PlacedOffSchema,
+]);
+
+/** A label that is hidden says so; one that is shown says nothing. */
+export const LabelHiddenSchema = z.literal(true);
+
+/** How much larger or smaller a name is set than its style says. */
+export const LabelSizeScaleSchema = z
+	.number()
+	.min(LABEL_SIZE_SCALE.least)
+	.max(LABEL_SIZE_SCALE.most);
 
 /**
  * The class of a named thing that has one of its own (DATA_MODEL §4.4): a polity's, as its

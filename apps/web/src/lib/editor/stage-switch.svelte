@@ -2,6 +2,8 @@
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import type { Editor } from './editor.svelte';
+	import ShortcutHint from './shortcut-hint.svelte';
+	import { ariaShortcut, chordCue } from './shortcuts';
 	import { STAGES } from './stages';
 
 	let { editor }: { editor: Editor } = $props();
@@ -16,7 +18,6 @@
 <ToggleGroup.Root
 	type="single"
 	variant="outline"
-	size="sm"
 	bind:value={() => editor.stage, enter}
 	aria-label="Stage"
 >
@@ -25,7 +26,12 @@
 		<Tooltip.Root>
 			<Tooltip.Trigger>
 				{#snippet child({ props })}
-					<ToggleGroup.Item {...props} value={stage.id} class="gap-1.5 px-3! text-sm">
+					<ToggleGroup.Item
+						{...props}
+						value={stage.id}
+						aria-keyshortcuts={ariaShortcut(stage.shortcut)}
+						class="gap-1.5 px-3! text-sm"
+					>
 						{stage.label}
 						{#if stage.waiting && waiting > 0}
 							<span
@@ -35,10 +41,21 @@
 								{waiting}<span class="sr-only">{` ${stage.waiting.what}`}</span>
 							</span>
 						{/if}
+						<!-- Its key, after its name as a menu shows one: the stage names it to assistive technology. -->
+						<span
+							aria-hidden="true"
+							data-slot="key-cue"
+							class="text-fg-muted text-2xs group-data-[state=on]/toggle:text-fg font-medium tabular-nums"
+						>
+							{chordCue(stage.shortcut)}
+						</span>
 					</ToggleGroup.Item>
 				{/snippet}
 			</Tooltip.Trigger>
-			<Tooltip.Content side="bottom" class="max-w-56">{stage.hint}</Tooltip.Content>
+			<Tooltip.Content side="bottom" class="flex max-w-64 items-center gap-2">
+				{stage.hint}
+				<ShortcutHint binding={stage.shortcut} />
+			</Tooltip.Content>
 		</Tooltip.Root>
 	{/each}
 </ToggleGroup.Root>

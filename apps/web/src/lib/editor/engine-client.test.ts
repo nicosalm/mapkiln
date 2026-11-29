@@ -57,6 +57,8 @@ function workers() {
 				zones: async () => [],
 				standing: async () => undefined,
 				stand: async (_id, at) => at,
+				holdName: async () => undefined,
+				roomiest: async () => undefined,
 				close: async (worldId) => {
 					made.closed.push(worldId);
 				},

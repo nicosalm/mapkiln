@@ -26,6 +26,7 @@ import {
 import type { Paths64 } from 'clipper2-ts';
 import { wetOf } from './course-water';
 import { type Laid, laidAlong, maxOf, segmentMeets, type Turned, type Walked } from './label-along';
+import { heldAt, type LabelOverride, type LabelOverrides, sizeScaleOf } from './label-overrides';
 import {
 	boxesBefore,
 	boxRound,
@@ -108,6 +109,13 @@ export interface NamedLine {
 	 * it stands as near the middle of its line as it can.
 	 */
 	near?: { x: number; y: number };
+	/**
+	 * Where on the page its name was put by hand, on its line: it is set there, before every
+	 * other name and whatever else is there, and only its repeats find their own places.
+	 */
+	heldAt?: { x: number; y: number };
+	/** Every size its name is set at, as a share of the size its style gives it there. */
+	sizeScale?: number;
 	/** The key its own segments go by among the roads and water names keep off, which it may run beside. */
 	own?: string;
 }
@@ -127,6 +135,8 @@ interface Candidate {
 	from: number;
 	to: number;
 	side: LineSide;
+	/** Where its side stands in its style's list. */
+	rank: number;
 }
 
 /** Results kept between derives: each is what a fresh computation would give. */
@@ -140,6 +150,7 @@ export class LineLabelCache {
 			text: string;
 			near?: Point;
 			own?: string;
+			override?: LabelOverride;
 			line: NamedLine;
 		}
 	>();
@@ -152,9 +163,12 @@ export class LineLabelCache {
 			text: string;
 			classId: string;
 			own?: string;
+			override?: LabelOverride;
 			line: NamedLine;
 		}
 	>();
+	/** Each line's name put by hand as last laid, by the id of the entity it is named by. */
+	held = new Map<string, HeldAlong>();
 	/** Each line's stretches walked, kept for the very same line walked in the same steps. */
 	walks = new WeakMap<NamedLine, { stepM: number; walks: Walked[] }>();
 	/** Each line's stretches for a name scored, by what they were scored for: a span, a rule, a scale. */
@@ -198,12 +212,14 @@ export function riverLines(
 	ground: CourseGround,
 	ownOf: (course: Watercourse) => string | undefined,
 	cache: LineLabelCache,
+	overrides: LabelOverrides = {},
 ): NamedLine[] {
 	const now: LineLabelCache['rivers'] = new Map();
 	const lines = held.flatMap(({ id, course, x, y }) => {
 		const text = names[id];
 		if (!text) return [];
 		const own = ownOf(course);
+		const override = overrides[id];
 		const last = cache.rivers.get(id);
 		const same =
 			last !== undefined &&
@@ -214,13 +230,38 @@ export function riverLines(
 			last.text === text &&
 			last.near?.x === x &&
 			last.near?.y === y &&
-			last.own === own;
-		const line = same ? last.line : courseLine(id, text, course, ground, { x, y }, own);
-		now.set(id, { course, ground, text, near: { x, y }, ...(own ? { own } : {}), line });
+			last.own === own &&
+			sameAlong(last.override, override);
+		const line = same ? last.line : courseLine(id, text, course, ground, { x, y }, own, override);
+		now.set(id, {
+			course,
+			ground,
+			text,
+			near: { x, y },
+			...(own ? { own } : {}),
+			...(override ? { override } : {}),
+			line,
+		});
 		return [line];
 	});
 	cache.rivers = now;
 	return lines;
+}
+
+/** Whether two labels' overrides set a line's name alike: as large, and put at the same point if at all. */
+function sameAlong(a: LabelOverride | undefined, b: LabelOverride | undefined): boolean {
+	const at = heldAt(a?.held);
+	const bt = heldAt(b?.held);
+	return sizeScaleOf(a) === sizeScaleOf(b) && at?.x === bt?.x && at?.y === bt?.y;
+}
+
+/** What a line's name was put by hand and sized to, as its line carries it. */
+function alongOf(
+	override: LabelOverride | undefined,
+	heldOn: { x: number; y: number } | undefined,
+): Pick<NamedLine, 'heldAt' | 'sizeScale'> {
+	const scale = sizeScaleOf(override);
+	return { ...(heldOn ? { heldAt: heldOn } : {}), ...(scale === 1 ? {} : { sizeScale: scale }) };
 }
 
 /**
@@ -237,9 +278,11 @@ export function roadLines(
 	}[],
 	liftPerM: number,
 	cache: LineLabelCache,
+	overrides: LabelOverrides = {},
 ): NamedLine[] {
 	const now: LineLabelCache['roads'] = new Map();
 	const lines = named.map(({ entityId, text, classId, item, own }) => {
+		const override = overrides[entityId];
 		const last = cache.roads.get(entityId);
 		const same =
 			last !== undefined &&
@@ -247,9 +290,20 @@ export function roadLines(
 			last.liftPerM === liftPerM &&
 			last.text === text &&
 			last.classId === classId &&
-			last.own === own;
-		const line = same ? last.line : routeLine(entityId, text, classId, item, liftPerM, own);
-		now.set(entityId, { item, liftPerM, text, classId, own, line });
+			last.own === own &&
+			sameAlong(last.override, override);
+		const line = same
+			? last.line
+			: routeLine(entityId, text, classId, item, liftPerM, own, override);
+		now.set(entityId, {
+			item,
+			liftPerM,
+			text,
+			classId,
+			own,
+			...(override ? { override } : {}),
+			line,
+		});
 		return line;
 	});
 	cache.roads = now;
@@ -275,6 +329,7 @@ export function courseLine(
 	{ land, quantumM, liftPerM }: CourseGround,
 	near?: { x: number; y: number },
 	own?: string,
+	override?: LabelOverride,
 ): NamedLine {
 	const stretches: LineStretch[] = [];
 	let nearest = Number.POSITIVE_INFINITY;
@@ -315,14 +370,58 @@ export function courseLine(
 		}
 	}
 	close();
+	const putAt = heldAt(override?.held);
 	return {
 		id,
 		text,
 		classId: 'watercourse',
 		stretches,
 		...(nearAt ? { near: nearAt } : {}),
+		...alongOf(override, putAt && nearestOnLine(stretches, putAt, liftPerM)),
 		...(own ? { own } : {}),
 	};
+}
+
+/**
+ * The point of a line's stretches nearest a point of the ground, by the ground under each, where
+ * it is drawn on the page. A name put on a line by hand is set there.
+ */
+function nearestOnLine(
+	stretches: readonly LineStretch[],
+	at: { x: number; y: number },
+	liftPerM: number,
+): { x: number; y: number } | undefined {
+	const on = nearestPoint(stretches, at, liftPerM);
+	return on && { x: on.x, y: on.y };
+}
+
+/**
+ * The point of a line's stretches nearest a point of the ground, by the ground under each, or
+ * with no lift a point of the page, by where each is drawn: that point where it is drawn on the
+ * page, with the height of the ground under it.
+ */
+function nearestPoint(
+	stretches: readonly LineStretch[],
+	at: { x: number; y: number },
+	liftPerM: number,
+): { x: number; y: number; heightM: number } | undefined {
+	let nearest = Number.POSITIVE_INFINITY;
+	let on: { x: number; y: number; heightM: number } | undefined;
+	for (const { points, heightsM } of stretches) {
+		for (let k = 0; k + 1 < points.length; k += 2) {
+			const x = points[k] ?? 0;
+			const y = points[k + 1] ?? 0;
+			const heightM = heightsM[k / 2] ?? 0;
+			const dx = x - at.x;
+			const dy = y + heightM * liftPerM - at.y;
+			const apart = dx * dx + dy * dy;
+			if (apart < nearest) {
+				nearest = apart;
+				on = { x, y, heightM };
+			}
+		}
+	}
+	return on;
 }
 
 /**
@@ -336,19 +435,17 @@ export function routeLine(
 	{ runs, look }: LineItem,
 	liftPerM: number,
 	own?: string,
+	override?: LabelOverride,
 ): NamedLine {
 	const halfM = look.widthM / 2 + (look.rim?.widthM ?? 0);
-	return {
-		id,
-		text,
-		classId,
-		stretches: runs.map((run) => ({
-			points: runOnPage(run, liftPerM),
-			heightsM: run.heightsM,
-			halvesM: new Float64Array(run.heightsM.length).fill(halfM),
-		})),
-		...(own ? { own } : {}),
-	};
+	const stretches = runs.map((run) => ({
+		points: runOnPage(run, liftPerM),
+		heightsM: run.heightsM,
+		halvesM: new Float64Array(run.heightsM.length).fill(halfM),
+	}));
+	const putAt = heldAt(override?.held);
+	const heldOn = putAt && nearestOnLine(stretches, putAt, liftPerM);
+	return { id, text, classId, stretches, ...alongOf(override, heldOn), ...(own ? { own } : {}) };
 }
 
 /**
@@ -502,7 +599,7 @@ function stretchesOf(
 			Math.round(Math.abs(cy / cx) / STEEP_STEP) * STEEP_WEIGHT +
 			Math.round(away / awayStepM) * AWAY_WEIGHT;
 		rule.sides.forEach((side, rank) => {
-			found.push({ score: base + rank * SIDE_WEIGHT, walk: walkIndex, from, to, side });
+			found.push({ score: base + rank * SIDE_WEIGHT, walk: walkIndex, from, to, side, rank });
 		});
 	}
 	return found;
@@ -524,12 +621,240 @@ function trackingsOf({ trackingEm, leastTrackingEm = trackingEm }: LineLabelStyl
  * The sizes a line's name is tried at: its style's own, then each `SMALLER_BY` of the one
  * before, down to its style's smallest.
  */
-function sizesOf({ sizePt, smallestPt = sizePt }: LineLabelStyle): number[] {
-	const sizes = [sizePt];
-	for (let size = sizePt * SMALLER_BY; size >= smallestPt - SIZE_EPSILON_PT; size *= SMALLER_BY) {
+function sizesOf({ sizePt, smallestPt }: LineLabelStyle, scale = 1): number[] {
+	const own = sizePt * scale;
+	const least = smallestPt ?? own;
+	const sizes = [own];
+	for (let size = own * SMALLER_BY; size >= least - SIZE_EPSILON_PT; size *= SMALLER_BY) {
 		sizes.push(size);
 	}
 	return sizes;
+}
+
+/** A line's stretches walked in steps of `stepM`, in the order their left ends stand: kept with the line. */
+function walksOf(line: NamedLine, stepM: number, cache: LineLabelCache): Walked[] {
+	const kept = cache.walks.get(line);
+	if (kept?.stepM === stepM) return kept.walks;
+	const easeSteps = Math.round(EASE_MM / STEP_MM);
+	// In the order their left ends stand, so the order the line gives them in counts for nothing.
+	const walks = line.stretches
+		.flatMap((stretch) => walked(stretch, stepM, easeSteps) ?? [])
+		.sort((a, b) => (a.xs[0] ?? 0) - (b.xs[0] ?? 0) || (a.ys[0] ?? 0) - (b.ys[0] ?? 0));
+	cache.walks.set(line, { stepM, walks });
+	return walks;
+}
+
+/** A line's walks run on past their ends as far as its style lets its name run on. */
+function runOnWalks(walks: readonly Walked[], rule: LineLabelStyle): readonly Walked[] {
+	const runOnSteps = Math.round((rule.runOnMm ?? 0) / STEP_MM);
+	return runOnSteps > 0 ? walks.map((walk) => runOn(walk, runOnSteps)) : walks;
+}
+
+/** A line's name put by hand, as laid: where, at what size and spacing, and its label. */
+export interface HeldAlong {
+	line: NamedLine;
+	laid: Laid;
+	/** The middle of the stretch it runs along: the line's other names keep their distance from it. */
+	x: number;
+	y: number;
+	sizePt: number;
+	trackingEm: number;
+	item: LabelItem;
+}
+
+/**
+ * Every stretch of a walked line that holds a name this many steps long and runs no steeper than
+ * its style allows, the one whose middle lies nearest a point of the page first, each on every
+ * side its style lists, the first listed first.
+ */
+function stretchesNearest(
+	walks: readonly Walked[],
+	span: number,
+	rule: LineLabelStyle,
+	at: { x: number; y: number },
+): Candidate[] {
+	const found: Candidate[] = [];
+	walks.forEach(({ xs, ys }, walk) => {
+		for (let from = 0; from + span < xs.length; from += STRIDE_STEPS) {
+			const to = from + span;
+			const cx = (xs[to] ?? 0) - (xs[from] ?? 0);
+			const cy = (ys[to] ?? 0) - (ys[from] ?? 0);
+			if (cx === 0 || Math.abs(cy) > rule.steepest * Math.abs(cx)) continue;
+			const middle = from + Math.floor(span / 2);
+			const dx = (xs[middle] ?? 0) - at.x;
+			const dy = (ys[middle] ?? 0) - at.y;
+			const away = dx * dx + dy * dy;
+			rule.sides.forEach((side, rank) => {
+				found.push({ score: away, walk, from, to, side, rank });
+			});
+		}
+	});
+	return found.sort(
+		(a, b) => a.score - b.score || a.rank - b.rank || a.walk - b.walk || a.from - b.from,
+	);
+}
+
+/**
+ * A line's name laid as near the point of its line it was put at as the line lets it, whatever
+ * else is there: centered on the stretch whose middle lies nearest that point, on the first side
+ * its style lists that keeps it off its own line, at its own size and spacing, or where no
+ * stretch near holds it so, closer and then smaller step by step, as a name set by itself is.
+ */
+function layHeld(
+	line: NamedLine,
+	at: { x: number; y: number },
+	rule: LineLabelStyle,
+	face: Face,
+	faceId: FaceId,
+	view: LabelView,
+	cache: LineLabelCache,
+	settings: Map<string, Setting>,
+): HeldAlong | undefined {
+	const { metersPerMm, liftPerM, extent } = view;
+	const stepM = STEP_MM * metersPerMm;
+	const along = runOnWalks(walksOf(line, stepM, cache), rule);
+	const own = ownSegments(line, CELL_MM * metersPerMm, extent, cache);
+	const haloM = rule.halo.widthMm * metersPerMm;
+	const gapM = rule.gapMm * metersPerMm;
+	const leastBendM = LEAST_BEND_MM * metersPerMm;
+	for (const sizePt of sizesOf(rule, line.sizeScale)) {
+		const emM = sizePt * MM_PER_PT * metersPerMm;
+		const scale = emM / face.unitsPerEm;
+		for (const trackingEm of trackingsOf(rule)) {
+			const setting = setIn(face, line.text, settings, settings, trackingEm);
+			const span = Math.ceil((setting.advance * scale * (1 + 2 * END_ROOM)) / stepM);
+			let tried = 0;
+			for (const candidate of stretchesNearest(along, span, rule, at)) {
+				if (tried >= TRIES) break;
+				const walk = along[candidate.walk];
+				if (!walk) continue;
+				tried += 1;
+				const beside = candidate.side !== 'on';
+				const halfM = maxOf(walk.halves, candidate.from, candidate.to);
+				const laid = laidAlong(
+					walk,
+					candidate,
+					setting,
+					face,
+					scale,
+					gapM,
+					haloM,
+					liftPerM,
+					leastBendM,
+					(box, glyph) => inside(box, extent) && !(beside && lineMeets(own, glyph, box, halfM)),
+				);
+				if (!laid) continue;
+				const middle = Math.floor((candidate.from + candidate.to) / 2);
+				return {
+					line,
+					laid,
+					x: walk.xs[middle] ?? 0,
+					y: walk.ys[middle] ?? 0,
+					sizePt,
+					trackingEm,
+					item: labelItem(
+						`${LABEL_PREFIX}${line.id}`,
+						line,
+						rule,
+						faceId,
+						emM,
+						haloM,
+						laid,
+						liftPerM,
+					),
+				};
+			}
+		}
+	}
+	return undefined;
+}
+
+/** Whether a box lies within the world's edges. */
+function inside(box: Bounds, extent: Bounds): boolean {
+	return (
+		box.minX >= extent.minX &&
+		box.maxX <= extent.maxX &&
+		box.minY >= extent.minY &&
+		box.maxY <= extent.maxY
+	);
+}
+
+/** The names of lines put by hand, each laid where it was put, and what each laid name's glyphs cover. */
+export interface LinesHeld {
+	items: LabelItem[];
+	boxes: Map<string, readonly Bounds[]>;
+	/** Each line's name as laid, by the id of the entity it is named by. */
+	laid: ReadonlyMap<string, HeldAlong>;
+}
+
+/**
+ * The names of lines put by hand, each laid as near where it was put as its line lets it,
+ * whatever else is there: they are set before every other name, which keeps clear of them. A
+ * line's name laid as it was at the last derive is the very same.
+ */
+export function heldAlong(
+	lines: readonly NamedLine[],
+	style: LabelStyle,
+	faces: FaceSet,
+	view: LabelView,
+	cache: LineLabelCache,
+	typeface: Typeface = DEFAULT_TYPEFACE,
+): LinesHeld {
+	const items: LabelItem[] = [];
+	const boxes = new Map<string, readonly Bounds[]>();
+	const laid = new Map<string, HeldAlong>();
+	const settings = new Map<string, Setting>();
+	for (const line of lines) {
+		const at = line.heldAt;
+		const rule = style.lines[line.classId];
+		if (!at || !rule || !line.text) continue;
+		const faceId = faceIdOf(typeface, rule.face);
+		const face = faces.get(faceId);
+		if (!face) continue;
+		const made = layHeld(line, at, rule, face, faceId, view, cache, settings);
+		if (!made) continue;
+		const last = cache.held.get(line.id);
+		const held = last?.item.key === made.item.key ? { ...made, item: last.item } : made;
+		laid.set(line.id, held);
+		items.push(held.item);
+		boxes.set(held.item.id, held.laid.boxes);
+	}
+	cache.held = laid;
+	return { items, boxes, laid };
+}
+
+/**
+ * Where a line's name would be laid if it were put at the point of its line nearest a point of
+ * the page, as the last derive drew the line: that ground point, to keep, and the name as laid
+ * there. Nothing for a line the last derive did not name.
+ */
+export function heldAlongAt(
+	id: string,
+	page: { x: number; y: number },
+	style: LabelStyle,
+	faces: FaceSet,
+	view: LabelView,
+	cache: LineLabelCache,
+	quantumM: number,
+	typeface: Typeface = DEFAULT_TYPEFACE,
+): { at: { x: number; y: number }; laid: HeldAlong } | undefined {
+	const line = cache.rivers.get(id)?.line ?? cache.roads.get(id)?.line;
+	const rule = line && style.lines[line.classId];
+	if (!line || !rule) return undefined;
+	const faceId = faceIdOf(typeface, rule.face);
+	const face = faces.get(faceId);
+	if (!face) return undefined;
+	const pointed = nearestPoint(line.stretches, page, 0);
+	if (!pointed) return undefined;
+	// Kept in whole world units, as the document keeps it, and found again from there as a derive finds it.
+	const groundY = pointed.y + pointed.heightM * view.liftPerM;
+	const at = {
+		x: Math.round(pointed.x / quantumM) * quantumM + 0,
+		y: Math.round(groundY / quantumM) * quantumM + 0,
+	};
+	const on = nearestOnLine(line.stretches, at, view.liftPerM);
+	const laid = on && layHeld(line, on, rule, face, faceId, view, cache, new Map());
+	return laid && { at, laid };
 }
 
 const EMPTY: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
@@ -691,6 +1016,7 @@ export function lineLabels(
 	cache: LineLabelCache,
 	crossings?: Crossings,
 	typeface: Typeface = DEFAULT_TYPEFACE,
+	held: ReadonlyMap<string, HeldAlong> = new Map(),
 ): LabelItem[] {
 	const { metersPerMm, liftPerM, extent } = view;
 	const cellM = CELL_MM * metersPerMm;
@@ -825,7 +1151,6 @@ export function lineLabels(
 	);
 	const placedNow = new Map<string, Placed>();
 	const stepM = STEP_MM * metersPerMm;
-	const easeSteps = Math.round(EASE_MM / STEP_MM);
 	const settings = new Map<string, Setting>();
 	const items: LabelItem[] = [];
 	const leastBendM = LEAST_BEND_MM * metersPerMm;
@@ -845,6 +1170,7 @@ export function lineLabels(
 		wanted: number,
 		apartM: number,
 		rule: LineLabelStyle,
+		first?: HeldAlong,
 	): Laid[] => {
 		const span = Math.ceil((setting.advance * scale * (1 + 2 * END_ROOM)) / stepM);
 		const own = ownSegments(line, cellM, extent, cache);
@@ -862,7 +1188,8 @@ export function lineLabels(
 				.sort((a, b) => a.score - b.score || a.walk - b.walk || a.from - b.from);
 			scored.set(key, candidates);
 		}
-		const placed: { laid: Laid; x: number; y: number }[] = [];
+		// A name put by hand stands first: its repeats keep their distance from it.
+		const placed: { laid: Laid; x: number; y: number }[] = first ? [first] : [];
 		while (placed.length < wanted) {
 			let chosen: { laid: Laid; x: number; y: number } | undefined;
 			let crossed: typeof chosen;
@@ -911,7 +1238,7 @@ export function lineLabels(
 			for (const box of pick.laid.boxes) take(box);
 			placed.push(pick);
 		}
-		return placed.map(({ laid }) => laid);
+		return placed.slice(first ? 1 : 0).map(({ laid }) => laid);
 	};
 	for (const { line, rule } of named) {
 		const faceId = faceIdOf(typeface, rule.face);
@@ -932,28 +1259,23 @@ export function lineLabels(
 		}
 		const haloM = rule.halo.widthMm * metersPerMm;
 		const gapM = rule.gapMm * metersPerMm;
-		// In the order their left ends stand, so the order the line gives them in counts for nothing.
-		const kept = cache.walks.get(line);
-		const walks =
-			kept?.stepM === stepM
-				? kept.walks
-				: line.stretches
-						.flatMap((stretch) => walked(stretch, stepM, easeSteps) ?? [])
-						.sort((a, b) => (a.xs[0] ?? 0) - (b.xs[0] ?? 0) || (a.ys[0] ?? 0) - (b.ys[0] ?? 0));
-		if (kept?.stepM !== stepM) cache.walks.set(line, { stepM, walks });
-		const runOnSteps = Math.round((rule.runOnMm ?? 0) / STEP_MM);
-		const along = runOnSteps > 0 ? walks.map((walk) => runOn(walk, runOnSteps)) : walks;
+		const walks = walksOf(line, stepM, cache);
+		const along = runOnWalks(walks, rule);
 		const lengthM = walks.reduce((sum, walk) => sum + (walk.xs.length - 1) * stepM, 0);
 		const repeatM = rule.repeatMm * metersPerMm;
 		const wanted = Math.max(1, Math.floor(lengthM / repeatM));
 		const own: LabelItem[] = [];
 		const boxes: Bounds[] = [];
+		// A name put by hand was set before every other: its repeats take its size and spacing.
+		const first = held.get(line.id);
+		const firstOf = first?.line === line ? first : undefined;
+		const tried = firstOf ? [firstOf.sizePt] : sizesOf(rule, line.sizeScale);
 		// At its own size, spaced as its style says, where its line has room; closer step by step
 		// where it has not, and then smaller.
-		sizes: for (const sizePt of sizesOf(rule)) {
+		sizes: for (const sizePt of tried) {
 			const emM = sizePt * MM_PER_PT * metersPerMm;
 			const scale = emM / face.unitsPerEm;
-			for (const trackingEm of trackingsOf(rule)) {
+			for (const trackingEm of firstOf ? [firstOf.trackingEm] : trackingsOf(rule)) {
 				const setting = setIn(face, line.text, settings, settings, trackingEm);
 				const placed = placeAlong(
 					line,
@@ -966,8 +1288,10 @@ export function lineLabels(
 					wanted,
 					repeatM / 2,
 					rule,
+					firstOf,
 				);
-				placed.forEach((laid, index) => {
+				placed.forEach((laid, at) => {
+					const index = at + (firstOf ? 1 : 0);
 					const repeat = index > 0 ? `${REPEAT_SEPARATOR}${index + 1}` : '';
 					own.push(
 						labelItem(
@@ -983,7 +1307,7 @@ export function lineLabels(
 					);
 					boxes.push(...laid.boxes);
 				});
-				if (placed.length > 0) break sizes;
+				if (placed.length > 0 || firstOf) break sizes;
 			}
 		}
 		items.push(...own);
@@ -992,7 +1316,11 @@ export function lineLabels(
 			maxHalf(line) +
 			gapM +
 			2 * haloM +
-			READ_EMS * rule.sizePt * MM_PER_PT * metersPerMm +
+			READ_EMS *
+				rule.sizePt *
+				sizeScaleOf({ sizeScale: line.sizeScale }) *
+				MM_PER_PT *
+				metersPerMm +
 			spacingM;
 		const reads = grown(joinedWalks(extentOf(line), along), reach);
 		placedNow.set(line.id, { line, rule: ruleKey, rank: rule.rank, items: own, boxes, reads });

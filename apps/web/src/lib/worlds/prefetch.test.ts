@@ -38,6 +38,8 @@ function engine(failing: readonly string[] = []) {
 		zones: async () => [],
 		standing: async () => undefined,
 		stand: async (_id, at) => at,
+		holdName: async () => undefined,
+		roomiest: async () => undefined,
 		close: async (id) => {
 			closed.push(id);
 		},

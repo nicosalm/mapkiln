@@ -109,7 +109,7 @@ describe('the Realm tool', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		const { content } = editor;
 		expect(toolLabel(REALM, content)).toBe('Realm');
-		expect(toolHint(REALM, 'places', content)).toMatch(/land a realm holds/);
+		expect(toolHint(REALM, 'places', content)).toMatch(/Paint a realm/);
 		expect(toolsOf('places', content).map(({ id }) => id)).toContain('polity');
 		expect(toolsOf('terrain', content).map(({ id }) => id)).not.toContain('polity');
 		expect(toolsOf('view', content).map(({ id }) => id)).not.toContain('polity');
@@ -117,7 +117,7 @@ describe('the Realm tool', () => {
 		const without = { ...content, polities: [] };
 		expect(toolsOf('places', without).map(({ id }) => id)).not.toContain('polity');
 		expect(groupLabel('polity', content)).toBe('Realms');
-		expect(stageById('places').hint).toMatch(/who holds the land/);
+		expect(stageById('places').hint).toMatch(/realms/);
 	});
 
 	it('goes to Places from Terrain by its key, and does nothing where the world is only viewed', () => {
@@ -488,7 +488,7 @@ describe('realms in the editor’s panels', () => {
 		await option('New').click();
 		await realm(editor, WEST, 'Arendor');
 		await expect.element(option('Add')).not.toHaveAttribute('aria-disabled');
-		const what = page.getByText(/more land for the selected realm/);
+		const what = page.getByText(/Add land to the selected realm/);
 		await option('Add').hover();
 		await expect.element(what.first()).toBeVisible();
 		await option('Add').unhover();

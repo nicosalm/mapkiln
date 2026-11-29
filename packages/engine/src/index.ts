@@ -12,11 +12,24 @@ export {
 } from './derive';
 export { type FoldSnapshot, restoreFold, snapshotFold } from './fold-snapshot';
 export { ringToPath, type WorldFrame } from './geometry';
+export {
+	LABEL_OFFSET,
+	LABEL_SIZE_SCALE,
+	type LabelOverride,
+	type LabelOverrides,
+	type NameHeld,
+	type PaperOffset,
+	PLACES_ROUND_A_MARK,
+} from './label-overrides';
+export { nameLabelId } from './label-room';
+export { type NameHold, type NameTaken, nameHeldAt, roomiestOf } from './name-hold';
 export type { GroundPoint } from './named-area';
+export { STANDING } from './named-area';
 export { finestStrokeM } from './outline';
 export {
 	type EntitySeed,
 	type Found,
+	heldSeaReachM,
 	LINE_KINDS,
 	type LineKind,
 	NAMED_TYPES,

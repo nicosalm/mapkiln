@@ -132,6 +132,94 @@ async function chooseTheme(page: Page, scheme: Scheme) {
 	else await expect(html).not.toHaveClass(/dark/);
 }
 
+/** A laptop's width, at which the top bar's sides fill most of their room. */
+const LAPTOP_WIDTH_PX = 1180;
+/** How far the stages may stand from the middle of the top bar: a pixel either way, in rounding. */
+const CENTERED_WITHIN_PX = 1;
+
+test('keeps the stages in the middle of the top bar, with every control one height', async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: LAPTOP_WIDTH_PX, height: 800 });
+	await newWorld(page);
+	const bar = page.getByRole('banner');
+	const stages = (await bar.getByRole('group', { name: 'Stage' }).boundingBox()) ?? undefined;
+	const whole = (await bar.boundingBox()) ?? undefined;
+	if (!stages || !whole) throw new Error('top bar not visible');
+	expect(Math.abs(stages.x + stages.width / 2 - (whole.x + whole.width / 2))).toBeLessThanOrEqual(
+		CENTERED_WITHIN_PX,
+	);
+	const controls = [
+		bar.getByRole('link', { name: 'All worlds' }),
+		bar.getByRole('radio', { name: 'Terrain' }),
+		bar.getByRole('button', { name: 'Color' }),
+		bar.getByRole('radio', { name: 'Sans' }),
+		bar.getByRole('button', { name: /^Find/ }),
+		bar.getByRole('button', { name: 'World settings' }),
+		bar.getByRole('button', { name: 'Export backup' }),
+		bar.getByRole('button', { name: 'Theme' }),
+	];
+	const heights = await Promise.all(
+		controls.map(async (control) => (await control.boundingBox())?.height),
+	);
+	expect(new Set(heights).size).toBe(1);
+	for (const [name, label] of [
+		[/^Color$/, 'Color'],
+		[/^Find/, 'Find a name'],
+		[/^Export backup$/, 'Export backup'],
+	] as const) {
+		await bar.getByRole('button', { name }).hover();
+		await expect(
+			page.locator('[data-slot="tooltip-content"]').filter({ hasText: label }),
+		).toBeVisible();
+	}
+});
+
+test('closes the stage’s panel with Escape once nothing else is to back out of, the keyboard back on its button', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expectMapCurrent(canvas);
+	const settingsButton = page.getByRole('button', { name: 'World settings' });
+	await settingsButton.click();
+	const settings = page.getByRole('region', { name: 'World settings' });
+	await settings.getByRole('slider').first().focus();
+	await page.keyboard.press('Escape');
+	await expect(settings).toHaveCount(0);
+	await expect(settingsButton).toBeFocused();
+
+	// In Places, by its key, a name selected: Escape takes the selection away first.
+	await page.keyboard.press('Shift+Digit2');
+	await expect(page.getByRole('radio', { name: /^Places/ })).toHaveAttribute(
+		'aria-checked',
+		'true',
+	);
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline).toBeVisible();
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+	const field = page.getByRole('textbox', { name: /^Name this/ });
+	await expect(field).toBeFocused();
+	await page.keyboard.type('Aldmark');
+	await page.keyboard.press('Enter');
+	await expect(outline.getByRole('button', { name: /^Aldmark/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+	await canvas.focus();
+	await page.keyboard.press('Escape');
+	await expect(outline.getByRole('button', { name: /^Aldmark/ })).not.toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+	await expect(outline).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(outline).toHaveCount(0);
+});
+
 test('draws the map in color and without, in both themes, and keeps it across a reload', async ({
 	page,
 }) => {
@@ -644,7 +732,7 @@ test('finds a name by typing part of it, from its key or the top bar, and goes t
 
 	// The top bar has it in every stage, and Escape puts it away.
 	await page.getByRole('radio', { name: 'Terrain' }).click();
-	await page.getByRole('button', { name: 'Find', exact: true }).click();
+	await page.getByRole('button', { name: /^Find/ }).click();
 	await expect(field).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(field).toHaveCount(0);
@@ -997,6 +1085,8 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	await drawLoopAt(page, cx + FAR_END_PX, cy, FIELD_RADIUS_PX);
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');
+	// Nothing selected: the bar over a selected name stands over the map, by its name.
+	await page.keyboard.press('Escape');
 	await page.mouse.move(cx + FAR_END_PX, cy + 4);
 	await expect(cue).toHaveText('Name this land');
 
@@ -1014,6 +1104,11 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	expect(await revision(canvas)).toBe(beforeDrag);
 
 	// Let go on its own ground, where it has room, the name runs through there: one change.
+	// Taken along, it was selected: with nothing selected the bar over a selected name is gone.
+	const nameBar = page.getByRole('toolbar', { name: /^Name of the/ });
+	await expect(nameBar).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(nameBar).toHaveCount(0);
 	const to = closer({ x: cx + FIELD_PX, y: cy - FIELD_RADIUS_PX / 3 });
 	await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
 	const again = await nameInkAbout(
@@ -1202,15 +1297,23 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	const lightness = across.map(([r = 0, g = 0, b = 0]) => (r + g + b) / 3);
 	expect(Math.max(...lightness) - Math.min(...lightness)).toBeGreaterThan(LINE_DARKER_BY);
 
-	// The pointer says whose land it is over.
+	// Belmark, founded last, is selected still.
+	await expect(outline.getByRole('button', { name: /^Belmark/ })).toHaveAttribute(
+		'aria-current',
+		'true',
+	);
+	// The pointer says whose land it is over, with nothing selected: the bar over a selected
+	// name stands over the map, by its name.
 	await page.keyboard.press('v');
+	await page.keyboard.press('Escape');
 	await page.mouse.move(cx + IN_WEST_PX.x, cy + IN_WEST_PX.y);
 	await expect(cue).toHaveText('Arendor, realm');
 	await page.mouse.move(cx + IN_EAST_PX.x, cy + IN_EAST_PX.y);
 	await expect(cue).toHaveText('Belmark, realm');
 
-	// Belmark, founded last, is selected still: a stroke gives it more land, taken from whoever
+	// Selected again from the outline, a stroke gives Belmark more land, taken from whoever
 	// holds it...
+	await outline.getByRole('button', { name: /^Belmark/ }).click();
 	await expect(outline.getByRole('button', { name: /^Belmark/ })).toHaveAttribute(
 		'aria-current',
 		'true',
@@ -1225,6 +1328,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	await expect(field).toHaveCount(0);
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');
+	await page.keyboard.press('Escape');
 	await page.mouse.move(cx + TAKEN_PX.x, cy + TAKEN_PX.y);
 	await expect(cue).toHaveText('Belmark, realm');
 
@@ -1345,7 +1449,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await page.getByRole('radio', { name: 'Settlement' }).hover();
 	const hint = page.locator('[data-slot="tooltip-content"] p');
 	await expect(hint.locator('kbd')).toHaveText(apple ? 'Option' : 'Alt');
-	await expect(hint).toContainText('to put it exactly where you click');
+	await expect(hint).toContainText('to place it exactly');
 
 	// The pointer says what a click would put, and one given up with Escape leaves nothing.
 	const untouched = await revision(canvas);
@@ -1389,7 +1493,6 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
 
 	// Over its mark the pointer says its name, and a click there selects it and puts nothing.
-	await page.keyboard.press('Escape');
 	await expect(row('Holt')).not.toHaveAttribute('aria-current', 'true');
 	await page.mouse.move(village.x + 1, village.y);
 	await page.mouse.move(village.x, village.y);

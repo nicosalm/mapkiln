@@ -14,6 +14,8 @@ export interface StageDef {
 	hint: string;
 	/** The tool the stage opens with, until another of its tools has been used. */
 	tool: ToolId;
+	/** Its key: Shift with its number, the number alone choosing a tool's option. */
+	shortcut: string;
 	/** A stage for looking at the world: nothing done in it changes the world. */
 	viewOnly?: true;
 	/** What in the stage waits to be seen to, counted on its switch. */
@@ -24,21 +26,24 @@ export const STAGES: readonly StageDef[] = [
 	{
 		id: 'terrain',
 		label: 'Terrain',
-		hint: 'Shape the land: paint land and water, relief and cover, and tune the world.',
+		hint: 'Shape land, water, relief and cover.',
 		tool: 'land',
+		shortcut: 'Shift+Digit1',
 	},
 	{
 		id: 'places',
 		label: 'Places',
-		hint: 'Name what is on the map, and put on it what people have made of it: settlements, roads, areas, and who holds the land.',
+		hint: 'Name things, and add settlements, roads, areas and realms.',
 		tool: 'select',
+		shortcut: 'Shift+Digit2',
 		waiting: { count: (editor) => editor.unplaced.length, what: 'unplaced' },
 	},
 	{
 		id: 'view',
 		label: 'View',
-		hint: 'Look around the map. Nothing done here changes it.',
+		hint: 'Look around without changing anything.',
 		tool: 'select',
+		shortcut: 'Shift+Digit3',
 		viewOnly: true,
 	},
 ];

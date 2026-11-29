@@ -86,25 +86,36 @@ function differOnlyFarFromStroke(
 	const xs = clip.flatMap((ring) => ring.map(({ x }) => x));
 	const ys = clip.flatMap((ring) => ring.map(({ y }) => y));
 	const reach = NEAR_CLIP.reachUnits;
-	const far = ({ x, y }: Path64[number]) =>
-		x < Math.min(...xs) - reach ||
-		x > Math.max(...xs) + reach ||
-		y < Math.min(...ys) - reach ||
-		y > Math.max(...ys) + reach;
+	const [left, right] = [Math.min(...xs) - reach, Math.max(...xs) + reach];
+	const [top, bottom] = [Math.min(...ys) - reach, Math.max(...ys) + reach];
+	const far = ({ x, y }: Path64[number]) => x < left || x > right || y < top || y > bottom;
 	const onlyNear = near.flat().filter((p) => !inWhole?.has(key(p)));
 	const onlyWhole = whole.flat().filter((p) => !inNear?.has(key(p)));
 	if (onlyNear.length + onlyWhole.length > 0) {
 		return onlyNear.every((p) => far(p) && inSubject?.has(key(p))) && onlyWhole.every(far);
 	}
-	// The very same points, joined into rings otherwise: every ring that differs lies away.
-	const ringOf = (ring: Path64) => ring.map(key).join(' ');
-	const [ringsNear, ringsWhole] = [near, whole].map((rings) => new Set(rings.map(ringOf)));
-	const joined = [
-		...near.filter((ring) => !ringsWhole?.has(ringOf(ring))),
-		...whole.filter((ring) => !ringsNear?.has(ringOf(ring))),
+	// The very same points, joined into rings otherwise: every edge that differs lies wholly to
+	// one side of the stroke, though the ring it is part of may reach the stroke elsewhere.
+	type Edge = readonly [Path64[number], Path64[number]];
+	const edgesOf = (rings: Paths64): Edge[] =>
+		rings.flatMap((ring) => ring.map((a, i): Edge => [a, ring[(i + 1) % ring.length] ?? a]));
+	const edgeKey = ([a, b]: Edge) => `${key(a)} ${key(b)}`;
+	const [edgesNear, edgesWhole] = [near, whole].map(edgesOf);
+	const [inNearEdges, inWholeEdges] = [edgesNear, edgesWhole].map(
+		(edges) => new Set(edges?.map(edgeKey)),
+	);
+	const otherwise = [
+		...(edgesNear ?? []).filter((edge) => !inWholeEdges?.has(edgeKey(edge))),
+		...(edgesWhole ?? []).filter((edge) => !inNearEdges?.has(edgeKey(edge))),
 	];
+	const away = ([a, b]: Edge) =>
+		(a.x < left && b.x < left) ||
+		(a.x > right && b.x > right) ||
+		(a.y < top && b.y < top) ||
+		(a.y > bottom && b.y > bottom);
 	return (
-		joined.length > 0 && joined.every((ring) => ring.every((p) => far(p) && inSubject?.has(key(p))))
+		otherwise.length > 0 &&
+		otherwise.every((edge) => away(edge) && edge.every((p) => inSubject?.has(key(p))))
 	);
 }
 
@@ -185,6 +196,41 @@ describe('clipping near a stroke', () => {
 		const whole = apply(ClipType.Difference, land, paths);
 		const made = clipNear(ClipType.Difference, land, paths, apply, ANY_SIZE);
 		expect(made && unsigned(made)).not.toEqual(unsigned(whole));
+		expect(made && differOnlyFarFromStroke(land, paths, made, whole)).toBe(true);
+	});
+
+	it('leaves a sliver far from a stroke as it was, though the ring it touches comes near the stroke', () => {
+		// The stroke drawn back leaves a sliver 6 km from its outline's far end, and the lake
+		// dabbed inside the land reaches that outline's other side: the outline is sent, the
+		// sliver is not, and clipping the whole joins the two far from the lake (seed 1963510802).
+		const drawnBack: Stroke = {
+			x: 26_979,
+			y: 0,
+			steps: [
+				{ dx: -57_574, dy: -11_058 },
+				{ dx: 76_821, dy: 27_961 },
+				{ dx: 55_627, dy: 61_707 },
+			],
+			widthM: 138_272,
+			round: false,
+			water: false,
+		};
+		const lake: Stroke = {
+			x: 0,
+			y: 28_500,
+			steps: [{ dx: 0, dy: 0 }],
+			widthM: 33_005,
+			round: true,
+			water: true,
+		};
+		const land = apply(ClipType.Union, [], pathsOf(drawnBack, 0));
+		const paths = pathsOf(lake, 1);
+		const whole = apply(ClipType.Difference, land, paths);
+		const made = clipNear(ClipType.Difference, land, paths, apply, ANY_SIZE);
+		const [outline, sliver] = land;
+		const [joined, hole] = whole;
+		expect([outline, sliver, joined].map((ring) => ring?.length)).toEqual([69, 3, 70]);
+		expect(made && unsigned(made)).toEqual(unsigned([outline, hole, sliver] as Paths64));
 		expect(made && differOnlyFarFromStroke(land, paths, made, whole)).toBe(true);
 	});
 

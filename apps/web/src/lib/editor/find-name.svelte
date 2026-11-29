@@ -1,24 +1,27 @@
 <!--
 	Finding a name by typing it (the owner's idea, 2026-11-28). A button in the top bar, or its
 	shortcut, opens a field that lists the names holding what is typed, each with what it names;
-	choosing one selects what it names and brings it into view, as its row in the outline does.
+	choosing one selects what it names and puts it in the middle of the map.
 	A name with nothing left on the map to hold on to is not among them: the outline lists it.
 -->
 <script lang="ts">
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import type { CommandRootApi } from '#lib/components/ui/command/command.svelte';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
 	import { capitalized } from './names';
 	import ShortcutHint from './shortcut-hint.svelte';
-	import { SHORTCUTS } from './shortcuts';
+	import { ariaShortcut, SHORTCUTS } from './shortcuts';
 
 	let { editor }: { editor: Editor } = $props();
 
 	let open = $state(false);
 	let typed = $state('');
+	/** The list's own way of moving through what it lists, once it is open. */
+	let list = $state<CommandRootApi | null>(null);
 	/** The list the field controls, which it says so a screen reader can follow it. */
 	const listId = $props.id();
 
@@ -28,7 +31,8 @@
 			.map((entity) => ({
 				id: entity.id,
 				name: entity.name,
-				noun: capitalized(editor.nounOfEntity(entity)),
+				// A hidden name is found too: it is set nowhere, and here is how it is shown again.
+				noun: `${capitalized(editor.nounOfEntity(entity))}${editor.labelOf(entity.id)?.hidden ? ', hidden' : ''}`,
 			})),
 	);
 	const found = $derived(findNames(typed, findable));
@@ -42,16 +46,31 @@
 
 	function go(id: string): void {
 		open = false;
-		editor.revealNamed(id);
+		editor.centerNamed(id);
+	}
+
+	/** Tab goes down the names found and Shift Tab up them, as the arrow keys do: the field is all the dialog has to tab to. */
+	function onkeydown(event: KeyboardEvent): void {
+		if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+		event.preventDefault();
+		list?.updateSelectedByItem(event.shiftKey ? -1 : 1);
 	}
 </script>
 
 <Tooltip.Root>
 	<Tooltip.Trigger>
 		{#snippet child({ props })}
-			<Button {...props} variant="ghost" size="sm" onclick={show}>
+			<!-- Drawn as a search field is, so it reads as one: what it finds, and its key. -->
+			<Button
+				{...props}
+				variant="outline"
+				class="text-fg-muted hover:text-fg gap-2 pr-1.5 font-normal"
+				aria-keyshortcuts={ariaShortcut(SHORTCUTS.find)}
+				onclick={show}
+			>
 				<SearchIcon />
 				Find
+				<ShortcutHint binding={SHORTCUTS.find} />
 			</Button>
 		{/snippet}
 	</Tooltip.Trigger>
@@ -62,11 +81,12 @@
 
 <Command.Dialog
 	bind:open
+	bind:api={list}
 	title="Find a name"
 	description="Type part of a name to find what bears it on the map."
 	shouldFilter={false}
 >
-	<Command.Input bind:value={typed} placeholder="Type part of a name" aria-controls={listId} />
+	<Command.Input bind:value={typed} placeholder="Type part of a name" aria-controls={listId} {onkeydown} />
 	<Command.List id={listId}>
 		<Command.Empty>
 			{#if findable.length === 0}

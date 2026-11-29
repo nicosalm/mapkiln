@@ -58,6 +58,9 @@ describe('color toggle', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		await toggle().click();
 		await expect.element(toggle()).toHaveAttribute('aria-pressed', 'true');
+		// Off the toggle again: a pointer left on it holds its tooltip open.
+		await userEvent.unhover(toggle().element());
+		await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

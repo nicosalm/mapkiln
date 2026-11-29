@@ -24,6 +24,17 @@ function shown(): Editor {
 const stage = (name: string) => page.getByRole('radio', { name: new RegExp(`^${name}`) });
 
 describe('stage switch', () => {
+	it('shows each stage’s key after its name, Shift and its number, and says it', async () => {
+		shown();
+		for (const [index, label] of ['Terrain', 'Places', 'View'].entries()) {
+			const item = stage(label);
+			await expect.element(item).toHaveAttribute('aria-keyshortcuts', `Shift+${index + 1}`);
+			expect(item.element().querySelector('[data-slot="key-cue"]')?.textContent?.trim()).toBe(
+				`⇧${index + 1}`,
+			);
+		}
+	});
+
 	it('offers every stage, with the one in use marked', async () => {
 		shown();
 		for (const { label } of STAGES) await expect.element(stage(label)).toBeVisible();

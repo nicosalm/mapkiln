@@ -175,7 +175,7 @@ describe('editor toolbar', () => {
 			// The tool's own key heads the tooltip; the key its hint names stands in the sentence.
 			expect(capsIn(tooltip())).toEqual(['S', called]);
 			expect(capsIn(hint)).toEqual([called]);
-			expect(hint.textContent).toContain(`hold ${called} to put it exactly where you click.`);
+			expect(hint.textContent).toContain(`hold ${called} to place it exactly.`);
 			expect(hint.textContent).not.toMatch(/[{}]/);
 		});
 

@@ -10,6 +10,12 @@ export const SHORTCUTS = {
 	brushLarger: ']',
 	grid: "$mod+'",
 	find: '$mod+f',
+	/** The selected name's own controls (PLAN D85): Shift, so no tool's key is taken. */
+	nameHidden: 'Shift+h',
+	nameSmaller: 'Shift+BracketLeft',
+	nameLarger: 'Shift+BracketRight',
+	nameSize: 'Shift+s',
+	namePlacement: 'Shift+p',
 } as const;
 
 export type ShortcutAction = keyof typeof SHORTCUTS;
@@ -39,14 +45,38 @@ const KEY_LABELS: Record<string, KeyLabel> = {
 	Alt: { mac: '⌥', macName: 'Option', other: 'Alt' },
 };
 
+/** A key a binding names by where it lies, a digit's: "Digit1", which Shift leaves "1". */
+const DIGIT_KEY = /^Digit(\d)$/;
+
+/** Keys a binding names by where they lie, for Shift changes what they type: as their caps read. */
+const PLACED_KEYS: Record<string, string> = { BracketLeft: '[', BracketRight: ']' };
+
+/** A key of a binding as its cap reads, but for the modifiers. */
+function capOf(part: string): string {
+	const placed = PLACED_KEYS[part] ?? DIGIT_KEY.exec(part)?.[1];
+	if (placed !== undefined) return placed;
+	return part.length === 1 ? part.toUpperCase() : part;
+}
+
 /** Human-readable keys for a tinykeys binding, e.g. "$mod+Shift+z" → ["⌘", "⇧", "Z"]. */
 export function shortcutKeys(binding: string): string[] {
 	const mac = isMac();
 	return binding.split('+').map((part) => {
 		const label = KEY_LABELS[part];
-		if (label) return mac ? label.mac : label.other;
-		return part.length === 1 ? part.toUpperCase() : part;
+		return label ? (mac ? label.mac : label.other) : capOf(part);
 	});
+}
+
+/** A binding as `aria-keyshortcuts` says it: "Shift+Digit1" → "Shift+1", "$mod+z" → "Meta+Z". */
+export function ariaShortcut(binding: string): string {
+	const mac = isMac();
+	return binding
+		.split('+')
+		.map((part) => {
+			if (part === '$mod') return mac ? 'Meta' : 'Control';
+			return capOf(part);
+		})
+		.join('+');
 }
 
 /**
@@ -57,6 +87,21 @@ export function keyCue(binding: string): string | undefined {
 	const keys = shortcutKeys(binding);
 	return keys.length === 1 ? keys[0] : undefined;
 }
+
+/**
+ * A binding with Shift as a cue beside a name shows it: the arrow every keyboard prints on
+ * that key, then the key, "⇧1". A binding with any other modifier has none: its tooltip names it.
+ */
+export function chordCue(binding: string): string | undefined {
+	const parts = binding.split('+');
+	const key = parts.at(-1);
+	const modifiers = parts.slice(0, -1);
+	if (!key || modifiers.some((part) => part !== 'Shift')) return undefined;
+	return `${modifiers.length > 0 ? SHIFT_ARROW : ''}${capOf(key)}`;
+}
+
+/** What a Shift key carries printed on it, on every keyboard. */
+const SHIFT_ARROW = '⇧';
 
 /** What a key is called where a sentence names it: "Option" on an Apple keyboard, "Alt" on any other. */
 export function keyName(key: string): string {

@@ -6,6 +6,11 @@ import { type Face, shape } from '@map/text';
 
 export const MM_PER_PT = 25.4 / 72;
 export const LABEL_PREFIX = 'label/';
+
+/** The id of a name's own label, the first it is set as: its repeats along a long line add to it. */
+export function nameLabelId(entityId: string): string {
+	return `${LABEL_PREFIX}${entityId}`;
+}
 /** A name with no room at its size is tried again at this share of it, and again, down to its style's smallest. */
 export const SMALLER_BY = 0.85;
 /** A size the steps come to within this many points of a style's smallest is tried: they reach it. */

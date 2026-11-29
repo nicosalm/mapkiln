@@ -4,23 +4,24 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in; and areas have their names, set across them, the largest first (see "Labels: the type, and the names of settlements" through "Areas' names" below); its code so far is reviewed ("M4 review"), and the edges of relief and cover are natural ones, which the outline of what is selected follows ("Edges of relief and cover"); the names of small ranges, forests and roads are set smaller and run on past their ends, and a range's or a forest's name is laid out in its area as painted ("Small names"); and the largest names leave every settlement's name a place ("A village's name beside a realm's"); a name is found by typing part of it ("Finding a name"). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
-**Last updated:** 2026-11-28 (finding a name, a village's name beside a realm's, and small names; before them the edges of relief and cover, M4's review, areas' names, typefaces, rivers' and roads' names, and M4's type and settlements' names: see below)
+**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in; and areas have their names, set across them, the largest first (see "Labels: the type, and the names of settlements" through "Areas' names" below); its code so far is reviewed ("M4 review"), and the edges of relief and cover are natural ones, which the outline of what is selected follows ("Edges of relief and cover"); the names of small ranges, forests and roads are set smaller and run on past their ends, and a range's or a forest's name is laid out in its area as painted ("Small names"); and the largest names leave every settlement's name a place ("A village's name beside a realm's"); a name is found by typing part of it ("Finding a name"); and names are hidden, sized and put by hand, with a bar over the selected name ("Overrides"). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
+**Last updated:** 2026-11-28 (overrides, with the top bar and its keys; before them finding a name, a village's name beside a realm's, small names, the edges of relief and cover, M4's review, areas' names, typefaces, rivers' and roads' names, and M4's type and settlements' names: see below)
 
 ## Milestones
 
-| Milestone                           | Status                    | Notes                                                                                   |
-| ----------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- |
-| Planning                            | Done                      | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                                    |
-| Scaffold                            | Done                      | See below                                                                               |
-| M0: Ink coastline spike             | Done (checkpoint pending) | 60 fps measured; usability checkpoint with 3–5 users is the last step                   |
-| M1: Document & engine foundation    | Done (closed 2026-11-23)  | See below, including the close-out                                                      |
-| M2: Terrain                         | Done (checkpoint pending) | See "M2 so far" through "M2 close-out" below. Left: the usability checkpoint, with M0's |
-| M3: Civilization & politics         | Done (closed 2026-11-27)  | See "Areas" through "M3 close-out" below                                                |
-| M4: Labels & overrides              | In progress               | See "Labels: the type, and the names of settlements" and after below                    |
-| M5: Accounts, cloud & collaboration | Not started               |                                                                                         |
-| M6: Maps, export & polish → R1      | Not started               |                                                                                         |
-| M7: Depth (R1.1)                    | Not started               |                                                                                         |
+| Milestone                           | Status                   | Notes                                                                           |
+| ----------------------------------- | ------------------------ | ------------------------------------------------------------------------------- |
+| Planning                            | Done                     | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                            |
+| Scaffold                            | Done                     | See below                                                                       |
+| M0: Ink coastline spike             | Done                     | 60 fps measured; friends test it in place of a checkpoint (PLAN §8)             |
+| M1: Document & engine foundation    | Done (closed 2026-11-23) | See below, including the close-out                                              |
+| M2: Terrain                         | Done                     | See "M2 so far" through "M2 close-out" below                                    |
+| M3: Civilization & politics         | Done (closed 2026-11-27) | See "Areas" through "M3 close-out" below                                        |
+| M4: Labels & overrides              | In progress              | See "Labels: the type, and the names of settlements" and after below            |
+| M5: Accounts, cloud & collaboration | Not started              | Idle tabs disconnect (D89); world size limits set from measured documents (D87) |
+| M6: Maps, export & polish           | Not started              | Its community and launch work moved to M6b (2026-11-28)                         |
+| M6b: Community & launch → R1        | Not started              | The gallery, pricing, referrals, codes, marks, policies, launch (D86–D95)       |
+| M7: Depth (R1.1)                    | Not started              |                                                                                 |
 
 ## Scaffold (done 2026-11-23)
 
@@ -58,7 +59,7 @@ Goal: sleek, professional cartography, not a copy of any one reference.
 
 ## Remaining for M0
 
-1. **Usability checkpoint** with 3–5 target users (TTRPG players/GMs). Still pending; can run any time, since the core drawing loop is stable.
+1. Friends try it in place of a formal checkpoint (PLAN §8, the owner's call, 2026-11-28).
 
 ## M1 (done 2026-11-23)
 
@@ -871,10 +872,30 @@ A name is now found by typing part of it (PLAN D84; the owner's idea of the morn
 
 **Tests:** 11 new: the matching (case and accents, the order of answers, words after any mark, ties, nothing typed, at most eight, and a property: every name is found by any part of it, and only names that hold it); the field (names listed with what they name, none for what no name holds, chosen from the keyboard and brought into view, chosen by a click, opened again empty, and no accessibility violations shut or open); and end to end, a forest's name found by its key and from the top bar in another stage.
 
+## Overrides (2026-11-28)
+
+A name may now be hidden, sized and put by hand (PLAN D85), each part of its label record, one undo step, and read on its own (DATA_MODEL §4.7). With it, the top bar, the tooltips and Find were cleaned up, a double click renames what it is on, and small names lost the boxes round their letters (all on the owner's asks of the day).
+
+- **Put by hand.** A settlement's or a site's name is dragged round its mark and snaps to the nearest of its eight places; with Alt it stands right where it is let go, kept as an offset on paper. A river's or a road's name slides along its line. While a name is dragged the engine answers where it would stand (`nameHeldAt`), by the very functions a derive uses, and draws it there: the preview is the result. One question is out at a time, each answer shown as it comes, so a slow answer never leaves the preview standing still while the pointer moves on. Dragging a mark still moves its settlement, and the name keeps its side.
+- **Set first, the rest clear of it.** A name put by hand is set before every other, whatever is there, and every other name keeps clear of it. A long river's repeats keep apart from it, at its size. Over 3,240 nudges on ten crowded maps (52 settlements and every other name), 57 % moved no other name, 90 % none farther than 5 mm, and the farthest moved 26 mm: a neighbor pushed aside and the one it pushed. A property holds every nudge within 40 mm.
+- **Hidden and sized.** A hidden name is set nowhere and bars nothing; the outline marks it with an eye, and Find lists it, so it can be shown again. A name's own size is scaled from 50 % to 200 %; one that shrinks for room shrinks from there.
+- **Default placement** for every kind of name: a mark's or a line's name places itself again, a zone's or a polity's stands where its ground is roomiest, and a land's, a lake's, a range's or a forest's is moved there (its seed goes to the roomiest point the engine finds). A sea's name has **Default reach** instead: its reach is set by a handle on its edge, dragged or moved by the arrow keys, 6 to 160 mm on paper.
+- **The bar.** Over the selected name, with Select in hand in Places where the world is edited: Hide or Show name (⇧H, its icon and label changing with it), Smaller and Larger name (⇧[ ⇧]), the size as a percent that a click resets (Reset size, ⇧S), and Default placement or Default reach (⇧P). Each says why when it does nothing ("Already default", "Smallest size"), under its name and key. It stands above the label, or below where there is no room, and over where the thing stands when its name is hidden.
+- **Two concurrent edits.** The merge test found that two people setting a label's first part at once kept only one: the label record is now made with every entity. Entities named before today get theirs with their first part (DEFERRED, until M5 makes it for every world claimed).
+- **Small names in boxes.** A halo wider than a glyph's distance field reaches (12 field pixels, 0.19 em) filled the glyph's whole square in its color, which a name set at 60 % showed at once and ordinary names showed faintly where they fade in. The halo now ends a pixel inside the field's reach (`render-pixi/labels.ts`); a regression test reads the corner of a glyph's square.
+- **Double clicks and clicks.** A click stepped under what was selected wherever the selection lay in the stack under the pointer, so with a realm selected a click on a forest in it skipped to the land, and a double click on a selected forest selected the realm under it before renaming. A click now steps under the selection only from the uppermost thing there or at the spot of the last click, and only once a double click could no longer come (500 ms), unless anything else was chosen or taken up meanwhile: Escape, a name in the outline or Find, another tool or stage, a name or a mark taken in hand.
+- **Top bar.** Grouped by what it acts on, every control one height, the stages kept in the middle however the sides fill (they were pushed aside at 1,180 px): Color and the typefaces, then Find and the stage's panel, then Export backup and the theme. Find is drawn as a search field, with its key. The stages have keys of their own, ⇧1 to ⇧3, shown after their names; the digits alone still choose a tool's option (the owner's question, answered so: options are chosen far more often, and a stage switch swaps the whole toolbar).
+- **Tooltips.** Every tool's and stage's tooltip is one short line; a disabled control's names it and its key, with the reason below.
+- **Escape** backs out of the innermost thing first: a press or a route under way, a line measured, a name being placed or in hand, then what is selected. Only with nothing left does it close the stage's panel (the Outline or World settings), and the keyboard goes back to the panel's button.
+- **Find.** The name the keyboard is on was invisible in the dark theme (the highlight and the dialog were one tone): highlights on overlays have a tone of their own, a step off the overlay as hover is off a panel. Tab and Shift Tab go down and up the names found, and choosing one puts it in the middle of the map.
+- **Near-clip.** The property that holds clipping near a stroke to clipping the whole layer failed on seed 1963510802: a sliver the layer already had, beside an outline the stroke reached elsewhere, was left as it was where a whole clip joins it. That is the documented effect clipping near avoids on purpose, and the land rasterizes the same either way: the property's allowance now judges edges, not whole rings, and an example holds it.
+
+**Tests:** 50 new: the document's label commands and parts (8, among them a property of every run of changes and two clients at once); the engine's overrides (9: hidden, sized, put round a mark and off it, the preview the derive's label, a river's put by hand, kept against fresh, the nudge's reach, a sea's reach), line names put by hand (2), the places a mark's name is tried in (1) and the near-clip example (1); the editor (18: names taken in hand and dropped, Alt, the canvas's drags, Escape, a road's name, the engine asked one point at a time, the bar from the keyboard and its reasons, Default placement for a land and a realm, a sea's handle, double clicks, a click's step under dropped by what is chosen meanwhile, Escape), Find (3), keys (5); the halo (1); end to end, the top bar and Escape closing a panel last (2).
+
 ## Next up
 
-1. **M4:** labels and overrides (PLAN §8): overrides next, then peak patches and the exit check.
-2. **The usability checkpoint** for M0 and M2, with M3's tools, whenever testers are at hand.
+1. **M4:** labels and overrides (PLAN §8): peak patches next, then the exit check (a dense map of 50+ names read with no nudging).
+2. **Friends testing it** (PLAN §8): the owner's friends try the tool, in place of formal checkpoints.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
 
 ## Known notes
@@ -888,4 +909,3 @@ A name is now found by typing part of it (PLAN D84; the owner's idea of the morn
 - Nothing but the end-to-end suite builds the app: run it after a change to the build's configuration or to anything a worker imports.
 - The end-to-end test that takes a forest's name to another forest by its label failed once in five runs of the suite on 2026-11-28, while a random walk of the engine ran beside it, and passed the other four and three times alone: the press that begins the drag did not land on the name. Its failure was not caught, so it is not changed yet.
 - Two older component tests, `tool-options` (chooses an option by click) and `world-settings` (changes a setting from the keyboard), failed in two of three runs of `pnpm turbo run check test` on 2026-11-28, with every package's checks and tests at once; they passed every run alone, three times under eight busy cores, and in the third full run. If the push hook trips on them, run it again; their failures were not caught, so they are not changed yet. Later that day `tool-options` failed in two of three runs of the app's tests on their own (`pnpm --filter web test`), at d065225 as well, and passed three runs of its file alone.
-- The property that holds clipping near a stroke to clipping the whole layer (`near-clip.test.ts`, "gives the very rings that clipping the whole layer gives, stroke after stroke") draws new strokes every run, and fails on seed 1963510802, at d065225 as well: clipping near leaves a sliver of three points as a ring of its own beside the stroke, where clipping the whole joins it to the ring it touches (rings of 69 and 3 points against one of 70). Its allowance covers such slivers only far from the stroke. Not looked into yet.

@@ -5,7 +5,7 @@ import { testFaces } from '@map/text/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { Crossings, type LabelView, MM_PER_PT, type Segment } from './label-room';
-import { courseLine, LineLabelCache, lineLabels, type NamedLine } from './line-labels';
+import { courseLine, heldAlong, LineLabelCache, lineLabels, type NamedLine } from './line-labels';
 import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
 import type { Watercourse } from './terrain/watercourses';
 import { FRAME, METERS_PER_MM } from './test-fixtures';
@@ -49,6 +49,7 @@ function set(
 		rules = style,
 		crossings,
 		cache = new LineLabelCache(),
+		held,
 	}: {
 		marks?: readonly MarkItem[];
 		labels?: readonly LabelItem[];
@@ -56,6 +57,7 @@ function set(
 		rules?: LabelStyle;
 		crossings?: Crossings;
 		cache?: LineLabelCache;
+		held?: ReturnType<typeof heldAlong>['laid'];
 	} = {},
 ): LabelItem[] {
 	return lineLabels(
@@ -66,6 +68,8 @@ function set(
 		VIEW,
 		cache,
 		crossings,
+		undefined,
+		held,
 	);
 }
 
@@ -399,6 +403,72 @@ describe('the names of lines', () => {
 				);
 			}
 		}
+	});
+
+	it('set a name put on its line by hand where it was put, though a name stands there, and its repeats apart from it at its size', () => {
+		const lengthMm = river.repeatMm * 3.5;
+		const putMm = -lengthMm / 2 + 30;
+		const wenning: NamedLine = {
+			...line('w', 'Wenning', [
+				[-lengthMm / 2, 0],
+				[lengthMm / 2, 0],
+			]),
+			heldAt: { x: putMm * MM, y: 0 },
+			sizeScale: 1.2,
+		};
+		const cache = new LineLabelCache();
+		// A name set before it stands right where it was put: one put by hand stands there anyway.
+		const before = besideName(putMm * MM, -3 * MM);
+		const put = heldAlong([wenning], style, faces, VIEW, cache);
+		const [first] = put.items;
+		if (!first) throw new Error('the name put by hand was not set');
+		const firstBox = onPage(first);
+		expect((firstBox.minX + firstBox.maxX) / 2 / MM).toBeCloseTo(putMm, 0);
+		expect(first.emM).toBeCloseTo(river.sizePt * 1.2 * MM_PER_PT * MM);
+		const repeats = set([wenning], {
+			labels: [first, before],
+			boxes: put.boxes,
+			cache,
+			held: put.laid,
+		});
+		expect(repeats.map(({ id }) => id)).toEqual(['label/w#2', 'label/w#3']);
+		const middles = [first, ...repeats].map((label) => {
+			const box = onPage(label);
+			return (box.minX + box.maxX) / 2;
+		});
+		for (let a = 0; a < middles.length; a++) {
+			for (let b = a + 1; b < middles.length; b++) {
+				expect(Math.abs((middles[a] ?? 0) - (middles[b] ?? 0))).toBeGreaterThanOrEqual(
+					(river.repeatMm * MM) / 2 - ROUNDING_M,
+				);
+			}
+		}
+		for (const repeat of repeats) expect(repeat.emM).toBe(first.emM);
+	});
+
+	it('set a name put by hand on the stretch nearest where it was put that runs no steeper than its style allows', () => {
+		// Level, then straight down the page, then level again, under a style that keeps a name
+		// within a climb of one in one: put on the drop, it runs beside the level stretch nearest.
+		const STEEPEST = 1;
+		const rules: LabelStyle = {
+			...style,
+			lines: { ...style.lines, watercourse: { ...river, steepest: STEEPEST } },
+		};
+		const stepped: NamedLine = {
+			...line('w', 'Wenning', [
+				[-80, 0],
+				[0, 0],
+				[0.5, 60],
+				[80, 60],
+			]),
+			heldAt: { x: 0.25 * MM, y: 40 * MM },
+		};
+		const [laid] = heldAlong([stepped], rules, faces, VIEW, new LineLabelCache()).items;
+		if (!laid) throw new Error('the name put by hand was not set');
+		const box = onPage(laid);
+		// The level stretch below lies nearer the point it was put at than the one above.
+		expect((box.minY + box.maxY) / 2 / MM).toBeGreaterThan(30);
+		expect(box.maxX - box.minX).toBeGreaterThan(box.maxY - box.minY);
 	});
 
 	it('keep off a mark on the side they want, taking the other side', () => {

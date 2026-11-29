@@ -17,7 +17,11 @@ import {
 	removeRoute as removeRouteFeature,
 	renameEntity,
 	reshapeZone,
+	setLabelHidden,
 	setLabelPlacement,
+	setLabelSize,
+	setNameBeside,
+	setNameReach,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
@@ -29,10 +33,15 @@ import {
 	type Derived,
 	type DeriveInput,
 	type Found,
+	heldSeaReachM,
 	inputDigest,
+	type LabelOverride,
+	type LabelOverrides,
 	leastCorridorM,
 	markShapes,
 	type NamedType,
+	type NameHold,
+	nameLabelId,
 	type PaintedType,
 	type Placement,
 	type PointAnchor,
@@ -42,6 +51,7 @@ import {
 	type Polity,
 	type RouteEnd,
 	type RouteFeature,
+	STANDING,
 	type Standing,
 	type StrokeSample,
 	strokeShape,
@@ -86,7 +96,9 @@ import {
 	BRUSH_MAX_PX,
 	BRUSH_MIN_PX,
 	BRUSH_STEP,
+	CLICK_SLOP_PX,
 	DEFAULT_ROUGHNESS,
+	DOUBLE_CLICK_MS,
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
@@ -110,6 +122,7 @@ import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
+import { nextScale } from './name-sizes';
 import {
 	isArea,
 	isLine,
@@ -345,6 +358,9 @@ const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over lan
 /** Realm colors are numbered from one: the first is what a polity has where no other can be told. */
 const FIRST_REALM_COLOR = 1;
 const HALF = 0.5;
+const FULL_TURN = Math.PI * 2;
+/** The round a sea's reach is drawn as, while its handle is dragged, has this many sides. */
+const REACH_DRAFT_SIDES = 96;
 
 /** A stroke as the political layer would hold it, for asking the engine what it would come to. */
 function territoryOp({ id, shape }: ZoneStroke, entityId: string): AreaOp {
@@ -481,6 +497,31 @@ export class Editor {
 	>;
 	/** Everything named, as the document has it. */
 	entities = $state.raw<NamedEntity[]>([]);
+	/** What the world says of each name's label beside its style, by entity id (PLAN D85). */
+	labels = $state.raw<LabelOverrides>({});
+	/**
+	 * A name taken in hand to be put elsewhere: whose, and where it would stand if let go now,
+	 * with its labels there. Once let go it stays shown there until the map shows it so.
+	 */
+	nameHold = $state.raw<{ id: string; hold?: NameHold; settlesAt?: number }>();
+	/**
+	 * How many times a name in hand has been let go or put down: an answer asked for before is
+	 * not shown, and of two drops the later wins.
+	 */
+	#holdAsked = 0;
+	/** The newest point a name in hand was taken to, and whether off its places. */
+	#holdWanted: { page: Point; free: boolean } | undefined;
+	/** Whether the engine is being asked where a name in hand would stand. */
+	#holdAsking = false;
+	/** Where the last click on the map was: another there goes under what it selected. */
+	#lastClick: Point | undefined;
+	/** How far the selected sea's name is being drawn to reach, while its handle is dragged. */
+	reachDraft = $state<number>();
+	/**
+	 * Where the selected area's name would stand by itself, as the engine last said: the
+	 * roomiest point of its ground. A name a seed holds stands where it was named until put so.
+	 */
+	roomiest = $state.raw<{ id: string; at: Point }>();
 	/** Each of them by its id: the outline and the names' tags look them up by the hundred. */
 	#entityById = $derived(new Map(this.entities.map((entity) => [entity.id, entity])));
 	/**
@@ -490,7 +531,7 @@ export class Editor {
 	#hiddenIds = $derived.by(() => {
 		const naming = this.naming;
 		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
-		const ids = [renamed, this.pointGhost?.moving, this.placingId];
+		const ids = [renamed, this.pointGhost?.moving, this.placingId, this.nameHold?.id];
 		return ids.filter((id) => id !== undefined).join(ID_BREAK);
 	});
 	#hiddenLabels = $derived(new Set(this.#hiddenIds === '' ? [] : this.#hiddenIds.split(ID_BREAK)));
@@ -507,9 +548,10 @@ export class Editor {
 	/** The entity whose name is being pointed at another place. */
 	placingId = $state<string>();
 	/**
-	 * How many clicks and renames have been asked for: a click is worked out against the map in
-	 * the engine, and its answer is taken only while nothing newer has been asked, as the clicks
-	 * of a double click are overtaken by the rename it starts, though answered after it.
+	 * How many clicks, renames and choices have been made: a click is worked out against the map
+	 * in the engine, and its answer is taken only while nothing newer has been asked or chosen.
+	 * The clicks of a double click are overtaken by the rename it starts, though answered after
+	 * it, and a click waiting to go under the selection by another selection, tool or stage.
 	 */
 	#asked = 0;
 	/** Whether the outline of what is named is showing, in the stage it belongs to. */
@@ -623,6 +665,7 @@ export class Editor {
 	 * world, a tool of another stage is not taken up: the stage holds until it is left.
 	 */
 	set tool(id: ToolId) {
+		this.#asked += 1;
 		const { stages } = toolById(id);
 		if (!stages) {
 			// A route half drawn is given up with the tool that drew it, whichever is taken up.
@@ -656,6 +699,7 @@ export class Editor {
 	}
 
 	private enter(stage: StageId): void {
+		this.#asked += 1;
 		this.#stage = stage;
 		this.pointAt(undefined);
 		this.naming = undefined;
@@ -1230,7 +1274,7 @@ export class Editor {
 	 * pointer there means. A small mark is met from a little way off, so it can be aimed at. A
 	 * bridge is a mark of the scene's too, and none to point at: it is part of its route.
 	 */
-	markAt(page: Point): MarkItem | undefined {
+	markAt(page: Point, byName = true): MarkItem | undefined {
 		const marks = this.scene?.marks ?? [];
 		const least = POINT_HIT_MIN_PX / this.pixelsPerMeter;
 		for (let i = marks.length - 1; i >= 0; i--) {
@@ -1240,8 +1284,9 @@ export class Editor {
 			const reach = Math.max(markReachM(mark), least);
 			if (Math.hypot(page.x - at.x, page.y - at.y) <= reach) return mark;
 		}
-		// A settlement's name is drawn over everything, beside its mark: on it, the settlement is meant.
-		return this.markOf(this.labelAt(page)?.provenance[0]);
+		// A settlement's name is drawn over everything, beside its mark: on it, the settlement is
+		// meant, unless only the mark itself will do.
+		return byName ? this.markOf(this.labelAt(page)?.provenance[0]) : undefined;
 	}
 
 	/**
@@ -1399,12 +1444,29 @@ export class Editor {
 		const road = this.selectedRouteId;
 		const [pointed] = this.pointed?.found ?? [];
 		const same = pointed !== undefined && this.isSelected(pointed);
+		// A sea's reach being drawn shows as the round it would reach over.
+		const drafted = this.reachDraft === undefined ? undefined : this.selectedReach;
 		return [
 			...this.zoneOutlines.filter(({ entityId }) => entityId !== this.selectedId),
 			...(pointed && !same && !named ? [this.shown(pointed, false)] : []),
-			...(chosen ? [this.shown(chosen, true)] : []),
+			...(drafted ? [this.reachShown(drafted)] : chosen ? [this.shown(chosen, true)] : []),
 			...(road === undefined ? [] : [this.shownRoute(road, true)]),
 		];
+	}
+
+	/** The round a name on open water reaches over, as it is outlined while it is drawn. */
+	private reachShown({ x, y, radiusM }: { x: number; y: number; radiusM: number }): ShownOutline {
+		const ring = new Float64Array(REACH_DRAFT_SIDES * 2);
+		for (let side = 0; side < REACH_DRAFT_SIDES; side++) {
+			const turn = (side / REACH_DRAFT_SIDES) * FULL_TURN;
+			const page = this.pageOf({
+				x: x + Math.cos(turn) * radiusM,
+				y: y + Math.sin(turn) * radiusM,
+			});
+			ring[side * 2] = page.x;
+			ring[side * 2 + 1] = page.y;
+		}
+		return { rings: [ring], lines: [], chosen: true };
 	}
 
 	/** Finds the outline of what is selected again: it, the map or the magnification changed. */
@@ -1460,6 +1522,7 @@ export class Editor {
 	}
 
 	select(id: string | undefined): void {
+		this.#asked += 1;
 		// What a tool does to the thing selected is chosen for that thing: another starts afresh.
 		if (id !== this.selectedId) {
 			this.#zoneMode = 'new';
@@ -1526,6 +1589,27 @@ export class Editor {
 		if (!contains(this.pageInView, page)) this.centerOn(page);
 	}
 
+	/**
+	 * Selects what a name names and puts it in the middle of the canvas, as finding a name does:
+	 * a settlement or a site by its mark, a road by the middle of its line, anything else by the
+	 * middle of its name where the map sets it, or where it stands where the map sets none.
+	 */
+	centerNamed(id: string): void {
+		const entity = this.entity(id);
+		if (!entity) return;
+		const road = isLine(entity.type) ? this.routeNamed(id) : undefined;
+		if (road) {
+			this.selectRoute(road.id);
+			this.centerOn(this.routeMiddle(road));
+			return;
+		}
+		this.select(id);
+		const label = isPoint(entity.type)
+			? undefined
+			: this.scene?.labels?.find(({ provenance }) => provenance[0] === id);
+		this.centerOn(label ? this.labelPage(label) : this.pageOf(this.standing(entity)));
+	}
+
 	/** Selects what a name names and brings it into view: a road's name by its road. */
 	revealNamed(id: string): void {
 		const entity = this.entity(id);
@@ -1536,8 +1620,9 @@ export class Editor {
 
 	/**
 	 * A click on the map while pointing names things. A thing with a name is selected; one
-	 * without gets a name to type. A click on what is already selected goes to what lies
-	 * under it.
+	 * without gets a name to type. A click on what is selected, where that is uppermost or where
+	 * the last click was, goes to what lies under it, once a double click could no longer come;
+	 * anywhere else the uppermost thing there is meant.
 	 */
 	async clickAt(page: Point): Promise<void> {
 		const asked = ++this.#asked;
@@ -1547,8 +1632,19 @@ export class Editor {
 			this.place(found);
 			return;
 		}
+		const last = this.#lastClick;
+		const again =
+			last !== undefined &&
+			Math.hypot(page.x - last.x, page.y - last.y) <= CLICK_SLOP_PX / this.pixelsPerMeter;
+		this.#lastClick = page;
 		const selected = found.findIndex((each) => this.isSelected(each));
-		this.take(found, selected >= 0 && selected + 1 < found.length ? selected + 1 : 0);
+		if (selected < 0 || (selected > 0 && !again) || found.length < 2) {
+			this.take(found, 0);
+			return;
+		}
+		await new Promise((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS));
+		if (asked !== this.#asked) return;
+		this.take(found, selected + 1 < found.length ? selected + 1 : 0);
 	}
 
 	/** Selects one of the things found at a point, or types a name for it where it has none. */
@@ -1606,7 +1702,6 @@ export class Editor {
 			if (road) this.renameRoute(road.id);
 			return;
 		}
-		this.#asked += 1;
 		this.select(entity.id);
 		this.naming = { entityId: entity.id };
 		this.showNaming();
@@ -1616,7 +1711,6 @@ export class Editor {
 	renameRoute(routeId: string): void {
 		const route = this.#routeById.get(routeId);
 		if (!route || !this.canEdit) return;
-		this.#asked += 1;
 		this.selectRoute(routeId);
 		const { entityId } = route;
 		this.naming =
@@ -1911,6 +2005,266 @@ export class Editor {
 	}
 
 	/**
+	 * Whether a type of name is taken in hand and put elsewhere by its label: a settlement's or
+	 * a site's round its mark, a river's or a road's along its line. An area's name is pointed
+	 * elsewhere instead, and a zone's or a polity's put elsewhere on its ground.
+	 */
+	takesInHand(type: NamedType): boolean {
+		return isPoint(type) || type === 'watercourse' || isLine(type);
+	}
+
+	/** Takes a name in hand to put it elsewhere: its label follows where it is taken until let go. */
+	takeName(id: string): void {
+		const entity = this.entity(id);
+		if (!entity || !this.canEdit || !this.takesInHand(entity.type)) return;
+		// A road is selected as a road: its name goes with it.
+		const road = isLine(entity.type) ? this.routeNamed(id) : undefined;
+		if (road) this.selectRoute(road.id);
+		else this.select(id);
+		this.nameHold = { id };
+	}
+
+	/** A name's own label in the latest scene: the first it is set as, not one of its repeats. */
+	nameLabel(id: string): LabelItem | undefined {
+		const own = nameLabelId(id);
+		return this.scene?.labels?.find((label) => label.id === own);
+	}
+
+	/**
+	 * The name the bar over a selected name acts on: the selected name, or the selected road's.
+	 * None but with Select in hand in Places where the world is edited, and none while a name
+	 * is typed, taken in hand or pointed elsewhere, or a settlement moved.
+	 */
+	get barName(): NamedEntity | undefined {
+		if (this.stage !== 'places' || this.#tool !== 'select' || !this.canEdit) return undefined;
+		if (this.naming || this.nameHold || this.movingId || this.placingId) return undefined;
+		const road =
+			this.selectedRouteId === undefined ? undefined : this.#routeById.get(this.selectedRouteId);
+		return this.entity(this.selectedId ?? road?.entityId);
+	}
+
+	/** Hides the name the bar acts on, or shows it again: its key's action. */
+	toggleBarName(): void {
+		const name = this.barName;
+		if (name) this.hideName(name.id, this.labels[name.id]?.hidden !== true);
+	}
+
+	/** Sets the name the bar acts on a step larger (1), smaller (-1) or back to its own size (0): its keys' action. */
+	resizeBarName(step: 1 | -1 | 0): void {
+		const name = this.barName;
+		if (name) this.resizeName(name.id, step);
+	}
+
+	/** Lets the name the bar acts on place itself again: its key's action. */
+	placeBarName(): void {
+		const name = this.barName;
+		if (name) this.placeByItself(name.id);
+	}
+
+	/**
+	 * Where on the canvas the bar over a name stands, in pixels: the middle across, and the top
+	 * and bottom of its label where the map sets one, else of where it stands.
+	 */
+	nameBarAt(entity: NamedEntity): { x: number; top: number; bottom: number } {
+		const label = this.nameLabel(entity.id);
+		if (label) {
+			const liftPerM = this.scene?.terrain.liftPerM ?? 0;
+			const anchorY = label.y - label.heightM * liftPerM;
+			const corner = (x: number, y: number) =>
+				worldToScreen({ x: label.x + x, y: anchorY + y }, this.view, this.bounds, this.viewport);
+			const from = corner(label.bounds.minX, label.bounds.minY);
+			const to = corner(label.bounds.maxX, label.bounds.maxY);
+			return {
+				x: (from.x + to.x) * HALF,
+				top: Math.min(from.y, to.y),
+				bottom: Math.max(from.y, to.y),
+			};
+		}
+		const at = this.screenOf(this.standing(entity));
+		const reachPx = (this.tagOffsetM(entity) ?? 0) * this.pixelsPerMeter;
+		return { x: at.x, top: at.y - reachPx, bottom: at.y + reachPx };
+	}
+
+	/**
+	 * What letting a name place itself again would undo: where it was put by hand, or how far a
+	 * name on open water was set to reach. Nothing for a name that is put neither way.
+	 */
+	resetOf(entity: NamedEntity): 'place' | 'reach' | undefined {
+		if (entity.type === 'water-body' && this.selectedReach) return 'reach';
+		return this.takesInHand(entity.type) || isPainted(entity.type) || isSeeded(entity.type)
+			? 'place'
+			: undefined;
+	}
+
+	/**
+	 * Shows where the name in hand would stand if let go with the middle of what it covers at a
+	 * point of the page: a mark's name in the place round the mark nearest, or `free`, right
+	 * there; a line's name on its line, as near as the line lets it. One question is out at a
+	 * time: each answer is shown as it comes, and the newest point is asked about next.
+	 */
+	async aimName(page: Point, free = false): Promise<void> {
+		const holding = this.nameHold;
+		if (!holding || holding.settlesAt !== undefined) return;
+		this.#holdWanted = { page, free };
+		if (!this.#holdAsking) await this.askHold();
+	}
+
+	private async askHold(): Promise<void> {
+		this.#holdAsking = true;
+		try {
+			let asked: { page: Point; free: boolean } | undefined;
+			while (this.#holdWanted && this.#holdWanted !== asked) {
+				const holding = this.nameHold;
+				if (!holding || holding.settlesAt !== undefined) return;
+				asked = this.#holdWanted;
+				const turn = this.#holdAsked;
+				const taken = { id: holding.id, x: asked.page.x, y: asked.page.y, free: asked.free };
+				const hold = await this.#engine.holdName(this.world.summary.id, taken);
+				if (turn === this.#holdAsked && this.nameHold === holding) {
+					this.nameHold = { id: holding.id, ...(hold ? { hold } : {}) };
+				}
+			}
+		} finally {
+			this.#holdAsking = false;
+		}
+	}
+
+	/**
+	 * Lets go of the name in hand at a point of the page: it is put where it was shown, one undo
+	 * step, and stays shown there until the map shows it so.
+	 */
+	async dropName(page: Point, free = false): Promise<void> {
+		const holding = this.nameHold;
+		if (!holding || holding.settlesAt !== undefined) return;
+		const asked = ++this.#holdAsked;
+		this.#holdWanted = undefined;
+		const taken = { id: holding.id, x: page.x, y: page.y, free };
+		const hold = await this.#engine.holdName(this.world.summary.id, taken);
+		if (asked !== this.#holdAsked || this.nameHold?.id !== holding.id) return;
+		const entity = this.entity(holding.id);
+		if (!hold || !entity || !this.canEdit) {
+			this.nameHold = undefined;
+			return;
+		}
+		const { held } = hold;
+		if ('at' in held) setLabelPlacement(this.world.session, { id: entity.id, at: held.at });
+		else setNameBeside(this.world.session, { id: entity.id, beside: held });
+		// Put where it stood already, the map has nothing new to show.
+		this.nameHold =
+			this.revision > this.sceneRevision
+				? { id: holding.id, hold, settlesAt: this.revision }
+				: undefined;
+	}
+
+	/** Puts down the name in hand where it was: nothing changes. */
+	cancelName(): void {
+		this.#holdAsked += 1;
+		this.#holdWanted = undefined;
+		this.nameHold = undefined;
+	}
+
+	/** Labels drawn over the map that are not on it, or not yet: a name in hand, where it would stand. */
+	get previewLabels(): readonly LabelItem[] {
+		return this.nameHold?.hold?.labels ?? [];
+	}
+
+	/** What the world says of a name's label beside its style. */
+	labelOf(id: string | undefined): LabelOverride | undefined {
+		return id === undefined ? undefined : this.labels[id];
+	}
+
+	/** Hides a name's label, or shows it again: one undo step. The name and what it names stay. */
+	hideName(id: string, hidden: boolean): void {
+		if (!this.canEdit || !this.entity(id)) return;
+		setLabelHidden(this.world.session, { id, hidden });
+	}
+
+	/** The share of its style's size a name is set at. */
+	nameScale(id: string): number {
+		return this.labels[id]?.sizeScale ?? 1;
+	}
+
+	/**
+	 * Sets a name a step larger (1) or smaller (-1), or back to its own size (0): one undo step;
+	 * nothing past the largest or the smallest.
+	 */
+	resizeName(id: string, step: 1 | -1 | 0): void {
+		const scale = step === 0 ? 1 : nextScale(this.nameScale(id), step);
+		if (scale === undefined || !this.canEdit || !this.entity(id)) return;
+		setLabelSize(this.world.session, { id, scale });
+	}
+
+	/**
+	 * Whether a name stands where it was put by hand: a mark's round it, a line's on it, a zone's
+	 * or a polity's on its ground, an area's a seed holds anywhere but where its ground is
+	 * roomiest; or a sea's name reaches as far as it was set to.
+	 */
+	isPlacedByHand(id: string): boolean {
+		const entity = this.entity(id);
+		if (!entity) return false;
+		if (this.labels[id]?.held) return true;
+		if (entity.type === 'zone') return this.zones.some((zone) => zone.id === id && zone.stand);
+		if (entity.type === 'polity') {
+			return this.polities.some((polity) => polity.id === id && polity.stand);
+		}
+		if (entity.type === 'water-body' && this.selectedReach) return entity.reachM !== undefined;
+		const roomiest = this.roomiest;
+		if (!isSeeded(entity.type) || roomiest?.id !== id) return false;
+		const nearM = STANDING.withinMm * METERS_PER_MM;
+		return Math.hypot(entity.x - roomiest.at.x, entity.y - roomiest.at.y) > nearM;
+	}
+
+	/**
+	 * Lets a name place itself again: a mark's round it, a line's along it, a zone's or a
+	 * polity's where its ground is roomiest; an area's a seed holds goes to stand there too; a
+	 * sea's name reaches as far as it would by itself. One undo step.
+	 */
+	placeByItself(id: string): void {
+		const entity = this.entity(id);
+		if (!entity || !this.canEdit || !this.isPlacedByHand(id)) return;
+		const { session } = this.world;
+		const roomiest = this.roomiest?.id === id ? this.roomiest.at : undefined;
+		if (isPoint(entity.type)) setNameBeside(session, { id, beside: null });
+		else if (entity.type === 'water-body' && this.selectedReach) {
+			setNameReach(session, { id, reachM: null });
+		} else if (this.labels[id]?.held || isPainted(entity.type)) {
+			setLabelPlacement(session, { id, at: null });
+		} else if (roomiest) moveSeed(session, { id, seed: roomiest });
+	}
+
+	/** Finds again where the selected area's name would stand by itself: it or the map changed. */
+	async findRoomiest(): Promise<void> {
+		const entity = this.entity(this.selectedId);
+		if (!entity || !isSeeded(entity.type) || entity.type === 'watercourse') {
+			this.roomiest = undefined;
+			return;
+		}
+		const at = await this.#engine.roomiest(this.world.summary.id, entity.id);
+		if (this.selectedId !== entity.id) return;
+		this.roomiest = at && { id: entity.id, at };
+	}
+
+	/**
+	 * How far the selected name reaches over open water, about its seed, as its handle shows
+	 * it: as far as the handle is being drawn, while it is. Nothing for any other name.
+	 */
+	get selectedReach(): { x: number; y: number; radiusM: number } | undefined {
+		const reach = this.selectedFound?.reach;
+		if (this.entity(this.selectedId)?.type !== 'water-body' || !reach) return undefined;
+		const radiusM =
+			this.reachDraft === undefined ? reach.radiusM : heldSeaReachM(this.reachDraft, METERS_PER_MM);
+		return { ...reach, radiusM };
+	}
+
+	/** Sets how far the selected sea's name reaches: one undo step. */
+	setReach(reachM: number): void {
+		const id = this.selectedId;
+		this.reachDraft = undefined;
+		if (!id || !this.canEdit || this.entity(id)?.type !== 'water-body') return;
+		setNameReach(this.world.session, { id, reachM: heldSeaReachM(reachM, METERS_PER_MM) });
+	}
+
+	/**
 	 * The marks to draw over the map that are not on it, or not yet: what a click would put,
 	 * what waits for its name, what is being moved, and what was put or moved a moment ago.
 	 */
@@ -2173,10 +2527,18 @@ export class Editor {
 		this.selectRoute(id);
 		const drawn = this.#drawnRoutes.find((each) => each.id === id);
 		if (drawn && showsWithin(drawn, this.pageInView)) return;
-		// One the map does not show, or not yet, is shown by the middle of its stroke.
+		this.centerOn(this.routeMiddle(route));
+	}
+
+	/**
+	 * The middle of a route on the page, as the map draws it; one the map does not draw, or not
+	 * yet, by the middle of its stroke.
+	 */
+	private routeMiddle(route: RouteFeature): Point {
+		const drawn = this.#drawnRoutes.find((each) => each.id === route.id);
 		const middle = Math.floor(route.path.length / 4) * 2;
 		const stroked = { x: route.path[middle] ?? 0, y: route.path[middle + 1] ?? 0 };
-		this.centerOn((drawn && middleOf(drawn)) ?? this.pageOf(stroked));
+		return (drawn && middleOf(drawn)) ?? this.pageOf(stroked);
 	}
 
 	/** A route as it is listed and pointed at: what it runs between, what it is, and how long. */
@@ -2288,10 +2650,26 @@ export class Editor {
 		this.placingId = undefined;
 	}
 
-	/** What Escape does while pointing names things: gives up placing a name, or lets go of the selection. */
-	escape(): void {
-		if (this.placingId || this.movingId) this.stopPlacing();
-		else this.select(undefined);
+	/**
+	 * Backs out of what is under way, the innermost first: a name being pointed elsewhere or a
+	 * settlement moved, a name in hand, then a name being given (ground or a mark waiting for
+	 * one goes) or what is selected. Whether there was anything: with nothing left to back out
+	 * of, Escape closes the stage's panel instead.
+	 */
+	escape(): boolean {
+		if (this.placingId || this.movingId) {
+			this.stopPlacing();
+			return true;
+		}
+		if (this.nameHold && this.nameHold.settlesAt === undefined) {
+			this.cancelName();
+			return true;
+		}
+		const under =
+			this.naming || this.selectedId !== undefined || this.selectedRouteId !== undefined;
+		if (!under) return false;
+		this.select(undefined);
+		return true;
 	}
 
 	undo(): void {
@@ -2377,9 +2755,12 @@ export class Editor {
 		this.measuring = false;
 	}
 
-	clearMeasurement(): void {
+	/** Takes away the line last measured; whether there was one. */
+	clearMeasurement(): boolean {
+		const had = this.measurement !== undefined || this.measuring;
 		this.measurement = undefined;
 		this.measuring = false;
+		return had;
 	}
 
 	/**
@@ -2452,6 +2833,7 @@ export class Editor {
 			points: this.points,
 			routes: this.routes,
 			entities: this.entities,
+			labels: this.labels,
 			settings: this.settings,
 			style: this.style,
 			typeface: this.typeface,
@@ -2474,6 +2856,8 @@ export class Editor {
 		this.sceneRevision = revision;
 		this.trail.shown(revision);
 		this.#settling = this.#settling.filter((settling) => settling.revision > revision);
+		const settlesAt = this.nameHold?.settlesAt;
+		if (settlesAt !== undefined && settlesAt <= revision) this.nameHold = undefined;
 		this.pointAgain();
 		this.aimAgain();
 	}
@@ -2486,6 +2870,7 @@ export class Editor {
 			points,
 			routes,
 			entities,
+			labels,
 			style,
 			typeface,
 			settings,
@@ -2501,6 +2886,7 @@ export class Editor {
 		this.points = points;
 		this.routes = routes;
 		this.entities = entities;
+		this.labels = labels;
 		// A route that is gone, by an undo or another's hand, is no longer selected.
 		const selectedRoute = this.selectedRouteId;
 		if (selectedRoute !== undefined && !routes.some(({ id }) => id === selectedRoute)) {
@@ -2510,6 +2896,7 @@ export class Editor {
 		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);
 		if (this.selectedId !== undefined && !named(this.selectedId)) this.select(undefined);
 		if (!named(this.placingId)) this.placingId = undefined;
+		if (this.nameHold && !named(this.nameHold.id)) this.nameHold = undefined;
 		if (this.movingId !== undefined && !named(this.movingId)) this.cancelMoving();
 		this.#settling = this.#settling.filter(({ ghost }) => named(ghost.moving));
 		this.#placedAhead = this.#placedAhead.filter(({ placed }) => named(placed.id));

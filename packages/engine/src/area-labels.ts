@@ -30,6 +30,7 @@ import {
 	type Way,
 } from './area-room';
 import { type Laid, laidAlong, lengthNear, type Turned, type Walked } from './label-along';
+import { sizeScaleOf } from './label-overrides';
 import {
 	boxesBefore,
 	boxRound,
@@ -63,6 +64,8 @@ export interface AreaName {
 	y: number;
 	/** Over water, drawn at the water's level: it is not lifted with the ground. */
 	water: boolean;
+	/** Its own size, as a share of the size its style gives it for its area: absent, the style's. */
+	sizeScale?: number;
 }
 
 /** The class a thing's name is set as among the style's names of areas; none for what is no area. */
@@ -484,6 +487,7 @@ interface AreaKept {
 	x: number;
 	y: number;
 	rank: number;
+	sizeScale: number;
 	/** The ground under every line tried, for a name lifted with it. */
 	ground: Bounds;
 	/**
@@ -884,6 +888,7 @@ export function areaLabels(
 		const { room } = roomKept;
 		const ruleKey = rules.get(name.classId) ?? '';
 		const text = rule.capitals ? name.text.toUpperCase() : name.text;
+		const sizeScale = sizeScaleOf({ sizeScale: name.sizeScale });
 		const last = cache.placed.get(name.id);
 		if (
 			last &&
@@ -894,6 +899,7 @@ export function areaLabels(
 			last.x === name.x &&
 			last.y === name.y &&
 			last.rank === rule.rank &&
+			last.sizeScale === sizeScale &&
 			!meets(last.reads) &&
 			!wetMeets(last.crossed) &&
 			(name.water || !groundMeets(last.ground)) &&
@@ -918,7 +924,7 @@ export function areaLabels(
 		let set: { placing: Placing; laid: Laid } | undefined;
 		for (const { sizePt, rule: setAs, overflow, runsOn } of triesOf(
 			rule,
-			areaSizePt(rule, room.areaM2, metersPerMm),
+			areaSizePt(rule, room.areaM2, metersPerMm) * sizeScale,
 		)) {
 			const emM = sizePt * MM_PER_PT * metersPerMm;
 			const placing: Placing = {
@@ -970,6 +976,7 @@ export function areaLabels(
 			x: name.x,
 			y: name.y,
 			rank: rule.rank,
+			sizeScale,
 			ground: reads.ground,
 			crossed: reads.crossed,
 			...(item ? { item } : {}),

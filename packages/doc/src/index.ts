@@ -1,4 +1,5 @@
 export {
+	type BesideMark,
 	createSession,
 	drawRoute,
 	InvalidCommandError,
@@ -26,7 +27,11 @@ export {
 	reshapeZone,
 	type SeedPoint,
 	type Session,
+	setLabelHidden,
 	setLabelPlacement,
+	setLabelSize,
+	setNameBeside,
+	setNameReach,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,

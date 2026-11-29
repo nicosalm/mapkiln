@@ -46,6 +46,8 @@
 	--surface-raised: var(--neutral-0);
 	--surface-hover: var(--neutral-150);
 	--overlay: var(--neutral-0);
+	/* The item a menu or a list on an overlay is on, under the keyboard or the pointer. */
+	--overlay-hover: var(--neutral-150);
 	--fg: var(--neutral-900);
 	--fg-muted: var(--neutral-500);
 	--fg-on-accent: var(--neutral-0);
@@ -66,6 +68,8 @@
 	--surface-raised: var(--neutral-900);
 	--surface-hover: var(--neutral-850);
 	--overlay: var(--neutral-850);
+	/* A step lighter than the overlay it lies on, as hover is on a panel. */
+	--overlay-hover: var(--neutral-800);
 	--fg: var(--neutral-50);
 	--fg-muted: var(--neutral-400);
 	--fg-on-accent: var(--neutral-950);

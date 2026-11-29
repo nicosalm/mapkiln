@@ -52,7 +52,7 @@ export const ZONE_MODES: readonly ZoneModeDef[] = [
 	{
 		id: 'new',
 		label: 'New',
-		hint: 'Paint a new area, and name it when the stroke is let go.',
+		hint: 'Paint a new area and name it.',
 		reshapes: false,
 	},
 	{ id: 'add', label: 'Add', hint: 'Paint more ground into the selected area.', reshapes: true },
@@ -80,13 +80,13 @@ export const POLITY_MODES: readonly PolityModeDef[] = [
 	{
 		id: 'new',
 		label: 'New',
-		hint: 'Paint the land of a new {noun}, and name it when the stroke is let go.',
+		hint: 'Paint a new {noun} and name it.',
 		needsSelected: false,
 	},
 	{
 		id: 'add',
 		label: 'Add',
-		hint: 'Paint more land for the selected {noun}. It is taken from whoever holds it.',
+		hint: 'Add land to the selected {noun}, taking it from any other.',
 		needsSelected: true,
 	},
 	{
@@ -146,7 +146,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'land',
 		label: 'Land',
-		hint: 'Paint land. Draw a closed outline to fill it.',
+		hint: 'Paint land. Close an outline to fill it.',
 		shortcut: 'b',
 		icon: BrushIcon,
 		stages: ['terrain'],
@@ -164,7 +164,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'relief',
 		label: 'Relief',
-		hint: 'Paint mountains and other high ground on land. Choose Clear to remove it.',
+		hint: 'Paint mountains and hills.',
 		shortcut: 't',
 		icon: MountainIcon,
 		stages: ['terrain'],
@@ -174,7 +174,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'cover',
 		label: 'Cover',
-		hint: 'Paint forests and other ground cover on land. Choose Clear to remove it.',
+		hint: 'Paint forests and other cover.',
 		shortcut: 'f',
 		icon: TreesIcon,
 		stages: ['terrain'],
@@ -184,17 +184,17 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'select',
 		label: 'Select',
-		hint: 'Click a land, a sea, a lake, a range, a forest or a river to name it. Click a name to change it.',
+		hint: 'Click to select or name. Double-click a name to rename it; drag it to move it.',
 		shortcut: 'v',
 		icon: MousePointer2Icon,
 		stages: ['places', 'view'],
-		hintIn: { view: 'Click a name, or what it names, to select it. Drag to move around.' },
+		hintIn: { view: 'Click to select. Drag to pan.' },
 		points: true,
 	},
 	{
 		id: 'zone',
 		label: 'Area',
-		hint: 'Paint an area of your own and name it. It may lie over anything, and changes nothing under it.',
+		hint: 'Paint an area of your own and name it.',
 		named: (content) => content.zones[0],
 		shortcut: 'a',
 		icon: LandPlotIcon,
@@ -205,7 +205,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'polity',
 		label: 'Realm',
-		hint: 'Paint the land a {noun} holds, and name it. Its borders keep to the rivers they are painted along.',
+		hint: 'Paint a {noun} and name it. Its borders follow rivers.',
 		named: (content) => content.polities[0],
 		shortcut: 'r',
 		icon: FlagIcon,
@@ -216,7 +216,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'point',
 		label: 'Settlement',
-		hint: `Click to put a {noun} on the map, and name it. Near a river or a shore it stands on it, and goes where that goes: hold ${keyCap('Alt')} to put it exactly where you click. Drag one to move it.`,
+		hint: `Click to place a {noun}. It snaps to rivers and coasts; hold ${keyCap('Alt')} to place it exactly.`,
 		named: ({ points }) => (points.classes.length > 0 ? points : undefined),
 		shortcut: 's',
 		icon: CircleDotIcon,
@@ -227,7 +227,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'route',
 		label: 'Road',
-		hint: `Drag roughly along the way a {noun} should take. It finds the easiest way inside the band you draw, round high ground and over rivers by bridges. Begun or let go on a settlement or another {noun}, it joins that and goes where that goes: hold ${keyCap('Alt')} to leave that end free.`,
+		hint: `Drag roughly along a {noun}'s way; it finds its own path. Hold ${keyCap('Alt')} to leave an end free.`,
 		named: ({ routes }) => (routes.classes.length > 0 ? routes : undefined),
 		shortcut: 'd',
 		icon: RouteIcon,
@@ -238,14 +238,14 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'pan',
 		label: 'Pan',
-		hint: `Drag to move around. Hold ${keyCap('Space')} for a moment.`,
+		hint: `Drag to pan, or hold ${keyCap('Space')}.`,
 		shortcut: 'h',
 		icon: HandIcon,
 	},
 	{
 		id: 'measure',
 		label: 'Measure',
-		hint: `Drag to measure a distance. Hold ${keyCap('Shift')} to keep the line straight.`,
+		hint: `Drag to measure. Hold ${keyCap('Shift')} to keep it straight.`,
 		shortcut: 'm',
 		icon: RulerIcon,
 		measures: true,

@@ -28,6 +28,11 @@
 	});
 </script>
 
-<span class="text-fg-muted text-xs" role="status" aria-live="polite" data-save-state={editor.saveState}>
+<span
+	class="text-fg-muted shrink-0 text-xs whitespace-nowrap"
+	role="status"
+	aria-live="polite"
+	data-save-state={editor.saveState}
+>
 	{showSaving ? 'Saving…' : 'Saved in this browser'}
 </span>
