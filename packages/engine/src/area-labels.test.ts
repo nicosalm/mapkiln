@@ -20,7 +20,14 @@ import {
 	areaSizePt,
 } from './area-labels';
 import { type AreaShape, depthAt, roomOf } from './area-room';
-import { type Crossings, type LabelView, MM_PER_PT } from './label-room';
+import {
+	boxRound,
+	type Crossings,
+	type LabelView,
+	MM_PER_PT,
+	meetsBox,
+	type PlacesRound,
+} from './label-room';
 import { gatherCrossings, LabelCache } from './labels';
 import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
 import { FRAME, METERS_PER_MM } from './test-fixtures';
@@ -98,6 +105,7 @@ function set(
 		view = VIEW,
 		cache = new AreaLabelCache(),
 		crossings,
+		beside,
 	}: {
 		marks?: readonly MarkItem[];
 		labels?: readonly LabelItem[];
@@ -106,11 +114,12 @@ function set(
 		view?: LabelView;
 		cache?: AreaLabelCache;
 		crossings?: Crossings;
+		beside?: readonly PlacesRound[];
 	} = {},
 ): LabelItem[] {
 	return areaLabels(
 		names,
-		{ marks, labels },
+		{ marks, labels, ...(beside ? { beside } : {}) },
 		rules,
 		faces,
 		view,
@@ -549,6 +558,65 @@ describe('names across areas', () => {
 		);
 	});
 
+	describe('set before names beside marks', () => {
+		const WIDE = box(-40, -6, 40, 6);
+		const name = area('a', 'Hyrule Field', WIDE, [0, 0]);
+		const spacing = style.spacingMm * MM;
+		/** A name beside a mark that stands nowhere near, its places boxes of the page. */
+		const placesFor = (id: string, places: readonly Bounds[]): PlacesRound => ({
+			id,
+			markId: `point/${id}`,
+			places: places.map((box) => ({ box, outside: false })),
+			covers: boxRound(places),
+		});
+		const glyphsOf = (beside: readonly PlacesRound[] = []) => {
+			const { items, boxes } = areaLabels(
+				[name],
+				{ marks: [], labels: [], beside },
+				style,
+				faces,
+				VIEW,
+				LEVEL_GROUND,
+				FRAME.quantumM,
+				new AreaLabelCache(),
+			);
+			return { label: items[0], boxes: (items[0] && boxes.get(items[0].id)) ?? [] };
+		};
+
+		it('leave each a place where their area has room for them elsewhere', () => {
+			const alone = glyphsOf();
+			const first = alone.boxes[0];
+			const last = alone.boxes[alone.boxes.length - 1];
+			if (!first || !last) throw new Error('no label');
+			// Two places, under the name's first glyph and its last as it stands alone.
+			const places = [first, last];
+			const { label, boxes } = glyphsOf([placesFor('v', places)]);
+			expect(label).toBeDefined();
+			expect(label?.key).not.toBe(alone.label?.key);
+			const left = places.filter((place) => !boxes.some((box) => meetsBox(place, box, spacing)));
+			expect(left.length).toBeGreaterThan(0);
+		});
+
+		it('are set where they would be where every place they could take leaves none', () => {
+			const alone = glyphsOf();
+			const everywhere = placesFor('w', [
+				{ minX: -50 * MM, minY: -10 * MM, maxX: 50 * MM, maxY: 10 * MM },
+			]);
+			expect(glyphsOf([everywhere]).label).toEqual(alone.label);
+		});
+
+		it('leave be a name whose places past the world’s edge or under another mark it never takes', () => {
+			const alone = glyphsOf();
+			const [first] = alone.boxes;
+			if (!first) throw new Error('no label');
+			const past: PlacesRound = {
+				...placesFor('v', [first]),
+				places: [{ box: first, outside: true }],
+			};
+			expect(glyphsOf([past]).label).toEqual(alone.label);
+		});
+	});
+
 	it('are set alike whatever order their areas come in', () => {
 		const names = [
 			area('a', 'Hyrule Field', box(-40, -10, 0, 10), [-20, 0]),
@@ -596,6 +664,13 @@ describe('names across areas', () => {
 				classId: fc.constantFrom(LAND_CLASS, 'forest', 'hills'),
 			}),
 			fc.record({
+				kind: fc.constant('beside' as const),
+				k: fc.nat(2),
+				at,
+				w: fc.integer({ min: 1, max: 6 }),
+			}),
+			fc.record({ kind: fc.constant('unbeside' as const), k: fc.nat(2) }),
+			fc.record({
 				kind: fc.constant('rename' as const),
 				k: fc.nat(3),
 				text: fc.constantFrom('Mere', 'Greywood', 'The Long Heath'),
@@ -612,6 +687,8 @@ describe('names across areas', () => {
 				const cache = new AreaLabelCache();
 				const villages = new Map<number, [number, number]>();
 				const takenAt = new Map<number, [number, number]>();
+				// Each the very same object until it changes, as a derive keeps a name's places.
+				const besides = new Map<number, PlacesRound>();
 				const areas = new Map<
 					number,
 					{ text: string; at: [number, number]; w: number; classId: string }
@@ -647,6 +724,20 @@ describe('names across areas', () => {
 						const now = areas.get(step.k);
 						if (now) areas.set(step.k, { ...now, classId: step.classId });
 					}
+					if (step.kind === 'beside') {
+						const [x, y] = step.at;
+						const places = [
+							{ minX: (x - step.w) * MM, minY: (y - 1) * MM, maxX: x * MM, maxY: (y + 1) * MM },
+							{ minX: x * MM, minY: (y - 1) * MM, maxX: (x + step.w) * MM, maxY: (y + 1) * MM },
+						];
+						besides.set(step.k, {
+							id: `b${step.k}`,
+							markId: `point/b${step.k}`,
+							places: places.map((box) => ({ box, outside: false })),
+							covers: boxRound(places),
+						});
+					}
+					if (step.kind === 'unbeside') besides.delete(step.k);
 					if (step.kind === 'ground') {
 						heights[step.k] = step.heightM;
 						tiles = new Map(tiles);
@@ -675,8 +766,9 @@ describe('names across areas', () => {
 							},
 						]) => area(`a${k}`, text, box(x - w, y - 8, x + w, y + 8), [x, y], classId),
 					);
-					const kept = set(names, { marks, labels, ground, view, cache });
-					const fresh = set(names, { marks, labels, ground, view });
+					const beside = [...besides.values()];
+					const kept = set(names, { marks, labels, ground, view, cache, beside });
+					const fresh = set(names, { marks, labels, ground, view, beside });
 					expect(kept.map(({ id, key }) => `${id} ${key}`)).toEqual(
 						fresh.map(({ id, key }) => `${id} ${key}`),
 					);

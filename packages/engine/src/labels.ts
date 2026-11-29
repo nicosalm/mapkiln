@@ -27,6 +27,7 @@ import {
 	type NamesBefore,
 	Near,
 	NO_NAMES_BEFORE,
+	type PlacesRound,
 	type Segment,
 	type Setting,
 	setIn,
@@ -200,10 +201,37 @@ function crossingSources(
 	return sources;
 }
 
-interface Named {
+/** A name to set beside its mark this derive, with its places round the mark. */
+export interface NameBeside extends PlacesRound {
 	point: PointStanding;
 	rule: PointLabelStyle;
 	text: string;
+	faceId: FaceId;
+	setting: Setting;
+	emM: number;
+	scale: number;
+	haloM: number;
+	/** Where its mark is among the marks, and where it is drawn. */
+	own: number;
+	mark: { x: number; y: number; reach: number };
+	spots: Spots;
+	/** Its places are the very ones of the last derive. */
+	same: boolean;
+}
+
+/**
+ * The names to set beside marks this derive, by rank and then by id, each with its places round
+ * its mark, and the marks as drawn: what names set before them leave them a place of.
+ */
+export interface NamesBeside {
+	named: NameBeside[];
+	/** The class's rank of every name a point has, which says when among the names it is set. */
+	turns: ReadonlyMap<string, number>;
+	marks: readonly MarkItem[];
+	drawn: readonly { x: number; y: number; reach: number }[];
+	markNear: Near;
+	/** Each text set in each face this derive. */
+	settings: Map<string, Setting>;
 }
 
 /**
@@ -227,34 +255,32 @@ export function gatherCrossings(
 }
 
 /**
- * The names of settlements and sites, each set beside its mark where the scene draws it, off
- * the roads and water `crossings` gathered for this derive where they can. A point with no
- * name, no mark or no label in the style has none.
+ * The names of settlements and sites to set, each with its places round its mark, kept from the
+ * last derive while the name, its mark and how it is set are the same. A point with no name, no
+ * mark or no label in the style has none.
  */
-export function pointLabels(
+export function namesBeside(
 	points: readonly PointStanding[],
 	names: Readonly<Record<string, string>>,
 	marks: readonly MarkItem[],
-	crossings: Crossings,
 	style: LabelStyle,
 	faces: FaceSet,
 	view: LabelView,
 	cache: LabelCache,
 	typeface: Typeface = DEFAULT_TYPEFACE,
-	earlier: NamesBefore = NO_NAMES_BEFORE,
-): LabelItem[] {
+): NamesBeside {
 	const { metersPerMm, liftPerM, extent } = view;
-	const named: Named[] = [];
+	const toName: { point: PointStanding; rule: PointLabelStyle; text: string }[] = [];
 	for (const point of points) {
 		const rule = style.points[point.classId];
 		const text = names[point.id];
-		if (rule && text) named.push({ point, rule, text });
+		if (rule && text) toName.push({ point, rule, text });
 	}
-	named.sort((a, b) => a.rule.rank - b.rule.rank || (a.point.id < b.point.id ? -1 : 1));
+	toName.sort((a, b) => a.rule.rank - b.rule.rank || (a.point.id < b.point.id ? -1 : 1));
 	const cellM = CELL_MM * metersPerMm;
 	const markNear = new Near(cellM, extent);
 	const markIndex = new Map<string, number>();
-	const drawnMarks = marks.map((mark, index) => {
+	const drawn = marks.map((mark, index) => {
 		const reach = markReachM(mark);
 		const x = mark.x;
 		const y = mark.y - mark.heightM * liftPerM;
@@ -269,6 +295,118 @@ export function pointLabels(
 		cache.rules = rules;
 		cache.faces = faces;
 	}
+	const gapM = style.gapMm * metersPerMm;
+	const settings = new Map<string, Setting>();
+	const named: NameBeside[] = [];
+	for (const { point, rule, text } of toName) {
+		const faceId = faceIdOf(typeface, rule.face);
+		const face = faces.get(faceId);
+		const markId = `${MARK_PREFIX}${point.id}`;
+		const own = markIndex.get(markId);
+		const mark = own === undefined ? undefined : drawn[own];
+		if (!face || !mark || own === undefined) continue;
+		const emM = rule.sizePt * MM_PER_PT * metersPerMm;
+		const scale = emM / face.unitsPerEm;
+		const haloM = rule.halo.widthMm * metersPerMm;
+		const setting = setIn(face, text, cache.settings, settings);
+		const kept = cache.spots.get(point.id);
+		const same =
+			kept !== undefined &&
+			kept.text === text &&
+			kept.face === faceId &&
+			kept.emM === emM &&
+			kept.haloM === haloM &&
+			kept.x === mark.x &&
+			kept.y === mark.y &&
+			kept.reach === mark.reach &&
+			kept.gapM === gapM;
+		const spots: Spots =
+			kept && same
+				? kept
+				: {
+						text,
+						face: faceId,
+						emM,
+						haloM,
+						x: mark.x,
+						y: mark.y,
+						reach: mark.reach,
+						gapM,
+						...placesRound(
+							setting,
+							scale,
+							face.capHeight * scale,
+							haloM,
+							mark,
+							mark.reach + gapM,
+							extent,
+						),
+					};
+		named.push({
+			id: point.id,
+			markId,
+			places: spots.spots,
+			covers: spots.covers,
+			point,
+			rule,
+			text,
+			faceId,
+			setting,
+			emM,
+			scale,
+			haloM,
+			own,
+			mark,
+			spots,
+			same,
+		});
+	}
+	const turns = new Map(toName.map(({ point, rule }) => [point.id, rule.rank]));
+	return { named, turns, marks, drawn, markNear, settings };
+}
+
+/**
+ * The names of settlements and sites, each set beside its mark where the scene draws it, off
+ * the roads and water `crossings` gathered for this derive where they can.
+ */
+export function pointLabels(
+	points: readonly PointStanding[],
+	names: Readonly<Record<string, string>>,
+	marks: readonly MarkItem[],
+	crossings: Crossings,
+	style: LabelStyle,
+	faces: FaceSet,
+	view: LabelView,
+	cache: LabelCache,
+	typeface: Typeface = DEFAULT_TYPEFACE,
+	earlier: NamesBefore = NO_NAMES_BEFORE,
+): LabelItem[] {
+	return setBeside(
+		namesBeside(points, names, marks, style, faces, view, cache, typeface),
+		crossings,
+		style,
+		view,
+		cache,
+		earlier,
+	);
+}
+
+/**
+ * The names `namesBeside` gives, each set beside its mark in the first of its places that keeps
+ * clear of every mark and every name set before it, off the roads and water `crossings` gathered
+ * for this derive where it can.
+ */
+export function setBeside(
+	beside: NamesBeside,
+	crossings: Crossings,
+	style: LabelStyle,
+	view: LabelView,
+	cache: LabelCache,
+	earlier: NamesBefore = NO_NAMES_BEFORE,
+): LabelItem[] {
+	const { metersPerMm, liftPerM, extent } = view;
+	const { named, turns, marks, drawn: drawnMarks, markNear } = beside;
+	const cellM = CELL_MM * metersPerMm;
 	// What changed since the last derive, and where on the page: roads or water that came or
 	// went (what crosses a place near there is measured again), marks that came, went or
 	// moved, and names that took another place. A name with no change near any of its places
@@ -317,7 +455,6 @@ export function pointLabels(
 	}
 	// A name gone, or now set in another turn, no longer bars the names set after it where it
 	// stood: those it was set before may now be set after it, and the other way round.
-	const turns = new Map(named.map(({ point, rule }) => [point.id, rule.rank]));
 	for (const [id, last] of cache.placed) if (last && turns.get(id) !== last.turn) change(last.box);
 	const meets = (near: Near, box: Bounds): boolean => {
 		let met = false;
@@ -330,9 +467,7 @@ export function pointLabels(
 	const crossingStepM = (CROSSING_UNIT_MM * metersPerMm) / CROSSING_STEPS_PER_UNIT;
 	const crossedIn = (box: Bounds): number =>
 		Math.floor(crossings.stepsIn(box, crossingStepM) / CROSSING_STEPS_PER_UNIT);
-	const gapM = style.gapMm * metersPerMm;
 	const spacingM = style.spacingMm * metersPerMm;
-	const settingsMade = new Map<string, Setting>();
 	const setNear = new Near(cellM, extent);
 	const set: Bounds[] = [];
 	for (const { boxes } of beforeNow.values()) {
@@ -344,48 +479,21 @@ export function pointLabels(
 	const items: LabelItem[] = [];
 	const made: LabelCache['items'] = new Map();
 	const spotsMade = new Map<string, Spots>();
-	for (const { point, rule, text } of named) {
-		const faceId = faceIdOf(typeface, rule.face);
-		const face = faces.get(faceId);
-		const own = markIndex.get(`${MARK_PREFIX}${point.id}`);
-		const mark = own === undefined ? undefined : drawnMarks[own];
-		if (!face || !mark || own === undefined) continue;
-		const emM = rule.sizePt * MM_PER_PT * metersPerMm;
-		const scale = emM / face.unitsPerEm;
-		const haloM = rule.halo.widthMm * metersPerMm;
-		const setting = setIn(face, text, cache.settings, settingsMade);
-		let kept = cache.spots.get(point.id);
-		const same =
-			kept !== undefined &&
-			kept.text === text &&
-			kept.face === faceId &&
-			kept.emM === emM &&
-			kept.haloM === haloM &&
-			kept.x === mark.x &&
-			kept.y === mark.y &&
-			kept.reach === mark.reach &&
-			kept.gapM === gapM;
-		if (!kept || !same) {
-			kept = {
-				text,
-				face: faceId,
-				emM,
-				haloM,
-				x: mark.x,
-				y: mark.y,
-				reach: mark.reach,
-				gapM,
-				...placesRound(
-					setting,
-					scale,
-					face.capHeight * scale,
-					haloM,
-					mark,
-					mark.reach + gapM,
-					extent,
-				),
-			};
-		} else if (meets(wet, kept.covers)) {
+	for (const {
+		point,
+		rule,
+		text,
+		faceId,
+		setting,
+		emM,
+		scale,
+		haloM,
+		own,
+		mark,
+		spots: kept,
+		same,
+	} of named) {
+		if (same && meets(wet, kept.covers)) {
 			for (const spot of kept.spots) spot.crossed = undefined;
 		}
 		spotsMade.set(point.id, kept);
@@ -469,7 +577,7 @@ export function pointLabels(
 		items.push(item);
 	}
 	cache.items = made;
-	cache.settings = settingsMade;
+	cache.settings = beside.settings;
 	cache.spots = spotsMade;
 	cache.placed = placedNow;
 	cache.marks = marksNow;

@@ -1044,6 +1044,43 @@ describe('deriveMap with names set on the map', () => {
 		expect(spanM).toBeGreaterThan(TO.x - FROM.x + WIDTH_M);
 	});
 
+	// Regression: a realm's name, set before every name beside a mark, took all eight places of a
+	// village's name by Vellard, which was then not set.
+	it('leaves a village beside a realm’s name a place for its own, kept as fresh', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const { political, polities } = archipelagoRealms();
+		const named = {
+			...input({ ...world, political }),
+			polities,
+			points: settled,
+			routes: [...archipelagoRoutes(), archipelagoNamedRoad()],
+			entities: [...archipelagoRivers(), ...archipelagoAreas()],
+			names: { ...names, ...archipelagoLineNames(), ...archipelagoAreaNames() },
+			faces,
+		};
+		const withVillage = {
+			...named,
+			points: [
+				...settled,
+				{
+					id: 'v_holt',
+					kind: 'settlement' as const,
+					classId: 'village',
+					x: -1_451_000,
+					y: -41_000,
+				},
+			],
+			names: { ...named.names, v_holt: 'Holt' },
+		};
+		const caches = createCaches();
+		deriveMap(named, caches);
+		const kept = deriveMap(withVillage, caches).scene.labels ?? [];
+		expect(kept.some(({ provenance }) => provenance[0] === 'v_holt')).toBe(true);
+		expect(kept).toEqual(deriveMap(withVillage).scene.labels);
+	});
+
 	it('sets the same names from what it kept as from nothing, after a rename, a move and a new road', {
 		timeout: SEVERAL_DERIVES_MS,
 	}, async () => {

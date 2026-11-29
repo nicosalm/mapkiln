@@ -31,6 +31,21 @@ export interface NamesBefore {
 
 export const NO_NAMES_BEFORE: NamesBefore = { labels: [] };
 
+/**
+ * A name to be set beside its mark after others: the places round the mark it may stand in, so
+ * a name set before it can leave it one.
+ */
+export interface PlacesRound {
+	/** The point whose name it is. */
+	id: string;
+	/** Its mark's id: of the marks, the one that bars none of its places. */
+	markId: string;
+	/** In the order they are wanted: what of the page each covers, and whether it lies past the world's edge. */
+	places: readonly { box: Bounds; outside: boolean }[];
+	/** What of the page any of them covers. */
+	covers: Bounds;
+}
+
 /** What of the page a name set before covers, drawn where its ground is drawn. */
 export function boxesBefore(
 	label: LabelItem,

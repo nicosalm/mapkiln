@@ -19,7 +19,14 @@ import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaLabelCache, areaClassOf, areaLabels } from './area-labels';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
-import { courseSource, gatherCrossings, LabelCache, lineSource, pointLabels } from './labels';
+import {
+	courseSource,
+	gatherCrossings,
+	LabelCache,
+	lineSource,
+	namesBeside,
+	setBeside,
+} from './labels';
 import { LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
@@ -769,9 +776,21 @@ export function deriveMap(
 		const leads = ({ classId }: { classId: string }) => style.labels.areas[classId]?.leads === true;
 		// The largest areas' names first: from afar they are what the map shows, so they take the
 		// middle of their areas, and every smaller name keeps clear of them.
+		// Settlements' and sites' names, with their places round their marks: the largest names
+		// leave each one a place.
+		const toSet = namesBeside(
+			standings,
+			names,
+			allMarks,
+			style.labels,
+			faces,
+			labelView,
+			caches.labels,
+			typeface,
+		);
 		const leading = areaLabels(
 			areaNames.filter(leads),
-			{ marks: allMarks, labels: [] },
+			{ marks: allMarks, labels: [], beside: toSet.named },
 			style.labels,
 			faces,
 			labelView,
@@ -781,18 +800,10 @@ export function deriveMap(
 			crossings,
 			typeface,
 		);
-		const beside = pointLabels(
-			standings,
-			names,
-			allMarks,
-			crossings,
-			style.labels,
-			faces,
-			labelView,
-			caches.labels,
-			typeface,
-			{ labels: leading.items, boxes: leading.boxes },
-		);
+		const beside = setBeside(toSet, crossings, style.labels, labelView, caches.labels, {
+			labels: leading.items,
+			boxes: leading.boxes,
+		});
 		const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
 		const rivers = riverLines(
 			heldCourses(caches.places),

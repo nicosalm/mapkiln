@@ -34,6 +34,7 @@ import {
 	boxesBefore,
 	boxRound,
 	type Crossings,
+	grown,
 	LABEL_PREFIX,
 	type LabelView,
 	MM_PER_PT,
@@ -41,6 +42,7 @@ import {
 	meetsCircle,
 	type NamesBefore,
 	Near,
+	type PlacesRound,
 	type Setting,
 	SIZE_EPSILON_PT,
 	SMALLER_BY,
@@ -83,6 +85,11 @@ export function areaClassOf(thing: Thing): string | undefined {
 /** What names across areas keep clear of: the marks, and the names set before them. */
 export interface AreaTaken extends NamesBefore {
 	marks: readonly MarkItem[];
+	/**
+	 * The names beside marks to be set after these, with their places: a name here leaves each
+	 * of them a place where its area lets it.
+	 */
+	beside?: readonly PlacesRound[];
 }
 
 /** Names set across areas, with what of the page each one's glyphs cover, by its label's id. */
@@ -464,6 +471,8 @@ interface Reads {
 	page: Bounds;
 	ground: Bounds;
 	crossed: Bounds;
+	/** The names beside marks it passed over a placement for, by their points' ids. */
+	crowded: Set<string>;
 }
 
 /** A name across an area as last set, with what it was set from and what setting it read. */
@@ -486,6 +495,11 @@ interface AreaKept {
 	boxes: Bounds[];
 	/** What of the page setting it read, grown by how near two names may come. */
 	reads: Bounds;
+	/**
+	 * The names beside marks it passed over a placement for: only one of those changed, or one
+	 * whose last place it now takes, can move it.
+	 */
+	crowded: ReadonlySet<string>;
 }
 
 /** Results kept between derives: each is what a fresh computation would give. */
@@ -499,6 +513,8 @@ export class AreaLabelCache {
 	/** Each mark and each name taken before as at the last derive, by its id: what it is, and what of the page it covers. */
 	marks = new Map<string, { key: string; box: Bounds }>();
 	before = new Map<string, { key: string; box: Bounds }>();
+	/** The names beside marks to be set after these as at the last derive. */
+	besides: readonly PlacesRound[] = [];
 	/** Each name as last set, by the id of its entity. */
 	placed = new Map<string, AreaKept>();
 	/** The tiles of ground as at the last derive. */
@@ -579,6 +595,7 @@ export function areaLabels(
 		cache.placed = new Map();
 		cache.marks = new Map();
 		cache.before = new Map();
+		cache.besides = [];
 		cache.madeIn = madeIn;
 		cache.faces = faces;
 		cache.crossings = crossings;
@@ -667,6 +684,29 @@ export function areaLabels(
 		const label = taken.labels[index];
 		return label ? boxRound(takenBoxesOf(label)) : NOWHERE;
 	});
+	// The names beside marks whose places came, went or changed since the last derive. They come
+	// in the order they are set, so mostly each stands where it stood in the last derive's list.
+	const besides = taken.beside ?? [];
+	const besidesChanged = new Set<string>();
+	const changedBesides: number[] = [];
+	const lastBesides = cache.besides;
+	const aligned =
+		lastBesides.length === besides.length &&
+		besides.every(({ id }, index) => lastBesides[index]?.id === id);
+	const lastPlaces = aligned
+		? undefined
+		: new Map(lastBesides.map(({ id, places }) => [id, places]));
+	besides.forEach((beside, index) => {
+		const before = lastPlaces ? lastPlaces.get(beside.id) : lastBesides[index]?.places;
+		if (before === beside.places) return;
+		besidesChanged.add(beside.id);
+		changedBesides.push(index);
+	});
+	if (lastPlaces) {
+		const now = new Set(besides.map(({ id }) => id));
+		for (const { id } of lastBesides) if (!now.has(id)) besidesChanged.add(id);
+	}
+	cache.besides = besides;
 	const wetChanged = new Near(cellM, extent);
 	(crossings?.lastChanged ?? []).forEach(({ minX, minY, maxX, maxY }, index) => {
 		wetChanged.add(index, minX, minY, maxX, maxY);
@@ -725,6 +765,90 @@ export function areaLabels(
 		);
 		return free;
 	};
+	// Names beside marks, set after these: of each one's places no other mark bars, a name here
+	// leaves it one where it can. They are looked up only as a name is set afresh near them, by
+	// the middle of what their places cover and how far from it those reach.
+	let besideNear: { near: Near; reachM: number } | undefined;
+	const besideNearOf = () => {
+		if (!besideNear) {
+			const near = new Near(cellM, extent);
+			let reachM = 0;
+			besides.forEach(({ covers }, index) => {
+				const x = (covers.minX + covers.maxX) * HALF;
+				const y = (covers.minY + covers.maxY) * HALF;
+				reachM = Math.max(reachM, covers.maxX - x, covers.maxY - y);
+				near.add(index, x, y, x, y);
+			});
+			besideNear = { near, reachM };
+		}
+		return besideNear;
+	};
+	let markIds: Map<string, number> | undefined;
+	const unbarred = new Map<number, Bounds[]>();
+	const placesUnbarred = (index: number): Bounds[] => {
+		let open = unbarred.get(index);
+		if (!open) {
+			const beside = besides[index];
+			const { marks: markNear, drawn } = nearOf();
+			markIds ??= new Map(taken.marks.map(({ id }, at) => [id, at]));
+			const own = beside ? markIds.get(beside.markId) : undefined;
+			open = (beside?.places ?? []).flatMap(({ box, outside }) => {
+				if (outside) return [];
+				let barred = false;
+				markNear.visit(box, (at) => {
+					const mark = drawn[at];
+					if (!barred && at !== own && mark && meetsCircle(box, mark.x, mark.y, mark.reach)) {
+						barred = true;
+					}
+				});
+				return barred ? [] : [box];
+			});
+			unbarred.set(index, open);
+		}
+		return open;
+	};
+	const takenBefore = (box: Bounds): boolean => {
+		const { set: setNear, boxes } = nearOf();
+		let met = false;
+		setNear.visit(grown(box, spacingM), (at) => {
+			const other = boxes[at];
+			if (!met && other && meetsBox(box, other, spacingM)) met = true;
+		});
+		return met;
+	};
+	/** Whether glyphs laid here take the last of the places a name beside a mark is left. */
+	const takesLast = (index: number, laid: readonly Bounds[]): boolean => {
+		const left = placesUnbarred(index).filter((box) => !takenBefore(box));
+		return (
+			left.length > 0 && left.every((box) => laid.some((other) => meetsBox(box, other, spacingM)))
+		);
+	};
+	/** Whether glyphs laid here take the last place of a name beside a mark: the first such is told. */
+	const crowds = (laid: readonly Bounds[], reads: Reads): boolean => {
+		if (besides.length === 0 || laid.length === 0) return false;
+		const round = grown(boxRound(laid), spacingM);
+		const { near, reachM } = besideNearOf();
+		let crowded = false;
+		near.visit(grown(round, reachM), (index) => {
+			const beside = besides[index];
+			if (crowded || !beside || !meetsBox(beside.covers, round, 0)) return;
+			reads.page = joined(reads.page, beside.covers);
+			if (takesLast(index, laid)) {
+				reads.crowded.add(beside.id);
+				crowded = true;
+			}
+		});
+		return crowded;
+	};
+	/** Whether a name kept as it was takes the last place of a name beside a mark that changed. */
+	const takesChanged = (laid: readonly Bounds[]): boolean => {
+		if (changedBesides.length === 0 || laid.length === 0) return false;
+		const round = grown(boxRound(laid), spacingM);
+		return changedBesides.some((index) => {
+			const beside = besides[index];
+			return beside !== undefined && meetsBox(beside.covers, round, 0) && takesLast(index, laid);
+		});
+	};
 	const named = names
 		.flatMap((name) => {
 			const rule = style.areas[name.classId];
@@ -772,7 +896,9 @@ export function areaLabels(
 			last.rank === rule.rank &&
 			!meets(last.reads) &&
 			!wetMeets(last.crossed) &&
-			(name.water || !groundMeets(last.ground))
+			(name.water || !groundMeets(last.ground)) &&
+			![...last.crowded].some((id) => besidesChanged.has(id)) &&
+			!takesChanged(last.boxes)
 		) {
 			for (const box of last.boxes) take(box);
 			if (last.item) {
@@ -783,7 +909,12 @@ export function areaLabels(
 			continue;
 		}
 		cache.worked += 1;
-		const reads: Reads = { page: NOWHERE, ground: NOWHERE, crossed: NOWHERE };
+		const reads: Reads = {
+			page: NOWHERE,
+			ground: NOWHERE,
+			crossed: NOWHERE,
+			crowded: new Set(),
+		};
 		let set: { placing: Placing; laid: Laid } | undefined;
 		for (const { sizePt, rule: setAs, overflow, runsOn } of triesOf(
 			rule,
@@ -808,7 +939,7 @@ export function areaLabels(
 				{ kept: cache.settings, now: settingsNow },
 				view,
 				ground,
-				clear,
+				{ clear, crowds },
 				reads,
 				crossings,
 			);
@@ -844,6 +975,7 @@ export function areaLabels(
 			...(item ? { item } : {}),
 			boxes,
 			reads: readsPage,
+			crowded: reads.crowded,
 		});
 		const same = last?.item?.key === item?.key && last?.item?.id === item?.id;
 		if (!same) {
@@ -857,16 +989,23 @@ export function areaLabels(
 	return { items, boxes: boxesOf };
 }
 
+/** What a name laid across its area is held to: clear of what is taken, and leaving names beside marks a place. */
+interface Holds {
+	clear: (box: Bounds) => boolean;
+	crowds: (laid: readonly Bounds[], reads: Reads) => boolean;
+}
+
 /**
  * A name laid across its area: on the way, spacing, place and shift that cost least and hold it
- * clear, of those no road or water runs along; else the cheapest that holds it clear.
+ * clear, of those that leave every name beside a mark a place and that no road or water runs
+ * along; else the cheapest of those that leave every name a place; else the cheapest clear.
  */
 function placeAcross(
 	placing: Placing,
 	settings: { kept: ReadonlyMap<string, Setting>; now: Map<string, Setting> },
 	view: LabelView,
 	ground: AreaGround,
-	clear: (box: Bounds) => boolean,
+	{ clear, crowds }: Holds,
 	reads: Reads,
 	crossings: Crossings | undefined,
 ): Laid | undefined {
@@ -961,6 +1100,7 @@ function placeAcross(
 	const crossedStepM = CROSSED_STEP_MM * metersPerMm;
 	let crossedSteps: number | undefined;
 	let fallback: Laid | undefined;
+	let crowding: Laid | undefined;
 	let tries = 0;
 	for (const option of options) {
 		const plan = plans[option.way];
@@ -1007,6 +1147,10 @@ function placeAcross(
 			reads,
 		);
 		if (!laid) continue;
+		if (crowds(laid.boxes, reads)) {
+			crowding ??= laid;
+			continue;
+		}
 		if (!crossings) return laid;
 		reads.crossed = joined(reads.crossed, boxRound(laid.boxes));
 		const strip = laid.turned[0]?.box;
@@ -1016,7 +1160,7 @@ function placeAcross(
 		if (crossedIn(laid, crossings, crossedStepM) <= crossedSteps) return laid;
 		fallback ??= laid;
 	}
-	return fallback;
+	return fallback ?? crowding;
 }
 
 /** How much road and water lies inside a laid name's glyphs, in whole steps, each glyph read in its own frame. */
