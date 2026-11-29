@@ -25,6 +25,7 @@
 	import NameField from './name-field.svelte';
 	import { isArea } from './names';
 	import PeakBar from './peak-bar.svelte';
+	import PeakSizeHandle from './peak-size-handle.svelte';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
 	import { keyName } from './shortcuts';
@@ -757,5 +758,6 @@
 	<NameField {editor} />
 	<ReachHandle {editor} />
 	<NameBar {editor} />
+	<PeakSizeHandle {editor} />
 	<PeakBar {editor} />
 </div>

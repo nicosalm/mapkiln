@@ -4,8 +4,23 @@
 // answer to it. A patch whose peak the terrain no longer makes does nothing, and holds again
 // once the peak is back.
 
-/** The least and the most a peak may be scaled by. */
-export const PEAK_SCALE = { least: 0.5, most: 2 } as const;
+/**
+ * The least and the most a peak may be scaled by: at the most, the smallest peak a range makes
+ * (an eighth of the largest) grows to twice the largest, a lone mountain over the plain.
+ */
+export const PEAK_SCALE = { least: 0.5, most: 16 } as const;
+
+/**
+ * The largest a peak may be grown to, as a share of the largest peak a range makes: twice it,
+ * a lone mountain over the plain, whatever size the peak was made at. So a small peak may be
+ * grown far further than a large one, and none past the rest of the map.
+ */
+export const LONE_PEAK_OF_LARGEST = 2;
+
+/** The most a peak whose slopes reach this far may be scaled by, of `PEAK_SCALE`'s range. */
+export function peakScaleMost(reachM: number, largestReachM: number): number {
+	return Math.min(PEAK_SCALE.most, Math.max(1, (LONE_PEAK_OF_LARGEST * largestReachM) / reachM));
+}
 
 /** What a world says of one peak beside what the terrain makes of it: each part absent where the terrain's own holds. */
 export interface PeakPatch {

@@ -1,4 +1,4 @@
-import type { SeededType } from '@map/engine';
+import { PEAK_SCALE, type SeededType } from '@map/engine';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -2690,9 +2690,9 @@ describe('peak patches', () => {
 		expect(() =>
 			movePeak(session, { peakId: PEAK, offsetM: { x: Number.NaN, y: 0 }, now: NOW }),
 		).toThrow(InvalidCommandError);
-		expect(() => resizePeak(session, { peakId: PEAK, scale: 3, now: NOW })).toThrow(
-			InvalidCommandError,
-		);
+		expect(() =>
+			resizePeak(session, { peakId: PEAK, scale: PEAK_SCALE.most * 2, now: NOW }),
+		).toThrow(InvalidCommandError);
 		expect(() => resetPeak(session, { peakId: '1:2' })).toThrow(InvalidCommandError);
 		expect(() => shapePeak(session, { peakId: PEAK, shape: 'geyser', now: NOW })).toThrow(
 			InvalidCommandError,
@@ -2707,7 +2707,7 @@ describe('peak patches', () => {
 		patchesMap(doc).set(scale, {
 			target: `peak/${PEAK}`,
 			action: 'scale',
-			value: 9,
+			value: PEAK_SCALE.most * 2,
 			by: 'user_b',
 			editedAt: NOW,
 		});

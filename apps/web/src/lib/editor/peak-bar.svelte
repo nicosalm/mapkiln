@@ -10,15 +10,14 @@
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import ShrinkIcon from '@lucide/svelte/icons/shrink';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { PEAK_SCALE } from '@map/engine';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
-	import { nextScale, percentOf } from './name-sizes';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
+	import { nextScale, percentOf } from './sizes';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -44,7 +43,12 @@
 		const middle = editor.screenOf({ x: peak.x, y: peak.y });
 		const top = editor.screenOf({ x: peak.x, y: peak.y - peak.footM });
 		const bottom = editor.screenOf({ x: peak.x, y: peak.y + peak.footM });
-		return { x: middle.x, top: Math.min(top.y, middle.y), bottom: Math.max(bottom.y, middle.y) };
+		return {
+			x: middle.x,
+			summit: middle.y,
+			top: Math.min(top.y, middle.y),
+			bottom: Math.max(bottom.y, middle.y),
+		};
 	});
 	/** Kept wholly on the canvas: above the peak where it has room, below it where it has not. */
 	const left = $derived(
@@ -55,10 +59,18 @@
 				)
 			: 0,
 	);
+	/**
+	 * Above the round of its foot where that is on the canvas, below it where that is; over its
+	 * summit when the round is larger than the view; and on the canvas whatever it is.
+	 */
 	const top = $derived.by(() => {
 		if (!over) return 0;
+		const lowest = editor.viewport.heightPx - height - NAME_BAR_GAP_PX;
+		const fits = (y: number) => y >= NAME_BAR_GAP_PX && y <= lowest;
 		const above = over.top - NAME_BAR_GAP_PX - height;
-		return above >= NAME_BAR_GAP_PX ? above : over.bottom + NAME_BAR_GAP_PX;
+		const below = over.bottom + NAME_BAR_GAP_PX;
+		const chosen = fits(above) ? above : fits(below) ? below : over.summit - NAME_BAR_GAP_PX - height;
+		return Math.min(Math.max(chosen, NAME_BAR_GAP_PX), lowest);
 	});
 </script>
 
@@ -79,7 +91,7 @@
 			icon={ShrinkIcon}
 			binding={SHORTCUTS.barSmaller}
 			side="top"
-			disabledReason={nextScale(scale, -1, PEAK_SCALE) === undefined ? 'Smallest size' : undefined}
+			disabledReason={nextScale(scale, -1, editor.peaks.steps) === undefined ? 'Smallest size' : undefined}
 			onclick={() => editor.peaks.resize(-1)}
 		/>
 		<!-- The size it is made at, which a click takes back to its own: the wrapper keeps the tooltip when there is nothing to take back. -->
@@ -116,7 +128,7 @@
 			icon={ExpandIcon}
 			binding={SHORTCUTS.barLarger}
 			side="top"
-			disabledReason={nextScale(scale, 1, PEAK_SCALE) === undefined ? 'Largest size' : undefined}
+			disabledReason={nextScale(scale, 1, editor.peaks.steps) === undefined ? 'Largest size' : undefined}
 			onclick={() => editor.peaks.resize(1)}
 		/>
 		<Separator orientation="vertical" class={GROUP_GAP} />

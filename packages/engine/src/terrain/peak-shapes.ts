@@ -19,19 +19,24 @@ export interface PeakShape {
 	at(distanceM: number, peak: ShapedPeak, generator: TerrainGenerator): number;
 }
 
-/** A volcano: a smooth cone whose flanks sweep down from the rim of the crater sunk in its top. */
+/**
+ * A volcano: a smooth cone whose top was blown away. Its flanks are its own slopes, hollow as a
+ * peak's, and stop at the rim where they reach the crater's edge, lower than the summit was; the
+ * crater is a bowl sunk below the rim.
+ */
 const volcano: PeakShape = {
 	at(distanceM, { footM, share }, generator) {
 		const out = distanceM / footM;
 		if (out >= 1) return 0;
-		const rim = generator.volcanoCraterOfFoot;
-		if (out < rim) {
-			const across = out / rim;
-			return share * (1 - generator.volcanoCraterDepth * (1 - across * across));
-		}
-		const up = (1 - out) / (1 - rim);
 		const hollow = generator.volcanoHollow;
-		return share * up * (1 - hollow + hollow * up);
+		const slope = (from: number) => {
+			const up = 1 - from;
+			return up * (1 - hollow + hollow * up);
+		};
+		const rim = generator.volcanoCraterOfFoot;
+		if (out >= rim) return share * slope(out);
+		const across = out / rim;
+		return share * slope(rim) * (1 - generator.volcanoCraterDepth * (1 - across * across));
 	},
 };
 

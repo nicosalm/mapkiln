@@ -34,12 +34,11 @@ import { SegmentIndex } from '../segments';
 import { roomAround, roomPadCells } from './edge';
 import {
 	NO_PEAK_PATCHES,
-	PEAK_SCALE,
-	type PeakPatch,
 	type PeakPatches,
 	peakOffsetOf,
 	peakPatchesKey,
 	peakPatchKey,
+	peakScaleMost,
 	peakScaleOf,
 } from './peak-patches';
 import { type PeakShape, peakShapeOf } from './peak-shapes';
@@ -160,10 +159,14 @@ export interface Summit {
 	y: number;
 	footM: number;
 	share: number;
+	/** The most it may be scaled by: as far as makes it twice the largest peak a range makes. */
+	mostScale: number;
 }
 
 /** Heights in meters on a world-anchored grid, kept for every tile with land or water near it. */
 export interface Heights {
+	/** The peaks changed by hand, standing on their own wherever they now stand. */
+	standalone?: readonly Summit[];
 	cellM: number;
 	/** Water farther from the shore than this many cells is open water: no tile holds it. */
 	offshoreCells: number;
@@ -630,17 +633,18 @@ class PeakBand {
 		}
 	}
 
-	/** Each peak: its id, its summit, how far its foot lies from it, and how high it stands, as a share of the tallest. */
-	each(visit: (id: string, x: number, y: number, footM: number, share: number) => void): void {
+	/**
+	 * Each peak: its id, its summit, how far its foot lies from it, how high it stands, as a
+	 * share of the tallest, and how far its slopes reach.
+	 */
+	each(
+		visit: (id: string, x: number, y: number, footM: number, share: number, reachM: number) => void,
+	): void {
 		for (let k = 0; k < this.ids.length; k++) {
 			const top = this.top[k] ?? 0;
-			visit(
-				this.ids[k] ?? '',
-				this.x[k] ?? 0,
-				this.y[k] ?? 0,
-				(this.reach[k] ?? 0) * top,
-				(this.height[k] ?? 0) * top,
-			);
+			const reach = this.reach[k] ?? 0;
+			const share = (this.height[k] ?? 0) * top;
+			visit(this.ids[k] ?? '', this.x[k] ?? 0, this.y[k] ?? 0, reach * top, share, reach);
 		}
 	}
 
@@ -697,45 +701,21 @@ function peakSeedOf(frame: WorldFrame): number {
 	return hashString('terrain/peaks', frame.seed);
 }
 
-/** A peak patch, with the tiles whose heights it can change. */
-interface PatchReach {
-	id: string;
-	patch: PeakPatch;
-	/** What a tile's fingerprint takes of it. */
-	key: string;
-	touches(tile: Bounds): boolean;
-}
-
 /**
- * The tiles each peak patch can change: those that scatter its peak where it first stood, and
- * those its slopes reach where it now stands, its foot grown with it.
+ * Where each patched peak first stood, by the scatter's own position for its id: a tile that
+ * scatters peaks there makes its fields without it, so the patch is part of what it reads.
  */
-function patchReaches(
+function patchedFirsts(
 	patches: PeakPatches,
-	generator: TerrainGenerator,
 	frame: WorldFrame,
-	metersPerMm: number,
-): PatchReach[] {
-	const marginM = peakFootMm(generator) * metersPerMm;
+): { x: number; y: number; key: string }[] {
 	const seed = peakSeedOf(frame);
-	const reaches: PatchReach[] = [];
-	for (const id of Object.keys(patches).sort()) {
-		const patch = patches[id];
-		const first = patch && sitePosition(id, seed);
-		if (!patch || !first) continue;
-		const offset = peakOffsetOf(patch);
-		const now = offset ? { x: first.x + offset.x, y: first.y + offset.y } : first;
-		const footM = marginM * Math.max(1, peakScaleOf(patch));
-		reaches.push({
-			id,
-			patch,
-			key: peakPatchKey(id, patch),
-			touches: (tile) =>
-				nearBounds(tile, first.x, first.y, marginM) ||
-				(!patch.removed && nearBounds(tile, now.x, now.y, footM)),
+	return Object.keys(patches)
+		.sort()
+		.flatMap((id) => {
+			const at = sitePosition(id, seed);
+			return at ? [{ ...at, key: peakPatchKey(id, patches[id]) }] : [];
 		});
-	}
-	return reaches;
 }
 
 /** The ground a grid covers, in world meters. */
@@ -758,6 +738,85 @@ function nearBounds(bounds: Bounds, x: number, y: number, byM: number): boolean 
 	);
 }
 
+/** A peak as its place makes it, with the listed size it is sorted under; nothing where it would not stand. */
+function peakOf(
+	site: ScatterPoint,
+	places: PeakPlaces,
+	sizes: readonly PeakSize[],
+	generator: TerrainGenerator,
+	metersPerMm: number,
+	seed: number,
+): { peak: Peak; larger: number } | undefined {
+	const standing = places.standingAt(site.x, site.y);
+	if (standing <= 0) return undefined;
+	const largestM = generator.peakSpacingMm * metersPerMm;
+	const massifM = largestM * generator.massifOfSpacing;
+	const spacingM = places.spacingAt(site.x, site.y);
+	const { larger, toNext } = placeInSizes(sizes, spacingM / largestM);
+	const from = sizes[larger]?.heightShare ?? 1;
+	const to = sizes[larger + 1]?.heightShare ?? from;
+	const [lower, count, turn] = variations(site.hash, 3);
+	// Neighboring peaks rise and fall together, so a range has high massifs and low passes.
+	const massif = HALF + HALF * noise3(site.x / massifM, site.y / massifM, MASSIF_Z, seed);
+	const faces =
+		FEWEST_FACES + Math.floor((count ?? 0) * (generator.peakFacesMost - FEWEST_FACES + 1));
+	const normals = new Float64Array(faces * 2);
+	for (let face = 0; face < faces; face++) {
+		const [cos, sin] = cosSin(((turn ?? 0) + face / faces) * FULL_TURN);
+		normals[face * 2] = cos;
+		normals[face * 2 + 1] = sin;
+	}
+	return {
+		larger,
+		peak: {
+			id: site.id,
+			x: site.x,
+			y: site.y,
+			reachM: spacingM * generator.peakReachOfSpacing,
+			height: (from + (to - from) * toNext) * standing,
+			cut: standing,
+			top: (1 - generator.peakVariation * (lower ?? 0)) * (1 - generator.massifVariation * massif),
+			faces: normals,
+		},
+	};
+}
+
+/**
+ * How high one peak stands at an offset from its summit, as a share of the tallest: `facet`,
+ * `hollow` and `round` say of it what `PeakBand.at` says of every peak of a band.
+ */
+function standingOf(
+	peak: Peak,
+	dx: number,
+	dy: number,
+	facet: number,
+	hollow: number,
+	round: number,
+): number {
+	let across = 0;
+	for (let n = 0; n + 1 < peak.faces.length; n += 2) {
+		across = Math.max(across, dx * (peak.faces[n] ?? 0) + dy * (peak.faces[n + 1] ?? 0));
+	}
+	const cut = facet * peak.cut;
+	const out = Math.sqrt(dx * dx + dy * dy) * (1 - cut) + across * cut;
+	const up = 1 - out / (peak.top * peak.reachM);
+	if (up <= 0) return 0;
+	const sharp = up * (1 - hollow + hollow * up);
+	const dome = up * up * (DOME_LEVEL - DOME_EASE * up);
+	return peak.height * peak.top * (sharp + (dome - sharp) * round);
+}
+
+/** Whether a peak lies under one grown past its own size, and stands lower than it: then it is buried. */
+function buried(peak: Peak, growing: readonly FreePeak[]): boolean {
+	for (const { peak: grown, buriesM } of growing) {
+		const dx = peak.x - grown.x;
+		const dy = peak.y - grown.y;
+		if (dx * dx + dy * dy >= buriesM * buriesM) continue;
+		if (peak.height * peak.top < grown.height * grown.top) return true;
+	}
+	return false;
+}
+
 /**
  * One level's peaks around a tile, as a function of position: how high they stand, as a share
  * of the tallest. Each peak is as large as its own place calls for, so sizes vary from one to
@@ -765,14 +824,14 @@ function nearBounds(bounds: Bounds, x: number, y: number, byM: number): boolean 
  * like a cut stone rather than a cone, and the ground takes the tallest peak over it.
  *
  * The scatter is hierarchical: where peaks are wanted larger, the smaller ones between them
- * drop out and the rest stay where they are.
+ * drop out and the rest stay where they are. A peak changed by hand is not among them: it
+ * stands on its own (see `FreePeak`).
  */
 class PeakField {
 	private readonly bands: PeakBand[];
-	/** Peaks made in a shape of their own, each with its foot and its height as a share. */
-	private readonly shaped: { peak: Peak; shape: PeakShape; footM: number; share: number }[] = [];
 	private readonly hollow: number;
-	private readonly generator: TerrainGenerator;
+	/** How far the slopes of the largest peak a range makes reach. */
+	private readonly largestReachM: number;
 
 	constructor(
 		tile: Grid,
@@ -782,13 +841,13 @@ class PeakField {
 		places: PeakPlaces,
 		seed: number,
 		patches: PeakPatches,
+		free: readonly FreePeak[],
 	) {
 		this.hollow = generator.peakHollow;
-		this.generator = generator;
 		const largestM = generator.peakSpacingMm * metersPerMm;
+		this.largestReachM = largestM * generator.peakReachOfSpacing;
 		const smallestM = largestM * (sizes.at(-1)?.sizeShare ?? 1);
 		const margin = peakFootMm(generator) * metersPerMm;
-		const foldM = largestM * generator.foldOfSpacing;
 		const own = gridBounds(tile);
 		const bounds = {
 			minX: own.minX - margin,
@@ -796,78 +855,37 @@ class PeakField {
 			maxX: own.maxX + margin,
 			maxY: own.maxY + margin,
 		};
-		const massifM = largestM * generator.massifOfSpacing;
 		const banded: Peak[][] = sizes.map(() => []);
 		const spacingAt = (x: number, y: number) => places.spacingAt(x, y);
-		const spec = { finestSpacingM: smallestM, spacingAt, seed };
-		const add = (site: ScatterPoint, patch: PeakPatch | undefined): void => {
-			const standing = places.standingAt(site.x, site.y);
-			if (standing <= 0) return;
-			const spacingM = places.spacingAt(site.x, site.y);
-			const { larger, toNext } = placeInSizes(sizes, spacingM / largestM);
-			const from = sizes[larger]?.heightShare ?? 1;
-			const to = sizes[larger + 1]?.heightShare ?? from;
-			const [lower, count, turn] = variations(site.hash, 3);
-			// Neighboring peaks rise and fall together, so a range has high massifs and low passes.
-			const massif = HALF + HALF * noise3(site.x / massifM, site.y / massifM, MASSIF_Z, seed);
-			const faces =
-				FEWEST_FACES + Math.floor((count ?? 0) * (generator.peakFacesMost - FEWEST_FACES + 1));
-			const normals = new Float64Array(faces * 2);
-			for (let face = 0; face < faces; face++) {
-				const [cos, sin] = cosSin(((turn ?? 0) + face / faces) * FULL_TURN);
-				normals[face * 2] = cos;
-				normals[face * 2 + 1] = sin;
-			}
-			const scale = peakScaleOf(patch);
-			const offset = peakOffsetOf(patch);
-			const peak: Peak = {
-				id: site.id,
-				x: site.x + (offset?.x ?? 0),
-				y: site.y + (offset?.y ?? 0),
-				reachM: spacingM * generator.peakReachOfSpacing * scale,
-				// No peak stands taller than the tallest: one set larger than that grows wider alone.
-				height: Math.min(1, (from + (to - from) * toNext) * standing * scale),
-				cut: standing,
-				top:
-					(1 - generator.peakVariation * (lower ?? 0)) * (1 - generator.massifVariation * massif),
-				faces: normals,
-			};
-			// A peak moved or grown reaches the tile only as far as its own foot does.
-			const footM = peak.reachM * CORNER_REACH + foldM;
-			if (patch && !nearBounds(own, peak.x, peak.y, footM)) return;
-			const shape = peakShapeOf(patch);
-			if (shape) {
-				const share = peak.height * peak.top;
-				this.shaped.push({ peak, shape, footM: peak.reachM * peak.top, share });
-				return;
-			}
-			banded[larger]?.push(peak);
-		};
-		for (const site of scatter(bounds, spec)) if (!patches[site.id]) add(site, undefined);
-		// A peak changed by hand is made wherever it first stood, and set where it now stands. In
-		// the order of their ids, so every tile meets them alike.
-		for (const id of Object.keys(patches).sort()) {
-			const patch = patches[id];
-			if (!patch || patch.removed) continue;
-			const site = siteOf(id, spec);
-			if (site) add(site, patch);
+		const growing = free.filter(({ buriesM }) => buriesM > 0);
+		for (const site of scatter(bounds, { finestSpacingM: smallestM, spacingAt, seed })) {
+			if (patches[site.id]) continue;
+			const made = peakOf(site, places, sizes, generator, metersPerMm, seed);
+			if (!made || buried(made.peak, growing)) continue;
+			banded[made.larger]?.push(made.peak);
 		}
 		this.bands = banded.filter((peaks) => peaks.length > 0).map((peaks) => new PeakBand(peaks));
 	}
 
 	/**
-	 * The peaks whose summits stand inside bounds, each above every other peak there: those that
-	 * show on the map, and that a pointer can mean. A peak several levels make is kept as large
-	 * as the largest of them makes it.
+	 * The peaks whose summits stand inside bounds, each above every other peak there and above
+	 * what stands on its own (`above`): those that show on the map, and that a pointer can mean.
+	 * A peak several levels make is kept as large as the largest of them makes it.
 	 */
-	summitsIn(bounds: Bounds, out: Map<string, Summit>): void {
-		const show = (id: string, x: number, y: number, footM: number, share: number) => {
-			if (!nearBounds(bounds, x, y, 0) || this.at(x, y, 0, 0) > share) return;
-			const held = out.get(id);
-			if (!held || held.share < share) out.set(id, { id, x, y, footM, share });
-		};
-		for (const band of this.bands) band.each(show);
-		for (const { peak, footM, share } of this.shaped) show(peak.id, peak.x, peak.y, footM, share);
+	summitsIn(
+		bounds: Bounds,
+		above: (x: number, y: number) => number,
+		out: Map<string, Summit>,
+	): void {
+		for (const band of this.bands) {
+			band.each((id, x, y, footM, share, reachM) => {
+				if (!nearBounds(bounds, x, y, 0)) return;
+				if (this.at(x, y, 0, 0) > share || above(x, y) > share) return;
+				const held = out.get(id);
+				const mostScale = peakScaleMost(reachM, this.largestReachM);
+				if (!held || held.share < share) out.set(id, { id, x, y, footM, share, mostScale });
+			});
+		}
 	}
 
 	/**
@@ -878,14 +896,129 @@ class PeakField {
 	at(x: number, y: number, facet: number, round: number): number {
 		let highest = 0;
 		for (const band of this.bands) highest = band.at(x, y, facet, this.hollow, round, highest);
-		for (const { peak, shape, footM, share } of this.shaped) {
-			const dx = x - peak.x;
-			const dy = y - peak.y;
-			const standing = shape.at(Math.sqrt(dx * dx + dy * dy), { footM, share }, this.generator);
-			if (standing > highest) highest = standing;
-		}
 		return highest;
 	}
+}
+
+/**
+ * A peak changed by hand (PLAN D102), standing on its own: made where it first stood, as large
+ * as the largest of the levels there makes it, then moved, scaled and shaped as its patch says.
+ * Its whole cone rises wherever it reaches on land, beyond what was painted too, with the
+ * weight, the faces and the roundness its first summit gave it: so a peak grown past its range,
+ * or moved out onto a plain, stands there whole.
+ */
+interface FreePeak {
+	peak: Peak;
+	/** The most it may be scaled by. */
+	mostScale: number;
+	/**
+	 * Grown past its own size, it buries the smaller peaks whose summits lie this near it: as far
+	 * as its foot has grown. Nothing for a peak its own size or smaller.
+	 */
+	buriesM: number;
+	/** How far its foot lies from its summit, before the folds bend it. */
+	footM: number;
+	/** The share of its height that stands: as much as the intent at its first summit lets stand. */
+	weight: number;
+	/** How cut its faces are and how round its top, as the intent at its first summit makes them. */
+	facet: number;
+	round: number;
+	shape: PeakShape | undefined;
+	/** What a tile's fingerprint takes of it: everything it is made from. */
+	key: string;
+}
+
+/** How round the tops of peaks are where the intent is so: as `reliefAt` makes them. */
+function roundAt(generator: TerrainGenerator, intent: number): number {
+	return (
+		generator.peakRound *
+		(1 -
+			smoothstep(
+				(intent - generator.peakRoundBelow) / (generator.peakSharpFrom - generator.peakRoundBelow),
+			))
+	);
+}
+
+/** Every peak changed by hand that the terrain still makes, standing on its own, in the order of their ids. */
+function freePeaks(patches: PeakPatches, masks: RegionMasks, input: HeightInput): FreePeak[] {
+	const ids = Object.keys(patches)
+		.filter((id) => patches[id] && !patches[id]?.removed)
+		.sort();
+	if (ids.length === 0) return [];
+	const { generator, frame, metersPerMm } = input;
+	const sizes = peakSizes(generator);
+	const seed = peakSeedOf(frame);
+	const edgeSeed = hashString('terrain/edge', frame.seed);
+	const smallestM = generator.peakSpacingMm * metersPerMm * (sizes.at(-1)?.sizeShare ?? 1);
+	// Each level that is painted, with the intent reached once inside it: its own share and every
+	// lower level's.
+	let reached = 0;
+	const levels = masks.levels.flatMap((level) => {
+		reached += level.share;
+		return level.painted
+			? [{ reached, places: peakPlaces(level.painted.room, generator, metersPerMm, edgeSeed) }]
+			: [];
+	});
+	const free: FreePeak[] = [];
+	for (const id of ids) {
+		const patch = patches[id];
+		let first: Peak | undefined;
+		// A peak stands on its own as the highest class that makes it does deep inside its range:
+		// a mountain stays a mountain, a hill a hill, wherever it first stood. It is as large as
+		// the largest of them makes it.
+		let intent = 0;
+		for (const { reached: inside, places } of levels) {
+			const spacingAt = (x: number, y: number) => places.spacingAt(x, y);
+			const site = siteOf(id, { finestSpacingM: smallestM, spacingAt, seed });
+			const made = site && peakOf(site, places, sizes, generator, metersPerMm, seed);
+			if (!made) continue;
+			intent = inside;
+			if (!first || made.peak.height * made.peak.top > first.height * first.top) first = made.peak;
+		}
+		if (!first) continue;
+		const round = roundAt(generator, intent);
+		const largestReachM = generator.peakSpacingMm * metersPerMm * generator.peakReachOfSpacing;
+		const mostScale = peakScaleMost(first.reachM, largestReachM);
+		const scale = Math.min(mostScale, peakScaleOf(patch));
+		const offset = peakOffsetOf(patch);
+		const peak: Peak = {
+			...first,
+			x: first.x + (offset?.x ?? 0),
+			y: first.y + (offset?.y ?? 0),
+			reachM: first.reachM * scale,
+			// No peak stands taller than the tallest: one set larger than that grows wider alone.
+			height: Math.min(1, first.height * scale),
+		};
+		const weight = intent * intent;
+		const facet = generator.peakFacet * intent * (1 - round);
+		const shapeId = patch?.shape;
+		const footM = peak.reachM * peak.top;
+		free.push({
+			peak,
+			mostScale,
+			buriesM: Math.max(0, footM - first.reachM * first.top),
+			footM,
+			weight,
+			facet,
+			round,
+			shape: peakShapeOf(patch),
+			key: JSON.stringify([
+				id,
+				Math.max(0, peak.reachM - first.reachM),
+				peak.x,
+				peak.y,
+				peak.reachM,
+				peak.height,
+				peak.top,
+				peak.cut,
+				weight,
+				facet,
+				round,
+				shapeId ?? null,
+			]),
+		});
+	}
+	return free;
 }
 
 /** Whether two masks of one size hold the very same cells. */
@@ -953,6 +1086,7 @@ function computeTile(
 	input: HeightInput,
 	coastline: () => SegmentIndex,
 	patches: PeakPatches,
+	free: readonly FreePeak[],
 ): HeightTile | undefined {
 	const { generator, frame, metersPerMm } = input;
 	const pad = (window.width - T) / 2;
@@ -1001,7 +1135,7 @@ function computeTile(
 	const lowlandSeed = hashString('terrain/lowland', frame.seed);
 	const hillSeed = hashString('terrain/hills', frame.seed);
 	const peakSeed = peakSeedOf(frame);
-	const relief = depths.some((depth) => depth !== undefined);
+	const relief = depths.some((depth) => depth !== undefined) || free.length > 0;
 	// Low ground has no edge where it meets water: the water beside it counts as part of it,
 	// as far out as an edge can matter, so it runs level into the sea or a lake.
 	const besideM = edgeDepthCells(generator) * window.cell;
@@ -1032,16 +1166,14 @@ function computeTile(
 	const sunkRooms = sunk.map(roomOf);
 	const edgeSeed = hashString('terrain/edge', frame.seed);
 	// A level's peaks are built when the tile first needs them, once for all levels with the
-	// same room as far as the tile reads it. A peak changed by hand is made where it first stood,
-	// which may lie beyond what the tile reads: then each level builds its own.
+	// same room as far as the tile reads it.
 	const fields = new Map<RoomField, PeakField>();
 	const sized = roomCellsAround(masks.grid, generator, ti, tj);
-	const shared = Object.keys(patches).length === 0;
 	const peaksOf = (room: RoomField): PeakField => {
 		let field = fields.get(room);
 		if (!field) {
 			for (const [other, built] of fields) {
-				if (shared && sameRoom(room, other, sized)) field = built;
+				if (sameRoom(room, other, sized)) field = built;
 			}
 			field ??= new PeakField(
 				{ cell: window.cell, originI: ti * T, originJ: tj * T, width: T, height: T },
@@ -1051,43 +1183,64 @@ function computeTile(
 				peakPlaces(room, generator, metersPerMm, edgeSeed),
 				peakSeed,
 				patches,
+				free,
 			);
 			fields.set(room, field);
 		}
 		return field;
 	};
 	const foldM = generator.peakSpacingMm * metersPerMm * generator.foldOfSpacing;
+	/**
+	 * How high the peaks that stand on their own stand at a point (bent by the folds), as a share
+	 * of the tallest: `weighted` by what their first summits let stand, as the ground takes them,
+	 * or by their own heights alone, as a field's summit is weighed against them.
+	 */
+	const freeAt = (x: number, y: number, weighted: boolean): number => {
+		let highest = 0;
+		for (const { peak, footM, weight, facet, round, shape } of free) {
+			const dx = x - peak.x;
+			const dy = y - peak.y;
+			const standing = shape
+				? shape.at(
+						Math.sqrt(dx * dx + dy * dy),
+						{ footM, share: peak.height * peak.top },
+						generator,
+					)
+				: standingOf(peak, dx, dy, facet, generator.peakHollow, round);
+			highest = Math.max(highest, weighted ? weight * standing : standing);
+		}
+		return highest;
+	};
 	const foldWavelengthM = generator.peakSpacingMm * metersPerMm * generator.foldWavelengthOfSpacing;
 	/** The height relief adds at a cell of the window: rolling ground, and each level's peaks. */
 	const reliefAt = (k: number, x: number, y: number): number => {
 		// The ground rises from each level's edge over a ramp no longer than the room allows.
-		// Away from any relief there is no room, and nothing to work out.
+		// Away from any relief there is no room, and nothing to work out but the peaks that
+		// stand on their own.
 		const rampM = Math.min(edgeRampM, (room?.[k] ?? 0) * RAMP_OF_ROOM);
-		if (rampM <= 0) return 0;
-		const fromM = generator.peakStartOfRamp * rampM;
+		if (rampM <= 0 && free.length === 0) return 0;
 		let intent = 0;
-		masks.levels.forEach((level, index) => {
-			const depth = depths[index]?.[k] ?? 0;
-			const within =
-				level.painted && depth > fromM ? smoothstep((depth - fromM) / (rampM - fromM)) : 0;
-			entered[index] = within;
-			intent += level.share * within;
-		});
+		if (rampM > 0) {
+			const fromM = generator.peakStartOfRamp * rampM;
+			masks.levels.forEach((level, index) => {
+				const depth = depths[index]?.[k] ?? 0;
+				const within =
+					level.painted && depth > fromM ? smoothstep((depth - fromM) / (rampM - fromM)) : 0;
+				entered[index] = within;
+				intent += level.share * within;
+			});
+		}
 		// `intent` is how far inside relief the point is at all, by its class's level.
-		if (intent <= 0) return 0;
+		if (intent <= 0 && free.length === 0) return 0;
 		// The slopes of every peak are bent by one slow noise, so no face is quite flat.
 		const u = x / foldWavelengthM;
 		const v = y / foldWavelengthM;
 		const bentX = x + foldM * noise3(u, v, FOLD_Z, peakSeed);
 		const bentY = y + foldM * noise3(u, v, FOLD_Z + FOLD_AXIS_OFFSET, peakSeed);
+		const alone = freeAt(bentX, bentY, true);
+		if (intent <= 0) return generator.peakM * alone;
 		// Low ground keeps round tops: hills are domes, and a range's peaks sharpen as it rises.
-		const round =
-			generator.peakRound *
-			(1 -
-				smoothstep(
-					(intent - generator.peakRoundBelow) /
-						(generator.peakSharpFrom - generator.peakRoundBelow),
-				));
+		const round = roundAt(generator, intent);
 		// Each level raises its own peaks, by the square of the intent it reaches.
 		let peaks = 0;
 		let before = 0;
@@ -1107,7 +1260,10 @@ function computeTile(
 			before = reached;
 		});
 		const roll = HALF + HALF * noise3(x / hillWavelengthM, y / hillWavelengthM, HILL_Z, hillSeed);
-		return (1 - intent * intent) * intent * generator.hillM * roll + generator.peakM * peaks;
+		return (
+			(1 - intent * intent) * intent * generator.hillM * roll +
+			generator.peakM * Math.max(peaks, alone)
+		);
 	};
 	/**
 	 * How far into a basin a cell of the window lies, 0 to 1, and how far the ground is let
@@ -1177,7 +1333,9 @@ function computeTile(
 		maxX: (ti + 1) * T * window.cell,
 		maxY: (tj + 1) * T * window.cell,
 	};
-	for (const field of new Set(fields.values())) field.summitsIn(own, standing);
+	const above = (x: number, y: number) => freeAt(x, y, false);
+	for (const field of new Set(fields.values())) field.summitsIn(own, above, standing);
+
 	const summits = [...standing.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 	return {
 		ti,
@@ -1535,7 +1693,10 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	};
 	// A tile measures its shore from the coastline itself, as far from its cells as this.
 	const shoreReadM = (EXACT_SHORE_CELLS + SHORE_BLEND_CELLS + 1) * cellM;
-	const reaches = patchReaches(patches, generator, frame, metersPerMm);
+	const firsts = patchedFirsts(patches, frame);
+	const free = freePeaks(patches, masks, input);
+	const scatteredM = peakFootMm(generator) * metersPerMm;
+	const foldM = generator.peakSpacingMm * metersPerMm * generator.foldOfSpacing;
 	const open = new Map<string, string>();
 	for (let tj = first.tj - reachTiles; tj <= last.tj + reachTiles; tj++) {
 		for (let ti = first.ti - reachTiles; ti <= last.ti + reachTiles; ti++) {
@@ -1570,12 +1731,20 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 				maxX: (ti + 1) * tileM,
 				maxY: (tj + 1) * tileM,
 			};
-			const touching: Record<string, PeakPatch> = {};
-			for (const reach of reaches) {
-				if (!reach.touches(tileBounds)) continue;
-				touching[reach.id] = reach.patch;
-				fingerprint.addString(reach.key);
+			for (const first of firsts) {
+				if (nearBounds(tileBounds, first.x, first.y, scatteredM)) fingerprint.addString(first.key);
 			}
+			// A peak on its own reaches a tile with its slopes, or with the peaks it buries that
+			// the tile scatters.
+			const near = free.filter(({ peak, buriesM }) =>
+				nearBounds(
+					tileBounds,
+					peak.x,
+					peak.y,
+					Math.max(peak.reachM * CORNER_REACH + foldM, buriesM + scatteredM),
+				),
+			);
+			for (const { key } of near) fingerprint.addString(key);
 			const digest = fingerprint.digest();
 			if (cache.open.get(id) === digest) {
 				open.set(id, digest);
@@ -1590,7 +1759,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 					width: T + padCells * 2,
 					height: T + padCells * 2,
 				};
-				tile = computeTile(ti, tj, digest, window, masks, input, coastline, touching);
+				tile = computeTile(ti, tj, digest, window, masks, input, coastline, patches, near);
 				cache.computed += 1;
 			}
 			if (tile) {
@@ -1607,14 +1776,23 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		{ land, shores: masks.land.coarse, generator, frame, metersPerMm },
 		cache.sea,
 	);
-	const heights = { cellM, offshoreCells, tiles, sea };
+	const standalone = free.map(({ peak, footM, mostScale }) => ({
+		id: peak.id,
+		x: peak.x,
+		y: peak.y,
+		footM,
+		share: peak.height * peak.top,
+		mostScale,
+	}));
+	const heights = {
+		cellM,
+		offshoreCells,
+		tiles,
+		sea,
+		...(standalone.length > 0 ? { standalone } : {}),
+	};
 	cache.last = { inputs: inputsKey, heights };
 	return heights;
-}
-
-/** How far from a point a peak's summit may stand and its slopes still reach it, grown as large as a peak may be. */
-export function peakReachM(generator: TerrainGenerator, metersPerMm: number): number {
-	return peakFootMm(generator) * metersPerMm * PEAK_SCALE.most;
 }
 
 /**
@@ -1630,25 +1808,27 @@ export function peakAt(
 	metersPerMm: number,
 ): Summit | undefined {
 	const tileM = heights.cellM * T;
-	const ring = Math.ceil(peakReachM(generator, metersPerMm) / tileM);
+	const ring = Math.ceil((peakFootMm(generator) * metersPerMm) / tileM);
 	const hollow = generator.peakHollow;
 	const ti = Math.floor(x / tileM);
 	const tj = Math.floor(y / tileM);
 	let best: Summit | undefined;
 	let highest = 0;
+	const weigh = (summit: Summit) => {
+		const dx = x - summit.x;
+		const dy = y - summit.y;
+		const up = 1 - Math.sqrt(dx * dx + dy * dy) / summit.footM;
+		if (up <= 0) return;
+		const standing = summit.share * up * (1 - hollow + hollow * up);
+		if (standing > highest || (standing === highest && best && summit.id < best.id)) {
+			best = summit;
+			highest = standing;
+		}
+	};
+	for (const summit of heights.standalone ?? []) weigh(summit);
 	for (let j = tj - ring; j <= tj + ring; j++) {
 		for (let i = ti - ring; i <= ti + ring; i++) {
-			for (const summit of heights.tiles.get(tileKey(i, j))?.summits ?? []) {
-				const dx = x - summit.x;
-				const dy = y - summit.y;
-				const up = 1 - Math.sqrt(dx * dx + dy * dy) / summit.footM;
-				if (up <= 0) continue;
-				const standing = summit.share * up * (1 - hollow + hollow * up);
-				if (standing > highest || (standing === highest && best && summit.id < best.id)) {
-					best = summit;
-					highest = standing;
-				}
-			}
+			for (const summit of heights.tiles.get(tileKey(i, j))?.summits ?? []) weigh(summit);
 		}
 	}
 	return best;
@@ -1656,6 +1836,8 @@ export function peakAt(
 
 /** The peak a scatter point's id names, as the heights show it; nothing where it does not show. */
 export function summitOf(heights: Heights, id: string): Summit | undefined {
+	const alone = heights.standalone?.find((each) => each.id === id);
+	if (alone) return alone;
 	for (const tile of heights.tiles.values()) {
 		const summit = tile.summits?.find((each) => each.id === id);
 		if (summit) return summit;

@@ -124,7 +124,6 @@ import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
 import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
-import { nextScale } from './name-sizes';
 import {
 	isArea,
 	isLine,
@@ -146,6 +145,7 @@ import {
 } from './route-lines';
 import { routeTitles } from './route-titles';
 import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
+import { nextScale } from './sizes';
 import { STAGES, type StageId, stageById } from './stages';
 import {
 	POLITY_MODES,

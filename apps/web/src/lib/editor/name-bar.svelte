@@ -16,9 +16,9 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
-	import { nextScale, percentOf } from './name-sizes';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
+	import { nextScale, percentOf } from './sizes';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();

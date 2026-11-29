@@ -66,6 +66,7 @@ export { type StrokeSample, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';
 export type { Summit } from './terrain/heightfield';
 export {
+	LONE_PEAK_OF_LARGEST,
 	NO_PEAK_PATCHES,
 	PEAK_SCALE,
 	type PeakPatch,

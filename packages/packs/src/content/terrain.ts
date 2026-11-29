@@ -126,7 +126,7 @@ export interface TerrainGenerator {
 	foldWavelengthOfSpacing: number;
 	/** A volcano's crater reaches this share of the way from its middle to its foot... */
 	volcanoCraterOfFoot: number;
-	/** ...and sinks this share of its height at its middle, below its rim. */
+	/** ...and sinks this share of its rim's height at its middle: the summit is blown away. */
 	volcanoCraterDepth: number;
 	/**
 	 * How hollow a volcano's flanks are, as `peakHollow` says of a peak's: they sweep down

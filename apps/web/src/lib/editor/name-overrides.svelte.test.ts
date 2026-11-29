@@ -14,7 +14,7 @@ import { immediateEngine, testWorld } from '../testing/test-world';
 import { DOUBLE_CLICK_MS, METERS_PER_MM } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
-import { NAME_SCALES } from './name-sizes';
+import { NAME_SCALES } from './sizes';
 import { toolById } from './tools';
 import type { Point } from './view';
 

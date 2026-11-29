@@ -14,7 +14,7 @@ import {
 	type Summit,
 	tileKey,
 } from './heightfield';
-import type { PeakPatch, PeakPatches } from './peak-patches';
+import { PEAK_SCALE, type PeakPatch, type PeakPatches } from './peak-patches';
 import { PEAK_SHAPES } from './peak-shapes';
 
 const ISLAND_RADIUS_M = 300_000;
@@ -44,11 +44,13 @@ function inputOf(peaks: PeakPatches, mountains: Paths64 = range): HeightInput {
 	};
 }
 
-/** Every peak that shows, by id. */
+/** Every peak that shows, by id: those standing on their own, and those of the tiles. */
 function summitsOf(heights: Heights): Map<string, Summit> {
 	const all = new Map<string, Summit>();
-	for (const tile of heights.tiles.values())
+	for (const tile of heights.tiles.values()) {
 		for (const summit of tile.summits ?? []) all.set(summit.id, summit);
+	}
+	for (const summit of heights.standalone ?? []) all.set(summit.id, summit);
 	return all;
 }
 
@@ -158,6 +160,86 @@ describe('a peak patch', () => {
 		}
 	});
 
+	it('grows the peak of a small patch of mountains into a lone mountain, its slopes rising whole beyond what was painted', () => {
+		const PATCH_RADIUS_M = 30_000;
+		const patch = disc(0, 0, PATCH_RADIUS_M);
+		const small = heightfield(inputOf({}, patch), new HeightCache());
+		const [middle] = [...summitsOf(small).values()].sort(
+			(a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y),
+		);
+		if (!middle) throw new Error('No peak stands on the patch');
+		// Small, it may grow far: past the largest a wide range makes.
+		expect(middle.mostScale).toBeGreaterThan(tallest.mostScale);
+		const lone = heightfield(
+			inputOf({ [middle.id]: { scale: middle.mostScale } }, patch),
+			new HeightCache(),
+		);
+		const summit = summitsOf(lone).get(middle.id);
+		expect(summit?.footM).toBeCloseTo(middle.footM * middle.mostScale);
+		expect(summit?.share).toBeGreaterThan(middle.share);
+		expect(summit?.share).toBeLessThanOrEqual(1);
+		// Past the painted edge, where the patch raised nothing, its slopes stand.
+		const halfFootM = (summit?.footM ?? 0) / 2;
+		expect(halfFootM).toBeGreaterThan(PATCH_RADIUS_M);
+		const beyond = { x: middle.x + (PATCH_RADIUS_M + halfFootM) / 2, y: middle.y };
+		expect(heightAt(lone, beyond.x, beyond.y)).toBeGreaterThan(heightAt(small, beyond.x, beyond.y));
+		expect(heightAt(lone, middle.x, middle.y)).toBeGreaterThan(heightAt(small, middle.x, middle.y));
+		// A pointer on its slopes means it.
+		expect(peakAt(lone, beyond.x, beyond.y, terrainGenerator, METERS_PER_MM)?.id).toBe(middle.id);
+	});
+
+	it('buries the smaller peaks under a peak grown past its size, as far as its foot has grown, and none at its own size', () => {
+		const PATCH_RADIUS_M = 30_000;
+		const patch = disc(0, 0, PATCH_RADIUS_M);
+		const small = heightfield(inputOf({}, patch), new HeightCache());
+		const around = [...summitsOf(small).values()];
+		const [middle] = [...around].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+		if (!middle) throw new Error('No peak stands on the patch');
+		const lone = summitsOf(
+			heightfield(inputOf({ [middle.id]: { scale: middle.mostScale } }, patch), new HeightCache()),
+		);
+		const grown = lone.get(middle.id);
+		const buriesM = (grown?.footM ?? 0) - middle.footM;
+		const under = around.filter(
+			(each) =>
+				each.id !== middle.id &&
+				Math.hypot(each.x - middle.x, each.y - middle.y) < buriesM &&
+				each.share < (grown?.share ?? 0),
+		);
+		expect(under.length).toBeGreaterThan(0);
+		for (const each of under) expect(lone.has(each.id)).toBe(false);
+		// Moved but its own size, it buries nothing.
+		const moved = summitsOf(
+			heightfield(
+				inputOf({ [middle.id]: { offsetM: { x: 1_000, y: 0 } } }, patch),
+				new HeightCache(),
+			),
+		);
+		for (const each of around) if (each.id !== middle.id) expect(moved.has(each.id)).toBe(true);
+	});
+
+	it('grows no peak past twice the largest a range makes, whatever it is asked', () => {
+		expect(tallest.mostScale).toBeLessThan(PEAK_SCALE.most);
+		const asked = patched({ scale: PEAK_SCALE.most });
+		expect(summitsOf(asked).get(tallest.id)?.footM).toBeCloseTo(tallest.footM * tallest.mostScale);
+		expect(differing(asked, patched({ scale: tallest.mostScale }))).toEqual([]);
+		for (const summit of shown) {
+			expect(summit.mostScale).toBeGreaterThanOrEqual(1);
+			expect(summit.mostScale).toBeLessThanOrEqual(PEAK_SCALE.most);
+		}
+	});
+
+	it('stands a peak moved out of its range on the plain, as large as it was', () => {
+		const out = { x: RANGE_RADIUS_M + tallest.footM * 2 - tallest.x, y: 0 };
+		const moved = patched({ offsetM: out });
+		const summit = summitsOf(moved).get(tallest.id);
+		expect(summit?.x).toBeCloseTo(tallest.x + out.x);
+		expect(summit?.share).toBe(tallest.share);
+		expect(heightAt(moved, tallest.x + out.x, tallest.y)).toBeGreaterThan(
+			heightAt(untouched, tallest.x + out.x, tallest.y),
+		);
+	});
+
 	it('does nothing while its peak is gone, and holds again once the peak is back', () => {
 		const patches = { [tallest.id]: { removed: true } as const };
 		const cache = new HeightCache();
@@ -226,9 +308,12 @@ describe('a volcano', () => {
 	/** Steps out from its middle to past its foot. */
 	const STEPS = 40;
 
-	it('stands highest at the rim of a crater sunk in its top, and falls away to its foot', () => {
-		expect(at(0)).toBeCloseTo(peak.share * (1 - terrainGenerator.volcanoCraterDepth));
-		expect(at(rim)).toBeCloseTo(peak.share);
+	it('is its own cone with the top blown away: the rim lower than a summit, a crater sunk below it', () => {
+		const hollow = terrainGenerator.volcanoHollow;
+		const slope = (out: number) => (1 - out) * (1 - hollow + hollow * (1 - out));
+		expect(at(rim)).toBeCloseTo(peak.share * slope(rim));
+		expect(at(rim)).toBeLessThan(peak.share);
+		expect(at(0)).toBeCloseTo(at(rim) * (1 - terrainGenerator.volcanoCraterDepth));
 		expect(at(1)).toBe(0);
 		expect(at(2)).toBe(0);
 		let inside = at(0);

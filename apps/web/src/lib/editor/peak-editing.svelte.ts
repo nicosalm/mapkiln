@@ -13,7 +13,7 @@ import {
 import type { Ring } from '@map/scene';
 import type { ShownOutline } from './editor.svelte';
 import type { Engine } from './engine-client';
-import { nextScale } from './name-sizes';
+import { nextScale, peakSteps, type ScaleSteps } from './sizes';
 import type { Point } from './view';
 
 /** The shape a peak is made a volcano in, as the engine registers it. */
@@ -22,6 +22,8 @@ export const VOLCANO = 'volcano';
 /** How many sides the round a peak's foot is drawn as has: smooth at any magnification. */
 const ROUND_SIDES = 96;
 const FULL_TURN = Math.PI * 2;
+/** Sizes are kept to a whole percent. */
+const PERCENT = 100;
 
 /** What of the editor the Peak tool reads and acts through. */
 export interface PeakHost {
@@ -44,6 +46,8 @@ export class PeakEditing {
 	selected = $state.raw<Summit>();
 	/** Where the selected peak's summit would stand if let go now, while it is dragged. */
 	draggedTo = $state.raw<Point>();
+	/** The share of its own size the selected peak would be made at, while its handle is dragged. */
+	sizeDraft = $state<number>();
 
 	readonly #host: PeakHost;
 	#pointWanted: Point | undefined;
@@ -62,9 +66,27 @@ export class PeakEditing {
 		return this.selected && this.#host.patches[this.selected.id];
 	}
 
-	/** How much larger or smaller than its place makes it the selected peak is made. */
+	/**
+	 * How much larger or smaller than its place makes it the selected peak is made: no more than
+	 * it may grow, whatever its patch asks.
+	 */
 	get scale(): number {
-		return peakScaleOf(this.patch);
+		return Math.min(this.mostScale, peakScaleOf(this.patch));
+	}
+
+	/** The most the selected peak may be scaled by: as far as makes it twice the largest peak a range makes. */
+	get mostScale(): number {
+		return this.selected?.mostScale ?? PEAK_SCALE.most;
+	}
+
+	/** The steps the selected peak is sized by, up to as far as it may grow. */
+	get steps(): ScaleSteps {
+		return peakSteps(this.mostScale);
+	}
+
+	/** How far the selected peak's foot would reach at its own size. */
+	get ownFootM(): number {
+		return (this.selected?.footM ?? 0) / this.scale;
 	}
 
 	get isVolcano(): boolean {
@@ -120,6 +142,7 @@ export class PeakEditing {
 	deselect(): void {
 		this.#asked += 1;
 		this.cancelDrag();
+		this.sizeDraft = undefined;
 		this.selected = undefined;
 	}
 
@@ -182,9 +205,25 @@ export class PeakEditing {
 	resize(step: 1 | -1 | 0): void {
 		const peak = this.selected;
 		if (!peak || !this.#host.canEdit) return;
-		const scale = step === 0 ? 1 : nextScale(this.scale, step, PEAK_SCALE);
+		const scale = step === 0 ? 1 : nextScale(this.scale, step, this.steps);
 		if (scale === undefined) return;
 		resizePeak(this.#host.session, { peakId: peak.id, scale, now: Date.now() });
+	}
+
+	/**
+	 * Sets the selected peak to a share of its own size, kept within what it may grow to and to
+	 * a whole percent: one undo step. What its handle does when let go.
+	 */
+	sizeTo(scale: number): void {
+		const peak = this.selected;
+		this.sizeDraft = undefined;
+		if (!peak || !this.#host.canEdit) return;
+		const { least, most } = this.steps;
+		const kept = Math.round(Math.min(most, Math.max(least, scale)) * PERCENT) / PERCENT;
+		if (kept === this.scale) return;
+		resizePeak(this.#host.session, { peakId: peak.id, scale: kept, now: Date.now() });
+		// Shown at that size until the map shows it so.
+		this.selected = { ...peak, footM: this.ownFootM * kept };
 	}
 
 	/** Makes the selected peak a volcano, or a peak again: one undo step. */
@@ -219,7 +258,10 @@ export class PeakEditing {
 		const selected = this.selected;
 		const shown: ShownOutline[] = [];
 		if (pointed && pointed.id !== selected?.id) shown.push(this.#round(pointed, pointed, false));
-		if (selected) shown.push(this.#round(selected, this.draggedTo ?? selected, true));
+		if (selected) {
+			const footM = this.sizeDraft === undefined ? selected.footM : this.ownFootM * this.sizeDraft;
+			shown.push(this.#round({ ...selected, footM }, this.draggedTo ?? selected, true));
+		}
 		return shown;
 	}
 

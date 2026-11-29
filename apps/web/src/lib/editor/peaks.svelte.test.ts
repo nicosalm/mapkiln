@@ -8,8 +8,8 @@ import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
-import { NAME_SCALES } from './name-sizes';
 import { VOLCANO } from './peak-editing.svelte';
+import { NAME_SCALES, nextScale } from './sizes';
 import type { Point } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -42,12 +42,12 @@ async function derived(editor: Editor): Promise<void> {
 }
 
 /** A land with a range on it, in Terrain with the Peak tool in hand, the range in view. */
-async function world(): Promise<Editor> {
+async function world(rangeHalfM = RANGE_HALF_M): Promise<Editor> {
 	const editor = new Editor(testWorld(), immediateEngine);
 	editor.viewport = { widthPx: 1_200, heightPx: 600 };
 	editor.setSetting('weather.rain', 0);
 	editor.paint(LAND, [square({ x: 0, y: 0 }, LAND_HALF_M)], CORRIDOR_M);
-	editor.paint(MOUNTAINS, [square({ x: 0, y: 0 }, RANGE_HALF_M)], CORRIDOR_M);
+	editor.paint(MOUNTAINS, [square({ x: 0, y: 0 }, rangeHalfM)], CORRIDOR_M);
 	await derived(editor);
 	editor.tool = 'peak';
 	editor.view = { centerX: 0, centerY: 0, magnification: MAGNIFICATION };
@@ -181,5 +181,80 @@ describe('the Peak tool', () => {
 		expect(editor.peaks.selected).toBeUndefined();
 		expect(editor.peaks.outlines).toEqual([]);
 		expect(editor.barPeak).toBeUndefined();
+	});
+
+	/** A patch of mountains small enough that its peaks are among the smallest a range makes. */
+	const PATCH_HALF_M = 25_000;
+
+	it('grows the peak of a small patch of mountains past twice its size, step by step, to as large as it may grow', async () => {
+		const editor = await world(PATCH_HALF_M);
+		await onCanvas(editor);
+		const peak = await selectMiddle(editor);
+		expect(peak.mostScale).toBeGreaterThan(2);
+		let steps = 0;
+		while (nextScale(editor.peaks.scale, 1, editor.peaks.steps) !== undefined) {
+			editor.resizeBar(1);
+			steps++;
+		}
+		expect(steps).toBeGreaterThan(NAME_SCALES.length - NAME_SCALES.indexOf(1) - 1);
+		expect(editor.peakPatches[peak.id]?.scale).toBe(peak.mostScale);
+		await expect.element(control('Larger peak')).toBeDisabled();
+		await derived(editor);
+		await expect.poll(() => editor.peaks.selected?.footM).toBeCloseTo(peak.footM * peak.mostScale);
+		await expect
+			.poll(() => bar().element().textContent)
+			.toContain(`${Math.round(peak.mostScale * 100)}%`);
+	});
+
+	const handle = () => page.getByRole('slider', { name: 'Peak size' });
+
+	it('sizes a peak by the handle on its round, dragged and from the keyboard, each one undo step', async () => {
+		const editor = await world();
+		await onCanvas(editor);
+		const peak = await selectMiddle(editor);
+		await expect.element(handle()).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		const { undoStack } = editor.world.session.undo;
+		const steps = undoStack.length;
+		const LARGER = 1.5;
+		const element = handle().element();
+		const from = element.getBoundingClientRect();
+		const to = editor.screenOf({ x: peak.x + peak.footM * LARGER, y: peak.y });
+		const host = canvas().element().getBoundingClientRect();
+		const at = (x: number, y: number, type: string) =>
+			element.dispatchEvent(
+				new PointerEvent(type, { pointerId: 1, button: 0, bubbles: true, clientX: x, clientY: y }),
+			);
+		at(from.x + from.width / 2, from.y + from.height / 2, 'pointerdown');
+		at(host.left + to.x, host.top + to.y, 'pointermove');
+		// While it is dragged, the round shows the size it would be.
+		expect(editor.peaks.sizeDraft).toBeCloseTo(LARGER, 1);
+		at(host.left + to.x, host.top + to.y, 'pointerup');
+		expect(undoStack).toHaveLength(steps + 1);
+		expect(editor.peakPatches[peak.id]?.scale).toBeCloseTo(LARGER, 1);
+		await derived(editor);
+		handle().element().focus();
+		await userEvent.keyboard('{End}');
+		expect(editor.peakPatches[peak.id]?.scale).toBe(peak.mostScale);
+		await userEvent.keyboard('{Home}');
+		expect(editor.peakPatches[peak.id]?.scale).toBe(0.5);
+		await userEvent.keyboard('{ArrowRight}');
+		expect(editor.peakPatches[peak.id]?.scale).toBe(NAME_SCALES[1]);
+		expect(undoStack).toHaveLength(steps + 4);
+	});
+
+	it('keeps the bar on the canvas over a peak larger than the view', async () => {
+		const editor = await world(PATCH_HALF_M);
+		await onCanvas(editor);
+		const peak = await selectMiddle(editor);
+		editor.peaks.sizeTo(peak.mostScale);
+		await derived(editor);
+		const CLOSE = 16;
+		editor.view = { centerX: peak.x, centerY: peak.y, magnification: CLOSE };
+		await expect.element(bar()).toBeVisible();
+		const shown = bar().element().getBoundingClientRect();
+		const host = canvas().element().getBoundingClientRect();
+		expect(shown.top).toBeGreaterThanOrEqual(host.top);
+		expect(shown.bottom).toBeLessThanOrEqual(host.bottom);
 	});
 });
