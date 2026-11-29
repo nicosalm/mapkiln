@@ -9,6 +9,7 @@ export const SHORTCUTS = {
 	brushSmaller: '[',
 	brushLarger: ']',
 	grid: "$mod+'",
+	find: '$mod+f',
 } as const;
 
 export type ShortcutAction = keyof typeof SHORTCUTS;

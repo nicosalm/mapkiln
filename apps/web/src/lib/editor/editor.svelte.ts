@@ -1526,6 +1526,14 @@ export class Editor {
 		if (!contains(this.pageInView, page)) this.centerOn(page);
 	}
 
+	/** Selects what a name names and brings it into view: a road's name by its road. */
+	revealNamed(id: string): void {
+		const entity = this.entity(id);
+		const road = entity && isLine(entity.type) ? this.routeNamed(id) : undefined;
+		if (road) this.revealRoute(road.id);
+		else this.reveal(id);
+	}
+
 	/**
 	 * A click on the map while pointing names things. A thing with a name is selected; one
 	 * without gets a name to type. A click on what is already selected goes to what lies

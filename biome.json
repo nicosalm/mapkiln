@@ -80,6 +80,17 @@
 			}
 		},
 		{
+			"includes": ["apps/web/src/lib/components/ui/input-group/**"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"useSemanticElements": "off",
+						"useKeyWithClickEvents": "off"
+					}
+				}
+			}
+		},
+		{
 			"includes": ["apps/web/src/lib/editor/map-canvas.svelte"],
 			"linter": {
 				"rules": {

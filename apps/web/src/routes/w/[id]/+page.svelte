@@ -13,6 +13,7 @@
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
+	import FindName from '#lib/editor/find-name.svelte';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
@@ -35,6 +36,7 @@
 
 	let current = $state.raw<LoadState>({ status: 'loading' });
 	let canvas = $state<MapCanvas>();
+	let find = $state<FindName>();
 	let spaceHeld = $state(false);
 	let world: OpenWorld | undefined;
 
@@ -120,6 +122,7 @@
 				[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1), held),
 				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),
 				[SHORTCUTS.grid]: run((editor) => editor.toggleGrid()),
+				[SHORTCUTS.find]: run(() => find?.show()),
 				Escape: run((editor) => {
 					canvas?.cancelStroke();
 					editor.clearMeasurement();
@@ -192,6 +195,7 @@
 					<ColorToggle {editor} />
 					<TypefaceToggle {editor} />
 				{/if}
+				<FindName bind:this={find} {editor} />
 				<Button
 					variant="ghost"
 					size="sm"

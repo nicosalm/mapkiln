@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in; and areas have their names, set across them, the largest first (see "Labels: the type, and the names of settlements" through "Areas' names" below); its code so far is reviewed ("M4 review"), and the edges of relief and cover are natural ones, which the outline of what is selected follows ("Edges of relief and cover"); the names of small ranges, forests and roads are set smaller and run on past their ends, and a range's or a forest's name is laid out in its area as painted ("Small names"); and the largest names leave every settlement's name a place ("A village's name beside a realm's"). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
-**Last updated:** 2026-11-28 (a village's name beside a realm's, and small names; before them the edges of relief and cover, M4's review, areas' names, typefaces, rivers' and roads' names, and M4's type and settlements' names: see below)
+**Milestone:** M4 (labels and overrides) is under way: the type is picked; settlements and sites have their labels, and rivers and roads theirs, roads named by pointing; a world chooses the typeface its names are set in; and areas have their names, set across them, the largest first (see "Labels: the type, and the names of settlements" through "Areas' names" below); its code so far is reviewed ("M4 review"), and the edges of relief and cover are natural ones, which the outline of what is selected follows ("Edges of relief and cover"); the names of small ranges, forests and roads are set smaller and run on past their ends, and a range's or a forest's name is laid out in its area as painted ("Small names"); and the largest names leave every settlement's name a place ("A village's name beside a realm's"); a name is found by typing part of it ("Finding a name"). M3 (civilization and politics) is done and closed: named areas, realms, settlements, and roads with their bridges, then a review for correctness bugs (see "Areas" through "M3 close-out"). M0's and M2's usability checkpoint, which M3's tools join, is what is left of them
+**Last updated:** 2026-11-28 (finding a name, a village's name beside a realm's, and small names; before them the edges of relief and cover, M4's review, areas' names, typefaces, rivers' and roads' names, and M4's type and settlements' names: see below)
 
 ## Milestones
 
@@ -860,11 +860,22 @@ The owner saw a village whose name was gone beside a realm's name. A sea's, a re
 
 **Tests:** 4 new: names across areas that leave a name beside a mark a place where their area has room, that are set where they would be where every placement leaves none, and that leave be a place past the world's edge; and the village by Vellard's name named, kept as fresh, through the derive (failing before). The property of names across areas, kept and fresh, now has names beside marks coming, going and moving. The scene golden is unchanged.
 
+## Finding a name (2026-11-28)
+
+A name is now found by typing part of it (PLAN D84; the owner's idea of the morning, taken up while a timing ran): on a map of hundreds of names the outline's list is long to look down.
+
+- **A Find button in the top bar**, beside the stage's panel, in every stage and where a world is only viewed, and its key, Command F (Ctrl F elsewhere), named in its tooltip as every shortcut is. The key is the editor's only while nothing is being typed: in a field the browser's own find still works.
+- **A field over the map**, shadcn-svelte's Command in a dialog (added with Input Group, which its field is built of; the group's textarea part, which nothing uses, left out). As letters are typed it lists the names on the map that hold them, each beside what it names, as their rows in the outline read: whatever their case and accents ("ale" finds Ålesund), a name the letters make whole first, then names they begin, then names where they begin a later word, then the rest, each by name; eight at the most. Arrow keys move through them; Enter, or a click, selects what the name names and brings it into view (a road's name by its road), as its row in the outline does, and puts the field away. Escape puts it away too; it opens empty.
+- **Not listed:** a name whose thing is gone from the map. The outline gathers those under Unplaced, with what to do about each.
+- **Looked at in the app**, light and dark: the button and its tooltip sit with the top bar's others; a result first read with what it names pushed to the middle of its row, by the item's own check mark kept for lists that check things, and now reads as the outline's rows do. The field's colors were measured once it had faded in: read mid-fade, every color is the page's blended in.
+
+**Tests:** 11 new: the matching (case and accents, the order of answers, words after any mark, ties, nothing typed, at most eight, and a property: every name is found by any part of it, and only names that hold it); the field (names listed with what they name, none for what no name holds, chosen from the keyboard and brought into view, chosen by a click, opened again empty, and no accessibility violations shut or open); and end to end, a forest's name found by its key and from the top bar in another stage.
+
 ## Next up
 
 1. **M4:** labels and overrides (PLAN §8): overrides next, then peak patches and the exit check.
 2. **The usability checkpoint** for M0 and M2, with M3's tools, whenever testers are at hand.
-3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: a search bar that finds a name by typing it, and plateaus as a class of relief.
+3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
 
 ## Known notes
 

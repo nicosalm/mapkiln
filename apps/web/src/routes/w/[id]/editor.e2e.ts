@@ -619,6 +619,37 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await expect(row).toBeVisible();
 });
 
+test('finds a name by typing part of it, from its key or the top bar, and goes to it', async ({
+	page,
+}) => {
+	const { canvas, cx, cy } = await dryLand(page);
+	await page.keyboard.press('f');
+	await drawAcross(page, WEST_PX - FOREST_HALF_PX, WEST_PX + FOREST_HALF_PX);
+	await expectMapCurrent(canvas);
+	await page.getByRole('radio', { name: 'Places' }).click();
+	await nameAt(page, cx + WEST_PX, cy, 'forest', 'Greywood');
+	await page.keyboard.press('Escape');
+	const row = outlineRow(page, 'Greywood');
+	await expect(row).not.toHaveAttribute('aria-current', 'true');
+
+	// Its key opens the field ready to type in; the name chosen is selected.
+	const field = page.getByPlaceholder('Type part of a name');
+	await page.keyboard.press('ControlOrMeta+f');
+	await expect(field).toBeFocused();
+	await page.keyboard.type('grey');
+	await expect(page.getByRole('option', { name: /^Greywood/ })).toBeVisible();
+	await page.keyboard.press('Enter');
+	await expect(field).toHaveCount(0);
+	await expect(row).toHaveAttribute('aria-current', 'true');
+
+	// The top bar has it in every stage, and Escape puts it away.
+	await page.getByRole('radio', { name: 'Terrain' }).click();
+	await page.getByRole('button', { name: 'Find', exact: true }).click();
+	await expect(field).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(field).toHaveCount(0);
+});
+
 test('points a name at another forest by dragging its label there, as one undo step', async ({
 	page,
 }) => {
