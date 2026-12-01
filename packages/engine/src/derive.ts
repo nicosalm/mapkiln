@@ -12,7 +12,7 @@ import {
 	type WorldConfig,
 	worldConfig,
 } from '@map/packs';
-import { type Bounds, REALMS, type Scene, type TerrainLook } from '@map/scene';
+import { type Bounds, type LabelItem, REALMS, type Scene, type TerrainLook } from '@map/scene';
 import { cosSin, Fingerprint, hashString } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
@@ -238,6 +238,12 @@ export interface Derived {
 	places: Placement[];
 	/** Each route that has a way, in the order the routes were given: how long that way is. */
 	routes: RouteFound[];
+	/**
+	 * The names the map has no room for, by their entities' ids in order: a name shown and with
+	 * a label in the style that no place, stretch or ground holds clear. Absent when every name
+	 * is set.
+	 */
+	crowdedOut?: string[];
 	stats: DeriveStats;
 }
 
@@ -745,9 +751,9 @@ export function deriveMap(
 	// The names set on the map: those put by hand first, then the largest areas', settlements' and
 	// sites' beside their marks, rivers' and roads' along their lines, and the other areas'
 	// across them, each clear of every mark and every name set before it.
-	const labels = timed('labels', () => {
+	const labels = timed('labels', (): { items: LabelItem[]; crowdedOut: string[] } => {
 		const { faces, typeface = DEFAULT_TYPEFACE } = input;
-		if (!faces) return [];
+		if (!faces) return { items: [], crowdedOut: [] };
 		const overrides = input.labels ?? {};
 		// A hidden name is set nowhere, and bars no other.
 		const names = shownNames(input.names ?? {}, overrides);
@@ -891,7 +897,10 @@ export function deriveMap(
 			typeface,
 		);
 		// Names put by hand are drawn over the rest.
-		return [...leading.items, ...beside, ...along, ...across.items, ...put];
+		const items = [...leading.items, ...beside, ...along, ...across.items, ...put];
+		const set = new Set(items.map(({ provenance }) => provenance[0]));
+		const toName = [...toSet.named, ...lines, ...areaNames].map(({ id }) => id);
+		return { items, crowdedOut: toName.filter((id) => !set.has(id)).sort() };
 	});
 	return {
 		scene: {
@@ -903,10 +912,11 @@ export function deriveMap(
 			items: surface,
 			...(routed.lines.length > 0 ? { lines: routed.lines } : {}),
 			...(allMarks.length > 0 ? { marks: allMarks } : {}),
-			...(labels.length > 0 ? { labels } : {}),
+			...(labels.items.length > 0 ? { labels: labels.items } : {}),
 		},
 		places,
 		routes: routed.found,
+		...(labels.crowdedOut.length > 0 ? { crowdedOut: labels.crowdedOut } : {}),
 		stats: {
 			opsReplayed: caches.fold.replayed - replayedBefore,
 			...(stageMs ? { stageMs } : {}),

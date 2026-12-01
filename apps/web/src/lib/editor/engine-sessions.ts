@@ -11,6 +11,7 @@ import {
 	type GroundPoint,
 	type NameHold,
 	type NameTaken,
+	nameCrowdedOut,
 	nameHeldAt,
 	type Pointing,
 	peakOn,
@@ -152,6 +153,17 @@ export class EngineSessions {
 		const session = await this.#derived(worldId);
 		if (!session?.latest) return undefined;
 		return nameHeldAt(session.latest.input, session.caches, taken);
+	}
+
+	/**
+	 * Where a name a world's map as last derived has no room for would stand put by hand where it
+	 * stands best by itself, and its labels there; nothing for a world that is not open, or a
+	 * name of a kind that is not put by hand.
+	 */
+	async crowdedName(worldId: string, id: string): Promise<NameHold | undefined> {
+		const session = await this.#derived(worldId);
+		if (!session?.latest) return undefined;
+		return nameCrowdedOut(session.latest.input, session.caches, id);
 	}
 
 	/**

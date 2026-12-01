@@ -11,11 +11,13 @@
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import ShrinkIcon from '@lucide/svelte/icons/shrink';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { NamedEntity } from '@map/doc';
 	import { NAMED_TYPES } from '@map/engine';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import type { Editor, RouteListing } from './editor.svelte';
 	import { capitalized, groupLabel, isLine, isPainted } from './names';
 	import { formatDistance } from './scale';
@@ -101,7 +103,41 @@
 			editor.removeName(entity.id);
 		}
 	}
+
+	/** What a mark beside a name says: under the pointer, and to a screen reader in its row's name. */
+	const NAME_HIDDEN = 'name hidden';
+	const NO_ROOM = 'no room on the map';
 </script>
+
+<!--
+	Where a name is not on the map, for those who edit it: hidden by hand, to show again; or with no
+	room, to put by hand where it shows faded once selected. A viewer can do neither.
+-->
+{#snippet nameMarks(id: string | undefined)}
+	{#if editor.canEdit && id !== undefined}
+		{#if editor.labelOf(id)?.hidden}
+			{@render nameMark(EyeOffIcon, NAME_HIDDEN)}
+		{:else if editor.crowdedOut.has(id)}
+			{@render nameMark(ShrinkIcon, NO_ROOM)}
+		{/if}
+	{/if}
+{/snippet}
+
+{#snippet nameMark(Icon: typeof EyeOffIcon, meaning: string)}
+	<Tooltip.Root>
+		<Tooltip.Trigger>
+			{#snippet child({ props })}
+				<!-- The row is the tab stop: a second one inside its button would be a control within a control. -->
+				{@const { tabindex: _tabindex, ...shown } = props}
+				<span {...shown} class="inline-flex shrink-0 self-center">
+					<Icon class="text-fg-muted size-3.5" aria-hidden="true" />
+				</span>
+			{/snippet}
+		</Tooltip.Trigger>
+		<Tooltip.Content side="top">{capitalized(meaning)}</Tooltip.Content>
+	</Tooltip.Root>
+	<span class="sr-only">, {meaning}</span>
+{/snippet}
 
 {#snippet actions(entity: NamedEntity)}
 	<Button
@@ -228,11 +264,7 @@
 									<span class="text-fg-muted shrink-0 text-xs">
 										{capitalized(editor.nounOfEntity(entity))}
 									</span>
-									{#if editor.labelOf(entity.id)?.hidden}
-										<!-- A hidden name is set nowhere on the map: here is where it is found to show it again. -->
-										<EyeOffIcon class="text-fg-muted size-3.5 shrink-0 self-center" aria-hidden="true" />
-										<span class="sr-only">, name hidden</span>
-									{/if}
+									{@render nameMarks(entity.id)}
 								</button>
 								{#if editor.canEdit}
 									<div
@@ -273,6 +305,7 @@
 									{#if note.length > 0}
 										<span class="text-fg-muted shrink-0 text-xs tabular-nums">{note}</span>
 									{/if}
+									{@render nameMarks(route.entityId)}
 								</button>
 								{#if editor.canEdit}
 									<div class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">

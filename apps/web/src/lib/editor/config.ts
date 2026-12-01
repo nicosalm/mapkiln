@@ -101,6 +101,8 @@ export const POINT_TAG_GAP_PX = 6;
 export const NAME_BAR_GAP_PX = 8;
 /** How strongly a mark not yet on the map shows. */
 export const GHOST_MARK_ALPHA = 0.55;
+/** A name the map has no room for shows, where it would stand put by hand, as a mark not yet on it does. */
+export const GHOST_NAME_ALPHA = GHOST_MARK_ALPHA;
 /** The ring round a mark that would stand on a river or a shore: this far outside it, this wide. */
 export const SNAP_RING_GAP_PX = 5;
 export const SNAP_RING_WIDTH_PX = 1.5;

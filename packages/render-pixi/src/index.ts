@@ -163,9 +163,14 @@ export class MapRenderer {
 	private readonly labels = new LabelRenderer();
 	/** The names whose labels are not drawn for now, by their entities' ids. */
 	private hiddenLabels: ReadonlySet<string> = new Set();
-	/** Labels not on the map yet, over the rest: a name taken in hand, where it would stand. */
+	/**
+	 * Labels not on the map yet, over the rest, where they would stand: a name taken in hand, or
+	 * one the map has no room for.
+	 */
 	private readonly previewLabels = new LabelRenderer();
 	private previewed: readonly LabelItem[] = [];
+	/** Fades the labels not on the map yet as one layer, so each glyph's halo and ink fade as one. */
+	private readonly previewFade = new AlphaFilter();
 	private scene: Scene | undefined;
 	/** Where each line and mark is drawn, for as long as the scene's tilt is the one it was worked out for. */
 	private placedAtLift = Number.NaN;
@@ -255,10 +260,15 @@ export class MapRenderer {
 
 	/**
 	 * Draws labels that are not on the map yet over those that are, until told otherwise: a
-	 * name taken in hand, where letting it go would put it.
+	 * name taken in hand, where letting it go would put it, or one the map has no room for,
+	 * faded to `alpha` where it would stand put by hand.
 	 */
-	setPreviewLabels(labels: readonly LabelItem[]): void {
+	setPreviewLabels(labels: readonly LabelItem[], alpha = 1): void {
 		this.previewed = labels;
+		this.previewFade.alpha = alpha;
+		// A filter draws its layer apart first: none unless there is something to fade.
+		const faded = alpha < 1 && labels.length > 0;
+		this.previewLabels.container.filters = faded ? [this.previewFade] : null;
 		this.redrawLabels();
 	}
 

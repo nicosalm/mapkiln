@@ -158,8 +158,12 @@ describe('outline panel', () => {
 			.elements()
 			.map((heading) => heading.textContent?.trim());
 		expect(headings).toEqual(['Cover', 'Areas']);
+		// What each row says in words: its name and what it is, beside any mark and any word for a screen reader alone.
 		const rows = Array.from(group('Areas').element().querySelectorAll('li')).map((item) =>
-			item.querySelector('button')?.textContent?.replace(/\s+/g, ' ').trim(),
+			Array.from(item.querySelectorAll('button span:not(.sr-only)'))
+				.map((span) => span.textContent?.trim())
+				.filter((text) => text)
+				.join(' '),
 		);
 		expect(rows).toEqual(['Ashen March Area', 'Hyrule Field Area']);
 		await row('Hyrule Field').click();

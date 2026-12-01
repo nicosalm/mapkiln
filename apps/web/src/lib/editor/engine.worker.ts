@@ -77,6 +77,7 @@ const api = {
 	standing: (worldId: string, strokes: AreaOp[]) => sessions.standing(worldId, strokes),
 	stand: (worldId: string, at: GroundPoint, reachM: number) => sessions.stand(worldId, at, reachM),
 	holdName: (worldId: string, taken: NameTaken) => sessions.holdName(worldId, taken),
+	crowdedName: (worldId: string, id: string) => sessions.crowdedName(worldId, id),
 	roomiest: (worldId: string, id: string) => sessions.roomiest(worldId, id),
 	peak: (worldId: string, x: number, y: number) => sessions.peak(worldId, x, y),
 	summit: (worldId: string, id: string) => sessions.summit(worldId, id),

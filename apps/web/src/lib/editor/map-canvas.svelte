@@ -9,6 +9,7 @@
 	import {
 		CLICK_SLOP_PX,
 		GHOST_MARK_ALPHA,
+		GHOST_NAME_ALPHA,
 		GRID_LINE_ALPHA,
 		GRID_LINE_WIDTH_PX,
 		KEY_POINTER_LEAP_PX,
@@ -588,7 +589,10 @@
 	});
 
 	$effect(() => {
-		renderer?.setPreviewLabels(editor.previewLabels);
+		// A name in hand is drawn where it would stand; one the map has no room for, faded there.
+		const held = editor.previewLabels;
+		if (held.length > 0) renderer?.setPreviewLabels(held);
+		else renderer?.setPreviewLabels(editor.crowdedLabels, GHOST_NAME_ALPHA);
 	});
 
 	$effect(() => {
@@ -618,6 +622,14 @@
 		editor.selectedId;
 		editor.places;
 		void editor.findRoomiest();
+	});
+
+	$effect(() => {
+		// And where the bar's name would stand put by hand, while the map has no room for it.
+		editor.barName;
+		editor.crowdedOut;
+		editor.places;
+		void editor.findCrowded();
 	});
 
 	$effect(() => {

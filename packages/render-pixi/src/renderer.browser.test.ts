@@ -703,6 +703,26 @@ describe('labels over the surface', () => {
 		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
 	});
 
+	it('draw a name not on the map yet faded as told, over the land, and whole once it is taken in hand', async () => {
+		const FADED = 0.5;
+		renderer.setScene(scene(0, 0), light);
+		renderer.setView(middleOnly);
+		renderer.setPreviewLabels([label()], FADED);
+		const [ink] = await pixelsFromMiddle([0, 0]);
+		const symbol = bytes(light.symbol);
+		const paper = bytes(light.paper);
+		const ROUNDING = 2;
+		for (let channel = 0; channel < symbol.length; channel++) {
+			const inkByte = symbol[channel] ?? 0;
+			const halfway = inkByte + ((paper[channel] ?? 0) - inkByte) * FADED;
+			expect(Math.abs((ink?.[channel] ?? 0) - halfway)).toBeLessThanOrEqual(ROUNDING);
+		}
+		renderer.setPreviewLabels([label()]);
+		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
+		renderer.setPreviewLabels([], FADED);
+		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.paper));
+	});
+
 	it('take another palette’s colors without building or uploading anything again', async () => {
 		const shown = { ...scene(0, 0), labels: [label()] };
 		renderer.setScene(shown, light);

@@ -5,6 +5,7 @@ import {
 	type DeriveInput,
 	deriveMap,
 	type EngineCaches,
+	nameCrowdedOut,
 	nameHeldAt,
 	peakOn,
 	peakShown,
@@ -65,6 +66,10 @@ export const immediateEngine: Engine = {
 	holdName: async (id, taken) => {
 		const input = inputs.get(id);
 		return input && nameHeldAt(input, cachesOf(id), taken);
+	},
+	crowdedName: async (id, entityId) => {
+		const input = inputs.get(id);
+		return input && nameCrowdedOut(input, cachesOf(id), entityId);
 	},
 	roomiest: async (id, entityId) => {
 		const input = inputs.get(id);

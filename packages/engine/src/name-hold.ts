@@ -6,7 +6,7 @@ import { DEFAULT_TYPEFACE } from '@map/text';
 import type { DeriveInput, EngineCaches } from './derive';
 import { LABEL_OFFSET, type NameHeld } from './label-overrides';
 import { labelHeld } from './labels';
-import { heldAlongAt } from './line-labels';
+import { heldAlongAt, lineMiddle } from './line-labels';
 import { type GroundPoint, STANDING } from './named-area';
 import { poleOf } from './pole';
 
@@ -84,6 +84,44 @@ export function nameHeldAt(
 		input.frame.quantumM,
 		typeface,
 	);
+	return along && { held: { at: along.at }, labels: [along.laid.item] };
+}
+
+/**
+ * Where a name the map has no room for would stand put by hand where it stands best by itself:
+ * a settlement's or a site's in the first of its places round its mark, a river's or a road's
+ * at the middle of its line, whatever else is there. Nothing for a name of another kind.
+ */
+export function nameCrowdedOut(
+	input: DeriveInput,
+	caches: EngineCaches,
+	id: string,
+): NameHold | undefined {
+	const { faces, typeface = DEFAULT_TYPEFACE } = input;
+	const view = caches.labels.view;
+	if (!faces || !view) return undefined;
+	const beside = caches.labels.beside;
+	const name = beside?.named.find((each) => each.id === id);
+	if (beside && name) {
+		const place = name.spots.spots.findIndex(({ outside }) => !outside);
+		if (place < 0) return undefined;
+		const held = { place };
+		const label = labelHeld(beside, id, held, view.metersPerMm);
+		return label && { held, labels: [label] };
+	}
+	const middle = lineMiddle(id, caches.lineLabels);
+	const along =
+		middle &&
+		heldAlongAt(
+			id,
+			middle,
+			input.style.labels,
+			faces,
+			view,
+			caches.lineLabels,
+			input.frame.quantumM,
+			typeface,
+		);
 	return along && { held: { at: along.at }, labels: [along.laid.item] };
 }
 

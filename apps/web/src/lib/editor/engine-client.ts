@@ -36,6 +36,11 @@ export interface Engine {
 	 * last derived, and its labels there; nothing for a name the map does not set.
 	 */
 	holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined>;
+	/**
+	 * Where a name the world's map as last derived has no room for would stand put by hand where
+	 * it stands best by itself, and its labels there.
+	 */
+	crowdedName(worldId: string, id: string): Promise<NameHold | undefined>;
 	/** Where an area's name would stand by itself on the world's map as last derived. */
 	roomiest(worldId: string, id: string): Promise<GroundPoint | undefined>;
 	/** The peak a point of the ground means on the world's map as last derived, if any. */
@@ -54,6 +59,7 @@ export interface EngineWorker {
 		standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
 		stand(worldId: string, at: GroundPoint, reachM: number): Promise<Standing>;
 		holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined>;
+		crowdedName(worldId: string, id: string): Promise<NameHold | undefined>;
 		roomiest(worldId: string, id: string): Promise<GroundPoint | undefined>;
 		peak(worldId: string, x: number, y: number): Promise<Summit | undefined>;
 		summit(worldId: string, id: string): Promise<Summit | undefined>;
@@ -112,6 +118,10 @@ export class WorldEngines implements Engine {
 
 	async holdName(worldId: string, taken: NameTaken): Promise<NameHold | undefined> {
 		return await this.#engines.get(worldId)?.worker.api.holdName(worldId, taken);
+	}
+
+	async crowdedName(worldId: string, id: string): Promise<NameHold | undefined> {
+		return await this.#engines.get(worldId)?.worker.api.crowdedName(worldId, id);
 	}
 
 	async roomiest(worldId: string, id: string): Promise<GroundPoint | undefined> {

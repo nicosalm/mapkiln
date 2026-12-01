@@ -22,7 +22,7 @@ export {
 	PLACES_ROUND_A_MARK,
 } from './label-overrides';
 export { nameLabelId } from './label-room';
-export { type NameHold, type NameTaken, nameHeldAt, roomiestOf } from './name-hold';
+export { type NameHold, type NameTaken, nameCrowdedOut, nameHeldAt, roomiestOf } from './name-hold';
 export type { GroundPoint } from './named-area';
 export { STANDING } from './named-area';
 export { finestStrokeM } from './outline';

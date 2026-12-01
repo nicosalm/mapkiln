@@ -58,6 +58,7 @@ function workers() {
 				standing: async () => undefined,
 				stand: async (_id, at) => at,
 				holdName: async () => undefined,
+				crowdedName: async () => undefined,
 				roomiest: async () => undefined,
 				peak: async () => undefined,
 				summit: async () => undefined,

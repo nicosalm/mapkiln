@@ -857,6 +857,40 @@ export function heldAlongAt(
 	return laid && { at, laid };
 }
 
+/**
+ * The middle of the longest stretch in sight of a line the last derive named, on the page:
+ * where its name stands best by itself. Nothing for a line it did not name.
+ */
+export function lineMiddle(
+	id: string,
+	cache: LineLabelCache,
+): { x: number; y: number } | undefined {
+	const line = cache.rivers.get(id)?.line ?? cache.roads.get(id)?.line;
+	let best: { points: ArrayLike<number>; lengthM: number } | undefined;
+	for (const { points } of line?.stretches ?? []) {
+		let lengthM = 0;
+		for (let k = 0; k + 3 < points.length; k += 2) {
+			const dx = (points[k + 2] ?? 0) - (points[k] ?? 0);
+			const dy = (points[k + 3] ?? 0) - (points[k + 1] ?? 0);
+			lengthM += Math.sqrt(dx * dx + dy * dy);
+		}
+		if (!best || lengthM > best.lengthM) best = { points, lengthM };
+	}
+	if (!best) return undefined;
+	const { points } = best;
+	let left = best.lengthM / 2;
+	for (let k = 0; k + 3 < points.length; k += 2) {
+		const ax = points[k] ?? 0;
+		const ay = points[k + 1] ?? 0;
+		const dx = (points[k + 2] ?? 0) - ax;
+		const dy = (points[k + 3] ?? 0) - ay;
+		const step = Math.sqrt(dx * dx + dy * dy);
+		if (step >= left && step > 0) return { x: ax + (dx * left) / step, y: ay + (dy * left) / step };
+		left -= step;
+	}
+	return { x: points[0] ?? 0, y: points[1] ?? 0 };
+}
+
 const EMPTY: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 
 /** What of the page a line's stretches cover. */

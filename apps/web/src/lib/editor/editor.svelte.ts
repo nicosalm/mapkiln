@@ -319,6 +319,8 @@ export interface RouteListing {
 	title?: string;
 	/** Whether the title is a name of its own. */
 	named: boolean;
+	/** The entity whose name it has, where it has one. */
+	entityId?: string;
 	/** What its class is called where it is chosen, and in a sentence. */
 	label: string;
 	noun: string;
@@ -544,6 +546,14 @@ export class Editor {
 	#hiddenLabels = $derived(new Set(this.#hiddenIds === '' ? [] : this.#hiddenIds.split(ID_BREAK)));
 	/** Where each name stands in the latest scene, by entity id. */
 	places = $state.raw<ReadonlyMap<string, Placement>>(new Map());
+	/** The names the latest map has no room for, by their entities' ids. */
+	crowdedOut = $state.raw<ReadonlySet<string>>(new Set());
+	/**
+	 * Where the bar's name would stand put by hand, while the map has no room for it, as the
+	 * engine last said: drawn faded there, and taken in hand from there.
+	 */
+	crowded = $state.raw<{ id: string; labels: readonly LabelItem[] }>();
+	#crowdedAsked = 0;
 	/** The named thing that is selected. */
 	selectedId = $state<string>();
 	/** The outline of what is selected, as the engine last gave it. */
@@ -1320,6 +1330,16 @@ export class Editor {
 		const labels = this.scene?.labels ?? [];
 		const liftPerM = this.scene?.terrain.liftPerM ?? 0;
 		const hidden = this.hiddenLabels;
+		// A name the map has no room for, drawn faded over it, is pointed at first.
+		for (const label of this.crowdedLabels) {
+			const face = this.faces?.get(label.face as FaceId);
+			if (
+				labelCovers(label, face, liftPerM, page) &&
+				labelShown(label, face, this.pixelsPerMeter) > 0
+			) {
+				return label;
+			}
+		}
 		for (let i = labels.length - 1; i >= 0; i--) {
 			const label = labels[i];
 			if (!label || hidden.has(label.provenance[0] ?? '')) continue;
@@ -2111,7 +2131,9 @@ export class Editor {
 	 * and bottom of its label where the map sets one, else of where it stands.
 	 */
 	nameBarAt(entity: NamedEntity): { x: number; top: number; bottom: number } {
-		const label = this.nameLabel(entity.id);
+		const label =
+			this.nameLabel(entity.id) ??
+			(this.crowded?.id === entity.id ? this.crowded.labels[0] : undefined);
 		if (label) {
 			const liftPerM = this.scene?.terrain.liftPerM ?? 0;
 			const anchorY = label.y - label.heightM * liftPerM;
@@ -2211,6 +2233,31 @@ export class Editor {
 	/** Labels drawn over the map that are not on it, or not yet: a name in hand, where it would stand. */
 	get previewLabels(): readonly LabelItem[] {
 		return this.nameHold?.hold?.labels ?? [];
+	}
+
+	/**
+	 * The labels of the bar's name while the map has no room for it, where it would stand put by
+	 * hand: drawn faded, to be taken in hand and put there or elsewhere.
+	 */
+	get crowdedLabels(): readonly LabelItem[] {
+		const crowded = this.crowded;
+		return crowded && crowded.id === this.barName?.id ? crowded.labels : [];
+	}
+
+	/**
+	 * Finds where the bar's name would stand put by hand, while the map has no room for it: a
+	 * settlement's or a site's in its first place, a river's or a road's at the middle of its line.
+	 */
+	async findCrowded(): Promise<void> {
+		const name = this.barName;
+		const asked = ++this.#crowdedAsked;
+		if (!name || !this.crowdedOut.has(name.id) || !this.takesInHand(name.type)) {
+			this.crowded = undefined;
+			return;
+		}
+		const hold = await this.#engine.crowdedName(this.world.summary.id, name.id);
+		if (asked !== this.#crowdedAsked) return;
+		this.crowded = hold ? { id: name.id, labels: hold.labels } : undefined;
 	}
 
 	/** What the world says of a name's label beside its style. */
@@ -2606,6 +2653,7 @@ export class Editor {
 			label,
 			noun,
 			named: entityId !== undefined && this.entity(entityId) !== undefined,
+			...(entityId === undefined ? {} : { entityId }),
 			...(title === undefined ? {} : { title }),
 			...(lengthM === undefined ? {} : { lengthM }),
 		};
@@ -2902,8 +2950,13 @@ export class Editor {
 	}
 
 	/** Shows a derived map: the scene, the ground under the pointer, and where names stand. */
-	private show({ scene, places, routes }: Derived, style: StylePack, revision: number): void {
+	private show(
+		{ scene, places, routes, crowdedOut }: Derived,
+		style: StylePack,
+		revision: number,
+	): void {
 		this.scene = scene;
+		this.crowdedOut = new Set(crowdedOut);
 		this.sceneStyle = style;
 		this.#ground = groundSource(scene.items, scene.sea);
 		this.#placedAhead = this.#placedAhead.filter((ahead) => ahead.revision > revision);
