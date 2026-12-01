@@ -543,7 +543,7 @@ Each milestone ends with a concrete exit criterion. Estimates are part-time and 
 - **The exit check, first pass** (2026-11-30): the archipelago named densely (52 names: realms, seas, lakes, ranges, forests, rivers, six named roads, 25 settlements), rendered where a world opens on a retina laptop and twice as close, in Ink and Atlas, light and dark. Nothing overlaps and every settlement is named; nudging was measured with the overrides (D85). It found lines through spaced names, two road names with no room and nothing saying so, and realm borders through names. The second is answered below; the first and the third are left to the halo (D103).
 - **Names with no room**, built 2026-11-30 (D104): the derive lists them; one selected where the world is edited shows faded where it would stand put by hand, to be dragged into place; the outline marks names with no room and hidden ones for those who edit.
 - **Lines and borders under names**, left to the halo 2026-11-30 (D103): a cut of roads and trails under each word of a name, and names kept off overland realm borders, were built, measured and taken out the same day, as more machinery and time than what they changed on the map was worth. Both are DEFERRED.
-- **Exit:** a dense map with 50+ labels reads cleanly with no nudging. Nudging one label moves nothing far away.
+- **Exit:** a dense map with 50+ labels reads cleanly with no nudging. Nudging one label moves nothing far away. (Met 2026-11-30: the dense map of 52 names in the running app, in both themes, where a world opens and closer; a nudge is held near by a test.)
 
 ### M5: Accounts, cloud & collaboration (3 weeks)
 
