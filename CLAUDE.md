@@ -93,9 +93,10 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - Disabled controls say why (a tooltip with the reason and how to enable it).
 - Handles appear only where dragging works. Snap highlights appear only when releasing will actually snap. Previews match the committed result.
 
-## Tests (lots of them)
+## Tests
 
-- Every change ships with tests. Every bug fix starts with a failing regression test.
+- Every change ships with tests for what can break. Every bug fix starts with a failing regression test.
+- Keep the suite fast enough to run on every push. Time a slow file run alone (`vitest run <file> --reporter=verbose`): run with the others, every test looks slower than it is. A cost repeated in every test of a file is setup; fix it once rather than merging or deleting tests.
 - Engine and doc invariants get **property tests** (fast-check), not just examples.
 - New UI components get component tests with axe checks and keyboard paths.
 - Rendering changes update scene goldens deliberately (review the diff), never blindly.

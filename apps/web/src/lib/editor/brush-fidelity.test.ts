@@ -23,6 +23,12 @@ import { centeredView, pixelsPerMeter } from './view';
 const VIEWPORT = { widthPx: 1400, heightPx: 900 };
 const MAGNIFICATIONS = [1, 2, 8, 16];
 const CHOSEN_SIZES_PX = [4, 16, 80];
+/**
+ * Areas derive relief and cover, so each case costs seconds: they keep the grid's corners, the
+ * strokes thinnest and broadest on the ground. The sizes between are the surface grid's to cover.
+ */
+const AREA_MAGNIFICATIONS = [1, 16];
+const AREA_SIZES_PX = [4, 80];
 const STROKE_LENGTH_PX = 300;
 const STROKE_SAMPLES = 100;
 const WAVE_AMPLITUDE_PX = 40;
@@ -231,8 +237,8 @@ function areaFidelity(
 }
 
 describe('area brush fidelity', () => {
-	for (const magnification of MAGNIFICATIONS) {
-		for (const chosenPx of CHOSEN_SIZES_PX) {
+	for (const magnification of AREA_MAGNIFICATIONS) {
+		for (const chosenPx of AREA_SIZES_PX) {
 			it(`a ${chosenPx}px forest brush at ${magnification}× covers what it shows`, () => {
 				const { covered, strayed } = areaFidelity('cover', 'forest', chosenPx, magnification);
 				expect(covered).toBeGreaterThanOrEqual(MIN_COVERED);

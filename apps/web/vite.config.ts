@@ -13,6 +13,15 @@ import { buildId } from './build-id';
  */
 const POLL_TIMEOUT_MS = 10_000;
 
+/**
+ * Draws the browser tests on the Mac's GPU. Headless Chromium otherwise draws in software and
+ * compiles every shader again for each canvas a test mounts, close to a second a test.
+ */
+const GPU_LAUNCH =
+	process.platform === 'darwin'
+		? { channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
+		: {};
+
 export default defineConfig({
 	plugins: [
 		buildId(),
@@ -42,7 +51,7 @@ export default defineConfig({
 					name: 'client',
 					browser: {
 						enabled: true,
-						provider: playwright(),
+						provider: playwright({ launchOptions: GPU_LAUNCH }),
 						instances: [{ browser: 'chromium', headless: true }],
 					},
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/**/*.browser.test.ts'],
