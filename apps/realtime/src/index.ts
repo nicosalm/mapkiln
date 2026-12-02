@@ -9,12 +9,15 @@ export { WorldRoom };
 const WORLD_ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const ROOM_PATH = new RegExp(`^/world/${WORLD_ID}$`);
 const REFRESH_PATH = new RegExp(`^/world/${WORLD_ID}/refresh$`);
+const PURGE_PATH = new RegExp(`^/world/${WORLD_ID}/purge$`);
 
 export default {
 	async fetch(request, env): Promise<Response> {
 		const path = new URL(request.url).pathname;
 		const refreshed = REFRESH_PATH.exec(path)?.[1];
-		if (refreshed) return refresh(request, env, refreshed);
+		if (refreshed) return fromPostgres(request, env, refreshed, (room) => room.refresh());
+		const purged = PURGE_PATH.exec(path)?.[1];
+		if (purged) return fromPostgres(request, env, purged, (room) => room.purge());
 		const worldId = ROOM_PATH.exec(path)?.[1];
 		if (!worldId) return new Response('Not found', { status: HttpStatus.notFound });
 		if (request.headers.get('upgrade') !== 'websocket') {
@@ -34,8 +37,16 @@ function allowedOrigins(env: Env): Set<string> {
 	return new Set(env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()));
 }
 
-/** Tells a world's room its sharing changed (PLAN D15, D41), when Postgres asks with the secret. */
-async function refresh(request: Request, env: Env, worldId: string): Promise<Response> {
+/**
+ * Passes word from Postgres to a world's room, when it comes with the shared secret: its sharing
+ * changed (PLAN D15, D41), or the world was deleted for good (D38).
+ */
+async function fromPostgres(
+	request: Request,
+	env: Env,
+	worldId: string,
+	tell: (room: DurableObjectStub<WorldRoom>) => Promise<void>,
+): Promise<Response> {
 	const secret = env.ROOM_REFRESH_SECRET;
 	if (
 		request.method !== 'POST' ||
@@ -44,6 +55,6 @@ async function refresh(request: Request, env: Env, worldId: string): Promise<Res
 	) {
 		return new Response('Not found', { status: HttpStatus.notFound });
 	}
-	await env.WORLD_ROOM.getByName(worldId).refresh();
+	await tell(env.WORLD_ROOM.getByName(worldId));
 	return new Response(null, { status: HttpStatus.noContent });
 }

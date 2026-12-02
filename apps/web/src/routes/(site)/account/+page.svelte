@@ -1,10 +1,11 @@
 <!--
 	Account settings (PLAN D98). Real: the profile (D54), the ways to sign in, passkeys among them,
-	and two-factor (D53). Still drawn for R1's scope and outlined in red, saving nothing: the marks
-	and karma (D86, D91), plan and billing (D87, D88), and export and delete (D38).
+	two-factor (D53), and export and delete (D38). Still drawn for R1's scope and outlined in red,
+	saving nothing: the marks and karma (D86, D91), and plan and billing (D87, D88).
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { deleteAccount, downloadAccountArchive } from '#lib/account/export-account.js';
 	import { DISPLAY_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { AccountSettings, INITIALS } from '#lib/account/settings.svelte.js';
@@ -14,9 +15,12 @@
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { notify } from '#lib/notify.js';
 	import { supabase } from '#lib/supabase/client.js';
+	import { signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
@@ -34,6 +38,9 @@
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
 	let twoFactorCode = $state('');
+	let exporting = $state(false);
+	let confirmingDelete = $state(false);
+	let deleting = $state(false);
 
 	$effect(() => {
 		if (accountSession.status === 'guest') void goto(signInHref(page.url), { replaceState: true });
@@ -47,6 +54,35 @@
 		displayName = account.displayName ?? '';
 		void settings.load();
 	});
+
+	async function exportEverything() {
+		exporting = true;
+		try {
+			const signedInTo = await signedIn();
+			if (!signedInTo) return;
+			await downloadAccountArchive(signedInTo.cloud, signedInTo.account);
+		} catch {
+			notify.error('The export did not finish. Try again.');
+		} finally {
+			exporting = false;
+		}
+	}
+
+	async function deleteEverything() {
+		deleting = true;
+		try {
+			const signedInTo = await signedIn();
+			if (!signedInTo) return;
+			await deleteAccount(signedInTo.cloud);
+			confirmingDelete = false;
+			notify.success('Your account is deleted.');
+			await goto('/', { replaceState: true });
+		} catch {
+			notify.error('Your account was not deleted. Try again.');
+		} finally {
+			deleting = false;
+		}
+	}
 
 	const nameChanged = $derived(displayName.trim() !== (accountSession.account?.displayName ?? ''));
 </script>
@@ -204,7 +240,7 @@
 			<TodoNote>The founder lifetime, receipts and codes arrive in M6b (D87, D88).</TodoNote>
 		</section>
 
-		<section aria-labelledby="data" class={MOCK_SECTION}>
+		<section aria-labelledby="data" class={SECTION}>
 			<div class="flex flex-col gap-2">
 				<h2 id="data" class={H2}>Your data</h2>
 				<p class="text-fg-muted">Everything you make is yours to take with you.</p>
@@ -213,18 +249,42 @@
 				<div class={ROW}>
 					<div class="flex flex-col">
 						<span class="font-medium">Export everything</span>
-						<span class="text-fg-muted text-sm">Every world you own as a .world file, and your account's details.</span>
+						<span class="text-fg-muted text-sm">Every world you own as a .world file, and your account's details, in one zip.</span>
 					</div>
-					<Button variant="outline" size="sm">Export</Button>
+					<Button variant="outline" size="sm" disabled={exporting} onclick={() => void exportEverything()}>
+						{exporting ? 'Exporting…' : 'Export'}
+					</Button>
 				</div>
 				<div class="{ROW} border-t pt-5">
 					<div class="flex flex-col">
 						<span class="font-medium">Delete account</span>
-						<span class="text-fg-muted text-sm">Your worlds are deleted after you're offered an export. Worlds others own stay theirs.</span>
+						<span class="text-fg-muted text-sm">Deletes the worlds you own and your account for good. Worlds others own stay theirs.</span>
 					</div>
-					<Button variant="destructive" size="sm">Delete account</Button>
+					<Button variant="destructive" size="sm" onclick={() => (confirmingDelete = true)}>Delete account</Button>
 				</div>
 			</div>
 		</section>
 	</div>
 {/if}
+
+<AlertDialog.Root open={confirmingDelete} onOpenChange={(open) => {
+	if (!deleting) confirmingDelete = open;
+}}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Delete your account?</AlertDialog.Title>
+			<AlertDialog.Description>
+				The worlds you own are deleted for everyone, those in the trash included, and you leave the worlds others shared with you. This cannot be undone. Export everything first to keep your worlds as files.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel>
+			<Button variant="outline" disabled={exporting || deleting} onclick={() => void exportEverything()}>
+				{exporting ? 'Exporting…' : 'Export first'}
+			</Button>
+			<Button variant="destructive" disabled={exporting || deleting} onclick={() => void deleteEverything()}>
+				{deleting ? 'Deleting…' : 'Delete account'}
+			</Button>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

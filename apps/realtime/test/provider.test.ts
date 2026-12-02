@@ -242,10 +242,38 @@ describe('room provider', () => {
 		await waitFor(() => saved(owner), 'the owner synced');
 		expect(owner.doc.getMap('m').get('after')).toBeUndefined();
 	});
+	it('empties for good when Postgres says the world is gone: everyone turned away, nothing kept', async () => {
+		const { worldId, users } = world('owner', 'editor');
+		const owner = connect(worldId, users[0]);
+		owner.doc.getMap('m').set('coast', 'drawn');
+		const editor = connect(worldId, users[1]);
+		await waitFor(
+			() => saved(owner) && editor.doc.getMap('m').get('coast') === 'drawn',
+			'both synced',
+		);
+		expect(await tellRoom(worldId, 'purge', 'wrong-secret')).toBe(HttpStatus.notFound);
+		expect(await tellRoom(worldId, 'purge')).toBe(HttpStatus.noContent);
+		await waitFor(
+			() => [owner, editor].every((client) => client.provider.state.connection === 'refused'),
+			'everyone turned away',
+		);
+		const fresh = connect(worldId, users[0]);
+		await waitFor(() => fresh.provider.state.synced, 'a fresh sync');
+		expect(fresh.provider.state.docBytes).toBe(0);
+		expect(fresh.doc.getMap('m').get('coast')).toBeUndefined();
+	});
 });
 
 async function refresh(worldId: string, secret = REFRESH_SECRET): Promise<number> {
-	const response = await fetch(new URL(`${roomPath(worldId)}/refresh`, baseUrl), {
+	return tellRoom(worldId, 'refresh', secret);
+}
+
+async function tellRoom(
+	worldId: string,
+	what: 'refresh' | 'purge',
+	secret = REFRESH_SECRET,
+): Promise<number> {
+	const response = await fetch(new URL(`${roomPath(worldId)}/${what}`, baseUrl), {
 		method: 'POST',
 		headers: { [REFRESH_SECRET_HEADER]: secret },
 	});

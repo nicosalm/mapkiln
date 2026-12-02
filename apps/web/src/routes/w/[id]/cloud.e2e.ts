@@ -2,7 +2,9 @@
 // `ACCOUNTS=1 pnpm --filter web test:e2e cloud` (the config starts the Worker). These are M5's
 // exit checks: a guest world survives sign-up intact, and two browsers co-edit live while a
 // viewer cannot write.
+import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
+import { unzipSync } from 'fflate';
 import { addMember, freshEmail, signIn } from '../../../lib/testing/accounts';
 
 const STROKE_STEPS = 20;
@@ -107,4 +109,31 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	await drawLoop(viewer);
 	await expect(canvasOf(viewer)).toHaveAttribute('data-op-count', '2');
 	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '2');
+});
+
+test('an account exports its worlds, then deletes them and itself, and its email starts afresh', async ({
+	page,
+}) => {
+	const email = freshEmail('leaving');
+	await signIn(page, email);
+	const worldId = await newWorld(page);
+	await drawLoop(page);
+	await expect(saveStatus(page)).toHaveText('Saved');
+
+	await page.goto('/account');
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	const archive = unzipSync(await readFile(await (await download).path()));
+	expect(Object.keys(archive).sort()).toEqual(['Untitled world.world', 'account.json']);
+
+	await page.getByRole('button', { name: 'Delete account' }).click();
+	const dialog = page.getByRole('alertdialog', { name: 'Delete your account?' });
+	await dialog.getByRole('button', { name: 'Delete account' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+
+	await signIn(page, email);
+	await expect(page.getByText('No worlds yet')).toBeVisible();
+	await page.goto(`/w/${worldId}`);
+	await expect(page.getByText("This world isn't in this browser.")).toBeVisible();
 });

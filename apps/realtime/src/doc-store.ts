@@ -19,7 +19,15 @@ export class DocStore {
 	private nextSeq = 0;
 
 	constructor(private readonly sql: SqlStorage) {
-		sql.exec(`create table if not exists doc_parts (
+		this.reset();
+	}
+
+	/** Starts again with nothing stored, as after the room's storage was deleted. */
+	reset(): void {
+		this.bytes = 0;
+		this.updates = 0;
+		this.nextSeq = 0;
+		this.sql.exec(`create table if not exists doc_parts (
 			seq integer not null,
 			part integer not null,
 			data blob not null,

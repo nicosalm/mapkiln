@@ -54,23 +54,28 @@ type Attachment =
 	  };
 
 export class WorldRoom extends DurableObject<Env> {
-	private readonly doc = new Y.Doc();
-	private readonly awareness = new awarenessProtocol.Awareness(this.doc);
+	private doc!: Y.Doc;
+	private awareness!: awarenessProtocol.Awareness;
 	private readonly store: DocStore;
 	private readonly handshaking = new WeakSet<WebSocket>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
+		this.store = new DocStore(ctx.storage.sql);
+		ctx.blockConcurrencyWhile(async () => this.open());
+	}
+
+	/** The document as stored, migrated, with its presence; again from nothing after a purge. */
+	private open() {
+		this.doc = new Y.Doc();
+		this.awareness = new awarenessProtocol.Awareness(this.doc);
 		this.awareness.setLocalState(null);
 		clearInterval(this.awareness._checkInterval);
-		this.store = new DocStore(ctx.storage.sql);
-		ctx.blockConcurrencyWhile(async () => {
-			this.store.load(this.doc);
-			this.doc.on('update', (update: Uint8Array, origin: unknown) =>
-				this.onDocUpdate(update, origin),
-			);
-			migrate(this.doc);
-		});
+		this.store.load(this.doc);
+		this.doc.on('update', (update: Uint8Array, origin: unknown) =>
+			this.onDocUpdate(update, origin),
+		);
+		migrate(this.doc);
 	}
 
 	override async fetch(request: Request): Promise<Response> {
@@ -213,6 +218,22 @@ export class WorldRoom extends DurableObject<Env> {
 				this.send(ws, { type: 'role', role });
 			}
 		}
+	}
+
+	/**
+	 * Empties the room for good, once its world is deleted (PLAN D38): everyone connected is turned
+	 * away and everything stored goes. The room starts empty if it is ever opened again, and no
+	 * one has a role in a world that is gone.
+	 */
+	async purge(): Promise<void> {
+		for (const ws of this.ctx.getWebSockets()) this.refuse(ws, 'forbidden');
+		await this.ctx.storage.deleteAlarm();
+		await this.ctx.storage.deleteAll();
+		this.store.reset();
+		// Nothing of the deleted world stays in memory either, for whoever might open this id next.
+		this.awareness.destroy();
+		this.doc.destroy();
+		this.open();
 	}
 
 	private refuse(ws: WebSocket, reason: Refusal) {
