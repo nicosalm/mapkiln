@@ -43,6 +43,8 @@ export interface CloudWorld {
 	visibility: 'private' | 'link' | 'listed';
 	/** Everyone in it, its owner included. */
 	memberCount: number;
+	/** Its thumbnail's key in R2, for its owner (PLAN D101). */
+	thumbnailKey?: string;
 }
 
 interface CloudWorldRow {
@@ -56,6 +58,7 @@ interface CloudWorldRow {
 	deleted_at: string | null;
 	visibility: CloudWorld['visibility'];
 	member_count: number;
+	thumbnail_key: string | null;
 }
 
 function toWorld(row: CloudWorldRow): CloudWorld {
@@ -70,6 +73,7 @@ function toWorld(row: CloudWorldRow): CloudWorld {
 		deletedAt: row.deleted_at ? Date.parse(row.deleted_at) : undefined,
 		visibility: row.visibility,
 		memberCount: row.member_count,
+		thumbnailKey: row.thumbnail_key ?? undefined,
 	};
 }
 

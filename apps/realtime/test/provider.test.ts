@@ -2,7 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCHEMA_VERSION } from '@map/doc';
-import { RoomProvider, type RoomSocket, type RoomState, roomPath } from '@map/sync';
+import {
+	RoomProvider,
+	type RoomSocket,
+	type RoomState,
+	roomPath,
+	thumbnailKey,
+	thumbnailObject,
+} from '@map/sync';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createTestHarness, type TestHarness } from 'wrangler';
 import { Awareness } from 'y-protocols/awareness';
@@ -242,7 +249,7 @@ describe('room provider', () => {
 		await waitFor(() => saved(owner), 'the owner synced');
 		expect(owner.doc.getMap('m').get('after')).toBeUndefined();
 	});
-	it('empties for good when Postgres says the world is gone: everyone turned away, nothing kept', async () => {
+	it('empties for good when Postgres says the world is gone: everyone turned away, nothing kept, in R2 either', async () => {
 		const { worldId, users } = world('owner', 'editor');
 		const owner = connect(worldId, users[0]);
 		owner.doc.getMap('m').set('coast', 'drawn');
@@ -251,8 +258,15 @@ describe('room provider', () => {
 			() => saved(owner) && editor.doc.getMap('m').get('coast') === 'drawn',
 			'both synced',
 		);
+		const { BLOBS } = await harness.getWorker<{ BLOBS: R2Bucket }>().getEnv();
+		const kept = thumbnailObject(thumbnailKey(worldId, 1), 'light');
+		const elsewhere = thumbnailObject(thumbnailKey(randomUUID(), 1), 'light');
+		await Promise.all([BLOBS.put(kept, 'picture'), BLOBS.put(elsewhere, 'picture')]);
 		expect(await tellRoom(worldId, 'purge', 'wrong-secret')).toBe(HttpStatus.notFound);
+		expect(await BLOBS.head(kept)).not.toBeNull();
 		expect(await tellRoom(worldId, 'purge')).toBe(HttpStatus.noContent);
+		expect(await BLOBS.head(kept)).toBeNull();
+		expect(await BLOBS.head(elsewhere)).not.toBeNull();
 		await waitFor(
 			() => [owner, editor].every((client) => client.provider.state.connection === 'refused'),
 			'everyone turned away',

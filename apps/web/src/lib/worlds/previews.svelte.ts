@@ -1,23 +1,38 @@
 // The pictures the worlds page shows on its cards. The engine worker draws and stores them
 // (`preview.ts`); here they are read, and read again whenever the worker says one is new.
 import type { ColorScheme } from '@map/scene';
+import { drawnAtOf } from '@map/sync';
 import { indexedDbPreviewStore, type SnapshotStore } from '../editor/snapshot-store';
 import { PREVIEW_CHANNEL, PREVIEW_SCHEMES } from './preview';
+import { thumbnailUrl } from './thumbnails';
 
 /** A world's picture in each color scheme, as an address an image can show. */
 export type ShownPreview = Record<ColorScheme, string>;
 
-function picturesOf(stored: unknown): Record<ColorScheme, Blob> | undefined {
-	const picture = (stored as { picture?: Partial<Record<ColorScheme, unknown>> } | undefined)
-		?.picture;
+/** A world's picture as the engine stored it, and when it was drawn where that is known. */
+export interface StoredPicture {
+	pictures: Record<ColorScheme, Blob>;
+	drawnAt?: number;
+}
+
+export function storedPicture(stored: unknown): StoredPicture | undefined {
+	const record = stored as
+		| { picture?: Partial<Record<ColorScheme, unknown>>; drawnAt?: unknown }
+		| undefined;
+	const picture = record?.picture;
 	if (!picture || !PREVIEW_SCHEMES.every((scheme) => picture[scheme] instanceof Blob)) {
 		return undefined;
 	}
-	return picture as Record<ColorScheme, Blob>;
+	const drawnAt = typeof record.drawnAt === 'number' ? record.drawnAt : undefined;
+	return { pictures: picture as Record<ColorScheme, Blob>, drawnAt };
 }
 
+const OBJECT_URL = 'blob:';
+
 function release(shown: ShownPreview | undefined): void {
-	for (const address of Object.values(shown ?? {})) URL.revokeObjectURL(address);
+	for (const address of Object.values(shown ?? {})) {
+		if (address.startsWith(OBJECT_URL)) URL.revokeObjectURL(address);
+	}
 }
 
 export class WorldPreviews {
@@ -25,6 +40,7 @@ export class WorldPreviews {
 	shown = $state.raw<ReadonlyMap<string, ShownPreview>>(new Map());
 	readonly #store: SnapshotStore;
 	readonly #stored = new BroadcastChannel(PREVIEW_CHANNEL);
+	#thumbnails: ReadonlyMap<string, string> = new Map();
 
 	constructor(store: SnapshotStore = indexedDbPreviewStore) {
 		this.#store = store;
@@ -33,18 +49,33 @@ export class WorldPreviews {
 		};
 	}
 
-	/** Reads the pictures of the given worlds anew; a world with none shows none. */
-	async load(worldIds: readonly string[]): Promise<void> {
+	/**
+	 * Reads the pictures of the given worlds anew: the one drawn in this browser, or the world's
+	 * thumbnail where that is newer or the only one (`thumbnails`, by world id, the owner's
+	 * alone). A world with neither shows none.
+	 */
+	async load(
+		worldIds: readonly string[],
+		thumbnails: ReadonlyMap<string, string> = this.#thumbnails,
+	): Promise<void> {
+		this.#thumbnails = thumbnails;
 		const read = await Promise.all(
-			worldIds.map(async (id) => [id, picturesOf(await this.#store.load(id))] as const),
+			worldIds.map(async (id) => [id, storedPicture(await this.#store.load(id))] as const),
 		);
 		const shown = new Map(this.shown);
-		for (const [id, pictures] of read) {
+		for (const [id, stored] of read) {
 			release(shown.get(id));
-			if (pictures) {
+			const thumbnail = thumbnails.get(id);
+			const thumbnailAt = drawnAtOf(thumbnail);
+			if (stored && (thumbnailAt === undefined || (stored.drawnAt ?? 0) >= thumbnailAt)) {
 				shown.set(id, {
-					light: URL.createObjectURL(pictures.light),
-					dark: URL.createObjectURL(pictures.dark),
+					light: URL.createObjectURL(stored.pictures.light),
+					dark: URL.createObjectURL(stored.pictures.dark),
+				});
+			} else if (thumbnail && thumbnailAt !== undefined) {
+				shown.set(id, {
+					light: thumbnailUrl(id, thumbnail, 'light'),
+					dark: thumbnailUrl(id, thumbnail, 'dark'),
 				});
 			} else {
 				shown.delete(id);

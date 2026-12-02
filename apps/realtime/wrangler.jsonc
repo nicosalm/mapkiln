@@ -8,6 +8,7 @@
 		"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorldRoom"] }],
+	"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs" }],
 	"secrets": { "required": ["SUPABASE_SECRET_KEY", "ROOM_REFRESH_SECRET"] },
 	"vars": {
 		"SUPABASE_URL": "http://127.0.0.1:54321",
@@ -21,6 +22,8 @@
 			"durable_objects": {
 				"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
 			},
+			"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs-preview" }],
+			"secrets": { "required": ["SUPABASE_SECRET_KEY", "ROOM_REFRESH_SECRET"] },
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",

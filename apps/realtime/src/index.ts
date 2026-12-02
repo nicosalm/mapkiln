@@ -1,6 +1,7 @@
 // The realtime Worker: routes a world's WebSocket to its room. Credentials arrive inside the
 // socket, in the client's first message, so the only thing read from the request is which world.
 
+import { purgeBlobs } from './blobs';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
 import { WORLD_ID_HEADER, WorldRoom } from './world-room';
 
@@ -17,7 +18,12 @@ export default {
 		const refreshed = REFRESH_PATH.exec(path)?.[1];
 		if (refreshed) return fromPostgres(request, env, refreshed, (room) => room.refresh());
 		const purged = PURGE_PATH.exec(path)?.[1];
-		if (purged) return fromPostgres(request, env, purged, (room) => room.purge());
+		if (purged) {
+			return fromPostgres(request, env, purged, async (room) => {
+				await room.purge();
+				await purgeBlobs(env.BLOBS, purged);
+			});
+		}
 		const worldId = ROOM_PATH.exec(path)?.[1];
 		if (!worldId) return new Response('Not found', { status: HttpStatus.notFound });
 		if (request.headers.get('upgrade') !== 'websocket') {

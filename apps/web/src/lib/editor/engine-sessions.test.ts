@@ -258,6 +258,7 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 			expect(made.store.data.get(WORLD)).toEqual({
 				key: 'strokes:2',
 				picture: { of: 'strokes:2' },
+				drawnAt: Date.now(),
 			});
 			expect(made.announced).toEqual([WORLD]);
 		});

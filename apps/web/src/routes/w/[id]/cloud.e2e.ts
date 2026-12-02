@@ -6,10 +6,12 @@ import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { addMember, freshEmail, signIn } from '../../../lib/testing/accounts';
+import { PREVIEW } from '../../../lib/worlds/preview';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 120;
 const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
+const HTTP_NO_CONTENT = 204;
 
 test.skip(!process.env.ACCOUNTS, 'needs a local Supabase and the realtime Worker');
 
@@ -136,4 +138,29 @@ test('an account exports its worlds, then deletes them and itself, and its email
 	await expect(page.getByText('No worlds yet')).toBeVisible();
 	await page.goto(`/w/${worldId}`);
 	await expect(page.getByText("This world isn't in this browser.")).toBeVisible();
+});
+
+test('the picture drawn of a world goes with it to the owner’s worlds page in another browser', async ({
+	page,
+	browser,
+}) => {
+	const email = freshEmail('thumbnail');
+	await signIn(page, email);
+	await newWorld(page);
+	await drawLoop(page);
+	await expect(saveStatus(page)).toHaveText('Saved');
+	const sent = page.waitForResponse(
+		(response) => response.url().endsWith('/thumbnail') && response.request().method() === 'PUT',
+	);
+	await page.goto('/worlds');
+	expect((await sent).status()).toBe(HTTP_NO_CONTENT);
+
+	const elsewhere = await signedInPage(browser, email);
+	const card = elsewhere
+		.getByRole('region', { name: 'Your worlds' })
+		.locator('img[src*="/thumbnail/"]');
+	await expect(card).toHaveCount(1);
+	await expect
+		.poll(() => card.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
+		.toBe(PREVIEW.widthPx);
 });

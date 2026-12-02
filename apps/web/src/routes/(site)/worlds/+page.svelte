@@ -73,7 +73,13 @@
 			cloud = false;
 		}
 		now = Date.now();
-		await previews.load([...worlds, ...shared].map((world) => world.id));
+		const thumbnails = new Map(
+			[...owned.values()].flatMap((world) => (world.thumbnailKey ? [[world.id, world.thumbnailKey] as const] : [])),
+		);
+		await previews.load(
+			[...worlds, ...shared].map((world) => world.id),
+			thumbnails,
+		);
 	}
 
 	/**

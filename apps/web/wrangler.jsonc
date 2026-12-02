@@ -5,9 +5,11 @@
 	"workers_dev": true,
 	"preview_urls": true,
 	"send_email": [{ "name": "EMAIL" }],
+	"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs" }],
 	"env": {
 		"preview": {
 			"send_email": [{ "name": "EMAIL" }],
+			"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs-preview" }],
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",

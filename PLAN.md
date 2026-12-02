@@ -185,7 +185,7 @@ Two long-lived branches: **`dev`** (day-to-day work, auto-deploys to preview) an
 | Auth                | **Supabase Auth** via `@supabase/ssr`. The DO verifies the same JWT with Supabase's public signing keys.                                |
 | Relational          | **Supabase Postgres + RLS**, migrations in `supabase/migrations`                                                                        |
 | Real-time + content | **WorldRoom Durable Object per world** (SQLite, hibernation API, `y-protocols`, D113): roles, public read-only, migrations, size limits |
-| Blobs               | **R2 only**: thumbnails, snapshots, exports. Uploads use signed URLs from SvelteKit.                                                    |
+| Blobs               | **R2 only**: thumbnails, snapshots, exports. Thumbnails go through the app's server; larger uploads use signed URLs.                    |
 
 **Expected cost** (projected 2026-11-28): ~$6/mo in development (Workers Paid $5, Supabase free, the domain). ~$35–40/mo at launch: Supabase Pro $25, and Durable Objects within or a little over what Workers Paid includes. ~$200/mo at ~10k accounts, most of it Durable Object time, which D89 keeps to the hours people work. Sign-in codes need an email sender of their own, Supabase's being for development only: Cloudflare Email Service, 3,000 a month on the Workers plan, then $0.35 per 1,000 (D93). Stripe takes ~2.9% + 30¢ a sale, and ~3.5% more for Managed Payments, which collects sales tax and VAT (D87).
 

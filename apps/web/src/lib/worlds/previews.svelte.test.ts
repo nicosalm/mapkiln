@@ -1,10 +1,13 @@
+import { thumbnailKey } from '@map/sync';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SnapshotStore } from '../editor/snapshot-store';
 import { PREVIEW_CHANNEL } from './preview';
 import { WorldPreviews } from './previews.svelte';
+import { thumbnailUrl } from './thumbnails';
 
-const picture = (text: string) => ({
+const picture = (text: string, drawnAt?: number) => ({
 	key: text,
+	drawnAt,
 	picture: {
 		light: new Blob([`${text} by day`], { type: 'image/webp' }),
 		dark: new Blob([`${text} by night`], { type: 'image/webp' }),
@@ -81,5 +84,36 @@ describe('world previews', () => {
 		previews.destroy();
 		expect(previews.shown.size).toBe(0);
 		for (const address of held) expect(release).toHaveBeenCalledWith(address);
+	});
+
+	it('shows the newer of this browser’s picture and the owner’s thumbnail, and either alone', async () => {
+		const [drawnHere, drawnElsewhere] = [2000, 3000];
+		const [older, newer, undated, alone, remote] = [0xa, 0xb, 0xc, 0xd, 0xe].map(
+			(n) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`,
+		) as [string, string, string, string, string];
+		const store = memoryStore({
+			[older]: picture('older', drawnHere),
+			[newer]: picture('newer', drawnElsewhere + 1),
+			[undated]: picture(undated),
+			[alone]: picture('alone', drawnHere),
+		});
+		const thumbnails = new Map(
+			[older, newer, undated, remote].map((id) => [id, thumbnailKey(id, drawnElsewhere)]),
+		);
+		previews = new WorldPreviews(store);
+		const release = vi.spyOn(URL, 'revokeObjectURL');
+		await previews.load([older, newer, undated, alone, remote], thumbnails);
+		const thumbnail = (id: string) => thumbnailUrl(id, thumbnailKey(id, drawnElsewhere), 'dark');
+		expect(previews.shown.get(older)?.dark).toBe(thumbnail(older));
+		expect(previews.shown.get(undated)?.dark).toBe(thumbnail(undated));
+		expect(previews.shown.get(remote)?.dark).toBe(thumbnail(remote));
+		expect(await read(previews.shown.get(newer)?.dark)).toBe('newer by night');
+		expect(await read(previews.shown.get(alone)?.dark)).toBe('alone by night');
+		// A thumbnail's address is no object of this page's to let go of.
+		await previews.load([remote]);
+		expect(release).not.toHaveBeenCalled();
+		expect(previews.shown.get(remote)?.light).toBe(
+			thumbnailUrl(remote, thumbnailKey(remote, drawnElsewhere), 'light'),
+		);
 	});
 });

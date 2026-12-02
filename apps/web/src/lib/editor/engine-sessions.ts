@@ -273,7 +273,8 @@ export class EngineSessions {
 			if (session.pictured === key) session.pictured = undefined;
 			return;
 		}
-		await pictures.store.save(worldId, { key, picture });
+		// When it was drawn tells it apart from the world's thumbnail drawn in another browser.
+		await pictures.store.save(worldId, { key, picture, drawnAt: Date.now() });
 		pictures.stored?.(worldId);
 	}
 

@@ -9,6 +9,7 @@
 	import { supabase } from '#lib/supabase/client.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { setCloudContext } from '#lib/worlds/cloud.js';
+	import { sendThumbnails } from '#lib/worlds/thumbnail-uploads.js';
 	import { REALTIME_URL } from '$app/env/public';
 	import type { LayoutProps } from './$types';
 
@@ -22,6 +23,11 @@
 	// Signing in moves this browser's guest worlds to the account (PLAN D99), on any page.
 	$effect(() => {
 		if (cloud && accountSession.status === 'signed-in') void claims.claimAll(cloud);
+	});
+
+	// The pictures this browser draws of the account's own worlds go to R2 as their thumbnails.
+	$effect(() => {
+		if (cloud && accountSession.status === 'signed-in') return sendThumbnails(cloud);
 	});
 </script>
 
