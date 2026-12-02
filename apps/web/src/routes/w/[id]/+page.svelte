@@ -10,7 +10,6 @@
 	import AccountControl from '#lib/components/account/account-control.svelte';
 	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import ShareDialog from '#lib/components/mock/share-dialog.svelte';
 	import VersionHistory from '#lib/components/mock/version-history.svelte';
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
@@ -30,6 +29,7 @@
 	import RoomNotices from '#lib/editor/room-notices.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
+	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
@@ -39,8 +39,12 @@
 	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
+	import { cloudContext } from '#lib/worlds/cloud.js';
+	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
-	import { AppOutdatedError, downloadWorldFile, type OpenWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
+	import { AppOutdatedError, downloadWorldFile, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import { goto } from '$app/navigation';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -54,6 +58,15 @@
 	let panelToggle = $state<HTMLButtonElement | null>(null);
 	let spaceHeld = $state(false);
 	let sharing = $state(false);
+	/** The person's role in a cloud world: a value, so what reads it waits for it to change, not for every edit. */
+	const roomRole = $derived(current.status === 'ready' ? current.editor.world.room?.state.role : undefined);
+	/** What the share dialog reads and changes, for a member of a cloud world. */
+	const worldSharing = $derived.by(() => {
+		if (current.status !== 'ready' || !roomRole) return undefined;
+		const { world: open } = current.editor;
+		const client = cloudContext()?.client;
+		return client && !open.byPublicLink ? new WorldSharing(client, open.summary.id, roomRole) : undefined;
+	});
 	let historyOpen = $state(false);
 	let world: OpenWorld | undefined;
 
@@ -140,8 +153,9 @@
 	});
 
 	onMount(() => {
-		worldPrefetcher()
-			.open(data.worldId)
+		// A public link opens the world to view, past the prefetcher, which knows only one's own worlds.
+		const viewToken = viewTokenOf(location.hash);
+		(viewToken ? openWorld(data.worldId, viewToken).then((open) => ({ world: open, prepared: undefined })) : worldPrefetcher().open(data.worldId))
 			.then(({ world: open, prepared }) => {
 				world = open;
 				current = { status: 'ready', editor: new Editor(open, workerEngine(), prepared) };
@@ -252,15 +266,22 @@
 				{#if current.editor.world.room}
 					<Separator orientation="vertical" class={GROUP_GAP} />
 					<People room={current.editor.world.room} selfId={accountSession.account?.id ?? ''} />
-					{#if MOCK_M5}
-						<Button variant="outline" class={TODO_FRAME} onclick={() => (sharing = true)}>Share</Button>
-						<ShareDialog bind:open={sharing} worldName={current.editor.world.summary.name} />
+					{#if worldSharing}
+						<Button variant="outline" onclick={() => (sharing = true)}>Share</Button>
+						<ShareDialog
+							bind:open={sharing}
+							worldName={current.editor.world.summary.name}
+							sharing={worldSharing}
+							selfId={accountSession.account?.id ?? ''}
+							onleft={() => void goto(WORLDS_PATH)}
+						/>
 					{/if}
 				{/if}
 			{/if}
 		</div>
 		<div class="flex items-center">
-			{#if current.status === 'ready'}
+			<!-- Someone who may only view has one stage, View, and nothing to switch between. -->
+			{#if current.status === 'ready' && !current.editor.readOnly}
 				<StageSwitch editor={current.editor} />
 			{/if}
 		</div>

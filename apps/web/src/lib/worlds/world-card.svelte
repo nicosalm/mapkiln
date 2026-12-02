@@ -23,7 +23,7 @@
 		ondelete,
 		cloud = false,
 		shared,
-		mock,
+		sharingLine,
 		onshare,
 	}: {
 		world: WorldSummary;
@@ -46,9 +46,9 @@
 		cloud?: boolean;
 		/** Someone else's world shared with this person: whose it is, and what they may do. */
 		shared?: { ownerName?: string; role: Role };
-		/** How the world is shared and who is in it, drawn in red until M5 (PLAN D41, D86). */
-		mock?: { sharing: string; people: number };
-		/** Opens the mock share dialog, until M5. */
+		/** How a cloud world is shared, in a line: who else can see it, and who is in it. */
+		sharingLine?: string;
+		/** Opens the share dialog, for a cloud world. */
 		onshare?: () => void;
 	} = $props();
 
@@ -83,15 +83,8 @@
 			{:else if !cloud}
 				<p class={['text-xs', backup.stale ? 'text-fg' : 'text-fg-muted']}>{backup.label}</p>
 			{/if}
-			{#if mock}
-				<p class="text-danger-text flex items-center gap-1.5 text-xs">
-					<span class="flex -space-x-1" aria-hidden="true">
-						{#each { length: mock.people } as _, i (i)}
-							<span class="border-danger bg-surface size-3.5 rounded-full border border-dashed"></span>
-						{/each}
-					</span>
-					{mock.sharing}, {mock.people === 1 ? 'only you' : `${mock.people} people`}
-				</p>
+			{#if sharingLine}
+				<p class="text-fg-muted text-xs">{sharingLine}</p>
 			{/if}
 		</div>
 	</a>
@@ -106,7 +99,7 @@
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end">
 				{#if onshare}
-					<DropdownMenu.Item class="text-danger-text" onSelect={onshare}><UsersIcon />Share (mock)</DropdownMenu.Item>
+					<DropdownMenu.Item onSelect={onshare}><UsersIcon />Share</DropdownMenu.Item>
 				{/if}
 				{#if onrename}<DropdownMenu.Item onSelect={onrename}><PencilIcon />Rename</DropdownMenu.Item>{/if}
 				<DropdownMenu.Item onSelect={onexport}><DownloadIcon />Export backup</DropdownMenu.Item>

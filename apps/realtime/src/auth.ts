@@ -51,3 +51,48 @@ export async function lookupRole(
 	const role = rows[0]?.role;
 	return ROLES.find((known) => known === role);
 }
+
+/** The world a public link opens, while it is open to its link (PLAN D41); asked as anyone may. */
+export async function publicWorld(
+	supabaseUrl: string,
+	publishableKey: string,
+	publicToken: string,
+): Promise<string | undefined> {
+	const response = await fetch(`${supabaseUrl}/rest/v1/rpc/public_world`, {
+		method: 'POST',
+		headers: { apikey: publishableKey, 'content-type': 'application/json' },
+		body: JSON.stringify({ p_token: publicToken }),
+	});
+	if (!response.ok) return undefined;
+	const rows = (await response.json()) as { id?: unknown }[];
+	const id = rows[0]?.id;
+	return typeof id === 'string' ? id : undefined;
+}
+
+/**
+ * Everyone's role in a world as it stands, read with the secret key when Postgres says sharing
+ * changed. A world in the trash leaves its owner alone in it, as the access rules do.
+ */
+export async function worldRoles(
+	supabaseUrl: string,
+	secretKey: string,
+	worldId: string,
+): Promise<Map<string, Role> | undefined> {
+	const headers = { apikey: secretKey };
+	const id = encodeURIComponent(worldId);
+	const [members, worlds] = await Promise.all([
+		fetch(`${supabaseUrl}/rest/v1/world_members?world_id=eq.${id}&select=user_id,role`, {
+			headers,
+		}),
+		fetch(`${supabaseUrl}/rest/v1/worlds?id=eq.${id}&select=deleted_at`, { headers }),
+	]);
+	if (!members.ok || !worlds.ok) return undefined;
+	const trashed =
+		((await worlds.json()) as { deleted_at?: string | null }[])[0]?.deleted_at != null;
+	const roles = new Map<string, Role>();
+	for (const row of (await members.json()) as { user_id: string; role: unknown }[]) {
+		const role = ROLES.find((known) => known === row.role);
+		if (role && (!trashed || role === 'owner')) roles.set(row.user_id, role);
+	}
+	return roles;
+}

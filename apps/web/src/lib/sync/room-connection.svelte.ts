@@ -31,8 +31,11 @@ export interface RoomConnectionOptions {
 	worldId: string;
 	doc: Y.Doc;
 	schema: number;
-	token: () => Promise<string | undefined>;
-	user: Presence['user'];
+	/** A member's access token; or else `publicToken`, for a visitor by public link. */
+	token?: () => Promise<string | undefined>;
+	publicToken?: string;
+	/** Who this person is to the others; a visitor by public link is no one, and sends no presence. */
+	user?: Presence['user'];
 	/** The browser's WebSocket unless a test gives another. */
 	createSocket?: (url: string) => RoomSocket;
 }
@@ -54,7 +57,7 @@ export class RoomConnection {
 		// keep the room awake for as long as a tab stays open (PLAN D89). The room says when
 		// someone leaves, so nobody's presence needs to time out.
 		clearInterval(this.awareness._checkInterval);
-		this.awareness.setLocalState({ user: options.user } satisfies Presence);
+		this.awareness.setLocalState(options.user ? ({ user: options.user } satisfies Presence) : null);
 		this.awareness.on('change', this.onPresence);
 		const url = new URL(roomPath(options.worldId), options.realtimeUrl);
 		const providerOptions: RoomProviderOptions = {
@@ -63,6 +66,7 @@ export class RoomConnection {
 			awareness: this.awareness,
 			schema: options.schema,
 			token: options.token,
+			publicToken: options.publicToken,
 			createSocket:
 				options.createSocket ?? ((address) => new WebSocket(address) as unknown as RoomSocket),
 			onChange: (state) => {

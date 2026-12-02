@@ -1,0 +1,102 @@
+// What the share dialog shows and changes (PLAN D15, D41): who is in a world, its invite links
+// and its public link, read when the dialog opens and again after every change.
+import type { Role } from '@map/sync';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+	type InviteRole,
+	inviteLinks,
+	removeMember,
+	renewInviteLink,
+	renewPublicLink,
+	type Sharing,
+	setMemberRole,
+	setVisibility,
+	type Visibility,
+	type WorldPerson,
+	worldPeople,
+	worldSharing,
+} from './cloud';
+
+const FAILED = 'That did not work. Try again.';
+
+export class WorldSharing {
+	people = $state<WorldPerson[]>([]);
+	links = $state<Record<InviteRole, string> | undefined>(undefined);
+	sharing = $state<Sharing | undefined>(undefined);
+	busy = $state(false);
+	error = $state<string | undefined>(undefined);
+
+	constructor(
+		private readonly client: SupabaseClient,
+		readonly worldId: string,
+		/** The person looking, and their role: only an owner reads links and changes sharing. */
+		readonly role: Role,
+	) {}
+
+	get isOwner(): boolean {
+		return this.role === 'owner';
+	}
+
+	async load(): Promise<void> {
+		await this.run(() => this.reload());
+	}
+
+	setRole(userId: string, role: Role): Promise<void> {
+		return this.change(() => setMemberRole(this.client, this.worldId, userId, role));
+	}
+
+	/** The owner removes someone else. */
+	remove(userId: string): Promise<void> {
+		return this.change(() => removeMember(this.client, this.worldId, userId));
+	}
+
+	/** Leaves the world; true once left. There is nothing to read again of a world one has left. */
+	async leave(selfId: string): Promise<boolean> {
+		let left = false;
+		await this.run(async () => {
+			await removeMember(this.client, this.worldId, selfId);
+			left = true;
+		});
+		return left;
+	}
+
+	renewInvite(role: InviteRole): Promise<void> {
+		return this.change(() => renewInviteLink(this.client, this.worldId, role));
+	}
+
+	setVisibility(visibility: Visibility): Promise<void> {
+		return this.change(() => setVisibility(this.client, this.worldId, visibility));
+	}
+
+	renewPublicLink(): Promise<void> {
+		return this.change(() => renewPublicLink(this.client, this.worldId));
+	}
+
+	private async change(apply: () => Promise<unknown>) {
+		await this.run(async () => {
+			await apply();
+			await this.reload();
+		});
+	}
+
+	private async reload() {
+		this.people = await worldPeople(this.client, this.worldId);
+		if (!this.isOwner) return;
+		[this.links, this.sharing] = await Promise.all([
+			inviteLinks(this.client, this.worldId),
+			worldSharing(this.client, this.worldId),
+		]);
+	}
+
+	private async run(work: () => Promise<void>) {
+		this.busy = true;
+		this.error = undefined;
+		try {
+			await work();
+		} catch {
+			this.error = FAILED;
+		} finally {
+			this.busy = false;
+		}
+	}
+}

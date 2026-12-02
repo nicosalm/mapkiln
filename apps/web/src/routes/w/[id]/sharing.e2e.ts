@@ -1,0 +1,103 @@
+// Sharing against the local Supabase and the realtime Worker, so on demand only:
+// `ACCOUNTS=1 pnpm --filter web test:e2e sharing`. Postgres tells the room of each change through
+// pg_net, to http://host.docker.internal:8787 (supabase/seed.sql). M5's exit check is among them:
+// a public link opens read-only in a private window.
+import { expect, type Page, test } from '@playwright/test';
+import { codeSentTo, freshEmail, signIn } from '../../../lib/testing/accounts';
+
+const STROKE_STEPS = 20;
+const STROKE_RADIUS_PX = 120;
+const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
+
+test.skip(!process.env.ACCOUNTS, 'needs a local Supabase and the realtime Worker');
+
+const canvasOf = (page: Page) => page.getByRole('application', { name: 'Map canvas' });
+
+async function drawLoop(page: Page) {
+	const box = await canvasOf(page).boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+	await page.mouse.move(cx + STROKE_RADIUS_PX, cy);
+	await page.mouse.down();
+	for (let i = 1; i <= STROKE_STEPS; i++) {
+		const angle = (i / STROKE_STEPS) * Math.PI * 2;
+		await page.mouse.move(
+			cx + Math.cos(angle) * STROKE_RADIUS_PX,
+			cy + Math.sin(angle) * STROKE_RADIUS_PX,
+		);
+	}
+	await page.mouse.up();
+}
+
+/** An owner's new world with land drawn, and its share dialog open. */
+async function sharedWorld(page: Page): Promise<string> {
+	await signIn(page, freshEmail('owner'));
+	await page.goto('/worlds');
+	await page.getByRole('button', { name: 'New world' }).first().click();
+	await expect(page).toHaveURL(WORLD_PATH);
+	await drawLoop(page);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
+	await page.getByRole('button', { name: 'Share' }).click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+	return WORLD_PATH.exec(page.url())?.[1] ?? '';
+}
+
+test('an invite link brings someone in through signing in; making them a viewer and removing them applies at once', async ({
+	page,
+	browser,
+}) => {
+	const worldId = await sharedWorld(page);
+	const inviteLink = await page.getByLabel('Invite link to can edit').inputValue();
+	expect(inviteLink).toMatch(/\/join#/);
+
+	const invitee = await (await browser.newContext()).newPage();
+	const email = freshEmail('invitee');
+	await invitee.goto(inviteLink);
+	await invitee.getByRole('link', { name: 'Sign in to join' }).click();
+	await invitee.getByLabel('Email').fill(email);
+	await invitee.getByRole('button', { name: 'Email me a code' }).click();
+	await invitee.getByLabel('Code').fill(await codeSentTo(email));
+	await invitee.getByRole('button', { name: 'Sign in' }).click();
+	await expect(invitee).toHaveURL(new RegExp(`/w/${worldId}$`));
+	await expect(canvasOf(invitee)).toHaveAttribute('data-op-count', '1');
+	await expect(invitee.getByRole('radio', { name: /^Terrain/ })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Close' }).click();
+	await page.getByRole('button', { name: 'Share' }).click();
+	const name = email.split('@')[0];
+	const person = page.getByRole('button', { name: `Can edit, change for ${name}` });
+	await expect(person).toBeVisible();
+	await person.click();
+	await page.getByRole('menuitemradio', { name: 'Can view' }).click();
+	await expect(
+		invitee.getByText('You can view this world. Its owner can let you edit it.'),
+	).toBeVisible();
+	await expect(invitee.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
+
+	await page.getByRole('button', { name: `Can view, change for ${name}` }).click();
+	await page.getByRole('menuitem', { name: 'Remove from this world' }).click();
+	await expect(invitee.getByText(/You can no longer open this world/)).toBeVisible();
+});
+
+test('a public link opens the world read-only in a private window, and stops when the world is private', async ({
+	page,
+	browser,
+}) => {
+	const worldId = await sharedWorld(page);
+	await page.getByRole('radio', { name: 'Link' }).click();
+	const link = page.getByLabel('Link to view this world');
+	await expect(link).toHaveValue(new RegExp(`/w/${worldId}#view=`));
+	const publicLink = await link.inputValue();
+
+	const visitor = await (await browser.newContext()).newPage();
+	await visitor.goto(publicLink);
+	await expect(canvasOf(visitor)).toHaveAttribute('data-op-count', '1');
+	await expect(visitor.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
+	await expect(visitor.getByRole('button', { name: 'Share' })).toHaveCount(0);
+	await expect(visitor.getByRole('link', { name: 'Sign in' })).toBeVisible();
+	expect(new URL(visitor.url()).hash).toContain('view=');
+
+	await page.getByRole('radio', { name: 'Private' }).click();
+	await expect(visitor.getByText(/You can no longer open this world/)).toBeVisible();
+});

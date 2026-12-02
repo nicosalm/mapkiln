@@ -15,7 +15,6 @@ import { Editor } from './editor.svelte';
 import People from './people.svelte';
 import RoomNotices from './room-notices.svelte';
 import SaveStatus from './save-status.svelte';
-import StageSwitch from './stage-switch.svelte';
 
 const ONLINE: RoomState = { connection: 'online', role: 'editor', synced: true, unsaved: false };
 
@@ -145,23 +144,13 @@ describe('people', () => {
 });
 
 describe('a world that may only be viewed', () => {
-	const stage = (name: string) => page.getByRole('radio', { name: new RegExp(`^${name}`) });
-
-	it('keeps to View: the other stages say why they are closed and cannot be entered', async () => {
+	it('holds to View: no other stage is entered, and nothing changes the world', () => {
 		const editor = editorWith(fakeRoom({ role: 'viewer' }));
 		editor.stage = 'view';
-		render(EditorPart, { component: StageSwitch, editor });
-		await expect.element(stage('Terrain')).toHaveAttribute('aria-disabled', 'true');
-		stage('Terrain')
-			.element()
-			.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-		(stage('Terrain').element() as HTMLElement).click();
+		editor.stage = 'terrain';
 		expect(editor.stage).toBe('view');
+		expect(editor.readOnly).toBe(true);
 		expect(editor.canEdit).toBe(false);
-		await stage('Terrain').hover();
-		await expect
-			.poll(() => document.querySelector('[data-slot="tooltip-content"]')?.textContent)
-			.toContain('You can only view this world');
 	});
 
 	it('is editable for an editor', () => {

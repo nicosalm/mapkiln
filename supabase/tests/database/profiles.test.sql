@@ -11,9 +11,9 @@ select is(
   'a profile is made with the provider''s name, trimmed'
 );
 select is(
-  (select display_name from public.profiles where id = current_setting('t.bo')::uuid),
-  null,
-  'a provider that gives no name leaves the profile unnamed'
+  (select display_name::text from public.profiles where id = current_setting('t.bo')::uuid),
+  current_setting('t.bo'),
+  'an account with no name from its provider starts with its email before the @'
 );
 select is(
   (select char_length(display_name) from public.profiles where id = current_setting('t.long')::uuid),
@@ -45,8 +45,8 @@ select throws_ok(
 update public.profiles set display_name = 'Taken over' where id = current_setting('t.bo')::uuid;
 select tests.act_as_postgres();
 select is(
-  (select display_name from public.profiles where id = current_setting('t.bo')::uuid),
-  null,
+  (select display_name::text from public.profiles where id = current_setting('t.bo')::uuid),
+  current_setting('t.bo'),
   'a person cannot rename someone else'
 );
 

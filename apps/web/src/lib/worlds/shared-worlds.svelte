@@ -18,6 +18,7 @@
 		onpress,
 		onrename,
 		onexport,
+		onshare,
 	}: {
 		/** Undefined for a guest. */
 		worlds: CloudWorld[] | undefined;
@@ -29,6 +30,8 @@
 		onpress: (id: string) => void;
 		onrename: (world: CloudWorld) => void;
 		onexport: (world: CloudWorld) => void;
+		/** Shows who is in it, and lets the person leave. */
+		onshare: (world: CloudWorld) => void;
 	} = $props();
 </script>
 
@@ -50,6 +53,7 @@
 						onpress={() => onpress(world.id)}
 						onrename={world.role === 'editor' ? () => onrename(world) : undefined}
 						onexport={() => onexport(world)}
+						onshare={() => onshare(world)}
 						cloud
 						shared={{ ownerName: world.ownerName, role: world.role }}
 					/>

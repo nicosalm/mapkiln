@@ -5,16 +5,15 @@
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
-	import { MOCK_M5 } from '#lib/account/mock-collab.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import ShareDialog from '#lib/components/mock/share-dialog.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { notify } from '#lib/notify.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { type CloudWorld, listCloudWorlds, restoreCloudWorld, signedIn, trashCloudWorld } from '#lib/worlds/cloud.js';
@@ -22,6 +21,8 @@
 	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
 	import { relativeTime } from '#lib/worlds/relative-time.js';
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
+	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
+	import { sharingLine } from '#lib/worlds/sharing-line.js';
 	import { protectStorage, startWorld } from '#lib/worlds/start.js';
 	import WorldCard from '#lib/worlds/world-card.svelte';
 	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
@@ -35,6 +36,8 @@
 	let trash = $state.raw<CloudWorld[]>([]);
 	/** The worlds listed are the account's, not this browser's. */
 	let cloud = $state(false);
+	/** The account's own worlds as Postgres lists them, for how each is shared. */
+	let owned = $state.raw<Map<string, CloudWorld>>(new Map());
 	let now = $state(Date.now());
 	let renaming = $state.raw<WorldSummary>();
 	let renameValue = $state('');
@@ -57,7 +60,9 @@
 		const signedInTo = await signedIn();
 		if (signedInTo) {
 			const all = await listCloudWorlds(signedInTo.cloud.client);
-			worlds = all.filter((world) => world.role === 'owner' && !world.deletedAt).map(summary);
+			const mine = all.filter((world) => world.role === 'owner' && !world.deletedAt);
+			owned = new Map(mine.map((world) => [world.id, world]));
+			worlds = mine.map(summary);
 			shared = all.filter((world) => world.role !== 'owner');
 			trash = all.filter((world) => world.deletedAt !== undefined);
 			cloud = true;
@@ -161,19 +166,21 @@
 		};
 	});
 
-	/** Sharing as R1 will show it on cards, cycled through the mock's three settings (PLAN D41, D86). */
-	const MOCK_SHARING = [
-		{ sharing: 'Listed in the gallery, 14 votes', people: 3 },
-		{ sharing: 'Anyone with the link', people: 1 },
-		{ sharing: 'Private', people: 2 },
-	];
-	let sharing = $state<WorldSummary | undefined>();
+	/** The world whose share dialog is open, with what it reads and changes. */
+	let sharing = $state.raw<{ name: string; state: WorldSharing } | undefined>();
 	let shareOpen = $state(false);
 
-	function openShare(world: WorldSummary) {
-		sharing = world;
+	async function openShare(world: { id: string; name: string; role: CloudWorld['role'] }) {
+		const signedInTo = await signedIn();
+		if (!signedInTo) return;
+		sharing = { name: world.name, state: new WorldSharing(signedInTo.cloud.client, world.id, world.role) };
 		shareOpen = true;
 	}
+
+	// The cards say how each world is shared: read again once the dialog closes.
+	$effect(() => {
+		if (!shareOpen && sharing) void refresh();
+	});
 </script>
 
 <svelte:head>
@@ -239,7 +246,7 @@
 			</div>
 		{:else}
 			<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Worlds">
-				{#each worlds as world, i (world.id)}
+				{#each worlds as world (world.id)}
 					<li>
 						<WorldCard
 							{world}
@@ -252,13 +259,12 @@
 							onexport={() => exportFromList(world)}
 							ondelete={() => (deleting = world)}
 							{cloud}
-							mock={MOCK_M5 ? MOCK_SHARING[i % MOCK_SHARING.length] : undefined}
-							onshare={MOCK_M5 ? () => openShare(world) : undefined}
+							sharingLine={owned.has(world.id) ? sharingLine(owned.get(world.id) as CloudWorld) : undefined}
+							onshare={owned.has(world.id) ? () => void openShare({ ...world, role: 'owner' }) : undefined}
 						/>
 					</li>
 				{/each}
 			</ul>
-			<TodoNote>Mock on each card (M5): how it is shared and who is in it, and Share in its menu.</TodoNote>
 		{/if}
 	</section>
 	<SharedWorlds
@@ -271,6 +277,7 @@
 		onpress={(id) => void prefetcher.prepare(id)}
 		onrename={(world) => startRename(summary(world))}
 		onexport={(world) => exportFromList(summary(world))}
+		onshare={(world) => void openShare(world)}
 	/>
 	{#if trash.length > 0}
 		<section aria-labelledby="trash" class="flex flex-col gap-4 border-t pt-6">
@@ -293,8 +300,14 @@
 	{/if}
 </div>
 
-{#if MOCK_M5}
-	<ShareDialog bind:open={shareOpen} worldName={sharing?.name ?? ''} />
+{#if sharing}
+	<ShareDialog
+		bind:open={shareOpen}
+		worldName={sharing.name}
+		sharing={sharing.state}
+		selfId={accountSession.account?.id ?? ''}
+		onleft={() => void refresh()}
+	/>
 {/if}
 
 <Dialog.Root open={renaming !== undefined} onOpenChange={closeRenameUnless}>

@@ -1,1 +1,2 @@
 SUPABASE_SECRET_KEY=the local secret key from `supabase status`
+ROOM_REFRESH_SECRET=local-room-refresh-secret (the same as supabase/seed.sql gives Postgres)

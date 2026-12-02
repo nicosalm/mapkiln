@@ -1,5 +1,6 @@
 // A stand-in for Supabase as the realtime Worker sees it: the signing keys, membership read with
-// the caller's own token (as the access rules allow), and the mirror's writes.
+// the caller's own token (as the access rules allow) or the secret key, public links, the trash,
+// and the mirror's writes.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Role } from '@map/sync';
@@ -10,11 +11,16 @@ const KEY_ID = 'test-key';
 const ALGORITHM = 'ES256';
 const TOKEN_LIFETIME = '1h';
 const EXPIRED_TOKEN_AGE = '-1m';
+/** The secret key the tests give the Worker. */
+export const FAKE_SECRET_KEY = 'sb_secret_test';
 
 export interface FakeSupabase {
 	url: string;
 	token(userId: string, options?: { expired?: boolean; foreign?: boolean }): Promise<string>;
 	setRole(worldId: string, userId: string, role: Role | undefined): void;
+	/** Opens a world to a public link, or closes it with undefined. */
+	setPublicLink(worldId: string, token: string | undefined): void;
+	trash(worldId: string): void;
 	mirrored: { worldId: string; body: { doc_bytes: number; updated_at: string } }[];
 	close(): Promise<void>;
 }
@@ -24,6 +30,9 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 	const foreignKeys = await generateKeyPair(ALGORITHM);
 	const jwk = { ...(await exportJWK(keys.publicKey)), kid: KEY_ID, alg: ALGORITHM, use: 'sig' };
 	const roles = new Map<string, Role>();
+	const publicLinks = new Map<string, string>();
+	const trashed = new Set<string>();
+	const eq = (params: URLSearchParams, key: string) => params.get(key)?.replace(/^eq\./, '') ?? '';
 	const mirrored: FakeSupabase['mirrored'] = [];
 	let url = '';
 
@@ -35,6 +44,28 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 		};
 		if (requestUrl.pathname === '/auth/v1/.well-known/jwks.json') {
 			json(HttpStatus.ok, { keys: [jwk] });
+			return;
+		}
+		const secret = request.headers.apikey === FAKE_SECRET_KEY;
+		if (requestUrl.pathname === '/rest/v1/world_members' && request.method === 'GET' && secret) {
+			const worldId = eq(requestUrl.searchParams, 'world_id');
+			const rows = [...roles]
+				.filter(([key]) => key.startsWith(`${worldId}/`))
+				.map(([key, role]) => ({ user_id: key.slice(worldId.length + 1), role }));
+			json(HttpStatus.ok, rows);
+			return;
+		}
+		if (requestUrl.pathname === '/rest/v1/worlds' && request.method === 'GET' && secret) {
+			const worldId = eq(requestUrl.searchParams, 'id');
+			json(HttpStatus.ok, [{ deleted_at: trashed.has(worldId) ? new Date().toISOString() : null }]);
+			return;
+		}
+		if (requestUrl.pathname === '/rest/v1/rpc/public_world' && request.method === 'POST') {
+			let body = '';
+			for await (const chunk of request) body += chunk;
+			const { p_token: token } = JSON.parse(body) as { p_token: string };
+			const worldId = [...publicLinks].find(([, link]) => link === token)?.[0];
+			json(HttpStatus.ok, worldId && !trashed.has(worldId) ? [{ id: worldId, name: 'World' }] : []);
 			return;
 		}
 		if (requestUrl.pathname === '/rest/v1/world_members' && request.method === 'GET') {
@@ -76,6 +107,13 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 				.setIssuedAt()
 				.setExpirationTime(options.expired ? EXPIRED_TOKEN_AGE : TOKEN_LIFETIME)
 				.sign(options.foreign ? foreignKeys.privateKey : keys.privateKey),
+		setPublicLink: (worldId, token) => {
+			if (token) publicLinks.set(worldId, token);
+			else publicLinks.delete(worldId);
+		},
+		trash: (worldId) => {
+			trashed.add(worldId);
+		},
 		setRole: (worldId, userId, role) => {
 			if (role) roles.set(`${worldId}/${userId}`, role);
 			else roles.delete(`${worldId}/${userId}`);

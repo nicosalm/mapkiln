@@ -90,7 +90,7 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	await expect(
 		page
 			.getByRole('list', { name: 'People in this world' })
-			.getByRole('img', { name: editorEmail }),
+			.getByRole('img', { name: editorEmail?.split('@')[0] }),
 	).toBeVisible();
 
 	await drawLoop(editor);
@@ -102,10 +102,7 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	await expect(
 		viewer.getByText('You can view this world. Its owner can let you edit it.'),
 	).toBeVisible();
-	await expect(viewer.getByRole('radio', { name: /Terrain/ })).toHaveAttribute(
-		'aria-disabled',
-		'true',
-	);
+	await expect(viewer.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
 	await viewer.keyboard.press('Digit1');
 	await drawLoop(viewer);
 	await expect(canvasOf(viewer)).toHaveAttribute('data-op-count', '2');

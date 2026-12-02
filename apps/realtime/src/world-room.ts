@@ -23,7 +23,7 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { lookupRole, verifyToken } from './auth';
+import { lookupRole, publicWorld, verifyToken, worldRoles } from './auth';
 import { DocStore } from './doc-store';
 import { HttpStatus } from './http';
 import { mirrorWorld } from './mirror';
@@ -31,6 +31,8 @@ import { mirrorWorld } from './mirror';
 /** How often the room copies a world's size and last change to Postgres (DATA_MODEL §8). */
 export const MIRROR_INTERVAL_MS = 30_000;
 export const WORLD_ID_HEADER = 'x-world-id';
+/** Who a visitor by public link is, where a member's user id stands. */
+const ANONYMOUS = 'anonymous';
 
 type Attachment =
 	| { state: 'pending'; worldId: string }
@@ -47,6 +49,8 @@ type Attachment =
 			 * client is told once.
 			 */
 			refused?: Rejection;
+			/** Someone holding the public link (PLAN D41): a viewer with no name, unseen by others. */
+			publicToken?: string;
 	  };
 
 export class WorldRoom extends DurableObject<Env> {
@@ -121,30 +125,44 @@ export class WorldRoom extends DurableObject<Env> {
 			return;
 		}
 		const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = this.env;
-		const userId = await verifyToken(SUPABASE_URL, hello.token);
-		if (!userId) {
-			this.refuse(ws, 'unauthorized');
-			return;
+		let joined: Attachment & { state: 'joined' };
+		if (hello.publicToken !== undefined) {
+			const opens = await publicWorld(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, hello.publicToken);
+			if (opens !== attachment.worldId) {
+				this.refuse(ws, 'forbidden');
+				return;
+			}
+			joined = {
+				state: 'joined',
+				worldId: attachment.worldId,
+				userId: ANONYMOUS,
+				role: 'viewer',
+				presence: {},
+				publicToken: hello.publicToken,
+			};
+		} else {
+			const token = hello.token ?? '';
+			const userId = await verifyToken(SUPABASE_URL, token);
+			if (!userId) {
+				this.refuse(ws, 'unauthorized');
+				return;
+			}
+			const role = await lookupRole(
+				SUPABASE_URL,
+				SUPABASE_PUBLISHABLE_KEY,
+				token,
+				attachment.worldId,
+				userId,
+			);
+			if (!role) {
+				this.refuse(ws, 'forbidden');
+				return;
+			}
+			joined = { state: 'joined', worldId: attachment.worldId, userId, role, presence: {} };
 		}
-		const role = await lookupRole(
-			SUPABASE_URL,
-			SUPABASE_PUBLISHABLE_KEY,
-			hello.token,
-			attachment.worldId,
-			userId,
-		);
-		if (!role) {
-			this.refuse(ws, 'forbidden');
-			return;
-		}
+		const { role } = joined;
 		this.ctx.storage.kv.put('worldId', attachment.worldId);
-		ws.serializeAttachment({
-			state: 'joined',
-			worldId: attachment.worldId,
-			userId,
-			role,
-			presence: {},
-		} satisfies Attachment);
+		ws.serializeAttachment(joined satisfies Attachment);
 		this.send(ws, {
 			type: 'welcome',
 			role,
@@ -157,8 +175,43 @@ export class WorldRoom extends DurableObject<Env> {
 		syncProtocol.writeSyncStep1(sync, this.doc);
 		ws.send(encoding.toUint8Array(sync));
 		const others = [...this.awareness.getStates().keys()];
-		if (others.length > 0) {
+		if (others.length > 0 && !joined.publicToken) {
 			ws.send(awarenessMessage(awarenessProtocol.encodeAwarenessUpdate(this.awareness, others)));
+		}
+	}
+
+	/**
+	 * Asks Postgres again who may be here, after a change to the world's sharing: someone removed
+	 * is turned away, someone whose role changed is told, and a visitor whose public link no longer
+	 * opens the world is turned away (PLAN D15, D41).
+	 */
+	async refresh(): Promise<void> {
+		const worldId = this.ctx.storage.kv.get<string>('worldId');
+		const sockets = this.ctx.getWebSockets();
+		if (!worldId || sockets.length === 0) return;
+		const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY } = this.env;
+		const roles = await worldRoles(SUPABASE_URL, SUPABASE_SECRET_KEY, worldId);
+		if (!roles) return;
+		const links = new Map<string, string | undefined>();
+		for (const ws of sockets) {
+			const attachment = ws.deserializeAttachment() as Attachment;
+			if (attachment.state !== 'joined') continue;
+			if (attachment.publicToken !== undefined) {
+				const token = attachment.publicToken;
+				if (!links.has(token))
+					links.set(token, await publicWorld(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, token));
+				if (links.get(token) !== worldId) this.refuse(ws, 'forbidden');
+				continue;
+			}
+			const role = roles.get(attachment.userId);
+			if (!role) {
+				this.refuse(ws, 'forbidden');
+			} else if (role !== attachment.role) {
+				const stillRefused =
+					attachment.refused === 'read-only' && canWrite(role) ? undefined : attachment.refused;
+				ws.serializeAttachment({ ...attachment, role, refused: stillRefused } satisfies Attachment);
+				this.send(ws, { type: 'role', role });
+			}
 		}
 	}
 
@@ -229,6 +282,7 @@ export class WorldRoom extends DurableObject<Env> {
 		attachment: Attachment & { state: 'joined' },
 		update: Uint8Array,
 	) {
+		if (attachment.publicToken) return;
 		awarenessProtocol.applyAwarenessUpdate(this.awareness, update, ws);
 		const presence = { ...attachment.presence };
 		for (const id of presenceIds(update)) {
@@ -238,7 +292,7 @@ export class WorldRoom extends DurableObject<Env> {
 			else delete presence[id];
 		}
 		ws.serializeAttachment({ ...attachment, presence } satisfies Attachment);
-		this.broadcast(awarenessMessage(update), ws);
+		this.broadcast(awarenessMessage(update), ws, true);
 	}
 
 	/**
@@ -260,14 +314,15 @@ export class WorldRoom extends DurableObject<Env> {
 		}
 		const update = encoding.toUint8Array(removal);
 		awarenessProtocol.applyAwarenessUpdate(this.awareness, update, null);
-		this.broadcast(awarenessMessage(update), ws);
+		this.broadcast(awarenessMessage(update), ws, true);
 	}
 
-	private broadcast(message: Uint8Array, except: unknown) {
+	/** Sends to every joined socket but `except`; presence never reaches a visitor by public link. */
+	private broadcast(message: Uint8Array, except: unknown, presence = false) {
 		for (const socket of this.ctx.getWebSockets()) {
 			if (socket === except) continue;
 			const attachment = socket.deserializeAttachment() as Attachment;
-			if (attachment.state !== 'joined') continue;
+			if (attachment.state !== 'joined' || (presence && attachment.publicToken)) continue;
 			try {
 				socket.send(message);
 			} catch {

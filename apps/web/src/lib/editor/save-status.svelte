@@ -42,6 +42,9 @@
 	});
 </script>
 
-<span class="text-fg-muted shrink-0 text-xs whitespace-nowrap" role="status" aria-live="polite" data-save-state={editor.saveState}>
-	{text}
-</span>
+<!-- Someone who may only view has nothing of theirs to save: unless the room refused what they had made, nothing is said. -->
+{#if !editor.readOnly || room?.rejection}
+	<span class="text-fg-muted shrink-0 text-xs whitespace-nowrap" role="status" aria-live="polite" data-save-state={editor.saveState}>
+		{text}
+	</span>
+{/if}

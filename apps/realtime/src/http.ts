@@ -9,3 +9,9 @@ export const HttpStatus = {
 
 /** A WebSocket closed with nothing wrong (RFC 6455 §7.4.1). */
 export const NORMAL_CLOSURE = 1000;
+
+/**
+ * Postgres says a world's sharing changed with this header, carrying the secret both share
+ * (`private.refresh_room` in supabase/migrations).
+ */
+export const REFRESH_SECRET_HEADER = 'x-refresh-secret';

@@ -7,10 +7,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createTestHarness, type TestHarness } from 'wrangler';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
-import { type FakeSupabase, startFakeSupabase } from './fake-supabase';
-import { ALLOWED_ORIGIN, waitFor } from './test-client';
+import { HttpStatus, REFRESH_SECRET_HEADER } from '../src/http';
+import { FAKE_SECRET_KEY, type FakeSupabase, startFakeSupabase } from './fake-supabase';
+import { ALLOWED_ORIGIN, settle, waitFor } from './test-client';
 
 const LIMIT_BYTES = 4_000;
+const REFRESH_SECRET = 'refresh-secret';
 
 let supabase: FakeSupabase;
 let harness: TestHarness;
@@ -23,7 +25,7 @@ const harnessOptions = () => ({
 		{
 			configPath: './wrangler.jsonc',
 			vars: { SUPABASE_URL: supabase.url, DOC_LIMIT_BYTES: LIMIT_BYTES },
-			secrets: { SUPABASE_SECRET_KEY: '' },
+			secrets: { SUPABASE_SECRET_KEY: FAKE_SECRET_KEY, ROOM_REFRESH_SECRET: REFRESH_SECRET },
 		},
 	],
 });
@@ -66,7 +68,7 @@ interface Client {
 function connect(
 	worldId: string,
 	userId: string | undefined,
-	options: { schema?: number; doc?: Y.Doc } = {},
+	options: { schema?: number; doc?: Y.Doc; publicToken?: string } = {},
 ): Client {
 	const doc = options.doc ?? new Y.Doc();
 	const awareness = new Awareness(doc);
@@ -80,6 +82,7 @@ function connect(
 		awareness,
 		schema: options.schema ?? SCHEMA_VERSION,
 		token: async () => (userId ? supabase.token(userId) : undefined),
+		publicToken: options.publicToken,
 		createSocket,
 		onChange: (state) => states.push(state),
 	});
@@ -179,4 +182,72 @@ describe('room provider', () => {
 		await waitFor(() => editor.doc.getMap('m').get('while') === 'paused', 'the paused edit');
 		await waitFor(() => editor.awareness.getStates().has(owner.doc.clientID), 'the pointer back');
 	});
+
+	it('opens a world to anyone with its public link, to view, unseen and seeing no one', async () => {
+		const { worldId, users } = world('owner');
+		supabase.setPublicLink(worldId, 'open-sesame');
+		const owner = connect(worldId, users[0]);
+		owner.doc.getMap('m').set('coast', 'drawn');
+		owner.awareness.setLocalState({ user: { id: 'u', name: 'Owner' } });
+		await waitFor(() => saved(owner), 'the owner’s edit kept');
+		const visitor = connect(worldId, undefined, { publicToken: 'open-sesame' });
+		await waitFor(
+			() => visitor.doc.getMap('m').get('coast') === 'drawn',
+			'the world, to the visitor',
+		);
+		expect(visitor.provider.state.role).toBe('viewer');
+		visitor.awareness.setLocalState({ user: { id: 'anon', name: 'Visitor' } });
+		visitor.doc.getMap('m').set('graffiti', 'mine');
+		await waitFor(() => visitor.provider.state.rejection === 'read-only', 'the refusal');
+		await settle();
+		expect(owner.doc.getMap('m').get('graffiti')).toBeUndefined();
+		expect(owner.awareness.getStates().has(visitor.doc.clientID)).toBe(false);
+		expect(visitor.awareness.getStates().has(owner.doc.clientID)).toBe(false);
+		const wrong = connect(worldId, undefined, { publicToken: 'not-the-link' });
+		await waitFor(() => wrong.provider.state.connection === 'refused', 'a wrong link refused');
+		expect(wrong.provider.state.refusal).toBe('forbidden');
+	});
+
+	it('hears from Postgres when sharing changes: a role changed applies at once, a removal or a closed link turns people away', async () => {
+		const { worldId, users } = world('owner', 'editor', 'viewer');
+		supabase.setPublicLink(worldId, 'open');
+		const [ownerId, editorId, viewerId] = users as [string, string, string];
+		const editor = connect(worldId, editorId);
+		const viewer = connect(worldId, viewerId);
+		const visitor = connect(worldId, undefined, { publicToken: 'open' });
+		await waitFor(
+			() => [editor, viewer, visitor].every((client) => client.provider.state.synced),
+			'all synced',
+		);
+		expect(await refresh(worldId, 'wrong-secret')).toBe(HttpStatus.notFound);
+
+		supabase.setRole(worldId, editorId, 'viewer');
+		supabase.setRole(worldId, viewerId, undefined);
+		supabase.setPublicLink(worldId, undefined);
+		expect(await refresh(worldId)).toBe(HttpStatus.noContent);
+		await waitFor(() => editor.provider.state.role === 'viewer', 'the editor made a viewer');
+		await waitFor(() => viewer.provider.state.connection === 'refused', 'the viewer removed');
+		await waitFor(() => visitor.provider.state.connection === 'refused', 'the visitor turned away');
+		editor.doc.getMap('m').set('after', 'demotion');
+		await waitFor(
+			() => editor.provider.state.rejection === 'read-only',
+			'the demoted editor refused',
+		);
+
+		supabase.setRole(worldId, editorId, 'editor');
+		await refresh(worldId);
+		await waitFor(() => editor.provider.state.role === 'editor', 'made an editor again');
+		expect(editor.provider.state.rejection).toBeUndefined();
+		const owner = connect(worldId, ownerId);
+		await waitFor(() => saved(owner), 'the owner synced');
+		expect(owner.doc.getMap('m').get('after')).toBeUndefined();
+	});
 });
+
+async function refresh(worldId: string, secret = REFRESH_SECRET): Promise<number> {
+	const response = await fetch(new URL(`${roomPath(worldId)}/refresh`, baseUrl), {
+		method: 'POST',
+		headers: { [REFRESH_SECRET_HEADER]: secret },
+	});
+	return response.status;
+}

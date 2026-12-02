@@ -17,14 +17,20 @@ export function canWrite(role: Role): boolean {
 	return role !== 'viewer';
 }
 
-const HelloSchema = z.object({
-	type: z.literal('hello'),
-	protocol: z.number().int(),
-	/** The newest document schema the client understands. */
-	schema: z.number().int(),
-	/** A Supabase access token. */
-	token: z.string().min(1),
-});
+const HelloSchema = z
+	.object({
+		type: z.literal('hello'),
+		protocol: z.number().int(),
+		/** The newest document schema the client understands. */
+		schema: z.number().int(),
+		/** A Supabase access token, for a member. */
+		token: z.string().min(1).optional(),
+		/** A world's public link, for anyone who has it (PLAN D41): to view, unnamed. */
+		publicToken: z.string().min(1).optional(),
+	})
+	.refine((hello) => (hello.token === undefined) !== (hello.publicToken === undefined), {
+		message: 'A hello carries a member’s token or a public link, one of the two',
+	});
 export type Hello = z.infer<typeof HelloSchema>;
 
 /** Why a connection was turned away before any sync. */
@@ -50,6 +56,8 @@ const ServerMessageSchema = z.discriminatedUnion('type', [
 	 * empty one included), so the client knows when everything it has is kept.
 	 */
 	z.object({ type: z.literal('stored') }),
+	/** The person's role changed while they were connected (PLAN D15). */
+	z.object({ type: z.literal('role'), role: z.enum(ROLES) }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 

@@ -650,7 +650,7 @@ create table worlds (
   thumbnail_key text,                    -- R2 key
   doc_bytes integer,
   visibility text not null default 'private' check (visibility in ('private','link','listed')),
-  public_token_hash text unique,         -- rotate to revoke a public link
+  public_token text unique,              -- the public link's token (PLAN D41); a new one stops the old
   listed_at timestamptz,                 -- when it first entered the gallery (PLAN D86), kept on listing again, so Hot cannot be bumped
   vote_count int not null default 0,     -- cache of world_votes, written only by its trigger
   takedown_reason text,                  -- a takedown (PLAN D92): private while set, cleared by a counter-notice or an admin
@@ -669,13 +669,13 @@ create table world_members (
   primary key (world_id, user_id)
 );
 
-create table world_invites (
-  id uuid primary key default gen_random_uuid(),
+create table world_invites (             -- one invite link per world and role; a new one stops the old
   world_id uuid references worlds on delete cascade,
   role world_role not null check (role <> 'owner'),
-  token_hash text not null unique,
-  expires_at timestamptz, max_uses int, uses int default 0,
-  created_by uuid references profiles
+  token text not null unique,            -- kept, not hashed, so the owner can copy the link again
+  created_by uuid references profiles on delete set null,
+  created_at timestamptz default now(),
+  primary key (world_id, role)
 );
 
 create table map_views_index (           -- copied from the doc by the DO
@@ -845,9 +845,9 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 ## 7. Sync, auth, permissions
 
 0. **Handshake** (D42): the first WebSocket message carries credentials (a JWT or public token, **never in the URL**, where logs and referrers would capture it) plus the client's app and schema versions. Clients that are too old are turned away with "reload to update". The DO doesn't sync anything before a valid handshake.
-1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys, looks up the role (cached per connection, refreshed every few minutes, and invalidated by a webhook on any change of membership, visibility or takedown).
+1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys and reads the role with that same token, so the access rules decide. When a world's membership, visibility, public link or trash changes, a trigger tells its room through `pg_net` (`private.refresh_room`, with the room's address and a shared secret from Vault); the room reads everyone's role again with the secret key, tells those whose role changed (a `role` message) and turns away those removed and visitors whose link no longer opens it.
 2. **Editors/owners** sync fully. **Viewers** receive updates only, and the DO **drops document updates they send** and says so; the client keeps them on the device and tells the person (PLAN D100). It says so once, and refuses every later edit from that connection with it, since each builds on the one before (PLAN D113).
-3. **Public link viewers** connect with the public token in the handshake as anonymous, rate-limited, read-only viewers with no presence broadcast (D41). **Gallery viewers** connect the same way by the world's ID alone, accepted while it is listed (PLAN D86). When a world turns private or is taken down, the webhook closes its anonymous connections.
+3. **Public link viewers** connect with the public token in the handshake as anonymous, read-only viewers (D41): their presence is neither sent nor shown to them, so members' names stay with members. The link is `/w/<id>#view=<token>` and an invite `/join#<token>`: after `#`, which a browser never sends to a server. Rate limits on anonymous viewers wait for a need (DEFERRED). When a world turns private or its link is made new, the room turns its visitors away. **Gallery viewers** connect the same way by the world's ID alone, accepted while it is listed (PLAN D86).
 4. **Guests** never connect. Their worlds live in IndexedDB until claimed.
 5. The DO enforces one **document size limit**, the same for every world (PLAN D87), and rejects oversized updates.
 6. **Admin read-only access:** `/admin` server code mints a short-lived, single-world, read-only token after recording `world.view_content` (with reason) in `admin_audit_log`. The DO accepts it as an audited viewer with no presence broadcast. Admins never get write access through the DO.

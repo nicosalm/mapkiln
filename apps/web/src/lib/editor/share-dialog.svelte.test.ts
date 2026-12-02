@@ -1,0 +1,117 @@
+import '../../routes/layout.css';
+import axe from 'axe-core';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import PagePart from '../testing/page-part.svelte';
+import type { WorldSharing } from '../worlds/sharing.svelte';
+import ShareDialog from './share-dialog.svelte';
+
+const PEOPLE = [
+	{ userId: 'me', role: 'owner' as const, name: 'Ada Lane' },
+	{ userId: 'bo', role: 'editor' as const, name: 'Bo Reyes' },
+	{ userId: 'cy', role: 'viewer' as const },
+];
+
+function fakeSharing(role: 'owner' | 'editor', visibility: 'private' | 'link' = 'private') {
+	return {
+		worldId: 'w1',
+		role,
+		isOwner: role === 'owner',
+		people: PEOPLE,
+		links: role === 'owner' ? { editor: 'edit-token', viewer: 'view-token' } : undefined,
+		sharing:
+			role === 'owner'
+				? { visibility, publicToken: visibility === 'link' ? 'public-token' : undefined }
+				: undefined,
+		busy: false,
+		error: undefined,
+		load: vi.fn(async () => {}),
+		setRole: vi.fn(async () => {}),
+		remove: vi.fn(async () => {}),
+		leave: vi.fn(async () => true),
+		renewInvite: vi.fn(async () => {}),
+		setVisibility: vi.fn(async () => {}),
+		renewPublicLink: vi.fn(async () => {}),
+	};
+}
+
+async function shown(sharing: ReturnType<typeof fakeSharing>, selfId = 'me', onleft = vi.fn()) {
+	const target = document.body.appendChild(document.createElement('main'));
+	onTestFinished(() => {
+		target.remove();
+	});
+	await render(PagePart, {
+		target,
+		props: {
+			component: ShareDialog,
+			props: {
+				open: true,
+				worldName: 'Aldmere',
+				sharing: sharing as unknown as WorldSharing,
+				selfId,
+				onleft,
+			},
+		},
+	});
+	await expect.element(page.getByRole('dialog')).toBeVisible();
+	await Promise.all(document.getAnimations().map((animation) => animation.finished));
+	return onleft;
+}
+
+describe('share dialog', () => {
+	it('shows the owner everyone, a link for each role and who else can see it, and passes axe', async () => {
+		const sharing = fakeSharing('owner', 'link');
+		await shown(sharing);
+		expect(sharing.load).toHaveBeenCalled();
+		const people = page.getByRole('list', { name: 'People in this world' });
+		await expect.element(people.getByText(/Ada Lane/)).toBeVisible();
+		await expect.element(people.getByText('Someone without a name yet')).toBeVisible();
+		await expect
+			.element(page.getByLabelText('Invite link to can edit'))
+			.toHaveValue(`${location.origin}/join#edit-token`);
+		await expect
+			.element(page.getByLabelText('Link to view this world'))
+			.toHaveValue(`${location.origin}/w/w1#view=public-token`);
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	it('changes a role and removes someone from each person’s menu, by keyboard', async () => {
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		await page.getByRole('button', { name: 'Can edit, change for Bo Reyes' }).click();
+		await page.getByRole('menuitemradio', { name: 'Can view' }).click();
+		expect(sharing.setRole).toHaveBeenCalledWith('bo', 'viewer');
+		await page.getByRole('button', { name: 'Can edit, change for Bo Reyes' }).click();
+		await expect.element(page.getByRole('menu')).toBeVisible();
+		// Into the menu, then down past the second role to Remove, and choose it.
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(() => document.activeElement?.getAttribute('role')).toBe('menuitemradio');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+		await expect
+			.poll(() => document.activeElement?.textContent?.trim())
+			.toBe('Remove from this world');
+		await userEvent.keyboard('{Enter}');
+		expect(sharing.remove).toHaveBeenCalledWith('bo');
+	});
+
+	it('makes a link new, and opens the world to its link', async () => {
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		await page.getByRole('button', { name: 'New link, so this one stops working' }).first().click();
+		expect(sharing.renewInvite).toHaveBeenCalledWith('editor');
+		await page.getByRole('radio', { name: 'Link' }).click();
+		expect(sharing.setVisibility).toHaveBeenCalledWith('link');
+	});
+
+	it('shows anyone else who is in it, and lets them leave, with no links', async () => {
+		const sharing = fakeSharing('editor');
+		const onleft = await shown(sharing, 'bo');
+		expect(page.getByLabelText(/Invite link/).elements()).toEqual([]);
+		expect(page.getByRole('button', { name: /change for/ }).elements()).toEqual([]);
+		await page.getByRole('button', { name: 'Leave' }).click();
+		expect(sharing.leave).toHaveBeenCalledWith('bo');
+		await vi.waitFor(() => expect(onleft).toHaveBeenCalled());
+	});
+});

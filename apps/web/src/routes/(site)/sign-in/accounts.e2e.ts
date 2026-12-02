@@ -57,7 +57,7 @@ test('a code by email signs in, returns to the page it started on, and signs out
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await accountButton(page).click();
-	await expect(page.getByRole('menu').getByText(email)).toBeVisible();
+	await expect(page.getByRole('menu').getByText(email.split('@')[0] as string)).toBeVisible();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 	await page.goto('/sign-in');

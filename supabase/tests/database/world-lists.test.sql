@@ -1,5 +1,5 @@
 begin;
-select plan(6);
+select plan(7);
 
 select set_config('t.owner', tests.create_user('Owner Name')::text, true);
 select set_config('t.editor', tests.create_user('Editor')::text, true);
@@ -53,6 +53,12 @@ select is(
   (select count(*)::int from public.my_worlds() where id = current_setting('t.own')::uuid),
   1,
   'each world is listed once'
+);
+
+select results_eq(
+  $$ select visibility, member_count from public.my_worlds() where id = current_setting('t.own')::uuid $$,
+  $$ values ('private', 1) $$,
+  'with how it is shared and how many are in it'
 );
 
 select * from finish();

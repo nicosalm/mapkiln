@@ -10,6 +10,7 @@ import type * as Y from 'yjs';
 import {
 	BinaryKind,
 	CloseCode,
+	canWrite,
 	encodeMessage,
 	PROTOCOL_VERSION,
 	parseServerMessage,
@@ -79,7 +80,9 @@ export interface RoomProviderOptions {
 	/** The newest document schema this client understands. */
 	schema: number;
 	/** A current access token; asked again on every connection. */
-	token: () => Promise<string | undefined>;
+	token?: () => Promise<string | undefined>;
+	/** A world's public link, opening it to view without an account, in place of a token (PLAN D41). */
+	publicToken?: string;
 	/** Opens the socket: the browser's WebSocket in the app, one with an Origin in tests. */
 	createSocket: (url: string) => RoomSocket;
 	onChange?: (state: RoomState) => void;
@@ -135,9 +138,10 @@ export class RoomProvider {
 	private async connect(): Promise<void> {
 		if (this.stopped) return;
 		this.update({ connection: 'connecting' });
-		const token = await this.options.token();
+		const { publicToken } = this.options;
+		const token = publicToken ? undefined : await this.options.token?.();
 		if (this.stopped) return;
-		if (!token) {
+		if (!token && !publicToken) {
 			this.refuse('unauthorized');
 			return;
 		}
@@ -150,7 +154,7 @@ export class RoomProvider {
 					type: 'hello',
 					protocol: PROTOCOL_VERSION,
 					schema: this.options.schema,
-					token,
+					...(publicToken ? { publicToken } : { token }),
 				}),
 			);
 		};
@@ -246,6 +250,16 @@ export class RoomProvider {
 			case 'rejected':
 				this.pending = 0;
 				this.update({ rejection: message.reason, unsaved: true });
+				break;
+			case 'role':
+				// Made an editor again, this client's edits are taken once more.
+				this.update({
+					role: message.role,
+					rejection:
+						canWrite(message.role) && this.current.rejection === 'read-only'
+							? undefined
+							: this.current.rejection,
+				});
 				break;
 			case 'stored':
 				this.pending = Math.max(0, this.pending - 1);

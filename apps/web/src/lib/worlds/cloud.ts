@@ -17,6 +17,11 @@ export function setCloudContext(next: CloudContext | undefined): void {
 	context = next;
 }
 
+/** The cloud, signed in or not, where the deployment has one. */
+export function cloudContext(): CloudContext | undefined {
+	return context;
+}
+
 /** The cloud and the person signed in to it, once the session is known; none for a guest. */
 export async function signedIn(): Promise<{ cloud: CloudContext; account: Account } | undefined> {
 	if (!context) return undefined;
@@ -35,6 +40,9 @@ export interface CloudWorld {
 	updatedAt: number;
 	/** When it went to the trash, for its owner. */
 	deletedAt?: number;
+	visibility: 'private' | 'link' | 'listed';
+	/** Everyone in it, its owner included. */
+	memberCount: number;
 }
 
 interface CloudWorldRow {
@@ -46,6 +54,8 @@ interface CloudWorldRow {
 	created_at: string;
 	updated_at: string;
 	deleted_at: string | null;
+	visibility: CloudWorld['visibility'];
+	member_count: number;
 }
 
 function toWorld(row: CloudWorldRow): CloudWorld {
@@ -58,6 +68,8 @@ function toWorld(row: CloudWorldRow): CloudWorld {
 		createdAt: Date.parse(row.created_at),
 		updatedAt: Date.parse(row.updated_at),
 		deletedAt: row.deleted_at ? Date.parse(row.deleted_at) : undefined,
+		visibility: row.visibility,
+		memberCount: row.member_count,
 	};
 }
 
@@ -112,4 +124,122 @@ export async function restoreCloudWorld(client: SupabaseClient, id: string): Pro
 export async function accessToken(client: SupabaseClient): Promise<string | undefined> {
 	const { data } = await client.auth.getSession();
 	return data.session?.access_token;
+}
+
+/** Someone in a world, as its members see them (PLAN D15). */
+export interface WorldPerson {
+	userId: string;
+	role: Role;
+	name?: string;
+	photo?: string;
+}
+
+interface PersonRow {
+	user_id: string;
+	role: Role;
+	display_name: string | null;
+	avatar_url: string | null;
+	avatar_hidden: boolean;
+}
+
+export async function worldPeople(client: SupabaseClient, worldId: string): Promise<WorldPerson[]> {
+	const rows = check<PersonRow[] | null>(await client.rpc('world_people', { p_world_id: worldId }));
+	return (rows ?? []).map((row) => ({
+		userId: row.user_id,
+		role: row.role,
+		name: row.display_name ?? undefined,
+		photo: row.avatar_hidden ? undefined : (row.avatar_url ?? undefined),
+	}));
+}
+
+export async function setMemberRole(
+	client: SupabaseClient,
+	worldId: string,
+	userId: string,
+	role: Role,
+): Promise<void> {
+	check(
+		await client.rpc('set_member_role', { p_world_id: worldId, p_user_id: userId, p_role: role }),
+	);
+}
+
+/** Removes someone, or, for oneself, leaves the world. */
+export async function removeMember(
+	client: SupabaseClient,
+	worldId: string,
+	userId: string,
+): Promise<void> {
+	check(await client.rpc('remove_member', { p_world_id: worldId, p_user_id: userId }));
+}
+
+export type InviteRole = Exclude<Role, 'owner'>;
+
+/** The owner's invite link for each role, made on first asking. */
+export async function inviteLinks(
+	client: SupabaseClient,
+	worldId: string,
+): Promise<Record<InviteRole, string>> {
+	const rows = check<{ role: InviteRole; token: string }[] | null>(
+		await client.rpc('invite_links', { p_world_id: worldId }),
+	);
+	const links = Object.fromEntries((rows ?? []).map((row) => [row.role, row.token]));
+	return { editor: links.editor ?? '', viewer: links.viewer ?? '' };
+}
+
+export async function renewInviteLink(
+	client: SupabaseClient,
+	worldId: string,
+	role: InviteRole,
+): Promise<string> {
+	return check<string>(
+		await client.rpc('renew_invite_link', { p_world_id: worldId, p_role: role }),
+	);
+}
+
+/** Joins the world an invite link names; returns its id. */
+export async function acceptInvite(client: SupabaseClient, token: string): Promise<string> {
+	return check<string>(await client.rpc('accept_invite', { p_token: token }));
+}
+
+export type Visibility = 'private' | 'link';
+
+export interface Sharing {
+	visibility: Visibility;
+	publicToken?: string;
+}
+
+export async function worldSharing(client: SupabaseClient, worldId: string): Promise<Sharing> {
+	const rows = check<{ visibility: Visibility; public_token: string | null }[] | null>(
+		await client.rpc('world_sharing', { p_world_id: worldId }),
+	);
+	const row = rows?.[0];
+	return { visibility: row?.visibility ?? 'private', publicToken: row?.public_token ?? undefined };
+}
+
+/** Opens the world to its public link or closes it; returns the link's token while open. */
+export async function setVisibility(
+	client: SupabaseClient,
+	worldId: string,
+	visibility: Visibility,
+): Promise<string | undefined> {
+	return (
+		check<string | null>(
+			await client.rpc('set_visibility', { p_world_id: worldId, p_visibility: visibility }),
+		) ?? undefined
+	);
+}
+
+export async function renewPublicLink(client: SupabaseClient, worldId: string): Promise<string> {
+	return check<string>(await client.rpc('renew_public_link', { p_world_id: worldId }));
+}
+
+/** The world a public link opens, asked as anyone; none once the link no longer works. */
+export async function publicWorld(
+	client: SupabaseClient,
+	token: string,
+): Promise<{ id: string; name: string } | undefined> {
+	const rows = check<{ id: string; name: string }[] | null>(
+		await client.rpc('public_world', { p_token: token }),
+	);
+	return rows?.[0];
 }

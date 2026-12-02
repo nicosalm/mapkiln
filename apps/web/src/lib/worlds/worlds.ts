@@ -28,8 +28,10 @@ import { RoomConnection } from '../sync/room-connection.svelte';
 import {
 	accessToken,
 	type CloudContext,
+	cloudContext,
 	createCloudWorld,
 	findCloudWorld,
+	publicWorld,
 	renameCloudWorld,
 	signedIn,
 } from './cloud';
@@ -40,6 +42,8 @@ export const DEFAULT_WORLD_NAME = 'Untitled world';
 export const DOC_PREFIX = 'mapkiln:world:';
 const GUEST_ID_KEY = 'mapkiln:guest-id';
 const ENGINE_VERSION = 1;
+/** The author a visitor by public link would sign edits with; they make none (the room keeps none). */
+const VISITOR_ID = 'visitor';
 
 /** A new world's settings. The seed here is a fixed one for tests: see `newWorldInit`. */
 export const NEW_WORLD_INIT: WorldInit = {
@@ -90,6 +94,8 @@ export interface OpenWorld {
 	session: Session;
 	/** A cloud world's connection to its room; none for a guest's world. */
 	room?: RoomConnection;
+	/** Opened by its public link, by someone who need not be in it (PLAN D41). */
+	byPublicLink?: true;
 	/** Resolves once every change made so far is committed to IndexedDB. */
 	flush: () => Promise<void>;
 	close: () => Promise<void>;
@@ -140,8 +146,12 @@ export async function createWorld(name = DEFAULT_WORLD_NAME): Promise<string> {
 	return register(createWorldDoc(newWorldInit()), name);
 }
 
-/** Opens a guest's world kept in this browser, or else a cloud world of whoever is signed in. */
-export async function openWorld(id: string): Promise<OpenWorld> {
+/**
+ * Opens a guest's world kept in this browser, or else a cloud world of whoever is signed in; or,
+ * given a public link's token, the world that link opens, to view (PLAN D41).
+ */
+export async function openWorld(id: string, publicToken?: string): Promise<OpenWorld> {
+	if (publicToken) return openPublicWorld(id, publicToken);
 	const summary = await findWorld(id);
 	if (summary) return openGuestWorld(id, summary);
 	const signedInTo = await signedIn();
@@ -219,6 +229,48 @@ async function openCloudWorld(
 			room.destroy();
 			session.undo.destroy();
 			await persistence.destroy();
+			doc.destroy();
+		},
+	};
+}
+
+/**
+ * Opens a world by its public link, for anyone: kept in memory only, since a visitor keeps
+ * nothing of a world they were shown, and sending no presence.
+ */
+async function openPublicWorld(id: string, publicToken: string): Promise<OpenWorld> {
+	const cloud = cloudContext();
+	const found = cloud && (await publicWorld(cloud.client, publicToken));
+	if (!cloud || found?.id !== id) throw new WorldNotFoundError(`No world ${id} at that link`);
+	const doc = new Y.Doc();
+	const room = new RoomConnection({
+		realtimeUrl: cloud.realtimeUrl,
+		worldId: id,
+		doc,
+		schema: SCHEMA_VERSION,
+		publicToken,
+	});
+	const state = await room.whenSynced();
+	if (state.connection === 'refused') {
+		room.destroy();
+		doc.destroy();
+		if (state.refusal === 'update-app') throw new AppOutdatedError('Reload to update MapKiln.');
+		throw new WorldNotFoundError(`World ${id} refused its link`);
+	}
+	const meta = readMeta(doc);
+	const session = createSession(doc, VISITOR_ID);
+	const now = Date.now();
+	return {
+		summary: { id, name: found.name, createdAt: now, updatedAt: now },
+		meta,
+		doc,
+		session,
+		room,
+		byPublicLink: true,
+		flush: async () => {},
+		close: async () => {
+			room.destroy();
+			session.undo.destroy();
 			doc.destroy();
 		},
 	};
