@@ -7,16 +7,15 @@
 	import { SITE } from '@map/shared';
 	import { DISPLAY_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
-	import { AccountSettings } from '#lib/account/settings.svelte.js';
+	import { AccountSettings, INITIALS } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import Avatar from '#lib/components/account/avatar.svelte';
+	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -34,7 +33,6 @@
 
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
-	let avatarHidden = $state(false);
 
 	$effect(() => {
 		if (accountSession.status === 'guest') void goto(signInHref(page.url), { replaceState: true });
@@ -46,7 +44,6 @@
 		if (!client || !account || settings) return;
 		settings = new AccountSettings(client, account.id, () => accountSession.refresh());
 		displayName = account.displayName ?? '';
-		avatarHidden = account.avatarHidden;
 		void settings.load();
 	});
 
@@ -74,17 +71,18 @@
 				<p class="text-fg-muted">Your name and photo show to the people you edit with.</p>
 			</div>
 			<div class="flex flex-col gap-6">
-				<div class="flex items-center gap-5">
-					<Avatar photo={account.photo} name={account.name} size="lg" />
-					<p class="text-fg-muted text-sm">
-						{account.hasPhoto ? 'Your photo is the one your sign-in provider gives.' : 'Your sign-in provider gives no photo, so your initials stand in.'}
-					</p>
-				</div>
+				<AvatarPicker
+					name={account.name}
+					photos={settings.photos}
+					chosen={account.avatarHidden ? INITIALS : (account.avatarSource ?? INITIALS)}
+					busy={settings.busy}
+					onchoose={(source) => void settings?.chooseAvatar(source)}
+				/>
 				<form
 					class="flex max-w-md flex-col gap-2"
 					onsubmit={(event) => {
 						event.preventDefault();
-						void settings?.saveProfile({ displayName, avatarHidden });
+						void settings?.saveName(displayName);
 					}}
 				>
 					<label for="display-name" class="font-medium">Display name</label>
@@ -94,17 +92,6 @@
 					</div>
 					<span class="text-fg-muted text-sm">Left empty, your email stands in for it.</span>
 				</form>
-				{#if account.hasPhoto}
-				<div class="{ROW} max-w-md">
-					<label for="initials">Show my initials instead of a photo</label>
-					<Switch
-						id="initials"
-						bind:checked={avatarHidden}
-						disabled={settings.busy}
-						onCheckedChange={(hidden) => void settings?.saveProfile({ displayName, avatarHidden: hidden })}
-					/>
-				</div>
-				{/if}
 			</div>
 		</section>
 

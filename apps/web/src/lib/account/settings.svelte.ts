@@ -3,10 +3,14 @@
 import type { PasskeyListItem, SupabaseClient, UserIdentity } from '@supabase/supabase-js';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
 
-export interface ProfileChange {
-	displayName: string;
-	avatarHidden: boolean;
+/** A photo the avatar may show: that of a way the person signs in with (PLAN D54). */
+export interface AvatarPhoto {
+	source: string;
+	url: string;
 }
+
+/** The avatar shows the person's initials in place of any photo. */
+export const INITIALS = 'initials';
 
 export interface SignInIdentity {
 	provider: string;
@@ -75,6 +79,8 @@ export class AccountSettings {
 	passkeys = $state<PasskeyListItem[]>([]);
 	/** How this browser's session was signed in, once known. */
 	current = $state<CurrentSignIn | undefined>(undefined);
+	/** The photos the avatar may show, one for each way of signing in that gives one. */
+	photos = $state<AvatarPhoto[]>([]);
 	error = $state<string | undefined>(undefined);
 	busy = $state(false);
 
@@ -91,18 +97,33 @@ export class AccountSettings {
 			this.client.auth.passkey.list(),
 			this.client.auth.getClaims(),
 		]);
-		this.identities = (user.user?.identities ?? []).map(toIdentity);
+		const identities = user.user?.identities ?? [];
+		this.identities = identities.map(toIdentity);
+		this.photos = identities.flatMap((identity) => {
+			const url = photoOf(identity.identity_data);
+			return url ? [{ source: identity.provider, url }] : [];
+		});
 		this.passkeys = passkeys ?? [];
 		this.current = currentSignIn(claims?.claims.amr, this.identities, this.passkeys);
 	}
 
-	async saveProfile(change: ProfileChange): Promise<void> {
-		const name = change.displayName.trim().slice(0, DISPLAY_NAME_MAX_LENGTH);
+	async saveName(displayName: string): Promise<void> {
+		const name = displayName.trim().slice(0, DISPLAY_NAME_MAX_LENGTH);
 		await this.run(SAVE_FAILED, async () => {
 			const { error } = await this.client
 				.from('profiles')
-				.update({ display_name: name || null, avatar_hidden: change.avatarHidden })
+				.update({ display_name: name || null })
 				.eq('id', this.userId);
+			if (error) return false;
+			await this.onProfileSaved();
+			return true;
+		});
+	}
+
+	/** Shows a way's photo on the avatar, or `INITIALS`. */
+	async chooseAvatar(source: string): Promise<void> {
+		await this.run(SAVE_FAILED, async () => {
+			const { error } = await this.client.rpc('choose_avatar', { p_source: source });
 			if (error) return false;
 			await this.onProfileSaved();
 			return true;
@@ -148,6 +169,12 @@ export class AccountSettings {
 			this.busy = false;
 		}
 	}
+}
+
+/** A provider's photo, under whichever key it gives one (as `private.photo_of` reads it). */
+function photoOf(data: UserIdentity['identity_data']): string | undefined {
+	const url = data?.avatar_url ?? data?.picture;
+	return typeof url === 'string' && url !== '' ? url : undefined;
 }
 
 function toIdentity(identity: UserIdentity): SignInIdentity {

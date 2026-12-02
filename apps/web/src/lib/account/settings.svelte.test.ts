@@ -1,13 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
-import { AccountSettings, currentSignIn } from './settings.svelte';
+import { AccountSettings, currentSignIn, INITIALS } from './settings.svelte';
 
 const USER_ID = 'u1';
 const PASSKEY = { id: 'pk1', created_at: '2026-12-01T00:00:00Z' };
 
 function fakeClient(options: { updateError?: unknown; registerError?: unknown } = {}) {
 	const updates: unknown[] = [];
+	const rpcs: unknown[] = [];
 	let passkeys = [PASSKEY];
 	const client = {
 		auth: {
@@ -15,7 +16,13 @@ function fakeClient(options: { updateError?: unknown; registerError?: unknown } 
 				data: {
 					user: {
 						identities: [
-							{ provider: 'google', identity_data: { email: 'ada@example.com' } },
+							{
+								provider: 'google',
+								identity_data: {
+									email: 'ada@example.com',
+									avatar_url: 'https://photos.test/ada.png',
+								},
+							},
 							{ provider: 'email', identity_data: {} },
 						],
 					},
@@ -38,6 +45,10 @@ function fakeClient(options: { updateError?: unknown; registerError?: unknown } 
 				}),
 			},
 		},
+		rpc: async (name: string, args: unknown) => {
+			rpcs.push({ name, args });
+			return { error: null };
+		},
 		from: (table: string) => ({
 			update: (values: unknown) => ({
 				eq: async (column: string, value: string) => {
@@ -47,7 +58,7 @@ function fakeClient(options: { updateError?: unknown; registerError?: unknown } 
 			}),
 		}),
 	} as unknown as SupabaseClient;
-	return { client, updates };
+	return { client, updates, rpcs };
 }
 
 describe('account settings', () => {
@@ -67,24 +78,16 @@ describe('account settings', () => {
 		const { client, updates } = fakeClient();
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
-		await settings.saveProfile({
-			displayName: `  ${'x'.repeat(DISPLAY_NAME_MAX_LENGTH + 5)} `,
-			avatarHidden: true,
-		});
-		await settings.saveProfile({ displayName: '   ', avatarHidden: false });
+		await settings.saveName(`  ${'x'.repeat(DISPLAY_NAME_MAX_LENGTH + 5)} `);
+		await settings.saveName('   ');
 		expect(updates).toEqual([
 			{
 				table: 'profiles',
-				values: { display_name: 'x'.repeat(DISPLAY_NAME_MAX_LENGTH), avatar_hidden: true },
+				values: { display_name: 'x'.repeat(DISPLAY_NAME_MAX_LENGTH) },
 				column: 'id',
 				value: USER_ID,
 			},
-			{
-				table: 'profiles',
-				values: { display_name: null, avatar_hidden: false },
-				column: 'id',
-				value: USER_ID,
-			},
+			{ table: 'profiles', values: { display_name: null }, column: 'id', value: USER_ID },
 		]);
 		expect(saved).toHaveBeenCalledTimes(2);
 	});
@@ -93,9 +96,20 @@ describe('account settings', () => {
 		const { client } = fakeClient({ updateError: { code: '23514' } });
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
-		await settings.saveProfile({ displayName: 'Ada', avatarHidden: false });
+		await settings.saveName('Ada');
 		expect(settings.error).toBe('That did not save. Try again.');
 		expect(saved).not.toHaveBeenCalled();
+	});
+
+	it('offers the photo of each way that gives one, and chooses through the database', async () => {
+		const { client, rpcs } = fakeClient();
+		const saved = vi.fn(async () => {});
+		const settings = new AccountSettings(client, USER_ID, saved);
+		await settings.load();
+		expect(settings.photos).toEqual([{ source: 'google', url: 'https://photos.test/ada.png' }]);
+		await settings.chooseAvatar(INITIALS);
+		expect(rpcs).toEqual([{ name: 'choose_avatar', args: { p_source: INITIALS } }]);
+		expect(saved).toHaveBeenCalledOnce();
 	});
 
 	it('adds and removes passkeys, showing the list as it then stands', async () => {

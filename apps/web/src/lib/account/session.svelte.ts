@@ -16,6 +16,8 @@ export interface Account {
 	/** Whether the sign-in provider gave a photo, which `avatarHidden` can hide. */
 	hasPhoto: boolean;
 	avatarHidden: boolean;
+	/** Whose photo the avatar shows: a way of signing in, or `initials` (PLAN D54). */
+	avatarSource?: string;
 }
 
 export type SessionStatus = 'loading' | 'guest' | 'signed-in' | 'unavailable';
@@ -24,6 +26,7 @@ interface ProfileRow {
 	display_name: string | null;
 	avatar_url: string | null;
 	avatar_hidden: boolean;
+	avatar_source: string | null;
 }
 
 export class AccountSession {
@@ -77,7 +80,7 @@ export class AccountSession {
 		const { user } = session;
 		const { data } = await client
 			.from('profiles')
-			.select('display_name, avatar_url, avatar_hidden')
+			.select('display_name, avatar_url, avatar_hidden, avatar_source')
 			.eq('id', user.id)
 			.maybeSingle<ProfileRow>();
 		if (turn !== this.applied) return;
@@ -89,6 +92,7 @@ export class AccountSession {
 			displayName: data?.display_name ?? undefined,
 			hasPhoto: Boolean(data?.avatar_url),
 			avatarHidden: data?.avatar_hidden ?? false,
+			avatarSource: data?.avatar_source ?? undefined,
 		};
 		this.settle('signed-in');
 	}

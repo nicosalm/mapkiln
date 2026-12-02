@@ -6,6 +6,7 @@
 <script lang="ts">
 	import BadgeCheckIcon from '@lucide/svelte/icons/badge-check';
 	import FlameIcon from '@lucide/svelte/icons/flame';
+	import { initialsOf } from '../../account/initials';
 	import { MARK_LABELS, type Mark } from '../../account/mock-account';
 	import * as Tooltip from '../ui/tooltip/index.js';
 
@@ -26,22 +27,17 @@
 
 	const SIZES = { sm: 'size-8', md: 'size-12', lg: 'size-24' } as const;
 	const MARK_SIZES = { sm: 'size-4', md: 'size-5', lg: 'size-8' } as const;
+	/** Initials stand at the same share of the circle at every size: 12 px in the 32 px circle. */
+	const INITIALS_SIZES = { sm: 'text-xs', md: 'text-lg', lg: 'text-4xl' } as const;
 	const BADGE = $derived(`${MARK_SIZES[size]} bg-surface absolute -right-1 -bottom-1 flex items-center justify-center rounded-full p-px`);
-	const initials = $derived(
-		name
-			.split(/\s+/)
-			.map((part) => part[0] ?? '')
-			.join('')
-			.slice(0, 2)
-			.toUpperCase(),
-	);
+	const initials = $derived(initialsOf(name));
 </script>
 
 <span class="relative inline-flex shrink-0">
 	{#if photo}
 		<img src={photo} alt="" class="{SIZES[size]} rounded-full object-cover" />
 	{:else}
-		<span class="{SIZES[size]} bg-surface-sunken text-fg border-border-strong flex items-center justify-center rounded-full border text-xs font-semibold">{initials}</span>
+		<span class="{SIZES[size]} bg-surface-sunken text-fg border-border-strong flex items-center justify-center rounded-full border {INITIALS_SIZES[size]} font-semibold">{initials}</span>
 	{/if}
 	{#if mark}
 		{#snippet glyph()}
