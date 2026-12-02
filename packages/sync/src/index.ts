@@ -15,3 +15,11 @@ export {
 	roomPath,
 	type ServerMessage,
 } from './protocol';
+export {
+	type Connection,
+	RECONNECT_DELAYS_MS,
+	RoomProvider,
+	type RoomProviderOptions,
+	type RoomSocket,
+	type RoomState,
+} from './provider';

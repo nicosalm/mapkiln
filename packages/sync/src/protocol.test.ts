@@ -30,6 +30,7 @@ describe('server messages', () => {
 			{ type: 'welcome', role: 'editor', schema: 4, docBytes: 10, limitBytes: 100 },
 			{ type: 'refused', reason: 'update-app' },
 			{ type: 'rejected', reason: 'read-only' },
+			{ type: 'stored' },
 		] as const;
 		for (const message of messages) {
 			expect(parseServerMessage(encodeMessage(message))).toEqual(message);

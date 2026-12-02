@@ -11,6 +11,58 @@ export interface ProfileChange {
 export interface SignInIdentity {
 	provider: string;
 	email?: string;
+	/** When this way last signed the person in, in ms. */
+	lastSignInAt?: number;
+}
+
+/** How the session in this browser was signed in: a provider's identity, the email code, or a passkey. */
+export type CurrentSignIn =
+	| { kind: 'identity'; provider: string }
+	| { kind: 'passkey'; passkeyId: string };
+
+/** A sign-in's own record and the time Supabase put on the session differ by a request's length. */
+const SIGN_IN_MATCH_MS = 60_000;
+const MS_PER_S = 1000;
+/** The session's methods (its `amr` claim) that mean a code or a link sent by email. */
+const EMAIL_METHODS = new Set(['otp', 'magiclink']);
+const PROVIDER_METHOD = 'oauth';
+const EMAIL_PROVIDER = 'email';
+
+/**
+ * Tells how this session was signed in, from the first entry of its `amr` claim. Supabase names
+ * a provider only as `oauth`, so the provider is the identity that signed in nearest that time;
+ * a passkey has no method of its own in the list, so it is the passkey used nearest it.
+ */
+export function currentSignIn(
+	amr: readonly ({ method: string; timestamp: number } | string)[] | undefined,
+	identities: readonly SignInIdentity[],
+	passkeys: readonly PasskeyListItem[],
+): CurrentSignIn | undefined {
+	const entry = amr?.[0];
+	if (entry === undefined) return undefined;
+	const method = typeof entry === 'string' ? entry : entry.method;
+	// The plain form names the method only: the latest sign-in of that kind is then the one.
+	const at = typeof entry === 'string' ? undefined : entry.timestamp * MS_PER_S;
+	const pick = <T>(items: readonly T[], time: (item: T) => number | undefined) => {
+		const timed = items.filter((item) => time(item) !== undefined);
+		const distance = (item: T) =>
+			at === undefined ? -(time(item) ?? 0) : Math.abs((time(item) ?? 0) - at);
+		return timed
+			.filter((item) => at === undefined || distance(item) <= SIGN_IN_MATCH_MS)
+			.sort((a, b) => distance(a) - distance(b))[0];
+	};
+	if (EMAIL_METHODS.has(method)) return { kind: 'identity', provider: EMAIL_PROVIDER };
+	if (method === PROVIDER_METHOD) {
+		const identity = pick(
+			identities.filter((candidate) => candidate.provider !== EMAIL_PROVIDER),
+			(candidate) => candidate.lastSignInAt,
+		);
+		return identity && { kind: 'identity', provider: identity.provider };
+	}
+	const passkey = pick(passkeys, (candidate) =>
+		candidate.last_used_at ? Date.parse(candidate.last_used_at) : undefined,
+	);
+	return passkey && { kind: 'passkey', passkeyId: passkey.id };
 }
 
 const SAVE_FAILED = 'That did not save. Try again.';
@@ -21,6 +73,8 @@ const CANCELLED_PASSKEY = 'NotAllowedError';
 export class AccountSettings {
 	identities = $state<SignInIdentity[]>([]);
 	passkeys = $state<PasskeyListItem[]>([]);
+	/** How this browser's session was signed in, once known. */
+	current = $state<CurrentSignIn | undefined>(undefined);
 	error = $state<string | undefined>(undefined);
 	busy = $state(false);
 
@@ -32,12 +86,14 @@ export class AccountSettings {
 	) {}
 
 	async load(): Promise<void> {
-		const [{ data: user }, { data: passkeys }] = await Promise.all([
+		const [{ data: user }, { data: passkeys }, { data: claims }] = await Promise.all([
 			this.client.auth.getUser(),
 			this.client.auth.passkey.list(),
+			this.client.auth.getClaims(),
 		]);
 		this.identities = (user.user?.identities ?? []).map(toIdentity);
 		this.passkeys = passkeys ?? [];
+		this.current = currentSignIn(claims?.claims.amr, this.identities, this.passkeys);
 	}
 
 	async saveProfile(change: ProfileChange): Promise<void> {
@@ -96,5 +152,9 @@ export class AccountSettings {
 
 function toIdentity(identity: UserIdentity): SignInIdentity {
 	const email = identity.identity_data?.email;
-	return { provider: identity.provider, email: typeof email === 'string' ? email : undefined };
+	return {
+		provider: identity.provider,
+		email: typeof email === 'string' ? email : undefined,
+		lastSignInAt: identity.last_sign_in_at ? Date.parse(identity.last_sign_in_at) : undefined,
+	};
 }

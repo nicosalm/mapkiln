@@ -45,6 +45,11 @@ const ServerMessageSchema = z.discriminatedUnion('type', [
 	}),
 	z.object({ type: z.literal('refused'), reason: z.enum(REFUSALS) }),
 	z.object({ type: z.literal('rejected'), reason: z.enum(REJECTIONS) }),
+	/**
+	 * Sent for each sync step 2 or update the client sends, once the room has stored it (an
+	 * empty one included), so the client knows when everything it has is kept.
+	 */
+	z.object({ type: z.literal('stored') }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 

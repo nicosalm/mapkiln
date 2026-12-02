@@ -135,6 +135,12 @@ export function addLayersForAll(
 	scratch.destroy();
 }
 
+/** The schema a document is at, or undefined for one that has nothing in it yet. */
+export function schemaVersionOf(doc: Y.Doc): number | undefined {
+	const version = Number(metaMap(doc).get(META_KEYS.schemaVersion));
+	return Number.isFinite(version) ? version : undefined;
+}
+
 /** Creates a new world document. Call only once per world, by the client that creates it. */
 export function createWorldDoc(init: WorldInit): Y.Doc {
 	const doc = new Y.Doc();

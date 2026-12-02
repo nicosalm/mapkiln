@@ -8,7 +8,7 @@
 	import { onMount } from 'svelte';
 	import { CaptchaTokens } from '#lib/account/captcha.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
-	import { afterSignIn } from '#lib/account/sign-in.js';
+	import { afterSignIn, providerReturnUrl } from '#lib/account/sign-in.js';
 	import { SignInFlow } from '#lib/account/sign-in-flow.svelte.js';
 	import { type EnabledMethods, enabledMethods, lastUsedMethod, type SignInMethod } from '#lib/account/sign-in-methods.js';
 	import SignInForm from '#lib/components/account/sign-in-form.svelte';
@@ -23,6 +23,13 @@
 	/** A provider sends the person back with this when they were not signed in. */
 	const PROVIDER_ERROR_PARAM = 'error_description';
 	const PROVIDER_ERROR = 'Signing in with that account did not finish. Try again, or choose another way.';
+	/**
+	 * Supabase joins a provider's sign-in to the account with the same email. Where the provider
+	 * vouches for emails of several accounts, it will not choose one, and says so in these words.
+	 */
+	const SEVERAL_ACCOUNTS = /multiple accounts with the same email/i;
+	const SEVERAL_ACCOUNTS_ERROR =
+		'The emails on that account belong to more than one MapKiln account, so it can’t tell which to sign in to. Sign in another way.';
 
 	const client = supabase();
 	const config = supabaseConfig();
@@ -30,12 +37,17 @@
 	const flow = client
 		? new SignInFlow(
 				client,
-				() => page.url.href,
+				() => providerReturnUrl(page.url),
 				async () => captcha?.take(),
 			)
 		: undefined;
-	const returnedError = page.url.searchParams.has(PROVIDER_ERROR_PARAM) ? PROVIDER_ERROR : undefined;
+	const returnedError = providerError(page.url.searchParams.get(PROVIDER_ERROR_PARAM));
 	const passkeySupported = 'PublicKeyCredential' in window;
+
+	function providerError(description: string | null): string | undefined {
+		if (description === null) return undefined;
+		return SEVERAL_ACCOUNTS.test(description) ? SEVERAL_ACCOUNTS_ERROR : PROVIDER_ERROR;
+	}
 
 	let methods = $state<EnabledMethods | undefined>(undefined);
 	let lastUsed = $state<SignInMethod | undefined>(undefined);

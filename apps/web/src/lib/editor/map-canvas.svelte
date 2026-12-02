@@ -246,6 +246,7 @@
 	function onPointerMove(event: PointerEvent): void {
 		cursor = worldPoint(event);
 		cursorClient = { clientX: event.clientX, clientY: event.clientY };
+		editor.world.room?.point(onMap(event) ? editor.groundPoint(cursor) : undefined);
 		// The pointer takes over from the keyboard's: a route that was drawing is given up.
 		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
 		keyPointer = undefined;
@@ -395,6 +396,7 @@
 
 	function onPointerLeave(): void {
 		cursor = undefined;
+		editor.world.room?.point(undefined);
 		if (keyPointer) return;
 		editor.pointAt(undefined);
 		editor.peaks.aim(undefined);

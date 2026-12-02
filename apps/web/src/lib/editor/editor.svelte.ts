@@ -725,7 +725,7 @@ export class Editor {
 
 	/** Goes to a stage, with the tool it was last used with. */
 	set stage(id: StageId) {
-		if (id === this.#stage) return;
+		if (id === this.#stage || (this.readOnly && !stageById(id).viewOnly)) return;
 		this.#tool = this.#lastTool[id];
 		if (this.#tool !== 'peak') this.peaks.clear();
 		this.enter(id);
@@ -749,7 +749,19 @@ export class Editor {
 	 * asked of the editor is passed over, whatever asked for it.
 	 */
 	get canEdit(): boolean {
-		return !stageById(this.#stage).viewOnly;
+		return !stageById(this.#stage).viewOnly && !this.readOnly;
+	}
+
+	/**
+	 * Whether the world may only be viewed here, whatever the stage: its room says this person
+	 * is a viewer (PLAN D71), or has stopped keeping their edits (D100).
+	 */
+	get readOnly(): boolean {
+		const room = this.world.room?.state;
+		return (
+			room !== undefined &&
+			(room.role === 'viewer' || room.rejection !== undefined || room.connection === 'refused')
+		);
 	}
 
 	/** Total strokes across every layer. */

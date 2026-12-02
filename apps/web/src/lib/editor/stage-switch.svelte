@@ -8,6 +8,9 @@
 
 	let { editor }: { editor: Editor } = $props();
 
+	/** Why a stage that changes the world cannot be entered where it may only be viewed. */
+	const READ_ONLY_HINT = 'You can only view this world';
+
 	function enter(value: string) {
 		const stage = STAGES.find((candidate) => candidate.id === value);
 		if (stage) editor.stage = stage.id;
@@ -23,14 +26,16 @@
 >
 	{#each STAGES as stage (stage.id)}
 		{@const waiting = stage.waiting?.count(editor) ?? 0}
+		{@const closed = editor.readOnly && !stage.viewOnly}
 		<Tooltip.Root>
 			<Tooltip.Trigger>
 				{#snippet child({ props })}
 					<ToggleGroup.Item
 						{...props}
 						value={stage.id}
+						aria-disabled={closed ? 'true' : undefined}
 						aria-keyshortcuts={ariaShortcut(stage.shortcut)}
-						class="gap-1.5 px-3! text-sm"
+						class="gap-1.5 px-3! text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
 					>
 						{stage.label}
 						{#if stage.waiting && waiting > 0}
@@ -53,8 +58,12 @@
 				{/snippet}
 			</Tooltip.Trigger>
 			<Tooltip.Content side="bottom" class="flex max-w-64 items-center gap-2">
-				{stage.hint}
-				<ShortcutHint binding={stage.shortcut} />
+				{#if closed}
+					{READ_ONLY_HINT}
+				{:else}
+					{stage.hint}
+					<ShortcutHint binding={stage.shortcut} />
+				{/if}
 			</Tooltip.Content>
 		</Tooltip.Root>
 	{/each}

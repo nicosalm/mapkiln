@@ -65,6 +65,7 @@
 	--color-danger-text: var(--danger-text);
 	--color-selection: var(--selection);
 	--color-mark-staff: var(--mark-staff);
+	--color-presence: var(--presence);
 	--color-mark-founder: var(--mark-founder);
 	--color-snap-target: var(--snap-target);
 	--color-brand-flame: var(--brand-flame);

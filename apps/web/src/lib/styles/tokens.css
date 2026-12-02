@@ -90,6 +90,8 @@
 	/* The marks on an avatar (PLAN D91): staff in the UI's one blue, a founder in the ember. */
 	--mark-staff: var(--blue-500);
 	--mark-founder: var(--ember-600);
+	/* The others in a world: their pointers and names over the map (PLAN M5). */
+	--presence: var(--blue-500);
 	--snap-target: var(--teal-500);
 	--grid: var(--neutral-900);
 	/* The flame in the brand's mark: the one color it keeps in every theme. */
@@ -128,6 +130,7 @@
 	--selection: var(--blue-400);
 	--mark-staff: var(--blue-400);
 	--mark-founder: var(--ember-400);
+	--presence: var(--blue-400);
 	--snap-target: var(--teal-400);
 	--grid: var(--neutral-50);
 	/* A dark ground swallows the light, so it is stronger there. */

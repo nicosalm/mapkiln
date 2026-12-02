@@ -1,6 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { AFTER_SIGN_IN_PATH, afterSignIn, SIGN_IN_PATH, signInHref } from './sign-in';
+import {
+	AFTER_SIGN_IN_PATH,
+	afterSignIn,
+	providerReturnUrl,
+	SIGN_IN_PATH,
+	signInHref,
+} from './sign-in';
 
 const SITE = 'https://mapkiln.test';
 
@@ -36,6 +42,21 @@ describe('signing in returns to where it started', () => {
 				const target = new URL(afterSignIn(url), SITE);
 				expect(target.origin).toBe(SITE);
 			}),
+		);
+	});
+});
+
+describe('a provider’s way back', () => {
+	it('keeps where to go next and drops what an earlier try left in the address', () => {
+		const url = new URL(
+			`${SITE}${SIGN_IN_PATH}?code=c1&error=server_error&error_description=Multiple+accounts&next=%2Fw%2Fabc#error=x`,
+		);
+		expect(providerReturnUrl(url)).toBe(`${SITE}${SIGN_IN_PATH}?next=%2Fw%2Fabc`);
+	});
+
+	it('is the bare sign-in page when nothing was asked for', () => {
+		expect(providerReturnUrl(new URL(`${SITE}${SIGN_IN_PATH}?error=x`))).toBe(
+			`${SITE}${SIGN_IN_PATH}`,
 		);
 	});
 });

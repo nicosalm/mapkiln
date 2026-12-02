@@ -13,10 +13,16 @@ test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
 async function codeSentTo(email: string): Promise<string> {
 	const deadline = Date.now() + MAIL_WAIT_MS;
 	while (Date.now() < deadline) {
-		const found = await (await fetch(`${MAILPIT_URL}/api/v1/search?query=to:${email}`)).json();
+		const found = (await (
+			await fetch(`${MAILPIT_URL}/api/v1/search?query=to:${email}`)
+		).json()) as {
+			messages?: { ID: string }[];
+		};
 		const id = found.messages?.[0]?.ID;
 		if (id) {
-			const message = await (await fetch(`${MAILPIT_URL}/api/v1/message/${id}`)).json();
+			const message = (await (await fetch(`${MAILPIT_URL}/api/v1/message/${id}`)).json()) as {
+				Text: string;
+			};
 			const code = CODE.exec(message.Text)?.[0];
 			if (code) return code;
 		}
@@ -78,6 +84,11 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 	await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount$/);
 	await signInWithCode(page, freshEmail('passkey'));
 	await expect(page).toHaveURL(/\/account$/);
+	const signedInHere = page.getByText('Signed in here');
+	await expect(signedInHere).toHaveCount(1);
+	await expect(
+		page.locator('div', { has: signedInHere }).filter({ hasText: 'Code by email' }).first(),
+	).toBeVisible();
 	await page.getByLabel('Display name').fill('Ada Lane');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -92,4 +103,11 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 	await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
 	await expect(page).toHaveURL(/\/account$/);
 	await expect(page.getByText(/last used/)).toBeVisible();
+	await expect(page.getByText('Signed in here')).toHaveCount(1);
+	await expect(
+		page
+			.locator('div', { has: page.getByText('Signed in here') })
+			.filter({ hasText: /^Passkey/ })
+			.first(),
+	).toBeVisible();
 });

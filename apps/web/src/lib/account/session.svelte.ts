@@ -31,12 +31,13 @@ export class AccountSession {
 	account = $state<Account | undefined>(undefined);
 	private client: SupabaseClient | undefined;
 	private applied = 0;
+	private waiting: (() => void)[] = [];
 
 	/** Starts following the session; later calls do nothing. */
 	start(client: SupabaseClient | undefined): void {
 		if (this.client || this.status === 'unavailable') return;
 		if (!client) {
-			this.status = 'unavailable';
+			this.settle('unavailable');
 			return;
 		}
 		this.client = client;
@@ -45,6 +46,12 @@ export class AccountSession {
 			// would wait on that lock, so the read starts once the callback has returned.
 			setTimeout(() => void this.apply(client, session));
 		});
+	}
+
+	/** Resolves once it is known whether anyone is signed in. */
+	settled(): Promise<void> {
+		if (this.status !== 'loading') return Promise.resolve();
+		return new Promise((resolve) => this.waiting.push(resolve));
 	}
 
 	/** Reads the profile again, after the person has changed it. */
@@ -63,7 +70,7 @@ export class AccountSession {
 		const turn = ++this.applied;
 		if (!session) {
 			this.account = undefined;
-			this.status = 'guest';
+			this.settle('guest');
 			return;
 		}
 		confirmAttempt();
@@ -83,7 +90,12 @@ export class AccountSession {
 			hasPhoto: Boolean(data?.avatar_url),
 			avatarHidden: data?.avatar_hidden ?? false,
 		};
-		this.status = 'signed-in';
+		this.settle('signed-in');
+	}
+
+	private settle(status: Exclude<SessionStatus, 'loading'>) {
+		this.status = status;
+		for (const resolve of this.waiting.splice(0)) resolve();
 	}
 }
 

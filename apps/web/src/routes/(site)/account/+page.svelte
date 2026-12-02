@@ -10,6 +10,7 @@
 	import { AccountSettings } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import Avatar from '#lib/components/account/avatar.svelte';
+	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
@@ -20,7 +21,10 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
-	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Email code' };
+	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Code by email' };
+	/** Marks the way the session in this browser was signed in. */
+	const SIGNED_IN_HERE = 'Signed in here';
+	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
 	const H2 = 'text-2xl font-semibold tracking-tight';
@@ -112,29 +116,43 @@
 			<div class="flex flex-col gap-5">
 				{#each settings.identities as identity (identity.provider)}
 					<div class={ROW}>
-						<div class="flex flex-col">
-							<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
-							{#if identity.email}<span class="text-fg-muted text-sm">{identity.email}</span>{/if}
+						<div class="flex items-center gap-3">
+							<SignInWayIcon way={identity.provider} />
+							<div class="flex flex-col">
+								<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
+								{#if identity.email}<span class="text-fg-muted text-sm">{identity.email}</span>{/if}
+							</div>
 						</div>
+						{#if settings.current?.kind === 'identity' && settings.current.provider === identity.provider}
+							<span class={TAG}>{SIGNED_IN_HERE}</span>
+						{/if}
 					</div>
 				{/each}
 				<div class="flex flex-col gap-3 border-t pt-5">
 					<div class={ROW}>
-						<div class="flex flex-col">
-							<span class="font-medium">Passkeys</span>
-							<span class="text-fg-muted text-sm">Sign in with this device's fingerprint, face or screen lock.</span>
+						<div class="flex items-center gap-3">
+							<SignInWayIcon way="passkey" />
+							<div class="flex flex-col">
+								<span class="font-medium">Passkeys</span>
+								<span class="text-fg-muted text-sm">Sign in with this device's fingerprint, face or screen lock.</span>
+							</div>
 						</div>
 						<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>Add a passkey</Button>
 					</div>
 					{#each settings.passkeys as passkey (passkey.id)}
-						<div class="{ROW} pl-4">
+						<div class="{ROW} pl-8">
 							<div class="flex flex-col">
 								<span>{passkey.friendly_name ?? 'Passkey'}</span>
 								<span class="text-fg-muted text-sm">
 									Added {DATE.format(new Date(passkey.created_at))}{#if passkey.last_used_at}, last used {DATE.format(new Date(passkey.last_used_at))}{/if}
 								</span>
 							</div>
-							<Button variant="ghost" size="sm" disabled={settings.busy} onclick={() => void settings?.removePasskey(passkey.id)}>Remove</Button>
+							<div class="flex items-center gap-2">
+								{#if settings.current?.kind === 'passkey' && settings.current.passkeyId === passkey.id}
+									<span class={TAG}>{SIGNED_IN_HERE}</span>
+								{/if}
+								<Button variant="ghost" size="sm" disabled={settings.busy} onclick={() => void settings?.removePasskey(passkey.id)}>Remove</Button>
+							</div>
 						</div>
 					{/each}
 				</div>

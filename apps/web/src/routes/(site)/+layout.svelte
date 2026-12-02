@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { accountSession } from '#lib/account/session.svelte.js';
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
 	import SiteFooter from '#lib/components/site/site-footer.svelte';
 	import SiteHeader from '#lib/components/site/site-header.svelte';
@@ -14,13 +15,14 @@
 
 	let { children }: LayoutProps = $props();
 
-	/** Whether this browser holds any world, so the header can lead to them. */
-	let worlds = $state(false);
+	/** Whether this browser holds any world, so the header can lead to them; someone signed in has their account's. */
+	let guestWorlds = $state(false);
+	const worlds = $derived(guestWorlds || accountSession.status === 'signed-in');
 	const current = $derived(page.url.pathname);
 
 	onMount(() => {
 		void listWorlds().then((found) => {
-			worlds = found.length > 0;
+			guestWorlds = found.length > 0;
 		});
 	});
 </script>

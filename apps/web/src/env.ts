@@ -16,6 +16,12 @@ export const variables = defineEnvVars({
 		schema: optional,
 		description: 'The project’s publishable key (`supabase status` gives the local one).',
 	},
+	REALTIME_URL: {
+		public: true,
+		schema: optional,
+		description:
+			'The realtime Worker’s address, e.g. ws://127.0.0.1:8787 for `wrangler dev` in apps/realtime.',
+	},
 	TURNSTILE_SITE_KEY: {
 		public: true,
 		schema: optional,

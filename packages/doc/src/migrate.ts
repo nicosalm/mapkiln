@@ -1,9 +1,17 @@
 // Schema migrations (DATA_MODEL §8). Each step upgrades one version. Steps are additive
 // within a schema major, so older clients keep working, and safe to run on several clients at
 // once: what a step adds either is the same whoever adds it, or is told apart by its id.
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import { PaintOpSchema, SCHEMA_VERSION } from './schema';
-import { addLayersForAll, layerOps, META_KEYS, metaMap, readMeta } from './world';
+import {
+	addLayersForAll,
+	ENTITY_KEYS,
+	entitiesMap,
+	layerOps,
+	META_KEYS,
+	metaMap,
+	readMeta,
+} from './world';
 
 export interface Migration {
 	from: number;
@@ -87,4 +95,25 @@ export function migrate(
 		if (applied > 0) metaMap(doc).set(META_KEYS.schemaVersion, version);
 	}, MIGRATION_ORIGIN);
 	return applied;
+}
+
+const CLAIM_ORIGIN = { system: 'claim' };
+
+/**
+ * Gives every entity its label record, for worlds named before commands made one with every
+ * entity (2026-11-28). Without it, two people setting a name's first label part at once would
+ * each make a record and one would be lost. Run on a world before it is first shared, as it is
+ * claimed into the cloud; it is not an edit anyone can undo. Returns how many were made.
+ */
+export function ensureLabelRecords(doc: Y.Doc): number {
+	let made = 0;
+	doc.transact(() => {
+		entitiesMap(doc).forEach((entity) => {
+			if (entity instanceof Y.Map && !(entity.get(ENTITY_KEYS.label) instanceof Y.Map)) {
+				entity.set(ENTITY_KEYS.label, new Y.Map<unknown>());
+				made += 1;
+			}
+		});
+	}, CLAIM_ORIGIN);
+	return made;
 }

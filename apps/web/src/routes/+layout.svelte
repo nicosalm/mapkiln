@@ -7,11 +7,22 @@
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { supabase } from '#lib/supabase/client.js';
+	import { claims } from '#lib/worlds/claim.svelte.js';
+	import { setCloudContext } from '#lib/worlds/cloud.js';
+	import { REALTIME_URL } from '$app/env/public';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
-	accountSession.start(supabase());
+	const client = supabase();
+	accountSession.start(client);
+	const cloud = client && REALTIME_URL ? { client, realtimeUrl: REALTIME_URL, accounts: accountSession } : undefined;
+	setCloudContext(cloud);
+
+	// Signing in moves this browser's guest worlds to the account (PLAN D99), on any page.
+	$effect(() => {
+		if (cloud && accountSession.status === 'signed-in') void claims.claimAll(cloud);
+	});
 </script>
 
 <svelte:head>

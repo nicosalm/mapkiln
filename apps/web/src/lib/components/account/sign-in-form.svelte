@@ -31,6 +31,8 @@
 
 	const PROVIDER_LABELS: Record<Provider, string> = { google: 'Google', github: 'GitHub' };
 	const ERROR_ID = 'sign-in-error';
+	/** Between controls that may carry Last used: twice what the tag rises above its button. */
+	const TAGGED_GAP = 'gap-4';
 
 	let email = $state('');
 	let code = $state('');
@@ -49,7 +51,7 @@
 
 {#snippet lastUsedTag(method: SignInMethod)}
 	{#if lastUsed === method}
-		<span class="bg-surface text-fg-muted absolute -top-2.5 right-3 rounded-full border px-2 text-xs leading-5 font-normal">Last used</span>
+		<span class="bg-surface text-fg-muted absolute -top-2 right-3 rounded-full border px-2 text-xs leading-4 font-normal">Last used</span>
 	{/if}
 {/snippet}
 
@@ -83,7 +85,8 @@
 	</form>
 {:else}
 	{#if methods && buttons}
-		<div class="flex flex-col gap-3">
+		<!-- Wide enough apart that a button's Last used, rising above it, stays clear of the one before. -->
+		<div class="flex flex-col {TAGGED_GAP}">
 			{#each methods.providers as provider (provider)}
 				<Button variant="outline" size="lg" class="relative w-full" disabled={flow.busy} onclick={() => void flow.withProvider(provider)}>
 					{#if provider === 'google'}<img src={google} alt="" class="size-4" />{:else}<GithubMark class="size-4" />{/if}
@@ -108,14 +111,16 @@
 	{/if}
 
 	<form
-		class="flex flex-col gap-2"
+		class="flex flex-col {TAGGED_GAP}"
 		onsubmit={(event) => {
 			event.preventDefault();
 			void flow.sendCode(email);
 		}}
 	>
-		<label for="email" class="font-medium">Email</label>
-		<Input id="email" type="email" bind:value={email} autocomplete="email" placeholder="you@example.com" required aria-describedby={describedBy} />
+		<div class="flex flex-col gap-2">
+			<label for="email" class="font-medium">Email</label>
+			<Input id="email" type="email" bind:value={email} autocomplete="email" placeholder="you@example.com" required aria-describedby={describedBy} />
+		</div>
 		<Button type="submit" size="lg" class="relative w-full" disabled={flow.busy}>
 			Email me a code
 			{@render lastUsedTag('email')}

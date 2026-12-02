@@ -1,0 +1,113 @@
+// Cloud worlds against the local Supabase and the realtime Worker, so on demand only:
+// `ACCOUNTS=1 pnpm --filter web test:e2e cloud` (the config starts the Worker). These are M5's
+// exit checks: a guest world survives sign-up intact, and two browsers co-edit live while a
+// viewer cannot write.
+import { type Browser, expect, type Page, test } from '@playwright/test';
+import { addMember, freshEmail, signIn } from '../../../lib/testing/accounts';
+
+const STROKE_STEPS = 20;
+const STROKE_RADIUS_PX = 120;
+const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
+
+test.skip(!process.env.ACCOUNTS, 'needs a local Supabase and the realtime Worker');
+
+const canvasOf = (page: Page) => page.getByRole('application', { name: 'Map canvas' });
+
+async function drawLoop(page: Page) {
+	const box = await canvasOf(page).boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+	await page.mouse.move(cx + STROKE_RADIUS_PX, cy);
+	await page.mouse.down();
+	for (let i = 1; i <= STROKE_STEPS; i++) {
+		const angle = (i / STROKE_STEPS) * Math.PI * 2;
+		await page.mouse.move(
+			cx + Math.cos(angle) * STROKE_RADIUS_PX,
+			cy + Math.sin(angle) * STROKE_RADIUS_PX,
+		);
+	}
+	await page.mouse.up();
+}
+
+async function newWorld(page: Page): Promise<string> {
+	await page.goto('/worlds');
+	await page.getByRole('button', { name: 'New world' }).first().click();
+	await expect(page).toHaveURL(WORLD_PATH);
+	await expect(canvasOf(page).locator('canvas')).toBeVisible();
+	return WORLD_PATH.exec(page.url())?.[1] ?? '';
+}
+
+const saveStatus = (page: Page) => page.locator('[data-save-state]');
+
+async function signedInPage(browser: Browser, email: string): Promise<Page> {
+	const page = await (await browser.newContext()).newPage();
+	await signIn(page, email);
+	return page;
+}
+
+test('a guest world survives sign-up intact, and opens from the account in another browser', async ({
+	page,
+	browser,
+}) => {
+	const worldId = await newWorld(page);
+	await drawLoop(page);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(saveStatus(page)).toHaveText('Saved in this browser');
+
+	const email = freshEmail('claim');
+	await signIn(page, email);
+	const yours = page.getByRole('region', { name: 'Your worlds' });
+	await expect(yours.getByRole('link', { name: /Untitled world/ })).toBeVisible();
+	await expect(page.getByText(/left\.$/)).toHaveCount(0);
+
+	await page.goto(`/w/${worldId}`);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(saveStatus(page)).toHaveText('Saved');
+
+	const elsewhere = await signedInPage(browser, email);
+	await elsewhere.goto(`/w/${worldId}`);
+	await expect(canvasOf(elsewhere)).toHaveAttribute('data-op-count', '1');
+});
+
+test('two browsers co-edit live, each seeing the other, and a viewer cannot write', async ({
+	page,
+	browser,
+}) => {
+	const [ownerEmail, editorEmail, viewerEmail] = ['owner', 'editor', 'viewer'].map(freshEmail);
+	await signIn(page, ownerEmail as string);
+	const worldId = await newWorld(page);
+	await drawLoop(page);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(saveStatus(page)).toHaveText('Saved');
+
+	const editor = await signedInPage(browser, editorEmail as string);
+	const viewer = await signedInPage(browser, viewerEmail as string);
+	await addMember(worldId, editorEmail as string, 'editor');
+	await addMember(worldId, viewerEmail as string, 'viewer');
+
+	await editor.goto(`/w/${worldId}`);
+	await expect(canvasOf(editor)).toHaveAttribute('data-op-count', '1');
+	await expect(
+		page
+			.getByRole('list', { name: 'People in this world' })
+			.getByRole('img', { name: editorEmail }),
+	).toBeVisible();
+
+	await drawLoop(editor);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '2');
+	await expect(saveStatus(editor)).toHaveText('Saved');
+
+	await viewer.goto(`/w/${worldId}`);
+	await expect(canvasOf(viewer)).toHaveAttribute('data-op-count', '2');
+	await expect(
+		viewer.getByText('You can view this world. Its owner can let you edit it.'),
+	).toBeVisible();
+	await expect(viewer.getByRole('radio', { name: /Terrain/ })).toHaveAttribute(
+		'aria-disabled',
+		'true',
+	);
+	await viewer.keyboard.press('Digit1');
+	await drawLoop(viewer);
+	await expect(canvasOf(viewer)).toHaveAttribute('data-op-count', '2');
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '2');
+});

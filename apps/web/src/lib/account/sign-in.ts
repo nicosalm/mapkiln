@@ -23,8 +23,18 @@ export function signInHref(from: PageUrl): string {
  */
 export function afterSignIn(url: PageUrl): string {
 	const next = url.searchParams.get(NEXT_PARAM);
-	if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) {
+	if (!next?.startsWith('/') || next.startsWith('//') || next.includes('\\')) {
 		return AFTER_SIGN_IN_PATH;
 	}
 	return next;
+}
+
+/**
+ * Where a provider sends the person back to: the sign-in page with only where to go next, so
+ * what the page's address said of an earlier try (a provider's error) does not come back with it.
+ */
+export function providerReturnUrl(url: PageUrl & Pick<URL, 'origin'>): string {
+	const next = url.searchParams.get(NEXT_PARAM);
+	const query = next ? `?${new URLSearchParams({ [NEXT_PARAM]: next })}` : '';
+	return `${url.origin}${SIGN_IN_PATH}${query}`;
 }

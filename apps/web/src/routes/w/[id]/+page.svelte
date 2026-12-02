@@ -5,14 +5,11 @@
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
-	import { MOCK_ACCOUNT } from '#lib/account/mock-account.js';
 	import { MOCK_M5 } from '#lib/account/mock-collab.js';
+	import { accountSession } from '#lib/account/session.svelte.js';
 	import AccountControl from '#lib/components/account/account-control.svelte';
 	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import EditorNotices from '#lib/components/mock/editor-notices.svelte';
-	import Pointers from '#lib/components/mock/pointers.svelte';
-	import Presence from '#lib/components/mock/presence.svelte';
 	import ShareDialog from '#lib/components/mock/share-dialog.svelte';
 	import VersionHistory from '#lib/components/mock/version-history.svelte';
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
@@ -28,6 +25,9 @@
 	import FindName from '#lib/editor/find-name.svelte';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
+	import People from '#lib/editor/people.svelte';
+	import Pointers from '#lib/editor/pointers.svelte';
+	import RoomNotices from '#lib/editor/room-notices.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
@@ -40,7 +40,7 @@
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
-	import { exportWorld, type OpenWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import { AppOutdatedError, downloadWorldFile, type OpenWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -123,8 +123,9 @@
 	}
 
 	async function exportCurrent() {
+		if (!world) return;
 		try {
-			await exportWorld(data.worldId);
+			await downloadWorldFile(world);
 			notify.success('Backup downloaded');
 		} catch (error) {
 			notify.error('Could not export this world', {
@@ -132,6 +133,11 @@
 			});
 		}
 	}
+
+	// A world that may only be viewed here holds to the View stage (PLAN D71), from the moment its room says so.
+	$effect(() => {
+		if (current.status === 'ready' && current.editor.readOnly) current.editor.stage = 'view';
+	});
 
 	onMount(() => {
 		worldPrefetcher()
@@ -142,7 +148,8 @@
 			})
 			.catch((error: unknown) => {
 				if (error instanceof WorldNotFoundError) current = { status: 'missing' };
-				else if (error instanceof NewerSchemaError) current = { status: 'error', message: error.message };
+				else if (error instanceof NewerSchemaError || error instanceof AppOutdatedError)
+					current = { status: 'error', message: error.message };
 				else current = { status: 'error', message: 'This world could not be opened.' };
 			});
 
@@ -242,11 +249,13 @@
 			</h1>
 			{#if current.status === 'ready'}
 				<SaveStatus editor={current.editor} />
-				{#if MOCK_M5 && MOCK_ACCOUNT}
+				{#if current.editor.world.room}
 					<Separator orientation="vertical" class={GROUP_GAP} />
-					<Presence />
-					<Button variant="outline" class={TODO_FRAME} onclick={() => (sharing = true)}>Share</Button>
-					<ShareDialog bind:open={sharing} worldName={current.editor.world.summary.name} />
+					<People room={current.editor.world.room} selfId={accountSession.account?.id ?? ''} />
+					{#if MOCK_M5}
+						<Button variant="outline" class={TODO_FRAME} onclick={() => (sharing = true)}>Share</Button>
+						<ShareDialog bind:open={sharing} worldName={current.editor.world.summary.name} />
+					{/if}
 				{/if}
 			{/if}
 		</div>
@@ -319,11 +328,11 @@
 			<ZoomControls editor={current.editor} />
 			{@const Panel = STAGE_PANELS[current.editor.stage].component}
 			<Panel editor={current.editor} />
-			{#if MOCK_M5}
-				<Pointers />
-				<EditorNotices />
-				{#if historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
+			{#if current.editor.world.room}
+				<Pointers editor={current.editor} room={current.editor.world.room} />
+				<RoomNotices room={current.editor.world.room} onexport={exportCurrent} />
 			{/if}
+			{#if MOCK_M5 && historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
 		{:else if current.status === 'missing'}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
 				<p class="font-medium">This world isn't in this browser.</p>

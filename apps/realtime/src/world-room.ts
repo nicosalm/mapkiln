@@ -190,13 +190,17 @@ export class WorldRoom extends DurableObject<Env> {
 		attachment: Attachment & { state: 'joined' },
 		update: Uint8Array,
 	) {
-		if (attachment.refused || isEmptyUpdate(update)) return;
-		if (!canWrite(attachment.role)) {
+		if (attachment.refused) return;
+		if (isEmptyUpdate(update)) {
+			this.send(ws, { type: 'stored' });
+		} else if (!canWrite(attachment.role)) {
 			this.reject(ws, attachment, 'read-only');
 		} else if (this.store.bytes + update.byteLength > this.env.DOC_LIMIT_BYTES) {
 			this.reject(ws, attachment, 'too-large');
 		} else {
+			// Applying stores the update (onDocUpdate) before the client is told it is kept.
 			Y.applyUpdate(this.doc, update, ws);
+			this.send(ws, { type: 'stored' });
 		}
 	}
 
@@ -239,7 +243,9 @@ export class WorldRoom extends DurableObject<Env> {
 
 	/**
 	 * Tells everyone else a closed socket's people have gone. After the room has slept its
-	 * presence is empty, so the removal is written from the clocks the attachment kept.
+	 * presence is empty, so the removal is written from the clocks the attachment kept. It is
+	 * written at the last clock seen, which y-protocols applies to a removal, so a client that
+	 * returns needs only advance its clock once to be seen again.
 	 */
 	private dropPresence(ws: WebSocket, attachment: Attachment & { state: 'joined' }) {
 		const ids = Object.keys(attachment.presence).map(Number);
@@ -249,7 +255,7 @@ export class WorldRoom extends DurableObject<Env> {
 		for (const id of ids) {
 			const clock = Math.max(this.awareness.meta.get(id)?.clock ?? 0, attachment.presence[id] ?? 0);
 			encoding.writeVarUint(removal, id);
-			encoding.writeVarUint(removal, clock + 1);
+			encoding.writeVarUint(removal, clock);
 			encoding.writeVarString(removal, JSON.stringify(null));
 		}
 		const update = encoding.toUint8Array(removal);
