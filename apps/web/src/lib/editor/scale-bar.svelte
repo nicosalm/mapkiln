@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { FROSTED } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import { formatDistance } from './scale';
 
@@ -14,11 +15,11 @@
 </script>
 
 <div
-	class="bg-surface-raised/90 text-fg pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border px-2 py-1.5 shadow-sm"
+	class="{FROSTED} text-fg pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border px-2 py-1.5 shadow-sm"
 	aria-label={description}
 	role="img"
 >
-	<span class="text-xs tabular-nums">{bar.label}</span>
+	<span class="font-mono text-xs tabular-nums">{bar.label}</span>
 	<div class="border-fg flex h-1.5 border" style:width="{bar.widthPx}px">
 		{#each segmentIndexes as index (index)}
 			<div class={['flex-1', index % 2 === 0 && 'bg-fg']}></div>

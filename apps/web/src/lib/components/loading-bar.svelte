@@ -20,6 +20,7 @@
 
 <script lang="ts">
 	import { Progress } from '#lib/components/ui/progress/index.js';
+	import { FROSTED } from '../styles/surfaces.js';
 
 	let {
 		since,
@@ -91,15 +92,15 @@
 {#if shown}
 	<div class="pointer-events-none absolute inset-x-0 top-0" data-slot="loading-bar" data-waiting={waiting}>
 		{#if waiting}
-			<Progress value={null} aria-label={label} class="h-0.5 rounded-none" />
+			<Progress value={null} aria-label={label} class="bg-border h-0.5 rounded-none" />
 		{/if}
 		<p
-			class="bg-surface-raised/90 text-fg absolute top-3 left-3 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
+			class="{FROSTED} text-fg absolute top-3 left-3 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
 			aria-hidden="true"
 			data-slot="loading-readout"
 		>
 			{waiting ? label : `${over?.done} in`}
-			<span class="tabular-nums" data-slot="loading-time">{shown}</span>
+			<span class="font-mono tabular-nums" data-slot="loading-time">{shown}</span>
 		</p>
 	</div>
 {/if}

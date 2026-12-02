@@ -102,7 +102,7 @@
 						<Button
 							variant="ghost"
 							size="sm"
-							class="min-w-12 tabular-nums"
+							class="min-w-12 font-mono tabular-nums"
 							aria-label={`${RESET_SIZE}, ${percentOf(scale)}`}
 							aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
 							disabled={scale === 1}

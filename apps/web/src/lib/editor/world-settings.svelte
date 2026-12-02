@@ -4,6 +4,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { EYEBROW } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -30,18 +32,18 @@
 {#if editor.settingsOpen}
 	<section
 		aria-label="World settings"
-		class="bg-surface-raised absolute top-3 right-3 bottom-16 flex w-72 flex-col overflow-hidden rounded-lg border shadow-md"
+		class="{PANEL} {PANEL_DOCK}"
 	>
-		<div class="flex items-center justify-between border-b py-1 pr-1 pl-3">
-			<h2 class="text-sm font-semibold">World settings</h2>
+		<div class={PANEL_HEADER}>
+			<h2 class={PANEL_TITLE}>World settings</h2>
 			<Button variant="ghost" size="icon" aria-label="Close world settings" onclick={() => (editor.settingsOpen = false)}>
 				<XIcon />
 			</Button>
 		</div>
-		<div class="flex flex-col gap-5 overflow-y-auto p-3">
+		<div class={PANEL_BODY}>
 			{#each SETTING_GROUPS as group (group.id)}
 				<section aria-labelledby={`settings-${group.id}`} class="flex flex-col gap-3">
-					<h3 id={`settings-${group.id}`} class="text-fg-muted text-xs font-semibold tracking-wide uppercase">
+					<h3 id={`settings-${group.id}`} class="text-fg-muted {EYEBROW}">
 						{group.label}
 					</h3>
 					{#each editor.settingStates.filter((state) => state.setting.group === group.id) as state (state.setting.id)}
@@ -49,7 +51,7 @@
 						<div class="flex flex-col gap-1.5" data-setting={setting.id}>
 							<div class="flex items-baseline justify-between gap-2">
 								<span id={`setting-label-${setting.id}`} class="text-sm">{setting.label}</span>
-								<span class="text-fg-muted text-xs tabular-nums">{formatted(setting, shown(state))}</span>
+								<span class={['text-fg-muted text-xs tabular-nums', !setting.toggle && 'font-mono']}>{formatted(setting, shown(state))}</span>
 							</div>
 							<div class="flex h-6 items-center gap-2">
 								{#if setting.toggle}

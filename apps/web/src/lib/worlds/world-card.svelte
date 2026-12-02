@@ -3,6 +3,7 @@
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import UsersIcon from '@lucide/svelte/icons/users';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { backupStatus } from './backup-status';
@@ -19,6 +20,8 @@
 		onrename,
 		onexport,
 		ondelete,
+		mock,
+		onshare,
 	}: {
 		world: WorldSummary;
 		now: number;
@@ -34,12 +37,16 @@
 		onrename: () => void;
 		onexport: () => void;
 		ondelete: () => void;
+		/** How the world is shared and who is in it, drawn in red until M5 (PLAN D41, D86). */
+		mock?: { sharing: string; people: number };
+		/** Opens the mock share dialog, until M5. */
+		onshare?: () => void;
 	} = $props();
 
 	const backup = $derived(backupStatus(world, now));
 </script>
 
-<article class="bg-surface-raised hover:border-border-strong group relative flex flex-col rounded-lg border transition-colors">
+<article class="bg-surface hover:border-border-strong group relative flex flex-col rounded-lg border transition-colors">
 	<a
 		href="/w/{world.id}"
 		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
@@ -59,6 +66,16 @@
 			<h2 class="truncate text-sm font-medium">{world.name}</h2>
 			<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>
 			<p class={['text-xs', backup.stale ? 'text-fg' : 'text-fg-muted']}>{backup.label}</p>
+			{#if mock}
+				<p class="text-danger-text flex items-center gap-1.5 text-xs">
+					<span class="flex -space-x-1" aria-hidden="true">
+						{#each { length: mock.people } as _, i (i)}
+							<span class="border-danger bg-surface size-3.5 rounded-full border border-dashed"></span>
+						{/each}
+					</span>
+					{mock.sharing}, {mock.people === 1 ? 'only you' : `${mock.people} people`}
+				</p>
+			{/if}
 		</div>
 	</a>
 	<div class="absolute right-2 bottom-2">
@@ -71,6 +88,9 @@
 				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end">
+				{#if onshare}
+					<DropdownMenu.Item class="text-danger-text" onSelect={onshare}><UsersIcon />Share (mock)</DropdownMenu.Item>
+				{/if}
 				<DropdownMenu.Item onSelect={onrename}><PencilIcon />Rename</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={onexport}><DownloadIcon />Export backup</DropdownMenu.Item>
 				<DropdownMenu.Separator />

@@ -5,20 +5,26 @@
  */
 
 :root {
-	--neutral-0: oklch(1 0 0);
-	--neutral-50: oklch(0.985 0.002 250);
-	--neutral-100: oklch(0.967 0.003 250);
-	--neutral-150: oklch(0.945 0.004 250);
-	--neutral-200: oklch(0.92 0.005 250);
-	--neutral-300: oklch(0.87 0.007 250);
-	--neutral-400: oklch(0.71 0.01 250);
-	--neutral-500: oklch(0.52 0.012 250);
-	--neutral-600: oklch(0.44 0.012 250);
-	--neutral-700: oklch(0.37 0.012 250);
-	--neutral-800: oklch(0.27 0.01 250);
-	--neutral-850: oklch(0.23 0.009 250);
-	--neutral-900: oklch(0.2 0.008 250);
-	--neutral-950: oklch(0.15 0.006 250);
+	/*
+	 * The light end of the neutrals takes the hue of the map's paper and the dark end the hue of
+	 * its deep sea (the Atlas style), so the pages around a map read as the same material. Even
+	 * the lightest keeps a trace of the paper's hue: a card steps up from the ground in lightness
+	 * only, as it does in the dark.
+	 */
+	--neutral-0: oklch(0.995 0.006 88);
+	--neutral-50: oklch(0.985 0.014 88);
+	--neutral-100: oklch(0.967 0.014 88);
+	--neutral-150: oklch(0.945 0.014 88);
+	--neutral-200: oklch(0.92 0.014 88);
+	--neutral-300: oklch(0.87 0.014 88);
+	--neutral-400: oklch(0.71 0.026 88);
+	--neutral-500: oklch(0.52 0.026 88);
+	--neutral-600: oklch(0.44 0.026 88);
+	--neutral-700: oklch(0.37 0.035 245);
+	--neutral-800: oklch(0.27 0.035 245);
+	--neutral-850: oklch(0.23 0.035 245);
+	--neutral-900: oklch(0.2 0.035 245);
+	--neutral-950: oklch(0.15 0.035 245);
 
 	--blue-400: oklch(0.72 0.11 248);
 	--blue-500: oklch(0.6 0.14 250);
@@ -27,19 +33,38 @@
 	--teal-500: oklch(0.66 0.12 188);
 	--red-400: oklch(0.7 0.17 22);
 	--red-500: oklch(0.6 0.2 25);
+	--red-700: oklch(0.48 0.18 27);
+	--ember-400: oklch(0.73 0.164 53);
 	--ember-500: oklch(0.64 0.19 38);
+	--ember-600: oklch(0.56 0.19 40);
+	--ember-800: oklch(0.43 0.135 35);
+	--amber-50: oklch(0.96 0.055 91);
+	--amber-300: oklch(0.87 0.14 80);
+	/* The brand's own ink (docs/brand). */
+	--ink-900: oklch(0.265 0.039 263);
 
 	--radius-base: 0.5rem;
 	--font-size-2xs: 0.625rem;
 	--font-family-ui:
 		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	/* The site's pages are set in the face the map's names are set in (Kiln Sans, Source Sans 3). */
+	--font-family-site: "Kiln Sans", var(--font-family-ui);
 	/* As good as none, and still long enough for an animation to say that it has ended. */
 	--duration-instant: 0.01ms;
 	--duration-fast: 120ms;
 	--duration-base: 200ms;
 	/* One pass of something that runs for as long as a wait lasts. */
 	--duration-loop: 1400ms;
+	/* The kiln in the brand's mark warms quickly when pointed at and cools slowly after. */
+	--duration-warm: 240ms;
+	--duration-cool: 720ms;
+	/* A picture that pages through its stops by itself fades between them this slowly, and rests on each this long. */
+	--duration-crossfade: 700ms;
+	--duration-dwell: 4500ms;
+	/* The mascot's flame sways through its four frames in this long, and it blinks once in this. */
+	--duration-ember-sway: 560ms;
+	--duration-ember-blink: 3600ms;
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
 	--surface: var(--neutral-0);
@@ -55,14 +80,31 @@
 	--border: var(--neutral-200);
 	--border-strong: var(--neutral-300);
 	--input: var(--neutral-200);
-	--accent: var(--blue-600);
+	/* The brand's flame is the one accent: buttons, switches, sliders and the loading bar. */
+	--accent: var(--ember-600);
 	--focus-ring: var(--blue-500);
 	--danger: var(--red-500);
+	/* Danger as running text, dark enough to read at body sizes on the page's surfaces. */
+	--danger-text: var(--red-700);
 	--selection: var(--blue-500);
+	/* The marks on an avatar (PLAN D91): staff in the UI's one blue, a founder in the ember. */
+	--mark-staff: var(--blue-500);
+	--mark-founder: var(--ember-600);
 	--snap-target: var(--teal-500);
 	--grid: var(--neutral-900);
 	/* The flame in the brand's mark: the one color it keeps in every theme. */
 	--brand-flame: var(--ember-500);
+	/* The flame's heart, and how strong its light is inside the kiln, while the mark is pointed at. */
+	--brand-flame-core: var(--amber-300);
+	--brand-glow-opacity: 0.42;
+	/* The mascot's pixels, the same in every theme: it carries its own light. */
+	--mascot-outline: var(--ember-800);
+	--mascot-flame: var(--ember-500);
+	--mascot-flame-light: var(--ember-400);
+	--mascot-heart: var(--amber-300);
+	--mascot-core: var(--amber-50);
+	--mascot-eye: var(--ink-900);
+	--mascot-glint: var(--neutral-0);
 }
 
 .dark {
@@ -79,12 +121,17 @@
 	--border: var(--neutral-800);
 	--border-strong: var(--neutral-700);
 	--input: var(--neutral-800);
-	--accent: var(--blue-400);
+	--accent: var(--ember-400);
 	--focus-ring: var(--blue-400);
 	--danger: var(--red-400);
+	--danger-text: var(--red-400);
 	--selection: var(--blue-400);
+	--mark-staff: var(--blue-400);
+	--mark-founder: var(--ember-400);
 	--snap-target: var(--teal-400);
 	--grid: var(--neutral-50);
+	/* A dark ground swallows the light, so it is stronger there. */
+	--brand-glow-opacity: 0.6;
 	color-scheme: dark;
 }
 
@@ -92,5 +139,8 @@
 	:root {
 		--duration-fast: 0ms;
 		--duration-base: 0ms;
+		--duration-warm: 0ms;
+		--duration-cool: 0ms;
+		--duration-crossfade: 0ms;
 	}
 }

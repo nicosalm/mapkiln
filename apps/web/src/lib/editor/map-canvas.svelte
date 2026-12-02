@@ -5,6 +5,7 @@
 	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
+	import { FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
 	import {
 		CLICK_SLOP_PX,
@@ -749,7 +750,7 @@
 	{#if drag?.kind === 'name' && draggedName}
 		<!-- The name being taken along, at the pointer, until it is let go where it is to point. -->
 		<div
-			class="bg-surface-raised/90 text-fg border-selection ring-selection/40 pointer-events-none absolute top-0 left-0 z-10 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-sm ring-2"
+			class="{FROSTED} text-fg border-selection ring-selection/40 pointer-events-none absolute top-0 left-0 z-10 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-sm ring-2"
 			style:transform="translate(calc({drag.last.x}px - 50%), calc({drag.last.y}px - 50%))"
 			aria-hidden="true"
 			data-slot="name-drag"

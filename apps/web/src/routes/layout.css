@@ -2,6 +2,39 @@
 @import "tw-animate-css";
 @import "../lib/styles/tokens.css";
 
+/* Kiln Sans, the map's typeface for names, which the site's pages are set in (OFL, lib/assets/fonts). */
+@font-face {
+	font-family: "Kiln Sans";
+	src: url("../lib/assets/fonts/KilnSans-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Kiln Sans";
+	src: url("../lib/assets/fonts/KilnSans-Medium.woff2") format("woff2");
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Kiln Sans";
+	src: url("../lib/assets/fonts/KilnSans-SemiBold.woff2") format("woff2");
+	font-weight: 600;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Kiln Sans";
+	src: url("../lib/assets/fonts/KilnSans-Italic.woff2") format("woff2");
+	font-weight: 400;
+	font-style: italic;
+	font-display: swap;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
@@ -29,9 +62,13 @@
 	--color-border-strong: var(--border-strong);
 	--color-focus-ring: var(--focus-ring);
 	--color-danger: var(--danger);
+	--color-danger-text: var(--danger-text);
 	--color-selection: var(--selection);
+	--color-mark-staff: var(--mark-staff);
+	--color-mark-founder: var(--mark-founder);
 	--color-snap-target: var(--snap-target);
 	--color-brand-flame: var(--brand-flame);
+	--color-brand-flame-core: var(--brand-flame-core);
 
 	/* shadcn-svelte vocabulary, mapped onto the same roles. */
 	--color-background: var(--surface);
@@ -64,10 +101,19 @@
 
 	/* A bar with no amount to show: a part of it runs along its length. */
 	--animate-progress: progress-run var(--duration-loop) var(--ease-standard) infinite;
-	/* The flame of the brand's mark, for as long as the pointer or the focus is on the mark. */
-	--animate-flicker: flame-flicker var(--duration-loop) var(--ease-standard) infinite;
+	/*
+	 * The mascot's idle: each of its flame's four frames shows for a quarter of the sway, and
+	 * its eyes shut for the last moments of each blink's span. A frame holds, never fades.
+	 */
+	--animate-ember-f0: ember-f0 var(--duration-ember-sway) steps(1, end) infinite;
+	--animate-ember-f1: ember-f1 var(--duration-ember-sway) steps(1, end) infinite;
+	--animate-ember-f2: ember-f2 var(--duration-ember-sway) steps(1, end) infinite;
+	--animate-ember-f3: ember-f3 var(--duration-ember-sway) steps(1, end) infinite;
+	--animate-ember-awake: ember-awake var(--duration-ember-blink) steps(1, end) infinite;
+	--animate-ember-blink: ember-blink var(--duration-ember-blink) steps(1, end) infinite;
 
 	--font-sans: var(--font-family-ui);
+	--font-site: var(--font-family-site);
 	--font-mono: var(--font-family-mono);
 	--default-transition-duration: var(--duration-base);
 	--default-transition-timing-function: var(--ease-standard);
@@ -82,31 +128,59 @@
 	}
 }
 
-:root {
-	/* How far the flame leans as it flickers, and how much of its height it gives up. */
-	--flame-lean: 5deg;
-	--flame-dip: 0.14;
+@keyframes ember-f0 {
+	0% {
+		visibility: visible;
+	}
+	25% {
+		visibility: hidden;
+	}
 }
-
-/*
- * The flame stands close under the kiln's arch, with its tip to the right: it never grows, and
- * a lean to the right (a negative skew, about its foot) always comes with a dip.
- */
-@keyframes flame-flicker {
-	15% {
-		transform: skewX(var(--flame-lean)) scaleY(calc(1 - var(--flame-dip) / 2));
+@keyframes ember-f1 {
+	0% {
+		visibility: hidden;
 	}
-	30% {
-		transform: skewX(calc(var(--flame-lean) / -2)) scaleY(calc(1 - var(--flame-dip)));
+	25% {
+		visibility: visible;
 	}
-	45% {
-		transform: skewX(calc(var(--flame-lean) / 2));
+	50% {
+		visibility: hidden;
 	}
-	60% {
-		transform: skewX(calc(var(--flame-lean) * -1)) scaleY(calc(1 - var(--flame-dip)));
+}
+@keyframes ember-f2 {
+	0% {
+		visibility: hidden;
 	}
-	80% {
-		transform: skewX(calc(var(--flame-lean) / 2)) scaleY(calc(1 - var(--flame-dip) / 2));
+	50% {
+		visibility: visible;
+	}
+	75% {
+		visibility: hidden;
+	}
+}
+@keyframes ember-f3 {
+	0% {
+		visibility: hidden;
+	}
+	75% {
+		visibility: visible;
+	}
+}
+/* The mascot's eyes shut for the last 4.5% of a blink's span: about a sixth of a second. */
+@keyframes ember-awake {
+	0% {
+		opacity: 1;
+	}
+	95.5% {
+		opacity: 0;
+	}
+}
+@keyframes ember-blink {
+	0% {
+		opacity: 0;
+	}
+	95.5% {
+		opacity: 1;
 	}
 }
 

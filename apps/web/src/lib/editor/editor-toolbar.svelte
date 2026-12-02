@@ -92,7 +92,7 @@
 			disabledReason={editor.canGrowBrush ? undefined : 'Largest brush size'}
 			onclick={() => editor.resizeBrush(1)}
 		/>
-		<span class="text-fg-muted text-xs tabular-nums"><span class="sr-only">Brush size </span>{editor.brush.paintPx}px</span>
+		<span class="text-fg-muted font-mono text-xs tabular-nums"><span class="sr-only">Brush size </span>{editor.brush.paintPx}px</span>
 		<ToolButton
 			size="icon-lg"
 			label="Smaller brush"

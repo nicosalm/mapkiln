@@ -133,7 +133,7 @@ test('draws the heavy world within the frame budget at every magnification', asy
 		};
 	});
 
-	await page.goto('/');
+	await page.goto('/worlds');
 	await page.getByLabel('Import a world file').setInputFiles(file);
 	const opened = Date.now();
 	await page.getByRole('listitem').filter({ hasText: 'Heavy continent' }).getByRole('link').click();

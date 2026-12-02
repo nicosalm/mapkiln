@@ -49,7 +49,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
   2. **Semantic tokens** named for their role, which reference primitives: `--surface`, `--surface-sunken`, `--surface-raised`, `--surface-hover`, `--overlay`, `--fg`, `--fg-muted`, `--accent`, `--border`, `--focus-ring`, `--danger`, `--selection`, `--snap-target`, ...
 - Everything lives in `apps/web/src/lib/styles/tokens.css`. `layout.css` exposes the semantic tokens to Tailwind (`bg-surface`, `text-fg-muted`, `border-border`) and maps shadcn's vocabulary (`primary`, `muted`, `popover`...) onto the same roles, so there is one source.
 - Components and Tailwind utilities use **semantic tokens only**. Never raw hex/rgb values, and never primitives directly.
-- **Light and dark from day one.** `mode-watcher` toggles `.dark` on `<html>` (system / light / dark menu). Themes only **redefine semantic tokens** under `.dark` (or future theme classes). Every UI change is checked in both modes.
+- **Light and dark from day one.** `mode-watcher` toggles `.dark` on `<html>`: a Dark theme button that follows the system until pressed (with accounts, System / Light / Dark in the account menu, PLAN D54). Themes only **redefine semantic tokens** under `.dark` (or future theme classes). Every UI change is checked in both modes.
 - Canvas overlays (selection, snap highlights, handles, cursors drawn in Pixi) read the same tokens through the one bridge, `#lib/theme/canvas-tokens.ts`, refreshed on theme change. No colors are hard-coded in render code.
 - The editor UI theme is separate from **map style packs** (Ink, Parchment). Map colors come from the style pack, not from UI tokens.
 

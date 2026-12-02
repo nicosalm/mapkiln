@@ -1,12 +1,24 @@
 <script lang="ts">
 	import DownloadIcon from '@lucide/svelte/icons/download';
+	import HistoryIcon from '@lucide/svelte/icons/history';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
+	import { MOCK_ACCOUNT } from '#lib/account/mock-account.js';
+	import { MOCK_M5 } from '#lib/account/mock-collab.js';
+	import AccountMenu from '#lib/components/account/account-menu.svelte';
 	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import ThemeMenu from '#lib/components/theme-menu.svelte';
+	import EditorNotices from '#lib/components/mock/editor-notices.svelte';
+	import Pointers from '#lib/components/mock/pointers.svelte';
+	import Presence from '#lib/components/mock/presence.svelte';
+	import ShareDialog from '#lib/components/mock/share-dialog.svelte';
+	import SignInButton from '#lib/components/mock/sign-in-button.svelte';
+	import VersionHistory from '#lib/components/mock/version-history.svelte';
+	import { WORLDS_PATH } from '#lib/components/site/site.js';
+	import { TODO_FRAME } from '#lib/components/site/todo.js';
+	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
@@ -43,6 +55,8 @@
 	/** The top bar's button for the stage's panel: the keyboard goes back to it when Escape closes the panel. */
 	let panelToggle = $state<HTMLButtonElement | null>(null);
 	let spaceHeld = $state(false);
+	let sharing = $state(false);
+	let historyOpen = $state(false);
 	let world: OpenWorld | undefined;
 
 	const SPACE = ' ';
@@ -84,6 +98,21 @@
 			if (!event.repeat || repeats) action(current.editor);
 		};
 	}
+
+	/**
+	 * Version history takes the same place on the right as the stage's panel, so the two take
+	 * turns: opening one closes the other, however it was opened.
+	 */
+	function toggleHistory(editor: Editor): void {
+		historyOpen = !historyOpen;
+		if (historyOpen) STAGE_PANELS[editor.stage].setOpen(editor, false);
+	}
+
+	$effect(() => {
+		if (current.status !== 'ready') return;
+		const editor = current.editor;
+		if (STAGE_PANELS[editor.stage].isOpen(editor)) historyOpen = false;
+	});
 
 	/** Closes the stage's panel, giving the keyboard back to its button if the keyboard was in it. */
 	function closePanel(editor: Editor): void {
@@ -157,7 +186,8 @@
 					const pressed = canvas?.cancelStroke() ?? false;
 					const measured = editor.clearMeasurement();
 					if (pressed || measured || editor.escape()) return;
-					closePanel(editor);
+					if (historyOpen) historyOpen = false;
+					else closePanel(editor);
 				}),
 			},
 			// The library skips held keys by default; `run` decides what a held key does.
@@ -202,7 +232,7 @@
 			<Tooltip.Root>
 				<Tooltip.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} href="/" variant="ghost" size="icon" aria-label="All worlds" class="group/brand">
+						<Button {...props} href={WORLDS_PATH} variant="ghost" size="icon" aria-label="All worlds" class="group/brand">
 							<KilnMark class="size-5" />
 						</Button>
 					{/snippet}
@@ -214,6 +244,12 @@
 			</h1>
 			{#if current.status === 'ready'}
 				<SaveStatus editor={current.editor} />
+				{#if MOCK_M5 && MOCK_ACCOUNT}
+					<Separator orientation="vertical" class={GROUP_GAP} />
+					<Presence />
+					<Button variant="outline" class={TODO_FRAME} onclick={() => (sharing = true)}>Share</Button>
+					<ShareDialog bind:open={sharing} worldName={current.editor.world.summary.name} />
+				{/if}
 			{/if}
 		</div>
 		<div class="flex items-center">
@@ -241,6 +277,26 @@
 					{panel.label}
 				</Toggle>
 				<Separator orientation="vertical" class={GROUP_GAP} />
+				{#if MOCK_M5}
+					<Tooltip.Root>
+						<Tooltip.Trigger>
+							{#snippet child({ props })}
+								<Button
+									{...props}
+									variant="ghost"
+									size="icon"
+									aria-label="Version history"
+									aria-pressed={historyOpen}
+									class={TODO_FRAME}
+									onclick={() => toggleHistory(editor)}
+								>
+									<HistoryIcon />
+								</Button>
+							{/snippet}
+						</Tooltip.Trigger>
+						<Tooltip.Content side="bottom">Version history</Tooltip.Content>
+					</Tooltip.Root>
+				{/if}
 				<Tooltip.Root>
 					<Tooltip.Trigger>
 						{#snippet child({ props })}
@@ -252,7 +308,12 @@
 					<Tooltip.Content side="bottom">{EXPORT_LABEL}</Tooltip.Content>
 				</Tooltip.Root>
 			{/if}
-			<ThemeMenu />
+			{#if MOCK_ACCOUNT}
+				<AccountMenu account={MOCK_ACCOUNT} />
+			{:else}
+				{#if MOCK_M5}<SignInButton />{/if}
+				<ThemeToggle />
+			{/if}
 		</div>
 	</header>
 	<main class="relative flex-1 overflow-hidden">
@@ -265,18 +326,23 @@
 			<ZoomControls editor={current.editor} />
 			{@const Panel = STAGE_PANELS[current.editor.stage].component}
 			<Panel editor={current.editor} />
+			{#if MOCK_M5}
+				<Pointers />
+				<EditorNotices />
+				{#if historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
+			{/if}
 		{:else if current.status === 'missing'}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
 				<p class="font-medium">This world isn't in this browser.</p>
 				<p class="text-fg-muted max-w-sm text-sm">
 					Worlds are saved in the browser where they were made. Import a .world backup from the worlds page to open it here.
 				</p>
-				<Button href="/">Go to your worlds</Button>
+				<Button href={WORLDS_PATH}>Go to your worlds</Button>
 			</div>
 		{:else if current.status === 'error'}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
 				<p class="font-medium">{current.message}</p>
-				<Button href="/">Go to your worlds</Button>
+				<Button href={WORLDS_PATH}>Go to your worlds</Button>
 			</div>
 		{/if}
 		<LoadingBar

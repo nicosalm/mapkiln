@@ -37,7 +37,7 @@
 	<Tooltip.Root>
 		<Tooltip.Trigger>
 			{#snippet child({ props })}
-				<Button {...props} variant="ghost" size="sm" class="min-w-14 tabular-nums" onclick={() => editor.fitWorld()}>
+				<Button {...props} variant="ghost" size="sm" class="min-w-14 font-mono tabular-nums" onclick={() => editor.fitWorld()}>
 					{percent}%
 				</Button>
 			{/snippet}

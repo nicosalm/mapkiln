@@ -18,6 +18,8 @@
 	import { NAMED_TYPES } from '@map/engine';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { EYEBROW } from '../styles/type.js';
 	import type { Editor, RouteListing } from './editor.svelte';
 	import { capitalized, groupLabel, isLine, isPainted } from './names';
 	import { formatDistance } from './scale';
@@ -164,15 +166,15 @@
 {#if editor.outlineOpen}
 	<section
 		aria-label="Outline"
-		class="bg-surface-raised absolute top-3 right-3 bottom-16 flex w-72 flex-col overflow-hidden rounded-lg border shadow-md"
+		class="{PANEL} {PANEL_DOCK}"
 	>
-		<div class="flex items-center justify-between border-b py-1 pr-1 pl-3">
-			<h2 class="text-sm font-semibold">Outline</h2>
+		<div class={PANEL_HEADER}>
+			<h2 class={PANEL_TITLE}>Outline</h2>
 			<Button variant="ghost" size="icon" aria-label="Close outline" onclick={() => (editor.outlineOpen = false)}>
 				<XIcon />
 			</Button>
 		</div>
-		<div class="flex flex-col gap-5 overflow-y-auto p-3">
+		<div class={PANEL_BODY}>
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}
@@ -185,7 +187,7 @@
 			{/if}
 			{#if unplaced.length > 0}
 				<section aria-labelledby={`outline-${UNPLACED_ID}`} class="flex flex-col gap-2">
-					<h3 id={`outline-${UNPLACED_ID}`} class="text-fg-muted text-xs font-semibold tracking-wide uppercase">
+					<h3 id={`outline-${UNPLACED_ID}`} class="text-fg-muted {EYEBROW}">
 						Unplaced
 					</h3>
 					<p class="text-fg-muted text-xs">
@@ -240,7 +242,7 @@
 			{/if}
 			{#each groups as group (group.type)}
 				<section aria-labelledby={`outline-${group.type}`} class="flex flex-col gap-1">
-					<h3 id={`outline-${group.type}`} class="text-fg-muted text-xs font-semibold tracking-wide uppercase">
+					<h3 id={`outline-${group.type}`} class="text-fg-muted {EYEBROW}">
 						{group.label}
 					</h3>
 					<ul class="flex flex-col">
@@ -280,7 +282,7 @@
 			{/each}
 			{#if routes.length > 0}
 				<section aria-labelledby={`outline-${ROUTES_ID}`} class="flex flex-col gap-1">
-					<h3 id={`outline-${ROUTES_ID}`} class="text-fg-muted text-xs font-semibold tracking-wide uppercase">
+					<h3 id={`outline-${ROUTES_ID}`} class="text-fg-muted {EYEBROW}">
 						{capitalized(editor.content.routes.plural)}
 					</h3>
 					<ul class="flex flex-col">

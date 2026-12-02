@@ -6,6 +6,7 @@
 	begun there would run from, and what the one being drawn would run to.
 -->
 <script lang="ts">
+	import { FROSTED } from '../styles/surfaces.js';
 	import { POINT_TAG_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { isSeeded, NAME_GROUPS, nounOf } from './names';
@@ -92,7 +93,7 @@
 
 {#if cue && position}
 	<div
-		class="bg-surface-raised/90 text-fg pointer-events-none absolute z-10 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
+		class="{FROSTED} text-fg pointer-events-none absolute z-10 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
 		style:left="{position.x}px"
 		style:top="{position.y}px"
 		aria-hidden="true"

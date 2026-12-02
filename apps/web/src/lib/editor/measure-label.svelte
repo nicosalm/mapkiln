@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { FROSTED } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import { formatDistance } from './scale';
 	import { worldToScreen } from './view';
@@ -24,7 +25,7 @@
 
 {#if measurement && position && distance}
 	<div
-		class="bg-surface-raised/90 text-fg pointer-events-none absolute rounded-md border px-2 py-1 text-xs tabular-nums shadow-sm"
+		class="{FROSTED} text-fg pointer-events-none absolute rounded-md border px-2 py-1 font-mono text-xs tabular-nums shadow-sm"
 		style:left="{position.x}px"
 		style:top="{position.y}px"
 		aria-hidden="true"

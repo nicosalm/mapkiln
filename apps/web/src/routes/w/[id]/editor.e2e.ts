@@ -16,7 +16,7 @@ type Scheme = 'light' | 'dark';
 const ICON_MARGIN_SHARE = 2 / 24;
 
 async function newWorld(page: Page) {
-	await page.goto('/');
+	await page.goto('/worlds');
 	await page.getByRole('button', { name: 'New world' }).first().click();
 	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
 	await expect(
@@ -124,9 +124,17 @@ async function expectDrawnIn(page: Page, canvas: Locator, style: StylePack, sche
 	}
 }
 
+/** A guest turns the theme with the bar's button; someone signed in (the mock account) chooses it in the account menu. */
 async function chooseTheme(page: Page, scheme: Scheme) {
-	await page.getByRole('button', { name: 'Theme' }).click();
-	await page.getByRole('menuitemradio', { name: scheme === 'dark' ? 'Dark' : 'Light' }).click();
+	const toggle = page.getByRole('button', { name: 'Dark theme' });
+	if (await toggle.count()) {
+		if ((await toggle.getAttribute('aria-pressed')) !== String(scheme === 'dark'))
+			await toggle.click();
+	} else {
+		await page.getByRole('button', { name: 'Account' }).click();
+		await page.getByRole('menuitemradio', { name: scheme === 'dark' ? 'Dark' : 'Light' }).click();
+		await page.keyboard.press('Escape');
+	}
 	const html = page.locator('html');
 	if (scheme === 'dark') await expect(html).toHaveClass(/dark/);
 	else await expect(html).not.toHaveClass(/dark/);
@@ -136,6 +144,11 @@ async function chooseTheme(page: Page, scheme: Scheme) {
 const LAPTOP_WIDTH_PX = 1180;
 /** How far the stages may stand from the middle of the top bar: a pixel either way, in rounding. */
 const CENTERED_WITHIN_PX = 1;
+
+test('leaves out the site’s footer, so the map runs to the window’s foot', async ({ page }) => {
+	await newWorld(page);
+	await expect(page.getByRole('contentinfo')).toHaveCount(0);
+});
 
 test('keeps the stages in the middle of the top bar, with every control one height', async ({
 	page,
@@ -157,7 +170,7 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 		bar.getByRole('button', { name: /^Find/ }),
 		bar.getByRole('button', { name: 'World settings' }),
 		bar.getByRole('button', { name: 'Export backup' }),
-		bar.getByRole('button', { name: 'Theme' }),
+		bar.getByRole('button', { name: /^(Dark theme|Account)$/ }),
 	];
 	const heights = await Promise.all(
 		controls.map(async (control) => (await control.boundingBox())?.height),
@@ -907,7 +920,7 @@ test('views the map without changing it: what is named is selected, and nothing 
 	const changes = await revision(canvas);
 	const strokes = (await canvas.getAttribute('data-op-count')) ?? '';
 
-	await page.getByRole('radio', { name: 'View' }).click();
+	await page.getByRole('radio', { name: 'View', exact: true }).click();
 	await expect(canvas).toHaveAttribute('data-stage', 'view');
 	// Only what looks is at hand: no brush, nothing to take back, no colors to change.
 	await expect(page.getByRole('group', { name: 'Tools' }).getByRole('radio')).toHaveCount(3);

@@ -15,14 +15,16 @@ The wordmark is "mapkiln" set in Bricolage Grotesque at weight 800, with the fin
 - `tile-paper.svg`, `tile-ink.svg`, `tile-ember.svg`: the kiln on a rounded square, for app icons.
 - `favicon.svg`: the small kiln on a square. The kiln is ink in a light colour scheme and paper in a dark one. The app serves its own copy, `apps/web/src/lib/assets/favicon.svg`.
 - `construction.svg`: the kiln drawn over the typeface's own l and n, with its guides.
+- `88x31.png`, `88x31.gif`: a web badge at exactly 88 by 31 pixels, the mascot standing on a line beside "mapkiln" in a bold pixel face whose last n is the kiln, on the deep-sea ground of the dark scheme. The GIF sways and blinks as the footer's mascot does; the site serves it at `/88x31.gif`. Its ember is the sprite in `ember-frames.ts`, pixel for pixel.
 
-The app draws the wordmark and the kiln inline, from `apps/web/src/lib/components/brand/`, so the letters take the text colour and the flame can flicker under the pointer.
+The app draws the wordmark and the kiln inline, from `apps/web/src/lib/components/brand/`, so the letters take the text colour and the kiln can answer the pointer. The kiln is drawn once, in `kiln.svelte`, which the wordmark sets as its last letter, with its joints only where a mark is large enough for them (`bricks`); the header, the footer and the editor use the small marks. While a mark is pointed at or focused, light rises inside the arch and shows through the joints where they are drawn, the flame's heart turns amber, and the flame bends with the pointer's movement and ducks under a press; nothing moves at rest or under reduced motion (PLAN D106).
 
 ## Colours
 
 - Ink `#1B2538`: letters and brick.
 - Ember `#E8541E`: the flame only.
 - Paper `#F6F0E4`: ground.
+- Amber `#FFC95E`: the flame's heart, and the light nearest it, while a mark in the app is pointed at. Never in print or at rest.
 
 Contrast: ink on paper 13.5 to 1, ember on paper 3.2 to 1, ember on ink 4.2 to 1. Ember passes the 3 to 1 needed for graphics and not the 4.5 to 1 needed for text, so it is never used for words.
 
@@ -42,6 +44,10 @@ Every measure comes from Bricolage Grotesque at weight 800, width 100, optical s
 - The arch has five bricks. The joints between them, and between arch and pier, are 0.058 of the x-height wide.
 - The flame is six cubic curves cut flat at the baseline. It is at most 0.68 of the opening's width and 0.9 of its height.
 - The small files leave out the joints and draw the flame 12% larger.
+
+## Mascot
+
+A pixel ember, the kiln's own flame come alive: its lopsided tip and side lick, two eyes with a glint, an amber heart low in its body. It is 16 by 21 pixels, drawn at two screen pixels to one so its edges stay crisp, in deep ember (outline), ember, light ember, amber and a pale core, with ink eyes and a white glint. It stands on the site footer's top line over the wordmark's kiln; its flame sways through four frames and it blinks now and then, and it stands still under reduced motion. Its frames are `apps/web/src/lib/components/brand/ember-frames.ts`, its colors the `--mascot-*` tokens. It is drawn as our own fire spirit, after none in particular.
 
 ## Typeface
 

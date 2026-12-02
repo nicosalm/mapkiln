@@ -6,10 +6,12 @@
 -->
 <script lang="ts">
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { CommandRootApi } from '#lib/components/ui/command/command.svelte';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { PANEL, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
 	import { capitalized } from './names';
@@ -85,8 +87,17 @@
 	title="Find a name"
 	description="Type part of a name to find what bears it on the map."
 	shouldFilter={false}
+	class="{PANEL} rounded-lg! ring-0"
 >
 	<Command.Input bind:value={typed} placeholder="Type part of a name" aria-controls={listId} {onkeydown} />
+	<!-- The header stands on top, but the field is the dialog's one stop for the keyboard, where Tab goes down the
+	     names found; Escape closes it, so the close button is for the pointer. -->
+	<div class="{PANEL_HEADER} order-first -mx-1 -mt-1 mb-1">
+		<h2 class={PANEL_TITLE}>Find a name</h2>
+		<Button variant="ghost" size="icon" aria-label="Close find" tabindex={-1} onclick={() => (open = false)}>
+			<XIcon />
+		</Button>
+	</div>
 	<Command.List id={listId}>
 		<Command.Empty>
 			{#if findable.length === 0}
