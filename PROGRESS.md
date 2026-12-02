@@ -1073,7 +1073,7 @@ Checked by screenshots at 1,440 px in both schemes. Component tests: the header'
 
 **The measurements** (PLAN D87, D89, M5's exit): a run of 20,000 edits as a person makes them (the editor's brush at its sizes and magnifications, one in ten undone, settlements and roads among them) keeps about 490 bytes an edit, growing in a straight line: 9.8 MB as the room stores it, 7.3 MB as a `.world` file, loaded in 65 ms. A loaded document takes 1.5 times its stored size in memory, and a room holds up to about 3.5 times it at once (the document, a whole copy for a merge or a new client's first sync, the parts read on waking). So the limit is 16 MB (`DOC_LIMIT_BYTES`): some 33,000 edits, a room's peak near 56 MB of the 128 MB its isolate shares, and under the 32 MiB a room takes in one message, which a claimed guest world is. Cloudflare bills no duration while a room hibernates with sockets open, and a hidden tab sends nothing, so staying connected costs nothing and reconnecting only one role read more than waking: `IDLE_DISCONNECT_MS` is 30 minutes, to bound what a forgotten tab does with others' edits. A test holds an edit under 600 bytes, so the limit is set again should edits grow.
 
-**Next:** billing alerts. The preview has M5 to sharing and email; the two-factor, deletion and thumbnail migrations, the R2 buckets (`mapkiln-blobs-preview`) and the new limit go with the next deployment.
+**Next:** billing alerts. The preview has all of M5 so far (2026-12-02): the two-factor, deletion and thumbnail migrations pushed, R2 enabled with `mapkiln-blobs-preview` and `mapkiln-blobs` made, and both Workers deployed with the bucket and the 16 MB limit.
 
 ## Next up
 
