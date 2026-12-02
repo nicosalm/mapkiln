@@ -1,0 +1,26 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import {
+	DISPLAY_NAME_MAX_LENGTH,
+	WORLD_DESCRIPTION_MAX_LENGTH,
+	WORLD_NAME_MAX_LENGTH,
+} from './limits';
+
+const MIGRATIONS = join(import.meta.dirname, '../../../../../supabase/migrations');
+
+function sqlLimit(name: string): number | undefined {
+	const sql = readdirSync(MIGRATIONS)
+		.filter((file) => file.endsWith('.sql'))
+		.map((file) => readFileSync(join(MIGRATIONS, file), 'utf8'))
+		.join('\n');
+	const pattern = new RegExp(`function private\\.${name}\\(\\)[^$]*\\$\\$\\s*select (\\d+)`, 'g');
+	const definitions = [...sql.matchAll(pattern)].map((match) => Number(match[1]));
+	return definitions.at(-1);
+}
+
+it('holds names and descriptions to the lengths Postgres holds them to', () => {
+	expect(sqlLimit('display_name_max_length')).toBe(DISPLAY_NAME_MAX_LENGTH);
+	expect(sqlLimit('world_name_max_length')).toBe(WORLD_NAME_MAX_LENGTH);
+	expect(sqlLimit('world_description_max_length')).toBe(WORLD_DESCRIPTION_MAX_LENGTH);
+});

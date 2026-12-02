@@ -1,7 +1,7 @@
 <!--
-	The account menu (PLAN D54): the avatar in the bar opens it, with the person's name and karma
-	(D86) at its head, then account settings, the theme as System, Light or Dark, and sign out. A
-	mock until accounts exist (M5), outlined in red; nothing in it signs anyone in or out.
+	The account menu (PLAN D54): the avatar in the bar opens it, with the person's name, their mark
+	(D91) and karma (D86) at its head, then account settings, the theme as System, Light or Dark,
+	and sign out. Marks and karma arrive with the gallery (M6b) and show once given.
 -->
 <script lang="ts">
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -10,12 +10,19 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { setMode, userPrefersMode } from 'mode-watcher';
-	import { MARK_LABELS, type MockAccount, shownMark } from '../../account/mock-account';
-	import { TODO_FRAME } from '../site/todo.js';
+	import { MARK_LABELS, type Mark, shownMark } from '../../account/marks';
 	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
 	import Avatar from './avatar.svelte';
 
-	let { account }: { account: MockAccount } = $props();
+	let {
+		account,
+		onsignout,
+	}: {
+		account: { name: string; photo?: string; marks?: readonly Mark[]; karma?: number };
+		onsignout: () => void;
+	} = $props();
+
+	const mark = $derived(shownMark(account.marks ?? []));
 
 	const THEMES = [
 		{ value: 'system', label: 'System', icon: MonitorIcon },
@@ -29,25 +36,24 @@
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger aria-label="Account">
 		{#snippet child({ props })}
-			<button {...props} type="button" class="focus-visible:ring-focus-ring/50 ml-2 flex size-8 items-center justify-center rounded-full outline-none focus-visible:ring-3">
-				<span class="block rounded-full {TODO_FRAME}">
-					<Avatar photo={account.photo} name={account.name} mark={shownMark(account.marks)} tooltip={false} />
-				</span>
+			<button {...props} type="button" class="focus-visible:ring-focus-ring/50 flex size-8 items-center justify-center rounded-full outline-none focus-visible:ring-3">
+				<Avatar photo={account.photo} name={account.name} {mark} tooltip={false} />
 			</button>
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-60">
 		<div class="flex items-center gap-3 px-2 py-2">
-			<Avatar photo={account.photo} name={account.name} mark={shownMark(account.marks)} size="md" tooltip={false} />
+			<Avatar photo={account.photo} name={account.name} {mark} size="md" tooltip={false} />
 			<div class="flex min-w-0 flex-col">
 				<span class="truncate font-semibold">{account.name}</span>
-				{#if shownMark(account.marks)}
-					<span class="text-fg-muted text-sm">{MARK_LABELS[shownMark(account.marks) ?? 'staff']}</span>
+				{#if mark}
+					<span class="text-fg-muted text-sm">{MARK_LABELS[mark]}</span>
 				{/if}
-				<span class="text-fg-muted text-sm">{account.karma} karma</span>
+				{#if account.karma !== undefined}
+					<span class="text-fg-muted text-sm">{account.karma} karma</span>
+				{/if}
 			</div>
 		</div>
-		<p class="text-danger-text px-2 pb-2 text-xs">Mock: accounts arrive in M5.</p>
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
@@ -62,6 +68,6 @@
 			{/each}
 		</DropdownMenu.RadioGroup>
 		<DropdownMenu.Separator />
-		<DropdownMenu.Item class="text-danger-text"><LogOutIcon />Sign out (mock)</DropdownMenu.Item>
+		<DropdownMenu.Item onSelect={onsignout}><LogOutIcon />Sign out</DropdownMenu.Item>
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

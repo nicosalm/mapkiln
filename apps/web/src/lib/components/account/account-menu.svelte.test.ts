@@ -1,29 +1,30 @@
 // The app's own styles: axe judges the menu as it is drawn.
 import '../../../routes/layout.css';
 import axe from 'axe-core';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { type MockAccount, shownMark } from '../../account/mock-account';
+import { type Mark, shownMark } from '../../account/marks';
 import PagePart from '../../testing/page-part.svelte';
 import AccountMenu from './account-menu.svelte';
 
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
-const account: MockAccount = {
+const account = {
 	name: 'Ada Lane',
 	photo: PIXEL,
-	email: 'ada@example.com',
 	karma: 7,
-	createdAt: '2026-11-23',
-	marks: ['founder', 'staff'],
+	marks: ['founder', 'staff'] satisfies Mark[],
 };
 
-async function shown() {
+async function shown(props: { account: object; onsignout?: () => void } = { account }) {
 	const target = document.body.appendChild(document.createElement('div'));
 	onTestFinished(() => {
 		target.remove();
 	});
-	await render(PagePart, { target, props: { component: AccountMenu, props: { account } } });
+	await render(PagePart, {
+		target,
+		props: { component: AccountMenu, props: { onsignout: () => {}, ...props } },
+	});
 }
 
 describe('account menu', () => {
@@ -49,5 +50,22 @@ describe('account menu', () => {
 		// The menu is portaled to the body, outside the test's landmarks, as it is outside the page's in the app.
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	it('signs out from its last item', async () => {
+		const onsignout = vi.fn();
+		await shown({ account, onsignout });
+		await page.getByRole('button', { name: 'Account' }).click();
+		await page.getByRole('menuitem', { name: 'Sign out' }).click();
+		expect(onsignout).toHaveBeenCalledOnce();
+	});
+
+	it('leaves out the mark and karma until an account has them', async () => {
+		await shown({ account: { name: 'Bo Reyes' } });
+		await page.getByRole('button', { name: 'Account' }).click();
+		const menu = page.getByRole('menu');
+		await expect.element(menu.getByText('Bo Reyes')).toBeVisible();
+		expect(menu.getByText(/karma/).elements()).toEqual([]);
+		expect(menu.getByText('MapKiln staff').elements()).toEqual([]);
 	});
 });

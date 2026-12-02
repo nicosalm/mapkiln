@@ -7,13 +7,9 @@
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { MOCK_ACCOUNT } from '../../account/mock-account';
-	import { MOCK_M5 } from '../../account/mock-collab';
 	import { startWorld } from '../../worlds/start.js';
-	import AccountMenu from '../account/account-menu.svelte';
+	import AccountControl from '../account/account-control.svelte';
 	import Wordmark from '../brand/wordmark.svelte';
-	import SignInButton from '../mock/sign-in-button.svelte';
-	import ThemeToggle from '../theme-toggle.svelte';
 	import { Button } from '../ui/button/index.js';
 	import { HERO_START_ID, SITE_COLUMN, SITE_NAV, WORLDS_PATH } from './site.js';
 
@@ -60,6 +56,9 @@
 		};
 	});
 
+	/** Between the bar's controls; Start drawing keeps the same space after it, inside its fold. */
+	const CONTROLS_GAP = 'gap-2';
+	const START_TRAIL = 'pr-2';
 	const LINK = 'text-fg hover:text-fg-muted focus-visible:ring-focus-ring/50 rounded-sm font-medium outline-none focus-visible:ring-3 max-sm:hidden';
 	const links = $derived([...SITE_NAV, ...(worlds ? [{ label: 'Your worlds', href: WORLDS_PATH }] : [])]);
 </script>
@@ -74,6 +73,7 @@
 				<a href={link.href} class={LINK} aria-current={current === link.href ? 'page' : undefined}>{link.label}</a>
 			{/each}
 			<div class="flex items-center">
+				<!-- Start drawing carries the space after it inside the part that folds away, so the links stand as far from whatever comes first. -->
 				{#if start}
 					<div
 						class={[
@@ -84,16 +84,15 @@
 						inert={heroStartShown}
 					>
 						<div class="overflow-hidden">
-							<Button onclick={startWorld} class="mr-2">Start drawing</Button>
+							<div class={START_TRAIL}>
+								<Button onclick={startWorld}>Start drawing</Button>
+							</div>
 						</div>
 					</div>
 				{/if}
-				{#if MOCK_ACCOUNT}
-					<AccountMenu account={MOCK_ACCOUNT} />
-				{:else}
-					{#if MOCK_M5}<SignInButton />{/if}
-					<ThemeToggle />
-				{/if}
+				<div class="flex items-center {CONTROLS_GAP}">
+					<AccountControl />
+				</div>
 			</div>
 		</nav>
 	</div>

@@ -1,0 +1,116 @@
+// Signing in and signing up, one flow for both (PLAN D53): a provider, a passkey, or a code sent
+// by email. Signing in with a code makes the account the first time; the bot check at sign-up
+// (D95) gives a token that goes with each request Supabase checks.
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { forgetAttempt, type Provider, rememberAttempt } from './sign-in-methods';
+
+/** The length of the code Supabase sends (`auth.email.otp_length` in supabase/config.toml). */
+export const SIGN_IN_CODE_LENGTH = 6;
+
+export type SignInStep = { kind: 'choose' } | { kind: 'code'; email: string };
+
+/** What a person is told when a step fails, by Supabase's error code. */
+const ERROR_COPY: Record<string, string> = {
+	otp_expired: 'That code has expired, or is not the one sent. Check it, or send a new code.',
+	over_email_send_rate_limit: 'A code was sent a moment ago. Wait a minute before asking again.',
+	captcha_failed: 'The check against bots did not pass. Try it again.',
+	email_address_invalid: 'That email address cannot receive codes. Check it and try again.',
+	user_banned: 'This account is suspended.',
+};
+const FALLBACK_COPY = 'Signing in did not work. Try again.';
+/** A person closing the browser's passkey prompt is not an error worth a message. */
+const CANCELLED_PASSKEY = { name: 'NotAllowedError', code: 'ERROR_CEREMONY_ABORTED' };
+
+interface FlowError {
+	code?: string;
+	name?: string;
+}
+
+const isCancelledPasskey = (error: FlowError) =>
+	error.name === CANCELLED_PASSKEY.name || error.code === CANCELLED_PASSKEY.code;
+
+export class SignInFlow {
+	step = $state<SignInStep>({ kind: 'choose' });
+	busy = $state(false);
+	error = $state<string | undefined>(undefined);
+
+	constructor(
+		private readonly client: SupabaseClient,
+		/** Where a provider sends the person back to. */
+		private readonly returnUrl: () => string,
+		/** The bot check's next token, when the deployment asks for one. */
+		private readonly captchaToken: () => Promise<string | undefined> = async () => undefined,
+	) {}
+
+	async sendCode(rawEmail: string): Promise<void> {
+		const email = rawEmail.trim();
+		await this.run('email', async () => {
+			const { error } = await this.client.auth.signInWithOtp({
+				email,
+				options: { shouldCreateUser: true, captchaToken: await this.captchaToken() },
+			});
+			if (!error) this.step = { kind: 'code', email };
+			return error;
+		});
+	}
+
+	async verifyCode(rawCode: string): Promise<void> {
+		if (this.step.kind !== 'code') return;
+		const { email } = this.step;
+		const token = rawCode.replace(/\s/g, '');
+		await this.run('email', async () => {
+			const { error } = await this.client.auth.verifyOtp({ email, token, type: 'email' });
+			return error;
+		});
+	}
+
+	async withProvider(provider: Provider): Promise<void> {
+		await this.run(provider, async () => {
+			const { error } = await this.client.auth.signInWithOAuth({
+				provider,
+				options: { redirectTo: this.returnUrl() },
+			});
+			return error;
+		});
+	}
+
+	async withPasskey(): Promise<void> {
+		await this.run('passkey', async () => {
+			try {
+				const { error } = await this.client.auth.signInWithPasskey({
+					options: { captchaToken: await this.captchaToken() },
+				});
+				return error && isCancelledPasskey(error) ? null : error;
+			} catch (error) {
+				if (error instanceof Error && isCancelledPasskey(error)) return null;
+				throw error;
+			}
+		});
+	}
+
+	back(): void {
+		this.step = { kind: 'choose' };
+		this.error = undefined;
+	}
+
+	private async run(
+		method: Parameters<typeof rememberAttempt>[0],
+		attempt: () => Promise<FlowError | null>,
+	) {
+		this.busy = true;
+		this.error = undefined;
+		rememberAttempt(method);
+		try {
+			const error = await attempt();
+			if (error) {
+				forgetAttempt();
+				this.error = (error.code && ERROR_COPY[error.code]) || FALLBACK_COPY;
+			}
+		} catch {
+			forgetAttempt();
+			this.error = FALLBACK_COPY;
+		} finally {
+			this.busy = false;
+		}
+	}
+}

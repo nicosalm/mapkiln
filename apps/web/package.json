@@ -54,6 +54,8 @@
 		"@map/scene": "workspace:*",
 		"@map/shared": "workspace:*",
 		"@map/text": "workspace:*",
+		"@supabase/ssr": "^0.12.7",
+		"@supabase/supabase-js": "^2.120.0",
 		"comlink": "^4.4.2",
 		"idb-keyval": "^6.3.0",
 		"y-indexeddb": "^9.0.12",

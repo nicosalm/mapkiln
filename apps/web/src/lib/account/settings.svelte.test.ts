@@ -1,0 +1,123 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { describe, expect, it, vi } from 'vitest';
+import { DISPLAY_NAME_MAX_LENGTH } from './limits';
+import { AccountSettings } from './settings.svelte';
+
+const USER_ID = 'u1';
+const PASSKEY = { id: 'pk1', created_at: '2026-12-01T00:00:00Z' };
+
+function fakeClient(options: { updateError?: unknown; registerError?: unknown } = {}) {
+	const updates: unknown[] = [];
+	let passkeys = [PASSKEY];
+	const client = {
+		auth: {
+			getUser: async () => ({
+				data: {
+					user: {
+						identities: [
+							{ provider: 'google', identity_data: { email: 'ada@example.com' } },
+							{ provider: 'email', identity_data: {} },
+						],
+					},
+				},
+			}),
+			registerPasskey: vi.fn(async () => {
+				if (options.registerError) return { data: null, error: options.registerError };
+				passkeys = [...passkeys, { id: 'pk2', created_at: '2026-12-02T00:00:00Z' }];
+				return { data: { id: 'pk2' }, error: null };
+			}),
+			passkey: {
+				list: async () => ({ data: passkeys, error: null }),
+				delete: vi.fn(async ({ passkeyId }: { passkeyId: string }) => {
+					passkeys = passkeys.filter((passkey) => passkey.id !== passkeyId);
+					return { data: null, error: null };
+				}),
+			},
+		},
+		from: (table: string) => ({
+			update: (values: unknown) => ({
+				eq: async (column: string, value: string) => {
+					updates.push({ table, values, column, value });
+					return { error: options.updateError ?? null };
+				},
+			}),
+		}),
+	} as unknown as SupabaseClient;
+	return { client, updates };
+}
+
+describe('account settings', () => {
+	it('lists the ways the person signs in and their passkeys', async () => {
+		const { client } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.load();
+		expect(settings.identities).toEqual([
+			{ provider: 'google', email: 'ada@example.com' },
+			{ provider: 'email', email: undefined },
+		]);
+		expect(settings.passkeys).toEqual([PASSKEY]);
+	});
+
+	it('saves the name trimmed and cut to fit, an empty one as none, and tells the bars', async () => {
+		const { client, updates } = fakeClient();
+		const saved = vi.fn(async () => {});
+		const settings = new AccountSettings(client, USER_ID, saved);
+		await settings.saveProfile({
+			displayName: `  ${'x'.repeat(DISPLAY_NAME_MAX_LENGTH + 5)} `,
+			avatarHidden: true,
+		});
+		await settings.saveProfile({ displayName: '   ', avatarHidden: false });
+		expect(updates).toEqual([
+			{
+				table: 'profiles',
+				values: { display_name: 'x'.repeat(DISPLAY_NAME_MAX_LENGTH), avatar_hidden: true },
+				column: 'id',
+				value: USER_ID,
+			},
+			{
+				table: 'profiles',
+				values: { display_name: null, avatar_hidden: false },
+				column: 'id',
+				value: USER_ID,
+			},
+		]);
+		expect(saved).toHaveBeenCalledTimes(2);
+	});
+
+	it('says when a change did not save, and leaves the bars as they were', async () => {
+		const { client } = fakeClient({ updateError: { code: '23514' } });
+		const saved = vi.fn(async () => {});
+		const settings = new AccountSettings(client, USER_ID, saved);
+		await settings.saveProfile({ displayName: 'Ada', avatarHidden: false });
+		expect(settings.error).toBe('That did not save. Try again.');
+		expect(saved).not.toHaveBeenCalled();
+	});
+
+	it('adds and removes passkeys, showing the list as it then stands', async () => {
+		const { client } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.load();
+		await settings.addPasskey();
+		expect(settings.passkeys.map((passkey) => passkey.id)).toEqual(['pk1', 'pk2']);
+		await settings.removePasskey('pk1');
+		expect(settings.passkeys.map((passkey) => passkey.id)).toEqual(['pk2']);
+		expect(settings.error).toBeUndefined();
+	});
+
+	it('says nothing when the person closes the passkey prompt, and reports a real failure', async () => {
+		const cancelled = new AccountSettings(
+			fakeClient({ registerError: { name: 'NotAllowedError' } }).client,
+			USER_ID,
+			async () => {},
+		);
+		await cancelled.addPasskey();
+		expect(cancelled.error).toBeUndefined();
+		const failed = new AccountSettings(
+			fakeClient({ registerError: { name: 'AuthApiError' } }).client,
+			USER_ID,
+			async () => {},
+		);
+		await failed.addPasskey();
+		expect(failed.error).toBe('The passkey was not added. Try again.');
+	});
+});

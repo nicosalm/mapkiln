@@ -1,0 +1,302 @@
+// One room per world (PLAN D18): the live document, who is connected and in what role, and their
+// presence. Sockets use the hibernation API, so a room with only quiet tabs in it sleeps; what a
+// socket needs to survive that sleep lives in its attachment, and the document is read back from
+// SQLite when the room wakes.
+
+import { DurableObject } from 'cloudflare:workers';
+import { migrate, SCHEMA_VERSION } from '@map/doc';
+import {
+	BinaryKind,
+	CloseCode,
+	canWrite,
+	encodeMessage,
+	PROTOCOL_VERSION,
+	parseHello,
+	REFUSAL_CLOSE_CODES,
+	type Refusal,
+	type Rejection,
+	type Role,
+	type ServerMessage,
+} from '@map/sync';
+import * as decoding from 'lib0/decoding';
+import * as encoding from 'lib0/encoding';
+import * as awarenessProtocol from 'y-protocols/awareness';
+import * as syncProtocol from 'y-protocols/sync';
+import * as Y from 'yjs';
+import { lookupRole, verifyToken } from './auth';
+import { DocStore } from './doc-store';
+import { HttpStatus } from './http';
+import { mirrorWorld } from './mirror';
+
+/** How often the room copies a world's size and last change to Postgres (DATA_MODEL §8). */
+export const MIRROR_INTERVAL_MS = 30_000;
+export const WORLD_ID_HEADER = 'x-world-id';
+
+type Attachment =
+	| { state: 'pending'; worldId: string }
+	| {
+			state: 'joined';
+			worldId: string;
+			userId: string;
+			role: Role;
+			/** Presence client ids this socket speaks for, with the last clock seen for each. */
+			presence: Record<number, number>;
+			/**
+			 * Why this socket's edits are no longer kept, once one has been refused. Every later
+			 * edit from the same client builds on the refused one, so none could be taken in; the
+			 * client is told once.
+			 */
+			refused?: Rejection;
+	  };
+
+export class WorldRoom extends DurableObject<Env> {
+	private readonly doc = new Y.Doc();
+	private readonly awareness = new awarenessProtocol.Awareness(this.doc);
+	private readonly store: DocStore;
+	private readonly handshaking = new WeakSet<WebSocket>();
+
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx, env);
+		this.awareness.setLocalState(null);
+		clearInterval(this.awareness._checkInterval);
+		this.store = new DocStore(ctx.storage.sql);
+		ctx.blockConcurrencyWhile(async () => {
+			this.store.load(this.doc);
+			this.doc.on('update', (update: Uint8Array, origin: unknown) =>
+				this.onDocUpdate(update, origin),
+			);
+			migrate(this.doc);
+		});
+	}
+
+	override async fetch(request: Request): Promise<Response> {
+		const worldId = request.headers.get(WORLD_ID_HEADER);
+		if (request.headers.get('upgrade') !== 'websocket' || !worldId) {
+			return new Response('Expected a WebSocket upgrade', { status: HttpStatus.upgradeRequired });
+		}
+		const { 0: client, 1: server } = new WebSocketPair();
+		this.ctx.acceptWebSocket(server);
+		server.serializeAttachment({ state: 'pending', worldId } satisfies Attachment);
+		return new Response(null, { status: HttpStatus.switchingProtocols, webSocket: client });
+	}
+
+	override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+		const attachment = ws.deserializeAttachment() as Attachment;
+		if (attachment.state === 'pending') {
+			await this.handshake(ws, attachment, message);
+			return;
+		}
+		if (typeof message === 'string') return;
+		this.receive(ws, attachment, new Uint8Array(message));
+	}
+
+	override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+		const attachment = ws.deserializeAttachment() as Attachment;
+		if (attachment.state === 'joined') this.dropPresence(ws, attachment);
+		try {
+			ws.close(code);
+		} catch {
+			// Already closed by the client.
+		}
+	}
+
+	override async alarm(): Promise<void> {
+		const worldId = this.ctx.storage.kv.get<string>('worldId');
+		if (worldId) await mirrorWorld(this.env, worldId, this.store.bytes);
+	}
+
+	private async handshake(ws: WebSocket, attachment: Attachment, message: string | ArrayBuffer) {
+		const hello = typeof message === 'string' ? parseHello(message) : undefined;
+		if (!hello || this.handshaking.has(ws)) {
+			ws.close(CloseCode.badRequest, 'Expected one hello');
+			return;
+		}
+		this.handshaking.add(ws);
+		if (hello.protocol !== PROTOCOL_VERSION || hello.schema < SCHEMA_VERSION) {
+			this.refuse(ws, 'update-app');
+			return;
+		}
+		if (hello.schema > SCHEMA_VERSION) {
+			this.refuse(ws, 'server-behind');
+			return;
+		}
+		const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = this.env;
+		const userId = await verifyToken(SUPABASE_URL, hello.token);
+		if (!userId) {
+			this.refuse(ws, 'unauthorized');
+			return;
+		}
+		const role = await lookupRole(
+			SUPABASE_URL,
+			SUPABASE_PUBLISHABLE_KEY,
+			hello.token,
+			attachment.worldId,
+			userId,
+		);
+		if (!role) {
+			this.refuse(ws, 'forbidden');
+			return;
+		}
+		this.ctx.storage.kv.put('worldId', attachment.worldId);
+		ws.serializeAttachment({
+			state: 'joined',
+			worldId: attachment.worldId,
+			userId,
+			role,
+			presence: {},
+		} satisfies Attachment);
+		this.send(ws, {
+			type: 'welcome',
+			role,
+			schema: SCHEMA_VERSION,
+			docBytes: this.store.bytes,
+			limitBytes: this.env.DOC_LIMIT_BYTES,
+		});
+		const sync = encoding.createEncoder();
+		encoding.writeVarUint(sync, BinaryKind.sync);
+		syncProtocol.writeSyncStep1(sync, this.doc);
+		ws.send(encoding.toUint8Array(sync));
+		const others = [...this.awareness.getStates().keys()];
+		if (others.length > 0) {
+			ws.send(awarenessMessage(awarenessProtocol.encodeAwarenessUpdate(this.awareness, others)));
+		}
+	}
+
+	private refuse(ws: WebSocket, reason: Refusal) {
+		this.send(ws, { type: 'refused', reason });
+		ws.close(REFUSAL_CLOSE_CODES[reason], reason);
+	}
+
+	private receive(ws: WebSocket, attachment: Attachment & { state: 'joined' }, data: Uint8Array) {
+		const decoder = decoding.createDecoder(data);
+		const kind = decoding.readVarUint(decoder);
+		if (kind === BinaryKind.sync) {
+			const step = decoding.readVarUint(decoder);
+			if (step === syncProtocol.messageYjsSyncStep1) {
+				const reply = encoding.createEncoder();
+				encoding.writeVarUint(reply, BinaryKind.sync);
+				syncProtocol.readSyncStep1(decoder, reply, this.doc);
+				ws.send(encoding.toUint8Array(reply));
+			} else {
+				this.receiveUpdate(ws, attachment, decoding.readVarUint8Array(decoder));
+			}
+		} else if (kind === BinaryKind.awareness) {
+			this.receivePresence(ws, attachment, decoding.readVarUint8Array(decoder));
+		}
+	}
+
+	private receiveUpdate(
+		ws: WebSocket,
+		attachment: Attachment & { state: 'joined' },
+		update: Uint8Array,
+	) {
+		if (attachment.refused || isEmptyUpdate(update)) return;
+		if (!canWrite(attachment.role)) {
+			this.reject(ws, attachment, 'read-only');
+		} else if (this.store.bytes + update.byteLength > this.env.DOC_LIMIT_BYTES) {
+			this.reject(ws, attachment, 'too-large');
+		} else {
+			Y.applyUpdate(this.doc, update, ws);
+		}
+	}
+
+	private reject(ws: WebSocket, attachment: Attachment & { state: 'joined' }, reason: Rejection) {
+		ws.serializeAttachment({ ...attachment, refused: reason } satisfies Attachment);
+		this.send(ws, { type: 'rejected', reason });
+	}
+
+	private onDocUpdate(update: Uint8Array, origin: unknown) {
+		if (this.store.append(update)) this.store.merge(this.doc);
+		const message = encoding.createEncoder();
+		encoding.writeVarUint(message, BinaryKind.sync);
+		syncProtocol.writeUpdate(message, update);
+		this.broadcast(encoding.toUint8Array(message), origin);
+		void this.scheduleMirror();
+	}
+
+	private async scheduleMirror() {
+		if ((await this.ctx.storage.getAlarm()) === null) {
+			await this.ctx.storage.setAlarm(Date.now() + MIRROR_INTERVAL_MS);
+		}
+	}
+
+	private receivePresence(
+		ws: WebSocket,
+		attachment: Attachment & { state: 'joined' },
+		update: Uint8Array,
+	) {
+		awarenessProtocol.applyAwarenessUpdate(this.awareness, update, ws);
+		const presence = { ...attachment.presence };
+		for (const id of presenceIds(update)) {
+			const clock = this.awareness.meta.get(id)?.clock;
+			if (clock === undefined) continue;
+			if (this.awareness.getStates().has(id)) presence[id] = clock;
+			else delete presence[id];
+		}
+		ws.serializeAttachment({ ...attachment, presence } satisfies Attachment);
+		this.broadcast(awarenessMessage(update), ws);
+	}
+
+	/**
+	 * Tells everyone else a closed socket's people have gone. After the room has slept its
+	 * presence is empty, so the removal is written from the clocks the attachment kept.
+	 */
+	private dropPresence(ws: WebSocket, attachment: Attachment & { state: 'joined' }) {
+		const ids = Object.keys(attachment.presence).map(Number);
+		if (ids.length === 0) return;
+		const removal = encoding.createEncoder();
+		encoding.writeVarUint(removal, ids.length);
+		for (const id of ids) {
+			const clock = Math.max(this.awareness.meta.get(id)?.clock ?? 0, attachment.presence[id] ?? 0);
+			encoding.writeVarUint(removal, id);
+			encoding.writeVarUint(removal, clock + 1);
+			encoding.writeVarString(removal, JSON.stringify(null));
+		}
+		const update = encoding.toUint8Array(removal);
+		awarenessProtocol.applyAwarenessUpdate(this.awareness, update, null);
+		this.broadcast(awarenessMessage(update), ws);
+	}
+
+	private broadcast(message: Uint8Array, except: unknown) {
+		for (const socket of this.ctx.getWebSockets()) {
+			if (socket === except) continue;
+			const attachment = socket.deserializeAttachment() as Attachment;
+			if (attachment.state !== 'joined') continue;
+			try {
+				socket.send(message);
+			} catch {
+				// Closing; its close handler tidies up.
+			}
+		}
+	}
+
+	private send(ws: WebSocket, message: ServerMessage) {
+		ws.send(encodeMessage(message));
+	}
+}
+
+function awarenessMessage(update: Uint8Array): Uint8Array {
+	const message = encoding.createEncoder();
+	encoding.writeVarUint(message, BinaryKind.awareness);
+	encoding.writeVarUint8Array(message, update);
+	return encoding.toUint8Array(message);
+}
+
+/** The client ids an awareness update speaks for. */
+function presenceIds(update: Uint8Array): number[] {
+	const decoder = decoding.createDecoder(update);
+	const count = decoding.readVarUint(decoder);
+	const ids: number[] = [];
+	for (let i = 0; i < count; i += 1) {
+		ids.push(decoding.readVarUint(decoder));
+		decoding.readVarUint(decoder);
+		decoding.readVarString(decoder);
+	}
+	return ids;
+}
+
+/** True when an update carries nothing: no new items and nothing deleted. */
+export function isEmptyUpdate(update: Uint8Array): boolean {
+	const { structs, ds } = Y.decodeUpdate(update);
+	return structs.length === 0 && ds.clients.size === 0;
+}

@@ -1,0 +1,11 @@
+export const HttpStatus = {
+	switchingProtocols: 101,
+	ok: 200,
+	noContent: 204,
+	forbidden: 403,
+	notFound: 404,
+	upgradeRequired: 426,
+} as const;
+
+/** A WebSocket closed with nothing wrong (RFC 6455 §7.4.1). */
+export const NORMAL_CLOSURE = 1000;

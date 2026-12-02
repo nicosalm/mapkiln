@@ -1,0 +1,101 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SignInFlow } from './sign-in-flow.svelte';
+import { confirmAttempt, lastUsedMethod } from './sign-in-methods';
+
+const RETURN_URL = 'https://mapkiln.test/sign-in?next=%2Fworlds';
+const CAPTCHA = 'captcha-token';
+
+function fakeAuth(overrides: Record<string, unknown> = {}) {
+	const ok = vi.fn().mockResolvedValue({ data: {}, error: null });
+	const auth = {
+		signInWithOtp: ok,
+		verifyOtp: vi.fn().mockResolvedValue({ data: {}, error: null }),
+		signInWithOAuth: vi.fn().mockResolvedValue({ data: {}, error: null }),
+		signInWithPasskey: vi.fn().mockResolvedValue({ data: {}, error: null }),
+		...overrides,
+	};
+	const flow = new SignInFlow(
+		{ auth } as unknown as SupabaseClient,
+		() => RETURN_URL,
+		async () => CAPTCHA,
+	);
+	return { auth, flow };
+}
+
+beforeEach(() => {
+	localStorage.clear();
+	sessionStorage.clear();
+});
+
+describe('sign-in flow', () => {
+	it('sends a code with the bot check’s token and then asks for it', async () => {
+		const { auth, flow } = fakeAuth();
+		await flow.sendCode('  ada@example.com ');
+		expect(auth.signInWithOtp).toHaveBeenCalledWith({
+			email: 'ada@example.com',
+			options: { shouldCreateUser: true, captchaToken: CAPTCHA },
+		});
+		expect(flow.step).toEqual({ kind: 'code', email: 'ada@example.com' });
+		await flow.verifyCode('12 34 56');
+		expect(auth.verifyOtp).toHaveBeenCalledWith({
+			email: 'ada@example.com',
+			token: '123456',
+			type: 'email',
+		});
+		expect(flow.error).toBeUndefined();
+	});
+
+	it('says plainly what went wrong, and stays on the step', async () => {
+		const { flow } = fakeAuth({
+			verifyOtp: vi.fn().mockResolvedValue({ data: {}, error: { code: 'otp_expired' } }),
+		});
+		await flow.sendCode('ada@example.com');
+		await flow.verifyCode('000000');
+		expect(flow.error).toMatch(/expired/);
+		expect(flow.step.kind).toBe('code');
+		flow.back();
+		expect(flow.step).toEqual({ kind: 'choose' });
+		expect(flow.error).toBeUndefined();
+	});
+
+	it('falls back to a general message for an error it does not know, or a throw', async () => {
+		const { flow } = fakeAuth({
+			signInWithOtp: vi.fn().mockRejectedValue(new Error('network')),
+		});
+		await flow.sendCode('ada@example.com');
+		expect(flow.error).toBe('Signing in did not work. Try again.');
+		expect(flow.busy).toBe(false);
+	});
+
+	it('sends a provider back to the page it started on', async () => {
+		const { auth, flow } = fakeAuth();
+		await flow.withProvider('github');
+		expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+			provider: 'github',
+			options: { redirectTo: RETURN_URL },
+		});
+	});
+
+	it('says nothing when the person closes the passkey prompt', async () => {
+		const cancelled = { name: 'NotAllowedError', code: 'ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY' };
+		const { flow } = fakeAuth({
+			signInWithPasskey: vi.fn().mockResolvedValue({ data: {}, error: cancelled }),
+		});
+		await flow.withPasskey();
+		expect(flow.error).toBeUndefined();
+	});
+
+	it('marks the way that signed in as last used, and not one that failed', async () => {
+		const failing = fakeAuth({
+			signInWithOAuth: vi.fn().mockResolvedValue({ data: {}, error: { code: 'x' } }),
+		});
+		await failing.flow.withProvider('google');
+		confirmAttempt();
+		expect(lastUsedMethod()).toBeUndefined();
+		const { flow } = fakeAuth();
+		await flow.withProvider('github');
+		confirmAttempt();
+		expect(lastUsedMethod()).toBe('github');
+	});
+});

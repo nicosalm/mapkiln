@@ -5,13 +5,12 @@ import axe from 'axe-core';
 import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { MOCK_ACCOUNT } from '../../account/mock-account';
 import { keyboardBefore } from '../../testing/keyboard';
 import PagePart from '../../testing/page-part.svelte';
 import { HERO_START_ID, SITE_NAV } from './site';
 
-/** What ends the bar: the account menu while the mock account is signed in, else the theme. */
-const LAST = MOCK_ACCOUNT ? 'Account' : 'Dark theme';
+/** What ends the bar for someone not signed in: the theme. */
+const LAST = 'Dark theme';
 
 import SiteHeader from './site-header.svelte';
 

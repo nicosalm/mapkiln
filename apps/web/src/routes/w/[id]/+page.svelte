@@ -7,18 +7,16 @@
 	import { tinykeys } from 'tinykeys';
 	import { MOCK_ACCOUNT } from '#lib/account/mock-account.js';
 	import { MOCK_M5 } from '#lib/account/mock-collab.js';
-	import AccountMenu from '#lib/components/account/account-menu.svelte';
+	import AccountControl from '#lib/components/account/account-control.svelte';
 	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import EditorNotices from '#lib/components/mock/editor-notices.svelte';
 	import Pointers from '#lib/components/mock/pointers.svelte';
 	import Presence from '#lib/components/mock/presence.svelte';
 	import ShareDialog from '#lib/components/mock/share-dialog.svelte';
-	import SignInButton from '#lib/components/mock/sign-in-button.svelte';
 	import VersionHistory from '#lib/components/mock/version-history.svelte';
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
-	import ThemeToggle from '#lib/components/theme-toggle.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
@@ -308,12 +306,7 @@
 					<Tooltip.Content side="bottom">{EXPORT_LABEL}</Tooltip.Content>
 				</Tooltip.Root>
 			{/if}
-			{#if MOCK_ACCOUNT}
-				<AccountMenu account={MOCK_ACCOUNT} />
-			{:else}
-				{#if MOCK_M5}<SignInButton />{/if}
-				<ThemeToggle />
-			{/if}
+			<AccountControl />
 		</div>
 	</header>
 	<main class="relative flex-1 overflow-hidden">

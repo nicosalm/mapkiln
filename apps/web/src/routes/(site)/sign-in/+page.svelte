@@ -1,22 +1,53 @@
 <!--
-	Signing in and signing up (PLAN D53, D95, M5): one page for both, with Google, GitHub, a code by
-	email and a passkey, the way used last in this browser marked, and the check against bots at
-	sign-up. Worlds made before signing in come along (D100). A mock until M5: nothing signs in.
+	Signing in and signing up (PLAN D53, D95): one page for both. It offers the ways this
+	deployment's Supabase has turned on, checks against bots before a code is sent where the
+	deployment asks, and returns the person to where they came from once signed in.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
-	import google from '#lib/assets/brands/google.svg';
-	import passkeyBlack from '#lib/assets/brands/passkey-black.svg';
-	import passkeyWhite from '#lib/assets/brands/passkey-white.svg';
-	import GithubMark from '#lib/components/mock/github-mark.svelte';
+	import { onMount } from 'svelte';
+	import { CaptchaTokens } from '#lib/account/captcha.js';
+	import { accountSession } from '#lib/account/session.svelte.js';
+	import { afterSignIn } from '#lib/account/sign-in.js';
+	import { SignInFlow } from '#lib/account/sign-in-flow.svelte.js';
+	import { type EnabledMethods, enabledMethods, lastUsedMethod, type SignInMethod } from '#lib/account/sign-in-methods.js';
+	import SignInForm from '#lib/components/account/sign-in-form.svelte';
+	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
-	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import { supabase, supabaseConfig } from '#lib/supabase/client.js';
+	import { TURNSTILE_SITE_KEY } from '$app/env/public';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 
-	/** The way this browser last signed in, marked so returning people find it (D53). */
-	const LAST_USED = 'google';
+	/** A provider sends the person back with this when they were not signed in. */
+	const PROVIDER_ERROR_PARAM = 'error_description';
+	const PROVIDER_ERROR = 'Signing in with that account did not finish. Try again, or choose another way.';
+
+	const client = supabase();
+	const config = supabaseConfig();
+	const captcha = TURNSTILE_SITE_KEY ? new CaptchaTokens() : undefined;
+	const flow = client
+		? new SignInFlow(
+				client,
+				() => page.url.href,
+				async () => captcha?.take(),
+			)
+		: undefined;
+	const returnedError = page.url.searchParams.has(PROVIDER_ERROR_PARAM) ? PROVIDER_ERROR : undefined;
+	const passkeySupported = 'PublicKeyCredential' in window;
+
+	let methods = $state<EnabledMethods | undefined>(undefined);
+	let lastUsed = $state<SignInMethod | undefined>(undefined);
+
+	onMount(() => {
+		lastUsed = lastUsedMethod();
+		if (config) void enabledMethods(config).then((enabled) => (methods = enabled));
+	});
+
+	$effect(() => {
+		if (accountSession.status === 'signed-in') void goto(afterSignIn(page.url), { replaceState: true });
+	});
 </script>
 
 <svelte:head>
@@ -24,46 +55,24 @@
 </svelte:head>
 
 <div class="{SITE_COLUMN} flex justify-center py-20">
-	<section aria-labelledby="sign-in" class="flex w-full max-w-sm flex-col gap-6 rounded-md p-6 {TODO_FRAME}">
+	<section aria-labelledby="sign-in" class="flex w-full max-w-sm flex-col gap-6">
 		<div class="flex flex-col gap-2">
-			<h1 id="sign-in" class="text-3xl font-semibold tracking-tight">Sign in to MapKiln</h1>
-			<p class="text-fg-muted">New here? This makes your account. Worlds you made before signing in come with you.</p>
+			<h1 id="sign-in" class="text-3xl font-semibold tracking-tight">Sign in to {SITE.name}</h1>
+			<p class="text-fg-muted">New here? Signing in makes your account.</p>
 		</div>
 
-		<div class="flex flex-col gap-3">
-			<Button variant="outline" size="lg" class="relative w-full">
-				<img src={google} alt="" class="size-4" />
-				Continue with Google
-				{#if LAST_USED === 'google'}<span class="bg-surface text-fg-muted absolute -top-2.5 right-3 rounded-full border px-2 text-xs leading-5 font-normal">Last used</span>{/if}
-			</Button>
-			<Button variant="outline" size="lg" class="w-full">
-				<GithubMark class="size-4" />
-				Continue with GitHub
-			</Button>
-			<Button variant="outline" size="lg" class="w-full">
-				<img src={passkeyBlack} alt="" class="size-5 dark:hidden" />
-				<img src={passkeyWhite} alt="" class="hidden size-5 dark:block" />
-				Sign in with a passkey
-			</Button>
+		{#if flow}
+			<SignInForm {flow} {methods} {lastUsed} {passkeySupported} {returnedError} />
+		{:else}
+			<p class="text-fg-muted">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
+		{/if}
+
+		<!-- A block, not a flex row: the widget's box is empty unless Cloudflare asks something of the person, and takes no gap then. -->
+		<div>
+			{#if flow && captcha && TURNSTILE_SITE_KEY}<Turnstile siteKey={TURNSTILE_SITE_KEY} tokens={captcha} />{/if}
+			<p class="text-fg-muted text-sm">
+				By continuing you agree to the <TodoNote inline>Terms</TodoNote> and the <TodoNote inline>Privacy policy</TodoNote> (D92).
+			</p>
 		</div>
-
-		<div class="text-fg-muted flex items-center gap-3 text-sm">
-			<span class="h-px flex-1 bg-current opacity-30"></span>
-			or
-			<span class="h-px flex-1 bg-current opacity-30"></span>
-		</div>
-
-		<div class="flex flex-col gap-2">
-			<label for="email" class="font-medium">Email</label>
-			<Input id="email" type="email" placeholder="you@example.com" readonly />
-			<Button size="lg" class="w-full">Email me a code</Button>
-		</div>
-
-		<TodoNote>The check against bots at sign-up (Turnstile, D95) stands here.</TodoNote>
-
-		<p class="text-fg-muted text-sm">
-			By continuing you agree to the <TodoNote inline>Terms</TodoNote> and the <TodoNote inline>Privacy policy</TodoNote> (D92).
-		</p>
-		<TodoNote>Mock: sign-in arrives in M5 (D53). Nothing here signs in.</TodoNote>
 	</section>
 </div>

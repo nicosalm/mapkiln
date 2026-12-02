@@ -57,13 +57,15 @@ test('switches between light and dark themes', async ({ page }) => {
 	await page.goto('/worlds');
 	const html = page.locator('html');
 	const toggle = page.getByRole('button', { name: 'Dark theme' });
-	// A guest has the bar's button; someone signed in (the mock account) chooses in the account menu.
+	const account = page.getByRole('button', { name: 'Account', exact: true });
+	// A guest has the bar's button; someone signed in chooses in the account menu.
+	await expect(toggle.or(account)).toBeVisible();
 	const choose = async (dark: boolean) => {
 		if (await toggle.count()) {
 			if ((await toggle.getAttribute('aria-pressed')) !== String(dark)) await toggle.click();
 			await expect(toggle).toHaveAttribute('aria-pressed', String(dark));
 		} else {
-			await page.getByRole('button', { name: 'Account' }).click();
+			await account.click();
 			await page.getByRole('menuitemradio', { name: dark ? 'Dark' : 'Light' }).click();
 			await page.keyboard.press('Escape');
 		}

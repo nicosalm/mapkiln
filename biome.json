@@ -44,7 +44,8 @@
 				"packages/scene/**",
 				"packages/packs/**",
 				"packages/doc/**",
-				"packages/text/**"
+				"packages/text/**",
+				"packages/sync/**"
 			],
 			"linter": {
 				"rules": {

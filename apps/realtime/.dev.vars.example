@@ -1,0 +1,1 @@
+SUPABASE_SECRET_KEY=the local secret key from `supabase status`

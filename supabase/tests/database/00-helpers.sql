@@ -1,0 +1,60 @@
+-- Helpers every database test uses, kept in a schema of their own in the local database only.
+-- Tests make their own accounts and worlds with fresh ids and look only at those, so they pass on
+-- a database full of other tests' data (CLAUDE.md, Tests).
+begin;
+create extension if not exists pgtap with schema extensions;
+create schema if not exists tests;
+grant usage on schema tests to anon, authenticated;
+
+create or replace function tests.create_user(p_name text default null)
+returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  uid uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email, aud, role, raw_user_meta_data)
+  values (
+    uid, uid || '@test.invalid', 'authenticated', 'authenticated',
+    case when p_name is null then '{}'::jsonb else jsonb_build_object('full_name', p_name) end
+  );
+  return uid;
+end;
+$$;
+
+create or replace function tests.act_as(p_user uuid)
+returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+end;
+$$;
+
+create or replace function tests.act_as_anon()
+returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  perform set_config('role', 'anon', true);
+end;
+$$;
+
+create or replace function tests.act_as_postgres()
+returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('role', 'postgres', true);
+end;
+$$;
+
+grant execute on all functions in schema tests to anon, authenticated;
+
+select plan(1);
+select has_function('tests', 'act_as', array['uuid'], 'test helpers are installed');
+select * from finish();
+commit;

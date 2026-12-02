@@ -1,7 +1,7 @@
 import nico from '../assets/about/nico-480.webp';
+import type { Mark } from './marks';
 
-/** A mark on an avatar (PLAN D91): staff from the admins' config, founder from the entitlements. */
-export type Mark = 'staff' | 'founder';
+export { MARK_LABELS, type Mark, shownMark } from './marks';
 
 export interface MockAccount {
 	name: string;
@@ -27,15 +27,8 @@ export const MOCK_ACCOUNT: MockAccount | undefined = {
 	marks: ['staff', 'founder'],
 };
 
-/** An avatar shows one mark, staff before founder, so a staff member's word reads as official (D91). */
-export function shownMark(marks: readonly Mark[]): Mark | undefined {
-	return marks.includes('staff') ? 'staff' : marks.includes('founder') ? 'founder' : undefined;
-}
-
 /** How long ago an account was made, in plain words: "Joined November 2026". */
 export function joinedLabel(createdAt: string): string {
 	const date = new Date(`${createdAt}T00:00:00Z`);
 	return `Joined ${date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`;
 }
-
-export const MARK_LABELS: Record<Mark, string> = { staff: 'MapKiln staff', founder: 'Founder' };

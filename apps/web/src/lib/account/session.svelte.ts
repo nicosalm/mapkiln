@@ -1,0 +1,90 @@
+// Who is signed in, for every part of the app that shows it (PLAN D54). It follows Supabase's
+// auth events and reads the person's profile; while the first answer is out it says so, so a
+// bar never flashes a Sign in button at someone who is signed in.
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { confirmAttempt } from './sign-in-methods';
+
+export interface Account {
+	id: string;
+	email?: string;
+	/** The display name, or the email where none is set. */
+	name: string;
+	/** The provider's photo, unless the person chose initials. */
+	photo?: string;
+	/** The name they set, if any. */
+	displayName?: string;
+	/** Whether the sign-in provider gave a photo, which `avatarHidden` can hide. */
+	hasPhoto: boolean;
+	avatarHidden: boolean;
+}
+
+export type SessionStatus = 'loading' | 'guest' | 'signed-in' | 'unavailable';
+
+interface ProfileRow {
+	display_name: string | null;
+	avatar_url: string | null;
+	avatar_hidden: boolean;
+}
+
+export class AccountSession {
+	status = $state<SessionStatus>('loading');
+	account = $state<Account | undefined>(undefined);
+	private client: SupabaseClient | undefined;
+	private applied = 0;
+
+	/** Starts following the session; later calls do nothing. */
+	start(client: SupabaseClient | undefined): void {
+		if (this.client || this.status === 'unavailable') return;
+		if (!client) {
+			this.status = 'unavailable';
+			return;
+		}
+		this.client = client;
+		client.auth.onAuthStateChange((_event, session) => {
+			// Supabase holds a lock while it runs this callback; reading the profile inside it
+			// would wait on that lock, so the read starts once the callback has returned.
+			setTimeout(() => void this.apply(client, session));
+		});
+	}
+
+	/** Reads the profile again, after the person has changed it. */
+	async refresh(): Promise<void> {
+		const client = this.client;
+		if (!client) return;
+		const { data } = await client.auth.getSession();
+		await this.apply(client, data.session);
+	}
+
+	async signOut(): Promise<void> {
+		await this.client?.auth.signOut();
+	}
+
+	private async apply(client: SupabaseClient, session: Session | null) {
+		const turn = ++this.applied;
+		if (!session) {
+			this.account = undefined;
+			this.status = 'guest';
+			return;
+		}
+		confirmAttempt();
+		const { user } = session;
+		const { data } = await client
+			.from('profiles')
+			.select('display_name, avatar_url, avatar_hidden')
+			.eq('id', user.id)
+			.maybeSingle<ProfileRow>();
+		if (turn !== this.applied) return;
+		this.account = {
+			id: user.id,
+			email: user.email,
+			name: data?.display_name ?? user.email ?? '',
+			photo: data && !data.avatar_hidden ? (data.avatar_url ?? undefined) : undefined,
+			displayName: data?.display_name ?? undefined,
+			hasPhoto: Boolean(data?.avatar_url),
+			avatarHidden: data?.avatar_hidden ?? false,
+		};
+		this.status = 'signed-in';
+	}
+}
+
+export const accountSession = new AccountSession();
