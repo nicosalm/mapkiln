@@ -9,19 +9,19 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Milestones
 
-| Milestone                           | Status                   | Notes                                                                         |
-| ----------------------------------- | ------------------------ | ----------------------------------------------------------------------------- |
-| Planning                            | Done                     | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                          |
-| Scaffold                            | Done                     | See below                                                                     |
-| M0: Ink coastline spike             | Done                     | 60 fps measured; friends test it in place of a checkpoint (PLAN §8)           |
-| M1: Document & engine foundation    | Done (closed 2026-11-23) | See below, including the close-out                                            |
-| M2: Terrain                         | Done                     | See "M2 so far" through "M2 close-out" below                                  |
-| M3: Civilization & politics         | Done (closed 2026-11-27) | See "Areas" through "M3 close-out" below                                      |
-| M4: Labels & overrides              | Done (closed 2026-11-30) | See "Labels: the type, and the names of settlements" to "M4 close-out"        |
-| M5: Accounts, cloud & collaboration | In progress              | Idle tabs disconnect (D89); one size limit, set from measured documents (D87) |
-| M6: Maps, export & polish           | Not started              | Its community and launch work moved to M6b (2026-11-28)                       |
-| M6b: Community & launch → R1        | Not started              | The gallery, pricing, codes, marks, policies, pages, launch (D86–D101)        |
-| M7: Depth (R1.1)                    | Not started              |                                                                               |
+| Milestone                           | Status                   | Notes                                                                  |
+| ----------------------------------- | ------------------------ | ---------------------------------------------------------------------- |
+| Planning                            | Done                     | PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, CLAUDE.md                   |
+| Scaffold                            | Done                     | See below                                                              |
+| M0: Ink coastline spike             | Done                     | 60 fps measured; friends test it in place of a checkpoint (PLAN §8)    |
+| M1: Document & engine foundation    | Done (closed 2026-11-23) | See below, including the close-out                                     |
+| M2: Terrain                         | Done                     | See "M2 so far" through "M2 close-out" below                           |
+| M3: Civilization & politics         | Done (closed 2026-11-27) | See "Areas" through "M3 close-out" below                               |
+| M4: Labels & overrides              | Done (closed 2026-11-30) | See "Labels: the type, and the names of settlements" to "M4 close-out" |
+| M5: Accounts, cloud & collaboration | Done (closed 2026-12-02) | See "M5 so far" through "M5 close-out" below                           |
+| M6: Maps, export & polish           | Not started              | Its community and launch work moved to M6b (2026-11-28)                |
+| M6b: Community & launch → R1        | Not started              | The gallery, pricing, codes, marks, policies, pages, launch (D86–D101) |
+| M7: Depth (R1.1)                    | Not started              |                                                                        |
 
 ## Scaffold (done 2026-11-23)
 
@@ -1117,9 +1117,21 @@ M5's code (182 files: the access rules and functions in Postgres, the room, the 
 
 **Tests:** 10 new pgTAP (what a first factor alone is refused, six, and a day's invites, four), 4 new in the Workers runtime (an outage at the handshake, the provider coming back by itself, everyone sent back when the roles cannot be read, a refused token tried once more), 22 new in the app (the delete dialog as a component, in both themes and from the keyboard; each way a world could not be opened; a name fitted; refusals told apart; the room waited for; the storage asked without asking for it; a guest alone told where worlds are saved; the trash's days against Postgres; a one-line subject; two notices), and 2 new end-to-end, on demand: a world moved to the trash and restored, and someone signed out offered to sign in and brought back to the world.
 
+## M5 close-out (2026-12-02)
+
+**Exit criteria.** Two browsers co-edit live, each seeing the other, and a viewer cannot write. A guest's world survives sign-up intact and opens from the account in another browser. A public link opens the world read-only in a private window, and stops when the world goes private. Each is an end-to-end test in the built app, against the local Supabase and the room under `wrangler dev` (`ACCOUNTS=1 pnpm --filter web test:e2e`), run from a clean copy after the review's fixes. The world size limit (16 MB) and `IDLE_DISCONNECT_MS` (30 minutes) are set from measurements and written into D87 and D89 ("The measurements").
+
+**Against PLAN's list.** Built: accounts and the access rules; the worlds page with its second set and the trash; the room with roles, presence, migrations and the size limit; idle tabs that send nothing and let go; refused edits kept and told; guests' worlds claimed and their storage asked for; invites by link and by email; public links; thumbnails in R2; every way of signing in, with two-factor and Last used; the account menu; Turnstile; the email sender; the version handshake; export and account deletion; billing alerts. Moved to M6b: the picture a pasted public link shows, with D101. Waiting on Supabase: the bot check before a provider's first sign-in (DEFERRED).
+
+**The preview**, deployed 2026-12-02 with the review's fixes: twelve migrations on the hosted project, both Workers on workers.dev with R2 and the 16 MB limit, passkeys and Turnstile on, sign-in codes through the send-email hook. Checked there: the migrations and the trash's nightly job; Vault's two secrets, by Postgres's word reaching the room (204); what a signed-out request is refused (a thumbnail, an invite, a purge without its secret); a code refused without the bot check's token; and Supabase's security advisor, left with what is so by design (functions that ask who is calling, tables read only through them, `public_world` open to anyone). Not checked there: a signed-in walk. The hosted project holds one account and no world yet, so making a world, editing together, sharing, a thumbnail and a deletion on the preview rest on the local runs.
+
+**Reviewed.** All of M5 ("M5 review").
+
+**Tests:** 1,759 unit, property and component tests across the packages and the app (the app's 747 and the room's 28 among them), 128 pgTAP, and 43 end-to-end tests: 31 that need no account, and 12 on demand against the local Supabase (accounts, cloud worlds, sharing).
+
 ## Next up
 
-1. **M5:** accounts, cloud and collaboration (PLAN §8).
+1. **M6:** maps, export and polish (PLAN §8).
 2. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
 
