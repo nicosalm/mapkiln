@@ -13,7 +13,8 @@
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
-				"REALTIME_URL": "wss://map-realtime-preview.nicosalm.workers.dev"
+				"REALTIME_URL": "wss://map-realtime-preview.nicosalm.workers.dev",
+				"TURNSTILE_SITE_KEY": "0x4AAAAAAGdApjPAyqywvLt6"
 			}
 		}
 	}
