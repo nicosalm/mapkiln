@@ -7,7 +7,12 @@
 	"send_email": [{ "name": "EMAIL" }],
 	"env": {
 		"preview": {
-			"send_email": [{ "name": "EMAIL" }]
+			"send_email": [{ "name": "EMAIL" }],
+			"vars": {
+				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
+				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
+				"REALTIME_URL": "wss://map-realtime-preview.nicosalm.workers.dev"
+			}
 		}
 	}
 }

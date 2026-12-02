@@ -1058,7 +1058,14 @@ Checked by screenshots at 1,440 px in both schemes. Component tests: the header'
 - **Invites by email**: the owner types an address and Can edit or Can view; Postgres makes an invite bound to that address under the owner's own session (`invite_by_email`, at most 50 waiting per world) and the app's server sends it with its link. Only someone signed in with that verified address takes it, and someone signed in with another is told so; the owner sees invites waiting and cancels them.
 - Tests: the signature check, the messages (every name escaped in HTML) and the hook's choices; 93 pgTAP; the dialog's email form as a component; and, on demand, the sharing run sends an invite, reads it from the file `wrangler dev` writes in place of sending, refuses it to another address and joins with the right one. The hook was posted to under `wrangler dev`: signed it sends, forged it is refused.
 
-**Next:** thumbnails to R2, two-factor, account deletion with the purge job, the measurements, and the preview deployment (with the hosted project's migrations, its hook and providers).
+**The preview, deployed** (2026-12-02):
+
+- The hosted Supabase project "MapKiln" is the preview's for now (a production project comes before mapkiln.com goes live). M5's eight migrations are on it (`supabase db push --remote`, through the CLI's sign-in, no database password), and its Vault holds the room's address and refresh secret.
+- `map-realtime-preview` and `mapkiln-web-preview` are deployed on workers.dev, their public settings in each `wrangler.jsonc`'s `preview` environment and their secrets uploaded with the deploy (`--secrets-file`), never written to the repo.
+- The hosted auth settings, pushed from a config that declares only them: the preview's address as the site, 6-digit codes, Google and GitHub, and the send-email hook to the preview's `/api/auth/send-email`. Passkeys and Turnstile wait on the dashboard (passkeys did not push) and on the widget's keys.
+- Deploying by hand: `CLOUDFLARE_ENV=preview pnpm build` and `wrangler deploy` in `apps/web`; `wrangler deploy --env preview` in `apps/realtime`.
+
+**Next:** thumbnails to R2, two-factor, account deletion with the purge job, the measurements, and billing alerts.
 
 ## Next up
 

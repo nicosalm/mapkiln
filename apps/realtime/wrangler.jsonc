@@ -14,5 +14,19 @@
 		"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH",
 		"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:4173",
 		"DOC_LIMIT_BYTES": 20000000
+	},
+	"env": {
+		"preview": {
+			"name": "map-realtime-preview",
+			"durable_objects": {
+				"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
+			},
+			"vars": {
+				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
+				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
+				"ALLOWED_ORIGINS": "https://mapkiln-web-preview.nicosalm.workers.dev",
+				"DOC_LIMIT_BYTES": 20000000
+			}
+		}
 	}
 }
