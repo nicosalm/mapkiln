@@ -42,6 +42,30 @@ begin
 end;
 $$;
 
+-- Acts as an account at a given assurance level: 'aal1' after one factor, 'aal2' after two.
+create or replace function tests.act_as_at(p_user uuid, p_aal text)
+returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  perform set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', p_user, 'role', 'authenticated', 'email', tests.email_of(p_user), 'aal', p_aal)::text,
+    true
+  );
+  perform set_config('role', 'authenticated', true);
+end;
+$$;
+
+-- Gives an account a verified authenticator app, as turning on two-factor does.
+create or replace function tests.add_second_factor(p_user uuid)
+returns void
+language sql security definer set search_path = ''
+as $$
+  insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+  values (gen_random_uuid(), p_user, 'app-' || gen_random_uuid(), 'totp', 'verified', now(), now(), 'secret');
+$$;
+
 create or replace function tests.act_as_anon()
 returns void
 language plpgsql set search_path = ''

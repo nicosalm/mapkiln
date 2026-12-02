@@ -4,7 +4,10 @@ import { AccountSession } from './session.svelte';
 
 type Listener = (event: string, session: Session | null) => void;
 
-function fakeClient(profile: Record<string, unknown> | null) {
+function fakeClient(
+	profile: Record<string, unknown> | null,
+	levels = { currentLevel: 'aal1', nextLevel: 'aal1' },
+) {
 	let listener: Listener = () => {};
 	const signOut = vi.fn().mockResolvedValue({ error: null });
 	const client = {
@@ -14,6 +17,7 @@ function fakeClient(profile: Record<string, unknown> | null) {
 				return { data: { subscription: { unsubscribe() {} } } };
 			},
 			signOut,
+			mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: levels, error: null }) },
 		},
 		from: () => ({
 			select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile, error: null }) }) }),
@@ -89,6 +93,21 @@ describe('account session', () => {
 		expect(signOut).toHaveBeenCalledOnce();
 		emit(null);
 		await vi.waitFor(() => expect(accounts.status).toBe('guest'));
+		expect(accounts.account).toBeUndefined();
+	});
+
+	it('holds an account with two-factor at the second factor until its code is given', async () => {
+		const accounts = new AccountSession();
+		const { client, emit } = fakeClient(
+			{ display_name: 'Ada', avatar_url: null, avatar_hidden: false },
+			{
+				currentLevel: 'aal1',
+				nextLevel: 'aal2',
+			},
+		);
+		accounts.start(client);
+		emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(accounts.status).toBe('second-factor'));
 		expect(accounts.account).toBeUndefined();
 	});
 });

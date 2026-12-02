@@ -19,8 +19,17 @@
 		lastUsed,
 		passkeySupported,
 		returnedError,
+		secondFactor = false,
+		onstartover,
 	}: {
-		flow: Pick<SignInFlow, 'step' | 'busy' | 'error' | 'sendCode' | 'verifyCode' | 'withProvider' | 'withPasskey' | 'back'>;
+		flow: Pick<
+			SignInFlow,
+			'step' | 'busy' | 'error' | 'sendCode' | 'verifyCode' | 'withProvider' | 'withPasskey' | 'back' | 'verifySecondFactor'
+		>;
+		/** Signed in with one factor, the account asks for its authenticator app's code (PLAN D53). */
+		secondFactor?: boolean;
+		/** Leaves the half-made sign-in, to use another account. */
+		onstartover?: () => void;
 		/** Undefined while still being read: only the email form shows. */
 		methods: EnabledMethods | undefined;
 		lastUsed: SignInMethod | undefined;
@@ -37,10 +46,13 @@
 	let email = $state('');
 	let code = $state('');
 	let codeField = $state<HTMLInputElement | null>(null);
+	let appCode = $state('');
+	let appCodeField = $state<HTMLInputElement | null>(null);
 
-	// Once the code is sent, entering it is the one thing left to do.
+	// Once the code is sent, or the app's code is asked for, entering it is the one thing left to do.
 	$effect(() => {
-		if (flow.step.kind === 'code') codeField?.focus();
+		if (secondFactor) appCodeField?.focus();
+		else if (flow.step.kind === 'code') codeField?.focus();
 	});
 
 	const passkey = $derived(methods?.passkey === true && passkeySupported);
@@ -55,7 +67,33 @@
 	{/if}
 {/snippet}
 
-{#if flow.step.kind === 'code'}
+{#if secondFactor}
+	<form
+		class="flex flex-col gap-3"
+		onsubmit={(event) => {
+			event.preventDefault();
+			void flow.verifySecondFactor(appCode);
+		}}
+	>
+		<p>Your account has two-factor turned on. Enter the {SIGN_IN_CODE_LENGTH}-digit code from your authenticator app.</p>
+		<label for="app-code" class="font-medium">Code from your app</label>
+		<Input
+			id="app-code"
+			bind:ref={appCodeField}
+			bind:value={appCode}
+			inputmode="numeric"
+			autocomplete="one-time-code"
+			maxlength={SIGN_IN_CODE_LENGTH}
+			pattern={`[0-9]{${SIGN_IN_CODE_LENGTH}}`}
+			required
+			aria-describedby={describedBy}
+		/>
+		<Button type="submit" size="lg" class="w-full" disabled={flow.busy}>Sign in</Button>
+		{#if onstartover}
+			<Button variant="link" class="self-start px-0 text-sm" onclick={onstartover}>Use another account</Button>
+		{/if}
+	</form>
+{:else if flow.step.kind === 'code'}
 	{@const sentTo = flow.step.email}
 	<form
 		class="flex flex-col gap-3"

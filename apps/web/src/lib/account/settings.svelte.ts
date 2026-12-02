@@ -70,6 +70,19 @@ export function currentSignIn(
 }
 
 const SAVE_FAILED = 'That did not save. Try again.';
+const TWO_FACTOR_FAILED = 'Two-factor did not change. Try again.';
+const WRONG_CODE = 'That code is not right. Check your authenticator app and try again.';
+/** How the authenticator app is named among the account's factors; Supabase wants one name each. */
+const AUTHENTICATOR_NAME = 'Authenticator app';
+/** Supabase gives the QR code as SVG; an image reads it as a data URL. */
+const SVG_DATA_URL = 'data:image/svg+xml;utf-8,';
+
+/** Turning two-factor on, half done: the code to scan and the key to type in its place. */
+export interface TwoFactorEnrollment {
+	factorId: string;
+	qrCode: string;
+	secret: string;
+}
 const PASSKEY_FAILED = 'The passkey was not added. Try again.';
 /** A person closing the browser's passkey prompt is not an error worth a message. */
 const CANCELLED_PASSKEY = 'NotAllowedError';
@@ -81,6 +94,9 @@ export class AccountSettings {
 	current = $state<CurrentSignIn | undefined>(undefined);
 	/** The photos the avatar may show, one for each way of signing in that gives one. */
 	photos = $state<AvatarPhoto[]>([]);
+	/** The authenticator app the account signs in with as its second factor, if it has one. */
+	twoFactorId = $state<string | undefined>(undefined);
+	enrollment = $state<TwoFactorEnrollment | undefined>(undefined);
 	error = $state<string | undefined>(undefined);
 	busy = $state(false);
 
@@ -105,6 +121,7 @@ export class AccountSettings {
 		});
 		this.passkeys = passkeys ?? [];
 		this.current = currentSignIn(claims?.claims.amr, this.identities, this.passkeys);
+		await this.loadTwoFactor();
 	}
 
 	async saveName(displayName: string): Promise<void> {
@@ -150,6 +167,69 @@ export class AccountSettings {
 			await this.loadPasskeys();
 			return true;
 		});
+	}
+
+	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
+	async startTwoFactor(): Promise<void> {
+		await this.run(TWO_FACTOR_FAILED, async () => {
+			const { data: factors } = await this.client.auth.mfa.listFactors();
+			for (const stale of factors?.all.filter((factor) => factor.status === 'unverified') ?? []) {
+				await this.client.auth.mfa.unenroll({ factorId: stale.id });
+			}
+			const { data, error } = await this.client.auth.mfa.enroll({
+				factorType: 'totp',
+				friendlyName: AUTHENTICATOR_NAME,
+			});
+			if (error || !data) return false;
+			this.enrollment = {
+				factorId: data.id,
+				qrCode: `${SVG_DATA_URL}${encodeURIComponent(data.totp.qr_code)}`,
+				secret: data.totp.secret,
+			};
+			return true;
+		});
+	}
+
+	/** Finishes turning two-factor on with the app's first code. */
+	async confirmTwoFactor(rawCode: string): Promise<void> {
+		const enrollment = this.enrollment;
+		if (!enrollment) return;
+		const code = rawCode.replace(/\s/g, '');
+		await this.run(WRONG_CODE, async () => {
+			const { error } = await this.client.auth.mfa.challengeAndVerify({
+				factorId: enrollment.factorId,
+				code,
+			});
+			if (error) return false;
+			this.enrollment = undefined;
+			await this.loadTwoFactor();
+			await this.onProfileSaved();
+			return true;
+		});
+	}
+
+	async cancelTwoFactor(): Promise<void> {
+		const enrollment = this.enrollment;
+		if (!enrollment) return;
+		this.enrollment = undefined;
+		await this.client.auth.mfa.unenroll({ factorId: enrollment.factorId });
+	}
+
+	async turnOffTwoFactor(): Promise<void> {
+		const factorId = this.twoFactorId;
+		if (!factorId) return;
+		await this.run(TWO_FACTOR_FAILED, async () => {
+			const { error } = await this.client.auth.mfa.unenroll({ factorId });
+			if (error) return false;
+			await this.client.auth.refreshSession();
+			await this.loadTwoFactor();
+			return true;
+		});
+	}
+
+	private async loadTwoFactor() {
+		const { data } = await this.client.auth.mfa.listFactors();
+		this.twoFactorId = data?.totp[0]?.id;
 	}
 
 	private async loadPasskeys() {

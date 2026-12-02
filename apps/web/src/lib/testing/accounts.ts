@@ -1,6 +1,7 @@
 // Helpers for end-to-end tests against the local Supabase (`supabase start`): sign-in codes from
 // its mail catcher, and its admin API with the local secret key, which apps/realtime keeps in
 // `.dev.vars` and which `supabase start` gives every local stack alike.
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 
@@ -84,4 +85,28 @@ export async function addMember(worldId: string, email: string, role: 'editor' |
 		headers: { prefer: 'return=minimal' },
 		body: JSON.stringify({ world_id: worldId, user_id: await userIdOf(email), role }),
 	});
+}
+
+/** An authenticator app's code for a key (RFC 6238: 30 s steps, 6 digits, HMAC-SHA1), `stepsAhead` steps on. */
+export function authenticatorCode(base32Key: string, stepsAhead = 0, nowMs = Date.now()): string {
+	const STEP_S = 30;
+	const DIGITS = 6;
+	const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+	const BITS_PER_CHAR = 5;
+	const BITS_PER_BYTE = 8;
+	let bits = '';
+	for (const char of base32Key.replace(/=+$/, '').toUpperCase()) {
+		bits += BASE32.indexOf(char).toString(2).padStart(BITS_PER_CHAR, '0');
+	}
+	const key = Buffer.from(
+		Array.from({ length: Math.floor(bits.length / BITS_PER_BYTE) }, (_, i) =>
+			Number.parseInt(bits.slice(i * BITS_PER_BYTE, (i + 1) * BITS_PER_BYTE), 2),
+		),
+	);
+	const counter = Buffer.alloc(BITS_PER_BYTE);
+	counter.writeBigUInt64BE(BigInt(Math.floor(nowMs / 1000 / STEP_S) + stepsAhead));
+	const mac = createHmac('sha1', key).update(counter).digest();
+	const offset = (mac.at(-1) ?? 0) & 0x0f;
+	const value = mac.readUInt32BE(offset) & 0x7fffffff;
+	return String(value % 10 ** DIGITS).padStart(DIGITS, '0');
 }

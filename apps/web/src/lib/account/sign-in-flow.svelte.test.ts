@@ -98,4 +98,22 @@ describe('sign-in flow', () => {
 		confirmAttempt();
 		expect(lastUsedMethod()).toBe('github');
 	});
+
+	it('gives the app’s code to the account’s authenticator factor, and says when it is wrong', async () => {
+		const challengeAndVerify = vi.fn().mockResolvedValue({ data: {}, error: null });
+		const mfa = {
+			listFactors: vi.fn().mockResolvedValue({ data: { totp: [{ id: 'factor-1' }] }, error: null }),
+			challengeAndVerify,
+		};
+		const { flow } = fakeAuth({ mfa });
+		await flow.verifySecondFactor('123 456');
+		expect(challengeAndVerify).toHaveBeenCalledWith({ factorId: 'factor-1', code: '123456' });
+		expect(flow.error).toBeUndefined();
+		challengeAndVerify.mockResolvedValue({
+			data: null,
+			error: { code: 'mfa_verification_failed' },
+		});
+		await flow.verifySecondFactor('000000');
+		expect(flow.error).toMatch(/not right/);
+	});
 });

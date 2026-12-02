@@ -6,8 +6,40 @@ import { AccountSettings, currentSignIn, INITIALS } from './settings.svelte';
 const USER_ID = 'u1';
 const PASSKEY = { id: 'pk1', created_at: '2026-12-01T00:00:00Z' };
 
-function fakeClient(options: { updateError?: unknown; registerError?: unknown } = {}) {
+function fakeClient(
+	options: { updateError?: unknown; registerError?: unknown; wrongCode?: boolean } = {},
+) {
 	const updates: unknown[] = [];
+	const factors: { id: string; status: 'verified' | 'unverified' }[] = [];
+	const mfa = {
+		listFactors: async () => ({
+			data: { all: factors, totp: factors.filter((factor) => factor.status === 'verified') },
+			error: null,
+		}),
+		enroll: vi.fn(async () => {
+			factors.push({ id: `f${factors.length}`, status: 'unverified' });
+			return {
+				data: {
+					id: factors.at(-1)?.id,
+					totp: { qr_code: '<svg/>', secret: 'KEY', uri: 'otpauth://' },
+				},
+				error: null,
+			};
+		}),
+		challengeAndVerify: vi.fn(async ({ factorId }: { factorId: string }) => {
+			if (options.wrongCode) return { data: null, error: { code: 'mfa_verification_failed' } };
+			const factor = factors.find((candidate) => candidate.id === factorId);
+			if (factor) factor.status = 'verified';
+			return { data: {}, error: null };
+		}),
+		unenroll: vi.fn(async ({ factorId }: { factorId: string }) => {
+			factors.splice(
+				factors.findIndex((factor) => factor.id === factorId),
+				1,
+			);
+			return { data: {}, error: null };
+		}),
+	};
 	const rpcs: unknown[] = [];
 	let passkeys = [PASSKEY];
 	const client = {
@@ -28,6 +60,8 @@ function fakeClient(options: { updateError?: unknown; registerError?: unknown } 
 					},
 				},
 			}),
+			mfa,
+			refreshSession: async () => ({ data: {}, error: null }),
 			getClaims: async () => ({
 				data: { claims: { amr: [{ method: 'otp', timestamp: 1 }] } },
 				error: null,
@@ -58,7 +92,7 @@ function fakeClient(options: { updateError?: unknown; registerError?: unknown } 
 			}),
 		}),
 	} as unknown as SupabaseClient;
-	return { client, updates, rpcs };
+	return { client, updates, rpcs, mfa };
 }
 
 describe('account settings', () => {
@@ -197,5 +231,47 @@ describe('how this session was signed in', () => {
 		expect(
 			currentSignIn([{ method: 'oauth', timestamp: SIGNED_IN_S + 86_400 }], identities, passkeys),
 		).toBeUndefined();
+	});
+});
+
+describe('two-factor', () => {
+	it('turns on with the app’s first code, shows the key and QR code meanwhile, and turns off', async () => {
+		const { client } = fakeClient();
+		const saved = vi.fn(async () => {});
+		const settings = new AccountSettings(client, USER_ID, saved);
+		await settings.load();
+		expect(settings.twoFactorId).toBeUndefined();
+		await settings.startTwoFactor();
+		expect(settings.enrollment?.secret).toBe('KEY');
+		expect(settings.enrollment?.qrCode).toBe(
+			`data:image/svg+xml;utf-8,${encodeURIComponent('<svg/>')}`,
+		);
+		await settings.confirmTwoFactor('12 34 56');
+		expect(settings.enrollment).toBeUndefined();
+		expect(settings.twoFactorId).toBe('f0');
+		expect(saved).toHaveBeenCalled();
+		await settings.turnOffTwoFactor();
+		expect(settings.twoFactorId).toBeUndefined();
+	});
+
+	it('says a wrong code is wrong, and keeps the half-made factor to try again', async () => {
+		const { client } = fakeClient({ wrongCode: true });
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.startTwoFactor();
+		await settings.confirmTwoFactor('000000');
+		expect(settings.error).toMatch(/not right/);
+		expect(settings.enrollment).toBeDefined();
+		expect(settings.twoFactorId).toBeUndefined();
+	});
+
+	it('clears a half-made factor before starting again, and on cancelling', async () => {
+		const { client, mfa } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.startTwoFactor();
+		await settings.startTwoFactor();
+		expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: 'f0' });
+		await settings.cancelTwoFactor();
+		expect(settings.enrollment).toBeUndefined();
+		expect(mfa.unenroll).toHaveBeenCalledTimes(2);
 	});
 });

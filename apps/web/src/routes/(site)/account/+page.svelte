@@ -1,7 +1,7 @@
 <!--
-	Account settings (PLAN D98). Real: the profile (D54) and the ways to sign in, passkeys among
-	them (D53). Still drawn for R1's scope and outlined in red, saving nothing: two-factor (D53),
-	the marks and karma (D86, D91), plan and billing (D87, D88), and export and delete (D38).
+	Account settings (PLAN D98). Real: the profile (D54), the ways to sign in, passkeys among them,
+	and two-factor (D53). Still drawn for R1's scope and outlined in red, saving nothing: the marks
+	and karma (D86, D91), plan and billing (D87, D88), and export and delete (D38).
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
@@ -33,6 +33,7 @@
 
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
+	let twoFactorCode = $state('');
 
 	$effect(() => {
 		if (accountSession.status === 'guest') void goto(signInHref(page.url), { replaceState: true });
@@ -143,12 +144,45 @@
 						</div>
 					{/each}
 				</div>
-				<div class="{ROW} border-t pt-5 {TODO_FRAME} rounded-md p-3">
-					<div class="flex flex-col">
-						<span class="font-medium">Two-factor authentication</span>
-						<span class="text-fg-muted text-sm">A code from an authenticator app each time you sign in.</span>
+				<div class="flex flex-col gap-4 border-t pt-5">
+					<div class={ROW}>
+						<div class="flex flex-col">
+							<span class="font-medium">Two-factor authentication</span>
+							<span class="text-fg-muted text-sm">
+								{settings.twoFactorId ? 'On: signing in also asks for a code from your authenticator app.' : 'A code from an authenticator app each time you sign in.'}
+							</span>
+						</div>
+						{#if settings.twoFactorId}
+							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.turnOffTwoFactor()}>Turn off</Button>
+						{:else if !settings.enrollment}
+							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.startTwoFactor()}>Turn on</Button>
+						{/if}
 					</div>
-					<Button variant="outline" size="sm">Turn on</Button>
+					{#if settings.enrollment}
+						{@const enrollment = settings.enrollment}
+						<form
+							class="flex flex-col gap-3"
+							onsubmit={(event) => {
+								event.preventDefault();
+								void settings?.confirmTwoFactor(twoFactorCode);
+							}}
+						>
+							<p class="text-sm">Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
+							<img src={enrollment.qrCode} alt="QR code to add MapKiln to an authenticator app" class="size-40 rounded-md bg-white p-2" />
+							<div class="flex max-w-md flex-col gap-1.5">
+								<label for="two-factor-key" class="text-sm font-medium">Key</label>
+								<Input id="two-factor-key" value={enrollment.secret} readonly class="font-mono" onfocus={(event) => event.currentTarget.select()} />
+							</div>
+							<div class="flex max-w-md flex-col gap-1.5">
+								<label for="two-factor-code" class="text-sm font-medium">Code from your app</label>
+								<div class="flex gap-2">
+									<Input id="two-factor-code" bind:value={twoFactorCode} inputmode="numeric" autocomplete="one-time-code" required />
+									<Button type="submit" disabled={settings.busy}>Turn on</Button>
+									<Button type="button" variant="ghost" onclick={() => void settings?.cancelTwoFactor()}>Cancel</Button>
+								</div>
+							</div>
+						</form>
+					{/if}
 				</div>
 				{#if settings.error}<p role="alert" class="text-danger-text text-sm">{settings.error}</p>{/if}
 			</div>

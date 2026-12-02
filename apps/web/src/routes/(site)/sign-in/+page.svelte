@@ -74,7 +74,15 @@
 		</div>
 
 		{#if flow}
-			<SignInForm {flow} {methods} {lastUsed} {passkeySupported} {returnedError} />
+			<SignInForm
+				{flow}
+				{methods}
+				{lastUsed}
+				{passkeySupported}
+				{returnedError}
+				secondFactor={accountSession.status === 'second-factor'}
+				onstartover={() => void accountSession.signOut()}
+			/>
 		{:else}
 			<p class="text-fg-muted">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
 		{/if}

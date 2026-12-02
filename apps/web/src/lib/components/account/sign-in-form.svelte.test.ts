@@ -21,6 +21,7 @@ function fakeFlow(step: SignInStep = { kind: 'choose' }, error?: string) {
 		withProvider: vi.fn(),
 		withPasskey: vi.fn(),
 		back: vi.fn(),
+		verifySecondFactor: vi.fn(),
 	};
 }
 
@@ -82,6 +83,20 @@ describe('sign-in form', () => {
 		expect(flow.verifyCode).toHaveBeenCalledWith('123456');
 		await page.getByRole('button', { name: 'Send a new code' }).click();
 		expect(flow.sendCode).toHaveBeenCalledWith('ada@example.com');
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	it('asks an account with two-factor for its app’s code, by keyboard, and passes axe', async () => {
+		const flow = fakeFlow();
+		const onstartover = vi.fn();
+		await shown({ flow, secondFactor: true, onstartover });
+		const field = page.getByLabelText('Code from your app');
+		await expect.element(field).toHaveFocus();
+		expect(page.getByRole('button', { name: 'Email me a code' }).elements()).toEqual([]);
+		await userEvent.keyboard('654321{Enter}');
+		expect(flow.verifySecondFactor).toHaveBeenCalledWith('654321');
+		await page.getByRole('button', { name: 'Use another account' }).click();
+		expect(onstartover).toHaveBeenCalled();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

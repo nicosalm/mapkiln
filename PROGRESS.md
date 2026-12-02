@@ -1065,7 +1065,9 @@ Checked by screenshots at 1,440 px in both schemes. Component tests: the header'
 - The hosted auth settings, pushed from a config that declares only them: the preview's address as the site, 6-digit codes, Google and GitHub, and the send-email hook to the preview's `/api/auth/send-email`. Passkeys and Turnstile wait on the dashboard (passkeys did not push) and on the widget's keys.
 - Deploying by hand: `CLOUDFLARE_ENV=preview pnpm build` and `wrangler deploy` in `apps/web`; `wrangler deploy --env preview` in `apps/realtime`.
 
-**Next:** thumbnails to R2, two-factor, account deletion with the purge job, the measurements, and billing alerts.
+**Two-factor** (PLAN D53): the account page turns it on with an authenticator app (its QR code, or its key to type in, then its first code) and turns it off. An account with it reaches nothing until its session has given the app's code: Postgres asks `private.second_factor_satisfied()` (an `aal2` session, or no verified factor) in `world_role_of`, `my_world_ids`, `my_worlds`, `create_world` and `accept_invite`, so the access rules, the functions and the room all hold to it. The session is `second-factor` meanwhile: the bar offers Sign in, and the sign-in page asks for the app's code after any way in, with Use another account. Tests: 100 pgTAP; the flow, the session and the settings; the form's code step as a component; and, on demand, a run that turns it on with codes made from the key (RFC 6238), signs out and in, is refused a wrong code and let in by the right one.
+
+**Next:** account deletion with the purge job, thumbnails to R2, the measurements, and billing alerts. The preview has M5 to sharing and email; the two-factor migration goes with the next deployment.
 
 ## Next up
 

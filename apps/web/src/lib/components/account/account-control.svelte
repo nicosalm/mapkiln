@@ -14,6 +14,6 @@
 {#if accountSession.status === 'signed-in' && accountSession.account}
 	<AccountMenu account={accountSession.account} onsignout={() => void accountSession.signOut()} />
 {:else}
-	{#if accountSession.status === 'guest'}<SignInButton />{/if}
+	{#if accountSession.status === 'guest' || accountSession.status === 'second-factor'}<SignInButton />{/if}
 	<ThemeToggle />
 {/if}

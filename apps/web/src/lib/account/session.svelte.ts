@@ -20,7 +20,11 @@ export interface Account {
 	avatarSource?: string;
 }
 
-export type SessionStatus = 'loading' | 'guest' | 'signed-in' | 'unavailable';
+/**
+ * `second-factor`: signed in with one factor by an account that has turned on two-factor, which
+ * reaches nothing until it gives its code (PLAN D53).
+ */
+export type SessionStatus = 'loading' | 'guest' | 'second-factor' | 'signed-in' | 'unavailable';
 
 interface ProfileRow {
 	display_name: string | null;
@@ -28,6 +32,9 @@ interface ProfileRow {
 	avatar_hidden: boolean;
 	avatar_source: string | null;
 }
+
+/** Supabase's assurance level once both factors are given. */
+const SECOND_FACTOR = 'aal2';
 
 export class AccountSession {
 	status = $state<SessionStatus>('loading');
@@ -74,6 +81,13 @@ export class AccountSession {
 		if (!session) {
 			this.account = undefined;
 			this.settle('guest');
+			return;
+		}
+		const { data: level } = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+		if (turn !== this.applied) return;
+		if (level?.nextLevel === SECOND_FACTOR && level.currentLevel !== SECOND_FACTOR) {
+			this.account = undefined;
+			this.settle('second-factor');
 			return;
 		}
 		confirmAttempt();

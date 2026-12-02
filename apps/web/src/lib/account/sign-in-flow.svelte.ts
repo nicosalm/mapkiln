@@ -16,6 +16,8 @@ const ERROR_COPY: Record<string, string> = {
 	captcha_failed: 'The check against bots did not pass. Try it again.',
 	email_address_invalid: 'That email address cannot receive codes. Check it and try again.',
 	user_banned: 'This account is suspended.',
+	mfa_verification_failed: 'That code is not right. Check your authenticator app and try again.',
+	mfa_challenge_expired: 'That took too long. Enter the code your app shows now.',
 };
 const FALLBACK_COPY = 'Signing in did not work. Try again.';
 /** A person closing the browser's passkey prompt is not an error worth a message. */
@@ -88,26 +90,42 @@ export class SignInFlow {
 		});
 	}
 
+	/** The code from the authenticator app, for an account with two-factor (PLAN D53). */
+	async verifySecondFactor(rawCode: string): Promise<void> {
+		const code = rawCode.replace(/\s/g, '');
+		await this.run(undefined, async () => {
+			const { data, error } = await this.client.auth.mfa.listFactors();
+			const factor = data?.totp[0];
+			if (error || !factor) return error ?? { code: 'mfa_factor_not_found' };
+			const { error: verifyError } = await this.client.auth.mfa.challengeAndVerify({
+				factorId: factor.id,
+				code,
+			});
+			return verifyError;
+		});
+	}
+
 	back(): void {
 		this.step = { kind: 'choose' };
 		this.error = undefined;
 	}
 
+	/** Runs a step; `method` is the way of signing in it tries, if it is one. */
 	private async run(
-		method: Parameters<typeof rememberAttempt>[0],
+		method: Parameters<typeof rememberAttempt>[0] | undefined,
 		attempt: () => Promise<FlowError | null>,
 	) {
 		this.busy = true;
 		this.error = undefined;
-		rememberAttempt(method);
+		if (method) rememberAttempt(method);
 		try {
 			const error = await attempt();
 			if (error) {
-				forgetAttempt();
+				if (method) forgetAttempt();
 				this.error = (error.code && ERROR_COPY[error.code]) || FALLBACK_COPY;
 			}
 		} catch {
-			forgetAttempt();
+			if (method) forgetAttempt();
 			this.error = FALLBACK_COPY;
 		} finally {
 			this.busy = false;

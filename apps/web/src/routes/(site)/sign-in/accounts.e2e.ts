@@ -2,6 +2,7 @@
 // `ACCOUNTS=1 pnpm --filter web test:e2e accounts`. Codes are read from Supabase's local mail
 // catcher; passkeys come from Chromium's virtual authenticator.
 import { expect, type Page, test } from '@playwright/test';
+import { authenticatorCode } from '../../../lib/testing/accounts';
 
 const MAILPIT_URL = 'http://127.0.0.1:54324';
 const MAIL_POLL_MS = 200;
@@ -39,6 +40,7 @@ async function signInWithCode(page: Page, email: string) {
 	await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
+const WRONG_STEPS_AHEAD = 10;
 const freshEmail = (what: string) => `${what}-${crypto.randomUUID()}@test.invalid`;
 const accountButton = (page: Page) => page.getByRole('button', { name: 'Account', exact: true });
 
@@ -110,4 +112,38 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 			.filter({ hasText: /^Passkey/ })
 			.first(),
 	).toBeVisible();
+});
+
+test('two-factor, once turned on, asks for the app’s code after any way in, and nothing opens before it', async ({
+	page,
+}) => {
+	const email = freshEmail('twofactor');
+	await page.goto('/account');
+	await signInWithCode(page, email);
+	await expect(page).toHaveURL(/\/account$/);
+	await page.getByRole('button', { name: 'Turn on' }).click();
+	const key = await page.getByLabel('Key').inputValue();
+	expect(key).toMatch(/^[A-Z2-7]+=*$/);
+	await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
+	await page.getByLabel('Code from your app').fill(authenticatorCode(key));
+	await page.getByRole('button', { name: 'Turn on' }).click();
+	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
+
+	await accountButton(page).click();
+	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/sign-in/);
+	await signInWithCode(page, email);
+	const appCode = page.getByLabel('Code from your app');
+	await expect(appCode).toBeFocused();
+	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+	// Far enough ahead that Supabase's allowance for a drifting clock (a step either way) does not take it.
+	await appCode.fill(authenticatorCode(key, WRONG_STEPS_AHEAD));
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(
+		page.getByText('That code is not right. Check your authenticator app and try again.'),
+	).toBeVisible();
+	await appCode.fill(authenticatorCode(key));
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/account$/);
+	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
 });
