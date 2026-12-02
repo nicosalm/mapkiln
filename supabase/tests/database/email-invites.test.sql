@@ -1,5 +1,5 @@
 begin;
-select plan(11);
+select plan(15);
 
 select set_config('t.owner', tests.create_user('Owner')::text, true);
 select set_config('t.bo', tests.create_user('Bo')::text, true);
@@ -74,6 +74,38 @@ select throws_ok(
 select lives_ok(
   $$ select public.invite_by_email(current_setting('t.world')::uuid, 'guest1@example.com', 'editor') $$,
   'though one already waiting may be sent again'
+);
+
+-- A day's invites by email, counted for the account whatever world they are for.
+select set_config('t.sender', tests.create_user('Sender')::text, true);
+select set_config('t.sent_from', gen_random_uuid()::text, true);
+select tests.act_as(current_setting('t.sender')::uuid);
+select public.create_world(current_setting('t.sent_from')::uuid, 'Holt');
+select tests.act_as_postgres();
+insert into public.email_invite_sends (user_id, sent_on, count)
+values (current_setting('t.sender')::uuid, (now() at time zone 'utc')::date, private.email_invites_per_day() - 1);
+select tests.act_as(current_setting('t.sender')::uuid);
+select lives_ok(
+  $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'last-today@example.com', 'viewer') $$,
+  'an account sends invites up to its day''s limit'
+);
+select throws_ok(
+  $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'past-limit@example.com', 'viewer') $$,
+  '53400', null,
+  'and no more that day'
+);
+select public.cancel_email_invite(current_setting('t.sent_from')::uuid, 'last-today@example.com');
+select throws_ok(
+  $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'last-today@example.com', 'viewer') $$,
+  '53400', null,
+  'cancelling one gives none back'
+);
+select tests.act_as_postgres();
+update public.email_invite_sends set sent_on = sent_on - 1 where user_id = current_setting('t.sender')::uuid;
+select tests.act_as(current_setting('t.sender')::uuid);
+select lives_ok(
+  $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'next-day@example.com', 'viewer') $$,
+  'the next day it sends again'
 );
 
 select * from finish();

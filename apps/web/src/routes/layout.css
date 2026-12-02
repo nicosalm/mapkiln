@@ -66,6 +66,7 @@
 	--color-selection: var(--selection);
 	--color-mark-staff: var(--mark-staff);
 	--color-presence: var(--presence);
+	--color-scan-plate: var(--scan-plate);
 	--color-mark-founder: var(--mark-founder);
 	--color-snap-target: var(--snap-target);
 	--color-brand-flame: var(--brand-flame);
@@ -86,7 +87,8 @@
 	--color-muted-foreground: var(--fg-muted);
 	--color-accent: var(--overlay-hover);
 	--color-accent-foreground: var(--fg);
-	--color-destructive: var(--danger);
+	/* What shadcn draws as destructive is read as text, or sits under text: the danger dark enough for both (WCAG AA). */
+	--color-destructive: var(--danger-text);
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--focus-ring);

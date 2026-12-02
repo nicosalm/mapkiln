@@ -127,6 +127,18 @@ describe('the handshake', () => {
 		expect(client.closed?.code).toBe(CloseCode.forbidden);
 	});
 
+	it('asks a socket to come back when Supabase cannot be asked, refusing no one unheard', async () => {
+		const { worldId, users } = world('editor');
+		supabase.failNext(1);
+		const client = await join(worldId, users[0] as string);
+		await waitFor(() => client.closed !== undefined, 'the close');
+		expect(client.messages).toEqual([]);
+		expect(client.closed?.code).toBe(CloseCode.tryAgain);
+		const again = await join(worldId, users[0] as string);
+		expect(again.welcomed).toBe(true);
+		again.close();
+	});
+
 	it('welcomes a member with their role, the schema and the size limit', async () => {
 		const { worldId, users } = world('editor');
 		const client = await join(worldId, users[0] as string);

@@ -7,6 +7,7 @@
 	import type { Role } from '@map/sync';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { MENU_WIDTH } from '#lib/styles/surfaces.js';
 	import { backupStatus } from './backup-status';
 	import { relativeTime } from './relative-time';
 	import type { WorldSummary } from './world-list';
@@ -97,7 +98,7 @@
 					</Button>
 				{/snippet}
 			</DropdownMenu.Trigger>
-			<DropdownMenu.Content align="end">
+			<DropdownMenu.Content align="end" class={MENU_WIDTH}>
 				{#if onshare}
 					<DropdownMenu.Item onSelect={onshare}><UsersIcon />Share</DropdownMenu.Item>
 				{/if}

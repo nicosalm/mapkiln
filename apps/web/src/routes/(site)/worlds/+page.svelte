@@ -5,6 +5,7 @@
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
+	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
@@ -24,6 +25,8 @@
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { sharingLine } from '#lib/worlds/sharing-line.js';
 	import { protectStorage, startWorld } from '#lib/worlds/start.js';
+	import { storageKept } from '#lib/worlds/storage.js';
+	import { keptInTrashThrough } from '#lib/worlds/trash.js';
 	import WorldCard from '#lib/worlds/world-card.svelte';
 	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
 	import { deleteWorld, exportWorld, importWorld, renameWorld } from '#lib/worlds/worlds.js';
@@ -43,6 +46,9 @@
 	let renameValue = $state('');
 	let deleting = $state.raw<WorldSummary>();
 	let fileInput = $state<HTMLInputElement>();
+	/** Whether the browser has agreed to keep a guest's worlds; undefined where it cannot say (PLAN D100). */
+	let kept = $state<boolean | undefined>();
+	const DAY = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' });
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
 	/** Opens ahead of the click the world a card says is about to be opened. */
@@ -71,6 +77,7 @@
 			shared = [];
 			trash = [];
 			cloud = false;
+			kept = await storageKept();
 		}
 		now = Date.now();
 		const thumbnails = new Map(
@@ -123,33 +130,48 @@
 		renameValue = world.name;
 	}
 
+	/** Makes a change to a world and lists the worlds again; says so where it could not be made. */
+	async function change(apply: () => Promise<void>, failure: string): Promise<boolean> {
+		try {
+			await apply();
+			await refresh();
+			return true;
+		} catch {
+			notify.error(failure);
+			return false;
+		}
+	}
+
 	async function confirmRename(event: SubmitEvent) {
 		event.preventDefault();
 		if (!renaming) return;
-		await renameWorld(renaming.id, renameValue);
-		renaming = undefined;
-		await refresh();
+		const { id } = renaming;
+		if (await change(() => renameWorld(id, renameValue), 'Could not rename this world')) renaming = undefined;
 	}
 
 	async function confirmDelete() {
 		if (!deleting) return;
 		const { id, name } = deleting;
-		// A world made ready for opening is let go of first: its document must be closed to be deleted.
-		await prefetcher.drop(id);
-		const signedInTo = cloud ? await signedIn() : undefined;
-		if (signedInTo) await trashCloudWorld(signedInTo.cloud.client, id);
-		else await deleteWorld(id);
+		const moved = await change(
+			async () => {
+				// A world made ready for opening is let go of first: its document must be closed to be deleted.
+				await prefetcher.drop(id);
+				const signedInTo = cloud ? await signedIn() : undefined;
+				if (signedInTo) await trashCloudWorld(signedInTo.cloud.client, id);
+				else await deleteWorld(id);
+			},
+			cloud ? 'Could not move this world to the trash' : 'Could not delete this world',
+		);
+		if (!moved) return;
 		deleting = undefined;
-		await refresh();
 		notify.success(cloud ? `Moved “${name}” to the trash` : `Deleted “${name}”`);
 	}
 
 	async function restore(world: CloudWorld) {
 		const signedInTo = await signedIn();
 		if (!signedInTo) return;
-		await restoreCloudWorld(signedInTo.cloud.client, world.id);
-		await refresh();
-		notify.success(`Restored “${world.name}”`);
+		const restored = await change(() => restoreCloudWorld(signedInTo.cloud.client, world.id), 'Could not restore this world');
+		if (restored) notify.success(`Restored “${world.name}”`);
 	}
 
 	async function exportFromList(world: WorldSummary) {
@@ -158,7 +180,9 @@
 			await refresh();
 			notify.success('Backup downloaded');
 		} catch {
-			notify.error('Could not export this world');
+			notify.error('Could not export this world', {
+				description: 'Open it and export from the editor to save what this browser has.',
+			});
 		}
 	}
 
@@ -199,7 +223,7 @@
 		<div class="flex flex-wrap items-end justify-between gap-4">
 			<div class="flex flex-col gap-1">
 				<h2 id="your-worlds" class="text-3xl font-semibold tracking-tight">Your worlds</h2>
-				<TodoNote inline class="text-sm">2 of 3 cloud worlds on the free plan, with See pricing (D87, D99; M5, M6b).</TodoNote>
+				<TodoNote inline class="text-sm">2 of 3 cloud worlds on the free plan, with See pricing (D87, D99; M6b).</TodoNote>
 			</div>
 			<div class="flex gap-2">
 				<Button variant="outline" onclick={() => fileInput?.click()}>
@@ -226,8 +250,10 @@
 			<p class="text-fg-muted text-sm">
 				These worlds are kept only in this browser. <a class="text-fg underline underline-offset-2" href={signInHref(page.url)}>Sign in</a> to keep them in
 				your account and share them.
+				{#if kept === false && worlds && worlds.length > 0}
+					This browser has not agreed to keep the site’s storage, so it may clear them: export a backup from a world’s menu.
+				{/if}
 			</p>
-			<TodoNote>Where the browser has not agreed to keep the site's storage, a line saying so, with Export (D100).</TodoNote>
 		{/if}
 		{#if claims.running}
 			<p class="text-fg-muted text-sm" role="status">
@@ -289,14 +315,16 @@
 		<section aria-labelledby="trash" class="flex flex-col gap-4 border-t pt-6">
 			<div class="flex flex-col gap-1">
 				<h2 id="trash" class="text-xl font-semibold tracking-tight">Trash</h2>
-				<p class="text-fg-muted text-sm">Worlds you moved to the trash. Restore one to edit it again.</p>
+				<p class="text-fg-muted text-sm">A world stays in the trash for {TRASH_DAYS} days, then it is deleted for good. Restore one to edit it again.</p>
 			</div>
 			<ul class="flex flex-col gap-2" aria-label="Worlds in the trash">
 				{#each trash as world (world.id)}
 					<li class="bg-surface flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
 						<div class="flex min-w-0 flex-col">
 							<span class="truncate text-sm font-medium">{world.name}</span>
-							<span class="text-fg-muted text-xs">Moved to the trash {relativeTime(world.deletedAt ?? now, now)}</span>
+							<span class="text-fg-muted text-xs">
+								Moved to the trash {relativeTime(world.deletedAt ?? now, now)}. Deleted for good after {DAY.format(keptInTrashThrough(world.deletedAt ?? now))}.
+							</span>
 						</div>
 						<Button variant="outline" size="sm" onclick={() => void restore(world)}>Restore</Button>
 					</li>
@@ -322,7 +350,7 @@
 			<Dialog.Header>
 				<Dialog.Title>Rename world</Dialog.Title>
 			</Dialog.Header>
-			<Input bind:value={renameValue} aria-label="World name" />
+			<Input bind:value={renameValue} aria-label="World name" maxlength={WORLD_NAME_MAX_LENGTH} />
 			<Dialog.Footer>
 				<Button type="button" variant="ghost" onclick={() => (renaming = undefined)}>Cancel</Button>
 				<Button type="submit">Save</Button>
@@ -337,7 +365,7 @@
 			<AlertDialog.Title>{cloud ? 'Move' : 'Delete'} “{deleting?.name}”{cloud ? ' to the trash' : ''}?</AlertDialog.Title>
 			<AlertDialog.Description>
 				{#if cloud}
-					Nobody can open it while it is in the trash, those you shared it with included. You can restore it from the trash.
+					Nobody can open it while it is in the trash, those you shared it with included. You can restore it for {TRASH_DAYS} days; after that it is deleted for good.
 				{:else}
 					This removes the world from this browser and can't be undone. Export a backup first if you might want it later.
 				{/if}

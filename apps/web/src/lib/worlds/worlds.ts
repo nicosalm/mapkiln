@@ -15,8 +15,11 @@ import {
 	type WorldInit,
 	type WorldMeta,
 } from '@map/doc';
+import { SITE } from '@map/shared';
+import type { Refusal } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
+import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 import type { Account } from '../account/session.svelte';
 import { WORLD_FRAME, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../editor/config';
 import {
@@ -71,8 +74,29 @@ export function newWorldInit(): WorldInit {
 }
 
 export class WorldNotFoundError extends Error {}
-/** The room turned this app away as too old for the world (PLAN D42). */
-export class AppOutdatedError extends Error {}
+/**
+ * The app and the room are a version apart (PLAN D42): the app too old for the world, or the
+ * server not yet as new as the app. The message says what to do.
+ */
+export class VersionMismatchError extends Error {}
+
+/** What opening a world comes to when its room turns the app away. */
+export function refusedError(id: string, refusal: Refusal | undefined): Error {
+	if (refusal === 'update-app') return new VersionMismatchError(`Reload to update ${SITE.name}.`);
+	if (refusal === 'server-behind') {
+		return new VersionMismatchError(`${SITE.name} is being updated. Try again in a minute.`);
+	}
+	return new WorldNotFoundError(`World ${id} refused: ${refusal}`);
+}
+
+/**
+ * A world's name as Postgres holds one (`world_name`): trimmed, no longer than its limit counted
+ * in characters, and never empty. A guest's worlds are named the same way, so claiming one never
+ * fails on its name.
+ */
+export function fitWorldName(name: string): string {
+	return [...name.trim()].slice(0, WORLD_NAME_MAX_LENGTH).join('').trim() || DEFAULT_WORLD_NAME;
+}
 
 /** A stable anonymous id for this browser, used as the author of guest edits. */
 export function guestId(): string {
@@ -128,8 +152,9 @@ function persist(id: string, doc: Y.Doc): IndexeddbPersistence {
  * Keeps a new document as a world: a cloud world for someone signed in, registered before
  * anything is written here, else a guest's world in this browser's list.
  */
-async function register(doc: Y.Doc, name: string): Promise<string> {
+async function register(doc: Y.Doc, givenName: string): Promise<string> {
 	const id = crypto.randomUUID();
+	const name = fitWorldName(givenName);
 	const signedInTo = await signedIn();
 	if (signedInTo) await createCloudWorld(signedInTo.cloud.client, id, name);
 	const persistence = persist(id, doc);
@@ -212,8 +237,7 @@ async function openCloudWorld(
 			room.destroy();
 			await persistence.destroy();
 			doc.destroy();
-			if (state.refusal === 'update-app') throw new AppOutdatedError('Reload to update MapKiln.');
-			throw new WorldNotFoundError(`World ${id} refused: ${state.refusal}`);
+			throw refusedError(id, state.refusal);
 		}
 	}
 	const meta = readMeta(doc);
@@ -254,8 +278,7 @@ async function openPublicWorld(id: string, publicToken: string): Promise<OpenWor
 	if (state.connection === 'refused') {
 		room.destroy();
 		doc.destroy();
-		if (state.refusal === 'update-app') throw new AppOutdatedError('Reload to update MapKiln.');
-		throw new WorldNotFoundError(`World ${id} refused its link`);
+		throw refusedError(id, state.refusal);
 	}
 	const meta = readMeta(doc);
 	const session = createSession(doc, VISITOR_ID);
@@ -277,7 +300,7 @@ async function openPublicWorld(id: string, publicToken: string): Promise<OpenWor
 }
 
 export async function renameWorld(id: string, name: string): Promise<void> {
-	const newName = name.trim() || DEFAULT_WORLD_NAME;
+	const newName = fitWorldName(name);
 	if (await findWorld(id)) {
 		await updateWorld(id, { name: newName });
 		return;
@@ -316,10 +339,32 @@ export async function downloadWorldFile(world: OpenWorld): Promise<void> {
 	await updateWorld(world.summary.id, { backedUpAt: Date.now() });
 }
 
-/** Downloads a `.world` file of the given world. */
+/** How long an export waits for a cloud world's room, so it fails where the room cannot be reached, and never hangs. */
+const ROOM_WAIT_MS = 30_000;
+
+/**
+ * Brings an open cloud world up to what its room holds, which the copy in this browser may be
+ * behind; a guest's world has no room. Throws where the room refuses or does not answer in time.
+ */
+export async function caughtUp(world: OpenWorld, waitMs = ROOM_WAIT_MS): Promise<void> {
+	const { room } = world;
+	if (!room) return;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const waited = new Promise<undefined>((resolve) => {
+		timer = setTimeout(() => resolve(undefined), waitMs);
+	});
+	const state = await Promise.race([room.whenSynced(), waited]);
+	clearTimeout(timer);
+	if (!state || state.connection === 'refused') {
+		throw new Error(`${world.summary.name} could not be read from its room`);
+	}
+}
+
+/** Downloads a `.world` file of the given world, a cloud world as its room holds it. */
 export async function exportWorld(id: string): Promise<void> {
 	const world = await openWorld(id);
 	try {
+		await caughtUp(world);
 		await downloadWorldFile(world);
 	} finally {
 		await world.close();

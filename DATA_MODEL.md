@@ -639,6 +639,7 @@ create table profiles (
   id uuid primary key references auth.users on delete cascade,
   display_name text, avatar_url text,
   avatar_hidden boolean not null default false,  -- initials in place of any photo (PLAN D54)
+  avatar_source text,                    -- whose photo the avatar shows: a way of signing in, or 'initials'
   created_at timestamptz default now()
 );
 
@@ -686,6 +687,12 @@ create table world_email_invites (       -- an invite link bound to one address 
   invited_by uuid references profiles on delete set null,
   created_at timestamptz default now(),
   primary key (world_id, email)          -- at most 50 waiting per world; taken, it is gone
+);
+
+create table email_invite_sends (        -- a day's invites by email, counted for the account that sent them
+  user_id uuid primary key references profiles on delete cascade,
+  sent_on date not null,                 -- the UTC day it last sent on
+  count integer not null                 -- how many that day: at most 50, and cancelling gives none back
 );
 
 create table map_views_index (           -- copied from the doc by the DO
@@ -816,7 +823,8 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 - **The webhook** verifies the `Stripe-Signature` header and takes the buyer from the session's `client_reference_id`, which only the server sets when it creates the session. The session's id is the row's `source_ref`, so an event applied twice adds nothing. A refund or a dispute ends the row.
 
 - **RLS:** one `security definer` helper, `world_role_of(world_id)`, used by every policy. Members read. Editors and owners update `name` and `description`, and only those columns (column privileges). Only owners manage members, invites, visibility and deletion, through functions: `set_visibility` refuses while `takedown_reason` is set and sets `listed_at` only when it is null, and an invite refuses past the owner's editor limit. Every other column of `worlds` (`owner_id`, `doc_bytes`, `vote_count`, `listed_at`, `takedown_reason`) is written only by functions, triggers and the mirror. pgTAP tests for every policy and every column privilege.
-- **Profiles:** a person reads their own row and writes only `display_name` and `avatar_hidden`, through `set_profile`, which refuses reserved words (PLAN D91) with case and look-alike letters folded; a trigger makes the same check on the name a sign-in provider gives. `last_seen_at` and `suspended_at` are written only by functions and the mirror.
+- **Profiles:** a person reads their own row and writes only `display_name` and `avatar_hidden`, through `set_profile`, which refuses reserved words (PLAN D91) with case and look-alike letters folded; a trigger makes the same check on the name a sign-in provider gives. `last_seen_at` and `suspended_at` are written only by functions and the mirror. As built in M5: the name is written straight to the row, held to its length, until `set_profile` arrives with the marks (DEFERRED), and the avatar is chosen through `choose_avatar`, which sets `avatar_source` and `avatar_hidden` from the person's own ways of signing in.
+- **Two-factor** (PLAN D53): an account with a verified second factor reaches nothing until its session has given it (`private.second_factor_satisfied()`: an `aal2` session, or no verified factor). The membership helpers behind every policy on worlds ask it, a restrictive policy on `profiles` asks it, and so do the functions that need no membership: making and joining a world, leaving one, choosing an avatar, setting a thumbnail and deleting the account.
 - **Functions and writers:** every `security definer` function revokes execute from `public` and grants it only to the role that calls it. Writers outside a person's session use the service-role key in three server-only modules: `/admin`, the Stripe webhook, and the DO's mirror and purge job. It never reaches shared code or the browser.
 - **Gallery RLS** (PLAN D86): anyone, signed in or not, reads `gallery_cards`. A signed-in person adds or removes only their own vote, only on a listed world they have no role in, and files only their own report; no one reads reports or takedowns but `/admin`. The copyright form files a report as `anon` through `submit_report`, after Turnstile and a limit per address.
 - Claiming or creating a world is a single RPC that inserts `worlds` + the owner's `world_members` row in one transaction.
@@ -855,7 +863,7 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 ## 7. Sync, auth, permissions
 
 0. **Handshake** (D42): the first WebSocket message carries credentials (a JWT or public token, **never in the URL**, where logs and referrers would capture it) plus the client's app and schema versions. Clients that are too old are turned away with "reload to update". The DO doesn't sync anything before a valid handshake.
-1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys and reads the role with that same token, so the access rules decide. When a world's membership, visibility, public link or trash changes, a trigger tells its room through `pg_net` (`private.refresh_room`, with the room's address and a shared secret from Vault); the room reads everyone's role again with the secret key, tells those whose role changed (a `role` message) and turns away those removed and visitors whose link no longer opens it.
+1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys and reads the role with that same token, so the access rules decide. When a world's membership, visibility, public link or trash changes, a trigger tells its room through `pg_net` (`private.refresh_room`, with the room's address and a shared secret from Vault); the room reads everyone's role again with the secret key, tells those whose role changed (a `role` message) and turns away those removed and visitors whose link no longer opens it. Where Supabase cannot be asked, at the handshake or when sharing changed, the room refuses no one and keeps no one on what was true before: it closes the socket to come back (`tryAgain`), and the client connects again.
 2. **Editors/owners** sync fully. **Viewers** receive updates only, and the DO **drops document updates they send** and says so; the client keeps them on the device and tells the person (PLAN D100). It says so once, and refuses every later edit from that connection with it, since each builds on the one before (PLAN D113).
 3. **Public link viewers** connect with the public token in the handshake as anonymous, read-only viewers (D41): their presence is neither sent nor shown to them, so members' names stay with members. The link is `/w/<id>#view=<token>` and an invite `/join#<token>`: after `#`, which a browser never sends to a server. Rate limits on anonymous viewers wait for a need (DEFERRED). When a world turns private or its link is made new, the room turns its visitors away. **Gallery viewers** connect the same way by the world's ID alone, accepted while it is listed (PLAN D86).
 4. **Guests** never connect. Their worlds live in IndexedDB until claimed.
@@ -871,7 +879,7 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Create (guest)             | Client generates the UUID, initializes the doc in IndexedDB, adds the world to the local list. A clear note says it lives only in this browser until the user signs up.                                                                                      |
 | Create (signed in)         | RPC → `worlds` + owner row. The client initializes the doc and pushes it to the DO.                                                                                                                                                                          |
-| Claim (guest signs up)     | Every guest world is uploaded, past the limit too, up to fair use (PLAN D90, D99). RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs are rewritten in one transaction.                                   |
+| Claim (guest signs up)     | Every guest world is uploaded, past the limit too, up to fair use (PLAN D90, D99). RPC creates the rows **with the existing UUID**. The client pushes its full Yjs state. Guest `by` IDs stay as they are for now (DEFERRED).                                |
 | Open                       | Render from IndexedDB → connect → Yjs exchanges what's missing. A world opened before shows its stored scene at once, when this build of the app derived it from the same strokes and settings; otherwise, and always behind it, the engine derives the map. |
 | Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                                                                                                       |
 | Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                                                                                                               |

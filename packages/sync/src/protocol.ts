@@ -63,14 +63,16 @@ export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 
 /**
  * Close codes in the range WebSocket leaves to applications. A client tells from the code
- * whether reconnecting can help: `unauthorized` may after a token refresh, the others not
- * until something changes.
+ * whether reconnecting can help: `unauthorized` may after a token refresh, `tryAgain` will once
+ * the room can ask who is connecting, the others not until something changes.
  */
 export const CloseCode = {
 	badRequest: 4400,
 	unauthorized: 4401,
 	forbidden: 4403,
 	updateApp: 4426,
+	/** The room could not ask who may be in it: no one is refused, and everyone comes back. */
+	tryAgain: 4500,
 	serverBehind: 4503,
 } as const;
 

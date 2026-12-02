@@ -5,6 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import { TRASH_DAYS } from '../../../lib/account/limits';
 import { addMember, freshEmail, signIn } from '../../../lib/testing/accounts';
 import { PREVIEW } from '../../../lib/worlds/preview';
 
@@ -137,7 +138,7 @@ test('an account exports its worlds, then deletes them and itself, and its email
 	await signIn(page, email);
 	await expect(page.getByText('No worlds yet')).toBeVisible();
 	await page.goto(`/w/${worldId}`);
-	await expect(page.getByText("This world isn't in this browser.")).toBeVisible();
+	await expect(page.getByText('You can’t open this world.')).toBeVisible();
 });
 
 test('the picture drawn of a world goes with it to the owner’s worlds page in another browser', async ({
@@ -163,4 +164,49 @@ test('the picture drawn of a world goes with it to the owner’s worlds page in 
 	await expect
 		.poll(() => card.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
 		.toBe(PREVIEW.widthPx);
+});
+
+test('a world moved to the trash says when it goes for good, and Restore brings it back', async ({
+	page,
+}) => {
+	await signIn(page, freshEmail('trash'));
+	await newWorld(page);
+	await page.goto('/worlds');
+	const yours = page.getByRole('region', { name: 'Your worlds' });
+	await yours.getByRole('button', { name: 'Options for Untitled world' }).click();
+	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText(`You can restore it for ${TRASH_DAYS} days`);
+	await dialog.getByRole('button', { name: 'Move to trash' }).click();
+	await expect(yours.getByText('No worlds yet')).toBeVisible();
+
+	const trash = page.getByRole('region', { name: 'Trash' });
+	await expect(trash).toContainText(`A world stays in the trash for ${TRASH_DAYS} days`);
+	await expect(trash.getByRole('listitem')).toContainText(
+		/Untitled world.*Deleted for good after /,
+	);
+	await trash.getByRole('button', { name: 'Restore' }).click();
+	await expect(yours.getByRole('link', { name: /Untitled world/ })).toBeVisible();
+	await expect(trash).toHaveCount(0);
+});
+
+test('someone signed out who opens a cloud world is offered to sign in, and comes back to it', async ({
+	page,
+	browser,
+}) => {
+	const email = freshEmail('returning');
+	await signIn(page, email);
+	const worldId = await newWorld(page);
+	await expect(saveStatus(page)).toHaveText('Saved');
+
+	const elsewhere = await (await browser.newContext()).newPage();
+	await elsewhere.goto(`/w/${worldId}`);
+	await expect(elsewhere.getByText('This world isn’t in this browser.')).toBeVisible();
+	const next = encodeURIComponent(`/w/${worldId}`);
+	await expect(elsewhere.getByRole('main').getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+		'href',
+		`/sign-in?next=${next}`,
+	);
+	await signIn(elsewhere, email, `/w/${worldId}`);
+	await expect(canvasOf(elsewhere).locator('canvas')).toBeVisible();
 });

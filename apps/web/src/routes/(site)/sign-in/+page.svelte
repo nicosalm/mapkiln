@@ -28,8 +28,7 @@
 	 * vouches for emails of several accounts, it will not choose one, and says so in these words.
 	 */
 	const SEVERAL_ACCOUNTS = /multiple accounts with the same email/i;
-	const SEVERAL_ACCOUNTS_ERROR =
-		'The emails on that account belong to more than one MapKiln account, so it can’t tell which to sign in to. Sign in another way.';
+	const SEVERAL_ACCOUNTS_ERROR = `The emails on that account belong to more than one ${SITE.name} account, so there is no telling which one to sign in to. Sign in another way.`;
 
 	const client = supabase();
 	const config = supabaseConfig();

@@ -6,7 +6,7 @@ import { hash2, toUnit } from '@map/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { brushSizing } from '../editor/brush';
-import { DEFAULT_ROUGHNESS, MOUSE_PRESSURE, WORLD } from '../editor/config';
+import { DEFAULT_ROUGHNESS, MOUSE_PRESSURE, WORLD, WORLD_FRAME } from '../editor/config';
 import { centeredView, pixelsPerMeter } from '../editor/view';
 import { NEW_WORLD_INIT } from '../worlds/worlds';
 
@@ -24,7 +24,7 @@ const SPREAD = 0.8;
 /** About 490 bytes measured, with room for the variance of a short run. */
 const MOST_BYTES_PER_EDIT = 600;
 
-const unit = (stroke: number, draw: number) => toUnit(hash2(stroke, draw, NEW_WORLD_INIT.seed));
+const unit = (stroke: number, draw: number) => toUnit(hash2(stroke, draw, WORLD_FRAME.seed));
 const pick = <T>(items: readonly T[], at: number) => items[Math.floor(at * items.length)] as T;
 
 /** A stroke as a person draws one: a wandering line of the editor's brush at one of its sizes and magnifications. */

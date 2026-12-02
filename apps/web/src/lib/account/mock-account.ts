@@ -1,34 +1,18 @@
 import nico from '../assets/about/nico-480.webp';
 import type { Mark } from './marks';
 
-export { MARK_LABELS, type Mark, shownMark } from './marks';
-
 export interface MockAccount {
 	name: string;
 	photo: string;
-	email: string;
-	karma: number;
-	/** When the profile was made (`profiles.created_at`, DATA_MODEL §5), as an ISO date. */
-	createdAt: string;
 	marks: readonly Mark[];
 }
 
 /**
- * Who the site shows as signed in until accounts exist (PLAN M5): Nico, so the account menu, the
- * marks and the account page can be seen where they will stand. Every part drawn from it is
- * outlined in red as a mock. Set to `undefined` to see the site as a guest does.
+ * The person the version history mock (M6) names first among those who made versions: Nico, with
+ * both marks, so the mock shows them where they will stand.
  */
-export const MOCK_ACCOUNT: MockAccount | undefined = {
+export const MOCK_ACCOUNT: MockAccount = {
 	name: 'Nico Salm',
 	photo: nico,
-	email: 'you@example.com',
-	karma: 128,
-	createdAt: '2026-11-23',
 	marks: ['staff', 'founder'],
 };
-
-/** How long ago an account was made, in plain words: "Joined November 2026". */
-export function joinedLabel(createdAt: string): string {
-	const date = new Date(`${createdAt}T00:00:00Z`);
-	return `Joined ${date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`;
-}

@@ -10,6 +10,7 @@ import {
 	CloseCode,
 	canWrite,
 	encodeMessage,
+	type Hello,
 	PROTOCOL_VERSION,
 	parseHello,
 	REFUSAL_CLOSE_CODES,
@@ -23,7 +24,7 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import { lookupRole, publicWorld, verifyToken, worldRoles } from './auth';
+import { lookupRole, publicWorld, Unreachable, verifyToken, worldRoles } from './auth';
 import { DocStore } from './doc-store';
 import { HttpStatus } from './http';
 import { mirrorWorld } from './mirror';
@@ -129,41 +130,17 @@ export class WorldRoom extends DurableObject<Env> {
 			this.refuse(ws, 'server-behind');
 			return;
 		}
-		const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = this.env;
-		let joined: Attachment & { state: 'joined' };
-		if (hello.publicToken !== undefined) {
-			const opens = await publicWorld(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, hello.publicToken);
-			if (opens !== attachment.worldId) {
-				this.refuse(ws, 'forbidden');
-				return;
-			}
-			joined = {
-				state: 'joined',
-				worldId: attachment.worldId,
-				userId: ANONYMOUS,
-				role: 'viewer',
-				presence: {},
-				publicToken: hello.publicToken,
-			};
-		} else {
-			const token = hello.token ?? '';
-			const userId = await verifyToken(SUPABASE_URL, token);
-			if (!userId) {
-				this.refuse(ws, 'unauthorized');
-				return;
-			}
-			const role = await lookupRole(
-				SUPABASE_URL,
-				SUPABASE_PUBLISHABLE_KEY,
-				token,
-				attachment.worldId,
-				userId,
-			);
-			if (!role) {
-				this.refuse(ws, 'forbidden');
-				return;
-			}
-			joined = { state: 'joined', worldId: attachment.worldId, userId, role, presence: {} };
+		let joined: Refusal | (Attachment & { state: 'joined' });
+		try {
+			joined = await this.admit(attachment.worldId, hello);
+		} catch (error) {
+			if (!(error instanceof Unreachable)) throw error;
+			this.sendBack(ws);
+			return;
+		}
+		if (typeof joined === 'string') {
+			this.refuse(ws, joined);
+			return;
 		}
 		const { role } = joined;
 		this.ctx.storage.kv.put('worldId', attachment.worldId);
@@ -186,17 +163,55 @@ export class WorldRoom extends DurableObject<Env> {
 	}
 
 	/**
+	 * Who a hello lets in and as what, or why not: a visitor by the world's public link (PLAN
+	 * D41), or a member by their token, their role read with it.
+	 */
+	private async admit(
+		worldId: string,
+		hello: Hello,
+	): Promise<Refusal | (Attachment & { state: 'joined' })> {
+		const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = this.env;
+		if (hello.publicToken !== undefined) {
+			const opens = await publicWorld(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, hello.publicToken);
+			if (opens !== worldId) return 'forbidden';
+			return {
+				state: 'joined',
+				worldId,
+				userId: ANONYMOUS,
+				role: 'viewer',
+				presence: {},
+				publicToken: hello.publicToken,
+			};
+		}
+		const token = hello.token ?? '';
+		const userId = await verifyToken(SUPABASE_URL, token);
+		if (!userId) return 'unauthorized';
+		const role = await lookupRole(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, token, worldId, userId);
+		if (!role) return 'forbidden';
+		return { state: 'joined', worldId, userId, role, presence: {} };
+	}
+
+	/**
 	 * Asks Postgres again who may be here, after a change to the world's sharing: someone removed
 	 * is turned away, someone whose role changed is told, and a visitor whose public link no longer
-	 * opens the world is turned away (PLAN D15, D41).
+	 * opens the world is turned away (PLAN D15, D41). Where Postgres cannot be asked, no one stays
+	 * on the strength of what was true before: everyone comes in again through the handshake.
 	 */
 	async refresh(): Promise<void> {
 		const worldId = this.ctx.storage.kv.get<string>('worldId');
 		const sockets = this.ctx.getWebSockets();
 		if (!worldId || sockets.length === 0) return;
+		try {
+			await this.readmit(worldId, sockets);
+		} catch (error) {
+			if (!(error instanceof Unreachable)) throw error;
+			for (const ws of sockets) this.sendBack(ws);
+		}
+	}
+
+	private async readmit(worldId: string, sockets: WebSocket[]): Promise<void> {
 		const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY } = this.env;
 		const roles = await worldRoles(SUPABASE_URL, SUPABASE_SECRET_KEY, worldId);
-		if (!roles) return;
 		const links = new Map<string, string | undefined>();
 		for (const ws of sockets) {
 			const attachment = ws.deserializeAttachment() as Attachment;
@@ -239,6 +254,15 @@ export class WorldRoom extends DurableObject<Env> {
 	private refuse(ws: WebSocket, reason: Refusal) {
 		this.send(ws, { type: 'refused', reason });
 		ws.close(REFUSAL_CLOSE_CODES[reason], reason);
+	}
+
+	/** Closes a socket for its client to connect again, which asks afresh who it is. */
+	private sendBack(ws: WebSocket) {
+		try {
+			ws.close(CloseCode.tryAgain, 'Try again');
+		} catch {
+			// Already closed, by a refusal or by the client.
+		}
 	}
 
 	private receive(ws: WebSocket, attachment: Attachment & { state: 'joined' }, data: Uint8Array) {

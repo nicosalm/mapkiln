@@ -7,7 +7,7 @@
 	import BadgeCheckIcon from '@lucide/svelte/icons/badge-check';
 	import FlameIcon from '@lucide/svelte/icons/flame';
 	import { initialsOf } from '../../account/initials';
-	import { MARK_LABELS, type Mark } from '../../account/mock-account';
+	import { MARK_LABELS, type Mark } from '../../account/marks';
 	import * as Tooltip from '../ui/tooltip/index.js';
 
 	let {

@@ -20,7 +20,11 @@ vi.mock('../worlds/worlds', async (actual) => ({
 		opened.ids.push(id);
 		const { createWorldDoc } = await import('@map/doc');
 		const { NEW_WORLD_INIT } = await import('../worlds/worlds');
+		const name = (cloud.worlds as { id: string; name: string }[]).find(
+			(world) => world.id === id,
+		)?.name;
 		return {
+			summary: { id, name },
 			doc: createWorldDoc({ ...NEW_WORLD_INIT, seed: opened.ids.length }),
 			room: {
 				whenSynced: async () => ({ connection: cloud.refused.has(id) ? 'refused' : 'online' }),

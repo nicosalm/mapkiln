@@ -1,6 +1,7 @@
 // The app's environment variables (SvelteKit's `defineEnvVars`): public ones for the browser (the
-// publishable key and the site key are meant for it) and the hook's secret, for the server only. Any may be missing, where a build runs without a
-// Supabase project (tests), and the app then has no accounts.
+// publishable key and the site key are meant for it) and the hook's secret, for the server only.
+// Any may be missing, where a build runs without a Supabase project (tests), and the app then has
+// no accounts.
 import { defineEnvVars } from '@sveltejs/kit/env';
 
 const optional = (value: string | undefined) => value || undefined;

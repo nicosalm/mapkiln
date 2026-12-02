@@ -1075,7 +1075,47 @@ Checked by screenshots at 1,440 px in both schemes. Component tests: the header'
 
 **Billing alerts and the hosted sign-in settings** (2026-12-02): Cloudflare usage alerts at about 75% of what the Workers Paid plan includes, for Workers requests and CPU time, Durable Objects requests, duration, rows written and stored data, and R2 storage and operations. Supabase's spend cap is on. Passkeys are on in the hosted project, its relying party the preview's address. Turnstile is on: a widget in Managed mode for the preview's address and mapkiln.com, its site key in the preview's settings and its secret in the hosted project's captcha setting, which refuses a code asked for without a token.
 
-**Next:** M5's close-out. The preview has all of M5 so far (2026-12-02): the two-factor, deletion and thumbnail migrations pushed, R2 enabled with `mapkiln-blobs-preview` and `mapkiln-blobs` made, and both Workers deployed with the bucket and the 16 MB limit.
+## M5 review (2026-12-02)
+
+M5's code (182 files: the access rules and functions in Postgres, the room, the provider, accounts, cloud worlds, sharing, email, export and deletion, thumbnails) was read whole against CLAUDE.md, as M2's, M3's and M4's were, with every suite run from a clean copy, the database linted, Supabase's advisors read on the hosted project, and the hosted setup checked: its migrations, the trash's nightly job, Vault's two secrets, and word from Postgres reaching the preview's room (a `refresh` for a world that is not there, answered 204). What it found is fixed, each fault from a failing test, or logged.
+
+**What could be reached that should not**
+
+- **Two-factor left three things to a first factor alone**: reading and renaming the profile, choosing the avatar, and leaving a world shared with the account. A restrictive policy on `profiles` and the two functions ask for the second factor now, as the worlds' rules did.
+- **Invites by email had no limit by account.** Inviting the same address again sent another email each time, and worlds are without limit until M6b, so MapKiln's sender could be made to send any number, each carrying a name its sender chose. An account sends at most 50 a day (`email_invite_sends`), counted where cancelling gives none back, and an invite's subject is one line whatever the names hold.
+- On the hosted project Supabase's own `rls_auto_enable()` could be called by anyone signed in or not: an event trigger's function, which does nothing called so, but no one's to call. Execute is revoked where it exists.
+
+**The room when Supabase cannot be asked**
+
+- **A moment's outage closed a world for good.** A handshake that could not read a role answered `forbidden`, as for someone with none, and the provider stops for good on that: the world stayed shut until a reload, under a notice that it could no longer be opened. The room tells what it could not ask from what it was answered, closes such a socket to come back (`tryAgain`), and refuses only on an answer.
+- **A removal could be missed.** When sharing changed and the roles could not be read, the room left everyone as they were, the one just removed included. Everyone is sent back through the handshake, which asks for each of them afresh.
+- **The provider's one retry of a refused token never ran**: the refusal's message stopped it before the close that asks for the retry. A token that had run out is tried once more with a fresh one.
+- A server not yet as new as the app was told as "You can no longer open this world". It reads that MapKiln is being updated, in the editor and where a world is opened.
+
+**What the pages said that was not so**
+
+- **The trash said nothing of its 30 days**, which the nightly job made real the same day. The trash, each world in it and the question before moving one there say when it is deleted for good, by the number Postgres holds (a test keeps the two together).
+- **A world that could not be opened always read "This world isn't in this browser"**, written for guests before accounts: so for a public link its owner had closed, and for a world not shared with the account signed in. Each now says what is so, and someone signed out is offered to sign in and comes back to the world.
+- **A name longer than Postgres holds** (120) could be typed for a world: renaming failed without a word, and a guest's world so named could never be claimed. A name is fitted where a world is made, renamed, imported and claimed, and the field stops at the limit. Renaming, trashing and restoring say so when they fail.
+- Someone signed in who made a world was told once that worlds are saved in this browser. Only a guest is.
+- **An export from the worlds page** gave this browser's copy of a cloud world, which may be behind its room. It waits for the room, 30 s at most, as the account's archive does, which waited without end.
+- A session still owing its second factor was told on the join page that its invite no longer works, and the invite was forgotten; the account page stood empty. Both send it to sign in.
+- **D100's line for storage the browser has not agreed to keep** stood as a red note on the worlds page. It is built: a guest with worlds is told so, and to export a backup.
+
+**Accessibility, and what tests had not seen**
+
+- **The destructive red fell short of WCAG AA**: 3.5 to 3.8 to 1 as text on its tint and 4.4 under white in light, 4.39 on its tint in dark. It is the danger made for text now (`--danger-text`), on a lighter tint in dark: 5.5 to 1 in the light dialog, 5.1 in the dark one. Found by the first axe check of the account's delete dialog, which is a component of its own now, checked in both themes with its keyboard path.
+- The QR code's white plate was a raw color: a token, `--scan-plate`.
+- The menu on a world's card, and the one beside a person in the share dialog, took their button's width and wrapped each item over two lines. They are as wide as their longest item.
+- **The push hook would have failed**: two tests written this day did not type-check. Found by running the hook's own command, which the commits had not.
+
+**Tidying:** the version history mock's switch is named for what it is, and what was left of the mock account is gone; an email's few styles and a year's seconds are named.
+
+**Left as they are.** Supabase's advisor warns of each function a signed-in person may call that runs with its owner's rights (21): every one asks who is calling, which is the design. A socket may be opened to a room for any id before it says who it is (rate limits for visitors are in DEFERRED already).
+
+**Logged in DEFERRED:** the picture a pasted public link shows, moved from M5's list to M6b with D101; providers' photos served from MapKiln's own address (D54); getting back in when the authenticator app is lost; presence the room vouches for.
+
+**Tests:** 10 new pgTAP (what a first factor alone is refused, six, and a day's invites, four), 4 new in the Workers runtime (an outage at the handshake, the provider coming back by itself, everyone sent back when the roles cannot be read, a refused token tried once more), 22 new in the app (the delete dialog as a component, in both themes and from the keyboard; each way a world could not be opened; a name fitted; refusals told apart; the room waited for; the storage asked without asking for it; a guest alone told where worlds are saved; the trash's days against Postgres; a one-line subject; two notices), and 2 new end-to-end, on demand: a world moved to the trash and restored, and someone signed out offered to sign in and brought back to the world.
 
 ## Next up
 
@@ -1094,4 +1134,5 @@ Checked by screenshots at 1,440 px in both schemes. Component tests: the header'
 - Nothing but the end-to-end suite builds the app: run it after a change to the build's configuration or to anything a worker imports.
 - The end-to-end test that takes a forest's name to another forest by its label failed once in five runs of the suite on 2026-11-28, while a random walk of the engine ran beside it, and passed the other four and three times alone: the press that begins the drag did not land on the name. Its failure was not caught, so it is not changed yet.
 - Two older component tests, `tool-options` (chooses an option by click) and `world-settings` (changes a setting from the keyboard), failed in two of three runs of `pnpm turbo run check test` on 2026-11-28, with every package's checks and tests at once; they passed every run alone, three times under eight busy cores, and in the third full run. If the push hook trips on them, run it again; their failures were not caught, so they are not changed yet. Later that day `tool-options` failed in two of three runs of the app's tests on their own (`pnpm --filter web test`), at d065225 as well, and passed three runs of its file alone.
+- A clean copy's first `pnpm turbo run check test` failed three component tests (`find-name` twice, `peaks`) with "Frame was detached" on 2026-12-02, and passed whole on its second run, 747 of the app's tests. Run it again before reading anything into them.
 - Under `pnpm turbo run check test --force`, with every package's tests at once, the app's tests end with one to three unhandled `Cannot read properties of null (reading 'aPosition')` errors from Pixi drawing a mesh whose geometry is gone, while every test passes; seen at 2307be5 too (2026-11-30, from `routes.svelte.test.ts` there and `peaks.svelte.test.ts` with this day's changes). The app's tests alone pass. Not caught yet: if the push hook trips on it, run it again.

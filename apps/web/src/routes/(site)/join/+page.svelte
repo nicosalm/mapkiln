@@ -51,7 +51,7 @@
 		if (status === 'loading') return;
 		if (!code) step = 'no-code';
 		else if (status === 'unavailable') step = 'no-accounts';
-		else if (status === 'guest') step = 'sign-in';
+		else if (status === 'guest' || status === 'second-factor') step = 'sign-in';
 		else void join(code);
 	});
 

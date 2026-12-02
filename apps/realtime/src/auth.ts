@@ -2,9 +2,42 @@
 // against Supabase's public signing keys; the role is read with the person's own token, so the
 // access rules that keep the worlds page honest decide here too, a world in the trash included.
 import { ROLES, type Role } from '@map/sync';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
+import { HttpStatus } from './http';
 
 const AUDIENCE = 'authenticated';
+
+/**
+ * Supabase could not be asked, so nothing is known of who is connecting. It is never read as a
+ * no: the room sends the socket back to try again, and refuses only on an answer.
+ */
+export class Unreachable extends Error {}
+
+/**
+ * What is wrong with a token itself. Any other failure to check one is Supabase's keys out of
+ * reach, or not yet the ones it was signed with after they change: no fault of the token's.
+ */
+const TOKEN_FAULTS = [
+	errors.JWTExpired,
+	errors.JWTClaimValidationFailed,
+	errors.JWTInvalid,
+	errors.JWSInvalid,
+	errors.JWSSignatureVerificationFailed,
+	errors.JOSEAlgNotAllowed,
+] as const;
+
+/** Asks Supabase's REST API; an outage or a limit on requests is no answer. */
+async function ask(url: string, init: RequestInit): Promise<Response> {
+	const response = await fetch(url, init).catch(() => undefined);
+	if (
+		!response ||
+		response.status >= HttpStatus.serverError ||
+		response.status === HttpStatus.tooManyRequests
+	) {
+		throw new Unreachable();
+	}
+	return response;
+}
 
 const keySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
@@ -25,8 +58,9 @@ export async function verifyToken(supabaseUrl: string, token: string): Promise<s
 			audience: AUDIENCE,
 		});
 		return payload.sub;
-	} catch {
-		return undefined;
+	} catch (error) {
+		if (TOKEN_FAULTS.some((fault) => error instanceof fault)) return undefined;
+		throw new Unreachable();
 	}
 }
 
@@ -43,7 +77,7 @@ export async function lookupRole(
 		world_id: `eq.${worldId}`,
 		user_id: `eq.${userId}`,
 	});
-	const response = await fetch(`${supabaseUrl}/rest/v1/world_members?${query}`, {
+	const response = await ask(`${supabaseUrl}/rest/v1/world_members?${query}`, {
 		headers: { apikey: publishableKey, authorization: `Bearer ${token}` },
 	});
 	if (!response.ok) return undefined;
@@ -58,7 +92,7 @@ export async function publicWorld(
 	publishableKey: string,
 	publicToken: string,
 ): Promise<string | undefined> {
-	const response = await fetch(`${supabaseUrl}/rest/v1/rpc/public_world`, {
+	const response = await ask(`${supabaseUrl}/rest/v1/rpc/public_world`, {
 		method: 'POST',
 		headers: { apikey: publishableKey, 'content-type': 'application/json' },
 		body: JSON.stringify({ p_token: publicToken }),
@@ -71,22 +105,23 @@ export async function publicWorld(
 
 /**
  * Everyone's role in a world as it stands, read with the secret key when Postgres says sharing
- * changed. A world in the trash leaves its owner alone in it, as the access rules do.
+ * changed. A world in the trash leaves its owner alone in it, as the access rules do. A read
+ * that is refused (a wrong key) is no answer either.
  */
 export async function worldRoles(
 	supabaseUrl: string,
 	secretKey: string,
 	worldId: string,
-): Promise<Map<string, Role> | undefined> {
+): Promise<Map<string, Role>> {
 	const headers = { apikey: secretKey };
 	const id = encodeURIComponent(worldId);
 	const [members, worlds] = await Promise.all([
-		fetch(`${supabaseUrl}/rest/v1/world_members?world_id=eq.${id}&select=user_id,role`, {
+		ask(`${supabaseUrl}/rest/v1/world_members?world_id=eq.${id}&select=user_id,role`, {
 			headers,
 		}),
-		fetch(`${supabaseUrl}/rest/v1/worlds?id=eq.${id}&select=deleted_at`, { headers }),
+		ask(`${supabaseUrl}/rest/v1/worlds?id=eq.${id}&select=deleted_at`, { headers }),
 	]);
-	if (!members.ok || !worlds.ok) return undefined;
+	if (!members.ok || !worlds.ok) throw new Unreachable();
 	const trashed =
 		((await worlds.json()) as { deleted_at?: string | null }[])[0]?.deleted_at != null;
 	const roles = new Map<string, Role>();

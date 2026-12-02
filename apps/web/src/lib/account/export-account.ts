@@ -4,7 +4,7 @@ import { exportWorldFile, WORLD_FILE_EXTENSION } from '@map/doc';
 import { SITE } from '@map/shared';
 import { strToU8, zipSync } from 'fflate';
 import { type CloudContext, listCloudWorlds } from '../worlds/cloud';
-import { deleteWorld, openWorld } from '../worlds/worlds';
+import { caughtUp, deleteWorld, openWorld } from '../worlds/worlds';
 import type { Account } from './session.svelte';
 
 const RECORDS_FILE = 'account.json';
@@ -35,9 +35,7 @@ export async function accountArchive(
 	for (const [index, world] of owned.entries()) {
 		const open = await openWorld(world.id);
 		try {
-			// The copy in this browser may be behind the room; the archive holds what the room holds.
-			const state = await open.room?.whenSynced();
-			if (state?.connection === 'refused') throw new Error(`${world.name} could not be read`);
+			await caughtUp(open);
 			files[names[index] as string] = exportWorldFile(open.doc, world.name, now);
 		} finally {
 			await open.close();

@@ -11,6 +11,7 @@ const KEY_ID = 'test-key';
 const ALGORITHM = 'ES256';
 const TOKEN_LIFETIME = '1h';
 const EXPIRED_TOKEN_AGE = '-1m';
+const REST_PATH = '/rest/v1/';
 /** The secret key the tests give the Worker. */
 export const FAKE_SECRET_KEY = 'sb_secret_test';
 
@@ -21,6 +22,8 @@ export interface FakeSupabase {
 	/** Opens a world to a public link, or closes it with undefined. */
 	setPublicLink(worldId: string, token: string | undefined): void;
 	trash(worldId: string): void;
+	/** Answers the next calls to the REST API as an outage would, that many of them. */
+	failNext(requests: number): void;
 	mirrored: { worldId: string; body: { doc_bytes: number; updated_at: string } }[];
 	close(): Promise<void>;
 }
@@ -34,6 +37,7 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 	const trashed = new Set<string>();
 	const eq = (params: URLSearchParams, key: string) => params.get(key)?.replace(/^eq\./, '') ?? '';
 	const mirrored: FakeSupabase['mirrored'] = [];
+	let failing = 0;
 	let url = '';
 
 	const server = createServer(async (request, response) => {
@@ -44,6 +48,11 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 		};
 		if (requestUrl.pathname === '/auth/v1/.well-known/jwks.json') {
 			json(HttpStatus.ok, { keys: [jwk] });
+			return;
+		}
+		if (requestUrl.pathname.startsWith(REST_PATH) && failing > 0) {
+			failing -= 1;
+			json(HttpStatus.unavailable, {});
 			return;
 		}
 		const secret = request.headers.apikey === FAKE_SECRET_KEY;
@@ -113,6 +122,9 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 		},
 		trash: (worldId) => {
 			trashed.add(worldId);
+		},
+		failNext: (requests) => {
+			failing = requests;
 		},
 		setRole: (worldId, userId, role) => {
 			if (role) roles.set(`${worldId}/${userId}`, role);

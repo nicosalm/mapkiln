@@ -20,6 +20,8 @@ import { ALLOWED_ORIGIN, settle, waitFor } from './test-client';
 
 const LIMIT_BYTES = 4_000;
 const REFRESH_SECRET = 'refresh-secret';
+/** The room reads everyone's roles and whether the world is in the trash: two calls. */
+const ROLE_READS = 2;
 
 let supabase: FakeSupabase;
 let harness: TestHarness;
@@ -75,7 +77,13 @@ interface Client {
 function connect(
 	worldId: string,
 	userId: string | undefined,
-	options: { schema?: number; doc?: Y.Doc; publicToken?: string } = {},
+	options: {
+		schema?: number;
+		doc?: Y.Doc;
+		publicToken?: string;
+		/** The tokens this client gives, where the test chooses them. */
+		token?: () => Promise<string | undefined>;
+	} = {},
 ): Client {
 	const doc = options.doc ?? new Y.Doc();
 	const awareness = new Awareness(doc);
@@ -88,7 +96,7 @@ function connect(
 		doc,
 		awareness,
 		schema: options.schema ?? SCHEMA_VERSION,
-		token: async () => (userId ? supabase.token(userId) : undefined),
+		token: options.token ?? (async () => (userId ? supabase.token(userId) : undefined)),
 		publicToken: options.publicToken,
 		createSocket,
 		onChange: (state) => states.push(state),
@@ -150,6 +158,50 @@ describe('room provider', () => {
 		const tries = stranger.states.filter((state) => state.connection === 'connecting').length;
 		await new Promise((settle) => setTimeout(settle, 1_000));
 		expect(stranger.states.filter((state) => state.connection === 'connecting').length).toBe(tries);
+	});
+
+	it('lets in someone whose token had run out on the fresh one it asks for next, and stops when that one is refused too', async () => {
+		const { worldId, users } = world('editor');
+		const userId = users[0] as string;
+		let asked = 0;
+		const stale = connect(worldId, userId, {
+			token: () => supabase.token(userId, { expired: asked++ === 0 }),
+		});
+		await waitFor(() => stale.provider.state.connection === 'online', 'let in on the second token');
+		expect(asked).toBe(2);
+		const expired = connect(worldId, userId, {
+			token: () => supabase.token(userId, { expired: true }),
+		});
+		await waitFor(() => expired.provider.state.connection === 'refused', 'refused for good');
+		expect(expired.provider.state.refusal).toBe('unauthorized');
+	});
+
+	it('comes back in by itself once Supabase can be asked again', async () => {
+		const { worldId, users } = world('owner');
+		supabase.failNext(1);
+		const owner = connect(worldId, users[0]);
+		await waitFor(() => owner.provider.state.synced, 'a sync after the outage');
+		expect(owner.provider.state.connection).toBe('online');
+		expect(owner.states.some((state) => state.connection === 'refused')).toBe(false);
+	});
+
+	it('sends everyone back through the handshake when it cannot ask who may stay', async () => {
+		const { worldId, users } = world('owner', 'editor');
+		const owner = connect(worldId, users[0]);
+		const editor = connect(worldId, users[1]);
+		await waitFor(() => saved(owner) && editor.provider.state.synced, 'both synced');
+		supabase.setRole(worldId, users[1] as string, undefined);
+		supabase.failNext(ROLE_READS);
+		expect(await tellRoom(worldId, 'refresh')).toBe(HttpStatus.noContent);
+		await waitFor(
+			() => editor.provider.state.connection === 'refused',
+			'the one removed turned away on coming back',
+		);
+		expect(editor.provider.state.refusal).toBe('forbidden');
+		await waitFor(
+			() => owner.states.filter((state) => state.connection === 'online').length > 1,
+			'the owner back in',
+		);
 	});
 
 	it('reconnects after the room restarts and sends what was drawn meanwhile', async () => {

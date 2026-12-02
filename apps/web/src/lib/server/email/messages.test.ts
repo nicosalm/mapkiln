@@ -65,4 +65,17 @@ describe('emails', () => {
 		expect(email.text).toContain('<b>Ada</b> invited you to edit “Aldmere & "Isles"”');
 		expect(email.html).toContain('href="https://mapkiln.com/join#tok"');
 	});
+
+	it('keep an invite’s subject to one line, whatever the names hold', () => {
+		const email = inviteEmail({
+			to: 'bo@example.com',
+			inviterName: 'Ada\r\nBcc: everyone@example.com',
+			worldName: 'Holt\n\tand Wick',
+			role: 'viewer',
+			link: 'https://mapkiln.com/join#tok',
+		});
+		expect(email.subject).toBe(
+			'Ada Bcc: everyone@example.com invited you to “Holt and Wick” on MapKiln',
+		);
+	});
 });

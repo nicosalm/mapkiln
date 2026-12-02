@@ -27,6 +27,11 @@ const REFUSALS: Record<string, { status: number; message: string }> = {
 		status: HTTP.tooMany,
 		message: 'This world has as many invites waiting as it may. Cancel some first.',
 	},
+	'53400': {
+		status: HTTP.tooMany,
+		message:
+			'You have sent as many invites by email as an account may in a day. Share an invite link, or send more tomorrow.',
+	},
 };
 /** Who an invite says it is from when the inviter has no name yet. */
 const SOMEONE = 'Someone';

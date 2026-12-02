@@ -8,8 +8,9 @@ import { THUMBNAIL, THUMBNAIL_SCHEMES } from '#lib/worlds/thumbnails.js';
 import type { RequestHandler } from './$types';
 
 const NOT_FOUND = 404;
+const YEAR_S = 365 * 24 * 60 * 60;
 /** An address that names the very picture it gets is kept by the browser for good. */
-const KEPT = 'private, max-age=31536000, immutable';
+const KEPT = `private, max-age=${YEAR_S}, immutable`;
 const ASKED_AGAIN = 'private, no-cache';
 
 export const GET: RequestHandler = async ({ params, cookies, url }) => {

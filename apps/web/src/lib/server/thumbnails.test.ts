@@ -64,13 +64,14 @@ describe('readUpload', () => {
 	it('refuses a missing scheme, another kind of file, one too large, or no time', async () => {
 		const tooLarge = new Uint8Array(THUMBNAIL.maxBytes + 1);
 		tooLarge.set(webp(''));
-		for (const fields of [
+		const refused: Record<string, string | Uint8Array>[] = [
 			{ drawnAt: '42', light: webp('day') },
 			{ drawnAt: '42', light: webp('day'), dark: new TextEncoder().encode('<svg/>') },
 			{ drawnAt: '42', light: webp('day'), dark: tooLarge },
 			{ drawnAt: 'soon', light: webp('day'), dark: webp('night') },
 			{ light: webp('day'), dark: webp('night') },
-		]) {
+		];
+		for (const fields of refused) {
 			expect(await readUpload(form(fields))).toBeUndefined();
 		}
 	});

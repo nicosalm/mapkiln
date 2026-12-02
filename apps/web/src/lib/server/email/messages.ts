@@ -16,16 +16,20 @@ function escapeHtml(text: string): string {
 	return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
+/** A subject is one header line: a name a person chose may hold line breaks, which would end it. */
+function oneLine(text: string): string {
+	return text.replace(/\s+/g, ' ').trim();
+}
+
+/** An email client reads no stylesheet and no custom property, so the frame's few styles are written in. */
+const BODY_STYLE = 'font-family:system-ui,sans-serif;color:#1f2328;line-height:1.5';
+const CODE_STYLE = 'font-size:28px;font-weight:600;letter-spacing:4px';
+
 /** The frame every email shares: the site's face, no images, nothing that tracks. */
 function page(paragraphs: string[], code?: string): string {
 	const body = paragraphs.map((paragraph) => `<p>${paragraph}</p>`);
-	if (code)
-		body.splice(
-			1,
-			0,
-			`<p style="font-size:28px;font-weight:600;letter-spacing:4px">${escapeHtml(code)}</p>`,
-		);
-	return `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;color:#1f2328;line-height:1.5">${body.join('')}</body></html>`;
+	if (code) body.splice(1, 0, `<p style="${CODE_STYLE}">${escapeHtml(code)}</p>`);
+	return `<!doctype html><html lang="en"><body style="${BODY_STYLE}">${body.join('')}</body></html>`;
 }
 
 /** A sign-in code (PLAN D53), for a new account or a returning one. */
@@ -82,7 +86,7 @@ export function inviteEmail(invite: {
 	html[1] = `<a href="${escapeHtml(invite.link)}">Open “${escapeHtml(invite.worldName)}”</a>`;
 	return {
 		to: invite.to,
-		subject: `${invite.inviterName} invited you to “${invite.worldName}” on ${SITE.name}`,
+		subject: oneLine(`${invite.inviterName} invited you to “${invite.worldName}” on ${SITE.name}`),
 		text: `${lines((text) => text).join('\n\n')}\n`,
 		html: page(html),
 	};

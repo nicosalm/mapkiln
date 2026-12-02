@@ -5,6 +5,7 @@
 	first, on the surface the panels and the toasts share.
 -->
 <script lang="ts">
+	import { SITE } from '@map/shared';
 	import { Button } from '../components/ui/button/index.js';
 	import type { RoomConnection } from '../sync/room-connection.svelte';
 
@@ -37,7 +38,8 @@
 		const reload = { label: 'Reload', run: () => location.reload() };
 		const exportThem = { label: 'Export them', run: onexport };
 		if (state.connection === 'refused') {
-			if (state.refusal === 'update-app') return { text: 'A new version of MapKiln is out.', action: reload };
+			if (state.refusal === 'update-app') return { text: `A new version of ${SITE.name} is out.`, action: reload };
+			if (state.refusal === 'server-behind') return { text: `${SITE.name} is being updated. Reload in a minute.`, action: reload };
 			if (state.refusal === 'unauthorized') return { text: 'You were signed out. Your changes are kept on this computer.', action: reload };
 			return { text: 'You can no longer open this world. Your changes are kept on this computer.', action: exportThem };
 		}

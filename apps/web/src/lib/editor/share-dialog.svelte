@@ -19,7 +19,7 @@
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { notify } from '../notify';
-	import { PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { InviteRole, Visibility } from '../worlds/cloud';
 	import { joinLink, viewLink } from '../worlds/links';
@@ -150,7 +150,7 @@
 											</Button>
 										{/snippet}
 									</DropdownMenu.Trigger>
-									<DropdownMenu.Content align="end">
+									<DropdownMenu.Content align="end" class={MENU_WIDTH}>
 										<DropdownMenu.RadioGroup value={person.role} onValueChange={(role) => choose(() => sharing.setRole(person.userId, role as Role))}>
 											{#each INVITE_ROLES as role (role)}
 												<DropdownMenu.RadioItem value={role}>{roleOf(role)}</DropdownMenu.RadioItem>

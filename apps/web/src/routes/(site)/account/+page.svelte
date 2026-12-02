@@ -10,12 +10,13 @@
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { AccountSettings, INITIALS } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import AccountData from '#lib/components/account/account-data.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
+	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { notify } from '#lib/notify.js';
@@ -33,17 +34,16 @@
 	const H2 = 'text-2xl font-semibold tracking-tight';
 	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
 	const MOCK_SECTION = `${SECTION} ${TODO_FRAME}`;
-	const ROW = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-2';
 
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
 	let twoFactorCode = $state('');
 	let exporting = $state(false);
-	let confirmingDelete = $state(false);
 	let deleting = $state(false);
 
 	$effect(() => {
-		if (accountSession.status === 'guest') void goto(signInHref(page.url), { replaceState: true });
+		const { status } = accountSession;
+		if (status === 'guest' || status === 'second-factor') void goto(signInHref(page.url), { replaceState: true });
 	});
 
 	$effect(() => {
@@ -74,7 +74,6 @@
 			const signedInTo = await signedIn();
 			if (!signedInTo) return;
 			await deleteAccount(signedInTo.cloud);
-			confirmingDelete = false;
 			notify.success('Your account is deleted.');
 			await goto('/', { replaceState: true });
 		} catch {
@@ -204,7 +203,7 @@
 							}}
 						>
 							<p class="text-sm">Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
-							<img src={enrollment.qrCode} alt="QR code to add MapKiln to an authenticator app" class="size-40 rounded-md bg-white p-2" />
+							<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
 							<div class="flex max-w-md flex-col gap-1.5">
 								<label for="two-factor-key" class="text-sm font-medium">Key</label>
 								<Input id="two-factor-key" value={enrollment.secret} readonly class="font-mono" onfocus={(event) => event.currentTarget.select()} />
@@ -243,48 +242,9 @@
 		<section aria-labelledby="data" class={SECTION}>
 			<div class="flex flex-col gap-2">
 				<h2 id="data" class={H2}>Your data</h2>
-				<p class="text-fg-muted">Everything you make is yours to take with you.</p>
+				<p class="text-fg-muted">Take a copy of everything you have made, or delete your account.</p>
 			</div>
-			<div class="flex flex-col gap-5">
-				<div class={ROW}>
-					<div class="flex flex-col">
-						<span class="font-medium">Export everything</span>
-						<span class="text-fg-muted text-sm">Every world you own as a .world file, and your account's details, in one zip.</span>
-					</div>
-					<Button variant="outline" size="sm" disabled={exporting} onclick={() => void exportEverything()}>
-						{exporting ? 'Exporting…' : 'Export'}
-					</Button>
-				</div>
-				<div class="{ROW} border-t pt-5">
-					<div class="flex flex-col">
-						<span class="font-medium">Delete account</span>
-						<span class="text-fg-muted text-sm">Deletes the worlds you own and your account for good. Worlds others own stay theirs.</span>
-					</div>
-					<Button variant="destructive" size="sm" onclick={() => (confirmingDelete = true)}>Delete account</Button>
-				</div>
-			</div>
+			<AccountData {exporting} {deleting} onexport={() => void exportEverything()} ondelete={() => void deleteEverything()} />
 		</section>
 	</div>
 {/if}
-
-<AlertDialog.Root open={confirmingDelete} onOpenChange={(open) => {
-	if (!deleting) confirmingDelete = open;
-}}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>Delete your account?</AlertDialog.Title>
-			<AlertDialog.Description>
-				The worlds you own are deleted for everyone, those in the trash included, and you leave the worlds others shared with you. This cannot be undone. Export everything first to keep your worlds as files.
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel>
-			<Button variant="outline" disabled={exporting || deleting} onclick={() => void exportEverything()}>
-				{exporting ? 'Exporting…' : 'Export first'}
-			</Button>
-			<Button variant="destructive" disabled={exporting || deleting} onclick={() => void deleteEverything()}>
-				{deleting ? 'Deleting…' : 'Delete account'}
-			</Button>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>

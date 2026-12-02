@@ -1,5 +1,5 @@
 begin;
-select plan(7);
+select plan(13);
 
 select set_config('t.owner', tests.create_user('Owner')::text, true);
 select set_config('t.world', gen_random_uuid()::text, true);
@@ -42,6 +42,39 @@ select throws_ok(
   $$ select public.accept_invite(current_setting('t.link')) $$,
   '42501', null,
   'joining by a link waits for the second factor too'
+);
+
+-- What is the account's own waits too: its profile, its avatar, and its place in others' worlds.
+select tests.act_as_postgres();
+insert into public.world_members (world_id, user_id, role)
+values (current_setting('t.world')::uuid, current_setting('t.joiner')::uuid, 'viewer');
+select tests.act_as_at(current_setting('t.joiner')::uuid, 'aal1');
+select is_empty(
+  $$ select 1 from public.profiles where id = current_setting('t.joiner')::uuid $$,
+  'before its second factor an account reads nothing of its profile'
+);
+select is_empty(
+  $$ update public.profiles set display_name = 'Taken over' where id = current_setting('t.joiner')::uuid returning 1 $$,
+  'nor changes its name'
+);
+select throws_ok(
+  $$ select public.choose_avatar('initials') $$,
+  '42501', null,
+  'nor chooses its avatar'
+);
+select throws_ok(
+  $$ select public.remove_member(current_setting('t.world')::uuid, current_setting('t.joiner')::uuid) $$,
+  '42501', null,
+  'nor leaves a world it is in'
+);
+select tests.act_as_at(current_setting('t.joiner')::uuid, 'aal2');
+select isnt_empty(
+  $$ update public.profiles set display_name = 'Joiner still' where id = current_setting('t.joiner')::uuid returning 1 $$,
+  'after it, the profile is its own again'
+);
+select lives_ok(
+  $$ select public.remove_member(current_setting('t.world')::uuid, current_setting('t.joiner')::uuid) $$,
+  'and it may leave'
 );
 
 select set_config('t.plain', tests.create_user('Plain')::text, true);

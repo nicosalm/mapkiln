@@ -51,6 +51,18 @@ describe('room notices', () => {
 			'Reload',
 		],
 		[
+			'a server not yet updated',
+			{ connection: 'refused', refusal: 'server-behind' },
+			'MapKiln is being updated. Reload in a minute.',
+			'Reload',
+		],
+		[
+			'a session that ended',
+			{ connection: 'refused', refusal: 'unauthorized' },
+			'You were signed out.',
+			'Reload',
+		],
+		[
 			'no access',
 			{ connection: 'refused', refusal: 'forbidden' },
 			'You can no longer open this world.',

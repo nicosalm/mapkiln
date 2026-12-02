@@ -1,14 +1,19 @@
 // Starting a new world: the worlds page's New world and the site's Start drawing are one action.
 import { goto } from '$app/navigation';
 import { notify } from '../notify';
+import { signedIn } from './cloud';
 import { requestPersistentStorage } from './storage';
 import { createWorld } from './worlds';
 
 const STORAGE_NOTICE_KEY = 'mapkiln:storage-notice-shown';
 
-/** Explains once that guest worlds live only in this browser. */
+/**
+ * Asks the browser to keep the site's storage, and explains once to a guest that their worlds
+ * live only in this browser. Someone signed in is told nothing: theirs are kept in the account.
+ */
 export async function protectStorage(): Promise<void> {
 	const result = await requestPersistentStorage();
+	if (await signedIn()) return;
 	let shown = false;
 	try {
 		shown = localStorage.getItem(STORAGE_NOTICE_KEY) !== null;

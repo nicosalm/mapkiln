@@ -245,7 +245,8 @@ export class RoomProvider {
 				break;
 			}
 			case 'refused':
-				this.refuse(message.reason);
+				// A token refused may only have run out: the close that follows asks for a fresh one, once.
+				if (message.reason !== 'unauthorized') this.refuse(message.reason);
 				break;
 			case 'rejected':
 				this.pending = 0;

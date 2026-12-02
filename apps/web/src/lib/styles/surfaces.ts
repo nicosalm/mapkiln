@@ -16,3 +16,8 @@ export const PANEL_DOCK = 'absolute top-3 right-3 bottom-16 w-72';
 export const PANEL_HEADER = 'flex items-center justify-between border-b py-1 pr-1 pl-3';
 export const PANEL_TITLE = 'text-sm font-semibold';
 export const PANEL_BODY = 'flex flex-col gap-5 overflow-y-auto p-3';
+/**
+ * A menu opened from a small button is as wide as its longest item, where it would otherwise take
+ * the button's width and wrap each item over two lines.
+ */
+export const MENU_WIDTH = 'w-max';

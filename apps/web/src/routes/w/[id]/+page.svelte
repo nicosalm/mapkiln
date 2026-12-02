@@ -5,8 +5,9 @@
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
-	import { MOCK_M5 } from '#lib/account/mock-collab.js';
+	import { MOCK_VERSION_HISTORY } from '#lib/account/mock-collab.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
+	import { signInHref } from '#lib/account/sign-in.js';
 	import AccountControl from '#lib/components/account/account-control.svelte';
 	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
@@ -37,14 +38,16 @@
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
+	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { notify } from '#lib/notify.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
-	import { AppOutdatedError, downloadWorldFile, type OpenWorld, openWorld, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import { downloadWorldFile, type OpenWorld, openWorld, VersionMismatchError, WorldNotFoundError } from '#lib/worlds/worlds.js';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -58,6 +61,8 @@
 	let panelToggle = $state<HTMLButtonElement | null>(null);
 	let spaceHeld = $state(false);
 	let sharing = $state(false);
+	/** The world was asked for by a public link, which says what to tell someone it no longer opens for. */
+	let openedByLink = $state(false);
 	/** The person's role in a cloud world: a value, so what reads it waits for it to change, not for every edit. */
 	const roomRole = $derived(current.status === 'ready' ? current.editor.world.room?.state.role : undefined);
 	/** What the share dialog reads and changes, for a member of a cloud world. */
@@ -155,6 +160,7 @@
 	onMount(() => {
 		// A public link opens the world to view, past the prefetcher, which knows only one's own worlds.
 		const viewToken = viewTokenOf(location.hash);
+		openedByLink = viewToken !== undefined;
 		(viewToken ? openWorld(data.worldId, viewToken).then((open) => ({ world: open, prepared: undefined })) : worldPrefetcher().open(data.worldId))
 			.then(({ world: open, prepared }) => {
 				world = open;
@@ -162,7 +168,7 @@
 			})
 			.catch((error: unknown) => {
 				if (error instanceof WorldNotFoundError) current = { status: 'missing' };
-				else if (error instanceof NewerSchemaError || error instanceof AppOutdatedError)
+				else if (error instanceof NewerSchemaError || error instanceof VersionMismatchError)
 					current = { status: 'error', message: error.message };
 				else current = { status: 'error', message: 'This world could not be opened.' };
 			});
@@ -305,7 +311,7 @@
 					{panel.label}
 				</Toggle>
 				<Separator orientation="vertical" class={GROUP_GAP} />
-				{#if MOCK_M5}
+				{#if MOCK_VERSION_HISTORY}
 					<Tooltip.Root>
 						<Tooltip.Trigger>
 							{#snippet child({ props })}
@@ -353,15 +359,9 @@
 				<Pointers editor={current.editor} room={current.editor.world.room} />
 				<RoomNotices room={current.editor.world.room} onexport={exportCurrent} />
 			{/if}
-			{#if MOCK_M5 && historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
+			{#if MOCK_VERSION_HISTORY && historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
 		{:else if current.status === 'missing'}
-			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-				<p class="font-medium">This world isn't in this browser.</p>
-				<p class="text-fg-muted max-w-sm text-sm">
-					Worlds are saved in the browser where they were made. Import a .world backup from the worlds page to open it here.
-				</p>
-				<Button href={WORLDS_PATH}>Go to your worlds</Button>
-			</div>
+			<WorldMissing byLink={openedByLink} session={accountSession.status} signInHref={signInHref(page.url)} />
 		{:else if current.status === 'error'}
 			<div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
 				<p class="font-medium">{current.message}</p>

@@ -12,3 +12,13 @@ export async function requestPersistentStorage(): Promise<PersistenceResult> {
 		return 'unsupported';
 	}
 }
+
+/** Whether the browser has agreed to keep the site's storage, without asking it to; undefined where it cannot say. */
+export async function storageKept(): Promise<boolean | undefined> {
+	if (!navigator.storage?.persisted) return undefined;
+	try {
+		return await navigator.storage.persisted();
+	} catch {
+		return undefined;
+	}
+}
