@@ -3,12 +3,17 @@
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+	cancelEmailInvite,
+	type EmailInvite,
+	emailInvites,
 	type InviteRole,
 	inviteLinks,
 	removeMember,
 	renewInviteLink,
 	renewPublicLink,
 	type Sharing,
+	ShownError,
+	sendEmailInvite,
 	setMemberRole,
 	setVisibility,
 	type Visibility,
@@ -23,6 +28,8 @@ export class WorldSharing {
 	people = $state<WorldPerson[]>([]);
 	links = $state<Record<InviteRole, string> | undefined>(undefined);
 	sharing = $state<Sharing | undefined>(undefined);
+	/** Invites sent by email and not yet taken, for the owner. */
+	invited = $state<EmailInvite[]>([]);
 	busy = $state(false);
 	error = $state<string | undefined>(undefined);
 
@@ -72,6 +79,20 @@ export class WorldSharing {
 		return this.change(() => renewPublicLink(this.client, this.worldId));
 	}
 
+	/** Sends an invite by email; true once sent. */
+	async invite(email: string, role: InviteRole): Promise<boolean> {
+		let sent = false;
+		await this.change(async () => {
+			await sendEmailInvite(this.worldId, email, role);
+			sent = true;
+		});
+		return sent;
+	}
+
+	cancelInvite(email: string): Promise<void> {
+		return this.change(() => cancelEmailInvite(this.client, this.worldId, email));
+	}
+
 	private async change(apply: () => Promise<unknown>) {
 		await this.run(async () => {
 			await apply();
@@ -82,9 +103,10 @@ export class WorldSharing {
 	private async reload() {
 		this.people = await worldPeople(this.client, this.worldId);
 		if (!this.isOwner) return;
-		[this.links, this.sharing] = await Promise.all([
+		[this.links, this.sharing, this.invited] = await Promise.all([
 			inviteLinks(this.client, this.worldId),
 			worldSharing(this.client, this.worldId),
+			emailInvites(this.client, this.worldId),
 		]);
 	}
 
@@ -93,8 +115,8 @@ export class WorldSharing {
 		this.error = undefined;
 		try {
 			await work();
-		} catch {
-			this.error = FAILED;
+		} catch (error) {
+			this.error = error instanceof ShownError ? error.message : FAILED;
 		} finally {
 			this.busy = false;
 		}

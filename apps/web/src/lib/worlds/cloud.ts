@@ -73,10 +73,26 @@ function toWorld(row: CloudWorldRow): CloudWorld {
 	};
 }
 
-export class CloudError extends Error {}
+export class CloudError extends Error {
+	/** Postgres's SQLSTATE, where the error came from it. */
+	constructor(
+		message: string,
+		readonly code?: string,
+	) {
+		super(message);
+	}
+}
+/** An error whose message is written for the person, to show as it is. */
+export class ShownError extends Error {}
 
-function check<T>({ data, error }: { data: unknown; error: { message: string } | null }): T {
-	if (error) throw new CloudError(error.message);
+function check<T>({
+	data,
+	error,
+}: {
+	data: unknown;
+	error: { message: string; code?: string } | null;
+}): T {
+	if (error) throw new CloudError(error.message, error.code);
 	return data as T;
 }
 
@@ -196,6 +212,9 @@ export async function renewInviteLink(
 	);
 }
 
+/** The invite was sent by email to another address than the one signed in (`accept_invite`). */
+export const INVITE_FOR_ANOTHER_EMAIL = '28000';
+
 /** Joins the world an invite link names; returns its id. */
 export async function acceptInvite(client: SupabaseClient, token: string): Promise<string> {
 	return check<string>(await client.rpc('accept_invite', { p_token: token }));
@@ -242,4 +261,46 @@ export async function publicWorld(
 		await client.rpc('public_world', { p_token: token }),
 	);
 	return rows?.[0];
+}
+
+/** An invite sent to an address and not yet taken. */
+export interface EmailInvite {
+	email: string;
+	role: InviteRole;
+}
+
+export async function emailInvites(
+	client: SupabaseClient,
+	worldId: string,
+): Promise<EmailInvite[]> {
+	return (
+		check<EmailInvite[] | null>(await client.rpc('email_invites', { p_world_id: worldId })) ?? []
+	);
+}
+
+export async function cancelEmailInvite(
+	client: SupabaseClient,
+	worldId: string,
+	email: string,
+): Promise<void> {
+	check(await client.rpc('cancel_email_invite', { p_world_id: worldId, p_email: email }));
+}
+
+/**
+ * Invites someone by email: the app's server makes the invite under this session and sends it.
+ * Throws with what to tell the person when it could not.
+ */
+export async function sendEmailInvite(
+	worldId: string,
+	email: string,
+	role: InviteRole,
+): Promise<void> {
+	const response = await fetch(`/api/worlds/${worldId}/invites`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ email, role }),
+	});
+	if (response.ok) return;
+	const body = (await response.json().catch(() => undefined)) as { message?: string } | undefined;
+	throw new ShownError(body?.message ?? 'The invite could not be sent.');
 }

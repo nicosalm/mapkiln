@@ -1,8 +1,8 @@
 <!--
 	Sharing a world (PLAN D15, D41), in the editor's panel frame. Everyone sees who is in it; an
-	owner changes roles and removes people, copies a link for each role that lets whoever signs in
-	with it join, and opens the world to a public link that anyone may view it by. Anyone else may
-	leave. Making a link new stops the old one. Email invites and the gallery stand in red.
+	owner changes roles and removes people, invites by email or copies a link for each role that
+	lets whoever signs in with it join, and opens the world to a public link that anyone may view
+	it by. Anyone else may leave. Making a link new stops the old one. The gallery stands in red.
 -->
 <script lang="ts">
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -75,6 +75,18 @@
 	}
 
 	const roleOf = (role: Role) => ROLE_LABELS[role];
+
+	let inviteAddress = $state('');
+	let inviteRole = $state<InviteRole>('editor');
+
+	async function inviteByEmail() {
+		const address = inviteAddress.trim();
+		if (!address) return;
+		if (await sharing.invite(address, inviteRole)) {
+			notify.success(`Invited ${address}`);
+			inviteAddress = '';
+		}
+	}
 
 	/** Whose menu is open. Held here, so a choice closes it: a role chosen would leave it open by itself. */
 	let menuFor = $state<string | undefined>(undefined);
@@ -172,7 +184,43 @@
 							{@render linkRow(`Invite link to ${roleOf(role).toLowerCase()}`, joinLink(location.origin, links[role]), () => void sharing.renewInvite(role))}
 						</div>
 					{/each}
-					<TodoNote>Invite by email, once the email sender is set up (D93; M5).</TodoNote>
+					<form
+						class="flex flex-col gap-2"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void inviteByEmail();
+						}}
+					>
+						<span class="text-sm font-medium">By email</span>
+						<div class="flex gap-2">
+							<Input type="email" bind:value={inviteAddress} aria-label="Email address to invite" placeholder="name@example.com" autocomplete="off" required />
+							<ToggleGroup.Root
+								type="single"
+								variant="outline"
+								value={inviteRole}
+								onValueChange={(value) => {
+									if (value) inviteRole = value as InviteRole;
+								}}
+								aria-label="Role to invite to"
+							>
+								{#each INVITE_ROLES as role (role)}
+									<ToggleGroup.Item value={role} class="whitespace-nowrap">{roleOf(role)}</ToggleGroup.Item>
+								{/each}
+							</ToggleGroup.Root>
+							<Button type="submit" disabled={sharing.busy}>Invite</Button>
+						</div>
+					</form>
+					{#if sharing.invited.length > 0}
+						<ul class="flex flex-col gap-2" aria-label="Invited by email">
+							{#each sharing.invited as invite (invite.email)}
+								<li class="flex items-center gap-3 text-sm">
+									<span class="min-w-0 flex-1 truncate">{invite.email}</span>
+									<span class="text-fg-muted">{roleOf(invite.role)}, invited</span>
+									<Button variant="ghost" size="sm" disabled={sharing.busy} onclick={() => void sharing.cancelInvite(invite.email)}>Cancel</Button>
+								</li>
+							{/each}
+						</ul>
+					{/if}
 				</section>
 
 				<section aria-labelledby="share-who" class="flex flex-col gap-3">

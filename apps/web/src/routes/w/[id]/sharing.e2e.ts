@@ -2,6 +2,8 @@
 // `ACCOUNTS=1 pnpm --filter web test:e2e sharing`. Postgres tells the room of each change through
 // pg_net, to http://host.docker.internal:8787 (supabase/seed.sql). M5's exit check is among them:
 // a public link opens read-only in a private window.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { codeSentTo, freshEmail, signIn } from '../../../lib/testing/accounts';
 
@@ -10,6 +12,27 @@ const STROKE_RADIUS_PX = 120;
 const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
 
 test.skip(!process.env.ACCOUNTS, 'needs a local Supabase and the realtime Worker');
+
+/** Where `wrangler dev` writes the emails the Worker sends, instead of sending them. */
+const SENT_EMAILS = new URL('../../../../.wrangler/tmp/email', import.meta.url).pathname;
+const MAIL_POLL_MS = 200;
+const MAIL_WAIT_MS = 10_000;
+const JOIN_LINK = /https?:\/\/\S+\/join#[\w-]+/;
+
+/** The join link in the invite the Worker sent to `address`. */
+async function invitedLink(address: string): Promise<string> {
+	const deadline = Date.now() + MAIL_WAIT_MS;
+	while (Date.now() < deadline) {
+		const texts = readdirSync(SENT_EMAILS, { recursive: true, encoding: 'utf8' })
+			.map((path) => join(SENT_EMAILS, path))
+			.filter((path) => path.includes('email-text') && statSync(path).isFile())
+			.map((path) => readFileSync(path, 'utf8'));
+		const link = texts.find((text) => text.includes(address))?.match(JOIN_LINK)?.[0];
+		if (link) return link;
+		await new Promise((resolve) => setTimeout(resolve, MAIL_POLL_MS));
+	}
+	throw new Error(`No invite reached ${address}`);
+}
 
 const canvasOf = (page: Page) => page.getByRole('application', { name: 'Map canvas' });
 
@@ -100,4 +123,43 @@ test('a public link opens the world read-only in a private window, and stops whe
 
 	await page.getByRole('radio', { name: 'Private' }).click();
 	await expect(visitor.getByText(/You can no longer open this world/)).toBeVisible();
+});
+
+test('an email invite joins the address it was sent to, and no one signed in with another', async ({
+	page,
+	browser,
+}) => {
+	const worldId = await sharedWorld(page);
+	const invitee = freshEmail('invited');
+	await page.getByLabel('Email address to invite').fill(invitee);
+	await page.getByRole('dialog').getByRole('radio', { name: 'Can view' }).click();
+	await page.getByRole('button', { name: 'Invite', exact: true }).click();
+	const waiting = page.getByRole('list', { name: 'Invited by email' });
+	await expect(waiting.getByText(invitee)).toBeVisible();
+	const link = await invitedLink(invitee);
+
+	const stranger = await (await browser.newContext()).newPage();
+	await signIn(stranger, freshEmail('stranger'));
+	await stranger.goto(link);
+	await expect(stranger.getByText('This invite was sent to another email address.')).toBeVisible();
+
+	const guest = await (await browser.newContext()).newPage();
+	await guest.goto(link);
+	await guest.getByRole('link', { name: 'Sign in to join' }).click();
+	await guest.getByLabel('Email').fill(invitee);
+	await guest.getByRole('button', { name: 'Email me a code' }).click();
+	await guest.getByLabel('Code').fill(await codeSentTo(invitee));
+	await guest.getByRole('button', { name: 'Sign in' }).click();
+	await expect(guest).toHaveURL(new RegExp(`/w/${worldId}$`));
+	await expect(canvasOf(guest)).toHaveAttribute('data-op-count', '1');
+	await expect(guest.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
+
+	await page.getByRole('button', { name: 'Close' }).click();
+	await page.getByRole('button', { name: 'Share' }).click();
+	await expect(
+		page
+			.getByRole('list', { name: 'People in this world' })
+			.getByText(invitee.split('@')[0] as string),
+	).toBeVisible();
+	await expect(page.getByRole('list', { name: 'Invited by email' })).toHaveCount(0);
 });

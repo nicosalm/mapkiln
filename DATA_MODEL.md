@@ -678,6 +678,16 @@ create table world_invites (             -- one invite link per world and role; 
   primary key (world_id, role)
 );
 
+create table world_email_invites (       -- an invite link bound to one address (PLAN D15, D93)
+  world_id uuid references worlds on delete cascade,
+  email text not null,                   -- lower case; taken only by someone signed in with it
+  role world_role not null check (role <> 'owner'),
+  token text not null unique,
+  invited_by uuid references profiles on delete set null,
+  created_at timestamptz default now(),
+  primary key (world_id, email)          -- at most 50 waiting per world; taken, it is gone
+);
+
 create table map_views_index (           -- copied from the doc by the DO
   world_id uuid references worlds on delete cascade,
   view_id text, name text, parent_view_id text, thumbnail_key text, updated_at timestamptz,

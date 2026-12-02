@@ -1,0 +1,129 @@
+// The emails MapKiln sends (PLAN D93): only when something happened to the person. Each has plain
+// text and HTML; every name a person chose is escaped before it goes into the HTML.
+import { SITE } from '@map/shared';
+import { z } from 'zod';
+
+export const SENDER = { email: `no-reply@${SITE.domain}`, name: SITE.name } as const;
+
+export interface OutgoingEmail {
+	to: string;
+	subject: string;
+	text: string;
+	html: string;
+}
+
+function escapeHtml(text: string): string {
+	return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** The frame every email shares: the site's face, no images, nothing that tracks. */
+function page(paragraphs: string[], code?: string): string {
+	const body = paragraphs.map((paragraph) => `<p>${paragraph}</p>`);
+	if (code)
+		body.splice(
+			1,
+			0,
+			`<p style="font-size:28px;font-weight:600;letter-spacing:4px">${escapeHtml(code)}</p>`,
+		);
+	return `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;color:#1f2328;line-height:1.5">${body.join('')}</body></html>`;
+}
+
+/** A sign-in code (PLAN D53), for a new account or a returning one. */
+export function signInCodeEmail(to: string, code: string): OutgoingEmail {
+	const lines = [
+		`Your ${SITE.name} sign-in code is:`,
+		'Enter it on the page you asked from. It works once, for the next hour.',
+		'If you did not ask to sign in, you can ignore this email.',
+	];
+	return {
+		to,
+		subject: `Your ${SITE.name} sign-in code`,
+		text: `${lines[0]}\n\n${code}\n\n${lines.slice(1).join('\n\n')}\n`,
+		html: page(lines, code),
+	};
+}
+
+/** A code to confirm a change of email address, sent to the address it concerns. */
+export function emailChangeCodeEmail(
+	to: string,
+	code: string,
+	address: 'current' | 'new',
+): OutgoingEmail {
+	const lines = [
+		address === 'new'
+			? `To make this your ${SITE.name} account's email, enter this code:`
+			: `To move your ${SITE.name} account to a new email, enter this code:`,
+		'It works once, for the next hour.',
+		'If you did not ask for this, you can ignore this email; nothing changes without the code.',
+	];
+	return {
+		to,
+		subject: `Your ${SITE.name} code to change your email`,
+		text: `${lines[0]}\n\n${code}\n\n${lines.slice(1).join('\n\n')}\n`,
+		html: page(lines, code),
+	};
+}
+
+/** An invite to a world by email (PLAN D15): its link joins only someone signed in as `to`. */
+export function inviteEmail(invite: {
+	to: string;
+	inviterName: string;
+	worldName: string;
+	role: 'editor' | 'viewer';
+	link: string;
+}): OutgoingEmail {
+	const can = invite.role === 'editor' ? 'edit' : 'view';
+	const lines = (written: (text: string) => string) => [
+		`${written(invite.inviterName)} invited you to ${can} “${written(invite.worldName)}” on ${SITE.name}.`,
+		`Open the world: ${written(invite.link)}`,
+		`Sign in with this email address (${written(invite.to)}) to join it. If you did not expect this, you can ignore this email.`,
+	];
+	const html = lines(escapeHtml);
+	html[1] = `<a href="${escapeHtml(invite.link)}">Open “${escapeHtml(invite.worldName)}”</a>`;
+	return {
+		to: invite.to,
+		subject: `${invite.inviterName} invited you to “${invite.worldName}” on ${SITE.name}`,
+		text: `${lines((text) => text).join('\n\n')}\n`,
+		html: page(html),
+	};
+}
+
+const HookPayloadSchema = z.object({
+	user: z.object({ email: z.string(), new_email: z.string().optional() }),
+	email_data: z.object({
+		token: z.string(),
+		token_new: z.string().optional().default(''),
+		email_action_type: z.string(),
+	}),
+});
+
+/**
+ * The emails Supabase's send-email hook asks for, by its `email_action_type`. MapKiln signs in
+ * by code alone, so a code, a link to confirm or one to recover all come as a code; a change of
+ * email sends a code to each address concerned. Notices it may send of its own accord, which are
+ * off, send nothing.
+ */
+export function hookEmails(payload: unknown): OutgoingEmail[] | undefined {
+	const parsed = HookPayloadSchema.safeParse(payload);
+	if (!parsed.success) return undefined;
+	const { user, email_data: data } = parsed.data;
+	switch (data.email_action_type) {
+		case 'magiclink':
+		case 'signup':
+		case 'email':
+		case 'recovery':
+		case 'reauthentication':
+			return [signInCodeEmail(user.email, data.token)];
+		case 'email_change': {
+			// Supabase names these in reverse for backward compatibility: `token` goes to the
+			// current address and `token_new` to the new one.
+			const emails = [];
+			if (data.token) emails.push(emailChangeCodeEmail(user.email, data.token, 'current'));
+			if (data.token_new && user.new_email)
+				emails.push(emailChangeCodeEmail(user.new_email, data.token_new, 'new'));
+			return emails;
+		}
+		default:
+			return [];
+	}
+}

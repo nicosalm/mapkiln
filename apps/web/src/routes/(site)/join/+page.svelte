@@ -10,7 +10,7 @@
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { acceptInvite, cloudContext } from '#lib/worlds/cloud.js';
+	import { acceptInvite, CloudError, cloudContext, INVITE_FOR_ANOTHER_EMAIL } from '#lib/worlds/cloud.js';
 	import { joinTokenOf } from '#lib/worlds/links.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -18,7 +18,7 @@
 	/** The code is kept here while its holder signs in, the sign-in page's return carrying no `#`. */
 	const PENDING_KEY = 'mapkiln:join';
 
-	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired';
+	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email';
 	let step = $state<JoinStep>('reading');
 	let code: string | undefined;
 
@@ -66,7 +66,11 @@
 			const worldId = await acceptInvite(cloud.client, token);
 			remember(undefined);
 			await goto(`/w/${worldId}`, { replaceState: true });
-		} catch {
+		} catch (error) {
+			if (error instanceof CloudError && error.code === INVITE_FOR_ANOTHER_EMAIL) {
+				step = 'other-email';
+				return;
+			}
 			remember(undefined);
 			step = 'expired';
 		}
@@ -87,6 +91,9 @@
 			<p class="text-fg-muted" role="status">Joining…</p>
 		{:else if step === 'expired'}
 			<p role="alert">This invite link no longer works. Ask whoever sent it for a new one.</p>
+		{:else if step === 'other-email'}
+			<p role="alert">This invite was sent to another email address. Sign in with that address to join.</p>
+			<Button variant="outline" size="lg" class="w-full" onclick={() => void accountSession.signOut().then(() => (step = 'sign-in'))}>Sign out</Button>
 		{:else if step === 'no-code'}
 			<p role="alert">This link is missing its invite. Check that it was copied whole.</p>
 		{:else}

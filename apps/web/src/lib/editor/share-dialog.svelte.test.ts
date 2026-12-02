@@ -24,8 +24,11 @@ function fakeSharing(role: 'owner' | 'editor', visibility: 'private' | 'link' = 
 			role === 'owner'
 				? { visibility, publicToken: visibility === 'link' ? 'public-token' : undefined }
 				: undefined,
+		invited: role === 'owner' ? [{ email: 'cy@example.com', role: 'viewer' as const }] : [],
 		busy: false,
 		error: undefined,
+		invite: vi.fn(async () => true),
+		cancelInvite: vi.fn(async () => {}),
 		load: vi.fn(async () => {}),
 		setRole: vi.fn(async () => {}),
 		remove: vi.fn(async () => {}),
@@ -113,5 +116,19 @@ describe('share dialog', () => {
 		await page.getByRole('button', { name: 'Leave' }).click();
 		expect(sharing.leave).toHaveBeenCalledWith('bo');
 		await vi.waitFor(() => expect(onleft).toHaveBeenCalled());
+	});
+
+	it('invites by email in a role, and cancels an invite still waiting', async () => {
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		await page.getByLabelText('Email address to invite').fill('bo@example.com');
+		await page.getByRole('dialog').getByRole('radio', { name: 'Can view' }).click();
+		await page.getByRole('button', { name: 'Invite', exact: true }).click();
+		expect(sharing.invite).toHaveBeenCalledWith('bo@example.com', 'viewer');
+		await expect.element(page.getByLabelText('Email address to invite')).toHaveValue('');
+		const waiting = page.getByRole('list', { name: 'Invited by email' });
+		await expect.element(waiting.getByText('cy@example.com')).toBeVisible();
+		await waiting.getByRole('button', { name: 'Cancel' }).click();
+		expect(sharing.cancelInvite).toHaveBeenCalledWith('cy@example.com');
 	});
 });

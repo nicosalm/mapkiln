@@ -22,12 +22,22 @@ begin
 end;
 $$;
 
+-- An account's email, for its session's claims; readable whichever role is acting.
+create or replace function tests.email_of(p_user uuid)
+returns text
+language sql stable security definer set search_path = ''
+as $$ select email from auth.users where id = p_user $$;
+
 create or replace function tests.act_as(p_user uuid)
 returns void
 language plpgsql set search_path = ''
 as $$
 begin
-  perform set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  perform set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', p_user, 'role', 'authenticated', 'email', tests.email_of(p_user))::text,
+    true
+  );
   perform set_config('role', 'authenticated', true);
 end;
 $$;

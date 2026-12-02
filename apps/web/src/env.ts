@@ -1,5 +1,5 @@
-// The app's environment variables (SvelteKit's `defineEnvVars`), all public: the publishable key
-// and the site key are meant for browsers. Any may be missing, where a build runs without a
+// The app's environment variables (SvelteKit's `defineEnvVars`): public ones for the browser (the
+// publishable key and the site key are meant for it) and the hook's secret, for the server only. Any may be missing, where a build runs without a
 // Supabase project (tests), and the app then has no accounts.
 import { defineEnvVars } from '@sveltejs/kit/env';
 
@@ -21,6 +21,11 @@ export const variables = defineEnvVars({
 		schema: optional,
 		description:
 			'The realtime Worker’s address, e.g. ws://127.0.0.1:8787 for `wrangler dev` in apps/realtime.',
+	},
+	SEND_EMAIL_HOOK_SECRET: {
+		schema: optional,
+		description:
+			'The secret Supabase signs its send-email hook with (`v1,whsec_…`, from its Auth Hooks settings). Unset, the hook route answers nothing.',
 	},
 	TURNSTILE_SITE_KEY: {
 		public: true,
