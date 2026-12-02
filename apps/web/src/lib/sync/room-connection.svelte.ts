@@ -1,6 +1,6 @@
 // A world's connection to its room, as the editor shows it (PLAN D89, D100): reactive state
 // from the provider, the person's presence, and a tab left hidden for long letting go of the
-// connection, so a world's room sleeps while nobody is looking at it.
+// connection, so it stops taking in others' edits that nobody is looking at.
 import {
 	RoomProvider,
 	type RoomProviderOptions,
@@ -12,10 +12,11 @@ import { Awareness } from 'y-protocols/awareness';
 import type * as Y from 'yjs';
 
 /**
- * A hidden tab disconnects after this long (PLAN D89). Provisional, as D89 says: M5 tunes it
- * from what reconnecting costs.
+ * A hidden tab disconnects after this long (PLAN D89). A hidden tab sends nothing, so its room
+ * hibernates and costs nothing either way; this bounds the work a forgotten tab does taking in
+ * others' edits, while one returned to within a break resumes at once.
  */
-export const IDLE_DISCONNECT_MS = 5 * 60_000;
+export const IDLE_DISCONNECT_MS = 30 * 60_000;
 /** A moving pointer is sent at most this often: smooth enough to follow, light on the room. */
 export const POINTER_SEND_MS = 50;
 
