@@ -74,8 +74,16 @@ const TWO_FACTOR_FAILED = 'Two-factor did not change. Try again.';
 const WRONG_CODE = 'That code is not right. Check your authenticator app and try again.';
 /** How the authenticator app is named among the account's factors; Supabase wants one name each. */
 const AUTHENTICATOR_NAME = 'Authenticator app';
-/** Supabase gives the QR code as SVG; an image reads it as a data URL. */
+/**
+ * supabase-js gives the QR code as SVG behind this prefix, unencoded: a `#` in its colors would
+ * end the address there, so the SVG is encoded again behind it.
+ */
 const SVG_DATA_URL = 'data:image/svg+xml;utf-8,';
+
+function svgDataUrl(qrCode: string): string {
+	const svg = qrCode.startsWith(SVG_DATA_URL) ? qrCode.slice(SVG_DATA_URL.length) : qrCode;
+	return `${SVG_DATA_URL}${encodeURIComponent(svg)}`;
+}
 
 /** Turning two-factor on, half done: the code to scan and the key to type in its place. */
 export interface TwoFactorEnrollment {
@@ -183,7 +191,7 @@ export class AccountSettings {
 			if (error || !data) return false;
 			this.enrollment = {
 				factorId: data.id,
-				qrCode: `${SVG_DATA_URL}${encodeURIComponent(data.totp.qr_code)}`,
+				qrCode: svgDataUrl(data.totp.qr_code),
 				secret: data.totp.secret,
 			};
 			return true;

@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
 import { AccountSettings, currentSignIn, INITIALS } from './settings.svelte';
 
+const QR_SIDE_PX = 10;
+/** A QR code's SVG as Supabase draws it, colors written with `#`. */
+const QR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${QR_SIDE_PX}" height="${QR_SIDE_PX}"><rect width="${QR_SIDE_PX}" height="${QR_SIDE_PX}" fill="#000000"/></svg>`;
+
 const USER_ID = 'u1';
 const PASSKEY = { id: 'pk1', created_at: '2026-12-01T00:00:00Z' };
 
@@ -21,7 +25,8 @@ function fakeClient(
 			return {
 				data: {
 					id: factors.at(-1)?.id,
-					totp: { qr_code: '<svg/>', secret: 'KEY', uri: 'otpauth://' },
+					// As supabase-js gives it: the SVG behind a data URL prefix, neither encoded.
+					totp: { qr_code: `data:image/svg+xml;utf-8,${QR_SVG}`, secret: 'KEY', uri: 'otpauth://' },
 				},
 				error: null,
 			};
@@ -243,9 +248,10 @@ describe('two-factor', () => {
 		expect(settings.twoFactorId).toBeUndefined();
 		await settings.startTwoFactor();
 		expect(settings.enrollment?.secret).toBe('KEY');
-		expect(settings.enrollment?.qrCode).toBe(
-			`data:image/svg+xml;utf-8,${encodeURIComponent('<svg/>')}`,
-		);
+		const qrCode = new Image();
+		qrCode.src = settings.enrollment?.qrCode ?? '';
+		await qrCode.decode();
+		expect(qrCode.naturalWidth).toBe(QR_SIDE_PX);
 		await settings.confirmTwoFactor('12 34 56');
 		expect(settings.enrollment).toBeUndefined();
 		expect(settings.twoFactorId).toBe('f0');

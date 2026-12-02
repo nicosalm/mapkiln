@@ -124,7 +124,13 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await page.getByRole('button', { name: 'Turn on' }).click();
 	const key = await page.getByLabel('Key').inputValue();
 	expect(key).toMatch(/^[A-Z2-7]+=*$/);
-	await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
+	await expect
+		.poll(() =>
+			page
+				.getByRole('img', { name: /QR code/ })
+				.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0),
+		)
+		.toBe(true);
 	await page.getByLabel('Code from your app').fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Turn on' }).click();
 	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
