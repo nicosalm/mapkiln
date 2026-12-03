@@ -1,4 +1,10 @@
-export { drawnAtOf, thumbnailKey, thumbnailObject, worldBlobPrefixes } from './blobs';
+export {
+	drawnAtOf,
+	thumbnailKey,
+	thumbnailObject,
+	versionObject,
+	worldBlobPrefixes,
+} from './blobs';
 export {
 	BinaryKind,
 	CloseCode,

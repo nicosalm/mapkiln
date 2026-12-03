@@ -16,7 +16,7 @@ import {
 	type WorldMeta,
 } from '@map/doc';
 import { SITE } from '@map/shared';
-import type { Refusal } from '@map/sync';
+import type { Refusal, Role } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
@@ -119,6 +119,8 @@ export interface OpenWorld {
 	session: Session;
 	/** A cloud world's connection to its room; none for a guest's world. */
 	room?: RoomConnection;
+	/** The person's role in a cloud world as Postgres listed it when it opened; the room's word, once it has one, is newer. */
+	role?: Role;
 	/** Opened by its public link, by someone who need not be in it (PLAN D41). */
 	byPublicLink?: true;
 	/** Resolves once every change made so far is committed to IndexedDB. */
@@ -249,6 +251,7 @@ async function openCloudWorld(
 		doc,
 		session,
 		room,
+		role: found.role,
 		flush: () => flushPersistence(persistence),
 		close: async () => {
 			room.destroy();

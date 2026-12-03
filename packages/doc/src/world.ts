@@ -88,6 +88,7 @@ export const POLITY = 'polity';
 /** The keys of the metadata map that code writes by name. */
 export const META_KEYS = {
 	schemaVersion: 'schemaVersion',
+	engineVersion: 'engineVersion',
 	defaultStyle: 'defaultStyle',
 	typeface: 'typeface',
 } as const satisfies Partial<Record<keyof WorldMeta, string>>;

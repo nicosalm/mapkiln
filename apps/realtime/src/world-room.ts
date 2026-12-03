@@ -4,7 +4,7 @@
 // SQLite when the room wakes.
 
 import { DurableObject } from 'cloudflare:workers';
-import { migrate, SCHEMA_VERSION } from '@map/doc';
+import { migrate, SCHEMA_VERSION, schemaVersionOf } from '@map/doc';
 import {
 	BinaryKind,
 	CloseCode,
@@ -27,11 +27,17 @@ import * as Y from 'yjs';
 import { lookupRole, publicWorld, Unreachable, verifyToken, worldRoles } from './auth';
 import { DocStore } from './doc-store';
 import { HttpStatus } from './http';
-import { mirrorWorld } from './mirror';
+import { stateBeforeMigrating } from './migration';
+import { keepVersion, mirrorWorld, newestVersion, type RoomVersionKind } from './mirror';
 
 /** How often the room copies a world's size and last change to Postgres (DATA_MODEL §8). */
 export const MIRROR_INTERVAL_MS = 30_000;
 export const WORLD_ID_HEADER = 'x-world-id';
+/** What the room keeps in storage of the versions it keeps: when it kept the last one, and whether the world has changed since. */
+const VERSIONED_AT_KEY = 'versionedAt';
+const CHANGED_KEY = 'changedSinceVersion';
+/** The origin of a world brought back from its newest version. */
+const RECOVERY_ORIGIN = { system: 'recovery' };
 /** Who a visitor by public link is, where a member's user id stands. */
 const ANONYMOUS = 'anonymous';
 
@@ -59,6 +65,10 @@ export class WorldRoom extends DurableObject<Env> {
 	private awareness!: awarenessProtocol.Awareness;
 	private readonly store: DocStore;
 	private readonly handshaking = new WeakSet<WebSocket>();
+	/** Whether the world has changed since the room last kept a version of it. */
+	private changed = false;
+	/** A world being brought back from its newest version, for the members joining meanwhile to wait on. */
+	private recovering: Promise<void> | undefined;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -66,17 +76,23 @@ export class WorldRoom extends DurableObject<Env> {
 		ctx.blockConcurrencyWhile(async () => this.open());
 	}
 
-	/** The document as stored, migrated, with its presence; again from nothing after a purge. */
-	private open() {
+	/**
+	 * The document as stored, migrated, with its presence; again from nothing after a purge. A
+	 * world at an older schema is kept as a version before it is migrated (DATA_MODEL §8).
+	 */
+	private async open(): Promise<void> {
 		this.doc = new Y.Doc();
 		this.awareness = new awarenessProtocol.Awareness(this.doc);
 		this.awareness.setLocalState(null);
 		clearInterval(this.awareness._checkInterval);
 		this.store.load(this.doc);
+		this.changed = this.ctx.storage.kv.get<boolean>(CHANGED_KEY) ?? false;
 		this.doc.on('update', (update: Uint8Array, origin: unknown) =>
 			this.onDocUpdate(update, origin),
 		);
+		const before = stateBeforeMigrating(this.doc);
 		migrate(this.doc);
+		if (before) await this.keep('migration', before.state, before.schema);
 	}
 
 	override async fetch(request: Request): Promise<Response> {
@@ -144,6 +160,7 @@ export class WorldRoom extends DurableObject<Env> {
 		}
 		const { role } = joined;
 		this.ctx.storage.kv.put('worldId', attachment.worldId);
+		await this.recover(attachment.worldId);
 		ws.serializeAttachment(joined satisfies Attachment);
 		this.send(ws, {
 			type: 'welcome',
@@ -248,7 +265,7 @@ export class WorldRoom extends DurableObject<Env> {
 		// Nothing of the deleted world stays in memory either, for whoever might open this id next.
 		this.awareness.destroy();
 		this.doc.destroy();
-		this.open();
+		await this.open();
 	}
 
 	private refuse(ws: WebSocket, reason: Refusal) {
@@ -296,6 +313,7 @@ export class WorldRoom extends DurableObject<Env> {
 		} else if (this.store.bytes + update.byteLength > this.env.DOC_LIMIT_BYTES) {
 			this.reject(ws, attachment, 'too-large');
 		} else {
+			this.keepDaily();
 			// Applying stores the update (onDocUpdate) before the client is told it is kept.
 			Y.applyUpdate(this.doc, update, ws);
 			this.send(ws, { type: 'stored' });
@@ -307,7 +325,56 @@ export class WorldRoom extends DurableObject<Env> {
 		this.send(ws, { type: 'rejected', reason });
 	}
 
+	/**
+	 * A room that holds no world, where its world is not new, has lost what it stored: the world
+	 * is brought back from the newest version kept of it (DATA_MODEL §8) before anyone joins.
+	 */
+	private recover(worldId: string): Promise<void> {
+		if (schemaVersionOf(this.doc) !== undefined) return Promise.resolve();
+		this.recovering ??= newestVersion(this.env, worldId)
+			.then((state) => {
+				if (!state || schemaVersionOf(this.doc) !== undefined) return;
+				Y.applyUpdate(this.doc, state, RECOVERY_ORIGIN);
+				migrate(this.doc);
+			})
+			.catch((error: unknown) => console.error('bringing a world back failed', worldId, error))
+			.finally(() => {
+				this.recovering = undefined;
+			});
+		return this.recovering;
+	}
+
+	/**
+	 * Keeps the world as it stood before its first edit a day after the room's last version,
+	 * where it has changed since: a version for each day it is edited (DATA_MODEL §8).
+	 */
+	private keepDaily(): void {
+		if (!this.changed) return;
+		const { kv } = this.ctx.storage;
+		const now = Date.now();
+		if (now - (kv.get<number>(VERSIONED_AT_KEY) ?? 0) < this.env.VERSION_EVERY_MS) return;
+		kv.put(VERSIONED_AT_KEY, now);
+		this.changed = false;
+		kv.put(CHANGED_KEY, false);
+		this.ctx.waitUntil(this.keep('daily', Y.encodeStateAsUpdate(this.doc), SCHEMA_VERSION));
+	}
+
+	/** Keeps a version of the world the room holds; a version that cannot be kept is told to the log, never to the room. */
+	private async keep(kind: RoomVersionKind, state: Uint8Array, schemaVersion: number) {
+		const worldId = this.ctx.storage.kv.get<string>('worldId');
+		if (!worldId) return;
+		try {
+			await keepVersion(this.env, worldId, kind, state, schemaVersion);
+		} catch (error) {
+			console.error('keeping a version failed', worldId, kind, error);
+		}
+	}
+
 	private onDocUpdate(update: Uint8Array, origin: unknown) {
+		if (!this.changed) {
+			this.changed = true;
+			this.ctx.storage.kv.put(CHANGED_KEY, true);
+		}
 		if (this.store.append(update)) this.store.merge(this.doc);
 		const message = encoding.createEncoder();
 		encoding.writeVarUint(message, BinaryKind.sync);

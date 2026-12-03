@@ -1,6 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { drawnAtOf, thumbnailKey, thumbnailObject, worldBlobPrefixes } from './blobs';
+import {
+	drawnAtOf,
+	thumbnailKey,
+	thumbnailObject,
+	versionObject,
+	worldBlobPrefixes,
+} from './blobs';
 
 describe('blob keys', () => {
 	it('reads back when a thumbnail was drawn, and its objects lie under the world’s prefix', () => {
@@ -10,6 +16,17 @@ describe('blob keys', () => {
 				expect(drawnAtOf(key)).toBe(drawnAtMs);
 				const [prefix] = worldBlobPrefixes(worldId);
 				expect(thumbnailObject(key, 'dark').startsWith(prefix as string)).toBe(true);
+			}),
+		);
+	});
+
+	it('keeps a version under one of the world’s prefixes, and no other world’s', () => {
+		fc.assert(
+			fc.property(fc.uuid(), fc.uuid(), fc.uuid(), (worldId, otherId, versionId) => {
+				fc.pre(worldId !== otherId);
+				const object = versionObject(worldId, versionId);
+				expect(worldBlobPrefixes(worldId).some((prefix) => object.startsWith(prefix))).toBe(true);
+				expect(worldBlobPrefixes(otherId).some((prefix) => object.startsWith(prefix))).toBe(false);
 			}),
 		);
 	});

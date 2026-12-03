@@ -1,0 +1,160 @@
+import '../../routes/layout.css';
+import { createSession, createWorldDoc, paintStroke, type Session } from '@map/doc';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import axe from 'axe-core';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import * as Y from 'yjs';
+import PagePart from '../testing/page-part.svelte';
+import { VERSION_FORM } from '../worlds/versions';
+import type { OpenWorld } from '../worlds/worlds';
+import VersionHistory from './version-history.svelte';
+
+const WORLD_ID = 'w1';
+const HOUR_MS = 60 * 60 * 1000;
+const INIT = {
+	engineVersion: 1,
+	seed: 7,
+	surface: { kind: 'flat' as const, width: 800_000, height: 400_000, quantum: 10 },
+	surfaceDefault: 'water' as const,
+	units: 'km' as const,
+	packs: ['builtin:fantasy'],
+	defaultStyle: 'builtin:ink',
+};
+
+function paint(session: Session, id: string, x: number) {
+	paintStroke(session, {
+		id,
+		target: { layer: 'surface', value: 'land' },
+		shape: [Float64Array.from([x, 0, x + 50_000, 0, x + 50_000, 50_000, x, 50_000])],
+		corridorM: 2_000,
+		roughness: 1,
+		now: 0,
+	});
+}
+
+const strokes = (doc: Y.Doc) =>
+	(
+		(doc.getMap('paint').get('pl_surface') as Y.Map<Y.Array<{ id: string }>>)
+			.get('ops')
+			?.toArray() ?? []
+	).map(({ id }) => id);
+
+/** Postgres's history: a version by name, kept by Ada, and one of the room's. */
+function history(named: string, at: number) {
+	return [
+		{
+			id: named,
+			kind: 'named',
+			name: 'Before the war',
+			created_at: new Date(at).toISOString(),
+			created_by: 'ada',
+			creator_name: 'Ada Lane',
+			creator_avatar_url: null,
+			creator_avatar_hidden: false,
+		},
+		{
+			id: 'v-daily',
+			kind: 'daily',
+			name: null,
+			created_at: new Date(at - HOUR_MS).toISOString(),
+			created_by: null,
+			creator_name: null,
+			creator_avatar_url: null,
+			creator_avatar_hidden: null,
+		},
+	];
+}
+
+async function shown() {
+	const doc = createWorldDoc(INIT);
+	const session = createSession(doc, 'ada');
+	paint(session, 'op_kept', 0);
+	const version = Y.encodeStateAsUpdate(doc);
+	paint(session, 'op_since', 100_000);
+	const rpc = vi.fn(async () => ({ data: history('v-named', Date.now()), error: null }));
+	const sent: { method: string; form?: FormData }[] = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (_url: string, init?: RequestInit) => {
+			const method = init?.method ?? 'GET';
+			sent.push({ method, form: init?.body instanceof FormData ? init.body : undefined });
+			return method === 'GET'
+				? new Response(version as BodyInit)
+				: new Response(JSON.stringify({ id: crypto.randomUUID() }));
+		}),
+	);
+	const onclose = vi.fn();
+	const target = document.body.appendChild(document.createElement('main'));
+	onTestFinished(() => {
+		target.remove();
+		vi.unstubAllGlobals();
+	});
+	const world = { summary: { id: WORLD_ID }, doc, session } as unknown as OpenWorld;
+	await render(PagePart, {
+		target,
+		props: {
+			component: VersionHistory,
+			props: { world, client: { rpc } as unknown as SupabaseClient, onclose },
+		},
+	});
+	const versions = page.getByRole('list', { name: 'Versions' });
+	await expect.element(versions.getByText('Before the war')).toBeVisible();
+	return { doc, rpc, sent, onclose, versions };
+}
+
+describe('version history', () => {
+	it('lists the world as it stands, then its versions newest first with who kept each, and passes axe', async () => {
+		const { versions } = await shown();
+		const rows = versions
+			.getByRole('button')
+			.elements()
+			.map((row) => row.textContent?.trim().split(/\s+/)[0]);
+		expect(rows).toEqual(['Current', 'Before', 'Daily']);
+		await expect
+			.element(versions.getByRole('button', { name: /Current/ }))
+			.toHaveAttribute('aria-pressed', 'true');
+		expect(page.getByRole('button', { name: 'Restore this version' }).elements()).toHaveLength(0);
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	it('saves a version by name from the keyboard, and lists the versions again', async () => {
+		const { rpc, sent } = await shown();
+		await page.getByRole('button', { name: 'Save version as…' }).click();
+		await expect.element(page.getByLabelText('Version name')).toHaveFocus();
+		await userEvent.keyboard('  Spring thaw {Enter}');
+		await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+		const [saved] = sent;
+		expect(saved?.method).toBe('POST');
+		expect(saved?.form?.get(VERSION_FORM.kind)).toBe('named');
+		expect(saved?.form?.get(VERSION_FORM.name)).toBe('Spring thaw');
+		await expect.element(page.getByRole('button', { name: 'Save version as…' })).toBeVisible();
+	});
+
+	it('lets Escape give up a name without closing the panel', async () => {
+		const { onclose, sent } = await shown();
+		await page.getByRole('button', { name: 'Save version as…' }).click();
+		await userEvent.keyboard('Half a name{Escape}');
+		await expect.element(page.getByRole('button', { name: 'Save version as…' })).toBeVisible();
+		expect(onclose).not.toHaveBeenCalled();
+		expect(sent).toEqual([]);
+	});
+
+	it('restores a version chosen from the keyboard, once the world as it stands is kept', async () => {
+		const { doc, sent, versions } = await shown();
+		expect(strokes(doc)).toEqual(['op_kept', 'op_since']);
+		(versions.getByRole('button', { name: /Before the war/ }).element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await page.getByRole('button', { name: 'Restore this version' }).click();
+		await vi.waitFor(() => expect(strokes(doc)).toEqual(['op_kept']));
+		expect(sent.map(({ method, form }) => [method, form?.get(VERSION_FORM.kind) ?? null])).toEqual([
+			['GET', null],
+			['POST', 'restore'],
+		]);
+		await expect
+			.element(versions.getByRole('button', { name: /Current/ }))
+			.toHaveAttribute('aria-pressed', 'true');
+	});
+});

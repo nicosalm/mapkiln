@@ -1,14 +1,20 @@
-// What a world keeps in R2 (DATA_MODEL §8), named alike by the app, which writes it, and by the
-// room, which deletes it once the world is deleted for good. Postgres builds the same thumbnail
-// key in `set_thumbnail`.
+// What a world keeps in R2 (DATA_MODEL §8), named alike by the app and the room, which write it,
+// and by the room, which deletes it once the world is deleted for good. Postgres builds the same
+// thumbnail key in `set_thumbnail`.
 
 const THUMBNAILS = 'thumbnails';
+const VERSIONS = 'versions';
 const THUMBNAIL_EXTENSION = '.webp';
 const DECIMAL = 10;
 
 /** The prefixes under which everything of a world lies in R2. */
 export function worldBlobPrefixes(worldId: string): string[] {
-	return [`${THUMBNAILS}/${worldId}/`];
+	return [`${THUMBNAILS}/${worldId}/`, `${VERSIONS}/${worldId}/`];
+}
+
+/** Where a version of a world (PLAN M6, version history) keeps the world's state as it was. */
+export function versionObject(worldId: string, versionId: string): string {
+	return `${VERSIONS}/${worldId}/${versionId}`;
 }
 
 /** A world's thumbnail drawn at that time: the key the world's row names. */

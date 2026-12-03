@@ -1,6 +1,6 @@
 // A stand-in for Supabase as the realtime Worker sees it: the signing keys, membership read with
 // the caller's own token (as the access rules allow) or the secret key, public links, the trash,
-// and the mirror's writes.
+// and the mirror's writes, the versions the room keeps among them.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Role } from '@map/sync';
@@ -25,7 +25,17 @@ export interface FakeSupabase {
 	/** Answers the next calls to the REST API as an outage would, that many of them. */
 	failNext(requests: number): void;
 	mirrored: { worldId: string; body: { doc_bytes: number; updated_at: string } }[];
+	/** The versions the room listed, as it wrote them. */
+	versions: VersionRow[];
 	close(): Promise<void>;
+}
+
+export interface VersionRow {
+	id: string;
+	world_id: string;
+	kind: string;
+	doc_bytes: number;
+	schema_version: number;
 }
 
 export async function startFakeSupabase(): Promise<FakeSupabase> {
@@ -37,6 +47,7 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 	const trashed = new Set<string>();
 	const eq = (params: URLSearchParams, key: string) => params.get(key)?.replace(/^eq\./, '') ?? '';
 	const mirrored: FakeSupabase['mirrored'] = [];
+	const versions: VersionRow[] = [];
 	let failing = 0;
 	let url = '';
 
@@ -89,6 +100,19 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 			json(HttpStatus.ok, role ? [{ role }] : []);
 			return;
 		}
+		if (requestUrl.pathname === '/rest/v1/world_versions' && request.method === 'GET' && secret) {
+			const worldId = eq(requestUrl.searchParams, 'world_id');
+			const newest = versions.filter((row) => row.world_id === worldId).at(-1);
+			json(HttpStatus.ok, newest ? [{ id: newest.id }] : []);
+			return;
+		}
+		if (requestUrl.pathname === '/rest/v1/world_versions' && request.method === 'POST' && secret) {
+			let body = '';
+			for await (const chunk of request) body += chunk;
+			versions.push(JSON.parse(body));
+			response.writeHead(HttpStatus.created).end();
+			return;
+		}
 		if (requestUrl.pathname === '/rest/v1/worlds' && request.method === 'PATCH') {
 			let body = '';
 			for await (const chunk of request) body += chunk;
@@ -107,6 +131,7 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 	return {
 		url,
 		mirrored,
+		versions,
 		token: (userId, options = {}) =>
 			new SignJWT({ role: 'authenticated' })
 				.setProtectedHeader({ alg: ALGORITHM, kid: KEY_ID })

@@ -5,17 +5,15 @@
 	import PenToolIcon from '@lucide/svelte/icons/pen-tool';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
+	import { canWrite } from '@map/sync';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
-	import { MOCK_VERSION_HISTORY } from '#lib/account/mock-collab.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import AccountControl from '#lib/components/account/account-control.svelte';
 	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import VersionHistory from '#lib/components/mock/version-history.svelte';
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
-	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -41,6 +39,7 @@
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
+	import VersionHistory from '#lib/editor/version-history.svelte';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import type { ExportFormat } from '#lib/export/export.js';
@@ -79,6 +78,29 @@
 		return client && !open.byPublicLink ? new WorldSharing(client, open.summary.id, roomRole) : undefined;
 	});
 	let historyOpen = $state(false);
+	const HISTORY_LABEL = 'Version history';
+	const HISTORY_SHUT = 'Sign in to keep versions';
+	/**
+	 * Supabase, where the person may keep and restore this world's versions: a cloud world they
+	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
+	 * History needs no room: it is read and kept through Postgres and the app's server.
+	 */
+	const historyClient = $derived.by(() => {
+		if (current.status !== 'ready') return undefined;
+		const { world } = current.editor;
+		const role = roomRole ?? world.role;
+		if (!role || !canWrite(role) || world.byPublicLink) return undefined;
+		return cloudContext()?.client;
+	});
+	/** Why version history is shut here, where signing in opens it: a guest's world. */
+	const historyShut = $derived(
+		current.status === 'ready' &&
+			!current.editor.world.room &&
+			cloudContext() !== undefined &&
+			accountSession.status === 'guest'
+			? HISTORY_SHUT
+			: undefined,
+	);
 	let exportOpen = $state(false);
 	/** The Export menu, and its button's tooltip, which keeps out of the menu's way while it is open. */
 	let exportMenuOpen = $state(false);
@@ -328,7 +350,7 @@
 					{panel.label}
 				</Toggle>
 				<Separator orientation="vertical" class={GROUP_GAP} />
-				{#if MOCK_VERSION_HISTORY}
+				{#if historyClient || historyShut}
 					<Tooltip.Root>
 						<Tooltip.Trigger>
 							{#snippet child({ props })}
@@ -336,16 +358,19 @@
 									{...props}
 									variant="ghost"
 									size="icon"
-									aria-label="Version history"
-									aria-pressed={historyOpen}
-									class={TODO_FRAME}
-									onclick={() => toggleHistory(editor)}
+									aria-label={HISTORY_LABEL}
+									aria-pressed={historyClient ? historyOpen : undefined}
+									aria-disabled={historyShut ? 'true' : undefined}
+									class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+									onclick={() => {
+										if (historyClient) toggleHistory(editor);
+									}}
 								>
 									<HistoryIcon />
 								</Button>
 							{/snippet}
 						</Tooltip.Trigger>
-						<Tooltip.Content side="bottom">Version history</Tooltip.Content>
+						<Tooltip.Content side="bottom">{historyShut ?? HISTORY_LABEL}</Tooltip.Content>
 					</Tooltip.Root>
 				{/if}
 				<DropdownMenu.Root
@@ -393,7 +418,9 @@
 				<Pointers editor={current.editor} room={current.editor.world.room} />
 				<RoomNotices room={current.editor.world.room} onexport={exportCurrent} />
 			{/if}
-			{#if MOCK_VERSION_HISTORY && historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
+			{#if historyClient && historyOpen}
+				<VersionHistory world={current.editor.world} client={historyClient} onclose={() => (historyOpen = false)} />
+			{/if}
 			<ExportDialog bind:open={exportOpen} format={exportFormat} editor={current.editor} worldName={current.editor.world.summary.name} />
 		{:else if current.status === 'missing'}
 			<WorldMissing byLink={openedByLink} session={accountSession.status} signInHref={signInHref(page.url)} />

@@ -48,6 +48,7 @@ export {
 } from './commands';
 export { ensureLabelRecords, migrate, NewerSchemaError } from './migrate';
 export { type NamedEntity, type Quarantined, readWorld, type WorldRead } from './read';
+export { restoreVersion } from './restore';
 export { MAX_NAME_LENGTH, MAX_PATH_POINTS, SCHEMA_VERSION, type WorldMeta } from './schema';
 export { createWorldDoc, readMeta, schemaVersionOf, type WorldInit } from './world';
 export {

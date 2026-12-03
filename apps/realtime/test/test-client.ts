@@ -97,6 +97,14 @@ export class TestClient {
 		this.ws.close(NORMAL_CLOSURE);
 	}
 
+	/** Sends the whole of what this client holds again, as a client catching a room up does. */
+	resendState(): void {
+		const message = encoding.createEncoder();
+		encoding.writeVarUint(message, BinaryKind.sync);
+		syncProtocol.writeUpdate(message, Y.encodeStateAsUpdate(this.doc));
+		this.ws.send(encoding.toUint8Array(message));
+	}
+
 	private onMessage(data: unknown) {
 		if (typeof data === 'string') {
 			const message = parseServerMessage(data);
