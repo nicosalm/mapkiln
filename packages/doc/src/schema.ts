@@ -17,6 +17,8 @@ export const MAX_CLASS_ID_LENGTH = 64;
 export const MAX_ID_LENGTH = 64;
 /** A stroke kept as a line is thinned to no more points than this before it is kept. */
 export const MAX_PATH_POINTS = 2_048;
+/** At most this many bends are dragged into one route: its way is searched from each to the next. */
+export const MAX_ROUTE_BENDS = 32;
 /** Room for the realm colors a style may list, with margin. */
 export const MAX_COLOR = 64;
 

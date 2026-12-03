@@ -1,0 +1,142 @@
+// A road's bends dragged (PLAN D10): points its way must pass. With a road selected, a press on
+// its line that travels puts a bend there; a bend's handle is dragged to move it, or moved by the
+// arrow keys, and Delete takes it off. Each change is one undo step, made when the bend is let
+// go; while it is dragged its handle follows the pointer, and the road follows once it is let go.
+import { MAX_ROUTE_BENDS, type Session, setRouteBends } from '@map/doc';
+import type { RouteFeature } from '@map/engine';
+import type { Point } from './view';
+
+/** What of the editor bends are read and changed through. */
+export interface BendHost {
+	readonly session: Session;
+	readonly canEdit: boolean;
+	/** The selected road, whose bends these are. */
+	readonly selectedRoute: RouteFeature | undefined;
+	/** The selected road's way as the map draws it: its points on the ground, in order. */
+	readonly selectedWay: readonly Point[];
+}
+
+/** A bend being dragged: which of the road's (none for a new one), and where it would stand if let go now. */
+interface Dragged {
+	routeId: string;
+	index: number | undefined;
+	at: Point;
+}
+
+/** The points of a road's bends, in order. */
+function pointsOf(vias: Float64Array | undefined): Point[] {
+	const points: Point[] = [];
+	for (let k = 0; k + 1 < (vias?.length ?? 0); k += 2) {
+		points.push({ x: vias?.[k] ?? 0, y: vias?.[k + 1] ?? 0 });
+	}
+	return points;
+}
+
+/** How far along a line a point lies, by the nearest point of it. */
+export function alongLine(line: readonly Point[], at: Point): number {
+	let best = Number.POSITIVE_INFINITY;
+	let along = 0;
+	let walked = 0;
+	for (let k = 0; k + 1 < line.length; k++) {
+		const a = line[k] as Point;
+		const b = line[k + 1] as Point;
+		const dx = b.x - a.x;
+		const dy = b.y - a.y;
+		const length = Math.hypot(dx, dy);
+		const t =
+			length > 0
+				? Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.y - a.y) * dy) / length ** 2))
+				: 0;
+		const away = Math.hypot(a.x + dx * t - at.x, a.y + dy * t - at.y);
+		if (away < best) {
+			best = away;
+			along = walked + length * t;
+		}
+		walked += length;
+	}
+	return along;
+}
+
+/** Where along a road a new bend goes among those it has: after every one that lies before it on its way. */
+export function bendIndex(way: readonly Point[], bends: readonly Point[], at: Point): number {
+	const here = alongLine(way, at);
+	return bends.filter((bend) => alongLine(way, bend) < here).length;
+}
+
+export class BendEditing {
+	/** The bend being dragged, while one is. */
+	dragged = $state.raw<Dragged>();
+
+	readonly #host: BendHost;
+
+	constructor(host: BendHost) {
+		this.#host = host;
+	}
+
+	/** The selected road's bends on the ground, in order: the one being dragged where it would stand. */
+	get bends(): Point[] {
+		const route = this.#host.selectedRoute;
+		if (!route) return [];
+		const bends = pointsOf(route.vias);
+		const dragged = this.dragged;
+		if (dragged?.routeId !== route.id) return bends;
+		if (dragged.index === undefined) {
+			bends.splice(bendIndex(this.#host.selectedWay, bends, dragged.at), 0, dragged.at);
+		} else bends[dragged.index] = dragged.at;
+		return bends;
+	}
+
+	/** Whether another bend may be put on the selected road. */
+	get roomForMore(): boolean {
+		return pointsOf(this.#host.selectedRoute?.vias).length < MAX_ROUTE_BENDS;
+	}
+
+	/** Takes up a bend of the selected road to drag it, or a new one at a point of its line. */
+	start(index: number | undefined, at: Point): void {
+		const route = this.#host.selectedRoute;
+		if (!route || !this.#host.canEdit || (index === undefined && !this.roomForMore)) return;
+		this.dragged = { routeId: route.id, index, at };
+	}
+
+	drag(at: Point): void {
+		if (this.dragged) this.dragged = { ...this.dragged, at };
+	}
+
+	/** Lets go of the bend being dragged there: one undo step. */
+	drop(at: Point): void {
+		if (!this.dragged) return;
+		this.drag(at);
+		const bends = this.bends;
+		this.dragged = undefined;
+		this.#set(bends);
+	}
+
+	cancel(): void {
+		this.dragged = undefined;
+	}
+
+	/** Moves one of the selected road's bends to a point of the ground: one undo step. */
+	move(index: number, at: Point): void {
+		const bends = pointsOf(this.#host.selectedRoute?.vias);
+		if (index < 0 || index >= bends.length) return;
+		bends[index] = at;
+		this.#set(bends);
+	}
+
+	/** Takes one of the selected road's bends off: one undo step. */
+	remove(index: number): void {
+		const bends = pointsOf(this.#host.selectedRoute?.vias);
+		if (index < 0 || index >= bends.length) return;
+		bends.splice(index, 1);
+		this.#set(bends);
+	}
+
+	#set(bends: readonly Point[]): void {
+		const route = this.#host.selectedRoute;
+		if (!route || !this.#host.canEdit) return;
+		setRouteBends(this.#host.session, {
+			featureId: route.id,
+			vias: Float64Array.from(bends.flatMap(({ x, y }) => [x, y])),
+		});
+	}
+}

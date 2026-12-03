@@ -11,7 +11,7 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 ```
 ┌──────────── Supabase Postgres (RLS) ────────────┐
 │ profiles, worlds, world_members, world_invites, │
-│ map_views_index (mirror), world_snapshots       │
+│ map_views_index (mirror), world_versions        │
 │ Owns WORLD METADATA: name, description,         │
 │ visibility, thumbnail key, membership.          │
 └─────────────────────────────────────────────────┘
@@ -22,7 +22,7 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 │ Role enforcement, schema migrations             │
 └─────────────────────────────────────────────────┘
 ┌──────── Cloudflare R2 (the only blob store) ────┐
-│ thumbnails/, snapshots/, exports/               │
+│ thumbnails/, versions/, exports/                │
 └─────────────────────────────────────────────────┘
 ┌──────── Browser ────────────────────────────────┐
 │ IndexedDB: Yjs doc per world (y-indexeddb),     │
@@ -280,7 +280,7 @@ StrokeIntent {
 - `route`: the pack class sets the **routing profile**. Rail: gentle grades, wide curves. Trail: steep grades OK. Highway: straight runs, cuts and bridges. Old road: follows valleys and passes.
 - `ridge`: an optional mountain spine. It shapes relief scatter and the heightfield, and is drawn only by styles that want it.
 - `annotation-line`: front lines, phase lines, march routes. Not routed.
-- **As built** (PLAN D76): a route is a line feature of kind `route`. Its record holds `kind`, `class` (one of the pack's route classes, §4.11), `path` and, where an end was drawn from or to something, `start` and `end` (§4.5), each a key of its own. `path` holds `points`, the stroke as an encoded path of 2 to 2,048 points inside the world, thinned to the line the brush took, and `corridor`, in coordinate units: how far from the stroke the way may run. `vias` wait for a bend that is dragged (DEFERRED).
+- **As built** (PLAN D76): a route is a line feature of kind `route`. Its record holds `kind`, `class` (one of the pack's route classes, §4.11), `path` and, where an end was drawn from or to something, `start` and `end` (§4.5), each a key of its own. `path` holds `points`, the stroke as an encoded path of 2 to 2,048 points inside the world, thinned to the line the brush took, and `corridor`, in coordinate units: how far from the stroke the way may run. `vias`, the points its way must pass where its bends were dragged, are a key of the feature's own since M6 (`setRouteBends`, an encoded path in order along the way, 32 at most): the way is searched from each to the next, through the room its stroke has and a spur out to each, and passes each within its curve's reach.
 - **A route may be named** (PLAN D81): `entityId` points at an entity of type `route` (§4.4), made with the link by `nameRoute`, one undo step. `renameEntity` renames it; `removeEntity` takes the name off and leaves the route as it was drawn; `removeRoute` takes the name with the route. A link that cannot be read, to a name that is not there, or to one a route read before it (by id) has already is quarantined by itself, and the route reads as one with no name; a road's name that no route holds is quarantined.
 - **A route is drawn whole and removed whole.** `drawRoute` makes it in one transaction, from a stroke whose ends lie apart and hold on to two different things, if to any; `removeRoute` takes it off. Its way and its bridges are derived (§6 step 5), never stored: undoing a road removes its bridges too.
 - **Reads are tolerant.** A route whose record or stroke cannot be read is quarantined. An end's anchor that cannot be read is quarantined by itself; one to a feature that is gone, to the route's own, or to a kind of thing this app does not know is kept and passed by. Either way that end lies where the stroke was drawn.
@@ -467,6 +467,7 @@ MapView {
 ```
 
 - A **detail map** is a child view with a smaller extent and the same paper size, so a finer design scale. It automatically gets finer noise, denser hierarchical scatter, smaller rivers (via `minImportance`) and any `viewScope` features.
+- **Not built:** a world has one map, its own, at the scale every world is made at. Detail maps were built and taken out on 2026-12-02 (DEFERRED), and nothing writes `views`.
 
 ### 4.10 Era, FieldDef
 
@@ -701,12 +702,14 @@ create table map_views_index (           -- copied from the doc by the DO
   primary key (world_id, view_id)
 );
 
-create table world_snapshots (           -- version history; blobs in R2
-  id uuid primary key default gen_random_uuid(),
-  world_id uuid references worlds on delete cascade,
-  label text, r2_key text not null, doc_bytes int, engine_version int,
-  created_by uuid references profiles,
-  created_at timestamptz default now()   -- history past the owner's tier is hidden by date, never deleted (PLAN D99)
+create table world_versions (            -- version history; each state in R2 at versions/<world id>/<id>
+  id uuid primary key,                    -- made by whoever writes the state, before the row lists it
+  world_id uuid not null references worlds on delete cascade,
+  kind text not null,                     -- 'daily', 'migration' (the room's); 'named', 'restore' (someone's)
+  name text,                              -- a version kept by name has one, and only it
+  doc_bytes int not null, schema_version int not null,
+  created_by uuid references profiles on delete set null,
+  created_at timestamptz not null default now()   -- history past the owner's tier is hidden by date, never deleted (PLAN D99)
 );
 ```
 
@@ -814,7 +817,7 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 );
 ```
 
-- Stats are plain SQL over `profiles`, `worlds` and `world_snapshots`, run on demand. A rollup table is DEFERRED until those queries get slow.
+- Stats are plain SQL over `profiles`, `worlds` and `world_versions`, run on demand. A rollup table is DEFERRED until those queries get slow.
 - None of these tables is readable or writable by normal users through RLS (except reading your own `entitlements`). `/admin` server code accesses them **with the service role**, after checking the `ADMIN_USER_IDS` config and `aal2`.
 - Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration. So do the tiers' grants and Stripe's price IDs; the amounts live in Stripe (PLAN D87).
 - Redeeming a code and recording a purchase are each one `security definer` function that writes the entitlement row in the same transaction as what earned it.
@@ -884,8 +887,9 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 | Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                                                                                                       |
 | Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                                                                                                               |
 | Thumbnail                  | Client renders → uploads through the app's server to R2 (`thumbnails/<world>/<drawn at>`), shown on its owner's worlds page only. A public world's card and preview image are rendered on the server from its document (PLAN D101).                          |
-| Snapshot                   | Nightly while active + "Save version as…" → R2 + `world_snapshots`.                                                                                                                                                                                          |
-| Restore                    | Snapshot state applied as a new edit. History is never rewritten.                                                                                                                                                                                            |
+| Version                    | The room keeps one a day while a world is edited (before an edit a day after its last, if it changed) and one before a migration; an editor keeps one by name or before a restore → R2 + `world_versions`.                                                   |
+| Restore                    | The browser writes the version over the world as one edit its author can undo (`restoreVersion`), the world as it stood kept first. History is never rewritten.                                                                                              |
+| Lost room                  | A room that holds no world, where its world has versions, brings it back from the newest before anyone joins (the restore drill, 2026-12-02).                                                                                                                |
 | Export / import world file | `.world` file = Yjs state + metadata JSON (fflate). Lets guests back up, and anyone move worlds around.                                                                                                                                                      |
 | Public link                | Owner toggles → new token. The preview image drawn on the server serves for unfurls (PLAN D101). Rotating the token revokes the link.                                                                                                                        |
 | Admin action               | `/admin` server action (config + MFA verified) → audit row written **first** → action. If the audit write fails, the action doesn't run.                                                                                                                     |
@@ -914,9 +918,9 @@ Entities (PLAN D68) took no schema step: they live in a root map every client ha
 
 - `meta.engineVersion` records the engine generation a world was last rendered with.
 - Small changes ship freely. Scene goldens keep them imperceptible.
-- A change that visibly alters existing maps bumps the version and is announced. Each world gets an **automatic snapshot** before its first open on the new version, so the content state is always recoverable.
+- A change that visibly alters existing maps bumps the version and is announced. No snapshot is taken for it (decided 2026-12-02): a world stores only intent, which an engine change leaves as it was, so a version taken before it would give back the same map drawn the new way. What can change a document as it opens is a schema migration, and the room keeps a version of a world before migrating it (version history, M6).
 - Keeping old engines runnable (frozen bundles, before/after preview) is DEFERRED until users actually need pixel-stable maps.
-- As built: `engineVersion` is written into every world and nothing reads it yet; the announcement and the snapshot arrive with M6. Local caches guard themselves: a stored fold carries `FOLD_SNAPSHOT_VERSION`, held to a golden by a test, and a stored scene carries the build of the app that derived it, so neither is shown by other engine code.
+- As built: `engineVersion` is written into every world and nothing reads it yet; the notice of a visible change waits for the first one after R1 (DEFERRED). Local caches guard themselves: a stored fold carries `FOLD_SNAPSHOT_VERSION`, held to a golden by a test, and a stored scene carries the build of the app that derived it, so neither is shown by other engine code.
 
 **Size limit:** one for every world (PLAN D87), set in M5 from documents measured after long runs of edits (thousands, at random), so editing history alone never reaches it, with a warning at half of it. Server compaction (DEFERRED) is triggered at 10 MB.
 

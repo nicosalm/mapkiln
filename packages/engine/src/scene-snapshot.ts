@@ -18,7 +18,7 @@ export interface SceneSnapshot {
 /**
  * A digest of everything a derive reads. Strokes never change, so each stands for itself by
  * its id, a zone's strokes as much as a layer's; a route goes in by every point of its
- * stroke and by the name it bears; the faces are the build's own, which the snapshot names,
+ * stroke and of its bends, and by the name it bears; the faces are the build's own, which the snapshot names,
  * so they go in by which of them are at hand: with none, as when their files could not be
  * read, no name is set. Everything else goes in whole, the polities and the names among it.
  */
@@ -45,11 +45,13 @@ export function inputDigest({
 		for (const op of ops) digest.addString(op.id);
 	}
 	digest.add(routes.length);
-	for (const { id, classId, path, corridorM, from, to, entityId } of routes) {
+	for (const { id, classId, path, corridorM, from, to, entityId, vias } of routes) {
 		digest.addString(id).addString(classId).addNumber(corridorM);
 		digest.addString(JSON.stringify([from ?? null, to ?? null, entityId ?? null]));
 		digest.add(path.length);
 		for (const value of path) digest.addNumber(value);
+		digest.add(vias?.length ?? 0);
+		for (const value of vias ?? []) digest.addNumber(value);
 	}
 	return digest.digest();
 }

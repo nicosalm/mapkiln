@@ -23,7 +23,14 @@ import {
 import { Fingerprint, hashString } from '@map/shared';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
-import { type Crossing, findWay, type Way, type WayView, wanderReachM } from './routes';
+import {
+	type Crossing,
+	findWay,
+	reachingVias,
+	type Way,
+	type WayView,
+	wanderReachM,
+} from './routes';
 import { type GroundReader, groundReader, type Heights } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 
@@ -51,6 +58,8 @@ export interface RouteFeature {
 	to?: RouteEnd;
 	/** The entity it is named by, where it has a name of its own. */
 	entityId?: string;
+	/** Points its way must pass, x, y pairs in order along it: where its bends were dragged (D10). */
+	vias?: Float64Array;
 }
 
 /** The id of the line a route is drawn with over land. */
@@ -122,6 +131,7 @@ interface Join {
 interface Kept {
 	classId: ClassId;
 	corridorM: number;
+	vias: Float64Array | undefined;
 	/** The stroke its way was found for, with its ends where the things it was drawn between stood. */
 	stroke: Float64Array;
 	/** Where each of its ends joins another route, for an end that does. */
@@ -138,6 +148,12 @@ interface Kept {
 	way: Way | undefined;
 	/** How long the way is over the ground. */
 	lengthM: number;
+}
+
+/** Whether two routes must pass the same points: none and none are the same. */
+function sameVias(a: Float64Array | undefined, b: Float64Array | undefined): boolean {
+	if (!a || !b) return (a?.length ?? 0) === 0 && (b?.length ?? 0) === 0;
+	return a.length === b.length && a.every((value, k) => value === b[k]);
 }
 
 /** Results reused between derives. */
@@ -739,6 +755,7 @@ export function routedItems(
 			last &&
 			last.classId === feature.classId &&
 			last.corridorM === feature.corridorM &&
+			sameVias(last.vias, feature.vias) &&
 			last.stroke.length === stroke.length &&
 			last.stroke.every((value, k) => value === stroke[k]) &&
 			!changed.some((part) => wasRead(part, last))
@@ -753,7 +770,7 @@ export function routedItems(
 				reachOfRead +
 				wanderReachM(wayView);
 			const reads = readBoxes(
-				stroke,
+				feature.vias ? reachingVias(stroke, feature.vias) : stroke,
 				reachM,
 				reachM * READ_BOX_OF_REACH,
 				view.maxHeightM * view.liftPerM,
@@ -766,12 +783,13 @@ export function routedItems(
 			const profile: RoutingProfile | undefined =
 				generator.profiles[view.classes.find(({ id }) => id === feature.classId)?.profile ?? ''];
 			const way = profile
-				? findWay(stroke, feature.corridorM, ground, near, profile, wayView)
+				? findWay(stroke, feature.corridorM, ground, near, profile, wayView, feature.vias)
 				: undefined;
 			cache.found += 1;
 			made = {
 				classId: feature.classId,
 				corridorM: feature.corridorM,
+				vias: feature.vias,
 				stroke,
 				joins,
 				reads,

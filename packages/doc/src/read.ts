@@ -34,6 +34,7 @@ import {
 	LabelPlacementSchema,
 	LabelSchema,
 	LabelSizeScaleSchema,
+	MAX_ROUTE_BENDS,
 	type PaintLayerRole,
 	PaintOpSchema,
 	PaintValueSchemas,
@@ -700,6 +701,39 @@ function readPoints(
 const MIN_PATH_VALUES = 4;
 
 /**
+ * The points a route's way must pass, where its bends were dragged: none where none were, and
+ * none where they cannot be read, which is quarantined by itself and costs the route nothing else.
+ */
+function readVias(
+	raw: unknown,
+	where: string,
+	quantum: number,
+	quarantined: Quarantined[],
+): Float64Array | undefined {
+	if (raw === undefined) return undefined;
+	const fail = () => {
+		quarantined.push({ where, reason: 'Expected the points a way must pass' });
+		return undefined;
+	};
+	if (!(raw instanceof Uint8Array)) return fail();
+	try {
+		const { kind, rings } = decodeRings(raw, quantum);
+		const [vias] = rings;
+		if (
+			kind !== GeometryKind.path ||
+			rings.length !== 1 ||
+			!vias ||
+			vias.length > MAX_ROUTE_BENDS * 2
+		) {
+			return fail();
+		}
+		return vias.length > 0 ? vias : undefined;
+	} catch {
+		return fail();
+	}
+}
+
+/**
  * What an end of a route holds on to: a settlement or a site, by the id of the entity it is
  * named by, or another route that was read, by its own id. An anchor that cannot be read is
  * quarantined by itself; one to a feature that is gone, to the route's own, or to something a
@@ -748,6 +782,7 @@ function readRoutes(
 		start: unknown;
 		end: unknown;
 		entityId: unknown;
+		bends: unknown;
 	}[] = [];
 	for (const [featureId, feature] of routeFeatures(doc)) {
 		const where = `features/${featureId}`;
@@ -786,6 +821,7 @@ function readRoutes(
 				start: parsed.data.start,
 				end: parsed.data.end,
 				entityId: feature.get(FEATURE_KEYS.entityId),
+				bends: feature.get(FEATURE_KEYS.vias),
 			});
 		} catch (error) {
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
@@ -795,10 +831,11 @@ function readRoutes(
 	const read = new Set(drawn.map(({ route }) => route.id));
 	const entities: NamedEntity[] = [];
 	const held = new Set<string>();
-	const routes = drawn.map(({ route, where, start, end, entityId }) => {
+	const routes = drawn.map(({ route, where, start, end, entityId, bends }) => {
 		const from = readEnd(start, `${where}/start`, route.id, named, read, quarantined);
 		const to = readEnd(end, `${where}/end`, route.id, named, read, quarantined);
 		const nameOf = readRouteName(entityId, `${where}/entityId`, routeNames, held, quarantined);
+		const vias = readVias(bends, `${where}/vias`, quantum, quarantined);
 		if (nameOf) {
 			held.add(nameOf.id);
 			entities.push({ id: nameOf.id, type: ROUTE, name: nameOf.name, ...middleOfPath(route.path) });
@@ -808,6 +845,7 @@ function readRoutes(
 			...(from === undefined ? {} : { from }),
 			...(to === undefined ? {} : { to }),
 			...(nameOf ? { entityId: nameOf.id } : {}),
+			...(vias ? { vias } : {}),
 		};
 	});
 	for (const id of routeNames.keys()) {

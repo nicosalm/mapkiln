@@ -1136,6 +1136,93 @@ describe('roads in the editor’s parts', () => {
 		expect(editor.routes).toEqual([]);
 	});
 
+	const handles = () => page.getByRole('button', { name: /^Bend \d+ of \d+$/ });
+
+	it('puts a bend in the selected road where its line is dragged to, which its way then passes, one undo step', async () => {
+		const { editor } = await shown();
+		const road = await drawn(editor, [WEST, EAST]);
+		editor.tool = 'select';
+		editor.selectRoute(road);
+		const on = editor.screenOf(along(editor, road));
+		const to = { x: on.x, y: on.y - 120 };
+		pointer('pointermove', on);
+		await expect.poll(() => getComputedStyle(canvas().element()).cursor).toBe('grab');
+		pointer('pointerdown', on);
+		pointer('pointermove', { x: on.x, y: on.y - 60 });
+		await expect.element(handles().first()).not.toBeInTheDocument();
+		expect(editor.bends.bends).toHaveLength(1);
+		pointer('pointermove', to);
+		pointer('pointerup', to);
+		await derived(editor);
+		const [bend] = editor.bends.bends;
+		if (!bend) throw new Error('no bend was put');
+		expect(routeOf(editor, road).vias).toHaveLength(2);
+		// A rounded corner passes its bend no farther off than its curve's reach.
+		expect(Math.min(...groundOf(editor, road).map((point) => apart(point, bend)))).toBeLessThan(
+			routeGenerator.roundMm * METERS_PER_MM,
+		);
+		await expect.poll(() => handles().elements().length).toBe(1);
+		editor.world.session.undo.undo();
+		await derived(editor);
+		expect(routeOf(editor, road).vias).toBeUndefined();
+		await expect.poll(() => handles().elements().length).toBe(0);
+	});
+
+	it('moves a bend by its handle, with the arrow keys, and takes it off with Delete', async () => {
+		const { editor } = await shown();
+		const road = await drawn(editor, [WEST, EAST]);
+		editor.tool = 'select';
+		editor.selectRoute(road);
+		editor.bends.start(undefined, along(editor, road));
+		editor.bends.drop({ x: 0, y: -60_000 });
+		await derived(editor);
+		const handle = handles().first();
+		await expect.element(handle).toBeVisible();
+		const before = editor.bends.bends[0];
+		(handle.element() as HTMLElement).focus();
+		await userEvent.keyboard('{ArrowUp}');
+		const moved = editor.bends.bends[0];
+		expect(moved?.y).toBeLessThan(before?.y ?? 0);
+		expect(moved?.x).toBe(before?.x);
+		const box = handle.element().getBoundingClientRect();
+		const { left, top } = canvas().element().getBoundingClientRect();
+		const from = { x: box.left + box.width / 2 - left, y: box.top + box.height / 2 - top };
+		const grab = (type: string, at: Point) =>
+			handle.element().dispatchEvent(
+				new PointerEvent(type, {
+					pointerId: 1,
+					button: 0,
+					bubbles: true,
+					clientX: left + at.x,
+					clientY: top + at.y,
+				}),
+			);
+		grab('pointerdown', from);
+		grab('pointermove', { x: from.x + 80, y: from.y });
+		grab('pointerup', { x: from.x + 80, y: from.y });
+		expect(editor.bends.bends[0]?.x).toBeGreaterThan(moved?.x ?? 0);
+		(handles().first().element() as HTMLElement).focus();
+		await userEvent.keyboard('{Delete}');
+		expect(routeOf(editor, road).vias).toBeUndefined();
+		// Delete on a bend takes the bend off, never the road.
+		expect(editor.routes.map(({ id }) => id)).toEqual([road]);
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	it('puts no bend in a road that is not selected: a drag there moves the map', async () => {
+		const { editor } = await shown();
+		const road = await drawn(editor, [WEST, EAST]);
+		editor.tool = 'select';
+		const on = editor.screenOf(along(editor, road));
+		const view = editor.view;
+		pointer('pointerdown', on);
+		pointer('pointermove', { x: on.x, y: on.y - 120 });
+		pointer('pointerup', { x: on.x, y: on.y - 120 });
+		expect(routeOf(editor, road).vias).toBeUndefined();
+		expect(editor.view).not.toEqual(view);
+		expect(editor.bendAt(editor.pageOf(along(editor, road)))).toBeUndefined();
+	});
+
 	it.each([
 		['an Apple keyboard', 'MacIntel', 'Option'],
 		['any other keyboard', 'Win32', 'Alt'],

@@ -7,6 +7,7 @@
 	import { onMount } from 'svelte';
 	import { FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
+	import BendHandles from './bend-handles.svelte';
 	import {
 		CLICK_SLOP_PX,
 		GHOST_MARK_ALPHA,
@@ -79,7 +80,7 @@
 	 */
 	let keyPointer = $state.raw<Point>();
 	let drag = $state.raw<{
-		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold' | 'peak';
+		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold' | 'peak' | 'bend';
 		pointerId: number;
 		last: Point;
 		from: Point;
@@ -104,6 +105,8 @@
 		nameGrip?: Point;
 		/** The peak the press began on, with the Peak tool: a press that travels moves it. */
 		peak?: Summit;
+		/** The ground of the selected road's line the press began on: a press that travels puts a bend there. */
+		bend?: Point;
 	}>();
 	/** The stroke on the ground (what it paints) and on the page (where it is drawn). */
 	let samples: StrokeSample[] = [];
@@ -123,7 +126,8 @@
 			drag?.kind === 'move' ||
 			drag?.kind === 'name' ||
 			drag?.kind === 'hold' ||
-			drag?.kind === 'peak'
+			drag?.kind === 'peak' ||
+			drag?.kind === 'bend'
 		) {
 			return 'grabbing';
 		}
@@ -138,6 +142,8 @@
 			return insideWorld && editor.canEdit ? 'crosshair' : 'not-allowed';
 		}
 		if (!activeTool.points) return 'grab';
+		// On the selected road's line a drag puts a bend in it.
+		if (cursor && editor.bendAt(cursor)) return 'grab';
 		if (pointsAtSomething) return 'pointer';
 		return editor.placingId ? 'not-allowed' : 'default';
 	});
@@ -218,6 +224,7 @@
 		const drawnAt = mark && editor.screenOf(mark);
 		const label = naming && !mark ? editor.labelAt(worldPoint(event)) : undefined;
 		const peak = pointing && activeTool.peaks ? editor.peaks.pointed : undefined;
+		const bend = pointing && activeTool.points && !mark && !label ? editor.bendAt(worldPoint(event)) : undefined;
 		const named = editor.entity(label?.provenance[0]);
 		const middle = label && editor.labelMiddle(label);
 		drag = {
@@ -231,6 +238,7 @@
 				? { holdId: named.id, nameGrip: { x: middle.x - at.x, y: middle.y - at.y } }
 				: {}),
 			...(peak ? { peak } : {}),
+			...(bend ? { bend } : {}),
 		};
 		if (measuring) editor.startMeasure(worldPoint(event));
 		if (painting) {
@@ -268,13 +276,22 @@
 			const names = drag.nameId !== undefined && editor.canEdit;
 			const holds = drag.holdId !== undefined && editor.canEdit;
 			const lifts = drag.peak !== undefined && editor.canEdit;
-			drag = { ...drag, kind: moves ? 'move' : names ? 'name' : holds ? 'hold' : lifts ? 'peak' : 'pan' };
+			const bends = drag.bend !== undefined && editor.canEdit;
+			drag = {
+				...drag,
+				kind: moves ? 'move' : names ? 'name' : holds ? 'hold' : lifts ? 'peak' : bends ? 'bend' : 'pan',
+			};
 			editor.pointAt(undefined);
 			editor.aimPoint(undefined);
 			if (lifts && drag.peak) editor.peaks.startDrag(drag.peak, pageAt(drag.from));
 			if (moves && drag.markId) editor.startMoving(drag.markId);
 			if (names && drag.nameId) editor.startPlacing(drag.nameId);
 			if (holds && drag.holdId) editor.takeName(drag.holdId);
+			if (drag.kind === 'bend' && drag.bend) editor.bends.start(undefined, drag.bend);
+		}
+		if (drag.kind === 'bend') {
+			editor.bends.drag(editor.groundPoint(worldPoint(event)));
+			return;
 		}
 		if (drag.kind === 'hold') {
 			void editor.aimName(heldAt(event), event.altKey);
@@ -343,6 +360,11 @@
 			editor.peaks.drop(worldPoint(event));
 			return;
 		}
+		if (drag.kind === 'bend') {
+			drag = undefined;
+			editor.bends.drop(editor.groundPoint(worldPoint(event)));
+			return;
+		}
 		if (drag.kind === 'point') {
 			drag = undefined;
 			if (activeTool.peaks) void editor.peaks.click(worldPoint(event));
@@ -374,6 +396,7 @@
 		if (drag?.kind === 'name') editor.stopPlacing();
 		if (drag?.kind === 'hold') editor.cancelName();
 		if (drag?.kind === 'peak') editor.peaks.cancelDrag();
+		if (drag?.kind === 'bend') editor.bends.cancel();
 		drag = undefined;
 		samples = [];
 		pageSamples = [];
@@ -772,6 +795,7 @@
 	{/if}
 	<NameField {editor} />
 	<ReachHandle {editor} />
+	<BendHandles {editor} />
 	<NameBar {editor} />
 	<PeakSizeHandle {editor} />
 	<PeakBar {editor} />

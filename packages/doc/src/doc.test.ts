@@ -29,6 +29,7 @@ import {
 	setLabelSize,
 	setNameBeside,
 	setNameReach,
+	setRouteBends,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
@@ -36,7 +37,7 @@ import {
 } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
-import { MAX_NAME_LENGTH, MAX_PATH_POINTS, SCHEMA_VERSION } from './schema';
+import { MAX_NAME_LENGTH, MAX_PATH_POINTS, MAX_ROUTE_BENDS, SCHEMA_VERSION } from './schema';
 import { QUANTUM_M, STYLE, square, WORLD_INIT } from './test-world';
 import {
 	createWorldDoc,
@@ -1902,6 +1903,75 @@ describe('routes', () => {
 	};
 	const record = (fields: Record<string, unknown>) => new Y.Map(Object.entries(fields));
 	const featureOf = (doc: Y.Doc, id = ROAD.featureId) => featuresMap(doc).get(id) as Y.Map<unknown>;
+
+	it('sets the points its way must pass as one undo step, read back in order, and takes them off', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		const steps = session.undo.undoStack.length;
+		const BENDS = Float64Array.from([-40_000, 90_000, 60_000, 110_000]);
+		setRouteBends(session, { featureId: ROAD.featureId, vias: BENDS });
+		const [bent] = readWorld(doc).routes;
+		expect(bent?.vias).toEqual(BENDS);
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		// The same points again change nothing, and are no step to undo.
+		setRouteBends(session, { featureId: ROAD.featureId, vias: Float64Array.from(BENDS) });
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		setRouteBends(session, { featureId: ROAD.featureId, vias: new Float64Array() });
+		expect(readWorld(doc).routes[0]?.vias).toBeUndefined();
+		expect(featureOf(doc).has(FEATURE_KEYS.vias)).toBe(false);
+		session.undo.undo();
+		expect(readWorld(doc).routes[0]?.vias).toEqual(BENDS);
+		session.undo.undo();
+		expect(readWorld(doc).routes[0]?.vias).toBeUndefined();
+	});
+
+	it('refuses bends for what is no route, past the most a route has, or beyond the world', () => {
+		const { session } = world();
+		drawRoute(session, ROAD);
+		const one = Float64Array.from([0, 0]);
+		expect(() => setRouteBends(session, { featureId: HOLT.featureId, vias: one })).toThrow(
+			InvalidCommandError,
+		);
+		expect(() =>
+			setRouteBends(session, {
+				featureId: ROAD.featureId,
+				vias: new Float64Array((MAX_ROUTE_BENDS + 1) * 2),
+			}),
+		).toThrow(InvalidCommandError);
+		expect(() =>
+			setRouteBends(session, {
+				featureId: ROAD.featureId,
+				vias: Float64Array.from([10_000_000, 0]),
+			}),
+		).toThrow(InvalidCommandError);
+	});
+
+	it('keeps a bend dragged in one session and a name given in another: each is a key of its own', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		const elsewhere = createSession(other, 'user_b');
+		setRouteBends(session, { featureId: ROAD.featureId, vias: Float64Array.from([0, 90_000]) });
+		nameRoute(elsewhere, { featureId: ROAD.featureId, entityId: 'e_long', name: 'The Long Road' });
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		for (const merged of [doc, other]) {
+			const [road] = readWorld(merged).routes;
+			expect(road?.vias).toEqual(Float64Array.from([0, 90_000]));
+			expect(road?.entityId).toBe('e_long');
+		}
+	});
+
+	it('reads a road whose bends cannot be read as one with none, and quarantines them alone', () => {
+		const { doc, session } = world();
+		drawRoute(session, ROAD);
+		featureOf(doc).set(FEATURE_KEYS.vias, 'not a path');
+		const { routes, quarantined } = readWorld(doc);
+		expect(routes).toHaveLength(1);
+		expect(routes[0]?.vias).toBeUndefined();
+		expect(quarantined.map(({ where }) => where)).toEqual([`features/${ROAD.featureId}/vias`]);
+	});
 
 	it('draws a route as one undo step, read back as it was drawn', () => {
 		const { doc, session } = world();

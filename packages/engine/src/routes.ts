@@ -356,6 +356,49 @@ function squaredFromStretch(
 }
 
 /**
+ * A stroke that reaches each point its way must pass (D10): out to each from the stroke's
+ * nearest point and back, so the room the way has takes the point in, however far from the
+ * stroke it was dragged.
+ */
+export function reachingVias(stroke: Float64Array, vias: Float64Array): Float64Array {
+	const count = stroke.length / 2;
+	if (vias.length < 2 || count < 2) return stroke;
+	const spurs: { stretch: number; t: number; x: number; y: number; vx: number; vy: number }[] = [];
+	for (let v = 0; v + 1 < vias.length; v += 2) {
+		const vx = vias[v] ?? 0;
+		const vy = vias[v + 1] ?? 0;
+		let nearest = { stretch: 0, t: 0, away: Number.POSITIVE_INFINITY, x: 0, y: 0 };
+		for (let k = 0; k + 1 < count; k++) {
+			const ax = stroke[k * 2] ?? 0;
+			const ay = stroke[k * 2 + 1] ?? 0;
+			const alongX = (stroke[k * 2 + 2] ?? 0) - ax;
+			const alongY = (stroke[k * 2 + 3] ?? 0) - ay;
+			const lengthSquared = alongX * alongX + alongY * alongY;
+			const t =
+				lengthSquared > 0
+					? Math.min(1, Math.max(0, ((vx - ax) * alongX + (vy - ay) * alongY) / lengthSquared))
+					: 0;
+			const x = ax + alongX * t;
+			const y = ay + alongY * t;
+			const away = (vx - x) * (vx - x) + (vy - y) * (vy - y);
+			if (away < nearest.away) nearest = { stretch: k, t, away, x, y };
+		}
+		spurs.push({ stretch: nearest.stretch, t: nearest.t, x: nearest.x, y: nearest.y, vx, vy });
+	}
+	spurs.sort((a, b) => a.stretch - b.stretch || a.t - b.t);
+	const out: number[] = [];
+	let next = 0;
+	for (let k = 0; k < count; k++) {
+		out.push(stroke[k * 2] ?? 0, stroke[k * 2 + 1] ?? 0);
+		for (; next < spurs.length && spurs[next]?.stretch === k; next++) {
+			const { x, y, vx, vy } = spurs[next] as (typeof spurs)[number];
+			out.push(x, y, vx, vy, x, y);
+		}
+	}
+	return Float64Array.from(out);
+}
+
+/**
  * A stroke with the points it can do without left out: every point left out lies within
  * `withinM` of the line through the points kept, and its ends are kept. A stroke drawn by
  * hand has hundreds, and every point of the lattice is measured against each stretch of it.
@@ -722,6 +765,56 @@ function cheapestPath(
 	return { path, stretches };
 }
 
+/**
+ * The cheapest way through each stop in turn, and where along it lies each stop between the
+ * first and the last: none where a stop lies out of reach, or a leg finds no way.
+ */
+function cheapestThrough(
+	country: Country,
+	stops: readonly ([number, number] | undefined)[],
+): { path: [number, number][]; stretches: Stretch[]; junctions: number[] } | undefined {
+	const path: [number, number][] = [];
+	const stretches: Stretch[] = [];
+	const junctions: number[] = [];
+	for (let leg = 0; leg + 1 < stops.length; leg++) {
+		const from = stops[leg];
+		const to = stops[leg + 1];
+		const part = from && to ? cheapestPath(country, from, to) : undefined;
+		if (!part) return undefined;
+		// A leg after the first sets out from where the last arrived.
+		path.push(...(leg === 0 ? part.path : part.path.slice(1)));
+		stretches.push(...part.stretches);
+		if (leg + 2 < stops.length) junctions.push(path.length - 1);
+	}
+	return { path, stretches, junctions };
+}
+
+/** For each point a way must pass, in order, the point of the way nearest it, each after the last. */
+function nearestInOrder(
+	xs: readonly number[],
+	ys: readonly number[],
+	vias: Float64Array,
+): number[] {
+	const nearest: number[] = [];
+	let from = 0;
+	for (let v = 0; v + 1 < vias.length; v += 2) {
+		const vx = vias[v] ?? 0;
+		const vy = vias[v + 1] ?? 0;
+		let best = from;
+		let least = Number.POSITIVE_INFINITY;
+		for (let k = from; k < xs.length; k++) {
+			const away = ((xs[k] ?? 0) - vx) ** 2 + ((ys[k] ?? 0) - vy) ** 2;
+			if (away < least) {
+				least = away;
+				best = k;
+			}
+		}
+		nearest.push(best);
+		from = best;
+	}
+	return nearest;
+}
+
 /** The lattice point nearest a point of the world that lies within the stroke's reach. */
 function nearestWithin(country: Country, x: number, y: number): [number, number] | undefined {
 	const { region } = country;
@@ -758,6 +851,8 @@ function straightened(
 	xs: number[],
 	ys: number[],
 	stretches: Stretch[],
+	/** Points every stretch begins or ends at, in order: the way passes them, as drawn. */
+	holds: readonly number[] = [],
 ): number[] {
 	const { straightenWithin } = country.view;
 	const cost = [0];
@@ -795,15 +890,18 @@ function straightened(
 	};
 	const kept = [0];
 	let from = 0;
+	let hold = 0;
 	while (from < last) {
+		while (hold < holds.length && (holds[hold] ?? 0) <= from) hold += 1;
+		const limit = holds[hold] ?? last;
 		// Twice as far each time while a straight stretch reaches, then the farthest between.
 		let near = from + 1;
 		let far = near;
-		for (let span = 2; from + span <= last && reaches(from, from + span); span *= 2) {
+		for (let span = 2; from + span <= limit && reaches(from, from + span); span *= 2) {
 			near = from + span;
-			far = Math.min(last, from + span * 2);
+			far = Math.min(limit, from + span * 2);
 		}
-		if (near < last && far === near) far = Math.min(last, near + 1);
+		if (near < limit && far === near) far = Math.min(limit, near + 1);
 		while (near < far) {
 			const middle = (near + far + 1) >> 1;
 			if (reaches(from, middle)) near = middle;
@@ -962,7 +1060,12 @@ function freeAlong(along: Float64Array, held: Uint8Array): Float64Array {
  * water, and eases into its wander from each hold. Wherever the swung way comes near water or
  * leaves its stroke's reach, it is held there too, and swung again.
  */
-function wandered(country: Country, xs: number[], ys: number[]): [number[], number[]] {
+function wandered(
+	country: Country,
+	xs: number[],
+	ys: number[],
+	holds: readonly number[] = [],
+): [number[], number[]] {
 	const { view, profile, waters, ground } = country;
 	const count = xs.length;
 	if (!(view.wanderM > 0) || count < 3) return [xs, ys];
@@ -974,6 +1077,7 @@ function wandered(country: Country, xs: number[], ys: number[]): [number[], numb
 	const held = new Uint8Array(count);
 	held[0] = 1;
 	held[count - 1] = 1;
+	for (const k of holds) held[k] = 1;
 	for (let k = 0; k < count; k++) {
 		const x = xs[k] ?? 0;
 		const y = ys[k] ?? 0;
@@ -1049,10 +1153,12 @@ function wandered(country: Country, xs: number[], ys: number[]): [number[], numb
 	return [xs, ys];
 }
 
+const NO_VIAS = new Float64Array();
+
 /**
  * The way a route takes: from the first point of its stroke to the last, within `corridorM`
- * of the stroke, by what its profile finds easiest. A stroke of fewer than two points has no
- * way.
+ * of the stroke, by what its profile finds easiest, and through each of `vias` in turn,
+ * wherever its bends were dragged (D10). A stroke of fewer than two points has no way.
  */
 export function findWay(
 	drawn: Float64Array,
@@ -1061,18 +1167,22 @@ export function findWay(
 	courses: readonly Watercourse[],
 	profile: RoutingProfile,
 	view: WayView,
+	vias: Float64Array = NO_VIAS,
 ): Way | undefined {
 	if (drawn.length < 4) return undefined;
-	const stroke = thinnedStroke(drawn, view.stepM * ROUTES.thinOfStep);
+	const stroke = reachingVias(thinnedStroke(drawn, view.stepM * ROUTES.thinOfStep), vias);
 	const reachM = Math.max(corridorM, view.leastCorridorM, view.stepM * SQRT2);
 	const country = new Country(stroke, reachM, ground, courses, profile, view);
 	const startX = stroke[0] ?? 0;
 	const startY = stroke[1] ?? 0;
 	const endX = stroke[stroke.length - 2] ?? 0;
 	const endY = stroke[stroke.length - 1] ?? 0;
-	const start = nearestWithin(country, startX, startY);
-	const goal = nearestWithin(country, endX, endY);
-	const found = start && goal ? cheapestPath(country, start, goal) : undefined;
+	const stops = [nearestWithin(country, startX, startY)];
+	for (let v = 0; v + 1 < vias.length; v += 2) {
+		stops.push(nearestWithin(country, vias[v] ?? 0, vias[v + 1] ?? 0));
+	}
+	stops.push(nearestWithin(country, endX, endY));
+	const found = cheapestThrough(country, stops);
 	const { stepM } = country.region;
 	// The way as found: from the stroke's own first point, through the lattice, to its last.
 	let xs = [startX];
@@ -1092,11 +1202,33 @@ export function findWay(
 			country.straight(lastX, lastY, endX, endY) ?? none,
 		);
 	} else {
+		// With no way to be found, the way runs straight through each point it must pass.
+		for (let v = 0; v + 1 < vias.length; v += 2) {
+			xs.push(vias[v] ?? 0);
+			ys.push(vias[v + 1] ?? 0);
+			stretches.push(none);
+		}
 		stretches.push(none);
 	}
 	xs.push(endX);
 	ys.push(endY);
-	const kept = straightened(country, xs, ys, stretches);
+	// The way passes each point it must where that was put, not at the lattice point nearest it.
+	const holds = found
+		? found.junctions.map((k) => k + 1)
+		: Array.from({ length: vias.length / 2 }, (_, v) => v + 1);
+	holds.forEach((k, v) => {
+		xs[k] = vias[v * 2] ?? 0;
+		ys[k] = vias[v * 2 + 1] ?? 0;
+		stretches[k - 1] =
+			country.straight(xs[k - 1] ?? 0, ys[k - 1] ?? 0, xs[k] ?? 0, ys[k] ?? 0) ??
+			stretches[k - 1] ??
+			none;
+		stretches[k] =
+			country.straight(xs[k] ?? 0, ys[k] ?? 0, xs[k + 1] ?? 0, ys[k + 1] ?? 0) ??
+			stretches[k] ??
+			none;
+	});
+	const kept = straightened(country, xs, ys, stretches, holds);
 	xs = kept.map((k) => xs[k] ?? 0);
 	ys = kept.map((k) => ys[k] ?? 0);
 	// A corner's curve keeps to the stroke's reach, and crosses no more water and runs no
@@ -1139,7 +1271,7 @@ export function findWay(
 	});
 	[xs, ys] = resampled(xs, ys, stepM);
 	const still = traced(country, xs, ys);
-	const [swungX, swungY] = wandered(country, xs, ys);
+	const [swungX, swungY] = wandered(country, xs, ys, nearestInOrder(xs, ys, vias));
 	if (swungX === xs) return still;
 	// A swing stretches the way here and there: it is drawn through points as close as before.
 	const swung = traced(country, ...resampled(swungX, swungY, stepM));

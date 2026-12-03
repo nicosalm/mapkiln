@@ -237,6 +237,34 @@ describe('the routes of a world that changes', () => {
 		);
 	});
 
+	it('finds a road again when a bend is dragged, keeps it while its bends stay, and as a fresh derive finds it', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const caches = createCaches();
+		deriveMap(input, caches);
+		const found = caches.routes.found;
+		const [ax = 0, ay = 0, bx = 0, by = 0] = toTown.path;
+		const bend = Float64Array.from([(ax + bx) / 2, (ay + by) / 2 - 80_000]);
+		const bent = {
+			...input,
+			routes: routes.map((route) => (route === toTown ? { ...route, vias: bend } : route)),
+		};
+		const kept = deriveMap(bent, caches);
+		// The road, and the trail that joins it: that trail's end moves with the road's way.
+		const refound = found + 2;
+		expect(caches.routes.found).toBe(refound);
+		deriveMap({ ...bent }, caches);
+		expect(caches.routes.found).toBe(refound);
+		const fresh = deriveMap(bent);
+		expect(kept.scene.lines).toEqual(fresh.scene.lines);
+		const way = caches.routes.kept.get(toTown.id)?.way?.points ?? new Float64Array();
+		const passes = Array.from({ length: way.length / 2 }, (_, k) =>
+			Math.hypot((way[k * 2] ?? 0) - (bend[0] ?? 0), (way[k * 2 + 1] ?? 0) - (bend[1] ?? 0)),
+		);
+		expect(Math.min(...passes)).toBeLessThan(10_000);
+		expect(inputDigest(bent)).not.toBe(inputDigest(input));
+	});
+
 	it('keeps a long road while the ground changes far from its way, inside the box round its stroke', {
 		timeout: SEVERAL_DERIVES_MS,
 	}, () => {

@@ -53,7 +53,8 @@ export const LABEL_KEYS = {
 /**
  * The fields of a feature's record, likewise; `ops` is the op log of a feature that is
  * painted, `pos` and `anchor` where a feature put at a point was put and what it holds on to,
- * `path` the stroke a line was drawn with, and `start` and `end` what its ends hold on to.
+ * `path` the stroke a line was drawn with, `start` and `end` what its ends hold on to, and
+ * `vias` the points its way must pass, where its bends were dragged.
  */
 export const FEATURE_KEYS = {
 	kind: 'kind',
@@ -65,6 +66,7 @@ export const FEATURE_KEYS = {
 	path: 'path',
 	start: 'start',
 	end: 'end',
+	vias: 'vias',
 } as const;
 
 /**

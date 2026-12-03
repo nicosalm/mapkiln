@@ -7,7 +7,7 @@ import {
 import { hashString } from '@map/shared';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { findWay, ROUTES, type Way, type WayView, wanderReachM } from './routes';
+import { findWay, ROUTES, reachingVias, type Way, type WayView, wanderReachM } from './routes';
 import type { GroundReader } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 import { FRAME, METERS_PER_MM } from './test-fixtures';
@@ -229,6 +229,97 @@ describe('a way over level ground', () => {
 		const beyond: [number, number] = [HALF_WORLD_M + 50 * KM, 0];
 		const out = way(stroke([HALF_WORLD_M - 20 * KM, 0], beyond), WIDE_CORRIDOR_M, plain);
 		expect(pointsOf(out).at(-1)).toEqual({ x: beyond[0], y: beyond[1] });
+	});
+});
+
+describe('a way through points it must pass (D10)', () => {
+	/** How near a way comes to a point. */
+	const nearest = (found: Way, [x, y]: [number, number]) =>
+		Math.min(...pointsOf(found).map((p) => Math.hypot(p.x - x, p.y - y)));
+	/** A rounded corner passes its point no farther off than its curve's reach allows. */
+	const PASSES_WITHIN_M = view.roundM;
+	const FAR_OFF: [number, number] = [0, 180 * KM];
+
+	it('passes a point dragged far beyond its band, and still turns gradually', () => {
+		const vias = Float64Array.from(FAR_OFF);
+		const plainWay = way(stroke(WEST, EAST), TIGHT_CORRIDOR_M, plain, [], road, still);
+		const found = findWay(stroke(WEST, EAST), TIGHT_CORRIDOR_M, plain, [], road, still, vias);
+		if (!found) throw new Error('no way was found');
+		expect(nearest(plainWay, FAR_OFF)).toBeGreaterThan(FAR_OFF[1] / 2);
+		expect(nearest(found, FAR_OFF)).toBeLessThan(PASSES_WITHIN_M);
+		const points = pointsOf(found);
+		expect(points[0]).toEqual({ x: WEST[0], y: WEST[1] });
+		expect(points.at(-1)).toEqual({ x: EAST[0], y: EAST[1] });
+	});
+
+	it('passes each of several points in the order given, and wanders between them', () => {
+		const first: [number, number] = [-60 * KM, -90 * KM];
+		const second: [number, number] = [70 * KM, 80 * KM];
+		const found = findWay(
+			stroke(WEST, EAST),
+			TIGHT_CORRIDOR_M,
+			plain,
+			[],
+			road,
+			view,
+			Float64Array.from([...first, ...second]),
+		);
+		if (!found) throw new Error('no way was found');
+		const points = pointsOf(found);
+		const at = (target: [number, number]) => {
+			let best = 0;
+			points.forEach((p, k) => {
+				const q = points[best] ?? p;
+				if (
+					Math.hypot(p.x - target[0], p.y - target[1]) <
+					Math.hypot(q.x - target[0], q.y - target[1])
+				)
+					best = k;
+			});
+			return best;
+		};
+		expect(nearest(found, first)).toBeLessThan(PASSES_WITHIN_M);
+		expect(nearest(found, second)).toBeLessThan(PASSES_WITHIN_M);
+		expect(at(first)).toBeLessThan(at(second));
+	});
+
+	it('reaches each point from the stroke, out and back, so the room the way has takes it in', () => {
+		const reaching = reachingVias(stroke(WEST, EAST), Float64Array.from(FAR_OFF));
+		expect(fromStroke(reaching, ...FAR_OFF)).toBe(0);
+		expect(reaching.slice(0, 2)).toEqual(Float64Array.from(WEST));
+		expect(reaching.slice(-2)).toEqual(Float64Array.from(EAST));
+	});
+
+	it('passes any points given, keeps its ends, and comes out the same every time', () => {
+		const coordinate = fc.integer({ min: -250, max: 250 }).map((km) => km * KM);
+		fc.assert(
+			fc.property(
+				fc.array(fc.tuple(coordinate, coordinate), { minLength: 1, maxLength: 3 }),
+				fc.boolean(),
+				(points, wet) => {
+					const vias = Float64Array.from(points.flat());
+					const courses = wet ? [river()] : [];
+					const found = findWay(
+						stroke(WEST, EAST),
+						TIGHT_CORRIDOR_M,
+						plain,
+						courses,
+						road,
+						view,
+						vias,
+					);
+					if (!found) throw new Error('no way was found');
+					const along = pointsOf(found);
+					expect(along[0]).toEqual({ x: WEST[0], y: WEST[1] });
+					expect(along.at(-1)).toEqual({ x: EAST[0], y: EAST[1] });
+					for (const point of points) expect(nearest(found, point)).toBeLessThan(PASSES_WITHIN_M);
+					expect(
+						findWay(stroke(WEST, EAST), TIGHT_CORRIDOR_M, plain, courses, road, view, vias),
+					).toEqual(found);
+				},
+			),
+			{ numRuns: 20 },
+		);
 	});
 });
 

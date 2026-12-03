@@ -92,6 +92,7 @@ import {
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
 import { notify } from '../notify';
 import type { OpenWorld } from '../worlds/worlds';
+import { BendEditing } from './bends.svelte';
 import { type BrushSizing, brushSizing } from './brush';
 import {
 	BRUSH_DEFAULT_PX,
@@ -508,6 +509,8 @@ export class Editor {
 	peakPatches = $state.raw<PeakPatches>({});
 	/** What the Peak tool points at, selects and drags. */
 	readonly peaks: PeakEditing;
+	/** The selected road's bends: points its way must pass, dragged into it (PLAN D10). */
+	readonly bends: BendEditing;
 	/**
 	 * A name taken in hand to be put elsewhere: whose, and where it would stand if let go now,
 	 * with its labels there. Once let go it stays shown there until the map shows it so.
@@ -665,6 +668,18 @@ export class Editor {
 			},
 			pageOf: (ground) => this.pageOf(ground),
 			groundPoint: (page) => this.groundPoint(page),
+		});
+		this.bends = new BendEditing({
+			session: world.session,
+			get canEdit() {
+				return editor.canEdit;
+			},
+			get selectedRoute() {
+				return editor.selectedRoute;
+			},
+			get selectedWay() {
+				return editor.selectedWay;
+			},
 		});
 		this.bounds = worldBounds(world.meta);
 		this.frame = worldFrame(world.meta);
@@ -2592,6 +2607,35 @@ export class Editor {
 			const gapPx = 'point' in hold.end ? SNAP_RING_GAP_PX : ROUTE_JOIN_RING_PX;
 			return [{ ...hold.page, radiusM: hold.reachM + gapPx / this.pixelsPerMeter }];
 		});
+	}
+
+	/** The selected road, if one is. */
+	get selectedRoute(): RouteFeature | undefined {
+		return this.selectedRouteId === undefined
+			? undefined
+			: this.#routeById.get(this.selectedRouteId);
+	}
+
+	/** The selected road's way as the map draws it: its points on the ground, in order. */
+	get selectedWay(): Point[] {
+		const drawn = this.#drawnRoutes.find(({ id }) => id === this.selectedRouteId);
+		return (drawn?.runs ?? []).flatMap(({ ground }) =>
+			Array.from({ length: ground.length / 2 }, (_, k) => ({
+				x: ground[k * 2] ?? 0,
+				y: ground[k * 2 + 1] ?? 0,
+			})),
+		);
+	}
+
+	/**
+	 * The ground of the selected road's line under a point of the page, where a press that
+	 * travels would put a bend: none with no road selected, or none to be changed here.
+	 */
+	bendAt(page: Point): Point | undefined {
+		const id = this.selectedRouteId;
+		if (id === undefined || !this.canEdit || !this.bends.roomForMore) return undefined;
+		const selected = this.#drawnRoutes.filter((route) => route.id === id);
+		return nearestOnRoutes(selected, page, POINT_REACH_PX / this.pixelsPerMeter)?.ground;
 	}
 
 	/** The route whose line a point of the page is on, the uppermost first, at the point of it nearest. */

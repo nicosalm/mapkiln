@@ -22,6 +22,7 @@ export {
 	paintTerritory,
 	paintZone,
 	placePoint,
+	type RouteBends,
 	type RouteName,
 	removeEntity,
 	removePeak,
@@ -37,6 +38,7 @@ export {
 	setLabelSize,
 	setNameBeside,
 	setNameReach,
+	setRouteBends,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
@@ -49,7 +51,13 @@ export {
 export { ensureLabelRecords, migrate, NewerSchemaError } from './migrate';
 export { type NamedEntity, type Quarantined, readWorld, type WorldRead } from './read';
 export { restoreVersion } from './restore';
-export { MAX_NAME_LENGTH, MAX_PATH_POINTS, SCHEMA_VERSION, type WorldMeta } from './schema';
+export {
+	MAX_NAME_LENGTH,
+	MAX_PATH_POINTS,
+	MAX_ROUTE_BENDS,
+	SCHEMA_VERSION,
+	type WorldMeta,
+} from './schema';
 export { createWorldDoc, readMeta, schemaVersionOf, type WorldInit } from './world';
 export {
 	exportWorldFile,

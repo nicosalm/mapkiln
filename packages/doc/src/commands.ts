@@ -30,6 +30,7 @@ import {
 	MAX_NAME_LENGTH,
 	MAX_PATH_POINTS,
 	MAX_ROUGHNESS,
+	MAX_ROUTE_BENDS,
 	type PaintLayerRole,
 	type PaintOpRecord,
 	type PatchRecord,
@@ -773,6 +774,20 @@ export interface NewRoute {
 	to?: RouteEnd;
 }
 
+/** Whether a point lies inside the world's bounds. */
+function insideWorld(
+	{ width, height, quantum }: { width: number; height: number; quantum: number },
+	x: number,
+	y: number,
+): boolean {
+	return (
+		Number.isFinite(x) &&
+		Number.isFinite(y) &&
+		Math.abs(x) <= (width / 2) * quantum &&
+		Math.abs(y) <= (height / 2) * quantum
+	);
+}
+
 /**
  * What an end of a route holds on to, as the document keeps it (DATA_MODEL §4.5): the feature
  * of a settlement or a site, or of another route.
@@ -814,16 +829,12 @@ export function drawRoute(session: Session, route: NewRoute): void {
 	if (!Number.isFinite(corridorM) || corridorM < 0) {
 		throw new InvalidCommandError('Corridor must be a non-negative distance');
 	}
-	const { width, height, quantum } = readMeta(doc).surface;
+	const { surface } = readMeta(doc);
+	const { quantum } = surface;
 	for (let k = 0; k < path.length; k += 2) {
-		const x = path[k] ?? Number.NaN;
-		const y = path[k + 1] ?? Number.NaN;
-		const inside =
-			Number.isFinite(x) &&
-			Number.isFinite(y) &&
-			Math.abs(x) <= (width / 2) * quantum &&
-			Math.abs(y) <= (height / 2) * quantum;
-		if (!inside) throw new InvalidCommandError('A route is drawn inside the world');
+		if (!insideWorld(surface, path[k] ?? Number.NaN, path[k + 1] ?? Number.NaN)) {
+			throw new InvalidCommandError('A route is drawn inside the world');
+		}
 	}
 	const unit = (meters: number | undefined) => Math.round((meters ?? 0) / quantum);
 	if (unit(path[0]) === unit(path.at(-2)) && unit(path[1]) === unit(path.at(-1))) {
@@ -849,6 +860,48 @@ export function drawRoute(session: Session, route: NewRoute): void {
 		if (start) feature.set(FEATURE_KEYS.start, start);
 		if (end) feature.set(FEATURE_KEYS.end, end);
 		featuresMap(doc).set(featureId, feature);
+	}, session.origin);
+}
+
+export interface RouteBends {
+	featureId: string;
+	/** The points its way must pass, x, y pairs in world meters in order along it; none to find it from its stroke alone. */
+	vias: Float64Array;
+}
+
+/**
+ * Sets the points a route's way must pass, where its bends were dragged (D10): one undo step,
+ * and none where they are as they were. They are a key of the route's own, so a bend dragged
+ * here and a name given to the route elsewhere both stand.
+ */
+export function setRouteBends(session: Session, { featureId, vias }: RouteBends): void {
+	const { doc } = session;
+	const feature = featuresMap(doc).get(featureId);
+	if (!(feature instanceof Y.Map) || feature.get(FEATURE_KEYS.kind) !== ROUTE) {
+		throw new InvalidCommandError('There is no such route');
+	}
+	const count = vias.length / 2;
+	if (!Number.isInteger(count) || count > MAX_ROUTE_BENDS) {
+		throw new InvalidCommandError(`A route has ${MAX_ROUTE_BENDS} bends at most`);
+	}
+	const { surface } = readMeta(doc);
+	for (let k = 0; k < vias.length; k += 2) {
+		if (!insideWorld(surface, vias[k] ?? Number.NaN, vias[k + 1] ?? Number.NaN)) {
+			throw new InvalidCommandError('A bend is dragged inside the world');
+		}
+	}
+	const encoded = count > 0 ? encodeRings([vias], GeometryKind.path, surface.quantum) : undefined;
+	const current = feature.get(FEATURE_KEYS.vias);
+	const same =
+		encoded === undefined
+			? current === undefined
+			: current instanceof Uint8Array &&
+				current.length === encoded.length &&
+				current.every((byte, k) => byte === encoded[k]);
+	if (same) return;
+	doc.transact(() => {
+		if (encoded === undefined) feature.delete(FEATURE_KEYS.vias);
+		else feature.set(FEATURE_KEYS.vias, encoded);
 	}, session.origin);
 }
 
