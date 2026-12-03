@@ -169,7 +169,7 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 		bar.getByRole('radio', { name: 'Sans' }),
 		bar.getByRole('button', { name: /^Find/ }),
 		bar.getByRole('button', { name: 'World settings' }),
-		bar.getByRole('button', { name: 'Export backup' }),
+		bar.getByRole('button', { name: 'Export', exact: true }),
 		bar.getByRole('button', { name: /^(Dark theme|Account)$/ }),
 	];
 	const heights = await Promise.all(
@@ -179,7 +179,7 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 	for (const [name, label] of [
 		[/^Color$/, 'Color'],
 		[/^Find/, 'Find a name'],
-		[/^Export backup$/, 'Export backup'],
+		[/^Export$/, 'Export'],
 	] as const) {
 		await bar.getByRole('button', { name }).hover();
 		await expect(

@@ -21,6 +21,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 import type { Account } from '../account/session.svelte';
+import { downloadBlob, fileNameOf } from '../download';
 import { WORLD_FRAME, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../editor/config';
 import {
 	indexedDbFoldStore,
@@ -320,22 +321,16 @@ export async function deleteWorld(id: string): Promise<void> {
 	await removeWorld(id);
 }
 
-function safeFileName(name: string): string {
-	return `${name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || DEFAULT_WORLD_NAME}${WORLD_FILE_EXTENSION}`;
-}
-
 /**
  * Downloads a `.world` file of a world already open, as it stands here: a cloud world's edits
  * its room has not kept are in it too (PLAN D100).
  */
 export async function downloadWorldFile(world: OpenWorld): Promise<void> {
 	const bytes = exportWorldFile(world.doc, world.summary.name, Date.now());
-	const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }));
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = safeFileName(world.summary.name);
-	link.click();
-	URL.revokeObjectURL(url);
+	downloadBlob(
+		new Blob([bytes as BlobPart], { type: 'application/zip' }),
+		fileNameOf(world.summary.name, DEFAULT_WORLD_NAME, WORLD_FILE_EXTENSION),
+	);
 	await updateWorld(world.summary.id, { backedUpAt: Date.now() });
 }
 

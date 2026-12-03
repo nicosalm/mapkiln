@@ -49,6 +49,7 @@
 	"dependencies": {
 		"@map/doc": "workspace:*",
 		"@map/engine": "workspace:*",
+		"@map/export-svg": "workspace:*",
 		"@map/packs": "workspace:*",
 		"@map/render-pixi": "workspace:*",
 		"@map/scene": "workspace:*",

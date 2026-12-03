@@ -1,6 +1,8 @@
 <script lang="ts">
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import HistoryIcon from '@lucide/svelte/icons/history';
+	import ImageIcon from '@lucide/svelte/icons/image';
+	import PenToolIcon from '@lucide/svelte/icons/pen-tool';
 	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onDestroy, onMount, tick } from 'svelte';
@@ -15,6 +17,7 @@
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -40,7 +43,10 @@
 	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
+	import type { ExportFormat } from '#lib/export/export.js';
+	import ExportDialog from '#lib/export/export-dialog.svelte';
 	import { notify } from '#lib/notify.js';
+	import { MENU_WIDTH } from '#lib/styles/surfaces.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
@@ -73,10 +79,16 @@
 		return client && !open.byPublicLink ? new WorldSharing(client, open.summary.id, roomRole) : undefined;
 	});
 	let historyOpen = $state(false);
+	let exportOpen = $state(false);
+	/** The Export menu, and its button's tooltip, which keeps out of the menu's way while it is open. */
+	let exportMenuOpen = $state(false);
+	let exportTipOpen = $state(false);
+	let exportFormat = $state<ExportFormat>('image');
 	let world: OpenWorld | undefined;
 
 	const SPACE = ' ';
-	const EXPORT_LABEL = 'Export backup';
+	const EXPORT_LABEL = 'Export';
+	const BACKUP_LABEL = 'Export backup';
 	/** A divider between the top bar's groups of controls, as tall as a control's icon. */
 	const GROUP_GAP = 'mx-1 data-vertical:h-5 data-vertical:self-center';
 	/** When the page began to open its world, by the page's clock. */
@@ -138,6 +150,11 @@
 		void tick().then(() => {
 			if (document.activeElement === document.body) panelToggle?.focus();
 		});
+	}
+
+	function exportAs(format: ExportFormat): void {
+		exportFormat = format;
+		exportOpen = true;
 	}
 
 	async function exportCurrent() {
@@ -331,16 +348,33 @@
 						<Tooltip.Content side="bottom">Version history</Tooltip.Content>
 					</Tooltip.Root>
 				{/if}
-				<Tooltip.Root>
-					<Tooltip.Trigger>
-						{#snippet child({ props })}
-							<Button {...props} variant="ghost" size="icon" aria-label={EXPORT_LABEL} onclick={exportCurrent}>
-								<DownloadIcon />
-							</Button>
-						{/snippet}
-					</Tooltip.Trigger>
-					<Tooltip.Content side="bottom">{EXPORT_LABEL}</Tooltip.Content>
-				</Tooltip.Root>
+				<DropdownMenu.Root
+					bind:open={exportMenuOpen}
+					onOpenChange={(opened) => {
+						if (opened) exportTipOpen = false;
+					}}
+				>
+					<Tooltip.Root bind:open={exportTipOpen} disabled={exportMenuOpen}>
+						<Tooltip.Trigger>
+							{#snippet child({ props: tooltipProps })}
+								<DropdownMenu.Trigger {...tooltipProps}>
+									{#snippet child({ props })}
+										<Button {...props} variant="ghost" size="icon" aria-label={EXPORT_LABEL}>
+											<DownloadIcon />
+										</Button>
+									{/snippet}
+								</DropdownMenu.Trigger>
+							{/snippet}
+						</Tooltip.Trigger>
+						<Tooltip.Content side="bottom">{EXPORT_LABEL}</Tooltip.Content>
+					</Tooltip.Root>
+					<DropdownMenu.Content align="end" class={MENU_WIDTH}>
+						<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image…</DropdownMenu.Item>
+						<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG…</DropdownMenu.Item>
+						<DropdownMenu.Separator />
+						<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
 			{/if}
 			<AccountControl />
 		</div>
@@ -360,6 +394,7 @@
 				<RoomNotices room={current.editor.world.room} onexport={exportCurrent} />
 			{/if}
 			{#if MOCK_VERSION_HISTORY && historyOpen}<VersionHistory onclose={() => (historyOpen = false)} />{/if}
+			<ExportDialog bind:open={exportOpen} format={exportFormat} editor={current.editor} worldName={current.editor.world.summary.name} />
 		{:else if current.status === 'missing'}
 			<WorldMissing byLink={openedByLink} session={accountSession.status} signInHref={signInHref(page.url)} />
 		{:else if current.status === 'error'}

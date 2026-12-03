@@ -1,9 +1,16 @@
 import { deriveMap, type PointFeature, type RouteFeature, type SurfaceOp } from '@map/engine';
 import { fantasyPack, inkStyle } from '@map/packs';
-import { GLYPH_STRIDE, type LabelItem } from '@map/scene';
+import { GLYPH_STRIDE, groundSource, type LabelItem } from '@map/scene';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
-import { pixelsForMm, sceneToSvg } from './index';
+import {
+	colorsOf,
+	pieceToSvg,
+	pixelsForMm,
+	type SvgOptions,
+	sceneToSvg,
+	surfacePieces,
+} from './index';
 
 const METERS_PER_MM = 10_000;
 const HALF_M = 1_000_000;
@@ -38,6 +45,7 @@ function svgFor(
 	points: PointFeature[] = [],
 	palette = inkStyle.palette.light,
 	routes: RouteFeature[] = [],
+	options: SvgOptions = {},
 ) {
 	const { scene } = deriveMap({
 		layers: { surface: ops, relief: [], cover: [], political: [] },
@@ -48,7 +56,7 @@ function svgFor(
 		style: inkStyle,
 		content: fantasyPack,
 	});
-	return sceneToSvg(scene, palette, OPTIONS);
+	return sceneToSvg(scene, palette, { ...OPTIONS, ...options });
 }
 
 describe('sceneToSvg', () => {
@@ -64,6 +72,60 @@ describe('sceneToSvg', () => {
 		expect(svg).toContain('<image data-id="surface/');
 		expect(svg).toContain('data:image/png;base64,');
 		expect(svg).not.toContain('<path');
+	});
+
+	it('draws only the part asked for, in pixels when asked', () => {
+		const { scene } = deriveMap({
+			layers: { surface: [island], relief: [], cover: [], political: [] },
+			frame: { quantumM: 10, seed: 7 },
+			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		});
+		const whole = sceneToSvg(scene, inkStyle.palette.light, OPTIONS);
+		const corner = { minX: 0, minY: 0, maxX: ISLAND_HALF_M, maxY: ISLAND_HALF_M };
+		const part = sceneToSvg(scene, inkStyle.palette.light, { ...OPTIONS, bounds: corner });
+		expect(part).toContain(`viewBox="0 0 ${ISLAND_HALF_M} ${ISLAND_HALF_M}"`);
+		expect(part).toContain(`width="${ISLAND_HALF_M / METERS_PER_MM}mm"`);
+		const tiles = (svg: string) => svg.match(/data-id="surface\/[^"]*"/g) ?? [];
+		expect(tiles(part).length).toBeGreaterThan(0);
+		expect(tiles(part).length).toBeLessThan(tiles(whole).length);
+		const sized = sceneToSvg(scene, inkStyle.palette.light, {
+			...OPTIONS,
+			pixels: { width: 800, height: 400 },
+		});
+		expect(sized).toContain('width="800" height="400"');
+	});
+
+	it('draws the same document from a surface drawn piece by piece elsewhere', () => {
+		const { scene } = deriveMap({
+			layers: { surface: [island], relief: [], cover: [], political: [] },
+			frame: { quantumM: 10, seed: 7 },
+			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		});
+		const { light } = inkStyle.palette;
+		const pieces = surfacePieces(scene, OPTIONS.surfacePixelsPerMm, EXTENT);
+		expect(pieces[0]?.id).toBe('sea');
+		expect(pieces.length).toBeGreaterThan(1);
+		const source = groundSource(scene.items, scene.sea, scene.climate);
+		// Drawn in any order, as workers finish them, and put back in the order given.
+		const drawn = [...pieces]
+			.reverse()
+			.map(
+				(piece) => [piece.id, pieceToSvg(piece, source, scene.terrain, colorsOf(light))] as const,
+			);
+		const surface = pieces.map(({ id }) => drawn.find(([each]) => each === id)?.[1] ?? '').join('');
+		expect(sceneToSvg(scene, light, { ...OPTIONS, surface })).toBe(
+			sceneToSvg(scene, light, OPTIONS),
+		);
+	});
+
+	it('leaves out the surface and the water under it when asked for vectors only', () => {
+		const vectors = svgFor([island], [], inkStyle.palette.light, [], { vectorsOnly: true });
+		expect(vectors).not.toContain('<image');
+		expect(vectors).not.toContain('<rect');
 	});
 
 	it('is deterministic', () => {

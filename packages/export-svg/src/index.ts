@@ -7,6 +7,7 @@ import {
 	type ColorRole,
 	GLYPH_STRIDE,
 	groundSource,
+	type HeightSource,
 	type LabelItem,
 	type LineItem,
 	type MarkItem,
@@ -17,6 +18,7 @@ import {
 	SURFACE_TILE_CELLS,
 	strokesOf,
 	surfaceRaster,
+	type TerrainLook,
 } from '@map/scene';
 import { type FaceId, type FaceSet, type PathStep, pathData } from '@map/text';
 import { base64, encodePng } from './png';
@@ -27,7 +29,7 @@ const BYTE_MAX = 255;
 const HEX_RADIX = 16;
 const MM_PER_INCH = 25.4;
 /** The surface is embedded at this resolution unless the caller asks otherwise. */
-const DEFAULT_SURFACE_PIXELS_PER_MM = 10;
+export const DEFAULT_SURFACE_PIXELS_PER_MM = 10;
 /** The open sea is smooth: this many pixels across each cell of the sea floor show all of it. */
 const SEA_PIXELS_PER_CELL = 2;
 
@@ -36,6 +38,18 @@ export interface SvgOptions {
 	surfacePixelsPerMm?: number;
 	/** The faces the scene's labels are set in: without them no label is drawn. */
 	faces?: FaceSet;
+	/** The part of the scene drawn: the whole of it unless given. */
+	bounds?: Bounds;
+	/** Leaves out the surface and the water under it: what people put on the map, over nothing. */
+	vectorsOnly?: boolean;
+	/** The document's size in pixels, to be drawn as an image of that size; on paper unless given. */
+	pixels?: { width: number; height: number };
+	/** The surface's images drawn already, in the order `surfacePieces` gives them; drawn here unless given. */
+	surface?: string;
+}
+
+function overlaps(a: Bounds, b: Bounds): boolean {
+	return a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
 }
 
 /** Glyph outlines are written to the tenth of a meter: far finer than any print shows. */
@@ -61,37 +75,49 @@ function image(id: string, bounds: Bounds, width: number, height: number, pixels
 	return `<image data-id="${attribute(id)}" x="${bounds.minX}" y="${bounds.minY}" width="${bounds.maxX - bounds.minX}" height="${bounds.maxY - bounds.minY}" preserveAspectRatio="none" href="${href}"/>`;
 }
 
-/**
- * The surface as embedded images: the sea floor's whole extent as one, then one per tile of
- * the page. Lifted ground shows north of where it lies, so the tiles north of each tile are
- * drawn as far as its ground can reach.
- */
-function surfaceToSvg(scene: Scene, palette: ResolvedPalette, pixelsPerMm: number): string {
-	const look = scene.terrain;
-	const [first] = scene.items;
-	if (!first) return '';
-	const source = groundSource(scene.items, scene.sea, scene.climate);
-	const tileM = first.cellM * SURFACE_TILE_CELLS;
-	const colors = Object.fromEntries(
+/** One image a scene's surface is embedded as: the sea floor's whole extent, or a tile of the page. */
+export interface SurfacePiece {
+	id: string;
+	bounds: Bounds;
+	width: number;
+	height: number;
+}
+
+/** A palette as the surface arithmetic reads it: each role's color as channels. */
+export function colorsOf(palette: ResolvedPalette): Record<ColorRole, Rgb> {
+	return Object.fromEntries(
 		Object.entries(palette).map(([role, hex]) => [role, rgb(hex)]),
 	) as Record<ColorRole, Rgb>;
-	const images: string[] = [];
+}
+
+/**
+ * The images a scene's surface is embedded as within `drawn`, back to front: the sea floor's
+ * whole extent as one, then one per tile of the page. Lifted ground shows north of where it
+ * lies, so the tiles north of each tile are drawn as far as its ground can reach.
+ */
+export function surfacePieces(scene: Scene, pixelsPerMm: number, drawn: Bounds): SurfacePiece[] {
+	const [first] = scene.items;
+	if (!first) return [];
+	const pieces: SurfacePiece[] = [];
 	if (scene.sea) {
 		const { cellM, originI, originJ, width, height } = scene.sea;
-		const bounds = {
-			minX: originI * cellM,
-			minY: originJ * cellM,
-			maxX: (originI + width) * cellM,
-			maxY: (originJ + height) * cellM,
-		};
-		const w = width * SEA_PIXELS_PER_CELL;
-		const h = height * SEA_PIXELS_PER_CELL;
-		images.push(image('sea', bounds, w, h, surfaceRaster(source, look, colors, bounds, w, h)));
+		pieces.push({
+			id: 'sea',
+			bounds: {
+				minX: originI * cellM,
+				minY: originJ * cellM,
+				maxX: (originI + width) * cellM,
+				maxY: (originJ + height) * cellM,
+			},
+			width: width * SEA_PIXELS_PER_CELL,
+			height: height * SEA_PIXELS_PER_CELL,
+		});
 	}
+	const tileM = first.cellM * SURFACE_TILE_CELLS;
 	const size = Math.max(1, Math.round((tileM / scene.metersPerMm) * pixelsPerMm));
 	const tiles = new Map<string, [number, number]>();
 	for (const { ti, tj, maxHeightM } of scene.items) {
-		const rowsNorth = Math.ceil((maxHeightM * look.liftPerM) / tileM);
+		const rowsNorth = Math.ceil((maxHeightM * scene.terrain.liftPerM) / tileM);
 		for (let north = 0; north <= rowsNorth; north++)
 			tiles.set(`${ti},${tj - north}`, [ti, tj - north]);
 	}
@@ -103,10 +129,40 @@ function surfaceToSvg(scene: Scene, palette: ResolvedPalette, pixelsPerMm: numbe
 			maxX: (ti + 1) * tileM,
 			maxY: (tj + 1) * tileM,
 		};
-		const pixels = surfaceRaster(source, look, colors, bounds, size, size);
-		images.push(image(`surface/${ti},${tj}`, bounds, size, size, pixels));
+		if (overlaps(bounds, drawn))
+			pieces.push({ id: `surface/${ti},${tj}`, bounds, width: size, height: size });
 	}
-	return images.join('');
+	return pieces;
+}
+
+/** One piece of the surface as an embedded image, drawn by the arithmetic the screen's shader runs. */
+export function pieceToSvg(
+	piece: SurfacePiece,
+	source: HeightSource,
+	look: TerrainLook,
+	colors: Record<ColorRole, Rgb>,
+): string {
+	const { id, bounds, width, height } = piece;
+	return image(
+		id,
+		bounds,
+		width,
+		height,
+		surfaceRaster(source, look, colors, bounds, width, height),
+	);
+}
+
+function surfaceToSvg(
+	scene: Scene,
+	palette: ResolvedPalette,
+	pixelsPerMm: number,
+	drawn: Bounds,
+): string {
+	const source = groundSource(scene.items, scene.sea, scene.climate);
+	const colors = colorsOf(palette);
+	return surfacePieces(scene, pixelsPerMm, drawn)
+		.map((piece) => pieceToSvg(piece, source, scene.terrain, colors))
+		.join('');
 }
 
 /** A stroke given as x, y pairs, as a line this wide with round ends and joins. */
@@ -249,22 +305,32 @@ export function sceneToSvg(
 	palette: ResolvedPalette,
 	options: SvgOptions = {},
 ): string {
-	const { minX, minY, maxX, maxY } = scene.extent;
-	const widthMm = (maxX - minX) / scene.metersPerMm;
-	const heightMm = (maxY - minY) / scene.metersPerMm;
-	const surface = surfaceToSvg(
-		scene,
-		palette,
-		options.surfacePixelsPerMm ?? DEFAULT_SURFACE_PIXELS_PER_MM,
-	);
+	const drawn = options.bounds ?? scene.extent;
+	const { minX, minY, maxX, maxY } = drawn;
+	const size = options.pixels
+		? { width: `${options.pixels.width}`, height: `${options.pixels.height}` }
+		: {
+				width: `${(maxX - minX) / scene.metersPerMm}mm`,
+				height: `${(maxY - minY) / scene.metersPerMm}mm`,
+			};
 	// Beyond the surface's tiles lies open water.
-	const background = `<rect x="${minX}" y="${minY}" width="${maxX - minX}" height="${maxY - minY}" fill="${palette[scene.terrain.water.deep]}"/>`;
+	const ground = options.vectorsOnly
+		? ''
+		: `<rect x="${minX}" y="${minY}" width="${maxX - minX}" height="${maxY - minY}" fill="${palette[scene.terrain.water.deep]}"/>${
+				options.surface ??
+				surfaceToSvg(
+					scene,
+					palette,
+					options.surfacePixelsPerMm ?? DEFAULT_SURFACE_PIXELS_PER_MM,
+					drawn,
+				)
+			}`;
 	const lines = linesToSvg(scene.lines ?? [], scene.terrain.liftPerM, palette);
 	const marks = marksToSvg(scene.marks ?? [], scene.terrain.liftPerM, palette);
 	const labels = options.faces
 		? labelsToSvg(scene.labels ?? [], scene.terrain.liftPerM, palette, options.faces)
 		: '';
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}mm" height="${heightMm}mm" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${background}${surface}${lines}${marks}${labels}</svg>`;
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${ground}${lines}${marks}${labels}</svg>`;
 }
 
 export function pixelsForMm(mm: number, dpi: number): number {

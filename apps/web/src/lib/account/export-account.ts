@@ -3,6 +3,7 @@
 import { exportWorldFile, WORLD_FILE_EXTENSION } from '@map/doc';
 import { SITE } from '@map/shared';
 import { strToU8, zipSync } from 'fflate';
+import { downloadBlob } from '../download';
 import { type CloudContext, listCloudWorlds } from '../worlds/cloud';
 import { caughtUp, deleteWorld, openWorld } from '../worlds/worlds';
 import type { Account } from './session.svelte';
@@ -58,12 +59,7 @@ export async function accountArchive(
 
 export async function downloadAccountArchive(cloud: CloudContext, account: Account): Promise<void> {
 	const bytes = await accountArchive(cloud, account);
-	const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/zip' }));
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = ARCHIVE_NAME;
-	link.click();
-	URL.revokeObjectURL(url);
+	downloadBlob(new Blob([bytes as BlobPart], { type: 'application/zip' }), ARCHIVE_NAME);
 }
 
 /**

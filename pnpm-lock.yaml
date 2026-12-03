@@ -258,6 +258,9 @@ importers:
       '@map/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@map/export-svg':
+        specifier: workspace:*
+        version: link:../../packages/export-svg
       '@map/packs':
         specifier: workspace:*
         version: link:../../packages/packs
