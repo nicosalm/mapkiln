@@ -17,7 +17,7 @@
 	import type { Editor } from './editor.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
-	import { nextScale, percentOf } from './sizes';
+	import { nextScale, timesOf } from './sizes';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -103,12 +103,12 @@
 							variant="ghost"
 							size="sm"
 							class="min-w-12 font-mono tabular-nums"
-							aria-label={`${RESET_SIZE}, ${percentOf(scale)}`}
+							aria-label={`${RESET_SIZE}, ${timesOf(scale)}`}
 							aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
 							disabled={scale === 1}
 							onclick={() => editor.peaks.resize(0)}
 						>
-							{percentOf(scale)}
+							{timesOf(scale)}
 						</Button>
 					</span>
 				{/snippet}
@@ -149,6 +149,6 @@
 			disabledReason={patched ? undefined : ALREADY}
 			onclick={() => editor.peaks.reset()}
 		/>
-		<span class="sr-only" aria-live="polite">{`Made at ${percentOf(scale)}${volcano ? ', a volcano' : ''}`}</span>
+		<span class="sr-only" aria-live="polite">{`Made at ${timesOf(scale)}${volcano ? ', a volcano' : ''}`}</span>
 	</div>
 {/if}

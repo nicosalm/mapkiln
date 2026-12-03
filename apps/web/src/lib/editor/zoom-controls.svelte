@@ -9,12 +9,12 @@
 	import { gridActionLabel } from './grid';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
+	import { timesOf } from './sizes';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();
 
-	const PERCENT = 100;
-	const percent = $derived(Math.round(editor.view.magnification * PERCENT));
+	const magnified = $derived(timesOf(editor.view.magnification));
 </script>
 
 <div class="bg-surface-raised absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border p-1 shadow-md">
@@ -38,7 +38,7 @@
 		<Tooltip.Trigger>
 			{#snippet child({ props })}
 				<Button {...props} variant="ghost" size="sm" class="min-w-14 font-mono tabular-nums" onclick={() => editor.fitWorld()}>
-					{percent}%
+					{magnified}
 				</Button>
 			{/snippet}
 		</Tooltip.Trigger>

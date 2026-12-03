@@ -4,13 +4,17 @@
 // peak is many times its own.
 import { LABEL_SIZE_SCALE, PEAK_SCALE } from '@map/engine';
 
-/** The shares a name is sized in, smallest first: its own, one, among them. */
-export const NAME_SCALES = [0.5, 0.6, 0.7, 0.85, 1, 1.15, 1.3, 1.5, 1.75, 2] as const;
+/**
+ * The shares a name is sized in, smallest first: its own, one, among them. Each is a whole
+ * tenth, as a share is shown.
+ */
+export const NAME_SCALES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.6, 1.8, 2] as const;
 
 /** The shares a peak is sized in: a name's, and on past them by steps that grow as it does. */
 export const PEAK_SCALES = [...NAME_SCALES, 2.5, 3, 4, 5, 6, 8, 10, 12, 16] as const;
 
-const PERCENT = 100;
+/** A share is shown to one place past the point, a whole one too, so its width holds. */
+const PLACES = 1;
 
 /** How far a share may go, and the steps it goes by. */
 export interface ScaleSteps {
@@ -50,7 +54,7 @@ export function nextScale(
 	return below === undefined || below < least ? least : below;
 }
 
-/** A share as it is shown: a whole percent. */
-export function percentOf(scale: number): string {
-	return `${Math.round(scale * PERCENT)}%`;
+/** A share or a magnification as it is shown: so many times, to a tenth, as 1.0×, 1.2× or 16.0×. */
+export function timesOf(scale: number): string {
+	return `${scale.toFixed(PLACES)}×`;
 }

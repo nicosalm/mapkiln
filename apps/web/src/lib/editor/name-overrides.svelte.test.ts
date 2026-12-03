@@ -312,7 +312,7 @@ describe('the bar over a selected name', () => {
 		await derived(editor);
 		expect(editor.nameScale(holt)).toBe(NAME_SCALES[NAME_SCALES.indexOf(1) + 1]);
 		expect(labelOf(editor, holt).emM).toBeGreaterThan(emBefore);
-		await expect.poll(() => bar().element().textContent).toMatch(/115%/);
+		await expect.poll(() => bar().element().textContent).toMatch(/1\.2×/);
 		control('Smaller name').element().focus();
 		await userEvent.keyboard('{Enter}');
 		await derived(editor);
@@ -324,17 +324,17 @@ describe('the bar over a selected name', () => {
 		const { editor, holt } = await world();
 		await onCanvas(editor);
 		editor.select(holt);
-		const size = (percent: string) => bar().getByRole('button', { name: `Reset size, ${percent}` });
-		await expect.element(size('100%')).toBeDisabled();
+		const size = (times: string) => bar().getByRole('button', { name: `Reset size, ${times}` });
+		await expect.element(size('1.0×')).toBeDisabled();
 		editor.resizeName(holt, 1);
 		editor.resizeName(holt, 1);
-		await expect.element(size('130%')).toBeEnabled();
-		await size('130%').click();
+		await expect.element(size('1.4×')).toBeEnabled();
+		await size('1.4×').click();
 		expect(editor.nameScale(holt)).toBe(1);
 		expect(editor.labelOf(holt)).toBeUndefined();
-		await expect.element(size('100%')).toBeDisabled();
+		await expect.element(size('1.0×')).toBeDisabled();
 		// Off the bar again: a pointer left on it holds its tooltip open.
-		await userEvent.unhover(size('100%').element().parentElement as HTMLElement);
+		await userEvent.unhover(size('1.0×').element().parentElement as HTMLElement);
 		await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});

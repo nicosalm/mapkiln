@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NAME_SCALES, nextScale, PEAK_SCALES, peakSteps } from './sizes';
+import { NAME_SCALES, nextScale, PEAK_SCALES, peakSteps, timesOf } from './sizes';
 
 describe('sizes set by hand', () => {
 	it('step a name from half to twice its size, and say when there is no step left', () => {
@@ -8,8 +8,22 @@ describe('sizes set by hand', () => {
 		expect(nextScale(2, 1)).toBeUndefined();
 		expect(nextScale(0.5, -1)).toBeUndefined();
 		// A size between two steps goes to the nearer one past it.
-		expect(nextScale(1.2, 1)).toBe(1.3);
-		expect(nextScale(1.2, -1)).toBe(1.15);
+		expect(nextScale(1.3, 1)).toBe(1.4);
+		expect(nextScale(1.3, -1)).toBe(1.2);
+	});
+
+	it('are shown as so many times, to a tenth, and every step as it is', () => {
+		expect([1, 1.2, 1.5, 10, 16, 0.5].map(timesOf)).toEqual([
+			'1.0×',
+			'1.2×',
+			'1.5×',
+			'10.0×',
+			'16.0×',
+			'0.5×',
+		]);
+		expect(timesOf(2.25)).toBe('2.3×');
+		expect(timesOf(7.16)).toBe('7.2×');
+		for (const step of PEAK_SCALES) expect(Number.parseFloat(timesOf(step))).toBe(step);
 	});
 
 	it('step a peak on past twice its size, the last step landing on as large as it may grow', () => {

@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import type { Editor } from './editor.svelte';
-	import { nextScale, percentOf } from './sizes';
+	import { nextScale, timesOf } from './sizes';
 	import { screenToWorld } from './view';
 
 	let { editor }: { editor: Editor } = $props();
@@ -95,7 +95,7 @@
 		aria-valuemin={Math.round(steps.least * PERCENT)}
 		aria-valuemax={Math.round(steps.most * PERCENT)}
 		aria-valuenow={Math.round(scale * PERCENT)}
-		aria-valuetext={percentOf(scale)}
+		aria-valuetext={timesOf(scale)}
 		class="border-selection bg-surface-raised focus-visible:outline-focus-ring absolute top-0 left-0 z-10 size-4 cursor-ew-resize touch-none rounded-full border-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2"
 		style:transform="translate(calc({at.x}px - 50%), calc({at.y}px - 50%))"
 		data-slot="peak-size-handle"

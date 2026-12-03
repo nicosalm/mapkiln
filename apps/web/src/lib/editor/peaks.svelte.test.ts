@@ -9,7 +9,7 @@ import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
 import { VOLCANO } from './peak-editing.svelte';
-import { NAME_SCALES, nextScale } from './sizes';
+import { NAME_SCALES, nextScale, timesOf } from './sizes';
 import type { Point } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -142,7 +142,7 @@ describe('the Peak tool', () => {
 		control('Larger peak').element().focus();
 		await userEvent.keyboard('{Enter}');
 		expect(editor.peakPatches[peak.id]?.scale).toBe(NAME_SCALES[NAME_SCALES.indexOf(1) + 1]);
-		await expect.poll(() => bar().element().textContent).toMatch(/115%/);
+		await expect.poll(() => bar().element().textContent).toMatch(/1\.2×/);
 		control('Volcano').element().focus();
 		await userEvent.keyboard('{Enter}');
 		expect(editor.peakPatches[peak.id]?.shape).toBe(VOLCANO);
@@ -201,9 +201,7 @@ describe('the Peak tool', () => {
 		await expect.element(control('Larger peak')).toBeDisabled();
 		await derived(editor);
 		await expect.poll(() => editor.peaks.selected?.footM).toBeCloseTo(peak.footM * peak.mostScale);
-		await expect
-			.poll(() => bar().element().textContent)
-			.toContain(`${Math.round(peak.mostScale * 100)}%`);
+		await expect.poll(() => bar().element().textContent).toContain(timesOf(peak.mostScale));
 	});
 
 	const handle = () => page.getByRole('slider', { name: 'Peak size' });
