@@ -106,7 +106,8 @@ describe('storeVersion', () => {
 		const stored = await storeVersion(blobs, client, WORLD, upload('Spring'));
 		if (typeof stored === 'string') throw new Error(stored);
 		expect(blobs.data.get(versionObject(WORLD, stored.id))).toEqual(STATE);
-		expect(calls[0]).toEqual({
+		expect(calls.map(({ name }) => name)).toEqual(['world_history', 'add_world_version']);
+		expect(calls[1]).toEqual({
 			name: 'add_world_version',
 			args: {
 				p_world_id: WORLD,
@@ -117,6 +118,21 @@ describe('storeVersion', () => {
 				p_schema_version: SCHEMA,
 			},
 		});
+	});
+
+	// Regression: the state was written before anyone was asked, so anyone could have R2 written to.
+	it('writes nothing for someone who may not edit the world', async () => {
+		const blobs = memoryBlobs();
+		let written = 0;
+		const put = blobs.put;
+		blobs.put = ((...args: Parameters<typeof put>) => {
+			written += 1;
+			return put(...args);
+		}) as typeof put;
+		const { client, calls } = person('refused');
+		expect(await storeVersion(blobs, client, WORLD, upload('Spring'))).toBe('forbidden');
+		expect(written).toBe(0);
+		expect(calls.map(({ name }) => name)).toEqual(['world_history']);
 	});
 
 	it('leaves nothing in R2 where Postgres refuses it, and tells the day’s limit apart', async () => {

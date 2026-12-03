@@ -936,6 +936,25 @@ describe('roads in the editor’s parts', () => {
 		await expect.element(roads).not.toBeInTheDocument();
 	});
 
+	it('puts a road in the middle of the canvas on a double click on its row, as finding a name does', async () => {
+		const editor = await world();
+		await settle(editor, 'Holt', WEST);
+		await settle(editor, 'Wick', EAST, 'town');
+		const road = await drawn(editor, [WEST, EAST]);
+		render(EditorPart, { component: OutlinePanel, editor });
+		// In view, off the middle: a click selects it and leaves the map where it is.
+		editor.view = { ...editor.view, centerX: NORTH.x, centerY: NORTH.y };
+		const view = editor.view;
+		const row = region('Roads').getByRole('button', { name: /^Holt to Wick/ });
+		await row.click();
+		expect(editor.selectedRouteId).toBe(road);
+		expect(editor.view).toBe(view);
+		await row.dblClick();
+		const middle = { x: editor.view.centerX, y: editor.view.centerY };
+		const drawnAt = groundOf(editor, road).map((ground) => editor.pageOf(ground));
+		expect(awayFrom(drawnAt, middle)).toBeLessThan(1 / editor.pixelsPerMeter);
+	});
+
 	it('names a road from its row in the outline, renames it, and takes its name off by typing none', async () => {
 		const editor = await world();
 		await settle(editor, 'Holt', WEST);
@@ -1207,6 +1226,67 @@ describe('roads in the editor’s parts', () => {
 		// Delete on a bend takes the bend off, never the road.
 		expect(editor.routes.map(({ id }) => id)).toEqual([road]);
 		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	it('takes a bend off with a double click on its handle, one undo step, where a click changes nothing', async () => {
+		const { editor } = await shown();
+		const road = await drawn(editor, [WEST, EAST]);
+		editor.tool = 'select';
+		editor.selectRoute(road);
+		editor.bends.start(undefined, along(editor, road));
+		editor.bends.drop({ x: 0, y: -60_000 });
+		await derived(editor);
+		const handle = handles().first();
+		await expect.element(handle).toBeVisible();
+		const vias = routeOf(editor, road).vias;
+		const steps = editor.world.session.undo.undoStack.length;
+		// Pressed off its middle, wavering less than a click may, it is let go where it was.
+		const box = handle.element().getBoundingClientRect();
+		const OFF_PX = 4;
+		const WAVER_PX = 2;
+		const press = (type: string, dx: number) =>
+			handle.element().dispatchEvent(
+				new PointerEvent(type, {
+					pointerId: 1,
+					button: 0,
+					bubbles: true,
+					clientX: box.left + box.width / 2 + OFF_PX + dx,
+					clientY: box.top + box.height / 2,
+				}),
+			);
+		press('pointerdown', 0);
+		press('pointermove', WAVER_PX);
+		press('pointerup', WAVER_PX);
+		expect(routeOf(editor, road).vias).toEqual(vias);
+		expect(editor.world.session.undo.undoStack.length).toBe(steps);
+		await userEvent.dblClick(handle);
+		expect(routeOf(editor, road).vias).toBeUndefined();
+		expect(editor.world.session.undo.undoStack.length).toBe(steps + 1);
+		editor.world.session.undo.undo();
+		expect(routeOf(editor, road).vias).toEqual(vias);
+	});
+
+	// Regression: a press on a handle left the keyboard on the map, so Delete after a click on
+	// a bend took the whole road off.
+	it('gives a bend’s handle the keyboard when it is pressed, so Delete then takes that bend off and not the road', async () => {
+		const { editor } = await shown();
+		const road = await drawn(editor, [WEST, EAST]);
+		editor.tool = 'select';
+		editor.selectRoute(road);
+		editor.bends.start(undefined, along(editor, road));
+		editor.bends.drop({ x: 0, y: -60_000 });
+		await derived(editor);
+		const handle = handles().first();
+		await expect.element(handle).toBeVisible();
+		// The keyboard is on the map, as after the click that selected the road.
+		(canvas().element() as HTMLElement).focus();
+		await userEvent.click(handle);
+		await expect.element(handle).toHaveFocus();
+		await userEvent.keyboard('{Delete}');
+		expect(routeOf(editor, road).vias).toBeUndefined();
+		expect(editor.routes.map(({ id }) => id)).toEqual([road]);
+		// With no bend left to take the keyboard, it goes back to the map.
+		await expect.poll(() => document.activeElement).toBe(canvas().element());
 	});
 
 	it('puts no bend in a road that is not selected: a drag there moves the map', async () => {

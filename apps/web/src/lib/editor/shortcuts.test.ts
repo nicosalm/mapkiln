@@ -40,9 +40,9 @@ describe('a key bound where it lies', () => {
 	it('is said to assistive technology as the keys it is pressed with', () => {
 		onKeyboard(APPLE);
 		expect(ariaShortcut('Shift+Digit1')).toBe('Shift+1');
-		expect(ariaShortcut(SHORTCUTS.find)).toBe('Meta+F');
+		expect(ariaShortcut(SHORTCUTS.find)).toBe('Meta+K');
 		onKeyboard('Win32');
-		expect(ariaShortcut(SHORTCUTS.find)).toBe('Control+F');
+		expect(ariaShortcut(SHORTCUTS.find)).toBe('Control+K');
 		expect(ariaShortcut(SHORTCUTS.barLarger)).toBe('Shift+]');
 	});
 

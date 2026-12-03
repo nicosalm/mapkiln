@@ -647,135 +647,151 @@ describe('names across areas', () => {
 		expect(after.find(({ id }) => id === 'label/a')).toBe(first[0]);
 	});
 
-	it('come out kept as they do fresh, over random changes to marks, names, areas and ground', () => {
-		const at = fc.tuple(fc.integer({ min: -60, max: 60 }), fc.integer({ min: -30, max: 30 }));
-		const change = fc.oneof(
-			fc.record({ kind: fc.constant('mark' as const), k: fc.nat(3), at }),
-			fc.record({ kind: fc.constant('name' as const), k: fc.nat(2), at }),
-			fc.record({
-				kind: fc.constant('area' as const),
-				k: fc.nat(3),
-				at,
-				w: fc.integer({ min: 2, max: 30 }),
-			}),
-			fc.record({
-				kind: fc.constant('class' as const),
-				k: fc.nat(3),
-				classId: fc.constantFrom(LAND_CLASS, 'forest', 'hills'),
-			}),
-			fc.record({
-				kind: fc.constant('beside' as const),
-				k: fc.nat(2),
-				at,
-				w: fc.integer({ min: 1, max: 6 }),
-			}),
-			fc.record({ kind: fc.constant('unbeside' as const), k: fc.nat(2) }),
-			fc.record({
-				kind: fc.constant('rename' as const),
-				k: fc.nat(3),
-				text: fc.constantFrom('Mere', 'Greywood', 'The Long Heath'),
-			}),
-			fc.record({
-				kind: fc.constant('ground' as const),
-				k: fc.nat(3),
-				heightM: fc.integer({ min: 0, max: 2_000 }),
-			}),
+	const at = fc.tuple(fc.integer({ min: -60, max: 60 }), fc.integer({ min: -30, max: 30 }));
+	const change = fc.oneof(
+		fc.record({ kind: fc.constant('mark' as const), k: fc.nat(3), at }),
+		fc.record({ kind: fc.constant('name' as const), k: fc.nat(2), at }),
+		fc.record({
+			kind: fc.constant('area' as const),
+			k: fc.nat(3),
+			at,
+			w: fc.integer({ min: 2, max: 30 }),
+		}),
+		fc.record({
+			kind: fc.constant('class' as const),
+			k: fc.nat(3),
+			classId: fc.constantFrom(LAND_CLASS, 'forest', 'hills'),
+		}),
+		fc.record({
+			kind: fc.constant('beside' as const),
+			k: fc.nat(2),
+			at,
+			w: fc.integer({ min: 1, max: 6 }),
+		}),
+		fc.record({ kind: fc.constant('unbeside' as const), k: fc.nat(2) }),
+		fc.record({
+			kind: fc.constant('rename' as const),
+			k: fc.nat(3),
+			text: fc.constantFrom('Mere', 'Greywood', 'The Long Heath'),
+		}),
+		fc.record({
+			kind: fc.constant('ground' as const),
+			k: fc.nat(3),
+			heightM: fc.integer({ min: 0, max: 2_000 }),
+		}),
+	);
+	type Change = typeof change extends fc.Arbitrary<infer Step> ? Step : never;
+
+	/** Sets the names after each change in turn, kept and fresh, and holds that both come out alike. */
+	function keptAsFresh(changes: readonly Change[]): void {
+		const view = { ...VIEW, liftPerM: 0.5 };
+		const cache = new AreaLabelCache();
+		const villages = new Map<number, [number, number]>();
+		const takenAt = new Map<number, [number, number]>();
+		// Each the very same object until it changes, as a derive keeps a name's places.
+		const besides = new Map<number, PlacesRound>();
+		const areas = new Map<
+			number,
+			{ text: string; at: [number, number]; w: number; classId: string }
+		>(
+			[0, 1, 2, 3].map((k) => [
+				k,
+				{ text: 'Hyrule Field', at: [-45 + k * 30, 0], w: 12, classId: LAND_CLASS },
+			]),
 		);
-		fc.assert(
-			fc.property(fc.array(change, { minLength: 1, maxLength: 12 }), (changes) => {
-				const view = { ...VIEW, liftPerM: 0.5 };
-				const cache = new AreaLabelCache();
-				const villages = new Map<number, [number, number]>();
-				const takenAt = new Map<number, [number, number]>();
-				// Each the very same object until it changes, as a derive keeps a name's places.
-				const besides = new Map<number, PlacesRound>();
-				const areas = new Map<
-					number,
-					{ text: string; at: [number, number]; w: number; classId: string }
-				>(
-					[0, 1, 2, 3].map((k) => [
-						k,
-						{ text: 'Hyrule Field', at: [-45 + k * 30, 0], w: 12, classId: LAND_CLASS },
-					]),
-				);
-				// The ground in four tiles across the map's width, each its own height.
-				const heights = [0, 0, 0, 0];
-				let tiles = new Map(heights.map((h, k) => [String(k), { h }]));
-				const tileOf = (x: number) => Math.min(3, Math.max(0, Math.floor((x / MM + 80) / 40)));
-				// The first and last tiles hold the ground beyond them too, as the reader reads it.
-				const readFor = (key: string): Bounds => ({
-					minX: key === '0' ? EXTENT.minX : (Number(key) * 40 - 80) * MM,
-					minY: EXTENT.minY,
-					maxX: key === '3' ? EXTENT.maxX : (Number(key) * 40 - 40) * MM,
-					maxY: EXTENT.maxY,
+		// The ground in four tiles across the map's width, each its own height.
+		const heights = [0, 0, 0, 0];
+		let tiles = new Map(heights.map((h, k) => [String(k), { h }]));
+		const tileOf = (x: number) => Math.min(3, Math.max(0, Math.floor((x / MM + 80) / 40)));
+		// The first and last tiles hold the ground beyond them too, as the reader reads it.
+		const readFor = (key: string): Bounds => ({
+			minX: key === '0' ? EXTENT.minX : (Number(key) * 40 - 80) * MM,
+			minY: EXTENT.minY,
+			maxX: key === '3' ? EXTENT.maxX : (Number(key) * 40 - 40) * MM,
+			maxY: EXTENT.maxY,
+		});
+		for (const step of changes) {
+			if (step.kind === 'mark') villages.set(step.k, step.at);
+			if (step.kind === 'name') takenAt.set(step.k, step.at);
+			if (step.kind === 'area') {
+				const now = areas.get(step.k);
+				if (now) areas.set(step.k, { ...now, at: step.at, w: step.w });
+			}
+			if (step.kind === 'rename') {
+				const now = areas.get(step.k);
+				if (now) areas.set(step.k, { ...now, text: step.text });
+			}
+			if (step.kind === 'class') {
+				const now = areas.get(step.k);
+				if (now) areas.set(step.k, { ...now, classId: step.classId });
+			}
+			if (step.kind === 'beside') {
+				const [x, y] = step.at;
+				const places = [
+					{ minX: (x - step.w) * MM, minY: (y - 1) * MM, maxX: x * MM, maxY: (y + 1) * MM },
+					{ minX: x * MM, minY: (y - 1) * MM, maxX: (x + step.w) * MM, maxY: (y + 1) * MM },
+				];
+				besides.set(step.k, {
+					id: `b${step.k}`,
+					markId: `point/b${step.k}`,
+					places: places.map((box) => ({ box, outside: false })),
+					covers: boxRound(places),
 				});
-				for (const step of changes) {
-					if (step.kind === 'mark') villages.set(step.k, step.at);
-					if (step.kind === 'name') takenAt.set(step.k, step.at);
-					if (step.kind === 'area') {
-						const now = areas.get(step.k);
-						if (now) areas.set(step.k, { ...now, at: step.at, w: step.w });
-					}
-					if (step.kind === 'rename') {
-						const now = areas.get(step.k);
-						if (now) areas.set(step.k, { ...now, text: step.text });
-					}
-					if (step.kind === 'class') {
-						const now = areas.get(step.k);
-						if (now) areas.set(step.k, { ...now, classId: step.classId });
-					}
-					if (step.kind === 'beside') {
-						const [x, y] = step.at;
-						const places = [
-							{ minX: (x - step.w) * MM, minY: (y - 1) * MM, maxX: x * MM, maxY: (y + 1) * MM },
-							{ minX: x * MM, minY: (y - 1) * MM, maxX: (x + step.w) * MM, maxY: (y + 1) * MM },
-						];
-						besides.set(step.k, {
-							id: `b${step.k}`,
-							markId: `point/b${step.k}`,
-							places: places.map((box) => ({ box, outside: false })),
-							covers: boxRound(places),
-						});
-					}
-					if (step.kind === 'unbeside') besides.delete(step.k);
-					if (step.kind === 'ground') {
-						heights[step.k] = step.heightM;
-						tiles = new Map(tiles);
-						tiles.set(String(step.k), { h: step.heightM });
-					}
-					const ground: AreaGround = {
-						heightAt: (x) => heights[tileOf(x)] ?? 0,
-						tiles,
-						readFor,
-					};
-					const marks = pointMarks(
-						[...villages].map(([k, [x, y]]) => village(`v${k}`, x, y)),
-						shapesOf,
-						() => 0,
-						new PointCache(),
-					);
-					const labels = [...takenAt].map(([k, [x, y]]) => takenName(`n${k}`, x, y));
-					const names = [...areas].map(
-						([
-							k,
-							{
-								text,
-								at: [x, y],
-								w,
-								classId,
-							},
-						]) => area(`a${k}`, text, box(x - w, y - 8, x + w, y + 8), [x, y], classId),
-					);
-					const beside = [...besides.values()];
-					const kept = set(names, { marks, labels, ground, view, cache, beside });
-					const fresh = set(names, { marks, labels, ground, view, beside });
-					expect(kept.map(({ id, key }) => `${id} ${key}`)).toEqual(
-						fresh.map(({ id, key }) => `${id} ${key}`),
-					);
-				}
-			}),
-			{ numRuns: 150 },
-		);
+			}
+			if (step.kind === 'unbeside') besides.delete(step.k);
+			if (step.kind === 'ground') {
+				heights[step.k] = step.heightM;
+				tiles = new Map(tiles);
+				tiles.set(String(step.k), { h: step.heightM });
+			}
+			const ground: AreaGround = {
+				heightAt: (x) => heights[tileOf(x)] ?? 0,
+				tiles,
+				readFor,
+			};
+			const marks = pointMarks(
+				[...villages].map(([k, [x, y]]) => village(`v${k}`, x, y)),
+				shapesOf,
+				() => 0,
+				new PointCache(),
+			);
+			const labels = [...takenAt].map(([k, [x, y]]) => takenName(`n${k}`, x, y));
+			const names = [...areas].map(
+				([
+					k,
+					{
+						text,
+						at: [x, y],
+						w,
+						classId,
+					},
+				]) => area(`a${k}`, text, box(x - w, y - 8, x + w, y + 8), [x, y], classId),
+			);
+			const beside = [...besides.values()];
+			const kept = set(names, { marks, labels, ground, view, cache, beside });
+			const fresh = set(names, { marks, labels, ground, view, beside });
+			expect(kept.map(({ id, key }) => `${id} ${key}`)).toEqual(
+				fresh.map(({ id, key }) => `${id} ${key}`),
+			);
+		}
+	}
+
+	it('come out kept as they do fresh, over random changes to marks, names, areas and ground', () => {
+		fc.assert(fc.property(fc.array(change, { minLength: 1, maxLength: 12 }), keptAsFresh), {
+			numRuns: 150,
+		});
+	});
+
+	// Regression (2026-12-02, seed -1910206499): a name kept when a name beside a mark came near
+	// it, as it took none of that name's places, did not read those places after; when another
+	// name grew over one of them, it kept a spot that took the last.
+	it('come out kept as they do fresh when a name beside a mark comes near, and another takes one of its places', () => {
+		keptAsFresh([
+			// Set once before the mark's name comes, so the names after are kept through it.
+			{ kind: 'class', k: 0, classId: LAND_CLASS },
+			{ kind: 'beside', k: 0, at: [31, 0], w: 3 },
+			{ kind: 'rename', k: 2, text: 'The Long Heath' },
+		]);
 	});
 });
 

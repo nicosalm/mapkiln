@@ -1,13 +1,16 @@
 <!--
 	The selected road's bends (PLAN D10): a handle at each point its way must pass. Dragged, or
-	moved by the arrow keys while it has the keyboard, a handle moves its bend; Delete takes the
-	bend off; each one undo step. A bend being put on the road from its line shows here too,
-	following the pointer, until it is let go.
+	moved by the arrow keys while it has the keyboard, a handle moves its bend; a double click or
+	Delete takes the bend off, and the road runs as it would without it; each one undo step. A
+	click alone changes nothing on the map: it gives the handle the keyboard, which shows filled,
+	so Delete then takes that bend off and not the road. A bend being put on the road from its
+	line shows here too, following the pointer, until it is let go.
 -->
 <script lang="ts">
-	import { METERS_PER_MM } from './config';
+	import { tick } from 'svelte';
+	import { CLICK_SLOP_PX, METERS_PER_MM } from './config';
 	import type { Editor } from './editor.svelte';
-	import { screenToWorld } from './view';
+	import { type Point, screenToWorld } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -22,9 +25,21 @@
 	};
 	const REMOVE_KEYS = new Set(['Delete', 'Backspace']);
 	const HANDLE =
-		'border-selection bg-surface-raised focus-visible:outline-focus-ring absolute top-0 left-0 z-10 size-3.5 touch-none rounded-full border-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2';
+		'border-selection bg-surface-raised focus:bg-selection focus-visible:outline-focus-ring absolute top-0 left-0 z-10 size-3.5 touch-none rounded-full border-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2';
+	const MAP = '[role="application"]';
 
-	let dragging = $state<number>();
+	/** A press on a handle: its pointer, where it went down, and the bend it holds, taken up once it travels. */
+	interface Press {
+		pointerId: number;
+		index: number;
+		from: Point;
+		ground: Point;
+		bend: Point;
+		taken: boolean;
+	}
+
+	let press = $state<Press>();
+	const dragging = $derived(press?.taken ? press.pointerId : undefined);
 
 	const bends = $derived(editor.canEdit ? editor.bends.bends : []);
 	const newIndex = $derived.by(() => {
@@ -41,28 +56,70 @@
 	}
 
 	function onpointerdown(event: PointerEvent, index: number): void {
+		const bend = bends[index];
+		if (!bend) return;
 		event.preventDefault();
 		event.stopPropagation();
 		const handle = event.currentTarget as HTMLElement;
+		// Keeping the press from the map keeps the keyboard from the handle too: it is given here.
+		handle.focus();
 		handle.setPointerCapture(event.pointerId);
-		dragging = event.pointerId;
-		editor.bends.start(index, groundAt(event, handle.parentElement));
+		press = {
+			pointerId: event.pointerId,
+			index,
+			from: { x: event.clientX, y: event.clientY },
+			ground: groundAt(event, handle.parentElement),
+			bend,
+			taken: false,
+		};
+	}
+
+	/** Where the bend held would stand with the pointer here: moved as far as the pointer, not to it. */
+	function heldAt(event: PointerEvent, held: Press): Point {
+		const ground = groundAt(event, (event.currentTarget as HTMLElement).parentElement);
+		return { x: held.bend.x + ground.x - held.ground.x, y: held.bend.y + ground.y - held.ground.y };
 	}
 
 	function onpointermove(event: PointerEvent): void {
-		if (dragging !== event.pointerId) return;
-		editor.bends.drag(groundAt(event, (event.currentTarget as HTMLElement).parentElement));
+		const held = press;
+		if (held?.pointerId !== event.pointerId) return;
+		if (!held.taken) {
+			if (Math.hypot(event.clientX - held.from.x, event.clientY - held.from.y) <= CLICK_SLOP_PX) return;
+			press = { ...held, taken: true };
+			editor.bends.start(held.index, held.bend);
+		}
+		editor.bends.drag(heldAt(event, held));
 	}
 
 	function onpointerup(event: PointerEvent): void {
-		if (dragging !== event.pointerId) return;
-		dragging = undefined;
-		editor.bends.drop(groundAt(event, (event.currentTarget as HTMLElement).parentElement));
+		const held = press;
+		if (held?.pointerId !== event.pointerId) return;
+		press = undefined;
+		if (held.taken) editor.bends.drop(heldAt(event, held));
 	}
 
 	function cancel(): void {
-		dragging = undefined;
-		editor.bends.cancel();
+		if (press?.taken) editor.bends.cancel();
+		press = undefined;
+	}
+
+	/**
+	 * Takes a bend off from the keyboard, which stays with the bends: with the one now in its
+	 * place, or the last of them, and goes back to the map once none is left.
+	 */
+	async function removeByKey(index: number, handle: HTMLElement): Promise<void> {
+		const map = handle.closest<HTMLElement>(MAP);
+		editor.bends.remove(index);
+		await tick();
+		if (handle.isConnected) return;
+		const left = map?.querySelectorAll<HTMLElement>('button[data-slot="bend-handle"]');
+		(left?.[left.length - 1] ?? map)?.focus();
+	}
+
+	/** Takes a bend off by a double click: the keyboard goes back to the map, with no bend picked. */
+	function removeByClick(index: number, handle: HTMLElement): void {
+		handle.closest<HTMLElement>(MAP)?.focus();
+		editor.bends.remove(index);
 	}
 
 	function onkeydown(event: KeyboardEvent, index: number): void {
@@ -74,7 +131,7 @@
 		if (REMOVE_KEYS.has(event.key)) {
 			event.preventDefault();
 			event.stopPropagation();
-			editor.bends.remove(index);
+			void removeByKey(index, event.currentTarget as HTMLElement);
 			return;
 		}
 		const move = KEY_MOVES[event.key];
@@ -103,6 +160,7 @@
 			{onpointermove}
 			{onpointerup}
 			onpointercancel={cancel}
+			ondblclick={(event) => removeByClick(index, event.currentTarget)}
 			onkeydown={(event) => onkeydown(event, index)}
 		></button>
 	{/if}

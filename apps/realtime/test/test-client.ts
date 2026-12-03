@@ -41,6 +41,8 @@ export class TestClient {
 	readonly awareness = new awarenessProtocol.Awareness(this.doc);
 	readonly messages: ServerMessage[] = [];
 	closed: { code: number; reason: string } | undefined;
+	/** Set once this client closes its socket: from then on it sends nothing, whatever still arrives. */
+	private closing = false;
 
 	private constructor(private readonly ws: HarnessSocket) {
 		clearInterval(this.awareness._checkInterval);
@@ -53,7 +55,7 @@ export class TestClient {
 			const message = encoding.createEncoder();
 			encoding.writeVarUint(message, BinaryKind.sync);
 			syncProtocol.writeUpdate(message, update);
-			this.ws.send(encoding.toUint8Array(message));
+			this.send(encoding.toUint8Array(message));
 		});
 		this.awareness.on('update', ({ added, updated, removed }: AwarenessChange, origin: unknown) => {
 			if (origin === REMOTE || !this.welcomed) return;
@@ -93,7 +95,13 @@ export class TestClient {
 		return this.doc.getMap('test');
 	}
 
+	/** Sends over the socket while this client has not closed it. */
+	private send(message: Uint8Array<ArrayBuffer>): void {
+		if (!this.closing && this.closed === undefined) this.ws.send(message);
+	}
+
 	close(): void {
+		this.closing = true;
 		this.ws.close(NORMAL_CLOSURE);
 	}
 
@@ -102,7 +110,7 @@ export class TestClient {
 		const message = encoding.createEncoder();
 		encoding.writeVarUint(message, BinaryKind.sync);
 		syncProtocol.writeUpdate(message, Y.encodeStateAsUpdate(this.doc));
-		this.ws.send(encoding.toUint8Array(message));
+		this.send(encoding.toUint8Array(message));
 	}
 
 	private onMessage(data: unknown) {
@@ -119,7 +127,7 @@ export class TestClient {
 			const reply = encoding.createEncoder();
 			encoding.writeVarUint(reply, BinaryKind.sync);
 			syncProtocol.readSyncMessage(decoder, reply, this.doc, REMOTE);
-			if (encoding.length(reply) > 1) this.ws.send(encoding.toUint8Array(reply));
+			if (encoding.length(reply) > 1) this.send(encoding.toUint8Array(reply));
 		} else if (kind === BinaryKind.awareness) {
 			awarenessProtocol.applyAwarenessUpdate(
 				this.awareness,
@@ -133,7 +141,7 @@ export class TestClient {
 		const step1 = encoding.createEncoder();
 		encoding.writeVarUint(step1, BinaryKind.sync);
 		syncProtocol.writeSyncStep1(step1, this.doc);
-		this.ws.send(encoding.toUint8Array(step1));
+		this.send(encoding.toUint8Array(step1));
 		if (this.awareness.getLocalState() !== null) this.sendPresence([this.doc.clientID]);
 	}
 
@@ -144,7 +152,7 @@ export class TestClient {
 			message,
 			awarenessProtocol.encodeAwarenessUpdate(this.awareness, ids),
 		);
-		this.ws.send(encoding.toUint8Array(message));
+		this.send(encoding.toUint8Array(message));
 	}
 }
 

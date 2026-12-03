@@ -46,9 +46,16 @@ export async function readVersionUpload(form: FormData): Promise<VersionUpload |
 
 export type StoredVersion = { id: string } | 'forbidden' | 'limit';
 
+/** A world's versions as Postgres lists them, to those who may edit it alone: none for anyone else. */
+async function listed(supabase: SupabaseClient, worldId: string): Promise<string[] | undefined> {
+	const { data, error } = await supabase.rpc('world_history', { p_world_id: worldId });
+	return error ? undefined : ((data as { id: string }[] | null) ?? []).map(({ id }) => id);
+}
+
 /**
- * Keeps a version: its state in R2 before Postgres lists it, so a listed version is never
- * missing, and gone again where Postgres refuses it.
+ * Keeps a version, for someone who may edit its world, asked before anything is written: its
+ * state in R2 before Postgres lists it, so a listed version is never missing, and gone again
+ * where Postgres refuses it.
  */
 export async function storeVersion(
 	blobs: VersionBlobs,
@@ -56,6 +63,7 @@ export async function storeVersion(
 	worldId: string,
 	upload: VersionUpload,
 ): Promise<StoredVersion> {
+	if (!(await listed(supabase, worldId))) return 'forbidden';
 	const id = crypto.randomUUID();
 	const object = versionObject(worldId, id);
 	await blobs.put(object, upload.state);
@@ -79,8 +87,6 @@ export async function readVersion(
 	worldId: string,
 	versionId: string,
 ): Promise<R2ObjectBody | undefined> {
-	const { data, error } = await supabase.rpc('world_history', { p_world_id: worldId });
-	const listed = (data as { id: string }[] | null)?.some(({ id }) => id === versionId);
-	if (error || !listed) return undefined;
+	if (!(await listed(supabase, worldId))?.includes(versionId)) return undefined;
 	return (await blobs.get(versionObject(worldId, versionId))) ?? undefined;
 }

@@ -23,8 +23,10 @@
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
+	import { isControl, keepsKey } from '#lib/editor/key-guards.js';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
+	import MenuButton from '#lib/editor/menu-button.svelte';
 	import People from '#lib/editor/people.svelte';
 	import Pointers from '#lib/editor/pointers.svelte';
 	import RoomNotices from '#lib/editor/room-notices.svelte';
@@ -46,7 +48,6 @@
 	import type { ExportFormat } from '#lib/export/export.js';
 	import ExportDialog from '#lib/export/export-dialog.svelte';
 	import { notify } from '#lib/notify.js';
-	import { MENU_WIDTH } from '#lib/styles/surfaces.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
@@ -103,9 +104,6 @@
 			: undefined,
 	);
 	let exportOpen = $state(false);
-	/** The Export menu, and its button's tooltip, which keeps out of the menu's way while it is open. */
-	let exportMenuOpen = $state(false);
-	let exportTipOpen = $state(false);
 	let exportFormat = $state<ExportFormat>('image');
 	let world: OpenWorld | undefined;
 
@@ -130,21 +128,16 @@
 		return scene ? { ...UPDATING, since: waitingSince } : { ...OPENING, since: openingSince };
 	});
 
-	function isTyping(target: EventTarget | null): boolean {
-		return (
-			target instanceof HTMLElement &&
-			(target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-		);
-	}
-
 	/**
 	 * A shortcut's handler. It always keeps the key from the browser, so a shortcut held down or
 	 * pressed quickly never falls through to the browser's own (page zoom, for one). The action
-	 * itself runs again on a held key only when `repeats` says it should.
+	 * itself runs again on a held key only when `repeats` says it should. A key that belongs to
+	 * where it is pressed is no shortcut, nor is one already taken: Escape closing a menu, a
+	 * dialog or a tooltip closes that alone.
 	 */
 	function run(action: (editor: Editor) => void, { repeats = false } = {}) {
 		return (event: KeyboardEvent) => {
-			if (isTyping(event.target) || current.status !== 'ready') return;
+			if (event.defaultPrevented || keepsKey(event.target) || current.status !== 'ready') return;
 			event.preventDefault();
 			if (!event.repeat || repeats) action(current.editor);
 		};
@@ -259,19 +252,27 @@
 			// The library skips held keys by default; `run` decides what a held key does.
 			{ ignore: (event) => event.isComposing },
 		);
+		// Space held moves the map, wherever a click left the keyboard. A control the keyboard
+		// itself was brought to is pressed by Space, as everywhere.
+		let reachedByKeys = false;
+		const onFocusIn = (event: FocusEvent) => {
+			reachedByKeys = event.target instanceof Element && event.target.matches(':focus-visible');
+		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === SPACE && !isTyping(event.target)) {
-				event.preventDefault();
-				spaceHeld = true;
-			}
+			if (event.key !== SPACE || keepsKey(event.target)) return;
+			if (reachedByKeys && isControl(event.target)) return;
+			event.preventDefault();
+			spaceHeld = true;
 		};
 		const onKeyUp = (event: KeyboardEvent) => {
 			if (event.key === SPACE) spaceHeld = false;
 		};
+		window.addEventListener('focusin', onFocusIn);
 		window.addEventListener('keydown', onKeyDown);
 		window.addEventListener('keyup', onKeyUp);
 		return () => {
 			unbind();
+			window.removeEventListener('focusin', onFocusIn);
 			window.removeEventListener('keydown', onKeyDown);
 			window.removeEventListener('keyup', onKeyUp);
 		};
@@ -386,33 +387,13 @@
 						<Tooltip.Content side="bottom">{historyShut ?? HISTORY_LABEL}</Tooltip.Content>
 					</Tooltip.Root>
 				{/if}
-				<DropdownMenu.Root
-					bind:open={exportMenuOpen}
-					onOpenChange={(opened) => {
-						if (opened) exportTipOpen = false;
-					}}
-				>
-					<Tooltip.Root bind:open={exportTipOpen} disabled={exportMenuOpen}>
-						<Tooltip.Trigger>
-							{#snippet child({ props: tooltipProps })}
-								<DropdownMenu.Trigger {...tooltipProps}>
-									{#snippet child({ props })}
-										<Button {...props} variant="ghost" size="icon" aria-label={EXPORT_LABEL}>
-											<DownloadIcon />
-										</Button>
-									{/snippet}
-								</DropdownMenu.Trigger>
-							{/snippet}
-						</Tooltip.Trigger>
-						<Tooltip.Content side="bottom">{EXPORT_LABEL}</Tooltip.Content>
-					</Tooltip.Root>
-					<DropdownMenu.Content align="end" class={MENU_WIDTH}>
-						<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image…</DropdownMenu.Item>
-						<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG…</DropdownMenu.Item>
-						<DropdownMenu.Separator />
-						<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
-					</DropdownMenu.Content>
-				</DropdownMenu.Root>
+				<!-- Quiet while its dialog is open: see the menu button. -->
+				<MenuButton label={EXPORT_LABEL} icon={DownloadIcon} quiet={exportOpen}>
+					<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image…</DropdownMenu.Item>
+					<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG…</DropdownMenu.Item>
+					<DropdownMenu.Separator />
+					<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
+				</MenuButton>
 			{/if}
 			<AccountControl />
 		</div>

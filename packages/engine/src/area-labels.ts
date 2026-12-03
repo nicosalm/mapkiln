@@ -853,6 +853,20 @@ export function areaLabels(
 			return beside !== undefined && meetsBox(beside.covers, round, 0) && takesLast(index, laid);
 		});
 	};
+	/**
+	 * What a name kept as it was reads now of the names beside marks that changed near it: the
+	 * places it took none of stay open only while nothing else takes them, so it reads them.
+	 */
+	const nearChanged = (laid: readonly Bounds[]): Bounds => {
+		let page = NOWHERE;
+		if (changedBesides.length === 0 || laid.length === 0) return page;
+		const round = grown(boxRound(laid), spacingM);
+		for (const index of changedBesides) {
+			const beside = besides[index];
+			if (beside && meetsBox(beside.covers, round, 0)) page = joined(page, beside.covers);
+		}
+		return page;
+	};
 	const named = names
 		.flatMap((name) => {
 			const rule = style.areas[name.classId];
@@ -911,7 +925,11 @@ export function areaLabels(
 				items.push(last.item);
 				boxesOf.set(last.item.id, last.boxes);
 			}
-			placedNow.set(name.id, last);
+			const now = nearChanged(last.boxes);
+			placedNow.set(
+				name.id,
+				now.minX > now.maxX ? last : { ...last, reads: joined(last.reads, grown(now, spacingM)) },
+			);
 			continue;
 		}
 		cache.worked += 1;

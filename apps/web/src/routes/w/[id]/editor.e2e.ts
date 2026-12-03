@@ -350,6 +350,78 @@ test('switches tools from the keyboard', async ({ page }) => {
 	await expect(page.getByRole('radio', { name: 'Land' })).toHaveAttribute('aria-checked', 'true');
 });
 
+// Regression: the editor's keys ran while a menu or a dialog had the keyboard. Escape on the
+// Style menu closed the Outline too, a letter typed in a menu or in the Export dialog picked a
+// tool behind it, and the dialog, opened from its menu by the keyboard, was left without it.
+test('leaves a key pressed in a menu or a dialog to that: Escape closes it alone, and a letter picks no tool', async ({
+	page,
+}) => {
+	await newWorld(page);
+	await page.keyboard.press('Shift+Digit2');
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline).toBeVisible();
+	const select = page.getByRole('radio', { name: 'Select' });
+	await expect(select).toHaveAttribute('aria-checked', 'true');
+
+	await page.getByRole('button', { name: 'Style' }).click();
+	await expect(page.getByRole('menu')).toBeVisible();
+	await page.keyboard.press('m');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	await expect(outline).toBeVisible();
+	await expect(select).toHaveAttribute('aria-checked', 'true');
+
+	await page.getByRole('button', { name: 'Export', exact: true }).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('menuitem', { name: 'Export image…' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	const dialog = page.getByRole('dialog', { name: 'Export image' });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator(':focus')).toHaveCount(1);
+	await page.keyboard.press('m');
+	await expect(select).toHaveAttribute('aria-checked', 'true');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await expect(outline).toBeVisible();
+});
+
+// Regression: Space held moves the map, and the page took it from every button too, so Space
+// pressed none of them.
+test('presses the button the keyboard is on with Space, and still moves the map with Space held after a click', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	const drag = async () => {
+		await page.mouse.move(from.x, from.y);
+		await page.mouse.down();
+		await page.mouse.move(from.x + STROKE_RADIUS_PX, from.y + STROKE_RADIUS_PX, {
+			steps: STROKE_STEPS,
+		});
+		await page.mouse.up();
+	};
+
+	// The keyboard brought to a button: Space presses it.
+	await page.keyboard.press('b');
+	const grid = page.getByRole('button', { name: 'Show grid' });
+	await grid.focus();
+	await page.keyboard.press('Space');
+	await expect(page.getByRole('button', { name: 'Hide grid' })).toBeVisible();
+
+	// A tool clicked keeps the keyboard, and Space held then moves the map: nothing is painted.
+	await page.getByRole('radio', { name: 'Land' }).click();
+	const strokes = Number(await canvas.getAttribute('data-op-count'));
+	await page.keyboard.down('Space');
+	await drag();
+	await page.keyboard.up('Space');
+	await expect(canvas).toHaveAttribute('data-op-count', String(strokes));
+	await drag();
+	await expect(canvas).toHaveAttribute('data-op-count', String(strokes + 1));
+});
+
 test('shows each tool’s key in the corner of its button, clear of its icon’s ink', async ({
 	page,
 }) => {
@@ -751,7 +823,7 @@ test('finds a name by typing part of it, from its key or the top bar, and goes t
 
 	// Its key opens the field ready to type in; the name chosen is selected.
 	const field = page.getByPlaceholder('Type part of a name');
-	await page.keyboard.press('ControlOrMeta+f');
+	await page.keyboard.press('ControlOrMeta+k');
 	await expect(field).toBeFocused();
 	await page.keyboard.type('grey');
 	await expect(page.getByRole('option', { name: /^Greywood/ })).toBeVisible();

@@ -82,7 +82,8 @@ async function withWorkers<T>(
 	work: (workers: ExportWorker[]) => Promise<T>,
 ): Promise<T> {
 	signal.throwIfAborted();
-	const count = Math.max(1, Math.min(MAX_WORKERS, navigator.hardwareConcurrency - 1));
+	// A browser that does not say how many cores it has draws in one worker.
+	const count = Math.max(1, Math.min(MAX_WORKERS, (navigator.hardwareConcurrency ?? 1) - 1));
 	const workers = Array.from({ length: count }, exportWorker);
 	let stopped: (reason: unknown) => void = () => {};
 	const aborted = new Promise<never>((_, reject) => {
