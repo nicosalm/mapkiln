@@ -36,13 +36,17 @@ export interface MapState {
 	settings: WorldRead['settings'];
 	style: StylePack;
 	typeface: WorldRead['typeface'];
+	/** What is shown on the sheet a print is laid on, titled by the world's name, its scale in the world's units. */
+	sheet: WorldRead['sheet'];
+	title: string;
+	units: WorldMeta['units'];
 	content: ContentPack;
 	frame: WorldFrame;
 	bounds: Bounds;
 }
 
-/** A world's state as its document reads now. */
-export function mapState(meta: WorldMeta, read: WorldRead): MapState {
+/** A world's state as its document reads now, under the name it has. */
+export function mapState(meta: WorldMeta, read: WorldRead, name: string): MapState {
 	return {
 		layers: read.layers,
 		zones: read.zones,
@@ -55,6 +59,9 @@ export function mapState(meta: WorldMeta, read: WorldRead): MapState {
 		settings: read.settings,
 		style: resolveStyle(read.style),
 		typeface: read.typeface,
+		sheet: read.sheet,
+		title: name,
+		units: meta.units,
 		content: resolveContentPack(meta.packs),
 		frame: worldFrame(meta),
 		bounds: worldBounds(meta),
@@ -87,5 +94,8 @@ export function deriveInput(state: MapState): DeriveInput {
 		typeface: state.typeface,
 		content: state.content,
 		settings: state.settings,
+		...(state.sheet.length > 0
+			? { sheet: { parts: state.sheet, title: state.title, units: state.units } }
+			: {}),
 	};
 }

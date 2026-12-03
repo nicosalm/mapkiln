@@ -404,6 +404,20 @@ export interface Scene {
 	marks?: MarkItem[];
 	/** The names set on the map, drawn over everything else in this order; absent where there is none. */
 	labels?: LabelItem[];
+	/** The sheet a print is laid on, drawn over the names; absent where nothing of it is shown. */
+	sheet?: SheetItems;
+}
+
+/**
+ * The sheet a print of the map is laid on (PLAN M6): the part of the page it covers, and what
+ * is drawn round the map and over it, flat on the page: its marks, then its words over them.
+ */
+export interface SheetItems {
+	bounds: Bounds;
+	/** Where its frame cuts the map: nothing of the map is drawn past it. Absent with no frame. */
+	cut?: Bounds;
+	marks: MarkItem[];
+	labels: LabelItem[];
 }
 
 export {

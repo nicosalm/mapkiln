@@ -22,6 +22,7 @@ import {
 	setLabelSize,
 	setNameBeside,
 	setNameReach,
+	setSheetParts,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
@@ -52,6 +53,7 @@ import {
 	type Polity,
 	type RouteEnd,
 	type RouteFeature,
+	type SheetPart,
 	STANDING,
 	type Standing,
 	type StrokeSample,
@@ -63,7 +65,6 @@ import {
 	zoneStanding,
 } from '@map/engine';
 import {
-	COLOR_STYLE,
 	type ContentPack,
 	DEFAULT_STYLE,
 	type PointClass,
@@ -408,6 +409,8 @@ export class Editor {
 	style = $state.raw<StylePack>(DEFAULT_STYLE);
 	/** The typeface the world's names are set in. */
 	typeface = $state<Typeface>(DEFAULT_TYPEFACE);
+	/** What is shown on the sheet a print is laid on (PLAN M6): nothing until the world says. */
+	sheet = $state.raw<SheetPart[]>([]);
 
 	/** Every stroke in the world, per paint layer. */
 	layers = $state.raw<WorldLayers>(NO_LAYERS);
@@ -1171,15 +1174,10 @@ export class Editor {
 		setWorldSetting(this.world.session, { id, value: null });
 	}
 
-	/** Whether the world is drawn in color. */
-	get colorShown(): boolean {
-		return this.style === COLOR_STYLE;
-	}
-
-	/** Draws the world in color, or without: one undo step. */
-	toggleColor(): void {
-		if (!this.canEdit) return;
-		setWorldStyle(this.world.session, (this.colorShown ? DEFAULT_STYLE : COLOR_STYLE).id);
+	/** Draws the world in another style: one undo step, and none for the style it has. */
+	setStyle(id: string): void {
+		if (!this.canEdit || id === this.style.id) return;
+		setWorldStyle(this.world.session, id);
 	}
 
 	/** Sets the world's names in another typeface: one undo step. */
@@ -2999,10 +2997,25 @@ export class Editor {
 			settings: this.settings,
 			style: this.style,
 			typeface: this.typeface,
+			sheet: this.sheet,
+			title: this.world.summary.name,
+			units: this.world.meta.units,
 			content: this.content,
 			frame: this.frame,
 			bounds: this.bounds,
 		});
+	}
+
+	/**
+	 * Shows these parts of the sheet a print is laid on, and no other: one undo step. The sheet
+	 * lies round the whole world, so a part turned on fits the world to the canvas, where it is
+	 * seen.
+	 */
+	setSheet(parts: readonly SheetPart[]): void {
+		if (!this.canEdit) return;
+		const added = parts.some((part) => !this.sheet.includes(part));
+		setSheetParts(this.world.session, parts);
+		if (added) this.fitWorld();
 	}
 
 	/** Shows a derived map: the scene, the ground under the pointer, and where names stand. */
@@ -3042,6 +3055,7 @@ export class Editor {
 			peaks,
 			style,
 			typeface,
+			sheet,
 			settings,
 			quarantined,
 		} = readWorld(this.world.doc);
@@ -3081,6 +3095,7 @@ export class Editor {
 		}
 		this.style = resolveStyle(style);
 		this.typeface = typeface;
+		this.sheet = sheet;
 		this.settings = settings;
 		this.syncUndoState();
 		this.revision += 1;

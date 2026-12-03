@@ -62,6 +62,7 @@ export {
 } from './route-items';
 export { type Crossing, thinnedStroke, type Way } from './routes';
 export { inputDigest, restoreScene, type SceneSnapshot, snapshotScene } from './scene-snapshot';
+export { SHEET_PARTS, type SheetInput, type SheetPart } from './sheet';
 export { type StrokeSample, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';
 export type { Summit } from './terrain/heightfield';

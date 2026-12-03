@@ -32,6 +32,8 @@ const MM_PER_INCH = 25.4;
 export const DEFAULT_SURFACE_PIXELS_PER_MM = 10;
 /** The open sea is smooth: this many pixels across each cell of the sea floor show all of it. */
 const SEA_PIXELS_PER_CELL = 2;
+/** The clip a document's map is cut by where the sheet's frame cuts it. */
+const CUT_ID = 'sheet-cut';
 
 export interface SvgOptions {
 	/** Resolution of the surface on paper. */
@@ -91,9 +93,12 @@ export function colorsOf(palette: ResolvedPalette): Record<ColorRole, Rgb> {
 }
 
 /**
- * The images a scene's surface is embedded as within `drawn`, back to front: the sea floor's
- * whole extent as one, then one per tile of the page. Lifted ground shows north of where it
- * lies, so the tiles north of each tile are drawn as far as its ground can reach.
+ * The images a scene's surface is embedded as within `drawn`, back to front: the open sea as
+ * one, then one per tile of the page. The open sea is drawn over its floor's whole grid, which
+ * lies round the land alone, and as far as `drawn` goes past it, in whole cells of the grid:
+ * out there the water is as at the grid's edge, and its texture stops at no edge out at sea.
+ * Lifted ground shows north of where it lies, so the tiles north of each tile are drawn as far
+ * as its ground can reach.
  */
 export function surfacePieces(scene: Scene, pixelsPerMm: number, drawn: Bounds): SurfacePiece[] {
 	const [first] = scene.items;
@@ -101,16 +106,20 @@ export function surfacePieces(scene: Scene, pixelsPerMm: number, drawn: Bounds):
 	const pieces: SurfacePiece[] = [];
 	if (scene.sea) {
 		const { cellM, originI, originJ, width, height } = scene.sea;
+		const minI = Math.min(originI, Math.floor(drawn.minX / cellM));
+		const minJ = Math.min(originJ, Math.floor(drawn.minY / cellM));
+		const maxI = Math.max(originI + width, Math.ceil(drawn.maxX / cellM));
+		const maxJ = Math.max(originJ + height, Math.ceil(drawn.maxY / cellM));
 		pieces.push({
 			id: 'sea',
 			bounds: {
-				minX: originI * cellM,
-				minY: originJ * cellM,
-				maxX: (originI + width) * cellM,
-				maxY: (originJ + height) * cellM,
+				minX: minI * cellM,
+				minY: minJ * cellM,
+				maxX: maxI * cellM,
+				maxY: maxJ * cellM,
 			},
-			width: width * SEA_PIXELS_PER_CELL,
-			height: height * SEA_PIXELS_PER_CELL,
+			width: (maxI - minI) * SEA_PIXELS_PER_CELL,
+			height: (maxJ - minJ) * SEA_PIXELS_PER_CELL,
 		});
 	}
 	const tileM = first.cellM * SURFACE_TILE_CELLS;
@@ -226,6 +235,7 @@ function marksToSvg(
 	marks: readonly MarkItem[],
 	liftPerM: number,
 	palette: ResolvedPalette,
+	group = 'marks',
 ): string {
 	if (marks.length === 0) return '';
 	const drawn = marks.map(({ id, x, y, heightM, shapes }) => {
@@ -234,7 +244,7 @@ function marksToSvg(
 		);
 		return `<g data-id="${attribute(id)}" transform="translate(${x} ${y - heightM * liftPerM})">${elements.join('')}</g>`;
 	});
-	return `<g data-id="marks">${drawn.join('')}</g>`;
+	return `<g data-id="${group}">${drawn.join('')}</g>`;
 }
 
 function rounded(value: number): number {
@@ -270,6 +280,7 @@ function labelsToSvg(
 	liftPerM: number,
 	palette: ResolvedPalette,
 	faces: FaceSet,
+	group = 'labels',
 ): string {
 	const drawn = labels.flatMap(
 		({ id, text, x, y, heightM, face: faceId, emM, color, halo, glyphs }) => {
@@ -296,7 +307,7 @@ function labelsToSvg(
 			];
 		},
 	);
-	return drawn.length > 0 ? `<g data-id="labels">${drawn.join('')}</g>` : '';
+	return drawn.length > 0 ? `<g data-id="${group}">${drawn.join('')}</g>` : '';
 }
 
 /** Serializes a scene as SVG at its design scale (1 user unit = 1 world meter). */
@@ -330,7 +341,24 @@ export function sceneToSvg(
 	const labels = options.faces
 		? labelsToSvg(scene.labels ?? [], scene.terrain.liftPerM, palette, options.faces)
 		: '';
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}">${ground}${lines}${marks}${labels}</svg>`;
+	// The sheet lies flat over everything the map draws: its paper covers even the names.
+	const sheet = scene.sheet
+		? `<g data-id="sheet">${marksToSvg(scene.sheet.marks, 0, palette, 'sheet/marks')}${
+				options.faces
+					? labelsToSvg(scene.sheet.labels, 0, palette, options.faces, 'sheet/labels')
+					: ''
+			}</g>`
+		: '';
+	const map = `${ground}${lines}${marks}${labels}`;
+	const cut = scene.sheet?.cut;
+	// Where the sheet's frame cuts the map, nothing of the map is drawn past it.
+	const cutMap = cut
+		? `<defs><clipPath id="${CUT_ID}"><rect x="${cut.minX}" y="${cut.minY}" width="${cut.maxX - cut.minX}" height="${cut.maxY - cut.minY}"/></clipPath></defs><g clip-path="url(#${CUT_ID})">${map}</g>`
+		: map;
+	// Pixels are whole, so their shape differs a little from what they show: it is stretched
+	// over them, as the surface drawn beside it fills them.
+	const fit = options.pixels ? ' preserveAspectRatio="none"' : '';
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}"${fit}>${cutMap}${sheet}</svg>`;
 }
 
 export function pixelsForMm(mm: number, dpi: number): number {

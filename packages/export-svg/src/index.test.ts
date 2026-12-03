@@ -1,4 +1,10 @@
-import { deriveMap, type PointFeature, type RouteFeature, type SurfaceOp } from '@map/engine';
+import {
+	deriveMap,
+	type PointFeature,
+	type RouteFeature,
+	type SheetInput,
+	type SurfaceOp,
+} from '@map/engine';
 import { fantasyPack, inkStyle } from '@map/packs';
 import { GLYPH_STRIDE, groundSource, type LabelItem } from '@map/scene';
 import { testFaces } from '@map/text/testing';
@@ -18,6 +24,8 @@ const EXTENT = { minX: -HALF_M * 2, minY: -HALF_M, maxX: HALF_M * 2, maxY: HALF_
 const ISLAND_HALF_M = 200_000;
 /** Coarse on purpose: the tests check what is drawn, not how finely. */
 const OPTIONS = { surfacePixelsPerMm: 2 };
+/** How finely the backend draws the open sea: pixels across a cell of the sea floor. */
+const SEA_PIXELS_PER_CELL = 2;
 /** A five-pointed star is an outline through its five points and the corner between each two. */
 const STAR_CORNERS = 10;
 
@@ -95,6 +103,68 @@ describe('sceneToSvg', () => {
 			pixels: { width: 800, height: 400 },
 		});
 		expect(sized).toContain('width="800" height="400"');
+	});
+
+	// Regression: an image's height is a whole number of pixels, so its shape differs a little
+	// from the part of the map it shows. Fitted inside, the vectors stood half a pixel short of
+	// its top and its bottom, where the surface showed through the sheet's paper.
+	it('stretches what it shows over the very pixels asked for, and keeps its shape on paper', () => {
+		const { scene } = deriveMap({
+			layers: { surface: [island], relief: [], cover: [], political: [] },
+			frame: { quantumM: 10, seed: 7 },
+			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		});
+		const sized = sceneToSvg(scene, inkStyle.palette.light, {
+			...OPTIONS,
+			vectorsOnly: true,
+			pixels: { width: 801, height: 400 },
+		});
+		const root = (svg: string) => svg.slice(0, svg.indexOf('>') + 1);
+		expect(root(sized)).toContain('preserveAspectRatio="none"');
+		expect(root(sceneToSvg(scene, inkStyle.palette.light, OPTIONS))).not.toContain(
+			'preserveAspectRatio',
+		);
+	});
+
+	// Regression: the open sea was drawn over its floor's grid alone, the land's box and a
+	// margin, so on a sheet of the whole world its texture stopped at an edge out at sea.
+	it('draws the open sea as far as the document goes, past where its floor is known', () => {
+		const { scene } = deriveMap({
+			layers: { surface: [island], relief: [], cover: [], political: [] },
+			frame: { quantumM: 10, seed: 7 },
+			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		});
+		const floor = scene.sea;
+		if (!floor) throw new Error('an island has a sea floor round it');
+		// The floor is known round the island alone.
+		expect(floor.originI * floor.cellM).toBeGreaterThan(EXTENT.minX);
+		const [sea] = surfacePieces(scene, OPTIONS.surfacePixelsPerMm, EXTENT);
+		expect(sea?.id).toBe('sea');
+		const { bounds, width, height } = sea ?? { bounds: EXTENT, width: 0, height: 0 };
+		expect(bounds.minX).toBeLessThanOrEqual(EXTENT.minX);
+		expect(bounds.minY).toBeLessThanOrEqual(EXTENT.minY);
+		expect(bounds.maxX).toBeGreaterThanOrEqual(EXTENT.maxX);
+		expect(bounds.maxY).toBeGreaterThanOrEqual(EXTENT.maxY);
+		// As finely as where the floor is known: so many pixels to each of its cells.
+		expect(width / ((bounds.maxX - bounds.minX) / floor.cellM)).toBe(SEA_PIXELS_PER_CELL);
+		expect(height / ((bounds.maxY - bounds.minY) / floor.cellM)).toBe(SEA_PIXELS_PER_CELL);
+		// A document of the island alone keeps the sea its floor is known under.
+		const near = {
+			minX: -ISLAND_HALF_M,
+			minY: -ISLAND_HALF_M,
+			maxX: ISLAND_HALF_M,
+			maxY: ISLAND_HALF_M,
+		};
+		expect(surfacePieces(scene, OPTIONS.surfacePixelsPerMm, near)[0]?.bounds).toEqual({
+			minX: floor.originI * floor.cellM,
+			minY: floor.originJ * floor.cellM,
+			maxX: (floor.originI + floor.width) * floor.cellM,
+			maxY: (floor.originJ + floor.height) * floor.cellM,
+		});
 	});
 
 	it('draws the same document from a surface drawn piece by piece elsewhere', () => {
@@ -374,13 +444,14 @@ describe('sceneToSvg labels', () => {
 		y: -30_000,
 	};
 	const { light } = inkStyle.palette;
-	const named = async (names: Record<string, string>) => {
+	const named = async (names: Record<string, string>, sheet?: SheetInput) => {
 		const faces = await testFaces();
 		const { scene } = deriveMap({
 			layers: { surface: [island], relief: [], cover: [], political: [] },
 			points: [town],
 			names,
 			faces,
+			...(sheet ? { sheet } : {}),
 			frame: { quantumM: 10, seed: 7 },
 			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
 			style: inkStyle,
@@ -460,6 +531,43 @@ describe('sceneToSvg labels', () => {
 		const { svg } = await named({ e_holt: 'Holt <&> "Wick"' });
 		expect(svg).toContain('data-name="Holt &lt;&amp;&gt; &quot;Wick&quot;"');
 		expect(svg).not.toContain('<&>');
+	});
+
+	it('lays the sheet over the names, its marks under its words, in vectors only as well', async () => {
+		const { scene, faces, svg } = await named(
+			{ e_holt: 'Holt' },
+			{ parts: ['frame', 'title', 'north', 'scale'], title: 'Kestria', units: 'km' },
+		);
+		const sheet = svg.indexOf('<g data-id="sheet">');
+		expect(sheet).toBeGreaterThan(svg.indexOf('<g data-id="labels">'));
+		expect(svg.indexOf('<g data-id="sheet/marks">')).toBeGreaterThan(sheet);
+		expect(svg.indexOf('<g data-id="sheet/labels">')).toBeGreaterThan(
+			svg.indexOf('<g data-id="sheet/marks">'),
+		);
+		expect(svg).toContain('data-name="KESTRIA"');
+		const frame = svg.slice(svg.indexOf('<g data-id="sheet/frame"')).split('</g>')[0] ?? '';
+		expect(frame).toContain(`fill="${light.paper}"`);
+		expect(frame).toContain(`fill="${light.symbol}"`);
+		const vectors = sceneToSvg(scene, light, { ...OPTIONS, faces, vectorsOnly: true });
+		expect(vectors).toContain('<g data-id="sheet">');
+		expect(vectors).toContain('data-name="KESTRIA"');
+	});
+
+	it('cuts the map where the sheet’s frame does, and the sheet not at all', async () => {
+		const parts = { title: 'Kestria', units: 'km' as const };
+		const { svg } = await named({ e_holt: 'Holt' }, { parts: ['frame', 'title'], ...parts });
+		const clip = svg.indexOf('<g clip-path="url(#sheet-cut)">');
+		expect(svg).toMatch(
+			/<clipPath id="sheet-cut"><rect x="-2000000" y="-1000000" width="4000000" height="2000000"\/><\/clipPath>/,
+		);
+		expect(clip).toBeGreaterThan(-1);
+		expect(svg.indexOf('<g data-id="labels">')).toBeGreaterThan(clip);
+		// The sheet is drawn after the cut map closes, outside it.
+		expect(svg.lastIndexOf('</g><g data-id="sheet">')).toBeGreaterThan(
+			svg.indexOf('<g data-id="labels">'),
+		);
+		const { svg: unframed } = await named({ e_holt: 'Holt' }, { parts: ['title'], ...parts });
+		expect(unframed).not.toContain('clip-path');
 	});
 
 	it('draws no label without the faces it is set in', async () => {

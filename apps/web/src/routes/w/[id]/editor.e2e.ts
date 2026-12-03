@@ -1,4 +1,4 @@
-import { COLOR_STYLE, DEFAULT_STYLE, type StylePack } from '@map/packs';
+import { atlasStyle, DEFAULT_STYLE, parchmentStyle, type StylePack } from '@map/packs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const STROKE_STEPS = 20;
@@ -9,6 +9,8 @@ const SLIDER_DRAG_STEPS = 4;
 const SEA_INSET_PX = 40;
 /** Screens round a color a little differently: a channel may be this far off, of 255. */
 const COLOR_TOLERANCE = 3;
+/** The most a color's channel holds. */
+const CHANNEL_MAX = 255;
 /** Ground without color has its red, green and blue within this of each other, of 255. */
 const NEUTRAL_WITHIN = 12;
 type Scheme = 'light' | 'dark';
@@ -109,19 +111,32 @@ async function expectDrawnIn(page: Page, canvas: Locator, style: StylePack, sche
 	const box = await canvas.boundingBox();
 	if (!box) throw new Error('canvas not visible');
 	const deep = channels(style.palette[scheme][style.terrain.water.deep]);
+	// The open sea is its deep tone under the print's grain, which moves a channel by no more
+	// than its strength.
+	const grain = Math.ceil(style.terrain.grain.strength * CHANNEL_MAX);
 	await expect
 		.poll(async () => {
 			const sea = await colorAt(page, canvas, box.width - SEA_INSET_PX, SEA_INSET_PX);
 			return Math.max(...sea.map((channel, k) => Math.abs(channel - (deep[k] ?? 0))));
 		})
-		.toBeLessThanOrEqual(COLOR_TOLERANCE);
+		.toBeLessThanOrEqual(COLOR_TOLERANCE + grain);
 	const [red = 0, green = 0, blue = 0] = await colorAt(page, canvas, box.width / 2, box.height / 2);
-	if (style === COLOR_STYLE) {
+	if (style === atlasStyle) {
 		expect(green).toBeGreaterThan(red);
 		expect(green).toBeGreaterThan(blue);
+	} else if (style === parchmentStyle) {
+		// Old paper: warm, its red above its blue.
+		expect(red).toBeGreaterThan(blue);
 	} else {
 		expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(NEUTRAL_WITHIN);
 	}
+}
+
+/** Draws the world in a style, chosen from the Style menu, which stays open for another. */
+async function chooseStyle(page: Page, style: StylePack) {
+	await page.getByRole('button', { name: 'Style' }).click();
+	await page.getByRole('menuitemradio', { name: style.name }).click();
+	await page.keyboard.press('Escape');
 }
 
 /** A guest turns the theme with the bar's button; someone signed in (the mock account) chooses it in the account menu. */
@@ -165,7 +180,7 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 	const controls = [
 		bar.getByRole('link', { name: 'All worlds' }),
 		bar.getByRole('radio', { name: 'Terrain' }),
-		bar.getByRole('button', { name: 'Color' }),
+		bar.getByRole('button', { name: 'Style' }),
 		bar.getByRole('radio', { name: 'Sans' }),
 		bar.getByRole('button', { name: /^Find/ }),
 		bar.getByRole('button', { name: 'World settings' }),
@@ -177,7 +192,7 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 	);
 	expect(new Set(heights).size).toBe(1);
 	for (const [name, label] of [
-		[/^Color$/, 'Color'],
+		[/^Style$/, 'Style'],
 		[/^Find/, 'Find a name'],
 		[/^Export$/, 'Export'],
 	] as const) {
@@ -241,36 +256,37 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await page.keyboard.press('ControlOrMeta+0');
-	const color = page.getByRole('button', { name: 'Color' });
+	const styleButton = page.getByRole('button', { name: 'Style' });
 	// The pointer rests on the button from here on: no brush is drawn over the map.
-	await color.hover();
-	await expect(color).toHaveAttribute('aria-pressed', 'false');
+	await styleButton.hover();
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
 
-	await color.click();
-	await expect(color).toHaveAttribute('aria-pressed', 'true');
-	await expectDrawnIn(page, canvas, COLOR_STYLE, 'light');
+	await chooseStyle(page, atlasStyle);
+	await styleButton.hover();
+	await expectDrawnIn(page, canvas, atlasStyle, 'light');
 
-	// Switching color is a change to the world like any other: one undo step.
+	// Choosing a style is a change to the world like any other: one undo step.
 	await page.keyboard.press('ControlOrMeta+z');
-	await expect(color).toHaveAttribute('aria-pressed', 'false');
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
 	await page.keyboard.press('ControlOrMeta+Shift+z');
-	await expect(color).toHaveAttribute('aria-pressed', 'true');
+	await expectDrawnIn(page, canvas, atlasStyle, 'light');
+
+	await chooseStyle(page, parchmentStyle);
+	await styleButton.hover();
+	await expectDrawnIn(page, canvas, parchmentStyle, 'light');
 
 	await chooseTheme(page, 'dark');
-	await color.hover();
-	await expectDrawnIn(page, canvas, COLOR_STYLE, 'dark');
+	await styleButton.hover();
+	await expectDrawnIn(page, canvas, parchmentStyle, 'dark');
 
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	await expect(color).toHaveAttribute('aria-pressed', 'true');
 	await page.keyboard.press('ControlOrMeta+0');
-	await color.hover();
-	await expectDrawnIn(page, canvas, COLOR_STYLE, 'dark');
+	await styleButton.hover();
+	await expectDrawnIn(page, canvas, parchmentStyle, 'dark');
 
-	await color.click();
-	await expect(color).toHaveAttribute('aria-pressed', 'false');
+	await chooseStyle(page, DEFAULT_STYLE);
+	await styleButton.hover();
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'dark');
 });
 
@@ -926,7 +942,7 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await expect(page.getByRole('group', { name: 'Tools' }).getByRole('radio')).toHaveCount(3);
 	await expect(page.getByRole('radio', { name: 'Select' })).toBeChecked();
 	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Color' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Style' })).toHaveCount(0);
 	await expect(outline.getByRole('button', { name: 'Rename Greywood' })).toHaveCount(0);
 
 	// The pointer says what is named under it, and nothing over land with no name.
@@ -1232,7 +1248,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	const warmest = (colors: number[][], cooler: 1 | 2) =>
 		Math.max(...colors.map((color) => (color[0] ?? 0) - (color[cooler] ?? 0)));
 	// The pointer rests off the map while its colors are read: no brush is drawn over them.
-	const rest = () => page.getByRole('button', { name: 'Color' }).hover();
+	const rest = () => page.getByRole('button', { name: 'Style' }).hover();
 
 	// The Realm tool's key goes to the stage where the map is named, with a brush to paint by.
 	await page.keyboard.press('r');
@@ -1582,7 +1598,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	// through ink, paper, then the ring's ink; and the star's ink runs farther up, along one of
 	// its points, than to the side, into the gap between two.
 	for (let i = 0; i < ZOOMS_TO_CLOSEST; i++) await page.keyboard.press('ControlOrMeta+=');
-	await page.getByRole('button', { name: 'Color' }).hover();
+	await page.getByRole('button', { name: 'Style' }).hover();
 	const { symbol, 'symbol-halo': halo } = DEFAULT_STYLE.palette.light;
 	const apart = (color: number[], hex: string) =>
 		Math.hypot(...channels(hex).map((channel, k) => channel - (color[k] ?? 0)));

@@ -17,6 +17,7 @@ import { PrefixFold } from './fold';
 import { ringToPath, sameRings, type WorldFrame } from './geometry';
 import { EdgeCache, type NaturalEdges, naturalAreas } from './natural-edge';
 import { apply, sourceOf } from './surface';
+import type { EdgeCarry, WorldEdge } from './world-edge';
 
 export type AreaLayerId = 'relief' | 'cover';
 
@@ -100,8 +101,10 @@ export function areasOnLand(
 	frame: WorldFrame,
 	caches: AreaCaches,
 	edges?: Omit<NaturalEdges, 'quantumM'>,
+	pastEdge?: { edge: WorldEdge; carry: EdgeCarry },
 ): Map<ClassId, Paths64> {
-	const folded = caches.fold.fold(ops, frame);
+	const own = caches.fold.fold(ops, frame);
+	const folded = pastEdge ? pastEdge.carry.regions(own, pastEdge.edge) : own;
 	const painted = edges
 		? naturalAreas(folded, ops, { ...edges, quantumM: frame.quantumM }, caches.edges)
 		: folded;

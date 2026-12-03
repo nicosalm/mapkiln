@@ -25,10 +25,17 @@ const ATLAS_FIRST_HEIGHT_PX = 256;
 /** Fields in the atlas stand this far apart, so filtering never reads a neighbor. */
 const ATLAS_GAP_PX = 1;
 /**
- * How tall a name's capitals must stand on screen, in CSS pixels, to be drawn: from `fromPx` a
- * name fades in, and from `fullPx` it is drawn whole.
+ * How tall a label's capitals must stand on screen, in CSS pixels, to be drawn: from `fromPx` it
+ * fades in, and from `fullPx` it is drawn whole.
  */
-export const LABEL_LEGIBILITY = { fromPx: 4, fullPx: 5 } as const;
+export interface Legibility {
+	fromPx: number;
+	fullPx: number;
+}
+/** A name is drawn once it can be read. */
+export const LABEL_LEGIBILITY = { fromPx: 4, fullPx: 5 } as const satisfies Legibility;
+/** Words drawn whole at any size, as a print shows them however small it is. */
+export const EVERY_SIZE: Legibility = { fromPx: -1, fullPx: 0 };
 /** How many colors one draw of labels tells apart: the roles names are set in. */
 const COLOR_SLOTS = 8;
 /** Where a field does not change across a pixel, its edge is taken as this sharp: nothing is divided by nothing. */
@@ -297,6 +304,10 @@ export class LabelRenderer {
 	private slots: ColorRole[] = [];
 	/** How many times the labels' triangles were built, in all. */
 	builds = 0;
+
+	constructor({ fromPx, fullPx }: Legibility = LABEL_LEGIBILITY) {
+		this.view.uniforms.uLegible = new Float32Array([fromPx, fullPx]);
+	}
 
 	/** How many glyph fields have been drawn into the atlas, in all. */
 	get fieldsDrawn(): number {

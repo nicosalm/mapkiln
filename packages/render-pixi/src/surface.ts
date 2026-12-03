@@ -5,6 +5,7 @@
 // @map/scene, which export and tests run on the CPU.
 import {
 	BANDS,
+	type Bounds,
 	type ClimateField,
 	type CoarseGrid,
 	type ColorRole,
@@ -654,10 +655,13 @@ const SEA_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 finalColor;
+// Where the quad lies, in the ground's cells: its corner, and how far it reaches.
+uniform vec4 uSeaQuad;
 ${TEXTURE}
 void main() {
-	// The quad spans the sea floor's grid: where a point of it lies, in the ground's cells.
-	vec2 cell = (vUv * vec2(textureSize(uSea, 0)) + uSeaFrame.xy) * uSeaFrame.zw;
+	// Where a point of the quad lies, in the ground's cells. Past the sea floor's grid the
+	// water is as at the grid's edge, as the coarse fields read everywhere.
+	vec2 cell = uSeaQuad.xy + vUv * uSeaQuad.zw;
 	float pixelCells = fwidth(cell.x);
 	vec3 water = withIce(
 		mix(uWaterShallow, uWaterDeep, depthTone(cell, pixelCells)),
@@ -765,6 +769,16 @@ function climateTexture(climate: ClimateField | undefined) {
 /** Where a coarse grid lies, for the shader: its origin in its own cells, then a cell's size in the ground's. */
 function coarseFrame(grid: CoarseGrid, cellM: number): [number, number, number, number] {
 	return [grid.originI, grid.originJ, grid.cellM / cellM, grid.cellM / cellM];
+}
+
+/** The part of the page a sea floor's grid lies over. */
+export function seaBounds({ cellM, originI, originJ, width, height }: SeaField): Bounds {
+	return {
+		minX: originI * cellM,
+		minY: originJ * cellM,
+		maxX: (originI + width) * cellM,
+		maxY: (originJ + height) * cellM,
+	};
 }
 
 /** The surface's noise lattice as a texture that repeats: one byte a point, blended between points. */
@@ -949,7 +963,7 @@ export class SurfaceRenderer {
 		fragment: SEA_FRAGMENT,
 		name: 'sea',
 	});
-	/** A unit square: the sea's quad is this, scaled to the sea's extent. */
+	/** A unit square: the sea's quad is this, scaled to the part of the page the open sea is drawn on. */
 	private readonly seaQuad = new Geometry({
 		attributes: { aPosition: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]) },
 		indexBuffer: new Uint16Array([0, 1, 2, 0, 2, 3]),
@@ -963,6 +977,7 @@ export class SurfaceRenderer {
 	/** Where the coarse fields lie over the ground. */
 	private readonly frames = new UniformGroup({
 		uSeaFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+		uSeaQuad: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 		uClimateFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 		uCoolingPerM: { value: 0, type: 'f32' },
 		uColdest: { value: TEMPERATE, type: 'f32' },
@@ -1066,10 +1081,15 @@ export class SurfaceRenderer {
 
 	/**
 	 * The sea floor every tile's water is toned by, and the quad that draws the open sea under
-	 * them: a unit square to be placed over the sea's extent. `cellM` is the size of a cell of
-	 * the ground.
+	 * them: a unit square to be placed over `over`, the part of the page the open sea is drawn
+	 * on, which is the sea floor's own grid unless more is asked for. `cellM` is the size of a
+	 * cell of the ground.
 	 */
-	setSea(sea: SeaField | undefined, cellM: number): Mesh<Geometry, Shader> | undefined {
+	setSea(
+		sea: SeaField | undefined,
+		cellM: number,
+		over: Bounds | undefined = sea && seaBounds(sea),
+	): Mesh<Geometry, Shader> | undefined {
 		if (sea?.key !== this.seaKey || (sea === undefined) !== (this.seaMesh === undefined)) {
 			this.seaKey = sea?.key;
 			const previous = this.seaSource;
@@ -1095,8 +1115,14 @@ export class SurfaceRenderer {
 				: undefined;
 			previous.destroy();
 		}
-		if (sea) {
+		if (sea && over) {
 			this.frames.uniforms.uSeaFrame.set(coarseFrame(sea, cellM));
+			this.frames.uniforms.uSeaQuad.set([
+				over.minX / cellM,
+				over.minY / cellM,
+				(over.maxX - over.minX) / cellM,
+				(over.maxY - over.minY) / cellM,
+			]);
 			this.frames.update();
 		}
 		return this.seaMesh;

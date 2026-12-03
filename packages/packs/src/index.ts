@@ -22,7 +22,6 @@ export type {
 } from './content/types';
 export { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 export {
-	COLOR_STYLE,
 	DEFAULT_CONTENT_PACK,
 	DEFAULT_STYLE,
 	resolveContentPack,
@@ -41,6 +40,7 @@ export {
 export { atlasStyle } from './styles/atlas';
 export { inkStyle } from './styles/ink';
 export type { Palette } from './styles/palette';
+export { parchmentStyle } from './styles/parchment';
 export type { CoverTreatment } from './styles/treatments';
 export type {
 	AreaLabelStyle,
@@ -50,6 +50,7 @@ export type {
 	LineSide,
 	LineStyle,
 	PointLabelStyle,
+	SheetStyle,
 	StylePack,
 	SymbolShape,
 	TerrainStyle,

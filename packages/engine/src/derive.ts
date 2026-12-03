@@ -20,6 +20,7 @@ import { AreaLabelCache, areaClassOf, areaLabels } from './area-labels';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
 import { type LabelOverrides, shownNames, sizeScaleOf } from './label-overrides';
+import type { NamesBefore } from './label-room';
 import {
 	courseSource,
 	gatherCrossings,
@@ -60,6 +61,7 @@ import {
 	routedItems,
 	routeLineId,
 } from './route-items';
+import { layOutSheet, type SheetInput, sheetKeptClear } from './sheet';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
@@ -91,6 +93,7 @@ import {
 	territories,
 	territoryAreas,
 } from './territories';
+import { carriedPastEdge, EdgeCarry, type WorldEdge } from './world-edge';
 import { type Zone, ZoneCache, zoneAreas } from './zones';
 
 const METERS_PER_KM = 1000;
@@ -143,6 +146,8 @@ export interface DeriveInput {
 	faces?: FaceSet;
 	/** The typeface the world's names are set in: its own choice, or the default. */
 	typeface?: Typeface;
+	/** The sheet a print is laid on, and what is shown on it (PLAN M6); none where nothing is. */
+	sheet?: SheetInput;
 	generator?: SurfaceGenerator;
 }
 
@@ -160,6 +165,7 @@ export const DERIVE_STAGES = [
 	'routes',
 	'zones',
 	'places',
+	'sheet',
 	'labels',
 ] as const;
 export type DeriveStage = (typeof DERIVE_STAGES)[number];
@@ -201,6 +207,8 @@ export interface EngineCaches {
 	coastInputs?: string;
 	/** The ground each stroke covers, by stroke id: strokes never change. */
 	sources: Map<string, TerrainSource>;
+	/** Painted areas carried past the world's edge, while the sheet's frame cuts the map there. */
+	edge: EdgeCarry;
 }
 
 export function createCaches(): EngineCaches {
@@ -226,6 +234,7 @@ export function createCaches(): EngineCaches {
 		areaLabels: new AreaLabelCache(),
 		land: [],
 		sources: new Map(),
+		edge: new EdgeCarry(),
 	};
 }
 
@@ -398,10 +407,12 @@ export function polityStanding(
 ): GroundPoint | undefined {
 	const id = strokes[0]?.value;
 	if (typeof id !== 'string') return undefined;
-	const view = territoryView(worldConfig(input.style, input.settings), input.frame, input.view);
+	const config = worldConfig(input.style, input.settings);
+	const view = territoryView(config, input.frame, input.view);
 	const ops = [...input.layers.political, ...strokes];
 	// The strokes may never be painted: what was painted stays folded beside them.
 	caches.territories.areas.fold.hold(input.layers.political.length);
+	const edge = worldEdgeOf(input, config);
 	const made = territories(
 		ops,
 		[...(input.polities ?? []).map((polity) => polity.id), id],
@@ -409,6 +420,7 @@ export function polityStanding(
 		caches.watercourses.last?.watershed.courses ?? [],
 		view,
 		caches.territories,
+		edge && { edge, carry: caches.edge },
 	);
 	const [founded] = territoryAreas(
 		[{ id, classId: '', color: 0 }],
@@ -460,34 +472,63 @@ function boundsRing({ minX, minY, maxX, maxY }: Bounds): Float64Array {
 	return Float64Array.from([minX, minY, maxX, minY, maxX, maxY, minX, maxY]);
 }
 
+/** The land painted, cut to the world, or carried past its edge where the frame cuts the map. */
 function clippedLand(
 	ops: readonly SurfaceOp[],
 	frame: WorldFrame,
 	extent: Bounds,
 	fold: FoldCache,
+	edge: WorldEdge | undefined,
 ): Paths64 {
-	return intersect(
-		fold.fold(ops, frame).land,
-		[ringToPath(boundsRing(extent), frame.quantumM, 0)],
-		FillRule.NonZero,
-	);
+	const { land } = fold.fold(ops, frame);
+	if (edge) return carriedPastEdge(land, edge);
+	return intersect(land, [ringToPath(boundsRing(extent), frame.quantumM, 0)], FillRule.NonZero);
+}
+
+function grown({ minX, minY, maxX, maxY }: Bounds, byM: number): Bounds {
+	return { minX: minX - byM, minY: minY - byM, maxX: maxX + byM, maxY: maxY + byM };
+}
+
+/**
+ * Where the world ends, while the sheet's frame cuts the map there, and how far past that it
+ * goes on: as far as its highest ground is drawn up the page, so ground lifted from beyond the
+ * edge fills to the line; as far again as a coast reaches inland, by the land's rise from the
+ * shore or a realm's band; and as far as a coast may wander from where it was painted. So the
+ * coast out there never shows inside the line.
+ */
+function worldEdgeOf(
+	{ sheet, generator = surfaceGenerator, view, frame }: DeriveInput,
+	config: WorldConfig,
+): WorldEdge | undefined {
+	if (!sheet?.parts.includes('frame')) return undefined;
+	const { terrain, style } = config;
+	const liftMm = (maxHeightM(terrain) / METERS_PER_KM) * style.terrain.liftMmPerKm;
+	const reachMm = Math.max(terrain.landRiseMm, style.terrain.realm.bandMm);
+	const wanderMm = generator.corridorMaxMm * generator.amplitudeOfCorridor * generator.roughnessMax;
+	return {
+		extent: view.extent,
+		bleedM: (liftMm + reachMm + wanderMm) * view.metersPerMm,
+		quantumM: frame.quantumM,
+	};
 }
 
 function coastOf(
 	{ frame, view, generator = surfaceGenerator }: Omit<DeriveInput, 'style' | 'content'>,
 	surface: readonly SurfaceOp[],
 	caches: EngineCaches,
+	edge: WorldEdge | undefined,
 ): Paths64 {
 	// Strokes never change, so the same strokes in the same order make the same coast: a
 	// stroke on another layer costs the coast nothing.
-	const inputs = new Fingerprint().addString(JSON.stringify({ frame, view, generator }));
+	const inputs = new Fingerprint().addString(JSON.stringify({ frame, view, generator, edge }));
 	for (const op of surface) inputs.addString(op.id);
 	const coastInputs = inputs.digest();
 	if (caches.coastInputs !== coastInputs) {
+		const extent = edge ? grown(view.extent, edge.bleedM) : view.extent;
 		caches.land = naturalOutline(
-			clippedLand(surface, frame, view.extent, caches.fold),
+			clippedLand(surface, frame, view.extent, caches.fold, edge),
 			surface,
-			{ frame, metersPerMm: view.metersPerMm, generator, extent: view.extent },
+			{ frame, metersPerMm: view.metersPerMm, generator, extent },
 			caches.coast,
 		);
 		caches.coastInputs = coastInputs;
@@ -515,7 +556,9 @@ export function deriveMap(
 		return result;
 	};
 
-	const coastPaths = timed('coast', () => coastOf(input, layers.surface, caches));
+	const edge = worldEdgeOf(input, config);
+	const pastEdge = edge && { edge, carry: caches.edge };
+	const coastPaths = timed('coast', () => coastOf(input, layers.surface, caches, edge));
 
 	// Relief rises class out of class by level, and cover in the order the pack gives it, the
 	// densest first: each layer's edges have a seed of their own, so a forest's edge never
@@ -536,6 +579,7 @@ export function deriveMap(
 				'relief',
 				[...content.relief].sort((a, b) => b.level - a.level).map(({ id }) => id),
 			),
+			pastEdge,
 		),
 		cover: areasOnLand(
 			layers.cover,
@@ -546,6 +590,7 @@ export function deriveMap(
 				'cover',
 				content.cover.map(({ id }) => id),
 			),
+			pastEdge,
 		),
 	}));
 
@@ -628,6 +673,7 @@ export function deriveMap(
 			courses,
 			borders,
 			caches.territories,
+			pastEdge,
 		);
 		const tiles = realmTiles(
 			held,
@@ -748,6 +794,17 @@ export function deriveMap(
 	);
 	// A bridge lies under the mark of a town that stands at it.
 	const allMarks = [...routed.marks, ...marks];
+	const sheet = timed('sheet', () =>
+		input.sheet
+			? layOutSheet(view, input.sheet, style.sheet, input.faces, input.typeface ?? DEFAULT_TYPEFACE)
+			: undefined,
+	);
+	// Names keep clear of what the sheet sets over the map, as of the names set before them.
+	const keptClear = sheetKeptClear(sheet);
+	const clearOfSheet = ({ labels, boxes }: NamesBefore): NamesBefore => ({
+		labels: [...labels, ...keptClear.labels],
+		boxes: new Map([...(boxes ?? []), ...(keptClear.boxes ?? [])]),
+	});
 	// The names set on the map: those put by hand first, then the largest areas', settlements' and
 	// sites' beside their marks, rivers' and roads' along their lines, and the other areas'
 	// across them, each clear of every mark and every name set before it.
@@ -854,8 +911,7 @@ export function deriveMap(
 			areaNames.filter(leads),
 			{
 				marks: allMarks,
-				labels: put,
-				boxes: putAlong.boxes,
+				...clearOfSheet({ labels: put, boxes: putAlong.boxes }),
 				beside: placedByThemselves(toSet.named),
 			},
 			style.labels,
@@ -869,13 +925,17 @@ export function deriveMap(
 		);
 		const boxes = new Map([...putAlong.boxes, ...leading.boxes]);
 		const before = [...put, ...leading.items];
-		const beside = setBeside(toSet, crossings, style.labels, labelView, caches.labels, {
-			labels: before,
-			boxes,
-		});
+		const beside = setBeside(
+			toSet,
+			crossings,
+			style.labels,
+			labelView,
+			caches.labels,
+			clearOfSheet({ labels: before, boxes }),
+		);
 		const along = lineLabels(
 			lines,
-			{ marks: allMarks, labels: [...before, ...beside], boxes },
+			{ marks: allMarks, ...clearOfSheet({ labels: [...before, ...beside], boxes }) },
 			style.labels,
 			faces,
 			labelView,
@@ -886,7 +946,7 @@ export function deriveMap(
 		);
 		const across = areaLabels(
 			areaNames.filter((name) => !leads(name)),
-			{ marks: allMarks, labels: [...before, ...beside, ...along], boxes },
+			{ marks: allMarks, ...clearOfSheet({ labels: [...before, ...beside, ...along], boxes }) },
 			style.labels,
 			faces,
 			labelView,
@@ -902,18 +962,19 @@ export function deriveMap(
 		const toName = [...toSet.named, ...lines, ...areaNames].map(({ id }) => id);
 		return { items, crowdedOut: toName.filter((id) => !set.has(id)).sort() };
 	});
+	const scene: Scene = {
+		metersPerMm: view.metersPerMm,
+		extent: view.extent,
+		terrain: look,
+		...(heights.sea ? { sea: heights.sea } : {}),
+		...(climate ? { climate } : {}),
+		items: surface,
+		...(routed.lines.length > 0 ? { lines: routed.lines } : {}),
+		...(allMarks.length > 0 ? { marks: allMarks } : {}),
+		...(labels.items.length > 0 ? { labels: labels.items } : {}),
+	};
 	return {
-		scene: {
-			metersPerMm: view.metersPerMm,
-			extent: view.extent,
-			terrain: look,
-			...(heights.sea ? { sea: heights.sea } : {}),
-			...(climate ? { climate } : {}),
-			items: surface,
-			...(routed.lines.length > 0 ? { lines: routed.lines } : {}),
-			...(allMarks.length > 0 ? { marks: allMarks } : {}),
-			...(labels.items.length > 0 ? { labels: labels.items } : {}),
-		},
+		scene: sheet ? { ...scene, sheet } : scene,
 		places,
 		routes: routed.found,
 		...(labels.crowdedOut.length > 0 ? { crowdedOut: labels.crowdedOut } : {}),

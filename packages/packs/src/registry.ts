@@ -5,15 +5,15 @@ import { fantasyPack } from './content/fantasy';
 import type { ContentPack } from './content/types';
 import { atlasStyle } from './styles/atlas';
 import { inkStyle } from './styles/ink';
+import { parchmentStyle } from './styles/parchment';
 import type { StylePack } from './styles/types';
 
 const CONTENT_PACKS: readonly ContentPack[] = [fantasyPack];
-export const STYLE_PACKS: readonly StylePack[] = [inkStyle, atlasStyle];
+/** The styles a world may be drawn in, in the order they are offered. */
+export const STYLE_PACKS: readonly StylePack[] = [inkStyle, atlasStyle, parchmentStyle];
 
 export const DEFAULT_CONTENT_PACK = fantasyPack;
 export const DEFAULT_STYLE = inkStyle;
-/** The style a world is drawn in when its color is switched on; `DEFAULT_STYLE` is the one without. */
-export const COLOR_STYLE = atlasStyle;
 
 /** The first content pack the world names that this app knows. */
 export function resolveContentPack(refs: readonly string[]): ContentPack {

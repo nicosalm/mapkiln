@@ -10,16 +10,17 @@ import {
 	pageBounds,
 	type Ring,
 	type Scene,
+	type SeaField,
 	SURFACE_TILE_CELLS,
 	type SurfaceItem,
 } from '@map/scene';
 import type { FaceSet } from '@map/text';
 import { AlphaFilter, Application, Container, Graphics } from 'pixi.js';
-import { LabelRenderer } from './labels';
+import { EVERY_SIZE, LabelRenderer } from './labels';
 import { linePlaced, paintLines } from './lines';
 import { markPlaced, paintMark } from './marks';
 import { PARTS_ACROSS, Parts, type Placed } from './parts';
-import { SurfaceRenderer } from './surface';
+import { SurfaceRenderer, seaBounds } from './surface';
 
 export type ResolvedPalette = Record<ColorRole, string>;
 
@@ -44,6 +45,23 @@ export interface OverlayStyle {
 	/** The ring round a mark that stands on what it was put near. */
 	snapColor: number;
 	snapWidthPx: number;
+}
+
+/**
+ * The part of the page the open sea is drawn on: its floor's grid, which lies round the land
+ * alone, and the world with what is seen past its edge. Without it the water's texture would
+ * stop at the grid's edge, out at sea.
+ */
+function openSea(sea: SeaField, extent: Bounds): Bounds {
+	const floor = seaBounds(sea);
+	const pastX = (extent.maxX - extent.minX) * SEA_PAST_WORLD;
+	const pastY = (extent.maxY - extent.minY) * SEA_PAST_WORLD;
+	return {
+		minX: Math.min(floor.minX, extent.minX - pastX),
+		minY: Math.min(floor.minY, extent.minY - pastY),
+		maxX: Math.max(floor.maxX, extent.maxX + pastX),
+		maxY: Math.max(floor.maxY, extent.maxY + pastY),
+	};
 }
 
 /** An alignment grid over the map: an editing aid, never part of the scene or exports. */
@@ -116,6 +134,11 @@ export interface OverlayMark {
 }
 
 const LOCAL_UNIT_M = 1000;
+/**
+ * The open sea is drawn past the world's edge by this many times the world's own size, every
+ * way: the canvas shows no edge where the world ends, however far it is zoomed out.
+ */
+const SEA_PAST_WORLD = 1;
 /** A preview leaves out no name's label. */
 const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
 const HEX_RADIX = 16;
@@ -143,6 +166,10 @@ interface Drawn {
 export class MapRenderer {
 	private readonly app: Application;
 	private readonly world = new Container();
+	/** Everything the map draws, under the sheet and the editing aids: what the sheet's frame cuts. */
+	private readonly map = new Container();
+	/** Where the sheet's frame cuts the map, as a mask; empty while nothing cuts it. */
+	private readonly cut = new Graphics();
 	private readonly content = new Container();
 	private readonly overlay = new Graphics();
 	/** The outlines of what is pointed at or selected, over the scene's lines and under its marks. */
@@ -171,6 +198,9 @@ export class MapRenderer {
 	private previewed: readonly LabelItem[] = [];
 	/** Fades the labels not on the map yet as one layer, so each glyph's halo and ink fade as one. */
 	private readonly previewFade = new AlphaFilter();
+	/** The sheet a print is laid on, flat over everything the map draws: its marks, then its words. */
+	private readonly sheetMarks = new Graphics();
+	private readonly sheetLabels = new LabelRenderer(EVERY_SIZE);
 	private scene: Scene | undefined;
 	/** Where each line and mark is drawn, for as long as the scene's tilt is the one it was worked out for. */
 	private placedAtLift = Number.NaN;
@@ -199,7 +229,7 @@ export class MapRenderer {
 		this.app = app;
 		this.trail.filters = [this.trailFade];
 		this.ghost.filters = [this.ghostFade];
-		this.world.addChild(
+		this.map.addChild(
 			this.content,
 			this.lineRims,
 			this.lineInks,
@@ -207,7 +237,14 @@ export class MapRenderer {
 			this.markLayer,
 			this.labels.container,
 			this.previewLabels.container,
+		);
+		// The grid stops at the world's edge, under the sheet's words and marks.
+		this.world.addChild(
+			this.map,
+			this.cut,
 			this.grid,
+			this.sheetMarks,
+			this.sheetLabels.container,
 			this.trail,
 			this.ghost,
 			this.overlay,
@@ -255,6 +292,8 @@ export class MapRenderer {
 	setFaces(faces: FaceSet): void {
 		this.labels.setFaces(faces);
 		this.previewLabels.setFaces(faces);
+		this.sheetLabels.setFaces(faces);
+		if (this.scene && this.palette) this.drawSheet(this.scene, this.palette);
 		this.redrawLabels();
 	}
 
@@ -307,11 +346,14 @@ export class MapRenderer {
 		if (first) {
 			this.surface.setLook(scene.terrain, first.cellM, palette);
 			this.surface.setClimate(scene.climate, first.cellM);
-			const sea = this.surface.setSea(scene.sea, first.cellM);
-			if (sea && scene.sea) {
-				const { cellM, originI, originJ, width, height } = scene.sea;
-				sea.position.set(this.localX(originI * cellM), this.localY(originJ * cellM));
-				sea.scale.set((width * cellM) / LOCAL_UNIT_M, (height * cellM) / LOCAL_UNIT_M);
+			const over = scene.sea && openSea(scene.sea, scene.extent);
+			const sea = this.surface.setSea(scene.sea, first.cellM, over);
+			if (sea && over) {
+				sea.position.set(this.localX(over.minX), this.localY(over.minY));
+				sea.scale.set(
+					(over.maxX - over.minX) / LOCAL_UNIT_M,
+					(over.maxY - over.minY) / LOCAL_UNIT_M,
+				);
 				containers.push(sea);
 			}
 		}
@@ -342,7 +384,42 @@ export class MapRenderer {
 		this.drawMarks(scene, palette);
 		this.scene = scene;
 		this.drawLabels(scene, palette);
+		this.drawSheet(scene, palette);
 		this.applyView();
+	}
+
+	/** Draws the sheet a print is laid on, flat on the page, over everything else the scene draws. */
+	private drawSheet(scene: Scene, palette: ResolvedPalette): void {
+		const cut = scene.sheet?.cut;
+		// Emptied whenever it is set again: a mask left off would be drawn as content.
+		this.cut.clear();
+		if (cut) {
+			const { minX, minY, maxX, maxY } = cut;
+			this.cut
+				.rect(
+					this.localX(minX),
+					this.localY(minY),
+					(maxX - minX) / LOCAL_UNIT_M,
+					(maxY - minY) / LOCAL_UNIT_M,
+				)
+				.fill();
+			this.map.mask = this.cut;
+		} else {
+			this.map.mask = null;
+		}
+		const colorOf = colorIn(palette);
+		this.sheetMarks.clear();
+		for (const { x, y, shapes } of scene.sheet?.marks ?? []) {
+			paintMark(this.sheetMarks, shapes, this.localX(x), this.localY(y), LOCAL_UNIT_M, colorOf);
+		}
+		this.sheetLabels.draw(
+			scene.sheet?.labels ?? [],
+			0,
+			this.origin,
+			LOCAL_UNIT_M,
+			palette,
+			NOTHING_HIDDEN,
+		);
 	}
 
 	/** Draws the scene's labels about their ground, lifted with it, over everything else. */
@@ -561,6 +638,7 @@ export class MapRenderer {
 		this.markParts.destroy();
 		this.labels.destroy();
 		this.previewLabels.destroy();
+		this.sheetLabels.destroy();
 		this.surface.destroy();
 		this.app.destroy(true, { children: true });
 	}
@@ -647,6 +725,7 @@ export class MapRenderer {
 		this.world.scale.set(scale);
 		this.labels.setScale(scale);
 		this.previewLabels.setScale(scale);
+		this.sheetLabels.setScale(scale);
 		this.world.position.set(
 			this.app.screen.width / 2 - ((this.view.centerX - this.origin.x) / LOCAL_UNIT_M) * scale,
 			this.app.screen.height / 2 - ((this.view.centerY - this.origin.y) / LOCAL_UNIT_M) * scale,

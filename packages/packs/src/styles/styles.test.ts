@@ -2,7 +2,9 @@ import { type ColorRole, type ColorScheme, REALMS } from '@map/scene';
 import { FACE_STYLES } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
-import { COLOR_STYLE, DEFAULT_STYLE, STYLE_PACKS } from '../registry';
+import { DEFAULT_STYLE, STYLE_PACKS } from '../registry';
+import { atlasStyle as COLOR_STYLE } from './atlas';
+import { parchmentStyle } from './parchment';
 import type { StylePack, SymbolShape } from './types';
 
 const SCHEMES: readonly ColorScheme[] = ['light', 'dark'];
@@ -12,6 +14,8 @@ const CHANNELS = [1, 3, 5] as const;
 const TELLS_APART = 30;
 /** A grain stronger than this stops reading as texture and starts reading as noise. */
 const MOST_GRAIN = 0.06;
+/** Water shades from the shore out to the deep by at least this, of 255, whichever way it runs. */
+const TELLS_WATER_APART = 20;
 /** Low ground is a quiet tone: it differs from the land around it by at least this, of 255. */
 const TELLS_LOW_APART = 8;
 /** Neighboring bands of water differ by at least this, across red, green and blue of 255. */
@@ -173,10 +177,10 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			}
 		});
 
-		it.each(SCHEMES)('deepens water away from the shore in the %s scheme', (scheme) => {
+		it.each(SCHEMES)('tells shallow water from deep in the %s scheme', (scheme) => {
 			const shallow = rgb(palette[scheme][terrain.water.shallow]);
 			const deep = rgb(palette[scheme][terrain.water.deep]);
-			expect(lightness(deep)).toBeLessThan(lightness(shallow));
+			expect(apart(shallow, deep)).toBeGreaterThanOrEqual(TELLS_WATER_APART);
 		});
 
 		it.each(SCHEMES)('lights slopes above their shade in the %s scheme', (scheme) => {
@@ -689,13 +693,31 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 	},
 );
 
+describe('water by the shore', () => {
+	const darker = (style: StylePack, scheme: ColorScheme) =>
+		lightness(rgb(style.palette[scheme][style.terrain.water.deep])) <
+		lightness(rgb(style.palette[scheme][style.terrain.water.shallow]));
+
+	it('deepens away from the shore in Ink and Atlas, by day and by night', () => {
+		for (const style of [DEFAULT_STYLE, COLOR_STYLE]) {
+			for (const scheme of SCHEMES) expect(darker(style, scheme)).toBe(true);
+		}
+	});
+
+	// Parchment as picked (2026-12-02): teal water darkest at the coast, an old map's shading.
+	it('is darkest at the coast in Parchment by day, and deepens away from it by night', () => {
+		expect(darker(parchmentStyle, 'light')).toBe(false);
+		expect(darker(parchmentStyle, 'dark')).toBe(true);
+	});
+});
+
 describe('the styles together', () => {
 	it('have ids and names of their own', () => {
 		expect(new Set(STYLE_PACKS.map((style) => style.id)).size).toBe(STYLE_PACKS.length);
 		expect(new Set(STYLE_PACKS.map((style) => style.name)).size).toBe(STYLE_PACKS.length);
 	});
 
-	it('shape the surface alike with color on or off, so switching changes tones only', () => {
+	it('shape the surface alike in every style, so switching changes tones only', () => {
 		const shape = ({ terrain }: StylePack) => ({
 			liftMmPerKm: terrain.liftMmPerKm,
 			light: terrain.light,
@@ -717,8 +739,10 @@ describe('the styles together', () => {
 				colors: terrain.realm.colors,
 			},
 		});
-		expect(shape(COLOR_STYLE)).toEqual(shape(DEFAULT_STYLE));
-		expect(COLOR_STYLE.cover).toEqual(DEFAULT_STYLE.cover);
+		for (const style of STYLE_PACKS) {
+			expect(shape(style)).toEqual(shape(DEFAULT_STYLE));
+			expect(style.cover).toEqual(DEFAULT_STYLE.cover);
+		}
 	});
 
 	it('color forest and low ground by warmth in color; without, each keeps its tone in every climate', () => {
@@ -759,20 +783,22 @@ describe('the styles together', () => {
 		}
 	});
 
-	it('read warmth alike: the same land is cold, mild or hot in either, and snowed on in either', () => {
-		expect(COLOR_STYLE.terrain.ground).toMatchObject({
-			coldAt: DEFAULT_STYLE.terrain.ground.coldAt,
-			coolAt: DEFAULT_STYLE.terrain.ground.coolAt,
-			warmAt: DEFAULT_STYLE.terrain.ground.warmAt,
-			hotAt: DEFAULT_STYLE.terrain.ground.hotAt,
-		});
-		expect(COLOR_STYLE.terrain.snow).toMatchObject({
-			below: DEFAULT_STYLE.terrain.snow.below,
-			band: DEFAULT_STYLE.terrain.snow.band,
-			steepest: DEFAULT_STYLE.terrain.snow.steepest,
-			shed: DEFAULT_STYLE.terrain.snow.shed,
-		});
-		expect(COLOR_STYLE.terrain.ice.below).toBe(DEFAULT_STYLE.terrain.ice.below);
+	it('read warmth alike: the same land is cold, mild or hot in each, and snowed on in each', () => {
+		for (const style of STYLE_PACKS) {
+			expect(style.terrain.ground).toMatchObject({
+				coldAt: DEFAULT_STYLE.terrain.ground.coldAt,
+				coolAt: DEFAULT_STYLE.terrain.ground.coolAt,
+				warmAt: DEFAULT_STYLE.terrain.ground.warmAt,
+				hotAt: DEFAULT_STYLE.terrain.ground.hotAt,
+			});
+			expect(style.terrain.snow).toMatchObject({
+				below: DEFAULT_STYLE.terrain.snow.below,
+				band: DEFAULT_STYLE.terrain.snow.band,
+				steepest: DEFAULT_STYLE.terrain.snow.steepest,
+				shed: DEFAULT_STYLE.terrain.snow.shed,
+			});
+			expect(style.terrain.ice.below).toBe(DEFAULT_STYLE.terrain.ice.below);
+		}
 	});
 
 	it('tone wet land far more strongly in color than without', () => {

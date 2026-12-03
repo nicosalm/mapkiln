@@ -28,6 +28,49 @@ export interface StylePack {
 	bridge: BridgeStyle;
 	/** How names are set on the map. */
 	labels: LabelStyle;
+	/** The sheet a print of the map is laid on: what is drawn round the map and over it. */
+	sheet: SheetStyle;
+}
+
+/**
+ * The sheet a world's map is printed on (PLAN M6): paper round the world with a line along its
+ * edge, the world's name, an arrow to the north and a bar for the scale, each sized on paper and
+ * drawn over everything else, the same on screen and in export.
+ */
+export interface SheetStyle {
+	/** The paper outside the line along the world's edge, and how wide that line is. */
+	marginMm: number;
+	lineMm: number;
+	/** The title, the arrow and the scale stand this far in from the line. */
+	insetMm: number;
+	paper: ColorRole;
+	ink: ColorRole;
+	/** Round each of the sheet's words, as round names, so they read over the map. */
+	halo: { color: ColorRole; widthMm: number };
+	/** The world's name, in capitals spaced out, with a halo of its own width. */
+	title: { face: FaceStyle; capMm: number; trackingEm: number; haloMm: number };
+	/** A needle, its west half in ink and its east half in paper ringed with ink, under an N. */
+	north: {
+		heightMm: number;
+		widthMm: number;
+		notchMm: number;
+		lineMm: number;
+		face: FaceStyle;
+		letterCapMm: number;
+		gapMm: number;
+	};
+	/**
+	 * A bar in segments of ink and paper, a round distance long and about this share of the
+	 * map's width at most, with a figure under the end of each segment.
+	 */
+	scale: {
+		heightMm: number;
+		lineMm: number;
+		mostShare: number;
+		face: FaceStyle;
+		labelCapMm: number;
+		gapMm: number;
+	};
 }
 
 /** How names are set on the map (PLAN D80), sized on paper. */

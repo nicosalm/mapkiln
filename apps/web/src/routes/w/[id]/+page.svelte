@@ -19,7 +19,6 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import ColorToggle from '#lib/editor/color-toggle.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
@@ -32,10 +31,12 @@
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
+	import SheetMenu from '#lib/editor/sheet-menu.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
+	import StyleMenu from '#lib/editor/style-menu.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
@@ -336,19 +337,30 @@
 				{@const panel = STAGE_PANELS[editor.stage]}
 				<!-- The world's colors and typeface are part of the world: where it is only viewed they are not changed. -->
 				{#if editor.canEdit}
-					<ColorToggle {editor} />
+					<StyleMenu {editor} />
 					<TypefaceToggle {editor} />
+					<SheetMenu {editor} />
 					<Separator orientation="vertical" class={GROUP_GAP} />
 				{/if}
 				<FindName bind:this={find} {editor} />
-				<Toggle
-					bind:ref={panelToggle}
-					pressed={panel.isOpen(editor)}
-					onPressedChange={(open) => panel.setOpen(editor, open)}
-				>
-					<panel.icon />
-					{panel.label}
-				</Toggle>
+				<!-- Where the bar is narrow the panel's button keeps its icon alone, and its tooltip says what it opens: there alone, as the button says so itself where it has room. -->
+				<Tooltip.Root>
+					<Tooltip.Trigger>
+						{#snippet child({ props })}
+							<Toggle
+								{...props}
+								bind:ref={panelToggle}
+								aria-label={panel.label}
+								pressed={panel.isOpen(editor)}
+								onPressedChange={(open) => panel.setOpen(editor, open)}
+							>
+								<panel.icon />
+								<span class="max-2xl:hidden">{panel.label}</span>
+							</Toggle>
+						{/snippet}
+					</Tooltip.Trigger>
+					<Tooltip.Content side="bottom" class="2xl:hidden">{panel.label}</Tooltip.Content>
+				</Tooltip.Root>
 				<Separator orientation="vertical" class={GROUP_GAP} />
 				{#if historyClient || historyShut}
 					<Tooltip.Root>

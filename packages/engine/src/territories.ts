@@ -26,6 +26,7 @@ import {
 import { SegmentIndex } from './segments';
 import { type CourseIndex, courseIndex, snapOutline } from './snap';
 import type { Watercourse } from './terrain/watercourses';
+import type { EdgeCarry, WorldEdge } from './world-edge';
 
 /** A polity as named: the entity its territory is painted for. */
 export interface Polity {
@@ -192,8 +193,10 @@ export function territories(
 	courses: readonly Watercourse[],
 	view: TerritoryView,
 	cache: TerritoryCache,
+	pastEdge?: { edge: WorldEdge; carry: EdgeCarry },
 ): Territories {
-	const painted = cache.areas.fold.fold(ops, view.frame);
+	const own = cache.areas.fold.fold(ops, view.frame);
+	const painted = pastEdge ? pastEdge.carry.regions(own, pastEdge.edge) : own;
 	const { last } = cache;
 	const viewReads = JSON.stringify(view);
 	if (

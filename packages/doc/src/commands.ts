@@ -14,6 +14,8 @@ import {
 	type RouteEnd,
 	SEEDED_TYPES,
 	type SeededType,
+	SHEET_PARTS,
+	type SheetPart,
 	type SurfaceValue,
 } from '@map/engine';
 import type { Ring } from '@map/scene';
@@ -65,6 +67,7 @@ import {
 	ROOT,
 	ROUTE,
 	readMeta,
+	readSheet,
 	routeFeatures,
 	settingsMap,
 	ZONE,
@@ -213,6 +216,21 @@ export function setWorldTypeface(session: Session, typeface: string): void {
 	const meta = metaMap(session.doc);
 	if (meta.get(META_KEYS.typeface) === typeface) return;
 	session.doc.transact(() => meta.set(META_KEYS.typeface, typeface), session.origin);
+}
+
+/**
+ * Shows these parts of the sheet a print is laid on and no other (PLAN M6): one undo step, and
+ * none where they are as they were. They are kept in the order the sheet lists them.
+ */
+export function setSheetParts(session: Session, parts: readonly SheetPart[]): void {
+	if (parts.some((part) => !SHEET_PARTS.includes(part))) {
+		throw new InvalidCommandError('Unknown part of a sheet');
+	}
+	const shown = SHEET_PARTS.filter((part) => parts.includes(part));
+	const meta = metaMap(session.doc);
+	const now = readSheet(meta.get(META_KEYS.sheet));
+	if (now.length === shown.length && now.every((part, k) => part === shown[k])) return;
+	session.doc.transact(() => meta.set(META_KEYS.sheet, { parts: shown }), session.origin);
 }
 
 /** A point on the ground, in world meters. */

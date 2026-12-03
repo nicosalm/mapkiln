@@ -1,3 +1,4 @@
+import { parchmentStyle } from '@map/packs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { encodeStateAsUpdate } from 'yjs';
@@ -109,7 +110,7 @@ const ASKED: Record<string, (editor: Editor, at: Point) => void | Promise<void>>
 		editor.paint({ layer: 'cover', value: null }, [square(at, PATCH_HALF_M)], CORRIDOR_M),
 	setting: (editor) => editor.setSetting('weather.rain', 0.5),
 	resetSetting: (editor) => editor.resetSetting('weather.rain'),
-	color: (editor) => editor.toggleColor(),
+	style: (editor) => editor.setStyle(parchmentStyle.id),
 	click: (editor, at) => click(editor, at),
 	type: (editor) => editor.commitName('Nowhere'),
 	rename: (editor) => {

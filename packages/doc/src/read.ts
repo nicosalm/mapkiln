@@ -15,6 +15,7 @@ import {
 	type RouteEnd,
 	type RouteFeature,
 	SEEDED_TYPES,
+	type SheetPart,
 	type SurfaceOp,
 	type WorldLayers,
 	type Zone,
@@ -69,6 +70,7 @@ import {
 	REGION_LAYERS,
 	ROUTE,
 	readMeta,
+	readSheet,
 	routeFeatures,
 	settingsMap,
 	ZONE,
@@ -113,6 +115,8 @@ export interface WorldRead {
 	style: string;
 	/** The typeface its names are set in: one this app lacks reads as the default. */
 	typeface: Typeface;
+	/** What is shown on the sheet a print is laid on (PLAN M6): nothing where the world says nothing. */
+	sheet: SheetPart[];
 	/** What the world has tuned for itself: setting id to value. */
 	settings: Record<string, number>;
 	/**
@@ -941,6 +945,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		),
 		style: meta.defaultStyle,
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
+		sheet: readSheet(meta.sheet),
 		settings: readSettings(doc, quarantined),
 		labels,
 		peaks: readPeakPatches(doc, quarantined),

@@ -77,6 +77,26 @@ describe('a world’s picture', () => {
 		expect(bounds.maxX - bounds.minX).toBeCloseTo(worldWidth * PREVIEW.leastShare, 0);
 	});
 
+	it('stays inside the world, which ends at its edge whatever the map draws past it', () => {
+		const within = (bounds: typeof FIXTURE_EXTENT) => {
+			expect(bounds.minX).toBeGreaterThanOrEqual(FIXTURE_EXTENT.minX);
+			expect(bounds.minY).toBeGreaterThanOrEqual(FIXTURE_EXTENT.minY);
+			expect(bounds.maxX).toBeLessThanOrEqual(FIXTURE_EXTENT.maxX);
+			expect(bounds.maxY).toBeLessThanOrEqual(FIXTURE_EXTENT.maxY);
+		};
+		// Land across the world's south edge, framed with the sheet's frame shown and without.
+		const across = [land('op_across', 0, FIXTURE_EXTENT.maxY, 500_000, 300_000)];
+		within(previewBounds(deriveMap(input(across)).scene));
+		const framed = deriveMap({
+			...input(across),
+			sheet: { parts: ['frame'], title: 'Kestria', units: 'km' },
+		}).scene;
+		within(previewBounds(framed));
+		// Land as wide as the world is the world, no wider.
+		const wide = [land('op_wide', 0, 0, (FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX) / 2, 200_000)];
+		expect(previewBounds(deriveMap(input(wide)).scene)).toEqual(FIXTURE_EXTENT);
+	});
+
 	it('shows the whole world while there is no land', () => {
 		expect(previewBounds(deriveMap(input([])).scene)).toEqual(FIXTURE_EXTENT);
 	});

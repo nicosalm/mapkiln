@@ -46,6 +46,8 @@ export const WorldMetaSchema = z.looseObject({
 	defaultStyle: z.string(),
 	/** The typeface the world's names are set in: a name, which may be one this app lacks. */
 	typeface: z.unknown().optional(),
+	/** What is shown on the sheet a print is laid on, read on its own (`readSheet`). */
+	sheet: z.unknown().optional(),
 });
 export type WorldMeta = z.infer<typeof WorldMetaSchema>;
 

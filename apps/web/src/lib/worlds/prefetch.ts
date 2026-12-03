@@ -107,7 +107,7 @@ export class WorldPrefetcher {
 	async #prepared(worldId: string): Promise<PreparedWorld> {
 		const world = await this.#open(worldId);
 		try {
-			const input = deriveInput(mapState(world.meta, readWorld(world.doc)));
+			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
 			return { world, input, derived: await this.#engine.derive(worldId, input) };
 		} catch (error) {
 			await world.close();

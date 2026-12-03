@@ -39,6 +39,7 @@ export {
 	setNameBeside,
 	setNameReach,
 	setRouteBends,
+	setSheetParts,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,

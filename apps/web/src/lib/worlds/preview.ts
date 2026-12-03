@@ -75,10 +75,12 @@ export function previewKey(input: DeriveInput): string {
 
 /**
  * The part of the page a world's picture shows: its land, peaks and all, with clear water
- * round it, as wide for its height as the picture; the whole world while there is no land.
+ * round it, as wide for its height as the picture, inside the world, which ends at its edge
+ * whatever the map draws past it; the whole world while there is no land.
  */
 export function previewBounds(scene: Scene): Bounds {
 	const { liftPerM } = scene.terrain;
+	const { extent } = scene;
 	let minX = Number.POSITIVE_INFINITY;
 	let minY = Number.POSITIVE_INFINITY;
 	let maxX = Number.NEGATIVE_INFINITY;
@@ -90,6 +92,7 @@ export function previewBounds(scene: Scene): Bounds {
 				if ((inland[sample] ?? 0) <= 0) continue;
 				const x = (ti * T + a - SURFACE_MARGIN + HALF) * cellM;
 				const y = (tj * T + b - SURFACE_MARGIN + HALF) * cellM;
+				if (x < extent.minX || x > extent.maxX || y < extent.minY || y > extent.maxY) continue;
 				minX = Math.min(minX, x);
 				maxX = Math.max(maxX, x);
 				maxY = Math.max(maxY, y);
@@ -98,16 +101,22 @@ export function previewBounds(scene: Scene): Bounds {
 			}
 		}
 	}
-	if (minX > maxX) return scene.extent;
+	if (minX > maxX) return extent;
 	const aspect = PREVIEW.widthPx / PREVIEW.heightPx;
 	const landWidth = Math.max(maxX - minX, (maxY - minY) * aspect);
-	const width = Math.max(
-		(scene.extent.maxX - scene.extent.minX) * PREVIEW.leastShare,
-		landWidth / (1 - 2 * PREVIEW.marginShare),
+	const width = Math.min(
+		extent.maxX - extent.minX,
+		(extent.maxY - extent.minY) * aspect,
+		Math.max(
+			(extent.maxX - extent.minX) * PREVIEW.leastShare,
+			landWidth / (1 - 2 * PREVIEW.marginShare),
+		),
 	);
 	const height = width / aspect;
-	const centerX = (minX + maxX) / 2;
-	const centerY = (minY + maxY) / 2;
+	const within = (middle: number, least: number, most: number, size: number) =>
+		Math.min(most - size / 2, Math.max(least + size / 2, middle));
+	const centerX = within((minX + maxX) / 2, extent.minX, extent.maxX, width);
+	const centerY = within((minY + maxY) / 2, extent.minY, extent.maxY, height);
 	return {
 		minX: centerX - width / 2,
 		minY: centerY - height / 2,

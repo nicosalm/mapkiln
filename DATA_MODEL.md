@@ -174,7 +174,7 @@ WorldMeta {
 ```
 The world **name is not here**. It lives in Postgres (or in the guest world list in IndexedDB).
 
-`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A reference this app does not know is kept and drawn in the default style, so a world styled by a newer app still opens. The editor's Color switch writes `builtin:atlas` or `builtin:ink` (PLAN D62). `typeface` is written likewise by `setWorldTypeface(typeface)`, as one undo step; a value this app does not know is kept and read as the sans (PLAN D82).
+`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A reference this app does not know is kept and drawn in the default style, so a world styled by a newer app still opens. The editor's Style menu writes `builtin:ink`, `builtin:atlas` or `builtin:parchment` (PLAN D62). `typeface` is written likewise by `setWorldTypeface(typeface)`, as one undo step; a value this app does not know is kept and read as the sans (PLAN D82).
 
 ### 4.2 PaintLayer: every area concept
 
@@ -467,6 +467,7 @@ MapView {
 ```
 
 - A **detail map** is a child view with a smaller extent and the same paper size, so a finer design scale. It automatically gets finer noise, denser hierarchical scatter, smaller rivers (via `minImportance`) and any `viewScope` features.
+- **As built for decorations** (M6): the world's one map keeps what its sheet shows in the metadata, `meta.sheet = { parts }` (the frame, the title, the north arrow and the scale bar, in that order; a part this app does not know is passed by), set by `setSheetParts`. The title is the world's name and the scale's units the world's own. The sheet lies round the world's extent: its line along the world's edge, its paper outside. With its frame the map is cut at that edge, and what is painted up to the edge goes on past it (derived, never stored).
 - **Not built:** a world has one map, its own, at the scale every world is made at. Detail maps were built and taken out on 2026-12-02 (DEFERRED), and nothing writes `views`.
 
 ### 4.10 Era, FieldDef

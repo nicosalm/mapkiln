@@ -1,4 +1,10 @@
-import { type NamedType, POINT_KINDS, type PointKind } from '@map/engine';
+import {
+	type NamedType,
+	POINT_KINDS,
+	type PointKind,
+	SHEET_PARTS,
+	type SheetPart,
+} from '@map/engine';
 import * as Y from 'yjs';
 import { type PaintLayerRole, SCHEMA_VERSION, type WorldMeta, WorldMetaSchema } from './schema';
 
@@ -93,6 +99,7 @@ export const META_KEYS = {
 	engineVersion: 'engineVersion',
 	defaultStyle: 'defaultStyle',
 	typeface: 'typeface',
+	sheet: 'sheet',
 } as const satisfies Partial<Record<keyof WorldMeta, string>>;
 
 const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'land' }> = {
@@ -258,4 +265,14 @@ export function layerOps(doc: Y.Doc, role: PaintLayerRole): Y.Array<unknown> {
 	const ops = layer instanceof Y.Map ? layer.get(LAYER_KEYS.ops) : undefined;
 	if (!(ops instanceof Y.Array)) throw new MissingLayerError(`World has no ${role} layer`);
 	return ops;
+}
+
+/**
+ * What is shown on the sheet a print is laid on, as a world's metadata keeps it, in the order
+ * the sheet lists its parts: a part this app does not know is passed by.
+ */
+export function readSheet(raw: unknown): SheetPart[] {
+	const parts =
+		raw !== null && typeof raw === 'object' ? (raw as { parts?: unknown }).parts : undefined;
+	return Array.isArray(parts) ? SHEET_PARTS.filter((part) => parts.includes(part)) : [];
 }

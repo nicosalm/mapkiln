@@ -37,7 +37,11 @@
 	const running = $derived(progress !== undefined);
 	/** The map is behind the world (an edit not drawn yet): an export now would leave that edit out. */
 	const behind = $derived(editor.waitingSince !== undefined);
-	const bounds = $derived(editor.scene ? previewBounds(editor.scene) : undefined);
+	/** The whole world on its sheet where decorations are shown, else the land with clear water round it, as the world's card frames it. */
+	const bounds = $derived(editor.scene ? (editor.scene.sheet?.bounds ?? previewBounds(editor.scene)) : undefined);
+	const covers = $derived(
+		editor.scene?.sheet ? "The world's map with its decorations" : 'The land with clear water round it',
+	);
 	const size = $derived(IMAGE_SIZES.find(({ id }) => id === sizeId) ?? IMAGE_SIZES[0]);
 	const paperMm = $derived(
 		bounds && editor.scene
@@ -96,7 +100,7 @@
 	<Dialog.Content class="sm:max-w-sm">
 		<Dialog.Header>
 			<Dialog.Title>{FORMATS[format].title}</Dialog.Title>
-			<Dialog.Description>The land with clear water round it, in the colors on screen.</Dialog.Description>
+			<Dialog.Description>{covers}, in the colors on screen.</Dialog.Description>
 		</Dialog.Header>
 		{#if format === 'image'}
 			<div class="flex items-center justify-between gap-3">

@@ -30,6 +30,7 @@ import {
 	setNameBeside,
 	setNameReach,
 	setRouteBends,
+	setSheetParts,
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
@@ -86,6 +87,7 @@ describe('world document', () => {
 			entities: [],
 			style: STYLE,
 			typeface: 'sans',
+			sheet: [],
 			settings: {},
 			labels: {},
 			peaks: {},
@@ -427,6 +429,36 @@ describe('world typeface', () => {
 		Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
 		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
 		expect(readWorld(a).typeface).toBe(readWorld(b).typeface);
+	});
+});
+
+describe('the sheet', () => {
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		return { doc, session: createSession(doc, 'user_a') };
+	};
+
+	it('shows the parts asked for, in the sheet’s own order, as one undo step, and none twice', () => {
+		const { doc, session } = world();
+		expect(readWorld(doc).sheet).toEqual([]);
+		setSheetParts(session, ['scale', 'frame', 'frame']);
+		expect(readWorld(doc).sheet).toEqual(['frame', 'scale']);
+		const steps = session.undo.undoStack.length;
+		setSheetParts(session, ['frame', 'scale']);
+		expect(session.undo.undoStack.length).toBe(steps);
+		setSheetParts(session, []);
+		expect(readWorld(doc).sheet).toEqual([]);
+		session.undo.undo();
+		expect(readWorld(doc).sheet).toEqual(['frame', 'scale']);
+	});
+
+	it('refuses a part it does not know, and reads past one written by a newer app', () => {
+		const { doc, session } = world();
+		expect(() => setSheetParts(session, ['legend' as 'frame'])).toThrow(InvalidCommandError);
+		metaMap(doc).set('sheet', { parts: ['title', 'legend'] });
+		expect(readWorld(doc).sheet).toEqual(['title']);
+		metaMap(doc).set('sheet', 'not a record');
+		expect(readWorld(doc).sheet).toEqual([]);
 	});
 });
 

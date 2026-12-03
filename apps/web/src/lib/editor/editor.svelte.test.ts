@@ -10,7 +10,7 @@ import {
 	setWorldStyle,
 } from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
-import { COLOR_STYLE, DEFAULT_STYLE, WORLD_SETTINGS, worldConfig } from '@map/packs';
+import { atlasStyle, DEFAULT_STYLE, parchmentStyle, WORLD_SETTINGS, worldConfig } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import type { OpenWorld } from '../worlds/worlds';
@@ -139,7 +139,7 @@ describe('Editor', () => {
 				now: 0,
 			});
 			nameThing(world.session, { id: ISLE, type: 'landmass', seed: ISLE_SEED, name: 'Isle' });
-			const input = deriveInput(mapState(world.meta, readWorld(world.doc)));
+			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
 			return { world, prepared: { input, derived: deriveMap(input) } };
 		}
 
@@ -182,7 +182,7 @@ describe('Editor', () => {
 		});
 
 		it.each<[string, (world: OpenWorld) => void]>([
-			['been given another style', (world) => setWorldStyle(world.session, COLOR_STYLE.id)],
+			['been given another style', (world) => setWorldStyle(world.session, atlasStyle.id)],
 			[
 				'been set otherwise',
 				(world) => setWorldSetting(world.session, { id: 'weather.rain', value: 0 }),
@@ -430,17 +430,17 @@ describe('Editor', () => {
 	// Regression: the cursor judged the point on the page and the press the ground drawn
 	// there, so over lifted ground at the world's edge the cursor promised what a press
 	// would not do.
-	describe('color', () => {
-		it('draws a new world without color, and switches it on and off as one undo step each', () => {
+	describe('style', () => {
+		it('draws a new world in Ink, and in another style as one undo step each', () => {
 			const editor = new Editor(testWorld(), immediateEngine);
-			expect(editor.colorShown).toBe(false);
-			editor.toggleColor();
-			expect(editor.style).toBe(COLOR_STYLE);
-			expect(editor.colorShown).toBe(true);
-			editor.toggleColor();
 			expect(editor.style).toBe(DEFAULT_STYLE);
+			editor.setStyle(atlasStyle.id);
+			expect(editor.style).toBe(atlasStyle);
+			editor.setStyle(parchmentStyle.id);
+			expect(editor.style).toBe(parchmentStyle);
+			editor.setStyle(parchmentStyle.id);
 			editor.undo();
-			expect(editor.style).toBe(COLOR_STYLE);
+			expect(editor.style).toBe(atlasStyle);
 			editor.undo();
 			expect(editor.style).toBe(DEFAULT_STYLE);
 			expect(editor.canUndo).toBe(false);
@@ -450,8 +450,8 @@ describe('Editor', () => {
 			const { engine, requests, settle } = controlledEngine();
 			const editor = new Editor(testWorld(), engine);
 			await settle();
-			editor.toggleColor();
-			expect(requests.at(-1)?.input.style).toBe(COLOR_STYLE);
+			editor.setStyle(atlasStyle.id);
+			expect(requests.at(-1)?.input.style).toBe(atlasStyle);
 		});
 
 		// A scene drawn in another style's colors would flash wrong for a frame on every switch.
@@ -459,39 +459,39 @@ describe('Editor', () => {
 			const { engine, settle } = controlledEngine();
 			const editor = new Editor(testWorld(), engine);
 			await settle();
-			editor.toggleColor();
-			expect(editor.style).toBe(COLOR_STYLE);
+			editor.setStyle(atlasStyle.id);
+			expect(editor.style).toBe(atlasStyle);
 			expect(editor.sceneStyle).toBe(DEFAULT_STYLE);
 			const before = editor.scene;
 			await settle();
-			expect(editor.sceneStyle).toBe(COLOR_STYLE);
+			expect(editor.sceneStyle).toBe(atlasStyle);
 			expect(editor.scene).not.toBe(before);
-			expect(editor.scene?.terrain.wet).toEqual(COLOR_STYLE.terrain.wet);
+			expect(editor.scene?.terrain.wet).toEqual(atlasStyle.terrain.wet);
 		});
 
 		it('keeps the world’s own settings across styles', () => {
 			const editor = new Editor(testWorld(), immediateEngine);
 			editor.setSetting('relief.tilt', 2);
-			editor.toggleColor();
+			editor.setStyle(parchmentStyle.id);
 			const tilt = editor.settingStates.find((state) => state.setting.id === 'relief.tilt');
 			expect(tilt).toMatchObject({ value: 2, own: true });
 		});
 
 		it('opens a world in the style it was left in, and one it does not know in the default', () => {
-			const colored = testWorld();
-			setWorldStyle(colored.session, COLOR_STYLE.id);
-			expect(new Editor(colored, immediateEngine).colorShown).toBe(true);
+			const styled = testWorld();
+			setWorldStyle(styled.session, parchmentStyle.id);
+			expect(new Editor(styled, immediateEngine).style).toBe(parchmentStyle);
 			const unknown = testWorld();
 			setWorldStyle(unknown.session, 'style:from-the-future');
 			expect(new Editor(unknown, immediateEngine).style).toBe(DEFAULT_STYLE);
 		});
 
-		it('follows a collaborator who switches color on', () => {
+		it('follows a collaborator who chooses another style', () => {
 			const world = testWorld();
 			const editor = new Editor(world, immediateEngine);
 			const collaborator = createSession(world.doc, 'collaborator');
-			setWorldStyle(collaborator, COLOR_STYLE.id);
-			expect(editor.colorShown).toBe(true);
+			setWorldStyle(collaborator, atlasStyle.id);
+			expect(editor.style).toBe(atlasStyle);
 			expect(editor.canUndo).toBe(false);
 			collaborator.undo.destroy();
 		});

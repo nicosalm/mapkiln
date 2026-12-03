@@ -3,7 +3,7 @@
 // that deepens with the sea floor, and the coast is the lit bank and the dark line where it
 // meets the water. Nothing natural is drawn as a stroke. Sizes are paper millimeters.
 import { LABELS } from './labels';
-import type { BridgeStyle, LineStyle, StylePack, SymbolShape } from './types';
+import type { BridgeStyle, LineStyle, SheetStyle, StylePack, SymbolShape } from './types';
 
 /** A mark's ink line is this wide, and a rim of paper this wide stands round its ink on any ground. */
 const MARK_LINE_MM = 0.15;
@@ -104,6 +104,39 @@ const ROUTES: Record<string, LineStyle> = {
 		rim: { widthMm: MARK_RIM_MM, color: 'symbol-halo' },
 		dashMm: [0.5, 0.3],
 		afloatDashMm: [DOT_MM, 0.5],
+	},
+};
+
+/**
+ * The sheet a print is laid on (2026-12-02, Nico's pick of three renders): a margin of paper, a
+ * hairline along the world's edge, the world's name in spaced capitals at its top left, a needle
+ * to the north at its top right and a bar scale at its bottom left. They stand 100 km in from
+ * the line at the design scale, on the editor's grid.
+ */
+const SHEET: SheetStyle = {
+	marginMm: 6,
+	lineMm: 0.3,
+	insetMm: 10,
+	paper: 'paper',
+	ink: 'symbol',
+	halo: { color: 'symbol-halo', widthMm: 0.35 },
+	title: { face: 'semibold', capMm: 6, trackingEm: 0.2, haloMm: 0.45 },
+	north: {
+		heightMm: 16,
+		widthMm: 6.4,
+		notchMm: 3.5,
+		lineMm: 0.25,
+		face: 'semibold',
+		letterCapMm: 3,
+		gapMm: 2.2,
+	},
+	scale: {
+		heightMm: 1.3,
+		lineMm: 0.2,
+		mostShare: 0.15,
+		face: 'regular',
+		labelCapMm: 2,
+		gapMm: 1.4,
 	},
 };
 
@@ -274,4 +307,5 @@ export const inkStyle: StylePack = {
 	routes: ROUTES,
 	bridge: BRIDGE,
 	labels: LABELS,
+	sheet: SHEET,
 };

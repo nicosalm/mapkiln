@@ -747,9 +747,84 @@ describe('labels over the surface', () => {
 		);
 		expect(renderer.labelsBuilt.fields).toBe(fields);
 	});
+
+	describe('under the sheet', () => {
+		const sheetWord = () => label({ id: 'sheet/title', provenance: ['sheet'], key: 'title' });
+		/** Paper of the sheet over the canvas's middle, in a color nothing else is drawn in. */
+		const cover: MarkItem = {
+			id: 'sheet/frame',
+			provenance: ['sheet'],
+			key: 'cover',
+			x: MIDDLE,
+			y: MIDDLE,
+			heightM: 0,
+			shapes: [
+				{
+					kind: 'polygon',
+					points: [-EM_M, -EM_M, EM_M, -EM_M, EM_M, EM_M, -EM_M, EM_M],
+					color: 'realm-1',
+				},
+			],
+		};
+		const withSheet = (marks: MarkItem[], labels: LabelItem[]): Scene => ({
+			...scene(0, 0),
+			sheet: { bounds: scene(0, 0).extent, marks, labels },
+		});
+
+		it('are covered by its marks, and its own words are drawn over those', async () => {
+			renderer.setScene({ ...withSheet([cover], []), labels: [label()] }, light);
+			renderer.setView(middleOnly);
+			expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light['realm-1']));
+			renderer.setScene({ ...withSheet([cover], [sheetWord()]), labels: [label()] }, light);
+			expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
+		});
+
+		it('see its words drawn at any size, as a print shows them, where a name as small is left out', async () => {
+			// Capitals three pixels tall: less than a name needs to be drawn.
+			const emM = 3 / ((face.capHeight / face.unitsPerEm) * middleOnly.pixelsPerMeter);
+			const small = { key: 'small', id: 'sheet/title', provenance: ['sheet'] };
+			renderer.setScene(withSheet([], [label(small, emM)]), light);
+			renderer.setView(middleOnly);
+			expect(await differing(light.paper, 8)).toBeGreaterThan(0);
+			renderer.setScene({ ...scene(0, 0), labels: [label({ key: 'small' }, emM)] }, light);
+			expect(await differing(light.paper, 8)).toBe(0);
+		});
+
+		// Regression: a reopened world shows its stored scene before the faces are read, and the
+		// sheet's words stayed undrawn until the next scene came.
+		it('see its words drawn once the faces come after the scene', async () => {
+			renderer.setFaces(new Map());
+			renderer.setScene(withSheet([], [sheetWord()]), light);
+			renderer.setView(middleOnly);
+			expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.paper));
+			renderer.setFaces(new Map([['kiln-sans-regular', face]]));
+			expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
+		});
+	});
 });
 
 describe('the map renderer', () => {
+	it('draws nothing of the map past where the sheet’s frame cuts it, and the whole map once nothing does', async () => {
+		const SIDE_PX = 20;
+		const westHalf = { minX: 0, minY: 0, maxX: MIDDLE, maxY: GRID * TILE_M };
+		const land = scene(0, 0);
+		renderer.setScene(
+			{ ...land, sheet: { bounds: land.extent, cut: westHalf, marks: [], labels: [] } },
+			light,
+		);
+		renderer.setView(middleOnly);
+		const background = [0, 0, 0];
+		expect(await pixelsFromMiddle([-SIDE_PX, 0], [SIDE_PX, 0])).toEqual([
+			bytes(light.paper),
+			background,
+		]);
+		renderer.setScene(land, light);
+		expect(await pixelsFromMiddle([-SIDE_PX, 0], [SIDE_PX, 0])).toEqual([
+			bytes(light.paper),
+			bytes(light.paper),
+		]);
+	});
+
 	it('draws when something changes and at no other time', async () => {
 		renderer.setScene(scene(0, 0), light);
 		renderer.setView(everything);
@@ -933,6 +1008,33 @@ describe('the open sea', () => {
 	const STILL_BOUND = '[BindGroup]';
 	const stillBound = (warn: MockInstance<typeof console.warn>) =>
 		warn.mock.calls.map((args) => args.join(' ')).filter((text) => text.includes(STILL_BOUND));
+
+	// Regression: the open sea was drawn over its floor's grid alone, the land's box and a
+	// margin, so with the whole world in view its texture stopped at an edge out at sea.
+	it('is drawn past where its floor is known, as at the floor’s edge, as far as the world goes', async () => {
+		// The world reaches a tile past the sea floor's grid every way; one tile of land stands in its middle.
+		const world = {
+			minX: -TILE_M,
+			minY: -TILE_M,
+			maxX: (GRID + 1) * TILE_M,
+			maxY: (GRID + 1) * TILE_M,
+		};
+		renderer.setScene(
+			{
+				...scene(0, 0),
+				extent: world,
+				items: [tile(MIDDLE_TILE, MIDDLE_TILE, 0)],
+				sea: seaFloor(SHALLOW_M),
+			},
+			light,
+		);
+		renderer.setView(everything);
+		// West of the land: over the sea floor's grid, and past it, where the view ends.
+		const tilePx = CANVAS_PX / (GRID + 1);
+		const [over, past] = await pixelsFromMiddle([-tilePx, 0], [-CANVAS_PX / 2 + 4, 0]);
+		expect(over).not.toEqual([0, 0, 0]);
+		expect(past).toEqual(over);
+	});
 
 	it('takes another sea floor and leaves nothing bound to the one it let go of', async () => {
 		const warn = vi.spyOn(console, 'warn');

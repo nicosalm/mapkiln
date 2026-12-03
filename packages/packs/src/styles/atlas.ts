@@ -109,4 +109,5 @@ export const atlasStyle: StylePack = {
 	routes: inkStyle.routes,
 	bridge: inkStyle.bridge,
 	labels: inkStyle.labels,
+	sheet: inkStyle.sheet,
 };
