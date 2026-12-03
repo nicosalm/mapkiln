@@ -100,6 +100,16 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/web/src/lib/editor/mention-editor.svelte"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"useSemanticElements": "off"
+					}
+				}
+			}
 		}
 	],
 	"css": {

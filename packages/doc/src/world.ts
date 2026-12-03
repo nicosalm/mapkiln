@@ -47,6 +47,7 @@ export const ENTITY_KEYS = {
 	label: 'label',
 	subtype: 'subtype',
 	color: 'color',
+	description: 'description',
 } as const;
 
 /** The fields of an entity's label settings (DATA_MODEL §4.7): a record of its own in the entity's. */

@@ -5,9 +5,12 @@
 	the world is only viewed it lists the same names, to select and bring into view, with
 	nothing to change them by. Routes have no names: they are listed after the names, each told
 	by the settlements it runs between and by how long it is, to select, bring into view and
-	remove.
+	remove. A click on a row selects it and brings it into view; a double click puts it in the
+	middle of the canvas, as finding a name does. A name with a description opens to it under
+	its row, where each thing it mentions is a link to that thing's row (PLAN M6).
 -->
 <script lang="ts">
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -16,10 +19,13 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { NamedEntity } from '@map/doc';
 	import { NAMED_TYPES } from '@map/engine';
+	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
+	import DescriptionText from './description-text.svelte';
 	import type { Editor, RouteListing } from './editor.svelte';
 	import { capitalized, groupLabel, isLine, isPainted } from './names';
 	import { formatDistance } from './scale';
@@ -27,31 +33,37 @@
 
 	let { editor }: { editor: Editor } = $props();
 
+	/**
+	 * A row of the outline: a name, or a route told by what it runs between. Either is selected,
+	 * put in the middle of the canvas, renamed and removed from its row in the same way.
+	 */
+	interface Row {
+		key: string;
+		/** What bears its name and its description: none for a route that has no name. */
+		entity: NamedEntity | undefined;
+		title: string;
+		/** What it is, beside its title: a name's kind, a route's class and length. */
+		note: string;
+		renameLabel: string;
+		removeLabel: string;
+		selected: () => boolean;
+		select: () => void;
+		center: () => void;
+		rename: () => void;
+		remove: () => void;
+	}
+
 	const UNPLACED_ID = 'unplaced';
 	const ROUTES_ID = 'routes';
 
-	const byName = (a: NamedEntity, b: NamedEntity) =>
-		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || (a.id < b.id ? -1 : 1);
-	const unplaced = $derived(editor.unplaced.toSorted(byName));
-	// Roads are listed with the routes, by their names where they have them.
-	const groups = $derived(
-		NAMED_TYPES.filter((type) => !isLine(type)).map((type) => ({
-			type,
-			label: groupLabel(type, editor.content),
-			entities: editor.entities
-				.filter((entity) => entity.type === type && !editor.isUnplaced(entity))
-				.toSorted(byName),
-		})).filter(({ entities }) => entities.length > 0),
-	);
-
 	const text = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+	const byName = (a: NamedEntity, b: NamedEntity) => text(a.name, b.name) || (a.id < b.id ? -1 : 1);
 	/** Routes told by settlements first, by what they are told by; then the rest, the longest first. */
 	const byTitle = (a: RouteListing, b: RouteListing) => {
 		if (a.title !== undefined && b.title !== undefined) return text(a.title, b.title) || text(a.id, b.id);
 		if (a.title !== undefined || b.title !== undefined) return a.title === undefined ? 1 : -1;
 		return text(a.label, b.label) || (b.lengthM ?? 0) - (a.lengthM ?? 0) || text(a.id, b.id);
 	};
-	const routes = $derived(editor.routeListings.toSorted(byTitle));
 
 	/** What a route is beside what it is told by: its class where that does not head the row, and its length. */
 	function noteOf({ title, label, lengthM }: RouteListing): string {
@@ -65,22 +77,54 @@
 		return note.length > 0 ? `the ${route.noun}: ${note}` : `the ${route.noun}`;
 	}
 
-	/** What the keyboard does to the route whose row it is on, beyond pressing its buttons. */
-	function onRouteKeyDown(event: KeyboardEvent, id: string): void {
-		if (event.target !== event.currentTarget || !editor.canEdit) return;
-		if (event.key === 'F2') {
-			event.preventDefault();
-			editor.renameRoute(id);
-		} else if (event.key === 'Delete' || event.key === 'Backspace') {
-			event.preventDefault();
-			editor.removeRoute(id);
-		}
-	}
+	const nameRow = (entity: NamedEntity): Row => ({
+		key: entity.id,
+		entity,
+		title: entity.name,
+		note: capitalized(editor.nounOfEntity(entity)),
+		renameLabel: `Rename ${entity.name}`,
+		removeLabel: `Remove the name ${entity.name}`,
+		selected: () => entity.id === editor.selectedId,
+		select: () => editor.reveal(entity.id),
+		center: () => editor.centerNamed(entity.id),
+		rename: () => editor.rename(entity.id),
+		remove: () => editor.removeName(entity.id),
+	});
 
-	/** What the button that names a road says: it renames one that has a name. */
-	function namingLabel(route: RouteListing): string {
-		return route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`;
-	}
+	const routeRow = (route: RouteListing): Row => ({
+		key: route.id,
+		entity: editor.entity(route.entityId),
+		title: route.title ?? route.label,
+		note: noteOf(route),
+		// The button that names a road renames one that has a name.
+		renameLabel: route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`,
+		removeLabel: `Remove ${spoken(route)}`,
+		selected: () => route.id === editor.selectedRouteId,
+		select: () => editor.revealRoute(route.id),
+		center: () => editor.centerRoute(route.id),
+		rename: () => editor.renameRoute(route.id),
+		remove: () => editor.removeRoute(route.id),
+	});
+
+	const unplaced = $derived(editor.unplaced.toSorted(byName));
+	/** The names by kind, then the routes: roads are listed there, by their names where they have them. */
+	const sections = $derived(
+		[
+			...NAMED_TYPES.filter((type) => !isLine(type)).map((type) => ({
+				id: type as string,
+				label: groupLabel(type, editor.content),
+				rows: editor.entities
+					.filter((entity) => entity.type === type && !editor.isUnplaced(entity))
+					.toSorted(byName)
+					.map(nameRow),
+			})),
+			{
+				id: ROUTES_ID,
+				label: capitalized(editor.content.routes.plural),
+				rows: editor.routeListings.toSorted(byTitle).map(routeRow),
+			},
+		].filter(({ rows }) => rows.length > 0),
+	);
 
 	/**
 	 * The tools that put something of one's own on the map with a name, as this world calls
@@ -94,21 +138,61 @@
 		),
 	);
 
-	/** What the keyboard does to the name whose row it is on, beyond pressing its buttons. */
-	function onRowKeyDown(event: KeyboardEvent, entity: NamedEntity): void {
+	/** What the keyboard does to what its row lists, beyond pressing the row's buttons. */
+	function onRowKeyDown(event: KeyboardEvent, row: Row): void {
 		if (event.target !== event.currentTarget || !editor.canEdit) return;
 		if (event.key === 'F2') {
 			event.preventDefault();
-			editor.rename(entity.id);
+			row.rename();
 		} else if (event.key === 'Delete' || event.key === 'Backspace') {
 			event.preventDefault();
-			editor.removeName(entity.id);
+			row.remove();
 		}
 	}
+
+	/** A row's button, lit while the pointer is on the row or on what acts on it. */
+	const ROW =
+		'group-hover/row:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3';
+	/**
+	 * What acts on a row lies over its end while the pointer or the keyboard is on it, so a row
+	 * keeps its whole width for what it says; until then it takes no press from the row.
+	 */
+	const ROW_ACTIONS =
+		'pointer-events-none absolute inset-y-0 right-0 flex items-center rounded-r-md pl-1 opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100';
+	/** The ground under them, as the row's is there: the panel's, or a row's the pointer is on. */
+	const ROW_ACTIONS_GROUND = 'bg-surface-raised group-hover/row:bg-surface-hover';
 
 	/** What a mark beside a name says: under the pointer, and to a screen reader in its row's name. */
 	const NAME_HIDDEN = 'name hidden';
 	const NO_ROOM = 'no room on the map';
+
+	/** The names whose descriptions are open under their rows, by id. */
+	const opened = new SvelteSet<string>();
+	const regionPrefix = $props.id();
+	const regionOf = (id: string) => `${regionPrefix}-${id}`;
+
+	let body = $state<HTMLElement>();
+	const selectedKey = $derived(editor.selectedRouteId ?? editor.selectedId);
+	const rowOf = (key: string | undefined) =>
+		key === undefined ? undefined : body?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
+
+	/** What is selected, on the map or here, has its row brought into view. */
+	$effect(() => {
+		rowOf(selectedKey)?.scrollIntoView({ block: 'nearest' });
+	});
+
+	/**
+	 * Follows a mention to what it names: selects it and brings it into view, as its row does,
+	 * opens its description and takes the keyboard to its row.
+	 */
+	async function follow(id: string): Promise<void> {
+		const thing = editor.entity(id);
+		if (!thing) return;
+		editor.revealNamed(id);
+		if (thing.description) opened.add(id);
+		await tick();
+		rowOf(selectedKey)?.querySelector('button')?.focus();
+	}
 </script>
 
 <!--
@@ -141,26 +225,47 @@
 	<span class="sr-only">, {meaning}</span>
 {/snippet}
 
-{#snippet actions(entity: NamedEntity)}
+{#snippet actions(row: Row)}
 	<Button
 		variant="ghost"
 		size="icon-sm"
-		aria-label={`Rename ${entity.name}`}
+		aria-label={row.renameLabel}
 		onclick={() => {
-			editor.reveal(entity.id);
-			editor.rename(entity.id);
+			row.select();
+			row.rename();
 		}}
 	>
 		<PencilIcon />
 	</Button>
-	<Button
-		variant="ghost"
-		size="icon-sm"
-		aria-label={`Remove the name ${entity.name}`}
-		onclick={() => editor.removeName(entity.id)}
-	>
+	<Button variant="ghost" size="icon-sm" aria-label={row.removeLabel} onclick={row.remove}>
 		<Trash2Icon />
 	</Button>
+{/snippet}
+
+<!-- The button that opens a name's description under its row, where it has one. -->
+{#snippet disclosure(entity: NamedEntity | undefined)}
+	{#if entity?.description}
+		{@const open = opened.has(entity.id)}
+		<Button
+			variant="ghost"
+			size="icon-xs"
+			class="text-fg-muted aria-expanded:bg-transparent"
+			aria-label={`Description of ${entity.name}`}
+			aria-expanded={open}
+			aria-controls={open ? regionOf(entity.id) : undefined}
+			onclick={() => (open ? opened.delete(entity.id) : opened.add(entity.id))}
+		>
+			<ChevronDownIcon class={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
+		</Button>
+	{/if}
+{/snippet}
+
+{#snippet description(entity: NamedEntity | undefined, inset: string)}
+	{#if entity?.description && opened.has(entity.id)}
+		<div id={regionOf(entity.id)} class="{inset} text-xs leading-5" data-slot="outline-description">
+			<DescriptionText {editor} parts={entity.description} onmention={follow} />
+		</div>
+	{/if}
 {/snippet}
 
 {#if editor.outlineOpen}
@@ -174,7 +279,7 @@
 				<XIcon />
 			</Button>
 		</div>
-		<div class={PANEL_BODY}>
+		<div class={PANEL_BODY} bind:this={body}>
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}
@@ -200,11 +305,15 @@
 					</p>
 					<ul class="flex flex-col gap-1">
 						{#each unplaced as entity (entity.id)}
-							<li class="flex flex-col gap-1 rounded-md border p-2" data-entity={entity.id}>
-								<span class="text-sm font-medium">{entity.name}</span>
+							<li class="flex flex-col gap-1 rounded-md border p-2" data-row={entity.id}>
+								<div class="flex items-center justify-between gap-1">
+									<span class="text-sm font-medium">{entity.name}</span>
+									{@render disclosure(entity)}
+								</div>
 								<span class="text-fg-muted text-xs">
 									No {editor.nounOfEntity(entity)} where it was.
 								</span>
+								{@render description(entity, '')}
 								{#if editor.canEdit}
 									<div class="flex items-center gap-1">
 										{#if isPainted(entity.type)}
@@ -232,7 +341,7 @@
 											</Button>
 										{/if}
 										<span class="flex-1"></span>
-										{@render actions(entity)}
+										{@render actions(nameRow(entity))}
 									</div>
 								{/if}
 							</li>
@@ -240,103 +349,48 @@
 					</ul>
 				</section>
 			{/if}
-			{#each groups as group (group.type)}
-				<section aria-labelledby={`outline-${group.type}`} class="flex flex-col gap-1">
-					<h3 id={`outline-${group.type}`} class="text-fg-muted {EYEBROW}">
-						{group.label}
+			{#each sections as section (section.id)}
+				<section aria-labelledby={`outline-${section.id}`} class="flex flex-col gap-1">
+					<h3 id={`outline-${section.id}`} class="text-fg-muted {EYEBROW}">
+						{section.label}
 					</h3>
 					<ul class="flex flex-col">
-						{#each group.entities as entity (entity.id)}
-							<li
-								class={[
-									'group/row flex items-center gap-1 rounded-md pr-1',
-									entity.id === editor.selectedId && 'bg-surface-hover',
-								]}
-								data-entity={entity.id}
-							>
-								<button
-									type="button"
-									class="hover:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3"
-									aria-current={entity.id === editor.selectedId ? 'true' : undefined}
-									aria-keyshortcuts={editor.canEdit ? 'F2 Delete' : undefined}
-									onclick={() => editor.reveal(entity.id)}
-									onkeydown={(event) => onRowKeyDown(event, entity)}
-								>
-									<span class="truncate font-medium">{entity.name}</span>
-									<span class="text-fg-muted shrink-0 text-xs">
-										{capitalized(editor.nounOfEntity(entity))}
-									</span>
-									{@render nameMarks(entity.id)}
-								</button>
-								{#if editor.canEdit}
-									<div
-										class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100"
-									>
-										{@render actions(entity)}
+						{#each section.rows as row (row.key)}
+							{@const selected = row.selected()}
+							<li class="flex flex-col" data-row={row.key}>
+								<!-- The row alone is lit while selected: its description reads on the panel's own ground. -->
+								<div class={['flex items-center gap-1 rounded-md pr-1', selected && 'bg-surface-hover']}>
+									<div class="group/row relative flex min-w-0 flex-1">
+										<!-- Its name is kept whole while there is room for it: what it is gives way first. -->
+										<button
+											type="button"
+											class={ROW}
+											aria-current={selected ? 'true' : undefined}
+											aria-keyshortcuts={editor.canEdit ? 'F2 Delete' : undefined}
+											onclick={row.select}
+											ondblclick={row.center}
+											onkeydown={(event) => onRowKeyDown(event, row)}
+										>
+											<span class="max-w-full shrink-0 truncate font-medium">{row.title}</span>
+											{#if row.note.length > 0}
+												<span class="text-fg-muted truncate text-xs tabular-nums">{row.note}</span>
+											{/if}
+											{@render nameMarks(row.entity?.id)}
+										</button>
+										{#if editor.canEdit}
+											<div class={[ROW_ACTIONS, selected ? 'bg-surface-hover' : ROW_ACTIONS_GROUND]}>
+												{@render actions(row)}
+											</div>
+										{/if}
 									</div>
-								{/if}
+									{@render disclosure(row.entity)}
+								</div>
+								{@render description(row.entity, 'px-2 pb-2')}
 							</li>
 						{/each}
 					</ul>
 				</section>
 			{/each}
-			{#if routes.length > 0}
-				<section aria-labelledby={`outline-${ROUTES_ID}`} class="flex flex-col gap-1">
-					<h3 id={`outline-${ROUTES_ID}`} class="text-fg-muted {EYEBROW}">
-						{capitalized(editor.content.routes.plural)}
-					</h3>
-					<ul class="flex flex-col">
-						{#each routes as route (route.id)}
-							{@const note = noteOf(route)}
-							<li
-								class={[
-									'group/row flex items-center gap-1 rounded-md pr-1',
-									route.id === editor.selectedRouteId && 'bg-surface-hover',
-								]}
-								data-route={route.id}
-							>
-								<button
-									type="button"
-									class="hover:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3"
-									aria-current={route.id === editor.selectedRouteId ? 'true' : undefined}
-									aria-keyshortcuts={editor.canEdit ? 'F2 Delete' : undefined}
-									onclick={() => editor.revealRoute(route.id)}
-									onkeydown={(event) => onRouteKeyDown(event, route.id)}
-								>
-									<span class="truncate font-medium">{route.title ?? route.label}</span>
-									{#if note.length > 0}
-										<span class="text-fg-muted shrink-0 text-xs tabular-nums">{note}</span>
-									{/if}
-									{@render nameMarks(route.entityId)}
-								</button>
-								{#if editor.canEdit}
-									<div class="flex opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											aria-label={namingLabel(route)}
-											onclick={() => {
-												editor.revealRoute(route.id);
-												editor.renameRoute(route.id);
-											}}
-										>
-											<PencilIcon />
-										</Button>
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											aria-label={`Remove ${spoken(route)}`}
-											onclick={() => editor.removeRoute(route.id)}
-										>
-											<Trash2Icon />
-										</Button>
-									</div>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
 		</div>
 	</section>
 {/if}

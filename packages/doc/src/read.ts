@@ -28,6 +28,8 @@ import { decodeRings, GeometryKind } from './geometry';
 import {
 	AnchorSchema,
 	ColorSchema,
+	type DescriptionPart,
+	DescriptionPartSchema,
 	EntitySchema,
 	FeatureAnchorSchema,
 	FeatureSchema,
@@ -56,6 +58,7 @@ import {
 	ZoneValueSchema,
 } from './schema';
 import {
+	ENTITY_KEYS,
 	entitiesMap,
 	FEATURE_KEYS,
 	featuresMap,
@@ -97,6 +100,8 @@ export interface NamedEntity {
 	y: number;
 	/** For a name on open water, how far it was set to reach, in world meters. */
 	reachM?: number;
+	/** What the world says of it in words of its own, which may mention other named things. */
+	description?: DescriptionPart[];
 }
 
 export interface WorldRead {
@@ -381,6 +386,39 @@ function overrideOf(type: unknown, read: LabelRead): LabelOverride | undefined {
 
 /** How far a name on open water was set to reach, if it was: a reach gone wrong costs it only that. */
 const ReachSchema = z.number().positive();
+
+/**
+ * A named thing's description as its record keeps it: the runs of it this app knows, each with
+ * only the fields it reads. A description gone wrong reads as none, and is said to be.
+ */
+export function readDescription(
+	raw: unknown,
+	where = '',
+	quarantined: Quarantined[] = [],
+): DescriptionPart[] | undefined {
+	if (raw === undefined) return undefined;
+	const parsed = z.array(DescriptionPartSchema).min(1).safeParse(raw);
+	if (!parsed.success) {
+		quarantined.push({ where, reason: 'Expected a description' });
+		return undefined;
+	}
+	return parsed.data;
+}
+
+/** Every named thing's description, by its id. */
+function readDescriptions(doc: Y.Doc, quarantined: Quarantined[]): Map<string, DescriptionPart[]> {
+	const descriptions = new Map<string, DescriptionPart[]>();
+	entitiesMap(doc).forEach((raw, id) => {
+		if (!(raw instanceof Y.Map)) return;
+		const description = readDescription(
+			raw.get(ENTITY_KEYS.description),
+			`entities/${id}/description`,
+			quarantined,
+		);
+		if (description) descriptions.set(id, description);
+	});
+	return descriptions;
+}
 
 function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): Named {
 	const seeded: NamedEntity[] = [];
@@ -934,15 +972,19 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		entities: held,
 	} = readPolitical(doc, quantum, polityNames, quarantined);
 	const layers = { surface, relief: area('relief'), cover: area('cover'), political };
+	const descriptions = readDescriptions(doc, quarantined);
 	return {
 		layers,
 		zones,
 		polities,
 		points,
 		routes,
-		entities: [...seeded, ...zoned, ...held, ...put, ...roads].sort((a, b) =>
-			a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
-		),
+		entities: [...seeded, ...zoned, ...held, ...put, ...roads]
+			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+			.map((entity) => {
+				const description = descriptions.get(entity.id);
+				return description ? { ...entity, description } : entity;
+			}),
 		style: meta.defaultStyle,
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
 		sheet: readSheet(meta.sheet),

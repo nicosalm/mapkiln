@@ -21,6 +21,10 @@ export const MAX_PATH_POINTS = 2_048;
 export const MAX_ROUTE_BENDS = 32;
 /** Room for the realm colors a style may list, with margin. */
 export const MAX_COLOR = 64;
+/** A description holds this many characters at most, the names it mentions among them. */
+export const MAX_DESCRIPTION_LENGTH = 2_000;
+/** A description mentions this many things at most. */
+export const MAX_MENTIONS = 100;
 
 export const SurfaceSchema = z.looseObject({
 	kind: z.literal('flat'),
@@ -102,6 +106,18 @@ export const NameSchema = z.union([
 		base: NameTextSchema,
 		keys: z.array(z.looseObject({ at: z.number(), value: NameTextSchema })),
 	}),
+]);
+
+/**
+ * A run of a named thing's description: its own words, or a mention of another named thing by
+ * its id, with the name that thing had when it was mentioned, which stands in once it is gone.
+ */
+export type DescriptionPart = { text: string } | { mention: string; name: string };
+
+/** Read with the fields this app knows of each run: any others a newer app wrote are passed by. */
+export const DescriptionPartSchema = z.union([
+	z.object({ text: z.string().min(1) }),
+	z.object({ mention: z.string().min(1).max(MAX_ID_LENGTH), name: NameTextSchema }),
 ]);
 
 /**

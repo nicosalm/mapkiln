@@ -1,20 +1,24 @@
 <!--
 	The selected name's own controls (PLAN D85), in a small bar over its label: hide it or show
-	it again, set it a step smaller or larger, and let it place itself again once it was put by
-	hand, or let a sea's name reach as far as it would by default. With Select in hand in Places,
-	where the world is edited, while nothing else is under way.
+	it again, set it a step smaller or larger, let it place itself again once it was put by hand,
+	or let a sea's name reach as far as it would by default, and describe the thing it names.
+	With Select in hand in Places, where the world is edited, while nothing else is under way.
+	The description is written under the name, so the bar stays where it was pressed and the
+	name described stays in sight.
 -->
 <script lang="ts">
 	import AArrowDownIcon from '@lucide/svelte/icons/a-arrow-down';
 	import AArrowUpIcon from '@lucide/svelte/icons/a-arrow-up';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PinOffIcon from '@lucide/svelte/icons/pin-off';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { NAME_BAR_GAP_PX } from './config';
+	import DescriptionCard from './description-card.svelte';
 	import type { Editor } from './editor.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
@@ -33,27 +37,44 @@
 
 	let width = $state(0);
 	let height = $state(0);
+	let cardWidth = $state(0);
+	let cardHeight = $state(0);
 
 	const entity = $derived(editor.barName);
+	const describing = $derived(entity !== undefined && editor.describing === entity.id);
+	/**
+	 * Whether the description was being written as Description was pressed: the press takes the
+	 * keyboard from it, which keeps it and closes it, and the click must not open it again.
+	 */
+	let keptByPress = false;
 	const over = $derived(entity && editor.nameBarAt(entity));
 	const hidden = $derived(entity ? editor.labelOf(entity.id)?.hidden === true : false);
 	const scale = $derived(entity ? editor.nameScale(entity.id) : 1);
 	const reset = $derived(entity && editor.resetOf(entity));
 	const placed = $derived(entity ? editor.isPlacedByHand(entity.id) : false);
 	const noun = $derived(entity ? editor.nounOfEntity(entity) : '');
-	/** Kept wholly on the canvas: above the label where it has room, below it where it has not. */
-	const left = $derived(
+	/** Where something this wide starts, centered on the label and kept on the canvas from side to side. */
+	const centered = (size: number) =>
 		over
 			? Math.min(
-					Math.max(over.x - width * HALF, NAME_BAR_GAP_PX),
-					editor.viewport.widthPx - width - NAME_BAR_GAP_PX,
+					Math.max(over.x - size * HALF, NAME_BAR_GAP_PX),
+					editor.viewport.widthPx - size - NAME_BAR_GAP_PX,
 				)
-			: 0,
-	);
+			: 0;
+	/** Kept wholly on the canvas: above the label where it has room, below it where it has not. */
+	const left = $derived(centered(width));
 	const top = $derived.by(() => {
 		if (!over) return 0;
 		const above = over.top - NAME_BAR_GAP_PX - height;
 		return above >= NAME_BAR_GAP_PX ? above : over.bottom + NAME_BAR_GAP_PX;
+	});
+	/** Where the description is written: under the label and the bar, or over them where the canvas ends below. */
+	const cardTop = $derived.by(() => {
+		if (!over) return 0;
+		const under = Math.max(over.bottom, top + height) + NAME_BAR_GAP_PX;
+		const above = Math.min(over.top, top) - NAME_BAR_GAP_PX - cardHeight;
+		const fitsUnder = under + cardHeight <= editor.viewport.heightPx - NAME_BAR_GAP_PX;
+		return fitsUnder || above < NAME_BAR_GAP_PX ? under : above;
 	});
 	const resetLabel = $derived(reset === 'reach' ? 'Default reach' : 'Default placement');
 </script>
@@ -133,6 +154,35 @@
 				onclick={() => editor.placeByItself(entity.id)}
 			/>
 		{/if}
+		<Separator orientation="vertical" class={GROUP_GAP} />
+		<span
+			class="inline-flex"
+			onpointerdowncapture={() => {
+				keptByPress = describing;
+			}}
+		>
+			<ToolButton
+				label="Description"
+				icon={NotebookPenIcon}
+				binding={SHORTCUTS.barDescribe}
+				side="top"
+				pressed={describing}
+				onclick={() => {
+					if (!keptByPress) editor.describeBarName();
+					keptByPress = false;
+				}}
+			/>
+		</span>
 		<span class="sr-only" aria-live="polite">{`Set at ${timesOf(scale)}${hidden ? ', hidden' : ''}`}</span>
 	</div>
+	{#if describing}
+		<div
+			class="absolute top-0 left-0 z-10"
+			style:transform="translate({centered(cardWidth)}px, {cardTop}px)"
+			bind:clientWidth={cardWidth}
+			bind:clientHeight={cardHeight}
+		>
+			<DescriptionCard {editor} {entity} />
+		</div>
+	{/if}
 {/if}

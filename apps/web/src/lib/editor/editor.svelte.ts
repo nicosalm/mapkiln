@@ -1,4 +1,6 @@
 import {
+	type DescriptionPart,
+	describeEntity,
 	drawRoute,
 	MAX_PATH_POINTS,
 	movePoint,
@@ -1174,6 +1176,21 @@ export class Editor {
 		setWorldSetting(this.world.session, { id, value: null });
 	}
 
+	/** The named thing whose description is being written, by its id, while one is. */
+	describing = $state<string | undefined>();
+
+	/** Starts writing the description of the name the bar acts on: its key's action. */
+	describeBarName(): void {
+		const name = this.barName;
+		if (name) this.describing = name.id;
+	}
+
+	/** Describes a named thing in words of its own, which may mention others: one undo step. */
+	describe(id: string, description: readonly DescriptionPart[]): void {
+		this.describing = undefined;
+		if (this.canEdit) describeEntity(this.world.session, { id, description });
+	}
+
 	/** Draws the world in another style: one undo step, and none for the style it has. */
 	setStyle(id: string): void {
 		if (!this.canEdit || id === this.style.id) return;
@@ -1601,6 +1618,7 @@ export class Editor {
 		this.selectedId = id;
 		this.selectedRouteId = undefined;
 		this.naming = undefined;
+		this.describing = undefined;
 		this.#founding = undefined;
 		if (id === undefined) this.selectedFound = undefined;
 	}
@@ -1667,8 +1685,7 @@ export class Editor {
 		if (!entity) return;
 		const road = isLine(entity.type) ? this.routeNamed(id) : undefined;
 		if (road) {
-			this.selectRoute(road.id);
-			this.centerOn(this.routeMiddle(road));
+			this.centerRoute(road.id);
 			return;
 		}
 		this.select(id);
@@ -2673,6 +2690,14 @@ export class Editor {
 		this.selectRoute(id);
 		const drawn = this.#drawnRoutes.find((each) => each.id === id);
 		if (drawn && showsWithin(drawn, this.pageInView)) return;
+		this.centerOn(this.routeMiddle(route));
+	}
+
+	/** Selects a route and puts the middle of its line in the middle of the canvas. */
+	centerRoute(id: string): void {
+		const route = this.#routeById.get(id);
+		if (!route) return;
+		this.selectRoute(id);
 		this.centerOn(this.routeMiddle(route));
 	}
 

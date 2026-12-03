@@ -1,6 +1,7 @@
 <!--
 	What a click would do, said beside the pointer while pointing names things: the name of
-	what is under it, or that it would be named, or whether the name being placed can go there.
+	what is under it, with its description under that where it has one (PLAN M6), or that it
+	would be named, or whether the name being placed can go there.
 	With the tool that puts settlements in hand it says what would be put, and on what; while
 	one is moved, where it would go. With the tool that draws routes it says what a stroke
 	begun there would run from, and what the one being drawn would run to.
@@ -8,6 +9,7 @@
 <script lang="ts">
 	import { FROSTED } from '../styles/surfaces.js';
 	import { POINT_TAG_GAP_PX } from './config';
+	import DescriptionText from './description-text.svelte';
 	import type { Editor } from './editor.svelte';
 	import { isSeeded, NAME_GROUPS, nounOf } from './names';
 	import { formatDistance } from './scale';
@@ -16,9 +18,12 @@
 
 	let { editor }: { editor: Editor } = $props();
 
-	/** The cue sits just past the pointer, kept inside the canvas. */
+	/** The cue sits just past the pointer, kept inside the canvas by at least its own size. */
 	const OFFSET_PX = 14;
 	const EDGE_MARGIN_PX = 160;
+
+	let width = $state(0);
+	let height = $state(0);
 
 	const tool = $derived(toolById(editor.tool));
 	const pointed = $derived(toolAims(tool) && !editor.naming ? editor.pointed : undefined);
@@ -70,36 +75,59 @@
 		const named = editor.entity(top.entityId);
 		return named ? { text: named.name, note: noun } : { text: `Name this ${noun}` };
 	});
+	/** What the world says of the named thing pointed at, where it says anything: read out under its name. */
+	const described = $derived.by(() => {
+		if (ghost || hold || !pointed || editor.placingId) return undefined;
+		const [top] = pointed.found;
+		if (!top) return undefined;
+		return editor.entity(editor.routeListing(top.routeId)?.entityId ?? top.entityId)?.description;
+	});
+	/** The description as words alone, for a screen reader: each mention by the name it bears now. */
+	const spoken = $derived(
+		(described ?? [])
+			.map((part) => ('text' in part ? part.text : (editor.entity(part.mention)?.name ?? part.name)))
+			.join(''),
+	);
 	const position = $derived.by(() => {
 		if (ghost) {
 			// Beside the mark as it would stand, clear of it: the pointer may be a snap's reach away.
 			const reachM = editor.shapesReachM(ghost.classId);
 			const at = editor.screenOf(ghost.stand);
 			const clear = reachM * editor.pixelsPerMeter + POINT_TAG_GAP_PX;
-			return {
-				x: Math.min(editor.viewport.widthPx - EDGE_MARGIN_PX, Math.max(0, at.x + clear)),
-				y: Math.min(editor.viewport.heightPx - OFFSET_PX * 2, Math.max(0, at.y + clear)),
-			};
+			return within(at.x + clear, at.y + clear);
 		}
 		const beside = hold?.page ?? pointed?.page;
 		if (!beside) return undefined;
 		const at = worldToScreen(beside, editor.view, editor.bounds, editor.viewport);
-		return {
-			x: Math.min(editor.viewport.widthPx - EDGE_MARGIN_PX, Math.max(0, at.x + OFFSET_PX)),
-			y: Math.min(editor.viewport.heightPx - OFFSET_PX * 2, Math.max(0, at.y + OFFSET_PX)),
-		};
+		return within(at.x + OFFSET_PX, at.y + OFFSET_PX);
 	});
+
+	/** A corner for the cue kept inside the canvas, by its size where that is larger than the margins. */
+	function within(x: number, y: number): { x: number; y: number } {
+		return {
+			x: Math.min(editor.viewport.widthPx - Math.max(EDGE_MARGIN_PX, width + OFFSET_PX), Math.max(0, x)),
+			y: Math.min(editor.viewport.heightPx - Math.max(OFFSET_PX * 2, height + OFFSET_PX), Math.max(0, y)),
+		};
+	}
 </script>
 
 {#if cue && position}
 	<div
-		class="{FROSTED} text-fg pointer-events-none absolute z-10 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
+		class="{FROSTED} text-fg pointer-events-none absolute z-10 rounded-md border px-2 py-1 text-xs shadow-sm"
 		style:left="{position.x}px"
 		style:top="{position.y}px"
+		bind:clientWidth={width}
+		bind:clientHeight={height}
 		aria-hidden="true"
 		data-slot="point-cue"
 	>
-		{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}
+		<!-- No space stands after the words where nothing is said of the thing: the cue reads as its words alone. -->
+		<div class="whitespace-nowrap">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</div>{#if described}
+			<!-- Its rule runs the cue's full width, as a panel's do; its words keep the cue's own margins. -->
+			<div class="-mx-2 mt-1 line-clamp-6 max-w-68 border-t px-2 pt-1 leading-4" data-slot="point-cue-description">
+				<DescriptionText {editor} parts={described} />
+			</div>
+		{/if}
 	</div>
 {/if}
-<p class="sr-only" aria-live="polite">{cue ? `${cue.text}${cue.note ? `, ${cue.note}` : ''}` : ''}</p>
+<p class="sr-only" aria-live="polite">{cue ? `${cue.text}${cue.note ? `, ${cue.note}` : ''}${spoken ? `. ${spoken}` : ''}` : ''}</p>

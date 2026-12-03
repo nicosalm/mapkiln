@@ -19,6 +19,7 @@ export const SHORTCUTS = {
 	barLarger: 'Shift+BracketRight',
 	barSize: 'Shift+s',
 	barDefault: 'Shift+p',
+	barDescribe: 'Shift+d',
 	peakShape: 'Shift+v',
 } as const;
 

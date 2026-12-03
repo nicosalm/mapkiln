@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
 	createSession,
+	describeEntity,
 	drawRoute,
 	InvalidCommandError,
 	movePeak,
@@ -38,7 +39,13 @@ import {
 } from './commands';
 import { migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
-import { MAX_NAME_LENGTH, MAX_PATH_POINTS, MAX_ROUTE_BENDS, SCHEMA_VERSION } from './schema';
+import {
+	MAX_DESCRIPTION_LENGTH,
+	MAX_NAME_LENGTH,
+	MAX_PATH_POINTS,
+	MAX_ROUTE_BENDS,
+	SCHEMA_VERSION,
+} from './schema';
 import { QUANTUM_M, STYLE, square, WORLD_INIT } from './test-world';
 import {
 	createWorldDoc,
@@ -1540,6 +1547,185 @@ describe('polities', () => {
 				}
 			}),
 		);
+	});
+});
+
+describe('descriptions', () => {
+	const town = (id: string, name: string, x: number) => ({
+		entityId: id,
+		featureId: `f_${id}`,
+		kind: 'settlement' as const,
+		classId: 'town',
+		name,
+		at: { x, y: 0 },
+	});
+	const world = () => {
+		const doc = createWorldDoc(WORLD_INIT);
+		const session = createSession(doc, 'user_a');
+		placePoint(session, town('e_holt', 'Holt', 100_000));
+		placePoint(session, town('e_wick', 'Wick', 300_000));
+		return { doc, session };
+	};
+	const of = (doc: Y.Doc, id: string) =>
+		readWorld(doc).entities.find((entity) => entity.id === id)?.description;
+
+	it('describes a named thing as one undo step, none where it reads as it did, and none left once emptied', () => {
+		const { doc, session } = world();
+		const steps = session.undo.undoStack.length;
+		describeEntity(session, { id: 'e_holt', description: [{ text: 'A mill town.' }] });
+		expect(of(doc, 'e_holt')).toEqual([{ text: 'A mill town.' }]);
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		describeEntity(session, { id: 'e_holt', description: [{ text: ' A mill town. ' }] });
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		describeEntity(session, { id: 'e_holt', description: [{ text: '   ' }] });
+		expect(of(doc, 'e_holt')).toBeUndefined();
+		session.undo.undo();
+		expect(of(doc, 'e_holt')).toEqual([{ text: 'A mill town.' }]);
+	});
+
+	it('joins runs of text, trims its ends, and keeps a mention by its id and the name it had', () => {
+		const { doc, session } = world();
+		describeEntity(session, {
+			id: 'e_holt',
+			description: [
+				{ text: '  Upriver ' },
+				{ text: 'from ' },
+				{ mention: 'e_wick', name: 'Wick' },
+				{ text: '. \n' },
+			],
+		});
+		expect(of(doc, 'e_holt')).toEqual([
+			{ text: 'Upriver from ' },
+			{ mention: 'e_wick', name: 'Wick' },
+			{ text: '.' },
+		]);
+		// Gone, the thing mentioned stands in what mentions it by the name it bore as it went.
+		renameEntity(session, { id: 'e_wick', name: 'Wickham' });
+		const steps = session.undo.undoStack.length;
+		removeEntity(session, 'e_wick');
+		expect(of(doc, 'e_holt')?.[1]).toEqual({ mention: 'e_wick', name: 'Wickham' });
+		expect(readWorld(doc).entities.map(({ id }) => id)).toEqual(['e_holt']);
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		session.undo.undo();
+		expect(of(doc, 'e_holt')?.[1]).toEqual({ mention: 'e_wick', name: 'Wick' });
+	});
+
+	it('refuses a description too long, a mention of no one, and a thing there is not', () => {
+		const { session } = world();
+		const long = 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1);
+		expect(() => describeEntity(session, { id: 'e_holt', description: [{ text: long }] })).toThrow(
+			InvalidCommandError,
+		);
+		expect(() =>
+			describeEntity(session, { id: 'e_holt', description: [{ mention: '', name: 'Wick' }] }),
+		).toThrow(InvalidCommandError);
+		expect(() =>
+			describeEntity(session, { id: 'e_none', description: [{ text: 'Hm' }] }),
+		).toThrow();
+	});
+
+	// Regression: a road taken off the map took its name with it and wrote nothing into what
+	// mentioned it, so the mention stood by the name it was first written with.
+	it('leaves a road’s name as it went in what mentions it, when the road is taken off the map', () => {
+		const { doc, session } = world();
+		drawRoute(session, {
+			featureId: 'f_road',
+			classId: 'road',
+			path: Float64Array.from([100_000, 0, 300_000, 0]),
+			corridorM: 40_000,
+		});
+		nameRoute(session, { featureId: 'f_road', entityId: 'e_road', name: 'The Mill Road' });
+		describeEntity(session, {
+			id: 'e_holt',
+			description: [{ text: 'At the end of ' }, { mention: 'e_road', name: 'The Mill Road' }],
+		});
+		renameEntity(session, { id: 'e_road', name: 'The Old Road' });
+		const steps = session.undo.undoStack.length;
+		removeRoute(session, 'f_road');
+		expect(of(doc, 'e_holt')?.[1]).toEqual({ mention: 'e_road', name: 'The Old Road' });
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		session.undo.undo();
+		expect(of(doc, 'e_holt')?.[1]).toEqual({ mention: 'e_road', name: 'The Mill Road' });
+	});
+
+	it('stays readable and in the form it is kept in through any run of describing, renaming, removing and undoing', () => {
+		const IDS = ['e_holt', 'e_wick'] as const;
+		const id = fc.constantFrom(...IDS);
+		const part = fc.oneof(
+			fc.record({ text: fc.string({ maxLength: 12 }) }),
+			fc.record({ mention: id, name: fc.string({ minLength: 1, maxLength: 8 }) }),
+		);
+		const command = fc.oneof(
+			fc.record({
+				run: fc.constant('describe' as const),
+				id,
+				description: fc.array(part, { maxLength: 6 }),
+			}),
+			fc.record({
+				run: fc.constant('rename' as const),
+				id,
+				name: fc.string({ minLength: 1, maxLength: 8 }),
+			}),
+			fc.record({ run: fc.constant('remove' as const), id }),
+			fc.record({ run: fc.constant('undo' as const) }),
+			fc.record({ run: fc.constant('redo' as const) }),
+		);
+		type Step = typeof command extends fc.Arbitrary<infer Run> ? Run : never;
+		const apply = (session: Session, step: Step) => {
+			try {
+				if (step.run === 'describe') describeEntity(session, step);
+				else if (step.run === 'rename') renameEntity(session, step);
+				else if (step.run === 'remove') removeEntity(session, step.id);
+				else if (step.run === 'undo') session.undo.undo();
+				else session.undo.redo();
+			} catch (error) {
+				// A command the document's state rules out is refused, and changes nothing.
+				if (!(error instanceof InvalidCommandError)) throw error;
+			}
+		};
+		fc.assert(
+			fc.property(fc.array(command, { maxLength: 30 }), (steps) => {
+				const { doc, session } = world();
+				for (const step of steps) apply(session, step);
+				const { entities, quarantined } = readWorld(doc);
+				expect(quarantined).toEqual([]);
+				for (const { description } of entities) {
+					if (!description) continue;
+					expect(description.length).toBeGreaterThan(0);
+					const first = description[0];
+					const last = description.at(-1);
+					if (first && 'text' in first) expect(first.text).toBe(first.text.trimStart());
+					if (last && 'text' in last) expect(last.text).toBe(last.text.trimEnd());
+					description.forEach((run, at) => {
+						if (!('text' in run)) return;
+						expect(run.text.length).toBeGreaterThan(0);
+						const before = description[at - 1];
+						// Runs of text next to each other are one run.
+						expect(before === undefined || 'mention' in before).toBe(true);
+					});
+				}
+				// Describing a thing by what it reads as changes nothing: it is kept in one form.
+				const steady = session.undo.undoStack.length;
+				for (const { id: named, description } of entities) {
+					if (description) describeEntity(session, { id: named, description });
+				}
+				expect(session.undo.undoStack.length).toBe(steady);
+				// Undoing everything the session did leaves nothing named, and so nothing described.
+				while (session.undo.canUndo()) session.undo.undo();
+				expect(readWorld(doc).entities).toEqual([]);
+			}),
+		);
+	});
+
+	it('reads past a description gone wrong, and keeps what it knows of one a newer app wrote', () => {
+		const { doc } = world();
+		const holt = entitiesMap(doc).get('e_holt') as Y.Map<unknown>;
+		holt.set('description', 'not a list');
+		const read = readWorld(doc);
+		expect(read.entities.find(({ id }) => id === 'e_holt')?.description).toBeUndefined();
+		expect(read.quarantined.map(({ where }) => where)).toContain('entities/e_holt/description');
+		holt.set('description', [{ text: 'Fair', mood: 'bright' }]);
+		expect(of(doc, 'e_holt')).toEqual([{ text: 'Fair' }]);
 	});
 });
 

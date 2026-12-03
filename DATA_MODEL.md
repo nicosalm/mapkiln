@@ -322,7 +322,7 @@ Entity {
                               // |'settlement'|'route'|'site'|'unit'|'custom'
   subtype?: ClassId;          // pack-defined: 'continent', 'realm', 'bay', 'airbase', ...
   name: TimeVarying<string>;
-  description?: string;
+  description?: DescriptionPart[];  // its own words, and mentions of other named things (built in M6)
   tags: string[];
   parentId?: Id;              // province → realm; city → polity
   span?: Span;
@@ -356,6 +356,7 @@ type Locator =
 - **A road's entity** (PLAN D81) has the type `route` and the locator `features`: its geometry is the route that points at it (§4.3), so it needs no seed, and `moveSeed` refuses it. It is made with the link (`nameRoute`), renamed as any entity, removed by itself (the road stays) and with its route. It stands, until a scene says where its name is set, at the middle of its route's stroke.
 - **The tolerance** is 4 mm on paper. A seed brought back to a nearby thing is set just inside its nearest edge, and only as derived: the stored seed stays, so a thing that returns (an undo) has its name where it was.
 - **`reachM`** (PLAN D85): left out, a name on open water reaches as far as 1.5 times its seed's distance from the shore, between 6 and 60 mm on paper, and its label is set across that water (PLAN D83). A handle on the reach's edge stores another in the locator, in world meters (`setNameReach`, one undo step; null takes it out), applied between 6 and 160 mm on paper. `moveSeed` writes a new locator without it, so a seed moved has its reach worked out again. A reach gone wrong is quarantined by itself: the name keeps its seed.
+- **Descriptions, as built** (M6): a named thing's record keeps `description` as a list of runs, each its own words (`{ text }`) or a mention of another named thing (`{ mention: entityId, name }`), the name being the one that thing bore when the description was written, which stands in once the thing is gone. `describeEntity` writes it, one undo step, its runs of text joined and its ends trimmed, 2,000 characters and 100 mentions at most; an empty one takes the key away. `removeEntity` writes the name the thing bore as it went into every mention of it, in the same change, as `removeRoute` does for a road's name that goes with its road. Runs are read with the fields this app knows; a description gone wrong reads as none and is quarantined by itself.
 
 ### 4.5 Anchor: snapping stored as a relationship
 

@@ -1,6 +1,7 @@
 export {
 	type BesideMark,
 	createSession,
+	describeEntity,
 	drawRoute,
 	InvalidCommandError,
 	type LabelPlacement,
@@ -53,6 +54,8 @@ export { ensureLabelRecords, migrate, NewerSchemaError } from './migrate';
 export { type NamedEntity, type Quarantined, readWorld, type WorldRead } from './read';
 export { restoreVersion } from './restore';
 export {
+	type DescriptionPart,
+	MAX_DESCRIPTION_LENGTH,
 	MAX_NAME_LENGTH,
 	MAX_PATH_POINTS,
 	MAX_ROUTE_BENDS,

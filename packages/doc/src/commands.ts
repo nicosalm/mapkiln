@@ -22,13 +22,17 @@ import type { Ring } from '@map/scene';
 import { isTypeface } from '@map/text';
 import * as Y from 'yjs';
 import { encodeRings, GeometryKind } from './geometry';
+import { readDescription } from './read';
 import {
 	ColorSchema,
+	type DescriptionPart,
 	LabelSizeScaleSchema,
 	type LocatorRecord,
 	LocatorSchema,
 	MAX_CLASS_ID_LENGTH,
+	MAX_DESCRIPTION_LENGTH,
 	MAX_ID_LENGTH,
+	MAX_MENTIONS,
 	MAX_NAME_LENGTH,
 	MAX_PATH_POINTS,
 	MAX_ROUGHNESS,
@@ -325,6 +329,62 @@ export function renameEntity(session: Session, { id, name }: { id: string; name:
 	session.doc.transact(() => entity.set(ENTITY_KEYS.name, named), session.origin);
 }
 
+/**
+ * A description as it is kept: runs of text next to each other joined, empty ones dropped, and
+ * the whole trimmed at either end.
+ */
+function keptDescription(description: readonly DescriptionPart[]): DescriptionPart[] {
+	const parts: DescriptionPart[] = [];
+	for (const part of description) {
+		const last = parts.at(-1);
+		if ('mention' in part) parts.push({ mention: part.mention, name: part.name });
+		else if (last && 'text' in last) last.text += part.text;
+		else parts.push({ text: part.text });
+	}
+	const first = parts[0];
+	if (first && 'text' in first) first.text = first.text.trimStart();
+	const end = parts.at(-1);
+	if (end && 'text' in end) end.text = end.text.trimEnd();
+	return parts.filter((part) => !('text' in part) || part.text.length > 0);
+}
+
+/**
+ * Describes a named thing in words of its own, which may mention other named things, each by
+ * its id and the name it has as it is mentioned: one undo step, and none where it reads as it
+ * did. A description with nothing in it takes the description away.
+ */
+export function describeEntity(
+	session: Session,
+	{ id, description }: { id: string; description: readonly DescriptionPart[] },
+): void {
+	const entity = entityOf(session.doc, id);
+	const parts = keptDescription(description);
+	let length = 0;
+	let mentions = 0;
+	for (const part of parts) {
+		if ('text' in part) {
+			length += part.text.length;
+			continue;
+		}
+		if (!validId(part.mention)) throw new InvalidCommandError('A mention names no one');
+		const name = part.name.trim();
+		if (name.length === 0 || name.length > MAX_NAME_LENGTH) {
+			throw new InvalidCommandError('A mention has no name');
+		}
+		length += part.name.length;
+		mentions += 1;
+	}
+	if (length > MAX_DESCRIPTION_LENGTH || mentions > MAX_MENTIONS) {
+		throw new InvalidCommandError('That description is too long');
+	}
+	const now = readDescription(entity.get(ENTITY_KEYS.description)) ?? [];
+	if (JSON.stringify(now) === JSON.stringify(parts)) return;
+	session.doc.transact(() => {
+		if (parts.length === 0) entity.delete(ENTITY_KEYS.description);
+		else entity.set(ENTITY_KEYS.description, parts);
+	}, session.origin);
+}
+
 /** Points an entity's name at another place: its seed moves, its type stays. */
 export function moveSeed(session: Session, { id, seed }: { id: string; seed: SeedPoint }): void {
 	const entity = entityOf(session.doc, id);
@@ -350,11 +410,41 @@ export function removeEntity(session: Session, id: string): void {
 		type === ROUTE
 			? routeFeatures(doc).filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id)
 			: [];
+	const mentioning = mentionsOf(doc, id);
 	doc.transact(() => {
 		entitiesMap(doc).delete(id);
 		for (const [featureId] of own) featuresMap(doc).delete(featureId);
 		for (const [, road] of roads) road.delete(FEATURE_KEYS.entityId);
+		for (const [other, description] of mentioning) other.set(ENTITY_KEYS.description, description);
 	}, session.origin);
+}
+
+/**
+ * Every description that mentions a named thing under another name than it bears now, as it is
+ * to read once the thing is gone: with the name it bore as it went, which a mention of a thing
+ * gone stands by. Written in the change that takes the thing away, however it goes.
+ */
+function mentionsOf(doc: Y.Doc, id: string): [Y.Map<unknown>, DescriptionPart[]][] {
+	const entity = entitiesMap(doc).get(id);
+	const name = entity instanceof Y.Map ? entity.get(ENTITY_KEYS.name) : undefined;
+	if (typeof name !== 'string') return [];
+	const mentioning: [Y.Map<unknown>, DescriptionPart[]][] = [];
+	entitiesMap(doc).forEach((other) => {
+		if (!(other instanceof Y.Map)) return;
+		const description = readDescription(other.get(ENTITY_KEYS.description));
+		if (
+			!description?.some((part) => 'mention' in part && part.mention === id && part.name !== name)
+		) {
+			return;
+		}
+		mentioning.push([
+			other,
+			description.map((part) =>
+				'mention' in part && part.mention === id ? { ...part, name } : part,
+			),
+		]);
+	});
+	return mentioning;
 }
 
 export interface LabelPlacement {
@@ -935,9 +1025,11 @@ export function removeRoute(session: Session, featureId: string): void {
 	}
 	const entityId = feature.get(FEATURE_KEYS.entityId);
 	const named = typeof entityId === 'string' && namesRoute(doc, entityId) ? entityId : undefined;
+	const mentioning = named === undefined ? [] : mentionsOf(doc, named);
 	doc.transact(() => {
 		featuresMap(doc).delete(featureId);
 		if (named !== undefined) entitiesMap(doc).delete(named);
+		for (const [other, description] of mentioning) other.set(ENTITY_KEYS.description, description);
 	}, session.origin);
 }
 
