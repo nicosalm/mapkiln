@@ -121,7 +121,10 @@ export interface OpenWorld {
 	room?: RoomConnection;
 	/** The person's role in a cloud world as Postgres listed it when it opened; the room's word, once it has one, is newer. */
 	role?: Role;
-	/** Opened by its public link, by someone who need not be in it (PLAN D41). */
+	/**
+	 * Opened to view by someone who need not be in it: by its public link (PLAN D41), or from the
+	 * gallery at its own address (D86).
+	 */
 	byPublicLink?: true;
 	/** Resolves once every change made so far is committed to IndexedDB. */
 	flush: () => Promise<void>;
@@ -260,6 +263,14 @@ async function openCloudWorld(
 			doc.destroy();
 		},
 	};
+}
+
+/**
+ * Opens a world from the gallery, at its own address, for anyone not in it (PLAN D86): a listed
+ * world's id opens it as a public link's token does.
+ */
+export function openListedWorld(id: string): Promise<OpenWorld> {
+	return openPublicWorld(id, id);
 }
 
 /**

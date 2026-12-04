@@ -1,42 +1,35 @@
 <!--
-	The gallery (PLAN D86, D94, D101), drawn for R1's scope: worlds their owners have listed, as
-	cards ranked Hot or New, each opening its live read-only view. Nothing is listed yet: the cards
-	stand in with renders of the test archipelago, and the red notes mark what waits on M5 and M6b.
+	The gallery (PLAN D86, D94, D101): the worlds their owners have listed, as cards ranked Hot or
+	New, each opening its live view at its own address, with an upvote for anyone signed in who is
+	not in it.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
-	import { mode } from 'mode-watcher';
-	import inkMapDark from '#lib/assets/about/ink-map-dark-1296.webp';
-	import inkMapLight from '#lib/assets/about/ink-map-light-1296.webp';
-	import climateDark8 from '#lib/assets/landing/climate-dark-8-1190.webp';
-	import climateDark45 from '#lib/assets/landing/climate-dark-45-1190.webp';
-	import climateDark58 from '#lib/assets/landing/climate-dark-58-1190.webp';
-	import climateLight8 from '#lib/assets/landing/climate-light-8-1190.webp';
-	import climateLight45 from '#lib/assets/landing/climate-light-45-1190.webp';
-	import climateLight58 from '#lib/assets/landing/climate-light-58-1190.webp';
-	import mapDark from '#lib/assets/landing/hero-map-dark-1296.webp';
-	import mapLight from '#lib/assets/landing/hero-map-light-1296.webp';
-	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
-	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
+	import { accountSession } from '#lib/account/session.svelte.js';
+	import { signInHref } from '#lib/account/sign-in.js';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
-	import { TODO_FRAME } from '#lib/components/site/todo.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder, voteForWorld } from '#lib/gallery/gallery.js';
+	import GalleryCard from '#lib/gallery/gallery-card.svelte';
+	import { galleryHref } from '#lib/gallery/pages.js';
+	import { cloudContext } from '#lib/worlds/cloud.js';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import type { PageProps } from './$types';
 
-	const dark = $derived(mode.current === 'dark');
-
-	/** A listed world's card shows its preview at the shape the server draws it (D70, D101). */
-	const PREVIEW_ASPECT = '2 / 1';
-
-	const cards = $derived([
-		dark ? mapDark : mapLight,
-		dark ? inkMapDark : inkMapLight,
-		dark ? climateDark45 : climateLight45,
-		dark ? inkDarkMiddle : inkLightMiddle,
-		dark ? climateDark8 : climateLight8,
-		dark ? climateDark58 : climateLight58,
-	]);
+	let { data }: PageProps = $props();
 
 	const H2 = 'text-2xl font-semibold tracking-tight';
+	const signIn = $derived(accountSession.status === 'signed-in' ? undefined : signInHref(page.url));
+
+	function voteFor(worldId: string) {
+		return async (up: boolean) => {
+			const client = cloudContext()?.client;
+			if (!client) throw new Error('No cloud to vote in');
+			return voteForWorld(client, worldId, up);
+		};
+	}
 </script>
 
 <svelte:head>
@@ -51,36 +44,40 @@
 </section>
 
 <div class="{SITE_COLUMN} flex flex-col gap-10 py-16">
-	<TodoNote>
-		Hot and New, as a switch above the cards: Hot ranks by votes against how long a world has been listed, as Hacker News
-		does; New by when it was listed (D86; M6b).
-	</TodoNote>
-
-	<ul class="grid gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
-		{#each cards as src, i (i)}
-			<li class="flex flex-col gap-3">
-				<img {src} alt="" class="block w-full rounded-md border object-cover {TODO_FRAME}" style:aspect-ratio={PREVIEW_ASPECT} loading="lazy" decoding="async" />
-				<div class="flex items-start justify-between gap-4">
-					<div class="flex min-w-0 flex-col gap-1">
-						<TodoNote inline class="truncate text-lg font-semibold">World name</TodoNote>
-						<TodoNote inline class="line-clamp-2 text-sm">The description its owner wrote when listing it.</TodoNote>
-						<span class="text-danger-text mt-1 flex items-center gap-2 text-sm">
-							<span class="border-danger size-6 rounded-full border border-dashed" aria-hidden="true"></span>
-							Owner name
-						</span>
-					</div>
-					<TodoNote inline class="shrink-0 text-sm">0 votes</TodoNote>
-				</div>
-			</li>
+	<ToggleGroup.Root
+		type="single"
+		variant="outline"
+		value={data.order}
+		onValueChange={(value) => {
+			if (isGalleryOrder(value)) void goto(galleryHref(value), { reset: false });
+		}}
+		aria-label="Order"
+	>
+		{#each GALLERY_ORDERS as order (order)}
+			<ToggleGroup.Item value={order}>{GALLERY_ORDER_LABELS[order]}</ToggleGroup.Item>
 		{/each}
-	</ul>
+	</ToggleGroup.Root>
 
-	<TodoNote>
-		Each card (D86, D91, D101): the world's preview drawn on the server, its name and description, its owner's display name and
-		avatar with a staff or founder mark, and its votes, with an upvote for people signed in (one each, taken back by pressing
-		again, none on a world you are a member of). A card opens the world's live read-only view at its own address. Until
-		launch, 10 to 20 worlds made by staff (D94).
-	</TodoNote>
+	{#if data.cards.length > 0}
+		<ul class="grid gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
+			{#each data.cards as { card, mark } (card.id)}
+				<GalleryCard {card} {mark} signInHref={signIn} vote={voteFor(card.id)} />
+			{/each}
+		</ul>
+	{:else}
+		<p class="text-fg-muted">{data.page > 0 ? 'There are no more worlds.' : 'No worlds are listed yet.'}</p>
+	{/if}
+
+	{#if data.page > 0 || data.more}
+		<nav aria-label="Pages" class="flex gap-2">
+			{#if data.page > 0}
+				<Button variant="outline" href={galleryHref(data.order, data.page - 1)}>Previous</Button>
+			{/if}
+			{#if data.more}
+				<Button variant="outline" href={galleryHref(data.order, data.page + 1)}>Next</Button>
+			{/if}
+		</nav>
+	{/if}
 
 	<section aria-labelledby="listing" class="grid gap-6 border-t pt-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">
 		<h2 id="listing" class={H2}>Listing a world</h2>
@@ -89,10 +86,6 @@
 				Any world you own can be listed here from its share settings. Listing shows the whole world to everyone who opens it,
 				with your display name beside it, and you can take it out of the gallery at any time. You keep every right to your map.
 			</p>
-			<TodoNote>
-				Flags: anyone signed in can flag a listed world once, with a reason, which queues it for review (D86, D92). Comments,
-				search, tags and public profiles wait (DEFERRED).
-			</TodoNote>
 		</div>
 	</section>
 </div>

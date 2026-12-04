@@ -5,6 +5,7 @@ export const HttpStatus = {
 	noContent: 204,
 	forbidden: 403,
 	notFound: 404,
+	unprocessable: 422,
 	upgradeRequired: 426,
 	tooManyRequests: 429,
 	serverError: 500,

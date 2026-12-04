@@ -16,7 +16,9 @@ const account = {
 	marks: ['founder', 'staff'] satisfies Mark[],
 };
 
-async function shown(props: { account: object; onsignout?: () => void } = { account }) {
+async function shown(
+	props: { account: object; onsignout?: () => void; onopen?: () => void } = { account },
+) {
 	const target = document.body.appendChild(document.createElement('div'));
 	onTestFinished(() => {
 		target.remove();
@@ -35,8 +37,10 @@ describe('account menu', () => {
 	});
 
 	it('opens from the avatar to the name, mark and karma, settings, the theme and sign out', async () => {
-		await shown();
+		const onopen = vi.fn();
+		await shown({ account, onopen });
 		await page.getByRole('button', { name: 'Account' }).click();
+		expect(onopen).toHaveBeenCalledOnce();
 		const menu = page.getByRole('menu');
 		await expect.element(menu.getByText('Ada Lane')).toBeVisible();
 		await expect.element(menu.getByText('7 karma')).toBeVisible();

@@ -69,6 +69,29 @@ export function currentSignIn(
 	return passkey && { kind: 'passkey', passkeyId: passkey.id };
 }
 
+/** A name Postgres refused for using a reserved word (PLAN D91): the hint it gives. */
+const RESERVED_HINT = 'reserved';
+export const RESERVED_NAME =
+	'Names cannot use the words staff, admin, moderator or MapKiln. Choose another.';
+
+/**
+ * Writes the person's display name: `saved`, `reserved` where it uses a word kept for staff, or
+ * `failed`. Left empty, their email stands in for it.
+ */
+export async function writeDisplayName(
+	client: SupabaseClient,
+	userId: string,
+	displayName: string,
+): Promise<'saved' | 'reserved' | 'failed'> {
+	const name = displayName.trim().slice(0, DISPLAY_NAME_MAX_LENGTH);
+	const { error } = await client
+		.from('profiles')
+		.update({ display_name: name || null })
+		.eq('id', userId);
+	if (!error) return 'saved';
+	return (error as { hint?: string }).hint === RESERVED_HINT ? 'reserved' : 'failed';
+}
+
 const SAVE_FAILED = 'That did not save. Try again.';
 const TWO_FACTOR_FAILED = 'Two-factor did not change. Try again.';
 const WRONG_CODE = 'That code is not right. Check your authenticator app and try again.';
@@ -133,13 +156,10 @@ export class AccountSettings {
 	}
 
 	async saveName(displayName: string): Promise<void> {
-		const name = displayName.trim().slice(0, DISPLAY_NAME_MAX_LENGTH);
 		await this.run(SAVE_FAILED, async () => {
-			const { error } = await this.client
-				.from('profiles')
-				.update({ display_name: name || null })
-				.eq('id', this.userId);
-			if (error) return false;
+			const written = await writeDisplayName(this.client, this.userId, displayName);
+			if (written === 'reserved') return RESERVED_NAME;
+			if (written === 'failed') return false;
 			await this.onProfileSaved();
 			return true;
 		});
@@ -246,11 +266,13 @@ export class AccountSettings {
 	}
 
 	/** Runs a change; `attempt` returns whether it worked, and a failure says `failure`. */
-	private async run(failure: string, attempt: () => Promise<boolean>) {
+	/** Runs an attempt, which answers true once done, false where it failed, or what to say of why. */
+	private async run(failure: string, attempt: () => Promise<boolean | string>) {
 		this.busy = true;
 		this.error = undefined;
 		try {
-			if (!(await attempt())) this.error = failure;
+			const outcome = await attempt();
+			if (outcome !== true) this.error = outcome === false ? failure : outcome;
 		} catch {
 			this.error = failure;
 		} finally {

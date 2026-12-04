@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
+	FLAG_NOTE_MAX_LENGTH,
 	TRASH_DAYS,
 	WORLD_DESCRIPTION_MAX_LENGTH,
 	WORLD_NAME_MAX_LENGTH,
@@ -24,6 +25,7 @@ it('holds names and descriptions to the lengths Postgres holds them to', () => {
 	expect(sqlLimit('display_name_max_length')).toBe(DISPLAY_NAME_MAX_LENGTH);
 	expect(sqlLimit('world_name_max_length')).toBe(WORLD_NAME_MAX_LENGTH);
 	expect(sqlLimit('world_description_max_length')).toBe(WORLD_DESCRIPTION_MAX_LENGTH);
+	expect(sqlLimit('flag_note_max_length')).toBe(FLAG_NOTE_MAX_LENGTH);
 });
 
 it('says the trash keeps a world as long as Postgres keeps it', () => {

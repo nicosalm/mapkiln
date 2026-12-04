@@ -164,3 +164,13 @@ export async function drawPreview(
 	}
 	return pixels;
 }
+
+/** A picture's pixels as an image a card can show. */
+export function previewImage(pixels: Uint8Array): Promise<Blob> {
+	const canvas = new OffscreenCanvas(PREVIEW.widthPx, PREVIEW.heightPx);
+	const context = canvas.getContext('2d');
+	if (!context) throw new Error('2D canvas context unavailable');
+	const image = new ImageData(new Uint8ClampedArray(pixels), PREVIEW.widthPx, PREVIEW.heightPx);
+	context.putImageData(image, 0, 0);
+	return canvas.convertToBlob({ type: PREVIEW.imageType, quality: PREVIEW.imageQuality });
+}

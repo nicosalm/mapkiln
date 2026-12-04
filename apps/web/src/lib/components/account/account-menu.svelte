@@ -1,7 +1,7 @@
 <!--
 	The account menu (PLAN D54): the avatar in the bar opens it, with the person's name, their mark
 	(D91) and karma (D86) at its head, then account settings, the theme as System, Light or Dark,
-	and sign out. Marks and karma arrive with the gallery (M6b) and show once given.
+	and sign out. Marks and karma show once given.
 -->
 <script lang="ts">
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
@@ -16,9 +16,12 @@
 
 	let {
 		account,
+		onopen,
 		onsignout,
 	}: {
 		account: { name: string; photo?: string; marks?: readonly Mark[]; karma?: number };
+		/** The menu opened: what it shows that others change (karma) is read again. */
+		onopen?: () => void;
 		onsignout: () => void;
 	} = $props();
 
@@ -33,7 +36,11 @@
 	const isTheme = (value: string): value is Theme => THEMES.some((theme) => theme.value === value);
 </script>
 
-<DropdownMenu.Root>
+<DropdownMenu.Root
+	onOpenChange={(open) => {
+		if (open) onopen?.();
+	}}
+>
 	<DropdownMenu.Trigger aria-label="Account">
 		{#snippet child({ props })}
 			<button {...props} type="button" class="focus-visible:ring-focus-ring/50 flex size-8 items-center justify-center rounded-full outline-none focus-visible:ring-3">
@@ -50,7 +57,7 @@
 					<span class="text-fg-muted text-sm">{MARK_LABELS[mark]}</span>
 				{/if}
 				{#if account.karma !== undefined}
-					<span class="text-fg-muted text-sm">{account.karma} karma</span>
+					<span class="text-fg-muted text-sm tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
 				{/if}
 			</div>
 		</div>

@@ -2,6 +2,7 @@
 // socket, in the client's first message, so the only thing read from the request is which world.
 
 import { purgeBlobs } from './blobs';
+import { drawCard } from './cards';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
 import { WORLD_ID_HEADER, WorldRoom } from './world-room';
 
@@ -11,6 +12,7 @@ const WORLD_ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})
 const ROOM_PATH = new RegExp(`^/world/${WORLD_ID}$`);
 const REFRESH_PATH = new RegExp(`^/world/${WORLD_ID}/refresh$`);
 const PURGE_PATH = new RegExp(`^/world/${WORLD_ID}/purge$`);
+const CARD_PATH = new RegExp(`^/world/${WORLD_ID}/card$`);
 
 export default {
 	async fetch(request, env): Promise<Response> {
@@ -24,6 +26,8 @@ export default {
 				await purgeBlobs(env.BLOBS, purged);
 			});
 		}
+		const carded = CARD_PATH.exec(path)?.[1];
+		if (carded) return drawFromPostgres(request, env, carded);
 		const worldId = ROOM_PATH.exec(path)?.[1];
 		if (!worldId) return new Response('Not found', { status: HttpStatus.notFound });
 		if (request.headers.get('upgrade') !== 'websocket') {
@@ -43,9 +47,19 @@ function allowedOrigins(env: Env): Set<string> {
 	return new Set(env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()));
 }
 
+/** Whether a request comes from Postgres: posted with the secret both share. */
+function isFromPostgres(request: Request, env: Env): boolean {
+	const secret = env.ROOM_REFRESH_SECRET;
+	return (
+		request.method === 'POST' &&
+		Boolean(secret) &&
+		request.headers.get(REFRESH_SECRET_HEADER) === secret
+	);
+}
+
 /**
- * Passes word from Postgres to a world's room, when it comes with the shared secret: its sharing
- * changed (PLAN D15, D41), or the world was deleted for good (D38).
+ * Passes word from Postgres to a world's room: its sharing changed (PLAN D15, D41), or the world
+ * was deleted for good (D38).
  */
 async function fromPostgres(
 	request: Request,
@@ -53,14 +67,28 @@ async function fromPostgres(
 	worldId: string,
 	tell: (room: DurableObjectStub<WorldRoom>) => Promise<void>,
 ): Promise<Response> {
-	const secret = env.ROOM_REFRESH_SECRET;
-	if (
-		request.method !== 'POST' ||
-		!secret ||
-		request.headers.get(REFRESH_SECRET_HEADER) !== secret
-	) {
+	if (!isFromPostgres(request, env)) {
 		return new Response('Not found', { status: HttpStatus.notFound });
 	}
 	await tell(env.WORLD_ROOM.getByName(worldId));
 	return new Response(null, { status: HttpStatus.noContent });
+}
+
+/**
+ * Draws a public world's card that Postgres asks for (PLAN D101), answering once it is kept, so
+ * the request lasts as long as the drawing.
+ */
+async function drawFromPostgres(request: Request, env: Env, worldId: string): Promise<Response> {
+	if (!isFromPostgres(request, env)) {
+		return new Response('Not found', { status: HttpStatus.notFound });
+	}
+	const body = (await request.json().catch(() => undefined)) as { token?: unknown } | undefined;
+	if (typeof body?.token !== 'string') {
+		return new Response(null, { status: HttpStatus.unprocessable });
+	}
+	const kept = await drawCard(env, worldId, body.token).catch((error: unknown) => {
+		console.error('drawing a card failed', worldId, error);
+		return false;
+	});
+	return new Response(null, { status: kept ? HttpStatus.noContent : HttpStatus.serverError });
 }

@@ -92,6 +92,28 @@ export function inviteEmail(invite: {
 	};
 }
 
+/**
+ * A world its owner listed or shared, taken down by staff (PLAN D92): what was done, why, and that
+ * it stays private until the takedown is lifted. It names no one: a takedown is MapKiln staff's.
+ */
+export function takedownEmail(takedown: {
+	to: string;
+	worldName: string;
+	reason: string;
+}): OutgoingEmail {
+	const lines = (written: (text: string) => string) => [
+		`MapKiln staff took “${written(takedown.worldName)}” down, so it is private: it is out of the gallery, and its link no longer opens it.`,
+		`Why: ${written(takedown.reason)}`,
+		'It stays private until staff lift the takedown. You can still open and edit it.',
+	];
+	return {
+		to: takedown.to,
+		subject: oneLine(`“${takedown.worldName}” was taken down`),
+		text: `${lines((text) => text).join('\n\n')}\n`,
+		html: page(lines(escapeHtml)),
+	};
+}
+
 const HookPayloadSchema = z.object({
 	user: z.object({ email: z.string(), new_email: z.string().optional() }),
 	email_data: z.object({

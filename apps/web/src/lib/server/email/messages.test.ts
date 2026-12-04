@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hookEmails, inviteEmail, SENDER, signInCodeEmail } from './messages';
+import { hookEmails, inviteEmail, SENDER, signInCodeEmail, takedownEmail } from './messages';
 
 const payload = (type: string, extra: Record<string, unknown> = {}) => ({
 	user: { email: 'ada@example.com', ...extra },
@@ -77,5 +77,17 @@ describe('emails', () => {
 		expect(email.subject).toBe(
 			'Ada Bcc: everyone@example.com invited you to “Holt and Wick” on MapKiln',
 		);
+	});
+
+	it('tell an owner their world was taken down and why, the names escaped and the subject one line', () => {
+		const email = takedownEmail({
+			to: 'ada@example.com',
+			worldName: 'Holt\n<b>Isles</b>',
+			reason: 'Hateful names',
+		});
+		expect(email.subject).toBe('“Holt <b>Isles</b>” was taken down');
+		expect(email.text).toContain('Why: Hateful names');
+		expect(email.html).toContain('&#60;b&#62;Isles');
+		expect(email.html).not.toContain('<b>Isles');
 	});
 });

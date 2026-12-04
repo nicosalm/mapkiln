@@ -106,7 +106,8 @@ export function limitReached(error: unknown): Quota | undefined {
 	return error.hint === 'maxWorlds' || error.hint === 'maxEditors' ? error.hint : undefined;
 }
 
-function check<T>({
+/** Postgres's answer, or its refusal as a `CloudError`. */
+export function check<T>({
 	data,
 	error,
 }: {
@@ -156,6 +157,27 @@ export async function renameCloudWorld(
 	name: string,
 ): Promise<void> {
 	check(await client.from('worlds').update({ name }).eq('id', id));
+}
+
+/** The world's description, which its card in the gallery shows (PLAN D86). */
+export async function cloudWorldDescription(client: SupabaseClient, id: string): Promise<string> {
+	const row = check<{ description: string | null } | null>(
+		await client.from('worlds').select('description').eq('id', id).maybeSingle(),
+	);
+	return row?.description ?? '';
+}
+
+export async function describeCloudWorld(
+	client: SupabaseClient,
+	id: string,
+	description: string,
+): Promise<void> {
+	check(
+		await client
+			.from('worlds')
+			.update({ description: description.trim() || null })
+			.eq('id', id),
+	);
 }
 
 export async function trashCloudWorld(client: SupabaseClient, id: string): Promise<void> {
@@ -250,19 +272,25 @@ export async function acceptInvite(client: SupabaseClient, token: string): Promi
 	return check<string>(await client.rpc('accept_invite', { p_token: token }));
 }
 
-export type Visibility = 'private' | 'link';
+export type Visibility = CloudWorld['visibility'];
 
 export interface Sharing {
 	visibility: Visibility;
 	publicToken?: string;
+	/** Why staff took the world down, while it is: it stays private until then (PLAN D92). */
+	takedownReason?: string;
 }
 
 export async function worldSharing(client: SupabaseClient, worldId: string): Promise<Sharing> {
-	const rows = check<{ visibility: Visibility; public_token: string | null }[] | null>(
-		await client.rpc('world_sharing', { p_world_id: worldId }),
-	);
+	const rows = check<
+		{ visibility: Visibility; public_token: string | null; takedown_reason: string | null }[] | null
+	>(await client.rpc('world_sharing', { p_world_id: worldId }));
 	const row = rows?.[0];
-	return { visibility: row?.visibility ?? 'private', publicToken: row?.public_token ?? undefined };
+	return {
+		visibility: row?.visibility ?? 'private',
+		publicToken: row?.public_token ?? undefined,
+		takedownReason: row?.takedown_reason ?? undefined,
+	};
 }
 
 /** Opens the world to its public link or closes it; returns the link's token while open. */

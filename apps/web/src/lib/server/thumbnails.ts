@@ -5,6 +5,7 @@ import type { ColorScheme } from '@map/scene';
 import { thumbnailKey, thumbnailObject } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { THUMBNAIL, THUMBNAIL_SCHEMES } from '../worlds/thumbnails';
+import { readPictures } from './pictures';
 
 /** What of R2 the thumbnails use. */
 export type Blobs = Pick<R2Bucket, 'put' | 'get' | 'delete'>;
@@ -14,29 +15,12 @@ export interface ThumbnailUpload {
 	pictures: Record<ColorScheme, Uint8Array>;
 }
 
-const RIFF = 'RIFF';
-const WEBP = 'WEBP';
-const WEBP_TAG_AT = 8;
-const TAG_LENGTH = 4;
-
-function isWebp(bytes: Uint8Array): boolean {
-	const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + TAG_LENGTH));
-	return tag(0) === RIFF && tag(WEBP_TAG_AT) === WEBP;
-}
-
 /** The pictures an upload carries, or none where it is not one WebP image per scheme. */
 export async function readUpload(form: FormData): Promise<ThumbnailUpload | undefined> {
 	const drawnAtMs = Number(form.get(THUMBNAIL.drawnAtField));
 	if (!Number.isSafeInteger(drawnAtMs) || drawnAtMs <= 0) return undefined;
-	const pictures: Partial<Record<ColorScheme, Uint8Array>> = {};
-	for (const scheme of THUMBNAIL_SCHEMES) {
-		const file = form.get(scheme);
-		if (!(file instanceof Blob) || file.size > THUMBNAIL.maxBytes) return undefined;
-		const bytes = new Uint8Array(await file.arrayBuffer());
-		if (!isWebp(bytes)) return undefined;
-		pictures[scheme] = bytes;
-	}
-	return { drawnAtMs, pictures: pictures as Record<ColorScheme, Uint8Array> };
+	const pictures = await readPictures(form, THUMBNAIL_SCHEMES, THUMBNAIL.maxBytes);
+	return pictures && { drawnAtMs, pictures };
 }
 
 /** The world as its owner lists it; none for anyone else. */

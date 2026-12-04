@@ -4,22 +4,12 @@ import { BUILD_ID } from 'virtual:build-id';
 import type { AreaOp, DeriveInput, GroundPoint, NameTaken, Pointing } from '@map/engine';
 import { DEFAULT_TYPEFACE } from '@map/text';
 import { expose } from 'comlink';
-import { drawPreview, PREVIEW, PREVIEW_CHANNEL, previewKey } from '../worlds/preview';
+import { drawPreview, PREVIEW_CHANNEL, previewImage, previewKey } from '../worlds/preview';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
 import { EngineSessions, type Pictures } from './engine-sessions';
 import { faces } from './faces';
 import { type DerivedDelta, SceneSender } from './scene-delta';
 import { indexedDbFoldStore, indexedDbPreviewStore, indexedDbSceneStore } from './snapshot-store';
-
-/** A picture's pixels as an image a card can show. */
-function imageOf(pixels: Uint8Array): Promise<Blob> {
-	const canvas = new OffscreenCanvas(PREVIEW.widthPx, PREVIEW.heightPx);
-	const context = canvas.getContext('2d');
-	if (!context) throw new Error('2D canvas context unavailable');
-	const image = new ImageData(new Uint8ClampedArray(pixels), PREVIEW.widthPx, PREVIEW.heightPx);
-	context.putImageData(image, 0, 0);
-	return canvas.convertToBlob({ type: PREVIEW.imageType, quality: PREVIEW.imageQuality });
-}
 
 /** Lets whatever has come in meanwhile (an edit to derive) run first. */
 function nextTask(): Promise<void> {
@@ -36,7 +26,7 @@ const pictures: Pictures = {
 			return wanted();
 		});
 		if (!pixels) return undefined;
-		return { light: await imageOf(pixels.light), dark: await imageOf(pixels.dark) };
+		return { light: await previewImage(pixels.light), dark: await previewImage(pixels.dark) };
 	},
 	stored: (worldId) => pictureStored.postMessage(worldId),
 };

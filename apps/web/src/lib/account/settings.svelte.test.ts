@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
-import { AccountSettings, currentSignIn, INITIALS } from './settings.svelte';
+import { AccountSettings, currentSignIn, INITIALS, RESERVED_NAME } from './settings.svelte';
 
 const QR_SIDE_PX = 10;
 /** A QR code's SVG as Supabase draws it, colors written with `#`. */
@@ -138,6 +138,13 @@ describe('account settings', () => {
 		await settings.saveName('Ada');
 		expect(settings.error).toBe('That did not save. Try again.');
 		expect(saved).not.toHaveBeenCalled();
+	});
+
+	it('says a name using a word kept for staff is reserved', async () => {
+		const { client } = fakeClient({ updateError: { code: '23514', hint: 'reserved' } });
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.saveName('MapKiln Staff');
+		expect(settings.error).toBe(RESERVED_NAME);
 	});
 
 	it('offers the photo of each way that gives one, and chooses through the database', async () => {

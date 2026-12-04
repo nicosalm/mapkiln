@@ -71,6 +71,8 @@ const AccountSchema = z.object({
 			visibility: z.enum(['private', 'link', 'listed']),
 			updatedAt: z.string(),
 			deletedAt: z.string().nullable(),
+			/** Why staff took it down, while it is (PLAN D92). */
+			takedownReason: z.string().nullable(),
 			members: z.number(),
 		}),
 	),

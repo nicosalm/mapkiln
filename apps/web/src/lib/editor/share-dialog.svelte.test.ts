@@ -3,6 +3,7 @@ import axe from 'axe-core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { accountSession } from '../account/session.svelte';
 import PagePart from '../testing/page-part.svelte';
 import type { WorldSharing } from '../worlds/sharing.svelte';
 import ShareDialog from './share-dialog.svelte';
@@ -13,7 +14,10 @@ const PEOPLE = [
 	{ userId: 'cy', role: 'viewer' as const },
 ];
 
-function fakeSharing(role: 'owner' | 'editor', visibility: 'private' | 'link' = 'private') {
+function fakeSharing(
+	role: 'owner' | 'editor',
+	visibility: 'private' | 'link' | 'listed' = 'private',
+) {
 	return {
 		worldId: 'w1',
 		role,
@@ -22,9 +26,14 @@ function fakeSharing(role: 'owner' | 'editor', visibility: 'private' | 'link' = 
 		links: role === 'owner' ? { editor: 'edit-token', viewer: 'view-token' } : undefined,
 		sharing:
 			role === 'owner'
-				? { visibility, publicToken: visibility === 'link' ? 'public-token' : undefined }
+				? {
+						visibility,
+						publicToken: visibility === 'link' ? 'public-token' : undefined,
+						takedownReason: undefined as string | undefined,
+					}
 				: undefined,
 		invited: role === 'owner' ? [{ email: 'cy@example.com', role: 'viewer' as const }] : [],
+		description: visibility === 'listed' ? 'Islands in a cold sea.' : '',
 		busy: false,
 		error: undefined,
 		invite: vi.fn(async () => true),
@@ -36,7 +45,23 @@ function fakeSharing(role: 'owner' | 'editor', visibility: 'private' | 'link' = 
 		renewInvite: vi.fn(async () => {}),
 		setVisibility: vi.fn(async () => {}),
 		renewPublicLink: vi.fn(async () => {}),
+		list: vi.fn(async () => {}),
+		describe: vi.fn(async () => {}),
 	};
+}
+
+/** The owner signed in, as the listing step reads their display name. */
+function signedInAsOwner() {
+	accountSession.account = {
+		id: 'me',
+		name: 'Ada Lane',
+		displayName: 'Ada Lane',
+		hasPhoto: false,
+		avatarHidden: false,
+	};
+	onTestFinished(() => {
+		accountSession.account = undefined;
+	});
 }
 
 async function shown(sharing: ReturnType<typeof fakeSharing>, selfId = 'me', onleft = vi.fn()) {
@@ -106,6 +131,68 @@ describe('share dialog', () => {
 		expect(sharing.renewInvite).toHaveBeenCalledWith('editor');
 		await page.getByRole('radio', { name: 'Link' }).click();
 		expect(sharing.setVisibility).toHaveBeenCalledWith('link');
+	});
+
+	it('lists the world in the gallery only once its card’s name and description are shown, passing axe', async () => {
+		signedInAsOwner();
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		await page.getByRole('radio', { name: 'Gallery' }).click();
+		expect(sharing.setVisibility).not.toHaveBeenCalled();
+		const listing = page.getByRole('form', { name: 'List in the gallery' });
+		await expect.element(listing.getByLabelText('Your display name')).toHaveValue('Ada Lane');
+		expect(
+			(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
+		).toEqual([]);
+		await listing.getByLabelText('Description').fill('Islands in a cold sea.');
+		await listing.getByRole('button', { name: 'List in gallery' }).click();
+		expect(sharing.list).toHaveBeenCalledWith(
+			{ id: 'me', name: undefined },
+			'Islands in a cold sea.',
+		);
+	});
+
+	it('takes a display name changed there with the listing, and Cancel lists nothing', async () => {
+		signedInAsOwner();
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		const listing = page.getByRole('form', { name: 'List in the gallery' });
+		await page.getByRole('radio', { name: 'Gallery' }).click();
+		await listing.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(listing).not.toBeInTheDocument();
+		await page.getByRole('radio', { name: 'Gallery' }).click();
+		await page.getByLabelText('Your display name').fill('Ada of the Isles');
+		await page.getByRole('button', { name: 'List in gallery' }).click();
+		expect(sharing.list).toHaveBeenCalledWith({ id: 'me', name: 'Ada of the Isles' }, '');
+	});
+
+	it('gives a listed world’s address to copy, and saves its description once changed', async () => {
+		const sharing = fakeSharing('owner', 'listed');
+		await shown(sharing);
+		await expect
+			.element(page.getByLabelText('Address of this world'))
+			.toHaveValue(`${location.origin}/w/w1`);
+		const save = page.getByRole('button', { name: 'Save' });
+		await expect.element(save).toBeDisabled();
+		await page.getByLabelText('Description').fill('Islands in a colder sea.');
+		await save.click();
+		expect(sharing.describe).toHaveBeenCalledWith('Islands in a colder sea.');
+	});
+
+	it('says why a world taken down stays private, its sharing shut', async () => {
+		const sharing = fakeSharing('owner');
+		sharing.sharing = {
+			visibility: 'private',
+			publicToken: undefined,
+			takedownReason: 'Hateful names',
+		};
+		await shown(sharing);
+		await expect
+			.element(
+				page.getByText('MapKiln staff took this world down: Hateful names.', { exact: false }),
+			)
+			.toBeVisible();
+		await expect.element(page.getByRole('radio', { name: 'Gallery' })).toBeDisabled();
 	});
 
 	it('shows anyone else who is in it, and lets them leave, with no links', async () => {

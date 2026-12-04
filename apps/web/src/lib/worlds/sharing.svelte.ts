@@ -1,9 +1,13 @@
-// What the share dialog shows and changes (PLAN D15, D41): who is in a world, its invite links
-// and its public link, read when the dialog opens and again after every change.
+// What the share dialog shows and changes (PLAN D15, D41, D86): who is in a world, its invite
+// links, its public link and its listing in the gallery, read when the dialog opens and again after
+// every change.
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { RESERVED_NAME, writeDisplayName } from '../account/settings.svelte';
 import {
 	cancelEmailInvite,
+	cloudWorldDescription,
+	describeCloudWorld,
 	type EmailInvite,
 	emailInvites,
 	type InviteRole,
@@ -34,6 +38,8 @@ export class WorldSharing {
 	sharing = $state<Sharing | undefined>(undefined);
 	/** Invites sent by email and not yet taken, for the owner. */
 	invited = $state<EmailInvite[]>([]);
+	/** What the world's card in the gallery says of it, for the owner. */
+	description = $state('');
 	busy = $state(false);
 	error = $state<string | undefined>(undefined);
 
@@ -83,6 +89,27 @@ export class WorldSharing {
 		return this.change(() => renewPublicLink(this.client, this.worldId));
 	}
 
+	/**
+	 * Lists the world in the gallery: the owner's display name first, where they changed it here,
+	 * as its card will carry it, then its description, then the listing itself.
+	 */
+	list(owner: { id: string; name?: string }, description: string): Promise<void> {
+		return this.change(async () => {
+			const written =
+				owner.name === undefined
+					? 'saved'
+					: await writeDisplayName(this.client, owner.id, owner.name);
+			if (written === 'reserved') throw new ShownError(RESERVED_NAME);
+			if (written === 'failed') throw new Error('The display name was not saved');
+			await describeCloudWorld(this.client, this.worldId, description);
+			await setVisibility(this.client, this.worldId, 'listed');
+		});
+	}
+
+	describe(description: string): Promise<void> {
+		return this.change(() => describeCloudWorld(this.client, this.worldId, description));
+	}
+
 	/** Sends an invite by email; true once sent. */
 	async invite(email: string, role: InviteRole): Promise<boolean> {
 		let sent = false;
@@ -107,10 +134,11 @@ export class WorldSharing {
 	private async reload() {
 		this.people = await worldPeople(this.client, this.worldId);
 		if (!this.isOwner) return;
-		[this.links, this.sharing, this.invited] = await Promise.all([
+		[this.links, this.sharing, this.invited, this.description] = await Promise.all([
 			inviteLinks(this.client, this.worldId),
 			worldSharing(this.client, this.worldId),
 			emailInvites(this.client, this.worldId),
+			cloudWorldDescription(this.client, this.worldId),
 		]);
 	}
 

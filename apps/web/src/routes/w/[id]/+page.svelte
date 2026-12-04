@@ -47,12 +47,23 @@
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import type { ExportFormat } from '#lib/export/export.js';
 	import ExportDialog from '#lib/export/export-dialog.svelte';
+	import FlagDialog from '#lib/gallery/flag-dialog.svelte';
+	import { type FlagKind, flagWorld, myFlag } from '#lib/gallery/flags.js';
+	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
+	import VoteButton from '#lib/gallery/vote-button.svelte';
 	import { notify } from '#lib/notify.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
-	import { downloadWorldFile, type OpenWorld, openWorld, VersionMismatchError, WorldNotFoundError } from '#lib/worlds/worlds.js';
+	import {
+		downloadWorldFile,
+		type OpenWorld,
+		openListedWorld,
+		openWorld,
+		VersionMismatchError,
+		WorldNotFoundError,
+	} from '#lib/worlds/worlds.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
@@ -79,6 +90,43 @@
 		const client = cloudContext()?.client;
 		return client && !open.byPublicLink ? new WorldSharing(client, open.summary.id, roomRole) : undefined;
 	});
+	/**
+	 * The world's card, where it is in the gallery and opened to view, for the visitor to vote for
+	 * it or flag it (PLAN D86), and what they flagged it as.
+	 */
+	let card = $state<GalleryCard | undefined>(undefined);
+	let flagged = $state<FlagKind | undefined>(undefined);
+	const signedIn = $derived(accountSession.status === 'signed-in');
+	$effect(() => {
+		if (current.status !== 'ready' || !current.editor.world.byPublicLink) return;
+		const client = cloudContext()?.client;
+		const worldId = current.editor.world.summary.id;
+		if (!client) return;
+		void galleryCard(client, worldId)
+			.then((found) => {
+				card = found;
+			})
+			.catch(() => undefined);
+		if (signedIn) {
+			void myFlag(client, worldId)
+				.then((kind) => {
+					flagged = kind;
+				})
+				.catch(() => undefined);
+		}
+	});
+
+	function vote(up: boolean): Promise<number> {
+		const client = cloudContext()?.client;
+		if (!client || !card) return Promise.reject(new Error('Not in the gallery'));
+		return voteForWorld(client, card.id, up);
+	}
+
+	function flag(kind: FlagKind, note: string): Promise<void> {
+		const client = cloudContext()?.client;
+		if (!client || !card) return Promise.reject(new Error('Not in the gallery'));
+		return flagWorld(client, card.id, kind, note);
+	}
 	let historyOpen = $state(false);
 	const HISTORY_LABEL = 'Version history';
 	const HISTORY_SHUT = 'Sign in to keep versions';
@@ -199,7 +247,16 @@
 		// A public link opens the world to view, past the prefetcher, which knows only one's own worlds.
 		const viewToken = viewTokenOf(location.hash);
 		openedByLink = viewToken !== undefined;
-		(viewToken ? openWorld(data.worldId, viewToken).then((open) => ({ world: open, prepared: undefined })) : worldPrefetcher().open(data.worldId))
+		// A world no one here may open as their own may be in the gallery, and opens to view at its address.
+		const opening = viewToken
+			? openWorld(data.worldId, viewToken).then((open) => ({ world: open, prepared: undefined }))
+			: worldPrefetcher()
+					.open(data.worldId)
+					.catch((error: unknown) => {
+						if (!(error instanceof WorldNotFoundError)) throw error;
+						return openListedWorld(data.worldId).then((open) => ({ world: open, prepared: undefined }));
+					});
+		opening
 			.then(({ world: open, prepared }) => {
 				world = open;
 				current = { status: 'ready', editor: new Editor(open, workerEngine(), prepared) };
@@ -323,6 +380,17 @@
 			</h1>
 			{#if current.status === 'ready'}
 				<SaveStatus editor={current.editor} />
+				{#if card && !card.member}
+					<VoteButton
+						worldName={card.name}
+						votes={card.votes}
+						voted={card.voted}
+						member={false}
+						signInHref={signedIn ? undefined : signInHref(page.url)}
+						{vote}
+					/>
+					{#if signedIn}<FlagDialog worldName={card.name} bind:flagged {flag} />{/if}
+				{/if}
 				{#if current.editor.world.room}
 					<Separator orientation="vertical" class={GROUP_GAP} />
 					<People room={current.editor.world.room} selfId={accountSession.account?.id ?? ''} />

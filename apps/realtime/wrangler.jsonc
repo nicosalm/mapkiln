@@ -3,15 +3,18 @@
 	"name": "map-realtime",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-23",
+	"compatibility_flags": ["nodejs_compat"],
 	"workers_dev": true,
 	"durable_objects": {
 		"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorldRoom"] }],
 	"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs" }],
+	"browser": { "binding": "BROWSER" },
 	"secrets": { "required": ["SUPABASE_SECRET_KEY", "ROOM_REFRESH_SECRET"] },
 	"vars": {
 		"SUPABASE_URL": "http://127.0.0.1:54321",
+		"APP_URL": "http://localhost:4173",
 		"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH",
 		"ALLOWED_ORIGINS": "http://localhost:5173,http://localhost:4173",
 		"DOC_LIMIT_BYTES": 16000000,
@@ -24,9 +27,11 @@
 				"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
 			},
 			"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs-preview" }],
+			"browser": { "binding": "BROWSER" },
 			"secrets": { "required": ["SUPABASE_SECRET_KEY", "ROOM_REFRESH_SECRET"] },
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
+				"APP_URL": "https://mapkiln-web-preview.nicosalm.workers.dev",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
 				"ALLOWED_ORIGINS": "https://mapkiln-web-preview.nicosalm.workers.dev",
 				"DOC_LIMIT_BYTES": 16000000,

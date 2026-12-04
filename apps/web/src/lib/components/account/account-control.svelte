@@ -6,13 +6,27 @@
 -->
 <script lang="ts">
 	import { accountSession } from '../../account/session.svelte';
+	import { karma } from '../../gallery/karma.svelte';
+	import { cloudContext } from '../../worlds/cloud';
 	import ThemeToggle from '../theme-toggle.svelte';
 	import AccountMenu from './account-menu.svelte';
 	import SignInButton from './sign-in-button.svelte';
+
+	function readKarma() {
+		const accountId = accountSession.account?.id;
+		const client = cloudContext()?.client;
+		if (accountId && client) void karma.refresh(client, accountId);
+	}
+
+	$effect(readKarma);
 </script>
 
 {#if accountSession.status === 'signed-in' && accountSession.account}
-	<AccountMenu account={accountSession.account} onsignout={() => void accountSession.signOut()} />
+	<AccountMenu
+		account={{ ...accountSession.account, karma: karma.value }}
+		onopen={readKarma}
+		onsignout={() => void accountSession.signOut()}
+	/>
 {:else}
 	{#if accountSession.status === 'guest' || accountSession.status === 'second-factor'}<SignInButton />{/if}
 	<ThemeToggle />

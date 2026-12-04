@@ -204,3 +204,75 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 		]),
 	);
 });
+
+test('an admin takes down a world flagged from the gallery, its owner told why, and lifts the takedown, each kept in the audit log first', async ({
+	page,
+	browser,
+}) => {
+	await signInAsAdmin(page);
+	const run = crypto.randomUUID().slice(0, 8);
+	const note = `Slurs in the place names ${run}.`;
+	const reason = `Hateful names ${run}`;
+	// A world listed as the app lists one, its document in its room.
+	const ownerEmail = freshEmail('lister');
+	const ownerPage = await browser.newPage();
+	await signIn(ownerPage, ownerEmail);
+	await ownerPage.getByRole('button', { name: 'New world' }).first().click();
+	await expect(ownerPage).toHaveURL(WORLD_PATH);
+	const listed = WORLD_PATH.exec(ownerPage.url())?.[1] ?? '';
+	await expect(ownerPage.locator('[data-save-state]')).toHaveText('Saved');
+	await ownerPage.getByRole('button', { name: 'Share' }).click();
+	await ownerPage.getByRole('radio', { name: 'Gallery' }).click();
+	await ownerPage.getByRole('button', { name: 'List in gallery' }).click();
+	await expect(ownerPage.getByLabel('Address of this world')).toBeVisible();
+	await ownerPage.getByRole('button', { name: 'Close' }).click();
+
+	const flagger = await (await browser.newContext()).newPage();
+	await signIn(flagger, freshEmail('flagger'), `/w/${listed}`);
+	await flagger.getByRole('button', { name: 'Flag' }).click();
+	await flagger.getByRole('radio', { name: 'Offensive' }).click();
+	await flagger.getByLabel('Details').fill(note);
+	await flagger.getByRole('dialog').getByRole('button', { name: 'Flag', exact: true }).click();
+	await expect(flagger.getByRole('button', { name: 'You flagged this world' })).toBeVisible();
+
+	await page.goto('/admin');
+	await page.getByRole('link', { name: 'Flags' }).click();
+	const flagged = page
+		.getByRole('list', { name: 'Flagged worlds' })
+		.getByRole('listitem')
+		.filter({ hasText: note });
+	await flagged.getByText('Take it down').click();
+	await flagged.getByLabel('Why take down Untitled world').fill(reason);
+	await flagged.getByRole('button', { name: 'Take down' }).click();
+	await expect(page.getByRole('status')).toHaveText(
+		'Taken down, and its owner emailed the reason.',
+	);
+
+	await ownerPage.reload();
+	await ownerPage.getByRole('button', { name: 'Share' }).click();
+	await expect(
+		ownerPage.getByText(`MapKiln staff took this world down: ${reason}.`, { exact: false }),
+	).toBeVisible();
+	await expect(ownerPage.getByRole('radio', { name: 'Gallery' })).toBeDisabled();
+
+	const takenDown = page
+		.getByRole('list', { name: 'Worlds taken down' })
+		.getByRole('listitem')
+		.filter({ hasText: reason });
+	await takenDown.getByText('Lift the takedown', { exact: true }).click();
+	await takenDown.getByLabel('Why lift the takedown of Untitled world').fill('Names changed');
+	await takenDown.getByRole('button', { name: 'Lift' }).click();
+	await expect(page.getByRole('status')).toHaveText('The takedown is lifted.');
+	await ownerPage.reload();
+	await ownerPage.getByRole('button', { name: 'Share' }).click();
+	await expect(ownerPage.getByRole('radio', { name: 'Gallery' })).toBeEnabled();
+
+	const kept = (await auditedBy(E2E_ADMIN_ID)).map((row) => `${row.action} ${row.target_id}`);
+	expect(kept).toEqual(
+		expect.arrayContaining([
+			'flags.view ',
+			`world.take_down ${listed}`,
+			`world.lift_takedown ${listed}`,
+		]),
+	);
+});

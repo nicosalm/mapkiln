@@ -23,7 +23,10 @@
 
 <section class="{SITE_COLUMN} flex flex-col gap-4 pt-16 sm:pt-20">
 	<h1 class="text-5xl leading-none font-semibold tracking-tight">Admin</h1>
-	<a href="/admin/stats" class="self-start underline underline-offset-2">Stats</a>
+	<nav aria-label="Admin" class="flex gap-4">
+		<a href="/admin/flags" class="underline underline-offset-2">Flags</a>
+		<a href="/admin/stats" class="underline underline-offset-2">Stats</a>
+	</nav>
 	<p class="text-fg-muted">Every search, and every account opened here, is kept in the audit log.</p>
 </section>
 

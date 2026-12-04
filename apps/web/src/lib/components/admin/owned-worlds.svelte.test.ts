@@ -8,16 +8,25 @@ import type { AdminAccount } from '../../server/admin/accounts';
 import { DARK_CLASS, frame } from '../landing/test-frame';
 import OwnedWorlds from './owned-worlds.svelte';
 
-const world = (name: string, deletedAt: string | null): AdminAccount['worlds'][number] => ({
+const world = (
+	name: string,
+	deletedAt: string | null,
+	takedownReason: string | null = null,
+): AdminAccount['worlds'][number] => ({
 	id: crypto.randomUUID(),
 	name,
 	docBytes: 2_400_000,
 	visibility: 'link',
 	updatedAt: '2026-12-02T10:00:00Z',
 	deletedAt,
+	takedownReason,
 	members: 3,
 });
-const WORLDS = [world('Holt', null), world('Gone', '2026-12-01T10:00:00Z')];
+const WORLDS = [
+	world('Holt', null),
+	world('Gone', '2026-12-01T10:00:00Z'),
+	world('Fen', null, 'Hateful names'),
+];
 
 describe('the worlds an account owns', () => {
 	it('gives a world to another account, and brings one back from the trash', async () => {
@@ -29,12 +38,13 @@ describe('the worlds an account owns', () => {
 		await expect.element(rows.nth(1).getByRole('button', { name: 'Bring back' })).toBeVisible();
 		await expect.element(rows.nth(1).getByText('Open to read')).toBeVisible();
 		await expect.element(rows.nth(1).getByText('Give to another account')).not.toBeInTheDocument();
+		await expect.element(rows.nth(2).getByText('Taken down')).toBeVisible();
 	});
 
 	it('opens a world’s transfer from the keyboard', async () => {
 		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
 		// From the summary: a first Tab from the page itself may land outside the test's frame.
-		(page.getByText('Give to another account').element() as HTMLElement).focus();
+		(page.getByText('Give to another account').first().element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
 		await userEvent.tab();
 		await expect.element(page.getByLabelText('Account to give Holt to')).toHaveFocus();

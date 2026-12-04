@@ -4,12 +4,13 @@
 
 const THUMBNAILS = 'thumbnails';
 const VERSIONS = 'versions';
-const THUMBNAIL_EXTENSION = '.webp';
+const CARDS = 'cards';
+const IMAGE_EXTENSION = '.webp';
 const DECIMAL = 10;
 
 /** The prefixes under which everything of a world lies in R2. */
 export function worldBlobPrefixes(worldId: string): string[] {
-	return [`${THUMBNAILS}/${worldId}/`, `${VERSIONS}/${worldId}/`];
+	return [`${THUMBNAILS}/${worldId}/`, `${VERSIONS}/${worldId}/`, `${CARDS}/${worldId}/`];
 }
 
 /** Where a version of a world (PLAN M6, version history) keeps the world's state as it was. */
@@ -24,11 +25,24 @@ export function thumbnailKey(worldId: string, drawnAtMs: number): string {
 
 /** The object holding a thumbnail in one color scheme. */
 export function thumbnailObject(key: string, scheme: string): string {
-	return `${key}/${scheme}${THUMBNAIL_EXTENSION}`;
+	return `${key}/${scheme}${IMAGE_EXTENSION}`;
 }
 
 /** When the thumbnail a key names was drawn; none for a key of another shape. */
 export function drawnAtOf(key: string | null | undefined): number | undefined {
 	const match = key ? /^thumbnails\/[0-9a-f-]+\/(\d+)$/.exec(key) : null;
 	return match ? Number.parseInt(match[1] as string, DECIMAL) : undefined;
+}
+
+/**
+ * Where a public world's card lies (PLAN D101), drawn of the world as it stood at that time:
+ * each card in a folder of its own, so a later one never overwrites an earlier still shown.
+ */
+export function cardPrefix(worldId: string, drawnAtMs: number): string {
+	return `${CARDS}/${worldId}/${drawnAtMs}/`;
+}
+
+/** The object holding a card in one color scheme. */
+export function cardObject(worldId: string, drawnAtMs: number, scheme: string): string {
+	return `${cardPrefix(worldId, drawnAtMs)}${scheme}${IMAGE_EXTENSION}`;
 }

@@ -1,6 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+	cardObject,
+	cardPrefix,
 	drawnAtOf,
 	thumbnailKey,
 	thumbnailObject,
@@ -28,6 +30,27 @@ describe('blob keys', () => {
 				expect(worldBlobPrefixes(worldId).some((prefix) => object.startsWith(prefix))).toBe(true);
 				expect(worldBlobPrefixes(otherId).some((prefix) => object.startsWith(prefix))).toBe(false);
 			}),
+		);
+	});
+
+	it('keeps each card apart, under its world’s prefix and no other world’s', () => {
+		fc.assert(
+			fc.property(
+				fc.uuid(),
+				fc.uuid(),
+				fc.nat(),
+				fc.nat(),
+				(worldId, otherId, drawnAtMs, laterMs) => {
+					fc.pre(worldId !== otherId && drawnAtMs !== laterMs);
+					const object = cardObject(worldId, drawnAtMs, 'light');
+					expect(object.startsWith(cardPrefix(worldId, drawnAtMs))).toBe(true);
+					expect(object.startsWith(cardPrefix(worldId, laterMs))).toBe(false);
+					expect(worldBlobPrefixes(worldId).some((prefix) => object.startsWith(prefix))).toBe(true);
+					expect(worldBlobPrefixes(otherId).some((prefix) => object.startsWith(prefix))).toBe(
+						false,
+					);
+				},
+			),
 		);
 	});
 

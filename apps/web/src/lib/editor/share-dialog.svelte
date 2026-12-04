@@ -1,8 +1,9 @@
 <!--
 	Sharing a world (PLAN D15, D41), in the editor's panel frame. Everyone sees who is in it; an
 	owner changes roles and removes people, invites by email or copies a link for each role that
-	lets whoever signs in with it join, and opens the world to a public link that anyone may view
-	it by. Anyone else may leave. Making a link new stops the old one. The gallery stands in red.
+	lets whoever signs in with it join, opens the world to a public link that anyone may view it
+	by, or lists it in the gallery (D86), under their display name and with a description, both
+	shown before it is listed. Anyone else may leave. Making a link new stops the old one.
 -->
 <script lang="ts">
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -10,19 +11,21 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { Role } from '@map/sync';
+	import { DISPLAY_NAME_MAX_LENGTH, WORLD_DESCRIPTION_MAX_LENGTH } from '../account/limits';
+	import { accountSession } from '../account/session.svelte';
 	import Avatar from '../components/account/avatar.svelte';
-	import TodoNote from '../components/site/todo-note.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import { Input } from '../components/ui/input/index.js';
+	import { Textarea } from '../components/ui/textarea/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { notify } from '../notify';
 	import { MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { InviteRole, Visibility } from '../worlds/cloud';
-	import { joinLink, viewLink } from '../worlds/links';
+	import { joinLink, viewLink, worldLink } from '../worlds/links';
 	import { ROLE_LABELS } from '../worlds/roles';
 	import type { WorldSharing } from '../worlds/sharing.svelte';
 
@@ -46,6 +49,7 @@
 	const VISIBILITIES: { value: Visibility; label: string; says: string }[] = [
 		{ value: 'private', label: 'Private', says: 'Only the people in it can open it.' },
 		{ value: 'link', label: 'Link', says: 'Anyone with the link can view it, without an account.' },
+		{ value: 'listed', label: 'Gallery', says: 'Anyone can find it in the gallery and view it, without an account.' },
 	];
 	const UNNAMED = 'Someone without a name yet';
 
@@ -54,6 +58,39 @@
 	});
 
 	const visibility = $derived(sharing.sharing?.visibility ?? 'private');
+	/** Why staff took the world down, while it is: its sharing stays shut until they lift it. */
+	const takedown = $derived(sharing.sharing?.takedownReason);
+	/** Gallery chosen and not yet confirmed: what listing shows of the owner and the world comes first. */
+	let listing = $state(false);
+	let listedName = $state('');
+	let listedDescription = $state('');
+	/** The description as edited once the world is listed. */
+	let description = $state('');
+
+	$effect(() => {
+		description = sharing.description;
+	});
+
+	function chooseVisibility(value: Visibility) {
+		if (value === 'listed' && visibility !== 'listed') {
+			listedName = accountSession.account?.displayName ?? '';
+			listedDescription = sharing.description;
+			listing = true;
+			return;
+		}
+		listing = false;
+		void sharing.setVisibility(value);
+	}
+
+	async function list() {
+		const account = accountSession.account;
+		if (!account) return;
+		const name = listedName.trim();
+		const renamed = name !== (account.displayName ?? '');
+		await sharing.list({ id: account.id, name: renamed ? name : undefined }, listedDescription);
+		if (renamed) await accountSession.refresh();
+		if (!sharing.error) listing = false;
+	}
 	const publicLink = $derived(
 		sharing.sharing?.publicToken ? viewLink(location.origin, sharing.worldId, sharing.sharing.publicToken) : undefined,
 	);
@@ -108,11 +145,11 @@
 	</Tooltip.Root>
 {/snippet}
 
-{#snippet linkRow(label: string, link: string, renew: () => void)}
+{#snippet linkRow(label: string, link: string, renew?: () => void)}
 	<div class="flex gap-2">
 		<Input aria-label={label} value={link} readonly onfocus={(event) => event.currentTarget.select()} />
 		{@render iconButton('Copy link', CopyIcon, () => void copy(link))}
-		{@render iconButton('New link, so this one stops working', RefreshCwIcon, renew)}
+		{#if renew}{@render iconButton('New link, so this one stops working', RefreshCwIcon, renew)}{/if}
 	</div>
 {/snippet}
 
@@ -225,25 +262,68 @@
 
 				<section aria-labelledby="share-who" class="flex flex-col gap-3">
 					<h3 id="share-who" class={GROUP}>Who else can see it</h3>
+					{#if takedown}
+						<p class="text-sm">MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown.</p>
+					{/if}
 					<ToggleGroup.Root
 						type="single"
 						variant="outline"
-						value={visibility}
+						value={listing ? 'listed' : visibility}
 						onValueChange={(value) => {
-							if (value) void sharing.setVisibility(value as Visibility);
+							if (value) chooseVisibility(value as Visibility);
 						}}
 						aria-labelledby="share-who"
-						disabled={sharing.busy}
+						disabled={sharing.busy || takedown !== undefined}
 					>
 						{#each VISIBILITIES as option (option.value)}
 							<ToggleGroup.Item value={option.value}>{option.label}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
-					<p class="text-fg-muted text-sm">{VISIBILITIES.find((option) => option.value === visibility)?.says}</p>
-					{#if visibility === 'link' && publicLink}
-						{@render linkRow('Link to view this world', publicLink, () => void sharing.renewPublicLink())}
+					{#if listing}
+						<form
+							class="flex flex-col gap-3"
+							aria-label="List in the gallery"
+							onsubmit={(event) => {
+								event.preventDefault();
+								void list();
+							}}
+						>
+							<p class="text-fg-muted text-sm">Everyone who opens it from the gallery sees the whole world.</p>
+							<div class="flex flex-col gap-1.5">
+								<label for="listed-name" class="text-sm font-medium">Your display name</label>
+								<Input id="listed-name" bind:value={listedName} required maxlength={DISPLAY_NAME_MAX_LENGTH} autocomplete="name" />
+								<span class="text-fg-muted text-sm">Its card shows it beside your avatar.</span>
+							</div>
+							<div class="flex flex-col gap-1.5">
+								<label for="listed-description" class="text-sm font-medium">Description</label>
+								<Textarea id="listed-description" bind:value={listedDescription} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
+							</div>
+							<div class="flex justify-end gap-2">
+								<Button variant="ghost" onclick={() => (listing = false)}>Cancel</Button>
+								<Button type="submit" disabled={sharing.busy}>List in gallery</Button>
+							</div>
+						</form>
+					{:else}
+						<p class="text-fg-muted text-sm">{VISIBILITIES.find((option) => option.value === visibility)?.says}</p>
+						{#if visibility === 'link' && publicLink}
+							{@render linkRow('Link to view this world', publicLink, () => void sharing.renewPublicLink())}
+						{:else if visibility === 'listed'}
+							{@render linkRow('Address of this world', worldLink(location.origin, sharing.worldId))}
+							<form
+								class="flex flex-col gap-1.5"
+								onsubmit={(event) => {
+									event.preventDefault();
+									void sharing.describe(description);
+								}}
+							>
+								<label for="world-description" class="text-sm font-medium">Description</label>
+								<Textarea id="world-description" bind:value={description} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
+								<Button type="submit" variant="outline" class="self-end" disabled={description.trim() === sharing.description || sharing.busy}>
+									Save
+								</Button>
+							</form>
+						{/if}
 					{/if}
-					<TodoNote>Listed in the gallery (D86; M6b).</TodoNote>
 				</section>
 			{/if}
 

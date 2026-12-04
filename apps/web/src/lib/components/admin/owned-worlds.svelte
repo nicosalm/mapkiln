@@ -29,6 +29,7 @@
 					<span class="flex items-center gap-2">
 						<span class="font-medium">{world.name}</span>
 						{#if world.deletedAt}<span class={TAG}>In the trash</span>{/if}
+						{#if world.takedownReason}<span class={TAG}>Taken down</span>{/if}
 					</span>
 					<span class="text-fg-muted flex flex-wrap gap-x-4 text-sm">
 						<span>{formatBytes(world.docBytes)}</span>

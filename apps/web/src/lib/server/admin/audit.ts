@@ -13,11 +13,15 @@ export type AdminAction =
 	| 'world.transfer'
 	| 'world.restore'
 	| 'world.view_content'
+	| 'world.take_down'
+	| 'world.lift_takedown'
+	| 'flags.view'
+	| 'flags.dismiss'
 	| 'stats.view';
 
 export interface AuditEntry {
 	action: AdminAction;
-	targetType: 'query' | 'account' | 'world' | 'stats';
+	targetType: 'query' | 'account' | 'world' | 'stats' | 'flags';
 	targetId: string;
 	reason?: string;
 	metadata?: Record<string, unknown>;

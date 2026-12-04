@@ -4,6 +4,11 @@
 export const JOIN_PATH = '/join';
 const VIEW_KEY = 'view';
 
+/** A world's own address: a listed world opens there to view, for anyone (PLAN D86). */
+export function worldLink(origin: string, worldId: string): string {
+	return `${origin}/w/${worldId}`;
+}
+
 /** A world's public link: it opens the world to view, for anyone. */
 export function viewLink(origin: string, worldId: string, token: string): string {
 	return `${origin}/w/${worldId}#${VIEW_KEY}=${token}`;

@@ -22,7 +22,7 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 │ Role enforcement, schema migrations             │
 └─────────────────────────────────────────────────┘
 ┌──────── Cloudflare R2 (the only blob store) ────┐
-│ thumbnails/, versions/, exports/                │
+│ thumbnails/, versions/, cards/, exports/        │
 └─────────────────────────────────────────────────┘
 ┌──────── Browser ────────────────────────────────┐
 │ IndexedDB: Yjs doc per world (y-indexeddb),     │
@@ -658,7 +658,8 @@ create table worlds (
   listed_at timestamptz,                 -- when it first entered the gallery (PLAN D86), kept on listing again, so Hot cannot be bumped
   vote_count int not null default 0,     -- cache of world_votes, written only by its trigger
   takedown_reason text,                  -- a takedown (PLAN D92): private while set, cleared by a counter-notice or an admin
-  card_key text,                         -- R2 key of the card and preview image rendered on the server (PLAN D101)
+  card_drawn_at timestamptz,             -- when the card drawn on the server was asked for (PLAN D101); a change after it leaves it out of date
+  card_asked_at timestamptz,             -- when one was last asked for, so a draw that failed is asked for again only later
   created_at timestamptz default now(),
   updated_at timestamptz default now(),
   deleted_at timestamptz                 -- trash
@@ -715,12 +716,12 @@ create table world_versions (            -- version history; each state in R2 at
 );
 ```
 
-**Gallery** (PLAN D86)
+**Gallery** (PLAN D86, D92, D101)
 
 ```sql
 create table world_votes (               -- one upvote per person per listed world
   world_id uuid references worlds on delete cascade,
-  user_id uuid references profiles on delete cascade,
+  user_id uuid references profiles on delete cascade,   -- indexed, for the cascade
   created_at timestamptz default now(),
   primary key (world_id, user_id)
 );
@@ -730,7 +731,7 @@ create table reports (                  -- the admin area's queue (PLAN D86, D92
   world_id uuid not null references worlds on delete cascade,
   kind text not null check (kind in ('spam','offensive','copyright','other')),
   reporter_id uuid references profiles on delete set null,  -- null for a notice from someone without an account
-  details jsonb,                         -- a note; for a notice, the claimant, the work and the sworn statements
+  details jsonb,                         -- a flag's note; for a notice, the claimant, the work and the sworn statements
   status text not null default 'open' check (status in ('open','dismissed','taken_down','countered','restored')),
   created_at timestamptz not null default now(),
   resolved_at timestamptz, resolved_by uuid  -- an admin's id, from config
@@ -742,32 +743,35 @@ create table takedowns (                 -- an admin's action, audited first; a 
   world_id uuid not null references worlds on delete cascade,
   owner_id uuid not null references profiles on delete cascade,  -- the owner at the time, whom the strike counts against
   kind text not null check (kind in ('copyright','policy')),
-  report_id uuid references reports,
   reason text not null,
   taken_at timestamptz not null default now(), taken_by uuid not null,  -- an admin's id, from config
   countered_at timestamptz, restored_at timestamptz
 );
 
-create view gallery_cards as             -- all the gallery reads: a card's fields, nothing of profiles beyond them
-  select w.id, w.name, w.description, w.card_key, w.listed_at, w.vote_count,
-         p.display_name, p.id as owner_id,
-         exists (select 1 from entitlements e    -- the founder mark (PLAN D87, D91)
-                 where e.user_id = w.owner_id and e.product = 'founder_lifetime' and e.ends_at is null) as founder
-  from worlds w join profiles p on p.id = w.owner_id
-  where w.visibility = 'listed' and w.deleted_at is null and w.takedown_reason is null and p.suspended_at is null;
+create table card_tokens (               -- one card asked of the realtime Worker (PLAN D101): it opens the world, keeps one card
+  token text primary key,
+  world_id uuid not null references worlds on delete cascade,
+  asked_at timestamptz not null,         -- the card is of the world as it stood then
+  expires_at timestamptz not null        -- 10 minutes after it was asked for
+);
 
-create view profile_karma as             -- worked out live, so it moves with ownership and drops on unlisting
-  select owner_id as user_id, sum(vote_count) as karma
-  from worlds where visibility = 'listed' and deleted_at is null
-  group by owner_id;
+create view private.gallery_cards as     -- every world in the gallery, with what its card shows; read only by functions
+  select w.id, w.name, w.description, w.listed_at, w.vote_count as votes, w.owner_id,
+         p.display_name as owner_name,
+         exists (select 1 from entitlements e   -- the founder mark (PLAN D87, D91)
+                 where e.user_id = w.owner_id and e.product = 'founder_lifetime' and <running now>) as founder,
+         w.card_drawn_at
+  from worlds w join profiles p on p.id = w.owner_id
+  where w.visibility = 'listed' and w.deleted_at is null and p.suspended_at is null;
 ```
 
 - The votes are the truth and `vote_count` their cache: a trigger on `world_votes` keeps it, column privileges keep every other writer off it, and a pgTAP test holds it to `count(*)` after a random run of votes and unvotes.
-- Avatars are served by profile ID from the app's own route (PLAN D54), so a card carries no `avatar_url` and no viewer's address reaches the sign-in provider; `avatar_hidden`, or no photo, makes the route give initials.
-- A founder is anyone holding an unended entitlement whose `product` is `founder_lifetime`; a refund ends the row, taking the mark with it. Wherever an avatar is shown, the mark is read with it.
-- Both views run with their owner's rights (Postgres's default, not `security_invoker`), so they read `entitlements` and `profiles` for the columns they list and nothing more. `gallery_cards` is granted to `anon` and `authenticated`; `profile_karma` to no one, and the account menu reads your own through `my_karma()`. Karma can be summed from public cards, so it is kept to your own menu by choice (PLAN D86), not as a secret.
-- Staff are the profiles in `ADMIN_USER_IDS` (PLAN D44, D91). Postgres cannot read that config, so server code adds the staff mark to what it sends with an avatar, including `gallery_cards` rows; the list itself never reaches the browser.
-- Hot is `vote_count / (hoursListed + 2)^1.8`, computed in the query with named constants. A stored score waits until that query is slow.
+- The gallery is read through functions, never a view in an exposed schema: `gallery(order, limit, offset)` (Hot or New, a page at most 60) and `gallery_card(world)` give anyone the cards, each with whether the caller voted for it and whether they are in it; `vote_for_world(world, up)` gives or takes back a vote, the world's votes after it; `my_karma()` sums the votes on the caller's listed worlds, so karma moves with ownership and drops on unlisting, trashing or deleting, and is shown in the caller's own menu alone. Hot is `votes / (hoursListed + 2)^1.8`, computed in the query with named constants (`private.hot_offset_hours()`, `private.hot_gravity()`). A stored score waits until that query is slow.
+- A listed world opens to anyone at its own address: `public_world` answers for the world's own id while it is in the gallery, as for a public link's token, so the room lets its visitors in as it does a link's (§7), and turns them away once it is unlisted, trashed, taken down or its owner suspended.
+- Avatars on cards show initials: a provider's photo would tell its provider who views the gallery, until photos are served from MapKiln's own address (DEFERRED). A card carries its owner's id and name and no `avatar_url`.
+- Staff are the profiles in `ADMIN_USER_IDS` (PLAN D44, D91). Postgres cannot read that config, so server code adds the staff mark to what it sends with an avatar, the gallery's cards included; the list itself never reaches the browser.
+- **Cards** (PLAN D101). A world that is linked or listed has its card drawn on the server from its document: as it goes public (a trigger on `visibility`), and every 10 minutes for those changed since their card was asked for (`private.ask_for_cards()`, by pg_cron, 5 at a time; one asked for and never kept is asked for again after an hour). `private.ask_for_card(world)` makes a `card_tokens` row and posts it to the realtime Worker through pg_net, with the room-refresh secret. The Worker has Browser Run open the app's render page (`/render/card/<world>#view=<token>`), which opens the world by the token (`public_world` answers for it while it lasts and the world is public), derives it, draws its picture in both color schemes as a card on the worlds page is drawn, and posts it to the app with the token. The app asks `card_asked(token)` which world and time it is for, writes R2 `cards/<world>/<asked at, ms>/<scheme>.webp`, then spends the token with `keep_card(token)`, which sets `card_drawn_at` unless a card of a later state was kept meanwhile, and removes the card it replaced. `public_card(world)` says when the card shown was drawn, for anyone while the world is public, and the app serves it from R2 at an address named by that time.
+- **Flags and takedowns** (PLAN D86, D92). `flag_world(world, kind, note)` files a report, once a person and only on a world in the gallery; `my_flag(world)` says what the caller flagged it as. The admin area reads the queue with `admin_reports()` and the worlds taken down with `admin_takedowns()`, and acts through `admin_dismiss_reports`, `admin_take_down` (a takedown row; the world made private, `takedown_reason` set and its open reports closed; it gives the owner's address for the email saying why) and `admin_lift_takedown`. While `takedown_reason` is set, `set_visibility` refuses anything but private, its hint `takedown`, and `world_sharing` gives the reason, which the share settings show.
 
 **Administration & entitlements** (PLAN D43–D49)
 
@@ -835,10 +839,10 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 - **The webhook** verifies the `Stripe-Signature` header and takes the buyer from the session's `client_reference_id`, which only the server sets when it creates the session. The session's id is the row's `source_ref`, so an event applied twice adds nothing. A refund or a dispute ends the row.
 
 - **RLS:** one `security definer` helper, `world_role_of(world_id)`, used by every policy. Members read. Editors and owners update `name` and `description`, and only those columns (column privileges). Only owners manage members, invites, visibility and deletion, through functions: `set_visibility` refuses while `takedown_reason` is set and sets `listed_at` only when it is null, and an invite refuses past the owner's editor limit. Every other column of `worlds` (`owner_id`, `doc_bytes`, `vote_count`, `listed_at`, `takedown_reason`) is written only by functions, triggers and the mirror. pgTAP tests for every policy and every column privilege.
-- **Profiles:** a person reads their own row and writes only `display_name` and `avatar_hidden`, through `set_profile`, which refuses reserved words (PLAN D91) with case and look-alike letters folded; a trigger makes the same check on the name a sign-in provider gives. `last_seen_at` and `suspended_at` are written only by functions and the mirror. As built in M5: the name is written straight to the row, held to its length, until `set_profile` arrives with the marks (DEFERRED), and the avatar is chosen through `choose_avatar`, which sets `avatar_source` and `avatar_hidden` from the person's own ways of signing in.
+- **Profiles:** a person reads their own row and writes only `display_name` and `avatar_hidden` (column privileges), the name held to its length. A trigger refuses a name using a reserved word (PLAN D91: staff, admin, moderator, MapKiln, `private.reserved_name_words()`), read with case, accents and look-alike letters folded, as one of its words or two run together, its hint `reserved`; a name a sign-in provider gives that uses one is left out. `last_seen_at` and `suspended_at` are written only by functions and the mirror. The avatar is chosen through `choose_avatar`, which sets `avatar_source` and `avatar_hidden` from the person's own ways of signing in.
 - **Two-factor** (PLAN D53): an account with a verified second factor reaches nothing until its session has given it (`private.second_factor_satisfied()`: an `aal2` session, or no verified factor). The membership helpers behind every policy on worlds ask it, a restrictive policy on `profiles` asks it, and so do the functions that need no membership: making and joining a world, leaving one, choosing an avatar, setting a thumbnail and deleting the account.
 - **Functions and writers:** every `security definer` function revokes execute from `public` and grants it only to the role that calls it. Writers outside a person's session use the service-role key in three server-only modules: `/admin`, the Stripe webhook, and the DO's mirror and purge job. It never reaches shared code or the browser.
-- **Gallery RLS** (PLAN D86): anyone, signed in or not, reads `gallery_cards`. A signed-in person adds or removes only their own vote, only on a listed world they have no role in, and files only their own report; no one reads reports or takedowns but `/admin`. The copyright form files a report as `anon` through `submit_report`, after Turnstile and a limit per address.
+- **Gallery RLS** (PLAN D86): `world_votes`, `reports`, `takedowns` and `card_tokens` are closed to `anon` and `authenticated`; everything goes through the functions above. Anyone, signed in or not, reads the cards. A signed-in person adds or removes only their own vote, only on a listed world they have no role in, and files only their own report; no one reads reports or takedowns but `/admin`. The copyright form files a report as `anon` through `submit_report`, after Turnstile and a limit per address.
 - Claiming or creating a world is a single RPC that inserts `worlds` + the owner's `world_members` row in one transaction.
 
 ---
@@ -877,7 +881,7 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 0. **Handshake** (D42): the first WebSocket message carries credentials (a JWT or public token, **never in the URL**, where logs and referrers would capture it) plus the client's app and schema versions. Clients that are too old are turned away with "reload to update". The DO doesn't sync anything before a valid handshake.
 1. **Members:** the client gets a Supabase JWT and connects to `wss://realtime.<domain>/world/<id>`. The DO verifies the JWT against Supabase's public signing keys and reads the role with that same token, so the access rules decide. When a world's membership, visibility, public link or trash changes, a trigger tells its room through `pg_net` (`private.refresh_room`, with the room's address and a shared secret from Vault); the room reads everyone's role again with the secret key, tells those whose role changed (a `role` message) and turns away those removed and visitors whose link no longer opens it. Where Supabase cannot be asked, at the handshake or when sharing changed, the room refuses no one and keeps no one on what was true before: it closes the socket to come back (`tryAgain`), and the client connects again.
 2. **Editors/owners** sync fully. **Viewers** receive updates only, and the DO **drops document updates they send** and says so; the client keeps them on the device and tells the person (PLAN D100). It says so once, and refuses every later edit from that connection with it, since each builds on the one before (PLAN D113).
-3. **Public link viewers** connect with the public token in the handshake as anonymous, read-only viewers (D41): their presence is neither sent nor shown to them, so members' names stay with members. The link is `/w/<id>#view=<token>` and an invite `/join#<token>`: after `#`, which a browser never sends to a server. Rate limits on anonymous viewers wait for a need (DEFERRED). When a world turns private or its link is made new, the room turns its visitors away. **Gallery viewers** connect the same way by the world's ID alone, accepted while it is listed (PLAN D86).
+3. **Public link viewers** connect with the public token in the handshake as anonymous, read-only viewers (D41): their presence is neither sent nor shown to them, so members' names stay with members. The link is `/w/<id>#view=<token>` and an invite `/join#<token>`: after `#`, which a browser never sends to a server. Rate limits on anonymous viewers wait for a need (DEFERRED). When a world turns private or its link is made new, the room turns its visitors away. **Gallery viewers** connect the same way with the world's own id as the token, which `public_world` answers for while the world is in the gallery (PLAN D86). A card's token (PLAN D101) and an admin's (item 6) are let in the same way, while they last.
 4. **Guests** never connect. Their worlds live in IndexedDB until claimed.
 5. The DO enforces one **document size limit**, the same for every world (PLAN D87), and rejects oversized updates.
 6. **Admin read-only access:** `/admin` server code takes a token that opens one world for a quarter of an hour (`admin_view_token`) after recording `world.view_content` (with reason) in `admin_audit_log`, and sends the admin to the world by it as by a public link: `public_world` answers for the token while it lasts, whatever the world's sharing, so the DO lets its holder in as a viewer, with no presence either way, as it does a public link's. Admins never get write access through the DO.
@@ -895,7 +899,7 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 | Open                       | Render from IndexedDB → connect → Yjs exchanges what's missing. A world opened before shows its stored scene at once, when this build of the app derived it from the same strokes and settings; otherwise, and always behind it, the engine derives the map. |
 | Edit                       | One gesture = one Yjs transaction → DO SQLite + peers.                                                                                                                                                                                                       |
 | Mirror                     | DO → `map_views_index`, `worlds.updated_at`, `doc_bytes`, batched every ~30 s.                                                                                                                                                                               |
-| Thumbnail                  | Client renders → uploads through the app's server to R2 (`thumbnails/<world>/<drawn at>`), shown on its owner's worlds page only. A public world's card and preview image are rendered on the server from its document (PLAN D101).                          |
+| Thumbnail                  | Client renders → uploads through the app's server to R2 (`thumbnails/<world>/<drawn at>`), shown on its owner's worlds page only. A public world's card is drawn on the server from its document (`cards/<world>/<asked at>`, PLAN D101).                    |
 | Version                    | The room keeps one a day while a world is edited (before an edit a day after its last, if it changed) and one before a migration; an editor keeps one by name or before a restore → R2 + `world_versions`.                                                   |
 | Restore                    | The browser writes the version over the world as one edit its author can undo (`restoreVersion`), the world as it stood kept first. History is never rewritten.                                                                                              |
 | Lost room                  | A room that holds no world, where its world has versions, brings it back from the newest before anyone joins (the restore drill, 2026-12-02).                                                                                                                |
@@ -906,7 +910,7 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 | Quota check                | Making a world and inviting an editor check **effective entitlements** before applying, with a clear message and no silent failure.                                                                                                                          |
 | Change tier                | An upgrade applies at once, prorated; a downgrade or cancellation at the period's end. Everything kept stays editable; past the limits, creating worlds and inviting editors is refused (PLAN D99).                                                          |
 | Lapse or expiry            | A timed tier ending is a downgrade (PLAN D99), with an email 7 days before. Nothing changes for what exists; history past the tier is hidden by date.                                                                                                        |
-| Takedown                   | From a notice or a review of flags (PLAN D92): audit row → private, `takedown_reason` set, live viewers closed, the owner emailed why. A counter-notice restores it after the legal wait; 3 standing strikes close the account.                              |
+| Takedown                   | From a notice or a review of flags (PLAN D92): audit row → private, `takedown_reason` set, live viewers closed, the owner emailed why; an admin lifts it. A counter-notice restores it after the legal wait; 3 standing strikes close the account.           |
 | Delete account             | Warns that a lifetime plan ends with it → offer the export → delete owned worlds (cascade + DO/R2 purge job, cached photos too) → remove memberships → delete auth user.                                                                                     |
 | Export account             | Account settings → one archive: each owned world's `.world` file and the account's records as JSON (profile, entitlements, votes, memberships). Meets data requests (PLAN D92).                                                                              |
 | Delete                     | Trash (`deleted_at`). Purged from DO and R2 after 30 days.                                                                                                                                                                                                   |
