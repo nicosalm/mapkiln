@@ -87,8 +87,9 @@
 		<h2 id="leaves-out" class={H2}>What it leaves out.</h2>
 		<div class="flex flex-col gap-5">
 			<p class={TEXT}>
-				There are no product analytics. Email goes out only when something happened to you, such as a sign-in code or a
-				renewal coming up, and anything else waits for you to opt in.
+				Visits to these pages are counted on MapKiln's own server, with no cookie, and nothing in the editor is counted. Email
+				goes out only when something happened to you, such as a sign-in code or a renewal coming up, and anything else waits
+				for you to opt in.
 			</p>
 			<p class={TEXT}>A tool that isn't finished isn't shown.</p>
 		</div>
