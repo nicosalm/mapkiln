@@ -11,16 +11,17 @@ import PlanCodes from './plan-codes.svelte';
 
 const ENDS = '2027-01-02T12:00:00Z';
 
-/** The account's rows as Postgres gives them to it, which redeeming adds to. */
+/** The account's rows as Postgres gives them to it, each running or not, which redeeming adds to. */
 function account() {
 	const rows: {
 		tier: string;
 		product: string | null;
 		starts_at: string;
 		ends_at: string | null;
+		running: boolean;
 	}[] = [];
 	const client = {
-		from: () => ({ select: async () => ({ data: [...rows], error: null }) }),
+		rpc: async () => ({ data: [...rows], error: null }),
 	} as unknown as SupabaseClient;
 	return { client, rows };
 }
@@ -47,6 +48,7 @@ describe('the plan and codes on the account page', () => {
 				product: null,
 				starts_at: '2026-12-01T00:00:00Z',
 				ends_at: ENDS,
+				running: true,
 			}),
 		);
 		await render(PlanCodes, { target: frame(640), props: { client } });
@@ -55,6 +57,31 @@ describe('the plan and codes on the account page', () => {
 		await userEvent.keyboard('{Enter}');
 		await expect.element(page.getByText('Regular until Jan 2, 2027')).toBeVisible();
 		await expect.element(page.getByLabelText('Redeem a code')).toHaveValue('');
+	});
+
+	it('waits for a purchase back from Stripe until it shows in the plan', async () => {
+		const { client, rows } = account();
+		const onfounder = vi.fn();
+		await render(PlanCodes, {
+			target: frame(640),
+			props: { client, awaitFounder: true, onfounder },
+		});
+		await expect
+			.element(page.getByRole('status'))
+			.toHaveTextContent(
+				'Payment received. The founder lifetime shows here once Stripe confirms it.',
+			);
+		// The webhook writes the row; the next read, a poll later, finds it.
+		rows.push({
+			tier: 'ultimate',
+			product: 'founder_lifetime',
+			starts_at: '2026-12-01T00:00:00Z',
+			ends_at: null,
+			running: true,
+		});
+		await expect.element(page.getByText('Founder lifetime')).toBeVisible();
+		expect(onfounder).toHaveBeenCalledOnce();
+		expect(page.getByRole('status').elements()).toEqual([]);
 	});
 
 	it('says why a code redeems nothing', async () => {

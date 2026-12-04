@@ -12,7 +12,21 @@
 	import { Button } from '../ui/button/index.js';
 	import { Input } from '../ui/input/index.js';
 
-	let { client }: { client: SupabaseClient } = $props();
+	let {
+		client,
+		awaitFounder = false,
+		onfounder,
+	}: {
+		client: SupabaseClient;
+		/** Back from Stripe's checkout: the plan is read again until the purchase shows in it. */
+		awaitFounder?: boolean;
+		onfounder?: () => void;
+	} = $props();
+
+	/** How often the plan is read again while a purchase is awaited, and for how long at most. */
+	const AWAIT_EVERY_MS = 2_000;
+	const AWAIT_FOR_MS = 60_000;
+	let awaiting = $state<'waiting' | 'late' | undefined>(undefined);
 
 	let plan = $state<Plan | undefined>(undefined);
 	let code = $state('');
@@ -25,6 +39,24 @@
 
 	onMount(() => {
 		void readPlan().catch(() => undefined);
+		if (!awaitFounder) return;
+		awaiting = 'waiting';
+		const startedMs = Date.now();
+		const timer = setInterval(() => {
+			void readPlan()
+				.catch(() => undefined)
+				.then(() => {
+					if (plan?.founder) {
+						clearInterval(timer);
+						awaiting = undefined;
+						onfounder?.();
+					} else if (Date.now() - startedMs > AWAIT_FOR_MS) {
+						clearInterval(timer);
+						awaiting = 'late';
+					}
+				});
+		}, AWAIT_EVERY_MS);
+		return () => clearInterval(timer);
 	});
 
 	async function redeem(event: SubmitEvent) {
@@ -48,6 +80,11 @@
 		<dt class="text-fg-muted">Plan</dt>
 		<dd>{plan ? planLine(plan) : ''}</dd>
 	</dl>
+	{#if awaiting === 'waiting'}
+		<p role="status" class="text-fg-muted">Payment received. The founder lifetime shows here once Stripe confirms it.</p>
+	{:else if awaiting === 'late'}
+		<p role="status" class="text-fg-muted">Stripe has not confirmed the payment yet. Reload this page in a few minutes.</p>
+	{/if}
 	<form class="flex max-w-md flex-col gap-2" onsubmit={redeem}>
 		<label for="redeem-code" class="font-medium">Redeem a code</label>
 		<div class="flex gap-2">

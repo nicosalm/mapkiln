@@ -13,6 +13,8 @@
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { AccountSettings, INITIALS } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import { FOUNDER_PURCHASE, PURCHASE_PARAM } from '#lib/billing/founder.js';
+	import FounderOffer from '#lib/billing/founder-offer.svelte';
 	import AccountData from '#lib/components/account/account-data.svelte';
 	import Avatar from '#lib/components/account/avatar.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
@@ -21,7 +23,6 @@
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import AppBar from '#lib/components/app/app-bar.svelte';
 	import { WORLDS_PATH } from '#lib/components/site/site.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
@@ -249,11 +250,19 @@
 			<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
 			<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-6">
-				{#if client}<PlanCodes {client} />{/if}
-				<TodoNote>
-					The founder lifetime and its receipts arrive with the checkout (M6b, D87). Payments go through Stripe. Cancelling or
-					changing plan is one click.
-				</TodoNote>
+				{#if client}
+					<PlanCodes
+						{client}
+						awaitFounder={page.url.searchParams.get(PURCHASE_PARAM) === FOUNDER_PURCHASE}
+						onfounder={() => void ownMarks.refresh(account.id)}
+					/>
+				{/if}
+				{#if !ownMarks.value.includes('founder')}
+					<div class="flex flex-col gap-2 border-t pt-5">
+						<h3 class="font-medium">Founder lifetime</h3>
+						<FounderOffer signedIn founder={false} signInHref={signInHref(page.url)} />
+					</div>
+				{/if}
 			</div>
 			</div>
 		</section>

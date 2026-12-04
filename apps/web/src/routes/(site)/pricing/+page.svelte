@@ -5,8 +5,13 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { ownMarks } from '#lib/account/own-marks.svelte.js';
+	import { accountSession } from '#lib/account/session.svelte.js';
+	import { signInHref } from '#lib/account/sign-in.js';
+	import FounderOffer from '#lib/billing/founder-offer.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import { page } from '$app/state';
 
 	const TIERS = [
 		{ name: 'Free', price: '$0', monthly: undefined },
@@ -93,8 +98,11 @@
 		<div class="flex flex-col gap-3 self-center">
 			<p class="text-5xl font-semibold tracking-tight">$149</p>
 			<p class="text-fg-muted">paid once</p>
-			<TodoNote>Places left and the closing date, live, from the real count (D87, D90).</TodoNote>
-			<TodoNote>Buy: one Stripe Checkout, its webhook writing the entitlement and the mark (D87, D91; M6b).</TodoNote>
+			<FounderOffer
+				signedIn={accountSession.status === 'signed-in'}
+				founder={ownMarks.value.includes('founder')}
+				signInHref={signInHref(page.url)}
+			/>
 		</div>
 	</section>
 

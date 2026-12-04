@@ -1,5 +1,5 @@
 // The marks on the signed-in account's avatar (PLAN D91), asked of the server once for each
-// account: staff is known to the server alone.
+// account, and again where one may have changed: staff is known to the server alone.
 import { isMark, type Mark } from './marks';
 
 export const OWN_MARKS_API = '/api/account/marks';
@@ -13,6 +13,16 @@ class OwnMarks {
 		if (this.#accountId === accountId) return;
 		this.#accountId = accountId;
 		this.value = [];
+		await this.#ask(accountId, send);
+	}
+
+	/** Reads them again, keeping those shown until the answer: a purchase just confirmed. */
+	async refresh(accountId: string, send: typeof fetch = fetch): Promise<void> {
+		this.#accountId = accountId;
+		await this.#ask(accountId, send);
+	}
+
+	async #ask(accountId: string, send: typeof fetch) {
 		const response = await send(OWN_MARKS_API).catch(() => undefined);
 		const body = (await response?.json().catch(() => undefined)) as
 			| { marks?: unknown[] }

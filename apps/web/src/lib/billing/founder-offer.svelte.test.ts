@@ -1,0 +1,105 @@
+// The app's own styles: axe judges contrast as the offer is drawn.
+import '../../routes/layout.css';
+import axe from 'axe-core';
+import { describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { DARK_CLASS, frame } from '../components/landing/test-frame';
+import { FOUNDER_CHECKOUT_API, FOUNDER_OFFER_API, type OfferState } from './founder';
+import FounderOffer from './founder-offer.svelte';
+
+const OPEN: OfferState = {
+	places: 200,
+	sold: 37,
+	closesAt: '2027-03-04T00:00:00Z',
+	open: true,
+	checkout: true,
+};
+
+/** The app's server: the offer, and what a checkout answers. */
+function server(
+	offer: OfferState,
+	checkout: { status: number; body: unknown } = {
+		status: 200,
+		body: { url: 'https://checkout.stripe.test/cs_1' },
+	},
+) {
+	return vi.fn<typeof fetch>(async (input) =>
+		String(input) === FOUNDER_OFFER_API
+			? new Response(JSON.stringify(offer))
+			: new Response(JSON.stringify(checkout.body), { status: checkout.status }),
+	);
+}
+
+const shown = (props: {
+	signedIn: boolean;
+	founder: boolean;
+	send: typeof fetch;
+	go?: (url: string) => void;
+}) =>
+	render(FounderOffer, {
+		target: frame(560),
+		props: { signInHref: '/sign-in?next=%2Fpricing', ...props },
+	});
+
+describe('the founder offer', () => {
+	it('says how many places are left and until when, and buys at Stripe’s checkout', async () => {
+		const send = server(OPEN);
+		const go = vi.fn();
+		await shown({ signedIn: true, founder: false, send, go });
+		await expect
+			.element(page.getByText(/^163 of 200 places left, until Mar \d, 2027\.$/))
+			.toBeVisible();
+		await page.getByRole('button', { name: 'Buy the founder lifetime' }).click();
+		await expect.poll(() => go.mock.calls.length).toBe(1);
+		expect(go).toHaveBeenCalledWith('https://checkout.stripe.test/cs_1');
+		expect(send).toHaveBeenCalledWith(FOUNDER_CHECKOUT_API, { method: 'POST' });
+	});
+
+	it('leads someone signed out to sign in, and tells a founder they hold it', async () => {
+		await shown({ signedIn: false, founder: false, send: server(OPEN) });
+		await expect
+			.element(page.getByRole('link', { name: 'Sign in to buy' }))
+			.toHaveAttribute('href', '/sign-in?next=%2Fpricing');
+		document.body.replaceChildren();
+		await shown({ signedIn: true, founder: true, send: server(OPEN) });
+		await expect.element(page.getByText('You hold the founder lifetime.')).toBeVisible();
+		expect(page.getByRole('button').elements()).toEqual([]);
+	});
+
+	it('offers nothing to buy once the offer ends, or where checkout is not open', async () => {
+		await shown({ signedIn: true, founder: false, send: server({ ...OPEN, open: false }) });
+		await expect.element(page.getByText('The founder offer has ended.')).toBeVisible();
+		expect(page.getByRole('button').elements()).toEqual([]);
+		document.body.replaceChildren();
+		await shown({
+			signedIn: true,
+			founder: false,
+			send: server({ ...OPEN, checkout: false, closesAt: null }),
+		});
+		await expect.element(page.getByText('163 of 200 places left.')).toBeVisible();
+		await expect.element(page.getByText('Checkout is not open yet.')).toBeVisible();
+	});
+
+	it('says why a checkout was not opened', async () => {
+		await shown({
+			signedIn: true,
+			founder: false,
+			send: server(OPEN, { status: 409, body: { reason: 'closed' } }),
+		});
+		await page.getByRole('button', { name: 'Buy the founder lifetime' }).click();
+		await expect.element(page.getByRole('alert')).toHaveTextContent('The founder offer has ended.');
+		await expect
+			.element(page.getByRole('button', { name: 'Buy the founder lifetime' }))
+			.toBeEnabled();
+	});
+
+	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
+		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+		await shown({ signedIn: true, founder: false, send: server(OPEN) });
+		await expect
+			.element(page.getByRole('button', { name: 'Buy the founder lifetime' }))
+			.toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});

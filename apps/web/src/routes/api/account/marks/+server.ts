@@ -11,5 +11,5 @@ export const GET: RequestHandler = async ({ cookies }) => {
 	const { data } = (await supabase?.auth.getClaims()) ?? { data: null };
 	const accountId = data?.claims.sub;
 	if (!supabase || !accountId) return json({ marks: [] });
-	return json({ marks: await ownMarks(supabase, isStaff(accountId), Date.now()) });
+	return json({ marks: await ownMarks(supabase, isStaff(accountId)) });
 };

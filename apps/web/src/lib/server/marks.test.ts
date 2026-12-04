@@ -2,33 +2,27 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { ownMarks, worldMarks } from './marks';
 
-const NOW = Date.parse('2026-12-03T12:00:00Z');
-
-/** An account's founder rows, as its own session reads them. */
-const rows = (founder: { starts_at: string; ends_at: string | null }[]) =>
-	({
-		from: () => ({ select: () => ({ eq: async () => ({ data: founder, error: null }) }) }),
-	}) as unknown as SupabaseClient;
+/** An account's rows as Postgres gives them to its own session, each running or not by its clock. */
+const rows = (held: { product: string | null; running: boolean }[]) =>
+	({ rpc: async () => ({ data: held, error: null }) }) as unknown as SupabaseClient;
 
 describe('the marks on one’s own avatar', () => {
 	it('are staff where the config names the account, and founder while its row runs', async () => {
-		expect(await ownMarks(rows([]), true, NOW)).toEqual(['staff']);
-		expect(
-			await ownMarks(rows([{ starts_at: '2026-12-01T00:00:00Z', ends_at: null }]), false, NOW),
-		).toEqual(['founder']);
-		expect(
-			await ownMarks(rows([{ starts_at: '2026-12-01T00:00:00Z', ends_at: null }]), true, NOW),
-		).toEqual(['staff', 'founder']);
+		expect(await ownMarks(rows([]), true)).toEqual(['staff']);
+		expect(await ownMarks(rows([{ product: 'founder_lifetime', running: true }]), false)).toEqual([
+			'founder',
+		]);
+		expect(await ownMarks(rows([{ product: 'founder_lifetime', running: true }]), true)).toEqual([
+			'staff',
+			'founder',
+		]);
 	});
 
-	it('are none once a founder row has ended, as a refund ends it', async () => {
-		expect(
-			await ownMarks(
-				rows([{ starts_at: '2026-12-01T00:00:00Z', ends_at: '2026-12-02T00:00:00Z' }]),
-				false,
-				NOW,
-			),
-		).toEqual([]);
+	it('are none once a founder row has stopped running, as a refund ends it', async () => {
+		expect(await ownMarks(rows([{ product: 'founder_lifetime', running: false }]), false)).toEqual(
+			[],
+		);
+		expect(await ownMarks(rows([{ product: null, running: true }]), false)).toEqual([]);
 	});
 });
 

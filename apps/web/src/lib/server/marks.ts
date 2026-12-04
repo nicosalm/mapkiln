@@ -9,23 +9,17 @@ export interface MarkedPerson {
 	mark?: Mark;
 }
 
-/** Those of whoever is signed in, from their own rows, read under their own session. */
-export async function ownMarks(
-	supabase: SupabaseClient,
-	staff: boolean,
-	nowMs: number,
-): Promise<Mark[]> {
+/**
+ * Those of whoever is signed in, from their own rows, read under their own session: a founder row
+ * runs by the database's clock, so a purchase just written shows at once.
+ */
+export async function ownMarks(supabase: SupabaseClient, staff: boolean): Promise<Mark[]> {
 	const marks: Mark[] = staff ? ['staff'] : [];
-	const { data } = await supabase
-		.from('entitlements')
-		.select('starts_at, ends_at')
-		.eq('product', FOUNDER_PRODUCT);
-	const running = (data ?? []).some(
-		(row: { starts_at: string; ends_at: string | null }) =>
-			Date.parse(row.starts_at) <= nowMs &&
-			(row.ends_at === null || Date.parse(row.ends_at) > nowMs),
+	const { data } = await supabase.rpc('my_holdings');
+	const founder = ((data as { product: string | null; running: boolean }[] | null) ?? []).some(
+		(row) => row.product === FOUNDER_PRODUCT && row.running,
 	);
-	if (running) marks.push('founder');
+	if (founder) marks.push('founder');
 	return marks;
 }
 

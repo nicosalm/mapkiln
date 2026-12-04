@@ -110,21 +110,38 @@ export async function addWorld(email: string, name: string): Promise<string> {
 export const E2E_ADMIN_ID = 'a0d10000-0000-4000-8000-00000000e2e0';
 const WEB_VARS = new URL('../../../.dev.vars', import.meta.url);
 
-/** Whether this app's local config makes the test's admin one, with the service role's key. */
-export function adminConfigured(): boolean {
+/** A variable this app's local config sets, empty where it sets none. */
+function webVar(name: string): string {
 	let vars = '';
 	try {
 		vars = readFileSync(WEB_VARS, 'utf8');
 	} catch {
-		return false;
+		return '';
 	}
-	const value = (name: string) =>
+	return (
 		vars
 			.split('\n')
 			.find((line) => line.startsWith(`${name}=`))
 			?.slice(name.length + 1)
-			.trim() ?? '';
-	return value('ADMIN_USER_IDS').includes(E2E_ADMIN_ID) && value('SUPABASE_SECRET_KEY').length > 0;
+			.trim() ?? ''
+	);
+}
+
+/** Whether this app's local config makes the test's admin one, with the service role's key. */
+export function adminConfigured(): boolean {
+	return (
+		webVar('ADMIN_USER_IDS').includes(E2E_ADMIN_ID) && webVar('SUPABASE_SECRET_KEY').length > 0
+	);
+}
+
+/** The secret this app's local config checks Stripe's events by, for a test to sign its own. */
+export function webhookSecret(): string {
+	return webVar('STRIPE_WEBHOOK_SECRET');
+}
+
+/** Whether this app's local config sells the founder lifetime through Stripe. */
+export function checkoutConfigured(): boolean {
+	return webVar('STRIPE_SECRET_KEY').length > 0 && webVar('STRIPE_FOUNDER_PRICE').length > 0;
 }
 
 /** Makes an account under a given id afresh, deleting the one there first: a test's own, nobody else's. */
