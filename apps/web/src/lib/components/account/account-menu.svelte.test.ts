@@ -48,6 +48,9 @@ describe('account menu', () => {
 		await expect
 			.element(menu.getByRole('menuitem', { name: 'Account settings' }))
 			.toHaveAttribute('href', '/account');
+		await expect
+			.element(menu.getByRole('menuitem', { name: 'Admin' }))
+			.toHaveAttribute('href', '/admin');
 		for (const theme of ['System', 'Light', 'Dark'])
 			await expect.element(menu.getByRole('menuitemradio', { name: theme })).toBeVisible();
 		await Promise.all(document.getAnimations().map((animation) => animation.finished));
@@ -71,5 +74,14 @@ describe('account menu', () => {
 		await expect.element(menu.getByText('Bo Reyes')).toBeVisible();
 		expect(menu.getByText(/karma/).elements()).toEqual([]);
 		expect(menu.getByText('MapKiln staff').elements()).toEqual([]);
+		expect(menu.getByRole('menuitem', { name: 'Admin' }).elements()).toEqual([]);
+	});
+
+	it('leads a founder who is not staff to no admin area', async () => {
+		await shown({ account: { name: 'Ada Lane', marks: ['founder'] } });
+		await page.getByRole('button', { name: 'Account' }).click();
+		const menu = page.getByRole('menu');
+		await expect.element(menu.getByText('Founder')).toBeVisible();
+		expect(menu.getByRole('menuitem', { name: 'Admin' }).elements()).toEqual([]);
 	});
 });

@@ -1,13 +1,14 @@
 <!--
 	The account menu (PLAN D54): the avatar in the bar opens it, with the person's name, their mark
-	(D91) and karma (D86) at its head, then account settings, the theme as System, Light or Dark,
-	and sign out. Marks and karma show once given.
+	(D91) and karma (D86) at its head, then account settings, the admin area for staff, the theme as
+	System, Light or Dark, and sign out. Marks and karma show once given; staff are the admins (D91).
 -->
 <script lang="ts">
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import ShieldIcon from '@lucide/svelte/icons/shield';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import { MARK_LABELS, type Mark, shownMark } from '../../account/marks';
@@ -26,6 +27,7 @@
 	} = $props();
 
 	const mark = $derived(shownMark(account.marks ?? []));
+	const staff = $derived(account.marks?.includes('staff') ?? false);
 
 	const THEMES = [
 		{ value: 'system', label: 'System', icon: MonitorIcon },
@@ -67,6 +69,13 @@
 				<a href="/account" {...props}><SettingsIcon />Account settings</a>
 			{/snippet}
 		</DropdownMenu.Item>
+		{#if staff}
+			<DropdownMenu.Item>
+				{#snippet child({ props })}
+					<a href="/admin" {...props}><ShieldIcon />Admin</a>
+				{/snippet}
+			</DropdownMenu.Item>
+		{/if}
 		<DropdownMenu.Separator />
 		<DropdownMenu.Label class="text-fg-muted text-xs font-medium">Theme</DropdownMenu.Label>
 		<DropdownMenu.RadioGroup value={userPrefersMode.current} onValueChange={(value) => isTheme(value) && setMode(value)}>
