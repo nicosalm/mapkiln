@@ -10,7 +10,7 @@
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { acceptInvite, CloudError, cloudContext, INVITE_FOR_ANOTHER_EMAIL } from '#lib/worlds/cloud.js';
+	import { acceptInvite, CloudError, cloudContext, INVITE_FOR_ANOTHER_EMAIL, limitReached } from '#lib/worlds/cloud.js';
 	import { joinTokenOf } from '#lib/worlds/links.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -18,7 +18,7 @@
 	/** The code is kept here while its holder signs in, the sign-in page's return carrying no `#`. */
 	const PENDING_KEY = 'mapkiln:join';
 
-	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email';
+	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email' | 'full';
 	let step = $state<JoinStep>('reading');
 	let code: string | undefined;
 
@@ -72,7 +72,7 @@
 				return;
 			}
 			remember(undefined);
-			step = 'expired';
+			step = limitReached(error) === 'maxEditors' ? 'full' : 'expired';
 		}
 	}
 </script>
@@ -91,6 +91,8 @@
 			<p class="text-fg-muted" role="status">Joining…</p>
 		{:else if step === 'expired'}
 			<p role="alert">This invite link no longer works. Ask whoever sent it for a new one.</p>
+		{:else if step === 'full'}
+			<p role="alert">This world has as many editors as its owner’s plan allows. Ask its owner to make room, or for a link to view it.</p>
 		{:else if step === 'other-email'}
 			<p role="alert">This invite was sent to another email address. Sign in with that address to join.</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => void accountSession.signOut().then(() => (step = 'sign-in'))}>Sign out</Button>

@@ -10,7 +10,9 @@ function fakeClient(
 ) {
 	let listener: Listener = () => {};
 	const signOut = vi.fn().mockResolvedValue({ error: null });
+	const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
 	const client = {
+		rpc,
 		auth: {
 			onAuthStateChange: (callback: Listener) => {
 				listener = callback;
@@ -23,12 +25,33 @@ function fakeClient(
 			select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile, error: null }) }) }),
 		}),
 	} as unknown as SupabaseClient;
-	return { client, emit: (session: Session | null) => listener('EVENT', session), signOut };
+	return { client, emit: (session: Session | null) => listener('EVENT', session), signOut, rpc };
 }
 
 const session = (id: string, email: string) => ({ user: { id, email } }) as unknown as Session;
 
 describe('account session', () => {
+	it('notes that a signed-in account was seen, and nothing of a guest or one owing its second factor', async () => {
+		const signedIn = fakeClient({ display_name: 'Ada' });
+		const accounts = new AccountSession();
+		accounts.start(signedIn.client);
+		signedIn.emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(signedIn.rpc).toHaveBeenCalledWith('note_seen'));
+
+		const owing = fakeClient({ display_name: 'Bo' }, { currentLevel: 'aal1', nextLevel: 'aal2' });
+		const second = new AccountSession();
+		second.start(owing.client);
+		owing.emit(session('u2', 'bo@example.com'));
+		await vi.waitFor(() => expect(second.status).toBe('second-factor'));
+		const guest = fakeClient(null);
+		const third = new AccountSession();
+		third.start(guest.client);
+		guest.emit(null);
+		await vi.waitFor(() => expect(third.status).toBe('guest'));
+		expect(owing.rpc).not.toHaveBeenCalled();
+		expect(guest.rpc).not.toHaveBeenCalled();
+	});
+
 	it('has no accounts where no Supabase project is configured', () => {
 		const accounts = new AccountSession();
 		accounts.start(undefined);

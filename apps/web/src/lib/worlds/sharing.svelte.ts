@@ -8,6 +8,7 @@ import {
 	emailInvites,
 	type InviteRole,
 	inviteLinks,
+	limitReached,
 	removeMember,
 	renewInviteLink,
 	renewPublicLink,
@@ -23,6 +24,9 @@ import {
 } from './cloud';
 
 const FAILED = 'That did not work. Try again.';
+/** Making someone an editor, refused at the owner's limit. */
+export const AT_EDITOR_LIMIT =
+	'This world has as many editors as your plan allows. Make one a viewer first.';
 
 export class WorldSharing {
 	people = $state<WorldPerson[]>([]);
@@ -116,7 +120,8 @@ export class WorldSharing {
 		try {
 			await work();
 		} catch (error) {
-			this.error = error instanceof ShownError ? error.message : FAILED;
+			if (error instanceof ShownError) this.error = error.message;
+			else this.error = limitReached(error) === 'maxEditors' ? AT_EDITOR_LIMIT : FAILED;
 		} finally {
 			this.busy = false;
 		}

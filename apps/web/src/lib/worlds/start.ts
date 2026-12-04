@@ -1,7 +1,7 @@
 // Starting a new world: the worlds page's New world and the site's Start drawing are one action.
 import { goto } from '$app/navigation';
 import { notify } from '../notify';
-import { signedIn } from './cloud';
+import { AT_WORLD_LIMIT, limitReached, signedIn } from './cloud';
 import { requestPersistentStorage } from './storage';
 import { createWorld } from './worlds';
 
@@ -30,7 +30,14 @@ export async function protectStorage(): Promise<void> {
 
 /** Makes a new world in this browser and opens it in the editor. */
 export async function startWorld(): Promise<void> {
-	const id = await createWorld();
+	let id: string;
+	try {
+		id = await createWorld();
+	} catch (error) {
+		if (limitReached(error) !== 'maxWorlds') throw error;
+		notify.error(AT_WORLD_LIMIT.title, { description: AT_WORLD_LIMIT.description });
+		return;
+	}
 	void protectStorage();
 	await goto(`/w/${id}`);
 }

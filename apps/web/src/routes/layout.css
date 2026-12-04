@@ -63,6 +63,7 @@
 	--color-focus-ring: var(--focus-ring);
 	--color-danger: var(--danger);
 	--color-danger-text: var(--danger-text);
+	--color-chart-mark: var(--chart-mark);
 	--color-selection: var(--selection);
 	--color-mark-staff: var(--mark-staff);
 	--color-presence: var(--presence);

@@ -5,6 +5,7 @@
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
+	import { type Entitlements, hasRoom, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
@@ -14,10 +15,19 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { notify } from '#lib/notify.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
-	import { type CloudWorld, listCloudWorlds, restoreCloudWorld, signedIn, trashCloudWorld } from '#lib/worlds/cloud.js';
+	import {
+		AT_WORLD_LIMIT,
+		type CloudWorld,
+		limitReached,
+		listCloudWorlds,
+		restoreCloudWorld,
+		signedIn,
+		trashCloudWorld,
+	} from '#lib/worlds/cloud.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
 	import { relativeTime } from '#lib/worlds/relative-time.js';
@@ -41,6 +51,13 @@
 	let cloud = $state(false);
 	/** The account's own worlds as Postgres lists them, for how each is shared. */
 	let owned = $state.raw<Map<string, CloudWorld>>(new Map());
+	/** What the account may do, where Postgres said: how many cloud worlds it may own. */
+	let entitlements = $state.raw<Entitlements | undefined>();
+	const worldsAllowed = $derived(cloud && entitlements ? quota(entitlements, 'maxWorlds') : null);
+	/** A new world, or one imported, would be refused: the account owns as many as it may. */
+	const atWorldLimit = $derived(
+		cloud && entitlements !== undefined && !hasRoom(entitlements, 'maxWorlds', worlds?.length ?? 0),
+	);
 	let now = $state(Date.now());
 	let renaming = $state.raw<WorldSummary>();
 	let renameValue = $state('');
@@ -65,7 +82,11 @@
 	async function refresh() {
 		const signedInTo = await signedIn();
 		if (signedInTo) {
-			const all = await listCloudWorlds(signedInTo.cloud.client);
+			const [all, held] = await Promise.all([
+				listCloudWorlds(signedInTo.cloud.client),
+				myEntitlements(signedInTo.cloud.client).catch(() => undefined),
+			]);
+			entitlements = held;
 			const mine = all.filter((world) => world.role === 'owner' && !world.deletedAt);
 			owned = new Map(mine.map((world) => [world.id, world]));
 			worlds = mine.map(summary);
@@ -74,6 +95,7 @@
 			cloud = true;
 		} else {
 			worlds = await listWorlds();
+			entitlements = undefined;
 			shared = [];
 			trash = [];
 			cloud = false;
@@ -111,6 +133,10 @@
 			notify.success(`Imported “${file.name.replace(WORLD_FILE_EXTENSION, '')}”`);
 			void protectStorage();
 		} catch (error) {
+			if (limitReached(error) === 'maxWorlds') {
+				notify.error(AT_WORLD_LIMIT.title, { description: AT_WORLD_LIMIT.description });
+				return;
+			}
 			notify.error('Could not import that file', {
 				description: error instanceof WorldFileError ? error.message : 'It may be damaged or not a world file.',
 			});
@@ -213,6 +239,28 @@
 	});
 </script>
 
+{#snippet limited(label: string, variant: 'default' | 'outline', Icon: typeof PlusIcon, onpress: () => void)}
+	<Tooltip.Root disabled={!atWorldLimit}>
+		<Tooltip.Trigger>
+			{#snippet child({ props })}
+				<Button
+					{...props}
+					{variant}
+					aria-disabled={atWorldLimit ? 'true' : undefined}
+					class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+					onclick={() => {
+						if (!atWorldLimit) onpress();
+					}}
+				>
+					<Icon />
+					{label}
+				</Button>
+			{/snippet}
+		</Tooltip.Trigger>
+		<Tooltip.Content side="bottom">{AT_WORLD_LIMIT.title}. {AT_WORLD_LIMIT.description}</Tooltip.Content>
+	</Tooltip.Root>
+{/snippet}
+
 <svelte:head>
 	<title>Your worlds · {SITE.name}</title>
 </svelte:head>
@@ -223,17 +271,16 @@
 		<div class="flex flex-wrap items-end justify-between gap-4">
 			<div class="flex flex-col gap-1">
 				<h2 id="your-worlds" class="text-3xl font-semibold tracking-tight">Your worlds</h2>
-				<TodoNote inline class="text-sm">2 of 3 cloud worlds on the free plan, with See pricing (D87, D99; M6b).</TodoNote>
+				{#if worldsAllowed !== null}
+					<p class="text-fg-muted flex gap-3 text-sm">
+						<span>{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
+						<a class="text-fg underline underline-offset-2" href="/pricing">See pricing</a>
+					</p>
+				{/if}
 			</div>
 			<div class="flex gap-2">
-				<Button variant="outline" onclick={() => fileInput?.click()}>
-					<UploadIcon />
-					Import
-				</Button>
-				<Button onclick={startWorld}>
-					<PlusIcon />
-					New world
-				</Button>
+				{@render limited('Import', 'outline', UploadIcon, () => fileInput?.click())}
+				{@render limited('New world', 'default', PlusIcon, startWorld)}
 			</div>
 			<input
 				bind:this={fileInput}

@@ -5,3 +5,6 @@ SUPABASE_PUBLISHABLE_KEY=the publishable key from `supabase status`
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
 # The realtime Worker, `pnpm --filter realtime dev`.
 REALTIME_URL=ws://127.0.0.1:8787
+# The admin area (PLAN D43–D45): your local account's id, and the secret key `supabase status` gives.
+ADMIN_USER_IDS=
+SUPABASE_SECRET_KEY=the secret key from `supabase status`

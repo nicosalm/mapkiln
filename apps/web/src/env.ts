@@ -28,6 +28,16 @@ export const variables = defineEnvVars({
 		description:
 			'The secret Supabase signs its send-email hook with (`v1,whsec_…`, from its Auth Hooks settings). Unset, the hook route answers nothing.',
 	},
+	ADMIN_USER_IDS: {
+		schema: optional,
+		description:
+			'The accounts that are admins (PLAN D44): their ids, separated by commas or spaces. Unset or holding anything else, no one is.',
+	},
+	SUPABASE_SECRET_KEY: {
+		schema: optional,
+		description:
+			'The project’s secret key, which acts as the service role: read by the admin area’s server code alone (CLAUDE.md). Unset, there is no admin area.',
+	},
 	TURNSTILE_SITE_KEY: {
 		public: true,
 		schema: optional,

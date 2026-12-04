@@ -1,13 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { protectStorage } from './start';
+import { AT_WORLD_LIMIT, CloudError } from './cloud';
+import { protectStorage, startWorld } from './start';
 
 const session = vi.hoisted(() => ({ signedIn: false }));
-const told = vi.hoisted(() => ({ info: vi.fn() }));
+const told = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }));
+const went = vi.hoisted(() => vi.fn(async () => {}));
+/** What making a world is refused with, if it is. */
+const making = vi.hoisted(() => ({ refusal: undefined as Error | undefined }));
 
-vi.mock('$app/navigation', () => ({ goto: async () => {} }));
+vi.mock('$app/navigation', () => ({ goto: went }));
 vi.mock('../notify', () => ({ notify: told }));
-vi.mock('./cloud', () => ({ signedIn: async () => (session.signedIn ? {} : undefined) }));
-vi.mock('./worlds', () => ({ createWorld: async () => 'world' }));
+vi.mock('./cloud', async (importOriginal) => ({
+	...(await importOriginal<typeof import('./cloud')>()),
+	signedIn: async () => (session.signedIn ? {} : undefined),
+}));
+vi.mock('./worlds', () => ({
+	createWorld: async () => {
+		if (making.refusal) throw making.refusal;
+		return 'world';
+	},
+}));
 
 beforeEach(() => {
 	const kept = new Map<string, string>();
@@ -19,7 +31,10 @@ beforeEach(() => {
 		storage: { persisted: async () => false, persist: async () => false },
 	});
 	session.signedIn = false;
+	making.refusal = undefined;
 	told.info.mockClear();
+	told.error.mockClear();
+	went.mockClear();
 });
 
 afterEach(() => {
@@ -38,5 +53,26 @@ describe('protectStorage', () => {
 		session.signedIn = true;
 		await protectStorage();
 		expect(told.info).not.toHaveBeenCalled();
+	});
+});
+
+describe('startWorld', () => {
+	it('says why, and opens nothing, when the account owns as many cloud worlds as it may', async () => {
+		making.refusal = new CloudError(
+			'this account has as many cloud worlds as its plan allows',
+			'54000',
+			'maxWorlds',
+		);
+		await startWorld();
+		expect(told.error).toHaveBeenCalledWith(AT_WORLD_LIMIT.title, {
+			description: AT_WORLD_LIMIT.description,
+		});
+		expect(went).not.toHaveBeenCalled();
+	});
+
+	it('lets any other failure through', async () => {
+		making.refusal = new CloudError('unreachable', '08006');
+		await expect(startWorld()).rejects.toThrow('unreachable');
+		expect(told.error).not.toHaveBeenCalled();
 	});
 });

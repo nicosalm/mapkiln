@@ -110,6 +110,36 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/web/src/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/server/admin/service*"],
+										"message": "The service role is for the admin area's server code alone (CLAUDE.md, Admin)."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["apps/web/src/lib/server/admin/**", "apps/web/src/routes/(site)/admin/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": "off"
+					}
+				}
+			}
 		}
 	],
 	"css": {

@@ -87,6 +87,111 @@ export async function addMember(worldId: string, email: string, role: 'editor' |
 	});
 }
 
+/** Gives someone a cloud world of their own, as making one would, with no limit asked. */
+export async function addWorld(email: string, name: string): Promise<string> {
+	const id = crypto.randomUUID();
+	const owner = await userIdOf(email);
+	const minimal = { method: 'POST', headers: { prefer: 'return=minimal' } } as const;
+	await admin('/rest/v1/worlds', {
+		...minimal,
+		body: JSON.stringify({ id, owner_id: owner, name }),
+	});
+	await admin('/rest/v1/world_members', {
+		...minimal,
+		body: JSON.stringify({ world_id: id, user_id: owner, role: 'owner' }),
+	});
+	return id;
+}
+
+/**
+ * The end-to-end tests' admin: an account of their own under an id that ADMIN_USER_IDS in
+ * `.dev.vars` names, as no account but a test's should be.
+ */
+export const E2E_ADMIN_ID = 'a0d10000-0000-4000-8000-00000000e2e0';
+const WEB_VARS = new URL('../../../.dev.vars', import.meta.url);
+
+/** Whether this app's local config makes the test's admin one, with the service role's key. */
+export function adminConfigured(): boolean {
+	let vars = '';
+	try {
+		vars = readFileSync(WEB_VARS, 'utf8');
+	} catch {
+		return false;
+	}
+	const value = (name: string) =>
+		vars
+			.split('\n')
+			.find((line) => line.startsWith(`${name}=`))
+			?.slice(name.length + 1)
+			.trim() ?? '';
+	return value('ADMIN_USER_IDS').includes(E2E_ADMIN_ID) && value('SUPABASE_SECRET_KEY').length > 0;
+}
+
+/** Makes an account under a given id afresh, deleting the one there first: a test's own, nobody else's. */
+export async function remakeAccount(id: string, email: string): Promise<void> {
+	await admin(`/auth/v1/admin/users/${id}`, { method: 'DELETE' }).catch(() => undefined);
+	await admin('/auth/v1/admin/users', {
+		method: 'POST',
+		body: JSON.stringify({ id, email, email_confirm: true }),
+	});
+}
+
+/** Makes an account that has never signed in, and gives its id. */
+export async function makeAccount(email: string): Promise<string> {
+	const made = (await (
+		await admin('/auth/v1/admin/users', {
+			method: 'POST',
+			body: JSON.stringify({ email, email_confirm: true }),
+		})
+	).json()) as { id: string };
+	return made.id;
+}
+
+/** Moves a world to the trash, as its owner would. */
+export async function trashWorld(worldId: string): Promise<void> {
+	await admin(`/rest/v1/worlds?id=eq.${worldId}`, {
+		method: 'PATCH',
+		headers: { prefer: 'return=minimal' },
+		body: JSON.stringify({ deleted_at: new Date().toISOString() }),
+	});
+}
+
+/** Who owns a world, and whether it is in the trash. */
+export async function worldRow(
+	worldId: string,
+): Promise<{ owner_id: string; deleted_at: string | null } | undefined> {
+	const rows = (await admin(`/rest/v1/worlds?id=eq.${worldId}&select=owner_id,deleted_at`).then(
+		(response) => response.json(),
+	)) as { owner_id: string; deleted_at: string | null }[];
+	return rows[0];
+}
+
+/** What the admin audit log holds of an admin's, newest first. */
+export async function auditedBy(
+	actorId: string,
+): Promise<{ action: string; target_id: string; created_at: string }[]> {
+	return (await admin(
+		`/rest/v1/admin_audit_log?actor_id=eq.${actorId}&order=id.desc&select=action,target_id,created_at`,
+	).then((response) => response.json())) as {
+		action: string;
+		target_id: string;
+		created_at: string;
+	}[];
+}
+
+/** An account's rows of entitlements, newest first. */
+export async function entitlementRowsOf(
+	userId: string,
+): Promise<{ tier: string; ends_at: string | null; created_at: string }[]> {
+	return (await admin(
+		`/rest/v1/entitlements?user_id=eq.${userId}&order=created_at.desc&select=tier,ends_at,created_at`,
+	).then((response) => response.json())) as {
+		tier: string;
+		ends_at: string | null;
+		created_at: string;
+	}[];
+}
+
 /** An authenticator app's code for a key (RFC 6238: 30 s steps, 6 digits, HMAC-SHA1), `stepsAhead` steps on. */
 export function authenticatorCode(base32Key: string, stepsAhead = 0, nowMs = Date.now()): string {
 	const STEP_S = 30;

@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 create schema if not exists tests;
-grant usage on schema tests to anon, authenticated;
+grant usage on schema tests to anon, authenticated, service_role;
 
 create or replace function tests.create_user(p_name text default null)
 returns uuid
@@ -86,7 +86,35 @@ begin
 end;
 $$;
 
-grant execute on all functions in schema tests to anon, authenticated;
+-- Acts as the server's service role, as the admin area's server code does.
+create or replace function tests.act_as_service_role()
+returns void
+language plpgsql set search_path = ''
+as $$
+begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
+  perform set_config('role', 'service_role', true);
+end;
+$$;
+
+-- The hint of the error a statement raises, run as whoever is acting: a refusal at a limit names
+-- the limit there.
+create or replace function tests.hint_of(p_sql text)
+returns text
+language plpgsql set search_path = ''
+as $$
+declare
+  hint text;
+begin
+  execute p_sql;
+  return null;
+exception when others then
+  get stacked diagnostics hint = pg_exception_hint;
+  return hint;
+end;
+$$;
+
+grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 select plan(1);
 select has_function('tests', 'act_as', array['uuid'], 'test helpers are installed');

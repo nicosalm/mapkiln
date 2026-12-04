@@ -1,0 +1,206 @@
+// The admin area (PLAN D43–D47). A visitor finds none. Against the local Supabase, on demand
+// (`ACCOUNTS=1 pnpm --filter web test:e2e admin`): an account the config does not name finds none
+// either, and the tests' admin, made afresh under the id ADMIN_USER_IDS names, is asked for
+// two-factor, then finds an account, grants it a tier and ends the grant, each request kept in
+// the audit log before it ran.
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import {
+	addWorld,
+	adminConfigured,
+	auditedBy,
+	authenticatorCode,
+	codeSentTo,
+	E2E_ADMIN_ID,
+	entitlementRowsOf,
+	freshEmail,
+	makeAccount,
+	remakeAccount,
+	signIn,
+	trashWorld,
+	userIdOf,
+	worldRow,
+} from '../../../lib/testing/accounts';
+
+const HTTP = { forbidden: 403, notFound: 404 } as const;
+const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
+
+// The admin tests make the same admin account afresh, so they run one after another.
+test.describe.configure({ mode: 'serial' });
+
+/** What a list of facts says beside one of its terms. */
+const factOf = (facts: Locator, term: string) =>
+	facts.locator('dt', { hasText: term }).locator('xpath=following-sibling::dd[1]');
+
+async function turnOnTwoFactor(page: Page) {
+	await page.goto('/account');
+	await page.getByRole('button', { name: 'Turn on' }).click();
+	const key = await page.getByLabel('Key').inputValue();
+	await page.getByLabel('Code from your app').fill(authenticatorCode(key));
+	await page.getByRole('button', { name: 'Turn on' }).click();
+	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
+}
+
+/** Signs in as the tests' admin, made afresh, and turns on two-factor, which the area asks for. */
+async function signInAsAdmin(page: Page) {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	test.skip(
+		!adminConfigured(),
+		`name ${E2E_ADMIN_ID} in ADMIN_USER_IDS and set SUPABASE_SECRET_KEY in apps/web/.dev.vars`,
+	);
+	const email = `admin-${E2E_ADMIN_ID}@test.invalid`;
+	await remakeAccount(E2E_ADMIN_ID, email);
+	await signIn(page, email, '/account');
+	expect((await page.goto('/admin'))?.status()).toBe(HTTP.forbidden);
+	await turnOnTwoFactor(page);
+}
+
+test('a visitor finds no admin area', async ({ page }) => {
+	expect((await page.goto('/admin'))?.status()).toBe(HTTP.notFound);
+});
+
+test('nor does an account the config does not name', async ({ page }) => {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	await signIn(page, freshEmail('not-admin'));
+	expect((await page.goto('/admin'))?.status()).toBe(HTTP.notFound);
+	expect((await page.goto(`/admin/accounts/${E2E_ADMIN_ID}`))?.status()).toBe(HTTP.notFound);
+});
+
+test('an admin with two-factor grants an account a tier and ends it, each kept in the audit log first', async ({
+	page,
+}) => {
+	await signInAsAdmin(page);
+	await page.goto('/admin');
+	await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
+
+	const email = freshEmail('granted');
+	const id = await makeAccount(email);
+	await page.getByLabel('Find an account').fill(email);
+	await page.getByRole('button', { name: 'Find' }).click();
+	await page.getByRole('link', { name: email }).click();
+	const plan = page.getByRole('region', { name: 'Plan' });
+	const facts = plan.locator('dl');
+	await expect(plan.getByText('Holds nothing beyond the free tier.')).toBeVisible();
+	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
+
+	await plan.getByLabel('Regular').check();
+	await plan.getByLabel('Days').fill('30');
+	await plan.getByLabel('Reason').fill('An end-to-end test');
+	await plan.getByRole('button', { name: 'Grant' }).click();
+	const held = plan.getByRole('list', { name: 'Held' });
+	await expect(held).toContainText('Regular');
+	await expect(factOf(facts, 'Cloud worlds')).toHaveText('50');
+
+	await held.getByLabel('Why end Regular').fill('Done testing');
+	await held.getByRole('button', { name: 'End' }).click();
+	await expect(held).toContainText('Ended');
+	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
+
+	const kept = await auditedBy(E2E_ADMIN_ID);
+	const about = kept.filter((row) => row.target_id === id).map((row) => row.action);
+	expect(about).toEqual(
+		expect.arrayContaining(['account.view', 'entitlement.grant', 'entitlement.end']),
+	);
+	const grantKept = kept.find((row) => row.target_id === id && row.action === 'entitlement.grant');
+	const [granted] = await entitlementRowsOf(id);
+	expect(Date.parse(grantKept?.created_at ?? '')).toBeLessThanOrEqual(
+		Date.parse(granted?.created_at ?? ''),
+	);
+
+	await page.goto('/admin');
+	await page.getByRole('link', { name: 'Stats' }).click();
+	await expect(page.getByRole('heading', { name: 'Stats', level: 1 })).toBeVisible();
+	await expect(page.getByText('Accounts', { exact: true })).toBeVisible();
+	await expect(
+		page.getByRole('group', { name: 'Sign-ups a day, the last 30 days' }).getByRole('button'),
+	).toHaveCount(30);
+	expect((await auditedBy(E2E_ADMIN_ID)).map((row) => row.action)).toContain('stats.view');
+});
+
+test('an admin reads a world, gives one away, brings one back, suspends an account and deletes one, each kept in the audit log first', async ({
+	page,
+	browser,
+}) => {
+	await signInAsAdmin(page);
+	const ownerEmail = freshEmail('owner');
+	const owner = await makeAccount(ownerEmail);
+	const holt = await addWorld(ownerEmail, 'Holt');
+	const gone = await addWorld(ownerEmail, 'Gone');
+	await trashWorld(gone);
+	const heirEmail = freshEmail('heir');
+	const heir = await makeAccount(heirEmail);
+
+	await page.goto(`/admin/accounts/${owner}`);
+	const worlds = page.getByRole('list', { name: 'Worlds it owns' });
+	// A world as the app makes one, its document in its room: the owner signs in and makes it.
+	const ownerPage = await browser.newPage();
+	await signIn(ownerPage, ownerEmail);
+	await ownerPage.getByRole('button', { name: 'New world' }).first().click();
+	await expect(ownerPage).toHaveURL(WORLD_PATH);
+	const made = WORLD_PATH.exec(ownerPage.url())?.[1] ?? '';
+	await expect(ownerPage.locator('[data-save-state]')).toHaveText('Saved');
+	await ownerPage.close();
+	await page.reload();
+	const toRead = worlds.getByRole('listitem').filter({ hasText: 'Untitled world' });
+	await toRead.getByText('Open to read').click();
+	await toRead.getByLabel('Why open Untitled world').fill('A report of a stolen map');
+	await toRead.getByRole('button', { name: 'Open' }).click();
+	await expect(page).toHaveURL(new RegExp(`/w/${made}#view=`));
+	await expect(
+		page.getByRole('application', { name: 'Map canvas' }).locator('canvas'),
+	).toBeVisible();
+	await expect(page.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0);
+	await page.goto(`/admin/accounts/${owner}`);
+	const holtRow = worlds.getByRole('listitem').filter({ hasText: 'Holt' });
+	await holtRow.getByText('Give to another account').click();
+	await holtRow.getByLabel('Account to give Holt to').fill(heirEmail);
+	await holtRow.getByLabel('Why give Holt away').fill('The group moved to its new leader');
+	await holtRow.getByRole('button', { name: 'Give' }).click();
+	await expect(worlds.getByRole('listitem').filter({ hasText: 'Holt' })).toHaveCount(0);
+	expect((await worldRow(holt))?.owner_id).toBe(heir);
+
+	const goneRow = worlds.getByRole('listitem').filter({ hasText: 'Gone' });
+	await goneRow.getByLabel('Why bring back Gone').fill('Moved to the trash by mistake');
+	await goneRow.getByRole('button', { name: 'Bring back' }).click();
+	await expect(goneRow.getByText('In the trash')).toHaveCount(0);
+	expect((await worldRow(gone))?.deleted_at).toBeNull();
+
+	const standing = page.getByRole('region', { name: 'Suspend or delete' });
+	await standing.getByLabel('Reason').first().fill('Spam in a shared world');
+	await standing.getByRole('button', { name: 'Suspend' }).click();
+	await expect(standing.getByRole('heading', { name: /^Suspended since/ })).toBeVisible();
+	const shut = await browser.newPage();
+	await shut.goto('/sign-in');
+	await shut.getByLabel('Email').fill(ownerEmail);
+	await shut.getByRole('button', { name: 'Email me a code' }).click();
+	const suspended = shut.getByText('This account is suspended.');
+	await expect(suspended.or(shut.getByLabel('Code'))).toBeVisible();
+	if (await shut.getByLabel('Code').isVisible()) {
+		await shut.getByLabel('Code').fill(await codeSentTo(ownerEmail));
+		await shut.getByRole('button', { name: 'Sign in' }).click();
+	}
+	await expect(suspended).toBeVisible();
+	await standing.getByLabel('Reason').first().fill('Cleared on appeal');
+	await standing.getByRole('button', { name: 'End the suspension' }).click();
+	await expect(standing.getByRole('button', { name: 'Suspend' })).toBeVisible();
+
+	await page.goto(`/admin/accounts/${heir}`);
+	await standing.getByLabel('Reason').nth(1).fill('Asked to be deleted');
+	await standing.getByLabel(`Type ${heirEmail} to confirm`).fill(heirEmail);
+	await standing.getByRole('button', { name: 'Delete account' }).click();
+	await expect(page).toHaveURL(/\/admin$/);
+	await expect(userIdOf(heirEmail)).rejects.toThrow();
+	expect(await worldRow(holt)).toBeUndefined();
+
+	const kept = (await auditedBy(E2E_ADMIN_ID)).map((row) => `${row.action} ${row.target_id}`);
+	expect(kept).toEqual(
+		expect.arrayContaining([
+			`world.view_content ${made}`,
+			`world.transfer ${holt}`,
+			`world.restore ${gone}`,
+			`account.suspend ${owner}`,
+			`account.unsuspend ${owner}`,
+			`account.delete ${heir}`,
+		]),
+	);
+});

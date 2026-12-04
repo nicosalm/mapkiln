@@ -90,6 +90,9 @@
 	/* The marks on an avatar (PLAN D91): staff in the UI's one blue, a founder in the ember. */
 	--mark-staff: var(--blue-500);
 	--mark-founder: var(--ember-600);
+	/* A chart's marks (the admin area's stats): checked against the page in each theme, so the
+	   night takes the ember a step darker than the accent's. */
+	--chart-mark: var(--ember-600);
 	/* The others in a world: their pointers and names over the map (PLAN M5). */
 	--presence: var(--blue-500);
 	/* The ground under a code a camera reads (a QR code): light in both themes, so its dark squares scan. */
@@ -132,6 +135,7 @@
 	--selection: var(--blue-400);
 	--mark-staff: var(--blue-400);
 	--mark-founder: var(--ember-400);
+	--chart-mark: var(--ember-500);
 	--presence: var(--blue-400);
 	--snap-target: var(--teal-400);
 	--grid: var(--neutral-50);

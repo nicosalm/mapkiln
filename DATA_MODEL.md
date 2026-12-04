@@ -772,8 +772,14 @@ create view profile_karma as             -- worked out live, so it moves with ow
 **Administration & entitlements** (PLAN D43–D49)
 
 ```sql
-alter table profiles add column last_seen_at timestamptz;     -- batched from DO connects
+alter table profiles add column last_seen_at timestamptz;     -- noted as a signed-in session opens the app, hourly at most
 alter table profiles add column suspended_at timestamptz;     -- mirrors the Supabase Auth ban for display/filtering
+
+create table entitlement_config (          -- one row: the free tier's limits, each tier's grants, the fair-use number
+  id boolean primary key default true check (id),
+  config jsonb not null,                   -- {"free": {...}, "tiers": {"regular": {...}, "ultimate": {...}}, "fairUseWorlds": 1000}
+  updated_by uuid, updated_at timestamptz not null default now()
+);
 
 create table entitlements (                -- what a user may do; the app never checks plan names
   id uuid primary key default gen_random_uuid(),
@@ -784,7 +790,7 @@ create table entitlements (                -- what a user may do; the app never 
   tier text check (tier in ('regular','ultimate')),  -- resolved through config, so a tier's later features reach it (PLAN D87)
   grants jsonb,                            -- e.g. {"maxWorlds": 50, "features": ["exportSvgHiRes"]}
   reason text,                             -- required when source = 'grant'
-  granted_by uuid references profiles,
+  granted_by uuid,                         -- an admin's id, from config: no reference, so an admin may leave
   starts_at timestamptz not null default now(),
   ends_at timestamptz,                     -- null = no expiry
   created_at timestamptz default now(),
@@ -819,9 +825,10 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 );
 ```
 
-- Stats are plain SQL over `profiles`, `worlds` and `world_versions`, run on demand. A rollup table is DEFERRED until those queries get slow.
-- None of these tables is readable or writable by normal users through RLS (except reading your own `entitlements`). `/admin` server code accesses them **with the service role**, after checking the `ADMIN_USER_IDS` config and `aal2`.
-- Default entitlements (free-tier quotas) live in **config**, not rows, so limits can change without a migration. So do the tiers' grants and Stripe's price IDs; the amounts live in Stripe (PLAN D87).
+- Stats are plain SQL over `profiles`, `worlds` and `world_versions`, run on demand by `admin_stats` (the service role's alone). `note_seen()` writes `last_seen_at` for the caller, at most once an hour, as the app opens signed in; the first week's return counts the accounts made 7 to 14 days ago that were seen a week or more after signing up. A rollup table is DEFERRED until those queries get slow.
+- None of these tables is readable or writable by normal users through RLS (except reading your own `entitlements`). `/admin` server code accesses them **with the service role**, after checking the `ADMIN_USER_IDS` config and `aal2`. Two functions, executable by the service role alone, give the admin area what it shows: `admin_find_accounts` (by email, name or id, reading `auth.users`) and `admin_account` (who an account is, the worlds it owns, its rows and its effective entitlements). The server writes each request's row of `admin_audit_log` before the request runs: a search, an account opened, a tier granted, a grant ended. The actions are functions of the service role's too: `admin_end_grant` (by Postgres's clock), `admin_mark_suspended` (beside Supabase's ban, which keeps the account out), `admin_delete_account` (as `delete_my_account`), `admin_transfer_world` (the old owner stays on as an editor) and `admin_restore_world`.
+- The free tier's limits and each tier's grants live in **one config row** (`entitlement_config`), never a row per account, so the functions that hold the limits read them and a change needs no migration (PLAN D48). A quota is a whole number or null for no limit (`maxWorlds`, `maxEditors`, `historyDays`, `exportPngPx`), and features are named in a list (`exportSvg`, `commercialUse`). Stripe's price IDs are the app's config; the amounts live in Stripe (PLAN D87).
+- **Limits** are held where the browser cannot go round them. `create_world` refuses a new world once the account owns as many outside the trash as `maxWorlds`; `claim_world` (a guest's worlds at sign-up) and `restore_world` go past it up to the fair-use number (PLAN D90, D100). `accept_invite`, `set_member_role` and `invite_by_email` refuse an editor past the owner's `maxEditors`, counting those asked by email and not yet in. A refusal at a limit names it in its hint, so the app says which; `my_entitlements()` gives the signed-in account's, for the app to show beforehand.
 - Redeeming a code and recording a purchase are each one `security definer` function that writes the entitlement row in the same transaction as what earned it.
 - **Redeeming** claims the code in the step that checks it (`update promo_codes set redeemed_by = …, redeemed_at = now() where code = … and redeemed_by is null and (expires_at is null or expires_at > now()) returning …`), after the Worker's limits per account and per address.
 - **The founder count** (PLAN D87): the server opens a founder checkout only while unended `founder_lifetime` rows number under 200, and the pricing page shows that count. Checkouts opened in the same moment may sell a few past 200, and every one is honored. A refund ends its row, so the place returns while the window is open.
@@ -873,7 +880,7 @@ Each stage keeps its results by fingerprint, not by bounding box (PLAN §2).
 3. **Public link viewers** connect with the public token in the handshake as anonymous, read-only viewers (D41): their presence is neither sent nor shown to them, so members' names stay with members. The link is `/w/<id>#view=<token>` and an invite `/join#<token>`: after `#`, which a browser never sends to a server. Rate limits on anonymous viewers wait for a need (DEFERRED). When a world turns private or its link is made new, the room turns its visitors away. **Gallery viewers** connect the same way by the world's ID alone, accepted while it is listed (PLAN D86).
 4. **Guests** never connect. Their worlds live in IndexedDB until claimed.
 5. The DO enforces one **document size limit**, the same for every world (PLAN D87), and rejects oversized updates.
-6. **Admin read-only access:** `/admin` server code mints a short-lived, single-world, read-only token after recording `world.view_content` (with reason) in `admin_audit_log`. The DO accepts it as an audited viewer with no presence broadcast. Admins never get write access through the DO.
+6. **Admin read-only access:** `/admin` server code takes a token that opens one world for a quarter of an hour (`admin_view_token`) after recording `world.view_content` (with reason) in `admin_audit_log`, and sends the admin to the world by it as by a public link: `public_world` answers for the token while it lasts, whatever the world's sharing, so the DO lets its holder in as a viewer, with no presence either way, as it does a public link's. Admins never get write access through the DO.
 7. World-level roles mean members see the whole world. Per-entity secrets are DEFERRED; ID-only references keep that possible.
 
 ---

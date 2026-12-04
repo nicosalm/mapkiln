@@ -20,12 +20,16 @@ const HTTP = {
 	tooMany: 429,
 	failed: 500,
 } as const;
-/** Postgres's errors, by SQLSTATE, as this route answers them. */
+/** Postgres's errors, by SQLSTATE and the limit a refusal names in its hint, as this route answers them. */
 const REFUSALS: Record<string, { status: number; message: string }> = {
 	'42501': { status: HTTP.forbidden, message: 'Only the world’s owner invites people.' },
 	'54000': {
 		status: HTTP.tooMany,
 		message: 'This world has as many invites waiting as it may. Cancel some first.',
+	},
+	'54000 maxEditors': {
+		status: HTTP.tooMany,
+		message: 'This world has as many editors as your plan allows. Invite them to view instead.',
 	},
 	'53400': {
 		status: HTTP.tooMany,
@@ -49,7 +53,7 @@ export const POST: RequestHandler = async ({ request, params, cookies, url }) =>
 		p_role: role,
 	});
 	if (error) {
-		const refusal = REFUSALS[error.code] ?? {
+		const refusal = REFUSALS[error.hint ? `${error.code} ${error.hint}` : error.code] ?? {
 			status: HTTP.failed,
 			message: 'The invite could not be made.',
 		};

@@ -1,0 +1,292 @@
+// Accounts as the admin area finds, shows and changes them (PLAN D46, D48, D88), through the
+// service role. What Postgres gives is read through a schema, so a change there fails here loudly.
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { z } from 'zod';
+import { EntitlementsSchema } from '../../account/entitlements';
+import {
+	END_FORM,
+	FOUNDER_PRODUCT,
+	GRANT_FORM,
+	GRANT_MAX_DAYS,
+	GRANTABLE,
+	type Grantable,
+	REASON_MAX_LENGTH,
+	STANDING_FORM,
+	WORLD_FORM,
+} from '../../admin/forms';
+
+/** Accounts a search lists at most. */
+export const SEARCH_LIMIT = 50;
+const DAY_MS = 86_400_000;
+
+const FoundSchema = z.object({
+	id: z.uuid(),
+	email: z.string().nullable(),
+	display_name: z.string().nullable(),
+	created_at: z.string(),
+	last_sign_in_at: z.string().nullable(),
+});
+
+export interface FoundAccount {
+	id: string;
+	email?: string;
+	name?: string;
+	createdAt: string;
+	lastSignInAt?: string;
+}
+
+export async function findAccounts(
+	service: SupabaseClient,
+	query: string,
+): Promise<FoundAccount[]> {
+	const { data, error } = await service.rpc('admin_find_accounts', {
+		p_query: query,
+		p_limit: SEARCH_LIMIT,
+	});
+	if (error) throw new Error(error.message);
+	return z
+		.array(FoundSchema)
+		.parse(data)
+		.map((row) => ({
+			id: row.id,
+			email: row.email ?? undefined,
+			name: row.display_name ?? undefined,
+			createdAt: row.created_at,
+			lastSignInAt: row.last_sign_in_at ?? undefined,
+		}));
+}
+
+const AccountSchema = z.object({
+	id: z.uuid(),
+	email: z.string().nullable(),
+	displayName: z.string().nullable(),
+	createdAt: z.string(),
+	lastSignInAt: z.string().nullable(),
+	secondFactor: z.boolean(),
+	worlds: z.array(
+		z.object({
+			id: z.uuid(),
+			name: z.string(),
+			docBytes: z.number().nullable(),
+			visibility: z.enum(['private', 'link', 'listed']),
+			updatedAt: z.string(),
+			deletedAt: z.string().nullable(),
+			members: z.number(),
+		}),
+	),
+	memberships: z.number(),
+	entitlements: z.array(
+		z.object({
+			id: z.uuid(),
+			source: z.enum(['grant', 'purchase', 'promo']),
+			product: z.string().nullable(),
+			tier: z.enum(['regular', 'ultimate']).nullable(),
+			grants: z.record(z.string(), z.unknown()).nullable(),
+			reason: z.string().nullable(),
+			grantedBy: z.string().nullable(),
+			startsAt: z.string(),
+			endsAt: z.string().nullable(),
+		}),
+	),
+	suspendedAt: z.string().nullable(),
+	effective: EntitlementsSchema,
+	/** Postgres's time as it read the account: rows run and end by its clock, not the server's. */
+	now: z.string(),
+});
+
+export type AdminAccount = z.infer<typeof AccountSchema>;
+export type HeldEntitlement = AdminAccount['entitlements'][number];
+
+export async function loadAccount(
+	service: SupabaseClient,
+	id: string,
+): Promise<AdminAccount | undefined> {
+	const { data, error } = await service.rpc('admin_account', { p_user: id });
+	if (error) throw new Error(error.message);
+	return data === null ? undefined : AccountSchema.parse(data);
+}
+
+const GrantSchema = z.object({
+	what: z.enum(GRANTABLE),
+	days: z.union([z.literal(''), z.coerce.number().int().min(1).max(GRANT_MAX_DAYS)]),
+	reason: z.string().trim().min(1).max(REASON_MAX_LENGTH),
+});
+
+/** A grant asked for: undefined days is for good. */
+export interface Grant {
+	what: Grantable;
+	days: number | undefined;
+	reason: string;
+}
+
+export function parseGrant(form: FormData): Grant | undefined {
+	const parsed = GrantSchema.safeParse({
+		what: form.get(GRANT_FORM.what),
+		days: form.get(GRANT_FORM.days) ?? '',
+		reason: form.get(GRANT_FORM.reason),
+	});
+	if (!parsed.success) return undefined;
+	const { what, days, reason } = parsed.data;
+	// The founder lifetime is for good, whatever days came with it.
+	return { what, days: what === 'founder' || days === '' ? undefined : days, reason };
+}
+
+/** The row a grant writes: a tier through config, the founder lifetime naming its product. */
+export function grantRow(adminId: string, accountId: string, grant: Grant, nowMs: number) {
+	return {
+		user_id: accountId,
+		source: 'grant',
+		tier: grant.what === 'regular' ? 'regular' : 'ultimate',
+		product: grant.what === 'founder' ? FOUNDER_PRODUCT : null,
+		reason: grant.reason,
+		granted_by: adminId,
+		ends_at: grant.days === undefined ? null : new Date(nowMs + grant.days * DAY_MS).toISOString(),
+	};
+}
+
+export async function grantTo(
+	service: SupabaseClient,
+	adminId: string,
+	accountId: string,
+	grant: Grant,
+): Promise<void> {
+	const { error } = await service
+		.from('entitlements')
+		.insert(grantRow(adminId, accountId, grant, Date.now()));
+	if (error) throw new Error(error.message);
+}
+
+const EndSchema = z.object({
+	entitlement: z.uuid(),
+	reason: z.string().trim().min(1).max(REASON_MAX_LENGTH),
+});
+
+export function parseEnd(form: FormData): { entitlement: string; reason: string } | undefined {
+	const parsed = EndSchema.safeParse({
+		entitlement: form.get(END_FORM.entitlement),
+		reason: form.get(END_FORM.reason),
+	});
+	return parsed.success ? parsed.data : undefined;
+}
+
+/** Ends one of an account's grants still running, by Postgres's clock; false where none was. */
+export async function endGrant(
+	service: SupabaseClient,
+	accountId: string,
+	entitlementId: string,
+): Promise<boolean> {
+	const { data, error } = await service.rpc('admin_end_grant', {
+		p_user: accountId,
+		p_entitlement: entitlementId,
+	});
+	if (error) throw new Error(error.message);
+	return data === true;
+}
+
+const Reason = z.string().trim().min(1).max(REASON_MAX_LENGTH);
+const WorldId = z.uuid();
+
+/** The reason given for an action on an account. */
+export function parseReason(form: FormData): string | undefined {
+	const parsed = Reason.safeParse(form.get(STANDING_FORM.reason));
+	return parsed.success ? parsed.data : undefined;
+}
+
+/** A deletion asked for: the reason, and the account's email typed out to confirm it. */
+export function parseDelete(form: FormData, email: string | null): string | undefined {
+	const typed = String(form.get(STANDING_FORM.confirm) ?? '')
+		.trim()
+		.toLowerCase();
+	if (!email || typed !== email.toLowerCase()) return undefined;
+	return parseReason(form);
+}
+
+export function parseTransfer(
+	form: FormData,
+): { world: string; to: string; reason: string } | undefined {
+	const world = WorldId.safeParse(form.get(WORLD_FORM.world));
+	const to = z.string().trim().min(1).safeParse(form.get(WORLD_FORM.to));
+	const reason = Reason.safeParse(form.get(WORLD_FORM.reason));
+	if (!world.success || !to.success || !reason.success) return undefined;
+	return { world: world.data, to: to.data, reason: reason.data };
+}
+
+/** A world of the account's and the reason given: to bring it back, or to open it to read. */
+export function parseWorldReason(form: FormData): { world: string; reason: string } | undefined {
+	const world = WorldId.safeParse(form.get(WORLD_FORM.world));
+	const reason = Reason.safeParse(form.get(WORLD_FORM.reason));
+	return world.success && reason.success ? { world: world.data, reason: reason.data } : undefined;
+}
+
+/** How long a suspension's ban runs, a hundred years: until an admin ends it. */
+const SUSPENSION_BAN = '876000h';
+const NO_BAN = 'none';
+
+/**
+ * Suspends an account or ends its suspension. Supabase's ban comes first, as it is what keeps the
+ * account out (no sign-in, no token renewed); the mark the admin area shows follows it.
+ */
+export async function setSuspended(
+	service: SupabaseClient,
+	accountId: string,
+	suspended: boolean,
+): Promise<void> {
+	const { error: banned } = await service.auth.admin.updateUserById(accountId, {
+		ban_duration: suspended ? SUSPENSION_BAN : NO_BAN,
+	});
+	if (banned) throw new Error(banned.message);
+	const { error } = await service.rpc('admin_mark_suspended', {
+		p_user: accountId,
+		p_suspended: suspended,
+	});
+	if (error) throw new Error(error.message);
+}
+
+export async function deleteAccount(service: SupabaseClient, accountId: string): Promise<void> {
+	const { error } = await service.rpc('admin_delete_account', { p_user: accountId });
+	if (error) throw new Error(error.message);
+}
+
+/** The account a field names by its id or its whole email, if one does. */
+export async function accountNamed(
+	service: SupabaseClient,
+	named: string,
+): Promise<string | undefined> {
+	const found = await findAccounts(service, named);
+	const wanted = named.toLowerCase();
+	return found.find((account) => account.id === wanted || account.email?.toLowerCase() === wanted)
+		?.id;
+}
+
+export async function transferWorld(
+	service: SupabaseClient,
+	worldId: string,
+	ownerId: string,
+): Promise<void> {
+	const { error } = await service.rpc('admin_transfer_world', {
+		p_world: worldId,
+		p_owner: ownerId,
+	});
+	if (error) throw new Error(error.message);
+}
+
+/** Brings a world back from the trash; false where it was not there. */
+export async function restoreWorld(service: SupabaseClient, worldId: string): Promise<boolean> {
+	const { data, error } = await service.rpc('admin_restore_world', { p_world: worldId });
+	if (error) throw new Error(error.message);
+	return data === true;
+}
+
+/** A token that opens one world to read for a short while (`private.admin_view_minutes()`). */
+export async function viewToken(
+	service: SupabaseClient,
+	worldId: string,
+	adminId: string,
+): Promise<string> {
+	const { data, error } = await service.rpc('admin_view_token', {
+		p_world: worldId,
+		p_admin: adminId,
+	});
+	if (error || typeof data !== 'string') throw new Error(error?.message ?? 'No token was given.');
+	return data;
+}

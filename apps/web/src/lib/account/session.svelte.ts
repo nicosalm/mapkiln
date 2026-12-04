@@ -109,6 +109,9 @@ export class AccountSession {
 			avatarSource: data?.avatar_source ?? undefined,
 		};
 		this.settle('signed-in');
+		// When the account was last seen, for whether people come back (PLAN D49); Postgres notes
+		// it at most hourly. A query is sent once something asks for its answer.
+		void client.rpc('note_seen').then(() => undefined);
 	}
 
 	private settle(status: Exclude<SessionStatus, 'loading'>) {

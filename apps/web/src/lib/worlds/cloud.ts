@@ -3,6 +3,7 @@
 // the context once it knows its Supabase project, so this module reads no configuration itself.
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Quota } from '../account/entitlements';
 import type { Account, AccountSession } from '../account/session.svelte';
 
 export interface CloudContext {
@@ -78,10 +79,12 @@ function toWorld(row: CloudWorldRow): CloudWorld {
 }
 
 export class CloudError extends Error {
-	/** Postgres's SQLSTATE, where the error came from it. */
 	constructor(
 		message: string,
+		/** Postgres's SQLSTATE, where the error came from it. */
 		readonly code?: string,
+		/** Postgres's hint: a refusal at a plan's limit names the limit there. */
+		readonly hint?: string,
 	) {
 		super(message);
 	}
@@ -89,14 +92,28 @@ export class CloudError extends Error {
 /** An error whose message is written for the person, to show as it is. */
 export class ShownError extends Error {}
 
+/** Postgres's SQLSTATE for a refusal at a limit (`program_limit_exceeded`). */
+const AT_LIMIT = '54000';
+/** What is said when the account already owns as many cloud worlds as its plan allows. */
+export const AT_WORLD_LIMIT = {
+	title: 'You have as many cloud worlds as your plan allows',
+	description: 'Move one to the trash to make another.',
+} as const;
+
+/** The plan's limit a refusal was at, by its entitlement's key, if it was at one. */
+export function limitReached(error: unknown): Quota | undefined {
+	if (!(error instanceof CloudError) || error.code !== AT_LIMIT) return undefined;
+	return error.hint === 'maxWorlds' || error.hint === 'maxEditors' ? error.hint : undefined;
+}
+
 function check<T>({
 	data,
 	error,
 }: {
 	data: unknown;
-	error: { message: string; code?: string } | null;
+	error: { message: string; code?: string; hint?: string } | null;
 }): T {
-	if (error) throw new CloudError(error.message, error.code);
+	if (error) throw new CloudError(error.message, error.code, error.hint || undefined);
 	return data as T;
 }
 
@@ -115,13 +132,22 @@ export async function findCloudWorld(
 	return row ? toWorld(row) : undefined;
 }
 
-/** Makes a cloud world, or claims a guest world, under the id the browser gave it. */
+/** Makes a cloud world under the id the browser gave it, refused past the account's limit. */
 export async function createCloudWorld(
 	client: SupabaseClient,
 	id: string,
 	name: string,
 ): Promise<void> {
 	check(await client.rpc('create_world', { p_id: id, p_name: name }));
+}
+
+/** Takes a guest's world into the account, past its limit up to the fair-use number (PLAN D100). */
+export async function claimCloudWorld(
+	client: SupabaseClient,
+	id: string,
+	name: string,
+): Promise<void> {
+	check(await client.rpc('claim_world', { p_id: id, p_name: name }));
 }
 
 export async function renameCloudWorld(

@@ -6,7 +6,7 @@ import { ensureLabelRecords, SCHEMA_VERSION } from '@map/doc';
 import { RoomProvider, type RoomSocket, type RoomState, roomPath } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
-import { accessToken, type CloudContext, createCloudWorld } from './cloud';
+import { accessToken, type CloudContext, claimCloudWorld } from './cloud';
 import { listWorlds, removeWorld } from './world-list';
 import { DOC_PREFIX, fitWorldName } from './worlds';
 
@@ -53,7 +53,7 @@ export const claims = new Claims();
 
 /** Makes one guest world a cloud world and sends it whole. True once the room has stored it all. */
 async function claimWorld(cloud: CloudContext, id: string, name: string): Promise<boolean> {
-	await createCloudWorld(cloud.client, id, fitWorldName(name));
+	await claimCloudWorld(cloud.client, id, fitWorldName(name));
 	const doc = new Y.Doc();
 	const persistence = new IndexeddbPersistence(`${DOC_PREFIX}${id}`, doc);
 	await persistence.whenSynced;

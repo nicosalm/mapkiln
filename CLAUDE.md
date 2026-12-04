@@ -60,7 +60,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Imports**
 
 - The app uses Node subpath imports (`#lib/...`), which need explicit files: `#lib/editor/tools.js` (TS modules use `.js`), `#lib/components/ui/button/index.js` (no folder indexes), `.svelte` for components. Inside `src/lib`, prefer relative imports.
-- Routes that draw with WebGL disable SSR (`export const ssr = false` in `+page.ts`). The exception is a public world's page, which renders its head and preview image on the server and loads the canvas in the browser (PLAN D94).
+- Routes that draw with WebGL disable SSR (`export const ssr = false` in `+page.ts`). The exceptions are a public world's page, which renders its head and preview image on the server and loads the canvas in the browser (PLAN D94), and the admin area, which renders on the server so that anyone but an admin is answered as by a page that does not exist (PLAN D43).
 
 **Visually consistent**
 

@@ -1,0 +1,51 @@
+// The app's own styles: axe judges contrast as the list is drawn.
+import '../../../routes/layout.css';
+import axe from 'axe-core';
+import { describe, expect, it } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import type { AdminAccount } from '../../server/admin/accounts';
+import { DARK_CLASS, frame } from '../landing/test-frame';
+import OwnedWorlds from './owned-worlds.svelte';
+
+const world = (name: string, deletedAt: string | null): AdminAccount['worlds'][number] => ({
+	id: crypto.randomUUID(),
+	name,
+	docBytes: 2_400_000,
+	visibility: 'link',
+	updatedAt: '2026-12-02T10:00:00Z',
+	deletedAt,
+	members: 3,
+});
+const WORLDS = [world('Holt', null), world('Gone', '2026-12-01T10:00:00Z')];
+
+describe('the worlds an account owns', () => {
+	it('gives a world to another account, and brings one back from the trash', async () => {
+		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
+		const rows = page.getByRole('list', { name: 'Worlds it owns' }).getByRole('listitem');
+		await expect.element(rows.nth(0).getByText('2.4 MB')).toBeVisible();
+		await rows.nth(0).getByText('Give to another account').click();
+		await expect.element(page.getByLabelText('Account to give Holt to')).toBeVisible();
+		await expect.element(rows.nth(1).getByRole('button', { name: 'Bring back' })).toBeVisible();
+		await expect.element(rows.nth(1).getByText('Open to read')).toBeVisible();
+		await expect.element(rows.nth(1).getByText('Give to another account')).not.toBeInTheDocument();
+	});
+
+	it('opens a world’s transfer from the keyboard', async () => {
+		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
+		// From the summary: a first Tab from the page itself may land outside the test's frame.
+		(page.getByText('Give to another account').element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await userEvent.tab();
+		await expect.element(page.getByLabelText('Account to give Holt to')).toHaveFocus();
+	});
+
+	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
+		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+		await render(OwnedWorlds, {
+			target: frame(760),
+			props: { worlds: WORLDS, message: 'That world is not this account’s.' },
+		});
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});

@@ -6,7 +6,8 @@ import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { TRASH_DAYS } from '../../../lib/account/limits';
-import { addMember, freshEmail, signIn } from '../../../lib/testing/accounts';
+import { addMember, addWorld, freshEmail, signIn } from '../../../lib/testing/accounts';
+import { AT_WORLD_LIMIT } from '../../../lib/worlds/cloud';
 import { PREVIEW } from '../../../lib/worlds/preview';
 
 const STROKE_STEPS = 20;
@@ -188,6 +189,38 @@ test('a world moved to the trash says when it goes for good, and Restore brings 
 	await trash.getByRole('button', { name: 'Restore' }).click();
 	await expect(yours.getByRole('link', { name: /Untitled world/ })).toBeVisible();
 	await expect(trash).toHaveCount(0);
+});
+
+test('a free account makes cloud worlds up to its limit, shown and said, and one moved to the trash makes room', async ({
+	page,
+}) => {
+	const email = freshEmail('limit');
+	await signIn(page, email);
+	for (const name of ['Aldmere', 'Brannock', 'Caldmoor']) await addWorld(email, name);
+	await page.reload();
+	const yours = page.getByRole('region', { name: 'Your worlds' });
+	await expect(yours.getByText('3 of 3 cloud worlds')).toBeVisible();
+	const make = yours.getByRole('button', { name: 'New world' });
+	await expect(make).toHaveAttribute('aria-disabled', 'true');
+	await expect(yours.getByRole('button', { name: 'Import' })).toHaveAttribute(
+		'aria-disabled',
+		'true',
+	);
+	await make.hover();
+	await expect(
+		page.locator('[data-slot="tooltip-content"]').filter({ hasText: AT_WORLD_LIMIT.title }),
+	).toBeVisible();
+	// Playwright clicks nothing aria-disabled: the button's own click, as a person's would land.
+	await make.evaluate((button: HTMLElement) => button.click());
+	await expect(page).toHaveURL(/\/worlds$/);
+
+	await yours.getByRole('button', { name: 'Options for Caldmoor' }).click();
+	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click();
+	await expect(yours.getByText('2 of 3 cloud worlds')).toBeVisible();
+	await expect(make).not.toHaveAttribute('aria-disabled');
+	await make.click();
+	await expect(page).toHaveURL(WORLD_PATH);
 });
 
 test('someone signed out who opens a cloud world is offered to sign in, and comes back to it', async ({
