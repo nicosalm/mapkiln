@@ -8,6 +8,7 @@ import { render } from 'vitest-browser-svelte';
 import * as Y from 'yjs';
 import PagePart from '../testing/page-part.svelte';
 import { VERSION_FORM } from '../worlds/versions';
+import { WorldMarks } from '../worlds/world-marks.svelte';
 import type { OpenWorld } from '../worlds/worlds';
 import VersionHistory from './version-history.svelte';
 
@@ -67,7 +68,7 @@ function history(named: string, at: number) {
 	];
 }
 
-async function shown() {
+async function shown(marks?: WorldMarks) {
 	const doc = createWorldDoc(INIT);
 	const session = createSession(doc, 'ada');
 	paint(session, 'op_kept', 0);
@@ -96,7 +97,7 @@ async function shown() {
 		target,
 		props: {
 			component: VersionHistory,
-			props: { world, client: { rpc } as unknown as SupabaseClient, onclose },
+			props: { world, client: { rpc } as unknown as SupabaseClient, marks, onclose },
 		},
 	});
 	const versions = page.getByRole('list', { name: 'Versions' });
@@ -105,6 +106,17 @@ async function shown() {
 }
 
 describe('version history', () => {
+	it('names who saved a version, with the mark their avatar carries', async () => {
+		const send = vi.fn(
+			async () => new Response(JSON.stringify({ people: [{ id: 'ada', mark: 'founder' }] })),
+		);
+		const { versions } = await shown(new WorldMarks(WORLD_ID, send));
+		await expect
+			.element(versions.getByRole('button', { name: /Before the war.*Saved by Ada Lane, Founder/ }))
+			.toBeVisible();
+		expect(send).toHaveBeenCalledOnce();
+	});
+
 	it('lists the world as it stands, then its versions newest first with who kept each, and passes axe', async () => {
 		const { versions } = await shown();
 		const rows = versions

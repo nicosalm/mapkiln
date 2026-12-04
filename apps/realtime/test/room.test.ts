@@ -224,7 +224,7 @@ describe('presence', () => {
 		const { worldId, users } = world('owner', 'editor');
 		const owner = await join(worldId, users[0] as string);
 		const editor = await join(worldId, users[1] as string);
-		owner.awareness.setLocalState({ pointer: [1, 2] });
+		owner.awareness.setLocalState({ user: { id: users[0], name: 'Owner' }, pointer: [1, 2] });
 		await waitFor(
 			() => editor.awareness.getStates().has(owner.doc.clientID),
 			'the owner’s presence',
@@ -235,6 +235,23 @@ describe('presence', () => {
 		await waitFor(() => !editor.awareness.getStates().has(owner.doc.clientID), 'the owner gone');
 		editor.close();
 		late.close();
+	});
+
+	it('shows no one a presence that names another account than the one it comes from', async () => {
+		const { worldId, users } = world('owner', 'editor');
+		const [ownerId, editorId] = users as [string, string];
+		const owner = await join(worldId, ownerId);
+		const editor = await join(worldId, editorId);
+		const seen: (string | undefined)[] = [];
+		owner.awareness.on('update', () => {
+			seen.push(owner.awareness.getStates().get(editor.doc.clientID)?.user?.id);
+		});
+		editor.awareness.setLocalState({ user: { id: ownerId, name: 'Owner' } });
+		editor.awareness.setLocalState({ user: { id: editorId, name: 'Editor' } });
+		await waitFor(() => seen.includes(editorId), 'the editor’s own presence');
+		expect(seen).not.toContain(ownerId);
+		owner.close();
+		editor.close();
 	});
 });
 

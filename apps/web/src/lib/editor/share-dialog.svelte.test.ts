@@ -6,6 +6,7 @@ import { render } from 'vitest-browser-svelte';
 import { accountSession } from '../account/session.svelte';
 import PagePart from '../testing/page-part.svelte';
 import type { WorldSharing } from '../worlds/sharing.svelte';
+import { WorldMarks } from '../worlds/world-marks.svelte';
 import ShareDialog from './share-dialog.svelte';
 
 const PEOPLE = [
@@ -64,7 +65,12 @@ function signedInAsOwner() {
 	});
 }
 
-async function shown(sharing: ReturnType<typeof fakeSharing>, selfId = 'me', onleft = vi.fn()) {
+async function shown(
+	sharing: ReturnType<typeof fakeSharing>,
+	selfId = 'me',
+	onleft = vi.fn(),
+	marks?: WorldMarks,
+) {
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
 		target.remove();
@@ -77,6 +83,7 @@ async function shown(sharing: ReturnType<typeof fakeSharing>, selfId = 'me', onl
 				open: true,
 				worldName: 'Aldmere',
 				sharing: sharing as unknown as WorldSharing,
+				marks,
 				selfId,
 				onleft,
 			},
@@ -101,6 +108,24 @@ describe('share dialog', () => {
 		await expect
 			.element(page.getByLabelText('Link to view this world'))
 			.toHaveValue(`${location.origin}/w/w1#view=public-token`);
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	it('marks each person’s avatar, and names the mark in its tooltip', async () => {
+		const answer = {
+			people: [{ id: 'me', mark: 'founder' }, { id: 'bo', mark: 'staff' }, { id: 'cy' }],
+		};
+		const send = vi.fn(async () => new Response(JSON.stringify(answer)));
+		await shown(fakeSharing('editor'), 'bo', vi.fn(), new WorldMarks('w1', send));
+		const people = page.getByRole('list', { name: 'People in this world' });
+		const staff = people.getByRole('img', { name: 'MapKiln staff' });
+		await expect.element(staff).toBeVisible();
+		await expect.element(people.getByRole('img', { name: 'Founder' })).toBeVisible();
+		expect(people.getByRole('img').elements()).toHaveLength(2);
+		expect(send).toHaveBeenCalledOnce();
+		await staff.hover();
+		await expect.element(page.getByText('MapKiln staff').first()).toBeVisible();
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
 	});

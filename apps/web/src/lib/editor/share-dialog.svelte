@@ -3,7 +3,8 @@
 	owner changes roles and removes people, invites by email or copies a link for each role that
 	lets whoever signs in with it join, opens the world to a public link that anyone may view it
 	by, or lists it in the gallery (D86), under their display name and with a description, both
-	shown before it is listed. Anyone else may leave. Making a link new stops the old one.
+	shown before it is listed. Anyone else may leave. Making a link new stops the old one. Each
+	person's avatar carries their mark (D91).
 -->
 <script lang="ts">
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -28,17 +29,20 @@
 	import { joinLink, viewLink, worldLink } from '../worlds/links';
 	import { ROLE_LABELS } from '../worlds/roles';
 	import type { WorldSharing } from '../worlds/sharing.svelte';
+	import type { WorldMarks } from '../worlds/world-marks.svelte';
 
 	let {
 		open = $bindable(false),
 		worldName,
 		sharing,
+		marks,
 		selfId,
 		onleft,
 	}: {
 		open?: boolean;
 		worldName: string;
 		sharing: WorldSharing;
+		marks?: WorldMarks;
 		selfId: string;
 		/** The person left the world from here. */
 		onleft: () => void;
@@ -55,6 +59,9 @@
 
 	$effect(() => {
 		if (open) void sharing.load();
+	});
+	$effect(() => {
+		void marks?.meet(sharing.people.map((person) => person.userId));
 	});
 
 	const visibility = $derived(sharing.sharing?.visibility ?? 'private');
@@ -171,7 +178,7 @@
 					{#each sharing.people as person (person.userId)}
 						{@const self = person.userId === selfId}
 						<li class="flex items-center gap-3">
-							<Avatar name={person.name ?? '?'} photo={person.photo} tooltip={false} />
+							<Avatar name={person.name ?? '?'} photo={person.photo} mark={marks?.of(person.userId)} />
 							<span class="min-w-0 flex-1 truncate text-sm">
 								{person.name ?? UNNAMED}{#if self}<span class="text-fg-muted"> (you)</span>{/if}
 							</span>

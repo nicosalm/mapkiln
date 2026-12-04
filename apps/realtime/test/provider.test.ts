@@ -228,7 +228,7 @@ describe('room provider', () => {
 		const owner = connect(worldId, users[0]);
 		const editor = connect(worldId, users[1]);
 		await waitFor(() => saved(owner) && saved(editor), 'both synced');
-		owner.awareness.setLocalState({ pointer: [1, 2] });
+		owner.awareness.setLocalState({ user: { id: users[0], name: 'Owner' }, pointer: [1, 2] });
 		await waitFor(
 			() => editor.awareness.getStates().has(owner.doc.clientID),
 			'the owner’s pointer',
@@ -247,7 +247,7 @@ describe('room provider', () => {
 		supabase.setPublicLink(worldId, 'open-sesame');
 		const owner = connect(worldId, users[0]);
 		owner.doc.getMap('m').set('coast', 'drawn');
-		owner.awareness.setLocalState({ user: { id: 'u', name: 'Owner' } });
+		owner.awareness.setLocalState({ user: { id: users[0], name: 'Owner' } });
 		await waitFor(() => saved(owner), 'the owner’s edit kept');
 		const visitor = connect(worldId, undefined, { publicToken: 'open-sesame' });
 		await waitFor(

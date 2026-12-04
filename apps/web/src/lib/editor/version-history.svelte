@@ -3,13 +3,15 @@
 	kept of it, newest first, one each day it is edited and those saved by name, with who saved
 	each. A version chosen can be restored, which writes it over the world as a change that can be
 	undone, once the world as it stands is kept as a version too. For those who may edit a cloud
-	world; the editor opens this or the stage's panel, never both.
+	world; the editor opens this or the stage's panel, never both. Who saved a version is shown by
+	their avatar, with its mark (D91), and named for assistive technology.
 -->
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { SupabaseClient } from '@supabase/supabase-js';
 	import { tick } from 'svelte';
 	import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
+	import { MARK_LABELS } from '../account/marks';
 	import Avatar from '../components/account/avatar.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import { Input } from '../components/ui/input/index.js';
@@ -18,13 +20,20 @@
 	import { EYEBROW } from '../styles/type.js';
 	import { versionTime } from '../worlds/version-time';
 	import { keepVersion, listVersions, restoreWorldVersion, VersionError, type WorldVersion } from '../worlds/versions';
+	import type { WorldMarks } from '../worlds/world-marks.svelte';
 	import type { OpenWorld } from '../worlds/worlds';
 
-	let { world, client, onclose }: { world: OpenWorld; client: SupabaseClient; onclose: () => void } = $props();
+	let {
+		world,
+		client,
+		marks,
+		onclose,
+	}: { world: OpenWorld; client: SupabaseClient; marks?: WorldMarks; onclose: () => void } = $props();
 
 	/** The world as it stands, chosen until a version is: there is nothing to restore then. */
 	const CURRENT = 'current';
 	const KIND_LABELS = { daily: 'Daily', restore: 'Before a restore', migration: 'Before an update' } as const;
+	const UNNAMED = 'someone without a name yet';
 	const ROW =
 		'focus-visible:ring-focus-ring/50 flex w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none focus-visible:ring-3';
 
@@ -51,6 +60,9 @@
 
 	$effect(() => {
 		void load();
+	});
+	$effect(() => {
+		void marks?.meet(versions?.flatMap((version) => (version.by ? [version.by.id] : [])) ?? []);
 	});
 
 	async function startNaming(): Promise<void> {
@@ -159,7 +171,11 @@
 									<span class="text-fg-muted text-xs">{version ? versionTime(version.createdAtMs, now) : 'Now'}</span>
 								</span>
 								{#if version?.by}
-									<Avatar name={version.by.name ?? ''} photo={version.by.photo} tooltip={false} />
+									{@const mark = marks?.of(version.by.id)}
+									<span class="flex" aria-hidden="true">
+										<Avatar name={version.by.name ?? '?'} photo={version.by.photo} {mark} tooltip={false} />
+									</span>
+									<span class="sr-only">Saved by {version.by.name ?? UNNAMED}{mark ? `, ${MARK_LABELS[mark]}` : ''}</span>
 								{/if}
 							</button>
 						</li>

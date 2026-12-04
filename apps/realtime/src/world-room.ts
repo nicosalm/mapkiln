@@ -395,9 +395,11 @@ export class WorldRoom extends DurableObject<Env> {
 		update: Uint8Array,
 	) {
 		if (attachment.publicToken) return;
+		const entries = presenceEntries(update);
+		if (!entries.every(({ state }) => speaksAs(state, attachment.userId))) return;
 		awarenessProtocol.applyAwarenessUpdate(this.awareness, update, ws);
 		const presence = { ...attachment.presence };
-		for (const id of presenceIds(update)) {
+		for (const { id } of entries) {
 			const clock = this.awareness.meta.get(id)?.clock;
 			if (clock === undefined) continue;
 			if (this.awareness.getStates().has(id)) presence[id] = clock;
@@ -455,17 +457,26 @@ function awarenessMessage(update: Uint8Array): Uint8Array {
 	return encoding.toUint8Array(message);
 }
 
-/** The client ids an awareness update speaks for. */
-function presenceIds(update: Uint8Array): number[] {
+/** The client ids an awareness update speaks for, each with the state it gives it: null to remove it. */
+function presenceEntries(update: Uint8Array): { id: number; state: unknown }[] {
 	const decoder = decoding.createDecoder(update);
 	const count = decoding.readVarUint(decoder);
-	const ids: number[] = [];
+	const entries: { id: number; state: unknown }[] = [];
 	for (let i = 0; i < count; i += 1) {
-		ids.push(decoding.readVarUint(decoder));
+		const id = decoding.readVarUint(decoder);
 		decoding.readVarUint(decoder);
-		decoding.readVarString(decoder);
+		entries.push({ id, state: JSON.parse(decoding.readVarString(decoder)) });
 	}
-	return ids;
+	return entries;
+}
+
+/**
+ * Whether a presence shows the account whose socket sent it, or no one. The room vouches for the
+ * id beside a presence, so the marks on its avatar (PLAN D91) are never another's; the name is
+ * still the sender's own word.
+ */
+function speaksAs(state: unknown, userId: string): boolean {
+	return state === null || (state as { user?: { id?: unknown } }).user?.id === userId;
 }
 
 /** True when an update carries nothing: no new items and nothing deleted. */

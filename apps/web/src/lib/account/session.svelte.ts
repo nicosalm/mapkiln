@@ -18,6 +18,8 @@ export interface Account {
 	avatarHidden: boolean;
 	/** Whose photo the avatar shows: a way of signing in, or `initials` (PLAN D54). */
 	avatarSource?: string;
+	/** When the account was made. */
+	createdAt?: string;
 }
 
 /**
@@ -107,6 +109,7 @@ export class AccountSession {
 			hasPhoto: Boolean(data?.avatar_url),
 			avatarHidden: data?.avatar_hidden ?? false,
 			avatarSource: data?.avatar_source ?? undefined,
+			createdAt: user.created_at,
 		};
 		this.settle('signed-in');
 		// When the account was last seen, for whether people come back (PLAN D49); Postgres notes

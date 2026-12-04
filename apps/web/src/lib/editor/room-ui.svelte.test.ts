@@ -7,10 +7,12 @@ import type { Component } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { DARK_CLASS } from '../components/landing/test-frame';
 import type { Presence, RoomConnection } from '../sync/room-connection.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import PagePart from '../testing/page-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
+import { WorldMarks } from '../worlds/world-marks.svelte';
 import { Editor } from './editor.svelte';
 import People from './people.svelte';
 import RoomNotices from './room-notices.svelte';
@@ -153,6 +155,34 @@ describe('people', () => {
 		await part(People, { room: fakeRoom(), selfId: 'me' });
 		expect(page.getByRole('list').elements()).toEqual([]);
 	});
+
+	it.each(['light', DARK_CLASS])(
+		'carries each person’s mark, named with them, in the %s theme',
+		async (theme) => {
+			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+			onTestFinished(() => {
+				document.documentElement.classList.remove(DARK_CLASS);
+			});
+			const room = fakeRoom({}, [
+				[2, { user: { id: 'u2', name: 'Bo Reyes' } }],
+				[4, { user: { id: 'u3', name: 'Cy Ito' } }],
+				[5, { user: { id: 'u4', name: 'Di Park' } }],
+			]);
+			const answer = {
+				people: [{ id: 'u2', mark: 'staff' }, { id: 'u3', mark: 'founder' }, { id: 'u4' }],
+			};
+			const send = vi.fn(async () => new Response(JSON.stringify(answer)));
+			await part(People, { room, selfId: 'me', marks: new WorldMarks('w1', send) });
+			const list = page.getByRole('list', { name: 'People in this world' });
+			await expect
+				.element(list.getByRole('img', { name: 'Bo Reyes, MapKiln staff' }))
+				.toBeVisible();
+			await expect.element(list.getByRole('img', { name: 'Cy Ito, Founder' })).toBeVisible();
+			await expect.element(list.getByRole('img', { name: 'Di Park' })).toBeVisible();
+			expect(send).toHaveBeenCalledOnce();
+			expect((await axe.run(document.body)).violations).toEqual([]);
+		},
+	);
 });
 
 describe('a world that may only be viewed', () => {

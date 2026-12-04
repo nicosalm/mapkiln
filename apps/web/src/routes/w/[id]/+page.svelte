@@ -56,6 +56,7 @@
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
+	import { WorldMarks } from '#lib/worlds/world-marks.svelte.js';
 	import {
 		downloadWorldFile,
 		type OpenWorld,
@@ -90,6 +91,10 @@
 		const client = cloudContext()?.client;
 		return client && !open.byPublicLink ? new WorldSharing(client, open.summary.id, roomRole) : undefined;
 	});
+	/** Whether the person is in the cloud world open, as a member rather than by a public link. */
+	const member = $derived(worldSharing !== undefined);
+	/** The marks on the people the world shows (PLAN D91): kept while the person stays in it, whatever their role. */
+	const worldMarks = $derived(member && current.status === 'ready' ? new WorldMarks(current.editor.world.summary.id) : undefined);
 	/**
 	 * The world's card, where it is in the gallery and opened to view, for the visitor to vote for
 	 * it or flag it (PLAN D86), and what they flagged it as.
@@ -393,13 +398,14 @@
 				{/if}
 				{#if current.editor.world.room}
 					<Separator orientation="vertical" class={GROUP_GAP} />
-					<People room={current.editor.world.room} selfId={accountSession.account?.id ?? ''} />
+					<People room={current.editor.world.room} selfId={accountSession.account?.id ?? ''} marks={worldMarks} />
 					{#if worldSharing}
 						<Button variant="outline" onclick={() => (sharing = true)}>Share</Button>
 						<ShareDialog
 							bind:open={sharing}
 							worldName={current.editor.world.summary.name}
 							sharing={worldSharing}
+							marks={worldMarks}
 							selfId={accountSession.account?.id ?? ''}
 							onleft={() => void goto(WORLDS_PATH)}
 						/>
@@ -493,7 +499,7 @@
 				<RoomNotices room={current.editor.world.room} onexport={exportCurrent} />
 			{/if}
 			{#if historyClient && historyOpen}
-				<VersionHistory world={current.editor.world} client={historyClient} onclose={() => (historyOpen = false)} />
+				<VersionHistory world={current.editor.world} client={historyClient} marks={worldMarks} onclose={() => (historyOpen = false)} />
 			{/if}
 			<ExportDialog bind:open={exportOpen} format={exportFormat} editor={current.editor} worldName={current.editor.world.summary.name} />
 		{:else if current.status === 'missing'}

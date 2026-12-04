@@ -1,25 +1,29 @@
 <!--
 	Account settings (PLAN D98). Real: the profile (D54), the ways to sign in, passkeys among them,
-	two-factor (D53), and export and delete (D38). Still drawn for R1's scope and outlined in red,
-	saving nothing: the marks and karma (D86, D91), and plan and billing (D87, D88).
+	two-factor (D53), the mark, karma and when the account was made (D86, D91), and export and
+	delete (D38). Still drawn for R1's scope and outlined in red, saving nothing: plan and billing
+	(D87, D88).
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { deleteAccount, downloadAccountArchive } from '#lib/account/export-account.js';
 	import { DISPLAY_NAME_MAX_LENGTH } from '#lib/account/limits.js';
+	import { MARK_LABELS, shownMark } from '#lib/account/marks.js';
+	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { AccountSettings, INITIALS } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import AccountData from '#lib/components/account/account-data.svelte';
+	import Avatar from '#lib/components/account/avatar.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
 	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
-	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { signedIn } from '#lib/worlds/cloud.js';
@@ -34,7 +38,6 @@
 
 	const H2 = 'text-2xl font-semibold tracking-tight';
 	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
-	const MOCK_SECTION = `${SECTION} ${TODO_FRAME}`;
 
 	const client = supabase();
 	let settings = $state<AccountSettings | undefined>(undefined);
@@ -84,6 +87,8 @@
 		}
 	}
 
+	/** The mark and karma the bar's account menu reads for this account. */
+	const mark = $derived(shownMark(ownMarks.value));
 	const nameChanged = $derived(displayName.trim() !== (accountSession.account?.displayName ?? ''));
 </script>
 
@@ -224,12 +229,25 @@
 			</div>
 		</section>
 
-		<section aria-labelledby="marks" class={MOCK_SECTION}>
+		<section aria-labelledby="marks" class={SECTION}>
 			<div class="flex flex-col gap-2">
 				<h2 id="marks" class={H2}>Marks, karma and age</h2>
 				<p class="text-fg-muted">Your avatar shows one mark, staff before founder. Karma is the votes on the worlds you list in the gallery.</p>
 			</div>
-			<TodoNote>Marks and karma arrive with the gallery (M6b, D86, D91).</TodoNote>
+			<div class="flex flex-col gap-6">
+				{#if mark}
+					<div class="flex items-center gap-3">
+						<Avatar photo={account.photo} name={account.name} {mark} size="md" tooltip={false} />
+						<span class="font-medium">{MARK_LABELS[mark]}</span>
+					</div>
+				{/if}
+				<div class="flex flex-wrap items-baseline gap-x-10 gap-y-2">
+					{#if karma.value !== undefined}
+						<p><span class="text-3xl font-semibold tabular-nums">{karma.value.toLocaleString('en-US')}</span> <span class="text-fg-muted">karma</span></p>
+					{/if}
+					{#if account.createdAt}<p class="text-fg-muted">Joined {DATE.format(new Date(account.createdAt))}</p>{/if}
+				</div>
+			</div>
 		</section>
 
 		<section aria-labelledby="billing" class={SECTION}>

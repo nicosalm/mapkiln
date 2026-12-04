@@ -11,8 +11,12 @@ export function isMark(value: unknown): value is Mark {
 }
 
 /** An avatar shows one mark, staff before founder, so a staff member's word reads as official (D91). */
+export function markOf(staff: boolean, founder: boolean): Mark | undefined {
+	return staff ? 'staff' : founder ? 'founder' : undefined;
+}
+
 export function shownMark(marks: readonly Mark[]): Mark | undefined {
-	return marks.includes('staff') ? 'staff' : marks.includes('founder') ? 'founder' : undefined;
+	return markOf(marks.includes('staff'), marks.includes('founder'));
 }
 
 export const MARK_LABELS: Record<Mark, string> = { staff: 'MapKiln staff', founder: 'Founder' };
