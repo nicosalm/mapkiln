@@ -62,7 +62,7 @@ test('a guest world survives sign-up intact, and opens from the account in anoth
 
 	const email = freshEmail('claim');
 	await signIn(page, email);
-	const yours = page.getByRole('region', { name: 'Your worlds' });
+	const yours = page.getByRole('region', { name: 'Yours' });
 	await expect(yours.getByRole('link', { name: /Untitled world/ })).toBeVisible();
 	await expect(page.getByText(/left\.$/)).toHaveCount(0);
 
@@ -158,22 +158,20 @@ test('the picture drawn of a world goes with it to the owner’s worlds page in 
 	expect((await sent).status()).toBe(HTTP_NO_CONTENT);
 
 	const elsewhere = await signedInPage(browser, email);
-	const card = elsewhere
-		.getByRole('region', { name: 'Your worlds' })
-		.locator('img[src*="/thumbnail/"]');
+	const card = elsewhere.getByRole('region', { name: 'Yours' }).locator('img[src*="/thumbnail/"]');
 	await expect(card).toHaveCount(1);
 	await expect
 		.poll(() => card.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
 		.toBe(PREVIEW.widthPx);
 });
 
-test('a world moved to the trash says when it goes for good, and Restore brings it back', async ({
+test('a world moved to the trash says when it is deleted, Restore brings it back, and Delete permanently deletes it', async ({
 	page,
 }) => {
 	await signIn(page, freshEmail('trash'));
 	await newWorld(page);
 	await page.goto('/worlds');
-	const yours = page.getByRole('region', { name: 'Your worlds' });
+	const yours = page.getByRole('region', { name: 'Yours' });
 	await yours.getByRole('button', { name: 'Options for Untitled world' }).click();
 	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
 	const dialog = page.getByRole('alertdialog');
@@ -182,13 +180,21 @@ test('a world moved to the trash says when it goes for good, and Restore brings 
 	await expect(yours.getByText('No worlds yet')).toBeVisible();
 
 	const trash = page.getByRole('region', { name: 'Trash' });
-	await expect(trash).toContainText(`A world stays in the trash for ${TRASH_DAYS} days`);
 	await expect(trash.getByRole('listitem')).toContainText(
-		/Untitled world.*Deleted for good after /,
+		/Untitled world.*Deleted permanently after /,
 	);
 	await trash.getByRole('button', { name: 'Restore' }).click();
 	await expect(yours.getByRole('link', { name: /Untitled world/ })).toBeVisible();
 	await expect(trash).toHaveCount(0);
+
+	await yours.getByRole('button', { name: 'Options for Untitled world' }).click();
+	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	await dialog.getByRole('button', { name: 'Move to trash' }).click();
+	await trash.getByRole('button', { name: 'Delete permanently' }).click();
+	await expect(dialog).toContainText('This cannot be undone.');
+	await dialog.getByRole('button', { name: 'Delete permanently' }).click();
+	await expect(trash).toHaveCount(0);
+	await expect(yours.getByText('No worlds yet')).toBeVisible();
 });
 
 test('a free account makes cloud worlds up to its limit, shown and said, and one moved to the trash makes room', async ({
@@ -198,11 +204,12 @@ test('a free account makes cloud worlds up to its limit, shown and said, and one
 	await signIn(page, email);
 	for (const name of ['Aldmere', 'Brannock', 'Caldmoor']) await addWorld(email, name);
 	await page.reload();
-	const yours = page.getByRole('region', { name: 'Your worlds' });
+	const yours = page.getByRole('region', { name: 'Yours' });
 	await expect(yours.getByText('3 of 3 cloud worlds')).toBeVisible();
-	const make = yours.getByRole('button', { name: 'New world' });
+	const bar = page.getByRole('banner');
+	const make = bar.getByRole('button', { name: 'New world' });
 	await expect(make).toHaveAttribute('aria-disabled', 'true');
-	await expect(yours.getByRole('button', { name: 'Import' })).toHaveAttribute(
+	await expect(bar.getByRole('button', { name: 'Import' })).toHaveAttribute(
 		'aria-disabled',
 		'true',
 	);

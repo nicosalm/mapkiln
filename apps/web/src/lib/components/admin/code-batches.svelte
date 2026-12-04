@@ -21,7 +21,7 @@
 	} = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-	const NOTE = 'text-fg-muted text-sm';
+	const NOTE = 'text-fg-muted text-xs';
 	const lasts = (batch: CodeBatch) => `${GRANT_LABELS[batch.tier]} ${batch.days === null ? 'with no end date' : `for ${batch.days.toLocaleString('en-US')} days`}`;
 	const waiting = $derived(shown?.codes.filter((code) => !code.redeemed).map((code) => code.code) ?? []);
 </script>
@@ -44,11 +44,11 @@
 	{#if batches.length === 0}
 		<p class="text-fg-muted">No batches yet.</p>
 	{:else}
-		<ul class="flex flex-col divide-y rounded-md border" aria-label="Batches">
+		<ul class="flex flex-col divide-y" aria-label="Batches">
 			{#each batches as batch (batch.batch)}
-				<li class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3">
+				<li class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3 first:pt-0 last:pb-0">
 					<a href={hrefOf(batch.batch)} class="font-medium underline underline-offset-2">{batch.batch}</a>
-					<span class="text-fg-muted flex flex-wrap gap-x-4 text-sm">
+					<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
 						<span>{lasts(batch)}</span>
 						{#if batch.expiresAt}<span>Redeemable until {DATE.format(new Date(batch.expiresAt))}</span>{/if}
 						<span>{batch.redeemed.toLocaleString('en-US')} of {batch.made.toLocaleString('en-US')} redeemed</span>

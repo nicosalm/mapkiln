@@ -41,14 +41,14 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-4">
-	<span class="relative flex size-24" role="img" aria-label="Your avatar, your {shown?.label}">
+	<span class="relative flex size-12" role="img" aria-label="Your avatar, your {shown?.label}">
 		{#key shown?.source}
 			<span class="absolute inset-0 flex" in:fade={{ duration: swapMs }}>
-				<Avatar photo={shown?.photo} {name} size="lg" tooltip={false} />
+				<Avatar photo={shown?.photo} {name} size="md" tooltip={false} />
 			</span>
 		{/key}
 	</span>
-	<ul class="flex items-center gap-3" aria-label="Other photos">
+	<ul class="flex items-center gap-2" aria-label="Other photos">
 		{#each others as choice (choice.source)}
 			<li>
 				<button
@@ -59,12 +59,12 @@
 					disabled={busy}
 					onclick={() => onchoose(choice.source)}
 				>
-					<span class="flex" aria-hidden="true"><Avatar photo={choice.photo} {name} size="md" tooltip={false} /></span>
+					<span class="flex" aria-hidden="true"><Avatar photo={choice.photo} {name} size="sm" tooltip={false} /></span>
 				</button>
 			</li>
 		{/each}
-		<li class="bg-surface-sunken border-border-strong text-danger-text flex size-12 items-center justify-center rounded-full border" title="A photo of your own, to come (DEFERRED)">
-			<PlusIcon class="size-5" aria-hidden="true" />
+		<li class="bg-surface-sunken border-border-strong text-danger-text flex size-8 items-center justify-center rounded-full border" title="A photo of your own, to come (DEFERRED)">
+			<PlusIcon class="size-4" aria-hidden="true" />
 			<span class="sr-only">A photo of your own, to come</span>
 		</li>
 	</ul>

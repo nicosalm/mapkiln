@@ -132,7 +132,7 @@
 			}
 		},
 		{
-			"includes": ["apps/web/src/lib/server/admin/**", "apps/web/src/routes/(site)/admin/**"],
+			"includes": ["apps/web/src/lib/server/admin/**", "apps/web/src/routes/(app)/admin/**"],
 			"linter": {
 				"rules": {
 					"style": {

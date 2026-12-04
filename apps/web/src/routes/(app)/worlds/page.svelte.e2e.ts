@@ -83,14 +83,14 @@ test('lists two sets of worlds: your own, and those shared with you, which holds
 	page,
 }) => {
 	await page.goto('/worlds');
-	const own = page.getByRole('region', { name: 'Your worlds' });
+	const own = page.getByRole('region', { name: 'Yours' });
 	await expect(own.getByRole('button', { name: 'New world' }).first()).toBeVisible();
 	const shared = page.getByRole('region', { name: 'Shared with you' });
 	await expect(shared.getByRole('heading', { name: 'Shared with you' })).toBeVisible();
-	await expect(shared).toContainText('to view or to edit');
+	await expect(shared).toContainText('Nothing is shared with you yet');
 	// Sharing is not built yet: nothing there looks as if it could be pressed.
 	await expect(shared.getByRole('button')).toHaveCount(0);
 	await expect(shared.getByRole('link')).toHaveCount(0);
 	const headings = await page.getByRole('heading').allTextContents();
-	expect(headings.slice(0, 3)).toEqual(['Worlds', 'Your worlds', 'Shared with you']);
+	expect(headings.slice(0, 3)).toEqual(['Your worlds', 'Yours', 'Shared with you']);
 });

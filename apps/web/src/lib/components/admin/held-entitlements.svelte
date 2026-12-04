@@ -39,17 +39,17 @@
 {#if entitlements.length === 0}
 	<p class="text-fg-muted">No grants, codes or purchases.</p>
 {:else}
-	<ul class="flex flex-col divide-y rounded-md border" aria-label="Held">
+	<ul class="flex flex-col divide-y" aria-label="Held">
 		{#each entitlements as held (held.id)}
-			<li class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-4 py-3">
+			<li class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-3 first:pt-0 last:pb-0">
 				<div class="flex flex-col gap-1">
 					<p class="flex flex-wrap items-center gap-2">
 						<span class="font-medium">{nameOf(held)}</span>
 						<span class={TAG}>{SOURCES[held.source]}</span>
 						{#if ended(held)}<span class={TAG}>Ended</span>{/if}
 					</p>
-					<p class="text-fg-muted text-sm">{span(held)}</p>
-					{#if held.reason}<p class="text-fg-muted text-sm">{held.reason}</p>{/if}
+					<p class="text-fg-muted text-xs">{span(held)}</p>
+					{#if held.reason}<p class="text-fg-muted text-xs">{held.reason}</p>{/if}
 				</div>
 				{#if held.source === 'grant' && running(held)}
 					<ReasonAction

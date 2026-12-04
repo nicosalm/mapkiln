@@ -8,8 +8,8 @@ import { INITIALS } from '../../account/settings.svelte';
 import PagePart from '../../testing/page-part.svelte';
 import AvatarPicker from './avatar-picker.svelte';
 
-/** The large avatar's circle, `size-24`. */
-const LARGE_PX = 96;
+/** The avatar in use, `size-12`. */
+const LARGE_PX = 48;
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const PHOTOS = [
 	{ source: 'google', url: `${PIXEL}#google` },

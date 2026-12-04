@@ -52,6 +52,7 @@
 	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
 	import VoteButton from '#lib/gallery/vote-button.svelte';
 	import { notify } from '#lib/notify.js';
+	import { APP_BAR } from '#lib/styles/surfaces.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
@@ -368,7 +369,7 @@
 		(where it is edited), finding and the stage's panel, then its backup and the theme. Every
 		control is one height, and the stages stay in the middle however the sides fill.
 	-->
-	<header class="grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b px-3">
+	<header class={APP_BAR}>
 		<div class="flex min-w-0 items-center gap-2">
 			<Tooltip.Root>
 				<Tooltip.Trigger>

@@ -17,17 +17,17 @@
 {#if worlds.length === 0}
 	<p class="text-fg-muted">No worlds are taken down.</p>
 {:else}
-	<ul class="flex flex-col divide-y rounded-md border" aria-label="Worlds taken down">
+	<ul class="flex flex-col divide-y" aria-label="Worlds taken down">
 		{#each worlds as world (world.id)}
-			<li class="flex flex-col gap-3 px-4 py-3">
+			<li class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
 				<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
 					<span class="font-medium">{world.name}</span>
-					<span class="text-fg-muted flex flex-wrap gap-x-4 text-sm">
+					<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
 						<a href="/admin/accounts/{world.ownerId}" class="underline underline-offset-2">{world.ownerName ?? UNNAMED}</a>
 						{#if world.takenAt}<span>Taken down {DATE.format(new Date(world.takenAt))}</span>{/if}
 					</span>
 				</div>
-				<p class="text-sm"><span class="text-fg-muted">Reason:</span> {world.reason}</p>
+				<p><span class="text-fg-muted">Reason:</span> {world.reason}</p>
 				<div class="flex flex-wrap gap-2">
 					<ReasonAction
 						label="Lift takedown"

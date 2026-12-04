@@ -21,3 +21,20 @@ export const PANEL_BODY = 'flex flex-col gap-5 overflow-y-auto p-3';
  * the button's width and wrap each item over two lines.
  */
 export const MENU_WIDTH = 'w-max';
+
+/**
+ * The bar over the editor and over the signed-in pages (Your worlds, Account, Admin): the brand
+ * and the page's name, what sits in the middle, and the page's actions with the account at the end.
+ */
+export const APP_BAR =
+	'bg-surface grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b px-3';
+/** A signed-in page's column: its groups and panels, a little apart. */
+export const PAGE_COLUMN = 'mx-auto flex w-full flex-col gap-4 px-4 py-6';
+/**
+ * A signed-in page's panel: the editor's frame, raised, its title in a bar over a rule. The body is
+ * set at the editor's size, secondary lines a size smaller.
+ */
+export const PAGE_PANEL = 'bg-surface-raised flex flex-col rounded-lg border shadow-sm';
+export const PAGE_PANEL_HEADER =
+	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
+export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';

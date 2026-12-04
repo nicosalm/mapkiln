@@ -19,19 +19,19 @@
 {#if worlds.length === 0}
 	<p class="text-fg-muted">No flags are waiting for review.</p>
 {:else}
-	<ul class="flex flex-col divide-y rounded-md border" aria-label="Flagged worlds">
+	<ul class="flex flex-col divide-y" aria-label="Flagged worlds">
 		{#each worlds as world (world.id)}
 			{@const more = world.flagCount - world.flags.length}
-			<li class="flex flex-col gap-3 px-4 py-3">
+			<li class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
 				<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
 					<span class="font-medium">{world.name}</span>
-					<span class="text-fg-muted flex flex-wrap gap-x-4 text-sm">
+					<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
 						<a href="/admin/accounts/{world.ownerId}" class="underline underline-offset-2">{world.ownerName ?? UNNAMED}</a>
 						<span>{VISIBILITY[world.visibility]}</span>
 						<span>{world.flagCount === 1 ? '1 flag' : `${world.flagCount.toLocaleString('en-US')} flags`}</span>
 					</span>
 				</div>
-				<ul class="flex flex-col gap-1 text-sm" aria-label="Flags on {world.name}">
+				<ul class="flex flex-col gap-1" aria-label="Flags on {world.name}">
 					{#each world.flags as flag (flag.id)}
 						<li>
 							<span class="font-medium">{FLAG_LABELS[flag.kind]}</span>
@@ -41,7 +41,7 @@
 					{/each}
 				</ul>
 				{#if more > 0}
-					<p class="text-fg-muted text-sm">{more === 1 ? 'One older flag is not shown.' : `${more.toLocaleString('en-US')} older flags are not shown.`}</p>
+					<p class="text-fg-muted text-xs">{more === 1 ? 'One older flag is not shown.' : `${more.toLocaleString('en-US')} older flags are not shown.`}</p>
 				{/if}
 				<div class="flex flex-wrap gap-2">
 					<ReasonAction label="Open to read" title="Open “{world.name}” to read" says={OPEN_TO_READ_SAYS} action="?/view" fields={{ [WORLD_FORM.world]: world.id }} />

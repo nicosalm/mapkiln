@@ -9,7 +9,7 @@
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import AppBar from '#lib/components/app/app-bar.svelte';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -18,10 +18,13 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { notify } from '#lib/notify.js';
+	import { PAGE_COLUMN } from '#lib/styles/surfaces.js';
+	import { EYEBROW } from '#lib/styles/type.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import {
 		AT_WORLD_LIMIT,
 		type CloudWorld,
+		deleteCloudWorld,
 		limitReached,
 		listCloudWorlds,
 		restoreCloudWorld,
@@ -62,6 +65,8 @@
 	let renaming = $state.raw<WorldSummary>();
 	let renameValue = $state('');
 	let deleting = $state.raw<WorldSummary>();
+	/** A world in the trash about to be deleted permanently, asked first. */
+	let erasing = $state.raw<CloudWorld>();
 	let fileInput = $state<HTMLInputElement>();
 	/** Whether the browser has agreed to keep a guest's worlds; undefined where it cannot say (PLAN D100). */
 	let kept = $state<boolean | undefined>();
@@ -200,6 +205,21 @@
 		if (restored) notify.success(`Restored “${world.name}”`);
 	}
 
+	async function confirmErase() {
+		if (!erasing) return;
+		const { id, name } = erasing;
+		const signedInTo = await signedIn();
+		if (!signedInTo) return;
+		const erased = await change(async () => {
+			await deleteCloudWorld(signedInTo.cloud.client, id);
+			// What this browser holds of the world goes too.
+			await deleteWorld(id);
+		}, 'Could not delete this world');
+		if (!erased) return;
+		erasing = undefined;
+		notify.success(`Deleted “${name}” permanently`);
+	}
+
 	async function exportFromList(world: WorldSummary) {
 		try {
 			await exportWorld(world.id);
@@ -265,23 +285,22 @@
 	<title>Your worlds · {SITE.name}</title>
 </svelte:head>
 
-<div class="{SITE_COLUMN} flex flex-col gap-12 py-10">
-	<h1 class="sr-only">Worlds</h1>
-	<section aria-labelledby="your-worlds" class="flex flex-col gap-6">
-		<div class="flex flex-wrap items-end justify-between gap-4">
-			<div class="flex flex-col gap-1">
-				<h2 id="your-worlds" class="text-3xl font-semibold tracking-tight">Your worlds</h2>
-				{#if worldsAllowed !== null}
-					<p class="text-fg-muted flex gap-3 text-sm">
-						<span>{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
-						<a class="text-fg underline underline-offset-2" href="/pricing">See pricing</a>
-					</p>
-				{/if}
-			</div>
-			<div class="flex gap-2">
-				{@render limited('Import', 'outline', UploadIcon, () => fileInput?.click())}
-				{@render limited('New world', 'default', PlusIcon, startWorld)}
-			</div>
+<AppBar title="Your worlds" up={{ href: '/', label: SITE.name }}>
+	{#snippet actions()}
+		{@render limited('Import', 'outline', UploadIcon, () => fileInput?.click())}
+		{@render limited('New world', 'default', PlusIcon, startWorld)}
+	{/snippet}
+</AppBar>
+<div class="{PAGE_COLUMN} max-w-6xl gap-8">
+	<section aria-labelledby="your-worlds" class="flex flex-col gap-3">
+		<div class="flex items-center justify-between gap-4">
+			<h2 id="your-worlds" class="text-fg-muted {EYEBROW}">Yours</h2>
+			{#if worldsAllowed !== null}
+				<p class="text-fg-muted flex gap-3 text-xs">
+					<span class="tabular-nums">{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
+					<a class="text-fg underline underline-offset-2" href="/pricing">See pricing</a>
+				</p>
+			{/if}
 			<input
 				bind:this={fileInput}
 				type="file"
@@ -316,8 +335,7 @@
 			<div class="h-24" aria-busy="true"></div>
 		{:else if worlds.length === 0}
 			<div class="bg-surface flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
-				<p class="font-medium">No worlds yet</p>
-				<p class="text-fg-muted max-w-sm text-sm">Start a new world and paint your first coastline, or import a .world backup.</p>
+				<p class="text-sm font-medium">No worlds yet</p>
 				<Button onclick={startWorld}>
 					<PlusIcon />
 					New world
@@ -359,21 +377,21 @@
 		onshare={(world) => void openShare(world)}
 	/>
 	{#if trash.length > 0}
-		<section aria-labelledby="trash" class="flex flex-col gap-4 border-t pt-6">
-			<div class="flex flex-col gap-1">
-				<h2 id="trash" class="text-xl font-semibold tracking-tight">Trash</h2>
-				<p class="text-fg-muted text-sm">A world stays in the trash for {TRASH_DAYS} days, then it is deleted for good. Restore one to edit it again.</p>
-			</div>
+		<section aria-labelledby="trash" class="flex flex-col gap-3">
+			<h2 id="trash" class="text-fg-muted {EYEBROW}">Trash</h2>
 			<ul class="flex flex-col gap-2" aria-label="Worlds in the trash">
 				{#each trash as world (world.id)}
 					<li class="bg-surface flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
 						<div class="flex min-w-0 flex-col">
 							<span class="truncate text-sm font-medium">{world.name}</span>
 							<span class="text-fg-muted text-xs">
-								Moved to the trash {relativeTime(world.deletedAt ?? now, now)}. Deleted for good after {DAY.format(keptInTrashThrough(world.deletedAt ?? now))}.
+								Moved to the trash {relativeTime(world.deletedAt ?? now, now)}. Deleted permanently after {DAY.format(keptInTrashThrough(world.deletedAt ?? now))}.
 							</span>
 						</div>
-						<Button variant="outline" size="sm" onclick={() => void restore(world)}>Restore</Button>
+						<div class="flex shrink-0 gap-2">
+							<Button variant="ghost" size="sm" onclick={() => (erasing = world)}>Delete permanently</Button>
+							<Button variant="outline" size="sm" onclick={() => void restore(world)}>Restore</Button>
+						</div>
 					</li>
 				{/each}
 			</ul>
@@ -412,7 +430,7 @@
 			<AlertDialog.Title>{cloud ? 'Move' : 'Delete'} “{deleting?.name}”{cloud ? ' to the trash' : ''}?</AlertDialog.Title>
 			<AlertDialog.Description>
 				{#if cloud}
-					Nobody can open it while it is in the trash, those you shared it with included. You can restore it for {TRASH_DAYS} days; after that it is deleted for good.
+					Nobody can open it while it is in the trash, including the people you shared it with. You can restore it for {TRASH_DAYS} days. After that it is deleted permanently.
 				{:else}
 					This removes the world from this browser and can't be undone. Export a backup first if you might want it later.
 				{/if}
@@ -423,6 +441,24 @@
 			<AlertDialog.Action class="bg-destructive text-fg-on-accent hover:bg-destructive/90" onclick={confirmDelete}>
 				{cloud ? 'Move to trash' : 'Delete'}
 			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root
+	open={erasing !== undefined}
+	onOpenChange={(open) => {
+		if (!open) erasing = undefined;
+	}}
+>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Delete “{erasing?.name}” permanently?</AlertDialog.Title>
+			<AlertDialog.Description>The world and its versions are deleted for everyone it was shared with. This cannot be undone.</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action class="bg-destructive text-fg-on-accent hover:bg-destructive/90" onclick={confirmErase}>Delete permanently</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

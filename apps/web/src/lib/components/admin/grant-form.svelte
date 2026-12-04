@@ -19,7 +19,7 @@
 
 	let what = $state<Grantable>('regular');
 	const lifetime = $derived(what === 'founder');
-	const NOTE = 'text-fg-muted text-sm';
+	const NOTE = 'text-fg-muted text-xs';
 </script>
 
 <form method="POST" action="?/grant" class="flex max-w-md flex-col gap-4" aria-labelledby="grant-tier">

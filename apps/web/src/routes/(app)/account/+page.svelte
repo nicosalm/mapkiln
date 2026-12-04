@@ -19,12 +19,14 @@
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
 	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import AppBar from '#lib/components/app/app-bar.svelte';
+	import { WORLDS_PATH } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
+	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
@@ -36,8 +38,6 @@
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-	const H2 = 'text-2xl font-semibold tracking-tight';
-	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
 
 	const client = supabase();
 	let settings = $state<AccountSettings | undefined>(undefined);
@@ -96,22 +96,18 @@
 	<title>Account · {SITE.name}</title>
 </svelte:head>
 
-<section class="{SITE_COLUMN} flex flex-col gap-6 pt-16 sm:pt-20">
-	<h1 class="text-5xl leading-none font-semibold tracking-tight">Account</h1>
-</section>
+<AppBar title="Account" up={{ href: WORLDS_PATH, label: 'Your worlds' }} />
 
 {#if accountSession.status === 'unavailable'}
-	<div class="{SITE_COLUMN} py-12">
-		<p class="text-fg-muted">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
+	<div class="{PAGE_COLUMN} max-w-3xl">
+		<p class="text-fg-muted text-xs">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
 	</div>
 {:else if accountSession.account && settings}
 	{@const account = accountSession.account}
-	<div class="{SITE_COLUMN} flex flex-col gap-12 py-12">
-		<section aria-labelledby="profile" class={SECTION}>
-			<div class="flex flex-col gap-2">
-				<h2 id="profile" class={H2}>Profile</h2>
-				<p class="text-fg-muted">Your name and photo show to the people you edit with.</p>
-			</div>
+	<div class="{PAGE_COLUMN} max-w-3xl">
+		<section aria-labelledby="profile" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="profile" class={PANEL_TITLE}>Profile</h2></div>
+			<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-6">
 				<AvatarPicker
 					name={account.name}
@@ -132,16 +128,15 @@
 						<Input id="display-name" bind:value={displayName} maxlength={DISPLAY_NAME_MAX_LENGTH} placeholder={account.email} autocomplete="name" />
 						<Button type="submit" variant="outline" disabled={!nameChanged || settings.busy}>Save</Button>
 					</div>
-					<span class="text-fg-muted text-sm">Left empty, your email stands in for it.</span>
+					<span class="text-fg-muted text-xs">Left empty, your email stands in for it.</span>
 				</form>
+			</div>
 			</div>
 		</section>
 
-		<section aria-labelledby="signing-in" class={SECTION}>
-			<div class="flex flex-col gap-2">
-				<h2 id="signing-in" class={H2}>Signing in</h2>
-				<p class="text-fg-muted">The ways you can sign in. Signing in with another way that uses the same email reaches this account too.</p>
-			</div>
+		<section aria-labelledby="signing-in" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="signing-in" class={PANEL_TITLE}>Signing in</h2></div>
+			<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-5">
 				{#each settings.identities as identity (identity.provider)}
 					<div class={ROW}>
@@ -149,7 +144,7 @@
 							<SignInWayIcon way={identity.provider} />
 							<div class="flex flex-col">
 								<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
-								{#if identity.email}<span class="text-fg-muted text-sm">{identity.email}</span>{/if}
+								{#if identity.email}<span class="text-fg-muted text-xs">{identity.email}</span>{/if}
 							</div>
 						</div>
 						{#if settings.current?.kind === 'identity' && settings.current.provider === identity.provider}
@@ -163,7 +158,7 @@
 							<SignInWayIcon way="passkey" />
 							<div class="flex flex-col">
 								<span class="font-medium">Passkeys</span>
-								<span class="text-fg-muted text-sm">Sign in with this device's fingerprint, face or screen lock.</span>
+								<span class="text-fg-muted text-xs">Sign in with this device's fingerprint, face or screen lock.</span>
 							</div>
 						</div>
 						<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>Add a passkey</Button>
@@ -172,7 +167,7 @@
 						<div class="{ROW} pl-8">
 							<div class="flex flex-col">
 								<span>{passkey.friendly_name ?? 'Passkey'}</span>
-								<span class="text-fg-muted text-sm">
+								<span class="text-fg-muted text-xs">
 									Added {DATE.format(new Date(passkey.created_at))}{#if passkey.last_used_at}, last used {DATE.format(new Date(passkey.last_used_at))}{/if}
 								</span>
 							</div>
@@ -189,7 +184,7 @@
 					<div class={ROW}>
 						<div class="flex flex-col">
 							<span class="font-medium">Two-factor authentication</span>
-							<span class="text-fg-muted text-sm">
+							<span class="text-fg-muted text-xs">
 								{settings.twoFactorId ? 'On: signing in also asks for a code from your authenticator app.' : 'A code from an authenticator app each time you sign in.'}
 							</span>
 						</div>
@@ -208,7 +203,7 @@
 								void settings?.confirmTwoFactor(twoFactorCode);
 							}}
 						>
-							<p class="text-sm">Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
+							<p>Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
 							<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
 							<div class="flex max-w-md flex-col gap-1.5">
 								<label for="two-factor-key" class="text-sm font-medium">Key</label>
@@ -227,13 +222,12 @@
 				</div>
 				{#if settings.error}<p role="alert" class="text-danger-text text-sm">{settings.error}</p>{/if}
 			</div>
+			</div>
 		</section>
 
-		<section aria-labelledby="marks" class={SECTION}>
-			<div class="flex flex-col gap-2">
-				<h2 id="marks" class={H2}>Marks, karma and age</h2>
-				<p class="text-fg-muted">Your avatar shows one mark, staff before founder. Karma is the votes on the worlds you list in the gallery.</p>
-			</div>
+		<section aria-labelledby="marks" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="marks" class={PANEL_TITLE}>Marks, karma and age</h2></div>
+			<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-6">
 				{#if mark}
 					<div class="flex items-center gap-3">
@@ -243,18 +237,17 @@
 				{/if}
 				<div class="flex flex-wrap items-baseline gap-x-10 gap-y-2">
 					{#if karma.value !== undefined}
-						<p><span class="text-3xl font-semibold tabular-nums">{karma.value.toLocaleString('en-US')}</span> <span class="text-fg-muted">karma</span></p>
+						<p><span class="text-lg font-semibold tabular-nums">{karma.value.toLocaleString('en-US')}</span> <span class="text-fg-muted">karma</span></p>
 					{/if}
 					{#if account.createdAt}<p class="text-fg-muted">Joined {DATE.format(new Date(account.createdAt))}</p>{/if}
 				</div>
 			</div>
+			</div>
 		</section>
 
-		<section aria-labelledby="billing" class={SECTION}>
-			<div class="flex flex-col gap-2">
-				<h2 id="billing" class={H2}>Plan and billing</h2>
-				<p class="text-fg-muted">The plan your account is on, and the codes you were given.</p>
-			</div>
+		<section aria-labelledby="billing" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
+			<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-6">
 				{#if client}<PlanCodes {client} />{/if}
 				<TodoNote>
@@ -262,14 +255,14 @@
 					changing plan is one click.
 				</TodoNote>
 			</div>
+			</div>
 		</section>
 
-		<section aria-labelledby="data" class={SECTION}>
-			<div class="flex flex-col gap-2">
-				<h2 id="data" class={H2}>Your data</h2>
-				<p class="text-fg-muted">Take a copy of everything you have made, or delete your account.</p>
-			</div>
+		<section aria-labelledby="data" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="data" class={PANEL_TITLE}>Your data</h2></div>
+			<div class={PAGE_PANEL_BODY}>
 			<AccountData {exporting} {deleting} onexport={() => void exportEverything()} ondelete={() => void deleteEverything()} />
+			</div>
 		</section>
 	</div>
 {/if}

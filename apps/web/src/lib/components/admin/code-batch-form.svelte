@@ -20,7 +20,7 @@
 	/** The codes a batch makes unless the admin asks for another number. */
 	const DEFAULT_COUNT = 10;
 	const LABEL = 'font-medium';
-	const NOTE = 'text-fg-muted text-sm';
+	const NOTE = 'text-fg-muted text-xs';
 </script>
 
 <form method="POST" action="?/make" class="flex max-w-md flex-col gap-4" aria-labelledby={labelledBy}>

@@ -16,8 +16,8 @@
 	import HeldEntitlements from '#lib/components/admin/held-entitlements.svelte';
 	import OwnedWorlds from '#lib/components/admin/owned-worlds.svelte';
 	import Pager from '#lib/components/admin/pager.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { pageHref } from '#lib/paging.js';
+	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -31,8 +31,6 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const date = (iso: string) => DATE.format(new Date(iso));
 	const count = (value: number, one: string, many: string) => `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
-	const H3 = 'text-2xl font-semibold tracking-tight';
-	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
 	const FACTS = 'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 gap-y-2';
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const yesNo = (yes: boolean) => (yes ? 'Yes' : 'No');
@@ -42,20 +40,20 @@
 	<title>{name} · Admin · {SITE.name}</title>
 </svelte:head>
 
-<section class="{SITE_COLUMN} flex flex-col gap-3 pt-10">
-	<h2 class="text-4xl leading-tight font-semibold tracking-tight break-words">{name}</h2>
-	<div class="flex flex-wrap items-center gap-2">
-		{#if data.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
-		{#if account.founder}<span class={TAG}>{MARK_LABELS.founder}</span>{/if}
-		{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
-		<span class="text-fg-muted text-sm break-all">{account.id}</span>
+<div class="{PAGE_COLUMN} max-w-5xl">
+	<div class="flex flex-col gap-1.5">
+		<h2 class="text-lg font-semibold tracking-tight break-words">{name}</h2>
+		<div class="flex flex-wrap items-center gap-2">
+			{#if data.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
+			{#if account.founder}<span class={TAG}>{MARK_LABELS.founder}</span>{/if}
+			{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
+			<span class="text-fg-muted text-xs break-all">{account.id}</span>
+		</div>
 	</div>
-</section>
-
-<div class="{SITE_COLUMN} flex flex-col gap-12 py-10">
-	<section aria-labelledby="account" class={SECTION}>
-		<h3 id="account" class={H3}>Account</h3>
-		<dl class={FACTS}>
+	<section aria-labelledby="account" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h3 id="account" class={PANEL_TITLE}>Account</h3></div>
+		<div class={PAGE_PANEL_BODY}>
+			<dl class={FACTS}>
 			<dt class="text-fg-muted">Email</dt>
 			<dd class="break-all">{account.email ?? 'None'}</dd>
 			<dt class="text-fg-muted">Joined</dt>
@@ -74,14 +72,15 @@
 			<dd>{account.memberships === 0 ? 'No other worlds' : count(account.memberships, 'other world', 'other worlds')}</dd>
 			<dt class="text-fg-muted">Karma</dt>
 			<dd>{account.karma.toLocaleString('en-US')}</dd>
-		</dl>
+			</dl>
+		</div>
 	</section>
 
-	<section aria-labelledby="plan" class={SECTION}>
-		<h3 id="plan" class={H3}>Plan</h3>
-		<div class="flex flex-col gap-8">
+	<section aria-labelledby="plan" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h3 id="plan" class={PANEL_TITLE}>Plan</h3></div>
+		<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-4">
-				<p class="text-lg font-medium">{plan}</p>
+				<p class="text-base font-semibold">{plan}</p>
 				<dl class={FACTS}>
 					<dt class="text-fg-muted">Cloud worlds</dt>
 					<dd>{formatQuota(allowed.maxWorlds)}</dd>
@@ -102,9 +101,9 @@
 		</div>
 	</section>
 
-	<section aria-labelledby="worlds" class={SECTION}>
-		<h3 id="worlds" class={H3}>Worlds</h3>
-		<div class="flex flex-col gap-4">
+	<section aria-labelledby="worlds" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h3 id="worlds" class={PANEL_TITLE}>Worlds</h3></div>
+		<div class={PAGE_PANEL_BODY}>
 			<OwnedWorlds worlds={data.worlds.items} message={form?.worlds} />
 			{#if data.worlds.total > 0}
 				<Pager
@@ -118,8 +117,10 @@
 		</div>
 	</section>
 
-	<section aria-labelledby="standing" class={SECTION}>
-		<h3 id="standing" class={H3}>Suspend or delete</h3>
-		<AccountStanding email={account.email} suspendedAt={account.suspendedAt} self={data.self} message={form?.standing} />
+	<section aria-labelledby="standing" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h3 id="standing" class={PANEL_TITLE}>Suspend or delete</h3></div>
+		<div class={PAGE_PANEL_BODY}>
+			<AccountStanding email={account.email} suspendedAt={account.suspendedAt} self={data.self} message={form?.standing} />
+		</div>
 	</section>
 </div>

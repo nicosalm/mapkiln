@@ -1,6 +1,6 @@
 <!--
 	What an account takes with it and how it ends (PLAN D38, D92): everything exported as one
-	archive, and the account deleted for good, asked first with the export offered beside it.
+	archive, and the account deleted permanently, asked first with the export offered beside it.
 -->
 <script lang="ts">
 	import * as AlertDialog from '../ui/alert-dialog/index.js';
@@ -27,7 +27,7 @@
 	<div class={SETTING_ROW}>
 		<div class="flex flex-col">
 			<span class="font-medium">Export everything</span>
-			<span class="text-fg-muted text-sm">Every world you own as a .world file, and your account's details, in one zip.</span>
+			<span class="text-fg-muted text-xs">Every world you own as a .world file, and your account's details, in one zip.</span>
 		</div>
 		<Button variant="outline" size="sm" disabled={exporting} onclick={onexport}>
 			{exporting ? 'Exporting…' : 'Export'}
@@ -36,7 +36,7 @@
 	<div class="{SETTING_ROW} border-t pt-5">
 		<div class="flex flex-col">
 			<span class="font-medium">Delete account</span>
-			<span class="text-fg-muted text-sm">Deletes the worlds you own and your account for good. Worlds others own stay theirs.</span>
+			<span class="text-fg-muted text-xs">Permanently deletes your account and the worlds you own. Worlds owned by others are not affected.</span>
 		</div>
 		<Button variant="destructive" size="sm" onclick={() => (confirming = true)}>Delete account</Button>
 	</div>

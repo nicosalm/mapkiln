@@ -20,16 +20,16 @@
 {#if worlds.length === 0}
 	<p class="text-fg-muted">This account owns no cloud worlds.</p>
 {:else}
-	<ul class="flex flex-col divide-y rounded-md border" aria-label="Worlds it owns">
+	<ul class="flex flex-col divide-y" aria-label="Worlds it owns">
 		{#each worlds as world (world.id)}
-			<li class="flex flex-col gap-3 px-4 py-3">
+			<li class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
 				<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
 					<span class="flex flex-wrap items-center gap-2">
 						<span class="font-medium">{world.name}</span>
 						{#if world.deletedAt}<span class={TAG}>In the trash</span>{/if}
 						{#if world.takedownReason}<span class={TAG}>Taken down</span>{/if}
 					</span>
-					<span class="text-fg-muted flex flex-wrap gap-x-4 text-sm">
+					<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
 						<span>{formatBytes(world.docBytes)}</span>
 						<span>{VISIBILITY[world.visibility]}</span>
 						<span>{world.members === 1 ? '1 member' : `${world.members} members`}</span>

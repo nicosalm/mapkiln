@@ -188,6 +188,11 @@ export async function restoreCloudWorld(client: SupabaseClient, id: string): Pro
 	check(await client.rpc('restore_world', { p_id: id }));
 }
 
+/** Deletes a world in the trash permanently, its room and what is stored of it with it. */
+export async function deleteCloudWorld(client: SupabaseClient, id: string): Promise<void> {
+	check(await client.rpc('delete_world', { p_id: id }));
+}
+
 /** The access token the room's hello carries, refreshed by Supabase when it is near its end. */
 export async function accessToken(client: SupabaseClient): Promise<string | undefined> {
 	const { data } = await client.auth.getSession();

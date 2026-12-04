@@ -1,6 +1,7 @@
 <!--
-	The admin area's tabs (PLAN D43): accounts, the gallery's flags with how many worlds wait for
-	review, grant codes and stats, with the page open marked.
+	The admin area's tabs (PLAN D43), in the middle of its bar as the editor's stages are: accounts,
+	the gallery's flags with how many worlds wait for review, grant codes and stats, the page open
+	marked.
 -->
 <script lang="ts">
 	let { path, waiting }: { path: string; waiting: number } = $props();
@@ -13,15 +14,17 @@
 		{ href: '/admin/codes', label: 'Codes' },
 		{ href: '/admin/stats', label: 'Stats' },
 	] as const;
+	/** As the editor's stage switch draws a stage: joined outlined segments, the one open filled. */
 	const TAB =
-		'text-fg-muted hover:text-fg aria-[current=page]:text-fg aria-[current=page]:border-fg focus-visible:ring-focus-ring/50 -mb-px flex items-center gap-2 rounded-t-sm border-b-2 border-transparent py-3 font-medium outline-none focus-visible:ring-3';
-	const BADGE = 'bg-primary text-primary-foreground rounded-full px-1.5 text-xs leading-5 font-semibold tabular-nums';
+		'border-input hover:bg-muted aria-[current=page]:bg-muted focus-visible:ring-ring/50 relative -ml-px inline-flex h-8 items-center gap-1.5 border px-3 text-sm font-medium whitespace-nowrap outline-none first:ml-0 first:rounded-l-lg last:rounded-r-lg focus-visible:z-10 focus-visible:ring-3';
+	const BADGE = 'bg-fg text-surface text-2xs rounded-full px-1.5 py-0.5 font-semibold tabular-nums';
 
 	/** An account's own page is one of the accounts. */
-	const isCurrent = (href: string) => (href === ACCOUNTS ? path === ACCOUNTS || path.startsWith(`${ACCOUNTS}/accounts`) : path.startsWith(href));
+	const isCurrent = (href: string) =>
+		href === ACCOUNTS ? path === ACCOUNTS || path.startsWith(`${ACCOUNTS}/accounts`) : path.startsWith(href);
 </script>
 
-<nav aria-label="Admin" class="flex gap-6 border-b">
+<nav aria-label="Admin" class="flex">
 	{#each TABS as tab (tab.href)}
 		<a href={tab.href} class={TAB} aria-current={isCurrent(tab.href) ? 'page' : undefined}>
 			{tab.label}

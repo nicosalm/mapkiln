@@ -9,15 +9,13 @@
 	import CodeBatchForm from '#lib/components/admin/code-batch-form.svelte';
 	import CodeBatches from '#lib/components/admin/code-batches.svelte';
 	import Pager from '#lib/components/admin/pager.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { pageHref } from '#lib/paging.js';
+	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	const H2 = 'text-2xl font-semibold tracking-tight';
-	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
 
 	function batchHref(batch: string): string {
 		const params = new URLSearchParams(page.url.searchParams.toString());
@@ -30,17 +28,16 @@
 	<title>Codes · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{SITE_COLUMN} flex flex-col gap-12 py-10">
-	<section aria-labelledby="new-batch" class={SECTION}>
-		<div class="flex flex-col gap-2">
-			<h2 id="new-batch" class={H2}>New batch</h2>
-			<p class="text-fg-muted">People redeem a code in their account settings, or at {SITE.domain}/redeem/ followed by the code.</p>
+<div class="{PAGE_COLUMN} max-w-5xl">
+	<section aria-labelledby="new-batch" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="new-batch" class={PANEL_TITLE}>New batch</h2></div>
+		<div class={PAGE_PANEL_BODY}>
+			<CodeBatchForm labelledBy="new-batch" message={form?.message} />
 		</div>
-		<CodeBatchForm labelledBy="new-batch" message={form?.message} />
 	</section>
-	<section aria-labelledby="batches" class={SECTION}>
-		<h2 id="batches" class={H2}>Batches</h2>
-		<div class="flex flex-col gap-4">
+	<section aria-labelledby="batches" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="batches" class={PANEL_TITLE}>Batches</h2></div>
+		<div class={PAGE_PANEL_BODY}>
 			<CodeBatches batches={data.batches.items} shown={form?.made ?? data.shown} hrefOf={batchHref} />
 			{#if data.batches.total > 0}
 				<Pager

@@ -31,7 +31,7 @@
 			<h4 id="suspension" class="font-semibold">
 				{suspendedAt ? `Suspended since ${DATE.format(new Date(suspendedAt))}` : 'Suspend'}
 			</h4>
-			<p class="text-fg-muted text-sm">
+			<p class="text-fg-muted text-xs">
 				{suspendedAt
 					? 'The account cannot sign in until the suspension ends.'
 					: 'A suspended account cannot sign in. Sessions it already has open end within an hour. Its worlds leave the gallery.'}
@@ -45,7 +45,7 @@
 
 		<form method="POST" action="?/delete" class="flex max-w-md flex-col gap-2" aria-labelledby="deletion">
 			<h4 id="deletion" class="font-semibold">Delete</h4>
-			<p class="text-fg-muted text-sm">
+			<p class="text-fg-muted text-xs">
 				Permanently deletes the account and the worlds it owns. Worlds owned by other accounts are not affected.
 			</p>
 			{#if email}
@@ -55,7 +55,7 @@
 				<Input id="deletion-confirm" name={STANDING_FORM.confirm} required autocomplete="off" />
 				<Button type="submit" variant="destructive" class="self-start">Delete account</Button>
 			{:else}
-				<p class="text-fg-muted text-sm">This account has no email address to confirm with, so it cannot be deleted here.</p>
+				<p class="text-fg-muted text-xs">This account has no email address to confirm with, so it cannot be deleted here.</p>
 			{/if}
 		</form>
 

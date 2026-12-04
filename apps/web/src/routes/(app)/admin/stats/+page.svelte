@@ -8,7 +8,7 @@
 	import { WORLD_MAX_BYTES } from '@map/sync';
 	import { formatBytes } from '#lib/admin/format.js';
 	import DailyBars from '#lib/components/admin/daily-bars.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -66,7 +66,7 @@
 					note:
 						stats.foundersSold >= stats.founderPlaces
 							? 'No places are left.'
-							: `${count(stats.founderPlaces - stats.foundersSold)} places left. A refund returns its place.`,
+							: `${count(stats.founderPlaces - stats.foundersSold)} places left.`,
 				},
 				{
 					label: 'Granted by staff',
@@ -78,9 +78,7 @@
 	]);
 	const signups = $derived(stats.signups.map(({ day, accounts }) => ({ day, count: accounts })));
 
-	const H2 = 'text-2xl font-semibold tracking-tight';
-	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
-	const TABLE = 'w-full text-sm';
+	const TABLE = 'w-full';
 	const HEAD = 'text-fg-muted border-b text-left';
 	const CELL = 'py-2 pr-6 align-baseline';
 	const NUMBER = 'py-2 text-right align-baseline tabular-nums';
@@ -92,34 +90,32 @@
 	<title>Stats · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{SITE_COLUMN} flex flex-col gap-12 py-10">
-	<p class="text-fg-muted">Counts are as of now, by days in UTC. Guest worlds, which live only in browsers, are not counted.</p>
-
+<div class="{PAGE_COLUMN} max-w-5xl">
 	{#each groups as group (group.id)}
-		<section aria-labelledby="stats-{group.id}" class={SECTION}>
-			<h2 id="stats-{group.id}" class={H2}>{group.title}</h2>
-			<dl class="grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3">
+		<section aria-labelledby="stats-{group.id}" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="stats-{group.id}" class={PANEL_TITLE}>{group.title}</h2></div>
+			<dl class="grid grid-cols-2 gap-x-8 gap-y-5 p-4 sm:grid-cols-3 lg:grid-cols-5">
 				{#each group.figures as figure (figure.label)}
-					<div class="flex flex-col gap-1">
-						<dt class="text-fg-muted text-sm">{figure.label}</dt>
-						<dd class="text-3xl font-semibold tracking-tight tabular-nums">{figure.value}</dd>
-						{#if figure.note}<dd class="text-fg-muted text-sm">{figure.note}</dd>{/if}
+					<div class="flex flex-col gap-0.5">
+						<dt class="text-fg-muted text-xs">{figure.label}</dt>
+						<dd class="text-xl font-semibold tabular-nums">{figure.value}</dd>
+						{#if figure.note}<dd class="text-fg-muted text-xs">{figure.note}</dd>{/if}
 					</div>
 				{/each}
 			</dl>
 		</section>
 	{/each}
 
-	<section aria-labelledby="stats-signups" class={SECTION}>
-		<h2 id="stats-signups" class={H2}>Sign-ups</h2>
-		<DailyBars title="Sign-ups a day, the last 30 days" days={signups} units={['account', 'accounts']} />
+	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2></div>
+		<div class={PAGE_PANEL_BODY}>
+			<DailyBars title="Sign-ups a day, the last 30 days, in UTC" days={signups} units={['account', 'accounts']} />
+		</div>
 	</section>
 
-	<section aria-labelledby="stats-largest" class={SECTION}>
-		<div class="flex flex-col gap-2">
-			<h2 id="stats-largest" class={H2}>Largest worlds</h2>
-			<p class="text-fg-muted">A world can hold up to {formatBytes(WORLD_MAX_BYTES)}. Worlds in the trash count until they are deleted.</p>
-		</div>
+	<section aria-labelledby="stats-largest" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="stats-largest" class={PANEL_TITLE}>Largest worlds</h2></div>
+		<div class={PAGE_PANEL_BODY}>
 		{#if stats.largestWorlds.length === 0}
 			<p class="text-fg-muted">No world has stored anything yet.</p>
 		{:else}
@@ -129,7 +125,7 @@
 						<th scope="col" class="{CELL} font-normal">World</th>
 						<th scope="col" class="{CELL} font-normal">Owner</th>
 						<th scope="col" class="{NUMBER} pr-6 font-normal">Size</th>
-						<th scope="col" class="{NUMBER} font-normal">Of the limit</th>
+						<th scope="col" class="{NUMBER} font-normal">Of {formatBytes(WORLD_MAX_BYTES)}</th>
 					</tr>
 				</thead>
 				<tbody class="divide-y">
@@ -146,13 +142,12 @@
 				</tbody>
 			</table>
 		{/if}
+		</div>
 	</section>
 
-	<section aria-labelledby="stats-karma" class={SECTION}>
-		<div class="flex flex-col gap-2">
-			<h2 id="stats-karma" class={H2}>Most karma</h2>
-			<p class="text-fg-muted">Karma is the votes on the worlds an account lists in the gallery.</p>
-		</div>
+	<section aria-labelledby="stats-karma" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="stats-karma" class={PANEL_TITLE}>Most karma</h2></div>
+		<div class={PAGE_PANEL_BODY}>
 		{#if stats.mostKarma.length === 0}
 			<p class="text-fg-muted">No listed world has a vote yet.</p>
 		{:else}
@@ -175,5 +170,6 @@
 				</tbody>
 			</table>
 		{/if}
+		</div>
 	</section>
 </div>
