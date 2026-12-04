@@ -1,12 +1,17 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
+import { GRANT_MAX_DAYS } from '#lib/admin/forms.js';
+import { PAGE_PARAMS } from '#lib/admin/paging.js';
+import { pageIndexOf } from '#lib/paging.js';
 import { requireAdmin } from '#lib/server/admin/access.js';
 import {
 	accountNamed,
+	accountWorlds,
 	deleteAccount,
 	endGrant,
 	grantTo,
 	loadAccount,
+	ownedWorld,
 	parseDelete,
 	parseEnd,
 	parseGrant,
@@ -20,6 +25,7 @@ import {
 } from '#lib/server/admin/accounts.js';
 import { audited } from '#lib/server/admin/audit.js';
 import { requireService } from '#lib/server/admin/service.js';
+import { isStaff } from '#lib/server/staff.js';
 import { viewLink } from '#lib/worlds/links.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
@@ -33,18 +39,26 @@ function accountIdOf(params: { id: string }): string {
 	return parsed.data.toLowerCase();
 }
 
-export const load: PageServerLoad = async ({ locals, params }) => {
+export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const adminId = requireAdmin(locals);
 	const service = requireService();
 	const id = accountIdOf(params);
-	const account = await audited(
+	const pageIndex = pageIndexOf(url.searchParams.get(PAGE_PARAMS.page));
+	const [account, worlds] = await audited(
 		service,
 		adminId,
 		{ action: 'account.view', targetType: 'account', targetId: id },
-		() => loadAccount(service, id),
+		() => Promise.all([loadAccount(service, id), accountWorlds(service, id, pageIndex)]),
 	);
 	if (!account) error(HTTP.notFound, 'No account has this id.');
-	return { account, nowMs: Date.parse(account.now), self: id === adminId };
+	return {
+		account,
+		staff: isStaff(id),
+		worlds,
+		pageIndex,
+		nowMs: Date.parse(account.now),
+		self: id === adminId,
+	};
 };
 
 /** Suspends an account or ends its suspension, with the reason; an admin's own is left alone. */
@@ -53,10 +67,10 @@ async function standing({ locals, params, request }: RequestEvent, suspended: bo
 	const service = requireService();
 	const id = accountIdOf(params);
 	if (id === adminId) {
-		return fail(HTTP.conflict, { standing: 'An admin does not suspend their own account.' });
+		return fail(HTTP.conflict, { standing: 'You cannot suspend your own account.' });
 	}
 	const reason = parseReason(await request.formData());
-	if (!reason) return fail(HTTP.invalid, { standing: 'Give the reason.' });
+	if (!reason) return fail(HTTP.invalid, { standing: 'Enter a reason.' });
 	await audited(
 		service,
 		adminId,
@@ -79,8 +93,7 @@ export const actions: Actions = {
 		const grant = parseGrant(await request.formData());
 		if (!grant) {
 			return fail(HTTP.invalid, {
-				grant:
-					'Choose what to grant and give the reason. Days are a whole number, ten years at most.',
+				grant: `Choose what to grant and enter a reason. Days must be a whole number from 1 to ${GRANT_MAX_DAYS.toLocaleString('en-US')}.`,
 			});
 		}
 		await audited(
@@ -103,7 +116,7 @@ export const actions: Actions = {
 		const service = requireService();
 		const id = accountIdOf(params);
 		const end = parseEnd(await request.formData());
-		if (!end) return fail(HTTP.invalid, { end: 'Give the reason the grant ends.' });
+		if (!end) return fail(HTTP.invalid, { end: 'Enter a reason for ending the grant.' });
 		const ended = await audited(
 			service,
 			adminId,
@@ -128,14 +141,16 @@ export const actions: Actions = {
 		const service = requireService();
 		const id = accountIdOf(params);
 		if (id === adminId) {
-			return fail(HTTP.conflict, { standing: 'Delete your own account from your account page.' });
+			return fail(HTTP.conflict, {
+				standing: 'Delete your own account from your account settings.',
+			});
 		}
 		const account = await loadAccount(service, id);
 		if (!account) error(HTTP.notFound, 'No account has this id.');
 		const reason = parseDelete(await request.formData(), account.email);
 		if (!reason) {
 			return fail(HTTP.invalid, {
-				standing: 'Give the reason, and type the account’s email to confirm.',
+				standing: 'Enter a reason, and type the account’s email exactly to confirm.',
 			});
 		}
 		await audited(
@@ -154,11 +169,10 @@ export const actions: Actions = {
 		const asked = parseTransfer(await request.formData());
 		if (!asked) {
 			return fail(HTTP.invalid, {
-				worlds: 'Name the account by its id or its email, and give the reason.',
+				worlds: 'Enter the new owner’s account id or email, and a reason.',
 			});
 		}
-		const account = await loadAccount(service, id);
-		if (!account?.worlds.some((world) => world.id === asked.world)) {
+		if (!(await ownedWorld(service, id, asked.world))) {
 			return fail(HTTP.conflict, { worlds: 'That world is not this account’s.' });
 		}
 		const to = await accountNamed(service, asked.to);
@@ -184,9 +198,8 @@ export const actions: Actions = {
 		const service = requireService();
 		const id = accountIdOf(params);
 		const asked = parseWorldReason(await request.formData());
-		if (!asked) return fail(HTTP.invalid, { worlds: 'Give the reason the world comes back.' });
-		const account = await loadAccount(service, id);
-		if (!account?.worlds.some((world) => world.id === asked.world && world.deletedAt !== null)) {
+		if (!asked) return fail(HTTP.invalid, { worlds: 'Enter a reason for restoring the world.' });
+		if (!(await ownedWorld(service, id, asked.world))?.inTrash) {
 			return fail(HTTP.conflict, { worlds: 'That world is not in this account’s trash.' });
 		}
 		await audited(
@@ -208,9 +221,8 @@ export const actions: Actions = {
 		const service = requireService();
 		const id = accountIdOf(params);
 		const asked = parseWorldReason(await request.formData());
-		if (!asked) return fail(HTTP.invalid, { worlds: 'Give the reason the world is opened.' });
-		const account = await loadAccount(service, id);
-		if (!account?.worlds.some((world) => world.id === asked.world)) {
+		if (!asked) return fail(HTTP.invalid, { worlds: 'Enter a reason for opening the world.' });
+		if (!(await ownedWorld(service, id, asked.world))) {
 			return fail(HTTP.conflict, { worlds: 'That world is not this account’s.' });
 		}
 		const token = await audited(

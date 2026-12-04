@@ -1,12 +1,11 @@
 <!--
 	What an account holds beyond the free tier (PLAN D48): each row with where it came from and how
-	long it runs. A grant still running ends from here, with the reason, as a refund ends a purchase.
+	long it runs. A grant still running is ended from here, as a refund ends a purchase.
 -->
 <script lang="ts">
-	import { END_FORM, FOUNDER_PRODUCT, GRANT_LABELS, REASON_MAX_LENGTH } from '../../admin/forms';
+	import { END_FORM, FOUNDER_PRODUCT, GRANT_LABELS } from '../../admin/forms';
 	import type { HeldEntitlement } from '../../server/admin/accounts';
-	import { Button } from '../ui/button/index.js';
-	import { Input } from '../ui/input/index.js';
+	import ReasonAction from './reason-action.svelte';
 
 	let {
 		entitlements,
@@ -17,8 +16,8 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const SOURCES: Record<HeldEntitlement['source'], string> = {
 		grant: 'Granted',
-		purchase: 'Bought',
-		promo: 'From a code',
+		purchase: 'Purchased',
+		promo: 'Redeemed code',
 	};
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 
@@ -27,19 +26,18 @@
 			? GRANT_LABELS.founder
 			: held.tier
 				? GRANT_LABELS[held.tier]
-				: 'Grants of its own';
+				: 'Custom grants';
 	const dateOf = (iso: string) => DATE.format(new Date(iso));
 	const ended = (held: HeldEntitlement) => held.endsAt !== null && Date.parse(held.endsAt) <= nowMs;
 	const running = (held: HeldEntitlement) => Date.parse(held.startsAt) <= nowMs && !ended(held);
-	const span = (held: HeldEntitlement) => {
-		const from = `From ${dateOf(held.startsAt)}`;
-		if (held.endsAt === null) return `${from}, for good`;
-		return `${from}, ${ended(held) ? 'ended' : 'until'} ${dateOf(held.endsAt)}`;
-	};
+	const span = (held: HeldEntitlement) =>
+		held.endsAt === null
+			? `Since ${dateOf(held.startsAt)}, with no end date`
+			: `${dateOf(held.startsAt)} to ${dateOf(held.endsAt)}`;
 </script>
 
 {#if entitlements.length === 0}
-	<p class="text-fg-muted">Holds nothing beyond the free tier.</p>
+	<p class="text-fg-muted">No grants, codes or purchases.</p>
 {:else}
 	<ul class="flex flex-col divide-y rounded-md border" aria-label="Held">
 		{#each entitlements as held (held.id)}
@@ -54,12 +52,15 @@
 					{#if held.reason}<p class="text-fg-muted text-sm">{held.reason}</p>{/if}
 				</div>
 				{#if held.source === 'grant' && running(held)}
-					<form method="POST" action="?/end" class="flex items-center gap-2">
-						<input type="hidden" name={END_FORM.entitlement} value={held.id} />
-						<label for="end-{held.id}" class="sr-only">Why end {nameOf(held)}</label>
-						<Input id="end-{held.id}" name={END_FORM.reason} required maxlength={REASON_MAX_LENGTH} placeholder="Why end it" class="w-48" />
-						<Button type="submit" variant="outline">End</Button>
-					</form>
+					<ReasonAction
+						label="End grant"
+						title="End {nameOf(held)}"
+						says="The grant ends now. The account keeps what its other grants, codes and purchases give it."
+						action="?/end"
+						fields={{ [END_FORM.entitlement]: held.id }}
+						reasonName={END_FORM.reason}
+						destructive
+					/>
 				{/if}
 			</li>
 		{/each}

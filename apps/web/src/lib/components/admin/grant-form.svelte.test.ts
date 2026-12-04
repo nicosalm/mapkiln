@@ -8,13 +8,13 @@ import { DARK_CLASS, frame } from '../landing/test-frame';
 import GrantForm from './grant-form.svelte';
 
 describe('the grant form', () => {
-	it('asks for days except of the founder lifetime, which is for good', async () => {
+	it('asks for days except of the founder lifetime, which has no end date', async () => {
 		await render(GrantForm, { target: frame(480) });
 		const days = page.getByLabelText('Days');
 		await expect.element(days).toBeEnabled();
 		await page.getByLabelText('Founder lifetime').click();
 		await expect.element(days).toBeDisabled();
-		await expect.element(page.getByText('The founder lifetime is for good.')).toBeVisible();
+		await expect.element(page.getByText('The founder lifetime has no end date.')).toBeVisible();
 	});
 
 	it('is filled in from the keyboard alone', async () => {
@@ -32,13 +32,13 @@ describe('the grant form', () => {
 	});
 
 	it('says why it was refused', async () => {
-		await render(GrantForm, { target: frame(480), props: { message: 'Give the reason.' } });
-		await expect.element(page.getByRole('alert')).toHaveTextContent('Give the reason.');
+		await render(GrantForm, { target: frame(480), props: { message: 'Enter a reason.' } });
+		await expect.element(page.getByRole('alert')).toHaveTextContent('Enter a reason.');
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
-		await render(GrantForm, { target: frame(480), props: { message: 'Give the reason.' } });
+		await render(GrantForm, { target: frame(480), props: { message: 'Enter a reason.' } });
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

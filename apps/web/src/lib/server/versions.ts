@@ -2,7 +2,7 @@
 // as it stood before they restore another, written to R2 under their own session and listed by
 // Postgres only where they may edit the world. Read back the same way, for restoring.
 
-import { versionObject } from '@map/sync';
+import { versionObject, WORLD_MAX_BYTES } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 import { type PersonVersionKind, VERSION_FORM } from '../worlds/versions';
@@ -11,7 +11,7 @@ import { type PersonVersionKind, VERSION_FORM } from '../worlds/versions';
 export type VersionBlobs = Pick<R2Bucket, 'put' | 'get' | 'delete'>;
 
 /** The largest state kept: the world size limit (PLAN D87), to which the room holds every world. */
-export const VERSION_MAX_BYTES = 16_000_000;
+export const VERSION_MAX_BYTES = WORLD_MAX_BYTES;
 /** What Postgres answers where a world has had its day's versions (`private.versions_per_world_per_day()`). */
 const LIMIT_REACHED = '54000';
 

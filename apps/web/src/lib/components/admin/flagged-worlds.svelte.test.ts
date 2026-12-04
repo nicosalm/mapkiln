@@ -17,6 +17,7 @@ const FLAGGED: FlaggedWorld[] = [
 		visibility: 'listed',
 		ownerId: OWNER,
 		ownerName: 'Ada Lane',
+		flagCount: 3,
 		flags: [
 			{
 				id: crypto.randomUUID(),
@@ -51,24 +52,26 @@ describe('the flags in the admin area', () => {
 		await expect
 			.element(page.getByRole('link', { name: 'Ada Lane' }))
 			.toHaveAttribute('href', `/admin/accounts/${OWNER}`);
-		await expect.element(page.getByText('Hateful names')).toBeVisible();
+		await expect.element(page.getByText('Reason: Hateful names')).toBeVisible();
+		await expect.element(page.getByText('One older flag is not shown.')).toBeVisible();
 	});
 
 	it('takes a world down from the keyboard, the reason asked first', async () => {
 		await render(FlaggedWorlds, { target: frame(760), props: { worlds: FLAGGED } });
-		(page.getByText('Take it down').element() as HTMLElement).focus();
+		(page.getByRole('button', { name: 'Take down' }).element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
-		await userEvent.tab();
-		await expect.element(page.getByLabelText('Why take down Holt')).toHaveFocus();
-		await expect.element(page.getByLabelText('Why take down Holt')).toBeRequired();
+		const dialog = page.getByRole('dialog', { name: 'Take down “Holt”' });
+		await expect.element(dialog.getByLabelText('Reason')).toHaveFocus();
+		await expect.element(dialog.getByLabelText('Reason')).toBeRequired();
+		await expect.element(dialog.getByText(/its owner is emailed the reason/)).toBeVisible();
 	});
 
 	it('says when nothing waits and nothing is taken down', async () => {
 		const target = frame(760);
 		await render(FlaggedWorlds, { target, props: { worlds: [] } });
 		await render(TakenDownWorlds, { target, props: { worlds: [] } });
-		await expect.element(page.getByText('No flags are waiting.')).toBeVisible();
-		await expect.element(page.getByText('No world is taken down.')).toBeVisible();
+		await expect.element(page.getByText('No flags are waiting for review.')).toBeVisible();
+		await expect.element(page.getByText('No worlds are taken down.')).toBeVisible();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

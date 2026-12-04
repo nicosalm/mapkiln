@@ -1,37 +1,34 @@
 <!--
-	The admin area's front (PLAN D46): an account found by its email, its name or its id, the
-	newest listed first. Every search is kept in the audit log, as every account opened is.
+	The admin area's accounts (PLAN D46): found by email, name or id, or all of them, the newest
+	first, a page at a time, each with its marks and when it joined and was last seen.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { MARK_LABELS } from '#lib/account/marks.js';
 	import { QUERY_MAX_LENGTH, SEARCH_PARAM } from '#lib/admin/forms.js';
+	import { PAGE_PARAMS } from '#lib/admin/paging.js';
+	import Pager from '#lib/components/admin/pager.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { pageHref } from '#lib/paging.js';
+	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+	const date = (iso: string) => DATE.format(new Date(iso));
 	const ROW =
 		'hover:bg-surface-hover focus-visible:ring-focus-ring/50 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 outline-none focus-visible:ring-3';
+	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 </script>
 
 <svelte:head>
-	<title>Admin · {SITE.name}</title>
+	<title>Accounts · Admin · {SITE.name}</title>
 </svelte:head>
 
-<section class="{SITE_COLUMN} flex flex-col gap-4 pt-16 sm:pt-20">
-	<h1 class="text-5xl leading-none font-semibold tracking-tight">Admin</h1>
-	<nav aria-label="Admin" class="flex gap-4">
-		<a href="/admin/codes" class="underline underline-offset-2">Codes</a>
-		<a href="/admin/flags" class="underline underline-offset-2">Flags</a>
-		<a href="/admin/stats" class="underline underline-offset-2">Stats</a>
-	</nav>
-	<p class="text-fg-muted">Every search, and every account opened here, is kept in the audit log.</p>
-</section>
-
-<div class="{SITE_COLUMN} flex flex-col gap-8 py-12">
+<div class="{SITE_COLUMN} flex flex-col gap-6 py-10">
 	<search>
 		<form method="GET" class="flex max-w-xl gap-2">
 			<label for="find-account" class="sr-only">Find an account</label>
@@ -46,21 +43,36 @@
 		</form>
 	</search>
 
-	{#if data.accounts.length === 0}
-		<p class="text-fg-muted">{data.query ? `No account holds “${data.query}”.` : 'No accounts yet.'}</p>
-	{:else}
+	{#if data.accounts.items.length > 0}
 		<ul class="flex flex-col divide-y rounded-md border" aria-label="Accounts">
-			{#each data.accounts as account (account.id)}
+			{#each data.accounts.items as account (account.id)}
 				<li>
 					<a href="/admin/accounts/{account.id}" class={ROW}>
-						<span class="font-medium">{account.name ?? account.email ?? account.id}</span>
+						<span class="flex min-w-0 flex-wrap items-center gap-2">
+							<span class="font-medium break-all">{account.displayName ?? account.email ?? account.id}</span>
+							{#if account.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
+							{#if account.founder}<span class={TAG}>{MARK_LABELS.founder}</span>{/if}
+							{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
+						</span>
 						<span class="text-fg-muted flex flex-wrap gap-x-4 text-sm">
-							{#if account.name && account.email}<span>{account.email}</span>{/if}
-							<span>Joined {DATE.format(new Date(account.createdAt))}</span>
+							{#if account.displayName && account.email}<span class="break-all">{account.email}</span>{/if}
+							<span>Joined {date(account.createdAt)}</span>
+							<span>{account.lastSeenAt ? `Last seen ${date(account.lastSeenAt)}` : 'Never seen'}</span>
 						</span>
 					</a>
 				</li>
 			{/each}
 		</ul>
+	{:else if data.accounts.total === 0}
+		<p class="text-fg-muted">{data.query ? `No account matches “${data.query}”.` : 'There are no accounts yet.'}</p>
+	{/if}
+	{#if data.accounts.total > 0}
+		<Pager
+			total={data.accounts.total}
+			pageIndex={data.pageIndex}
+			href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
+			noun={['account', 'accounts']}
+			label="Pages of accounts"
+		/>
 	{/if}
 </div>

@@ -4,12 +4,6 @@ import { DEFAULT_GALLERY_ORDER, type GalleryOrder } from './gallery';
 export const GALLERY_PATH = '/gallery';
 export const GALLERY_PARAMS = { order: 'order', page: 'page' } as const;
 
-/** The page an address asks for, from nought; the first for anything not a page number. */
-export function pageIndexOf(value: string | null): number {
-	const page = Number(value);
-	return Number.isInteger(page) && page >= 1 ? page - 1 : 0;
-}
-
 /** The address of a page of the gallery, leaving out what is as the gallery opens. */
 export function galleryHref(order: GalleryOrder, pageIndex = 0): string {
 	const params = new URLSearchParams();

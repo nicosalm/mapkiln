@@ -10,6 +10,9 @@ import {
 	GRANT_MAX_DAYS,
 	PREFIX_MAX_LENGTH,
 } from '../../admin/forms';
+import { ADMIN_PAGE_ROWS } from '../../admin/paging';
+import type { Page } from '../../paging';
+import { pageSchema } from './accounts';
 
 const NONE = '';
 
@@ -83,24 +86,29 @@ export async function makeCodes(
 	return z.array(z.string()).parse(data);
 }
 
-const BatchesSchema = z.array(
-	z.object({
-		batch: z.string(),
-		tier: z.enum(CODE_TIERS),
-		days: z.number().nullable(),
-		expiresAt: z.string().nullable(),
-		made: z.number(),
-		redeemed: z.number(),
-		madeAt: z.string(),
-	}),
-);
+const BatchSchema = z.object({
+	batch: z.string(),
+	tier: z.enum(CODE_TIERS),
+	days: z.number().nullable(),
+	expiresAt: z.string().nullable(),
+	made: z.number(),
+	redeemed: z.number(),
+	madeAt: z.string(),
+});
 
-export type CodeBatch = z.infer<typeof BatchesSchema>[number];
+export type CodeBatch = z.infer<typeof BatchSchema>;
 
-export async function loadBatches(service: SupabaseClient): Promise<CodeBatch[]> {
-	const { data, error } = await service.rpc('admin_code_batches');
+/** The batches made, the newest first, a page at a time. */
+export async function codeBatches(
+	service: SupabaseClient,
+	pageIndex: number,
+): Promise<Page<CodeBatch>> {
+	const { data, error } = await service.rpc('admin_batches', {
+		p_limit: ADMIN_PAGE_ROWS,
+		p_offset: pageIndex * ADMIN_PAGE_ROWS,
+	});
 	if (error) throw new Error(error.message);
-	return BatchesSchema.parse(data);
+	return pageSchema(BatchSchema).parse(data);
 }
 
 const BatchCodesSchema = z.array(

@@ -1,6 +1,7 @@
 <!--
-	Granting one account a tier (PLAN D88): Regular or Ultimate for some days or for good, or the
-	founder lifetime, with the reason, which the audit log keeps before the grant is written.
+	Granting one account a tier (PLAN D88): Regular or Ultimate for a number of days or with no end
+	date, or the founder lifetime, with the reason, which the audit log keeps before the grant is
+	written.
 -->
 <script lang="ts">
 	import {
@@ -17,11 +18,12 @@
 	let { message }: { message?: string } = $props();
 
 	let what = $state<Grantable>('regular');
-	const forGood = $derived(what === 'founder');
+	const lifetime = $derived(what === 'founder');
+	const NOTE = 'text-fg-muted text-sm';
 </script>
 
 <form method="POST" action="?/grant" class="flex max-w-md flex-col gap-4" aria-labelledby="grant-tier">
-	<h3 id="grant-tier" class="font-semibold">Grant a tier</h3>
+	<h4 id="grant-tier" class="font-semibold">Grant a tier</h4>
 	<fieldset class="flex flex-col gap-2">
 		<legend class="sr-only">What to grant</legend>
 		{#each GRANTABLE as option (option)}
@@ -39,17 +41,18 @@
 			name={GRANT_FORM.days}
 			min={1}
 			max={GRANT_MAX_DAYS}
-			disabled={forGood}
+			disabled={lifetime}
 			aria-describedby="grant-days-note"
 			class="max-w-40"
 		/>
-		<span id="grant-days-note" class="text-fg-muted text-sm">
-			{forGood ? 'The founder lifetime is for good.' : 'Leave empty to grant it for good.'}
+		<span id="grant-days-note" class={NOTE}>
+			{lifetime ? 'The founder lifetime has no end date.' : 'Optional. If left blank, the grant has no end date.'}
 		</span>
 	</div>
 	<div class="flex flex-col gap-1">
 		<label for="grant-reason" class="font-medium">Reason</label>
-		<Input id="grant-reason" name={GRANT_FORM.reason} required maxlength={REASON_MAX_LENGTH} />
+		<Input id="grant-reason" name={GRANT_FORM.reason} required maxlength={REASON_MAX_LENGTH} aria-describedby="grant-reason-note" />
+		<span id="grant-reason-note" class={NOTE}>Recorded in the audit log before the grant is written.</span>
 	</div>
 	{#if message}
 		<p role="alert" class="text-danger-text text-sm">{message}</p>

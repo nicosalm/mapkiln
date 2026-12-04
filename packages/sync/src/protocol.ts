@@ -37,6 +37,9 @@ export type Hello = z.infer<typeof HelloSchema>;
 export const REFUSALS = ['update-app', 'server-behind', 'unauthorized', 'forbidden'] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
+/** The most of a world its room stores (PLAN D87): every deployment's `DOC_LIMIT_BYTES`. */
+export const WORLD_MAX_BYTES = 16_000_000;
+
 /** Why an edit the client sent was not kept (PLAN D100). */
 export const REJECTIONS = ['read-only', 'too-large'] as const;
 export type Rejection = (typeof REJECTIONS)[number];

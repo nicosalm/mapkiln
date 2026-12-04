@@ -14,46 +14,87 @@ import {
 	STANDING_FORM,
 	WORLD_FORM,
 } from '../../admin/forms';
+import { ADMIN_PAGE_MAX, ADMIN_PAGE_ROWS } from '../../admin/paging';
+import type { Page } from '../../paging';
 
-/** Accounts a search lists at most. */
-export const SEARCH_LIMIT = 50;
 const DAY_MS = 86_400_000;
+
+/** A page of a list as Postgres gives it, its items read through `item`. */
+export function pageSchema<T extends z.ZodType>(item: T) {
+	return z.object({ total: z.number(), items: z.array(item) });
+}
 
 const FoundSchema = z.object({
 	id: z.uuid(),
 	email: z.string().nullable(),
-	display_name: z.string().nullable(),
-	created_at: z.string(),
-	last_sign_in_at: z.string().nullable(),
+	displayName: z.string().nullable(),
+	createdAt: z.string(),
+	lastSeenAt: z.string().nullable(),
+	suspendedAt: z.string().nullable(),
+	founder: z.boolean(),
 });
 
-export interface FoundAccount {
-	id: string;
-	email?: string;
-	name?: string;
-	createdAt: string;
-	lastSignInAt?: string;
-}
+export type FoundAccount = z.infer<typeof FoundSchema>;
 
-export async function findAccounts(
+/** Accounts whose email or name holds the query, or whose id is it, the newest first, a page at a time. */
+export async function listAccounts(
 	service: SupabaseClient,
 	query: string,
-): Promise<FoundAccount[]> {
-	const { data, error } = await service.rpc('admin_find_accounts', {
+	pageIndex: number,
+	rows = ADMIN_PAGE_ROWS,
+): Promise<Page<FoundAccount>> {
+	const { data, error } = await service.rpc('admin_accounts', {
 		p_query: query,
-		p_limit: SEARCH_LIMIT,
+		p_limit: rows,
+		p_offset: pageIndex * rows,
 	});
 	if (error) throw new Error(error.message);
-	return z
-		.array(FoundSchema)
-		.parse(data)
-		.map((row) => ({
-			id: row.id,
-			email: row.email ?? undefined,
-			name: row.display_name ?? undefined,
-			createdAt: row.created_at,
-			lastSignInAt: row.last_sign_in_at ?? undefined,
-		}));
+	return pageSchema(FoundSchema).parse(data);
+}
+
+const OwnedWorldSchema = z.object({
+	id: z.uuid(),
+	name: z.string(),
+	docBytes: z.number().nullable(),
+	visibility: z.enum(['private', 'link', 'listed']),
+	updatedAt: z.string(),
+	deletedAt: z.string().nullable(),
+	/** Why staff took it down, while it is (PLAN D92). */
+	takedownReason: z.string().nullable(),
+	members: z.number(),
+});
+
+export type OwnedWorld = z.infer<typeof OwnedWorldSchema>;
+
+/** The worlds an account owns, the last edited first, a page at a time. */
+export async function accountWorlds(
+	service: SupabaseClient,
+	accountId: string,
+	pageIndex: number,
+): Promise<Page<OwnedWorld>> {
+	const { data, error } = await service.rpc('admin_account_worlds', {
+		p_user: accountId,
+		p_limit: ADMIN_PAGE_ROWS,
+		p_offset: pageIndex * ADMIN_PAGE_ROWS,
+	});
+	if (error) throw new Error(error.message);
+	return pageSchema(OwnedWorldSchema).parse(data);
+}
+
+/** One of an account's worlds, and whether it is in the trash; undefined where it owns no such world. */
+export async function ownedWorld(
+	service: SupabaseClient,
+	accountId: string,
+	worldId: string,
+): Promise<{ inTrash: boolean } | undefined> {
+	const { data, error } = await service
+		.from('worlds')
+		.select('deleted_at')
+		.eq('id', worldId)
+		.eq('owner_id', accountId)
+		.maybeSingle<{ deleted_at: string | null }>();
+	if (error) throw new Error(error.message);
+	return data ? { inTrash: data.deleted_at !== null } : undefined;
 }
 
 const AccountSchema = z.object({
@@ -62,20 +103,12 @@ const AccountSchema = z.object({
 	displayName: z.string().nullable(),
 	createdAt: z.string(),
 	lastSignInAt: z.string().nullable(),
+	lastSeenAt: z.string().nullable(),
 	secondFactor: z.boolean(),
-	worlds: z.array(
-		z.object({
-			id: z.uuid(),
-			name: z.string(),
-			docBytes: z.number().nullable(),
-			visibility: z.enum(['private', 'link', 'listed']),
-			updatedAt: z.string(),
-			deletedAt: z.string().nullable(),
-			/** Why staff took it down, while it is (PLAN D92). */
-			takedownReason: z.string().nullable(),
-			members: z.number(),
-		}),
-	),
+	founder: z.boolean(),
+	karma: z.number(),
+	worldCount: z.number(),
+	trashCount: z.number(),
 	memberships: z.number(),
 	entitlements: z.array(
 		z.object({
@@ -254,10 +287,11 @@ export async function accountNamed(
 	service: SupabaseClient,
 	named: string,
 ): Promise<string | undefined> {
-	const found = await findAccounts(service, named);
+	const found = await listAccounts(service, named, 0, ADMIN_PAGE_MAX);
 	const wanted = named.toLowerCase();
-	return found.find((account) => account.id === wanted || account.email?.toLowerCase() === wanted)
-		?.id;
+	return found.items.find(
+		(account) => account.id === wanted || account.email?.toLowerCase() === wanted,
+	)?.id;
 }
 
 export async function transferWorld(

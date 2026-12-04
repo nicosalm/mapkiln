@@ -2,10 +2,18 @@
 // world from it, is kept in the audit log before it runs.
 import { env } from 'cloudflare:workers';
 import { fail, redirect } from '@sveltejs/kit';
+import { PAGE_PARAMS } from '#lib/admin/paging.js';
+import { pageIndexOf } from '#lib/paging.js';
 import { requireAdmin } from '#lib/server/admin/access.js';
 import { parseWorldReason, viewToken } from '#lib/server/admin/accounts.js';
 import { audited } from '#lib/server/admin/audit.js';
-import { dismissFlags, liftTakedown, loadFlags, takeDown } from '#lib/server/admin/flags.js';
+import {
+	dismissFlags,
+	flaggedWorlds,
+	liftTakedown,
+	takeDown,
+	takenDownWorlds,
+} from '#lib/server/admin/flags.js';
 import { requireService } from '#lib/server/admin/service.js';
 import { takedownEmail } from '#lib/server/email/messages.js';
 import { sendAll } from '#lib/server/email/send.js';
@@ -13,17 +21,21 @@ import { viewLink } from '#lib/worlds/links.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const HTTP = { seeOther: 303, invalid: 422 } as const;
-const NO_REASON = 'Give the reason.';
+const NO_REASON = 'Enter a reason.';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const adminId = requireAdmin(locals);
 	const service = requireService();
-	return audited(
+	const flaggedPage = pageIndexOf(url.searchParams.get(PAGE_PARAMS.page));
+	const takenDownPage = pageIndexOf(url.searchParams.get(PAGE_PARAMS.takenDown));
+	const [flagged, takenDown] = await audited(
 		service,
 		adminId,
 		{ action: 'flags.view', targetType: 'flags', targetId: '' },
-		() => loadFlags(service),
+		() =>
+			Promise.all([flaggedWorlds(service, flaggedPage), takenDownWorlds(service, takenDownPage)]),
 	);
+	return { flagged, takenDown, flaggedPage, takenDownPage };
 };
 
 /** The admin, the service role and what the form asks of a world, or why it cannot be done. */
@@ -61,7 +73,7 @@ export const actions: Actions = {
 			{ action: 'flags.dismiss', targetType: 'world', targetId: world.world, reason: world.reason },
 			() => dismissFlags(service, world.world, adminId),
 		);
-		return { done: 'Its flags are dismissed.' };
+		return { done: 'Flags dismissed.' };
 	},
 
 	takeDown: async (event) => {
@@ -79,16 +91,16 @@ export const actions: Actions = {
 			() => takeDown(service, world.world, adminId, world.reason),
 		);
 		if (!taken.ownerEmail || !env.EMAIL)
-			return { done: 'Taken down. Its owner has no address to email.' };
+			return { done: 'Taken down. The owner has no email address to notify.' };
 		try {
 			await sendAll(env.EMAIL, [
 				takedownEmail({ to: taken.ownerEmail, worldName: taken.worldName, reason: world.reason }),
 			]);
 		} catch (error) {
 			console.error('the takedown email was not sent', error);
-			return { done: 'Taken down, but the email to its owner did not go.' };
+			return { done: 'Taken down, but the email to the owner could not be sent.' };
 		}
-		return { done: 'Taken down, and its owner emailed the reason.' };
+		return { done: 'Taken down. The owner was emailed the reason.' };
 	},
 
 	lift: async (event) => {
@@ -105,6 +117,6 @@ export const actions: Actions = {
 			},
 			() => liftTakedown(service, world.world),
 		);
-		return { done: 'The takedown is lifted.' };
+		return { done: 'Takedown lifted.' };
 	},
 };

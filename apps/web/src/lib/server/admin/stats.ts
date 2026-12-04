@@ -20,6 +20,30 @@ const StatsSchema = z.object({
 	firstWeekCohort: z.number(),
 	firstWeekReturned: z.number(),
 	signups: z.array(z.object({ day: z.string(), accounts: z.number() })),
+	/** The founder lifetimes the offer sells (PLAN D87), those sold and not refunded, and those staff granted. */
+	founderPlaces: z.number(),
+	foundersSold: z.number(),
+	foundersGranted: z.number(),
+	/** The largest worlds, the trash's included as it is still stored. */
+	largestWorlds: z.array(
+		z.object({
+			id: z.uuid(),
+			name: z.string(),
+			ownerId: z.uuid(),
+			ownerName: z.string().nullable(),
+			ownerEmail: z.string().nullable(),
+			docBytes: z.number(),
+			deletedAt: z.string().nullable(),
+		}),
+	),
+	mostKarma: z.array(
+		z.object({
+			id: z.uuid(),
+			name: z.string().nullable(),
+			email: z.string().nullable(),
+			karma: z.number(),
+		}),
+	),
 });
 
 export type AdminStats = z.infer<typeof StatsSchema>;

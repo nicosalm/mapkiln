@@ -23,6 +23,7 @@ export {
 	type Role,
 	roomPath,
 	type ServerMessage,
+	WORLD_MAX_BYTES,
 } from './protocol';
 export {
 	type Connection,

@@ -28,10 +28,10 @@ describe('an account’s standing', () => {
 		await expect
 			.element(page.getByRole('heading', { name: 'Suspended since Dec 3, 2026' }))
 			.toBeVisible();
-		await expect.element(page.getByRole('button', { name: 'End the suspension' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'End suspension' })).toBeVisible();
 	});
 
-	it('leaves an admin’s own account to its account page', async () => {
+	it('leaves an admin’s own account to their account settings', async () => {
 		await render(AccountStanding, {
 			target: frame(560),
 			props: { email: EMAIL, suspendedAt: null, self: true },
@@ -62,7 +62,7 @@ describe('an account’s standing', () => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
 		await render(AccountStanding, {
 			target: frame(560),
-			props: { email: EMAIL, suspendedAt: null, self: false, message: 'Give the reason.' },
+			props: { email: EMAIL, suspendedAt: null, self: false, message: 'Enter a reason.' },
 		});
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});

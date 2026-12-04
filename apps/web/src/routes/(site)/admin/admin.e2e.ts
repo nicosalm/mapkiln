@@ -31,6 +31,14 @@ test.describe.configure({ mode: 'serial' });
 const factOf = (facts: Locator, term: string) =>
 	facts.locator('dt', { hasText: term }).locator('xpath=following-sibling::dd[1]');
 
+/** Runs an action that asks why first: its button, then its dialog's reason and submit button. */
+async function actWithReason(page: Page, row: Locator, button: string, reason: string) {
+	await row.getByRole('button', { name: button, exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Reason').fill(reason);
+	await dialog.getByRole('button', { name: button, exact: true }).click();
+}
+
 async function turnOnTwoFactor(page: Page) {
 	await page.goto('/account');
 	await page.getByRole('button', { name: 'Turn on' }).click();
@@ -71,6 +79,9 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await signInAsAdmin(page);
 	await page.goto('/admin');
 	await expect(page.getByRole('heading', { name: 'Admin', level: 1 })).toBeVisible();
+	await expect(
+		page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Accounts' }),
+	).toHaveAttribute('aria-current', 'page');
 
 	const email = freshEmail('granted');
 	const id = await makeAccount(email);
@@ -79,7 +90,7 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await page.getByRole('link', { name: email }).click();
 	const plan = page.getByRole('region', { name: 'Plan' });
 	const facts = plan.locator('dl');
-	await expect(plan.getByText('Holds nothing beyond the free tier.')).toBeVisible();
+	await expect(plan.getByText('No grants, codes or purchases.')).toBeVisible();
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
 
 	await plan.getByLabel('Regular').check();
@@ -90,8 +101,7 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await expect(held).toContainText('Regular');
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('50');
 
-	await held.getByLabel('Why end Regular').fill('Done testing');
-	await held.getByRole('button', { name: 'End' }).click();
+	await actWithReason(page, held, 'End grant', 'Done testing');
 	await expect(held).toContainText('Ended');
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
 
@@ -106,10 +116,14 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 		Date.parse(granted?.created_at ?? ''),
 	);
 
-	await page.goto('/admin');
-	await page.getByRole('link', { name: 'Stats' }).click();
-	await expect(page.getByRole('heading', { name: 'Stats', level: 1 })).toBeVisible();
-	await expect(page.getByText('Accounts', { exact: true })).toBeVisible();
+	const stats = page
+		.getByRole('navigation', { name: 'Admin' })
+		.getByRole('link', { name: 'Stats' });
+	await stats.click();
+	await expect(stats).toHaveAttribute('aria-current', 'page');
+	await expect(page.getByRole('heading', { name: 'Founder lifetime' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Largest worlds' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Most karma' })).toBeVisible();
 	await expect(
 		page.getByRole('group', { name: 'Sign-ups a day, the last 30 days' }).getByRole('button'),
 	).toHaveCount(30);
@@ -141,9 +155,7 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	await ownerPage.close();
 	await page.reload();
 	const toRead = worlds.getByRole('listitem').filter({ hasText: 'Untitled world' });
-	await toRead.getByText('Open to read').click();
-	await toRead.getByLabel('Why open Untitled world').fill('A report of a stolen map');
-	await toRead.getByRole('button', { name: 'Open' }).click();
+	await actWithReason(page, toRead, 'Open to read', 'A report of a stolen map');
 	await expect(page).toHaveURL(new RegExp(`/w/${made}#view=`));
 	await expect(
 		page.getByRole('application', { name: 'Map canvas' }).locator('canvas'),
@@ -152,16 +164,15 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0);
 	await page.goto(`/admin/accounts/${owner}`);
 	const holtRow = worlds.getByRole('listitem').filter({ hasText: 'Holt' });
-	await holtRow.getByText('Give to another account').click();
-	await holtRow.getByLabel('Account to give Holt to').fill(heirEmail);
-	await holtRow.getByLabel('Why give Holt away').fill('The group moved to its new leader');
-	await holtRow.getByRole('button', { name: 'Give' }).click();
+	await holtRow.getByRole('button', { name: 'Give to another account' }).click();
+	await page.getByRole('dialog').getByLabel('New owner').fill(heirEmail);
+	await page.getByRole('dialog').getByLabel('Reason').fill('The group moved to its new leader');
+	await page.getByRole('dialog').getByRole('button', { name: 'Give to another account' }).click();
 	await expect(worlds.getByRole('listitem').filter({ hasText: 'Holt' })).toHaveCount(0);
 	expect((await worldRow(holt))?.owner_id).toBe(heir);
 
 	const goneRow = worlds.getByRole('listitem').filter({ hasText: 'Gone' });
-	await goneRow.getByLabel('Why bring back Gone').fill('Moved to the trash by mistake');
-	await goneRow.getByRole('button', { name: 'Bring back' }).click();
+	await actWithReason(page, goneRow, 'Restore', 'Moved to the trash by mistake');
 	await expect(goneRow.getByText('In the trash')).toHaveCount(0);
 	expect((await worldRow(gone))?.deleted_at).toBeNull();
 
@@ -181,7 +192,7 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	}
 	await expect(suspended).toBeVisible();
 	await standing.getByLabel('Reason').first().fill('Cleared on appeal');
-	await standing.getByRole('button', { name: 'End the suspension' }).click();
+	await standing.getByRole('button', { name: 'End suspension' }).click();
 	await expect(standing.getByRole('button', { name: 'Suspend' })).toBeVisible();
 
 	await page.goto(`/admin/accounts/${heir}`);
@@ -236,16 +247,17 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 	await expect(flagger.getByRole('button', { name: 'You flagged this world' })).toBeVisible();
 
 	await page.goto('/admin');
-	await page.getByRole('link', { name: 'Flags' }).click();
+	await page
+		.getByRole('navigation', { name: 'Admin' })
+		.getByRole('link', { name: /^Flags/ })
+		.click();
 	const flagged = page
 		.getByRole('list', { name: 'Flagged worlds' })
 		.getByRole('listitem')
 		.filter({ hasText: note });
-	await flagged.getByText('Take it down').click();
-	await flagged.getByLabel('Why take down Untitled world').fill(reason);
-	await flagged.getByRole('button', { name: 'Take down' }).click();
+	await actWithReason(page, flagged, 'Take down', reason);
 	await expect(page.getByRole('status')).toHaveText(
-		'Taken down, and its owner emailed the reason.',
+		'Taken down. The owner was emailed the reason.',
 	);
 
 	await ownerPage.reload();
@@ -259,10 +271,8 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 		.getByRole('list', { name: 'Worlds taken down' })
 		.getByRole('listitem')
 		.filter({ hasText: reason });
-	await takenDown.getByText('Lift the takedown', { exact: true }).click();
-	await takenDown.getByLabel('Why lift the takedown of Untitled world').fill('Names changed');
-	await takenDown.getByRole('button', { name: 'Lift' }).click();
-	await expect(page.getByRole('status')).toHaveText('The takedown is lifted.');
+	await actWithReason(page, takenDown, 'Lift takedown', 'Names changed');
+	await expect(page.getByRole('status')).toHaveText('Takedown lifted.');
 	await ownerPage.reload();
 	await ownerPage.getByRole('button', { name: 'Share' }).click();
 	await expect(ownerPage.getByRole('radio', { name: 'Gallery' })).toBeEnabled();
@@ -284,14 +294,17 @@ test('an admin makes a batch of codes, and one followed from its link puts an ac
 	await signInAsAdmin(page);
 	const batch = `Testers ${crypto.randomUUID().slice(0, 8)}`;
 	await page.goto('/admin');
-	await page.getByRole('link', { name: 'Codes' }).click();
-	await page.getByLabel('What it is for').fill(batch);
+	await page
+		.getByRole('navigation', { name: 'Admin' })
+		.getByRole('link', { name: 'Codes' })
+		.click();
+	await page.getByLabel('Batch name').fill(batch);
 	await page.getByLabel('Prefix').fill('e2e');
 	await page.getByLabel('Days').fill('30');
-	await page.getByLabel('How many').fill('2');
-	await page.getByRole('button', { name: 'Make' }).click();
+	await page.getByLabel('Number of codes').fill('2');
+	await page.getByRole('button', { name: 'Create batch' }).click();
 	const codes = (
-		await page.getByLabel('2 codes not yet redeemed, one to a line').inputValue()
+		await page.getByLabel('2 codes not yet redeemed, one per line').inputValue()
 	).split('\n');
 	expect(codes).toHaveLength(2);
 	expect(codes[0]).toMatch(/^E2E-\w{4}-\w{4}-\w{4}$/);

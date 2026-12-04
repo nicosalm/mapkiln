@@ -258,15 +258,20 @@ describe('an account’s standing and its worlds', () => {
 	});
 
 	it('names another account by its id or its whole email, never by part of one', async () => {
-		const found = [
-			{
-				id: ADA,
-				email: 'ada@example.com',
-				display_name: null,
-				created_at: '2026-12-01',
-				last_sign_in_at: null,
-			},
-		];
+		const found = {
+			total: 1,
+			items: [
+				{
+					id: ADA,
+					email: 'ada@example.com',
+					displayName: null,
+					createdAt: '2026-12-01',
+					lastSeenAt: null,
+					suspendedAt: null,
+					founder: false,
+				},
+			],
+		};
 		const service = {
 			rpc: async () => ({ data: found, error: null }),
 		} as unknown as SupabaseClient;

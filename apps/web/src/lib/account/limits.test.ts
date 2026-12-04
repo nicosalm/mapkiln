@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { ADMIN_PAGE_MAX } from '../admin/paging';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
@@ -30,4 +31,8 @@ it('holds names and descriptions to the lengths Postgres holds them to', () => {
 
 it('says the trash keeps a world as long as Postgres keeps it', () => {
 	expect(sqlLimit('trash_days')).toBe(TRASH_DAYS);
+});
+
+it('asks for no more of an admin list at once than Postgres gives', () => {
+	expect(sqlLimit('admin_page_max')).toBe(ADMIN_PAGE_MAX);
 });

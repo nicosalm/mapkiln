@@ -19,7 +19,7 @@
 </script>
 
 {#if self}
-	<p class="text-fg-muted">This is your own account. Its standing changes from your account page.</p>
+	<p class="text-fg-muted">You cannot suspend or delete your own account here. Delete it from your account settings.</p>
 {:else}
 	<div class="flex flex-col gap-8">
 		<form
@@ -28,34 +28,34 @@
 			class="flex max-w-md flex-col gap-2"
 			aria-labelledby="suspension"
 		>
-			<h3 id="suspension" class="font-semibold">
+			<h4 id="suspension" class="font-semibold">
 				{suspendedAt ? `Suspended since ${DATE.format(new Date(suspendedAt))}` : 'Suspend'}
-			</h3>
+			</h4>
 			<p class="text-fg-muted text-sm">
 				{suspendedAt
-					? 'It cannot sign in until the suspension ends.'
-					: 'A suspended account cannot sign in, and a session it has open ends within the hour.'}
+					? 'The account cannot sign in until the suspension ends.'
+					: 'A suspended account cannot sign in. Sessions it already has open end within an hour. Its worlds leave the gallery.'}
 			</p>
 			<label for="suspension-reason" class="font-medium">Reason</label>
 			<div class="flex gap-2">
 				<Input id="suspension-reason" name={STANDING_FORM.reason} required maxlength={REASON_MAX_LENGTH} />
-				<Button type="submit" variant="outline">{suspendedAt ? 'End the suspension' : 'Suspend'}</Button>
+				<Button type="submit" variant="outline">{suspendedAt ? 'End suspension' : 'Suspend'}</Button>
 			</div>
 		</form>
 
 		<form method="POST" action="?/delete" class="flex max-w-md flex-col gap-2" aria-labelledby="deletion">
-			<h3 id="deletion" class="font-semibold">Delete</h3>
+			<h4 id="deletion" class="font-semibold">Delete</h4>
 			<p class="text-fg-muted text-sm">
-				Deletes the account and the worlds it owns, for good, and leaves the worlds it was in to their owners.
+				Permanently deletes the account and the worlds it owns. Worlds owned by other accounts are not affected.
 			</p>
 			{#if email}
 				<label for="deletion-reason" class="font-medium">Reason</label>
 				<Input id="deletion-reason" name={STANDING_FORM.reason} required maxlength={REASON_MAX_LENGTH} />
-				<label for="deletion-confirm" class="font-medium break-all">Type {email} to confirm</label>
+				<label for="deletion-confirm" class="font-medium">Type <span class="break-all">{email}</span> to confirm</label>
 				<Input id="deletion-confirm" name={STANDING_FORM.confirm} required autocomplete="off" />
 				<Button type="submit" variant="destructive" class="self-start">Delete account</Button>
 			{:else}
-				<p class="text-fg-muted text-sm">An account with no email cannot be confirmed for deletion here.</p>
+				<p class="text-fg-muted text-sm">This account has no email address to confirm with, so it cannot be deleted here.</p>
 			{/if}
 		</form>
 

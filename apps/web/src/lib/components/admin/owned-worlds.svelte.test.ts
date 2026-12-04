@@ -4,7 +4,7 @@ import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import type { AdminAccount } from '../../server/admin/accounts';
+import type { OwnedWorld } from '../../server/admin/accounts';
 import { DARK_CLASS, frame } from '../landing/test-frame';
 import OwnedWorlds from './owned-worlds.svelte';
 
@@ -12,7 +12,7 @@ const world = (
 	name: string,
 	deletedAt: string | null,
 	takedownReason: string | null = null,
-): AdminAccount['worlds'][number] => ({
+): OwnedWorld => ({
 	id: crypto.randomUUID(),
 	name,
 	docBytes: 2_400_000,
@@ -29,25 +29,30 @@ const WORLDS = [
 ];
 
 describe('the worlds an account owns', () => {
-	it('gives a world to another account, and brings one back from the trash', async () => {
+	it('gives a world to another account, and restores one from the trash', async () => {
 		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
 		const rows = page.getByRole('list', { name: 'Worlds it owns' }).getByRole('listitem');
 		await expect.element(rows.nth(0).getByText('2.4 MB')).toBeVisible();
-		await rows.nth(0).getByText('Give to another account').click();
-		await expect.element(page.getByLabelText('Account to give Holt to')).toBeVisible();
-		await expect.element(rows.nth(1).getByRole('button', { name: 'Bring back' })).toBeVisible();
-		await expect.element(rows.nth(1).getByText('Open to read')).toBeVisible();
-		await expect.element(rows.nth(1).getByText('Give to another account')).not.toBeInTheDocument();
+		await expect.element(rows.nth(0).getByText('3 members')).toBeVisible();
+		await rows.nth(0).getByRole('button', { name: 'Give to another account' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Give “Holt” to another account' });
+		await expect.element(dialog.getByLabelText('New owner')).toBeRequired();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(rows.nth(1).getByRole('button', { name: 'Restore' })).toBeVisible();
+		await expect.element(rows.nth(1).getByRole('button', { name: 'Open to read' })).toBeVisible();
+		await expect
+			.element(rows.nth(1).getByRole('button', { name: 'Give to another account' }))
+			.not.toBeInTheDocument();
 		await expect.element(rows.nth(2).getByText('Taken down')).toBeVisible();
 	});
 
-	it('opens a world’s transfer from the keyboard', async () => {
+	it('opens a world’s transfer from the keyboard, at the new owner', async () => {
 		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
-		// From the summary: a first Tab from the page itself may land outside the test's frame.
-		(page.getByText('Give to another account').first().element() as HTMLElement).focus();
+		(
+			page.getByRole('button', { name: 'Give to another account' }).first().element() as HTMLElement
+		).focus();
 		await userEvent.keyboard('{Enter}');
-		await userEvent.tab();
-		await expect.element(page.getByLabelText('Account to give Holt to')).toHaveFocus();
+		await expect.element(page.getByLabelText('New owner')).toHaveFocus();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

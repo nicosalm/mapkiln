@@ -3,7 +3,8 @@
 // (D91).
 import { markOf } from '#lib/account/marks.js';
 import { DEFAULT_GALLERY_ORDER, galleryPage, isGalleryOrder } from '#lib/gallery/gallery.js';
-import { GALLERY_PARAMS, pageIndexOf } from '#lib/gallery/pages.js';
+import { GALLERY_PARAMS } from '#lib/gallery/pages.js';
+import { pageIndexOf } from '#lib/paging.js';
 import { isStaff } from '#lib/server/staff.js';
 import { requestSupabase } from '#lib/server/supabase.js';
 import type { PageServerLoad } from './$types';

@@ -46,9 +46,9 @@ describe('what an account holds', () => {
 		});
 		const rows = page.getByRole('list', { name: 'Held' }).getByRole('listitem');
 		const said = (index: number) => rows.nth(index).element().textContent ?? '';
-		await expect.poll(() => said(0)).toMatch(/Founder lifetime.*Bought.*for good/s);
-		expect(said(1)).toMatch(/Regular.*Granted.*until/s);
-		expect(said(2)).toMatch(/Ended.*ended/s);
+		await expect.poll(() => said(0)).toMatch(/Founder lifetime.*Purchased.*with no end date/s);
+		expect(said(1)).toMatch(/Regular.*Granted.*2026 to Dec/s);
+		expect(said(2)).toMatch(/Ended.*2026 to Dec/s);
 	});
 
 	it('ends from here only a grant still running', async () => {
@@ -56,10 +56,10 @@ describe('what an account holds', () => {
 			target: frame(720),
 			props: { entitlements: HELD, nowMs: NOW_MS },
 		});
-		const ends = page.getByRole('button', { name: 'End' });
+		const ends = page.getByRole('button', { name: 'End grant' });
 		await expect.poll(() => ends.elements().length).toBe(1);
 		const rows = page.getByRole('list', { name: 'Held' }).getByRole('listitem');
-		await expect.element(rows.nth(1).getByRole('button', { name: 'End' })).toBeVisible();
+		await expect.element(rows.nth(1).getByRole('button', { name: 'End grant' })).toBeVisible();
 	});
 
 	it('says when it holds nothing', async () => {
@@ -67,7 +67,7 @@ describe('what an account holds', () => {
 			target: frame(720),
 			props: { entitlements: [], nowMs: NOW_MS },
 		});
-		await expect.element(page.getByText('Holds nothing beyond the free tier.')).toBeVisible();
+		await expect.element(page.getByText('No grants, codes or purchases.')).toBeVisible();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
