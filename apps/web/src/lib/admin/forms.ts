@@ -21,5 +21,21 @@ export const REASON_MAX_LENGTH = 500;
 export const QUERY_MAX_LENGTH = 200;
 /** The longest grant in days, ten years; longer is for good. */
 export const GRANT_MAX_DAYS = 3650;
-/** The product a founder's row names, which the founder mark reads (PLAN D87, D91). */
-export const FOUNDER_PRODUCT = 'founder_lifetime';
+export { FOUNDER_PRODUCT } from '../account/marks';
+
+/** A batch of grant codes (PLAN D88): what it is for, a prefix, the tier, how many days, until when it redeems, how many. */
+export const CODE_FORM = {
+	batch: 'batch',
+	prefix: 'prefix',
+	tier: 'tier',
+	days: 'days',
+	expires: 'expires',
+	count: 'count',
+} as const;
+export const CODE_TIERS = ['regular', 'ultimate'] as const;
+/** The batch whose codes the codes page shows. */
+export const BATCH_PARAM = 'batch';
+export const BATCH_MAX_LENGTH = 100;
+export const PREFIX_MAX_LENGTH = 12;
+/** The most codes one batch makes (`private.codes_per_batch_max()`). */
+export const CODES_PER_BATCH_MAX = 1000;

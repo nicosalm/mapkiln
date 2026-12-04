@@ -12,6 +12,7 @@
 	import { signInHref } from '#lib/account/sign-in.js';
 	import AccountData from '#lib/components/account/account-data.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
+	import PlanCodes from '#lib/components/account/plan-codes.svelte';
 	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
@@ -35,6 +36,7 @@
 	const SECTION = 'grid gap-6 rounded-md p-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
 	const MOCK_SECTION = `${SECTION} ${TODO_FRAME}`;
 
+	const client = supabase();
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
 	let twoFactorCode = $state('');
@@ -47,7 +49,6 @@
 	});
 
 	$effect(() => {
-		const client = supabase();
 		const account = accountSession.account;
 		if (!client || !account || settings) return;
 		settings = new AccountSettings(client, account.id, () => accountSession.refresh());
@@ -231,12 +232,18 @@
 			<TodoNote>Marks and karma arrive with the gallery (M6b, D86, D91).</TodoNote>
 		</section>
 
-		<section aria-labelledby="billing" class={MOCK_SECTION}>
+		<section aria-labelledby="billing" class={SECTION}>
 			<div class="flex flex-col gap-2">
 				<h2 id="billing" class={H2}>Plan and billing</h2>
-				<p class="text-fg-muted">Payments go through Stripe. Cancelling or changing plan is one click.</p>
+				<p class="text-fg-muted">The plan your account is on, and the codes you were given.</p>
 			</div>
-			<TodoNote>The founder lifetime, receipts and codes arrive in M6b (D87, D88).</TodoNote>
+			<div class="flex flex-col gap-6">
+				{#if client}<PlanCodes {client} />{/if}
+				<TodoNote>
+					The founder lifetime and its receipts arrive with the checkout (M6b, D87). Payments go through Stripe. Cancelling or
+					changing plan is one click.
+				</TodoNote>
+			</div>
 		</section>
 
 		<section aria-labelledby="data" class={SECTION}>

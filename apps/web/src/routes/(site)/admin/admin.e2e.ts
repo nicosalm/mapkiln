@@ -1,8 +1,8 @@
 // The admin area (PLAN D43–D47). A visitor finds none. Against the local Supabase, on demand
 // (`ACCOUNTS=1 pnpm --filter web test:e2e admin`): an account the config does not name finds none
 // either, and the tests' admin, made afresh under the id ADMIN_USER_IDS names, is asked for
-// two-factor, then finds an account, grants it a tier and ends the grant, each request kept in
-// the audit log before it ran.
+// two-factor, then grants and ends tiers, acts on accounts and worlds, reviews flags and makes
+// grant codes, each request kept in the audit log before it ran.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
 	addWorld,
@@ -275,4 +275,52 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 			`world.lift_takedown ${listed}`,
 		]),
 	);
+});
+
+test('an admin makes a batch of codes, and one followed from its link puts an account on its tier, each kept in the audit log first', async ({
+	page,
+	browser,
+}) => {
+	await signInAsAdmin(page);
+	const batch = `Testers ${crypto.randomUUID().slice(0, 8)}`;
+	await page.goto('/admin');
+	await page.getByRole('link', { name: 'Codes' }).click();
+	await page.getByLabel('What it is for').fill(batch);
+	await page.getByLabel('Prefix').fill('e2e');
+	await page.getByLabel('Days').fill('30');
+	await page.getByLabel('How many').fill('2');
+	await page.getByRole('button', { name: 'Make' }).click();
+	const codes = (
+		await page.getByLabel('2 codes not yet redeemed, one to a line').inputValue()
+	).split('\n');
+	expect(codes).toHaveLength(2);
+	expect(codes[0]).toMatch(/^E2E-\w{4}-\w{4}-\w{4}$/);
+	const code = codes[0] ?? '';
+
+	const redeemer = await (await browser.newContext()).newPage();
+	await redeemer.goto(`/redeem/${code}`);
+	await expect(redeemer.getByRole('link', { name: 'Sign in to redeem' })).toHaveAttribute(
+		'href',
+		`/sign-in?next=${encodeURIComponent(`/redeem/${code}`)}`,
+	);
+	await signIn(redeemer, freshEmail('redeemer'), `/redeem/${code}`);
+	await redeemer.getByRole('button', { name: 'Redeem' }).click();
+	await expect(redeemer.getByRole('status')).toContainText('Your account is on Regular until');
+	await redeemer.goto('/account');
+	await expect(redeemer.getByText(/^Regular until /)).toBeVisible();
+
+	const another = await (await browser.newContext()).newPage();
+	await signIn(another, freshEmail('another'), '/account');
+	await another.getByLabel('Redeem a code').fill(code.toLowerCase());
+	await another.getByRole('button', { name: 'Redeem' }).click();
+	await expect(another.getByRole('alert')).toHaveText(
+		'That code does not work. Check it, or ask whoever gave it to you.',
+	);
+
+	await page.goto('/admin/codes');
+	await expect(
+		page.getByRole('list', { name: 'Batches' }).getByRole('listitem').filter({ hasText: batch }),
+	).toContainText('1 of 2 redeemed');
+	const kept = (await auditedBy(E2E_ADMIN_ID)).map((row) => `${row.action} ${row.target_id}`);
+	expect(kept).toEqual(expect.arrayContaining([`codes.make ${batch}`, 'codes.view ']));
 });

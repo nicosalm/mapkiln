@@ -807,11 +807,11 @@ create table entitlements (                -- what a user may do; the app never 
 
 create table promo_codes (                 -- grant codes (PLAN D88); discount codes are Stripe promotion codes
   id uuid primary key default gen_random_uuid(),
-  code text not null unique,               -- upper-case, readable, ending in a random part of 10+ characters (PLAN D88)
+  code text not null,                      -- as shown: an optional prefix, then 12 random characters in groups of 4 (BETA-RKBP-5FZJ-MTDZ)
   tier text not null check (tier in ('regular','ultimate')),
   days int,                                -- null = for good
   expires_at timestamptz,
-  batch text,                              -- what the batch is for (testers, a school)
+  batch text not null,                     -- what the batch is for (testers, a school)
   redeemed_by uuid references profiles on delete set null,  -- single-use (PLAN D88)
   redeemed_at timestamptz,
   created_by uuid not null,                -- an admin's id, from config; the creation is audited
@@ -834,7 +834,7 @@ create table admin_audit_log (             -- append-only: triggers reject UPDAT
 - The free tier's limits and each tier's grants live in **one config row** (`entitlement_config`), never a row per account, so the functions that hold the limits read them and a change needs no migration (PLAN D48). A quota is a whole number or null for no limit (`maxWorlds`, `maxEditors`, `historyDays`, `exportPngPx`), and features are named in a list (`exportSvg`, `commercialUse`). Stripe's price IDs are the app's config; the amounts live in Stripe (PLAN D87).
 - **Limits** are held where the browser cannot go round them. `create_world` refuses a new world once the account owns as many outside the trash as `maxWorlds`; `claim_world` (a guest's worlds at sign-up) and `restore_world` go past it up to the fair-use number (PLAN D90, D100). `accept_invite`, `set_member_role` and `invite_by_email` refuse an editor past the owner's `maxEditors`, counting those asked by email and not yet in. A refusal at a limit names it in its hint, so the app says which; `my_entitlements()` gives the signed-in account's, for the app to show beforehand.
 - Redeeming a code and recording a purchase are each one `security definer` function that writes the entitlement row in the same transaction as what earned it.
-- **Redeeming** claims the code in the step that checks it (`update promo_codes set redeemed_by = …, redeemed_at = now() where code = … and redeemed_by is null and (expires_at is null or expires_at > now()) returning …`), after the Worker's limits per account and per address.
+- **Redeeming** claims the code in the step that checks it (`update promo_codes set redeemed_by = …, redeemed_at = now() where … and redeemed_at is null and (expires_at is null or expires_at > now()) returning …`, in `redeem_code`), after the app's server has held tries to 5 a minute for each account and each address with Cloudflare's rate limiter. A code is compared by its letters and digits alone, in upper case (`private.normalized_code`, which a unique index holds), so it may be typed in any case, with or without its dashes. Its random part is drawn from letters and digits that are not read for one another (no 0, O, 1, I or L). The admin area makes a batch with `admin_make_codes` (up to 1,000 at once) and lists them with `admin_code_batches` and `admin_batch_codes`, the service role's alone.
 - **The founder count** (PLAN D87): the server opens a founder checkout only while unended `founder_lifetime` rows number under 200, and the pricing page shows that count. Checkouts opened in the same moment may sell a few past 200, and every one is honored. A refund ends its row, so the place returns while the window is open.
 - **The webhook** verifies the `Stripe-Signature` header and takes the buyer from the session's `client_reference_id`, which only the server sets when it creates the session. The session's id is the row's `source_ref`, so an event applied twice adds nothing. A refund or a dispute ends the row.
 

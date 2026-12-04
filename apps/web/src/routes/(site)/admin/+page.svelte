@@ -24,6 +24,7 @@
 <section class="{SITE_COLUMN} flex flex-col gap-4 pt-16 sm:pt-20">
 	<h1 class="text-5xl leading-none font-semibold tracking-tight">Admin</h1>
 	<nav aria-label="Admin" class="flex gap-4">
+		<a href="/admin/codes" class="underline underline-offset-2">Codes</a>
 		<a href="/admin/flags" class="underline underline-offset-2">Flags</a>
 		<a href="/admin/stats" class="underline underline-offset-2">Stats</a>
 	</nav>

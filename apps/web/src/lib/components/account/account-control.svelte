@@ -5,6 +5,7 @@
 	Sign in.
 -->
 <script lang="ts">
+	import { ownMarks } from '../../account/own-marks.svelte';
 	import { accountSession } from '../../account/session.svelte';
 	import { karma } from '../../gallery/karma.svelte';
 	import { cloudContext } from '../../worlds/cloud';
@@ -19,11 +20,15 @@
 	}
 
 	$effect(readKarma);
+	$effect(() => {
+		const accountId = accountSession.account?.id;
+		if (accountId) void ownMarks.read(accountId);
+	});
 </script>
 
 {#if accountSession.status === 'signed-in' && accountSession.account}
 	<AccountMenu
-		account={{ ...accountSession.account, karma: karma.value }}
+		account={{ ...accountSession.account, karma: karma.value, marks: ownMarks.value }}
 		onopen={readKarma}
 		onsignout={() => void accountSession.signOut()}
 	/>

@@ -1,7 +1,8 @@
 <!--
 	A person's avatar (PLAN D54): their photo, else their initials, with at most one mark at its
 	foot (D91), named by a tooltip, or left to the text beside it where its name is written: staff in
-	the UI's one blue (`--mark-staff`), a founder in the ember (`--mark-founder`). The marks' look is a mock until Nico picks one from renders (M6b).
+	the UI's one blue (`--mark-staff`), a founder in the ember (`--mark-founder`), each a glyph of the
+	one icon set (Nico's pick of three looks, 2026-12-03).
 -->
 <script lang="ts">
 	import BadgeCheckIcon from '@lucide/svelte/icons/badge-check';

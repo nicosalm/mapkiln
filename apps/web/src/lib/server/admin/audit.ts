@@ -17,11 +17,13 @@ export type AdminAction =
 	| 'world.lift_takedown'
 	| 'flags.view'
 	| 'flags.dismiss'
+	| 'codes.view'
+	| 'codes.make'
 	| 'stats.view';
 
 export interface AuditEntry {
 	action: AdminAction;
-	targetType: 'query' | 'account' | 'world' | 'stats' | 'flags';
+	targetType: 'query' | 'account' | 'world' | 'stats' | 'flags' | 'codes';
 	targetId: string;
 	reason?: string;
 	metadata?: Record<string, unknown>;
