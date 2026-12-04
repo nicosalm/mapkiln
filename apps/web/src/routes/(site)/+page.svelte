@@ -33,6 +33,14 @@
 	import mapLight from '#lib/assets/landing/hero-map-light-2592.webp';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
+	import parchmentMapDarkHalf from '#lib/assets/landing/parchment-map-dark-1296.webp';
+	import parchmentMapDark from '#lib/assets/landing/parchment-map-dark-2592.webp';
+	import parchmentMapLightHalf from '#lib/assets/landing/parchment-map-light-1296.webp';
+	import parchmentMapLight from '#lib/assets/landing/parchment-map-light-2592.webp';
+	import printDarkHalf from '#lib/assets/landing/print-dark-1296.webp';
+	import printDark from '#lib/assets/landing/print-dark-2592.webp';
+	import printLightHalf from '#lib/assets/landing/print-light-1296.webp';
+	import printLight from '#lib/assets/landing/print-light-2592.webp';
 	import riverDark from '#lib/assets/landing/river-dark.mp4';
 	import riverDarkPoster from '#lib/assets/landing/river-dark-poster.webp';
 	import riverLight from '#lib/assets/landing/river-light.mp4';
@@ -59,6 +67,8 @@
 	const RIVER = { widthPx: 1100, heightPx: 600 };
 	/** The archipelago drawn whole, in each style. */
 	const ARCHIPELAGO = { widthPx: 2591, heightPx: 1509, halfPx: 1296 };
+	/** An 8K print of a world on its sheet, in Parchment, scaled down. */
+	const PRINT = { widthPx: 2592, heightPx: 1315, halfPx: 1296 };
 	const CLIMATE = { widthPx: 2380, heightPx: 1330, halfPx: 1190 };
 	/** The map at reading size across the page: a wide band of the climate render about its middle. */
 	const PLATE = { aspect: '21 / 8', focus: '50% 62%' };
@@ -69,6 +79,7 @@
 	const PORTRAIT_PX = 480;
 
 	const HALF_SIZES = '(min-width: 80rem) 38rem, (min-width: 48rem) 50vw, 100vw';
+	const THIRD_SIZES = '(min-width: 80rem) 25rem, (min-width: 48rem) 33vw, 100vw';
 	const QUARTER_SIZES = '(min-width: 64rem) 19rem, 50vw';
 
 	const climate = $derived(
@@ -91,6 +102,20 @@
 	const ink = $derived(
 		pair(dark ? inkMapDarkHalf : inkMapLightHalf, dark ? inkMapDark : inkMapLight, ARCHIPELAGO.halfPx, ARCHIPELAGO.widthPx),
 	);
+	const parchment = $derived(
+		pair(
+			dark ? parchmentMapDarkHalf : parchmentMapLightHalf,
+			dark ? parchmentMapDark : parchmentMapLight,
+			ARCHIPELAGO.halfPx,
+			ARCHIPELAGO.widthPx,
+		),
+	);
+	const styles = $derived([
+		{ name: 'Ink', sources: ink },
+		{ name: 'Atlas', sources: atlas },
+		{ name: 'Parchment', sources: parchment },
+	]);
+	const print = $derived(pair(dark ? printDarkHalf : printLightHalf, dark ? printDark : printLight, PRINT.halfPx, PRINT.widthPx));
 	const gallery = $derived([atlas, ink, climate[0]?.sources ?? [], climate[2]?.sources ?? []]);
 
 	const H2 = 'text-3xl font-semibold tracking-tight text-balance sm:text-4xl';
@@ -218,13 +243,13 @@
 			<h2 id="styles" class={H2}>Switch a world between Ink, Atlas and Parchment at any time.</h2>
 			<p class={LEDE}>A style changes how the map is drawn and nothing else. Your strokes, names and settings stay as they are.</p>
 		</div>
-		<div class="grid gap-6 md:grid-cols-2">
-			{#each [{ name: 'Ink', sources: ink }, { name: 'Atlas', sources: atlas }] as style (style.name)}
+		<div class="grid gap-6 md:grid-cols-3">
+			{#each styles as style (style.name)}
 				<figure class="flex flex-col gap-2">
 					<img
 						srcset={srcset(style.sources)}
 						src={style.sources.at(-1)?.src}
-						sizes={HALF_SIZES}
+						sizes={THIRD_SIZES}
 						alt="The archipelago in the {style.name} style."
 						width={ARCHIPELAGO.widthPx}
 						height={ARCHIPELAGO.heightPx}
@@ -236,16 +261,24 @@
 				</figure>
 			{/each}
 		</div>
-		<TodoNote>Add Parchment beside them once it is drawn (M6).</TodoNote>
 	</section>
 
 	<section aria-labelledby="print" class="grid items-center gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
 		<div class="flex flex-col gap-5">
-			<h2 id="print" class={H2}>Print it, or draw a closer map of one region.</h2>
-			<p class={LEDE}>Export a PNG for print or an SVG, with a frame, a scale bar, a compass and a cartouche if you want them.</p>
-			<p class={LEDE}>A detail map draws one region at a larger scale from the same world, so it always agrees with the map it came from.</p>
+			<h2 id="print" class={H2}>Print it at up to 8K, or export it as an SVG.</h2>
+			<p class={LEDE}>Add a frame, the world's name, a north arrow and a scale bar if you want them.</p>
 		</div>
-		<TodoNote aspect="7 / 5">Render: a framed print with its cartouche, and a detail map beside the region it shows (M6).</TodoNote>
+		<img
+			srcset={srcset(print)}
+			src={print.at(-1)?.src}
+			sizes={HALF_SIZES}
+			alt="An island world printed in the Parchment style, with a frame, its name, a north arrow and a scale bar."
+			width={PRINT.widthPx}
+			height={PRINT.heightPx}
+			class="block h-auto w-full rounded-md {TODO_FRAME}"
+			loading="lazy"
+			decoding="async"
+		/>
 	</section>
 
 	<section aria-labelledby="together" class="grid items-center gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
@@ -298,11 +331,11 @@
 		<dl class="flex flex-col gap-6 self-center">
 			<div>
 				<dt class="font-semibold">Free</dt>
-				<dd class="text-fg-muted">3 cloud worlds with 2 editors each, PNG export up to 4k.</dd>
+				<dd class="text-fg-muted">3 cloud worlds with 2 editors each, PNG export up to 4K.</dd>
 			</div>
 			<div>
 				<dt class="font-semibold">Regular, $36 a year</dt>
-				<dd class="text-fg-muted">50 cloud worlds with up to 10 editors each, SVG and PNG up to 8k, all of a world's history.</dd>
+				<dd class="text-fg-muted">50 cloud worlds with up to 10 editors each, SVG and PNG up to 8K, all of a world's history.</dd>
 			</div>
 			<div>
 				<dt class="font-semibold">Ultimate, $72 a year</dt>

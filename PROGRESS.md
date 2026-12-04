@@ -4,8 +4,8 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 
 ## Current
 
-**Milestone:** M6 (maps, export and polish) is under way ("M6 so far") and reviewed ("M6 review"): what it builds is decided, print export, version history, a road's bend dragged, the decorations, Parchment and descriptions are built, scales are shown as times, and detail maps were built, tried and deferred. M5 (accounts, cloud and collaboration) is done and closed ("M5 close-out"), as are M0 to M4 (see the table and their sections below). Friends trying the tool stand in for M0's and M2's usability checkpoint (PLAN §8).
-**Last updated:** 2026-12-02 (M6 reviewed: its code read whole and its screens driven in the app, with what that found fixed; before it, M6's builds, and M5's review and close-out: see below)
+**Milestone:** M6b (community and launch) is next. M6 (maps, export and polish) is done and closed ("M6 close-out"), as are M0 to M5 (see the table and their sections below). Friends trying the tool stand in for M0's and M2's usability checkpoint (PLAN §8).
+**Last updated:** 2026-12-03 (M6 closed: its exit run again after the review, its budgets and tests recorded, and the landing page brought up to what M6 settled; before it, M6's review and builds: see below)
 
 ## Milestones
 
@@ -19,7 +19,7 @@ Where the project stands. Updated at each milestone (see [PLAN.md](PLAN.md) §8 
 | M3: Civilization & politics         | Done (closed 2026-11-27) | See "Areas" through "M3 close-out" below                               |
 | M4: Labels & overrides              | Done (closed 2026-11-30) | See "Labels: the type, and the names of settlements" to "M4 close-out" |
 | M5: Accounts, cloud & collaboration | Done (closed 2026-12-02) | See "M5 so far" through "M5 close-out" below                           |
-| M6: Maps, export & polish           | In progress              | See "M6 so far" and "M6 review" below                                  |
+| M6: Maps, export & polish           | Done (closed 2026-12-03) | See "M6 so far" through "M6 close-out" below                           |
 | M6b: Community & launch → R1        | Not started              | The gallery, pricing, codes, marks, policies, pages, launch (D86–D101) |
 | M7: Depth (R1.1)                    | Not started              |                                                                        |
 
@@ -1183,9 +1183,25 @@ M6's code (about 120 files: the print export, version history in Postgres, the r
 
 **Tests:** 2 new for the document (a road's name in what mentions it, and a property over runs of describing, renaming, removing and undoing), 2 for the engine (a scale at whole powers of ten; kept caches against a fresh derive as the sheet's parts are turned on and off and its title changes, which agree), 1 for the renderer and 1 for the SVG backend (the open sea past its floor's grid), 18 in the app (10 for the outline's descriptions, links, double click and the row brought into view, with axe, the keyboard and the app's own colors in both themes; 2 for the description's field and its picker; 2 for bends and a road's row; 3 for where a key is no shortcut; 1 for the server) and 2 end-to-end (a key in a menu or a dialog; Space on a button and Space held).
 
+## M6 close-out (2026-12-03)
+
+**Exit criteria.** An 8K print export with its frame and decorations, run again from the built app after the review (M1 Pro, 8 workers), from the press to the file: the named archipelago with its frame, title, north arrow and scale bar, Ink 5.7 s and Parchment in the serif 5.7 s, each 8192 × 4157 px, and its SVG 3.0 s (13.6 MB), cut at the frame. Both images are bit for bit those of the first run. The SVG differs where the review meant it to: its sea's texture runs to the frame in the south-west, where it stopped at the edge of the floor's grid. Looked at whole and at full size: the title, the arrow, the scale and its figures crisp, the names haloed.
+
+**Against PLAN §2** (`pnpm --filter @map/engine perf`, one run, medians of five), about as at M4's close. On the typical world a one-feature edit meets its 16 ms (a rename, a settlement put and an area's stroke 2 ms, a road drawn 4); a forest stroke (23 ms) and a realm's stroke (41) meet the regional 100 ms, and a mountain stroke (131), a land stroke (199) and a peak moved (223) miss it; a first open takes 1.5 s. On the heavy world a one-feature edit misses its 16 ms (an area's stroke 19 ms, a rename 20, a road drawn 26, a settlement put 28), regional edits take 140 ms (a forest or a realm's stroke) to 932 ms (a land stroke), and a first open 6.4 s. The sheet's stage costs nothing while its parts are off. A frame while magnifying the heavy world, timed by turns with M5's close (two rounds each, the frame cap off), is as it was: 10.8 ms at 100 % against 10.7, 11.7 at 200 %, 7.6 at 400 % and 0.8 at 1,600 %, with the same draws, so the open sea drawn past the world's edge costs a frame nothing. The slowest frame in twenty at 100 % and 200 % takes 26 to 30 ms in both. M4's close read 9.5 to 10 ms at 100 %, so the rise since came before M6.
+
+**The landing page** shows what M6 settled: Parchment beside Ink and Atlas, rendered by the script that drew them, and a print in Parchment, light and dark, each where a red note stood. It no longer offers detail maps, which were taken out, or a compass and a cartouche, which the decorations do not have, and it writes export sizes as the Export dialog does (4K, 8K). The version history's mock account, which nothing imported once the panel was built, is gone.
+
+**Escape past a tooltip.** The realms end-to-end test failed in three of four runs. Since the review, Escape closed an open tooltip alone, and the test pressed it while the pointer rested on a button of the bar over Belmark's name, where its stroke had ended, so Belmark stayed selected. Nico chose that one press do both: a tooltip the pointer brought up closes and lets Escape through to the editor, while one on the control the keyboard is on still closes alone, so the keyboard can dismiss it and lose nothing (WCAG 2.2, 1.4.13). Which it was is read as the key comes down (`passesTooltip`), since the tooltip shows as closed before a shortcut sees the key. The test now hovers the bar's first button until its tooltip shows and presses Escape: before the change it failed there, the bar left standing, and after it passed five runs of five.
+
+**DEFERRED** follows M6: the style picker shipped as the Style menu, and a style per map view waits with detail maps; the world's edges row says what the frame answers and what it leaves; triggers that named M6, Parchment or a bend dragged name what is still to come.
+
+**Reviewed.** All of M6 ("M6 review").
+
+**Tests:** 1,927 unit, property and component tests across the packages and the app (the app's 800 and the room's 34 among them), 78 GPU tests, 142 pgTAP, and 47 end-to-end tests: 34 that need no account, and 13 on demand against the local Supabase.
+
 ## Next up
 
-1. **M6:** the exit's 8K print with its frame and decorations (PLAN §8), then the close-out.
+1. **M6b** (PLAN §8): entitlements and the admin area first, then the gallery and grant codes, the founder checkout, the policies, and the launch pieces last.
 2. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
 3. **Catalogued for later** (DEFERRED, the owner's ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
 
@@ -1201,6 +1217,6 @@ M6's code (about 120 files: the print export, version history in Postgres, the r
 - Nothing but the end-to-end suite builds the app: run it after a change to the build's configuration or to anything a worker imports.
 - The end-to-end test that takes a forest's name to another forest by its label failed once in five runs of the suite on 2026-11-28, while a random walk of the engine ran beside it, and passed the other four and three times alone: the press that begins the drag did not land on the name. Its failure was not caught, so it is not changed yet.
 - Two older component tests, `tool-options` (chooses an option by click) and `world-settings` (changes a setting from the keyboard), failed in two of three runs of `pnpm turbo run check test` on 2026-11-28, with every package's checks and tests at once; they passed every run alone, three times under eight busy cores, and in the third full run. If the push hook trips on them, run it again; their failures were not caught, so they are not changed yet. Later that day `tool-options` failed in two of three runs of the app's tests on their own (`pnpm --filter web test`), at d065225 as well, and passed three runs of its file alone.
-- A clean copy's first `pnpm turbo run check test` failed three component tests (`find-name` twice, `peaks`) with "Frame was detached" on 2026-12-02, and passed whole on its second run, 747 of the app's tests. Run it again before reading anything into them.
+- A clean copy's first `pnpm turbo run check test` failed three component tests (`find-name` twice, `peaks`) with "Frame was detached" on 2026-12-02, and passed whole on its second run, 747 of the app's tests; on 2026-12-03 two (`description`, `peaks`), and the second run passed all 799. Run it again before reading anything into them.
 - On 2026-12-02 `pnpm turbo run check test` timed out two engine derive tests that take 2.6 s and 7.8 s alone (`derive-relief`'s list of tiles at its 30 s, `derive-names-lines-areas`' areas at its 60 s), with every package's tests at once; the engine's suite passed whole alone (534). If the push hook trips on them, run it again.
 - Under `pnpm turbo run check test --force`, with every package's tests at once, the app's tests end with one to three unhandled `Cannot read properties of null (reading 'aPosition')` errors from Pixi drawing a mesh whose geometry is gone, while every test passes; seen at 2307be5 too (2026-11-30, from `routes.svelte.test.ts` there and `peaks.svelte.test.ts` with this day's changes). The app's tests alone pass. Not caught yet: if the push hook trips on it, run it again.

@@ -23,7 +23,7 @@
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
-	import { isControl, keepsKey } from '#lib/editor/key-guards.js';
+	import { isControl, keepsKey, passesTooltip } from '#lib/editor/key-guards.js';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
 	import MenuButton from '#lib/editor/menu-button.svelte';
@@ -128,16 +128,21 @@
 		return scene ? { ...UPDATING, since: waitingSince } : { ...OPENING, since: openingSince };
 	});
 
+	/** Escape presses that go past an open tooltip (`passesTooltip`), noted as the key comes down. */
+	const pastTooltips = new WeakSet<KeyboardEvent>();
+
 	/**
 	 * A shortcut's handler. It always keeps the key from the browser, so a shortcut held down or
 	 * pressed quickly never falls through to the browser's own (page zoom, for one). The action
 	 * itself runs again on a held key only when `repeats` says it should. A key that belongs to
 	 * where it is pressed is no shortcut, nor is one already taken: Escape closing a menu, a
-	 * dialog or a tooltip closes that alone.
+	 * dialog or the tooltip of the control the keyboard is on closes that alone. A tooltip the
+	 * pointer brought up closes and lets Escape through.
 	 */
 	function run(action: (editor: Editor) => void, { repeats = false } = {}) {
 		return (event: KeyboardEvent) => {
-			if (event.defaultPrevented || keepsKey(event.target) || current.status !== 'ready') return;
+			const taken = event.defaultPrevented && !pastTooltips.has(event);
+			if (taken || keepsKey(event.target) || current.status !== 'ready') return;
 			event.preventDefault();
 			if (!event.repeat || repeats) action(current.editor);
 		};
@@ -267,12 +272,19 @@
 		const onKeyUp = (event: KeyboardEvent) => {
 			if (event.key === SPACE) spaceHeld = false;
 		};
+		// A tooltip closes on Escape before a shortcut sees the key, and shows as closed by then:
+		// whose tooltip it was is read first, in the capture phase.
+		const onKeyDownFirst = (event: KeyboardEvent) => {
+			if (passesTooltip(event.key, event.target)) pastTooltips.add(event);
+		};
 		window.addEventListener('focusin', onFocusIn);
+		window.addEventListener('keydown', onKeyDownFirst, { capture: true });
 		window.addEventListener('keydown', onKeyDown);
 		window.addEventListener('keyup', onKeyUp);
 		return () => {
 			unbind();
 			window.removeEventListener('focusin', onFocusIn);
+			window.removeEventListener('keydown', onKeyDownFirst, { capture: true });
 			window.removeEventListener('keydown', onKeyDown);
 			window.removeEventListener('keyup', onKeyUp);
 		};

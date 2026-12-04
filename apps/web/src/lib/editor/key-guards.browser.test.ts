@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { isControl, isTyping, keepsKey } from './key-guards';
+import { isControl, isTyping, keepsKey, passesTooltip } from './key-guards';
 
 /** Markup put on the page for a test, and the element in it a key is pressed on. */
 function pressedOn(markup: string, selector: string): Element {
@@ -38,6 +38,20 @@ describe('where a key is no shortcut of the editor’s', () => {
 			false,
 		);
 		expect(keepsKey(document.body)).toBe(false);
+	});
+
+	it('is Escape taken by the tooltip of the control the keyboard is on, not by one the pointer brought up', () => {
+		const tipped = pressedOn(
+			'<button data-tooltip-trigger data-state="delayed-open"></button>',
+			'button',
+		);
+		const map = pressedOn('<div role="application" tabindex="0"></div>', '[role="application"]');
+		expect(passesTooltip('Escape', map)).toBe(true);
+		expect(passesTooltip('Escape', document.body)).toBe(true);
+		expect(passesTooltip('Escape', tipped)).toBe(false);
+		expect(passesTooltip('v', map)).toBe(false);
+		tipped.setAttribute('data-state', 'closed');
+		expect(passesTooltip('Escape', map)).toBe(false);
 	});
 
 	it('is Space on a control, which it presses: on anything but the map and the page itself', () => {

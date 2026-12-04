@@ -1428,8 +1428,15 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	expect(await revision(canvas)).toBe(beforeAdd + 1);
 	await expect(field).toHaveCount(0);
 	await expectMapCurrent(canvas);
+	// Regression: a tooltip the pointer brought up took the Escape, and Belmark stayed selected.
 	await page.keyboard.press('v');
+	const bar = page.getByRole('toolbar', { name: 'Name of the realm' });
+	await bar.getByRole('button', { name: 'Hide name' }).hover();
+	await expect(
+		page.locator('[data-slot="tooltip-content"]').filter({ hasText: 'Hide name' }),
+	).toBeVisible();
 	await page.keyboard.press('Escape');
+	await expect(bar).toHaveCount(0);
 	await page.mouse.move(cx + TAKEN_PX.x, cy + TAKEN_PX.y);
 	await expect(cue).toHaveText('Belmark, realm');
 

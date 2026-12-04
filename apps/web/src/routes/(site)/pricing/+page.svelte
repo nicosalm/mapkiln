@@ -20,7 +20,7 @@
 		{ feature: 'Worlds in the cloud', values: ['3', '50', '1,000'] },
 		{ feature: 'Editors on each world', values: ['2', 'Up to 10', 'No limit'] },
 		{ feature: 'Viewers', values: ['Any number', 'Any number', 'Any number'] },
-		{ feature: 'PNG export', values: ['Up to 4k', 'Up to 8k', 'Up to 8k'] },
+		{ feature: 'PNG export', values: ['Up to 4K', 'Up to 8K', 'Up to 8K'] },
 		{ feature: 'SVG export', values: ['No', 'Yes', 'Yes'] },
 		{ feature: 'History', values: ['7 days', 'All of it', 'All of it'] },
 		{ feature: 'Use of what you export', values: ['Personal', 'Personal', 'Commercial'] },
