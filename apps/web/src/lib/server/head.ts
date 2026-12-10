@@ -3,7 +3,9 @@
 // Each of the site's public pages is given its own name and summary. The page of a world that is
 // not private is given the world's name and its card, and that of one listed in the gallery its
 // description and its one address as well. Every other page is given the site's name and tagline.
+// A page that is no world's shows the site's picture where its link is pasted.
 import { SITE } from '@map/shared';
+import sitePicturePath from '../assets/site/preview.jpg';
 import { PUBLIC_PAGE_WORDS, pageTitle, publicPageOf } from '../components/site/site';
 import { SERVED } from '../served-head';
 import { CARD, cardUrl } from '../worlds/cards';
@@ -57,6 +59,37 @@ interface Picture {
 	alt: string;
 }
 
+/**
+ * The picture a link to the site shows (PLAN D98): a map made in MapKiln, as wide for its height
+ * as a preview is drawn, and a JPEG, which every place that unfurls a link shows.
+ */
+export const SITE_PICTURE = {
+	path: sitePicturePath,
+	type: 'image/jpeg',
+	widthPx: 1200,
+	heightPx: 630,
+	alt: 'An archipelago in the Ink style: a pale coast, shaded ranges, rivers, realm borders and names.',
+} as const;
+
+function sitePicture(origin: string): Picture {
+	const { path, ...picture } = SITE_PICTURE;
+	return { ...picture, url: `${origin}${path}` };
+}
+
+/** A preview drawn round its picture, or a small one of words alone. */
+const previewOf = (picture: Picture | undefined) => (picture ? 'summary_large_image' : 'summary');
+
+const pictureTags = (picture: Picture | undefined, served: boolean) =>
+	picture
+		? [
+				meta('property', 'og:image', picture.url, served),
+				meta('property', 'og:image:type', picture.type, served),
+				meta('property', 'og:image:width', String(picture.widthPx), served),
+				meta('property', 'og:image:height', String(picture.heightPx), served),
+				meta('property', 'og:image:alt', picture.alt, served),
+			]
+		: [];
+
 /** What a head says of one page alone. */
 interface Said {
 	title: string;
@@ -68,15 +101,17 @@ interface Said {
 	picture?: Picture;
 }
 
-/** What a page with no words of its own is given: the site, by its name and tagline. */
-function siteHead(): string[] {
+/** What a page with no words of its own is given: the site, by its name, tagline and picture. */
+function siteHead(origin: string): string[] {
+	const picture = sitePicture(origin);
 	return [
 		meta('name', 'description', SITE.tagline),
 		meta('property', 'og:site_name', SITE.name),
 		meta('property', 'og:type', 'website'),
 		meta('property', 'og:title', SITE.name),
 		meta('property', 'og:description', SITE.tagline),
-		meta('name', 'twitter:card', 'summary'),
+		...pictureTags(picture, false),
+		meta('name', 'twitter:card', previewOf(picture)),
 	];
 }
 
@@ -93,16 +128,8 @@ function ownHead({ name, summary, address, picture }: Said): string[] {
 		...(address ? [meta('property', 'og:url', address, true)] : []),
 		meta('property', 'og:title', name, true),
 		meta('property', 'og:description', summary, true),
-		...(picture
-			? [
-					meta('property', 'og:image', picture.url, true),
-					meta('property', 'og:image:type', picture.type, true),
-					meta('property', 'og:image:width', String(picture.widthPx), true),
-					meta('property', 'og:image:height', String(picture.heightPx), true),
-					meta('property', 'og:image:alt', picture.alt, true),
-				]
-			: []),
-		meta('name', 'twitter:card', picture ? 'summary_large_image' : 'summary', true),
+		...pictureTags(picture, true),
+		meta('name', 'twitter:card', previewOf(picture), true),
 	];
 }
 
@@ -111,7 +138,8 @@ export const worldTitle = (name: string) => `${name} · ${SITE.name}`;
 
 /**
  * What a world's page says: the world. One open to its link is given no address of its own,
- * since its page opens nothing without the link's token and is never listed.
+ * since its page opens nothing without the link's token and is never listed. A world whose card
+ * is not drawn yet shows no picture: the site's would pass for its map.
  */
 function worldSaid(origin: string, world: NamedWorld): Said {
 	return {
@@ -133,9 +161,15 @@ function worldSaid(origin: string, world: NamedWorld): Said {
 }
 
 /** What one of the site's public pages says; none for any other address. */
-function pageSaid(pathname: string): Said | undefined {
-	const page = publicPageOf(pathname);
-	return page && { title: pageTitle(page), ...PUBLIC_PAGE_WORDS[page] };
+function pageSaid(url: URL): Said | undefined {
+	const page = publicPageOf(url.pathname);
+	return (
+		page && {
+			title: pageTitle(page),
+			...PUBLIC_PAGE_WORDS[page],
+			picture: sitePicture(url.origin),
+		}
+	);
 }
 
 const HEAD_END = '</head>';
@@ -147,10 +181,10 @@ const HAS_TITLE = /<title[\s>]/i;
  * server does.
  */
 export function withHead(html: string, url: URL, world: NamedWorld | undefined): string {
-	const said = world ? worldSaid(url.origin, world) : pageSaid(url.pathname);
+	const said = world ? worldSaid(url.origin, world) : pageSaid(url);
 	const title = HAS_TITLE.test(html)
 		? []
 		: [`<title>${escapeHtml(said?.title ?? SITE.name)}</title>`];
-	const tags = [...title, ...(said ? ownHead(said) : siteHead())];
+	const tags = [...title, ...(said ? ownHead(said) : siteHead(url.origin))];
 	return html.replace(HEAD_END, `${tags.join('\n')}\n${HEAD_END}`);
 }

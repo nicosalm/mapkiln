@@ -13,6 +13,8 @@ const A_WORLD = '00000000-0000-4000-8000-000000000001';
 const titleOf = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1];
 const canonicalOf = (html: string) => /<link rel="canonical" href="([^"]*)"/.exec(html)?.[1];
 const describedAs = (html: string) => /<meta name="description" content="([^"]*)"/.exec(html)?.[1];
+const pictureOf = (html: string) => /<meta property="og:image" content="([^"]*)"/.exec(html)?.[1];
+const HTTP_OK = 200;
 
 test('the robots file lets every page be fetched, and names no sitemap where nothing is listed', async ({
 	request,
@@ -57,6 +59,10 @@ test('a public page’s head names the page before any script runs, and a world 
 	expect(describedAs(pricing)).toBe(PUBLIC_PAGE_WORDS['/pricing'].summary);
 	expect(pricing).toContain('<meta property="og:title" content="Pricing"');
 	expect(canonicalOf(pricing)).toBeUndefined();
+	// The picture a pasted link to the site shows is one the built app serves.
+	const picture = await request.get(pictureOf(pricing) ?? '');
+	expect(picture.status()).toBe(HTTP_OK);
+	expect(picture.headers()['content-type']).toBe('image/jpeg');
 
 	const world = await (await request.get(`/w/${A_WORLD}`)).text();
 	expect(titleOf(world)).toBe(SITE.name);

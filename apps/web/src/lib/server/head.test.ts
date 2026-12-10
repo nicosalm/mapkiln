@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { SITE } from '@map/shared';
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_PAGE_WORDS, PUBLIC_PAGES, pageTitle } from '../components/site/site';
 import { SERVED } from '../served-head';
-import { escapeHtml, SUMMARY_MAX_LENGTH, summaryOf, withHead } from './head';
+import { escapeHtml, SITE_PICTURE, SUMMARY_MAX_LENGTH, summaryOf, withHead } from './head';
 import type { NamedWorld } from './named-world';
 
 const SHELL = '<!doctype html><html><head><meta charset="utf-8" /></head><body></body></html>';
@@ -17,6 +18,23 @@ const WORLD: NamedWorld = {
 };
 const at = (path: string) => new URL(path, ORIGIN);
 const WORLD_PAGE = at(`/w/${WORLD.id}`);
+const SITE_PICTURE_URL = `${ORIGIN}${SITE_PICTURE.path}`;
+
+/** A JPEG's size in pixels, from the frame header every one carries. */
+function jpegSize(bytes: Uint8Array): { widthPx: number; heightPx: number } {
+	const MARKER = 0xff;
+	const FRAME_STARTS = [0xc0, 0xc1, 0xc2];
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	// After the two bytes that open the file, each segment is a marker, then its own length.
+	for (let at = 2; at < view.byteLength; ) {
+		if (view.getUint8(at) !== MARKER) throw new Error('not a JPEG');
+		if (FRAME_STARTS.includes(view.getUint8(at + 1))) {
+			return { heightPx: view.getUint16(at + 5), widthPx: view.getUint16(at + 7) };
+		}
+		at += 2 + view.getUint16(at + 2);
+	}
+	throw new Error('a JPEG with no frame');
+}
 
 /** The tags written into a shell's head, one to a line. */
 const written = (html: string) =>
@@ -39,9 +57,23 @@ describe('the head the server writes', () => {
 			expect(tags[0], path).toBe(`<title>${SITE.name}</title>`);
 			expect(contentOf(tags, 'description'), path).toBe(SITE.tagline);
 			expect(contentOf(tags, 'og:title'), path).toBe(SITE.name);
-			expect(contentOf(tags, 'twitter:card'), path).toBe('summary');
+			expect(contentOf(tags, 'og:image'), path).toBe(SITE_PICTURE_URL);
+			expect(contentOf(tags, 'twitter:card'), path).toBe('summary_large_image');
 			expect(tags.some((tag) => tag.includes(SERVED) || tag.includes('canonical'))).toBe(false);
 		}
+	});
+
+	it('names the site’s picture as the file is: a JPEG of the size it says', () => {
+		const tags = written(withHead(SHELL, at('/pricing'), undefined));
+		expect(contentOf(tags, 'og:image:type')).toBe('image/jpeg');
+		expect(contentOf(tags, 'og:image:width')).toBe(String(SITE_PICTURE.widthPx));
+		expect(contentOf(tags, 'og:image:height')).toBe(String(SITE_PICTURE.heightPx));
+		expect(contentOf(tags, 'og:image:alt')).toBe(SITE_PICTURE.alt);
+		const file = readFileSync(new URL('../assets/site/preview.jpg', import.meta.url));
+		expect(jpegSize(file)).toEqual({
+			widthPx: SITE_PICTURE.widthPx,
+			heightPx: SITE_PICTURE.heightPx,
+		});
 	});
 
 	it('gives each public page of the site its own title, name and summary, shown whole', () => {
@@ -52,6 +84,8 @@ describe('the head the server writes', () => {
 			expect(contentOf(tags, 'description'), page).toBe(summary);
 			expect(contentOf(tags, 'og:title'), page).toBe(name);
 			expect(contentOf(tags, 'og:description'), page).toBe(summary);
+			expect(contentOf(tags, 'og:image'), page).toBe(SITE_PICTURE_URL);
+			expect(contentOf(tags, 'twitter:card'), page).toBe('summary_large_image');
 			expect(summaryOf(summary), page).toBe(summary);
 			// True of this page alone, so the app takes them out when the page changes.
 			expect(
