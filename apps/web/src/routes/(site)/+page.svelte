@@ -6,6 +6,9 @@
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
+	import { ownMarks } from '#lib/account/own-marks.svelte.js';
+	import { accountSession } from '#lib/account/session.svelte.js';
+	import { signInHref } from '#lib/account/sign-in.js';
 	import inkMapDarkHalf from '#lib/assets/about/ink-map-dark-1296.webp';
 	import inkMapDark from '#lib/assets/about/ink-map-dark-2592.webp';
 	import inkMapLightHalf from '#lib/assets/about/ink-map-light-1296.webp';
@@ -44,13 +47,16 @@
 	import riverDarkPoster from '#lib/assets/landing/river-dark-poster.webp';
 	import riverLight from '#lib/assets/landing/river-light.mp4';
 	import riverLightPoster from '#lib/assets/landing/river-light-poster.webp';
+	import FounderFrame from '#lib/billing/founder-frame.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
 	import { HERO_START_ID, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME, TODO_FRAME_INSET } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { SITE_HEADING as H2, SITE_TEXT as LEDE } from '#lib/styles/type.js';
 	import { startWorld } from '#lib/worlds/start.js';
+	import { page } from '$app/state';
 
 	const dark = $derived(mode.current === 'dark');
 
@@ -116,8 +122,6 @@
 	const print = $derived(pair(dark ? printDarkHalf : printLightHalf, dark ? printDark : printLight, PRINT.halfPx, PRINT.widthPx));
 	const gallery = $derived([atlas, ink, climate[0]?.sources ?? [], climate[2]?.sources ?? []]);
 
-	const H2 = 'text-3xl font-semibold tracking-tight text-balance sm:text-4xl';
-	const LEDE = 'text-fg text-lg leading-relaxed text-pretty';
 	const TEXT_LINK = 'text-fg focus-visible:ring-focus-ring/50 rounded-sm font-medium underline decoration-1 underline-offset-4 outline-none focus-visible:ring-3';
 	const CAPTION = 'text-fg-muted text-sm';
 </script>
@@ -320,10 +324,6 @@
 			<p class={LEDE}>
 				The free tier has every tool, style and typeface, and keeps three of your worlds in the cloud.
 			</p>
-			<p class={LEDE}>
-				For three months after launch, or until 200 are sold, a founder lifetime gives you Ultimate for the life of MapKiln
-				for $149, paid once. <TodoNote inline class="text-sm">Places left, live.</TodoNote>
-			</p>
 			<a href="/pricing" class="{TEXT_LINK} self-start">See pricing</a>
 		</div>
 		<dl class="flex flex-col gap-6 self-center">
@@ -342,6 +342,14 @@
 			<p class={CAPTION}>Regular and Ultimate open when the founder offer ends.</p>
 		</dl>
 	</section>
+
+	<FounderFrame
+		brief
+		signedIn={accountSession.status === 'signed-in'}
+		founder={ownMarks.value.includes('founder')}
+		signInHref={signInHref(new URL('/pricing', page.url.origin))}
+		account={accountSession.account}
+	/>
 
 	<section aria-labelledby="start" class="flex flex-col items-start gap-5">
 		<h2 id="start" class={H2}>Start with a blank world or a continent generated from a seed.</h2>

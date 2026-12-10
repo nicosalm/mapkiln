@@ -2,10 +2,11 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import UploadIcon from '@lucide/svelte/icons/upload';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { type Entitlements, hasRoom, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
@@ -19,7 +20,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { notify } from '#lib/notify.js';
-	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_HEADER, PANEL_TITLE, WORLD_GRID } from '#lib/styles/surfaces.js';
+	import { PAGE_COLUMN, PANEL, PANEL_HEADER, PANEL_TITLE, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { EYEBROW } from '#lib/styles/type.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import {
@@ -73,14 +74,23 @@
 	let kept = $state<boolean | undefined>();
 	const DAY = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' });
 	/**
-	 * The trash is shut until asked for, from the page's head. Moving a world to it opens it, so
-	 * the world is seen to have gone there.
+	 * The trash is shut until asked for, from the page's head, and shut again from there, by its
+	 * own button or by Escape. Moving a world to it opens it, so the world is seen to have gone
+	 * there.
 	 */
 	let trashOpen = $state(false);
 	const trashShown = $derived(trashOpen && trash.length > 0);
 	const TRASH_ID = 'trash-panel';
-	/** The worlds with the trash in a column beside them, as wide as a card's least width. */
-	const BESIDE_TRASH = 'lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-x-8';
+	let trashToggle = $state<HTMLElement | null>(null);
+	/** Where the trash stands in the page's column: at its upper right, as wide as the editor's panels, the column's width on a phone. */
+	const TRASH_DOCK = 'absolute top-6 right-6 z-10 w-72 max-sm:left-6 max-sm:w-auto';
+
+	/** Shuts the trash, giving the keyboard back to its button if the keyboard was in it. */
+	async function closeTrash() {
+		trashOpen = false;
+		await tick();
+		if (document.activeElement === document.body) trashToggle?.focus();
+	}
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
 	/** Opens ahead of the click the world a card says is about to be opened. */
@@ -296,10 +306,17 @@
 	<title>Your worlds · {SITE.name}</title>
 </svelte:head>
 
+<!-- Escape shuts the trash, unless a dialog or a menu open over the page took the key for itself. -->
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Escape' && trashShown && !event.defaultPrevented) void closeTrash();
+	}}
+/>
+
 <PageHead title="Your worlds">
 	{#snippet actions()}
 		{#if trash.length > 0}
-			<Button variant="ghost" aria-expanded={trashShown} aria-controls={trashShown ? TRASH_ID : undefined} onclick={() => (trashOpen = !trashOpen)}>
+			<Button bind:ref={trashToggle} variant="ghost" aria-expanded={trashShown} aria-controls={trashShown ? TRASH_ID : undefined} onclick={() => (trashOpen = !trashOpen)}>
 				<Trash2Icon />
 				Trash
 				<span class="text-fg-muted tabular-nums">{trash.length.toLocaleString('en-US')}</span>
@@ -313,8 +330,35 @@
 		</div>
 	{/snippet}
 </PageHead>
-<!-- The trash, once opened, stands beside the worlds where the page is wide enough, and under them where it is not. -->
-<div class={[PAGE_COLUMN, trashShown && BESIDE_TRASH]}>
+<!--
+	The trash opens over the page's right edge, as the editor's panels open over the map, so nothing
+	under it moves. It comes first in the column, where the keyboard reaches it from the head.
+-->
+<div class="{PAGE_COLUMN} relative">
+	{#if trashShown}
+		<section id={TRASH_ID} aria-labelledby="trash" class="{PANEL} {TRASH_DOCK}">
+			<div class={PANEL_HEADER}>
+				<h2 id="trash" class={PANEL_TITLE}>Trash</h2>
+				<Button variant="ghost" size="icon" aria-label="Close the trash" onclick={() => void closeTrash()}><XIcon /></Button>
+			</div>
+			<ul class="flex flex-col divide-y" aria-label="Worlds in the trash">
+				{#each trash as world (world.id)}
+					<li class="flex flex-col items-start gap-2 px-3 py-3">
+						<div class="flex w-full min-w-0 flex-col">
+							<span class="truncate text-sm font-medium">{world.name}</span>
+							<span class="text-fg-muted text-xs">
+								Moved to the trash {relativeTime(world.deletedAt ?? now, now)}. Deleted permanently after {DAY.format(keptInTrashThrough(world.deletedAt ?? now))}.
+							</span>
+						</div>
+						<div class="flex gap-2">
+							<Button variant="outline" size="sm" onclick={() => void restore(world)}>Restore</Button>
+							<Button variant="ghost" size="sm" onclick={() => (erasing = world)}>Delete permanently</Button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 	<div class="flex min-w-0 flex-col gap-8">
 		<section aria-label="Yours" class="flex flex-col gap-3">
 			<!-- The page is named for these worlds: they are headed only where others' stand below them. -->
@@ -402,28 +446,6 @@
 			onshare={(world) => void openShare(world)}
 		/>
 	</div>
-	{#if trashShown}
-		<section id={TRASH_ID} aria-labelledby="trash" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="trash" class={PANEL_TITLE}>Trash</h2></div>
-			<ul class="flex flex-col divide-y" aria-label="Worlds in the trash">
-				{#each trash as world (world.id)}
-					<!-- Its buttons stand at the row's end where the panel is wide, and under its name where it is not. -->
-					<li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-						<div class="flex min-w-0 flex-col">
-							<span class="truncate text-sm font-medium">{world.name}</span>
-							<span class="text-fg-muted text-xs">
-								Moved to the trash {relativeTime(world.deletedAt ?? now, now)}. Deleted permanently after {DAY.format(keptInTrashThrough(world.deletedAt ?? now))}.
-							</span>
-						</div>
-						<div class="flex shrink-0 gap-2">
-							<Button variant="outline" size="sm" onclick={() => void restore(world)}>Restore</Button>
-							<Button variant="ghost" size="sm" onclick={() => (erasing = world)}>Delete permanently</Button>
-						</div>
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
 </div>
 
 {#if sharing}

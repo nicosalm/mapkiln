@@ -16,6 +16,7 @@
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
 
 	const dark = $derived(mode.current === 'dark');
 
@@ -35,8 +36,6 @@
 		'If MapKiln ever closes, you get 90 days of notice, and export keeps working throughout.',
 	];
 
-	const H2 = 'text-3xl font-semibold tracking-tight text-balance sm:text-4xl';
-	const TEXT = 'text-fg text-lg leading-relaxed text-pretty';
 	const ROW = 'grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16';
 </script>
 

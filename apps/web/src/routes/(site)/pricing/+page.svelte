@@ -8,9 +8,10 @@
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import FounderOffer from '#lib/billing/founder-offer.svelte';
+	import FounderFrame from '#lib/billing/founder-frame.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
 	import { page } from '$app/state';
 
 	const TIERS = [
@@ -67,8 +68,6 @@
 		},
 	];
 
-	const H2 = 'text-3xl font-semibold tracking-tight text-balance sm:text-4xl';
-	const TEXT = 'text-fg text-lg leading-relaxed text-pretty';
 	const CELL = 'px-4 py-3 text-left align-top';
 </script>
 
@@ -85,26 +84,12 @@
 </section>
 
 <div class="{SITE_COLUMN} flex flex-col gap-28 py-20">
-	<section aria-labelledby="founder" class="grid gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
-		<div class="flex flex-col gap-5">
-			<h2 id="founder" class={H2}>Founder lifetime</h2>
-			<p class={TEXT}>
-				Ultimate for the life of MapKiln, for $149 paid once. It is sold for three months after launch or to the first 200
-				people, whichever comes first, and never again. It covers Ultimate as it grows, its limits never fall, and your
-				avatar carries a founder mark.
-			</p>
-			<p class="text-fg-muted">Until the founder offer ends, it is the only thing for sale. Regular and Ultimate open after it.</p>
-		</div>
-		<div class="flex flex-col gap-3 self-center">
-			<p class="text-5xl font-semibold tracking-tight">$149</p>
-			<p class="text-fg-muted">paid once</p>
-			<FounderOffer
-				signedIn={accountSession.status === 'signed-in'}
-				founder={ownMarks.value.includes('founder')}
-				signInHref={signInHref(page.url)}
-			/>
-		</div>
-	</section>
+	<FounderFrame
+		signedIn={accountSession.status === 'signed-in'}
+		founder={ownMarks.value.includes('founder')}
+		signInHref={signInHref(page.url)}
+		account={accountSession.account}
+	/>
 
 	<section aria-labelledby="plans" class="flex flex-col gap-8">
 		<div class="flex flex-col gap-3">
