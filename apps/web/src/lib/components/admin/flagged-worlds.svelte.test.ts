@@ -15,6 +15,7 @@ const FLAGGED: FlaggedWorld[] = [
 		id: '00000000-0000-4000-8000-0000000000a1',
 		name: 'Holt',
 		visibility: 'listed',
+		takenDown: false,
 		ownerId: OWNER,
 		ownerName: 'Ada Lane',
 		flagCount: 3,
@@ -23,9 +24,16 @@ const FLAGGED: FlaggedWorld[] = [
 				id: crypto.randomUUID(),
 				kind: 'offensive',
 				note: 'Slurs in the place names.',
+				notice: null,
 				createdAt: '2026-12-03T10:00:00Z',
 			},
-			{ id: crypto.randomUUID(), kind: 'spam', note: null, createdAt: '2026-12-02T10:00:00Z' },
+			{
+				id: crypto.randomUUID(),
+				kind: 'spam',
+				note: null,
+				notice: null,
+				createdAt: '2026-12-02T10:00:00Z',
+			},
 		],
 	},
 ];
@@ -37,6 +45,60 @@ const TAKEN_DOWN: TakenDownWorld[] = [
 		ownerName: null,
 		reason: 'Hateful names',
 		takenAt: '2026-12-03T12:00:00Z',
+		kind: 'policy',
+		strikes: null,
+		counteredAt: null,
+		counter: null,
+		counterSentAt: null,
+	},
+];
+/** A world with a copyright notice waiting, and one taken down for copyright whose owner has answered. */
+const NOTICED: FlaggedWorld[] = [
+	{
+		id: '00000000-0000-4000-8000-0000000000a3',
+		name: 'Carrow',
+		visibility: 'link',
+		takenDown: false,
+		ownerId: OWNER,
+		ownerName: 'Ada Lane',
+		flagCount: 1,
+		flags: [
+			{
+				id: crypto.randomUUID(),
+				kind: 'copyright',
+				note: null,
+				notice: {
+					work: 'The Atlas of Holt, 2019.',
+					infringing: 'Its coast copies plate 4.',
+					name: 'Rae Marsh',
+					email: 'rae@example.com',
+					phone: '555 0100',
+					signature: 'Rae Marsh',
+				},
+				createdAt: '2026-12-04T10:00:00Z',
+			},
+		],
+	},
+];
+const COUNTERED: TakenDownWorld[] = [
+	{
+		id: '00000000-0000-4000-8000-0000000000a4',
+		name: 'Wick',
+		ownerId: OWNER,
+		ownerName: 'Ada Lane',
+		reason: 'A notice says its coast copies the Atlas of Holt.',
+		takenAt: '2026-12-04T12:00:00Z',
+		kind: 'copyright',
+		strikes: 2,
+		// A Wednesday: ten business days on is the 23rd, fourteen the 29th.
+		counteredAt: '2026-12-09T17:30:00Z',
+		counter: {
+			name: 'Ada Lane',
+			address: '1 Mill Lane, Holt',
+			phone: '555 0199',
+			signature: 'Ada Lane',
+		},
+		counterSentAt: null,
 	},
 ];
 
@@ -66,6 +128,67 @@ describe('the flags in the admin area', () => {
 		await expect.element(dialog.getByText(/its owner is emailed the reason/)).toBeVisible();
 	});
 
+	it('shows a copyright notice whole, and takes the world down for copyright as a strike', async () => {
+		await render(FlaggedWorlds, { target: frame(760), props: { worlds: NOTICED } });
+		const notice = page.getByRole('list', { name: 'Flags on Carrow' }).getByRole('listitem');
+		await expect.element(notice.getByText('Copyright notice')).toBeVisible();
+		await expect.element(notice.getByText('Rae Marsh, rae@example.com, 555 0100')).toBeVisible();
+		await expect.element(notice.getByText('The Atlas of Holt, 2019.')).toBeVisible();
+		await expect.element(notice.getByText('Its coast copies plate 4.')).toBeVisible();
+		await page.getByRole('button', { name: 'Take down for copyright' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Take down “Carrow” for copyright' });
+		await expect.element(dialog.getByText(/strike 3 closes their account/)).toBeVisible();
+		expect(dialog.element().querySelector('form')?.getAttribute('action')).toBe(
+			'?/takeDownForCopyright',
+		);
+	});
+
+	it('offers a takedown for copyright only where a notice waits, and none of a world already taken down', async () => {
+		const target = frame(760);
+		await render(FlaggedWorlds, { target, props: { worlds: FLAGGED } });
+		expect(page.getByRole('button', { name: 'Take down for copyright' }).elements()).toHaveLength(
+			0,
+		);
+		await render(FlaggedWorlds, {
+			target,
+			props: { worlds: NOTICED.map((world) => ({ ...world, takenDown: true })) },
+		});
+		expect(page.getByRole('button', { name: 'Take down for copyright' }).elements()).toHaveLength(
+			0,
+		);
+		await expect.element(page.getByRole('button', { name: 'Dismiss flags' }).nth(1)).toBeVisible();
+	});
+
+	it('shows an owner’s counter-notice with when to lift, to send on once', async () => {
+		const target = frame(760);
+		await render(TakenDownWorlds, { target, props: { worlds: COUNTERED } });
+		await expect
+			.element(page.getByText('For copyright: the owner has 2 of 3 strikes'))
+			.toBeVisible();
+		await expect.element(page.getByText('Ada Lane, 555 0199, 1 Mill Lane, Holt')).toBeVisible();
+		await expect
+			.element(page.getByText(/Not yet sent on\. Lift between Dec 23, 2026 and\s+Dec 29, 2026/))
+			.toBeVisible();
+		await page.getByRole('button', { name: 'Send counter-notice on' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Send on the counter-notice for “Wick”' });
+		expect(dialog.element().querySelector('form')?.getAttribute('action')).toBe('?/sendCounter');
+		await userEvent.keyboard('{Escape}');
+		await page.getByRole('button', { name: 'Lift takedown' }).click();
+		await expect
+			.element(page.getByRole('dialog').getByText(/no longer counts as a strike/))
+			.toBeVisible();
+		await userEvent.keyboard('{Escape}');
+		target.replaceChildren();
+		await render(TakenDownWorlds, {
+			target,
+			props: {
+				worlds: COUNTERED.map((world) => ({ ...world, counterSentAt: '2026-12-10T09:00:00Z' })),
+			},
+		});
+		await expect.element(page.getByText(/Sent on Dec 10, 2026\./)).toBeVisible();
+		expect(page.getByRole('button', { name: 'Send counter-notice on' }).elements()).toHaveLength(0);
+	});
+
 	it('says when nothing waits and nothing is taken down', async () => {
 		const target = frame(760);
 		await render(FlaggedWorlds, { target, props: { worlds: [] } });
@@ -77,8 +200,8 @@ describe('the flags in the admin area', () => {
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
 		const target = frame(760);
-		await render(FlaggedWorlds, { target, props: { worlds: FLAGGED } });
-		await render(TakenDownWorlds, { target, props: { worlds: TAKEN_DOWN } });
+		await render(FlaggedWorlds, { target, props: { worlds: [...FLAGGED, ...NOTICED] } });
+		await render(TakenDownWorlds, { target, props: { worlds: [...TAKEN_DOWN, ...COUNTERED] } });
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

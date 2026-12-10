@@ -5,6 +5,9 @@ import { ADMIN_PAGE_MAX } from '../admin/paging';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
+	NOTICE_LINE_MAX_LENGTH,
+	NOTICE_TEXT_MAX_LENGTH,
+	STRIKES_TO_CLOSE,
 	TRASH_DAYS,
 	WORLD_DESCRIPTION_MAX_LENGTH,
 	WORLD_NAME_MAX_LENGTH,
@@ -31,6 +34,12 @@ it('holds names and descriptions to the lengths Postgres holds them to', () => {
 
 it('says the trash keeps a world as long as Postgres keeps it', () => {
 	expect(sqlLimit('trash_days')).toBe(TRASH_DAYS);
+});
+
+it('holds a copyright notice to the lengths Postgres holds it to, and counts strikes as it does', () => {
+	expect(sqlLimit('notice_text_max_length')).toBe(NOTICE_TEXT_MAX_LENGTH);
+	expect(sqlLimit('notice_line_max_length')).toBe(NOTICE_LINE_MAX_LENGTH);
+	expect(sqlLimit('strikes_to_close')).toBe(STRIKES_TO_CLOSE);
 });
 
 it('asks for no more of an admin list at once than Postgres gives', () => {

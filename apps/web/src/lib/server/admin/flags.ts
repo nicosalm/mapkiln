@@ -1,5 +1,6 @@
-// The gallery's flags as the admin area reviews them (PLAN D86, D92), through the service role:
-// the worlds flagged and not yet reviewed, those taken down, and what an admin does about them.
+// The gallery's flags and the copyright notices as the admin area reviews them (PLAN D86, D92),
+// through the service role: the worlds with either waiting, those taken down, and what an admin
+// does about them.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { ADMIN_PAGE_ROWS } from '../../admin/paging';
@@ -7,10 +8,23 @@ import { FLAG_KINDS } from '../../gallery/flags';
 import type { Page } from '../../paging';
 import { pageSchema } from './accounts';
 
+/** A copyright notice as it was sent (PLAN D92): the claim, who makes it and how to reach them. */
+const NoticeSchema = z.object({
+	work: z.string(),
+	infringing: z.string(),
+	name: z.string(),
+	email: z.string(),
+	address: z.string().optional(),
+	phone: z.string().optional(),
+	signature: z.string(),
+});
+
 const FlaggedSchema = z.object({
 	id: z.uuid(),
 	name: z.string(),
 	visibility: z.enum(['private', 'link', 'listed']),
+	/** Already taken down, so what waits on it can only be dismissed. */
+	takenDown: z.boolean(),
 	ownerId: z.uuid(),
 	ownerName: z.string().nullable(),
 	/** How many of its flags are open; `flags` holds the newest of them. */
@@ -20,9 +34,21 @@ const FlaggedSchema = z.object({
 			id: z.uuid(),
 			kind: z.enum(FLAG_KINDS),
 			note: z.string().nullable(),
+			/** Set where it is a copyright notice, not a flag from the gallery. */
+			notice: NoticeSchema.nullable(),
 			createdAt: z.string(),
 		}),
 	),
+});
+
+export const TAKEDOWN_KINDS = ['policy', 'copyright'] as const;
+export type TakedownKind = (typeof TAKEDOWN_KINDS)[number];
+
+const CounterSchema = z.object({
+	name: z.string(),
+	address: z.string(),
+	phone: z.string(),
+	signature: z.string(),
 });
 
 const TakenDownSchema = z.object({
@@ -32,10 +58,18 @@ const TakenDownSchema = z.object({
 	ownerName: z.string().nullable(),
 	reason: z.string(),
 	takenAt: z.string().nullable(),
+	kind: z.enum(TAKEDOWN_KINDS).nullable(),
+	/** The strikes that stand against its owner, where it was taken down for copyright. */
+	strikes: z.number().nullable(),
+	/** When its owner answered with a counter-notice, the answer, and when staff sent it on. */
+	counteredAt: z.string().nullable(),
+	counter: CounterSchema.nullable(),
+	counterSentAt: z.string().nullable(),
 });
 
 export type FlaggedWorld = z.infer<typeof FlaggedSchema>;
 export type TakenDownWorld = z.infer<typeof TakenDownSchema>;
+export type CopyrightNoticeSent = z.infer<typeof NoticeSchema>;
 
 /** The worlds with flags still waiting, the one flagged last first, a page at a time. */
 export async function flaggedWorlds(
@@ -83,23 +117,57 @@ export async function dismissFlags(
 	return z.number().parse(data);
 }
 
-const TakenSchema = z.object({ ownerEmail: z.string().nullable(), worldName: z.string() });
+const TakenSchema = z.object({
+	ownerId: z.uuid(),
+	ownerEmail: z.string().nullable(),
+	worldName: z.string(),
+	/** The copyright strikes that now stand against the owner, and whether they close the account. */
+	strikes: z.number(),
+	closes: z.boolean(),
+});
 
-/** Takes a world down for a breach of the terms; what the owner's email needs to say so. */
+/**
+ * Takes a world down, for a breach of the terms or for copyright, which is a strike against its
+ * owner; what the owner's email needs to say so.
+ */
 export async function takeDown(
 	service: SupabaseClient,
 	worldId: string,
 	adminId: string,
 	reason: string,
+	kind: TakedownKind,
 ): Promise<z.infer<typeof TakenSchema>> {
 	const { data, error } = await service.rpc('admin_take_down', {
 		p_world: worldId,
 		p_admin: adminId,
 		p_reason: reason,
-		p_kind: 'policy',
+		p_kind: kind,
 	});
 	if (error) throw new Error(error.message);
 	return TakenSchema.parse(data);
+}
+
+const CounterNoticeSchema = z.object({
+	worldName: z.string(),
+	counteredAt: z.string(),
+	counter: CounterSchema,
+	claimants: z.array(z.string()),
+});
+
+/** A world's counter-notice, with whom to send it on to; none where no answer waits. */
+export async function counterNotice(
+	service: SupabaseClient,
+	worldId: string,
+): Promise<z.infer<typeof CounterNoticeSchema> | undefined> {
+	const { data, error } = await service.rpc('admin_counter_notice', { p_world: worldId });
+	if (error) throw new Error(error.message);
+	return data === null ? undefined : CounterNoticeSchema.parse(data);
+}
+
+/** Marks a world's counter-notice as sent on. */
+export async function markCounterSent(service: SupabaseClient, worldId: string): Promise<void> {
+	const { error } = await service.rpc('admin_mark_counter_sent', { p_world: worldId });
+	if (error) throw new Error(error.message);
 }
 
 /** Lifts a world's takedown, so its owner may share it again; false where it was not taken down. */

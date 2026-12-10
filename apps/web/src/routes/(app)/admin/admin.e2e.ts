@@ -1,8 +1,8 @@
 // The admin area (PLAN D43–D47). A visitor finds none. Against the local Supabase, on demand
 // (`ACCOUNTS=1 pnpm --filter web test:e2e admin`): an account the config does not name finds none
 // either, and the tests' admin, made afresh under the id ADMIN_USER_IDS names, is asked for
-// two-factor, then grants and ends tiers, acts on accounts and worlds, reviews flags and makes
-// grant codes, each request kept in the audit log before it ran.
+// two-factor, then grants and ends tiers, acts on accounts and worlds, reviews flags and copyright
+// notices and makes grant codes, each request kept in the audit log before it ran.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
 	addWorld,
@@ -15,6 +15,7 @@ import {
 	freshEmail,
 	makeAccount,
 	remakeAccount,
+	shareWorld,
 	signIn,
 	trashWorld,
 	userIdOf,
@@ -283,6 +284,85 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 			'flags.view ',
 			`world.take_down ${listed}`,
 			`world.lift_takedown ${listed}`,
+		]),
+	);
+});
+
+test('a visitor’s copyright notice is reviewed, the world taken down as a strike, its owner’s counter-notice sent on and the takedown lifted, each kept in the audit log first', async ({
+	page,
+	browser,
+	baseURL,
+}) => {
+	await signInAsAdmin(page);
+	const run = crypto.randomUUID().slice(0, 8);
+	const name = `Holt ${run}`;
+	const work = `The Atlas of Holt ${run}`;
+	const reason = `A notice says its coast copies the Atlas of Holt ${run}`;
+	const claimant = freshEmail('claimant');
+	const ownerEmail = freshEmail('noticed');
+	await makeAccount(ownerEmail);
+	const world = await addWorld(ownerEmail, name);
+	await shareWorld(world, 'listed');
+
+	// Anyone sends a notice, with no account.
+	const visitor = await (await browser.newContext()).newPage();
+	await visitor.goto('/copyright');
+	await visitor.getByLabel('Address of the world').fill(`${baseURL}/w/${world}`);
+	await visitor.getByLabel('The work you say is infringed').fill(work);
+	await visitor.getByLabel('What in the world infringes it').fill('Its coast copies plate 4.');
+	await visitor.getByLabel('Your name').fill('Rae Marsh');
+	await visitor.getByLabel('Email address').fill(claimant);
+	await visitor.getByLabel('Signature: your full name').fill('Rae Marsh');
+	await visitor.getByRole('button', { name: 'Send notice' }).click();
+	await expect(visitor.getByRole('status')).toContainText('Your notice was sent.');
+
+	await page.goto('/admin/flags');
+	// The world's own row, which holds the notice's: the first of the two that carry its words.
+	const noticed = page
+		.getByRole('list', { name: 'Flagged worlds' })
+		.getByRole('listitem')
+		.filter({ hasText: work })
+		.first();
+	await expect(noticed).toContainText(`Rae Marsh, ${claimant}`);
+	await actWithReason(page, noticed, 'Take down for copyright', reason);
+	await expect(page.getByRole('status')).toHaveText(
+		'Taken down for copyright: strike 1 of 3 against its owner. The owner was emailed the reason.',
+	);
+	expect((await worldRow(world))?.visibility).toBe('private');
+
+	// The owner answers from the copyright policy's page, where the email leads.
+	const ownerPage = await (await browser.newContext()).newPage();
+	await signIn(ownerPage, ownerEmail, '/copyright');
+	const takedown = ownerPage.getByRole('region', { name: `Takedown of ${name}` });
+	await expect(takedown).toContainText(reason);
+	await takedown.getByLabel('Your name').fill('Ada Lane');
+	await takedown.getByLabel('Postal address').fill('1 Mill Lane, Holt');
+	await takedown.getByLabel('Telephone number').fill('555 0199');
+	await takedown.getByLabel('Signature: your full name').fill('Ada Lane');
+	await takedown.getByRole('button', { name: 'Send counter-notice' }).click();
+	await expect(takedown.getByRole('status')).toContainText('You answered on');
+
+	await page.reload();
+	const takenDown = page
+		.getByRole('list', { name: 'Worlds taken down' })
+		.getByRole('listitem')
+		.filter({ hasText: reason });
+	await expect(takenDown).toContainText('For copyright: the owner has 1 of 3 strikes');
+	await expect(takenDown).toContainText('Ada Lane, 555 0199, 1 Mill Lane, Holt');
+	await actWithReason(page, takenDown, 'Send counter-notice on', 'The counter-notice is whole');
+	await expect(page.getByRole('status')).toHaveText('The counter-notice was sent on.');
+	await expect(takenDown.getByRole('button', { name: 'Send counter-notice on' })).toHaveCount(0);
+	await actWithReason(page, takenDown, 'Lift takedown', 'No court was asked within the wait');
+	await expect(page.getByRole('status')).toHaveText('Takedown lifted.');
+	await ownerPage.reload();
+	await expect(ownerPage.getByRole('region', { name: `Takedown of ${name}` })).toHaveCount(0);
+
+	const kept = (await auditedBy(E2E_ADMIN_ID)).map((row) => `${row.action} ${row.target_id}`);
+	expect(kept).toEqual(
+		expect.arrayContaining([
+			`world.take_down ${world}`,
+			`world.send_counter_notice ${world}`,
+			`world.lift_takedown ${world}`,
 		]),
 	);
 });

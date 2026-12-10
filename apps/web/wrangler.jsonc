@@ -7,14 +7,16 @@
 	"send_email": [{ "name": "EMAIL" }],
 	"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs" }],
 	"ratelimits": [
-		{ "name": "REDEEM_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }
+		{ "name": "REDEEM_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+		{ "name": "NOTICE_LIMIT", "namespace_id": "1002", "simple": { "limit": 3, "period": 60 } }
 	],
 	"env": {
 		"preview": {
 			"send_email": [{ "name": "EMAIL" }],
 			"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs-preview" }],
 			"ratelimits": [
-				{ "name": "REDEEM_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }
+				{ "name": "REDEEM_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+				{ "name": "NOTICE_LIMIT", "namespace_id": "1002", "simple": { "limit": 3, "period": 60 } }
 			],
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",

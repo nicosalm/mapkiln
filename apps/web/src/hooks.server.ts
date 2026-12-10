@@ -7,10 +7,11 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { adminAccess } from '#lib/server/admin/access.js';
 import { withHead } from '#lib/server/head.js';
 import { withHeaders, withSecurityHeaders } from '#lib/server/headers.js';
-import { mayBeListed, NOT_LISTED, worldPageOf } from '#lib/server/indexing.js';
+import { mayBeListed, NOT_LISTED } from '#lib/server/indexing.js';
 import { namedWorld } from '#lib/server/named-world.js';
 import { ADMINS } from '#lib/server/staff.js';
 import { anonSupabase, requestSupabase } from '#lib/server/supabase.js';
+import { worldPageOf } from '#lib/worlds/links.js';
 import { dev } from '$app/env';
 
 const ADMIN_PATH = /^\/admin(\/|$)/;

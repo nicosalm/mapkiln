@@ -1,7 +1,7 @@
 import { SITE } from '@map/shared';
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_PAGES } from '../components/site/site';
-import { mayBeListed, onSite, worldPageOf } from './indexing';
+import { mayBeListed, onSite } from './indexing';
 
 const WORLD = '7814eae4-c298-4bfd-8c27-d7aa6067d2c6';
 const at = (path: string, origin: string = SITE.url) => new URL(path, origin);
@@ -57,20 +57,6 @@ describe('what a search engine may list', () => {
 			expect(onSite(at('/', origin)), origin).toBe(false);
 			expect(mayBeListed(at('/', origin)), origin).toBe(false);
 			expect(mayBeListed(at(`/w/${WORLD}`, origin), { listed: true }), origin).toBe(false);
-		}
-	});
-
-	it('takes a world’s page for one only at the world’s own address', () => {
-		expect(worldPageOf(`/w/${WORLD}`)).toBe(WORLD);
-		expect(worldPageOf(`/w/${WORLD.toUpperCase()}/`)).toBe(WORLD);
-		for (const path of [
-			`/w/${WORLD}/__data.json`,
-			'/w/not-a-world',
-			`/w/${WORLD}x`,
-			`/api/worlds/${WORLD}`,
-			'/w',
-		]) {
-			expect(worldPageOf(path), path).toBeUndefined();
 		}
 	});
 

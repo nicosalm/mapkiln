@@ -5,10 +5,16 @@
 -->
 <script lang="ts">
 	import { COUNTER_NOTICE_WAIT, STRIKES_TO_CLOSE } from '#lib/account/limits.js';
+	import { accountSession } from '#lib/account/session.svelte.js';
+	import { signInHref } from '#lib/account/sign-in.js';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import NoticeForm from '#lib/copyright/notice-form.svelte';
+	import TakedownAnswers from '#lib/copyright/takedown-answers.svelte';
+	import { supabase } from '#lib/supabase/client.js';
+	import { page } from '$app/state';
 
 	const UPDATED = '2026-12-09';
 	const SECTIONS = [
@@ -18,6 +24,8 @@
 		{ id: 'repeat', label: 'Repeated infringement' },
 		{ id: 'agent', label: 'The designated agent' },
 	] as const;
+
+	const client = supabase();
 </script>
 
 <svelte:head>
@@ -35,8 +43,8 @@
 
 	<PolicySection id="notice" title="Sending a notice">
 		<p>
-			If you believe a world on MapKiln infringes your copyright, send MapKiln’s designated agent a written notice that
-			gives:
+			If you believe a world on MapKiln infringes your copyright, send MapKiln’s designated agent a written notice, by the
+			form below or by writing to the agent. It gives:
 		</p>
 		<ol>
 			<li>the work you say is infringed, or a representative list if there are several;</li>
@@ -56,6 +64,7 @@
 			Consider first whether the use is a <a href="https://www.copyright.gov/fair-use/">fair use</a>. Someone who knowingly
 			misstates that a world infringes is liable for the damages that follow (17 U.S.C. § 512(f)).
 		</p>
+		<NoticeForm />
 	</PolicySection>
 
 	<PolicySection id="takedown" title="What MapKiln does with a notice">
@@ -67,7 +76,10 @@
 	</PolicySection>
 
 	<PolicySection id="counter" title="Answering a notice">
-		<p>If a world you own was taken down by mistake, send the designated agent a written counter-notice that gives:</p>
+		<p>
+			If a world you own was taken down by mistake, send the designated agent a written counter-notice, signed in here or
+			by writing to the agent. It gives:
+		</p>
 		<ol>
 			<li>the world that was taken down, and its address on MapKiln before it was;</li>
 			<li>
@@ -77,9 +89,8 @@
 			<li>your name, postal address and telephone number;</li>
 			<li>
 				a statement that you consent to the jurisdiction of the federal district court for the district your address is in
-				or, if you live outside the United States, of
-				<TodoNote inline>Nico: the district where MapKiln is found</TodoNote>, and that you will accept service of process
-				from the person who sent the notice or from that person’s agent;
+				or, if your address is outside the United States, for any judicial district in which MapKiln may be found, and
+				that you will accept service of process from the person who sent the notice or from that person’s agent;
 			</li>
 			<li>your signature, written or typed.</li>
 		</ol>
@@ -89,6 +100,11 @@
 			person tells MapKiln’s agent that they have asked a court to stop the infringement. Once it is lifted, you may share
 			the world again.
 		</p>
+		{#if client && accountSession.status === 'signed-in'}
+			<TakedownAnswers {client} />
+		{:else if client && accountSession.status === 'guest'}
+			<p><a href={signInHref(page.url)}>Sign in</a> to answer the takedown of a world you own.</p>
+		{/if}
 	</PolicySection>
 
 	<PolicySection id="repeat" title="Repeated infringement">

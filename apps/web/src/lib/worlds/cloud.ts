@@ -284,17 +284,26 @@ export interface Sharing {
 	publicToken?: string;
 	/** Why staff took the world down, while it is: it stays private until then (PLAN D92). */
 	takedownReason?: string;
+	/** Taken down for copyright, which its owner may answer with a counter-notice. */
+	takedownForCopyright?: true;
 }
 
 export async function worldSharing(client: SupabaseClient, worldId: string): Promise<Sharing> {
 	const rows = check<
-		{ visibility: Visibility; public_token: string | null; takedown_reason: string | null }[] | null
+		| {
+				visibility: Visibility;
+				public_token: string | null;
+				takedown_reason: string | null;
+				takedown_kind?: string | null;
+		  }[]
+		| null
 	>(await client.rpc('world_sharing', { p_world_id: worldId }));
 	const row = rows?.[0];
 	return {
 		visibility: row?.visibility ?? 'private',
 		publicToken: row?.public_token ?? undefined,
 		takedownReason: row?.takedown_reason ?? undefined,
+		takedownForCopyright: row?.takedown_kind === 'copyright' || undefined,
 	};
 }
 

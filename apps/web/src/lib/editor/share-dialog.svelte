@@ -22,6 +22,7 @@
 	import { Textarea } from '../components/ui/textarea/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
+	import { COUNTER_NOTICE_HREF } from '../copyright/notices';
 	import { notify } from '../notify';
 	import { MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
@@ -270,7 +271,12 @@
 				<section aria-labelledby="share-who" class="flex flex-col gap-3">
 					<h3 id="share-who" class={GROUP}>Who else can see it</h3>
 					{#if takedown}
-						<p class="text-sm">MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown.</p>
+						<p class="text-sm">
+							MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown.
+							{#if sharing.sharing?.takedownForCopyright}
+								<a class="underline underline-offset-2" href={COUNTER_NOTICE_HREF}>Answer it with a counter-notice</a>
+							{/if}
+						</p>
 					{/if}
 					<ToggleGroup.Root
 						type="single"

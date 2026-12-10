@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { hookEmails, inviteEmail, SENDER, signInCodeEmail, takedownEmail } from './messages';
+import {
+	counterNoticeEmail,
+	hookEmails,
+	inviteEmail,
+	SENDER,
+	signInCodeEmail,
+	takedownEmail,
+} from './messages';
 
 const payload = (type: string, extra: Record<string, unknown> = {}) => ({
 	user: { email: 'ada@example.com', ...extra },
@@ -89,5 +96,63 @@ describe('emails', () => {
 		expect(email.text).toContain('Why: Hateful names');
 		expect(email.html).toContain('&#60;b&#62;Isles');
 		expect(email.html).not.toContain('<b>Isles');
+		expect(email.text).not.toContain('strike');
+	});
+
+	it('say of a takedown for copyright which strike it is and how to answer it', () => {
+		const note = { strikesToClose: 3, policyUrl: 'https://mapkiln.com/copyright#counter' };
+		const second = takedownEmail({
+			to: 'ada@example.com',
+			worldName: 'Holt',
+			reason: 'A notice says its coast copies the Atlas of Holt.',
+			copyright: { ...note, strikes: 2, closes: false },
+		});
+		expect(second.text).toContain('after a copyright notice');
+		expect(second.text).toContain('This is strike 2 of the 3 that close an account.');
+		expect(second.text).toContain('counter-notice, which lifts the takedown and the strike');
+		expect(second.text).toContain('https://mapkiln.com/copyright#counter');
+		expect(second.text).toContain('You can still open and edit it.');
+		const third = takedownEmail({
+			to: 'ada@example.com',
+			worldName: 'Holt',
+			reason: 'A notice',
+			copyright: { ...note, strikes: 3, closes: true },
+		});
+		expect(third.text).toContain(
+			'This is strike 3 of 3 against your account, so the account is closed.',
+		);
+		expect(third.text).toContain('sent to MapKiln’s designated agent');
+		expect(third.text).not.toContain('You can still open and edit it.');
+	});
+
+	it('send a counter-notice on whole, with when the takedown is lifted, every name written as text', () => {
+		const email = counterNoticeEmail({
+			to: 'rae@example.com',
+			worldName: 'Holt',
+			counter: {
+				name: 'Ada <b>Lane</b>',
+				address: '1 Mill Lane, Holt',
+				phone: '555 0199',
+				signature: 'Ada Lane',
+			},
+			liftedFrom: 'December 23, 2026',
+			liftedBy: 'December 29, 2026',
+			policyUrl: 'https://mapkiln.com/copyright#agent',
+		});
+		expect(email.to).toBe('rae@example.com');
+		expect(email.subject).toBe('A counter-notice for “Holt”');
+		for (const part of [
+			'Name: Ada <b>Lane</b>',
+			'Address: 1 Mill Lane, Holt',
+			'Telephone: 555 0199',
+			'Signed: Ada Lane',
+			'between December 23, 2026 and December 29, 2026',
+			'for any judicial district in which MapKiln may be found',
+			'https://mapkiln.com/copyright#agent',
+		]) {
+			expect(email.text, part).toContain(part);
+		}
+		expect(email.html).toContain('Ada &#60;b&#62;Lane');
+		expect(email.html).not.toContain('<b>Lane');
 	});
 });

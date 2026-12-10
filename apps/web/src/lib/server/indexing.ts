@@ -10,13 +10,6 @@ import type { NamedWorld } from './named-world';
 /** What an answer kept out of search carries: read by a crawler that was let fetch it. */
 export const NOT_LISTED = { 'x-robots-tag': 'noindex' } as const;
 
-const WORLD_PAGE = /^\/w\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
-
-/** The world a page's address is the page of; none for any other address. */
-export function worldPageOf(pathname: string): string | undefined {
-	return WORLD_PAGE.exec(pathname)?.[1]?.toLowerCase();
-}
-
 /** Whether the address is the site's own, where alone anything is listed. */
 export function onSite(url: URL): boolean {
 	return url.origin === SITE.url;

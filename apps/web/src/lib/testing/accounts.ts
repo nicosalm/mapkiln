@@ -193,10 +193,14 @@ export async function trashWorld(worldId: string): Promise<void> {
 /** Who owns a world, and whether it is in the trash. */
 export async function worldRow(
 	worldId: string,
-): Promise<{ owner_id: string; deleted_at: string | null } | undefined> {
-	const rows = (await admin(`/rest/v1/worlds?id=eq.${worldId}&select=owner_id,deleted_at`).then(
-		(response) => response.json(),
-	)) as { owner_id: string; deleted_at: string | null }[];
+): Promise<{ owner_id: string; deleted_at: string | null; visibility: string } | undefined> {
+	const rows = (await admin(
+		`/rest/v1/worlds?id=eq.${worldId}&select=owner_id,deleted_at,visibility`,
+	).then((response) => response.json())) as {
+		owner_id: string;
+		deleted_at: string | null;
+		visibility: string;
+	}[];
 	return rows[0];
 }
 

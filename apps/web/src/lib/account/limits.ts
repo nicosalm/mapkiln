@@ -9,6 +9,12 @@ export const WORLD_DESCRIPTION_MAX_LENGTH = 2000;
 export const FLAG_NOTE_MAX_LENGTH = 500;
 /** Days a world stays in the trash before it is deleted for good (`private.trash_days()`). */
 export const TRASH_DAYS = 30;
+/**
+ * A copyright notice's and a counter-notice's longer parts (the work, what infringes it, a postal
+ * address) and their shorter ones (`private.notice_text_max_length()`, `notice_line_max_length()`).
+ */
+export const NOTICE_TEXT_MAX_LENGTH = 2000;
+export const NOTICE_LINE_MAX_LENGTH = 300;
 /** Standing copyright takedowns that close an account (PLAN D92; `private.strikes_to_close()`). */
 export const STRIKES_TO_CLOSE = 3;
 /** Business days after a counter-notice before a takedown is lifted, the least and the most (17 U.S.C. § 512(g)). */

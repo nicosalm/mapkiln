@@ -1,6 +1,6 @@
 // The words MapKiln's public copy never uses (PLAN D96): the site's pages and the parts they are
-// built from, the account pages, and the emails. Read from their sources, so a word is caught
-// wherever it stands in them.
+// built from, the copyright forms, the account pages, and the emails. Read from their sources, so
+// a word is caught wherever it stands in them.
 import { describe, expect, it } from 'vitest';
 
 const ROUTES = '../../../routes/';
@@ -14,6 +14,7 @@ const READ: Record<string, string> = import.meta.glob(
 		'../landing/*.svelte',
 		'../account/*.svelte',
 		'../../billing/*.{svelte,ts}',
+		'../../copyright/*.{svelte,ts}',
 		'../../server/email/messages.ts',
 		'!**/*.test.ts',
 	],
@@ -51,6 +52,7 @@ describe('the voice of public copy', () => {
 			`${ROUTES}(app)/account/+page.svelte`,
 			'./site.ts',
 			'../../billing/founder-frame.svelte',
+			'../../copyright/notice-form.svelte',
 			'../../server/email/messages.ts',
 		]) {
 			expect(files, read).toContain(read);

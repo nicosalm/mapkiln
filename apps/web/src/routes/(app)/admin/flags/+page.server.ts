@@ -1,27 +1,38 @@
-// The gallery's flags in the admin area (PLAN D86, D92): reading the queue, and each action on a
-// world from it, is kept in the audit log before it runs.
+// The gallery's flags and the copyright notices in the admin area (PLAN D86, D92): reading the
+// queue, and each action on a world from it, is kept in the audit log before it runs.
 import { env } from 'cloudflare:workers';
 import { fail, redirect } from '@sveltejs/kit';
+import { COUNTER_NOTICE_WAIT, STRIKES_TO_CLOSE } from '#lib/account/limits.js';
 import { PAGE_PARAMS } from '#lib/admin/paging.js';
+import { addBusinessDays } from '#lib/copyright/business-days.js';
+import { COUNTER_NOTICE_HREF } from '#lib/copyright/notices.js';
 import { pageIndexOf } from '#lib/paging.js';
 import { requireAdmin } from '#lib/server/admin/access.js';
-import { parseWorldReason, viewToken } from '#lib/server/admin/accounts.js';
+import { parseWorldReason, setSuspended, viewToken } from '#lib/server/admin/accounts.js';
 import { audited } from '#lib/server/admin/audit.js';
 import {
+	counterNotice,
 	dismissFlags,
 	flaggedWorlds,
 	liftTakedown,
+	markCounterSent,
+	type TakedownKind,
 	takeDown,
 	takenDownWorlds,
 } from '#lib/server/admin/flags.js';
 import { requireService } from '#lib/server/admin/service.js';
-import { takedownEmail } from '#lib/server/email/messages.js';
+import { counterNoticeEmail, takedownEmail } from '#lib/server/email/messages.js';
 import { sendAll } from '#lib/server/email/send.js';
 import { viewLink } from '#lib/worlds/links.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const HTTP = { seeOther: 303, invalid: 422 } as const;
 const NO_REASON = 'Enter a reason.';
+/** Where the copyright policy names the agent, for an owner whose account is closed and cannot sign in to answer. */
+const AGENT_HREF = '/copyright#agent';
+/** Why an account is suspended once its strikes close it, as the audit log keeps it. */
+const CLOSED_FOR_STRIKES = `${STRIKES_TO_CLOSE} standing copyright strikes`;
+const DAY = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
 
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const adminId = requireAdmin(locals);
@@ -43,6 +54,71 @@ async function asked({ locals, request }: RequestEvent) {
 	const adminId = requireAdmin(locals);
 	const service = requireService();
 	return { adminId, service, world: parseWorldReason(await request.formData()) };
+}
+
+/**
+ * Takes the world down and emails its owner why. For copyright it is a strike against the owner,
+ * and the strike that closes the account suspends it, in the audit log as a suspension of its own.
+ */
+async function takenDown(event: RequestEvent, kind: TakedownKind) {
+	const { adminId, service, world } = await asked(event);
+	if (!world) return fail(HTTP.invalid, { message: NO_REASON });
+	const taken = await audited(
+		service,
+		adminId,
+		{
+			action: 'world.take_down',
+			targetType: 'world',
+			targetId: world.world,
+			reason: world.reason,
+			metadata: { kind },
+		},
+		() => takeDown(service, world.world, adminId, world.reason, kind),
+	);
+	if (taken.closes) {
+		await audited(
+			service,
+			adminId,
+			{
+				action: 'account.suspend',
+				targetType: 'account',
+				targetId: taken.ownerId,
+				reason: CLOSED_FOR_STRIKES,
+				metadata: { world: world.world },
+			},
+			() => setSuspended(service, taken.ownerId, true),
+		);
+	}
+	const did = [
+		kind === 'copyright'
+			? `Taken down for copyright: strike ${taken.strikes} of ${STRIKES_TO_CLOSE} against its owner.`
+			: 'Taken down.',
+		...(taken.closes ? ['The owner’s account is closed.'] : []),
+	];
+	const told = (how: string) => ({ done: [...did, how].join(' ') });
+	if (!taken.ownerEmail || !env.EMAIL) return told('The owner has no email address to notify.');
+	try {
+		await sendAll(env.EMAIL, [
+			takedownEmail({
+				to: taken.ownerEmail,
+				worldName: taken.worldName,
+				reason: world.reason,
+				copyright:
+					kind === 'copyright'
+						? {
+								strikes: taken.strikes,
+								strikesToClose: STRIKES_TO_CLOSE,
+								closes: taken.closes,
+								policyUrl: `${event.url.origin}${taken.closes ? AGENT_HREF : COUNTER_NOTICE_HREF}`,
+							}
+						: undefined,
+			}),
+		]);
+	} catch (error) {
+		console.error('the takedown email was not sent', error);
+		return told('The email to the owner could not be sent.');
+	}
+	return told('The owner was emailed the reason.');
 }
 
 export const actions: Actions = {
@@ -76,31 +152,52 @@ export const actions: Actions = {
 		return { done: 'Flags dismissed.' };
 	},
 
-	takeDown: async (event) => {
+	takeDown: (event) => takenDown(event, 'policy'),
+	takeDownForCopyright: (event) => takenDown(event, 'copyright'),
+
+	sendCounter: async (event) => {
 		const { adminId, service, world } = await asked(event);
 		if (!world) return fail(HTTP.invalid, { message: NO_REASON });
-		const taken = await audited(
+		const mail = env.EMAIL;
+		if (!mail) return fail(HTTP.invalid, { message: 'This copy of MapKiln sends no email.' });
+		const sentTo = await audited(
 			service,
 			adminId,
 			{
-				action: 'world.take_down',
+				action: 'world.send_counter_notice',
 				targetType: 'world',
 				targetId: world.world,
 				reason: world.reason,
 			},
-			() => takeDown(service, world.world, adminId, world.reason),
+			async () => {
+				const answer = await counterNotice(service, world.world);
+				if (!answer || answer.claimants.length === 0) return 0;
+				const counteredAtMs = Date.parse(answer.counteredAt);
+				const liftedOn = (businessDays: number) =>
+					DAY.format(addBusinessDays(counteredAtMs, businessDays));
+				await sendAll(
+					mail,
+					answer.claimants.map((to) =>
+						counterNoticeEmail({
+							to,
+							worldName: answer.worldName,
+							counter: answer.counter,
+							liftedFrom: liftedOn(COUNTER_NOTICE_WAIT.leastBusinessDays),
+							liftedBy: liftedOn(COUNTER_NOTICE_WAIT.mostBusinessDays),
+							policyUrl: `${event.url.origin}${AGENT_HREF}`,
+						}),
+					),
+				);
+				await markCounterSent(service, world.world);
+				return answer.claimants.length;
+			},
 		);
-		if (!taken.ownerEmail || !env.EMAIL)
-			return { done: 'Taken down. The owner has no email address to notify.' };
-		try {
-			await sendAll(env.EMAIL, [
-				takedownEmail({ to: taken.ownerEmail, worldName: taken.worldName, reason: world.reason }),
-			]);
-		} catch (error) {
-			console.error('the takedown email was not sent', error);
-			return { done: 'Taken down, but the email to the owner could not be sent.' };
-		}
-		return { done: 'Taken down. The owner was emailed the reason.' };
+		return {
+			done:
+				sentTo === 0
+					? 'No notice named an address to send the counter-notice to.'
+					: 'The counter-notice was sent on.',
+		};
 	},
 
 	lift: async (event) => {
