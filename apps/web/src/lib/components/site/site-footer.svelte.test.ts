@@ -73,7 +73,10 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByText('Changelog', { exact: true }))
 			.toHaveAttribute('aria-hidden', 'true');
-		expect(nav.getByRole('heading', { name: 'Legal' }).elements()).toHaveLength(0);
+		expect(nav.getByRole('heading', { name: 'Help' }).elements()).toHaveLength(0);
+		await expect
+			.element(nav.getByRole('link', { name: 'Terms' }))
+			.toHaveAttribute('href', '/terms');
 	});
 
 	it('lists the site’s pages in labelled columns, leaving out a group with none, another site’s opening in a new tab', async () => {

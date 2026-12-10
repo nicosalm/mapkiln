@@ -25,7 +25,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
-	import { BELOW_BAR_SCROLL, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { BELOW_BAR_SCROLL, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, SECTIONED } from '#lib/styles/surfaces.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
@@ -40,8 +40,6 @@
 	] as const;
 	/** A panel's heading, where a jump from the list stops, clear of the bar. */
 	const SECTION_TITLE = `${PANEL_TITLE} ${BELOW_BAR_SCROLL}`;
-	/** The list of sections beside the panels, which keep a width a line of settings reads at. */
-	const SECTIONED = 'lg:grid lg:grid-cols-[11rem_minmax(0,48rem)] lg:items-start lg:gap-x-12';
 	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Code by email' };
 	/** Marks the way the session in this browser was signed in. */
 	const SIGNED_IN_HERE = 'Signed in here';

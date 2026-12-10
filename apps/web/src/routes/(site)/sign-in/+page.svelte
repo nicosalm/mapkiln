@@ -14,7 +14,6 @@
 	import SignInForm from '#lib/components/account/sign-in-form.svelte';
 	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { supabase, supabaseConfig } from '#lib/supabase/client.js';
 	import { TURNSTILE_SITE_KEY } from '$app/env/public';
 	import { goto } from '$app/navigation';
@@ -29,6 +28,8 @@
 	 */
 	const SEVERAL_ACCOUNTS = /multiple accounts with the same email/i;
 	const SEVERAL_ACCOUNTS_ERROR = `The emails on that account belong to more than one ${SITE.name} account, so there is no telling which one to sign in to. Sign in another way.`;
+
+	const LINK = 'text-fg underline underline-offset-4';
 
 	const client = supabase();
 	const config = supabaseConfig();
@@ -90,7 +91,8 @@
 		<div>
 			{#if flow && captcha && TURNSTILE_SITE_KEY}<Turnstile siteKey={TURNSTILE_SITE_KEY} tokens={captcha} />{/if}
 			<p class="text-fg-muted text-sm">
-				By continuing you agree to the <TodoNote inline>Terms</TodoNote> and the <TodoNote inline>Privacy policy</TodoNote> (D92).
+				By continuing you agree to the <a class={LINK} href="/terms">Terms of Service</a> and the
+				<a class={LINK} href="/privacy">Privacy policy</a>.
 			</p>
 		</div>
 	</section>

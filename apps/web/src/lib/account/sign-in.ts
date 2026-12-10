@@ -18,7 +18,7 @@ export function signInHref(from: PageUrl): string {
 }
 
 /** The site's pages that show the same to everyone: there is nothing on them to come back to signed in. */
-const SAME_FOR_EVERYONE = new Set(['/', '/about', '/pricing']);
+const SAME_FOR_EVERYONE = new Set(['/', '/about', '/pricing', '/terms', '/privacy', '/license']);
 
 /**
  * The sign-in page as a bar's Sign in offers it: returning to `from`, unless that is a page of

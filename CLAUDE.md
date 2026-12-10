@@ -68,7 +68,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - One token set (color, spacing, type scale, radius, elevation, motion) for both themes. Build UI from shadcn-svelte/bits-ui components; no one-off styled controls.
 - One icon set (Lucide), one tooltip style, one way to show shortcuts, consistent placement of panels and toolbars.
 - The same action has the same name, icon and shortcut everywhere.
-- One bar stands over every page but the editor (`site-header.svelte`), and a page to work in opens with `page-head.svelte`: its name, and what acts on the whole page at the row's other end (PLAN D115). A page's own actions go in its head, never in the bar, and a page with more than one view ends its head in `page-tabs.svelte`, each view with an address of its own.
+- One bar stands over every page but the editor (`site-header.svelte`), and a page to work in opens with `page-head.svelte`: its name, and what acts on the whole page at the row's other end (PLAN D115). A page's own actions go in its head, never in the bar, and a page with more than one view ends its head in `page-tabs.svelte`, each view with an address of its own. A policy is written in `policy-page.svelte`, each of its sections a `policy-section.svelte`.
 - Something being done right now is named inside `<Busy>` (`components/busy.svelte`), whose dots move: Saving, Exporting. An ellipsis that says a dialog follows is written as text.
 - A scale (the zoom, a name's or a peak's size) is shown as times, always to one decimal place so its width holds: 1.0×, 1.2×, 16.0×. Never as a percent (`timesOf`).
 - A key named in a sentence (a tool's hint) is written with `keyCap` and shown as a key cap, called what the keyboard in use calls it (`#lib/editor/shortcuts.ts`, `keyed-text.svelte`): Option on an Apple keyboard, Alt on any other. Never spell a key out in the words.
@@ -76,7 +76,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Copy** (PLAN D96, D97)
 
 - Professional, plain and specific: complete sentences and exact terms, neither casual nor enterprise. Say what the product does and show it with a real render.
-- No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets, no exclamation marks.
+- No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets, no exclamation marks. `voice.test.ts` fails on the words.
 - No generative AI anywhere: no generated images, names, lore or copy. Images are maps made in MapKiln.
 - Draft factual copy only; the owner writes the copy that carries the voice and approves every public word.
 

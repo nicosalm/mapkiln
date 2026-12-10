@@ -35,6 +35,8 @@ export const BELOW_BAR = 'top-18';
 export const BELOW_BAR_SCROLL = 'scroll-mt-18';
 /** A signed-in page's column, the site's own (so its edges are the bar's): its groups and panels, a little apart. */
 export const PAGE_COLUMN = `${SITE_COLUMN} flex flex-col gap-4 py-6`;
+/** A long page in sections: their list down the left where there is room for it, and what they hold in a reading column. */
+export const SECTIONED = 'lg:grid lg:grid-cols-[11rem_minmax(0,48rem)] lg:items-start lg:gap-x-12';
 /**
  * World cards in rows, as many across as fit at a card's least width, so a card is about one size
  * whatever stands beside the rows.

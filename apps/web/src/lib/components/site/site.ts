@@ -10,7 +10,16 @@ export const GALLERY_PATH = '/gallery';
  * The site's pages that show the same to everyone and are made to be found (PLAN D94): the sitemap
  * names them, and of the site's own pages only these may be listed by a search engine.
  */
-export const PUBLIC_PAGES = [HOME_PATH, GALLERY_PATH, '/pricing', '/about'] as const;
+export const PUBLIC_PAGES = [
+	HOME_PATH,
+	GALLERY_PATH,
+	'/pricing',
+	'/about',
+	'/terms',
+	'/privacy',
+	'/copyright',
+	'/license',
+] as const;
 export type PublicPage = (typeof PUBLIC_PAGES)[number];
 
 /** A public page as a search result or a pasted link's preview shows it (PLAN D116). */
@@ -21,7 +30,7 @@ export interface PageWords {
 	summary: string;
 }
 
-/** The landing and pricing pages open with their summaries, so each is written once, here. */
+/** The landing page, Pricing and the policies open with their summaries, so each is written once, here. */
 export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	[HOME_PATH]: {
 		name: SITE.tagline,
@@ -41,6 +50,25 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	'/about': {
 		name: 'About',
 		summary: 'How MapKiln works out a map from what you draw, and who makes it.',
+	},
+	'/terms': {
+		name: 'Terms of Service',
+		summary: 'What you agree to when you use MapKiln, and what MapKiln commits to in return.',
+	},
+	'/privacy': {
+		name: 'Privacy policy',
+		summary:
+			'What MapKiln stores about you and why, who else handles it, and how to export or delete it.',
+	},
+	'/copyright': {
+		name: 'Copyright',
+		summary:
+			'How to tell MapKiln that a world infringes your copyright, and how the world’s owner can answer.',
+	},
+	'/license': {
+		name: 'License',
+		summary:
+			'What you may do with the maps you export from MapKiln, for yourself and in work you sell.',
 	},
 };
 
@@ -110,6 +138,11 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 	{ label: 'Community', links: [{ label: 'Discord' }, { label: 'GitHub' }] },
 	{
 		label: 'Legal',
-		links: [{ label: 'Terms' }, { label: 'Privacy' }, { label: 'Copyright' }, { label: 'License' }],
+		links: [
+			{ label: 'Terms', href: '/terms' },
+			{ label: 'Privacy', href: '/privacy' },
+			{ label: 'Copyright', href: '/copyright' },
+			{ label: 'License', href: '/license' },
+		],
 	},
 ];

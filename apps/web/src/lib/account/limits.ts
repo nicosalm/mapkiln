@@ -9,3 +9,7 @@ export const WORLD_DESCRIPTION_MAX_LENGTH = 2000;
 export const FLAG_NOTE_MAX_LENGTH = 500;
 /** Days a world stays in the trash before it is deleted for good (`private.trash_days()`). */
 export const TRASH_DAYS = 30;
+/** Standing copyright takedowns that close an account (PLAN D92; `private.strikes_to_close()`). */
+export const STRIKES_TO_CLOSE = 3;
+/** Business days after a counter-notice before a takedown is lifted, the least and the most (17 U.S.C. § 512(g)). */
+export const COUNTER_NOTICE_WAIT = { leastBusinessDays: 10, mostBusinessDays: 14 } as const;
