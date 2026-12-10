@@ -1,17 +1,17 @@
 <script lang="ts">
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import UploadIcon from '@lucide/svelte/icons/upload';
-	import XIcon from '@lucide/svelte/icons/x';
 	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import { type Entitlements, hasRoom, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import PageHead from '#lib/components/site/page-head.svelte';
+	import PageTabs from '#lib/components/site/page-tabs.svelte';
+	import { WORLDS_PATH } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -20,7 +20,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { notify } from '#lib/notify.js';
-	import { PAGE_COLUMN, PANEL, PANEL_HEADER, PANEL_TITLE, WORLD_GRID } from '#lib/styles/surfaces.js';
+	import { PAGE_COLUMN, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { EYEBROW } from '#lib/styles/type.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import {
@@ -35,17 +35,16 @@
 	} from '#lib/worlds/cloud.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
-	import { relativeTime } from '#lib/worlds/relative-time.js';
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { sharingLine } from '#lib/worlds/sharing-line.js';
 	import { protectStorage, startWorld } from '#lib/worlds/start.js';
 	import { storageKept } from '#lib/worlds/storage.js';
-	import { keptInTrashThrough } from '#lib/worlds/trash.js';
+	import TrashedWorldCard from '#lib/worlds/trashed-world-card.svelte';
 	import WorldCard from '#lib/worlds/world-card.svelte';
 	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
 	import { deleteWorld, exportWorld, importWorld, renameWorld } from '#lib/worlds/worlds.js';
-	import { preloadCode } from '$app/navigation';
+	import { goto, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
 
 	let worlds = $state.raw<WorldSummary[] | undefined>();
@@ -72,25 +71,24 @@
 	let fileInput = $state<HTMLInputElement>();
 	/** Whether the browser has agreed to keep a guest's worlds; undefined where it cannot say (PLAN D100). */
 	let kept = $state<boolean | undefined>();
-	const DAY = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' });
 	/**
-	 * The trash is shut until asked for, from the page's head, and shut again from there, by its
-	 * own button or by Escape. Moving a world to it opens it, so the world is seen to have gone
-	 * there.
+	 * The trash is a view of this page with an address of its own, reached from the head while it
+	 * holds anything: the same head, and under it the worlds in the trash in place of the others.
 	 */
-	let trashOpen = $state(false);
-	const trashShown = $derived(trashOpen && trash.length > 0);
-	const TRASH_ID = 'trash-panel';
-	let trashToggle = $state<HTMLElement | null>(null);
-	/** Where the trash stands in the page's column: at its upper right, as wide as the editor's panels, the column's width on a phone. */
-	const TRASH_DOCK = 'absolute top-6 right-6 z-10 w-72 max-sm:left-6 max-sm:w-auto';
+	const VIEW_PARAM = 'view';
+	const TRASH_VIEW = 'trash';
+	const TRASH_PATH = `${WORLDS_PATH}?${VIEW_PARAM}=${TRASH_VIEW}`;
+	const trashAsked = $derived(page.url.searchParams.get(VIEW_PARAM) === TRASH_VIEW);
+	const views = $derived([
+		{ href: WORLDS_PATH, label: 'Worlds', current: !trashAsked },
+		{ href: TRASH_PATH, label: 'Trash', current: trashAsked, count: { value: trash.length, unit: trash.length === 1 ? 'world' : 'worlds' } },
+	]);
 
-	/** Shuts the trash, giving the keyboard back to its button if the keyboard was in it. */
-	async function closeTrash() {
-		trashOpen = false;
-		await tick();
-		if (document.activeElement === document.body) trashToggle?.focus();
-	}
+	// An empty trash has no view: its last world restored or deleted, or its address opened with nothing in it, leads back to the worlds.
+	$effect(() => {
+		if (trashAsked && worlds !== undefined && trash.length === 0) void goto(WORLDS_PATH, { replaceState: true });
+	});
+
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
 	/** Opens ahead of the click the world a card says is about to be opened. */
@@ -128,10 +126,10 @@
 		}
 		now = Date.now();
 		const thumbnails = new Map(
-			[...owned.values()].flatMap((world) => (world.thumbnailKey ? [[world.id, world.thumbnailKey] as const] : [])),
+			[...owned.values(), ...trash].flatMap((world) => (world.thumbnailKey ? [[world.id, world.thumbnailKey] as const] : [])),
 		);
 		await previews.load(
-			[...worlds, ...shared].map((world) => world.id),
+			[...worlds, ...shared, ...trash].map((world) => world.id),
 			thumbnails,
 		);
 	}
@@ -215,7 +213,6 @@
 		);
 		if (!moved) return;
 		deleting = undefined;
-		trashOpen = cloud;
 		notify.success(cloud ? `Moved “${name}” to the trash` : `Deleted “${name}”`);
 	}
 
@@ -306,22 +303,10 @@
 	<title>Your worlds · {SITE.name}</title>
 </svelte:head>
 
-<!-- Escape shuts the trash, unless a dialog or a menu open over the page took the key for itself. -->
-<svelte:window
-	onkeydown={(event) => {
-		if (event.key === 'Escape' && trashShown && !event.defaultPrevented) void closeTrash();
-	}}
-/>
-
 <PageHead title="Your worlds">
 	{#snippet actions()}
 		{#if trash.length > 0}
-			<Button bind:ref={trashToggle} variant="ghost" aria-expanded={trashShown} aria-controls={trashShown ? TRASH_ID : undefined} onclick={() => (trashOpen = !trashOpen)}>
-				<Trash2Icon />
-				Trash
-				<span class="text-fg-muted tabular-nums">{trash.length.toLocaleString('en-US')}</span>
-				<span class="sr-only">{trash.length === 1 ? 'world' : 'worlds'}</span>
-			</Button>
+			<PageTabs label="Views" tabs={views} />
 		{/if}
 		<!-- A phone cannot use the editor, so the page there makes no world. -->
 		<div class="flex items-center gap-2 max-sm:hidden">
@@ -330,122 +315,113 @@
 		</div>
 	{/snippet}
 </PageHead>
-<!--
-	The trash opens over the page's right edge, as the editor's panels open over the map, so nothing
-	under it moves. It comes first in the column, where the keyboard reaches it from the head.
--->
-<div class="{PAGE_COLUMN} relative">
-	{#if trashShown}
-		<section id={TRASH_ID} aria-labelledby="trash" class="{PANEL} {TRASH_DOCK}">
-			<div class={PANEL_HEADER}>
-				<h2 id="trash" class={PANEL_TITLE}>Trash</h2>
-				<Button variant="ghost" size="icon" aria-label="Close the trash" onclick={() => void closeTrash()}><XIcon /></Button>
-			</div>
-			<ul class="flex flex-col divide-y" aria-label="Worlds in the trash">
+<!-- The page's column holds one view at a time: the trash's worlds, or one's own and those shared. -->
+<div class={PAGE_COLUMN}>
+	{#if trashAsked}
+		<section aria-label="Trash">
+			<ul class={WORLD_GRID} aria-label="Worlds in the trash">
 				{#each trash as world (world.id)}
-					<li class="flex flex-col items-start gap-2 px-3 py-3">
-						<div class="flex w-full min-w-0 flex-col">
-							<span class="truncate text-sm font-medium">{world.name}</span>
-							<span class="text-fg-muted text-xs">
-								Moved to the trash {relativeTime(world.deletedAt ?? now, now)}. Deleted permanently after {DAY.format(keptInTrashThrough(world.deletedAt ?? now))}.
-							</span>
-						</div>
-						<div class="flex gap-2">
-							<Button variant="outline" size="sm" onclick={() => void restore(world)}>Restore</Button>
-							<Button variant="ghost" size="sm" onclick={() => (erasing = world)}>Delete permanently</Button>
-						</div>
+					<li>
+						<TrashedWorldCard
+							{world}
+							{now}
+							preview={previews.shown.get(world.id)?.[scheme]}
+							onrestore={() => void restore(world)}
+							onerase={() => (erasing = world)}
+						/>
 					</li>
 				{/each}
 			</ul>
 		</section>
-	{/if}
-	<div class="flex min-w-0 flex-col gap-8">
-		<section aria-label="Yours" class="flex flex-col gap-3">
-			<!-- The page is named for these worlds: they are headed only where others' stand below them. -->
-			{#if shared.length > 0}
-				<h2 class="text-fg-muted {EYEBROW}">Yours</h2>
-			{/if}
-			<input
-				bind:this={fileInput}
-				type="file"
-				accept={WORLD_FILE_EXTENSION}
-				class="hidden"
-				onchange={onFileChosen}
-				aria-label="Import a world file"
+	{:else}
+		<div class="flex min-w-0 flex-col gap-8">
+			<section aria-label="Yours" class="flex flex-col gap-3">
+				<!-- The page is named for these worlds: they are headed only where others' stand below them. -->
+				{#if shared.length > 0}
+					<h2 class="text-fg-muted {EYEBROW}">Yours</h2>
+				{/if}
+				<input
+					bind:this={fileInput}
+					type="file"
+					accept={WORLD_FILE_EXTENSION}
+					class="hidden"
+					onchange={onFileChosen}
+					aria-label="Import a world file"
+				/>
+
+				<TodoNote>New world opens a menu: Blank world, or Starter continent, generated by rules from a seed (D94; M6b).</TodoNote>
+				{#if accountSession.status === 'guest'}
+					<p class="text-fg-muted text-sm">
+						These worlds are kept only in this browser. <a class="text-fg underline underline-offset-2" href={signInHref(page.url)}>Sign in</a> to keep them in
+						your account and share them.
+						{#if kept === false && worlds && worlds.length > 0}
+							This browser has not agreed to keep the site’s storage, so it may clear them: export a backup from a world’s menu.
+						{/if}
+					</p>
+				{/if}
+				{#if claims.running}
+					<p class="text-fg-muted text-sm" role="status">
+						Moving the worlds from this browser to your account, {claims.remaining} left.
+					</p>
+				{:else if claims.failed > 0}
+					<p class="text-danger-text text-sm" role="status">
+						{claims.failed === 1 ? 'A world' : `${claims.failed} worlds`} could not be moved to your account yet. They stay in this browser and are tried again on your next visit.
+					</p>
+				{/if}
+
+				{#if worlds === undefined}
+					<div class="h-24" aria-busy="true"></div>
+				{:else if worlds.length === 0}
+					<div class="bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
+						<p class="text-sm font-medium">No worlds yet</p>
+						<Button onclick={startWorld}>
+							<PlusIcon />
+							New world
+						</Button>
+					</div>
+				{:else}
+					<ul class={WORLD_GRID} aria-label="Worlds">
+						{#each worlds as world (world.id)}
+							<li>
+								<WorldCard
+									{world}
+									{now}
+									preview={previews.shown.get(world.id)?.[scheme]}
+									onrest={() => prefetcher.rest(world.id)}
+									onleave={() => prefetcher.leave(world.id)}
+									onpress={() => void prefetcher.prepare(world.id)}
+									onrename={() => startRename(world)}
+									onexport={() => exportFromList(world)}
+									ondelete={() => (deleting = world)}
+									{cloud}
+									sharingLine={owned.has(world.id) ? sharingLine(owned.get(world.id) as CloudWorld) : undefined}
+									onshare={owned.has(world.id) ? () => void openShare({ ...world, role: 'owner' }) : undefined}
+								/>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if worldsAllowed !== null}
+					<p class="text-fg-muted flex gap-3 text-xs">
+						<span class="tabular-nums">{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
+						<a class="text-fg underline underline-offset-2" href="/pricing">See pricing</a>
+					</p>
+				{/if}
+			</section>
+			<SharedWorlds
+				worlds={shared}
+				{now}
+				previews={previews.shown}
+				{scheme}
+				onrest={(id) => prefetcher.rest(id)}
+				onleave={(id) => prefetcher.leave(id)}
+				onpress={(id) => void prefetcher.prepare(id)}
+				onrename={(world) => startRename(summary(world))}
+				onexport={(world) => exportFromList(summary(world))}
+				onshare={(world) => void openShare(world)}
 			/>
-
-			<TodoNote>New world opens a menu: Blank world, or Starter continent, generated by rules from a seed (D94; M6b).</TodoNote>
-			{#if accountSession.status === 'guest'}
-				<p class="text-fg-muted text-sm">
-					These worlds are kept only in this browser. <a class="text-fg underline underline-offset-2" href={signInHref(page.url)}>Sign in</a> to keep them in
-					your account and share them.
-					{#if kept === false && worlds && worlds.length > 0}
-						This browser has not agreed to keep the site’s storage, so it may clear them: export a backup from a world’s menu.
-					{/if}
-				</p>
-			{/if}
-			{#if claims.running}
-				<p class="text-fg-muted text-sm" role="status">
-					Moving the worlds from this browser to your account, {claims.remaining} left.
-				</p>
-			{:else if claims.failed > 0}
-				<p class="text-danger-text text-sm" role="status">
-					{claims.failed === 1 ? 'A world' : `${claims.failed} worlds`} could not be moved to your account yet. They stay in this browser and are tried again on your next visit.
-				</p>
-			{/if}
-
-			{#if worlds === undefined}
-				<div class="h-24" aria-busy="true"></div>
-			{:else if worlds.length === 0}
-				<div class="bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
-					<p class="text-sm font-medium">No worlds yet</p>
-					<Button onclick={startWorld}>
-						<PlusIcon />
-						New world
-					</Button>
-				</div>
-			{:else}
-				<ul class={WORLD_GRID} aria-label="Worlds">
-					{#each worlds as world (world.id)}
-						<li>
-							<WorldCard
-								{world}
-								{now}
-								preview={previews.shown.get(world.id)?.[scheme]}
-								onrest={() => prefetcher.rest(world.id)}
-								onleave={() => prefetcher.leave(world.id)}
-								onpress={() => void prefetcher.prepare(world.id)}
-								onrename={() => startRename(world)}
-								onexport={() => exportFromList(world)}
-								ondelete={() => (deleting = world)}
-								{cloud}
-								sharingLine={owned.has(world.id) ? sharingLine(owned.get(world.id) as CloudWorld) : undefined}
-								onshare={owned.has(world.id) ? () => void openShare({ ...world, role: 'owner' }) : undefined}
-							/>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			{#if worldsAllowed !== null}
-				<p class="text-fg-muted flex gap-3 text-xs">
-					<span class="tabular-nums">{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
-					<a class="text-fg underline underline-offset-2" href="/pricing">See pricing</a>
-				</p>
-			{/if}
-		</section>
-		<SharedWorlds
-			worlds={shared}
-			{now}
-			previews={previews.shown}
-			{scheme}
-			onrest={(id) => prefetcher.rest(id)}
-			onleave={(id) => prefetcher.leave(id)}
-			onpress={(id) => void prefetcher.prepare(id)}
-			onrename={(world) => startRename(summary(world))}
-			onexport={(world) => exportFromList(summary(world))}
-			onshare={(world) => void openShare(world)}
-		/>
-	</div>
+		</div>
+	{/if}
 </div>
 
 {#if sharing}

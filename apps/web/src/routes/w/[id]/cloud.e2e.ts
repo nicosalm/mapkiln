@@ -179,21 +179,30 @@ test('a world moved to the trash says when it is deleted, Restore brings it back
 	await dialog.getByRole('button', { name: 'Move to trash' }).click();
 	await expect(yours.getByText('No worlds yet')).toBeVisible();
 
+	// The trash is a view of the page with an address of its own, reached from the head while it holds anything.
+	const toTrash = page
+		.getByRole('navigation', { name: 'Views' })
+		.getByRole('link', { name: 'Trash 1 world' });
+	await toTrash.click();
+	await expect(page).toHaveURL(/\/worlds\?view=trash$/);
 	const trash = page.getByRole('region', { name: 'Trash' });
 	await expect(trash.getByRole('listitem')).toContainText(
 		/Untitled world.*Deleted permanently after /,
 	);
+	// Its last world restored, the trash has no view: the page is back at one's worlds.
 	await trash.getByRole('button', { name: 'Restore' }).click();
+	await expect(page).toHaveURL(/\/worlds$/);
 	await expect(yours.getByRole('link', { name: /Untitled world/ })).toBeVisible();
-	await expect(trash).toHaveCount(0);
+	await expect(toTrash).toHaveCount(0);
 
 	await yours.getByRole('button', { name: 'Options for Untitled world' }).click();
 	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
 	await dialog.getByRole('button', { name: 'Move to trash' }).click();
+	await toTrash.click();
 	await trash.getByRole('button', { name: 'Delete permanently' }).click();
 	await expect(dialog).toContainText('This cannot be undone.');
 	await dialog.getByRole('button', { name: 'Delete permanently' }).click();
-	await expect(trash).toHaveCount(0);
+	await expect(page).toHaveURL(/\/worlds$/);
 	await expect(yours.getByText('No worlds yet')).toBeVisible();
 });
 
@@ -225,12 +234,9 @@ test('a free account makes cloud worlds up to its limit, shown and said, and one
 	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click();
 	await expect(yours.getByText('2 of 3 cloud worlds')).toBeVisible();
-	// The trash opens to show where the world went, and folds away behind its button.
-	const trash = head.getByRole('button', { name: 'Trash 1 world' });
-	await expect(trash).toHaveAttribute('aria-expanded', 'true');
-	await expect(page.getByRole('region', { name: 'Trash' })).toContainText('Caldmoor');
-	await trash.click();
-	await expect(page.getByRole('region', { name: 'Trash' })).toHaveCount(0);
+	// The page stays at one's worlds, and its head gains the way to the trash, with its count.
+	await expect(head.getByRole('link', { name: 'Trash 1 world' })).toBeVisible();
+	await expect(page).toHaveURL(/\/worlds$/);
 	await expect(make).not.toHaveAttribute('aria-disabled');
 	await make.click();
 	await expect(page).toHaveURL(WORLD_PATH);
