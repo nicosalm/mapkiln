@@ -44,7 +44,7 @@ const WRONG_STEPS_AHEAD = 10;
 const freshEmail = (what: string) => `${what}-${crypto.randomUUID()}@test.invalid`;
 const accountButton = (page: Page) => page.getByRole('button', { name: 'Account', exact: true });
 
-test('a code by email signs in, returns to the page it started on, and signs out', async ({
+test('a code by email signs in from the landing page to the person’s worlds, and signing out leads home', async ({
 	page,
 }) => {
 	await page.goto('/');
@@ -57,10 +57,11 @@ test('a code by email signs in, returns to the page it started on, and signs out
 	await expect(page.getByRole('alert')).toContainText('expired, or is not the one sent');
 	await page.getByLabel('Code').fill(await codeSentTo(email));
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page).toHaveURL(/\/$/);
+	await expect(page).toHaveURL(/\/worlds$/);
 	await accountButton(page).click();
 	await expect(page.getByRole('menu').getByText(email.split('@')[0] as string)).toBeVisible();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 	await page.goto('/sign-in');
 	await expect(page.getByRole('button', { name: 'Email me a code Last used' })).toBeVisible();
@@ -101,6 +102,8 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 	await expect(page.getByText(/^Added /)).toBeVisible();
 	await accountButton(page).click();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/account');
 	await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount$/);
 	await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
 	await expect(page).toHaveURL(/\/account$/);
@@ -137,6 +140,8 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 
 	await accountButton(page).click();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await page.goto('/account');
 	await expect(page).toHaveURL(/\/sign-in/);
 	await signInWithCode(page, email);
 	const appCode = page.getByLabel('Code from your app');

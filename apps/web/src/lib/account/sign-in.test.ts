@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	AFTER_SIGN_IN_PATH,
 	afterSignIn,
+	barSignInHref,
 	providerReturnUrl,
 	SIGN_IN_PATH,
 	signInHref,
@@ -44,6 +45,24 @@ describe('signing in returns to where it started', () => {
 			}),
 		);
 	});
+});
+
+describe('a bar’s Sign in', () => {
+	it.each(['/', '/about', '/pricing'])(
+		'leads to the person’s worlds from %s, which shows the same to everyone',
+		(path) => {
+			const back = new URL(barSignInHref(new URL(`${SITE}${path}`)), SITE);
+			expect(afterSignIn(back)).toBe(AFTER_SIGN_IN_PATH);
+		},
+	);
+
+	it.each(['/gallery?order=new', '/w/abc', '/worlds', '/redeem/ABCD-EFGH-JKLM'])(
+		'returns to %s, which has something of the person’s or for them to do',
+		(path) => {
+			const back = new URL(barSignInHref(new URL(`${SITE}${path}`)), SITE);
+			expect(afterSignIn(back)).toBe(path);
+		},
+	);
 });
 
 describe('a provider’s way back', () => {

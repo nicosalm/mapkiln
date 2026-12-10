@@ -17,6 +17,17 @@ export function signInHref(from: PageUrl): string {
 	return `${SIGN_IN_PATH}?${params}`;
 }
 
+/** The site's pages that show the same to everyone: there is nothing on them to come back to signed in. */
+const SAME_FOR_EVERYONE = new Set(['/', '/about', '/pricing']);
+
+/**
+ * The sign-in page as a bar's Sign in offers it: returning to `from`, unless that is a page of
+ * the site that shows the same to everyone, from which signing in leads to the person's worlds.
+ */
+export function barSignInHref(from: PageUrl): string {
+	return SAME_FOR_EVERYONE.has(from.pathname) ? SIGN_IN_PATH : signInHref(from);
+}
+
 /**
  * Where to go once signed in: the page asked for, if it is a path on this site. Anything else (a
  * full address, `//host`, a backslash trick) is ignored, so the link cannot send anyone away.

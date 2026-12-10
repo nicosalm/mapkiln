@@ -41,11 +41,11 @@
 								{waiting}<span class="sr-only">{` ${stage.waiting.what}`}</span>
 							</span>
 						{/if}
-						<!-- Its key, after its name as a menu shows one: the stage names it to assistive technology. -->
+						<!-- Its key, after its name as a menu shows one, where the bar has room: the stage names it to assistive technology. -->
 						<span
 							aria-hidden="true"
 							data-slot="key-cue"
-							class="text-fg-muted text-2xs group-data-[state=on]/toggle:text-fg font-medium tabular-nums"
+							class="text-fg-muted text-2xs group-data-[state=on]/toggle:text-fg font-medium tabular-nums max-lg:hidden"
 						>
 							{chordCue(stage.shortcut)}
 						</span>

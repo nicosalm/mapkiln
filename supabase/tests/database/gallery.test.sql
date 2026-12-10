@@ -38,21 +38,23 @@ select is(
   null,
   'a listed world has no link to copy: its own address opens it'
 );
+select tests.act_as_postgres();
 select isnt(
   (select listed_at from public.worlds where id = current_setting('t.holt')::uuid),
   null,
   'listing a world notes when'
 );
-select tests.act_as_postgres();
 update public.worlds set listed_at = now() - interval '1 day' where id = current_setting('t.holt')::uuid;
 select tests.act_as(current_setting('t.ada')::uuid);
 select public.set_visibility(current_setting('t.holt')::uuid, 'private');
 select public.set_visibility(current_setting('t.holt')::uuid, 'listed');
+select tests.act_as_postgres();
 select is(
   (select listed_at from public.worlds where id = current_setting('t.holt')::uuid),
   now() - interval '1 day',
   'listing it again keeps when it was first listed, so Hot is not bumped'
 );
+select tests.act_as(current_setting('t.ada')::uuid);
 select public.set_visibility(current_setting('t.fen')::uuid, 'link');
 select throws_ok(
   $$ update public.worlds set listed_at = now(), vote_count = 99 where id = current_setting('t.holt')::uuid $$,

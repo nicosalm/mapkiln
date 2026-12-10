@@ -1,5 +1,12 @@
 /** Where the worlds kept in this browser are listed (PLAN D98); the site's home is its landing page. */
 export const WORLDS_PATH = '/worlds';
+export const GALLERY_PATH = '/gallery';
+
+/**
+ * The site's pages that show the same to everyone and are made to be found (PLAN D94): the sitemap
+ * names them, and of the site's own pages only these may be listed by a search engine.
+ */
+export const PUBLIC_PAGES = ['/', GALLERY_PATH, '/pricing', '/about'] as const;
 
 /**
  * The column every site page sets its content in, which the footer keeps to as well: about as
@@ -21,9 +28,10 @@ export interface SiteLink {
 	external?: boolean;
 }
 
-/** The header's links to the site's pages, before Your worlds (PLAN D105). */
-export const SITE_NAV: readonly SiteLink[] = [
-	{ label: 'Gallery', href: '/gallery' },
+/** The pages the bar over every page links to, one's own first (PLAN D115). */
+export const SITE_NAV: readonly (SiteLink & { href: string })[] = [
+	{ label: 'Your worlds', href: WORLDS_PATH },
+	{ label: 'Gallery', href: GALLERY_PATH },
 	{ label: 'Pricing', href: '/pricing' },
 ];
 
@@ -43,7 +51,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		label: 'Product',
 		links: [
 			{ label: 'Your worlds', href: WORLDS_PATH },
-			{ label: 'Gallery', href: '/gallery' },
+			{ label: 'Gallery', href: GALLERY_PATH },
 			{ label: 'Pricing', href: '/pricing' },
 			{ label: 'Changelog' },
 			{ label: 'About', href: '/about' },

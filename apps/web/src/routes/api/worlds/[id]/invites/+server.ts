@@ -4,6 +4,7 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
+import { declaresAtMost, JSON_MAX_BYTES, TOO_LARGE } from '#lib/server/body.js';
 import { inviteEmail } from '#lib/server/email/messages.js';
 import { sendAll } from '#lib/server/email/send.js';
 import { requestSupabase } from '#lib/server/supabase.js';
@@ -43,6 +44,7 @@ const SOMEONE = 'Someone';
 export const POST: RequestHandler = async ({ request, params, cookies, url }) => {
 	const supabase = requestSupabase(cookies);
 	if (!supabase || !env.EMAIL) return new Response(null, { status: HTTP.notFound });
+	if (!declaresAtMost(request, JSON_MAX_BYTES)) return new Response(null, { status: TOO_LARGE });
 	const parsed = InviteSchema.safeParse(await request.json().catch(() => undefined));
 	if (!parsed.success)
 		return json({ message: 'Enter an email address.' }, { status: HTTP.invalid });

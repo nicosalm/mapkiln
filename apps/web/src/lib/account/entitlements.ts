@@ -51,3 +51,23 @@ export async function myEntitlements(client: SupabaseClient): Promise<Entitlemen
 	if (error) throw new CloudError(error.message, error.code, error.hint);
 	return parseEntitlements(data);
 }
+
+/**
+ * The entitlements of a world's owner, for someone in the world: only a world's owner pays, so
+ * what the world may be exported as follows their plan, whoever exports it.
+ */
+export async function worldEntitlements(
+	client: SupabaseClient,
+	worldId: string,
+): Promise<Entitlements | undefined> {
+	const { data, error } = await client.rpc('world_entitlements', { p_world_id: worldId });
+	if (error) throw new CloudError(error.message, error.code, error.hint);
+	return parseEntitlements(data);
+}
+
+/** The free tier's entitlements, which anyone may read: a guest's, and a visitor's to a world. */
+export async function freeEntitlements(client: SupabaseClient): Promise<Entitlements | undefined> {
+	const { data, error } = await client.rpc('free_entitlements');
+	if (error) throw new CloudError(error.message, error.code, error.hint);
+	return parseEntitlements(data);
+}

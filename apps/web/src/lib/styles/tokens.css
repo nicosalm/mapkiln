@@ -56,6 +56,8 @@
 	--duration-base: 200ms;
 	/* One pass of something that runs for as long as a wait lasts. */
 	--duration-loop: 1400ms;
+	/* The three dots after something being done come up in turn once in this long. */
+	--duration-busy-dots: 1200ms;
 	/* The kiln in the brand's mark warms quickly when pointed at and cools slowly after. */
 	--duration-warm: 240ms;
 	--duration-cool: 720ms;
@@ -115,10 +117,14 @@
 }
 
 .dark {
+	/*
+	 * By night a thing nearer the eye is lighter: the bars are the darkest, the ground a page lies
+	 * on a step up, and a card, a panel or a menu a step above the ground, as each is by day.
+	 */
 	--surface: var(--neutral-950);
 	--surface-sunken: var(--neutral-900);
-	--surface-raised: var(--neutral-900);
-	--surface-hover: var(--neutral-850);
+	--surface-raised: var(--neutral-850);
+	--surface-hover: var(--neutral-800);
 	--overlay: var(--neutral-850);
 	/* A step lighter than the overlay it lies on, as hover is on a panel. */
 	--overlay-hover: var(--neutral-800);

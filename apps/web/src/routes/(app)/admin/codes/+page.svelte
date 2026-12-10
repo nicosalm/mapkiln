@@ -28,7 +28,7 @@
 	<title>Codes · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{PAGE_COLUMN} max-w-5xl">
+<div class={PAGE_COLUMN}>
 	<section aria-labelledby="new-batch" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="new-batch" class={PANEL_TITLE}>New batch</h2></div>
 		<div class={PAGE_PANEL_BODY}>

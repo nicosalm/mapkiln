@@ -40,7 +40,7 @@
 	<title>{name} · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{PAGE_COLUMN} max-w-5xl">
+<div class={PAGE_COLUMN}>
 	<div class="flex flex-col gap-1.5">
 		<h2 class="text-lg font-semibold tracking-tight break-words">{name}</h2>
 		<div class="flex flex-wrap items-center gap-2">

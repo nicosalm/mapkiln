@@ -17,6 +17,9 @@ function shown(): Editor {
 
 const trigger = () => page.getByRole('button', { name: 'Style' });
 const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
+const part = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+const TYPEFACES = ['sans', 'serif', 'hand'];
+const PARTS = ['Frame', 'Title', 'North arrow', 'Scale bar'];
 
 describe('style menu', () => {
 	it('offers every style, each shown by its own paper, and the world’s own chosen', async () => {
@@ -56,7 +59,91 @@ describe('style menu', () => {
 		expect(editor.scene?.terrain.tint).toEqual(parchmentStyle.terrain.tint);
 	});
 
-	it('is reached and worked from the keyboard', async () => {
+	it('sets a new world’s names in the sans, and shows each typeface by letters drawn from its own face', async () => {
+		const editor = shown();
+		expect(editor.typeface).toBe('sans');
+		await trigger().click();
+		await expect.element(choice('Sans')).toBeChecked();
+		await expect.element(choice('Serif')).not.toBeChecked();
+		await expect.element(choice('Hand-lettered')).not.toBeChecked();
+		const mark = (typeface: string) =>
+			document.querySelector(`[data-typeface-mark="${typeface}"] path`);
+		for (const typeface of TYPEFACES) await expect.poll(() => mark(typeface)).not.toBeNull();
+		const drawn = TYPEFACES.map((typeface) => mark(typeface)?.getAttribute('d') ?? '');
+		expect(new Set(drawn).size).toBe(TYPEFACES.length);
+	});
+
+	it('sets the world’s names in the typeface chosen, one undo step each, and none for the one it has', async () => {
+		const editor = shown();
+		await trigger().click();
+		await choice('Sans').click();
+		expect(editor.world.session.undo.canUndo()).toBe(false);
+		await choice('Serif').click();
+		expect(editor.typeface).toBe('serif');
+		await expect.element(choice('Serif')).toBeChecked();
+		await choice('Hand-lettered').click();
+		expect(editor.typeface).toBe('hand');
+		editor.undo();
+		await expect.element(choice('Serif')).toBeChecked();
+		editor.undo();
+		await expect.element(choice('Sans')).toBeChecked();
+		editor.redo();
+		expect(editor.typeface).toBe('serif');
+	});
+
+	it('derives the map in the typeface chosen: every name set in it', async () => {
+		const editor = shown();
+		await trigger().click();
+		await choice('Serif').click();
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		for (const label of editor.scene?.labels ?? []) expect(label.face).toMatch(/^kiln-serif-/);
+	});
+
+	it('shows nothing on a new world’s sheet, and turns each part on or off as one undo step', async () => {
+		const editor = shown();
+		await trigger().click();
+		for (const name of PARTS) await expect.element(part(name)).not.toBeChecked();
+		await part('Scale bar').click();
+		await part('Frame').click();
+		// The menu stays open while parts are chosen, and keeps them in the sheet's own order.
+		expect(editor.sheet).toEqual(['frame', 'scale']);
+		await expect.element(part('Frame')).toBeChecked();
+		await part('Scale bar').click();
+		expect(editor.sheet).toEqual(['frame']);
+		editor.undo();
+		await expect.element(part('Scale bar')).toBeChecked();
+		editor.undo();
+		expect(editor.sheet).toEqual(['scale']);
+	});
+
+	it('derives the map with the parts shown: the frame round it and the world’s name over it', async () => {
+		const editor = shown();
+		await trigger().click();
+		await part('Frame').click();
+		await part('Title').click();
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		const sheet = editor.scene?.sheet;
+		expect(sheet?.marks.map(({ id }) => id)).toEqual(['sheet/frame']);
+		expect(sheet?.labels.map(({ text }) => text)).toEqual(['TEST']);
+		await part('Frame').click();
+		await part('Title').click();
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		expect(editor.scene?.sheet).toBeUndefined();
+	});
+
+	it('fits the world to the canvas when a part is turned on, as the sheet lies round it, and not when one is turned off', async () => {
+		const editor = shown();
+		const closer = { centerX: 1_000_000, centerY: -500_000, magnification: 4 };
+		editor.view = closer;
+		await trigger().click();
+		await part('Frame').click();
+		expect(editor.view).toEqual({ centerX: 0, centerY: 0, magnification: 1 });
+		editor.view = closer;
+		await part('Frame').click();
+		expect(editor.view).toEqual(closer);
+	});
+
+	it('is reached and worked from the keyboard, through its styles, typefaces and parts', async () => {
 		const editor = shown();
 		await userEvent.keyboard('{Tab}');
 		await expect.element(trigger()).toHaveFocus();
@@ -66,9 +153,24 @@ describe('style menu', () => {
 		await expect.element(choice('Parchment')).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		expect(editor.style).toBe(parchmentStyle);
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+		await expect.element(choice('Serif')).toHaveFocus();
+		await userEvent.keyboard(' ');
+		expect(editor.typeface).toBe('serif');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+		await expect.element(part('North arrow')).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		expect(editor.sheet).toEqual(['north']);
 		await userEvent.keyboard('{Escape}');
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 		await expect.element(trigger()).toHaveFocus();
+	});
+
+	it('names its typefaces and its decorations as groups', async () => {
+		shown();
+		await trigger().click();
+		for (const name of ['Style', 'Typeface', 'Decorations'])
+			await expect.element(page.getByRole('group', { name })).toBeVisible();
 	});
 
 	it('has no accessibility violations, open or shut', async () => {
@@ -77,6 +179,7 @@ describe('style menu', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		await trigger().click();
 		await choice('Parchment').click();
+		await part('Title').click();
 		await Promise.all(document.getAnimations().map((animation) => animation.finished));
 		// The menu is portaled to the body, outside the test's landmarks, as it is outside the page's in the app.
 		const options = { rules: { region: { enabled: false } } };

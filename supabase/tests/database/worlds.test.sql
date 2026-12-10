@@ -96,7 +96,7 @@ update public.worlds set updated_at = now() - interval '1 day' where id = curren
 select tests.act_as(current_setting('t.editor')::uuid);
 update public.worlds set name = 'Aldmere Isles', description = 'Two kingdoms' where id = current_setting('t.world')::uuid;
 select results_eq(
-  $$ select name::text, description::text, updated_at > now() - interval '1 hour' from public.worlds where id = current_setting('t.world')::uuid $$,
+  $$ select name, description, updated_at > now() - interval '1 hour' from public.my_worlds() where id = current_setting('t.world')::uuid $$,
   $$ values ('Aldmere Isles', 'Two kingdoms', true) $$,
   'an editor renames and describes the world, and that counts as a change'
 );
@@ -137,7 +137,7 @@ select lives_ok(
   'the owner moves the world to the trash'
 );
 select isnt(
-  (select deleted_at from public.worlds where id = current_setting('t.world')::uuid),
+  (select deleted_at from public.my_worlds() where id = current_setting('t.world')::uuid),
   null,
   'the owner still sees it, in the trash'
 );
@@ -171,7 +171,7 @@ select is(
 
 select tests.act_as(current_setting('t.editor')::uuid);
 select isnt_empty(
-  $$ select 1 from public.worlds where id = current_setting('t.world')::uuid and deleted_at is null $$,
+  $$ select 1 from public.worlds where id = current_setting('t.world')::uuid $$,
   'a restored world is back for its members'
 );
 

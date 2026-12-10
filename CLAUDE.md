@@ -60,13 +60,16 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Imports**
 
 - The app uses Node subpath imports (`#lib/...`), which need explicit files: `#lib/editor/tools.js` (TS modules use `.js`), `#lib/components/ui/button/index.js` (no folder indexes), `.svelte` for components. Inside `src/lib`, prefer relative imports.
-- Routes that draw with WebGL disable SSR (`export const ssr = false` in `+page.ts`). The exceptions are a public world's page, which renders its head and preview image on the server and loads the canvas in the browser (PLAN D94), and the admin area, which renders on the server so that anyone but an admin is answered as by a page that does not exist (PLAN D43).
+- Pages are drawn in the browser (`export const ssr = false` in the root `+layout.ts`). The exception is the admin area, which renders on the server so that anyone but an admin is answered as by a page that does not exist (PLAN D43). A page's head is the server hook's to write (`lib/server/head.ts`, PLAN D116): a page adds its title in `<svelte:head>` and nothing a crawler or a link's preview is meant to read.
+- What a search engine may list is one rule in `lib/server/indexing.ts` (PLAN D116). A new page of the site goes into `PUBLIC_PAGES` or is kept out on purpose, and a test fails until it is one or the other. Never add a robots tag to a page.
 
 **Visually consistent**
 
 - One token set (color, spacing, type scale, radius, elevation, motion) for both themes. Build UI from shadcn-svelte/bits-ui components; no one-off styled controls.
 - One icon set (Lucide), one tooltip style, one way to show shortcuts, consistent placement of panels and toolbars.
 - The same action has the same name, icon and shortcut everywhere.
+- One bar stands over every page but the editor (`site-header.svelte`), and a page to work in opens with `page-head.svelte`: its name, and what acts on the whole page at the row's other end (PLAN D115). A page's own actions go in its head, never in the bar.
+- Something being done right now is named inside `<Busy>` (`components/busy.svelte`), whose dots move: Saving, Exporting. An ellipsis that says a dialog follows is written as text.
 - A scale (the zoom, a name's or a peak's size) is shown as times, always to one decimal place so its width holds: 1.0×, 1.2×, 16.0×. Never as a percent (`timesOf`).
 - A key named in a sentence (a tool's hint) is written with `keyCap` and shown as a key cap, called what the keyboard in use calls it (`#lib/editor/shortcuts.ts`, `keyed-text.svelte`): Option on an Apple keyboard, Alt on any other. Never spell a key out in the words.
 

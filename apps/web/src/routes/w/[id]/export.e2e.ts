@@ -3,7 +3,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createSession, createWorldDoc, exportWorldFile, paintStroke, placePoint } from '@map/doc';
 import { archipelagoSettlements, archipelagoWorld } from '@map/engine/fixtures';
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { freshEmail, grantTier, signIn } from '../../../lib/testing/accounts';
 import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 
 const NAME = 'Exported isles';
@@ -36,10 +37,34 @@ function archipelagoFile(): Uint8Array {
 	return exportWorldFile(doc, NAME, 0);
 }
 
+/** A plan that holds no export back. */
+const EVERY_EXPORT = {
+	maxWorlds: 3,
+	maxEditors: 2,
+	historyDays: 7,
+	exportPngPx: null,
+	features: ['exportSvg'],
+};
+
+/**
+ * Answers for the free tier with a plan that holds nothing back, where the build has accounts:
+ * what a plan allows has its own tests below, and this one is of the exports themselves.
+ */
+async function withEveryExport(page: Page) {
+	await page.route('**/rest/v1/rpc/free_entitlements', (route) =>
+		route.fulfill({ json: EVERY_EXPORT }),
+	);
+}
+
+/** The bar's Export menu, apart from the Export button of a dialog still closing. */
+const exportMenuOf = (page: Page) =>
+	page.getByRole('banner').getByRole('button', { name: 'Export', exact: true });
+
 test('exports the map as an image of the size chosen and as an SVG document', async ({
 	page,
 }, testInfo) => {
 	test.setTimeout(240_000);
+	await withEveryExport(page);
 	const file = testInfo.outputPath('isles.world');
 	await writeFile(file, archipelagoFile());
 	await page.goto('/worlds');
@@ -77,4 +102,69 @@ test('exports the map as an image of the size chosen and as an SVG document', as
 	expect(svg.startsWith('<svg')).toBe(true);
 	expect(svg).toContain('data:image/png;base64,');
 	expect(svg).toContain('data-id="marks"');
+});
+
+test('a guest’s own world is exported as the free tier allows: no image past 4K, and no SVG', async ({
+	page,
+}) => {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	await page.goto('/worlds');
+	await page.getByRole('button', { name: 'New world' }).first().click();
+	await expect(
+		page.getByRole('application', { name: 'Map canvas' }).locator('canvas'),
+	).toBeVisible();
+
+	await exportMenuOf(page).click();
+	await page.getByRole('menuitem', { name: 'Export image…' }).click();
+	const image = page.getByRole('dialog', { name: 'Export image' });
+	const eightK = image.getByRole('radio', { name: '8K' });
+	await expect(eightK).toHaveAttribute('aria-disabled', 'true');
+	await eightK.hover();
+	await expect(
+		page
+			.locator('[data-slot="tooltip-content"]')
+			.filter({ hasText: '8K comes with Regular and Ultimate.' }),
+	).toBeVisible();
+	await eightK.click({ force: true });
+	await expect(image.getByRole('radio', { name: '4K' })).toBeChecked();
+	await image.getByRole('button', { name: 'Cancel' }).click();
+	await expect(image).toBeHidden();
+
+	await exportMenuOf(page).click();
+	await page.getByRole('menuitem', { name: 'Export SVG…' }).click();
+	const vector = page.getByRole('dialog', { name: 'Export SVG' });
+	await expect(vector).toContainText('SVG export comes with Regular and Ultimate.');
+	await expect(vector.getByRole('link', { name: 'See pricing' })).toHaveAttribute(
+		'href',
+		'/pricing',
+	);
+	await expect(vector.getByRole('button', { name: 'Export' })).toBeDisabled();
+});
+
+test('a world whose owner holds a plan is exported as that plan allows: at 8K, and as SVG', async ({
+	page,
+}) => {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	test.setTimeout(240_000);
+	const email = freshEmail('exports');
+	await signIn(page, email);
+	await grantTier(email, 'ultimate');
+	await page.getByRole('button', { name: 'New world' }).first().click();
+	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
+
+	await exportMenuOf(page).click();
+	await page.getByRole('menuitem', { name: 'Export image…' }).click();
+	const image = page.getByRole('dialog', { name: 'Export image' });
+	await expect(image.getByRole('radio', { name: '8K' })).not.toHaveAttribute('aria-disabled');
+	await image.getByRole('button', { name: 'Cancel' }).click();
+	await expect(image).toBeHidden();
+
+	await exportMenuOf(page).click();
+	await page.getByRole('menuitem', { name: 'Export SVG…' }).click();
+	const downloading = page.waitForEvent('download', { timeout: 120_000 });
+	await page
+		.getByRole('dialog', { name: 'Export SVG' })
+		.getByRole('button', { name: 'Export' })
+		.click();
+	expect((await downloading).suggestedFilename()).toBe('Untitled world.svg');
 });

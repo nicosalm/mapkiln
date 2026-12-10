@@ -105,6 +105,8 @@
 
 	/* A bar with no amount to show: a part of it runs along its length. */
 	--animate-progress: progress-run var(--duration-loop) var(--ease-standard) infinite;
+	/* A dot of the three after something being done: it comes up and settles back, each a little after the one before. */
+	--animate-busy-dot: busy-dot var(--duration-busy-dots) ease-in-out infinite;
 	/*
 	 * The mascot's idle: each of its flame's four frames shows for a quarter of the sway, and
 	 * its eyes shut for the last moments of each blink's span. A frame holds, never fades.
@@ -129,6 +131,17 @@
 	}
 	to {
 		transform: translateX(300%);
+	}
+}
+
+@keyframes busy-dot {
+	0%,
+	60%,
+	100% {
+		opacity: 0.3;
+	}
+	30% {
+		opacity: 1;
 	}
 }
 

@@ -99,7 +99,7 @@ select is(
   'once its month ends, every world made under it is still the account''s'
 );
 select lives_ok(
-  $$ update public.worlds set name = 'Renamed' where owner_id = current_setting('t.ada')::uuid $$,
+  $$ update public.worlds set name = 'Renamed' where id in (select id from public.my_worlds() where role = 'owner') $$,
   'and editable'
 );
 select is(

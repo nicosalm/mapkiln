@@ -16,7 +16,7 @@ const PHOTOS = [
 	{ source: 'github', url: `${PIXEL}#github` },
 ];
 
-async function shown(chosen: string, onchoose = vi.fn()) {
+async function shown(chosen: string, onchoose = vi.fn(), more: Record<string, unknown> = {}) {
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
 		target.remove();
@@ -25,7 +25,7 @@ async function shown(chosen: string, onchoose = vi.fn()) {
 		target,
 		props: {
 			component: AvatarPicker,
-			props: { name: 'Ada Lane', photos: PHOTOS, chosen, onchoose },
+			props: { name: 'Ada Lane', photos: PHOTOS, chosen, onchoose, ...more },
 		},
 	});
 	return onchoose;
@@ -53,6 +53,15 @@ describe('avatar picker', () => {
 			?.getBoundingClientRect();
 		expect(large?.height).toBe(LARGE_PX);
 		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	it('shows the photo the account already has before its ways of signing in are read', async () => {
+		await shown('google', vi.fn(), { photos: [], photo: `${PIXEL}#kept` });
+		expect(largeSrc()).toContain('#kept');
+		await expect
+			.element(page.getByRole('img', { name: 'Your avatar, your Google photo' }))
+			.toBeVisible();
+		expect(use('Google photo').elements()).toEqual([]);
 	});
 
 	it('chooses another by click or from the keyboard', async () => {

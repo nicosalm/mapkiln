@@ -206,10 +206,10 @@ test('a free account makes cloud worlds up to its limit, shown and said, and one
 	await page.reload();
 	const yours = page.getByRole('region', { name: 'Yours' });
 	await expect(yours.getByText('3 of 3 cloud worlds')).toBeVisible();
-	const bar = page.getByRole('banner');
-	const make = bar.getByRole('button', { name: 'New world' });
+	const head = page.getByRole('main').locator('header');
+	const make = head.getByRole('button', { name: 'New world' });
 	await expect(make).toHaveAttribute('aria-disabled', 'true');
-	await expect(bar.getByRole('button', { name: 'Import' })).toHaveAttribute(
+	await expect(head.getByRole('button', { name: 'Import' })).toHaveAttribute(
 		'aria-disabled',
 		'true',
 	);
@@ -225,6 +225,12 @@ test('a free account makes cloud worlds up to its limit, shown and said, and one
 	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click();
 	await expect(yours.getByText('2 of 3 cloud worlds')).toBeVisible();
+	// The trash opens to show where the world went, and folds away behind its button.
+	const trash = head.getByRole('button', { name: 'Trash 1 world' });
+	await expect(trash).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('region', { name: 'Trash' })).toContainText('Caldmoor');
+	await trash.click();
+	await expect(page.getByRole('region', { name: 'Trash' })).toHaveCount(0);
 	await expect(make).not.toHaveAttribute('aria-disabled');
 	await make.click();
 	await expect(page).toHaveURL(WORLD_PATH);

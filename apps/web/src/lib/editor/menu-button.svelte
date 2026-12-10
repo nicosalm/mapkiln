@@ -1,6 +1,7 @@
 <!--
-	An icon button in the top bar that opens a menu. Its tooltip names it and keeps out of the
-	menu's way while that is open.
+	A button in the top bar that opens a menu. Its tooltip names it and keeps out of the menu's way
+	while that is open. A `labelled` button says its name itself where the bar has room, and its
+	tooltip says it only where it does not.
 -->
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
@@ -12,20 +13,21 @@
 	let {
 		label,
 		icon: Icon,
-		marked = false,
+		labelled = false,
 		quiet = false,
+		onopen,
 		children,
 	}: {
 		label: string;
 		icon: Component;
-		/** Whether something the menu turns on is on: the button shows it. */
-		marked?: boolean;
+		labelled?: boolean;
 		/**
 		 * Whether the tooltip stays shut, as while a dialog the menu opened is open: the keyboard
 		 * comes back to the button as the menu closes, and a tooltip opened by that would take the
 		 * dialog's hold of the keyboard from it.
 		 */
 		quiet?: boolean;
+		onopen?: () => void;
 		children: Snippet;
 	} = $props();
 
@@ -36,7 +38,9 @@
 <DropdownMenu.Root
 	bind:open
 	onOpenChange={(opened) => {
-		if (opened) tipOpen = false;
+		if (!opened) return;
+		tipOpen = false;
+		onopen?.();
 	}}
 >
 	<Tooltip.Root bind:open={tipOpen} disabled={open || quiet}>
@@ -47,17 +51,18 @@
 						<Button
 							{...props}
 							variant="ghost"
-							size="icon"
+							size={labelled ? 'default' : 'icon'}
 							aria-label={label}
-							class={marked ? 'bg-muted' : undefined}
+							class={labelled ? 'max-xl:size-8 max-xl:px-0' : undefined}
 						>
 							<Icon />
+							{#if labelled}<span class="max-xl:hidden">{label}</span>{/if}
 						</Button>
 					{/snippet}
 				</DropdownMenu.Trigger>
 			{/snippet}
 		</Tooltip.Trigger>
-		<Tooltip.Content side="bottom">{label}</Tooltip.Content>
+		<Tooltip.Content side="bottom" class={labelled ? 'xl:hidden' : undefined}>{label}</Tooltip.Content>
 	</Tooltip.Root>
 	<DropdownMenu.Content align="end" class={MENU_WIDTH}>
 		{@render children()}

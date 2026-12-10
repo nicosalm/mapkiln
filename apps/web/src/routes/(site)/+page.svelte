@@ -10,7 +10,6 @@
 	import inkMapDark from '#lib/assets/about/ink-map-dark-2592.webp';
 	import inkMapLightHalf from '#lib/assets/about/ink-map-light-1296.webp';
 	import inkMapLight from '#lib/assets/about/ink-map-light-2592.webp';
-	import nico from '#lib/assets/about/nico-480.webp';
 	import climateDark8Half from '#lib/assets/landing/climate-dark-8-1190.webp';
 	import climateDark8 from '#lib/assets/landing/climate-dark-8-2380.webp';
 	import climateDark45Half from '#lib/assets/landing/climate-dark-45-1190.webp';
@@ -76,7 +75,6 @@
 	/** The latitude the climate view opens at: the coldest of its three. */
 	const CLIMATE_START = 58;
 	const GALLERY_ASPECT = '4 / 3';
-	const PORTRAIT_PX = 480;
 
 	const HALF_SIZES = '(min-width: 80rem) 38rem, (min-width: 48rem) 50vw, 100vw';
 	const THIRD_SIZES = '(min-width: 80rem) 25rem, (min-width: 48rem) 33vw, 100vw';
@@ -343,14 +341,6 @@
 			</div>
 			<p class={CAPTION}>Regular and Ultimate open when the founder offer ends.</p>
 		</dl>
-	</section>
-
-	<section aria-label="Why MapKiln" class="grid items-start gap-10 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-12">
-		<img src={nico} alt="Nico Salm" width={PORTRAIT_PX} height={PORTRAIT_PX} class="block aspect-square w-40 rounded-md object-cover md:w-48" loading="lazy" />
-		<div class="flex max-w-2xl flex-col gap-5">
-			<TodoNote class="text-base">Nico: why you're making MapKiln, in a few sentences of your own.</TodoNote>
-			<p class="font-medium">Nico</p>
-		</div>
 	</section>
 
 	<section aria-labelledby="start" class="flex flex-col items-start gap-5">

@@ -1,7 +1,8 @@
 <!--
 	A listed world's upvote (PLAN D86): pressed to give it, pressed again to take it back, with the
-	votes beside it. Someone signed out is led to sign in; someone in the world cannot vote for it,
-	and the tooltip says so.
+	votes beside it. A vote given is drawn in the ember, the one accent, so one's own reads at a
+	glance. Someone signed out is led to sign in; someone in the world cannot vote for it, and the
+	tooltip says so.
 -->
 <script lang="ts">
 	import ArrowBigUpIcon from '@lucide/svelte/icons/arrow-big-up';
@@ -33,6 +34,8 @@
 	let voted = $state(untrack(() => givenVoted));
 	let busy = $state(false);
 
+	/** A vote given: the arrow, the count and the outline in the accent, hovered or not. */
+	const GIVEN = 'aria-pressed:border-primary/50 aria-pressed:text-primary aria-pressed:hover:text-primary';
 	const MEMBER_REASON = 'Not for worlds you are in';
 	const SIGN_IN_REASON = 'Sign in to vote';
 	const shownVotes = $derived(votes.toLocaleString('en-US'));
@@ -86,7 +89,7 @@
 			<Tooltip.Content>{signInHref ? SIGN_IN_REASON : MEMBER_REASON}</Tooltip.Content>
 		</Tooltip.Root>
 	{:else}
-		<Button variant="outline" size="sm" aria-pressed={voted} class="aria-pressed:bg-muted" onclick={() => void press()}>
+		<Button variant="outline" size="sm" aria-pressed={voted} class={GIVEN} onclick={() => void press()}>
 			{@render face()}
 		</Button>
 	{/if}

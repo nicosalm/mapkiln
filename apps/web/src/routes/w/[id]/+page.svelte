@@ -8,18 +8,18 @@
 	import { canWrite } from '@map/sync';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { tinykeys } from 'tinykeys';
+	import { freeEntitlements, worldEntitlements } from '#lib/account/entitlements.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import AccountControl from '#lib/components/account/account-control.svelte';
-	import KilnMark from '#lib/components/brand/kiln-mark.svelte';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import { WORLDS_PATH } from '#lib/components/site/site.js';
+	import { GALLERY_PATH, WORLDS_PATH } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { Editor } from '#lib/editor/editor.svelte.js';
+	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
@@ -33,7 +33,6 @@
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
-	import SheetMenu from '#lib/editor/sheet-menu.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
@@ -41,10 +40,11 @@
 	import StyleMenu from '#lib/editor/style-menu.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
-	import TypefaceToggle from '#lib/editor/typeface-toggle.svelte';
 	import VersionHistory from '#lib/editor/version-history.svelte';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
+	import WorldTitle from '#lib/editor/world-title.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
+	import { allowanceOf, EVERYTHING, type ExportAllowance, type Exporter } from '#lib/export/allowance.js';
 	import type { ExportFormat } from '#lib/export/export.js';
 	import ExportDialog from '#lib/export/export-dialog.svelte';
 	import FlagDialog from '#lib/gallery/flag-dialog.svelte';
@@ -52,7 +52,7 @@
 	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
 	import VoteButton from '#lib/gallery/vote-button.svelte';
 	import { notify } from '#lib/notify.js';
-	import { APP_BAR } from '#lib/styles/surfaces.js';
+	import { servedTitle } from '#lib/served-head.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
@@ -60,9 +60,11 @@
 	import { WorldMarks } from '#lib/worlds/world-marks.svelte.js';
 	import {
 		downloadWorldFile,
+		fitWorldName,
 		type OpenWorld,
 		openListedWorld,
 		openWorld,
+		renameWorld,
 		VersionMismatchError,
 		WorldNotFoundError,
 	} from '#lib/worlds/worlds.js';
@@ -81,8 +83,9 @@
 	let panelToggle = $state<HTMLButtonElement | null>(null);
 	let spaceHeld = $state(false);
 	let sharing = $state(false);
-	/** The world was asked for by a public link, which says what to tell someone it no longer opens for. */
-	let openedByLink = $state(false);
+	/** The public link the world was asked for by, if any: it opens the world to view, and says what to tell someone it no longer opens for. */
+	const viewToken = viewTokenOf(location.hash);
+	const openedByLink = viewToken !== undefined;
 	/** The person's role in a cloud world: a value, so what reads it waits for it to change, not for every edit. */
 	const roomRole = $derived(current.status === 'ready' ? current.editor.world.room?.state.role : undefined);
 	/** What the share dialog reads and changes, for a member of a cloud world. */
@@ -133,6 +136,29 @@
 		if (!client || !card) return Promise.reject(new Error('Not in the gallery'));
 		return flagWorld(client, card.id, kind, note);
 	}
+	const YOUR_WORLDS = { href: WORLDS_PATH, label: 'Your worlds' };
+	const GALLERY = { href: GALLERY_PATH, label: 'Gallery' };
+	/**
+	 * The level above the world: the person's worlds; the gallery, for a visitor to a world listed
+	 * there; and the site itself for one who came by a link, which the bar leads home to.
+	 */
+	const up = $derived.by(() => {
+		if (openedByLink) return undefined;
+		return current.status === 'ready' && current.editor.world.byPublicLink ? GALLERY : YOUR_WORLDS;
+	});
+
+	/** Renames the world from its bar: at once here, and back as it was where the name could not be kept. */
+	async function rename(editor: Editor, name: string): Promise<void> {
+		const before = editor.name;
+		editor.retitle(fitWorldName(name));
+		try {
+			await renameWorld(editor.world.summary.id, editor.name);
+		} catch {
+			editor.retitle(before);
+			notify.error('Could not rename this world');
+		}
+	}
+
 	let historyOpen = $state(false);
 	const HISTORY_LABEL = 'Version history';
 	const HISTORY_SHUT = 'Sign in to keep versions';
@@ -157,6 +183,43 @@
 			? HISTORY_SHUT
 			: undefined,
 	);
+	/**
+	 * Whether a backup of the world may be taken here: by whoever may edit it. Someone who only
+	 * views it is given its pictures, not a copy of the world to make their own (DEFERRED, forks).
+	 */
+	const mayBackUp = $derived.by(() => {
+		if (current.status !== 'ready' || current.editor.world.byPublicLink) return false;
+		const role = roomRole ?? current.editor.world.role;
+		return role === undefined || canWrite(role);
+	});
+	/**
+	 * Who exports the world here, and what the plan that holds it allows of an export (PLAN D87):
+	 * its owner's, for the people in it; the free tier's, for a guest's own world and for a visitor.
+	 * Nothing is held back until a plan is read, nor where none can be.
+	 */
+	const exporter = $derived.by((): Exporter => {
+		if (current.status !== 'ready') return 'owner';
+		if (current.editor.world.byPublicLink) return 'visitor';
+		const role = roomRole ?? current.editor.world.role;
+		return role === undefined || role === 'owner' ? 'owner' : 'member';
+	});
+	let allowance = $state.raw<ExportAllowance>(EVERYTHING);
+	$effect(() => {
+		const client = cloudContext()?.client;
+		if (current.status !== 'ready' || !client) return;
+		const { world: open } = current.editor;
+		const inWorld = !open.byPublicLink && (roomRole ?? open.role) !== undefined;
+		const held = inWorld ? worldEntitlements(client, open.summary.id) : freeEntitlements(client);
+		let stale = false;
+		held
+			.then((read) => {
+				if (!stale) allowance = allowanceOf(read);
+			})
+			.catch(() => undefined);
+		return () => {
+			stale = true;
+		};
+	});
 	let exportOpen = $state(false);
 	let exportFormat = $state<ExportFormat>('image');
 	let world: OpenWorld | undefined;
@@ -251,8 +314,6 @@
 
 	onMount(() => {
 		// A public link opens the world to view, past the prefetcher, which knows only one's own worlds.
-		const viewToken = viewTokenOf(location.hash);
-		openedByLink = viewToken !== undefined;
 		// A world no one here may open as their own may be in the gallery, and opens to view at its address.
 		const opening = viewToken
 			? openWorld(data.worldId, viewToken).then((open) => ({ world: open, prepared: undefined }))
@@ -359,52 +420,110 @@
 	});
 </script>
 
+<!-- Until the world is open the page keeps the title it was served with: a listed world's is its name already (PLAN D94). -->
 <svelte:head>
-	<title>{current.status === 'ready' ? `${current.editor.world.summary.name} · ${SITE.name}` : SITE.name}</title>
+	<title>{current.status === 'ready' ? `${current.editor.name} · ${SITE.name}` : (servedTitle() ?? SITE.name)}</title>
 </svelte:head>
 
 <div class="flex h-full flex-col">
 	<!--
-		The top bar: the world, the stages, and what acts on the whole world, in groups: its look
-		(where it is edited), finding and the stage's panel, then its backup and the theme. Every
-		control is one height, and the stages stay in the middle however the sides fill.
+		The top bar: where the world is and its name, the stages, and what acts on the whole world,
+		in groups: its look, finding and the stage's panel; its history and exports; then who is in
+		it, with sharing and the account. Every control is one height.
 	-->
-	<header class={APP_BAR}>
-		<div class="flex min-w-0 items-center gap-2">
-			<Tooltip.Root>
-				<Tooltip.Trigger>
-					{#snippet child({ props })}
-						<Button {...props} href={WORLDS_PATH} variant="ghost" size="icon" aria-label="All worlds" class="group/brand">
-							<KilnMark class="size-5" />
-						</Button>
-					{/snippet}
-				</Tooltip.Trigger>
-				<Tooltip.Content side="bottom">All worlds</Tooltip.Content>
-			</Tooltip.Root>
-			<h1 class="min-w-0 truncate text-sm font-semibold tracking-tight">
-				{current.status === 'ready' ? current.editor.world.summary.name : SITE.name}
-			</h1>
+	{#snippet worldHeading()}
+		{#if current.status === 'ready'}
+			{@const editor = current.editor}
+			<WorldTitle name={editor.name} onrename={editor.canEdit ? (name) => void rename(editor, name) : undefined} />
+			<SaveStatus {editor} />
+			{#if card && !card.member}
+				<VoteButton
+					worldName={card.name}
+					votes={card.votes}
+					voted={card.voted}
+					member={false}
+					signInHref={signedIn ? undefined : signInHref(page.url)}
+					{vote}
+				/>
+				{#if signedIn}<FlagDialog worldName={card.name} bind:flagged {flag} />{/if}
+			{/if}
+		{/if}
+	{/snippet}
+	<!-- Until the world is open the bar says only where it leads. -->
+	<EditorBar {up} heading={current.status === 'ready' ? worldHeading : undefined}>
+		{#snippet center()}
+			<!-- Someone who may only view has one stage, View, and nothing to switch between. -->
+			{#if current.status === 'ready' && !current.editor.readOnly}
+				<StageSwitch editor={current.editor} />
+			{/if}
+		{/snippet}
+		{#snippet actions()}
 			{#if current.status === 'ready'}
-				<SaveStatus editor={current.editor} />
-				{#if card && !card.member}
-					<VoteButton
-						worldName={card.name}
-						votes={card.votes}
-						voted={card.voted}
-						member={false}
-						signInHref={signedIn ? undefined : signInHref(page.url)}
-						{vote}
-					/>
-					{#if signedIn}<FlagDialog worldName={card.name} bind:flagged {flag} />{/if}
-				{/if}
-				{#if current.editor.world.room}
+				{@const editor = current.editor}
+				{@const panel = STAGE_PANELS[editor.stage]}
+				<div class="flex items-center gap-1">
+					<!-- The world's look is part of the world: where it is only viewed it is not changed. -->
+					{#if editor.canEdit}<StyleMenu {editor} />{/if}
+					<FindName bind:this={find} {editor} />
+					<!-- Where the bar is narrow the panel's button keeps its icon alone, and its tooltip says what it opens: there alone, as the button says so itself where it has room. -->
+					<Tooltip.Root>
+						<Tooltip.Trigger>
+							{#snippet child({ props })}
+								<Toggle
+									{...props}
+									bind:ref={panelToggle}
+									aria-label={panel.label}
+									pressed={panel.isOpen(editor)}
+									onPressedChange={(open) => panel.setOpen(editor, open)}
+								>
+									<panel.icon />
+									<span class="max-2xl:hidden">{panel.label}</span>
+								</Toggle>
+							{/snippet}
+						</Tooltip.Trigger>
+						<Tooltip.Content side="bottom" class="2xl:hidden">{panel.label}</Tooltip.Content>
+					</Tooltip.Root>
 					<Separator orientation="vertical" class={GROUP_GAP} />
-					<People room={current.editor.world.room} selfId={accountSession.account?.id ?? ''} marks={worldMarks} />
+					{#if historyClient || historyShut}
+						<Tooltip.Root>
+							<Tooltip.Trigger>
+								{#snippet child({ props })}
+									<Button
+										{...props}
+										variant="ghost"
+										size="icon"
+										aria-label={HISTORY_LABEL}
+										aria-pressed={historyClient ? historyOpen : undefined}
+										aria-disabled={historyShut ? 'true' : undefined}
+										class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+										onclick={() => {
+											if (historyClient) toggleHistory(editor);
+										}}
+									>
+										<HistoryIcon />
+									</Button>
+								{/snippet}
+							</Tooltip.Trigger>
+							<Tooltip.Content side="bottom">{historyShut ?? HISTORY_LABEL}</Tooltip.Content>
+						</Tooltip.Root>
+					{/if}
+					<!-- Quiet while its dialog is open: see the menu button. -->
+					<MenuButton label={EXPORT_LABEL} icon={DownloadIcon} quiet={exportOpen}>
+						<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image…</DropdownMenu.Item>
+						<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG…</DropdownMenu.Item>
+						{#if mayBackUp}
+							<DropdownMenu.Separator />
+							<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
+						{/if}
+					</MenuButton>
+				</div>
+				{#if editor.world.room}
+					<People room={editor.world.room} selfId={accountSession.account?.id ?? ''} marks={worldMarks} />
 					{#if worldSharing}
 						<Button variant="outline" onclick={() => (sharing = true)}>Share</Button>
 						<ShareDialog
 							bind:open={sharing}
-							worldName={current.editor.world.summary.name}
+							worldName={editor.name}
 							sharing={worldSharing}
 							marks={worldMarks}
 							selfId={accountSession.account?.id ?? ''}
@@ -413,78 +532,8 @@
 					{/if}
 				{/if}
 			{/if}
-		</div>
-		<div class="flex items-center">
-			<!-- Someone who may only view has one stage, View, and nothing to switch between. -->
-			{#if current.status === 'ready' && !current.editor.readOnly}
-				<StageSwitch editor={current.editor} />
-			{/if}
-		</div>
-		<div class="flex min-w-0 items-center justify-end gap-1">
-			{#if current.status === 'ready'}
-				{@const editor = current.editor}
-				{@const panel = STAGE_PANELS[editor.stage]}
-				<!-- The world's colors and typeface are part of the world: where it is only viewed they are not changed. -->
-				{#if editor.canEdit}
-					<StyleMenu {editor} />
-					<TypefaceToggle {editor} />
-					<SheetMenu {editor} />
-					<Separator orientation="vertical" class={GROUP_GAP} />
-				{/if}
-				<FindName bind:this={find} {editor} />
-				<!-- Where the bar is narrow the panel's button keeps its icon alone, and its tooltip says what it opens: there alone, as the button says so itself where it has room. -->
-				<Tooltip.Root>
-					<Tooltip.Trigger>
-						{#snippet child({ props })}
-							<Toggle
-								{...props}
-								bind:ref={panelToggle}
-								aria-label={panel.label}
-								pressed={panel.isOpen(editor)}
-								onPressedChange={(open) => panel.setOpen(editor, open)}
-							>
-								<panel.icon />
-								<span class="max-2xl:hidden">{panel.label}</span>
-							</Toggle>
-						{/snippet}
-					</Tooltip.Trigger>
-					<Tooltip.Content side="bottom" class="2xl:hidden">{panel.label}</Tooltip.Content>
-				</Tooltip.Root>
-				<Separator orientation="vertical" class={GROUP_GAP} />
-				{#if historyClient || historyShut}
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							{#snippet child({ props })}
-								<Button
-									{...props}
-									variant="ghost"
-									size="icon"
-									aria-label={HISTORY_LABEL}
-									aria-pressed={historyClient ? historyOpen : undefined}
-									aria-disabled={historyShut ? 'true' : undefined}
-									class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-									onclick={() => {
-										if (historyClient) toggleHistory(editor);
-									}}
-								>
-									<HistoryIcon />
-								</Button>
-							{/snippet}
-						</Tooltip.Trigger>
-						<Tooltip.Content side="bottom">{historyShut ?? HISTORY_LABEL}</Tooltip.Content>
-					</Tooltip.Root>
-				{/if}
-				<!-- Quiet while its dialog is open: see the menu button. -->
-				<MenuButton label={EXPORT_LABEL} icon={DownloadIcon} quiet={exportOpen}>
-					<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image…</DropdownMenu.Item>
-					<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG…</DropdownMenu.Item>
-					<DropdownMenu.Separator />
-					<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
-				</MenuButton>
-			{/if}
-			<AccountControl />
-		</div>
-	</header>
+		{/snippet}
+	</EditorBar>
 	<main class="relative flex-1 overflow-hidden">
 		{#if current.status === 'ready'}
 			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
@@ -502,7 +551,14 @@
 			{#if historyClient && historyOpen}
 				<VersionHistory world={current.editor.world} client={historyClient} marks={worldMarks} onclose={() => (historyOpen = false)} />
 			{/if}
-			<ExportDialog bind:open={exportOpen} format={exportFormat} editor={current.editor} worldName={current.editor.world.summary.name} />
+			<ExportDialog
+				bind:open={exportOpen}
+				format={exportFormat}
+				editor={current.editor}
+				worldName={current.editor.name}
+				{allowance}
+				{exporter}
+			/>
 		{:else if current.status === 'missing'}
 			<WorldMissing byLink={openedByLink} session={accountSession.status} signInHref={signInHref(page.url)} />
 		{:else if current.status === 'error'}

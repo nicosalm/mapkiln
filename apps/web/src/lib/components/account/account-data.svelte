@@ -3,6 +3,7 @@
 	archive, and the account deleted permanently, asked first with the export offered beside it.
 -->
 <script lang="ts">
+	import Busy from '../busy.svelte';
 	import * as AlertDialog from '../ui/alert-dialog/index.js';
 	import { Button } from '../ui/button/index.js';
 	import { SETTING_ROW } from './rows';
@@ -30,7 +31,7 @@
 			<span class="text-fg-muted text-xs">Every world you own as a .world file, and your account's details, in one zip.</span>
 		</div>
 		<Button variant="outline" size="sm" disabled={exporting} onclick={onexport}>
-			{exporting ? 'Exporting…' : 'Export'}
+			{#if exporting}<Busy>Exporting</Busy>{:else}Export{/if}
 		</Button>
 	</div>
 	<div class="{SETTING_ROW} border-t pt-5">
@@ -58,10 +59,10 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel>
 			<Button variant="outline" disabled={exporting || deleting} onclick={onexport}>
-				{exporting ? 'Exporting…' : 'Export first'}
+				{#if exporting}<Busy>Exporting</Busy>{:else}Export first{/if}
 			</Button>
 			<Button variant="destructive" disabled={exporting || deleting} onclick={ondelete}>
-				{deleting ? 'Deleting…' : 'Delete account'}
+				{#if deleting}<Busy>Deleting</Busy>{:else}Delete account{/if}
 			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

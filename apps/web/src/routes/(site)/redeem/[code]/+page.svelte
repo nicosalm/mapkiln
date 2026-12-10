@@ -32,7 +32,6 @@
 
 <svelte:head>
 	<title>Redeem a code · {SITE.name}</title>
-	<meta name="robots" content="noindex" />
 </svelte:head>
 
 <section class="{SITE_COLUMN} flex max-w-2xl flex-col gap-6 py-16 sm:py-24">

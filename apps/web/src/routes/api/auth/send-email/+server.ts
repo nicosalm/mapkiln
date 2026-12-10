@@ -5,6 +5,7 @@
 // SvelteKit 3 on the Cloudflare Vite plugin passes no `platform`: a Worker's bindings come from here.
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
+import { declaresAtMost, EVENT_MAX_BYTES, TOO_LARGE } from '#lib/server/body.js';
 import { hookEmails } from '#lib/server/email/messages.js';
 import { sendAll } from '#lib/server/email/send.js';
 import { verifyWebhook } from '#lib/server/email/webhook.js';
@@ -21,6 +22,8 @@ const HTTP = { unauthorized: 401, notFound: 404, badRequest: 422, failed: 500 } 
 export const POST: RequestHandler = async ({ request }) => {
 	const binding = env.EMAIL;
 	if (!SEND_EMAIL_HOOK_SECRET || !binding) return new Response(null, { status: HTTP.notFound });
+	if (!declaresAtMost(request, EVENT_MAX_BYTES))
+		return hookError(TOO_LARGE, 'The hook’s body was too long.');
 	const body = await request.text();
 	if (!(await verifyWebhook(SEND_EMAIL_HOOK_SECRET, request.headers, body))) {
 		return hookError(HTTP.unauthorized, 'The hook’s signature did not match.');

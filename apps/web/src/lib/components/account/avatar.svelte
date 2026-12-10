@@ -36,7 +36,8 @@
 
 <span class="relative inline-flex shrink-0">
 	{#if photo}
-		<img src={photo} alt="" class="{SIZES[size]} rounded-full object-cover" />
+		<!-- The circle stands on its ground before the photo has loaded, so nothing shifts when it does. -->
+		<img src={photo} alt="" class="{SIZES[size]} bg-surface-sunken rounded-full object-cover" />
 	{:else}
 		<span class="{SIZES[size]} bg-surface-sunken text-fg border-border-strong flex items-center justify-center rounded-full border {INITIALS_SIZES[size]} font-semibold">{initials}</span>
 	{/if}

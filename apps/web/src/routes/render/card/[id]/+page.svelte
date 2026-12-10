@@ -55,8 +55,4 @@
 	});
 </script>
 
-<svelte:head>
-	<meta name="robots" content="noindex" />
-</svelte:head>
-
 <main data-card={card}></main>

@@ -32,12 +32,22 @@
 			? undefined
 			: cardUrl(card.id, card.cardDrawnAtMs, mode.current === 'dark' ? 'dark' : 'light'),
 	);
+	/** The picture that would not load: its place stays empty, as before one is drawn. */
+	let failed = $state<string>();
 </script>
 
 <li class="group relative flex flex-col gap-3">
 	<div class="bg-surface-sunken aspect-2/1 overflow-hidden rounded-md border">
-		{#if picture}
-			<img src={picture} alt="" class="size-full object-cover" loading="lazy" decoding="async" draggable="false" />
+		{#if picture && picture !== failed}
+			<img
+				src={picture}
+				alt=""
+				class="size-full object-cover"
+				loading="lazy"
+				decoding="async"
+				draggable="false"
+				onerror={() => (failed = picture)}
+			/>
 		{/if}
 	</div>
 	<div class="flex items-start justify-between gap-4">

@@ -1,5 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { rememberedAccount, rememberMarks } from './remembered';
 import { AccountSession } from './session.svelte';
 
 type Listener = (event: string, session: Session | null) => void;
@@ -29,6 +30,8 @@ function fakeClient(
 }
 
 const session = (id: string, email: string) => ({ user: { id, email } }) as unknown as Session;
+
+afterEach(() => localStorage.clear());
 
 describe('account session', () => {
 	it('notes that a signed-in account was seen, and nothing of a guest or one owing its second factor', async () => {
@@ -117,6 +120,55 @@ describe('account session', () => {
 		emit(null);
 		await vi.waitFor(() => expect(accounts.status).toBe('guest'));
 		expect(accounts.account).toBeUndefined();
+	});
+
+	it('names who this browser last saw signed in while the first answer is out, with their marks', async () => {
+		const first = fakeClient({
+			display_name: 'Ada Lane',
+			avatar_url: 'https://photos.test/ada.png',
+			avatar_hidden: false,
+		});
+		const before = new AccountSession();
+		before.start(first.client);
+		first.emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(before.status).toBe('signed-in'));
+		rememberMarks('u1', ['founder']);
+
+		const next = fakeClient({ display_name: 'Ada L.', avatar_url: null, avatar_hidden: false });
+		const after = new AccountSession();
+		after.start(next.client);
+		expect(after.remembered).toBeUndefined();
+		after.recall();
+		expect(after.remembered).toEqual({
+			id: 'u1',
+			name: 'Ada Lane',
+			photo: 'https://photos.test/ada.png',
+			marks: ['founder'],
+		});
+		next.emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(after.status).toBe('signed-in'));
+		expect(after.remembered).toBeUndefined();
+		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'Ada L.', marks: ['founder'] });
+	});
+
+	it('forgets them once the session is no one’s, and keeps no marks for another account', async () => {
+		const ada = fakeClient({ display_name: 'Ada', avatar_url: null, avatar_hidden: false });
+		const accounts = new AccountSession();
+		accounts.start(ada.client);
+		ada.emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(accounts.status).toBe('signed-in'));
+		rememberMarks('u1', ['staff']);
+		ada.emit(session('u2', 'bo@example.com'));
+		await vi.waitFor(() => expect(rememberedAccount()?.id).toBe('u2'));
+		expect(rememberedAccount()?.marks).toEqual([]);
+		ada.emit(null);
+		await vi.waitFor(() => expect(accounts.status).toBe('guest'));
+		expect(rememberedAccount()).toBeUndefined();
+
+		const settled = new AccountSession();
+		settled.start(undefined);
+		settled.recall();
+		expect(settled.remembered).toBeUndefined();
 	});
 
 	it('holds an account with two-factor at the second factor until its code is given', async () => {

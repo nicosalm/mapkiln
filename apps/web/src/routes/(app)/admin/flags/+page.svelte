@@ -21,7 +21,7 @@
 	<title>Flags · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{PAGE_COLUMN} max-w-5xl">
+<div class={PAGE_COLUMN}>
 	{#if form?.done}<p role="status" class="text-sm">{form.done}</p>{/if}
 	{#if form?.message}<p role="alert" class="text-danger-text text-sm">{form.message}</p>{/if}
 	<section aria-labelledby="flagged" class={PAGE_PANEL}>

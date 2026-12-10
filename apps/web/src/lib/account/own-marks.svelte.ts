@@ -1,6 +1,8 @@
 // The marks on the signed-in account's avatar (PLAN D91), asked of the server once for each
-// account, and again where one may have changed: staff is known to the server alone.
+// account, and again where one may have changed: staff is known to the server alone. Until the
+// answer, the avatar carries the marks this browser last saw on that account.
 import { isMark, type Mark } from './marks';
+import { rememberedAccount, rememberMarks } from './remembered';
 
 export const OWN_MARKS_API = '/api/account/marks';
 
@@ -12,7 +14,8 @@ class OwnMarks {
 	async read(accountId: string, send: typeof fetch = fetch): Promise<void> {
 		if (this.#accountId === accountId) return;
 		this.#accountId = accountId;
-		this.value = [];
+		const kept = rememberedAccount();
+		this.value = kept?.id === accountId ? kept.marks : [];
 		await this.#ask(accountId, send);
 	}
 
@@ -27,8 +30,9 @@ class OwnMarks {
 		const body = (await response?.json().catch(() => undefined)) as
 			| { marks?: unknown[] }
 			| undefined;
-		if (this.#accountId === accountId && Array.isArray(body?.marks))
-			this.value = body.marks.filter(isMark);
+		if (this.#accountId !== accountId || !Array.isArray(body?.marks)) return;
+		this.value = body.marks.filter(isMark);
+		rememberMarks(accountId, this.value);
 	}
 }
 

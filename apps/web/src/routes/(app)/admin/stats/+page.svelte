@@ -90,7 +90,7 @@
 	<title>Stats · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{PAGE_COLUMN} max-w-5xl">
+<div class={PAGE_COLUMN}>
 	{#each groups as group (group.id)}
 		<section aria-labelledby="stats-{group.id}" class={PAGE_PANEL}>
 			<div class={PAGE_PANEL_HEADER}><h2 id="stats-{group.id}" class={PANEL_TITLE}>{group.title}</h2></div>

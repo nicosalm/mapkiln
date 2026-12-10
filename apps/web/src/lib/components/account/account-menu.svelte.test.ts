@@ -36,7 +36,7 @@ describe('account menu', () => {
 		expect(shownMark([])).toBeUndefined();
 	});
 
-	it('opens from the avatar to the name, mark and karma, settings, the theme and sign out', async () => {
+	it('opens from the avatar to the name, mark and karma, the person’s worlds, settings, the theme and sign out', async () => {
 		const onopen = vi.fn();
 		await shown({ account, onopen });
 		await page.getByRole('button', { name: 'Account' }).click();
@@ -45,6 +45,9 @@ describe('account menu', () => {
 		await expect.element(menu.getByText('Ada Lane')).toBeVisible();
 		await expect.element(menu.getByText('7 karma')).toBeVisible();
 		await expect.element(menu.getByText('MapKiln staff')).toBeVisible();
+		await expect
+			.element(menu.getByRole('menuitem', { name: 'Your worlds' }))
+			.toHaveAttribute('href', '/worlds');
 		await expect
 			.element(menu.getByRole('menuitem', { name: 'Account settings' }))
 			.toHaveAttribute('href', '/account');
@@ -67,8 +70,11 @@ describe('account menu', () => {
 		expect(onsignout).toHaveBeenCalledOnce();
 	});
 
-	it('leaves out the mark and karma until an account has them', async () => {
-		await shown({ account: { name: 'Bo Reyes' } });
+	it.each([
+		['not yet read', undefined],
+		['none', 0],
+	])('leaves out the mark and karma until an account has them: karma %s', async (_, karma) => {
+		await shown({ account: { name: 'Bo Reyes', karma } });
 		await page.getByRole('button', { name: 'Account' }).click();
 		const menu = page.getByRole('menu');
 		await expect.element(menu.getByText('Bo Reyes')).toBeVisible();

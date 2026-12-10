@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(27);
 
 select set_config('t.owner', tests.create_user('Owner')::text, true);
 select set_config('t.bo', tests.create_user('Bo')::text, true);
@@ -75,6 +75,16 @@ select is(
   'Bo',
   'by name'
 );
+select tests.act_as_postgres();
+update public.profiles set avatar_url = 'https://photos.example/bo.png', avatar_hidden = true where id = current_setting('t.bo')::uuid;
+update public.profiles set avatar_url = 'https://photos.example/owner.png' where id = current_setting('t.owner')::uuid;
+select tests.act_as(current_setting('t.cy')::uuid);
+select results_eq(
+  $$ select display_name, avatar_url from public.world_people(current_setting('t.world')::uuid)
+     where user_id <> current_setting('t.cy')::uuid order by display_name $$,
+  $$ values ('Bo', null::text), ('Owner', 'https://photos.example/owner.png') $$,
+  'with the photo each shows, and none of someone who hid theirs'
+);
 
 -- Roles and leaving
 
@@ -123,6 +133,18 @@ select is_empty(
 
 select tests.act_as(current_setting('t.owner')::uuid);
 select set_config('t.public', public.set_visibility(current_setting('t.world')::uuid, 'link'), true);
+select tests.act_as(current_setting('t.bo')::uuid);
+select public.accept_invite(current_setting('t.edit_link'));
+select throws_ok(
+  $$ select public_token from public.worlds where id = current_setting('t.world')::uuid $$,
+  '42501', null,
+  'someone in the world reads no public link from its row: the owner alone is shown it'
+);
+select is(
+  (select name::text from public.worlds where id = current_setting('t.world')::uuid),
+  'Aldmere',
+  'and still reads its name there'
+);
 select tests.act_as_anon();
 select results_eq(
   $$ select id, name from public.public_world(current_setting('t.public')) $$,

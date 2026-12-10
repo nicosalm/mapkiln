@@ -1,8 +1,7 @@
 <!--
-	Account settings (PLAN D98). Real: the profile (D54), the ways to sign in, passkeys among them,
-	two-factor (D53), the mark, karma and when the account was made (D86, D91), and export and
-	delete (D38). Still drawn for R1's scope and outlined in red, saving nothing: plan and billing
-	(D87, D88).
+	Account settings (PLAN D98): the profile (D54), with the mark, the day the account was made and
+	its karma (D86, D91); the ways to sign in, passkeys among them, and two-factor (D53); the plan,
+	a code to redeem and the founder offer (D87, D88); and export and delete (D38).
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
@@ -16,29 +15,38 @@
 	import { FOUNDER_PURCHASE, PURCHASE_PARAM } from '#lib/billing/founder.js';
 	import FounderOffer from '#lib/billing/founder-offer.svelte';
 	import AccountData from '#lib/components/account/account-data.svelte';
-	import Avatar from '#lib/components/account/avatar.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
 	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
-	import AppBar from '#lib/components/app/app-bar.svelte';
-	import { WORLDS_PATH } from '#lib/components/site/site.js';
+	import PageHead from '#lib/components/site/page-head.svelte';
+	import SectionNav from '#lib/components/site/section-nav.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
-	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { BELOW_BAR_SCROLL, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
+	/** The page's panels, as its list of sections names them, each by its heading's id. */
+	const SECTIONS = [
+		{ id: 'profile', label: 'Profile' },
+		{ id: 'signing-in', label: 'Signing in' },
+		{ id: 'billing', label: 'Plan and billing' },
+		{ id: 'data', label: 'Your data' },
+	] as const;
+	/** A panel's heading, where a jump from the list stops, clear of the bar. */
+	const SECTION_TITLE = `${PANEL_TITLE} ${BELOW_BAR_SCROLL}`;
+	/** The list of sections beside the panels, which keep a width a line of settings reads at. */
+	const SECTIONED = 'lg:grid lg:grid-cols-[11rem_minmax(0,48rem)] lg:items-start lg:gap-x-12';
 	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Code by email' };
 	/** Marks the way the session in this browser was signed in. */
 	const SIGNED_IN_HERE = 'Signed in here';
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-
 
 	const client = supabase();
 	let settings = $state<AccountSettings | undefined>(undefined);
@@ -88,7 +96,7 @@
 		}
 	}
 
-	/** The mark and karma the bar's account menu reads for this account. */
+	/** The mark the bar's account menu reads for this account. */
 	const mark = $derived(shownMark(ownMarks.value));
 	const nameChanged = $derived(displayName.trim() !== (accountSession.account?.displayName ?? ''));
 </script>
@@ -97,181 +105,165 @@
 	<title>Account · {SITE.name}</title>
 </svelte:head>
 
-<AppBar title="Account" up={{ href: WORLDS_PATH, label: 'Your worlds' }} />
+<PageHead title="Account" />
 
 {#if accountSession.status === 'unavailable'}
-	<div class="{PAGE_COLUMN} max-w-3xl">
+	<div class={PAGE_COLUMN}>
 		<p class="text-fg-muted text-xs">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
 	</div>
 {:else if accountSession.account && settings}
 	{@const account = accountSession.account}
-	<div class="{PAGE_COLUMN} max-w-3xl">
-		<section aria-labelledby="profile" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="profile" class={PANEL_TITLE}>Profile</h2></div>
-			<div class={PAGE_PANEL_BODY}>
-			<div class="flex flex-col gap-6">
-				<AvatarPicker
-					name={account.name}
-					photos={settings.photos}
-					chosen={account.avatarHidden ? INITIALS : (account.avatarSource ?? INITIALS)}
-					busy={settings.busy}
-					onchoose={(source) => void settings?.chooseAvatar(source)}
-				/>
-				<form
-					class="flex max-w-md flex-col gap-2"
-					onsubmit={(event) => {
-						event.preventDefault();
-						void settings?.saveName(displayName);
-					}}
-				>
-					<label for="display-name" class="font-medium">Display name</label>
-					<div class="flex gap-2">
-						<Input id="display-name" bind:value={displayName} maxlength={DISPLAY_NAME_MAX_LENGTH} placeholder={account.email} autocomplete="name" />
-						<Button type="submit" variant="outline" disabled={!nameChanged || settings.busy}>Save</Button>
-					</div>
-					<span class="text-fg-muted text-xs">Left empty, your email stands in for it.</span>
-				</form>
-			</div>
-			</div>
-		</section>
-
-		<section aria-labelledby="signing-in" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="signing-in" class={PANEL_TITLE}>Signing in</h2></div>
-			<div class={PAGE_PANEL_BODY}>
-			<div class="flex flex-col gap-5">
-				{#each settings.identities as identity (identity.provider)}
-					<div class={ROW}>
-						<div class="flex items-center gap-3">
-							<SignInWayIcon way={identity.provider} />
-							<div class="flex flex-col">
-								<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
-								{#if identity.email}<span class="text-fg-muted text-xs">{identity.email}</span>{/if}
-							</div>
+	<div class="{PAGE_COLUMN} {SECTIONED}">
+		<SectionNav sections={SECTIONS} />
+		<div class="flex flex-col gap-4">
+			<section aria-labelledby="profile" class={PAGE_PANEL}>
+				<div class={PAGE_PANEL_HEADER}><h2 id="profile" class={SECTION_TITLE}>Profile</h2></div>
+				<div class={PAGE_PANEL_BODY}>
+					<AvatarPicker
+						name={account.name}
+						photos={settings.photos}
+						chosen={account.avatarHidden ? INITIALS : (account.avatarSource ?? INITIALS)}
+						photo={account.photo}
+						{mark}
+						busy={settings.busy}
+						onchoose={(source) => void settings?.chooseAvatar(source)}
+					/>
+					<form
+						class="flex max-w-md flex-col gap-2"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void settings?.saveName(displayName);
+						}}
+					>
+						<label for="display-name" class="font-medium">Display name</label>
+						<div class="flex gap-2">
+							<Input id="display-name" bind:value={displayName} maxlength={DISPLAY_NAME_MAX_LENGTH} placeholder={account.email} autocomplete="name" />
+							<Button type="submit" variant="outline" disabled={!nameChanged || settings.busy}>Save</Button>
 						</div>
-						{#if settings.current?.kind === 'identity' && settings.current.provider === identity.provider}
-							<span class={TAG}>{SIGNED_IN_HERE}</span>
-						{/if}
-					</div>
-				{/each}
-				<div class="flex flex-col gap-3 border-t pt-5">
-					<div class={ROW}>
-						<div class="flex items-center gap-3">
-							<SignInWayIcon way="passkey" />
-							<div class="flex flex-col">
-								<span class="font-medium">Passkeys</span>
-								<span class="text-fg-muted text-xs">Sign in with this device's fingerprint, face or screen lock.</span>
-							</div>
-						</div>
-						<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>Add a passkey</Button>
-					</div>
-					{#each settings.passkeys as passkey (passkey.id)}
-						<div class="{ROW} pl-8">
-							<div class="flex flex-col">
-								<span>{passkey.friendly_name ?? 'Passkey'}</span>
-								<span class="text-fg-muted text-xs">
-									Added {DATE.format(new Date(passkey.created_at))}{#if passkey.last_used_at}, last used {DATE.format(new Date(passkey.last_used_at))}{/if}
-								</span>
-							</div>
-							<div class="flex items-center gap-2">
-								{#if settings.current?.kind === 'passkey' && settings.current.passkeyId === passkey.id}
-									<span class={TAG}>{SIGNED_IN_HERE}</span>
-								{/if}
-								<Button variant="ghost" size="sm" disabled={settings.busy} onclick={() => void settings?.removePasskey(passkey.id)}>Remove</Button>
-							</div>
-						</div>
-					{/each}
+						<span class="text-fg-muted text-xs">Left empty, your email stands in for it.</span>
+					</form>
+					<p class="text-fg-muted flex flex-wrap gap-x-6 gap-y-1 text-xs">
+						{#if mark}<span>{MARK_LABELS[mark]}</span>{/if}
+						{#if account.createdAt}<span>Joined {DATE.format(new Date(account.createdAt))}</span>{/if}
+						{#if karma.value}<span class="tabular-nums">{karma.value.toLocaleString('en-US')} karma</span>{/if}
+					</p>
 				</div>
-				<div class="flex flex-col gap-4 border-t pt-5">
-					<div class={ROW}>
-						<div class="flex flex-col">
-							<span class="font-medium">Two-factor authentication</span>
-							<span class="text-fg-muted text-xs">
-								{settings.twoFactorId ? 'On: signing in also asks for a code from your authenticator app.' : 'A code from an authenticator app each time you sign in.'}
-							</span>
-						</div>
-						{#if settings.twoFactorId}
-							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.turnOffTwoFactor()}>Turn off</Button>
-						{:else if !settings.enrollment}
-							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.startTwoFactor()}>Turn on</Button>
-						{/if}
-					</div>
-					{#if settings.enrollment}
-						{@const enrollment = settings.enrollment}
-						<form
-							class="flex flex-col gap-3"
-							onsubmit={(event) => {
-								event.preventDefault();
-								void settings?.confirmTwoFactor(twoFactorCode);
-							}}
-						>
-							<p>Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
-							<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
-							<div class="flex max-w-md flex-col gap-1.5">
-								<label for="two-factor-key" class="text-sm font-medium">Key</label>
-								<Input id="two-factor-key" value={enrollment.secret} readonly class="font-mono" onfocus={(event) => event.currentTarget.select()} />
-							</div>
-							<div class="flex max-w-md flex-col gap-1.5">
-								<label for="two-factor-code" class="text-sm font-medium">Code from your app</label>
-								<div class="flex gap-2">
-									<Input id="two-factor-code" bind:value={twoFactorCode} inputmode="numeric" autocomplete="one-time-code" required />
-									<Button type="submit" disabled={settings.busy}>Turn on</Button>
-									<Button type="button" variant="ghost" onclick={() => void settings?.cancelTwoFactor()}>Cancel</Button>
+			</section>
+
+			<section aria-labelledby="signing-in" class={PAGE_PANEL}>
+				<div class={PAGE_PANEL_HEADER}><h2 id="signing-in" class={SECTION_TITLE}>Signing in</h2></div>
+				<div class={PAGE_PANEL_BODY}>
+					{#each settings.identities as identity (identity.provider)}
+						<div class={ROW}>
+							<div class="flex items-center gap-3">
+								<SignInWayIcon way={identity.provider} />
+								<div class="flex flex-col">
+									<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
+									{#if identity.email}<span class="text-fg-muted text-xs">{identity.email}</span>{/if}
 								</div>
 							</div>
-						</form>
+							{#if settings.current?.kind === 'identity' && settings.current.provider === identity.provider}
+								<span class={TAG}>{SIGNED_IN_HERE}</span>
+							{/if}
+						</div>
+					{/each}
+					<div class="flex flex-col gap-3 border-t pt-5">
+						<div class={ROW}>
+							<div class="flex items-center gap-3">
+								<SignInWayIcon way="passkey" />
+								<div class="flex flex-col">
+									<span class="font-medium">Passkeys</span>
+									<span class="text-fg-muted text-xs">Sign in with this device's fingerprint, face or screen lock.</span>
+								</div>
+							</div>
+							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>Add a passkey</Button>
+						</div>
+						{#each settings.passkeys as passkey (passkey.id)}
+							<div class="{ROW} pl-8">
+								<div class="flex flex-col">
+									<span>{passkey.friendly_name ?? 'Passkey'}</span>
+									<span class="text-fg-muted text-xs">
+										Added {DATE.format(new Date(passkey.created_at))}{#if passkey.last_used_at}, last used {DATE.format(new Date(passkey.last_used_at))}{/if}
+									</span>
+								</div>
+								<div class="flex items-center gap-2">
+									{#if settings.current?.kind === 'passkey' && settings.current.passkeyId === passkey.id}
+										<span class={TAG}>{SIGNED_IN_HERE}</span>
+									{/if}
+									<Button variant="ghost" size="sm" disabled={settings.busy} onclick={() => void settings?.removePasskey(passkey.id)}>Remove</Button>
+								</div>
+							</div>
+						{/each}
+					</div>
+					<div class="flex flex-col gap-4 border-t pt-5">
+						<div class={ROW}>
+							<div class="flex flex-col">
+								<span class="font-medium">Two-factor authentication</span>
+								<span class="text-fg-muted text-xs">
+									{settings.twoFactorId ? 'On: signing in also asks for a code from your authenticator app.' : 'A code from an authenticator app each time you sign in.'}
+								</span>
+							</div>
+							{#if settings.twoFactorId}
+								<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.turnOffTwoFactor()}>Turn off</Button>
+							{:else if !settings.enrollment}
+								<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.startTwoFactor()}>Turn on</Button>
+							{/if}
+						</div>
+						{#if settings.enrollment}
+							{@const enrollment = settings.enrollment}
+							<form
+								class="flex flex-col gap-3"
+								onsubmit={(event) => {
+									event.preventDefault();
+									void settings?.confirmTwoFactor(twoFactorCode);
+								}}
+							>
+								<p>Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
+								<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
+								<div class="flex max-w-md flex-col gap-1.5">
+									<label for="two-factor-key" class="text-sm font-medium">Key</label>
+									<Input id="two-factor-key" value={enrollment.secret} readonly class="font-mono" onfocus={(event) => event.currentTarget.select()} />
+								</div>
+								<div class="flex max-w-md flex-col gap-1.5">
+									<label for="two-factor-code" class="text-sm font-medium">Code from your app</label>
+									<div class="flex gap-2">
+										<Input id="two-factor-code" bind:value={twoFactorCode} inputmode="numeric" autocomplete="one-time-code" required />
+										<Button type="submit" disabled={settings.busy}>Turn on</Button>
+										<Button type="button" variant="ghost" onclick={() => void settings?.cancelTwoFactor()}>Cancel</Button>
+									</div>
+								</div>
+							</form>
+						{/if}
+					</div>
+					{#if settings.error}<p role="alert" class="text-danger-text text-sm">{settings.error}</p>{/if}
+				</div>
+			</section>
+
+			<section aria-labelledby="billing" class={PAGE_PANEL}>
+				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={SECTION_TITLE}>Plan and billing</h2></div>
+				<div class={PAGE_PANEL_BODY}>
+					{#if client}
+						<PlanCodes
+							{client}
+							awaitFounder={page.url.searchParams.get(PURCHASE_PARAM) === FOUNDER_PURCHASE}
+							onfounder={() => void ownMarks.refresh(account.id)}
+						/>
+					{/if}
+					{#if !ownMarks.value.includes('founder')}
+						<div class="flex flex-col gap-2 border-t pt-5">
+							<h3 class="font-medium">Founder lifetime</h3>
+							<FounderOffer signedIn founder={false} signInHref={signInHref(page.url)} />
+						</div>
 					{/if}
 				</div>
-				{#if settings.error}<p role="alert" class="text-danger-text text-sm">{settings.error}</p>{/if}
-			</div>
-			</div>
-		</section>
+			</section>
 
-		<section aria-labelledby="marks" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="marks" class={PANEL_TITLE}>Marks, karma and age</h2></div>
-			<div class={PAGE_PANEL_BODY}>
-			<div class="flex flex-col gap-6">
-				{#if mark}
-					<div class="flex items-center gap-3">
-						<Avatar photo={account.photo} name={account.name} {mark} size="md" tooltip={false} />
-						<span class="font-medium">{MARK_LABELS[mark]}</span>
-					</div>
-				{/if}
-				<div class="flex flex-wrap items-baseline gap-x-10 gap-y-2">
-					{#if karma.value !== undefined}
-						<p><span class="text-lg font-semibold tabular-nums">{karma.value.toLocaleString('en-US')}</span> <span class="text-fg-muted">karma</span></p>
-					{/if}
-					{#if account.createdAt}<p class="text-fg-muted">Joined {DATE.format(new Date(account.createdAt))}</p>{/if}
+			<section aria-labelledby="data" class={PAGE_PANEL}>
+				<div class={PAGE_PANEL_HEADER}><h2 id="data" class={SECTION_TITLE}>Your data</h2></div>
+				<div class={PAGE_PANEL_BODY}>
+				<AccountData {exporting} {deleting} onexport={() => void exportEverything()} ondelete={() => void deleteEverything()} />
 				</div>
-			</div>
-			</div>
-		</section>
-
-		<section aria-labelledby="billing" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
-			<div class={PAGE_PANEL_BODY}>
-			<div class="flex flex-col gap-6">
-				{#if client}
-					<PlanCodes
-						{client}
-						awaitFounder={page.url.searchParams.get(PURCHASE_PARAM) === FOUNDER_PURCHASE}
-						onfounder={() => void ownMarks.refresh(account.id)}
-					/>
-				{/if}
-				{#if !ownMarks.value.includes('founder')}
-					<div class="flex flex-col gap-2 border-t pt-5">
-						<h3 class="font-medium">Founder lifetime</h3>
-						<FounderOffer signedIn founder={false} signInHref={signInHref(page.url)} />
-					</div>
-				{/if}
-			</div>
-			</div>
-		</section>
-
-		<section aria-labelledby="data" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="data" class={PANEL_TITLE}>Your data</h2></div>
-			<div class={PAGE_PANEL_BODY}>
-			<AccountData {exporting} {deleting} onexport={() => void exportEverything()} ondelete={() => void deleteEverything()} />
-			</div>
-		</section>
+			</section>
+		</div>
 	</div>
 {/if}

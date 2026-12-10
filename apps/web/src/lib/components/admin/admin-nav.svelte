@@ -1,7 +1,7 @@
 <!--
-	The admin area's tabs (PLAN D43), in the middle of its bar as the editor's stages are: accounts,
-	the gallery's flags with how many worlds wait for review, grant codes and stats, the page open
-	marked.
+	The admin area's tabs (PLAN D43), at the end of its head, drawn as the editor's stages are:
+	accounts, the gallery's flags with how many worlds wait for review, grant codes and stats, the
+	page open marked.
 -->
 <script lang="ts">
 	let { path, waiting }: { path: string; waiting: number } = $props();

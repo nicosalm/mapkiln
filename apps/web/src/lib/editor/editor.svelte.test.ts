@@ -497,6 +497,33 @@ describe('Editor', () => {
 		});
 	});
 
+	describe('the world’s name', () => {
+		it('is the one the world was opened under, and another once retitled, here and in what is exported', () => {
+			const world = testWorld();
+			const editor = new Editor(world, immediateEngine);
+			expect(editor.name).toBe('Test');
+			editor.retitle('Hollin');
+			expect(editor.name).toBe('Hollin');
+			expect(world.summary.name).toBe('Hollin');
+		});
+
+		it('derives the map again only where its sheet shows the name', async () => {
+			const { engine, requests, settle } = controlledEngine();
+			const editor = new Editor(testWorld(), engine);
+			await settle();
+			editor.retitle('Hollin');
+			expect(requests).toHaveLength(1);
+			expect(editor.waitingSince).toBeUndefined();
+			editor.setSheet(['title']);
+			await settle();
+			editor.retitle('Cragholm');
+			expect(requests.at(-1)?.input.sheet?.title).toBe('Cragholm');
+			expect(requests).toHaveLength(3);
+			editor.retitle('Cragholm');
+			expect(requests).toHaveLength(3);
+		});
+	});
+
 	it('lets a stroke start wherever the ground under the pointer is in the world', async () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		const { minY } = editor.bounds;

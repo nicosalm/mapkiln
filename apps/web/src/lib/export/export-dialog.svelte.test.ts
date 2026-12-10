@@ -12,7 +12,9 @@ const LAND = { layer: 'surface', value: 'land' } as const;
 const HALF_M = 300_000;
 const CORRIDOR_M = 20_000;
 
-async function shown(format: 'image' | 'vector') {
+const FREE = { maxPngPx: 4096, svg: false };
+
+async function shown(format: 'image' | 'vector', plan: Record<string, unknown> = {}) {
 	const editor = new Editor(testWorld(), immediateEngine);
 	editor.paint(
 		LAND,
@@ -26,7 +28,10 @@ async function shown(format: 'image' | 'vector') {
 	});
 	await render(PagePart, {
 		target,
-		props: { component: ExportDialog, props: { open: true, format, editor, worldName: 'Holt' } },
+		props: {
+			component: ExportDialog,
+			props: { open: true, format, editor, worldName: 'Holt', ...plan },
+		},
 	});
 	await expect.element(page.getByRole('dialog')).toBeVisible();
 	await Promise.all(document.getAnimations().map((animation) => animation.finished));
@@ -57,6 +62,48 @@ describe('the export dialog', () => {
 			.element(page.getByText(/^\d+ × \d+ mm\. Names, roads and marks are vectors\.$/))
 			.toBeVisible();
 		expect(page.getByRole('radio').elements()).toHaveLength(0);
+	});
+
+	it('keeps a size wider than the plan allows in reach to say why, and never chooses it', async () => {
+		await shown('image', { allowance: FREE, exporter: 'owner' });
+		const fourK = page.getByRole('radio', { name: '4K' });
+		const eightK = page.getByRole('radio', { name: '8K' });
+		await expect.element(eightK).toHaveAttribute('aria-disabled', 'true');
+		await expect
+			.element(page.getByRole('radio', { name: '2K' }))
+			.not.toHaveAttribute('aria-disabled');
+		(fourK.element() as HTMLElement).focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.element(eightK).toHaveFocus();
+		await expect.element(page.getByText('8K comes with Regular and Ultimate.')).toBeVisible();
+		await userEvent.keyboard('{Enter}');
+		(eightK.element() as HTMLElement).click();
+		await expect.element(fourK).toHaveAttribute('aria-checked', 'true');
+		await expect.element(page.getByText('4096 × 2048 px')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Export' })).toBeEnabled();
+		await Promise.all(document.getAnimations().map((animation) => animation.finished));
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	it('says whose plan SVG comes with and where its prices are, and exports none without it', async () => {
+		await shown('vector', { allowance: FREE, exporter: 'member' });
+		await expect
+			.poll(() => page.getByRole('dialog').element().textContent)
+			.toContain('SVG export comes with Regular and Ultimate, on the plan of this world’s owner.');
+		await expect
+			.element(page.getByRole('link', { name: 'See pricing' }))
+			.toHaveAttribute('href', '/pricing');
+		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	it('tells a visitor that SVG is for the people in a world, with no price to see', async () => {
+		await shown('vector', { allowance: FREE, exporter: 'visitor' });
+		await expect.element(page.getByText('SVG export is for the people in a world.')).toBeVisible();
+		expect(page.getByRole('link', { name: 'See pricing' }).elements()).toEqual([]);
+		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
 	});
 
 	it('waits while the map is behind the world, and says so', async () => {

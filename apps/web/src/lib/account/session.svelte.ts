@@ -1,7 +1,14 @@
 // Who is signed in, for every part of the app that shows it (PLAN D54). It follows Supabase's
 // auth events and reads the person's profile; while the first answer is out it says so, so a
-// bar never flashes a Sign in button at someone who is signed in.
+// bar never flashes a Sign in button at someone who is signed in, and names the account this
+// browser last saw signed in, so a bar shows its avatar from the first frame.
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import {
+	forgetAccount,
+	type RememberedAccount,
+	rememberAccount,
+	rememberedAccount,
+} from './remembered';
 import { confirmAttempt } from './sign-in-methods';
 
 export interface Account {
@@ -41,6 +48,8 @@ const SECOND_FACTOR = 'aal2';
 export class AccountSession {
 	status = $state<SessionStatus>('loading');
 	account = $state<Account | undefined>(undefined);
+	/** While the first answer is out, the account this browser last saw signed in, if any. */
+	remembered = $state<RememberedAccount | undefined>(undefined);
 	private client: SupabaseClient | undefined;
 	private applied = 0;
 	private waiting: (() => void)[] = [];
@@ -58,6 +67,14 @@ export class AccountSession {
 			// would wait on that lock, so the read starts once the callback has returned.
 			setTimeout(() => void this.apply(client, session));
 		});
+	}
+
+	/**
+	 * Reads who this browser last saw signed in. A page calls it once it is in the browser, so one
+	 * drawn on the server is taken up as it was drawn.
+	 */
+	recall(): void {
+		if (this.status === 'loading') this.remembered = rememberedAccount();
 	}
 
 	/** Resolves once it is known whether anyone is signed in. */
@@ -82,6 +99,7 @@ export class AccountSession {
 		const turn = ++this.applied;
 		if (!session) {
 			this.account = undefined;
+			forgetAccount();
 			this.settle('guest');
 			return;
 		}
@@ -89,6 +107,7 @@ export class AccountSession {
 		if (turn !== this.applied) return;
 		if (level?.nextLevel === SECOND_FACTOR && level.currentLevel !== SECOND_FACTOR) {
 			this.account = undefined;
+			forgetAccount();
 			this.settle('second-factor');
 			return;
 		}
@@ -111,6 +130,7 @@ export class AccountSession {
 			avatarSource: data?.avatar_source ?? undefined,
 			createdAt: user.created_at,
 		};
+		rememberAccount({ id: user.id, name: this.account.name, photo: this.account.photo });
 		this.settle('signed-in');
 		// When the account was last seen, for whether people come back (PLAN D49); Postgres notes
 		// it at most hourly. A query is sent once something asks for its answer.
@@ -119,6 +139,7 @@ export class AccountSession {
 
 	private settle(status: Exclude<SessionStatus, 'loading'>) {
 		this.status = status;
+		this.remembered = undefined;
 		for (const resolve of this.waiting.splice(0)) resolve();
 	}
 }

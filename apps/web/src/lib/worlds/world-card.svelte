@@ -40,7 +40,8 @@
 		onpress?: () => void;
 		/** Absent where the person may not rename it (a viewer of someone else's world). */
 		onrename?: () => void;
-		onexport: () => void;
+		/** Downloads a backup; absent where the person only views the world, and takes no copy of it. */
+		onexport?: () => void;
 		/** Deletes a guest's world, or moves a cloud world to the trash; absent where neither may be done. */
 		ondelete?: () => void;
 		/** Kept in the account rather than this browser: it needs no backup nudge (PLAN D36). */
@@ -60,7 +61,7 @@
 	);
 </script>
 
-<article class="bg-surface hover:border-border-strong group relative flex flex-col rounded-lg border transition-colors">
+<article class="bg-surface-raised hover:border-border-strong group relative flex flex-col rounded-lg border transition-colors">
 	<a
 		href="/w/{world.id}"
 		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
@@ -103,7 +104,7 @@
 					<DropdownMenu.Item onSelect={onshare}><UsersIcon />Share</DropdownMenu.Item>
 				{/if}
 				{#if onrename}<DropdownMenu.Item onSelect={onrename}><PencilIcon />Rename</DropdownMenu.Item>{/if}
-				<DropdownMenu.Item onSelect={onexport}><DownloadIcon />Export backup</DropdownMenu.Item>
+				{#if onexport}<DropdownMenu.Item onSelect={onexport}><DownloadIcon />Export backup</DropdownMenu.Item>{/if}
 				{#if ondelete}
 					<DropdownMenu.Separator />
 					<DropdownMenu.Item variant="destructive" onSelect={ondelete}><TrashIcon />{cloud ? 'Move to trash' : 'Delete'}</DropdownMenu.Item>

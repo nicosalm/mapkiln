@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import Busy from '#lib/components/busy.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { acceptInvite, CloudError, cloudContext, INVITE_FOR_ANOTHER_EMAIL, limitReached } from '#lib/worlds/cloud.js';
@@ -88,7 +89,7 @@
 			<p class="text-fg-muted">You were invited to a world on {SITE.name}. Sign in, or make an account, to join it.</p>
 			<Button href={signInHref(page.url)} size="lg" class="w-full">Sign in to join</Button>
 		{:else if step === 'joining' || step === 'reading'}
-			<p class="text-fg-muted" role="status">Joining…</p>
+			<p class="text-fg-muted" role="status"><Busy>Joining</Busy></p>
 		{:else if step === 'expired'}
 			<p role="alert">This invite link no longer works. Ask whoever sent it for a new one.</p>
 		{:else if step === 'full'}

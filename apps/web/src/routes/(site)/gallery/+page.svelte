@@ -1,12 +1,13 @@
 <!--
 	The gallery (PLAN D86, D94, D101): the worlds their owners have listed, as cards ranked Hot or
 	New, each opening its live view at its own address, with an upvote for anyone signed in who is
-	not in it.
+	not in it. It is headed as a page to work in is (D115), so its cards begin near the top.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import PageHead from '#lib/components/site/page-head.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
@@ -36,28 +37,26 @@
 	<title>Gallery · {SITE.name}</title>
 </svelte:head>
 
-<section class="{SITE_COLUMN} flex flex-col gap-6 pt-16 sm:pt-24">
-	<h1 class="text-5xl leading-none font-semibold tracking-tight sm:text-7xl">Gallery</h1>
-	<p class="text-fg max-w-2xl text-lg leading-relaxed text-pretty">
-		Worlds people have made in MapKiln and chosen to share. Open one to look around it. Sign in to vote for the ones you like.
-	</p>
-</section>
+<PageHead title="Gallery">
+	{#snippet actions()}
+		<ToggleGroup.Root
+			type="single"
+			variant="outline"
+			value={data.order}
+			onValueChange={(value) => {
+				if (isGalleryOrder(value)) void goto(galleryHref(value), { reset: false });
+			}}
+			aria-label="Order"
+		>
+			{#each GALLERY_ORDERS as order (order)}
+				<ToggleGroup.Item value={order}>{GALLERY_ORDER_LABELS[order]}</ToggleGroup.Item>
+			{/each}
+		</ToggleGroup.Root>
+	{/snippet}
+	Worlds people have made in MapKiln and chosen to share. Sign in to vote for the ones you like.
+</PageHead>
 
-<div class="{SITE_COLUMN} flex flex-col gap-10 py-16">
-	<ToggleGroup.Root
-		type="single"
-		variant="outline"
-		value={data.order}
-		onValueChange={(value) => {
-			if (isGalleryOrder(value)) void goto(galleryHref(value), { reset: false });
-		}}
-		aria-label="Order"
-	>
-		{#each GALLERY_ORDERS as order (order)}
-			<ToggleGroup.Item value={order}>{GALLERY_ORDER_LABELS[order]}</ToggleGroup.Item>
-		{/each}
-	</ToggleGroup.Root>
-
+<div class="{SITE_COLUMN} flex flex-col gap-10 py-8">
 	{#if data.cards.length > 0}
 		<ul class="grid gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
 			{#each data.cards as { card, mark } (card.id)}

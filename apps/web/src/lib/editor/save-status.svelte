@@ -1,9 +1,10 @@
 <!--
 	Where the world's changes are kept, in a word. A guest's world is saved in this browser. A cloud
 	world is Saved once its room has stored every change, and saved in this browser while it cannot
-	reach the room. Only a slow save is worth announcing.
+	reach the room. Only a slow save is worth announcing, and its dots move while it lasts.
 -->
 <script lang="ts">
+	import Busy from '../components/busy.svelte';
 	import type { Editor } from './editor.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -15,10 +16,11 @@
 
 	const room = $derived(editor.world.room?.state);
 	const pending = $derived(room ? room.unsaved : editor.saveState === 'saving');
-	const text = $derived.by(() => {
-		if (room && (room.rejection || room.connection === 'refused')) return 'Not saved';
-		if (showSaving) return 'Saving…';
-		return room?.connection === 'online' ? 'Saved' : 'Saved in this browser';
+	/** What is said, whether it is under way, and where the changes are kept when that is only here. */
+	const status = $derived.by((): { text: string; busy?: boolean; where?: string } => {
+		if (room && (room.rejection || room.connection === 'refused')) return { text: 'Not saved' };
+		if (showSaving) return { text: 'Saving', busy: true };
+		return room?.connection === 'online' ? { text: 'Saved' } : { text: 'Saved', where: ' in this browser' };
 	});
 
 	$effect(() => {
@@ -42,9 +44,13 @@
 	});
 </script>
 
-<!-- Someone who may only view has nothing of theirs to save: unless the room refused what they had made, nothing is said. -->
+<!--
+	Someone who may only view has nothing of theirs to save: unless the room refused what they had
+	made, nothing is said. The bar's left is the container: where it is narrow the status says less,
+	then nothing, so the world's name keeps its room.
+-->
 {#if !editor.readOnly || room?.rejection}
-	<span class="text-fg-muted shrink-0 text-xs whitespace-nowrap" role="status" aria-live="polite" data-save-state={editor.saveState}>
-		{text}
+	<span class="text-fg-muted shrink-0 text-xs whitespace-nowrap @max-xs:hidden" role="status" aria-live="polite" data-save-state={editor.saveState}>
+		{#if status.busy}<Busy>{status.text}</Busy>{:else}{status.text}{/if}{#if status.where}<span class="@max-md:hidden">{status.where}</span>{/if}
 	</span>
 {/if}

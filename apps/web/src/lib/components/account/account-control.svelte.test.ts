@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { accountSession } from '../../account/session.svelte';
 import PagePart from '../../testing/page-part.svelte';
 import AccountControl from './account-control.svelte';
+
+const went = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto: went }));
 
 async function shown() {
 	const target = document.body.appendChild(document.createElement('div'));
@@ -16,6 +19,7 @@ async function shown() {
 afterEach(() => {
 	accountSession.status = 'loading';
 	accountSession.account = undefined;
+	accountSession.remembered = undefined;
 });
 
 describe('account control', () => {
@@ -24,6 +28,15 @@ describe('account control', () => {
 		await expect.element(page.getByRole('button', { name: 'Dark theme' })).toBeVisible();
 		expect(page.getByRole('link', { name: 'Sign in' }).elements()).toEqual([]);
 		expect(page.getByRole('button', { name: 'Account' }).elements()).toEqual([]);
+	});
+
+	it('shows the account this browser last saw signed in while the session is read', async () => {
+		accountSession.remembered = { id: 'u1', name: 'Ada Lane', marks: ['founder'] };
+		await shown();
+		await page.getByRole('button', { name: 'Account' }).click();
+		await expect.element(page.getByText('Ada Lane')).toBeVisible();
+		await expect.element(page.getByText('Founder')).toBeVisible();
+		expect(page.getByRole('button', { name: 'Dark theme' }).elements()).toEqual([]);
 	});
 
 	it('offers a guest Sign in, returning to this page', async () => {
@@ -48,5 +61,25 @@ describe('account control', () => {
 		await shown();
 		await expect.element(page.getByRole('button', { name: 'Account' })).toBeVisible();
 		expect(page.getByRole('button', { name: 'Dark theme' }).elements()).toEqual([]);
+	});
+
+	it('leads home on signing out, before the account goes from under the page that showed it', async () => {
+		accountSession.status = 'signed-in';
+		accountSession.account = { id: 'u1', name: 'Ada Lane', hasPhoto: false, avatarHidden: false };
+		const order: string[] = [];
+		went.mockImplementation(async (to: string) => {
+			order.push(`to ${to}`);
+		});
+		const signOut = vi.spyOn(accountSession, 'signOut').mockImplementation(async () => {
+			order.push('signed out');
+		});
+		onTestFinished(() => {
+			signOut.mockRestore();
+			went.mockReset();
+		});
+		await shown();
+		await page.getByRole('button', { name: 'Account' }).click();
+		await page.getByRole('menuitem', { name: 'Sign out' }).click();
+		await expect.poll(() => order).toEqual(['to /', 'signed out']);
 	});
 });

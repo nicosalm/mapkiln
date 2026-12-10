@@ -1,3 +1,5 @@
+import { SITE_COLUMN } from '../components/site/site';
+
 /**
  * What floats over the map or a recording: the readouts over the canvas and a video's controls
  * (the site's header is solid, PLAN D105). What
@@ -23,13 +25,21 @@ export const PANEL_BODY = 'flex flex-col gap-5 overflow-y-auto p-3';
 export const MENU_WIDTH = 'w-max';
 
 /**
- * The bar over the editor and over the signed-in pages (Your worlds, Account, Admin): the brand
- * and the page's name, what sits in the middle, and the page's actions with the account at the end.
+ * Every bar's band, the editor's and the one over every other page (PLAN D115): one ground and
+ * one height, so the rule under a bar stands where it stood on the page before.
  */
-export const APP_BAR =
-	'bg-surface grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b px-3';
-/** A signed-in page's column: its groups and panels, a little apart. */
-export const PAGE_COLUMN = 'mx-auto flex w-full flex-col gap-4 px-4 py-6';
+export const BAR_BAND = 'bg-surface shrink-0 border-b';
+export const BAR_HEIGHT = 'h-12';
+/** Where what stays put as a page scrolls stands, and where a jump to a section stops: under the bar, a page's gap below it. */
+export const BELOW_BAR = 'top-18';
+export const BELOW_BAR_SCROLL = 'scroll-mt-18';
+/** A signed-in page's column, the site's own (so its edges are the bar's): its groups and panels, a little apart. */
+export const PAGE_COLUMN = `${SITE_COLUMN} flex flex-col gap-4 py-6`;
+/**
+ * World cards in rows, as many across as fit at a card's least width, so a card is about one size
+ * whatever stands beside the rows.
+ */
+export const WORLD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-3';
 /**
  * A signed-in page's panel: the editor's frame, raised, its title in a bar over a rule. The body is
  * set at the editor's size, secondary lines a size smaller.

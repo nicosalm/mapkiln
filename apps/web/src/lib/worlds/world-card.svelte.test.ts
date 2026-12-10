@@ -34,6 +34,24 @@ const link = () => page.getByRole('link', { name: /Aldmark/ });
 const picture = () => document.querySelector<HTMLImageElement>('[data-slot="world-preview"] img');
 
 describe('world card', () => {
+	it('offers someone who only views the world neither a new name for it nor a backup of it', async () => {
+		const target = document.body.appendChild(document.createElement('main'));
+		onTestFinished(() => {
+			target.remove();
+		});
+		const props = {
+			world: WORLD,
+			now: NOW,
+			cloud: true,
+			shared: { role: 'viewer' as const },
+			onshare: () => {},
+		};
+		await render(WorldCard, { target, props });
+		await page.getByRole('button', { name: 'Options for Aldmark' }).click();
+		const items = page.getByRole('menuitem').elements();
+		expect(items.map((item) => item.textContent?.trim())).toEqual(['Share']);
+	});
+
 	it('shows the world’s picture across its top, as part of the link that opens the world', async () => {
 		await shown(PICTURE);
 		await expect.element(link()).toHaveAttribute('href', '/w/world_a');

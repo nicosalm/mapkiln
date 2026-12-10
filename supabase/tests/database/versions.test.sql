@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(15);
 
 select set_config('t.owner', tests.create_user('Owner')::text, true);
 select set_config('t.editor', tests.create_user('Editor')::text, true);
@@ -35,6 +35,15 @@ select throws_ok(
   $$ select public.add_world_version(current_setting('t.world')::uuid, gen_random_uuid(), 'named', '   ', 1200, 4) $$,
   '23514', null,
   'a version kept by name has one'
+);
+
+select tests.act_as_postgres();
+update public.profiles set avatar_url = 'https://photos.example/editor.png', avatar_hidden = true where id = current_setting('t.editor')::uuid;
+select tests.act_as(current_setting('t.owner')::uuid);
+select is(
+  (select creator_avatar_url from public.world_history(current_setting('t.world')::uuid) where kind = 'named'),
+  null,
+  'whoever kept a version and hid their photo shows it to no one else'
 );
 
 select tests.act_as(current_setting('t.owner')::uuid);

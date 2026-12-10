@@ -47,13 +47,21 @@ function allowedOrigins(env: Env): Set<string> {
 	return new Set(env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()));
 }
 
+const encoder = new TextEncoder();
+
+/** Whether two secrets are the same, told in a time that does not depend on where they first differ. */
+function sameSecret(given: string, secret: string): boolean {
+	const a = encoder.encode(given);
+	const b = encoder.encode(secret);
+	return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
+}
+
 /** Whether a request comes from Postgres: posted with the secret both share. */
 function isFromPostgres(request: Request, env: Env): boolean {
 	const secret = env.ROOM_REFRESH_SECRET;
+	const given = request.headers.get(REFRESH_SECRET_HEADER);
 	return (
-		request.method === 'POST' &&
-		Boolean(secret) &&
-		request.headers.get(REFRESH_SECRET_HEADER) === secret
+		request.method === 'POST' && Boolean(secret) && given !== null && sameSecret(given, secret)
 	);
 }
 

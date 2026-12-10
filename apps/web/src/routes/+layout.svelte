@@ -1,22 +1,27 @@
 <script lang="ts">
 	import './layout.css';
-	import { SITE } from '@map/shared';
 	import { ModeWatcher } from 'mode-watcher';
+	import { onMount } from 'svelte';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import favicon from '#lib/assets/favicon.svg';
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { dropServedHead } from '#lib/served-head.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { setCloudContext } from '#lib/worlds/cloud.js';
 	import { sendThumbnails } from '#lib/worlds/thumbnail-uploads.js';
 	import { REALTIME_URL } from '$app/env/public';
+	import { onNavigate } from '$app/navigation';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
 	const client = supabase();
 	accountSession.start(client);
+	onMount(() => accountSession.recall());
+	// What the server wrote of the page it served is true of that page alone (PLAN D94).
+	onNavigate(dropServedHead);
 	const cloud = client && REALTIME_URL ? { client, realtimeUrl: REALTIME_URL, accounts: accountSession } : undefined;
 	setCloudContext(cloud);
 
@@ -31,13 +36,14 @@
 	});
 </script>
 
+<!-- The page's description and what a link's preview shows are the server's to write (`hooks.server.ts`). -->
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<meta name="description" content={SITE.tagline} />
 </svelte:head>
 
 <ModeWatcher />
-<Toaster position="bottom-right" />
+<!-- At the foot's middle, the one part of it the editor keeps clear: the scale bar and the zoom stand in its corners. -->
+<Toaster position="bottom-center" />
 <Tooltip.Provider>
 	{@render children()}
 </Tooltip.Provider>

@@ -1,10 +1,12 @@
 <!--
 	The account menu (PLAN D54): the avatar in the bar opens it, with the person's name, their mark
-	(D91) and karma (D86) at its head, then account settings, the admin area for staff, the theme as
-	System, Light or Dark, and sign out. Marks and karma show once given; staff are the admins (D91).
+	(D91) and karma (D86) at its head, then their worlds, account settings, the admin area for staff,
+	the theme as System, Light or Dark, and sign out. A mark shows once given and karma once there
+	is any; staff are the admins (D91).
 -->
 <script lang="ts">
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
+	import MapIcon from '@lucide/svelte/icons/map';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -12,6 +14,7 @@
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import { MARK_LABELS, type Mark, shownMark } from '../../account/marks';
+	import { WORLDS_PATH } from '../site/site';
 	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
 	import Avatar from './avatar.svelte';
 
@@ -58,12 +61,17 @@
 				{#if mark}
 					<span class="text-fg-muted text-sm">{MARK_LABELS[mark]}</span>
 				{/if}
-				{#if account.karma !== undefined}
+				{#if account.karma}
 					<span class="text-fg-muted text-sm tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
 				{/if}
 			</div>
 		</div>
 		<DropdownMenu.Separator />
+		<DropdownMenu.Item>
+			{#snippet child({ props })}
+				<a href={WORLDS_PATH} {...props}><MapIcon />Your worlds</a>
+			{/snippet}
+		</DropdownMenu.Item>
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
 				<a href="/account" {...props}><SettingsIcon />Account settings</a>

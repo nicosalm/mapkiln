@@ -178,10 +178,9 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 		CENTERED_WITHIN_PX,
 	);
 	const controls = [
-		bar.getByRole('link', { name: 'All worlds' }),
+		bar.getByRole('link', { name: 'Your worlds' }),
 		bar.getByRole('radio', { name: 'Terrain' }),
 		bar.getByRole('button', { name: 'Style' }),
-		bar.getByRole('radio', { name: 'Sans' }),
 		bar.getByRole('button', { name: /^Find/ }),
 		bar.getByRole('button', { name: 'World settings' }),
 		bar.getByRole('button', { name: 'Export', exact: true }),
@@ -290,14 +289,16 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'dark');
 });
 
-test('sets the world’s names in another typeface from the top bar, and keeps it across a reload', async ({
+test('sets the world’s names in another typeface from the Style menu, and keeps it across a reload', async ({
 	page,
 }) => {
 	await newWorld(page);
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(canvas);
+	const styleButton = page.getByRole('button', { name: 'Style' });
 	const typeface = (name: string) =>
-		page.getByRole('group', { name: 'Typeface' }).getByRole('radio', { name, exact: true });
+		page.getByRole('group', { name: 'Typeface' }).getByRole('menuitemradio', { name, exact: true });
+	await styleButton.click();
 	await expect(typeface('Sans')).toBeChecked();
 	// Each typeface is shown by letters drawn from its own face.
 	for (const each of ['sans', 'serif', 'hand']) {
@@ -305,15 +306,19 @@ test('sets the world’s names in another typeface from the top bar, and keeps i
 	}
 	await typeface('Serif').click();
 	await expect(typeface('Serif')).toBeChecked();
+	await page.keyboard.press('Escape');
 	await expectMapCurrent(canvas);
 	// Choosing a typeface is a change to the world like any other: one undo step.
 	await page.keyboard.press('ControlOrMeta+z');
+	await styleButton.click();
 	await expect(typeface('Sans')).toBeChecked();
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('ControlOrMeta+Shift+z');
-	await expect(typeface('Serif')).toBeChecked();
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
+	await styleButton.click();
 	await expect(typeface('Serif')).toBeChecked();
+	await page.keyboard.press('Escape');
 	await expectMapCurrent(page.getByRole('application', { name: 'Map canvas' }));
 });
 
@@ -562,7 +567,7 @@ test('renames, exports, imports and deletes worlds', async ({ page }) => {
 		'1',
 	);
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
-	await page.getByRole('link', { name: 'All worlds' }).click();
+	await page.getByRole('link', { name: 'Your worlds' }).click();
 
 	const name = `Aldmere ${Date.now()}`;
 	const card = page.getByRole('listitem').filter({ hasText: 'Untitled world' }).first();
@@ -926,7 +931,7 @@ test('shows a world’s map on its card, in the color scheme the page is shown i
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await drawLoop(page);
 	await expectMapCurrent(canvas);
-	await page.getByRole('link', { name: 'All worlds' }).click();
+	await page.getByRole('link', { name: 'Your worlds' }).click();
 	const card = page.getByRole('list', { name: 'Worlds' }).getByRole('listitem').first();
 	const picture = card.locator('[data-slot="world-preview"] img');
 	// Drawn once the world is left: it takes the engine a moment.
@@ -966,7 +971,7 @@ test('opens a world from its card with its map already there, and ready for the 
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await expectMapCurrent(canvas);
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
-	await page.getByRole('link', { name: 'All worlds' }).click();
+	await page.getByRole('link', { name: 'Your worlds' }).click();
 	const card = page.getByRole('list', { name: 'Worlds' }).getByRole('listitem').first();
 	await expect(card).toBeVisible();
 	// What the canvas says of its map the moment it is on the page: the scene's revision of the world's.

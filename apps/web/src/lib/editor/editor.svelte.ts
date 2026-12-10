@@ -407,6 +407,8 @@ export class Editor {
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
 
+	/** What the world is called: its bar says it, and its sheet's title prints it. */
+	name = $state('');
 	/** The style the world asks to be drawn in. */
 	style = $state.raw<StylePack>(DEFAULT_STYLE);
 	/** The typeface the world's names are set in. */
@@ -659,6 +661,7 @@ export class Editor {
 	 */
 	constructor(world: OpenWorld, engine: Engine, prepared?: PreparedMap) {
 		this.world = world;
+		this.name = world.summary.name;
 		this.#engine = engine;
 		const editor = this;
 		this.peaks = new PeakEditing({
@@ -1197,9 +1200,9 @@ export class Editor {
 		setWorldStyle(this.world.session, id);
 	}
 
-	/** Sets the world's names in another typeface: one undo step. */
+	/** Sets the world's names in another typeface: one undo step, and none for the one it has. */
 	setTypeface(typeface: Typeface): void {
-		if (!this.canEdit) return;
+		if (!this.canEdit || typeface === this.typeface) return;
 		setWorldTypeface(this.world.session, typeface);
 	}
 
@@ -3023,12 +3026,26 @@ export class Editor {
 			style: this.style,
 			typeface: this.typeface,
 			sheet: this.sheet,
-			title: this.world.summary.name,
+			title: this.name,
 			units: this.world.meta.units,
 			content: this.content,
 			frame: this.frame,
 			bounds: this.bounds,
 		});
+	}
+
+	/**
+	 * Calls the world by another name, here and in what is exported of it. The name is kept
+	 * outside the document, by whoever asked: only a sheet that shows it is drawn again.
+	 */
+	retitle(name: string): void {
+		if (name === this.name) return;
+		this.name = name;
+		this.world.summary.name = name;
+		if (this.sheet.length === 0) return;
+		this.revision += 1;
+		this.waitingSince ??= performance.now();
+		this.requestDerive();
 	}
 
 	/**

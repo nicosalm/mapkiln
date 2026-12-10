@@ -28,7 +28,7 @@
 	<title>Accounts · Admin · {SITE.name}</title>
 </svelte:head>
 
-<div class="{PAGE_COLUMN} max-w-5xl">
+<div class={PAGE_COLUMN}>
 	<search>
 		<form method="GET" class="flex max-w-xl gap-2">
 			<label for="find-account" class="sr-only">Find an account</label>

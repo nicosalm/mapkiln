@@ -13,6 +13,7 @@
 	import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 	import { MARK_LABELS } from '../account/marks';
 	import Avatar from '../components/account/avatar.svelte';
+	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import { Input } from '../components/ui/input/index.js';
 	import { notify } from '../notify';
@@ -154,7 +155,7 @@
 					<Button variant="outline" size="sm" onclick={load}>Try again</Button>
 				</div>
 			{:else if !versions}
-				<p class="text-fg-muted text-sm">Loading…</p>
+				<p class="text-fg-muted text-sm"><Busy>Loading</Busy></p>
 			{:else}
 				<ul class="-mx-2 flex flex-col" aria-label="Versions">
 					{#each [undefined, ...versions] as version (version?.id ?? CURRENT)}

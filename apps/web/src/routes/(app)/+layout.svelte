@@ -1,15 +1,14 @@
 <!--
-	The signed-in pages, Your worlds, Account and Admin: the editor's family (PLAN D108), each page
-	under the editor's bar, set in the interface's face and at the editor's sizes, with no footer.
+	The app's pages outside the editor, Your worlds, Account and Admin (PLAN D108, D115): under the
+	bar every page has, set in the interface's face and at the editor's sizes, with no footer.
 -->
 <script lang="ts">
+	import SiteFrame from '#lib/components/site/site-frame.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 </script>
 
-<div class="bg-surface-sunken h-full overflow-y-auto">
-	<div class="flex min-h-full flex-col">
-		{@render children()}
-	</div>
-</div>
+<SiteFrame family="app">
+	{@render children()}
+</SiteFrame>

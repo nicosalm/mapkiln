@@ -1,10 +1,11 @@
 <!--
 	Worlds other people have shared with this person, to view or to edit: the second set on the
-	worlds page (PLAN D70). Each card says whose world it is and what this person may do; an
-	editor may rename one, and none may move another's world to the trash. A guest has none, and
-	is told that an account is what others share with.
+	worlds page (PLAN D70), there once there is one. Each card says whose world it is and what
+	this person may do; an editor may rename one and take a backup of it, and none may move another's
+	world to the trash.
 -->
 <script lang="ts">
+	import { WORLD_GRID } from '../styles/surfaces';
 	import { EYEBROW } from '../styles/type';
 	import type { CloudWorld } from './cloud';
 	import WorldCard from './world-card.svelte';
@@ -21,8 +22,7 @@
 		onexport,
 		onshare,
 	}: {
-		/** Undefined for a guest. */
-		worlds: CloudWorld[] | undefined;
+		worlds: CloudWorld[];
 		now: number;
 		previews: ReadonlyMap<string, Record<string, string>>;
 		scheme: string;
@@ -36,10 +36,10 @@
 	} = $props();
 </script>
 
-<section aria-labelledby="shared-worlds" class="flex flex-col gap-3">
-	<h2 id="shared-worlds" class="text-fg-muted {EYEBROW}">Shared with you</h2>
-	{#if worlds && worlds.length > 0}
-		<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Worlds shared with you">
+{#if worlds.length > 0}
+	<section aria-labelledby="shared-worlds" class="flex flex-col gap-3">
+		<h2 id="shared-worlds" class="text-fg-muted {EYEBROW}">Shared with you</h2>
+		<ul class={WORLD_GRID} aria-label="Worlds shared with you">
 			{#each worlds as world (world.id)}
 				<li>
 					<WorldCard
@@ -50,7 +50,7 @@
 						onleave={() => onleave(world.id)}
 						onpress={() => onpress(world.id)}
 						onrename={world.role === 'editor' ? () => onrename(world) : undefined}
-						onexport={() => onexport(world)}
+						onexport={world.role === 'editor' ? () => onexport(world) : undefined}
 						onshare={() => onshare(world)}
 						cloud
 						shared={{ ownerName: world.ownerName, role: world.role }}
@@ -58,10 +58,5 @@
 				</li>
 			{/each}
 		</ul>
-	{:else}
-		<div class="bg-surface flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
-			<p class="text-sm font-medium">Nothing is shared with you yet</p>
-			{#if !worlds}<p class="text-fg-muted text-xs">Sign in to see the worlds others share with you.</p>{/if}
-		</div>
-	{/if}
-</section>
+	</section>
+{/if}

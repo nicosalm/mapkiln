@@ -1,25 +1,31 @@
 <!--
-	The top of every site page, in the page's column: the wordmark leading home, the site's pages,
-	the way to your worlds once this browser holds any, Start drawing (left out where New world
-	stands on the page already, and on a phone, where the editor cannot be used) and the theme. It
-	stays at the top as the page scrolls under it, solid. On the landing page its Start drawing
-	opens out only once the hero's own has scrolled away.
+	The bar over every page but the editor (PLAN D115): the wordmark leading home, the site's pages
+	with the one open marked, then Start drawing where the page offers it, and the account. Its
+	band runs the window's width and its content keeps to the page's column, so the wordmark and
+	the account stand over the edges of what lies below. Everything in it is set at one size, in
+	the interface's face, whatever face the page under it is set in. It stays at the top as the
+	page scrolls under it, solid. On the landing page its Start drawing opens out only once the
+	hero's own has scrolled away. A phone has the pages in a menu and no Start drawing, since the
+	editor cannot be used there.
 -->
 <script lang="ts">
+	import MenuIcon from '@lucide/svelte/icons/menu';
 	import { untrack } from 'svelte';
+	import MenuButton from '../../editor/menu-button.svelte';
+	import { BAR_BAND, BAR_HEIGHT } from '../../styles/surfaces.js';
 	import { startWorld } from '../../worlds/start.js';
 	import AccountControl from '../account/account-control.svelte';
 	import Wordmark from '../brand/wordmark.svelte';
 	import { Button } from '../ui/button/index.js';
-	import { HERO_START_ID, SITE_COLUMN, SITE_NAV, WORLDS_PATH } from './site.js';
+	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
+	import { HERO_START_ID, SITE_COLUMN, SITE_NAV } from './site.js';
 
 	let {
-		worlds = false,
-		start = true,
+		start = false,
 		heroStart = false,
 		current,
 	}: {
-		worlds?: boolean;
+		/** Whether the bar offers Start drawing: to someone with no worlds yet, on a page with no way of its own to make one. */
 		start?: boolean;
 		/** The page has its own Start drawing in its hero, on screen when the page opens. */
 		heroStart?: boolean;
@@ -56,44 +62,57 @@
 		};
 	});
 
-	/** Between the bar's controls; Start drawing keeps the same space after it, inside its fold. */
-	const CONTROLS_GAP = 'gap-2';
-	const START_TRAIL = 'pr-2';
-	const LINK = 'text-fg hover:text-fg-muted focus-visible:ring-focus-ring/50 rounded-sm font-medium outline-none focus-visible:ring-3 max-sm:hidden';
-	const links = $derived([...SITE_NAV, ...(worlds ? [{ label: 'Your worlds', href: WORLDS_PATH }] : [])]);
+	const MENU_LABEL = 'Menu';
+	/** Between the bar's buttons; Start drawing keeps the same space after it inside its fold. */
+	const BUTTONS_GAP = 'gap-2';
+	const BUTTON_TRAIL = 'pr-2';
+	const HOME = 'group/brand focus-visible:ring-focus-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-3';
+	const PAGE_LINK = 'text-fg-muted hover:text-fg aria-[current=page]:bg-muted aria-[current=page]:text-fg';
+	const isCurrent = (href: string) => (current === href ? 'page' : undefined);
 </script>
 
-<header class="bg-surface-sunken sticky top-0 z-10 shrink-0 border-b">
-	<div class="{SITE_COLUMN} flex h-16 items-center justify-between gap-6">
-		<a href="/" class="group/brand focus-visible:ring-focus-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-3">
-			<Wordmark class="h-6.5 w-auto" />
+<header class="{BAR_BAND} sticky top-0 z-10 font-sans">
+	<div class="{SITE_COLUMN} {BAR_HEIGHT} flex items-center gap-5">
+		<a href="/" class={HOME}>
+			<Wordmark class="h-5 w-auto" />
 		</a>
-		<nav aria-label="Main" class="flex items-center gap-7">
-			{#each links as link (link.href)}
-				<a href={link.href} class={LINK} aria-current={current === link.href ? 'page' : undefined}>{link.label}</a>
+		<nav aria-label="Main" class="flex items-center gap-1 max-sm:hidden">
+			{#each SITE_NAV as link (link.href)}
+				<Button href={link.href} variant="ghost" class={PAGE_LINK} aria-current={isCurrent(link.href)}>{link.label}</Button>
 			{/each}
-			<div class="flex items-center">
-				<!-- Start drawing carries the space after it inside the part that folds away, so the links stand as far from whatever comes first. -->
-				{#if start}
-					<div
-						class={[
-							'grid max-sm:hidden',
-							!instant && 'transition-[grid-template-columns,opacity] duration-(--duration-warm) ease-out motion-reduce:transition-none',
-							heroStartShown ? 'grid-cols-[0fr] opacity-0' : 'grid-cols-[1fr]',
-						]}
-						inert={heroStartShown}
-					>
-						<div class="overflow-hidden">
-							<div class={START_TRAIL}>
-								<Button onclick={startWorld}>Start drawing</Button>
-							</div>
+		</nav>
+		<div class="ml-auto flex items-center">
+			{#if start}
+				<!-- Start drawing carries the space after it inside the part that folds away, so the account stands as far from whatever comes before it. -->
+				<div
+					class={[
+						'grid max-sm:hidden',
+						!instant && 'transition-[grid-template-columns,opacity] duration-(--duration-warm) ease-out motion-reduce:transition-none',
+						heroStartShown ? 'grid-cols-[0fr] opacity-0' : 'grid-cols-[1fr]',
+					]}
+					inert={heroStartShown}
+				>
+					<div class="overflow-hidden">
+						<div class={BUTTON_TRAIL}>
+							<Button onclick={startWorld}>Start drawing</Button>
 						</div>
 					</div>
-				{/if}
-				<div class="flex items-center {CONTROLS_GAP}">
-					<AccountControl />
 				</div>
+			{/if}
+			<div class="flex items-center {BUTTONS_GAP}">
+				<div class="sm:hidden">
+					<MenuButton label={MENU_LABEL} icon={MenuIcon}>
+						{#each SITE_NAV as link (link.href)}
+							<DropdownMenu.Item>
+								{#snippet child({ props })}
+									<a href={link.href} {...props} aria-current={isCurrent(link.href)}>{link.label}</a>
+								{/snippet}
+							</DropdownMenu.Item>
+						{/each}
+					</MenuButton>
+				</div>
+				<AccountControl />
 			</div>
-		</nav>
+		</div>
 	</div>
 </header>

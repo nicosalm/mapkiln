@@ -24,7 +24,7 @@ async function shown(
 	const control = target.appendChild(document.createElement(tag));
 	control.className = 'group/brand inline-block w-60';
 	if (control instanceof HTMLAnchorElement) control.href = '#home';
-	else control.setAttribute('aria-label', 'All worlds');
+	else control.setAttribute('aria-label', 'Your worlds');
 	onTestFinished(() => {
 		target.remove();
 	});
@@ -124,7 +124,7 @@ describe('the kiln in a brand mark', () => {
 		await expect.poll(() => flame.getAttribute('d')).toBe(rest);
 	});
 
-	it('answers the button it stands in as well, as the editor’s All worlds button holds the kiln', async () => {
+	it('answers the button it stands in as well, as the editor’s Your worlds link holds the kiln', async () => {
 		const { control, flame, rest } = await shown(KilnMark, { tag: 'button' });
 		await sweep(control);
 		await expect.poll(() => tipOf(flame.getAttribute('d')).x).toBeGreaterThan(tipOf(rest).x);

@@ -164,6 +164,23 @@ export async function makeAccount(email: string): Promise<string> {
 	return made.id;
 }
 
+/** Shares a world as its owner would from its share settings: listed in the gallery, open to its link, or private. */
+export async function shareWorld(
+	worldId: string,
+	visibility: 'private' | 'link' | 'listed',
+	description?: string,
+): Promise<void> {
+	await admin(`/rest/v1/worlds?id=eq.${worldId}`, {
+		method: 'PATCH',
+		headers: { prefer: 'return=minimal' },
+		body: JSON.stringify({
+			visibility,
+			...(visibility === 'listed' ? { listed_at: new Date().toISOString() } : {}),
+			...(description === undefined ? {} : { description }),
+		}),
+	});
+}
+
 /** Moves a world to the trash, as its owner would. */
 export async function trashWorld(worldId: string): Promise<void> {
 	await admin(`/rest/v1/worlds?id=eq.${worldId}`, {
@@ -194,6 +211,21 @@ export async function auditedBy(
 		target_id: string;
 		created_at: string;
 	}[];
+}
+
+/** Puts an account on a tier for good, as an admin's grant does. */
+export async function grantTier(email: string, tier: 'regular' | 'ultimate'): Promise<void> {
+	await admin('/rest/v1/entitlements', {
+		method: 'POST',
+		headers: { prefer: 'return=minimal' },
+		body: JSON.stringify({
+			user_id: await userIdOf(email),
+			source: 'grant',
+			tier,
+			reason: 'an end-to-end test',
+			granted_by: E2E_ADMIN_ID,
+		}),
+	});
 }
 
 /** An account's rows of entitlements, newest first. */
