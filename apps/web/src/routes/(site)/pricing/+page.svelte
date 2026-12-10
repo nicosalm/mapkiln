@@ -4,12 +4,11 @@
 	billing questions. Nothing is sold yet: the red notes mark the checkout and the live count.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import FounderFrame from '#lib/billing/founder-frame.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import { PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
 	import { page } from '$app/state';
@@ -72,15 +71,12 @@
 </script>
 
 <svelte:head>
-	<title>Pricing · {SITE.name}</title>
+	<title>{pageTitle('/pricing')}</title>
 </svelte:head>
 
 <section class="{SITE_COLUMN} flex flex-col gap-6 pt-16 sm:pt-24">
 	<h1 class="text-5xl leading-none font-semibold tracking-tight sm:text-7xl">Pricing</h1>
-	<p class="{TEXT} max-w-2xl">
-		Every tool and style in MapKiln is free. A paid plan keeps more of your worlds in the cloud and adds larger exports, and
-		Ultimate covers commercial use.
-	</p>
+	<p class="{TEXT} max-w-2xl">{PUBLIC_PAGE_WORDS['/pricing'].summary}</p>
 </section>
 
 <div class="{SITE_COLUMN} flex flex-col gap-28 py-20">

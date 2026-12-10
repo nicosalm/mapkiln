@@ -50,7 +50,7 @@
 	import FounderFrame from '#lib/billing/founder-frame.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
-	import { HERO_START_ID, SITE_COLUMN } from '#lib/components/site/site.js';
+	import { HERO_START_ID, HOME_PATH, PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME, TODO_FRAME_INSET } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -127,16 +127,13 @@
 </script>
 
 <svelte:head>
-	<title>{SITE.name} · {SITE.tagline}</title>
+	<title>{pageTitle(HOME_PATH)}</title>
 </svelte:head>
 
 <section class="{SITE_COLUMN} grid items-end gap-12 pt-16 sm:pt-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
 	<div class="flex flex-col gap-7 lg:pb-10">
 		<h1 class="text-5xl leading-none font-semibold tracking-tight text-balance sm:text-7xl">{SITE.tagline}</h1>
-		<p class={LEDE}>
-			MapKiln is a map editor for invented places. Paint the rough shape of the land and its mountains, and it draws the
-			coast, the rivers, the relief and the borders that follow from them.
-		</p>
+		<p class={LEDE}>{PUBLIC_PAGE_WORDS[HOME_PATH].summary}</p>
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-3 max-sm:hidden">
 			<Button id={HERO_START_ID} size="lg" onclick={startWorld}>Start drawing</Button>
 			<a href="/gallery" class={TEXT_LINK}>Browse the gallery</a>

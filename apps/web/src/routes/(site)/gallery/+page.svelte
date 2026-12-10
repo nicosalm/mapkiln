@@ -4,11 +4,10 @@
 	not in it. It is headed as a page to work in is (D115), so its cards begin near the top.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import PageHead from '#lib/components/site/page-head.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import { GALLERY_PATH, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder, voteForWorld } from '#lib/gallery/gallery.js';
@@ -34,7 +33,7 @@
 </script>
 
 <svelte:head>
-	<title>Gallery · {SITE.name}</title>
+	<title>{pageTitle(GALLERY_PATH)}</title>
 </svelte:head>
 
 <PageHead title="Gallery">

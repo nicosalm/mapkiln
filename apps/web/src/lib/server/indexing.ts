@@ -1,10 +1,11 @@
-// What a search engine may list (PLAN D94): the pages the sitemap names, at the site's own
+// What a search engine may list (PLAN D116): the pages the sitemap names, at the site's own
 // address, and nothing else. Those are the site's public pages and the page of a world while it
 // is listed in the gallery. Every other answer says it is not to be listed: a world open to its
-// link, a private one, a person's own pages, every route, and every answer given at another
-// address, as a preview deployment's is.
+// link, though its head names it, a private one, a person's own pages, every route, and every
+// answer given at another address, as a preview deployment's is.
 import { SITE } from '@map/shared';
-import { PUBLIC_PAGES } from '../components/site/site';
+import { publicPageOf } from '../components/site/site';
+import type { NamedWorld } from './named-world';
 
 /** What an answer kept out of search carries: read by a crawler that was let fetch it. */
 export const NOT_LISTED = { 'x-robots-tag': 'noindex' } as const;
@@ -21,11 +22,8 @@ export function onSite(url: URL): boolean {
 	return url.origin === SITE.url;
 }
 
-const withoutTrailingSlash = (pathname: string) =>
-	pathname.length > 1 ? pathname.replace(/\/$/, '') : pathname;
-
-/** Whether the answer given at `url` may be listed; `listedWorld` says its page is that of a world in the gallery. */
-export function mayBeListed(url: URL, listedWorld: boolean): boolean {
+/** Whether the answer given at `url` may be listed; `world` is the world its page names, if it names one. */
+export function mayBeListed(url: URL, world?: Pick<NamedWorld, 'listed'>): boolean {
 	if (!onSite(url)) return false;
-	return listedWorld || PUBLIC_PAGES.some((page) => page === withoutTrailingSlash(url.pathname));
+	return world?.listed === true || publicPageOf(url.pathname) !== undefined;
 }

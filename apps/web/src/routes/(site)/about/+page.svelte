@@ -4,7 +4,6 @@
 	it. About is Nico's to write (D96): the red notes mark his parts, and the rest is a draft.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { mode } from 'mode-watcher';
 	import inkDarkHalf from '#lib/assets/about/ink-map-dark-1296.webp';
 	import inkDark from '#lib/assets/about/ink-map-dark-2592.webp';
@@ -13,7 +12,7 @@
 	import nicoHalf from '#lib/assets/about/nico-480.webp';
 	import nico from '#lib/assets/about/nico-960.webp';
 	import Ember from '#lib/components/brand/ember.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import { pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
@@ -40,7 +39,7 @@
 </script>
 
 <svelte:head>
-	<title>About · {SITE.name}</title>
+	<title>{pageTitle('/about')}</title>
 </svelte:head>
 
 <section class="{SITE_COLUMN} grid items-end gap-10 pt-16 sm:pt-24 lg:grid-cols-[minmax(0,1fr)_auto]">

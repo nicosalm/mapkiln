@@ -1,10 +1,11 @@
-// What a search engine and a chat that unfurls a link are given (PLAN D94): the robots file, the
+// What a search engine and a chat that unfurls a link are given (PLAN D116): the robots file, the
 // sitemap, a head written before any script runs, and on every answer at an address that is not
 // the site's own, the word that it is not to be listed. The last test is M6b's exit check, a
 // listed world in the sitemap and one open to its link alone not, against the local Supabase:
 // `ACCOUNTS=1 pnpm --filter web test:e2e search`.
 import { SITE } from '@map/shared';
 import { expect, test } from '@playwright/test';
+import { PUBLIC_PAGE_WORDS, pageTitle } from '../lib/components/site/site';
 import { addWorld, freshEmail, makeAccount, shareWorld } from '../lib/testing/accounts';
 
 const NOT_LISTED = 'noindex';
@@ -48,28 +49,41 @@ test('every answer at an address that is not the site’s says it is not to be l
 	}
 });
 
-test('a page’s head names the site before any script runs, and a world that is not listed is given no more', async ({
+test('a public page’s head names the page before any script runs, and a world that is not public is given the site’s', async ({
 	request,
 }) => {
-	for (const path of ['/pricing', `/w/${A_WORLD}`]) {
-		const html = await (await request.get(path)).text();
-		expect(titleOf(html), path).toBe(SITE.name);
-		expect(describedAs(html), path).toBe(SITE.tagline);
-		expect(canonicalOf(html), path).toBeUndefined();
-		expect(html, path).toContain(`<meta property="og:title" content="${SITE.name}"`);
-	}
+	const pricing = await (await request.get('/pricing')).text();
+	expect(titleOf(pricing)).toBe(pageTitle('/pricing'));
+	expect(describedAs(pricing)).toBe(PUBLIC_PAGE_WORDS['/pricing'].summary);
+	expect(pricing).toContain('<meta property="og:title" content="Pricing"');
+	expect(canonicalOf(pricing)).toBeUndefined();
+
+	const world = await (await request.get(`/w/${A_WORLD}`)).text();
+	expect(titleOf(world)).toBe(SITE.name);
+	expect(describedAs(world)).toBe(SITE.tagline);
+	expect(canonicalOf(world)).toBeUndefined();
+	expect(world).toContain(`<meta property="og:title" content="${SITE.name}"`);
 });
 
-test('a page drawn in the browser keeps the one description the server wrote', async ({ page }) => {
+test('a page drawn in the browser keeps the one description the server wrote, until the page changes', async ({
+	page,
+}) => {
 	await page.goto('/gallery');
-	await expect(page).toHaveTitle(`Gallery · ${SITE.name}`);
-	await expect(page.locator('meta[name="description"]')).toHaveCount(1);
+	await expect(page).toHaveTitle(pageTitle('/gallery'));
+	await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+		'content',
+		PUBLIC_PAGE_WORDS['/gallery'].summary,
+	);
+	// What was said of the gallery's page goes with it: the next page is not summed up as the gallery.
+	await page.getByRole('banner').getByRole('link', { name: 'Pricing' }).click();
+	await expect(page).toHaveTitle(pageTitle('/pricing'));
+	await expect(page.locator('meta[name="description"]')).toHaveCount(0);
 });
 
 test.describe('with accounts', () => {
 	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
 
-	test('a listed world’s page is named for the world and is in the sitemap; open to its link alone it is neither', async ({
+	test('a listed world’s page is named for the world and is in the sitemap; open to its link alone it is named and in no sitemap', async ({
 		request,
 		page,
 		baseURL,
@@ -100,11 +114,18 @@ test.describe('with accounts', () => {
 		await expect(page).not.toHaveURL(/\/w\//);
 		await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
 
+		// Open to its link alone it is named to whoever has its address, without its description or an address of its own.
 		await shareWorld(id, 'link');
 		const linked = await (await request.get(`/w/${id}`)).text();
-		expect(titleOf(linked)).toBe(SITE.name);
+		expect(titleOf(linked)).toBe(`${name} · ${SITE.name}`);
+		expect(describedAs(linked)).toBe(`A world made in ${SITE.name}.`);
 		expect(canonicalOf(linked)).toBeUndefined();
-		expect(linked).not.toContain(name);
+		expect(linked).not.toContain('og:url');
 		expect(await (await request.get('/sitemap.xml')).text()).not.toContain(id);
+
+		await shareWorld(id, 'private');
+		const hidden = await (await request.get(`/w/${id}`)).text();
+		expect(titleOf(hidden)).toBe(SITE.name);
+		expect(hidden).not.toContain(name);
 	});
 });

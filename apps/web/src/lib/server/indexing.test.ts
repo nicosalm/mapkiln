@@ -18,13 +18,17 @@ const sitePages = Object.keys(import.meta.glob('../../routes/**/+page.svelte'))
 
 describe('what a search engine may list', () => {
 	it('is the site’s public pages and a listed world’s page, at the site’s own address', () => {
-		for (const page of PUBLIC_PAGES) expect(mayBeListed(at(page), false), page).toBe(true);
-		expect(mayBeListed(at('/gallery?order=new&page=2'), false)).toBe(true);
-		expect(mayBeListed(at('/pricing/'), false)).toBe(true);
-		expect(mayBeListed(at(`/w/${WORLD}`), true)).toBe(true);
+		for (const page of PUBLIC_PAGES) expect(mayBeListed(at(page)), page).toBe(true);
+		expect(mayBeListed(at('/gallery?order=new&page=2'))).toBe(true);
+		expect(mayBeListed(at('/pricing/'))).toBe(true);
+		expect(mayBeListed(at(`/w/${WORLD}`), { listed: true })).toBe(true);
 	});
 
-	it('is no world that is not listed, no page of one’s own and no route', () => {
+	it('is no world open to its link alone, though its page’s head names it', () => {
+		expect(mayBeListed(at(`/w/${WORLD}`), { listed: false })).toBe(false);
+	});
+
+	it('is no world that is not public, no page of one’s own and no route', () => {
 		for (const path of [
 			`/w/${WORLD}`,
 			'/worlds',
@@ -39,7 +43,7 @@ describe('what a search engine may list', () => {
 			'/robots.txt',
 			'/no-such-page',
 		]) {
-			expect(mayBeListed(at(path), false), path).toBe(false);
+			expect(mayBeListed(at(path)), path).toBe(false);
 		}
 	});
 
@@ -51,8 +55,8 @@ describe('what a search engine may list', () => {
 			'http://localhost:4173',
 		]) {
 			expect(onSite(at('/', origin)), origin).toBe(false);
-			expect(mayBeListed(at('/', origin), false), origin).toBe(false);
-			expect(mayBeListed(at(`/w/${WORLD}`, origin), true), origin).toBe(false);
+			expect(mayBeListed(at('/', origin)), origin).toBe(false);
+			expect(mayBeListed(at(`/w/${WORLD}`, origin), { listed: true }), origin).toBe(false);
 		}
 	});
 

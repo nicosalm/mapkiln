@@ -1,4 +1,8 @@
-/** Where the worlds kept in this browser are listed (PLAN D98); the site's home is its landing page. */
+import { SITE } from '@map/shared';
+
+/** The site's home, its landing page (PLAN D98). */
+export const HOME_PATH = '/';
+/** Where the worlds kept in this browser are listed (PLAN D98). */
 export const WORLDS_PATH = '/worlds';
 export const GALLERY_PATH = '/gallery';
 
@@ -6,7 +10,52 @@ export const GALLERY_PATH = '/gallery';
  * The site's pages that show the same to everyone and are made to be found (PLAN D94): the sitemap
  * names them, and of the site's own pages only these may be listed by a search engine.
  */
-export const PUBLIC_PAGES = ['/', GALLERY_PATH, '/pricing', '/about'] as const;
+export const PUBLIC_PAGES = [HOME_PATH, GALLERY_PATH, '/pricing', '/about'] as const;
+export type PublicPage = (typeof PUBLIC_PAGES)[number];
+
+/** A public page as a search result or a pasted link's preview shows it (PLAN D116). */
+export interface PageWords {
+	/** What heads the preview, under the site's name. */
+	name: string;
+	/** What the page holds, short enough to be shown whole. */
+	summary: string;
+}
+
+/** The landing and pricing pages open with their summaries, so each is written once, here. */
+export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
+	[HOME_PATH]: {
+		name: SITE.tagline,
+		summary:
+			'MapKiln is a map editor for invented places. Paint the rough shape of the land and its mountains, and it draws the coast, the rivers, the relief and the borders that follow from them.',
+	},
+	[GALLERY_PATH]: {
+		name: 'Gallery',
+		summary:
+			'Worlds made in MapKiln that their owners have listed. Open one to pan and zoom the whole map.',
+	},
+	'/pricing': {
+		name: 'Pricing',
+		summary:
+			'Every tool and style in MapKiln is free. A paid plan keeps more of your worlds in the cloud and adds larger exports, and Ultimate covers commercial use.',
+	},
+	'/about': {
+		name: 'About',
+		summary: 'How MapKiln works out a map from what you draw, and who makes it.',
+	},
+};
+
+/** A public page's title: the site's name leads on its home and closes every other. */
+export function pageTitle(page: PublicPage): string {
+	return page === HOME_PATH
+		? `${SITE.name} · ${SITE.tagline}`
+		: `${PUBLIC_PAGE_WORDS[page].name} · ${SITE.name}`;
+}
+
+/** The public page an address is that of, with a closing slash or without; none for any other. */
+export function publicPageOf(pathname: string): PublicPage | undefined {
+	const path = pathname === HOME_PATH ? pathname : pathname.replace(/\/$/, '');
+	return PUBLIC_PAGES.find((page) => page === path);
+}
 
 /**
  * The column every site page sets its content in, which the footer keeps to as well: about as

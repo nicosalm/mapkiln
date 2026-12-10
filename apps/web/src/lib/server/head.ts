@@ -1,12 +1,14 @@
-// What the server writes into a page's head (PLAN D94). The pages are drawn in the browser, so
+// What the server writes into a page's head (PLAN D116). The pages are drawn in the browser, so
 // without this a search engine or a chat that unfurls a link reads a head that says nothing.
-// Every page is given the site's name and tagline; the page of a world listed in the gallery is
-// given the world's own name, summary and picture, and its one address.
+// Each of the site's public pages is given its own name and summary. The page of a world that is
+// not private is given the world's name and its card, and that of one listed in the gallery its
+// description and its one address as well. Every other page is given the site's name and tagline.
 import { SITE } from '@map/shared';
+import { PUBLIC_PAGE_WORDS, pageTitle, publicPageOf } from '../components/site/site';
 import { SERVED } from '../served-head';
 import { CARD, cardUrl } from '../worlds/cards';
 import { PREVIEW } from '../worlds/preview';
-import type { ListedWorld } from './listed-world';
+import type { NamedWorld } from './named-world';
 
 /** The most of a world's description its summary carries: about what a search result or a link's preview shows. */
 export const SUMMARY_MAX_LENGTH = 200;
@@ -36,8 +38,8 @@ export function summaryOf(description: string, maxLength = SUMMARY_MAX_LENGTH): 
 	return `${(atWord > 0 ? cut.slice(0, atWord) : cut).replace(/[\s.,;:!?]+$/, '')}${ELLIPSIS}`;
 }
 
-/** What a listed world with no description of its own is summed up as. */
-function standInSummary(world: ListedWorld): string {
+/** What a world is summed up as where its head gives no description of its own. */
+function standInSummary(world: NamedWorld): string {
 	return world.ownerName
 		? `A world by ${world.ownerName}, made in ${SITE.name}.`
 		: `A world made in ${SITE.name}.`;
@@ -46,7 +48,27 @@ function standInSummary(world: ListedWorld): string {
 const meta = (key: 'name' | 'property', name: string, content: string, served = false) =>
 	`<meta ${key}="${name}" content="${escapeHtml(content)}"${served ? ` ${SERVED}` : ''} />`;
 
-/** What every page's head says: the site, by its name and tagline. */
+/** A picture a link's preview shows. */
+interface Picture {
+	url: string;
+	type: string;
+	widthPx: number;
+	heightPx: number;
+	alt: string;
+}
+
+/** What a head says of one page alone. */
+interface Said {
+	title: string;
+	/** What heads a link's preview, under the site's name. */
+	name: string;
+	summary: string;
+	/** The page's one address, where a search engine may list it. */
+	address?: string;
+	picture?: Picture;
+}
+
+/** What a page with no words of its own is given: the site, by its name and tagline. */
 function siteHead(): string[] {
 	return [
 		meta('name', 'description', SITE.tagline),
@@ -59,51 +81,76 @@ function siteHead(): string[] {
 }
 
 /**
- * What a listed world's page says: the world. Each tag is marked as the server's, true of this
- * page alone, so the app takes it out when the page changes under it.
+ * What a page says of itself. Each tag is marked as the server's, true of this page alone, so the
+ * app takes it out when the page changes under it.
  */
-function worldHead(origin: string, world: ListedWorld): string[] {
-	const address = `${origin}/w/${world.id}`;
-	const summary = world.description ? summaryOf(world.description) : standInSummary(world);
-	const picture =
-		world.cardDrawnAtMs === undefined
-			? undefined
-			: `${origin}${cardUrl(world.id, world.cardDrawnAtMs, PREVIEW_SCHEME)}`;
+function ownHead({ name, summary, address, picture }: Said): string[] {
 	return [
-		`<link rel="canonical" href="${escapeHtml(address)}" ${SERVED} />`,
+		...(address ? [`<link rel="canonical" href="${escapeHtml(address)}" ${SERVED} />`] : []),
 		meta('name', 'description', summary, true),
 		meta('property', 'og:site_name', SITE.name, true),
 		meta('property', 'og:type', 'website', true),
-		meta('property', 'og:url', address, true),
-		meta('property', 'og:title', world.name, true),
+		...(address ? [meta('property', 'og:url', address, true)] : []),
+		meta('property', 'og:title', name, true),
 		meta('property', 'og:description', summary, true),
 		...(picture
 			? [
-					meta('property', 'og:image', picture, true),
-					meta('property', 'og:image:type', CARD.imageType, true),
-					meta('property', 'og:image:width', String(PREVIEW.widthPx), true),
-					meta('property', 'og:image:height', String(PREVIEW.heightPx), true),
-					meta('property', 'og:image:alt', `Map of ${world.name}`, true),
+					meta('property', 'og:image', picture.url, true),
+					meta('property', 'og:image:type', picture.type, true),
+					meta('property', 'og:image:width', String(picture.widthPx), true),
+					meta('property', 'og:image:height', String(picture.heightPx), true),
+					meta('property', 'og:image:alt', picture.alt, true),
 				]
 			: []),
 		meta('name', 'twitter:card', picture ? 'summary_large_image' : 'summary', true),
 	];
 }
 
-/** The title a listed world's page has, as the page itself names it once the world is open. */
+/** The title a world's page has, as the page itself names it once the world is open. */
 export const worldTitle = (name: string) => `${name} · ${SITE.name}`;
+
+/**
+ * What a world's page says: the world. One open to its link is given no address of its own,
+ * since its page opens nothing without the link's token and is never listed.
+ */
+function worldSaid(origin: string, world: NamedWorld): Said {
+	return {
+		title: worldTitle(world.name),
+		name: world.name,
+		summary: world.description ? summaryOf(world.description) : standInSummary(world),
+		address: world.listed ? `${origin}/w/${world.id}` : undefined,
+		picture:
+			world.cardDrawnAtMs === undefined
+				? undefined
+				: {
+						url: `${origin}${cardUrl(world.id, world.cardDrawnAtMs, PREVIEW_SCHEME)}`,
+						type: CARD.imageType,
+						widthPx: PREVIEW.widthPx,
+						heightPx: PREVIEW.heightPx,
+						alt: `Map of ${world.name}`,
+					},
+	};
+}
+
+/** What one of the site's public pages says; none for any other address. */
+function pageSaid(pathname: string): Said | undefined {
+	const page = publicPageOf(pathname);
+	return page && { title: pageTitle(page), ...PUBLIC_PAGE_WORDS[page] };
+}
 
 const HEAD_END = '</head>';
 const HAS_TITLE = /<title[\s>]/i;
 
 /**
- * The page with its head written: a listed world's, or the site's. A title is written only where
- * the page drew none itself, as one drawn on the server does.
+ * The page at `url` with its head written: that of the world it names, its own as a public page,
+ * or the site's. A title is written only where the page drew none itself, as one drawn on the
+ * server does.
  */
-export function withHead(html: string, origin: string, world: ListedWorld | undefined): string {
+export function withHead(html: string, url: URL, world: NamedWorld | undefined): string {
+	const said = world ? worldSaid(url.origin, world) : pageSaid(url.pathname);
 	const title = HAS_TITLE.test(html)
 		? []
-		: [`<title>${escapeHtml(world ? worldTitle(world.name) : SITE.name)}</title>`];
-	const tags = [...title, ...(world ? worldHead(origin, world) : siteHead())];
+		: [`<title>${escapeHtml(said?.title ?? SITE.name)}</title>`];
+	const tags = [...title, ...(said ? ownHead(said) : siteHead())];
 	return html.replace(HEAD_END, `${tags.join('\n')}\n${HEAD_END}`);
 }
