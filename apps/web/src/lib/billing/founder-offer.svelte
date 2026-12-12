@@ -2,7 +2,8 @@
 	The founder lifetime's offer (PLAN D87): how many places are left and until when, from the real
 	count, and the way to buy it, for whoever may: someone signed in who does not hold it, while the
 	offer is open and this deployment sells it. Buying goes to Stripe's checkout page. Where it is
-	`drawn`, every place stands above the count as a dot, those taken filled (D118). While the
+	`drawn`, every place stands above the count as a dot, those taken filled with the ember and
+	those open left as rings in the page's own line (D118). While the
 	offer is being read it is laid out as it will be once read, so nothing on the page moves when
 	the count arrives.
 -->
@@ -84,7 +85,7 @@
 			<div class="grid w-fit {PLACES_ACROSS} gap-1" aria-hidden="true" data-slot="places">
 				{#each { length: offer?.places ?? FOUNDER_PLACES } as _, place (place)}
 					{@const taken = offer !== undefined && place < offer.sold}
-					<span class={['size-1.5 rounded-full sm:size-2', taken ? 'bg-primary' : 'border-primary/60 border']} data-taken={taken}></span>
+					<span class={['size-1.5 rounded-full sm:size-2', taken ? 'bg-primary' : 'border-border-strong border']} data-taken={taken}></span>
 				{/each}
 			</div>
 		{/if}
@@ -107,6 +108,7 @@
 				{/if}
 			</div>
 		{/if}
-		{#if refusal}<p role="alert" class="text-danger-text text-sm">{REFUSAL_MESSAGES[refusal]}</p>{/if}
+		<!-- Takes the offer's width and adds none: where the offer is only as wide as what it holds, a long refusal wraps and nothing moves. -->
+		{#if refusal}<p role="alert" class="text-danger-text w-0 min-w-full text-sm">{REFUSAL_MESSAGES[refusal]}</p>{/if}
 	</div>
 {/if}
