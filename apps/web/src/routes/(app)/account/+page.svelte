@@ -55,7 +55,7 @@
 
 	$effect(() => {
 		const { status } = accountSession;
-		if (status === 'guest' || status === 'second-factor') void goto(signInHref(page.url), { replaceState: true });
+		if (status === 'guest' || status === 'second-factor') void goto(signInHref(page.url), { replace: true });
 	});
 
 	$effect(() => {
@@ -86,7 +86,7 @@
 			if (!signedInTo) return;
 			await deleteAccount(signedInTo.cloud);
 			notify.success('Your account is deleted.');
-			await goto('/', { replaceState: true });
+			await goto('/', { replace: true });
 		} catch {
 			notify.error('Your account was not deleted. Try again.');
 		} finally {

@@ -1,0 +1,44 @@
+import { DEFAULT_CONTENT_PACK } from '@map/packs';
+import { describe, expect, it } from 'vitest';
+import { keyGroups } from './key-list';
+import { SHORTCUTS } from './shortcuts';
+import { STAGES } from './stages';
+import { TOOLS } from './tools';
+
+const bindingsOf = (editing: boolean) =>
+	keyGroups(DEFAULT_CONTENT_PACK, editing).flatMap((group) =>
+		group.entries.flatMap((entry) => (entry.binding ? [entry.binding] : [])),
+	);
+
+describe('the list of the editor’s keys', () => {
+	it('names every key the key handler binds: each tool’s, each stage’s and each shortcut’s', () => {
+		const listed = new Set(bindingsOf(true));
+		const handled = [
+			...TOOLS.map((tool) => tool.shortcut),
+			...STAGES.map((stage) => stage.shortcut),
+			...Object.values(SHORTCUTS),
+		];
+		expect(handled.filter((binding) => !listed.has(binding))).toEqual([]);
+	});
+
+	it('says what each key does once in a group, and names a key for each', () => {
+		for (const editing of [true, false]) {
+			for (const group of keyGroups(DEFAULT_CONTENT_PACK, editing)) {
+				const labels = group.entries.map((entry) => entry.label);
+				expect(new Set(labels).size).toBe(labels.length);
+				for (const entry of group.entries) expect(entry.binding ?? entry.keys).toBeTruthy();
+			}
+		}
+	});
+
+	it('leaves out what changes the world where it is only viewed', () => {
+		const groups = keyGroups(DEFAULT_CONTENT_PACK, false);
+		expect(groups.map((group) => group.id)).toEqual(['tools', 'view', 'map']);
+		const [tools] = groups;
+		expect(tools?.entries.map((entry) => entry.label)).toEqual(['Select', 'Pan', 'Measure']);
+		const listed = new Set(bindingsOf(false));
+		for (const action of ['undo', 'redo', 'brushSmaller', 'nameHidden', 'barDescribe'] as const) {
+			expect(listed.has(SHORTCUTS[action])).toBe(false);
+		}
+	});
+});

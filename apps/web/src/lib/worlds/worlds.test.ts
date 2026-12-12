@@ -1,4 +1,5 @@
-import { createWorldDoc, readMeta } from '@map/doc';
+import { createSession, createWorldDoc, readMeta, readWorld } from '@map/doc';
+import { DEFAULT_STYLE, resolveStyle } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 import {
@@ -7,6 +8,7 @@ import {
 	NEW_WORLD_INIT,
 	newWorldInit,
 	type OpenWorld,
+	paintStarter,
 	refusedError,
 	VersionMismatchError,
 	WorldNotFoundError,
@@ -23,6 +25,34 @@ describe('newWorldInit', () => {
 	it('makes a seed the document accepts', () => {
 		const init = newWorldInit();
 		expect(readMeta(createWorldDoc(init)).seed).toBe(init.seed);
+	});
+
+	it('names the default style, so a new world is drawn in it', () => {
+		const { defaultStyle } = readMeta(createWorldDoc(newWorldInit()));
+		expect(resolveStyle(defaultStyle)).toBe(DEFAULT_STYLE);
+	});
+});
+
+describe('paintStarter', () => {
+	const starterOf = (seed: number) => {
+		const doc = createWorldDoc({ ...NEW_WORLD_INIT, seed });
+		paintStarter(doc, 'tester', 0);
+		return doc;
+	};
+
+	it('paints a continent into a new world as strokes on its layers, the same for the same seed', () => {
+		const doc = starterOf(7);
+		const { layers } = readWorld(doc);
+		expect(layers.surface.length).toBeGreaterThan(0);
+		expect(layers.relief.length).toBeGreaterThan(0);
+		expect(layers.cover.length).toBeGreaterThan(0);
+		expect(readWorld(starterOf(7)).layers).toEqual(layers);
+		expect(readWorld(starterOf(8)).layers).not.toEqual(layers);
+	});
+
+	it('leaves nothing for whoever opens the world to undo', () => {
+		const session = createSession(starterOf(7), 'tester');
+		expect(session.undo.canUndo()).toBe(false);
 	});
 });
 

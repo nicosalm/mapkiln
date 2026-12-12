@@ -11,6 +11,7 @@
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { notify } from '../notify';
+	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import { FLAG_KINDS, FLAG_LABELS, type FlagKind, isFlagKind } from './flags';
 
 	let {
@@ -65,7 +66,7 @@
 				size="icon"
 				aria-label={flagged ? FLAGGED : LABEL}
 				aria-disabled={flagged ? 'true' : undefined}
-				class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+				class={UNAVAILABLE}
 				onclick={start}
 			>
 				<FlagIcon />

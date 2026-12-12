@@ -36,4 +36,11 @@ export const fantasyPack: ContentPack = {
 			{ id: 'trail', label: 'Trail', noun: 'trail', profile: 'trail' },
 		],
 	},
+	starter: {
+		range: 'mountains',
+		hills: 'hills',
+		forest: 'forest',
+		grove: 'woodland',
+		basin: 'lowland',
+	},
 };

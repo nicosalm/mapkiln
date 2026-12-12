@@ -21,6 +21,7 @@ import {
 	userIdOf,
 	worldRow,
 } from '../../../lib/testing/accounts';
+import { makeWorld } from '../../../lib/testing/new-world';
 
 const HTTP = { forbidden: 403, notFound: 404 } as const;
 const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
@@ -32,10 +33,20 @@ test.describe.configure({ mode: 'serial' });
 const factOf = (facts: Locator, term: string) =>
 	facts.locator('dt', { hasText: term }).locator('xpath=following-sibling::dd[1]');
 
-/** Runs an action that asks why first: its button, then its dialog's reason and submit button. */
+/** One look for a dialog a press should have opened, before the press is made again. */
+const DIALOG_LOOK_MS = 2_000;
+
+/**
+ * Runs an action that asks why first: its button, then its dialog's reason and submit button.
+ * The area is drawn on the server, and a button answers only once its page has woken in the
+ * browser: a press that came too soon opens nothing, and is made again.
+ */
 async function actWithReason(page: Page, row: Locator, button: string, reason: string) {
-	await row.getByRole('button', { name: button, exact: true }).click();
 	const dialog = page.getByRole('dialog');
+	await expect(async () => {
+		await row.getByRole('button', { name: button, exact: true }).click();
+		await expect(dialog).toBeVisible({ timeout: DIALOG_LOOK_MS });
+	}).toPass();
 	await dialog.getByLabel('Reason').fill(reason);
 	await dialog.getByRole('button', { name: button, exact: true }).click();
 }
@@ -149,7 +160,7 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	// A world as the app makes one, its document in its room: the owner signs in and makes it.
 	const ownerPage = await browser.newPage();
 	await signIn(ownerPage, ownerEmail);
-	await ownerPage.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(ownerPage);
 	await expect(ownerPage).toHaveURL(WORLD_PATH);
 	const made = WORLD_PATH.exec(ownerPage.url())?.[1] ?? '';
 	await expect(ownerPage.locator('[data-save-state]')).toHaveText('Saved');
@@ -229,7 +240,7 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 	const ownerEmail = freshEmail('lister');
 	const ownerPage = await browser.newPage();
 	await signIn(ownerPage, ownerEmail);
-	await ownerPage.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(ownerPage);
 	await expect(ownerPage).toHaveURL(WORLD_PATH);
 	const listed = WORLD_PATH.exec(ownerPage.url())?.[1] ?? '';
 	await expect(ownerPage.locator('[data-save-state]')).toHaveText('Saved');

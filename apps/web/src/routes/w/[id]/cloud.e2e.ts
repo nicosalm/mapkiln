@@ -7,6 +7,7 @@ import { type Browser, expect, type Page, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { TRASH_DAYS } from '../../../lib/account/limits';
 import { addMember, addWorld, freshEmail, signIn } from '../../../lib/testing/accounts';
+import { makeWorld } from '../../../lib/testing/new-world';
 import { AT_WORLD_LIMIT } from '../../../lib/worlds/cloud';
 import { PREVIEW } from '../../../lib/worlds/preview';
 
@@ -37,7 +38,7 @@ async function drawLoop(page: Page) {
 
 async function newWorld(page: Page): Promise<string> {
 	await page.goto('/worlds');
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 	await expect(canvasOf(page).locator('canvas')).toBeVisible();
 	return WORLD_PATH.exec(page.url())?.[1] ?? '';
@@ -73,6 +74,32 @@ test('a guest world survives sign-up intact, and opens from the account in anoth
 	const elsewhere = await signedInPage(browser, email);
 	await elsewhere.goto(`/w/${worldId}`);
 	await expect(canvasOf(elsewhere)).toHaveAttribute('data-op-count', '1');
+});
+
+// Regression: the editor kept the world open as a guest's after its claim, so it still read
+// "Saved in this browser" and had no Share until it was opened again from Your worlds.
+test('a guest who signs in from the editor goes on in the same world, saved to the account and theirs to share', async ({
+	page,
+	browser,
+}) => {
+	const worldId = await newWorld(page);
+	await drawLoop(page);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(saveStatus(page)).toHaveText('Saved in this browser');
+
+	const email = freshEmail('claim-open');
+	await signIn(page, email, `/w/${worldId}`);
+	await expect(page).toHaveURL(new RegExp(`/w/${worldId}$`));
+	await expect(saveStatus(page)).toHaveText('Saved');
+	await expect(page.getByRole('button', { name: 'Share' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Version history' })).toBeEnabled();
+
+	await drawLoop(page);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '2');
+	await expect(saveStatus(page)).toHaveText('Saved');
+	const elsewhere = await signedInPage(browser, email);
+	await elsewhere.goto(`/w/${worldId}`);
+	await expect(canvasOf(elsewhere)).toHaveAttribute('data-op-count', '2');
 });
 
 test('two browsers co-edit live, each seeing the other, and a viewer cannot write', async ({
@@ -238,7 +265,7 @@ test('a free account makes cloud worlds up to its limit, shown and said, and one
 	await expect(head.getByRole('link', { name: 'Trash 1 world' })).toBeVisible();
 	await expect(page).toHaveURL(/\/worlds$/);
 	await expect(make).not.toHaveAttribute('aria-disabled');
-	await make.click();
+	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 });
 

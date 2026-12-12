@@ -5,7 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
-import { FOUNDER_CHECKOUT_API, FOUNDER_OFFER_API, type OfferState } from './founder';
+import {
+	FOUNDER_CHECKOUT_API,
+	FOUNDER_OFFER_API,
+	FOUNDER_PLACES,
+	type OfferState,
+} from './founder';
 import FounderOffer from './founder-offer.svelte';
 
 const OPEN: OfferState = {
@@ -36,6 +41,7 @@ const shown = (props: {
 	founder: boolean;
 	send: typeof fetch;
 	go?: (url: string) => void;
+	drawn?: boolean;
 }) =>
 	render(FounderOffer, {
 		target: frame(560),
@@ -92,6 +98,39 @@ describe('the founder offer', () => {
 		await expect
 			.element(page.getByRole('button', { name: 'Buy the founder lifetime' }))
 			.toBeEnabled();
+	});
+
+	// Regression: the offer took no room until it was read, so the price over it and the page
+	// under it moved when its count arrived.
+	it.each([true, false])(
+		'takes its room before the offer is read, so nothing moves when it arrives (drawn: %s)',
+		async (drawn) => {
+			let answer: (response: Response) => void = () => {};
+			const send = vi.fn<typeof fetch>(
+				() =>
+					new Promise<Response>((resolve) => {
+						answer = resolve;
+					}),
+			);
+			await shown({ signedIn: true, founder: false, send, drawn });
+			const offer = () => document.querySelector('[data-slot="founder-offer"]');
+			await expect.poll(offer).toBeTruthy();
+			const before = offer()?.getBoundingClientRect().height;
+			expect(document.querySelectorAll('[data-slot="places"] > span')).toHaveLength(
+				drawn ? FOUNDER_PLACES : 0,
+			);
+			answer(new Response(JSON.stringify(OPEN)));
+			await expect
+				.element(page.getByRole('button', { name: 'Buy the founder lifetime' }))
+				.toBeVisible();
+			expect(offer()?.getBoundingClientRect().height).toBe(before);
+		},
+	);
+
+	it('shows nothing where there is no offer to read', async () => {
+		const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
+		await shown({ signedIn: true, founder: false, send, drawn: true });
+		await expect.poll(() => document.querySelector('[data-slot="founder-offer"]')).toBeNull();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

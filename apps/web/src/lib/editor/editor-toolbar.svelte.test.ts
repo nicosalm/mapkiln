@@ -10,7 +10,7 @@ import { Editor } from './editor.svelte';
 import EditorToolbar from './editor-toolbar.svelte';
 import { SHORTCUTS } from './shortcuts';
 import { STAGES } from './stages';
-import { type ToolId, toolLabel, toolsOf } from './tools';
+import { type ToolId, toolById, toolLabel, toolsOf } from './tools';
 
 function shown(tool: ToolId = 'land'): Editor {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -113,18 +113,44 @@ describe('editor toolbar', () => {
 	});
 
 	// Regression: the styles that give a rule its size never applied, so nothing showed
-	// between the tools, the brush's size and what takes a change back.
-	it('parts its groups with a rule across the bar', async () => {
+	// between the tools and what takes a change back.
+	it('parts the tools from what takes a change back with a rule across the bar', async () => {
 		shown('land');
 		await expect.element(button('Undo')).toBeInTheDocument();
 		const rules = Array.from(document.querySelectorAll('[data-slot="separator"]'), (rule) =>
 			rule.getBoundingClientRect(),
 		);
-		expect(rules).toHaveLength(2);
+		expect(rules).toHaveLength(1);
 		for (const rule of rules) {
 			expect(rule.height).toBe(1);
 			expect(rule.width).toBeGreaterThan(0);
 		}
+	});
+
+	// Regression: the bar stood halfway down the canvas and grew by the brush's size, so taking
+	// up a tool with no brush moved every tool, and the pointer came to lie on another.
+	it('keeps every tool where it is when the tool in hand changes', async () => {
+		const editor = shown('land');
+		const topOf = (name: string) => toolButton(name).element().getBoundingClientRect().top;
+		await expect.element(button('Larger brush')).toBeVisible();
+		const tops = {
+			land: topOf('Land'),
+			measure: topOf('Measure'),
+			undo: button('Undo').element().getBoundingClientRect().top,
+		};
+		for (const tool of ['peak', 'pan', 'relief'] as const) {
+			editor.tool = tool;
+			await expect.element(toolButton(toolLabel(toolById(tool), editor.content))).toBeChecked();
+			expect(topOf('Land')).toBe(tops.land);
+			expect(topOf('Measure')).toBe(tops.measure);
+			expect(button('Undo').element().getBoundingClientRect().top).toBe(tops.undo);
+		}
+		// The brush's size keeps its room under the tools while there is no brush to size.
+		editor.tool = 'peak';
+		await expect.element(toolButton('Peak')).toBeChecked();
+		const size = document.querySelector('[data-slot="brush-size"]');
+		expect(size).toHaveProperty('inert', true);
+		expect(size?.getBoundingClientRect().height).toBeGreaterThan(0);
 	});
 
 	describe('a key a tool’s hint names', () => {
@@ -223,6 +249,40 @@ describe('editor toolbar', () => {
 			const { violations } = await axe.run(open, { runOnly: ['color-contrast'] });
 			expect(violations).toEqual([]);
 		});
+	});
+
+	// Regression: the Tab key stopped at the tool the bar first showed, chosen or not, and at none
+	// once that tool was no longer shown: in Places no tool could be reached by it.
+	it('gives the Tab key to the tool in hand, in every stage and whatever chose it', async () => {
+		const editor = shown();
+		const stops = () =>
+			page
+				.getByRole('radio')
+				.elements()
+				.filter((control) => (control as HTMLElement).tabIndex === 0)
+				.map((control) => control.getAttribute('aria-label'));
+		await expect.poll(stops).toEqual(['Land']);
+		editor.tool = 'relief';
+		await expect.poll(stops).toEqual(['Relief']);
+		editor.stage = 'places';
+		await expect.poll(stops).toEqual(['Select']);
+		editor.tool = 'route';
+		await expect.poll(stops).toEqual(['Road']);
+	});
+
+	// Regression: each control under the tools was two stops of the Tab key, the first a wrapper
+	// with no name, there so that a control that could not be pressed still showed why.
+	it('is one named stop of the Tab key for each control, whether or not it can be pressed', async () => {
+		shown();
+		await expect.element(button('Undo')).toBeVisible();
+		const stops = [...document.querySelectorAll<HTMLElement>('button, [tabindex]')]
+			.filter((control) => control.tabIndex === 0)
+			.map((control) => control.getAttribute('aria-label'));
+		expect(stops).toEqual(['Land', 'Undo', 'Redo', 'Larger brush', 'Smaller brush']);
+		// Nothing is done yet: Undo cannot be pressed, takes the keyboard all the same, and says why.
+		await expect.element(button('Undo')).toHaveAttribute('aria-disabled', 'true');
+		button('Undo').element().focus();
+		await expect.poll(() => tooltip()?.textContent).toContain('Nothing to undo');
 	});
 
 	it('chooses a tool by click, marking it', async () => {

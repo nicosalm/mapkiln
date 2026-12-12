@@ -13,6 +13,20 @@ test('ends with a footer that signs the page off, its wordmark leading home', as
 	await expect(footer.getByRole('link', { name: SITE.name })).toHaveAttribute('href', '/');
 });
 
+test('leads to Help, which names each tool with its key and lists the editor’s keys', async ({
+	page,
+}) => {
+	await page.goto(SITE_PAGE);
+	await page.getByRole('contentinfo').getByRole('link', { name: 'Help', exact: true }).click();
+	await expect(page).toHaveURL(/\/help$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
+	const tools = page.getByRole('region', { name: 'Tools', exact: true }).first();
+	await expect(tools.getByText('Paint land. Close an outline to fill it.')).toBeVisible();
+	await expect(
+		page.getByRole('region', { name: 'Changes' }).getByText('Undo', { exact: true }),
+	).toBeVisible();
+});
+
 /** Long enough for the mascot's flame to sway through a frame or two (it sways through four in 560 ms). */
 const SWAY_WATCH_MS = 300;
 const WATCHES = 4;

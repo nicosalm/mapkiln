@@ -2,6 +2,7 @@ import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import type { RoomConnection } from '../sync/room-connection.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
@@ -424,6 +425,19 @@ describe('outline panel, where the world is only viewed', () => {
 		await expect
 			.element(page.getByText(/Nothing is named yet\. Names are given in Places\./))
 			.toBeVisible();
+	});
+
+	// Regression: someone who may only view a world was told where names are given, in a stage
+	// they do not have.
+	it('says only that nothing is named to someone who may never edit the world', async () => {
+		const room = {
+			state: { connection: 'online', role: 'viewer', synced: true, unsaved: false },
+			others: new Map(),
+		} as unknown as RoomConnection;
+		const editor = new Editor({ ...testWorld(), room }, immediateEngine);
+		editor.stage = 'view';
+		render(EditorPart, { component: OutlinePanel, editor });
+		await expect.element(page.getByText('Nothing is named yet.', { exact: true })).toBeVisible();
 	});
 
 	it('lists the same names, to select and bring into view, with nothing to change them by', async () => {

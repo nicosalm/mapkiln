@@ -24,6 +24,7 @@
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
 	import { isControl, keepsKey, passesTooltip } from '#lib/editor/key-guards.js';
+	import KeysDialog from '#lib/editor/keys-dialog.svelte';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
 	import MenuButton from '#lib/editor/menu-button.svelte';
@@ -41,6 +42,7 @@
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import VersionHistory from '#lib/editor/version-history.svelte';
+	import { rememberedView, rememberView } from '#lib/editor/view-memory.js';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import WorldTitle from '#lib/editor/world-title.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
@@ -53,12 +55,15 @@
 	import VoteButton from '#lib/gallery/vote-button.svelte';
 	import { notify } from '#lib/notify.js';
 	import { servedTitle } from '#lib/served-head.js';
+	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { WorldMarks } from '#lib/worlds/world-marks.svelte.js';
 	import {
+		claimedWorld,
 		downloadWorldFile,
 		fitWorldName,
 		type OpenWorld,
@@ -160,6 +165,8 @@
 	}
 
 	let historyOpen = $state(false);
+	/** The top bar's button for version history: the keyboard goes back to it when the panel closes under it. */
+	let historyToggle = $state<HTMLButtonElement | null>(null);
 	const HISTORY_LABEL = 'Version history';
 	const HISTORY_SHUT = 'Sign in to keep versions';
 	/**
@@ -221,10 +228,13 @@
 		};
 	});
 	let exportOpen = $state(false);
+	let keysOpen = $state(false);
 	let exportFormat = $state<ExportFormat>('image');
 	let world: OpenWorld | undefined;
 
 	const SPACE = ' ';
+	/** Where the world is looked at is kept once the view has rested this long: a pan or a zoom writes once. */
+	const VIEW_KEPT_AFTER_MS = 300;
 	const EXPORT_LABEL = 'Export';
 	const BACKUP_LABEL = 'Export backup';
 	/** A divider between the top bar's groups of controls, as tall as a control's icon. */
@@ -280,14 +290,24 @@
 		if (STAGE_PANELS[editor.stage].isOpen(editor)) historyOpen = false;
 	});
 
+	/** Gives the keyboard to a panel's button once the panel is gone, if the keyboard was in the panel. */
+	function backTo(toggle: HTMLButtonElement | null): void {
+		void tick().then(() => {
+			if (document.activeElement === document.body) toggle?.focus();
+		});
+	}
+
 	/** Closes the stage's panel, giving the keyboard back to its button if the keyboard was in it. */
 	function closePanel(editor: Editor): void {
 		const panel = STAGE_PANELS[editor.stage];
 		if (!panel.isOpen(editor)) return;
 		panel.setOpen(editor, false);
-		void tick().then(() => {
-			if (document.activeElement === document.body) panelToggle?.focus();
-		});
+		backTo(panelToggle);
+	}
+
+	function closeHistory(): void {
+		historyOpen = false;
+		backTo(historyToggle);
 	}
 
 	function exportAs(format: ExportFormat): void {
@@ -306,6 +326,52 @@
 			});
 		}
 	}
+
+	// Where the world is looked at is kept in this browser, so it opens there again.
+	$effect(() => {
+		if (current.status !== 'ready') return;
+		const { editor } = current;
+		const { view } = editor;
+		const kept = setTimeout(() => rememberView(editor.world.summary.id, view), VIEW_KEPT_AFTER_MS);
+		return () => clearTimeout(kept);
+	});
+
+	// A guest's world open here when signing in moves it to the account (PLAN D99) joins its room in
+	// place: it is saved to the account and shared from the bar without being opened again.
+	$effect(() => {
+		if (current.status !== 'ready') return;
+		const { editor } = current;
+		const open = editor.world;
+		if (open.room || open.byPublicLink) return;
+		let gone = false;
+		let joining = false;
+		/** A claim landed while the last look was under way: look once more. */
+		let again = false;
+		const join = async () => {
+			if (joining) {
+				again = true;
+				return;
+			}
+			joining = true;
+			const joined = await claimedWorld(open).catch(() => undefined);
+			joining = false;
+			if (gone) {
+				joined?.room?.destroy();
+			} else if (joined) {
+				world = joined;
+				editor.join(joined);
+			} else if (again) {
+				again = false;
+				void join();
+			}
+		};
+		void join();
+		const stop = claims.onClaimed(() => void join());
+		return () => {
+			gone = true;
+			stop();
+		};
+	});
 
 	// A world that may only be viewed here holds to the View stage (PLAN D71), from the moment its room says so.
 	$effect(() => {
@@ -326,7 +392,13 @@
 		opening
 			.then(({ world: open, prepared }) => {
 				world = open;
-				current = { status: 'ready', editor: new Editor(open, workerEngine(), prepared) };
+				current = {
+					status: 'ready',
+					editor: new Editor(open, workerEngine(), prepared, {
+						lookedAt: rememberedView(open.summary.id),
+						onLand: true,
+					}),
+				};
 			})
 			.catch((error: unknown) => {
 				if (error instanceof WorldNotFoundError) current = { status: 'missing' };
@@ -361,6 +433,7 @@
 				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),
 				[SHORTCUTS.grid]: run((editor) => editor.toggleGrid()),
 				[SHORTCUTS.find]: run(() => find?.show()),
+				[SHORTCUTS.keys]: run(() => (keysOpen = true)),
 				[SHORTCUTS.nameHidden]: run((editor) => editor.toggleBarName()),
 				[SHORTCUTS.barSmaller]: run((editor) => editor.resizeBar(-1), held),
 				[SHORTCUTS.barLarger]: run((editor) => editor.resizeBar(1), held),
@@ -374,7 +447,7 @@
 					const pressed = canvas?.cancelStroke() ?? false;
 					const measured = editor.clearMeasurement();
 					if (pressed || measured || editor.escape()) return;
-					if (historyOpen) historyOpen = false;
+					if (historyOpen) closeHistory();
 					else closePanel(editor);
 				}),
 			},
@@ -485,23 +558,25 @@
 					</Tooltip.Root>
 					<Separator orientation="vertical" class={GROUP_GAP} />
 					{#if historyClient || historyShut}
+						<!-- A toggle, as the panel's button beside it is: it shows as pressed while its panel is open. -->
 						<Tooltip.Root>
 							<Tooltip.Trigger>
 								{#snippet child({ props })}
-									<Button
+									<Toggle
 										{...props}
-										variant="ghost"
-										size="icon"
+										bind:ref={historyToggle}
 										aria-label={HISTORY_LABEL}
-										aria-pressed={historyClient ? historyOpen : undefined}
 										aria-disabled={historyShut ? 'true' : undefined}
-										class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-										onclick={() => {
-											if (historyClient) toggleHistory(editor);
-										}}
+										class="px-0 {UNAVAILABLE}"
+										bind:pressed={
+											() => historyClient !== undefined && historyOpen,
+											() => {
+												if (historyClient) toggleHistory(editor);
+											}
+										}
 									>
 										<HistoryIcon />
-									</Button>
+									</Toggle>
 								{/snippet}
 							</Tooltip.Trigger>
 							<Tooltip.Content side="bottom">{historyShut ?? HISTORY_LABEL}</Tooltip.Content>
@@ -536,21 +611,27 @@
 	</EditorBar>
 	<main class="relative flex-1 overflow-hidden">
 		{#if current.status === 'ready'}
+			<!-- The panel a button of the bar opens comes first after the bar, so the Tab key goes from the bar into it. -->
+			{@const Panel = STAGE_PANELS[current.editor.stage].component}
+			<Panel editor={current.editor} />
+			{#if historyClient && historyOpen}
+				<VersionHistory world={current.editor.world} client={historyClient} marks={worldMarks} onclose={closeHistory} />
+			{/if}
 			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
 			<MeasureLabel editor={current.editor} />
 			<EditorToolbar editor={current.editor} />
 			<ToolOptions editor={current.editor} />
 			<ScaleBar editor={current.editor} />
-			<ZoomControls editor={current.editor} />
-			{@const Panel = STAGE_PANELS[current.editor.stage].component}
-			<Panel editor={current.editor} />
+			<ZoomControls editor={current.editor} onkeys={() => (keysOpen = true)} />
 			{#if current.editor.world.room}
 				<Pointers editor={current.editor} room={current.editor.world.room} />
-				<RoomNotices room={current.editor.world.room} onexport={exportCurrent} />
+				<RoomNotices
+					room={current.editor.world.room}
+					onexport={mayBackUp ? exportCurrent : undefined}
+					visitor={current.editor.world.byPublicLink === true}
+				/>
 			{/if}
-			{#if historyClient && historyOpen}
-				<VersionHistory world={current.editor.world} client={historyClient} marks={worldMarks} onclose={() => (historyOpen = false)} />
-			{/if}
+			<KeysDialog bind:open={keysOpen} editor={current.editor} />
 			<ExportDialog
 				bind:open={exportOpen}
 				format={exportFormat}

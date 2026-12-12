@@ -6,7 +6,8 @@ import PagePart from '../../testing/page-part.svelte';
 import AccountControl from './account-control.svelte';
 
 const went = vi.hoisted(() => vi.fn());
-vi.mock('$app/navigation', () => ({ goto: went }));
+const preloaded = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('$app/navigation', () => ({ goto: went, preloadCode: preloaded }));
 
 async function shown() {
 	const target = document.body.appendChild(document.createElement('div'));
@@ -61,6 +62,18 @@ describe('account control', () => {
 		await shown();
 		await expect.element(page.getByRole('button', { name: 'Account' })).toBeVisible();
 		expect(page.getByRole('button', { name: 'Dark theme' }).elements()).toEqual([]);
+	});
+
+	it('reads home’s code when the menu opens, so signing out leaves the page at once', async () => {
+		accountSession.status = 'signed-in';
+		accountSession.account = { id: 'u1', name: 'Ada Lane', hasPhoto: false, avatarHidden: false };
+		onTestFinished(() => {
+			preloaded.mockClear();
+		});
+		await shown();
+		expect(preloaded).not.toHaveBeenCalled();
+		await page.getByRole('button', { name: 'Account' }).click();
+		await expect.poll(() => preloaded.mock.calls).toEqual([['/(site)']]);
 	});
 
 	it('leads home on signing out, before the account goes from under the page that showed it', async () => {

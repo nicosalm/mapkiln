@@ -9,7 +9,20 @@
 	import { Button } from '../components/ui/button/index.js';
 	import type { RoomConnection } from '../sync/room-connection.svelte';
 
-	let { room, onexport }: { room: RoomConnection; onexport: () => void } = $props();
+	let {
+		room,
+		onexport,
+		visitor = false,
+	}: {
+		room: RoomConnection;
+		/**
+		 * Exports the world as it stands here, for someone who may take a backup of it: whoever may
+		 * edit it. Left out for someone who could only view it, who has made no changes to keep.
+		 */
+		onexport?: () => void;
+		/** Whether the world was opened by its public link or from the gallery, by no one in it. */
+		visitor?: boolean;
+	} = $props();
 
 	/** A connection that drops and comes back within this long is not worth a notice. */
 	const OFFLINE_NOTICE_MS = 3_000;
@@ -18,6 +31,8 @@
 		text: string;
 		action?: { label: string; run: () => void };
 	}
+
+	const KEPT = ' Your changes are kept on this computer.';
 
 	let offlineLong = $state(false);
 
@@ -36,12 +51,13 @@
 	const notice = $derived.by((): Notice | undefined => {
 		const state = room.state;
 		const reload = { label: 'Reload', run: () => location.reload() };
-		const exportThem = { label: 'Export them', run: onexport };
+		const exportThem = onexport && { label: 'Export them', run: onexport };
+		const kept = onexport ? KEPT : '';
 		if (state.connection === 'refused') {
 			if (state.refusal === 'update-app') return { text: `A new version of ${SITE.name} is out.`, action: reload };
 			if (state.refusal === 'server-behind') return { text: `${SITE.name} is being updated. Reload in a minute.`, action: reload };
-			if (state.refusal === 'unauthorized') return { text: 'You were signed out. Your changes are kept on this computer.', action: reload };
-			return { text: 'You can no longer open this world. Your changes are kept on this computer.', action: exportThem };
+			if (state.refusal === 'unauthorized') return { text: `You were signed out.${kept}`, action: reload };
+			return { text: `You can no longer open this world.${kept}`, action: exportThem };
 		}
 		if (state.rejection === 'read-only') {
 			return { text: 'Your changes weren’t saved because you can no longer edit this world.', action: exportThem };
@@ -52,8 +68,11 @@
 		if (state.connection === 'paused') {
 			return { text: 'This tab stopped syncing while it was left alone.', action: { label: 'Reconnect', run: () => room.reconnect() } };
 		}
-		if (offlineLong) return { text: 'Offline. Your changes are kept on this computer and sync when you’re back online.' };
-		if (state.role === 'viewer') return { text: 'You can view this world. Its owner can let you edit it.' };
+		if (offlineLong) {
+			return { text: onexport ? 'Offline. Your changes are kept on this computer and sync when you’re back online.' : 'Offline.' };
+		}
+		// Said to someone in the world, who can ask its owner. A visitor is in no one's world.
+		if (state.role === 'viewer' && !visitor) return { text: 'You can view this world. Its owner can let you edit it.' };
 		return undefined;
 	});
 </script>

@@ -66,7 +66,7 @@
 		try {
 			const worldId = await acceptInvite(cloud.client, token);
 			remember(undefined);
-			await goto(`/w/${worldId}`, { replaceState: true });
+			await goto(`/w/${worldId}`, { replace: true });
 		} catch (error) {
 			if (error instanceof CloudError && error.code === INVITE_FOR_ANOTHER_EMAIL) {
 				step = 'other-email';

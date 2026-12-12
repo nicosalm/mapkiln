@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { codeSentTo, freshEmail, signIn } from '../../../lib/testing/accounts';
+import { makeWorld } from '../../../lib/testing/new-world';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 120;
@@ -56,7 +57,7 @@ async function drawLoop(page: Page) {
 async function sharedWorld(page: Page): Promise<string> {
 	await signIn(page, freshEmail('owner'));
 	await page.goto('/worlds');
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 	await drawLoop(page);
 	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');

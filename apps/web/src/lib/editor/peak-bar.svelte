@@ -13,6 +13,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -94,23 +95,24 @@
 			disabledReason={nextScale(scale, -1, editor.peaks.steps) === undefined ? 'Smallest size' : undefined}
 			onclick={() => editor.peaks.resize(-1)}
 		/>
-		<!-- The size it is made at, which a click takes back to its own: the wrapper keeps the tooltip when there is nothing to take back. -->
+		<!-- The size it is made at, which a click takes back to its own: it stays in reach when there is nothing to take back, so its tooltip says so. -->
 		<Tooltip.Root>
 			<Tooltip.Trigger>
 				{#snippet child({ props })}
-					<span {...props} class="inline-flex">
-						<Button
-							variant="ghost"
-							size="sm"
-							class="min-w-12 font-mono tabular-nums"
-							aria-label={`${RESET_SIZE}, ${timesOf(scale)}`}
-							aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
-							disabled={scale === 1}
-							onclick={() => editor.peaks.resize(0)}
-						>
-							{timesOf(scale)}
-						</Button>
-					</span>
+					<Button
+						{...props}
+						variant="ghost"
+						size="sm"
+						class="min-w-12 font-mono tabular-nums {UNAVAILABLE}"
+						aria-label={`${RESET_SIZE}, ${timesOf(scale)}`}
+						aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
+						aria-disabled={scale === 1 ? 'true' : undefined}
+						onclick={() => {
+							if (scale !== 1) editor.peaks.resize(0);
+						}}
+					>
+						{timesOf(scale)}
+					</Button>
 				{/snippet}
 			</Tooltip.Trigger>
 			<Tooltip.Content side="top" class={scale === 1 ? 'flex-col items-start gap-1' : 'flex items-center gap-2'}>

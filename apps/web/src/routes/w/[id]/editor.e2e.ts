@@ -1,5 +1,6 @@
-import { atlasStyle, DEFAULT_STYLE, parchmentStyle, type StylePack } from '@map/packs';
+import { atlasStyle, DEFAULT_STYLE, inkStyle, parchmentStyle, type StylePack } from '@map/packs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { makeWorld } from '../../../lib/testing/new-world';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 120;
@@ -17,9 +18,14 @@ type Scheme = 'light' | 'dark';
 /** The icon set draws inside a margin of two of its 24 units: an icon's box is that much larger than its ink. */
 const ICON_MARGIN_SHARE = 2 / 24;
 
+/** Long enough for the view to have rested and been kept. */
+const VIEW_RESTS_MS = 600;
+/** A starter continent is a mainland, water in it, islands, relief and cover: more strokes than this. */
+const STARTER_STROKES_AT_LEAST = 15;
+
 async function newWorld(page: Page) {
 	await page.goto('/worlds');
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
 	await expect(
 		page.getByRole('application', { name: 'Map canvas' }).locator('canvas'),
@@ -260,15 +266,15 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await styleButton.hover();
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
 
-	await chooseStyle(page, atlasStyle);
+	await chooseStyle(page, inkStyle);
 	await styleButton.hover();
-	await expectDrawnIn(page, canvas, atlasStyle, 'light');
+	await expectDrawnIn(page, canvas, inkStyle, 'light');
 
 	// Choosing a style is a change to the world like any other: one undo step.
 	await page.keyboard.press('ControlOrMeta+z');
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
 	await page.keyboard.press('ControlOrMeta+Shift+z');
-	await expectDrawnIn(page, canvas, atlasStyle, 'light');
+	await expectDrawnIn(page, canvas, inkStyle, 'light');
 
 	await chooseStyle(page, parchmentStyle);
 	await styleButton.hover();
@@ -605,6 +611,36 @@ test('renames, exports, imports and deletes worlds', async ({ page }) => {
 	);
 });
 
+test('opens a world again where it was last looked at', async ({ page }) => {
+	await newWorld(page);
+	// The readout is named for what it shows and then for what a press on it does.
+	const zoom = page.getByRole('button', { name: /^\d+\.\d×, Fit world$/ });
+	const opened = await zoom.textContent();
+	await page.keyboard.press('ControlOrMeta+=');
+	await expect(zoom).not.toHaveText(opened ?? '');
+	const closer = await zoom.textContent();
+	// The view is kept once it has rested.
+	await page.waitForTimeout(VIEW_RESTS_MS);
+	await page.reload();
+	await expect(zoom).toHaveText(closer ?? '');
+});
+
+// A world may begin with a starter continent (PLAN D94): strokes like any others, there when it opens.
+test('begins a world with a starter continent, painted as strokes that are painted over like any others', async ({
+	page,
+}) => {
+	await page.goto('/worlds');
+	await makeWorld(page, 'Starter continent');
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await expect(canvas).not.toHaveAttribute('data-scene-revision', '0');
+	const begun = Number(await canvas.getAttribute('data-op-count'));
+	expect(begun).toBeGreaterThan(STARTER_STROKES_AT_LEAST);
+	// Nothing of it is this session's to take back.
+	await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', String(begun + 1));
+});
+
 test('toggles the alignment grid and remembers it', async ({ page }) => {
 	await newWorld(page);
 	await page.getByRole('button', { name: 'Show grid' }).click();
@@ -619,6 +655,25 @@ test('toggles the alignment grid and remembers it', async ({ page }) => {
 		'aria-pressed',
 		'false',
 	);
+});
+
+test('lists the editor’s keys at their own key and from beside the zoom, and takes no tool’s key while it does', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+	await page.keyboard.press('Shift+?');
+	await expect(keys).toBeVisible();
+	await expect(
+		keys.getByRole('region', { name: 'Tools' }).getByText('Land', { exact: true }),
+	).toBeVisible();
+	// A key pressed over the list is the list's: the tool in hand stays in hand.
+	await page.keyboard.press('e');
+	await page.keyboard.press('Escape');
+	await expect(keys).toBeHidden();
+	await expect(page.getByRole('radio', { name: 'Land', exact: true })).toBeChecked();
+	await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+	await expect(keys).toBeVisible();
 });
 
 test('measures a distance and clears it with Escape', async ({ page }) => {

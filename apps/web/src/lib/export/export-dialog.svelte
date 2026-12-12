@@ -14,6 +14,7 @@
 	import { downloadBlob, fileNameOf } from '../download';
 	import type { Editor } from '../editor/editor.svelte';
 	import { notify } from '../notify';
+	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import { previewBounds } from '../worlds/preview';
 	import { DEFAULT_WORLD_NAME } from '../worlds/worlds';
 	import {
@@ -164,7 +165,7 @@
 											{...props}
 											value={each.id}
 											aria-disabled="true"
-											class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+											class={UNAVAILABLE}
 										>
 											{each.label}
 										</ToggleGroup.Item>

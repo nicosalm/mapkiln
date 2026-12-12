@@ -10,6 +10,7 @@
 		class: className,
 		size,
 		variant,
+		children,
 		...restProps
 	}: ToggleGroupPrimitive.ItemProps & ToggleVariants = $props();
 
@@ -32,4 +33,15 @@
 	)}
 	{value}
 	{...restProps}
-/>
+>
+	<!--
+		Where one item is chosen, the Tab key stops at it, as at a radio group's. The primitive stops
+		at whichever item it was last moved to, which a choice made any other way leaves behind, and
+		at none once that item is gone.
+	-->
+	{#snippet child({ props, pressed })}
+		<button type="button" {...props} tabindex={ctx.radio ? (pressed ? 0 : -1) : (props.tabindex as number | undefined)}>
+			{@render children?.({ pressed })}
+		</button>
+	{/snippet}
+</ToggleGroupPrimitive.Item>

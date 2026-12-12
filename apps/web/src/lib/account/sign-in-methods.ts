@@ -19,7 +19,42 @@ const SettingsSchema = z.object({
 	passkeys_enabled: z.boolean().optional(),
 });
 
-/** Reads the sign-in methods Supabase has turned on; none when it cannot be reached. */
+/** The sign-in page waits this long for Supabase to say which ways are on, and no longer. */
+const SETTINGS_WAIT_MS = 4_000;
+/** The ways this browser last read as turned on (PLAN D117). */
+const ENABLED_KEY = 'mapkiln:sign-in-methods';
+
+const KeptMethods = z.object({
+	providers: z.array(z.enum(PROVIDERS)),
+	passkey: z.boolean(),
+	email: z.boolean(),
+});
+
+/**
+ * The ways this browser last read as turned on, for the sign-in page to draw at once while they
+ * are read again; none where nothing is kept.
+ */
+export function rememberedMethods(): EnabledMethods | undefined {
+	try {
+		const kept = KeptMethods.safeParse(JSON.parse(localStorage.getItem(ENABLED_KEY) ?? 'null'));
+		return kept.success ? kept.data : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+function rememberMethods(methods: EnabledMethods): void {
+	try {
+		localStorage.setItem(ENABLED_KEY, JSON.stringify(methods));
+	} catch {
+		// Without storage the page reads them afresh each visit, as it did before.
+	}
+}
+
+/**
+ * Reads the sign-in methods Supabase has turned on, and keeps them for the next visit. Where it
+ * cannot be reached in time: those kept from the last visit, or none.
+ */
 export async function enabledMethods(
 	config: { url: string; publishableKey: string },
 	fetcher: typeof fetch = fetch,
@@ -27,15 +62,18 @@ export async function enabledMethods(
 	try {
 		const response = await fetcher(`${config.url}/auth/v1/settings`, {
 			headers: { apikey: config.publishableKey },
+			signal: AbortSignal.timeout(SETTINGS_WAIT_MS),
 		});
 		const settings = SettingsSchema.parse(await response.json());
-		return {
+		const methods = {
 			providers: PROVIDERS.filter((provider) => settings.external[provider]),
 			passkey: settings.passkeys_enabled ?? false,
 			email: settings.external.email ?? false,
 		};
+		rememberMethods(methods);
+		return methods;
 	} catch {
-		return NONE;
+		return rememberedMethods() ?? NONE;
 	}
 }
 

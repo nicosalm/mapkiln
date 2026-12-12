@@ -91,8 +91,13 @@ export class AccountSession {
 		await this.apply(client, data.session);
 	}
 
+	/**
+	 * Ends the session in this browser, and nowhere else. The session is taken out of the browser
+	 * before the server is told, so it goes offline too, and with the page closed straight after:
+	 * asked first, a server that did not answer left the person signed in.
+	 */
 	async signOut(): Promise<void> {
-		await this.client?.auth.signOut();
+		await this.client?.auth.signOut({ scope: 'local' });
 	}
 
 	private async apply(client: SupabaseClient, session: Session | null) {

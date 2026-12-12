@@ -2,8 +2,9 @@ import { type ColorRole, type ColorScheme, REALMS } from '@map/scene';
 import { FACE_STYLES } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
-import { DEFAULT_STYLE, STYLE_PACKS } from '../registry';
+import { STYLE_PACKS } from '../registry';
 import { atlasStyle as COLOR_STYLE } from './atlas';
+import { inkStyle } from './ink';
 import { parchmentStyle } from './parchment';
 import type { StylePack, SymbolShape } from './types';
 
@@ -26,6 +27,8 @@ const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 const TELLS_REALMS_APART = 25;
 /** A mark's ink and what it lies on differ by at least this, across red, green and blue of 255. */
 const TELLS_MARKS_APART = 120;
+/** A name's ink this far from the water it lies on reads by itself, with no help from its halo. */
+const NAME_READS_APART = 100;
 /** An area's name never stands further off the line between its ends than this share of its length. */
 const MOST_AREA_BEND = 0.15;
 /** No shape of a mark reaches farther from its point than this, on paper. */
@@ -677,6 +680,22 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			},
 		);
 
+		// Regression: Atlas by day set water's names in an ink 61 from its deep water, so a sea's
+		// name over open water showed as its halo alone, hollow.
+		it.each(SCHEMES)(
+			'sets a sea’s or a lake’s name in an ink that reads on the water itself, shallow or deep, in the %s scheme',
+			(scheme) => {
+				for (const id of ['sea', 'lake']) {
+					const rule = style.labels.areas[id];
+					if (!rule) throw new Error(`No rule for ${id}'s name`);
+					const ink = rgb(palette[scheme][rule.color]);
+					for (const role of [terrain.water.shallow, terrain.water.deep]) {
+						expect(apart(ink, rgb(palette[scheme][role]))).toBeGreaterThanOrEqual(NAME_READS_APART);
+					}
+				}
+			},
+		);
+
 		it.each(SCHEMES)(
 			'tells a river’s name from the paper round it, as a mark’s ink is told, in the %s scheme',
 			(scheme) => {
@@ -699,7 +718,7 @@ describe('water by the shore', () => {
 		lightness(rgb(style.palette[scheme][style.terrain.water.shallow]));
 
 	it('deepens away from the shore in Ink and Atlas, by day and by night', () => {
-		for (const style of [DEFAULT_STYLE, COLOR_STYLE]) {
+		for (const style of [inkStyle, COLOR_STYLE]) {
 			for (const scheme of SCHEMES) expect(darker(style, scheme)).toBe(true);
 		}
 	});
@@ -740,8 +759,8 @@ describe('the styles together', () => {
 			},
 		});
 		for (const style of STYLE_PACKS) {
-			expect(shape(style)).toEqual(shape(DEFAULT_STYLE));
-			expect(style.cover).toEqual(DEFAULT_STYLE.cover);
+			expect(shape(style)).toEqual(shape(inkStyle));
+			expect(style.cover).toEqual(inkStyle.cover);
 		}
 	});
 
@@ -756,7 +775,7 @@ describe('the styles together', () => {
 					);
 				};
 				expect(told(COLOR_STYLE)).toBeGreaterThan(0);
-				expect(told(DEFAULT_STYLE)).toBe(0);
+				expect(told(inkStyle)).toBe(0);
 			}
 		}
 	});
@@ -765,7 +784,7 @@ describe('the styles together', () => {
 		for (const part of ['canopy', 'flat'] as const) {
 			const told = ({ palette, terrain }: StylePack) =>
 				apart(rgb(palette.light[terrain[part].dry]), rgb(palette.light[terrain[part].color]));
-			expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 2);
+			expect(told(COLOR_STYLE)).toBeGreaterThan(told(inkStyle) * 2);
 		}
 	});
 
@@ -779,25 +798,25 @@ describe('the styles together', () => {
 		};
 		for (const scheme of SCHEMES) {
 			expect(told(COLOR_STYLE, scheme)).toBeGreaterThanOrEqual(TELLS_APART);
-			expect(told(DEFAULT_STYLE, scheme)).toBe(0);
+			expect(told(inkStyle, scheme)).toBe(0);
 		}
 	});
 
 	it('read warmth alike: the same land is cold, mild or hot in each, and snowed on in each', () => {
 		for (const style of STYLE_PACKS) {
 			expect(style.terrain.ground).toMatchObject({
-				coldAt: DEFAULT_STYLE.terrain.ground.coldAt,
-				coolAt: DEFAULT_STYLE.terrain.ground.coolAt,
-				warmAt: DEFAULT_STYLE.terrain.ground.warmAt,
-				hotAt: DEFAULT_STYLE.terrain.ground.hotAt,
+				coldAt: inkStyle.terrain.ground.coldAt,
+				coolAt: inkStyle.terrain.ground.coolAt,
+				warmAt: inkStyle.terrain.ground.warmAt,
+				hotAt: inkStyle.terrain.ground.hotAt,
 			});
 			expect(style.terrain.snow).toMatchObject({
-				below: DEFAULT_STYLE.terrain.snow.below,
-				band: DEFAULT_STYLE.terrain.snow.band,
-				steepest: DEFAULT_STYLE.terrain.snow.steepest,
-				shed: DEFAULT_STYLE.terrain.snow.shed,
+				below: inkStyle.terrain.snow.below,
+				band: inkStyle.terrain.snow.band,
+				steepest: inkStyle.terrain.snow.steepest,
+				shed: inkStyle.terrain.snow.shed,
 			});
-			expect(style.terrain.ice.below).toBe(DEFAULT_STYLE.terrain.ice.below);
+			expect(style.terrain.ice.below).toBe(inkStyle.terrain.ice.below);
 		}
 	});
 
@@ -806,7 +825,7 @@ describe('the styles together', () => {
 			const { dry, wet } = ground(style, 'light');
 			return apart(dry, wet);
 		};
-		expect(told(COLOR_STYLE)).toBeGreaterThan(told(DEFAULT_STYLE) * 4);
-		expect(told(DEFAULT_STYLE)).toBeGreaterThan(0);
+		expect(told(COLOR_STYLE)).toBeGreaterThan(told(inkStyle) * 4);
+		expect(told(inkStyle)).toBeGreaterThan(0);
 	});
 });

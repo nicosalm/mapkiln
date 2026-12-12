@@ -106,6 +106,27 @@ describe('room notices', () => {
 		expect(onexport).toHaveBeenCalledOnce();
 	});
 
+	// Regression: someone who could only view a world, once shut out of it, was told their changes
+	// were kept and handed a backup of the whole world, which only those who may edit it are given.
+	it('offers no backup and speaks of no changes to someone who could only view the world', async () => {
+		await part(RoomNotices, { room: fakeRoom({ connection: 'refused', refusal: 'forbidden' }) });
+		const notice = page.getByRole('status');
+		await expect
+			.poll(() => notice.query()?.textContent?.trim())
+			.toBe('You can no longer open this world.');
+		expect(notice.getByRole('button').elements()).toEqual([]);
+	});
+
+	it('tells a viewer in the world who can let them edit it, and a visitor nothing', async () => {
+		const viewing = fakeRoom({ role: 'viewer' });
+		await part(RoomNotices, { room: viewing });
+		await expect
+			.poll(() => page.getByRole('status').query()?.textContent)
+			.toContain('Its owner can let you edit it.');
+		await part(RoomNotices, { room: viewing, visitor: true });
+		expect(page.getByRole('status').elements()).toHaveLength(1);
+	});
+
 	it('says nothing for a world that is online and editable', async () => {
 		await part(RoomNotices, { room: fakeRoom(), onexport: () => {} });
 		expect(page.getByRole('status').elements()).toEqual([]);

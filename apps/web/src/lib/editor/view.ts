@@ -25,6 +25,19 @@ export function centeredView(bounds: Bounds, magnification = 1): View {
 	};
 }
 
+/** The view that shows all of a part of the world, as close as the canvas allows. */
+export function viewOf(part: Bounds, world: Bounds, viewport: Viewport): View {
+	return clampToBounds(
+		{
+			...centeredView(part),
+			magnification: clampMagnification(
+				fitPixelsPerMeter(part, viewport) / fitPixelsPerMeter(world, viewport),
+			),
+		},
+		world,
+	);
+}
+
 export function fitPixelsPerMeter(bounds: Bounds, viewport: Viewport): number {
 	const width = bounds.maxX - bounds.minX;
 	const height = bounds.maxY - bounds.minY;

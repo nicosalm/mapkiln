@@ -2,6 +2,7 @@
 	import type { Component } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import KeyCue from './key-cue.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { keyCue } from './shortcuts';
@@ -19,7 +20,7 @@
 		label: string;
 		icon: Component;
 		binding?: string;
-		/** When set, the button is disabled and the tooltip explains why. */
+		/** When set, the button cannot be pressed and the tooltip explains why. */
 		disabledReason?: string;
 		onclick: () => void;
 		side?: 'right' | 'top' | 'left' | 'bottom';
@@ -33,22 +34,22 @@
 <Tooltip.Root>
 	<Tooltip.Trigger>
 		{#snippet child({ props })}
-			<!-- The wrapper keeps the tooltip reachable when the button itself is disabled. -->
-			<span {...props} class="inline-flex">
-				<Button
-					variant="ghost"
-					{size}
-					aria-label={label}
-					aria-pressed={pressed}
-					aria-keyshortcuts={binding ? keyCue(binding) : undefined}
-					class={['relative', pressed && 'bg-surface-hover']}
-					disabled={Boolean(disabledReason)}
-					{onclick}
-				>
-					<Icon />
-					{#if binding}<KeyCue {binding} />{/if}
-				</Button>
-			</span>
+			<Button
+				{...props}
+				variant="ghost"
+				{size}
+				aria-label={label}
+				aria-pressed={pressed}
+				aria-keyshortcuts={binding ? keyCue(binding) : undefined}
+				aria-disabled={disabledReason ? 'true' : undefined}
+				class={['relative', UNAVAILABLE, pressed && 'bg-surface-hover']}
+				onclick={() => {
+					if (!disabledReason) onclick();
+				}}
+			>
+				<Icon />
+				{#if binding}<KeyCue {binding} />{/if}
+			</Button>
 		{/snippet}
 	</Tooltip.Trigger>
 	<!-- The control's name and key, as every tooltip leads with; a disabled one says why below. -->

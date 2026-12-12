@@ -8,6 +8,8 @@
 	interface ToggleGroupContext extends ToggleVariants {
 		spacing?: number;
 		orientation?: "horizontal" | "vertical";
+		/** Whether one item of the group is chosen, as a radio group's is. */
+		radio?: boolean;
 	}
 
 	export function setToggleGroupCtx(props: ToggleGroupContext) {
@@ -50,6 +52,9 @@
 		},
 		get orientation() {
 			return orientation;
+		},
+		get radio() {
+			return restProps.type === "single" && typeof value === "string" && value !== "";
 		},
 	});
 </script>

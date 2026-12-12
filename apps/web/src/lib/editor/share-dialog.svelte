@@ -24,7 +24,7 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { COUNTER_NOTICE_HREF } from '../copyright/notices';
 	import { notify } from '../notify';
-	import { MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { DIALOG_FROM_TOP, MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { InviteRole, Visibility } from '../worlds/cloud';
 	import { joinLink, viewLink, worldLink } from '../worlds/links';
@@ -77,6 +77,10 @@
 
 	$effect(() => {
 		description = sharing.description;
+	});
+	// A listing not gone through with ends with the dialog: opened again, it shows what the world is.
+	$effect(() => {
+		if (!open) listing = false;
 	});
 
 	function chooseVisibility(value: Visibility) {
@@ -162,8 +166,8 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-	<Dialog.Content showCloseButton={false} class="{PANEL} gap-0 p-0 ring-0 sm:max-w-md">
-		<div class={PANEL_HEADER}>
+	<Dialog.Content showCloseButton={false} class="{PANEL} {DIALOG_FROM_TOP} gap-0 p-0 ring-0 sm:max-w-md">
+		<div class="{PANEL_HEADER} shrink-0">
 			<Dialog.Title class={PANEL_TITLE}>Share “{worldName}”</Dialog.Title>
 			<Dialog.Close>
 				{#snippet child({ props })}

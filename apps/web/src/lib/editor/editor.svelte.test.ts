@@ -10,7 +10,7 @@ import {
 	setWorldStyle,
 } from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
-import { atlasStyle, DEFAULT_STYLE, parchmentStyle, WORLD_SETTINGS, worldConfig } from '@map/packs';
+import { DEFAULT_STYLE, inkStyle, parchmentStyle, WORLD_SETTINGS, worldConfig } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import type { OpenWorld } from '../worlds/worlds';
@@ -182,7 +182,7 @@ describe('Editor', () => {
 		});
 
 		it.each<[string, (world: OpenWorld) => void]>([
-			['been given another style', (world) => setWorldStyle(world.session, atlasStyle.id)],
+			['been given another style', (world) => setWorldStyle(world.session, inkStyle.id)],
 			[
 				'been set otherwise',
 				(world) => setWorldSetting(world.session, { id: 'weather.rain', value: 0 }),
@@ -217,6 +217,77 @@ describe('Editor', () => {
 			const { engine, requests } = controlledEngine();
 			new Editor(world, engine);
 			expect(JSON.stringify(requests[0]?.input)).toBe(JSON.stringify(prepared.input));
+		});
+	});
+
+	describe('where a world opens', () => {
+		const CANVAS = { widthPx: 1_000, heightPx: 600 };
+		/** East of the world's middle, so a view on it is told from one on the middle. */
+		const ISLAND_X_M = 1_200_000;
+
+		/** A world with an island east of its middle, and its map derived ahead. */
+		function islandWorld() {
+			const world = testWorld();
+			paintStroke(world.session, {
+				id: 'op_island',
+				target: LAND,
+				shape: [square(ISLAND_X_M)],
+				corridorM: CORRIDOR_M,
+				roughness: 1,
+				now: 0,
+			});
+			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
+			return { world, prepared: { input, derived: deriveMap(input) } };
+		}
+
+		it('opens where it was last looked at, inside the world and no closer than a zoom reaches', () => {
+			const lookedAt = { centerX: 250_000, centerY: -90_000, magnification: 5 };
+			expect(new Editor(testWorld(), immediateEngine, undefined, { lookedAt }).view).toEqual(
+				lookedAt,
+			);
+			const editor = new Editor(testWorld(), immediateEngine, undefined, {
+				lookedAt: { centerX: 9e9, centerY: 0, magnification: 99 },
+			});
+			expect(editor.view).toEqual({
+				centerX: editor.bounds.maxX,
+				centerY: 0,
+				magnification: MAX_MAGNIFICATION,
+			});
+		});
+
+		it('opens on its land where asked to, once its map and the canvas’s size are known', () => {
+			const { world, prepared } = islandWorld();
+			const editor = new Editor(world, immediateEngine, prepared, { onLand: true });
+			const home = editor.view;
+			expect(home.centerX).toBe(0);
+			editor.resize(CANVAS);
+			expect(Math.abs(editor.view.centerX - ISLAND_X_M)).toBeLessThan(SQUARE_HALF_M);
+			expect(editor.view.magnification).toBeGreaterThan(home.magnification);
+			// Once: the view is the person's from then on.
+			editor.fitWorld();
+			const fitted = editor.view;
+			editor.resize({ widthPx: 800, heightPx: 600 });
+			expect(editor.view).toBe(fitted);
+		});
+
+		it('stays at its middle with no land, where it is not asked to, and where the view was moved first', () => {
+			const blank = new Editor(testWorld(), immediateEngine, undefined, { onLand: true });
+			const blankHome = blank.view;
+			blank.resize(CANVAS);
+			expect(blank.view).toBe(blankHome);
+
+			const { world, prepared } = islandWorld();
+			const unasked = new Editor(world, immediateEngine, prepared);
+			const unaskedHome = unasked.view;
+			unasked.resize(CANVAS);
+			expect(unasked.view).toBe(unaskedHome);
+
+			const moved = islandWorld();
+			const editor = new Editor(moved.world, immediateEngine, moved.prepared, { onLand: true });
+			editor.zoomIn();
+			const zoomed = editor.view;
+			editor.resize(CANVAS);
+			expect(editor.view).toBe(zoomed);
 		});
 	});
 
@@ -431,16 +502,16 @@ describe('Editor', () => {
 	// there, so over lifted ground at the world's edge the cursor promised what a press
 	// would not do.
 	describe('style', () => {
-		it('draws a new world in Ink, and in another style as one undo step each', () => {
+		it('draws a new world in the default style, and in another as one undo step each', () => {
 			const editor = new Editor(testWorld(), immediateEngine);
 			expect(editor.style).toBe(DEFAULT_STYLE);
-			editor.setStyle(atlasStyle.id);
-			expect(editor.style).toBe(atlasStyle);
+			editor.setStyle(inkStyle.id);
+			expect(editor.style).toBe(inkStyle);
 			editor.setStyle(parchmentStyle.id);
 			expect(editor.style).toBe(parchmentStyle);
 			editor.setStyle(parchmentStyle.id);
 			editor.undo();
-			expect(editor.style).toBe(atlasStyle);
+			expect(editor.style).toBe(inkStyle);
 			editor.undo();
 			expect(editor.style).toBe(DEFAULT_STYLE);
 			expect(editor.canUndo).toBe(false);
@@ -450,8 +521,8 @@ describe('Editor', () => {
 			const { engine, requests, settle } = controlledEngine();
 			const editor = new Editor(testWorld(), engine);
 			await settle();
-			editor.setStyle(atlasStyle.id);
-			expect(requests.at(-1)?.input.style).toBe(atlasStyle);
+			editor.setStyle(inkStyle.id);
+			expect(requests.at(-1)?.input.style).toBe(inkStyle);
 		});
 
 		// A scene drawn in another style's colors would flash wrong for a frame on every switch.
@@ -459,14 +530,14 @@ describe('Editor', () => {
 			const { engine, settle } = controlledEngine();
 			const editor = new Editor(testWorld(), engine);
 			await settle();
-			editor.setStyle(atlasStyle.id);
-			expect(editor.style).toBe(atlasStyle);
+			editor.setStyle(inkStyle.id);
+			expect(editor.style).toBe(inkStyle);
 			expect(editor.sceneStyle).toBe(DEFAULT_STYLE);
 			const before = editor.scene;
 			await settle();
-			expect(editor.sceneStyle).toBe(atlasStyle);
+			expect(editor.sceneStyle).toBe(inkStyle);
 			expect(editor.scene).not.toBe(before);
-			expect(editor.scene?.terrain.wet).toEqual(atlasStyle.terrain.wet);
+			expect(editor.scene?.terrain.wet).toEqual(inkStyle.terrain.wet);
 		});
 
 		it('keeps the world’s own settings across styles', () => {
@@ -490,8 +561,8 @@ describe('Editor', () => {
 			const world = testWorld();
 			const editor = new Editor(world, immediateEngine);
 			const collaborator = createSession(world.doc, 'collaborator');
-			setWorldStyle(collaborator, atlasStyle.id);
-			expect(editor.style).toBe(atlasStyle);
+			setWorldStyle(collaborator, inkStyle.id);
+			expect(editor.style).toBe(inkStyle);
 			expect(editor.canUndo).toBe(false);
 			collaborator.undo.destroy();
 		});

@@ -13,7 +13,8 @@ const CONTENT_PACKS: readonly ContentPack[] = [fantasyPack];
 export const STYLE_PACKS: readonly StylePack[] = [inkStyle, atlasStyle, parchmentStyle];
 
 export const DEFAULT_CONTENT_PACK = fantasyPack;
-export const DEFAULT_STYLE = inkStyle;
+/** The style a new world is drawn in (PLAN D62), and a world whose own this app does not know. */
+export const DEFAULT_STYLE = atlasStyle;
 
 /** The first content pack the world names that this app knows. */
 export function resolveContentPack(refs: readonly string[]): ContentPack {

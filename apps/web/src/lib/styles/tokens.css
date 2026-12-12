@@ -48,8 +48,8 @@
 	--font-family-ui:
 		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-	/* The site's pages are set in the face the map's names are set in (Kiln Sans, Source Sans 3). */
-	--font-family-site: "Kiln Sans", var(--font-family-ui);
+	/* The site's pages are set in the face the map's names are set in (Kiln Sans, Source Sans 3), and until it has loaded in a face of its measure (`layout.css`). */
+	--font-family-site: "Kiln Sans", "Kiln Sans Fallback", var(--font-family-ui);
 	/* As good as none, and still long enough for an animation to say that it has ended. */
 	--duration-instant: 0.01ms;
 	--duration-fast: 120ms;

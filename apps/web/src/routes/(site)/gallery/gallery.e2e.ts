@@ -5,6 +5,7 @@
 // through Browser Run, which `wrangler dev` runs with the Chrome on this machine (D101).
 import { expect, type Page, test } from '@playwright/test';
 import { freshEmail, signIn } from '../../../lib/testing/accounts';
+import { makeWorld } from '../../../lib/testing/new-world';
 
 const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
 const STROKE_STEPS = 20;
@@ -14,6 +15,8 @@ const WORLD_NAME = 'Untitled world';
 const CARD_WAIT_MS = 90_000;
 /** One look at the gallery for the card's picture, before the page is loaded again. */
 const LOOK_MS = 5_000;
+const PHONE = { width: 390, height: 844 };
+const LAPTOP = { width: 1280, height: 720 };
 
 test.skip(!process.env.ACCOUNTS, 'needs a local Supabase and the realtime Worker');
 
@@ -50,7 +53,7 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 }) => {
 	const ownerName = `Lister ${crypto.randomUUID().slice(0, 8)}`;
 	await signIn(page, freshEmail('lister'));
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 	const worldId = WORLD_PATH.exec(page.url())?.[1] ?? '';
 	await drawLoop(page);
@@ -78,6 +81,12 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	await expect(card).toContainText(ownerName);
 	await expect(card).toContainText('Islands in a cold sea.');
 	await expect(card.getByRole('link', { name: `Vote for ${WORLD_NAME}` })).toContainText('0');
+	// Regression: on a phone a card stood wider than the page, its vote cut off at the edge.
+	await visitor.setViewportSize(PHONE);
+	const cardBox = await card.boundingBox();
+	expect(cardBox?.x).toBeGreaterThanOrEqual(0);
+	expect((cardBox?.x ?? 0) + (cardBox?.width ?? PHONE.width)).toBeLessThanOrEqual(PHONE.width);
+	await visitor.setViewportSize(LAPTOP);
 	await card.getByRole('link', { name: WORLD_NAME, exact: true }).click();
 	await expect(visitor).toHaveURL(new RegExp(`/w/${worldId}$`));
 	await expect(canvasOf(visitor)).toHaveAttribute('data-op-count', '1');

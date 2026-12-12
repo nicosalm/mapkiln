@@ -192,6 +192,37 @@ describe('share dialog', () => {
 		expect(sharing.list).toHaveBeenCalledWith({ id: 'me', name: 'Ada of the Isles' }, '');
 	});
 
+	// Regression: Gallery pressed and the dialog closed with nothing listed, it opened again with
+	// Gallery chosen, as if the world were in the gallery.
+	it('forgets a listing that was not gone through with once it is closed', async () => {
+		signedInAsOwner();
+		const sharing = fakeSharing('owner');
+		const target = document.body.appendChild(document.createElement('main'));
+		onTestFinished(() => {
+			target.remove();
+		});
+		const props = {
+			worldName: 'Aldmere',
+			sharing: sharing as unknown as WorldSharing,
+			selfId: 'me',
+			onleft: vi.fn(),
+		};
+		const screen = await render(PagePart, {
+			target,
+			props: { component: ShareDialog, props: { ...props, open: true } },
+		});
+		const listing = page.getByRole('form', { name: 'List in the gallery' });
+		await page.getByRole('radio', { name: 'Gallery' }).click();
+		await expect.element(listing).toBeVisible();
+		await page.getByRole('button', { name: 'Close' }).click();
+		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+		await screen.rerender({ component: ShareDialog, props: { ...props, open: false } });
+		await screen.rerender({ component: ShareDialog, props: { ...props, open: true } });
+		await expect.element(page.getByRole('radio', { name: 'Private' })).toBeChecked();
+		await expect.element(listing).not.toBeInTheDocument();
+		expect(sharing.list).not.toHaveBeenCalled();
+	});
+
 	it('gives a listed world’s address to copy, and saves its description once changed', async () => {
 		const sharing = fakeSharing('owner', 'listed');
 		await shown(sharing);

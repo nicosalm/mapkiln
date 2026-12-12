@@ -67,6 +67,13 @@
 		ArrowDown: [0, 1],
 	};
 	const KEYS_HINT_ID = 'map-canvas-keys';
+	/**
+	 * The ring round the map while it has the keyboard, in two tones as the keyboard's pointer is:
+	 * the focus ring's own at the edge and the surface's inside it. A style's open sea may be
+	 * either tone, and never both.
+	 */
+	const KEYBOARD_RING =
+		'focus-visible:outline-focus-ring outline-offset-[-2px] focus-visible:outline-2 focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0.5 focus-visible:after:z-10 focus-visible:after:border-2 focus-visible:after:border-surface';
 
 	let host: HTMLDivElement;
 	let renderer = $state.raw<MapRenderer>();
@@ -552,7 +559,7 @@
 	onMount(() => {
 		let disposed = false;
 		const observer = new ResizeObserver(([entry]) => {
-			if (entry) editor.viewport = { widthPx: entry.contentRect.width, heightPx: entry.contentRect.height };
+			if (entry) editor.resize({ widthPx: entry.contentRect.width, heightPx: entry.contentRect.height });
 		});
 		observer.observe(host);
 		host.addEventListener('wheel', onWheel, { passive: false });
@@ -733,7 +740,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
 	bind:this={host}
-	class="focus-visible:outline-focus-ring absolute inset-0 isolate touch-none outline-offset-[-2px] select-none focus-visible:outline-2"
+	class="{KEYBOARD_RING} absolute inset-0 isolate touch-none select-none"
 	style:cursor={cursorStyle}
 	role="application"
 	tabindex={toolAims(activeTool) ? 0 : undefined}

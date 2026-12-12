@@ -10,7 +10,13 @@
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { afterSignIn, providerReturnUrl } from '#lib/account/sign-in.js';
 	import { SignInFlow } from '#lib/account/sign-in-flow.svelte.js';
-	import { type EnabledMethods, enabledMethods, lastUsedMethod, type SignInMethod } from '#lib/account/sign-in-methods.js';
+	import {
+		type EnabledMethods,
+		enabledMethods,
+		lastUsedMethod,
+		rememberedMethods,
+		type SignInMethod,
+	} from '#lib/account/sign-in-methods.js';
 	import SignInForm from '#lib/components/account/sign-in-form.svelte';
 	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
@@ -49,16 +55,28 @@
 		return SEVERAL_ACCOUNTS.test(description) ? SEVERAL_ACCOUNTS_ERROR : PROVIDER_ERROR;
 	}
 
+	/** The ways to sign in: those this browser read last, at once, then those Supabase has on now. */
 	let methods = $state<EnabledMethods | undefined>(undefined);
 	let lastUsed = $state<SignInMethod | undefined>(undefined);
+	/**
+	 * Whether the form is drawn. Its ways stand above the email field, so it waits until they are
+	 * known: drawn before, the field would move down under the pointer as they arrived. A code
+	 * asked for needs none of them.
+	 */
+	const formReady = $derived(
+		methods !== undefined ||
+			accountSession.status === 'second-factor' ||
+			flow?.step.kind === 'code',
+	);
 
 	onMount(() => {
 		lastUsed = lastUsedMethod();
+		methods = rememberedMethods();
 		if (config) void enabledMethods(config).then((enabled) => (methods = enabled));
 	});
 
 	$effect(() => {
-		if (accountSession.status === 'signed-in') void goto(afterSignIn(page.url), { replaceState: true });
+		if (accountSession.status === 'signed-in') void goto(afterSignIn(page.url), { replace: true });
 	});
 </script>
 
@@ -73,7 +91,9 @@
 			<p class="text-fg-muted">New here? Signing in makes your account.</p>
 		</div>
 
-		{#if flow}
+		{#if !flow}
+			<p class="text-fg-muted">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
+		{:else if formReady}
 			<SignInForm
 				{flow}
 				{methods}
@@ -83,17 +103,17 @@
 				secondFactor={accountSession.status === 'second-factor'}
 				onstartover={() => void accountSession.signOut()}
 			/>
-		{:else}
-			<p class="text-fg-muted">This copy of {SITE.name} has no accounts. Worlds stay in this browser.</p>
 		{/if}
 
-		<!-- A block, not a flex row: the widget's box is empty unless Cloudflare asks something of the person, and takes no gap then. -->
-		<div>
-			{#if flow && captcha && TURNSTILE_SITE_KEY}<Turnstile siteKey={TURNSTILE_SITE_KEY} tokens={captcha} />{/if}
-			<p class="text-fg-muted text-sm">
-				By continuing you agree to the <a class={LINK} href="/terms">Terms of Service</a> and the
-				<a class={LINK} href="/privacy">Privacy policy</a>.
-			</p>
-		</div>
+		<!-- Under the form, so it comes with it. A block, not a flex row: the widget's box is empty unless Cloudflare asks something of the person, and takes no gap then. -->
+		{#if !flow || formReady}
+			<div>
+				{#if flow && captcha && TURNSTILE_SITE_KEY}<Turnstile siteKey={TURNSTILE_SITE_KEY} tokens={captcha} />{/if}
+				<p class="text-fg-muted text-sm">
+					By continuing you agree to the <a class={LINK} href="/terms">Terms of Service</a> and the
+					<a class={LINK} href="/privacy">Privacy policy</a>.
+				</p>
+			</div>
+		{/if}
 	</section>
 </div>

@@ -1,7 +1,8 @@
 // A request to the admin area is checked here, before any load or action of it runs (PLAN D45).
 // A page's head is written here, since the pages are drawn in the browser: a public page of the
 // site is given its own name and summary, and the page of a world that is not private the world's
-// name and picture (D116). Every answer leaves with the app's security headers, and says it is not
+// name and picture (D116), and a page of the site asks for the faces it is set in along with
+// itself. Every answer leaves with the app's security headers, and says it is not
 // to be listed by a search engine unless it is a page the sitemap names, at the site's own address.
 import type { Handle } from '@sveltejs/kit/hooks';
 import { adminAccess } from '#lib/server/admin/access.js';
@@ -9,6 +10,7 @@ import { withHead } from '#lib/server/head.js';
 import { withHeaders, withSecurityHeaders } from '#lib/server/headers.js';
 import { mayBeListed, NOT_LISTED } from '#lib/server/indexing.js';
 import { namedWorld } from '#lib/server/named-world.js';
+import { preloadedFor } from '#lib/server/preload.js';
 import { ADMINS } from '#lib/server/staff.js';
 import { anonSupabase, requestSupabase } from '#lib/server/supabase.js';
 import { worldPageOf } from '#lib/worlds/links.js';
@@ -29,6 +31,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const world = worldId ? await namedWorld(anonSupabase(), worldId) : undefined;
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => withHead(html, url, world),
+		preload: preloadedFor(event.route.id),
 	});
 	// While developing, an editor's preview pane shows the app inside a frame of its own.
 	const answer = withSecurityHeaders(response, { framed: dev });

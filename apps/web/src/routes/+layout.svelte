@@ -8,9 +8,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { dropServedHead } from '#lib/served-head.js';
 	import { supabase } from '#lib/supabase/client.js';
-	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { setCloudContext } from '#lib/worlds/cloud.js';
-	import { sendThumbnails } from '#lib/worlds/thumbnail-uploads.js';
 	import { REALTIME_URL } from '$app/env/public';
 	import { onNavigate } from '$app/navigation';
 	import type { LayoutProps } from './$types';
@@ -25,14 +23,25 @@
 	const cloud = client && REALTIME_URL ? { client, realtimeUrl: REALTIME_URL, accounts: accountSession } : undefined;
 	setCloudContext(cloud);
 
-	// Signing in moves this browser's guest worlds to the account (PLAN D99), on any page.
+	// Signing in moves this browser's guest worlds to the account (PLAN D99), on any page. What
+	// moves them is read once someone is signed in: a visitor's page loads none of it.
 	$effect(() => {
-		if (cloud && accountSession.status === 'signed-in') void claims.claimAll(cloud);
+		if (!cloud || accountSession.status !== 'signed-in') return;
+		void import('#lib/worlds/claim.svelte.js').then(({ claims }) => claims.claimAll(cloud));
 	});
 
 	// The pictures this browser draws of the account's own worlds go to R2 as their thumbnails.
 	$effect(() => {
-		if (cloud && accountSession.status === 'signed-in') return sendThumbnails(cloud);
+		if (!cloud || accountSession.status !== 'signed-in') return;
+		let stop: (() => void) | undefined;
+		let signedOut = false;
+		void import('#lib/worlds/thumbnail-uploads.js').then(({ sendThumbnails }) => {
+			if (!signedOut) stop = sendThumbnails(cloud);
+		});
+		return () => {
+			signedOut = true;
+			stop?.();
+		};
 	});
 </script>
 

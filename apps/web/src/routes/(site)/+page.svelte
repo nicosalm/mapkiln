@@ -50,12 +50,12 @@
 	import FounderFrame from '#lib/billing/founder-frame.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
-	import { HERO_START_ID, HOME_PATH, PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
+	import { GALLERY_PATH, HERO_START_ID, HOME_PATH, PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME, TODO_FRAME_INSET } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE } from '#lib/styles/type.js';
-	import { startWorld } from '#lib/worlds/start.js';
+	import { startDrawing } from '#lib/worlds/start-drawing.js';
 	import { page } from '$app/state';
 
 	const dark = $derived(mode.current === 'dark');
@@ -134,9 +134,11 @@
 	<div class="flex flex-col gap-7 lg:pb-10">
 		<h1 class="text-5xl leading-none font-semibold tracking-tight text-balance sm:text-7xl">{SITE.tagline}</h1>
 		<p class={LEDE}>{PUBLIC_PAGE_WORDS[HOME_PATH].summary}</p>
-		<div class="flex flex-wrap items-center gap-x-6 gap-y-3 max-sm:hidden">
-			<Button id={HERO_START_ID} size="lg" onclick={startWorld}>Start drawing</Button>
-			<a href="/gallery" class={TEXT_LINK}>Browse the gallery</a>
+		<!-- A phone is led to the gallery (PLAN D94): the editor needs a larger screen, and worlds are viewed by touch. -->
+		<div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+			<Button id={HERO_START_ID} size="lg" onclick={() => startDrawing()} class="max-sm:hidden">Start drawing</Button>
+			<Button href={GALLERY_PATH} size="lg" class="sm:hidden">Browse the gallery</Button>
+			<a href={GALLERY_PATH} class="{TEXT_LINK} max-sm:hidden">Browse the gallery</a>
 		</div>
 		<p class={CAPTION}>
 			<span class="max-sm:hidden">It's free, and you can start without an account.</span>
@@ -292,7 +294,7 @@
 	<section aria-labelledby="gallery" class="flex flex-col gap-8">
 		<div class="flex flex-wrap items-baseline justify-between gap-4">
 			<h2 id="gallery" class={H2}>From the gallery</h2>
-			<a href="/gallery" class={TEXT_LINK}>Browse the gallery</a>
+			<a href={GALLERY_PATH} class={TEXT_LINK}>Browse the gallery</a>
 		</div>
 		<ul class="grid grid-cols-2 gap-6 lg:grid-cols-4">
 			{#each gallery as sources, i (i)}
@@ -334,7 +336,7 @@
 			</div>
 			<div>
 				<dt class="font-semibold">Ultimate, $72 a year</dt>
-				<dd class="text-fg-muted">No limit on worlds or editors, and commercial use of what you export.</dd>
+				<dd class="text-fg-muted">1,000 cloud worlds, no limit on editors, and commercial use of what you export.</dd>
 			</div>
 			<p class={CAPTION}>Regular and Ultimate open when the founder offer ends.</p>
 		</dl>
@@ -348,8 +350,12 @@
 		account={accountSession.account}
 	/>
 
-	<section aria-labelledby="start" class="flex flex-col items-start gap-5">
+	<!-- Left off a phone, where no world can be started. -->
+	<section aria-labelledby="start" class="flex flex-col items-start gap-5 max-sm:hidden">
 		<h2 id="start" class={H2}>Start with a blank world or a continent generated from a seed.</h2>
-		<Button size="lg" onclick={startWorld} class="max-sm:hidden">Start drawing</Button>
+		<div class="flex flex-wrap items-center gap-3">
+			<Button size="lg" onclick={() => startDrawing()}>Start drawing</Button>
+			<Button size="lg" variant="outline" onclick={() => startDrawing('starter')}>Starter continent</Button>
+		</div>
 	</section>
 </div>

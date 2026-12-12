@@ -57,7 +57,8 @@
 
 <div class="{SITE_COLUMN} flex flex-col gap-10 py-8">
 	{#if data.cards.length > 0}
-		<ul class="grid gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
+		<!-- One column is said outright: a column left to size itself takes a card's picture at its own width, past a phone's edge. -->
+		<ul class="grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
 			{#each data.cards as { card, mark } (card.id)}
 				<GalleryCard {card} {mark} signInHref={signIn} vote={voteFor(card.id)} />
 			{/each}

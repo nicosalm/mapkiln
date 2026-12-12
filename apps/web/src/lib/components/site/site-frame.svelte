@@ -1,9 +1,11 @@
 <!--
 	What stands around every page but the editor, and around the page shown in place of one that
-	could not be (PLAN D115): the page scrolls under the bar, which stays put, solid. A page of the
-	site is set in the site's face, Kiln Sans, and ends in the footer, which stands at the window's
-	foot when the page is shorter. A page of the app (Your worlds, Account, Admin) is set in the
-	interface's face at the editor's sizes, with no footer.
+	could not be (PLAN D115): the page scrolls under the bar, which stays put, solid. It scrolls
+	with the window, as any page of the web does, so a page opens at its top, Back returns to where
+	a page was left, and the keys that scroll a page scroll this one. A page of the site is set in
+	the site's face, Kiln Sans, and ends in the footer, which stands at the window's foot when the
+	page is shorter. A page of the app (Your worlds, Account, Admin) is set in the interface's face
+	at the editor's sizes, with no footer.
 -->
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
@@ -12,6 +14,9 @@
 	import { listWorlds } from '../../worlds/world-list';
 	import SiteFooter from './site-footer.svelte';
 	import SiteHeader from './site-header.svelte';
+
+	/** What the page's styles know the frame by (`layout.css`): the window keeps room for its scroll bar under one. */
+	const SITE_FRAME_SLOT = 'site-frame';
 
 	let { family = 'site', children }: { family?: 'site' | 'app'; children: Snippet } = $props();
 
@@ -42,12 +47,10 @@
 	});
 </script>
 
-<div class={['bg-surface-sunken h-full overflow-y-auto', family === 'site' && 'font-site']}>
-	<div class="flex min-h-full flex-col">
-		<SiteHeader {start} {current} heroStart={current === '/'} />
-		<main class="flex-1">
-			{@render children()}
-		</main>
-		{#if family === 'site'}<SiteFooter />{/if}
-	</div>
+<div class={['bg-surface-sunken flex min-h-full flex-col', family === 'site' && 'font-site']} data-slot={SITE_FRAME_SLOT}>
+	<SiteHeader {start} {current} heroStart={current === '/'} />
+	<main class="flex-1">
+		{@render children()}
+	</main>
+	{#if family === 'site'}<SiteFooter />{/if}
 </div>

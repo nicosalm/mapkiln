@@ -7,6 +7,12 @@ export const FOUNDER_CHECKOUT_API = '/api/founder/checkout';
 export const PURCHASE_PARAM = 'purchase';
 export const FOUNDER_PURCHASE = 'founder';
 
+/**
+ * The places the founder lifetime is sold in (PLAN D87): what the offer's copy says, and what is
+ * drawn until the offer itself is read, which says how many there are.
+ */
+export const FOUNDER_PLACES = 200;
+
 export interface OfferState {
 	places: number;
 	sold: number;

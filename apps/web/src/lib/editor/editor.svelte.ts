@@ -94,6 +94,7 @@ import {
 } from '@map/scene';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
 import { notify } from '../notify';
+import { landFrame } from '../worlds/preview';
 import type { OpenWorld } from '../worlds/worlds';
 import { BendEditing } from './bends.svelte';
 import { type BrushSizing, brushSizing } from './brush';
@@ -166,6 +167,7 @@ import {
 import { StrokeTrail } from './trail.svelte';
 import {
 	centeredView,
+	clampMagnification,
 	clampToBounds,
 	contains,
 	type Point,
@@ -173,6 +175,7 @@ import {
 	screenToWorld,
 	type View,
 	type Viewport,
+	viewOf,
 	worldToScreen,
 	zoomAt,
 } from './view';
@@ -368,6 +371,8 @@ const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over lan
 const FIRST_REALM_COLOR = 1;
 const HALF = 0.5;
 const FULL_TURN = Math.PI * 2;
+/** The canvas's size until it is measured. */
+const UNMEASURED: Viewport = { widthPx: 1, heightPx: 1 };
 /** The round a sea's reach is drawn as, while its handle is dragged, has this many sides. */
 const REACH_DRAFT_SIDES = 96;
 
@@ -401,8 +406,17 @@ export interface PreparedMap {
 	derived: Derived;
 }
 
+/** Where a world opens (see the editor's constructor). */
+export interface Opening {
+	/** Where it was last looked at. */
+	lookedAt?: View;
+	/** Whether a world with nowhere it was last looked at opens on its land. */
+	onLand?: boolean;
+}
+
 export class Editor {
-	readonly world: OpenWorld;
+	/** The world open here. A guest's goes on as a cloud world once signing in has claimed it (`join`). */
+	world = $state.raw<OpenWorld>() as OpenWorld;
 	readonly bounds: Bounds;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
@@ -598,7 +612,11 @@ export class Editor {
 	 */
 	#brushPx = $state({ paints: BRUSH_DEFAULT_PX, draws: ROUTE_BRUSH_DEFAULT_PX });
 	view = $state.raw<View>({ centerX: 0, centerY: 0, magnification: HOME_MAGNIFICATION });
-	viewport = $state.raw<Viewport>({ widthPx: 1, heightPx: 1 });
+	viewport = $state.raw<Viewport>(UNMEASURED);
+	/** The view the world opened with: a view still this one has not been moved. */
+	#home: View;
+	/** Whether the world's land is still to be brought into view (`frameLand`). */
+	#landUnseen = false;
 	canUndo = $state(false);
 	canRedo = $state(false);
 	/** Whether every change is committed to this browser's storage. */
@@ -658,8 +676,10 @@ export class Editor {
 	/**
 	 * `prepared` is the world's map derived ahead of time: if it is of the world as it stands,
 	 * the editor shows it at once and asks the engine for nothing until the world changes.
+	 * `opening` says where the world opens: where it was last looked at, or else on its land, if
+	 * that is asked for and it has any, or else at its middle.
 	 */
-	constructor(world: OpenWorld, engine: Engine, prepared?: PreparedMap) {
+	constructor(world: OpenWorld, engine: Engine, prepared?: PreparedMap, opening: Opening = {}) {
 		this.world = world;
 		this.name = world.summary.name;
 		this.#engine = engine;
@@ -696,7 +716,15 @@ export class Editor {
 			relief: this.content.relief[0]?.id ?? null,
 			cover: this.content.cover[0]?.id ?? null,
 		};
-		this.view = centeredView(this.bounds, HOME_MAGNIFICATION);
+		const { lookedAt, onLand = false } = opening;
+		this.view = lookedAt
+			? clampToBounds(
+					{ ...lookedAt, magnification: clampMagnification(lookedAt.magnification) },
+					this.bounds,
+				)
+			: centeredView(this.bounds, HOME_MAGNIFICATION);
+		this.#home = this.view;
+		this.#landUnseen = onLand && !lookedAt;
 		world.doc.on('update', this.#onDocUpdate);
 		world.session.undo.on('stack-item-added', this.#onUndoStack);
 		world.session.undo.on('stack-item-popped', this.#onUndoStack);
@@ -2994,6 +3022,25 @@ export class Editor {
 		this.view = centeredView(this.bounds);
 	}
 
+	/** The canvas has been measured, or has changed size. */
+	resize(viewport: Viewport): void {
+		this.viewport = viewport;
+		this.frameLand();
+	}
+
+	/**
+	 * Brings the world's land into view, once, for a world that opened with nowhere it was last
+	 * looked at: framed as its card frames it, once its first map says where the land lies and the
+	 * canvas has a size. A world with no land stays at its middle, and a view moved meanwhile stays.
+	 */
+	private frameLand(): void {
+		const { scene, viewport } = this;
+		if (!this.#landUnseen || !scene || viewport === UNMEASURED) return;
+		this.#landUnseen = false;
+		const land = landFrame(scene);
+		if (land && this.view === this.#home) this.view = viewOf(land, this.bounds, viewport);
+	}
+
 	private trackSave(): void {
 		this.#pendingSaves += 1;
 		this.saveState = 'saving';
@@ -3032,6 +3079,14 @@ export class Editor {
 			frame: this.frame,
 			bounds: this.bounds,
 		});
+	}
+
+	/**
+	 * The world goes on as the cloud world it has become (PLAN D99): the same document and
+	 * session, now with its room. Nothing drawn or selected changes.
+	 */
+	join(world: OpenWorld): void {
+		this.world = world;
 	}
 
 	/**
@@ -3080,6 +3135,7 @@ export class Editor {
 		this.#settling = this.#settling.filter((settling) => settling.revision > revision);
 		const settlesAt = this.nameHold?.settlesAt;
 		if (settlesAt !== undefined && settlesAt <= revision) this.nameHold = undefined;
+		this.frameLand();
 		this.pointAgain();
 		this.aimAgain();
 		void this.peaks.refresh();

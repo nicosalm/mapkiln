@@ -35,6 +35,35 @@
 	font-display: swap;
 }
 
+/*
+ * What a page is set in until Kiln Sans has loaded: Arial, which a Mac and Windows both have (or
+ * a face cut to its widths, where a system has one of those), brought to Kiln Sans's own width
+ * and line, so the text stays where it is when Kiln Sans comes. The measures follow from the
+ * two faces' own tables: `size-adjust` is the mean advance of English text in Kiln Sans over
+ * Arial's, each as a share of its em (0.4158 over 0.4412 at 400, 0.4281 over 0.4770 at 600), and
+ * the line is Kiln Sans's ascent and descent (1,024 and 400 of an em of 1,000) over that.
+ */
+@font-face {
+	font-family: "Kiln Sans Fallback";
+	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+	font-weight: 400 500;
+	size-adjust: 94.23%;
+	ascent-override: 108.67%;
+	descent-override: 42.45%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Kiln Sans Fallback";
+	src:
+		local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+	font-weight: 600 700;
+	size-adjust: 89.73%;
+	ascent-override: 114.12%;
+	descent-override: 44.58%;
+	line-gap-override: 0%;
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
@@ -209,8 +238,23 @@
 	body {
 		height: 100%;
 	}
+	/*
+	 * A page under the site's bar scrolls with the window, which keeps room for its scroll bar
+	 * whether or not the page is long enough to have one: the bar and the page's column then stand
+	 * in one place on every page. The editor fills the window and scrolls nowhere, so it keeps none.
+	 */
+	html:has([data-slot="site-frame"]) {
+		scrollbar-gutter: stable;
+	}
 	body {
 		@apply bg-surface text-fg font-sans antialiased;
+	}
+	/*
+	 * A link in running text shows the keyboard on it as every control does. Left to the browser,
+	 * its outline took the ring's color at half strength, a hairline that barely showed.
+	 */
+	a:focus-visible {
+		@apply ring-focus-ring/50 rounded-sm ring-3 outline-none;
 	}
 }
 

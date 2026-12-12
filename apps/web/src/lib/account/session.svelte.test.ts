@@ -105,7 +105,9 @@ describe('account session', () => {
 		expect(accounts.account?.photo).toBeUndefined();
 	});
 
-	it('becomes a guest again on signing out', async () => {
+	// Regression: signing out asked the server first, so offline, or with the page closed before
+	// the answer, this browser stayed signed in.
+	it('becomes a guest again on signing out, which ends this browser’s session whatever the server answers', async () => {
 		const accounts = new AccountSession();
 		const { client, emit, signOut } = fakeClient({
 			display_name: 'Ada',
@@ -116,7 +118,7 @@ describe('account session', () => {
 		emit(session('u1', 'ada@example.com'));
 		await vi.waitFor(() => expect(accounts.status).toBe('signed-in'));
 		await accounts.signOut();
-		expect(signOut).toHaveBeenCalledOnce();
+		expect(signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
 		emit(null);
 		await vi.waitFor(() => expect(accounts.status).toBe('guest'));
 		expect(accounts.account).toBeUndefined();

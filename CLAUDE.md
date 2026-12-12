@@ -70,7 +70,9 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - The same action has the same name, icon and shortcut everywhere.
 - One bar stands over every page but the editor (`site-header.svelte`), and a page to work in opens with `page-head.svelte`: its name, and what acts on the whole page at the row's other end (PLAN D115). A page's own actions go in its head, never in the bar, and a page with more than one view ends its head in `page-tabs.svelte`, each view with an address of its own. A policy is written in `policy-page.svelte`, each of its sections a `policy-section.svelte`.
 - Something being done right now is named inside `<Busy>` (`components/busy.svelte`), whose dots move: Saving, Exporting. An ellipsis that says a dialog follows is written as text.
+- A page under the site's bar scrolls with the window, which keeps room for its scroll bar (`site-frame.svelte`, PLAN D121). Never give a page a scroller of its own: the bar moved aside, pages opened part way down and the window scrolled as well.
 - A scale (the zoom, a name's or a peak's size) is shown as times, always to one decimal place so its width holds: 1.0×, 1.2×, 16.0×. Never as a percent (`timesOf`).
+- A key the editor answers to is bound from `shortcuts.ts`, `tools.ts` or `stages.ts` and listed in `key-list.ts`, which the keys dialog and Help show (PLAN D123). A test fails until a new key is listed.
 - A key named in a sentence (a tool's hint) is written with `keyCap` and shown as a key cap, called what the keyboard in use calls it (`#lib/editor/shortcuts.ts`, `keyed-text.svelte`): Option on an Apple keyboard, Alt on any other. Never spell a key out in the words.
 
 **Copy** (PLAN D96, D97)
@@ -94,7 +96,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 - Anything that looks interactive is interactive; anything interactive looks it.
 - No controls for features that don't exist yet: no "coming soon" buttons, no dead menu items.
-- Disabled controls say why (a tooltip with the reason and how to enable it).
+- Disabled controls say why (a tooltip with the reason and how to enable it). Such a control keeps `aria-disabled` and the `UNAVAILABLE` look (`styles/surfaces.ts`), never `disabled` inside a wrapper: it stays one stop of the Tab key, so the keyboard can read why (PLAN D123).
 - Handles appear only where dragging works. Snap highlights appear only when releasing will actually snap. Previews match the committed result.
 
 ## Tests

@@ -15,6 +15,7 @@ export const PUBLIC_PAGES = [
 	GALLERY_PATH,
 	'/pricing',
 	'/about',
+	'/help',
 	'/terms',
 	'/privacy',
 	'/copyright',
@@ -50,6 +51,11 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	'/about': {
 		name: 'About',
 		summary: 'How MapKiln works out a map from what you draw, and who makes it.',
+	},
+	'/help': {
+		name: 'Help',
+		summary:
+			'What each tool in MapKiln does, the editor’s keyboard shortcuts, and how to export and share a world.',
 	},
 	'/terms': {
 		name: 'Terms of Service',
@@ -134,7 +140,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 			{ label: 'About', href: '/about' },
 		],
 	},
-	{ label: 'Help', links: [{ label: 'Help' }, { label: 'Contact' }] },
+	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },
 	{ label: 'Community', links: [{ label: 'Discord' }, { label: 'GitHub' }] },
 	{
 		label: 'Legal',

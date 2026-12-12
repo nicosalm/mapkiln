@@ -96,6 +96,19 @@ describe('map canvas, naming', () => {
 		expect(editor.pointed).toBeUndefined();
 	});
 
+	// Regression: the ring that says the map has the keyboard was the focus ring's blue alone, which
+	// the open sea of a world in Atlas is too, so over water it could not be told from the map.
+	it('rings the map in two tones while it has the keyboard, so the ring shows on any ground', async () => {
+		await shown();
+		focusCanvas();
+		await userEvent.keyboard('{ArrowRight}');
+		const host = canvas().element();
+		await expect.poll(() => getComputedStyle(host).outlineWidth).toBe('2px');
+		const inner = getComputedStyle(host, '::after');
+		expect(inner.borderTopWidth).toBe('2px');
+		expect(inner.borderTopColor).not.toBe(getComputedStyle(host).outlineColor);
+	});
+
 	it('moves the map under the pointer at the canvas’s edge, so the pointer reaches all of it', async () => {
 		const editor = await shown();
 		focusCanvas();

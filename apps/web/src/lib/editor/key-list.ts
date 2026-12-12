@@ -1,0 +1,157 @@
+// The editor's keys in one list (PLAN D98), shown in the editor at a key and on the Help page.
+// It is drawn from what the key handler binds (`TOOLS`, `STAGES`, `SHORTCUTS`) and what the map
+// answers to while it has the keyboard, so it names no key that does nothing and leaves out none
+// that does.
+import type { ContentPack } from '@map/packs';
+import { AREA_OPTION_KEYS, keyCap, SHORTCUTS, type ShortcutAction } from './shortcuts';
+import { STAGES, type StageId } from './stages';
+import { type ToolDef, toolLabel, toolsOf } from './tools';
+
+/** What the list is called, wherever it is opened from. */
+export const KEYS_LABEL = 'Keyboard shortcuts';
+
+/** A key, or keys pressed together, and what they do. */
+export interface KeyEntry {
+	label: string;
+	/** A binding as the key handler takes it: "$mod+z". */
+	binding?: string;
+	/** Keys the map answers to, named in a few words (`keyCap`), where they are no binding. */
+	keys?: string;
+}
+
+export interface KeyGroup {
+	id: string;
+	label: string;
+	entries: KeyEntry[];
+}
+
+const bound = (label: string, action: ShortcutAction): KeyEntry => ({
+	label,
+	binding: SHORTCUTS[action],
+});
+const tool = (def: ToolDef, content: ContentPack): KeyEntry => ({
+	label: toolLabel(def, content),
+	binding: def.shortcut,
+});
+
+const ARROWS = ['↑', '↓', '←', '→'].map(keyCap).join(' ');
+const FIRST_OPTION = AREA_OPTION_KEYS[0];
+const LAST_OPTION = AREA_OPTION_KEYS[AREA_OPTION_KEYS.length - 1];
+/** The stage someone who may only view a world is kept to. */
+const VIEW_STAGE: StageId = 'view';
+
+/** Every stage's tools once each, in the order the stages come. */
+function toolsOfEveryStage(content: ContentPack): ToolDef[] {
+	const seen = new Set<ToolDef>();
+	for (const stage of STAGES) for (const def of toolsOf(stage.id, content)) seen.add(def);
+	return [...seen];
+}
+
+/**
+ * The keys, in groups. `editing` is whether the world may be changed here: where it is only
+ * viewed, the keys that change it do nothing and are left out.
+ */
+export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
+	const view: KeyGroup = {
+		id: 'view',
+		label: 'View',
+		entries: [
+			bound('Zoom in', 'zoomIn'),
+			bound('Zoom out', 'zoomOut'),
+			bound('Fit world', 'fit'),
+			bound('Show or hide the grid', 'grid'),
+			{ label: 'Pan while held', keys: keyCap('Space') },
+			bound('Find a name', 'find'),
+			bound(KEYS_LABEL, 'keys'),
+		],
+	};
+	const map: KeyGroup = {
+		id: 'map',
+		label: 'On the map, with a tool that points',
+		entries: [
+			{ label: 'Move the pointer', keys: ARROWS },
+			{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
+			{
+				label: editing
+					? 'Select, name, place or draw at the pointer'
+					: 'Select what is named at the pointer',
+				keys: keyCap('Enter'),
+			},
+			...(editing
+				? [
+						{
+							label: 'Place exactly there, or leave a road’s end free',
+							keys: `${keyCap('Alt')} ${keyCap('Enter')}`,
+						},
+						{ label: 'Rename the selected name', keys: keyCap('F2') },
+						{ label: 'Remove what is selected', keys: keyCap('Delete') },
+					]
+				: []),
+			{ label: 'Back out of what is under way, then close the panel', keys: keyCap('Escape') },
+		],
+	};
+	if (!editing) {
+		return [
+			{
+				id: 'tools',
+				label: 'Tools',
+				entries: toolsOf(VIEW_STAGE, content).map((def) => tool(def, content)),
+			},
+			view,
+			map,
+		];
+	}
+	return [
+		{
+			id: 'stages',
+			label: 'Stages',
+			entries: STAGES.map((stage) => ({ label: stage.label, binding: stage.shortcut })),
+		},
+		{
+			id: 'tools',
+			label: 'Tools',
+			entries: [
+				...toolsOfEveryStage(content).map((def) => tool(def, content)),
+				{
+					label: 'A tool’s options, in the order shown',
+					keys: `${keyCap(FIRST_OPTION)} to ${keyCap(LAST_OPTION)}`,
+				},
+			],
+		},
+		view,
+		{
+			id: 'changes',
+			label: 'Changes',
+			entries: [
+				bound('Undo', 'undo'),
+				bound('Redo', 'redo'),
+				bound('Smaller brush', 'brushSmaller'),
+				bound('Larger brush', 'brushLarger'),
+			],
+		},
+		{
+			id: 'name',
+			label: 'A selected name',
+			entries: [
+				bound('Hide or show it', 'nameHidden'),
+				bound('Smaller', 'barSmaller'),
+				bound('Larger', 'barLarger'),
+				bound('Reset size', 'barSize'),
+				bound('Default placement', 'barDefault'),
+				bound('Description', 'barDescribe'),
+			],
+		},
+		{
+			id: 'peak',
+			label: 'A selected peak',
+			entries: [
+				bound('Smaller', 'barSmaller'),
+				bound('Larger', 'barLarger'),
+				bound('Reset size', 'barSize'),
+				bound('Volcano', 'peakShape'),
+				bound('Reset peak', 'barDefault'),
+			],
+		},
+		map,
+	];
+}

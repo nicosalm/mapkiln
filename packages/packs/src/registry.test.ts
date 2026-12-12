@@ -13,13 +13,13 @@ describe('pack registry', () => {
 		expect(resolveStyle('builtin:parchment')).toBe(parchmentStyle);
 	});
 
-	it('draws a world in Ink unless it asks for another of the styles offered', () => {
-		expect(DEFAULT_STYLE).toBe(inkStyle);
+	it('draws a world in Atlas unless it asks for another of the styles offered', () => {
+		expect(DEFAULT_STYLE).toBe(atlasStyle);
 		expect(STYLE_PACKS).toEqual([inkStyle, atlasStyle, parchmentStyle]);
 	});
 
 	it('falls back to the defaults for unknown references', () => {
 		expect(resolveContentPack(['pack:from-the-future'])).toBe(fantasyPack);
-		expect(resolveStyle('style:missing')).toBe(inkStyle);
+		expect(resolveStyle('style:missing')).toBe(DEFAULT_STYLE);
 	});
 });

@@ -7,6 +7,7 @@ import {
 	exportWorldFile,
 	importWorldFile,
 	migrate,
+	paintStroke,
 	readMeta,
 	SCHEMA_VERSION,
 	type Session,
@@ -15,6 +16,8 @@ import {
 	type WorldInit,
 	type WorldMeta,
 } from '@map/doc';
+import { starterContinent } from '@map/engine';
+import { DEFAULT_STYLE, resolveContentPack, starterGenerator } from '@map/packs';
 import { SITE } from '@map/shared';
 import type { Refusal, Role } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
@@ -23,6 +26,7 @@ import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 import type { Account } from '../account/session.svelte';
 import { downloadBlob, fileNameOf } from '../download';
 import { WORLD_FRAME, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../editor/config';
+import { worldBounds } from '../editor/derive-input';
 import {
 	indexedDbFoldStore,
 	indexedDbPreviewStore,
@@ -49,6 +53,9 @@ const ENGINE_VERSION = 1;
 /** The author a visitor by public link would sign edits with; they make none (the room keeps none). */
 const VISITOR_ID = 'visitor';
 
+/** The content packs a new world names. */
+const NEW_WORLD_PACKS = ['builtin:fantasy'];
+
 /** A new world's settings. The seed here is a fixed one for tests: see `newWorldInit`. */
 export const NEW_WORLD_INIT: WorldInit = {
 	engineVersion: ENGINE_VERSION,
@@ -61,8 +68,8 @@ export const NEW_WORLD_INIT: WorldInit = {
 	},
 	surfaceDefault: 'water',
 	units: 'km',
-	packs: ['builtin:fantasy'],
-	defaultStyle: 'builtin:ink',
+	packs: NEW_WORLD_PACKS,
+	defaultStyle: DEFAULT_STYLE.id,
 };
 
 /**
@@ -173,8 +180,46 @@ async function register(doc: Y.Doc, givenName: string): Promise<string> {
 	return id;
 }
 
-export async function createWorld(name = DEFAULT_WORLD_NAME): Promise<string> {
-	return register(createWorldDoc(newWorldInit()), name);
+/** What a new world begins with (PLAN D94): nothing painted, or a starter continent. */
+export type WorldStart = 'blank' | 'starter';
+
+/** Whether new worlds may begin with a starter continent: their content pack names the classes for one. */
+export const STARTER_OFFERED = resolveContentPack(NEW_WORLD_PACKS).starter !== undefined;
+
+/**
+ * Paints a starter continent into a new world's document, from the world's own seed, as strokes
+ * like any others. They are there before anyone opens the world, so no session has them to undo.
+ */
+export function paintStarter(doc: Y.Doc, author: string, now: number): void {
+	const meta = readMeta(doc);
+	const classes = resolveContentPack(meta.packs).starter;
+	if (!classes) return;
+	const { surface, relief, cover } = starterContinent(
+		worldBounds(meta),
+		meta.seed,
+		starterGenerator,
+		classes,
+	);
+	const session = createSession(doc, author);
+	for (const op of surface)
+		paintStroke(session, { ...op, target: { layer: 'surface', value: op.value }, now });
+	for (const op of relief)
+		paintStroke(session, { ...op, target: { layer: 'relief', value: op.value }, now });
+	for (const op of cover)
+		paintStroke(session, { ...op, target: { layer: 'cover', value: op.value }, now });
+	session.undo.destroy();
+}
+
+export async function createWorld(
+	name = DEFAULT_WORLD_NAME,
+	start: WorldStart = 'blank',
+): Promise<string> {
+	const doc = createWorldDoc(newWorldInit());
+	if (start === 'starter') {
+		const signedInTo = await signedIn();
+		paintStarter(doc, signedInTo?.account.id ?? guestId(), Date.now());
+	}
+	return register(doc, name);
 }
 
 /**
@@ -214,6 +259,43 @@ async function openGuestWorld(id: string, summary: WorldSummary): Promise<OpenWo
 	};
 }
 
+/** A member's connection to a cloud world's room, for the document open here. */
+function memberRoom(id: string, doc: Y.Doc, cloud: CloudContext, account: Account): RoomConnection {
+	return new RoomConnection({
+		realtimeUrl: cloud.realtimeUrl,
+		worldId: id,
+		doc,
+		schema: SCHEMA_VERSION,
+		token: () => accessToken(cloud.client),
+		user: { id: account.id, name: account.name },
+	});
+}
+
+/**
+ * A guest's world open here, once signing in has moved it to the account (PLAN D99): the same
+ * document and session, connected to the room it now has, so what is open goes on as the cloud
+ * world it has become. Nothing while it is still a guest's, or is no world of whoever is signed in.
+ */
+export async function claimedWorld(open: OpenWorld): Promise<OpenWorld | undefined> {
+	if (open.room || open.byPublicLink) return undefined;
+	const { id } = open.summary;
+	if (await findWorld(id)) return undefined;
+	const signedInTo = await signedIn();
+	const found = signedInTo && (await findCloudWorld(signedInTo.cloud.client, id));
+	if (!signedInTo || !found) return undefined;
+	const room = memberRoom(id, open.doc, signedInTo.cloud, signedInTo.account);
+	return {
+		...open,
+		summary: { id, name: found.name, createdAt: found.createdAt, updatedAt: found.updatedAt },
+		room,
+		role: found.role,
+		close: async () => {
+			room.destroy();
+			await open.close();
+		},
+	};
+}
+
 /**
  * Opens a cloud world from its copy in this browser and connects it to its room. A world never
  * opened here, or kept at an older schema than this app's, waits for the room first: the room
@@ -229,14 +311,7 @@ async function openCloudWorld(
 	const doc = new Y.Doc();
 	const persistence = persist(id, doc);
 	await persistence.whenSynced;
-	const room = new RoomConnection({
-		realtimeUrl: cloud.realtimeUrl,
-		worldId: id,
-		doc,
-		schema: SCHEMA_VERSION,
-		token: () => accessToken(cloud.client),
-		user: { id: account.id, name: account.name },
-	});
+	const room = memberRoom(id, doc, cloud, account);
 	if ((schemaVersionOf(doc) ?? 0) < SCHEMA_VERSION) {
 		const state = await room.whenSynced();
 		if (state.connection === 'refused') {

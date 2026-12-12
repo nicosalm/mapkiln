@@ -4,6 +4,12 @@ export { fantasyPack } from './content/fantasy';
 export { type PointGenerator, pointGenerator } from './content/points';
 export { type PoliticalGenerator, politicalGenerator } from './content/political';
 export { type RouteGenerator, type RoutingProfile, routeGenerator } from './content/routes';
+export {
+	type Span,
+	type StarterClasses,
+	type StarterGenerator,
+	starterGenerator,
+} from './content/starter';
 export { type SurfaceGenerator, surfaceGenerator } from './content/surface';
 export { type TerrainGenerator, terrainGenerator } from './content/terrain';
 export type {

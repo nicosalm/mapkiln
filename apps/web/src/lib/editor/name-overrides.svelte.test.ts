@@ -334,7 +334,7 @@ describe('the bar over a selected name', () => {
 		expect(editor.labelOf(holt)).toBeUndefined();
 		await expect.element(size('1.0×')).toBeDisabled();
 		// Off the bar again: a pointer left on it holds its tooltip open.
-		await userEvent.unhover(size('1.0×').element().parentElement as HTMLElement);
+		await userEvent.unhover(size('1.0×').element() as HTMLElement);
 		await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
@@ -344,15 +344,15 @@ describe('the bar over a selected name', () => {
 		await onCanvas(editor);
 		editor.select(holt);
 		await expect.element(control('Default placement')).toBeDisabled();
-		// A disabled control's reason is its tooltip's, which the keyboard reaches by its wrapper.
-		const wrapper = control('Default placement').element().parentElement as HTMLElement;
-		expect(wrapper.tabIndex).toBe(0);
-		await userEvent.hover(wrapper);
+		// A control that does nothing stays in reach of the keyboard and the pointer, so its tooltip can say why.
+		const placement = control('Default placement').element() as HTMLElement;
+		expect(placement.tabIndex).toBe(0);
+		await userEvent.hover(placement);
 		const tip = () => document.querySelector('[data-slot="tooltip-content"]')?.textContent ?? '';
 		// Named as every tooltip names its control, then why it does nothing.
 		await expect.poll(tip).toMatch(/^\s*Default placement/);
 		expect(tip()).toContain('Already default');
-		await userEvent.unhover(wrapper);
+		await userEvent.unhover(placement);
 		for (let step = NAME_SCALES.indexOf(1); step > 0; step--) editor.resizeName(holt, -1);
 		await expect.element(control('Smaller name')).toBeDisabled();
 		await expect.element(control('Larger name')).toBeEnabled();

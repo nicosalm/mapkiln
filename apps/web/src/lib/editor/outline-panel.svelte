@@ -285,6 +285,8 @@
 					{#if editor.canEdit}
 						Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name,
 						or put something of your own there with {namingTools} tool.
+					{:else if editor.readOnly}
+						Nothing is named yet.
 					{:else}
 						Nothing is named yet. Names are given in Places.
 					{/if}

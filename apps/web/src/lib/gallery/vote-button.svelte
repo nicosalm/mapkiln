@@ -10,6 +10,7 @@
 	import { Button } from '../components/ui/button/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { notify } from '../notify';
+	import { UNAVAILABLE } from '../styles/surfaces.js';
 
 	let {
 		worldName,
@@ -79,7 +80,7 @@
 							variant="outline"
 							size="sm"
 							aria-disabled="true"
-							class="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+							class={UNAVAILABLE}
 						>
 							{@render face()}
 						</Button>

@@ -3,6 +3,7 @@
 // later edits as one change, which undo takes back, and the world as it stood is kept too.
 import { expect, type Page, test } from '@playwright/test';
 import { freshEmail, signIn } from '../../../lib/testing/accounts';
+import { makeWorld } from '../../../lib/testing/new-world';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 90;
@@ -32,7 +33,7 @@ test('a version saved by name is restored over later edits as one change that un
 	page,
 }) => {
 	await signIn(page, freshEmail('versions'));
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 	const ops = canvasOf(page);
 	await drawLoop(page, -STROKE_RADIUS_PX * 2);

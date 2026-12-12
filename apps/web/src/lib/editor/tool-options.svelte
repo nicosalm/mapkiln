@@ -8,6 +8,7 @@
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import KeyCue from './key-cue.svelte';
 	import { AREA_OPTION_KEYS } from './shortcuts';
@@ -43,7 +44,7 @@
 								value={String(index)}
 								aria-keyshortcuts={key}
 								aria-disabled={option.disabledReason ? 'true' : undefined}
-								class="relative pr-4! text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+								class="relative pr-4! text-sm {UNAVAILABLE}"
 							>
 								{option.label}
 								{#if key}<KeyCue binding={key} />{/if}

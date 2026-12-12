@@ -1,11 +1,12 @@
 // Deterministic reference worlds for tests and benchmarks (PLAN D39). Each is built from
 // simulated brush strokes, the same way users paint, using only cross-engine-exact math so
 // the same fixture comes out in every browser.
-import { cosSin, hash2, toUnit } from '@map/shared';
+import { cosSin } from '@map/shared';
 import type { AreaOp } from './areas';
 import type { WorldLayers } from './derive';
 import { type EntitySeed, SEEDED_TYPES } from './places';
 import { POINT_ANCHORS, type PointAnchor, type PointFeature } from './points';
+import { SeededRandom as Random } from './random';
 import type { RouteEnd, RouteFeature } from './route-items';
 import { strokeShape } from './stroke';
 import type { SurfaceOp, SurfaceValue } from './surface';
@@ -26,20 +27,6 @@ const STEPS_PER_SEGMENT = 12;
 const HALF = 0.5;
 const PRESSURE = 0.5;
 const CORRIDOR_OF_DIAMETER = 0.4;
-
-class Random {
-	private counter = 0;
-	constructor(private readonly seed: number) {}
-
-	next(): number {
-		this.counter += 1;
-		return toUnit(hash2(this.counter, 0, this.seed));
-	}
-
-	between(min: number, max: number): number {
-		return min + (max - min) * this.next();
-	}
-}
 
 let fixtureId = 0;
 

@@ -5,6 +5,7 @@ import { createSession, createWorldDoc, exportWorldFile, paintStroke, placePoint
 import { archipelagoSettlements, archipelagoWorld } from '@map/engine/fixtures';
 import { expect, type Page, test } from '@playwright/test';
 import { freshEmail, grantTier, signIn } from '../../../lib/testing/accounts';
+import { makeWorld } from '../../../lib/testing/new-world';
 import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 
 const NAME = 'Exported isles';
@@ -109,7 +110,7 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 }) => {
 	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
 	await page.goto('/worlds');
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(
 		page.getByRole('application', { name: 'Map canvas' }).locator('canvas'),
 	).toBeVisible();
@@ -149,7 +150,7 @@ test('a world whose owner holds a plan is exported as that plan allows: at 8K, a
 	const email = freshEmail('exports');
 	await signIn(page, email);
 	await grantTier(email, 'ultimate');
-	await page.getByRole('button', { name: 'New world' }).first().click();
+	await makeWorld(page);
 	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
 
 	await exportMenuOf(page).click();

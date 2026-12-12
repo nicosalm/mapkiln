@@ -2,13 +2,17 @@
 	The founder lifetime's offer (PLAN D87): how many places are left and until when, from the real
 	count, and the way to buy it, for whoever may: someone signed in who does not hold it, while the
 	offer is open and this deployment sells it. Buying goes to Stripe's checkout page. Where it is
-	`drawn`, every place stands above the count as a dot, those taken filled (D118).
+	`drawn`, every place stands above the count as a dot, those taken filled (D118). While the
+	offer is being read it is laid out as it will be once read, so nothing on the page moves when
+	the count arrives.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import {
 		type CheckoutRefusal,
+		FOUNDER_PLACES,
 		type OfferState,
 		REFUSAL_MESSAGES,
 		readOffer,
@@ -37,7 +41,11 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	/** The dots stand 25 across, so the offer's 200 places make eight even rows. */
 	const PLACES_ACROSS = 'grid-cols-25';
+	/** A line that says nothing yet keeps its height. */
+	const NO_WORDS = '\u00a0';
 	let offer = $state<OfferState | undefined>(undefined);
+	/** Whether the server has answered: with no offer then, there is none to show. */
+	let read = $state(false);
 	let busy = $state(false);
 	let refusal = $state<CheckoutRefusal | undefined>(undefined);
 
@@ -50,8 +58,9 @@
 	});
 
 	onMount(() => {
-		void readOffer(send).then((read) => {
-			offer = read;
+		void readOffer(send).then((answer) => {
+			offer = answer;
+			read = true;
 		});
 	});
 
@@ -68,25 +77,35 @@
 	}
 </script>
 
-{#if offer}
-	<div class="flex flex-col items-start gap-3">
-		{#if drawn && offer.open}
+{#if offer || !read}
+	<div class="flex flex-col items-start gap-3" data-slot="founder-offer" aria-busy={!read}>
+		{#if drawn && (!offer || offer.open)}
 			<!-- A picture of the count the line below gives, so it is not read aloud twice. -->
 			<div class="grid w-fit {PLACES_ACROSS} gap-1" aria-hidden="true" data-slot="places">
-				{#each { length: offer.places } as _, place (place)}
-					<span class={['size-1.5 rounded-full sm:size-2', place < offer.sold ? 'bg-primary' : 'border-primary/60 border']} data-taken={place < offer.sold}></span>
+				{#each { length: offer?.places ?? FOUNDER_PLACES } as _, place (place)}
+					{@const taken = offer !== undefined && place < offer.sold}
+					<span class={['size-1.5 rounded-full sm:size-2', taken ? 'bg-primary' : 'border-primary/60 border']} data-taken={taken}></span>
 				{/each}
 			</div>
 		{/if}
-		<p class="text-fg-muted">{places}</p>
-		{#if founder}
-			<p>You hold the founder lifetime.</p>
-		{:else if offer.open && !offer.checkout}
-			<p class="text-fg-muted">Checkout is not open yet.</p>
-		{:else if offer.open && !signedIn}
-			<Button href={signInHref}>Sign in to buy</Button>
-		{:else if offer.open}
-			<Button disabled={busy} onclick={() => void buy()}>Buy the founder lifetime</Button>
+		<p class="text-fg-muted">{places || NO_WORDS}</p>
+		<!-- As tall as the button it may hold, whatever it holds; an offer that has ended holds nothing more. -->
+		{#if !offer || offer.open || founder}
+			<div class="flex min-h-8 items-center">
+				{#if !offer}
+					{NO_WORDS}
+				{:else if founder}
+					<p>You hold the founder lifetime.</p>
+				{:else if !offer.checkout}
+					<p class="text-fg-muted">Checkout is not open yet.</p>
+				{:else if !signedIn}
+					<Button href={signInHref}>Sign in to buy</Button>
+				{:else}
+					<Button disabled={busy} onclick={() => void buy()}>
+						{#if busy}<Busy>Opening checkout</Busy>{:else}Buy the founder lifetime{/if}
+					</Button>
+				{/if}
+			</div>
 		{/if}
 		{#if refusal}<p role="alert" class="text-danger-text text-sm">{REFUSAL_MESSAGES[refusal]}</p>{/if}
 	</div>

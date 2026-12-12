@@ -73,12 +73,8 @@ export function previewKey(input: DeriveInput): string {
 	return `${PREVIEW.version}:${inputDigest({ ...drawn, polities: held })}`;
 }
 
-/**
- * The part of the page a world's picture shows: its land, peaks and all, with clear water
- * round it, as wide for its height as the picture, inside the world, which ends at its edge
- * whatever the map draws past it; the whole world while there is no land.
- */
-export function previewBounds(scene: Scene): Bounds {
+/** Where a world's land lies on the page, peaks and all, inside the world; nothing while there is no land. */
+function landOf(scene: Scene): Bounds | undefined {
 	const { liftPerM } = scene.terrain;
 	const { extent } = scene;
 	let minX = Number.POSITIVE_INFINITY;
@@ -101,7 +97,24 @@ export function previewBounds(scene: Scene): Bounds {
 			}
 		}
 	}
-	if (minX > maxX) return extent;
+	return minX > maxX ? undefined : { minX, minY, maxX, maxY };
+}
+
+/**
+ * The part of the page a world's picture shows: its land, peaks and all, with clear water
+ * round it, as wide for its height as the picture, inside the world, which ends at its edge
+ * whatever the map draws past it; the whole world while there is no land.
+ */
+export function previewBounds(scene: Scene): Bounds {
+	return landFrame(scene) ?? scene.extent;
+}
+
+/** The frame a world's picture puts round its land (`previewBounds`); nothing while there is no land. */
+export function landFrame(scene: Scene): Bounds | undefined {
+	const land = landOf(scene);
+	if (!land) return undefined;
+	const { extent } = scene;
+	const { minX, minY, maxX, maxY } = land;
 	const aspect = PREVIEW.widthPx / PREVIEW.heightPx;
 	const landWidth = Math.max(maxX - minX, (maxY - minY) * aspect);
 	const width = Math.min(

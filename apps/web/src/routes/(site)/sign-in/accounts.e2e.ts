@@ -44,6 +44,14 @@ const WRONG_STEPS_AHEAD = 10;
 const freshEmail = (what: string) => `${what}-${crypto.randomUUID()}@test.invalid`;
 const accountButton = (page: Page) => page.getByRole('button', { name: 'Account', exact: true });
 
+/** Signs out from the account menu, which leads home, and waits for the bar to say no one is signed in. */
+async function signOut(page: Page) {
+	await accountButton(page).click();
+	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+}
+
 test('a code by email signs in from the landing page to the person’s worlds, and signing out leads home', async ({
 	page,
 }) => {
@@ -65,6 +73,27 @@ test('a code by email signs in from the landing page to the person’s worlds, a
 	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
 	await page.goto('/sign-in');
 	await expect(page.getByRole('button', { name: 'Email me a code Last used' })).toBeVisible();
+});
+
+// Regression: signing out asked the server before it ended the session here, so where the
+// server did not answer, the person stayed signed in.
+test('signing out ends the session in this browser where the server cannot be reached', async ({
+	page,
+	context,
+}) => {
+	await page.goto('/');
+	await page.getByRole('link', { name: 'Sign in' }).click();
+	await signInWithCode(page, freshEmail('offline'));
+	await expect(page).toHaveURL(/\/worlds$/);
+	await page.getByRole('link', { name: 'MapKiln' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await accountButton(page).click();
+	await context.setOffline(true);
+	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+	await context.setOffline(false);
+	await page.goto('/account');
+	await expect(page).toHaveURL(/\/sign-in/);
 });
 
 test('a name set on the account page shows in the menu, and a passkey added there signs in alone', async ({
@@ -100,9 +129,7 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Add a passkey' }).click();
 	await expect(page.getByText(/^Added /)).toBeVisible();
-	await accountButton(page).click();
-	await page.getByRole('menuitem', { name: 'Sign out' }).click();
-	await expect(page).toHaveURL(/\/$/);
+	await signOut(page);
 	await page.goto('/account');
 	await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount$/);
 	await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
@@ -138,9 +165,7 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await page.getByRole('button', { name: 'Turn on' }).click();
 	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
 
-	await accountButton(page).click();
-	await page.getByRole('menuitem', { name: 'Sign out' }).click();
-	await expect(page).toHaveURL(/\/$/);
+	await signOut(page);
 	await page.goto('/account');
 	await expect(page).toHaveURL(/\/sign-in/);
 	await signInWithCode(page, email);

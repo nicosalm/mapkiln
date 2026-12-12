@@ -13,7 +13,7 @@
 	import { untrack } from 'svelte';
 	import MenuButton from '../../editor/menu-button.svelte';
 	import { BAR_BAND, BAR_HEIGHT } from '../../styles/surfaces.js';
-	import { startWorld } from '../../worlds/start.js';
+	import { startDrawing } from '../../worlds/start-drawing.js';
 	import AccountControl from '../account/account-control.svelte';
 	import Wordmark from '../brand/wordmark.svelte';
 	import { Button } from '../ui/button/index.js';
@@ -94,7 +94,7 @@
 				>
 					<div class="overflow-hidden">
 						<div class={BUTTON_TRAIL}>
-							<Button onclick={startWorld}>Start drawing</Button>
+							<Button onclick={() => startDrawing()}>Start drawing</Button>
 						</div>
 					</div>
 				</div>

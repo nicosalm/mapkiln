@@ -4,7 +4,7 @@
 // drawn in the browser, so this holds the dialog and no server. Where no plan can be read (a copy
 // of the app with no accounts, or a browser that cannot ask), nothing is held back.
 import { can, type Entitlements, quota } from '../account/entitlements';
-import { IMAGE_SIZES, type ImageSize } from './export';
+import { IMAGE_SIZES, type ImageSize } from './sizes';
 
 export interface ExportAllowance {
 	/** The widest image, in pixels; null for any width. */

@@ -16,14 +16,7 @@ import type { FaceSet } from '@map/text';
 import { type Remote, wrap } from 'comlink';
 import type { ExportApi, SurfaceFrame, SurfaceSource } from './export.worker';
 
-/** The sizes an image is exported at, by its width in pixels: its height follows the map's shape. */
-export const IMAGE_SIZES = [
-	{ id: '2k', label: '2K', widthPx: 2048 },
-	{ id: '4k', label: '4K', widthPx: 4096 },
-	{ id: '8k', label: '8K', widthPx: 8192 },
-] as const;
-
-export type ImageSize = (typeof IMAGE_SIZES)[number];
+export { IMAGE_SIZES, type ImageSize } from './sizes';
 
 /** A map exported as a PNG image or an SVG document. */
 export type ExportFormat = 'image' | 'vector';

@@ -8,6 +8,7 @@
 	import Avatar from '../components/account/avatar.svelte';
 	import Ember from '../components/brand/ember.svelte';
 	import { SITE_HEADING, SITE_TEXT } from '../styles/type';
+	import { FOUNDER_PLACES } from './founder';
 	import FounderOffer from './founder-offer.svelte';
 
 	let {
@@ -49,8 +50,8 @@
 		<div class="flex flex-col gap-4">
 			<h2 id="founder" class={SITE_HEADING}>Founder lifetime</h2>
 			<p class={SITE_TEXT}>
-				Ultimate for the life of MapKiln, for $149 paid once. It is sold for three months after launch or to the first 200
-				people, whichever comes first, and never again.
+				Ultimate for the life of MapKiln, for $149 paid once. It is sold for three months after launch or to the first
+				{FOUNDER_PLACES} people, whichever comes first, and never again.
 				{#if !brief}It covers Ultimate as it grows, its limits never fall, and your avatar carries a founder mark.{/if}
 			</p>
 			<div class="flex items-center gap-3">

@@ -174,7 +174,7 @@ WorldMeta {
 ```
 The world **name is not here**. It lives in Postgres (or in the guest world list in IndexedDB).
 
-`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A reference this app does not know is kept and drawn in the default style, so a world styled by a newer app still opens. The editor's Style menu writes `builtin:ink`, `builtin:atlas` or `builtin:parchment` (PLAN D62). `typeface` is written likewise by `setWorldTypeface(typeface)`, as one undo step; a value this app does not know is kept and read as the sans (PLAN D82).
+`defaultStyle` is written by one command, `setWorldStyle(ref)`, as one undo step for its author; the rest of the metadata is written only when a world is made or migrated. A new world names the default style, Atlas (PLAN D62). A reference this app does not know is kept and drawn in that default, so a world styled by a newer app still opens. The editor's Style menu writes `builtin:ink`, `builtin:atlas` or `builtin:parchment` (PLAN D62). `typeface` is written likewise by `setWorldTypeface(typeface)`, as one undo step; a value this app does not know is kept and read as the sans (PLAN D82).
 
 ### 4.2 PaintLayer: every area concept
 
@@ -497,6 +497,8 @@ ContentPack {                 // WHAT exists
                               // (`settlement` or `site`): a village, a town, a city, a capital; a landmark (PLAN D75)
   routes: RouteClasses;       // what the tool that draws routes is called, what several are called, and their classes: id, label,
                               // noun and the routing profile each finds its way by: a road, a trail (PLAN D76)
+  starter?: StarterClasses;   // the classes a starter continent is painted in: its ranges, hills, forest, and where the pack has
+                              // them lighter cover and low ground (PLAN D119); a pack with none offers no starter
   entitySubtypes: ...;
   symbols: ...;               // glyph set ids, or an external standard (milsymbol)
   defaultFieldDefs: ...;
@@ -557,6 +559,16 @@ PointGenerator {              // how point features hold on to the map (PLAN D75
   holdMm;                     // one put on a watercourse or a shore stands on it while one lies within this far of where it was put
   shoreInsetMm;               // one that stands on a shore stands this far inland of it
 }
+
+StarterGenerator {            // how a starter continent is laid out (PLAN D119); lengths as shares of the world's shorter side
+  marginOfSide;               // nothing is painted nearer the world's edge than this
+  corridorOfBrush; corridorMostOfSide;   // a stroke's precision, as a share of its brush, and the most it may be
+  spine; lobe; neckBrushOfSide;          // the mainland: a broad stroke at each turn of a spine, and one from each to the next
+  peninsulas; bays; lake; islands;       // what runs out from it, what water is painted into it, and what lies off its coast
+  range; spur; hills; upland; basin;     // relief: along the spine, toward the coast, past the range's ends, elsewhere, by the lake
+  forests; groves;            // cover: to the windward of the high ground, and in its lee
+  reliefInsetOfSide; coverInsetOfSide;   // how far inside the coast relief and cover keep
+}                             // its strokes are written as ordinary paint ops (§4.2): nothing of it is a record of its own
 
 RouteGenerator {              // how routes find their way (PLAN D76); distances on paper
   stepMm;                     // the spacing of the points a way is searched through

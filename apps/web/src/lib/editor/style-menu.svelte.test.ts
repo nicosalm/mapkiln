@@ -41,8 +41,8 @@ describe('style menu', () => {
 		expect(editor.style).toBe(parchmentStyle);
 		await expect.element(choice('Parchment')).toBeChecked();
 		await choice('Parchment').click();
-		await choice('Atlas').click();
-		expect(editor.style.name).toBe('Atlas');
+		await choice('Ink').click();
+		expect(editor.style.name).toBe('Ink');
 		editor.undo();
 		expect(editor.style).toBe(parchmentStyle);
 		editor.undo();
