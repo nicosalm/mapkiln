@@ -1,0 +1,8 @@
+// The landing page's first screen, read ahead with the page (PLAN D124).
+import { firstScreenPictures } from '#lib/components/landing/pictures.js';
+import { playsByItself } from '#lib/components/landing/recording.js';
+import { readAhead } from '#lib/read-ahead.js';
+import { shownScheme } from '#lib/theme/scheme.js';
+import type { PageLoad } from './$types';
+
+export const load: PageLoad = () => readAhead(firstScreenPictures(shownScheme(), playsByItself()));

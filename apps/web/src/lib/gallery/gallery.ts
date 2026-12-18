@@ -12,6 +12,11 @@ export const GALLERY_ORDER_LABELS: Record<GalleryOrder, string> = { hot: 'Hot', 
 
 /** Cards to a page: a whole number of rows in two columns and in three. */
 export const GALLERY_PAGE_CARDS = 24;
+/**
+ * The cards a page's first screen shows, read ahead with it (PLAN D124): three rows of three, the
+ * third of which a laptop's window shows the top of, and more than a phone's or a tablet's holds.
+ */
+export const FIRST_SCREEN_CARDS = 9;
 
 export interface GalleryCard {
 	id: string;

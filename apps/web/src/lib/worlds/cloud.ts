@@ -3,6 +3,7 @@
 // the context once it knows its Supabase project, so this module reads no configuration itself.
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { z } from 'zod';
 import type { Quota } from '../account/entitlements';
 import type { Account, AccountSession } from '../account/session.svelte';
 
@@ -31,22 +32,24 @@ export async function signedIn(): Promise<{ cloud: CloudContext; account: Accoun
 	return account ? { cloud: context, account } : undefined;
 }
 
-export interface CloudWorld {
-	id: string;
-	name: string;
-	role: Role;
-	ownerId: string;
-	ownerName?: string;
-	createdAt: number;
-	updatedAt: number;
+/** A world as Postgres lists it for the person signed in: their own, shared with them, or in their trash. */
+export const CloudWorldSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	role: z.enum(['owner', 'editor', 'viewer'] satisfies Role[]),
+	ownerId: z.string(),
+	ownerName: z.string().optional(),
+	createdAt: z.number(),
+	updatedAt: z.number(),
 	/** When it went to the trash, for its owner. */
-	deletedAt?: number;
-	visibility: 'private' | 'link' | 'listed';
+	deletedAt: z.number().optional(),
+	visibility: z.enum(['private', 'link', 'listed']),
 	/** Everyone in it, its owner included. */
-	memberCount: number;
+	memberCount: z.number(),
 	/** Its thumbnail's key in R2, for its owner (PLAN D101). */
-	thumbnailKey?: string;
-}
+	thumbnailKey: z.string().optional(),
+});
+export type CloudWorld = z.infer<typeof CloudWorldSchema>;
 
 interface CloudWorldRow {
 	id: string;

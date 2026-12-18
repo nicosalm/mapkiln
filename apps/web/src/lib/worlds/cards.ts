@@ -2,12 +2,11 @@
 // Browser Run from the world's document, and shown on its card in the gallery. Read by the page
 // and the server alike.
 import type { ColorScheme } from '@map/scene';
-import { PREVIEW, PREVIEW_SCHEMES } from './preview';
+import { PICTURE_FORMAT, PREVIEW_SCHEMES } from './picture-format';
 
 export const CARD = {
-	/** The most a picture may weigh: a 640 by 320 WebP comes far under it. */
-	maxBytes: 524_288,
-	imageType: PREVIEW.imageType,
+	maxBytes: PICTURE_FORMAT.maxBytes,
+	imageType: PICTURE_FORMAT.imageType,
 	/** Carries the token Postgres gave the drawing, which lets the page keep one card. */
 	tokenHeader: 'x-card-token',
 	/** Asks for the card drawn at that time, so an address names one picture for good. */
@@ -23,6 +22,16 @@ export function cardPath(worldId: string): string {
 /** Where anyone reads a public world's card in one scheme. */
 export function cardUrl(worldId: string, drawnAtMs: number, scheme: ColorScheme): string {
 	return `${cardPath(worldId)}/${scheme}?${CARD.versionParam}=${drawnAtMs}`;
+}
+
+/** A listed world's card in a scheme; none until the server has drawn one. */
+export function cardPicture(
+	world: { id: string; cardDrawnAtMs?: number },
+	scheme: ColorScheme,
+): string | undefined {
+	return world.cardDrawnAtMs === undefined
+		? undefined
+		: cardUrl(world.id, world.cardDrawnAtMs, scheme);
 }
 
 /** Keeps the card the render page drew, with the token its address carries. */

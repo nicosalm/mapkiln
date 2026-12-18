@@ -6,12 +6,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import type { Picture } from '../../read-ahead';
 	import * as ToggleGroup from '../ui/toggle-group/index.js';
 
 	interface Stop {
 		degrees: number;
-		/** The picture at each width it is drawn at, for `srcset`. */
-		sources: { src: string; width: number }[];
+		picture: Picture;
 		alt: string;
 	}
 
@@ -20,8 +20,7 @@
 		start,
 		width,
 		height,
-		sizes,
-	}: { stops: readonly Stop[]; start: number; width: number; height: number; sizes: string } = $props();
+	}: { stops: readonly Stop[]; start: number; width: number; height: number } = $props();
 
 	/** The latitude shown: it opens at `start`, and from then on the paging or the switch decides. */
 	let chosen = $state(untrack(() => String(start)));
@@ -31,7 +30,6 @@
 	let seen = $state(false);
 	let root = $state<HTMLElement>();
 
-	const srcset = (stop: Stop) => stop.sources.map(({ src, width: w }) => `${src} ${w}w`).join(', ');
 	const pages = $derived(paging && !prefersReducedMotion.current);
 
 	function choose(value: string) {
@@ -68,9 +66,7 @@
 		{#each stops as stop, i (stop.degrees)}
 			{@const shown = String(stop.degrees) === chosen}
 			<img
-				srcset={srcset(stop)}
-				src={stop.sources.at(-1)?.src}
-				{sizes}
+				{...stop.picture}
 				{width}
 				{height}
 				alt={shown ? stop.alt : ''}

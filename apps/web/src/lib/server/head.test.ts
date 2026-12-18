@@ -3,7 +3,14 @@ import { SITE } from '@map/shared';
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_PAGE_WORDS, PUBLIC_PAGES, pageTitle } from '../components/site/site';
 import { SERVED } from '../served-head';
-import { escapeHtml, SITE_PICTURE, SUMMARY_MAX_LENGTH, summaryOf, withHead } from './head';
+import {
+	escapeHtml,
+	INITIAL_MODE_SCRIPT,
+	SITE_PICTURE,
+	SUMMARY_MAX_LENGTH,
+	summaryOf,
+	withHead,
+} from './head';
 import type { NamedWorld } from './named-world';
 
 const SHELL = '<!doctype html><html><head><meta charset="utf-8" /></head><body></body></html>';
@@ -36,21 +43,38 @@ function jpegSize(bytes: Uint8Array): { widthPx: number; heightPx: number } {
 	throw new Error('a JPEG with no frame');
 }
 
-/** The tags written into a shell's head, one to a line. */
-const written = (html: string) =>
-	html
+/** What a head holds but the script every page is given. */
+const ownOf = (html: string) => html.replace(INITIAL_MODE_SCRIPT, '');
+/** The tags written into a shell's head of the page itself, one to a line. */
+const written = (html: string) => {
+	const own = ownOf(html);
+	return own
 		.slice(
-			html.indexOf('<meta charset="utf-8" />') + '<meta charset="utf-8" />'.length,
-			html.indexOf('</head>'),
+			own.indexOf('<meta charset="utf-8" />') + '<meta charset="utf-8" />'.length,
+			own.indexOf('</head>'),
 		)
 		.trim()
 		.split('\n');
+};
 const contentOf = (tags: string[], name: string) =>
 	tags
 		.map((tag) => new RegExp(`(?:name|property)="${name}" content="([^"]*)"`).exec(tag)?.[1])
 		.find((content) => content !== undefined);
 
 describe('the head the server writes', () => {
+	it('gives every page, once, the script that sets its theme before the body is drawn', () => {
+		const pages: [URL, NamedWorld | undefined][] = [
+			[at('/'), undefined],
+			[at('/worlds'), undefined],
+			[WORLD_PAGE, WORLD],
+		];
+		for (const [url, world] of pages) {
+			const html = withHead(SHELL, url, world);
+			expect(html.split(INITIAL_MODE_SCRIPT), url.pathname).toHaveLength(2);
+			expect(html.indexOf(INITIAL_MODE_SCRIPT), url.pathname).toBeLessThan(html.indexOf('<body>'));
+		}
+	});
+
 	it('gives a page with no words of its own the site’s name and tagline, marked for no page in particular', () => {
 		for (const path of ['/worlds', '/sign-in', WORLD_PAGE.pathname, '/no-such-page']) {
 			const tags = written(withHead(SHELL, at(path), undefined));
@@ -159,13 +183,25 @@ describe('the head the server writes', () => {
 		expect(tags.slice(1).every((tag) => tag.includes(SERVED))).toBe(true);
 	});
 
+	// Regression: a `$` before a quote or a sign in a world's words was read by `replace` as a
+	// pattern, and `$&quot;` put the head's end in the middle of the description.
+	it('writes a world’s words whole where they hold a dollar sign', () => {
+		const name = "R$&D $` $$ $'";
+		const description = 'Traders use the "$" mark.';
+		const html = withHead(SHELL, WORLD_PAGE, { ...WORLD, name, description });
+		const tags = written(html);
+		expect(contentOf(tags, 'og:title')).toBe(escapeHtml(name));
+		expect(contentOf(tags, 'og:description')).toBe(escapeHtml(description));
+		expect(html.split('</head>')).toHaveLength(2);
+	});
+
 	it('writes a world’s own words as text, never as markup', () => {
 		const html = withHead(SHELL, WORLD_PAGE, {
 			...WORLD,
 			name: '</title><script>alert(1)</script>',
 			description: 'A "quoted" <b>claim</b> & more\'s',
 		});
-		expect(html).not.toContain('<script>');
+		expect(ownOf(html)).not.toContain('<script>');
 		expect(html).not.toContain('<b>');
 		expect(html).toContain('&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; · MapKiln</title>');
 		expect(html).toContain(

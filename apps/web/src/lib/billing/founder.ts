@@ -1,5 +1,9 @@
 // The founder lifetime's offer and checkout, as the pricing and account pages ask the app's server
 // for them (PLAN D87): how many places are left, and a checkout opened for the account signed in.
+// The offer last read is kept in the browser, so a page draws it whole until the server answers
+// anew (PLAN D124).
+import { z } from 'zod';
+import { kept } from '../kept';
 
 export const FOUNDER_OFFER_API = '/api/founder/offer';
 export const FOUNDER_CHECKOUT_API = '/api/founder/checkout';
@@ -13,15 +17,21 @@ export const FOUNDER_PURCHASE = 'founder';
  */
 export const FOUNDER_PLACES = 200;
 
-export interface OfferState {
-	places: number;
-	sold: number;
+/** The offer as Postgres gives it (`founder_offer`), read by the server and the page alike. */
+export const FounderOfferSchema = z.object({
+	places: z.number(),
+	sold: z.number(),
 	/** When the offer closes, where config names a day. */
-	closesAt: string | null;
-	open: boolean;
-	/** Whether this deployment sells it: Stripe's settings are in place. */
-	checkout: boolean;
-}
+	closesAt: z.string().nullable(),
+	open: z.boolean(),
+});
+
+/** The offer as a page is given it: Postgres's, and whether this deployment sells it (Stripe's settings are in place). */
+const Offer = FounderOfferSchema.extend({ checkout: z.boolean() });
+export type OfferState = z.infer<typeof Offer>;
+
+/** The offer this browser last read. */
+const lastOffer = kept('mapkiln:founder-offer', Offer);
 
 export const CHECKOUT_REFUSALS = ['sign-in', 'founder', 'closed', 'unavailable'] as const;
 export type CheckoutRefusal = (typeof CHECKOUT_REFUSALS)[number];
@@ -36,10 +46,17 @@ export const REFUSAL_MESSAGES: Record<CheckoutRefusal, string> = {
 const isRefusal = (value: unknown): value is CheckoutRefusal =>
 	CHECKOUT_REFUSALS.some((refusal) => refusal === value);
 
+/** The offer this browser last read; none where it read none or keeps nothing. */
+export const keptOffer = (): OfferState | undefined => lastOffer.read();
+
+/** The offer as the server gives it now, kept for the next page that shows it. */
 export async function readOffer(send: typeof fetch = fetch): Promise<OfferState | undefined> {
 	const response = await send(FOUNDER_OFFER_API).catch(() => undefined);
 	if (!response?.ok) return undefined;
-	return (await response.json().catch(() => undefined)) as OfferState | undefined;
+	const read = Offer.safeParse(await response.json().catch(() => undefined));
+	if (!read.success) return undefined;
+	lastOffer.keep(read.data);
+	return read.data;
 }
 
 /** Opens a checkout for the account signed in: its page's address, or why there is none. */

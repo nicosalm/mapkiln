@@ -10,7 +10,7 @@
 	import { GALLERY_PATH, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder, voteForWorld } from '#lib/gallery/gallery.js';
+	import { FIRST_SCREEN_CARDS, GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder, voteForWorld } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { galleryHref } from '#lib/gallery/pages.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
@@ -59,8 +59,8 @@
 	{#if data.cards.length > 0}
 		<!-- One column is said outright: a column left to size itself takes a card's picture at its own width, past a phone's edge. -->
 		<ul class="grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
-			{#each data.cards as { card, mark } (card.id)}
-				<GalleryCard {card} {mark} signInHref={signIn} vote={voteFor(card.id)} />
+			{#each data.cards as { card, mark }, i (card.id)}
+				<GalleryCard {card} {mark} signInHref={signIn} vote={voteFor(card.id)} eager={i < FIRST_SCREEN_CARDS} />
 			{/each}
 		</ul>
 	{:else}

@@ -1,0 +1,112 @@
+// The landing page's pictures and recordings in each color scheme: what the page draws, and what
+// is read ahead as a link to it is followed (PLAN D124). Each picture is kept at two widths; the
+// page says how wide it is drawn where it stands.
+import type { ColorScheme } from '@map/scene';
+import inkMapDarkHalf from '../../assets/about/ink-map-dark-1296.webp';
+import inkMapDark from '../../assets/about/ink-map-dark-2592.webp';
+import inkMapLightHalf from '../../assets/about/ink-map-light-1296.webp';
+import inkMapLight from '../../assets/about/ink-map-light-2592.webp';
+import climateDark8Half from '../../assets/landing/climate-dark-8-1190.webp';
+import climateDark8 from '../../assets/landing/climate-dark-8-2380.webp';
+import climateDark45Half from '../../assets/landing/climate-dark-45-1190.webp';
+import climateDark45 from '../../assets/landing/climate-dark-45-2380.webp';
+import climateDark58Half from '../../assets/landing/climate-dark-58-1190.webp';
+import climateDark58 from '../../assets/landing/climate-dark-58-2380.webp';
+import climateLight8Half from '../../assets/landing/climate-light-8-1190.webp';
+import climateLight8 from '../../assets/landing/climate-light-8-2380.webp';
+import climateLight45Half from '../../assets/landing/climate-light-45-1190.webp';
+import climateLight45 from '../../assets/landing/climate-light-45-2380.webp';
+import climateLight58Half from '../../assets/landing/climate-light-58-1190.webp';
+import climateLight58 from '../../assets/landing/climate-light-58-2380.webp';
+import editorDark from '../../assets/landing/editor-dark.mp4';
+import editorDarkFirst from '../../assets/landing/editor-dark-first.webp';
+import editorDarkPoster from '../../assets/landing/editor-dark-poster.webp';
+import editorLight from '../../assets/landing/editor-light.mp4';
+import editorLightFirst from '../../assets/landing/editor-light-first.webp';
+import editorLightPoster from '../../assets/landing/editor-light-poster.webp';
+import mapDarkHalf from '../../assets/landing/hero-map-dark-1296.webp';
+import mapDark from '../../assets/landing/hero-map-dark-2592.webp';
+import mapLightHalf from '../../assets/landing/hero-map-light-1296.webp';
+import mapLight from '../../assets/landing/hero-map-light-2592.webp';
+import parchmentMapDarkHalf from '../../assets/landing/parchment-map-dark-1296.webp';
+import parchmentMapDark from '../../assets/landing/parchment-map-dark-2592.webp';
+import parchmentMapLightHalf from '../../assets/landing/parchment-map-light-1296.webp';
+import parchmentMapLight from '../../assets/landing/parchment-map-light-2592.webp';
+import printDarkHalf from '../../assets/landing/print-dark-1296.webp';
+import printDark from '../../assets/landing/print-dark-2592.webp';
+import printLightHalf from '../../assets/landing/print-light-1296.webp';
+import printLight from '../../assets/landing/print-light-2592.webp';
+import riverDark from '../../assets/landing/river-dark.mp4';
+import riverDarkFirst from '../../assets/landing/river-dark-first.webp';
+import riverDarkPoster from '../../assets/landing/river-dark-poster.webp';
+import riverLight from '../../assets/landing/river-light.mp4';
+import riverLightFirst from '../../assets/landing/river-light-first.webp';
+import riverLightPoster from '../../assets/landing/river-light-poster.webp';
+import { type Picture, twoWidths } from '../../read-ahead';
+import { type Recording, stillOf } from './recording';
+
+/** A picture's files at half and at full width, in each color scheme. */
+type Widths = Record<ColorScheme, readonly [string, string]>;
+
+/** The editor at work: an island painted and given rivers, relief, a range, a lake and a forest. */
+export const EDITOR_RECORDING: Record<ColorScheme, Recording> = {
+	light: { src: editorLight, poster: editorLightPoster, firstFrame: editorLightFirst },
+	dark: { src: editorDark, poster: editorDarkPoster, firstFrame: editorDarkFirst },
+};
+
+/** A range painted across an island, its streams draining away from it. */
+export const RIVER_RECORDING: Record<ColorScheme, Recording> = {
+	light: { src: riverLight, poster: riverLightPoster, firstFrame: riverLightFirst },
+	dark: { src: riverDark, poster: riverDarkPoster, firstFrame: riverDarkFirst },
+};
+
+/** The archipelago drawn whole, in each style. */
+export const ARCHIPELAGO = { widthPx: 2591, heightPx: 1509, halfPx: 1296 };
+const ARCHIPELAGO_STYLES = {
+	ink: { light: [inkMapLightHalf, inkMapLight], dark: [inkMapDarkHalf, inkMapDark] },
+	atlas: { light: [mapLightHalf, mapLight], dark: [mapDarkHalf, mapDark] },
+	parchment: {
+		light: [parchmentMapLightHalf, parchmentMapLight],
+		dark: [parchmentMapDarkHalf, parchmentMapDark],
+	},
+} as const satisfies Record<string, Widths>;
+export type ArchipelagoStyle = keyof typeof ARCHIPELAGO_STYLES;
+
+export const archipelagoPicture = (
+	style: ArchipelagoStyle,
+	scheme: ColorScheme,
+	sizes: string,
+): Picture => twoWidths(ARCHIPELAGO_STYLES[style][scheme], ARCHIPELAGO, sizes);
+
+/** An 8K print of a world on its sheet, in Parchment, scaled down. */
+export const PRINT = { widthPx: 2592, heightPx: 1315, halfPx: 1296 };
+const PRINT_WIDTHS: Widths = {
+	light: [printLightHalf, printLight],
+	dark: [printDarkHalf, printDark],
+};
+
+export const printPicture = (scheme: ColorScheme, sizes: string): Picture =>
+	twoWidths(PRINT_WIDTHS[scheme], PRINT, sizes);
+
+/** The climate render's widths: one stretch of a world at the three latitudes it is shown at. */
+export const CLIMATE = { widthPx: 2380, heightPx: 1330, halfPx: 1190 };
+const CLIMATE_LATITUDES = {
+	8: { light: [climateLight8Half, climateLight8], dark: [climateDark8Half, climateDark8] },
+	45: { light: [climateLight45Half, climateLight45], dark: [climateDark45Half, climateDark45] },
+	58: { light: [climateLight58Half, climateLight58], dark: [climateDark58Half, climateDark58] },
+} as const satisfies Record<number, Widths>;
+export type ClimateLatitude = keyof typeof CLIMATE_LATITUDES;
+
+export const climatePicture = (
+	degrees: ClimateLatitude,
+	scheme: ColorScheme,
+	sizes: string,
+): Picture => twoWidths(CLIMATE_LATITUDES[degrees][scheme], CLIMATE, sizes);
+
+/** The map across the page under the first screen's words, as wide as the window: the climate at 45°. */
+export const platePicture = (scheme: ColorScheme): Picture => climatePicture(45, scheme, '100vw');
+
+/** What the page's first screen shows: the recording on its still, and the map below it. */
+export function firstScreenPictures(scheme: ColorScheme, playsAtOnce: boolean): Picture[] {
+	return [{ src: stillOf(EDITOR_RECORDING[scheme], playsAtOnce) }, platePicture(scheme)];
+}

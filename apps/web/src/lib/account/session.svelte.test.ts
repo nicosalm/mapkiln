@@ -140,7 +140,7 @@ describe('account session', () => {
 		const after = new AccountSession();
 		after.start(next.client);
 		expect(after.remembered).toBeUndefined();
-		after.recall();
+		after.recall(true);
 		expect(after.remembered).toEqual({
 			id: 'u1',
 			name: 'Ada Lane',
@@ -169,8 +169,37 @@ describe('account session', () => {
 
 		const settled = new AccountSession();
 		settled.start(undefined);
-		settled.recall();
+		settled.recall(true);
 		expect(settled.remembered).toBeUndefined();
+	});
+
+	it('is a guest from the first frame in a browser that holds no session, drawing no one it last saw', async () => {
+		const ada = fakeClient({ display_name: 'Ada', avatar_url: null, avatar_hidden: false });
+		const before = new AccountSession();
+		before.start(ada.client);
+		ada.emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(before.status).toBe('signed-in'));
+
+		const { client, emit } = fakeClient(null);
+		const accounts = new AccountSession();
+		accounts.start(client);
+		const settled = vi.fn();
+		void accounts.settled().then(settled);
+		accounts.recall(false);
+		expect(accounts.status).toBe('guest');
+		expect(accounts.remembered).toBeUndefined();
+		await vi.waitFor(() => expect(settled).toHaveBeenCalled());
+		// Supabase's first answer, which always follows, forgets who was last seen.
+		emit(null);
+		await vi.waitFor(() => expect(rememberedAccount()).toBeUndefined());
+		expect(accounts.status).toBe('guest');
+	});
+
+	it('waits for Supabase where the browser holds a session or a sign-in under way', () => {
+		const accounts = new AccountSession();
+		accounts.start(fakeClient(null).client);
+		accounts.recall(true);
+		expect(accounts.status).toBe('loading');
 	});
 
 	it('holds an account with two-factor at the second factor until its code is given', async () => {

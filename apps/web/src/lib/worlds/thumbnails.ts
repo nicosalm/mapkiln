@@ -4,12 +4,11 @@
 
 import type { ColorScheme } from '@map/scene';
 import { drawnAtOf } from '@map/sync';
-import { PREVIEW, PREVIEW_SCHEMES } from './preview';
+import { PICTURE_FORMAT, PREVIEW_SCHEMES } from './picture-format';
 
 export const THUMBNAIL = {
-	/** The most a picture may weigh: a 640 by 320 WebP comes far under it. */
-	maxBytes: 524_288,
-	imageType: PREVIEW.imageType,
+	maxBytes: PICTURE_FORMAT.maxBytes,
+	imageType: PICTURE_FORMAT.imageType,
 	/** The upload's field for when the picture was drawn; each scheme's picture is under its name. */
 	drawnAtField: 'drawnAt',
 	/** Asks for the thumbnail drawn at that time, so an address names one picture for good. */

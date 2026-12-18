@@ -5,10 +5,10 @@
 	above it.
 -->
 <script lang="ts">
-	import { mode } from 'mode-watcher';
 	import type { Mark } from '../account/marks';
 	import Avatar from '../components/account/avatar.svelte';
-	import { cardUrl } from '../worlds/cards';
+	import { shownScheme } from '../theme/scheme';
+	import { cardPicture } from '../worlds/cards';
 	import type { GalleryCard } from './gallery';
 	import VoteButton from './vote-button.svelte';
 
@@ -17,21 +17,20 @@
 		mark,
 		signInHref,
 		vote,
+		eager = false,
 	}: {
 		card: GalleryCard;
 		mark?: Mark;
 		signInHref?: string;
 		vote: (up: boolean) => Promise<number>;
+		/** On the page's first screen: its picture, read ahead with the page, is shown with it rather than once near the screen. */
+		eager?: boolean;
 	} = $props();
 
 	const UNNAMED = 'Someone without a name yet';
 	const href = $derived(`/w/${card.id}`);
 	/** The world's picture in the page's color scheme; none until the server has drawn one. */
-	const picture = $derived(
-		card.cardDrawnAtMs === undefined
-			? undefined
-			: cardUrl(card.id, card.cardDrawnAtMs, mode.current === 'dark' ? 'dark' : 'light'),
-	);
+	const picture = $derived(cardPicture(card, shownScheme()));
 	/** The picture that would not load: its place stays empty, as before one is drawn. */
 	let failed = $state<string>();
 </script>
@@ -43,7 +42,7 @@
 				src={picture}
 				alt=""
 				class="size-full object-cover"
-				loading="lazy"
+				loading={eager ? 'eager' : 'lazy'}
 				decoding="async"
 				draggable="false"
 				onerror={() => (failed = picture)}

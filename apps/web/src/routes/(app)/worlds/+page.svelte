@@ -5,7 +5,6 @@
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
 	import { SITE } from '@map/shared';
-	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import { type Entitlements, hasRoom, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
@@ -24,6 +23,8 @@
 	import { notify } from '#lib/notify.js';
 	import { MENU_WIDTH, PAGE_COLUMN, UNAVAILABLE, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { EYEBROW } from '#lib/styles/type.js';
+	import { holdsSession } from '#lib/supabase/client.js';
+	import { shownScheme } from '#lib/theme/scheme.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import {
 		AT_WORLD_LIMIT,
@@ -35,6 +36,7 @@
 		signedIn,
 		trashCloudWorld,
 	} from '#lib/worlds/cloud.js';
+	import { keepWorlds, keptWorlds, type ListedWorlds } from '#lib/worlds/kept-worlds.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
@@ -65,6 +67,8 @@
 		cloud && entitlements !== undefined && !hasRoom(entitlements, 'maxWorlds', worlds?.length ?? 0),
 	);
 	let now = $state(Date.now());
+	/** Whether the worlds have been listed since the page opened: the list kept from before may be out of date. */
+	let listedAnew = $state(false);
 	let renaming = $state.raw<WorldSummary>();
 	let renameValue = $state('');
 	let deleting = $state.raw<WorldSummary>();
@@ -88,14 +92,14 @@
 
 	// An empty trash has no view: its last world restored or deleted, or its address opened with nothing in it, leads back to the worlds.
 	$effect(() => {
-		if (trashAsked && worlds !== undefined && trash.length === 0) void goto(WORLDS_PATH, { replace: true });
+		if (trashAsked && listedAnew && trash.length === 0) void goto(WORLDS_PATH, { replace: true });
 	});
 
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
 	/** Opens ahead of the click the world a card says is about to be opened. */
 	const prefetcher = worldPrefetcher();
-	const scheme = $derived(mode.current ?? 'light');
+	const scheme = $derived(shownScheme());
 
 	const summary = (world: CloudWorld): WorldSummary => ({
 		id: world.id,
@@ -104,6 +108,25 @@
 		updatedAt: world.updatedAt,
 	});
 
+	/** The thumbnails R2 holds of the account's own worlds, by world id: only an owner's are sent. */
+	const thumbnailsOf = (all: readonly CloudWorld[]) =>
+		new Map(all.flatMap((world) => (world.role === 'owner' && world.thumbnailKey ? [[world.id, world.thumbnailKey] as const] : [])));
+
+	/** Shows the account's worlds as Postgres lists them: its own, those shared with it, and its trash. */
+	function showCloud({ worlds: all, entitlements: held }: ListedWorlds) {
+		entitlements = held;
+		const mine = all.filter((world) => world.role === 'owner' && !world.deletedAt);
+		owned = new Map(mine.map((world) => [world.id, world]));
+		worlds = mine.map(summary);
+		shared = all.filter((world) => world.role !== 'owner');
+		trash = all.filter((world) => world.deletedAt !== undefined);
+		cloud = true;
+	}
+
+	/**
+	 * Lists the worlds anew. Each list is shown with its pictures read, so the cards and their
+	 * pictures come in one frame.
+	 */
 	async function refresh() {
 		const signedInTo = await signedIn();
 		if (signedInTo) {
@@ -111,29 +134,43 @@
 				listCloudWorlds(signedInTo.cloud.client),
 				myEntitlements(signedInTo.cloud.client).catch(() => undefined),
 			]);
-			entitlements = held;
-			const mine = all.filter((world) => world.role === 'owner' && !world.deletedAt);
-			owned = new Map(mine.map((world) => [world.id, world]));
-			worlds = mine.map(summary);
-			shared = all.filter((world) => world.role !== 'owner');
-			trash = all.filter((world) => world.deletedAt !== undefined);
-			cloud = true;
+			const listed = { worlds: all, entitlements: held };
+			keepWorlds(signedInTo.account.id, listed);
+			await previews.load(
+				all.map((world) => world.id),
+				thumbnailsOf(all),
+			);
+			showCloud(listed);
 		} else {
-			worlds = await listWorlds();
+			const [local, storage] = await Promise.all([listWorlds(), storageKept()]);
+			await previews.load(
+				local.map((world) => world.id),
+				new Map(),
+			);
+			worlds = local;
+			owned = new Map();
 			entitlements = undefined;
 			shared = [];
 			trash = [];
 			cloud = false;
-			kept = await storageKept();
+			kept = storage;
 		}
 		now = Date.now();
-		const thumbnails = new Map(
-			[...owned.values(), ...trash].flatMap((world) => (world.thumbnailKey ? [[world.id, world.thumbnailKey] as const] : [])),
-		);
-		await previews.load(
-			[...worlds, ...shared, ...trash].map((world) => world.id),
-			thumbnails,
-		);
+		listedAnew = true;
+	}
+
+	// What this browser holds of the session is read now, where the root layout reads it once the page is up.
+	accountSession.recall(holdsSession());
+	/**
+	 * The account's worlds as this browser last listed them, for the account the bar draws before
+	 * the session is read: shown from the first frame, with their thumbnails from its cache, while
+	 * they are listed anew (PLAN D124).
+	 */
+	const keptFor = (accountSession.account ?? accountSession.remembered)?.id;
+	const listedBefore = keptFor ? keptWorlds(keptFor) : undefined;
+	if (listedBefore) {
+		showCloud(listedBefore);
+		previews.showThumbnails(thumbnailsOf(listedBefore.worlds));
 	}
 
 	/**

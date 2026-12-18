@@ -4,6 +4,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { FOUNDER_PRODUCT } from '../../account/marks';
+import { FounderOfferSchema } from '../../billing/founder';
 import type { StripeEvent } from './stripe';
 
 export type FounderOutcome =
@@ -69,18 +70,11 @@ async function endPurchase(service: SupabaseClient, payment: string): Promise<Fo
 	return data === true ? 'ended' : 'unchanged';
 }
 
-const OfferSchema = z.object({
-	places: z.number(),
-	sold: z.number(),
-	closesAt: z.string().nullable(),
-	open: z.boolean(),
-});
-
-export type FounderOffer = z.infer<typeof OfferSchema>;
+export type FounderOffer = z.infer<typeof FounderOfferSchema>;
 
 /** The offer as anyone may see it: its places, how many are sold, when it closes and whether it is open. */
 export async function founderOffer(supabase: SupabaseClient): Promise<FounderOffer> {
 	const { data, error } = await supabase.rpc('founder_offer');
 	if (error) throw new Error(error.message);
-	return OfferSchema.parse(data);
+	return FounderOfferSchema.parse(data);
 }

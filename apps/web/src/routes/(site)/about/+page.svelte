@@ -4,11 +4,6 @@
 	it. About is Nico's to write (D96): the red notes mark his parts, and the rest is a draft.
 -->
 <script lang="ts">
-	import { mode } from 'mode-watcher';
-	import inkDarkHalf from '#lib/assets/about/ink-map-dark-1296.webp';
-	import inkDark from '#lib/assets/about/ink-map-dark-2592.webp';
-	import inkLightHalf from '#lib/assets/about/ink-map-light-1296.webp';
-	import inkLight from '#lib/assets/about/ink-map-light-2592.webp';
 	import nicoHalf from '#lib/assets/about/nico-480.webp';
 	import nico from '#lib/assets/about/nico-960.webp';
 	import Ember from '#lib/components/brand/ember.svelte';
@@ -16,12 +11,13 @@
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
+	import { shownScheme } from '#lib/theme/scheme.js';
+	import { aboutMap, MAP } from './pictures';
 
-	const dark = $derived(mode.current === 'dark');
+	const map = $derived(aboutMap(shownScheme()));
 
 	/** The mascot beside the title: screen pixels to each of its own. */
 	const MASCOT_PIXEL_PX = 6;
-	const MAP = { widthPx: 2591, heightPx: 1509, halfPx: 1296, sizes: '(min-width: 64rem) 44rem, 100vw' };
 	const PORTRAIT = { sizePx: 960, halfPx: 480, sizes: '(min-width: 48rem) 24rem, 100vw' };
 
 	/** PLAN D90, in the words a buyer would use. */
@@ -59,9 +55,9 @@
 <div class="{SITE_COLUMN} flex flex-col gap-28 py-24">
 	<section aria-labelledby="follows" class="grid items-center gap-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16">
 		<img
-			srcset="{dark ? inkDarkHalf : inkLightHalf} {MAP.halfPx}w, {dark ? inkDark : inkLight} {MAP.widthPx}w"
-			src={dark ? inkDark : inkLight}
-			sizes={MAP.sizes}
+			srcset={map.srcset}
+			src={map.src}
+			sizes={map.sizes}
 			width={MAP.widthPx}
 			height={MAP.heightPx}
 			alt="An archipelago in the Ink style: a pale coast, shaded ranges, rivers, realm borders and names."

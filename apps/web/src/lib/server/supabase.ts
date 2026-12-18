@@ -6,10 +6,12 @@ import { createServerClient } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Cookies } from '@sveltejs/kit';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '$app/env/public';
+import { authCookieName } from '../supabase/auth-cookie';
 
 export function requestSupabase(cookies: Cookies): SupabaseClient | undefined {
 	if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return undefined;
 	return createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+		cookieOptions: { name: authCookieName(SUPABASE_URL) },
 		cookies: {
 			getAll: () => cookies.getAll(),
 			setAll: (set) => {

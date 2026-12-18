@@ -3,9 +3,9 @@
 	count, and the way to buy it, for whoever may: someone signed in who does not hold it, while the
 	offer is open and this deployment sells it. Buying goes to Stripe's checkout page. Where it is
 	`drawn`, every place stands above the count as a dot, those taken filled with the ember and
-	those open left as rings in the page's own line (D118). While the
-	offer is being read it is laid out as it will be once read, so nothing on the page moves when
-	the count arrives.
+	those open left as rings in the page's own line (D118). While the offer is being read it is
+	drawn as this browser last read it, or laid out as it will be once read where it read none, so
+	nothing on the page moves or fills in when the count arrives (D124).
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -14,6 +14,7 @@
 	import {
 		type CheckoutRefusal,
 		FOUNDER_PLACES,
+		keptOffer,
 		type OfferState,
 		REFUSAL_MESSAGES,
 		readOffer,
@@ -44,7 +45,7 @@
 	const PLACES_ACROSS = 'grid-cols-25';
 	/** A line that says nothing yet keeps its height. */
 	const NO_WORDS = '\u00a0';
-	let offer = $state<OfferState | undefined>(undefined);
+	let offer = $state<OfferState | undefined>(keptOffer());
 	/** Whether the server has answered: with no offer then, there is none to show. */
 	let read = $state(false);
 	let busy = $state(false);

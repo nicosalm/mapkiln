@@ -2,7 +2,7 @@
 import { drawnAtOf } from '@map/sync';
 import { indexedDbPreviewStore, type SnapshotStore } from '../editor/snapshot-store';
 import { type CloudContext, findCloudWorld } from './cloud';
-import { PREVIEW_CHANNEL } from './preview';
+import { PREVIEW_CHANNEL } from './picture-format';
 import { storedPicture } from './previews.svelte';
 import { THUMBNAIL, THUMBNAIL_SCHEMES, thumbnailPath } from './thumbnails';
 

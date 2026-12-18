@@ -17,14 +17,14 @@ const card: Card = {
 	member: false,
 };
 
-async function shown(props: Card) {
+async function shown(props: Card, eager?: boolean) {
 	const target = document.body.appendChild(document.createElement('ul'));
 	onTestFinished(() => {
 		target.remove();
 	});
 	await render(PagePart, {
 		target,
-		props: { component: GalleryCard, props: { card: props, vote: async () => props.votes } },
+		props: { component: GalleryCard, props: { card: props, vote: async () => props.votes, eager } },
 	});
 }
 
@@ -45,5 +45,13 @@ describe('a world’s card in the gallery', () => {
 		// The browser's own word that the picture did not load, without waiting on a server for it.
 		picture?.dispatchEvent(new Event('error'));
 		await expect.poll(() => document.querySelector('img')).toBeNull();
+	});
+
+	it('loads its picture with the page on the first screen, and once near the window below it', async () => {
+		await shown({ ...card, cardDrawnAtMs: 1 }, true);
+		expect(document.querySelector('img')?.loading).toBe('eager');
+		document.body.replaceChildren();
+		await shown({ ...card, cardDrawnAtMs: 1 });
+		expect(document.querySelector('img')?.loading).toBe('lazy');
 	});
 });

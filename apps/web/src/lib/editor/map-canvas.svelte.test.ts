@@ -8,6 +8,8 @@ import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { labelAnchor, labelOf, onGlyph } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
+import { shownScheme } from '../theme/scheme';
+import { previewColors } from '../worlds/preview';
 import { KEY_POINTER_LEAP_PX, KEY_POINTER_STEP_PX } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
@@ -74,6 +76,17 @@ async function nameByKeyboard(text: string, noun = 'land'): Promise<void> {
 	await expect.element(field(`Name this ${noun}`)).toHaveFocus();
 	await userEvent.keyboard(`${text}{Enter}`);
 }
+
+describe('map canvas, before the map is drawn', () => {
+	// Regression: until the renderer's first frame the page's own color showed, then the map.
+	it('stands on the world’s open sea once its style is known, so the page never shows through', async () => {
+		const editor = await shown();
+		const style = editor.sceneStyle;
+		const [red, green, blue] = previewColors(style, shownScheme())[style.terrain.water.deep];
+		const host = canvas().element() as HTMLElement;
+		expect(getComputedStyle(host).backgroundColor).toBe(`rgb(${red}, ${green}, ${blue})`);
+	});
+});
 
 describe('map canvas, naming', () => {
 	it('takes the keyboard: the arrows move a pointer that says what it is over', async () => {

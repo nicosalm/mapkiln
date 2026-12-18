@@ -11,7 +11,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { accountSession } from '../../account/session.svelte';
-	import { listWorlds } from '../../worlds/world-list';
+	import { holdsWorlds, listWorlds } from '../../worlds/world-list';
 	import SiteFooter from './site-footer.svelte';
 	import SiteHeader from './site-header.svelte';
 
@@ -20,15 +20,15 @@
 
 	let { family = 'site', children }: { family?: 'site' | 'app'; children: Snippet } = $props();
 
-	/** Whether this browser holds any world, once its list is read. */
-	let guestWorlds = $state<boolean>();
+	/** Whether this browser holds any world: as last noted here until its list is read. */
+	let guestWorlds = $state(holdsWorlds());
 	/**
 	 * Whether the bar offers Start drawing: on the site's pages, to someone known to have no worlds
 	 * to go to, neither in this browser nor in an account. A page of the app makes worlds itself.
 	 */
 	const start = $derived(
 		family === 'site' &&
-			guestWorlds === false &&
+			!guestWorlds &&
 			accountSession.status !== 'loading' &&
 			accountSession.status !== 'signed-in',
 	);

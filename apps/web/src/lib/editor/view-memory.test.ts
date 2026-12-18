@@ -1,18 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '../testing/memory-storage';
 import { KEPT_WORLDS, rememberedView, rememberView } from './view-memory';
 
 const VIEW = { centerX: 120_000, centerY: -40_000, magnification: 3 };
 
-function storage(): Storage {
-	const kept = new Map<string, string>();
-	return {
-		getItem: (key: string) => kept.get(key) ?? null,
-		setItem: (key: string, value: string) => void kept.set(key, value),
-	} as unknown as Storage;
-}
-
 describe('where a world was last looked at', () => {
-	beforeEach(() => vi.stubGlobal('localStorage', storage()));
+	beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
 	afterEach(() => vi.unstubAllGlobals());
 
 	it('is kept by the world, and is none for a world not looked at here', () => {

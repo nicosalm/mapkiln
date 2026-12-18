@@ -1,7 +1,7 @@
 import { thumbnailKey } from '@map/sync';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SnapshotStore } from '../editor/snapshot-store';
-import { PREVIEW_CHANNEL } from './preview';
+import { PREVIEW_CHANNEL } from './picture-format';
 import { WorldPreviews } from './previews.svelte';
 import { thumbnailUrl } from './thumbnails';
 
@@ -47,6 +47,31 @@ describe('world previews', () => {
 		expect(await read(previews.shown.get('a')?.light)).toBe('a by day');
 		expect(await read(previews.shown.get('a')?.dark)).toBe('a by night');
 		expect(await read(previews.shown.get('b')?.dark)).toBe('b by night');
+	});
+
+	it('shows the thumbnails it is given at once, then the pictures drawn here where those are newer', async () => {
+		const key = thumbnailKey('a', 2);
+		previews = new WorldPreviews(memoryStore({ a: picture('newer', 3), b: picture('older', 1) }));
+		const thumbnails = new Map([
+			['a', key],
+			['b', thumbnailKey('b', 2)],
+		]);
+		previews.showThumbnails(thumbnails);
+		expect(previews.shown.get('a')?.light).toBe(thumbnailUrl('a', key, 'light'));
+		expect(previews.shown.get('b')?.dark).toBe(thumbnailUrl('b', thumbnailKey('b', 2), 'dark'));
+		await previews.load(['a', 'b']);
+		expect(await read(previews.shown.get('a')?.light)).toBe('newer by day');
+		expect(previews.shown.get('b')?.light).toBe(thumbnailUrl('b', thumbnailKey('b', 2), 'light'));
+	});
+
+	it('keeps a thumbnail it shows where the picture drawn here is the same drawing', async () => {
+		const key = thumbnailKey('a', 2);
+		previews = new WorldPreviews(memoryStore({ a: picture('same', 2) }));
+		const created = vi.spyOn(URL, 'createObjectURL');
+		previews.showThumbnails(new Map([['a', key]]));
+		await previews.load(['a']);
+		expect(previews.shown.get('a')?.light).toBe(thumbnailUrl('a', key, 'light'));
+		expect(created).not.toHaveBeenCalled();
 	});
 
 	it('shows none for a world whose stored picture is not one', async () => {

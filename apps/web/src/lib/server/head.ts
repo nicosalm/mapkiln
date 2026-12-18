@@ -3,14 +3,24 @@
 // Each of the site's public pages is given its own name and summary. The page of a world that is
 // not private is given the world's name and its card, and that of one listed in the gallery its
 // description and its one address as well. Every other page is given the site's name and tagline.
-// A page that is no world's shows the site's picture where its link is pasted.
+// A page that is no world's shows the site's picture where its link is pasted. Every page is
+// given the script that sets its theme before anything is drawn.
 import { SITE } from '@map/shared';
+import { createInitialModeExpression } from 'mode-watcher';
 import sitePicturePath from '../assets/site/preview.jpg';
 import { PUBLIC_PAGE_WORDS, pageTitle, publicPageOf } from '../components/site/site';
 import { SERVED } from '../served-head';
-import { CARD, cardUrl } from '../worlds/cards';
-import { PREVIEW } from '../worlds/preview';
+import { MODE_OPTIONS } from '../theme/mode-options';
+import { CARD, cardPicture } from '../worlds/cards';
+import { PICTURE_FORMAT } from '../worlds/picture-format';
 import type { NamedWorld } from './named-world';
+
+/**
+ * Sets the page's theme on its root, from the choice kept in this browser or the system's, before
+ * the body is drawn. The pages are drawn in the browser, so until the app's script ran a page
+ * stood in the light theme: a white frame on every load in the dark one (PLAN D124).
+ */
+export const INITIAL_MODE_SCRIPT = `<script>${createInitialModeExpression(MODE_OPTIONS)}</script>`;
 
 /** The most of a world's description its summary carries: about what a search result or a link's preview shows. */
 export const SUMMARY_MAX_LENGTH = 200;
@@ -142,21 +152,21 @@ export const worldTitle = (name: string) => `${name} · ${SITE.name}`;
  * is not drawn yet shows no picture: the site's would pass for its map.
  */
 function worldSaid(origin: string, world: NamedWorld): Said {
+	const card = cardPicture(world, PREVIEW_SCHEME);
 	return {
 		title: worldTitle(world.name),
 		name: world.name,
 		summary: world.description ? summaryOf(world.description) : standInSummary(world),
 		address: world.listed ? `${origin}/w/${world.id}` : undefined,
-		picture:
-			world.cardDrawnAtMs === undefined
-				? undefined
-				: {
-						url: `${origin}${cardUrl(world.id, world.cardDrawnAtMs, PREVIEW_SCHEME)}`,
-						type: CARD.imageType,
-						widthPx: PREVIEW.widthPx,
-						heightPx: PREVIEW.heightPx,
-						alt: `Map of ${world.name}`,
-					},
+		picture: card
+			? {
+					url: `${origin}${card}`,
+					type: CARD.imageType,
+					widthPx: PICTURE_FORMAT.widthPx,
+					heightPx: PICTURE_FORMAT.heightPx,
+					alt: `Map of ${world.name}`,
+				}
+			: undefined,
 	};
 }
 
@@ -177,14 +187,15 @@ const HAS_TITLE = /<title[\s>]/i;
 
 /**
  * The page at `url` with its head written: that of the world it names, its own as a public page,
- * or the site's. A title is written only where the page drew none itself, as one drawn on the
- * server does.
+ * or the site's, and the script that sets its theme. A title is written only where the page drew
+ * none itself, as one drawn on the server does.
  */
 export function withHead(html: string, url: URL, world: NamedWorld | undefined): string {
 	const said = world ? worldSaid(url.origin, world) : pageSaid(url);
 	const title = HAS_TITLE.test(html)
 		? []
 		: [`<title>${escapeHtml(said?.title ?? SITE.name)}</title>`];
-	const tags = [...title, ...(said ? ownHead(said) : siteHead(url.origin))];
-	return html.replace(HEAD_END, `${tags.join('\n')}\n${HEAD_END}`);
+	const tags = [...title, ...(said ? ownHead(said) : siteHead(url.origin)), INITIAL_MODE_SCRIPT];
+	// Given as a function, so a `$` in a world's words is not read as a pattern of `replace`.
+	return html.replace(HEAD_END, () => `${tags.join('\n')}\n${HEAD_END}`);
 }

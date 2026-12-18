@@ -1,6 +1,7 @@
 // The ways to sign in (PLAN D53): which ones this deployment's Supabase has turned on, so the
 // sign-in page offers those and no others, and which one this browser used last.
 import { z } from 'zod';
+import { kept } from '../kept';
 
 export const PROVIDERS = ['google', 'github'] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -30,26 +31,13 @@ const KeptMethods = z.object({
 	email: z.boolean(),
 });
 
+const enabled = kept(ENABLED_KEY, KeptMethods);
+
 /**
  * The ways this browser last read as turned on, for the sign-in page to draw at once while they
  * are read again; none where nothing is kept.
  */
-export function rememberedMethods(): EnabledMethods | undefined {
-	try {
-		const kept = KeptMethods.safeParse(JSON.parse(localStorage.getItem(ENABLED_KEY) ?? 'null'));
-		return kept.success ? kept.data : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function rememberMethods(methods: EnabledMethods): void {
-	try {
-		localStorage.setItem(ENABLED_KEY, JSON.stringify(methods));
-	} catch {
-		// Without storage the page reads them afresh each visit, as it did before.
-	}
-}
+export const rememberedMethods = (): EnabledMethods | undefined => enabled.read();
 
 /**
  * Reads the sign-in methods Supabase has turned on, and keeps them for the next visit. Where it
@@ -70,7 +58,7 @@ export async function enabledMethods(
 			passkey: settings.passkeys_enabled ?? false,
 			email: settings.external.email ?? false,
 		};
-		rememberMethods(methods);
+		enabled.keep(methods);
 		return methods;
 	} catch {
 		return rememberedMethods() ?? NONE;

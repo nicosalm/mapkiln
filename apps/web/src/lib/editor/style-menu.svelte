@@ -11,8 +11,8 @@
 	import { STYLE_PACKS } from '@map/packs';
 	import type { Face, Typeface } from '@map/text';
 	import { TYPEFACES } from '@map/text';
-	import { mode } from 'mode-watcher';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
+	import { shownScheme } from '../theme/scheme';
 	import type { Editor } from './editor.svelte';
 	import { face } from './faces';
 	import MenuButton from './menu-button.svelte';
@@ -34,7 +34,7 @@
 		scale: 'Scale bar',
 	};
 
-	const scheme = $derived(mode.current ?? 'light');
+	const scheme = $derived(shownScheme());
 
 	/** Each typeface's regular face, once read: what its letters are drawn from. */
 	let faces = $state<Partial<Record<Typeface, Face>>>({});

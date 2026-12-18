@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memoryStorage } from '../testing/memory-storage';
 import { enabledMethods, rememberedMethods } from './sign-in-methods';
 
 const CONFIG = { url: 'http://supabase.test', publishableKey: 'sb_publishable_test' };
@@ -32,19 +33,12 @@ describe('enabled sign-in methods', () => {
 	});
 
 	describe('as this browser last read them', () => {
-		function storage(): Storage {
-			const kept = new Map<string, string>();
-			return {
-				getItem: (key: string) => kept.get(key) ?? null,
-				setItem: (key: string, value: string) => void kept.set(key, value),
-			} as unknown as Storage;
-		}
 		const GITHUB = { providers: ['github'], passkey: true, email: true };
 
 		afterEach(() => vi.unstubAllGlobals());
 
 		it('are kept once read, and stand in when the settings cannot be read', async () => {
-			vi.stubGlobal('localStorage', storage());
+			vi.stubGlobal('localStorage', memoryStorage());
 			expect(rememberedMethods()).toBeUndefined();
 			await enabledMethods(
 				CONFIG,
@@ -56,7 +50,7 @@ describe('enabled sign-in methods', () => {
 		});
 
 		it('are none where what is kept is not a list of the ways there are', () => {
-			const kept = storage();
+			const kept = memoryStorage();
 			vi.stubGlobal('localStorage', kept);
 			for (const value of ['', '{', '{"providers":["apple"],"passkey":true,"email":true}']) {
 				kept.setItem('mapkiln:sign-in-methods', value);

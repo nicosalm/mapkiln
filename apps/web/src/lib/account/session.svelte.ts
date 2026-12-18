@@ -71,10 +71,13 @@ export class AccountSession {
 
 	/**
 	 * Reads who this browser last saw signed in. A page calls it once it is in the browser, so one
-	 * drawn on the server is taken up as it was drawn.
+	 * drawn on the server is taken up as it was drawn. A browser that holds no session, and no
+	 * sign-in under way, is a guest's from the first frame (PLAN D124).
 	 */
-	recall(): void {
-		if (this.status === 'loading') this.remembered = rememberedAccount();
+	recall(holdsSession: boolean): void {
+		if (this.status !== 'loading') return;
+		if (holdsSession) this.remembered = rememberedAccount();
+		else this.settle('guest');
 	}
 
 	/** Resolves once it is known whether anyone is signed in. */

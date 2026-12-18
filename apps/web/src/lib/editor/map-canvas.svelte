@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { type StrokeSample, type Summit, strokeShape } from '@map/engine';
 	import { MapRenderer, type Outline } from '@map/render-pixi';
+	import type { ColorScheme } from '@map/scene';
 	import { markReachM } from '@map/scene';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
-	import { mode } from 'mode-watcher';
 	import { onMount } from 'svelte';
 	import { FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
+	import { shownScheme } from '../theme/scheme';
 	import BendHandles from './bend-handles.svelte';
 	import {
 		CLICK_SLOP_PX,
@@ -120,7 +121,7 @@
 	let pageSamples: StrokeSample[] = [];
 	let pressureSensitive = false;
 
-	const scheme = $derived(mode.current ?? 'light');
+	const scheme = $derived(shownScheme());
 	const activeTool = $derived(spaceHeld ? toolById('pan') : toolById(editor.tool));
 	const ppm = $derived(editor.pixelsPerMeter);
 	const insideWorld = $derived(cursor === undefined || editor.canPaintAt(cursor));
@@ -526,11 +527,22 @@
 		}
 	}
 
-	/** Open water fills the canvas; the surface is drawn over it. */
-	function seaColor(colorScheme: 'light' | 'dark'): number {
+	/** The world's open sea in a scheme, as the style's palette names it. */
+	function seaHex(colorScheme: ColorScheme): string {
 		const { palette, terrain } = editor.sceneStyle;
-		return Number.parseInt(palette[colorScheme][terrain.water.deep].slice(1), 16);
+		return palette[colorScheme][terrain.water.deep];
 	}
+
+	/** Open water fills the canvas; the surface is drawn over it. */
+	function seaColor(colorScheme: ColorScheme): number {
+		return Number.parseInt(seaHex(colorScheme).slice(1), 16);
+	}
+
+	/**
+	 * What stands under the map: the world's open sea from the moment its style is known, so the
+	 * page's own color never shows while the renderer starts (PLAN D124). Until then, nothing.
+	 */
+	const seaUnderMap = $derived(editor.scene ? seaHex(scheme) : undefined);
 
 	function refreshTokens(): void {
 		requestAnimationFrame(() => {
@@ -742,6 +754,7 @@
 	bind:this={host}
 	class="{KEYBOARD_RING} absolute inset-0 isolate touch-none select-none"
 	style:cursor={cursorStyle}
+	style:background-color={seaUnderMap}
 	role="application"
 	tabindex={toolAims(activeTool) ? 0 : undefined}
 	aria-label="Map canvas"

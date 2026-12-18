@@ -3,10 +3,11 @@ import { FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from '@map/engin
 import { atlasStyle, fantasyPack, inkStyle } from '@map/packs';
 import { groundSource, type Scene, surfaceRaster } from '@map/scene';
 import { describe, expect, it } from 'vitest';
+import { PICTURE_FORMAT } from './picture-format';
 import { drawPreview, PREVIEW, previewBounds, previewColors, previewKey } from './preview';
 
 const ISLAND = { x: 600_000, y: -300_000, halfWidth: 600_000, halfHeight: 200_000 };
-const ASPECT = PREVIEW.widthPx / PREVIEW.heightPx;
+const ASPECT = PICTURE_FORMAT.widthPx / PICTURE_FORMAT.heightPx;
 const CHANNELS = 4;
 
 function rectangle(x: number, y: number, halfWidth: number, halfHeight: number): Float64Array {
@@ -107,28 +108,31 @@ describe('a world’s picture', () => {
 			bands += 1;
 			return true;
 		});
-		expect(bands).toBe(2 * Math.ceil(PREVIEW.heightPx / PREVIEW.bandRows));
-		const size = PREVIEW.widthPx * PREVIEW.heightPx * CHANNELS;
+		expect(bands).toBe(2 * Math.ceil(PICTURE_FORMAT.heightPx / PREVIEW.bandRows));
+		const size = PICTURE_FORMAT.widthPx * PICTURE_FORMAT.heightPx * CHANNELS;
 		expect(pixels?.light.length).toBe(size);
 		expect(pixels?.dark.length).toBe(size);
 		// Land in the middle, sea in a corner, and the two schemes are different pictures.
 		const at = (picture: Uint8Array | undefined, column: number, row: number) =>
-			Array.from(picture?.subarray((row * PREVIEW.widthPx + column) * CHANNELS) ?? []).slice(0, 3);
-		const middle = [PREVIEW.widthPx / 2, PREVIEW.heightPx / 2] as const;
+			Array.from(picture?.subarray((row * PICTURE_FORMAT.widthPx + column) * CHANNELS) ?? []).slice(
+				0,
+				3,
+			);
+		const middle = [PICTURE_FORMAT.widthPx / 2, PICTURE_FORMAT.heightPx / 2] as const;
 		expect(at(pixels?.light, ...middle)).not.toEqual(at(pixels?.light, 2, 2));
 		expect(at(pixels?.light, 2, 2)).not.toEqual(at(pixels?.dark, 2, 2));
 		// One row from the middle of the light picture, drawn on its own, is the same row.
-		const row = PREVIEW.heightPx / 2;
+		const row = PICTURE_FORMAT.heightPx / 2;
 		const alone = surfaceRaster(
 			groundSource(scene.items, scene.sea, scene.climate),
 			scene.terrain,
 			previewColors(atlasStyle, 'light'),
 			previewBounds(scene),
-			PREVIEW.widthPx,
-			PREVIEW.heightPx,
+			PICTURE_FORMAT.widthPx,
+			PICTURE_FORMAT.heightPx,
 			{ from: row, to: row + 1 },
 		);
-		const start = row * PREVIEW.widthPx * CHANNELS;
+		const start = row * PICTURE_FORMAT.widthPx * CHANNELS;
 		expect(pixels?.light.subarray(start, start + alone.length)).toEqual(alone);
 	});
 

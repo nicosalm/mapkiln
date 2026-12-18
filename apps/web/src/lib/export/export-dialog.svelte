@@ -5,7 +5,6 @@
 	not allow (D87) stays in reach and says why: a size too wide in its tooltip, SVG in the dialog.
 -->
 <script lang="ts">
-	import { mode } from 'mode-watcher';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { Progress } from '../components/ui/progress/index.js';
@@ -15,6 +14,7 @@
 	import type { Editor } from '../editor/editor.svelte';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
+	import { shownScheme } from '../theme/scheme';
 	import { previewBounds } from '../worlds/preview';
 	import { DEFAULT_WORLD_NAME } from '../worlds/worlds';
 	import {
@@ -98,7 +98,7 @@
 	async function run(): Promise<void> {
 		const { scene } = editor;
 		if (!scene || !bounds || running || behind || heldBack) return;
-		const palette = editor.sceneStyle.palette[mode.current ?? 'light'];
+		const palette = editor.sceneStyle.palette[shownScheme()];
 		const current = new AbortController();
 		controller = current;
 		progress = 0;

@@ -4,6 +4,7 @@
 import { createBrowserClient } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '$app/env/public';
+import { authCookieName, holdsAuthCookie } from './auth-cookie';
 
 let client: SupabaseClient | undefined;
 
@@ -19,6 +20,13 @@ export function supabase(): SupabaseClient | undefined {
 	if (!config) return undefined;
 	client = createBrowserClient(config.url, config.publishableKey, {
 		auth: { experimental: { passkey: true } },
+		cookieOptions: { name: authCookieName(config.url) },
 	});
 	return client;
+}
+
+/** Whether this browser holds a session of the project, or a sign-in to it under way. */
+export function holdsSession(): boolean {
+	const config = supabaseConfig();
+	return config !== undefined && holdsAuthCookie(document.cookie, authCookieName(config.url));
 }

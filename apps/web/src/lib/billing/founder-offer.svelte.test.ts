@@ -127,6 +127,27 @@ describe('the founder offer', () => {
 		},
 	);
 
+	it('draws the offer this browser read last until the server answers, then the server’s', async () => {
+		await shown({ signedIn: true, founder: false, send: server({ ...OPEN, sold: 41 }) });
+		await expect.element(page.getByText(/^159 of 200 places left/)).toBeVisible();
+		document.body.replaceChildren();
+
+		let answer: (response: Response) => void = () => {};
+		const send = vi.fn<typeof fetch>(
+			() =>
+				new Promise<Response>((resolve) => {
+					answer = resolve;
+				}),
+		);
+		await shown({ signedIn: true, founder: false, send });
+		expect(document.body.textContent).toMatch(/159 of 200 places left/);
+		expect(page.getByRole('button', { name: 'Buy the founder lifetime' }).elements()).toHaveLength(
+			1,
+		);
+		answer(new Response(JSON.stringify({ ...OPEN, sold: 42 })));
+		await expect.element(page.getByText(/^158 of 200 places left/)).toBeVisible();
+	});
+
 	it('shows nothing where there is no offer to read', async () => {
 		const send = vi.fn<typeof fetch>(async () => new Response(null, { status: 404 }));
 		await shown({ signedIn: true, founder: false, send, drawn: true });

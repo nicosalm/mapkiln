@@ -9,7 +9,7 @@ import { TRASH_DAYS } from '../../../lib/account/limits';
 import { addMember, addWorld, freshEmail, signIn } from '../../../lib/testing/accounts';
 import { makeWorld } from '../../../lib/testing/new-world';
 import { AT_WORLD_LIMIT } from '../../../lib/worlds/cloud';
-import { PREVIEW } from '../../../lib/worlds/preview';
+import { PICTURE_FORMAT } from '../../../lib/worlds/picture-format';
 
 const STROKE_STEPS = 20;
 const STROKE_RADIUS_PX = 120;
@@ -189,7 +189,34 @@ test('the picture drawn of a world goes with it to the owner’s worlds page in 
 	await expect(card).toHaveCount(1);
 	await expect
 		.poll(() => card.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth))
-		.toBe(PREVIEW.widthPx);
+		.toBe(PICTURE_FORMAT.widthPx);
+});
+
+// Regression: Your worlds draws the list it kept from before (PLAN D124), and the trash opened
+// from its address went back to one's worlds at once where that list held nothing in the trash.
+test('the trash opened from its address goes by the worlds listed anew, not the list kept from before', async ({
+	page,
+}) => {
+	await signIn(page, freshEmail('kept-trash'));
+	await newWorld(page);
+	await page.goto('/worlds');
+	const yours = page.getByRole('region', { name: 'Yours' });
+	await yours.getByRole('button', { name: 'Options for Untitled world' }).click();
+	await page.getByRole('menuitem', { name: 'Move to trash' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Move to trash' }).click();
+	await expect(yours.getByText('No worlds yet')).toBeVisible();
+	// The list this browser keeps, as it stood before the world went to the trash.
+	await page.evaluate(() => {
+		const key = 'mapkiln:account:worlds';
+		const kept = JSON.parse(localStorage.getItem(key) ?? 'null');
+		kept.worlds = [];
+		localStorage.setItem(key, JSON.stringify(kept));
+	});
+	await page.goto('/worlds?view=trash');
+	await expect(page.getByRole('region', { name: 'Trash' }).getByRole('listitem')).toContainText(
+		'Untitled world',
+	);
+	await expect(page).toHaveURL(/\/worlds\?view=trash$/);
 });
 
 test('a world moved to the trash says when it is deleted, Restore brings it back, and Delete permanently deletes it', async ({

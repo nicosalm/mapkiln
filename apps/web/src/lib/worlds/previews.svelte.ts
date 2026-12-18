@@ -3,7 +3,7 @@
 import type { ColorScheme } from '@map/scene';
 import { drawnAtOf } from '@map/sync';
 import { indexedDbPreviewStore, type SnapshotStore } from '../editor/snapshot-store';
-import { PREVIEW_CHANNEL, PREVIEW_SCHEMES } from './preview';
+import { PREVIEW_CHANNEL, PREVIEW_SCHEMES } from './picture-format';
 import { thumbnailUrl } from './thumbnails';
 
 /** A world's picture in each color scheme, as an address an image can show. */
@@ -35,6 +35,13 @@ function release(shown: ShownPreview | undefined): void {
 	}
 }
 
+/** A world's thumbnail in each scheme, as an image asks for it; none for a key that names no drawing. */
+function thumbnailShown(worldId: string, key: string | undefined): ShownPreview | undefined {
+	return key && drawnAtOf(key) !== undefined
+		? { light: thumbnailUrl(worldId, key, 'light'), dark: thumbnailUrl(worldId, key, 'dark') }
+		: undefined;
+}
+
 export class WorldPreviews {
 	/** The picture of every world that has one, by world id. */
 	shown = $state.raw<ReadonlyMap<string, ShownPreview>>(new Map());
@@ -50,9 +57,25 @@ export class WorldPreviews {
 	}
 
 	/**
+	 * Shows these thumbnails (by world id) at once where a world shows no picture yet: what the
+	 * page draws from its first frame, from the browser's cache, while `load` reads the pictures
+	 * drawn in this browser (PLAN D124).
+	 */
+	showThumbnails(thumbnails: ReadonlyMap<string, string>): void {
+		this.#thumbnails = thumbnails;
+		const shown = new Map(this.shown);
+		for (const [id, key] of thumbnails) {
+			const thumbnail = thumbnailShown(id, key);
+			if (thumbnail && !shown.has(id)) shown.set(id, thumbnail);
+		}
+		this.shown = shown;
+	}
+
+	/**
 	 * Reads the pictures of the given worlds anew: the one drawn in this browser, or the world's
 	 * thumbnail where that is newer or the only one (`thumbnails`, by world id, the owner's
-	 * alone). A world with neither shows none.
+	 * alone). A world with neither shows none. A thumbnail already shown stays where this
+	 * browser's picture is the same drawing, so the page reads it no second time.
 	 */
 	async load(
 		worldIds: readonly string[],
@@ -64,19 +87,26 @@ export class WorldPreviews {
 		);
 		const shown = new Map(this.shown);
 		for (const [id, stored] of read) {
-			release(shown.get(id));
-			const thumbnail = thumbnails.get(id);
-			const thumbnailAt = drawnAtOf(thumbnail);
+			const key = thumbnails.get(id);
+			const thumbnail = thumbnailShown(id, key);
+			const thumbnailAt = drawnAtOf(key);
+			const showing = shown.get(id);
+			if (
+				stored &&
+				thumbnail &&
+				stored.drawnAt === thumbnailAt &&
+				showing?.light === thumbnail.light
+			) {
+				continue;
+			}
+			release(showing);
 			if (stored && (thumbnailAt === undefined || (stored.drawnAt ?? 0) >= thumbnailAt)) {
 				shown.set(id, {
 					light: URL.createObjectURL(stored.pictures.light),
 					dark: URL.createObjectURL(stored.pictures.dark),
 				});
-			} else if (thumbnail && thumbnailAt !== undefined) {
-				shown.set(id, {
-					light: thumbnailUrl(id, thumbnail, 'light'),
-					dark: thumbnailUrl(id, thumbnail, 'dark'),
-				});
+			} else if (thumbnail) {
+				shown.set(id, thumbnail);
 			} else {
 				shown.delete(id);
 			}

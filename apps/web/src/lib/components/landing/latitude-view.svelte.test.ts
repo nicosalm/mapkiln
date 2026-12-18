@@ -10,10 +10,10 @@ import { DARK_CLASS, frame } from './test-frame';
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const STOPS = [8, 45, 58].map((degrees) => ({
 	degrees,
-	sources: [{ src: PIXEL, width: 1 }],
+	picture: { src: PIXEL },
 	alt: `The country at ${degrees}° north.`,
 }));
-const props = { stops: STOPS, start: 58, width: 1, height: 1, sizes: '100vw' };
+const props = { stops: STOPS, start: 58, width: 1, height: 1 };
 const shown = () =>
 	page
 		.getByRole('img')

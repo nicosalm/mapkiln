@@ -17,11 +17,9 @@ import {
 	SURFACE_TILE_CELLS,
 	surfaceRaster,
 } from '@map/scene';
+import { PICTURE_FORMAT, PREVIEW_SCHEMES } from './picture-format';
 
 export const PREVIEW = {
-	/** The picture's size in pixels: a card's banner, at two pixels to the point. */
-	widthPx: 640,
-	heightPx: 320,
 	/** Clear water kept either side of the land, as a share of the picture's width. */
 	marginShare: 0.08,
 	/**
@@ -31,17 +29,11 @@ export const PREVIEW = {
 	leastShare: 0.125,
 	/** Rows drawn at a time: between two such bands the engine can take up an edit. */
 	bandRows: 16,
-	/** How a picture is kept: as an image of this type, at this quality. */
-	imageType: 'image/webp',
+	/** The quality a picture is kept at, as its image type. */
 	imageQuality: 0.9,
 	/** Raised when pictures drawn by older code should be drawn again. */
 	version: 3,
 } as const;
-
-/** Where the engine worker says, by a world's id, that its picture was stored anew. */
-export const PREVIEW_CHANNEL = 'mapkiln:previews';
-
-export const PREVIEW_SCHEMES = ['light', 'dark'] as const satisfies readonly ColorScheme[];
 
 /** A world's picture in each color scheme: opaque RGBA, row by row from the north-west. */
 export type PreviewPixels = Record<ColorScheme, Uint8Array>;
@@ -115,7 +107,7 @@ export function landFrame(scene: Scene): Bounds | undefined {
 	if (!land) return undefined;
 	const { extent } = scene;
 	const { minX, minY, maxX, maxY } = land;
-	const aspect = PREVIEW.widthPx / PREVIEW.heightPx;
+	const aspect = PICTURE_FORMAT.widthPx / PICTURE_FORMAT.heightPx;
 	const landWidth = Math.max(maxX - minX, (maxY - minY) * aspect);
 	const width = Math.min(
 		extent.maxX - extent.minX,
@@ -162,7 +154,8 @@ export async function drawPreview(
 ): Promise<PreviewPixels | undefined> {
 	const bounds = previewBounds(scene);
 	const source = groundSource(scene.items, scene.sea, scene.climate);
-	const { widthPx, heightPx, bandRows } = PREVIEW;
+	const { widthPx, heightPx } = PICTURE_FORMAT;
+	const { bandRows } = PREVIEW;
 	const pixels = {} as PreviewPixels;
 	for (const scheme of PREVIEW_SCHEMES) {
 		const colors = previewColors(style, scheme);
@@ -180,10 +173,14 @@ export async function drawPreview(
 
 /** A picture's pixels as an image a card can show. */
 export function previewImage(pixels: Uint8Array): Promise<Blob> {
-	const canvas = new OffscreenCanvas(PREVIEW.widthPx, PREVIEW.heightPx);
+	const canvas = new OffscreenCanvas(PICTURE_FORMAT.widthPx, PICTURE_FORMAT.heightPx);
 	const context = canvas.getContext('2d');
 	if (!context) throw new Error('2D canvas context unavailable');
-	const image = new ImageData(new Uint8ClampedArray(pixels), PREVIEW.widthPx, PREVIEW.heightPx);
+	const image = new ImageData(
+		new Uint8ClampedArray(pixels),
+		PICTURE_FORMAT.widthPx,
+		PICTURE_FORMAT.heightPx,
+	);
 	context.putImageData(image, 0, 0);
-	return canvas.convertToBlob({ type: PREVIEW.imageType, quality: PREVIEW.imageQuality });
+	return canvas.convertToBlob({ type: PICTURE_FORMAT.imageType, quality: PREVIEW.imageQuality });
 }

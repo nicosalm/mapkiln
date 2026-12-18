@@ -5,76 +5,40 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
-	import { mode } from 'mode-watcher';
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import inkMapDarkHalf from '#lib/assets/about/ink-map-dark-1296.webp';
-	import inkMapDark from '#lib/assets/about/ink-map-dark-2592.webp';
-	import inkMapLightHalf from '#lib/assets/about/ink-map-light-1296.webp';
-	import inkMapLight from '#lib/assets/about/ink-map-light-2592.webp';
-	import climateDark8Half from '#lib/assets/landing/climate-dark-8-1190.webp';
-	import climateDark8 from '#lib/assets/landing/climate-dark-8-2380.webp';
-	import climateDark45Half from '#lib/assets/landing/climate-dark-45-1190.webp';
-	import climateDark45 from '#lib/assets/landing/climate-dark-45-2380.webp';
-	import climateDark58Half from '#lib/assets/landing/climate-dark-58-1190.webp';
-	import climateDark58 from '#lib/assets/landing/climate-dark-58-2380.webp';
-	import climateLight8Half from '#lib/assets/landing/climate-light-8-1190.webp';
-	import climateLight8 from '#lib/assets/landing/climate-light-8-2380.webp';
-	import climateLight45Half from '#lib/assets/landing/climate-light-45-1190.webp';
-	import climateLight45 from '#lib/assets/landing/climate-light-45-2380.webp';
-	import climateLight58Half from '#lib/assets/landing/climate-light-58-1190.webp';
-	import climateLight58 from '#lib/assets/landing/climate-light-58-2380.webp';
-	import editorDark from '#lib/assets/landing/editor-dark.mp4';
-	import editorDarkPoster from '#lib/assets/landing/editor-dark-poster.webp';
-	import editorLight from '#lib/assets/landing/editor-light.mp4';
-	import editorLightPoster from '#lib/assets/landing/editor-light-poster.webp';
-	import mapDarkHalf from '#lib/assets/landing/hero-map-dark-1296.webp';
-	import mapDark from '#lib/assets/landing/hero-map-dark-2592.webp';
-	import mapLightHalf from '#lib/assets/landing/hero-map-light-1296.webp';
-	import mapLight from '#lib/assets/landing/hero-map-light-2592.webp';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
-	import parchmentMapDarkHalf from '#lib/assets/landing/parchment-map-dark-1296.webp';
-	import parchmentMapDark from '#lib/assets/landing/parchment-map-dark-2592.webp';
-	import parchmentMapLightHalf from '#lib/assets/landing/parchment-map-light-1296.webp';
-	import parchmentMapLight from '#lib/assets/landing/parchment-map-light-2592.webp';
-	import printDarkHalf from '#lib/assets/landing/print-dark-1296.webp';
-	import printDark from '#lib/assets/landing/print-dark-2592.webp';
-	import printLightHalf from '#lib/assets/landing/print-light-1296.webp';
-	import printLight from '#lib/assets/landing/print-light-2592.webp';
-	import riverDark from '#lib/assets/landing/river-dark.mp4';
-	import riverDarkPoster from '#lib/assets/landing/river-dark-poster.webp';
-	import riverLight from '#lib/assets/landing/river-light.mp4';
-	import riverLightPoster from '#lib/assets/landing/river-light-poster.webp';
 	import FounderFrame from '#lib/billing/founder-frame.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
+	import {
+		ARCHIPELAGO,
+		archipelagoPicture,
+		CLIMATE,
+		climatePicture,
+		EDITOR_RECORDING,
+		PRINT,
+		platePicture,
+		printPicture,
+		RIVER_RECORDING,
+	} from '#lib/components/landing/pictures.js';
 	import { GALLERY_PATH, HERO_START_ID, HOME_PATH, PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import { TODO_FRAME, TODO_FRAME_INSET } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE } from '#lib/styles/type.js';
+	import { shownScheme } from '#lib/theme/scheme.js';
 	import { startDrawing } from '#lib/worlds/start-drawing.js';
 	import { page } from '$app/state';
 
-	const dark = $derived(mode.current === 'dark');
-
-	type Sources = { src: string; width: number }[];
-	const pair = (half: string, full: string, halfPx: number, fullPx: number): Sources => [
-		{ src: half, width: halfPx },
-		{ src: full, width: fullPx },
-	];
-	const srcset = (sources: Sources) => sources.map(({ src, width }) => `${src} ${width}w`).join(', ');
+	const scheme = $derived(shownScheme());
+	const dark = $derived(scheme === 'dark');
 
 	/** The editor as recorded, 1.75 times as fast as it was drawn. */
 	const EDITOR = { widthPx: 1280, heightPx: 800 };
 	const RIVER = { widthPx: 1100, heightPx: 600 };
-	/** The archipelago drawn whole, in each style. */
-	const ARCHIPELAGO = { widthPx: 2591, heightPx: 1509, halfPx: 1296 };
-	/** An 8K print of a world on its sheet, in Parchment, scaled down. */
-	const PRINT = { widthPx: 2592, heightPx: 1315, halfPx: 1296 };
-	const CLIMATE = { widthPx: 2380, heightPx: 1330, halfPx: 1190 };
 	/** The map at reading size across the page: a wide band of the climate render about its middle. */
 	const PLATE = { aspect: '21 / 8', focus: '50% 62%' };
 	const INK = { widthPx: 1710, heightPx: 958 };
@@ -86,41 +50,33 @@
 	const THIRD_SIZES = '(min-width: 80rem) 25rem, (min-width: 48rem) 33vw, 100vw';
 	const QUARTER_SIZES = '(min-width: 64rem) 19rem, 50vw';
 
+	/** What the climate view shows at each of its latitudes. */
+	const LATITUDES = [
+		[8, 'broadleaf forest and no snow on the range'],
+		[45, 'temperate forest and snow on the highest peaks'],
+		[58, 'spruce forest and the range under snow'],
+	] as const;
 	const climate = $derived(
-		(
-			[
-				[8, climateDark8Half, climateDark8, climateLight8Half, climateLight8, 'broadleaf forest and no snow on the range'],
-				[45, climateDark45Half, climateDark45, climateLight45Half, climateLight45, 'temperate forest and snow on the highest peaks'],
-				[58, climateDark58Half, climateDark58, climateLight58Half, climateLight58, 'spruce forest and the range under snow'],
-			] as const
-		).map(([degrees, darkHalf, darkFull, lightHalf, lightFull, what]) => ({
+		LATITUDES.map(([degrees, what]) => ({
 			degrees,
-			sources: pair(dark ? darkHalf : lightHalf, dark ? darkFull : lightFull, CLIMATE.halfPx, CLIMATE.widthPx),
+			picture: climatePicture(degrees, scheme, HALF_SIZES),
 			alt: `The same country at ${degrees}° north: ${what}.`,
 		})),
 	);
-	const plate = $derived(
-		pair(dark ? climateDark45Half : climateLight45Half, dark ? climateDark45 : climateLight45, CLIMATE.halfPx, CLIMATE.widthPx),
-	);
-	const atlas = $derived(pair(dark ? mapDarkHalf : mapLightHalf, dark ? mapDark : mapLight, ARCHIPELAGO.halfPx, ARCHIPELAGO.widthPx));
-	const ink = $derived(
-		pair(dark ? inkMapDarkHalf : inkMapLightHalf, dark ? inkMapDark : inkMapLight, ARCHIPELAGO.halfPx, ARCHIPELAGO.widthPx),
-	);
-	const parchment = $derived(
-		pair(
-			dark ? parchmentMapDarkHalf : parchmentMapLightHalf,
-			dark ? parchmentMapDark : parchmentMapLight,
-			ARCHIPELAGO.halfPx,
-			ARCHIPELAGO.widthPx,
-		),
-	);
-	const styles = $derived([
-		{ name: 'Ink', sources: ink },
-		{ name: 'Atlas', sources: atlas },
-		{ name: 'Parchment', sources: parchment },
+	const plate = $derived(platePicture(scheme));
+	const STYLES = [
+		['Ink', 'ink'],
+		['Atlas', 'atlas'],
+		['Parchment', 'parchment'],
+	] as const;
+	const styles = $derived(STYLES.map(([name, style]) => ({ name, picture: archipelagoPicture(style, scheme, THIRD_SIZES) })));
+	const print = $derived(printPicture(scheme, HALF_SIZES));
+	const gallery = $derived([
+		archipelagoPicture('atlas', scheme, QUARTER_SIZES),
+		archipelagoPicture('ink', scheme, QUARTER_SIZES),
+		climatePicture(8, scheme, QUARTER_SIZES),
+		climatePicture(58, scheme, QUARTER_SIZES),
 	]);
-	const print = $derived(pair(dark ? printDarkHalf : printLightHalf, dark ? printDark : printLight, PRINT.halfPx, PRINT.widthPx));
-	const gallery = $derived([atlas, ink, climate[0]?.sources ?? [], climate[2]?.sources ?? []]);
 
 	const TEXT_LINK = 'text-fg focus-visible:ring-focus-ring/50 rounded-sm font-medium underline decoration-1 underline-offset-4 outline-none focus-visible:ring-3';
 	const CAPTION = 'text-fg-muted text-sm';
@@ -147,8 +103,8 @@
 	</div>
 	<figure class="flex flex-col gap-2">
 		<LoopVideo
-			src={dark ? editorDark : editorLight}
-			poster={dark ? editorDarkPoster : editorLightPoster}
+			recording={EDITOR_RECORDING[scheme]}
+			eager
 			width={EDITOR.widthPx}
 			height={EDITOR.heightPx}
 			label="The MapKiln editor: an outline of land is painted and becomes an island with a coast, rivers and relief, then a range, a lake and a forest are added."
@@ -160,14 +116,11 @@
 
 <figure class="mt-24 flex flex-col gap-3 lg:mt-32">
 	<img
-		srcset={srcset(plate)}
-		src={plate.at(-1)?.src}
-		sizes="100vw"
+		{...plate}
 		alt="Part of a world in the Atlas style: a range, forests, a lake, rivers, roads and the names of towns."
 		class="block w-full object-cover {TODO_FRAME_INSET}"
 		style:aspect-ratio={PLATE.aspect}
 		style:object-position={PLATE.focus}
-		loading="lazy"
 		decoding="async"
 	/>
 	<figcaption class="{SITE_COLUMN} flex flex-wrap justify-between gap-2">
@@ -188,8 +141,7 @@
 		<div class="flex flex-col gap-2">
 			<figure class="flex flex-col gap-2">
 				<LoopVideo
-					src={dark ? riverDark : riverLight}
-					poster={dark ? riverDarkPoster : riverLightPoster}
+					recording={RIVER_RECORDING[scheme]}
 					width={RIVER.widthPx}
 					height={RIVER.heightPx}
 					label="A range is painted across the middle of an island, and the streams on either side of it re-form to drain away from it."
@@ -227,7 +179,6 @@
 			start={CLIMATE_START}
 			width={CLIMATE.widthPx}
 			height={CLIMATE.heightPx}
-			sizes={HALF_SIZES}
 			/>
 		</div>
 		<div class="flex flex-col gap-5">
@@ -248,9 +199,7 @@
 			{#each styles as style (style.name)}
 				<figure class="flex flex-col gap-2">
 					<img
-						srcset={srcset(style.sources)}
-						src={style.sources.at(-1)?.src}
-						sizes={THIRD_SIZES}
+						{...style.picture}
 						alt="The archipelago in the {style.name} style."
 						width={ARCHIPELAGO.widthPx}
 						height={ARCHIPELAGO.heightPx}
@@ -270,9 +219,7 @@
 			<p class={LEDE}>Add a frame, the world's name, a north arrow and a scale bar if you want them.</p>
 		</div>
 		<img
-			srcset={srcset(print)}
-			src={print.at(-1)?.src}
-			sizes={HALF_SIZES}
+			{...print}
 			alt="An island world printed in the Parchment style, with a frame, its name, a north arrow and a scale bar."
 			width={PRINT.widthPx}
 			height={PRINT.heightPx}
@@ -297,12 +244,10 @@
 			<a href={GALLERY_PATH} class={TEXT_LINK}>Browse the gallery</a>
 		</div>
 		<ul class="grid grid-cols-2 gap-6 lg:grid-cols-4">
-			{#each gallery as sources, i (i)}
+			{#each gallery as picture, i (i)}
 				<li class="flex flex-col gap-1">
 					<img
-						srcset={srcset(sources)}
-						src={sources.at(-1)?.src}
-						sizes={QUARTER_SIZES}
+						{...picture}
 						alt=""
 						class="mb-1 block w-full rounded-md object-cover {TODO_FRAME}"
 						style:aspect-ratio={GALLERY_ASPECT}
