@@ -98,7 +98,7 @@
 			<p role="alert">This invite was sent to another email address. Sign in with that address to join.</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => void accountSession.signOut().then(() => (step = 'sign-in'))}>Sign out</Button>
 		{:else if step === 'no-code'}
-			<p role="alert">This link is missing its invite. Check that it was copied whole.</p>
+			<p role="alert">This invite link is incomplete. Check that it was copied whole.</p>
 		{:else}
 			<p class="text-fg-muted">This copy of {SITE.name} has no accounts, so it has no worlds to join.</p>
 		{/if}

@@ -30,8 +30,8 @@
 		AT_WORLD_LIMIT,
 		type CloudWorld,
 		deleteCloudWorld,
-		limitReached,
 		listCloudWorlds,
+		newWorldRefusal,
 		restoreCloudWorld,
 		signedIn,
 		trashCloudWorld,
@@ -195,8 +195,9 @@
 			notify.success(`Imported “${file.name.replace(WORLD_FILE_EXTENSION, '')}”`);
 			void protectStorage();
 		} catch (error) {
-			if (limitReached(error) === 'maxWorlds') {
-				notify.error(AT_WORLD_LIMIT.title, { description: AT_WORLD_LIMIT.description });
+			const refusal = newWorldRefusal(error);
+			if (refusal) {
+				notify.error(refusal.title, { description: refusal.description });
 				return;
 			}
 			notify.error('Could not import that file', {
@@ -415,7 +416,7 @@
 						These worlds are kept only in this browser. <a class="text-fg underline underline-offset-2" href={signInHref(page.url)}>Sign in</a> to keep them in
 						your account and share them.
 						{#if kept === false && worlds && worlds.length > 0}
-							This browser has not agreed to keep the site’s storage, so it may clear them: export a backup from a world’s menu.
+							Persistent storage is off in this browser, so it may clear them: export a backup from a world’s menu.
 						{/if}
 					</p>
 				{/if}

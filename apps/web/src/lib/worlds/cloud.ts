@@ -5,6 +5,7 @@ import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { Quota } from '../account/entitlements';
+import { NEW_WORLDS_PER_HOUR } from '../account/limits';
 import type { Account, AccountSession } from '../account/session.svelte';
 
 export interface CloudContext {
@@ -99,14 +100,40 @@ export class ShownError extends Error {}
 const AT_LIMIT = '54000';
 /** What is said when the account already owns as many cloud worlds as its plan allows. */
 export const AT_WORLD_LIMIT = {
-	title: 'You have as many cloud worlds as your plan allows',
+	title: 'Cloud world limit reached',
 	description: 'Move one to the trash to make another.',
 } as const;
 
+/** What is said when the account has made as many worlds as an hour allows (PLAN D125). */
+export const AT_NEW_WORLD_RATE = {
+	title: 'Too many new worlds',
+	description: `An account can make ${NEW_WORLDS_PER_HOUR} worlds an hour. Try again later.`,
+} as const;
+
+/** The limit a refusal was at, by the hint Postgres names it with, if it was at one. */
+function limitHint(error: unknown): string | undefined {
+	return error instanceof CloudError && error.code === AT_LIMIT ? error.hint : undefined;
+}
+
 /** The plan's limit a refusal was at, by its entitlement's key, if it was at one. */
 export function limitReached(error: unknown): Quota | undefined {
-	if (!(error instanceof CloudError) || error.code !== AT_LIMIT) return undefined;
-	return error.hint === 'maxWorlds' || error.hint === 'maxEditors' ? error.hint : undefined;
+	const hint = limitHint(error);
+	return hint === 'maxWorlds' || hint === 'maxEditors' ? hint : undefined;
+}
+
+/** What a person is told of a refusal: its title, and how to go on. */
+type Refusal = { title: string; description: string };
+
+/** What is said where making a world was refused at a limit, by the refusal's hint. */
+const NEW_WORLD_REFUSALS: Partial<Record<string, Refusal>> = {
+	maxWorlds: AT_WORLD_LIMIT,
+	newWorlds: AT_NEW_WORLD_RATE,
+};
+
+/** What to tell the person when making a world was refused at a limit, if it was. */
+export function newWorldRefusal(error: unknown): Refusal | undefined {
+	const hint = limitHint(error);
+	return hint === undefined ? undefined : NEW_WORLD_REFUSALS[hint];
 }
 
 /** Postgres's answer, or its refusal as a `CloudError`. */
@@ -207,6 +234,7 @@ export interface WorldPerson {
 	userId: string;
 	role: Role;
 	name?: string;
+	username: string;
 	photo?: string;
 }
 
@@ -214,6 +242,7 @@ interface PersonRow {
 	user_id: string;
 	role: Role;
 	display_name: string | null;
+	username: string;
 	avatar_url: string | null;
 	avatar_hidden: boolean;
 }
@@ -224,6 +253,7 @@ export async function worldPeople(client: SupabaseClient, worldId: string): Prom
 		userId: row.user_id,
 		role: row.role,
 		name: row.display_name ?? undefined,
+		username: row.username,
 		photo: row.avatar_hidden ? undefined : (row.avatar_url ?? undefined),
 	}));
 }

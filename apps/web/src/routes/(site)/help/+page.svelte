@@ -122,7 +122,7 @@
 			are vectors over an image of the terrain.
 		</p>
 		<p>
-			Both show the land with clear water round it, in the style the world is drawn in and the light or dark theme on
+			Both are cropped to the land, in the style the world is drawn in and the light or dark theme on
 			screen. With the frame, the title, the north arrow or the scale bar turned on in the Style menu, they show the whole
 			sheet.
 		</p>

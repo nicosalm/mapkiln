@@ -31,17 +31,17 @@ const WORLDS = [
 describe('the worlds an account owns', () => {
 	it('gives a world to another account, and restores one from the trash', async () => {
 		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
-		const rows = page.getByRole('list', { name: 'Worlds it owns' }).getByRole('listitem');
+		const rows = page.getByRole('list', { name: 'Owned worlds' }).getByRole('listitem');
 		await expect.element(rows.nth(0).getByText('2.4 MB')).toBeVisible();
 		await expect.element(rows.nth(0).getByText('3 members')).toBeVisible();
-		await rows.nth(0).getByRole('button', { name: 'Give to another account' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Give “Holt” to another account' });
+		await rows.nth(0).getByRole('button', { name: 'Transfer ownership' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Transfer “Holt” to another account' });
 		await expect.element(dialog.getByLabelText('New owner')).toBeRequired();
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
 		await expect.element(rows.nth(1).getByRole('button', { name: 'Restore' })).toBeVisible();
-		await expect.element(rows.nth(1).getByRole('button', { name: 'Open to read' })).toBeVisible();
+		await expect.element(rows.nth(1).getByRole('button', { name: 'Open read-only' })).toBeVisible();
 		await expect
-			.element(rows.nth(1).getByRole('button', { name: 'Give to another account' }))
+			.element(rows.nth(1).getByRole('button', { name: 'Transfer ownership' }))
 			.not.toBeInTheDocument();
 		await expect.element(rows.nth(2).getByText('Taken down')).toBeVisible();
 	});
@@ -49,7 +49,7 @@ describe('the worlds an account owns', () => {
 	it('opens a world’s transfer from the keyboard, at the new owner', async () => {
 		await render(OwnedWorlds, { target: frame(760), props: { worlds: WORLDS } });
 		(
-			page.getByRole('button', { name: 'Give to another account' }).first().element() as HTMLElement
+			page.getByRole('button', { name: 'Transfer ownership' }).first().element() as HTMLElement
 		).focus();
 		await userEvent.keyboard('{Enter}');
 		await expect.element(page.getByLabelText('New owner')).toHaveFocus();

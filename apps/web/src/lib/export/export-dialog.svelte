@@ -64,7 +64,7 @@
 	/** The whole world on its sheet where decorations are shown, else the land with clear water round it, as the world's card frames it. */
 	const bounds = $derived(editor.scene ? (editor.scene.sheet?.bounds ?? previewBounds(editor.scene)) : undefined);
 	const covers = $derived(
-		editor.scene?.sheet ? "The world's map with its decorations" : 'The land with clear water round it',
+		editor.scene?.sheet ? 'The full map with its decorations' : 'Cropped to the land',
 	);
 	const size = $derived.by(() => {
 		const asked = IMAGE_SIZES.find(({ id }) => id === sizeId) ?? IMAGE_SIZES[0];

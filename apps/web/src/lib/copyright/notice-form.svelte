@@ -13,9 +13,9 @@
 	let { send = fetch }: { send?: typeof fetch } = $props();
 
 	const FIELDS: NoticeField[] = [
-		{ key: 'world', label: 'Address of the world', placeholder: `${SITE.url}/w/…` },
-		{ key: 'work', label: 'The work you say is infringed', long: true },
-		{ key: 'infringing', label: 'What in the world infringes it', long: true },
+		{ key: 'world', label: 'World link', placeholder: `${SITE.url}/w/…` },
+		{ key: 'work', label: 'Copyrighted work', long: true },
+		{ key: 'infringing', label: 'Infringing material', long: true },
 		{ key: 'name', label: 'Your name', autocomplete: 'name' },
 		{ key: 'email', label: 'Email address', type: 'email', autocomplete: 'email' },
 		{ key: 'address', label: 'Postal address', long: true, optional: true, autocomplete: 'street-address' },

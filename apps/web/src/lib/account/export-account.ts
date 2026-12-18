@@ -44,7 +44,12 @@ export async function accountArchive(
 	}
 	const records = {
 		exportedAt: new Date(now).toISOString(),
-		account: { id: account.id, email: account.email, displayName: account.displayName ?? null },
+		account: {
+			id: account.id,
+			email: account.email,
+			displayName: account.displayName ?? null,
+			username: account.username ?? null,
+		},
 		worlds: worlds.map((world) => ({
 			id: world.id,
 			name: world.name,

@@ -10,7 +10,7 @@ export const FLAG_LABELS: Record<FlagKind, string> = {
 	spam: 'Spam',
 	offensive: 'Offensive',
 	copyright: 'Copyright',
-	other: 'Something else',
+	other: 'Other',
 };
 
 export function isFlagKind(value: unknown): value is FlagKind {

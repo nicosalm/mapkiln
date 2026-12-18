@@ -55,6 +55,7 @@
 							{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
 						</span>
 						<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
+							<span class="break-all">@{account.username}</span>
 							{#if account.displayName && account.email}<span class="break-all">{account.email}</span>{/if}
 							<span>Joined {date(account.createdAt)}</span>
 							<span>{account.lastSeenAt ? `Last seen ${date(account.lastSeenAt)}` : 'Never seen'}</span>

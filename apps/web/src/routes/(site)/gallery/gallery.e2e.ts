@@ -65,7 +65,7 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	await listing.getByLabel('Your display name').fill(ownerName);
 	await listing.getByLabel('Description').fill('Islands in a cold sea.');
 	await listing.getByRole('button', { name: 'List in gallery' }).click();
-	await expect(page.getByLabel('Address of this world')).toHaveValue(new RegExp(`/w/${worldId}$`));
+	await expect(page.getByLabel('World link')).toHaveValue(new RegExp(`/w/${worldId}$`));
 
 	const visitor = await (await browser.newContext()).newPage();
 	const card = cardOf(visitor, worldId);

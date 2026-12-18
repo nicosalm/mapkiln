@@ -5,6 +5,7 @@
 	above it.
 -->
 <script lang="ts">
+	import { UNNAMED_USER } from '../account/initials';
 	import type { Mark } from '../account/marks';
 	import Avatar from '../components/account/avatar.svelte';
 	import { shownScheme } from '../theme/scheme';
@@ -27,7 +28,6 @@
 		eager?: boolean;
 	} = $props();
 
-	const UNNAMED = 'Someone without a name yet';
 	const href = $derived(`/w/${card.id}`);
 	/** The world's picture in the page's color scheme; none until the server has drawn one. */
 	const picture = $derived(cardPicture(card, shownScheme()));
@@ -64,7 +64,7 @@
 			{/if}
 			<span class="mt-1 flex min-w-0 items-center gap-2 text-sm">
 				<Avatar name={card.owner.name ?? '?'} {mark} />
-				<span class="truncate">{card.owner.name ?? UNNAMED}</span>
+				<span class="truncate">{card.owner.name ?? UNNAMED_USER}</span>
 			</span>
 		</div>
 		<div class="relative">

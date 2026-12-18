@@ -10,9 +10,9 @@ import { WorldMarks } from '../worlds/world-marks.svelte';
 import ShareDialog from './share-dialog.svelte';
 
 const PEOPLE = [
-	{ userId: 'me', role: 'owner' as const, name: 'Ada Lane' },
-	{ userId: 'bo', role: 'editor' as const, name: 'Bo Reyes' },
-	{ userId: 'cy', role: 'viewer' as const },
+	{ userId: 'me', role: 'owner' as const, name: 'Ada Lane', username: 'ada_lane' },
+	{ userId: 'bo', role: 'editor' as const, name: 'Bo Reyes', username: 'bo' },
+	{ userId: 'cy', role: 'viewer' as const, username: 'cy' },
 ];
 
 function fakeSharing(
@@ -96,18 +96,19 @@ async function shown(
 }
 
 describe('share dialog', () => {
-	it('shows the owner everyone, a link for each role and who else can see it, and passes axe', async () => {
+	it('shows the owner everyone with their usernames, a link for each role and the visibility, and passes axe', async () => {
 		const sharing = fakeSharing('owner', 'link');
 		await shown(sharing);
 		expect(sharing.load).toHaveBeenCalled();
-		const people = page.getByRole('list', { name: 'People in this world' });
+		const people = page.getByRole('list', { name: 'Members' });
 		await expect.element(people.getByText(/Ada Lane/)).toBeVisible();
-		await expect.element(people.getByText('Someone without a name yet')).toBeVisible();
+		await expect.element(people.getByText('@ada_lane')).toBeVisible();
+		await expect.element(people.getByText('Unnamed user')).toBeVisible();
 		await expect
 			.element(page.getByLabelText('Invite link to can edit'))
 			.toHaveValue(`${location.origin}/join#edit-token`);
 		await expect
-			.element(page.getByLabelText('Link to view this world'))
+			.element(page.getByLabelText('Public link'))
 			.toHaveValue(`${location.origin}/w/w1#view=public-token`);
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
@@ -119,7 +120,7 @@ describe('share dialog', () => {
 		};
 		const send = vi.fn(async () => new Response(JSON.stringify(answer)));
 		await shown(fakeSharing('editor'), 'bo', vi.fn(), new WorldMarks('w1', send));
-		const people = page.getByRole('list', { name: 'People in this world' });
+		const people = page.getByRole('list', { name: 'Members' });
 		const staff = people.getByRole('img', { name: 'MapKiln staff' });
 		await expect.element(staff).toBeVisible();
 		await expect.element(people.getByRole('img', { name: 'Founder' })).toBeVisible();
@@ -153,7 +154,7 @@ describe('share dialog', () => {
 	it('makes a link new, and opens the world to its link', async () => {
 		const sharing = fakeSharing('owner');
 		await shown(sharing);
-		await page.getByRole('button', { name: 'New link, so this one stops working' }).first().click();
+		await page.getByRole('button', { name: 'Reset link' }).first().click();
 		expect(sharing.renewInvite).toHaveBeenCalledWith('editor');
 		await page.getByRole('radio', { name: 'Link' }).click();
 		expect(sharing.setVisibility).toHaveBeenCalledWith('link');
@@ -226,9 +227,7 @@ describe('share dialog', () => {
 	it('gives a listed world’s address to copy, and saves its description once changed', async () => {
 		const sharing = fakeSharing('owner', 'listed');
 		await shown(sharing);
-		await expect
-			.element(page.getByLabelText('Address of this world'))
-			.toHaveValue(`${location.origin}/w/w1`);
+		await expect.element(page.getByLabelText('World link')).toHaveValue(`${location.origin}/w/w1`);
 		const save = page.getByRole('button', { name: 'Save' });
 		await expect.element(save).toBeDisabled();
 		await page.getByLabelText('Description').fill('Islands in a colder sea.');

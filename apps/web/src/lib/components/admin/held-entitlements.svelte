@@ -39,7 +39,7 @@
 {#if entitlements.length === 0}
 	<p class="text-fg-muted">No grants, codes or purchases.</p>
 {:else}
-	<ul class="flex flex-col divide-y" aria-label="Held">
+	<ul class="flex flex-col divide-y" aria-label="Entitlements">
 		{#each entitlements as held (held.id)}
 			<li class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 py-3 first:pt-0 last:pb-0">
 				<div class="flex flex-col gap-1">

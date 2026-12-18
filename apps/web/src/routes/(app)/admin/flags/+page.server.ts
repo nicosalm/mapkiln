@@ -196,7 +196,7 @@ export const actions: Actions = {
 			done:
 				sentTo === 0
 					? 'No notice named an address to send the counter-notice to.'
-					: 'The counter-notice was sent on.',
+					: 'Counter-notice forwarded.',
 		};
 	},
 

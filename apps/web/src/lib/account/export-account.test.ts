@@ -40,6 +40,7 @@ const ACCOUNT: Account = {
 	id: 'ada',
 	email: 'ada@example.com',
 	name: 'Ada',
+	username: 'ada',
 	hasPhoto: false,
 	avatarHidden: false,
 };
@@ -104,7 +105,12 @@ describe('accountArchive', () => {
 			readMeta(createWorldDoc({ ...NEW_WORLD_INIT, seed: 1 })).seed,
 		);
 		const records = JSON.parse(strFromU8(files['account.json'] as Uint8Array));
-		expect(records.account).toEqual({ id: 'ada', email: 'ada@example.com', displayName: null });
+		expect(records.account).toEqual({
+			id: 'ada',
+			email: 'ada@example.com',
+			displayName: null,
+			username: 'ada',
+		});
 		expect(records.worlds).toEqual([
 			{ id: 'w1', name: 'Holt', role: 'owner', owner: 'you', inTrash: false },
 			{ id: 'w2', name: 'Wick', role: 'owner', owner: 'you', inTrash: true },

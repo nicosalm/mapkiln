@@ -11,9 +11,9 @@ export type SignInStep = { kind: 'choose' } | { kind: 'code'; email: string };
 
 /** What a person is told when a step fails, by Supabase's error code. */
 const ERROR_COPY: Record<string, string> = {
-	otp_expired: 'That code has expired, or is not the one sent. Check it, or send a new code.',
+	otp_expired: 'That code is wrong or has expired. Check it, or send a new code.',
 	over_email_send_rate_limit: 'A code was sent a moment ago. Wait a minute before asking again.',
-	captcha_failed: 'The check against bots did not pass. Try it again.',
+	captcha_failed: 'The bot check failed. Try it again.',
 	email_address_invalid: 'That email address cannot receive codes. Check it and try again.',
 	user_banned: 'This account is suspended.',
 	mfa_verification_failed: 'That code is not right. Check your authenticator app and try again.',

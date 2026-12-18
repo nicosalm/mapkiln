@@ -167,10 +167,10 @@ describe('the flags in the admin area', () => {
 			.toBeVisible();
 		await expect.element(page.getByText('Ada Lane, 555 0199, 1 Mill Lane, Holt')).toBeVisible();
 		await expect
-			.element(page.getByText(/Not yet sent on\. Lift between Dec 23, 2026 and\s+Dec 29, 2026/))
+			.element(page.getByText(/Not forwarded yet\. Lift between Dec 23, 2026 and\s+Dec 29, 2026/))
 			.toBeVisible();
-		await page.getByRole('button', { name: 'Send counter-notice on' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Send on the counter-notice for “Wick”' });
+		await page.getByRole('button', { name: 'Forward counter-notice' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Forward the counter-notice for “Wick”' });
 		expect(dialog.element().querySelector('form')?.getAttribute('action')).toBe('?/sendCounter');
 		await userEvent.keyboard('{Escape}');
 		await page.getByRole('button', { name: 'Lift takedown' }).click();
@@ -185,8 +185,8 @@ describe('the flags in the admin area', () => {
 				worlds: COUNTERED.map((world) => ({ ...world, counterSentAt: '2026-12-10T09:00:00Z' })),
 			},
 		});
-		await expect.element(page.getByText(/Sent on Dec 10, 2026\./)).toBeVisible();
-		expect(page.getByRole('button', { name: 'Send counter-notice on' }).elements()).toHaveLength(0);
+		await expect.element(page.getByText(/Forwarded Dec 10, 2026\./)).toBeVisible();
+		expect(page.getByRole('button', { name: 'Forward counter-notice' }).elements()).toHaveLength(0);
 	});
 
 	it('says when nothing waits and nothing is taken down', async () => {

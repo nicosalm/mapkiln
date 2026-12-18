@@ -88,7 +88,7 @@
 	bind:open
 	bind:api={list}
 	title="Find a name"
-	description="Type part of a name to find what bears it on the map."
+	description="Search the map's names."
 	shouldFilter={false}
 	class="{PANEL} rounded-lg! ring-0"
 >
@@ -108,7 +108,7 @@
 			{:else if wanted.length === 0}
 				Type part of a name.
 			{:else}
-				No name holds “{wanted}”.
+				No names match “{wanted}”.
 			{/if}
 		</Command.Empty>
 		{#each found as each (each.id)}

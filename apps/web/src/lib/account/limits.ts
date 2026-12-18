@@ -19,3 +19,10 @@ export const NOTICE_LINE_MAX_LENGTH = 300;
 export const STRIKES_TO_CLOSE = 3;
 /** Business days after a counter-notice before a takedown is lifted, the least and the most (17 U.S.C. § 512(g)). */
 export const COUNTER_NOTICE_WAIT = { leastBusinessDays: 10, mostBusinessDays: 14 } as const;
+/** A username's length (`private.username_min_length()`, `username_max_length()`). */
+export const USERNAME_MIN_LENGTH = 3;
+export const USERNAME_MAX_LENGTH = 30;
+/** Times a day a person may change their display name and username (`private.name_changes_per_day()`). */
+export const NAME_CHANGES_PER_DAY = 5;
+/** Worlds an account may make in an hour (`private.new_worlds_per_hour()`). */
+export const NEW_WORLDS_PER_HOUR = 20;

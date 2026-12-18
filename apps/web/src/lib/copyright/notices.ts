@@ -39,7 +39,7 @@ export type CounterNotice = z.infer<typeof CounterNoticeSchema>;
 /** What the server says of a notice it did not take. */
 export const NOTICE_MESSAGES = {
 	invalid: 'Fill in every part, and give the world’s address as its link shows it.',
-	noWorld: 'No world is at that address.',
+	noWorld: 'No world is at that link.',
 	waiting:
 		'This world already has notices waiting for review. Write to the designated agent instead.',
 	tooFast: 'Too many notices at once. Wait a minute, then send it again.',

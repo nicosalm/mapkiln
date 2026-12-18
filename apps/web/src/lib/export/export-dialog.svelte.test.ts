@@ -90,7 +90,7 @@ describe('the export dialog', () => {
 		await shown('vector', { allowance: FREE, exporter: 'member' });
 		await expect
 			.poll(() => page.getByRole('dialog').element().textContent)
-			.toContain('SVG export comes with Regular and Ultimate, on the plan of this world’s owner.');
+			.toContain('SVG export comes with Regular and Ultimate, on the owner’s plan.');
 		await expect
 			.element(page.getByRole('link', { name: 'See pricing' }))
 			.toHaveAttribute('href', '/pricing');
@@ -101,7 +101,7 @@ describe('the export dialog', () => {
 
 	it('tells a visitor that SVG is for the people in a world, with no price to see', async () => {
 		await shown('vector', { allowance: FREE, exporter: 'visitor' });
-		await expect.element(page.getByText('SVG export is for the people in a world.')).toBeVisible();
+		await expect.element(page.getByText('SVG export is for members of this world.')).toBeVisible();
 		expect(page.getByRole('link', { name: 'See pricing' }).elements()).toEqual([]);
 		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
 	});

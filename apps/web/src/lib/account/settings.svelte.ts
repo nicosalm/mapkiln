@@ -1,7 +1,12 @@
 // What a person changes about their own account (PLAN D53, D54): their name, initials in place of
 // a photo, and their passkeys. The ways they sign in are read from their Supabase user.
 import type { PasskeyListItem, SupabaseClient, UserIdentity } from '@supabase/supabase-js';
-import { DISPLAY_NAME_MAX_LENGTH } from './limits';
+import {
+	DISPLAY_NAME_MAX_LENGTH,
+	NAME_CHANGES_PER_DAY,
+	USERNAME_MAX_LENGTH,
+	USERNAME_MIN_LENGTH,
+} from './limits';
 
 /** A photo the avatar may show: that of a way the person signs in with (PLAN D54). */
 export interface AvatarPhoto {
@@ -69,27 +74,59 @@ export function currentSignIn(
 	return passkey && { kind: 'passkey', passkeyId: passkey.id };
 }
 
-/** A name Postgres refused for using a reserved word (PLAN D91): the hint it gives. */
-const RESERVED_HINT = 'reserved';
-export const RESERVED_NAME =
-	'Names cannot use the words staff, admin, moderator or MapKiln. Choose another.';
+/** Postgres's SQLSTATEs where a username is another account's, or does not fit its form. */
+const UNIQUE_VIOLATION = '23505';
+const CHECK_VIOLATION = '23514';
+/** Refusals Postgres names in their hint, of either name (PLAN D91, D125). */
+type HintedRefusal = 'reserved' | 'nameChanges';
+type UsernameRefusal = HintedRefusal | 'taken' | 'invalid';
 
-/**
- * Writes the person's display name: `saved`, `reserved` where it uses a word kept for staff, or
- * `failed`. Left empty, their email stands in for it.
- */
+const NAME_CHANGES = `Your display name and username can change ${NAME_CHANGES_PER_DAY} times a day between them. Try again tomorrow.`;
+/** A username's form, as its field says it. */
+export const USERNAME_FORM = `${USERNAME_MIN_LENGTH} to ${USERNAME_MAX_LENGTH} lowercase letters, numbers and underscores.`;
+export const NAME_REFUSED: Record<HintedRefusal, string> = {
+	reserved: 'Names cannot use the words staff, admin, moderator or MapKiln. Choose another.',
+	nameChanges: NAME_CHANGES,
+};
+export const USERNAME_REFUSED: Record<UsernameRefusal, string> = {
+	reserved: 'That username is reserved. Choose another.',
+	taken: 'That username is taken. Choose another.',
+	invalid: 'Usernames cannot have those characters or that length.',
+	nameChanges: NAME_CHANGES,
+};
+
+/** Writes a name to the profile: `saved`, a refusal Postgres named, or `failed` with its code. */
+async function writeProfile(
+	client: SupabaseClient,
+	userId: string,
+	values: { display_name: string | null } | { username: string },
+): Promise<{ outcome: 'saved' | HintedRefusal | 'failed'; code?: string }> {
+	const { error } = await client.from('profiles').update(values).eq('id', userId);
+	if (!error) return { outcome: 'saved' };
+	const { hint, code } = error as { hint?: string; code?: string };
+	return { outcome: hint === 'reserved' || hint === 'nameChanges' ? hint : 'failed', code };
+}
+
+/** Writes the person's display name, trimmed and cut to fit. Left empty, the account has none. */
 export async function writeDisplayName(
 	client: SupabaseClient,
 	userId: string,
 	displayName: string,
-): Promise<'saved' | 'reserved' | 'failed'> {
+): Promise<'saved' | HintedRefusal | 'failed'> {
 	const name = displayName.trim().slice(0, DISPLAY_NAME_MAX_LENGTH);
-	const { error } = await client
-		.from('profiles')
-		.update({ display_name: name || null })
-		.eq('id', userId);
-	if (!error) return 'saved';
-	return (error as { hint?: string }).hint === RESERVED_HINT ? 'reserved' : 'failed';
+	return (await writeProfile(client, userId, { display_name: name || null })).outcome;
+}
+
+/** Writes the person's username: the unique constraint and the check on its form refuse it too. */
+async function writeUsername(
+	client: SupabaseClient,
+	userId: string,
+	username: string,
+): Promise<'saved' | UsernameRefusal | 'failed'> {
+	const { outcome, code } = await writeProfile(client, userId, { username: username.trim() });
+	if (outcome !== 'failed') return outcome;
+	if (code === UNIQUE_VIOLATION) return 'taken';
+	return code === CHECK_VIOLATION ? 'invalid' : 'failed';
 }
 
 const SAVE_FAILED = 'That did not save. Try again.';
@@ -118,6 +155,9 @@ const PASSKEY_FAILED = 'The passkey was not added. Try again.';
 /** A person closing the browser's passkey prompt is not an error worth a message. */
 const CANCELLED_PASSKEY = 'NotAllowedError';
 
+/** The part of the account page an error is shown in. */
+export type ErrorPlace = 'displayName' | 'username' | 'avatar' | 'signIn';
+
 export class AccountSettings {
 	identities = $state<SignInIdentity[]>([]);
 	passkeys = $state<PasskeyListItem[]>([]);
@@ -128,7 +168,8 @@ export class AccountSettings {
 	/** The authenticator app the account signs in with as its second factor, if it has one. */
 	twoFactorId = $state<string | undefined>(undefined);
 	enrollment = $state<TwoFactorEnrollment | undefined>(undefined);
-	error = $state<string | undefined>(undefined);
+	/** What went wrong, and which part of the page it belongs to, so it shows beside what was tried. */
+	error = $state<{ at: ErrorPlace; text: string } | undefined>(undefined);
 	busy = $state(false);
 
 	constructor(
@@ -156,10 +197,20 @@ export class AccountSettings {
 	}
 
 	async saveName(displayName: string): Promise<void> {
-		await this.run(SAVE_FAILED, async () => {
+		await this.run('displayName', SAVE_FAILED, async () => {
 			const written = await writeDisplayName(this.client, this.userId, displayName);
-			if (written === 'reserved') return RESERVED_NAME;
 			if (written === 'failed') return false;
+			if (written !== 'saved') return NAME_REFUSED[written];
+			await this.onProfileSaved();
+			return true;
+		});
+	}
+
+	async saveUsername(username: string): Promise<void> {
+		await this.run('username', SAVE_FAILED, async () => {
+			const written = await writeUsername(this.client, this.userId, username);
+			if (written === 'failed') return false;
+			if (written !== 'saved') return USERNAME_REFUSED[written];
 			await this.onProfileSaved();
 			return true;
 		});
@@ -167,7 +218,7 @@ export class AccountSettings {
 
 	/** Shows a way's photo on the avatar, or `INITIALS`. */
 	async chooseAvatar(source: string): Promise<void> {
-		await this.run(SAVE_FAILED, async () => {
+		await this.run('avatar', SAVE_FAILED, async () => {
 			const { error } = await this.client.rpc('choose_avatar', { p_source: source });
 			if (error) return false;
 			await this.onProfileSaved();
@@ -176,7 +227,7 @@ export class AccountSettings {
 	}
 
 	async addPasskey(): Promise<void> {
-		await this.run(PASSKEY_FAILED, async () => {
+		await this.run('signIn', PASSKEY_FAILED, async () => {
 			try {
 				const { error } = await this.client.auth.registerPasskey();
 				if (error) return error.name === CANCELLED_PASSKEY;
@@ -189,7 +240,7 @@ export class AccountSettings {
 	}
 
 	async removePasskey(passkeyId: string): Promise<void> {
-		await this.run(SAVE_FAILED, async () => {
+		await this.run('signIn', SAVE_FAILED, async () => {
 			const { error } = await this.client.auth.passkey.delete({ passkeyId });
 			if (error) return false;
 			await this.loadPasskeys();
@@ -199,7 +250,7 @@ export class AccountSettings {
 
 	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
 	async startTwoFactor(): Promise<void> {
-		await this.run(TWO_FACTOR_FAILED, async () => {
+		await this.run('signIn', TWO_FACTOR_FAILED, async () => {
 			const { data: factors } = await this.client.auth.mfa.listFactors();
 			for (const stale of factors?.all.filter((factor) => factor.status === 'unverified') ?? []) {
 				await this.client.auth.mfa.unenroll({ factorId: stale.id });
@@ -223,7 +274,7 @@ export class AccountSettings {
 		const enrollment = this.enrollment;
 		if (!enrollment) return;
 		const code = rawCode.replace(/\s/g, '');
-		await this.run(WRONG_CODE, async () => {
+		await this.run('signIn', WRONG_CODE, async () => {
 			const { error } = await this.client.auth.mfa.challengeAndVerify({
 				factorId: enrollment.factorId,
 				code,
@@ -246,7 +297,7 @@ export class AccountSettings {
 	async turnOffTwoFactor(): Promise<void> {
 		const factorId = this.twoFactorId;
 		if (!factorId) return;
-		await this.run(TWO_FACTOR_FAILED, async () => {
+		await this.run('signIn', TWO_FACTOR_FAILED, async () => {
 			const { error } = await this.client.auth.mfa.unenroll({ factorId });
 			if (error) return false;
 			await this.client.auth.refreshSession();
@@ -265,16 +316,15 @@ export class AccountSettings {
 		this.passkeys = data ?? [];
 	}
 
-	/** Runs a change; `attempt` returns whether it worked, and a failure says `failure`. */
 	/** Runs an attempt, which answers true once done, false where it failed, or what to say of why. */
-	private async run(failure: string, attempt: () => Promise<boolean | string>) {
+	private async run(place: ErrorPlace, failure: string, attempt: () => Promise<boolean | string>) {
 		this.busy = true;
 		this.error = undefined;
 		try {
 			const outcome = await attempt();
-			if (outcome !== true) this.error = outcome === false ? failure : outcome;
+			if (outcome !== true) this.error = { at: place, text: outcome === false ? failure : outcome };
 		} catch {
-			this.error = failure;
+			this.error = { at: place, text: failure };
 		} finally {
 			this.busy = false;
 		}

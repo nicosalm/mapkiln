@@ -109,7 +109,7 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await plan.getByLabel('Days').fill('30');
 	await plan.getByLabel('Reason').fill('An end-to-end test');
 	await plan.getByRole('button', { name: 'Grant' }).click();
-	const held = plan.getByRole('list', { name: 'Held' });
+	const held = plan.getByRole('list', { name: 'Entitlements' });
 	await expect(held).toContainText('Regular');
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('50');
 
@@ -137,7 +137,7 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await expect(page.getByRole('heading', { name: 'Largest worlds' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Most karma' })).toBeVisible();
 	await expect(
-		page.getByRole('group', { name: 'Sign-ups a day, the last 30 days' }).getByRole('button'),
+		page.getByRole('group', { name: 'Daily sign-ups, last 30 days (UTC)' }).getByRole('button'),
 	).toHaveCount(30);
 	expect((await auditedBy(E2E_ADMIN_ID)).map((row) => row.action)).toContain('stats.view');
 });
@@ -156,7 +156,7 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	const heir = await makeAccount(heirEmail);
 
 	await page.goto(`/admin/accounts/${owner}`);
-	const worlds = page.getByRole('list', { name: 'Worlds it owns' });
+	const worlds = page.getByRole('list', { name: 'Owned worlds' });
 	// A world as the app makes one, its document in its room: the owner signs in and makes it.
 	const ownerPage = await browser.newPage();
 	await signIn(ownerPage, ownerEmail);
@@ -167,7 +167,7 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	await ownerPage.close();
 	await page.reload();
 	const toRead = worlds.getByRole('listitem').filter({ hasText: 'Untitled world' });
-	await actWithReason(page, toRead, 'Open to read', 'A report of a stolen map');
+	await actWithReason(page, toRead, 'Open read-only', 'A report of a stolen map');
 	await expect(page).toHaveURL(new RegExp(`/w/${made}#view=`));
 	await expect(
 		page.getByRole('application', { name: 'Map canvas' }).locator('canvas'),
@@ -176,10 +176,10 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0);
 	await page.goto(`/admin/accounts/${owner}`);
 	const holtRow = worlds.getByRole('listitem').filter({ hasText: 'Holt' });
-	await holtRow.getByRole('button', { name: 'Give to another account' }).click();
+	await holtRow.getByRole('button', { name: 'Transfer ownership' }).click();
 	await page.getByRole('dialog').getByLabel('New owner').fill(heirEmail);
 	await page.getByRole('dialog').getByLabel('Reason').fill('The group moved to its new leader');
-	await page.getByRole('dialog').getByRole('button', { name: 'Give to another account' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Transfer ownership' }).click();
 	await expect(worlds.getByRole('listitem').filter({ hasText: 'Holt' })).toHaveCount(0);
 	expect((await worldRow(holt))?.owner_id).toBe(heir);
 
@@ -247,7 +247,7 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 	await ownerPage.getByRole('button', { name: 'Share' }).click();
 	await ownerPage.getByRole('radio', { name: 'Gallery' }).click();
 	await ownerPage.getByRole('button', { name: 'List in gallery' }).click();
-	await expect(ownerPage.getByLabel('Address of this world')).toBeVisible();
+	await expect(ownerPage.getByLabel('World link')).toBeVisible();
 	await ownerPage.getByRole('button', { name: 'Close' }).click();
 
 	const flagger = await (await browser.newContext()).newPage();
@@ -318,9 +318,9 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 	// Anyone sends a notice, with no account.
 	const visitor = await (await browser.newContext()).newPage();
 	await visitor.goto('/copyright');
-	await visitor.getByLabel('Address of the world').fill(`${baseURL}/w/${world}`);
-	await visitor.getByLabel('The work you say is infringed').fill(work);
-	await visitor.getByLabel('What in the world infringes it').fill('Its coast copies plate 4.');
+	await visitor.getByLabel('World link').fill(`${baseURL}/w/${world}`);
+	await visitor.getByLabel('Copyrighted work').fill(work);
+	await visitor.getByLabel('Infringing material').fill('Its coast copies plate 4.');
 	await visitor.getByLabel('Your name').fill('Rae Marsh');
 	await visitor.getByLabel('Email address').fill(claimant);
 	await visitor.getByLabel('Signature: your full name').fill('Rae Marsh');
@@ -360,9 +360,9 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 		.filter({ hasText: reason });
 	await expect(takenDown).toContainText('For copyright: the owner has 1 of 3 strikes');
 	await expect(takenDown).toContainText('Ada Lane, 555 0199, 1 Mill Lane, Holt');
-	await actWithReason(page, takenDown, 'Send counter-notice on', 'The counter-notice is whole');
-	await expect(page.getByRole('status')).toHaveText('The counter-notice was sent on.');
-	await expect(takenDown.getByRole('button', { name: 'Send counter-notice on' })).toHaveCount(0);
+	await actWithReason(page, takenDown, 'Forward counter-notice', 'The counter-notice is whole');
+	await expect(page.getByRole('status')).toHaveText('Counter-notice forwarded.');
+	await expect(takenDown.getByRole('button', { name: 'Forward counter-notice' })).toHaveCount(0);
 	await actWithReason(page, takenDown, 'Lift takedown', 'No court was asked within the wait');
 	await expect(page.getByRole('status')).toHaveText('Takedown lifted.');
 	await ownerPage.reload();

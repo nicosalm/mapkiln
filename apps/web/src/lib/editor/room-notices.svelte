@@ -66,13 +66,13 @@
 			return { text: 'This world has reached its size limit, so your latest changes weren’t saved.', action: exportThem };
 		}
 		if (state.connection === 'paused') {
-			return { text: 'This tab stopped syncing while it was left alone.', action: { label: 'Reconnect', run: () => room.reconnect() } };
+			return { text: 'This tab disconnected after a period of inactivity.', action: { label: 'Reconnect', run: () => room.reconnect() } };
 		}
 		if (offlineLong) {
 			return { text: onexport ? 'Offline. Your changes are kept on this computer and sync when you’re back online.' : 'Offline.' };
 		}
 		// Said to someone in the world, who can ask its owner. A visitor is in no one's world.
-		if (state.role === 'viewer' && !visitor) return { text: 'You can view this world. Its owner can let you edit it.' };
+		if (state.role === 'viewer' && !visitor) return { text: 'You have view access. Ask the owner for edit access.' };
 		return undefined;
 	});
 </script>

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AT_WORLD_LIMIT, CloudError } from './cloud';
+import { AT_NEW_WORLD_RATE, AT_WORLD_LIMIT, CloudError } from './cloud';
 import { protectStorage, startWorld } from './start';
 
 const session = vi.hoisted(() => ({ signedIn: false }));
@@ -66,6 +66,19 @@ describe('startWorld', () => {
 		await startWorld();
 		expect(told.error).toHaveBeenCalledWith(AT_WORLD_LIMIT.title, {
 			description: AT_WORLD_LIMIT.description,
+		});
+		expect(went).not.toHaveBeenCalled();
+	});
+
+	it('says why, and opens nothing, when the account has made as many worlds as an hour allows', async () => {
+		making.refusal = new CloudError(
+			'this account has made as many worlds as an hour allows',
+			'54000',
+			'newWorlds',
+		);
+		await startWorld();
+		expect(told.error).toHaveBeenCalledWith(AT_NEW_WORLD_RATE.title, {
+			description: AT_NEW_WORLD_RATE.description,
 		});
 		expect(went).not.toHaveBeenCalled();
 	});

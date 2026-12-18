@@ -16,7 +16,7 @@
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const VISIBILITY = { private: 'Private', link: 'Anyone with the link', listed: 'In the gallery' } as const;
-	const UNNAMED = 'Owner with no name';
+	const UNNAMED = 'Unnamed owner';
 	const DETAILS = 'text-fg-muted grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1';
 </script>
 
@@ -47,9 +47,9 @@
 								<dl class={DETAILS}>
 									<dt>From</dt>
 									<dd class="whitespace-pre-line">{flag.notice.name}, {reach.join(', ')}</dd>
-									<dt>The work</dt>
+									<dt>Copyrighted work</dt>
 									<dd class="whitespace-pre-line">{flag.notice.work}</dd>
-									<dt>What infringes it</dt>
+									<dt>Infringing material</dt>
 									<dd class="whitespace-pre-line">{flag.notice.infringing}</dd>
 									<dt>Signed</dt>
 									<dd>{flag.notice.signature}</dd>
@@ -62,7 +62,7 @@
 					<p class="text-fg-muted text-xs">{more === 1 ? 'One older flag is not shown.' : `${more.toLocaleString('en-US')} older flags are not shown.`}</p>
 				{/if}
 				<div class="flex flex-wrap gap-2">
-					<ReasonAction label="Open to read" title="Open “{world.name}” to read" says={OPEN_TO_READ_SAYS} action="?/view" fields={{ [WORLD_FORM.world]: world.id }} />
+					<ReasonAction label="Open read-only" title="Open “{world.name}” read-only" says={OPEN_TO_READ_SAYS} action="?/view" fields={{ [WORLD_FORM.world]: world.id }} />
 					<ReasonAction
 						label="Dismiss flags"
 						title="Dismiss the flags on “{world.name}”"

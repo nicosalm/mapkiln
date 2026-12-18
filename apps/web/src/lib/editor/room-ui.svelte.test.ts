@@ -80,10 +80,10 @@ describe('room notices', () => {
 		[
 			'an idle tab',
 			{ connection: 'paused' },
-			'stopped syncing while it was left alone',
+			'disconnected after a period of inactivity',
 			'Reconnect',
 		],
-		['a viewer', { role: 'viewer' }, 'You can view this world.', undefined],
+		['a viewer', { role: 'viewer' }, 'You have view access.', undefined],
 	];
 	for (const [what, state, text, action] of cases) {
 		it(`says so for ${what}`, async () => {
@@ -122,7 +122,7 @@ describe('room notices', () => {
 		await part(RoomNotices, { room: viewing });
 		await expect
 			.poll(() => page.getByRole('status').query()?.textContent)
-			.toContain('Its owner can let you edit it.');
+			.toContain('Ask the owner for edit access.');
 		await part(RoomNotices, { room: viewing, visitor: true });
 		expect(page.getByRole('status').elements()).toHaveLength(1);
 	});
@@ -165,7 +165,7 @@ describe('people', () => {
 			[4, { user: { id: 'u3', name: 'Cy Ito' } }],
 		]);
 		await part(People, { room, selfId: 'me' });
-		const list = page.getByRole('list', { name: 'People in this world' });
+		const list = page.getByRole('list', { name: 'Members' });
 		await expect.element(list.getByRole('img', { name: 'Bo Reyes' })).toBeVisible();
 		await expect.element(list.getByRole('img', { name: 'Cy Ito' })).toBeVisible();
 		expect(list.getByRole('listitem').elements()).toHaveLength(2);
@@ -194,7 +194,7 @@ describe('people', () => {
 			};
 			const send = vi.fn(async () => new Response(JSON.stringify(answer)));
 			await part(People, { room, selfId: 'me', marks: new WorldMarks('w1', send) });
-			const list = page.getByRole('list', { name: 'People in this world' });
+			const list = page.getByRole('list', { name: 'Members' });
 			await expect
 				.element(list.getByRole('img', { name: 'Bo Reyes, MapKiln staff' }))
 				.toBeVisible();

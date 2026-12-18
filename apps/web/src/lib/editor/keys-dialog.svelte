@@ -28,7 +28,7 @@
 				{/snippet}
 			</Dialog.Close>
 		</div>
-		<Dialog.Description class="sr-only">The keys the editor answers to, and what each does.</Dialog.Description>
+		<Dialog.Description class="sr-only">The editor's keyboard shortcuts.</Dialog.Description>
 		<div class="{PANEL_BODY} text-sm">
 			<KeyList {groups} class="sm:columns-2 lg:columns-3" />
 			<a

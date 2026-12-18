@@ -5,10 +5,14 @@ import { ADMIN_PAGE_MAX } from '../admin/paging';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
+	NAME_CHANGES_PER_DAY,
+	NEW_WORLDS_PER_HOUR,
 	NOTICE_LINE_MAX_LENGTH,
 	NOTICE_TEXT_MAX_LENGTH,
 	STRIKES_TO_CLOSE,
 	TRASH_DAYS,
+	USERNAME_MAX_LENGTH,
+	USERNAME_MIN_LENGTH,
 	WORLD_DESCRIPTION_MAX_LENGTH,
 	WORLD_NAME_MAX_LENGTH,
 } from './limits';
@@ -44,4 +48,14 @@ it('holds a copyright notice to the lengths Postgres holds it to, and counts str
 
 it('asks for no more of an admin list at once than Postgres gives', () => {
 	expect(sqlLimit('admin_page_max')).toBe(ADMIN_PAGE_MAX);
+});
+
+it('says how often names change and worlds are made as Postgres allows', () => {
+	expect(sqlLimit('name_changes_per_day')).toBe(NAME_CHANGES_PER_DAY);
+	expect(sqlLimit('new_worlds_per_hour')).toBe(NEW_WORLDS_PER_HOUR);
+});
+
+it('holds usernames to the length Postgres holds them to', () => {
+	expect(sqlLimit('username_min_length')).toBe(USERNAME_MIN_LENGTH);
+	expect(sqlLimit('username_max_length')).toBe(USERNAME_MAX_LENGTH);
 });

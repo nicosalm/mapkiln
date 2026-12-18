@@ -122,7 +122,7 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	await expect(canvasOf(editor)).toHaveAttribute('data-op-count', '1');
 	await expect(
 		page
-			.getByRole('list', { name: 'People in this world' })
+			.getByRole('list', { name: 'Members' })
 			.getByRole('img', { name: editorEmail?.split('@')[0] }),
 	).toBeVisible();
 
@@ -133,7 +133,7 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	await viewer.goto(`/w/${worldId}`);
 	await expect(canvasOf(viewer)).toHaveAttribute('data-op-count', '2');
 	await expect(
-		viewer.getByText('You can view this world. Its owner can let you edit it.'),
+		viewer.getByText('You have view access. Ask the owner for edit access.'),
 	).toBeVisible();
 	await expect(viewer.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
 	await viewer.keyboard.press('Digit1');

@@ -29,7 +29,7 @@
 </script>
 
 {#if people.length > 0}
-	<ul class="flex -space-x-1.5" aria-label="People in this world">
+	<ul class="flex -space-x-1.5" aria-label="Members">
 		<!-- Each avatar lies over the next, so a mark at its foot is never covered. -->
 		{#each people as person, index (person.id)}
 			<li class="ring-surface rounded-full ring-2" style:z-index={people.length - index}>

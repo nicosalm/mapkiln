@@ -1,7 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
-import { AccountSettings, currentSignIn, INITIALS, RESERVED_NAME } from './settings.svelte';
+import {
+	AccountSettings,
+	currentSignIn,
+	INITIALS,
+	NAME_REFUSED,
+	USERNAME_REFUSED,
+} from './settings.svelte';
 
 const QR_SIDE_PX = 10;
 /** A QR code's SVG as Supabase draws it, colors written with `#`. */
@@ -136,16 +142,54 @@ describe('account settings', () => {
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
 		await settings.saveName('Ada');
-		expect(settings.error).toBe('That did not save. Try again.');
+		expect(settings.error).toEqual({ at: 'displayName', text: 'That did not save. Try again.' });
 		expect(saved).not.toHaveBeenCalled();
 	});
 
-	it('says a name using a word kept for staff is reserved', async () => {
-		const { client } = fakeClient({ updateError: { code: '23514', hint: 'reserved' } });
+	it.each([
+		['uses a word kept for staff', { code: '23514', hint: 'reserved' }, NAME_REFUSED.reserved],
+		[
+			'has changed as often as a day allows',
+			{ code: '54000', hint: 'nameChanges' },
+			NAME_REFUSED.nameChanges,
+		],
+	])('says why a name was refused where it %s', async (_, updateError, said) => {
+		const { client } = fakeClient({ updateError });
 		const settings = new AccountSettings(client, USER_ID, async () => {});
-		await settings.saveName('MapKiln Staff');
-		expect(settings.error).toBe(RESERVED_NAME);
+		await settings.saveName('Ada');
+		expect(settings.error).toEqual({ at: 'displayName', text: said });
 	});
+
+	it('saves a username, and tells the bars', async () => {
+		const { client, updates } = fakeClient();
+		const saved = vi.fn(async () => {});
+		const settings = new AccountSettings(client, USER_ID, saved);
+		await settings.saveUsername(' ada_lane ');
+		expect(updates).toEqual([
+			{ table: 'profiles', values: { username: 'ada_lane' }, column: 'id', value: USER_ID },
+		]);
+		expect(saved).toHaveBeenCalledOnce();
+		expect(settings.error).toBeUndefined();
+	});
+
+	it.each([
+		['is taken', { code: '23505' }, USERNAME_REFUSED.taken],
+		['uses a reserved word', { code: '23514', hint: 'reserved' }, USERNAME_REFUSED.reserved],
+		['breaks its form', { code: '23514' }, USERNAME_REFUSED.invalid],
+		[
+			'has changed as often as a day allows',
+			{ code: '54000', hint: 'nameChanges' },
+			USERNAME_REFUSED.nameChanges,
+		],
+	])(
+		'says why a username was refused where it %s, beside its field',
+		async (_, updateError, said) => {
+			const { client } = fakeClient({ updateError });
+			const settings = new AccountSettings(client, USER_ID, async () => {});
+			await settings.saveUsername('ada_lane');
+			expect(settings.error).toEqual({ at: 'username', text: said });
+		},
+	);
 
 	it('offers the photo of each way that gives one, and chooses through the database', async () => {
 		const { client, rpcs } = fakeClient();
@@ -183,7 +227,7 @@ describe('account settings', () => {
 			async () => {},
 		);
 		await failed.addPasskey();
-		expect(failed.error).toBe('The passkey was not added. Try again.');
+		expect(failed.error).toEqual({ at: 'signIn', text: 'The passkey was not added. Try again.' });
 	});
 });
 
@@ -272,7 +316,7 @@ describe('two-factor', () => {
 		const settings = new AccountSettings(client, USER_ID, async () => {});
 		await settings.startTwoFactor();
 		await settings.confirmTwoFactor('000000');
-		expect(settings.error).toMatch(/not right/);
+		expect(settings.error?.text).toMatch(/not right/);
 		expect(settings.enrollment).toBeDefined();
 		expect(settings.twoFactorId).toBeUndefined();
 	});

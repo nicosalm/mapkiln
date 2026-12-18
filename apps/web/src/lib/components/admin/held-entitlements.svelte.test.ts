@@ -44,7 +44,7 @@ describe('what an account holds', () => {
 			target: frame(720),
 			props: { entitlements: HELD, nowMs: NOW_MS },
 		});
-		const rows = page.getByRole('list', { name: 'Held' }).getByRole('listitem');
+		const rows = page.getByRole('list', { name: 'Entitlements' }).getByRole('listitem');
 		const said = (index: number) => rows.nth(index).element().textContent ?? '';
 		await expect.poll(() => said(0)).toMatch(/Founder lifetime.*Purchased.*with no end date/s);
 		expect(said(1)).toMatch(/Regular.*Granted.*2026 to Dec/s);
@@ -58,7 +58,7 @@ describe('what an account holds', () => {
 		});
 		const ends = page.getByRole('button', { name: 'End grant' });
 		await expect.poll(() => ends.elements().length).toBe(1);
-		const rows = page.getByRole('list', { name: 'Held' }).getByRole('listitem');
+		const rows = page.getByRole('list', { name: 'Entitlements' }).getByRole('listitem');
 		await expect.element(rows.nth(1).getByRole('button', { name: 'End grant' })).toBeVisible();
 	});
 

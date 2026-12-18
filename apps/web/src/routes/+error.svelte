@@ -18,7 +18,7 @@
 	const title = $derived(page.status === NOT_FOUND ? 'Page not found' : 'This page could not be shown');
 	const why = $derived.by(() => {
 		if (page.status === NOT_FOUND) return 'There is no page at this address.';
-		if (page.status >= SERVER_FAULT || !page.error?.message) return 'Something failed on the way. Reload the page to try again.';
+		if (page.status >= SERVER_FAULT || !page.error?.message) return 'Something went wrong. Reload the page to try again.';
 		return page.error.message;
 	});
 </script>

@@ -41,10 +41,9 @@
 		<p role="status">Redeemed. Your account is on {redeemedLine(redeemed)}.</p>
 		<Button href={WORLDS_PATH} class="self-start">Go to your worlds</Button>
 	{:else if signedIn}
-		<p class="text-fg-muted">It counts for the account you are signed in to, {accountSession.account?.name}.</p>
+		<p class="text-fg-muted">It applies to your account, {accountSession.account?.name}.</p>
 		<Button class="self-start" disabled={busy} onclick={() => void redeem()}>Redeem</Button>
 	{:else if accountSession.status !== 'loading'}
-		<p class="text-fg-muted">Sign in, and it counts for your account.</p>
 		<Button href={signInHref(page.url)} class="self-start">Sign in to redeem</Button>
 	{/if}
 	{#if message}<p role="alert" class="text-danger-text">{message}</p>{/if}

@@ -3,7 +3,7 @@
 // every change.
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { RESERVED_NAME, writeDisplayName } from '../account/settings.svelte';
+import { NAME_REFUSED, writeDisplayName } from '../account/settings.svelte';
 import {
 	cancelEmailInvite,
 	cloudWorldDescription,
@@ -99,8 +99,8 @@ export class WorldSharing {
 				owner.name === undefined
 					? 'saved'
 					: await writeDisplayName(this.client, owner.id, owner.name);
-			if (written === 'reserved') throw new ShownError(RESERVED_NAME);
 			if (written === 'failed') throw new Error('The display name was not saved');
+			if (written !== 'saved') throw new ShownError(NAME_REFUSED[written]);
 			await describeCloudWorld(this.client, this.worldId, description);
 			await setVisibility(this.client, this.worldId, 'listed');
 		});

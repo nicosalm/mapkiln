@@ -45,13 +45,15 @@ export function sizeHeldBack(
 ): string {
 	if (exporter === 'visitor') {
 		const largest = largestAllowed(allowance);
-		return largest ? `Visitors export up to ${largest.label}.` : 'Visitors export no image.';
+		return largest
+			? `Visitors export up to ${largest.label}.`
+			: 'Image export is not available to visitors.';
 	}
 	return `${size.label} comes with ${PAID_PLANS}${exporter === 'member' ? ', on the owner’s plan' : ''}.`;
 }
 
 /** Why SVG is held back from whoever is exporting. */
 export function svgHeldBack(exporter: Exporter): string {
-	if (exporter === 'visitor') return 'SVG export is for the people in a world.';
-	return `SVG export comes with ${PAID_PLANS}${exporter === 'member' ? ', on the plan of this world’s owner' : ''}.`;
+	if (exporter === 'visitor') return 'SVG export is for members of this world.';
+	return `SVG export comes with ${PAID_PLANS}${exporter === 'member' ? ', on the owner’s plan' : ''}.`;
 }

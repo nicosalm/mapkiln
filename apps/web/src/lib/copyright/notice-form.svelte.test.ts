@@ -12,9 +12,9 @@ import TakedownAnswer from './takedown-answer.svelte';
 
 const WORLD = '7814eae4-c298-4bfd-8c27-d7aa6067d2c6';
 const TYPED = {
-	'Address of the world': `https://mapkiln.com/w/${WORLD}`,
-	'The work you say is infringed': 'The Atlas of Holt, 2019.',
-	'What in the world infringes it': 'Its coast copies plate 4.',
+	'World link': `https://mapkiln.com/w/${WORLD}`,
+	'Copyrighted work': 'The Atlas of Holt, 2019.',
+	'Infringing material': 'Its coast copies plate 4.',
 	'Your name': 'Rae Marsh',
 	'Email address': 'rae@example.com',
 	'Signature: your full name': 'Rae Marsh',
@@ -87,7 +87,7 @@ describe('the copyright notice form', () => {
 	it('sends nothing where the address is no world’s', async () => {
 		const { send, sent } = server(200);
 		await render(NoticeForm, { target: frame(), props: { send } });
-		await fill({ ...TYPED, 'Address of the world': 'https://mapkiln.com/gallery' });
+		await fill({ ...TYPED, 'World link': 'https://mapkiln.com/gallery' });
 		await page.getByRole('button', { name: 'Send notice' }).click();
 		await expect.element(page.getByRole('alert')).toHaveTextContent(NOTICE_MESSAGES.invalid);
 		expect(sent).toEqual([]);

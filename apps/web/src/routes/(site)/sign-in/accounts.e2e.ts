@@ -62,7 +62,7 @@ test('a code by email signs in from the landing page to the person’s worlds, a
 	await page.getByRole('button', { name: 'Email me a code' }).click();
 	await page.getByLabel('Code').fill('000000');
 	await page.getByRole('button', { name: 'Sign in' }).click();
-	await expect(page.getByRole('alert')).toContainText('expired, or is not the one sent');
+	await expect(page.getByRole('alert')).toContainText('wrong or has expired');
 	await page.getByLabel('Code').fill(await codeSentTo(email));
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/worlds$/);
@@ -121,11 +121,20 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 	await expect(
 		page.locator('div', { has: signedInHere }).filter({ hasText: 'Code by email' }).first(),
 	).toBeVisible();
-	await page.getByLabel('Display name').fill('Ada Lane');
-	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+	const run = crypto.randomUUID().slice(0, 8);
+	const name = `Ada ${run}`;
+	const nameForm = page.locator('form', { has: page.getByLabel('Display name') });
+	await page.getByLabel('Display name').fill(name);
+	await nameForm.getByRole('button', { name: 'Save' }).click();
+	await expect(nameForm.getByRole('button', { name: 'Save' })).toBeDisabled();
+	const usernameForm = page.locator('form', { has: page.getByLabel('Username') });
+	await page.getByLabel('Username').fill(`Ada_${run}`);
+	await expect(page.getByLabel('Username')).toHaveValue(`ada_${run}`);
+	await usernameForm.getByRole('button', { name: 'Save' }).click();
+	await expect(usernameForm.getByRole('button', { name: 'Save' })).toBeDisabled();
 	await accountButton(page).click();
-	await expect(page.getByRole('menu').getByText('Ada Lane')).toBeVisible();
+	await expect(page.getByRole('menu').getByText(name)).toBeVisible();
+	await expect(page.getByRole('menu').getByText(`@ada_${run}`)).toBeVisible();
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Add a passkey' }).click();
 	await expect(page.getByText(/^Added /)).toBeVisible();

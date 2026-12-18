@@ -16,7 +16,7 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	/** A day counted in business days, which run in UTC. */
 	const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-	const UNNAMED = 'Owner with no name';
+	const UNNAMED = 'Unnamed owner';
 	const DETAILS = 'text-fg-muted grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1';
 	const LIFT_SAYS = 'Its owner can share it again. It stays private until they do.';
 	const LIFT_STRIKE_SAYS = `${LIFT_SAYS} It no longer counts as a strike: if the account was closed for its strikes, end its suspension from its page.`;
@@ -55,7 +55,7 @@
 							<dd>{world.counter.signature}</dd>
 						</dl>
 						<p class="text-fg-muted">
-							{#if world.counterSentAt}Sent on {DATE.format(new Date(world.counterSentAt))}.{:else}Not yet sent on.{/if}
+							{#if world.counterSentAt}Forwarded {DATE.format(new Date(world.counterSentAt))}.{:else}Not forwarded yet.{/if}
 							Lift between {liftedOn(world.counteredAt, COUNTER_NOTICE_WAIT.leastBusinessDays)} and
 							{liftedOn(world.counteredAt, COUNTER_NOTICE_WAIT.mostBusinessDays)}, a day later for each public holiday
 							before then, unless a court is asked to stop the infringement.
@@ -65,8 +65,8 @@
 				<div class="flex flex-wrap gap-2">
 					{#if world.counter && !world.counterSentAt}
 						<ReasonAction
-							label="Send counter-notice on"
-							title="Send on the counter-notice for “{world.name}”"
+							label="Forward counter-notice"
+							title="Forward the counter-notice for “{world.name}”"
 							says="Whoever sent the notice is emailed a copy of the counter-notice, with the days between which the takedown is lifted."
 							action="?/sendCounter"
 							fields={{ [WORLD_FORM.world]: world.id }}

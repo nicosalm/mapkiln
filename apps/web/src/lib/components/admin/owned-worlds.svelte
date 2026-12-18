@@ -20,7 +20,7 @@
 {#if worlds.length === 0}
 	<p class="text-fg-muted">This account owns no cloud worlds.</p>
 {:else}
-	<ul class="flex flex-col divide-y" aria-label="Worlds it owns">
+	<ul class="flex flex-col divide-y" aria-label="Owned worlds">
 		{#each worlds as world (world.id)}
 			<li class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
 				<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -37,7 +37,7 @@
 					</span>
 				</div>
 				<div class="flex flex-wrap gap-2">
-					<ReasonAction label="Open to read" title="Open “{world.name}” to read" says={OPEN_TO_READ_SAYS} action="?/view" fields={{ [WORLD_FORM.world]: world.id }} />
+					<ReasonAction label="Open read-only" title="Open “{world.name}” read-only" says={OPEN_TO_READ_SAYS} action="?/view" fields={{ [WORLD_FORM.world]: world.id }} />
 					{#if world.deletedAt}
 						<ReasonAction
 							label="Restore"
@@ -48,8 +48,8 @@
 						/>
 					{:else}
 						<ReasonAction
-							label="Give to another account"
-							title="Give “{world.name}” to another account"
+							label="Transfer ownership"
+							title="Transfer “{world.name}” to another account"
 							says="The account named becomes the owner. This account stays on as an editor."
 							action="?/transfer"
 							fields={{ [WORLD_FORM.world]: world.id }}

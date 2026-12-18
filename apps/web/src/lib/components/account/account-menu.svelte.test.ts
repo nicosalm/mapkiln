@@ -11,6 +11,7 @@ import AccountMenu from './account-menu.svelte';
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const account = {
 	name: 'Ada Lane',
+	username: 'ada_lane',
 	photo: PIXEL,
 	karma: 7,
 	marks: ['founder', 'staff'] satisfies Mark[],
@@ -36,13 +37,14 @@ describe('account menu', () => {
 		expect(shownMark([])).toBeUndefined();
 	});
 
-	it('opens from the avatar to the name, mark and karma, the person’s worlds, settings, the theme and sign out', async () => {
+	it('opens from the avatar to the name, username, mark and karma, the person’s worlds, settings, the theme and sign out', async () => {
 		const onopen = vi.fn();
 		await shown({ account, onopen });
 		await page.getByRole('button', { name: 'Account' }).click();
 		expect(onopen).toHaveBeenCalledOnce();
 		const menu = page.getByRole('menu');
 		await expect.element(menu.getByText('Ada Lane')).toBeVisible();
+		await expect.element(menu.getByText('@ada_lane')).toBeVisible();
 		await expect.element(menu.getByText('7 karma')).toBeVisible();
 		await expect.element(menu.getByText('MapKiln staff')).toBeVisible();
 		await expect

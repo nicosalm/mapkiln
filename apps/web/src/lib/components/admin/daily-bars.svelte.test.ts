@@ -40,12 +40,10 @@ describe('a count a day', () => {
 		await expect.element(days.nth(2)).toHaveFocus();
 	});
 
-	it('shows a day’s count beside the pointer, and every count in the table', async () => {
+	it('shows a day’s count beside the pointer', async () => {
 		await render(DailyBars, { target: frame(640), props });
 		await page.getByRole('button', { name: '3 accounts, Dec 1' }).hover();
 		await expect.poll(tooltip).toBe('3 accounts Dec 1');
-		await page.getByText('As a table').click();
-		await expect.poll(() => page.getByRole('row').elements().length).toBe(DAYS.length + 1);
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

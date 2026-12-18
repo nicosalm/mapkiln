@@ -23,7 +23,7 @@
 		onopen,
 		onsignout,
 	}: {
-		account: { name: string; photo?: string; marks?: readonly Mark[]; karma?: number };
+		account: { name: string; username?: string; photo?: string; marks?: readonly Mark[]; karma?: number };
 		/** The menu opened: what it shows that others change (karma) is read again. */
 		onopen?: () => void;
 		onsignout: () => void;
@@ -58,6 +58,7 @@
 			<Avatar photo={account.photo} name={account.name} {mark} size="md" tooltip={false} />
 			<div class="flex min-w-0 flex-col">
 				<span class="truncate font-semibold">{account.name}</span>
+				{#if account.username}<span class="text-fg-muted truncate text-sm">@{account.username}</span>{/if}
 				{#if mark}
 					<span class="text-fg-muted text-sm">{MARK_LABELS[mark]}</span>
 				{/if}

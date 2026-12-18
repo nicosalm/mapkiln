@@ -20,6 +20,8 @@ export interface Account {
 	photo?: string;
 	/** The name they set, if any. */
 	displayName?: string;
+	/** Their unique username (PLAN D125), once the profile is read. */
+	username?: string;
 	/** Whether the sign-in provider gave a photo, which `avatarHidden` can hide. */
 	hasPhoto: boolean;
 	avatarHidden: boolean;
@@ -37,6 +39,7 @@ export type SessionStatus = 'loading' | 'guest' | 'second-factor' | 'signed-in' 
 
 interface ProfileRow {
 	display_name: string | null;
+	username: string;
 	avatar_url: string | null;
 	avatar_hidden: boolean;
 	avatar_source: string | null;
@@ -123,7 +126,7 @@ export class AccountSession {
 		const { user } = session;
 		const { data } = await client
 			.from('profiles')
-			.select('display_name, avatar_url, avatar_hidden, avatar_source')
+			.select('display_name, username, avatar_url, avatar_hidden, avatar_source')
 			.eq('id', user.id)
 			.maybeSingle<ProfileRow>();
 		if (turn !== this.applied) return;
@@ -133,6 +136,7 @@ export class AccountSession {
 			name: data?.display_name ?? user.email ?? '',
 			photo: data && !data.avatar_hidden ? (data.avatar_url ?? undefined) : undefined,
 			displayName: data?.display_name ?? undefined,
+			username: data?.username,
 			hasPhoto: Boolean(data?.avatar_url),
 			avatarHidden: data?.avatar_hidden ?? false,
 			avatarSource: data?.avatar_source ?? undefined,

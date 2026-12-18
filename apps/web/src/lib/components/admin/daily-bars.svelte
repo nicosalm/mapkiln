@@ -1,7 +1,7 @@
 <!--
 	A count a day as columns, such as the admin area's sign-ups (PLAN D49). One series, so no
 	legend: the heading says what is drawn. A day's count shows beside the pointer, or for the day
-	the arrow keys have reached, and every count is in the table under it as well.
+	the arrow keys have reached, each column named with its count for screen readers.
 -->
 <script lang="ts">
 	let {
@@ -140,25 +140,4 @@
 			<span>{dateOf(days[days.length - 1].day)}</span>
 		</div>
 	{/if}
-	<details>
-		<summary class="text-fg-muted focus-visible:ring-focus-ring/50 w-fit cursor-pointer rounded-sm text-sm outline-none focus-visible:ring-3">
-			As a table
-		</summary>
-		<table class="mt-2 text-sm tabular-nums">
-			<thead>
-				<tr class="text-fg-muted text-left">
-					<th scope="col" class="pr-8 font-normal">Day</th>
-					<th scope="col" class="font-normal capitalize">{units[1]}</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each days as day (day.day)}
-					<tr>
-						<td class="pr-8">{dateOf(day.day)}</td>
-						<td>{day.count.toLocaleString('en-US')}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</details>
 </figure>

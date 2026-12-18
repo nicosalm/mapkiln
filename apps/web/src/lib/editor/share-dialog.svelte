@@ -12,6 +12,7 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { Role } from '@map/sync';
+	import { UNNAMED_USER } from '../account/initials';
 	import { DISPLAY_NAME_MAX_LENGTH, WORLD_DESCRIPTION_MAX_LENGTH } from '../account/limits';
 	import { accountSession } from '../account/session.svelte';
 	import Avatar from '../components/account/avatar.svelte';
@@ -51,12 +52,16 @@
 
 	const GROUP = `text-fg-muted ${EYEBROW}`;
 	const INVITE_ROLES: InviteRole[] = ['editor', 'viewer'];
-	const VISIBILITIES: { value: Visibility; label: string; says: string }[] = [
-		{ value: 'private', label: 'Private', says: 'Only the people in it can open it.' },
-		{ value: 'link', label: 'Link', says: 'Anyone with the link can view it, without an account.' },
-		{ value: 'listed', label: 'Gallery', says: 'Anyone can find it in the gallery and view it, without an account.' },
+	const VISIBILITIES: { value: Visibility; label: string }[] = [
+		{ value: 'private', label: 'Private' },
+		{ value: 'link', label: 'Link' },
+		{ value: 'listed', label: 'Gallery' },
 	];
-	const UNNAMED = 'Someone without a name yet';
+	/** What a visibility gives away that its name does not say. */
+	const SAYS: Partial<Record<Visibility, string>> = {
+		link: 'Anyone with the link can view it, without an account.',
+		listed: 'Anyone can find it in the gallery and view it, without an account.',
+	};
 
 	$effect(() => {
 		if (open) void sharing.load();
@@ -161,7 +166,7 @@
 	<div class="flex gap-2">
 		<Input aria-label={label} value={link} readonly onfocus={(event) => event.currentTarget.select()} />
 		{@render iconButton('Copy link', CopyIcon, () => void copy(link))}
-		{#if renew}{@render iconButton('New link, so this one stops working', RefreshCwIcon, renew)}{/if}
+		{#if renew}{@render iconButton('Reset link', RefreshCwIcon, renew)}{/if}
 	</div>
 {/snippet}
 
@@ -175,17 +180,18 @@
 				{/snippet}
 			</Dialog.Close>
 		</div>
-		<Dialog.Description class="sr-only">Who is in this world, and who else can open it.</Dialog.Description>
+		<Dialog.Description class="sr-only">This world's members and visibility.</Dialog.Description>
 		<div class={PANEL_BODY}>
 			<section aria-labelledby="share-people" class="flex flex-col gap-3">
-				<h3 id="share-people" class={GROUP}>People</h3>
-				<ul class="flex flex-col gap-3" aria-label="People in this world">
+				<h3 id="share-people" class={GROUP}>Members</h3>
+				<ul class="flex flex-col gap-3" aria-labelledby="share-people">
 					{#each sharing.people as person (person.userId)}
 						{@const self = person.userId === selfId}
 						<li class="flex items-center gap-3">
 							<Avatar name={person.name ?? '?'} photo={person.photo} mark={marks?.of(person.userId)} />
-							<span class="min-w-0 flex-1 truncate text-sm">
-								{person.name ?? UNNAMED}{#if self}<span class="text-fg-muted"> (you)</span>{/if}
+							<span class="flex min-w-0 flex-1 flex-col text-sm">
+								<span class="truncate">{person.name ?? UNNAMED_USER}{#if self}<span class="text-fg-muted"> (you)</span>{/if}</span>
+								<span class="text-fg-muted truncate">@{person.username}</span>
 							</span>
 							{#if sharing.isOwner && person.role !== 'owner'}
 								<DropdownMenu.Root
@@ -194,7 +200,7 @@
 								>
 									<DropdownMenu.Trigger>
 										{#snippet child({ props })}
-											<Button {...props} variant="ghost" size="sm" aria-label="{roleOf(person.role)}, change for {person.name ?? UNNAMED}">
+											<Button {...props} variant="ghost" size="sm" aria-label="{roleOf(person.role)}, change for {person.name ?? UNNAMED_USER}">
 												{roleOf(person.role)}<EllipsisIcon />
 											</Button>
 										{/snippet}
@@ -226,7 +232,6 @@
 				{@const links = sharing.links}
 				<section aria-labelledby="share-invite" class="flex flex-col gap-3">
 					<h3 id="share-invite" class={GROUP}>Invite</h3>
-					<p class="text-fg-muted text-sm">Whoever signs in with a link joins this world.</p>
 					{#each INVITE_ROLES as role (role)}
 						<div class="flex flex-col gap-1.5">
 							<span class="text-sm font-medium">{roleOf(role)}</span>
@@ -273,7 +278,7 @@
 				</section>
 
 				<section aria-labelledby="share-who" class="flex flex-col gap-3">
-					<h3 id="share-who" class={GROUP}>Who else can see it</h3>
+					<h3 id="share-who" class={GROUP}>Visibility</h3>
 					{#if takedown}
 						<p class="text-sm">
 							MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown.
@@ -309,7 +314,7 @@
 							<div class="flex flex-col gap-1.5">
 								<label for="listed-name" class="text-sm font-medium">Your display name</label>
 								<Input id="listed-name" bind:value={listedName} required maxlength={DISPLAY_NAME_MAX_LENGTH} autocomplete="name" />
-								<span class="text-fg-muted text-sm">Its card shows it beside your avatar.</span>
+								<span class="text-fg-muted text-sm">Shown on the gallery card.</span>
 							</div>
 							<div class="flex flex-col gap-1.5">
 								<label for="listed-description" class="text-sm font-medium">Description</label>
@@ -321,11 +326,11 @@
 							</div>
 						</form>
 					{:else}
-						<p class="text-fg-muted text-sm">{VISIBILITIES.find((option) => option.value === visibility)?.says}</p>
+						{#if SAYS[visibility]}<p class="text-fg-muted text-sm">{SAYS[visibility]}</p>{/if}
 						{#if visibility === 'link' && publicLink}
-							{@render linkRow('Link to view this world', publicLink, () => void sharing.renewPublicLink())}
+							{@render linkRow('Public link', publicLink, () => void sharing.renewPublicLink())}
 						{:else if visibility === 'listed'}
-							{@render linkRow('Address of this world', worldLink(location.origin, sharing.worldId))}
+							{@render linkRow('World link', worldLink(location.origin, sharing.worldId))}
 							<form
 								class="flex flex-col gap-1.5"
 								onsubmit={(event) => {

@@ -82,26 +82,27 @@ select set_config('t.sent_from', gen_random_uuid()::text, true);
 select tests.act_as(current_setting('t.sender')::uuid);
 select public.create_world(current_setting('t.sent_from')::uuid, 'Holt');
 select tests.act_as_postgres();
-insert into public.email_invite_sends (user_id, sent_on, count)
-values (current_setting('t.sender')::uuid, (now() at time zone 'utc')::date, private.email_invites_per_day() - 1);
+insert into private.rate_counts (user_id, kind, window_start, count)
+values (current_setting('t.sender')::uuid, 'emailInvites', date_trunc('day', now(), 'UTC'), private.email_invites_per_day() - 1);
 select tests.act_as(current_setting('t.sender')::uuid);
 select lives_ok(
   $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'last-today@example.com', 'viewer') $$,
   'an account sends invites up to its day''s limit'
 );
-select throws_ok(
-  $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'past-limit@example.com', 'viewer') $$,
-  '53400', null,
-  'and no more that day'
+select is(
+  tests.hint_of($$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'past-limit@example.com', 'viewer') $$),
+  'emailInvites',
+  'and no more that day, the refusal naming the limit'
 );
 select public.cancel_email_invite(current_setting('t.sent_from')::uuid, 'last-today@example.com');
-select throws_ok(
-  $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'last-today@example.com', 'viewer') $$,
-  '53400', null,
+select is(
+  tests.hint_of($$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'last-today@example.com', 'viewer') $$),
+  'emailInvites',
   'cancelling one gives none back'
 );
 select tests.act_as_postgres();
-update public.email_invite_sends set sent_on = sent_on - 1 where user_id = current_setting('t.sender')::uuid;
+update private.rate_counts set window_start = window_start - interval '1 day'
+where user_id = current_setting('t.sender')::uuid and kind = 'emailInvites';
 select tests.act_as(current_setting('t.sender')::uuid);
 select lives_ok(
   $$ select public.invite_by_email(current_setting('t.sent_from')::uuid, 'next-day@example.com', 'viewer') $$,

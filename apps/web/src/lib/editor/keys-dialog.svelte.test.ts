@@ -49,12 +49,7 @@ describe('keys dialog', () => {
 		expect(keysFor('Tools', 'Land')).toEqual(['B']);
 		expect(keysFor('Stages', 'Places')).toEqual(shortcutKeys('Shift+Digit2'));
 		expect(keysFor('A selected peak', 'Volcano')).toEqual(shortcutKeys(SHORTCUTS.peakShape));
-		expect(keysFor('On the map, with a tool that points', 'Move the pointer')).toEqual([
-			'↑',
-			'↓',
-			'←',
-			'→',
-		]);
+		expect(keysFor('Canvas', 'Move the pointer')).toEqual(['↑', '↓', '←', '→']);
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 

@@ -10,6 +10,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { SupabaseClient } from '@supabase/supabase-js';
 	import { tick } from 'svelte';
+	import { UNNAMED_USER } from '../account/initials';
 	import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 	import { MARK_LABELS } from '../account/marks';
 	import Avatar from '../components/account/avatar.svelte';
@@ -34,7 +35,6 @@
 	/** The world as it stands, chosen until a version is: there is nothing to restore then. */
 	const CURRENT = 'current';
 	const KIND_LABELS = { daily: 'Daily', restore: 'Before a restore', migration: 'Before an update' } as const;
-	const UNNAMED = 'someone without a name yet';
 	const ROW =
 		'focus-visible:ring-focus-ring/50 flex w-full items-center gap-3 rounded-md px-2 py-2 text-left outline-none focus-visible:ring-3';
 
@@ -88,7 +88,7 @@
 			stopNaming();
 			await load();
 		} catch (error) {
-			notify.error(error instanceof VersionError && error.reason === 'limit' ? 'This world has had its versions for today' : 'Could not save the version');
+			notify.error(error instanceof VersionError && error.reason === 'limit' ? 'Daily version limit reached' : 'Could not save the version');
 		} finally {
 			busy = false;
 		}
@@ -100,7 +100,7 @@
 		try {
 			const changed = await restoreWorldVersion(world, chosen);
 			if (changed) notify.success('Version restored');
-			else notify.info('The world is as this version was');
+			else notify.info('Already at this version');
 			chosen = CURRENT;
 			await load();
 		} catch (error) {
@@ -176,7 +176,7 @@
 									<span class="flex" aria-hidden="true">
 										<Avatar name={version.by.name ?? '?'} photo={version.by.photo} {mark} tooltip={false} />
 									</span>
-									<span class="sr-only">Saved by {version.by.name ?? UNNAMED}{mark ? `, ${MARK_LABELS[mark]}` : ''}</span>
+									<span class="sr-only">Saved by {version.by.name ?? UNNAMED_USER}{mark ? `, ${MARK_LABELS[mark]}` : ''}</span>
 								{/if}
 							</button>
 						</li>

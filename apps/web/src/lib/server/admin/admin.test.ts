@@ -265,6 +265,7 @@ describe('an account’s standing and its worlds', () => {
 					id: ADA,
 					email: 'ada@example.com',
 					displayName: null,
+					username: 'ada',
 					createdAt: '2026-12-01',
 					lastSeenAt: null,
 					suspendedAt: null,

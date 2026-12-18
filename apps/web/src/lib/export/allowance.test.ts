@@ -53,8 +53,8 @@ describe('what a world may be exported as', () => {
 		expect(sizeHeldBack(eightK, free, 'visitor')).toBe('Visitors export up to 4K.');
 		expect(svgHeldBack('owner')).toBe('SVG export comes with Regular and Ultimate.');
 		expect(svgHeldBack('member')).toBe(
-			'SVG export comes with Regular and Ultimate, on the plan of this world’s owner.',
+			'SVG export comes with Regular and Ultimate, on the owner’s plan.',
 		);
-		expect(svgHeldBack('visitor')).toBe('SVG export is for the people in a world.');
+		expect(svgHeldBack('visitor')).toBe('SVG export is for members of this world.');
 	});
 });

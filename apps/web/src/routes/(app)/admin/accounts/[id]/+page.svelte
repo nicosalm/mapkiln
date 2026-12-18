@@ -54,6 +54,8 @@
 		<div class={PAGE_PANEL_HEADER}><h3 id="account" class={PANEL_TITLE}>Account</h3></div>
 		<div class={PAGE_PANEL_BODY}>
 			<dl class={FACTS}>
+			<dt class="text-fg-muted">Username</dt>
+			<dd class="break-all">@{account.username}</dd>
 			<dt class="text-fg-muted">Email</dt>
 			<dd class="break-all">{account.email ?? 'None'}</dd>
 			<dt class="text-fg-muted">Joined</dt>

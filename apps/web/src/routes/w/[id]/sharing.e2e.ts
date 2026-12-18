@@ -95,7 +95,7 @@ test('an invite link brings someone in through signing in; making them a viewer 
 	await person.click();
 	await page.getByRole('menuitemradio', { name: 'Can view' }).click();
 	await expect(
-		invitee.getByText('You can view this world. Its owner can let you edit it.'),
+		invitee.getByText('You have view access. Ask the owner for edit access.'),
 	).toBeVisible();
 	await expect(invitee.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
 
@@ -110,7 +110,7 @@ test('a public link opens the world read-only in a private window, and stops whe
 }) => {
 	const worldId = await sharedWorld(page);
 	await page.getByRole('radio', { name: 'Link' }).click();
-	const link = page.getByLabel('Link to view this world');
+	const link = page.getByLabel('Public link');
 	await expect(link).toHaveValue(new RegExp(`/w/${worldId}#view=`));
 	const publicLink = await link.inputValue();
 
@@ -163,9 +163,7 @@ test('an email invite joins the address it was sent to, and no one signed in wit
 	await page.getByRole('button', { name: 'Close' }).click();
 	await page.getByRole('button', { name: 'Share' }).click();
 	await expect(
-		page
-			.getByRole('list', { name: 'People in this world' })
-			.getByText(invitee.split('@')[0] as string),
+		page.getByRole('list', { name: 'Members' }).getByText(invitee.split('@')[0] as string),
 	).toBeVisible();
 	await expect(page.getByRole('list', { name: 'Invited by email' })).toHaveCount(0);
 });

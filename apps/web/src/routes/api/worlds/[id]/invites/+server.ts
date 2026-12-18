@@ -32,7 +32,7 @@ const REFUSALS: Record<string, { status: number; message: string }> = {
 		status: HTTP.tooMany,
 		message: 'This world has as many editors as your plan allows. Invite them to view instead.',
 	},
-	'53400': {
+	'54000 emailInvites': {
 		status: HTTP.tooMany,
 		message:
 			'You have sent as many invites by email as an account may in a day. Share an invite link, or send more tomorrow.',

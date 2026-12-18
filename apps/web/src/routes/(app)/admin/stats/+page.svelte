@@ -33,7 +33,7 @@
 				{ label: 'Seen this week', value: count(stats.seenThisWeek) },
 				{ label: 'Seen this month', value: count(stats.seenThisMonth) },
 				{
-					label: 'Back after their first week',
+					label: 'Week-one retention',
 					value:
 						stats.firstWeekCohort === 0
 							? 'No accounts yet'
@@ -109,7 +109,7 @@
 	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2></div>
 		<div class={PAGE_PANEL_BODY}>
-			<DailyBars title="Sign-ups a day, the last 30 days, in UTC" days={signups} units={['account', 'accounts']} />
+			<DailyBars title="Daily sign-ups, last 30 days (UTC)" days={signups} units={['account', 'accounts']} />
 		</div>
 	</section>
 

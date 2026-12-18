@@ -82,7 +82,7 @@ describe('finding a name', () => {
 		await expect.element(option('Greywood')).toBeVisible();
 		await userEvent.clear(field());
 		await userEvent.type(field(), 'ash');
-		await expect.element(page.getByText('No name holds “ash”.')).toBeVisible();
+		await expect.element(page.getByText('No names match “ash”.')).toBeVisible();
 	});
 
 	it('selects the name chosen and puts it in the middle of the map, from the keyboard', async () => {

@@ -45,7 +45,7 @@
 			onValueChange={(value) => {
 				if (isGalleryOrder(value)) void goto(galleryHref(value), { reset: false });
 			}}
-			aria-label="Order"
+			aria-label="Sort by"
 		>
 			{#each GALLERY_ORDERS as order (order)}
 				<ToggleGroup.Item value={order}>{GALLERY_ORDER_LABELS[order]}</ToggleGroup.Item>

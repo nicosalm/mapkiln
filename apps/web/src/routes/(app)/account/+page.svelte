@@ -6,11 +6,11 @@
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { deleteAccount, downloadAccountArchive } from '#lib/account/export-account.js';
-	import { DISPLAY_NAME_MAX_LENGTH } from '#lib/account/limits.js';
+	import { DISPLAY_NAME_MAX_LENGTH, USERNAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { MARK_LABELS, shownMark } from '#lib/account/marks.js';
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
-	import { AccountSettings, INITIALS } from '#lib/account/settings.svelte.js';
+	import { AccountSettings, type ErrorPlace, INITIALS, USERNAME_FORM } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { FOUNDER_PURCHASE, PURCHASE_PARAM } from '#lib/billing/founder.js';
 	import FounderOffer from '#lib/billing/founder-offer.svelte';
@@ -23,6 +23,7 @@
 	import SectionNav from '#lib/components/site/section-nav.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
 	import { BELOW_BAR_SCROLL, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, SECTIONED } from '#lib/styles/surfaces.js';
@@ -49,6 +50,7 @@
 	const client = supabase();
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
+	let username = $state('');
 	let twoFactorCode = $state('');
 	let exporting = $state(false);
 	let deleting = $state(false);
@@ -63,6 +65,7 @@
 		if (!client || !account || settings) return;
 		settings = new AccountSettings(client, account.id, () => accountSession.refresh());
 		displayName = account.displayName ?? '';
+		username = account.username ?? '';
 		void settings.load();
 	});
 
@@ -97,7 +100,12 @@
 	/** The mark the bar's account menu reads for this account. */
 	const mark = $derived(shownMark(ownMarks.value));
 	const nameChanged = $derived(displayName.trim() !== (accountSession.account?.displayName ?? ''));
+	const usernameChanged = $derived(username.trim() !== (accountSession.account?.username ?? ''));
 </script>
+
+{#snippet errorIn(place: ErrorPlace)}
+	{#if settings?.error?.at === place}<p role="alert" class="text-danger-text text-sm">{settings.error.text}</p>{/if}
+{/snippet}
 
 <svelte:head>
 	<title>Account · {SITE.name}</title>
@@ -126,6 +134,7 @@
 						busy={settings.busy}
 						onchoose={(source) => void settings?.chooseAvatar(source)}
 					/>
+					{@render errorIn('avatar')}
 					<form
 						class="flex max-w-md flex-col gap-2"
 						onsubmit={(event) => {
@@ -138,7 +147,34 @@
 							<Input id="display-name" bind:value={displayName} maxlength={DISPLAY_NAME_MAX_LENGTH} placeholder={account.email} autocomplete="name" />
 							<Button type="submit" variant="outline" disabled={!nameChanged || settings.busy}>Save</Button>
 						</div>
-						<span class="text-fg-muted text-xs">Left empty, your email stands in for it.</span>
+						{@render errorIn('displayName')}
+					</form>
+					<form
+						class="flex max-w-md flex-col gap-2"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void settings?.saveUsername(username);
+						}}
+					>
+						<label for="username" class="font-medium">Username</label>
+						<div class="flex gap-2">
+							<InputGroup.Root>
+								<InputGroup.Addon><InputGroup.Text>@</InputGroup.Text></InputGroup.Addon>
+								<InputGroup.Input
+									id="username"
+									bind:value={() => username, (typed) => (username = typed.toLowerCase())}
+									maxlength={USERNAME_MAX_LENGTH}
+									autocomplete="username"
+									autocapitalize="none"
+									spellcheck={false}
+									aria-describedby="username-form"
+									aria-invalid={settings.error?.at === 'username' || undefined}
+								/>
+							</InputGroup.Root>
+							<Button type="submit" variant="outline" disabled={!usernameChanged || settings.busy}>Save</Button>
+						</div>
+						<span id="username-form" class="text-fg-muted text-xs">{USERNAME_FORM}</span>
+						{@render errorIn('username')}
 					</form>
 					<p class="text-fg-muted flex flex-wrap gap-x-6 gap-y-1 text-xs">
 						{#if mark}<span>{MARK_LABELS[mark]}</span>{/if}
@@ -233,7 +269,7 @@
 							</form>
 						{/if}
 					</div>
-					{#if settings.error}<p role="alert" class="text-danger-text text-sm">{settings.error}</p>{/if}
+					{@render errorIn('signIn')}
 				</div>
 			</section>
 

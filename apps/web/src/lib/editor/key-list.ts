@@ -67,27 +67,27 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 	};
 	const map: KeyGroup = {
 		id: 'map',
-		label: 'On the map, with a tool that points',
+		label: 'Canvas',
 		entries: [
 			{ label: 'Move the pointer', keys: ARROWS },
 			{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
 			{
 				label: editing
 					? 'Select, name, place or draw at the pointer'
-					: 'Select what is named at the pointer',
+					: 'Select the name at the pointer',
 				keys: keyCap('Enter'),
 			},
 			...(editing
 				? [
 						{
-							label: 'Place exactly there, or leave a road’s end free',
+							label: 'Place without snapping',
 							keys: `${keyCap('Alt')} ${keyCap('Enter')}`,
 						},
 						{ label: 'Rename the selected name', keys: keyCap('F2') },
 						{ label: 'Remove what is selected', keys: keyCap('Delete') },
 					]
 				: []),
-			{ label: 'Back out of what is under way, then close the panel', keys: keyCap('Escape') },
+			{ label: 'Cancel, then close the panel', keys: keyCap('Escape') },
 		],
 	};
 	if (!editing) {
@@ -113,7 +113,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			entries: [
 				...toolsOfEveryStage(content).map((def) => tool(def, content)),
 				{
-					label: 'A tool’s options, in the order shown',
+					label: 'Tool options',
 					keys: `${keyCap(FIRST_OPTION)} to ${keyCap(LAST_OPTION)}`,
 				},
 			],
