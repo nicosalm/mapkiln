@@ -292,9 +292,11 @@ export type Database = {
 					days: number | null;
 					expires_at: string | null;
 					id: string;
+					max_uses: number;
 					redeemed_at: string | null;
 					redeemed_by: string | null;
 					tier: string;
+					uses: number;
 				};
 				ComputedFields: never;
 				Insert: {
@@ -305,9 +307,11 @@ export type Database = {
 					days?: number | null;
 					expires_at?: string | null;
 					id?: string;
+					max_uses?: number;
 					redeemed_at?: string | null;
 					redeemed_by?: string | null;
 					tier: string;
+					uses?: number;
 				};
 				Update: {
 					batch?: string;
@@ -317,9 +321,11 @@ export type Database = {
 					days?: number | null;
 					expires_at?: string | null;
 					id?: string;
+					max_uses?: number;
 					redeemed_at?: string | null;
 					redeemed_by?: string | null;
 					tier?: string;
+					uses?: number;
 				};
 				Relationships: [
 					{
@@ -760,13 +766,15 @@ export type Database = {
 				Args: { p_batch: string };
 				Returns: {
 					code: string;
-					redeemed_at: string;
+					max_uses: number;
+					redeemable: boolean;
+					uses: number;
 				}[];
 			};
 			admin_batches: { Args: { p_limit: number; p_offset: number }; Returns: Json };
-			admin_code_batches: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_counter_notice: { Args: { p_world: string }; Returns: Json };
 			admin_delete_account: { Args: { p_user: string }; Returns: undefined };
+			admin_delete_codes: { Args: { p_batch: string }; Returns: Json };
 			admin_dismiss_account_reports: {
 				Args: { p_account: string; p_admin: string };
 				Returns: number;
@@ -794,6 +802,7 @@ export type Database = {
 					p_expires_at: string;
 					p_prefix: string;
 					p_tier: string;
+					p_uses: number;
 				};
 				Returns: string[];
 			};

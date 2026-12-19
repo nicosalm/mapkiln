@@ -1,11 +1,13 @@
 <!--
 	Making a batch of grant codes in the admin area (PLAN D88), each giving Supporter: its name, an
-	optional prefix, how many days it lasts once redeemed, the last day to redeem it, and how many codes.
+	optional prefix, how many days it lasts once redeemed, the last day to redeem it, how many codes,
+	and how many accounts may redeem each.
 -->
 <script lang="ts">
 	import {
 		BATCH_MAX_LENGTH,
 		CODE_FORM,
+		CODE_USES_MAX,
 		CODES_PER_BATCH_MAX,
 		GRANT_MAX_DAYS,
 		PREFIX_MAX_LENGTH,
@@ -17,6 +19,8 @@
 
 	/** The codes a batch makes unless the admin asks for another number. */
 	const DEFAULT_COUNT = 10;
+	/** Each code redeems once unless the admin asks for more. */
+	const DEFAULT_USES = 1;
 	const LABEL = 'font-medium';
 	const NOTE = 'text-fg-muted text-xs';
 </script>
@@ -61,6 +65,23 @@
 			class="max-w-40"
 		/>
 		<span id="code-count-note" class={NOTE}>Up to {CODES_PER_BATCH_MAX.toLocaleString('en-US')}.</span>
+	</div>
+	<div class="flex flex-col gap-1">
+		<label for="code-uses" class={LABEL}>Uses per code</label>
+		<Input
+			id="code-uses"
+			type="number"
+			name={CODE_FORM.uses}
+			required
+			min={1}
+			max={CODE_USES_MAX}
+			value={DEFAULT_USES}
+			aria-describedby="code-uses-note"
+			class="max-w-40"
+		/>
+		<span id="code-uses-note" class={NOTE}>
+			How many accounts can redeem each code, each once. Up to {CODE_USES_MAX.toLocaleString('en-US')}.
+		</span>
 	</div>
 	{#if message}<p role="alert" class="text-danger-text text-sm">{message}</p>{/if}
 	<Button type="submit" class="self-start">Create batch</Button>

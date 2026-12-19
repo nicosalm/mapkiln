@@ -8,6 +8,9 @@ export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
 /** The admin area, its pages under it (PLAN D43). */
 export const ADMIN_PATH = '/admin';
+/** The changelog is the repository's releases; the site's own address for it leads there. */
+export const CHANGELOG_URL = `${SITE.repository}/releases`;
+export const CHANGELOG_PATH = '/changelog';
 
 /**
  * Whether a page of the app ends in the site's footer: Your worlds, a place to browse, and the
@@ -144,7 +147,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 			{ label: 'Your worlds', href: WORLDS_PATH },
 			{ label: 'Worlds gallery', href: GALLERY_PATH },
 			{ label: 'Pricing', href: '/pricing' },
-			{ label: 'Changelog', href: `${SITE.repository}/releases`, external: true },
+			{ label: 'Changelog', href: CHANGELOG_URL, external: true },
 		],
 	},
 	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },

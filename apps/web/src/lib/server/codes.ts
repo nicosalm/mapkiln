@@ -5,9 +5,10 @@
 import { REDEEM_MESSAGES } from '../account/codes';
 import type { Supabase } from '../supabase/types';
 
-/** Postgres's SQLSTATE where a code redeems nothing (`no_data_found`). */
+/** Postgres's SQLSTATEs where a code redeems nothing (`no_data_found`), and where this account redeemed it already (`unique_violation`). */
 const NOTHING = 'P0002';
-const HTTP = { ok: 200, notFound: 404, tooMany: 429, failed: 500 } as const;
+const ALREADY = '23505';
+const HTTP = { ok: 200, notFound: 404, conflict: 409, tooMany: 429, failed: 500 } as const;
 
 export type Limiter = Pick<RateLimit, 'limit'>;
 
@@ -30,12 +31,12 @@ export async function redeemFor(
 		return { status: HTTP.tooMany, body: { message: REDEEM_MESSAGES.tooFast } };
 	}
 	const { data, error } = await supabase.rpc('redeem_code', { p_code: code });
-	if (error) {
-		const nothing = error.code === NOTHING;
-		return {
-			status: nothing ? HTTP.notFound : HTTP.failed,
-			body: { message: nothing ? REDEEM_MESSAGES.nothing : REDEEM_MESSAGES.failed },
-		};
+	if (error?.code === NOTHING) {
+		return { status: HTTP.notFound, body: { message: REDEEM_MESSAGES.nothing } };
 	}
+	if (error?.code === ALREADY) {
+		return { status: HTTP.conflict, body: { message: REDEEM_MESSAGES.already } };
+	}
+	if (error) return { status: HTTP.failed, body: { message: REDEEM_MESSAGES.failed } };
 	return { status: HTTP.ok, body: data as RedeemAnswer['body'] };
 }

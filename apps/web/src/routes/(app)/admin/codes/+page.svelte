@@ -1,6 +1,6 @@
 <!--
 	Grant codes in the admin area (PLAN D88): making a batch, and the batches made, a page at a time,
-	with one batch's codes to hand out.
+	with one batch's codes to hand out and its deletion.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
@@ -16,7 +16,6 @@
 
 	let { data, form }: PageProps = $props();
 
-
 	function batchHref(batch: string): string {
 		const params = new URLSearchParams(page.url.searchParams.toString());
 		params.set(BATCH_PARAM, batch);
@@ -29,6 +28,8 @@
 </svelte:head>
 
 <div class={PAGE_COLUMN}>
+	{#if form?.done}<p role="status" class="text-sm">{form.done}</p>{/if}
+	{#if form?.refused}<p role="alert" class="text-danger-text text-sm">{form.refused}</p>{/if}
 	<!-- Side by side where there is room: the form narrow, the batches beside it with their codes. -->
 	<div class="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
 	<section aria-labelledby="new-batch" class={PAGE_PANEL}>

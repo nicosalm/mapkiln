@@ -23,17 +23,25 @@ export const QUERY_MAX_LENGTH = 200;
 /** The longest grant in days, ten years; longer is for good. */
 export const GRANT_MAX_DAYS = 3650;
 
-/** A batch of grant codes (PLAN D88): what it is for, a prefix, how many days, until when it redeems, how many. */
+/**
+ * A batch of grant codes (PLAN D88): what it is for, a prefix, how many days, until when it
+ * redeems, how many, and how many accounts each code is for.
+ */
 export const CODE_FORM = {
 	batch: 'batch',
 	prefix: 'prefix',
 	days: 'days',
 	expires: 'expires',
 	count: 'count',
+	uses: 'uses',
 } as const;
+/** Deleting a batch's codes: the batch, and why. */
+export const DELETE_CODES_FORM = { batch: 'batch', reason: 'reason' } as const;
 /** The batch whose codes the codes page shows. */
 export const BATCH_PARAM = 'batch';
 export const BATCH_MAX_LENGTH = 100;
 export const PREFIX_MAX_LENGTH = 12;
 /** The most codes one batch makes (`private.codes_per_batch_max()`). */
 export const CODES_PER_BATCH_MAX = 1000;
+/** The most uses one code is made for (`private.code_uses_max()`). */
+export const CODE_USES_MAX = 100_000;

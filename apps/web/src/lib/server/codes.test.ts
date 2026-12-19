@@ -40,7 +40,7 @@ describe('redeeming a code on the server', () => {
 		}
 	});
 
-	it('says a code redeems nothing apart from a failure', async () => {
+	it('says a code redeems nothing, or was redeemed by this account already, apart from a failure', async () => {
 		const nothing = await redeemFor(
 			postgres({ error: { code: 'P0002' } }).client,
 			limiter(),
@@ -48,6 +48,13 @@ describe('redeeming a code on the server', () => {
 			'X',
 		);
 		expect(nothing).toEqual({ status: 404, body: { message: REDEEM_MESSAGES.nothing } });
+		const already = await redeemFor(
+			postgres({ error: { code: '23505' } }).client,
+			limiter(),
+			WHO,
+			'X',
+		);
+		expect(already).toEqual({ status: 409, body: { message: REDEEM_MESSAGES.already } });
 		const failed = await redeemFor(
 			postgres({ error: { code: '57014' } }).client,
 			limiter(),

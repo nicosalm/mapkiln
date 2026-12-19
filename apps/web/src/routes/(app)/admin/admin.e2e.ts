@@ -2,7 +2,7 @@
 // (`ACCOUNTS=1 pnpm --filter web test:e2e admin`): an account the config does not name finds none
 // either, and the tests' admin, made afresh under the id ADMIN_USER_IDS names, is asked for
 // two-factor, then grants and ends tiers, acts on accounts and worlds, reviews flags and copyright
-// notices and makes grant codes, each request kept in the audit log before it ran.
+// notices and makes and deletes grant codes, each request kept in the audit log before it ran.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
 	addWorld,
@@ -381,7 +381,7 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 	);
 });
 
-test('an admin makes a batch of codes, and one followed from its link puts an account on its tier, each kept in the audit log first', async ({
+test('an admin makes a batch of codes, one followed from its link puts an account on its tier, and the batch is deleted but for it, each kept in the audit log first', async ({
 	page,
 	browser,
 }) => {
@@ -425,9 +425,24 @@ test('an admin makes a batch of codes, and one followed from its link puts an ac
 	);
 
 	await page.goto('/admin/codes');
-	await expect(
-		page.getByRole('list', { name: 'Batches' }).getByRole('listitem').filter({ hasText: batch }),
-	).toContainText('1 of 2 redeemed');
+	const listed = page
+		.getByRole('list', { name: 'Batches' })
+		.getByRole('listitem')
+		.filter({ hasText: batch });
+	await expect(listed).toContainText('1 of 2 redeemed');
+
+	await listed.getByRole('link', { name: batch }).click();
+	await page.getByRole('button', { name: 'Delete batch' }).click();
+	const dialog = page.getByRole('dialog', { name: `Delete “${batch}”` });
+	await dialog.getByLabel('Reason').fill('Made in error');
+	await dialog.getByRole('button', { name: 'Delete batch' }).click();
+	await expect(page.getByRole('status')).toHaveText('Deleted 1 code.');
+	await expect(listed).toContainText('1 of 1 redeemed');
+	await expect(page.getByText('Every code in this batch is redeemed.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Delete batch' })).not.toBeVisible();
+
 	const kept = (await auditedBy(E2E_ADMIN_ID)).map((row) => `${row.action} ${row.target_id}`);
-	expect(kept).toEqual(expect.arrayContaining([`codes.make ${batch}`, 'codes.view ']));
+	expect(kept).toEqual(
+		expect.arrayContaining([`codes.make ${batch}`, 'codes.view ', `codes.delete ${batch}`]),
+	);
 });

@@ -12,9 +12,10 @@ export interface Redeemed {
 	endsAtMs?: number;
 }
 
-/** What the server says when a code redeems nothing, or tries come too fast. */
+/** What the server says when a code redeems nothing, was redeemed already, or tries come too fast. */
 export const REDEEM_MESSAGES = {
 	nothing: 'That code does not work. Check it, or ask whoever gave it to you.',
+	already: 'This account has already redeemed that code.',
 	tooFast: 'Too many tries. Wait a minute, then try again.',
 	failed: 'That did not work. Try again.',
 } as const;

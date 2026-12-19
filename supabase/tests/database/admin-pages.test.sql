@@ -99,10 +99,10 @@ select is(
   'a world taken down is counted and listed first'
 );
 select set_config('t.batch', 'Batch ' || current_setting('t.tag'), true);
-select public.admin_make_codes(gen_random_uuid(), current_setting('t.batch'), null, 'supporter', 30, null, 3);
+select public.admin_make_codes(gen_random_uuid(), current_setting('t.batch'), null, 'supporter', 30, null, 3, 1);
 select is(
   (select (b #> '{items,0}') - 'madeAt'::text - 'expiresAt'::text from public.admin_batches(1, 0) b),
-  jsonb_build_object('batch', current_setting('t.batch'), 'tier', 'supporter', 'days', 30, 'made', 3, 'redeemed', 0),
+  jsonb_build_object('batch', current_setting('t.batch'), 'tier', 'supporter', 'days', 30, 'made', 3, 'usesEach', 1, 'uses', 3, 'redeemed', 0),
   'the newest batch is listed first, with how many of its codes are redeemed'
 );
 

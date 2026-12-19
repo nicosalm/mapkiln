@@ -241,7 +241,7 @@ test('a world moved to the trash says when it is deleted, Restore brings it back
 	await expect(page).toHaveURL(/\/worlds\?view=trash$/);
 	const trash = page.getByRole('region', { name: 'Trash' });
 	await expect(trash.getByRole('listitem')).toContainText(
-		/Untitled world.*Deleted permanently after /,
+		/Untitled world.*will be deleted permanently after /,
 	);
 	// Its last world restored, the trash has no view: the page is back at one's worlds.
 	await trash.getByRole('button', { name: 'Restore' }).click();

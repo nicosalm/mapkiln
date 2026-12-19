@@ -23,6 +23,7 @@ export type AdminAction =
 	| 'reports.dismiss'
 	| 'codes.view'
 	| 'codes.make'
+	| 'codes.delete'
 	| 'stats.view';
 
 export interface AuditEntry {
