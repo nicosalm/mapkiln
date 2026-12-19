@@ -1,6 +1,7 @@
 import { createWorldDoc, importWorldFile, readMeta, WORLD_FILE_EXTENSION } from '@map/doc';
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SUBSCRIBED_HINT } from '../billing/supporter';
 import type { CloudContext, CloudWorld } from '../worlds/cloud';
 import { NEW_WORLD_INIT } from '../worlds/worlds';
 import {
@@ -18,7 +19,10 @@ const opened = vi.hoisted(() => ({
 	deleted: [] as string[],
 }));
 
-vi.mock('../worlds/cloud', () => ({ listCloudWorlds: async () => cloud.worlds }));
+vi.mock('../worlds/cloud', async (actual) => ({
+	...(await actual<typeof import('../worlds/cloud')>()),
+	listCloudWorlds: async () => cloud.worlds,
+}));
 vi.mock('../worlds/worlds', async (actual) => ({
 	...(await actual<typeof import('../worlds/worlds')>()),
 	openWorld: async (id: string) => {
@@ -151,5 +155,16 @@ describe('deleteAccount', () => {
 		await expect(deleteAccount(cloudContext)).rejects.toThrow('sign in');
 		expect(opened.deleted).toEqual([]);
 		expect(cloudContext.client.auth.signOut).not.toHaveBeenCalled();
+	});
+
+	it('says when a subscription that still renews kept the account', async () => {
+		cloud.worlds = [world('w1', 'Holt', 'owner')];
+		const cloudContext = context(
+			vi.fn(async () => ({
+				error: { message: 'cancel the subscription', code: '23514', hint: 'subscribed' },
+			})),
+		);
+		await expect(deleteAccount(cloudContext)).rejects.toMatchObject({ hint: SUBSCRIBED_HINT });
+		expect(opened.deleted).toEqual([]);
 	});
 });

@@ -1,19 +1,20 @@
 <!--
 	Pricing (PLAN D98, D131), drawn for R1's scope: the two tiers (D87) as cards, each with its price
 	and all it holds, what cancelling does (D99), codes (D88) and the commitments of D90 answered as
-	billing questions. The red note marks the checkout still to build.
+	billing questions.
 -->
 <script lang="ts">
 	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
 	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
 	import { PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, SITE_TITLE, SITE_TEXT as TEXT } from '#lib/styles/type.js';
+	import { supabase } from '#lib/supabase/client.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
 	const TIERS = [
@@ -124,7 +125,7 @@
 							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 						</Button>
 					{:else if t === SUPPORTER}
-						<TodoNote>Choose Supporter: Stripe’s checkout, and its customer portal once subscribed (D87, D99).</TodoNote>
+						<SubscribeButtons client={supabase()} />
 					{/if}
 				</div>
 			</section>

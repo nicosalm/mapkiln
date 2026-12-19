@@ -4,7 +4,7 @@ import { exportWorldFile, WORLD_FILE_EXTENSION } from '@map/doc';
 import { SITE } from '@map/shared';
 import { strToU8, zipSync } from 'fflate';
 import { downloadBlob } from '../download';
-import { type CloudContext, listCloudWorlds } from '../worlds/cloud';
+import { type CloudContext, CloudError, listCloudWorlds } from '../worlds/cloud';
 import { caughtUp, deleteWorld, openWorld } from '../worlds/worlds';
 import type { Account } from './session.svelte';
 
@@ -86,7 +86,7 @@ export async function downloadAccountArchive(cloud: CloudContext, account: Accou
 export async function deleteAccount(cloud: CloudContext): Promise<void> {
 	const worlds = await listCloudWorlds(cloud.client);
 	const { error } = await cloud.client.rpc('delete_my_account');
-	if (error) throw new Error(error.message);
+	if (error) throw new CloudError(error.message, error.code, error.hint);
 	await Promise.all(worlds.map((world) => deleteWorld(world.id)));
 	// The user is gone, so there is no session on the server to end.
 	await cloud.client.auth.signOut({ scope: 'local' });

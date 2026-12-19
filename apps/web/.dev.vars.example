@@ -8,5 +8,13 @@ REALTIME_URL=ws://127.0.0.1:8787
 # The admin area (PLAN D43–D45): your local account's id, and the secret key `supabase status` gives.
 ADMIN_USER_IDS=
 SUPABASE_SECRET_KEY=the secret key from `supabase status`
+# Supporter's checkout (PLAN D87), with Stripe's test keys. Unset, nothing is sold. The webhook's
+# secret is `stripe listen`'s locally.
+STRIPE_SECRET_KEY=
+STRIPE_SUPPORTER_MONTHLY_PRICE=
+STRIPE_SUPPORTER_YEARLY_PRICE=
+STRIPE_WEBHOOK_SECRET=
+# Set to false where the Stripe account is not eligible for Managed Payments.
+STRIPE_MANAGED_PAYMENTS=
 # Where staff are told of a world’s first flag in the gallery (PLAN D130); locally it lands in Mailpit.
 MODERATION_EMAIL=staff@example.com

@@ -15,6 +15,7 @@
 	import { AccountSettings, type ErrorPlace, USERNAME_FORM } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { signOut } from '#lib/account/sign-out.js';
+	import { CHECKOUT_DONE, CHECKOUT_PARAM, SUBSCRIBED_HINT } from '#lib/billing/supporter.js';
 	import AccountData from '#lib/components/account/account-data.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
@@ -30,7 +31,7 @@
 	import { notify } from '#lib/notify.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { supabase } from '#lib/supabase/client.js';
-	import { signedIn } from '#lib/worlds/cloud.js';
+	import { CloudError, signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
@@ -89,8 +90,12 @@
 			await deleteAccount(signedInTo.cloud);
 			notify.success('Your account is deleted.');
 			await goto('/', { replace: true });
-		} catch {
-			notify.error('Your account was not deleted. Try again.');
+		} catch (error) {
+			notify.error(
+				error instanceof CloudError && error.hint === SUBSCRIBED_HINT
+					? 'Cancel Supporter in Manage billing before deleting your account.'
+					: 'Your account was not deleted. Try again.',
+			);
 		} finally {
 			deleting = false;
 		}
@@ -302,7 +307,7 @@
 				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
 				<div class={PAGE_PANEL_BODY}>
 					{#if client}
-						<PlanCodes {client} />
+						<PlanCodes {client} accountId={account.id} awaitCheckout={page.url.searchParams.get(CHECKOUT_PARAM) === CHECKOUT_DONE} />
 					{/if}
 				</div>
 			</section>

@@ -9,7 +9,7 @@ Where the session of 2026-12-19 left off. Read with [AUDIT_2026-12.md](AUDIT_202
 
 ## To build next
 
-1. **Supporter's checkout** (PLAN D87, now R1 scope): a recurring Stripe Checkout, the customer portal, renewals and the webhook writing the entitlement. Pricing shows a red note where its button goes; the founder checkout's webhook and signature check, removed 2026-12-18, are in git history to start from.
+1. Supporter's checkout, portal and webhook are built (PROGRESS, "Supporter's checkout"); what Stripe needs set up is PROGRESS's Next up 1. The migration `20261219030000_supporter_subscriptions.sql` is applied locally only.
 2. Recordings and renders the red notes ask for on the landing page (the collaboration recording, a world of Nico's in place of the test archipelago).
 
 ## Open from the audit

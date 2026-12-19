@@ -119,6 +119,33 @@ export type Database = {
 					},
 				];
 			};
+			billing_customers: {
+				Row: {
+					created_at: string;
+					customer_id: string;
+					user_id: string;
+				};
+				ComputedFields: never;
+				Insert: {
+					created_at?: string;
+					customer_id: string;
+					user_id: string;
+				};
+				Update: {
+					created_at?: string;
+					customer_id?: string;
+					user_id?: string;
+				};
+				Relationships: [
+					{
+						foreignKeyName: 'billing_customers_user_id_fkey';
+						columns: ['user_id'];
+						isOneToOne: true;
+						referencedRelation: 'profiles';
+						referencedColumns: ['id'];
+					},
+				];
+			};
 			card_tokens: {
 				Row: {
 					asked_at: string;
@@ -929,6 +956,7 @@ export type Database = {
 				}[];
 			};
 			my_account_report: { Args: { p_account: string }; Returns: string };
+			my_billing: { Args: Record<PropertyKey, never>; Returns: Json };
 			my_copyright_takedowns: {
 				Args: Record<PropertyKey, never>;
 				Returns: {
@@ -977,6 +1005,16 @@ export type Database = {
 					id: string;
 					name: string;
 				}[];
+			};
+			record_subscription: {
+				Args: {
+					p_customer: string;
+					p_ends: string;
+					p_starts: string;
+					p_subscription: string;
+					p_user: string;
+				};
+				Returns: string;
 			};
 			redeem_code: { Args: { p_code: string }; Returns: Json };
 			remove_member: { Args: { p_user_id: string; p_world_id: string }; Returns: undefined };
