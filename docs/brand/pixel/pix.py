@@ -52,8 +52,9 @@ def ember_colour(age):
     return EMBER_AGES[min(len(EMBER_AGES) - 1, int(age * len(EMBER_AGES)))]
 
 def encode(frames_dir, count, png_frame, out_base, scale=1):
+    # OptimizeFrame, not Optimize: Optimize folds colors close to one another into one.
     resize = ['-filter', 'point', '-resize', f'{scale * 100}%'] if scale != 1 else []
     subprocess.run(['magick', f'{frames_dir}/f{png_frame:02d}.ppm', *resize, f'{out_base}.png'], check=True)
     files = [f'{frames_dir}/f{i:02d}.ppm' for i in range(count)]
     subprocess.run(['magick', '-delay', str(FRAME_CS), '-loop', '0', *files, *resize,
-                    '-dither', 'None', '-layers', 'Optimize', f'{out_base}.gif'], check=True)
+                    '-dither', 'None', '-layers', 'OptimizeFrame', f'{out_base}.gif'], check=True)
