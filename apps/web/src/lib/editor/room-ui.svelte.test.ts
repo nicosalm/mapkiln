@@ -18,6 +18,8 @@ import People from './people.svelte';
 import RoomNotices from './room-notices.svelte';
 import SaveStatus from './save-status.svelte';
 
+/** Longer than the status lets a save take before it says Saving (`save-status.svelte`). */
+const WAITED_PAST_SLOW_SAVE_MS = 600;
 const ONLINE: RoomState = { connection: 'online', role: 'editor', synced: true, unsaved: false };
 
 function fakeRoom(state: Partial<RoomState> = {}, others: [number, Presence][] = []) {
@@ -138,8 +140,13 @@ describe('save status', () => {
 		['a guest’s world', undefined, 'Saved in this browser'],
 		['a cloud world its room has stored', fakeRoom(), 'Saved'],
 		[
-			'a cloud world away from its room',
+			'a cloud world reaching its room, every change of it stored',
 			fakeRoom({ connection: 'connecting' }),
+			'Saved',
+		],
+		[
+			'a cloud world away from its room, with changes it has not stored',
+			fakeRoom({ connection: 'connecting', unsaved: true }),
 			'Saved in this browser',
 		],
 		[
@@ -154,6 +161,15 @@ describe('save status', () => {
 			await expect.element(page.getByRole('status')).toHaveTextContent(text);
 		});
 	}
+
+	it('says changes waiting for the room are in this browser, and never that they are being saved', async () => {
+		render(EditorPart, {
+			component: SaveStatus,
+			editor: editorWith(fakeRoom({ connection: 'connecting', unsaved: true })),
+		});
+		await new Promise((done) => setTimeout(done, WAITED_PAST_SLOW_SAVE_MS));
+		await expect.element(page.getByRole('status')).toHaveTextContent('Saved in this browser');
+	});
 });
 
 describe('people', () => {

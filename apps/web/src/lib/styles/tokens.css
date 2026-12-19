@@ -71,8 +71,8 @@
 	--duration-base: 200ms;
 	/* One pass of something that runs for as long as a wait lasts. */
 	--duration-loop: 1400ms;
-	/* The three dots after something being done come up in turn once in this long. */
-	--duration-busy-dots: 1200ms;
+	/* The dot beside something being done brightens and dims once in this long. */
+	--duration-busy-pulse: 1200ms;
 	/* The kiln in the brand's mark warms quickly when pointed at and cools slowly after. */
 	--duration-warm: 240ms;
 	--duration-cool: 720ms;

@@ -1,7 +1,8 @@
 <!--
 	Where the world's changes are kept, in a word. A guest's world is saved in this browser. A cloud
-	world is Saved once its room has stored every change, and saved in this browser while it cannot
-	reach the room. Only a slow save is worth announcing, and its dots move while it lasts.
+	world is Saved once its room has stored every change, reached or not, and saved in this browser
+	while changes wait to reach it. Only a slow save is worth announcing, and its dots move while it
+	lasts: a change waiting for the room is not being saved.
 -->
 <script lang="ts">
 	import Busy from '../components/busy.svelte';
@@ -15,12 +16,14 @@
 	let showSaving = $state(false);
 
 	const room = $derived(editor.world.room?.state);
-	const pending = $derived(room ? room.unsaved : editor.saveState === 'saving');
+	/** Changes the room has not stored and cannot be sent them yet: they are kept in this browser alone. */
+	const waiting = $derived(room ? room.unsaved && room.connection !== 'online' : false);
+	const pending = $derived(room ? room.unsaved && !waiting : editor.saveState === 'saving');
 	/** What is said, whether it is under way, and where the changes are kept when that is only here. */
 	const status = $derived.by((): { text: string; busy?: boolean; where?: string } => {
 		if (room && (room.rejection || room.connection === 'refused')) return { text: 'Not saved' };
 		if (showSaving) return { text: 'Saving', busy: true };
-		return room?.connection === 'online' ? { text: 'Saved' } : { text: 'Saved', where: ' in this browser' };
+		return !room || waiting ? { text: 'Saved', where: ' in this browser' } : { text: 'Saved' };
 	});
 
 	$effect(() => {

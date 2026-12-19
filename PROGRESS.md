@@ -1436,6 +1436,11 @@ Nico's ask: a style drawn as Dishonored, Borderlands and Telltale's games are, w
 - **A sea's name on Canvas's deep water** read at a distance of 70 from it, where a name needs 100: its ink is darker.
 - **Tests:** the light's steps, the coast as a solid line, hatching as lines and as their tone, a forest's line, the picture drawn in parts and whole, the noise's weights kept for several sizes, the shader against the reference on four kinds of ground and on the open sea (at most 3.3% of pixels differ, from lines a fraction of a pixel apart), Canvas in the registry, and the order. The style tests run every check on Canvas. The test that every style shapes the surface alike now covers the printed ones, and every style is checked for the same tilt, light and cover.
 
+## Where a world is saved, and work under way (2026-12-18)
+
+- **A cloud world said "Saved in this browser"** whenever it was not connected to its room, as it opened, for one: though every change was stored in the cloud. It says so now only while changes wait to reach the room (`save-status.svelte`), and such changes no longer read as Saving with its dots moving for as long as the room is away. Two tests failed first.
+- **Work under way** (Nico's ask): `<Busy>` keeps its ellipsis still as text and sets one dot beside the name, centered on it and in its color, whose light comes and goes (`--duration-busy-pulse`). It stands still under reduced motion.
+
 ## Next up
 
 1. **M6b** (PLAN §8), from Nico: Stripe's account, keys and price for the checkout, then a purchase in test mode; a read of the four policies, and one from someone with a legal background; the designated agent's registration; the support address; the picks the red notes ask for.
