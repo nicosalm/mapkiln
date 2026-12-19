@@ -7,12 +7,12 @@ import { requireAdmin } from '#lib/server/admin/access.js';
 import {
 	accountNamed,
 	accountWorlds,
+	confirmsDeletion,
 	deleteAccount,
 	endGrant,
 	grantTo,
 	loadAccount,
 	ownedWorld,
-	parseDelete,
 	parseEnd,
 	parseGrant,
 	parseReason,
@@ -32,6 +32,7 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const HTTP = { seeOther: 303, notFound: 404, conflict: 409, invalid: 422 } as const;
 const AccountId = z.uuid();
+const NOT_OWNED = 'That world is not this account’s.';
 
 /** The account the address names, or the request ends as not found. */
 function accountIdOf(params: { id: string }): string {
@@ -146,20 +147,24 @@ export const actions: Actions = {
 				standing: 'Delete your own account from your account settings.',
 			});
 		}
-		const account = await loadAccount(service, id);
-		if (!account) error(HTTP.notFound, 'No account has this id.');
-		const reason = parseDelete(await request.formData(), account.email);
-		if (!reason) {
-			return fail(HTTP.invalid, {
-				standing: 'Enter a reason, and type the account’s email exactly to confirm.',
-			});
-		}
-		await audited(
+		const form = await request.formData();
+		const reason = parseReason(form);
+		const unconfirmed = 'Enter a reason, and type the account’s email exactly to confirm.';
+		if (!reason) return fail(HTTP.invalid, { standing: unconfirmed });
+		const outcome = await audited(
 			service,
 			adminId,
 			{ action: 'account.delete', targetType: 'account', targetId: id, reason },
-			() => deleteAccount(service, id),
+			async () => {
+				const account = await loadAccount(service, id);
+				if (!account) return 'missing';
+				if (!confirmsDeletion(form, account.email)) return 'unconfirmed';
+				await deleteAccount(service, id);
+				return 'deleted';
+			},
 		);
+		if (outcome === 'missing') error(HTTP.notFound, 'No account has this id.');
+		if (outcome === 'unconfirmed') return fail(HTTP.invalid, { standing: unconfirmed });
 		redirect(HTTP.seeOther, '/admin');
 	},
 
@@ -173,13 +178,7 @@ export const actions: Actions = {
 				worlds: 'Enter the new owner’s account id or email, and a reason.',
 			});
 		}
-		if (!(await ownedWorld(service, id, asked.world))) {
-			return fail(HTTP.conflict, { worlds: 'That world is not this account’s.' });
-		}
-		const to = await accountNamed(service, asked.to);
-		if (!to) return fail(HTTP.invalid, { worlds: `No account has the id or email “${asked.to}”.` });
-		if (to === id) return fail(HTTP.conflict, { worlds: 'That account owns the world already.' });
-		await audited(
+		const outcome = await audited(
 			service,
 			adminId,
 			{
@@ -187,10 +186,24 @@ export const actions: Actions = {
 				targetType: 'world',
 				targetId: asked.world,
 				reason: asked.reason,
-				metadata: { from: id, to },
+				metadata: { from: id, to: asked.to },
 			},
-			() => transferWorld(service, asked.world, to),
+			async () => {
+				if (!(await ownedWorld(service, id, asked.world))) return 'not owned';
+				const to = await accountNamed(service, asked.to);
+				if (!to) return 'no account';
+				if (to === id) return 'owned already';
+				await transferWorld(service, asked.world, to);
+				return 'transferred';
+			},
 		);
+		if (outcome === 'not owned') return fail(HTTP.conflict, { worlds: NOT_OWNED });
+		if (outcome === 'no account') {
+			return fail(HTTP.invalid, { worlds: `No account has the id or email “${asked.to}”.` });
+		}
+		if (outcome === 'owned already') {
+			return fail(HTTP.conflict, { worlds: 'That account owns the world already.' });
+		}
 		return { done: 'World transferred.' };
 	},
 
@@ -216,10 +229,7 @@ export const actions: Actions = {
 		const id = accountIdOf(params);
 		const asked = parseWorldReason(await request.formData());
 		if (!asked) return fail(HTTP.invalid, { worlds: 'Enter a reason for restoring the world.' });
-		if (!(await ownedWorld(service, id, asked.world))?.inTrash) {
-			return fail(HTTP.conflict, { worlds: 'That world is not in this account’s trash.' });
-		}
-		await audited(
+		const restored = await audited(
 			service,
 			adminId,
 			{
@@ -228,8 +238,13 @@ export const actions: Actions = {
 				targetId: asked.world,
 				reason: asked.reason,
 			},
-			() => restoreWorld(service, asked.world),
+			async () =>
+				(await ownedWorld(service, id, asked.world))?.inTrash === true &&
+				restoreWorld(service, asked.world),
 		);
+		if (!restored) {
+			return fail(HTTP.conflict, { worlds: 'That world is not in this account’s trash.' });
+		}
 		return { done: 'World restored.' };
 	},
 
@@ -239,9 +254,6 @@ export const actions: Actions = {
 		const id = accountIdOf(params);
 		const asked = parseWorldReason(await request.formData());
 		if (!asked) return fail(HTTP.invalid, { worlds: 'Enter a reason for opening the world.' });
-		if (!(await ownedWorld(service, id, asked.world))) {
-			return fail(HTTP.conflict, { worlds: 'That world is not this account’s.' });
-		}
 		const token = await audited(
 			service,
 			adminId,
@@ -252,8 +264,12 @@ export const actions: Actions = {
 				reason: asked.reason,
 				metadata: { account: id },
 			},
-			() => viewToken(service, asked.world, adminId),
+			async () =>
+				(await ownedWorld(service, id, asked.world))
+					? viewToken(service, asked.world, adminId)
+					: undefined,
 		);
+		if (!token) return fail(HTTP.conflict, { worlds: NOT_OWNED });
 		redirect(HTTP.seeOther, viewLink('', asked.world, token));
 	},
 };

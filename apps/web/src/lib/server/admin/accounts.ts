@@ -224,13 +224,12 @@ export function parseReason(form: FormData): string | undefined {
 	return parsed.success ? parsed.data : undefined;
 }
 
-/** A deletion asked for: the reason, and the account's email typed out to confirm it. */
-export function parseDelete(form: FormData, email: string | null): string | undefined {
+/** Whether the form types out the account's email, which a deletion asks for to confirm it. */
+export function confirmsDeletion(form: FormData, email: string | null): boolean {
 	const typed = String(form.get(STANDING_FORM.confirm) ?? '')
 		.trim()
 		.toLowerCase();
-	if (!email || typed !== email.toLowerCase()) return undefined;
-	return parseReason(form);
+	return email !== null && typed === email.toLowerCase();
 }
 
 export function parseTransfer(

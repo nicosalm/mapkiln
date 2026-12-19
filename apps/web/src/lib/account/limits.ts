@@ -1,6 +1,10 @@
 // What Postgres holds accounts and worlds to (supabase/migrations): the lengths of names and
 // descriptions, for the fields that edit them, and how long the trash keeps a world, for the
-// pages that say so. A test holds each to its definition in SQL.
+// pages that say so, and what each tier holds, for the pages that sell it. A test holds each to
+// its definition in SQL.
+
+import type { Entitlements } from './entitlements';
+import type { Tier } from './plan';
 
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 export const WORLD_NAME_MAX_LENGTH = 120;
@@ -31,3 +35,15 @@ export const LISTING_ACCOUNT_DAYS = 3;
 export const VOTING_ACCOUNT_DAYS = 1;
 /** Worlds an account may flag in a day (`private.flags_per_day()`). */
 export const FLAGS_PER_DAY = 5;
+
+/** What each tier holds, as the latest `entitlement_config` in the migrations gives it (PLAN D87). */
+export const TIER_ENTITLEMENTS: Record<Tier, Entitlements> = {
+	free: { maxWorlds: 3, maxEditors: 2, historyDays: 7, exportPngPx: 4096, features: [] },
+	supporter: {
+		maxWorlds: 50,
+		maxEditors: 10,
+		historyDays: null,
+		exportPngPx: 8192,
+		features: ['exportSvg', 'commercialUse'],
+	},
+};

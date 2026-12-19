@@ -4,6 +4,8 @@
 	billing questions. The red note marks the checkout still to build.
 -->
 <script lang="ts">
+	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
+	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
 	import { PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
@@ -19,17 +21,32 @@
 		{ name: 'Supporter', price: '$2.99', per: 'a month', otherwise: 'or $29.99 a year' },
 	] as const;
 
+	/** Pixels in a K, as an export's size is sold. */
+	const PX_PER_K = 1024;
+	const HELD = [TIER_ENTITLEMENTS.free, TIER_ENTITLEMENTS.supporter] as const;
+	const has = (held: Entitlements, feature: Feature) => held.features.includes(feature);
+	const count = (most: number | null) => (most === null ? 'Any number' : String(most));
+
 	/** What each tier holds, in the tiers' order (PLAN D87). */
-	const ROWS: { feature: string; values: [string, string] }[] = [
-		{ feature: 'Tools, styles and typefaces', values: ['All', 'All'] },
-		{ feature: 'Worlds in the cloud', values: ['3', '50'] },
-		{ feature: 'Editors on each world', values: ['2', 'Up to 10'] },
-		{ feature: 'Viewers', values: ['Any number', 'Any number'] },
-		{ feature: 'PNG export', values: ['Up to 4K', 'Up to 8K'] },
-		{ feature: 'SVG export', values: ['No', 'Yes'] },
-		{ feature: 'History', values: ['7 days', 'All of it'] },
-		{ feature: 'Use of what you export', values: ['Personal', 'Personal and commercial'] },
-		{ feature: 'Listing in the gallery', values: ['Yes', 'Yes'] },
+	const ROWS: { feature: string; value: (held: Entitlements) => string }[] = [
+		{ feature: 'Tools, styles and typefaces', value: () => 'All' },
+		{ feature: 'Worlds in the cloud', value: (held) => count(held.maxWorlds) },
+		{ feature: 'Editors on each world', value: (held) => count(held.maxEditors) },
+		{ feature: 'Viewers', value: () => 'Any number' },
+		{
+			feature: 'PNG export',
+			value: (held) => (held.exportPngPx === null ? 'Any size' : `Up to ${held.exportPngPx / PX_PER_K}K`),
+		},
+		{ feature: 'SVG export', value: (held) => (has(held, 'exportSvg') ? 'Yes' : 'No') },
+		{
+			feature: 'History',
+			value: (held) => (held.historyDays === null ? 'All of it' : `${held.historyDays} days`),
+		},
+		{
+			feature: 'Use of what you export',
+			value: (held) => (has(held, 'commercialUse') ? 'Personal and commercial' : 'Personal'),
+		},
+		{ feature: 'Listing in the gallery', value: () => 'Yes' },
 	];
 
 	const QUESTIONS = [
@@ -39,7 +56,7 @@
 		},
 		{
 			q: 'What happens if I cancel?',
-			a: 'Supporter runs until the end of the period you paid for. Every world and every editor stays as it was, and all of it stays editable. Past the free plan’s limits you can’t make a new world or invite a new editor until you are under them. History older than 7 days is hidden, not deleted.',
+			a: `Supporter runs until the end of the period you paid for. Every world and every editor stays as it was, and all of it stays editable. Past the free plan’s limits you can’t make a new world or invite a new editor until you are under them. History older than ${TIER_ENTITLEMENTS.free.historyDays} days is hidden, not deleted.`,
 		},
 		{
 			q: 'Do the people I invite have to pay?',
@@ -97,7 +114,7 @@
 					{#each ROWS as row (row.feature)}
 						<div class="flex justify-between gap-4 border-b py-1.5 last:border-b-0">
 							<dt class="text-fg-muted">{row.feature}</dt>
-							<dd class="text-right font-medium">{row.values[t]}</dd>
+							<dd class="text-right font-medium">{row.value(HELD[t])}</dd>
 						</div>
 					{/each}
 				</dl>

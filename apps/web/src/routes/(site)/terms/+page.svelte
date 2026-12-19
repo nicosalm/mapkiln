@@ -4,7 +4,7 @@
 	his read and for one from someone with a legal background.
 -->
 <script lang="ts">
-	import { TRASH_DAYS } from '#lib/account/limits.js';
+	import { TIER_ENTITLEMENTS, TRASH_DAYS } from '#lib/account/limits.js';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
@@ -131,7 +131,7 @@
 			<li>
 				When Supporter ends, every world and every editor you have stays, and all of it stays editable. Past the free
 				plan’s limits you cannot make a new world or invite a new editor until you are under them. What goes is what only
-				Supporter gave: its exports, the commercial license for new exports, and history older than 7 days, which is hidden
+				Supporter gave: its exports, the commercial license for new exports, and history older than {TIER_ENTITLEMENTS.free.historyDays} days, which is hidden
 				and not deleted.
 			</li>
 			<li>

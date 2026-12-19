@@ -12,6 +12,7 @@ import {
 	NOTICE_LINE_MAX_LENGTH,
 	NOTICE_TEXT_MAX_LENGTH,
 	STRIKES_TO_CLOSE,
+	TIER_ENTITLEMENTS,
 	TRASH_DAYS,
 	USERNAME_MAX_LENGTH,
 	USERNAME_MIN_LENGTH,
@@ -19,16 +20,20 @@ import {
 	WORLD_DESCRIPTION_MAX_LENGTH,
 	WORLD_NAME_MAX_LENGTH,
 } from './limits';
+import { PAID_TIERS } from './plan';
 
 const MIGRATIONS = join(import.meta.dirname, '../../../../../supabase/migrations');
 
+/** Every migration, in the order they run. */
+const SQL = readdirSync(MIGRATIONS)
+	.filter((file) => file.endsWith('.sql'))
+	.sort()
+	.map((file) => readFileSync(join(MIGRATIONS, file), 'utf8'))
+	.join('\n');
+
 function sqlLimit(name: string): number | undefined {
-	const sql = readdirSync(MIGRATIONS)
-		.filter((file) => file.endsWith('.sql'))
-		.map((file) => readFileSync(join(MIGRATIONS, file), 'utf8'))
-		.join('\n');
 	const pattern = new RegExp(`function private\\.${name}\\(\\)[^$]*\\$\\$\\s*select (\\d+)`, 'g');
-	const definitions = [...sql.matchAll(pattern)].map((match) => Number(match[1]));
+	const definitions = [...SQL.matchAll(pattern)].map((match) => Number(match[1]));
 	return definitions.at(-1);
 }
 
@@ -67,4 +72,12 @@ it('says how old an account must be to list and to vote, and how much it may fla
 it('holds usernames to the length Postgres holds them to', () => {
 	expect(sqlLimit('username_min_length')).toBe(USERNAME_MIN_LENGTH);
 	expect(sqlLimit('username_max_length')).toBe(USERNAME_MAX_LENGTH);
+});
+
+it('sells each tier as holding what the entitlement config gives it', () => {
+	const configs = [...SQL.matchAll(/entitlement_config[^$]*\$config\$([\s\S]*?)\$config\$/g)];
+	const latest = JSON.parse(configs.at(-1)?.[1] ?? 'null');
+	expect(latest.free).toEqual(TIER_ENTITLEMENTS.free);
+	expect(Object.keys(latest.tiers)).toEqual([...PAID_TIERS]);
+	for (const tier of PAID_TIERS) expect(latest.tiers[tier]).toEqual(TIER_ENTITLEMENTS[tier]);
 });

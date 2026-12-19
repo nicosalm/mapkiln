@@ -5,11 +5,12 @@ import { END_FORM, GRANT_FORM, GRANT_MAX_DAYS, STANDING_FORM, WORLD_FORM } from 
 import { adminAccess, requireAdmin } from './access';
 import {
 	accountNamed,
+	confirmsDeletion,
 	endGrant,
 	grantRow,
-	parseDelete,
 	parseEnd,
 	parseGrant,
+	parseReason,
 	parseTransfer,
 	parseWorldReason,
 	setSuspended,
@@ -151,17 +152,12 @@ describe('a grant', () => {
 
 describe('an account’s standing and its worlds', () => {
 	it('are changed only with a reason, a deletion only once the account’s email is typed out', () => {
-		const deleting = (confirm: string, reason = 'spam') =>
-			parseDelete(
-				form({ [STANDING_FORM.reason]: reason, [STANDING_FORM.confirm]: confirm }),
-				'Bo@example.com',
-			);
-		expect(deleting(' bo@EXAMPLE.com ')).toBe('spam');
-		expect(deleting('bo@example.co')).toBeUndefined();
-		expect(deleting('bo@example.com', ' ')).toBeUndefined();
-		expect(
-			parseDelete(form({ [STANDING_FORM.reason]: 'spam', [STANDING_FORM.confirm]: '' }), null),
-		).toBeUndefined();
+		const deleting = (confirm: string) =>
+			confirmsDeletion(form({ [STANDING_FORM.confirm]: confirm }), 'Bo@example.com');
+		expect(deleting(' bo@EXAMPLE.com ')).toBe(true);
+		expect(deleting('bo@example.co')).toBe(false);
+		expect(confirmsDeletion(form({ [STANDING_FORM.confirm]: '' }), null)).toBe(false);
+		expect(parseReason(form({ [STANDING_FORM.reason]: ' ' }))).toBeUndefined();
 		expect(
 			parseTransfer(
 				form({
