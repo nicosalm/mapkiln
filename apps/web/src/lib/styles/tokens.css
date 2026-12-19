@@ -169,8 +169,6 @@
 	--chart-2: var(--blue-500);
 	--chart-3: var(--teal-500);
 	--chart-4: var(--neutral-300);
-	/* The others in a world: their pointers and names over the map (PLAN M5). */
-	--presence: var(--blue-500);
 	/* The ground under a code a camera reads (a QR code): light in both themes, so its dark squares scan. */
 	--scan-plate: var(--neutral-0);
 	--snap-target: var(--teal-500);
@@ -255,7 +253,6 @@
 	--chart-2: var(--blue-400);
 	--chart-3: var(--teal-400);
 	--chart-4: var(--neutral-700);
-	--presence: var(--blue-400);
 	--snap-target: var(--teal-400);
 	--grid: var(--neutral-50);
 	--site-dot: color-mix(in oklch, var(--neutral-400) 22%, transparent);

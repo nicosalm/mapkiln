@@ -175,11 +175,11 @@
 					recording={RIVER_RECORDING[scheme]}
 					width={RIVER.widthPx}
 					height={RIVER.heightPx}
-					label="A range is painted across the middle of an island, and the streams on either side of it re-form to drain away from it."
+					label="A range is painted across the River Belrien, and the river and the streams around it find new courses through the higher ground."
 					class="{TILE} {TODO_FRAME}"
 				/>
 			{:else if id === 'names'}
-				<MapWindow title="Ink">
+				<MapWindow title="Style: Ink">
 					<img
 						src={dark ? inkDarkMiddle : inkLightMiddle}
 						alt="A lakeside country in the Ink style, its towns, lake, river, roads and forest named, no name over another."
@@ -207,7 +207,7 @@
 							<ToggleGroup.Item value={style.id}>{style.name}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
-					<MapWindow title={styleShown.name}>
+					<MapWindow title="Style: {styleShown.name}">
 						<img
 							{...archipelagoPicture(styleShown.id, scheme, PANEL_SIZES)}
 							alt="Elturon and its neighbors in the {styleShown.name} style: ranges, forest, towns, roads and borders."
@@ -219,7 +219,7 @@
 					</MapWindow>
 				</div>
 			{:else if id === 'export'}
-				<MapWindow title="Parchment" readouts={PRINT_READOUTS}>
+				<MapWindow title="Style: Parchment" readouts={PRINT_READOUTS}>
 					<img
 						{...print}
 						alt="An island world printed in the Parchment style, with a frame, its name, a north arrow and a scale bar."
@@ -234,7 +234,7 @@
 					recording={SHARING_RECORDING[scheme]}
 					width={EDITOR.widthPx}
 					height={EDITOR.heightPx}
-					label="Three people in one world: Alex paints a new island and raises a range on it while Nico plants a forest, and Maya, who may only view, follows along."
+					label="Three people in one world: Nico extends an island and plants a forest on it while Alex paints a new island stroke by stroke and raises a range on it, and Maya, who may only view, follows along."
 					class={TILE}
 				/>
 			{/if}

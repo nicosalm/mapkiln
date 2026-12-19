@@ -64,13 +64,13 @@ export const EDITOR_RECORDING: Record<ColorScheme, Recording> = {
 	dark: { src: editorDark, poster: editorDarkPoster, firstFrame: editorDarkFirst },
 };
 
-/** A range painted across an island, its streams draining away from it. */
+/** A range painted across a river, which finds a new course through it. */
 export const RIVER_RECORDING: Record<ColorScheme, Recording> = {
 	light: { src: riverLight, poster: riverLightPoster, firstFrame: riverLightFirst },
 	dark: { src: riverDark, poster: riverDarkPoster, firstFrame: riverDarkFirst },
 };
 
-/** Three people in one world: two paint, an island and a forest, while the third looks on. */
+/** Three people in one world: two paint land, a forest and a range while the third looks on. */
 export const SHARING_RECORDING: Record<ColorScheme, Recording> = {
 	light: { src: sharingLight, poster: sharingLightPoster, firstFrame: sharingLightFirst },
 	dark: { src: sharingDark, poster: sharingDarkPoster, firstFrame: sharingDarkFirst },
