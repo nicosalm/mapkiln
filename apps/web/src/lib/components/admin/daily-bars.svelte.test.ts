@@ -12,16 +12,26 @@ const DAYS = [
 	{ day: '2026-12-02', count: 0 },
 	{ day: '2026-12-03', count: 1 },
 ];
-const props = { title: 'Sign-ups a day', days: DAYS, units: ['account', 'accounts'] as const };
+const props = {
+	title: 'Sign-ups a day',
+	legend: 'Sign-ups per day',
+	days: DAYS,
+	units: ['account', 'accounts'] as const,
+};
 const tooltip = () => document.querySelector('figure p.bg-foreground')?.textContent?.trim() ?? '';
 
 describe('a count a day', () => {
-	it('names each day by its count, a column for each day with any', async () => {
+	it('names each day by its count and its change from the previous day, a column for each day with any', async () => {
 		await render(DailyBars, { target: frame(640), props });
 		const days = page.getByRole('group', { name: 'Sign-ups a day' }).getByRole('button');
 		await expect.poll(() => days.elements().length).toBe(DAYS.length);
 		await expect.element(days.nth(0)).toHaveAccessibleName('3 accounts, Dec 1');
-		await expect.element(days.nth(2)).toHaveAccessibleName('1 account, Dec 3');
+		await expect
+			.element(days.nth(1))
+			.toHaveAccessibleName('0 accounts, Dec 2, −3 from the previous day');
+		await expect
+			.element(days.nth(2))
+			.toHaveAccessibleName('1 account, Dec 3, +1 from the previous day');
 		expect(document.querySelectorAll('figure svg path')).toHaveLength(2);
 	});
 
@@ -30,10 +40,11 @@ describe('a count a day', () => {
 		const days = page.getByRole('group', { name: 'Sign-ups a day' }).getByRole('button');
 		await expect.poll(() => days.elements().map((day) => day.tabIndex)).toEqual([-1, -1, 0]);
 		(days.nth(2).element() as HTMLElement).focus();
-		await expect.poll(tooltip).toBe('1 account Dec 3');
+		await expect.poll(tooltip).toContain('1 account Dec 3');
+		await expect.poll(tooltip).toContain('+1 from the previous day');
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect.element(days.nth(1)).toHaveFocus();
-		await expect.poll(tooltip).toBe('0 accounts Dec 2');
+		await expect.poll(tooltip).toContain('0 accounts Dec 2');
 		await userEvent.keyboard('{Home}');
 		await expect.element(days.nth(0)).toHaveFocus();
 		await userEvent.keyboard('{End}');
@@ -44,6 +55,23 @@ describe('a count a day', () => {
 		await render(DailyBars, { target: frame(640), props });
 		await page.getByRole('button', { name: '3 accounts, Dec 1' }).hover();
 		await expect.poll(tooltip).toBe('3 accounts Dec 1');
+	});
+
+	it('says how the last week compares with the one before, and draws the average over each week', async () => {
+		const fortnight = Array.from({ length: 14 }, (_, at) => ({
+			day: `2026-12-${String(at + 1).padStart(2, '0')}`,
+			count: at < 7 ? 1 : 2,
+		}));
+		await render(DailyBars, { target: frame(640), props: { ...props, days: fortnight } });
+		await expect.element(page.getByText('Up 100% from last week')).toBeVisible();
+		const points =
+			document.querySelector('figure svg polyline')?.getAttribute('points')?.split(' ') ?? [];
+		expect(points).toHaveLength(fortnight.length - 6);
+	});
+
+	it('says there is nothing to compare before a fortnight has passed', async () => {
+		await render(DailyBars, { target: frame(640), props });
+		await expect.element(page.getByText('No data for last week')).toBeVisible();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

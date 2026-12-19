@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(11);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
 
@@ -71,6 +71,38 @@ select is(
     - (current_setting('t.before')::jsonb ->> 'accounts')::integer,
   2,
   'and every account'
+);
+
+-- Supporters, and worlds shared
+
+select tests.act_as_service_role();
+select set_config('t.mix_before', public.admin_stats(30)::text, true);
+select set_config('t.backer', tests.create_user('Backer')::text, true);
+select set_config('t.friend', tests.create_user('Friend')::text, true);
+select set_config('t.shared', gen_random_uuid()::text, true);
+select tests.act_as(current_setting('t.backer')::uuid);
+select public.create_world(current_setting('t.shared')::uuid, 'Together');
+select tests.act_as_postgres();
+insert into public.entitlements (user_id, source, tier, reason, granted_by)
+values (current_setting('t.backer')::uuid, 'grant', 'supporter', 'a tester', gen_random_uuid());
+insert into public.world_members (world_id, user_id, role)
+values (current_setting('t.shared')::uuid, current_setting('t.friend')::uuid, 'editor');
+select tests.act_as_service_role();
+select is(
+  (select jsonb_build_object(
+     'supporters', (s ->> 'supporters')::integer - (current_setting('t.mix_before')::jsonb ->> 'supporters')::integer,
+     'paid', (s ->> 'supportersPaid')::integer - (current_setting('t.mix_before')::jsonb ->> 'supportersPaid')::integer)
+   from public.admin_stats(30) s),
+  '{"supporters": 1, "paid": 0}'::jsonb,
+  'the stats count an account on Supporter, granted and not paid'
+);
+select is(
+  (select jsonb_build_object(
+     'shared', (s ->> 'worldsShared')::integer - (current_setting('t.mix_before')::jsonb ->> 'worldsShared')::integer,
+     'editors', (s ->> 'editors')::integer - (current_setting('t.mix_before')::jsonb ->> 'editors')::integer)
+   from public.admin_stats(30) s),
+  '{"shared": 1, "editors": 1}'::jsonb,
+  'and a world with more than one member as shared, its editor among the editors'
 );
 
 select * from finish();

@@ -20,6 +20,19 @@ const StatsSchema = z.object({
 	firstWeekCohort: z.number(),
 	firstWeekReturned: z.number(),
 	signups: z.array(z.object({ day: z.string(), accounts: z.number() })),
+	/** Accounts last seen over a month ago, and never seen, beside those seen this week and month. */
+	seenEarlier: z.number(),
+	neverSeen: z.number(),
+	/** Accounts on Supporter now, and those of them who paid for it rather than were granted it. */
+	supporters: z.number(),
+	supportersPaid: z.number(),
+	/** Worlds with more than one member, how many people such a world has (the median), and the roles. */
+	worldsShared: z.number(),
+	sharedPeopleMedian: z.number(),
+	editors: z.number(),
+	viewers: z.number(),
+	/** Worlds whose versions two or more people kept in the last 30 days: as near to editing together as Postgres knows. */
+	coEdited: z.number(),
 	/** The largest worlds, the trash's included as it is still stored. */
 	largestWorlds: z.array(
 		z.object({

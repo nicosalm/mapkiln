@@ -188,6 +188,10 @@
 	--color-focus-ring: var(--focus-ring);
 	--color-danger: var(--danger);
 	--color-danger-text: var(--danger-text);
+	--color-rise: var(--rise);
+	--color-fall: var(--fall);
+	--color-rise-inverse: var(--rise-inverse);
+	--color-fall-inverse: var(--fall-inverse);
 	--color-chart-mark: var(--chart-mark);
 	--color-selection: var(--selection);
 	--color-mark-staff: var(--mark-staff);

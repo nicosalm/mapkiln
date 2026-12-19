@@ -1,15 +1,23 @@
 <!--
-	A count a day as columns, such as the admin area's sign-ups (PLAN D49). One series, so no
-	legend: the heading says what is drawn. A day's count shows beside the pointer, or for the day
-	the arrow keys have reached, each column named with its count for screen readers.
+	A count a day as columns, such as the admin area's sign-ups (PLAN D49), with a line of the
+	average over the week before each day, and the trend: the last week against the one before it.
+	A day's count and its change from the day before show beside the pointer, or for the day the
+	arrow keys have reached, each column named with both for screen readers. The panel holding it
+	gives it its visible title; its own caption is read alone.
 -->
 <script lang="ts">
+	import TrendingDownIcon from '@lucide/svelte/icons/trending-down';
+	import TrendingUpIcon from '@lucide/svelte/icons/trending-up';
+
 	let {
 		title,
+		legend,
 		days,
 		units,
 	}: {
 		title: string;
+		/** What a column is, in the legend: "Sign-ups per day". */
+		legend: string;
 		days: readonly { day: string; count: number }[];
 		/** What is counted, one and many: "account", "accounts". */
 		units: readonly [string, string];
@@ -30,6 +38,37 @@
 	const DECIMAL = 10;
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+	/** The days an average and a trend are taken over. */
+	const WEEK_DAYS = 7;
+	const PERCENT = 100;
+	const LINE_PX = 2;
+
+	const sumOf = (from: number, to: number) => days.slice(Math.max(0, from), to).reduce((sum, day) => sum + day.count, 0);
+	/** Each day's average over the week ending on it; none until a week has passed. */
+	const averages = $derived(days.map((_, index) => (index + 1 >= WEEK_DAYS ? sumOf(index + 1 - WEEK_DAYS, index + 1) / WEEK_DAYS : undefined)));
+	/** The last week against the week before it, in whole percent; none where the week before had none. */
+	const trend = $derived.by(() => {
+		const last = sumOf(days.length - WEEK_DAYS, days.length);
+		const before = sumOf(days.length - 2 * WEEK_DAYS, days.length - WEEK_DAYS);
+		return before === 0 ? undefined : Math.round(((last - before) / before) * PERCENT);
+	});
+	const trendWords = $derived(
+		trend === undefined
+			? 'No data for last week'
+			: trend === 0
+				? 'Same as last week'
+				: `${trend > 0 ? 'Up' : 'Down'} ${Math.abs(trend)}% from last week`,
+	);
+	/** A day's change from the day before; none for the first. */
+	const changeAt = (index: number) =>
+		index === 0 ? undefined : (days[index]?.count ?? 0) - (days[index - 1]?.count ?? 0);
+	/** A day's change from the day before, in words. */
+	function changeOf(index: number): string | undefined {
+		const change = changeAt(index);
+		if (change === undefined) return undefined;
+		if (change === 0) return 'Same as the previous day';
+		return `${change > 0 ? '+' : '−'}${Math.abs(change).toLocaleString('en-US')} from the previous day`;
+	}
 
 	let width = $state(0);
 	let active = $state<number | undefined>(undefined);
@@ -56,7 +95,14 @@
 
 	const dateOf = (day: string) => DATE.format(new Date(`${day}T00:00:00Z`));
 	const countOf = (count: number) => `${count.toLocaleString('en-US')} ${count === 1 ? units[0] : units[1]}`;
-	const nameOf = (day: { day: string; count: number }) => `${countOf(day.count)}, ${dateOf(day.day)}`;
+	const nameOf = (day: { day: string; count: number }, index: number) =>
+		[countOf(day.count), dateOf(day.day), changeOf(index)].filter(Boolean).join(', ');
+	const averageLine = $derived(
+		averages
+			.map((average, index) => (average === undefined ? undefined : `${xOf(index) + column / 2},${yOf(average)}`))
+			.filter(Boolean)
+			.join(' '),
+	);
 	/** The day that takes the keyboard when it comes to the chart: the one last reached, else the latest. */
 	let reached = $state<number | undefined>(undefined);
 	const stop = $derived(reached ?? days.length - 1);
@@ -80,7 +126,17 @@
 </script>
 
 <figure class="flex flex-col gap-3">
-	<figcaption class="font-semibold">{title}</figcaption>
+	<figcaption class="sr-only">{title}. {trendWords}.</figcaption>
+	<div class="text-fg-muted flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs" aria-hidden="true">
+		<span class="flex items-center gap-4">
+			<span class="flex items-center gap-1.5"><span class="bg-chart-mark size-2.5 rounded-sm"></span>{legend}</span>
+			<span class="flex items-center gap-1.5"><span class="bg-fg h-0.5 w-3 rounded-full"></span>{WEEK_DAYS}-day average</span>
+		</span>
+		<span class={['flex items-center gap-1.5 font-medium tabular-nums', trend === undefined || trend === 0 ? 'text-fg' : trend > 0 ? 'text-rise' : 'text-fall']}>
+			{#if trend !== undefined && trend > 0}<TrendingUpIcon class="size-4" />{:else if trend !== undefined && trend < 0}<TrendingDownIcon class="size-4" />{/if}
+			{trendWords}
+		</span>
+	</div>
 	<div bind:clientWidth={width} class="relative">
 		<svg width={width} height={PLOT_HEIGHT_PX} aria-hidden="true" class="block overflow-visible">
 			{#each ticks as tick (tick)}
@@ -97,6 +153,9 @@
 					<path d={columnPath(index, day.count)} class="fill-chart-mark" />
 				{/if}
 			{/each}
+			{#if averageLine}
+				<polyline points={averageLine} fill="none" class="stroke-fg" stroke-width={LINE_PX} stroke-linejoin="round" stroke-linecap="round" />
+			{/if}
 		</svg>
 		{#if active !== undefined && days[active]}
 			<p
@@ -106,6 +165,10 @@
 			>
 				<span class="font-semibold">{countOf(days[active].count)}</span>
 				{dateOf(days[active].day)}
+				{#if changeOf(active)}
+					{@const change = changeAt(active) ?? 0}
+					<span class={['block font-medium', change > 0 ? 'text-rise-inverse' : change < 0 ? 'text-fall-inverse' : 'opacity-80']}>{changeOf(active)}</span>
+				{/if}
 			</p>
 		{/if}
 		<fieldset
@@ -120,7 +183,7 @@
 					bind:this={dayButtons[index]}
 					type="button"
 					tabindex={index === stop ? 0 : -1}
-					aria-label={nameOf(day)}
+					aria-label={nameOf(day, index)}
 					class="focus-visible:ring-focus-ring/50 h-full rounded-sm outline-none focus-visible:ring-3"
 					style:width="{slot}px"
 					onpointerenter={() => (active = index)}

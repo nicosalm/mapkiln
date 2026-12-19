@@ -34,6 +34,8 @@
 	--red-400: oklch(0.7 0.17 22);
 	--red-500: oklch(0.6 0.2 25);
 	--red-700: oklch(0.48 0.18 27);
+	--green-400: oklch(0.78 0.15 150);
+	--green-700: oklch(0.5 0.13 150);
 	--ember-400: oklch(0.73 0.164 53);
 	--ember-500: oklch(0.64 0.19 38);
 	--ember-600: oklch(0.56 0.19 40);
@@ -137,6 +139,11 @@
 	--danger: var(--red-500);
 	/* Danger as running text, dark enough to read at body sizes on the page's surfaces. */
 	--danger-text: var(--red-700);
+	/* A figure that rose or fell (the admin area's trends), as running text on the page and on a tooltip's inverted ground. */
+	--rise: var(--green-700);
+	--fall: var(--red-700);
+	--rise-inverse: var(--green-400);
+	--fall-inverse: var(--red-400);
 	--selection: var(--blue-500);
 	/* The mark on an avatar (PLAN D91): staff, as the kiln's flame. */
 	--mark-staff: var(--ember-600);
@@ -211,6 +218,10 @@
 	--focus-ring: var(--blue-400);
 	--danger: var(--red-400);
 	--danger-text: var(--red-400);
+	--rise: var(--green-400);
+	--fall: var(--red-400);
+	--rise-inverse: var(--green-700);
+	--fall-inverse: var(--red-700);
 	--selection: var(--blue-400);
 	--mark-staff: var(--ember-400);
 	/* The night takes more of the color into the ground, or the cells stand on black. */
