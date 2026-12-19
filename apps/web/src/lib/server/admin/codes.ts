@@ -1,6 +1,6 @@
 // Grant codes as the admin area makes and lists them (PLAN D88), through the service role: a
 // batch made at once, each code single use, and the batches with how many of each are redeemed.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { z } from 'zod';
 import { PAID_TIERS } from '../../account/plan';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../../admin/forms';
 import { ADMIN_PAGE_ROWS } from '../../admin/paging';
 import type { Page } from '../../paging';
+import type { Supabase } from '../../supabase/types';
 import { pageSchema } from './accounts';
 
 const NONE = '';
@@ -66,7 +67,7 @@ function endOfDay(day: string): string {
 }
 
 export async function makeCodes(
-	service: SupabaseClient,
+	service: Supabase,
 	adminId: string,
 	order: BatchOrder,
 ): Promise<string[]> {
@@ -96,10 +97,7 @@ const BatchSchema = z.object({
 export type CodeBatch = z.infer<typeof BatchSchema>;
 
 /** The batches made, the newest first, a page at a time. */
-export async function codeBatches(
-	service: SupabaseClient,
-	pageIndex: number,
-): Promise<Page<CodeBatch>> {
+export async function codeBatches(service: Supabase, pageIndex: number): Promise<Page<CodeBatch>> {
 	const { data, error } = await service.rpc('admin_batches', {
 		p_limit: ADMIN_PAGE_ROWS,
 		p_offset: pageIndex * ADMIN_PAGE_ROWS,
@@ -114,7 +112,7 @@ const BatchCodesSchema = z.array(
 
 /** A batch's codes as made, each with whether it is redeemed. */
 export async function batchCodes(
-	service: SupabaseClient,
+	service: Supabase,
 	batch: string,
 ): Promise<{ code: string; redeemed: boolean }[]> {
 	const { data, error } = await service.rpc('admin_batch_codes', { p_batch: batch });

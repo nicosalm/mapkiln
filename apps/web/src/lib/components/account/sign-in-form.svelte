@@ -10,6 +10,7 @@
 	import passkeyBlack from '../../assets/brands/passkey-black.svg';
 	import passkeyWhite from '../../assets/brands/passkey-white.svg';
 	import GithubMark from '../brands/github-mark.svelte';
+	import Busy from '../busy.svelte';
 	import { Button } from '../ui/button/index.js';
 	import { Input } from '../ui/input/index.js';
 
@@ -24,7 +25,7 @@
 	}: {
 		flow: Pick<
 			SignInFlow,
-			'step' | 'busy' | 'error' | 'sendCode' | 'verifyCode' | 'withProvider' | 'withPasskey' | 'back' | 'verifySecondFactor'
+			'step' | 'busy' | 'sending' | 'error' | 'sendCode' | 'verifyCode' | 'withProvider' | 'withPasskey' | 'back' | 'verifySecondFactor'
 		>;
 		/** Signed in with one factor, the account asks for its authenticator app's code (PLAN D53). */
 		secondFactor?: boolean;
@@ -88,7 +89,9 @@
 			required
 			aria-describedby={describedBy}
 		/>
-		<Button type="submit" size="lg" class="w-full" disabled={flow.busy}>Sign in</Button>
+		<Button type="submit" size="lg" class="w-full" disabled={flow.busy}>
+			{#if flow.busy && !flow.sending}<Busy>Signing in</Busy>{:else}Sign in{/if}
+		</Button>
 		{#if onstartover}
 			<Button variant="link" class="self-start px-0 text-sm" onclick={onstartover}>Use another account</Button>
 		{/if}
@@ -115,10 +118,14 @@
 			required
 			aria-describedby={describedBy}
 		/>
-		<Button type="submit" size="lg" class="w-full" disabled={flow.busy}>Sign in</Button>
+		<Button type="submit" size="lg" class="w-full" disabled={flow.busy}>
+			{#if flow.busy && !flow.sending}<Busy>Signing in</Busy>{:else}Sign in{/if}
+		</Button>
 		<div class="flex justify-between text-sm">
 			<Button variant="link" class="px-0" onclick={() => flow.back()}>Use another email</Button>
-			<Button variant="link" class="px-0" disabled={flow.busy} onclick={() => void flow.sendCode(sentTo)}>Send a new code</Button>
+			<Button variant="link" class="px-0" disabled={flow.busy} onclick={() => void flow.sendCode(sentTo)}>
+				{#if flow.sending}<Busy>Sending</Busy>{:else}Send a new code{/if}
+			</Button>
 		</div>
 	</form>
 {:else}
@@ -160,7 +167,7 @@
 			<Input id="email" type="email" bind:value={email} autocomplete="email" placeholder="you@example.com" required aria-describedby={describedBy} />
 		</div>
 		<Button type="submit" size="lg" class="relative w-full" disabled={flow.busy}>
-			Email me a code
+			{#if flow.sending}<Busy>Sending</Busy>{:else}Email me a code{/if}
 			{@render lastUsedTag('email')}
 		</Button>
 	</form>

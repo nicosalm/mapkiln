@@ -3,9 +3,10 @@
 	import { MapRenderer, type Outline } from '@map/render-pixi';
 	import type { ColorScheme } from '@map/scene';
 	import { markReachM } from '@map/scene';
+	import { SITE } from '@map/shared';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { onMount } from 'svelte';
-	import { FROSTED } from '../styles/surfaces.js';
+	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
 	import { shownScheme } from '../theme/scheme';
 	import BendHandles from './bend-handles.svelte';
@@ -32,6 +33,7 @@
 	import PeakSizeHandle from './peak-size-handle.svelte';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
+	import RouteBar from './route-bar.svelte';
 	import { keyName } from './shortcuts';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun } from './tools';
 	import { type Point, panBy, screenToWorld } from './view';
@@ -78,6 +80,8 @@
 
 	let host: HTMLDivElement;
 	let renderer = $state.raw<MapRenderer>();
+	/** Whether the renderer could not start here: the map cannot be drawn in this browser. */
+	let cannotDraw = $state(false);
 	let tokens = $state.raw<CanvasTokens>();
 	let cursor = $state.raw<Point>();
 	/** Where the pointer last was on the screen: Alt pressed or let go reads it. */
@@ -127,6 +131,16 @@
 	const insideWorld = $derived(cursor === undefined || editor.canPaintAt(cursor));
 	/** Whether a click now would do something: there is a thing to name, select or place a name on. */
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
+	/**
+	 * Whether a press here would take something along, as a press asks it (`onPointerDown`): a
+	 * settlement or a site by its mark, or a name by its label.
+	 */
+	const grabs = $derived.by(() => {
+		if (!cursor || !editor.canEdit || activeTool.peaks || !toolAims(activeTool)) return false;
+		if (editor.markAt(cursor, false)) return true;
+		const named = editor.entity(editor.labelAt(cursor)?.provenance[0]);
+		return named !== undefined && (isArea(named.type) || editor.takesInHand(named.type));
+	});
 	const draggedName = $derived(drag?.nameId ? editor.entity(drag.nameId)?.name : undefined);
 	const cursorStyle = $derived.by(() => {
 		if (
@@ -144,15 +158,16 @@
 		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
 		if (activeTool.places) {
-			// Over a mark a click selects it; elsewhere in the world it puts what is chosen. The
-			// press asks no more than this, so the two agree before the ghost is shown.
+			// Over a mark a click selects it and a drag moves it; elsewhere in the world it puts what
+			// is chosen. The press asks no more than this, so the two agree before the ghost is shown.
+			if (grabs) return 'grab';
 			if (pointsAtSomething) return 'pointer';
 			return insideWorld && editor.canEdit ? 'crosshair' : 'not-allowed';
 		}
 		if (!activeTool.points) return 'grab';
 		// On the selected road's line a drag puts a bend in it.
 		if (cursor && editor.bendAt(cursor)) return 'grab';
-		if (pointsAtSomething) return 'pointer';
+		if (pointsAtSomething) return grabs ? 'grab' : 'pointer';
 		return editor.placingId ? 'not-allowed' : 'default';
 	});
 
@@ -579,10 +594,16 @@
 		window.addEventListener('keyup', onAltChange);
 		const initial = readCanvasTokens();
 		tokens = initial;
-		MapRenderer.create(host, seaColor(scheme)).then((created) => {
-			if (disposed) created.destroy();
-			else renderer = created;
-		});
+		MapRenderer.create(host, seaColor(scheme)).then(
+			(created) => {
+				if (disposed) created.destroy();
+				else renderer = created;
+			},
+			(error: unknown) => {
+				console.error('The map renderer could not start', error);
+				if (!disposed) cannotDraw = true;
+			},
+		);
 		return () => {
 			disposed = true;
 			observer.disconnect();
@@ -795,7 +816,7 @@
 	{#if drag?.kind === 'name' && draggedName}
 		<!-- The name being taken along, at the pointer, until it is let go where it is to point. -->
 		<div
-			class="{FROSTED} text-fg border-selection ring-selection/40 pointer-events-none absolute top-0 left-0 z-10 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-sm ring-2"
+			class="{FROSTED} text-fg border-selection ring-selection/40 pointer-events-none absolute top-0 left-0 z-10 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap shadow-float ring-2"
 			style:transform="translate(calc({drag.last.x}px - 50%), calc({drag.last.y}px - 50%))"
 			aria-hidden="true"
 			data-slot="name-drag"
@@ -813,10 +834,19 @@
 			data-slot="key-pointer"
 		></div>
 	{/if}
+	{#if cannotDraw}
+		<div class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
+			<div class="{FLOAT_CARD} text-fg flex max-w-sm flex-col gap-1 p-4 text-center text-sm" role="alert">
+				<p class="font-medium">This browser cannot draw the map.</p>
+				<p class="text-fg-muted">{SITE.name} draws with WebGL 2, which is turned off or missing here. Your world is kept.</p>
+			</div>
+		</div>
+	{/if}
 	<NameField {editor} />
 	<ReachHandle {editor} />
 	<BendHandles {editor} />
 	<NameBar {editor} />
+	<RouteBar {editor} />
 	<PeakSizeHandle {editor} />
 	<PeakBar {editor} />
 </div>

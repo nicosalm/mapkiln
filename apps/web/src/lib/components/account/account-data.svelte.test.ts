@@ -38,7 +38,7 @@ describe('an account’s data', () => {
 
 	it('holds the export while one is under way', async () => {
 		await shown({ exporting: true });
-		await expect.element(page.getByRole('button', { name: 'Exporting…' })).toBeDisabled();
+		await expect.element(page.getByRole('button', { name: 'Exporting...' })).toBeDisabled();
 	});
 
 	it('asks before deleting, from the keyboard, and Escape puts everything back', async () => {

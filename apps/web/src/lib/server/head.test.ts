@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PUBLIC_PAGE_WORDS, PUBLIC_PAGES, pageTitle } from '../components/site/site';
 import { SERVED } from '../served-head';
 import {
+	ELLIPSIS,
 	escapeHtml,
 	INITIAL_MODE_SCRIPT,
 	SITE_PICTURE,
@@ -220,8 +221,8 @@ describe('the head the server writes', () => {
 		const long = `${'A coast of drowned valleys, '.repeat(12)}and more.`;
 		const summary = summaryOf(long);
 		expect(summary.length).toBeLessThanOrEqual(SUMMARY_MAX_LENGTH);
-		expect(summary.endsWith('…')).toBe(true);
-		expect(long.startsWith(summary.slice(0, -1))).toBe(true);
-		expect(summary.at(-2)).toMatch(/[A-Za-z]/);
+		expect(summary.endsWith(ELLIPSIS)).toBe(true);
+		expect(long.startsWith(summary.slice(0, -ELLIPSIS.length))).toBe(true);
+		expect(summary.at(-ELLIPSIS.length - 1)).toMatch(/[A-Za-z]/);
 	});
 });

@@ -3,12 +3,12 @@
 	counter-notice to sign. With none, there is nothing to show.
 -->
 <script lang="ts">
-	import type { SupabaseClient } from '@supabase/supabase-js';
 	import { onMount } from 'svelte';
+	import type { Supabase } from '../supabase/types';
 	import { type CopyrightTakedown, myCopyrightTakedowns } from './notices';
 	import TakedownAnswer from './takedown-answer.svelte';
 
-	let { client }: { client: SupabaseClient } = $props();
+	let { client }: { client: Supabase } = $props();
 
 	let takedowns = $state.raw<CopyrightTakedown[]>([]);
 

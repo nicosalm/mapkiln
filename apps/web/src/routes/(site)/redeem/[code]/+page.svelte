@@ -8,6 +8,7 @@
 	import { redeemedLine } from '#lib/account/plan-line.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import Busy from '#lib/components/busy.svelte';
 	import { SITE_COLUMN, WORLDS_PATH } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { page } from '$app/state';
@@ -42,7 +43,9 @@
 		<Button href={WORLDS_PATH} class="self-start">Go to your worlds</Button>
 	{:else if signedIn}
 		<p class="text-fg-muted">It applies to your account, {accountSession.account?.name}.</p>
-		<Button class="self-start" disabled={busy} onclick={() => void redeem()}>Redeem</Button>
+		<Button class="self-start" disabled={busy} onclick={() => void redeem()}>
+			{#if busy}<Busy>Redeeming</Busy>{:else}Redeem{/if}
+		</Button>
 	{:else if accountSession.status !== 'loading'}
 		<Button href={signInHref(page.url)} class="self-start">Sign in to redeem</Button>
 	{/if}

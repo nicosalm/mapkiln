@@ -9,10 +9,14 @@
 	import { SITE } from '@map/shared';
 	import { WORLD_MAX_BYTES } from '@map/sync';
 	import { formatBytes } from '#lib/admin/format.js';
+	import { SIGNUP_RANGE_PARAM, type SignupRange } from '#lib/admin/signup-range.js';
 	import DailyBars from '#lib/components/admin/daily-bars.svelte';
 	import RingChart from '#lib/components/admin/ring-chart.svelte';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { PAGE_CARD, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -104,7 +108,30 @@
 		},
 	]);
 
-	const signups = $derived(stats.signups.map(({ day, accounts }) => ({ day, count: accounts })));
+	const WEEK_DAYS = 7;
+	/** The sign-ups as the chart draws them: a column a day over a month, a week over a year. */
+	const signups = $derived.by(() => {
+		const days = stats.signups.map(({ day, accounts }) => ({ day, count: accounts }));
+		if (data.range === 'month') return days;
+		return Array.from({ length: Math.floor(days.length / WEEK_DAYS) }, (_, week) => {
+			const of = days.slice(week * WEEK_DAYS, (week + 1) * WEEK_DAYS);
+			return { day: of[0]?.day ?? '', count: of.reduce((sum, day) => sum + day.count, 0) };
+		});
+	});
+	const RANGES = { month: '30 days', year: '12 months' } as const satisfies Record<SignupRange, string>;
+	const SIGNUP_WORDS = {
+		month: { legend: 'Sign-ups per day', total: 'sign-ups in the last 30 days', title: 'Daily sign-ups, last 30 days (UTC)' },
+		year: { legend: 'Sign-ups per week', total: 'sign-ups in the last 12 months', title: 'Weekly sign-ups, last 12 months (UTC)' },
+	} as const satisfies Record<SignupRange, { legend: string; total: string; title: string }>;
+	const signupWords = $derived(SIGNUP_WORDS[data.range]);
+
+	function showRange(range: string) {
+		if (range !== 'month' && range !== 'year') return;
+		const url = new URL(page.url.href);
+		if (range === 'year') url.searchParams.set(SIGNUP_RANGE_PARAM, range);
+		else url.searchParams.delete(SIGNUP_RANGE_PARAM);
+		void goto(url, { reset: false });
+	}
 	const activity = $derived([
 		{ label: 'Active this week', count: stats.seenThisWeek },
 		{ label: 'Active earlier this month', count: stats.seenThisMonth - stats.seenThisWeek },
@@ -194,9 +221,23 @@
 	</div>
 
 	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2></div>
+		<div class={PAGE_PANEL_HEADER}>
+			<h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2>
+			<ToggleGroup.Root type="single" variant="outline" size="sm" value={data.range} onValueChange={showRange} aria-label="Sign-ups over">
+				{#each Object.entries(RANGES) as [range, label] (range)}
+					<ToggleGroup.Item value={range}>{label}</ToggleGroup.Item>
+				{/each}
+			</ToggleGroup.Root>
+		</div>
 		<div class={PAGE_PANEL_BODY}>
-			<DailyBars title="Daily sign-ups, last 30 days (UTC)" legend="Sign-ups per day" totalWords="sign-ups in the last 30 days" days={signups} units={['account', 'accounts']} />
+			<DailyBars
+				title={signupWords.title}
+				legend={signupWords.legend}
+				totalWords={signupWords.total}
+				days={signups}
+				per={data.range === 'month' ? 'day' : 'week'}
+				units={['account', 'accounts']}
+			/>
 		</div>
 	</section>
 

@@ -25,7 +25,7 @@
 	};
 	const REMOVE_KEYS = new Set(['Delete', 'Backspace']);
 	const HANDLE =
-		'border-selection bg-surface-raised focus:bg-selection focus-visible:outline-focus-ring absolute top-0 left-0 z-10 size-3.5 touch-none rounded-full border-2 shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2';
+		'border-selection bg-surface-raised focus:bg-selection focus-visible:outline-focus-ring absolute top-0 left-0 z-10 size-3.5 touch-none rounded-full border-2 shadow-foot focus-visible:outline-2 focus-visible:outline-offset-2';
 	const MAP = '[role="application"]';
 
 	/** A press on a handle: its pointer, where it went down, and the bend it holds, taken up once it travels. */

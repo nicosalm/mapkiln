@@ -31,6 +31,18 @@ describe('the list of the editor’s keys', () => {
 		}
 	});
 
+	// Regression: a selected road's bend answered the arrows and Delete, and the list named neither.
+	it('names the keys a selected road’s bend answers to, where the world may be changed', () => {
+		const bend = (editing: boolean) =>
+			keyGroups(DEFAULT_CONTENT_PACK, editing).find((group) => group.id === 'bend');
+		expect(bend(true)?.entries.map((entry) => entry.label)).toEqual([
+			'Move it',
+			'Move it farther',
+			'Remove it',
+		]);
+		expect(bend(false)).toBeUndefined();
+	});
+
 	it('leaves out what changes the world where it is only viewed', () => {
 		const groups = keyGroups(DEFAULT_CONTENT_PACK, false);
 		expect(groups.map((group) => group.id)).toEqual(['tools', 'view', 'map']);

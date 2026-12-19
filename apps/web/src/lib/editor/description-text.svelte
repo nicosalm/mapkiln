@@ -23,4 +23,4 @@
 		'text-primary focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';
 </script>
 
-<p class="whitespace-pre-wrap break-words" data-slot="description-text">{#each parts as part, index (index)}{#if 'text' in part}{part.text}{:else}{@const thing = editor.entity(part.mention)}{#if thing && onmention}<button type="button" class={LINK} onclick={() => onmention(thing.id)}>{thing.name}</button>{:else if thing}<span class="text-primary font-medium">{thing.name}</span>{:else}<span class="text-fg-muted">{part.name}<span class="sr-only">, no longer on the map</span></span>{/if}{/if}{/each}</p>
+<p class="whitespace-pre-wrap break-words" data-slot="description-text">{#each parts as part, index (index)}{#if 'text' in part}{part.text}{:else}{@const thing = editor.entity(part.mention)}{#if thing && onmention}<button type="button" class={LINK} onclick={() => onmention(thing.id)}>{thing.name}</button>{:else if thing}<span class="font-medium">{thing.name}</span>{:else}<span class="text-fg-muted">{part.name}<span class="sr-only">, no longer on the map</span></span>{/if}{/if}{/each}</p>

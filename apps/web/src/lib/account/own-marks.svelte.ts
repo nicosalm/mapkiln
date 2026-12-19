@@ -19,12 +19,6 @@ class OwnMarks {
 		await this.#ask(accountId, send);
 	}
 
-	/** Reads them again, keeping those shown until the answer: a purchase just confirmed. */
-	async refresh(accountId: string, send: typeof fetch = fetch): Promise<void> {
-		this.#accountId = accountId;
-		await this.#ask(accountId, send);
-	}
-
 	async #ask(accountId: string, send: typeof fetch) {
 		const response = await send(OWN_MARKS_API).catch(() => undefined);
 		const body = (await response?.json().catch(() => undefined)) as

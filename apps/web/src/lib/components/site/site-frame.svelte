@@ -5,8 +5,8 @@
 	a page was left, and the keys that scroll a page scroll this one. A page of the site is set in
 	the site's face, Kiln Sans, and ends in the footer, which stands at the window's foot when the
 	page is shorter. A page of the app (Your worlds, Account, Admin) is set in the interface's face
-	at the editor's sizes, with no footer but on Your worlds, the one of them that is a place to
-	browse; the footer is in the site's face wherever it stands.
+	at the editor's sizes, with a footer on Your worlds and the admin area alone
+	(`appPageHasFooter`); the footer is in the site's face wherever it stands.
 -->
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';

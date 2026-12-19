@@ -1,6 +1,7 @@
 // The admin audit log (PLAN D47): each request of the admin area writes its row before it runs,
 // so nothing an admin sees or changes goes unrecorded. A row that cannot be written stops it.
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Json } from '../../supabase/database.types';
+import type { Supabase } from '../../supabase/types';
 
 export type AdminAction =
 	| 'account.search'
@@ -29,12 +30,12 @@ export interface AuditEntry {
 	targetType: 'query' | 'account' | 'world' | 'stats' | 'flags' | 'codes';
 	targetId: string;
 	reason?: string;
-	metadata?: Record<string, unknown>;
+	metadata?: { [key: string]: Json | undefined };
 }
 
 /** Writes the request's row, then runs it. */
 export async function audited<T>(
-	service: SupabaseClient,
+	service: Supabase,
 	adminId: string,
 	entry: AuditEntry,
 	run: () => Promise<T>,

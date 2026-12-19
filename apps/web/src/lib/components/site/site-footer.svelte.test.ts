@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
-import { type SiteLinkGroup, WORLDS_PATH } from './site';
+import { CHANGELOG_PATH, type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
 
 const DARK_CLASS = 'dark';
@@ -69,10 +69,16 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByRole('link', { name: 'Your worlds' }))
 			.toHaveAttribute('href', WORLDS_PATH);
-		expect(nav.getByRole('link', { name: 'Changelog' }).elements()).toHaveLength(0);
+		expect(nav.getByRole('link', { name: 'Contact' }).elements()).toHaveLength(0);
 		await expect
-			.element(nav.getByText('Changelog', { exact: true }))
+			.element(nav.getByText('Contact', { exact: true }))
 			.toHaveAttribute('aria-hidden', 'true');
+		await expect
+			.element(nav.getByRole('link', { name: 'Changelog' }))
+			.toHaveAttribute('href', CHANGELOG_PATH);
+		await expect
+			.element(nav.getByRole('link', { name: 'Discord (opens in a new tab)' }))
+			.toHaveAttribute('href', SITE.discord);
 		await expect.element(nav.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
 		await expect
 			.element(nav.getByRole('link', { name: 'GitHub (opens in a new tab)' }))

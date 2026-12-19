@@ -1,3 +1,5 @@
+import { LOCALE } from '../locale';
+
 const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
 	['year', 365 * 24 * 60 * 60 * 1000],
 	['month', 30 * 24 * 60 * 60 * 1000],
@@ -8,7 +10,7 @@ const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
 ];
 const JUST_NOW_MS = 60 * 1000;
 
-const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+const formatter = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' });
 
 /** "5 minutes ago", "yesterday", or "just now". */
 export function relativeTime(timestamp: number, now: number): string {

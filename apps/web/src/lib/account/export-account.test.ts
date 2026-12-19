@@ -3,7 +3,12 @@ import { strFromU8, unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudContext, CloudWorld } from '../worlds/cloud';
 import { NEW_WORLD_INIT } from '../worlds/worlds';
-import { accountArchive, archiveFileNames, deleteAccount } from './export-account';
+import {
+	accountArchive,
+	archiveFileNames,
+	deleteAccount,
+	WorldNotArchivedError,
+} from './export-account';
 import type { Account } from './session.svelte';
 
 const cloud = vi.hoisted(() => ({ worlds: [] as unknown[], refused: new Set<string>() }));
@@ -121,7 +126,9 @@ describe('accountArchive', () => {
 	it('fails rather than leave out a world its room would not give, and closes what it opened', async () => {
 		cloud.worlds = [world('w1', 'Holt', 'owner'), world('w2', 'Wick', 'owner')];
 		cloud.refused.add('w2');
-		await expect(accountArchive(context(), ACCOUNT, NOW)).rejects.toThrow('Wick');
+		const failed = accountArchive(context(), ACCOUNT, NOW);
+		await expect(failed).rejects.toThrow(WorldNotArchivedError);
+		await expect(failed).rejects.toMatchObject({ worldName: 'Wick' });
 		expect(opened.closed).toEqual(['w1', 'w2']);
 	});
 });

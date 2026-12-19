@@ -121,7 +121,7 @@ test('a public link opens the world read-only in a private window, and stops whe
 	await expect(visitor.getByRole('button', { name: 'Share' })).toHaveCount(0);
 	// A visitor is given the map's pictures, and no copy of the world to make their own.
 	await visitor.getByRole('button', { name: 'Export', exact: true }).click();
-	await expect(visitor.getByRole('menuitem', { name: 'Export image…' })).toBeVisible();
+	await expect(visitor.getByRole('menuitem', { name: 'Export image...' })).toBeVisible();
 	await expect(visitor.getByRole('menuitem', { name: 'Export backup' })).toHaveCount(0);
 	await visitor.keyboard.press('Escape');
 	await expect(visitor.getByRole('link', { name: 'Sign in' })).toBeVisible();

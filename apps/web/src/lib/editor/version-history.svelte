@@ -8,7 +8,6 @@
 -->
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import type { SupabaseClient } from '@supabase/supabase-js';
 	import { tick } from 'svelte';
 	import { UNNAMED_USER } from '../account/initials';
 	import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
@@ -20,6 +19,7 @@
 	import { notify } from '../notify';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
+	import type { Supabase } from '../supabase/types';
 	import { versionTime } from '../worlds/version-time';
 	import { keepVersion, listVersions, restoreWorldVersion, VersionError, type WorldVersion } from '../worlds/versions';
 	import type { WorldMarks } from '../worlds/world-marks.svelte';
@@ -30,7 +30,7 @@
 		client,
 		marks,
 		onclose,
-	}: { world: OpenWorld; client: SupabaseClient; marks?: WorldMarks; onclose: () => void } = $props();
+	}: { world: OpenWorld; client: Supabase; marks?: WorldMarks; onclose: () => void } = $props();
 
 	/** The world as it stands, chosen until a version is: there is nothing to restore then. */
 	const CURRENT = 'current';
@@ -43,7 +43,9 @@
 	let chosen = $state(CURRENT);
 	let naming = $state(false);
 	let name = $state('');
-	let busy = $state(false);
+	/** What is under way: a version being saved or one being restored, one at a time. */
+	let working = $state<'saving' | 'restoring'>();
+	const busy = $derived(working !== undefined);
 	let nameField = $state<HTMLInputElement | null>(null);
 	let now = $state(Date.now());
 
@@ -77,26 +79,29 @@
 		name = '';
 	}
 
+	const DAILY_LIMIT = 'Daily version limit reached';
+	const atLimit = (error: unknown) => error instanceof VersionError && error.reason === 'limit';
+
 	async function save(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		const trimmed = name.trim();
 		if (!trimmed || busy) return;
-		busy = true;
+		working = 'saving';
 		try {
 			await keepVersion(world.summary.id, world.doc, 'named', trimmed);
 			notify.success('Version saved');
 			stopNaming();
 			await load();
 		} catch (error) {
-			notify.error(error instanceof VersionError && error.reason === 'limit' ? 'Daily version limit reached' : 'Could not save the version');
+			notify.error(atLimit(error) ? DAILY_LIMIT : 'Could not save the version');
 		} finally {
-			busy = false;
+			working = undefined;
 		}
 	}
 
 	async function restore(): Promise<void> {
 		if (chosen === CURRENT || busy) return;
-		busy = true;
+		working = 'restoring';
 		try {
 			const changed = await restoreWorldVersion(world, chosen);
 			if (changed) notify.success('Version restored');
@@ -104,6 +109,10 @@
 			chosen = CURRENT;
 			await load();
 		} catch (error) {
+			if (atLimit(error)) {
+				notify.error(DAILY_LIMIT, { description: 'Restoring keeps a version of the world first. Nothing was changed.' });
+				return;
+			}
 			notify.error('Could not restore the version', {
 				description:
 					error instanceof VersionError
@@ -113,7 +122,7 @@
 							: undefined,
 			});
 		} finally {
-			busy = false;
+			working = undefined;
 		}
 	}
 </script>
@@ -131,6 +140,7 @@
 					bind:value={name}
 					aria-label="Version name"
 					placeholder="Version name"
+					required
 					maxlength={WORLD_NAME_MAX_LENGTH}
 					onkeydown={(event) => {
 						if (event.key === 'Escape') {
@@ -141,11 +151,13 @@
 				/>
 				<div class="flex justify-end gap-2">
 					<Button type="button" variant="ghost" onclick={stopNaming}>Cancel</Button>
-					<Button type="submit" disabled={busy || name.trim() === ''}>Save</Button>
+					<Button type="submit" disabled={busy}>
+						{#if working === 'saving'}<Busy>Saving</Busy>{:else}Save{/if}
+					</Button>
 				</div>
 			</form>
 		{:else}
-			<Button variant="outline" onclick={startNaming}>Save version as…</Button>
+			<Button variant="outline" onclick={startNaming}>Save version as...</Button>
 		{/if}
 		<section aria-labelledby="versions" class="flex flex-col gap-3">
 			<h3 id="versions" class="text-fg-muted {EYEBROW}">Versions</h3>
@@ -183,14 +195,16 @@
 					{/each}
 				</ul>
 				{#if versions.length === 0}
-					<p class="text-fg-muted text-sm">A version is kept each day this world is edited.</p>
+					<p class="text-fg-muted text-sm">No versions yet.</p>
 				{/if}
 			{/if}
 		</section>
 	</div>
 	{#if chosen !== CURRENT}
 		<div class="flex flex-col gap-2 border-t p-3">
-			<Button onclick={restore} disabled={busy}>Restore this version</Button>
+			<Button onclick={restore} disabled={busy}>
+				{#if working === 'restoring'}<Busy>Restoring</Busy>{:else}Restore this version{/if}
+			</Button>
 			<p class="text-fg-muted text-xs">Restoring adds it as a new change, so you can undo it.</p>
 		</div>
 	{/if}

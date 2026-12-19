@@ -71,7 +71,7 @@ describe('loading bar', () => {
 		await expect.element(bar()).toBeVisible();
 		await expect.element(bar()).not.toHaveAttribute('aria-valuenow');
 		await expect.poll(() => readout()).toMatch(/^Updating the map\s+\d+\.\d{2} s$/);
-		expect(said()).toBe('Updating the map…');
+		expect(said()).toBe('Updating the map...');
 		// The counter runs.
 		const first = Number.parseFloat(time() ?? '');
 		expect(first).toBeGreaterThanOrEqual(UNDERWAY_MS / MS_PER_SECOND);

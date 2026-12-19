@@ -1,7 +1,8 @@
 // The app's own styles: where the pointer sits, and what takes a click, is CSS.
 import '../../routes/layout.css';
+import { MapRenderer } from '@map/render-pixi';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import CanvasPart from '../testing/canvas-part.svelte';
@@ -77,6 +78,19 @@ async function nameByKeyboard(text: string, noun = 'land'): Promise<void> {
 	await userEvent.keyboard(`${text}{Enter}`);
 }
 
+// Regression: where the renderer could not start (no WebGL 2), the canvas stayed the color of the
+// sea, every tool still answering, and nothing said why no map came.
+it('says the map cannot be drawn in a browser whose renderer will not start', async () => {
+	const start = vi.spyOn(MapRenderer, 'create').mockRejectedValue(new Error('WebGL 2 unavailable'));
+	const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+	onTestFinished(() => {
+		start.mockRestore();
+		quiet.mockRestore();
+	});
+	render(EditorPart, { component: CanvasPart, editor: new Editor(testWorld(), immediateEngine) });
+	await expect.element(page.getByText('This browser cannot draw the map.')).toBeVisible();
+	expect((await axe.run(document.body)).violations).toEqual([]);
+});
 describe('map canvas, before the map is drawn', () => {
 	// Regression: until the renderer's first frame the page's own color showed, then the map.
 	it('stands on the world’s open sea once its style is known, so the page never shows through', async () => {

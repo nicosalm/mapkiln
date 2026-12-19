@@ -1,6 +1,6 @@
 // Reports, as the person sending one meets them (PLAN D86, D130): of a world, its reasons those
 // a world is flagged for, a copyright claim among them, which is sent as a copyright notice; of
-// a person, their photo, their name, impersonation or spam. Each reason says what it covers.
+// a person, their photo, their name, impersonation or spam, each by its standard name.
 import { FLAG_KINDS, type FlagKind, flagWorld } from '../gallery/flags';
 import { ShownError } from '../worlds/cloud';
 
@@ -13,27 +13,20 @@ export type AccountReportKind = (typeof ACCOUNT_REPORT_KINDS)[number];
 
 export interface Reason {
 	label: string;
-	says: string;
 }
 
 export const WORLD_REASONS: Record<FlagKind, Reason> = {
-	offensive: {
-		label: 'Inappropriate content',
-		says: 'Hateful, sexual or violent names, descriptions or drawings.',
-	},
-	spam: { label: 'Spam', says: 'Listed to advertise, or to send people somewhere else.' },
-	copyright: {
-		label: 'Copyright',
-		says: 'It copies a work whose rights you hold. You send a copyright notice.',
-	},
-	other: { label: 'Something else', says: 'Something else that breaks the terms.' },
+	offensive: { label: 'Inappropriate content' },
+	spam: { label: 'Spam' },
+	copyright: { label: 'Copyright infringement' },
+	other: { label: 'Other' },
 };
 
 export const ACCOUNT_REASONS: Record<AccountReportKind, Reason> = {
-	photo: { label: 'Inappropriate photo', says: 'Hateful, sexual or violent.' },
-	name: { label: 'Inappropriate name', says: 'Hateful, sexual or violent.' },
-	impersonation: { label: 'Impersonation', says: 'Pretends to be someone else, or MapKiln.' },
-	spam: { label: 'Spam', says: 'Made to advertise, or to send people somewhere else.' },
+	photo: { label: 'Inappropriate photo' },
+	name: { label: 'Inappropriate name' },
+	impersonation: { label: 'Impersonation' },
+	spam: { label: 'Spam' },
 };
 
 /** The reasons a target is reported for, in the order they are offered. */

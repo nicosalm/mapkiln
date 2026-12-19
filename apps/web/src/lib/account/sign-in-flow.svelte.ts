@@ -1,7 +1,9 @@
 // Signing in and signing up, one flow for both (PLAN D53): a provider, a passkey, or a code sent
 // by email. Signing in with a code makes the account the first time; the bot check at sign-up
 // (D95) gives a token that goes with each request Supabase checks.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
+import { notify } from '../notify';
+import type { Supabase } from '../supabase/types';
 import { forgetAttempt, type Provider, rememberAttempt } from './sign-in-methods';
 
 /** The length of the code Supabase sends (`auth.email.otp_length` in supabase/config.toml). */
@@ -34,10 +36,12 @@ const isCancelledPasskey = (error: FlowError) =>
 export class SignInFlow {
 	step = $state<SignInStep>({ kind: 'choose' });
 	busy = $state(false);
+	/** Whether the work under way is a code being sent, rather than signing in. */
+	sending = $state(false);
 	error = $state<string | undefined>(undefined);
 
 	constructor(
-		private readonly client: SupabaseClient,
+		private readonly client: Supabase,
 		/** Where a provider sends the person back to. */
 		private readonly returnUrl: () => string,
 		/** The bot check's next token, when the deployment asks for one. */
@@ -46,14 +50,20 @@ export class SignInFlow {
 
 	async sendCode(rawEmail: string): Promise<void> {
 		const email = rawEmail.trim();
+		// Sent again from the step that asks for it, the page does not change: the new code is said.
+		const again = this.step.kind === 'code';
+		this.sending = true;
 		await this.run('email', async () => {
 			const { error } = await this.client.auth.signInWithOtp({
 				email,
 				options: { shouldCreateUser: true, captchaToken: await this.captchaToken() },
 			});
-			if (!error) this.step = { kind: 'code', email };
+			if (error) return error;
+			this.step = { kind: 'code', email };
+			if (again) notify.success('New code sent', { description: `Check ${email}.` });
 			return error;
 		});
+		this.sending = false;
 	}
 
 	async verifyCode(rawCode: string): Promise<void> {

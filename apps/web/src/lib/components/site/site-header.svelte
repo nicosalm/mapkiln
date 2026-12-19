@@ -13,9 +13,10 @@
 	import { untrack } from 'svelte';
 	import MenuButton from '../../editor/menu-button.svelte';
 	import { BAR_BAND, BAR_HEIGHT, HELD } from '../../styles/surfaces.js';
-	import { startDrawing } from '../../worlds/start-drawing.js';
+	import { startDrawing, starting } from '../../worlds/start-drawing.svelte.js';
 	import AccountControl from '../account/account-control.svelte';
 	import Wordmark from '../brand/wordmark.svelte';
+	import Busy from '../busy.svelte';
 	import { Button } from '../ui/button/index.js';
 	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
 	import { HERO_START_ID, SITE_COLUMN, SITE_NAV } from './site.js';
@@ -94,7 +95,9 @@
 				>
 					<div class="overflow-hidden">
 						<div class={BUTTON_TRAIL}>
-							<Button onclick={() => startDrawing()}>Start drawing</Button>
+							<Button onclick={() => startDrawing()}>
+								{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
+							</Button>
 						</div>
 					</div>
 				</div>

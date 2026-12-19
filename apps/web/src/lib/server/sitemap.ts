@@ -2,8 +2,9 @@
 // the site's public pages and the page of each world listed in the gallery, with when it last
 // changed. The robots file lets every page be fetched, since a page kept out of search says so
 // itself in its answer, and names the sitemap at the site's own address alone.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { PUBLIC_PAGES } from '../components/site/site';
+import type { Supabase } from '../supabase/types';
 import { check } from '../worlds/cloud';
 import { escapeHtml } from './head';
 import { onSite } from './indexing';
@@ -26,7 +27,7 @@ interface WorldRow {
 
 /** The listed worlds, the latest listed first, up to what one sitemap holds beside the site's pages. */
 export async function sitemapWorlds(
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	most = SITEMAP_MAX_ADDRESSES - PUBLIC_PAGES.length,
 ): Promise<SitemapWorld[]> {
 	const worlds: SitemapWorld[] = [];

@@ -7,6 +7,7 @@
 	import { SITE } from '@map/shared';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
+	import Busy from '#lib/components/busy.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
 	import {
@@ -26,7 +27,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
-	import { startDrawing } from '#lib/worlds/start-drawing.js';
+	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
 	const scheme = $derived(shownScheme());
 	const dark = $derived(scheme === 'dark');
@@ -87,7 +88,9 @@
 		<p class={LEDE}>{PUBLIC_PAGE_WORDS[HOME_PATH].summary}</p>
 		<!-- A phone is led to the gallery (PLAN D94): the editor needs a larger screen, and worlds are viewed by touch. -->
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-			<Button id={HERO_START_ID} size="lg" onclick={() => startDrawing()} class="max-sm:hidden">Start drawing</Button>
+			<Button id={HERO_START_ID} size="lg" onclick={() => startDrawing()} class="max-sm:hidden">
+				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
+			</Button>
 			<Button href={GALLERY_PATH} size="lg" class="sm:hidden">Browse the gallery</Button>
 			<a href={GALLERY_PATH} class="{TEXT_LINK} max-sm:hidden">Browse the gallery</a>
 		</div>
@@ -282,8 +285,12 @@
 	<section aria-labelledby="start" class="flex flex-col items-start gap-5 max-sm:hidden">
 		<h2 id="start" class={H2}>Start with a blank world or a continent generated from a seed.</h2>
 		<div class="flex flex-wrap items-center gap-3">
-			<Button size="lg" onclick={() => startDrawing()}>Start drawing</Button>
-			<Button size="lg" variant="outline" onclick={() => startDrawing('starter')}>Starter continent</Button>
+			<Button size="lg" onclick={() => startDrawing()}>
+				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
+			</Button>
+			<Button size="lg" variant="outline" onclick={() => startDrawing('starter')}>
+				{#if starting.now === 'starter'}<Busy>Starting</Busy>{:else}Starter continent{/if}
+			</Button>
 		</div>
 	</section>
 </div>

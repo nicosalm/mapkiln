@@ -5,6 +5,7 @@
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import type { Role } from '@map/sync';
+	import Busy from '#lib/components/busy.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { MENU_WIDTH, PAGE_CARD } from '#lib/styles/surfaces.js';
@@ -22,6 +23,7 @@
 		onpress,
 		onrename,
 		onexport,
+		exporting = false,
 		ondelete,
 		cloud = false,
 		shared,
@@ -43,6 +45,8 @@
 		onrename?: () => void;
 		/** Downloads a backup; absent where the person only views the world, and takes no copy of it. */
 		onexport?: () => void;
+		/** Whether a backup of the world is being made. */
+		exporting?: boolean;
 		/** Deletes a guest's world, or moves a cloud world to the trash; absent where neither may be done. */
 		ondelete?: () => void;
 		/** Kept in the account rather than this browser: it needs no backup nudge (PLAN D36). */
@@ -76,7 +80,9 @@
 		<div class="flex flex-col gap-1 p-4 pr-12">
 			<h2 class="truncate text-sm font-medium">{world.name}</h2>
 			<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>
-			{#if sharedLine}
+			{#if exporting}
+				<p class="text-fg-muted text-xs" role="status"><Busy>Exporting</Busy></p>
+			{:else if sharedLine}
 				<p class="text-fg-muted text-xs">{sharedLine}</p>
 			{:else if !cloud}
 				<p class={['text-xs', backup.stale ? 'text-fg' : 'text-fg-muted']}>{backup.label}</p>
@@ -97,7 +103,7 @@
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="end" class={MENU_WIDTH}>
 				{#if onshare}
-					<DropdownMenu.Item onSelect={onshare}><UsersIcon />Share</DropdownMenu.Item>
+					<DropdownMenu.Item onSelect={onshare}><UsersIcon />{shared ? 'Members' : 'Share'}</DropdownMenu.Item>
 				{/if}
 				{#if onrename}<DropdownMenu.Item onSelect={onrename}><PencilIcon />Rename</DropdownMenu.Item>{/if}
 				{#if onexport}<DropdownMenu.Item onSelect={onexport}><DownloadIcon />Export backup</DropdownMenu.Item>{/if}

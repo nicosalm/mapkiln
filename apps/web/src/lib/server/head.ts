@@ -24,7 +24,7 @@ export const INITIAL_MODE_SCRIPT = `<script>${createInitialModeExpression(MODE_O
 
 /** The most of a world's description its summary carries: about what a search result or a link's preview shows. */
 export const SUMMARY_MAX_LENGTH = 200;
-const ELLIPSIS = '…';
+export const ELLIPSIS = '...';
 /** The scheme a link's preview shows a world's card in. */
 const PREVIEW_SCHEME = 'light';
 

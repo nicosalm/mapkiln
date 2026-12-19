@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { notify } from '../notify';
 import { SignInFlow } from './sign-in-flow.svelte';
 import { confirmAttempt, lastUsedMethod } from './sign-in-methods';
 
@@ -44,6 +45,38 @@ describe('sign-in flow', () => {
 			type: 'email',
 		});
 		expect(flow.error).toBeUndefined();
+	});
+
+	// Regression: a new code sent from the code step changed nothing on the page.
+	it('says a new code was sent, and only when one is sent again', async () => {
+		const said = vi.spyOn(notify, 'success').mockImplementation(() => 0);
+		onTestFinished(() => {
+			said.mockRestore();
+		});
+		const { flow } = fakeAuth();
+		await flow.sendCode('ada@example.com');
+		expect(said).not.toHaveBeenCalled();
+		await flow.sendCode('ada@example.com');
+		expect(said).toHaveBeenCalledExactlyOnceWith('New code sent', {
+			description: 'Check ada@example.com.',
+		});
+	});
+
+	it('says a code is being sent while it is, apart from signing in', async () => {
+		let answer: (value: { data: object; error: null }) => void = () => {};
+		const { flow } = fakeAuth({
+			signInWithOtp: vi.fn(() => new Promise((resolve) => (answer = resolve))),
+		});
+		const sent = flow.sendCode('ada@example.com');
+		await vi.waitFor(() => expect(flow.sending).toBe(true));
+		expect(flow.busy).toBe(true);
+		answer({ data: {}, error: null });
+		await sent;
+		expect(flow.sending).toBe(false);
+		const signingIn = flow.verifyCode('123456');
+		expect(flow.busy).toBe(true);
+		expect(flow.sending).toBe(false);
+		await signingIn;
 	});
 
 	it('says plainly what went wrong, and stays on the step', async () => {

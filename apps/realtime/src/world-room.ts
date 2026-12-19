@@ -113,7 +113,14 @@ export class WorldRoom extends DurableObject<Env> {
 			return;
 		}
 		if (typeof message === 'string') return;
-		this.receive(ws, attachment, new Uint8Array(message));
+		try {
+			this.receive(ws, attachment, new Uint8Array(message));
+		} catch (error) {
+			// A frame the room cannot read comes from no client of this app: its socket is closed,
+			// and the room goes on for everyone else.
+			console.error('closing a socket that sent an unreadable frame', error);
+			this.closeQuietly(ws, CloseCode.badRequest, 'Unreadable frame');
+		}
 	}
 
 	override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
@@ -275,8 +282,12 @@ export class WorldRoom extends DurableObject<Env> {
 
 	/** Closes a socket for its client to connect again, which asks afresh who it is. */
 	private sendBack(ws: WebSocket) {
+		this.closeQuietly(ws, CloseCode.tryAgain, 'Try again');
+	}
+
+	private closeQuietly(ws: WebSocket, code: number, reason: string) {
 		try {
-			ws.close(CloseCode.tryAgain, 'Try again');
+			ws.close(code, reason);
 		} catch {
 			// Already closed, by a refusal or by the client.
 		}

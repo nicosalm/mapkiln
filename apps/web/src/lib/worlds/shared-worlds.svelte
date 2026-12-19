@@ -20,6 +20,7 @@
 		onpress,
 		onrename,
 		onexport,
+		exporting,
 		onshare,
 	}: {
 		worlds: CloudWorld[];
@@ -31,6 +32,8 @@
 		onpress: (id: string) => void;
 		onrename: (world: CloudWorld) => void;
 		onexport: (world: CloudWorld) => void;
+		/** The world whose backup is being made, if one is. */
+		exporting?: string;
 		/** Shows who is in it, and lets the person leave. */
 		onshare: (world: CloudWorld) => void;
 	} = $props();
@@ -51,6 +54,7 @@
 						onpress={() => onpress(world.id)}
 						onrename={world.role === 'editor' ? () => onrename(world) : undefined}
 						onexport={world.role === 'editor' ? () => onexport(world) : undefined}
+						exporting={exporting === world.id}
 						onshare={() => onshare(world)}
 						cloud
 						shared={{ ownerName: world.ownerName, role: world.role }}

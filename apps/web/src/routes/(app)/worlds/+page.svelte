@@ -6,13 +6,14 @@
 	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { onMount } from 'svelte';
-	import { type Entitlements, hasRoom, myEntitlements, quota } from '#lib/account/entitlements.js';
+	import { type Entitlements, hasRoom, holdsEveryFeature, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import Busy from '#lib/components/busy.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
 	import PageTabs from '#lib/components/site/page-tabs.svelte';
-	import { WORLDS_PATH } from '#lib/components/site/site.js';
+	import { PRICING_PATH, WORLDS_PATH } from '#lib/components/site/site.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -42,14 +43,19 @@
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { sharingLine } from '#lib/worlds/sharing-line.js';
-	import { protectStorage, startWorld } from '#lib/worlds/start.js';
+	import { protectStorage } from '#lib/worlds/start.js';
+	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { storageKept } from '#lib/worlds/storage.js';
 	import TrashedWorldCard from '#lib/worlds/trashed-world-card.svelte';
 	import WorldCard from '#lib/worlds/world-card.svelte';
+	import { WorldChanges } from '#lib/worlds/world-changes.svelte.js';
 	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
 	import { deleteWorld, exportWorld, importWorld, renameWorld, STARTER_OFFERED } from '#lib/worlds/worlds.js';
 	import { goto, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
+
+	/** Where the list says something in place of worlds: none yet, or none that could be listed. */
+	const EMPTY_STATE = 'bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center';
 
 	let worlds = $state.raw<WorldSummary[] | undefined>();
 	/** For someone signed in: worlds others share with them, and their own in the trash. */
@@ -123,11 +129,18 @@
 		cloud = true;
 	}
 
+	/** How many lists have been asked for: only the newest is shown, in whatever order they arrive. */
+	let listings = 0;
+	/** The worlds could not be listed, and none listed before are there to show. */
+	let listFailed = $state(false);
+
 	/**
 	 * Lists the worlds anew. Each list is shown with its pictures read, so the cards and their
 	 * pictures come in one frame.
 	 */
 	async function refresh() {
+		listings += 1;
+		const asked = listings;
 		const signedInTo = await signedIn();
 		if (signedInTo) {
 			const [all, held] = await Promise.all([
@@ -135,11 +148,12 @@
 				myEntitlements(signedInTo.cloud.client).catch(() => undefined),
 			]);
 			const listed = { worlds: all, entitlements: held };
-			keepWorlds(signedInTo.account.id, listed);
 			await previews.load(
 				all.map((world) => world.id),
 				thumbnailsOf(all),
 			);
+			if (asked !== listings) return;
+			keepWorlds(signedInTo.account.id, listed);
 			showCloud(listed);
 		} else {
 			const [local, storage] = await Promise.all([listWorlds(), storageKept()]);
@@ -147,6 +161,7 @@
 				local.map((world) => world.id),
 				new Map(),
 			);
+			if (asked !== listings) return;
 			worlds = local;
 			owned = new Map();
 			entitlements = undefined;
@@ -157,6 +172,15 @@
 		}
 		now = Date.now();
 		listedAnew = true;
+		listFailed = false;
+	}
+
+	/** Lists the worlds again; a list that cannot be read leaves the last one shown. */
+	function relist(): Promise<void> {
+		return refresh().catch((error: unknown) => {
+			console.error('Listing the worlds failed', error);
+			if (worlds === undefined) listFailed = true;
+		});
 	}
 
 	// What this browser holds of the session is read now, where the root layout reads it once the page is up.
@@ -184,14 +208,18 @@
 		prefetcher.whenIdle(latest.id);
 	}
 
+	/** Whether a world file is being imported. */
+	let importing = $state(false);
+
 	async function onFileChosen(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		input.value = '';
-		if (!file) return;
+		if (!file || importing) return;
+		importing = true;
 		try {
 			await importWorld(file);
-			await refresh();
+			await relist();
 			notify.success(`Imported “${file.name.replace(WORLD_FILE_EXTENSION, '')}”`);
 			void protectStorage();
 		} catch (error) {
@@ -203,15 +231,18 @@
 			notify.error('Could not import that file', {
 				description: error instanceof WorldFileError ? error.message : 'It may be damaged or not a world file.',
 			});
+		} finally {
+			importing = false;
 		}
 	}
 
+	// A dialog stays open while what it asked for is under way.
 	function closeRenameUnless(open: boolean) {
-		if (!open) renaming = undefined;
+		if (!open && !changes.busy) renaming = undefined;
 	}
 
 	function closeDeleteUnless(open: boolean) {
-		if (!open) deleting = undefined;
+		if (!open && !changes.busy) deleting = undefined;
 	}
 
 	function startRename(world: WorldSummary) {
@@ -219,29 +250,19 @@
 		renameValue = world.name;
 	}
 
-	/** Makes a change to a world and lists the worlds again; says so where it could not be made. */
-	async function change(apply: () => Promise<void>, failure: string): Promise<boolean> {
-		try {
-			await apply();
-			await refresh();
-			return true;
-		} catch {
-			notify.error(failure);
-			return false;
-		}
-	}
+	const changes = new WorldChanges(refresh);
 
 	async function confirmRename(event: SubmitEvent) {
 		event.preventDefault();
 		if (!renaming) return;
 		const { id } = renaming;
-		if (await change(() => renameWorld(id, renameValue), 'Could not rename this world')) renaming = undefined;
+		if (await changes.run(() => renameWorld(id, renameValue), 'Could not rename this world')) renaming = undefined;
 	}
 
 	async function confirmDelete() {
 		if (!deleting) return;
 		const { id, name } = deleting;
-		const moved = await change(
+		const moved = await changes.run(
 			async () => {
 				// A world made ready for opening is let go of first: its document must be closed to be deleted.
 				await prefetcher.drop(id);
@@ -259,7 +280,7 @@
 	async function restore(world: CloudWorld) {
 		const signedInTo = await signedIn();
 		if (!signedInTo) return;
-		const restored = await change(() => restoreCloudWorld(signedInTo.cloud.client, world.id), 'Could not restore this world');
+		const restored = await changes.run(() => restoreCloudWorld(signedInTo.cloud.client, world.id), 'Could not restore this world');
 		if (restored) notify.success(`Restored “${world.name}”`);
 	}
 
@@ -268,7 +289,7 @@
 		const { id, name } = erasing;
 		const signedInTo = await signedIn();
 		if (!signedInTo) return;
-		const erased = await change(async () => {
+		const erased = await changes.run(async () => {
 			await deleteCloudWorld(signedInTo.cloud.client, id);
 			// What this browser holds of the world goes too.
 			await deleteWorld(id);
@@ -278,21 +299,30 @@
 		notify.success(`Deleted “${name}” permanently`);
 	}
 
+	/** The world whose backup is being made from its card: one at a time, its card saying so. */
+	let exporting = $state<string>();
+
 	async function exportFromList(world: WorldSummary) {
+		if (exporting) return;
+		exporting = world.id;
 		try {
 			await exportWorld(world.id);
-			await refresh();
-			notify.success('Backup downloaded');
 		} catch {
 			notify.error('Could not export this world', {
 				description: 'Open it and export from the editor to save what this browser has.',
 			});
+			return;
+		} finally {
+			exporting = undefined;
 		}
+		notify.success('Backup downloaded');
+		// The card says when the world was last backed up.
+		void relist();
 	}
 
 	onMount(() => {
-		void refresh().then(prepareAhead);
-		const stopListening = claims.onClaimed(() => void refresh());
+		void relist().then(prepareAhead);
+		const stopListening = claims.onClaimed(() => void relist());
 		return () => {
 			stopListening();
 			previews.destroy();
@@ -313,11 +343,11 @@
 
 	// The cards say how each world is shared: read again once the dialog closes.
 	$effect(() => {
-		if (!shareOpen && sharing) void refresh();
+		if (!shareOpen && sharing) void relist();
 	});
 </script>
 
-{#snippet limited(label: string, variant: 'default' | 'outline', Icon: typeof PlusIcon, onpress: () => void)}
+{#snippet limited(label: string, variant: 'default' | 'outline', Icon: typeof PlusIcon, onpress: () => void, busy?: string)}
 	<Tooltip.Root disabled={!atWorldLimit}>
 		<Tooltip.Trigger>
 			{#snippet child({ props })}
@@ -331,7 +361,7 @@
 					}}
 				>
 					<Icon />
-					{label}
+					{#if busy}<Busy>{busy}</Busy>{:else}{label}{/if}
 				</Button>
 			{/snippet}
 		</Tooltip.Trigger>
@@ -347,17 +377,17 @@
 				{#snippet child({ props })}
 					<Button {...props}>
 						<PlusIcon />
-						New world
+						{#if starting.now}<Busy>Starting</Busy>{:else}New world{/if}
 					</Button>
 				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content {align} class={MENU_WIDTH}>
-				<DropdownMenu.Item onSelect={() => void startWorld('blank')}><SquareDashedIcon />Blank world</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => void startWorld('starter')}><SproutIcon />Starter continent</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => void startDrawing('blank')}><SquareDashedIcon />Blank world</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => void startDrawing('starter')}><SproutIcon />Starter continent</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	{:else}
-		{@render limited('New world', 'default', PlusIcon, () => void startWorld())}
+		{@render limited('New world', 'default', PlusIcon, () => void startDrawing(), starting.now ? 'Starting' : undefined)}
 	{/if}
 {/snippet}
 
@@ -372,7 +402,7 @@
 		{/if}
 		<!-- A phone cannot use the editor, so the page there makes no world. -->
 		<div class="flex items-center gap-2 max-sm:hidden">
-			{@render limited('Import', 'outline', UploadIcon, () => fileInput?.click())}
+			{@render limited('Import', 'outline', UploadIcon, () => fileInput?.click(), importing ? 'Importing' : undefined)}
 			{@render newWorld('end')}
 		</div>
 	{/snippet}
@@ -430,10 +460,21 @@
 					</p>
 				{/if}
 
-				{#if worlds === undefined}
+				{#if worlds === undefined && listFailed}
+					<div class={EMPTY_STATE} role="alert">
+						<p class="text-sm font-medium">Could not list your worlds</p>
+						<Button
+							variant="outline"
+							onclick={() => {
+								listFailed = false;
+								void relist().then(prepareAhead);
+							}}>Try again</Button
+						>
+					</div>
+				{:else if worlds === undefined}
 					<div class="h-24" aria-busy="true"></div>
 				{:else if worlds.length === 0}
-					<div class="bg-surface-raised flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-16 text-center">
+					<div class={EMPTY_STATE}>
 						<p class="text-sm font-medium">No worlds yet</p>
 						<!-- A phone cannot use the editor, so the page there makes no world. -->
 						<div class="max-sm:hidden">{@render newWorld('center')}</div>
@@ -452,6 +493,7 @@
 									onpress={() => void prefetcher.prepare(world.id)}
 									onrename={() => startRename(world)}
 									onexport={() => exportFromList(world)}
+									exporting={exporting === world.id}
 									ondelete={() => (deleting = world)}
 									{cloud}
 									sharingLine={owned.has(world.id) ? sharingLine(owned.get(world.id) as CloudWorld) : undefined}
@@ -464,7 +506,9 @@
 				{#if worldsAllowed !== null}
 					<p class="text-fg-muted flex gap-3 text-xs">
 						<span class="tabular-nums">{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
-						<a class="text-fg underline underline-offset-2" href="/pricing">See pricing</a>
+						{#if entitlements && !holdsEveryFeature(entitlements)}
+							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>See pricing</a>
+						{/if}
 					</p>
 				{/if}
 			</section>
@@ -478,6 +522,7 @@
 				onpress={(id) => void prefetcher.prepare(id)}
 				onrename={(world) => startRename(summary(world))}
 				onexport={(world) => exportFromList(summary(world))}
+				{exporting}
 				onshare={(world) => void openShare(world)}
 			/>
 		</div>
@@ -490,7 +535,7 @@
 		worldName={sharing.name}
 		sharing={sharing.state}
 		selfId={accountSession.account?.id ?? ''}
-		onleft={() => void refresh()}
+		onleft={() => void relist()}
 	/>
 {/if}
 
@@ -502,8 +547,10 @@
 			</Dialog.Header>
 			<Input bind:value={renameValue} aria-label="World name" maxlength={WORLD_NAME_MAX_LENGTH} />
 			<Dialog.Footer>
-				<Button type="button" variant="ghost" onclick={() => (renaming = undefined)}>Cancel</Button>
-				<Button type="submit">Save</Button>
+				<Button type="button" variant="ghost" disabled={changes.busy} onclick={() => (renaming = undefined)}>Cancel</Button>
+				<Button type="submit" disabled={changes.busy}>
+					{#if changes.busy}<Busy>Saving</Busy>{:else}Save{/if}
+				</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>
@@ -522,9 +569,9 @@
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<AlertDialog.Action variant="danger" onclick={confirmDelete}>
-				{cloud ? 'Move to trash' : 'Delete'}
+			<AlertDialog.Cancel disabled={changes.busy}>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action variant="danger" disabled={changes.busy} onclick={confirmDelete}>
+				{#if changes.busy}<Busy>{cloud ? 'Moving' : 'Deleting'}</Busy>{:else}{cloud ? 'Move to trash' : 'Delete'}{/if}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
@@ -533,7 +580,7 @@
 <AlertDialog.Root
 	open={erasing !== undefined}
 	onOpenChange={(open) => {
-		if (!open) erasing = undefined;
+		if (!open && !changes.busy) erasing = undefined;
 	}}
 >
 	<AlertDialog.Content>
@@ -542,8 +589,10 @@
 			<AlertDialog.Description>The world and its versions are deleted for everyone it was shared with. This cannot be undone.</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<AlertDialog.Action variant="danger" onclick={confirmErase}>Delete permanently</AlertDialog.Action>
+			<AlertDialog.Cancel disabled={changes.busy}>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action variant="danger" disabled={changes.busy} onclick={confirmErase}>
+				{#if changes.busy}<Busy>Deleting</Busy>{:else}Delete permanently{/if}
+			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

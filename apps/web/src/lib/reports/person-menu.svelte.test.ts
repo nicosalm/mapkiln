@@ -30,7 +30,7 @@ describe('a person’s menu', () => {
 		expect(
 			(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
 		).toEqual([]);
-		await menu.getByRole('menuitem', { name: 'Report…' }).click();
+		await menu.getByRole('menuitem', { name: 'Report...' }).click();
 		await expect.element(page.getByRole('dialog', { name: 'Report Bo Reyes' })).toBeVisible();
 	});
 

@@ -2,7 +2,8 @@
 // auth events and reads the person's profile; while the first answer is out it says so, so a
 // bar never flashes a Sign in button at someone who is signed in, and names the account this
 // browser last saw signed in, so a bar shows its avatar from the first frame.
-import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { Session } from '@supabase/supabase-js';
+import type { Supabase } from '../supabase/types';
 import { photoUrl } from './photo';
 import {
 	forgetAccount,
@@ -50,12 +51,12 @@ export class AccountSession {
 	account = $state<Account | undefined>(undefined);
 	/** While the first answer is out, the account this browser last saw signed in, if any. */
 	remembered = $state<RememberedAccount | undefined>(undefined);
-	private client: SupabaseClient | undefined;
+	private client: Supabase | undefined;
 	private applied = 0;
 	private waiting: (() => void)[] = [];
 
 	/** Starts following the session; later calls do nothing. */
-	start(client: SupabaseClient | undefined): void {
+	start(client: Supabase | undefined): void {
 		if (this.client || this.status === 'unavailable') return;
 		if (!client) {
 			this.settle('unavailable');
@@ -103,7 +104,7 @@ export class AccountSession {
 		await this.client?.auth.signOut({ scope: 'local' });
 	}
 
-	private async apply(client: SupabaseClient, session: Session | null) {
+	private async apply(client: Supabase, session: Session | null) {
 		const turn = ++this.applied;
 		if (!session) {
 			this.account = undefined;

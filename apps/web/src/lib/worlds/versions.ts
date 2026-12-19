@@ -4,9 +4,9 @@
 // change its author can undo, once the world as it stood is kept.
 
 import { migrate, restoreVersion, SCHEMA_VERSION, schemaVersionOf } from '@map/doc';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import * as Y from 'yjs';
 import { photoUrl } from '../account/photo';
+import type { Supabase } from '../supabase/types';
 import type { OpenWorld } from './worlds';
 
 export const VERSION_KINDS = ['daily', 'named', 'restore', 'migration'] as const;
@@ -58,10 +58,7 @@ export function versionsPath(worldId: string, versionId?: string): string {
 }
 
 /** A world's versions, newest first. */
-export async function listVersions(
-	client: SupabaseClient,
-	worldId: string,
-): Promise<WorldVersion[]> {
+export async function listVersions(client: Supabase, worldId: string): Promise<WorldVersion[]> {
 	const { data, error } = await client.rpc('world_history', { p_world_id: worldId });
 	if (error) throw new Error(error.message);
 	return ((data as HistoryRow[] | null) ?? []).map((row) => ({

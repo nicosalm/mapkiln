@@ -1,8 +1,9 @@
 // Redeeming a grant code on the server (PLAN D88): a few tries a minute for each account and for
 // each address, held by Cloudflare's rate limiter before Postgres is asked, then the code claimed
 // and the tier written in one step.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { REDEEM_MESSAGES } from '../account/codes';
+import type { Supabase } from '../supabase/types';
 
 /** Postgres's SQLSTATE where a code redeems nothing (`no_data_found`). */
 const NOTHING = 'P0002';
@@ -16,7 +17,7 @@ export interface RedeemAnswer {
 }
 
 export async function redeemFor(
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	limiter: Limiter,
 	who: { accountId: string; address: string },
 	code: string,

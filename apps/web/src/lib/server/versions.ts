@@ -3,8 +3,8 @@
 // Postgres only where they may edit the world. Read back the same way, for restoring.
 
 import { versionObject, WORLD_MAX_BYTES } from '@map/sync';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
+import type { Supabase } from '../supabase/types';
 import { type PersonVersionKind, VERSION_FORM } from '../worlds/versions';
 
 /** What of R2 the versions use. */
@@ -47,7 +47,7 @@ export async function readVersionUpload(form: FormData): Promise<VersionUpload |
 export type StoredVersion = { id: string } | 'forbidden' | 'limit';
 
 /** A world's versions as Postgres lists them, to those who may edit it alone: none for anyone else. */
-async function listed(supabase: SupabaseClient, worldId: string): Promise<string[] | undefined> {
+async function listed(supabase: Supabase, worldId: string): Promise<string[] | undefined> {
 	const { data, error } = await supabase.rpc('world_history', { p_world_id: worldId });
 	return error ? undefined : ((data as { id: string }[] | null) ?? []).map(({ id }) => id);
 }
@@ -59,7 +59,7 @@ async function listed(supabase: SupabaseClient, worldId: string): Promise<string
  */
 export async function storeVersion(
 	blobs: VersionBlobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	upload: VersionUpload,
 ): Promise<StoredVersion> {
@@ -83,7 +83,7 @@ export async function storeVersion(
 /** A version's state, for someone who may edit its world; none for anyone else, or another world's. */
 export async function readVersion(
 	blobs: VersionBlobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	versionId: string,
 ): Promise<R2ObjectBody | undefined> {

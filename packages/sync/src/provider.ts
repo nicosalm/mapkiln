@@ -117,8 +117,7 @@ export class RoomProvider {
 		this.stopped = true;
 		timers.clearTimeout(this.retry);
 		this.socket?.close();
-		this.socket = undefined;
-		this.welcomed = false;
+		this.dropSocket();
 		this.update({ connection: 'paused' });
 	}
 
@@ -166,12 +165,16 @@ export class RoomProvider {
 		};
 	}
 
-	private onClose(code: number) {
+	/** Forgets the socket. What the room never said it stored goes again with the next sync step 2. */
+	private dropSocket() {
 		this.socket = undefined;
 		this.welcomed = false;
-		// What the room never said it stored goes again with the next sync step 2.
 		if (this.pending > 0) this.offlineEdits = true;
 		this.pending = 0;
+	}
+
+	private onClose(code: number) {
+		this.dropSocket();
 		if (this.stopped) return;
 		const final = FINAL_CLOSES.get(code);
 		if (final) {

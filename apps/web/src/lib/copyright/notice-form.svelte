@@ -8,20 +8,27 @@
 	import { untrack } from 'svelte';
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
+	import * as Dialog from '../components/ui/dialog/index.js';
 	import NoticeFields, { type NoticeField } from './notice-fields.svelte';
 	import { NOTICE_MESSAGES, NoticeSchema, sendNotice } from './notices';
 
 	let {
 		send = fetch,
 		initial = {},
+		inDialog = false,
+		oncancel,
 	}: {
 		send?: typeof fetch;
 		/** Fields already known where the form is opened, such as the world's link from a report. */
 		initial?: Record<string, string>;
+		/** Set in a dialog, at the dialog's size and across its width, rather than in a page's reading column. */
+		inDialog?: boolean;
+		/** Closes the dialog the form is set in, which then ends in the dialog's footer. */
+		oncancel?: () => void;
 	} = $props();
 
 	const FIELDS: NoticeField[] = [
-		{ key: 'world', label: 'World link', placeholder: `${SITE.url}/w/…` },
+		{ key: 'world', label: 'World link', placeholder: `${SITE.url}/w/...` },
 		{ key: 'work', label: 'Copyrighted work', long: true },
 		{ key: 'infringing', label: 'Infringing material', long: true },
 		{ key: 'name', label: 'Your name', autocomplete: 'name' },
@@ -53,15 +60,19 @@
 </script>
 
 {#if sent}
-	<p role="status">
+	<p role="status" class={inDialog ? 'text-sm' : undefined}>
 		Your notice was sent. MapKiln’s staff read each one, and write to the address you gave if they need to know more.
 	</p>
 {:else}
-	<form class="flex max-w-xl flex-col gap-5 text-base" aria-label="Copyright notice" onsubmit={submit}>
+	<form
+		class={inDialog ? 'flex flex-col gap-4 text-sm' : 'flex max-w-xl flex-col gap-5 text-base'}
+		aria-label="Copyright notice"
+		onsubmit={submit}
+	>
 		<NoticeFields fields={FIELDS} bind:values prefix="notice" disabled={busy} />
 		<div class="flex flex-col gap-2">
 			<p>Typing your name below signs this notice. By signing it you state that:</p>
-			<ul>
+			<ul class="flex list-disc flex-col gap-1 pl-5">
 				<li>
 					you believe in good faith that the use you complain of is not authorized by the copyright’s owner, its agent or
 					the law;
@@ -74,8 +85,17 @@
 		</div>
 		<NoticeFields fields={SIGNATURE} bind:values prefix="notice" disabled={busy} />
 		{#if message}<p role="alert" class="text-danger-text text-sm">{message}</p>{/if}
-		<Button type="submit" size="lg" class="self-start" disabled={busy}>
-			{#if busy}<Busy>Sending</Busy>{:else}Send notice{/if}
-		</Button>
+		{#if inDialog}
+			<Dialog.Footer>
+				{#if oncancel}<Button type="button" variant="ghost" onclick={oncancel}>Cancel</Button>{/if}
+				<Button type="submit" disabled={busy}>
+					{#if busy}<Busy>Sending</Busy>{:else}Send notice{/if}
+				</Button>
+			</Dialog.Footer>
+		{:else}
+			<Button type="submit" size="lg" class="self-start" disabled={busy}>
+				{#if busy}<Busy>Sending</Busy>{:else}Send notice{/if}
+			</Button>
+		{/if}
 	</form>
 {/if}

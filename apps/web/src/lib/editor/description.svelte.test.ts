@@ -186,6 +186,13 @@ describe('a named thing’s description', () => {
 		point();
 		await expect.poll(() => cueOf()?.textContent).toBe('Upriver from Wick');
 		expect(document.querySelector('[data-slot="point-cue"]')?.textContent).toContain('Holt');
+		// Regression: a mention that cannot be followed from the cue was drawn in the color of a link.
+		const mention = [...(cueOf()?.querySelectorAll('span') ?? [])].find(
+			(span) => span.textContent === 'Wick',
+		);
+		expect(mention && getComputedStyle(mention).color).toBe(
+			getComputedStyle(cueOf() as Element).color,
+		);
 		editor.stage = 'places';
 		editor.rename(wick);
 		editor.commitName('Wickham');

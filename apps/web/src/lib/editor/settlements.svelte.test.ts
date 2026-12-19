@@ -738,6 +738,21 @@ describe('settlements in the editor’s parts', () => {
 		answer();
 	});
 
+	// Regression: over a mark a drag moves its settlement, and the cursor showed only that a click selects.
+	it('shows over a mark that a drag takes its settlement along, where the world may be changed', async () => {
+		const editor = await shown();
+		await put(editor, INLAND, 'Holt');
+		const cursor = () => getComputedStyle(canvas().element()).cursor;
+		for (const tool of ['select', 'point'] as const) {
+			editor.tool = tool;
+			pointer('pointermove', editor.screenOf(INLAND));
+			await expect.poll(cursor).toBe('grab');
+		}
+		editor.stage = 'view';
+		pointer('pointermove', editor.screenOf(INLAND));
+		await expect.poll(cursor).toBe('pointer');
+	});
+
 	it('moves a mark dragged with the pointer, and leaves it where it was on Escape', async () => {
 		const editor = await shown();
 		const holt = await put(editor, INLAND, 'Holt');

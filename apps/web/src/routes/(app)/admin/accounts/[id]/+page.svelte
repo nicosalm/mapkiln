@@ -43,6 +43,8 @@
 </svelte:head>
 
 <div class={PAGE_COLUMN}>
+	<!-- An action posts the page and it is drawn again from the top, where what was done is said. -->
+	{#if form?.done}<p role="status" class="text-sm">{form.done}</p>{/if}
 	<div class="flex items-center gap-4">
 		<Avatar id={account.id} photo={account.photo ? photoUrl(account.photo) : undefined} size="md" tooltip={false} />
 		<div class="flex min-w-0 flex-col gap-1.5">

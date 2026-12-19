@@ -75,7 +75,7 @@ test('exports the map as an image of the size chosen and as an SVG document', as
 
 	const exportMenu = page.getByRole('button', { name: 'Export', exact: true });
 	await exportMenu.click();
-	await page.getByRole('menuitem', { name: 'Export image…' }).click();
+	await page.getByRole('menuitem', { name: 'Export image...' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Export image' });
 	await dialog.getByRole('radio', { name: '2K' }).click();
 	await expect(dialog.getByText(`${TWO_K.width} × ${TWO_K.height} px`)).toBeVisible();
@@ -91,7 +91,7 @@ test('exports the map as an image of the size chosen and as an SVG document', as
 	await expect(dialog).toBeHidden();
 
 	await exportMenu.click();
-	await page.getByRole('menuitem', { name: 'Export SVG…' }).click();
+	await page.getByRole('menuitem', { name: 'Export SVG...' }).click();
 	downloading = page.waitForEvent('download', { timeout: 120_000 });
 	await page
 		.getByRole('dialog', { name: 'Export SVG' })
@@ -116,7 +116,7 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 	).toBeVisible();
 
 	await exportMenuOf(page).click();
-	await page.getByRole('menuitem', { name: 'Export image…' }).click();
+	await page.getByRole('menuitem', { name: 'Export image...' }).click();
 	const image = page.getByRole('dialog', { name: 'Export image' });
 	const eightK = image.getByRole('radio', { name: '8K' });
 	await expect(eightK).toHaveAttribute('aria-disabled', 'true');
@@ -130,7 +130,7 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 	await expect(image).toBeHidden();
 
 	await exportMenuOf(page).click();
-	await page.getByRole('menuitem', { name: 'Export SVG…' }).click();
+	await page.getByRole('menuitem', { name: 'Export SVG...' }).click();
 	const vector = page.getByRole('dialog', { name: 'Export SVG' });
 	await expect(vector).toContainText('SVG export comes with Supporter.');
 	await expect(vector.getByRole('link', { name: 'See pricing' })).toHaveAttribute(
@@ -152,14 +152,14 @@ test('a world whose owner holds a plan is exported as that plan allows: at 8K, a
 	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
 
 	await exportMenuOf(page).click();
-	await page.getByRole('menuitem', { name: 'Export image…' }).click();
+	await page.getByRole('menuitem', { name: 'Export image...' }).click();
 	const image = page.getByRole('dialog', { name: 'Export image' });
 	await expect(image.getByRole('radio', { name: '8K' })).not.toHaveAttribute('aria-disabled');
 	await image.getByRole('button', { name: 'Cancel' }).click();
 	await expect(image).toBeHidden();
 
 	await exportMenuOf(page).click();
-	await page.getByRole('menuitem', { name: 'Export SVG…' }).click();
+	await page.getByRole('menuitem', { name: 'Export SVG...' }).click();
 	const downloading = page.waitForEvent('download', { timeout: 120_000 });
 	await page
 		.getByRole('dialog', { name: 'Export SVG' })

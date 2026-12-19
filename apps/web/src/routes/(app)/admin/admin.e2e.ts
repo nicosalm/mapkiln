@@ -109,11 +109,13 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await plan.getByLabel('Days').fill('30');
 	await plan.getByLabel('Reason').fill('An end-to-end test');
 	await plan.getByRole('button', { name: 'Grant' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Grant added.' })).toBeVisible();
 	const held = plan.getByRole('list', { name: 'Entitlements' });
 	await expect(held).toContainText('Supporter');
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('50');
 
 	await actWithReason(page, held, 'End grant', 'Done testing');
+	await expect(page.getByRole('status').filter({ hasText: 'Grant ended.' })).toBeVisible();
 	await expect(held).toContainText('Ended');
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
 

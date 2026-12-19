@@ -3,7 +3,13 @@
 // its middle, a halo a little further out, crisp at any magnification. Every label's halo is
 // drawn before any ink, so no glyph's halo covers another's ink. A name too small to read on
 // screen fades out; colors are uniforms, so another palette uploads nothing.
-import { type ColorRole, GLYPH_STRIDE, type LabelItem } from '@map/scene';
+import {
+	type ColorRole,
+	GLYPH_STRIDE,
+	HALO_REACH_OF_EM,
+	haloReachM,
+	type LabelItem,
+} from '@map/scene';
 import { type Face, type FaceId, type FaceSet, glyphField } from '@map/text';
 import {
 	BufferImageSource,
@@ -18,8 +24,8 @@ import { rgb } from './color';
 
 /** A glyph's field is drawn this many pixels to the em: magnified, its corners stay sharp. */
 export const FIELD_EM_PX = 64;
-/** The field reaches this far past the ink, in field pixels: no halo reaches further. */
-export const FIELD_SPREAD_PX = 12;
+/** The field reaches this far past the ink, in field pixels: as far as any halo is drawn. */
+export const FIELD_SPREAD_PX = FIELD_EM_PX * HALO_REACH_OF_EM;
 const ATLAS_WIDTH_PX = 1024;
 const ATLAS_FIRST_HEIGHT_PX = 256;
 /** Fields in the atlas stand this far apart, so filtering never reads a neighbor. */
@@ -403,7 +409,7 @@ export class LabelRenderer {
 			if (!face) return;
 			const anchor = labelAnchor(label, liftPerM);
 			const fieldM = label.emM / FIELD_EM_PX;
-			const haloField = ((label.halo?.widthM ?? 0) / label.emM) * FIELD_EM_PX;
+			const haloField = (haloReachM(label) / label.emM) * FIELD_EM_PX;
 			const style = [
 				this.slotOf(label.color),
 				this.slotOf(label.halo?.color ?? label.color),

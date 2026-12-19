@@ -3,8 +3,8 @@
 // deleted again where Postgres refuses it. Postgres has the room delete the one it replaces.
 
 import { accountPhotoKey } from '@map/sync';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { PHOTO, type PhotoRefusal } from '../account/photo';
+import type { Supabase } from '../supabase/types';
 
 export type PhotoBlobs = Pick<R2Bucket, 'put' | 'delete'>;
 
@@ -84,7 +84,7 @@ function freshName(): string {
  */
 export async function storePhoto(
 	blobs: PhotoBlobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	accountId: string,
 	bytes: Uint8Array,
 ): Promise<{ key: string } | { refused: PhotoRefusal }> {

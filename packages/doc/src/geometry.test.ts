@@ -1,5 +1,6 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import * as encoding from 'lib0/encoding';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	decodeRings,
 	encodeRings,
@@ -53,5 +54,23 @@ describe('geometry encoding', () => {
 	it('rejects truncated input', () => {
 		const bytes = encodeRings([Float64Array.from([0, 0, 100, 100])], GeometryKind.path, QUANTUM_M);
 		expect(() => decodeRings(bytes.slice(0, bytes.length - 1), QUANTUM_M)).toThrow();
+	});
+
+	it('refuses a point count the bytes left cannot hold, before making room for it', () => {
+		const claimedPoints = 2 ** 20;
+		const encoder = encoding.createEncoder();
+		encoding.writeUint8(encoder, GEOMETRY_FORMAT_VERSION);
+		encoding.writeUint8(encoder, GeometryKind.polygon);
+		encoding.writeVarUint(encoder, 1);
+		encoding.writeVarUint(encoder, claimedPoints);
+		const allocate = vi.spyOn(globalThis, 'Float64Array');
+		try {
+			expect(() => decodeRings(encoding.toUint8Array(encoder), QUANTUM_M)).toThrow(
+				GeometryFormatError,
+			);
+			expect(allocate).not.toHaveBeenCalled();
+		} finally {
+			allocate.mockRestore();
+		}
 	});
 });

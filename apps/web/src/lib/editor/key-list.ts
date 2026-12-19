@@ -143,6 +143,15 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			],
 		},
 		{
+			id: 'bend',
+			label: 'A bend of a selected road',
+			entries: [
+				{ label: 'Move it', keys: ARROWS },
+				{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
+				{ label: 'Remove it', keys: keyCap('Delete') },
+			],
+		},
+		{
 			id: 'peak',
 			label: 'A selected peak',
 			entries: [

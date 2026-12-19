@@ -1,8 +1,9 @@
 // The gallery (PLAN D86): the worlds their owners have listed, as cards, Latest or Popular, for anyone;
 // an upvote given or taken back by someone signed in; and the votes on the worlds one lists, which
 // are one's karma.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { photoUrl } from '../account/photo';
+import type { Supabase } from '../supabase/types';
 import { check } from '../worlds/cloud';
 
 /** By when each world was listed, newest first, or by its votes, most first. */
@@ -78,7 +79,7 @@ export function isGalleryOrder(value: string | null): value is GalleryOrder {
 
 /** One page of the gallery, from its first, and whether another follows. */
 export async function galleryPage(
-	client: SupabaseClient,
+	client: Supabase,
 	order: GalleryOrder,
 	page: number,
 ): Promise<{ cards: GalleryCard[]; more: boolean }> {
@@ -95,7 +96,7 @@ export async function galleryPage(
 
 /** A world of the gallery as its card shows it; none for a world not in it. */
 export async function galleryCard(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 ): Promise<GalleryCard | undefined> {
 	const rows = check<CardRow[] | null>(await client.rpc('gallery_card', { p_world_id: worldId }));
@@ -105,7 +106,7 @@ export async function galleryCard(
 
 /** Gives a vote or takes one back; the world's votes after it. */
 export async function voteForWorld(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	vote: boolean,
 ): Promise<number> {
@@ -113,6 +114,6 @@ export async function voteForWorld(
 }
 
 /** The votes on the worlds the person signed in lists. */
-export async function myKarma(client: SupabaseClient): Promise<number> {
+export async function myKarma(client: Supabase): Promise<number> {
 	return check<number>(await client.rpc('my_karma'));
 }

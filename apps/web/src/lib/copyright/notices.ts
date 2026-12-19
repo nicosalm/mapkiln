@@ -1,9 +1,10 @@
 // Copyright notices and the answers to them (PLAN D92). A notice that a world infringes comes
 // from anyone, with an account or without, through the app's server, which holds each address to
 // a few a minute. A counter-notice comes from the owner of a world taken down for copyright.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { z } from 'zod';
 import { NOTICE_LINE_MAX_LENGTH, NOTICE_TEXT_MAX_LENGTH } from '../account/limits';
+import type { Supabase } from '../supabase/types';
 import { check } from '../worlds/cloud';
 import { worldNamedBy } from '../worlds/links';
 
@@ -80,7 +81,7 @@ interface TakedownRow {
 }
 
 /** The copyright takedowns the person signed in may answer, the latest first. */
-export async function myCopyrightTakedowns(client: SupabaseClient): Promise<CopyrightTakedown[]> {
+export async function myCopyrightTakedowns(client: Supabase): Promise<CopyrightTakedown[]> {
 	const rows = check<TakedownRow[] | null>(await client.rpc('my_copyright_takedowns'));
 	return (rows ?? []).map((row) => ({
 		worldId: row.world_id,
@@ -93,7 +94,7 @@ export async function myCopyrightTakedowns(client: SupabaseClient): Promise<Copy
 
 /** Answers the copyright takedown of a world the person signed in owns. */
 export async function fileCounterNotice(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	counter: CounterNotice,
 ): Promise<void> {

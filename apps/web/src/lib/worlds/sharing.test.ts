@@ -34,3 +34,25 @@ it('says only that it did not work for a refusal it has no words for', async () 
 	expect(sharing.error).not.toBe(AT_EDITOR_LIMIT);
 	expect(sharing.error).toBeDefined();
 });
+
+// Regression: a change that was made read as failed where the dialog could not read the world
+// again after it, and a link reset that was said to fail had already ended the old link.
+it('says a change was made where only reading the world again failed', async () => {
+	const sharing = new WorldSharing(
+		refusing('world_people', { message: 'connection lost', code: '08006' }),
+		'world',
+		'owner',
+	);
+	expect(await sharing.renewInvite('editor')).toBe(true);
+	expect(sharing.error).toBeUndefined();
+});
+
+it('says a change was not made where it was refused', async () => {
+	const sharing = new WorldSharing(
+		refusing('renew_public_link', { message: 'connection lost', code: '08006' }),
+		'world',
+		'owner',
+	);
+	expect(await sharing.renewPublicLink()).toBe(false);
+	expect(sharing.error).toBeDefined();
+});

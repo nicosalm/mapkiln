@@ -3,11 +3,12 @@
 import '../../routes/layout.css';
 import type { RoomState } from '@map/sync';
 import axe from 'axe-core';
-import type { Component } from 'svelte';
+import { type Component, flushSync } from 'svelte';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS } from '../components/landing/test-frame';
+import { notify } from '../notify';
 import type { Presence, RoomConnection } from '../sync/room-connection.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import PagePart from '../testing/page-part.svelte';
@@ -15,11 +16,13 @@ import { immediateEngine, testWorld } from '../testing/test-world';
 import { WorldMarks } from '../worlds/world-marks.svelte';
 import { Editor } from './editor.svelte';
 import People from './people.svelte';
-import RoomNotices from './room-notices.svelte';
+import RoomNotices, { OFFLINE_NOTICE_MS } from './room-notices.svelte';
 import SaveStatus from './save-status.svelte';
 
 /** Longer than the status lets a save take before it says Saving (`save-status.svelte`). */
 const WAITED_PAST_SLOW_SAVE_MS = 600;
+/** Wider than the bar's left at which the status says nothing, narrower than where it says it all. */
+const NARROW_BAR_PX = 400;
 const ONLINE: RoomState = { connection: 'online', role: 'editor', synced: true, unsaved: false };
 
 function fakeRoom(state: Partial<RoomState> = {}, others: [number, Presence][] = []) {
@@ -129,6 +132,43 @@ describe('room notices', () => {
 		expect(page.getByRole('status').elements()).toHaveLength(1);
 	});
 
+	// Regression: a world that had not reached its room since it was opened, offline from the
+	// start, was never said to be offline.
+	for (const synced of [true, false]) {
+		it(`says Offline once its room has been out of reach a while, ${synced ? 'after' : 'before'} it first synced`, async () => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			await part(RoomNotices, {
+				room: fakeRoom({ connection: 'connecting', synced }),
+				onexport: () => {},
+			});
+			expect(page.getByRole('status').elements()).toEqual([]);
+			await vi.advanceTimersByTimeAsync(OFFLINE_NOTICE_MS);
+			flushSync();
+			expect(page.getByRole('status').query()?.textContent).toContain('Offline.');
+		});
+	}
+
+	it('never says changes are kept on this computer once a write to it was lost', async () => {
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		await part(RoomNotices, {
+			room: fakeRoom({ connection: 'connecting' }),
+			onexport: () => {},
+			keptHere: false,
+		});
+		await vi.advanceTimersByTimeAsync(OFFLINE_NOTICE_MS);
+		flushSync();
+		const notice = page.getByRole('status');
+		expect(notice.query()?.textContent).toContain('could not be saved on this computer');
+		expect(notice.query()?.textContent).not.toContain('are kept');
+		expect(notice.getByRole('button', { name: 'Export them' }).query()).not.toBeNull();
+	});
+
 	it('says nothing for a world that is online and editable', async () => {
 		await part(RoomNotices, { room: fakeRoom(), onexport: () => {} });
 		expect(page.getByRole('status').elements()).toEqual([]);
@@ -193,9 +233,55 @@ describe('save status', () => {
 	it('pulses a dot beside Saving while a slow save is under way', async () => {
 		render(EditorPart, { component: SaveStatus, editor: editorWith(fakeRoom({ unsaved: true })) });
 		const status = page.getByRole('status');
-		await expect.element(status).toHaveTextContent('Saving…');
+		await expect.element(status).toHaveTextContent('Saving...');
 		const dot = dotIn(status.element() as HTMLElement);
 		expect(getComputedStyle(dot as HTMLElement).animationName).toBe('busy-pulse');
+	});
+
+	// Regression: a write to this browser that failed was still called Saved in this browser.
+	for (const [what, room] of [
+		['a guest’s world', undefined],
+		['a cloud world away from its room', fakeRoom({ connection: 'connecting', unsaved: true })],
+	] as const) {
+		it(`says Not saved for ${what} once a write to this browser was lost`, async () => {
+			const failing = { ...testWorld(), flush: () => Promise.reject(new Error('lost')) };
+			const said = vi.spyOn(notify, 'error').mockImplementation(() => 0);
+			const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+			onTestFinished(() => {
+				said.mockRestore();
+				quiet.mockRestore();
+			});
+			const editor = new Editor(room ? { ...failing, room } : failing, immediateEngine);
+			editor.paint(
+				{ layer: 'surface', value: 'land' },
+				[Float64Array.from([0, 0, 1e5, 0, 1e5, 1e5])],
+				0,
+			);
+			render(EditorPart, { component: SaveStatus, editor });
+			await expect.element(page.getByRole('status')).toHaveTextContent('Not saved');
+			expect(said).toHaveBeenCalledOnce();
+		});
+	}
+
+	// Regression: where the bar is narrow, changes kept only in this browser read as a bare Saved.
+	it('never shortens changes kept only in this browser to Saved where the bar is narrow', async () => {
+		const target = document.body.appendChild(document.createElement('div'));
+		target.className = '@container';
+		target.style.width = `${NARROW_BAR_PX}px`;
+		onTestFinished(() => {
+			target.remove();
+		});
+		render(EditorPart, {
+			target,
+			props: {
+				component: SaveStatus,
+				editor: editorWith(fakeRoom({ connection: 'connecting', unsaved: true })),
+			},
+		});
+		const status = page.getByRole('status');
+		await expect.element(status).toBeInTheDocument();
+		// biome-ignore lint/performance/useDomNodeTextContent: what is drawn, which a container query hides part of
+		expect((status.element() as HTMLElement).innerText.trim()).not.toBe('Saved');
 	});
 
 	it('says changes waiting for the room are in this browser, and never that they are being saved', async () => {

@@ -4,6 +4,11 @@
 	not keep, a newer app needed, and a world opened only to view. One at a time, the most pressing
 	first, on the surface the panels and the toasts share.
 -->
+<script lang="ts" module>
+	/** A connection that drops and comes back within this long is not worth a notice. */
+	export const OFFLINE_NOTICE_MS = 3_000;
+</script>
+
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { Button } from '../components/ui/button/index.js';
@@ -14,6 +19,7 @@
 		room,
 		onexport,
 		visitor = false,
+		keptHere = true,
 	}: {
 		room: RoomConnection;
 		/**
@@ -23,10 +29,9 @@
 		onexport?: () => void;
 		/** Whether the world was opened by its public link or from the gallery, by no one in it. */
 		visitor?: boolean;
+		/** Whether this browser keeps the person's changes; not once a write to it was lost. */
+		keptHere?: boolean;
 	} = $props();
-
-	/** A connection that drops and comes back within this long is not worth a notice. */
-	const OFFLINE_NOTICE_MS = 3_000;
 
 	interface Notice {
 		text: string;
@@ -34,12 +39,12 @@
 	}
 
 	const KEPT = ' Your changes are kept on this computer.';
+	const NOT_KEPT = ' Your latest changes could not be saved on this computer.';
 
 	let offlineLong = $state(false);
 
 	$effect(() => {
-		const reaching = room.state.connection === 'connecting' && room.state.synced;
-		if (!reaching) {
+		if (room.state.connection !== 'connecting') {
 			offlineLong = false;
 			return;
 		}
@@ -53,7 +58,7 @@
 		const state = room.state;
 		const reload = { label: 'Reload', run: () => location.reload() };
 		const exportThem = onexport && { label: 'Export them', run: onexport };
-		const kept = onexport ? KEPT : '';
+		const kept = !onexport ? '' : keptHere ? KEPT : NOT_KEPT;
 		if (state.connection === 'refused') {
 			if (state.refusal === 'update-app') return { text: `A new version of ${SITE.name} is out.`, action: reload };
 			if (state.refusal === 'server-behind') return { text: `${SITE.name} is being updated. Reload in a minute.`, action: reload };
@@ -70,7 +75,9 @@
 			return { text: 'This tab disconnected after a period of inactivity.', action: { label: 'Reconnect', run: () => room.reconnect() } };
 		}
 		if (offlineLong) {
-			return { text: onexport ? 'Offline. Your changes are kept on this computer and sync when you’re back online.' : 'Offline.' };
+			if (!onexport) return { text: 'Offline.' };
+			if (!keptHere) return { text: `Offline.${NOT_KEPT}`, action: exportThem };
+			return { text: 'Offline. Your changes are kept on this computer and sync when you’re back online.' };
 		}
 		// Said to someone in the world, who can ask its owner. A visitor is in no one's world.
 		if (state.role === 'viewer' && !visitor) return { text: 'You have view access. Ask the owner for edit access.' };

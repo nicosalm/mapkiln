@@ -12,6 +12,7 @@
 		"check": "turbo run check",
 		"test": "turbo run test",
 		"test:db": "supabase test db",
+		"gen:types": "supabase gen types typescript --local --schema public > apps/web/src/lib/supabase/database.types.ts && biome format --write apps/web/src/lib/supabase/database.types.ts",
 		"lint": "biome check .",
 		"format": "biome check --write .",
 		"ci": "biome ci . && turbo run check test build",

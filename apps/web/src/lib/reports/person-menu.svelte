@@ -47,7 +47,7 @@
 				{#if person.username}<span class="text-fg-muted">@{person.username}</span>{/if}
 			</div>
 			<DropdownMenu.Separator />
-			<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report…</DropdownMenu.Item>
+			<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report...</DropdownMenu.Item>
 		</DropdownMenu.Content>
 	</DropdownMenu.Root>
 	<ReportDialog bind:open={reporting} target={{ kind: 'account', id: person.id, name }} />

@@ -2,9 +2,9 @@
 // links, its public link and its listing in the gallery, read when the dialog opens and again after
 // every change.
 import type { Role } from '@map/sync';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { NAME_REFUSED, writeDisplayName } from '../account/settings.svelte';
 import { galleryRefusal } from '../gallery/refusals';
+import type { Supabase } from '../supabase/types';
 import {
 	cancelEmailInvite,
 	cloudWorldDescription,
@@ -45,7 +45,7 @@ export class WorldSharing {
 	error = $state<string | undefined>(undefined);
 
 	constructor(
-		private readonly client: SupabaseClient,
+		private readonly client: Supabase,
 		readonly worldId: string,
 		/** The person looking, and their role: only an owner reads links and changes sharing. */
 		readonly role: Role,
@@ -59,12 +59,12 @@ export class WorldSharing {
 		await this.run(() => this.reload());
 	}
 
-	setRole(userId: string, role: Role): Promise<void> {
+	setRole(userId: string, role: Role): Promise<boolean> {
 		return this.change(() => setMemberRole(this.client, this.worldId, userId, role));
 	}
 
 	/** The owner removes someone else. */
-	remove(userId: string): Promise<void> {
+	remove(userId: string): Promise<boolean> {
 		return this.change(() => removeMember(this.client, this.worldId, userId));
 	}
 
@@ -78,15 +78,15 @@ export class WorldSharing {
 		return left;
 	}
 
-	renewInvite(role: InviteRole): Promise<void> {
+	renewInvite(role: InviteRole): Promise<boolean> {
 		return this.change(() => renewInviteLink(this.client, this.worldId, role));
 	}
 
-	setVisibility(visibility: Visibility): Promise<void> {
+	setVisibility(visibility: Visibility): Promise<boolean> {
 		return this.change(() => setVisibility(this.client, this.worldId, visibility));
 	}
 
-	renewPublicLink(): Promise<void> {
+	renewPublicLink(): Promise<boolean> {
 		return this.change(() => renewPublicLink(this.client, this.worldId));
 	}
 
@@ -94,7 +94,7 @@ export class WorldSharing {
 	 * Lists the world in the gallery: the owner's display name first, where they changed it here,
 	 * as its card will carry it, then its description, then the listing itself.
 	 */
-	list(owner: { id: string; name?: string }, description: string): Promise<void> {
+	list(owner: { id: string; name?: string }, description: string): Promise<boolean> {
 		return this.change(async () => {
 			const written =
 				owner.name === undefined
@@ -107,7 +107,7 @@ export class WorldSharing {
 		});
 	}
 
-	describe(description: string): Promise<void> {
+	describe(description: string): Promise<boolean> {
 		return this.change(() => describeCloudWorld(this.client, this.worldId, description));
 	}
 
@@ -121,15 +121,24 @@ export class WorldSharing {
 		return sent;
 	}
 
-	cancelInvite(email: string): Promise<void> {
+	cancelInvite(email: string): Promise<boolean> {
 		return this.change(() => cancelEmailInvite(this.client, this.worldId, email));
 	}
 
-	private async change(apply: () => Promise<unknown>) {
+	/**
+	 * Makes a change and reads the world again; true where the change was made. A world that could
+	 * not be read again keeps what was read before: the change was still made.
+	 */
+	private async change(apply: () => Promise<unknown>): Promise<boolean> {
+		let made = false;
 		await this.run(async () => {
 			await apply();
-			await this.reload();
+			made = true;
+			await this.reload().catch((error: unknown) =>
+				console.error('Reading the world’s sharing again failed', error),
+			);
 		});
+		return made;
 	}
 
 	private async reload() {

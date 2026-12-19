@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { notify } from '../notify';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
 import { PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
 import { AccountSettings, currentSignIn, NAME_REFUSED, USERNAME_REFUSED } from './settings.svelte';
@@ -152,6 +153,28 @@ describe('account settings', () => {
 		const settings = new AccountSettings(client, USER_ID, async () => {});
 		await settings.saveName('Ada');
 		expect(settings.error).toEqual({ at: 'displayName', text: said });
+	});
+
+	// Regression: a saved name or username was told only by the absence of an error.
+	it('says a display name or a username was saved, and says nothing of one that was not', async () => {
+		const said = vi.spyOn(notify, 'success').mockImplementation(() => 0);
+		onTestFinished(() => {
+			said.mockRestore();
+		});
+		const settings = new AccountSettings(fakeClient().client, USER_ID, async () => {});
+		await settings.saveName('Ada');
+		await settings.saveUsername('ada_lane');
+		expect(said.mock.calls.map(([message]) => message)).toEqual([
+			'Display name saved',
+			'Username saved',
+		]);
+		const refused = new AccountSettings(
+			fakeClient({ updateError: { code: '23505' } }).client,
+			USER_ID,
+			async () => {},
+		);
+		await refused.saveUsername('ada_lane');
+		expect(said).toHaveBeenCalledTimes(2);
 	});
 
 	it('saves a username, and tells the bars', async () => {

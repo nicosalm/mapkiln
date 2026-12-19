@@ -107,5 +107,5 @@
 {/if}
 <!-- Said once when a wait shows and once when it is over: the counter itself would never stop talking. -->
 <p class="sr-only" aria-live="polite">
-	{waiting ? `${label}…` : over ? `${over.done} in ${seconds(over.ms)}` : ''}
+	{waiting ? `${label}...` : over ? `${over.done} in ${seconds(over.ms)}` : ''}
 </p>

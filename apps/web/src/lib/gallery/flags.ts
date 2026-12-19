@@ -1,7 +1,7 @@
 // Flags on a world in the gallery (PLAN D86, D130): anyone signed in flags one once, with a reason,
 // and at most so many a day, which queues it for staff to review in the admin area, telling them
 // of a world's first. Nothing changes until they review it.
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Supabase } from '../supabase/types';
 import { check, ShownError } from '../worlds/cloud';
 
 export const FLAG_KINDS = ['spam', 'offensive', 'copyright', 'other'] as const;
@@ -40,10 +40,7 @@ export async function flagWorld(
 }
 
 /** What the person signed in flagged the world as, if they have. */
-export async function myFlag(
-	client: SupabaseClient,
-	worldId: string,
-): Promise<FlagKind | undefined> {
+export async function myFlag(client: Supabase, worldId: string): Promise<FlagKind | undefined> {
 	const kind = check<string | null>(await client.rpc('my_flag', { p_world_id: worldId }));
 	return isFlagKind(kind) ? kind : undefined;
 }

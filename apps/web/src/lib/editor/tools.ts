@@ -197,7 +197,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'select',
 		label: 'Select',
-		hint: 'Click to select or name. Double-click a name to rename it; drag it to move it.',
+		hint: 'Click to select or name. Double-click a name to rename it; drag it to move it. Drag a selected road to bend it.',
 		shortcut: 'v',
 		icon: MousePointer2Icon,
 		stages: ['places', 'view'],

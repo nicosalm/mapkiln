@@ -1,6 +1,6 @@
 // Accounts as the admin area finds, shows and changes them (PLAN D46, D48, D88), through the
 // service role. What Postgres gives is read through a schema, so a change there fails here loudly.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { z } from 'zod';
 import { EntitlementsSchema } from '../../account/entitlements';
 import { PAID_TIERS } from '../../account/plan';
@@ -15,6 +15,7 @@ import {
 } from '../../admin/forms';
 import { ADMIN_PAGE_MAX, ADMIN_PAGE_ROWS } from '../../admin/paging';
 import type { Page } from '../../paging';
+import type { Supabase } from '../../supabase/types';
 
 const DAY_MS = 86_400_000;
 
@@ -39,7 +40,7 @@ export type FoundAccount = z.infer<typeof FoundSchema>;
 
 /** Accounts whose email or name holds the query, or whose id is it, the newest first, a page at a time. */
 export async function listAccounts(
-	service: SupabaseClient,
+	service: Supabase,
 	query: string,
 	pageIndex: number,
 	rows = ADMIN_PAGE_ROWS,
@@ -69,7 +70,7 @@ export type OwnedWorld = z.infer<typeof OwnedWorldSchema>;
 
 /** The worlds an account owns, the last edited first, a page at a time. */
 export async function accountWorlds(
-	service: SupabaseClient,
+	service: Supabase,
 	accountId: string,
 	pageIndex: number,
 ): Promise<Page<OwnedWorld>> {
@@ -84,7 +85,7 @@ export async function accountWorlds(
 
 /** One of an account's worlds, and whether it is in the trash; undefined where it owns no such world. */
 export async function ownedWorld(
-	service: SupabaseClient,
+	service: Supabase,
 	accountId: string,
 	worldId: string,
 ): Promise<{ inTrash: boolean } | undefined> {
@@ -134,7 +135,7 @@ export type AdminAccount = z.infer<typeof AccountSchema>;
 export type HeldEntitlement = AdminAccount['entitlements'][number];
 
 export async function loadAccount(
-	service: SupabaseClient,
+	service: Supabase,
 	id: string,
 ): Promise<AdminAccount | undefined> {
 	const { data, error } = await service.rpc('admin_account', { p_user: id });
@@ -176,7 +177,7 @@ export function grantRow(adminId: string, accountId: string, grant: Grant, nowMs
 }
 
 export async function grantTo(
-	service: SupabaseClient,
+	service: Supabase,
 	adminId: string,
 	accountId: string,
 	grant: Grant,
@@ -202,7 +203,7 @@ export function parseEnd(form: FormData): { entitlement: string; reason: string 
 
 /** Ends one of an account's grants still running, by Postgres's clock; false where none was. */
 export async function endGrant(
-	service: SupabaseClient,
+	service: Supabase,
 	accountId: string,
 	entitlementId: string,
 ): Promise<boolean> {
@@ -258,7 +259,7 @@ const NO_BAN = 'none';
  * account out (no sign-in, no token renewed); the mark the admin area shows follows it.
  */
 export async function setSuspended(
-	service: SupabaseClient,
+	service: Supabase,
 	accountId: string,
 	suspended: boolean,
 ): Promise<void> {
@@ -274,22 +275,19 @@ export async function setSuspended(
 }
 
 /** Takes an account's photo down (PLAN D54); whether it had one. Postgres has the room delete it from R2. */
-export async function removePhoto(service: SupabaseClient, accountId: string): Promise<boolean> {
+export async function removePhoto(service: Supabase, accountId: string): Promise<boolean> {
 	const { data, error } = await service.rpc('admin_remove_photo', { p_user: accountId });
 	if (error) throw new Error(error.message);
 	return data === true;
 }
 
-export async function deleteAccount(service: SupabaseClient, accountId: string): Promise<void> {
+export async function deleteAccount(service: Supabase, accountId: string): Promise<void> {
 	const { error } = await service.rpc('admin_delete_account', { p_user: accountId });
 	if (error) throw new Error(error.message);
 }
 
 /** The account a field names by its id or its whole email, if one does. */
-export async function accountNamed(
-	service: SupabaseClient,
-	named: string,
-): Promise<string | undefined> {
+export async function accountNamed(service: Supabase, named: string): Promise<string | undefined> {
 	const found = await listAccounts(service, named, 0, ADMIN_PAGE_MAX);
 	const wanted = named.toLowerCase();
 	return found.items.find(
@@ -298,7 +296,7 @@ export async function accountNamed(
 }
 
 export async function transferWorld(
-	service: SupabaseClient,
+	service: Supabase,
 	worldId: string,
 	ownerId: string,
 ): Promise<void> {
@@ -310,7 +308,7 @@ export async function transferWorld(
 }
 
 /** Brings a world back from the trash; false where it was not there. */
-export async function restoreWorld(service: SupabaseClient, worldId: string): Promise<boolean> {
+export async function restoreWorld(service: Supabase, worldId: string): Promise<boolean> {
 	const { data, error } = await service.rpc('admin_restore_world', { p_world: worldId });
 	if (error) throw new Error(error.message);
 	return data === true;
@@ -318,7 +316,7 @@ export async function restoreWorld(service: SupabaseClient, worldId: string): Pr
 
 /** A token that opens one world to read for a short while (`private.admin_view_minutes()`). */
 export async function viewToken(
-	service: SupabaseClient,
+	service: Supabase,
 	worldId: string,
 	adminId: string,
 ): Promise<string> {

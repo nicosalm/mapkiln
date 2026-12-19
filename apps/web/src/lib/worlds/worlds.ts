@@ -19,7 +19,7 @@ import {
 import { starterContinent } from '@map/engine';
 import { DEFAULT_STYLE, resolveContentPack, starterGenerator } from '@map/packs';
 import { SITE } from '@map/shared';
-import type { Refusal, Role } from '@map/sync';
+import type { Refusal, Role, RoomState } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
@@ -141,24 +141,51 @@ export interface OpenWorld {
 /** y-indexeddb's object store for document updates. */
 const UPDATES_STORE = 'updates';
 
+/** A write to this browser failed: what it held is not kept here. */
+export class NotKeptHereError extends Error {}
+
+/**
+ * The first write each persistence lost. y-indexeddb writes each update without waiting on it,
+ * and keeps only what follows it, so once one is lost the copy here stays short of the world.
+ */
+const lostWrites = new WeakMap<IndexeddbPersistence, NotKeptHereError>();
+
 /**
  * IndexedDB runs transactions on the same store in the order they were created. y-indexeddb
  * starts its write when the document changes, so a read-only transaction started afterwards
- * completes only once that write has committed.
+ * completes only once that write has committed, or has failed.
  */
 function flushPersistence(persistence: IndexeddbPersistence): Promise<void> {
 	const db = persistence.db;
 	if (!db) return Promise.resolve();
 	return new Promise((resolve, reject) => {
 		const transaction = db.transaction([UPDATES_STORE], 'readonly');
-		transaction.oncomplete = () => resolve();
+		transaction.oncomplete = () => {
+			const lost = lostWrites.get(persistence);
+			if (lost) reject(lost);
+			else resolve();
+		};
 		transaction.onerror = () => reject(transaction.error);
 		transaction.objectStore(UPDATES_STORE).count();
 	});
 }
 
 function persist(id: string, doc: Y.Doc): IndexeddbPersistence {
-	return new IndexeddbPersistence(`${DOC_PREFIX}${id}`, doc);
+	const persistence = new IndexeddbPersistence(`${DOC_PREFIX}${id}`, doc);
+	// A failed request and an aborted transaction both reach the database they belong to.
+	void persistence.whenSynced.then(() => {
+		const lost = (event: Event) => {
+			if (lostWrites.has(persistence)) return;
+			const cause = (event.target as IDBRequest | IDBTransaction | null)?.error;
+			lostWrites.set(
+				persistence,
+				new NotKeptHereError('A write to this browser failed', { cause }),
+			);
+		};
+		persistence.db?.addEventListener('error', lost);
+		persistence.db?.addEventListener('abort', lost);
+	});
+	return persistence;
 }
 
 /**
@@ -313,12 +340,14 @@ async function openCloudWorld(
 	await persistence.whenSynced;
 	const room = memberRoom(id, doc, cloud, account);
 	if ((schemaVersionOf(doc) ?? 0) < SCHEMA_VERSION) {
-		const state = await room.whenSynced();
-		if (state.connection === 'refused') {
+		const state = await roomSynced(room);
+		if (!state || state.connection === 'refused') {
 			room.destroy();
 			await persistence.destroy();
 			doc.destroy();
-			throw refusedError(id, state.refusal);
+			throw state
+				? refusedError(id, state.refusal)
+				: new Error(`The room of world ${id} did not answer`);
 		}
 	}
 	const meta = readMeta(doc);
@@ -364,11 +393,13 @@ async function openPublicWorld(id: string, publicToken: string): Promise<OpenWor
 		schema: SCHEMA_VERSION,
 		publicToken,
 	});
-	const state = await room.whenSynced();
-	if (state.connection === 'refused') {
+	const state = await roomSynced(room);
+	if (!state || state.connection === 'refused') {
 		room.destroy();
 		doc.destroy();
-		throw refusedError(id, state.refusal);
+		throw state
+			? refusedError(id, state.refusal)
+			: new Error(`The room of world ${id} did not answer`);
 	}
 	const meta = readMeta(doc);
 	const session = createSession(doc, VISITOR_ID);
@@ -426,6 +457,20 @@ export async function downloadWorldFile(world: OpenWorld): Promise<void> {
 /** How long an export waits for a cloud world's room, so it fails where the room cannot be reached, and never hangs. */
 const ROOM_WAIT_MS = 30_000;
 
+/** The room's state once it has synced, or refused; nothing where it does not answer in time. */
+export async function roomSynced(
+	room: Pick<RoomConnection, 'whenSynced'>,
+	waitMs = ROOM_WAIT_MS,
+): Promise<RoomState | undefined> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const waited = new Promise<undefined>((resolve) => {
+		timer = setTimeout(() => resolve(undefined), waitMs);
+	});
+	const state = await Promise.race([room.whenSynced(), waited]);
+	clearTimeout(timer);
+	return state;
+}
+
 /**
  * Brings an open cloud world up to what its room holds, which the copy in this browser may be
  * behind; a guest's world has no room. Throws where the room refuses or does not answer in time.
@@ -433,12 +478,7 @@ const ROOM_WAIT_MS = 30_000;
 export async function caughtUp(world: OpenWorld, waitMs = ROOM_WAIT_MS): Promise<void> {
 	const { room } = world;
 	if (!room) return;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	const waited = new Promise<undefined>((resolve) => {
-		timer = setTimeout(() => resolve(undefined), waitMs);
-	});
-	const state = await Promise.race([room.whenSynced(), waited]);
-	clearTimeout(timer);
+	const state = await roomSynced(room, waitMs);
 	if (!state || state.connection === 'refused') {
 		throw new Error(`${world.summary.name} could not be read from its room`);
 	}

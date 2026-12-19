@@ -1,6 +1,6 @@
 <!--
-	The selected name's own controls (PLAN D85), in a small bar over its label: hide it or show
-	it again, set it a step smaller or larger, let it place itself again once it was put by hand,
+	The selected name's own controls (PLAN D85), in a small bar over its label: take it off the
+	map (a settlement or a road with it, being what the name is of), hide it or show it again, set it a step smaller or larger, let it place itself again once it was put by hand,
 	or let a sea's name reach as far as it would by default, and describe the thing it names.
 	With Select in hand in Places, where the world is edited, while nothing else is under way.
 	The description is written under the name, so the bar stays where it was pressed and the
@@ -14,6 +14,7 @@
 	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
 	import PinOffIcon from '@lucide/svelte/icons/pin-off';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -21,6 +22,7 @@
 	import { NAME_BAR_GAP_PX } from './config';
 	import DescriptionCard from './description-card.svelte';
 	import type { Editor } from './editor.svelte';
+	import { isLine, isPoint } from './names';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
 	import { nextScale, timesOf } from './sizes';
@@ -54,6 +56,8 @@
 	const reset = $derived(entity && editor.resetOf(entity));
 	const placed = $derived(entity ? editor.isPlacedByHand(entity.id) : false);
 	const noun = $derived(entity ? editor.nounOfEntity(entity) : '');
+	/** A settlement, a site or a road is taken off the map with its name; anything else loses its name alone. */
+	const removeLabel = $derived(entity && (isPoint(entity.type) || isLine(entity.type)) ? `Remove ${noun}` : 'Remove name');
 	/** Where something this wide starts, centered on the label and kept on the canvas from side to side. */
 	const centered = (size: number) =>
 		over
@@ -90,6 +94,8 @@
 		bind:clientHeight={height}
 		data-slot="name-bar"
 	>
+		<ToolButton label={removeLabel} icon={Trash2Icon} side="top" onclick={() => editor.removeSelected()} />
+		<Separator orientation="vertical" class={GROUP_GAP} />
 		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->
 		<ToolButton
 			label={hidden ? 'Show name' : 'Hide name'}

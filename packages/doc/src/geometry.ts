@@ -11,6 +11,9 @@ export type GeometryKind = (typeof GeometryKind)[keyof typeof GeometryKind];
 
 export class GeometryFormatError extends Error {}
 
+/** A point's two coordinate deltas take a byte each at the least. */
+const MIN_POINT_BYTES = 2;
+
 function toUnits(meters: number, quantumM: number): number {
 	return Math.round(meters / quantumM);
 }
@@ -61,6 +64,11 @@ export function decodeRings(bytes: Uint8Array, quantumM: number): DecodedGeometr
 	const rings: Ring[] = [];
 	for (let r = 0; r < ringCount; r++) {
 		const points = decoding.readVarUint(decoder);
+		// A count is checked against the bytes left before room is made for it: a few bytes from a
+		// shared document must not have every reader allocate gigabytes.
+		if (points * MIN_POINT_BYTES > decoder.arr.length - decoder.pos) {
+			throw new GeometryFormatError(`${points} points in fewer bytes than they need`);
+		}
 		const ring = new Float64Array(points * 2);
 		let x = 0;
 		let y = 0;

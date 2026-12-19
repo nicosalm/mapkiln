@@ -4,7 +4,7 @@
 // it while the world is public.
 import type { ColorScheme } from '@map/scene';
 import { cardObject } from '@map/sync';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Supabase } from '../supabase/types';
 import { CARD, CARD_SCHEMES } from '../worlds/cards';
 import type { Blobs } from './thumbnails';
 
@@ -14,7 +14,7 @@ async function removeCard(blobs: Blobs, worldId: string, drawnAtMs: number): Pro
 
 /** The world a live token asks a card of, and as it stood when; none for a spent or foreign token. */
 async function cardAsked(
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	token: string,
 ): Promise<{ worldId: string; askedAtMs: number } | undefined> {
 	const { data, error } = await supabase.rpc('card_asked', { p_token: token });
@@ -24,7 +24,7 @@ async function cardAsked(
 
 /** Spends the token on the card; when the card it replaces was asked for, if any. */
 async function keep(
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	token: string,
 ): Promise<{ replacedAtMs?: number } | undefined> {
 	const { data, error } = await supabase.rpc('keep_card', { p_token: token });
@@ -36,7 +36,7 @@ async function keep(
 /** Keeps a card the render page drew; false where its token keeps no card of this world. */
 export async function storeCard(
 	blobs: Blobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	token: string,
 	pictures: Record<ColorScheme, Uint8Array>,
@@ -62,7 +62,7 @@ export async function storeCard(
 /** A public world's card in one scheme, and when it was drawn; none for a world not public or not yet drawn. */
 export async function readCard(
 	blobs: Blobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	scheme: ColorScheme,
 ): Promise<{ drawnAtMs: number; body: R2ObjectBody } | undefined> {

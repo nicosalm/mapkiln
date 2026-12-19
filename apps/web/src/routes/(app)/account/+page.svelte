@@ -6,7 +6,7 @@
 <script lang="ts">
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import { SITE } from '@map/shared';
-	import { deleteAccount, downloadAccountArchive } from '#lib/account/export-account.js';
+	import { deleteAccount, downloadAccountArchive, WorldNotArchivedError } from '#lib/account/export-account.js';
 	import { DISPLAY_NAME_MAX_LENGTH, USERNAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { shownMark } from '#lib/account/marks.js';
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
@@ -26,6 +26,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
 	import { BELOW_BAR_SCROLL, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, SECTIONED } from '#lib/styles/surfaces.js';
@@ -46,6 +47,8 @@
 	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Code by email' };
 	/** Marks the way the session in this browser was signed in. */
 	const SIGNED_IN_HERE = 'Signed in here';
+	/** Why Save does nothing: the field holds what is saved. */
+	const NO_CHANGES = 'No changes';
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
@@ -77,8 +80,12 @@
 			const signedInTo = await signedIn();
 			if (!signedInTo) return;
 			await downloadAccountArchive(signedInTo.cloud, signedInTo.account);
-		} catch {
-			notify.error('The export did not finish. Try again.');
+			notify.success('Export downloaded');
+		} catch (error) {
+			notify.error('The export did not finish', {
+				description:
+					error instanceof WorldNotArchivedError ? `“${error.worldName}” could not be read from your account. Try again.` : 'Try again.',
+			});
 		} finally {
 			exporting = false;
 		}
@@ -168,7 +175,7 @@
 								autocomplete="name"
 								aria-describedby="display-name-count"
 							/>
-							<Button type="submit" variant="outline" disabled={!nameChanged || settings.busy}>Save</Button>
+							<UnavailableButton type="submit" variant="outline" disabled={settings.busy} unavailable={nameChanged ? undefined : NO_CHANGES}>Save</UnavailableButton>
 						</div>
 						<LengthCount id="display-name-count" value={displayName} max={DISPLAY_NAME_MAX_LENGTH} />
 						{@render errorIn('displayName')}
@@ -195,7 +202,7 @@
 									aria-invalid={settings.error?.at === 'username' || undefined}
 								/>
 							</InputGroup.Root>
-							<Button type="submit" variant="outline" disabled={!usernameChanged || settings.busy}>Save</Button>
+							<UnavailableButton type="submit" variant="outline" disabled={settings.busy} unavailable={usernameChanged ? undefined : NO_CHANGES}>Save</UnavailableButton>
 						</div>
 						<span class="flex justify-between gap-4">
 							<span id="username-form" class="text-fg-muted text-xs">{USERNAME_FORM}</span>

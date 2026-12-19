@@ -1,7 +1,8 @@
 // The marks on avatars (PLAN D91), worked out on the server: staff from the admins' config, which
 // never reaches the browser.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { type Mark, markOf } from '../account/marks';
+import type { Supabase } from '../supabase/types';
 
 /** Someone a world shows an avatar for, with the one mark it carries, if any. */
 export interface MarkedPerson {
@@ -19,7 +20,7 @@ export function ownMarks(staff: boolean): Mark[] {
  * asked under the session of someone in it; undefined for anyone else.
  */
 export async function worldMarks(
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	isStaff: (accountId: string) => boolean,
 ): Promise<MarkedPerson[] | undefined> {

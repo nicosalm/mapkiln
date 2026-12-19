@@ -18,12 +18,14 @@ describe('the name of something being done', () => {
 		await render(Button, { target: frame(), props: { children: busy } });
 		const host = document.querySelector('[data-busy-host]') as HTMLElement;
 		await render(Busy, { target: host, props: { children: saving } });
-		await expect.element(page.getByRole('button', { name: 'Saving…', exact: true })).toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Saving...', exact: true }))
+			.toBeVisible();
 	});
 
 	it('keeps its ellipsis still, with one dot beside it, centered on the name, that brightens and dims', async () => {
 		await render(Busy, { target: frame(), props: { children: saving } });
-		const name = page.getByText('Saving…', { exact: true });
+		const name = page.getByText('Saving...', { exact: true });
 		await expect.element(name).toBeVisible();
 		expect(getComputedStyle(name.element()).animationName).toBe('none');
 		const shown = dot() as HTMLElement;

@@ -26,7 +26,7 @@ export const variables = defineEnvVars({
 	SEND_EMAIL_HOOK_SECRET: {
 		schema: optional,
 		description:
-			'The secret Supabase signs its send-email hook with (`v1,whsec_…`, from its Auth Hooks settings). Unset, the hook route answers nothing.',
+			'The secret Supabase signs its send-email hook with (`v1,whsec_...`, from its Auth Hooks settings). Unset, the hook route answers nothing.',
 	},
 	ADMIN_USER_IDS: {
 		schema: optional,

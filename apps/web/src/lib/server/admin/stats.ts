@@ -1,10 +1,9 @@
 // The numbers the admin area's stats page shows (PLAN D49), read on demand through the service
 // role: no rollup, until these queries are slow (DEFERRED).
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { z } from 'zod';
 
-/** The days of sign-ups the page draws. */
-export const STATS_DAYS = 30;
+import { z } from 'zod';
+import { SIGNUP_RANGES, type SignupRange } from '../../admin/signup-range';
+import type { Supabase } from '../../supabase/types';
 
 const StatsSchema = z.object({
 	accounts: z.number(),
@@ -57,8 +56,8 @@ const StatsSchema = z.object({
 
 export type AdminStats = z.infer<typeof StatsSchema>;
 
-export async function loadStats(service: SupabaseClient): Promise<AdminStats> {
-	const { data, error } = await service.rpc('admin_stats', { p_days: STATS_DAYS });
+export async function loadStats(service: Supabase, range: SignupRange): Promise<AdminStats> {
+	const { data, error } = await service.rpc('admin_stats', { p_days: SIGNUP_RANGES[range] });
 	if (error) throw new Error(error.message);
 	return StatsSchema.parse(data);
 }

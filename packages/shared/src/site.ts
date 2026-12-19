@@ -6,4 +6,6 @@ export const SITE = {
 	url: 'https://mapkiln.com',
 	/** Where the code is kept. */
 	repository: 'https://github.com/nicosalm/mapkiln',
+	/** The community's server: an invite that does not run out. */
+	discord: 'https://discord.gg/sNRnSX35DN',
 } as const;

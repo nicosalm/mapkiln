@@ -100,6 +100,11 @@ export class TestClient {
 		if (!this.closing && this.closed === undefined) this.ws.send(message);
 	}
 
+	/** Sends bytes as they are, to test what the room does with a frame no client would make. */
+	sendRaw(message: Uint8Array<ArrayBuffer>): void {
+		this.send(message);
+	}
+
 	close(): void {
 		this.closing = true;
 		this.ws.close(NORMAL_CLOSURE);

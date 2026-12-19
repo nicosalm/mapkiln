@@ -25,6 +25,7 @@
 	import { Textarea } from '../components/ui/textarea/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
+	import UnavailableButton from '../components/unavailable-button.svelte';
 	import { COUNTER_NOTICE_HREF } from '../copyright/notices';
 	import { notify } from '../notify';
 	import { DIALOG_FROM_TOP, MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
@@ -87,6 +88,11 @@
 		if (!open) listing = false;
 	});
 
+	/** A visibility chosen and on its way: shown at once, and the world's own again once it answers. */
+	/** Why Save does nothing: the description is the one saved. */
+	const NO_CHANGES = 'No changes';
+	let asked = $state<Visibility>();
+
 	function chooseVisibility(value: Visibility) {
 		if (value === 'listed' && visibility !== 'listed') {
 			listedName = accountSession.account?.displayName ?? '';
@@ -95,7 +101,10 @@
 			return;
 		}
 		listing = false;
-		void sharing.setVisibility(value);
+		asked = value;
+		void sharing.setVisibility(value).finally(() => {
+			asked = undefined;
+		});
 	}
 
 	async function saveDescription() {
@@ -105,13 +114,17 @@
 		if (!sharing.error) notify.success('Description saved');
 	}
 
+	let publishing = $state(false);
+
 	async function list() {
 		const account = accountSession.account;
 		if (!account) return;
 		const name = listedName.trim();
 		const renamed = name !== (account.displayName ?? '');
+		publishing = true;
 		await sharing.list({ id: account.id, name: renamed ? name : undefined }, listedDescription);
 		if (renamed) await accountSession.refresh();
+		publishing = false;
 		if (!sharing.error) listing = false;
 	}
 	const publicLink = $derived(
@@ -127,6 +140,11 @@
 		}
 	}
 
+	/** Ends a link and makes a new one, saying so: the only other sign is a token changing in its field. */
+	async function resetLink(renew: () => Promise<boolean>) {
+		if (await renew()) notify.success('Link reset');
+	}
+
 	async function leave() {
 		if (await sharing.leave(selfId)) {
 			open = false;
@@ -139,10 +157,15 @@
 	let inviteAddress = $state('');
 	let inviteRole = $state<InviteRole>('editor');
 
+	let inviting = $state(false);
+
 	async function inviteByEmail() {
 		const address = inviteAddress.trim();
 		if (!address) return;
-		if (await sharing.invite(address, inviteRole)) {
+		inviting = true;
+		const sent = await sharing.invite(address, inviteRole);
+		inviting = false;
+		if (sent) {
 			notify.success(`Invited ${address}`);
 			inviteAddress = '';
 		}
@@ -151,7 +174,7 @@
 	/** Whose menu is open. Held here, so a choice closes it: a role chosen would leave it open by itself. */
 	let menuFor = $state<string | undefined>(undefined);
 
-	function choose(change: () => Promise<void>) {
+	function choose(change: () => Promise<unknown>) {
 		menuFor = undefined;
 		void change();
 	}
@@ -179,7 +202,7 @@
 <Dialog.Root bind:open>
 	<Dialog.Content showCloseButton={false} class="{PANEL} {DIALOG_FROM_TOP} gap-0 p-0 ring-0 sm:max-w-md">
 		<div class="{PANEL_HEADER} shrink-0">
-			<Dialog.Title class={PANEL_TITLE}>Share “{worldName}”</Dialog.Title>
+			<Dialog.Title class={PANEL_TITLE}>{sharing.isOwner ? 'Share' : 'Members of'} “{worldName}”</Dialog.Title>
 			<Dialog.Close>
 				{#snippet child({ props })}
 					<Button {...props} variant="ghost" size="icon" aria-label="Close"><XIcon /></Button>
@@ -241,7 +264,7 @@
 					{#each INVITE_ROLES as role (role)}
 						<div class="flex flex-col gap-1.5">
 							<span class="text-sm font-medium">{roleOf(role)}</span>
-							{@render linkRow(`Invite link to ${roleOf(role).toLowerCase()}`, joinLink(location.origin, links[role]), () => void sharing.renewInvite(role))}
+							{@render linkRow(`Invite link to ${roleOf(role).toLowerCase()}`, joinLink(location.origin, links[role]), () => void resetLink(() => sharing.renewInvite(role)))}
 						</div>
 					{/each}
 					<form
@@ -267,7 +290,9 @@
 									<ToggleGroup.Item value={role} class="whitespace-nowrap">{roleOf(role)}</ToggleGroup.Item>
 								{/each}
 							</ToggleGroup.Root>
-							<Button type="submit" disabled={sharing.busy}>Invite</Button>
+							<Button type="submit" disabled={sharing.busy}>
+								{#if inviting}<Busy>Inviting</Busy>{:else}Invite{/if}
+							</Button>
 						</div>
 					</form>
 					{#if sharing.invited.length > 0}
@@ -296,10 +321,12 @@
 					<ToggleGroup.Root
 						type="single"
 						variant="outline"
-						value={listing ? 'listed' : visibility}
-						onValueChange={(value) => {
-							if (value) chooseVisibility(value as Visibility);
-						}}
+						bind:value={
+							() => (listing ? 'listed' : (asked ?? visibility)),
+							(value) => {
+								if (value) chooseVisibility(value as Visibility);
+							}
+						}
 						aria-labelledby="share-who"
 						disabled={sharing.busy || takedown !== undefined}
 					>
@@ -316,7 +343,6 @@
 								void list();
 							}}
 						>
-							<p class="text-fg-muted text-sm">Everyone who opens it from the gallery sees the whole world.</p>
 							<div class="flex flex-col gap-1.5">
 								<label for="listed-name" class="text-sm font-medium">Your display name</label>
 								<Input
@@ -336,13 +362,15 @@
 							</div>
 							<div class="flex justify-end gap-2">
 								<Button variant="ghost" onclick={() => (listing = false)}>Cancel</Button>
-								<Button type="submit" disabled={sharing.busy}>List in gallery</Button>
+								<Button type="submit" disabled={sharing.busy}>
+									{#if publishing}<Busy>Listing</Busy>{:else}List in gallery{/if}
+								</Button>
 							</div>
 						</form>
 					{:else}
 						{#if SAYS[visibility]}<p class="text-fg-muted text-sm">{SAYS[visibility]}</p>{/if}
 						{#if visibility === 'link' && publicLink}
-							{@render linkRow('Public link', publicLink, () => void sharing.renewPublicLink())}
+							{@render linkRow('Public link', publicLink, () => void resetLink(() => sharing.renewPublicLink()))}
 						{:else if visibility === 'listed'}
 							{@render linkRow('World link', worldLink(location.origin, sharing.worldId))}
 							<form
@@ -354,9 +382,15 @@
 							>
 								<label for="world-description" class="text-sm font-medium">Description</label>
 								<Textarea id="world-description" bind:value={description} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
-								<Button type="submit" variant="outline" class="self-end" disabled={description.trim() === sharing.description || sharing.busy}>
+								<UnavailableButton
+									type="submit"
+									variant="outline"
+									class="self-end"
+									disabled={sharing.busy}
+									unavailable={description.trim() === sharing.description ? NO_CHANGES : undefined}
+								>
 									{#if savingDescription}<Busy>Saving</Busy>{:else}Save{/if}
-								</Button>
+								</UnavailableButton>
 							</form>
 						{/if}
 					{/if}

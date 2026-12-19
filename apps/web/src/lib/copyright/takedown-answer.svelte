@@ -3,10 +3,10 @@
 	and why, and a counter-notice to sign for it. Once answered it says so, and what follows.
 -->
 <script lang="ts">
-	import type { SupabaseClient } from '@supabase/supabase-js';
 	import { COUNTER_NOTICE_WAIT } from '../account/limits';
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
+	import type { Supabase } from '../supabase/types';
 	import NoticeFields, { type NoticeField } from './notice-fields.svelte';
 	import { type CopyrightTakedown, CounterNoticeSchema, fileCounterNotice } from './notices';
 
@@ -14,7 +14,7 @@
 		client,
 		takedown,
 		onanswered,
-	}: { client: SupabaseClient; takedown: CopyrightTakedown; onanswered: () => void | Promise<void> } = $props();
+	}: { client: Supabase; takedown: CopyrightTakedown; onanswered: () => void | Promise<void> } = $props();
 
 	const FIELDS: NoticeField[] = [
 		{ key: 'name', label: 'Your name', autocomplete: 'name' },

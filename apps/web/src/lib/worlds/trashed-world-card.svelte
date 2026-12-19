@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 	import { Button } from '../components/ui/button/index.js';
+	import { LOCALE } from '../locale';
 	import { PAGE_CARD } from '../styles/surfaces.js';
 	import { relativeTime } from './relative-time';
 	import { keptInTrashThrough } from './trash';
@@ -26,7 +27,7 @@
 		onerase: () => void;
 	} = $props();
 
-	const DAY = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' });
+	const DAY = new Intl.DateTimeFormat(LOCALE, { month: 'long', day: 'numeric' });
 	const movedAt = $derived(world.deletedAt ?? now);
 </script>
 

@@ -3,7 +3,7 @@
 
 import type { ColorScheme } from '@map/scene';
 import { thumbnailKey, thumbnailObject } from '@map/sync';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Supabase } from '../supabase/types';
 import { THUMBNAIL, THUMBNAIL_SCHEMES } from '../worlds/thumbnails';
 import { readPictures } from './pictures';
 
@@ -25,7 +25,7 @@ export async function readUpload(form: FormData): Promise<ThumbnailUpload | unde
 
 /** The world as its owner lists it; none for anyone else. */
 async function ownWorld(
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 ): Promise<{ thumbnailKey: string | null } | undefined> {
 	const { data, error } = await supabase.rpc('my_worlds').eq('id', worldId);
@@ -44,7 +44,7 @@ async function remove(blobs: Blobs, key: string): Promise<void> {
  */
 export async function storeThumbnail(
 	blobs: Blobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	upload: ThumbnailUpload,
 ): Promise<boolean> {
@@ -72,7 +72,7 @@ export async function storeThumbnail(
 /** A world's thumbnail in one scheme, for its owner; none for anyone else, or before it has one. */
 export async function readThumbnail(
 	blobs: Blobs,
-	supabase: SupabaseClient,
+	supabase: Supabase,
 	worldId: string,
 	scheme: ColorScheme,
 ): Promise<{ key: string; body: R2ObjectBody } | undefined> {

@@ -10,6 +10,7 @@ import {
 	type OpenWorld,
 	paintStarter,
 	refusedError,
+	roomSynced,
 	VersionMismatchError,
 	WorldNotFoundError,
 } from './worlds';
@@ -103,5 +104,24 @@ describe('caughtUp', () => {
 				WAIT_MS,
 			),
 		).rejects.toThrow('Holt');
+	});
+});
+
+describe('roomSynced', () => {
+	const WAIT_MS = 10;
+
+	it('gives the room’s state once it has synced', async () => {
+		const state = { connection: 'online', synced: true };
+		await expect(roomSynced({ whenSynced: async () => state } as never, WAIT_MS)).resolves.toBe(
+			state,
+		);
+	});
+
+	// Regression: a cloud world's first open waited on its room for as long as the room was out of
+	// reach, the page saying it was opening the world for good.
+	it('gives nothing where the room does not answer in time', async () => {
+		await expect(
+			roomSynced({ whenSynced: () => new Promise(() => {}) } as never, WAIT_MS),
+		).resolves.toBeUndefined();
 	});
 });

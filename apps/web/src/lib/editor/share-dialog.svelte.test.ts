@@ -40,16 +40,16 @@ function fakeSharing(
 		busy: false,
 		error: undefined,
 		invite: vi.fn(async () => true),
-		cancelInvite: vi.fn(async () => {}),
+		cancelInvite: vi.fn(async () => true),
 		load: vi.fn(async () => {}),
-		setRole: vi.fn(async () => {}),
-		remove: vi.fn(async () => {}),
+		setRole: vi.fn(async () => true),
+		remove: vi.fn(async () => true),
 		leave: vi.fn(async () => true),
-		renewInvite: vi.fn(async () => {}),
-		setVisibility: vi.fn(async () => {}),
-		renewPublicLink: vi.fn(async () => {}),
-		list: vi.fn(async () => {}),
-		describe: vi.fn(async () => {}),
+		renewInvite: vi.fn(async () => true),
+		setVisibility: vi.fn(async () => true),
+		renewPublicLink: vi.fn(async () => true),
+		list: vi.fn(async () => true),
+		describe: vi.fn(async () => true),
 	};
 }
 
@@ -166,6 +166,33 @@ describe('share dialog', () => {
 		expect(sharing.setVisibility).toHaveBeenCalledWith('link');
 	});
 
+	// Regression: a link reset ended the old link with no word but a token changing in its field.
+	it('says a link was reset once it is, and nothing where it was not', async () => {
+		const said = vi.spyOn(notify, 'success').mockImplementation(() => 0);
+		onTestFinished(() => {
+			said.mockRestore();
+		});
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		await page.getByRole('button', { name: 'Reset link' }).first().click();
+		await vi.waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith('Link reset'));
+		sharing.renewInvite.mockResolvedValueOnce(false);
+		await page.getByRole('button', { name: 'Reset link' }).first().click();
+		await vi.waitFor(() => expect(sharing.renewInvite).toHaveBeenCalledTimes(2));
+		expect(said).toHaveBeenCalledOnce();
+	});
+
+	// Regression: a visibility the world did not take was still shown as chosen.
+	it('shows the visibility the world has where a change to it was refused', async () => {
+		const sharing = fakeSharing('owner');
+		sharing.setVisibility.mockResolvedValueOnce(false);
+		await shown(sharing);
+		await page.getByRole('radio', { name: 'Link' }).click();
+		await vi.waitFor(() => expect(sharing.setVisibility).toHaveBeenCalledWith('link'));
+		await expect.element(page.getByRole('radio', { name: 'Private' })).toBeChecked();
+		await expect.element(page.getByRole('radio', { name: 'Link' })).not.toBeChecked();
+	});
+
 	it('lists the world in the gallery only once its card’s name and description are shown, passing axe', async () => {
 		signedInAsOwner();
 		const sharing = fakeSharing('owner');
@@ -233,7 +260,9 @@ describe('share dialog', () => {
 	it('gives a listed world’s address to copy, and saves its description once changed, saying so', async () => {
 		const sharing = fakeSharing('owner', 'listed');
 		let saved: () => void = () => {};
-		sharing.describe = vi.fn(() => new Promise<void>((resolve) => (saved = resolve)));
+		sharing.describe = vi.fn(
+			() => new Promise<boolean>((resolve) => (saved = () => resolve(true))),
+		);
 		const said = vi.spyOn(notify, 'success');
 		onTestFinished(() => said.mockRestore());
 		await shown(sharing);
@@ -243,7 +272,7 @@ describe('share dialog', () => {
 		await page.getByLabelText('Description').fill('Islands in a colder sea.');
 		await save.click();
 		expect(sharing.describe).toHaveBeenCalledWith('Islands in a colder sea.');
-		await expect.element(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Saving...' })).toBeVisible();
 		saved();
 		await expect.poll(() => said.mock.calls.at(-1)?.[0]).toBe('Description saved');
 		await expect.element(page.getByRole('button', { name: 'Save' })).toBeVisible();

@@ -18,6 +18,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
@@ -53,6 +54,7 @@
 	import { type FlagKind, myFlag } from '#lib/gallery/flags.js';
 	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
 	import VoteButton from '#lib/gallery/vote-button.svelte';
+	import WorldDescriptionButton from '#lib/gallery/world-description-button.svelte';
 	import { notify } from '#lib/notify.js';
 	import ReportWorldButton from '#lib/reports/report-world-button.svelte';
 	import { servedTitle } from '#lib/served-head.js';
@@ -60,6 +62,7 @@
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
+	import { openForPage } from '#lib/worlds/opening.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { WorldMarks } from '#lib/worlds/world-marks.svelte.js';
@@ -183,6 +186,7 @@
 	let historyToggle = $state<HTMLButtonElement | null>(null);
 	const HISTORY_LABEL = 'Version history';
 	const HISTORY_SHUT = 'Sign in to keep versions';
+	const SHARE_SHUT = 'Sign in to share';
 	/**
 	 * Supabase, where the person may keep and restore this world's versions: a cloud world they
 	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
@@ -298,11 +302,15 @@
 		event.preventDefault();
 		if (event.repeat) return;
 		const { editor } = current;
-		void editor.save().then(() => {
-			const where = savedWhere(editor.world.room?.state);
+		const say = (keptHere: boolean) => {
+			const where = savedWhere(editor.world.room?.state, keptHere);
 			if (where === 'refused') notify.warning(SAVED_WORDS.refused);
 			else notify.success(savedWords(where));
-		});
+		};
+		void editor.save().then(
+			() => say(true),
+			() => say(false),
+		);
 	}
 
 	/**
@@ -419,8 +427,11 @@
 						if (!(error instanceof WorldNotFoundError)) throw error;
 						return openListedWorld(data.worldId).then((open) => ({ world: open, prepared: undefined }));
 					});
-		opening
-			.then(({ world: open, prepared }) => {
+		const forPage = openForPage(opening, ({ world: late }) => void late.close());
+		forPage.opened
+			.then((arrived) => {
+				if (!arrived) return;
+				const { world: open, prepared } = arrived;
 				world = open;
 				current = {
 					status: 'ready',
@@ -510,6 +521,7 @@
 		window.addEventListener('keydown', onKeyDown);
 		window.addEventListener('keyup', onKeyUp);
 		return () => {
+			forPage.leave();
 			unbind();
 			window.removeEventListener('focusin', onFocusIn);
 			window.removeEventListener('keydown', onKeyDownFirst, { capture: true });
@@ -549,6 +561,9 @@
 					signInHref={signedIn ? undefined : signInHref(page.url)}
 					{vote}
 				/>
+				{#if card.description}
+					<WorldDescriptionButton worldName={card.name} ownerName={card.owner.name} description={card.description} />
+				{/if}
 				{#if signedIn}<ReportWorldButton worldId={card.id} worldName={card.name} bind:reported={flagged} />{/if}
 			{/if}
 		{/if}
@@ -615,8 +630,8 @@
 					{/if}
 					<!-- Quiet while its dialog is open: see the menu button. -->
 					<MenuButton label={EXPORT_LABEL} icon={DownloadIcon} quiet={exportOpen}>
-						<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image…</DropdownMenu.Item>
-						<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG…</DropdownMenu.Item>
+						<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image...</DropdownMenu.Item>
+						<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG...</DropdownMenu.Item>
 						{#if mayBackUp}
 							<DropdownMenu.Separator />
 							<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
@@ -626,7 +641,8 @@
 				{#if editor.world.room}
 					<People room={editor.world.room} selfId={accountSession.account?.id ?? ''} marks={worldMarks} />
 					{#if worldSharing}
-						<Button variant="outline" onclick={() => (sharing = true)}>Share</Button>
+						<!-- Someone who does not own the world may only see who is in it, and leave it. -->
+						<Button variant="outline" onclick={() => (sharing = true)}>{worldSharing.isOwner ? 'Share' : 'Members'}</Button>
 						<ShareDialog
 							bind:open={sharing}
 							worldName={editor.name}
@@ -636,6 +652,8 @@
 							onleft={() => void goto(WORLDS_PATH)}
 						/>
 					{/if}
+				{:else if historyShut}
+					<UnavailableButton variant="outline" unavailable={SHARE_SHUT}>Share</UnavailableButton>
 				{/if}
 			{/if}
 		{/snippet}
@@ -660,6 +678,7 @@
 					room={current.editor.world.room}
 					onexport={mayBackUp ? exportCurrent : undefined}
 					visitor={current.editor.world.byPublicLink === true}
+					keptHere={current.editor.saveState !== 'failed'}
 				/>
 			{/if}
 			<KeysDialog bind:open={keysOpen} editor={current.editor} />

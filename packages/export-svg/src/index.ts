@@ -8,6 +8,7 @@ import {
 	GLYPH_STRIDE,
 	groundSource,
 	type HeightSource,
+	haloReachM,
 	type LabelItem,
 	type LineItem,
 	type MarkItem,
@@ -273,7 +274,8 @@ function glyphPath(
 
 /**
  * The scene's labels as the outlines of their glyphs, each where the ground it stands on is
- * drawn, over everything else: the ink filled, the halo a stroke laid under it.
+ * drawn, over everything else. The halos come first, all of them, the outlines filled and
+ * stroked out to the halo's width, so no name's halo covers another's ink, as on screen.
  */
 function labelsToSvg(
 	labels: readonly LabelItem[],
@@ -282,6 +284,7 @@ function labelsToSvg(
 	faces: FaceSet,
 	group = 'labels',
 ): string {
+	const halos: string[] = [];
 	const drawn = labels.flatMap(
 		({ id, text, x, y, heightM, face: faceId, emM, color, halo, glyphs }) => {
 			const face = faces.get(faceId as FaceId);
@@ -299,15 +302,20 @@ function labelsToSvg(
 					scale,
 				);
 			}
-			const stroke = halo
-				? ` stroke="${palette[halo.color]}" stroke-opacity="${halo.opacity}" stroke-width="${2 * halo.widthM}" stroke-linejoin="round" paint-order="stroke"`
-				: '';
+			if (halo) {
+				const haloColor = palette[halo.color];
+				halos.push(
+					`<path d="${d}" fill="${haloColor}" stroke="${haloColor}" stroke-width="${2 * haloReachM({ emM, halo })}" stroke-linejoin="round" opacity="${halo.opacity}"/>`,
+				);
+			}
 			return [
-				`<g data-id="${attribute(id)}" data-name="${attribute(text)}"><path d="${d}" fill="${palette[color]}"${stroke}/></g>`,
+				`<g data-id="${attribute(id)}" data-name="${attribute(text)}"><path d="${d}" fill="${palette[color]}"/></g>`,
 			];
 		},
 	);
-	return drawn.length > 0 ? `<g data-id="${group}">${drawn.join('')}</g>` : '';
+	if (drawn.length === 0) return '';
+	const under = halos.length > 0 ? `<g data-id="${group}/halos">${halos.join('')}</g>` : '';
+	return `<g data-id="${group}">${under}${drawn.join('')}</g>`;
 }
 
 /** Serializes a scene as SVG at its design scale (1 user unit = 1 world meter). */

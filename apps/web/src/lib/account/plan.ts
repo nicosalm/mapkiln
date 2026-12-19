@@ -1,6 +1,6 @@
 // The plan an account is on, as its own rows say (PLAN D87, D88): the most generous tier it holds
 // now, and until when. Entitlements decide what it may do; this only names it for the account page.
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Supabase } from '../supabase/types';
 
 /** The tiers sold, each a key of the tiers in Postgres's entitlement config. */
 export const PAID_TIERS = ['supporter'] as const;
@@ -56,7 +56,7 @@ interface HoldingRow {
 }
 
 /** The rows the person signed in holds, each running or not by the database's clock. */
-export async function heldRows(client: SupabaseClient): Promise<HeldRow[]> {
+export async function heldRows(client: Supabase): Promise<HeldRow[]> {
 	const { data, error } = await client.rpc('my_holdings');
 	if (error) throw new Error(error.message);
 	return ((data as HoldingRow[] | null) ?? []).map((row) => ({

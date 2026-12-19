@@ -36,11 +36,11 @@ async function shown(
 }
 
 describe('the report dialog', () => {
-	it('offers a world’s reasons, each saying what it covers, and sends the one chosen with its details', async () => {
+	it('offers a world’s reasons by name, and sends the one chosen with its details', async () => {
 		const { send, onreported } = await shown(WORLD);
 		const dialog = page.getByRole('dialog', { name: 'Report “Hollin”' });
 		for (const reason of Object.values(WORLD_REASONS))
-			await expect.element(dialog.getByText(reason.says)).toBeVisible();
+			await expect.element(dialog.getByRole('radio', { name: reason.label })).toBeVisible();
 		await dialog.getByRole('radio', { name: WORLD_REASONS.spam.label }).click();
 		await dialog.getByLabelText('Details').fill('Links elsewhere');
 		await Promise.all(document.getAnimations().map((animation) => animation.finished));

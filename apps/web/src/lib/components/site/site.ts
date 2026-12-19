@@ -5,6 +5,20 @@ export const HOME_PATH = '/';
 /** Where the worlds kept in this browser are listed (PLAN D98). */
 export const WORLDS_PATH = '/worlds';
 export const GALLERY_PATH = '/gallery';
+export const PRICING_PATH = '/pricing';
+export const CHANGELOG_PATH = '/changelog';
+/** The admin area, its pages under it (PLAN D43). */
+export const ADMIN_PATH = '/admin';
+
+/**
+ * Whether a page of the app ends in the site's footer: Your worlds, a place to browse, and the
+ * admin area, read at length. Account and the editor do not.
+ */
+export function appPageHasFooter(pathname: string): boolean {
+	return (
+		pathname === WORLDS_PATH || pathname === ADMIN_PATH || pathname.startsWith(`${ADMIN_PATH}/`)
+	);
+}
 
 /**
  * The site's pages that show the same to everyone and are made to be found (PLAN D94): the sitemap
@@ -13,7 +27,8 @@ export const GALLERY_PATH = '/gallery';
 export const PUBLIC_PAGES = [
 	HOME_PATH,
 	GALLERY_PATH,
-	'/pricing',
+	PRICING_PATH,
+	CHANGELOG_PATH,
 	'/help',
 	'/terms',
 	'/privacy',
@@ -46,6 +61,10 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 		name: 'Pricing',
 		summary:
 			'Every tool and style in MapKiln is free. Supporter keeps more of your worlds in the cloud, adds larger exports and covers commercial use.',
+	},
+	[CHANGELOG_PATH]: {
+		name: 'Changelog',
+		summary: 'What each release of MapKiln brought, newest first.',
 	},
 	'/help': {
 		name: 'Help',
@@ -131,13 +150,16 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 			{ label: 'Your worlds', href: WORLDS_PATH },
 			{ label: 'Worlds gallery', href: GALLERY_PATH },
 			{ label: 'Pricing', href: '/pricing' },
-			{ label: 'Changelog' },
+			{ label: 'Changelog', href: CHANGELOG_PATH },
 		],
 	},
 	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },
 	{
 		label: 'Community',
-		links: [{ label: 'Discord' }, { label: 'GitHub', href: SITE.repository, external: true }],
+		links: [
+			{ label: 'Discord', href: SITE.discord, external: true },
+			{ label: 'GitHub', href: SITE.repository, external: true },
+		],
 	},
 	{
 		label: 'Legal',

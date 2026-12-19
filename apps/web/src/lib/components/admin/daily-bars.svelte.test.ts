@@ -52,6 +52,13 @@ describe('a count a day', () => {
 		await expect.element(days.nth(2)).toHaveFocus();
 	});
 
+	// Regression: a day's column showed the hand of something pressed, and pressing it does nothing.
+	it('shows no hand over a day, which is read and not pressed', async () => {
+		await render(DailyBars, { target: frame(640), props });
+		const [day] = document.querySelectorAll<HTMLElement>('figure button');
+		expect(day && getComputedStyle(day).cursor).toBe('default');
+	});
+
 	it('shows a day’s count beside the pointer', async () => {
 		await render(DailyBars, { target: frame(640), props });
 		await page.getByRole('button', { name: '3 accounts, Dec 1' }).hover();
@@ -73,6 +80,20 @@ describe('a count a day', () => {
 	it('says there is nothing to compare before a fortnight has passed', async () => {
 		await render(DailyBars, { target: frame(640), props });
 		await expect.element(page.getByText('(no data for last week)')).toBeVisible();
+	});
+
+	it('counts by the week over a year, named for the week, its trend from last month', async () => {
+		const weeks = Array.from({ length: 8 }, (_, at) => ({
+			day: new Date(Date.UTC(2026, 9, 1 + at * 7)).toISOString().slice(0, 10),
+			count: at < 4 ? 10 : 15,
+		}));
+		await render(DailyBars, { target: frame(640), props: { ...props, days: weeks, per: 'week' } });
+		await expect.element(page.getByText('(up 50% from last month)')).toBeVisible();
+		await expect.element(page.getByText('4-week average')).toBeVisible();
+		const columns = page.getByRole('group', { name: 'Sign-ups a day' }).getByRole('button');
+		await expect
+			.element(columns.nth(4))
+			.toHaveAccessibleName('15 accounts, Week of Oct 29, +5 from the previous week');
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

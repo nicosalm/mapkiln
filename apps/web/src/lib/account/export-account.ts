@@ -12,6 +12,16 @@ const RECORDS_FILE = 'account.json';
 const ARCHIVE_NAME = `${SITE.name.toLowerCase()}-account.zip`;
 const JSON_INDENT = 2;
 
+/** A world the archive could not take as its room holds it: no archive is made without it. */
+export class WorldNotArchivedError extends Error {
+	constructor(
+		readonly worldName: string,
+		options?: ErrorOptions,
+	) {
+		super(`${worldName} could not be archived`, options);
+	}
+}
+
 /** A file name a world's name can be saved under, numbered where two worlds share one. */
 export function archiveFileNames(names: readonly string[]): string[] {
 	const used = new Map<string, number>();
@@ -36,7 +46,9 @@ export async function accountArchive(
 	for (const [index, world] of owned.entries()) {
 		const open = await openWorld(world.id);
 		try {
-			await caughtUp(open);
+			await caughtUp(open).catch((error: unknown) => {
+				throw new WorldNotArchivedError(world.name, { cause: error });
+			});
 			files[names[index] as string] = exportWorldFile(open.doc, world.name, now);
 		} finally {
 			await open.close();

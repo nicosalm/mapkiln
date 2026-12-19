@@ -97,7 +97,7 @@
 									{/each}
 								</DropdownMenu.RadioGroup>
 							{:else}
-								<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report…</DropdownMenu.Item>
+								<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report...</DropdownMenu.Item>
 							{/if}
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>

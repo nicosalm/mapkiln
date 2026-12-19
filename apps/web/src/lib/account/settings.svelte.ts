@@ -1,7 +1,9 @@
 // What a person changes about their own account (PLAN D53, D54): their name, the photo on their
 // avatar or their identicon in its place, and their passkeys. The ways they sign in are read from
 // their Supabase user.
-import type { PasskeyListItem, SupabaseClient, UserIdentity } from '@supabase/supabase-js';
+import type { PasskeyListItem, UserIdentity } from '@supabase/supabase-js';
+import { notify } from '../notify';
+import type { Supabase } from '../supabase/types';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
 	NAME_CHANGES_PER_DAY,
@@ -90,7 +92,7 @@ export const USERNAME_REFUSED: Record<UsernameRefusal, string> = {
 
 /** Writes a name to the profile: `saved`, a refusal Postgres named, or `failed` with its code. */
 async function writeProfile(
-	client: SupabaseClient,
+	client: Supabase,
 	userId: string,
 	values: { display_name: string | null } | { username: string },
 ): Promise<{ outcome: 'saved' | HintedRefusal | 'failed'; code?: string }> {
@@ -102,7 +104,7 @@ async function writeProfile(
 
 /** Writes the person's display name, trimmed and cut to fit. Left empty, the account has none. */
 export async function writeDisplayName(
-	client: SupabaseClient,
+	client: Supabase,
 	userId: string,
 	displayName: string,
 ): Promise<'saved' | HintedRefusal | 'failed'> {
@@ -112,7 +114,7 @@ export async function writeDisplayName(
 
 /** Writes the person's username: the unique constraint and the check on its form refuse it too. */
 async function writeUsername(
-	client: SupabaseClient,
+	client: Supabase,
 	userId: string,
 	username: string,
 ): Promise<'saved' | UsernameRefusal | 'failed'> {
@@ -164,7 +166,7 @@ export class AccountSettings {
 	busy = $state(false);
 
 	constructor(
-		private readonly client: SupabaseClient,
+		private readonly client: Supabase,
 		private readonly userId: string,
 		/** Called once the profile has changed, so every bar shows the new name. */
 		private readonly onProfileSaved: () => Promise<void>,
@@ -189,6 +191,7 @@ export class AccountSettings {
 			if (written === 'failed') return false;
 			if (written !== 'saved') return NAME_REFUSED[written];
 			await this.onProfileSaved();
+			notify.success('Display name saved');
 			return true;
 		});
 	}
@@ -199,6 +202,7 @@ export class AccountSettings {
 			if (written === 'failed') return false;
 			if (written !== 'saved') return USERNAME_REFUSED[written];
 			await this.onProfileSaved();
+			notify.success('Username saved');
 			return true;
 		});
 	}

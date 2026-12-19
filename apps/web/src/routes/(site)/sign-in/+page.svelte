@@ -88,7 +88,7 @@
 	<section aria-labelledby="sign-in" class="flex w-full max-w-sm flex-col gap-6">
 		<div class="flex flex-col gap-2">
 			<h1 id="sign-in" class="text-3xl font-semibold tracking-tight">Sign in to {SITE.name}</h1>
-			<p class="text-fg-muted">New here? Signing in makes your account.</p>
+			<p class="text-fg-muted">Signing in makes an account if you have none.</p>
 		</div>
 
 		{#if !flow}

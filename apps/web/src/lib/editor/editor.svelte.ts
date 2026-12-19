@@ -367,6 +367,15 @@ const NEEDS_A_ZONE =
 const NEEDS_A_POLITY =
 	'Select a {noun} first: click its name in the outline, or the {noun} itself with Select.';
 const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over land to found one.';
+const NOT_KEPT_HERE = {
+	title: 'Could not save changes in this browser',
+	online: 'They are still saved online while you are connected.',
+	only: 'Export a backup to keep them.',
+};
+const MAP_NOT_DRAWN = {
+	title: 'Could not update the map',
+	description: 'Your changes are kept. Reload the page to draw the map again.',
+};
 /** Realm colors are numbered from one: the first is what a polity has where no other can be told. */
 const FIRST_REALM_COLOR = 1;
 const HALF = 0.5;
@@ -619,9 +628,13 @@ export class Editor {
 	#landUnseen = false;
 	canUndo = $state(false);
 	canRedo = $state(false);
-	/** Whether every change is committed to this browser's storage. */
-	saveState = $state<'saved' | 'saving'>('saved');
+	/**
+	 * Whether every change is committed to this browser's storage; `failed` once a write was lost,
+	 * from then on, since what is kept here stays short of the world.
+	 */
+	saveState = $state<'saved' | 'saving' | 'failed'>('saved');
 	#pendingSaves = 0;
+	#lostHere = false;
 
 	/**
 	 * The latest derived map; none until the engine's first answer. Lags `layers` briefly while
@@ -656,6 +669,9 @@ export class Editor {
 	#ground: HeightSource | undefined;
 	#deriving = false;
 	#deriveWanted = false;
+	/** Whether the last derive failed, so a run of failures is told once. */
+	#deriveFailed = false;
+	#destroyed = false;
 	/**
 	 * When the map fell behind the world, by the page's clock; nothing while the map shows the
 	 * world as it stands. What a wait is counted from.
@@ -732,6 +748,8 @@ export class Editor {
 	}
 
 	destroy(): void {
+		this.#destroyed = true;
+		this.#deriveWanted = false;
 		this.world.doc.off('update', this.#onDocUpdate);
 		this.world.session.undo.off('stack-item-added', this.#onUndoStack);
 		this.world.session.undo.off('stack-item-popped', this.#onUndoStack);
@@ -2152,11 +2170,54 @@ export class Editor {
 	 * is typed, taken in hand or pointed elsewhere, or a settlement moved.
 	 */
 	get barName(): NamedEntity | undefined {
-		if (this.stage !== 'places' || this.#tool !== 'select' || !this.canEdit) return undefined;
-		if (this.naming || this.nameHold || this.movingId || this.placingId) return undefined;
-		const road =
-			this.selectedRouteId === undefined ? undefined : this.#routeById.get(this.selectedRouteId);
-		return this.entity(this.selectedId ?? road?.entityId);
+		if (!this.#barsShown) return undefined;
+		return this.entity(this.selectedId ?? this.#selectedRoute?.entityId);
+	}
+
+	/** The selected road with no name, which the road's bar acts on: as `barName`, for a road that has none. */
+	get barRoute(): string | undefined {
+		if (!this.#barsShown || this.selectedId !== undefined) return undefined;
+		const road = this.#selectedRoute;
+		return road && this.entity(road.entityId) === undefined ? road.id : undefined;
+	}
+
+	/**
+	 * Where a road is drawn about its middle on the canvas, in pixels: the middle across, and the
+	 * highest and lowest its line runs within `reachPx` of it, so a bar set over it leaves the line clear.
+	 */
+	routeBarAt(id: string, reachPx: number): { x: number; top: number; bottom: number } | undefined {
+		const route = this.#routeById.get(id);
+		if (!route) return undefined;
+		const middle = worldToScreen(this.routeMiddle(route), this.view, this.bounds, this.viewport);
+		let top = middle.y;
+		let bottom = middle.y;
+		const drawn = this.#drawnRoutes.find((each) => each.id === id);
+		for (const { page } of drawn?.runs ?? []) {
+			for (let k = 0; k + 1 < page.length; k += 2) {
+				const at = worldToScreen(
+					{ x: page[k] ?? 0, y: page[k + 1] ?? 0 },
+					this.view,
+					this.bounds,
+					this.viewport,
+				);
+				if (Math.abs(at.x - middle.x) > reachPx) continue;
+				top = Math.min(top, at.y);
+				bottom = Math.max(bottom, at.y);
+			}
+		}
+		return { x: middle.x, top, bottom };
+	}
+
+	/** Whether what is selected may show its bar: with Select in hand in Places, while nothing else is under way. */
+	get #barsShown(): boolean {
+		if (this.stage !== 'places' || this.#tool !== 'select' || !this.canEdit) return false;
+		return !(this.naming || this.nameHold || this.movingId || this.placingId);
+	}
+
+	get #selectedRoute(): RouteFeature | undefined {
+		return this.selectedRouteId === undefined
+			? undefined
+			: this.#routeById.get(this.selectedRouteId);
 	}
 
 	/** Hides the name the bar acts on, or shows it again: its key's action. */
@@ -3054,10 +3115,20 @@ export class Editor {
 		this.saveState = 'saving';
 		this.world
 			.flush()
-			.catch((error: unknown) => console.error('Saving to this browser failed', error))
+			.then(
+				() => {},
+				(error: unknown) => {
+					console.error('Saving to this browser failed', error);
+					if (!this.#lostHere)
+						notify.error(NOT_KEPT_HERE.title, {
+							description: this.world.room ? NOT_KEPT_HERE.online : NOT_KEPT_HERE.only,
+						});
+					this.#lostHere = true;
+				},
+			)
 			.finally(() => {
 				this.#pendingSaves -= 1;
-				if (this.#pendingSaves === 0) this.saveState = 'saved';
+				if (this.#pendingSaves === 0) this.saveState = this.#lostHere ? 'failed' : 'saved';
 			});
 	}
 
@@ -3231,8 +3302,15 @@ export class Editor {
 				const revision = this.revision;
 				const style = this.style;
 				const derived = await this.#engine.derive(this.world.summary.id, this.input());
+				if (this.#destroyed) return;
 				this.show(derived, style, revision);
+				this.#deriveFailed = false;
 			}
+		} catch (error) {
+			console.error('Drawing the map failed', error);
+			if (!this.#destroyed && !this.#deriveFailed)
+				notify.error(MAP_NOT_DRAWN.title, { description: MAP_NOT_DRAWN.description });
+			this.#deriveFailed = true;
 		} finally {
 			this.#deriving = false;
 			// Caught up, or given up on: either way nothing more is on its way.

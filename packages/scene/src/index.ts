@@ -395,6 +395,18 @@ export interface Halo {
 }
 
 /**
+ * How far past the ink a halo may reach, as a share of the label's em: as far as the screen's
+ * glyph fields reach. Both backends draw a halo to `haloReachM`, so a name set small has the
+ * same halo on screen and in export.
+ */
+export const HALO_REACH_OF_EM = 0.1875;
+
+/** How far past its ink a label's halo is drawn. */
+export function haloReachM(label: Pick<LabelItem, 'emM' | 'halo'>): number {
+	return Math.min(label.halo?.widthM ?? 0, label.emM * HALO_REACH_OF_EM);
+}
+
+/**
  * A name set on the map: glyphs of a face, each along its baseline, about a point. It stands
  * on the ground at (x, y) and is drawn where that ground is drawn, up the page by the scene's
  * tilt in proportion to `heightM`, and whole: no ground is drawn over it.

@@ -6,8 +6,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as Y from 'yjs';
+import { notify } from '../notify';
 import PagePart from '../testing/page-part.svelte';
-import { VERSION_FORM } from '../worlds/versions';
+import { TOO_MANY_VERSIONS, VERSION_FORM } from '../worlds/versions';
 import { WorldMarks } from '../worlds/world-marks.svelte';
 import type { OpenWorld } from '../worlds/worlds';
 import VersionHistory from './version-history.svelte';
@@ -68,7 +69,7 @@ function history(named: string, at: number) {
 	];
 }
 
-async function shown(marks?: WorldMarks) {
+async function shown(marks?: WorldMarks, { atLimit = false } = {}) {
 	const doc = createWorldDoc(INIT);
 	const session = createSession(doc, 'ada');
 	paint(session, 'op_kept', 0);
@@ -81,8 +82,9 @@ async function shown(marks?: WorldMarks) {
 		vi.fn(async (_url: string, init?: RequestInit) => {
 			const method = init?.method ?? 'GET';
 			sent.push({ method, form: init?.body instanceof FormData ? init.body : undefined });
-			return method === 'GET'
-				? new Response(version as BodyInit)
+			if (method === 'GET') return new Response(version as BodyInit);
+			return atLimit
+				? new Response(null, { status: TOO_MANY_VERSIONS })
 				: new Response(JSON.stringify({ id: crypto.randomUUID() }));
 		}),
 	);
@@ -136,7 +138,7 @@ describe('version history', () => {
 
 	it('saves a version by name from the keyboard, and lists the versions again', async () => {
 		const { rpc, sent } = await shown();
-		await page.getByRole('button', { name: 'Save version as…' }).click();
+		await page.getByRole('button', { name: 'Save version as...' }).click();
 		await expect.element(page.getByLabelText('Version name')).toHaveFocus();
 		await userEvent.keyboard('  Spring thaw {Enter}');
 		await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
@@ -144,14 +146,14 @@ describe('version history', () => {
 		expect(saved?.method).toBe('POST');
 		expect(saved?.form?.get(VERSION_FORM.kind)).toBe('named');
 		expect(saved?.form?.get(VERSION_FORM.name)).toBe('Spring thaw');
-		await expect.element(page.getByRole('button', { name: 'Save version as…' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Save version as...' })).toBeVisible();
 	});
 
 	it('lets Escape give up a name without closing the panel', async () => {
 		const { onclose, sent } = await shown();
-		await page.getByRole('button', { name: 'Save version as…' }).click();
+		await page.getByRole('button', { name: 'Save version as...' }).click();
 		await userEvent.keyboard('Half a name{Escape}');
-		await expect.element(page.getByRole('button', { name: 'Save version as…' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Save version as...' })).toBeVisible();
 		expect(onclose).not.toHaveBeenCalled();
 		expect(sent).toEqual([]);
 	});
@@ -170,5 +172,18 @@ describe('version history', () => {
 		await expect
 			.element(versions.getByRole('button', { name: /Current/ }))
 			.toHaveAttribute('aria-pressed', 'true');
+	});
+	// Regression: a restore refused at the day's limit of versions was put down to a moment's trouble.
+	it('says why a version is not restored at the day’s limit, and changes nothing', async () => {
+		const said = vi.spyOn(notify, 'error').mockImplementation(() => 0);
+		onTestFinished(() => {
+			said.mockRestore();
+		});
+		const { doc, versions } = await shown(undefined, { atLimit: true });
+		await versions.getByRole('button', { name: /Before the war/ }).click();
+		await page.getByRole('button', { name: 'Restore this version' }).click();
+		await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
+		expect(said.mock.calls[0]?.[0]).toBe('Daily version limit reached');
+		expect(strokes(doc)).toEqual(['op_kept', 'op_since']);
 	});
 });

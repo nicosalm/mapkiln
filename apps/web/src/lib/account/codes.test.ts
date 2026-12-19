@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REDEEM_API, REDEEM_MESSAGES, redeemCode, redeemHref } from './codes';
+import { REDEEM_API, REDEEM_MESSAGES, redeemCode } from './codes';
 
 const answer = (status: number, body: unknown) =>
 	(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
@@ -32,6 +32,5 @@ describe('redeeming a code', () => {
 		await redeemCode('BETA-AAAA', send);
 		expect(asked?.[0]).toBe(REDEEM_API);
 		expect(JSON.parse(String(asked?.[1]?.body))).toEqual({ code: 'BETA-AAAA' });
-		expect(redeemHref(' beta aaaa ')).toBe('/redeem/beta%20aaaa');
 	});
 });

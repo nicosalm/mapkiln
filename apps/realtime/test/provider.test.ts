@@ -242,6 +242,16 @@ describe('room provider', () => {
 		await waitFor(() => editor.awareness.getStates().has(owner.doc.clientID), 'the pointer back');
 	});
 
+	it('says saved again after a pause that came before the room stored an edit', async () => {
+		const { worldId, users } = world('owner');
+		const owner = connect(worldId, users[0]);
+		await waitFor(() => saved(owner), 'synced');
+		owner.doc.getMap('m').set('sent', 'just before the pause');
+		owner.provider.pause();
+		owner.provider.resume();
+		await waitFor(() => saved(owner), 'saved after the pause');
+	});
+
 	it('opens a world to anyone with its public link, to view, unseen and seeing no one', async () => {
 		const { worldId, users } = world('owner');
 		supabase.setPublicLink(worldId, 'open-sesame');

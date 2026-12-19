@@ -11,7 +11,8 @@
 	import Busy from '#lib/components/busy.svelte';
 	import { SITE_COLUMN } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { acceptInvite, CloudError, cloudContext, INVITE_FOR_ANOTHER_EMAIL, limitReached } from '#lib/worlds/cloud.js';
+	import { acceptInvite, cloudContext } from '#lib/worlds/cloud.js';
+	import { joinRefusal } from '#lib/worlds/join.js';
 	import { joinTokenOf } from '#lib/worlds/links.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -19,7 +20,7 @@
 	/** The code is kept here while its holder signs in, the sign-in page's return carrying no `#`. */
 	const PENDING_KEY = 'mapkiln:join';
 
-	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email' | 'full';
+	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email' | 'full' | 'failed';
 	let step = $state<JoinStep>('reading');
 	let code: string | undefined;
 
@@ -68,12 +69,10 @@
 			remember(undefined);
 			await goto(`/w/${worldId}`, { replace: true });
 		} catch (error) {
-			if (error instanceof CloudError && error.code === INVITE_FOR_ANOTHER_EMAIL) {
-				step = 'other-email';
-				return;
-			}
-			remember(undefined);
-			step = limitReached(error) === 'maxEditors' ? 'full' : 'expired';
+			const refusal = joinRefusal(error);
+			// The code is kept for another try unless the link itself is done with.
+			if (refusal === 'expired' || refusal === 'full') remember(undefined);
+			step = refusal ?? 'failed';
 		}
 	}
 </script>
@@ -86,7 +85,6 @@
 	<section aria-labelledby="join" class="flex w-full max-w-sm flex-col gap-4" aria-busy={step === 'reading' || step === 'joining'}>
 		<h1 id="join" class="text-3xl font-semibold tracking-tight">Join a world</h1>
 		{#if step === 'sign-in'}
-			<p class="text-fg-muted">You were invited to a world on {SITE.name}. Sign in, or make an account, to join it.</p>
 			<Button href={signInHref(page.url)} size="lg" class="w-full">Sign in to join</Button>
 		{:else if step === 'joining' || step === 'reading'}
 			<p class="text-fg-muted" role="status"><Busy>Joining</Busy></p>
@@ -97,6 +95,9 @@
 		{:else if step === 'other-email'}
 			<p role="alert">This invite was sent to another email address. Sign in with that address to join.</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => void accountSession.signOut().then(() => (step = 'sign-in'))}>Sign out</Button>
+		{:else if step === 'failed'}
+			<p role="alert">Could not join this world. Check your connection and try again.</p>
+			<Button variant="outline" size="lg" class="w-full" onclick={() => code && void join(code)}>Try again</Button>
 		{:else if step === 'no-code'}
 			<p role="alert">This invite link is incomplete. Check that it was copied whole.</p>
 		{:else}

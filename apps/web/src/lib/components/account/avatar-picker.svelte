@@ -1,12 +1,14 @@
 <!--
 	Choosing the avatar (PLAN D54): the one in use large, with the person's mark as others see it
-	(D91), and beside it the other to choose from, small: the identicon drawn from the account's id,
-	or the photo they uploaded. Upload photo opens the crop step, and the photo saved is shown at
+	(D91), and beside it a switch to the other: the identicon drawn from the account's id, or the
+	photo they uploaded. Upload photo opens the crop step, and the photo saved is shown at
 	once; Remove photo deletes it, the identicon standing in its place.
 -->
 <script lang="ts">
+	import ImageIcon from '@lucide/svelte/icons/image';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import UploadIcon from '@lucide/svelte/icons/upload';
+	import UserRoundIcon from '@lucide/svelte/icons/user-round';
 	import { MARK_LABELS, type Mark } from '../../account/marks';
 	import { PHOTO_MESSAGES } from '../../account/photo';
 	import { readPicture } from '../../account/photo-image';
@@ -70,21 +72,12 @@
 		<span class="relative flex size-12" role="img" aria-label="Your avatar, your {shown}{mark ? `, ${MARK_LABELS[mark]}` : ''}">
 			<Avatar {id} photo={shown === 'photo' ? photo : undefined} {mark} size="md" pointerOnly />
 		</span>
-		{#if photo}
-			<button
-				type="button"
-				class="focus-visible:ring-focus-ring/50 flex rounded-full outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50"
-				aria-label="Use your {shown === 'photo' ? 'identicon' : 'photo'}"
-				title="Use your {shown === 'photo' ? 'identicon' : 'photo'}"
-				disabled={busy}
-				onclick={() => onshow(shown !== 'photo')}
-			>
-				<span class="flex" aria-hidden="true">
-					<Avatar {id} photo={shown === 'photo' ? undefined : photo} tooltip={false} />
-				</span>
-			</button>
-		{/if}
 		<div class="flex items-center gap-2">
+			{#if photo}
+				<Button variant="outline" size="sm" disabled={busy} onclick={() => onshow(shown !== 'photo')}>
+					{#if shown === 'photo'}<UserRoundIcon />Use identicon{:else}<ImageIcon />Use photo{/if}
+				</Button>
+			{/if}
 			<input
 				bind:this={fileInput}
 				type="file"

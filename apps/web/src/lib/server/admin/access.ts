@@ -1,8 +1,9 @@
 // Whether a request is an admin's (PLAN D45): an account ADMIN_USER_IDS names, its session signed
 // in with the second factor. Anyone else is told the admin area does not exist. The hook works it
 // out before any load or action runs, and every load and action asks for it first.
-import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { error } from '@sveltejs/kit';
+import type { Supabase } from '../../supabase/types';
 
 /** An admin's request, an admin's without the second factor, or anyone else's. */
 export type AdminAccess = { adminId: string } | 'second factor' | undefined;
@@ -12,7 +13,7 @@ const HTTP = { forbidden: 403, notFound: 404 } as const;
 const SECOND_FACTOR = 'aal2';
 
 export async function adminAccess(
-	supabase: SupabaseClient | undefined,
+	supabase: Supabase | undefined,
 	admins: ReadonlySet<string>,
 ): Promise<AdminAccess> {
 	if (!supabase || admins.size === 0) return undefined;

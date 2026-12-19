@@ -83,7 +83,7 @@ async function standing({ locals, params, request }: RequestEvent, suspended: bo
 		},
 		() => setSuspended(service, id, suspended),
 	);
-	return { suspended };
+	return { done: suspended ? 'Account suspended.' : 'Suspension ended.' };
 }
 
 export const actions: Actions = {
@@ -109,7 +109,7 @@ export const actions: Actions = {
 			},
 			() => grantTo(service, adminId, id, grant),
 		);
-		return { granted: true };
+		return { done: 'Grant added.' };
 	},
 
 	end: async ({ locals, params, request }) => {
@@ -131,7 +131,7 @@ export const actions: Actions = {
 			() => endGrant(service, id, end.entitlement),
 		);
 		if (!ended) return fail(HTTP.conflict, { end: 'That grant has ended already.' });
-		return { ended: true };
+		return { done: 'Grant ended.' };
 	},
 
 	suspend: (event) => standing(event, true),
@@ -191,7 +191,7 @@ export const actions: Actions = {
 			},
 			() => transferWorld(service, asked.world, to),
 		);
-		return { transferred: true };
+		return { done: 'World transferred.' };
 	},
 
 	photo: async ({ locals, params, request }) => {
@@ -207,7 +207,7 @@ export const actions: Actions = {
 			() => removePhoto(service, id),
 		);
 		if (!removed) return fail(HTTP.conflict, { photo: 'This account has no photo.' });
-		return { photoRemoved: true };
+		return { done: 'Photo removed.' };
 	},
 
 	restore: async ({ locals, params, request }) => {
@@ -230,7 +230,7 @@ export const actions: Actions = {
 			},
 			() => restoreWorld(service, asked.world),
 		);
-		return { restored: true };
+		return { done: 'World restored.' };
 	},
 
 	view: async ({ locals, params, request }) => {

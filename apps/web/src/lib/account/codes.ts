@@ -19,11 +19,6 @@ export const REDEEM_MESSAGES = {
 	failed: 'That did not work. Try again.',
 } as const;
 
-/** A code's own page, where it is redeemed. */
-export function redeemHref(code: string): string {
-	return `${REDEEM_PATH}/${encodeURIComponent(code.trim())}`;
-}
-
 /** Redeems a code for the person signed in; what it gave, or why it gave nothing. */
 export async function redeemCode(
 	code: string,

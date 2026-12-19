@@ -404,7 +404,7 @@ test('leaves a key pressed in a menu or a dialog to that: Escape closes it alone
 
 	await page.getByRole('button', { name: 'Export', exact: true }).focus();
 	await page.keyboard.press('Enter');
-	await expect(page.getByRole('menuitem', { name: 'Export image…' })).toBeFocused();
+	await expect(page.getByRole('menuitem', { name: 'Export image...' })).toBeFocused();
 	await page.keyboard.press('Enter');
 	const dialog = page.getByRole('dialog', { name: 'Export image' });
 	await expect(dialog).toBeVisible();

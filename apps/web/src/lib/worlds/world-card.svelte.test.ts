@@ -1,6 +1,7 @@
 // The app's own styles: axe judges the card as it is drawn.
 import '../../routes/layout.css';
 import axe from 'axe-core';
+import type { ComponentProps } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -19,14 +20,14 @@ const WORLD: WorldSummary = {
 /** A world's map: land in its sea, as a card shows one (`world-picture.svelte`). */
 const PICTURE = mapPicture();
 
-async function shown(preview?: string, signals: Record<string, () => void> = {}) {
+async function shown(preview?: string, extra: Partial<ComponentProps<typeof WorldCard>> = {}) {
 	// A card stands in a list on the worlds page.
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
 		target.remove();
 	});
 	const handlers = { onrename: () => {}, onexport: () => {}, ondelete: () => {} };
-	const props = { world: WORLD, now: NOW, preview, ...handlers, ...signals };
+	const props = { world: WORLD, now: NOW, preview, ...handlers, ...extra };
 	return render(WorldCard, { target, props });
 }
 
@@ -49,7 +50,19 @@ describe('world card', () => {
 		await render(WorldCard, { target, props });
 		await page.getByRole('button', { name: 'Options for Aldmark' }).click();
 		const items = page.getByRole('menuitem').elements();
-		expect(items.map((item) => item.textContent?.trim())).toEqual(['Share']);
+		// Regression: someone who cannot share the world was offered Share, which only lists its members.
+		expect(items.map((item) => item.textContent?.trim())).toEqual(['Members']);
+	});
+
+	// Regression: a backup taken from the card, which can wait on the world's room, showed nothing
+	// while it was made.
+	it('says while a backup of it is being made, its dot pulsing', async () => {
+		await shown(undefined, { exporting: true });
+		const said = page.getByText('Exporting...');
+		await expect.element(said).toBeVisible();
+		expect(
+			said.element().closest('[data-slot="busy"]')?.querySelector('[data-busy-dot]'),
+		).not.toBeNull();
 	});
 
 	it('shows the world’s picture across its top, as part of the link that opens the world', async () => {

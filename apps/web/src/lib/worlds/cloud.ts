@@ -3,15 +3,15 @@
 // the context once it knows its Supabase project, so this module reads no configuration itself.
 
 import type { Role } from '@map/sync';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { Quota } from '../account/entitlements';
 import { NEW_WORLDS_PER_HOUR } from '../account/limits';
 import { photoUrl } from '../account/photo';
 import type { Account, AccountSession } from '../account/session.svelte';
+import type { Supabase } from '../supabase/types';
 
 export interface CloudContext {
-	client: SupabaseClient;
+	client: Supabase;
 	realtimeUrl: string;
 	accounts: AccountSession;
 }
@@ -35,6 +35,13 @@ export async function signedIn(): Promise<{ cloud: CloudContext; account: Accoun
 	return account ? { cloud: context, account } : undefined;
 }
 
+const VISIBILITY_VALUES = ['private', 'link', 'listed'] as const;
+/**
+ * A visibility as Postgres holds it, as text its check allows only these in: read as private
+ * where it is none of them, so a world is never shown as more open than it is.
+ */
+const VisibilityRead = z.enum(VISIBILITY_VALUES).catch('private');
+
 /** A world as Postgres lists it for the person signed in: their own, shared with them, or in their trash. */
 export const CloudWorldSchema = z.object({
 	id: z.string(),
@@ -46,7 +53,7 @@ export const CloudWorldSchema = z.object({
 	updatedAt: z.number(),
 	/** When it went to the trash, for its owner. */
 	deletedAt: z.number().optional(),
-	visibility: z.enum(['private', 'link', 'listed']),
+	visibility: z.enum(VISIBILITY_VALUES),
 	/** Everyone in it, its owner included. */
 	memberCount: z.number(),
 	/** Its thumbnail's key in R2, for its owner (PLAN D101). */
@@ -63,7 +70,7 @@ interface CloudWorldRow {
 	created_at: string;
 	updated_at: string;
 	deleted_at: string | null;
-	visibility: CloudWorld['visibility'];
+	visibility: string;
 	member_count: number;
 	thumbnail_key: string | null;
 }
@@ -78,7 +85,7 @@ function toWorld(row: CloudWorldRow): CloudWorld {
 		createdAt: Date.parse(row.created_at),
 		updatedAt: Date.parse(row.updated_at),
 		deletedAt: row.deleted_at ? Date.parse(row.deleted_at) : undefined,
-		visibility: row.visibility,
+		visibility: VisibilityRead.parse(row.visibility),
 		memberCount: row.member_count,
 		thumbnailKey: row.thumbnail_key ?? undefined,
 	};
@@ -138,26 +145,30 @@ export function newWorldRefusal(error: unknown): Refusal | undefined {
 	return hint === undefined ? undefined : NEW_WORLD_REFUSALS[hint];
 }
 
-/** Postgres's answer, or its refusal as a `CloudError`. */
-export function check<T>({
-	data,
-	error,
-}: {
-	data: unknown;
-	error: { message: string; code?: string; hint?: string } | null;
-}): T {
-	if (error) throw new CloudError(error.message, error.code, error.hint || undefined);
-	return data as T;
+/**
+ * Postgres's answer, or its refusal as a `CloudError`. The answer is typed by the database
+ * (`supabase/types.ts`): a row type given here must be one the answer fits.
+ */
+export function check<T>(
+	answer:
+		| { data: T; error: null }
+		| { data: null; error: { message: string; code?: string; hint?: string } },
+): T {
+	if (answer.error) {
+		const { message, code, hint } = answer.error;
+		throw new CloudError(message, code, hint || undefined);
+	}
+	return answer.data;
 }
 
 /** Every world the person has a role in, the trash included for its owner, newest first. */
-export async function listCloudWorlds(client: SupabaseClient): Promise<CloudWorld[]> {
+export async function listCloudWorlds(client: Supabase): Promise<CloudWorld[]> {
 	const rows = check<CloudWorldRow[] | null>(await client.rpc('my_worlds'));
 	return (rows ?? []).map(toWorld);
 }
 
 export async function findCloudWorld(
-	client: SupabaseClient,
+	client: Supabase,
 	id: string,
 ): Promise<CloudWorld | undefined> {
 	const rows = check<CloudWorldRow[] | null>(await client.rpc('my_worlds').eq('id', id));
@@ -166,33 +177,21 @@ export async function findCloudWorld(
 }
 
 /** Makes a cloud world under the id the browser gave it, refused past the account's limit. */
-export async function createCloudWorld(
-	client: SupabaseClient,
-	id: string,
-	name: string,
-): Promise<void> {
+export async function createCloudWorld(client: Supabase, id: string, name: string): Promise<void> {
 	check(await client.rpc('create_world', { p_id: id, p_name: name }));
 }
 
 /** Takes a guest's world into the account, past its limit up to the fair-use number (PLAN D100). */
-export async function claimCloudWorld(
-	client: SupabaseClient,
-	id: string,
-	name: string,
-): Promise<void> {
+export async function claimCloudWorld(client: Supabase, id: string, name: string): Promise<void> {
 	check(await client.rpc('claim_world', { p_id: id, p_name: name }));
 }
 
-export async function renameCloudWorld(
-	client: SupabaseClient,
-	id: string,
-	name: string,
-): Promise<void> {
+export async function renameCloudWorld(client: Supabase, id: string, name: string): Promise<void> {
 	check(await client.from('worlds').update({ name }).eq('id', id));
 }
 
 /** The world's description, which its card in the gallery shows (PLAN D86). */
-export async function cloudWorldDescription(client: SupabaseClient, id: string): Promise<string> {
+export async function cloudWorldDescription(client: Supabase, id: string): Promise<string> {
 	const row = check<{ description: string | null } | null>(
 		await client.from('worlds').select('description').eq('id', id).maybeSingle(),
 	);
@@ -200,7 +199,7 @@ export async function cloudWorldDescription(client: SupabaseClient, id: string):
 }
 
 export async function describeCloudWorld(
-	client: SupabaseClient,
+	client: Supabase,
 	id: string,
 	description: string,
 ): Promise<void> {
@@ -212,21 +211,21 @@ export async function describeCloudWorld(
 	);
 }
 
-export async function trashCloudWorld(client: SupabaseClient, id: string): Promise<void> {
+export async function trashCloudWorld(client: Supabase, id: string): Promise<void> {
 	check(await client.rpc('trash_world', { p_id: id }));
 }
 
-export async function restoreCloudWorld(client: SupabaseClient, id: string): Promise<void> {
+export async function restoreCloudWorld(client: Supabase, id: string): Promise<void> {
 	check(await client.rpc('restore_world', { p_id: id }));
 }
 
 /** Deletes a world in the trash permanently, its room and what is stored of it with it. */
-export async function deleteCloudWorld(client: SupabaseClient, id: string): Promise<void> {
+export async function deleteCloudWorld(client: Supabase, id: string): Promise<void> {
 	check(await client.rpc('delete_world', { p_id: id }));
 }
 
 /** The access token the room's hello carries, refreshed by Supabase when it is near its end. */
-export async function accessToken(client: SupabaseClient): Promise<string | undefined> {
+export async function accessToken(client: Supabase): Promise<string | undefined> {
 	const { data } = await client.auth.getSession();
 	return data.session?.access_token;
 }
@@ -248,7 +247,7 @@ interface PersonRow {
 	photo: string | null;
 }
 
-export async function worldPeople(client: SupabaseClient, worldId: string): Promise<WorldPerson[]> {
+export async function worldPeople(client: Supabase, worldId: string): Promise<WorldPerson[]> {
 	const rows = check<PersonRow[] | null>(await client.rpc('world_people', { p_world_id: worldId }));
 	return (rows ?? []).map((row) => ({
 		userId: row.user_id,
@@ -260,7 +259,7 @@ export async function worldPeople(client: SupabaseClient, worldId: string): Prom
 }
 
 export async function setMemberRole(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	userId: string,
 	role: Role,
@@ -272,7 +271,7 @@ export async function setMemberRole(
 
 /** Removes someone, or, for oneself, leaves the world. */
 export async function removeMember(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	userId: string,
 ): Promise<void> {
@@ -283,10 +282,10 @@ export type InviteRole = Exclude<Role, 'owner'>;
 
 /** The owner's invite link for each role, made on first asking. */
 export async function inviteLinks(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 ): Promise<Record<InviteRole, string>> {
-	const rows = check<{ role: InviteRole; token: string }[] | null>(
+	const rows = check<{ role: Role; token: string }[] | null>(
 		await client.rpc('invite_links', { p_world_id: worldId }),
 	);
 	const links = Object.fromEntries((rows ?? []).map((row) => [row.role, row.token]));
@@ -294,7 +293,7 @@ export async function inviteLinks(
 }
 
 export async function renewInviteLink(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	role: InviteRole,
 ): Promise<string> {
@@ -307,7 +306,7 @@ export async function renewInviteLink(
 export const INVITE_FOR_ANOTHER_EMAIL = '28000';
 
 /** Joins the world an invite link names; returns its id. */
-export async function acceptInvite(client: SupabaseClient, token: string): Promise<string> {
+export async function acceptInvite(client: Supabase, token: string): Promise<string> {
 	return check<string>(await client.rpc('accept_invite', { p_token: token }));
 }
 
@@ -322,10 +321,10 @@ export interface Sharing {
 	takedownForCopyright?: true;
 }
 
-export async function worldSharing(client: SupabaseClient, worldId: string): Promise<Sharing> {
+export async function worldSharing(client: Supabase, worldId: string): Promise<Sharing> {
 	const rows = check<
 		| {
-				visibility: Visibility;
+				visibility: string;
 				public_token: string | null;
 				takedown_reason: string | null;
 				takedown_kind?: string | null;
@@ -334,7 +333,7 @@ export async function worldSharing(client: SupabaseClient, worldId: string): Pro
 	>(await client.rpc('world_sharing', { p_world_id: worldId }));
 	const row = rows?.[0];
 	return {
-		visibility: row?.visibility ?? 'private',
+		visibility: VisibilityRead.parse(row?.visibility),
 		publicToken: row?.public_token ?? undefined,
 		takedownReason: row?.takedown_reason ?? undefined,
 		takedownForCopyright: row?.takedown_kind === 'copyright' || undefined,
@@ -343,7 +342,7 @@ export async function worldSharing(client: SupabaseClient, worldId: string): Pro
 
 /** Opens the world to its public link or closes it; returns the link's token while open. */
 export async function setVisibility(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	visibility: Visibility,
 ): Promise<string | undefined> {
@@ -354,13 +353,13 @@ export async function setVisibility(
 	);
 }
 
-export async function renewPublicLink(client: SupabaseClient, worldId: string): Promise<string> {
+export async function renewPublicLink(client: Supabase, worldId: string): Promise<string> {
 	return check<string>(await client.rpc('renew_public_link', { p_world_id: worldId }));
 }
 
 /** The world a public link opens, asked as anyone; none once the link no longer works. */
 export async function publicWorld(
-	client: SupabaseClient,
+	client: Supabase,
 	token: string,
 ): Promise<{ id: string; name: string } | undefined> {
 	const rows = check<{ id: string; name: string }[] | null>(
@@ -375,17 +374,16 @@ export interface EmailInvite {
 	role: InviteRole;
 }
 
-export async function emailInvites(
-	client: SupabaseClient,
-	worldId: string,
-): Promise<EmailInvite[]> {
-	return (
-		check<EmailInvite[] | null>(await client.rpc('email_invites', { p_world_id: worldId })) ?? []
+export async function emailInvites(client: Supabase, worldId: string): Promise<EmailInvite[]> {
+	const rows = check<{ email: string; role: Role }[] | null>(
+		await client.rpc('email_invites', { p_world_id: worldId }),
 	);
+	// No one is invited to own a world: an owner's row would be none of these.
+	return (rows ?? []).flatMap(({ email, role }) => (role === 'owner' ? [] : [{ email, role }]));
 }
 
 export async function cancelEmailInvite(
-	client: SupabaseClient,
+	client: Supabase,
 	worldId: string,
 	email: string,
 ): Promise<void> {

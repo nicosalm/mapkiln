@@ -2,15 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCHEMA_VERSION } from '@map/doc';
-import { CloseCode, PROTOCOL_VERSION } from '@map/sync';
+import { BinaryKind, CloseCode, PROTOCOL_VERSION } from '@map/sync';
+import * as encoding from 'lib0/encoding';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestHarness, type TestHarness } from 'wrangler';
+import * as syncProtocol from 'y-protocols/sync';
 import { HttpStatus } from '../src/http';
 import { type FakeSupabase, startFakeSupabase } from './fake-supabase';
 import { ALLOWED_ORIGIN, type ConnectOptions, settle, TestClient, waitFor } from './test-client';
 
 const LIMIT_BYTES = 4_000;
 const STROKES = 20;
+/** Enough bytes of 0xff that no varint in them ends. */
+const UNREADABLE_BYTES = 16;
 
 let supabase: FakeSupabase;
 let harness: TestHarness;
@@ -58,6 +62,14 @@ async function join(worldId: string, userId: string, options: Partial<ConnectOpt
 	});
 	await waitFor(() => client.welcomed || client.closed !== undefined, 'a welcome or a close');
 	return client;
+}
+
+/** A binary frame of the given kind, its body written by `write`. */
+function frame(kind: number, write: (message: encoding.Encoder) => void): Uint8Array<ArrayBuffer> {
+	const message = encoding.createEncoder();
+	encoding.writeVarUint(message, kind);
+	write(message);
+	return encoding.toUint8Array(message);
 }
 
 describe('routing', () => {
@@ -234,6 +246,36 @@ describe('presence', () => {
 		owner.close();
 		await waitFor(() => !editor.awareness.getStates().has(owner.doc.clientID), 'the owner gone');
 		editor.close();
+		late.close();
+	});
+
+	it('closes a socket that sends a frame it cannot read, and goes on serving the others', async () => {
+		const { worldId, users } = world('owner', 'editor');
+		const owner = await join(worldId, users[0] as string);
+		const unreadable = [
+			frame(BinaryKind.sync, (message) => {
+				encoding.writeVarUint(message, syncProtocol.messageYjsUpdate);
+				encoding.writeVarUint8Array(message, new Uint8Array(UNREADABLE_BYTES).fill(0xff));
+			}),
+			frame(BinaryKind.awareness, (message) => {
+				const update = encoding.createEncoder();
+				encoding.writeVarUint(update, 1);
+				encoding.writeVarUint(update, 1);
+				encoding.writeVarUint(update, 1);
+				encoding.writeVarString(update, '{not json');
+				encoding.writeVarUint8Array(message, encoding.toUint8Array(update));
+			}),
+		];
+		for (const bytes of unreadable) {
+			const sender = await join(worldId, users[1] as string);
+			sender.sendRaw(bytes);
+			await waitFor(() => sender.closed !== undefined, 'the unreadable frame’s sender closed');
+			expect(sender.closed?.code).toBe(CloseCode.badRequest);
+		}
+		owner.map().set('coast', 'drawn after');
+		const late = await join(worldId, users[1] as string);
+		await waitFor(() => late.map().get('coast') === 'drawn after', 'the room still serving');
+		owner.close();
 		late.close();
 	});
 

@@ -42,7 +42,7 @@ test('a version saved by name is restored over later edits as one change that un
 
 	await page.getByRole('button', { name: 'Version history' }).click();
 	const panel = page.getByRole('complementary', { name: 'Version history' });
-	await panel.getByRole('button', { name: 'Save version as…' }).click();
+	await panel.getByRole('button', { name: 'Save version as...' }).click();
 	await expect(panel.getByLabel('Version name')).toBeFocused();
 	await page.keyboard.type('One loop');
 	await page.keyboard.press('Enter');

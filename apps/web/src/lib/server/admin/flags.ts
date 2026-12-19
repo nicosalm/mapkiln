@@ -2,12 +2,12 @@
 // through the service role: the worlds with either waiting, those taken down, and what an admin
 // does about them.
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { ADMIN_PAGE_ROWS } from '../../admin/paging';
 import { FLAG_KINDS } from '../../gallery/flags';
 import type { Page } from '../../paging';
 import { ACCOUNT_REPORT_KINDS } from '../../reports/reports';
+import type { Supabase } from '../../supabase/types';
 import { pageSchema } from './accounts';
 
 /** A copyright notice as it was sent (PLAN D92): the claim, who makes it and how to reach them. */
@@ -71,11 +71,10 @@ const TakenDownSchema = z.object({
 
 export type FlaggedWorld = z.infer<typeof FlaggedSchema>;
 export type TakenDownWorld = z.infer<typeof TakenDownSchema>;
-export type CopyrightNoticeSent = z.infer<typeof NoticeSchema>;
 
 /** The worlds with flags still waiting, the one flagged last first, a page at a time. */
 export async function flaggedWorlds(
-	service: SupabaseClient,
+	service: Supabase,
 	pageIndex: number,
 	rows = ADMIN_PAGE_ROWS,
 ): Promise<Page<FlaggedWorld>> {
@@ -88,13 +87,13 @@ export async function flaggedWorlds(
 }
 
 /** How many worlds have flags waiting, for the admin area's tabs. */
-export async function waitingFlags(service: SupabaseClient): Promise<number> {
+export async function waitingFlags(service: Supabase): Promise<number> {
 	return (await flaggedWorlds(service, 0, 0)).total;
 }
 
 /** The worlds taken down now, the last taken down first, a page at a time. */
 export async function takenDownWorlds(
-	service: SupabaseClient,
+	service: Supabase,
 	pageIndex: number,
 ): Promise<Page<TakenDownWorld>> {
 	const { data, error } = await service.rpc('admin_taken_down', {
@@ -107,7 +106,7 @@ export async function takenDownWorlds(
 
 /** Closes a world's waiting flags with nothing done; how many it closed. */
 export async function dismissFlags(
-	service: SupabaseClient,
+	service: Supabase,
 	worldId: string,
 	adminId: string,
 ): Promise<number> {
@@ -136,7 +135,7 @@ export type ReportedAccount = z.infer<typeof ReportedSchema>;
 
 /** The accounts with reports waiting, the one reported last first, a page at a time (PLAN D130). */
 export async function reportedAccounts(
-	service: SupabaseClient,
+	service: Supabase,
 	pageIndex: number,
 ): Promise<Page<ReportedAccount>> {
 	const { data, error } = await service.rpc('admin_reported_accounts', {
@@ -149,7 +148,7 @@ export async function reportedAccounts(
 
 /** Closes an account's waiting reports with nothing more done; how many it closed. */
 export async function dismissAccountReports(
-	service: SupabaseClient,
+	service: Supabase,
 	accountId: string,
 	adminId: string,
 ): Promise<number> {
@@ -175,7 +174,7 @@ const TakenSchema = z.object({
  * owner; what the owner's email needs to say so.
  */
 export async function takeDown(
-	service: SupabaseClient,
+	service: Supabase,
 	worldId: string,
 	adminId: string,
 	reason: string,
@@ -200,7 +199,7 @@ const CounterNoticeSchema = z.object({
 
 /** A world's counter-notice, with whom to send it on to; none where no answer waits. */
 export async function counterNotice(
-	service: SupabaseClient,
+	service: Supabase,
 	worldId: string,
 ): Promise<z.infer<typeof CounterNoticeSchema> | undefined> {
 	const { data, error } = await service.rpc('admin_counter_notice', { p_world: worldId });
@@ -209,13 +208,13 @@ export async function counterNotice(
 }
 
 /** Marks a world's counter-notice as sent on. */
-export async function markCounterSent(service: SupabaseClient, worldId: string): Promise<void> {
+export async function markCounterSent(service: Supabase, worldId: string): Promise<void> {
 	const { error } = await service.rpc('admin_mark_counter_sent', { p_world: worldId });
 	if (error) throw new Error(error.message);
 }
 
 /** Lifts a world's takedown, so its owner may share it again; false where it was not taken down. */
-export async function liftTakedown(service: SupabaseClient, worldId: string): Promise<boolean> {
+export async function liftTakedown(service: Supabase, worldId: string): Promise<boolean> {
 	const { data, error } = await service.rpc('admin_lift_takedown', { p_world: worldId });
 	if (error) throw new Error(error.message);
 	return data === true;

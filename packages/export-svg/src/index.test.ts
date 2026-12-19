@@ -6,7 +6,7 @@ import {
 	type SurfaceOp,
 } from '@map/engine';
 import { fantasyPack, inkStyle } from '@map/packs';
-import { GLYPH_STRIDE, groundSource, type LabelItem } from '@map/scene';
+import { GLYPH_STRIDE, groundSource, HALO_REACH_OF_EM, type LabelItem } from '@map/scene';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import {
@@ -460,7 +460,7 @@ describe('sceneToSvg labels', () => {
 		return { scene, faces, svg: sceneToSvg(scene, light, { ...OPTIONS, faces }) };
 	};
 
-	it('draws each name over everything else as its glyphs’ outlines, its halo a stroke under the ink', async () => {
+	it('draws each name over everything else as its glyphs’ outlines, its halo the same outlines stroked under the ink', async () => {
 		const { scene, svg } = await named({ e_holt: 'Holt' });
 		const [label] = scene.labels ?? [];
 		if (!label) throw new Error('the town has a label');
@@ -468,9 +468,12 @@ describe('sceneToSvg labels', () => {
 		const group = svg.slice(svg.indexOf('<g data-id="label/e_holt"')).split('</g>')[0] ?? '';
 		expect(group).toContain('data-name="Holt"');
 		expect(group).toContain(`fill="${light.symbol}"`);
-		expect(group).toContain(`stroke="${light['symbol-halo']}"`);
-		expect(group).toContain(`stroke-width="${2 * (label.halo?.widthM ?? 0)}"`);
-		expect(group).toContain('paint-order="stroke"');
+		const halos = svg.slice(svg.indexOf('<g data-id="labels/halos">')).split('</g>')[0] ?? '';
+		expect(halos).toContain(`fill="${light['symbol-halo']}"`);
+		expect(halos).toContain(`stroke="${light['symbol-halo']}"`);
+		expect(halos).toContain(`stroke-width="${2 * (label.halo?.widthM ?? 0)}"`);
+		expect(halos).toContain(`opacity="${label.halo?.opacity}"`);
+		expect(halos.match(/<path d="([^"]*)"/)?.[1]).toBe(group.match(/<path d="([^"]*)"/)?.[1]);
 		// Every point of the outlines lies inside what the label covers, about where it is drawn.
 		const values =
 			(group.match(/<path d="([^"]*)"/)?.[1] ?? '').match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
@@ -486,6 +489,34 @@ describe('sceneToSvg labels', () => {
 		}
 		// One outline begins for every glyph with ink: H, o and l have one each, t one.
 		expect(group.match(/M/g)?.length).toBeGreaterThanOrEqual(label.glyphs.length / GLYPH_STRIDE);
+	});
+
+	// Regression: each label's halo was stroked with its own ink, so where names overlapped a later
+	// one's halo covered an earlier one's ink, which the screen, drawing every halo first, never does.
+	it('lays every halo under every ink, as the screen does where names overlap', async () => {
+		const { scene, faces } = await named({ e_holt: 'Holt' });
+		const [label] = scene.labels ?? [];
+		if (!label) throw new Error('the town has a label');
+		const twin = { ...label, id: 'label/twin', key: 'twin' };
+		const svg = sceneToSvg({ ...scene, labels: [label, twin] }, light, { ...OPTIONS, faces });
+		const halos = svg.indexOf('<g data-id="labels/halos">');
+		expect(halos).toBeGreaterThan(-1);
+		const halosEnd = svg.indexOf('</g>', halos);
+		expect(svg.slice(halos, halosEnd).match(/<path /g)).toHaveLength(2);
+		expect(svg.indexOf('<g data-id="label/e_holt"')).toBeGreaterThan(halosEnd);
+		expect(svg.indexOf('<g data-id="label/twin"')).toBeGreaterThan(halosEnd);
+	});
+
+	// Regression: a name set small kept the full halo in export, while the screen, whose glyph
+	// fields reach only so far past the ink, drew it narrower.
+	it('reaches a halo no further past the ink than the screen can draw it', async () => {
+		const { scene, faces } = await named({ e_holt: 'Holt' });
+		const [label] = scene.labels ?? [];
+		if (!label?.halo) throw new Error('the town has a haloed label');
+		const small = { ...label, halo: { ...label.halo, widthM: label.emM } };
+		const svg = sceneToSvg({ ...scene, labels: [small] }, light, { ...OPTIONS, faces });
+		const halos = svg.slice(svg.indexOf('<g data-id="labels/halos">')).split('</g>')[0] ?? '';
+		expect(halos).toContain(`stroke-width="${2 * label.emM * HALO_REACH_OF_EM}"`);
 	});
 
 	it('turns each glyph the way its baseline runs: a capital laid up the page lies across it', async () => {

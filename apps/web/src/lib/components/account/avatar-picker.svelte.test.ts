@@ -65,14 +65,17 @@ describe('avatar picker', () => {
 		expect(large()?.getBoundingClientRect().height).toBe(LARGE_PX);
 		await expect.element(page.getByRole('button', { name: 'Upload photo' })).toBeVisible();
 		expect(page.getByRole('button', { name: 'Remove photo' }).elements()).toEqual([]);
-		expect(page.getByRole('button', { name: /^Use your/ }).elements()).toEqual([]);
+		expect(page.getByRole('button', { name: /^Use / }).elements()).toEqual([]);
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
 	it('shows the photo large while it is shown, and swaps to the identicon and back', async () => {
 		const { onshow, onremove } = await shown({ photo: PIXEL, photoShown: true });
 		expect(large()?.querySelector('img')?.src).toBe(PIXEL);
-		await page.getByRole('button', { name: 'Use your identicon' }).click();
+		// Regression: the switch was a bare picture with a native title, nothing saying it took a press.
+		const use = page.getByRole('button', { name: 'Use identicon', exact: true });
+		await expect.element(use).toHaveTextContent('Use identicon');
+		await use.click();
 		expect(onshow).toHaveBeenLastCalledWith(false);
 		await page.getByRole('button', { name: 'Remove photo' }).click();
 		expect(onremove).toHaveBeenCalledOnce();
@@ -82,7 +85,9 @@ describe('avatar picker', () => {
 	it('offers the photo kept beside the identicon shown in its place', async () => {
 		const { onshow } = await shown({ photo: PIXEL, photoShown: false });
 		expect(large()?.querySelector('img')).toBeNull();
-		(page.getByRole('button', { name: 'Use your photo' }).element() as HTMLButtonElement).focus();
+		(
+			page.getByRole('button', { name: 'Use photo', exact: true }).element() as HTMLButtonElement
+		).focus();
 		await userEvent.keyboard('{Enter}');
 		expect(onshow).toHaveBeenLastCalledWith(true);
 	});

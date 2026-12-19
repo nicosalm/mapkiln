@@ -2,7 +2,7 @@
 // there shows, or one open to its link, with its name and its card alone. It is read as no one,
 // since whoever has the address is given it, and given up on quickly, so a slow database never
 // holds up the page.
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Supabase } from '../supabase/types';
 import { check } from '../worlds/cloud';
 
 export interface NamedWorld {
@@ -30,14 +30,14 @@ interface HeadRow {
 /** How long the page waits to learn what its world is named, before it goes out as a private world's. */
 export const LOOKUP_TIMEOUT_MS = 1500;
 
-async function headRow(supabase: SupabaseClient, worldId: string): Promise<HeadRow | undefined> {
+async function headRow(supabase: Supabase, worldId: string): Promise<HeadRow | undefined> {
 	const rows = check<HeadRow[] | null>(await supabase.rpc('world_head', { p_world_id: worldId }));
 	return rows?.[0];
 }
 
 /** The world as its page's head names it; none for a private world, or where that could not be read in time. */
 export async function namedWorld(
-	supabase: SupabaseClient | undefined,
+	supabase: Supabase | undefined,
 	worldId: string,
 	timeoutMs = LOOKUP_TIMEOUT_MS,
 ): Promise<NamedWorld | undefined> {

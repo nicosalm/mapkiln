@@ -3,14 +3,14 @@
 // deployment names no project.
 
 import { createServerClient } from '@supabase/ssr';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Cookies } from '@sveltejs/kit';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '$app/env/public';
 import { authCookieName } from '../supabase/auth-cookie';
+import type { Database, Supabase } from '../supabase/types';
 
-export function requestSupabase(cookies: Cookies): SupabaseClient | undefined {
+export function requestSupabase(cookies: Cookies): Supabase | undefined {
 	if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return undefined;
-	return createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+	return createServerClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 		cookieOptions: { name: authCookieName(SUPABASE_URL) },
 		cookies: {
 			getAll: () => cookies.getAll(),
@@ -26,9 +26,9 @@ export function requestSupabase(cookies: Cookies): SupabaseClient | undefined {
  * Supabase as no one in particular: what anyone may read, asked without a session, so the answer
  * is the same whoever asks and no session is touched on the way.
  */
-export function anonSupabase(): SupabaseClient | undefined {
+export function anonSupabase(): Supabase | undefined {
 	if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) return undefined;
-	return createServerClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+	return createServerClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 		cookies: { getAll: () => [], setAll: () => undefined },
 	});
 }

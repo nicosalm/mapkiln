@@ -15,6 +15,7 @@ function fakeFlow(step: SignInStep = { kind: 'choose' }, error?: string) {
 	return {
 		step,
 		busy: false,
+		sending: false,
 		error,
 		sendCode: vi.fn(),
 		verifyCode: vi.fn(),

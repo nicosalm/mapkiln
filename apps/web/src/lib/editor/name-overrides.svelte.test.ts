@@ -358,6 +358,59 @@ describe('the bar over a selected name', () => {
 		await expect.element(control('Larger name')).toBeEnabled();
 	});
 
+	// Regression: a selected settlement, name or road could be taken off the map only by the Delete
+	// key, or from a row of the outline whose button shows only under the pointer.
+	it('takes what it is over off the map, as one undo step: a settlement, and a road by its name', async () => {
+		const { editor, holt } = await world();
+		const { session } = editor.world;
+		drawRoute(session, {
+			featureId: 'f_kings',
+			classId: 'road',
+			path: Float64Array.from([HOLT_AT.x, HOLT_AT.y, WICK_AT.x, WICK_AT.y]),
+			corridorM: CORRIDOR_M,
+		});
+		nameRoute(session, { featureId: 'f_kings', entityId: 'e_kings', name: 'Kings Way' });
+		await derived(editor);
+		await onCanvas(editor);
+		editor.select(holt);
+		const noun = editor.nounOfEntity(
+			editor.entity(holt) as NonNullable<ReturnType<Editor['entity']>>,
+		);
+		await control(`Remove ${noun}`).click();
+		expect(editor.entity(holt)).toBeUndefined();
+		editor.undo();
+		expect(editor.entity(holt)).toBeDefined();
+		editor.selectRoute('f_kings');
+		await control('Remove road').click();
+		expect(editor.routeListing('f_kings')).toBeUndefined();
+	});
+
+	// Regression: a selected road with no name had no bar: naming it or taking it off was found only
+	// in the outline or by a key.
+	it('stands over a road with no name, to name it or take it off the map', async () => {
+		const { editor } = await world();
+		drawRoute(editor.world.session, {
+			featureId: 'f_track',
+			classId: 'road',
+			path: Float64Array.from([HOLT_AT.x, HOLT_AT.y, WICK_AT.x, WICK_AT.y]),
+			corridorM: CORRIDOR_M,
+		});
+		await derived(editor);
+		await onCanvas(editor);
+		editor.selectRoute('f_track');
+		const roadBar = page.getByRole('toolbar', { name: 'Road' });
+		await expect.element(roadBar).toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		await roadBar.getByRole('button', { name: 'Name road', exact: true }).click();
+		expect(editor.naming).toEqual({ route: 'f_track' });
+		await expect.element(roadBar).not.toBeInTheDocument();
+		editor.cancelNaming();
+		editor.selectRoute('f_track');
+		await roadBar.getByRole('button', { name: 'Remove road', exact: true }).click();
+		expect(editor.routeListing('f_track')).toBeUndefined();
+		await expect.element(roadBar).not.toBeInTheDocument();
+	});
+
 	it('is shown with Select in hand in Places alone, and not while the name is typed', async () => {
 		const { editor, holt } = await world();
 		await onCanvas(editor);

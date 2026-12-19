@@ -164,7 +164,8 @@ revoke execute on function public.gallery(text, integer, integer), public.galler
 grant execute on function public.gallery(text, integer, integer), public.gallery_card(uuid)
   to anon, authenticated;
 
-alter table public.profiles drop column avatar_url, drop column avatar_hidden, drop column avatar_source;
+-- avatar_url, avatar_hidden and avatar_source are dropped once the app that reads them is gone
+-- (supabase/later/drop_replaced_columns.sql).
 
 -- A photo uploaded counts toward the account's changes of the day, as a name does.
 create function private.photo_changes_per_day() returns integer

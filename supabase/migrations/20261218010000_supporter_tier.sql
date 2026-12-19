@@ -299,6 +299,5 @@ drop function private.founder_places();
 drop function private.founder_product();
 
 -- A founder row gave the mark and Supporter both; with the mark gone it gives Supporter alone.
-drop index public.entitlements_payment_ref_idx;
-alter table public.entitlements drop column payment_ref;
-alter table public.entitlements drop column product;
+-- Its columns, payment_ref and product, are dropped once the app that reads them is gone
+-- (supabase/later/drop_replaced_columns.sql).

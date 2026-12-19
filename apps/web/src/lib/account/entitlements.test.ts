@@ -8,6 +8,7 @@ import {
 	type Entitlements,
 	type Feature,
 	hasRoom,
+	holdsEveryFeature,
 	myEntitlements,
 	parseEntitlements,
 	quota,
@@ -87,5 +88,22 @@ describe('a refusal at a plan’s limit', () => {
 		expect(limitReached(new CloudError('waiting', '54000'))).toBeUndefined();
 		expect(limitReached(new CloudError('refused', '42501', 'maxWorlds'))).toBeUndefined();
 		expect(limitReached(new Error('elsewhere'))).toBeUndefined();
+	});
+});
+
+describe('holdsEveryFeature', () => {
+	const held = (features: string[]) => ({
+		maxWorlds: 3,
+		maxEditors: 2,
+		historyDays: 7,
+		exportPngPx: 4096,
+		features,
+	});
+
+	// Regression: a Supporter's worlds page still offered See pricing, with nothing more to buy.
+	it('holds where an account has every feature a tier adds, and not where one is missing', () => {
+		expect(holdsEveryFeature(held([...FEATURES]))).toBe(true);
+		expect(holdsEveryFeature(held(['exportSvg']))).toBe(false);
+		expect(holdsEveryFeature(held([]))).toBe(false);
 	});
 });

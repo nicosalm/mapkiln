@@ -11,7 +11,8 @@ import {
 } from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
 import { DEFAULT_STYLE, inkStyle, parchmentStyle, WORLD_SETTINGS, worldConfig } from '@map/packs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { notify } from '../notify';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import type { OpenWorld } from '../worlds/worlds';
 import {
@@ -101,6 +102,47 @@ describe('Editor', () => {
 		await settle();
 		expect(editor.sceneRevision).toBe(editor.revision);
 		expect(requests).toHaveLength(2);
+	});
+
+	// Regression: a derive that failed left the map behind the world, and nothing was said.
+	it('says once that the map could not be drawn, and again only after one that could', async () => {
+		const said = vi.spyOn(notify, 'error').mockImplementation(() => 0);
+		onTestFinished(() => {
+			said.mockRestore();
+		});
+		let failing = true;
+		const engine: Engine = {
+			...immediateEngine,
+			derive: (id, input) =>
+				failing ? Promise.reject(new Error('worker gone')) : immediateEngine.derive(id, input),
+		};
+		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+		onTestFinished(() => {
+			quiet.mockRestore();
+		});
+		const editor = new Editor(testWorld(), engine);
+		await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
+		expect(editor.waitingSince).toBeUndefined();
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		await vi.waitFor(() => expect(quiet).toHaveBeenCalledTimes(2));
+		expect(said).toHaveBeenCalledOnce();
+		failing = false;
+		editor.paint(LAND, [square(SQUARE_HALF_M * 4)], CORRIDOR_M);
+		await vi.waitFor(() => expect(editor.sceneRevision).toBe(editor.revision));
+		failing = true;
+		editor.paint(LAND, [square(SQUARE_HALF_M * 8)], CORRIDOR_M);
+		await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(2));
+	});
+
+	// Regression: a derive asked for before the editor was destroyed ran after it, and its world's
+	// worker, made again for it, was never closed.
+	it('derives nothing more once destroyed', async () => {
+		const { engine, requests, settle } = controlledEngine();
+		const editor = new Editor(testWorld(), engine);
+		editor.paint(LAND, [square(0)], CORRIDOR_M);
+		editor.destroy();
+		await settle();
+		expect(requests).toHaveLength(1);
 	});
 
 	it('knows since when the map has been behind the world, until it has caught up', async () => {
