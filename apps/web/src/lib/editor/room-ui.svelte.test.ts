@@ -155,12 +155,32 @@ describe('save status', () => {
 			'Not saved',
 		],
 	];
+	const dotIn = (status: HTMLElement) => status.querySelector<HTMLElement>('[data-busy-dot]');
+
 	for (const [what, room, text] of cases) {
-		it(`reads “${text}” for ${what}`, async () => {
+		it(`reads “${text}” for ${what}, with no dot`, async () => {
 			render(EditorPart, { component: SaveStatus, editor: editorWith(room) });
-			await expect.element(page.getByRole('status')).toHaveTextContent(text);
+			const status = page.getByRole('status');
+			await expect.element(status).toHaveTextContent(text);
+			expect(dotIn(status.element() as HTMLElement)).toBeNull();
 		});
 	}
+
+	it('draws nothing once the room has stored every change, though Saved is still read aloud', async () => {
+		render(EditorPart, { component: SaveStatus, editor: editorWith(fakeRoom()) });
+		const status = page.getByRole('status');
+		await expect.element(status).toHaveTextContent('Saved');
+		const drawn = (status.element() as HTMLElement).getBoundingClientRect();
+		expect(drawn.width).toBeLessThanOrEqual(1);
+	});
+
+	it('pulses a dot beside Saving while a slow save is under way', async () => {
+		render(EditorPart, { component: SaveStatus, editor: editorWith(fakeRoom({ unsaved: true })) });
+		const status = page.getByRole('status');
+		await expect.element(status).toHaveTextContent('Saving…');
+		const dot = dotIn(status.element() as HTMLElement);
+		expect(getComputedStyle(dot as HTMLElement).animationName).toBe('busy-pulse');
+	});
 
 	it('says changes waiting for the room are in this browser, and never that they are being saved', async () => {
 		render(EditorPart, {

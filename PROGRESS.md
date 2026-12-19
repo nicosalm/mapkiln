@@ -1440,6 +1440,8 @@ Nico's ask: a style drawn as Dishonored, Borderlands and Telltale's games are, w
 
 - **A cloud world said "Saved in this browser"** whenever it was not connected to its room, as it opened, for one: though every change was stored in the cloud. It says so now only while changes wait to reach the room (`save-status.svelte`), and such changes no longer read as Saving with its dots moving for as long as the room is away. Two tests failed first.
 - **Work under way** (Nico's ask): `<Busy>` keeps its ellipsis still as text and sets one dot beside the name, centered on it and in its color, whose light comes and goes (`--duration-busy-pulse`). It stands still under reduced motion.
+- **The status says only what needs saying**, as Google Docs, Figma and Notion do: nothing once a cloud world's room has stored every change (Saved is read aloud, not drawn), Saving… with its dot during a slow save, Saved in this browser for a guest's world and for changes waiting to reach the room, and Not saved. Its words and the Save key's come from one place (`save-words.ts`).
+- **Save** (`$mod+s`, listed under Changes): the browser's own Save page, which read as an export of the page, no longer opens over a world being edited, even from a field. Saving is continuous, so the key waits for the writes under way and says where the world is kept, in the status's words, as a toast.
 
 ## Next up
 

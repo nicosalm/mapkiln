@@ -123,6 +123,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			id: 'changes',
 			label: 'Changes',
 			entries: [
+				bound('Save', 'save'),
 				bound('Undo', 'undo'),
 				bound('Redo', 'redo'),
 				bound('Smaller brush', 'brushSmaller'),

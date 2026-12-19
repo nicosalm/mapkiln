@@ -361,6 +361,26 @@ test('switches tools from the keyboard', async ({ page }) => {
 	await expect(page.getByRole('radio', { name: 'Land' })).toHaveAttribute('aria-checked', 'true');
 });
 
+// Regression: the key opened the browser's own Save page, which reads as an export of the page.
+test('takes Save for itself: it says where the world is kept, and the browser opens no Save page', async ({
+	page,
+}) => {
+	await newWorld(page);
+	await page.evaluate(() => {
+		window.addEventListener('keydown', (event) => {
+			if (event.key === 's')
+				(window as unknown as { saveKept: boolean }).saveKept = event.defaultPrevented;
+		});
+	});
+	await page.keyboard.press('ControlOrMeta+s');
+	await expect(
+		page.locator('[data-sonner-toast]').filter({ hasText: 'Saved in this browser' }),
+	).toBeVisible();
+	expect(await page.evaluate(() => (window as unknown as { saveKept: boolean }).saveKept)).toBe(
+		true,
+	);
+});
+
 // Regression: the editor's keys ran while a menu or a dialog had the keyboard. Escape on the
 // Style menu closed the Outline too, a letter typed in a menu or in the Export dialog picked a
 // tool behind it, and the dialog, opened from its menu by the keyboard, was left without it.

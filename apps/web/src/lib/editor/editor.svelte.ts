@@ -3041,6 +3041,14 @@ export class Editor {
 		if (land && this.view === this.#home) this.view = viewOf(land, this.bounds, viewport);
 	}
 
+	/**
+	 * Resolves once every change made so far is kept in this browser. Saving is continuous, so
+	 * this asks for nothing more than that the writes under way finish.
+	 */
+	save(): Promise<void> {
+		return this.world.flush();
+	}
+
 	private trackSave(): void {
 		this.#pendingSaves += 1;
 		this.saveState = 'saving';

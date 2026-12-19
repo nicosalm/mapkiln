@@ -32,6 +32,7 @@
 	import Pointers from '#lib/editor/pointers.svelte';
 	import RoomNotices from '#lib/editor/room-notices.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
+	import { SAVED_WORDS, savedWhere } from '#lib/editor/save-words.js';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
@@ -276,6 +277,22 @@
 	}
 
 	/**
+	 * Save: the browser's own Save page never opens over a world being edited, even from a field,
+	 * and what is said is where the world is kept once the writes under way are done.
+	 */
+	function saveKey(event: KeyboardEvent): void {
+		if (current.status !== 'ready' || current.editor.readOnly) return;
+		event.preventDefault();
+		if (event.repeat) return;
+		const { editor } = current;
+		void editor.save().then(() => {
+			const where = savedWhere(editor.world.room?.state);
+			if (where === 'refused') notify.warning(SAVED_WORDS.refused);
+			else notify.success(SAVED_WORDS[where]);
+		});
+	}
+
+	/**
 	 * Version history takes the same place on the right as the stage's panel, so the two take
 	 * turns: opening one closes the other, however it was opened.
 	 */
@@ -424,6 +441,7 @@
 				...toolKeys,
 				...stageKeys,
 				...optionKeys,
+				[SHORTCUTS.save]: saveKey,
 				[SHORTCUTS.undo]: run((editor) => editor.undo(), held),
 				[SHORTCUTS.redo]: run((editor) => editor.redo(), held),
 				[SHORTCUTS.zoomIn]: run((editor) => editor.zoomIn(), held),

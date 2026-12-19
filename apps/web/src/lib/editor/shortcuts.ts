@@ -1,6 +1,8 @@
 // One registry for keyboard shortcuts, so the key handler and every tooltip agree.
 
 export const SHORTCUTS = {
+	/** Saving is continuous: the key says where the world is kept, in place of the browser's Save page. */
+	save: '$mod+s',
 	undo: '$mod+z',
 	redo: '$mod+Shift+z',
 	zoomIn: '$mod+=',
