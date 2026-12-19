@@ -9,8 +9,9 @@
 	import { WORLD_SIDE_M } from '@map/doc';
 	import * as AlertDialog from '../components/ui/alert-dialog/index.js';
 	import { Button } from '../components/ui/button/index.js';
+	import { notify } from '../notify';
 	import { READOUT } from '../styles/surfaces';
-	import { cutOffWords, GRIPS, type Grip, gripAt } from './edge-editing.svelte';
+	import { cutOffWords, GRIPS, type Grip, gripAt, type SideLimit } from './edge-editing.svelte';
 	import type { Editor } from './editor.svelte';
 	import { formatDistance } from './scale';
 	import { screenToWorld, worldToScreen } from './view';
@@ -75,7 +76,13 @@
 	function onpointerup(event: PointerEvent): void {
 		if (dragging?.pointer !== event.pointerId) return;
 		dragging = undefined;
-		edges.release();
+		sayRefused(edges.release());
+	}
+
+	/** Says why letting go past a limit changed nothing. */
+	function sayRefused(limit: SideLimit | undefined): void {
+		if (limit === 'least') notify.info(`The world can't be smaller than ${formatDistance(WORLD_SIDE_M.least, editor.units)} across.`);
+		if (limit === 'most') notify.info(`The world can't be larger than ${formatDistance(WORLD_SIDE_M.most, editor.units)} across.`);
 	}
 
 	function cancel(): void {
@@ -96,7 +103,7 @@
 		event.preventDefault();
 		event.stopPropagation();
 		const side = grip.x !== 0 ? grip.x : grip.y;
-		edges.nudge(grip, toward * side * (event.shiftKey ? KEY_LEAP : 1));
+		sayRefused(edges.nudge(grip, toward * side * (event.shiftKey ? KEY_LEAP : 1)));
 	}
 
 	/** The canvas with the world's would-be edges cut out of it, for dimming what lies past them. */

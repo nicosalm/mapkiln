@@ -100,13 +100,13 @@ describe('resizing the world', () => {
 		const { edges, bounds } = editing(drawnAt(0));
 		const before = bounds();
 		edges.drag(EAST, { x: before.minX + 1, y: 0 }, true);
-		expect(edges.beyond).toBe(true);
+		expect(edges.beyond).toBe('least');
 		expect(edges.shown.maxX - edges.shown.minX).toBe(WORLD_SIDE_M.least);
-		edges.release();
+		expect(edges.release()).toBe('least');
 		expect(edges.asked).toBeUndefined();
 		expect(bounds()).toEqual(before);
 		edges.drag(EAST, { x: before.minX + 2 * WORLD_SIDE_M.most, y: 0 }, true);
-		edges.release();
+		expect(edges.release()).toBe('most');
 		expect(bounds()).toEqual(before);
 	});
 

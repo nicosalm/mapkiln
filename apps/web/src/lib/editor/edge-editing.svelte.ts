@@ -52,8 +52,16 @@ export function edgesDragged(edges: Bounds, grip: Grip, to: Point, stepM: number
 const clamp = (value: number, least: number, most: number) =>
 	Math.min(most, Math.max(least, value));
 
-/** Whether a grip moved to this point would make a side shorter or longer than a world may run. */
-export function pastLimit(edges: Bounds, grip: Grip, to: Point, stepM: number): boolean {
+/** A limit of a world's sides: the shortest or the longest. */
+export type SideLimit = 'least' | 'most';
+
+/** The limit a grip moved to this point would take a side past, if any. */
+export function pastLimit(
+	edges: Bounds,
+	grip: Grip,
+	to: Point,
+	stepM: number,
+): SideLimit | undefined {
 	const at = (value: number) => Math.round(value / stepM) * stepM;
 	const side =
 		grip.x === -1
@@ -63,7 +71,7 @@ export function pastLimit(edges: Bounds, grip: Grip, to: Point, stepM: number): 
 				: grip.y === -1
 					? edges.maxY - at(to.y)
 					: at(to.y) - edges.minY;
-	return side < WORLD_SIDE_M.least || side > WORLD_SIDE_M.most;
+	return side < WORLD_SIDE_M.least ? 'least' : side > WORLD_SIDE_M.most ? 'most' : undefined;
 }
 
 /** Where a grip stands on the page for these edges. */
@@ -89,7 +97,7 @@ export class EdgeEditing {
 	/** The edges being dragged to, until they are set or given up. */
 	draft = $state.raw<Bounds>();
 	/** Whether the grip is held past a limit, where the draft stops: let go there, nothing changes. */
-	beyond = $state(false);
+	beyond = $state<SideLimit>();
 	/** Edges let go of that would cut off something drawn, waiting to be confirmed. */
 	asked = $state.raw<{ edges: Bounds; cut: CutOff }>();
 
@@ -113,33 +121,37 @@ export class EdgeEditing {
 		this.draft = edgesDragged(this.host.bounds, grip, to, stepM);
 	}
 
-	/** Sets the draft's edges, or asks first where they cut off something drawn. */
-	release(): void {
+	/**
+	 * Sets the draft's edges, or asks first where they cut off something drawn. A grip let go
+	 * past a limit asked for a world there cannot be: it changes nothing, and says which limit.
+	 */
+	release(): SideLimit | undefined {
 		const edges = this.draft;
-		if (!edges) return;
-		// A grip let go past a limit asked for a world there cannot be: it changes nothing.
-		if (this.beyond) {
+		if (!edges) return undefined;
+		const refused = this.beyond;
+		if (refused) {
 			this.cancel();
-			return;
+			return refused;
 		}
 		const cut = cutOff(this.host.drawn, edges);
 		if (cutsOff(cut)) {
 			this.asked = { edges, cut };
-			return;
+			return undefined;
 		}
 		this.set(edges);
+		return undefined;
 	}
 
 	/** Moves a grip's edges one step outward or inward, as a key does. */
-	nudge(grip: Grip, outward: number): void {
-		if (!this.host.canEdit || this.asked) return;
+	nudge(grip: Grip, outward: number): SideLimit | undefined {
+		if (!this.host.canEdit || this.asked) return undefined;
 		const { stepM } = this.host;
 		const at = gripAt(this.host.bounds, grip);
 		const by = outward * stepM;
 		const to = { x: at.x + grip.x * by, y: at.y + grip.y * by };
 		this.beyond = pastLimit(this.host.bounds, grip, to, stepM);
 		this.draft = edgesDragged(this.host.bounds, grip, to, stepM);
-		this.release();
+		return this.release();
 	}
 
 	confirm(): void {
@@ -147,7 +159,7 @@ export class EdgeEditing {
 	}
 
 	cancel(): void {
-		this.beyond = false;
+		this.beyond = undefined;
 		this.draft = undefined;
 		this.asked = undefined;
 	}

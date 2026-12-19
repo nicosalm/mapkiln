@@ -176,7 +176,7 @@
 					width={RIVER.widthPx}
 					height={RIVER.heightPx}
 					label="A range is painted across the River Belrien, and the river and the streams around it find new courses through the higher ground."
-					class="{TILE} {TODO_FRAME}"
+					class={TILE}
 				/>
 			{:else if id === 'names'}
 				<MapWindow title="Style: Ink">
