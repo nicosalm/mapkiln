@@ -67,7 +67,7 @@
 
 	/** What a route is beside what it is told by: its class where that does not head the row, and its length. */
 	function noteOf({ title, label, lengthM }: RouteListing): string {
-		const length = lengthM === undefined ? [] : [formatDistance(lengthM)];
+		const length = lengthM === undefined ? [] : [formatDistance(lengthM, editor.units)];
 		return [...(title === undefined ? [] : [label]), ...length].join(', ');
 	}
 

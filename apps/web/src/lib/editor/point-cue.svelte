@@ -66,7 +66,7 @@
 		const road = editor.routeListing(top.routeId);
 		if (road) {
 			// A route has no name: it is told by what it runs between, and by how far that is.
-			const length = road.lengthM === undefined ? [] : [formatDistance(road.lengthM)];
+			const length = road.lengthM === undefined ? [] : [formatDistance(road.lengthM, editor.units)];
 			return road.title === undefined
 				? { text: road.label, ...(length.length > 0 ? { note: length.join() } : {}) }
 				: { text: road.title, note: [road.noun, ...length].join(', ') };

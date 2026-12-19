@@ -97,7 +97,7 @@
 		aria-valuemin={Math.round(LEAST_M / METERS_PER_MM)}
 		aria-valuemax={Math.round(MOST_M / METERS_PER_MM)}
 		aria-valuenow={reachMm}
-		aria-valuetext={formatDistance(reach.radiusM)}
+		aria-valuetext={formatDistance(reach.radiusM, editor.units)}
 		class="border-selection bg-surface-raised focus-visible:outline-focus-ring absolute top-0 left-0 z-10 size-4 cursor-ew-resize touch-none rounded-full border-2 shadow-foot focus-visible:outline-2 focus-visible:outline-offset-2"
 		style:transform="translate(calc({at.x}px - 50%), calc({at.y}px - 50%))"
 		data-slot="reach-handle"

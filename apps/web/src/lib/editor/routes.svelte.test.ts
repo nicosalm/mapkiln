@@ -914,7 +914,8 @@ describe('roads in the editor’s parts', () => {
 		const roads = region('Roads');
 		await expect.element(roads).toBeVisible();
 		const rows = () => roads.getByRole('listitem').elements();
-		const length = (id: string) => formatDistance(editor.routeListing(id)?.lengthM ?? 0);
+		const length = (id: string) =>
+			formatDistance(editor.routeListing(id)?.lengthM ?? 0, editor.units);
 		expect(
 			rows().map((row) => row.querySelector('button')?.textContent?.replace(/\s+/g, ' ').trim()),
 		).toEqual([`Holt to Wick Road, ${length(road)}`, `Trail ${length(trail)}`]);
@@ -1102,7 +1103,7 @@ describe('roads in the editor’s parts', () => {
 		const on = editor.screenOf(along(editor, road));
 		pointer('pointermove', { x: on.x + 1, y: on.y });
 		pointer('pointermove', on);
-		const length = formatDistance(editor.routeListing(road)?.lengthM ?? 0);
+		const length = formatDistance(editor.routeListing(road)?.lengthM ?? 0, editor.units);
 		await expect.poll(() => cue()).toBe(`Holt to Wick, road, ${length}`);
 		pointer('pointerdown', on);
 		pointer('pointerup', on);

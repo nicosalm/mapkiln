@@ -4,9 +4,16 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
+	import type { DistanceUnits } from './scale';
+
+	const UNITS: { id: DistanceUnits; label: string }[] = [
+		{ id: 'km', label: 'Kilometers' },
+		{ id: 'mi', label: 'Miles' },
+	];
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -41,6 +48,28 @@
 			</Button>
 		</div>
 		<div class={PANEL_BODY}>
+			<section aria-labelledby="settings-units" class="flex flex-col gap-3">
+				<h3 id="settings-units" class="text-fg-muted {EYEBROW}">Units</h3>
+				<div class="flex flex-col gap-1.5">
+					<ToggleGroup.Root
+						type="single"
+						value={editor.units}
+						onValueChange={(value) => {
+							const units = UNITS.find((option) => option.id === value);
+							if (units) editor.setUnits(units.id);
+						}}
+						variant="outline"
+						aria-label="Units"
+						aria-describedby="settings-units-hint"
+						class="self-start font-sans"
+					>
+						{#each UNITS as option (option.id)}
+							<ToggleGroup.Item value={option.id}>{option.label}</ToggleGroup.Item>
+						{/each}
+					</ToggleGroup.Root>
+					<p id="settings-units-hint" class="text-fg-muted text-xs">What the scale bar, measurements and printed maps are written in.</p>
+				</div>
+			</section>
 			{#each SETTING_GROUPS as group (group.id)}
 				<section aria-labelledby={`settings-${group.id}`} class="flex flex-col gap-3">
 					<h3 id={`settings-${group.id}`} class="text-fg-muted {EYEBROW}">

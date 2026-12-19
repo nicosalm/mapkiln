@@ -45,7 +45,15 @@
 	);
 	const moving = $derived(dragging !== undefined || edges.asked !== undefined);
 	const cut = $derived(moving ? edges.cut : undefined);
-	const size = $derived(`${formatDistance(shown.maxX - shown.minX)} by ${formatDistance(shown.maxY - shown.minY)}`);
+	const sides = $derived([shown.maxX - shown.minX, shown.maxY - shown.minY]);
+	/** The limit a side being dragged has reached, said as such: the least first. */
+	const limit = $derived.by(() => {
+		if (!moving) return undefined;
+		if (sides.some((side) => side <= WORLD_SIDE_M.least)) return `Minimum size: ${formatDistance(WORLD_SIDE_M.least, editor.units)}`;
+		if (sides.some((side) => side >= WORLD_SIDE_M.most)) return `Maximum size: ${formatDistance(WORLD_SIDE_M.most, editor.units)}`;
+		return undefined;
+	});
+	const size = $derived(`${formatDistance(shown.maxX - shown.minX, editor.units)} by ${formatDistance(shown.maxY - shown.minY, editor.units)}`);
 
 	function pageAt(event: PointerEvent) {
 		const rect = host?.getBoundingClientRect();
@@ -142,7 +150,8 @@
 				style:transform="translate(calc({(corners.from.x + corners.to.x) / 2}px - 50%), calc({Math.max(corners.from.y, 0)}px + 0.75rem))"
 			>
 				<span class="tabular-nums">{size}</span>
-				{#if cut && cut.strokes + cut.places + cut.roads + cut.names > 0}
+				{#if limit}<span class="text-fg-muted">{limit}</span>{/if}
+				{#if cut && !edges.beyond && cut.strokes + cut.places + cut.roads + cut.names > 0}
 					<span class="text-danger-text">Hides {cutOffWords(cut)}</span>
 				{/if}
 			</div>

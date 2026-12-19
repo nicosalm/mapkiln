@@ -29,6 +29,7 @@ import {
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
+	setWorldUnits,
 	type ZoneStroke,
 } from '@map/doc';
 import {
@@ -152,7 +153,7 @@ import {
 	showsWithin,
 } from './route-lines';
 import { routeTitles } from './route-titles';
-import { type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
+import { type DistanceUnits, type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
 import { nextScale } from './sizes';
 import { STAGES, type StageId, stageById } from './stages';
 import {
@@ -432,6 +433,8 @@ export class Editor {
 	world = $state.raw<OpenWorld>() as OpenWorld;
 	/** The world's edges as its document holds them; resizing the world moves them (PLAN D133). */
 	bounds = $state.raw<Bounds>() as Bounds;
+	/** What the world's distances are written in, everywhere the editor writes one (PLAN D134). */
+	units = $state<DistanceUnits>('km');
 	readonly edges: EdgeEditing;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
@@ -749,6 +752,7 @@ export class Editor {
 			},
 		});
 		this.bounds = worldBounds(world.meta);
+		this.units = world.meta.units;
 		this.frame = worldFrame(world.meta);
 		this.content = resolveContentPack(world.meta.packs);
 		this.areaClass = {
@@ -1270,6 +1274,12 @@ export class Editor {
 	}
 
 	/** Sets the world's names in another typeface: one undo step, and none for the one it has. */
+	/** Writes the world's distances in other units (PLAN D134): one undo step, and none for those it has. */
+	setUnits(units: DistanceUnits): void {
+		if (!this.canEdit || units === this.units) return;
+		setWorldUnits(this.world.session, units);
+	}
+
 	setTypeface(typeface: Typeface): void {
 		if (!this.canEdit || typeface === this.typeface) return;
 		setWorldTypeface(this.world.session, typeface);
@@ -3004,19 +3014,22 @@ export class Editor {
 
 	/** The scale bar: one solid grid square long, in segments of the next finer grid level. */
 	get scale(): ScaleBar {
-		return scaleBar(this.pixelsPerMeter, GRID_FULL_PX);
+		return scaleBar(this.pixelsPerMeter, GRID_FULL_PX, this.units);
 	}
 
 	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
 	/** The grid's finest line shown in full at this magnification, whether the grid is on or not: what the scale bar spans. */
 	get gridStepM(): number {
-		return gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX).at(-1)?.meters ?? 0;
+		return (
+			gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX, this.units).at(-1)
+				?.meters ?? 0
+		);
 	}
 
 	get gridLevels(): GridLevel[] {
 		if (this.gridMode === 'off') return [];
 		const fadeStartPx = this.gridMode === 'dots' ? GRID_DOT_FADE_START_PX : GRID_FADE_START_PX;
-		return gridLevels(this.pixelsPerMeter, fadeStartPx, GRID_FULL_PX);
+		return gridLevels(this.pixelsPerMeter, fadeStartPx, GRID_FULL_PX, this.units);
 	}
 
 	/** Which of the brush's sizes the tool in hand works with. */
@@ -3184,7 +3197,7 @@ export class Editor {
 			typeface: this.typeface,
 			sheet: this.sheet,
 			title: this.name,
-			units: this.world.meta.units,
+			units: this.units,
 			content: this.content,
 			frame: this.frame,
 			bounds: this.bounds,
@@ -3305,7 +3318,9 @@ export class Editor {
 		this.typeface = typeface;
 		this.sheet = sheet;
 		this.settings = settings;
-		this.adoptEdges(worldBounds(readMeta(this.world.doc)));
+		const meta = readMeta(this.world.doc);
+		this.adoptEdges(worldBounds(meta));
+		this.units = meta.units;
 		this.syncUndoState();
 		this.revision += 1;
 		// A map prepared of this very state is the map: there is nothing to wait for.

@@ -102,6 +102,7 @@ export const META_KEYS = {
 	typeface: 'typeface',
 	sheet: 'sheet',
 	surface: 'surface',
+	units: 'units',
 } as const satisfies Partial<Record<keyof WorldMeta, string>>;
 
 const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'land' }> = {

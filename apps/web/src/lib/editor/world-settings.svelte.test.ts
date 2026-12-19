@@ -104,6 +104,19 @@ describe('world settings panel', () => {
 		await expect.element(seaIce).not.toBeChecked();
 	});
 
+	it('writes the world in miles or kilometers, the scale bar and the print with it, one undo step', async () => {
+		const editor = shown();
+		const miles = page.getByRole('radio', { name: 'Miles' });
+		await expect.element(page.getByRole('radio', { name: 'Kilometers' })).toBeChecked();
+		await miles.click();
+		await expect.element(miles).toBeChecked();
+		expect(editor.units).toBe('mi');
+		expect(editor.scale.label).toMatch(/ mi$/);
+		editor.undo();
+		await expect.element(page.getByRole('radio', { name: 'Kilometers' })).toBeChecked();
+		expect(editor.scale.label).toMatch(/ km$/);
+	});
+
 	it('follows a change made elsewhere, such as an undo', async () => {
 		const editor = shown();
 		editor.setSetting('light.from', 90);

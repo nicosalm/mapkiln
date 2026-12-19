@@ -45,6 +45,7 @@ export {
 	setWorldSetting,
 	setWorldStyle,
 	setWorldTypeface,
+	setWorldUnits,
 	shapePeak,
 	type TerritoryChange,
 	WORLD_SIDE_M,

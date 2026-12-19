@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createSession, InvalidCommandError, resizeWorld, WORLD_SIDE_M } from './commands';
+import { createSession, InvalidCommandError, resizeWorld, setWorldUnits, WORLD_SIDE_M } from './commands';
 import { cutOff, cutsOff, worldEdges } from './edges';
 import { square, WORLD_INIT } from './test-world';
 import { createWorldDoc, readMeta } from './world';
@@ -90,5 +90,18 @@ describe('what an edge cuts off', () => {
 	it('counts each thing drawn past the edge once, a place’s name with its place', () => {
 		const narrow = { minX: -500_000, minY: -1_000_000, maxX: 500_000, maxY: 1_000_000 };
 		expect(cutOff(drawn, narrow)).toEqual({ strokes: 1, places: 1, roads: 1, names: 1 });
+	});
+});
+
+describe('the world’s units', () => {
+	it('are set as one undo step, and none where they are as they were', () => {
+		const { doc, session } = world();
+		setWorldUnits(session, 'km');
+		expect(session.undo.undoStack).toHaveLength(0);
+		setWorldUnits(session, 'mi');
+		expect(readMeta(doc).units).toBe('mi');
+		session.undo.undo();
+		expect(readMeta(doc).units).toBe('km');
+		expect(() => setWorldUnits(session, 'leagues' as never)).toThrow(InvalidCommandError);
 	});
 });

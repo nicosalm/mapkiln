@@ -49,6 +49,7 @@ import {
 	SettingValueSchema,
 	StyleRefSchema,
 	type Surface,
+	type WorldMeta,
 } from './schema';
 import {
 	ANCHOR_KEYS,
@@ -211,6 +212,17 @@ export function setWorldStyle(session: Session, style: string): void {
 	const meta = metaMap(session.doc);
 	if (meta.get(META_KEYS.defaultStyle) === style) return;
 	session.doc.transact(() => meta.set(META_KEYS.defaultStyle, style), session.origin);
+}
+
+/**
+ * Sets what the world's distances are written in (PLAN D134), as one undo step; none for the
+ * units it has. Geometry stays in meters: only what is shown and what counts as round changes.
+ */
+export function setWorldUnits(session: Session, units: WorldMeta['units']): void {
+	if (units !== 'km' && units !== 'mi') throw new InvalidCommandError('Unknown units');
+	const meta = metaMap(session.doc);
+	if (meta.get(META_KEYS.units) === units) return;
+	session.doc.transact(() => meta.set(META_KEYS.units, units), session.origin);
 }
 
 /**

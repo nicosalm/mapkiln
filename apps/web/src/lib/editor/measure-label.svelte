@@ -12,7 +12,7 @@
 
 	const measurement = $derived(editor.tool === 'measure' ? editor.measurement : undefined);
 	const measuredM = $derived(measurement && editor.measuredM);
-	const distance = $derived(measuredM === undefined ? undefined : formatDistance(measuredM));
+	const distance = $derived(measuredM === undefined ? undefined : formatDistance(measuredM, editor.units));
 	const position = $derived.by(() => {
 		if (!measurement) return undefined;
 		const end = worldToScreen(measurement.to, editor.view, editor.bounds, editor.viewport);

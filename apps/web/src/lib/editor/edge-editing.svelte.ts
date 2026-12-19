@@ -52,6 +52,20 @@ export function edgesDragged(edges: Bounds, grip: Grip, to: Point, stepM: number
 const clamp = (value: number, least: number, most: number) =>
 	Math.min(most, Math.max(least, value));
 
+/** Whether a grip moved to this point would make a side shorter or longer than a world may run. */
+export function pastLimit(edges: Bounds, grip: Grip, to: Point, stepM: number): boolean {
+	const at = (value: number) => Math.round(value / stepM) * stepM;
+	const side =
+		grip.x === -1
+			? edges.maxX - at(to.x)
+			: grip.x === 1
+				? at(to.x) - edges.minX
+				: grip.y === -1
+					? edges.maxY - at(to.y)
+					: at(to.y) - edges.minY;
+	return side < WORLD_SIDE_M.least || side > WORLD_SIDE_M.most;
+}
+
 /** Where a grip stands on the page for these edges. */
 export function gripAt(edges: Bounds, grip: Grip): Point {
 	const along = (least: number, most: number, side: -1 | 0 | 1) =>
@@ -74,6 +88,8 @@ export interface EdgeHost {
 export class EdgeEditing {
 	/** The edges being dragged to, until they are set or given up. */
 	draft = $state.raw<Bounds>();
+	/** Whether the grip is held past a limit, where the draft stops: let go there, nothing changes. */
+	beyond = $state(false);
 	/** Edges let go of that would cut off something drawn, waiting to be confirmed. */
 	asked = $state.raw<{ edges: Bounds; cut: CutOff }>();
 
@@ -92,13 +108,20 @@ export class EdgeEditing {
 
 	drag(grip: Grip, to: Point, snap: boolean): void {
 		if (!this.host.canEdit || this.asked) return;
-		this.draft = edgesDragged(this.host.bounds, grip, to, snap ? this.host.stepM : FREE_STEP_M);
+		const stepM = snap ? this.host.stepM : FREE_STEP_M;
+		this.beyond = pastLimit(this.host.bounds, grip, to, stepM);
+		this.draft = edgesDragged(this.host.bounds, grip, to, stepM);
 	}
 
 	/** Sets the draft's edges, or asks first where they cut off something drawn. */
 	release(): void {
 		const edges = this.draft;
 		if (!edges) return;
+		// A grip let go past a limit asked for a world there cannot be: it changes nothing.
+		if (this.beyond) {
+			this.cancel();
+			return;
+		}
 		const cut = cutOff(this.host.drawn, edges);
 		if (cutsOff(cut)) {
 			this.asked = { edges, cut };
@@ -114,6 +137,7 @@ export class EdgeEditing {
 		const at = gripAt(this.host.bounds, grip);
 		const by = outward * stepM;
 		const to = { x: at.x + grip.x * by, y: at.y + grip.y * by };
+		this.beyond = pastLimit(this.host.bounds, grip, to, stepM);
 		this.draft = edgesDragged(this.host.bounds, grip, to, stepM);
 		this.release();
 	}
@@ -123,6 +147,7 @@ export class EdgeEditing {
 	}
 
 	cancel(): void {
+		this.beyond = false;
 		this.draft = undefined;
 		this.asked = undefined;
 	}

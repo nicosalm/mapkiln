@@ -96,6 +96,20 @@ describe('resizing the world', () => {
 		expect(bounds().maxX).toBe(3_000_000);
 	});
 
+	it('changes nothing, and asks nothing, when a grip is let go past a limit', () => {
+		const { edges, bounds } = editing(drawnAt(0));
+		const before = bounds();
+		edges.drag(EAST, { x: before.minX + 1, y: 0 }, true);
+		expect(edges.beyond).toBe(true);
+		expect(edges.shown.maxX - edges.shown.minX).toBe(WORLD_SIDE_M.least);
+		edges.release();
+		expect(edges.asked).toBeUndefined();
+		expect(bounds()).toEqual(before);
+		edges.drag(EAST, { x: before.minX + 2 * WORLD_SIDE_M.most, y: 0 }, true);
+		edges.release();
+		expect(bounds()).toEqual(before);
+	});
+
 	it('moves a side one line of the grid outward or inward for a key', () => {
 		const { edges, bounds } = editing();
 		const before = bounds();

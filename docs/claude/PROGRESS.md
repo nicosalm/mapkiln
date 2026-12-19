@@ -1535,6 +1535,14 @@ Nico's call (PLAN D133), to crop a map to its land.
 - **Everyone follows.** The document keeps the surface's middle beside its size (`originX`, `originY`); each editor takes new edges up as they arrive, keeping the view's ground and scale, or showing the whole world where it showed more than the new one. The grid, panning, the sheet and exports follow them, and the engine starts its caches afresh when they move, keeping the fold.
 - **Tests:** edges, a resize and its undo as properties; the sides' limits; what edges cut off; a drag snapped to the grid and held within a world's sides; asking before a cut, confirming and the keys; the grips' sliders, keys, dialog and axe in both themes; a world whose edges moved derived as a fresh engine would; the view's ground and scale across a resize.
 
+## Kilometers or miles (2026-12-19)
+
+Nico's call (PLAN D134).
+
+- **Units** in World settings, Kilometers or Miles, one undo step, the same for everyone in the world. Geometry stays in meters; the units choose how distances are written and which are round. The scale bar, the grid, Measure, road lengths in the outline and the point cue, a sea name's reach, the edge readout and a print's scale bar all follow them, so edges snap to round miles too. Under a tenth of a mile, distances are in feet.
+- **Resizing at its limits:** while a side is at 200 km or 16,000 km the readout says Minimum size or Maximum size, and a grip let go past a limit changes nothing and asks nothing.
+- **Tests:** the units command and its undo; the grid and the scale bar in round miles, feet and miles written; the Units control with the scale bar following and its undo, with axe; a grip let go past either limit leaving the world as it was.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.

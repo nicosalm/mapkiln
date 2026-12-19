@@ -6,7 +6,7 @@
 	let { editor }: { editor: Editor } = $props();
 
 	const bar = $derived(editor.scale);
-	const segment = $derived(formatDistance(bar.meters / bar.segments));
+	const segment = $derived(formatDistance(bar.meters / bar.segments, editor.units));
 	const segmentIndexes = $derived(Array.from({ length: bar.segments }, (_, index) => index));
 	const description = $derived(
 		`Scale: ${bar.label}, in ${bar.segments} segments of ${segment}.` +
