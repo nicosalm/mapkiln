@@ -91,3 +91,9 @@ export const PAGE_PANEL = `${PAGE_CARD} flex flex-col`;
 export const PAGE_PANEL_HEADER =
 	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
 export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';
+/**
+ * Figures as rows, each named on the left and given on the right, a rule between them: the admin
+ * area's facts, as its stats are listed. On a `<dl>` of `<dt>` and `<dd>` pairs.
+ */
+export const FACT_ROWS =
+	'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 [&>*]:border-b [&>*]:py-2.5 [&>*:nth-last-child(-n+2)]:border-b-0 [&>dt]:text-fg-muted [&>dd]:text-right [&>dd]:font-medium [&>dd]:tabular-nums';

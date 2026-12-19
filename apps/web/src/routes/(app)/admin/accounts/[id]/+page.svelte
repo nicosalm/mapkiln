@@ -20,7 +20,7 @@
 	import Paged from '#lib/components/admin/paged.svelte';
 	import ReasonAction from '#lib/components/admin/reason-action.svelte';
 	import { pageHref } from '#lib/paging.js';
-	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { FACT_ROWS, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -34,7 +34,6 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const date = (iso: string) => DATE.format(new Date(iso));
 	const count = (value: number, one: string, many: string) => `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
-	const FACTS = 'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 gap-y-2';
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const yesNo = (yes: boolean) => (yes ? 'Yes' : 'No');
 </script>
@@ -55,16 +54,17 @@
 		</div>
 		</div>
 	</div>
+	<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
 	<section aria-labelledby="account" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h3 id="account" class={PANEL_TITLE}>Account</h3></div>
 		<div class={PAGE_PANEL_BODY}>
-			<dl class={FACTS}>
+			<dl class={FACT_ROWS}>
 			<dt class="text-fg-muted">Username</dt>
 			<dd class="break-all">@{account.username}</dd>
 			<dt class="text-fg-muted">Email</dt>
 			<dd class="break-all">{account.email ?? 'None'}</dd>
 			<dt class="text-fg-muted">Photo</dt>
-			<dd class="flex flex-col items-start gap-2">
+			<dd class="flex flex-col items-end gap-2">
 				{#if account.photo}
 					<ReasonAction
 						label="Remove photo"
@@ -85,11 +85,11 @@
 			<dd>{account.lastSeenAt ? date(account.lastSeenAt) : 'Never'}</dd>
 			<dt class="text-fg-muted">Last signed in</dt>
 			<dd>{account.lastSignInAt ? date(account.lastSignInAt) : 'Never'}</dd>
-			<dt class="text-fg-muted">Two-factor</dt>
+			<dt class="text-fg-muted">Two-factor authentication</dt>
 			<dd>{account.secondFactor ? 'On' : 'Off'}</dd>
 			<dt class="text-fg-muted">Worlds owned</dt>
 			<dd>
-				{account.worldCount.toLocaleString('en-US')}{account.trashCount > 0 ? `, ${account.trashCount.toLocaleString('en-US')} in the trash` : ''}
+				{account.worldCount.toLocaleString('en-US')}{account.trashCount > 0 ? ` (${account.trashCount.toLocaleString('en-US')} in the trash)` : ''}
 			</dd>
 			<dt class="text-fg-muted">Member of</dt>
 			<dd>{account.memberships === 0 ? 'No other worlds' : count(account.memberships, 'other world', 'other worlds')}</dd>
@@ -104,7 +104,7 @@
 		<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-4">
 				<p class="text-base font-semibold">{plan}</p>
-				<dl class={FACTS}>
+				<dl class={FACT_ROWS}>
 					<dt class="text-fg-muted">Cloud worlds</dt>
 					<dd>{formatQuota(allowed.maxWorlds)}</dd>
 					<dt class="text-fg-muted">Editors per world</dt>
@@ -123,6 +123,7 @@
 			<GrantForm message={form?.grant} />
 		</div>
 	</section>
+	</div>
 
 	<section aria-labelledby="worlds" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h3 id="worlds" class={PANEL_TITLE}>Worlds</h3></div>

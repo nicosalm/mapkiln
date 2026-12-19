@@ -15,6 +15,7 @@ const DAYS = [
 const props = {
 	title: 'Sign-ups a day',
 	legend: 'Sign-ups per day',
+	totalWords: 'sign-ups in the last 30 days',
 	days: DAYS,
 	units: ['account', 'accounts'] as const,
 };
@@ -63,7 +64,7 @@ describe('a count a day', () => {
 			count: at < 7 ? 1 : 2,
 		}));
 		await render(DailyBars, { target: frame(640), props: { ...props, days: fortnight } });
-		await expect.element(page.getByText('Up 100% from last week')).toBeVisible();
+		await expect.element(page.getByText('(up 100% from last week)')).toBeVisible();
 		const points =
 			document.querySelector('figure svg polyline')?.getAttribute('points')?.split(' ') ?? [];
 		expect(points).toHaveLength(fortnight.length - 6);
@@ -71,7 +72,7 @@ describe('a count a day', () => {
 
 	it('says there is nothing to compare before a fortnight has passed', async () => {
 		await render(DailyBars, { target: frame(640), props });
-		await expect.element(page.getByText('No data for last week')).toBeVisible();
+		await expect.element(page.getByText('(no data for last week)')).toBeVisible();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

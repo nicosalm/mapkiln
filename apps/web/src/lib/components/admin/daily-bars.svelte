@@ -6,18 +6,19 @@
 	gives it its visible title; its own caption is read alone.
 -->
 <script lang="ts">
-	import TrendingDownIcon from '@lucide/svelte/icons/trending-down';
-	import TrendingUpIcon from '@lucide/svelte/icons/trending-up';
 
 	let {
 		title,
 		legend,
+		totalWords,
 		days,
 		units,
 	}: {
 		title: string;
 		/** What a column is, in the legend: "Sign-ups per day". */
 		legend: string;
+		/** What the total over every day is, beside it: "sign-ups in the last 30 days". */
+		totalWords: string;
 		days: readonly { day: string; count: number }[];
 		/** What is counted, one and many: "account", "accounts". */
 		units: readonly [string, string];
@@ -43,6 +44,7 @@
 	const PERCENT = 100;
 	const LINE_PX = 2;
 
+	const total = $derived(days.reduce((sum, day) => sum + day.count, 0));
 	const sumOf = (from: number, to: number) => days.slice(Math.max(0, from), to).reduce((sum, day) => sum + day.count, 0);
 	/** Each day's average over the week ending on it; none until a week has passed. */
 	const averages = $derived(days.map((_, index) => (index + 1 >= WEEK_DAYS ? sumOf(index + 1 - WEEK_DAYS, index + 1) / WEEK_DAYS : undefined)));
@@ -127,16 +129,13 @@
 
 <figure class="flex flex-col gap-3">
 	<figcaption class="sr-only">{title}. {trendWords}.</figcaption>
-	<div class="text-fg-muted flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs" aria-hidden="true">
-		<span class="flex items-center gap-4">
-			<span class="flex items-center gap-1.5"><span class="bg-chart-mark size-2.5 rounded-sm"></span>{legend}</span>
-			<span class="flex items-center gap-1.5"><span class="bg-fg h-0.5 w-3 rounded-full"></span>{WEEK_DAYS}-day average</span>
+	<p class="flex flex-wrap items-baseline gap-x-2" aria-hidden="true">
+		<span class="text-2xl font-semibold tracking-tight tabular-nums">{total.toLocaleString('en-US')}</span>
+		<span class="text-fg-muted text-sm">{totalWords}</span>
+		<span class={['text-sm font-medium tabular-nums', trend === undefined || trend === 0 ? 'text-fg-muted' : trend > 0 ? 'text-rise' : 'text-fall']}>
+			({trendWords.charAt(0).toLowerCase()}{trendWords.slice(1)})
 		</span>
-		<span class={['flex items-center gap-1.5 font-medium tabular-nums', trend === undefined || trend === 0 ? 'text-fg' : trend > 0 ? 'text-rise' : 'text-fall']}>
-			{#if trend !== undefined && trend > 0}<TrendingUpIcon class="size-4" />{:else if trend !== undefined && trend < 0}<TrendingDownIcon class="size-4" />{/if}
-			{trendWords}
-		</span>
-	</div>
+	</p>
 	<div bind:clientWidth={width} class="relative">
 		<svg width={width} height={PLOT_HEIGHT_PX} aria-hidden="true" class="block overflow-visible">
 			{#each ticks as tick (tick)}
@@ -203,4 +202,8 @@
 			<span>{dateOf(days[days.length - 1].day)}</span>
 		</div>
 	{/if}
+	<div class="text-fg-muted mt-1 flex items-center justify-center gap-4 text-xs" style:padding-left="{AXIS_PX}px" aria-hidden="true">
+		<span class="flex items-center gap-1.5"><span class="bg-chart-mark size-2.5 rounded-sm"></span>{legend}</span>
+		<span class="flex items-center gap-1.5"><span class="bg-fg h-0.5 w-3 rounded-full"></span>{WEEK_DAYS}-day average</span>
+	</div>
 </figure>

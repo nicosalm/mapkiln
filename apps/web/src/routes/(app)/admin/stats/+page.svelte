@@ -21,6 +21,8 @@
 	const PERCENT = 100;
 	/** One count as a share of another, in whole percent. */
 	const share = (part: number, whole: number) => (whole === 0 ? '0%' : `${Math.round((part / whole) * PERCENT)}%`);
+	/** A small share, to one decimal place, as a conversion rate is read. */
+	const fineShare = (part: number, whole: number) => (whole === 0 ? '0.0%' : `${((part / whole) * PERCENT).toFixed(1)}%`);
 	/** A world's share of the size limit, in whole percent; under one shows as such. */
 	const shareOfLimit = (bytes: number) => {
 		const percent = (bytes / WORLD_MAX_BYTES) * PERCENT;
@@ -42,7 +44,7 @@
 	const tiles: Figure[] = $derived([
 		{ label: 'Accounts', value: count(stats.accounts), note: `${count(stats.newThisWeek)} new this week` },
 		{ label: 'Active this week', value: count(stats.seenThisWeek), note: `${share(stats.seenThisWeek, stats.accounts)} of accounts` },
-		{ label: 'Supporters', value: count(stats.supporters), note: `${share(stats.supporters, stats.accounts)} of accounts` },
+		{ label: 'Supporters', value: count(stats.supporters), note: `${fineShare(stats.supporters, stats.accounts)} conversion rate` },
 		{ label: 'Worlds', value: count(stats.worlds), note: `${count(stats.listed)} in the gallery` },
 		{
 			label: 'Week-one retention',
@@ -94,6 +96,7 @@
 			id: 'supporters',
 			title: 'Supporters',
 			figures: [
+				{ label: 'Conversion rate', value: fineShare(stats.supporters, stats.accounts) },
 				{ label: 'Paid', value: count(stats.supportersPaid) },
 				{ label: 'Granted', value: count(stats.supporters - stats.supportersPaid) },
 			],
@@ -101,7 +104,6 @@
 	]);
 
 	const signups = $derived(stats.signups.map(({ day, accounts }) => ({ day, count: accounts })));
-	const signupTotal = $derived(signups.reduce((sum, day) => sum + day.count, 0));
 
 	const TABLE = 'w-full';
 	const HEAD = 'text-fg-muted border-b text-left';
@@ -163,12 +165,9 @@
 	</div>
 
 	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}>
-			<h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2>
-			<span class="text-fg-muted text-xs tabular-nums">{count(signupTotal)} in the last 30 days (UTC)</span>
-		</div>
+		<div class={PAGE_PANEL_HEADER}><h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2></div>
 		<div class={PAGE_PANEL_BODY}>
-			<DailyBars title="Daily sign-ups, last 30 days (UTC)" legend="Sign-ups per day" days={signups} units={['account', 'accounts']} />
+			<DailyBars title="Daily sign-ups, last 30 days (UTC)" legend="Sign-ups per day" totalWords="sign-ups in the last 30 days" days={signups} units={['account', 'accounts']} />
 		</div>
 	</section>
 
