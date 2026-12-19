@@ -121,7 +121,7 @@
 	const TABLE = 'w-full';
 	const HEAD = 'text-fg-muted border-b text-left';
 	const CELL = 'py-2 pr-6 align-baseline';
-	const NUMBER = 'py-2 text-right align-baseline tabular-nums';
+	const NUMBER = 'py-2 text-right align-baseline whitespace-nowrap tabular-nums';
 	const LINK = 'underline underline-offset-2';
 	const TAG = 'text-fg-muted ml-2 rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 </script>
