@@ -114,6 +114,12 @@ const FULL_TURN = Math.PI * 2;
 export interface ViewSpec {
 	/** The world's bounds: land is clipped to it. The canvas itself shows no border. */
 	extent: Bounds;
+	/**
+	 * What the climate and the rain are worked out within, where it is not the extent: every
+	 * extent the world has had (PLAN D133), so moving its edges in crops the map and leaves its
+	 * weather, and the rivers that follow it, as they were.
+	 */
+	weather?: Bounds;
 	metersPerMm: number;
 }
 
@@ -695,7 +701,7 @@ export function deriveMap(
 				ground,
 				generator: config.watercourses,
 				climate: config.climate,
-				extent: view.extent,
+				extent: view.weather ?? view.extent,
 				maxHeightM: maxHeightM(config.terrain),
 				seaDepthM: config.terrain.seaDepthM,
 				frame,
@@ -715,11 +721,12 @@ export function deriveMap(
 	// The climate is no stage of its own: it is the rain's wetness and a kept field of warmth.
 	const warmth = warmthOf({
 		generator: config.climate,
-		extent: view.extent,
+		extent: view.weather ?? view.extent,
 		frame,
 		metersPerMm: view.metersPerMm,
 	});
-	const climate = moisture && climateField(moisture, warmth, view.extent, caches.climate);
+	const climate =
+		moisture && climateField(moisture, warmth, view.weather ?? view.extent, caches.climate);
 	const look = terrainLook(config, view.metersPerMm);
 	// Cover is shown in the surface, as its grain. A class is drawn when the style says how and
 	// the content pack knows it.

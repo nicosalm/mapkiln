@@ -370,7 +370,7 @@
 		if (current.status !== 'ready') return;
 		const { editor } = current;
 		const { view } = editor;
-		const kept = setTimeout(() => rememberView(editor.world.summary.id, view), VIEW_KEPT_AFTER_MS);
+		const kept = setTimeout(() => rememberView(editor.world.summary.id, view, editor.bounds), VIEW_KEPT_AFTER_MS);
 		return () => clearTimeout(kept);
 	});
 

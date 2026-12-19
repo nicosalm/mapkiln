@@ -26,7 +26,7 @@
 		sizeHeldBack,
 		svgHeldBack,
 	} from './allowance';
-	import { type ExportFormat, exportImage, exportVector, heightFor, IMAGE_SIZES, type ImageSize } from './export';
+	import { type ExportFormat, exportImage, exportVector, IMAGE_SIZES, type ImageSize, pixelsFor } from './export';
 
 	let {
 		open = $bindable(false),
@@ -109,7 +109,7 @@
 		try {
 			const file =
 				format === 'image'
-					? await exportImage({ ...request, widthPx: size.widthPx }, onProgress, current.signal)
+					? await exportImage({ ...request, longSidePx: size.longSidePx }, onProgress, current.signal)
 					: await exportVector(request, onProgress, current.signal);
 			downloadBlob(file, fileNameOf(worldName, DEFAULT_WORLD_NAME, FORMATS[format].extension));
 			notify.success(FORMATS[format].done);
@@ -177,7 +177,8 @@
 					{/each}
 				</ToggleGroup.Root>
 				{#if bounds}
-					<span class="text-fg-muted text-sm tabular-nums">{size.widthPx} × {heightFor(bounds, size.widthPx)} px</span>
+					{@const pixels = pixelsFor(bounds, size.longSidePx)}
+					<span class="text-fg-muted text-sm tabular-nums">{pixels.widthPx} × {pixels.heightPx} px</span>
 				{/if}
 			</div>
 		{:else if paperMm}

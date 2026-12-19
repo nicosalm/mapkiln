@@ -37,6 +37,8 @@ export interface MapState {
 	content: ContentPack;
 	frame: WorldFrame;
 	bounds: Bounds;
+	/** What the weather is worked out within, once the world has been resized (PLAN D133). */
+	weather?: Bounds;
 }
 
 /** A world's state as its document reads now, under the name it has. */
@@ -59,6 +61,7 @@ export function mapState(meta: WorldMeta, read: WorldRead, name: string): MapSta
 		content: resolveContentPack(meta.packs),
 		frame: worldFrame(meta),
 		bounds: worldBounds(meta),
+		...(meta.weather ? { weather: meta.weather } : {}),
 	};
 }
 
@@ -83,7 +86,11 @@ export function deriveInput(state: MapState): DeriveInput {
 		// What the world says of its peaks: taken away, moved, set larger or smaller.
 		peaks: state.peaks,
 		frame: state.frame,
-		view: { extent: state.bounds, metersPerMm: METERS_PER_MM },
+		view: {
+			extent: state.bounds,
+			metersPerMm: METERS_PER_MM,
+			...(state.weather ? { weather: state.weather } : {}),
+		},
 		style: state.style,
 		typeface: state.typeface,
 		content: state.content,

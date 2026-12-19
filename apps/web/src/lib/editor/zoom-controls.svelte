@@ -8,7 +8,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
-	import { MAX_MAGNIFICATION, MIN_MAGNIFICATION } from './config';
+	import { MIN_MAGNIFICATION } from './config';
 	import type { Editor } from './editor.svelte';
 	import { gridActionLabel } from './grid';
 	import { KEYS_LABEL } from './key-list';
@@ -16,6 +16,7 @@
 	import { SHORTCUTS } from './shortcuts';
 	import { timesOf } from './sizes';
 	import ToolButton from './tool-button.svelte';
+	import { mostMagnification } from './view';
 
 	let {
 		editor,
@@ -74,7 +75,7 @@
 		icon={PlusIcon}
 		binding={SHORTCUTS.zoomIn}
 		side="top"
-		disabledReason={editor.view.magnification >= MAX_MAGNIFICATION ? 'Zoomed in fully' : undefined}
+		disabledReason={editor.view.magnification >= mostMagnification(editor.bounds, editor.viewport) ? 'Zoomed in fully' : undefined}
 		onclick={() => editor.zoomIn()}
 	/>
 	<Separator orientation="vertical" class={GROUP_GAP} />

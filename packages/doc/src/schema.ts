@@ -3,7 +3,7 @@
 import { LABEL_SIZE_SCALE, PEAK_SCALE, PLACES_ROUND_A_MARK } from '@map/engine';
 import { z } from 'zod';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const MAX_ROUGHNESS = 1;
 /** Room for the longest setting ids, with margin. */
 export const MAX_SETTING_ID_LENGTH = 64;
@@ -48,6 +48,13 @@ export const WorldMetaSchema = z.looseObject({
 	engineVersion: z.number().int().positive(),
 	seed: z.number().int(),
 	surface: SurfaceSchema,
+	/**
+	 * Every extent the world has had, in meters, once it has been resized (PLAN D133): what its
+	 * climate and rain are worked out within, so moving its edges in leaves its weather alone.
+	 */
+	weather: z
+		.object({ minX: z.number(), minY: z.number(), maxX: z.number(), maxY: z.number() })
+		.optional(),
 	surfaceDefault: z.enum(['water', 'land']),
 	units: z.enum(['km', 'mi']),
 	packs: z.array(z.string()),

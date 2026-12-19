@@ -37,7 +37,7 @@ import {
 	setWorldTypeface,
 	shapePeak,
 } from './commands';
-import { migrate, NewerSchemaError } from './migrate';
+import { MIGRATIONS, migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
 import {
 	MAX_DESCRIPTION_LENGTH,
@@ -3213,7 +3213,7 @@ describe('migrations', () => {
 		paintStroke(session, stroke(0));
 		nameThing(session, { id: 'e_land', type: 'landmass', seed: { x: 0, y: 0 }, name: 'Mainland' });
 		expect(() => readWorld(doc)).toThrow();
-		expect(migrate(doc)).toBe(1);
+		expect(migrate(doc)).toBe(SCHEMA_VERSION - 3);
 		expect(readMeta(doc).schemaVersion).toBe(SCHEMA_VERSION);
 		paintPolity(session, realm('e_west', 100_000));
 		const read = readWorld(doc);
@@ -3224,6 +3224,15 @@ describe('migrations', () => {
 		// The upgrade is no step of the session's: undo takes back the polity, not the layer.
 		session.undo.undo();
 		expect(readWorld(doc).layers.political).toEqual([]);
+	});
+
+	it('brings a schema 4 world to schema 5 and changes nothing else in it', () => {
+		const doc = schema3World();
+		migrate(doc, MIGRATIONS, 4);
+		const before = readWorld(doc);
+		expect(migrate(doc)).toBe(1);
+		expect(readMeta(doc).schemaVersion).toBe(5);
+		expect(readWorld(doc)).toEqual(before);
 	});
 
 	it('keeps the land both tabs paint for polities when they upgrade a schema 3 world at once', () => {

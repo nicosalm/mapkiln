@@ -27,7 +27,7 @@ export function allowanceOf(held: Entitlements | undefined): ExportAllowance {
 }
 
 export function sizeAllowed(allowance: ExportAllowance, size: ImageSize): boolean {
-	return allowance.maxPngPx === null || size.widthPx <= allowance.maxPngPx;
+	return allowance.maxPngPx === null || size.longSidePx <= allowance.maxPngPx;
 }
 
 /** The largest size the allowance takes; none where it takes not even the smallest. */

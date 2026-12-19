@@ -1,6 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createSession, InvalidCommandError, resizeWorld, setWorldUnits, WORLD_SIDE_M } from './commands';
+import {
+	createSession,
+	InvalidCommandError,
+	resizeWorld,
+	setWorldUnits,
+	WORLD_SIDE_M,
+} from './commands';
 import { cutOff, cutsOff, worldEdges } from './edges';
 import { square, WORLD_INIT } from './test-world';
 import { createWorldDoc, readMeta } from './world';
@@ -103,5 +109,26 @@ describe('the world’s units', () => {
 		session.undo.undo();
 		expect(readMeta(doc).units).toBe('km');
 		expect(() => setWorldUnits(session, 'leagues' as never)).toThrow(InvalidCommandError);
+	});
+});
+
+describe('the world’s weather frame', () => {
+	it('holds every extent the world has had, so moving an edge in leaves it as it was', () => {
+		fc.assert(
+			fc.property(edgesArb, edgesArb, (first, second) => {
+				const { doc, session } = world();
+				const made = worldEdges(readMeta(doc).surface);
+				expect(readMeta(doc).weather).toBeUndefined();
+				resizeWorld(session, first);
+				resizeWorld(session, second);
+				const { weather } = readMeta(doc);
+				for (const edges of [made, first, second]) {
+					expect(weather?.minX).toBeLessThanOrEqual(edges.minX);
+					expect(weather?.minY).toBeLessThanOrEqual(edges.minY);
+					expect(weather?.maxX).toBeGreaterThanOrEqual(edges.maxX);
+					expect(weather?.maxY).toBeGreaterThanOrEqual(edges.maxY);
+				}
+			}),
+		);
 	});
 });

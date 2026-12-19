@@ -66,6 +66,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		from: 3,
 		run: (doc) => addLayersForAll(doc, ['political'], POLITICAL_LAYER_CLIENT_ID, MIGRATION_ORIGIN),
 	},
+	{
+		// v5: a world's surface may name its middle and keep the frame its weather is worked out
+		// within (PLAN D133). Nothing to change: the step is there so a client that would place a
+		// resized world's edges about the origin refuses it and asks to reload.
+		from: 4,
+		run: () => undefined,
+	},
 ];
 
 export class NewerSchemaError extends Error {}

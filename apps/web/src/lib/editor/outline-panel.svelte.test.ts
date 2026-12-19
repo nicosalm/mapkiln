@@ -80,6 +80,21 @@ describe('outline panel', () => {
 		expect(page.getByRole('listitem').elements()).toHaveLength(0);
 	});
 
+	it('leaves out what a resize put past the world’s edges, and lists it again once undone', async () => {
+		const editor = await shown();
+		await area(editor, EAST, 'Eastmark');
+		await expect.element(row('Eastmark')).toBeVisible();
+		const { minX, minY, maxY } = editor.bounds;
+		editor.edges.drag({ x: 1, y: 0 }, { x: 0, y: 0 }, false);
+		editor.edges.release();
+		editor.edges.confirm();
+		expect(editor.bounds.maxX).toBe(0);
+		expect(editor.bounds).toMatchObject({ minX, minY, maxY });
+		await expect.element(row('Eastmark')).not.toBeInTheDocument();
+		editor.undo();
+		await expect.element(row('Eastmark')).toBeVisible();
+	});
+
 	it('is not there once it is closed', async () => {
 		const editor = await shown();
 		await button('Close outline').click();

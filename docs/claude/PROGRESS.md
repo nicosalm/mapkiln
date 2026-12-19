@@ -1535,6 +1535,15 @@ Nico's call (PLAN D133), to crop a map to its land.
 - **Everyone follows.** The document keeps the surface's middle beside its size (`originX`, `originY`); each editor takes new edges up as they arrive, keeping the view's ground and scale, or showing the whole world where it showed more than the new one. The grid, panning, the sheet and exports follow them, and the engine starts its caches afresh when they move, keeping the fold.
 - **Tests:** edges, a resize and its undo as properties; the sides' limits; what edges cut off; a drag snapped to the grid and held within a world's sides; asking before a cut, confirming and the keys; the grips' sliders, keys, dialog and axe in both themes; a world whose edges moved derived as a fresh engine would; the view's ground and scale across a resize.
 
+## What a resize could change, made consistent (2026-12-19)
+
+- **Weather stays put.** A world keeps every extent it has had (`weather` in its meta, written by each resize), and its climate and rain are worked out within that: trimming open sea no longer moves a point's latitude, the rain belts, the rivers or a forest's kind. A world never resized derives as before; the goldens did not change.
+- **Zoom by scale.** The closest zoom is one scale for every world, as close as 16.0× comes on a world of the size a new one has; the view a world reopens at keeps the edges it was taken within and is carried across a resize since.
+- **Exports by the longer side.** 2K, 4K and 8K name an image's longer side, so a tall world is exported as large as a wide one, never 600,000 pixels tall.
+- **Out of the outline.** What a resize put past the edges is left out of the outline until the edges move out again.
+- **Schema 5**, which changes nothing, so a client that would place a resized world's edges about the origin refuses it and asks to reload.
+- **Tests:** the weather frame as a property; rivers and climate unchanged by a trim over open sea (failing without the frame); the closest zoom for worlds of every size; views kept with their edges, and those kept before; tall and wide images; the outline after a resize and its undo; the schema 5 step.
+
 ## Kilometers or miles (2026-12-19)
 
 Nico's call (PLAN D134).

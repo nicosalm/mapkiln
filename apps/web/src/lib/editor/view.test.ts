@@ -4,6 +4,7 @@ import { HOME_MAGNIFICATION, MAX_MAGNIFICATION, MIN_MAGNIFICATION, WORLD } from 
 import {
 	centeredView,
 	contains,
+	mostMagnification,
 	panBy,
 	pixelsPerMeter,
 	screenToWorld,
@@ -89,6 +90,33 @@ describe('view', () => {
 					}
 				},
 			),
+		);
+	});
+
+	it('lets every world, whatever its size, be magnified to the same closest scale', () => {
+		const sideM = fc.double({ min: 0.05, max: 2, noNaN: true });
+		fc.assert(
+			fc.property(sideM, sideM, (sx, sy) => {
+				const world = {
+					minX: WORLD.minX * sx,
+					minY: WORLD.minY * sy,
+					maxX: WORLD.maxX * sx,
+					maxY: WORLD.maxY * sy,
+				};
+				const most = mostMagnification(world, viewport);
+				if (most <= MIN_MAGNIFICATION) return;
+				const closest = pixelsPerMeter(
+					{ ...centeredView(world), magnification: most },
+					world,
+					viewport,
+				);
+				const reference = pixelsPerMeter(
+					{ ...centeredView(WORLD), magnification: MAX_MAGNIFICATION },
+					WORLD,
+					viewport,
+				);
+				expect(closest / reference).toBeCloseTo(1);
+			}),
 		);
 	});
 });

@@ -21,7 +21,7 @@ import {
 import type { Bounds, Ring } from '@map/scene';
 import { isTypeface } from '@map/text';
 import * as Y from 'yjs';
-import { surfaceWithin, worldEdges } from './edges';
+import { enclosing, surfaceWithin, worldEdges } from './edges';
 import { encodeRings, GeometryKind } from './geometry';
 import { readDescription } from './read';
 import {
@@ -277,7 +277,11 @@ export function resizeWorld(session: Session, edges: Bounds): void {
 		next.originX === (now.originX ?? 0) &&
 		next.originY === (now.originY ?? 0);
 	if (same) return;
-	session.doc.transact(() => meta.set(META_KEYS.surface, next), session.origin);
+	const weather = enclosing(readMeta(session.doc).weather ?? worldEdges(now), worldEdges(next));
+	session.doc.transact(() => {
+		meta.set(META_KEYS.surface, next);
+		meta.set(META_KEYS.weather, weather);
+	}, session.origin);
 }
 
 /** A point on the ground, in world meters. */

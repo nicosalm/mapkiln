@@ -59,6 +59,7 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 
 ```ts
 type Surface = { kind: 'flat'; width: number; height: number; quantum: number; originX?: number; originY?: number }; // width/height in coordinate units; origin, the world's middle in units (0 until it is resized, PLAN D133)
+// meta.weather?: { minX, minY, maxX, maxY } in meters: every extent the world has had, written by each resize; its climate and rain are worked out within it, so moving an edge in only crops (PLAN D133)
 // future: | { kind: 'sphere'; radius: number }
 ```
 
@@ -946,6 +947,7 @@ Until the DO exists each client migrates at open, so two tabs may upgrade the sa
 | 2      | Relief and cover paint layers                    | Both layers are created under one fixed client id, so every client creates the very same maps                                                                        |
 | 3      | World settings; marsh becomes lowland (PLAN D64) | Settings are a root map, with nothing to create. Each marsh stroke is painted again as lowland under an id made from its own, and a stroke id read twice counts once |
 | 4      | The political paint layer (PLAN D74)             | The layer is created under one fixed client id, as those of schema 2 are, so every client creates the very same map                                                  |
+| 5      | A resized world's middle and weather (PLAN D133) | Nothing changes: the step is there so a client that would place a resized world's edges about the origin refuses it and asks to reload                               |
 
 Entities (PLAN D68) took no schema step: they live in a root map every client has from the start, and code that does not know them passes them by. Zones (PLAN D73) took none either: features live in a root map too, and the entity that names a zone is of a type older code passes by. Polities (PLAN D74) took step 4 for the layer their land is painted on; their entities needed none. Settlements and sites (PLAN D75) and routes (D76) took none: they are features of kinds older code passes by, and the entity that names a settlement is of a type it passes by too.
 

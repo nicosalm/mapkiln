@@ -171,7 +171,6 @@ import {
 import { StrokeTrail } from './trail.svelte';
 import {
 	centeredView,
-	clampMagnification,
 	clampToBounds,
 	contains,
 	type Point,
@@ -184,6 +183,7 @@ import {
 	worldToScreen,
 	zoomAt,
 } from './view';
+import type { KeptView } from './view-memory';
 
 /** One choice in a painting tool's options: a class, or null to clear the layer. */
 export interface AreaOption {
@@ -422,8 +422,8 @@ export interface PreparedMap {
 
 /** Where a world opens (see the editor's constructor). */
 export interface Opening {
-	/** Where it was last looked at. */
-	lookedAt?: View;
+	/** Where it was last looked at, and within which edges. */
+	lookedAt?: KeptView;
 	/** Whether a world with nowhere it was last looked at opens on its land. */
 	onLand?: boolean;
 }
@@ -435,6 +435,8 @@ export class Editor {
 	bounds = $state.raw<Bounds>() as Bounds;
 	/** What the world's distances are written in, everywhere the editor writes one (PLAN D134). */
 	units = $state<DistanceUnits>('km');
+	/** What the weather is worked out within, once the world has been resized (PLAN D133). */
+	weather = $state.raw<Bounds>();
 	readonly edges: EdgeEditing;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
@@ -761,9 +763,15 @@ export class Editor {
 		};
 		const { lookedAt, onLand = false } = opening;
 		this.view = lookedAt
-			? clampToBounds(
-					{ ...lookedAt, magnification: clampMagnification(lookedAt.magnification) },
+			? viewAcross(
+					{
+						centerX: lookedAt.centerX,
+						centerY: lookedAt.centerY,
+						magnification: lookedAt.magnification,
+					},
+					lookedAt.edges ?? this.bounds,
 					this.bounds,
+					this.viewport,
 				)
 			: centeredView(this.bounds, HOME_MAGNIFICATION);
 		this.#home = this.view;
@@ -1301,6 +1309,21 @@ export class Editor {
 	isUnplaced(entity: NamedEntity): boolean {
 		const place = this.places.get(entity.id);
 		return place !== undefined && !place.thing;
+	}
+
+	/** Whether a name holds on to a point past the world's edges, where it is hidden with what was drawn there (PLAN D133). */
+	isOutsideWorld(entity: NamedEntity): boolean {
+		return !contains(this.bounds, entity);
+	}
+
+	/** Whether every point of a route's stroke lies past the world's edges. */
+	isRouteOutsideWorld(id: string): boolean {
+		const path = this.routes.find((route) => route.id === id)?.path;
+		if (!path) return false;
+		for (let i = 0; i + 1 < path.length; i += 2) {
+			if (contains(this.bounds, { x: path[i] as number, y: path[i + 1] as number })) return false;
+		}
+		return true;
 	}
 
 	get unplaced(): NamedEntity[] {
@@ -3201,6 +3224,7 @@ export class Editor {
 			content: this.content,
 			frame: this.frame,
 			bounds: this.bounds,
+			...(this.weather ? { weather: this.weather } : {}),
 		});
 	}
 
@@ -3321,6 +3345,7 @@ export class Editor {
 		const meta = readMeta(this.world.doc);
 		this.adoptEdges(worldBounds(meta));
 		this.units = meta.units;
+		this.weather = meta.weather;
 		this.syncUndoState();
 		this.revision += 1;
 		// A map prepared of this very state is the map: there is nothing to wait for.

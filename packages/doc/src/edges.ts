@@ -32,6 +32,16 @@ export function surfaceWithin(surface: Surface, edges: Bounds): Surface {
 	};
 }
 
+/** The smallest bounds holding both. */
+export function enclosing(a: Bounds, b: Bounds): Bounds {
+	return {
+		minX: Math.min(a.minX, b.minX),
+		minY: Math.min(a.minY, b.minY),
+		maxX: Math.max(a.maxX, b.maxX),
+		maxY: Math.max(a.maxY, b.maxY),
+	};
+}
+
 /** What was drawn that lies wholly or partly past the edges: what moving them there would hide. */
 export interface CutOff {
 	/** Strokes of land, water, relief, cover, realms and zones. */

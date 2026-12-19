@@ -39,9 +39,16 @@ export interface ExportRequest {
 	faces: FaceSet | undefined;
 }
 
-/** An image's height in pixels for its width: the shape of `bounds`. */
-export function heightFor(bounds: Bounds, widthPx: number): number {
-	return Math.round((widthPx * (bounds.maxY - bounds.minY)) / (bounds.maxX - bounds.minX));
+/** An image's size in pixels: its longer side as asked, the other as the map's shape gives it. */
+export function pixelsFor(
+	bounds: Bounds,
+	longSidePx: number,
+): { widthPx: number; heightPx: number } {
+	const width = bounds.maxX - bounds.minX;
+	const height = bounds.maxY - bounds.minY;
+	return width >= height
+		? { widthPx: longSidePx, heightPx: Math.max(1, Math.round((longSidePx * height) / width)) }
+		: { widthPx: Math.max(1, Math.round((longSidePx * width) / height)), heightPx: longSidePx };
 }
 
 function sourceOf({ scene, palette }: ExportRequest): SurfaceSource {
@@ -62,6 +69,19 @@ interface ExportWorker {
 function exportWorker(): ExportWorker {
 	const worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' });
 	return { api: wrap<ExportApi>(worker), terminate: () => worker.terminate() };
+}
+
+/**
+ * Loads the export worker's code once and ends it, so that an export works later without a
+ * connection: a worker's code is otherwise first fetched when an export starts.
+ */
+export async function loadExportWorker(): Promise<void> {
+	const worker = exportWorker();
+	try {
+		await worker.api.ready();
+	} finally {
+		worker.terminate();
+	}
 }
 
 /**
@@ -131,16 +151,16 @@ async function drawSvg(context: OffscreenCanvasRenderingContext2D, svg: string):
 }
 
 /**
- * The map as a PNG image `widthPx` wide. `onProgress` hears how much of the wait is behind,
+ * The map as a PNG image whose longer side is `longSidePx`. `onProgress` hears how much of the wait is behind,
  * from 0 to 1.
  */
 export function exportImage(
-	request: ExportRequest & { widthPx: number },
+	request: ExportRequest & { longSidePx: number },
 	onProgress: (share: number) => void,
 	signal: AbortSignal,
 ): Promise<Blob> {
-	const { scene, palette, bounds, faces, widthPx } = request;
-	const heightPx = heightFor(bounds, widthPx);
+	const { scene, palette, bounds, faces, longSidePx } = request;
+	const { widthPx, heightPx } = pixelsFor(bounds, longSidePx);
 	const frame: SurfaceFrame = { bounds, width: widthPx, height: heightPx };
 	return withWorkers(sourceOf(request), signal, async (workers) => {
 		const pixels = new Uint8ClampedArray(widthPx * heightPx * CHANNELS);

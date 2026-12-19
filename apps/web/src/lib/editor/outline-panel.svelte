@@ -114,14 +114,19 @@
 				id: type as string,
 				label: groupLabel(type, editor.content),
 				rows: editor.entities
-					.filter((entity) => entity.type === type && !editor.isUnplaced(entity))
+					.filter(
+						(entity) => entity.type === type && !editor.isUnplaced(entity) && !editor.isOutsideWorld(entity),
+					)
 					.toSorted(byName)
 					.map(nameRow),
 			})),
 			{
 				id: ROUTES_ID,
 				label: capitalized(editor.content.routes.plural),
-				rows: editor.routeListings.toSorted(byTitle).map(routeRow),
+				rows: editor.routeListings
+					.filter((route) => !editor.isRouteOutsideWorld(route.id))
+					.toSorted(byTitle)
+					.map(routeRow),
 			},
 		].filter(({ rows }) => rows.length > 0),
 	);

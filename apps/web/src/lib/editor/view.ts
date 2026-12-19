@@ -1,5 +1,5 @@
 import type { Bounds } from '@map/scene';
-import { FIT_FILL, MAX_MAGNIFICATION, MIN_MAGNIFICATION } from './config';
+import { FIT_FILL, MAX_MAGNIFICATION, MIN_MAGNIFICATION, WORLD } from './config';
 
 export interface View {
 	centerX: number;
@@ -32,6 +32,8 @@ export function viewOf(part: Bounds, world: Bounds, viewport: Viewport): View {
 			...centeredView(part),
 			magnification: clampMagnification(
 				fitPixelsPerMeter(part, viewport) / fitPixelsPerMeter(world, viewport),
+				world,
+				viewport,
 			),
 		},
 		world,
@@ -69,8 +71,28 @@ export function worldToScreen(world: Point, view: View, bounds: Bounds, viewport
 	};
 }
 
-export function clampMagnification(magnification: number): number {
-	return Math.min(MAX_MAGNIFICATION, Math.max(MIN_MAGNIFICATION, magnification));
+/** Where a canvas is not laid out yet, sizes are compared on a square of one pixel. */
+const UNIT_VIEWPORT: Viewport = { widthPx: 1, heightPx: 1 };
+const laidOut = (viewport: Viewport) =>
+	viewport.widthPx > 0 && viewport.heightPx > 0 ? viewport : UNIT_VIEWPORT;
+
+/**
+ * The closest a view of this world may come, as a magnification of its fit: the scale the
+ * greatest magnification gives a world of the size a new one has, so a world resized larger or
+ * smaller zooms in exactly as far (PLAN D133).
+ */
+export function mostMagnification(bounds: Bounds, viewport: Viewport): number {
+	const port = laidOut(viewport);
+	const kept = fitPixelsPerMeter(WORLD, port) / fitPixelsPerMeter(bounds, port);
+	return Math.max(MIN_MAGNIFICATION, MAX_MAGNIFICATION * kept);
+}
+
+export function clampMagnification(
+	magnification: number,
+	bounds: Bounds,
+	viewport: Viewport,
+): number {
+	return Math.min(mostMagnification(bounds, viewport), Math.max(MIN_MAGNIFICATION, magnification));
 }
 
 /** Keeps the view centered inside the world, so panning stops at its edge. */
@@ -88,11 +110,15 @@ export function clampToBounds(view: View, bounds: Bounds): View {
  * worked out again.
  */
 export function viewAcross(view: View, before: Bounds, after: Bounds, viewport: Viewport): View {
+	const port = laidOut(viewport);
 	const magnification =
-		view.magnification * (fitPixelsPerMeter(before, viewport) / fitPixelsPerMeter(after, viewport));
+		view.magnification * (fitPixelsPerMeter(before, port) / fitPixelsPerMeter(after, port));
 	// A view that showed more than the whole of the new world shows it whole.
 	if (magnification < MIN_MAGNIFICATION) return centeredView(after, MIN_MAGNIFICATION);
-	return clampToBounds({ ...view, magnification: clampMagnification(magnification) }, after);
+	return clampToBounds(
+		{ ...view, magnification: clampMagnification(magnification, after, viewport) },
+		after,
+	);
 }
 
 export function contains(bounds: Bounds, point: Point): boolean {
@@ -113,7 +139,7 @@ export function zoomAt(
 	viewport: Viewport,
 ): View {
 	const anchor = screenToWorld(screen, view, bounds, viewport);
-	const magnification = clampMagnification(view.magnification * factor);
+	const magnification = clampMagnification(view.magnification * factor, bounds, viewport);
 	const ppm = fitPixelsPerMeter(bounds, viewport) * magnification;
 	return clampToBounds(
 		{
