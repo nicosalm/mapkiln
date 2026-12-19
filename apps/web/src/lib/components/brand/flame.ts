@@ -11,25 +11,14 @@ import {
 	stepFlame,
 } from './flame-motion';
 
-/**
- * How the kiln in a brand mark answers the link or button around it, which names itself
- * `group/brand`: while it is pointed at or focused, light rises inside the arch, shows through
- * the brick joints where they are drawn, and the flame's heart turns gold, quickly; all of it
- * cools slowly once it is left.
- */
 export const FLAME_CLASS = 'fill-brand-flame';
-export const GLOW_CLASS =
-	'origin-bottom scale-y-50 opacity-0 transition-[opacity,scale] duration-(--duration-cool) [transform-box:fill-box] group-hover/brand:scale-y-100 group-hover/brand:opacity-100 group-hover/brand:duration-(--duration-warm) group-focus-visible/brand:scale-y-100 group-focus-visible/brand:opacity-100 group-focus-visible/brand:duration-(--duration-warm)';
-export const JOINT_LIGHT_CLASS =
-	'opacity-0 transition-opacity duration-(--duration-cool) group-hover/brand:opacity-100 group-hover/brand:duration-(--duration-warm) group-focus-visible/brand:opacity-100 group-focus-visible/brand:duration-(--duration-warm)';
-export const CORE_CLASS = `fill-brand-flame-core ${JOINT_LIGHT_CLASS}`;
 
 const MS_PER_S = 1000;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /**
- * Makes the flames drawn in `group` (every path in it, all the same shape) answer the pointer
- * over the link or button the mark stands in (`flame-motion.ts`). Nothing moves where motion
+ * Makes the flame drawn in `group` answer the pointer over the link or button the mark stands
+ * in, which names itself `group/brand` (`flame-motion.ts`). Nothing moves where motion
  * is unwanted.
  */
 export const flameDraft: Attachment<SVGGElement> = (group) => {

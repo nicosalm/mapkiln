@@ -1,4 +1,4 @@
-// The app's own styles: the kiln's light comes and goes by them.
+// The app's own styles, so the flame and the brick are drawn as on the site.
 import '../../../routes/layout.css';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -30,14 +30,11 @@ async function shown(
 	});
 	await render(mark, { target: control, props: { class: 'block h-auto w-full', bricks } });
 	const part = (selector: string) => control.querySelector<SVGPathElement>(selector);
-	const [flame, core, glow] = [
-		part('path.fill-brand-flame'),
-		part('path.fill-brand-flame-core'),
-		part('path[fill^="url(#kiln-light"]'),
-	];
-	if (!flame || !core || !glow) throw new Error('the kiln’s fire is not drawn');
-	const joints = part('path[fill^="url(#kiln-joints"]');
-	return { target, control, flame, core, glow, joints, rest: flame.getAttribute('d') };
+	const flame = part('path.fill-brand-flame');
+	if (!flame) throw new Error('the kiln’s flame is not drawn');
+	const brick = [...control.querySelectorAll<SVGPathElement>('path[fill="currentColor"]')].at(-1);
+	if (!brick) throw new Error('the kiln’s brick is not drawn');
+	return { target, control, flame, brick, rest: flame.getAttribute('d') };
 }
 
 /** Where the flame's tip is: its highest point. */
@@ -51,7 +48,6 @@ function tipOf(d: string | null): { x: number; y: number } {
 	return tip;
 }
 
-const opacityOf = (element: Element) => Number(getComputedStyle(element).opacity);
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 function point(control: Element, type: string, x: number) {
@@ -80,25 +76,22 @@ describe('the kiln in a brand mark', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('lights up inside while its link is pointed at, and cools once left', async () => {
-		const { control, core, glow } = await shown();
-		await userEvent.unhover(control);
-		await expect.poll(() => opacityOf(glow)).toBe(0);
+	it('draws only its brick and flame, and lights nothing while pointed at or focused', async () => {
+		const { target, control, flame, brick } = await shown(Wordmark, { bricks: true });
+		const drawn = () => [...control.querySelectorAll('path')].filter((path) => path !== flame);
+		const look = () =>
+			drawn().map((path) => [path.getAttribute('fill'), getComputedStyle(path).opacity]);
+		const resting = look();
+		expect(control.querySelector('radialGradient')).toBeNull();
+		expect(drawn().at(-1)).toBe(brick);
 		await userEvent.hover(control);
-		await expect.poll(() => opacityOf(glow)).toBe(1);
-		await expect.poll(() => opacityOf(core)).toBe(1);
-		await userEvent.unhover(control);
-		await expect.poll(() => opacityOf(glow)).toBe(0);
-		await expect.poll(() => opacityOf(core)).toBe(0);
-	});
-
-	it('lights up when the keyboard comes to its link', async () => {
-		const { target, control, glow } = await shown();
+		await pause(STIR_MS);
+		expect(look()).toEqual(resting);
 		await userEvent.unhover(control);
 		await keyboardBefore(target);
 		await userEvent.tab();
 		expect(document.activeElement).toBe(control);
-		await expect.poll(() => opacityOf(glow)).toBe(1);
+		expect(look()).toEqual(resting);
 	});
 
 	it('bends its flame the way the pointer moves, and stands it up as drawn once the pointer leaves', async () => {
@@ -107,13 +100,6 @@ describe('the kiln in a brand mark', () => {
 		await expect.poll(() => tipOf(flame.getAttribute('d')).x).toBeGreaterThan(tipOf(rest).x);
 		point(control, 'pointerleave', MOVES * MOVE_PX);
 		await expect.poll(() => flame.getAttribute('d')).toBe(rest);
-	});
-
-	it('bends the gold heart with the flame', async () => {
-		const { control, flame, core, rest } = await shown();
-		await sweep(control);
-		await expect.poll(() => core.getAttribute('d')).not.toBe(rest);
-		expect(core.getAttribute('d')).toBe(flame.getAttribute('d'));
 	});
 
 	it('ducks under a press and stands up again on release', async () => {
@@ -144,20 +130,10 @@ describe('the kiln in a brand mark', () => {
 		expect(flame.getAttribute('d')).toBe(rest);
 	});
 
-	it('draws its brick joints only when asked, and lets the light through them while pointed at', async () => {
+	it('draws its brick joints only when asked', async () => {
 		const plain = await shown();
-		expect(plain.joints).toBeNull();
-		const { control, joints } = await shown(Wordmark, { bricks: true });
-		if (!joints) throw new Error('no light through the joints');
-		await userEvent.unhover(control);
-		await expect.poll(() => opacityOf(joints)).toBe(0);
-		await userEvent.hover(control);
-		await expect.poll(() => opacityOf(joints)).toBe(1);
-		// Drawn before the brick, the light shows only between the bricks.
-		const brick = [...control.querySelectorAll('path[fill="currentColor"]')].at(-1);
-		expect(
-			joints.compareDocumentPosition(brick as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
+		const jointed = await shown(Wordmark, { bricks: true });
+		expect(jointed.brick.getAttribute('d')).not.toBe(plain.brick.getAttribute('d'));
 	});
 
 	it('draws a smaller flame with its joints, as the brand does, which bends all the same', async () => {
@@ -168,19 +144,6 @@ describe('the kiln in a brand mark', () => {
 		await expect
 			.poll(() => tipOf(jointed.flame.getAttribute('d')).x)
 			.toBeGreaterThan(tipOf(jointed.rest).x);
-	});
-
-	it('keeps its light to itself where a page shows the mark twice', async () => {
-		await shown(Wordmark, { bricks: true });
-		await shown(KilnMark);
-		const fills = [...document.querySelectorAll('path[fill^="url("]')].map((glow) =>
-			glow.getAttribute('fill'),
-		);
-		expect(new Set(fills).size).toBe(fills.length);
-		for (const fill of fills) {
-			const id = fill?.slice('url(#'.length, -1) ?? '';
-			expect(document.getElementById(id)?.tagName).toBe('radialGradient');
-		}
 	});
 
 	it('is named for the product in its link, and passes axe', async () => {
