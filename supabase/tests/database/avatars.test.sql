@@ -1,83 +1,96 @@
 begin;
-select plan(10);
+select plan(16);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
-
-create function pg_temp.link(provider text, photo text) returns void language sql as $$
-  insert into auth.identities (provider_id, user_id, identity_data, provider)
-  values (gen_random_uuid()::text, current_setting('t.ada')::uuid,
-          case when photo is null then '{}'::jsonb else jsonb_build_object('avatar_url', photo) end, provider);
+select set_config('t.bo', tests.create_user('Bo')::text, true);
+select set_config('t.world', gen_random_uuid()::text, true);
+create function pg_temp.key(p_user text, p_name text) returns text language sql as $$
+  select 'avatars/' || p_user || '/' || p_name || '.webp'
 $$;
-create function pg_temp.rephoto(provider text, photo text) returns void language sql as $$
-  update auth.identities set identity_data = jsonb_build_object('picture', photo)
-  where user_id = current_setting('t.ada')::uuid and identities.provider = rephoto.provider;
-$$;
-create function pg_temp.avatar() returns table (url text, source text, hidden boolean) language sql as $$
-  select avatar_url, avatar_source, avatar_hidden from public.profiles where id = current_setting('t.ada')::uuid;
+create function pg_temp.photo() returns table (key text, shown boolean) language sql as $$
+  select photo_key, photo_shown from public.profiles where id = current_setting('t.ada')::uuid;
 $$;
 
-select pg_temp.link('email', null);
-select results_eq(
-  'select * from pg_temp.avatar()',
-  $$ values (null::text, null::text, false) $$,
-  'a way that gives no photo leaves the avatar as initials'
-);
-
-select pg_temp.link('google', 'https://photos.test/google.png');
-select results_eq(
-  'select * from pg_temp.avatar()',
-  $$ values ('https://photos.test/google.png', 'google', false) $$,
-  'the first way that brings a photo gives it, even linked later'
-);
-
-select pg_temp.link('github', 'https://photos.test/github.png');
-select is((select url from pg_temp.avatar()), 'https://photos.test/google.png', 'another way linked later leaves the chosen photo');
-
 select tests.act_as(current_setting('t.ada')::uuid);
-select public.choose_avatar('github');
+select results_eq('select * from pg_temp.photo()', $$ values (null::text, false) $$, 'an account starts with its identicon');
+
+select public.set_photo(pg_temp.key(current_setting('t.ada'), 'AAAAAAAAAAAAAAAAAAAAAA'));
 select results_eq(
-  'select * from pg_temp.avatar()',
-  $$ values ('https://photos.test/github.png', 'github', false) $$,
-  'a person chooses the photo of another way they sign in with'
-);
-
-select tests.act_as_postgres();
-select pg_temp.rephoto('github', 'https://photos.test/github-new.png');
-select pg_temp.rephoto('google', 'https://photos.test/google-new.png');
-select is((select url from pg_temp.avatar()), 'https://photos.test/github-new.png', 'the chosen photo follows its provider, and only that one');
-
-select tests.act_as(current_setting('t.ada')::uuid);
-select public.choose_avatar('initials');
-select tests.act_as_postgres();
-select pg_temp.rephoto('github', 'https://photos.test/github-newer.png');
-select results_eq(
-  'select source, hidden from pg_temp.avatar()',
-  $$ values ('initials', true) $$,
-  'initials stay chosen as photos change'
-);
-
-select tests.act_as(current_setting('t.ada')::uuid);
-select throws_ok(
-  $$ select public.choose_avatar('apple') $$,
-  'P0002', null,
-  'no one chooses the photo of a way they do not sign in with'
+  'select * from pg_temp.photo()',
+  $$ values (pg_temp.key(current_setting('t.ada'), 'AAAAAAAAAAAAAAAAAAAAAA'), true) $$,
+  'a photo uploaded is named and shown at once'
 );
 select throws_ok(
-  $$ update public.profiles set avatar_hidden = false where id = current_setting('t.ada')::uuid $$,
+  $$ select public.set_photo(pg_temp.key(current_setting('t.bo'), 'BBBBBBBBBBBBBBBBBBBBBB')) $$,
+  '23514', null,
+  'no one names a photo under another account''s prefix'
+);
+select throws_ok(
+  $$ select public.set_photo('https://photos.test/elsewhere.png') $$,
+  '23514', null,
+  'nor a picture from anywhere else'
+);
+select throws_ok(
+  $$ update public.profiles set photo_key = null where id = current_setting('t.ada')::uuid $$,
   '42501', null,
-  'initials are chosen only through choose_avatar'
-);
-select throws_ok(
-  $$ update public.profiles set avatar_source = 'github' where id = current_setting('t.ada')::uuid $$,
-  '42501', null,
-  'nor is the source written directly'
+  'and the photo is changed only through its functions'
 );
 
-select tests.act_as_postgres();
-select ok(
-  not has_function_privilege('anon', 'public.choose_avatar(text)', 'execute'),
-  'someone signed out chooses nothing'
+select public.show_photo(false);
+select results_eq(
+  'select * from pg_temp.photo()',
+  $$ values (pg_temp.key(current_setting('t.ada'), 'AAAAAAAAAAAAAAAAAAAAAA'), false) $$,
+  'the identicon shown in its place keeps the photo'
 );
+select public.show_photo(true);
+select is((select shown from pg_temp.photo()), true, 'and the photo is shown again');
+
+-- Others see the photo only while it is shown.
+select public.create_world(current_setting('t.world')::uuid, 'Holt');
+select tests.act_as_postgres();
+insert into public.world_members (world_id, user_id, role)
+values (current_setting('t.world')::uuid, current_setting('t.bo')::uuid, 'viewer');
+select tests.act_as(current_setting('t.bo')::uuid);
+select is(
+  (select photo from public.world_people(current_setting('t.world')::uuid) where user_id = current_setting('t.ada')::uuid),
+  pg_temp.key(current_setting('t.ada'), 'AAAAAAAAAAAAAAAAAAAAAA'),
+  'the people in a world see the photo a member shows'
+);
+select tests.act_as(current_setting('t.ada')::uuid);
+select public.show_photo(false);
+select tests.act_as(current_setting('t.bo')::uuid);
+select is(
+  (select photo from public.world_people(current_setting('t.world')::uuid) where user_id = current_setting('t.ada')::uuid),
+  null,
+  'and none once the identicon is shown in its place'
+);
+
+select tests.act_as(current_setting('t.ada')::uuid);
+select public.remove_photo();
+select results_eq('select * from pg_temp.photo()', $$ values (null::text, false) $$, 'a photo removed leaves the identicon');
+select public.show_photo(true);
+select is((select shown from pg_temp.photo()), false, 'with no photo left to show');
+
+-- Changes counted by the day, as names are: the first photo was one of five.
+select public.set_photo(pg_temp.key(current_setting('t.ada'), 'CCCCCCCCCCCCCCCCCCCCCC'));
+select public.set_photo(pg_temp.key(current_setting('t.ada'), 'DDDDDDDDDDDDDDDDDDDDDD'));
+select public.set_photo(pg_temp.key(current_setting('t.ada'), 'EEEEEEEEEEEEEEEEEEEEEE'));
+select public.set_photo(pg_temp.key(current_setting('t.ada'), 'GGGGGGGGGGGGGGGGGGGGGG'));
+select is(
+  tests.hint_of($$ select public.set_photo(pg_temp.key(current_setting('t.ada'), 'FFFFFFFFFFFFFFFFFFFFFF')) $$),
+  'photoChanges',
+  'a sixth photo in a day is refused, naming its limit'
+);
+select is(
+  (select key from pg_temp.photo()),
+  pg_temp.key(current_setting('t.ada'), 'GGGGGGGGGGGGGGGGGGGGGG'),
+  'and the photo before it stands'
+);
+
+select throws_ok($$ select public.admin_remove_photo(current_setting('t.ada')::uuid) $$, '42501', null, 'an account takes down no photo');
+select tests.act_as_service_role();
+select ok(public.admin_remove_photo(current_setting('t.ada')::uuid), 'staff take a photo down');
+select ok(not public.admin_remove_photo(current_setting('t.ada')::uuid), 'and say when there was none');
 
 select * from finish();
 rollback;

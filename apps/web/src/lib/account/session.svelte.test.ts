@@ -70,12 +70,12 @@ describe('account session', () => {
 		await vi.waitFor(() => expect(accounts.status).toBe('guest'));
 	});
 
-	it('names the person from their profile, with their photo unless they hid it', async () => {
+	it('names the person from their profile, with the photo they show', async () => {
 		const accounts = new AccountSession();
 		const { client, emit } = fakeClient({
 			display_name: 'Ada Lane',
-			avatar_url: 'https://photos.test/ada.png',
-			avatar_hidden: false,
+			photo_key: 'avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
+			photo_shown: true,
 		});
 		accounts.start(client);
 		emit(session('u1', 'ada@example.com'));
@@ -84,19 +84,18 @@ describe('account session', () => {
 			id: 'u1',
 			email: 'ada@example.com',
 			name: 'Ada Lane',
-			photo: 'https://photos.test/ada.png',
+			photo: '/api/avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
 			displayName: 'Ada Lane',
-			hasPhoto: true,
-			avatarHidden: false,
+			photoKey: 'avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
 		});
 	});
 
-	it('falls back to the email for a name and initials for a hidden photo', async () => {
+	it('falls back to the email for a name, and to the identicon where the photo is not shown', async () => {
 		const accounts = new AccountSession();
 		const { client, emit } = fakeClient({
 			display_name: null,
-			avatar_url: 'https://photos.test/bo.png',
-			avatar_hidden: true,
+			photo_key: 'avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
+			photo_shown: false,
 		});
 		accounts.start(client);
 		emit(session('u2', 'bo@example.com'));
@@ -111,8 +110,8 @@ describe('account session', () => {
 		const accounts = new AccountSession();
 		const { client, emit, signOut } = fakeClient({
 			display_name: 'Ada',
-			avatar_url: null,
-			avatar_hidden: false,
+			photo_key: null,
+			photo_shown: false,
 		});
 		accounts.start(client);
 		emit(session('u1', 'ada@example.com'));
@@ -127,16 +126,16 @@ describe('account session', () => {
 	it('names who this browser last saw signed in while the first answer is out, with their marks', async () => {
 		const first = fakeClient({
 			display_name: 'Ada Lane',
-			avatar_url: 'https://photos.test/ada.png',
-			avatar_hidden: false,
+			photo_key: 'avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
+			photo_shown: true,
 		});
 		const before = new AccountSession();
 		before.start(first.client);
 		first.emit(session('u1', 'ada@example.com'));
 		await vi.waitFor(() => expect(before.status).toBe('signed-in'));
-		rememberMarks('u1', ['founder']);
+		rememberMarks('u1', ['staff']);
 
-		const next = fakeClient({ display_name: 'Ada L.', avatar_url: null, avatar_hidden: false });
+		const next = fakeClient({ display_name: 'Ada L.', photo_key: null, photo_shown: false });
 		const after = new AccountSession();
 		after.start(next.client);
 		expect(after.remembered).toBeUndefined();
@@ -144,17 +143,17 @@ describe('account session', () => {
 		expect(after.remembered).toEqual({
 			id: 'u1',
 			name: 'Ada Lane',
-			photo: 'https://photos.test/ada.png',
-			marks: ['founder'],
+			photo: '/api/avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
+			marks: ['staff'],
 		});
 		next.emit(session('u1', 'ada@example.com'));
 		await vi.waitFor(() => expect(after.status).toBe('signed-in'));
 		expect(after.remembered).toBeUndefined();
-		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'Ada L.', marks: ['founder'] });
+		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'Ada L.', marks: ['staff'] });
 	});
 
 	it('forgets them once the session is no one’s, and keeps no marks for another account', async () => {
-		const ada = fakeClient({ display_name: 'Ada', avatar_url: null, avatar_hidden: false });
+		const ada = fakeClient({ display_name: 'Ada', photo_key: null, photo_shown: false });
 		const accounts = new AccountSession();
 		accounts.start(ada.client);
 		ada.emit(session('u1', 'ada@example.com'));
@@ -174,7 +173,7 @@ describe('account session', () => {
 	});
 
 	it('is a guest from the first frame in a browser that holds no session, drawing no one it last saw', async () => {
-		const ada = fakeClient({ display_name: 'Ada', avatar_url: null, avatar_hidden: false });
+		const ada = fakeClient({ display_name: 'Ada', photo_key: null, photo_shown: false });
 		const before = new AccountSession();
 		before.start(ada.client);
 		ada.emit(session('u1', 'ada@example.com'));
@@ -205,7 +204,7 @@ describe('account session', () => {
 	it('holds an account with two-factor at the second factor until its code is given', async () => {
 		const accounts = new AccountSession();
 		const { client, emit } = fakeClient(
-			{ display_name: 'Ada', avatar_url: null, avatar_hidden: false },
+			{ display_name: 'Ada', photo_key: null, photo_shown: false },
 			{
 				currentLevel: 'aal1',
 				nextLevel: 'aal2',

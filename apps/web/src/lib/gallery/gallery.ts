@@ -1,22 +1,28 @@
-// The gallery (PLAN D86): the worlds their owners have listed, as cards, Hot or New, for anyone;
+// The gallery (PLAN D86): the worlds their owners have listed, as cards, Latest or Popular, for anyone;
 // an upvote given or taken back by someone signed in; and the votes on the worlds one lists, which
 // are one's karma.
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { photoUrl } from '../account/photo';
 import { check } from '../worlds/cloud';
 
-export const GALLERY_ORDERS = ['hot', 'new'] as const;
+/** By when each world was listed, newest first, or by its votes, most first. */
+export const GALLERY_ORDERS = ['latest', 'score'] as const;
 export type GalleryOrder = (typeof GALLERY_ORDERS)[number];
-export const DEFAULT_GALLERY_ORDER: GalleryOrder = 'hot';
+export const DEFAULT_GALLERY_ORDER: GalleryOrder = 'latest';
 
-export const GALLERY_ORDER_LABELS: Record<GalleryOrder, string> = { hot: 'Hot', new: 'New' };
+export const GALLERY_ORDER_LABELS: Record<GalleryOrder, string> = {
+	latest: 'Latest',
+	score: 'Popular',
+};
 
-/** Cards to a page: a whole number of rows in two columns and in three. */
+/** Cards to a page: a whole number of rows in two, three and four columns. */
 export const GALLERY_PAGE_CARDS = 24;
 /**
- * The cards a page's first screen shows, read ahead with it (PLAN D124): three rows of three, the
- * third of which a laptop's window shows the top of, and more than a phone's or a tablet's holds.
+ * The cards a page's first screen shows, read ahead with it (PLAN D124): three rows of four, as
+ * the worlds grid lays them out on a laptop, the third of which its window shows the top of, and
+ * more than a phone's or a tablet's holds.
  */
-export const FIRST_SCREEN_CARDS = 9;
+export const FIRST_SCREEN_CARDS = 12;
 
 export interface GalleryCard {
 	id: string;
@@ -24,9 +30,8 @@ export interface GalleryCard {
 	description?: string;
 	listedAtMs: number;
 	votes: number;
-	owner: { id: string; name?: string };
-	/** The owner holds the founder lifetime (PLAN D91). */
-	founder: boolean;
+	/** Its owner, with the address of the photo they show, if any (PLAN D54). */
+	owner: { id: string; name?: string; photo?: string };
 	/** The person looking has voted for it. */
 	voted: boolean;
 	/** The person looking is in it, so may not vote for it. */
@@ -43,7 +48,7 @@ interface CardRow {
 	votes: number;
 	owner_id: string;
 	owner_name: string | null;
-	founder: boolean;
+	owner_photo: string | null;
 	voted: boolean;
 	member: boolean;
 	card_drawn_at: string | null;
@@ -56,8 +61,11 @@ function toCard(row: CardRow): GalleryCard {
 		description: row.description || undefined,
 		listedAtMs: Date.parse(row.listed_at),
 		votes: row.votes,
-		owner: { id: row.owner_id, name: row.owner_name ?? undefined },
-		founder: row.founder,
+		owner: {
+			id: row.owner_id,
+			name: row.owner_name ?? undefined,
+			...(row.owner_photo ? { photo: photoUrl(row.owner_photo) } : {}),
+		},
 		voted: row.voted,
 		member: row.member,
 		cardDrawnAtMs: row.card_drawn_at ? Date.parse(row.card_drawn_at) : undefined,

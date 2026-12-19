@@ -31,7 +31,7 @@ as $$
   select array_agg(g.id order by o.start, g.n)
   from generate_series(0, 6000, 60) as o(start),
        lateral public.gallery(p_order, 60, o.start)
-         with ordinality as g(id, name, description, listed_at, votes, owner_id, owner_name, founder, voted, member, card_drawn_at, n)
+         with ordinality as g(id, name, description, listed_at, votes, owner_id, owner_name, voted, member, card_drawn_at, n)
   where g.id = any(p_ids);
 $$;
 -- Listing
@@ -90,7 +90,7 @@ select is_empty(
 select throws_ok(
   $$ select * from public.gallery('top', 10, 0) $$,
   '23514', null,
-  'the gallery is ordered Hot or New'
+  'the gallery is ordered Latest or Popular'
 );
 
 -- Votes
@@ -162,7 +162,7 @@ select is(
   'the count kept is the votes cast, after any run of votes given and taken back'
 );
 
--- Hot and New
+-- Latest and Popular
 
 select tests.act_as(current_setting('t.ada')::uuid);
 select public.set_visibility(current_setting('t.fen')::uuid, 'listed');
@@ -179,14 +179,14 @@ from (values (current_setting('t.holt')::uuid, interval '2 seconds'),
              (current_setting('t.tarn')::uuid, interval '10 hours')) as a(id, age)
 where w.id = a.id;
 select is(
-  pg_temp.ranked('new', array[current_setting('t.holt'), current_setting('t.fen'), current_setting('t.tarn')]::uuid[]),
+  pg_temp.ranked('latest', array[current_setting('t.holt'), current_setting('t.fen'), current_setting('t.tarn')]::uuid[]),
   array[current_setting('t.fen'), current_setting('t.holt'), current_setting('t.tarn')]::uuid[],
-  'New ranks by when each was listed'
+  'Latest ranks by when each was listed'
 );
 select is(
-  pg_temp.ranked('hot', array[current_setting('t.holt'), current_setting('t.fen'), current_setting('t.tarn')]::uuid[]),
-  array[current_setting('t.holt'), current_setting('t.fen'), current_setting('t.tarn')]::uuid[],
-  'Hot ranks by votes over age'
+  pg_temp.ranked('score', array[current_setting('t.holt'), current_setting('t.fen'), current_setting('t.tarn')]::uuid[]),
+  array[current_setting('t.holt'), current_setting('t.tarn'), current_setting('t.fen')]::uuid[],
+  'Popular ranks by votes, whatever their age'
 );
 
 -- Karma

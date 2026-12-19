@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(14);
 
 -- A run's own accounts, named so a search finds them alone.
 select set_config('t.tag', 'pages' || replace(gen_random_uuid()::text, '-', ''), true);
@@ -10,8 +10,6 @@ select set_config('t.three', tests.create_user(current_setting('t.tag') || ' Thr
 update auth.users set created_at = now() - interval '3 days' where id = current_setting('t.one')::uuid;
 update auth.users set created_at = now() - interval '2 days' where id = current_setting('t.two')::uuid;
 update auth.users set created_at = now() - interval '1 day' where id = current_setting('t.three')::uuid;
-insert into public.entitlements (user_id, source, source_ref, product, tier)
-values (current_setting('t.two')::uuid, 'purchase', 'cs_' || gen_random_uuid(), 'founder_lifetime', 'ultimate');
 
 -- Only the service role asks
 
@@ -40,11 +38,6 @@ select is(
   jsonb_build_array(current_setting('t.tag') || ' One'),
   'and the page after it'
 );
-select is(
-  (select jsonb_path_query_array(a, '$.items[*].founder') from public.admin_accounts(current_setting('t.tag'), 3, 0) a),
-  '[false, true, false]'::jsonb,
-  'each says whether it is a founder'
-);
 select ok(
   jsonb_array_length(public.admin_accounts('', 1000, 0) -> 'items') <= current_setting('t.page_max')::integer,
   'a page is never longer than the most the admin area asks for'
@@ -70,10 +63,10 @@ select is(
 );
 select is(
   (select jsonb_build_object('worlds', a -> 'worldCount', 'trash', a -> 'trashCount', 'seen', (a ->> 'lastSeenAt') is not null,
-                             'karma', a -> 'karma', 'founder', a -> 'founder')
+                             'karma', a -> 'karma')
    from public.admin_account(current_setting('t.one')::uuid) a),
-  '{"worlds": 3, "trash": 1, "seen": true, "karma": 0, "founder": false}'::jsonb,
-  'its page counts the worlds it owns and those in the trash, and says when it was seen, its karma and whether it is a founder'
+  '{"worlds": 3, "trash": 1, "seen": true, "karma": 0}'::jsonb,
+  'its page counts the worlds it owns and those in the trash, and says when it was seen and its karma'
 );
 
 -- The flags' queue: each world's newest flags, and how many are open
@@ -106,22 +99,16 @@ select is(
   'a world taken down is counted and listed first'
 );
 select set_config('t.batch', 'Batch ' || current_setting('t.tag'), true);
-select public.admin_make_codes(gen_random_uuid(), current_setting('t.batch'), null, 'regular', 30, null, 3);
+select public.admin_make_codes(gen_random_uuid(), current_setting('t.batch'), null, 'supporter', 30, null, 3);
 select is(
   (select (b #> '{items,0}') - 'madeAt'::text - 'expiresAt'::text from public.admin_batches(1, 0) b),
-  jsonb_build_object('batch', current_setting('t.batch'), 'tier', 'regular', 'days', 30, 'made', 3, 'redeemed', 0),
+  jsonb_build_object('batch', current_setting('t.batch'), 'tier', 'supporter', 'days', 30, 'made', 3, 'redeemed', 0),
   'the newest batch is listed first, with how many of its codes are redeemed'
 );
 
--- The stats: founders, the largest worlds, the most karma
+-- The stats: the largest worlds, the most karma
 
-select set_config('t.stats_before', public.admin_stats(30)::text, true);
 select tests.act_as_postgres();
-insert into public.entitlements (user_id, source, source_ref, product, tier, ends_at) values
-  (current_setting('t.one')::uuid, 'purchase', 'cs_' || gen_random_uuid(), 'founder_lifetime', 'ultimate', null),
-  (current_setting('t.three')::uuid, 'purchase', 'cs_' || gen_random_uuid(), 'founder_lifetime', 'ultimate', now() - interval '1 second');
-insert into public.entitlements (user_id, source, product, tier, reason, granted_by)
-values (current_setting('t.three')::uuid, 'grant', 'founder_lifetime', 'ultimate', 'A tester', gen_random_uuid());
 update public.worlds set doc_bytes = 15999999 where id = current_setting('t.flagged')::uuid;
 select set_config('t.voted', (select id::text from public.worlds where owner_id = current_setting('t.one')::uuid and name = 'First'), true);
 update public.worlds set visibility = 'listed', listed_at = now() where id = current_setting('t.voted')::uuid;
@@ -129,19 +116,10 @@ insert into public.world_votes (world_id, user_id)
 select current_setting('t.voted')::uuid, tests.create_user(null) from generate_series(1, 40);
 select tests.act_as_service_role();
 select is(
-  (select jsonb_build_object(
-     'sold', (s ->> 'foundersSold')::integer - (current_setting('t.stats_before')::jsonb ->> 'foundersSold')::integer,
-     'granted', (s ->> 'foundersGranted')::integer - (current_setting('t.stats_before')::jsonb ->> 'foundersGranted')::integer,
-     'places', s -> 'founderPlaces')
-   from public.admin_stats(30) s),
-  '{"sold": 1, "granted": 1, "places": 200}'::jsonb,
-  'the stats count founder places sold and not refunded, and those granted, apart'
-);
-select is(
   (select jsonb_build_object('largest', s #>> '{largestWorlds,0,id}', 'karma', (s #> '{mostKarma,0}') - 'email'::text - 'name'::text)
    from public.admin_stats(30) s),
   jsonb_build_object('largest', current_setting('t.flagged'), 'karma', jsonb_build_object('id', current_setting('t.one'), 'karma', 40)),
-  'and list the largest worlds and the accounts with the most karma, the largest first'
+  'the stats list the largest worlds and the accounts with the most karma, the largest first'
 );
 
 select * from finish();

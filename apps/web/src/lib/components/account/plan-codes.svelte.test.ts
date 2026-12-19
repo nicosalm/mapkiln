@@ -42,9 +42,9 @@ function answers(status: number, body: unknown, then?: () => void) {
 describe('the plan and codes on the account page', () => {
 	it('shows the plan, and a code redeemed from the keyboard puts the account on its tier', async () => {
 		const { client, rows } = account();
-		answers(200, { tier: 'regular', endsAt: ENDS }, () =>
+		answers(200, { tier: 'supporter', endsAt: ENDS }, () =>
 			rows.push({
-				tier: 'regular',
+				tier: 'supporter',
 				product: null,
 				starts_at: '2026-12-01T00:00:00Z',
 				ends_at: ENDS,
@@ -55,33 +55,8 @@ describe('the plan and codes on the account page', () => {
 		await expect.element(page.getByText('Free')).toBeVisible();
 		await page.getByLabelText('Redeem a code').fill('beta-aaaa-bbbb-cccc');
 		await userEvent.keyboard('{Enter}');
-		await expect.element(page.getByText('Regular until Jan 2, 2027')).toBeVisible();
+		await expect.element(page.getByText('Supporter until Jan 2, 2027')).toBeVisible();
 		await expect.element(page.getByLabelText('Redeem a code')).toHaveValue('');
-	});
-
-	it('waits for a purchase back from Stripe until it shows in the plan', async () => {
-		const { client, rows } = account();
-		const onfounder = vi.fn();
-		await render(PlanCodes, {
-			target: frame(640),
-			props: { client, awaitFounder: true, onfounder },
-		});
-		await expect
-			.element(page.getByRole('status'))
-			.toHaveTextContent(
-				'Payment received. The founder lifetime shows here once Stripe confirms it.',
-			);
-		// The webhook writes the row; the next read, a poll later, finds it.
-		rows.push({
-			tier: 'ultimate',
-			product: 'founder_lifetime',
-			starts_at: '2026-12-01T00:00:00Z',
-			ends_at: null,
-			running: true,
-		});
-		await expect.element(page.getByText('Founder lifetime')).toBeVisible();
-		expect(onfounder).toHaveBeenCalledOnce();
-		expect(page.getByRole('status').elements()).toEqual([]);
 	});
 
 	it('says why a code redeems nothing', async () => {

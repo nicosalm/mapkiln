@@ -21,6 +21,6 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		order,
 		page,
 		more,
-		cards: cards.map((card) => ({ card, mark: markOf(isStaff(card.owner.id), card.founder) })),
+		cards: cards.map((card) => ({ card, mark: markOf(isStaff(card.owner.id)) })),
 	};
 };

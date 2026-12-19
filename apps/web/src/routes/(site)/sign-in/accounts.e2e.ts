@@ -85,7 +85,7 @@ test('signing out ends the session in this browser where the server cannot be re
 	await page.getByRole('link', { name: 'Sign in' }).click();
 	await signInWithCode(page, freshEmail('offline'));
 	await expect(page).toHaveURL(/\/worlds$/);
-	await page.getByRole('link', { name: 'MapKiln' }).click();
+	await page.getByRole('banner').getByRole('link', { name: 'MapKiln' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await accountButton(page).click();
 	await context.setOffline(true);
@@ -172,7 +172,7 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 		.toBe(true);
 	await page.getByLabel('Code from your app').fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Turn on' }).click();
-	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn off' })).toBeVisible();
 
 	await signOut(page);
 	await page.goto('/account');
@@ -190,5 +190,5 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await appCode.fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/account$/);
-	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn off' })).toBeVisible();
 });

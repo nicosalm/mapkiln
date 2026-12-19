@@ -4,7 +4,7 @@
 	redeemed, one per line, to copy and hand out.
 -->
 <script lang="ts">
-	import { GRANT_LABELS } from '../../admin/forms';
+	import { TIER_LABELS } from '../../account/plan';
 	import type { CodeBatch } from '../../server/admin/codes';
 	import { Textarea } from '../ui/textarea/index.js';
 
@@ -22,7 +22,7 @@
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 	const NOTE = 'text-fg-muted text-xs';
-	const lasts = (batch: CodeBatch) => `${GRANT_LABELS[batch.tier]} ${batch.days === null ? 'with no end date' : `for ${batch.days.toLocaleString('en-US')} days`}`;
+	const lasts = (batch: CodeBatch) => `${TIER_LABELS[batch.tier]} ${batch.days === null ? 'with no end date' : `for ${batch.days.toLocaleString('en-US')} days`}`;
 	const waiting = $derived(shown?.codes.filter((code) => !code.redeemed).map((code) => code.code) ?? []);
 </script>
 

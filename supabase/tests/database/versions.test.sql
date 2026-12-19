@@ -38,10 +38,10 @@ select throws_ok(
 );
 
 select tests.act_as_postgres();
-update public.profiles set avatar_url = 'https://photos.example/editor.png', avatar_hidden = true where id = current_setting('t.editor')::uuid;
+update public.profiles set photo_key = 'avatars/' || id || '/EEEEEEEEEEEEEEEEEEEEEE.webp', photo_shown = false where id = current_setting('t.editor')::uuid;
 select tests.act_as(current_setting('t.owner')::uuid);
 select is(
-  (select creator_avatar_url from public.world_history(current_setting('t.world')::uuid) where kind = 'named'),
+  (select creator_photo from public.world_history(current_setting('t.world')::uuid) where kind = 'named'),
   null,
   'whoever kept a version and hid their photo shows it to no one else'
 );

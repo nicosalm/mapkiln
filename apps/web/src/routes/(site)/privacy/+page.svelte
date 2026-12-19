@@ -47,8 +47,9 @@
 		<p>
 			<strong>Your account.</strong> Your email address, the display name you choose, the ways of signing in you have set
 			up, and when the account was made and last used. If you sign in with Google or GitHub, MapKiln also receives the name
-			that provider holds for you and the address of your photo there. MapKiln uses these to sign you in, to show who you
-			are to the people you share worlds with, and to send the emails listed below.
+			that provider holds for you, as your first display name; it does not take your photo there. If you upload a photo,
+			MapKiln keeps it, at the size an avatar shows, until you replace or remove it, or delete your account. MapKiln uses
+			these to sign you in, to show who you are to the people you share worlds with, and to send the emails listed below.
 		</p>
 		<p>
 			<strong>Your worlds.</strong> What you draw and name in each world, its settings and description, the versions its
@@ -116,11 +117,7 @@
 		<p>
 			<strong>The people you share with.</strong> The people in a world see each other’s display name, photo and mark, and
 			where each is working while they are in it. Someone who opens a world by its link or from the gallery is shown none of
-			the people in it. A listed world shows its owner’s display name to everyone.
-		</p>
-		<p>
-			<strong>Your photo’s provider.</strong> A profile photo is loaded from the provider that holds it, so that provider
-			sees the network address of the people it is shown to. You can show initials instead, in account settings.
+			the people in it. A listed world shows its owner’s display name, and the photo they show, to everyone.
 		</p>
 		<p>
 			<strong>The companies MapKiln runs on.</strong> Each handles your data only to do its part:

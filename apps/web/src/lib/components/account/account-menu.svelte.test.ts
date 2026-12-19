@@ -4,7 +4,7 @@ import axe from 'axe-core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { type Mark, shownMark } from '../../account/marks';
+import type { Mark } from '../../account/marks';
 import PagePart from '../../testing/page-part.svelte';
 import AccountMenu from './account-menu.svelte';
 
@@ -14,7 +14,7 @@ const account = {
 	username: 'ada_lane',
 	photo: PIXEL,
 	karma: 7,
-	marks: ['founder', 'staff'] satisfies Mark[],
+	marks: ['staff'] satisfies Mark[],
 };
 
 async function shown(
@@ -31,12 +31,6 @@ async function shown(
 }
 
 describe('account menu', () => {
-	it('shows one mark, staff before founder', () => {
-		expect(shownMark(['founder', 'staff'])).toBe('staff');
-		expect(shownMark(['founder'])).toBe('founder');
-		expect(shownMark([])).toBeUndefined();
-	});
-
 	it('opens from the avatar to the name, username, mark and karma, the person’s worlds, settings, the theme and sign out', async () => {
 		const onopen = vi.fn();
 		await shown({ account, onopen });
@@ -46,7 +40,7 @@ describe('account menu', () => {
 		await expect.element(menu.getByText('Ada Lane')).toBeVisible();
 		await expect.element(menu.getByText('@ada_lane')).toBeVisible();
 		await expect.element(menu.getByText('7 karma')).toBeVisible();
-		await expect.element(menu.getByText('MapKiln staff')).toBeVisible();
+		await expect.element(menu.getByText('MapKiln staff')).toBeInTheDocument();
 		await expect
 			.element(menu.getByRole('menuitem', { name: 'Your worlds' }))
 			.toHaveAttribute('href', '/worlds');
@@ -76,20 +70,12 @@ describe('account menu', () => {
 		['not yet read', undefined],
 		['none', 0],
 	])('leaves out the mark and karma until an account has them: karma %s', async (_, karma) => {
-		await shown({ account: { name: 'Bo Reyes', karma } });
+		await shown({ account: { id: 'u2', name: 'Bo Reyes', karma } });
 		await page.getByRole('button', { name: 'Account' }).click();
 		const menu = page.getByRole('menu');
 		await expect.element(menu.getByText('Bo Reyes')).toBeVisible();
 		expect(menu.getByText(/karma/).elements()).toEqual([]);
 		expect(menu.getByText('MapKiln staff').elements()).toEqual([]);
-		expect(menu.getByRole('menuitem', { name: 'Admin' }).elements()).toEqual([]);
-	});
-
-	it('leads a founder who is not staff to no admin area', async () => {
-		await shown({ account: { name: 'Ada Lane', marks: ['founder'] } });
-		await page.getByRole('button', { name: 'Account' }).click();
-		const menu = page.getByRole('menu');
-		await expect.element(menu.getByText('Founder')).toBeVisible();
 		expect(menu.getByRole('menuitem', { name: 'Admin' }).elements()).toEqual([]);
 	});
 });

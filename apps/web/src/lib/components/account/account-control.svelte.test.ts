@@ -32,11 +32,11 @@ describe('account control', () => {
 	});
 
 	it('shows the account this browser last saw signed in while the session is read', async () => {
-		accountSession.remembered = { id: 'u1', name: 'Ada Lane', marks: ['founder'] };
+		accountSession.remembered = { id: 'u1', name: 'Ada Lane', marks: ['staff'] };
 		await shown();
 		await page.getByRole('button', { name: 'Account' }).click();
 		await expect.element(page.getByText('Ada Lane')).toBeVisible();
-		await expect.element(page.getByText('Founder')).toBeVisible();
+		await expect.element(page.getByRole('menu').getByText('MapKiln staff')).toBeInTheDocument();
 		expect(page.getByRole('button', { name: 'Dark theme' }).elements()).toEqual([]);
 	});
 
@@ -58,7 +58,7 @@ describe('account control', () => {
 
 	it('shows the account menu to someone signed in, in place of the theme button', async () => {
 		accountSession.status = 'signed-in';
-		accountSession.account = { id: 'u1', name: 'Ada Lane', hasPhoto: false, avatarHidden: false };
+		accountSession.account = { id: 'u1', name: 'Ada Lane' };
 		await shown();
 		await expect.element(page.getByRole('button', { name: 'Account' })).toBeVisible();
 		expect(page.getByRole('button', { name: 'Dark theme' }).elements()).toEqual([]);
@@ -66,7 +66,7 @@ describe('account control', () => {
 
 	it('reads home’s code when the menu opens, so signing out leaves the page at once', async () => {
 		accountSession.status = 'signed-in';
-		accountSession.account = { id: 'u1', name: 'Ada Lane', hasPhoto: false, avatarHidden: false };
+		accountSession.account = { id: 'u1', name: 'Ada Lane' };
 		onTestFinished(() => {
 			preloaded.mockClear();
 		});
@@ -78,7 +78,7 @@ describe('account control', () => {
 
 	it('leads home on signing out, before the account goes from under the page that showed it', async () => {
 		accountSession.status = 'signed-in';
-		accountSession.account = { id: 'u1', name: 'Ada Lane', hasPhoto: false, avatarHidden: false };
+		accountSession.account = { id: 'u1', name: 'Ada Lane' };
 		const order: string[] = [];
 		went.mockImplementation(async (to: string) => {
 			order.push(`to ${to}`);

@@ -26,8 +26,8 @@ describe('the account a browser remembers', () => {
 	it('keeps only marks it knows, and nothing once forgotten', () => {
 		const kept = memoryStorage();
 		vi.stubGlobal('localStorage', kept);
-		kept.setItem('mapkiln:account', '{"id":"u1","name":"Ada","marks":["founder","owner"]}');
-		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'Ada', marks: ['founder'] });
+		kept.setItem('mapkiln:account', '{"id":"u1","name":"Ada","marks":["staff","owner"]}');
+		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'Ada', marks: ['staff'] });
 		forgetAccount();
 		expect(rememberedAccount()).toBeUndefined();
 	});

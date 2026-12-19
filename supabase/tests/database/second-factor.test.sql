@@ -58,7 +58,7 @@ select is_empty(
   'nor changes its name'
 );
 select throws_ok(
-  $$ select public.choose_avatar('initials') $$,
+  $$ select public.show_photo(false) $$,
   '42501', null,
   'nor chooses its avatar'
 );

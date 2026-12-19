@@ -4,6 +4,7 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
+import type { PaidTier } from '../account/plan';
 
 const SUPABASE_URL = 'http://127.0.0.1:54321';
 const MAILPIT_URL = 'http://127.0.0.1:54324';
@@ -134,16 +135,6 @@ export function adminConfigured(): boolean {
 	);
 }
 
-/** The secret this app's local config checks Stripe's events by, for a test to sign its own. */
-export function webhookSecret(): string {
-	return webVar('STRIPE_WEBHOOK_SECRET');
-}
-
-/** Whether this app's local config sells the founder lifetime through Stripe. */
-export function checkoutConfigured(): boolean {
-	return webVar('STRIPE_SECRET_KEY').length > 0 && webVar('STRIPE_FOUNDER_PRICE').length > 0;
-}
-
 /** Makes an account under a given id afresh, deleting the one there first: a test's own, nobody else's. */
 export async function remakeAccount(id: string, email: string): Promise<void> {
 	await admin(`/auth/v1/admin/users/${id}`, { method: 'DELETE' }).catch(() => undefined);
@@ -218,7 +209,7 @@ export async function auditedBy(
 }
 
 /** Puts an account on a tier for good, as an admin's grant does. */
-export async function grantTier(email: string, tier: 'regular' | 'ultimate'): Promise<void> {
+export async function grantTier(email: string, tier: PaidTier): Promise<void> {
 	await admin('/rest/v1/entitlements', {
 		method: 'POST',
 		headers: { prefer: 'return=minimal' },

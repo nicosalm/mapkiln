@@ -16,6 +16,8 @@
 	import { DISPLAY_NAME_MAX_LENGTH, WORLD_DESCRIPTION_MAX_LENGTH } from '../account/limits';
 	import { accountSession } from '../account/session.svelte';
 	import Avatar from '../components/account/avatar.svelte';
+	import Busy from '../components/busy.svelte';
+	import LengthCount from '../components/length-count.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
@@ -31,6 +33,7 @@
 	import { joinLink, viewLink, worldLink } from '../worlds/links';
 	import { ROLE_LABELS } from '../worlds/roles';
 	import type { WorldSharing } from '../worlds/sharing.svelte';
+	import { VISIBILITIES, VISIBILITY_LABELS } from '../worlds/visibility';
 	import type { WorldMarks } from '../worlds/world-marks.svelte';
 
 	let {
@@ -52,11 +55,6 @@
 
 	const GROUP = `text-fg-muted ${EYEBROW}`;
 	const INVITE_ROLES: InviteRole[] = ['editor', 'viewer'];
-	const VISIBILITIES: { value: Visibility; label: string }[] = [
-		{ value: 'private', label: 'Private' },
-		{ value: 'link', label: 'Link' },
-		{ value: 'listed', label: 'Gallery' },
-	];
 	/** What a visibility gives away that its name does not say. */
 	const SAYS: Partial<Record<Visibility, string>> = {
 		link: 'Anyone with the link can view it, without an account.',
@@ -79,6 +77,7 @@
 	let listedDescription = $state('');
 	/** The description as edited once the world is listed. */
 	let description = $state('');
+	let savingDescription = $state(false);
 
 	$effect(() => {
 		description = sharing.description;
@@ -97,6 +96,13 @@
 		}
 		listing = false;
 		void sharing.setVisibility(value);
+	}
+
+	async function saveDescription() {
+		savingDescription = true;
+		await sharing.describe(description);
+		savingDescription = false;
+		if (!sharing.error) notify.success('Description saved');
 	}
 
 	async function list() {
@@ -188,7 +194,7 @@
 					{#each sharing.people as person (person.userId)}
 						{@const self = person.userId === selfId}
 						<li class="flex items-center gap-3">
-							<Avatar name={person.name ?? '?'} photo={person.photo} mark={marks?.of(person.userId)} />
+							<Avatar id={person.userId} photo={person.photo} mark={marks?.of(person.userId)} />
 							<span class="flex min-w-0 flex-1 flex-col text-sm">
 								<span class="truncate">{person.name ?? UNNAMED_USER}{#if self}{' '}<span class="text-fg-muted">(you)</span>{/if}</span>
 								<span class="text-fg-muted truncate">@{person.username}</span>
@@ -297,8 +303,8 @@
 						aria-labelledby="share-who"
 						disabled={sharing.busy || takedown !== undefined}
 					>
-						{#each VISIBILITIES as option (option.value)}
-							<ToggleGroup.Item value={option.value}>{option.label}</ToggleGroup.Item>
+						{#each VISIBILITIES as option (option)}
+							<ToggleGroup.Item value={option}>{VISIBILITY_LABELS[option]}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
 					{#if listing}
@@ -313,7 +319,15 @@
 							<p class="text-fg-muted text-sm">Everyone who opens it from the gallery sees the whole world.</p>
 							<div class="flex flex-col gap-1.5">
 								<label for="listed-name" class="text-sm font-medium">Your display name</label>
-								<Input id="listed-name" bind:value={listedName} required maxlength={DISPLAY_NAME_MAX_LENGTH} autocomplete="name" />
+								<Input
+									id="listed-name"
+									bind:value={listedName}
+									required
+									maxlength={DISPLAY_NAME_MAX_LENGTH}
+									autocomplete="name"
+									aria-describedby="listed-name-count"
+								/>
+								<LengthCount id="listed-name-count" value={listedName} max={DISPLAY_NAME_MAX_LENGTH} />
 								<span class="text-fg-muted text-sm">Shown on the gallery card.</span>
 							</div>
 							<div class="flex flex-col gap-1.5">
@@ -335,13 +349,13 @@
 								class="flex flex-col gap-1.5"
 								onsubmit={(event) => {
 									event.preventDefault();
-									void sharing.describe(description);
+									void saveDescription();
 								}}
 							>
 								<label for="world-description" class="text-sm font-medium">Description</label>
 								<Textarea id="world-description" bind:value={description} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
 								<Button type="submit" variant="outline" class="self-end" disabled={description.trim() === sharing.description || sharing.busy}>
-									Save
+									{#if savingDescription}<Busy>Saving</Busy>{:else}Save{/if}
 								</Button>
 							</form>
 						{/if}

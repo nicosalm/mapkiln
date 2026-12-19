@@ -1,6 +1,6 @@
 <!--
-	The admin area's stats (PLAN D49, D87): accounts and worlds as of now, guests aside, whether people
-	come back after their first week, the founder places sold, sign-ups a day over the last month,
+	The admin area's stats (PLAN D49): accounts and worlds as of now, guests aside, whether people
+	come back after their first week, sign-ups a day over the last month,
 	and the largest worlds and the accounts with the most karma.
 -->
 <script lang="ts">
@@ -53,25 +53,6 @@
 					label: 'Stored',
 					value: formatBytes(stats.worldBytes),
 					note: `And ${formatBytes(stats.versionBytes)} of versions.`,
-				},
-			],
-		},
-		{
-			id: 'founders',
-			title: 'Founder lifetime',
-			figures: [
-				{
-					label: 'Sold',
-					value: `${count(stats.foundersSold)} of ${count(stats.founderPlaces)}`,
-					note:
-						stats.foundersSold >= stats.founderPlaces
-							? 'No places are left.'
-							: `${count(stats.founderPlaces - stats.foundersSold)} places left.`,
-				},
-				{
-					label: 'Granted by staff',
-					value: count(stats.foundersGranted),
-					note: `Not counted against the ${count(stats.founderPlaces)}.`,
 				},
 			],
 		},

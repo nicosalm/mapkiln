@@ -12,7 +12,6 @@ function form(fields: Partial<Record<keyof typeof CODE_FORM, string>>): FormData
 const ORDER = {
 	batch: 'Testers',
 	prefix: 'beta',
-	tier: 'regular',
 	days: '30',
 	expires: '2027-01-31',
 	count: '20',
@@ -23,7 +22,6 @@ describe('a batch of codes asked for', () => {
 		expect(parseBatch(form(ORDER))).toEqual({
 			batch: 'Testers',
 			prefix: 'beta',
-			tier: 'regular',
 			days: 30,
 			expires: '2027-01-31',
 			count: 20,
@@ -31,18 +29,16 @@ describe('a batch of codes asked for', () => {
 		expect(parseBatch(form({ ...ORDER, prefix: '', days: '', expires: '' }))).toEqual({
 			batch: 'Testers',
 			prefix: undefined,
-			tier: 'regular',
 			days: undefined,
 			expires: undefined,
 			count: 20,
 		});
 	});
 
-	it('refuses a batch with no name, a prefix of more than letters and digits, a tier not sold or too many codes', () => {
+	it('refuses a batch with no name, a prefix of more than letters and digits, or too many codes', () => {
 		for (const wrong of [
 			{ batch: ' ' },
 			{ prefix: 'be-ta' },
-			{ tier: 'founder' },
 			{ count: '0' },
 			{ count: '1001' },
 			{ days: '-3' },

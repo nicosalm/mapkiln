@@ -174,7 +174,7 @@
 								{#if version?.by}
 									{@const mark = marks?.of(version.by.id)}
 									<span class="flex" aria-hidden="true">
-										<Avatar name={version.by.name ?? '?'} photo={version.by.photo} {mark} tooltip={false} />
+										<Avatar id={version.by.id} photo={version.by.photo} {mark} tooltip={false} />
 									</span>
 									<span class="sr-only">Saved by {version.by.name ?? UNNAMED_USER}{mark ? `, ${MARK_LABELS[mark]}` : ''}</span>
 								{/if}

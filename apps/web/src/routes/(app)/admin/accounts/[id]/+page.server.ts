@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { GRANT_MAX_DAYS } from '#lib/admin/forms.js';
+import { GRANT_MAX_DAYS, GRANTED_TIER } from '#lib/admin/forms.js';
 import { PAGE_PARAMS } from '#lib/admin/paging.js';
 import { pageIndexOf } from '#lib/paging.js';
 import { requireAdmin } from '#lib/server/admin/access.js';
@@ -18,6 +18,7 @@ import {
 	parseReason,
 	parseTransfer,
 	parseWorldReason,
+	removePhoto,
 	restoreWorld,
 	setSuspended,
 	transferWorld,
@@ -104,7 +105,7 @@ export const actions: Actions = {
 				targetType: 'account',
 				targetId: id,
 				reason: grant.reason,
-				metadata: { what: grant.what, days: grant.days ?? null },
+				metadata: { tier: GRANTED_TIER, days: grant.days ?? null },
 			},
 			() => grantTo(service, adminId, id, grant),
 		);
@@ -191,6 +192,22 @@ export const actions: Actions = {
 			() => transferWorld(service, asked.world, to),
 		);
 		return { transferred: true };
+	},
+
+	photo: async ({ locals, params, request }) => {
+		const adminId = requireAdmin(locals);
+		const service = requireService();
+		const id = accountIdOf(params);
+		const reason = parseReason(await request.formData());
+		if (!reason) return fail(HTTP.invalid, { photo: 'Enter a reason.' });
+		const removed = await audited(
+			service,
+			adminId,
+			{ action: 'account.remove_photo', targetType: 'account', targetId: id, reason },
+			() => removePhoto(service, id),
+		);
+		if (!removed) return fail(HTTP.conflict, { photo: 'This account has no photo.' });
+		return { photoRemoved: true };
 	},
 
 	restore: async ({ locals, params, request }) => {

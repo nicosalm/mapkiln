@@ -108,11 +108,13 @@ async function shown(marks?: WorldMarks) {
 describe('version history', () => {
 	it('names who saved a version, with the mark their avatar carries', async () => {
 		const send = vi.fn(
-			async () => new Response(JSON.stringify({ people: [{ id: 'ada', mark: 'founder' }] })),
+			async () => new Response(JSON.stringify({ people: [{ id: 'ada', mark: 'staff' }] })),
 		);
 		const { versions } = await shown(new WorldMarks(WORLD_ID, send));
 		await expect
-			.element(versions.getByRole('button', { name: /Before the war.*Saved by Ada Lane, Founder/ }))
+			.element(
+				versions.getByRole('button', { name: /Before the war.*Saved by Ada Lane, MapKiln staff/ }),
+			)
 			.toBeVisible();
 		expect(send).toHaveBeenCalledOnce();
 	});

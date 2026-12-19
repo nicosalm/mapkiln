@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { accountSession } from '../account/session.svelte';
+import { notify } from '../notify';
 import PagePart from '../testing/page-part.svelte';
 import type { WorldSharing } from '../worlds/sharing.svelte';
 import { WorldMarks } from '../worlds/world-marks.svelte';
@@ -58,8 +59,6 @@ function signedInAsOwner() {
 		id: 'me',
 		name: 'Ada Lane',
 		displayName: 'Ada Lane',
-		hasPhoto: false,
-		avatarHidden: false,
 	};
 	onTestFinished(() => {
 		accountSession.account = undefined;
@@ -124,15 +123,14 @@ describe('share dialog', () => {
 
 	it('marks each person’s avatar, and names the mark in its tooltip', async () => {
 		const answer = {
-			people: [{ id: 'me', mark: 'founder' }, { id: 'bo', mark: 'staff' }, { id: 'cy' }],
+			people: [{ id: 'me' }, { id: 'bo', mark: 'staff' }, { id: 'cy' }],
 		};
 		const send = vi.fn(async () => new Response(JSON.stringify(answer)));
 		await shown(fakeSharing('editor'), 'bo', vi.fn(), new WorldMarks('w1', send));
 		const people = page.getByRole('list', { name: 'Members' });
 		const staff = people.getByRole('img', { name: 'MapKiln staff' });
 		await expect.element(staff).toBeVisible();
-		await expect.element(people.getByRole('img', { name: 'Founder' })).toBeVisible();
-		expect(people.getByRole('img').elements()).toHaveLength(2);
+		expect(people.getByRole('img').elements()).toHaveLength(1);
 		expect(send).toHaveBeenCalledOnce();
 		await staff.hover();
 		await expect.element(page.getByText('MapKiln staff').first()).toBeVisible();
@@ -232,8 +230,12 @@ describe('share dialog', () => {
 		expect(sharing.list).not.toHaveBeenCalled();
 	});
 
-	it('gives a listed world’s address to copy, and saves its description once changed', async () => {
+	it('gives a listed world’s address to copy, and saves its description once changed, saying so', async () => {
 		const sharing = fakeSharing('owner', 'listed');
+		let saved: () => void = () => {};
+		sharing.describe = vi.fn(() => new Promise<void>((resolve) => (saved = resolve)));
+		const said = vi.spyOn(notify, 'success');
+		onTestFinished(() => said.mockRestore());
 		await shown(sharing);
 		await expect.element(page.getByLabelText('World link')).toHaveValue(`${location.origin}/w/w1`);
 		const save = page.getByRole('button', { name: 'Save' });
@@ -241,6 +243,10 @@ describe('share dialog', () => {
 		await page.getByLabelText('Description').fill('Islands in a colder sea.');
 		await save.click();
 		expect(sharing.describe).toHaveBeenCalledWith('Islands in a colder sea.');
+		await expect.element(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+		saved();
+		await expect.poll(() => said.mock.calls.at(-1)?.[0]).toBe('Description saved');
+		await expect.element(page.getByRole('button', { name: 'Save' })).toBeVisible();
 	});
 
 	it('says why a world taken down stays private, its sharing shut', async () => {

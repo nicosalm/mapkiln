@@ -12,7 +12,7 @@ import CodeBatches from './code-batches.svelte';
 const BATCHES: CodeBatch[] = [
 	{
 		batch: 'Testers',
-		tier: 'regular',
+		tier: 'supporter',
 		days: 30,
 		expiresAt: '2027-01-31T23:59:59.999Z',
 		made: 20,
@@ -21,7 +21,7 @@ const BATCHES: CodeBatch[] = [
 	},
 	{
 		batch: 'Oak School',
-		tier: 'ultimate',
+		tier: 'supporter',
 		days: null,
 		expiresAt: null,
 		made: 1,
@@ -43,10 +43,10 @@ describe('grant codes in the admin area', () => {
 	it('lists each batch with its tier, how long, until when and how many are redeemed', async () => {
 		await render(CodeBatches, { target: frame(760), props: { batches: BATCHES, hrefOf } });
 		const rows = page.getByRole('list', { name: 'Batches' }).getByRole('listitem');
-		await expect.element(rows.nth(0).getByText('Regular for 30 days')).toBeVisible();
+		await expect.element(rows.nth(0).getByText('Supporter for 30 days')).toBeVisible();
 		await expect.element(rows.nth(0).getByText('Redeemable until Jan 31, 2027')).toBeVisible();
 		await expect.element(rows.nth(0).getByText('3 of 20 redeemed')).toBeVisible();
-		await expect.element(rows.nth(1).getByText('Ultimate with no end date')).toBeVisible();
+		await expect.element(rows.nth(1).getByText('Supporter with no end date')).toBeVisible();
 		await expect
 			.element(rows.nth(0).getByRole('link', { name: 'Testers' }))
 			.toHaveAttribute('href', '?page=2&batch=Testers');

@@ -72,7 +72,7 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	const visitor = await (await browser.newContext()).newPage();
 	const card = cardOf(visitor, worldId);
 	await expect(async () => {
-		await visitor.goto('/gallery?order=new');
+		await visitor.goto('/gallery');
 		const picture = card.locator('img');
 		await expect(picture).toBeVisible({ timeout: LOOK_MS });
 		const width = await picture.evaluate((image: HTMLImageElement) =>
@@ -94,10 +94,15 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	await expect(canvasOf(visitor)).toHaveAttribute('data-op-count', '1');
 	await expect(visitor.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
 	await expect(visitor.getByRole('button', { name: 'Share' })).toHaveCount(0);
+	// Opened from the gallery, the bar leads back to the gallery's page it came from.
+	await expect(visitor.getByRole('link', { name: 'Worlds gallery' })).toHaveAttribute(
+		'href',
+		'/gallery',
+	);
 
 	const voter = await (await browser.newContext()).newPage();
 	const voterEmail = freshEmail('voter');
-	await signIn(voter, voterEmail, '/gallery?order=new');
+	await signIn(voter, voterEmail, '/gallery');
 	await ageAccount(voterEmail);
 	await voter.reload();
 	const vote = cardOf(voter, worldId).getByRole('button', { name: `Vote for ${WORLD_NAME}` });

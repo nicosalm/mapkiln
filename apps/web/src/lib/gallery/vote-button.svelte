@@ -38,7 +38,7 @@
 
 	/** A vote given: the arrow, the count and the outline in the accent, hovered or not. */
 	const GIVEN = 'aria-pressed:border-primary/50 aria-pressed:text-primary aria-pressed:hover:text-primary';
-	const MEMBER_REASON = 'Not for worlds you are in';
+	const MEMBER_REASON = 'You can’t vote for worlds you’re in';
 	const SIGN_IN_REASON = 'Sign in to vote';
 	const shownVotes = $derived(votes.toLocaleString('en-US'));
 

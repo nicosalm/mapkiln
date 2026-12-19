@@ -1,4 +1,6 @@
 export {
+	accountPhotoKey,
+	accountPhotoPrefix,
 	cardObject,
 	cardPrefix,
 	drawnAtOf,

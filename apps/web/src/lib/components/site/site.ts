@@ -38,14 +38,14 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 			'MapKiln is a map editor for invented places. Paint the rough shape of the land and its mountains, and it draws the coast, the rivers, the relief and the borders that follow from them.',
 	},
 	[GALLERY_PATH]: {
-		name: 'Gallery',
+		name: 'Worlds gallery',
 		summary:
 			'Worlds made in MapKiln that their owners have listed. Open one to pan and zoom the whole map.',
 	},
 	'/pricing': {
 		name: 'Pricing',
 		summary:
-			'Every tool and style in MapKiln is free. A paid plan keeps more of your worlds in the cloud and adds larger exports, and Ultimate covers commercial use.',
+			'Every tool and style in MapKiln is free. Supporter keeps more of your worlds in the cloud, adds larger exports and covers commercial use.',
 	},
 	'/help': {
 		name: 'Help',
@@ -109,7 +109,7 @@ export interface SiteLink {
 /** The pages the bar over every page links to, one's own first (PLAN D115). */
 export const SITE_NAV: readonly (SiteLink & { href: string })[] = [
 	{ label: 'Your worlds', href: WORLDS_PATH },
-	{ label: 'Gallery', href: GALLERY_PATH },
+	{ label: 'Worlds gallery', href: GALLERY_PATH },
 	{ label: 'Pricing', href: '/pricing' },
 ];
 
@@ -129,13 +129,16 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		label: 'Product',
 		links: [
 			{ label: 'Your worlds', href: WORLDS_PATH },
-			{ label: 'Gallery', href: GALLERY_PATH },
+			{ label: 'Worlds gallery', href: GALLERY_PATH },
 			{ label: 'Pricing', href: '/pricing' },
 			{ label: 'Changelog' },
 		],
 	},
 	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },
-	{ label: 'Community', links: [{ label: 'Discord' }, { label: 'GitHub' }] },
+	{
+		label: 'Community',
+		links: [{ label: 'Discord' }, { label: 'GitHub', href: SITE.repository, external: true }],
+	},
 	{
 		label: 'Legal',
 		links: [

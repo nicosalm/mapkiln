@@ -1,20 +1,24 @@
 <!--
-	The gallery (PLAN D86, D94, D101): the worlds their owners have listed, as cards ranked Hot or
-	New, each opening its live view at its own address, with an upvote for anyone signed in who is
-	not in it. It is headed as a page to work in is (D115), so its cards begin near the top.
+	The gallery (PLAN D86, D94, D101): the worlds their owners have listed, as cards in the order
+	Latest or Popular, each opening its live view at its own address, with an upvote for anyone
+	signed in who is not in it, and on a world of one's own a menu that sets its visibility. It is
+	headed as a page to work in is (D115), so its cards begin near the top.
 -->
 <script lang="ts">
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import PageHead from '#lib/components/site/page-head.svelte';
-	import { GALLERY_PATH, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
+	import { GALLERY_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { FIRST_SCREEN_CARDS, GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder, voteForWorld } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { galleryHref } from '#lib/gallery/pages.js';
-	import { cloudContext } from '#lib/worlds/cloud.js';
-	import { goto } from '$app/navigation';
+	import { notify } from '#lib/notify.js';
+	import { PAGE_COLUMN, WORLD_GRID } from '#lib/styles/surfaces.js';
+	import { cloudContext, setVisibility, type Visibility } from '#lib/worlds/cloud.js';
+	import { VISIBILITY_LABELS } from '#lib/worlds/visibility.js';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -22,6 +26,24 @@
 
 	const H2 = 'text-2xl font-semibold tracking-tight';
 	const signIn = $derived(accountSession.status === 'signed-in' ? undefined : signInHref(page.url));
+
+	const ownerId = $derived(accountSession.status === 'signed-in' ? accountSession.account?.id : undefined);
+
+	/** Takes a world of one's own out of the gallery, to be shared by link or kept private. */
+	function visibilityOf(worldId: string, name: string) {
+		return async (visibility: Visibility) => {
+			const client = cloudContext()?.client;
+			try {
+				if (!client) throw new Error('No cloud to change the world in');
+				await setVisibility(client, worldId, visibility);
+			} catch {
+				notify.error('Could not change the visibility', { description: 'Try again.' });
+				return;
+			}
+			notify.success(`${name} is now ${VISIBILITY_LABELS[visibility].toLowerCase()}`);
+			await invalidateAll();
+		};
+	}
 
 	function voteFor(worldId: string) {
 		return async (up: boolean) => {
@@ -36,7 +58,7 @@
 	<title>{pageTitle(GALLERY_PATH)}</title>
 </svelte:head>
 
-<PageHead title="Gallery">
+<PageHead title={PUBLIC_PAGE_WORDS[GALLERY_PATH].name}>
 	{#snippet actions()}
 		<ToggleGroup.Root
 			type="single"
@@ -52,15 +74,20 @@
 			{/each}
 		</ToggleGroup.Root>
 	{/snippet}
-	Worlds people have made in MapKiln and chosen to share. Sign in to vote for the ones you like.
 </PageHead>
 
-<div class="{SITE_COLUMN} flex flex-col gap-10 py-8">
+<div class={PAGE_COLUMN}>
 	{#if data.cards.length > 0}
-		<!-- One column is said outright: a column left to size itself takes a card's picture at its own width, past a phone's edge. -->
-		<ul class="grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 xl:grid-cols-3" aria-label="Listed worlds">
+		<ul class={WORLD_GRID} aria-label="Listed worlds">
 			{#each data.cards as { card, mark }, i (card.id)}
-				<GalleryCard {card} {mark} signInHref={signIn} vote={voteFor(card.id)} eager={i < FIRST_SCREEN_CARDS} />
+				<GalleryCard
+					{card}
+					{mark}
+					signInHref={signIn}
+					vote={voteFor(card.id)}
+					eager={i < FIRST_SCREEN_CARDS}
+					onvisibility={card.owner.id === ownerId ? visibilityOf(card.id, card.name) : undefined}
+				/>
 			{/each}
 		</ul>
 	{:else}
@@ -78,7 +105,7 @@
 		</nav>
 	{/if}
 
-	<section aria-labelledby="listing" class="grid gap-6 border-t pt-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">
+	<section aria-labelledby="listing" class="mt-6 grid gap-6 border-t pt-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">
 		<h2 id="listing" class={H2}>Listing a world</h2>
 		<div class="flex flex-col gap-4">
 			<p class="text-fg text-lg leading-relaxed text-pretty">

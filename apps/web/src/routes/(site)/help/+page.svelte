@@ -127,7 +127,7 @@
 			sheet.
 		</p>
 		<p>
-			The Free plan exports images up to 4K. SVG and 8K come with Regular and Ultimate. A world’s exports follow its
+			The Free plan exports images up to 4K. SVG and 8K come with Supporter. A world’s exports follow its
 			owner’s plan, whoever exports it. What you may do with an export is set out in the <a href="/license">License</a>.
 		</p>
 		<p>

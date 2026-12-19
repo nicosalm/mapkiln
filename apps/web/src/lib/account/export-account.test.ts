@@ -41,8 +41,6 @@ const ACCOUNT: Account = {
 	email: 'ada@example.com',
 	name: 'Ada',
 	username: 'ada',
-	hasPhoto: false,
-	avatarHidden: false,
 };
 
 function world(

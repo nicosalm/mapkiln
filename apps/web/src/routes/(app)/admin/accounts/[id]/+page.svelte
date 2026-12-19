@@ -7,15 +7,18 @@
 	import { SITE } from '@map/shared';
 	import { can } from '#lib/account/entitlements.js';
 	import { MARK_LABELS } from '#lib/account/marks.js';
+	import { photoUrl } from '#lib/account/photo.js';
 	import { currentPlan } from '#lib/account/plan.js';
 	import { planLine } from '#lib/account/plan-line.js';
 	import { formatQuota } from '#lib/admin/format.js';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
+	import Avatar from '#lib/components/account/avatar.svelte';
 	import AccountStanding from '#lib/components/admin/account-standing.svelte';
 	import GrantForm from '#lib/components/admin/grant-form.svelte';
 	import HeldEntitlements from '#lib/components/admin/held-entitlements.svelte';
 	import OwnedWorlds from '#lib/components/admin/owned-worlds.svelte';
 	import Pager from '#lib/components/admin/pager.svelte';
+	import ReasonAction from '#lib/components/admin/reason-action.svelte';
 	import { pageHref } from '#lib/paging.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
@@ -41,13 +44,15 @@
 </svelte:head>
 
 <div class={PAGE_COLUMN}>
-	<div class="flex flex-col gap-1.5">
+	<div class="flex items-center gap-4">
+		<Avatar id={account.id} photo={account.photo ? photoUrl(account.photo) : undefined} size="md" tooltip={false} />
+		<div class="flex min-w-0 flex-col gap-1.5">
 		<h2 class="text-lg font-semibold tracking-tight break-words">{name}</h2>
 		<div class="flex flex-wrap items-center gap-2">
 			{#if data.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
-			{#if account.founder}<span class={TAG}>{MARK_LABELS.founder}</span>{/if}
 			{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
 			<span class="text-fg-muted text-xs break-all">{account.id}</span>
+		</div>
 		</div>
 	</div>
 	<section aria-labelledby="account" class={PAGE_PANEL}>
@@ -58,6 +63,22 @@
 			<dd class="break-all">@{account.username}</dd>
 			<dt class="text-fg-muted">Email</dt>
 			<dd class="break-all">{account.email ?? 'None'}</dd>
+			<dt class="text-fg-muted">Photo</dt>
+			<dd class="flex flex-col items-start gap-2">
+				{#if account.photo}
+					<ReasonAction
+						label="Remove photo"
+						title="Remove this account’s photo"
+						says="Deletes the photo for good. The account shows its identicon in its place, and may upload another."
+						action="?/photo"
+						fields={{}}
+						destructive
+					/>
+				{:else}
+					None
+				{/if}
+				{#if form?.photo}<span role="alert" class="text-danger-text text-sm">{form.photo}</span>{/if}
+			</dd>
 			<dt class="text-fg-muted">Joined</dt>
 			<dd>{date(account.createdAt)}</dd>
 			<dt class="text-fg-muted">Last seen</dt>

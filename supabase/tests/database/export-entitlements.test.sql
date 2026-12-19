@@ -15,7 +15,7 @@ insert into public.world_members (world_id, user_id, role) values
   (current_setting('t.world')::uuid, current_setting('t.viewer')::uuid, 'viewer');
 -- The editor pays for a plan of their own; the world's owner pays for none.
 insert into public.entitlements (user_id, source, tier, reason, granted_by)
-values (current_setting('t.editor')::uuid, 'grant', 'ultimate', 'their own', current_setting('t.admin')::uuid);
+values (current_setting('t.editor')::uuid, 'grant', 'supporter', 'their own', current_setting('t.admin')::uuid);
 
 select tests.act_as_anon();
 select is(
@@ -38,7 +38,7 @@ select is(
 
 select tests.act_as_postgres();
 insert into public.entitlements (user_id, source, tier, reason, granted_by)
-values (current_setting('t.owner')::uuid, 'grant', 'regular', 'a tester', current_setting('t.admin')::uuid);
+values (current_setting('t.owner')::uuid, 'grant', 'supporter', 'a tester', current_setting('t.admin')::uuid);
 
 select tests.act_as(current_setting('t.owner')::uuid);
 select is(

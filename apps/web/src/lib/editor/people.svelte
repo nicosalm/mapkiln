@@ -37,7 +37,7 @@
 					<Tooltip.Trigger>
 						{#snippet child({ props })}
 							<span {...props} role="img" aria-label={person.label} class="block rounded-full">
-								<Avatar name={person.name} mark={person.mark} tooltip={false} />
+								<Avatar id={person.id} mark={person.mark} tooltip={false} />
 							</span>
 						{/snippet}
 					</Tooltip.Trigger>

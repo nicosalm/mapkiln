@@ -122,9 +122,7 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 	await expect(eightK).toHaveAttribute('aria-disabled', 'true');
 	await eightK.hover();
 	await expect(
-		page
-			.locator('[data-slot="tooltip-content"]')
-			.filter({ hasText: '8K comes with Regular and Ultimate.' }),
+		page.locator('[data-slot="tooltip-content"]').filter({ hasText: '8K comes with Supporter.' }),
 	).toBeVisible();
 	await eightK.click({ force: true });
 	await expect(image.getByRole('radio', { name: '4K' })).toBeChecked();
@@ -134,7 +132,7 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 	await exportMenuOf(page).click();
 	await page.getByRole('menuitem', { name: 'Export SVG…' }).click();
 	const vector = page.getByRole('dialog', { name: 'Export SVG' });
-	await expect(vector).toContainText('SVG export comes with Regular and Ultimate.');
+	await expect(vector).toContainText('SVG export comes with Supporter.');
 	await expect(vector.getByRole('link', { name: 'See pricing' })).toHaveAttribute(
 		'href',
 		'/pricing',
@@ -149,7 +147,7 @@ test('a world whose owner holds a plan is exported as that plan allows: at 8K, a
 	test.setTimeout(240_000);
 	const email = freshEmail('exports');
 	await signIn(page, email);
-	await grantTier(email, 'ultimate');
+	await grantTier(email, 'supporter');
 	await makeWorld(page);
 	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
 

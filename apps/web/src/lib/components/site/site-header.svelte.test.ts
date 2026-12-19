@@ -82,7 +82,7 @@ describe('the bar over every page but the editor', () => {
 		const marked = pages()
 			.elements()
 			.filter((link) => link.getAttribute('aria-current') === 'page');
-		expect(marked.map((link) => link.textContent?.trim())).toEqual(['Gallery']);
+		expect(marked.map((link) => link.textContent?.trim())).toEqual(['Worlds gallery']);
 	});
 
 	it('sets everything in it at one size, a page’s link as a button', async () => {
@@ -132,7 +132,7 @@ describe('the bar over every page but the editor', () => {
 			SITE_NAV.map((link) => link.label),
 		);
 		await expect
-			.element(page.getByRole('menuitem', { name: 'Gallery' }))
+			.element(page.getByRole('menuitem', { name: 'Worlds gallery' }))
 			.toHaveAttribute('href', '/gallery');
 		const bar = banner().element().getBoundingClientRect();
 		expect(bar.right).toBeLessThanOrEqual(PHONE.widthPx);

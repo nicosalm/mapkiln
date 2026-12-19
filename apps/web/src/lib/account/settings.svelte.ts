@@ -1,5 +1,6 @@
-// What a person changes about their own account (PLAN D53, D54): their name, initials in place of
-// a photo, and their passkeys. The ways they sign in are read from their Supabase user.
+// What a person changes about their own account (PLAN D53, D54): their name, the photo on their
+// avatar or their identicon in its place, and their passkeys. The ways they sign in are read from
+// their Supabase user.
 import type { PasskeyListItem, SupabaseClient, UserIdentity } from '@supabase/supabase-js';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
@@ -7,15 +8,7 @@ import {
 	USERNAME_MAX_LENGTH,
 	USERNAME_MIN_LENGTH,
 } from './limits';
-
-/** A photo the avatar may show: that of a way the person signs in with (PLAN D54). */
-export interface AvatarPhoto {
-	source: string;
-	url: string;
-}
-
-/** The avatar shows the person's initials in place of any photo. */
-export const INITIALS = 'initials';
+import { isPhotoRefusal, PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
 
 export interface SignInIdentity {
 	provider: string;
@@ -163,8 +156,6 @@ export class AccountSettings {
 	passkeys = $state<PasskeyListItem[]>([]);
 	/** How this browser's session was signed in, once known. */
 	current = $state<CurrentSignIn | undefined>(undefined);
-	/** The photos the avatar may show, one for each way of signing in that gives one. */
-	photos = $state<AvatarPhoto[]>([]);
 	/** The authenticator app the account signs in with as its second factor, if it has one. */
 	twoFactorId = $state<string | undefined>(undefined);
 	enrollment = $state<TwoFactorEnrollment | undefined>(undefined);
@@ -187,10 +178,6 @@ export class AccountSettings {
 		]);
 		const identities = user.user?.identities ?? [];
 		this.identities = identities.map(toIdentity);
-		this.photos = identities.flatMap((identity) => {
-			const url = photoOf(identity.identity_data);
-			return url ? [{ source: identity.provider, url }] : [];
-		});
 		this.passkeys = passkeys ?? [];
 		this.current = currentSignIn(claims?.claims.amr, this.identities, this.passkeys);
 		await this.loadTwoFactor();
@@ -216,11 +203,40 @@ export class AccountSettings {
 		});
 	}
 
-	/** Shows a way's photo on the avatar, or `INITIALS`. */
-	async chooseAvatar(source: string): Promise<void> {
+	/** Uploads a photo the page has prepared (`photo-image.ts`), which the avatar shows at once. */
+	async uploadPhoto(photo: Blob, send: typeof fetch = fetch): Promise<void> {
+		await this.run('avatar', PHOTO_MESSAGES.failed, async () => {
+			const response = await send(PHOTO_API, {
+				method: 'PUT',
+				headers: { 'content-type': PHOTO.imageType },
+				body: photo,
+			});
+			if (!response.ok) {
+				const body = (await response.json().catch(() => undefined)) as
+					| { reason?: unknown }
+					| undefined;
+				return isPhotoRefusal(body?.reason) ? PHOTO_MESSAGES[body.reason] : false;
+			}
+			await this.onProfileSaved();
+			return true;
+		});
+	}
+
+	/** Shows the uploaded photo on the avatar, or the identicon in its place. */
+	async showPhoto(shown: boolean): Promise<void> {
 		await this.run('avatar', SAVE_FAILED, async () => {
-			const { error } = await this.client.rpc('choose_avatar', { p_source: source });
+			const { error } = await this.client.rpc('show_photo', { p_shown: shown });
 			if (error) return false;
+			await this.onProfileSaved();
+			return true;
+		});
+	}
+
+	/** Deletes the uploaded photo: the identicon stands in its place. */
+	async removePhoto(send: typeof fetch = fetch): Promise<void> {
+		await this.run('avatar', SAVE_FAILED, async () => {
+			const response = await send(PHOTO_API, { method: 'DELETE' });
+			if (!response.ok) return false;
 			await this.onProfileSaved();
 			return true;
 		});
@@ -329,12 +345,6 @@ export class AccountSettings {
 			this.busy = false;
 		}
 	}
-}
-
-/** A provider's photo, under whichever key it gives one (as `private.photo_of` reads it). */
-function photoOf(data: UserIdentity['identity_data']): string | undefined {
-	const url = data?.avatar_url ?? data?.picture;
-	return typeof url === 'string' && url !== '' ? url : undefined;
 }
 
 function toIdentity(identity: UserIdentity): SignInIdentity {

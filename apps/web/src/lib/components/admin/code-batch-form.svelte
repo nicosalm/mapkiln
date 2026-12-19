@@ -1,18 +1,15 @@
 <!--
-	Making a batch of grant codes in the admin area (PLAN D88): its name, an optional prefix, the
-	tier, how many days it lasts once redeemed, the last day to redeem it, and how many codes.
+	Making a batch of grant codes in the admin area (PLAN D88), each giving Supporter: its name, an
+	optional prefix, how many days it lasts once redeemed, the last day to redeem it, and how many codes.
 -->
 <script lang="ts">
 	import {
 		BATCH_MAX_LENGTH,
 		CODE_FORM,
-		CODE_TIERS,
 		CODES_PER_BATCH_MAX,
-		GRANT_LABELS,
 		GRANT_MAX_DAYS,
 		PREFIX_MAX_LENGTH,
 	} from '../../admin/forms';
-	import { RADIO } from '../../styles/surfaces.js';
 	import { Button } from '../ui/button/index.js';
 	import { Input } from '../ui/input/index.js';
 
@@ -36,15 +33,6 @@
 			Optional. Up to {PREFIX_MAX_LENGTH} letters or digits that start every code in the batch, as BETA does in BETA-RKBP-5FZJ-MTDZ.
 		</span>
 	</div>
-	<fieldset class="flex flex-col gap-2">
-		<legend class={LABEL}>Tier</legend>
-		{#each CODE_TIERS as tier, index (tier)}
-			<label class="flex cursor-pointer items-center gap-2">
-				<input type="radio" name={CODE_FORM.tier} value={tier} checked={index === 0} class={RADIO} />
-				{GRANT_LABELS[tier]}
-			</label>
-		{/each}
-	</fieldset>
 	<div class="flex flex-col gap-1">
 		<label for="code-days" class={LABEL}>Days</label>
 		<Input id="code-days" type="number" name={CODE_FORM.days} min={1} max={GRANT_MAX_DAYS} aria-describedby="code-days-note" class="max-w-40" />

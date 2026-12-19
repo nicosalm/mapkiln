@@ -2,9 +2,11 @@
 // room each day the world is edited and before a migration, and by a person, by name or as the
 // world stood before they restore another. Restoring writes a version over the world as one
 // change its author can undo, once the world as it stood is kept.
+
 import { migrate, restoreVersion, SCHEMA_VERSION, schemaVersionOf } from '@map/doc';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as Y from 'yjs';
+import { photoUrl } from '../account/photo';
 import type { OpenWorld } from './worlds';
 
 export const VERSION_KINDS = ['daily', 'named', 'restore', 'migration'] as const;
@@ -40,8 +42,7 @@ interface HistoryRow {
 	created_at: string;
 	created_by: string | null;
 	creator_name: string | null;
-	creator_avatar_url: string | null;
-	creator_avatar_hidden: boolean | null;
+	creator_photo: string | null;
 }
 
 /** Why a version could not be kept or read. */
@@ -73,9 +74,7 @@ export async function listVersions(
 					by: {
 						id: row.created_by,
 						...(row.creator_name ? { name: row.creator_name } : {}),
-						...(row.creator_avatar_url && !row.creator_avatar_hidden
-							? { photo: row.creator_avatar_url }
-							: {}),
+						...(row.creator_photo ? { photo: photoUrl(row.creator_photo) } : {}),
 					},
 				}
 			: {}),

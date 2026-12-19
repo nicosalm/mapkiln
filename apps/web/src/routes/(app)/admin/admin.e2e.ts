@@ -58,7 +58,7 @@ async function turnOnTwoFactor(page: Page) {
 	const key = await page.getByLabel('Key').inputValue();
 	await page.getByLabel('Code from your app').fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Turn on' }).click();
-	await expect(page.getByText(/^On: signing in also asks/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn off' })).toBeVisible();
 }
 
 /** Signs in as the tests' admin, made afresh, and turns on two-factor, which the area asks for. */
@@ -106,12 +106,11 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await expect(plan.getByText('No grants, codes or purchases.')).toBeVisible();
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
 
-	await plan.getByLabel('Regular').check();
 	await plan.getByLabel('Days').fill('30');
 	await plan.getByLabel('Reason').fill('An end-to-end test');
 	await plan.getByRole('button', { name: 'Grant' }).click();
 	const held = plan.getByRole('list', { name: 'Entitlements' });
-	await expect(held).toContainText('Regular');
+	await expect(held).toContainText('Supporter');
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('50');
 
 	await actWithReason(page, held, 'End grant', 'Done testing');
@@ -134,7 +133,6 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 		.getByRole('link', { name: 'Stats' });
 	await stats.click();
 	await expect(stats).toHaveAttribute('aria-current', 'page');
-	await expect(page.getByRole('heading', { name: 'Founder lifetime' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Largest worlds' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'Most karma' })).toBeVisible();
 	await expect(
@@ -411,9 +409,9 @@ test('an admin makes a batch of codes, and one followed from its link puts an ac
 	);
 	await signIn(redeemer, freshEmail('redeemer'), `/redeem/${code}`);
 	await redeemer.getByRole('button', { name: 'Redeem' }).click();
-	await expect(redeemer.getByRole('status')).toContainText('Your account is on Regular until');
+	await expect(redeemer.getByRole('status')).toContainText('Your account is on Supporter until');
 	await redeemer.goto('/account');
-	await expect(redeemer.getByText(/^Regular until /)).toBeVisible();
+	await expect(redeemer.getByText(/^Supporter until /)).toBeVisible();
 
 	const another = await (await browser.newContext()).newPage();
 	await signIn(another, freshEmail('another'), '/account');

@@ -2,7 +2,7 @@
 // descriptions, for the fields that edit them, and how long the trash keeps a world, for the
 // pages that say so. A test holds each to its definition in SQL.
 
-export const DISPLAY_NAME_MAX_LENGTH = 60;
+export const DISPLAY_NAME_MAX_LENGTH = 50;
 export const WORLD_NAME_MAX_LENGTH = 120;
 export const WORLD_DESCRIPTION_MAX_LENGTH = 2000;
 /** A flag's note on a world in the gallery (PLAN D86). */
@@ -21,7 +21,7 @@ export const STRIKES_TO_CLOSE = 3;
 export const COUNTER_NOTICE_WAIT = { leastBusinessDays: 10, mostBusinessDays: 14 } as const;
 /** A username's length (`private.username_min_length()`, `username_max_length()`). */
 export const USERNAME_MIN_LENGTH = 3;
-export const USERNAME_MAX_LENGTH = 30;
+export const USERNAME_MAX_LENGTH = 15;
 /** Times a day a person may change their display name and username (`private.name_changes_per_day()`). */
 export const NAME_CHANGES_PER_DAY = 5;
 /** Worlds an account may make in an hour (`private.new_worlds_per_hour()`). */

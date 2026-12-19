@@ -43,5 +43,7 @@ test('lists a guest’s own worlds alone, with no place held for worlds shared w
 	const own = page.getByRole('region', { name: 'Yours' });
 	await expect(own.getByRole('button', { name: 'New world' })).toBeVisible();
 	await expect(page.getByText('Shared with you')).toHaveCount(0);
-	expect(await page.getByRole('heading').allTextContents()).toEqual(['Your worlds']);
+	expect(await page.getByRole('main').getByRole('heading').allTextContents()).toEqual([
+		'Your worlds',
+	]);
 });

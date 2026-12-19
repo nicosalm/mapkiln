@@ -1,22 +1,19 @@
-/** A mark on an avatar (PLAN D91): staff from the admins' config, founder from the entitlements. */
-export type Mark = 'staff' | 'founder';
+/** A mark on an avatar (PLAN D91): staff, from the admins' config, so a staff member's word reads as official. */
+export type Mark = 'staff';
 
-export const MARKS: readonly Mark[] = ['staff', 'founder'];
-
-/** The product a founder's row names (PLAN D87, `private.founder_product()`): its holder's mark. */
-export const FOUNDER_PRODUCT = 'founder_lifetime';
+export const MARKS: readonly Mark[] = ['staff'];
 
 export function isMark(value: unknown): value is Mark {
 	return MARKS.some((mark) => mark === value);
 }
 
-/** An avatar shows one mark, staff before founder, so a staff member's word reads as official (D91). */
-export function markOf(staff: boolean, founder: boolean): Mark | undefined {
-	return staff ? 'staff' : founder ? 'founder' : undefined;
+/** The one mark an avatar shows, if any. */
+export function markOf(staff: boolean): Mark | undefined {
+	return staff ? 'staff' : undefined;
 }
 
 export function shownMark(marks: readonly Mark[]): Mark | undefined {
-	return markOf(marks.includes('staff'), marks.includes('founder'));
+	return markOf(marks.includes('staff'));
 }
 
-export const MARK_LABELS: Record<Mark, string> = { staff: 'MapKiln staff', founder: 'Founder' };
+export const MARK_LABELS: Record<Mark, string> = { staff: 'MapKiln staff' };

@@ -1,35 +1,29 @@
 <!--
-	Pricing (PLAN D98), drawn for R1's scope: the founder lifetime while it runs, the three tiers
-	(D87), what changing tier does (D99), codes (D88) and the commitments of D90 answered as
-	billing questions. Nothing is sold yet: the red notes mark the checkout and the live count.
+	Pricing (PLAN D98), drawn for R1's scope: the two tiers (D87), what cancelling does (D99), codes
+	(D88) and the commitments of D90 answered as billing questions. Nothing is sold at R1: the red
+	note marks the checkout to come.
 -->
 <script lang="ts">
-	import { ownMarks } from '#lib/account/own-marks.svelte.js';
-	import { accountSession } from '#lib/account/session.svelte.js';
-	import { signInHref } from '#lib/account/sign-in.js';
-	import FounderSection from '#lib/billing/founder-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
-	import { page } from '$app/state';
 
 	const TIERS = [
-		{ name: 'Free', price: '$0', monthly: undefined },
-		{ name: 'Regular', price: '$36 a year', monthly: 'or $6 a month' },
-		{ name: 'Ultimate', price: '$72 a year', monthly: 'or $12 a month' },
+		{ name: 'Free', price: '$0', otherwise: undefined },
+		{ name: 'Supporter', price: '$2.99 a month', otherwise: 'or $29.99 a year' },
 	] as const;
 
 	/** What each tier holds, in the tiers' order (PLAN D87). */
-	const ROWS: { feature: string; values: [string, string, string] }[] = [
-		{ feature: 'Tools, styles and typefaces', values: ['All', 'All', 'All'] },
-		{ feature: 'Worlds in the cloud', values: ['3', '50', '1,000'] },
-		{ feature: 'Editors on each world', values: ['2', 'Up to 10', 'No limit'] },
-		{ feature: 'Viewers', values: ['Any number', 'Any number', 'Any number'] },
-		{ feature: 'PNG export', values: ['Up to 4K', 'Up to 8K', 'Up to 8K'] },
-		{ feature: 'SVG export', values: ['No', 'Yes', 'Yes'] },
-		{ feature: 'History', values: ['7 days', 'All of it', 'All of it'] },
-		{ feature: 'Use of what you export', values: ['Personal', 'Personal', 'Commercial'] },
-		{ feature: 'Listing in the gallery', values: ['Yes', 'Yes', 'Yes'] },
+	const ROWS: { feature: string; values: [string, string] }[] = [
+		{ feature: 'Tools, styles and typefaces', values: ['All', 'All'] },
+		{ feature: 'Worlds in the cloud', values: ['3', '50'] },
+		{ feature: 'Editors on each world', values: ['2', 'Up to 10'] },
+		{ feature: 'Viewers', values: ['Any number', 'Any number'] },
+		{ feature: 'PNG export', values: ['Up to 4K', 'Up to 8K'] },
+		{ feature: 'SVG export', values: ['No', 'Yes'] },
+		{ feature: 'History', values: ['7 days', 'All of it'] },
+		{ feature: 'Use of what you export', values: ['Personal', 'Personal and commercial'] },
+		{ feature: 'Listing in the gallery', values: ['Yes', 'Yes'] },
 	];
 
 	const QUESTIONS = [
@@ -38,8 +32,8 @@
 			a: 'Not to start. You can open the editor and make a world straight away, and it is kept on that computer. Sign up to keep your worlds in the cloud, open them anywhere and share them. Any worlds you made before signing up come with you.',
 		},
 		{
-			q: 'What happens if I cancel or move to a lower plan?',
-			a: 'The change takes effect when the period you paid for ends. Every world and every editor stays as it was, and all of it stays editable. Past the lower plan’s limits you can’t make a new world or invite a new editor until you are under them. History beyond the plan’s is hidden, not deleted.',
+			q: 'What happens if I cancel?',
+			a: 'Supporter runs until the end of the period you paid for. Every world and every editor stays as it was, and all of it stays editable. Past the free plan’s limits you can’t make a new world or invite a new editor until you are under them. History older than 7 days is hidden, not deleted.',
 		},
 		{
 			q: 'Do the people I invite have to pay?',
@@ -47,7 +41,7 @@
 		},
 		{
 			q: 'What does commercial use cover?',
-			a: 'You may use what you export from MapKiln in work you sell. Anything exported while you hold Ultimate stays licensed for good, even after the plan ends, unless the purchase is refunded.',
+			a: 'You may use what you export from MapKiln in work you sell. Anything exported while you hold Supporter stays licensed for good, even after the plan ends, unless the purchase is refunded.',
 		},
 		{
 			q: 'Is tax included?',
@@ -55,7 +49,7 @@
 		},
 		{
 			q: 'Can I get my money back?',
-			a: 'Any purchase, the founder lifetime included, is refunded if you ask within 30 days.',
+			a: 'Any purchase is refunded if you ask within 30 days.',
 		},
 		{
 			q: 'How do I cancel?',
@@ -80,16 +74,10 @@
 </section>
 
 <div class="{SITE_COLUMN} flex flex-col gap-28 py-20">
-	<FounderSection
-		signedIn={accountSession.status === 'signed-in'}
-		founder={ownMarks.value.includes('founder')}
-		signInHref={signInHref(page.url)}
-	/>
-
 	<section aria-labelledby="plans" class="flex flex-col gap-8">
 		<div class="flex flex-col gap-3">
 			<h2 id="plans" class={H2}>Plans</h2>
-			<p class="text-fg-muted">Only a world’s owner pays. Prices include tax, and yearly is the default.</p>
+			<p class="text-fg-muted">Only a world’s owner pays. Prices include tax, and yearly is the default. Supporter is not on sale yet.</p>
 		</div>
 		<div class="max-md:hidden">
 			<table class="w-full border-collapse">
@@ -98,10 +86,10 @@
 					<tr class="border-b">
 						<th scope="col" class={CELL}><span class="sr-only">Feature</span></th>
 						{#each TIERS as tier (tier.name)}
-							<th scope="col" class="{CELL} w-1/4">
+							<th scope="col" class="{CELL} w-1/3">
 								<span class="block text-lg font-semibold">{tier.name}</span>
 								<span class="block text-lg font-normal">{tier.price}</span>
-								{#if tier.monthly}<span class="text-fg-muted block text-sm font-normal">{tier.monthly}</span>{/if}
+								{#if tier.otherwise}<span class="text-fg-muted block text-sm font-normal">{tier.otherwise}</span>{/if}
 							</th>
 						{/each}
 					</tr>
@@ -124,7 +112,7 @@
 					<div class="flex items-baseline justify-between gap-4 border-b pb-3">
 						<h3 class="text-lg font-semibold">{tier.name}</h3>
 						<p class="text-right">
-							{tier.price}{#if tier.monthly}<span class="text-fg-muted block text-sm">{tier.monthly}</span>{/if}
+							{tier.price}{#if tier.otherwise}<span class="text-fg-muted block text-sm">{tier.otherwise}</span>{/if}
 						</p>
 					</div>
 					<dl class="flex flex-col gap-2">
@@ -138,7 +126,7 @@
 				</section>
 			{/each}
 		</div>
-		<TodoNote>Regular and Ultimate are bought here once the founder offer ends, through Stripe’s customer portal (D87, D99).</TodoNote>
+		<TodoNote>Supporter is bought here through Stripe’s checkout and managed in its customer portal, once subscriptions are built (D87, D99).</TodoNote>
 	</section>
 
 	<section aria-labelledby="questions" class="grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">

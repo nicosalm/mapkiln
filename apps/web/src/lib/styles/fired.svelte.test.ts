@@ -76,7 +76,7 @@ describe('the interface’s form', () => {
 	});
 
 	it('opens a menu at once, with nothing fading or growing in', async () => {
-		await render(AccountMenu, { account: { name: 'Ada Lane' }, onsignout: () => {} });
+		await render(AccountMenu, { account: { id: 'u1', name: 'Ada Lane' }, onsignout: () => {} });
 		await page.getByRole('button', { name: 'Account' }).click();
 		const menu = page.getByRole('menu');
 		await expect.element(menu).toBeVisible();

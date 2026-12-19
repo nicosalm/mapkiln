@@ -20,10 +20,6 @@ const StatsSchema = z.object({
 	firstWeekCohort: z.number(),
 	firstWeekReturned: z.number(),
 	signups: z.array(z.object({ day: z.string(), accounts: z.number() })),
-	/** The founder lifetimes the offer sells (PLAN D87), those sold and not refunded, and those staff granted. */
-	founderPlaces: z.number(),
-	foundersSold: z.number(),
-	foundersGranted: z.number(),
 	/** The largest worlds, the trash's included as it is still stored. */
 	largestWorlds: z.array(
 		z.object({

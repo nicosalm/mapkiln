@@ -13,21 +13,21 @@ describe('the marks on one’s own avatar, in the browser', () => {
 		await ownMarks.read('ada', send as unknown as typeof fetch);
 		expect(send).toHaveBeenCalledOnce();
 		expect(send).toHaveBeenCalledWith(OWN_MARKS_API);
-		expect(ownMarks.value).toEqual(['staff', 'founder']);
+		expect(ownMarks.value).toEqual(['staff']);
 		await ownMarks.read('bo', answer({ marks: [] }) as unknown as typeof fetch);
 		expect(ownMarks.value).toEqual([]);
 	});
 
 	it('show the marks this browser kept for the account until the server answers, then keep the answer', async () => {
 		rememberAccount({ id: 'cy', name: 'Cy' });
-		rememberMarks('cy', ['founder']);
+		rememberMarks('cy', ['staff']);
 		let release: (response: Response) => void = () => {};
 		const send = vi.fn(() => new Promise<Response>((resolve) => (release = resolve)));
 		const read = ownMarks.read('cy', send as unknown as typeof fetch);
-		expect(ownMarks.value).toEqual(['founder']);
-		release(new Response(JSON.stringify({ marks: ['staff'] })));
-		await read;
 		expect(ownMarks.value).toEqual(['staff']);
-		expect(rememberedAccount()?.marks).toEqual(['staff']);
+		release(new Response(JSON.stringify({ marks: [] })));
+		await read;
+		expect(ownMarks.value).toEqual([]);
+		expect(rememberedAccount()?.marks).toEqual([]);
 	});
 });

@@ -4,7 +4,6 @@ import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { FOUNDER_PRODUCT } from '../../admin/forms';
 import type { HeldEntitlement } from '../../server/admin/accounts';
 import { DARK_CLASS, frame } from '../landing/test-frame';
 import HeldEntitlements from './held-entitlements.svelte';
@@ -16,8 +15,7 @@ const at = (days: number) => new Date(NOW_MS + days * DAY_MS).toISOString();
 const row = (id: string, held: Partial<HeldEntitlement>): HeldEntitlement => ({
 	id,
 	source: 'grant',
-	product: null,
-	tier: 'regular',
+	tier: 'supporter',
 	grants: null,
 	reason: 'A tester',
 	grantedBy: '6b2f8b1b-88b9-4680-8885-6d15582ff4ee',
@@ -28,8 +26,6 @@ const row = (id: string, held: Partial<HeldEntitlement>): HeldEntitlement => ({
 
 const HELD = [
 	row('00000000-0000-4000-8000-000000000001', {
-		tier: 'ultimate',
-		product: FOUNDER_PRODUCT,
 		source: 'purchase',
 		reason: null,
 	}),
@@ -46,8 +42,8 @@ describe('what an account holds', () => {
 		});
 		const rows = page.getByRole('list', { name: 'Entitlements' }).getByRole('listitem');
 		const said = (index: number) => rows.nth(index).element().textContent ?? '';
-		await expect.poll(() => said(0)).toMatch(/Founder lifetime.*Purchased.*with no end date/s);
-		expect(said(1)).toMatch(/Regular.*Granted.*2026 to Dec/s);
+		await expect.poll(() => said(0)).toMatch(/Supporter.*Purchased.*with no end date/s);
+		expect(said(1)).toMatch(/Supporter.*Granted.*2026 to Dec/s);
 		expect(said(2)).toMatch(/Ended.*2026 to Dec/s);
 	});
 

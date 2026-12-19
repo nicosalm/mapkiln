@@ -1,6 +1,6 @@
 <!--
-	A world's picture across the top of its card, on the worlds page and in the trash: its map as
-	last drawn. Where there is no map to show, the place says so in words, where it would stand
+	A world's picture across the top of its card, on the worlds page, in the trash and in the
+	gallery: its map as last drawn. Where there is no map to show, the place says so in words, where it would stand
 	as an empty block: a world with no land is drawn as one flat color of sea (`blank-picture.ts`),
 	and a world this browser has not opened may have no picture at all. A picture is shown once it
 	has loaded and been looked at, so a flat one is never seen first.
@@ -12,9 +12,12 @@
 
 	let {
 		preview,
+		loading = 'eager',
 	}: {
 		/** The address of the world's picture, in the color scheme the page is shown in. */
 		preview?: string;
+		/** Lazy for a picture below a page's first screen. */
+		loading?: 'eager' | 'lazy';
 	} = $props();
 
 	/** What stands in a picture's place: a blank world under the name and icon the New world menu gives one. */
@@ -44,6 +47,8 @@
 			bind:this={image}
 			src={preview}
 			alt=""
+			{loading}
+			decoding="async"
 			class={['size-full object-cover', found !== 'map' && 'invisible']}
 			draggable="false"
 			onload={() => note()}

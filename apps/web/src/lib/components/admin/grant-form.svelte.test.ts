@@ -8,23 +8,11 @@ import { DARK_CLASS, frame } from '../landing/test-frame';
 import GrantForm from './grant-form.svelte';
 
 describe('the grant form', () => {
-	it('asks for days except of the founder lifetime, which has no end date', async () => {
-		await render(GrantForm, { target: frame(480) });
-		const days = page.getByLabelText('Days');
-		await expect.element(days).toBeEnabled();
-		await page.getByLabelText('Founder lifetime').click();
-		await expect.element(days).toBeDisabled();
-		await expect.element(page.getByText('The founder lifetime has no end date.')).toBeVisible();
-	});
-
 	it('is filled in from the keyboard alone', async () => {
 		await render(GrantForm, { target: frame(480) });
-		await userEvent.tab();
-		await expect.element(page.getByLabelText('Regular')).toHaveFocus();
-		await userEvent.keyboard('{ArrowDown}');
-		await expect.element(page.getByLabelText('Ultimate')).toBeChecked();
-		await userEvent.tab();
-		await expect.element(page.getByLabelText('Days')).toHaveFocus();
+		(page.getByLabelText('Days').element() as HTMLInputElement).focus();
+		await userEvent.keyboard('30');
+		await expect.element(page.getByLabelText('Days')).toHaveValue(30);
 		await userEvent.tab();
 		await expect.element(page.getByLabelText('Reason')).toHaveFocus();
 		await userEvent.tab();

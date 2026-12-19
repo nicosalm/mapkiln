@@ -54,7 +54,7 @@ select is(
 -- One account
 
 insert into public.entitlements (user_id, source, tier, reason, granted_by)
-values (current_setting('t.ada')::uuid, 'grant', 'regular', 'a tester', current_setting('t.admin')::uuid);
+values (current_setting('t.ada')::uuid, 'grant', 'supporter', 'a tester', current_setting('t.admin')::uuid);
 select is(
   (select public.admin_account(current_setting('t.ada')::uuid) #>> '{worlds,0,name}'),
   'Holt',
@@ -78,14 +78,14 @@ select lives_ok(
   'the service role writes the audit log'
 );
 select lives_ok(
-  $$ insert into public.entitlements (user_id, source, tier, product, reason, granted_by)
-     values (current_setting('t.bo')::uuid, 'grant', 'ultimate', 'founder_lifetime', 'a friend', current_setting('t.admin')::uuid) $$,
+  $$ insert into public.entitlements (user_id, source, tier, reason, granted_by)
+     values (current_setting('t.bo')::uuid, 'grant', 'supporter', 'a friend', current_setting('t.admin')::uuid) $$,
   'grants a tier'
 );
 select ok(
   public.admin_end_grant(current_setting('t.bo')::uuid, (
     select e.id from public.entitlements e
-    where e.user_id = current_setting('t.bo')::uuid and e.product = 'founder_lifetime'
+    where e.user_id = current_setting('t.bo')::uuid and e.reason = 'a friend'
   )),
   'and ends a grant by Postgres''s own clock'
 );
@@ -97,7 +97,7 @@ select is(
 select ok(
   not public.admin_end_grant(current_setting('t.bo')::uuid, (
     select e.id from public.entitlements e
-    where e.user_id = current_setting('t.bo')::uuid and e.product = 'founder_lifetime'
+    where e.user_id = current_setting('t.bo')::uuid and e.reason = 'a friend'
   )),
   'a grant ended already is not ended again'
 );

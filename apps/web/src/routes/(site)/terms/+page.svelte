@@ -120,39 +120,27 @@
 		<ol>
 			<li>The free plan is free. It asks for no card, and it is not paid for by selling your data.</li>
 			<li>
-				Paid plans and the founder lifetime are sold through Stripe, which is the merchant of record: Stripe charges your
+				Supporter is sold through Stripe, which is the merchant of record: Stripe charges your
 				card, sends your receipt, and collects sales tax or VAT where either applies. The price shown includes tax.
 			</li>
 			<li>
 				Only a world’s owner pays. Editors and viewers never do, and working in someone else’s world does not count against
 				your own limits.
 			</li>
+			<li>A cancellation takes effect when the period you paid for ends.</li>
 			<li>
-				A move to a higher plan takes effect at once, and you are charged only for what is left of the period. A move to a
-				lower plan, or a cancellation, takes effect when the period you paid for ends.
-			</li>
-			<li>
-				When a paid plan ends or steps down, every world and every editor you have stays, and all of it stays editable. Past
-				the lower plan’s limits you cannot make a new world or invite a new editor until you are under them. What goes is
-				what only the higher plan gave: its exports, the commercial license for new exports, and history older than the
-				lower plan keeps, which is hidden and not deleted.
+				When Supporter ends, every world and every editor you have stays, and all of it stays editable. Past the free
+				plan’s limits you cannot make a new world or invite a new editor until you are under them. What goes is what only
+				Supporter gave: its exports, the commercial license for new exports, and history older than 7 days, which is hidden
+				and not deleted.
 			</li>
 			<li>
 				A subscription renews until you cancel it, which is one click in account settings. A reminder is sent before each
 				yearly renewal. A rise in price never reaches a subscription while it stays active.
 			</li>
 			<li>
-				Any purchase, the founder lifetime included, is refunded if you ask within 30 days, by writing to
+				Any purchase is refunded if you ask within 30 days, by writing to
 				<TodoNote inline>Nico: the support address (D93)</TodoNote>.
-			</li>
-			<li>
-				The founder lifetime gives the Ultimate plan for as long as MapKiln runs. It covers that plan as it grows, it is
-				sold once and never again, and it holds if MapKiln is sold to someone else. An add-on sold separately is part of no
-				plan.
-			</li>
-			<li>
-				Ultimate sets no limit on worlds or editors beyond fair use, which is a published number: 1,000 worlds. That number
-				never falls for someone who holds the founder lifetime.
 			</li>
 			<li>
 				A code gives a plan for the time it states. When that time ends the plan ends as a cancelled one does, and an email
@@ -164,8 +152,8 @@
 
 	<PolicySection id="exports" title="What you export">
 		<p>
-			On the Free and Regular plans, what you export from MapKiln is for personal use. Ultimate and the founder lifetime add
-			commercial use, and what you export while you hold either stays licensed for good, unless the purchase is refunded.
+			On the Free plan, what you export from MapKiln is for personal use. Supporter adds commercial use, and what you
+			export while you hold it stays licensed for good, unless the purchase is refunded.
 			The <a href="/license">license</a> says what each covers.
 		</p>
 	</PolicySection>
@@ -178,7 +166,7 @@
 			</li>
 			<li>
 				Deleting your account deletes the worlds you own for everyone in them, those in the trash included, and takes you
-				out of the worlds others shared with you. It cannot be undone, and a founder lifetime ends with the account.
+				out of the worlds others shared with you. It cannot be undone.
 			</li>
 			<li>
 				A world moved to the trash is kept for {TRASH_DAYS} days and then deleted. What is deleted is gone from MapKiln’s

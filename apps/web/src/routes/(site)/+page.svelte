@@ -5,12 +5,8 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
-	import { ownMarks } from '#lib/account/own-marks.svelte.js';
-	import { accountSession } from '#lib/account/session.svelte.js';
-	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
-	import FounderSection from '#lib/billing/founder-section.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
 	import {
@@ -31,7 +27,6 @@
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { startDrawing } from '#lib/worlds/start-drawing.js';
-	import { page } from '$app/state';
 
 	const scheme = $derived(shownScheme());
 	const dark = $derived(scheme === 'dark');
@@ -262,7 +257,6 @@
 		<TodoNote>The gallery's top listed worlds, their cards rendered on the server (D86, D101). Until launch, staff worlds (D94).</TodoNote>
 	</section>
 
-	<!-- Split as the founder lifetime below it is, so what stands beside each begins on one line down the page. -->
 	<section aria-labelledby="pricing" class="grid gap-10 lg:grid-cols-2 lg:gap-8">
 		<div class="flex flex-col gap-5">
 			<h2 id="pricing" class={H2}>MapKiln is free to use.</h2>
@@ -277,23 +271,12 @@
 				<dd class="text-fg-muted">3 cloud worlds with 2 editors each, PNG export up to 4K.</dd>
 			</div>
 			<div>
-				<dt class="font-semibold">Regular, $36 a year</dt>
-				<dd class="text-fg-muted">50 cloud worlds with up to 10 editors each, SVG and PNG up to 8K, all of a world's history.</dd>
+				<dt class="font-semibold">Supporter, $2.99 a month</dt>
+				<dd class="text-fg-muted">50 cloud worlds with up to 10 editors each, SVG and PNG up to 8K, all of a world's history, and commercial use of what you export.</dd>
 			</div>
-			<div>
-				<dt class="font-semibold">Ultimate, $72 a year</dt>
-				<dd class="text-fg-muted">1,000 cloud worlds, no limit on editors, and commercial use of what you export.</dd>
-			</div>
-			<p class={CAPTION}>Regular and Ultimate open when the founder offer ends.</p>
+			<p class={CAPTION}>Supporter is not on sale yet.</p>
 		</dl>
 	</section>
-
-	<FounderSection
-		brief
-		signedIn={accountSession.status === 'signed-in'}
-		founder={ownMarks.value.includes('founder')}
-		signInHref={signInHref(new URL('/pricing', page.url.origin))}
-	/>
 
 	<!-- Left off a phone, where no world can be started. -->
 	<section aria-labelledby="start" class="flex flex-col items-start gap-5 max-sm:hidden">

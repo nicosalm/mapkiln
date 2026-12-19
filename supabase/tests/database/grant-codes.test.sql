@@ -10,13 +10,13 @@ select set_config('t.batch', 'Testers ' || gen_random_uuid(), true);
 
 select tests.act_as(current_setting('t.ada')::uuid);
 select throws_ok(
-  $$ select * from public.admin_make_codes(current_setting('t.admin')::uuid, 'Mine', null, 'ultimate', null, null, 1) $$,
+  $$ select * from public.admin_make_codes(current_setting('t.admin')::uuid, 'Mine', null, 'supporter', null, null, 1) $$,
   '42501', null,
   'no account makes codes as an admin does'
 );
 select tests.act_as_postgres();
 create temp table made on commit drop as
-  select * from public.admin_make_codes(current_setting('t.admin')::uuid, current_setting('t.batch'), 'beta', 'regular', 30, null, 3) as code;
+  select * from public.admin_make_codes(current_setting('t.admin')::uuid, current_setting('t.batch'), 'beta', 'supporter', 30, null, 3) as code;
 select is((select count(*)::integer from made), 3, 'an admin makes a batch of codes');
 select ok(
   (select bool_and(code ~ '^BETA-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$') from made),
@@ -26,7 +26,7 @@ select set_config('t.code', (select code from made order by code limit 1), true)
 select set_config('t.other', (select code from made order by code offset 1 limit 1), true);
 select tests.act_as_service_role();
 select throws_ok(
-  $$ select * from public.admin_make_codes(current_setting('t.admin')::uuid, 'Too many', null, 'regular', 30, null, 1001) $$,
+  $$ select * from public.admin_make_codes(current_setting('t.admin')::uuid, 'Too many', null, 'supporter', 30, null, 1001) $$,
   '23514', null,
   'a thousand at most at once'
 );
@@ -47,12 +47,12 @@ select throws_ok(
 select tests.act_as(current_setting('t.ada')::uuid);
 select is(
   public.redeem_code(lower(replace(current_setting('t.code'), '-', ' '))) ->> 'tier',
-  'regular',
+  'supporter',
   'someone signed in redeems a code, typed in any case and without its dashes'
 );
 select is(
   (select source || ' ' || tier from public.entitlements where user_id = current_setting('t.ada')::uuid),
-  'promo regular',
+  'promo supporter',
   'which writes the tier as their own row'
 );
 select ok(

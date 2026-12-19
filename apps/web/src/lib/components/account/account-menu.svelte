@@ -23,7 +23,7 @@
 		onopen,
 		onsignout,
 	}: {
-		account: { name: string; username?: string; photo?: string; marks?: readonly Mark[]; karma?: number };
+		account: { id: string; name: string; username?: string; photo?: string; marks?: readonly Mark[]; karma?: number };
 		/** The menu opened: what it shows that others change (karma) is read again. */
 		onopen?: () => void;
 		onsignout: () => void;
@@ -49,19 +49,18 @@
 	<DropdownMenu.Trigger aria-label="Account">
 		{#snippet child({ props })}
 			<button {...props} type="button" class="focus-visible:ring-focus-ring/50 flex size-8 items-center justify-center rounded-full outline-none focus-visible:ring-3">
-				<Avatar photo={account.photo} name={account.name} {mark} tooltip={false} />
+				<Avatar id={account.id} photo={account.photo} {mark} tooltip={false} />
 			</button>
 		{/snippet}
 	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="end" class="w-60">
+	<DropdownMenu.Content align="end" class="w-64">
 		<div class="flex items-center gap-3 px-2 py-2">
-			<Avatar photo={account.photo} name={account.name} {mark} size="md" tooltip={false} />
+			<Avatar id={account.id} photo={account.photo} {mark} size="md" pointerOnly />
 			<div class="flex min-w-0 flex-col">
-				<span class="truncate font-semibold">{account.name}</span>
+				<!-- A name is shown whole, wrapping as it needs: the longest allowed takes a few lines. -->
+				<span class="font-semibold break-words">{account.name}</span>
+				{#if mark}<span class="sr-only">{MARK_LABELS[mark]}</span>{/if}
 				{#if account.username}<span class="text-fg-muted truncate text-sm">@{account.username}</span>{/if}
-				{#if mark}
-					<span class="text-fg-muted text-sm">{MARK_LABELS[mark]}</span>
-				{/if}
 				{#if account.karma}
 					<span class="text-fg-muted text-sm tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
 				{/if}

@@ -42,7 +42,7 @@ test('every answer at an address that is not the site’s says it is not to be l
 		'/gallery',
 		'/worlds',
 		`/w/${A_WORLD}`,
-		'/api/founder/offer',
+		'/api/account/marks',
 		'/sitemap.xml',
 		'/no-such-page',
 	]) {

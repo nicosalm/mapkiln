@@ -242,7 +242,7 @@ describe('people', () => {
 				[5, { user: { id: 'u4', name: 'Di Park' } }],
 			]);
 			const answer = {
-				people: [{ id: 'u2', mark: 'staff' }, { id: 'u3', mark: 'founder' }, { id: 'u4' }],
+				people: [{ id: 'u2', mark: 'staff' }, { id: 'u3' }, { id: 'u4' }],
 			};
 			const send = vi.fn(async () => new Response(JSON.stringify(answer)));
 			await part(People, { room, selfId: 'me', marks: new WorldMarks('w1', send) });
@@ -250,7 +250,7 @@ describe('people', () => {
 			await expect
 				.element(list.getByRole('img', { name: 'Bo Reyes, MapKiln staff' }))
 				.toBeVisible();
-			await expect.element(list.getByRole('img', { name: 'Cy Ito, Founder' })).toBeVisible();
+			await expect.element(list.getByRole('img', { name: 'Cy Ito' })).toBeVisible();
 			await expect.element(list.getByRole('img', { name: 'Di Park' })).toBeVisible();
 			expect(send).toHaveBeenCalledOnce();
 			expect((await axe.run(document.body)).violations).toEqual([]);

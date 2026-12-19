@@ -2,12 +2,13 @@
 // batch made at once, each code single use, and the batches with how many of each are redeemed.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import { PAID_TIERS } from '../../account/plan';
 import {
 	BATCH_MAX_LENGTH,
 	CODE_FORM,
-	CODE_TIERS,
 	CODES_PER_BATCH_MAX,
 	GRANT_MAX_DAYS,
+	GRANTED_TIER,
 	PREFIX_MAX_LENGTH,
 } from '../../admin/forms';
 import { ADMIN_PAGE_ROWS } from '../../admin/paging';
@@ -23,7 +24,6 @@ const BatchFormSchema = z.object({
 		.trim()
 		.max(PREFIX_MAX_LENGTH)
 		.regex(/^[A-Za-z0-9]*$/),
-	tier: z.enum(CODE_TIERS),
 	days: z.union([z.literal(NONE), z.coerce.number().int().min(1).max(GRANT_MAX_DAYS)]),
 	expires: z.union([z.literal(NONE), z.iso.date()]),
 	count: z.coerce.number().int().min(1).max(CODES_PER_BATCH_MAX),
@@ -32,7 +32,6 @@ const BatchFormSchema = z.object({
 export interface BatchOrder {
 	batch: string;
 	prefix?: string;
-	tier: (typeof CODE_TIERS)[number];
 	/** How long the tier lasts from redeeming; none for good. */
 	days?: number;
 	/** The day after which the codes no longer redeem, `YYYY-MM-DD`; none for never. */
@@ -46,17 +45,15 @@ export function parseBatch(form: FormData): BatchOrder | undefined {
 	const parsed = BatchFormSchema.safeParse({
 		batch: field(CODE_FORM.batch),
 		prefix: field(CODE_FORM.prefix),
-		tier: field(CODE_FORM.tier),
 		days: field(CODE_FORM.days),
 		expires: field(CODE_FORM.expires),
 		count: field(CODE_FORM.count),
 	});
 	if (!parsed.success) return undefined;
-	const { batch, prefix, tier, days, expires, count } = parsed.data;
+	const { batch, prefix, days, expires, count } = parsed.data;
 	return {
 		batch,
 		prefix: prefix || undefined,
-		tier,
 		days: days === NONE ? undefined : days,
 		expires: expires === NONE ? undefined : expires,
 		count,
@@ -77,7 +74,7 @@ export async function makeCodes(
 		p_admin: adminId,
 		p_batch: order.batch,
 		p_prefix: order.prefix ?? null,
-		p_tier: order.tier,
+		p_tier: GRANTED_TIER,
 		p_days: order.days ?? null,
 		p_expires_at: order.expires ? endOfDay(order.expires) : null,
 		p_count: order.count,
@@ -88,7 +85,7 @@ export async function makeCodes(
 
 const BatchSchema = z.object({
 	batch: z.string(),
-	tier: z.enum(CODE_TIERS),
+	tier: z.enum(PAID_TIERS),
 	days: z.number().nullable(),
 	expiresAt: z.string().nullable(),
 	made: z.number(),

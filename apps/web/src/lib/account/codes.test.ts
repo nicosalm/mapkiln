@@ -7,13 +7,13 @@ const answer = (status: number, body: unknown) =>
 describe('redeeming a code', () => {
 	it('gives the tier and its end, or says why not', async () => {
 		expect(
-			await redeemCode('X', answer(200, { tier: 'regular', endsAt: '2027-01-02T00:00:00Z' })),
+			await redeemCode('X', answer(200, { tier: 'supporter', endsAt: '2027-01-02T00:00:00Z' })),
 		).toEqual({
-			tier: 'regular',
+			tier: 'supporter',
 			endsAtMs: Date.parse('2027-01-02T00:00:00Z'),
 		});
-		expect(await redeemCode('X', answer(200, { tier: 'ultimate', endsAt: null }))).toEqual({
-			tier: 'ultimate',
+		expect(await redeemCode('X', answer(200, { tier: 'supporter', endsAt: null }))).toEqual({
+			tier: 'supporter',
 			endsAtMs: undefined,
 		});
 		expect(await redeemCode('X', answer(404, { message: REDEEM_MESSAGES.nothing }))).toEqual({

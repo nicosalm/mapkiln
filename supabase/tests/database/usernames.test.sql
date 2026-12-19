@@ -1,8 +1,9 @@
 begin;
 select plan(24);
 
--- Names unique to this run, so a database full of other tests' accounts never holds them.
-select set_config('t.tag', left(replace(gen_random_uuid()::text, '-', ''), 12), true);
+-- Names unique to this run, so a database full of other tests' accounts never holds them: short
+-- enough that the longest made of it, cy_coder_ and the tag, fits a username.
+select set_config('t.tag', left(replace(gen_random_uuid()::text, '-', ''), 6), true);
 select set_config('t.handle', 'ada_' || current_setting('t.tag'), true);
 
 -- Given at sign-up
@@ -69,8 +70,8 @@ select matches(
 );
 
 select is(
-  private.username_from('  Zoë  O''Brien-Ruiz  '),
-  'zoe_o_brien_ruiz',
+  private.username_from('  Zoë  O''Brien-Ru  '),
+  'zoe_o_brien_ru',
   'accents dropped, each run of anything else one underscore, none at the ends'
 );
 

@@ -1,15 +1,11 @@
 // What the admin area's forms send (PLAN D46, D88), read alike by its server code and its pages.
+import type { PaidTier } from '../account/plan';
 
-/** What an admin may grant one account: a tier, for some days or for good, or the founder lifetime. */
-export const GRANTABLE = ['regular', 'ultimate', 'founder'] as const;
-export type Grantable = (typeof GRANTABLE)[number];
-export const GRANT_LABELS: Record<Grantable, string> = {
-	regular: 'Regular',
-	ultimate: 'Ultimate',
-	founder: 'Founder lifetime',
-};
+/** The tier an admin grants one account and grant codes give: the one tier sold. */
+export const GRANTED_TIER: PaidTier = 'supporter';
 
-export const GRANT_FORM = { what: 'what', days: 'days', reason: 'reason' } as const;
+/** A grant of the tier to one account, for some days or for good. */
+export const GRANT_FORM = { days: 'days', reason: 'reason' } as const;
 export const END_FORM = { entitlement: 'entitlement', reason: 'reason' } as const;
 /** Suspending, ending a suspension, or deleting an account, which is confirmed by its email. */
 export const STANDING_FORM = { reason: 'reason', confirm: 'confirm' } as const;
@@ -24,18 +20,15 @@ export const REASON_MAX_LENGTH = 500;
 export const QUERY_MAX_LENGTH = 200;
 /** The longest grant in days, ten years; longer is for good. */
 export const GRANT_MAX_DAYS = 3650;
-export { FOUNDER_PRODUCT } from '../account/marks';
 
-/** A batch of grant codes (PLAN D88): what it is for, a prefix, the tier, how many days, until when it redeems, how many. */
+/** A batch of grant codes (PLAN D88): what it is for, a prefix, how many days, until when it redeems, how many. */
 export const CODE_FORM = {
 	batch: 'batch',
 	prefix: 'prefix',
-	tier: 'tier',
 	days: 'days',
 	expires: 'expires',
 	count: 'count',
 } as const;
-export const CODE_TIERS = ['regular', 'ultimate'] as const;
 /** The batch whose codes the codes page shows. */
 export const BATCH_PARAM = 'batch';
 export const BATCH_MAX_LENGTH = 100;

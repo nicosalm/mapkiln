@@ -43,26 +43,6 @@ export const variables = defineEnvVars({
 		description:
 			'The project’s secret key, which acts as the service role: read by the admin area’s server code alone (CLAUDE.md). Unset, there is no admin area.',
 	},
-	STRIPE_SECRET_KEY: {
-		schema: optional,
-		description:
-			'Stripe’s secret key (PLAN D87), for the founder lifetime’s checkout. Unset, nothing is sold and the pricing page says checkout is not open.',
-	},
-	STRIPE_WEBHOOK_SECRET: {
-		schema: optional,
-		description:
-			'The secret Stripe signs the events it sends /api/stripe/webhook with (`whsec_…`, from the webhook’s settings or `stripe listen`).',
-	},
-	STRIPE_FOUNDER_PRICE: {
-		schema: optional,
-		description:
-			'The founder lifetime’s price in Stripe (`price_…`): its amount lives in Stripe alone.',
-	},
-	STRIPE_MANAGED_PAYMENTS: {
-		schema: optional,
-		description:
-			'Set to `false` where the Stripe account is not eligible for Managed Payments: Checkout then collects tax with Stripe Tax (PLAN D87).',
-	},
 	TURNSTILE_SITE_KEY: {
 		public: true,
 		schema: optional,

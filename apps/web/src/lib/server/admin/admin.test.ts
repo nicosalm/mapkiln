@@ -1,14 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isHttpError } from '@sveltejs/kit';
 import { describe, expect, it, vi } from 'vitest';
-import {
-	END_FORM,
-	FOUNDER_PRODUCT,
-	GRANT_FORM,
-	GRANT_MAX_DAYS,
-	STANDING_FORM,
-	WORLD_FORM,
-} from '../../admin/forms';
+import { END_FORM, GRANT_FORM, GRANT_MAX_DAYS, STANDING_FORM, WORLD_FORM } from '../../admin/forms';
 import { adminAccess, requireAdmin } from './access';
 import {
 	accountNamed,
@@ -112,66 +105,31 @@ describe('the audit log', () => {
 });
 
 describe('a grant', () => {
-	it('is a tier for some days, or for good, with the reason', () => {
+	it('is Supporter for some days, or for good, with the reason', () => {
 		const granted = parseGrant(
-			form({
-				[GRANT_FORM.what]: 'regular',
-				[GRANT_FORM.days]: '30',
-				[GRANT_FORM.reason]: ' a tester ',
-			}),
+			form({ [GRANT_FORM.days]: '30', [GRANT_FORM.reason]: ' a tester ' }),
 		);
-		expect(granted).toEqual({ what: 'regular', days: 30, reason: 'a tester' });
+		expect(granted).toEqual({ days: 30, reason: 'a tester' });
 		expect(grantRow(ADA, BO, granted ?? fail(), NOW_MS)).toMatchObject({
 			user_id: BO,
 			source: 'grant',
-			tier: 'regular',
-			product: null,
+			tier: 'supporter',
 			granted_by: ADA,
 			ends_at: new Date(NOW_MS + 30 * DAY_MS).toISOString(),
 		});
-		expect(
-			parseGrant(
-				form({
-					[GRANT_FORM.what]: 'ultimate',
-					[GRANT_FORM.days]: '',
-					[GRANT_FORM.reason]: 'a school',
-				}),
-			),
-		).toEqual({
-			what: 'ultimate',
+		expect(parseGrant(form({ [GRANT_FORM.days]: '', [GRANT_FORM.reason]: 'a school' }))).toEqual({
 			days: undefined,
 			reason: 'a school',
 		});
 	});
 
-	it('of the founder lifetime is Ultimate for good, naming its product', () => {
-		const founder = parseGrant(
-			form({
-				[GRANT_FORM.what]: 'founder',
-				[GRANT_FORM.days]: '30',
-				[GRANT_FORM.reason]: 'a friend',
-			}),
-		);
-		expect(founder?.days).toBeUndefined();
-		expect(grantRow(ADA, BO, founder ?? fail(), NOW_MS)).toMatchObject({
-			tier: 'ultimate',
-			product: FOUNDER_PRODUCT,
-			ends_at: null,
-		});
-	});
-
-	it('is refused without a reason, with days that are no whole number in range, or with nothing chosen', () => {
-		const asked = {
-			[GRANT_FORM.what]: 'regular',
-			[GRANT_FORM.days]: '30',
-			[GRANT_FORM.reason]: 'why',
-		};
+	it('is refused without a reason, or with days that are no whole number in range', () => {
+		const asked = { [GRANT_FORM.days]: '30', [GRANT_FORM.reason]: 'why' };
 		expect(parseGrant(form({ ...asked, [GRANT_FORM.reason]: '   ' }))).toBeUndefined();
 		expect(parseGrant(form({ ...asked, [GRANT_FORM.days]: '1.5' }))).toBeUndefined();
 		expect(
 			parseGrant(form({ ...asked, [GRANT_FORM.days]: String(GRANT_MAX_DAYS + 1) })),
 		).toBeUndefined();
-		expect(parseGrant(form({ ...asked, [GRANT_FORM.what]: 'lifetime' }))).toBeUndefined();
 		expect(parseEnd(form({ [END_FORM.entitlement]: BO, [END_FORM.reason]: '' }))).toBeUndefined();
 	});
 
@@ -269,7 +227,7 @@ describe('an account’s standing and its worlds', () => {
 					createdAt: '2026-12-01',
 					lastSeenAt: null,
 					suspendedAt: null,
-					founder: false,
+					photo: null,
 				},
 			],
 		};

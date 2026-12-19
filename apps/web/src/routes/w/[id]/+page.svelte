@@ -12,7 +12,7 @@
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import { GALLERY_PATH, WORLDS_PATH } from '#lib/components/site/site.js';
+	import { GALLERY_PATH, PUBLIC_PAGE_WORDS, WORLDS_PATH } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -74,7 +74,7 @@
 		VersionMismatchError,
 		WorldNotFoundError,
 	} from '#lib/worlds/worlds.js';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -92,8 +92,16 @@
 	/** The public link the world was asked for by, if any: it opens the world to view, and says what to tell someone it no longer opens for. */
 	const viewToken = viewTokenOf(location.hash);
 	const openedByLink = viewToken !== undefined;
-	/** The person's role in a cloud world: a value, so what reads it waits for it to change, not for every edit. */
-	const roomRole = $derived(current.status === 'ready' ? current.editor.world.room?.state.role : undefined);
+	/**
+	 * The person's role in a cloud world: the room's word, else Postgres's as the world opened, so
+	 * Share stands from the first frame rather than once the room answers. A value, so what reads it
+	 * waits for it to change, not for every edit.
+	 */
+	const roomRole = $derived(
+		current.status === 'ready'
+			? (current.editor.world.room?.state.role ?? (current.editor.world.room ? current.editor.world.role : undefined))
+			: undefined,
+	);
 	/** What the share dialog reads and changes, for a member of a cloud world. */
 	const worldSharing = $derived.by(() => {
 		if (current.status !== 'ready' || !roomRole) return undefined;
@@ -143,14 +151,24 @@
 		return flagWorld(card.id, kind, note);
 	}
 	const YOUR_WORLDS = { href: WORLDS_PATH, label: 'Your worlds' };
-	const GALLERY = { href: GALLERY_PATH, label: 'Gallery' };
+	const GALLERY_NAME = PUBLIC_PAGE_WORDS[GALLERY_PATH].name;
+	/** The gallery's page this tab came from, its order and page kept, to go back to; none from anywhere else. */
+	let fromGallery = $state<string | undefined>(undefined);
+	afterNavigate(({ from }) => {
+		if (from?.url.pathname === GALLERY_PATH) fromGallery = `${from.url.pathname}${from.url.search}`;
+	});
 	/**
-	 * The level above the world: the person's worlds; the gallery, for a visitor to a world listed
-	 * there; and the site itself for one who came by a link, which the bar leads home to.
+	 * The level above the world: the gallery page the person came from, whoever they are; else
+	 * their worlds, where every world they are in is listed, their own and those shared with them;
+	 * else the gallery, for a visitor to a world listed there; and the site itself for one who came
+	 * by a link, which the bar leads home to.
 	 */
 	const up = $derived.by(() => {
 		if (openedByLink) return undefined;
-		return current.status === 'ready' && current.editor.world.byPublicLink ? GALLERY : YOUR_WORLDS;
+		if (fromGallery) return { href: fromGallery, label: GALLERY_NAME };
+		return current.status === 'ready' && current.editor.world.byPublicLink
+			? { href: GALLERY_PATH, label: GALLERY_NAME }
+			: YOUR_WORLDS;
 	});
 
 	/** Renames the world from its bar: at once here, and back as it was where the name could not be kept. */

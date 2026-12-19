@@ -79,13 +79,13 @@ select is(
   'by name'
 );
 select tests.act_as_postgres();
-update public.profiles set avatar_url = 'https://photos.example/bo.png', avatar_hidden = true where id = current_setting('t.bo')::uuid;
-update public.profiles set avatar_url = 'https://photos.example/owner.png' where id = current_setting('t.owner')::uuid;
+update public.profiles set photo_key = 'avatars/' || id || '/BBBBBBBBBBBBBBBBBBBBBB.webp', photo_shown = false where id = current_setting('t.bo')::uuid;
+update public.profiles set photo_key = 'avatars/' || id || '/OOOOOOOOOOOOOOOOOOOOOO.webp', photo_shown = true where id = current_setting('t.owner')::uuid;
 select tests.act_as(current_setting('t.cy')::uuid);
 select results_eq(
-  $$ select display_name, avatar_url from public.world_people(current_setting('t.world')::uuid)
+  $$ select display_name, photo from public.world_people(current_setting('t.world')::uuid)
      where user_id <> current_setting('t.cy')::uuid order by display_name $$,
-  $$ values ('Bo', null::text), ('Owner', 'https://photos.example/owner.png') $$,
+  $$ values ('Bo', null::text), ('Owner', 'avatars/' || current_setting('t.owner') || '/OOOOOOOOOOOOOOOOOOOOOO.webp') $$,
   'with the photo each shows, and none of someone who hid theirs'
 );
 

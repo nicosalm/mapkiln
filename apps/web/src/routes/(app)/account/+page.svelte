@@ -1,24 +1,26 @@
 <!--
 	Account settings (PLAN D98): the profile (D54), with the mark, the day the account was made and
-	its karma (D86, D91); the ways to sign in, passkeys among them, and two-factor (D53); the plan,
-	a code to redeem and the founder offer (D87, D88); and export and delete (D38).
+	its karma (D86, D91); the ways to sign in, passkeys among them, and two-factor (D53); the plan
+	and a code to redeem (D87, D88); and export and delete (D38).
 -->
 <script lang="ts">
+	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import { SITE } from '@map/shared';
 	import { deleteAccount, downloadAccountArchive } from '#lib/account/export-account.js';
 	import { DISPLAY_NAME_MAX_LENGTH, USERNAME_MAX_LENGTH } from '#lib/account/limits.js';
-	import { MARK_LABELS, shownMark } from '#lib/account/marks.js';
+	import { shownMark } from '#lib/account/marks.js';
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
+	import { photoUrl } from '#lib/account/photo.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
-	import { AccountSettings, type ErrorPlace, INITIALS, USERNAME_FORM } from '#lib/account/settings.svelte.js';
+	import { AccountSettings, type ErrorPlace, USERNAME_FORM } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import { FOUNDER_PURCHASE, PURCHASE_PARAM } from '#lib/billing/founder.js';
-	import FounderOffer from '#lib/billing/founder-offer.svelte';
+	import { signOut } from '#lib/account/sign-out.js';
 	import AccountData from '#lib/components/account/account-data.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
 	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
+	import LengthCount from '#lib/components/length-count.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
 	import SectionNav from '#lib/components/site/section-nav.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -111,7 +113,13 @@
 	<title>Account · {SITE.name}</title>
 </svelte:head>
 
-<PageHead title="Account" />
+<PageHead title="Account">
+	{#snippet actions()}
+		{#if accountSession.account}
+			<Button variant="outline" onclick={() => void signOut()}><LogOutIcon />Sign out</Button>
+		{/if}
+	{/snippet}
+</PageHead>
 
 {#if accountSession.status === 'unavailable'}
 	<div class={PAGE_COLUMN}>
@@ -123,16 +131,24 @@
 		<SectionNav sections={SECTIONS} />
 		<div class="flex flex-col gap-4">
 			<section aria-labelledby="profile" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="profile" class={SECTION_TITLE}>Profile</h2></div>
+				<div class={PAGE_PANEL_HEADER}>
+					<h2 id="profile" class={SECTION_TITLE}>Profile</h2>
+					{#if account.createdAt}<span class="text-fg-muted text-xs">Joined {DATE.format(new Date(account.createdAt))}</span>{/if}
+				</div>
 				<div class={PAGE_PANEL_BODY}>
 					<AvatarPicker
-						name={account.name}
-						photos={settings.photos}
-						chosen={account.avatarHidden ? INITIALS : (account.avatarSource ?? INITIALS)}
-						photo={account.photo}
+						id={account.id}
+						photo={account.photoKey ? photoUrl(account.photoKey) : undefined}
+						photoShown={account.photo !== undefined}
 						{mark}
 						busy={settings.busy}
-						onchoose={(source) => void settings?.chooseAvatar(source)}
+						error={settings.error?.at === 'avatar' ? settings.error.text : undefined}
+						onshow={(shown) => void settings?.showPhoto(shown)}
+						onupload={async (photo) => {
+							await settings?.uploadPhoto(photo);
+							return settings?.error?.at !== 'avatar';
+						}}
+						onremove={() => void settings?.removePhoto()}
 					/>
 					{@render errorIn('avatar')}
 					<form
@@ -144,9 +160,17 @@
 					>
 						<label for="display-name" class="font-medium">Display name</label>
 						<div class="flex gap-2">
-							<Input id="display-name" bind:value={displayName} maxlength={DISPLAY_NAME_MAX_LENGTH} placeholder={account.email} autocomplete="name" />
+							<Input
+								id="display-name"
+								bind:value={displayName}
+								maxlength={DISPLAY_NAME_MAX_LENGTH}
+								placeholder={account.email}
+								autocomplete="name"
+								aria-describedby="display-name-count"
+							/>
 							<Button type="submit" variant="outline" disabled={!nameChanged || settings.busy}>Save</Button>
 						</div>
+						<LengthCount id="display-name-count" value={displayName} max={DISPLAY_NAME_MAX_LENGTH} />
 						{@render errorIn('displayName')}
 					</form>
 					<form
@@ -167,20 +191,24 @@
 									autocomplete="username"
 									autocapitalize="none"
 									spellcheck={false}
-									aria-describedby="username-form"
+									aria-describedby="username-form username-count"
 									aria-invalid={settings.error?.at === 'username' || undefined}
 								/>
 							</InputGroup.Root>
 							<Button type="submit" variant="outline" disabled={!usernameChanged || settings.busy}>Save</Button>
 						</div>
-						<span id="username-form" class="text-fg-muted text-xs">{USERNAME_FORM}</span>
+						<span class="flex justify-between gap-4">
+							<span id="username-form" class="text-fg-muted text-xs">{USERNAME_FORM}</span>
+							<LengthCount id="username-count" value={username} max={USERNAME_MAX_LENGTH} />
+						</span>
 						{@render errorIn('username')}
 					</form>
-					<p class="text-fg-muted flex flex-wrap gap-x-6 gap-y-1 text-xs">
-						{#if mark}<span>{MARK_LABELS[mark]}</span>{/if}
-						{#if account.createdAt}<span>Joined {DATE.format(new Date(account.createdAt))}</span>{/if}
-						{#if karma.value}<span class="tabular-nums">{karma.value.toLocaleString('en-US')} karma</span>{/if}
-					</p>
+					{#if karma.value}
+						<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 text-sm">
+							<dt class="text-fg-muted">Karma</dt>
+							<dd class="tabular-nums">{karma.value.toLocaleString('en-US')}</dd>
+						</dl>
+					{/if}
 				</div>
 			</section>
 
@@ -233,9 +261,9 @@
 						<div class={ROW}>
 							<div class="flex flex-col">
 								<span class="font-medium">Two-factor authentication</span>
-								<span class="text-fg-muted text-xs">
-									{settings.twoFactorId ? 'On: signing in also asks for a code from your authenticator app.' : 'A code from an authenticator app each time you sign in.'}
-								</span>
+								{#if !settings.twoFactorId}
+									<span class="text-fg-muted text-xs">A code from an authenticator app each time you sign in.</span>
+								{/if}
 							</div>
 							{#if settings.twoFactorId}
 								<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.turnOffTwoFactor()}>Turn off</Button>
@@ -277,17 +305,7 @@
 				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={SECTION_TITLE}>Plan and billing</h2></div>
 				<div class={PAGE_PANEL_BODY}>
 					{#if client}
-						<PlanCodes
-							{client}
-							awaitFounder={page.url.searchParams.get(PURCHASE_PARAM) === FOUNDER_PURCHASE}
-							onfounder={() => void ownMarks.refresh(account.id)}
-						/>
-					{/if}
-					{#if !ownMarks.value.includes('founder')}
-						<div class="flex flex-col gap-2 border-t pt-5">
-							<h3 class="font-medium">Founder lifetime</h3>
-							<FounderOffer signedIn founder={false} signInHref={signInHref(page.url)} />
-						</div>
+						<PlanCodes {client} />
 					{/if}
 				</div>
 			</section>

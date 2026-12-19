@@ -1,11 +1,13 @@
 // Worlds in the cloud (PLAN M5): their names and who may do what live in Postgres, read and
 // changed here through the access rules; their content lives in each world's room. The app sets
 // the context once it knows its Supabase project, so this module reads no configuration itself.
+
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import type { Quota } from '../account/entitlements';
 import { NEW_WORLDS_PER_HOUR } from '../account/limits';
+import { photoUrl } from '../account/photo';
 import type { Account, AccountSession } from '../account/session.svelte';
 
 export interface CloudContext {
@@ -243,8 +245,7 @@ interface PersonRow {
 	role: Role;
 	display_name: string | null;
 	username: string;
-	avatar_url: string | null;
-	avatar_hidden: boolean;
+	photo: string | null;
 }
 
 export async function worldPeople(client: SupabaseClient, worldId: string): Promise<WorldPerson[]> {
@@ -254,7 +255,7 @@ export async function worldPeople(client: SupabaseClient, worldId: string): Prom
 		role: row.role,
 		name: row.display_name ?? undefined,
 		username: row.username,
-		photo: row.avatar_hidden ? undefined : (row.avatar_url ?? undefined),
+		photo: row.photo ? photoUrl(row.photo) : undefined,
 	}));
 }
 

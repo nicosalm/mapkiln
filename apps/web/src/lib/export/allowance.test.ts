@@ -46,15 +46,13 @@ describe('what a world may be exported as', () => {
 
 	it('says whose plan a limit is: the owner’s own, the owner’s for someone else in the world, none for a visitor', () => {
 		const free = allowanceOf(FREE);
-		expect(sizeHeldBack(eightK, free, 'owner')).toBe('8K comes with Regular and Ultimate.');
+		expect(sizeHeldBack(eightK, free, 'owner')).toBe('8K comes with Supporter.');
 		expect(sizeHeldBack(eightK, free, 'member')).toBe(
-			'8K comes with Regular and Ultimate, on the owner’s plan.',
+			'8K comes with Supporter, on the owner’s plan.',
 		);
 		expect(sizeHeldBack(eightK, free, 'visitor')).toBe('Visitors export up to 4K.');
-		expect(svgHeldBack('owner')).toBe('SVG export comes with Regular and Ultimate.');
-		expect(svgHeldBack('member')).toBe(
-			'SVG export comes with Regular and Ultimate, on the owner’s plan.',
-		);
+		expect(svgHeldBack('owner')).toBe('SVG export comes with Supporter.');
+		expect(svgHeldBack('member')).toBe('SVG export comes with Supporter, on the owner’s plan.');
 		expect(svgHeldBack('visitor')).toBe('SVG export is for members of this world.');
 	});
 });

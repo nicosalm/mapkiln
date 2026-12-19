@@ -3,7 +3,8 @@
 	long it runs. A grant still running is ended from here, as a refund ends a purchase.
 -->
 <script lang="ts">
-	import { END_FORM, FOUNDER_PRODUCT, GRANT_LABELS } from '../../admin/forms';
+	import { TIER_LABELS } from '../../account/plan';
+	import { END_FORM } from '../../admin/forms';
 	import type { HeldEntitlement } from '../../server/admin/accounts';
 	import ReasonAction from './reason-action.svelte';
 
@@ -22,11 +23,7 @@
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 
 	const nameOf = (held: HeldEntitlement) =>
-		held.product === FOUNDER_PRODUCT
-			? GRANT_LABELS.founder
-			: held.tier
-				? GRANT_LABELS[held.tier]
-				: 'Custom grants';
+		held.tier ? TIER_LABELS[held.tier] : 'Custom grants';
 	const dateOf = (iso: string) => DATE.format(new Date(iso));
 	const ended = (held: HeldEntitlement) => held.endsAt !== null && Date.parse(held.endsAt) <= nowMs;
 	const running = (held: HeldEntitlement) => Date.parse(held.startsAt) <= nowMs && !ended(held);

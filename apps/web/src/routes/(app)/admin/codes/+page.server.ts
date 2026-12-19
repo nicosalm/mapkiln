@@ -5,6 +5,7 @@ import {
 	BATCH_PARAM,
 	CODES_PER_BATCH_MAX,
 	GRANT_MAX_DAYS,
+	GRANTED_TIER,
 	PREFIX_MAX_LENGTH,
 } from '#lib/admin/forms.js';
 import { PAGE_PARAMS } from '#lib/admin/paging.js';
@@ -53,7 +54,7 @@ export const actions: Actions = {
 				targetId: order.batch,
 				reason: order.batch,
 				metadata: {
-					tier: order.tier,
+					tier: GRANTED_TIER,
 					days: order.days ?? null,
 					expires: order.expires ?? null,
 					count: order.count,

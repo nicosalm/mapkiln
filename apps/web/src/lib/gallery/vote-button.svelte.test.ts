@@ -75,7 +75,9 @@ describe('the vote for a listed world', () => {
 		const refused = page.getByRole('button', { name: NAME });
 		await expect.element(refused).toHaveAttribute('aria-disabled', 'true');
 		await refused.hover();
-		await expect.element(page.getByText('Not for worlds you are in').first()).toBeVisible();
+		await expect
+			.element(page.getByText('You can’t vote for worlds you’re in').first())
+			.toBeVisible();
 		(refused.element() as HTMLElement).click();
 		expect(vote).not.toHaveBeenCalled();
 	});

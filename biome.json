@@ -92,7 +92,10 @@
 			}
 		},
 		{
-			"includes": ["apps/web/src/lib/editor/map-canvas.svelte"],
+			"includes": [
+				"apps/web/src/lib/editor/map-canvas.svelte",
+				"apps/web/src/lib/components/account/photo-crop-dialog.svelte"
+			],
 			"linter": {
 				"rules": {
 					"a11y": {

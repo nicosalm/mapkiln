@@ -75,7 +75,7 @@ describe('the export dialog', () => {
 		(fourK.element() as HTMLElement).focus();
 		await userEvent.keyboard('{ArrowRight}');
 		await expect.element(eightK).toHaveFocus();
-		await expect.element(page.getByText('8K comes with Regular and Ultimate.')).toBeVisible();
+		await expect.element(page.getByText('8K comes with Supporter.')).toBeVisible();
 		await userEvent.keyboard('{Enter}');
 		(eightK.element() as HTMLElement).click();
 		await expect.element(fourK).toHaveAttribute('aria-checked', 'true');
@@ -90,7 +90,7 @@ describe('the export dialog', () => {
 		await shown('vector', { allowance: FREE, exporter: 'member' });
 		await expect
 			.poll(() => page.getByRole('dialog').element().textContent)
-			.toContain('SVG export comes with Regular and Ultimate, on the owner’s plan.');
+			.toContain('SVG export comes with Supporter, on the owner’s plan.');
 		await expect
 			.element(page.getByRole('link', { name: 'See pricing' }))
 			.toHaveAttribute('href', '/pricing');

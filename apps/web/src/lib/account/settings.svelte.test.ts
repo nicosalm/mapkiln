@@ -1,13 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { DISPLAY_NAME_MAX_LENGTH } from './limits';
-import {
-	AccountSettings,
-	currentSignIn,
-	INITIALS,
-	NAME_REFUSED,
-	USERNAME_REFUSED,
-} from './settings.svelte';
+import { PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
+import { AccountSettings, currentSignIn, NAME_REFUSED, USERNAME_REFUSED } from './settings.svelte';
 
 const QR_SIDE_PX = 10;
 /** A QR code's SVG as Supabase draws it, colors written with `#`. */
@@ -63,7 +58,6 @@ function fakeClient(
 								provider: 'google',
 								identity_data: {
 									email: 'ada@example.com',
-									avatar_url: 'https://photos.test/ada.png',
 								},
 							},
 							{ provider: 'email', identity_data: {} },
@@ -191,15 +185,35 @@ describe('account settings', () => {
 		},
 	);
 
-	it('offers the photo of each way that gives one, and chooses through the database', async () => {
+	it('uploads a photo, shows it or the identicon, and removes it, telling the page each time', async () => {
 		const { client, rpcs } = fakeClient();
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
-		await settings.load();
-		expect(settings.photos).toEqual([{ source: 'google', url: 'https://photos.test/ada.png' }]);
-		await settings.chooseAvatar(INITIALS);
-		expect(rpcs).toEqual([{ name: 'choose_avatar', args: { p_source: INITIALS } }]);
-		expect(saved).toHaveBeenCalledOnce();
+		const send = vi.fn(async () => new Response(null, { status: 204 }));
+		const photo = new Blob(['webp'], { type: PHOTO.imageType });
+		await settings.uploadPhoto(photo, send as unknown as typeof fetch);
+		expect(send).toHaveBeenCalledWith(PHOTO_API, {
+			method: 'PUT',
+			headers: { 'content-type': PHOTO.imageType },
+			body: photo,
+		});
+		await settings.showPhoto(false);
+		expect(rpcs).toEqual([{ name: 'show_photo', args: { p_shown: false } }]);
+		await settings.removePhoto(send as unknown as typeof fetch);
+		expect(send).toHaveBeenLastCalledWith(PHOTO_API, { method: 'DELETE' });
+		expect(saved).toHaveBeenCalledTimes(3);
+		expect(settings.error).toBeUndefined();
+	});
+
+	it('says why a photo was not kept: a day’s changes used up, or anything else', async () => {
+		const { client } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		const refusing = (status: number, body: unknown) =>
+			(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+		await settings.uploadPhoto(new Blob(), refusing(429, { reason: 'photoChanges' }));
+		expect(settings.error).toEqual({ at: 'avatar', text: PHOTO_MESSAGES.photoChanges });
+		await settings.uploadPhoto(new Blob(), refusing(500, {}));
+		expect(settings.error).toEqual({ at: 'avatar', text: PHOTO_MESSAGES.failed });
 	});
 
 	it('adds and removes passkeys, showing the list as it then stands', async () => {

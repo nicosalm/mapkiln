@@ -23,12 +23,12 @@ const limiter = (refused: string[] = []): Limiter & { keys: string[] } => {
 
 describe('redeeming a code on the server', () => {
 	it('holds tries by account and by address before Postgres is asked', async () => {
-		const { client, rpc } = postgres({ data: { tier: 'regular', endsAt: null } });
+		const { client, rpc } = postgres({ data: { tier: 'supporter', endsAt: null } });
 		const limits = limiter();
 		const answer = await redeemFor(client, limits, WHO, 'BETA-AAAA-BBBB-CCCC');
 		expect(limits.keys).toEqual(['account:ada', 'address:203.0.113.7']);
 		expect(rpc).toHaveBeenCalledWith('redeem_code', { p_code: 'BETA-AAAA-BBBB-CCCC' });
-		expect(answer).toEqual({ status: 200, body: { tier: 'regular', endsAt: null } });
+		expect(answer).toEqual({ status: 200, body: { tier: 'supporter', endsAt: null } });
 	});
 
 	it('asks Postgres nothing once either limit is reached', async () => {

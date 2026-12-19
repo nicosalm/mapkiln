@@ -1,12 +1,13 @@
 // Grant codes as the person redeeming one meets them (PLAN D88): typed in account settings or
 // followed from a /redeem link, and sent through the app's server, which holds tries to a few a
 // minute for each account and each address before Postgres claims the code.
+import type { PaidTier } from './plan';
 
 export const REDEEM_PATH = '/redeem';
 export const REDEEM_API = '/api/codes/redeem';
 
 export interface Redeemed {
-	tier: 'regular' | 'ultimate';
+	tier: PaidTier;
 	/** When the tier ends, in ms; none for good. */
 	endsAtMs?: number;
 }

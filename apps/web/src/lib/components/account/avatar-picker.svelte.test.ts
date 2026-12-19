@@ -4,81 +4,122 @@ import axe from 'axe-core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { INITIALS } from '../../account/settings.svelte';
+import { PHOTO, PHOTO_MESSAGES } from '../../account/photo';
 import PagePart from '../../testing/page-part.svelte';
 import AvatarPicker from './avatar-picker.svelte';
 
 /** The avatar in use, `size-12`. */
 const LARGE_PX = 48;
+const ID = '2b468ee5-b70a-403d-b638-8c2b78de5f65';
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
-const PHOTOS = [
-	{ source: 'google', url: `${PIXEL}#google` },
-	{ source: 'github', url: `${PIXEL}#github` },
-];
+/** A picture as a camera might give one: wider than it is tall. */
+const PICTURE_PX = { width: 640, height: 480 };
 
-async function shown(chosen: string, onchoose = vi.fn(), more: Record<string, unknown> = {}) {
+async function shown(more: Record<string, unknown> = {}) {
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
 		target.remove();
 	});
+	const handlers = {
+		onshow: vi.fn(),
+		onupload: vi.fn(async () => true),
+		onremove: vi.fn(),
+	};
 	await render(PagePart, {
 		target,
-		props: {
-			component: AvatarPicker,
-			props: { name: 'Ada Lane', photos: PHOTOS, chosen, onchoose, ...more },
-		},
+		props: { component: AvatarPicker, props: { id: ID, photoShown: false, ...handlers, ...more } },
 	});
-	return onchoose;
+	return handlers;
 }
 
-const use = (name: string) => page.getByRole('button', { name: `Use your ${name}` });
-const largeSrc = () =>
-	document.querySelector<HTMLImageElement>('[role="img"][aria-label^="Your avatar"] img')?.src;
+const large = () => document.querySelector<HTMLElement>('[role="img"][aria-label^="Your avatar"]');
+
+/** Chooses a file in the picker's file field, as the browser's file chooser would. */
+function choose(file: File) {
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (!input) throw new Error('no file field');
+	const files = new DataTransfer();
+	files.items.add(file);
+	input.files = files.files;
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+async function pictureFile(): Promise<File> {
+	const canvas = new OffscreenCanvas(PICTURE_PX.width, PICTURE_PX.height);
+	const context = canvas.getContext('2d');
+	if (!context) throw new Error('no canvas');
+	context.fillStyle = 'teal';
+	context.fillRect(0, 0, PICTURE_PX.width, PICTURE_PX.height);
+	return new File([await canvas.convertToBlob({ type: 'image/png' })], 'photo.png', {
+		type: 'image/png',
+	});
+}
 
 describe('avatar picker', () => {
-	it('shows the one in use large and only the others small, centered on it', async () => {
-		await shown('github');
-		expect(largeSrc()).toContain('#github');
-		await expect.element(use('Google photo')).toBeVisible();
-		await expect.element(use('initials, AL')).toBeVisible();
-		expect(use('GitHub photo').elements()).toEqual([]);
-		const middles = [...document.querySelectorAll('main [role="img"], main li')].map((el) => {
-			const box = el.getBoundingClientRect();
-			return Math.round(box.top + box.height / 2);
-		});
-		expect(new Set(middles).size).toBe(1);
-		// The large one is as tall as its circle, photo or initials, so choosing moves nothing up or down.
-		const large = document
-			.querySelector('[role="img"][aria-label^="Your avatar"]')
-			?.getBoundingClientRect();
-		expect(large?.height).toBe(LARGE_PX);
+	it('shows the identicon large where no photo is uploaded, and offers an upload', async () => {
+		await shown();
+		await expect
+			.element(page.getByRole('img', { name: 'Your avatar, your identicon' }))
+			.toBeVisible();
+		expect(large()?.querySelector('svg rect')).not.toBeNull();
+		expect(large()?.getBoundingClientRect().height).toBe(LARGE_PX);
+		await expect.element(page.getByRole('button', { name: 'Upload photo' })).toBeVisible();
+		expect(page.getByRole('button', { name: 'Remove photo' }).elements()).toEqual([]);
+		expect(page.getByRole('button', { name: /^Use your/ }).elements()).toEqual([]);
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
-	it('shows the photo the account already has before its ways of signing in are read', async () => {
-		await shown('google', vi.fn(), { photos: [], photo: `${PIXEL}#kept` });
-		expect(largeSrc()).toContain('#kept');
-		await expect
-			.element(page.getByRole('img', { name: 'Your avatar, your Google photo' }))
-			.toBeVisible();
-		expect(use('Google photo').elements()).toEqual([]);
+	it('shows the photo large while it is shown, and swaps to the identicon and back', async () => {
+		const { onshow, onremove } = await shown({ photo: PIXEL, photoShown: true });
+		expect(large()?.querySelector('img')?.src).toBe(PIXEL);
+		await page.getByRole('button', { name: 'Use your identicon' }).click();
+		expect(onshow).toHaveBeenLastCalledWith(false);
+		await page.getByRole('button', { name: 'Remove photo' }).click();
+		expect(onremove).toHaveBeenCalledOnce();
+		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
-	it('chooses another by click or from the keyboard', async () => {
-		const onchoose = await shown('google');
-		await use('initials, AL').click();
-		expect(onchoose).toHaveBeenLastCalledWith(INITIALS);
-		(use('GitHub photo').element() as HTMLButtonElement).focus();
+	it('offers the photo kept beside the identicon shown in its place', async () => {
+		const { onshow } = await shown({ photo: PIXEL, photoShown: false });
+		expect(large()?.querySelector('img')).toBeNull();
+		(page.getByRole('button', { name: 'Use your photo' }).element() as HTMLButtonElement).focus();
 		await userEvent.keyboard('{Enter}');
-		expect(onchoose).toHaveBeenLastCalledWith('github');
+		expect(onshow).toHaveBeenLastCalledWith(true);
 	});
 
-	it('shows initials large where none is chosen, and holds a place for a photo of one’s own', async () => {
-		await shown(INITIALS);
-		await expect
-			.element(page.getByRole('img', { name: 'Your avatar, your initials, AL' }))
-			.toBeVisible();
-		await expect.element(page.getByText('A photo of your own, to come')).toBeInTheDocument();
-		expect(page.getByRole('button').elements()).toHaveLength(PHOTOS.length);
+	it('says a file that is no picture cannot be read', async () => {
+		await shown();
+		choose(new File(['not a picture'], 'notes.txt', { type: 'text/plain' }));
+		await expect.element(page.getByRole('alert')).toHaveTextContent(PHOTO_MESSAGES.invalid);
+	});
+
+	it('crops a picture chosen and sends the photo at its one size as WebP, closing once it is kept', async () => {
+		const { onupload } = await shown();
+		choose(await pictureFile());
+		const dialog = page.getByRole('dialog', { name: 'Crop photo' });
+		await expect.element(dialog).toBeVisible();
+		await expect.element(dialog.getByRole('slider', { name: 'Zoom' })).toBeVisible();
+		(dialog.getByRole('application', { name: 'Photo position' }).element() as HTMLElement).focus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await Promise.all(document.getAnimations().map((animation) => animation.finished));
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect.poll(() => onupload.mock.calls.length).toBe(1);
+		const [photo] = onupload.mock.calls[0] as unknown as [Blob];
+		expect(photo.type).toBe(PHOTO.imageType);
+		const drawn = await createImageBitmap(photo);
+		expect([drawn.width, drawn.height]).toEqual([PHOTO.sidePx, PHOTO.sidePx]);
+		await expect.poll(() => page.getByRole('dialog').elements()).toEqual([]);
+	});
+
+	it('keeps the crop open and says why where the photo is refused', async () => {
+		const { onupload } = await shown({ error: PHOTO_MESSAGES.photoChanges });
+		onupload.mockResolvedValue(false);
+		choose(await pictureFile());
+		const dialog = page.getByRole('dialog', { name: 'Crop photo' });
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect.poll(() => onupload.mock.calls.length).toBe(1);
+		await expect.element(dialog.getByRole('alert')).toHaveTextContent(PHOTO_MESSAGES.photoChanges);
 	});
 });

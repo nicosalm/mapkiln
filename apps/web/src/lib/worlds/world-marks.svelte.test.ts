@@ -28,13 +28,13 @@ describe('the marks on the people in a world', () => {
 	it('are asked for again when someone new is shown, and once only for someone never answered for', async () => {
 		const send = server(
 			[{ id: 'ada' }],
-			[{ id: 'ada' }, { id: 'dee', mark: 'founder' }],
+			[{ id: 'ada' }, { id: 'dee', mark: 'staff' }],
 			[{ id: 'ada' }],
 		);
 		const marks = new WorldMarks('w1', send as unknown as typeof fetch);
 		await marks.meet(['ada']);
 		await marks.meet(['ada', 'dee']);
-		expect(marks.of('dee')).toBe('founder');
+		expect(marks.of('dee')).toBe('staff');
 		await marks.meet(['eve']);
 		await marks.meet(['eve']);
 		expect(send).toHaveBeenCalledTimes(3);
@@ -46,13 +46,13 @@ describe('the marks on the people in a world', () => {
 			.fn<typeof fetch>()
 			.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
 			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ people: [{ id: 'ada', mark: 'founder' }] })),
+				new Response(JSON.stringify({ people: [{ id: 'ada', mark: 'staff' }] })),
 			);
 		const marks = new WorldMarks('w1', send);
 		const first = marks.meet(['ada']);
 		await marks.meet(['bo']);
 		answerFirst(new Response(JSON.stringify({ people: [{ id: 'ada' }] })));
 		await first;
-		expect(marks.of('ada')).toBe('founder');
+		expect(marks.of('ada')).toBe('staff');
 	});
 });

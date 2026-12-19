@@ -3,13 +3,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { EntitlementsSchema } from '../../account/entitlements';
+import { PAID_TIERS } from '../../account/plan';
 import {
 	END_FORM,
-	FOUNDER_PRODUCT,
 	GRANT_FORM,
 	GRANT_MAX_DAYS,
-	GRANTABLE,
-	type Grantable,
+	GRANTED_TIER,
 	REASON_MAX_LENGTH,
 	STANDING_FORM,
 	WORLD_FORM,
@@ -29,10 +28,11 @@ const FoundSchema = z.object({
 	email: z.string().nullable(),
 	displayName: z.string().nullable(),
 	username: z.string(),
+	/** The key of the photo the account uploaded, shown or not (PLAN D54). */
+	photo: z.string().nullable(),
 	createdAt: z.string(),
 	lastSeenAt: z.string().nullable(),
 	suspendedAt: z.string().nullable(),
-	founder: z.boolean(),
 });
 
 export type FoundAccount = z.infer<typeof FoundSchema>;
@@ -103,11 +103,11 @@ const AccountSchema = z.object({
 	email: z.string().nullable(),
 	displayName: z.string().nullable(),
 	username: z.string(),
+	photo: z.string().nullable(),
 	createdAt: z.string(),
 	lastSignInAt: z.string().nullable(),
 	lastSeenAt: z.string().nullable(),
 	secondFactor: z.boolean(),
-	founder: z.boolean(),
 	karma: z.number(),
 	worldCount: z.number(),
 	trashCount: z.number(),
@@ -116,8 +116,7 @@ const AccountSchema = z.object({
 		z.object({
 			id: z.uuid(),
 			source: z.enum(['grant', 'purchase', 'promo']),
-			product: z.string().nullable(),
-			tier: z.enum(['regular', 'ultimate']).nullable(),
+			tier: z.enum(PAID_TIERS).nullable(),
 			grants: z.record(z.string(), z.unknown()).nullable(),
 			reason: z.string().nullable(),
 			grantedBy: z.string().nullable(),
@@ -144,37 +143,32 @@ export async function loadAccount(
 }
 
 const GrantSchema = z.object({
-	what: z.enum(GRANTABLE),
 	days: z.union([z.literal(''), z.coerce.number().int().min(1).max(GRANT_MAX_DAYS)]),
 	reason: z.string().trim().min(1).max(REASON_MAX_LENGTH),
 });
 
 /** A grant asked for: undefined days is for good. */
 export interface Grant {
-	what: Grantable;
 	days: number | undefined;
 	reason: string;
 }
 
 export function parseGrant(form: FormData): Grant | undefined {
 	const parsed = GrantSchema.safeParse({
-		what: form.get(GRANT_FORM.what),
 		days: form.get(GRANT_FORM.days) ?? '',
 		reason: form.get(GRANT_FORM.reason),
 	});
 	if (!parsed.success) return undefined;
-	const { what, days, reason } = parsed.data;
-	// The founder lifetime is for good, whatever days came with it.
-	return { what, days: what === 'founder' || days === '' ? undefined : days, reason };
+	const { days, reason } = parsed.data;
+	return { days: days === '' ? undefined : days, reason };
 }
 
-/** The row a grant writes: a tier through config, the founder lifetime naming its product. */
+/** The row a grant writes: the tier, through config. */
 export function grantRow(adminId: string, accountId: string, grant: Grant, nowMs: number) {
 	return {
 		user_id: accountId,
 		source: 'grant',
-		tier: grant.what === 'regular' ? 'regular' : 'ultimate',
-		product: grant.what === 'founder' ? FOUNDER_PRODUCT : null,
+		tier: GRANTED_TIER,
 		reason: grant.reason,
 		granted_by: adminId,
 		ends_at: grant.days === undefined ? null : new Date(nowMs + grant.days * DAY_MS).toISOString(),
@@ -277,6 +271,13 @@ export async function setSuspended(
 		p_suspended: suspended,
 	});
 	if (error) throw new Error(error.message);
+}
+
+/** Takes an account's photo down (PLAN D54); whether it had one. Postgres has the room delete it from R2. */
+export async function removePhoto(service: SupabaseClient, accountId: string): Promise<boolean> {
+	const { data, error } = await service.rpc('admin_remove_photo', { p_user: accountId });
+	if (error) throw new Error(error.message);
+	return data === true;
 }
 
 export async function deleteAccount(service: SupabaseClient, accountId: string): Promise<void> {

@@ -1,18 +1,20 @@
 // The realtime Worker: routes a world's WebSocket to its room. Credentials arrive inside the
 // socket, in the client's first message, so the only thing read from the request is which world.
 
-import { purgeBlobs } from './blobs';
+import { purgeBlobs, purgePhotos } from './blobs';
 import { drawCard } from './cards';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
 import { WORLD_ID_HEADER, WorldRoom } from './world-room';
 
 export { WorldRoom };
 
-const WORLD_ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
-const ROOM_PATH = new RegExp(`^/world/${WORLD_ID}$`);
-const REFRESH_PATH = new RegExp(`^/world/${WORLD_ID}/refresh$`);
-const PURGE_PATH = new RegExp(`^/world/${WORLD_ID}/purge$`);
-const CARD_PATH = new RegExp(`^/world/${WORLD_ID}/card$`);
+/** A world's id or an account's. */
+const UUID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
+const ROOM_PATH = new RegExp(`^/world/${UUID}$`);
+const REFRESH_PATH = new RegExp(`^/world/${UUID}/refresh$`);
+const PURGE_PATH = new RegExp(`^/world/${UUID}/purge$`);
+const CARD_PATH = new RegExp(`^/world/${UUID}/card$`);
+const PHOTOS_PATH = new RegExp(`^/account/${UUID}/photos$`);
 
 export default {
 	async fetch(request, env): Promise<Response> {
@@ -26,6 +28,8 @@ export default {
 				await purgeBlobs(env.BLOBS, purged);
 			});
 		}
+		const photosOf = PHOTOS_PATH.exec(path)?.[1];
+		if (photosOf) return purgePhotosFromPostgres(request, env, photosOf);
 		const carded = CARD_PATH.exec(path)?.[1];
 		if (carded) return drawFromPostgres(request, env, carded);
 		const worldId = ROOM_PATH.exec(path)?.[1];
@@ -79,6 +83,27 @@ async function fromPostgres(
 		return new Response('Not found', { status: HttpStatus.notFound });
 	}
 	await tell(env.WORLD_ROOM.getByName(worldId));
+	return new Response(null, { status: HttpStatus.noContent });
+}
+
+/**
+ * Deletes an account's photos but the one Postgres names as the newest (PLAN D54), when it is
+ * replaced or removed and, with none named, when the account is deleted.
+ */
+async function purgePhotosFromPostgres(
+	request: Request,
+	env: Env,
+	accountId: string,
+): Promise<Response> {
+	if (!isFromPostgres(request, env)) {
+		return new Response('Not found', { status: HttpStatus.notFound });
+	}
+	const body = (await request.json().catch(() => undefined)) as { keep?: unknown } | undefined;
+	const keep = body?.keep;
+	if (keep !== null && typeof keep !== 'string') {
+		return new Response(null, { status: HttpStatus.unprocessable });
+	}
+	await purgePhotos(env.BLOBS, accountId, keep);
 	return new Response(null, { status: HttpStatus.noContent });
 }
 

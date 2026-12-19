@@ -13,7 +13,6 @@ const card = (at: number, cardDrawnAtMs?: number): GalleryCard => ({
 	listedAtMs: 0,
 	votes: 0,
 	owner: { id: 'u1' },
-	founder: false,
 	voted: false,
 	member: false,
 	cardDrawnAtMs,
@@ -24,7 +23,12 @@ describe('the gallery’s load', () => {
 		const cards = Array.from({ length: FIRST_SCREEN_CARDS + 2 }, (_, at) =>
 			card(at, at === 1 ? undefined : at + 1),
 		);
-		const data = { order: 'hot', page: 0, more: false, cards: cards.map((one) => ({ card: one })) };
+		const data = {
+			order: 'latest',
+			page: 0,
+			more: false,
+			cards: cards.map((one) => ({ card: one })),
+		};
 		const given = await load({ data } as unknown as Parameters<typeof load>[0]);
 		expect(given).toBe(data as unknown as PageData);
 		const firstScreen = cards

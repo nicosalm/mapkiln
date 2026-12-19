@@ -17,7 +17,7 @@ select is(
 );
 select is(
   (select char_length(display_name) from public.profiles where id = current_setting('t.long')::uuid),
-  60,
+  private.display_name_max_length(),
   'a provider''s long name is cut to the column''s length'
 );
 
@@ -37,9 +37,9 @@ select is(
 );
 
 select throws_ok(
-  $$ update public.profiles set avatar_url = 'https://example.com/a.png' where id = current_setting('t.ada')::uuid $$,
+  $$ update public.profiles set photo_key = 'avatars/' || current_setting('t.ada') || '/AAAAAAAAAAAAAAAAAAAAAA.webp' where id = current_setting('t.ada')::uuid $$,
   '42501', null,
-  'a person cannot write their avatar address'
+  'a person cannot write their photo''s key'
 );
 
 update public.profiles set display_name = 'Taken over' where id = current_setting('t.bo')::uuid;

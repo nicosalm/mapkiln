@@ -40,6 +40,13 @@
 	--ember-800: oklch(0.43 0.135 35);
 	--amber-50: oklch(0.96 0.055 91);
 	--amber-300: oklch(0.87 0.14 80);
+	/* An identicon's colors (PLAN D54), the hues of the map's realms beside those already here. */
+	--rose-500: oklch(0.6 0.146 11);
+	--gold-500: oklch(0.73 0.139 76);
+	--violet-500: oklch(0.56 0.132 294);
+	--rust-500: oklch(0.63 0.15 41);
+	--orchid-500: oklch(0.59 0.148 338);
+	--wine-600: oklch(0.47 0.141 12);
 	/* The brand's own ink (docs/brand). */
 	--ink-900: oklch(0.265 0.039 263);
 	--black: oklch(0 0 0);
@@ -131,9 +138,18 @@
 	/* Danger as running text, dark enough to read at body sizes on the page's surfaces. */
 	--danger-text: var(--red-700);
 	--selection: var(--blue-500);
-	/* The marks on an avatar (PLAN D91): staff in the UI's one blue, a founder in the ember. */
-	--mark-staff: var(--blue-500);
-	--mark-founder: var(--ember-600);
+	/* The mark on an avatar (PLAN D91): staff, as the kiln's flame. */
+	--mark-staff: var(--ember-600);
+	/* An identicon (PLAN D54): its cells in one of eight colors, on a ground of that color let into the surface. */
+	--identicon-1: var(--rose-500);
+	--identicon-2: var(--gold-500);
+	--identicon-3: var(--violet-500);
+	--identicon-4: var(--teal-500);
+	--identicon-5: var(--blue-500);
+	--identicon-6: var(--rust-500);
+	--identicon-7: var(--orchid-500);
+	--identicon-8: var(--wine-600);
+	--identicon-ground: 18%;
 	/* A chart's marks (the admin area's stats): checked against the page in each theme, so the
 	   night takes the ember a step darker than the accent's. */
 	--chart-mark: var(--ember-600);
@@ -196,8 +212,18 @@
 	--danger: var(--red-400);
 	--danger-text: var(--red-400);
 	--selection: var(--blue-400);
-	--mark-staff: var(--blue-400);
-	--mark-founder: var(--ember-400);
+	--mark-staff: var(--ember-400);
+	/* The night takes more of the color into the ground, or the cells stand on black. */
+	--identicon-ground: 26%;
+	/* And lighter cells, which the darker of the colors would sink into it without. */
+	--identicon-1: color-mix(in oklch, var(--rose-500) 80%, var(--white));
+	--identicon-2: color-mix(in oklch, var(--gold-500) 80%, var(--white));
+	--identicon-3: color-mix(in oklch, var(--violet-500) 75%, var(--white));
+	--identicon-4: color-mix(in oklch, var(--teal-500) 80%, var(--white));
+	--identicon-5: color-mix(in oklch, var(--blue-500) 80%, var(--white));
+	--identicon-6: color-mix(in oklch, var(--rust-500) 80%, var(--white));
+	--identicon-7: color-mix(in oklch, var(--orchid-500) 80%, var(--white));
+	--identicon-8: color-mix(in oklch, var(--wine-600) 65%, var(--white));
 	--chart-mark: var(--ember-500);
 	--presence: var(--blue-400);
 	--snap-target: var(--teal-400);

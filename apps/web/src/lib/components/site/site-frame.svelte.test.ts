@@ -34,4 +34,20 @@ describe('the site’s frame', () => {
 		onTestFinished(() => removeWorld(id));
 		expect(await firstFrameBar()).not.toContain('Start drawing');
 	});
+
+	it('ends a page of the app in the footer only where asked, set in the site’s face', async () => {
+		for (const footer of [false, true]) {
+			const target = document.body.appendChild(document.createElement('div'));
+			onTestFinished(() => {
+				target.remove();
+			});
+			await render(PagePart, {
+				target,
+				props: { component: SiteFrame, props: { family: 'app', footer, children: PAGE } },
+			});
+			const foot = target.querySelector('footer');
+			expect(foot !== null).toBe(footer);
+			if (foot) expect(foot.closest('.font-site')).not.toBeNull();
+		}
+	});
 });

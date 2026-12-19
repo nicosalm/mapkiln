@@ -3,6 +3,7 @@
 // bar never flashes a Sign in button at someone who is signed in, and names the account this
 // browser last saw signed in, so a bar shows its avatar from the first frame.
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { photoUrl } from './photo';
 import {
 	forgetAccount,
 	type RememberedAccount,
@@ -16,17 +17,14 @@ export interface Account {
 	email?: string;
 	/** The display name, or the email where none is set. */
 	name: string;
-	/** The provider's photo, unless the person chose initials. */
+	/** The address of the photo the avatar shows, where it shows the photo and not the identicon (PLAN D54). */
 	photo?: string;
 	/** The name they set, if any. */
 	displayName?: string;
 	/** Their unique username (PLAN D125), once the profile is read. */
 	username?: string;
-	/** Whether the sign-in provider gave a photo, which `avatarHidden` can hide. */
-	hasPhoto: boolean;
-	avatarHidden: boolean;
-	/** Whose photo the avatar shows: a way of signing in, or `initials` (PLAN D54). */
-	avatarSource?: string;
+	/** The photo the person uploaded, shown or not: the avatar picker offers it beside the identicon. */
+	photoKey?: string;
 	/** When the account was made. */
 	createdAt?: string;
 }
@@ -40,9 +38,8 @@ export type SessionStatus = 'loading' | 'guest' | 'second-factor' | 'signed-in' 
 interface ProfileRow {
 	display_name: string | null;
 	username: string;
-	avatar_url: string | null;
-	avatar_hidden: boolean;
-	avatar_source: string | null;
+	photo_key: string | null;
+	photo_shown: boolean;
 }
 
 /** Supabase's assurance level once both factors are given. */
@@ -126,7 +123,7 @@ export class AccountSession {
 		const { user } = session;
 		const { data } = await client
 			.from('profiles')
-			.select('display_name, username, avatar_url, avatar_hidden, avatar_source')
+			.select('display_name, username, photo_key, photo_shown')
 			.eq('id', user.id)
 			.maybeSingle<ProfileRow>();
 		if (turn !== this.applied) return;
@@ -134,12 +131,10 @@ export class AccountSession {
 			id: user.id,
 			email: user.email,
 			name: data?.display_name ?? user.email ?? '',
-			photo: data && !data.avatar_hidden ? (data.avatar_url ?? undefined) : undefined,
+			photo: data?.photo_shown && data.photo_key ? photoUrl(data.photo_key) : undefined,
 			displayName: data?.display_name ?? undefined,
 			username: data?.username,
-			hasPhoto: Boolean(data?.avatar_url),
-			avatarHidden: data?.avatar_hidden ?? false,
-			avatarSource: data?.avatar_source ?? undefined,
+			photoKey: data?.photo_key ?? undefined,
 			createdAt: user.created_at,
 		};
 		rememberAccount({ id: user.id, name: this.account.name, photo: this.account.photo });

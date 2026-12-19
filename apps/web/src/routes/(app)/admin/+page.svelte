@@ -5,8 +5,10 @@
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { MARK_LABELS } from '#lib/account/marks.js';
+	import { photoUrl } from '#lib/account/photo.js';
 	import { QUERY_MAX_LENGTH, SEARCH_PARAM } from '#lib/admin/forms.js';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
+	import Avatar from '#lib/components/account/avatar.svelte';
 	import Pager from '#lib/components/admin/pager.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -20,7 +22,7 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const date = (iso: string) => DATE.format(new Date(iso));
 	const ROW =
-		'hover:bg-surface-hover focus-visible:ring-focus-ring/50 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-3 outline-none focus-visible:ring-3';
+		'hover:bg-surface-hover focus-visible:ring-focus-ring/50 flex items-center gap-3 px-4 py-3 outline-none focus-visible:ring-3';
 	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 </script>
 
@@ -48,15 +50,20 @@
 			{#each data.accounts.items as account (account.id)}
 				<li>
 					<a href="/admin/accounts/{account.id}" class={ROW}>
-						<span class="flex min-w-0 flex-wrap items-center gap-2">
-							<span class="font-medium break-all">{account.displayName ?? account.email ?? account.id}</span>
-							{#if account.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
-							{#if account.founder}<span class={TAG}>{MARK_LABELS.founder}</span>{/if}
-							{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
+						<Avatar id={account.id} photo={account.photo ? photoUrl(account.photo) : undefined} tooltip={false} />
+						<!-- One line each, cut where long: the account's own page shows them whole. -->
+						<span class="flex min-w-0 flex-1 flex-col gap-0.5">
+							<span class="flex min-w-0 items-center gap-2">
+								<span class="truncate font-medium">{account.displayName ?? account.email ?? account.id}</span>
+								{#if account.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
+								{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
+							</span>
+							<span class="text-fg-muted flex min-w-0 gap-x-4 text-xs">
+								<span class="shrink-0">@{account.username}</span>
+								{#if account.displayName && account.email}<span class="truncate">{account.email}</span>{/if}
+							</span>
 						</span>
-						<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
-							<span class="break-all">@{account.username}</span>
-							{#if account.displayName && account.email}<span class="break-all">{account.email}</span>{/if}
+						<span class="text-fg-muted flex shrink-0 flex-col items-end gap-0.5 text-xs max-sm:hidden">
 							<span>Joined {date(account.createdAt)}</span>
 							<span>{account.lastSeenAt ? `Last seen ${date(account.lastSeenAt)}` : 'Never seen'}</span>
 						</span>

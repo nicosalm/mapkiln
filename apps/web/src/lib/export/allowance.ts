@@ -4,6 +4,7 @@
 // drawn in the browser, so this holds the dialog and no server. Where no plan can be read (a copy
 // of the app with no accounts, or a browser that cannot ask), nothing is held back.
 import { can, type Entitlements, quota } from '../account/entitlements';
+import { TIER_LABELS } from '../account/plan';
 import { IMAGE_SIZES, type ImageSize } from './sizes';
 
 export interface ExportAllowance {
@@ -34,8 +35,8 @@ export function largestAllowed(allowance: ExportAllowance): ImageSize | undefine
 	return IMAGE_SIZES.findLast((size) => sizeAllowed(allowance, size));
 }
 
-/** The plans that lift a limit of the free tier, as the pricing page names them. */
-const PAID_PLANS = 'Regular and Ultimate';
+/** The plan that lifts a limit of the free tier, as the pricing page names it. */
+const PAID_PLANS = TIER_LABELS.supporter;
 
 /** Why a size is held back from whoever is exporting. */
 export function sizeHeldBack(

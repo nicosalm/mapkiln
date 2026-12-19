@@ -18,11 +18,11 @@ select is(
 
 select tests.act_as_postgres();
 insert into public.entitlements (user_id, source, tier, reason, granted_by)
-values (current_setting('t.ada')::uuid, 'grant', 'regular', 'a tester', current_setting('t.admin')::uuid);
+values (current_setting('t.ada')::uuid, 'grant', 'supporter', 'a tester', current_setting('t.admin')::uuid);
 select tests.act_as(current_setting('t.ada')::uuid);
 select is(
   public.my_entitlements(),
-  '{"maxWorlds": 50, "maxEditors": 10, "historyDays": null, "exportPngPx": 8192, "features": ["exportSvg"]}'::jsonb,
+  '{"maxWorlds": 50, "maxEditors": 10, "historyDays": null, "exportPngPx": 8192, "features": ["commercialUse", "exportSvg"]}'::jsonb,
   'a tier granted raises them to the tier''s, no limit on history'
 );
 
@@ -30,10 +30,10 @@ select tests.act_as_postgres();
 insert into public.entitlements (user_id, source, grants, reason, granted_by) values
   (current_setting('t.ada')::uuid, 'grant', '{"maxWorlds": 20, "features": ["commercialUse"]}', 'a lower count', current_setting('t.admin')::uuid),
   (current_setting('t.ada')::uuid, 'grant', '{"maxEditors": 40}', 'a school', current_setting('t.admin')::uuid);
-insert into public.entitlements (user_id, source, tier, reason, granted_by, ends_at) values
-  (current_setting('t.ada')::uuid, 'grant', 'ultimate', 'ended', current_setting('t.admin')::uuid, now() - interval '1 day');
-insert into public.entitlements (user_id, source, tier, reason, granted_by, starts_at) values
-  (current_setting('t.ada')::uuid, 'grant', 'ultimate', 'not yet', current_setting('t.admin')::uuid, now() + interval '1 day');
+insert into public.entitlements (user_id, source, grants, reason, granted_by, ends_at) values
+  (current_setting('t.ada')::uuid, 'grant', '{"maxWorlds": null}', 'ended', current_setting('t.admin')::uuid, now() - interval '1 day');
+insert into public.entitlements (user_id, source, grants, reason, granted_by, starts_at) values
+  (current_setting('t.ada')::uuid, 'grant', '{"maxWorlds": null}', 'not yet', current_setting('t.admin')::uuid, now() + interval '1 day');
 select tests.act_as(current_setting('t.ada')::uuid);
 select is(
   public.my_entitlements(),
@@ -46,7 +46,7 @@ select is(
   'an account reads its own rows, ended and not begun among them'
 );
 select throws_ok(
-  $$ insert into public.entitlements (user_id, source, tier) values ((select auth.uid()), 'promo', 'ultimate') $$,
+  $$ insert into public.entitlements (user_id, source, tier) values ((select auth.uid()), 'promo', 'supporter') $$,
   '42501', null,
   'and writes none'
 );
@@ -153,7 +153,7 @@ select is(
 );
 select tests.act_as_postgres();
 insert into public.entitlements (user_id, source, tier, reason, granted_by)
-values (current_setting('t.fay')::uuid, 'grant', 'regular', 'a group', current_setting('t.admin')::uuid);
+values (current_setting('t.fay')::uuid, 'grant', 'supporter', 'a group', current_setting('t.admin')::uuid);
 select tests.act_as(current_setting('t.fay')::uuid);
 select lives_ok(
   $$ select public.set_member_role(current_setting('t.world')::uuid, current_setting('t.di')::uuid, 'editor') $$,

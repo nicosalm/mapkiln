@@ -36,7 +36,7 @@ describe('the cursor over a control', () => {
 	});
 
 	it('is the hand over each item of a menu', async () => {
-		await render(AccountMenu, { account: { name: 'Ada Lane' }, onsignout: () => {} });
+		await render(AccountMenu, { account: { id: 'u1', name: 'Ada Lane' }, onsignout: () => {} });
 		await page.getByRole('button', { name: 'Account' }).click();
 		for (const item of [
 			page.getByRole('menuitem', { name: 'Your worlds' }),

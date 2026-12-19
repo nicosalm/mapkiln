@@ -73,9 +73,10 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByText('Changelog', { exact: true }))
 			.toHaveAttribute('aria-hidden', 'true');
-		// A column with a page built is read out; one with none yet is only shown.
 		await expect.element(nav.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
-		expect(nav.getByRole('heading', { name: 'Community' }).elements()).toHaveLength(0);
+		await expect
+			.element(nav.getByRole('link', { name: 'GitHub (opens in a new tab)' }))
+			.toHaveAttribute('href', SITE.repository);
 		await expect
 			.element(nav.getByRole('link', { name: 'Terms' }))
 			.toHaveAttribute('href', '/terms');

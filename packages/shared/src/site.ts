@@ -4,4 +4,6 @@ export const SITE = {
 	tagline: 'Forge Your World.',
 	domain: 'mapkiln.com',
 	url: 'https://mapkiln.com',
+	/** Where the code is kept. */
+	repository: 'https://github.com/nicosalm/mapkiln',
 } as const;

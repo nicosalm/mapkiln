@@ -47,7 +47,7 @@
 
 	<PolicySection id="personal" title="Personal use">
 		<p>
-			On the Free and Regular plans, and without an account, you may use what you export for yourself and share it wherever
+			On the Free plan, and without an account, you may use what you export for yourself and share it wherever
 			no one pays for it: at your own table, in a campaign you run, on a blog, a wiki, a forum or social media.
 		</p>
 		<p>
@@ -58,7 +58,7 @@
 
 	<PolicySection id="commercial" title="Commercial use">
 		<p>
-			With the Ultimate plan or the founder lifetime, you may use what you export in work you sell or are paid for: a
+			With the Supporter plan, you may use what you export in work you sell or are paid for: a
 			published book or game, a map made for a client, a product with the map on it. MapKiln asks for no royalty and no
 			credit, and sets no limit on copies.
 		</p>
@@ -66,7 +66,7 @@
 
 	<PolicySection id="lasting" title="How long it lasts">
 		<p>
-			An export made while you hold Ultimate or the founder lifetime stays licensed for commercial use for good, after the
+			An export made while you hold Supporter stays licensed for commercial use for good, after the
 			plan has ended too. If the purchase is refunded, the commercial license it gave ends with it.
 		</p>
 	</PolicySection>
@@ -75,7 +75,7 @@
 		<p>
 			A world is exported as its owner’s plan allows, by whoever in the world makes the export. The license an export
 			carries is the one the owner’s plan gave on the day it was made.
-			<TodoNote inline>Nico: confirm that an editor’s export from an Ultimate owner’s world is licensed commercially</TodoNote>
+			<TodoNote inline>Nico: confirm that an editor’s export from a Supporter owner’s world is licensed commercially</TodoNote>
 		</p>
 		<p>
 			Exporting a world you were shown by its link or in the gallery gives you no right to its map. That is its owner’s to
