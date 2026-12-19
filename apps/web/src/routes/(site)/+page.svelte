@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
 	import Busy from '#lib/components/busy.svelte';
@@ -30,10 +31,15 @@
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { voteForWorld } from '#lib/gallery/gallery.js';
+	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
+	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { page } from '$app/state';
+	import type { PageProps } from './$types';
 
 	const scheme = $derived(shownScheme());
 	const dark = $derived(scheme === 'dark');
@@ -44,11 +50,9 @@
 	const INK = { widthPx: 1710, heightPx: 958 };
 	/** The latitude the climate view opens at: the coldest of its three. */
 	const CLIMATE_START = 58;
-	const GALLERY_ASPECT = '4 / 3';
 
 	/** The pictures beside the list of features take two thirds of the column. */
 	const PANEL_SIZES = '(min-width: 80rem) 48rem, (min-width: 64rem) 62vw, 100vw';
-	const QUARTER_SIZES = '(min-width: 64rem) 19rem, 50vw';
 
 	/** What the climate view shows at each of its latitudes. */
 	const LATITUDES = [
@@ -71,12 +75,6 @@
 	] as const;
 	let styleShown = $state<(typeof STYLES)[number]>(STYLES[0]);
 	const print = $derived(printPicture(scheme, PANEL_SIZES));
-	const gallery = $derived([
-		archipelagoPicture('atlas', scheme, QUARTER_SIZES),
-		archipelagoPicture('ink', scheme, QUARTER_SIZES),
-		climatePicture(8, scheme, QUARTER_SIZES),
-		climatePicture(58, scheme, QUARTER_SIZES),
-	]);
 	/** What a print may be exported as, read off under its picture. */
 	const PRINT_READOUTS = ['PNG up to 8K', 'SVG'];
 
@@ -130,6 +128,16 @@
 	const PLANS_HREF = `${PRICING_PATH}#plans`;
 	const PLAN_CARD = `${PAGE_CARD} hover:border-fg-muted relative flex flex-col gap-3 p-5 transition-colors`;
 	const STRETCHED = 'outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-focus-ring/50';
+
+	let { data }: PageProps = $props();
+
+	function voteFor(worldId: string) {
+		return async (up: boolean) => {
+			const client = cloudContext()?.client;
+			if (!client) throw new Error('No cloud to vote in');
+			return voteForWorld(client, worldId, up);
+		};
+	}
 </script>
 
 <svelte:head>
@@ -242,25 +250,19 @@
 	</FeatureTabs>
 </SiteBand>
 
-<SiteBand tone="raised" labelledBy="gallery" class="{BAND} flex flex-col gap-6">
-	<div class="flex flex-wrap items-baseline justify-between gap-4">
-		<h2 id="gallery" class={H2}>Community favorites</h2>
-		<a href={GALLERY_PATH} class={TEXT_LINK}>Browse the gallery</a>
-	</div>
-	<!-- Drawn as the gallery draws its cards, in the interface's face. -->
-	<ul class="grid grid-cols-2 gap-4 font-sans lg:grid-cols-4">
-		{#each gallery as picture, i (i)}
-			<li class="{TILE} flex flex-col">
-				<img {...picture} alt="" class="block w-full border-b object-cover" style:aspect-ratio={GALLERY_ASPECT} loading="lazy" decoding="async" />
-				<div class="flex flex-col gap-1 p-3">
-					<TodoNote inline class="text-sm font-medium">World name</TodoNote>
-					<TodoNote inline class="text-xs">by Author</TodoNote>
-				</div>
-			</li>
-		{/each}
-	</ul>
-	<TodoNote>The gallery's top listed worlds, their cards rendered on the server (D86, D101). Until launch, staff worlds (D94).</TodoNote>
-</SiteBand>
+{#if data.favorites.length > 0}
+	<SiteBand tone="raised" labelledBy="gallery" class="{BAND} flex flex-col gap-6">
+		<div class="flex flex-wrap items-baseline justify-between gap-4">
+			<h2 id="gallery" class={H2}>Community favorites</h2>
+			<a href={GALLERY_PATH} class={TEXT_LINK}>Browse the gallery</a>
+		</div>
+		<ul class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+			{#each data.favorites as { card, mark } (card.id)}
+				<GalleryCard {card} {mark} signInHref={signInHref(page.url)} vote={voteFor(card.id)} />
+			{/each}
+		</ul>
+	</SiteBand>
+{/if}
 
 <SiteBand dots labelledBy="pricing" class="{BAND} grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
 	<div class="flex flex-col items-start gap-5">

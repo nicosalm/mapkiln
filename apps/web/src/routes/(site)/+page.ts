@@ -5,4 +5,7 @@ import { readAhead } from '#lib/read-ahead.js';
 import { shownScheme } from '#lib/theme/scheme.js';
 import type { PageLoad } from './$types';
 
-export const load: PageLoad = () => readAhead(firstScreenPictures(shownScheme(), playsByItself()));
+export const load: PageLoad = async ({ data }) => {
+	await readAhead(firstScreenPictures(shownScheme(), playsByItself()));
+	return data;
+};
