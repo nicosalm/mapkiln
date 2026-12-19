@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { ADMIN_PAGE_MAX } from '../admin/paging';
 import {
+	BIO_MAX_LENGTH,
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
 	FLAGS_PER_DAY,
@@ -17,6 +18,7 @@ import {
 	USERNAME_MAX_LENGTH,
 	USERNAME_MIN_LENGTH,
 	VOTING_ACCOUNT_DAYS,
+	WEBSITE_MAX_LENGTH,
 	WORLD_DESCRIPTION_MAX_LENGTH,
 	WORLD_NAME_MAX_LENGTH,
 } from './limits';
@@ -39,6 +41,8 @@ function sqlLimit(name: string): number | undefined {
 
 it('holds names and descriptions to the lengths Postgres holds them to', () => {
 	expect(sqlLimit('display_name_max_length')).toBe(DISPLAY_NAME_MAX_LENGTH);
+	expect(sqlLimit('bio_max_length')).toBe(BIO_MAX_LENGTH);
+	expect(sqlLimit('website_max_length')).toBe(WEBSITE_MAX_LENGTH);
 	expect(sqlLimit('world_name_max_length')).toBe(WORLD_NAME_MAX_LENGTH);
 	expect(sqlLimit('world_description_max_length')).toBe(WORLD_DESCRIPTION_MAX_LENGTH);
 	expect(sqlLimit('flag_note_max_length')).toBe(FLAG_NOTE_MAX_LENGTH);

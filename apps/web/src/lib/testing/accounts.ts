@@ -172,6 +172,18 @@ export async function shareWorld(
 	});
 }
 
+/** Writes what an account's profile says, as its owner would in account settings. */
+export async function setProfileText(
+	accountId: string,
+	text: { bio?: string | null; website?: string | null },
+): Promise<void> {
+	await admin(`/rest/v1/profiles?id=eq.${accountId}`, {
+		method: 'PATCH',
+		headers: { prefer: 'return=minimal' },
+		body: JSON.stringify(text),
+	});
+}
+
 /** Moves a world to the trash, as its owner would. */
 export async function trashWorld(worldId: string): Promise<void> {
 	await admin(`/rest/v1/worlds?id=eq.${worldId}`, {

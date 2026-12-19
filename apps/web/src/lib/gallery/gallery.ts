@@ -4,7 +4,7 @@
 
 import { photoUrl } from '../account/photo';
 import type { Supabase } from '../supabase/types';
-import { check } from '../worlds/cloud';
+import { check, cloudContext } from '../worlds/cloud';
 
 /** By when each world was listed, newest first, or by its votes, most first. */
 export const GALLERY_ORDERS = ['latest', 'score'] as const;
@@ -31,8 +31,8 @@ export interface GalleryCard {
 	description?: string;
 	listedAtMs: number;
 	votes: number;
-	/** Its owner, with the address of the photo they show, if any (PLAN D54). */
-	owner: { id: string; name?: string; photo?: string };
+	/** Its owner, with their username, which their profile is at (D135), and the address of the photo they show, if any (D54). */
+	owner: { id: string; name?: string; username?: string; photo?: string };
 	/** The person looking has voted for it. */
 	voted: boolean;
 	/** The person looking is in it, so may not vote for it. */
@@ -41,7 +41,7 @@ export interface GalleryCard {
 	cardDrawnAtMs?: number;
 }
 
-interface CardRow {
+export interface CardRow {
 	id: string;
 	name: string;
 	description: string | null;
@@ -53,9 +53,10 @@ interface CardRow {
 	voted: boolean;
 	member: boolean;
 	card_drawn_at: string | null;
+	owner_username: string | null;
 }
 
-function toCard(row: CardRow): GalleryCard {
+export function toCard(row: CardRow): GalleryCard {
 	return {
 		id: row.id,
 		name: row.name,
@@ -65,6 +66,7 @@ function toCard(row: CardRow): GalleryCard {
 		owner: {
 			id: row.owner_id,
 			name: row.owner_name ?? undefined,
+			...(row.owner_username ? { username: row.owner_username } : {}),
 			...(row.owner_photo ? { photo: photoUrl(row.owner_photo) } : {}),
 		},
 		voted: row.voted,
@@ -111,6 +113,15 @@ export async function voteForWorld(
 	vote: boolean,
 ): Promise<number> {
 	return check<number>(await client.rpc('vote_for_world', { p_world_id: worldId, p_vote: vote }));
+}
+
+/** A card's vote, given or taken back in the page's cloud as the person signed in. */
+export function cardVote(worldId: string): (up: boolean) => Promise<number> {
+	return async (up) => {
+		const client = cloudContext()?.client;
+		if (!client) throw new Error('No cloud to vote in');
+		return voteForWorld(client, worldId, up);
+	};
 }
 
 /** The votes on the worlds the person signed in lists. */

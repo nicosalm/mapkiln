@@ -95,7 +95,8 @@
 			"includes": [
 				"apps/web/src/lib/editor/map-canvas.svelte",
 				"apps/web/src/lib/components/account/photo-crop-dialog.svelte",
-				"apps/web/src/lib/worlds/world-card.svelte"
+				"apps/web/src/lib/worlds/world-card.svelte",
+				"apps/web/src/lib/badges/badge-tile.svelte"
 			],
 			"linter": {
 				"rules": {

@@ -78,4 +78,43 @@ describe('account menu', () => {
 		expect(menu.getByText('MapKiln staff').elements()).toEqual([]);
 		expect(menu.getByRole('menuitem', { name: 'Admin' }).elements()).toEqual([]);
 	});
+
+	it('leads to the person’s profile from its head', async () => {
+		await shown();
+		await page.getByRole('button', { name: 'Account' }).click();
+		const menu = page.getByRole('menu');
+		await expect
+			.element(menu.getByRole('menuitem', { name: /^Ada Lane/ }))
+			.toHaveAttribute('href', '/u/ada_lane');
+	});
+
+	it.each([
+		['light', false],
+		['dark', true],
+	])(
+		'keeps the staff mark in its color while the head is pointed at, in the %s theme',
+		async (_, dark) => {
+			document.documentElement.classList.toggle('dark', dark);
+			onTestFinished(() => {
+				document.documentElement.classList.remove('dark');
+			});
+			await shown();
+			await page.getByRole('button', { name: 'Account' }).click();
+			const head = page.getByRole('menu').getByRole('menuitem', { name: /^Ada Lane/ });
+			const flame = head.element().querySelector('.lucide-flame');
+			if (!flame) throw new Error('no staff mark in the head');
+			const before = getComputedStyle(flame).color;
+			await head.hover();
+			await expect.element(head).toHaveAttribute('data-highlighted');
+			expect(getComputedStyle(flame).color).toBe(before);
+		},
+	);
+
+	it('leads to no profile until the username is known', async () => {
+		await shown({ account: { id: 'u2', name: 'Bo Reyes' } });
+		await page.getByRole('button', { name: 'Account' }).click();
+		const menu = page.getByRole('menu');
+		await expect.element(menu.getByText('Bo Reyes')).toBeVisible();
+		expect(menu.getByRole('menuitem', { name: /Bo Reyes/ }).elements()).toEqual([]);
+	});
 });

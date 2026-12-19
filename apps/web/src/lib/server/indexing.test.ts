@@ -36,6 +36,7 @@ describe('what a search engine may list', () => {
 			'/admin',
 			'/sign-in',
 			'/join',
+			'/u/ada_lane',
 			'/redeem/BETA-AAAA-BBBB-CCCC',
 			`/render/card/${WORLD}`,
 			`/api/worlds/${WORLD}/card/light`,

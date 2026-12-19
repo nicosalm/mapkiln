@@ -1,6 +1,7 @@
 <!--
 	The account menu (PLAN D54): the avatar in the bar opens it, with the person's name, their mark
-	(D91) and karma (D86) at its head, then their worlds, account settings, the admin area for staff,
+	(D91) and karma (D86) at its head, which leads to their profile (D135),
+	then their worlds, account settings, the admin area for staff,
 	the theme as System, Light or Dark, and sign out. A mark shows once given and karma once there
 	is any; staff are the admins (D91).
 -->
@@ -14,7 +15,8 @@
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import { MARK_LABELS, type Mark, shownMark } from '../../account/marks';
-	import { WORLDS_PATH } from '../site/site';
+	import { profileHref } from '../../gallery/profile';
+	import { ACCOUNT_PATH, WORLDS_PATH } from '../site/site';
 	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
 	import Avatar from './avatar.svelte';
 
@@ -31,6 +33,9 @@
 
 	const mark = $derived(shownMark(account.marks ?? []));
 	const staff = $derived(account.marks?.includes('staff') ?? false);
+	/** The menu's head: who is signed in, which leads to their profile once their username is known. */
+	const HEAD = 'flex items-start gap-3 px-2 py-2';
+	const profile = $derived(account.username ? profileHref(account.username) : undefined);
 
 	const THEMES = [
 		{ value: 'system', label: 'System', icon: MonitorIcon },
@@ -40,6 +45,19 @@
 	type Theme = (typeof THEMES)[number]['value'];
 	const isTheme = (value: string): value is Theme => THEMES.some((theme) => theme.value === value);
 </script>
+
+{#snippet who()}
+	<Avatar id={account.id} photo={account.photo} {mark} size="md" pointerOnly />
+	<div class="flex min-w-0 flex-col">
+		<!-- A name is shown whole, wrapping as it needs, its top level with the avatar's. -->
+		<span class="text-sm leading-5 font-semibold break-words">{account.name}</span>
+		{#if mark}<span class="sr-only">{MARK_LABELS[mark]}</span>{/if}
+		{#if account.username}<span class="text-fg-muted truncate text-xs leading-4">@{account.username}</span>{/if}
+		{#if account.karma}
+			<span class="text-fg-muted text-xs leading-4 tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
+		{/if}
+	</div>
+{/snippet}
 
 <DropdownMenu.Root
 	onOpenChange={(open) => {
@@ -54,18 +72,15 @@
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-64">
-		<div class="flex items-start gap-3 px-2 py-2">
-			<Avatar id={account.id} photo={account.photo} {mark} size="md" pointerOnly />
-			<div class="flex min-w-0 flex-col">
-				<!-- A name is shown whole, wrapping as it needs, its top level with the avatar's. -->
-				<span class="text-sm leading-5 font-semibold break-words">{account.name}</span>
-				{#if mark}<span class="sr-only">{MARK_LABELS[mark]}</span>{/if}
-				{#if account.username}<span class="text-fg-muted truncate text-xs leading-4">@{account.username}</span>{/if}
-				{#if account.karma}
-					<span class="text-fg-muted text-xs leading-4 tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
-				{/if}
-			</div>
-		</div>
+		{#if profile}
+			<DropdownMenu.Item class={HEAD}>
+				{#snippet child({ props })}
+					<a href={profile} {...props}>{@render who()}</a>
+				{/snippet}
+			</DropdownMenu.Item>
+		{:else}
+			<div class={HEAD}>{@render who()}</div>
+		{/if}
 		<DropdownMenu.Separator />
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
@@ -74,7 +89,7 @@
 		</DropdownMenu.Item>
 		<DropdownMenu.Item>
 			{#snippet child({ props })}
-				<a href="/account" {...props}><SettingsIcon />Account settings</a>
+				<a href={ACCOUNT_PATH} {...props}><SettingsIcon />Account settings</a>
 			{/snippet}
 		</DropdownMenu.Item>
 		{#if staff}

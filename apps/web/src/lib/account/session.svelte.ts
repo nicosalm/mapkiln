@@ -24,6 +24,9 @@ export interface Account {
 	displayName?: string;
 	/** Their unique username (PLAN D125), once the profile is read. */
 	username?: string;
+	/** What their profile says of them, and the website it leads to (PLAN D135). */
+	bio?: string;
+	website?: string;
 	/** The photo the person uploaded, shown or not: the avatar picker offers it beside the identicon. */
 	photoKey?: string;
 	/** When the account was made. */
@@ -41,6 +44,8 @@ interface ProfileRow {
 	username: string;
 	photo_key: string | null;
 	photo_shown: boolean;
+	bio: string | null;
+	website: string | null;
 }
 
 /** Supabase's assurance level once both factors are given. */
@@ -124,7 +129,7 @@ export class AccountSession {
 		const { user } = session;
 		const { data } = await client
 			.from('profiles')
-			.select('display_name, username, photo_key, photo_shown')
+			.select('display_name, username, photo_key, photo_shown, bio, website')
 			.eq('id', user.id)
 			.maybeSingle<ProfileRow>();
 		if (turn !== this.applied) return;
@@ -135,6 +140,8 @@ export class AccountSession {
 			photo: data?.photo_shown && data.photo_key ? photoUrl(data.photo_key) : undefined,
 			displayName: data?.display_name ?? undefined,
 			username: data?.username,
+			bio: data?.bio ?? undefined,
+			website: data?.website ?? undefined,
 			photoKey: data?.photo_key ?? undefined,
 			createdAt: user.created_at,
 		};

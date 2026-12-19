@@ -1,7 +1,7 @@
 // The admin area (PLAN D43–D47). A visitor finds none. Against the local Supabase, on demand
 // (`ACCOUNTS=1 pnpm --filter web test:e2e admin`): an account the config does not name finds none
 // either, and the tests' admin, made afresh under the id ADMIN_USER_IDS names, is asked for
-// two-factor, then grants and ends tiers, acts on accounts and worlds, reviews flags and copyright
+// two-factor, then grants and ends tiers, acts on accounts, their profiles and worlds, reviews flags and copyright
 // notices and makes and deletes grant codes, each request kept in the audit log before it ran.
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
@@ -16,6 +16,7 @@ import {
 	freshEmail,
 	makeAccount,
 	remakeAccount,
+	setProfileText,
 	shareWorld,
 	signIn,
 	trashWorld,
@@ -379,6 +380,32 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 			`world.lift_takedown ${world}`,
 		]),
 	);
+});
+
+test('an admin clears an account’s bio and website from its page, each kept in the audit log first', async ({
+	page,
+}) => {
+	await signInAsAdmin(page);
+	const email = freshEmail('bio');
+	const id = await makeAccount(email);
+	await setProfileText(id, { bio: 'Buy followers here.', website: 'https://spam.example' });
+	await page.goto(`/admin/accounts/${id}`);
+	const facts = page.getByRole('region', { name: 'Account' }).locator('dl');
+	await expect(factOf(facts, 'Bio')).toContainText('Buy followers here.');
+
+	await actWithReason(page, factOf(facts, 'Bio'), 'Clear bio', 'Spam');
+	await expect(page.getByRole('status').filter({ hasText: 'Bio cleared.' })).toBeVisible();
+	await expect(factOf(facts, 'Bio')).toHaveText('None');
+	await expect(factOf(facts, 'Website')).toContainText('https://spam.example');
+
+	await actWithReason(page, factOf(facts, 'Website'), 'Clear website', 'Spam');
+	await expect(page.getByRole('status').filter({ hasText: 'Website cleared.' })).toBeVisible();
+	await expect(factOf(facts, 'Website')).toHaveText('None');
+
+	const kept = (await auditedBy(E2E_ADMIN_ID))
+		.filter((row) => row.target_id === id)
+		.map((row) => row.action);
+	expect(kept).toEqual(expect.arrayContaining(['account.clear_bio', 'account.clear_website']));
 });
 
 test('an admin makes a batch of codes, one followed from its link puts an account on its tier, and the batch is deleted but for it, each kept in the audit log first', async ({

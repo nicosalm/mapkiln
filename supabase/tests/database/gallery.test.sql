@@ -1,8 +1,9 @@
 begin;
-select plan(30);
+select plan(31);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
 select tests.age_account(current_setting('t.ada')::uuid);
+select set_config('t.ada_username', (select username from public.profiles where id = current_setting('t.ada')::uuid), true);
 select set_config('t.bo', tests.create_user('Bo')::text, true);
 select tests.age_account(current_setting('t.bo')::uuid);
 select set_config('t.cy', tests.create_user('Cy')::text, true);
@@ -31,7 +32,7 @@ as $$
   select array_agg(g.id order by o.start, g.n)
   from generate_series(0, 6000, 60) as o(start),
        lateral public.gallery(p_order, 60, o.start)
-         with ordinality as g(id, name, description, listed_at, votes, owner_id, owner_name, voted, member, card_drawn_at, n)
+         with ordinality as g(id, name, description, listed_at, votes, owner_id, owner_name, owner_photo, voted, member, card_drawn_at, owner_username, n)
   where g.id = any(p_ids);
 $$;
 -- Listing
@@ -73,6 +74,11 @@ select is(
   (select owner_name from public.gallery_card(current_setting('t.holt')::uuid)),
   'Ada',
   'anyone sees a listed world in the gallery, with its owner''s name'
+);
+select is(
+  (select owner_username from public.gallery_card(current_setting('t.holt')::uuid)),
+  current_setting('t.ada_username'),
+  'and username, which their profile is at'
 );
 select is_empty(
   $$ select 1 from public.gallery_card(current_setting('t.fen')::uuid) $$,

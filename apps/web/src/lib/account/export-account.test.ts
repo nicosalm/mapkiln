@@ -50,6 +50,7 @@ const ACCOUNT: Account = {
 	email: 'ada@example.com',
 	name: 'Ada',
 	username: 'ada',
+	bio: 'Maps of cold seas.',
 };
 
 function world(
@@ -117,6 +118,8 @@ describe('accountArchive', () => {
 			email: 'ada@example.com',
 			displayName: null,
 			username: 'ada',
+			bio: 'Maps of cold seas.',
+			website: null,
 		});
 		expect(records.worlds).toEqual([
 			{ id: 'w1', name: 'Holt', role: 'owner', owner: 'you', inTrash: false },

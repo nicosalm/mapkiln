@@ -1,18 +1,18 @@
 <!--
-	Account settings (PLAN D98): the profile (D54), with the mark, the day the account was made and
-	its karma (D86, D91); the ways to sign in, passkeys among them, and two-factor (D53); the plan
+	Account settings (PLAN D98): the profile (D54), with the mark, the day the account was made, its
+	karma (D86, D91), and the bio and website its public profile shows (D135); the ways to sign in, passkeys among them, and two-factor (D53); the plan
 	and a code to redeem (D87, D88); and export and delete (D38).
 -->
 <script lang="ts">
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import { SITE } from '@map/shared';
 	import { deleteAccount, downloadAccountArchive, WorldNotArchivedError } from '#lib/account/export-account.js';
-	import { DISPLAY_NAME_MAX_LENGTH, USERNAME_MAX_LENGTH } from '#lib/account/limits.js';
+	import { BIO_MAX_LENGTH, DISPLAY_NAME_MAX_LENGTH, USERNAME_MAX_LENGTH, WEBSITE_MAX_LENGTH } from '#lib/account/limits.js';
 	import { shownMark } from '#lib/account/marks.js';
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { photoUrl } from '#lib/account/photo.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
-	import { AccountSettings, type ErrorPlace, USERNAME_FORM } from '#lib/account/settings.svelte.js';
+	import { AccountSettings, bioOf, type ErrorPlace, USERNAME_FORM, websiteOf } from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { signOut } from '#lib/account/sign-out.js';
 	import { CHECKOUT_DONE, CHECKOUT_PARAM, SUBSCRIBED_HINT } from '#lib/billing/supporter.js';
@@ -26,10 +26,11 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
-	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { CloudError, signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
@@ -40,13 +41,14 @@
 	const SIGNED_IN_HERE = 'Signed in here';
 	/** Why Save does nothing: the field holds what is saved. */
 	const NO_CHANGES = 'No changes';
-	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
 	const client = supabase();
 	let settings = $state<AccountSettings | undefined>(undefined);
 	let displayName = $state('');
 	let username = $state('');
+	let bio = $state('');
+	let website = $state('');
 	let twoFactorCode = $state('');
 	let exporting = $state(false);
 	let deleting = $state(false);
@@ -62,6 +64,8 @@
 		settings = new AccountSettings(client, account.id, () => accountSession.refresh());
 		displayName = account.displayName ?? '';
 		username = account.username ?? '';
+		bio = account.bio ?? '';
+		website = account.website ?? '';
 		void settings.load();
 	});
 
@@ -105,6 +109,12 @@
 	const mark = $derived(shownMark(ownMarks.value));
 	const nameChanged = $derived(displayName.trim() !== (accountSession.account?.displayName ?? ''));
 	const usernameChanged = $derived(username.trim() !== (accountSession.account?.username ?? ''));
+	const bioChanged = $derived(bioOf(bio) !== (accountSession.account?.bio ?? null));
+	/** A website typed as it is kept, so `ada.example` after saving reads as the `https://ada.example/` saved. */
+	const websiteChanged = $derived.by(() => {
+		const kept = websiteOf(website);
+		return kept === 'invalid' || kept.website !== (accountSession.account?.website ?? null);
+	});
 </script>
 
 {#snippet errorIn(place: ErrorPlace)}
@@ -204,6 +214,59 @@
 							<LengthCount id="username-count" value={username} max={USERNAME_MAX_LENGTH} />
 						</span>
 						{@render errorIn('username')}
+					</form>
+					<form
+						class="flex max-w-md flex-col gap-2"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void settings?.saveBio(bio);
+						}}
+					>
+						<label for="bio" class="font-medium">Bio</label>
+						<div class="flex items-start gap-2">
+							<Textarea
+								id="bio"
+								bind:value={() => bio, (typed) => (bio = typed.replace(/[\r\n]+/g, ' '))}
+								maxlength={BIO_MAX_LENGTH}
+								rows={2}
+								class="min-h-0 resize-none"
+								aria-describedby="bio-count"
+								aria-invalid={settings.error?.at === 'bio' || undefined}
+								onkeydown={(event) => {
+									if (event.key === 'Enter') {
+										event.preventDefault();
+										event.currentTarget.form?.requestSubmit();
+									}
+								}}
+							/>
+							<UnavailableButton type="submit" variant="outline" disabled={settings.busy} unavailable={bioChanged ? undefined : NO_CHANGES}>Save</UnavailableButton>
+						</div>
+						<LengthCount id="bio-count" value={bio} max={BIO_MAX_LENGTH} />
+						{@render errorIn('bio')}
+					</form>
+					<form
+						class="flex max-w-md flex-col gap-2"
+						onsubmit={(event) => {
+							event.preventDefault();
+							void settings?.saveWebsite(website);
+						}}
+					>
+						<label for="website" class="font-medium">Website</label>
+						<div class="flex gap-2">
+							<Input
+								id="website"
+								inputmode="url"
+								bind:value={website}
+								maxlength={WEBSITE_MAX_LENGTH}
+								placeholder="example.com"
+								autocomplete="url"
+								autocapitalize="none"
+								spellcheck={false}
+								aria-invalid={settings.error?.at === 'website' || undefined}
+							/>
+							<UnavailableButton type="submit" variant="outline" disabled={settings.busy} unavailable={websiteChanged ? undefined : NO_CHANGES}>Save</UnavailableButton>
+						</div>
+						{@render errorIn('website')}
 					</form>
 					{#if karma.value}
 						<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 text-sm">

@@ -10,7 +10,7 @@
 	import { PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 
-	const UPDATED = '2026-12-09';
+	const UPDATED = '2026-12-19';
 	const SECTIONS = [
 		{ id: 'stores', label: 'What MapKiln stores' },
 		{ id: 'browser', label: 'In your browser' },
@@ -118,6 +118,8 @@
 			<strong>The people you share with.</strong> The people in a world see each other’s display name, photo and mark, and
 			where each is working while they are in it. Someone who opens a world by its link or from the gallery is shown none of
 			the people in it. A listed world shows its owner’s display name, and the photo they show, to everyone.
+			Your profile shows everyone your display name, username and photo, the bio and website you add, your karma,
+			the month you joined, a Supporter label while you hold Supporter, your badges and the worlds you list.
 		</p>
 		<p>
 			<strong>The companies MapKiln runs on.</strong> Each handles your data only to do its part:

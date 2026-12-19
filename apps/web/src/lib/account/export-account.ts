@@ -61,6 +61,8 @@ export async function accountArchive(
 			email: account.email,
 			displayName: account.displayName ?? null,
 			username: account.username ?? null,
+			bio: account.bio ?? null,
+			website: account.website ?? null,
 		},
 		worlds: worlds.map((world) => ({
 			id: world.id,

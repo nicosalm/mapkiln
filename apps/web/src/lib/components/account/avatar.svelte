@@ -59,7 +59,8 @@
 	{/if}
 	{#if mark}
 		{#snippet glyph()}
-			<FlameIcon class="text-mark-staff size-full" />
+			<!-- Its color holds inside a menu item, whose focus recolors all it holds. -->
+			<FlameIcon class="text-mark-staff! size-full" />
 		{/snippet}
 		{#if tooltip}
 			<Tooltip.Root>

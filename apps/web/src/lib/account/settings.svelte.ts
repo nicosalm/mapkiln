@@ -1,14 +1,16 @@
-// What a person changes about their own account (PLAN D53, D54): their name, the photo on their
-// avatar or their identicon in its place, and their passkeys. The ways they sign in are read from
+// What a person changes about their own account (PLAN D53, D54, D135): their name, their bio and
+// website, the photo on their avatar or their identicon in its place, and their passkeys. The ways they sign in are read from
 // their Supabase user.
 import type { PasskeyListItem, UserIdentity } from '@supabase/supabase-js';
 import { notify } from '../notify';
 import type { Supabase } from '../supabase/types';
 import {
+	BIO_MAX_LENGTH,
 	DISPLAY_NAME_MAX_LENGTH,
 	NAME_CHANGES_PER_DAY,
 	USERNAME_MAX_LENGTH,
 	USERNAME_MIN_LENGTH,
+	WEBSITE_MAX_LENGTH,
 } from './limits';
 import { isPhotoRefusal, PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
 
@@ -94,7 +96,11 @@ export const USERNAME_REFUSED: Record<UsernameRefusal, string> = {
 async function writeProfile(
 	client: Supabase,
 	userId: string,
-	values: { display_name: string | null } | { username: string },
+	values:
+		| { display_name: string | null }
+		| { username: string }
+		| { bio: string | null }
+		| { website: string | null },
 ): Promise<{ outcome: 'saved' | HintedRefusal | 'failed'; code?: string }> {
 	const { error } = await client.from('profiles').update(values).eq('id', userId);
 	if (!error) return { outcome: 'saved' };
@@ -124,6 +130,46 @@ async function writeUsername(
 	return code === CHECK_VIOLATION ? 'invalid' : 'failed';
 }
 
+/** A bio as it is kept: one line, its spaces collapsed, cut to fit. Left empty, the profile has none. */
+export function bioOf(typed: string): string | null {
+	const line = typed
+		.replace(/[\p{Cc}\s]+/gu, ' ')
+		.trim()
+		.slice(0, BIO_MAX_LENGTH)
+		.trim();
+	return line || null;
+}
+
+const WEB_SCHEMES = new Set(['http:', 'https:']);
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/**
+ * A website as it is kept: an http or https address, `https://` put before one typed without a
+ * scheme. Left empty, the profile has none; anything else that is not a page's address is refused.
+ */
+export function websiteOf(typed: string): { website: string | null } | 'invalid' {
+	const trimmed = typed.trim();
+	if (!trimmed) return { website: null };
+	if (/\s/.test(trimmed)) return 'invalid';
+	let url: URL;
+	try {
+		url = new URL(SCHEME.test(trimmed) ? trimmed : `https://${trimmed}`);
+	} catch {
+		return 'invalid';
+	}
+	const website = url.href;
+	if (
+		!WEB_SCHEMES.has(url.protocol) ||
+		!url.hostname.includes('.') ||
+		website.length > WEBSITE_MAX_LENGTH
+	) {
+		return 'invalid';
+	}
+	return { website };
+}
+
+export const WEBSITE_INVALID = `Enter a web address, such as example.com, of up to ${WEBSITE_MAX_LENGTH} characters.`;
+
 const SAVE_FAILED = 'That did not save. Try again.';
 const TWO_FACTOR_FAILED = 'Two-factor did not change. Try again.';
 const WRONG_CODE = 'That code is not right. Check your authenticator app and try again.';
@@ -151,7 +197,7 @@ const PASSKEY_FAILED = 'The passkey was not added. Try again.';
 const CANCELLED_PASSKEY = 'NotAllowedError';
 
 /** The part of the account page an error is shown in. */
-export type ErrorPlace = 'displayName' | 'username' | 'avatar' | 'signIn';
+export type ErrorPlace = 'displayName' | 'username' | 'bio' | 'website' | 'avatar' | 'signIn';
 
 export class AccountSettings {
 	identities = $state<SignInIdentity[]>([]);
@@ -203,6 +249,28 @@ export class AccountSettings {
 			if (written !== 'saved') return USERNAME_REFUSED[written];
 			await this.onProfileSaved();
 			notify.success('Username saved');
+			return true;
+		});
+	}
+
+	async saveBio(typed: string): Promise<void> {
+		await this.run('bio', SAVE_FAILED, async () => {
+			const { outcome } = await writeProfile(this.client, this.userId, { bio: bioOf(typed) });
+			if (outcome !== 'saved') return false;
+			await this.onProfileSaved();
+			notify.success('Bio saved');
+			return true;
+		});
+	}
+
+	async saveWebsite(typed: string): Promise<void> {
+		await this.run('website', SAVE_FAILED, async () => {
+			const kept = websiteOf(typed);
+			if (kept === 'invalid') return WEBSITE_INVALID;
+			const { outcome } = await writeProfile(this.client, this.userId, kept);
+			if (outcome !== 'saved') return false;
+			await this.onProfileSaved();
+			notify.success('Website saved');
 			return true;
 		});
 	}

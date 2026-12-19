@@ -41,6 +41,21 @@ describe('a world’s card in the gallery', () => {
 		await expect.element(page.getByText('No preview')).toBeVisible();
 	});
 
+	it('leads from its owner’s name to their profile, above the world’s own link', async () => {
+		await shown({ ...card, owner: { ...card.owner, username: 'ada_lane' } });
+		const owner = page.getByRole('link', { name: 'Ada Lane' });
+		await expect.element(owner).toHaveAttribute('href', '/u/ada_lane');
+		const box = owner.element().getBoundingClientRect();
+		const pointed = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+		expect(pointed?.closest('a')).toBe(owner.element());
+	});
+
+	it('names an owner whose username it was not given without a link', async () => {
+		await shown(card);
+		await expect.element(page.getByText('Ada Lane')).toBeVisible();
+		expect(page.getByRole('link', { name: 'Ada Lane' }).elements()).toEqual([]);
+	});
+
 	// Regression: a picture that could not be read stood as the browser's broken image.
 	it('says there is no preview when the picture cannot be loaded', async () => {
 		await shown({ ...card, cardDrawnAtMs: 1 });

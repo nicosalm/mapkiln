@@ -1,9 +1,16 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { notify } from '../notify';
-import { DISPLAY_NAME_MAX_LENGTH } from './limits';
+import { BIO_MAX_LENGTH, DISPLAY_NAME_MAX_LENGTH, WEBSITE_MAX_LENGTH } from './limits';
 import { PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
-import { AccountSettings, currentSignIn, NAME_REFUSED, USERNAME_REFUSED } from './settings.svelte';
+import {
+	AccountSettings,
+	bioOf,
+	currentSignIn,
+	NAME_REFUSED,
+	USERNAME_REFUSED,
+	websiteOf,
+} from './settings.svelte';
 
 const QR_SIDE_PX = 10;
 /** A QR code's SVG as Supabase draws it, colors written with `#`. */
@@ -367,5 +374,31 @@ describe('two-factor', () => {
 		await settings.cancelTwoFactor();
 		expect(settings.enrollment).toBeUndefined();
 		expect(mfa.unenroll).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('a bio and a website as they are kept', () => {
+	it('keeps a bio on one line, its spaces collapsed and cut to fit, none when left empty', () => {
+		expect(bioOf('  Maps of\ncold   seas.  ')).toBe('Maps of cold seas.');
+		expect(bioOf('a'.repeat(BIO_MAX_LENGTH + 5))).toHaveLength(BIO_MAX_LENGTH);
+		expect(bioOf(' \n ')).toBeNull();
+	});
+
+	it('puts https before a website typed without a scheme, and keeps one typed with http', () => {
+		expect(websiteOf('ada.example/maps')).toEqual({ website: 'https://ada.example/maps' });
+		expect(websiteOf(' http://ada.example ')).toEqual({ website: 'http://ada.example/' });
+		expect(websiteOf('')).toEqual({ website: null });
+	});
+
+	it('refuses what is not a page’s address', () => {
+		for (const typed of [
+			'javascript:alert(1)',
+			'mailto:ada@example.com',
+			'localhost',
+			'https://no-dot',
+			'two words.example',
+			`https://a.example/${'a'.repeat(WEBSITE_MAX_LENGTH)}`,
+		])
+			expect(websiteOf(typed), typed).toBe('invalid');
 	});
 });

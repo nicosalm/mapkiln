@@ -20,7 +20,7 @@
 	import Paged from '#lib/components/admin/paged.svelte';
 	import ReasonAction from '#lib/components/admin/reason-action.svelte';
 	import { pageHref } from '#lib/paging.js';
-	import { FACT_ROWS, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { FACT_ROWS, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -34,8 +34,12 @@
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const date = (iso: string) => DATE.format(new Date(iso));
 	const count = (value: number, one: string, many: string) => `${value.toLocaleString('en-US')} ${value === 1 ? one : many}`;
-	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const yesNo = (yes: boolean) => (yes ? 'Yes' : 'No');
+	/** What a profile says that staff may clear (PLAN D135). */
+	const PROFILE_TEXTS = [
+		{ field: 'bio', label: 'Bio' },
+		{ field: 'website', label: 'Website' },
+	] as const;
 </script>
 
 <svelte:head>
@@ -81,6 +85,25 @@
 				{/if}
 				{#if form?.photo}<span role="alert" class="text-danger-text text-sm">{form.photo}</span>{/if}
 			</dd>
+			{#each PROFILE_TEXTS as text (text.field)}
+				<dt class="text-fg-muted">{text.label}</dt>
+				<dd class="flex flex-col items-end gap-2">
+					{#if account[text.field]}
+						<span class="break-all">{account[text.field]}</span>
+						<ReasonAction
+							label="Clear {text.label.toLowerCase()}"
+							title="Clear this account’s {text.label.toLowerCase()}"
+							says="Removes it from the profile. The account may write another."
+							action="?/{text.field}"
+							fields={{}}
+							destructive
+						/>
+					{:else}
+						None
+					{/if}
+					{#if form?.[text.field]}<span role="alert" class="text-danger-text text-sm">{form[text.field]}</span>{/if}
+				</dd>
+			{/each}
 			<dt class="text-fg-muted">Joined</dt>
 			<dd>{date(account.createdAt)}</dd>
 			<dt class="text-fg-muted">Last seen</dt>

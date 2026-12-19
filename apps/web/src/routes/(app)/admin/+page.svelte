@@ -13,7 +13,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { pageHref } from '#lib/paging.js';
-	import { PAGE_CARD, PAGE_COLUMN } from '#lib/styles/surfaces.js';
+	import { PAGE_CARD, PAGE_COLUMN, TAG } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -23,7 +23,6 @@
 	const date = (iso: string) => DATE.format(new Date(iso));
 	const ROW =
 		'hover:bg-surface-hover focus-visible:ring-focus-ring/50 flex items-center gap-3 px-4 py-3 outline-none focus-visible:ring-3';
-	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 </script>
 
 <svelte:head>

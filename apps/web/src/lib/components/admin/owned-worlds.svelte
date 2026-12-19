@@ -7,13 +7,13 @@
 	import { formatBytes } from '../../admin/format';
 	import { OPEN_TO_READ_SAYS, WORLD_FORM } from '../../admin/forms';
 	import type { OwnedWorld } from '../../server/admin/accounts';
+	import { TAG } from '../../styles/surfaces.js';
 	import { Input } from '../ui/input/index.js';
 	import ReasonAction from './reason-action.svelte';
 
 	let { worlds, message }: { worlds: readonly OwnedWorld[]; message?: string } = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 	const VISIBILITY = { private: 'Private', link: 'Anyone with the link', listed: 'In the gallery' } as const;
 </script>
 

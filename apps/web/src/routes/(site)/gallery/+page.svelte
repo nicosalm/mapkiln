@@ -11,7 +11,7 @@
 	import { GALLERY_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { FIRST_SCREEN_CARDS, GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder, voteForWorld } from '#lib/gallery/gallery.js';
+	import { cardVote, FIRST_SCREEN_CARDS, GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { galleryHref } from '#lib/gallery/pages.js';
 	import { notify } from '#lib/notify.js';
@@ -43,14 +43,6 @@
 			}
 			notify.success(`${name} is now ${VISIBILITY_LABELS[visibility].toLowerCase()}`);
 			await invalidateAll();
-		};
-	}
-
-	function voteFor(worldId: string) {
-		return async (up: boolean) => {
-			const client = cloudContext()?.client;
-			if (!client) throw new Error('No cloud to vote in');
-			return voteForWorld(client, worldId, up);
 		};
 	}
 </script>
@@ -85,7 +77,7 @@
 					{card}
 					{mark}
 					signInHref={signIn}
-					vote={voteFor(card.id)}
+					vote={cardVote(card.id)}
 					eager={i < FIRST_SCREEN_CARDS}
 					onvisibility={card.owner.id === ownerId ? visibilityOf(card.id, card.name) : undefined}
 					reportable={ownerId !== undefined && card.owner.id !== ownerId}

@@ -31,12 +31,11 @@
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { voteForWorld } from '#lib/gallery/gallery.js';
+	import { cardVote } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
-	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
@@ -141,14 +140,6 @@
 	const STRETCHED = 'outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-focus-ring/50';
 
 	let { data }: PageProps = $props();
-
-	function voteFor(worldId: string) {
-		return async (up: boolean) => {
-			const client = cloudContext()?.client;
-			if (!client) throw new Error('No cloud to vote in');
-			return voteForWorld(client, worldId, up);
-		};
-	}
 </script>
 
 <svelte:head>
@@ -246,7 +237,7 @@
 		</div>
 		<ul class="grid grid-cols-2 gap-4 lg:grid-cols-4">
 			{#each data.favorites as { card, mark } (card.id)}
-				<GalleryCard {card} {mark} signInHref={signInHref(page.url)} vote={voteFor(card.id)} />
+				<GalleryCard {card} {mark} signInHref={signInHref(page.url)} vote={cardVote(card.id)} />
 			{/each}
 		</ul>
 	</SiteBand>

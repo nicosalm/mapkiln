@@ -105,6 +105,8 @@ const AccountSchema = z.object({
 	displayName: z.string().nullable(),
 	username: z.string(),
 	photo: z.string().nullable(),
+	bio: z.string().nullable(),
+	website: z.string().nullable(),
 	createdAt: z.string(),
 	lastSignInAt: z.string().nullable(),
 	lastSeenAt: z.string().nullable(),
@@ -276,6 +278,23 @@ export async function setSuspended(
 /** Takes an account's photo down (PLAN D54); whether it had one. Postgres has the room delete it from R2. */
 export async function removePhoto(service: Supabase, accountId: string): Promise<boolean> {
 	const { data, error } = await service.rpc('admin_remove_photo', { p_user: accountId });
+	if (error) throw new Error(error.message);
+	return data === true;
+}
+
+/** What a profile says that staff may clear (PLAN D135). */
+export type ProfileText = 'bio' | 'website';
+
+/** Clears an account's bio or website, which its owner may write again; whether there was one. */
+export async function clearProfileText(
+	service: Supabase,
+	accountId: string,
+	field: ProfileText,
+): Promise<boolean> {
+	const { data, error } = await service.rpc('admin_clear_profile', {
+		p_user: accountId,
+		p_field: field,
+	});
 	if (error) throw new Error(error.message);
 	return data === true;
 }

@@ -1,9 +1,10 @@
 <!--
 	A listed world in the gallery (PLAN D86, D101), drawn as a world's card on the worlds page is:
-	its picture as the server drew it, its name and description, its owner with their mark, and its
-	votes. The name's link opens the world's live view at its own address and stretches over the
-	whole card for the pointer; the vote, and on a world of one's own the menu that sets its
-	visibility, or for anyone else signed in the report of the world and of its owner, stand above it.
+	its picture as the server drew it, its name and description, its owner with their mark, their
+	name leading to their profile (D135), and its votes. The world's name opens its live view at
+	its own address and stretches over the whole card for the pointer; the owner's name, the vote,
+	and on a world of one's own the menu that sets its visibility, or for anyone else signed in the
+	report of the world and of its owner, stand above it.
 -->
 <script lang="ts">
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
@@ -21,6 +22,7 @@
 	import { VISIBILITIES, VISIBILITY_LABELS } from '../worlds/visibility';
 	import WorldPicture from '../worlds/world-picture.svelte';
 	import type { GalleryCard } from './gallery';
+	import { profileHref } from './profile';
 	import VoteButton from './vote-button.svelte';
 
 	let {
@@ -70,7 +72,17 @@
 		<div class="mt-auto flex items-center justify-between gap-3 pt-2">
 			<span class="flex min-w-0 items-center gap-2 text-xs">
 				<span class="relative flex"><PersonMenu person={card.owner} {mark} {reportable} /></span>
-				<span class="truncate">{card.owner.name ?? UNNAMED_USER}</span>
+				{#if card.owner.username}
+					<!-- Above the name's link, which stretches over the card. -->
+					<a
+						href={profileHref(card.owner.username)}
+						class="focus-visible:ring-focus-ring/50 relative truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+					>
+						{card.owner.name ?? UNNAMED_USER}
+					</a>
+				{:else}
+					<span class="truncate">{card.owner.name ?? UNNAMED_USER}</span>
+				{/if}
 			</span>
 			<div class="relative flex shrink-0 items-center gap-1">
 				<VoteButton worldName={card.name} votes={card.votes} voted={card.voted} member={card.member} {signInHref} {vote} />

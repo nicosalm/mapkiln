@@ -278,6 +278,7 @@ export type Database = {
 			};
 			profiles: {
 				Row: {
+					bio: string | null;
 					created_at: string;
 					display_name: string | null;
 					id: string;
@@ -286,9 +287,11 @@ export type Database = {
 					photo_shown: boolean;
 					suspended_at: string | null;
 					username: string;
+					website: string | null;
 				};
 				ComputedFields: never;
 				Insert: {
+					bio?: string | null;
 					created_at?: string;
 					display_name?: string | null;
 					id: string;
@@ -297,8 +300,10 @@ export type Database = {
 					photo_shown?: boolean;
 					suspended_at?: string | null;
 					username: string;
+					website?: string | null;
 				};
 				Update: {
+					bio?: string | null;
 					created_at?: string;
 					display_name?: string | null;
 					id?: string;
@@ -307,6 +312,7 @@ export type Database = {
 					photo_shown?: boolean;
 					suspended_at?: string | null;
 					username?: string;
+					website?: string | null;
 				};
 				Relationships: [];
 			};
@@ -799,6 +805,7 @@ export type Database = {
 				}[];
 			};
 			admin_batches: { Args: { p_limit: number; p_offset: number }; Returns: Json };
+			admin_clear_profile: { Args: { p_field: string; p_user: string }; Returns: boolean };
 			admin_counter_notice: { Args: { p_world: string }; Returns: Json };
 			admin_delete_account: { Args: { p_user: string }; Returns: undefined };
 			admin_delete_codes: { Args: { p_batch: string }; Returns: Json };
@@ -908,6 +915,7 @@ export type Database = {
 					owner_id: string;
 					owner_name: string;
 					owner_photo: string;
+					owner_username: string;
 					voted: boolean;
 					votes: number;
 				}[];
@@ -924,6 +932,7 @@ export type Database = {
 					owner_id: string;
 					owner_name: string;
 					owner_photo: string;
+					owner_username: string;
 					voted: boolean;
 					votes: number;
 				}[];
@@ -998,6 +1007,7 @@ export type Database = {
 				}[];
 			};
 			note_seen: { Args: Record<PropertyKey, never>; Returns: undefined };
+			profile: { Args: { p_cards: number; p_username: string }; Returns: Json };
 			public_card: { Args: { p_world_id: string }; Returns: string };
 			public_world: {
 				Args: { p_token: string };

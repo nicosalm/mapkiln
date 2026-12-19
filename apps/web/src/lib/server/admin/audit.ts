@@ -10,6 +10,8 @@ export type AdminAction =
 	| 'account.unsuspend'
 	| 'account.delete'
 	| 'account.remove_photo'
+	| 'account.clear_bio'
+	| 'account.clear_website'
 	| 'entitlement.grant'
 	| 'entitlement.end'
 	| 'world.transfer'

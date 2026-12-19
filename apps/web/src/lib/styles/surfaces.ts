@@ -100,6 +100,8 @@ export const PAGE_PANEL = `${PAGE_CARD} flex flex-col`;
 export const PAGE_PANEL_HEADER =
 	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
 export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';
+/** A word that labels what it stands beside, as a pill: a plan, a role, where one signed in. */
+export const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 /**
  * Figures as rows, each named on the left and given on the right, a rule between them: the admin
  * area's facts, as its stats are listed. On a `<dl>` of `<dt>` and `<dd>` pairs.

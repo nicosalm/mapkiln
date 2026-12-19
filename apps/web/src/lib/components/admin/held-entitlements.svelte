@@ -6,6 +6,7 @@
 	import { TIER_LABELS } from '../../account/plan';
 	import { END_FORM } from '../../admin/forms';
 	import type { HeldEntitlement } from '../../server/admin/accounts';
+	import { TAG } from '../../styles/surfaces.js';
 	import ReasonAction from './reason-action.svelte';
 
 	let {
@@ -20,7 +21,6 @@
 		purchase: 'Purchased',
 		promo: 'Redeemed code',
 	};
-	const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 
 	const nameOf = (held: HeldEntitlement) =>
 		held.tier ? TIER_LABELS[held.tier] : 'Custom grants';

@@ -7,12 +7,14 @@ import { requireAdmin } from '#lib/server/admin/access.js';
 import {
 	accountNamed,
 	accountWorlds,
+	clearProfileText,
 	confirmsDeletion,
 	deleteAccount,
 	endGrant,
 	grantTo,
 	loadAccount,
 	ownedWorld,
+	type ProfileText,
 	parseEnd,
 	parseGrant,
 	parseReason,
@@ -24,7 +26,7 @@ import {
 	transferWorld,
 	viewToken,
 } from '#lib/server/admin/accounts.js';
-import { audited } from '#lib/server/admin/audit.js';
+import { type AdminAction, audited } from '#lib/server/admin/audit.js';
 import { requireService } from '#lib/server/admin/service.js';
 import { isStaff } from '#lib/server/staff.js';
 import { viewLink } from '#lib/worlds/links.js';
@@ -85,6 +87,33 @@ async function standing({ locals, params, request }: RequestEvent, suspended: bo
 		() => setSuspended(service, id, suspended),
 	);
 	return { done: suspended ? 'Account suspended.' : 'Suspension ended.' };
+}
+
+const CLEARED: Record<ProfileText, { action: AdminAction; done: string; none: string }> = {
+	bio: { action: 'account.clear_bio', done: 'Bio cleared.', none: 'This account has no bio.' },
+	website: {
+		action: 'account.clear_website',
+		done: 'Website cleared.',
+		none: 'This account has no website.',
+	},
+};
+
+/** Clears a bio or a website, audited with its reason before it runs. */
+async function clearText({ locals, params, request }: RequestEvent, field: ProfileText) {
+	const adminId = requireAdmin(locals);
+	const service = requireService();
+	const id = accountIdOf(params);
+	const reason = parseReason(await request.formData());
+	if (!reason) return fail(HTTP.invalid, { [field]: 'Enter a reason.' });
+	const { action, done, none } = CLEARED[field];
+	const cleared = await audited(
+		service,
+		adminId,
+		{ action, targetType: 'account', targetId: id, reason },
+		() => clearProfileText(service, id, field),
+	);
+	if (!cleared) return fail(HTTP.conflict, { [field]: none });
+	return { done };
 }
 
 export const actions: Actions = {
@@ -222,6 +251,10 @@ export const actions: Actions = {
 		if (!removed) return fail(HTTP.conflict, { photo: 'This account has no photo.' });
 		return { done: 'Photo removed.' };
 	},
+
+	bio: async (event) => clearText(event, 'bio'),
+
+	website: async (event) => clearText(event, 'website'),
 
 	restore: async ({ locals, params, request }) => {
 		const adminId = requireAdmin(locals);
