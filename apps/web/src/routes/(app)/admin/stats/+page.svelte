@@ -123,6 +123,8 @@
 	const CELL = 'py-2 pr-6 align-baseline';
 	const NUMBER = 'py-2 text-right align-baseline whitespace-nowrap tabular-nums';
 	const LINK = 'underline underline-offset-2';
+	/** A name cut to one line where long: the account's or world's own page shows it whole. */
+	const CUT = 'block truncate';
 	const TAG = 'text-fg-muted ml-2 rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 </script>
 
@@ -217,9 +219,14 @@
 						<tbody class="divide-y">
 							{#each stats.largestWorlds as world (world.id)}
 								<tr>
-									<td class={CELL}>{world.name}{#if world.deletedAt}<span class={TAG}>In the trash</span>{/if}</td>
-									<td class="{CELL} break-all">
-										<a href="/admin/accounts/{world.ownerId}" class={LINK}>{world.ownerName ?? world.ownerEmail ?? UNNAMED}</a>
+									<td class={CELL}>
+										<span class="flex items-center">
+											<span class="{CUT} max-w-48">{world.name}</span>
+											{#if world.deletedAt}<span class={TAG}>In the trash</span>{/if}
+										</span>
+									</td>
+									<td class={CELL}>
+										<a href="/admin/accounts/{world.ownerId}" class="{LINK} {CUT} max-w-40">{world.ownerName ?? world.ownerEmail ?? UNNAMED}</a>
 									</td>
 									<td class="{NUMBER} pr-6">{formatBytes(world.docBytes)}</td>
 									<td class={NUMBER}>{shareOfLimit(world.docBytes)}</td>
@@ -247,8 +254,8 @@
 						<tbody class="divide-y">
 							{#each stats.mostKarma as account (account.id)}
 								<tr>
-									<td class="{CELL} break-all">
-										<a href="/admin/accounts/{account.id}" class={LINK}>{account.name ?? account.email ?? UNNAMED}</a>
+									<td class={CELL}>
+										<a href="/admin/accounts/{account.id}" class="{LINK} {CUT} max-w-64">{account.name ?? account.email ?? UNNAMED}</a>
 									</td>
 									<td class={NUMBER}>{count(account.karma)}</td>
 								</tr>
