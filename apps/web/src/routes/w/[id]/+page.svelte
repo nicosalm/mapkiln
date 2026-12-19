@@ -473,7 +473,7 @@
 				[SHORTCUTS.fit]: run((editor) => editor.fitWorld()),
 				[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1), held),
 				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),
-				[SHORTCUTS.grid]: run((editor) => editor.toggleGrid()),
+				[SHORTCUTS.grid]: run((editor) => editor.cycleGrid()),
 				[SHORTCUTS.find]: run(() => find?.show()),
 				[SHORTCUTS.keys]: run(() => (keysOpen = true)),
 				[SHORTCUTS.nameHidden]: run((editor) => editor.toggleBarName()),

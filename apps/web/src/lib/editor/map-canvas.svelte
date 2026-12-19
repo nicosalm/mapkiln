@@ -14,6 +14,8 @@
 		CLICK_SLOP_PX,
 		GHOST_MARK_ALPHA,
 		GHOST_NAME_ALPHA,
+		GRID_DOT_ALPHA,
+		GRID_DOT_RADIUS_PX,
 		GRID_LINE_ALPHA,
 		GRID_LINE_WIDTH_PX,
 		KEY_POINTER_LEAP_PX,
@@ -708,18 +710,23 @@
 
 	$effect(() => {
 		if (!renderer || !tokens) return;
+		const mode = editor.gridMode;
+		const dots = mode === 'dots';
+		const alpha = dots ? GRID_DOT_ALPHA : GRID_LINE_ALPHA;
 		renderer.setGrid(
-			editor.gridShown
-				? {
+			mode === 'off'
+				? undefined
+				: {
 						levels: editor.gridLevels.map((level) => ({
 							spacingM: level.meters,
-							alpha: level.strength * GRID_LINE_ALPHA,
+							alpha: level.strength * alpha,
 						})),
 						extent: editor.bounds,
 						color: toHex(tokens.grid),
-						lineWidthPx: GRID_LINE_WIDTH_PX,
-					}
-				: undefined,
+						mark: dots
+							? { kind: 'dots', radiusPx: GRID_DOT_RADIUS_PX }
+							: { kind: 'lines', widthPx: GRID_LINE_WIDTH_PX },
+					},
 		);
 	});
 

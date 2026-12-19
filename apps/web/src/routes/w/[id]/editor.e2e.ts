@@ -440,7 +440,7 @@ test('presses the button the keyboard is on with Space, and still moves the map 
 	const grid = page.getByRole('button', { name: 'Show grid' });
 	await grid.focus();
 	await page.keyboard.press('Space');
-	await expect(page.getByRole('button', { name: 'Hide grid' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Show dot grid' })).toBeVisible();
 
 	// A tool clicked keeps the keyboard, and Space held then moves the map: nothing is painted.
 	await page.getByRole('radio', { name: 'Land' }).click();
@@ -661,9 +661,14 @@ test('begins a world with a starter continent, painted as strokes that are paint
 	await expect(canvas).toHaveAttribute('data-op-count', String(begun + 1));
 });
 
-test('toggles the alignment grid and remembers it', async ({ page }) => {
+test('steps the alignment grid through lines, dots and off, and remembers it', async ({ page }) => {
 	await newWorld(page);
 	await page.getByRole('button', { name: 'Show grid' }).click();
+	await expect(page.getByRole('button', { name: 'Show dot grid' })).toHaveAttribute(
+		'aria-pressed',
+		'true',
+	);
+	await page.keyboard.press("ControlOrMeta+'");
 	await expect(page.getByRole('button', { name: 'Hide grid' })).toHaveAttribute(
 		'aria-pressed',
 		'true',

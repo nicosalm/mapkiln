@@ -1,28 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { gridActionLabel, readGridShown, saveGridShown } from './grid';
+import { gridActionLabel, nextGridMode, readGridMode, saveGridMode } from './grid';
 
 describe('the alignment grid', () => {
+	it('steps from off to lines to dots and back to off', () => {
+		expect(nextGridMode('off')).toBe('lines');
+		expect(nextGridMode('lines')).toBe('dots');
+		expect(nextGridMode('dots')).toBe('off');
+	});
+
 	it('names what the next click does', () => {
-		expect(gridActionLabel(false)).toBe('Show grid');
-		expect(gridActionLabel(true)).toBe('Hide grid');
+		expect(gridActionLabel('off')).toBe('Show grid');
+		expect(gridActionLabel('lines')).toBe('Show dot grid');
+		expect(gridActionLabel('dots')).toBe('Hide grid');
 	});
 
 	it('remembers the choice and ignores anything else stored', () => {
-		saveGridShown(true);
-		expect(readGridShown()).toBe(true);
-		saveGridShown(false);
-		expect(readGridShown()).toBe(false);
+		for (const mode of ['lines', 'dots', 'off'] as const) {
+			saveGridMode(mode);
+			expect(readGridMode()).toBe(mode);
+		}
 		localStorage.setItem('mapkiln:grid', 'checkerboard');
-		expect(readGridShown()).toBe(false);
+		expect(readGridMode()).toBe('off');
 	});
 
-	// Regression: the grid once came as lines or dots, and a grid left on then read as off.
-	it('still shows a grid that an earlier version stored as shown', () => {
-		for (const stored of ['lines', 'dots']) {
-			localStorage.setItem('mapkiln:grid', stored);
-			expect(readGridShown()).toBe(true);
-		}
-		localStorage.setItem('mapkiln:grid', 'off');
-		expect(readGridShown()).toBe(false);
+	// Regression: a grid left on while it was a single toggle must not read as off.
+	it('shows the grid as lines where an earlier version stored it as shown', () => {
+		localStorage.setItem('mapkiln:grid', 'on');
+		expect(readGridMode()).toBe('lines');
 	});
 });

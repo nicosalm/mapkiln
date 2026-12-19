@@ -1264,3 +1264,83 @@ describe('lines over the surface', () => {
 		expect((await middlePixel()).slice(0, 3)).toEqual(bytes(inked.paper));
 	});
 });
+
+describe('the alignment grid as dots', () => {
+	/** Crossings this far apart on the canvas, one of them at its middle. */
+	const SPACING_PX = 64;
+	const spacingM = SPACING_PX / middleOnly.pixelsPerMeter;
+	const RADIUS_PX = 4;
+	/** In a dot, off the lines through its crossing. */
+	const OFF_LINES: [number, number] = [2, 2];
+	/** In a color nothing in the scene is drawn in. */
+	const DOT = [255, 0, 255];
+	const world = { minX: 0, minY: 0, maxX: GRID * TILE_M, maxY: GRID * TILE_M };
+	const dots = (extent = world, levels = [{ spacingM, alpha: 1 }]) => ({
+		levels,
+		extent,
+		color: 0xff00ff,
+		mark: { kind: 'dots' as const, radiusPx: RADIUS_PX },
+	});
+	/** At a crossing, well inside a dot's soft edge, beyond it, and midway between crossings. */
+	const PLACES: [number, number][] = [
+		[0, 0],
+		[RADIUS_PX / 2, 0],
+		[RADIUS_PX + 2, 0],
+		[SPACING_PX / 2, SPACING_PX / 2],
+	];
+
+	beforeEach(() => {
+		renderer.setScene(scene(0, 0), light);
+		renderer.setView(middleOnly);
+	});
+
+	it('draws a dot of its radius at each crossing and nothing between them', async () => {
+		const [at, inside, beyond, between] = await pixelsFromMiddle(...PLACES);
+		renderer.setGrid(dots());
+		const drawn = await pixelsFromMiddle(...PLACES);
+		expect(drawn).toEqual([DOT, DOT, beyond, between]);
+		expect([at, inside]).not.toContainEqual(DOT);
+	});
+
+	it('keeps the dots the same size on screen at any magnification', async () => {
+		renderer.setGrid(dots());
+		renderer.setView({ ...middleOnly, pixelsPerMeter: middleOnly.pixelsPerMeter * 2 });
+		const [, inside, beyond] = await pixelsFromMiddle(...PLACES);
+		expect(inside).toEqual(DOT);
+		expect(beyond).not.toEqual(DOT);
+	});
+
+	it('draws no dot past the edge of its extent', async () => {
+		renderer.setGrid(dots({ ...world, maxX: MIDDLE - spacingM / 2 }));
+		const [middle, west] = await pixelsFromMiddle([0, 0], [-SPACING_PX, 0]);
+		expect(middle).not.toEqual(DOT);
+		expect(west).toEqual(DOT);
+	});
+
+	it('draws a crossing of a finer level at that level’s strength', async () => {
+		const [before] = await pixelsFromMiddle([SPACING_PX / 2, 0]);
+		renderer.setGrid(
+			dots(world, [
+				{ spacingM: spacingM / 2, alpha: 0.5 },
+				{ spacingM, alpha: 1 },
+			]),
+		);
+		const [coarse, fine] = await pixelsFromMiddle([0, 0], [SPACING_PX / 2, 0]);
+		expect(coarse).toEqual(DOT);
+		for (const [channel, value] of (fine ?? []).entries()) {
+			const halfway = ((before?.[channel] ?? 0) + (DOT[channel] ?? 0)) / 2;
+			expect(Math.abs(value - halfway)).toBeLessThanOrEqual(2);
+		}
+	});
+
+	it('takes the dots away with the grid, or for lines', async () => {
+		const [plain] = await pixelsFromMiddle(OFF_LINES);
+		renderer.setGrid(dots());
+		expect(await pixelsFromMiddle(OFF_LINES)).toEqual([DOT]);
+		renderer.setGrid(undefined);
+		expect(await pixelsFromMiddle(OFF_LINES)).toEqual([plain]);
+		renderer.setGrid(dots());
+		renderer.setGrid({ ...dots(), mark: { kind: 'lines', widthPx: 1 } });
+		expect(await pixelsFromMiddle(OFF_LINES)).toEqual([plain]);
+	});
+});

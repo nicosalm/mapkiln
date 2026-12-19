@@ -10,7 +10,11 @@
 	const segmentIndexes = $derived(Array.from({ length: bar.segments }, (_, index) => index));
 	const description = $derived(
 		`Scale: ${bar.label}, in ${bar.segments} segments of ${segment}.` +
-			(!editor.gridShown ? '' : ` Solid grid squares are ${bar.label} across, finer ones ${segment}.`),
+			(editor.gridMode === 'lines'
+				? ` Solid grid squares are ${bar.label} across, finer ones ${segment}.`
+				: editor.gridMode === 'dots'
+					? ` Solid grid dots are ${bar.label} apart, finer ones ${segment}.`
+					: ''),
 	);
 </script>
 

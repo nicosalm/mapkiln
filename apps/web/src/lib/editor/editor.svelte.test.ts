@@ -406,18 +406,20 @@ describe('Editor', () => {
 	it('keeps the scale bar equal to the finest solid grid square at every zoom', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.viewport = { widthPx: 1400, heightPx: 900 };
-		editor.gridShown = true;
-		for (
-			let magnification = MIN_MAGNIFICATION;
-			magnification <= MAX_MAGNIFICATION;
-			magnification *= ZOOM_STEP
-		) {
-			editor.view = { ...editor.view, magnification };
-			const solid = editor.gridLevels.at(-1);
-			expect(solid?.strength).toBe(1);
-			expect(editor.scale.meters).toBe(solid?.meters);
+		for (const mode of ['lines', 'dots'] as const) {
+			editor.gridMode = mode;
+			for (
+				let magnification = MIN_MAGNIFICATION;
+				magnification <= MAX_MAGNIFICATION;
+				magnification *= ZOOM_STEP
+			) {
+				editor.view = { ...editor.view, magnification };
+				const solid = editor.gridLevels.at(-1);
+				expect(solid?.strength).toBe(1);
+				expect(editor.scale.meters).toBe(solid?.meters);
+			}
 		}
-		editor.gridShown = false;
+		editor.gridMode = 'off';
 		expect(editor.gridLevels).toEqual([]);
 	});
 

@@ -106,6 +106,7 @@ import {
 	CLICK_SLOP_PX,
 	DEFAULT_ROUGHNESS,
 	DOUBLE_CLICK_MS,
+	GRID_DOT_FADE_START_PX,
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
@@ -127,7 +128,7 @@ import {
 } from './config';
 import { deriveInput, worldBounds, worldFrame } from './derive-input';
 import type { Engine } from './engine-client';
-import { readGridShown, saveGridShown } from './grid';
+import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
 	isArea,
@@ -613,8 +614,8 @@ export class Editor {
 	measurement = $state.raw<Measurement>();
 	/** True while the measuring drag is in progress. */
 	measuring = $state(false);
-	/** The alignment grid drawn over the map; remembered per browser. */
-	gridShown = $state(readGridShown());
+	/** How the alignment grid is drawn over the map; remembered per browser. */
+	gridMode = $state<GridMode>(readGridMode());
 	/**
 	 * The brush sizes the user chose: one for the brushes that paint, and one for the tool that
 	 * draws routes, whose band is room to find a way in.
@@ -2986,7 +2987,9 @@ export class Editor {
 
 	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
 	get gridLevels(): GridLevel[] {
-		return this.gridShown ? gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX) : [];
+		if (this.gridMode === 'off') return [];
+		const fadeStartPx = this.gridMode === 'dots' ? GRID_DOT_FADE_START_PX : GRID_FADE_START_PX;
+		return gridLevels(this.pixelsPerMeter, fadeStartPx, GRID_FULL_PX);
 	}
 
 	/** Which of the brush's sizes the tool in hand works with. */
@@ -3052,9 +3055,10 @@ export class Editor {
 		});
 	}
 
-	toggleGrid(): void {
-		this.gridShown = !this.gridShown;
-		saveGridShown(this.gridShown);
+	/** Steps the grid to its next mode: off, lines, dots. */
+	cycleGrid(): void {
+		this.gridMode = nextGridMode(this.gridMode);
+		saveGridMode(this.gridMode);
 	}
 
 	/** Steps from the size that paints, so every press visibly changes the brush. */

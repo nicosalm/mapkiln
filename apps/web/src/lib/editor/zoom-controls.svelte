@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
+	import GripIcon from '@lucide/svelte/icons/grip';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import MinusIcon from '@lucide/svelte/icons/minus';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -33,12 +34,12 @@
 
 <div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-1 p-1">
 	<ToolButton
-		label={gridActionLabel(editor.gridShown)}
-		icon={Grid3x3Icon}
+		label={gridActionLabel(editor.gridMode)}
+		icon={editor.gridMode === 'dots' ? GripIcon : Grid3x3Icon}
 		binding={SHORTCUTS.grid}
 		side="top"
-		pressed={editor.gridShown}
-		onclick={() => editor.toggleGrid()}
+		pressed={editor.gridMode !== 'off'}
+		onclick={() => editor.cycleGrid()}
 	/>
 	<ToolButton
 		label="Zoom out"

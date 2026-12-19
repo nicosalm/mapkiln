@@ -75,17 +75,22 @@ export const SNAPSHOT_SAVE_DELAY_MS = 2_000;
 
 /**
  * Grid lines fade in once a level is this far apart on screen, and are at full strength from
- * `GRID_FULL_PX`. The scale bar spans the finest full-strength level.
+ * `GRID_FULL_PX`. The scale bar spans the finest full-strength level. Dots start later than
+ * lines: a dense field of dots reads as noise sooner than faint lines do.
  */
 export const GRID_FADE_START_PX = 10;
+export const GRID_DOT_FADE_START_PX = 16;
 export const GRID_FULL_PX = 40;
 export const GRID_LINE_WIDTH_PX = 1;
+export const GRID_DOT_RADIUS_PX = 1.25;
 /**
  * Faint, so the grid stays behind the map. The lines are in the theme's strongest tone (dark
  * on a light theme, light on a dark one), which holds against any map color: a middling gray
  * vanished on colored land and on the sea's bands.
  */
 export const GRID_LINE_ALPHA = 0.2;
+/** Dots cover far fewer pixels than lines, so they are drawn stronger to be seen at all. */
+export const GRID_DOT_ALPHA = 0.4;
 
 /** A settlement or a site put within this far, on screen, of a river or a shore stands on it. */
 export const POINT_SNAP_REACH_PX = 14;

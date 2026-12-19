@@ -59,7 +59,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			bound('Zoom in', 'zoomIn'),
 			bound('Zoom out', 'zoomOut'),
 			bound('Fit world', 'fit'),
-			bound('Show or hide the grid', 'grid'),
+			bound('Show the grid as lines, as dots or not at all', 'grid'),
 			{ label: 'Pan while held', keys: keyCap('Space') },
 			bound('Find a name', 'find'),
 			bound(KEYS_LABEL, 'keys'),
