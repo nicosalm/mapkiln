@@ -4,8 +4,8 @@
 	band runs the window's width and its content keeps to the page's column, so the wordmark and
 	the account stand over the edges of what lies below. Everything in it is set at one size, in
 	the interface's face, whatever face the page under it is set in. It stays at the top as the
-	page scrolls under it, solid. On the landing page its Start drawing opens out only once the
-	hero's own has scrolled away. A phone has the pages in a menu and no Start drawing, since the
+	page scrolls under it, solid. On the landing page its Start drawing appears, at once and in a
+	place kept for it, only once the hero's own has scrolled away (PLAN D131). A phone has the pages in a menu and no Start drawing, since the
 	editor cannot be used there.
 -->
 <script lang="ts">
@@ -35,8 +35,6 @@
 
 	/** Whether the page's own Start drawing is on screen, so the header's would repeat it. */
 	let heroStartShown = $state(untrack(() => heroStart));
-	/** A page change sets the button at once; only scrolling opens or closes it with motion. */
-	let instant = $state(true);
 
 	/**
 	 * The header stays as pages change under it, so on each page it starts from what the page
@@ -44,12 +42,8 @@
 	 */
 	$effect(() => {
 		void current;
-		instant = true;
 		heroStartShown = heroStart;
 		let watcher: IntersectionObserver | undefined;
-		const settle = requestAnimationFrame(() => {
-			instant = false;
-		});
 		const heroButton = document.getElementById(HERO_START_ID);
 		if (heroButton) {
 			watcher = new IntersectionObserver(([entry]) => {
@@ -57,14 +51,11 @@
 			});
 			watcher.observe(heroButton);
 		}
-		return () => {
-			cancelAnimationFrame(settle);
-			watcher?.disconnect();
-		};
+		return () => watcher?.disconnect();
 	});
 
 	const MENU_LABEL = 'Menu';
-	/** Between the bar's buttons; Start drawing keeps the same space after it inside its fold. */
+	/** Between the bar's buttons; Start drawing keeps the same space after it, kept while it is hidden. */
 	const BUTTONS_GAP = 'gap-2';
 	const BUTTON_TRAIL = 'pr-2';
 	const HOME = 'group/brand focus-visible:ring-focus-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-3';
@@ -84,22 +75,11 @@
 		</nav>
 		<div class="ml-auto flex items-center">
 			{#if start}
-				<!-- Start drawing carries the space after it inside the part that folds away, so the account stands as far from whatever comes before it. -->
-				<div
-					class={[
-						'grid max-sm:hidden',
-						!instant && 'transition-[grid-template-columns,opacity] duration-(--duration-warm) ease-out motion-reduce:transition-none',
-						heroStartShown ? 'grid-cols-[0fr] opacity-0' : 'grid-cols-[1fr]',
-					]}
-					inert={heroStartShown}
-				>
-					<div class="overflow-hidden">
-						<div class={BUTTON_TRAIL}>
-							<Button onclick={() => startDrawing()}>
-								{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
-							</Button>
-						</div>
-					</div>
+				<!-- Its place is kept while the page's own is on screen, so it appears with nothing in the bar moving. -->
+				<div class={['max-sm:hidden', BUTTON_TRAIL, heroStartShown && 'invisible']} inert={heroStartShown}>
+					<Button onclick={() => startDrawing()}>
+						{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
+					</Button>
 				</div>
 			{/if}
 			<div class="flex items-center {BUTTONS_GAP}">

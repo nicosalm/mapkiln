@@ -9,6 +9,7 @@
 	import { SITE_COLUMN, WORLDS_PATH } from '#lib/components/site/site.js';
 	import SiteFrame from '#lib/components/site/site-frame.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { SITE_TITLE } from '#lib/styles/type.js';
 	import { page } from '$app/state';
 
 	const NOT_FOUND = 404;
@@ -30,7 +31,7 @@
 
 <SiteFrame>
 	<section class="{SITE_COLUMN} flex flex-col gap-6 py-16 sm:py-24">
-		<h1 class="text-5xl leading-none font-semibold tracking-tight sm:text-7xl">{title}</h1>
+		<h1 class={SITE_TITLE}>{title}</h1>
 		<p class="text-fg max-w-2xl text-lg leading-relaxed text-pretty">{why}</p>
 		<div class="flex flex-wrap gap-3">
 			<Button href="/">Go to the home page</Button>

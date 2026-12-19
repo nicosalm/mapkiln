@@ -650,7 +650,7 @@ test('begins a world with a starter continent, painted as strokes that are paint
 	page,
 }) => {
 	await page.goto('/worlds');
-	await makeWorld(page, 'Starter continent');
+	await makeWorld(page, 'Generate a Starter continent');
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await expect(canvas).not.toHaveAttribute('data-scene-revision', '0');
 	const begun = Number(await canvas.getAttribute('data-op-count'));

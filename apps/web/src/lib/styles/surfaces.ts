@@ -39,6 +39,13 @@ export const RADIO =
 /** A card on a page: a tile on its foot. */
 export const PAGE_CARD = 'bg-surface-raised border-border-strong shadow-foot rounded-lg border';
 /**
+ * A plan's price on its card (PLAN D131): set into the card's sunken ground, plainly, with no
+ * field's border or shadow, so it never reads as something to type in. Tall enough for a price
+ * with a second line, so the cards beside one another keep their rows level.
+ */
+export const PRICE_PANEL =
+	'bg-surface-sunken flex min-h-20 flex-col justify-center rounded-md px-4 py-3';
+/**
  * Where a panel stands over the map: down the right, clear of the zoom controls, and over the
  * map, which comes after it in the page so that the Tab key reaches the panel first.
  */
@@ -71,13 +78,15 @@ export const MENU_WIDTH = 'w-max';
  */
 export const BAR_BAND = 'bg-surface shrink-0 border-b';
 export const BAR_HEIGHT = 'h-12';
+/** What sticks under a bar, flush with its foot. */
+export const BAR_HEIGHT_TOP = 'top-12';
 /** Where what stays put as a page scrolls stands, and where a jump to a section stops: under the bar, a page's gap below it. */
 export const BELOW_BAR = 'top-18';
 export const BELOW_BAR_SCROLL = 'scroll-mt-18';
+/** Where a jump to a section stops on a narrow page, clear of the bar and the contents' bar under it. */
+export const BELOW_CONTENTS_SCROLL = 'max-lg:scroll-mt-28';
 /** A signed-in page's column, the site's own (so its edges are the bar's): its groups and panels, a little apart. */
 export const PAGE_COLUMN = `${SITE_COLUMN} flex flex-col gap-4 py-6`;
-/** A long page in sections: their list down the left where there is room for it, and what they hold in a reading column. */
-export const SECTIONED = 'lg:grid lg:grid-cols-[11rem_minmax(0,48rem)] lg:items-start lg:gap-x-12';
 /**
  * World cards in rows, as many across as fit at a card's least width, so a card is about one size
  * whatever stands beside the rows.

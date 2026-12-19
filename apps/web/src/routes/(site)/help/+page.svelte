@@ -18,6 +18,7 @@
 	import { STAGES } from '#lib/editor/stages.js';
 	import { TOOLS, type ToolDef, toolHint, toolLabel } from '#lib/editor/tools.js';
 	import { IMAGE_SIZES } from '#lib/export/sizes.js';
+	import { PAGE_CARD } from '#lib/styles/surfaces.js';
 
 	const HELP = '/help';
 	const SECTIONS = [
@@ -50,10 +51,14 @@
 	);
 	const sizes = any.format(IMAGE_SIZES.map((size) => size.label));
 
-	/** A term with what it means beside it, where there is room, in the page's own text. */
-	const TERMS = 'grid items-baseline gap-x-8 gap-y-3 sm:grid-cols-[11rem_minmax(0,1fr)]';
-	const TERM = 'flex items-center gap-2 font-semibold max-sm:mt-2';
-	const GROUP = 'text-xl font-semibold tracking-tight';
+	/**
+	 * A group of terms as a tile (PLAN D131): its name in a bar over rows set apart by rules, each
+	 * term with what it means beside it on its own line, where there is room.
+	 */
+	const TERMS = `${PAGE_CARD} overflow-hidden`;
+	const TERMS_HEAD = 'bg-surface border-b px-4 py-2 text-sm font-semibold';
+	const TERM_ROW = 'grid gap-x-6 gap-y-1 border-b px-4 py-2.5 last:border-b-0 sm:grid-cols-[10rem_minmax(0,1fr)]';
+	const TERM = 'flex items-center gap-2 font-semibold';
 </script>
 
 <svelte:head>
@@ -83,12 +88,17 @@
 			the world’s seed and made of ordinary strokes, so any part of it can be painted over.
 		</p>
 		<p>The editor works in stages, chosen at the top of the page.</p>
-		<dl class={TERMS}>
-			{#each STAGES as stage (stage.id)}
-				<dt class={TERM}>{stage.label} <ShortcutHint binding={stage.shortcut} /></dt>
-				<dd>{stage.hint}</dd>
-			{/each}
-		</dl>
+		<div class={TERMS}>
+			<h3 class={TERMS_HEAD}>Stages</h3>
+			<dl>
+				{#each STAGES as stage (stage.id)}
+					<div class={TERM_ROW}>
+						<dt class={TERM}>{stage.label} <ShortcutHint binding={stage.shortcut} /></dt>
+						<dd class="text-fg-muted">{stage.hint}</dd>
+					</div>
+				{/each}
+			</dl>
+		</div>
 		<p>
 			A world started without an account is kept in this browser. Sign in and it moves to your account, where it is saved
 			as you work.
@@ -98,13 +108,17 @@
 
 	<PolicySection id="tools" title="Tools">
 		{#each toolGroups as group (group.id)}
-			<h3 class={GROUP}>{group.label}</h3>
-			<dl class={TERMS}>
-				{#each group.tools as tool (tool.id)}
-					<dt class={TERM}>{toolLabel(tool, content)} <ShortcutHint binding={tool.shortcut} /></dt>
-					<dd><KeyedText words={toolHint(tool, tool.stages?.[0] ?? STAGES[0].id, content)} /></dd>
-				{/each}
-			</dl>
+			<div class={TERMS}>
+				<h3 class={TERMS_HEAD}>{group.label}</h3>
+				<dl>
+					{#each group.tools as tool (tool.id)}
+						<div class={TERM_ROW}>
+							<dt class={TERM}>{toolLabel(tool, content)} <ShortcutHint binding={tool.shortcut} /></dt>
+							<dd class="text-fg-muted"><KeyedText words={toolHint(tool, tool.stages?.[0] ?? STAGES[0].id, content)} /></dd>
+						</div>
+					{/each}
+				</dl>
+			</div>
 		{/each}
 		<p>
 			{withOptions} each show what they paint or place in a bar over the map. Click an option there or press its number.
@@ -113,7 +127,7 @@
 
 	<PolicySection id="keys" title="Keyboard shortcuts">
 		<p>The editor shows this list at <ShortcutHint binding={SHORTCUTS.keys} />.</p>
-		<div class="text-base"><KeyList groups={keyGroups(content)} id="help-keys" class="sm:columns-2" /></div>
+		<div class="text-base"><KeyList groups={keyGroups(content)} id="help-keys" class="sm:columns-2" framed /></div>
 	</PolicySection>
 
 	<PolicySection id="export" title="Export">

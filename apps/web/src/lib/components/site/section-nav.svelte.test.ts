@@ -37,7 +37,7 @@ async function shown(heightsPx: number[] = SECTIONS.map(() => SECTION_HEIGHT_PX)
 
 const marked = () =>
 	page
-		.getByRole('navigation', { name: 'Sections' })
+		.getByRole('navigation', { name: 'Contents' })
 		.getByRole('link')
 		.elements()
 		.filter((link) => link.getAttribute('aria-current') === 'location')

@@ -45,7 +45,9 @@ const nameOf = (element: Element | null) =>
 	element?.textContent?.trim();
 
 const banner = () => page.getByRole('banner');
-const headerStart = () => banner().getByRole('button', { name: 'Start drawing' });
+/** Found while it is hidden too, its place kept: it is then out of reach, not gone. */
+const headerStart = () =>
+	banner().getByRole('button', { name: 'Start drawing', includeHidden: true });
 const pages = () => banner().getByRole('navigation', { name: 'Main' }).getByRole('link');
 
 describe('the bar over every page but the editor', () => {
@@ -124,7 +126,7 @@ describe('the bar over every page but the editor', () => {
 		await page.viewport(PHONE.widthPx, PHONE.heightPx);
 		await shown({ current: '/worlds', start: true });
 		await expect.poll(() => pages().elements()).toEqual([]);
-		expect(headerStart().elements()).toEqual([]);
+		expect(banner().getByRole('button', { name: 'Start drawing' }).elements()).toEqual([]);
 		await banner().getByRole('button', { name: 'Menu' }).click();
 		const items = page.getByRole('menuitem');
 		await expect.element(items.first()).toBeVisible();
@@ -139,12 +141,20 @@ describe('the bar over every page but the editor', () => {
 		expect(banner().element().scrollWidth).toBeLessThanOrEqual(PHONE.widthPx);
 	});
 
-	it('leaves its Start drawing out of reach while the page’s own is on screen, and opens it once that has gone', async () => {
+	it('keeps its Start drawing hidden and out of reach in its own place while the page’s own is on screen, and shows it at once when that has gone', async () => {
 		const hero = heroStart();
 		await shown({ start: true });
 		await expect.poll(() => headerStart().element().closest('[inert]')).not.toBeNull();
+		const kept = headerStart().element().getBoundingClientRect();
+		expect(getComputedStyle(headerStart().element()).visibility).toBe('hidden');
 		hero.style.cssText = 'position: fixed; top: -1000px';
 		await expect.poll(() => headerStart().element().closest('[inert]')).toBeNull();
+		expect(getComputedStyle(headerStart().element()).visibility).toBe('visible');
+		// Shown where its place was kept, with no transition: nothing in the bar moves.
+		expect(headerStart().element().getBoundingClientRect().left).toBe(kept.left);
+		expect(
+			getComputedStyle(headerStart().element().parentElement ?? document.body).transitionDuration,
+		).toBe('0s');
 	});
 
 	it('looks for the page’s own Start drawing again on each page it is shown over', async () => {

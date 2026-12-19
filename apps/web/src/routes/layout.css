@@ -209,6 +209,10 @@
 	--color-thumb: var(--thumb);
 	--color-thumb-line: var(--thumb-line);
 	--color-scrim: var(--scrim);
+	--color-legend-1: var(--legend-1);
+	--color-legend-2: var(--legend-2);
+	--color-legend-3: var(--legend-3);
+	--color-legend-4: var(--legend-4);
 
 	/* A tile's foot, a key's and a thumb's; what floats also casts a shadow (PLAN D128). */
 	--shadow-foot: 0 var(--foot-depth) 0 0 var(--foot);
@@ -292,6 +296,17 @@
 		var(--accent) 0 var(--radio-dot),
 		transparent calc(var(--radio-dot) + var(--radio-dot-edge))
 	);
+}
+
+/* A field of dots on the editor's grid (PLAN D131), each at a crossing, the band's edges between them. */
+@utility bg-dots {
+	background-image: radial-gradient(
+		circle,
+		var(--site-dot) var(--dot-radius),
+		transparent calc(var(--dot-radius) + var(--dot-edge))
+	);
+	background-size: var(--dot-spacing) var(--dot-spacing);
+	background-position: calc(var(--dot-spacing) / -2) calc(var(--dot-spacing) / -2);
 }
 
 @keyframes progress-run {

@@ -8,17 +8,23 @@ export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
 /** The admin area, its pages under it (PLAN D43). */
 export const ADMIN_PATH = '/admin';
+export const ACCOUNT_PATH = '/account';
 /** The changelog is the repository's releases; the site's own address for it leads there. */
 export const CHANGELOG_URL = `${SITE.repository}/releases`;
 export const CHANGELOG_PATH = '/changelog';
+/** The site's own address for its Discord, which leads to the invite (`routes/discord`). */
+export const DISCORD_PATH = '/discord';
 
 /**
- * Whether a page of the app ends in the site's footer: Your worlds, a place to browse, and the
- * admin area, read at length. Account and the editor do not.
+ * Whether a page of the app ends in the site's footer: Your worlds, Account and the admin area,
+ * each a page of its own. The editor does not.
  */
 export function appPageHasFooter(pathname: string): boolean {
 	return (
-		pathname === WORLDS_PATH || pathname === ADMIN_PATH || pathname.startsWith(`${ADMIN_PATH}/`)
+		pathname === WORLDS_PATH ||
+		pathname === ACCOUNT_PATH ||
+		pathname === ADMIN_PATH ||
+		pathname.startsWith(`${ADMIN_PATH}/`)
 	);
 }
 
@@ -130,9 +136,20 @@ export const SITE_NAV: readonly (SiteLink & { href: string })[] = [
 ];
 
 /** A labelled column of the footer's links: Product, Help, Community, Legal. */
+/** The colors a map's legend keys the footer's columns by (PLAN D131), as `--legend-*` sets them. */
+export const LEGEND_SWATCHES = [
+	'bg-legend-1',
+	'bg-legend-2',
+	'bg-legend-3',
+	'bg-legend-4',
+] as const;
+export type LegendSwatch = (typeof LEGEND_SWATCHES)[number];
+
 export interface SiteLinkGroup {
 	label: string;
 	links: readonly SiteLink[];
+	/** The column's color in the footer's legend. */
+	swatch?: LegendSwatch;
 }
 
 /**
@@ -143,6 +160,7 @@ export interface SiteLinkGroup {
 export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 	{
 		label: 'Product',
+		swatch: 'bg-legend-1',
 		links: [
 			{ label: 'Your worlds', href: WORLDS_PATH },
 			{ label: 'Worlds gallery', href: GALLERY_PATH },
@@ -150,16 +168,22 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 			{ label: 'Changelog', href: CHANGELOG_URL, external: true },
 		],
 	},
-	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },
+	{
+		label: 'Help',
+		swatch: 'bg-legend-2',
+		links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }],
+	},
 	{
 		label: 'Community',
+		swatch: 'bg-legend-3',
 		links: [
-			{ label: 'Discord', href: SITE.discord, external: true },
+			{ label: 'Discord', href: DISCORD_PATH, external: true },
 			{ label: 'GitHub', href: SITE.repository, external: true },
 		],
 	},
 	{
 		label: 'Legal',
+		swatch: 'bg-legend-4',
 		links: [
 			{ label: 'Terms', href: '/terms' },
 			{ label: 'Privacy', href: '/privacy' },

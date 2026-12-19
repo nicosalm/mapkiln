@@ -5,7 +5,7 @@
 	a page was left, and the keys that scroll a page scroll this one. A page of the site is set in
 	the site's face, Kiln Sans, and ends in the footer, which stands at the window's foot when the
 	page is shorter. A page of the app (Your worlds, Account, Admin) is set in the interface's face
-	at the editor's sizes, with a footer on Your worlds and the admin area alone
+	at the editor's sizes, with a footer on Your worlds, Account and the admin area alone
 	(`appPageHasFooter`); the footer is in the site's face wherever it stands.
 -->
 <script lang="ts">
@@ -57,5 +57,6 @@
 	<main class="flex-1">
 		{@render children()}
 	</main>
-	{#if footer}<div class="font-site"><SiteFooter /></div>{/if}
+	<!-- A page that ends in a band meets the footer's line with no ground between them. -->
+	{#if footer}<div class="font-site [main:has(>[data-slot=site-band]:last-child)+&_footer]:mt-0"><SiteFooter /></div>{/if}
 </div>

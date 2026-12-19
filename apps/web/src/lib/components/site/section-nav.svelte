@@ -1,13 +1,25 @@
 <!--
-	The sections of a long page, down its left (PLAN D115): each leads to its section's heading, by
-	the heading's id, and the one the page is at is marked: the one read as the page scrolls, or the
-	one just chosen. It stays put under the bar as the page scrolls, and is left out where the page
-	is too narrow for a column beside it.
+	The contents of a long page (PLAN D115, D131): a tile down its left, headed Contents, whose
+	sections each lead to their heading, by the heading's id, numbered where the page numbers them.
+	The one the page is at is held down: the one read as the page scrolls, or the one just chosen.
+	It stays put under the bar as the page scrolls. Where the page is too narrow for a column beside
+	it, a bar under the site's names the section one is in and opens the list.
 -->
 <script lang="ts">
-	import { BELOW_BAR, HELD } from '../../styles/surfaces.js';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import { BAR_HEIGHT_TOP, BELOW_BAR, HELD, PAGE_CARD } from '../../styles/surfaces.js';
+	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
 
-	let { sections, label = 'Sections' }: { sections: readonly { id: string; label: string }[]; label?: string } = $props();
+	let {
+		sections,
+		label = 'Contents',
+		numbered = false,
+	}: {
+		sections: readonly { id: string; label: string }[];
+		label?: string;
+		/** Each section by its number, as a policy's are, so a section can be cited. */
+		numbered?: boolean;
+	} = $props();
 
 	/**
 	 * A section is the one read once its top has come this near the window's top: under the bar,
@@ -58,11 +70,44 @@
 		return () => document.removeEventListener('scroll', onScroll, { capture: true });
 	});
 
-	const LINK = `text-fg-muted hover:bg-muted hover:text-fg held:text-fg focus-visible:ring-focus-ring/50 rounded-md px-2.5 py-1.5 font-sans font-medium outline-none focus-visible:ring-3 ${HELD}`;
+	const LINK = `text-fg-muted hover:bg-muted hover:text-fg held:text-fg focus-visible:ring-focus-ring/50 flex rounded-md px-2.5 py-1.5 font-medium outline-none focus-visible:ring-3 ${HELD}`;
+	const NUMBER = 'w-6 shrink-0 tabular-nums';
+	const currentLabel = $derived(sections.find((section) => section.id === current)?.label);
 </script>
 
-<nav aria-label={label} class="{BELOW_BAR} sticky flex flex-col gap-0.5 text-sm max-lg:hidden">
-	{#each sections as section (section.id)}
-		<a href="#{section.id}" class={LINK} aria-current={current === section.id ? 'location' : undefined} onclick={() => choose(section.id)}>{section.label}</a>
-	{/each}
+{#snippet entry(section: { id: string; label: string }, index: number)}
+	{#if numbered}<span class={NUMBER}>{index + 1}.</span>{' '}{/if}{section.label}
+{/snippet}
+
+<nav aria-label={label} class="{BELOW_BAR} {PAGE_CARD} sticky overflow-hidden font-sans text-sm max-lg:hidden">
+	<p class="bg-surface border-b px-3 py-2 font-semibold" aria-hidden="true">{label}</p>
+	<div class="flex flex-col gap-0.5 p-1.5">
+		{#each sections as section, index (section.id)}
+			<a href="#{section.id}" class={LINK} aria-current={current === section.id ? 'location' : undefined} onclick={() => choose(section.id)}>
+				{@render entry(section, index)}
+			</a>
+		{/each}
+	</div>
 </nav>
+
+<!-- Where the page is too narrow for the list beside it: the section one is in, in a bar under the site's, that opens the list. -->
+<div class="bg-surface-sunken {BAR_HEIGHT_TOP} sticky z-10 -mx-6 mb-6 border-b px-6 py-2 font-sans lg:hidden">
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger class="flex w-full items-center justify-between gap-2 text-sm font-medium">
+			<span class="truncate"><span class="text-fg-muted">{label}</span> {currentLabel}</span>
+			<ChevronDownIcon class="size-4 shrink-0" />
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="start" class="w-[calc(100vw-3rem)]">
+			{#each sections as section, index (section.id)}
+				<DropdownMenu.Item
+					onSelect={() => {
+						choose(section.id);
+						document.getElementById(section.id)?.scrollIntoView();
+					}}
+				>
+					{@render entry(section, index)}
+				</DropdownMenu.Item>
+			{/each}
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+</div>

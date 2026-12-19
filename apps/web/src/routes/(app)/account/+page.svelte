@@ -22,28 +22,18 @@
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import LengthCount from '#lib/components/length-count.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
-	import SectionNav from '#lib/components/site/section-nav.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
-	import { BELOW_BAR_SCROLL, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, SECTIONED } from '#lib/styles/surfaces.js';
+	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { signedIn } from '#lib/worlds/cloud.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
-	/** The page's panels, as its list of sections names them, each by its heading's id. */
-	const SECTIONS = [
-		{ id: 'profile', label: 'Profile' },
-		{ id: 'signing-in', label: 'Signing in' },
-		{ id: 'billing', label: 'Plan and billing' },
-		{ id: 'data', label: 'Your data' },
-	] as const;
-	/** A panel's heading, where a jump from the list stops, clear of the bar. */
-	const SECTION_TITLE = `${PANEL_TITLE} ${BELOW_BAR_SCROLL}`;
 	const PROVIDER_NAMES: Record<string, string> = { google: 'Google', github: 'GitHub', email: 'Code by email' };
 	/** Marks the way the session in this browser was signed in. */
 	const SIGNED_IN_HERE = 'Signed in here';
@@ -134,12 +124,12 @@
 	</div>
 {:else if accountSession.account && settings}
 	{@const account = accountSession.account}
-	<div class="{PAGE_COLUMN} {SECTIONED}">
-		<SectionNav sections={SECTIONS} />
-		<div class="flex flex-col gap-4">
+	<div class={PAGE_COLUMN}>
+		<!-- As wide as a reading column, which the panels' forms are set for. -->
+		<div class="flex max-w-3xl flex-col gap-4">
 			<section aria-labelledby="profile" class={PAGE_PANEL}>
 				<div class={PAGE_PANEL_HEADER}>
-					<h2 id="profile" class={SECTION_TITLE}>Profile</h2>
+					<h2 id="profile" class={PANEL_TITLE}>Profile</h2>
 					{#if account.createdAt}<span class="text-fg-muted text-xs">Joined {DATE.format(new Date(account.createdAt))}</span>{/if}
 				</div>
 				<div class={PAGE_PANEL_BODY}>
@@ -220,7 +210,7 @@
 			</section>
 
 			<section aria-labelledby="signing-in" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="signing-in" class={SECTION_TITLE}>Signing in</h2></div>
+				<div class={PAGE_PANEL_HEADER}><h2 id="signing-in" class={PANEL_TITLE}>Signing in</h2></div>
 				<div class={PAGE_PANEL_BODY}>
 					{#each settings.identities as identity (identity.provider)}
 						<div class={ROW}>
@@ -309,7 +299,7 @@
 			</section>
 
 			<section aria-labelledby="billing" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={SECTION_TITLE}>Plan and billing</h2></div>
+				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
 				<div class={PAGE_PANEL_BODY}>
 					{#if client}
 						<PlanCodes {client} />
@@ -318,7 +308,7 @@
 			</section>
 
 			<section aria-labelledby="data" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="data" class={SECTION_TITLE}>Your data</h2></div>
+				<div class={PAGE_PANEL_HEADER}><h2 id="data" class={PANEL_TITLE}>Your data</h2></div>
 				<div class={PAGE_PANEL_BODY}>
 				<AccountData {exporting} {deleting} onexport={() => void exportEverything()} ondelete={() => void deleteEverything()} />
 				</div>

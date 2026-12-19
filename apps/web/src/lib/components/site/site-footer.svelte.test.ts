@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
-import { type SiteLinkGroup, WORLDS_PATH } from './site';
+import { DISCORD_PATH, type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
 
 const DARK_CLASS = 'dark';
@@ -78,7 +78,7 @@ describe('site footer', () => {
 			.toHaveAttribute('href', `${SITE.repository}/releases`);
 		await expect
 			.element(nav.getByRole('link', { name: 'Discord (opens in a new tab)' }))
-			.toHaveAttribute('href', SITE.discord);
+			.toHaveAttribute('href', DISCORD_PATH);
 		await expect.element(nav.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
 		await expect
 			.element(nav.getByRole('link', { name: 'GitHub (opens in a new tab)' }))
@@ -104,15 +104,32 @@ describe('site footer', () => {
 		await expect.element(nav.getByRole('link', { name: 'Pricing' })).not.toHaveAttribute('target');
 	});
 
-	it('is walked by the keyboard home first and then through its pages, each showing its focus', async () => {
+	it('is walked by the keyboard home first, then to the Discord and through its pages, each showing its focus', async () => {
 		await keyboardBefore(await shown(GROUPS));
-		const order = ['/', ...PAGES.map((link) => link.href)];
+		const order = ['/', DISCORD_PATH, ...PAGES.map((link) => link.href)];
 		for (const href of order) {
 			await userEvent.tab();
 			const focused = document.activeElement as HTMLElement;
 			expect(focused.getAttribute('href')).toBe(href);
 			expect(focused.matches(':focus-visible')).toBe(true);
 		}
+	});
+
+	it('keys each column by its legend color, and leads to the Discord from beside the wordmark', async () => {
+		await shown();
+		const swatches = footer().element().querySelectorAll('[data-slot="swatch"]');
+		expect([...swatches].map((swatch) => swatch.getAttribute('aria-hidden'))).toEqual([
+			'true',
+			'true',
+			'true',
+			'true',
+		]);
+		expect(
+			new Set([...swatches].map((swatch) => getComputedStyle(swatch).backgroundColor)).size,
+		).toBe(4);
+		const discord = footer().getByRole('link', { name: 'Join the Discord (opens in a new tab)' });
+		await expect.element(discord).toHaveAttribute('href', DISCORD_PATH);
+		await expect.element(discord).toHaveAttribute('target', '_blank');
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

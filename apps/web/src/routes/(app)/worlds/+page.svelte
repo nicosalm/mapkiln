@@ -383,7 +383,7 @@
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content {align} class={MENU_WIDTH}>
 				<DropdownMenu.Item onSelect={() => void startDrawing('blank')}><SquareDashedIcon />Blank world</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => void startDrawing('starter')}><SproutIcon />Starter continent</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => void startDrawing('starter')}><SproutIcon />Generate a Starter continent</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	{:else}

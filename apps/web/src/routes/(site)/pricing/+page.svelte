@@ -1,16 +1,22 @@
 <!--
-	Pricing (PLAN D98), drawn for R1's scope: the two tiers (D87), what cancelling does (D99), codes
-	(D88) and the commitments of D90 answered as billing questions. Nothing is sold at R1: the red
-	note marks the checkout to come.
+	Pricing (PLAN D98, D131), drawn for R1's scope: the two tiers (D87) as cards, each with its price
+	and all it holds, what cancelling does (D99), codes (D88) and the commitments of D90 answered as
+	billing questions. The red note marks the checkout still to build.
 -->
 <script lang="ts">
-	import { PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
+	import Busy from '#lib/components/busy.svelte';
+	import QuestionList from '#lib/components/site/question-list.svelte';
+	import { PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
+	import SiteBand from '#lib/components/site/site-band.svelte';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
-	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
+	import { SITE_HEADING as H2, SITE_TITLE, SITE_TEXT as TEXT } from '#lib/styles/type.js';
+	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
 	const TIERS = [
-		{ name: 'Free', price: '$0', otherwise: undefined },
-		{ name: 'Supporter', price: '$2.99 a month', otherwise: 'or $29.99 a year' },
+		{ name: 'Free', price: '$0', per: undefined, otherwise: undefined },
+		{ name: 'Supporter', price: '$2.99', per: 'a month', otherwise: 'or $29.99 a year' },
 	] as const;
 
 	/** What each tier holds, in the tiers' order (PLAN D87). */
@@ -61,86 +67,60 @@
 		},
 	];
 
-	const CELL = 'px-4 py-3 text-left align-top';
+	const FREE = 0;
+	const SUPPORTER = 1;
 </script>
 
 <svelte:head>
-	<title>{pageTitle('/pricing')}</title>
+	<title>{pageTitle(PRICING_PATH)}</title>
 </svelte:head>
 
-<section class="{SITE_COLUMN} flex flex-col gap-6 pt-16 sm:pt-24">
-	<h1 class="text-5xl leading-none font-semibold tracking-tight sm:text-7xl">Pricing</h1>
-	<p class="{TEXT} max-w-2xl">{PUBLIC_PAGE_WORDS['/pricing'].summary}</p>
-</section>
+<SiteBand tone="raised" dots class="flex flex-col gap-3 py-10">
+	<h1 class={SITE_TITLE}>Pricing</h1>
+	<p class="{TEXT} max-w-2xl">{PUBLIC_PAGE_WORDS[PRICING_PATH].summary}</p>
+</SiteBand>
 
-<div class="{SITE_COLUMN} flex flex-col gap-28 py-20">
-	<section aria-labelledby="plans" class="flex flex-col gap-8">
-		<div class="flex flex-col gap-3">
-			<h2 id="plans" class={H2}>Plans</h2>
-			<p class="text-fg-muted">Only a world’s owner pays. Prices include tax, and yearly is the default. Supporter is not on sale yet.</p>
-		</div>
-		<div class="max-md:hidden">
-			<table class="w-full border-collapse">
-				<caption class="sr-only">What each plan includes</caption>
-				<thead>
-					<tr class="border-b">
-						<th scope="col" class={CELL}><span class="sr-only">Feature</span></th>
-						{#each TIERS as tier (tier.name)}
-							<th scope="col" class="{CELL} w-1/3">
-								<span class="block text-lg font-semibold">{tier.name}</span>
-								<span class="block text-lg font-normal">{tier.price}</span>
-								{#if tier.otherwise}<span class="text-fg-muted block text-sm font-normal">{tier.otherwise}</span>{/if}
-							</th>
-						{/each}
-					</tr>
-				</thead>
-				<tbody>
-					{#each ROWS as row (row.feature)}
-						<tr class="border-b">
-							<th scope="row" class="{CELL} font-medium">{row.feature}</th>
-							{#each row.values as value, i (i)}
-								<td class={CELL}>{value}</td>
-							{/each}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-		<div class="flex flex-col gap-10 md:hidden">
-			{#each TIERS as tier, t (tier.name)}
-				<section aria-label={tier.name} class="flex flex-col gap-3">
-					<div class="flex items-baseline justify-between gap-4 border-b pb-3">
-						<h3 class="text-lg font-semibold">{tier.name}</h3>
-						<p class="text-right">
-							{tier.price}{#if tier.otherwise}<span class="text-fg-muted block text-sm">{tier.otherwise}</span>{/if}
-						</p>
-					</div>
-					<dl class="flex flex-col gap-2">
-						{#each ROWS as row (row.feature)}
-							<div class="flex justify-between gap-4">
-								<dt class="text-fg-muted">{row.feature}</dt>
-								<dd class="text-right">{row.values[t]}</dd>
-							</div>
-						{/each}
-					</dl>
-				</section>
-			{/each}
-		</div>
-		<TodoNote>Supporter is bought here through Stripe’s checkout and managed in its customer portal, once subscriptions are built (D87, D99).</TodoNote>
-	</section>
-
-	<section aria-labelledby="questions" class="grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">
-		<h2 id="questions" class={H2}>Questions about billing</h2>
-		<dl class="flex flex-col gap-8">
-			{#each QUESTIONS as item (item.q)}
-				<div class="flex flex-col gap-2">
-					<dt class="text-lg font-semibold">{item.q}</dt>
-					<dd class={TEXT}>{item.a}</dd>
+<SiteBand labelledBy="plans" class="flex flex-col gap-5 py-10">
+	<div class="flex flex-col gap-2">
+		<h2 id="plans" class="{H2} {BELOW_BAR_SCROLL}">Plans</h2>
+		<p class="text-fg-muted">Only a world’s owner pays. Prices include tax, and yearly is the default.</p>
+	</div>
+	<div class="grid gap-4 font-sans md:grid-cols-2">
+		{#each TIERS as tier, t (tier.name)}
+			<section aria-labelledby="plan-{t}" class="{PAGE_CARD} flex flex-col gap-4 p-5">
+				<h3 id="plan-{t}" class="text-lg font-semibold">{tier.name}</h3>
+				<div class={PRICE_PANEL}>
+					<p><span class="text-3xl font-semibold tracking-tight">{tier.price}</span>{#if tier.per}{' '}<span class="text-fg-muted">{tier.per}</span>{/if}</p>
+					{#if tier.otherwise}<p class="text-fg-muted text-sm">{tier.otherwise}</p>{/if}
 				</div>
-			{/each}
-			<p class="text-fg-muted">
-				The <a href="/license" class="text-fg underline underline-offset-4">license</a> says what you may do with what you export.
-			</p>
-		</dl>
-	</section>
-</div>
+				<dl class="flex flex-col text-sm">
+					{#each ROWS as row (row.feature)}
+						<div class="flex justify-between gap-4 border-b py-1.5 last:border-b-0">
+							<dt class="text-fg-muted">{row.feature}</dt>
+							<dd class="text-right font-medium">{row.values[t]}</dd>
+						</div>
+					{/each}
+				</dl>
+				<div class="mt-auto">
+					{#if t === FREE}
+						<Button class="w-full" onclick={() => startDrawing()}>
+							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
+						</Button>
+					{:else if t === SUPPORTER}
+						<TodoNote>Choose Supporter: Stripe’s checkout, and its customer portal once subscribed (D87, D99).</TodoNote>
+					{/if}
+				</div>
+			</section>
+		{/each}
+	</div>
+</SiteBand>
+
+<SiteBand tone="raised" labelledBy="questions" class="grid gap-6 py-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-12">
+	<h2 id="questions" class={H2}>Questions about billing</h2>
+	<div class="flex flex-col gap-6">
+		<QuestionList items={QUESTIONS} />
+		<p class="text-fg-muted">
+			The <a href="/license" class="text-fg underline underline-offset-4">license</a> says what you may do with what you export.
+		</p>
+	</div>
+</SiteBand>

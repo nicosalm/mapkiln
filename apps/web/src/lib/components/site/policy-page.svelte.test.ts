@@ -45,11 +45,33 @@ describe('a policy’s page', () => {
 	it('lists its sections, each leading to its heading', async () => {
 		await page.viewport(WIDE.widthPx, WIDE.heightPx);
 		await render(PolicyPage, { target: frame(), props: { ...PROPS, children: sections } });
-		const links = page.getByRole('navigation', { name: 'Sections' }).getByRole('link').elements();
+		const links = page.getByRole('navigation', { name: 'Contents' }).getByRole('link').elements();
 		expect(links.map((link) => link.getAttribute('href'))).toEqual(['#account', '#maps']);
 		for (const section of SECTIONS) {
 			expect(document.getElementById(section.id)?.textContent).toBe(section.label);
 		}
+	});
+
+	it('numbers a policy’s sections in its contents, so one can be cited, and Help’s not', async () => {
+		await page.viewport(WIDE.widthPx, WIDE.heightPx);
+		const contents = () =>
+			page
+				.getByRole('navigation', { name: 'Contents' })
+				.getByRole('link')
+				.elements()
+				.map((link) => link.textContent?.replace(/\s+/g, ' ').trim());
+		const policy = await render(PolicyPage, {
+			target: frame(),
+			props: { ...PROPS, children: sections },
+		});
+		expect(contents()).toEqual(['1. Your account', '2. Your maps']);
+		policy.unmount();
+		const { updated: _, ...help } = PROPS;
+		await render(PolicyPage, {
+			target: frame(),
+			props: { ...help, title: 'Help', children: sections },
+		});
+		expect(contents()).toEqual(['Your account', 'Your maps']);
 	});
 
 	it('credits the policies it was adapted from, and only where it was', async () => {

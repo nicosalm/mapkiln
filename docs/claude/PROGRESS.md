@@ -1498,6 +1498,19 @@ Still to do from Nico's asks: the person menu on the avatars in the editor's bar
 - **Deleting a batch** (Nico's call): its codes never redeemed are deleted and the rest end at once, so nothing in it redeems again, while the batch stays listed with what was redeemed and those accounts keep the tier. Delete batch asks for a reason, kept in the audit log first (`codes.delete`), and the page answers with the batch still open and what was deleted.
 - **Tests:** the grid's three modes and what is stored, the scale bar at every zoom for lines and dots, dots on the GPU (a dot of its radius at each crossing and none between, the same size at any magnification, none past the extent, a finer level's at its strength, taken away for lines or none); 17 pgTAP for codes of many uses and deleting a batch (466 in all); the batch form's new field, a batch of many uses, the deletion's dialog and its address, an account's second redemption. 1,222 in the app, 85 on the GPU. End to end, the grid's three steps, and the admin's batch deleted after a redemption.
 
+## The site's pages redesigned (2026-12-19)
+
+Nico's picks from a live prototype on its own port, each tried with a switch (PLAN D131), after a look at bliphost.com.
+
+- **Bands.** Every page of the site is a run of bands across the window, the raised ground and the sunken in turn, a line between each (`site-band.svelte`). A page's head and its closing call lie on the editor's grid of dots. Graticule and contour motifs, pixel scenes of the mascot at a map and a kiln, and an ink footer were drawn and left out.
+- **Sizes.** A page's name is a step over the working pages' rather than three times their size, its sections a step under it, its text at the body size; only the landing page's headline is a step larger.
+- **The landing page** is four bands instead of twelve, about a third as long: the hero; what MapKiln does as a list of tabs (Rivers, Names, Climate, Styles, Export, Sharing) with the recording or the render beside each, Styles with its own picker; Community favorites; the plans, each card leading to Pricing, with Start drawing and Generate a Starter continent. Pictures are framed as the editor frames a map, their style in a bar over them.
+- **Pricing** gives each plan a card with its price on the card's sunken ground and all it holds in rows, Free with Start drawing and Supporter with the red note for its checkout. Supporter is sold from launch (D87), and the site no longer says it is not on sale.
+- **Policies and Help.** The head sets the intro off by a rule. The contents are a tile headed Contents that stays under the bar, a policy's sections numbered so one can be cited; on a phone a bar under the site's names the section one is in and opens the list, where before a phone had none. Help's stages, tools and keys are tiles of ruled rows, each key on its action's line (`KeyList` takes `framed`; the keys dialog is unchanged).
+- **The footer** keys its columns by a map legend's colors, leads to the Discord from beside the wordmark with Discord's mark, and sets the copyright in a bar of its own. Account has it now, and no list of sections.
+- **The bar's Start drawing** appears at once in a place kept for it, where it unfolded and faded in: the one motion on the site that said no work was under way.
+- **Tests:** the feature tabs by pointer and by keys (arrows round the ends, Home, End, one Tab stop), the bar's Start drawing hidden and out of reach in its kept place then shown with nothing moving, the footer's legend and its Discord, a policy's numbered contents and Help's unnumbered, the bands, framed maps and questions with axe in both themes.
+
 ## Next up
 
 1. **M6b** (PLAN §8), from Nico: a read of the four policies, and one from someone with a legal background; the designated agent's registration; the support address; the picks the red notes ask for.
