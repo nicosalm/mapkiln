@@ -128,7 +128,7 @@
 	</div>
 
 	<section aria-labelledby="worlds" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h3 id="worlds" class={PANEL_TITLE}>Worlds</h3></div>
+		<div class={PAGE_PANEL_HEADER}><h3 id="worlds" class={PANEL_TITLE}>Worlds ({data.worlds.total.toLocaleString('en-US')})</h3></div>
 		<div class={PAGE_PANEL_BODY}>
 			<Paged
 				total={data.worlds.total}
@@ -136,6 +136,7 @@
 				href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
 				noun={['world', 'worlds']}
 				label="Pages of worlds"
+				counted={false}
 			>
 				<OwnedWorlds worlds={data.worlds.items} message={form?.worlds} />
 			</Paged>

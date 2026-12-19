@@ -14,6 +14,7 @@
 		href,
 		noun,
 		label,
+		counted = true,
 		children,
 	}: {
 		total: number;
@@ -22,6 +23,8 @@
 		noun: readonly [string, string];
 		/** Names the pages to assistive technology; the pager at the end is named apart from it. */
 		label: string;
+		/** Whether the pager says how many there are where they fit one page; not where the panel's heading does. */
+		counted?: boolean;
 		children: Snippet;
 	} = $props();
 
@@ -29,7 +32,7 @@
 </script>
 
 <div class="flex flex-col gap-4">
-	{#if total > 0}<Pager {total} {pageIndex} {href} {noun} {label} />{/if}
+	{#if total > 0 && (counted || pages > 1)}<Pager {total} {pageIndex} {href} {noun} {label} />{/if}
 	{@render children()}
 	{#if pages > 1}<Pager {total} {pageIndex} {href} {noun} label="{label}, at the end" />{/if}
 </div>

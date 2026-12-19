@@ -28,7 +28,7 @@
 	<div class={SETTING_ROW}>
 		<div class="flex flex-col">
 			<span class="font-medium">Export everything</span>
-			<span class="text-fg-muted text-xs">Every world you own as a .world file, and your account's details, in one zip.</span>
+			<span class="text-fg-muted text-xs">Export a zip file of every world you own and your account details.</span>
 		</div>
 		<Button variant="outline" size="sm" disabled={exporting} onclick={onexport}>
 			{#if exporting}<Busy>Exporting</Busy>{:else}Export{/if}
@@ -37,7 +37,7 @@
 	<div class="{SETTING_ROW} border-t pt-5">
 		<div class="flex flex-col">
 			<span class="font-medium">Delete account</span>
-			<span class="text-fg-muted text-xs">Permanently deletes your account and the worlds you own. Worlds owned by others are not affected.</span>
+			<span class="text-fg-muted text-xs">Permanently delete your account and all the worlds you own.</span>
 		</div>
 		<Button variant="destructive" size="sm" onclick={() => (confirming = true)}>Delete account</Button>
 	</div>

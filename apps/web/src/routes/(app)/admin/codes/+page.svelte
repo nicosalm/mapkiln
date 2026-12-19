@@ -38,7 +38,7 @@
 		</div>
 	</section>
 	<section aria-labelledby="batches" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h2 id="batches" class={PANEL_TITLE}>Batches</h2></div>
+		<div class={PAGE_PANEL_HEADER}><h2 id="batches" class={PANEL_TITLE}>Batches ({data.batches.total.toLocaleString('en-US')})</h2></div>
 		<div class={PAGE_PANEL_BODY}>
 			<Paged
 				total={data.batches.total}
@@ -46,6 +46,7 @@
 				href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
 				noun={['batch', 'batches']}
 				label="Pages of batches"
+				counted={false}
 			>
 				<CodeBatches batches={data.batches.items} shown={form?.made ?? data.shown} hrefOf={batchHref} />
 			</Paged>

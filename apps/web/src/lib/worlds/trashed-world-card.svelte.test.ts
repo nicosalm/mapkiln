@@ -37,7 +37,9 @@ describe('a world in the trash', () => {
 		const lastDay = DAY.format(new Date(MOVED + TRASH_DAYS * DAY_MS));
 		await expect
 			.element(
-				page.getByText(`Moved to the trash 6 days ago. Deleted permanently after ${lastDay}.`),
+				page.getByText(
+					`This world was moved to the trash 6 days ago, and will be deleted permanently after ${lastDay}.`,
+				),
 			)
 			.toBeVisible();
 		expect(page.getByRole('link').elements()).toEqual([]);

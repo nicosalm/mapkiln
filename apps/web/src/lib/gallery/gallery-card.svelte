@@ -52,9 +52,10 @@
 	const picture = $derived(cardPicture(card, shownScheme()));
 </script>
 
-<li class="{PAGE_CARD} hover:border-fg-muted group relative flex flex-col transition-colors">
+<!-- Set in the interface's face, as the world cards of Your worlds are, though the gallery is a page of the site. -->
+<li class="{PAGE_CARD} hover:border-fg-muted group relative flex flex-col font-sans transition-colors">
 	<WorldPicture preview={picture} loading={eager ? 'eager' : 'lazy'} />
-	<div class="flex flex-1 flex-col gap-1 p-4">
+	<div class="flex flex-1 flex-col gap-1 p-4 pr-12 pb-2">
 		<h2 class="truncate text-sm font-medium">
 			<a
 				{href}
@@ -73,39 +74,42 @@
 			</span>
 			<div class="relative flex shrink-0 items-center gap-1">
 				<VoteButton worldName={card.name} votes={card.votes} voted={card.voted} member={card.member} {signInHref} {vote} />
-				{#if onvisibility || reportable}
-					<DropdownMenu.Root>
-						<DropdownMenu.Trigger>
-							{#snippet child({ props })}
-								<Button {...props} variant="ghost" size="icon-sm" aria-label="Options for {card.name}">
-									<EllipsisIcon />
-								</Button>
-							{/snippet}
-						</DropdownMenu.Trigger>
-						<DropdownMenu.Content align="end" class={MENU_WIDTH}>
-							{#if onvisibility}
-								<DropdownMenu.Label>Visibility</DropdownMenu.Label>
-								<DropdownMenu.RadioGroup
-									value={LISTED}
-									onValueChange={(value) => {
-										const chosen = VISIBILITIES.find((visibility) => visibility === value);
-										if (chosen && chosen !== LISTED) onvisibility(chosen);
-									}}
-								>
-									{#each VISIBILITIES as visibility (visibility)}
-										<DropdownMenu.RadioItem value={visibility}>{VISIBILITY_LABELS[visibility]}</DropdownMenu.RadioItem>
-									{/each}
-								</DropdownMenu.RadioGroup>
-							{:else}
-								<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report...</DropdownMenu.Item>
-							{/if}
-						</DropdownMenu.Content>
-					</DropdownMenu.Root>
-				{/if}
 				{#if reportable}
 					<ReportDialog bind:open={reporting} target={{ kind: 'world', id: card.id, name: card.name }} />
 				{/if}
 			</div>
 		</div>
 	</div>
+	<!-- Where the world cards of Your worlds keep theirs, so the menu stands in one place on every card. -->
+	{#if onvisibility || reportable}
+		<div class="absolute right-2 bottom-2">
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} variant="ghost" size="icon-sm" aria-label="Options for {card.name}">
+							<EllipsisIcon />
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class={MENU_WIDTH}>
+					{#if onvisibility}
+						<DropdownMenu.Label>Visibility</DropdownMenu.Label>
+						<DropdownMenu.RadioGroup
+							value={LISTED}
+							onValueChange={(value) => {
+								const chosen = VISIBILITIES.find((visibility) => visibility === value);
+								if (chosen && chosen !== LISTED) onvisibility(chosen);
+							}}
+						>
+							{#each VISIBILITIES as visibility (visibility)}
+								<DropdownMenu.RadioItem value={visibility}>{VISIBILITY_LABELS[visibility]}</DropdownMenu.RadioItem>
+							{/each}
+						</DropdownMenu.RadioGroup>
+					{:else}
+						<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report...</DropdownMenu.Item>
+					{/if}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		</div>
+	{/if}
 </li>

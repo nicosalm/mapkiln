@@ -54,15 +54,15 @@
 		{/snippet}
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="end" class="w-64">
-		<div class="flex items-center gap-3 px-2 py-2">
+		<div class="flex items-start gap-3 px-2 py-2">
 			<Avatar id={account.id} photo={account.photo} {mark} size="md" pointerOnly />
 			<div class="flex min-w-0 flex-col">
-				<!-- A name is shown whole, wrapping as it needs: the longest allowed takes a few lines. -->
-				<span class="font-semibold break-words">{account.name}</span>
+				<!-- A name is shown whole, wrapping as it needs, its top level with the avatar's. -->
+				<span class="text-sm leading-5 font-semibold break-words">{account.name}</span>
 				{#if mark}<span class="sr-only">{MARK_LABELS[mark]}</span>{/if}
-				{#if account.username}<span class="text-fg-muted truncate text-sm">@{account.username}</span>{/if}
+				{#if account.username}<span class="text-fg-muted truncate text-xs leading-4">@{account.username}</span>{/if}
 				{#if account.karma}
-					<span class="text-fg-muted text-sm tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
+					<span class="text-fg-muted text-xs leading-4 tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
 				{/if}
 			</div>
 		</div>

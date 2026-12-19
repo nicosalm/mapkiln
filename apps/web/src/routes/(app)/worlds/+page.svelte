@@ -21,6 +21,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
+	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
 	import { MENU_WIDTH, PAGE_COLUMN, UNAVAILABLE, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { EYEBROW } from '#lib/styles/type.js';
@@ -42,7 +43,6 @@
 	import { WorldPreviews } from '#lib/worlds/previews.svelte.js';
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
-	import { sharingLine } from '#lib/worlds/sharing-line.js';
 	import { protectStorage } from '#lib/worlds/start.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { storageKept } from '#lib/worlds/storage.js';
@@ -496,7 +496,7 @@
 									exporting={exporting === world.id}
 									ondelete={() => (deleting = world)}
 									{cloud}
-									sharingLine={owned.has(world.id) ? sharingLine(owned.get(world.id) as CloudWorld) : undefined}
+									visibility={owned.get(world.id)?.visibility}
 									onshare={owned.has(world.id) ? () => void openShare({ ...world, role: 'owner' }) : undefined}
 								/>
 							</li>
@@ -505,7 +505,11 @@
 				{/if}
 				{#if worldsAllowed !== null}
 					<p class="text-fg-muted flex gap-3 text-xs">
-						<span class="tabular-nums">{worlds?.length ?? 0} of {worldsAllowed} cloud worlds</span>
+						<span class="tabular-nums">
+							You've created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds{#if karma.value}, and earned {karma.value.toLocaleString(
+									'en-US',
+								)} karma{/if}.
+						</span>
 						{#if entitlements && !holdsEveryFeature(entitlements)}
 							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>See pricing</a>
 						{/if}

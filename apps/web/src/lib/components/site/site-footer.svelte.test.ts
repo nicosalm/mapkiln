@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
-import { CHANGELOG_PATH, type SiteLinkGroup, WORLDS_PATH } from './site';
+import { type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
 
 const DARK_CLASS = 'dark';
@@ -74,8 +74,8 @@ describe('site footer', () => {
 			.element(nav.getByText('Contact', { exact: true }))
 			.toHaveAttribute('aria-hidden', 'true');
 		await expect
-			.element(nav.getByRole('link', { name: 'Changelog' }))
-			.toHaveAttribute('href', CHANGELOG_PATH);
+			.element(nav.getByRole('link', { name: 'Changelog (opens in a new tab)' }))
+			.toHaveAttribute('href', `${SITE.repository}/releases`);
 		await expect
 			.element(nav.getByRole('link', { name: 'Discord (opens in a new tab)' }))
 			.toHaveAttribute('href', SITE.discord);

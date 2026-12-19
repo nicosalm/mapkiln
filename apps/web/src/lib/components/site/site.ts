@@ -6,7 +6,6 @@ export const HOME_PATH = '/';
 export const WORLDS_PATH = '/worlds';
 export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
-export const CHANGELOG_PATH = '/changelog';
 /** The admin area, its pages under it (PLAN D43). */
 export const ADMIN_PATH = '/admin';
 
@@ -28,7 +27,6 @@ export const PUBLIC_PAGES = [
 	HOME_PATH,
 	GALLERY_PATH,
 	PRICING_PATH,
-	CHANGELOG_PATH,
 	'/help',
 	'/terms',
 	'/privacy',
@@ -61,10 +59,6 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 		name: 'Pricing',
 		summary:
 			'Every tool and style in MapKiln is free. Supporter keeps more of your worlds in the cloud, adds larger exports and covers commercial use.',
-	},
-	[CHANGELOG_PATH]: {
-		name: 'Changelog',
-		summary: 'What each release of MapKiln brought, newest first.',
 	},
 	'/help': {
 		name: 'Help',
@@ -150,7 +144,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 			{ label: 'Your worlds', href: WORLDS_PATH },
 			{ label: 'Worlds gallery', href: GALLERY_PATH },
 			{ label: 'Pricing', href: '/pricing' },
-			{ label: 'Changelog', href: CHANGELOG_PATH },
+			{ label: 'Changelog', href: `${SITE.repository}/releases`, external: true },
 		],
 	},
 	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },

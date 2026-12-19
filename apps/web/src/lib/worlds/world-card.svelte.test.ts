@@ -5,6 +5,7 @@ import type { ComponentProps } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import PagePart from '../testing/page-part.svelte';
 import { mapPicture, pictureOf } from '../testing/pictures';
 import WorldCard from './world-card.svelte';
 import type { WorldSummary } from './world-list';
@@ -63,6 +64,28 @@ describe('world card', () => {
 		expect(
 			said.element().closest('[data-slot="busy"]')?.querySelector('[data-busy-dot]'),
 		).not.toBeNull();
+	});
+
+	// Regression: how a world was open stood as a line of words ("Listed in the gallery, only you").
+	it('says in its corner that a world is open, and nothing of a private one', async () => {
+		const card = async (visibility: 'listed' | 'private') => {
+			const target = document.body.appendChild(document.createElement('main'));
+			onTestFinished(() => {
+				target.remove();
+			});
+			await render(PagePart, {
+				target,
+				props: { component: WorldCard, props: { world: WORLD, now: NOW, cloud: true, visibility } },
+			});
+		};
+		await card('listed');
+		await expect
+			.element(page.getByRole('img', { name: 'Public in the Worlds gallery' }))
+			.toBeVisible();
+		expect((await axe.run(document.body)).violations).toEqual([]);
+		document.querySelector('main')?.remove();
+		await card('private');
+		expect(page.getByRole('img', { name: 'Public in the Worlds gallery' }).elements()).toEqual([]);
 	});
 
 	it('shows the world’s picture across its top, as part of the link that opens the world', async () => {

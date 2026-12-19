@@ -37,7 +37,7 @@
 		<div class="flex flex-col gap-1">
 			<h2 class="truncate text-sm font-medium">{world.name}</h2>
 			<p class="text-fg-muted text-xs">
-				Moved to the trash {relativeTime(movedAt, now)}. Deleted permanently after {DAY.format(keptInTrashThrough(movedAt))}.
+				This world was moved to the trash {relativeTime(movedAt, now)}, and will be deleted permanently after {DAY.format(keptInTrashThrough(movedAt))}.
 			</p>
 		</div>
 		<!-- Each names its world to a reader that hears the buttons one by one, after the words the button shows. -->

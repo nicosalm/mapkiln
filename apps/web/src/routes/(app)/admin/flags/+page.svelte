@@ -26,7 +26,7 @@
 	{#if form?.done}<p role="status" class="text-sm">{form.done}</p>{/if}
 	{#if form?.message}<p role="alert" class="text-danger-text text-sm">{form.message}</p>{/if}
 	<section aria-labelledby="flagged" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h2 id="flagged" class={PANEL_TITLE}>Waiting for review</h2></div>
+		<div class={PAGE_PANEL_HEADER}><h2 id="flagged" class={PANEL_TITLE}>Waiting for review ({data.flagged.total.toLocaleString('en-US')})</h2></div>
 		<div class={PAGE_PANEL_BODY}>
 			<Paged
 				total={data.flagged.total}
@@ -34,13 +34,14 @@
 				href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
 				noun={['flagged world', 'flagged worlds']}
 				label="Pages of flagged worlds"
+				counted={false}
 			>
 				<FlaggedWorlds worlds={data.flagged.items} />
 			</Paged>
 		</div>
 	</section>
 	<section aria-labelledby="reported" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h2 id="reported" class={PANEL_TITLE}>Accounts reported</h2></div>
+		<div class={PAGE_PANEL_HEADER}><h2 id="reported" class={PANEL_TITLE}>Accounts reported ({data.reported.total.toLocaleString('en-US')})</h2></div>
 		<div class={PAGE_PANEL_BODY}>
 			<Paged
 				total={data.reported.total}
@@ -48,13 +49,14 @@
 				href={(index) => pageHref(page.url, PAGE_PARAMS.reported, index)}
 				noun={['reported account', 'reported accounts']}
 				label="Pages of reported accounts"
+				counted={false}
 			>
 				<ReportedAccounts accounts={data.reported.items} />
 			</Paged>
 		</div>
 	</section>
 	<section aria-labelledby="taken-down" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h2 id="taken-down" class={PANEL_TITLE}>Taken down</h2></div>
+		<div class={PAGE_PANEL_HEADER}><h2 id="taken-down" class={PANEL_TITLE}>Taken down ({data.takenDown.total.toLocaleString('en-US')})</h2></div>
 		<div class={PAGE_PANEL_BODY}>
 			<Paged
 				total={data.takenDown.total}
@@ -62,6 +64,7 @@
 				href={(index) => pageHref(page.url, PAGE_PARAMS.takenDown, index)}
 				noun={['world taken down', 'worlds taken down']}
 				label="Pages of worlds taken down"
+				counted={false}
 			>
 				<TakenDownWorlds worlds={data.takenDown.items} />
 			</Paged>
