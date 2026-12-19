@@ -1535,6 +1535,14 @@ Nico's call (PLAN D133), to crop a map to its land.
 - **Everyone follows.** The document keeps the surface's middle beside its size (`originX`, `originY`); each editor takes new edges up as they arrive, keeping the view's ground and scale, or showing the whole world where it showed more than the new one. The grid, panning, the sheet and exports follow them, and the engine starts its caches afresh when they move, keeping the fold.
 - **Tests:** edges, a resize and its undo as properties; the sides' limits; what edges cut off; a drag snapped to the grid and held within a world's sides; asking before a cut, confirming and the keys; the grips' sliders, keys, dialog and axe in both themes; a world whose edges moved derived as a fresh engine would; the view's ground and scale across a resize.
 
+## A subtitle, a sheet in proportion, and the world's name as a menu (2026-12-19)
+
+- **Subtitle** (PLAN D133): a line under the world's name on its sheet, in the title's face in italic, up to 80 characters, kept in the world's meta. Turning on Subtitle in Style, Decorations asks for its text first; saving shows it and saving it blank takes it off, one undo step either way.
+- **The sheet in proportion.** Everything on it, the margin, the line, the title and subtitle, the arrow and the scale bar, is drawn at its size on a sheet as tall as a new world's and in proportion on one resized smaller or larger, between half and twice that, so a small world's print reads and a large one's is not swamped. A new world's sheet is as before.
+- **The world's name as a menu** in the editor's bar, where there is more to set than its name: Rename, renaming in place as before, Edit subtitle..., and for a cloud world Edit description..., the text its gallery card shows, the same the Share dialog edits.
+- **The landing page's pictures** again: Aldria's print with its sheet in proportion, the names in Hand-lettered and the climate in Sans.
+- **Tests:** the subtitle command and its limit; the subtitle under the title and none without text; the sheet halved on a half-size world and held to its least and most; the Style menu's subtitle with its dialog and undo; the world-name menu, its items, renaming from it and axe.
+
 ## What a resize could change, made consistent (2026-12-19)
 
 - **Weather stays put.** A world keeps every extent it has had (`weather` in its meta, written by each resize), and its climate and rain are worked out within that: trimming open sea no longer moves a point's latitude, the rain belts, the rivers or a forest's kind. A world never resized derives as before; the goldens did not change.
