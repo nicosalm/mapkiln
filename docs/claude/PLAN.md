@@ -8,7 +8,7 @@ A multi-user web app where people sketch rough intent (coastlines, mountain rang
 - **Genre-agnostic, regional-to-continental scale:** works as well for a modern/military campaign map as for a high-fantasy TTRPG map. Genre and look come from **content packs** and **style packs**. Tactical (street/building-level) maps are a non-goal.
 - **UX priority:** snapping and intent inference where they help, but above all **smooth and intuitive**.
 
-Companion docs: **[DATA_MODEL.md](DATA_MODEL.md)** (schema and reasoning), **[DEFERRED.md](DEFERRED.md)** (everything postponed, with the hooks already in place) and **[CLAUDE.md](CLAUDE.md)** (code and UI/UX standards: modular and registry-based, no magic numbers, minimal comments, performance budgets, consistent UI, no false affordances). **[DESIGN_REVIEW.md](DESIGN_REVIEW.md)** lists critiques a senior reviewer would raise, with our responses.
+Companion docs: **[DATA_MODEL.md](DATA_MODEL.md)** (schema and reasoning), **[DEFERRED.md](DEFERRED.md)** (everything postponed, with the hooks already in place) and **[CLAUDE.md](../../CLAUDE.md)** (code and UI/UX standards: modular and registry-based, no magic numbers, minimal comments, performance budgets, consistent UI, no false affordances). **[DESIGN_REVIEW.md](DESIGN_REVIEW.md)** lists critiques a senior reviewer would raise, with our responses.
 
 ---
 
@@ -424,7 +424,7 @@ Full reasoning is in DATA_MODEL. **R1** = the first public release, the end of *
 
 All styles render **the same derived geometry**, and any style can render any content pack.
 
-**Style 1, "Ink" (default; the M0 target).** Goal: **sleek, professional cartography** as one lit surface in monochrome: land as paper washed where slopes turn from the light, water as a tone that deepens with the sea floor, a coast drawn by its bank and the dark line where it meets the water, generous white space. Inspirations include the owner's hand-drawn map ([`docs/reference/own-ink-map.jpeg`](docs/reference/own-ink-map.jpeg)) and above all mapgen4's lifted, shaded terrain ([`docs/reference/mapgen4-187.png`](docs/reference/mapgen4-187.png)), but no single reference is the target; avoid overfitting to any one drawing.
+**Style 1, "Ink" (default; the M0 target).** Goal: **sleek, professional cartography** as one lit surface in monochrome: land as paper washed where slopes turn from the light, water as a tone that deepens with the sea floor, a coast drawn by its bank and the dark line where it meets the water, generous white space. Inspirations include the owner's hand-drawn map ([`docs/reference/own-ink-map.jpeg`](../reference/own-ink-map.jpeg)) and above all mapgen4's lifted, shaded terrain ([`docs/reference/mapgen4-187.png`](../reference/mapgen4-187.png)), but no single reference is the target; avoid overfitting to any one drawing.
 
 | Element         | Look                                                                                                                                                                                        | How                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -503,7 +503,8 @@ map/
     tests/          pgTAP
   fixtures/worlds/  Reference worlds (incl. the heavy continent) for tests and benchmarks
   docs/reference/   Style references (own work only; others linked)
-  CLAUDE.md  PLAN.md  DATA_MODEL.md  DEFERRED.md  DESIGN_REVIEW.md  THIRD_PARTY_NOTICES.md
+  docs/claude/      What Claude works from: PLAN, DATA_MODEL, DEFERRED, DESIGN_REVIEW, PROGRESS, audits
+  CLAUDE.md  THIRD_PARTY_NOTICES.md
 ```
 `engine`, `doc`, `packs`, `scene`, `shared`, `sync` and `text` contain no DOM, Pixi or vendor code. pnpm strict dependencies and Biome `noRestrictedImports` enforce the boundaries.
 

@@ -1483,6 +1483,14 @@ Nico's calls: a sign-in provider's photo is not something people think they shar
 - **Shorter names**, as the common services hold them: usernames 3 to 15 characters, display names 50 (`20261218070000_shorter_names.sql`; longer usernames were given free ones). A field's count shows under it as the value nears its limit and turns red at it (`length-count.svelte`), so a field that stops taking keys says why; the account menu lets a display name take two lines, and the admin list keeps each to one.
 - **The account page**: Sign out in its head, Joined in the Profile panel's header, karma as a labelled line, the staff mark named by the flame's tooltip, and no line saying two-factor is on beside Turn off.
 
+## Reports of worlds and people (2026-12-18)
+
+- **One report dialog** (`reports/report-dialog.svelte`): a reason, each saying what it covers, and a note, sent to staff, who change nothing until they review it. A world is reported for inappropriate content, spam, copyright or something else; choosing copyright widens the dialog to the copyright notice's whole form (`notice-form.svelte`, the world's link already in it), since a claim is a legal notice. A person is reported for an inappropriate photo or name, impersonation or spam (`account_reports`, `report_account`, `20261218090000_account_reports.sql`). Both count toward 5 reports a day, and staff are emailed on a world's or an account's first report waiting.
+- **Where it opens:** Report in a world's view (in place of Flag), Report… in a gallery card's menu for anyone signed in but its owner, and Report… in the menu a card owner's avatar opens (`person-menu.svelte`, only where someone may report them). `/copyright` stays for rights holders without an account.
+- **Admin:** reported accounts are listed on the flags page beside flagged worlds, each with its reports, opened to act on or dismissed with a reason, audited (`reports.dismiss`). The flags' rows line up, each reason and date on one line with a set gap.
+
+Still to do from Nico's asks: the person menu on the avatars in the editor's bar and in the share dialog; a count of who is viewing a world, for its members; a presence's name the room vouches for (DEFERRED); and a facelift of the admin area, with one pager at the top and the foot of every list (the gallery's at its foot alone), widgets side by side where they fit, and the hints under fields cut or shortened.
+
 ## Next up
 
 1. **M6b** (PLAN §8), from Nico: a read of the four policies, and one from someone with a legal background; the designated agent's registration; the support address; the picks the red notes ask for.

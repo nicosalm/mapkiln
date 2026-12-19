@@ -1,6 +1,6 @@
 # MapKiln — working notes
 
-Read first: [PROGRESS.md](PROGRESS.md) (where we are), [PLAN.md](PLAN.md) (architecture, milestones), [DATA_MODEL.md](DATA_MODEL.md) (schema), [DEFERRED.md](DEFERRED.md) (postponed work).
+Read first: [PROGRESS.md](docs/claude/PROGRESS.md) (where we are), [PLAN.md](docs/claude/PLAN.md) (architecture, milestones), [DATA_MODEL.md](docs/claude/DATA_MODEL.md) (schema), [DEFERRED.md](docs/claude/DEFERRED.md) (postponed work).
 Quality bar: in-depth and high quality. Cut scope by deferring (and logging the item in DEFERRED.md), never by shipping something half-done.
 **Simple and agile, not enterprise:** choose the simplest design that meets the quality bar. Add process or machinery only when a measured need appears. Put quality where users see it.
 
@@ -82,6 +82,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 - Professional, plain and specific: complete sentences and exact terms, neither casual nor enterprise. Say what the product does and show it with a real render.
 - A label, heading or option uses the standard term for the thing (Members, Visibility, Preview), never a conversational paraphrase of it ("Who else can see it"). A sentence the reader cannot act on is cut ("Only the people in it can open it.").
+- An ellipsis is three periods (`...`), never the `…` character; `ellipsis.test.ts` fails on it.
 - No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets, no exclamation marks. `voice.test.ts` fails on the words.
 - No generative AI anywhere: no generated images, names, lore or copy. Images are maps made in MapKiln.
 - Draft factual copy only; the owner writes the copy that carries the voice and approves every public word.
@@ -124,9 +125,9 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 
 - Format and lint with **Biome** (`pnpm format`). Husky runs it on staged files at commit and runs `check` + `test` before push.
 - **Commits (owner's preference):** few, large commits that batch similar work. One-line messages in plain wording: **start with a lowercase letter** (proper nouns inside the message keep their capitals), **no colons**, no `feat:`/`fix:` style prefixes, and **no Co-Authored-By or other trailers**. Don't spam many small commits. Example: `tune ink style with water lining and cleaner coasts`.
-- Update [PROGRESS.md](PROGRESS.md) at each milestone (and when a milestone's scope changes).
+- Update [PROGRESS.md](docs/claude/PROGRESS.md) at each milestone (and when a milestone's scope changes).
 - **Branches:** work on `dev` (pushes deploy to preview). `main` is production and only fast-forwards to a `dev` commit that is green and checked on preview (`git push origin dev:main`). Never commit directly to `main`.
-- Database migrations are additive first (removals in a later PR), with pgTAP tests for every RLS policy.
+- Database migrations are additive first (removals in a later PR), with pgTAP tests for every RLS policy. After one is applied locally, `pnpm gen:types` regenerates the client's types (`lib/supabase/database.types.ts`); a function argument Postgres takes as null is listed in `lib/supabase/types.ts`.
 
 ## Process
 
