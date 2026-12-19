@@ -154,7 +154,7 @@ describe('the bar over every page but the editor', () => {
 		});
 		const header = await render(PagePart, {
 			target,
-			props: { component: SiteHeader, props: { current: '/about', start: true } },
+			props: { component: SiteHeader, props: { current: '/pricing', start: true } },
 		});
 		await expect.poll(() => headerStart().element().closest('[inert]')).toBeNull();
 		heroStart();

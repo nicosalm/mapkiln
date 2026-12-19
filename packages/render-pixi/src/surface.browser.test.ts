@@ -4,6 +4,7 @@ import {
 	type ClimateField,
 	type ColorRole,
 	groundSource,
+	type InkedLook,
 	nearestStretch,
 	type Rgb,
 	RIVERS,
@@ -152,6 +153,8 @@ const hex: Record<string, string> = {
 	'realm-7': '#b3569c',
 	'realm-8': '#9a3046',
 	border: '#3a2f2a',
+	'paint-warm': '#c27038',
+	'paint-cool': '#5c8078',
 };
 const palette = hex as Record<ColorRole, string>;
 const rgb = (value: string): Rgb => [
@@ -633,7 +636,102 @@ function compare(
 	return { worst, contrast: lightest - darkest };
 }
 
+const PIXEL_M = CELL_M / PIXELS_PER_CELL;
+/** Strokes of paint at the test's scale, long enough to be seen at its pixels. */
+const stroke = (x: number, y: number) => ({
+	lengthM: CELL_M * 3,
+	widthM: CELL_M * 0.6,
+	along: { x, y },
+	wobble: 1.5,
+});
+/** An inked look at the test's scale: every line some pixels wide, the hatching drawn as lines. */
+const INKED_LOOK: InkedLook = {
+	lineOpacity: 0.95,
+	slopeCells: 2.2,
+	light: {
+		steps: [0.38, 0.66],
+		tones: [0, 0.55, 1],
+		litFrom: 0.35,
+		lit: 0.75,
+		softness: 0.2,
+		litSoftness: 0.3,
+	},
+	edge: { least: 0.5, fadeShare: 0.15 },
+	outline: { widthM: PIXEL_M * 1.5, window: 0.25, fadeM: CELL_M * 4, fadeFrom: 1 },
+	forestLine: { at: 0.5, widthM: PIXEL_M * 2 },
+	crown: { widthM: PIXEL_M, litShare: 0 },
+	realmBand: { strength: 0.3, widthM: CELL_M * 5 },
+	hatch: {
+		from: 0.5,
+		opacity: 0.9,
+		softness: 0.35,
+		spacingM: PIXEL_M * 5,
+		across: { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+		crossAcross: { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+		crossFrom: 0.9,
+		least: 0.18,
+		most: 0.6,
+		wobble: 0.15,
+		wobbleSpacings: 6,
+	},
+	paint: {
+		stroke: stroke(0.906, -0.423),
+		turned: stroke(0.906, 0.423),
+		turnPatchM: CELL_M * 20,
+		turnSharpness: 7,
+		strength: 0.06,
+		ragged: 0.12,
+		patchM: CELL_M * 30,
+		warm: 0.28,
+		cool: 0.3,
+		water: { lengthM: CELL_M * 6, widthM: CELL_M * 0.6, along: { x: 1, y: 0 }, wobble: 2 },
+		waterRagged: 0.5,
+		waterStrength: 0.6,
+	},
+};
+/**
+ * An inked surface is lines and steps, each one pixel of blend, which the shader may place a
+ * fraction of a pixel off, and the outline is found from screen-space rates where the
+ * reference measures on the ground: this share of a tile's pixels may differ for them.
+ */
+const INKED_EDGE_SHARE = 0.05;
+
 describe('the surface shader', () => {
+	it('draws an inked surface as the reference does: steps, lines, hatching and paint', async () => {
+		const print = {
+			...look(0),
+			hardness: 1,
+			water: { ...look(0).water, bands: 3, wander: 0.3, wanderM: CELL_M * 10 },
+		};
+		const inked: TerrainLook = { ...print, inked: INKED_LOOK };
+		for (const kind of ['bare', 'ridge', 'covered', 'island'] as const) {
+			const expected = reference(inked, kind, undefined, kind === 'island');
+			// It is really inked: the same ground printed differs from it.
+			expect(
+				compare(expected, reference(print, kind, undefined, kind === 'island'), 0).worst,
+			).toBeGreaterThan(TEXTURE_DIFFERS_BY);
+			const actual = await drawn(inked, kind, undefined, kind === 'island');
+			const offShore = (row: number, column: number) =>
+				kind !== 'island' || !onIslandShore(row, column);
+			expect(mismatchShare(actual, expected, TOLERANCE * 2, offShore)).toBeLessThanOrEqual(
+				INKED_EDGE_SHARE,
+			);
+		}
+	});
+
+	it('draws the open sea under the tiles in the same strokes as an inked tile’s own water', async () => {
+		const print = {
+			...look(0),
+			water: { ...look(0).water, bands: 3, wander: 0.3, wanderM: CELL_M * 10 },
+		};
+		const inked: TerrainLook = { ...print, inked: INKED_LOOK };
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+		const open = surfaceRaster(groundSource([], sea), inked, colors, bounds, SIZE, SIZE);
+		expect(mismatchShare(await drawnSea(inked), open, TOLERANCE * 2)).toBeLessThanOrEqual(
+			BAND_EDGE_SHARE,
+		);
+	});
+
 	it('tones flat-on ground exactly as the reference does', async () => {
 		const terrain = look(0);
 		const { worst, contrast } = compare(await drawn(terrain), reference(terrain), 0);

@@ -151,8 +151,7 @@
 				</div>
 			{/each}
 			<p class="text-fg-muted">
-				The <a href="/license" class="text-fg underline underline-offset-4">license</a> says what you may do with what you export, and the rest
-				of what MapKiln promises about money is on the <a href="/about" class="text-fg underline underline-offset-4">About</a> page.
+				The <a href="/license" class="text-fg underline underline-offset-4">license</a> says what you may do with what you export.
 			</p>
 		</dl>
 	</section>

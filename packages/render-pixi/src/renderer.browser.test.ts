@@ -89,6 +89,8 @@ const light: ResolvedPalette = {
 	'symbol-halo': '#fdf6e3',
 	'water-ink': '#3c5566',
 	'area-ink': '#4a4e55',
+	'paint-warm': '#c27038',
+	'paint-cool': '#5c8078',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
 const overlayStyle: OverlayStyle = {

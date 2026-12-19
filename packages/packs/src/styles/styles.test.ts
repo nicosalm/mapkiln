@@ -736,7 +736,15 @@ describe('the styles together', () => {
 		expect(new Set(STYLE_PACKS.map((style) => style.name)).size).toBe(STYLE_PACKS.length);
 	});
 
-	it('shape the surface alike in every style, so switching changes tones only', () => {
+	it('tilt and light every style alike and draw the same cover, so a map keeps its place and its names between them', () => {
+		for (const style of STYLE_PACKS) {
+			expect(style.terrain.liftMmPerKm).toBe(inkStyle.terrain.liftMmPerKm);
+			expect(style.terrain.light).toEqual(inkStyle.terrain.light);
+			expect(style.cover).toEqual(inkStyle.cover);
+		}
+	});
+
+	it('shape the surface alike in every printed style, so switching between them changes tones only', () => {
 		const shape = ({ terrain }: StylePack) => ({
 			liftMmPerKm: terrain.liftMmPerKm,
 			light: terrain.light,
@@ -758,10 +766,10 @@ describe('the styles together', () => {
 				colors: terrain.realm.colors,
 			},
 		});
-		for (const style of STYLE_PACKS) {
-			expect(shape(style)).toEqual(shape(inkStyle));
-			expect(style.cover).toEqual(inkStyle.cover);
-		}
+		// An inked style draws the surface in shapes of its own (PLAN D129): light in steps, larger crowns, fewer bands.
+		const printed = STYLE_PACKS.filter((style) => !style.terrain.inked);
+		expect(printed.length).toBeGreaterThan(1);
+		for (const style of printed) expect(shape(style)).toEqual(shape(inkStyle));
 	});
 
 	it('color forest and low ground by warmth in color; without, each keeps its tone in every climate', () => {

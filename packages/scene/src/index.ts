@@ -42,7 +42,9 @@ export type ColorRole =
 	| 'symbol'
 	| 'symbol-halo'
 	| 'water-ink'
-	| 'area-ink';
+	| 'area-ink'
+	| 'paint-warm'
+	| 'paint-cool';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -190,6 +192,107 @@ export interface TerrainLook {
 		stripM: number;
 		line: Tone & { widthM: number };
 		colors: readonly ColorRole[];
+	};
+	/** The surface drawn as an inked and painted illustration (PLAN D129); a print's smooth shading without. */
+	inked?: InkedLook;
+}
+
+/** A way across the page or the ground, as a unit vector: x east, y south. */
+export interface Heading {
+	x: number;
+	y: number;
+}
+
+/**
+ * Brush strokes as a texture: noise drawn out `lengthM` along `along` and `widthM` across it,
+ * each stroke swaying across its way by up to `wobble` of its width.
+ */
+export interface StrokeLook {
+	lengthM: number;
+	widthM: number;
+	along: Heading;
+	wobble: number;
+}
+
+/**
+ * The surface as an illustration in ink and paint: light in flat steps, the shapes of shadow
+ * and the forests' edges drawn in ink, deep shadow hatched, and the ground and water laid in
+ * brush strokes of mixed color. Coasts, the edge under a silhouette and a realm's band are
+ * drawn crisp, and lines are in the edge's color.
+ */
+export interface InkedLook {
+	/** How strongly ink lines are laid. */
+	lineOpacity: number;
+	/** The light reads the ground's slope this many cells either way: small bumps do not catch it. */
+	slopeCells: number;
+	/**
+	 * The light in steps. Shadow steps up to each of `tones` where shade (as a print would
+	 * draw it) passes each of `steps`, and the highlight to `lit` from `litFrom`, each step
+	 * eased over `softness` of shade (`litSoftness` for the highlight): steep ground crosses a
+	 * step within a pixel, gentle ground over a long way, so hills stay molded while peaks read
+	 * as planes.
+	 */
+	light: {
+		steps: readonly [number, number];
+		tones: readonly [number, number, number];
+		litFrom: number;
+		lit: number;
+		softness: number;
+		litSoftness: number;
+	};
+	/** The edge under a silhouette: at least `least` of its width where its fold is shallow, faded out below `fadeShare` of a full fold. */
+	edge: { least: number; fadeShare: number };
+	/**
+	 * An ink line `widthM` wide where shade crosses the first step, on ground where it does so
+	 * at least `fadeFrom` over `fadeM`: the outline of a shadow's shape, which gentle ground
+	 * lacks. Looked for within `window` of the step.
+	 */
+	outline: { widthM: number; window: number; fadeM: number; fadeFrom: number };
+	/** An ink line along a forest's edge, where its cover is `at`, `widthM` wide. */
+	forestLine: { at: number; widthM: number };
+	/** An ink line round each tree's crown: `widthM` on its shadowed side, `litShare` of that on its lit side. */
+	crown: { widthM: number; litShare: number };
+	/** A realm's band as a level band of `strength`, `widthM` wide, in place of one that fades. */
+	realmBand: { strength: number; widthM: number };
+	/**
+	 * Hatching in shadow: lines `spacingM` apart across `across` on the page, from where shadow
+	 * passes `from`, thickening from `least` to `most` of their spacing as it deepens over
+	 * `softness`; a second set across `crossAcross` from `crossFrom`. Lines sway by up to
+	 * `wobble` of their spacing over `wobbleSpacings` of it.
+	 */
+	hatch: {
+		from: number;
+		opacity: number;
+		softness: number;
+		spacingM: number;
+		across: Heading;
+		crossAcross: Heading;
+		crossFrom: number;
+		least: number;
+		most: number;
+		wobble: number;
+		wobbleSpacings: number;
+	};
+	/**
+	 * Paint: strokes on the land laid one way or `turned`, as broad patches `turnPatchM` across
+	 * choose with `turnSharpness`, lightening and darkening it by up to `strength` and making the
+	 * light's steps ragged by `ragged`; patches `patchM` across mixing up to `warm` of
+	 * `paint-warm` and `cool` of `paint-cool` into the ground; and strokes on the water, which
+	 * make its bands ragged by `waterRagged` and tone it by `waterStrength` of `strength`.
+	 */
+	paint: {
+		stroke: StrokeLook;
+		turned: StrokeLook;
+		turnPatchM: number;
+		turnSharpness: number;
+		strength: number;
+		ragged: number;
+		patchM: number;
+		warm: number;
+		cool: number;
+		water: StrokeLook;
+		waterRagged: number;
+		waterStrength: number;
 	};
 }
 
@@ -443,4 +546,15 @@ export {
 	type TileRivers,
 } from './ground';
 export { layerSlope, layerWeights, NOISE, noiseLattice } from './noise';
-export { BANDS, EDGE, GRAIN, ICE, MOUTH, type Rgb, surfaceRaster } from './surface';
+export {
+	BANDS,
+	EDGE,
+	GRAIN,
+	ICE,
+	INKED,
+	MOUTH,
+	type Rgb,
+	strokeAt,
+	surfaceRaster,
+	waterStrokeRate,
+} from './surface';

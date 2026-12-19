@@ -41,7 +41,7 @@ describe('the visit counter', () => {
 	});
 
 	it('counts the site’s own pages', () => {
-		for (const path of ['/', '/gallery', '/pricing', '/about', '/worlds', '/account', '/join']) {
+		for (const path of ['/', '/gallery', '/pricing', '/worlds', '/account', '/join']) {
 			expect(skipped(path), path).toBe(false);
 		}
 	});

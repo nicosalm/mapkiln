@@ -1,7 +1,7 @@
 // How the surface is toned, land and water: the reference every backend follows. The screen
 // backend runs the same arithmetic in a shader; export and tests run it here.
 import { type HeightSource, REALMS, seenGroundY } from './ground';
-import type { Bounds, ColorRole, TerrainLook } from './index';
+import type { Bounds, ColorRole, InkedLook, StrokeLook, TerrainLook } from './index';
 import { layeredNoise, layerSlope, NOISE } from './noise';
 
 export type Rgb = readonly [number, number, number];
@@ -91,6 +91,38 @@ export const EDGE = {
 	fullFoldOfWidth: 2,
 } as const;
 
+/**
+ * The inked surface's constants (PLAN D129). The screen's shader is written from this same
+ * table.
+ */
+export const INKED = {
+	/** A crown's ink line shows once a tree is this many pixels across, in full this many more on. */
+	crownFromPx: 7,
+	crownRangePx: 5,
+	/**
+	 * Hatching is drawn as lines while they stand this many pixels apart or more, and closer as
+	 * the tone its lines average, fully so this many pixels nearer: lines finer than the pixels
+	 * would shimmer.
+	 */
+	hatchFromPx: 2.5,
+	hatchRangePx: 2,
+	/** A hatch line sways over swings this many of its spacings long, along it. */
+	hatchSwayAlongSpacings: 40,
+	/** A brush stroke sways over swings this many of its lengths long. */
+	swayOfLength: 3,
+	/** Layers of detail in a stroke, and in its sway and the paint's patches. */
+	strokeLayers: 3,
+	slowLayers: 2,
+	/** Where in the lattice each of the paint's textures is read, so that no two line up. */
+	strokeAt: 3.1,
+	turnedAt: 7.9,
+	waterBandsAt: 11.7,
+	warmAt: 23.3,
+	coolAt: 91.7,
+	turnAt: 51.3,
+	crossAt: 5.3,
+} as const;
+
 /** Uniform in [0, 1), from a grain cell and a salt. The shader computes the same bits. */
 function unit(i: number, j: number, salt: number): number {
 	let h = Math.imul(i, GRAIN.hashX) ^ Math.imul(j, GRAIN.hashY) ^ salt;
@@ -145,6 +177,37 @@ export function moundAt(gx: number, gy: number): Mound & { inside: number } {
 	return { ...(best as Mound), inside };
 }
 
+/**
+ * The mound standing highest over a point among those that stand, where trees grow `density`
+ * thickly; none (inside at negative infinity) where none does. An inked crown is outlined, so a
+ * point outside every standing mound must not be taken for one inside a mound that does not stand.
+ */
+function standingMoundAt(
+	source: HeightSource,
+	gx: number,
+	gy: number,
+	grainM: number,
+	density: number,
+): Mound & { inside: number } {
+	const ci = Math.floor(gx);
+	const cj = Math.floor(gy);
+	let best: Mound = moundOf(ci, cj);
+	let inside = Number.NEGATIVE_INFINITY;
+	for (let dj = -1; dj <= 1; dj++) {
+		for (let di = -1; di <= 1; di++) {
+			const mound = moundOf(ci + di, cj + dj);
+			const over = 1 - ((gx - mound.x) ** 2 + (gy - mound.y) ** 2) / (mound.radius * mound.radius);
+			if (over <= inside) continue;
+			if (density < 1 && !moundKept(mound, source.canopyAt(mound.x * grainM, mound.y * grainM))) {
+				continue;
+			}
+			best = mound;
+			inside = over;
+		}
+	}
+	return { ...best, inside };
+}
+
 /** Whether a mound stands, given how densely trees grow where it would: sparse cover keeps few. */
 export function moundKept(mound: Mound, density: number): boolean {
 	return unit(mound.i, mound.j, GRAIN.saltKeep) < density;
@@ -194,13 +257,32 @@ export interface SurfaceTones {
 	band: number;
 	/** The line on an overland border. */
 	border: number;
+	/** Inked (PLAN D129): the ink lines laid here, of shadow's outline, a forest's edge and a crown. */
+	ink: number;
+	/** Inked: the hatching laid here. */
+	hatch: number;
+	/** Inked: how much of the warm paint and of the cool is mixed into the ground. */
+	warm: number;
+	cool: number;
+	/** Inked: the brush strokes here, lighter above zero and darker below. */
+	stroke: number;
 }
 
 const UNHELD = { realm: 0, band: 0, border: 0 };
+const UNINKED = { ink: 0, hatch: 0, warm: 0, cool: 0, stroke: 0 };
 
 const BARE: Omit<
 	SurfaceTones,
-	'land' | 'depth' | 'coast' | 'ice' | 'iceRim' | 'grain' | 'realm' | 'band' | 'border'
+	| 'land'
+	| 'depth'
+	| 'coast'
+	| 'ice'
+	| 'iceRim'
+	| 'grain'
+	| 'realm'
+	| 'band'
+	| 'border'
+	| keyof typeof UNINKED
 > = {
 	shadow: 0,
 	highlight: 0,
@@ -311,9 +393,115 @@ function waterAt(
  * The dark line a bank lays on its water, this far out from it. `shaded` is 1 where the land
  * stands between the water and the light, -1 where the bank faces it.
  */
-function bankLine(look: TerrainLook, offshoreM: number, shaded: number): number {
+function bankLine(look: TerrainLook, offshoreM: number, shaded: number, pixelM: number): number {
 	const share = look.coast.litShare + (1 - look.coast.litShare) * smooth(HALF + HALF * shaded);
+	// Inked, the line is solid and as wide as it reaches, edged over one pixel.
+	if (look.inked) return clamp01((look.coast.widthM * share - offshoreM) / pixelM + HALF);
 	return share * (1 - smooth(offshoreM / (look.coast.widthM * share)));
+}
+
+/**
+ * Brush strokes at a point, about -1 to 1: noise drawn out along the stroke's way, across which
+ * each stroke sways in slow swings.
+ */
+export function strokeAt(
+	x: number,
+	y: number,
+	stroke: StrokeLook,
+	pixelM: number,
+	apart: number,
+): number {
+	const { along, lengthM, widthM } = stroke;
+	// Strokes finer than the pixels have no layer to show, and their sway is not read either.
+	if (pixelM / widthM >= NOISE.fadeFrom) return 0;
+	const u = x * along.x + y * along.y;
+	const swingM = lengthM * INKED.swayOfLength;
+	const v =
+		x * -along.y +
+		y * along.x +
+		stroke.wobble *
+			widthM *
+			layeredNoise(
+				u / swingM + apart,
+				(x * -along.y + y * along.x) / swingM,
+				pixelM / swingM,
+				INKED.slowLayers,
+			);
+	return layeredNoise(u / lengthM + apart, v / widthM + apart, pixelM / widthM, INKED.strokeLayers);
+}
+
+/**
+ * The land's brush strokes: laid one way or turned, as broad patches choose. Only the way chosen
+ * is read where the patches choose one alone, as they do away from their seams.
+ */
+function landStrokeAt(x: number, y: number, paint: InkedLook['paint'], pixelM: number): number {
+	if (
+		pixelM / paint.stroke.widthM >= NOISE.fadeFrom &&
+		pixelM / paint.turned.widthM >= NOISE.fadeFrom
+	) {
+		return 0;
+	}
+	const which = smooth(
+		HALF +
+			paint.turnSharpness *
+				textureAt(x, y, paint.turnPatchM, pixelM, INKED.turnAt, INKED.slowLayers),
+	);
+	if (which <= 0) return strokeAt(x, y, paint.stroke, pixelM, INKED.strokeAt);
+	if (which >= 1) return strokeAt(x, y, paint.turned, pixelM, INKED.turnedAt);
+	const first = strokeAt(x, y, paint.stroke, pixelM, INKED.strokeAt);
+	const turned = strokeAt(x, y, paint.turned, pixelM, INKED.turnedAt);
+	return first + (turned - first) * which;
+}
+
+/** A value in two steps, each eased over `softness`: `tones[0]` below the first, then each in turn. */
+function inSteps(
+	value: number,
+	steps: readonly [number, number],
+	tones: readonly [number, number, number],
+	softness: number,
+): number {
+	return (
+		tones[0] +
+		(tones[1] - tones[0]) * smooth((value - steps[0]) / softness + HALF) +
+		(tones[2] - tones[1]) * smooth((value - steps[1]) / softness + HALF)
+	);
+}
+
+/**
+ * How strongly hatch lines `spacingM` apart cover a point of the page `along` lines that run
+ * across `across`, at `weight` of their spacing thick: as the lines where they stand far enough
+ * apart to be drawn, and as the tone they average where they do not.
+ */
+function hatchAt(
+	pageX: number,
+	pageY: number,
+	hatch: InkedLook['hatch'],
+	across: { x: number; y: number },
+	weight: number,
+	apart: number,
+	pixelM: number,
+): number {
+	const { spacingM } = hatch;
+	const drawn = clamp01((spacingM / pixelM - INKED.hatchFromPx) / INKED.hatchRangePx);
+	const halfM = spacingM * HALF * clamp01(weight);
+	// Lines too close to be drawn are their even tone, wherever they would sway.
+	if (drawn <= 0) return (2 * halfM) / spacingM;
+	const u0 = pageX * across.x + pageY * across.y;
+	const v0 = pageX * -across.y + pageY * across.x;
+	const swingM = spacingM * hatch.wobbleSpacings;
+	const u =
+		u0 +
+		hatch.wobble *
+			spacingM *
+			layeredNoise(
+				v0 / swingM + apart,
+				u0 / (spacingM * INKED.hatchSwayAlongSpacings) + apart,
+				pixelM / swingM,
+				INKED.slowLayers,
+			);
+	const fromLineM = Math.abs(u / spacingM - Math.floor(u / spacingM + HALF)) * spacingM;
+	const lined = clamp01((halfM - fromLineM) / pixelM + HALF);
+	return lined * drawn + ((2 * halfM) / spacingM) * (1 - drawn);
 }
 
 /** Noise from the surface's lattice at a world point, in layers that start `sizeM` across. */
@@ -339,6 +527,12 @@ export const BANDS = {
 	wanderWithin: 2,
 } as const;
 
+/** How far the water's strokes typically move its bands across a pixel. The shader works it out once a frame. */
+export function waterStrokeRate(paint: InkedLook['paint'], pixelM: number): number {
+	const pixel = pixelM / paint.water.widthM;
+	return paint.waterRagged * layerSlope(pixel, INKED.strokeLayers) * pixel;
+}
+
 /** How many bands deep the sea floor puts the water at a point, with no wander. */
 function bandsDeep(source: HeightSource, { water }: TerrainLook, x: number, y: number): number {
 	return (source.depthAt(x, y) / water.deepAtM) * water.bands;
@@ -363,14 +557,19 @@ function depthTone(
 	// Past the last band, and where there is no sea floor to read, the water is fully deep.
 	if (!(deep < bands + BANDS.wanderWithin)) return 1;
 	const wandering = wander > 0;
+	const paint = look.inked?.paint;
 	const here =
 		deep +
-		(wandering ? wander * textureAt(x, y, wanderM, pixelM, NOISE.waterAt, NOISE.patchLayers) : 0);
+		(wandering ? wander * textureAt(x, y, wanderM, pixelM, NOISE.waterAt, NOISE.patchLayers) : 0) +
+		(paint ? paint.waterRagged * strokeAt(x, y, paint.water, pixelM, INKED.waterBandsAt) : 0);
 	if (here >= bands + 1) return 1;
 	const across =
 		Math.abs(bandsDeep(source, look, x + pixelM, y) - deep) +
 		Math.abs(bandsDeep(source, look, x, y + pixelM) - deep) +
-		(wandering ? (wander * layerSlope(pixelM / wanderM, NOISE.patchLayers) * pixelM) / wanderM : 0);
+		(wandering
+			? (wander * layerSlope(pixelM / wanderM, NOISE.patchLayers) * pixelM) / wanderM
+			: 0) +
+		(paint ? waterStrokeRate(paint, pixelM) : 0);
 	const level = Math.floor(here);
 	const step = across > 0 ? clamp01((here - level - 1) / across + 1) : 0;
 	return clamp01((level + step) / bands);
@@ -439,7 +638,7 @@ function iceAt(
 		ice: cover * thickness,
 		iceRim:
 			insideM > 0 ? (1 - smooth(insideM / (ICE.rimOfLine * coast.widthM))) * ICE.rim * shaded : 0,
-		line: insideM < 0 ? ICE.line * bankLine(look, -insideM, shaded) : 0,
+		line: insideM < 0 ? ICE.line * bankLine(look, -insideM, shaded, pixelM) : 0,
 	};
 }
 
@@ -467,8 +666,8 @@ function waterTones(
 	return {
 		depth,
 		coast: Math.max(
-			bankLine(look, water.offshoreM, shaded),
-			bankLine(look, water.acrossM, -shaded),
+			bankLine(look, water.offshoreM, shaded, pixelM),
+			bankLine(look, water.acrossM, -shaded, pixelM),
 			line,
 		),
 		ice,
@@ -496,12 +695,26 @@ export function surfaceTonesAt(
 			? look.grain.strength *
 				textureAt(x, y, look.grain.sizeM, pixelM, NOISE.grainAt, NOISE.grainLayers)
 			: 0;
-	if (land <= 0) return { ...BARE, land, ...water, grain, ...UNHELD };
-	const run = 2 * cell;
-	let east =
-		((source.heightAt(x + cell, y) - source.heightAt(x - cell, y)) / run) * look.exaggeration;
-	let south =
-		((source.heightAt(x, y + cell) - source.heightAt(x, y - cell)) / run) * look.exaggeration;
+	const { inked } = look;
+	if (land <= 0) {
+		const stroke = inked
+			? inked.paint.strength *
+				inked.paint.waterStrength *
+				strokeAt(x, y, inked.paint.water, pixelM, INKED.strokeAt)
+			: 0;
+		return { ...BARE, land, ...water, grain, ...UNHELD, ...UNINKED, stroke };
+	}
+	// Inked, the light reads the slope across a few cells, so the ground's small bumps don't catch it.
+	const reach = cell * (inked ? inked.slopeCells : 1);
+	const slopeAt = (px: number, py: number) => ({
+		east:
+			((source.heightAt(px + reach, py) - source.heightAt(px - reach, py)) / (2 * reach)) *
+			look.exaggeration,
+		south:
+			((source.heightAt(px, py + reach) - source.heightAt(px, py - reach)) / (2 * reach)) *
+			look.exaggeration,
+	});
+	let { east, south } = slopeAt(x, y);
 
 	// Steep ground sheds snow: by the slope of the ground itself, as it is lit.
 	const steep = Math.sqrt(east * east + south * south);
@@ -511,14 +724,19 @@ export function surfaceTonesAt(
 	const hot = smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt));
 	const density = source.canopyAt(x, y);
 	let canopy = 0;
+	let ink = 0;
 	if (density > 0) {
 		const { grainM, relief } = look.canopy;
 		const gx = x / grainM;
 		const gy = y / grainM;
 		const detail = clamp01((GRAIN.fadeFromPixelsPerGrain - pixelM / grainM) / GRAIN.fadeRange);
-		const mound = moundAt(gx, gy);
+		const mound = inked ? standingMoundAt(source, gx, gy, grainM, density) : moundAt(gx, gy);
+		if (inked) ink = forestInk(source, look, inked, x, y, density, pixelM, mound);
 		let cover = 0;
-		if (mound.inside > 0 && moundKept(mound, source.canopyAt(mound.x * grainM, mound.y * grainM))) {
+		if (
+			mound.inside > 0 &&
+			(inked || moundKept(mound, source.canopyAt(mound.x * grainM, mound.y * grainM)))
+		) {
 			// A pillow, level at its top and at its rim, so neighbors meet without a crease: a
 			// crown. In a cold climate a spire instead: a cone, as steep at its tip as at its rim.
 			// In a hot one a broad crown, level across its top and steep only at its rim, with
@@ -551,9 +769,16 @@ export function surfaceTonesAt(
 			last = pageOf(n * EDGE.stepOfCell * cell);
 			lowest = Math.min(lowest, last);
 		}
-		edge =
-			(1 - smooth((here - lowest) / look.edge.widthM)) *
-			smooth((last - lowest) / (EDGE.fullFoldOfWidth * look.edge.widthM));
+		const fold = smooth((last - lowest) / (EDGE.fullFoldOfWidth * look.edge.widthM));
+		// Inked, the edge is a solid line, as wide as the fold is deep from `least` of its width, and fading out where the fold is slight.
+		edge = inked
+			? clamp01(
+					(look.edge.widthM * (inked.edge.least + (1 - inked.edge.least) * fold) -
+						(here - lowest)) /
+						pixelM +
+						HALF,
+				) * smooth(fold / inked.edge.fadeShare)
+			: (1 - smooth((here - lowest) / look.edge.widthM)) * fold;
 	}
 	const { light } = look;
 	const lit =
@@ -561,10 +786,32 @@ export function surfaceTonesAt(
 	const tint = smooth(source.heightAt(x, y) / look.tint.fullM);
 	const wetness = source.wetnessAt(x, y);
 	const shade = clamp01((light.z - lit) / light.z);
+	let shadow = shade + look.hardness * shade * (1 - shade);
+	let highlight = clamp01((lit - light.z) / (1 - light.z));
+	let inkedTones = UNINKED;
+	if (inked) {
+		const { paint } = inked;
+		const stroke = landStrokeAt(x, y, paint, pixelM);
+		const ragged = paint.ragged * stroke;
+		const deep = shadow + ragged;
+		shadow = inSteps(deep, inked.light.steps, inked.light.tones, inked.light.softness);
+		highlight =
+			inked.light.lit *
+			smooth((highlight + ragged - inked.light.litFrom) / inked.light.litSoftness + HALF);
+		if (density <= 0) ink = outlineInk(look, inked, x, y, pixelM, slopeAt, deep);
+		inkedTones = {
+			ink,
+			hatch: shadowHatch(source, look, inked.hatch, x, y, deep, pixelM),
+			warm: Math.max(0, textureAt(x, y, paint.patchM, pixelM, INKED.warmAt, INKED.slowLayers)),
+			cool: Math.max(0, textureAt(x, y, paint.patchM, pixelM, INKED.coolAt, INKED.slowLayers)),
+			stroke: paint.strength * stroke,
+		};
+	}
 	return {
 		...realmTones(source, look, x, y, pixelM),
-		shadow: shade + look.hardness * shade * (1 - shade),
-		highlight: clamp01((lit - light.z) / (1 - light.z)),
+		...inkedTones,
+		shadow,
+		highlight,
 		wetness,
 		cold,
 		hot,
@@ -582,6 +829,118 @@ export function surfaceTonesAt(
 	};
 }
 
+/** How deep the shadow is at a point, before its steps: as a print shades it, with the paint's raggedness. */
+function deepShadeAt(
+	look: TerrainLook,
+	inked: InkedLook,
+	{ east, south }: { east: number; south: number },
+	stroke: number,
+): number {
+	const { light } = look;
+	const lit =
+		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
+	const shade = clamp01((light.z - lit) / light.z);
+	return shade + look.hardness * shade * (1 - shade) + inked.paint.ragged * stroke;
+}
+
+/**
+ * The ink line where shade crosses the light's first step: the outline of a shadow's shape. It
+ * is drawn where the step is crossed steeply enough, so gentle ground keeps none.
+ */
+function outlineInk(
+	look: TerrainLook,
+	inked: InkedLook,
+	x: number,
+	y: number,
+	pixelM: number,
+	slopeAt: (px: number, py: number) => { east: number; south: number },
+	deep: number,
+): number {
+	const { outline } = inked;
+	const step = inked.light.steps[0];
+	if (Math.abs(deep - step) >= outline.window) return 0;
+	const deepAt = (px: number, py: number) =>
+		deepShadeAt(look, inked, slopeAt(px, py), landStrokeAt(px, py, inked.paint, pixelM));
+	const eastward = (deepAt(x + pixelM, y) - deepAt(x - pixelM, y)) / (2 * pixelM);
+	const southward = (deepAt(x, y + pixelM) - deepAt(x, y - pixelM)) / (2 * pixelM);
+	const rate = Math.sqrt(eastward * eastward + southward * southward);
+	if (!(rate > 0)) return 0;
+	const strength = smooth((rate * outline.fadeM - outline.fadeFrom) / outline.fadeFrom);
+	const fromM = Math.abs(deep - step) / rate;
+	return strength * clamp01((outline.widthM * HALF - fromM) / pixelM + HALF);
+}
+
+/**
+ * The ink of a forest: a line along its edge, where its cover is the forest line's, fading out
+ * as the crowns grow large enough to draw, and the line round each crown, heavy on its shadowed
+ * side, as they do.
+ */
+function forestInk(
+	source: HeightSource,
+	look: TerrainLook,
+	inked: InkedLook,
+	x: number,
+	y: number,
+	density: number,
+	pixelM: number,
+	mound: Mound & { inside: number },
+): number {
+	const { grainM } = look.canopy;
+	const crowns = clamp01((grainM / pixelM - INKED.crownFromPx) / INKED.crownRangePx);
+	let ink = 0;
+	if (density < 1 && crowns < 1) {
+		const eastward =
+			(source.canopyAt(x + pixelM, y) - source.canopyAt(x - pixelM, y)) / (2 * pixelM);
+		const southward =
+			(source.canopyAt(x, y + pixelM) - source.canopyAt(x, y - pixelM)) / (2 * pixelM);
+		const rate = Math.sqrt(eastward * eastward + southward * southward);
+		if (rate > 0) {
+			const fromM = Math.abs(density - inked.forestLine.at) / rate;
+			ink = (1 - crowns) * clamp01((inked.forestLine.widthM * HALF - fromM) / pixelM + HALF);
+		}
+	}
+	if (crowns > 0 && mound.inside > 0) {
+		const { light } = look;
+		const offX = x / grainM - mound.x;
+		const offY = y / grainM - mound.y;
+		const off = Math.sqrt(offX * offX + offY * offY);
+		const toLight = Math.sqrt(light.x * light.x + light.y * light.y);
+		const shaded =
+			off > 0 && toLight > 0 ? -(offX * light.x + offY * light.y) / (off * toLight) : 0;
+		const { widthM, litShare } = inked.crown;
+		const share = litShare + (1 - litShare) * smooth(HALF + HALF * shaded);
+		// How far in from the crown's rim, in grain cells: near the rim, about half its radius times how far inside it is.
+		const fromRim = mound.inside * mound.radius * HALF;
+		const line = clamp01(((widthM * share) / grainM - fromRim) / (pixelM / grainM) + HALF);
+		ink = Math.max(ink, crowns * line);
+	}
+	return ink;
+}
+
+/** Hatching where shadow is deep, and crossed where it is deeper, on the page as the ground is drawn there. */
+function shadowHatch(
+	source: HeightSource,
+	look: TerrainLook,
+	hatch: InkedLook['hatch'],
+	x: number,
+	y: number,
+	deep: number,
+	pixelM: number,
+): number {
+	const dark = clamp01((deep - hatch.from) / (1 - hatch.from));
+	if (dark <= 0) return 0;
+	const pageY = y - source.heightAt(x, y) * look.liftPerM;
+	const weightOf = (amount: number) =>
+		hatch.least + (hatch.most - hatch.least) * smooth(amount / hatch.softness);
+	const first = hatchAt(x, pageY, hatch, hatch.across, weightOf(dark), 0, pixelM);
+	const deeper = clamp01((deep - hatch.crossFrom) / (1 - hatch.crossFrom));
+	if (deeper <= 0) return first;
+	return Math.max(
+		first,
+		hatchAt(x, pageY, hatch, hatch.crossAcross, weightOf(deeper), INKED.crossAt, pixelM),
+	);
+}
+
 /**
  * What a realm lays on its ground at a point: the band of its color inside its edge, and the
  * line where a border runs overland. Both are drawn from how far inside its holder's ground
@@ -595,6 +954,7 @@ function realmTones(
 	pixelM: number,
 ): Pick<SurfaceTones, 'realm' | 'band' | 'border'> {
 	const { band, bandM, strip, stripM, line } = look.realm;
+	const flat = look.inked?.realmBand;
 	const held = source.realmAt(x, y);
 	if (!held) return UNHELD;
 	const insideM = Math.max(0, held.inside) * source.cellM;
@@ -603,7 +963,10 @@ function realmTones(
 	return {
 		realm: colored ? held.color : 0,
 		band: colored
-			? band * smooth(1 - insideM / bandM) + strip * clamp01((stripM - insideM) / pixelM + HALF)
+			? (flat
+					? flat.strength * clamp01((flat.widthM - insideM) / pixelM + HALF)
+					: band * smooth(1 - insideM / bandM)) +
+				strip * clamp01((stripM - insideM) / pixelM + HALF)
 			: 0,
 		border: held.overland ? clamp01((line.widthM * HALF - insideM) / pixelM + HALF) : 0,
 	};
@@ -677,6 +1040,11 @@ export function surfaceRaster(
 		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
 		{ rgb: palette[look.edge.color], opacity: look.edge.opacity, key: 'edge' },
 	] as const;
+	const { inked } = look;
+	const warmPaint = palette['paint-warm'];
+	const coolPaint = palette['paint-cool'];
+	/** Inked, every line is in the edge's color. */
+	const ink = palette[look.edge.color];
 	const pixelW = (bounds.maxX - bounds.minX) / width;
 	const pixelH = (bounds.maxY - bounds.minY) / height;
 	for (let row = rows.from; row < rows.to; row++) {
@@ -692,6 +1060,14 @@ export function surfaceRaster(
 				r = byWarmth(dryGround, 0, at);
 				g = byWarmth(dryGround, 1, at);
 				b = byWarmth(dryGround, 2, at);
+				if (inked) {
+					// The paint is mixed into the dry ground, under every tone laid over it.
+					const warm = inked.paint.warm * at.warm;
+					const cool = inked.paint.cool * at.cool;
+					r = mix(mix(r, warmPaint[0], warm), coolPaint[0], cool);
+					g = mix(mix(g, warmPaint[1], warm), coolPaint[1], cool);
+					b = mix(mix(b, warmPaint[2], warm), coolPaint[2], cool);
+				}
 				for (let channel = 0; channel < wetTone.length; channel++) {
 					wetTone[channel] = byWarmth(wetGround, channel, at);
 				}
@@ -707,6 +1083,12 @@ export function surfaceRaster(
 					r = mix(r, tone.rgb[0], amount);
 					g = mix(g, tone.rgb[1], amount);
 					b = mix(b, tone.rgb[2], amount);
+				}
+				if (inked) {
+					const amount = Math.max(inked.hatch.opacity * at.hatch, inked.lineOpacity * at.ink);
+					r = mix(r, ink[0], amount);
+					g = mix(g, ink[1], amount);
+					b = mix(b, ink[2], amount);
 				}
 			}
 			if (at.land < 1) {
@@ -732,7 +1114,7 @@ export function surfaceRaster(
 				b = mix(b, water(2), wet);
 			}
 			const k = ((row - rows.from) * width + column) * CHANNELS;
-			const speck = 1 + at.grain;
+			const speck = 1 + at.grain + at.stroke;
 			r = Math.min(BYTE_MAX, r * speck);
 			g = Math.min(BYTE_MAX, g * speck);
 			b = Math.min(BYTE_MAX, b * speck);

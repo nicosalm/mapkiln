@@ -44,6 +44,7 @@ export {
 	worldConfig,
 } from './settings';
 export { atlasStyle } from './styles/atlas';
+export { canvasStyle } from './styles/canvas';
 export { inkStyle } from './styles/ink';
 export type { Palette } from './styles/palette';
 export { parchmentStyle } from './styles/parchment';
@@ -51,12 +52,14 @@ export type { CoverTreatment } from './styles/treatments';
 export type {
 	AreaLabelStyle,
 	BridgeStyle,
+	InkedStyle,
 	LabelStyle,
 	LineLabelStyle,
 	LineSide,
 	LineStyle,
 	PointLabelStyle,
 	SheetStyle,
+	StrokeStyle,
 	StylePack,
 	SymbolShape,
 	TerrainStyle,

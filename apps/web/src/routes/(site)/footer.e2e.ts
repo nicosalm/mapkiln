@@ -4,7 +4,7 @@ import { SITE } from '@map/shared';
 import { expect, type Page, test } from '@playwright/test';
 
 /** A page of the public site, plain enough to watch the footer on. */
-const SITE_PAGE = '/about';
+const SITE_PAGE = '/terms';
 
 test('ends with a footer that signs the page off, its wordmark leading home', async ({ page }) => {
 	await page.goto(SITE_PAGE);

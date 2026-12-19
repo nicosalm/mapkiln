@@ -5,14 +5,25 @@
 import {
 	type ClassId,
 	type ContentPack,
+	type InkedStyle,
 	type SettingValues,
+	type StrokeStyle,
 	type StylePack,
 	type SurfaceGenerator,
 	surfaceGenerator,
 	type WorldConfig,
 	worldConfig,
 } from '@map/packs';
-import { type Bounds, type LabelItem, REALMS, type Scene, type TerrainLook } from '@map/scene';
+import {
+	type Bounds,
+	type Heading,
+	type InkedLook,
+	type LabelItem,
+	REALMS,
+	type Scene,
+	type StrokeLook,
+	type TerrainLook,
+} from '@map/scene';
 import { cosSin, Fingerprint, hashString } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
@@ -264,6 +275,76 @@ function lightFrom({ fromDeg, rise }: StylePack['terrain']['light']): TerrainLoo
 	return { x: sin / length, y: -cos / length, z: rise / length };
 }
 
+/** The way toward a compass bearing, on the page or the ground: north is up the page. */
+function headingOf(bearingDeg: number): Heading {
+	const [cos, sin] = cosSin((bearingDeg / DEGREES_PER_TURN) * FULL_TURN);
+	return { x: sin, y: -cos };
+}
+
+function strokeLook(
+	{ lengthMm, widthMm, bearingDeg, wobble }: StrokeStyle,
+	metersPerMm: number,
+): StrokeLook {
+	return {
+		lengthM: lengthMm * metersPerMm,
+		widthM: widthMm * metersPerMm,
+		along: headingOf(bearingDeg),
+		wobble,
+	};
+}
+
+/** The style's inked surface at the map's scale, its ways as unit vectors. */
+function inkedLook(inked: InkedStyle, metersPerMm: number): InkedLook {
+	const { outline, forestLine, crown, realmBand, hatch, paint } = inked;
+	// Hatching is laid by how far across its lines a point lies: the way a quarter turn from theirs.
+	const quarterTurnDeg = DEGREES_PER_TURN / 4;
+	return {
+		lineOpacity: inked.lineOpacity,
+		slopeCells: inked.slopeCells,
+		light: inked.light,
+		edge: inked.edge,
+		outline: {
+			widthM: outline.widthMm * metersPerMm,
+			window: outline.window,
+			fadeM: outline.fadeMm * metersPerMm,
+			fadeFrom: outline.fadeFrom,
+		},
+		forestLine: { at: forestLine.at, widthM: forestLine.widthMm * metersPerMm },
+		crown: { widthM: crown.widthMm * metersPerMm, litShare: crown.litShare },
+		realmBand: { strength: realmBand.strength, widthM: realmBand.widthMm * metersPerMm },
+		hatch: {
+			from: hatch.from,
+			opacity: hatch.opacity,
+			softness: hatch.softness,
+			spacingM: hatch.spacingMm * metersPerMm,
+			across: headingOf(hatch.bearingDeg + quarterTurnDeg),
+			crossAcross: headingOf(hatch.crossBearingDeg + quarterTurnDeg),
+			crossFrom: hatch.crossFrom,
+			least: hatch.least,
+			most: hatch.most,
+			wobble: hatch.wobble,
+			wobbleSpacings: hatch.wobbleSpacings,
+		},
+		paint: {
+			stroke: strokeLook(paint.stroke, metersPerMm),
+			turned: strokeLook(
+				{ ...paint.stroke, bearingDeg: paint.stroke.bearingDeg + paint.turnDeg },
+				metersPerMm,
+			),
+			turnPatchM: paint.turnPatchMm * metersPerMm,
+			turnSharpness: paint.turnSharpness,
+			strength: paint.strength,
+			ragged: paint.ragged,
+			patchM: paint.patchMm * metersPerMm,
+			warm: paint.warm,
+			cool: paint.cool,
+			water: strokeLook(paint.water, metersPerMm),
+			waterRagged: paint.waterRagged,
+			waterStrength: paint.waterStrength,
+		},
+	};
+}
+
 /** How the scene shows its surface, from the style: the tilt and the light, at the map's scale. */
 function terrainLook(
 	{ style, terrain: ground, climate }: WorldConfig,
@@ -329,6 +410,7 @@ function terrainLook(
 			},
 			colors: terrain.realm.colors,
 		},
+		...(terrain.inked ? { inked: inkedLook(terrain.inked, metersPerMm) } : {}),
 	};
 }
 

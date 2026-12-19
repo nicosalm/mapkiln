@@ -584,7 +584,7 @@ RouteGenerator {              // how routes find their way (PLAN D76); distances
 }
 
 StylePack {                   // HOW it looks; every size in paper mm / pt
-  id; name;                   // 'ink', 'atlas' (Ink's surface in color); later 'parchment', 'topographic'
+  id; name;                   // 'atlas', 'ink', 'parchment' (Ink's surface in other tones), 'canvas' (inked); later 'topographic'
   palette;                    // per scheme (light, dark): a color for every role the look names
   terrain: {                  // the look of the surface (PLAN D56 to D60); tones are a palette role and an opacity
     liftMmPerKm;              // the tilt; 0 = plan view
@@ -605,6 +605,9 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     coast;                    // the dark line where the bank meets the water: tone, reach, share kept on lit shores
     grain;                    // the print's grain on land and water: its strength, and the size of its coarsest specks (PLAN D65)
     realm;                    // the land polities hold (PLAN D74): the band of a realm's color inside its edge (how strong, how far in, and a level strip at the edge), the line on an overland border, and the roles a realm's color may be
+    inked?;                   // the surface as an illustration in ink and paint (PLAN D129): the light's steps, the outline of shadow, hatching,
+                              // the lines of forests and crowns, a level realm band, and brush strokes with warm and cool paint (`paint-warm`,
+                              // `paint-cool`); bearings in degrees. Without it the surface is shaded smoothly, as a print
   };
   cover: Record<ClassId, CoverTreatment>;  // per cover class: { density }, how closely its trees stand in the surface's grain
   symbols: Record<ClassId, SymbolShape[]>; // per class of point feature, its mark (PLAN D75): discs, rings and filled outlines

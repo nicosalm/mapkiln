@@ -2,10 +2,10 @@
 // is read ahead as a link to it is followed (PLAN D124). Each picture is kept at two widths; the
 // page says how wide it is drawn where it stands.
 import type { ColorScheme } from '@map/scene';
-import inkMapDarkHalf from '../../assets/about/ink-map-dark-1296.webp';
-import inkMapDark from '../../assets/about/ink-map-dark-2592.webp';
-import inkMapLightHalf from '../../assets/about/ink-map-light-1296.webp';
-import inkMapLight from '../../assets/about/ink-map-light-2592.webp';
+import canvasMapDarkHalf from '../../assets/landing/canvas-map-dark-1296.webp';
+import canvasMapDark from '../../assets/landing/canvas-map-dark-2592.webp';
+import canvasMapLightHalf from '../../assets/landing/canvas-map-light-1296.webp';
+import canvasMapLight from '../../assets/landing/canvas-map-light-2592.webp';
 import climateDark8Half from '../../assets/landing/climate-dark-8-1190.webp';
 import climateDark8 from '../../assets/landing/climate-dark-8-2380.webp';
 import climateDark45Half from '../../assets/landing/climate-dark-45-1190.webp';
@@ -28,6 +28,10 @@ import mapDarkHalf from '../../assets/landing/hero-map-dark-1296.webp';
 import mapDark from '../../assets/landing/hero-map-dark-2592.webp';
 import mapLightHalf from '../../assets/landing/hero-map-light-1296.webp';
 import mapLight from '../../assets/landing/hero-map-light-2592.webp';
+import inkMapDarkHalf from '../../assets/landing/ink-map-dark-1296.webp';
+import inkMapDark from '../../assets/landing/ink-map-dark-2592.webp';
+import inkMapLightHalf from '../../assets/landing/ink-map-light-1296.webp';
+import inkMapLight from '../../assets/landing/ink-map-light-2592.webp';
 import parchmentMapDarkHalf from '../../assets/landing/parchment-map-dark-1296.webp';
 import parchmentMapDark from '../../assets/landing/parchment-map-dark-2592.webp';
 import parchmentMapLightHalf from '../../assets/landing/parchment-map-light-1296.webp';
@@ -68,6 +72,10 @@ const ARCHIPELAGO_STYLES = {
 	parchment: {
 		light: [parchmentMapLightHalf, parchmentMapLight],
 		dark: [parchmentMapDarkHalf, parchmentMapDark],
+	},
+	canvas: {
+		light: [canvasMapLightHalf, canvasMapLight],
+		dark: [canvasMapDarkHalf, canvasMapDark],
 	},
 } as const satisfies Record<string, Widths>;
 export type ArchipelagoStyle = keyof typeof ARCHIPELAGO_STYLES;

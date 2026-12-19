@@ -133,23 +133,40 @@ export function layerSlope(pixel: number, layers: number): number {
 	return slope;
 }
 
-/** The weights last worked out, by layer count: a picture asks for the same ones at every pixel. */
-const lastWeights = new Map<number, { pixel: number; weights: number[] }>();
+/**
+ * The weights last worked out, by layer count, the latest first: a picture asks for the same few
+ * at every pixel, one for each texture read at its own size.
+ */
+const lastWeights = new Map<number, { pixel: number; weights: number[] }[]>();
+/** How many sizes of texture a picture reads with the same layer count, at most, without working weights out again. */
+const WEIGHTS_KEPT = 8;
+
+function weightsFor(pixel: number, layers: number): number[] {
+	let kept = lastWeights.get(layers);
+	if (!kept) {
+		kept = [];
+		lastWeights.set(layers, kept);
+	}
+	for (let k = 0; k < kept.length; k++) {
+		const entry = kept[k];
+		if (entry?.pixel === pixel) return entry.weights;
+	}
+	const weights = layerWeights(pixel, layers);
+	kept.unshift({ pixel, weights });
+	if (kept.length > WEIGHTS_KEPT) kept.pop();
+	return weights;
+}
 
 /**
  * Layered noise at a point given in lattice points, about -1 to 1: `layers` of detail, each
  * finer than the last. `pixel` is the size of a pixel in the same points.
  */
 export function layeredNoise(x: number, y: number, pixel: number, layers: number): number {
-	let last = lastWeights.get(layers);
-	if (last?.pixel !== pixel) {
-		last = { pixel, weights: layerWeights(pixel, layers) };
-		lastWeights.set(layers, last);
-	}
+	const weights = weightsFor(pixel, layers);
 	let total = 0;
 	let scale = 1;
 	for (let layer = 0; layer < layers; layer++) {
-		const weight = last.weights[layer] ?? 0;
+		const weight = weights[layer] ?? 0;
 		if (weight > 0) {
 			const apart = layer * NOISE.layerApart;
 			total += weight * (2 * latticeAt(x * scale + apart, y * scale + apart) - 1);

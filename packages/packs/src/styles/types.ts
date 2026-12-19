@@ -364,4 +364,67 @@ export interface TerrainStyle {
 		line: Tone & { widthMm: number };
 		colors: readonly ColorRole[];
 	};
+	/** The surface drawn as an inked and painted illustration (PLAN D129); a print's smooth shading without. */
+	inked?: InkedStyle;
+}
+
+/** Brush strokes as a texture: `lengthMm` long and `widthMm` wide, laid toward a compass bearing, swaying across their way by `wobble` of their width. */
+export interface StrokeStyle {
+	lengthMm: number;
+	widthMm: number;
+	bearingDeg: number;
+	wobble: number;
+}
+
+/**
+ * The surface as an illustration in ink and paint (PLAN D129): light in flat steps, shadow
+ * outlined and hatched in ink, forests and crowns edged in ink, and ground and water laid in
+ * brush strokes of mixed color. Coasts, the edge under a silhouette and a realm's band are drawn
+ * crisp, and every line is in the edge's color. The look's `InkedLook` says what each value does.
+ */
+export interface InkedStyle {
+	lineOpacity: number;
+	slopeCells: number;
+	light: {
+		steps: readonly [number, number];
+		tones: readonly [number, number, number];
+		litFrom: number;
+		lit: number;
+		softness: number;
+		litSoftness: number;
+	};
+	edge: { least: number; fadeShare: number };
+	outline: { widthMm: number; window: number; fadeMm: number; fadeFrom: number };
+	forestLine: { at: number; widthMm: number };
+	crown: { widthMm: number; litShare: number };
+	realmBand: { strength: number; widthMm: number };
+	/** Hatching: its lines run toward `bearingDeg` and the second set's toward `crossBearingDeg`, compass bearings on the page. */
+	hatch: {
+		from: number;
+		opacity: number;
+		softness: number;
+		spacingMm: number;
+		bearingDeg: number;
+		crossBearingDeg: number;
+		crossFrom: number;
+		least: number;
+		most: number;
+		wobble: number;
+		wobbleSpacings: number;
+	};
+	/** Paint: the land's strokes, and the way the turned ones lie from them, in degrees clockwise. */
+	paint: {
+		stroke: StrokeStyle;
+		turnDeg: number;
+		turnPatchMm: number;
+		turnSharpness: number;
+		strength: number;
+		ragged: number;
+		patchMm: number;
+		warm: number;
+		cool: number;
+		water: StrokeStyle;
+		waterRagged: number;
+		waterStrength: number;
+	};
 }

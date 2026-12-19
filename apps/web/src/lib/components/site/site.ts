@@ -14,7 +14,6 @@ export const PUBLIC_PAGES = [
 	HOME_PATH,
 	GALLERY_PATH,
 	'/pricing',
-	'/about',
 	'/help',
 	'/terms',
 	'/privacy',
@@ -47,10 +46,6 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 		name: 'Pricing',
 		summary:
 			'Every tool and style in MapKiln is free. A paid plan keeps more of your worlds in the cloud and adds larger exports, and Ultimate covers commercial use.',
-	},
-	'/about': {
-		name: 'About',
-		summary: 'How MapKiln works out a map from what you draw, and who makes it.',
 	},
 	'/help': {
 		name: 'Help',
@@ -137,7 +132,6 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 			{ label: 'Gallery', href: GALLERY_PATH },
 			{ label: 'Pricing', href: '/pricing' },
 			{ label: 'Changelog' },
-			{ label: 'About', href: '/about' },
 		],
 	},
 	{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }] },

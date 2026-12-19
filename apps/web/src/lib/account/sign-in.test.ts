@@ -48,7 +48,7 @@ describe('signing in returns to where it started', () => {
 });
 
 describe('a bar’s Sign in', () => {
-	it.each(['/', '/about', '/pricing'])(
+	it.each(['/', '/pricing'])(
 		'leads to the person’s worlds from %s, which shows the same to everyone',
 		(path) => {
 			const back = new URL(barSignInHref(new URL(`${SITE}${path}`)), SITE);

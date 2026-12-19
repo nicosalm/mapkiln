@@ -148,12 +148,12 @@ describe('style menu', () => {
 		await userEvent.keyboard('{Tab}');
 		await expect.element(trigger()).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
-		await expect.element(choice('Ink')).toHaveFocus();
+		await expect.element(choice('Atlas')).toHaveFocus();
 		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
 		await expect.element(choice('Parchment')).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		expect(editor.style).toBe(parchmentStyle);
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
 		await expect.element(choice('Serif')).toHaveFocus();
 		await userEvent.keyboard(' ');
 		expect(editor.typeface).toBe('serif');

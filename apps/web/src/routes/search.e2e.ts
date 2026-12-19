@@ -28,7 +28,7 @@ test('the sitemap names the site’s public pages by this address', async ({ req
 	const sitemap = await request.get('/sitemap.xml');
 	expect(sitemap.headers()['content-type']).toContain('application/xml');
 	const xml = await sitemap.text();
-	for (const page of ['/', '/gallery', '/pricing', '/about']) {
+	for (const page of ['/', '/gallery', '/pricing']) {
 		expect(xml).toContain(`<loc>${baseURL}${page}</loc>`);
 	}
 	expect(xml).not.toContain('/worlds<');

@@ -192,6 +192,9 @@ export const inkStyle: StylePack = {
 			'symbol-halo': '#fdfcfa',
 			'water-ink': '#3c5566',
 			'area-ink': '#4a4e55',
+			// Only an inked style lays paint (PLAN D129).
+			'paint-warm': '#fdfcfa',
+			'paint-cool': '#fdfcfa',
 		},
 		dark: {
 			paper: '#30333a',
@@ -230,6 +233,8 @@ export const inkStyle: StylePack = {
 			'symbol-halo': '#15171a',
 			'water-ink': '#a6bccb',
 			'area-ink': '#c4c1bb',
+			'paint-warm': '#30333a',
+			'paint-cool': '#30333a',
 		},
 	},
 	terrain: {

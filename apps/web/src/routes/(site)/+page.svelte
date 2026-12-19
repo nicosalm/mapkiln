@@ -47,7 +47,6 @@
 	const GALLERY_ASPECT = '4 / 3';
 
 	const HALF_SIZES = '(min-width: 80rem) 38rem, (min-width: 48rem) 50vw, 100vw';
-	const THIRD_SIZES = '(min-width: 80rem) 25rem, (min-width: 48rem) 33vw, 100vw';
 	const QUARTER_SIZES = '(min-width: 64rem) 19rem, 50vw';
 
 	/** What the climate view shows at each of its latitudes. */
@@ -65,11 +64,12 @@
 	);
 	const plate = $derived(platePicture(scheme));
 	const STYLES = [
-		['Ink', 'ink'],
 		['Atlas', 'atlas'],
+		['Ink', 'ink'],
 		['Parchment', 'parchment'],
+		['Canvas', 'canvas'],
 	] as const;
-	const styles = $derived(STYLES.map(([name, style]) => ({ name, picture: archipelagoPicture(style, scheme, THIRD_SIZES) })));
+	const styles = $derived(STYLES.map(([name, style]) => ({ name, picture: archipelagoPicture(style, scheme, HALF_SIZES) })));
 	const print = $derived(printPicture(scheme, HALF_SIZES));
 	const gallery = $derived([
 		archipelagoPicture('atlas', scheme, QUARTER_SIZES),
@@ -192,10 +192,10 @@
 
 	<section aria-labelledby="styles" class="flex flex-col gap-10">
 		<div class="flex max-w-3xl flex-col gap-5">
-			<h2 id="styles" class={H2}>Switch a world between Ink, Atlas and Parchment at any time.</h2>
+			<h2 id="styles" class={H2}>Switch a world between Atlas, Ink, Parchment and Canvas at any time.</h2>
 			<p class={LEDE}>A style changes how the map is drawn and nothing else. Your strokes, names and settings stay as they are.</p>
 		</div>
-		<div class="grid gap-6 md:grid-cols-3">
+		<div class="grid gap-6 md:grid-cols-2">
 			{#each styles as style (style.name)}
 				<figure class="flex flex-col gap-2">
 					<img

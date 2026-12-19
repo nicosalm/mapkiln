@@ -12,6 +12,8 @@ import {
 	EDGE,
 	GRAIN,
 	ICE,
+	INKED,
+	type InkedLook,
 	layerSlope,
 	layerWeights,
 	MOUTH,
@@ -29,6 +31,7 @@ import {
 	type TileRealms,
 	type TileRivers,
 	type Tone,
+	waterStrokeRate,
 } from '@map/scene';
 import {
 	Buffer,
@@ -208,6 +211,109 @@ float latticeAt(vec2 point) {
 	return textureLod(uNoise, (whole + eased + 0.5) / ${float(NOISE.period)}, 0.0).r;
 }
 
+// The inked surface (PLAN D129), \`strokeAt\`, \`hatchAt\` and their kin in @map/scene line for line.
+uniform vec4 uInkedLines;
+uniform vec4 uLightSteps;
+uniform vec4 uLightTones;
+uniform float uLitSoftness;
+uniform vec4 uOutline;
+uniform vec2 uForestLine;
+uniform vec2 uCrown;
+uniform vec2 uRealmFlat;
+uniform vec4 uHatch;
+uniform vec4 uHatchAcross;
+uniform vec4 uHatchWeight;
+uniform float uHatchSwing;
+uniform vec4 uStroke;
+uniform vec4 uTurnedStroke;
+uniform vec4 uStrokeAlong;
+uniform vec4 uWaterStroke;
+uniform vec2 uWaterAlong;
+uniform vec4 uPaint;
+uniform vec4 uPaint2;
+uniform float uWaterStrokeRate;
+uniform vec3 uPaintWarm;
+uniform vec3 uPaintCool;
+uniform vec3 uStrokeWeights;
+uniform vec3 uStrokeSwayWeights;
+uniform vec3 uTurnedWeights;
+uniform vec3 uTurnedSwayWeights;
+uniform vec3 uWaterWeights;
+uniform vec3 uWaterSwayWeights;
+uniform vec3 uTurnWeights;
+uniform vec3 uPatchWeights;
+uniform vec3 uHatchSwayWeights;
+// How far a pixel spans, in the ground's cells: set at the start of each pixel, since a bank's
+// line is drawn over one pixel wherever it is asked for.
+float pixelSpan = 1.0;
+
+// Layered noise as \`layeredNoise\` reads it, by weights the renderer works out once a frame
+// (\`layerWeights\`): a layer of no weight is not read.
+float inkedNoise(vec2 point, vec3 weights) {
+	float total = 0.0;
+	float scale = 1.0;
+	for (int layer = 0; layer < 3; layer++) {
+		if (weights[layer] > 0.0) {
+			total += weights[layer] * (2.0 * latticeAt(point * scale + float(layer) * ${float(NOISE.layerApart)}) - 1.0);
+		}
+		scale *= ${float(NOISE.finer)};
+	}
+	return total;
+}
+
+// Brush strokes: dims are a stroke's length, width and sway, in cells; along its way; the
+// weights of its layers and of its sway's.
+float strokeAt(vec2 cell, vec3 dims, vec2 along, vec3 weights, vec3 swayWeights, float apart) {
+	// Strokes finer than the pixels have no layer to show, and their sway is not read either.
+	if (weights.x <= 0.0) return 0.0;
+	float u = dot(cell, along);
+	float v = dot(cell, vec2(-along.y, along.x));
+	float swing = dims.x * ${float(INKED.swayOfLength)};
+	float swayed = v + dims.z * dims.y * inkedNoise(vec2(u / swing + apart, v / swing), swayWeights);
+	return inkedNoise(vec2(u / dims.x + apart, swayed / dims.y + apart), weights);
+}
+
+// The land's strokes: only the way the patches choose is read where they choose one alone.
+float landStrokeAt(vec2 cell) {
+	if (uStrokeWeights.x <= 0.0 && uTurnedWeights.x <= 0.0) return 0.0;
+	float which = smooth01(0.5 + uTurnedStroke.w * inkedNoise(cell / uPaint2.w + ${float(INKED.turnAt)}, uTurnWeights));
+	// Branches, not a choice of two values, which a compiler may read both sides of.
+	float first = 0.0;
+	float turned = 0.0;
+	if (which < 1.0) first = strokeAt(cell, uStroke.xyz, uStrokeAlong.xy, uStrokeWeights, uStrokeSwayWeights, ${float(INKED.strokeAt)});
+	if (which > 0.0) turned = strokeAt(cell, uTurnedStroke.xyz, uStrokeAlong.zw, uTurnedWeights, uTurnedSwayWeights, ${float(INKED.turnedAt)});
+	if (which <= 0.0) return first;
+	if (which >= 1.0) return turned;
+	return mix(first, turned, which);
+}
+
+float waterStrokeAt(vec2 cell, float apart) {
+	return strokeAt(cell, uWaterStroke.xyz, uWaterAlong, uWaterWeights, uWaterSwayWeights, apart);
+}
+
+// Hatch lines across \`across\` on the page, this share of their spacing thick: drawn as lines
+// while they stand far enough apart, and as the tone they average closer.
+float hatchAt(vec2 page, vec2 across, float weight, float apart, float pixel) {
+	float spacing = uHatch.w;
+	float u0 = dot(page, across);
+	float v0 = dot(page, vec2(-across.y, across.x));
+	float drawn = clamp((spacing / pixel - ${float(INKED.hatchFromPx)}) / ${float(INKED.hatchRangePx)}, 0.0, 1.0);
+	float halfWidth = spacing * 0.5 * clamp(weight, 0.0, 1.0);
+	// Lines too close to be drawn are their even tone, wherever they would sway.
+	if (drawn <= 0.0) return 2.0 * halfWidth / spacing;
+	float swing = spacing * uHatchSwing;
+	float u = u0 + uHatchWeight.w * spacing * inkedNoise(vec2(v0 / swing + apart, u0 / (spacing * ${float(INKED.hatchSwayAlongSpacings)}) + apart), uHatchSwayWeights);
+	float fromLine = abs(u / spacing - floor(u / spacing + 0.5)) * spacing;
+	float lined = clamp((halfWidth - fromLine) / pixel + 0.5, 0.0, 1.0);
+	return lined * drawn + (2.0 * halfWidth / spacing) * (1.0 - drawn);
+}
+
+float inSteps(float value) {
+	return uLightTones.x
+		+ (uLightTones.y - uLightTones.x) * smooth01((value - uLightSteps.x) / uLightSteps.w + 0.5)
+		+ (uLightTones.z - uLightTones.y) * smooth01((value - uLightSteps.y) / uLightSteps.w + 0.5);
+}
+
 // How many bands deep the sea floor puts the water at a point, with no wander.
 float bandsDeep(vec2 cell) {
 	return coarse(uSea, uSeaFrame, cell) / uDeepAtM * uBands;
@@ -221,10 +327,11 @@ float depthTone(vec2 cell, float pixelCells) {
 	if (!(deep < uBands + ${float(BANDS.wanderWithin)})) return 1.0;
 	vec2 wanderPoint = cell / uWanderCells + ${float(NOISE.waterAt)};
 	float here = deep + ${layersRead('wanderPoint', 'uWanderLayers', NOISE.patchLayers)};
+	if (INKED) here += uPaint2.y * waterStrokeAt(cell, ${float(INKED.waterBandsAt)});
 	if (here >= uBands + 1.0) return 1.0;
 	float across = abs(bandsDeep(cell + vec2(pixelCells, 0.0)) - deep)
 		+ abs(bandsDeep(cell + vec2(0.0, pixelCells)) - deep)
-		+ uWanderRate;
+		+ uWanderRate + uWaterStrokeRate;
 	float level = floor(here);
 	float rise = across > 0.0 ? clamp((here - level - 1.0) / across + 1.0, 0.0, 1.0) : 0.0;
 	return clamp((level + rise) / uBands, 0.0, 1.0);
@@ -240,6 +347,7 @@ float warmthBySea(vec2 cell) {
 // land (or the ice) stands between the water and the light, -1 where the bank faces it.
 float bankLine(float offshore, float shaded) {
 	float share = uCoastLitShare + (1.0 - uCoastLitShare) * smooth01(0.5 + 0.5 * shaded);
+	if (INKED) return clamp((uCoastWidthCells * share - offshore) / pixelSpan + 0.5, 0.0, 1.0);
 	return share * (1.0 - smooth01(offshore / (uCoastWidthCells * share)));
 }
 
@@ -438,6 +546,37 @@ void main() {
 	vec2 grain = (uTileCell + place) / uMoundCells;
 	float grainPixels = max(fwidth(grain.x), fwidth(grain.y));
 	float pixelCells = fwidth(place.x);
+	pixelSpan = pixelCells;
+	// Inked, the slope is read across a few cells, and what its lines are drawn from is read here,
+	// before anything branches, since past a branch screen-space rates are undefined.
+	vec2 cellHere = uTileCell + place;
+	vec2 slopeHere = vec2(eastward.r, southward.r) * uSlope;
+	float landStroke = 0.0;
+	float outlineInk = 0.0;
+	float forestEdgeInk = 0.0;
+	if (INKED) {
+		landStroke = landStrokeAt(cellHere);
+		vec2 reachX = vec2(texel.x * uInkedLines.w, 0.0);
+		vec2 reachY = vec2(0.0, texel.y * uInkedLines.w);
+		slopeHere = vec2(
+			texture(uGround, uv + reachX).r - texture(uGround, uv - reachX).r,
+			texture(uGround, uv + reachY).r - texture(uGround, uv - reachY).r
+		) * uSlope / uInkedLines.w;
+		float lit = (uLight.z - slopeHere.x * uLight.x - slopeHere.y * uLight.y) / sqrt(dot(slopeHere, slopeHere) + 1.0);
+		float shade = clamp((uLight.z - lit) / uLight.z, 0.0, 1.0);
+		float deep = shade + uHardness * shade * (1.0 - shade) + uPaint.y * landStroke;
+		float rate = length(vec2(dFdx(deep), dFdy(deep)));
+		float fromStep = abs(deep - uLightSteps.x);
+		if (rate > 0.0 && fromStep < uOutline.y) {
+			float strength = smooth01((rate / pixelCells * uOutline.z - uOutline.w) / uOutline.w);
+			outlineInk = strength * clamp(uOutline.x * 0.5 / pixelCells - fromStep / rate + 0.5, 0.0, 1.0);
+		}
+		float coverRate = length(vec2(dFdx(ground.b), dFdy(ground.b)));
+		float crowns = clamp((1.0 / grainPixels - ${float(INKED.crownFromPx)}) / ${float(INKED.crownRangePx)}, 0.0, 1.0);
+		if (coverRate > 0.0 && ground.b > 0.0 && ground.b < 1.0 && crowns < 1.0) {
+			forestEdgeInk = (1.0 - crowns) * clamp(uForestLine.y * 0.5 / pixelCells - abs(ground.b - uForestLine.x) / coverRate + 0.5, 0.0, 1.0);
+		}
+	}
 	// The shore is drawn where the distance crosses zero, softened over one pixel.
 	float sea = 1.0 - clamp(ground.g / max(fwidth(ground.g), ${float(SHORE_PIXEL_FLOOR)}) + 0.5, 0.0, 1.0);
 
@@ -509,12 +648,14 @@ void main() {
 	if (wet > 0.0) {
 		water = waterColor(depthTone(cell, pixelCells), cell, pixelCells, offshore, across, toLand);
 		if (wet >= 1.0) {
+			if (INKED) speck += uPaint.x * uPaint2.z * waterStrokeAt(cell, ${float(INKED.strokeAt)});
 			finalColor = vec4(min(water * speck, 1.0), 1.0);
 			return;
 		}
 	}
-	float east = eastward.r * uSlope;
-	float south = southward.r * uSlope;
+	float east = slopeHere.x;
+	float south = slopeHere.y;
+	float ink = ground.b > 0.0 ? forestEdgeInk : outlineInk;
 	// Steep ground sheds snow: by the slope of the ground itself, as it is lit.
 	float steep = length(vec2(east, south));
 	// The climate here: how wet the land is, and how warm, which is colder the higher it stands.
@@ -541,6 +682,11 @@ void main() {
 				float r = ${float(GRAIN.radius)} * (1.0 + ${float(GRAIN.sizeSpread)} * (2.0 * unit(c, ${GRAIN.saltSize}u) - 1.0));
 				vec2 from = grain - point;
 				float over = 1.0 - dot(from, from) / (r * r);
+				// Inked, only a mound that stands is outlined, so only one counts.
+				if (INKED && over > inside && density < 1.0) {
+					vec2 standsAt = (point * uMoundCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
+					if (unit(c, ${GRAIN.saltKeep}u) >= texture(uGround, standsAt).b) continue;
+				}
 				if (over > inside) {
 					best = c;
 					at = point;
@@ -550,9 +696,18 @@ void main() {
 			}
 		}
 		float cover = 0.0;
+		float crowns = clamp((1.0 / grainPixels - ${float(INKED.crownFromPx)}) / ${float(INKED.crownRangePx)}, 0.0, 1.0);
+		if (INKED && crowns > 0.0 && inside > 0.0) {
+			vec2 off = grain - at;
+			float span = length(off) * length(uLight.xy);
+			float shaded = span > 0.0 ? -dot(off, uLight.xy) / span : 0.0;
+			float share = uCrown.y + (1.0 - uCrown.y) * smooth01(0.5 + 0.5 * shaded);
+			float fromRim = inside * radius * 0.5;
+			ink = max(ink, crowns * clamp((uCrown.x / uMoundCells * share - fromRim) / (pixelCells / uMoundCells) + 0.5, 0.0, 1.0));
+		}
 		if (inside > 0.0) {
 			vec2 there = (at * uMoundCells - uTileCell + ${float(SURFACE_MARGIN)}) * texel;
-			if (unit(best, ${GRAIN.saltKeep}u) < texture(uGround, there).b) {
+			if (INKED || unit(best, ${GRAIN.saltKeep}u) < texture(uGround, there).b) {
 				// A crown is a pillow, level at its top and rim; in a cold climate a tree is a
 				// spire, a cone as steep at its tip as at its rim; in a hot one a broad crown,
 				// level across its top and steep at its rim, and the trees that stand above the
@@ -588,8 +743,11 @@ void main() {
 			last = vSample.y - north - texture(uGround, uv - vec2(0.0, north * texel.y)).r * uLiftCells;
 			lowest = min(lowest, last);
 		}
-		edge = (1.0 - smooth01((here - lowest) / uEdgeWidthCells))
-			* smooth01((last - lowest) / (${float(EDGE.fullFoldOfWidth)} * uEdgeWidthCells));
+		float fold = smooth01((last - lowest) / (${float(EDGE.fullFoldOfWidth)} * uEdgeWidthCells));
+		edge = INKED
+			? clamp((uEdgeWidthCells * (uInkedLines.x + (1.0 - uInkedLines.x) * fold) - (here - lowest)) / pixelCells + 0.5, 0.0, 1.0)
+				* smooth01(fold / uInkedLines.y)
+			: (1.0 - smooth01((here - lowest) / uEdgeWidthCells)) * fold;
 	}
 
 	float lit = (uLight.z - east * uLight.x - south * uLight.y) / sqrt(east * east + south * south + 1.0);
@@ -597,9 +755,34 @@ void main() {
 	// Harder shading deepens the half-shades.
 	float shadow = shade + uHardness * shade * (1.0 - shade);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
+	float hatch = 0.0;
+	vec2 paint = vec2(0.0);
+	if (INKED) {
+		float ragged = uPaint.y * landStroke;
+		float deep = shadow + ragged;
+		shadow = inSteps(deep);
+		highlight = uLightTones.w * smooth01((highlight + ragged - uLightSteps.z) / uLitSoftness + 0.5);
+		float dark = clamp((deep - uHatch.x) / (1.0 - uHatch.x), 0.0, 1.0);
+		if (dark > 0.0) {
+			vec2 page = vec2(cell.x, cell.y - ground.r * uLiftCells);
+			float weight = uHatchWeight.y + (uHatchWeight.z - uHatchWeight.y) * smooth01(dark / uHatch.z);
+			hatch = hatchAt(page, uHatchAcross.xy, weight, 0.0, pixelCells);
+			float deeper = clamp((deep - uHatchWeight.x) / (1.0 - uHatchWeight.x), 0.0, 1.0);
+			if (deeper > 0.0) {
+				float crossWeight = uHatchWeight.y + (uHatchWeight.z - uHatchWeight.y) * smooth01(deeper / uHatch.z);
+				hatch = max(hatch, hatchAt(page, uHatchAcross.zw, crossWeight, ${float(INKED.crossAt)}, pixelCells));
+			}
+		}
+		paint = vec2(
+			max(0.0, inkedNoise(cell / uPaint.z + ${float(INKED.warmAt)}, uPatchWeights)),
+			max(0.0, inkedNoise(cell / uPaint.z + ${float(INKED.coolAt)}, uPatchWeights))
+		);
+	}
 	float tint = smooth01(ground.r / uTintFullM);
 	// The ground is a cold climate's, a mild one's or a hot one's, dry and wet.
 	vec3 dryGround = mix(mix(uPaper, uColdDry, cold), uHotDry, hot);
+	// The paint is mixed into the dry ground, under every tone laid over it.
+	dryGround = mix(mix(dryGround, uPaintWarm, uPaint.w * paint.x), uPaintCool, uPaint2.x * paint.y);
 	vec3 wetGround = mix(mix(uWet.rgb, uColdWet, cold), uHotWet, hot);
 	// High ground holds less: the wet tone thins as the height's tone deepens.
 	vec3 color = mix(dryGround, wetGround, uWet.a * wetness * (1.0 - tint));
@@ -617,6 +800,10 @@ void main() {
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
+	if (INKED) {
+		color = mix(color, uEdge.rgb, max(uHatch.y * hatch, uInkedLines.z * ink));
+		speck += uPaint.x * landStroke;
+	}
 	vec3 shown = min(mix(color, water, wet) * speck, 1.0);
 	// What people put on the map lies over the finished ground: a realm's band inside its edge,
 	// then the line of a border that runs overland, each on the land's share of the pixel.
@@ -625,7 +812,9 @@ void main() {
 		float inside = max(held.y, 0.0);
 		float land = 1.0 - wet;
 		if (held.x > 0.5 && held.x < uRealmCount + 0.5) {
-			float band = uRealmBand.x * smooth01(1.0 - inside / uRealmBand.y)
+			float band = (uRealmFlat.y > 0.0
+					? uRealmFlat.x * clamp((uRealmFlat.y - inside) / pixelCells + 0.5, 0.0, 1.0)
+					: uRealmBand.x * smooth01(1.0 - inside / uRealmBand.y))
 				+ uRealmBand.z * clamp((uRealmBand.w - inside) / pixelCells + 0.5, 0.0, 1.0);
 			shown = mix(shown, realmColor(held.x), band * land);
 		}
@@ -663,13 +852,25 @@ void main() {
 	// water is as at the grid's edge, as the coarse fields read everywhere.
 	vec2 cell = uSeaQuad.xy + vUv * uSeaQuad.zw;
 	float pixelCells = fwidth(cell.x);
+	pixelSpan = pixelCells;
 	vec3 water = withIce(
 		mix(uWaterShallow, uWaterDeep, depthTone(cell, pixelCells)),
 		frozen(cell, pixelCells),
 		0.0
 	);
-	finalColor = vec4(min(water * speckAt(cell), 1.0), 1.0);
+	float speck = speckAt(cell);
+	if (INKED) speck += uPaint.x * uPaint2.z * waterStrokeAt(cell, ${float(INKED.strokeAt)});
+	finalColor = vec4(min(water * speck, 1.0), 1.0);
 }`;
+
+/**
+ * A shader's text with the inked surface's code (PLAN D129) or without it. A program that leaves
+ * the code out pays nothing for it, where a branch on a uniform cost every style: Atlas's frame
+ * on the heavy world took 13.2 ms at 2× where it takes 11.5.
+ */
+function withInked(source: string, inked: boolean): string {
+	return source.replace('precision highp float;', `precision highp float;\n#define INKED ${inked}`);
+}
 
 /** Where each of a tile's fields lies among the channels of its ground texture. */
 const GROUND = { heights: 0, inland: 1, canopy: 2, flat: 3 } as const;
@@ -883,11 +1084,33 @@ interface DrawnTile {
 
 /** Draws surface items. One program, one grid of corners and one set of tones serve every tile. */
 export class SurfaceRenderer {
-	private readonly program = GlProgram.from({
-		vertex: VERTEX,
-		fragment: FRAGMENT,
-		name: 'surface',
-	});
+	/** The tiles' program, and the inked one; each is compiled when first drawn with. */
+	private readonly programs = {
+		print: GlProgram.from({
+			vertex: VERTEX,
+			fragment: withInked(FRAGMENT, false),
+			name: 'surface',
+		}),
+		inked: GlProgram.from({
+			vertex: VERTEX,
+			fragment: withInked(FRAGMENT, true),
+			name: 'surface-inked',
+		}),
+	};
+	private readonly seaPrograms = {
+		print: GlProgram.from({
+			vertex: SEA_VERTEX,
+			fragment: withInked(SEA_FRAGMENT, false),
+			name: 'sea',
+		}),
+		inked: GlProgram.from({
+			vertex: SEA_VERTEX,
+			fragment: withInked(SEA_FRAGMENT, true),
+			name: 'sea-inked',
+		}),
+	};
+	/** Whether the look is inked: which of each program the tiles and the sea are drawn with. */
+	private inkedLook = false;
 	/** The corners of a tile's grid: every tile's triangles pick among these. */
 	private readonly corners: Buffer;
 	/** How far a meter of height lifts ground up the page, in cells. */
@@ -897,6 +1120,8 @@ export class SurfaceRenderer {
 	private detail: Detail = { key: '', withinM: 0, finest: 1 };
 	/** The look's texture: how strong and how large its grain and the wander of the water's bands are. */
 	private texture = { wander: 0, wanderCells: 1, grain: 0, grainCells: 1 };
+	/** The inked look, where the look is inked, and the cell it was measured in: its textures' weights follow how large a pixel is. */
+	private inked: { look: InkedLook; cellM: number } | undefined;
 	private readonly tones = new UniformGroup({
 		uLiftCells: { value: 0, type: 'f32' },
 		uLight: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -947,6 +1172,37 @@ export class SurfaceRenderer {
 		uRealmLine: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uRealmLineCells: { value: 0, type: 'f32' },
 		uRealmCount: { value: 0, type: 'f32' },
+		uInkedLines: { value: new Float32Array([1, 1, 0, 1]), type: 'vec4<f32>' },
+		uLightSteps: { value: new Float32Array([0, 0, 0, 1]), type: 'vec4<f32>' },
+		uLightTones: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uLitSoftness: { value: 1, type: 'f32' },
+		uOutline: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
+		uForestLine: { value: new Float32Array(2), type: 'vec2<f32>' },
+		uCrown: { value: new Float32Array(2), type: 'vec2<f32>' },
+		uRealmFlat: { value: new Float32Array(2), type: 'vec2<f32>' },
+		uHatch: { value: new Float32Array([1, 0, 1, 1]), type: 'vec4<f32>' },
+		uHatchAcross: { value: new Float32Array([1, 0, 0, 1]), type: 'vec4<f32>' },
+		uHatchWeight: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
+		uHatchSwing: { value: 1, type: 'f32' },
+		uStroke: { value: new Float32Array([1, 1, 0, 0]), type: 'vec4<f32>' },
+		uTurnedStroke: { value: new Float32Array([1, 1, 0, 0]), type: 'vec4<f32>' },
+		uStrokeAlong: { value: new Float32Array([1, 0, 1, 0]), type: 'vec4<f32>' },
+		uWaterStroke: { value: new Float32Array([1, 1, 0, 0]), type: 'vec4<f32>' },
+		uWaterAlong: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+		uPaint: { value: new Float32Array([0, 0, 1, 0]), type: 'vec4<f32>' },
+		uPaint2: { value: new Float32Array([0, 0, 0, 1]), type: 'vec4<f32>' },
+		uWaterStrokeRate: { value: 0, type: 'f32' },
+		uPaintWarm: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uPaintCool: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uStrokeWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uStrokeSwayWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uTurnedWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uTurnedSwayWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWaterWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWaterSwayWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uTurnWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uPatchWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uHatchSwayWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
 	});
 	/** The colors realms take, each a value of its own. */
 	private readonly realmColors = new UniformGroup(
@@ -958,11 +1214,6 @@ export class SurfaceRenderer {
 		),
 	);
 	private readonly tiles = new Set<DrawnTile>();
-	private readonly seaProgram = GlProgram.from({
-		vertex: SEA_VERTEX,
-		fragment: SEA_FRAGMENT,
-		name: 'sea',
-	});
 	/** A unit square: the sea's quad is this, scaled to the part of the page the open sea is drawn on. */
 	private readonly seaQuad = new Geometry({
 		attributes: { aPosition: new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]) },
@@ -1024,6 +1275,7 @@ export class SurfaceRenderer {
 		uniforms.uFlatDry.set(rgb(palette[look.flat.dry]));
 		uniforms.uFlatCold.set(rgb(palette[look.flat.cold]));
 		uniforms.uFlatHot.set(rgb(palette[look.flat.hot]));
+		this.setInked(look.inked, cellM, palette);
 		this.texture = {
 			wander: look.water.wander,
 			wanderCells: look.water.wanderM / cellM,
@@ -1073,6 +1325,113 @@ export class SurfaceRenderer {
 		for (const tile of this.tiles) this.setFolds(tile);
 	}
 
+	/** The weights of the inked surface's textures for pixels this many meters across, as \`layeredNoise\` works them out. */
+	private setInkedWeights(inked: InkedLook, pixelM: number): void {
+		const { uniforms } = this.tones;
+		const { paint, hatch } = inked;
+		const weights = (sizeM: number, layers: number) => {
+			const shown = layerWeights(pixelM / sizeM, layers);
+			return [shown[0] ?? 0, shown[1] ?? 0, shown[2] ?? 0];
+		};
+		const swingOf = (lengthM: number) => lengthM * INKED.swayOfLength;
+		uniforms.uStrokeWeights.set(weights(paint.stroke.widthM, INKED.strokeLayers));
+		uniforms.uStrokeSwayWeights.set(weights(swingOf(paint.stroke.lengthM), INKED.slowLayers));
+		uniforms.uTurnedWeights.set(weights(paint.turned.widthM, INKED.strokeLayers));
+		uniforms.uTurnedSwayWeights.set(weights(swingOf(paint.turned.lengthM), INKED.slowLayers));
+		uniforms.uWaterWeights.set(weights(paint.water.widthM, INKED.strokeLayers));
+		uniforms.uWaterSwayWeights.set(weights(swingOf(paint.water.lengthM), INKED.slowLayers));
+		uniforms.uTurnWeights.set(weights(paint.turnPatchM, INKED.slowLayers));
+		uniforms.uPatchWeights.set(weights(paint.patchM, INKED.slowLayers));
+		uniforms.uHatchSwayWeights.set(
+			weights(hatch.spacingM * hatch.wobbleSpacings, INKED.slowLayers),
+		);
+		uniforms.uWaterStrokeRate = waterStrokeRate(paint, pixelM);
+	}
+
+	/** The inked surface's values, in cells; none where the look is not inked. */
+	private setInked(
+		inked: InkedLook | undefined,
+		cellM: number,
+		palette: Record<ColorRole, string>,
+	): void {
+		const { uniforms } = this.tones;
+		this.inked = inked ? { look: inked, cellM } : undefined;
+		if (Boolean(inked) !== this.inkedLook) {
+			this.inkedLook = Boolean(inked);
+			const program = this.inkedLook ? this.programs.inked : this.programs.print;
+			for (const { mesh } of this.tiles) if (mesh.shader) mesh.shader.glProgram = program;
+			if (this.seaMesh?.shader) {
+				this.seaMesh.shader.glProgram = this.inkedLook
+					? this.seaPrograms.inked
+					: this.seaPrograms.print;
+			}
+		}
+		if (!inked) return;
+		const cells = (meters: number) => meters / cellM;
+		const { light, outline, hatch, paint } = inked;
+		uniforms.uInkedLines.set([
+			inked.edge.least,
+			inked.edge.fadeShare,
+			inked.lineOpacity,
+			inked.slopeCells,
+		]);
+		uniforms.uLightSteps.set([light.steps[0], light.steps[1], light.litFrom, light.softness]);
+		uniforms.uLightTones.set([...light.tones, light.lit]);
+		uniforms.uLitSoftness = light.litSoftness;
+		uniforms.uOutline.set([
+			cells(outline.widthM),
+			outline.window,
+			cells(outline.fadeM),
+			outline.fadeFrom,
+		]);
+		uniforms.uForestLine.set([inked.forestLine.at, cells(inked.forestLine.widthM)]);
+		uniforms.uCrown.set([cells(inked.crown.widthM), inked.crown.litShare]);
+		uniforms.uRealmFlat.set([inked.realmBand.strength, cells(inked.realmBand.widthM)]);
+		uniforms.uHatch.set([hatch.from, hatch.opacity, hatch.softness, cells(hatch.spacingM)]);
+		uniforms.uHatchAcross.set([
+			hatch.across.x,
+			hatch.across.y,
+			hatch.crossAcross.x,
+			hatch.crossAcross.y,
+		]);
+		uniforms.uHatchWeight.set([hatch.crossFrom, hatch.least, hatch.most, hatch.wobble]);
+		uniforms.uHatchSwing = hatch.wobbleSpacings;
+		uniforms.uStroke.set([
+			cells(paint.stroke.lengthM),
+			cells(paint.stroke.widthM),
+			paint.stroke.wobble,
+			0,
+		]);
+		uniforms.uTurnedStroke.set([
+			cells(paint.turned.lengthM),
+			cells(paint.turned.widthM),
+			paint.turned.wobble,
+			paint.turnSharpness,
+		]);
+		uniforms.uStrokeAlong.set([
+			paint.stroke.along.x,
+			paint.stroke.along.y,
+			paint.turned.along.x,
+			paint.turned.along.y,
+		]);
+		uniforms.uWaterStroke.set([
+			cells(paint.water.lengthM),
+			cells(paint.water.widthM),
+			paint.water.wobble,
+			0,
+		]);
+		uniforms.uWaterAlong.set([paint.water.along.x, paint.water.along.y]);
+		uniforms.uPaint.set([paint.strength, paint.ragged, cells(paint.patchM), paint.warm]);
+		uniforms.uPaint2.set([
+			paint.cool,
+			paint.waterRagged,
+			paint.waterStrength,
+			cells(paint.turnPatchM),
+		]);
+		uniforms.uPaintWarm.set(rgb(palette['paint-warm']));
+		uniforms.uPaintCool.set(rgb(palette['paint-cool']));
+	}
+
 	/** Tells a tile's shader whether any of its ground can fold out of sight under this tilt. */
 	private setFolds(tile: DrawnTile): void {
 		tile.own.uniforms.uFolds = tile.northFallM * this.liftCells >= FOLDS_FROM ? 1 : 0;
@@ -1102,7 +1461,7 @@ export class SurfaceRenderer {
 				? new Mesh({
 						geometry: this.seaQuad,
 						shader: new Shader({
-							glProgram: this.seaProgram,
+							glProgram: this.inkedLook ? this.seaPrograms.inked : this.seaPrograms.print,
 							resources: {
 								uSea: this.seaSource,
 								uNoise: this.noise,
@@ -1191,6 +1550,7 @@ export class SurfaceRenderer {
 		uniforms.uGrainLayers.set(
 			layerWeights(pixelCells / grainCells, NOISE.grainLayers).map((weight) => weight * grain),
 		);
+		if (this.inked) this.setInkedWeights(this.inked.look, pixelCells * this.inked.cellM);
 		this.tones.update();
 	}
 
@@ -1272,7 +1632,7 @@ export class SurfaceRenderer {
 			uFolds: { value: 0, type: 'f32' },
 		});
 		const shader = new Shader({
-			glProgram: this.program,
+			glProgram: this.inkedLook ? this.programs.inked : this.programs.print,
 			resources: {
 				uGround: source,
 				uSea: this.seaSource,
@@ -1327,7 +1687,8 @@ export class SurfaceRenderer {
 		this.noRivers.destroy();
 		this.noRealms.destroy();
 		this.noise.destroy();
-		this.program.destroy();
-		this.seaProgram.destroy();
+		for (const program of [...Object.values(this.programs), ...Object.values(this.seaPrograms)]) {
+			program.destroy();
+		}
 	}
 }
