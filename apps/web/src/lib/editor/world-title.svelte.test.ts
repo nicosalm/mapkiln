@@ -7,7 +7,12 @@ import { DARK_CLASS, frame } from '../components/landing/test-frame';
 import PagePart from '../testing/page-part.svelte';
 import WorldTitle from './world-title.svelte';
 
-async function shown(props: { name: string; onrename?: (name: string) => void }) {
+async function shown(props: {
+	name: string;
+	onrename?: (name: string) => void;
+	onsubtitle?: () => void;
+	ondescribe?: () => void;
+}) {
 	await render(PagePart, { target: frame(), props: { component: WorldTitle, props } });
 }
 
@@ -73,5 +78,36 @@ describe('the world’s name in the bar', () => {
 		await nameButton('Hollin').click();
 		await expect.element(field()).toHaveFocus();
 		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+
+	it('opens a menu of the world’s words where there is more to set, Rename first, renaming in place', async () => {
+		const onrename = vi.fn();
+		const onsubtitle = vi.fn();
+		const ondescribe = vi.fn();
+		await shown({ name: 'Hollin', onrename, onsubtitle, ondescribe });
+		await nameButton('Hollin').click();
+		const items = page
+			.getByRole('menuitem')
+			.elements()
+			.map((item) => item.textContent?.trim());
+		expect(items).toEqual(['Rename', 'Edit subtitle...', 'Edit description...']);
+		await page.getByRole('menuitem', { name: 'Edit subtitle...' }).click();
+		expect(onsubtitle).toHaveBeenCalledOnce();
+		await nameButton('Hollin').click();
+		await page.getByRole('menuitem', { name: 'Rename' }).click();
+		await expect.element(field()).toHaveFocus();
+		await userEvent.keyboard('Cragholm{Enter}');
+		expect(onrename).toHaveBeenCalledExactlyOnceWith('Cragholm');
+		expect(ondescribe).not.toHaveBeenCalled();
+	});
+
+	it('leaves the description out of the menu for a world that has none to set', async () => {
+		await shown({ name: 'Hollin', onrename: () => {}, onsubtitle: () => {} });
+		await nameButton('Hollin').click();
+		await expect.element(page.getByRole('menuitem', { name: 'Edit subtitle...' })).toBeVisible();
+		expect(page.getByRole('menuitem', { name: 'Edit description...' }).elements()).toHaveLength(0);
+		// The menu is portaled to the body, outside the test's landmarks, as it is outside the page's in the app.
+		const options = { rules: { region: { enabled: false } } };
+		expect((await axe.run(document.body, options)).violations).toEqual([]);
 	});
 });

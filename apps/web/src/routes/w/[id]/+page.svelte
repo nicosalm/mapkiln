@@ -19,6 +19,7 @@
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
+	import DescriptionDialog from '#lib/editor/description-dialog.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
@@ -41,6 +42,7 @@
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
 	import StyleMenu from '#lib/editor/style-menu.svelte';
+	import SubtitleDialog from '#lib/editor/subtitle-dialog.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import VersionHistory from '#lib/editor/version-history.svelte';
@@ -192,6 +194,9 @@
 	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
 	 * History needs no room: it is read and kept through Postgres and the app's server.
 	 */
+	/** Whether the subtitle's or the description's dialog is open, from the world's name. */
+	let subtitling = $state(false);
+	let describing = $state(false);
 	const historyClient = $derived.by(() => {
 		if (current.status !== 'ready') return undefined;
 		const { world } = current.editor;
@@ -550,7 +555,16 @@
 	{#snippet worldHeading()}
 		{#if current.status === 'ready'}
 			{@const editor = current.editor}
-			<WorldTitle name={editor.name} onrename={editor.canEdit ? (name) => void rename(editor, name) : undefined} />
+			<WorldTitle
+				name={editor.name}
+				onrename={editor.canEdit ? (name) => void rename(editor, name) : undefined}
+				onsubtitle={editor.canEdit ? () => (subtitling = true) : undefined}
+				ondescribe={historyClient ? () => (describing = true) : undefined}
+			/>
+			<SubtitleDialog {editor} bind:open={subtitling} />
+			{#if historyClient}
+				<DescriptionDialog client={historyClient} worldId={editor.world.summary.id} bind:open={describing} />
+			{/if}
 			<SaveStatus {editor} />
 			{#if card && !card.member}
 				<VoteButton
