@@ -92,6 +92,30 @@ export function inviteEmail(invite: {
 	};
 }
 
+/**
+ * A world's first flag in the gallery, for staff (PLAN D130): which world, why, and where to
+ * review it. It names no one who flagged it.
+ */
+export function flagEmail(flag: {
+	to: string;
+	worldName: string;
+	kind: string;
+	note: string;
+	reviewLink: string;
+}): OutgoingEmail {
+	const lines = (written: (text: string) => string) => [
+		`“${written(flag.worldName)}” was flagged in the gallery as ${written(flag.kind.toLowerCase())}. It stays listed until staff review it.`,
+		...(flag.note ? [`Note: ${written(flag.note)}`] : []),
+		`Review it: ${written(flag.reviewLink)}`,
+	];
+	return {
+		to: flag.to,
+		subject: oneLine(`“${flag.worldName}” was flagged in the gallery`),
+		text: `${lines((text) => text).join('\n\n')}\n`,
+		html: page(lines(escapeHtml)),
+	};
+}
+
 /** What a takedown for copyright adds to its email (PLAN D92). */
 export interface CopyrightTakedownNote {
 	/** The strikes that now stand against the owner, this one among them, and how many close an account. */

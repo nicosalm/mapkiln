@@ -11,15 +11,25 @@ export const SAVED_WORDS = {
 	saved: SAVED,
 	here: `${SAVED}${KEPT_HERE}`,
 } as const;
-export type SavedWhere = keyof typeof SAVED_WORDS;
 
 /**
- * A guest's world is saved in this browser. A cloud world is saved once its room has stored every
- * change, reached or not, and saved in this browser while changes wait to reach it; it is not
- * saved where the room refused them.
+ * Where a world's changes are known to be kept. A guest's world is saved in this browser. A cloud
+ * world is saved once it is online with its room and the room has said it stored every change;
+ * changes made while it is away are saved in this browser until they reach it. Otherwise it is
+ * `reaching`: changes are on their way to the room, or it is away with none made and what the
+ * room holds is not known until it is online again, and nothing is claimed. It is not saved where
+ * the room refused its changes.
  */
+export type SavedWhere = keyof typeof SAVED_WORDS | 'reaching';
+
 export function savedWhere(room: RoomState | undefined): SavedWhere {
 	if (!room) return 'here';
 	if (room.rejection || room.connection === 'refused') return 'refused';
-	return room.unsaved && room.connection !== 'online' ? 'here' : 'saved';
+	if (room.connection === 'online') return room.unsaved ? 'reaching' : 'saved';
+	return room.unsaved ? 'here' : 'reaching';
+}
+
+/** What the Save key says once this browser holds every change: what is known, and no more. */
+export function savedWords(where: SavedWhere): string {
+	return SAVED_WORDS[where === 'reaching' ? 'here' : where];
 }

@@ -4,7 +4,7 @@
 // another account, and counts it in its owner's karma. Its card is drawn by the realtime Worker
 // through Browser Run, which `wrangler dev` runs with the Chrome on this machine (D101).
 import { expect, type Page, test } from '@playwright/test';
-import { freshEmail, signIn } from '../../../lib/testing/accounts';
+import { ageAccount, freshEmail, signIn } from '../../../lib/testing/accounts';
 import { makeWorld } from '../../../lib/testing/new-world';
 
 const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
@@ -52,7 +52,9 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	browser,
 }) => {
 	const ownerName = `Lister ${crypto.randomUUID().slice(0, 8)}`;
-	await signIn(page, freshEmail('lister'));
+	const ownerEmail = freshEmail('lister');
+	await signIn(page, ownerEmail);
+	await ageAccount(ownerEmail);
 	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 	const worldId = WORLD_PATH.exec(page.url())?.[1] ?? '';
@@ -94,7 +96,10 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	await expect(visitor.getByRole('button', { name: 'Share' })).toHaveCount(0);
 
 	const voter = await (await browser.newContext()).newPage();
-	await signIn(voter, freshEmail('voter'), '/gallery?order=new');
+	const voterEmail = freshEmail('voter');
+	await signIn(voter, voterEmail, '/gallery?order=new');
+	await ageAccount(voterEmail);
+	await voter.reload();
 	const vote = cardOf(voter, worldId).getByRole('button', { name: `Vote for ${WORLD_NAME}` });
 	await vote.click();
 	await expect(vote).toHaveAttribute('aria-pressed', 'true');

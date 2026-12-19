@@ -2,9 +2,13 @@ begin;
 select plan(30);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
+select tests.age_account(current_setting('t.ada')::uuid);
 select set_config('t.bo', tests.create_user('Bo')::text, true);
+select tests.age_account(current_setting('t.bo')::uuid);
 select set_config('t.cy', tests.create_user('Cy')::text, true);
+select tests.age_account(current_setting('t.cy')::uuid);
 select set_config('t.di', tests.create_user('Di')::text, true);
+select tests.age_account(current_setting('t.di')::uuid);
 select set_config('t.holt', gen_random_uuid()::text, true);
 select set_config('t.fen', gen_random_uuid()::text, true);
 select set_config('t.tarn', gen_random_uuid()::text, true);
@@ -141,6 +145,7 @@ do $$
 declare
   voters uuid[] := array(select tests.create_user() from generate_series(1, 8));
 begin
+  perform tests.age_account(v) from unnest(voters) as v;
   for i in 1..80 loop
     perform set_config(
       'request.jwt.claims',

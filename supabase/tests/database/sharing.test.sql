@@ -2,8 +2,11 @@ begin;
 select plan(27);
 
 select set_config('t.owner', tests.create_user('Owner')::text, true);
+select tests.age_account(current_setting('t.owner')::uuid);
 select set_config('t.bo', tests.create_user('Bo')::text, true);
+select tests.age_account(current_setting('t.bo')::uuid);
 select set_config('t.cy', tests.create_user('Cy')::text, true);
+select tests.age_account(current_setting('t.cy')::uuid);
 select set_config('t.world', gen_random_uuid()::text, true);
 select tests.act_as(current_setting('t.owner')::uuid);
 select public.create_world(current_setting('t.world')::uuid, 'Aldmere');

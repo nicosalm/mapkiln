@@ -1441,7 +1441,18 @@ Nico's ask: a style drawn as Dishonored, Borderlands and Telltale's games are, w
 - **A cloud world said "Saved in this browser"** whenever it was not connected to its room, as it opened, for one: though every change was stored in the cloud. It says so now only while changes wait to reach the room (`save-status.svelte`), and such changes no longer read as Saving with its dots moving for as long as the room is away. Two tests failed first.
 - **Work under way** (Nico's ask): `<Busy>` keeps its ellipsis still as text and sets one dot beside the name, centered on it and in its color, whose light comes and goes (`--duration-busy-pulse`). It stands still under reduced motion.
 - **The status says only what needs saying**, as Google Docs, Figma and Notion do: nothing once a cloud world's room has stored every change (Saved is read aloud, not drawn), Saving… with its dot during a slow save, Saved in this browser for a guest's world and for changes waiting to reach the room, and Not saved. Its words and the Save key's come from one place (`save-words.ts`).
+- **Nothing claimed before the room has it.** A new cloud world said Saved before its first upload reached its room, and an admin opening it found it empty (`admin.e2e`, found by the tier session). A cloud world is now Saved only while online with nothing on its way to the room; connecting, or with an upload in flight, the status says nothing until a save turns slow (`save-words.ts`). Two tests failed first.
 - **Save** (`$mod+s`, listed under Changes): the browser's own Save page, which read as an export of the page, no longer opens over a world being edited, even from a field. Saving is continuous, so the key waits for the writes under way and says where the world is kept, in the status's words, as a toast.
+
+## The gallery's rules (2026-12-18)
+
+Nico's asks: what stops someone listing a slur and botting its votes, without his reviewing new accounts, and the rules listed for staff (PLAN D130).
+
+- **Rules that run on their own.** An account lists a world 3 days after it signs up and votes a day after; an account flags at most 5 worlds a day. Each is refused in Postgres with a hint that names it, and said in plain words where it is met: the share dialog, the vote button, the flag dialog.
+- **Flags stay a queue.** Hiding a world after a few flags was weighed and refused, since anyone with a few accounts could empty the gallery. Instead staff are emailed at `MODERATION_EMAIL` (new, optional) when a world gets its first flag waiting for review, so flags now go through the app's server (`/api/gallery/[id]/flag`).
+- **A Rules page** in the admin area lists every rule on the gallery and accounts, the figures read from `limits.ts`, which a test holds to the SQL, and what no rule checks.
+- **The word check** was built on a list kept in the migration and taken out the same day, at Nico's ask for a package to own the list: `obscenity` is to check a listed world's names and place names where its card is drawn (DEFERRED).
+- **Tests:** a pgTAP file for the rules, and accounts made old enough on purpose where tests list or vote (`tests.age_account`, `ageAccount`); the refusals' words, the staff email, the Rules page and its tab. Every database test passes, and the gallery's and admin area's end-to-end tests with accounts (8).
 
 ## Next up
 

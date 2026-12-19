@@ -15,16 +15,18 @@ The wordmark is "mapkiln" set in Bricolage Grotesque at weight 800, with the fin
 - `tile-paper.svg`, `tile-ink.svg`, `tile-ember.svg`: the kiln on a rounded square, for app icons.
 - `favicon.svg`: the small kiln on a square. The kiln is ink in a light colour scheme and paper in a dark one. The app serves its own copy, `apps/web/src/lib/assets/favicon.svg`.
 - `construction.svg`: the kiln drawn over the typeface's own l and n, with its guides.
-- `88x31.png`, `88x31.gif`: a web badge at exactly 88 by 31 pixels, the mascot standing on a line beside "mapkiln" in a bold pixel face whose last n is the kiln, on the deep-sea ground of the dark scheme. The GIF sways and blinks as the footer's mascot does; the site serves it at `/88x31.gif`. Its ember is the sprite in `ember-frames.ts`, pixel for pixel.
+- `88x31.png`, `88x31.gif`: a web badge at exactly 88 by 31 pixels, the mascot by its fire beside "mapkiln" in a bold pixel face whose last n is the kiln, on a night the fire lights: a dithered glow, a few stars, a bevel that warms near the fire and letters lit warm from below. In the GIF the mascot sways and blinks as the footer's does, embers rise and cool, the stars twinkle and the kiln's flame leans; the site serves it at `/88x31.gif`.
+- `discord-icon.png`, `discord-icon.gif`: the Discord server icon, 512 by 512, the mascot on a 32 by 32 grid drawn 16 times larger, in a halo of firelight with embers rising. All that matters keeps inside the circle Discord crops it to. An animated icon needs a boosted server.
+- `pixel/`: the scripts that draw the badge and the server icon (`python3 docs/brand/pixel/badge.py`, `discord.py`; ImageMagick encodes them). Their ember is the sprite in `ember-frames.ts`, read from it, so each is the footer's mascot pixel for pixel.
 
-The app draws the wordmark and the kiln inline, from `apps/web/src/lib/components/brand/`, so the letters take the text colour and the kiln can answer the pointer. The kiln is drawn once, in `kiln.svelte`, which the wordmark sets as its last letter, with its joints only where a mark is large enough for them (`bricks`); the header, the footer and the editor use the small marks. While a mark is pointed at or focused, light rises inside the arch and shows through the joints where they are drawn, the flame's heart turns amber, and the flame bends with the pointer's movement and ducks under a press; nothing moves at rest or under reduced motion (PLAN D106).
+The app draws the wordmark and the kiln inline, from `apps/web/src/lib/components/brand/`, so the letters take the text colour and the kiln can answer the pointer. The kiln is drawn once, in `kiln.svelte`, which the wordmark sets as its last letter, with its joints only where a mark is large enough for them (`bricks`); the header, the footer and the editor use the small marks. While a mark is pointed at, its flame bends with the pointer's movement and ducks under a press; nothing moves at rest or under reduced motion (PLAN D106).
 
 ## Colours
 
 - Ink `#1B2538`: letters and brick.
 - Ember `#E8541E`: the flame only.
 - Paper `#F6F0E4`: ground.
-- Amber `#FFC95E`: the flame's heart, and the light nearest it, while a mark in the app is pointed at. Never in print or at rest.
+- Amber `#FFC95E`: the mascot's heart. Never in the mark.
 
 Contrast: ink on paper 13.5 to 1, ember on paper 3.2 to 1, ember on ink 4.2 to 1. Ember passes the 3 to 1 needed for graphics and not the 4.5 to 1 needed for text, so it is never used for words.
 

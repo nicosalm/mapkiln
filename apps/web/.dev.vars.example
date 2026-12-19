@@ -15,3 +15,5 @@ STRIPE_FOUNDER_PRICE=
 STRIPE_WEBHOOK_SECRET=whsec_local_e2e
 # Set to false where the Stripe account is not eligible for Managed Payments.
 STRIPE_MANAGED_PAYMENTS=
+# Where staff are told of a world’s first flag in the gallery (PLAN D130); locally it lands in Mailpit.
+MODERATION_EMAIL=staff@example.com

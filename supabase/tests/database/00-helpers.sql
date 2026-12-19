@@ -114,6 +114,12 @@ exception when others then
 end;
 $$;
 
+-- An account as if it signed up this many days ago, old enough to list and to vote (PLAN D130).
+create or replace function tests.age_account(p_user uuid, p_days integer default 7)
+returns void
+language sql security definer set search_path = ''
+as $$ update public.profiles set created_at = now() - make_interval(days => p_days) where id = p_user $$;
+
 grant execute on all functions in schema tests to anon, authenticated, service_role;
 
 select plan(1);

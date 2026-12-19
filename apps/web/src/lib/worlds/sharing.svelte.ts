@@ -4,6 +4,7 @@
 import type { Role } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NAME_REFUSED, writeDisplayName } from '../account/settings.svelte';
+import { galleryRefusal } from '../gallery/refusals';
 import {
 	cancelEmailInvite,
 	cloudWorldDescription,
@@ -149,7 +150,8 @@ export class WorldSharing {
 			await work();
 		} catch (error) {
 			if (error instanceof ShownError) this.error = error.message;
-			else this.error = limitReached(error) === 'maxEditors' ? AT_EDITOR_LIMIT : FAILED;
+			else if (limitReached(error) === 'maxEditors') this.error = AT_EDITOR_LIMIT;
+			else this.error = galleryRefusal(error) ?? FAILED;
 		} finally {
 			this.busy = false;
 		}

@@ -33,6 +33,11 @@ export const variables = defineEnvVars({
 		description:
 			'The accounts that are admins (PLAN D44): their ids, separated by commas or spaces. Unset or holding anything else, no one is.',
 	},
+	MODERATION_EMAIL: {
+		schema: optional,
+		description:
+			'Where staff are told of a world’s first flag in the gallery (PLAN D130). Unset, no one is emailed; flags still wait in the admin area.',
+	},
 	SUPABASE_SECRET_KEY: {
 		schema: optional,
 		description:

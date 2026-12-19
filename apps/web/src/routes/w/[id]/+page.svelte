@@ -32,7 +32,7 @@
 	import Pointers from '#lib/editor/pointers.svelte';
 	import RoomNotices from '#lib/editor/room-notices.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
-	import { SAVED_WORDS, savedWhere } from '#lib/editor/save-words.js';
+	import { SAVED_WORDS, savedWhere, savedWords } from '#lib/editor/save-words.js';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
@@ -140,7 +140,7 @@
 	function flag(kind: FlagKind, note: string): Promise<void> {
 		const client = cloudContext()?.client;
 		if (!client || !card) return Promise.reject(new Error('Not in the gallery'));
-		return flagWorld(client, card.id, kind, note);
+		return flagWorld(card.id, kind, note);
 	}
 	const YOUR_WORLDS = { href: WORLDS_PATH, label: 'Your worlds' };
 	const GALLERY = { href: GALLERY_PATH, label: 'Gallery' };
@@ -288,7 +288,7 @@
 		void editor.save().then(() => {
 			const where = savedWhere(editor.world.room?.state);
 			if (where === 'refused') notify.warning(SAVED_WORDS.refused);
-			else notify.success(SAVED_WORDS[where]);
+			else notify.success(savedWords(where));
 		});
 	}
 

@@ -2,7 +2,9 @@ begin;
 select plan(8);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
+select tests.age_account(current_setting('t.ada')::uuid);
 select set_config('t.bo', tests.create_user('Bo')::text, true);
+select tests.age_account(current_setting('t.bo')::uuid);
 select set_config('t.listed', gen_random_uuid()::text, true);
 select set_config('t.linked', gen_random_uuid()::text, true);
 select set_config('t.private', gen_random_uuid()::text, true);

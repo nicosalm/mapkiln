@@ -2,6 +2,7 @@ begin;
 select plan(19);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
+select tests.age_account(current_setting('t.ada')::uuid);
 select set_config('t.holt', gen_random_uuid()::text, true);
 select set_config('t.fen', gen_random_uuid()::text, true);
 select tests.act_as(current_setting('t.ada')::uuid);

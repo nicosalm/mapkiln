@@ -26,3 +26,8 @@ export const USERNAME_MAX_LENGTH = 30;
 export const NAME_CHANGES_PER_DAY = 5;
 /** Worlds an account may make in an hour (`private.new_worlds_per_hour()`). */
 export const NEW_WORLDS_PER_HOUR = 20;
+/** Days an account waits from sign-up before it lists a world, and before it votes (PLAN D130). */
+export const LISTING_ACCOUNT_DAYS = 3;
+export const VOTING_ACCOUNT_DAYS = 1;
+/** Worlds an account may flag in a day (`private.flags_per_day()`). */
+export const FLAGS_PER_DAY = 5;

@@ -140,11 +140,6 @@ describe('save status', () => {
 		['a guest’s world', undefined, 'Saved in this browser'],
 		['a cloud world its room has stored', fakeRoom(), 'Saved'],
 		[
-			'a cloud world reaching its room, every change of it stored',
-			fakeRoom({ connection: 'connecting' }),
-			'Saved',
-		],
-		[
 			'a cloud world away from its room, with changes it has not stored',
 			fakeRoom({ connection: 'connecting', unsaved: true }),
 			'Saved in this browser',
@@ -165,6 +160,27 @@ describe('save status', () => {
 			expect(dotIn(status.element() as HTMLElement)).toBeNull();
 		});
 	}
+
+	// Regression: just online, a world's first upload was called Saved before the room stored it.
+	it('claims nothing while its changes are on their way to its room', async () => {
+		render(EditorPart, { component: SaveStatus, editor: editorWith(fakeRoom({ unsaved: true })) });
+		const status = page.getByRole('status');
+		await expect.element(status).toBeInTheDocument();
+		expect((status.element() as HTMLElement).textContent?.trim()).toBe('');
+	});
+
+	// Regression: a new cloud world said Saved before its first content reached its room, which
+	// says nothing of what it has stored until it is online.
+	it('claims nothing while it reaches its room, neither Saved nor in this browser', async () => {
+		render(EditorPart, {
+			component: SaveStatus,
+			editor: editorWith(fakeRoom({ connection: 'connecting' })),
+		});
+		const status = page.getByRole('status');
+		await expect.element(status).toBeInTheDocument();
+		await new Promise((done) => setTimeout(done, WAITED_PAST_SLOW_SAVE_MS));
+		expect((status.element() as HTMLElement).textContent?.trim()).toBe('');
+	});
 
 	it('draws nothing once the room has stored every change, though Saved is still read aloud', async () => {
 		render(EditorPart, { component: SaveStatus, editor: editorWith(fakeRoom()) });

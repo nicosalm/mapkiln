@@ -1,9 +1,11 @@
 <!--
 	Where the world's changes are kept, in a word, said where it needs saying, as autosaving editors
-	do. A cloud world whose room has stored every change shows nothing: Saved is read aloud and not
-	drawn. A guest's world is saved in this browser, and so is a cloud world's while changes wait to
-	reach its room, which is said in full, since they are nowhere else. Only a slow save is worth
-	announcing, its dot pulsing while it lasts: a change waiting for the room is not being saved.
+	do (`save-words.ts` says which). A cloud world online with its room shows nothing: Saved is
+	read aloud and not drawn. Away from it with no change waiting, nothing is said either, since
+	what the room holds is not known until it is online again. A guest's world is saved in this
+	browser, and so is a cloud world's while changes wait to reach its room, which is said in full,
+	since they are nowhere else. Only a slow save is worth announcing, its dot pulsing while it
+	lasts: a change waiting for the room is not being saved.
 -->
 <script lang="ts">
 	import Busy from '../components/busy.svelte';
@@ -25,6 +27,7 @@
 	const status = $derived.by((): { text: string; busy?: boolean; where?: string; quiet?: boolean } => {
 		if (where === 'refused') return { text: SAVED_WORDS.refused };
 		if (showSaving) return { text: 'Saving', busy: true };
+		if (where === 'reaching') return { text: '' };
 		// Where they are kept is said only where the bar has room for it.
 		return where === 'here'
 			? { text: SAVED_WORDS.saved, where: KEPT_HERE }

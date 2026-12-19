@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	counterNoticeEmail,
+	flagEmail,
 	hookEmails,
 	inviteEmail,
 	SENDER,
@@ -22,6 +23,25 @@ const payload = (type: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe('emails', () => {
+	it('tell staff of a world’s first flag, why and where to review it, escaping what anyone may write', () => {
+		const email = flagEmail({
+			to: 'staff@example.com',
+			worldName: 'Holt <b>',
+			kind: 'Offensive',
+			note: 'Slurs in the place names.',
+			reviewLink: 'https://mapkiln.com/admin/flags',
+		});
+		expect(email.to).toBe('staff@example.com');
+		expect(email.subject).toBe('“Holt <b>” was flagged in the gallery');
+		expect(email.text).toContain('flagged in the gallery as offensive');
+		expect(email.text).toContain('Note: Slurs in the place names.');
+		expect(email.text).toContain('https://mapkiln.com/admin/flags');
+		expect(email.html).toContain('Holt &#60;b&#62;');
+		expect(
+			flagEmail({ ...email, worldName: 'Holt', kind: 'Spam', note: '', reviewLink: 'x' }).text,
+		).not.toContain('Note:');
+	});
+
 	it('come from no-reply at the site’s domain', () => {
 		expect(SENDER).toEqual({ email: 'no-reply@mapkiln.com', name: 'MapKiln' });
 	});

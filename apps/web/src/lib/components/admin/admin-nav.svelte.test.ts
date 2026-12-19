@@ -19,6 +19,7 @@ describe('the admin area’s tabs', () => {
 		await expect.element(tab('Accounts')).toHaveAttribute('aria-current', 'page');
 		await expect.element(tab('Flags')).not.toHaveAttribute('aria-current');
 		await expect.element(tab('Stats')).toHaveAttribute('href', '/admin/stats');
+		await expect.element(tab('Rules')).toHaveAttribute('href', '/admin/rules');
 	});
 
 	it('say how many flagged worlds wait for review, and nothing when none do', async () => {

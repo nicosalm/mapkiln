@@ -111,7 +111,7 @@ export const AT_NEW_WORLD_RATE = {
 } as const;
 
 /** The limit a refusal was at, by the hint Postgres names it with, if it was at one. */
-function limitHint(error: unknown): string | undefined {
+export function limitHint(error: unknown): string | undefined {
 	return error instanceof CloudError && error.code === AT_LIMIT ? error.hint : undefined;
 }
 

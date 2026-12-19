@@ -11,6 +11,7 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
+	import { galleryRefusal } from './refusals';
 
 	let {
 		worldName,
@@ -49,10 +50,12 @@
 		votes += up ? 1 : -1;
 		try {
 			votes = await vote(up);
-		} catch {
+		} catch (error) {
 			voted = !up;
 			votes += up ? -1 : 1;
-			notify.error(up ? 'Could not vote' : 'Could not take the vote back', { description: 'Try again.' });
+			notify.error(up ? 'Could not vote' : 'Could not take the vote back', {
+				description: galleryRefusal(error) ?? 'Try again.',
+			});
 		} finally {
 			busy = false;
 		}

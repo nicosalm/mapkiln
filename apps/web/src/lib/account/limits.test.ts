@@ -5,6 +5,8 @@ import { ADMIN_PAGE_MAX } from '../admin/paging';
 import {
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
+	FLAGS_PER_DAY,
+	LISTING_ACCOUNT_DAYS,
 	NAME_CHANGES_PER_DAY,
 	NEW_WORLDS_PER_HOUR,
 	NOTICE_LINE_MAX_LENGTH,
@@ -13,6 +15,7 @@ import {
 	TRASH_DAYS,
 	USERNAME_MAX_LENGTH,
 	USERNAME_MIN_LENGTH,
+	VOTING_ACCOUNT_DAYS,
 	WORLD_DESCRIPTION_MAX_LENGTH,
 	WORLD_NAME_MAX_LENGTH,
 } from './limits';
@@ -53,6 +56,12 @@ it('asks for no more of an admin list at once than Postgres gives', () => {
 it('says how often names change and worlds are made as Postgres allows', () => {
 	expect(sqlLimit('name_changes_per_day')).toBe(NAME_CHANGES_PER_DAY);
 	expect(sqlLimit('new_worlds_per_hour')).toBe(NEW_WORLDS_PER_HOUR);
+});
+
+it('says how old an account must be to list and to vote, and how much it may flag, as Postgres holds it to', () => {
+	expect(sqlLimit('listing_account_days')).toBe(LISTING_ACCOUNT_DAYS);
+	expect(sqlLimit('voting_account_days')).toBe(VOTING_ACCOUNT_DAYS);
+	expect(sqlLimit('flags_per_day')).toBe(FLAGS_PER_DAY);
 });
 
 it('holds usernames to the length Postgres holds them to', () => {

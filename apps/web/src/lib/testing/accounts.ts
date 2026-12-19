@@ -268,3 +268,13 @@ export function authenticatorCode(base32Key: string, stepsAhead = 0, nowMs = Dat
 	const value = mac.readUInt32BE(offset) & 0x7fffffff;
 	return String(value % 10 ** DIGITS).padStart(DIGITS, '0');
 }
+
+/** An account as if it signed up this many days ago: old enough to list and to vote (PLAN D130). */
+export async function ageAccount(email: string, days = 7): Promise<void> {
+	const signedUp = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+	await admin(`/rest/v1/profiles?id=eq.${await userIdOf(email)}`, {
+		method: 'PATCH',
+		headers: { prefer: 'return=minimal' },
+		body: JSON.stringify({ created_at: signedUp }),
+	});
+}

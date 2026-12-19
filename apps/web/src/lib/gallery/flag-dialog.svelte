@@ -12,6 +12,7 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
+	import { ShownError } from '../worlds/cloud';
 	import { FLAG_KINDS, FLAG_LABELS, type FlagKind, isFlagKind } from './flags';
 
 	let {
@@ -49,8 +50,10 @@
 			flagged = kind;
 			open = false;
 			notify.success('Flagged for review');
-		} catch {
-			notify.error('Could not flag this world', { description: 'Try again.' });
+		} catch (error) {
+			notify.error('Could not flag this world', {
+				description: error instanceof ShownError ? error.message : 'Try again.',
+			});
 		} finally {
 			busy = false;
 		}

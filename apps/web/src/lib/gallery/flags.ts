@@ -1,7 +1,8 @@
-// Flags on a world in the gallery (PLAN D86): anyone signed in flags one once, with a reason,
-// which queues it for staff to review in the admin area. Nothing changes until they do.
+// Flags on a world in the gallery (PLAN D86, D130): anyone signed in flags one once, with a reason,
+// and at most so many a day, which queues it for staff to review in the admin area, telling them
+// of a world's first. Nothing changes until they review it.
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { check } from '../worlds/cloud';
+import { check, ShownError } from '../worlds/cloud';
 
 export const FLAG_KINDS = ['spam', 'offensive', 'copyright', 'other'] as const;
 export type FlagKind = (typeof FLAG_KINDS)[number];
@@ -17,13 +18,20 @@ export function isFlagKind(value: unknown): value is FlagKind {
 	return FLAG_KINDS.some((kind) => kind === value);
 }
 
-export async function flagWorld(
-	client: SupabaseClient,
-	worldId: string,
-	kind: FlagKind,
-	note: string,
-): Promise<void> {
-	check(await client.rpc('flag_world', { p_world_id: worldId, p_kind: kind, p_note: note }));
+/** Where a flag is sent: the server records it under the person's session and tells staff of a world's first. */
+export const flagPath = (worldId: string) => `/api/gallery/${worldId}/flag`;
+
+/** Flags a world; a refusal comes back as words for the person. */
+export async function flagWorld(worldId: string, kind: FlagKind, note: string): Promise<void> {
+	const response = await fetch(flagPath(worldId), {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ kind, note }),
+	});
+	if (response.ok) return;
+	const said = (await response.json().catch(() => undefined)) as { message?: string } | undefined;
+	if (said?.message) throw new ShownError(said.message);
+	throw new Error(`Flagging answered ${response.status}`);
 }
 
 /** What the person signed in flagged the world as, if they have. */
