@@ -116,6 +116,27 @@ export function flagEmail(flag: {
 	};
 }
 
+/** Tells staff of an account's first report waiting for review (PLAN D130). */
+export function accountReportEmail(report: {
+	to: string;
+	accountName: string;
+	kind: string;
+	note: string;
+	reviewLink: string;
+}): OutgoingEmail {
+	const lines = (written: (text: string) => string) => [
+		`${written(report.accountName)} was reported for ${written(report.kind.toLowerCase())}. Nothing changes until staff review it.`,
+		...(report.note ? [`Note: ${written(report.note)}`] : []),
+		`Review it: ${written(report.reviewLink)}`,
+	];
+	return {
+		to: report.to,
+		subject: oneLine(`${report.accountName} was reported`),
+		text: `${lines((text) => text).join('\n\n')}\n`,
+		html: page(lines(escapeHtml)),
+	};
+}
+
 /** What a takedown for copyright adds to its email (PLAN D92). */
 export interface CopyrightTakedownNote {
 	/** The strikes that now stand against the owner, this one among them, and how many close an account. */

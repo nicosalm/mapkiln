@@ -43,10 +43,10 @@ export const RULE_GROUPS: readonly RuleGroup[] = [
 		id: 'flags',
 		title: 'Flags and takedowns',
 		rules: [
-			`Anyone signed in can flag a listed world once, with a reason and a note of up to ${FLAG_NOTE_MAX_LENGTH} characters.`,
-			`An account can flag ${FLAGS_PER_DAY} worlds a day.`,
+			`Anyone signed in can report a listed world once, and another account once, with a reason and a note of up to ${FLAG_NOTE_MAX_LENGTH} characters. A copyright claim is sent as a copyright notice instead.`,
+			`An account can send ${FLAGS_PER_DAY} reports a day, of worlds and accounts together.`,
 			'A flag only queues the world for review here. Flags never hide or take down a world on their own.',
-			'Staff are emailed when a world gets its first flag waiting for review (MODERATION_EMAIL).',
+			'Staff are emailed when a world or an account gets its first report waiting for review (MODERATION_EMAIL).',
 			'A takedown is written to the audit log before it runs, makes the world private and emails its owner the reason.',
 			`${STRIKES_TO_CLOSE} standing copyright takedowns close an account.`,
 			'A suspended account’s worlds leave the gallery.',

@@ -5,12 +5,20 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { untrack } from 'svelte';
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import NoticeFields, { type NoticeField } from './notice-fields.svelte';
 	import { NOTICE_MESSAGES, NoticeSchema, sendNotice } from './notices';
 
-	let { send = fetch }: { send?: typeof fetch } = $props();
+	let {
+		send = fetch,
+		initial = {},
+	}: {
+		send?: typeof fetch;
+		/** Fields already known where the form is opened, such as the world's link from a report. */
+		initial?: Record<string, string>;
+	} = $props();
 
 	const FIELDS: NoticeField[] = [
 		{ key: 'world', label: 'World link', placeholder: `${SITE.url}/w/…` },
@@ -23,7 +31,7 @@
 	];
 	const SIGNATURE: NoticeField[] = [{ key: 'signature', label: 'Signature: your full name' }];
 
-	let values = $state<Record<string, string>>({});
+	let values = $state<Record<string, string>>(untrack(() => ({ ...initial })));
 	let busy = $state(false);
 	let sent = $state(false);
 	let message = $state<string | undefined>(undefined);

@@ -15,7 +15,7 @@ describe('the gallery’s refusals', () => {
 			'An account can vote a day after it signs up.',
 		);
 		expect(galleryRefusal(new CloudError('x', AT_LIMIT, 'flags'))).toContain(
-			`${FLAGS_PER_DAY} worlds a day`,
+			`${FLAGS_PER_DAY} reports a day`,
 		);
 	});
 

@@ -27,6 +27,7 @@
 	const H2 = 'text-2xl font-semibold tracking-tight';
 	const signIn = $derived(accountSession.status === 'signed-in' ? undefined : signInHref(page.url));
 
+	/** The person signed in, who owns some cards and may report the rest. */
 	const ownerId = $derived(accountSession.status === 'signed-in' ? accountSession.account?.id : undefined);
 
 	/** Takes a world of one's own out of the gallery, to be shared by link or kept private. */
@@ -87,6 +88,7 @@
 					vote={voteFor(card.id)}
 					eager={i < FIRST_SCREEN_CARDS}
 					onvisibility={card.owner.id === ownerId ? visibilityOf(card.id, card.name) : undefined}
+					reportable={ownerId !== undefined && card.owner.id !== ownerId}
 				/>
 			{/each}
 		</ul>

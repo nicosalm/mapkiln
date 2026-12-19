@@ -36,12 +36,14 @@
 						<span>{world.flagCount === 1 ? '1 flag' : `${world.flagCount.toLocaleString('en-US')} flags`}</span>
 					</span>
 				</div>
-				<ul class="flex flex-col gap-1" aria-label="Flags on {world.name}">
+				<ul class="flex flex-col gap-3" aria-label="Flags on {world.name}">
 					{#each world.flags as flag (flag.id)}
-						<li>
-							<span class="font-medium">{flag.notice ? 'Copyright notice' : FLAG_LABELS[flag.kind]}</span>
-							<span class="text-fg-muted">{DATE.format(new Date(flag.createdAt))}</span>
-							{#if flag.note}<p class="text-fg-muted">{flag.note}</p>{/if}
+						<li class="flex flex-col gap-1 text-sm">
+							<span class="flex flex-wrap items-baseline gap-x-3">
+								<span class="font-medium">{flag.notice ? 'Copyright notice' : FLAG_LABELS[flag.kind]}</span>
+								<span class="text-fg-muted text-xs">{DATE.format(new Date(flag.createdAt))}</span>
+							</span>
+							{#if flag.note}<p class="text-fg-muted break-words">{flag.note}</p>{/if}
 							{#if flag.notice}
 								{@const reach = [flag.notice.email, flag.notice.phone, flag.notice.address].filter(Boolean)}
 								<dl class={DETAILS}>

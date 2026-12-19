@@ -8,7 +8,7 @@ describe('the rules staff read', () => {
 	it('state the figures Postgres enforces', () => {
 		expect(all).toContain(`${LISTING_ACCOUNT_DAYS} days after it signs up`);
 		expect(all).toContain('can vote a day after it signs up');
-		expect(all).toContain(`can flag ${FLAGS_PER_DAY} worlds a day`);
+		expect(all).toContain(`can send ${FLAGS_PER_DAY} reports a day`);
 		expect(all).toContain(`${NEW_WORLDS_PER_HOUR} worlds an hour`);
 	});
 

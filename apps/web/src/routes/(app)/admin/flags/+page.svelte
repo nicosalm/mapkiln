@@ -1,12 +1,13 @@
 <!--
-	The gallery's flags in the admin area (PLAN D86, D92): the worlds flagged and not yet reviewed,
-	and those taken down, each a page at a time.
+	The gallery's flags in the admin area (PLAN D86, D92, D130): the worlds flagged and not yet
+	reviewed, the accounts reported, and the worlds taken down, each a page at a time.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import FlaggedWorlds from '#lib/components/admin/flagged-worlds.svelte';
 	import Pager from '#lib/components/admin/pager.svelte';
+	import ReportedAccounts from '#lib/components/admin/reported-accounts.svelte';
 	import TakenDownWorlds from '#lib/components/admin/taken-down-worlds.svelte';
 	import { pageHref } from '#lib/paging.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
@@ -35,6 +36,21 @@
 					href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
 					noun={['flagged world', 'flagged worlds']}
 					label="Pages of flagged worlds"
+				/>
+			{/if}
+		</div>
+	</section>
+	<section aria-labelledby="reported" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="reported" class={PANEL_TITLE}>Accounts reported</h2></div>
+		<div class={PAGE_PANEL_BODY}>
+			<ReportedAccounts accounts={data.reported.items} />
+			{#if data.reported.total > 0}
+				<Pager
+					total={data.reported.total}
+					pageIndex={data.reportedPage}
+					href={(index) => pageHref(page.url, PAGE_PARAMS.reported, index)}
+					noun={['reported account', 'reported accounts']}
+					label="Pages of reported accounts"
 				/>
 			{/if}
 		</div>

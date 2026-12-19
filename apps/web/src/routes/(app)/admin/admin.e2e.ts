@@ -252,11 +252,11 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 
 	const flagger = await (await browser.newContext()).newPage();
 	await signIn(flagger, freshEmail('flagger'), `/w/${listed}`);
-	await flagger.getByRole('button', { name: 'Flag' }).click();
-	await flagger.getByRole('radio', { name: 'Offensive' }).click();
+	await flagger.getByRole('button', { name: 'Report' }).click();
+	await flagger.getByRole('radio', { name: 'Inappropriate content' }).check();
 	await flagger.getByLabel('Details').fill(note);
-	await flagger.getByRole('dialog').getByRole('button', { name: 'Flag', exact: true }).click();
-	await expect(flagger.getByRole('button', { name: 'You flagged this world' })).toBeVisible();
+	await flagger.getByRole('dialog').getByRole('button', { name: 'Report', exact: true }).click();
+	await expect(flagger.getByRole('button', { name: 'You reported this world' })).toBeVisible();
 
 	await page.goto('/admin');
 	await page

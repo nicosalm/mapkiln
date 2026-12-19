@@ -50,11 +50,11 @@
 	import { allowanceOf, EVERYTHING, type ExportAllowance, type Exporter } from '#lib/export/allowance.js';
 	import type { ExportFormat } from '#lib/export/export.js';
 	import ExportDialog from '#lib/export/export-dialog.svelte';
-	import FlagDialog from '#lib/gallery/flag-dialog.svelte';
-	import { type FlagKind, flagWorld, myFlag } from '#lib/gallery/flags.js';
+	import { type FlagKind, myFlag } from '#lib/gallery/flags.js';
 	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
 	import VoteButton from '#lib/gallery/vote-button.svelte';
 	import { notify } from '#lib/notify.js';
+	import ReportWorldButton from '#lib/reports/report-world-button.svelte';
 	import { servedTitle } from '#lib/served-head.js';
 	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
@@ -145,11 +145,6 @@
 		return voteForWorld(client, card.id, up);
 	}
 
-	function flag(kind: FlagKind, note: string): Promise<void> {
-		const client = cloudContext()?.client;
-		if (!client || !card) return Promise.reject(new Error('Not in the gallery'));
-		return flagWorld(card.id, kind, note);
-	}
 	const YOUR_WORLDS = { href: WORLDS_PATH, label: 'Your worlds' };
 	const GALLERY_NAME = PUBLIC_PAGE_WORDS[GALLERY_PATH].name;
 	/** The gallery's page this tab came from, its order and page kept, to go back to; none from anywhere else. */
@@ -554,7 +549,7 @@
 					signInHref={signedIn ? undefined : signInHref(page.url)}
 					{vote}
 				/>
-				{#if signedIn}<FlagDialog worldName={card.name} bind:flagged {flag} />{/if}
+				{#if signedIn}<ReportWorldButton worldId={card.id} worldName={card.name} bind:reported={flagged} />{/if}
 			{/if}
 		{/if}
 	{/snippet}

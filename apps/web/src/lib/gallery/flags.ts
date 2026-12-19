@@ -22,8 +22,13 @@ export function isFlagKind(value: unknown): value is FlagKind {
 export const flagPath = (worldId: string) => `/api/gallery/${worldId}/flag`;
 
 /** Flags a world; a refusal comes back as words for the person. */
-export async function flagWorld(worldId: string, kind: FlagKind, note: string): Promise<void> {
-	const response = await fetch(flagPath(worldId), {
+export async function flagWorld(
+	worldId: string,
+	kind: FlagKind,
+	note: string,
+	send: typeof fetch = fetch,
+): Promise<void> {
+	const response = await send(flagPath(worldId), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify({ kind, note }),

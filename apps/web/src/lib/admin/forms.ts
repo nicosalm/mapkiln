@@ -11,6 +11,8 @@ export const END_FORM = { entitlement: 'entitlement', reason: 'reason' } as cons
 export const STANDING_FORM = { reason: 'reason', confirm: 'confirm' } as const;
 /** A world given to another account, named by its id or its email, or brought back from the trash. */
 export const WORLD_FORM = { world: 'world', to: 'to', reason: 'reason' } as const;
+/** Dismissing an account's reports: the account, and why. */
+export const REPORTS_FORM = { account: 'account', reason: 'reason' } as const;
 export const SEARCH_PARAM = 'q';
 /** What opening a world to read does, said wherever it is offered. */
 export const OPEN_TO_READ_SAYS =

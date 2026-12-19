@@ -3,19 +3,27 @@
 import { env } from 'cloudflare:workers';
 import { fail, redirect } from '@sveltejs/kit';
 import { COUNTER_NOTICE_WAIT, STRIKES_TO_CLOSE } from '#lib/account/limits.js';
+import { REPORTS_FORM } from '#lib/admin/forms.js';
 import { PAGE_PARAMS } from '#lib/admin/paging.js';
 import { addBusinessDays } from '#lib/copyright/business-days.js';
 import { COUNTER_NOTICE_HREF } from '#lib/copyright/notices.js';
 import { pageIndexOf } from '#lib/paging.js';
 import { requireAdmin } from '#lib/server/admin/access.js';
-import { parseWorldReason, setSuspended, viewToken } from '#lib/server/admin/accounts.js';
+import {
+	parseReason,
+	parseWorldReason,
+	setSuspended,
+	viewToken,
+} from '#lib/server/admin/accounts.js';
 import { audited } from '#lib/server/admin/audit.js';
 import {
 	counterNotice,
+	dismissAccountReports,
 	dismissFlags,
 	flaggedWorlds,
 	liftTakedown,
 	markCounterSent,
+	reportedAccounts,
 	type TakedownKind,
 	takeDown,
 	takenDownWorlds,
@@ -39,14 +47,19 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const service = requireService();
 	const flaggedPage = pageIndexOf(url.searchParams.get(PAGE_PARAMS.page));
 	const takenDownPage = pageIndexOf(url.searchParams.get(PAGE_PARAMS.takenDown));
-	const [flagged, takenDown] = await audited(
+	const reportedPage = pageIndexOf(url.searchParams.get(PAGE_PARAMS.reported));
+	const [flagged, takenDown, reported] = await audited(
 		service,
 		adminId,
 		{ action: 'flags.view', targetType: 'flags', targetId: '' },
 		() =>
-			Promise.all([flaggedWorlds(service, flaggedPage), takenDownWorlds(service, takenDownPage)]),
+			Promise.all([
+				flaggedWorlds(service, flaggedPage),
+				takenDownWorlds(service, takenDownPage),
+				reportedAccounts(service, reportedPage),
+			]),
 	);
-	return { flagged, takenDown, flaggedPage, takenDownPage };
+	return { flagged, takenDown, reported, flaggedPage, takenDownPage, reportedPage };
 };
 
 /** The admin, the service role and what the form asks of a world, or why it cannot be done. */
@@ -150,6 +163,22 @@ export const actions: Actions = {
 			() => dismissFlags(service, world.world, adminId),
 		);
 		return { done: 'Flags dismissed.' };
+	},
+
+	dismissAccount: async ({ locals, request }) => {
+		const adminId = requireAdmin(locals);
+		const service = requireService();
+		const form = await request.formData();
+		const account = String(form.get(REPORTS_FORM.account) ?? '');
+		const reason = parseReason(form);
+		if (!reason || !account) return fail(HTTP.invalid, { message: NO_REASON });
+		await audited(
+			service,
+			adminId,
+			{ action: 'reports.dismiss', targetType: 'account', targetId: account, reason },
+			() => dismissAccountReports(service, account, adminId),
+		);
+		return { done: 'Reports dismissed.' };
 	},
 
 	takeDown: (event) => takenDown(event, 'policy'),

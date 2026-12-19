@@ -28,12 +28,12 @@ const HTTP = {
 	tooMany: 429,
 	failed: 500,
 } as const;
-const FAILED = 'The world could not be flagged.';
+const FAILED = 'The world could not be reported.';
 /** Postgres's refusals, by SQLSTATE and the limit a refusal names in its hint, as this route answers them. */
 const REFUSALS: Record<string, { status: number; message: string }> = {
-	'42501': { status: HTTP.forbidden, message: 'Sign in to flag a world.' },
+	'42501': { status: HTTP.forbidden, message: 'Sign in to report a world.' },
 	P0002: { status: HTTP.notFound, message: 'That world is not in the gallery.' },
-	'23505': { status: HTTP.invalid, message: 'You have flagged this world already.' },
+	'23505': { status: HTTP.invalid, message: 'You have reported this world already.' },
 	'54000 flags': { status: HTTP.tooMany, message: GALLERY_REFUSALS.flags },
 };
 

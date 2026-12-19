@@ -1,11 +1,13 @@
 // The gallery's flags and the copyright notices as the admin area reviews them (PLAN D86, D92),
 // through the service role: the worlds with either waiting, those taken down, and what an admin
 // does about them.
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { ADMIN_PAGE_ROWS } from '../../admin/paging';
 import { FLAG_KINDS } from '../../gallery/flags';
 import type { Page } from '../../paging';
+import { ACCOUNT_REPORT_KINDS } from '../../reports/reports';
 import { pageSchema } from './accounts';
 
 /** A copyright notice as it was sent (PLAN D92): the claim, who makes it and how to reach them. */
@@ -111,6 +113,48 @@ export async function dismissFlags(
 ): Promise<number> {
 	const { data, error } = await service.rpc('admin_dismiss_reports', {
 		p_world: worldId,
+		p_admin: adminId,
+	});
+	if (error) throw new Error(error.message);
+	return z.number().parse(data);
+}
+
+const ReportedSchema = z.object({
+	id: z.uuid(),
+	displayName: z.string().nullable(),
+	username: z.string(),
+	photo: z.string().nullable(),
+	reports: z.array(
+		z.object({
+			kind: z.enum(ACCOUNT_REPORT_KINDS),
+			note: z.string().nullable(),
+			createdAt: z.string(),
+		}),
+	),
+});
+export type ReportedAccount = z.infer<typeof ReportedSchema>;
+
+/** The accounts with reports waiting, the one reported last first, a page at a time (PLAN D130). */
+export async function reportedAccounts(
+	service: SupabaseClient,
+	pageIndex: number,
+): Promise<Page<ReportedAccount>> {
+	const { data, error } = await service.rpc('admin_reported_accounts', {
+		p_limit: ADMIN_PAGE_ROWS,
+		p_offset: pageIndex * ADMIN_PAGE_ROWS,
+	});
+	if (error) throw new Error(error.message);
+	return pageSchema(ReportedSchema).parse(data);
+}
+
+/** Closes an account's waiting reports with nothing more done; how many it closed. */
+export async function dismissAccountReports(
+	service: SupabaseClient,
+	accountId: string,
+	adminId: string,
+): Promise<number> {
+	const { data, error } = await service.rpc('admin_dismiss_account_reports', {
+		p_account: accountId,
 		p_admin: adminId,
 	});
 	if (error) throw new Error(error.message);

@@ -19,6 +19,7 @@ export type AdminAction =
 	| 'world.send_counter_notice'
 	| 'flags.view'
 	| 'flags.dismiss'
+	| 'reports.dismiss'
 	| 'codes.view'
 	| 'codes.make'
 	| 'stats.view';

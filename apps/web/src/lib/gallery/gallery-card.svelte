@@ -3,15 +3,17 @@
 	its picture as the server drew it, its name and description, its owner with their mark, and its
 	votes. The name's link opens the world's live view at its own address and stretches over the
 	whole card for the pointer; the vote, and on a world of one's own the menu that sets its
-	visibility, stand above it.
+	visibility, or for anyone else signed in the report of the world and of its owner, stand above it.
 -->
 <script lang="ts">
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import FlagIcon from '@lucide/svelte/icons/flag';
 	import { UNNAMED_USER } from '../account/initials';
 	import type { Mark } from '../account/marks';
-	import Avatar from '../components/account/avatar.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
+	import PersonMenu from '../reports/person-menu.svelte';
+	import ReportDialog from '../reports/report-dialog.svelte';
 	import { MENU_WIDTH, PAGE_CARD } from '../styles/surfaces.js';
 	import { shownScheme } from '../theme/scheme';
 	import { cardPicture } from '../worlds/cards';
@@ -28,6 +30,7 @@
 		vote,
 		eager = false,
 		onvisibility,
+		reportable = false,
 	}: {
 		card: GalleryCard;
 		mark?: Mark;
@@ -37,7 +40,11 @@
 		eager?: boolean;
 		/** Sets the world's visibility; present on a world the person owns. */
 		onvisibility?: (visibility: Visibility) => void;
+		/** Someone signed in who does not own the world may report it and its owner. */
+		reportable?: boolean;
 	} = $props();
+
+	let reporting = $state(false);
 
 	const LISTED: Visibility = 'listed';
 	const href = $derived(`/w/${card.id}`);
@@ -61,12 +68,12 @@
 		{/if}
 		<div class="mt-auto flex items-center justify-between gap-3 pt-2">
 			<span class="flex min-w-0 items-center gap-2 text-xs">
-				<Avatar id={card.owner.id} photo={card.owner.photo} {mark} />
+				<span class="relative flex"><PersonMenu person={card.owner} {mark} {reportable} /></span>
 				<span class="truncate">{card.owner.name ?? UNNAMED_USER}</span>
 			</span>
 			<div class="relative flex shrink-0 items-center gap-1">
 				<VoteButton worldName={card.name} votes={card.votes} voted={card.voted} member={card.member} {signInHref} {vote} />
-				{#if onvisibility}
+				{#if onvisibility || reportable}
 					<DropdownMenu.Root>
 						<DropdownMenu.Trigger>
 							{#snippet child({ props })}
@@ -76,20 +83,27 @@
 							{/snippet}
 						</DropdownMenu.Trigger>
 						<DropdownMenu.Content align="end" class={MENU_WIDTH}>
-							<DropdownMenu.Label>Visibility</DropdownMenu.Label>
-							<DropdownMenu.RadioGroup
-								value={LISTED}
-								onValueChange={(value) => {
-									const chosen = VISIBILITIES.find((visibility) => visibility === value);
-									if (chosen && chosen !== LISTED) onvisibility(chosen);
-								}}
-							>
-								{#each VISIBILITIES as visibility (visibility)}
-									<DropdownMenu.RadioItem value={visibility}>{VISIBILITY_LABELS[visibility]}</DropdownMenu.RadioItem>
-								{/each}
-							</DropdownMenu.RadioGroup>
+							{#if onvisibility}
+								<DropdownMenu.Label>Visibility</DropdownMenu.Label>
+								<DropdownMenu.RadioGroup
+									value={LISTED}
+									onValueChange={(value) => {
+										const chosen = VISIBILITIES.find((visibility) => visibility === value);
+										if (chosen && chosen !== LISTED) onvisibility(chosen);
+									}}
+								>
+									{#each VISIBILITIES as visibility (visibility)}
+										<DropdownMenu.RadioItem value={visibility}>{VISIBILITY_LABELS[visibility]}</DropdownMenu.RadioItem>
+									{/each}
+								</DropdownMenu.RadioGroup>
+							{:else}
+								<DropdownMenu.Item onSelect={() => (reporting = true)}><FlagIcon />Report…</DropdownMenu.Item>
+							{/if}
 						</DropdownMenu.Content>
 					</DropdownMenu.Root>
+				{/if}
+				{#if reportable}
+					<ReportDialog bind:open={reporting} target={{ kind: 'world', id: card.id, name: card.name }} />
 				{/if}
 			</div>
 		</div>
