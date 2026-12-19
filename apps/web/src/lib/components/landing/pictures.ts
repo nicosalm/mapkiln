@@ -99,7 +99,7 @@ export const archipelagoPicture = (
 ): Picture => twoWidths(ARCHIPELAGO_STYLES[style][scheme], ARCHIPELAGO, sizes);
 
 /** An 8K print of a world on its sheet, in Parchment, scaled down. */
-export const PRINT = { widthPx: 2592, heightPx: 1315, halfPx: 1296 };
+export const PRINT = { widthPx: 2592, heightPx: 1833, halfPx: 1296 };
 const PRINT_WIDTHS: Widths = {
 	light: [printLightHalf, printLight],
 	dark: [printDarkHalf, printDark],
