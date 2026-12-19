@@ -21,6 +21,7 @@
 		PRINT,
 		printPicture,
 		RIVER_RECORDING,
+		SHARING_RECORDING,
 	} from '#lib/components/landing/pictures.js';
 	import MapWindow from '#lib/components/site/map-window.svelte';
 	import { GALLERY_PATH, HERO_START_ID, HOME_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
@@ -209,7 +210,7 @@
 					<MapWindow title={styleShown.name}>
 						<img
 							{...archipelagoPicture(styleShown.id, scheme, PANEL_SIZES)}
-							alt="The archipelago in the {styleShown.name} style."
+							alt="Elturon and its neighbors in the {styleShown.name} style: ranges, forest, towns, roads and borders."
 							width={ARCHIPELAGO.widthPx}
 							height={ARCHIPELAGO.heightPx}
 							class="block h-auto w-full"
@@ -229,11 +230,16 @@
 					/>
 				</MapWindow>
 			{:else}
-				<TodoNote aspect="16 / 10">Recording: two people editing one world, each seeing the other's strokes appear (M5).</TodoNote>
+				<LoopVideo
+					recording={SHARING_RECORDING[scheme]}
+					width={EDITOR.widthPx}
+					height={EDITOR.heightPx}
+					label="Three people in one world: Alex paints a new island and raises a range on it while Nico plants a forest, and Maya, who may only view, follows along."
+					class={TILE}
+				/>
 			{/if}
 		{/snippet}
 	</FeatureTabs>
-	<TodoNote class="mt-6">Every picture shows the test archipelago, to be drawn again from a world of Nico's (DEFERRED).</TodoNote>
 </SiteBand>
 
 <SiteBand tone="raised" labelledBy="gallery" class="{BAND} flex flex-col gap-6">
@@ -260,8 +266,9 @@
 	<div class="flex flex-col items-start gap-5">
 		<h2 id="pricing" class={H2}>MapKiln is free to use.</h2>
 		<p class={LEDE}>
-			The free tier has every tool, style and typeface, and keeps three of your worlds in the cloud. Start with a blank world or a
-			continent generated from a seed.
+			The free tier has every tool, style and typeface, and gives you three slots for cloud worlds. The Supporter tier helps pay
+			for our infrastructure and raises the cap to 50 worlds. Try MapKiln now with a blank world or a generated starter
+			continent.
 		</p>
 		<!-- Left off a phone, where no world can be started. -->
 		<div class="flex flex-wrap items-center gap-3 max-sm:hidden">
@@ -277,13 +284,13 @@
 		<section aria-labelledby="free-plan" class={PLAN_CARD}>
 			<h3 id="free-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Free</a></h3>
 			<p class={PRICE_PANEL}><span class="text-2xl font-semibold">$0</span></p>
-			<p class="text-fg-muted text-sm">3 cloud worlds with 2 editors each, PNG export up to 4K.</p>
+			<p class="text-fg-muted text-sm">Access to 3 cloud worlds with up to two editors each, and 4K PNG export.</p>
 		</section>
 		<section aria-labelledby="supporter-plan" class={PLAN_CARD}>
 			<h3 id="supporter-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Supporter</a></h3>
 			<p class={PRICE_PANEL}><span><span class="text-2xl font-semibold">$2.99</span> <span class="text-fg-muted text-sm">a month</span></span></p>
 			<p class="text-fg-muted text-sm">
-				50 cloud worlds with up to 10 editors each, SVG and PNG up to 8K, all of a world's history, and commercial use of what you export.
+				Create 50 cloud worlds with up to ten editors each, plus SVG and 8K PNG export.
 			</p>
 		</section>
 	</div>

@@ -46,6 +46,12 @@ import riverDarkPoster from '../../assets/landing/river-dark-poster.webp';
 import riverLight from '../../assets/landing/river-light.mp4';
 import riverLightFirst from '../../assets/landing/river-light-first.webp';
 import riverLightPoster from '../../assets/landing/river-light-poster.webp';
+import sharingDark from '../../assets/landing/sharing-dark.mp4';
+import sharingDarkFirst from '../../assets/landing/sharing-dark-first.webp';
+import sharingDarkPoster from '../../assets/landing/sharing-dark-poster.webp';
+import sharingLight from '../../assets/landing/sharing-light.mp4';
+import sharingLightFirst from '../../assets/landing/sharing-light-first.webp';
+import sharingLightPoster from '../../assets/landing/sharing-light-poster.webp';
 import { type Picture, twoWidths } from '../../read-ahead';
 import { type Recording, stillOf } from './recording';
 
@@ -64,8 +70,14 @@ export const RIVER_RECORDING: Record<ColorScheme, Recording> = {
 	dark: { src: riverDark, poster: riverDarkPoster, firstFrame: riverDarkFirst },
 };
 
-/** The archipelago drawn whole, in each style. */
-export const ARCHIPELAGO = { widthPx: 2591, heightPx: 1509, halfPx: 1296 };
+/** Three people in one world: two paint, an island and a forest, while the third looks on. */
+export const SHARING_RECORDING: Record<ColorScheme, Recording> = {
+	light: { src: sharingLight, poster: sharingLightPoster, firstFrame: sharingLightFirst },
+	dark: { src: sharingDark, poster: sharingDarkPoster, firstFrame: sharingDarkFirst },
+};
+
+/** Elturon and its neighbors, in each style. */
+export const ARCHIPELAGO = { widthPx: 2592, heightPx: 1510, halfPx: 1296 };
 const ARCHIPELAGO_STYLES = {
 	ink: { light: [inkMapLightHalf, inkMapLight], dark: [inkMapDarkHalf, inkMapDark] },
 	atlas: { light: [mapLightHalf, mapLight], dark: [mapDarkHalf, mapDark] },
