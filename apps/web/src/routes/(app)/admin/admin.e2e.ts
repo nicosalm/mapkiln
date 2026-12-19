@@ -334,7 +334,8 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 		.getByRole('listitem')
 		.filter({ hasText: work })
 		.first();
-	await expect(noticed).toContainText(`Rae Marsh, ${claimant}`);
+	await expect(noticed).toContainText('Claimant Rae Marsh');
+	await expect(noticed).toContainText(`Claimant’s email ${claimant}`);
 	await actWithReason(page, noticed, 'Take down for copyright', reason);
 	await expect(page.getByRole('status')).toHaveText(
 		'Taken down for copyright: strike 1 of 3 against its owner. The owner was emailed the reason.',

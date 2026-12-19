@@ -17,7 +17,7 @@
 	import GrantForm from '#lib/components/admin/grant-form.svelte';
 	import HeldEntitlements from '#lib/components/admin/held-entitlements.svelte';
 	import OwnedWorlds from '#lib/components/admin/owned-worlds.svelte';
-	import Pager from '#lib/components/admin/pager.svelte';
+	import Paged from '#lib/components/admin/paged.svelte';
 	import ReasonAction from '#lib/components/admin/reason-action.svelte';
 	import { pageHref } from '#lib/paging.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
@@ -127,16 +127,15 @@
 	<section aria-labelledby="worlds" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h3 id="worlds" class={PANEL_TITLE}>Worlds</h3></div>
 		<div class={PAGE_PANEL_BODY}>
-			<OwnedWorlds worlds={data.worlds.items} message={form?.worlds} />
-			{#if data.worlds.total > 0}
-				<Pager
-					total={data.worlds.total}
-					pageIndex={data.pageIndex}
-					href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
-					noun={['world', 'worlds']}
-					label="Pages of worlds"
-				/>
-			{/if}
+			<Paged
+				total={data.worlds.total}
+				pageIndex={data.pageIndex}
+				href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
+				noun={['world', 'worlds']}
+				label="Pages of worlds"
+			>
+				<OwnedWorlds worlds={data.worlds.items} message={form?.worlds} />
+			</Paged>
 		</div>
 	</section>
 

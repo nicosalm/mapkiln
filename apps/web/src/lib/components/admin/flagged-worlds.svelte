@@ -15,9 +15,11 @@
 	let { worlds }: { worlds: readonly FlaggedWorld[] } = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-	const VISIBILITY = { private: 'Private', link: 'Anyone with the link', listed: 'In the gallery' } as const;
+	/** How a world is shared, as the sentence under its name says it. */
+	const VISIBILITY = { private: 'private', link: 'shared by link', listed: 'listed in the gallery' } as const;
 	const UNNAMED = 'Unnamed owner';
-	const DETAILS = 'text-fg-muted grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1';
+	/** A notice's parts, named on the left and given on the right, beneath its heading. */
+	const DETAILS = 'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:text-fg-muted';
 </script>
 
 {#if worlds.length === 0}
@@ -28,35 +30,46 @@
 			{@const more = world.flagCount - world.flags.length}
 			{@const noticed = world.flags.some((flag) => flag.notice)}
 			<li class="flex flex-col gap-3 py-3 first:pt-0 last:pb-0">
-				<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+				<div class="flex flex-col gap-0.5">
 					<span class="font-medium">{world.name}</span>
-					<span class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
-						<a href="/admin/accounts/{world.ownerId}" class="underline underline-offset-2">{world.ownerName ?? UNNAMED}</a>
-						<span>{VISIBILITY[world.visibility]}</span>
-						<span>{world.flagCount === 1 ? '1 flag' : `${world.flagCount.toLocaleString('en-US')} flags`}</span>
-					</span>
+					<p class="text-fg-muted text-xs break-words">
+						Owned by <a href="/admin/accounts/{world.ownerId}" class="text-fg underline underline-offset-2">{world.ownerName ?? UNNAMED}</a>
+						and {VISIBILITY[world.visibility]}, with {world.flagCount === 1 ? '1 flag' : `${world.flagCount.toLocaleString('en-US')} flags`}.
+					</p>
 				</div>
 				<ul class="flex flex-col gap-3" aria-label="Flags on {world.name}">
 					{#each world.flags as flag (flag.id)}
-						<li class="flex flex-col gap-1 text-sm">
-							<span class="flex flex-wrap items-baseline gap-x-3">
-								<span class="font-medium">{flag.notice ? 'Copyright notice' : FLAG_LABELS[flag.kind]}</span>
-								<span class="text-fg-muted text-xs">{DATE.format(new Date(flag.createdAt))}</span>
-							</span>
-							{#if flag.note}<p class="text-fg-muted break-words">{flag.note}</p>{/if}
-							{#if flag.notice}
-								{@const reach = [flag.notice.email, flag.notice.phone, flag.notice.address].filter(Boolean)}
-								<dl class={DETAILS}>
-									<dt>From</dt>
-									<dd class="whitespace-pre-line">{flag.notice.name}, {reach.join(', ')}</dd>
+						<li class="text-sm">
+							<dl class={DETAILS}>
+								<dt>Reason</dt>
+								<dd>{flag.notice ? 'Copyright notice' : FLAG_LABELS[flag.kind]}</dd>
+								<dt>Sent</dt>
+								<dd>{DATE.format(new Date(flag.createdAt))}</dd>
+								{#if flag.note}
+									<dt>Note</dt>
+									<dd class="break-words">{flag.note}</dd>
+								{/if}
+								{#if flag.notice}
+									<dt>Claimant</dt>
+									<dd>{flag.notice.name}</dd>
+									<dt>Claimant’s email</dt>
+									<dd class="break-all">{flag.notice.email}</dd>
+									{#if flag.notice.phone}
+										<dt>Claimant’s phone</dt>
+										<dd>{flag.notice.phone}</dd>
+									{/if}
+									{#if flag.notice.address}
+										<dt>Claimant’s postal address</dt>
+										<dd class="whitespace-pre-line">{flag.notice.address}</dd>
+									{/if}
 									<dt>Copyrighted work</dt>
 									<dd class="whitespace-pre-line">{flag.notice.work}</dd>
 									<dt>Infringing material</dt>
 									<dd class="whitespace-pre-line">{flag.notice.infringing}</dd>
 									<dt>Signed</dt>
 									<dd>{flag.notice.signature}</dd>
-								</dl>
-							{/if}
+								{/if}
+							</dl>
 						</li>
 					{/each}
 				</ul>

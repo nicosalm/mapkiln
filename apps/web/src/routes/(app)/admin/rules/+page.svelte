@@ -16,11 +16,13 @@
 	{#each RULE_GROUPS as group (group.id)}
 		<section aria-labelledby="rules-{group.id}" class={PAGE_PANEL}>
 			<div class={PAGE_PANEL_HEADER}><h2 id="rules-{group.id}" class={PANEL_TITLE}>{group.title}</h2></div>
-			<ul class="{PAGE_PANEL_BODY} list-disc gap-2 pl-8">
-				{#each group.rules as rule (rule)}
-					<li>{rule}</li>
-				{/each}
-			</ul>
+			<div class={PAGE_PANEL_BODY}>
+				<ul class="marker:text-fg-muted flex list-disc flex-col gap-2 pl-5">
+					{#each group.rules as rule (rule)}
+						<li class="pl-1">{rule}</li>
+					{/each}
+				</ul>
+			</div>
 		</section>
 	{/each}
 </div>

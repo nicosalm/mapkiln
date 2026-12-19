@@ -8,7 +8,7 @@
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import CodeBatchForm from '#lib/components/admin/code-batch-form.svelte';
 	import CodeBatches from '#lib/components/admin/code-batches.svelte';
-	import Pager from '#lib/components/admin/pager.svelte';
+	import Paged from '#lib/components/admin/paged.svelte';
 	import { pageHref } from '#lib/paging.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
@@ -29,6 +29,8 @@
 </svelte:head>
 
 <div class={PAGE_COLUMN}>
+	<!-- Side by side where there is room: the form narrow, the batches beside it with their codes. -->
+	<div class="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start">
 	<section aria-labelledby="new-batch" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="new-batch" class={PANEL_TITLE}>New batch</h2></div>
 		<div class={PAGE_PANEL_BODY}>
@@ -38,16 +40,16 @@
 	<section aria-labelledby="batches" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="batches" class={PANEL_TITLE}>Batches</h2></div>
 		<div class={PAGE_PANEL_BODY}>
-			<CodeBatches batches={data.batches.items} shown={form?.made ?? data.shown} hrefOf={batchHref} />
-			{#if data.batches.total > 0}
-				<Pager
-					total={data.batches.total}
-					pageIndex={data.pageIndex}
-					href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
-					noun={['batch', 'batches']}
-					label="Pages of batches"
-				/>
-			{/if}
+			<Paged
+				total={data.batches.total}
+				pageIndex={data.pageIndex}
+				href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
+				noun={['batch', 'batches']}
+				label="Pages of batches"
+			>
+				<CodeBatches batches={data.batches.items} shown={form?.made ?? data.shown} hrefOf={batchHref} />
+			</Paged>
 		</div>
 	</section>
+	</div>
 </div>

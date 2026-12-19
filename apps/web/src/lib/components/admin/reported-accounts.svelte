@@ -15,6 +15,8 @@
 	let { accounts }: { accounts: readonly ReportedAccount[] } = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+	/** A report's parts, named on the left and given on the right, as a flagged world's are. */
+	const DETAILS = 'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 [&_dd]:text-fg-muted';
 </script>
 
 {#if accounts.length === 0}
@@ -39,12 +41,17 @@
 				</div>
 				<ul class="flex flex-col gap-3" aria-label="Reports of @{account.username}">
 					{#each account.reports as report, i (i)}
-						<li class="flex flex-col gap-1 text-sm">
-							<span class="flex flex-wrap items-baseline gap-x-3">
-								<span class="font-medium">{ACCOUNT_REASONS[report.kind].label}</span>
-								<span class="text-fg-muted text-xs">{DATE.format(new Date(report.createdAt))}</span>
-							</span>
-							{#if report.note}<p class="text-fg-muted break-words">{report.note}</p>{/if}
+						<li class="text-sm">
+							<dl class={DETAILS}>
+								<dt>Reason</dt>
+								<dd>{ACCOUNT_REASONS[report.kind].label}</dd>
+								<dt>Sent</dt>
+								<dd>{DATE.format(new Date(report.createdAt))}</dd>
+								{#if report.note}
+									<dt>Note</dt>
+									<dd class="break-words">{report.note}</dd>
+								{/if}
+							</dl>
 						</li>
 					{/each}
 				</ul>

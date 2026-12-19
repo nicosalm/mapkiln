@@ -132,7 +132,10 @@ describe('the flags in the admin area', () => {
 		await render(FlaggedWorlds, { target: frame(760), props: { worlds: NOTICED } });
 		const notice = page.getByRole('list', { name: 'Flags on Carrow' }).getByRole('listitem');
 		await expect.element(notice.getByText('Copyright notice')).toBeVisible();
-		await expect.element(notice.getByText('Rae Marsh, rae@example.com, 555 0100')).toBeVisible();
+		await expect.element(notice.getByText('Rae Marsh', { exact: true }).first()).toBeVisible();
+		await expect.element(notice.getByText('rae@example.com')).toBeVisible();
+		await expect.element(notice.getByText('555 0100')).toBeVisible();
+		await expect.element(notice.getByText('Claimant’s email')).toBeVisible();
 		await expect.element(notice.getByText('The Atlas of Holt, 2019.')).toBeVisible();
 		await expect.element(notice.getByText('Its coast copies plate 4.')).toBeVisible();
 		await page.getByRole('button', { name: 'Take down for copyright' }).click();

@@ -6,7 +6,7 @@
 	import { SITE } from '@map/shared';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import FlaggedWorlds from '#lib/components/admin/flagged-worlds.svelte';
-	import Pager from '#lib/components/admin/pager.svelte';
+	import Paged from '#lib/components/admin/paged.svelte';
 	import ReportedAccounts from '#lib/components/admin/reported-accounts.svelte';
 	import TakenDownWorlds from '#lib/components/admin/taken-down-worlds.svelte';
 	import { pageHref } from '#lib/paging.js';
@@ -28,46 +28,43 @@
 	<section aria-labelledby="flagged" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="flagged" class={PANEL_TITLE}>Waiting for review</h2></div>
 		<div class={PAGE_PANEL_BODY}>
-			<FlaggedWorlds worlds={data.flagged.items} />
-			{#if data.flagged.total > 0}
-				<Pager
-					total={data.flagged.total}
-					pageIndex={data.flaggedPage}
-					href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
-					noun={['flagged world', 'flagged worlds']}
-					label="Pages of flagged worlds"
-				/>
-			{/if}
+			<Paged
+				total={data.flagged.total}
+				pageIndex={data.flaggedPage}
+				href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
+				noun={['flagged world', 'flagged worlds']}
+				label="Pages of flagged worlds"
+			>
+				<FlaggedWorlds worlds={data.flagged.items} />
+			</Paged>
 		</div>
 	</section>
 	<section aria-labelledby="reported" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="reported" class={PANEL_TITLE}>Accounts reported</h2></div>
 		<div class={PAGE_PANEL_BODY}>
-			<ReportedAccounts accounts={data.reported.items} />
-			{#if data.reported.total > 0}
-				<Pager
-					total={data.reported.total}
-					pageIndex={data.reportedPage}
-					href={(index) => pageHref(page.url, PAGE_PARAMS.reported, index)}
-					noun={['reported account', 'reported accounts']}
-					label="Pages of reported accounts"
-				/>
-			{/if}
+			<Paged
+				total={data.reported.total}
+				pageIndex={data.reportedPage}
+				href={(index) => pageHref(page.url, PAGE_PARAMS.reported, index)}
+				noun={['reported account', 'reported accounts']}
+				label="Pages of reported accounts"
+			>
+				<ReportedAccounts accounts={data.reported.items} />
+			</Paged>
 		</div>
 	</section>
 	<section aria-labelledby="taken-down" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="taken-down" class={PANEL_TITLE}>Taken down</h2></div>
 		<div class={PAGE_PANEL_BODY}>
-			<TakenDownWorlds worlds={data.takenDown.items} />
-			{#if data.takenDown.total > 0}
-				<Pager
-					total={data.takenDown.total}
-					pageIndex={data.takenDownPage}
-					href={(index) => pageHref(page.url, PAGE_PARAMS.takenDown, index)}
-					noun={['world taken down', 'worlds taken down']}
-					label="Pages of worlds taken down"
-				/>
-			{/if}
+			<Paged
+				total={data.takenDown.total}
+				pageIndex={data.takenDownPage}
+				href={(index) => pageHref(page.url, PAGE_PARAMS.takenDown, index)}
+				noun={['world taken down', 'worlds taken down']}
+				label="Pages of worlds taken down"
+			>
+				<TakenDownWorlds worlds={data.takenDown.items} />
+			</Paged>
 		</div>
 	</section>
 </div>

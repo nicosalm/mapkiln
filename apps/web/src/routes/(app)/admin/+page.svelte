@@ -9,7 +9,7 @@
 	import { QUERY_MAX_LENGTH, SEARCH_PARAM } from '#lib/admin/forms.js';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import Avatar from '#lib/components/account/avatar.svelte';
-	import Pager from '#lib/components/admin/pager.svelte';
+	import Paged from '#lib/components/admin/paged.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { pageHref } from '#lib/paging.js';
@@ -45,6 +45,13 @@
 		</form>
 	</search>
 
+	<Paged
+		total={data.accounts.total}
+		pageIndex={data.pageIndex}
+		href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
+		noun={['account', 'accounts']}
+		label="Pages of accounts"
+	>
 	{#if data.accounts.items.length > 0}
 		<ul class="{PAGE_CARD} flex flex-col divide-y overflow-hidden text-sm" aria-label="Accounts">
 			{#each data.accounts.items as account (account.id)}
@@ -74,13 +81,5 @@
 	{:else if data.accounts.total === 0}
 		<p class="text-fg-muted text-sm">{data.query ? `No account matches “${data.query}”.` : 'There are no accounts yet.'}</p>
 	{/if}
-	{#if data.accounts.total > 0}
-		<Pager
-			total={data.accounts.total}
-			pageIndex={data.pageIndex}
-			href={(index) => pageHref(page.url, PAGE_PARAMS.page, index)}
-			noun={['account', 'accounts']}
-			label="Pages of accounts"
-		/>
-	{/if}
+	</Paged>
 </div>
