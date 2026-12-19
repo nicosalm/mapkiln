@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createCaches, deriveMap } from './derive';
 import { archipelagoWorld, FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from './fixtures';
 import { boxesBefore } from './label-room';
-import { roundLength, type SheetInput, type SheetPart } from './sheet';
+import { layOutSheet, roundLength, type SheetInput, type SheetPart } from './sheet';
 import { areaOp, input } from './test-derive';
 import { circle, op } from './test-fixtures';
 
@@ -271,5 +271,60 @@ describe('the sheet', () => {
 		expect(overlap(nameIn(derive([])), title)).toBe(true);
 		expect(nameIn(titled)).toBeDefined();
 		expect(overlap(nameIn(titled), title)).toBe(false);
+	});
+});
+
+describe('the sheet’s size', () => {
+	const sheet = inkStyle.sheet;
+	/** A world whose sheet's shorter side is `sideMm` on paper, twice as wide as tall. */
+	const world = (sideMm: number): Bounds => {
+		const half = (sideMm * FIXTURE_METERS_PER_MM) / 2;
+		return { minX: -2 * half, minY: -half, maxX: 2 * half, maxY: half };
+	};
+	async function laid(sideMm: number, input: Partial<SheetInput> = {}) {
+		const faces = await testFaces();
+		return layOutSheet(
+			{ extent: world(sideMm), metersPerMm: FIXTURE_METERS_PER_MM },
+			{
+				parts: ['frame', 'title', 'subtitle', 'north', 'scale'],
+				title: 'Aldria',
+				units: 'km',
+				...input,
+			},
+			sheet,
+			faces,
+			'sans',
+		);
+	}
+	const label = (items: Awaited<ReturnType<typeof laid>>, id: string) =>
+		items?.labels.find((item) => item.id === `sheet/${id}`);
+
+	it('sets the title, its subtitle and the rest in proportion to a sheet resized smaller or larger', async () => {
+		const reference = await laid(sheet.referenceSideMm, { subtitle: 'The Western Kingdoms' });
+		const half = await laid(sheet.referenceSideMm / 2, { subtitle: 'The Western Kingdoms' });
+		for (const id of ['title', 'subtitle']) {
+			expect((label(half, id)?.emM ?? 0) / (label(reference, id)?.emM ?? 1)).toBeCloseTo(0.5);
+		}
+	});
+
+	it('keeps what it shows readable on the smallest world and in its place on the largest', async () => {
+		const reference = label(await laid(sheet.referenceSideMm), 'title')?.emM ?? 1;
+		const tiny = label(await laid(sheet.referenceSideMm / 100), 'title')?.emM ?? 0;
+		const huge = label(await laid(sheet.referenceSideMm * 100), 'title')?.emM ?? 0;
+		expect(tiny / reference).toBeCloseTo(sheet.scaled.least);
+		expect(huge / reference).toBeCloseTo(sheet.scaled.most);
+	});
+
+	it('sets the subtitle under the title, and leaves it out where the world gives none', async () => {
+		const items = await laid(sheet.referenceSideMm, { subtitle: '  The Western Kingdoms  ' });
+		const title = label(items, 'title');
+		const subtitle = label(items, 'subtitle');
+		expect(subtitle?.text).toBe('The Western Kingdoms');
+		expect(subtitle?.x).toBe(title?.x);
+		expect(subtitle?.y ?? 0).toBeGreaterThan(title?.y ?? 0);
+		expect(label(await laid(sheet.referenceSideMm), 'subtitle')).toBeUndefined();
+		expect(
+			label(await laid(sheet.referenceSideMm, { subtitle: '   ' }), 'subtitle'),
+		).toBeUndefined();
 	});
 });

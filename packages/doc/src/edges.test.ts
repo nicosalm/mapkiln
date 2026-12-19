@@ -4,6 +4,7 @@ import {
 	createSession,
 	InvalidCommandError,
 	resizeWorld,
+	setWorldSubtitle,
 	setWorldUnits,
 	WORLD_SIDE_M,
 } from './commands';
@@ -130,5 +131,20 @@ describe('the world’s weather frame', () => {
 				}
 			}),
 		);
+	});
+});
+
+describe('the world’s subtitle', () => {
+	it('is set trimmed and cleared by a blank, one undo step each, and kept to one short line', () => {
+		const { doc, session } = world();
+		setWorldSubtitle(session, '  The Western Kingdoms ');
+		expect(readMeta(doc).subtitle).toBe('The Western Kingdoms');
+		setWorldSubtitle(session, 'The Western Kingdoms');
+		expect(session.undo.undoStack).toHaveLength(1);
+		setWorldSubtitle(session, '   ');
+		expect(readMeta(doc).subtitle).toBeUndefined();
+		session.undo.undo();
+		expect(readMeta(doc).subtitle).toBe('The Western Kingdoms');
+		expect(() => setWorldSubtitle(session, 'x'.repeat(81))).toThrow(InvalidCommandError);
 	});
 });

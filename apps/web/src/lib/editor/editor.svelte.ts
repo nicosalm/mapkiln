@@ -28,6 +28,7 @@ import {
 	setSheetParts,
 	setWorldSetting,
 	setWorldStyle,
+	setWorldSubtitle,
 	setWorldTypeface,
 	setWorldUnits,
 	type ZoneStroke,
@@ -437,6 +438,8 @@ export class Editor {
 	units = $state<DistanceUnits>('km');
 	/** What the weather is worked out within, once the world has been resized (PLAN D133). */
 	weather = $state.raw<Bounds>();
+	/** The line under the world's name on its sheet, as the world says it: empty for none. */
+	subtitle = $state('');
 	readonly edges: EdgeEditing;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
@@ -3220,6 +3223,7 @@ export class Editor {
 			typeface: this.typeface,
 			sheet: this.sheet,
 			title: this.name,
+			...(this.subtitle ? { subtitle: this.subtitle } : {}),
 			units: this.units,
 			content: this.content,
 			frame: this.frame,
@@ -3255,6 +3259,21 @@ export class Editor {
 	 * lies round the whole world, so a part turned on fits the world to the canvas, where it is
 	 * seen.
 	 */
+	/**
+	 * Sets the line under the world's name on its sheet and shows it there, or takes it off for a
+	 * blank: one undo step either way.
+	 */
+	setSubtitle(text: string): void {
+		if (!this.canEdit) return;
+		const { session } = this.world;
+		const subtitle = text.trim();
+		const others = this.sheet.filter((part) => part !== 'subtitle');
+		session.doc.transact(() => {
+			setWorldSubtitle(session, subtitle);
+			setSheetParts(session, subtitle ? [...others, 'subtitle'] : others);
+		}, session.origin);
+	}
+
 	setSheet(parts: readonly SheetPart[]): void {
 		if (!this.canEdit) return;
 		const added = parts.some((part) => !this.sheet.includes(part));
@@ -3346,6 +3365,7 @@ export class Editor {
 		this.adoptEdges(worldBounds(meta));
 		this.units = meta.units;
 		this.weather = meta.weather;
+		this.subtitle = meta.subtitle ?? '';
 		this.syncUndoState();
 		this.revision += 1;
 		// A map prepared of this very state is the map: there is nothing to wait for.

@@ -38,6 +38,7 @@ import {
 	MAX_PATH_POINTS,
 	MAX_ROUGHNESS,
 	MAX_ROUTE_BENDS,
+	MAX_SUBTITLE_LENGTH,
 	type PaintLayerRole,
 	type PaintOpRecord,
 	type PatchRecord,
@@ -212,6 +213,22 @@ export function setWorldStyle(session: Session, style: string): void {
 	const meta = metaMap(session.doc);
 	if (meta.get(META_KEYS.defaultStyle) === style) return;
 	session.doc.transact(() => meta.set(META_KEYS.defaultStyle, style), session.origin);
+}
+
+/**
+ * Sets the line under the world's name on the sheet (PLAN D133), as one undo step; blank clears
+ * it, and none where it is as it was.
+ */
+export function setWorldSubtitle(session: Session, text: string): void {
+	const subtitle = text.trim();
+	if (subtitle.length > MAX_SUBTITLE_LENGTH)
+		throw new InvalidCommandError('A subtitle is one short line');
+	const meta = metaMap(session.doc);
+	if ((meta.get(META_KEYS.subtitle) ?? '') === subtitle) return;
+	session.doc.transact(() => {
+		if (subtitle) meta.set(META_KEYS.subtitle, subtitle);
+		else meta.delete(META_KEYS.subtitle);
+	}, session.origin);
 }
 
 /**

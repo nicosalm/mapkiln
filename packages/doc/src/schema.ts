@@ -23,6 +23,8 @@ export const MAX_ROUTE_BENDS = 32;
 export const MAX_COLOR = 64;
 /** A description holds this many characters at most, the names it mentions among them. */
 export const MAX_DESCRIPTION_LENGTH = 2_000;
+/** A subtitle is one line under the title on the sheet (PLAN D133). */
+export const MAX_SUBTITLE_LENGTH = 80;
 /** A description mentions this many things at most. */
 export const MAX_MENTIONS = 100;
 
@@ -55,6 +57,8 @@ export const WorldMetaSchema = z.looseObject({
 	weather: z
 		.object({ minX: z.number(), minY: z.number(), maxX: z.number(), maxY: z.number() })
 		.optional(),
+	/** The line under the world's name on the sheet a print is laid on; none where it says nothing. */
+	subtitle: z.string().max(MAX_SUBTITLE_LENGTH).optional(),
 	surfaceDefault: z.enum(['water', 'land']),
 	units: z.enum(['km', 'mi']),
 	packs: z.array(z.string()),

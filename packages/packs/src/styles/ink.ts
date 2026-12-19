@@ -121,6 +121,10 @@ const SHEET: SheetStyle = {
 	ink: 'symbol',
 	halo: { color: 'symbol-halo', widthMm: 0.35 },
 	title: { face: 'semibold', capMm: 6, trackingEm: 0.2, haloMm: 0.45 },
+	subtitle: { face: 'italic', capMm: 3, gapMm: 2.6 },
+	// A new world, 4,000 km tall, at 10 km to the millimeter.
+	referenceSideMm: 400,
+	scaled: { least: 0.5, most: 2 },
 	north: {
 		heightMm: 16,
 		widthMm: 6.4,

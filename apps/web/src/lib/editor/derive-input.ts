@@ -33,6 +33,8 @@ export interface MapState {
 	/** What is shown on the sheet a print is laid on, titled by the world's name, its scale in the world's units. */
 	sheet: WorldRead['sheet'];
 	title: string;
+	/** The line under the title, as the world says it. */
+	subtitle?: string;
 	units: WorldMeta['units'];
 	content: ContentPack;
 	frame: WorldFrame;
@@ -57,6 +59,7 @@ export function mapState(meta: WorldMeta, read: WorldRead, name: string): MapSta
 		typeface: read.typeface,
 		sheet: read.sheet,
 		title: name,
+		...(meta.subtitle ? { subtitle: meta.subtitle } : {}),
 		units: meta.units,
 		content: resolveContentPack(meta.packs),
 		frame: worldFrame(meta),
@@ -96,7 +99,14 @@ export function deriveInput(state: MapState): DeriveInput {
 		content: state.content,
 		settings: state.settings,
 		...(state.sheet.length > 0
-			? { sheet: { parts: state.sheet, title: state.title, units: state.units } }
+			? {
+					sheet: {
+						parts: state.sheet,
+						title: state.title,
+						...(state.subtitle ? { subtitle: state.subtitle } : {}),
+						units: state.units,
+					},
+				}
 			: {}),
 	};
 }

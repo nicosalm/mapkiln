@@ -16,6 +16,7 @@
 	import type { Editor } from './editor.svelte';
 	import { face } from './faces';
 	import MenuButton from './menu-button.svelte';
+	import SubtitleDialog from './subtitle-dialog.svelte';
 	import { faceMark } from './typeface-mark';
 
 	let { editor }: { editor: Editor } = $props();
@@ -30,6 +31,7 @@
 	const PART_LABELS: Record<SheetPart, string> = {
 		frame: 'Frame',
 		title: 'Title',
+		subtitle: 'Subtitle',
 		north: 'North arrow',
 		scale: 'Scale bar',
 	};
@@ -70,7 +72,14 @@
 		if (chosen) editor.setTypeface(chosen);
 	}
 
+	let subtitling = $state(false);
+
 	function showPart(part: SheetPart, shown: boolean): void {
+		// A subtitle is typed before it is shown: there is nothing to show until it says something.
+		if (part === 'subtitle' && shown && !editor.subtitle) {
+			subtitling = true;
+			return;
+		}
 		const now = new Set(editor.sheet);
 		if (shown) now.add(part);
 		else now.delete(part);
@@ -120,5 +129,10 @@
 				{PART_LABELS[part]}
 			</DropdownMenu.CheckboxItem>
 		{/each}
+		{#if editor.sheet.includes('subtitle')}
+			<DropdownMenu.Item onSelect={() => (subtitling = true)}>Edit subtitle...</DropdownMenu.Item>
+		{/if}
 	</DropdownMenu.Group>
 </MenuButton>
+
+<SubtitleDialog {editor} bind:open={subtitling} />

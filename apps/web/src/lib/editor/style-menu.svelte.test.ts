@@ -19,7 +19,7 @@ const trigger = () => page.getByRole('button', { name: 'Style' });
 const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
 const part = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
 const TYPEFACES = ['sans', 'serif', 'hand'];
-const PARTS = ['Frame', 'Title', 'North arrow', 'Scale bar'];
+const PARTS = ['Frame', 'Title', 'Subtitle', 'North arrow', 'Scale bar'];
 
 describe('style menu', () => {
 	it('offers every style, each shown by its own paper, and the world’s own chosen', async () => {
@@ -143,6 +143,22 @@ describe('style menu', () => {
 		expect(editor.view).toEqual(closer);
 	});
 
+	it('asks for a subtitle before showing one, and shows and clears it as one undo step each', async () => {
+		const editor = shown();
+		await trigger().click();
+		await part('Subtitle').click();
+		const field = page.getByRole('textbox', { name: 'Subtitle' });
+		await expect.element(field).toBeVisible();
+		expect(editor.sheet).toEqual([]);
+		await field.fill('The Western Kingdoms');
+		await page.getByRole('button', { name: 'Save' }).click();
+		expect(editor.subtitle).toBe('The Western Kingdoms');
+		expect(editor.sheet).toEqual(['subtitle']);
+		editor.undo();
+		expect(editor.subtitle).toBe('');
+		expect(editor.sheet).toEqual([]);
+	});
+
 	it('is reached and worked from the keyboard, through its styles, typefaces and parts', async () => {
 		const editor = shown();
 		await userEvent.keyboard('{Tab}');
@@ -157,7 +173,7 @@ describe('style menu', () => {
 		await expect.element(choice('Serif')).toHaveFocus();
 		await userEvent.keyboard(' ');
 		expect(editor.typeface).toBe('serif');
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
 		await expect.element(part('North arrow')).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		expect(editor.sheet).toEqual(['north']);

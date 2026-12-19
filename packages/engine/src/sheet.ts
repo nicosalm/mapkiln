@@ -17,7 +17,7 @@ import { type FaceSet, type FaceStyle, faceIdOf, shape, type Typeface } from '@m
 import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
 
 /** What may be shown on a sheet, each on its own. */
-export const SHEET_PARTS = ['frame', 'title', 'north', 'scale'] as const;
+export const SHEET_PARTS = ['frame', 'title', 'subtitle', 'north', 'scale'] as const;
 export type SheetPart = (typeof SHEET_PARTS)[number];
 
 /** What a sheet is laid out from. */
@@ -26,6 +26,8 @@ export interface SheetInput {
 	parts: readonly SheetPart[];
 	/** The world's name, which titles it. */
 	title: string;
+	/** The line under the title, as the world says it; none where it says nothing. */
+	subtitle?: string;
 	/** What its scale is read in. */
 	units: 'km' | 'mi';
 }
@@ -226,7 +228,14 @@ export function layOutSheet(
 ): SheetItems | undefined {
 	const shown = new Set(input.parts);
 	if (shown.size === 0) return undefined;
-	const mm = (value: number) => value * metersPerMm;
+	const shorterMm = Math.min(extent.maxX - extent.minX, extent.maxY - extent.minY) / metersPerMm;
+	const scaled = Math.min(
+		style.scaled.most,
+		Math.max(style.scaled.least, shorterMm / style.referenceSideMm),
+	);
+	// Every size on the sheet is on paper, in proportion to the sheet.
+	const paperM = scaled * metersPerMm;
+	const mm = (value: number) => value * paperM;
 	const inner = extent;
 	const framed = shown.has('frame');
 	// The paper round the map is the frame's: with no frame the sheet is the world.
@@ -247,14 +256,17 @@ export function layOutSheet(
 	const set: Words | undefined = faces && {
 		faces,
 		typeface,
-		metersPerMm,
+		metersPerMm: paperM,
 		color: style.ink,
 		halo: { color: style.halo.color, widthM: mm(style.halo.widthMm), opacity: 1 },
 	};
 	const left = inner.minX + mm(style.insetMm);
+	// The subtitle stands under the title, or where the title would where there is none.
+	let underTitle = inner.minY + mm(style.insetMm);
 	if (shown.has('title') && set) {
 		const { face, capMm, trackingEm, haloMm } = style.title;
 		const at = { x: left, y: inner.minY + mm(style.insetMm + capMm) };
+		underTitle = at.y + mm(style.subtitle.gapMm);
 		const title = words(
 			'title',
 			// Not by the locale of whoever derives it: the same title is set the same everywhere.
@@ -268,6 +280,21 @@ export function layOutSheet(
 		);
 		if (title) labels.push(title);
 	}
+	const subtitle = input.subtitle?.trim();
+	if (shown.has('subtitle') && set && subtitle) {
+		const { face, capMm } = style.subtitle;
+		const line = words(
+			'subtitle',
+			subtitle,
+			{ x: left, y: underTitle + mm(capMm) },
+			face,
+			capMm,
+			0,
+			'start',
+			set,
+		);
+		if (line) labels.push(line);
+	}
 	if (shown.has('north')) {
 		const { north } = style;
 		const right = inner.maxX - mm(style.insetMm);
@@ -278,7 +305,7 @@ export function layOutSheet(
 			maxX: right,
 			maxY: top + mm(north.heightMm),
 		};
-		marks.push(northArrow(box, style, metersPerMm));
+		marks.push(northArrow(box, style, paperM));
 		const letter =
 			set &&
 			words(

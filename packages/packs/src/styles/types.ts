@@ -49,6 +49,15 @@ export interface SheetStyle {
 	halo: { color: ColorRole; widthMm: number };
 	/** The world's name, in capitals spaced out, with a halo of its own width. */
 	title: { face: FaceStyle; capMm: number; trackingEm: number; haloMm: number };
+	/** A line under the title, as the world says it, set smaller and this far below it. */
+	subtitle: { face: FaceStyle; capMm: number; gapMm: number };
+	/**
+	 * Everything on the sheet is drawn at its size here on a sheet whose shorter side is this long
+	 * on paper, a new world's, and in proportion on a sheet resized larger or smaller, within
+	 * these shares of it (PLAN D133): so it reads on a small world and never swamps a large one.
+	 */
+	referenceSideMm: number;
+	scaled: { least: number; most: number };
 	/** A needle, its west half in ink and its east half in paper ringed with ink, under an N. */
 	north: {
 		heightMm: number;
