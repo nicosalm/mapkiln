@@ -88,9 +88,14 @@
 	--duration-busy-pulse: 1200ms;
 	/* The bar's Start drawing folds in and out this long. */
 	--duration-warm: 240ms;
-	/* A picture that pages through its stops by itself fades between them this slowly, and rests on each this long. */
+	/*
+	 * The tour of what MapKiln does keeps one beat: a picture that pages through its stops fades
+	 * between them this slowly and rests on each this long, a still rests this long, and each
+	 * recording ends about two seconds after its last change.
+	 */
 	--duration-crossfade: 700ms;
-	--duration-dwell: 4500ms;
+	--duration-dwell: 4000ms;
+	--duration-linger: 6000ms;
 	/* The mascot's flame sways through its four frames in this long, and it blinks once in this. */
 	--duration-ember-sway: 560ms;
 	--duration-ember-blink: 3600ms;

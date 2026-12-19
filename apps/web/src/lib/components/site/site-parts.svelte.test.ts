@@ -33,21 +33,12 @@ describe('a band of a site page', () => {
 });
 
 describe('a map framed as the editor frames one', () => {
-	it('names its style over the picture and reads off what is given under it', async () => {
-		await render(MapWindow, {
-			target: frame(),
-			props: { title: 'Parchment', readouts: ['PNG up to 8K', 'SVG'], children: picture },
-		});
+	it('names its style over the picture', async () => {
+		await render(MapWindow, { target: frame(), props: { title: 'Parchment', children: picture } });
 		const figure = page.getByRole('figure', { name: 'Parchment' });
 		await expect
 			.element(figure.getByRole('img', { name: 'The archipelago in the Atlas style.' }))
 			.toBeVisible();
-		expect(
-			figure
-				.getByRole('listitem')
-				.elements()
-				.map((item) => item.textContent),
-		).toEqual(['PNG up to 8K', 'SVG']);
 	});
 });
 
@@ -70,7 +61,7 @@ describe('the parts together', () => {
 		});
 		await render(MapWindow, {
 			target,
-			props: { title: 'Atlas', readouts: ['SVG'], children: picture },
+			props: { title: 'Atlas', children: picture },
 		});
 		await render(QuestionList, { target, props: { items: QUESTIONS } });
 		expect((await axe.run(document.body)).violations).toEqual([]);

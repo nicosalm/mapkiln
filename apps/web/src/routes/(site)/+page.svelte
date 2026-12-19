@@ -11,8 +11,8 @@
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
 	import Busy from '#lib/components/busy.svelte';
 	import FeatureTabs, { type Feature } from '#lib/components/landing/feature-tabs.svelte';
-	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
+	import PagedView from '#lib/components/landing/paged-view.svelte';
 	import {
 		ARCHIPELAGO,
 		archipelagoPicture,
@@ -30,7 +30,6 @@
 	import { TODO_FRAME } from '#lib/components/site/todo.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { voteForWorld } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
@@ -48,8 +47,6 @@
 	const EDITOR = { widthPx: 1280, heightPx: 800 };
 	const RIVER = { widthPx: 1100, heightPx: 600 };
 	const INK = { widthPx: 1710, heightPx: 958 };
-	/** The latitude the climate view opens at: the coldest of its three. */
-	const CLIMATE_START = 58;
 
 	/** The pictures beside the list of features take two thirds of the column. */
 	const PANEL_SIZES = '(min-width: 80rem) 48rem, (min-width: 64rem) 62vw, 100vw';
@@ -60,9 +57,12 @@
 		[45, 'temperate forest and snow on the highest peaks'],
 		[58, 'spruce forest and the range under snow'],
 	] as const;
+	/** Off the tour the climate view opens at its coldest latitude, the last. */
+	const CLIMATE_START = LATITUDES.length - 1;
 	const climate = $derived(
 		LATITUDES.map(([degrees, what]) => ({
-			degrees,
+			id: String(degrees),
+			label: `${degrees}°`,
 			picture: climatePicture(degrees, scheme, PANEL_SIZES),
 			alt: `The same country at ${degrees}° north: ${what}.`,
 		})),
@@ -73,10 +73,15 @@
 		{ id: 'parchment', name: 'Parchment' },
 		{ id: 'canvas', name: 'Canvas' },
 	] as const;
-	let styleShown = $state<(typeof STYLES)[number]>(STYLES[0]);
+	const styles = $derived(
+		STYLES.map(({ id, name }) => ({
+			id,
+			label: name,
+			picture: archipelagoPicture(id, scheme, PANEL_SIZES),
+			alt: `Elturon and its neighbors in the ${name} style: ranges, forest, towns, roads and borders.`,
+		})),
+	);
 	const print = $derived(printPicture(scheme, PANEL_SIZES));
-	/** What a print may be exported as, read off under its picture. */
-	const PRINT_READOUTS = ['PNG up to 8K', 'SVG'];
 
 	type FeatureId = 'rivers' | 'names' | 'climate' | 'styles' | 'export' | 'sharing';
 	const FEATURES: readonly Feature<FeatureId>[] = [
@@ -90,6 +95,7 @@
 			id: 'names',
 			label: 'Names',
 			heading: 'Click a place and type its name.',
+			lingers: true,
 			text: "MapKiln sets each name to the shape of what it names, so a river's name follows the river and a sea's name curves across the water. Names stay clear of each other as you add more, and you can drag any of them where you want it.",
 		},
 		{
@@ -108,6 +114,7 @@
 			id: 'export',
 			label: 'Export',
 			heading: 'Print it at up to 8K, or export it as an SVG.',
+			lingers: true,
 			text: "Add a frame, the world's name, a north arrow and a scale bar if you want them.",
 		},
 		{
@@ -121,8 +128,11 @@
 
 	const TEXT_LINK = 'text-fg focus-visible:ring-focus-ring/50 rounded-sm font-medium underline decoration-1 underline-offset-4 outline-none focus-visible:ring-3';
 	const CAPTION = 'text-fg-muted text-sm';
-	/** A recording or the climate view on its tile. */
+	/** A recording or a gallery card on its tile. */
 	const TILE = `${PAGE_CARD} overflow-hidden`;
+	/** A map filling its window, and a print laid whole on the sunken ground inside it. */
+	const FILLS = 'absolute inset-0 size-full object-cover';
+	const PRINT_FITS = 'bg-surface-sunken absolute inset-0 size-full object-contain p-4';
 	const BAND = 'py-16';
 	/** A plan's card leads to the plans on Pricing: its name's link stretches over the whole card, as a gallery card's does. */
 	const PLANS_HREF = `${PRICING_PATH}#plans`;
@@ -177,14 +187,15 @@
 <SiteBand labelledBy="what" class={BAND}>
 	<h2 id="what" class="sr-only">What MapKiln does</h2>
 	<FeatureTabs features={FEATURES} bind:chosen label="What MapKiln does">
-		{#snippet panel(id)}
+		{#snippet panel(id, tour)}
 			{#if id === 'rivers'}
 				<LoopVideo
 					recording={RIVER_RECORDING[scheme]}
 					width={RIVER.widthPx}
 					height={RIVER.heightPx}
 					label="A range is painted across the River Belrien, and the river and the streams around it find new courses through the higher ground."
-					class={TILE}
+					{tour}
+					class="{TILE} h-full"
 				/>
 			{:else if id === 'names'}
 				<MapWindow title="Style: Ink">
@@ -193,47 +204,22 @@
 						alt="A lakeside country in the Ink style, its towns, lake, river, roads and forest named, no name over another."
 						width={INK.widthPx}
 						height={INK.heightPx}
-						class="block h-auto w-full"
+						class={FILLS}
 						decoding="async"
 					/>
 				</MapWindow>
 			{:else if id === 'climate'}
-				<div class="{TILE} p-2">
-					<LatitudeView stops={climate} start={CLIMATE_START} width={CLIMATE.widthPx} height={CLIMATE.heightPx} />
-				</div>
+				<PagedView stops={climate} name="Latitude" start={CLIMATE_START} width={CLIMATE.widthPx} height={CLIMATE.heightPx} {tour} />
 			{:else if id === 'styles'}
-				<div class="flex flex-col gap-3">
-					<ToggleGroup.Root
-						type="single"
-						value={styleShown.id}
-						onValueChange={(value) => (styleShown = STYLES.find((style) => style.id === value) ?? styleShown)}
-						variant="outline"
-						aria-label="Style"
-						class="self-start font-sans"
-					>
-						{#each STYLES as style (style.id)}
-							<ToggleGroup.Item value={style.id}>{style.name}</ToggleGroup.Item>
-						{/each}
-					</ToggleGroup.Root>
-					<MapWindow title="Style: {styleShown.name}">
-						<img
-							{...archipelagoPicture(styleShown.id, scheme, PANEL_SIZES)}
-							alt="Elturon and its neighbors in the {styleShown.name} style: ranges, forest, towns, roads and borders."
-							width={ARCHIPELAGO.widthPx}
-							height={ARCHIPELAGO.heightPx}
-							class="block h-auto w-full"
-							decoding="async"
-						/>
-					</MapWindow>
-				</div>
+				<PagedView stops={styles} name="Style" width={ARCHIPELAGO.widthPx} height={ARCHIPELAGO.heightPx} {tour} />
 			{:else if id === 'export'}
-				<MapWindow title="Style: Parchment" readouts={PRINT_READOUTS}>
+				<MapWindow title="Style: Parchment">
 					<img
 						{...print}
 						alt="An island world printed in the Parchment style, with a frame, its name, a north arrow and a scale bar."
 						width={PRINT.widthPx}
 						height={PRINT.heightPx}
-						class="block h-auto w-full"
+						class={PRINT_FITS}
 						decoding="async"
 					/>
 				</MapWindow>
@@ -243,7 +229,8 @@
 					width={EDITOR.widthPx}
 					height={EDITOR.heightPx}
 					label="Three people in one world: Nico extends an island and plants a forest on it while Alex paints a new island stroke by stroke and raises a range on it, and Maya, who may only view, follows along."
-					class={TILE}
+					{tour}
+					class="{TILE} h-full"
 				/>
 			{/if}
 		{/snippet}

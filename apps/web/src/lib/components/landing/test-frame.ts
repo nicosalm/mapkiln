@@ -15,3 +15,36 @@ export function frame(widthPx?: number): HTMLElement {
 	});
 	return target;
 }
+
+/** Dwells short enough for a test to watch a tour go round, back to the tokens' when it ends. */
+export function quickDwells(ms: number) {
+	const style = document.documentElement.style;
+	for (const token of ['--duration-dwell', '--duration-linger'])
+		style.setProperty(token, `${ms}ms`);
+	onTestFinished(() => {
+		style.removeProperty('--duration-dwell');
+		style.removeProperty('--duration-linger');
+	});
+}
+
+/** A step of the tour that runs, records what its panel reports and whether it was stopped. */
+export function tourStep(on = true) {
+	const reports: number[] = [];
+	const state = { on, running: on, stopped: false };
+	return {
+		reports,
+		state,
+		step: {
+			get on() {
+				return state.on && !state.stopped;
+			},
+			get running() {
+				return state.running && !state.stopped;
+			},
+			report: (fraction: number) => reports.push(fraction),
+			stop: () => {
+				state.stopped = true;
+			},
+		},
+	};
+}

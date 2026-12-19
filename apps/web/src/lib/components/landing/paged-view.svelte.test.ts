@@ -1,0 +1,78 @@
+// The app's own styles: axe judges the switch as it is drawn.
+import '../../../routes/layout.css';
+import axe from 'axe-core';
+import { describe, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import PagedView from './paged-view.svelte';
+import { DARK_CLASS, frame, quickDwells, tourStep } from './test-frame';
+
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+const STOPS = [8, 45, 58].map((degrees) => ({
+	id: String(degrees),
+	label: `${degrees}°`,
+	picture: { src: PIXEL },
+	alt: `The country at ${degrees}° north.`,
+}));
+const props = { stops: STOPS, name: 'Latitude', start: STOPS.length - 1, width: 1, height: 1 };
+const DWELL_MS = 40;
+/** Long enough for a few dwells: a view still on the same stop after it has not moved on. */
+const SETTLE_MS = 6 * DWELL_MS;
+
+const shown = () =>
+	page
+		.getByRole('img')
+		.elements()
+		.map((img) => img.getAttribute('alt'));
+const dwell = (target: HTMLElement) => target.querySelector<HTMLElement>('.dwell');
+const settle = () => new Promise((done) => setTimeout(done, SETTLE_MS));
+/** The view fills the height it is given, as the page's panel gives it. */
+const FRAME_PX = 320;
+
+function framed(): HTMLElement {
+	const target = frame();
+	target.style.height = `${FRAME_PX}px`;
+	return target;
+}
+
+describe('paged view', () => {
+	it('off the tour opens at its start, named in the window’s bar, and holds it', async () => {
+		quickDwells(DWELL_MS);
+		const target = framed();
+		await render(PagedView, { target, props });
+		expect(shown()).toEqual(['The country at 58° north.']);
+		await expect.element(page.getByRole('figure', { name: 'Latitude: 58°' })).toBeVisible();
+		expect(dwell(target)).toBeNull();
+		await settle();
+		expect(shown()).toEqual(['The country at 58° north.']);
+	});
+
+	it('on the tour goes from the first stop to the last, a bar under the one shown, reports how far it is, and ends there', async () => {
+		quickDwells(DWELL_MS);
+		const tour = tourStep();
+		const target = framed();
+		await render(PagedView, { target, props: { ...props, tour: tour.step } });
+		expect(shown()).toEqual(['The country at 8° north.']);
+		expect(dwell(target)).toBeTruthy();
+		await expect.poll(shown).toEqual(['The country at 45° north.']);
+		await expect.poll(() => tour.reports.at(-1)).toBe(1);
+		expect(shown()).toEqual(['The country at 58° north.']);
+		expect(tour.reports).toEqual([...tour.reports].sort((a, b) => a - b));
+	});
+
+	it('holds a stop a visitor chooses, and ends the tour', async () => {
+		const tour = tourStep();
+		const target = framed();
+		await render(PagedView, { target, props: { ...props, tour: tour.step } });
+		await page.getByRole('radio', { name: '45°' }).click();
+		await expect.poll(shown).toEqual(['The country at 45° north.']);
+		expect(dwell(target)).toBeNull();
+		expect(tour.state.stopped).toBe(true);
+	});
+
+	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
+		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+		await render(PagedView, { target: framed(), props: { ...props, tour: tourStep().step } });
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});

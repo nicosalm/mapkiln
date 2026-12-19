@@ -1,7 +1,7 @@
 <!--
 	A picture of a map on a site page, framed as the editor frames one (PLAN D131): a tile with a
-	slim bar over it naming what it shows, and under it, where there is something to read off, a
-	strip of readouts in the editor's figures.
+	slim bar over it naming what it shows, and at the bar's other end any switch for what it shows.
+	It fills the height it is given, its picture taking what the bar leaves.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -10,27 +10,25 @@
 
 	let {
 		title,
-		readouts = [],
+		controls,
 		children,
 	}: {
-		/** What the picture shows: its style, as the editor's Style menu names it. */
+		/** What the picture shows: its style or its latitude, as the editor names them. */
 		title: string;
-		readouts?: readonly string[];
+		/** A switch for what it shows, at the bar's end. Below the small breakpoint it stands in for the title. */
+		controls?: Snippet;
 		children: Snippet;
 	} = $props();
+
+	const uid = $props.id();
 </script>
 
-<figure class="{PAGE_CARD} flex flex-col overflow-hidden font-sans">
-	<figcaption class="bg-surface flex h-8 items-center gap-2 border-b px-3 text-xs font-medium">
+<!-- Named by its title rather than a figcaption, which could not share the bar with the switch. -->
+<figure aria-labelledby="{uid}-title" class="{PAGE_CARD} flex h-full flex-col overflow-hidden font-sans">
+	<div class="bg-surface flex h-10 shrink-0 items-center gap-2 border-b px-3 text-xs font-medium">
 		<KilnMark class="h-3.5 w-auto" />
-		{title}
-	</figcaption>
-	{@render children()}
-	{#if readouts.length > 0}
-		<ul class="bg-surface flex border-t text-xs">
-			{#each readouts as readout (readout)}
-				<li class="text-fg-muted border-r px-3 py-1.5 font-mono tabular-nums last:border-r-0">{readout}</li>
-			{/each}
-		</ul>
-	{/if}
+		<span id="{uid}-title" class={[controls && 'max-sm:sr-only']}>{title}</span>
+		{#if controls}<div class="ml-auto">{@render controls()}</div>{/if}
+	</div>
+	<div class="relative min-h-0 flex-1">{@render children()}</div>
 </figure>

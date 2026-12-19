@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import LoopVideo from './loop-video.svelte';
-import { DARK_CLASS, frame } from './test-frame';
+import { DARK_CLASS, frame, tourStep } from './test-frame';
 
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const FIRST_FRAME = `${PIXEL}#first`;
@@ -85,6 +85,44 @@ describe('loop video', () => {
 		above.scrollIntoView();
 		await expect.poll(() => pause.mock.calls.length).toBeGreaterThan(0);
 		expect(recording().getAttribute('poster')).toBe(FIRST_FRAME);
+	});
+
+	it('on the tour waits on its first frame until the tour runs on it, then plays once through', async () => {
+		const { play } = media();
+		const tour = tourStep();
+		tour.state.running = false;
+		await render(LoopVideo, { target: frame(), props: { ...props, tour: tour.step } });
+		expect(recording().loop).toBe(false);
+		expect(play).not.toHaveBeenCalled();
+		tour.state.running = true;
+		await render(LoopVideo, {
+			target: frame(),
+			props: { ...props, label: 'Another.', tour: tour.step },
+		});
+		await expect.poll(() => play.mock.calls.length).toBeGreaterThan(0);
+	});
+
+	it('on the tour tells it once it has played through, or plays again from its start while the tour rests', async () => {
+		const { play } = media();
+		const tour = tourStep();
+		await render(LoopVideo, { target: frame(), props: { ...props, tour: tour.step } });
+		await expect.poll(() => play.mock.calls.length).toBe(1);
+		recording().dispatchEvent(new Event('ended'));
+		expect(tour.reports.at(-1)).toBe(1);
+		tour.state.running = false;
+		tour.reports.length = 0;
+		recording().dispatchEvent(new Event('ended'));
+		expect(tour.reports).not.toContain(1);
+		expect(recording().currentTime).toBe(0);
+		expect(play).toHaveBeenCalledTimes(2);
+	});
+
+	it('ends the tour when its button is pressed, and loops from then on', async () => {
+		media();
+		const tour = tourStep();
+		await render(LoopVideo, { target: frame(), props: { ...props, tour: tour.step } });
+		await page.getByRole('button', { name: 'Pause the recording' }).click();
+		expect(tour.state.stopped).toBe(true);
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
