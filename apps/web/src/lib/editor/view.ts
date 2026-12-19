@@ -82,6 +82,19 @@ export function clampToBounds(view: View, bounds: Bounds): View {
 	};
 }
 
+/**
+ * The view as it was over a world whose edges moved: the same ground at the same scale, as far
+ * as the new edges let it be. Magnification counts from the fit of the world's edges, so it is
+ * worked out again.
+ */
+export function viewAcross(view: View, before: Bounds, after: Bounds, viewport: Viewport): View {
+	const magnification =
+		view.magnification * (fitPixelsPerMeter(before, viewport) / fitPixelsPerMeter(after, viewport));
+	// A view that showed more than the whole of the new world shows it whole.
+	if (magnification < MIN_MAGNIFICATION) return centeredView(after, MIN_MAGNIFICATION);
+	return clampToBounds({ ...view, magnification: clampMagnification(magnification) }, after);
+}
+
 export function contains(bounds: Bounds, point: Point): boolean {
 	return (
 		point.x >= bounds.minX &&

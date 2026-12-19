@@ -1526,6 +1526,15 @@ Nico's picks from a live prototype on its own port, each tried with a switch (PL
 - **The Sharing recording**: three people in one cloud world, filmed from Nico's window. Alex paints a new island and raises a range on it while Nico plants a forest, and Maya, a viewer, follows along with her pointer. The red notes for it and for the archipelago are gone. The hero recording stays a stand-in until the editor itself takes its place (D94).
 - **Copy** (Nico's): the plans band and the two plan cards on the landing page.
 
+## A world resized by its edges (2026-12-19)
+
+Nico's call (PLAN D133), to crop a map to its land.
+
+- **Grips** on each side of the world in the Terrain stage, for whoever may edit, dragged or moved by their arrow keys (Shift for ten lines). An edge snaps to the grid's finest line shown in full, what the scale bar spans, so a size reads round at any magnification; Alt holds the snap off, to whole kilometers. A side runs 200 to 16,000 km.
+- **While one moves**, what lies past the new edges is dimmed, they are outlined, and a readout gives the world's size and what it would hide. Letting go of edges that hide something drawn asks first, naming what (`Resize the world?`): it is hidden, not deleted, and comes back when the edge moves out again. One resize is one undo step.
+- **Everyone follows.** The document keeps the surface's middle beside its size (`originX`, `originY`); each editor takes new edges up as they arrive, keeping the view's ground and scale, or showing the whole world where it showed more than the new one. The grid, panning, the sheet and exports follow them, and the engine starts its caches afresh when they move, keeping the fold.
+- **Tests:** edges, a resize and its undo as properties; the sides' limits; what edges cut off; a drag snapped to the grid and held within a world's sides; asking before a cut, confirming and the keys; the grips' sliders, keys, dialog and axe in both themes; a world whose edges moved derived as a fresh engine would; the view's ground and scale across a resize.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.

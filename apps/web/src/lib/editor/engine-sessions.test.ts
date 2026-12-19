@@ -138,6 +138,20 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
+	it('derives a world whose edges moved as a fresh engine would, keeping only its fold', async () => {
+		const sessions = new EngineSessions(memoryStores(), SAVE_DELAY_MS, BUILD);
+		await sessions.derive(WORLD, input());
+		const { minX, minY, maxX, maxY } = FIXTURE_EXTENT;
+		const narrower = {
+			...input(),
+			view: { ...input().view, extent: { minX: minX / 2, minY, maxX, maxY: maxY / 2 } },
+		};
+		const moved = await sessions.derive(WORLD, narrower);
+		expect(moved.stats.opsReplayed).toBe(0);
+		expect(moved.scene).toEqual(deriveMap(narrower).scene);
+		await sessions.close(WORLD);
+	});
+
 	it('keeps each world separate', async () => {
 		const stores = memoryStores();
 		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);

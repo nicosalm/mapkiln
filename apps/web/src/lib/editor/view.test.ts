@@ -1,7 +1,15 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { HOME_MAGNIFICATION, MAX_MAGNIFICATION, MIN_MAGNIFICATION, WORLD } from './config';
-import { centeredView, contains, panBy, screenToWorld, zoomAt } from './view';
+import {
+	centeredView,
+	contains,
+	panBy,
+	pixelsPerMeter,
+	screenToWorld,
+	viewAcross,
+	zoomAt,
+} from './view';
 
 const viewport = { widthPx: 1600, heightPx: 1000 };
 const screenPoint = fc.record({
@@ -52,6 +60,33 @@ describe('view', () => {
 				(dx, dy) => {
 					const panned = panBy(centeredView(WORLD, HOME_MAGNIFICATION), dx, dy, WORLD, viewport);
 					expect(contains(WORLD, { x: panned.centerX, y: panned.centerY })).toBe(true);
+				},
+			),
+		);
+	});
+
+	it('keeps the ground at the middle and its scale when the world’s edges move', () => {
+		const sideM = fc.double({ min: 0.3, max: 2, noNaN: true });
+		fc.assert(
+			fc.property(
+				sideM,
+				sideM,
+				fc.double({ min: 1, max: 8, noNaN: true }),
+				(sx, sy, magnification) => {
+					const after = {
+						minX: WORLD.minX * sx,
+						minY: WORLD.minY * sy,
+						maxX: WORLD.maxX * sx,
+						maxY: WORLD.maxY * sy,
+					};
+					const before = { ...centeredView(WORLD), magnification };
+					const moved = viewAcross(before, WORLD, after, viewport);
+					expect(moved.centerX).toBeCloseTo(before.centerX);
+					const kept =
+						pixelsPerMeter(moved, after, viewport) / pixelsPerMeter(before, WORLD, viewport);
+					if (moved.magnification > MIN_MAGNIFICATION && moved.magnification < MAX_MAGNIFICATION) {
+						expect(kept).toBeCloseTo(1);
+					}
 				},
 			),
 		);

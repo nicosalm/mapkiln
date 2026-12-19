@@ -31,7 +31,11 @@ export const SurfaceSchema = z.looseObject({
 	width: z.number().int().positive(),
 	height: z.number().int().positive(),
 	quantum: z.number().positive(),
+	/** Where the world's middle lies, in quanta from the origin: none for a world never resized (PLAN D29). */
+	originX: z.number().int().optional(),
+	originY: z.number().int().optional(),
 });
+export type Surface = z.infer<typeof SurfaceSchema>;
 
 /**
  * Names a style pack (DATA_MODEL §4.11). Which references mean something is the packs'

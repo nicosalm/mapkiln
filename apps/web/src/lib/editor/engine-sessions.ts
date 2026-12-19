@@ -30,6 +30,7 @@ import {
 	type WorldLayers,
 	zonesShown,
 } from '@map/engine';
+import type { Bounds } from '@map/scene';
 import type { SnapshotStore } from './snapshot-store';
 
 export interface SnapshotStores {
@@ -49,6 +50,19 @@ export interface Pictures {
 	draw(input: DeriveInput, derived: Derived, wanted: () => boolean): Promise<unknown | undefined>;
 	/** Told once a world's picture is stored. */
 	stored?(worldId: string): void;
+}
+
+const sameBounds = (a: Bounds, b: Bounds) =>
+	a.minX === b.minX && a.minY === b.minY && a.maxX === b.maxX && a.maxY === b.maxY;
+
+/**
+ * Starts the caches afresh where the world's edges moved (PLAN D133): what is cached was worked
+ * out within the old edges, and many stages read them. The fold reads nothing of them and is kept.
+ */
+function renewForExtent(session: Session, input: DeriveInput): void {
+	const before = session.latest?.input.view.extent;
+	if (!before || sameBounds(before, input.view.extent)) return;
+	session.caches = { ...createCaches(), fold: session.caches.fold };
 }
 
 interface Session {
@@ -100,6 +114,7 @@ export class EngineSessions {
 		}
 		clearTimeout(session.warmUp);
 		session.warmUp = undefined;
+		renewForExtent(session, input);
 		const derived = deriveMap(input, session.caches);
 		session.latest = { input, derived };
 		this.#scheduleSave(worldId, session);

@@ -14,6 +14,7 @@ import {
 	paintTerritory,
 	paintZone,
 	placePoint,
+	readMeta,
 	readWorld,
 	removeEntity,
 	removeRoute as removeRouteFeature,
@@ -127,6 +128,7 @@ import {
 	ZOOM_STEP,
 } from './config';
 import { deriveInput, worldBounds, worldFrame } from './derive-input';
+import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
@@ -176,6 +178,7 @@ import {
 	screenToWorld,
 	type View,
 	type Viewport,
+	viewAcross,
 	viewOf,
 	worldToScreen,
 	zoomAt,
@@ -427,7 +430,9 @@ export interface Opening {
 export class Editor {
 	/** The world open here. A guest's goes on as a cloud world once signing in has claimed it (`join`). */
 	world = $state.raw<OpenWorld>() as OpenWorld;
-	readonly bounds: Bounds;
+	/** The world's edges as its document holds them; resizing the world moves them (PLAN D133). */
+	bounds = $state.raw<Bounds>() as Bounds;
+	readonly edges: EdgeEditing;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
 
@@ -713,6 +718,23 @@ export class Editor {
 			},
 			pageOf: (ground) => this.pageOf(ground),
 			groundPoint: (page) => this.groundPoint(page),
+		});
+		this.edges = new EdgeEditing({
+			get session() {
+				return editor.world.session;
+			},
+			get canEdit() {
+				return editor.canEdit;
+			},
+			get bounds() {
+				return editor.bounds;
+			},
+			get stepM() {
+				return editor.gridStepM;
+			},
+			get drawn() {
+				return editor;
+			},
 		});
 		this.bends = new BendEditing({
 			session: world.session,
@@ -2986,6 +3008,11 @@ export class Editor {
 	}
 
 	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
+	/** The grid's finest line shown in full at this magnification, whether the grid is on or not: what the scale bar spans. */
+	get gridStepM(): number {
+		return gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX).at(-1)?.meters ?? 0;
+	}
+
 	get gridLevels(): GridLevel[] {
 		if (this.gridMode === 'off') return [];
 		const fadeStartPx = this.gridMode === 'dots' ? GRID_DOT_FADE_START_PX : GRID_FADE_START_PX;
@@ -3278,6 +3305,7 @@ export class Editor {
 		this.typeface = typeface;
 		this.sheet = sheet;
 		this.settings = settings;
+		this.adoptEdges(worldBounds(readMeta(this.world.doc)));
 		this.syncUndoState();
 		this.revision += 1;
 		// A map prepared of this very state is the map: there is nothing to wait for.
@@ -3287,6 +3315,15 @@ export class Editor {
 		}
 		this.waitingSince ??= performance.now();
 		this.requestDerive();
+	}
+
+	/** Takes up edges the world was resized to, here or by someone else, keeping the view's ground and scale. */
+	private adoptEdges(edges: Bounds): void {
+		const { minX, minY, maxX, maxY } = this.bounds;
+		if (edges.minX === minX && edges.minY === minY && edges.maxX === maxX && edges.maxY === maxY)
+			return;
+		this.view = viewAcross(this.view, this.bounds, edges, this.viewport);
+		this.bounds = edges;
 	}
 
 	/**

@@ -18,9 +18,10 @@ import {
 	type SheetPart,
 	type SurfaceValue,
 } from '@map/engine';
-import type { Ring } from '@map/scene';
+import type { Bounds, Ring } from '@map/scene';
 import { isTypeface } from '@map/text';
 import * as Y from 'yjs';
+import { surfaceWithin, worldEdges } from './edges';
 import { encodeRings, GeometryKind } from './geometry';
 import { readDescription } from './read';
 import {
@@ -47,6 +48,7 @@ import {
 	SettingIdSchema,
 	SettingValueSchema,
 	StyleRefSchema,
+	type Surface,
 } from './schema';
 import {
 	ANCHOR_KEYS,
@@ -237,6 +239,35 @@ export function setSheetParts(session: Session, parts: readonly SheetPart[]): vo
 	session.doc.transact(() => meta.set(META_KEYS.sheet, { parts: shown }), session.origin);
 }
 
+/**
+ * The shortest and longest a world's side may run (PLAN D133). Past the longest, the sea floor,
+ * worked out over the whole world, grows costly to derive; under the shortest no map is worth
+ * framing.
+ */
+export const WORLD_SIDE_M = { least: 200_000, most: 16_000_000 } as const;
+
+/**
+ * Moves the world's edges to these, to its quantum, as one undo step; none where they are as
+ * they were. What lies past them is hidden, never deleted (`cutOff` says what).
+ */
+export function resizeWorld(session: Session, edges: Bounds): void {
+	const sides = [edges.maxX - edges.minX, edges.maxY - edges.minY];
+	const finite = [edges.minX, edges.minY, edges.maxX, edges.maxY].every(Number.isFinite);
+	if (!finite || sides.some((side) => !(side >= WORLD_SIDE_M.least && side <= WORLD_SIDE_M.most))) {
+		throw new InvalidCommandError('A world runs 200 km to 16,000 km on each side');
+	}
+	const meta = metaMap(session.doc);
+	const now = readMeta(session.doc).surface;
+	const next = surfaceWithin(now, edges);
+	const same =
+		next.width === now.width &&
+		next.height === now.height &&
+		next.originX === (now.originX ?? 0) &&
+		next.originY === (now.originY ?? 0);
+	if (same) return;
+	session.doc.transact(() => meta.set(META_KEYS.surface, next), session.origin);
+}
+
 /** A point on the ground, in world meters. */
 export interface SeedPoint {
 	x: number;
@@ -260,14 +291,10 @@ function seededType(type: unknown): SeededType {
 
 /** A point of the world as the document keeps it: a name holds on to none beyond the world's edge. */
 function pointOf(doc: Y.Doc, { x, y }: SeedPoint): Uint8Array {
-	const { width, height, quantum } = readMeta(doc).surface;
-	const inside =
-		Number.isFinite(x) &&
-		Number.isFinite(y) &&
-		Math.abs(x) <= (width / 2) * quantum &&
-		Math.abs(y) <= (height / 2) * quantum;
-	if (!inside) throw new InvalidCommandError('A name holds on to a point inside the world');
-	return encodeRings([Float64Array.of(x, y)], GeometryKind.point, quantum);
+	const { surface } = readMeta(doc);
+	if (!insideWorld(surface, x, y))
+		throw new InvalidCommandError('A name holds on to a point inside the world');
+	return encodeRings([Float64Array.of(x, y)], GeometryKind.point, surface.quantum);
 }
 
 /** A seed as the document keeps it: where its type's geometry comes from (DATA_MODEL §4.4). */
@@ -882,17 +909,16 @@ export interface NewRoute {
 	to?: RouteEnd;
 }
 
-/** Whether a point lies inside the world's bounds. */
-function insideWorld(
-	{ width, height, quantum }: { width: number; height: number; quantum: number },
-	x: number,
-	y: number,
-): boolean {
+/** Whether a point lies inside the world's edges. */
+function insideWorld(surface: Surface, x: number, y: number): boolean {
+	const edges = worldEdges(surface);
 	return (
 		Number.isFinite(x) &&
 		Number.isFinite(y) &&
-		Math.abs(x) <= (width / 2) * quantum &&
-		Math.abs(y) <= (height / 2) * quantum
+		x >= edges.minX &&
+		x <= edges.maxX &&
+		y >= edges.minY &&
+		y <= edges.maxY
 	);
 }
 

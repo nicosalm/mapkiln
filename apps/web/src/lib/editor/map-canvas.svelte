@@ -26,6 +26,7 @@
 		SNAP_RING_WIDTH_PX,
 		WHEEL_ZOOM_SENSITIVITY,
 	} from './config';
+	import EdgeHandles from './edge-handles.svelte';
 	import type { Editor } from './editor.svelte';
 	import { faces } from './faces';
 	import NameBar from './name-bar.svelte';
@@ -850,6 +851,7 @@
 		</div>
 	{/if}
 	<NameField {editor} />
+	<EdgeHandles {editor} />
 	<ReachHandle {editor} />
 	<BendHandles {editor} />
 	<NameBar {editor} />

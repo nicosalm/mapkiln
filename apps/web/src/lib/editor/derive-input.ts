@@ -1,22 +1,16 @@
 // What the engine is asked to derive a world's map from. The editor asks, and so does the
 // worlds page ahead of it, for a world about to be opened: both ask through here, so that a
 // map prepared ahead is the very map the editor would have asked for.
-import type { WorldMeta, WorldRead } from '@map/doc';
+import { type WorldMeta, type WorldRead, worldEdges } from '@map/doc';
 import type { DeriveInput, WorldFrame } from '@map/engine';
 import { type ContentPack, resolveContentPack, resolveStyle, type StylePack } from '@map/packs';
 import type { Bounds } from '@map/scene';
 import { METERS_PER_MM } from './config';
 import { isSeeded } from './names';
 
-/** The world's edges, in meters, around its origin. */
+/** The world's edges, in meters. */
 export function worldBounds({ surface }: WorldMeta): Bounds {
-	const { width, height, quantum } = surface;
-	return {
-		minX: (-width / 2) * quantum,
-		minY: (-height / 2) * quantum,
-		maxX: (width / 2) * quantum,
-		maxY: (height / 2) * quantum,
-	};
+	return worldEdges(surface);
 }
 
 export function worldFrame({ surface, seed }: WorldMeta): WorldFrame {

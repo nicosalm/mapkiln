@@ -58,7 +58,7 @@ The TypeScript-style types below become **Zod schemas** in `packages/doc`, which
 ### 2.2 Surface (D1: flat now, sphere left open)
 
 ```ts
-type Surface = { kind: 'flat'; width: number; height: number; quantum: number }; // width/height in coordinate units
+type Surface = { kind: 'flat'; width: number; height: number; quantum: number; originX?: number; originY?: number }; // width/height in coordinate units; origin, the world's middle in units (0 until it is resized, PLAN D133)
 // future: | { kind: 'sphere'; radius: number }
 ```
 

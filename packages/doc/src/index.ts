@@ -32,6 +32,7 @@ export {
 	resetPeak,
 	reshapeZone,
 	resizePeak,
+	resizeWorld,
 	type SeedPoint,
 	type Session,
 	setLabelHidden,
@@ -46,10 +47,12 @@ export {
 	setWorldTypeface,
 	shapePeak,
 	type TerritoryChange,
+	WORLD_SIDE_M,
 	type WorldSettingChange,
 	type ZoneChange,
 	type ZoneStroke,
 } from './commands';
+export { type CutOff, cutOff, cutsOff, surfaceWithin, worldEdges } from './edges';
 export { ensureLabelRecords, migrate, NewerSchemaError } from './migrate';
 export { type NamedEntity, type Quarantined, readWorld, type WorldRead } from './read';
 export { restoreVersion } from './restore';
@@ -60,6 +63,7 @@ export {
 	MAX_PATH_POINTS,
 	MAX_ROUTE_BENDS,
 	SCHEMA_VERSION,
+	type Surface,
 	type WorldMeta,
 } from './schema';
 export { createWorldDoc, readMeta, schemaVersionOf, type WorldInit } from './world';
