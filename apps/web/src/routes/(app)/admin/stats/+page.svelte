@@ -116,7 +116,6 @@
 		{ label: 'Did not return', count: stats.firstWeekCohort - stats.firstWeekReturned },
 	]);
 	const UNITS = ['account', 'accounts'] as const;
-	const SUBTITLE = 'text-fg-muted flex items-center gap-1 text-xs';
 
 	const TABLE = 'w-full';
 	const HEAD = 'text-fg-muted border-b text-left';
@@ -179,19 +178,20 @@
 		{/each}
 	</div>
 
-	<section aria-labelledby="stats-activity" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h2 id="stats-activity" class={PANEL_TITLE}>Activity</h2></div>
-		<div class="grid gap-8 p-4 lg:grid-cols-2">
-			<div class="flex flex-col gap-3">
-				<h3 class={SUBTITLE}>Accounts by last activity</h3>
-				<RingChart title="Accounts by last activity" parts={activity} units={UNITS} />
+	<div class="grid gap-4 lg:grid-cols-2 lg:items-stretch">
+		<section aria-labelledby="stats-activity" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="stats-activity" class={PANEL_TITLE}>Activity</h2></div>
+			<div class="p-4"><RingChart title="Accounts by last activity" parts={activity} units={UNITS} /></div>
+		</section>
+		<section aria-labelledby="stats-retention" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}>
+				<h2 id="stats-retention" class="{PANEL_TITLE} flex items-center gap-1">
+					Week-one retention{@render explained({ label: 'Week-one retention', value: '', explains: RETENTION_EXPLAINS })}
+				</h2>
 			</div>
-			<div class="flex flex-col gap-3">
-				<h3 class={SUBTITLE}>Week-one retention{@render explained({ label: 'Week-one retention', value: '', explains: RETENTION_EXPLAINS })}</h3>
-				<RingChart title="Week-one retention" parts={retention} units={UNITS} />
-			</div>
-		</div>
-	</section>
+			<div class="p-4"><RingChart title="Week-one retention" parts={retention} units={UNITS} /></div>
+		</section>
+	</div>
 
 	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2></div>

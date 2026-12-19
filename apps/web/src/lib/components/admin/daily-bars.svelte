@@ -129,7 +129,7 @@
 
 <figure class="flex flex-col gap-3">
 	<figcaption class="sr-only">{title}. {trendWords}.</figcaption>
-	<p class="flex flex-wrap items-baseline gap-x-2" aria-hidden="true">
+	<p class="mb-3 flex flex-wrap items-baseline gap-x-2" aria-hidden="true">
 		<span class="text-2xl font-semibold tracking-tight tabular-nums">{total.toLocaleString('en-US')}</span>
 		<span class="text-fg-muted text-sm">{totalWords}</span>
 		<span class={['text-sm font-medium tabular-nums', trend === undefined || trend === 0 ? 'text-fg-muted' : trend > 0 ? 'text-rise' : 'text-fall']}>
