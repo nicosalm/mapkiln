@@ -1526,6 +1526,17 @@ Nico's picks from a live prototype on its own port, each tried with a switch (PL
 - **The Sharing recording**: three people in one cloud world, filmed from Nico's window. Alex paints a new island and raises a range on it while Nico plants a forest, and Maya, a viewer, follows along with her pointer. The red notes for it and for the archipelago are gone. The hero recording stays a stand-in until the editor itself takes its place (D94).
 - **Copy** (Nico's): the plans band and the two plan cards on the landing page.
 
+## Comparison pages (2026-12-19)
+
+Nico's ask, after a look at bliphost.com's compare pages (PLAN D132).
+
+- **Three pages**: MapKiln vs Inkarnate, vs Wonderdraft and vs Azgaar's Fantasy Map Generator, at `/compare/inkarnate`, `/compare/wonderdraft` and `/compare/azgaar`, public and in the sitemap, and in the footer's new Compare column, keyed by a fifth legend color (`--legend-5`, violet, in both themes). A page's title is its name alone, so the site's name is not said twice.
+- **The page**, in the site's bands: the difference in a sentence and the day it was checked; how each makes a map, beside the river recording; the features in a table, a row's name over its two cells on a phone; when to choose either, the other tool first, with Start drawing; and the other tool's pages each fact was read from. A row the other tool's pages say nothing of is left out of its table.
+- **One source for each side.** MapKiln's rows read the tiers, the styles and Supporter's price (`SUPPORTER_PRICE`, now also read by Pricing and the landing page); the other tool's are dated and cited (`compare/comparisons.ts`).
+- **Offline, tested in the built app** (a guest world, the network cut once the editor was open): painting, switching styles, exporting an image and the backup file, and going to Your worlds and back all work, and strokes painted offline are there when the world is opened again. Image export and the serif and hand-lettered faces failed at first, their files fetched only at first use: once a world opens the editor now fetches the export worker's code and every face's file while the page is idle (`editor/offline.ts`, about 0.5 MB of faces once per browser). Opening or reloading a page still needs a connection (no service worker, DEFERRED). The Platforms row says editing carries on without a connection once the editor is open.
+- **To check with Nico:** the copy (a draft under D96, marked by a red note on each page); whether Wonderdraft runs on macOS (its site's requirements name Windows 10 and Ubuntu, and its platforms are an image); Inkarnate's prices, which its pricing page does not give without a browser, so its page names no amounts.
+- **Tests:** each comparison public, in the footer and titled once; the rows every comparison has, its day checked and its sources, the other tool's site first; MapKiln's side from the tiers and prices; the table's headers and rows, its layout on a phone, the sources opening in a new tab, the other comparisons, and axe in both themes; the footer's five colors in both themes and its Compare links.
+
 ## A world resized by its edges (2026-12-19)
 
 Nico's call (PLAN D133), to crop a map to its land.

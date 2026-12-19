@@ -30,6 +30,7 @@
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
 	import MenuButton from '#lib/editor/menu-button.svelte';
+	import { fetchAheadForOffline } from '#lib/editor/offline.js';
 	import People from '#lib/editor/people.svelte';
 	import Pointers from '#lib/editor/pointers.svelte';
 	import RoomNotices from '#lib/editor/room-notices.svelte';
@@ -445,6 +446,7 @@
 						onLand: true,
 					}),
 				};
+				void fetchAheadForOffline();
 			})
 			.catch((error: unknown) => {
 				if (error instanceof WorldNotFoundError) current = { status: 'missing' };

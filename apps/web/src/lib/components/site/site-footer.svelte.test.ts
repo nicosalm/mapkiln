@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
-import { DISCORD_PATH, type SiteLinkGroup, WORLDS_PATH } from './site';
+import { COMPARED } from '../compare/compared';
+import { DISCORD_PATH, SITE_LINK_GROUPS, type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
 
 const DARK_CLASS = 'dark';
@@ -86,6 +87,11 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByRole('link', { name: 'Terms' }))
 			.toHaveAttribute('href', '/terms');
+		for (const product of COMPARED) {
+			await expect
+				.element(nav.getByRole('link', { name: product.short, exact: true }))
+				.toHaveAttribute('href', product.path);
+		}
 	});
 
 	it('lists the site’s pages in labelled columns, leaving out a group with none, another site’s opening in a new tab', async () => {
@@ -115,22 +121,23 @@ describe('site footer', () => {
 		}
 	});
 
-	it('keys each column by its legend color, and leads to the Discord from beside the wordmark', async () => {
-		await shown();
-		const swatches = footer().element().querySelectorAll('[data-slot="swatch"]');
-		expect([...swatches].map((swatch) => swatch.getAttribute('aria-hidden'))).toEqual([
-			'true',
-			'true',
-			'true',
-			'true',
-		]);
-		expect(
-			new Set([...swatches].map((swatch) => getComputedStyle(swatch).backgroundColor)).size,
-		).toBe(4);
-		const discord = footer().getByRole('link', { name: 'Join the Discord (opens in a new tab)' });
-		await expect.element(discord).toHaveAttribute('href', DISCORD_PATH);
-		await expect.element(discord).toHaveAttribute('target', '_blank');
-	});
+	it.each(['light', DARK_CLASS])(
+		'keys each column by a legend color of its own in the %s theme, and leads to the Discord from beside the wordmark',
+		async (theme) => {
+			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+			await shown();
+			const swatches = [...footer().element().querySelectorAll('[data-slot="swatch"]')];
+			expect(swatches.map((swatch) => swatch.getAttribute('aria-hidden'))).toEqual(
+				SITE_LINK_GROUPS.map(() => 'true'),
+			);
+			expect(new Set(swatches.map((swatch) => getComputedStyle(swatch).backgroundColor)).size).toBe(
+				SITE_LINK_GROUPS.length,
+			);
+			const discord = footer().getByRole('link', { name: 'Join the Discord (opens in a new tab)' });
+			await expect.element(discord).toHaveAttribute('href', DISCORD_PATH);
+			await expect.element(discord).toHaveAttribute('target', '_blank');
+		},
+	);
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);

@@ -3,6 +3,7 @@
 
 import { purgeBlobs, purgePhotos } from './blobs';
 import { drawCard } from './cards';
+import { healthAnswer } from './health';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
 import { WORLD_ID_HEADER, WorldRoom } from './world-room';
 
@@ -15,10 +16,12 @@ const REFRESH_PATH = new RegExp(`^/world/${UUID}/refresh$`);
 const PURGE_PATH = new RegExp(`^/world/${UUID}/purge$`);
 const CARD_PATH = new RegExp(`^/world/${UUID}/card$`);
 const PHOTOS_PATH = new RegExp(`^/account/${UUID}/photos$`);
+const HEALTH_PATH = '/health';
 
 export default {
 	async fetch(request, env): Promise<Response> {
 		const path = new URL(request.url).pathname;
+		if (path === HEALTH_PATH) return healthAnswer(env);
 		const refreshed = REFRESH_PATH.exec(path)?.[1];
 		if (refreshed) return fromPostgres(request, env, refreshed, (room) => room.refresh());
 		const purged = PURGE_PATH.exec(path)?.[1];

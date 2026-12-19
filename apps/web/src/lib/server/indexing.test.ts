@@ -41,6 +41,8 @@ describe('what a search engine may list', () => {
 			`/api/worlds/${WORLD}/card/light`,
 			'/sitemap.xml',
 			'/robots.txt',
+			'/health',
+			'/.well-known/security.txt',
 			'/no-such-page',
 		]) {
 			expect(mayBeListed(at(path)), path).toBe(false);

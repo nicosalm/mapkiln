@@ -39,6 +39,8 @@ function drawn(): { source: SurfaceSource; ground: HeightSource } {
 }
 
 const api = {
+	/** Answers once the worker's code has loaded, so it can be fetched ahead of an export. */
+	ready: () => true,
 	/** Takes the surface what is asked for next is drawn from. */
 	surface: (source: SurfaceSource) => {
 		drawing = { source, ground: groundSource(source.tiles, source.sea, source.climate) };

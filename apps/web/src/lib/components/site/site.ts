@@ -1,4 +1,5 @@
 import { SITE } from '@map/shared';
+import { COMPARE_PATHS, COMPARED, type ComparePath, comparisonName } from '../compare/compared';
 
 /** The site's home, its landing page (PLAN D98). */
 export const HOME_PATH = '/';
@@ -41,6 +42,7 @@ export const PUBLIC_PAGES = [
 	'/privacy',
 	'/copyright',
 	'/license',
+	...COMPARE_PATHS,
 ] as const;
 export type PublicPage = (typeof PUBLIC_PAGES)[number];
 
@@ -54,6 +56,12 @@ export interface PageWords {
 
 /** The landing page, Pricing and the policies open with their summaries, so each is written once, here. */
 export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
+	...(Object.fromEntries(
+		COMPARED.map((product) => [
+			product.path,
+			{ name: comparisonName(product, SITE.name), summary: product.summary },
+		]),
+	) as Record<ComparePath, PageWords>),
 	[HOME_PATH]: {
 		name: SITE.tagline,
 		summary:
@@ -95,11 +103,14 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 };
 
-/** A public page's title: the site's name leads on its home and closes every other. */
+/**
+ * A public page's title: the site's name leads on its home and closes every other, but for a page
+ * whose name already leads with it.
+ */
 export function pageTitle(page: PublicPage): string {
-	return page === HOME_PATH
-		? `${SITE.name} · ${SITE.tagline}`
-		: `${PUBLIC_PAGE_WORDS[page].name} · ${SITE.name}`;
+	if (page === HOME_PATH) return `${SITE.name} · ${SITE.tagline}`;
+	const { name } = PUBLIC_PAGE_WORDS[page];
+	return name.startsWith(`${SITE.name} `) ? name : `${name} · ${SITE.name}`;
 }
 
 /** The public page an address is that of, with a closing slash or without; none for any other. */
@@ -135,16 +146,17 @@ export const SITE_NAV: readonly (SiteLink & { href: string })[] = [
 	{ label: 'Pricing', href: '/pricing' },
 ];
 
-/** A labelled column of the footer's links: Product, Help, Community, Legal. */
 /** The colors a map's legend keys the footer's columns by (PLAN D131), as `--legend-*` sets them. */
 export const LEGEND_SWATCHES = [
 	'bg-legend-1',
 	'bg-legend-2',
 	'bg-legend-3',
 	'bg-legend-4',
+	'bg-legend-5',
 ] as const;
 export type LegendSwatch = (typeof LEGEND_SWATCHES)[number];
 
+/** A labelled column of the footer's links: Product, Help, Compare, Community, Legal. */
 export interface SiteLinkGroup {
 	label: string;
 	links: readonly SiteLink[];
@@ -172,6 +184,11 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		label: 'Help',
 		swatch: 'bg-legend-2',
 		links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }],
+	},
+	{
+		label: 'Compare',
+		swatch: 'bg-legend-5',
+		links: COMPARED.map((product) => ({ label: product.short, href: product.path })),
 	},
 	{
 		label: 'Community',

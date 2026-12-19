@@ -12,6 +12,7 @@ const READ: Record<string, string> = import.meta.glob(
 		'../../../routes/**/*.svelte',
 		'./*.{svelte,ts}',
 		'../landing/*.svelte',
+		'../compare/*.{svelte,ts}',
 		'../account/*.svelte',
 		'../../copyright/*.{svelte,ts}',
 		'../../server/email/messages.ts',
@@ -50,6 +51,7 @@ describe('the voice of public copy', () => {
 			`${ROUTES}(site)/terms/+page.svelte`,
 			`${ROUTES}(app)/account/+page.svelte`,
 			'./site.ts',
+			'../compare/comparisons.ts',
 			'../../copyright/notice-form.svelte',
 			'../../server/email/messages.ts',
 		]) {

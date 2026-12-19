@@ -6,6 +6,7 @@
 <script lang="ts">
 	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
 	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
@@ -19,7 +20,7 @@
 
 	const TIERS = [
 		{ name: 'Free', price: '$0', per: undefined, otherwise: undefined },
-		{ name: 'Supporter', price: '$2.99', per: 'a month', otherwise: 'or $29.99 a year' },
+		{ name: 'Supporter', price: SUPPORTER_PRICE.month, per: 'a month', otherwise: `or ${SUPPORTER_PRICE.year} a year` },
 	] as const;
 
 	/** Pixels in a K, as an export's size is sold. */

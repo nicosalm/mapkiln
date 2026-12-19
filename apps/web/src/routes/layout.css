@@ -212,6 +212,7 @@
 	--color-legend-2: var(--legend-2);
 	--color-legend-3: var(--legend-3);
 	--color-legend-4: var(--legend-4);
+	--color-legend-5: var(--legend-5);
 
 	/* A tile's foot, a key's and a thumb's; what floats also casts a shadow (PLAN D128). */
 	--shadow-foot: 0 var(--foot-depth) 0 0 var(--foot);

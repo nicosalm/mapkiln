@@ -9,6 +9,7 @@
 	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
+	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import Busy from '#lib/components/busy.svelte';
 	import FeatureTabs, { type Feature } from '#lib/components/landing/feature-tabs.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
@@ -277,7 +278,7 @@
 		</section>
 		<section aria-labelledby="supporter-plan" class={PLAN_CARD}>
 			<h3 id="supporter-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Supporter</a></h3>
-			<p class={PRICE_PANEL}><span><span class="text-2xl font-semibold">$2.99</span> <span class="text-fg-muted text-sm">a month</span></span></p>
+			<p class={PRICE_PANEL}><span><span class="text-2xl font-semibold">{SUPPORTER_PRICE.month}</span> <span class="text-fg-muted text-sm">a month</span></span></p>
 			<p class="text-fg-muted text-sm">
 				Create 50 cloud worlds with up to ten editors each, plus SVG and 8K PNG export.
 			</p>

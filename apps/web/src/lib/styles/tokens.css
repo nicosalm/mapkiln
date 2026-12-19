@@ -179,11 +179,12 @@
 	--snap-target: var(--teal-500);
 	--grid: var(--neutral-900);
 	--site-dot: color-mix(in oklch, var(--neutral-500) 28%, transparent);
-	/* The footer's columns keyed as a map's legend keys its colors (PLAN D131): sea, forest, the ember, sand. */
+	/* The footer's columns keyed as a map's legend keys its colors (PLAN D131): sea, forest, the ember, sand, a realm's border. */
 	--legend-1: var(--blue-500);
 	--legend-2: var(--green-700);
 	--legend-3: var(--ember-500);
 	--legend-4: var(--gold-500);
+	--legend-5: var(--violet-500);
 	/* The flame in the brand's mark: the one color it keeps in every theme. */
 	--brand-flame: var(--ember-500);
 	/* The mascot's pixels, the same in every theme: it carries its own light. */
@@ -263,6 +264,7 @@
 	--site-dot: color-mix(in oklch, var(--neutral-400) 22%, transparent);
 	--legend-1: var(--blue-400);
 	--legend-2: var(--green-400);
+	--legend-5: color-mix(in oklch, var(--violet-500) 75%, var(--white));
 	color-scheme: dark;
 }
 

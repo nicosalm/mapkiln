@@ -76,3 +76,17 @@ export function faces(typeface: Typeface): Promise<FaceSet> {
 	}
 	return reading;
 }
+
+/**
+ * Fetches every face's file into the browser's cache without reading it, so that a typeface
+ * chosen later is set without a connection: a file is otherwise first fetched when its
+ * typeface is first shown.
+ */
+export async function fetchEveryFace(): Promise<void> {
+	await Promise.all(
+		Object.values(URLS).map(async (url) => {
+			const response = await fetch(url);
+			await response.arrayBuffer();
+		}),
+	);
+}

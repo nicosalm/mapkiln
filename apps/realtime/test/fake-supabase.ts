@@ -80,6 +80,10 @@ export async function startFakeSupabase(): Promise<FakeSupabase> {
 			json(HttpStatus.ok, [{ deleted_at: trashed.has(worldId) ? new Date().toISOString() : null }]);
 			return;
 		}
+		if (requestUrl.pathname === '/rest/v1/rpc/free_entitlements' && request.method === 'POST') {
+			json(HttpStatus.ok, {});
+			return;
+		}
 		if (requestUrl.pathname === '/rest/v1/rpc/public_world' && request.method === 'POST') {
 			let body = '';
 			for await (const chunk of request) body += chunk;
