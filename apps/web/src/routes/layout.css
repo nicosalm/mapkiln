@@ -193,6 +193,10 @@
 	--color-rise-inverse: var(--rise-inverse);
 	--color-fall-inverse: var(--fall-inverse);
 	--color-chart-mark: var(--chart-mark);
+	--color-chart-1: var(--chart-1);
+	--color-chart-2: var(--chart-2);
+	--color-chart-3: var(--chart-3);
+	--color-chart-4: var(--chart-4);
 	--color-selection: var(--selection);
 	--color-mark-staff: var(--mark-staff);
 	--color-presence: var(--presence);

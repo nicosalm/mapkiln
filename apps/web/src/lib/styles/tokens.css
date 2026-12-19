@@ -160,6 +160,11 @@
 	/* A chart's marks (the admin area's stats): checked against the page in each theme, so the
 	   night takes the ember a step darker than the accent's. */
 	--chart-mark: var(--ember-600);
+	/* A chart's parts, told apart by color (the admin area's rings): the ember first, as a single series is drawn. */
+	--chart-1: var(--ember-600);
+	--chart-2: var(--blue-500);
+	--chart-3: var(--teal-500);
+	--chart-4: var(--neutral-300);
 	/* The others in a world: their pointers and names over the map (PLAN M5). */
 	--presence: var(--blue-500);
 	/* The ground under a code a camera reads (a QR code): light in both themes, so its dark squares scan. */
@@ -236,6 +241,10 @@
 	--identicon-7: color-mix(in oklch, var(--orchid-500) 80%, var(--white));
 	--identicon-8: color-mix(in oklch, var(--wine-600) 65%, var(--white));
 	--chart-mark: var(--ember-500);
+	--chart-1: var(--ember-500);
+	--chart-2: var(--blue-400);
+	--chart-3: var(--teal-400);
+	--chart-4: var(--neutral-700);
 	--presence: var(--blue-400);
 	--snap-target: var(--teal-400);
 	--grid: var(--neutral-50);

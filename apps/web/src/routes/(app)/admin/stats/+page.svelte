@@ -10,6 +10,7 @@
 	import { WORLD_MAX_BYTES } from '@map/sync';
 	import { formatBytes } from '#lib/admin/format.js';
 	import DailyBars from '#lib/components/admin/daily-bars.svelte';
+	import RingChart from '#lib/components/admin/ring-chart.svelte';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { PAGE_CARD, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import type { PageProps } from './$types';
@@ -104,6 +105,18 @@
 	]);
 
 	const signups = $derived(stats.signups.map(({ day, accounts }) => ({ day, count: accounts })));
+	const activity = $derived([
+		{ label: 'Active this week', count: stats.seenThisWeek },
+		{ label: 'Active earlier this month', count: stats.seenThisMonth - stats.seenThisWeek },
+		{ label: 'Inactive for a month or more', count: stats.seenEarlier },
+		{ label: 'Never active', count: stats.neverSeen },
+	]);
+	const retention = $derived([
+		{ label: 'Returned', count: stats.firstWeekReturned },
+		{ label: 'Did not return', count: stats.firstWeekCohort - stats.firstWeekReturned },
+	]);
+	const UNITS = ['account', 'accounts'] as const;
+	const SUBTITLE = 'text-fg-muted flex items-center gap-1 text-xs';
 
 	const TABLE = 'w-full';
 	const HEAD = 'text-fg-muted border-b text-left';
@@ -163,6 +176,20 @@
 			</section>
 		{/each}
 	</div>
+
+	<section aria-labelledby="stats-activity" class={PAGE_PANEL}>
+		<div class={PAGE_PANEL_HEADER}><h2 id="stats-activity" class={PANEL_TITLE}>Activity</h2></div>
+		<div class="grid gap-8 p-4 lg:grid-cols-2">
+			<div class="flex flex-col gap-3">
+				<h3 class={SUBTITLE}>Accounts by last activity</h3>
+				<RingChart title="Accounts by last activity" parts={activity} units={UNITS} />
+			</div>
+			<div class="flex flex-col gap-3">
+				<h3 class={SUBTITLE}>Week-one retention{@render explained({ label: 'Week-one retention', value: '', explains: RETENTION_EXPLAINS })}</h3>
+				<RingChart title="Week-one retention" parts={retention} units={UNITS} />
+			</div>
+		</div>
+	</section>
 
 	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
 		<div class={PAGE_PANEL_HEADER}><h2 id="stats-signups" class={PANEL_TITLE}>Sign-ups</h2></div>
