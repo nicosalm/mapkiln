@@ -5,12 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
-import {
-	FOUNDER_CHECKOUT_API,
-	FOUNDER_OFFER_API,
-	FOUNDER_PLACES,
-	type OfferState,
-} from './founder';
+import { FOUNDER_CHECKOUT_API, FOUNDER_OFFER_API, type OfferState } from './founder';
 import FounderOffer from './founder-offer.svelte';
 
 const OPEN: OfferState = {
@@ -116,9 +111,7 @@ describe('the founder offer', () => {
 			const offer = () => document.querySelector('[data-slot="founder-offer"]');
 			await expect.poll(offer).toBeTruthy();
 			const before = offer()?.getBoundingClientRect().height;
-			expect(document.querySelectorAll('[data-slot="places"] > span')).toHaveLength(
-				drawn ? FOUNDER_PLACES : 0,
-			);
+			expect(document.querySelectorAll('[data-slot="places"]')).toHaveLength(drawn ? 1 : 0);
 			answer(new Response(JSON.stringify(OPEN)));
 			await expect
 				.element(page.getByRole('button', { name: 'Buy the founder lifetime' }))
@@ -126,6 +119,32 @@ describe('the founder offer', () => {
 			expect(offer()?.getBoundingClientRect().height).toBe(before);
 		},
 	);
+
+	it('lights as much of the meter as there are places taken, and none before the offer is read', async () => {
+		const lit = () => {
+			const meter = document.querySelector('[data-slot="places"]');
+			const taken = document.querySelector('[data-slot="places-taken"]');
+			if (!meter || !taken) throw new Error('no meter drawn');
+			return taken.getBoundingClientRect().width / meter.getBoundingClientRect().width;
+		};
+		// No offer kept from a test before this one: nothing is known until the server answers.
+		localStorage.clear();
+		let answer: (response: Response) => void = () => {};
+		const send = vi.fn<typeof fetch>(
+			() =>
+				new Promise<Response>((resolve) => {
+					answer = resolve;
+				}),
+		);
+		await shown({ signedIn: true, founder: false, send, drawn: true });
+		await expect.poll(() => document.querySelector('[data-slot="places"]')).toBeTruthy();
+		expect(lit()).toBe(0);
+		expect(document.querySelector('[data-slot="places"]')?.getAttribute('aria-hidden')).toBe(
+			'true',
+		);
+		answer(new Response(JSON.stringify(OPEN)));
+		await expect.poll(lit).toBeCloseTo(OPEN.sold / OPEN.places);
+	});
 
 	it('draws the offer this browser read last until the server answers, then the server’s', async () => {
 		await shown({ signedIn: true, founder: false, send: server({ ...OPEN, sold: 41 }) });

@@ -13,6 +13,7 @@
 	import { tick } from 'svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
 	import { POINT_TAG_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized, nounOf } from './names';
@@ -128,11 +129,11 @@
 			spellcheck={false}
 			aria-label={label}
 			placeholder={renamed ? undefined : label}
-			class="bg-surface-raised dark:bg-surface-raised h-7 w-48 text-sm shadow-md"
+			class="shadow-float h-7 w-48 text-sm"
 			onkeydown={onKeyDown}
 		/>
 		{#if nouns.length > 1}
-			<div class="bg-surface-raised rounded-lg border p-0.5 shadow-md">
+			<div class="{FLOAT_CARD} p-0.5">
 				<!-- One of them is always the one named: pressing it again leaves it so. -->
 				<ToggleGroup.Root
 					type="single"

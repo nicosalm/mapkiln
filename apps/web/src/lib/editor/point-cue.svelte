@@ -7,7 +7,7 @@
 	begun there would run from, and what the one being drawn would run to.
 -->
 <script lang="ts">
-	import { FROSTED } from '../styles/surfaces.js';
+	import { READOUT } from '../styles/surfaces.js';
 	import { POINT_TAG_GAP_PX } from './config';
 	import DescriptionText from './description-text.svelte';
 	import type { Editor } from './editor.svelte';
@@ -113,7 +113,7 @@
 
 {#if cue && position}
 	<div
-		class="{FROSTED} text-fg pointer-events-none absolute z-10 rounded-md border px-2 py-1 text-xs shadow-sm"
+		class="{READOUT} pointer-events-none absolute z-10 px-2 py-1 text-xs"
 		style:left="{position.x}px"
 		style:top="{position.y}px"
 		bind:clientWidth={width}

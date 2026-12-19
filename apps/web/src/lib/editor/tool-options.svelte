@@ -8,7 +8,7 @@
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { FLOAT_CARD, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import KeyCue from './key-cue.svelte';
 	import { AREA_OPTION_KEYS } from './shortcuts';
@@ -22,7 +22,7 @@
 </script>
 
 {#if options.length > 0}
-	<div class="bg-surface-raised absolute top-3 left-1/2 -translate-x-1/2 rounded-lg border p-1 shadow-md">
+	<div class="{FLOAT_CARD} absolute top-3 left-1/2 -translate-x-1/2 p-1">
 		<!-- One option is always chosen: pressing the chosen one again leaves it chosen. -->
 		<ToggleGroup.Root
 			type="single"

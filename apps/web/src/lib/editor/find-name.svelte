@@ -65,8 +65,8 @@
 			<!-- Drawn as a search field is, so it reads as one: what it finds, and its key. Where the bar is narrow it keeps its icon alone. -->
 			<Button
 				{...props}
-				variant="outline"
-				class="text-fg-muted hover:text-fg gap-2 pr-1.5 font-normal max-xl:size-8 max-xl:p-0"
+				variant="field"
+				class="gap-2 pr-1.5 max-xl:size-8 max-xl:p-0"
 				aria-label="Find"
 				aria-keyshortcuts={ariaShortcut(SHORTCUTS.find)}
 				onclick={show}

@@ -2,7 +2,7 @@
 	import type { Component } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { HELD, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import KeyCue from './key-cue.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { keyCue } from './shortcuts';
@@ -42,7 +42,7 @@
 				aria-pressed={pressed}
 				aria-keyshortcuts={binding ? keyCue(binding) : undefined}
 				aria-disabled={disabledReason ? 'true' : undefined}
-				class={['relative', UNAVAILABLE, pressed && 'bg-surface-hover']}
+				class={['relative', UNAVAILABLE, HELD]}
 				onclick={() => {
 					if (!disabledReason) onclick();
 				}}

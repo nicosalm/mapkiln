@@ -17,7 +17,7 @@
 <ProgressPrimitive.Root
 	bind:ref
 	data-slot={dataSlot}
-	class={cn("bg-primary/20 relative h-1 w-full overflow-hidden rounded-full", className)}
+	class={cn("bg-well inset-shadow-groove relative h-1.5 w-full overflow-hidden rounded-full", className)}
 	{value}
 	{max}
 	{...restProps}
@@ -31,7 +31,7 @@
 	{:else}
 		<div
 			data-slot="progress-indicator"
-			class="bg-primary h-full w-full flex-1 transition-all"
+			class="bg-primary h-full w-full flex-1 transition-transform duration-(--duration-base)"
 			style:transform="translateX(-{PERCENT - (PERCENT * value) / (max ?? 1)}%)"
 		></div>
 	{/if}

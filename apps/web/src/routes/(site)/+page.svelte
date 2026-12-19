@@ -10,7 +10,7 @@
 	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
-	import FounderFrame from '#lib/billing/founder-frame.svelte';
+	import FounderSection from '#lib/billing/founder-section.svelte';
 	import LatitudeView from '#lib/components/landing/latitude-view.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
 	import {
@@ -262,7 +262,8 @@
 		<TodoNote>The gallery's top listed worlds, their cards rendered on the server (D86, D101). Until launch, staff worlds (D94).</TodoNote>
 	</section>
 
-	<section aria-labelledby="pricing" class="grid gap-10 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-16">
+	<!-- Split as the founder lifetime below it is, so what stands beside each begins on one line down the page. -->
+	<section aria-labelledby="pricing" class="grid gap-10 lg:grid-cols-2 lg:gap-8">
 		<div class="flex flex-col gap-5">
 			<h2 id="pricing" class={H2}>MapKiln is free to use.</h2>
 			<p class={LEDE}>
@@ -287,12 +288,11 @@
 		</dl>
 	</section>
 
-	<FounderFrame
+	<FounderSection
 		brief
 		signedIn={accountSession.status === 'signed-in'}
 		founder={ownMarks.value.includes('founder')}
 		signInHref={signInHref(new URL('/pricing', page.url.origin))}
-		account={accountSession.account}
 	/>
 
 	<!-- Left off a phone, where no world can be started. -->

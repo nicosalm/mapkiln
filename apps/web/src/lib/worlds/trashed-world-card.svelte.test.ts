@@ -6,12 +6,13 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { TRASH_DAYS } from '../account/limits';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
+import { mapPicture } from '../testing/pictures';
 import TrashedWorldCard from './trashed-world-card.svelte';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 const MOVED = NOW - 6 * DAY_MS;
-const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+const PICTURE = mapPicture();
 const DAY = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' });
 
 const shown = (props: Record<string, unknown> = {}) =>
@@ -28,10 +29,10 @@ const shown = (props: Record<string, unknown> = {}) =>
 
 describe('a world in the trash', () => {
 	it('shows its picture and name, when it was moved there and the day it is deleted permanently', async () => {
-		await shown({ preview: PIXEL });
+		await shown({ preview: PICTURE });
 		await expect.element(page.getByRole('heading', { name: 'Old Fen', level: 2 })).toBeVisible();
 		expect(document.querySelector<HTMLImageElement>('[data-slot="world-preview"] img')?.src).toBe(
-			PIXEL,
+			PICTURE,
 		);
 		const lastDay = DAY.format(new Date(MOVED + TRASH_DAYS * DAY_MS));
 		await expect

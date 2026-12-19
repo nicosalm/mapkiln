@@ -10,7 +10,7 @@ import { withHead } from '#lib/server/head.js';
 import { withHeaders, withSecurityHeaders } from '#lib/server/headers.js';
 import { mayBeListed, NOT_LISTED } from '#lib/server/indexing.js';
 import { namedWorld } from '#lib/server/named-world.js';
-import { preloadedFor } from '#lib/server/preload.js';
+import { preloaded } from '#lib/server/preload.js';
 import { ADMINS } from '#lib/server/staff.js';
 import { anonSupabase, requestSupabase } from '#lib/server/supabase.js';
 import { worldPageOf } from '#lib/worlds/links.js';
@@ -31,7 +31,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const world = worldId ? await namedWorld(anonSupabase(), worldId) : undefined;
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => withHead(html, url, world),
-		preload: preloadedFor(event.route.id),
+		preload: preloaded,
 	});
 	// While developing, an editor's preview pane shows the app inside a frame of its own.
 	const answer = withSecurityHeaders(response, { framed: dev });

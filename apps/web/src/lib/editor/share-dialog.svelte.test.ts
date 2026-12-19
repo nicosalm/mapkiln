@@ -114,6 +114,14 @@ describe('share dialog', () => {
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
 	});
 
+	// Regression: the space before it was trimmed, and the name ran into it: "Ada Lane(you)".
+	it('sets "(you)" a space after one’s own name, and beside no one else’s', async () => {
+		await shown(fakeSharing('owner'));
+		const people = page.getByRole('list', { name: 'Members' });
+		expect(people.getByText(/^Ada Lane/).element().textContent).toBe('Ada Lane (you)');
+		expect(people.getByText(/^Bo Reyes/).element().textContent).toBe('Bo Reyes');
+	});
+
 	it('marks each person’s avatar, and names the mark in its tooltip', async () => {
 		const answer = {
 			people: [{ id: 'me', mark: 'founder' }, { id: 'bo', mark: 'staff' }, { id: 'cy' }],

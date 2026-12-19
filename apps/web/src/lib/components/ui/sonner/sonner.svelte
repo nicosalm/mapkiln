@@ -13,10 +13,10 @@
 <Sonner
 	theme={mode.current}
 	class="toaster group"
-	style="--normal-bg: var(--surface-raised); --normal-text: var(--fg); --normal-border: var(--border); --border-radius: var(--radius-base);"
+	style="--normal-bg: var(--surface-raised); --normal-text: var(--fg); --normal-border: var(--border-strong); --border-radius: var(--radius-base);"
 	toastOptions={{
 		classes: {
-			toast: "font-sans shadow-md",
+			toast: "font-sans shadow-float",
 		},
 	}}
 	{...restProps}

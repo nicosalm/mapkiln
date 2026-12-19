@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FROSTED } from '../styles/surfaces.js';
+	import { READOUT } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import { formatDistance } from './scale';
 
@@ -15,7 +15,7 @@
 </script>
 
 <div
-	class="{FROSTED} text-fg pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border px-2 py-1.5 shadow-sm"
+	class="{READOUT} pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 px-2 py-1.5"
 	aria-label={description}
 	role="img"
 >

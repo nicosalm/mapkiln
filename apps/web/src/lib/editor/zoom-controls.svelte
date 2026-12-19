@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
 	import { MAX_MAGNIFICATION, MIN_MAGNIFICATION } from './config';
 	import type { Editor } from './editor.svelte';
 	import { gridActionLabel } from './grid';
@@ -30,7 +31,7 @@
 	const magnified = $derived(timesOf(editor.view.magnification));
 </script>
 
-<div class="bg-surface-raised absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border p-1 shadow-md">
+<div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-1 p-1">
 	<ToolButton
 		label={gridActionLabel(editor.gridShown)}
 		icon={Grid3x3Icon}

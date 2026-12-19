@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { Button } from '../components/ui/button/index.js';
+	import { FLOAT_CARD } from '../styles/surfaces.js';
 	import type { RoomConnection } from '../sync/room-connection.svelte';
 
 	let {
@@ -79,7 +80,7 @@
 
 {#if notice}
 	<div class="absolute top-3 left-1/2 z-20 -translate-x-1/2" role="status">
-		<div class="bg-surface-raised text-fg flex h-10 items-center gap-3 rounded-lg border pr-1.5 pl-3 text-sm whitespace-nowrap shadow-md">
+		<div class="{FLOAT_CARD} text-fg flex h-10 items-center gap-3 pr-1.5 pl-3 text-sm whitespace-nowrap">
 			<span class="pr-1.5">{notice.text}</span>
 			{#if notice.action}
 				<Button size="sm" onclick={notice.action.run}>{notice.action.label}</Button>

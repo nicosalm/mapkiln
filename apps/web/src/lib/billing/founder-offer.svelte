@@ -2,10 +2,10 @@
 	The founder lifetime's offer (PLAN D87): how many places are left and until when, from the real
 	count, and the way to buy it, for whoever may: someone signed in who does not hold it, while the
 	offer is open and this deployment sells it. Buying goes to Stripe's checkout page. Where it is
-	`drawn`, every place stands above the count as a dot, those taken filled with the ember and
-	those open left as rings in the page's own line (D118). While the offer is being read it is
-	drawn as this browser last read it, or laid out as it will be once read where it read none, so
-	nothing on the page moves or fills in when the count arrives (D124).
+	`drawn`, a meter stands above the count: a line as long as the offer's places, the part taken
+	lit with the ember (D118). While the offer is being read it is drawn as this browser last read
+	it, or laid out as it will be once read where it read none, so nothing on the page moves when
+	the count arrives (D124).
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -13,7 +13,6 @@
 	import { Button } from '../components/ui/button/index.js';
 	import {
 		type CheckoutRefusal,
-		FOUNDER_PLACES,
 		keptOffer,
 		type OfferState,
 		REFUSAL_MESSAGES,
@@ -33,7 +32,7 @@
 		/** Whether the account signed in holds it already. */
 		founder: boolean;
 		signInHref: string;
-		/** Whether each place is drawn as a dot above the count. */
+		/** Whether the count is drawn as a meter above it. */
 		drawn?: boolean;
 		send?: typeof fetch;
 		/** Leaves for Stripe's checkout page. */
@@ -41,8 +40,7 @@
 	} = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-	/** The dots stand 25 across, so the offer's 200 places make eight even rows. */
-	const PLACES_ACROSS = 'grid-cols-25';
+	const PERCENT = 100;
 	/** A line that says nothing yet keeps its height. */
 	const NO_WORDS = '\u00a0';
 	let offer = $state<OfferState | undefined>(keptOffer());
@@ -58,6 +56,11 @@
 		const until = offer.closesAt ? `, until ${DATE.format(new Date(offer.closesAt))}` : '';
 		return `${left} of ${offer.places.toLocaleString('en-US')} places left${until}.`;
 	});
+
+	/** How much of the meter is lit: the places taken, as a share of them all. */
+	const takenPercent = $derived(
+		offer && offer.places > 0 ? Math.min(PERCENT, (PERCENT * offer.sold) / offer.places) : 0,
+	);
 
 	onMount(() => {
 		void readOffer(send).then((answer) => {
@@ -82,12 +85,9 @@
 {#if offer || !read}
 	<div class="flex flex-col items-start gap-3" data-slot="founder-offer" aria-busy={!read}>
 		{#if drawn && (!offer || offer.open)}
-			<!-- A picture of the count the line below gives, so it is not read aloud twice. -->
-			<div class="grid w-fit {PLACES_ACROSS} gap-1" aria-hidden="true" data-slot="places">
-				{#each { length: offer?.places ?? FOUNDER_PLACES } as _, place (place)}
-					{@const taken = offer !== undefined && place < offer.sold}
-					<span class={['size-1.5 rounded-full sm:size-2', taken ? 'bg-primary' : 'border-border-strong border']} data-taken={taken}></span>
-				{/each}
+			<!-- A picture of the count the line below gives, so it is not read aloud twice. It is set at once, as the count is. -->
+			<div class="bg-well inset-shadow-groove h-1.5 w-full overflow-hidden rounded-full sm:max-w-xs" aria-hidden="true" data-slot="places">
+				<div class="bg-primary h-full" style:width="{takenPercent}%" data-slot="places-taken"></div>
 			</div>
 		{/if}
 		<p class="text-fg-muted">{places || NO_WORDS}</p>

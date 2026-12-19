@@ -523,7 +523,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<AlertDialog.Action class="bg-destructive text-fg-on-accent hover:bg-destructive/90" onclick={confirmDelete}>
+			<AlertDialog.Action variant="danger" onclick={confirmDelete}>
 				{cloud ? 'Move to trash' : 'Delete'}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
@@ -543,7 +543,7 @@
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-			<AlertDialog.Action class="bg-destructive text-fg-on-accent hover:bg-destructive/90" onclick={confirmErase}>Delete permanently</AlertDialog.Action>
+			<AlertDialog.Action variant="danger" onclick={confirmErase}>Delete permanently</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>

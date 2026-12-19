@@ -42,16 +42,31 @@
 	--amber-300: oklch(0.87 0.14 80);
 	/* The brand's own ink (docs/brand). */
 	--ink-900: oklch(0.265 0.039 263);
+	--black: oklch(0 0 0);
+	--white: oklch(1 0 0);
 
-	--radius-base: 0.5rem;
+	--radius-base: 0.375rem;
+	/* How far a tile stands on its foot, which is how far a press moves it; a key's or a thumb's is shallower. */
+	--foot-depth: 2px;
+	--foot-depth-small: 1.5px;
+	/* A chosen radio button's dot, as a share of the button from its middle, and how soft its edge is. */
+	--radio-dot: 36%;
+	--radio-dot-edge: 6%;
 	--font-size-2xs: 0.625rem;
-	--font-family-ui:
-		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	/*
+	 * The interface is set in the map's own face too, a little larger for its size (`layout.css`):
+	 * its small sizes then read as the system's did. Until it has loaded, in a face of its measure.
+	 */
+	--font-family-system:
+		ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--font-family-ui: "Kiln Sans UI", "Kiln Sans UI Fallback", var(--font-family-system);
 	/* The site's pages are set in the face the map's names are set in (Kiln Sans, Source Sans 3), and until it has loaded in a face of its measure (`layout.css`). */
-	--font-family-site: "Kiln Sans", "Kiln Sans Fallback", var(--font-family-ui);
+	--font-family-site: "Kiln Sans", "Kiln Sans Fallback", var(--font-family-system);
 	/* As good as none, and still long enough for an animation to say that it has ended. */
 	--duration-instant: 0.01ms;
+	/* A control answers the pointer and a press in this long: quick enough to read as at once. */
+	--duration-press: 80ms;
 	--duration-fast: 120ms;
 	--duration-base: 200ms;
 	/* One pass of something that runs for as long as a wait lasts. */
@@ -84,6 +99,34 @@
 	--input: var(--neutral-200);
 	/* The brand's flame is the one accent: buttons, switches, sliders and the loading bar. */
 	--accent: var(--ember-600);
+	/* The accent under the pointer: a step deeper by day, a step hotter by night. */
+	--accent-hover: color-mix(in oklch, var(--ember-600) 86%, var(--ember-800));
+	/*
+	 * The interface is fired tile (PLAN D128). A tile is what stands a little proud of its
+	 * surface and answers a press: a button, a key, an option of a group, a card. It stands on a
+	 * foot, a hard line under it that a press takes away. A well is what is let into the surface:
+	 * a field, and whatever is chosen or current, held down. Each is the paper's own darker step,
+	 * so it keeps the paper's hue.
+	 */
+	--tile: var(--neutral-0);
+	--tile-hover: var(--neutral-150);
+	--foot: var(--neutral-300);
+	--foot-accent: var(--ember-800);
+	--foot-danger: color-mix(in oklch, var(--red-700) 68%, var(--black));
+	--foot-danger-soft: color-mix(in oklch, var(--red-700) 32%, transparent);
+	/* The light along a filled tile's upper edge. */
+	--glaze: color-mix(in oklch, var(--white) 22%, transparent);
+	--well: var(--neutral-200);
+	--well-shade: color-mix(in oklch, var(--neutral-500) 38%, transparent);
+	/* A thumb that runs in a groove, and the line round it. */
+	--thumb: var(--neutral-0);
+	--thumb-line: var(--neutral-300);
+	--thumb-foot: color-mix(in oklch, var(--black) 30%, transparent);
+	/* The shadow under what floats over a page or the map, and under a dialog. */
+	--lift: color-mix(in oklch, var(--black) 20%, transparent);
+	--lift-deep: color-mix(in oklch, var(--black) 35%, transparent);
+	/* What dims the page behind a dialog. */
+	--scrim: color-mix(in oklch, var(--neutral-950) 32%, transparent);
 	--focus-ring: var(--blue-500);
 	--danger: var(--red-500);
 	/* Danger as running text, dark enough to read at body sizes on the page's surfaces. */
@@ -135,6 +178,24 @@
 	--border-strong: var(--neutral-700);
 	--input: var(--neutral-800);
 	--accent: var(--ember-400);
+	--accent-hover: color-mix(in oklch, var(--ember-400) 78%, var(--amber-300));
+	/* By night a tile is a step lighter than the panel it lies on, its foot the darkest line. */
+	--tile: var(--neutral-800);
+	/* Part of the way to the next step: at the whole step muted text no longer read on it. */
+	--tile-hover: color-mix(in oklch, var(--neutral-800) 60%, var(--neutral-700));
+	--foot: var(--neutral-950);
+	--foot-accent: var(--ember-600);
+	--foot-danger: color-mix(in oklch, var(--red-400) 60%, var(--black));
+	--foot-danger-soft: color-mix(in oklch, var(--red-400) 32%, transparent);
+	--glaze: color-mix(in oklch, var(--white) 30%, transparent);
+	--well: color-mix(in oklch, var(--black) 42%, transparent);
+	--well-shade: color-mix(in oklch, var(--black) 72%, transparent);
+	/* By night a thumb is the light thing in its dark groove. */
+	--thumb: var(--neutral-200);
+	--thumb-line: var(--neutral-400);
+	--lift: color-mix(in oklch, var(--black) 50%, transparent);
+	--lift-deep: color-mix(in oklch, var(--black) 60%, transparent);
+	--scrim: color-mix(in oklch, var(--black) 50%, transparent);
 	--focus-ring: var(--blue-400);
 	--danger: var(--red-400);
 	--danger-text: var(--red-400);
@@ -152,6 +213,7 @@
 
 @media (prefers-reduced-motion: reduce) {
 	:root {
+		--duration-press: 0ms;
 		--duration-fast: 0ms;
 		--duration-base: 0ms;
 		--duration-warm: 0ms;

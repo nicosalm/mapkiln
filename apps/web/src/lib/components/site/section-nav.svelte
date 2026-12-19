@@ -5,7 +5,7 @@
 	is too narrow for a column beside it.
 -->
 <script lang="ts">
-	import { BELOW_BAR } from '../../styles/surfaces.js';
+	import { BELOW_BAR, HELD } from '../../styles/surfaces.js';
 
 	let { sections, label = 'Sections' }: { sections: readonly { id: string; label: string }[]; label?: string } = $props();
 
@@ -58,8 +58,7 @@
 		return () => document.removeEventListener('scroll', onScroll, { capture: true });
 	});
 
-	const LINK =
-		'text-fg-muted hover:bg-muted hover:text-fg aria-[current=location]:bg-muted aria-[current=location]:text-fg focus-visible:ring-focus-ring/50 rounded-md px-2.5 py-1.5 font-medium outline-none focus-visible:ring-3';
+	const LINK = `text-fg-muted hover:bg-muted hover:text-fg held:text-fg focus-visible:ring-focus-ring/50 rounded-md px-2.5 py-1.5 font-sans font-medium outline-none focus-visible:ring-3 ${HELD}`;
 </script>
 
 <nav aria-label={label} class="{BELOW_BAR} sticky flex flex-col gap-0.5 text-sm max-lg:hidden">

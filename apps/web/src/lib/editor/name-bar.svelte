@@ -17,7 +17,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { FLOAT_CARD, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import DescriptionCard from './description-card.svelte';
 	import type { Editor } from './editor.svelte';
@@ -84,7 +84,7 @@
 	<div
 		role="toolbar"
 		aria-label={`Name of the ${noun}`}
-		class="bg-surface-raised absolute top-0 left-0 z-10 flex items-center gap-0.5 rounded-lg border p-1 shadow-md"
+		class="{FLOAT_CARD} absolute top-0 left-0 z-10 flex items-center gap-0.5 p-1"
 		style:transform="translate({left}px, {top}px)"
 		bind:clientWidth={width}
 		bind:clientHeight={height}

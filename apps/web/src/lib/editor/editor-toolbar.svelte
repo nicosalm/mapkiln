@@ -7,7 +7,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { TOOLS_DOCK } from '../styles/surfaces';
+	import { FLOAT_CARD, TOOLS_DOCK } from '../styles/surfaces';
 	import { BRUSH_MIN_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import KeyCue from './key-cue.svelte';
@@ -35,7 +35,7 @@
 	const inHand = $derived(toolById(editor.tool));
 	/** Whether the stage has a tool that works with the brush: its size then has a card of its own. */
 	const stageBrushes = $derived(tools.some(toolBrushes));
-	const CARD = 'bg-surface-raised flex flex-col items-center gap-1 rounded-lg border p-1 shadow-md';
+	const CARD = `${FLOAT_CARD} flex flex-col items-center gap-1 p-1`;
 
 	function selectTool(value: string) {
 		const tool = TOOLS.find((candidate) => candidate.id === value);

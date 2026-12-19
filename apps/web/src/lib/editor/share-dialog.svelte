@@ -190,7 +190,7 @@
 						<li class="flex items-center gap-3">
 							<Avatar name={person.name ?? '?'} photo={person.photo} mark={marks?.of(person.userId)} />
 							<span class="flex min-w-0 flex-1 flex-col text-sm">
-								<span class="truncate">{person.name ?? UNNAMED_USER}{#if self}<span class="text-fg-muted"> (you)</span>{/if}</span>
+								<span class="truncate">{person.name ?? UNNAMED_USER}{#if self}{' '}<span class="text-fg-muted">(you)</span>{/if}</span>
 								<span class="text-fg-muted truncate">@{person.username}</span>
 							</span>
 							{#if sharing.isOwner && person.role !== 'owner'}

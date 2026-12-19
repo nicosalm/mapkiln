@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 @import "../lib/styles/tokens.css";
 
 /* Kiln Sans, the map's typeface for names, which the site's pages are set in (OFL, lib/assets/fonts). */
@@ -36,20 +35,74 @@
 }
 
 /*
+ * The interface's cut of the same face (PLAN D108): the same files, set 6% larger for their size.
+ * Kiln Sans's lowercase stands 0.486 of its size tall where the faces a system gives an interface
+ * stand near 0.52, so at the interface's small sizes it read a size too small.
+ */
+@font-face {
+	font-family: "Kiln Sans UI";
+	src: url("../lib/assets/fonts/KilnSans-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+	size-adjust: 106%;
+}
+
+@font-face {
+	font-family: "Kiln Sans UI";
+	src: url("../lib/assets/fonts/KilnSans-Medium.woff2") format("woff2");
+	font-weight: 500;
+	font-style: normal;
+	font-display: swap;
+	size-adjust: 106%;
+}
+
+@font-face {
+	font-family: "Kiln Sans UI";
+	src: url("../lib/assets/fonts/KilnSans-SemiBold.woff2") format("woff2");
+	font-weight: 600;
+	font-style: normal;
+	font-display: swap;
+	size-adjust: 106%;
+}
+
+@font-face {
+	font-family: "Kiln Sans UI";
+	src: url("../lib/assets/fonts/KilnSans-Italic.woff2") format("woff2");
+	font-weight: 400;
+	font-style: italic;
+	font-display: swap;
+	size-adjust: 106%;
+}
+
+/*
  * What a page is set in until Kiln Sans has loaded: Arial, which a Mac and Windows both have (or
  * a face cut to its widths, where a system has one of those), brought to Kiln Sans's own width
- * and line, so the text stays where it is when Kiln Sans comes. The measures follow from the
- * two faces' own tables: `size-adjust` is the mean advance of English text in Kiln Sans over
- * Arial's, each as a share of its em (0.4158 over 0.4412 at 400, 0.4281 over 0.4770 at 600), and
- * the line is Kiln Sans's ascent and descent (1,024 and 400 of an em of 1,000) over that.
+ * and line, so the text stays where it is when Kiln Sans comes. `size-adjust` is how wide Kiln
+ * Sans runs for Arial's width, measured as the browser sets the text of seven of the site's pages
+ * (29,000 characters, kerning and figures included): 0.9304 at 400, 0.9444 for the medium over
+ * Arial's regular, which is all Arial has near it, and 0.8849 at 600 over Arial's bold. A mean of
+ * the letters' advances alone gave 0.9423, wide enough for a line to break elsewhere until the
+ * face came. The line is Kiln Sans's ascent and descent (1,024 and 400 of an em of 1,000) over
+ * that.
  */
 @font-face {
 	font-family: "Kiln Sans Fallback";
 	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
-	font-weight: 400 500;
-	size-adjust: 94.23%;
-	ascent-override: 108.67%;
-	descent-override: 42.45%;
+	font-weight: 400;
+	size-adjust: 93.04%;
+	ascent-override: 110.06%;
+	descent-override: 42.99%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Kiln Sans Fallback";
+	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+	font-weight: 500;
+	size-adjust: 94.44%;
+	ascent-override: 108.43%;
+	descent-override: 42.36%;
 	line-gap-override: 0%;
 }
 
@@ -58,13 +111,56 @@
 	src:
 		local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
 	font-weight: 600 700;
-	size-adjust: 89.73%;
-	ascent-override: 114.12%;
-	descent-override: 44.58%;
+	size-adjust: 88.49%;
+	ascent-override: 115.72%;
+	descent-override: 45.2%;
+	line-gap-override: 0%;
+}
+
+/*
+ * What the interface is set in until its cut has loaded: the fallbacks above, each 6% larger as
+ * the cut is. The line is the same share of the larger size.
+ */
+@font-face {
+	font-family: "Kiln Sans UI Fallback";
+	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+	font-weight: 400;
+	size-adjust: 98.62%;
+	ascent-override: 110.06%;
+	descent-override: 42.99%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Kiln Sans UI Fallback";
+	src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+	font-weight: 500;
+	size-adjust: 100.11%;
+	ascent-override: 108.43%;
+	descent-override: 42.36%;
+	line-gap-override: 0%;
+}
+
+@font-face {
+	font-family: "Kiln Sans UI Fallback";
+	src:
+		local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"), local("Arimo Bold");
+	font-weight: 600 700;
+	size-adjust: 93.8%;
+	ascent-override: 115.72%;
+	descent-override: 45.2%;
 	line-gap-override: 0%;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * What is chosen or current, however it says so: an option that is on, a button that is pressed,
+ * the page or the section one is at. Each is drawn held down (`HELD`, PLAN D128).
+ */
+@custom-variant held (
+	&:is([data-state="on"], [aria-pressed="true"], [aria-current="page"], [aria-current="location"])
+);
 
 /*
  * The UI components style a part by its state under short names (`data-open:`,
@@ -101,6 +197,30 @@
 	--color-snap-target: var(--snap-target);
 	--color-brand-flame: var(--brand-flame);
 	--color-brand-flame-core: var(--brand-flame-core);
+	--color-tile: var(--tile);
+	--color-tile-hover: var(--tile-hover);
+	--color-well: var(--well);
+	--color-thumb: var(--thumb);
+	--color-thumb-line: var(--thumb-line);
+	--color-scrim: var(--scrim);
+
+	/* A tile's foot, a key's and a thumb's; what floats also casts a shadow (PLAN D128). */
+	--shadow-foot: 0 var(--foot-depth) 0 0 var(--foot);
+	--shadow-foot-accent: 0 var(--foot-depth) 0 0 var(--foot-accent);
+	--shadow-foot-danger: 0 var(--foot-depth) 0 0 var(--foot-danger);
+	--shadow-foot-danger-soft: 0 var(--foot-depth) 0 0 var(--foot-danger-soft);
+	--shadow-key: 0 var(--foot-depth-small) 0 0 var(--foot);
+	/* A key named on a tooltip, whose ground is the page's ink. */
+	--shadow-key-inverse: 0 var(--foot-depth-small) 0 0
+		color-mix(in oklch, var(--surface) 40%, transparent);
+	--shadow-thumb: 0 1px 0 0 var(--thumb-foot);
+	--shadow-float: 0 var(--foot-depth) 0 0 var(--foot), 0 8px 16px -6px var(--lift);
+	--shadow-dialog: 0 var(--foot-depth) 0 0 var(--foot), 0 18px 40px -16px var(--lift-deep);
+	/* What is let in: a field's upper edge, a well's, a groove's; and the light on a filled tile. */
+	--inset-shadow-field: inset 0 var(--foot-depth-small) 0 0 var(--well-shade);
+	--inset-shadow-well: inset 0 2px 2px 0 var(--well-shade);
+	--inset-shadow-groove: inset 0 1px 1px 0 var(--well-shade);
+	--inset-shadow-glaze: inset 0 1px 0 0 var(--glaze);
 
 	/* shadcn-svelte vocabulary, mapped onto the same roles. */
 	--color-background: var(--surface);
@@ -110,6 +230,7 @@
 	--color-popover: var(--overlay);
 	--color-popover-foreground: var(--fg);
 	--color-primary: var(--accent);
+	--color-primary-hover: var(--accent-hover);
 	--color-primary-foreground: var(--fg-on-accent);
 	--color-secondary: var(--surface-hover);
 	--color-secondary-foreground: var(--fg);
@@ -150,8 +271,21 @@
 	--font-sans: var(--font-family-ui);
 	--font-site: var(--font-family-site);
 	--font-mono: var(--font-family-mono);
-	--default-transition-duration: var(--duration-base);
+	/* A control answers the pointer at once; what takes longer says how long. */
+	--default-transition-duration: var(--duration-press);
 	--default-transition-timing-function: var(--ease-standard);
+}
+
+/*
+ * A radio button once chosen: a dot of the accent in its middle. An input takes no child to draw
+ * one with, so the dot is its background.
+ */
+@utility bg-radio-dot {
+	background-image: radial-gradient(
+		circle,
+		var(--accent) 0 var(--radio-dot),
+		transparent calc(var(--radio-dot) + var(--radio-dot-edge))
+	);
 }
 
 @keyframes progress-run {
@@ -248,6 +382,25 @@
 	}
 	body {
 		@apply bg-surface text-fg font-sans antialiased;
+	}
+	/*
+	 * What answers a press shows the hand, as a link does: Tailwind leaves a button the arrow.
+	 * What cannot be pressed now says so (`UNAVAILABLE`), and a control with a cursor of its own
+	 * keeps it: a name that is renamed where it is read, a handle that is dragged.
+	 */
+	button:not(:disabled),
+	summary,
+	[role="button"],
+	[role="switch"],
+	[role="slider"],
+	[role="menuitem"],
+	[role="menuitemradio"],
+	[role="menuitemcheckbox"],
+	[role="option"] {
+		cursor: pointer;
+	}
+	[aria-disabled="true"]:is(button, a, [role]) {
+		cursor: not-allowed;
 	}
 	/*
 	 * A link in running text shows the keyboard on it as every control does. Left to the browser,

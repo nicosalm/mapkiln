@@ -20,7 +20,7 @@
 
 <script lang="ts">
 	import { Progress } from '#lib/components/ui/progress/index.js';
-	import { FROSTED } from '../styles/surfaces.js';
+	import { READOUT } from '../styles/surfaces.js';
 
 	let {
 		since,
@@ -92,10 +92,11 @@
 {#if shown}
 	<div class="pointer-events-none absolute inset-x-0 top-0" data-slot="loading-bar" data-waiting={waiting}>
 		{#if waiting}
-			<Progress value={null} aria-label={label} class="bg-border h-0.5 rounded-none" />
+			<!-- A line across the top of what waits, where a bar that fills runs in a groove. -->
+			<Progress value={null} aria-label={label} class="bg-border inset-shadow-none! h-0.5 rounded-none" />
 		{/if}
 		<p
-			class="{FROSTED} text-fg absolute top-3 left-3 rounded-md border px-2 py-1 text-xs whitespace-nowrap shadow-sm"
+			class="{READOUT} absolute top-3 left-3 px-2 py-1 text-xs whitespace-nowrap"
 			aria-hidden="true"
 			data-slot="loading-readout"
 		>

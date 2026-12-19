@@ -12,6 +12,7 @@
 		type Grantable,
 		REASON_MAX_LENGTH,
 	} from '../../admin/forms';
+	import { RADIO } from '../../styles/surfaces.js';
 	import { Button } from '../ui/button/index.js';
 	import { Input } from '../ui/input/index.js';
 
@@ -27,8 +28,8 @@
 	<fieldset class="flex flex-col gap-2">
 		<legend class="sr-only">What to grant</legend>
 		{#each GRANTABLE as option (option)}
-			<label class="flex items-center gap-2">
-				<input type="radio" name={GRANT_FORM.what} value={option} bind:group={what} class="accent-primary size-4" />
+			<label class="flex cursor-pointer items-center gap-2">
+				<input type="radio" name={GRANT_FORM.what} value={option} bind:group={what} class={RADIO} />
 				{GRANT_LABELS[option]}
 			</label>
 		{/each}

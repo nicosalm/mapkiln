@@ -66,6 +66,9 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Visually consistent**
 
 - One token set (color, spacing, type scale, radius, elevation, motion) for both themes. Build UI from shadcn-svelte/bits-ui components; no one-off styled controls.
+- The interface is fired tile (PLAN D128). What answers a press is a tile on a foot (a button's variants, `shadow-foot`); a field, and whatever is chosen or current, is let in (`inset-shadow-field`, `HELD`). A card over the map is `FLOAT_CARD`, a readout `READOUT`, a card on a page `PAGE_CARD`, a native radio `RADIO` (`styles/surfaces.ts`): never spell a border and a shadow out again, and never `shadow-sm` or `shadow-md` on the interface.
+- What opens (a menu, a tooltip, a dialog) opens at once: no fade, zoom or slide. A control answers the pointer in `--duration-press`. Nothing else moves unless it says work is under way.
+- The interface is set in Kiln Sans, in its larger cut (`font-sans`, PLAN D108); a control carries `font-sans` itself, so it is the same on a page of the site.
 - One icon set (Lucide), one tooltip style, one way to show shortcuts, consistent placement of panels and toolbars.
 - The same action has the same name, icon and shortcut everywhere.
 - One bar stands over every page but the editor (`site-header.svelte`), and a page to work in opens with `page-head.svelte`: its name, and what acts on the whole page at the row's other end (PLAN D115). A page's own actions go in its head, never in the bar, and a page with more than one view ends its head in `page-tabs.svelte`, each view with an address of its own. A policy is written in `policy-page.svelte`, each of its sections a `policy-section.svelte`.
@@ -78,6 +81,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Copy** (PLAN D96, D97)
 
 - Professional, plain and specific: complete sentences and exact terms, neither casual nor enterprise. Say what the product does and show it with a real render.
+- A label, heading or option uses the standard term for the thing (Members, Visibility, Preview), never a conversational paraphrase of it ("Who else can see it"). A sentence the reader cannot act on is cut ("Only the people in it can open it.").
 - No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets, no exclamation marks. `voice.test.ts` fails on the words.
 - No generative AI anywhere: no generated images, names, lore or copy. Images are maps made in MapKiln.
 - Draft factual copy only; the owner writes the copy that carries the voice and approves every public word.
@@ -98,6 +102,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - No controls for features that don't exist yet: no "coming soon" buttons, no dead menu items.
 - Disabled controls say why (a tooltip with the reason and how to enable it). Such a control keeps `aria-disabled` and the `UNAVAILABLE` look (`styles/surfaces.ts`), never `disabled` inside a wrapper: it stays one stop of the Tab key, so the keyboard can read why (PLAN D123).
 - Handles appear only where dragging works. Snap highlights appear only when releasing will actually snap. Previews match the committed result.
+- What answers a press shows the hand, as a link does (`layout.css`, PLAN D127). Never give such a thing `cursor-default`, which components from shadcn arrive with.
 
 ## Tests
 

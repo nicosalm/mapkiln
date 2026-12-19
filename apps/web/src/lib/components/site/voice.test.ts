@@ -51,7 +51,7 @@ describe('the voice of public copy', () => {
 			`${ROUTES}(site)/terms/+page.svelte`,
 			`${ROUTES}(app)/account/+page.svelte`,
 			'./site.ts',
-			'../../billing/founder-frame.svelte',
+			'../../billing/founder-section.svelte',
 			'../../copyright/notice-form.svelte',
 			'../../server/email/messages.ts',
 		]) {

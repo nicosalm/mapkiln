@@ -11,7 +11,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { pageHref } from '#lib/paging.js';
-	import { PAGE_COLUMN } from '#lib/styles/surfaces.js';
+	import { PAGE_CARD, PAGE_COLUMN } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -44,7 +44,7 @@
 	</search>
 
 	{#if data.accounts.items.length > 0}
-		<ul class="bg-surface-raised flex flex-col divide-y overflow-hidden rounded-lg border text-sm shadow-sm" aria-label="Accounts">
+		<ul class="{PAGE_CARD} flex flex-col divide-y overflow-hidden text-sm" aria-label="Accounts">
 			{#each data.accounts.items as account (account.id)}
 				<li>
 					<a href="/admin/accounts/{account.id}" class={ROW}>

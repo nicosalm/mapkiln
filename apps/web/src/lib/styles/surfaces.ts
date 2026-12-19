@@ -12,7 +12,32 @@ export const FROSTED = 'bg-surface/75 backdrop-blur-md';
  * bar of a small bold title and a close button over a rule, and a padded body whose groups are
  * headed in `EYEBROW` and set apart by space, not rules.
  */
-export const PANEL = 'bg-surface-raised flex flex-col overflow-hidden rounded-lg border shadow-md';
+export const PANEL =
+	'bg-surface-raised border-border-strong shadow-float flex flex-col overflow-hidden rounded-lg border';
+/**
+ * A small card that floats over the map: the tools, the zoom, a tool's options, the bar over a
+ * selected name or peak, a notice. A tile, as a panel is, casting the same shadow.
+ */
+export const FLOAT_CARD = 'bg-surface-raised border-border-strong shadow-float rounded-lg border';
+/**
+ * A readout over the map: the scale bar, the time a wait took, what the pointer is on, a line
+ * measured. What lies behind shows through it (`FROSTED`).
+ */
+export const READOUT = `${FROSTED} text-fg border-border-strong shadow-foot rounded-md border`;
+/**
+ * What is chosen or current stays held down (`held`, `layout.css`): let into the surface and off
+ * its foot, where a tile at rest stands on one. An option that is on, a button that is pressed,
+ * the page or the section one is at.
+ */
+export const HELD = 'held:bg-well held:hover:bg-well held:inset-shadow-well held:shadow-none';
+/**
+ * A radio button of a form the browser posts itself, so it stays the browser's own input: let in
+ * as a field is, and lit with the accent once chosen.
+ */
+export const RADIO =
+	'border-border-strong bg-surface inset-shadow-field checked:border-primary checked:bg-radio-dot focus-visible:ring-ring/50 size-4 shrink-0 cursor-pointer appearance-none rounded-full border outline-none checked:inset-shadow-none focus-visible:ring-3';
+/** A card on a page: a tile on its foot. */
+export const PAGE_CARD = 'bg-surface-raised border-border-strong shadow-foot rounded-lg border';
 /**
  * Where a panel stands over the map: down the right, clear of the zoom controls, and over the
  * map, which comes after it in the page so that the Tab key reaches the panel first.
@@ -62,7 +87,7 @@ export const WORLD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] 
  * A signed-in page's panel: the editor's frame, raised, its title in a bar over a rule. The body is
  * set at the editor's size, secondary lines a size smaller.
  */
-export const PAGE_PANEL = 'bg-surface-raised flex flex-col rounded-lg border shadow-sm';
+export const PAGE_PANEL = `${PAGE_CARD} flex flex-col`;
 export const PAGE_PANEL_HEADER =
 	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
 export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';

@@ -12,7 +12,7 @@
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import { untrack } from 'svelte';
 	import MenuButton from '../../editor/menu-button.svelte';
-	import { BAR_BAND, BAR_HEIGHT } from '../../styles/surfaces.js';
+	import { BAR_BAND, BAR_HEIGHT, HELD } from '../../styles/surfaces.js';
 	import { startDrawing } from '../../worlds/start-drawing.js';
 	import AccountControl from '../account/account-control.svelte';
 	import Wordmark from '../brand/wordmark.svelte';
@@ -67,7 +67,7 @@
 	const BUTTONS_GAP = 'gap-2';
 	const BUTTON_TRAIL = 'pr-2';
 	const HOME = 'group/brand focus-visible:ring-focus-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-3';
-	const PAGE_LINK = 'text-fg-muted hover:text-fg aria-[current=page]:bg-muted aria-[current=page]:text-fg';
+	const PAGE_LINK = `text-fg-muted hover:text-fg held:text-fg ${HELD}`;
 	const isCurrent = (href: string) => (current === href ? 'page' : undefined);
 </script>
 

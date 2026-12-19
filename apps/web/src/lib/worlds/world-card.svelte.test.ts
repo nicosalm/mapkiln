@@ -4,6 +4,7 @@ import axe from 'axe-core';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { mapPicture, pictureOf } from '../testing/pictures';
 import WorldCard from './world-card.svelte';
 import type { WorldSummary } from './world-list';
 
@@ -15,9 +16,8 @@ const WORLD: WorldSummary = {
 	createdAt: NOW - HOUR_MS * 48,
 	updatedAt: NOW - HOUR_MS * 2,
 };
-/** A picture of one opaque pixel: enough for an image to load. */
-const PICTURE =
-	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+/** A world's map: land in its sea, as a card shows one (`world-picture.svelte`). */
+const PICTURE = mapPicture();
 
 async function shown(preview?: string, signals: Record<string, () => void> = {}) {
 	// A card stands in a list on the worlds page.
@@ -74,7 +74,7 @@ describe('world card', () => {
 
 	it('takes another picture when the page’s color scheme changes', async () => {
 		const screen = await shown(PICTURE);
-		const other = PICTURE.replace('YPhf', 'YPhg');
+		const other = pictureOf('midnightblue', 'darkolivegreen');
 		await screen.rerender({ preview: other });
 		await expect.poll(() => picture()?.getAttribute('src')).toBe(other);
 	});

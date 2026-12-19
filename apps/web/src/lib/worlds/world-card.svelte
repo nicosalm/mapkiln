@@ -7,10 +7,11 @@
 	import type { Role } from '@map/sync';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { MENU_WIDTH } from '#lib/styles/surfaces.js';
+	import { MENU_WIDTH, PAGE_CARD } from '#lib/styles/surfaces.js';
 	import { backupStatus } from './backup-status';
 	import { relativeTime } from './relative-time';
 	import type { WorldSummary } from './world-list';
+	import WorldPicture from './world-picture.svelte';
 
 	let {
 		world,
@@ -61,7 +62,7 @@
 	);
 </script>
 
-<article class="bg-surface-raised hover:border-border-strong group relative flex flex-col rounded-lg border transition-colors">
+<article class="{PAGE_CARD} hover:border-fg-muted group relative flex flex-col transition-colors">
 	<a
 		href="/w/{world.id}"
 		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
@@ -71,12 +72,7 @@
 		onblur={onleave}
 		onpointerdown={onpress}
 	>
-		<!-- The world's map, as last drawn; a world not opened here yet has none to show. -->
-		<div class="bg-surface-sunken aspect-2/1 overflow-hidden rounded-t-lg border-b" data-slot="world-preview">
-			{#if preview}
-				<img src={preview} alt="" class="size-full object-cover" draggable="false" />
-			{/if}
-		</div>
+		<WorldPicture {preview} />
 		<div class="flex flex-col gap-1 p-4 pr-12">
 			<h2 class="truncate text-sm font-medium">{world.name}</h2>
 			<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>

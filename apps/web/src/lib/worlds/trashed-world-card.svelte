@@ -5,8 +5,10 @@
 -->
 <script lang="ts">
 	import { Button } from '../components/ui/button/index.js';
+	import { PAGE_CARD } from '../styles/surfaces.js';
 	import { relativeTime } from './relative-time';
 	import { keptInTrashThrough } from './trash';
+	import WorldPicture from './world-picture.svelte';
 
 	let {
 		world,
@@ -28,12 +30,8 @@
 	const movedAt = $derived(world.deletedAt ?? now);
 </script>
 
-<article class="bg-surface-raised flex h-full flex-col rounded-lg border">
-	<div class="bg-surface-sunken aspect-2/1 overflow-hidden rounded-t-lg border-b" data-slot="world-preview">
-		{#if preview}
-			<img src={preview} alt="" class="size-full object-cover" draggable="false" />
-		{/if}
-	</div>
+<article class="{PAGE_CARD} flex h-full flex-col">
+	<WorldPicture {preview} />
 	<div class="flex flex-1 flex-col gap-3 p-4">
 		<div class="flex flex-col gap-1">
 			<h2 class="truncate text-sm font-medium">{world.name}</h2>

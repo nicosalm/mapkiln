@@ -7,7 +7,7 @@
 	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import FounderFrame from '#lib/billing/founder-frame.svelte';
+	import FounderSection from '#lib/billing/founder-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle, SITE_COLUMN } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { SITE_HEADING as H2, SITE_TEXT as TEXT } from '#lib/styles/type.js';
@@ -80,11 +80,10 @@
 </section>
 
 <div class="{SITE_COLUMN} flex flex-col gap-28 py-20">
-	<FounderFrame
+	<FounderSection
 		signedIn={accountSession.status === 'signed-in'}
 		founder={ownMarks.value.includes('founder')}
 		signInHref={signInHref(page.url)}
-		account={accountSession.account}
 	/>
 
 	<section aria-labelledby="plans" class="flex flex-col gap-8">

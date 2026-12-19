@@ -3,8 +3,8 @@
 import { expect, test } from '@playwright/test';
 
 const PHONE = { width: 390, height: 844 };
-/** Kiln Sans in the weight of the site's text and of its headings. */
-const FIRST_PAINT_FACES = 2;
+/** Kiln Sans in the weights of a page's text, of the interface's buttons and links, and of its headings. */
+const FIRST_PAINT_FACES = 3;
 /**
  * How much of the window may move when a page's face arrives after the page: a line of a
  * paragraph breaking elsewhere, not the page's headings and sections moving up, which was 0.16.
@@ -25,15 +25,17 @@ test('on a phone the landing page leads to the gallery and offers no world to st
 	await expect(page).toHaveURL(/\/gallery$/);
 });
 
-// Regression: a page of the site was drawn in a fallback face, and its text moved when Kiln Sans came.
-test('a page of the site asks for the faces its first paint is set in, and a page of the app for none', async ({
+// Regression: a page of the site was drawn in a fallback face, and its text moved when Kiln Sans
+// came. The interface is set in Kiln Sans too (PLAN D108), so a page of the app asks as well.
+test('a page asks for the faces its first paint is set in, a page of the app as much as one of the site', async ({
 	request,
 }) => {
-	const site = await (await request.get('/pricing')).text();
-	expect(site.match(/rel="preload" as="font"/g)).toHaveLength(FIRST_PAINT_FACES);
-	expect(site).toContain('KilnSans-Regular');
-	const app = await (await request.get('/worlds')).text();
-	expect(app).not.toContain('as="font"');
+	for (const path of ['/pricing', '/worlds']) {
+		const answer = await (await request.get(path)).text();
+		expect(answer.match(/rel="preload" as="font"/g), path).toHaveLength(FIRST_PAINT_FACES);
+		expect(answer, path).toContain('KilnSans-Medium');
+		expect(answer, path).not.toContain('KilnSans-Italic');
+	}
 });
 
 // Regression: until Kiln Sans had loaded, a page's text was set in the browser's own face, wider

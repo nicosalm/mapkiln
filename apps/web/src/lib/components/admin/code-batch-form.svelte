@@ -12,6 +12,7 @@
 		GRANT_MAX_DAYS,
 		PREFIX_MAX_LENGTH,
 	} from '../../admin/forms';
+	import { RADIO } from '../../styles/surfaces.js';
 	import { Button } from '../ui/button/index.js';
 	import { Input } from '../ui/input/index.js';
 
@@ -38,8 +39,8 @@
 	<fieldset class="flex flex-col gap-2">
 		<legend class={LABEL}>Tier</legend>
 		{#each CODE_TIERS as tier, index (tier)}
-			<label class="flex items-center gap-2">
-				<input type="radio" name={CODE_FORM.tier} value={tier} checked={index === 0} class="accent-primary size-4" />
+			<label class="flex cursor-pointer items-center gap-2">
+				<input type="radio" name={CODE_FORM.tier} value={tier} checked={index === 0} class={RADIO} />
 				{GRANT_LABELS[tier]}
 			</label>
 		{/each}
