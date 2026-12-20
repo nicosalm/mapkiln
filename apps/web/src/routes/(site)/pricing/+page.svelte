@@ -58,27 +58,27 @@
 		},
 		{
 			q: 'What happens if I cancel?',
-			a: `Supporter runs until the end of the period you paid for. Every world and every editor stays as it was, and all of it stays editable. Past the free plan’s limits you can’t make a new world or invite a new editor until you are under them. History older than ${TIER_ENTITLEMENTS.free.historyDays} days is hidden, not deleted.`,
+			a: `Supporter runs until the end of the period you paid for. Your worlds stay, and stay editable. Past the free plan’s limits you can’t make a new world or invite a new editor until you are under them, and history older than ${TIER_ENTITLEMENTS.free.historyDays} days is hidden.`,
 		},
 		{
 			q: 'Do the people I invite have to pay?',
-			a: 'No. Only a world’s owner pays. Editors and viewers never do, and editing someone else’s world doesn’t count against your own limits.',
+			a: 'No. Only a world’s owner pays.',
 		},
 		{
 			q: 'What does commercial use cover?',
-			a: 'You may use what you export from MapKiln in work you sell. Anything exported while you hold Supporter stays licensed for good, even after the plan ends, unless the purchase is refunded.',
+			a: 'Selling what you export or work that includes it, using it in work you are paid for, and using it to promote a business. What you export while you hold Supporter keeps its commercial license after the plan ends, unless that charge is refunded.',
 		},
 		{
 			q: 'Is tax included?',
-			a: 'Yes. The price shown is the price you pay. Stripe sells on MapKiln’s behalf and collects sales tax and VAT where they apply.',
+			a: 'Yes. The price shown is the price you pay. Stripe sells Supporter as the merchant of record and collects sales tax or VAT where it applies.',
 		},
 		{
 			q: 'Can I get my money back?',
-			a: 'Any purchase is refunded if you ask within 30 days.',
+			a: 'Yes. A charge is refunded in full if you ask within 30 days of it.',
 		},
 		{
 			q: 'How do I cancel?',
-			a: 'With one click in the app. A reminder comes before each yearly renewal, and a price rise never reaches a subscription while it stays active.',
+			a: 'In Manage billing, in account settings. Supporter renews each month or year until you cancel it.',
 		},
 		{
 			q: 'Is there a price for schools?',

@@ -60,16 +60,12 @@ describe('a copyright notice on the server', () => {
 		expect(rpc).not.toHaveBeenCalled();
 	});
 
-	it('says why Postgres took no notice: no such world, too many waiting, or a failure', async () => {
+	it('says why Postgres took no notice: no such world or a failure', async () => {
 		const answer = async (error: { code?: string; hint?: string }) =>
 			noticeFor(postgres(error).client, limiter(true), ADDRESS, NOTICE);
 		expect(await answer({ code: 'P0002' })).toEqual({
 			status: 404,
 			body: { message: NOTICE_MESSAGES.noWorld },
-		});
-		expect(await answer({ code: '23514', hint: 'waiting' })).toEqual({
-			status: 409,
-			body: { message: NOTICE_MESSAGES.waiting },
 		});
 		expect(await answer({ code: 'XX000' })).toEqual({
 			status: 500,

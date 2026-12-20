@@ -25,6 +25,7 @@ async function call(
 	path: string,
 	params: URLSearchParams | undefined,
 	send: typeof fetch,
+	idempotencyKey?: string,
 ): Promise<unknown> {
 	const response = await send(`${STRIPE_API}${path}`, {
 		method: params ? 'POST' : 'GET',
@@ -32,6 +33,7 @@ async function call(
 			authorization: `Bearer ${settings.secretKey}`,
 			'stripe-version': STRIPE_VERSION,
 			...(params ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
+			...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
 		},
 		body: params,
 	});
@@ -49,7 +51,16 @@ export interface SupporterCheckout {
 	/** Where the buyer comes back to, having paid or not. */
 	successUrl: string;
 	cancelUrl: string;
+	/** When it is asked for, which window of reuse it falls in. */
+	atMs: number;
 }
+
+/**
+ * How long a checkout asked for again, for the same account and interval, is the one already
+ * open: a double click or a second tab would otherwise open a second, and paying both makes two
+ * subscriptions. Stripe answers a repeated idempotency key with the session it made first.
+ */
+export const CHECKOUT_REUSE_MS = 10 * 60 * 1000;
 
 const PageSchema = z.object({ url: z.string() });
 
@@ -79,7 +90,9 @@ export async function createSupporterCheckout(
 		// Stripe Tax reads a returning customer's address, which Checkout then asks for.
 		if (checkout.customer) params.set('customer_update[address]', 'auto');
 	}
-	return PageSchema.parse(await call(settings, '/checkout/sessions', params, send)).url;
+	const window = Math.floor(checkout.atMs / CHECKOUT_REUSE_MS);
+	const key = `supporter-checkout:${checkout.accountId}:${checkout.interval}:${window}`;
+	return PageSchema.parse(await call(settings, '/checkout/sessions', params, send, key)).url;
 }
 
 /** A session of Stripe's customer portal for the customer; its page's address. */

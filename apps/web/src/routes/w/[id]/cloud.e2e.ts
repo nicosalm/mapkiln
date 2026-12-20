@@ -6,7 +6,13 @@ import { readFile } from 'node:fs/promises';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
 import { TRASH_DAYS } from '../../../lib/account/limits';
-import { addMember, addWorld, freshEmail, signIn } from '../../../lib/testing/accounts';
+import {
+	addMember,
+	addWorld,
+	freshEmail,
+	makeNamedAccount,
+	signIn,
+} from '../../../lib/testing/accounts';
 import { makeWorld } from '../../../lib/testing/new-world';
 import { AT_WORLD_LIMIT } from '../../../lib/worlds/cloud';
 import { PICTURE_FORMAT } from '../../../lib/worlds/picture-format';
@@ -45,6 +51,9 @@ async function newWorld(page: Page): Promise<string> {
 }
 
 const saveStatus = (page: Page) => page.locator('[data-save-state]');
+
+/** The editor's name in the co-editing test, which the owner sees beside the editor's avatar. */
+const EDITOR_NAME = 'Eda Marsh';
 
 async function signedInPage(browser: Browser, email: string): Promise<Page> {
 	const page = await (await browser.newContext()).newPage();
@@ -107,6 +116,7 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	browser,
 }) => {
 	const [ownerEmail, editorEmail, viewerEmail] = ['owner', 'editor', 'viewer'].map(freshEmail);
+	await makeNamedAccount(editorEmail as string, EDITOR_NAME);
 	await signIn(page, ownerEmail as string);
 	const worldId = await newWorld(page);
 	await drawLoop(page);
@@ -121,9 +131,7 @@ test('two browsers co-edit live, each seeing the other, and a viewer cannot writ
 	await editor.goto(`/w/${worldId}`);
 	await expect(canvasOf(editor)).toHaveAttribute('data-op-count', '1');
 	await expect(
-		page
-			.getByRole('list', { name: 'Members' })
-			.getByRole('img', { name: editorEmail?.split('@')[0] }),
+		page.getByRole('list', { name: 'Members' }).getByRole('img', { name: EDITOR_NAME }),
 	).toBeVisible();
 
 	await drawLoop(editor);

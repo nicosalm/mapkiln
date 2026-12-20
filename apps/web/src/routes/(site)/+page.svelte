@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
@@ -236,7 +237,7 @@
 		<h2 id="pricing" class={H2}>MapKiln is free to use.</h2>
 		<p class={LEDE}>
 			The free tier has every tool, style and typeface, and gives you three slots for cloud worlds. The Supporter tier helps pay
-			for our infrastructure and raises the cap to 50 worlds. Try MapKiln now with a blank world or a generated starter
+			for our infrastructure and raises the cap to {TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds. Try MapKiln now with a blank world or a generated starter
 			continent.
 		</p>
 		<!-- Left off a phone, where no world can be started. -->

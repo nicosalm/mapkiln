@@ -1,4 +1,5 @@
 import { SITE } from '@map/shared';
+import { TIER_ENTITLEMENTS } from '../../account/limits';
 import { COMPARE_PATHS, COMPARED, type ComparePath, comparisonName } from '../compare/compared';
 
 /** The site's home, its landing page (PLAN D98). */
@@ -74,8 +75,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 	'/pricing': {
 		name: 'Pricing',
-		summary:
-			'Every tool and style in MapKiln is free. Supporter keeps more of your worlds in the cloud, adds larger exports and covers commercial use.',
+		summary: `The free tier has every tool, style and typeface, and room for ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter tier helps pay for our infrastructure and raises the cap to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
 	},
 	'/help': {
 		name: 'Help',

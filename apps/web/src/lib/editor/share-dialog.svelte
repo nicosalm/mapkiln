@@ -229,7 +229,7 @@
 								>
 									<DropdownMenu.Trigger>
 										{#snippet child({ props })}
-											<Button {...props} variant="ghost" size="sm" aria-label="{roleOf(person.role)}, change for {person.name ?? UNNAMED_USER}">
+											<Button {...props} variant="ghost" size="sm" aria-label="{roleOf(person.role)}, change for {person.name ?? UNNAMED_USER} (@{person.username})">
 												{roleOf(person.role)}<EllipsisIcon />
 											</Button>
 										{/snippet}

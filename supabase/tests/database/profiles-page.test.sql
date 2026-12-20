@@ -1,5 +1,5 @@
 begin;
-select plan(30);
+select plan(31);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
 select tests.age_account(current_setting('t.ada')::uuid);
@@ -96,6 +96,17 @@ select is(
   (public.profile(current_setting('t.ada_name'), 2) ->> 'coeditors')::integer,
   1,
   'each person who edits a world with it counts once, and a viewer not at all'
+);
+-- Regression: co-editors were counted in private worlds too, so a profile told anyone that its
+-- account worked with others where no one else could see.
+select tests.act_as_postgres();
+insert into public.world_members (world_id, user_id, role) values
+  (current_setting('t.moor')::uuid, current_setting('t.ada')::uuid, 'editor'),
+  (current_setting('t.moor')::uuid, tests.create_user('Cy'), 'editor');
+select is(
+  (public.profile(current_setting('t.ada_name'), 2) ->> 'coeditors')::integer,
+  1,
+  'and only in listed worlds'
 );
 select tests.act_as(current_setting('t.bo')::uuid);
 

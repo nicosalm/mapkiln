@@ -35,6 +35,7 @@ export const POST: RequestHandler = async ({ cookies, request, url }) => {
 			email: buyer.email,
 			successUrl: back.href,
 			cancelUrl: new URL(PRICING_PATH, url.origin).href,
+			atMs: Date.now(),
 		});
 		return json({ url: checkout });
 	} catch (error) {

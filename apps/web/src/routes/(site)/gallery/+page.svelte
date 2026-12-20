@@ -103,8 +103,8 @@
 		<h2 id="listing" class={H2}>Listing a world</h2>
 		<div class="flex flex-col gap-4">
 			<p class="text-fg text-lg leading-relaxed text-pretty">
-				Any world you own can be listed here from its share settings. Listing shows the whole world to everyone who opens it,
-				with your display name beside it, and you can take it out of the gallery at any time. You keep every right to your map.
+				List a world you own from its share settings to show it in the gallery. Anyone can view a listed world, and each
+				upvote it gets adds to your karma. You can unlist it at any time.
 			</p>
 		</div>
 	</section>

@@ -170,21 +170,23 @@ const TakenSchema = z.object({
 });
 
 /**
- * Takes a world down, for a breach of the terms or for copyright, which is a strike against its
- * owner; what the owner's email needs to say so.
+ * Takes a world down, for a breach of the terms or, for the notice an admin reviewed, for
+ * copyright, which is a strike against its owner; what the owner's email needs to say so. Only
+ * that notice's sender is sent the owner's counter-notice.
  */
 export async function takeDown(
 	service: Supabase,
 	worldId: string,
 	adminId: string,
 	reason: string,
-	kind: TakedownKind,
+	takedown: { kind: 'policy' } | { kind: 'copyright'; notice: string },
 ): Promise<z.infer<typeof TakenSchema>> {
 	const { data, error } = await service.rpc('admin_take_down', {
 		p_world: worldId,
 		p_admin: adminId,
 		p_reason: reason,
-		p_kind: kind,
+		p_kind: takedown.kind,
+		p_notice: takedown.kind === 'copyright' ? takedown.notice : null,
 	});
 	if (error) throw new Error(error.message);
 	return TakenSchema.parse(data);
@@ -211,6 +213,16 @@ export async function counterNotice(
 export async function markCounterSent(service: Supabase, worldId: string): Promise<void> {
 	const { error } = await service.rpc('admin_mark_counter_sent', { p_world: worldId });
 	if (error) throw new Error(error.message);
+}
+
+/** Whether a world has flags or notices on it, waiting or acted on: what the queue may open. */
+export async function hasReports(service: Supabase, worldId: string): Promise<boolean> {
+	const { count, error } = await service
+		.from('reports')
+		.select('id', { count: 'exact', head: true })
+		.eq('world_id', worldId);
+	if (error) throw new Error(error.message);
+	return (count ?? 0) > 0;
 }
 
 /** Lifts a world's takedown, so its owner may share it again; false where it was not taken down. */

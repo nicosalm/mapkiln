@@ -9,8 +9,11 @@ export const GRANT_FORM = { days: 'days', reason: 'reason' } as const;
 export const END_FORM = { entitlement: 'entitlement', reason: 'reason' } as const;
 /** Suspending, ending a suspension, or deleting an account, which is confirmed by its email. */
 export const STANDING_FORM = { reason: 'reason', confirm: 'confirm' } as const;
-/** A world given to another account, named by its id or its email, or brought back from the trash. */
-export const WORLD_FORM = { world: 'world', to: 'to', reason: 'reason' } as const;
+/**
+ * A world given to another account, named by its id or its email, or brought back from the trash;
+ * or taken down for copyright, for the notice the admin reviewed.
+ */
+export const WORLD_FORM = { world: 'world', to: 'to', reason: 'reason', notice: 'notice' } as const;
 /** Dismissing an account's reports: the account, and why. */
 export const REPORTS_FORM = { account: 'account', reason: 'reason' } as const;
 export const SEARCH_PARAM = 'q';

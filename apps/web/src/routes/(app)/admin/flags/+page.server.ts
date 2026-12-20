@@ -2,8 +2,9 @@
 // queue, and each action on a world from it, is kept in the audit log before it runs.
 import { env } from 'cloudflare:workers';
 import { fail, redirect } from '@sveltejs/kit';
+import { z } from 'zod';
 import { COUNTER_NOTICE_WAIT, STRIKES_TO_CLOSE } from '#lib/account/limits.js';
-import { REPORTS_FORM } from '#lib/admin/forms.js';
+import { REPORTS_FORM, WORLD_FORM } from '#lib/admin/forms.js';
 import { PAGE_PARAMS } from '#lib/admin/paging.js';
 import { addBusinessDays } from '#lib/copyright/business-days.js';
 import { COUNTER_NOTICE_HREF } from '#lib/copyright/notices.js';
@@ -21,6 +22,7 @@ import {
 	dismissAccountReports,
 	dismissFlags,
 	flaggedWorlds,
+	hasReports,
 	liftTakedown,
 	markCounterSent,
 	reportedAccounts,
@@ -36,6 +38,10 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const HTTP = { seeOther: 303, invalid: 422 } as const;
 const NO_REASON = 'Enter a reason.';
+const NO_NOTICE = 'A takedown for copyright is made from the notice it acts on.';
+const NO_COUNTER = 'No counter-notice is waiting to be sent on.';
+const NOT_IN_QUEUE = 'That world has no flags or notices. Open it from its owner’s page.';
+const NO_ACCOUNT = 'That is not an account.';
 /** Where the copyright policy names the agent, for an owner whose account is closed and cannot sign in to answer. */
 const AGENT_HREF = '/copyright#agent';
 /** Why an account is suspended once its strikes close it, as the audit log keeps it. */
@@ -62,11 +68,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return { flagged, takenDown, reported, flaggedPage, takenDownPage, reportedPage };
 };
 
-/** The admin, the service role and what the form asks of a world, or why it cannot be done. */
+/** The admin, the service role, the form, and what it asks of a world, or why it cannot be done. */
 async function asked({ locals, request }: RequestEvent) {
 	const adminId = requireAdmin(locals);
 	const service = requireService();
-	return { adminId, service, world: parseWorldReason(await request.formData()) };
+	const form = await request.formData();
+	return { adminId, service, form, world: parseWorldReason(form) };
 }
 
 /**
@@ -74,8 +81,14 @@ async function asked({ locals, request }: RequestEvent) {
  * and the strike that closes the account suspends it, in the audit log as a suspension of its own.
  */
 async function takenDown(event: RequestEvent, kind: TakedownKind) {
-	const { adminId, service, world } = await asked(event);
+	const { adminId, service, form, world } = await asked(event);
 	if (!world) return fail(HTTP.invalid, { message: NO_REASON });
+	const notice = z.uuid().safeParse(form.get(WORLD_FORM.notice));
+	if (kind === 'copyright' && !notice.success) return fail(HTTP.invalid, { message: NO_NOTICE });
+	const takedown =
+		kind === 'copyright' && notice.success
+			? { kind, notice: notice.data }
+			: ({ kind: 'policy' } as const);
 	const taken = await audited(
 		service,
 		adminId,
@@ -84,9 +97,9 @@ async function takenDown(event: RequestEvent, kind: TakedownKind) {
 			targetType: 'world',
 			targetId: world.world,
 			reason: world.reason,
-			metadata: { kind },
+			metadata: takedown,
 		},
-		() => takeDown(service, world.world, adminId, world.reason, kind),
+		() => takeDown(service, world.world, adminId, world.reason, takedown),
 	);
 	if (taken.closes) {
 		await audited(
@@ -148,8 +161,12 @@ export const actions: Actions = {
 				reason: world.reason,
 				metadata: { from: 'flags' },
 			},
-			() => viewToken(service, world.world, adminId),
+			async () =>
+				(await hasReports(service, world.world))
+					? viewToken(service, world.world, adminId)
+					: undefined,
 		);
+		if (token === undefined) return fail(HTTP.invalid, { message: NOT_IN_QUEUE });
 		redirect(HTTP.seeOther, viewLink('', world.world, token));
 	},
 
@@ -169,14 +186,15 @@ export const actions: Actions = {
 		const adminId = requireAdmin(locals);
 		const service = requireService();
 		const form = await request.formData();
-		const account = String(form.get(REPORTS_FORM.account) ?? '');
+		const account = z.uuid().safeParse(form.get(REPORTS_FORM.account));
 		const reason = parseReason(form);
-		if (!reason || !account) return fail(HTTP.invalid, { message: NO_REASON });
+		if (!account.success) return fail(HTTP.invalid, { message: NO_ACCOUNT });
+		if (!reason) return fail(HTTP.invalid, { message: NO_REASON });
 		await audited(
 			service,
 			adminId,
-			{ action: 'reports.dismiss', targetType: 'account', targetId: account, reason },
-			() => dismissAccountReports(service, account, adminId),
+			{ action: 'reports.dismiss', targetType: 'account', targetId: account.data, reason },
+			() => dismissAccountReports(service, account.data, adminId),
 		);
 		return { done: 'Reports dismissed.' };
 	},
@@ -200,7 +218,8 @@ export const actions: Actions = {
 			},
 			async () => {
 				const answer = await counterNotice(service, world.world);
-				if (!answer || answer.claimants.length === 0) return 0;
+				if (!answer) return undefined;
+				if (answer.claimants.length === 0) return 0;
 				const counteredAtMs = Date.parse(answer.counteredAt);
 				const liftedOn = (businessDays: number) =>
 					DAY.format(addBusinessDays(counteredAtMs, businessDays));
@@ -221,6 +240,7 @@ export const actions: Actions = {
 				return answer.claimants.length;
 			},
 		);
+		if (sentTo === undefined) return fail(HTTP.invalid, { message: NO_COUNTER });
 		return {
 			done:
 				sentTo === 0

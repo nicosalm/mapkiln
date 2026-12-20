@@ -2,8 +2,9 @@
 	The gallery's flags and the copyright notices waiting for review in the admin area (PLAN D86,
 	D92), by world, the one flagged last first: its newest flags, each with its reason and note, and
 	each notice whole. A world is opened to read, what waits on it dismissed, or it is taken down,
-	for a breach of the terms or, where a notice asks it, for copyright, each with the reason, which
-	the audit log keeps.
+	for a breach of the terms or, from the notice that asks it, for copyright, each with the reason,
+	which the audit log keeps. A takedown for copyright is made from its notice, so the owner's
+	counter-notice goes on to that notice's sender alone.
 -->
 <script lang="ts">
 	import { STRIKES_TO_CLOSE } from '../../account/limits';
@@ -70,6 +71,18 @@
 									<dd>{flag.notice.signature}</dd>
 								{/if}
 							</dl>
+							{#if flag.notice && !world.takenDown}
+								<div class="mt-2">
+									<ReasonAction
+										label="Take down for copyright"
+										title="Take down “{world.name}” for {flag.notice.name}’s notice"
+										says="The world becomes private and its owner is emailed the reason, which should say what the notice claims. It is a strike against the owner, and strike {STRIKES_TO_CLOSE} closes their account. Only this notice’s sender is sent the owner’s counter-notice."
+										action="?/takeDownForCopyright"
+										fields={{ [WORLD_FORM.world]: world.id, [WORLD_FORM.notice]: flag.id }}
+										destructive
+									/>
+								</div>
+							{/if}
 						</li>
 					{/each}
 				</ul>
@@ -95,16 +108,6 @@
 							fields={{ [WORLD_FORM.world]: world.id }}
 							destructive
 						/>
-						{#if noticed}
-							<ReasonAction
-								label="Take down for copyright"
-								title="Take down “{world.name}” for copyright"
-								says="The world becomes private and its owner is emailed the reason, which should say what the notice claims. It is a strike against the owner, and strike {STRIKES_TO_CLOSE} closes their account."
-								action="?/takeDownForCopyright"
-								fields={{ [WORLD_FORM.world]: world.id }}
-								destructive
-							/>
-						{/if}
 					{/if}
 				</div>
 			</li>

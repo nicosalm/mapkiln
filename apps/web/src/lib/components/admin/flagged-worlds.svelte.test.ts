@@ -52,6 +52,7 @@ const TAKEN_DOWN: TakenDownWorld[] = [
 		counterSentAt: null,
 	},
 ];
+const NOTICE_ID = '00000000-0000-4000-8000-0000000000c1';
 /** A world with a copyright notice waiting, and one taken down for copyright whose owner has answered. */
 const NOTICED: FlaggedWorld[] = [
 	{
@@ -64,7 +65,7 @@ const NOTICED: FlaggedWorld[] = [
 		flagCount: 1,
 		flags: [
 			{
-				id: crypto.randomUUID(),
+				id: NOTICE_ID,
 				kind: 'copyright',
 				note: null,
 				notice: {
@@ -138,11 +139,37 @@ describe('the flags in the admin area', () => {
 		await expect.element(notice.getByText('Claimant’s email')).toBeVisible();
 		await expect.element(notice.getByText('The Atlas of Holt, 2019.')).toBeVisible();
 		await expect.element(notice.getByText('Its coast copies plate 4.')).toBeVisible();
-		await page.getByRole('button', { name: 'Take down for copyright' }).click();
-		const dialog = page.getByRole('dialog', { name: 'Take down “Carrow” for copyright' });
+		await notice.getByRole('button', { name: 'Take down for copyright' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Take down “Carrow” for Rae Marsh’s notice' });
 		await expect.element(dialog.getByText(/strike 3 closes their account/)).toBeVisible();
-		expect(dialog.element().querySelector('form')?.getAttribute('action')).toBe(
-			'?/takeDownForCopyright',
+		const form = dialog.element().querySelector('form');
+		expect(form?.getAttribute('action')).toBe('?/takeDownForCopyright');
+		expect(form?.querySelector<HTMLInputElement>('input[name="notice"]')?.value).toBe(NOTICE_ID);
+	});
+
+	// Regression: a takedown for copyright tied every notice waiting on the world, so whoever filed
+	// one beside a real claim was sent the owner's counter-notice.
+	it('takes a world down for copyright from each notice, naming that notice alone', async () => {
+		const [world] = NOTICED;
+		if (!world?.flags[0]) throw new Error('no notice');
+		const other = {
+			...world.flags[0],
+			id: crypto.randomUUID(),
+			notice: world.flags[0].notice && { ...world.flags[0].notice, name: 'Lee Fox' },
+		};
+		await render(FlaggedWorlds, {
+			target: frame(760),
+			props: { worlds: [{ ...world, flagCount: 2, flags: [world.flags[0], other] }] },
+		});
+		const notices = page.getByRole('list', { name: 'Flags on Carrow' }).getByRole('listitem');
+		expect(page.getByRole('button', { name: 'Take down for copyright' }).elements()).toHaveLength(
+			2,
+		);
+		await notices.nth(1).getByRole('button', { name: 'Take down for copyright' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Take down “Carrow” for Lee Fox’s notice' });
+		await expect.element(dialog).toBeVisible();
+		expect(dialog.element().querySelector<HTMLInputElement>('input[name="notice"]')?.value).toBe(
+			other.id,
 		);
 	});
 

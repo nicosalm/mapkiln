@@ -58,7 +58,7 @@ export const BADGES: Record<BadgeKind, Kind> = {
 			3: { name: 'Crew', threshold: 5 },
 			4: { name: 'Guild', threshold: 10 },
 		},
-		earnedBy: (n) => `Edited worlds with ${count(n, 'other person', 'other people')}`,
+		earnedBy: (n) => `Edited listed worlds with ${count(n, 'other person', 'other people')}`,
 	},
 };
 

@@ -2,7 +2,7 @@
 // `ACCOUNTS=1 pnpm --filter web test:e2e accounts`. Codes are read from Supabase's local mail
 // catcher; passkeys come from Chromium's virtual authenticator.
 import { expect, type Page, test } from '@playwright/test';
-import { authenticatorCode } from '../../../lib/testing/accounts';
+import { authenticatorCode, displayNameOf } from '../../../lib/testing/accounts';
 
 const MAILPIT_URL = 'http://127.0.0.1:54324';
 const MAIL_POLL_MS = 200;
@@ -67,7 +67,9 @@ test('a code by email signs in from the landing page to the person’s worlds, a
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/worlds$/);
 	await accountButton(page).click();
-	await expect(page.getByRole('menu').getByText(email.split('@')[0] as string)).toBeVisible();
+	const name = await displayNameOf(email);
+	expect(name).not.toContain(email.split('@')[0]);
+	await expect(page.getByRole('menu').getByText(name, { exact: true })).toBeVisible();
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();

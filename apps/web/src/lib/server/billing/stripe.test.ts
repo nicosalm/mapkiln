@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { signedHeader } from '../../testing/stripe';
 import {
+	CHECKOUT_REUSE_MS,
 	createPortalSession,
 	createSupporterCheckout,
 	retrieveSubscription,
@@ -63,7 +64,30 @@ describe('a Supporter checkout', () => {
 		email: 'ada@example.com',
 		successUrl: 'https://mapkiln.test/account?checkout=done',
 		cancelUrl: 'https://mapkiln.test/pricing',
+		atMs: NOW_MS,
 	};
+	const keyOf = (send: ReturnType<typeof answering>, call = 0) =>
+		(send.mock.calls[call]?.[1]?.headers as Record<string, string> | undefined)?.[
+			'idempotency-key'
+		];
+
+	// Regression: a double click or a second tab opened a second checkout, and paying both made
+	// two subscriptions.
+	it('is the same checkout when asked again soon for the same account and interval', async () => {
+		const send = answering({ id: 'cs_1', url: 'https://checkout.stripe.test/cs_1' });
+		await createSupporterCheckout(SETTINGS, checkout, send);
+		await createSupporterCheckout(SETTINGS, { ...checkout, atMs: NOW_MS + MS_PER_S }, send);
+		await createSupporterCheckout(SETTINGS, { ...checkout, interval: 'month' }, send);
+		await createSupporterCheckout(SETTINGS, { ...checkout, accountId: 'acct-2' }, send);
+		await createSupporterCheckout(
+			SETTINGS,
+			{ ...checkout, atMs: NOW_MS + CHECKOUT_REUSE_MS },
+			send,
+		);
+		expect(keyOf(send, 0)).toBeTruthy();
+		expect(keyOf(send, 1)).toBe(keyOf(send, 0));
+		expect(new Set([0, 2, 3, 4].map((call) => keyOf(send, call))).size).toBe(4);
+	});
 
 	it('subscribes one account at the interval’s price, the subscription naming it, through Managed Payments', async () => {
 		const send = answering({ id: 'cs_1', url: 'https://checkout.stripe.test/cs_1' });

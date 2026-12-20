@@ -851,10 +851,21 @@ export type Database = {
 			admin_reports: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_restore_world: { Args: { p_world: string }; Returns: boolean };
 			admin_stats: { Args: { p_days: number }; Returns: Json };
-			admin_take_down: {
-				Args: { p_admin: string; p_kind: string; p_reason: string; p_world: string };
-				Returns: Json;
-			};
+			admin_take_down:
+				| {
+						Args: { p_admin: string; p_kind: string; p_reason: string; p_world: string };
+						Returns: Json;
+				  }
+				| {
+						Args: {
+							p_admin: string;
+							p_kind: string;
+							p_notice: string;
+							p_reason: string;
+							p_world: string;
+						};
+						Returns: Json;
+				  };
 			admin_takedowns: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_taken_down: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_transfer_world: { Args: { p_owner: string; p_world: string }; Returns: undefined };
@@ -1011,6 +1022,8 @@ export type Database = {
 				}[];
 			};
 			note_seen: { Args: Record<PropertyKey, never>; Returns: undefined };
+			photo_change_left: { Args: Record<PropertyKey, never>; Returns: boolean };
+			photo_shown_key: { Args: { p_account: string }; Returns: string };
 			profile: { Args: { p_cards: number; p_username: string }; Returns: Json };
 			public_card: { Args: { p_world_id: string }; Returns: string };
 			public_world: {

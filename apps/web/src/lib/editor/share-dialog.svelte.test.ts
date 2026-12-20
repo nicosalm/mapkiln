@@ -113,6 +113,22 @@ describe('share dialog', () => {
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
 	});
 
+	// Regression: an account signed up by email starts as Mapmaker, and two of them had one label.
+	it('tells apart two members of one name by their usernames', async () => {
+		const sharing = fakeSharing('owner');
+		sharing.people = [
+			...PEOPLE,
+			{ userId: 'dee', role: 'editor' as const, name: 'Bo Reyes', username: 'bo_reyes2' },
+		];
+		await shown(sharing);
+		await expect
+			.element(page.getByRole('button', { name: 'Can edit, change for Bo Reyes (@bo)' }))
+			.toBeVisible();
+		await expect
+			.element(page.getByRole('button', { name: 'Can edit, change for Bo Reyes (@bo_reyes2)' }))
+			.toBeVisible();
+	});
+
 	// Regression: the space before it was trimmed, and the name ran into it: "Ada Lane(you)".
 	it('sets "(you)" a space after one’s own name, and beside no one else’s', async () => {
 		await shown(fakeSharing('owner'));
@@ -141,10 +157,10 @@ describe('share dialog', () => {
 	it('changes a role and removes someone from each person’s menu, by keyboard', async () => {
 		const sharing = fakeSharing('owner');
 		await shown(sharing);
-		await page.getByRole('button', { name: 'Can edit, change for Bo Reyes' }).click();
+		await page.getByRole('button', { name: 'Can edit, change for Bo Reyes (@bo)' }).click();
 		await page.getByRole('menuitemradio', { name: 'Can view' }).click();
 		expect(sharing.setRole).toHaveBeenCalledWith('bo', 'viewer');
-		await page.getByRole('button', { name: 'Can edit, change for Bo Reyes' }).click();
+		await page.getByRole('button', { name: 'Can edit, change for Bo Reyes (@bo)' }).click();
 		await expect.element(page.getByRole('menu')).toBeVisible();
 		// Into the menu, then down past the second role to Remove, and choose it.
 		await userEvent.keyboard('{ArrowDown}');

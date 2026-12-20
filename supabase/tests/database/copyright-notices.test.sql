@@ -87,10 +87,11 @@ select pg_temp.notify(current_setting('t.fen')::uuid);
 select pg_temp.notify(current_setting('t.fen')::uuid);
 select pg_temp.notify(current_setting('t.fen')::uuid);
 select pg_temp.notify(current_setting('t.fen')::uuid);
-select is(
-  tests.hint_of($$ select pg_temp.notify(current_setting('t.fen')::uuid) $$),
-  'waiting',
-  'a world holds only so many notices waiting, from someone signed in or not'
+-- Regression: a world refused notices once five waited, and anyone could file five that a real
+-- claimant would then be refused behind.
+select lives_ok(
+  $$ select pg_temp.notify(current_setting('t.fen')::uuid) $$,
+  'a notice is taken however many already wait on the world'
 );
 
 -- The queue and the takedown

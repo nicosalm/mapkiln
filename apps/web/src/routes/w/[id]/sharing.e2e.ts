@@ -5,7 +5,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { codeSentTo, freshEmail, signIn } from '../../../lib/testing/accounts';
+import {
+	codeSentTo,
+	displayNameOf,
+	freshEmail,
+	signIn,
+	usernameOf,
+} from '../../../lib/testing/accounts';
 import { makeWorld } from '../../../lib/testing/new-world';
 
 const STROKE_STEPS = 20;
@@ -89,7 +95,7 @@ test('an invite link brings someone in through signing in; making them a viewer 
 
 	await page.getByRole('button', { name: 'Close' }).click();
 	await page.getByRole('button', { name: 'Share' }).click();
-	const name = email.split('@')[0];
+	const name = `${await displayNameOf(email)} (@${await usernameOf(email)})`;
 	const person = page.getByRole('button', { name: `Can edit, change for ${name}` });
 	await expect(person).toBeVisible();
 	await person.click();
@@ -163,7 +169,9 @@ test('an email invite joins the address it was sent to, and no one signed in wit
 	await page.getByRole('button', { name: 'Close' }).click();
 	await page.getByRole('button', { name: 'Share' }).click();
 	await expect(
-		page.getByRole('list', { name: 'Members' }).getByText(invitee.split('@')[0] as string),
+		page
+			.getByRole('list', { name: 'Members' })
+			.getByText(`@${await usernameOf(invitee)}`, { exact: true }),
 	).toBeVisible();
 	await expect(page.getByRole('list', { name: 'Invited by email' })).toHaveCount(0);
 });

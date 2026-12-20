@@ -79,6 +79,31 @@ export async function userIdOf(email: string): Promise<string> {
 	return user.id;
 }
 
+async function profileOf(email: string): Promise<{ display_name: string; username: string }> {
+	const id = await userIdOf(email);
+	const [profile] = (await (
+		await admin(`/rest/v1/profiles?id=eq.${id}&select=display_name,username`)
+	).json()) as { display_name: string; username: string }[];
+	if (!profile) throw new Error(`No profile for ${email}`);
+	return profile;
+}
+
+/** The display name an account goes by, which signing up by email never takes from the address. */
+export const displayNameOf = async (email: string) => (await profileOf(email)).display_name;
+
+export const usernameOf = async (email: string) => (await profileOf(email)).username;
+
+/**
+ * Makes an account with a name, as a provider that gives one does, so it is told apart by name
+ * from others signed up by email, who all start as Mapmaker. It then signs in by a code as any.
+ */
+export async function makeNamedAccount(email: string, name: string): Promise<void> {
+	await admin('/auth/v1/admin/users', {
+		method: 'POST',
+		body: JSON.stringify({ email, email_confirm: true, user_metadata: { full_name: name } }),
+	});
+}
+
 /** Gives someone a role in a world, as an invite will once there are invites. */
 export async function addMember(worldId: string, email: string, role: 'editor' | 'viewer') {
 	await admin('/rest/v1/world_members', {

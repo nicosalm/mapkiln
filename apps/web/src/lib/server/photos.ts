@@ -1,6 +1,7 @@
 // An account's photo on the server (PLAN D54): an upload is taken only as a square WebP image of
-// the one size the page prepares, stored in R2 under a new name before Postgres names it, and
-// deleted again where Postgres refuses it. Postgres has the room delete the one it replaces.
+// the one size the page prepares, while the day's changes last, stored in R2 under a new name
+// before Postgres names it, and deleted again where Postgres refuses it. Postgres has the room
+// delete the one it replaces. A photo is served only while it is the one its account shows.
 
 import { accountPhotoKey } from '@map/sync';
 import { PHOTO, type PhotoRefusal } from '../account/photo';
@@ -89,10 +90,23 @@ export async function storePhoto(
 	bytes: Uint8Array,
 ): Promise<{ key: string } | { refused: PhotoRefusal }> {
 	if (!isPhoto(bytes)) return { refused: 'invalid' };
+	const left = await supabase.rpc('photo_change_left');
+	if (left.error) return { refused: 'failed' };
+	if (left.data !== true) return { refused: 'photoChanges' };
 	const key = accountPhotoKey(accountId, freshName(), PHOTO.extension);
 	await blobs.put(key, bytes, { httpMetadata: { contentType: PHOTO.imageType } });
 	const { error } = await supabase.rpc('set_photo', { p_key: key });
 	if (!error) return { key };
 	await blobs.delete(key);
 	return { refused: error.hint === 'photoChanges' ? 'photoChanges' : 'failed' };
+}
+
+/** Whether the photo at a key is the one its account shows: a hidden one keeps its address. */
+export async function photoServed(
+	supabase: Supabase,
+	accountId: string,
+	key: string,
+): Promise<boolean> {
+	const { data, error } = await supabase.rpc('photo_shown_key', { p_account: accountId });
+	return !error && data === key;
 }

@@ -39,10 +39,12 @@ select is(
 );
 
 select set_config('t.plain', tests.create_user()::text, true);
-select is(
+-- Regression: an account signed up by email took its address before the @ as its username,
+-- which its public profile then showed to anyone.
+select matches(
   (select username from public.profiles where id = current_setting('t.plain')::uuid),
-  left(replace(current_setting('t.plain'), '-', '_'), private.username_max_length()),
-  'an account with no name from its provider takes its email before the @, cut to fit'
+  '^mapmaker[0-9]*$',
+  'an account with no name from its provider is given a plain username, never its email'
 );
 
 select set_config('t.ivan', gen_random_uuid()::text, true);
@@ -51,16 +53,16 @@ values (
   current_setting('t.ivan')::uuid, 'ivan_' || current_setting('t.tag') || '@test.invalid', 'authenticated', 'authenticated',
   jsonb_build_object('full_name', 'Иван Петров')
 );
-select is(
+select matches(
   (select username from public.profiles where id = current_setting('t.ivan')::uuid),
-  'ivan_' || current_setting('t.tag'),
-  'a name that reads as nothing gives way to the email before the @'
+  '^mapmaker[0-9]*$',
+  'a name that reads as nothing gives way to a plain username'
 );
 
 select set_config('t.staff', tests.create_user('MapKiln Staff')::text, true);
-select is(
+select matches(
   (select username from public.profiles where id = current_setting('t.staff')::uuid),
-  left(replace(current_setting('t.staff'), '-', '_'), private.username_max_length()),
+  '^mapmaker[0-9]*$',
   'as does a name using a reserved word'
 );
 select matches(

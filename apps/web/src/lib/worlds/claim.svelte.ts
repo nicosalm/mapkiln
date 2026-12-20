@@ -6,7 +6,8 @@ import { ensureLabelRecords, SCHEMA_VERSION } from '@map/doc';
 import { RoomProvider, type RoomSocket, type RoomState, roomPath } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
-import { accessToken, type CloudContext, claimCloudWorld, limitReached } from './cloud';
+import { NEW_WORLDS_PER_HOUR } from '../account/limits';
+import { accessToken, type CloudContext, claimCloudWorld, limitHint } from './cloud';
 import { listWorlds, removeWorld } from './world-list';
 import { DOC_PREFIX, fitWorldName } from './worlds';
 
@@ -18,6 +19,8 @@ export class Claims {
 	failed = $state(0);
 	/** Those of them the account had no room for: it holds as many worlds as it may. */
 	atLimit = $state(0);
+	/** Those refused because the account has made as many worlds as an hour allows. */
+	atRate = $state(0);
 	private listeners = new Set<() => void>();
 
 	/** Called whenever a world has moved to the account. */
@@ -34,11 +37,14 @@ export class Claims {
 		this.running = true;
 		this.failed = 0;
 		this.atLimit = 0;
+		this.atRate = 0;
 		this.remaining = worlds.length;
 		try {
 			for (const world of worlds) {
 				const claimed = await claimWorld(cloud, world.id, world.name).catch((error: unknown) => {
-					if (limitReached(error) === 'maxWorlds') this.atLimit += 1;
+					const hint = limitHint(error);
+					if (hint === 'maxWorlds') this.atLimit += 1;
+					if (hint === 'newWorlds') this.atRate += 1;
 					return false;
 				});
 				if (claimed) {
@@ -63,15 +69,17 @@ export const claims = new Claims();
  * simply theirs in this browser again.
  */
 export function claimNotice(
-	{ failed, atLimit }: Pick<Claims, 'failed' | 'atLimit'>,
+	{ failed, atLimit, atRate }: Pick<Claims, 'failed' | 'atLimit' | 'atRate'>,
 	signedIn: boolean,
 ): string | undefined {
 	if (failed === 0 || !signedIn) return undefined;
 	const which =
 		failed === 1 ? 'A world in this browser is' : `${failed} worlds in this browser are`;
-	return atLimit === failed
-		? `${which} not in your account: it holds as many worlds as it can. Move one to the trash to make room.`
-		: `${which} not in your account yet: the server could not be reached.`;
+	if (atLimit === failed)
+		return `${which} not in your account: it holds as many worlds as it can. Move one to the trash to make room.`;
+	if (atRate === failed)
+		return `${which} not in your account yet: an account can make ${NEW_WORLDS_PER_HOUR} worlds an hour. Try again later.`;
+	return `${which} not in your account yet: the server could not be reached.`;
 }
 
 /** Makes one guest world a cloud world and sends it whole. True once the room has stored it all. */
