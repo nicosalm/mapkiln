@@ -2,6 +2,8 @@
 // square WebP image of one size, cropped and scaled in the browser, kept in R2 and served from
 // MapKiln's own address. Read by the page and the server alike.
 
+import { couldNot } from '../failures';
+
 export const PHOTO = {
 	/** The photo's side: the largest avatar is 96 points, so 192 pixels on a dense screen, under it. */
 	sidePx: 256,
@@ -27,7 +29,7 @@ export type PhotoRefusal = (typeof PHOTO_REFUSALS)[number];
 export const PHOTO_MESSAGES: Record<PhotoRefusal, string> = {
 	photoChanges: `You can change your photo ${PHOTO_CHANGES_PER_DAY} times a day. Try again tomorrow.`,
 	invalid: 'That file could not be read as a photo. Choose a JPEG, PNG or WebP image.',
-	failed: 'The photo could not be saved. Try again.',
+	failed: couldNot('save the photo'),
 };
 
 export function isPhotoRefusal(value: unknown): value is PhotoRefusal {

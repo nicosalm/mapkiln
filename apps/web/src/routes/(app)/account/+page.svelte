@@ -29,6 +29,7 @@
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
+	import { TRY_AGAIN } from '#lib/failures.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
 	import { notify } from '#lib/notify.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
@@ -78,9 +79,9 @@
 			await downloadAccountArchive(signedInTo.cloud, signedInTo.account);
 			notify.success('Export downloaded');
 		} catch (error) {
-			notify.error('The export did not finish', {
+			notify.error('Could not export everything', {
 				description:
-					error instanceof WorldNotArchivedError ? `“${error.worldName}” could not be read from your account. Try again.` : 'Try again.',
+					error instanceof WorldNotArchivedError ? `“${error.worldName}” could not be read from your account. ${TRY_AGAIN}` : TRY_AGAIN,
 			});
 		} finally {
 			exporting = false;
@@ -96,11 +97,12 @@
 			notify.success('Your account is deleted.');
 			await goto('/', { replace: true });
 		} catch (error) {
-			notify.error(
-				error instanceof CloudError && error.hint === SUBSCRIBED_HINT
-					? 'Cancel Supporter in Manage billing before deleting your account.'
-					: 'Your account was not deleted. Try again.',
-			);
+			notify.error('Could not delete your account', {
+				description:
+					error instanceof CloudError && error.hint === SUBSCRIBED_HINT
+						? 'Cancel Supporter in Manage billing first.'
+						: TRY_AGAIN,
+			});
 		} finally {
 			deleting = false;
 		}
@@ -346,7 +348,7 @@
 									void settings?.confirmTwoFactor(twoFactorCode);
 								}}
 							>
-								<p>Scan this with your authenticator app, or enter the key below in it, then enter the code it shows.</p>
+								<p>Scan this code with your authenticator app, or enter the key below. Then enter the code the app shows.</p>
 								<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
 								<div class="flex max-w-md flex-col gap-1.5">
 									<label for="two-factor-key" class="text-sm font-medium">Key</label>

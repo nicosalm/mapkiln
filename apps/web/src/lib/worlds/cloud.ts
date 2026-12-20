@@ -8,6 +8,7 @@ import type { Quota } from '../account/entitlements';
 import { NEW_WORLDS_PER_HOUR } from '../account/limits';
 import { photoUrl } from '../account/photo';
 import type { Account, AccountSession } from '../account/session.svelte';
+import { couldNot } from '../failures';
 import type { Supabase } from '../supabase/types';
 
 export interface CloudContext {
@@ -406,5 +407,5 @@ export async function sendEmailInvite(
 	});
 	if (response.ok) return;
 	const body = (await response.json().catch(() => undefined)) as { message?: string } | undefined;
-	throw new ShownError(body?.message ?? 'The invite could not be sent.');
+	throw new ShownError(body?.message ?? couldNot('send the invite'));
 }

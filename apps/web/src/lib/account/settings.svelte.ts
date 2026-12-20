@@ -2,6 +2,7 @@
 // website, the photo on their avatar or their identicon in its place, and their passkeys. The ways they sign in are read from
 // their Supabase user.
 import type { PasskeyListItem, UserIdentity } from '@supabase/supabase-js';
+import { couldNot } from '../failures';
 import { notify } from '../notify';
 import type { Supabase } from '../supabase/types';
 import {
@@ -78,7 +79,7 @@ const CHECK_VIOLATION = '23514';
 type HintedRefusal = 'reserved' | 'nameChanges';
 type UsernameRefusal = HintedRefusal | 'taken' | 'invalid';
 
-const NAME_CHANGES = `Your display name and username can change ${NAME_CHANGES_PER_DAY} times a day between them. Try again tomorrow.`;
+const NAME_CHANGES = `You can change your display name and username ${NAME_CHANGES_PER_DAY} times a day in total. Try again tomorrow.`;
 /** A username's form, as its field says it. */
 export const USERNAME_FORM = `${USERNAME_MIN_LENGTH} to ${USERNAME_MAX_LENGTH} lowercase letters, numbers and underscores.`;
 export const NAME_REFUSED: Record<HintedRefusal, string> = {
@@ -88,7 +89,7 @@ export const NAME_REFUSED: Record<HintedRefusal, string> = {
 export const USERNAME_REFUSED: Record<UsernameRefusal, string> = {
 	reserved: 'That username is reserved. Choose another.',
 	taken: 'That username is taken. Choose another.',
-	invalid: 'Usernames cannot have those characters or that length.',
+	invalid: `Use ${USERNAME_FORM}`,
 	nameChanges: NAME_CHANGES,
 };
 
@@ -170,8 +171,6 @@ export function websiteOf(typed: string): { website: string | null } | 'invalid'
 
 export const WEBSITE_INVALID = `Enter a web address, such as example.com, of up to ${WEBSITE_MAX_LENGTH} characters.`;
 
-const SAVE_FAILED = 'That did not save. Try again.';
-const TWO_FACTOR_FAILED = 'Two-factor did not change. Try again.';
 const WRONG_CODE = 'That code is not right. Check your authenticator app and try again.';
 /** How the authenticator app is named among the account's factors; Supabase wants one name each. */
 const AUTHENTICATOR_NAME = 'Authenticator app';
@@ -192,7 +191,6 @@ export interface TwoFactorEnrollment {
 	qrCode: string;
 	secret: string;
 }
-const PASSKEY_FAILED = 'The passkey was not added. Try again.';
 /** A person closing the browser's passkey prompt is not an error worth a message. */
 const CANCELLED_PASSKEY = 'NotAllowedError';
 
@@ -232,7 +230,7 @@ export class AccountSettings {
 	}
 
 	async saveName(displayName: string): Promise<void> {
-		await this.run('displayName', SAVE_FAILED, async () => {
+		await this.run('displayName', couldNot('save your display name'), async () => {
 			const written = await writeDisplayName(this.client, this.userId, displayName);
 			if (written === 'failed') return false;
 			if (written !== 'saved') return NAME_REFUSED[written];
@@ -243,7 +241,7 @@ export class AccountSettings {
 	}
 
 	async saveUsername(username: string): Promise<void> {
-		await this.run('username', SAVE_FAILED, async () => {
+		await this.run('username', couldNot('save your username'), async () => {
 			const written = await writeUsername(this.client, this.userId, username);
 			if (written === 'failed') return false;
 			if (written !== 'saved') return USERNAME_REFUSED[written];
@@ -254,7 +252,7 @@ export class AccountSettings {
 	}
 
 	async saveBio(typed: string): Promise<void> {
-		await this.run('bio', SAVE_FAILED, async () => {
+		await this.run('bio', couldNot('save your bio'), async () => {
 			const { outcome } = await writeProfile(this.client, this.userId, { bio: bioOf(typed) });
 			if (outcome !== 'saved') return false;
 			await this.onProfileSaved();
@@ -264,7 +262,7 @@ export class AccountSettings {
 	}
 
 	async saveWebsite(typed: string): Promise<void> {
-		await this.run('website', SAVE_FAILED, async () => {
+		await this.run('website', couldNot('save your website'), async () => {
 			const kept = websiteOf(typed);
 			if (kept === 'invalid') return WEBSITE_INVALID;
 			const { outcome } = await writeProfile(this.client, this.userId, kept);
@@ -296,7 +294,7 @@ export class AccountSettings {
 
 	/** Shows the uploaded photo on the avatar, or the identicon in its place. */
 	async showPhoto(shown: boolean): Promise<void> {
-		await this.run('avatar', SAVE_FAILED, async () => {
+		await this.run('avatar', couldNot('change your avatar'), async () => {
 			const { error } = await this.client.rpc('show_photo', { p_shown: shown });
 			if (error) return false;
 			await this.onProfileSaved();
@@ -306,7 +304,7 @@ export class AccountSettings {
 
 	/** Deletes the uploaded photo: the identicon stands in its place. */
 	async removePhoto(send: typeof fetch = fetch): Promise<void> {
-		await this.run('avatar', SAVE_FAILED, async () => {
+		await this.run('avatar', couldNot('remove your photo'), async () => {
 			const response = await send(PHOTO_API, { method: 'DELETE' });
 			if (!response.ok) return false;
 			await this.onProfileSaved();
@@ -315,7 +313,7 @@ export class AccountSettings {
 	}
 
 	async addPasskey(): Promise<void> {
-		await this.run('signIn', PASSKEY_FAILED, async () => {
+		await this.run('signIn', couldNot('add the passkey'), async () => {
 			try {
 				const { error } = await this.client.auth.registerPasskey();
 				if (error) return error.name === CANCELLED_PASSKEY;
@@ -328,7 +326,7 @@ export class AccountSettings {
 	}
 
 	async removePasskey(passkeyId: string): Promise<void> {
-		await this.run('signIn', SAVE_FAILED, async () => {
+		await this.run('signIn', couldNot('remove the passkey'), async () => {
 			const { error } = await this.client.auth.passkey.delete({ passkeyId });
 			if (error) return false;
 			await this.loadPasskeys();
@@ -338,7 +336,7 @@ export class AccountSettings {
 
 	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
 	async startTwoFactor(): Promise<void> {
-		await this.run('signIn', TWO_FACTOR_FAILED, async () => {
+		await this.run('signIn', couldNot('turn on two-factor authentication'), async () => {
 			const { data: factors } = await this.client.auth.mfa.listFactors();
 			for (const stale of factors?.all.filter((factor) => factor.status === 'unverified') ?? []) {
 				await this.client.auth.mfa.unenroll({ factorId: stale.id });
@@ -385,7 +383,7 @@ export class AccountSettings {
 	async turnOffTwoFactor(): Promise<void> {
 		const factorId = this.twoFactorId;
 		if (!factorId) return;
-		await this.run('signIn', TWO_FACTOR_FAILED, async () => {
+		await this.run('signIn', couldNot('turn off two-factor authentication'), async () => {
 			const { error } = await this.client.auth.mfa.unenroll({ factorId });
 			if (error) return false;
 			await this.client.auth.refreshSession();

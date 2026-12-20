@@ -76,7 +76,7 @@ export function claimNotice(
 	const which =
 		failed === 1 ? 'A world in this browser is' : `${failed} worlds in this browser are`;
 	if (atLimit === failed)
-		return `${which} not in your account: it holds as many worlds as it can. Move one to the trash to make room.`;
+		return `${which} not added to your account because your account has reached its world limit. Move one to the trash to make room.`;
 	if (atRate === failed)
 		return `${which} not in your account yet: an account can make ${NEW_WORLDS_PER_HOUR} worlds an hour. Try again later.`;
 	return `${which} not in your account yet: the server could not be reached.`;

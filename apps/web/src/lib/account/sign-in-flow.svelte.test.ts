@@ -97,7 +97,7 @@ describe('sign-in flow', () => {
 			signInWithOtp: vi.fn().mockRejectedValue(new Error('network')),
 		});
 		await flow.sendCode('ada@example.com');
-		expect(flow.error).toBe('Signing in did not work. Try again.');
+		expect(flow.error).toBe('Could not sign in. Try again.');
 		expect(flow.busy).toBe(false);
 	});
 

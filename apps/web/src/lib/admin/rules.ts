@@ -58,7 +58,7 @@ export const RULE_GROUPS: readonly RuleGroup[] = [
 		rules: [
 			'Signing up takes an emailed code or a sign-in provider, and passes a Turnstile check against bots.',
 			`An account can make ${NEW_WORLDS_PER_HOUR} worlds an hour.`,
-			`A display name and username can change ${NAME_CHANGES_PER_DAY} times a day between them.`,
+			`A display name and username can change ${NAME_CHANGES_PER_DAY} times a day in total.`,
 			'Names that would read as staff or as MapKiln are reserved.',
 		],
 	},

@@ -36,6 +36,8 @@ export const NEW_WORLDS_PER_HOUR = 20;
 /** Days an account waits from sign-up before it lists a world, and before it votes (PLAN D130). */
 export const LISTING_ACCOUNT_DAYS = 3;
 export const VOTING_ACCOUNT_DAYS = 1;
+/** Named and restore versions a world can save in any 24 hours (`private.versions_per_world_per_day()`). */
+export const VERSIONS_PER_WORLD_PER_DAY = 100;
 /** Worlds an account may flag in a day (`private.flags_per_day()`). */
 export const FLAGS_PER_DAY = 5;
 

@@ -56,6 +56,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 **Toasts**
 
 - All toasts go through `notify` (`#lib/notify.ts`: success / info / warning / error with fixed durations), rendered by the single themed `<Toaster>` in the root layout. Never call `svelte-sonner` directly.
+- Error messages use the wording in `#lib/failures.ts`. Say what failed ("Could not save the photo", `couldNot`), then what to do next (`TRY_AGAIN`, `CHECK_CONNECTION`, `RELOAD_TO_UPDATE`). Name the action instead of writing "That did not work". Never show an error's own message to the user.
 
 **Imports**
 

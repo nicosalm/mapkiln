@@ -10,6 +10,7 @@
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { Textarea } from '../components/ui/textarea/index.js';
 	import NoticeForm from '../copyright/notice-form.svelte';
+	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { RADIO } from '../styles/surfaces.js';
 	import { ShownError } from '../worlds/cloud';
@@ -53,7 +54,7 @@
 			notify.success('Reported for review');
 		} catch (error) {
 			notify.error('Could not send the report', {
-				description: error instanceof ShownError ? error.message : 'Try again.',
+				description: error instanceof ShownError ? error.message : TRY_AGAIN,
 			});
 		} finally {
 			busy = false;

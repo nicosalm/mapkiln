@@ -167,7 +167,9 @@ describe('the answer to a copyright takedown', () => {
 		});
 		await fill(ANSWER);
 		await page.getByRole('button', { name: 'Send counter-notice' }).click();
-		await expect.poll(() => said(page.getByRole('alert'))).toContain('was not sent');
+		await expect
+			.poll(() => said(page.getByRole('alert')))
+			.toContain('Could not send the counter-notice');
 		expect(onanswered).not.toHaveBeenCalled();
 	});
 

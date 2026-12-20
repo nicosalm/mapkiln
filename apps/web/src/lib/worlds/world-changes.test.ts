@@ -52,7 +52,9 @@ describe('WorldChanges', () => {
 			throw new Error('refused');
 		}, 'Could not restore this world');
 		expect(failed).toBe(false);
-		expect(told.error).toHaveBeenCalledWith('Could not restore this world');
+		expect(told.error).toHaveBeenCalledWith('Could not restore this world', {
+			description: 'Try again.',
+		});
 		expect(relist).not.toHaveBeenCalled();
 		expect(changes.busy).toBe(false);
 	});

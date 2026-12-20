@@ -6,6 +6,7 @@ import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { FLAG_NOTE_MAX_LENGTH } from '#lib/account/limits.js';
+import { TRY_AGAIN } from '#lib/failures.js';
 import { GALLERY_REFUSALS } from '#lib/gallery/refusals.js';
 import { ACCOUNT_REASONS, ACCOUNT_REPORT_KINDS } from '#lib/reports/reports.js';
 import { declaresAtMost, JSON_MAX_BYTES, TOO_LARGE } from '#lib/server/body.js';
@@ -28,7 +29,6 @@ const HTTP = {
 	tooMany: 429,
 	failed: 500,
 } as const;
-const FAILED = 'The account could not be reported.';
 /** Postgres's refusals, by SQLSTATE and the limit a refusal names in its hint, as this route answers them. */
 const REFUSALS: Record<string, { status: number; message: string }> = {
 	'42501': { status: HTTP.forbidden, message: 'Sign in to report an account.' },
@@ -53,7 +53,7 @@ export const POST: RequestHandler = async ({ request, params, cookies, url }) =>
 	if (error) {
 		const refusal = REFUSALS[error.hint ? `${error.code} ${error.hint}` : error.code] ?? {
 			status: HTTP.failed,
-			message: FAILED,
+			message: TRY_AGAIN,
 		};
 		return json({ message: refusal.message }, { status: refusal.status });
 	}

@@ -11,6 +11,7 @@
 	import Busy from '#lib/components/busy.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { CHECK_CONNECTION, couldNot } from '#lib/failures.js';
 	import { acceptInvite, cloudContext } from '#lib/worlds/cloud.js';
 	import { joinRefusal } from '#lib/worlds/join.js';
 	import { joinTokenOf } from '#lib/worlds/links.js';
@@ -91,12 +92,12 @@
 		{:else if step === 'expired'}
 			<p role="alert">This invite link no longer works. Ask whoever sent it for a new one.</p>
 		{:else if step === 'full'}
-			<p role="alert">This world has as many editors as its owner’s plan allows. Ask its owner to make room, or for a link to view it.</p>
+			<p role="alert">This world has reached its owner’s editor limit. Ask the owner to free up an editor spot, or to send you a link to view it.</p>
 		{:else if step === 'other-email'}
 			<p role="alert">This invite was sent to another email address. Sign in with that address to join.</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => void accountSession.signOut().then(() => (step = 'sign-in'))}>Sign out</Button>
 		{:else if step === 'failed'}
-			<p role="alert">Could not join this world. Check your connection and try again.</p>
+			<p role="alert">{couldNot('join this world', CHECK_CONNECTION)}</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => code && void join(code)}>Try again</Button>
 		{:else if step === 'no-code'}
 			<p role="alert">This invite link is incomplete. Check that it was copied whole.</p>

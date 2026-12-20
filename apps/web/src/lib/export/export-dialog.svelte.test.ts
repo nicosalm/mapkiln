@@ -1,9 +1,10 @@
 import '../../routes/layout.css';
 import axe from 'axe-core';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { Editor } from '../editor/editor.svelte';
+import { notify } from '../notify';
 import PagePart from '../testing/page-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import ExportDialog from './export-dialog.svelte';
@@ -13,6 +14,21 @@ const HALF_M = 300_000;
 const CORRIDOR_M = 20_000;
 
 const FREE = { maxPngPx: 4096, svg: false };
+
+/** The error the next export throws. When unset, exports run normally. */
+const failing = vi.hoisted(() => ({ with: undefined as Error | undefined }));
+vi.mock('./export', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('./export')>();
+	const failOr =
+		<Args extends unknown[]>(run: (...args: Args) => Promise<Blob>) =>
+		(...args: Args) =>
+			failing.with ? Promise.reject(failing.with) : run(...args);
+	return {
+		...actual,
+		exportImage: failOr(actual.exportImage),
+		exportVector: failOr(actual.exportVector),
+	};
+});
 
 async function shown(format: 'image' | 'vector', plan: Record<string, unknown> = {}) {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -113,5 +129,22 @@ describe('the export dialog', () => {
 		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
 		editor.waitingSince = undefined;
 		await expect.element(page.getByRole('button', { name: 'Export' })).toBeEnabled();
+	});
+
+	// Regression: a failed export showed the raw error text, such as "2D canvas context unavailable".
+	it.each([
+		['image', 'Nothing was downloaded. Try again, or choose a smaller size.'],
+		['vector', 'Nothing was downloaded. Try again.'],
+	] as const)('uses standard wording when an %s export fails', async (format, description) => {
+		const said = vi.spyOn(notify, 'error').mockImplementation(() => 0);
+		failing.with = new Error('2D canvas context unavailable');
+		onTestFinished(() => {
+			said.mockRestore();
+			failing.with = undefined;
+		});
+		await shown(format);
+		await page.getByRole('button', { name: 'Export' }).click();
+		await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
+		expect(said.mock.calls[0]).toEqual(['Could not export the map', { description }]);
 	});
 });

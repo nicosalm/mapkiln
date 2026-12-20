@@ -60,7 +60,7 @@ describe('paintStarter', () => {
 describe('refusedError', () => {
 	it('tells an app or a server that is behind as such, and anything else as a world not there', () => {
 		expect(refusedError('w', 'update-app')).toBeInstanceOf(VersionMismatchError);
-		expect(refusedError('w', 'update-app').message).toBe('Reload to update MapKiln.');
+		expect(refusedError('w', 'update-app').message).toBe('Reload the page to update MapKiln.');
 		expect(refusedError('w', 'server-behind')).toBeInstanceOf(VersionMismatchError);
 		expect(refusedError('w', 'server-behind').message).toBe(
 			'MapKiln is being updated. Try again in a minute.',

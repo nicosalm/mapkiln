@@ -3,7 +3,6 @@
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import PenToolIcon from '@lucide/svelte/icons/pen-tool';
-	import { NewerSchemaError } from '@map/doc';
 	import { SITE } from '@map/shared';
 	import { canWrite } from '@map/sync';
 	import { onDestroy, onMount, tick } from 'svelte';
@@ -62,6 +61,7 @@
 	import { allowanceOf, EVERYTHING, type ExportAllowance, type Exporter } from '#lib/export/allowance.js';
 	import type { ExportFormat } from '#lib/export/export.js';
 	import ExportDialog from '#lib/export/export-dialog.svelte';
+	import { TRY_AGAIN } from '#lib/failures.js';
 	import { type FlagKind, myFlag } from '#lib/gallery/flags.js';
 	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
 	import VoteButton from '#lib/gallery/vote-button.svelte';
@@ -73,6 +73,7 @@
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
+	import { type OpenFailure, openFailure } from '#lib/worlds/open-failure.js';
 	import { openForPage } from '#lib/worlds/opening.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
@@ -85,7 +86,6 @@
 		openListedWorld,
 		openWorld,
 		renameWorld,
-		VersionMismatchError,
 		WorldNotFoundError,
 	} from '#lib/worlds/worlds.js';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -94,7 +94,7 @@
 
 	let { data }: PageProps = $props();
 
-	type LoadState = { status: 'loading' } | { status: 'ready'; editor: Editor } | { status: 'missing' } | { status: 'error'; message: string };
+	type LoadState = { status: 'loading' } | { status: 'ready'; editor: Editor } | OpenFailure;
 
 	let current = $state.raw<LoadState>({ status: 'loading' });
 	let canvas = $state<MapCanvas>();
@@ -188,7 +188,7 @@
 			await renameWorld(editor.world.summary.id, editor.name);
 		} catch {
 			editor.retitle(before);
-			notify.error('Could not rename this world');
+			notify.error('Could not rename this world', { description: TRY_AGAIN });
 		}
 	}
 
@@ -373,9 +373,8 @@
 			await downloadWorldFile(world);
 			notify.success('Backup downloaded');
 		} catch (error) {
-			notify.error('Could not export this world', {
-				description: error instanceof Error ? error.message : undefined,
-			});
+			console.error('Exporting the backup failed', error);
+			notify.error('Could not export the backup', { description: TRY_AGAIN });
 		}
 	}
 
@@ -466,10 +465,7 @@
 				void fetchAheadForOffline();
 			})
 			.catch((error: unknown) => {
-				if (error instanceof WorldNotFoundError) current = { status: 'missing' };
-				else if (error instanceof NewerSchemaError || error instanceof VersionMismatchError)
-					current = { status: 'error', message: error.message };
-				else current = { status: 'error', message: 'This world could not be opened.' };
+				current = openFailure(error);
 			});
 
 		const toolKeys = Object.fromEntries(TOOLS.map((tool) => [tool.shortcut, run((editor) => (editor.tool = tool.id))]));

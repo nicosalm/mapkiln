@@ -67,7 +67,7 @@
 							<ToggleGroup.Item value={option.id}>{option.label}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
-					<p id="settings-units-hint" class="text-fg-muted text-xs">What the scale bar, measurements and printed maps are written in.</p>
+					<p id="settings-units-hint" class="text-fg-muted text-xs">Units for the scale bar, measurements and printed maps.</p>
 				</div>
 			</section>
 			{#each SETTING_GROUPS as group (group.id)}

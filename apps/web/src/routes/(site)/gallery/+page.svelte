@@ -11,6 +11,7 @@
 	import { GALLERY_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { TRY_AGAIN } from '#lib/failures.js';
 	import { cardVote, FIRST_SCREEN_CARDS, GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { galleryHref } from '#lib/gallery/pages.js';
@@ -38,7 +39,7 @@
 				if (!client) throw new Error('No cloud to change the world in');
 				await setVisibility(client, worldId, visibility);
 			} catch {
-				notify.error('Could not change the visibility', { description: 'Try again.' });
+				notify.error('Could not change the visibility', { description: TRY_AGAIN });
 				return;
 			}
 			notify.success(`${name} is now ${VISIBILITY_LABELS[visibility].toLowerCase()}`);

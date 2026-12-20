@@ -317,7 +317,7 @@
 			await exportWorld(world.id);
 		} catch {
 			notify.error('Could not export this world', {
-				description: 'Open it and export from the editor to save what this browser has.',
+				description: 'Open the world and export it from the editor.',
 			});
 			return;
 		} finally {

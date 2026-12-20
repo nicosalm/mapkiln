@@ -1,4 +1,5 @@
 // Changes made to worlds from their list: one at a time, each followed by the list read again.
+import { TRY_AGAIN } from '../failures';
 import { notify } from '../notify';
 import { newWorldRefusal } from './cloud';
 
@@ -22,7 +23,7 @@ export class WorldChanges {
 			} catch (error) {
 				const refusal = newWorldRefusal(error);
 				if (refusal) notify.error(refusal.title, { description: refusal.description });
-				else notify.error(failure);
+				else notify.error(failure, { description: TRY_AGAIN });
 				return false;
 			}
 			await this.relist().catch((error: unknown) =>

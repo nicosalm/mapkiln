@@ -8,6 +8,7 @@
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { Textarea } from '../components/ui/textarea/index.js';
+	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import type { Supabase } from '../supabase/types';
 	import { cloudWorldDescription, describeCloudWorld } from '../worlds/cloud';
@@ -31,7 +32,7 @@
 				read = true;
 			},
 			() => {
-				notify.error('Could not read the description', { description: 'Try again.' });
+				notify.error('Could not load the description', { description: TRY_AGAIN });
 				open = false;
 			},
 		);
@@ -44,7 +45,7 @@
 			await describeCloudWorld(client, worldId, text);
 			open = false;
 		} catch {
-			notify.error('Could not save the description', { description: 'Try again.' });
+			notify.error('Could not save the description', { description: TRY_AGAIN });
 		} finally {
 			saving = false;
 		}

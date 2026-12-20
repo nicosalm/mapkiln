@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as Y from 'yjs';
+import { VERSIONS_PER_WORLD_PER_DAY } from '../account/limits';
 import { notify } from '../notify';
 import PagePart from '../testing/page-part.svelte';
 import { TOO_MANY_VERSIONS, VERSION_FORM } from '../worlds/versions';
@@ -69,7 +70,10 @@ function history(named: string, at: number) {
 	];
 }
 
-async function shown(marks?: WorldMarks, { atLimit = false } = {}) {
+async function shown(
+	marks?: WorldMarks,
+	{ atLimit = false, failWith }: { atLimit?: boolean; failWith?: Error } = {},
+) {
 	const doc = createWorldDoc(INIT);
 	const session = createSession(doc, 'ada');
 	paint(session, 'op_kept', 0);
@@ -83,6 +87,7 @@ async function shown(marks?: WorldMarks, { atLimit = false } = {}) {
 			const method = init?.method ?? 'GET';
 			sent.push({ method, form: init?.body instanceof FormData ? init.body : undefined });
 			if (method === 'GET') return new Response(version as BodyInit);
+			if (failWith) throw failWith;
 			return atLimit
 				? new Response(null, { status: TOO_MANY_VERSIONS })
 				: new Response(JSON.stringify({ id: crypto.randomUUID() }));
@@ -184,6 +189,27 @@ describe('version history', () => {
 		await page.getByRole('button', { name: 'Restore this version' }).click();
 		await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
 		expect(said.mock.calls[0]?.[0]).toBe('Daily version limit reached');
+		expect(said.mock.calls[0]?.[1]?.description).toContain(
+			`${VERSIONS_PER_WORLD_PER_DAY} versions a day`,
+		);
+		expect(strokes(doc)).toEqual(['op_kept', 'op_since']);
+	});
+	// Regression: a failed restore showed the raw error text.
+	it('uses standard wording when a restore fails', async () => {
+		const said = vi.spyOn(notify, 'error').mockImplementation(() => 0);
+		onTestFinished(() => {
+			said.mockRestore();
+		});
+		const { doc, versions } = await shown(undefined, {
+			failWith: new TypeError('Failed to fetch'),
+		});
+		await versions.getByRole('button', { name: /Before the war/ }).click();
+		await page.getByRole('button', { name: 'Restore this version' }).click();
+		await vi.waitFor(() => expect(said).toHaveBeenCalledOnce());
+		expect(said.mock.calls[0]).toEqual([
+			'Could not restore the version',
+			{ description: 'Nothing was changed. Try again.' },
+		]);
 		expect(strokes(doc)).toEqual(['op_kept', 'op_since']);
 	});
 });

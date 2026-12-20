@@ -1,6 +1,7 @@
 // Grant codes as the person redeeming one meets them (PLAN D88): typed in account settings or
 // followed from a /redeem link, and sent through the app's server, which holds tries to a few a
 // minute for each account and each address before Postgres claims the code.
+import { couldNot } from '../failures';
 import type { PaidTier } from './plan';
 
 export const REDEEM_PATH = '/redeem';
@@ -17,7 +18,7 @@ export const REDEEM_MESSAGES = {
 	nothing: 'That code does not work. Check it, or ask whoever gave it to you.',
 	already: 'This account has already redeemed that code.',
 	tooFast: 'Too many tries. Wait a minute, then try again.',
-	failed: 'That did not work. Try again.',
+	failed: couldNot('redeem the code'),
 } as const;
 
 /** Redeems a code for the person signed in; what it gave, or why it gave nothing. */

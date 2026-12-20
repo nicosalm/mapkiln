@@ -6,6 +6,7 @@
 	import { COUNTER_NOTICE_WAIT } from '../account/limits';
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
+	import { couldNot } from '../failures';
 	import type { Supabase } from '../supabase/types';
 	import NoticeFields, { type NoticeField } from './notice-fields.svelte';
 	import { type CopyrightTakedown, CounterNoticeSchema, fileCounterNotice } from './notices';
@@ -23,8 +24,8 @@
 	];
 	const SIGNATURE: NoticeField[] = [{ key: 'signature', label: 'Signature: your full name' }];
 	const DAY = new Intl.DateTimeFormat('en-US', { dateStyle: 'long' });
-	const INVALID = 'Fill in every part.';
-	const FAILED = 'The counter-notice was not sent. Try again.';
+	const INVALID = 'Fill in every field.';
+	const FAILED = couldNot('send the counter-notice');
 
 	let values = $state<Record<string, string>>({});
 	let busy = $state(false);

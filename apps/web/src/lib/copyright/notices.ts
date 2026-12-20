@@ -4,6 +4,7 @@
 
 import { z } from 'zod';
 import { NOTICE_LINE_MAX_LENGTH, NOTICE_TEXT_MAX_LENGTH } from '../account/limits';
+import { couldNot } from '../failures';
 import type { Supabase } from '../supabase/types';
 import { check } from '../worlds/cloud';
 import { worldNamedBy } from '../worlds/links';
@@ -42,10 +43,10 @@ export const NOTICE_SENT = 'Notice sent';
 
 /** What the server says of a notice it did not take. */
 export const NOTICE_MESSAGES = {
-	invalid: 'Fill in every part, and give the world’s address as its link shows it.',
+	invalid: 'Fill in every field, and paste the world’s link exactly as it appears.',
 	noWorld: 'No world is at that link.',
 	tooFast: 'Too many notices at once. Wait a minute, then send it again.',
-	failed: 'The notice was not sent. Try again.',
+	failed: couldNot('send the notice'),
 } as const;
 
 /** Sends a notice; what to say where it was not taken. */

@@ -9,6 +9,7 @@
 	import { untrack } from 'svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
+	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import { galleryRefusal } from './refusals';
@@ -54,7 +55,7 @@
 			voted = !up;
 			votes += up ? -1 : 1;
 			notify.error(up ? 'Could not vote' : 'Could not take the vote back', {
-				description: galleryRefusal(error) ?? 'Try again.',
+				description: galleryRefusal(error) ?? TRY_AGAIN,
 			});
 		} finally {
 			busy = false;

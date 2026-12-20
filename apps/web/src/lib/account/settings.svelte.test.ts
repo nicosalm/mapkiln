@@ -144,7 +144,10 @@ describe('account settings', () => {
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
 		await settings.saveName('Ada');
-		expect(settings.error).toEqual({ at: 'displayName', text: 'That did not save. Try again.' });
+		expect(settings.error).toEqual({
+			at: 'displayName',
+			text: 'Could not save your display name. Try again.',
+		});
 		expect(saved).not.toHaveBeenCalled();
 	});
 
@@ -271,7 +274,7 @@ describe('account settings', () => {
 			async () => {},
 		);
 		await failed.addPasskey();
-		expect(failed.error).toEqual({ at: 'signIn', text: 'The passkey was not added. Try again.' });
+		expect(failed.error).toEqual({ at: 'signIn', text: 'Could not add the passkey. Try again.' });
 	});
 });
 

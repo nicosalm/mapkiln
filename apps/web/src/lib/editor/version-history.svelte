@@ -10,12 +10,13 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { tick } from 'svelte';
 	import { UNNAMED_USER } from '../account/initials';
-	import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
+	import { VERSIONS_PER_WORLD_PER_DAY, WORLD_NAME_MAX_LENGTH } from '../account/limits';
 	import { MARK_LABELS } from '../account/marks';
 	import Avatar from '../components/account/avatar.svelte';
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import { Input } from '../components/ui/input/index.js';
+	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
@@ -80,6 +81,8 @@
 	}
 
 	const DAILY_LIMIT = 'Daily version limit reached';
+	const DAILY_LIMIT_WHY = `Each world can save ${VERSIONS_PER_WORLD_PER_DAY} versions a day.`;
+	const NOTHING_CHANGED = 'Nothing was changed.';
 	const atLimit = (error: unknown) => error instanceof VersionError && error.reason === 'limit';
 
 	async function save(event: SubmitEvent): Promise<void> {
@@ -93,7 +96,8 @@
 			stopNaming();
 			await load();
 		} catch (error) {
-			notify.error(atLimit(error) ? DAILY_LIMIT : 'Could not save the version');
+			if (atLimit(error)) notify.error(DAILY_LIMIT, { description: `${DAILY_LIMIT_WHY} Try again later.` });
+			else notify.error('Could not save the version', { description: TRY_AGAIN });
 		} finally {
 			working = undefined;
 		}
@@ -110,17 +114,13 @@
 			await load();
 		} catch (error) {
 			if (atLimit(error)) {
-				notify.error(DAILY_LIMIT, { description: 'Restoring keeps a version of the world first. Nothing was changed.' });
+				notify.error(DAILY_LIMIT, {
+					description: `${DAILY_LIMIT_WHY} Restoring saves a version first, so it counts toward the limit. ${NOTHING_CHANGED}`,
+				});
 				return;
 			}
-			notify.error('Could not restore the version', {
-				description:
-					error instanceof VersionError
-						? 'Nothing was changed. Try again in a moment.'
-						: error instanceof Error
-							? error.message
-							: undefined,
-			});
+			console.error('Restoring the version failed', error);
+			notify.error('Could not restore the version', { description: `${NOTHING_CHANGED} ${TRY_AGAIN}` });
 		} finally {
 			working = undefined;
 		}

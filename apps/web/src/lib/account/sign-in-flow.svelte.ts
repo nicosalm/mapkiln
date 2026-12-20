@@ -2,6 +2,7 @@
 // by email. Signing in with a code makes the account the first time; the bot check at sign-up
 // (D95) gives a token that goes with each request Supabase checks.
 
+import { couldNot } from '../failures';
 import { notify } from '../notify';
 import type { Supabase } from '../supabase/types';
 import { forgetAttempt, type Provider, rememberAttempt } from './sign-in-methods';
@@ -15,13 +16,13 @@ export type SignInStep = { kind: 'choose' } | { kind: 'code'; email: string };
 const ERROR_COPY: Record<string, string> = {
 	otp_expired: 'That code is wrong or has expired. Check it, or send a new code.',
 	over_email_send_rate_limit: 'A code was sent a moment ago. Wait a minute before asking again.',
-	captcha_failed: 'The bot check failed. Try it again.',
+	captcha_failed: 'The security check failed. Try again.',
 	email_address_invalid: 'That email address cannot receive codes. Check it and try again.',
 	user_banned: 'This account is suspended.',
 	mfa_verification_failed: 'That code is not right. Check your authenticator app and try again.',
 	mfa_challenge_expired: 'That took too long. Enter the code your app shows now.',
 };
-const FALLBACK_COPY = 'Signing in did not work. Try again.';
+const FALLBACK_COPY = couldNot('sign in');
 /** A person closing the browser's passkey prompt is not an error worth a message. */
 const CANCELLED_PASSKEY = { name: 'NotAllowedError', code: 'ERROR_CEREMONY_ABORTED' };
 

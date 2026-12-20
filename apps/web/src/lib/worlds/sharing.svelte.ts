@@ -3,6 +3,7 @@
 // every change.
 import type { Role } from '@map/sync';
 import { NAME_REFUSED, writeDisplayName } from '../account/settings.svelte';
+import { couldNot } from '../failures';
 import { galleryRefusal } from '../gallery/refusals';
 import type { Supabase } from '../supabase/types';
 import {
@@ -28,10 +29,9 @@ import {
 	worldSharing,
 } from './cloud';
 
-const FAILED = 'That did not work. Try again.';
 /** Making someone an editor, refused at the owner's limit. */
 export const AT_EDITOR_LIMIT =
-	'This world has as many editors as your plan allows. Make one a viewer first.';
+	'This world has reached your plan’s editor limit. Make an editor a viewer first.';
 
 export class WorldSharing {
 	people = $state<WorldPerson[]>([]);
@@ -56,16 +56,22 @@ export class WorldSharing {
 	}
 
 	async load(): Promise<void> {
-		await this.run(() => this.reload());
+		await this.run(() => this.reload(), couldNot('load the sharing settings'));
 	}
 
 	setRole(userId: string, role: Role): Promise<boolean> {
-		return this.change(() => setMemberRole(this.client, this.worldId, userId, role));
+		return this.change(
+			() => setMemberRole(this.client, this.worldId, userId, role),
+			couldNot('change the role'),
+		);
 	}
 
 	/** The owner removes someone else. */
 	remove(userId: string): Promise<boolean> {
-		return this.change(() => removeMember(this.client, this.worldId, userId));
+		return this.change(
+			() => removeMember(this.client, this.worldId, userId),
+			couldNot('remove the member'),
+		);
 	}
 
 	/** Leaves the world; true once left. There is nothing to read again of a world one has left. */
@@ -74,20 +80,29 @@ export class WorldSharing {
 		await this.run(async () => {
 			await removeMember(this.client, this.worldId, selfId);
 			left = true;
-		});
+		}, couldNot('leave the world'));
 		return left;
 	}
 
 	renewInvite(role: InviteRole): Promise<boolean> {
-		return this.change(() => renewInviteLink(this.client, this.worldId, role));
+		return this.change(
+			() => renewInviteLink(this.client, this.worldId, role),
+			couldNot('reset the link'),
+		);
 	}
 
 	setVisibility(visibility: Visibility): Promise<boolean> {
-		return this.change(() => setVisibility(this.client, this.worldId, visibility));
+		return this.change(
+			() => setVisibility(this.client, this.worldId, visibility),
+			couldNot('change the visibility'),
+		);
 	}
 
 	renewPublicLink(): Promise<boolean> {
-		return this.change(() => renewPublicLink(this.client, this.worldId));
+		return this.change(
+			() => renewPublicLink(this.client, this.worldId),
+			couldNot('reset the link'),
+		);
 	}
 
 	/**
@@ -104,11 +119,14 @@ export class WorldSharing {
 			if (written !== 'saved') throw new ShownError(NAME_REFUSED[written]);
 			await describeCloudWorld(this.client, this.worldId, description);
 			await setVisibility(this.client, this.worldId, 'listed');
-		});
+		}, couldNot('list the world in the gallery'));
 	}
 
 	describe(description: string): Promise<boolean> {
-		return this.change(() => describeCloudWorld(this.client, this.worldId, description));
+		return this.change(
+			() => describeCloudWorld(this.client, this.worldId, description),
+			couldNot('save the description'),
+		);
 	}
 
 	/** Sends an invite by email; true once sent. */
@@ -117,19 +135,22 @@ export class WorldSharing {
 		await this.change(async () => {
 			await sendEmailInvite(this.worldId, email, role);
 			sent = true;
-		});
+		}, couldNot('send the invite'));
 		return sent;
 	}
 
 	cancelInvite(email: string): Promise<boolean> {
-		return this.change(() => cancelEmailInvite(this.client, this.worldId, email));
+		return this.change(
+			() => cancelEmailInvite(this.client, this.worldId, email),
+			couldNot('cancel the invite'),
+		);
 	}
 
 	/**
 	 * Makes a change and reads the world again; true where the change was made. A world that could
 	 * not be read again keeps what was read before: the change was still made.
 	 */
-	private async change(apply: () => Promise<unknown>): Promise<boolean> {
+	private async change(apply: () => Promise<unknown>, failure: string): Promise<boolean> {
 		let made = false;
 		await this.run(async () => {
 			await apply();
@@ -137,7 +158,7 @@ export class WorldSharing {
 			await this.reload().catch((error: unknown) =>
 				console.error('Reading the world’s sharing again failed', error),
 			);
-		});
+		}, failure);
 		return made;
 	}
 
@@ -152,7 +173,8 @@ export class WorldSharing {
 		]);
 	}
 
-	private async run(work: () => Promise<void>) {
+	/** Runs the work. If it fails, shows the server's reason when there is one, and `failure` otherwise. */
+	private async run(work: () => Promise<void>, failure: string) {
 		this.busy = true;
 		this.error = undefined;
 		try {
@@ -160,7 +182,7 @@ export class WorldSharing {
 		} catch (error) {
 			if (error instanceof ShownError) this.error = error.message;
 			else if (limitReached(error) === 'maxEditors') this.error = AT_EDITOR_LIMIT;
-			else this.error = galleryRefusal(error) ?? FAILED;
+			else this.error = galleryRefusal(error) ?? failure;
 		} finally {
 			this.busy = false;
 		}

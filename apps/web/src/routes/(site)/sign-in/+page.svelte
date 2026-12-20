@@ -20,6 +20,7 @@
 	import SignInForm from '#lib/components/account/sign-in-form.svelte';
 	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
+	import { couldNot } from '#lib/failures.js';
 	import { supabase, supabaseConfig } from '#lib/supabase/client.js';
 	import { TURNSTILE_SITE_KEY } from '$app/env/public';
 	import { goto } from '$app/navigation';
@@ -27,13 +28,13 @@
 
 	/** A provider sends the person back with this when they were not signed in. */
 	const PROVIDER_ERROR_PARAM = 'error_description';
-	const PROVIDER_ERROR = 'Signing in with that account did not finish. Try again, or choose another way.';
+	const PROVIDER_ERROR = couldNot('sign in with that account', 'Try again, or choose another way.');
 	/**
 	 * Supabase joins a provider's sign-in to the account with the same email. Where the provider
 	 * vouches for emails of several accounts, it will not choose one, and says so in these words.
 	 */
 	const SEVERAL_ACCOUNTS = /multiple accounts with the same email/i;
-	const SEVERAL_ACCOUNTS_ERROR = `The emails on that account belong to more than one ${SITE.name} account, so there is no telling which one to sign in to. Sign in another way.`;
+	const SEVERAL_ACCOUNTS_ERROR = `That account’s email address matches more than one ${SITE.name} account. Sign in another way.`;
 
 	const LINK = 'text-fg underline underline-offset-4';
 
@@ -88,7 +89,7 @@
 	<section aria-labelledby="sign-in" class="flex w-full max-w-sm flex-col gap-6">
 		<div class="flex flex-col gap-2">
 			<h1 id="sign-in" class="text-3xl font-semibold tracking-tight">Sign in to {SITE.name}</h1>
-			<p class="text-fg-muted">Signing in makes an account if you have none.</p>
+			<p class="text-fg-muted">Signing in creates an account if you don’t have one.</p>
 		</div>
 
 		{#if !flow}

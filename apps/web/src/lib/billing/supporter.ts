@@ -27,7 +27,7 @@ export type BillingRefusal = (typeof BILLING_REFUSALS)[number];
 export const REFUSAL_MESSAGES: Record<BillingRefusal, string> = {
 	'sign-in': 'Sign in to subscribe.',
 	subscribed: 'You already subscribe to Supporter. Manage it from your account page.',
-	'no-customer': 'This account has no billing with Stripe yet.',
+	'no-customer': 'This account has no subscription to manage.',
 	unavailable: 'Stripe could not be reached. Try again later.',
 };
 

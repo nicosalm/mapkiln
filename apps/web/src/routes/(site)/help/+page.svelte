@@ -132,8 +132,8 @@
 
 	<PolicySection id="export" title="Export">
 		<p>
-			Export image saves the map as a PNG, {sizes} wide. Export SVG saves a document in which the names, roads and marks
-			are vectors over an image of the terrain.
+			Export image saves the map as a PNG, {sizes} wide. Export SVG saves the names, roads and marks as vectors over an
+			image of the terrain.
 		</p>
 		<p>
 			Both are cropped to the land, in the style the world is drawn in and the light or dark theme on
@@ -141,8 +141,8 @@
 			sheet.
 		</p>
 		<p>
-			The Free plan exports images up to 4K. SVG and 8K come with Supporter. A world’s exports follow its
-			owner’s plan, whoever exports it. What you may do with an export is set out in the <a href="/license">License</a>.
+			The Free plan exports images up to 4K. SVG and 8K come with Supporter. Exports follow the world owner’s plan,
+			whoever exports. What you may do with an export is set out in the <a href="/license">License</a>.
 		</p>
 		<p>
 			Export backup saves the world itself as a .world file. Import on <a href={WORLDS_PATH}>Your worlds</a> opens such a
@@ -162,7 +162,7 @@
 		</p>
 		<p>Only a world’s owner pays for a plan. Editors and viewers never do.</p>
 		<p>
-			Version history keeps a version of a world each day it is edited, and saves one by name when asked. Restoring a
+			Version history keeps a version of a world each day it is edited, and lets you save a named version. Restoring a
 			version adds it as a new change, so it can be undone.
 		</p>
 	</PolicySection>

@@ -12,6 +12,7 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { downloadBlob, fileNameOf } from '../download';
 	import type { Editor } from '../editor/editor.svelte';
+	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import { shownScheme } from '../theme/scheme';
@@ -47,6 +48,9 @@
 	} = $props();
 
 	const PERCENT = 100;
+	const NOTHING_DOWNLOADED = 'Nothing was downloaded.';
+	/** Large images can run out of browser memory. */
+	const SMALLER_SIZE = 'Try again, or choose a smaller size.';
 	const FORMATS = {
 		image: { title: 'Export image', extension: '.png', done: 'Image exported' },
 		vector: { title: 'Export SVG', extension: '.svg', done: 'SVG exported' },
@@ -116,8 +120,9 @@
 			open = false;
 		} catch (error) {
 			if (current.signal.aborted) return;
+			console.error('Exporting the map failed', error);
 			notify.error('Could not export the map', {
-				description: error instanceof Error ? error.message : undefined,
+				description: format === 'image' ? `${NOTHING_DOWNLOADED} ${SMALLER_SIZE}` : `${NOTHING_DOWNLOADED} ${TRY_AGAIN}`,
 			});
 		} finally {
 			if (controller === current) {

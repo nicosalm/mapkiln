@@ -1,7 +1,7 @@
 <!--
-	The crop step of a photo (PLAN D54): the picture chosen fills a square frame, the circle the
-	avatar shows marked over it, and is dragged, moved with the arrow keys and zoomed until the
-	circle holds what it should. Saving prepares the photo at its one size and sends it.
+	The crop step for a photo (PLAN D54). The chosen picture fills a square frame with the avatar's
+	circle marked over it. The user drags, nudges with the arrow keys and zooms to fit the circle.
+	Saving resizes the photo and uploads it.
 -->
 <script lang="ts">
 	import { CROP, type Crop, cropOf, dragged, squareOf, zoomed } from '../../account/photo-crop';
@@ -95,7 +95,7 @@
 	<Dialog.Content class="sm:max-w-sm">
 		<Dialog.Header>
 			<Dialog.Title>Crop photo</Dialog.Title>
-			<Dialog.Description id="photo-crop-hint">Drag the photo, or move it with the arrow keys, and zoom until the circle holds what it should.</Dialog.Description>
+			<Dialog.Description id="photo-crop-hint">Drag the photo or use the arrow keys to position it, then zoom to fit the circle.</Dialog.Description>
 		</Dialog.Header>
 		{#if crop}
 			<div class="flex flex-col items-center gap-4">

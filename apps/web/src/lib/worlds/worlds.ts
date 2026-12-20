@@ -32,6 +32,7 @@ import {
 	indexedDbPreviewStore,
 	indexedDbSceneStore,
 } from '../editor/snapshot-store';
+import { RELOAD_TO_UPDATE } from '../failures';
 import { RoomConnection } from '../sync/room-connection.svelte';
 import {
 	accessToken,
@@ -90,7 +91,7 @@ export class VersionMismatchError extends Error {}
 
 /** What opening a world comes to when its room turns the app away. */
 export function refusedError(id: string, refusal: Refusal | undefined): Error {
-	if (refusal === 'update-app') return new VersionMismatchError(`Reload to update ${SITE.name}.`);
+	if (refusal === 'update-app') return new VersionMismatchError(RELOAD_TO_UPDATE);
 	if (refusal === 'server-behind') {
 		return new VersionMismatchError(`${SITE.name} is being updated. Try again in a minute.`);
 	}

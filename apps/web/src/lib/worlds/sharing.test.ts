@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { expect, it } from 'vitest';
+import { couldNot } from '../failures';
 import { AT_EDITOR_LIMIT, WorldSharing } from './sharing.svelte';
 
 /** A client that refuses one function as Postgres would, and answers every other with nothing. */
@@ -24,15 +25,15 @@ it('says why someone is not made an editor past the owner’s limit', async () =
 	expect(sharing.error).toBe(AT_EDITOR_LIMIT);
 });
 
-it('says only that it did not work for a refusal it has no words for', async () => {
+// Regression: every failure in the dialog said "That did not work", whatever the action.
+it('names the failed action when the error has no specific message', async () => {
 	const sharing = new WorldSharing(
 		refusing('set_member_role', { message: 'connection lost', code: '08006' }),
 		'world',
 		'owner',
 	);
 	await sharing.setRole('someone', 'editor');
-	expect(sharing.error).not.toBe(AT_EDITOR_LIMIT);
-	expect(sharing.error).toBeDefined();
+	expect(sharing.error).toBe(couldNot('change the role'));
 });
 
 // Regression: a change that was made read as failed where the dialog could not read the world
@@ -54,5 +55,5 @@ it('says a change was not made where it was refused', async () => {
 		'owner',
 	);
 	expect(await sharing.renewPublicLink()).toBe(false);
-	expect(sharing.error).toBeDefined();
+	expect(sharing.error).toBe(couldNot('reset the link'));
 });

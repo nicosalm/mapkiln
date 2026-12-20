@@ -17,6 +17,7 @@ import {
 	TRASH_DAYS,
 	USERNAME_MAX_LENGTH,
 	USERNAME_MIN_LENGTH,
+	VERSIONS_PER_WORLD_PER_DAY,
 	VOTING_ACCOUNT_DAYS,
 	WEBSITE_MAX_LENGTH,
 	WORLD_DESCRIPTION_MAX_LENGTH,
@@ -65,6 +66,7 @@ it('asks for no more of an admin list at once than Postgres gives', () => {
 it('says how often names change and worlds are made as Postgres allows', () => {
 	expect(sqlLimit('name_changes_per_day')).toBe(NAME_CHANGES_PER_DAY);
 	expect(sqlLimit('new_worlds_per_hour')).toBe(NEW_WORLDS_PER_HOUR);
+	expect(sqlLimit('versions_per_world_per_day')).toBe(VERSIONS_PER_WORLD_PER_DAY);
 });
 
 it('says how old an account must be to list and to vote, and how much it may flag, as Postgres holds it to', () => {
