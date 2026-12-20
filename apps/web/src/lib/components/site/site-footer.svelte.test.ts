@@ -64,16 +64,23 @@ describe('site footer', () => {
 		expect((mascot.left + mascot.right) / 2).toBeCloseTo((kiln.left + kiln.right) / 2, 0);
 	});
 
-	it('shows the pages not built yet as plain text, dimmed and hidden from a screen reader', async () => {
+	it('shows a page not built yet as plain text, dimmed and hidden from a screen reader', async () => {
+		await shown([
+			{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Planned' }] },
+		]);
+		const nav = footer().getByRole('navigation', { name: 'Site' });
+		expect(nav.getByRole('link', { name: 'Planned' }).elements()).toHaveLength(0);
+		await expect
+			.element(nav.getByText('Planned', { exact: true }))
+			.toHaveAttribute('aria-hidden', 'true');
+	});
+
+	it('leads to each of the site’s pages', async () => {
 		await shown();
 		const nav = footer().getByRole('navigation', { name: 'Site' });
 		await expect
 			.element(nav.getByRole('link', { name: 'Your worlds' }))
 			.toHaveAttribute('href', WORLDS_PATH);
-		expect(nav.getByRole('link', { name: 'Contact' }).elements()).toHaveLength(0);
-		await expect
-			.element(nav.getByText('Contact', { exact: true }))
-			.toHaveAttribute('aria-hidden', 'true');
 		await expect
 			.element(nav.getByRole('link', { name: 'Changelog (opens in a new tab)' }))
 			.toHaveAttribute('href', `${SITE.repository}/releases`);

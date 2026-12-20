@@ -1,7 +1,7 @@
 <!--
 	The copyright policy (PLAN D92, D98): how a claim that a world infringes is sent, what MapKiln
 	does with it, how the world's owner answers, and what repeated infringement costs an account. A
-	draft fitted from the Basecamp open-source policies; the red notes mark what only Nico can say.
+	fitted from the Basecamp open-source policies; the red note marks what only Nico can say.
 -->
 <script lang="ts">
 	import { COUNTER_NOTICE_WAIT, STRIKES_TO_CLOSE } from '#lib/account/limits.js';
@@ -16,7 +16,7 @@
 	import { supabase } from '#lib/supabase/client.js';
 	import { page } from '$app/state';
 
-	const UPDATED = '2026-12-09';
+	const UPDATED = '2026-12-19';
 	const SECTIONS = [
 		{ id: 'notice', label: 'Sending a notice' },
 		{ id: 'takedown', label: 'What MapKiln does' },
@@ -36,15 +36,12 @@
 	{#snippet intro()}
 		<p>{PUBLIC_PAGE_WORDS['/copyright'].summary}</p>
 		<p>MapKiln follows the notice and takedown procedure of the US Digital Millennium Copyright Act (17 U.S.C. § 512).</p>
-		<TodoNote>
-			Draft, fitted from a template to PLAN D92. It waits for Nico’s read and for one from someone with a legal background.
-		</TodoNote>
 	{/snippet}
 
 	<PolicySection id="notice" title="Sending a notice">
 		<p>
-			If you believe a world on MapKiln infringes your copyright, send MapKiln’s designated agent a written notice, by the
-			form below or by writing to the agent. It gives:
+			If you believe a world on MapKiln infringes your copyright, send a written notice to MapKiln’s designated agent, using
+			the form below or by writing to the agent. The notice must include:
 		</p>
 		<ol>
 			<li>the work you say is infringed, or a representative list if there are several;</li>
@@ -58,7 +55,7 @@
 				a statement that the notice is accurate and, under penalty of perjury, that you are the owner of the right you say
 				is infringed or are authorized to act for its owner;
 			</li>
-			<li>your signature, written or typed.</li>
+			<li>your physical or electronic signature.</li>
 		</ol>
 		<p>
 			Consider first whether the use is a <a href="https://www.copyright.gov/fair-use/">fair use</a>. Someone who knowingly
@@ -69,16 +66,14 @@
 
 	<PolicySection id="takedown" title="What MapKiln does with a notice">
 		<p>
-			MapKiln’s staff read each notice. Where it is in order, the world is taken down: it is made private, so it leaves the
-			gallery and its link no longer opens it. Its owner is told by email what the notice claims, and can still open and
-			edit the world.
+			When a notice is complete, MapKiln disables access to the world by making it private, and tells its owner.
 		</p>
 	</PolicySection>
 
 	<PolicySection id="counter" title="Answering a notice">
 		<p>
-			If a world you own was taken down by mistake, send the designated agent a written counter-notice, signed in here or
-			by writing to the agent. It gives:
+			If a world you own was taken down by mistake or misidentification, send a written counter-notice to the designated
+			agent, signed in here or by writing to the agent. The counter-notice must include:
 		</p>
 		<ol>
 			<li>the world that was taken down, and its address on MapKiln before it was;</li>
@@ -92,13 +87,13 @@
 				or, if your address is outside the United States, for any judicial district in which MapKiln may be found, and
 				that you will accept service of process from the person who sent the notice or from that person’s agent;
 			</li>
-			<li>your signature, written or typed.</li>
+			<li>your physical or electronic signature.</li>
 		</ol>
 		<p>
-			MapKiln sends a copy of the counter-notice to the person who sent the notice. The takedown is lifted
-			{COUNTER_NOTICE_WAIT.leastBusinessDays} to {COUNTER_NOTICE_WAIT.mostBusinessDays} business days later, unless that
-			person tells MapKiln’s agent that they have asked a court to stop the infringement. Once it is lifted, you may share
-			the world again.
+			MapKiln sends a copy of the counter-notice, with your name and contact details, to the person who sent the notice.
+			The takedown is lifted {COUNTER_NOTICE_WAIT.leastBusinessDays} to {COUNTER_NOTICE_WAIT.mostBusinessDays} business
+			days later, unless that person tells the designated agent that they have filed a court action to stop the
+			infringement.
 		</p>
 		{#if client && accountSession.status === 'signed-in'}
 			<TakedownAnswers {client} />
@@ -109,16 +104,19 @@
 
 	<PolicySection id="repeat" title="Repeated infringement">
 		<p>
-			A takedown for copyright that stands is a strike against the account that owned the world. A takedown lifted after a
-			counter-notice no longer counts. An account with {STRIKES_TO_CLOSE} standing strikes is closed.
+			MapKiln closes the accounts of repeat infringers. A copyright takedown that stands is a strike against the account
+			that owns the world, and one lifted after a counter-notice no longer counts. An account with {STRIKES_TO_CLOSE}
+			standing strikes is closed, and MapKiln may close one sooner where the circumstances warrant it.
 		</p>
 	</PolicySection>
 
 	<PolicySection id="agent" title="The designated agent">
-		<p>Notices and counter-notices go to MapKiln’s designated agent:</p>
-		<TodoNote>
-			Nico: the agent’s name, postal address, telephone number and email address, as registered with the US Copyright
-			Office (D92).
-		</TodoNote>
+		<p>
+			Notices and counter-notices go to MapKiln’s designated agent:
+			<TodoNote inline>
+				Nico: the agent’s name, postal address, telephone number and email address, as registered with the US Copyright
+				Office (D92)
+			</TodoNote>.
+		</p>
 	</PolicySection>
 </PolicyPage>

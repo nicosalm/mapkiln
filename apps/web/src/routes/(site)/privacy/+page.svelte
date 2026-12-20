@@ -1,7 +1,7 @@
 <!--
-	The privacy policy (PLAN D92, D98): a draft fitted from the Basecamp open-source policies to
-	what MapKiln stores (DATA_MODEL) and to PLAN D37, D54, D92 and D93. The red notes mark what only
-	Nico can say, and the whole waits for his read and for one from someone with a legal background.
+	The privacy policy (PLAN D92, D98), fitted from the Basecamp open-source policies to what MapKiln
+	stores (DATA_MODEL) and to PLAN D37, D54 and D93, and kept to what it needs to say. The red notes
+	mark facts only Nico has.
 -->
 <script lang="ts">
 	import { TRASH_DAYS } from '#lib/account/limits.js';
@@ -12,16 +12,16 @@
 
 	const UPDATED = '2026-12-19';
 	const SECTIONS = [
-		{ id: 'stores', label: 'What MapKiln stores' },
-		{ id: 'browser', label: 'In your browser' },
-		{ id: 'visits', label: 'Counting visits' },
-		{ id: 'others', label: 'Who else sees it' },
+		{ id: 'collects', label: 'What MapKiln collects' },
+		{ id: 'uses', label: 'How it is used' },
+		{ id: 'browser', label: 'Cookies and storage' },
+		{ id: 'others', label: 'Who receives it' },
 		{ id: 'rights', label: 'Your rights' },
-		{ id: 'security', label: 'How it is kept safe' },
-		{ id: 'keeping', label: 'Keeping and deleting' },
-		{ id: 'where', label: 'Where it is kept' },
+		{ id: 'keeping', label: 'Retention' },
+		{ id: 'security', label: 'Security' },
+		{ id: 'where', label: 'Where it is stored' },
 		{ id: 'children', label: 'Children' },
-		{ id: 'changes', label: 'Changes and questions' },
+		{ id: 'changes', label: 'Changes and contact' },
 	] as const;
 </script>
 
@@ -32,195 +32,117 @@
 <PolicyPage title="Privacy policy" updated={UPDATED} sections={SECTIONS} adapted>
 	{#snippet intro()}
 		<p>{PUBLIC_PAGE_WORDS['/privacy'].summary}</p>
-		<p>MapKiln does not sell your data and carries no advertising.</p>
-		<TodoNote>
-			Draft, fitted from a template to what MapKiln stores. It waits for Nico’s read and for one from someone with a legal
-			background (D92).
-		</TodoNote>
+		<p>
+			MapKiln, as named in the <a class="underline decoration-1 underline-offset-4" href="/terms">Terms of Service</a>, is
+			responsible for the personal data described here. It does not sell personal data or share it for advertising.
+		</p>
 	{/snippet}
 
-	<PolicySection id="stores" title="What MapKiln stores, and why">
+	<PolicySection id="collects" title="What MapKiln collects">
 		<p>
-			<strong>Without an account.</strong> Nothing you draw reaches MapKiln’s servers. Your worlds are kept in your browser,
-			on your computer. Visits to the pages of this site are counted, as described under Counting visits.
-		</p>
-		<p>
-			<strong>Your account.</strong> Your email address, the display name you choose, the ways of signing in you have set
-			up, and when the account was made and last used. If you sign in with Google or GitHub, MapKiln also receives the name
-			that provider holds for you, as your first display name; it does not take your photo there. If you upload a photo,
-			MapKiln keeps it, at the size an avatar shows, until you replace or remove it, or delete your account. MapKiln uses
-			these to sign you in, to show who you are to the people you share worlds with, and to send the emails listed below.
-		</p>
-		<p>
-			<strong>Your worlds.</strong> What you draw and name in each world, its settings and description, the versions its
-			history keeps, and the pictures drawn from it for its card. MapKiln also keeps who is in each world and in what role,
-			and the invites you send. An invite sent by email holds the address it went to until it is taken or cancelled.
-		</p>
-		<p>
-			<strong>The gallery.</strong> Which of your worlds are listed, the votes you give, and the flags you raise, with the
-			note you add to a flag.
-		</p>
-		<p>
-			<strong>Payments.</strong> Stripe takes your payment and keeps your card and billing details. MapKiln never sees your
-			card. It keeps what you bought, when, and Stripe’s reference for the purchase, so that a refund can find it. A code
-			you redeem is kept against your account.
-		</p>
-		<p>
-			<strong>Email.</strong> MapKiln writes to you only when something happened to you: a code to sign in, an invite
-			someone sent you, a takedown of a world you own and the reason for it, a plan about to end or renew, and notice if
-			MapKiln were ever to close. Receipts come from Stripe. Nothing else is sent unless you ask for it.
-		</p>
-		<p>
-			<strong>What you write to MapKiln.</strong> An email asking for help, a copyright notice or an answer to one is kept,
-			with the address it came from, so that there is a record to go back to.
-		</p>
-		<p>
-			<strong>The address you connect from.</strong> MapKiln’s servers see your network address, as every site’s do. It is
-			used to hold back repeated attempts, such as guesses at a code, and is not kept with your account.
-			<TodoNote inline>Nico: how long Cloudflare’s request logs are kept, once observability is set up</TodoNote>
-		</p>
-		<p>
-			<strong>The check for bots.</strong> When you sign up, Cloudflare Turnstile checks that a person is there. It reads
-			signals from your browser to do so and tells MapKiln only whether the check passed.
-		</p>
-	</PolicySection>
-
-	<PolicySection id="browser" title="In your browser">
-		<p>
-			MapKiln sets only the cookies it needs to keep you signed in. It sets none for advertising or for following you
-			between sites, which is why it shows no cookie banner.
-		</p>
-		<p>
-			Your browser’s own storage holds your worlds, so that they open at once and keep working offline, along with the
-			theme you chose, which way of signing in you used last (never your email address), and your name and photo as the bar
-			last showed them.
-		</p>
-		<p>
-			Copies of the worlds you opened stay in that browser after you sign out, until you clear the site’s data in the
-			browser’s settings. On a computer you share, do that.
-		</p>
-	</PolicySection>
-
-	<PolicySection id="visits" title="Counting visits">
-		<p>
-			Visits to the pages of this site are counted by Rybbit, an open-source program that runs on a server of MapKiln’s own.
-			It sets no cookie and keeps nothing in your browser. It records the page, the site that led to it, the kind of browser
-			and device, and the country, and it does not record who you are.
-			<TodoNote inline>Nico: check this against the Rybbit server’s settings, and say how long it keeps a visit</TodoNote>
-		</p>
-		<p>
-			Nothing is counted in the editor, on the page where you sign in, or on a page whose address carries a code.
-		</p>
-	</PolicySection>
-
-	<PolicySection id="others" title="Who else sees your data">
-		<p>
-			<strong>The people you share with.</strong> The people in a world see each other’s display name, photo and mark, and
-			where each is working while they are in it. Someone who opens a world by its link or from the gallery is shown none of
-			the people in it. A listed world shows its owner’s display name, and the photo they show, to everyone.
-			Your profile shows everyone your display name, username and photo, the bio and website you add, your karma,
-			the month you joined, a Supporter label while you hold Supporter, your badges and the worlds you list.
-		</p>
-		<p>
-			<strong>The companies MapKiln runs on.</strong> Each handles your data only to do its part:
+			Without an account, your worlds stay in your browser and are not sent to MapKiln. With an account, MapKiln collects:
 		</p>
 		<ul>
-			<li>Cloudflare serves the site and the editor, stores worlds with their versions and pictures, sends MapKiln’s email and runs the check for bots.</li>
-			<li>Supabase holds the database of accounts, of who is in which world and of the gallery, and signs you in.</li>
-			<li>Stripe takes payments, as the merchant of record.</li>
-			<li>Google or GitHub, if you sign in with one of them, learns that you signed in to MapKiln.</li>
+			<li>
+				your email address, display name and username, the photo, bio and website you add to your profile, how you sign in,
+				and when the account was created and last used (if you sign in with Google or GitHub, MapKiln receives the name
+				that provider holds for you);
+			</li>
+			<li>
+				your worlds: their content, settings, versions and preview images, who is in each and in what role, and the email
+				addresses invitations are sent to;
+			</li>
+			<li>the worlds you list in the gallery, the votes you give, and the flags and reports you send, with any note;</li>
+			<li>your plan and Stripe’s references to your subscription (Stripe holds your card and billing details);</li>
+			<li>support requests, copyright notices and counter-notices, with the contact details in them.</li>
 		</ul>
 		<p>
-			<strong>MapKiln’s staff.</strong> Staff can open what a world holds only to read it, and only with a reason that is
-			written down first: to help with a request you made, to review a flag or a copyright notice, or because the law
-			requires it. Everything staff do to an account or a world is recorded.
+			MapKiln’s servers also see your IP address, which is used to prevent abuse such as repeated sign-in attempts. When
+			you sign up, Cloudflare Turnstile reads signals from your browser to check for bots.
+		</p>
+	</PolicySection>
+
+	<PolicySection id="uses" title="How it is used">
+		<p>
+			MapKiln uses this data to provide the service you ask for, to keep it secure and prevent abuse, to meet its legal
+			obligations, such as handling copyright notices, and to email you about your account, your worlds and your plan. The
+			legal bases are, respectively, the contract with you, MapKiln’s legitimate interest in a secure service, and legal
+			obligation.
+		</p>
+	</PolicySection>
+
+	<PolicySection id="browser" title="Cookies and storage">
+		<p>
+			MapKiln sets only the cookies needed to keep you signed in. Your browser also stores your worlds, so they open quickly
+			and work offline, and a few preferences such as your theme. These copies stay after you sign out until you clear the
+			site’s data in your browser.
 		</p>
 		<p>
-			<strong>The law.</strong> MapKiln gives your data to an authority only when a valid legal order requires it, and tells
-			you first unless it is forbidden to.
+			Visits to the site’s pages, but not the editor, are counted with Rybbit, run on MapKiln’s own server without cookies.
+			It records the page, the referring site, the browser and device type, and the country.
 		</p>
+	</PolicySection>
+
+	<PolicySection id="others" title="Who receives it">
 		<p>
-			<strong>A sale.</strong> If MapKiln is ever sold or merged, you are told before your data comes under a different
-			policy.
+			People in a world see each other’s name and photo, and where each is working. A listed world shows its owner’s name
+			and photo to anyone, and so does a profile, with what it shows.
+		</p>
+		<p>These service providers process data on MapKiln’s behalf:</p>
+		<ul>
+			<li>Cloudflare, for hosting, storage, email and the check for bots;</li>
+			<li>Supabase, for the database and signing in;</li>
+			<li>Stripe, for payments;</li>
+			<li>Google or GitHub, if you sign in with one of them.</li>
+		</ul>
+		<p>
+			MapKiln may also disclose data when the law requires it, to protect its rights or its users, or as part of a sale or
+			merger of the service.
 		</p>
 	</PolicySection>
 
 	<PolicySection id="rights" title="Your rights">
-		<p>These are the same wherever you live.</p>
-		<ul>
-			<li>
-				<strong>To see and take your data.</strong> Export everything, in account settings, gives you each world you own as
-				a file and your account’s records.
-			</li>
-			<li>
-				<strong>To correct it.</strong> Your display name, your photo, your email address and your ways of signing in are
-				changed in account settings.
-			</li>
-			<li>
-				<strong>To delete it.</strong> Deleting your account, in account settings, deletes the worlds you own and takes you
-				out of the worlds others shared with you.
-			</li>
-			<li>
-				<strong>To object or complain.</strong> Write to <TodoNote inline>Nico: the support address (D93)</TodoNote>. You may
-				also complain to the data protection authority where you live.
-			</li>
-		</ul>
-		<p>MapKiln makes no decision about you by automated means alone, and treats you no differently for using these rights.</p>
-	</PolicySection>
-
-	<PolicySection id="security" title="How it is kept safe">
 		<p>
-			Everything travels between your browser and MapKiln encrypted. MapKiln stores no passwords: you sign in through a
-			provider, with a passkey or with a code sent to your email address, and can add a second factor. The database lets
-			each person read only the worlds they are in, and MapKiln’s staff must sign in with a second factor.
+			Depending on where you live, you may have the right to access, correct, export or delete your data, to restrict or
+			object to its use, and to complain to your data protection authority. You can export, change or delete your data in
+			account settings, or write to <TodoNote inline>Nico: the support address (D93)</TodoNote>.
 		</p>
 	</PolicySection>
 
-	<PolicySection id="keeping" title="Keeping and deleting">
-		<ul>
-			<li>Your account and your worlds are kept for as long as the account exists.</li>
-			<li>A world moved to the trash is kept for {TRASH_DAYS} days, so that you can bring it back, and then deleted.</li>
-			<li>
-				Versions older than your plan shows are hidden and not deleted, so that they come back if you move to a plan that
-				shows them.
-			</li>
-			<li>
-				Deleting your account deletes your worlds and your account’s records. The votes you gave go with them, and a flag
-				you raised stays without your name on it.
-			</li>
-			<li>
-				What is deleted is gone from MapKiln’s backups
-				<TodoNote inline>Nico: within how many days, once backups are set up</TodoNote>.
-			</li>
-			<li>
-				The record of what MapKiln’s staff did, and copyright notices with their answers, are kept as records. They hold
-				none of what your worlds contain.
-			</li>
-		</ul>
+	<PolicySection id="keeping" title="Retention">
+		<p>
+			Your account and worlds are kept while the account exists. A world in the trash is deleted after {TRASH_DAYS} days,
+			and deleting your account deletes your worlds and profile. Deleted data leaves backups within
+			<TodoNote inline>Nico: how many days, once backups are set up</TodoNote>. Records of staff actions, copyright notices
+			and payments are kept as long as needed for legal purposes.
+		</p>
 	</PolicySection>
 
-	<PolicySection id="where" title="Where it is kept">
+	<PolicySection id="security" title="Security">
 		<p>
-			<TodoNote inline>
-				Nico: the country of the Supabase project and of the Rybbit server, and how Cloudflare places a world’s storage
-			</TodoNote>
-			If you live somewhere else, your data is sent to and kept in that country.
+			MapKiln encrypts data in transit and limits who can read it, but no system is perfectly secure.
+		</p>
+	</PolicySection>
+
+	<PolicySection id="where" title="Where it is stored">
+		<p>
+			Data is stored in
+			<TodoNote inline>Nico: the country of the Supabase project and of the Rybbit server</TodoNote>. If you live
+			elsewhere, your data is transferred there with the safeguards the law requires.
 		</p>
 	</PolicySection>
 
 	<PolicySection id="children" title="Children">
 		<p>
-			Accounts are for people 13 and over. MapKiln does not knowingly keep an account for anyone younger, and deletes one
-			when it learns of it. Someone younger can use the editor without an account, which stores nothing about them on
-			MapKiln’s servers.
+			Accounts are for people 13 and over, or older where the law requires. MapKiln deletes an account it learns belongs to
+			someone younger.
 		</p>
 	</PolicySection>
 
-	<PolicySection id="changes" title="Changes and questions">
+	<PolicySection id="changes" title="Changes and contact">
 		<p>
-			MapKiln may change this policy to keep it true to what it does and to the law. When a change matters, the date at the
-			top of this page changes and people with an account are told.
+			MapKiln may update this policy. Account holders are told of a material change. Questions about your data go to
+			<TodoNote inline>Nico: the support address (D93)</TodoNote>.
 		</p>
-		<p>Questions about your data go to <TodoNote inline>Nico: the support address (D93)</TodoNote>.</p>
 	</PolicySection>
 </PolicyPage>

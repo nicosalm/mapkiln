@@ -84,7 +84,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 	'/terms': {
 		name: 'Terms of Service',
-		summary: 'What you agree to when you use MapKiln, and what MapKiln commits to in return.',
+		summary: 'What you agree to when you use MapKiln.',
 	},
 	'/privacy': {
 		name: 'Privacy policy',
@@ -183,7 +183,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 	{
 		label: 'Help',
 		swatch: 'bg-legend-2',
-		links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }],
+		links: [{ label: 'Help', href: '/help' }],
 	},
 	{
 		label: 'Compare',
