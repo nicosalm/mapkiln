@@ -78,7 +78,7 @@ export const SITE_PICTURE = {
 	type: 'image/jpeg',
 	widthPx: 1200,
 	heightPx: 630,
-	alt: 'The MapKiln wordmark over a map in the Canvas style: the towns, roads, lakes and forests of Caledor below the Ironspear Mountains, with realm borders and names.',
+	alt: 'The MapKiln wordmark centered over a softly blurred map in the Parchment style: Caledor and its lakes below the Ironspear Mountains.',
 } as const;
 
 function sitePicture(origin: string): Picture {
