@@ -82,10 +82,12 @@ select public.flag_world(current_setting('t.holt')::uuid, 'spam', null);
 
 select tests.act_as_service_role();
 select is(
-  public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'Hateful names', 'policy') ->> 'ownerEmail',
+  public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'Hateful names', 'policy', null) ->> 'ownerEmail',
   tests.email_of(current_setting('t.ada')::uuid),
   'an admin takes a world down, and is given its owner''s address to tell them why'
 );
+-- Regression: a flag carries no details, and a takedown that closed only reports with details
+-- not naming a notice left every flag open.
 select is(pg_temp.queued(current_setting('t.holt')::uuid), null, 'its flags close as it is taken down');
 select is(
   (select status from public.reports where world_id = current_setting('t.holt')::uuid and reporter_id = current_setting('t.cy')::uuid),

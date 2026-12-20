@@ -1643,11 +1643,17 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - **Tests:** the pinch's steps, a finger left after it and a third finger, with a property that the zoom follows the fingers' spread however they move; a phone's world held to View and edited again once the screen fits; the opening scale on a phone and on a laptop (failing before the change); end to end on a phone with real touches, the bar within the screen, no stages, rail or keys, the Outline closed and the toast, a pinch that zooms the map and not the page (failing before the change) and a finger that pans it; Pricing on a phone with its subscribe links and no Start drawing (failing before the change).
 - **Not checked locally:** a listed world opened from the gallery on a phone, with its vote in the bar. The gallery's worlds on this machine were made by end-to-end runs in other copies, whose rooms keep their contents, so none opens here.
 
+## Takedowns by their notice alone (2026-12-20)
+
+- **The four-argument `admin_take_down` is dropped**, now that the preview runs the app that names the notice; there is no production deployment yet.
+- **Found on the way, and fixed:** the five-argument takedown closed only reports whose details named no notice, and a gallery flag carries no details, so a takedown for a breach of the terms left the world's flags open in the admin area's queue. None had been hit on the hosted database (no flag there, no takedown since the change). `gallery-flags` failed on it once its takedown took the five-argument form.
+- **Tests:** pgTAP 539, the copyright tests' takedowns each made from the notice they act on, and the four-argument form held to be gone.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.
 2. **M6b** (PLAN §8), from Nico: a read of the four policies as revised, and one from someone with a legal background; the facts their red notes ask for (the legal entity, the governing law, the backups' window, where data is stored); the designated agent's registration; the support address, which also brings back Contact; the picks the other red notes ask for.
-3. **M6b, to build:** dropping the four-argument `admin_take_down` once the app that names the notice is live on `main` (DEFERRED; production is at `ce84122`, which calls it); the public pages rendered on the server if the slow line calls for it (DEFERRED). The phone view is built. The starter continent is built (D119) and Help is drafted (D98): both wait for Nico's eye.
+3. **M6b, to build:** the public pages rendered on the server if the slow line calls for it (DEFERRED); a production deployment, which does not exist yet (no `mapkiln-web` or `map-realtime` Worker, no production settings in either Worker's config). The phone view is built, and the four-argument `admin_take_down` is dropped. The starter continent is built (D119) and Help is drafted (D98): both wait for Nico's eye.
 4. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
 5. **Catalogued for later** (DEFERRED, ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
 

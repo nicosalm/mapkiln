@@ -35,6 +35,17 @@ returns jsonb
 language sql
 as $$ select q from jsonb_array_elements(p_list -> 'items') q where q ->> 'id' = p_world::text $$;
 
+-- The notice waiting on a world, which a takedown for copyright is made from.
+create function pg_temp.waiting_notice(p_world uuid)
+returns uuid
+language sql
+as $$
+  select r.id from public.reports r
+  where r.world_id = p_world and r.status = 'open' and r.details ? 'notice'
+  order by r.created_at, r.id
+  limit 1
+$$;
+
 -- A notice
 
 select tests.act_as_anon();
@@ -103,13 +114,13 @@ select is(
   'a notice waits in the admin area''s queue, whole'
 );
 select is(
-  public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'A notice says its coast copies the Atlas of Holt.', 'copyright')
+  public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'A notice says its coast copies the Atlas of Holt.', 'copyright', pg_temp.waiting_notice(current_setting('t.holt')::uuid))
     - 'ownerEmail',
   jsonb_build_object('ownerId', current_setting('t.ada'), 'worldName', 'Holt', 'strikes', 1, 'closes', false),
   'a takedown for copyright is a strike against the world''s owner'
 );
 select throws_ok(
-  $$ select public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'Again', 'copyright') $$,
+  $$ select public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'Again', 'copyright', gen_random_uuid()) $$,
   '23514', null,
   'a world already taken down is not taken down again'
 );
@@ -207,18 +218,24 @@ select is_empty($$ select 1 from public.my_copyright_takedowns() $$, 'and leaves
 
 select tests.act_as_service_role();
 select is(
-  public.admin_take_down(current_setting('t.fen')::uuid, current_setting('t.admin')::uuid, 'Spam', 'policy') -> 'closes',
+  public.admin_take_down(current_setting('t.fen')::uuid, current_setting('t.admin')::uuid, 'Spam', 'policy', null) -> 'closes',
   'false'::jsonb,
   'a takedown for a breach of the terms is no strike, and one lifted counts no longer'
 );
-select public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'A second notice', 'copyright');
-select public.admin_take_down(current_setting('t.carrow')::uuid, current_setting('t.admin')::uuid, 'A notice', 'copyright');
+select tests.act_as_anon();
+select pg_temp.notify(current_setting('t.holt')::uuid);
+select pg_temp.notify(current_setting('t.carrow')::uuid);
+select tests.act_as_service_role();
+select public.admin_take_down(current_setting('t.holt')::uuid, current_setting('t.admin')::uuid, 'A second notice', 'copyright', pg_temp.waiting_notice(current_setting('t.holt')::uuid));
+select public.admin_take_down(current_setting('t.carrow')::uuid, current_setting('t.admin')::uuid, 'A notice', 'copyright', pg_temp.waiting_notice(current_setting('t.carrow')::uuid));
 select tests.act_as(current_setting('t.ada')::uuid);
 select public.trash_world(current_setting('t.carrow')::uuid);
 select tests.act_as_postgres();
 delete from public.worlds where id = current_setting('t.carrow')::uuid;
 select tests.act_as(current_setting('t.ada')::uuid);
 select public.create_world(current_setting('t.wick')::uuid, 'Wick');
+select tests.act_as_anon();
+select pg_temp.notify(current_setting('t.wick')::uuid);
 select tests.act_as_postgres();
 select is(
   (select count(*)::integer from public.takedowns where owner_id = current_setting('t.ada')::uuid and kind = 'copyright' and world_id is null),
@@ -227,7 +244,7 @@ select is(
 );
 select tests.act_as_service_role();
 select is(
-  public.admin_take_down(current_setting('t.wick')::uuid, current_setting('t.admin')::uuid, 'A notice', 'copyright') - 'ownerEmail' - 'ownerId',
+  public.admin_take_down(current_setting('t.wick')::uuid, current_setting('t.admin')::uuid, 'A notice', 'copyright', pg_temp.waiting_notice(current_setting('t.wick')::uuid)) - 'ownerEmail' - 'ownerId',
   jsonb_build_object('worldName', 'Wick', 'strikes', 3, 'closes', true),
   'the third standing strike closes the account'
 );

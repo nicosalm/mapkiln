@@ -2,7 +2,7 @@
 -- counter-notice, with their name, address and telephone, goes on to that notice's sender alone:
 -- never to a notice no one reviewed, sent before the takedown or swept in with it. It goes on once.
 begin;
-select plan(9);
+select plan(10);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
 select set_config('t.admin', gen_random_uuid()::text, true);
@@ -81,6 +81,12 @@ select throws_ok(
        current_setting('t.elsewhere')::uuid) $$,
   '22023', null,
   'a takedown for a breach of the terms names no notice'
+);
+
+-- The four-argument takedown tied every waiting notice to a copyright takedown: it is gone.
+select hasnt_function(
+  'public', 'admin_take_down', array['uuid', 'uuid', 'text', 'text'],
+  'no takedown is made without naming what it is made from'
 );
 
 select * from finish();

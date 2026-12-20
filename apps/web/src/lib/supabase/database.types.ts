@@ -851,21 +851,16 @@ export type Database = {
 			admin_reports: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_restore_world: { Args: { p_world: string }; Returns: boolean };
 			admin_stats: { Args: { p_days: number }; Returns: Json };
-			admin_take_down:
-				| {
-						Args: { p_admin: string; p_kind: string; p_reason: string; p_world: string };
-						Returns: Json;
-				  }
-				| {
-						Args: {
-							p_admin: string;
-							p_kind: string;
-							p_notice: string;
-							p_reason: string;
-							p_world: string;
-						};
-						Returns: Json;
-				  };
+			admin_take_down: {
+				Args: {
+					p_admin: string;
+					p_kind: string;
+					p_notice: string;
+					p_reason: string;
+					p_world: string;
+				};
+				Returns: Json;
+			};
 			admin_takedowns: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_taken_down: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_transfer_world: { Args: { p_owner: string; p_world: string }; Returns: undefined };
