@@ -21,7 +21,9 @@ import {
 	BRUSH_MIN_PX,
 	CORRIDOR_MAX_PX,
 	CORRIDOR_OF_BRUSH,
+	LEAST_OPENING_PX_PER_MM,
 	MAX_MAGNIFICATION,
+	METERS_PER_MM,
 	MIN_MAGNIFICATION,
 	ZOOM_STEP,
 } from './config';
@@ -29,6 +31,7 @@ import { deriveInput, mapState } from './derive-input';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import { toolById } from './tools';
+import { pixelsPerMeter } from './view';
 
 const SQUARE_HALF_M = 200_000;
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -267,17 +270,18 @@ describe('Editor', () => {
 		/** East of the world's middle, so a view on it is told from one on the middle. */
 		const ISLAND_X_M = 1_200_000;
 
-		/** A world with an island east of its middle, and its map derived ahead. */
-		function islandWorld() {
+		/** A world with an island east of its middle, or with no land at all, and its map derived ahead. */
+		function islandWorld({ island = true } = {}) {
 			const world = testWorld();
-			paintStroke(world.session, {
-				id: 'op_island',
-				target: LAND,
-				shape: [square(ISLAND_X_M)],
-				corridorM: CORRIDOR_M,
-				roughness: 1,
-				now: 0,
-			});
+			if (island)
+				paintStroke(world.session, {
+					id: 'op_island',
+					target: LAND,
+					shape: [square(ISLAND_X_M)],
+					corridorM: CORRIDOR_M,
+					roughness: 1,
+					now: 0,
+				});
 			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
 			return { world, prepared: { input, derived: deriveMap(input) } };
 		}
@@ -310,6 +314,24 @@ describe('Editor', () => {
 			const fitted = editor.view;
 			editor.resize({ widthPx: 800, heightPx: 600 });
 			expect(editor.view).toBe(fitted);
+		});
+
+		it('opens on a phone no farther out than its largest names read, and a laptop as before', () => {
+			const PHONE = { widthPx: 390, heightPx: 790 };
+			const pxPerMm = (editor: Editor) =>
+				pixelsPerMeter(editor.view, editor.bounds, editor.viewport) * METERS_PER_MM;
+			const sea = islandWorld({ island: false });
+			const blank = new Editor(sea.world, immediateEngine, sea.prepared, { onLand: true });
+			blank.resize(PHONE);
+			expect(pxPerMm(blank)).toBeCloseTo(LEAST_OPENING_PX_PER_MM, 9);
+			expect(blank.view.centerX).toBe(0);
+
+			const wide = islandWorld({ island: false });
+			const laptop = new Editor(wide.world, immediateEngine, wide.prepared, { onLand: true });
+			const home = laptop.view;
+			laptop.resize(CANVAS);
+			expect(laptop.view).toEqual(home);
+			expect(pxPerMm(laptop)).toBeGreaterThan(LEAST_OPENING_PX_PER_MM);
 		});
 
 		it('stays at its middle with no land, where it is not asked to, and where the view was moved first', () => {

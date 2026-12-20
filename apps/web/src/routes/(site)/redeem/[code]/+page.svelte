@@ -3,13 +3,12 @@
 	with one press; anyone else signs in first and comes back.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { type Redeemed, redeemCode } from '#lib/account/codes.js';
 	import { redeemedLine } from '#lib/account/plan-line.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import Busy from '#lib/components/busy.svelte';
-	import { SITE_COLUMN, WORLDS_PATH } from '#lib/components/site/site.js';
+	import { SITE_COLUMN, tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
@@ -32,7 +31,7 @@
 </script>
 
 <svelte:head>
-	<title>Redeem a code · {SITE.name}</title>
+	<title>{tabTitle('Redeem a code')}</title>
 </svelte:head>
 
 <section class="{SITE_COLUMN} flex max-w-2xl flex-col gap-6 py-16 sm:py-24">

@@ -9,7 +9,7 @@
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import Busy from '#lib/components/busy.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { acceptInvite, cloudContext } from '#lib/worlds/cloud.js';
 	import { joinRefusal } from '#lib/worlds/join.js';
@@ -78,7 +78,7 @@
 </script>
 
 <svelte:head>
-	<title>Join a world · {SITE.name}</title>
+	<title>{tabTitle('Join a world')}</title>
 </svelte:head>
 
 <div class="{SITE_COLUMN} flex justify-center py-20">

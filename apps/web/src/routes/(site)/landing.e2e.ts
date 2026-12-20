@@ -25,6 +25,19 @@ test('on a phone the landing page leads to the gallery and offers no world to st
 	await expect(page).toHaveURL(/\/gallery$/);
 });
 
+// Regression: Pricing's free plan offered Start drawing on a phone, where a world is only viewed.
+test('on a phone Pricing sells Supporter and offers no world to start', async ({ page }) => {
+	await page.setViewportSize(PHONE);
+	await page.goto('/pricing');
+	const main = page.getByRole('main');
+	await expect(main.getByRole('link', { name: 'Subscribe yearly' })).toBeVisible();
+	await expect(main.getByRole('link', { name: 'Subscribe monthly' })).toBeVisible();
+	await expect(
+		main.getByText('The editor needs a larger screen and a mouse or pen.'),
+	).toBeVisible();
+	await expect(main.getByRole('button', { name: 'Start drawing' })).toBeHidden();
+});
+
 // Regression: a page of the site was drawn in a fallback face, and its text moved when Kiln Sans
 // came. The interface is set in Kiln Sans too (PLAN D108), so a page of the app asks as well.
 test('a page asks for the faces its first paint is set in, a page of the app as much as one of the site', async ({

@@ -103,7 +103,7 @@ test.describe('with accounts', () => {
 
 		const listed = await request.get(`/w/${id}`);
 		const html = await listed.text();
-		expect(titleOf(html)).toBe(`${name} · ${SITE.name}`);
+		expect(titleOf(html)).toBe(`${name} - ${SITE.name}`);
 		expect(describedAs(html)).toBe('Islands in a &quot;cold&quot; sea.');
 		expect(canonicalOf(html)).toBe(address);
 		expect(html).toContain(`<meta property="og:title" content="${name}"`);
@@ -113,7 +113,7 @@ test.describe('with accounts', () => {
 
 		// In the browser the name stands while the world opens, and what was said of this page goes with it.
 		await page.goto(`/w/${id}`);
-		await expect(page).toHaveTitle(`${name} · ${SITE.name}`);
+		await expect(page).toHaveTitle(`${name} - ${SITE.name}`);
 		await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', address);
 		await expect(page.locator('meta[name="description"]')).toHaveCount(1);
 		await page.getByRole('banner').getByRole('link').first().click();
@@ -123,7 +123,7 @@ test.describe('with accounts', () => {
 		// Open to its link alone it is named to whoever has its address, without its description or an address of its own.
 		await shareWorld(id, 'link');
 		const linked = await (await request.get(`/w/${id}`)).text();
-		expect(titleOf(linked)).toBe(`${name} · ${SITE.name}`);
+		expect(titleOf(linked)).toBe(`${name} - ${SITE.name}`);
 		expect(describedAs(linked)).toBe(`A world made in ${SITE.name}.`);
 		expect(canonicalOf(linked)).toBeUndefined();
 		expect(linked).not.toContain('og:url');

@@ -19,7 +19,7 @@
 	} from '#lib/account/sign-in-methods.js';
 	import SignInForm from '#lib/components/account/sign-in-form.svelte';
 	import Turnstile from '#lib/components/account/turnstile.svelte';
-	import { SITE_COLUMN } from '#lib/components/site/site.js';
+	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { supabase, supabaseConfig } from '#lib/supabase/client.js';
 	import { TURNSTILE_SITE_KEY } from '$app/env/public';
 	import { goto } from '$app/navigation';
@@ -81,7 +81,7 @@
 </script>
 
 <svelte:head>
-	<title>Sign in · {SITE.name}</title>
+	<title>{tabTitle('Sign in')}</title>
 </svelte:head>
 
 <div class="{SITE_COLUMN} flex justify-center py-20">

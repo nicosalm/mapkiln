@@ -3,13 +3,13 @@
 	with one batch's codes to hand out, its deletion and the accounts that redeemed it.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { BATCH_PARAM } from '#lib/admin/forms.js';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import BatchRedemptions from '#lib/components/admin/batch-redemptions.svelte';
 	import CodeBatchForm from '#lib/components/admin/code-batch-form.svelte';
 	import CodeBatches from '#lib/components/admin/code-batches.svelte';
 	import Paged from '#lib/components/admin/paged.svelte';
+	import { tabTitle } from '#lib/components/site/site.js';
 	import { pageHref } from '#lib/paging.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
@@ -26,7 +26,7 @@
 </script>
 
 <svelte:head>
-	<title>Codes · Admin · {SITE.name}</title>
+	<title>{tabTitle('Codes', 'Admin')}</title>
 </svelte:head>
 
 <div class={PAGE_COLUMN}>

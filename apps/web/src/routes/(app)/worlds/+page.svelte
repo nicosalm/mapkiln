@@ -4,7 +4,6 @@
 	import SquareDashedIcon from '@lucide/svelte/icons/square-dashed';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { WORLD_FILE_EXTENSION, WorldFileError } from '@map/doc';
-	import { SITE } from '@map/shared';
 	import { onMount } from 'svelte';
 	import { type Entitlements, hasRoom, holdsEveryFeature, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
@@ -13,7 +12,7 @@
 	import Busy from '#lib/components/busy.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
 	import PageTabs from '#lib/components/site/page-tabs.svelte';
-	import { PRICING_PATH, WORLDS_PATH } from '#lib/components/site/site.js';
+	import { EDITOR_NEEDS, PRICING_PATH, tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -401,7 +400,7 @@
 {/snippet}
 
 <svelte:head>
-	<title>Your worlds · {SITE.name}</title>
+	<title>{tabTitle('Your worlds')}</title>
 </svelte:head>
 
 <PageHead title="Your worlds">
@@ -490,7 +489,7 @@
 						<p class="text-sm font-medium">No worlds yet</p>
 						<!-- A phone cannot use the editor, so the page there makes no world. -->
 						<div class="max-sm:hidden">{@render newWorld('center')}</div>
-						<p class="text-fg-muted text-sm sm:hidden">The editor needs a larger screen and a mouse or pen.</p>
+						<p class="text-fg-muted text-sm sm:hidden">{EDITOR_NEEDS}</p>
 					</div>
 				{:else}
 					<ul class={WORLD_GRID} aria-label="Worlds">

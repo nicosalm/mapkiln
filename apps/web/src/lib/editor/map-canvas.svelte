@@ -34,6 +34,7 @@
 	import { isArea } from './names';
 	import PeakBar from './peak-bar.svelte';
 	import PeakSizeHandle from './peak-size-handle.svelte';
+	import { Pinch } from './pinch';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
 	import RouteBar from './route-bar.svelte';
@@ -243,8 +244,20 @@
 		return event.target === host || event.target instanceof HTMLCanvasElement;
 	}
 
+	const pinch = new Pinch();
+	const TOUCH = 'touch';
+
 	function onPointerDown(event: PointerEvent): void {
 		if (!onMap(event)) return;
+		if (event.pointerType === TOUCH) {
+			// A second finger makes the two a pinch: what the first began is given up, as one gesture.
+			if (pinch.down(event.pointerId, localPoint(event))) {
+				cancelStroke();
+				host.setPointerCapture(event.pointerId);
+				return;
+			}
+			if (pinch.holds) return;
+		}
 		const primary = event.button === PRIMARY_BUTTON;
 		const measuring = primary && Boolean(activeTool.measures);
 		const brushing = toolBrushes(activeTool);
@@ -293,6 +306,14 @@
 	}
 
 	function onPointerMove(event: PointerEvent): void {
+		if (event.pointerType === TOUCH) {
+			const step = pinch.move(event.pointerId, localPoint(event));
+			if (step) {
+				editor.view = panBy(editor.view, step.to.x - step.from.x, step.to.y - step.from.y, editor.bounds, editor.viewport);
+				editor.zoomBy(step.factor, step.to);
+			}
+			if (pinch.holds) return;
+		}
 		cursor = worldPoint(event);
 		cursorClient = { clientX: event.clientX, clientY: event.clientY };
 		editor.world.room?.point(onMap(event) ? editor.groundPoint(cursor) : undefined);
@@ -371,6 +392,7 @@
 	}
 
 	function onPointerUp(event: PointerEvent): void {
+		if (event.pointerType === TOUCH) pinch.up(event.pointerId);
 		if (!drag || drag.pointerId !== event.pointerId) return;
 		if (drag.kind === 'measure') {
 			editor.endMeasure();
@@ -812,7 +834,10 @@
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}
 	onpointerup={onPointerUp}
-	onpointercancel={cancelStroke}
+	onpointercancel={(event) => {
+		pinch.up(event.pointerId);
+		cancelStroke();
+	}}
 	onpointerleave={onPointerLeave}
 	ondblclick={onDoubleClick}
 	onkeydown={onKeyDown}

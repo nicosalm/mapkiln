@@ -6,12 +6,12 @@
 -->
 <script lang="ts">
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import { SITE } from '@map/shared';
 	import { WORLD_MAX_BYTES } from '@map/sync';
 	import { formatBytes } from '#lib/admin/format.js';
 	import { SIGNUP_RANGE_PARAM, type SignupRange } from '#lib/admin/signup-range.js';
 	import DailyBars from '#lib/components/admin/daily-bars.svelte';
 	import RingChart from '#lib/components/admin/ring-chart.svelte';
+	import { tabTitle } from '#lib/components/site/site.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { PAGE_CARD, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
@@ -155,7 +155,7 @@
 </script>
 
 <svelte:head>
-	<title>Stats · Admin · {SITE.name}</title>
+	<title>{tabTitle('Stats', 'Admin')}</title>
 </svelte:head>
 
 {#snippet explained(figure: Figure)}

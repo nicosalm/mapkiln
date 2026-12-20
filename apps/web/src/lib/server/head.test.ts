@@ -122,15 +122,15 @@ describe('the head the server writes', () => {
 				page,
 			).toHaveLength(1);
 		}
-		expect(pageTitle('/')).toBe(`${SITE.name} · ${SITE.tagline}`);
-		expect(pageTitle('/pricing')).toBe(`Pricing · ${SITE.name}`);
+		expect(pageTitle('/')).toBe(`${SITE.name} - ${SITE.tagline}`);
+		expect(pageTitle('/pricing')).toBe(`Pricing - ${SITE.name}`);
 		const closed = written(withHead(SHELL, at('/pricing/?from=bar'), undefined));
 		expect(contentOf(closed, 'og:title')).toBe('Pricing');
 	});
 
 	it('gives a listed world’s page the world’s name, summary, one address and picture', () => {
 		const tags = written(withHead(SHELL, WORLD_PAGE, WORLD));
-		expect(tags[0]).toBe('<title>Holt · MapKiln</title>');
+		expect(tags[0]).toBe('<title>Holt - MapKiln</title>');
 		expect(tags).toContain(`<link rel="canonical" href="${ORIGIN}/w/${WORLD.id}" ${SERVED} />`);
 		expect(contentOf(tags, 'description')).toBe('Islands in a cold sea.');
 		expect(contentOf(tags, 'og:title')).toBe('Holt');
@@ -172,7 +172,7 @@ describe('the head the server writes', () => {
 				cardDrawnAtMs: WORLD.cardDrawnAtMs,
 			}),
 		);
-		expect(tags[0]).toBe('<title>Fen · MapKiln</title>');
+		expect(tags[0]).toBe('<title>Fen - MapKiln</title>');
 		expect(contentOf(tags, 'og:title')).toBe('Fen');
 		expect(contentOf(tags, 'description')).toBe('A world made in MapKiln.');
 		expect(contentOf(tags, 'og:image')).toBe(
@@ -204,7 +204,7 @@ describe('the head the server writes', () => {
 		});
 		expect(ownOf(html)).not.toContain('<script>');
 		expect(html).not.toContain('<b>');
-		expect(html).toContain('&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; · MapKiln</title>');
+		expect(html).toContain('&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt; - MapKiln</title>');
 		expect(html).toContain(
 			'content="A &quot;quoted&quot; &lt;b&gt;claim&lt;/b&gt; &amp; more&#39;s"',
 		);
@@ -212,7 +212,7 @@ describe('the head the server writes', () => {
 	});
 
 	it('leaves the title to a page that drew its own on the server', () => {
-		const drawn = SHELL.replace('</head>', '<title>Accounts · Admin · MapKiln</title></head>');
+		const drawn = SHELL.replace('</head>', '<title>Accounts - Admin - MapKiln</title></head>');
 		expect(withHead(drawn, at('/admin'), undefined).match(/<title/g)).toHaveLength(1);
 	});
 

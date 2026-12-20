@@ -113,6 +113,7 @@ import {
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
+	LEAST_OPENING_PX_PER_MM,
 	METERS_PER_MM,
 	MOUSE_PRESSURE,
 	OUTLINE_STEP_PX,
@@ -172,8 +173,10 @@ import {
 import { StrokeTrail } from './trail.svelte';
 import {
 	centeredView,
+	clampMagnification,
 	clampToBounds,
 	contains,
+	fitPixelsPerMeter,
 	type Point,
 	pixelsPerMeter,
 	screenToWorld,
@@ -620,6 +623,11 @@ export class Editor {
 	#asked = 0;
 	/** Whether the outline of what is named is showing, in the stage it belongs to. */
 	outlineOpen = $state(true);
+	/**
+	 * Whether the editor's tools fit the screen. A phone's does not, and there the world is only
+	 * viewed, by touch (PLAN D94).
+	 */
+	fitsScreen = $state(true);
 	/** The point of the page last asked about; the newest asked wins. */
 	#pointWanted: Point | undefined;
 	#pointing = false;
@@ -860,10 +868,16 @@ export class Editor {
 	}
 
 	/**
-	 * Whether the world may only be viewed here, whatever the stage: its room says this person
-	 * is a viewer (PLAN D71), or has stopped keeping their edits (D100).
+	 * Whether the world may only be viewed here, whatever the stage: the editor does not fit the
+	 * screen (PLAN D94), or its room says this person is a viewer (D71), or has stopped keeping
+	 * their edits (D100).
 	 */
 	get readOnly(): boolean {
+		return this.viewOnlyByRoom || !this.fitsScreen;
+	}
+
+	/** Whether the world's room allows this person only to view it, whatever the screen. */
+	get viewOnlyByRoom(): boolean {
 		const room = this.world.room?.state;
 		return (
 			room !== undefined &&
@@ -3161,13 +3175,23 @@ export class Editor {
 	 * Brings the world's land into view, once, for a world that opened with nowhere it was last
 	 * looked at: framed as its card frames it, once its first map says where the land lies and the
 	 * canvas has a size. A world with no land stays at its middle, and a view moved meanwhile stays.
+	 * Either is brought as close as its largest names need to read (`LEAST_OPENING_PX_PER_MM`).
 	 */
 	private frameLand(): void {
-		const { scene, viewport } = this;
+		const { scene, viewport, bounds } = this;
 		if (!this.#landUnseen || !scene || viewport === UNMEASURED) return;
 		this.#landUnseen = false;
+		if (this.view !== this.#home) return;
 		const land = landFrame(scene);
-		if (land && this.view === this.#home) this.view = viewOf(land, this.bounds, viewport);
+		const framed = land ? viewOf(land, bounds, viewport) : this.view;
+		const legible = LEAST_OPENING_PX_PER_MM / (METERS_PER_MM * fitPixelsPerMeter(bounds, viewport));
+		this.view =
+			framed.magnification >= legible
+				? framed
+				: clampToBounds(
+						{ ...framed, magnification: clampMagnification(legible, bounds, viewport) },
+						bounds,
+					);
 	}
 
 	/**

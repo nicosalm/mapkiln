@@ -8,7 +8,7 @@
 import { SITE } from '@map/shared';
 import { createInitialModeExpression } from 'mode-watcher';
 import sitePicturePath from '../assets/site/preview.jpg';
-import { PUBLIC_PAGE_WORDS, pageTitle, publicPageOf } from '../components/site/site';
+import { PUBLIC_PAGE_WORDS, pageTitle, publicPageOf, tabTitle } from '../components/site/site';
 import { SERVED } from '../served-head';
 import { MODE_OPTIONS } from '../theme/mode-options';
 import { CARD, cardPicture } from '../worlds/cards';
@@ -144,7 +144,7 @@ function ownHead({ name, summary, address, picture }: Said): string[] {
 }
 
 /** The title a world's page has, as the page itself names it once the world is open. */
-export const worldTitle = (name: string) => `${name} · ${SITE.name}`;
+export const worldTitle = (name: string) => tabTitle(name);
 
 /**
  * What a world's page says: the world. One open to its link is given no address of its own,

@@ -26,7 +26,15 @@
 		SHARING_RECORDING,
 	} from '#lib/components/landing/pictures.js';
 	import MapWindow from '#lib/components/site/map-window.svelte';
-	import { GALLERY_PATH, HERO_START_ID, HOME_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
+	import {
+		EDITOR_NEEDS,
+		GALLERY_PATH,
+		HERO_START_ID,
+		HOME_PATH,
+		PRICING_PATH,
+		PUBLIC_PAGE_WORDS,
+		pageTitle,
+	} from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cardVote } from '#lib/gallery/gallery.js';
@@ -158,7 +166,7 @@
 		</div>
 		<p class={CAPTION}>
 			<span class="max-sm:hidden">MapKiln is free, and you can start without an account.</span>
-			<span class="sm:hidden">The editor needs a larger screen and a mouse or pen.</span>
+			<span class="sm:hidden">{EDITOR_NEEDS}</span>
 		</p>
 	</div>
 	<HeroMap />

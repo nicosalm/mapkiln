@@ -3,12 +3,12 @@
 	reviewed, the accounts reported, and the worlds taken down, each a page at a time.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import FlaggedWorlds from '#lib/components/admin/flagged-worlds.svelte';
 	import Paged from '#lib/components/admin/paged.svelte';
 	import ReportedAccounts from '#lib/components/admin/reported-accounts.svelte';
 	import TakenDownWorlds from '#lib/components/admin/taken-down-worlds.svelte';
+	import { tabTitle } from '#lib/components/site/site.js';
 	import { pageHref } from '#lib/paging.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
@@ -19,7 +19,7 @@
 </script>
 
 <svelte:head>
-	<title>Flags · Admin · {SITE.name}</title>
+	<title>{tabTitle('Flags', 'Admin')}</title>
 </svelte:head>
 
 <div class={PAGE_COLUMN}>

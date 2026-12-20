@@ -3,13 +3,13 @@
 	first, a page at a time, each with its marks and when it joined and was last seen.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { MARK_LABELS } from '#lib/account/marks.js';
 	import { photoUrl } from '#lib/account/photo.js';
 	import { QUERY_MAX_LENGTH, SEARCH_PARAM } from '#lib/admin/forms.js';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import Avatar from '#lib/components/account/avatar.svelte';
 	import Paged from '#lib/components/admin/paged.svelte';
+	import { tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { pageHref } from '#lib/paging.js';
@@ -26,7 +26,7 @@
 </script>
 
 <svelte:head>
-	<title>Accounts · Admin · {SITE.name}</title>
+	<title>{tabTitle('Accounts', 'Admin')}</title>
 </svelte:head>
 
 <div class={PAGE_COLUMN}>

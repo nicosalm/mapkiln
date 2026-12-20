@@ -360,4 +360,17 @@ describe('a world that may only be viewed', () => {
 		editor.stage = 'terrain';
 		expect(editor.canEdit).toBe(true);
 	});
+
+	it('holds to View on a screen the editor does not fit, for an editor too, and is edited again once it fits', () => {
+		const editor = editorWith(fakeRoom());
+		editor.stage = 'view';
+		editor.fitsScreen = false;
+		editor.stage = 'terrain';
+		expect(editor.stage).toBe('view');
+		expect(editor.readOnly).toBe(true);
+		expect(editor.viewOnlyByRoom).toBe(false);
+		editor.fitsScreen = true;
+		editor.stage = 'terrain';
+		expect(editor.canEdit).toBe(true);
+	});
 });

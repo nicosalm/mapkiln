@@ -8,7 +8,6 @@
 <script lang="ts">
 	import FlameIcon from '@lucide/svelte/icons/flame';
 	import LinkIcon from '@lucide/svelte/icons/link';
-	import { SITE } from '@map/shared';
 	import { UNNAMED_USER } from '#lib/account/initials.js';
 	import { MARK_LABELS } from '#lib/account/marks.js';
 	import { TIER_LABELS } from '#lib/account/plan.js';
@@ -17,7 +16,7 @@
 	import BadgeTile from '#lib/badges/badge-tile.svelte';
 	import { earnedBadges } from '#lib/badges/badges.js';
 	import Avatar from '#lib/components/account/avatar.svelte';
-	import { ACCOUNT_PATH, SITE_COLUMN } from '#lib/components/site/site.js';
+	import { ACCOUNT_PATH, SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { cardVote, GALLERY_ORDER_LABELS, GALLERY_ORDERS, type GalleryOrder, isGalleryOrder } from '#lib/gallery/gallery.js';
@@ -49,7 +48,7 @@
 </script>
 
 <svelte:head>
-	<title>{name} (@{profile.username}) · {SITE.name}</title>
+	<title>{tabTitle(`${name} (@${profile.username})`)}</title>
 </svelte:head>
 
 <header class="{SITE_COLUMN} pt-8 font-sans">

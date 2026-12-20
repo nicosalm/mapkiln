@@ -3,13 +3,13 @@
 	the figures Postgres enforces, and what is not checked at all.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
 	import { RULE_GROUPS } from '#lib/admin/rules.js';
+	import { tabTitle } from '#lib/components/site/site.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
 </script>
 
 <svelte:head>
-	<title>Rules · Admin · {SITE.name}</title>
+	<title>{tabTitle('Rules', 'Admin')}</title>
 </svelte:head>
 
 <div class={PAGE_COLUMN}>

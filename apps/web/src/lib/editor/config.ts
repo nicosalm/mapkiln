@@ -20,6 +20,13 @@ export const WORLD: Bounds = {
 export const FIT_FILL = 0.95;
 /** The editor opens zoomed in on the middle of the world. */
 export const HOME_MAGNIFICATION = 2;
+/**
+ * A world opens no farther out than this many screen pixels to a paper millimeter, so its largest
+ * names read where it opens: a land's or a realm's capitals stand some 3.3 mm at most, and a name
+ * is drawn whole from 5 px (`LABEL_LEGIBILITY`). A laptop opens closer anyway; a phone opens on the
+ * middle of the land, which it could show whole only with every name too small to draw (PLAN D94).
+ */
+export const LEAST_OPENING_PX_PER_MM = 1.5;
 export const MIN_MAGNIFICATION = 1;
 export const MAX_MAGNIFICATION = 16;
 export const ZOOM_STEP = 1.5;

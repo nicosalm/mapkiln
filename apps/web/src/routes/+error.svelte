@@ -5,8 +5,7 @@
 	stand at an address the server lets be listed (PLAN D94), when that page fails in the browser.
 -->
 <script lang="ts">
-	import { SITE } from '@map/shared';
-	import { SITE_COLUMN, WORLDS_PATH } from '#lib/components/site/site.js';
+	import { SITE_COLUMN, tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
 	import SiteFrame from '#lib/components/site/site-frame.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { SITE_TITLE } from '#lib/styles/type.js';
@@ -25,7 +24,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} · {SITE.name}</title>
+	<title>{tabTitle(title)}</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 

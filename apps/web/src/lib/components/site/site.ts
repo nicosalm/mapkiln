@@ -5,6 +5,13 @@ import { TIER_ENTITLEMENTS } from '../../account/limits';
 export const HOME_PATH = '/';
 /** Where the worlds kept in this browser are listed (PLAN D98). */
 export const WORLDS_PATH = '/worlds';
+/**
+ * Where the editor fits the screen, as Tailwind's `sm` says it in the pages' markup: narrower, on
+ * a phone, the site offers no world to start, and a world opens to be viewed by touch (PLAN D94).
+ */
+export const EDITOR_FITS_QUERY = '(min-width: 40rem)';
+/** What a phone is told of the editor, wherever it is told. */
+export const EDITOR_NEEDS = 'The editor needs a larger screen and a mouse or pen.';
 export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
 /** The admin area, its pages under it (PLAN D43). */
@@ -95,14 +102,20 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 };
 
+/** What stands between the parts of a tab's title. */
+const TITLE_SEPARATOR = ' - ';
+
+/** A tab's title: its parts, the most particular first, closed by the site's name. */
+export const tabTitle = (...parts: string[]): string => [...parts, SITE.name].join(TITLE_SEPARATOR);
+
 /**
  * A public page's title: the site's name leads on its home and closes every other, but for a page
  * whose name already leads with it.
  */
 export function pageTitle(page: PublicPage): string {
-	if (page === HOME_PATH) return `${SITE.name} · ${SITE.tagline}`;
+	if (page === HOME_PATH) return [SITE.name, SITE.tagline].join(TITLE_SEPARATOR);
 	const { name } = PUBLIC_PAGE_WORDS[page];
-	return name.startsWith(`${SITE.name} `) ? name : `${name} · ${SITE.name}`;
+	return name.startsWith(`${SITE.name} `) ? name : tabTitle(name);
 }
 
 /** The public page an address is that of, with a closing slash or without; none for any other. */

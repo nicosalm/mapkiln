@@ -7,12 +7,20 @@
 	import { SITE } from '@map/shared';
 	import { canWrite } from '@map/sync';
 	import { onDestroy, onMount, tick } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { tinykeys } from 'tinykeys';
 	import { freeEntitlements, worldEntitlements } from '#lib/account/entitlements.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
-	import { GALLERY_PATH, PUBLIC_PAGE_WORDS, WORLDS_PATH } from '#lib/components/site/site.js';
+	import {
+		EDITOR_FITS_QUERY,
+		EDITOR_NEEDS,
+		GALLERY_PATH,
+		PUBLIC_PAGE_WORDS,
+		tabTitle,
+		WORLDS_PATH,
+	} from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
@@ -417,6 +425,12 @@
 		};
 	});
 
+	/** Whether the editor fits the screen: on a phone the world is only viewed, by touch (PLAN D94). */
+	const editorFits = new MediaQuery(EDITOR_FITS_QUERY);
+	$effect(() => {
+		if (current.status === 'ready') current.editor.fitsScreen = editorFits.current;
+	});
+
 	// A world that may only be viewed here holds to the View stage (PLAN D71), from the moment its room says so.
 	$effect(() => {
 		if (current.status === 'ready' && current.editor.readOnly) current.editor.stage = 'view';
@@ -439,13 +453,16 @@
 				if (!arrived) return;
 				const { world: open, prepared } = arrived;
 				world = open;
-				current = {
-					status: 'ready',
-					editor: new Editor(open, workerEngine(), prepared, {
-						lookedAt: rememberedView(open.summary.id),
-						onLand: true,
-					}),
-				};
+				const editor = new Editor(open, workerEngine(), prepared, {
+					lookedAt: rememberedView(open.summary.id),
+					onLand: true,
+				});
+				// A phone opens to the map, its outline closed, and tells whoever could edit the world why they cannot here.
+				if (!editorFits.current) {
+					editor.outlineOpen = false;
+					if (!open.byPublicLink && (open.role === undefined || canWrite(open.role))) notify.info(EDITOR_NEEDS);
+				}
+				current = { status: 'ready', editor };
 				void fetchAheadForOffline();
 			})
 			.catch((error: unknown) => {
@@ -545,7 +562,7 @@
 
 <!-- Until the world is open the page keeps the title it was served with: a listed world's is its name already (PLAN D94). -->
 <svelte:head>
-	<title>{current.status === 'ready' ? `${current.editor.name} · ${SITE.name}` : (servedTitle() ?? SITE.name)}</title>
+	<title>{current.status === 'ready' ? tabTitle(current.editor.name) : (servedTitle() ?? SITE.name)}</title>
 </svelte:head>
 
 <div class="flex h-full flex-col">
@@ -577,8 +594,9 @@
 					signInHref={signedIn ? undefined : signInHref(page.url)}
 					{vote}
 				/>
+				<!-- A phone's bar keeps room for the name: the gallery's card shows the description there. -->
 				{#if card.description}
-					<WorldDescriptionButton worldName={card.name} ownerName={card.owner.name} description={card.description} />
+					<span class="contents max-sm:hidden"><WorldDescriptionButton worldName={card.name} ownerName={card.owner.name} description={card.description} /></span>
 				{/if}
 				{#if signedIn}<ReportWorldButton worldId={card.id} worldName={card.name} bind:reported={flagged} />{/if}
 			{/if}
@@ -599,7 +617,8 @@
 				<div class="flex items-center gap-1">
 					<!-- The world's look is part of the world: where it is only viewed it is not changed. -->
 					{#if editor.canEdit}<StyleMenu {editor} />{/if}
-					<FindName bind:this={find} {editor} />
+					<!-- On a phone the Outline finds a name, and nothing is exported: the bar keeps room for the world's name. -->
+					<span class="contents max-sm:hidden"><FindName bind:this={find} {editor} /></span>
 					<!-- Where the bar is narrow the panel's button keeps its icon alone, and its tooltip says what it opens: there alone, as the button says so itself where it has room. -->
 					<Tooltip.Root>
 						<Tooltip.Trigger>
@@ -618,7 +637,7 @@
 						</Tooltip.Trigger>
 						<Tooltip.Content side="bottom" class="2xl:hidden">{panel.label}</Tooltip.Content>
 					</Tooltip.Root>
-					<Separator orientation="vertical" class={GROUP_GAP} />
+					<Separator orientation="vertical" class="{GROUP_GAP} max-sm:hidden" />
 					{#if historyClient || historyShut}
 						<!-- A toggle, as the panel's button beside it is: it shows as pressed while its panel is open. -->
 						<Tooltip.Root>
@@ -629,7 +648,7 @@
 										bind:ref={historyToggle}
 										aria-label={HISTORY_LABEL}
 										aria-disabled={historyShut ? 'true' : undefined}
-										class="px-0 {UNAVAILABLE}"
+										class="px-0 max-sm:hidden {UNAVAILABLE}"
 										bind:pressed={
 											() => historyClient !== undefined && historyOpen,
 											() => {
@@ -645,6 +664,7 @@
 						</Tooltip.Root>
 					{/if}
 					<!-- Quiet while its dialog is open: see the menu button. -->
+					<span class="contents max-sm:hidden">
 					<MenuButton label={EXPORT_LABEL} icon={DownloadIcon} quiet={exportOpen}>
 						<DropdownMenu.Item onSelect={() => exportAs('image')}><ImageIcon />Export image...</DropdownMenu.Item>
 						<DropdownMenu.Item onSelect={() => exportAs('vector')}><PenToolIcon />Export SVG...</DropdownMenu.Item>
@@ -653,8 +673,11 @@
 							<DropdownMenu.Item onSelect={exportCurrent}><DownloadIcon />{BACKUP_LABEL}</DropdownMenu.Item>
 						{/if}
 					</MenuButton>
+					</span>
 				</div>
+				<!-- A phone, where the world is only viewed, keeps its bar to what viewing it asks for. -->
 				{#if editor.world.room}
+					<div class="contents max-sm:hidden">
 					<People room={editor.world.room} selfId={accountSession.account?.id ?? ''} marks={worldMarks} />
 					{#if worldSharing}
 						<!-- Someone who does not own the world may only see who is in it, and leave it. -->
@@ -668,8 +691,9 @@
 							onleft={() => void goto(WORLDS_PATH)}
 						/>
 					{/if}
+					</div>
 				{:else if historyShut}
-					<UnavailableButton variant="outline" unavailable={SHARE_SHUT}>Share</UnavailableButton>
+					<UnavailableButton variant="outline" unavailable={SHARE_SHUT} class="max-sm:hidden">Share</UnavailableButton>
 				{/if}
 			{/if}
 		{/snippet}
@@ -684,10 +708,11 @@
 			{/if}
 			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
 			<MeasureLabel editor={current.editor} />
-			<EditorToolbar editor={current.editor} />
+			<!-- A phone's finger pans, pinches and selects: the tools are the mouse's and the pen's. -->
+			{#if editorFits.current}<EditorToolbar editor={current.editor} />{/if}
 			<ToolOptions editor={current.editor} />
 			<ScaleBar editor={current.editor} />
-			<ZoomControls editor={current.editor} onkeys={() => (keysOpen = true)} />
+			<ZoomControls editor={current.editor} onkeys={editorFits.current ? () => (keysOpen = true) : undefined} />
 			{#if current.editor.world.room}
 				<Pointers editor={current.editor} room={current.editor.world.room} />
 				<RoomNotices

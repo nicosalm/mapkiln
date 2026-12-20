@@ -5,7 +5,7 @@ test('is titled by the product’s name and described by its tagline, its header
 	page,
 }) => {
 	await page.goto('/worlds');
-	await expect(page).toHaveTitle(`Your worlds · ${SITE.name}`);
+	await expect(page).toHaveTitle(`Your worlds - ${SITE.name}`);
 	await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', SITE.tagline);
 	await expect(page.getByRole('banner').getByRole('link', { name: SITE.name })).toBeVisible();
 });

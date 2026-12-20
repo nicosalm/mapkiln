@@ -23,6 +23,7 @@
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import LengthCount from '#lib/components/length-count.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
+	import { tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
@@ -122,7 +123,7 @@
 {/snippet}
 
 <svelte:head>
-	<title>Account · {SITE.name}</title>
+	<title>{tabTitle('Account')}</title>
 </svelte:head>
 
 <PageHead title="Account">
