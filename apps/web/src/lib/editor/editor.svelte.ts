@@ -82,7 +82,7 @@ import {
 	type WorldSetting,
 	worldConfig,
 } from '@map/packs';
-import { labelCovers, labelShown } from '@map/render-pixi';
+import { LABEL_LEGIBILITY, labelCapM, labelCovers, labelShown } from '@map/render-pixi';
 import {
 	type Bounds,
 	groundSource,
@@ -113,7 +113,6 @@ import {
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
-	LEAST_OPENING_PX_PER_MM,
 	METERS_PER_MM,
 	MOUSE_PRESSURE,
 	OUTLINE_STEP_PX,
@@ -474,8 +473,7 @@ export class Editor {
 	#pointClass = $state<string>();
 	/** What a click of the point tool would put where the pointer is, or where a mark being moved would go. */
 	pointGhost = $state.raw<PointGhost>();
-	/** The faces labels are set in, once read: what tells a label too small to read, and so not drawn. */
-	faces = $state.raw<FaceSet>();
+	#faces = $state.raw<FaceSet>();
 	/** The settlement or site being dragged to another place, by its entity's id. */
 	movingId = $state<string>();
 	/** The point of the page a ghost was last asked for; the newest asked wins. */
@@ -648,6 +646,8 @@ export class Editor {
 	#home: View;
 	/** Whether the world's land is still to be brought into view (`frameLand`). */
 	#landUnseen = false;
+	/** Whether its names are still to be brought close enough to read (`bringNamesInReach`). */
+	#namesUnseen = false;
 	canUndo = $state(false);
 	canRedo = $state(false);
 	/**
@@ -787,6 +787,7 @@ export class Editor {
 			: centeredView(this.bounds, HOME_MAGNIFICATION);
 		this.#home = this.view;
 		this.#landUnseen = onLand && !lookedAt;
+		this.#namesUnseen = this.#landUnseen;
 		world.doc.on('update', this.#onDocUpdate);
 		world.session.undo.on('stack-item-added', this.#onUndoStack);
 		world.session.undo.on('stack-item-popped', this.#onUndoStack);
@@ -3165,6 +3166,16 @@ export class Editor {
 		this.view = centeredView(this.bounds);
 	}
 
+	/** The faces labels are set in, once read: what tells a label too small to read, and so not drawn. */
+	get faces(): FaceSet | undefined {
+		return this.#faces;
+	}
+
+	set faces(read: FaceSet | undefined) {
+		this.#faces = read;
+		this.bringNamesInReach();
+	}
+
 	/** The canvas has been measured, or has changed size. */
 	resize(viewport: Viewport): void {
 		this.viewport = viewport;
@@ -3175,23 +3186,42 @@ export class Editor {
 	 * Brings the world's land into view, once, for a world that opened with nowhere it was last
 	 * looked at: framed as its card frames it, once its first map says where the land lies and the
 	 * canvas has a size. A world with no land stays at its middle, and a view moved meanwhile stays.
-	 * Either is brought as close as its largest names need to read (`LEAST_OPENING_PX_PER_MM`).
 	 */
 	private frameLand(): void {
-		const { scene, viewport, bounds } = this;
+		const { scene, viewport } = this;
 		if (!this.#landUnseen || !scene || viewport === UNMEASURED) return;
 		this.#landUnseen = false;
-		if (this.view !== this.#home) return;
 		const land = landFrame(scene);
-		const framed = land ? viewOf(land, bounds, viewport) : this.view;
-		const legible = LEAST_OPENING_PX_PER_MM / (METERS_PER_MM * fitPixelsPerMeter(bounds, viewport));
-		this.view =
-			framed.magnification >= legible
-				? framed
-				: clampToBounds(
-						{ ...framed, magnification: clampMagnification(legible, bounds, viewport) },
-						bounds,
-					);
+		if (land && this.view === this.#home)
+			this.#home = this.view = viewOf(land, this.bounds, viewport);
+		this.bringNamesInReach();
+	}
+
+	/**
+	 * Then brings it close enough that its largest name is drawn whole, once its names' faces are
+	 * read as well: a small screen fits the land only with every name too small to draw (PLAN D94).
+	 * A world with no names then, and a view moved meanwhile, stay as they are, so naming something
+	 * later never moves the view.
+	 */
+	private bringNamesInReach(): void {
+		const { scene, viewport, bounds } = this;
+		const faces = this.#faces;
+		if (!this.#namesUnseen || this.#landUnseen || !scene || !faces || viewport === UNMEASURED)
+			return;
+		this.#namesUnseen = false;
+		if (this.view !== this.#home) return;
+		let largestCapM = 0;
+		for (const label of scene.labels ?? []) {
+			const face = faces.get(label.face as FaceId);
+			if (face) largestCapM = Math.max(largestCapM, labelCapM(label, face));
+		}
+		if (largestCapM === 0) return;
+		const legible = LABEL_LEGIBILITY.fullPx / largestCapM / fitPixelsPerMeter(bounds, viewport);
+		if (this.view.magnification >= legible) return;
+		this.#home = this.view = clampToBounds(
+			{ ...this.view, magnification: clampMagnification(legible, bounds, viewport) },
+			bounds,
+		);
 	}
 
 	/**

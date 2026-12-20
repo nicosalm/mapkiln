@@ -263,6 +263,11 @@ export function labelCovers(
 	return false;
 }
 
+/** How tall a label's capitals stand on the ground, in meters. */
+export function labelCapM(label: Pick<LabelItem, 'emM'>, face: Face): number {
+	return (label.emM * face.capHeight) / face.unitsPerEm;
+}
+
 /**
  * How strongly a label is drawn at a magnification, from 0 to 1, by how tall its capitals stand
  * on screen: what can be read is drawn, and what is drawn can be pointed at.
@@ -273,7 +278,7 @@ export function labelShown(
 	pixelsPerMeter: number,
 ): number {
 	if (!face) return 0;
-	const capPx = ((label.emM * face.capHeight) / face.unitsPerEm) * pixelsPerMeter;
+	const capPx = labelCapM(label, face) * pixelsPerMeter;
 	const { fromPx, fullPx } = LABEL_LEGIBILITY;
 	return Math.min(1, Math.max(0, (capPx - fromPx) / (fullPx - fromPx)));
 }

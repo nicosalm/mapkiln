@@ -11,6 +11,8 @@ import {
 } from '@map/doc';
 import { type Derived, type DeriveInput, deriveMap } from '@map/engine';
 import { DEFAULT_STYLE, inkStyle, parchmentStyle, WORLD_SETTINGS, worldConfig } from '@map/packs';
+import { LABEL_LEGIBILITY, labelCapM } from '@map/render-pixi';
+import { DEFAULT_TYPEFACE, type FaceId } from '@map/text';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { notify } from '../notify';
 import { immediateEngine, testWorld } from '../testing/test-world';
@@ -21,15 +23,14 @@ import {
 	BRUSH_MIN_PX,
 	CORRIDOR_MAX_PX,
 	CORRIDOR_OF_BRUSH,
-	LEAST_OPENING_PX_PER_MM,
 	MAX_MAGNIFICATION,
-	METERS_PER_MM,
 	MIN_MAGNIFICATION,
 	ZOOM_STEP,
 } from './config';
 import { deriveInput, mapState } from './derive-input';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
+import { faces } from './faces';
 import { toolById } from './tools';
 import { pixelsPerMeter } from './view';
 
@@ -270,18 +271,17 @@ describe('Editor', () => {
 		/** East of the world's middle, so a view on it is told from one on the middle. */
 		const ISLAND_X_M = 1_200_000;
 
-		/** A world with an island east of its middle, or with no land at all, and its map derived ahead. */
-		function islandWorld({ island = true } = {}) {
+		/** A world with an island east of its middle, and its map derived ahead. */
+		function islandWorld() {
 			const world = testWorld();
-			if (island)
-				paintStroke(world.session, {
-					id: 'op_island',
-					target: LAND,
-					shape: [square(ISLAND_X_M)],
-					corridorM: CORRIDOR_M,
-					roughness: 1,
-					now: 0,
-				});
+			paintStroke(world.session, {
+				id: 'op_island',
+				target: LAND,
+				shape: [square(ISLAND_X_M)],
+				corridorM: CORRIDOR_M,
+				roughness: 1,
+				now: 0,
+			});
 			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
 			return { world, prepared: { input, derived: deriveMap(input) } };
 		}
@@ -316,22 +316,88 @@ describe('Editor', () => {
 			expect(editor.view).toBe(fitted);
 		});
 
-		it('opens on a phone no farther out than its largest names read, and a laptop as before', () => {
-			const PHONE = { widthPx: 390, heightPx: 790 };
-			const pxPerMm = (editor: Editor) =>
-				pixelsPerMeter(editor.view, editor.bounds, editor.viewport) * METERS_PER_MM;
-			const sea = islandWorld({ island: false });
-			const blank = new Editor(sea.world, immediateEngine, sea.prepared, { onLand: true });
-			blank.resize(PHONE);
-			expect(pxPerMm(blank)).toBeCloseTo(LEAST_OPENING_PX_PER_MM, 9);
-			expect(blank.view.centerX).toBe(0);
+		/** A continent of a world's width and half its height, named or not, with its map derived ahead, its names set. */
+		async function continentWorld({ named }: { named: boolean }) {
+			const world = testWorld();
+			const half = { x: CONTINENT_HALF_X_M, y: CONTINENT_HALF_Y_M };
+			paintStroke(world.session, {
+				id: 'op_continent',
+				target: LAND,
+				shape: [
+					Float64Array.from([-half.x, -half.y, half.x, -half.y, half.x, half.y, -half.x, half.y]),
+				],
+				corridorM: CORRIDOR_M,
+				roughness: 1,
+				now: 0,
+			});
+			if (named)
+				nameThing(world.session, {
+					id: 'ent_main',
+					type: 'landmass',
+					seed: { x: 0, y: 0 },
+					name: 'Aldria',
+				});
+			const read = await faces(DEFAULT_TYPEFACE);
+			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
+			return { world, read, prepared: { input, derived: deriveMap({ ...input, faces: read }) } };
+		}
+		const PHONE = { widthPx: 390, heightPx: 790 };
+		const LAPTOP = { widthPx: 1440, heightPx: 900 };
+		const CONTINENT_HALF_X_M = 3_000_000;
+		const CONTINENT_HALF_Y_M = 1_500_000;
 
-			const wide = islandWorld({ island: false });
-			const laptop = new Editor(wide.world, immediateEngine, wide.prepared, { onLand: true });
-			const home = laptop.view;
-			laptop.resize(CANVAS);
-			expect(laptop.view).toEqual(home);
-			expect(pxPerMm(laptop)).toBeGreaterThan(LEAST_OPENING_PX_PER_MM);
+		/** How tall the capitals of the editor's largest name stand on screen. */
+		function largestCapPx(editor: Editor): number {
+			const ppm = pixelsPerMeter(editor.view, editor.bounds, editor.viewport);
+			return Math.max(
+				...(editor.scene?.labels ?? []).map((label) => {
+					const face = editor.faces?.get(label.face as FaceId);
+					return face ? labelCapM(label, face) * ppm : 0;
+				}),
+			);
+		}
+
+		it('opens close enough on a phone that its largest name is drawn whole, whichever is known last', async () => {
+			for (const facesFirst of [true, false]) {
+				const { world, read, prepared } = await continentWorld({ named: true });
+				const editor = new Editor(world, immediateEngine, prepared, { onLand: true });
+				if (facesFirst) editor.faces = read;
+				editor.resize(PHONE);
+				if (!facesFirst) {
+					expect(largestCapPx(editor) || 0).toBe(0);
+					editor.faces = read;
+				}
+				expect(largestCapPx(editor)).toBeCloseTo(LABEL_LEGIBILITY.fullPx, 6);
+				expect(Math.abs(editor.view.centerX)).toBeLessThan(CONTINENT_HALF_X_M);
+			}
+		});
+
+		it('opens as framed where its names read already, where it has none, and once the view has moved', async () => {
+			const laptop = await continentWorld({ named: true });
+			const framedOnly = new Editor(laptop.world, immediateEngine, laptop.prepared, {
+				onLand: true,
+			});
+			framedOnly.resize(LAPTOP);
+			const near = await continentWorld({ named: true });
+			const legible = new Editor(near.world, immediateEngine, near.prepared, { onLand: true });
+			legible.faces = near.read;
+			legible.resize(LAPTOP);
+			expect(largestCapPx(legible)).toBeGreaterThan(LABEL_LEGIBILITY.fullPx);
+			expect(legible.view).toEqual(framedOnly.view);
+
+			const blank = await continentWorld({ named: false });
+			const unnamed = new Editor(blank.world, immediateEngine, blank.prepared, { onLand: true });
+			unnamed.faces = blank.read;
+			unnamed.resize(PHONE);
+			const framed = unnamed.view;
+			const later = await continentWorld({ named: true });
+			const moved = new Editor(later.world, immediateEngine, later.prepared, { onLand: true });
+			moved.resize(PHONE);
+			moved.zoomOut();
+			const zoomed = moved.view;
+			moved.faces = later.read;
+			expect(moved.view).toBe(zoomed);
+			expect(unnamed.view).toBe(framed);
 		});
 
 		it('stays at its middle with no land, where it is not asked to, and where the view was moved first', () => {
