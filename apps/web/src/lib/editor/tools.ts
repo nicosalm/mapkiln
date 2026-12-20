@@ -292,13 +292,13 @@ export function withNoun(words: string, noun: string): string {
 }
 
 /** What a tool is called in a world: by its content pack where the pack names it. */
-export function toolLabel(tool: ToolDef, content: ContentPack): string {
-	return tool.named?.(content)?.label ?? tool.label;
+export function toolLabel(tool: ToolDef, content?: ContentPack): string {
+	return (content && tool.named?.(content)?.label) ?? tool.label;
 }
 
 /** What the things a tool paints are called in a world, in a sentence. */
-export function toolNoun(tool: ToolDef, content: ContentPack): string {
-	return tool.named?.(content)?.noun ?? tool.label.toLowerCase();
+export function toolNoun(tool: ToolDef, content?: ContentPack): string {
+	return (content && tool.named?.(content)?.noun) ?? tool.label.toLowerCase();
 }
 
 /** What a tool does in a stage, as its tooltip says it. */
@@ -328,7 +328,7 @@ const FINEST_DRAWN =
 	'The least room a {noun} needs to find its way at this zoom. Zoom out to draw with a smaller brush.';
 
 /** Why a tool's brush goes no smaller, where the map and not the brush sets the limit. */
-export function finestBrushReason(tool: ToolDef, content: ContentPack): string {
+export function finestBrushReason(tool: ToolDef, content?: ContentPack): string {
 	return tool.draws ? withNoun(FINEST_DRAWN, toolNoun(tool, content)) : FINEST_PAINT;
 }
 

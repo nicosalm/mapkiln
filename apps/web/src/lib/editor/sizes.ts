@@ -13,9 +13,6 @@ export const NAME_SCALES = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.6, 1.8, 2] a
 /** The shares a peak is sized in: a name's, and on past them by steps that grow as it does. */
 export const PEAK_SCALES = [...NAME_SCALES, 2.5, 3, 4, 5, 6, 8, 10, 12, 16] as const;
 
-/** A share is shown to one place past the point, a whole one too, so its width holds. */
-const PLACES = 1;
-
 /** How far a share may go, and the steps it goes by. */
 export interface ScaleSteps {
 	least: number;
@@ -52,9 +49,4 @@ export function nextScale(
 	if (scale <= least) return undefined;
 	const below = steps.findLast((each) => each < scale);
 	return below === undefined || below < least ? least : below;
-}
-
-/** A share or a magnification as it is shown: so many times, to a tenth, as 1.0×, 1.2× or 16.0×. */
-export function timesOf(scale: number): string {
-	return `${scale.toFixed(PLACES)}×`;
 }

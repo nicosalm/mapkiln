@@ -230,6 +230,8 @@ export interface SurfaceTones {
 	hot: number;
 	/** How much snow lies. */
 	snow: number;
+	/** How much of it the trees hold: the snow under them, where there are trees. */
+	snowOnTrees: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
 	tint: number;
@@ -290,6 +292,7 @@ const BARE: Omit<
 	cold: 0,
 	hot: 0,
 	snow: 0,
+	snowOnTrees: 0,
 	wet: 0,
 	tint: 0,
 	canopy: 0,
@@ -780,6 +783,9 @@ export function surfaceTonesAt(
 				) * smooth(fold / inked.edge.fadeShare)
 			: (1 - smooth((here - lowest) / look.edge.widthM)) * fold;
 	}
+	const lying =
+		smooth((snow.below - warmth) / snow.band) *
+		(1 - snow.shed * smooth((2 * steep) / snow.steepest - 1));
 	const { light } = look;
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
@@ -815,9 +821,8 @@ export function surfaceTonesAt(
 		wetness,
 		cold,
 		hot,
-		snow:
-			smooth((snow.below - warmth) / snow.band) *
-			(1 - snow.shed * smooth((2 * steep) / snow.steepest - 1)),
+		snow: lying,
+		snowOnTrees: lying * canopy,
 		wet: wetness * (1 - tint),
 		tint,
 		canopy,
@@ -1038,6 +1043,11 @@ export function surfaceRaster(
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
 		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
+		{
+			rgb: palette[look.snow.color],
+			opacity: look.snow.opacity * look.snow.onTrees,
+			key: 'snowOnTrees',
+		},
 		{ rgb: palette[look.edge.color], opacity: look.edge.opacity, key: 'edge' },
 	] as const;
 	const { inked } = look;

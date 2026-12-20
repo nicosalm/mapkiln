@@ -25,7 +25,8 @@
 	import { isLine, isPoint } from './names';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
-	import { nextScale, timesOf } from './sizes';
+	import { nextScale } from './sizes';
+	import { timesOf } from './times';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();

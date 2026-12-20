@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NAME_SCALES, nextScale, PEAK_SCALES, peakSteps, timesOf } from './sizes';
+import { NAME_SCALES, nextScale, PEAK_SCALES, peakSteps } from './sizes';
+import { timesOf } from './times';
 
 describe('sizes set by hand', () => {
 	it('step a name from half to twice its size, and say when there is no step left', () => {

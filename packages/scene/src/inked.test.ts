@@ -86,7 +86,7 @@ const PRINT: TerrainLook = {
 		warmAt: 0.7,
 		hotAt: 0.9,
 	},
-	snow: { color: 'snow', opacity: 0, below: 0, band: 0.1, steepest: 2, shed: 0 },
+	snow: { color: 'snow', opacity: 0, below: 0, band: 0.1, steepest: 2, shed: 0, onTrees: 0 },
 	ice: { color: 'sea-ice', opacity: 0, below: 0 },
 	tint: { color: 'relief-tint', opacity: 0, fullM: 2_000 },
 	canopy: {

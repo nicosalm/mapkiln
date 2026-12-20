@@ -291,9 +291,10 @@ export interface TerrainStyle {
 	 * Snow: lies in full where warmth is `band` or more below `below`, thinning out up to it.
 	 * High ground is colder, so snow caps peaks first and reaches the sea only in the cold.
 	 * Steep ground sheds it: by `shed` of it where the tilt draws the slope as steep as
-	 * `steepest`, and by less from half that, so rock shows on the steepest faces.
+	 * `steepest`, and by less from half that, so rock shows on the steepest faces. Trees hold
+	 * `onTrees` of the snow that lies under them, so a forest under snow reads as dusted.
 	 */
-	snow: Tone & { below: number; band: number; steepest: number; shed: number };
+	snow: Tone & { below: number; band: number; steepest: number; shed: number; onTrees: number };
 	/**
 	 * Ice on water, the sea's, a lake's and a river's alike: wherever warmth by the water is
 	 * below `below`, with a crisp edge.

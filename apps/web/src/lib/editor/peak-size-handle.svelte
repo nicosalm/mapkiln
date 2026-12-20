@@ -6,7 +6,8 @@
 -->
 <script lang="ts">
 	import type { Editor } from './editor.svelte';
-	import { nextScale, timesOf } from './sizes';
+	import { nextScale } from './sizes';
+	import { timesOf } from './times';
 	import { screenToWorld } from './view';
 
 	let { editor }: { editor: Editor } = $props();

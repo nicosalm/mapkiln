@@ -54,7 +54,7 @@ const ENGINE_VERSION = 1;
 const VISITOR_ID = 'visitor';
 
 /** The content packs a new world names. */
-const NEW_WORLD_PACKS = ['builtin:fantasy'];
+export const NEW_WORLD_PACKS = ['builtin:fantasy'];
 
 /** A new world's settings. The seed here is a fixed one for tests: see `newWorldInit`. */
 export const NEW_WORLD_INIT: WorldInit = {
@@ -189,10 +189,10 @@ function persist(id: string, doc: Y.Doc): IndexeddbPersistence {
 }
 
 /**
- * Keeps a new document as a world: a cloud world for someone signed in, registered before
- * anything is written here, else a guest's world in this browser's list.
+ * Keeps a new document as a world, and gives its id: a cloud world for someone signed in,
+ * registered before anything is written here, else a guest's world in this browser's list.
  */
-async function register(doc: Y.Doc, givenName: string): Promise<string> {
+export async function registerWorld(doc: Y.Doc, givenName: string): Promise<string> {
 	const id = crypto.randomUUID();
 	const name = fitWorldName(givenName);
 	const signedInTo = await signedIn();
@@ -246,7 +246,7 @@ export async function createWorld(
 		const signedInTo = await signedIn();
 		paintStarter(doc, signedInTo?.account.id ?? guestId(), Date.now());
 	}
-	return register(doc, name);
+	return registerWorld(doc, name);
 }
 
 /**
@@ -500,5 +500,5 @@ export async function importWorld(file: File): Promise<string> {
 	const { header, doc } = importWorldFile(new Uint8Array(await file.arrayBuffer()));
 	migrate(doc);
 	readMeta(doc);
-	return register(doc, header.name);
+	return registerWorld(doc, header.name);
 }

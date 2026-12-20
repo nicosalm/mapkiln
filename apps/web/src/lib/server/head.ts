@@ -78,7 +78,7 @@ export const SITE_PICTURE = {
 	type: 'image/jpeg',
 	widthPx: 1200,
 	heightPx: 630,
-	alt: 'An archipelago in the Ink style: a pale coast, shaded ranges, rivers, realm borders and names.',
+	alt: 'The MapKiln wordmark over a map in the Atlas style: Elturon and its neighbors, with ranges, forest, rivers, realm borders and names.',
 } as const;
 
 function sitePicture(origin: string): Picture {

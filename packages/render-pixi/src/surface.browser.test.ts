@@ -190,7 +190,7 @@ function look(liftPerM: number): TerrainLook {
 			warmAt: 0.7,
 			hotAt: 0.9,
 		},
-		snow: { color: 'snow', opacity: 0, below: 0.2, band: 0.1, steepest: 12, shed: 0 },
+		snow: { color: 'snow', opacity: 0, below: 0.2, band: 0.1, steepest: 12, shed: 0, onTrees: 0 },
 		ice: { color: 'sea-ice', opacity: 0, below: 0.15 },
 		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
 		canopy: {

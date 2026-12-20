@@ -29,6 +29,7 @@
 		quiet = false,
 		showAfterMs = SHOW_AFTER_MS,
 		lingerMs = LINGER_MS,
+		readoutAt = 'top',
 	}: {
 		/** When the wait began, by the page's clock (`performance.now()`); nothing while nothing is waited for. */
 		since: number | undefined;
@@ -40,6 +41,8 @@
 		quiet?: boolean;
 		showAfterMs?: number;
 		lingerMs?: number;
+		/** Which corner on the left the readout stands in: the bottom, where the tools take the top (the landing page's editor). */
+		readoutAt?: 'top' | 'bottom';
 	} = $props();
 
 	/** The page's clock as of the latest frame, while a wait is on. */
@@ -96,7 +99,7 @@
 			<Progress value={null} aria-label={label} class="bg-border inset-shadow-none! h-0.5 rounded-none" />
 		{/if}
 		<p
-			class="{READOUT} absolute top-3 left-3 px-2 py-1 text-xs whitespace-nowrap"
+			class={[READOUT, 'absolute left-3 px-2 py-1 text-xs whitespace-nowrap', readoutAt === 'top' ? 'top-3' : 'bottom-3']}
 			aria-hidden="true"
 			data-slot="loading-readout"
 		>

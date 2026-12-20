@@ -12,6 +12,7 @@
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import Busy from '#lib/components/busy.svelte';
 	import FeatureTabs, { type Feature } from '#lib/components/landing/feature-tabs.svelte';
+	import HeroMap from '#lib/components/landing/hero-map.svelte';
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
 	import PagedView from '#lib/components/landing/paged-view.svelte';
 	import {
@@ -19,7 +20,6 @@
 		archipelagoPicture,
 		CLIMATE,
 		climatePicture,
-		EDITOR_RECORDING,
 		PRINT,
 		printPicture,
 		RIVER_RECORDING,
@@ -28,8 +28,6 @@
 	import MapWindow from '#lib/components/site/map-window.svelte';
 	import { GALLERY_PATH, HERO_START_ID, HOME_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
-	import { TODO_FRAME } from '#lib/components/site/todo.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cardVote } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
@@ -55,7 +53,7 @@
 	const LATITUDES = [
 		[8, 'broadleaf forest and no snow on the range'],
 		[45, 'temperate forest and snow on the highest peaks'],
-		[58, 'spruce forest and the range under snow'],
+		[65, 'snow over the north and the high ground, spruce forest in the south'],
 	] as const;
 	/** Off the tour the climate view opens at its coldest latitude, the last. */
 	const CLIMATE_START = LATITUDES.length - 1;
@@ -163,17 +161,7 @@
 			<span class="sm:hidden">The editor needs a larger screen and a mouse or pen.</span>
 		</p>
 	</div>
-	<figure class="flex flex-col gap-2">
-		<LoopVideo
-			recording={EDITOR_RECORDING[scheme]}
-			eager
-			width={EDITOR.widthPx}
-			height={EDITOR.heightPx}
-			label="The MapKiln editor: an outline of land is painted and becomes an island with a coast, rivers and relief, then a range, a lake and a forest are added."
-			class="{TILE} {TODO_FRAME}"
-		/>
-		<TodoNote>Stand-in recording. At launch this is the editor itself, open in a guest world (PLAN D94).</TodoNote>
-	</figure>
+	<HeroMap />
 </SiteBand>
 
 <SiteBand labelledBy="what" class={BAND}>
@@ -208,7 +196,7 @@
 				<MapWindow title="Style: Parchment">
 					<img
 						{...print}
-						alt="An island world printed in the Parchment style, with a frame, its name, a north arrow and a scale bar."
+						alt="Aldria printed in the Parchment style, with a frame, its name and subtitle, a north arrow and a scale bar."
 						width={PRINT.widthPx}
 						height={PRINT.heightPx}
 						class={PRINT_FITS}

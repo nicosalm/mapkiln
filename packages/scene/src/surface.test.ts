@@ -69,6 +69,7 @@ const look: TerrainLook = {
 		band: SNOW_BAND,
 		steepest: SNOW_STEEPEST,
 		shed: 0,
+		onTrees: 0,
 	},
 	ice: { color: 'sea-ice', opacity: 0, below: ICE_BELOW },
 	tint: { color: 'relief-tint', opacity: 0.1, fullM: TINT_FULL_M },
@@ -925,6 +926,36 @@ describe('the ground by its climate', () => {
 		for (let k = 0; k < SIZE * SIZE; k++) red += (pixels[k * 4] ?? 0) / (SIZE * SIZE);
 		expect(red).toBeLessThan(SNOW[0] - 30);
 		expect(red).toBeGreaterThan(CANOPY_WET[0]);
+	});
+
+	describe('trees under snow', () => {
+		/** How red a forest is, on average, where they hold this share of the snow, in a climate this warm. */
+		const forestRed = (onTrees: number, warmth: number) => {
+			const forest = groundSource(
+				[tile(() => 0, FAR_INLAND, { canopy: 1 })],
+				undefined,
+				climate(warmth, 1),
+			);
+			const terrain: TerrainLook = { ...snowy, snow: { ...snowy.snow, onTrees } };
+			const pixels = surfaceRaster(forest, terrain, palette, bounds, SIZE, SIZE);
+			let red = 0;
+			for (let k = 0; k < SIZE * SIZE; k++) red += (pixels[k * 4] ?? 0) / (SIZE * SIZE);
+			return red;
+		};
+		const SOME = 0.5;
+		/** How much lighter a dusted forest is than a bare one, in the red channel at least. */
+		const DUSTED_BY = 10;
+
+		it('are dusted with the share of the snow they hold, and white with all of it', () => {
+			const bare = forestRed(0, 0);
+			const dusted = forestRed(SOME, 0);
+			expect(dusted).toBeGreaterThan(bare + DUSTED_BY);
+			expect(forestRed(1, 0)).toBeGreaterThan(dusted);
+		});
+
+		it('hold none where no snow lies', () => {
+			expect(forestRed(1, 1)).toBeCloseTo(forestRed(0, 1), 6);
+		});
 	});
 });
 

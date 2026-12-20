@@ -5,6 +5,9 @@ import { newWorldRefusal, signedIn } from './cloud';
 import { requestPersistentStorage } from './storage';
 import { createWorld, type WorldStart } from './worlds';
 
+/** What a world is started from: nothing, a starter continent, or the landing page's world as it stands. */
+export type Start = WorldStart | 'landing';
+
 const STORAGE_NOTICE_KEY = 'mapkiln:storage-notice-shown';
 
 /**
@@ -28,11 +31,14 @@ export async function protectStorage(): Promise<void> {
 	}
 }
 
-/** Makes a new world, blank or with a starter continent, and opens it in the editor. */
-export async function startWorld(start: WorldStart = 'blank'): Promise<void> {
+/** Makes a new world, blank, with a starter continent or from the landing page's, and opens it in the editor. */
+export async function startWorld(start: Start = 'blank'): Promise<void> {
 	let id: string;
 	try {
-		id = await createWorld(undefined, start);
+		id =
+			start === 'landing'
+				? await (await import('./demo')).keepDemoWorld()
+				: await createWorld(undefined, start);
 	} catch (error) {
 		const refusal = newWorldRefusal(error);
 		if (!refusal) throw error;

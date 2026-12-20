@@ -1,3 +1,21 @@
+<script lang="ts" module>
+	import type { Bounds } from '@map/scene';
+	import type { GridMode } from './grid';
+	import type { View, Viewport } from './view';
+
+	/** What the zoom's card reads of the editor and asks of it: the editor, or its state at rest (see `ToolbarEditor`). */
+	export interface ZoomEditor {
+		readonly gridMode: GridMode;
+		readonly view: View;
+		readonly bounds: Bounds;
+		readonly viewport: Viewport;
+		cycleGrid(): void;
+		zoomIn(): void;
+		zoomOut(): void;
+		fitWorld(): void;
+	}
+</script>
+
 <script lang="ts">
 	import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
 	import GripIcon from '@lucide/svelte/icons/grip';
@@ -9,22 +27,24 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
 	import { MIN_MAGNIFICATION } from './config';
-	import type { Editor } from './editor.svelte';
 	import { gridActionLabel } from './grid';
 	import { KEYS_LABEL } from './key-list';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
-	import { timesOf } from './sizes';
+	import { timesOf } from './times';
 	import ToolButton from './tool-button.svelte';
 	import { mostMagnification } from './view';
 
 	let {
 		editor,
 		onkeys,
+		grid = true,
 	}: {
-		editor: Editor;
-		/** Opens the list of the editor's keys. */
-		onkeys: () => void;
+		editor: ZoomEditor;
+		/** Opens the list of the editor's keys; without it the card has no button for them. */
+		onkeys?: () => void;
+		/** Whether the card offers the alignment grid. */
+		grid?: boolean;
 	} = $props();
 
 	const FIT_WORLD = 'Fit world';
@@ -34,14 +54,16 @@
 </script>
 
 <div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-1 p-1">
-	<ToolButton
-		label={gridActionLabel(editor.gridMode)}
-		icon={editor.gridMode === 'dots' ? GripIcon : Grid3x3Icon}
-		binding={SHORTCUTS.grid}
-		side="top"
-		pressed={editor.gridMode !== 'off'}
-		onclick={() => editor.cycleGrid()}
-	/>
+	{#if grid}
+		<ToolButton
+			label={gridActionLabel(editor.gridMode)}
+			icon={editor.gridMode === 'dots' ? GripIcon : Grid3x3Icon}
+			binding={SHORTCUTS.grid}
+			side="top"
+			pressed={editor.gridMode !== 'off'}
+			onclick={() => editor.cycleGrid()}
+		/>
+	{/if}
 	<ToolButton
 		label="Zoom out"
 		icon={MinusIcon}
@@ -78,6 +100,8 @@
 		disabledReason={editor.view.magnification >= mostMagnification(editor.bounds, editor.viewport) ? 'Zoomed in fully' : undefined}
 		onclick={() => editor.zoomIn()}
 	/>
-	<Separator orientation="vertical" class={GROUP_GAP} />
-	<ToolButton label={KEYS_LABEL} icon={KeyboardIcon} binding={SHORTCUTS.keys} side="top" onclick={onkeys} />
+	{#if onkeys}
+		<Separator orientation="vertical" class={GROUP_GAP} />
+		<ToolButton label={KEYS_LABEL} icon={KeyboardIcon} binding={SHORTCUTS.keys} side="top" onclick={onkeys} />
+	{/if}
 </div>

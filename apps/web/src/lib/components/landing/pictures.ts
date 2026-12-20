@@ -10,20 +10,22 @@ import climateDark8Half from '../../assets/landing/climate-dark-8-1190.webp';
 import climateDark8 from '../../assets/landing/climate-dark-8-2380.webp';
 import climateDark45Half from '../../assets/landing/climate-dark-45-1190.webp';
 import climateDark45 from '../../assets/landing/climate-dark-45-2380.webp';
-import climateDark58Half from '../../assets/landing/climate-dark-58-1190.webp';
-import climateDark58 from '../../assets/landing/climate-dark-58-2380.webp';
+import climateDark65Half from '../../assets/landing/climate-dark-65-1190.webp';
+import climateDark65 from '../../assets/landing/climate-dark-65-2380.webp';
 import climateLight8Half from '../../assets/landing/climate-light-8-1190.webp';
 import climateLight8 from '../../assets/landing/climate-light-8-2380.webp';
 import climateLight45Half from '../../assets/landing/climate-light-45-1190.webp';
 import climateLight45 from '../../assets/landing/climate-light-45-2380.webp';
-import climateLight58Half from '../../assets/landing/climate-light-58-1190.webp';
-import climateLight58 from '../../assets/landing/climate-light-58-2380.webp';
+import climateLight65Half from '../../assets/landing/climate-light-65-1190.webp';
+import climateLight65 from '../../assets/landing/climate-light-65-2380.webp';
 import editorDark from '../../assets/landing/editor-dark.mp4';
 import editorDarkFirst from '../../assets/landing/editor-dark-first.webp';
 import editorDarkPoster from '../../assets/landing/editor-dark-poster.webp';
 import editorLight from '../../assets/landing/editor-light.mp4';
 import editorLightFirst from '../../assets/landing/editor-light-first.webp';
 import editorLightPoster from '../../assets/landing/editor-light-poster.webp';
+import heroDark from '../../assets/landing/hero-dark.webp';
+import heroLight from '../../assets/landing/hero-light.webp';
 import mapDarkHalf from '../../assets/landing/hero-map-dark-1296.webp';
 import mapDark from '../../assets/landing/hero-map-dark-2592.webp';
 import mapLightHalf from '../../assets/landing/hero-map-light-1296.webp';
@@ -99,7 +101,7 @@ export const archipelagoPicture = (
 ): Picture => twoWidths(ARCHIPELAGO_STYLES[style][scheme], ARCHIPELAGO, sizes);
 
 /** An 8K print of a world on its sheet, in Parchment, scaled down. */
-export const PRINT = { widthPx: 2592, heightPx: 1771, halfPx: 1296 };
+export const PRINT = { widthPx: 2592, heightPx: 1795, halfPx: 1296 };
 const PRINT_WIDTHS: Widths = {
 	light: [printLightHalf, printLight],
 	dark: [printDarkHalf, printDark],
@@ -113,7 +115,7 @@ export const CLIMATE = { widthPx: 2380, heightPx: 1330, halfPx: 1190 };
 const CLIMATE_LATITUDES = {
 	8: { light: [climateLight8Half, climateLight8], dark: [climateDark8Half, climateDark8] },
 	45: { light: [climateLight45Half, climateLight45], dark: [climateDark45Half, climateDark45] },
-	58: { light: [climateLight58Half, climateLight58], dark: [climateDark58Half, climateDark58] },
+	65: { light: [climateLight65Half, climateLight65], dark: [climateDark65Half, climateDark65] },
 } as const satisfies Record<number, Widths>;
 export type ClimateLatitude = keyof typeof CLIMATE_LATITUDES;
 
@@ -126,7 +128,18 @@ export const climatePicture = (
 /** The map across the page under the first screen's words, as wide as the window: the climate at 45°. */
 export const platePicture = (scheme: ColorScheme): Picture => climatePicture(45, scheme, '100vw');
 
-/** What the page's first screen shows: the recording on its still, and the map below it. */
-export function firstScreenPictures(scheme: ColorScheme, playsAtOnce: boolean): Picture[] {
-	return [{ src: stillOf(EDITOR_RECORDING[scheme], playsAtOnce) }, platePicture(scheme)];
+/** The still the landing page's editor stands on until it draws its own map (PLAN D136). */
+export const EDITOR_STILL: Record<ColorScheme, string> = { light: heroLight, dark: heroDark };
+
+/**
+ * What the page's first screen shows: the editor's still where a screen holds the editor, else
+ * the recording on its still; and the map below it.
+ */
+export function firstScreenPictures(
+	scheme: ColorScheme,
+	playsAtOnce: boolean,
+	editorFits: boolean,
+): Picture[] {
+	const first = editorFits ? EDITOR_STILL[scheme] : stillOf(EDITOR_RECORDING[scheme], playsAtOnce);
+	return [{ src: first }, platePicture(scheme)];
 }

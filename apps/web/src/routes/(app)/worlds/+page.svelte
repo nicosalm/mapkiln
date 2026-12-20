@@ -27,10 +27,11 @@
 	import { EYEBROW } from '#lib/styles/type.js';
 	import { holdsSession } from '#lib/supabase/client.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
-	import { claims } from '#lib/worlds/claim.svelte.js';
+	import { claimNotice, claims } from '#lib/worlds/claim.svelte.js';
 	import {
 		AT_WORLD_LIMIT,
 		type CloudWorld,
+		cloudContext,
 		deleteCloudWorld,
 		listCloudWorlds,
 		newWorldRefusal,
@@ -173,6 +174,14 @@
 		now = Date.now();
 		listedAnew = true;
 		listFailed = false;
+	}
+
+	const claimed = $derived(claimNotice(claims, accountSession.status === 'signed-in'));
+
+	/** Sends the worlds still in this browser to the account again. */
+	function retryClaims(): void {
+		const context = cloudContext();
+		if (context) void claims.claimAll(context);
 	}
 
 	/** Lists the worlds again; a list that cannot be read leaves the last one shown. */
@@ -454,10 +463,13 @@
 					<p class="text-fg-muted text-sm" role="status">
 						Moving the worlds from this browser to your account, {claims.remaining} left.
 					</p>
-				{:else if claims.failed > 0}
-					<p class="text-danger-text text-sm" role="status">
-						{claims.failed === 1 ? 'A world' : `${claims.failed} worlds`} could not be moved to your account yet. They stay in this browser and are tried again on your next visit.
-					</p>
+				{:else if claimed}
+					<div class="flex flex-wrap items-center gap-x-4 gap-y-2" role="status">
+						<p class="text-danger-text text-sm">{claimed}</p>
+						{#if cloudContext()}
+							<Button variant="outline" size="sm" onclick={retryClaims}>Try again</Button>
+						{/if}
+					</div>
 				{/if}
 
 				{#if worlds === undefined && listFailed}

@@ -1,3 +1,29 @@
+<script lang="ts" module>
+	import type { ContentPack } from '@map/packs';
+	import type { StageId } from './stages';
+	import type { ToolId } from './tools';
+
+	/**
+	 * What the toolbar reads of the editor and asks of it: the editor itself, or the editor's
+	 * state at rest where a page shows the toolbar before the editor has loaded (the landing
+	 * page's, PLAN D94).
+	 */
+	export interface ToolbarEditor {
+		readonly stage: StageId;
+		readonly content?: ContentPack;
+		tool: ToolId;
+		readonly canEdit: boolean;
+		readonly canUndo: boolean;
+		readonly canRedo: boolean;
+		readonly brush: { readonly paintPx: number };
+		readonly canGrowBrush: boolean;
+		readonly canShrinkBrush: boolean;
+		undo(): void;
+		redo(): void;
+		resizeBrush(step: number): void;
+	}
+</script>
+
 <script lang="ts">
 	import MinusIcon from '@lucide/svelte/icons/minus';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -9,7 +35,6 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { FLOAT_CARD, TOOLS_DOCK } from '../styles/surfaces';
 	import { BRUSH_MIN_PX } from './config';
-	import type { Editor } from './editor.svelte';
 	import KeyCue from './key-cue.svelte';
 	import KeyedText from './keyed-text.svelte';
 	import { keyCue, SHORTCUTS } from './shortcuts';
@@ -17,7 +42,6 @@
 	import {
 		finestBrushReason,
 		TOOLS,
-		type ToolId,
 		toolBrushes,
 		toolById,
 		toolHint,
@@ -25,16 +49,26 @@
 		toolsOf,
 	} from './tools';
 
-	let { editor }: { editor: Editor } = $props();
+	let {
+		editor,
+		only,
+		brushSize = true,
+	}: {
+		editor: ToolbarEditor;
+		/** The tools offered, where fewer than the stage's are (the landing page's editor); else every one. */
+		only?: readonly ToolId[];
+		/** Whether the brush's size has its card: the landing page's frame has no room for it. */
+		brushSize?: boolean;
+	} = $props();
 
 	/**
 	 * The tools of the stage in use, then those at hand in every stage (PLAN D67): those the
 	 * world's content pack has anything for, each called what the pack calls it.
 	 */
-	const tools = $derived(toolsOf(editor.stage, editor.content));
+	const tools = $derived(toolsOf(editor.stage, editor.content).filter((tool) => !only || only.includes(tool.id)));
 	const inHand = $derived(toolById(editor.tool));
 	/** Whether the stage has a tool that works with the brush: its size then has a card of its own. */
-	const stageBrushes = $derived(tools.some(toolBrushes));
+	const stageBrushes = $derived(brushSize && tools.some(toolBrushes));
 	const CARD = `${FLOAT_CARD} flex flex-col items-center gap-1 p-1`;
 
 	function selectTool(value: string) {

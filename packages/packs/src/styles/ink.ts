@@ -258,7 +258,15 @@ export const inkStyle: StylePack = {
 			warmAt: 0.72,
 			hotAt: 0.9,
 		},
-		snow: { color: 'snow', opacity: 0.85, below: 0.15, band: 0.05, steepest: 3, shed: 0.7 },
+		snow: {
+			color: 'snow',
+			opacity: 0.85,
+			below: 0.15,
+			band: 0.05,
+			steepest: 3,
+			shed: 0.7,
+			onTrees: 0.5,
+		},
 		ice: { color: 'sea-ice', opacity: 0.95, below: 0.085 },
 		tint: { color: 'relief-tint', opacity: 0.18, fullM: 4_000 },
 		canopy: {

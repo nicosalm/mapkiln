@@ -433,6 +433,7 @@ uniform vec3 uFlatDry;
 uniform vec3 uFlatCold;
 uniform vec3 uFlatHot;
 uniform vec2 uSnowShed;
+uniform float uSnowOnTrees;
 uniform vec4 uEdge;
 uniform float uHardness;
 uniform float uLiftCells;
@@ -799,6 +800,9 @@ void main() {
 	color = mix(color, trees, uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
+	// Trees hold a share of the snow that lies under them: over their light and shade alike, so
+	// a crown in shade still reads as dusted.
+	color = mix(color, uSnow.rgb, uSnow.a * uSnowOnTrees * snow * canopy);
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
 	if (INKED) {
 		color = mix(color, uEdge.rgb, max(uHatch.y * hatch, uInkedLines.z * ink));
@@ -1138,6 +1142,7 @@ export class SurfaceRenderer {
 		uSnow: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uSnowAt: { value: new Float32Array([0, 1]), type: 'vec2<f32>' },
 		uSnowShed: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
+		uSnowOnTrees: { value: 0, type: 'f32' },
 		uIce: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uIceBelow: { value: 0, type: 'f32' },
 		uPatchLayers: { value: new Float32Array(2), type: 'vec2<f32>' },
@@ -1294,6 +1299,7 @@ export class SurfaceRenderer {
 		uniforms.uGroundAt.set([ground.coldAt, ground.coolAt, ground.warmAt, ground.hotAt]);
 		uniforms.uSnowAt.set([snow.below, snow.band]);
 		uniforms.uSnowShed.set([snow.steepest, snow.shed]);
+		uniforms.uSnowOnTrees = snow.onTrees;
 		uniforms.uIceBelow = look.ice.below;
 		uniforms.uWaterShallow.set(rgb(palette[look.water.shallow]));
 		uniforms.uWaterDeep.set(rgb(palette[look.water.deep]));

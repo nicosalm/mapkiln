@@ -1,6 +1,6 @@
 // A starter continent (PLAN D94): what a new world may begin with. Its strokes are set out by
-// rule from the world's seed (a mainland of lobes along a spine, peninsulas, bays, a lake,
-// islands, a range with hills at its ends, forest to its windward) and painted as a person
+// rule from the world's seed (a mainland of lobes along a spine, peninsulas, bays, lakes,
+// islands alone and in groups, a range with hills at its ends, forest to its windward) and painted as a person
 // paints them, so the engine makes of them what it makes of anyone's. Pure: the same extent,
 // seed and rules give the same strokes in every browser.
 import {
@@ -347,22 +347,34 @@ export function starterContinent(
 		made += 1;
 	}
 
-	// A lake in the broadest lobe.
-	const broadest = lobes.reduce<Disc | undefined>(
-		(widest, lobe) => (widest && widest.radius >= lobe.radius ? widest : lobe),
-		undefined,
-	);
+	// Lakes: the first in the broadest lobe, each other in a lobe of its own, broadest first,
+	// wholly inside the land and clear of the water painted before it.
+	const byBreadth = lobes
+		.map((lobe, index) => ({ lobe, index }))
+		.sort((a, b) => b.lobe.radius - a.lobe.radius || a.index - b.index);
+	const lakes = counted(rules.lakes.count);
 	let lake: Point | undefined;
-	if (broadest) {
+	let lakesMade = 0;
+	for (const { lobe } of byBreadth) {
 		const out = turned(across(lakeSide), random.between(-SWAY_RAD, SWAY_RAD));
-		const outBy = broadest.radius * random.between(HALF * HALF, HALF);
-		const from: Point = [broadest.x + out[0] * outBy, broadest.y + out[1] * outBy];
-		const line = wandering(from, anyWay(), drawn(rules.lake.lengthOfSide));
-		water(line, drawn(rules.lake.brushOfSide));
-		lake = line.at(-1);
+		const outBy = lobe.radius * random.between(HALF * HALF, HALF);
+		const from: Point = [lobe.x + out[0] * outBy, lobe.y + out[1] * outBy];
+		const line = wandering(from, anyWay(), drawn(rules.lakes.lengthOfSide));
+		const brush = drawn(rules.lakes.brushOfSide);
+		const first = lake === undefined;
+		const inside = line.every(
+			(point) => depth(point) >= brush + of(rules.lakes.shoreOfSide) && offWater(point, brush),
+		);
+		if (!first && !inside) continue;
+		water(line, brush);
+		lake ??= line.at(-1);
+		lakesMade += 1;
+		if (lakesMade >= lakes) break;
 	}
 
 	// Islands, each off the mainland's coast by the gap its rules ask.
+	const islandsOff = (line: readonly Point[], brush: number, gapShare: number) =>
+		line.every((point) => depth(point) <= -(of(gapShare) + brush * HALF)) && inWorld(line, brush);
 	const islands = counted(rules.islands.count);
 	for (let made = 0, tries = 0; made < islands && tries < PLACING_TRIES; tries++) {
 		const anchor = mainland[Math.floor(random.next() * mainland.length)];
@@ -372,9 +384,36 @@ export function starterContinent(
 		const outBy = anchor.radius + drawn(rules.islands.offshoreOfSide) + brush * HALF;
 		const from: Point = [anchor.x + out[0] * outBy, anchor.y + out[1] * outBy];
 		const line = wandering(from, anyWay(), drawn(rules.islands.lengthOfSide));
-		const gap = of(rules.islands.offshoreOfSide.least) + brush * HALF;
-		if (!line.every((point) => depth(point) <= -gap) || !inWorld(line, brush)) continue;
+		if (!islandsOff(line, brush, rules.islands.offshoreOfSide.least)) continue;
 		surface(line, brush, 'land', swelling);
+		made += 1;
+	}
+
+	// Groups of islands: small ones strung out along a line offshore, as a chain or a cluster.
+	const groups = counted(rules.islandGroups.count);
+	for (let made = 0, tries = 0; made < groups && tries < PLACING_TRIES; tries++) {
+		const anchor = mainland[Math.floor(random.next() * mainland.length)];
+		if (!anchor) break;
+		const out = anyWay();
+		const outBy = anchor.radius + drawn(rules.islandGroups.offshoreOfSide);
+		const start: Point = [anchor.x + out[0] * outBy, anchor.y + out[1] * outBy];
+		const chain = densified(
+			wandering(
+				start,
+				turned(out, QUARTER_TURN * eitherSide()),
+				drawn(rules.islandGroups.lengthOfSide),
+			),
+		);
+		const members = counted(rules.islandGroups.islands);
+		const placed: { line: Point[]; brush: number }[] = [];
+		for (let k = 0; k < members; k++) {
+			const at = chain[Math.round((k / Math.max(1, members - 1)) * (chain.length - 1))] as Point;
+			const brush = drawn(rules.islandGroups.brushOfSide);
+			const line = wandering(at, anyWay(), drawn(rules.islandGroups.islandLengthOfSide));
+			if (islandsOff(line, brush, rules.islands.offshoreOfSide.least)) placed.push({ line, brush });
+		}
+		if (placed.length < rules.islandGroups.leastKept) continue;
+		for (const { line, brush } of placed) surface(line, brush, 'land', swelling);
 		made += 1;
 	}
 
@@ -390,19 +429,46 @@ export function starterContinent(
 		for (const run of runs) layers.relief.push({ ...stroke(run, brush, pressure), value });
 		return runs;
 	};
+	/**
+	 * How broad a range's brush may be at a point and keep inside the coast and off the water. A
+	 * range may come down to the coast, as ranges do; other relief keeps `inset` inside it.
+	 */
+	const roomAt = (point: Point) => {
+		let room = 2 * depth(point);
+		for (const disc of waters) {
+			room = Math.min(room, 2 * (distance(disc.x - point[0], disc.y - point[1]) - disc.radius));
+		}
+		return room;
+	};
+	/**
+	 * Paints a range along a line as one chain: in short strokes, each as broad as the brush or
+	 * as the land there allows, so it narrows where the land does and breaks only where even
+	 * the narrowest brush has no room. Gives back the stretches painted.
+	 */
+	const rangeAlong = (line: readonly Point[], brush: number, least: number, value: ClassId) => {
+		const runs = runsOf(densified(line), (point) => roomAt(point) >= least);
+		for (const run of runs) {
+			for (let from = 0; from + 1 < run.length; from += STEPS_PER_SEGMENT) {
+				const piece = run.slice(from, from + STEPS_PER_SEGMENT + 1);
+				const fits = Math.min(brush, ...piece.map(roomAt));
+				layers.relief.push({ ...stroke(thinned(piece), fits, even), value });
+			}
+		}
+		return runs;
+	};
 	const rangeBrush = drawn(rules.range.brushOfSide);
 	const share = random.between(rules.range.alongSpine.least, rules.range.alongSpine.most);
 	const begins = random.next() * (1 - share);
 	const setOff = across(rangeSide);
 	const setOffBy = drawn(rules.range.offsetOfSide);
 	const lobeLine = densified(lobes.map((lobe): Point => [lobe.x, lobe.y]));
-	const ranges = relief(
+	const ranges = rangeAlong(
 		lobeLine
 			.slice(Math.floor(begins * lobeLine.length), Math.ceil((begins + share) * lobeLine.length))
 			.map(([x, y]): Point => [x + setOff[0] * setOffBy, y + setOff[1] * setOffBy]),
 		rangeBrush,
+		of(rules.range.leastBrushOfSide),
 		classes.range,
-		swelling,
 	);
 	const high = ranges.flatMap((range) => densified(range));
 
@@ -438,7 +504,7 @@ export function starterContinent(
 	}
 	// A stretch of hills on its own, away from the range where there is room for that.
 	const uplandBrush = drawn(rules.upland.brushOfSide);
-	const upland = (awayFromRange: boolean) => {
+	const upland = (awayFromRange: boolean, brush: number) => {
 		for (let tries = 0; tries < PLACING_TRIES; tries++) {
 			const lobe = anyLobe();
 			if (!lobe) return false;
@@ -446,13 +512,15 @@ export function starterContinent(
 			const outBy = random.next() * lobe.radius;
 			const from: Point = [lobe.x + out[0] * outBy, lobe.y + out[1] * outBy];
 			const nearHigh = nearestOf(high, from);
-			if (awayFromRange && nearHigh && apart(nearHigh, from) < rangeBrush + uplandBrush) continue;
+			if (awayFromRange && nearHigh && apart(nearHigh, from) < rangeBrush + brush) continue;
 			const line = wandering(from, anyWay(), drawn(rules.upland.lengthOfSide));
-			if (relief(line, uplandBrush, classes.hills, swelling).length > 0) return true;
+			if (relief(line, brush, classes.hills, swelling).length > 0) return true;
 		}
 		return false;
 	};
-	if (!upland(true)) upland(false);
+	// Where the land has no room for an upland that broad, a narrower one, as narrow as hills go.
+	if (!upland(true, uplandBrush) && !upland(false, uplandBrush))
+		upland(false, of(rules.hills.brushOfSide.least));
 	if (lake && classes.basin) {
 		const out = across(lakeSide);
 		const reach = of(rules.basin.lengthOfSide);

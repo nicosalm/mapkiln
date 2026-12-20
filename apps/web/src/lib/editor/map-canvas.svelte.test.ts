@@ -7,6 +7,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
+import EmbeddedCanvasPart from '../testing/embedded-canvas-part.svelte';
 import { labelAnchor, labelOf, onGlyph } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { shownScheme } from '../theme/scheme';
@@ -99,6 +100,46 @@ describe('map canvas, before the map is drawn', () => {
 		const [red, green, blue] = previewColors(style, shownScheme())[style.terrain.water.deep];
 		const host = canvas().element() as HTMLElement;
 		expect(getComputedStyle(host).backgroundColor).toBe(`rgb(${red}, ${green}, ${blue})`);
+	});
+});
+
+describe('map canvas, set in a page', () => {
+	const wheel = (init: WheelEventInit) => {
+		const event = new WheelEvent('wheel', {
+			deltaY: 100,
+			bubbles: true,
+			cancelable: true,
+			...init,
+		});
+		(canvas().element() as HTMLElement).dispatchEvent(event);
+		return event;
+	};
+	const embeddedIn = async (stage: Editor['stage'], embedded = true) => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		editor.stage = stage;
+		editor.fitWorld();
+		render(EditorPart, { component: embedded ? EmbeddedCanvasPart : CanvasPart, editor });
+		await expect.poll(() => editor.viewport.widthPx).toBeGreaterThan(1);
+		return editor;
+	};
+
+	it('leaves the wheel to the page, and zooms only with Ctrl or Command, as a pinch does', async () => {
+		const editor = await embeddedIn('terrain');
+		const before = editor.view;
+		expect(wheel({}).defaultPrevented).toBe(false);
+		expect(editor.view).toEqual(before);
+		expect(wheel({ ctrlKey: true, deltaY: -100 }).defaultPrevented).toBe(true);
+		expect(editor.view.magnification).toBeGreaterThan(before.magnification);
+	});
+
+	it('offers no grips to resize the world, where the editor’s own canvas does', async () => {
+		const grip = page.getByRole('slider', { name: 'West edge' });
+		const editor = await embeddedIn('terrain', false);
+		await derived(editor);
+		await expect.element(grip).toBeInTheDocument();
+		document.body.replaceChildren();
+		await derived(await embeddedIn('terrain'));
+		expect(grip.elements()).toHaveLength(0);
 	});
 });
 

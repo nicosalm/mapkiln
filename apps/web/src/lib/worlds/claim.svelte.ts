@@ -6,7 +6,7 @@ import { ensureLabelRecords, SCHEMA_VERSION } from '@map/doc';
 import { RoomProvider, type RoomSocket, type RoomState, roomPath } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
-import { accessToken, type CloudContext, claimCloudWorld } from './cloud';
+import { accessToken, type CloudContext, claimCloudWorld, limitReached } from './cloud';
 import { listWorlds, removeWorld } from './world-list';
 import { DOC_PREFIX, fitWorldName } from './worlds';
 
@@ -16,6 +16,8 @@ export class Claims {
 	running = $state(false);
 	/** Worlds that could not be sent this time and stay in this browser. */
 	failed = $state(0);
+	/** Those of them the account had no room for: it holds as many worlds as it may. */
+	atLimit = $state(0);
 	private listeners = new Set<() => void>();
 
 	/** Called whenever a world has moved to the account. */
@@ -31,10 +33,14 @@ export class Claims {
 		if (worlds.length === 0) return;
 		this.running = true;
 		this.failed = 0;
+		this.atLimit = 0;
 		this.remaining = worlds.length;
 		try {
 			for (const world of worlds) {
-				const claimed = await claimWorld(cloud, world.id, world.name).catch(() => false);
+				const claimed = await claimWorld(cloud, world.id, world.name).catch((error: unknown) => {
+					if (limitReached(error) === 'maxWorlds') this.atLimit += 1;
+					return false;
+				});
 				if (claimed) {
 					await removeWorld(world.id);
 					for (const listener of this.listeners) listener();
@@ -50,6 +56,23 @@ export class Claims {
 }
 
 export const claims = new Claims();
+
+/**
+ * What the worlds page says of the last claim: why worlds stayed in this browser, and so what to
+ * do. Nothing when every world moved, nor to someone no longer signed in, whose worlds are
+ * simply theirs in this browser again.
+ */
+export function claimNotice(
+	{ failed, atLimit }: Pick<Claims, 'failed' | 'atLimit'>,
+	signedIn: boolean,
+): string | undefined {
+	if (failed === 0 || !signedIn) return undefined;
+	const which =
+		failed === 1 ? 'A world in this browser is' : `${failed} worlds in this browser are`;
+	return atLimit === failed
+		? `${which} not in your account: it holds as many worlds as it can. Move one to the trash to make room.`
+		: `${which} not in your account yet: the server could not be reached.`;
+}
 
 /** Makes one guest world a cloud world and sends it whole. True once the room has stored it all. */
 async function claimWorld(cloud: CloudContext, id: string, name: string): Promise<boolean> {

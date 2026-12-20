@@ -9,7 +9,8 @@ import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
 import { VOLCANO } from './peak-editing.svelte';
-import { NAME_SCALES, nextScale, timesOf } from './sizes';
+import { NAME_SCALES, nextScale } from './sizes';
+import { timesOf } from './times';
 import type { Point } from './view';
 
 const LAND = { layer: 'surface', value: 'land' } as const;

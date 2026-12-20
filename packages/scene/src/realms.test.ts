@@ -50,7 +50,7 @@ const look: TerrainLook = {
 		warmAt: 0.7,
 		hotAt: 0.9,
 	},
-	snow: { ...flatLook('snow'), below: 0, band: 1, steepest: 1, shed: 0 },
+	snow: { ...flatLook('snow'), below: 0, band: 1, steepest: 1, shed: 0, onTrees: 0 },
 	ice: { ...flatLook('sea-ice'), below: 0 },
 	tint: { ...flatLook('relief-tint'), fullM: 1 },
 	canopy: {

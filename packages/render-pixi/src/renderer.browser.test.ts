@@ -135,7 +135,7 @@ function look(liftPerM: number): TerrainLook {
 			warmAt: 0.7,
 			hotAt: 0.9,
 		},
-		snow: { ...tone('snow'), opacity: 0, below: 0.2, band: 0.1, steepest: 12, shed: 0 },
+		snow: { ...tone('snow'), opacity: 0, below: 0.2, band: 0.1, steepest: 12, shed: 0, onTrees: 0 },
 		ice: { ...tone('sea-ice'), opacity: 0, below: 0.15 },
 		tint: { ...tone('relief-tint'), opacity: 0, fullM: PEAK_M },
 		canopy: {

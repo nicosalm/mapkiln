@@ -44,13 +44,23 @@ export interface StarterGenerator {
 	peninsulas: { count: Span; brushOfSide: Span; lengthOfSide: Span };
 	/** Water painted into the coast between two lobes, toward the spine and no farther than this share of the neck's breadth from it. */
 	bays: { count: Span; brushOfSide: Span; reachOfNeck: number };
-	/** Water painted inside the mainland. */
-	lake: { brushOfSide: Span; lengthOfSide: Span };
+	/** Water painted inside the mainland, in lobes of their own: the first in the broadest; the others only where they keep this far inside the coast. */
+	lakes: { count: Span; brushOfSide: Span; lengthOfSide: Span; shoreOfSide: number };
 	/** Small strokes of land off the mainland's coast, this far from it. */
 	islands: { count: Span; brushOfSide: Span; lengthOfSide: Span; offshoreOfSide: Span };
+	/** Groups of smaller islands strung out along a line this long, this far off the coast; a group with fewer than `leastKept` clear of the land is left out. */
+	islandGroups: {
+		count: Span;
+		islands: Span;
+		brushOfSide: Span;
+		islandLengthOfSide: Span;
+		lengthOfSide: Span;
+		offshoreOfSide: Span;
+		leastKept: number;
+	};
 
-	/** The range along the spine: over this share of its length, set off from it to one side by this much. */
-	range: { brushOfSide: Span; alongSpine: Span; offsetOfSide: Span };
+	/** The range along the spine: over this share of its length, set off from it to one side by this much, narrowing to no less than `leastBrushOfSide` where the land does. */
+	range: { brushOfSide: Span; leastBrushOfSide: number; alongSpine: Span; offsetOfSide: Span };
 	/** A second, shorter range across the land. */
 	spur: { brushOfSide: Span; lengthOfSide: Span };
 	/** Hills past the ends of the range, and a broader stretch of them on their own. */
@@ -73,44 +83,59 @@ export const starterGenerator: StarterGenerator = {
 	corridorOfBrush: 0.3,
 	corridorMostOfSide: 0.0175,
 
-	spine: { lengthOfSide: { least: 0.7, most: 1 }, tiltRad: 0.3, stretches: 4, turnRad: 0.6 },
-	lobe: { brushOfSide: { least: 0.2, most: 0.38 }, offsetOfBrush: 0.3, stretchOfBrush: 0.4 },
-	neckBrushOfSide: { least: 0.1, most: 0.24 },
+	spine: { lengthOfSide: { least: 0.7, most: 1 }, tiltRad: 0.3, stretches: 5, turnRad: 0.7 },
+	lobe: { brushOfSide: { least: 0.18, most: 0.34 }, offsetOfBrush: 0.4, stretchOfBrush: 0.5 },
+	neckBrushOfSide: { least: 0.09, most: 0.22 },
 	peninsulas: {
-		count: { least: 2, most: 3 },
-		brushOfSide: { least: 0.07, most: 0.12 },
-		lengthOfSide: { least: 0.12, most: 0.24 },
+		count: { least: 3, most: 4 },
+		brushOfSide: { least: 0.06, most: 0.11 },
+		lengthOfSide: { least: 0.14, most: 0.26 },
 	},
 	bays: {
-		count: { least: 1, most: 2 },
-		brushOfSide: { least: 0.05, most: 0.08 },
-		reachOfNeck: 0.25,
+		count: { least: 2, most: 3 },
+		brushOfSide: { least: 0.06, most: 0.09 },
+		reachOfNeck: 0.35,
 	},
-	lake: { brushOfSide: { least: 0.03, most: 0.045 }, lengthOfSide: { least: 0.03, most: 0.07 } },
+	lakes: {
+		count: { least: 2, most: 3 },
+		brushOfSide: { least: 0.03, most: 0.045 },
+		lengthOfSide: { least: 0.03, most: 0.07 },
+		shoreOfSide: 0.03,
+	},
 	islands: {
-		count: { least: 4, most: 7 },
+		count: { least: 5, most: 8 },
 		brushOfSide: { least: 0.025, most: 0.06 },
-		lengthOfSide: { least: 0.02, most: 0.09 },
+		lengthOfSide: { least: 0.02, most: 0.1 },
 		offshoreOfSide: { least: 0.05, most: 0.16 },
+	},
+	islandGroups: {
+		count: { least: 1, most: 2 },
+		islands: { least: 4, most: 7 },
+		brushOfSide: { least: 0.015, most: 0.035 },
+		islandLengthOfSide: { least: 0.01, most: 0.04 },
+		lengthOfSide: { least: 0.18, most: 0.32 },
+		offshoreOfSide: { least: 0.1, most: 0.2 },
+		leastKept: 3,
 	},
 
 	range: {
-		brushOfSide: { least: 0.055, most: 0.075 },
-		alongSpine: { least: 0.6, most: 0.9 },
-		offsetOfSide: { least: 0.02, most: 0.06 },
+		brushOfSide: { least: 0.08, most: 0.11 },
+		leastBrushOfSide: 0.06,
+		alongSpine: { least: 0.8, most: 0.95 },
+		offsetOfSide: { least: 0.02, most: 0.05 },
 	},
-	spur: { brushOfSide: { least: 0.04, most: 0.055 }, lengthOfSide: { least: 0.12, most: 0.22 } },
-	hills: { brushOfSide: { least: 0.045, most: 0.06 }, lengthOfSide: { least: 0.06, most: 0.12 } },
-	upland: { brushOfSide: { least: 0.07, most: 0.1 }, lengthOfSide: { least: 0.04, most: 0.1 } },
+	spur: { brushOfSide: { least: 0.06, most: 0.08 }, lengthOfSide: { least: 0.2, most: 0.32 } },
+	hills: { brushOfSide: { least: 0.06, most: 0.08 }, lengthOfSide: { least: 0.1, most: 0.18 } },
+	upland: { brushOfSide: { least: 0.08, most: 0.12 }, lengthOfSide: { least: 0.08, most: 0.16 } },
 	reliefInsetOfSide: 0.025,
 
 	forests: {
-		count: { least: 2, most: 4 },
-		brushOfSide: { least: 0.07, most: 0.11 },
-		lengthOfSide: { least: 0.08, most: 0.2 },
+		count: { least: 4, most: 6 },
+		brushOfSide: { least: 0.06, most: 0.11 },
+		lengthOfSide: { least: 0.1, most: 0.24 },
 	},
 	groves: {
-		count: { least: 1, most: 2 },
+		count: { least: 2, most: 4 },
 		brushOfSide: { least: 0.05, most: 0.08 },
 		lengthOfSide: { least: 0.06, most: 0.14 },
 	},

@@ -20,6 +20,12 @@ vi.mock('./worlds', () => ({
 		return 'world';
 	},
 }));
+vi.mock('./demo', () => ({
+	keepDemoWorld: async () => {
+		if (making.refusal) throw making.refusal;
+		return 'landing-world';
+	},
+}));
 
 beforeEach(() => {
 	const kept = new Map<string, string>();
@@ -87,5 +93,17 @@ describe('startWorld', () => {
 		making.refusal = new CloudError('unreachable', '08006');
 		await expect(startWorld()).rejects.toThrow('unreachable');
 		expect(told.error).not.toHaveBeenCalled();
+	});
+
+	it('keeps the landing page’s world and opens it, refused as any new world is', async () => {
+		await startWorld('landing');
+		expect(went).toHaveBeenCalledWith('/w/landing-world');
+		went.mockClear();
+		making.refusal = new CloudError('at the limit', '54000', 'maxWorlds');
+		await startWorld('landing');
+		expect(told.error).toHaveBeenCalledWith(AT_WORLD_LIMIT.title, {
+			description: AT_WORLD_LIMIT.description,
+		});
+		expect(went).not.toHaveBeenCalled();
 	});
 });

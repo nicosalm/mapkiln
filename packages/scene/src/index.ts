@@ -114,10 +114,11 @@ export interface TerrainLook {
 	/**
 	 * Snow: lies in full where warmth is `band` or more below `below`, and thins out up to
 	 * `below`. Warmth falls with height, so it caps high ground first and lies down to the sea
-	 * only in the cold. It lies over the ground and under the trees. Steep ground sheds it: by
-	 * `shed` of it where the slope, as it is lit, reaches `steepest`, and by less from half that.
+	 * only in the cold. It lies over the ground and under the trees, which hold `onTrees` of it,
+	 * so a forest under snow reads as dusted. Steep ground sheds it: by `shed` of it where the
+	 * slope, as it is lit, reaches `steepest`, and by less from half that.
 	 */
-	snow: Tone & { below: number; band: number; steepest: number; shed: number };
+	snow: Tone & { below: number; band: number; steepest: number; shed: number; onTrees: number };
 	/**
 	 * Ice on water, the sea's and a lake's and a river's alike: where warmth by the water is
 	 * below `below`, give or take, so its margin is broken: floes stand off it and leads open

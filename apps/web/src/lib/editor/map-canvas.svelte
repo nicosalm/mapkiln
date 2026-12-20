@@ -41,7 +41,19 @@
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun } from './tools';
 	import { type Point, panBy, screenToWorld } from './view';
 
-	let { editor, spaceHeld }: { editor: Editor; spaceHeld: boolean } = $props();
+	let {
+		editor,
+		spaceHeld,
+		embedded = false,
+	}: {
+		editor: Editor;
+		spaceHeld: boolean;
+		/**
+		 * Set in a page that scrolls (the landing page's, PLAN D94): the wheel scrolls the page,
+		 * and zooms the map only with Ctrl or Command, as a pinch does; the world's edges hold.
+		 */
+		embedded?: boolean;
+	} = $props();
 
 	/**
 	 * The brush's trail is a veil in the theme's strongest tone (dark on a light theme, light on
@@ -535,6 +547,7 @@
 	}
 
 	function onWheel(event: WheelEvent): void {
+		if (embedded && !event.ctrlKey && !event.metaKey) return;
 		event.preventDefault();
 		const isMouseWheel =
 			event.deltaX === 0 && Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= MOUSE_WHEEL_MIN_DELTA;
@@ -846,12 +859,12 @@
 		<div class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-6">
 			<div class="{FLOAT_CARD} text-fg flex max-w-sm flex-col gap-1 p-4 text-center text-sm" role="alert">
 				<p class="font-medium">This browser cannot draw the map.</p>
-				<p class="text-fg-muted">{SITE.name} draws with WebGL 2, which is turned off or missing here. Your world is kept.</p>
+				<p class="text-fg-muted">{SITE.name} draws with WebGL 2, which is turned off or missing here.{embedded ? '' : ' Your world is kept.'}</p>
 			</div>
 		</div>
 	{/if}
 	<NameField {editor} />
-	<EdgeHandles {editor} />
+	{#if !embedded}<EdgeHandles {editor} />{/if}
 	<ReachHandle {editor} />
 	<BendHandles {editor} />
 	<NameBar {editor} />
