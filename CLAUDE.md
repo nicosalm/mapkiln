@@ -83,7 +83,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - Professional, plain and specific: complete sentences and exact terms, neither casual nor enterprise. Say what the product does and show it with a real render.
 - A label, heading or option uses the standard term for the thing (Members, Visibility, Preview), never a conversational paraphrase of it ("Who else can see it"). A sentence the reader cannot act on is cut ("Only the people in it can open it.").
 - An ellipsis is three periods (`...`), never the `…` character; `ellipsis.test.ts` fails on it.
-- No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets, no exclamation marks. `voice.test.ts` fails on the words.
+- No hype or filler (unleash, elevate, seamless, effortless, magical, supercharge, empower, journey, embark, next-level, game-changer, cutting-edge, revolutionary), no "Whether you're a … or a …", no lists of three for rhythm, no emoji bullets. `voice.test.ts` fails on the words.
 - No generative AI anywhere: no generated images, names, lore or copy. Images are maps made in MapKiln.
 - Draft factual copy only; the owner writes the copy that carries the voice and approves every public word.
 

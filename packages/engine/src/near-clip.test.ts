@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { FIXTURE_FRAME, heavyContinent } from './fixtures';
 import { ringToPath } from './geometry';
 import { clipNear, NEAR_CLIP, settledAll } from './near-clip';
-import { strokeShape } from './stroke';
+import { strokeOutline, strokeShape } from './stroke';
 import {
 	apply,
 	type Clipping,
@@ -44,13 +44,15 @@ const stroke = fc.record({
 	),
 	widthM: fc.integer({ min: 30_000, max: 140_000 }),
 	round: fc.boolean(),
+	/** Resolved as a brush paints today, or one raw outline as older strokes and the starter hold. */
+	resolved: fc.boolean(),
 	water: fc.integer({ min: 0, max: 4 }).map((n) => n === 0),
 });
 
 type Stroke = typeof stroke extends fc.Arbitrary<infer T> ? T : never;
 
 /** A stroke as its tool makes it: a round dab, or the outline of a brush drawn along its steps. */
-function pathsOf({ x, y, steps, widthM, round }: Stroke, index: number): Paths64 {
+function pathsOf({ x, y, steps, widthM, round, resolved }: Stroke, index: number): Paths64 {
 	if (round) return [ringToPath(circle(x, y, widthM), FRAME.quantumM, sourceOf(index))];
 	const samples = [{ x, y, pressure: PRESSURE }];
 	for (const { dx, dy } of steps) {
@@ -59,11 +61,10 @@ function pathsOf({ x, y, steps, widthM, round }: Stroke, index: number): Paths64
 			samples.push({ x: last.x + (dx * s) / 6, y: last.y + (dy * s) / 6, pressure: PRESSURE });
 		}
 	}
-	const shape = strokeShape(samples, {
-		diameterM: widthM,
-		pressureSensitive: false,
-		closeDistanceM: widthM,
-	});
+	const brush = { diameterM: widthM, pressureSensitive: false };
+	const shape = resolved
+		? strokeShape(samples, { ...brush, closeDistanceM: widthM })
+		: [strokeOutline(samples, brush)];
 	return shape.map((ring) => ringToPath(ring, FRAME.quantumM, sourceOf(index)));
 }
 
@@ -181,6 +182,7 @@ describe('clipping near a stroke', () => {
 			],
 			widthM: 55_668,
 			round: false,
+			resolved: false,
 			water: false,
 		};
 		const dab: Stroke = {
@@ -189,6 +191,7 @@ describe('clipping near a stroke', () => {
 			steps: [{ dx: 0, dy: 0 }],
 			widthM: 30_000,
 			round: false,
+			resolved: false,
 			water: true,
 		};
 		const land = apply(ClipType.Union, [], pathsOf(doubledBack, 0));
@@ -213,6 +216,7 @@ describe('clipping near a stroke', () => {
 			],
 			widthM: 138_272,
 			round: false,
+			resolved: false,
 			water: false,
 		};
 		const lake: Stroke = {
@@ -221,6 +225,7 @@ describe('clipping near a stroke', () => {
 			steps: [{ dx: 0, dy: 0 }],
 			widthM: 33_005,
 			round: true,
+			resolved: false,
 			water: true,
 		};
 		const land = apply(ClipType.Union, [], pathsOf(drawnBack, 0));

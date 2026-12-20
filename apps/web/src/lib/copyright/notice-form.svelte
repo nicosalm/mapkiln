@@ -1,16 +1,19 @@
 <!--
 	The form that sends a copyright notice (PLAN D92), open to anyone: the world, the work, what
 	infringes it, who says so, and their name typed under the two statements a notice has to make.
-	Once sent, the form gives way to what happens next.
+	Once sent, the form gives way to a confirmation in its place, scrolled to and focused: the
+	form is long, and the page closing up under it had carried the one line out of view.
 -->
 <script lang="ts">
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import { SITE } from '@map/shared';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
+	import { BELOW_BAR_SCROLL, PAGE_CARD } from '../styles/surfaces';
 	import NoticeFields, { type NoticeField } from './notice-fields.svelte';
-	import { NOTICE_MESSAGES, NoticeSchema, sendNotice } from './notices';
+	import { NOTICE_MESSAGES, NOTICE_SENT, NoticeSchema, sendNotice } from './notices';
 
 	let {
 		send = fetch,
@@ -42,6 +45,7 @@
 	let busy = $state(false);
 	let sent = $state(false);
 	let message = $state<string | undefined>(undefined);
+	let confirmation = $state<HTMLElement>();
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
@@ -54,15 +58,43 @@
 		message = undefined;
 		const refused = await sendNotice(notice.data, send);
 		busy = false;
-		if (refused) message = refused.message;
-		else sent = true;
+		if (refused) {
+			message = refused.message;
+			return;
+		}
+		sent = true;
+		await tick();
+		confirmation?.focus();
+	}
+
+	function another() {
+		values = { ...initial };
+		sent = false;
 	}
 </script>
 
 {#if sent}
-	<p role="status" class={inDialog ? 'text-sm' : undefined}>
-		Your notice was sent. MapKiln’s staff read each one, and write to the address you gave if they need to know more.
-	</p>
+	<div
+		bind:this={confirmation}
+		tabindex="-1"
+		role="status"
+		class={[
+			'flex gap-3 outline-none',
+			inDialog ? 'text-sm' : `${PAGE_CARD} ${BELOW_BAR_SCROLL} max-w-xl p-5`,
+		]}
+	>
+		<CircleCheckIcon class="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+		<div class="flex flex-col items-start gap-3">
+			<div class="flex flex-col gap-1">
+				<p class="font-semibold">{NOTICE_SENT}</p>
+				<p>MapKiln’s staff will review it, and may write to the email address you gave.</p>
+			</div>
+			{#if !inDialog}<Button variant="outline" onclick={another}>Send another notice</Button>{/if}
+		</div>
+	</div>
+	{#if inDialog && oncancel}
+		<Dialog.Footer><Button onclick={oncancel}>Close</Button></Dialog.Footer>
+	{/if}
 {:else}
 	<form
 		class={inDialog ? 'flex flex-col gap-4 text-sm' : 'flex max-w-xl flex-col gap-5 text-base'}

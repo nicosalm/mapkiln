@@ -13,11 +13,16 @@ export const EDITOR_FITS = '(min-width: 40rem)';
 export const LANDING_TOOLS: readonly ToolId[] = ['land', 'water', 'relief', 'cover'];
 
 /**
- * The latitudes offered: the tropics, the world's own temperate middle, and the farthest north at
- * which the page's view of the continent still shows snow giving way to green ground, rather
- * than snow over all of it.
+ * The latitudes offered, north first as a map has it: the farthest north at which the page's view
+ * of the continent still shows snow giving way to green ground, rather than snow over all of it,
+ * the world's own temperate middle, and the tropics.
  */
-export const LANDING_LATITUDES: readonly number[] = [8, 45, 65];
+export const LANDING_LATITUDES: readonly number[] = [65, 45, 8];
+
+/** A latitude as a map writes it, north or south of the equator: `45°N`, `12°S`. */
+export function latitudeName(degrees: number): string {
+	return degrees < 0 ? `${-degrees}°S` : `${degrees}°N`;
+}
 /** The latitude the world opens at: its content pack's own. */
 export const OPENING_LATITUDE = 45;
 export const LATITUDE_SETTING = 'climate.latitude';

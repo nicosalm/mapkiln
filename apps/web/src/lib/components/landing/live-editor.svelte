@@ -1,8 +1,8 @@
 <!--
 	The editor as the landing page holds it (PLAN D94): the landing page's world, with the Terrain
 	stage's brushes and the zoom, and nothing that names, places, styles, resizes or exports. The
-	wheel scrolls the page; the editor's keys are the visitor's once they have pressed on it, until
-	they press elsewhere. Loaded on its own, after the page has drawn.
+	wheel scrolls the page until the visitor presses on the editor, and then zooms the map, as the
+	editor's keys are theirs, until they press elsewhere. Loaded on its own, after the page has drawn.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -28,7 +28,7 @@
 	const editor = demoEditor();
 	let root: HTMLDivElement;
 	/** Whether the visitor's last press on the page was on the editor. */
-	let engaged = false;
+	let engaged = $state(false);
 	let spaceHeld = $state(false);
 
 	/**
@@ -90,6 +90,8 @@
 						run(() => editor.chooseToolOption(toolById(editor.tool), index)),
 					]),
 				),
+				[SHORTCUTS.brushSmaller]: run(() => editor.resizeBrush(-1), held),
+				[SHORTCUTS.brushLarger]: run(() => editor.resizeBrush(1), held),
 				[SHORTCUTS.undo]: run(() => editor.undo(), held),
 				[SHORTCUTS.redo]: run(() => editor.redo(), held),
 				[SHORTCUTS.zoomIn]: run(() => editor.zoomIn(), held),
@@ -113,9 +115,9 @@
 
 <div bind:this={root} class="absolute inset-0">
 	<div class={['absolute inset-0', !shown && 'invisible']}>
-		<MapCanvas {editor} {spaceHeld} embedded />
+		<MapCanvas {editor} {spaceHeld} embedded wheelZooms={engaged} />
 	</div>
-	<EditorToolbar {editor} only={LANDING_TOOLS} brushSize={false} />
+	<EditorToolbar {editor} only={LANDING_TOOLS} />
 	<ToolOptions {editor} />
 	<ZoomControls {editor} grid={false} />
 	<LoadingBar since={editor.scene ? editor.waitingSince : undefined} label={UPDATING.label} done={UPDATING.done} readoutAt="bottom" />

@@ -15,7 +15,7 @@ import { cosSin } from '@map/shared';
 import type { AreaOp } from './areas';
 import { distance } from './geometry';
 import { SeededRandom } from './random';
-import { type StrokeSample, strokeShape } from './stroke';
+import { type StrokeSample, strokeOutline } from './stroke';
 import type { SurfaceOp, SurfaceValue } from './surface';
 
 /** A starter continent's strokes, by the layer each is painted on, in the order they are painted. */
@@ -202,12 +202,9 @@ export function starterContinent(
 		painted += 1;
 		return {
 			id: `starter_${painted}`,
-			// A stroke that comes back on itself is still a stroke: none of these is an outline to fill.
-			shape: strokeShape(samples, {
-				diameterM: brush,
-				pressureSensitive: pressure !== even,
-				closeDistanceM: 0,
-			}),
+			// A stroke that comes back on itself is still a stroke: none of these is an outline to
+			// fill. Its outline goes to the fold as it is, which paints it by the nonzero rule.
+			shape: [strokeOutline(samples, { diameterM: brush, pressureSensitive: pressure !== even })],
 			corridorM: Math.min(brush * rules.corridorOfBrush, of(rules.corridorMostOfSide)),
 			roughness: 1,
 		};

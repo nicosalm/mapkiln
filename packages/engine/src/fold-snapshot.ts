@@ -11,8 +11,10 @@ import type { FoldCache, SurfaceOp } from './surface';
  * stroke (`near-clip.ts`), which leaves alone the far spikes thinner than a coordinate unit
  * that clipping everything now and then took the tip off. 3: an island in a pocket that a
  * stroke fills is one ground with the land round it, where its shore was left as a ring.
+ * 4: the fold is as it was, but the golden's strokes are resolved as a brush now paints them,
+ * and the golden cannot tell that from a change to the fold.
  */
-export const FOLD_SNAPSHOT_VERSION = 3;
+export const FOLD_SNAPSHOT_VERSION = 4;
 
 const INT32_MIN = -(2 ** 31);
 const INT32_MAX = 2 ** 31 - 1;

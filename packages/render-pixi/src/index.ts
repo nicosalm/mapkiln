@@ -102,8 +102,9 @@ export interface Overlay {
 	outlines?: readonly Outline[];
 	cursor?: { x: number; y: number; radiusM: number };
 	/**
-	 * What the brush stroke paints so far, as rings that may overlap: shown as one even tone
-	 * until the map itself shows the stroke.
+	 * What the brush stroke paints so far, as rings that may overlap but never cross themselves:
+	 * shown as one even tone until the map itself shows the stroke. A ring wound clockwise is a
+	 * hole in the counter-clockwise ring before it.
 	 */
 	trail?: Ring[];
 	/** A measured distance: a straight line with a tick across each end. */
@@ -155,6 +156,18 @@ function colorIn(palette: ResolvedPalette): (role: ColorRole) => number {
 const MIN_RING_VALUES = 6;
 /** A line needs two points. */
 const MIN_LINE_VALUES = 4;
+
+/** Whether a ring winds clockwise in world coordinates: the hole of a ring that does not. */
+function windsClockwise(ring: Ring): boolean {
+	let twiceArea = 0;
+	const n = ring.length / 2;
+	for (let i = 0; i < n; i++) {
+		const j = (i + 1) % n;
+		twiceArea +=
+			(ring[i * 2] ?? 0) * (ring[j * 2 + 1] ?? 0) - (ring[j * 2] ?? 0) * (ring[i * 2 + 1] ?? 0);
+	}
+	return twiceArea < 0;
+}
 
 interface Drawn {
 	key: string | undefined;
@@ -563,9 +576,20 @@ export class MapRenderer {
 		// The trail's rings overlap, so they are filled solid and faded together as one layer.
 		const trail = this.trail.clear();
 		this.trailFade.alpha = style.trailAlpha;
+		let holes = false;
 		for (const ring of overlay.trail ?? []) {
-			if (ring.length >= MIN_RING_VALUES) trail.poly(this.local(ring), true).fill(style.trailColor);
+			if (ring.length < MIN_RING_VALUES) continue;
+			if (!windsClockwise(ring)) {
+				if (holes) trail.cut();
+				trail.poly(this.local(ring), true).fill(style.trailColor);
+				holes = false;
+			} else {
+				// A ring's holes are cut from it together: Pixi cuts from the last fill only once.
+				trail.poly(this.local(ring), true);
+				holes = true;
+			}
 		}
+		if (holes) trail.cut();
 		const outlines = this.outlines.clear();
 		for (const outline of overlay.outlines ?? []) this.drawOutline(outlines, outline);
 		this.drawGhosts(g, overlay.marks ?? [], style);

@@ -1,6 +1,5 @@
 import { SITE } from '@map/shared';
 import { TIER_ENTITLEMENTS } from '../../account/limits';
-import { COMPARE_PATHS, COMPARED, type ComparePath, comparisonName } from '../compare/compared';
 
 /** The site's home, its landing page (PLAN D98). */
 export const HOME_PATH = '/';
@@ -43,7 +42,6 @@ export const PUBLIC_PAGES = [
 	'/privacy',
 	'/copyright',
 	'/license',
-	...COMPARE_PATHS,
 ] as const;
 export type PublicPage = (typeof PUBLIC_PAGES)[number];
 
@@ -57,16 +55,10 @@ export interface PageWords {
 
 /** The landing page, Pricing and the policies open with their summaries, so each is written once, here. */
 export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
-	...(Object.fromEntries(
-		COMPARED.map((product) => [
-			product.path,
-			{ name: comparisonName(product, SITE.name), summary: product.summary },
-		]),
-	) as Record<ComparePath, PageWords>),
 	[HOME_PATH]: {
 		name: SITE.tagline,
 		summary:
-			'MapKiln is a map editor for invented places. Paint the rough shape of the land and its mountains, and it draws the coast, the rivers, the relief and the borders that follow from them.',
+			'MapKiln is a map editor for invented places. Paint the rough shape of the land and raise its mountains, and MapKiln derives the coast, rivers and relief from your strokes.',
 	},
 	[GALLERY_PATH]: {
 		name: 'Worlds gallery',
@@ -75,7 +67,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 	'/pricing': {
 		name: 'Pricing',
-		summary: `The free tier has every tool, style and typeface, and room for ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter tier helps pay for our infrastructure and raises the cap to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
+		summary: `The free tier includes every tool, style and typeface, and up to ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter tier helps pay for our infrastructure and raises the cap to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
 	},
 	'/help': {
 		name: 'Help',
@@ -152,11 +144,10 @@ export const LEGEND_SWATCHES = [
 	'bg-legend-2',
 	'bg-legend-3',
 	'bg-legend-4',
-	'bg-legend-5',
 ] as const;
 export type LegendSwatch = (typeof LEGEND_SWATCHES)[number];
 
-/** A labelled column of the footer's links: Product, Help, Compare, Community, Legal. */
+/** A labelled column of the footer's links: Product, Help, Community, Legal. */
 export interface SiteLinkGroup {
 	label: string;
 	links: readonly SiteLink[];
@@ -183,12 +174,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 	{
 		label: 'Help',
 		swatch: 'bg-legend-2',
-		links: [{ label: 'Help', href: '/help' }],
-	},
-	{
-		label: 'Compare',
-		swatch: 'bg-legend-5',
-		links: COMPARED.map((product) => ({ label: product.short, href: product.path })),
+		links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }, { label: 'Status' }],
 	},
 	{
 		label: 'Community',

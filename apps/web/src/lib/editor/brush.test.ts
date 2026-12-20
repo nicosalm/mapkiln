@@ -22,36 +22,48 @@ function arc(gapPx: number) {
 	});
 }
 
-function ringsPainted(chosenPx: number, gapPx: number): number {
+/** Whether the stroke paints the middle of the circle it was drawn round. */
+function fillsInside(chosenPx: number, gapPx: number): boolean {
 	const { paintPx, closePx } = brushSizing(chosenPx, PPM);
-	return strokeShape(arc(gapPx), {
+	const rings = strokeShape(arc(gapPx), {
 		diameterM: paintPx / PPM,
 		pressureSensitive: false,
 		closeDistanceM: closePx / PPM,
-	}).length;
+	});
+	return rings.some((ring) => {
+		let crossings = 0;
+		const n = ring.length / 2;
+		for (let i = 0, j = n - 1; i < n; j = i++) {
+			const [xi, yi, xj, yj] = [
+				ring[i * 2] ?? 0,
+				ring[i * 2 + 1] ?? 0,
+				ring[j * 2] ?? 0,
+				ring[j * 2 + 1] ?? 0,
+			];
+			if (yi > 0 !== yj > 0 && xi + ((0 - yi) * (xj - xi)) / (yj - yi) > 0) crossings += 1;
+		}
+		return crossings % 2 === 1;
+	});
 }
-
-const OUTLINE_ONLY = 1;
-const OUTLINE_AND_INSIDE = 2;
 
 describe('closing an outline', () => {
 	it('fills a loop whose end comes back to within about a brush width of its start', () => {
 		for (const chosenPx of [24, 40, 80]) {
 			const { paintPx } = brushSizing(chosenPx, PPM);
-			expect(ringsPainted(chosenPx, paintPx)).toBe(OUTLINE_AND_INSIDE);
+			expect(fillsInside(chosenPx, paintPx)).toBe(true);
 		}
 	});
 
 	it('leaves an open curve open: a gap of several brush widths is not a closed outline', () => {
 		for (const chosenPx of [24, 40, 80]) {
 			const { paintPx } = brushSizing(chosenPx, PPM);
-			expect(ringsPainted(chosenPx, paintPx * 3)).toBe(OUTLINE_ONLY);
+			expect(fillsInside(chosenPx, paintPx * 3)).toBe(false);
 		}
 	});
 
 	it('still closes a fine brush within a distance a hand can aim', () => {
 		const { paintPx, closePx } = brushSizing(1, PPM);
 		expect(closePx).toBeGreaterThanOrEqual(CLOSE_OUTLINE_MIN_PX);
-		expect(ringsPainted(1, Math.max(CLOSE_OUTLINE_MIN_PX, paintPx) * 0.9)).toBe(OUTLINE_AND_INSIDE);
+		expect(fillsInside(1, Math.max(CLOSE_OUTLINE_MIN_PX, paintPx) * 0.9)).toBe(true);
 	});
 });

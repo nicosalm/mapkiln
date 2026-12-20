@@ -37,6 +37,9 @@ export const CounterNoticeSchema = z.object({
 });
 export type CounterNotice = z.infer<typeof CounterNoticeSchema>;
 
+/** What the form says once a notice is sent. */
+export const NOTICE_SENT = 'Notice sent';
+
 /** What the server says of a notice it did not take. */
 export const NOTICE_MESSAGES = {
 	invalid: 'Fill in every part, and give the world’s address as its link shows it.',

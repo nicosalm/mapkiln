@@ -7,7 +7,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
 import NoticeForm from './notice-form.svelte';
-import { NOTICE_MESSAGES, NOTICES_API } from './notices';
+import { NOTICE_MESSAGES, NOTICE_SENT, NOTICES_API } from './notices';
 import TakedownAnswer from './takedown-answer.svelte';
 
 const WORLD = '7814eae4-c298-4bfd-8c27-d7aa6067d2c6';
@@ -56,7 +56,10 @@ describe('the copyright notice form', () => {
 		await render(NoticeForm, { target: frame(), props: { send } });
 		await fill(TYPED);
 		await userEvent.type(page.getByLabelText('Signature: your full name'), '{Enter}');
-		await expect.poll(() => said(page.getByRole('status'))).toContain('Your notice was sent.');
+		const confirmation = page.getByRole('status');
+		await expect.poll(() => said(confirmation)).toContain(NOTICE_SENT);
+		// Regression: the form closed up to one line, which the page carried out of view.
+		await expect.element(confirmation).toHaveFocus();
 		expect(sent).toEqual([
 			{
 				url: NOTICES_API,
@@ -82,6 +85,16 @@ describe('the copyright notice form', () => {
 		await page.getByRole('button', { name: 'Send notice' }).click();
 		await expect.element(page.getByRole('alert')).toHaveTextContent(NOTICE_MESSAGES.noWorld);
 		await expect.element(page.getByLabelText('Your name')).toHaveValue('Rae Marsh');
+	});
+
+	it('offers to send another notice, the form empty again', async () => {
+		const { send } = server(200);
+		await render(NoticeForm, { target: frame(), props: { send } });
+		await fill(TYPED);
+		await page.getByRole('button', { name: 'Send notice' }).click();
+		await page.getByRole('button', { name: 'Send another notice' }).click();
+		await expect.element(page.getByLabelText('World link')).toHaveValue('');
+		await expect.element(page.getByRole('button', { name: 'Send notice' })).toBeVisible();
 	});
 
 	it('sends nothing where the address is no world’s', async () => {

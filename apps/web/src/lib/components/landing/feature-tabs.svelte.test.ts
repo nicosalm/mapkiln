@@ -6,7 +6,7 @@ import { prefersReducedMotion } from 'svelte/motion';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import FeatureTabs from './feature-tabs.svelte';
+import FeatureTabs, { type Feature } from './feature-tabs.svelte';
 import { DARK_CLASS, frame, quickDwells } from './test-frame';
 import type { TourStep } from './tour';
 
@@ -44,7 +44,7 @@ const panel = createRawSnippet((id: () => string, tour: () => TourStep) => ({
 	},
 }));
 
-async function shown(features: typeof FEATURES | typeof LINGERING = FEATURES) {
+async function shown(features: readonly Feature<string>[] = FEATURES) {
 	steps = [];
 	await render(FeatureTabs, {
 		target: frame(),
@@ -75,6 +75,25 @@ describe('the list of what MapKiln does', () => {
 		expect(selected()).toEqual(['Names']);
 		await expect.element(page.getByText('Names follow what they name.')).toBeVisible();
 		await expect.element(page.getByRole('tabpanel')).toHaveAccessibleName('Names');
+	});
+
+	it('leads to a page from the words its link names, the rest as they were', async () => {
+		await shown([
+			{
+				...FEATURES[0],
+				text: 'Browse finished worlds in the Worlds gallery.',
+				link: { label: 'Worlds gallery', href: '/gallery' },
+			},
+		]);
+		await expect
+			.element(page.getByRole('link', { name: 'Worlds gallery' }))
+			.toHaveAttribute('href', '/gallery');
+		expect(
+			page
+				.getByRole('tabpanel')
+				.element()
+				.previousElementSibling?.textContent?.replace(/\s+/g, ' '),
+		).toContain('Browse finished worlds in the Worlds gallery.');
 	});
 
 	it('goes from tab to tab by the arrow keys, round the ends, and to the ends by Home and End, one stop of the Tab key', async () => {

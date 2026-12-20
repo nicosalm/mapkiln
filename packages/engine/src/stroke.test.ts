@@ -1,46 +1,231 @@
-import { area, ClipType } from 'clipper2-ts';
+import type { Ring } from '@map/scene';
+import {
+	area,
+	ClipType,
+	difference,
+	FillRule,
+	type Paths64,
+	PointInPolygonResult,
+	pointInPolygon,
+} from 'clipper2-ts';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { ringToPath } from './geometry';
-import { strokeShape } from './stroke';
+import { ringToPath, signedArea } from './geometry';
+import { type StrokeSample, strokeBand, strokeOutline, strokeShape } from './stroke';
 import { apply } from './surface';
 import { FRAME } from './test-fixtures';
 
 const RADIUS_M = 200_000;
 const BRUSH_M = 30_000;
-const SAMPLES = 90;
+const SAMPLES_PER_TURN = 90;
+const PRESSURE = 0.5;
+const OPTIONS = { diameterM: BRUSH_M, pressureSensitive: false, closeDistanceM: BRUSH_M * 1.25 };
+/** The loop and half the brush's width beyond it. */
+const DISC_M2 = Math.PI * (RADIUS_M + BRUSH_M / 2) ** 2;
+/** Rings are resolved to a fine grid: areas that should agree do so to this share. */
+const AREA_TOLERANCE = 1e-3;
 
-/** A full loop drawn from angle 0, counter-clockwise or clockwise. */
-function loop(direction: 1 | -1) {
-	return Array.from({ length: SAMPLES + 1 }, (_, i) => {
-		const angle = direction * (i / SAMPLES) * Math.PI * 2;
-		return { x: Math.cos(angle) * RADIUS_M, y: Math.sin(angle) * RADIUS_M, pressure: 0.5 };
+/** A loop drawn from angle 0 through this many turns, counter-clockwise or clockwise. */
+function loop(turns: number, direction: 1 | -1 = 1): StrokeSample[] {
+	const count = Math.round(turns * SAMPLES_PER_TURN);
+	return Array.from({ length: count + 1 }, (_, i) => {
+		const angle = direction * (i / SAMPLES_PER_TURN) * Math.PI * 2;
+		return { x: Math.cos(angle) * RADIUS_M, y: Math.sin(angle) * RADIUS_M, pressure: PRESSURE };
 	});
 }
 
-/** Area in square meters that a stroke's rings paint together. */
-function paintedArea(direction: 1 | -1): number {
-	const shape = strokeShape(loop(direction), {
-		diameterM: BRUSH_M,
-		pressureSensitive: false,
-		closeDistanceM: BRUSH_M,
+/** A figure of eight drawn once round, its lobes west and east of the middle. */
+function figureEight(): StrokeSample[] {
+	const count = SAMPLES_PER_TURN * 2;
+	return Array.from({ length: count + 1 }, (_, i) => {
+		const t = (i / count) * Math.PI * 2;
+		return { x: Math.sin(t) * RADIUS_M, y: Math.sin(t * 2) * RADIUS_M * 0.5, pressure: PRESSURE };
 	});
-	expect(shape).toHaveLength(2);
-	const painted = apply(
-		ClipType.Union,
-		shape.map((ring) => ringToPath(ring, FRAME.quantumM, 1)),
-		[],
-	);
-	return painted.reduce((sum, path) => sum + area(path), 0) * FRAME.quantumM ** 2;
+}
+
+function paths(rings: readonly Ring[]): Paths64 {
+	return rings.map((ring) => ringToPath(ring, FRAME.quantumM, 1));
+}
+
+/** What rings paint together, as a fold paints a stroke's rings. */
+function painted(rings: readonly Ring[]): Paths64 {
+	return apply(ClipType.Union, paths(rings), []);
+}
+
+function areaM2(region: Paths64): number {
+	return region.reduce((sum, path) => sum + area(path), 0) * FRAME.quantumM ** 2;
+}
+
+function paints(region: Paths64, x: number, y: number): boolean {
+	const point = { x: Math.round(x / FRAME.quantumM), y: Math.round(y / FRAME.quantumM) };
+	let winding = 0;
+	for (const path of region) {
+		if (pointInPolygon(point, path) === PointInPolygonResult.IsInside)
+			winding += area(path) > 0 ? 1 : -1;
+	}
+	return winding > 0;
+}
+
+function cross(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
+	return Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+}
+
+/**
+ * Whether a ring never crosses itself: no two of its edges cross, as the screen's
+ * triangulation needs. Its points lie on a grid, so the test is exact.
+ */
+function simple(ring: Ring): boolean {
+	const n = ring.length / 2;
+	const at = (i: number): [number, number] => [ring[(i % n) * 2] ?? 0, ring[(i % n) * 2 + 1] ?? 0];
+	for (let i = 0; i < n; i++) {
+		const [ax, ay] = at(i);
+		const [bx, by] = at(i + 1);
+		for (let j = i + 2; j < n; j++) {
+			if (i === 0 && j === n - 1) continue;
+			const [cx, cy] = at(j);
+			const [dx, dy] = at(j + 1);
+			if (Math.max(cx, dx) < Math.min(ax, bx) || Math.min(cx, dx) > Math.max(ax, bx)) continue;
+			if (Math.max(cy, dy) < Math.min(ay, by) || Math.min(cy, dy) > Math.max(ay, by)) continue;
+			const crosses =
+				cross(ax, ay, bx, by, cx, cy) * cross(ax, ay, bx, by, dx, dy) < 0 &&
+				cross(cx, cy, dx, dy, ax, ay) * cross(cx, cy, dx, dy, bx, by) < 0;
+			if (crosses) return false;
+		}
+	}
+	return true;
 }
 
 describe('a closed outline', () => {
 	it('fills its whole inside whichever way round it is drawn', () => {
-		// The loop and half the brush's width beyond it, with no gap along the band.
-		const whole = Math.PI * (RADIUS_M + BRUSH_M / 2) ** 2;
 		for (const direction of [1, -1] as const) {
-			const painted = paintedArea(direction);
-			expect(painted).toBeGreaterThan(whole * 0.97);
-			expect(painted).toBeLessThan(whole * 1.03);
+			const filled = areaM2(painted(strokeShape(loop(0.99, direction), OPTIONS)));
+			expect(filled).toBeGreaterThan(DISC_M2 * 0.97);
+			expect(filled).toBeLessThan(DISC_M2 * 1.03);
 		}
+	});
+
+	it('fills as well when drawn on past its start: it does not open again as the brush goes on', () => {
+		for (const direction of [1, -1] as const) {
+			const filled = areaM2(painted(strokeShape(loop(1.2, direction), OPTIONS)));
+			expect(filled).toBeGreaterThan(DISC_M2 * 0.97);
+			expect(filled).toBeLessThan(DISC_M2 * 1.03);
+		}
+	});
+
+	it('fills from the moment it closes to the end of the stroke, with no frame between left open', () => {
+		const samples = loop(1.3);
+		const states = samples.map((_, end) =>
+			paints(painted(strokeShape(samples.slice(0, end + 1), OPTIONS)), 0, 0),
+		);
+		const first = states.indexOf(true);
+		expect(first).toBeGreaterThan(0);
+		expect(states.slice(first).every(Boolean)).toBe(true);
+	});
+
+	it('stays a band when it stops short of its start by more than closes it', () => {
+		const band = areaM2(painted(strokeShape(loop(0.75), OPTIONS)));
+		expect(band).toBeLessThan(DISC_M2 * 0.5);
+		expect(paints(painted(strokeShape(loop(0.75), OPTIONS)), 0, 0)).toBe(false);
+	});
+
+	it('fills both lobes of a figure of eight, which wind opposite ways', () => {
+		const region = painted(strokeShape(figureEight(), OPTIONS));
+		expect(paints(region, -RADIUS_M * 0.6, 0)).toBe(true);
+		expect(paints(region, RADIUS_M * 0.6, 0)).toBe(true);
+		// The band where the stroke crosses itself is painted too: nothing cancels there.
+		expect(paints(region, 0, 0)).toBe(true);
+	});
+});
+
+describe('a stroke', () => {
+	it('that encloses nothing paints just what its outline does', () => {
+		const wave = Array.from({ length: SAMPLES_PER_TURN + 1 }, (_, i) => ({
+			x: i * BRUSH_M * 0.2,
+			y: Math.sin(i * 0.15) * BRUSH_M * 2,
+			pressure: PRESSURE,
+		}));
+		const outline = painted([strokeOutline(wave, OPTIONS)]);
+		const shape = painted(strokeShape(wave, OPTIONS));
+		expect(Math.abs(areaM2(shape) - areaM2(outline))).toBeLessThan(
+			areaM2(outline) * AREA_TOLERANCE,
+		);
+	});
+
+	it('as a band keeps what a loop goes round open, as a hole in the ring round it', () => {
+		const band = strokeBand(loop(1.2), OPTIONS);
+		expect(band.map((ring) => Math.sign(signedArea(ring)))).toEqual([1, -1]);
+		expect(paints(painted(band), 0, 0)).toBe(false);
+		expect(paints(painted(band), RADIUS_M, 0)).toBe(true);
+	});
+});
+
+/** A hand's stroke: steps of the brush's size or less, turning by any amount, often sharply. */
+const handStroke = fc
+	.record({
+		steps: fc.array(
+			fc.record({
+				turnDeg: fc.integer({ min: -175, max: 175 }),
+				lengthOfBrush: fc.integer({ min: 1, max: 30 }).map((tenths) => tenths / 10),
+			}),
+			{ minLength: 2, maxLength: 120 },
+		),
+		pressures: fc.array(fc.integer({ min: 1, max: 10 }), { minLength: 1, maxLength: 8 }),
+		pen: fc.boolean(),
+		backToStart: fc.boolean(),
+	})
+	.map(({ steps, pressures, pen, backToStart }) => {
+		let x = 0;
+		let y = 0;
+		let heading = 0;
+		const samples: StrokeSample[] = [{ x, y, pressure: PRESSURE }];
+		steps.forEach(({ turnDeg, lengthOfBrush }, i) => {
+			heading += (turnDeg * Math.PI) / 180;
+			x += Math.cos(heading) * lengthOfBrush * BRUSH_M;
+			y += Math.sin(heading) * lengthOfBrush * BRUSH_M;
+			samples.push({ x, y, pressure: (pressures[i % pressures.length] ?? 1) / 10 });
+		});
+		if (backToStart) samples.push({ x: BRUSH_M * 0.3, y: 0, pressure: PRESSURE });
+		return { samples, options: { ...OPTIONS, pressureSensitive: pen } };
+	});
+
+describe('what a stroke paints, for any stroke a hand draws', () => {
+	it('is rings that never cross, each wound counter-clockwise and apart from the others', () => {
+		fc.assert(
+			fc.property(handStroke, ({ samples, options }) => {
+				const rings = strokeShape(samples, options);
+				expect(rings.length).toBeGreaterThan(0);
+				for (const ring of rings) {
+					expect(signedArea(ring)).toBeGreaterThan(0);
+					expect(simple(ring)).toBe(true);
+				}
+				// Apart: together they cover what their areas add up to.
+				const total = rings.reduce((sum, ring) => sum + signedArea(ring), 0);
+				expect(Math.abs(areaM2(painted(rings)) - total)).toBeLessThanOrEqual(
+					total * AREA_TOLERANCE,
+				);
+			}),
+			{ numRuns: 200 },
+		);
+	});
+
+	it('covers all the brush’s outline does, and as a band exactly that', () => {
+		fc.assert(
+			fc.property(handStroke, ({ samples, options }) => {
+				const outline = painted([strokeOutline(samples, options)]);
+				const band = strokeBand(samples, options);
+				const tolerance = areaM2(outline) * AREA_TOLERANCE;
+				for (const ring of band) expect(simple(ring)).toBe(true);
+				const bandRegion = painted(band);
+				expect(areaM2(difference(outline, bandRegion, FillRule.NonZero))).toBeLessThanOrEqual(
+					tolerance,
+				);
+				expect(areaM2(difference(bandRegion, outline, FillRule.NonZero))).toBeLessThanOrEqual(
+					tolerance,
+				);
+				const shape = painted(strokeShape(samples, { ...options, closeDistanceM: 0 }));
+				expect(areaM2(difference(outline, shape, FillRule.NonZero))).toBeLessThanOrEqual(tolerance);
+			}),
+			{ numRuns: 200 },
+		);
 	});
 });

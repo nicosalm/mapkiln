@@ -1522,13 +1522,15 @@ Nico's picks from a live prototype on its own port, each tried with a switch (PL
 
 ## The landing page drawn from Nico's world (2026-12-19)
 
-- **Pictures** from Nico's Demo World, rendered in the app itself in both themes with the interface hidden, replacing the test archipelago: Elturon and its neighbors in each style (Styles), Caledor's lakeside country in Ink (Names), the River Belrien between Ishar and the Badlands at 8°, 45° and 58° (Climate, and the map under the first screen), the whole world exported in Parchment with its frame, title, north arrow and scale bar (Export), and the link preview cut from the Atlas view. The world's extent runs east of its land, so the print's islands sit left of center.
+- **Pictures** from Nico's Demo World, rendered in the app itself in both themes with the interface hidden, replacing the test archipelago: Elturon and its neighbors in each style (Styles), Caledor's lakeside country in Ink (Names), the River Belrien between Ishar and the Badlands at 8°, 45° and 58° (Climate, and the map under the first screen), the whole world exported in Parchment with its frame, title, north arrow and scale bar (Export), and the link preview, now Caledor in Canvas, the Names view in light (Nico's pick over Atlas, 2026-12-19). The world's extent runs east of its land, so the print's islands sit left of center.
 - **The Sharing recording**: three people in one cloud world, filmed from Nico's window. Alex paints a new island and raises a range on it while Nico plants a forest, and Maya, a viewer, follows along with her pointer. The red notes for it and for the archipelago are gone. The hero recording stays a stand-in until the editor itself takes its place (D94).
 - **Copy** (Nico's): the plans band and the two plan cards on the landing page.
 
 ## Comparison pages (2026-12-19)
 
 Nico's ask, after a look at bliphost.com's compare pages (PLAN D132).
+
+**Taken out the same day** (Nico's call, PLAN D132): the three pages, the footer's Compare column and its fifth legend color are gone. The footer has four columns again, and Help lists Contact, dimmed until there is an address. `SUPPORTER_PRICE` and the offline work below stay.
 
 - **Three pages**: MapKiln vs Inkarnate, vs Wonderdraft and vs Azgaar's Fantasy Map Generator, at `/compare/inkarnate`, `/compare/wonderdraft` and `/compare/azgaar`, public and in the sitemap, and in the footer's new Compare column, keyed by a fifth legend color (`--legend-5`, violet, in both themes). A page's title is its name alone, so the site's name is not said twice.
 - **The page**, in the site's bands: the difference in a sentence and the day it was checked; how each makes a map, beside the river recording; the features in a table, a row's name over its two cells on a phone; when to choose either, the other tool first, with Start drawing; and the other tool's pages each fact was read from. A row the other tool's pages say nothing of is left out of its table.
@@ -1617,6 +1619,17 @@ What came after the first pass: fifteen migrations, billing and Stripe's webhook
 - **Smaller:** a checkout asked for again within ten minutes is the one already open (Stripe's idempotency key), so a double click no longer makes two subscriptions; the flags page opens only a world with flags or notices; the account an admin dismisses reports of must be an id; a profile counts co-editors in listed worlds alone.
 - **Pricing and the gallery** say only what the policies do: no renewal reminder or price promise, cancelling in Manage billing, commercial use as the license has it.
 - **Tests:** pgTAP 538 (new: claims by account age, takedowns tied to their notice, photos served while shown and changes left, co-editors in listed worlds); the app's 1,373; end to end with accounts, the admin area, sign-in, sharing, cloud worlds and profiles.
+
+## Brush strokes that hold their shape (2026-12-19)
+
+Nico's report: painting flickered between filling and not, and a stroke that folded in on itself drew a long straight or jagged piece.
+
+- **What was wrong.** A stroke's shape was perfect-freehand's outline as one ring, which crosses itself wherever the stroke does or turns tighter than the brush. The fold paints such a ring by the nonzero rule, but the screen triangulates each ring (earcut), which leaves wedges and slivers that change with every pointer move. An outline filled only while its end lay within a brush width or so of its start, so drawing on past the start emptied it again, and the land fold then filled it on release: a fill that came, went and came back. A figure of eight never filled, as its lobes wind opposite ways.
+- **A stroke is now rings that never cross** (`strokeShape`): the outline resolved by Clipper, with everything the band encloses filled. An outline that ends near its start is drawn on to it; one that loops across itself encloses what it goes round, so drawing past the start keeps the fill. A dab or a stroke scrubbed back and forth still closes round nothing. The screen and the fold are given the same rings, so the trail is what lands.
+- **A road's band** keeps a loop open (`strokeBand`), its holes cut by the renderer. The starter continent's strokes go to the fold as one outline each, as before, so the landing page's world is unchanged.
+- **Cost:** 0.9 ms a pointer move for a 5,000-sample outline, against 0.5 ms for the outline alone (`pnpm --filter @map/engine perf`).
+- **Measured honestly:** the fidelity test divided by a ring's signed area, which counts the band twice where it overlaps itself (up to 15% for the broadest brush). Against the true area every size keeps 87 to 94% and spills 4 to 25%; the spill bar is 26%.
+- **Tests:** a closed outline fills both ways round, drawn past its start, and on every move from closing to the end; a figure of eight fills both lobes; properties over hand-like strokes (rings never cross, are apart and cover the outline); a trail's holes in the renderer; the fold's near clipping with both kinds of stroke. The archipelago's goldens moved by rounding (55 pixels of 1.28 million differ at 2 px per mm), and `FOLD_SNAPSHOT_VERSION` is 4 because the fold golden cannot tell new fixture strokes from a new fold.
 
 ## Next up
 

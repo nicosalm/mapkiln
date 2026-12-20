@@ -1,4 +1,12 @@
 import type { Ring } from '@map/scene';
+import {
+	Clipper64,
+	ClipType,
+	FillRule,
+	type Path64,
+	type PolyPath64,
+	PolyTree64,
+} from 'clipper2-ts';
 import { getStroke } from 'perfect-freehand';
 import { distance, signedArea } from './geometry';
 
@@ -8,25 +16,33 @@ export interface StrokeSample {
 	pressure: number;
 }
 
-export interface BrushOptions {
+export interface BandOptions {
 	diameterM: number;
 	/** True when the device reports real pressure (pen); mouse strokes keep a constant width. */
 	pressureSensitive: boolean;
-	/** A stroke that ends within this distance of its start is a drawn outline: its inside is filled. */
+}
+
+export interface BrushOptions extends BandOptions {
+	/** A stroke that ends within this distance of its start is drawn on to its start: an outline closed. */
 	closeDistanceM: number;
 }
 
 const PEN_THINNING = 0.35;
 const SMOOTHING = 0.55;
 const STREAMLINE = 0.45;
-/** An outline must enclose more than a few brush-widths of area to count as closed. */
-const MIN_ENCLOSED_BRUSH_AREAS = 4;
 /**
  * Samples closer than this fraction of the brush width to the previous kept sample are
  * dropped. A pointer held still emits many duplicates; zero-length segments give the stroke
  * outline undefined normals, which show up as spikes.
  */
 const MIN_SPACING_OF_DIAMETER = 0.04;
+/**
+ * A stroke that ends near its start closes only round more than a few brush-widths of area: a
+ * dab or a stroke scrubbed back and forth ends near its start too, round nothing.
+ */
+const MIN_ENCLOSED_BRUSH_AREAS = 4;
+/** A band is resolved in units of this fraction of the brush's width: far finer than a pixel. */
+const UNITS_PER_DIAMETER = 1024;
 
 export function spacedSamples(samples: readonly StrokeSample[], diameterM: number): StrokeSample[] {
 	const minSpacing = diameterM * MIN_SPACING_OF_DIAMETER;
@@ -38,14 +54,20 @@ export function spacedSamples(samples: readonly StrokeSample[], diameterM: numbe
 	return kept;
 }
 
-/** Outline polygon (meters) of a brush stroke. */
-function strokeOutline(samples: readonly StrokeSample[], options: BrushOptions): Ring {
+/** The ring reversed, so that it winds the other way. */
+function reversed(ring: Ring): Ring {
+	const out = new Float64Array(ring.length);
+	for (let i = 0; i < ring.length; i += 2) {
+		out[i] = ring[ring.length - 2 - i] ?? 0;
+		out[i + 1] = ring[ring.length - 1 - i] ?? 0;
+	}
+	return out;
+}
+
+/** Samples already spaced, outlined by perfect-freehand and wound counter-clockwise. */
+function outlineOfSpaced(spaced: readonly StrokeSample[], options: BandOptions): Ring {
 	const outline = getStroke(
-		spacedSamples(samples, options.diameterM).map((sample) => [
-			sample.x,
-			sample.y,
-			sample.pressure,
-		]),
+		spaced.map((sample) => [sample.x, sample.y, sample.pressure]),
 		{
 			size: options.diameterM,
 			thinning: options.pressureSensitive ? PEN_THINNING : 0,
@@ -60,7 +82,73 @@ function strokeOutline(samples: readonly StrokeSample[], options: BrushOptions):
 		ring[i * 2] = x;
 		ring[i * 2 + 1] = y;
 	});
+	return signedArea(ring) >= 0 ? ring : reversed(ring);
+}
+
+/**
+ * The brush's outline round the samples as one ring, wound counter-clockwise. It crosses
+ * itself wherever the stroke crosses itself or turns tighter than the brush is wide: a fold's
+ * union (nonzero) paints it as drawn, but a triangulation, as the screen draws, does not.
+ * Draw `strokeBand` or `strokeShape` instead.
+ */
+export function strokeOutline(samples: readonly StrokeSample[], options: BandOptions): Ring {
+	return outlineOfSpaced(spacedSamples(samples, options.diameterM), options);
+}
+
+function ringOf(path: Path64, unitM: number): Ring {
+	const ring = new Float64Array(path.length * 2);
+	path.forEach(({ x, y }, i) => {
+		ring[i * 2] = x * unitM;
+		ring[i * 2 + 1] = y * unitM;
+	});
 	return ring;
+}
+
+/**
+ * The ground an outline covers by the nonzero rule, as rings that never cross: each ring that
+ * bounds ground (counter-clockwise), followed by the holes in it (clockwise), unless the
+ * holes are filled.
+ */
+function resolved(outline: Ring, unitM: number, fillHoles: boolean): Ring[] {
+	const path: Path64 = [];
+	for (let i = 0; i < outline.length; i += 2) {
+		path.push({
+			x: Math.round((outline[i] ?? 0) / unitM),
+			y: Math.round((outline[i + 1] ?? 0) / unitM),
+		});
+	}
+	const clipper = new Clipper64();
+	clipper.addSubject([path]);
+	const tree = new PolyTree64();
+	clipper.execute(ClipType.Union, FillRule.NonZero, tree);
+	const rings: Ring[] = [];
+	const visit = (parent: PolyPath64) => {
+		for (let i = 0; i < parent.count; i++) {
+			const outer = parent.child(i);
+			if (outer.poly) rings.push(ringOf(outer.poly, unitM));
+			if (fillHoles) continue;
+			for (let j = 0; j < outer.count; j++) {
+				const hole = outer.child(j);
+				if (hole.poly) rings.push(ringOf(hole.poly, unitM));
+				// Ground can stand in a hole again: a band that spirals inward within its own ring.
+				visit(hole);
+			}
+		}
+	};
+	visit(tree);
+	return rings;
+}
+
+function unitOf(options: BandOptions): number {
+	return options.diameterM / UNITS_PER_DIAMETER;
+}
+
+/**
+ * The band a brush draws along the samples, as rings that never cross: each ring that bounds
+ * it, then the holes it leaves within that ring. Nothing it encloses is filled: a route's band.
+ */
+export function strokeBand(samples: readonly StrokeSample[], options: BandOptions): Ring[] {
+	return resolved(strokeOutline(samples, options), unitOf(options), false);
 }
 
 function centerline(samples: readonly StrokeSample[]): Ring {
@@ -72,38 +160,30 @@ function centerline(samples: readonly StrokeSample[]): Ring {
 	return ring;
 }
 
-export function isClosedOutline(samples: readonly StrokeSample[], options: BrushOptions): boolean {
+/** Whether a stroke ends near enough its start to be an outline drawn round something. */
+function closesOnStart(samples: readonly StrokeSample[], options: BrushOptions): boolean {
 	const first = samples[0];
 	const last = samples.at(-1);
 	if (!first || !last || samples.length < 3) return false;
-	const gap = distance(last.x - first.x, last.y - first.y);
-	const enclosed = Math.abs(signedArea(centerline(samples)));
 	return (
-		gap <= options.closeDistanceM &&
-		enclosed > MIN_ENCLOSED_BRUSH_AREAS * options.diameterM * options.diameterM
+		distance(last.x - first.x, last.y - first.y) <= options.closeDistanceM &&
+		Math.abs(signedArea(centerline(samples))) >
+			MIN_ENCLOSED_BRUSH_AREAS * options.diameterM * options.diameterM
 	);
 }
 
-/** The ring wound counter-clockwise (positive area), reversed if it was not. */
-function woundPositive(ring: Ring): Ring {
-	if (signedArea(ring) >= 0) return ring;
-	const reversed = new Float64Array(ring.length);
-	for (let i = 0; i < ring.length; i += 2) {
-		reversed[i] = ring[ring.length - 2 - i] ?? 0;
-		reversed[i + 1] = ring[ring.length - 1 - i] ?? 0;
-	}
-	return reversed;
-}
-
 /**
- * The rings a brush stroke paints: its outline, plus its interior when drawn as a closed
- * outline. Rings are painted together by winding, so both wind the same way: otherwise a loop
- * drawn in one direction would cancel itself along the brush's band and leave a gap there.
+ * What a brush stroke paints: its band, and all the band encloses, as rings that never cross,
+ * each counter-clockwise. A stroke that ends near its start is drawn on to it, closing the
+ * outline. A stroke that loops across itself encloses what the loop goes round as well, so
+ * an outline drawn past its start fills as one stopped short of it does.
  */
 export function strokeShape(samples: readonly StrokeSample[], options: BrushOptions): Ring[] {
 	const spaced = spacedSamples(samples, options.diameterM);
-	const outline = woundPositive(strokeOutline(spaced, options));
-	return isClosedOutline(spaced, options)
-		? [outline, woundPositive(centerline(spaced))]
-		: [outline];
+	const first = spaced[0];
+	const drawn =
+		first && closesOnStart(spaced, options)
+			? spacedSamples([...spaced, first], options.diameterM)
+			: spaced;
+	return resolved(outlineOfSpaced(drawn, options), unitOf(options), true);
 }

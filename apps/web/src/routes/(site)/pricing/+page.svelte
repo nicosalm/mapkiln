@@ -6,15 +6,16 @@
 <script lang="ts">
 	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
 	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
-	import { PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
+	import { ACCOUNT_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
-	import { SITE_HEADING as H2, SITE_TITLE, SITE_TEXT as TEXT } from '#lib/styles/type.js';
+	import { SITE_HEADING as H2, SITE_TITLE, SITE_TEXT as TEXT, TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
@@ -54,7 +55,8 @@
 	const QUESTIONS = [
 		{
 			q: 'Do I need an account?',
-			a: 'Not to start. You can open the editor and make a world straight away, and it is kept on that computer. Sign up to keep your worlds in the cloud, open them anywhere and share them. Any worlds you made before signing up come with you.',
+			a: 'Not to start. You can open the editor and make a world straight away, and it is kept on that computer. Sign up to keep your worlds in the cloud, open them anywhere and share them. Worlds you made before signing up come with you.',
+			link: { label: 'Sign up', href: SIGN_IN_PATH },
 		},
 		{
 			q: 'What happens if I cancel?',
@@ -79,6 +81,7 @@
 		{
 			q: 'How do I cancel?',
 			a: 'In Manage billing, in account settings. Supporter renews each month or year until you cancel it.',
+			link: { label: 'account settings', href: ACCOUNT_PATH },
 		},
 		{
 			q: 'Is there a price for schools?',
@@ -139,7 +142,7 @@
 	<div class="flex flex-col gap-6">
 		<QuestionList items={QUESTIONS} />
 		<p class="text-fg-muted">
-			The <a href="/license" class="text-fg underline underline-offset-4">license</a> says what you may do with what you export.
+			The <a href="/license" class={TEXT_LINK}>license</a> says what you may do with what you export.
 		</p>
 	</div>
 </SiteBand>

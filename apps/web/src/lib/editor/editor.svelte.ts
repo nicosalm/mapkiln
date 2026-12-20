@@ -63,7 +63,7 @@ import {
 	type Standing,
 	type StrokeSample,
 	type Summit,
-	strokeShape,
+	strokeBand,
 	thinnedStroke,
 	type WorldLayers,
 	type Zone,
@@ -2673,13 +2673,11 @@ export class Editor {
 
 	/** The band the brush has taken so far: the room the route has to find its way in. */
 	private routeBand(samples: readonly StrokeSample[]): Ring[] {
-		const [band] = strokeShape(samples, {
+		// A route's stroke is a line however it turns back on itself: it encloses nothing.
+		return strokeBand(samples, {
 			diameterM: this.brush.paintPx / this.pixelsPerMeter,
 			pressureSensitive: false,
-			// A route's stroke is a line however it turns back on itself: it encloses nothing.
-			closeDistanceM: 0,
 		});
-		return band ? [band] : [];
 	}
 
 	/**

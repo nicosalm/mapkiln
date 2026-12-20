@@ -1344,3 +1344,67 @@ describe('the alignment grid as dots', () => {
 		expect(await pixelsFromMiddle(OFF_LINES)).toEqual([plain]);
 	});
 });
+
+describe('the brush’s trail', () => {
+	const pxOf = (meters: number) => meters * middleOnly.pixelsPerMeter;
+	const SIDE_M = TILE_M / 8;
+	const HOLE_M = SIDE_M / 2;
+	const INK = [0, 0, 0];
+	/** A square about a point, wound counter-clockwise (a hole: clockwise). */
+	const square = (x: number, y: number, halfM: number, hole = false) => {
+		const corners = [
+			x - halfM,
+			y - halfM,
+			x + halfM,
+			y - halfM,
+			x + halfM,
+			y + halfM,
+			x - halfM,
+			y + halfM,
+		];
+		const ring = Float64Array.from(corners);
+		if (!hole) return ring;
+		const reversed = new Float64Array(ring.length);
+		for (let i = 0; i < ring.length; i += 2) {
+			reversed[i] = ring[ring.length - 2 - i] ?? 0;
+			reversed[i + 1] = ring[ring.length - 1 - i] ?? 0;
+		}
+		return reversed;
+	};
+
+	it('leaves a ring’s holes open, each in the ring before it, however many rings come after', async () => {
+		const westX = MIDDLE - SIDE_M * 1.5;
+		const eastX = MIDDLE + SIDE_M * 1.5;
+		renderer.setScene(scene(0, 0), light);
+		renderer.setView(middleOnly);
+		renderer.setOverlay(
+			{
+				trail: [
+					square(westX, MIDDLE, SIDE_M),
+					square(westX, MIDDLE, HOLE_M / 2, true),
+					square(eastX, MIDDLE, SIDE_M),
+					square(eastX, MIDDLE - HOLE_M, HOLE_M / 4, true),
+					square(eastX, MIDDLE + HOLE_M, HOLE_M / 4, true),
+					square(MIDDLE, MIDDLE, HOLE_M / 2),
+				],
+			},
+			overlayStyle,
+		);
+		const offset = pxOf(SIDE_M * 1.5);
+		const [west, westHole, east, eastHoles, middle, between] = await pixelsFromMiddle(
+			[-offset, pxOf(HOLE_M * 0.75)],
+			[-offset, 0],
+			[offset, 0],
+			[offset, pxOf(HOLE_M)],
+			[0, 0],
+			[pxOf(HOLE_M * 0.8), 0],
+		);
+		expect(west).toEqual(INK);
+		expect(westHole).toEqual(bytes(light.paper));
+		// The east ring's second hole is cut from it and from no ring drawn before it.
+		expect(east).toEqual(INK);
+		expect(eastHoles).toEqual(bytes(light.paper));
+		expect(middle).toEqual(INK);
+		expect(between).toEqual(bytes(light.paper));
+	});
+});

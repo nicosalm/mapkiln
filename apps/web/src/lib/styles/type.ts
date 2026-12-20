@@ -14,3 +14,6 @@ export const SITE_HERO = 'text-5xl leading-none font-semibold tracking-tight tex
 /** A section's heading on a page of the site, a step under the page's name, and the running text under it (PLAN D108, D131). */
 export const SITE_HEADING = 'text-2xl font-semibold tracking-tight text-balance';
 export const SITE_TEXT = 'text-fg text-base leading-relaxed text-pretty';
+/** A link in running text on a page of the site, underlined so it reads as one among the words. */
+export const TEXT_LINK =
+	'text-fg focus-visible:ring-focus-ring/50 rounded-sm font-medium underline decoration-1 underline-offset-4 outline-none focus-visible:ring-3';

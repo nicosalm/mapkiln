@@ -6,7 +6,6 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
-	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
@@ -33,7 +32,7 @@
 	import { cardVote } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
-	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO } from '#lib/styles/type.js';
+	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO, TEXT_LINK } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { page } from '$app/state';
@@ -87,45 +86,45 @@
 		{
 			id: 'rivers',
 			label: 'Rivers',
-			heading: 'Paint a range across a river and the river finds a new course.',
-			text: 'Rain falls on the land and runs downhill to the sea. Raise ground in its way and the water turns aside, or cuts a gorge where there is no other way through.',
+			heading: 'Rivers are simulated from wind, rainfall and terrain.',
+			text: 'Wind carries moisture inland and drops it as rain on windward slopes, leaving a rain shadow beyond each range. Rain runs downhill and gathers into rivers that carve their own valleys. The drainage is recomputed with every change to the terrain or shift in the wind.',
 		},
 		{
 			id: 'names',
 			label: 'Names',
 			heading: 'Click a place and type its name.',
 			lingers: true,
-			text: "MapKiln sets each name to the shape of what it names, so a river's name follows the river and a sea's name curves across the water. Names stay clear of each other as you add more, and you can drag any of them where you want it.",
+			text: "Each name is placed to fit what it names. A river's name winds along its course, a range's runs along its length, and a lake's or a forest's sits inside it. Drag or resize any name to place it yourself.",
 		},
 		{
 			id: 'climate',
 			label: 'Climate',
-			heading: 'Move a world toward the pole and its forests turn to spruce.',
-			text: 'Latitude sets how warm and wet the land is. In the cold, snow lies on the high ground and ice forms on the sea. Near the equator the trees grow broad, flat crowns.',
+			heading: 'Set the latitude, and the climate follows.',
+			text: 'Up north, seas, lakes and rivers freeze over and snow blankets the frozen tundra. Rivers run full in the wet belts, near the equator and around 60°, and run low in the dry belts near 30°. Forests turn from broad, tropical trees near the equator to dense, snowy spruce toward the poles.',
 		},
 		{
 			id: 'styles',
 			label: 'Styles',
 			heading: 'Switch a world between Atlas, Ink, Parchment and Canvas at any time.',
-			text: 'A style changes how the map is drawn and nothing else. Your strokes, names and settings stay as they are.',
+			text: 'Atlas renders the map in natural color, Ink in pen and wash, Parchment in sepia on aged paper, and Canvas in ink and brushed paint. Switch styles with no changes to your underlying world.',
 		},
 		{
 			id: 'export',
 			label: 'Export',
 			heading: 'Print it at up to 8K, or export it as an SVG.',
 			lingers: true,
-			text: "Add a frame, the world's name, a north arrow and a scale bar if you want them.",
+			text: 'Finish the world with a frame, a title, a north arrow and a scale bar from the Style menu, and the export matches what you see on screen.',
 		},
 		{
 			id: 'sharing',
 			label: 'Sharing',
-			heading: 'Invite others to edit a world with you.',
-			text: "Everyone sees each change as it is made. Share a link and anyone can look at the map without an account. Only a world's owner ever pays. Editors and viewers never do.",
+			heading: 'Share a world as you build it.',
+			text: 'A game master can send players a link and keep editing while they watch. Every stroke appears for everyone as it is painted, and no account is needed to view. Invite collaborators to edit a world with you, or browse finished worlds in the Worlds gallery.',
+			link: { label: 'Worlds gallery', href: GALLERY_PATH },
 		},
 	];
 	let chosen = $state<FeatureId>('rivers');
 
-	const TEXT_LINK = 'text-fg focus-visible:ring-focus-ring/50 rounded-sm font-medium underline decoration-1 underline-offset-4 outline-none focus-visible:ring-3';
 	const CAPTION = 'text-fg-muted text-sm';
 	/** A recording or a gallery card on its tile. */
 	const TILE = `${PAGE_CARD} overflow-hidden`;
@@ -158,7 +157,7 @@
 			<a href={GALLERY_PATH} class="{TEXT_LINK} max-sm:hidden">Browse the gallery</a>
 		</div>
 		<p class={CAPTION}>
-			<span class="max-sm:hidden">It's free, and you can start without an account.</span>
+			<span class="max-sm:hidden">MapKiln is free, and you can start without an account.</span>
 			<span class="sm:hidden">The editor needs a larger screen and a mouse or pen.</span>
 		</p>
 	</div>
@@ -236,9 +235,7 @@
 	<div class="flex flex-col items-start gap-5">
 		<h2 id="pricing" class={H2}>MapKiln is free to use.</h2>
 		<p class={LEDE}>
-			The free tier has every tool, style and typeface, and gives you three slots for cloud worlds. The Supporter tier helps pay
-			for our infrastructure and raises the cap to {TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds. Try MapKiln now with a blank world or a generated starter
-			continent.
+			{PUBLIC_PAGE_WORDS[PRICING_PATH].summary} Try MapKiln now with a blank world or a generated starter continent.
 		</p>
 		<!-- Left off a phone, where no world can be started. -->
 		<div class="flex flex-wrap items-center gap-3 max-sm:hidden">

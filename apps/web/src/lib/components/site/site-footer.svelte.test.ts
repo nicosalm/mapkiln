@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
-import { COMPARED } from '../compare/compared';
 import { DISCORD_PATH, SITE_LINK_GROUPS, type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
 
@@ -94,11 +93,6 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByRole('link', { name: 'Terms' }))
 			.toHaveAttribute('href', '/terms');
-		for (const product of COMPARED) {
-			await expect
-				.element(nav.getByRole('link', { name: product.short, exact: true }))
-				.toHaveAttribute('href', product.path);
-		}
 	});
 
 	it('lists the site’s pages in labelled columns, leaving out a group with none, another site’s opening in a new tab', async () => {

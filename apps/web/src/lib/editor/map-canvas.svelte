@@ -45,14 +45,17 @@
 		editor,
 		spaceHeld,
 		embedded = false,
+		wheelZooms = !embedded,
 	}: {
 		editor: Editor;
 		spaceHeld: boolean;
-		/**
-		 * Set in a page that scrolls (the landing page's, PLAN D94): the wheel scrolls the page,
-		 * and zooms the map only with Ctrl or Command, as a pinch does; the world's edges hold.
-		 */
+		/** Set in a page that scrolls (the landing page's, PLAN D94): the world's edges hold. */
 		embedded?: boolean;
+		/**
+		 * Whether the wheel zooms the map. Where it does not, it scrolls the page, and the map
+		 * zooms only with Ctrl or Command, as a pinch does.
+		 */
+		wheelZooms?: boolean;
 	} = $props();
 
 	/**
@@ -547,7 +550,7 @@
 	}
 
 	function onWheel(event: WheelEvent): void {
-		if (embedded && !event.ctrlKey && !event.metaKey) return;
+		if (!wheelZooms && !event.ctrlKey && !event.metaKey) return;
 		event.preventDefault();
 		const isMouseWheel =
 			event.deltaX === 0 && Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= MOUSE_WHEEL_MIN_DELTA;

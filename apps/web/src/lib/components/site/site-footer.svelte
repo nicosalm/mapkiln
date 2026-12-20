@@ -50,7 +50,7 @@
 			</Button>
 		</div>
 		{#if shown.length > 0}
-			<nav aria-label="Site" class="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-5">
+			<nav aria-label="Site" class="grid grid-cols-2 gap-8 sm:grid-cols-4">
 				{#each shown as group (group.label)}
 					<!-- A column with no page built yet is only shown: a screen reader is spared names that lead nowhere. -->
 					<div class="flex flex-col gap-3" aria-hidden={group.links.some((link) => link.href) ? undefined : 'true'}>

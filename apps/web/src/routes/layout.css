@@ -1,6 +1,18 @@
 @import "tailwindcss";
 @import "../lib/styles/tokens.css";
 
+/*
+ * Kiln Hand, the map's handwritten face (Neucha, OFL, lib/assets/fonts), for the few words the site
+ * writes by hand. Cut to printable Latin and curly quotes: nothing longer is set in it.
+ */
+@font-face {
+	font-family: "Kiln Hand";
+	src: url("../lib/assets/fonts/KilnHand-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+
 /* Kiln Sans, the map's typeface for names, which the site's pages are set in (OFL, lib/assets/fonts). */
 @font-face {
 	font-family: "Kiln Sans";
@@ -212,7 +224,6 @@
 	--color-legend-2: var(--legend-2);
 	--color-legend-3: var(--legend-3);
 	--color-legend-4: var(--legend-4);
-	--color-legend-5: var(--legend-5);
 
 	/* A tile's foot, a key's and a thumb's; what floats also casts a shadow (PLAN D128). */
 	--shadow-foot: 0 var(--foot-depth) 0 0 var(--foot);
@@ -280,6 +291,7 @@
 
 	--font-sans: var(--font-family-ui);
 	--font-site: var(--font-family-site);
+	--font-hand: var(--font-family-hand);
 	--font-mono: var(--font-family-mono);
 	/* A control answers the pointer at once; what takes longer says how long. */
 	--default-transition-duration: var(--duration-press);

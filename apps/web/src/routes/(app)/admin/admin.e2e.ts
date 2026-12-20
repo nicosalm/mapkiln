@@ -328,7 +328,7 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 	await visitor.getByLabel('Email address').fill(claimant);
 	await visitor.getByLabel('Signature: your full name').fill('Rae Marsh');
 	await visitor.getByRole('button', { name: 'Send notice' }).click();
-	await expect(visitor.getByRole('status')).toContainText('Your notice was sent.');
+	await expect(visitor.getByRole('status')).toContainText('Notice sent');
 
 	await page.goto('/admin/flags');
 	// The world's own row, which holds the notice's: the first of the two that carry its words.

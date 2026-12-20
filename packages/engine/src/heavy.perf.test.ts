@@ -29,7 +29,7 @@ import {
 } from './fixtures';
 import { restoreFold, snapshotFold } from './fold-snapshot';
 import type { RouteFeature } from './route-items';
-import { strokeShape } from './stroke';
+import { strokeOutline, strokeShape } from './stroke';
 import { FoldCache, WHOLE_CLIPPING } from './surface';
 import type { Summit } from './terrain';
 import { unsigned } from './test-fixtures';
@@ -641,5 +641,45 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 			for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);
 		}
 		expect(worlds).toHaveLength(2);
+	});
+});
+
+/** Samples in a hand-drawn outline: a stroke round a continent at a broad brush, and twice that. */
+const OUTLINE_SAMPLES = [500, 2_000, 5_000];
+/** Brush widths a sample lies from the last: as close as a stroke keeps them. */
+const SAMPLE_SPACING_OF_BRUSH = 0.05;
+const OUTLINE_BRUSH_M = 20_000;
+/** Times each stroke's shape is worked out, as on that many pointer moves. */
+const SHAPE_REPEATS = 30;
+
+describe.runIf(process.env.PERF)('a brush stroke while it is drawn', () => {
+	it('reports what working out its shape costs a pointer move, against its outline alone', () => {
+		for (const count of OUTLINE_SAMPLES) {
+			const radiusM = (count * SAMPLE_SPACING_OF_BRUSH * OUTLINE_BRUSH_M) / (Math.PI * 2);
+			// Drawn on past its start, wavering as a hand does: the stroke encloses, and crosses itself.
+			const samples = Array.from({ length: count + 1 }, (_, i) => {
+				const angle = (i / count) * Math.PI * 2 * 1.05;
+				const waver = 1 + 0.05 * Math.sin(angle * 9);
+				return {
+					x: Math.cos(angle) * radiusM * waver,
+					y: Math.sin(angle) * radiusM,
+					pressure: PRESSURE,
+				};
+			});
+			const options = {
+				diameterM: OUTLINE_BRUSH_M,
+				pressureSensitive: false,
+				closeDistanceM: OUTLINE_BRUSH_M,
+			};
+			const timed = (run: () => void) =>
+				tenths(Array.from({ length: SHAPE_REPEATS }, () => fine(run)));
+			const row = {
+				samples: count,
+				shapeMs: timed(() => strokeShape(samples, options)),
+				outlineMs: timed(() => strokeOutline(samples, options)),
+			};
+			process.stdout.write(`${JSON.stringify(row)}\n`);
+		}
+		expect(OUTLINE_SAMPLES.length).toBeGreaterThan(0);
 	});
 });

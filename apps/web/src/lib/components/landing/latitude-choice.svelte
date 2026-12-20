@@ -7,7 +7,7 @@
 <script lang="ts">
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
-	import { LANDING_LATITUDES } from './landing-editor.js';
+	import { LANDING_LATITUDES, latitudeName } from './landing-editor.js';
 
 	let { latitude, onchoose }: { latitude: number | undefined; onchoose: (degrees: number) => void } = $props();
 </script>
@@ -26,7 +26,7 @@
 		class="flex-col"
 	>
 		{#each LANDING_LATITUDES as degrees (degrees)}
-			<ToggleGroup.Item value={String(degrees)} class="text-sm tabular-nums">{degrees}°</ToggleGroup.Item>
+			<ToggleGroup.Item value={String(degrees)} class="text-sm tabular-nums">{latitudeName(degrees)}</ToggleGroup.Item>
 		{/each}
 	</ToggleGroup.Root>
 </div>

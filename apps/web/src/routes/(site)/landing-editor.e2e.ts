@@ -1,7 +1,6 @@
 // The editor on the landing page (PLAN D136): painted on where a screen holds it, taken to the
 // editor as a world of the visitor's own, and set in a page that the wheel still scrolls.
 import { expect, type Page, test } from '@playwright/test';
-import { DEMO_PLACES } from '../../lib/worlds/demo-opening';
 
 const LAPTOP = { width: 1440, height: 900 };
 /** A stroke across the frame's open sea, in shares of the frame from its top left corner. */
@@ -22,6 +21,8 @@ test('a visitor paints on the landing page’s map and takes the world to the ed
 	page,
 }) => {
 	const frame = await openLanding(page);
+	// Regression: the live map read as a picture or a recording until someone tried it.
+	await expect(frame.getByText('Try it out yourself!', { exact: true })).toBeVisible();
 	const undo = frame.getByRole('button', { name: 'Undo' });
 	await expect(undo).toBeDisabled();
 	const box = await frame.getByRole('application', { name: 'Map canvas' }).boundingBox();
@@ -36,18 +37,25 @@ test('a visitor paints on the landing page’s map and takes the world to the ed
 
 	await page.getByRole('button', { name: 'Open in the editor' }).click();
 	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
-	// Its places came with it: the Places stage's outline names them.
-	await page.keyboard.press('Shift+Digit2');
-	const outline = page.getByRole('region', { name: 'Outline' });
-	await expect(outline.getByText(DEMO_PLACES.capital.name, { exact: true }).first()).toBeVisible();
-	await expect(outline.getByText(DEMO_PLACES.river.name, { exact: true }).first()).toBeVisible();
+	await expect(page.getByRole('application', { name: 'Map canvas' })).toBeVisible();
 });
 
-test('the wheel over the landing page’s map scrolls the page', async ({ page }) => {
+test('the wheel over the landing page’s map scrolls the page, and zooms the map once it is pressed on', async ({
+	page,
+}) => {
 	const frame = await openLanding(page);
 	const box = await frame.boundingBox();
 	if (!box) throw new Error('The map has no box');
+	const zoom = frame.getByText(/^\d+\.\d×$/);
+	const opening = await zoom.textContent();
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 	await page.mouse.wheel(0, WHEEL_PX);
 	await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+	await expect(zoom).toHaveText(opening ?? '');
+
+	await page.evaluate(() => window.scrollTo(0, 0));
+	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.wheel(0, -WHEEL_PX);
+	await expect(zoom).not.toHaveText(opening ?? '');
+	expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

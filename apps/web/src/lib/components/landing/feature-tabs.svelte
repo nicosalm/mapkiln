@@ -1,8 +1,8 @@
 <!--
 	What MapKiln does, on the landing page (PLAN D131): a list of tabs, the one chosen held down, its
-	heading and words under the list and its picture beside it. The arrow keys go from one to the
-	next, Home and End to the first and the last, as a list of tabs does; only the chosen one is a
-	stop of the Tab key.
+	heading and words under the list, their last line level with the foot of its picture beside it.
+	The arrow keys go from one to the next, Home and End to the first and the last, as a list of
+	tabs does; only the chosen one is a stop of the Tab key.
 
 	It tours the features by itself, a bar filling under the tab shown until the next
 	(`dwell-bar.svelte`): one that lingers for `--duration-linger`, any other for as long as its
@@ -10,12 +10,16 @@
 	list, so nothing focused is taken away, and it ends for good once a visitor chooses anything.
 -->
 <script lang="ts" module>
+	import type { TextLink } from '../site/linked-text.svelte';
+
 	export interface Feature<Id extends string> {
 		id: Id;
 		/** The tab's name: the thing's standard name, one word. */
 		label: string;
 		heading: string;
 		text: string;
+		/** Words of `text`, said once there, that lead to a page of the site. */
+		link?: TextLink;
 		/** On the tour, whether it is shown for a set time; otherwise its panel says how far through it is. */
 		lingers?: boolean;
 	}
@@ -24,6 +28,7 @@
 <script lang="ts" generics="Id extends string">
 	import { type Snippet, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import LinkedText from '../site/linked-text.svelte';
 	import DwellBar from './dwell-bar.svelte';
 	import { durationMs, runClock, type TourStep } from './tour';
 
@@ -164,9 +169,9 @@
 			{/each}
 		</div>
 		{#if feature}
-			<div class="flex flex-col gap-3 border-t pt-6">
+			<div class="flex flex-col gap-3 border-t pt-6 lg:mt-auto">
 				<h3 class="text-xl font-semibold tracking-tight text-balance">{feature.heading}</h3>
-				<p class="text-fg-muted leading-relaxed text-pretty">{feature.text}</p>
+				<p class="text-fg-muted leading-relaxed text-pretty"><LinkedText text={feature.text} link={feature.link} /></p>
 			</div>
 		{/if}
 	</div>
