@@ -17,6 +17,7 @@ import { parseReason } from '#lib/server/admin/accounts.js';
 import { audited } from '#lib/server/admin/audit.js';
 import {
 	batchCodes,
+	batchRedemptions,
 	codeBatches,
 	deleteCodes,
 	deletedSays,
@@ -34,15 +35,23 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const service = requireService();
 	const batch = url.searchParams.get(BATCH_PARAM) ?? undefined;
 	const pageIndex = pageIndexOf(url.searchParams.get(PAGE_PARAMS.page));
+	const redeemedIndex = pageIndexOf(url.searchParams.get(PAGE_PARAMS.redeemed));
 	return audited(
 		service,
 		adminId,
 		{ action: 'codes.view', targetType: 'codes', targetId: batch ?? '' },
-		async () => ({
-			batches: await codeBatches(service, pageIndex),
-			pageIndex,
-			shown: batch ? { batch, codes: await batchCodes(service, batch) } : undefined,
-		}),
+		async () => {
+			const [batches, shown] = await Promise.all([
+				codeBatches(service, pageIndex),
+				batch
+					? Promise.all([
+							batchCodes(service, batch),
+							batchRedemptions(service, batch, redeemedIndex),
+						]).then(([codes, redemptions]) => ({ batch, codes, redemptions, redeemedIndex }))
+					: undefined,
+			]);
+			return { batches, pageIndex, shown };
+		},
 	);
 };
 

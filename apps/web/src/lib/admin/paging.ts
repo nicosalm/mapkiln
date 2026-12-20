@@ -4,5 +4,10 @@
 export const ADMIN_PAGE_ROWS = 25;
 /** The most rows Postgres gives one page (`private.admin_page_max()`). */
 export const ADMIN_PAGE_MAX = 100;
-/** Where each list keeps its page in the address: the flags page pages two lists apart. */
-export const PAGE_PARAMS = { page: 'page', takenDown: 'taken', reported: 'reported' } as const;
+/** Where each list keeps its page in the address: the flags and codes pages page lists apart. */
+export const PAGE_PARAMS = {
+	page: 'page',
+	takenDown: 'taken',
+	reported: 'reported',
+	redeemed: 'redeemed',
+} as const;

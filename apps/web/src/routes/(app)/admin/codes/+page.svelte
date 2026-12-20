@@ -1,11 +1,12 @@
 <!--
 	Grant codes in the admin area (PLAN D88): making a batch, and the batches made, a page at a time,
-	with one batch's codes to hand out and its deletion.
+	with one batch's codes to hand out, its deletion and the accounts that redeemed it.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { BATCH_PARAM } from '#lib/admin/forms.js';
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
+	import BatchRedemptions from '#lib/components/admin/batch-redemptions.svelte';
 	import CodeBatchForm from '#lib/components/admin/code-batch-form.svelte';
 	import CodeBatches from '#lib/components/admin/code-batches.svelte';
 	import Paged from '#lib/components/admin/paged.svelte';
@@ -19,6 +20,7 @@
 	function batchHref(batch: string): string {
 		const params = new URLSearchParams(page.url.searchParams.toString());
 		params.set(BATCH_PARAM, batch);
+		params.delete(PAGE_PARAMS.redeemed);
 		return `?${params}`;
 	}
 </script>
@@ -49,7 +51,25 @@
 				label="Pages of batches"
 				counted={false}
 			>
-				<CodeBatches batches={data.batches.items} shown={form?.made ?? data.shown} hrefOf={batchHref} />
+				<CodeBatches batches={data.batches.items} shown={form?.made ?? data.shown} hrefOf={batchHref}>
+					{#snippet redeemedBy()}
+						<!-- A batch just made has no redemptions, and the one open before it is no longer shown. -->
+						{#if data.shown && !form?.made}
+							<section aria-labelledby="redeemed-by" class="flex flex-col gap-2">
+								<h4 id="redeemed-by" class="font-semibold">Redeemed by</h4>
+								<Paged
+									total={data.shown.redemptions.total}
+									pageIndex={data.shown.redeemedIndex}
+									href={(index) => pageHref(page.url, PAGE_PARAMS.redeemed, index)}
+									noun={['account', 'accounts']}
+									label="Pages of redemptions"
+								>
+									<BatchRedemptions redemptions={data.shown.redemptions.items} />
+								</Paged>
+							</section>
+						{/if}
+					{/snippet}
+				</CodeBatches>
 			</Paged>
 		</div>
 	</section>

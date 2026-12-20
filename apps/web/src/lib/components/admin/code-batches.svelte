@@ -1,9 +1,11 @@
 <!--
 	The batches of grant codes made (PLAN D88), the newest first, each with its tier, how long it
 	lasts, until when it can be redeemed and how many of its uses are; and one batch's codes that
-	can still be redeemed, one per line, to copy and hand out, with the batch's deletion.
+	can still be redeemed, one per line, to copy and hand out, with the batch's deletion and who
+	redeemed it.
 -->
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { TIER_LABELS } from '../../account/plan';
 	import { BATCH_PARAM, DELETE_CODES_FORM } from '../../admin/forms';
 	import type { BatchCode, CodeBatch } from '../../server/admin/codes';
@@ -14,12 +16,15 @@
 		batches,
 		shown,
 		hrefOf,
+		redeemedBy,
 	}: {
 		batches: readonly CodeBatch[];
 		/** The batch whose codes are shown, and its codes. */
 		shown?: { batch: string; codes: readonly BatchCode[] };
 		/** The address that shows a batch's codes, on the page of batches open. */
 		hrefOf: (batch: string) => string;
+		/** Who redeemed the batch shown, under its codes. */
+		redeemedBy?: Snippet;
 	} = $props();
 
 	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -53,7 +58,8 @@
 
 <div class="flex flex-col gap-8">
 	{#if shown}
-		<section aria-labelledby="batch-codes" class="flex max-w-md flex-col gap-2">
+		<section aria-labelledby="batch-codes" class="flex flex-col gap-6">
+			<div class="flex max-w-md flex-col gap-2">
 			<div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
 				<h3 id="batch-codes" class="font-semibold">{shown.batch}</h3>
 				{#if deletable}
@@ -79,6 +85,8 @@
 			{:else}
 				<p class={NOTE}>No code in this batch can still be redeemed.</p>
 			{/if}
+			</div>
+			{@render redeemedBy?.()}
 		</section>
 	{/if}
 

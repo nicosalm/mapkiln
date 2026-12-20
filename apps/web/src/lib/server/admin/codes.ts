@@ -1,6 +1,7 @@
 // Grant codes as the admin area makes, lists and deletes them (PLAN D88), through the service
 // role: a batch made at once, each code for a number of uses, the batches with how many of their
-// uses are redeemed, and a batch deleted but for the codes already redeemed.
+// uses are redeemed, who redeemed a batch's codes, and a batch deleted but for the codes already
+// redeemed.
 
 import { z } from 'zod';
 import { PAID_TIERS } from '../../account/plan';
@@ -148,6 +149,32 @@ export async function batchCodes(service: Supabase, batch: string): Promise<Batc
 			maxUses: row.max_uses,
 			redeemable: row.redeemable,
 		}));
+}
+
+const RedemptionSchema = z.object({
+	accountId: z.uuid(),
+	name: z.string().nullable(),
+	username: z.string(),
+	email: z.string().nullable(),
+	code: z.string(),
+	redeemedAt: z.string(),
+});
+
+export type Redemption = z.infer<typeof RedemptionSchema>;
+
+/** Who redeemed a batch's codes, the newest first, a page at a time. */
+export async function batchRedemptions(
+	service: Supabase,
+	batch: string,
+	pageIndex: number,
+): Promise<Page<Redemption>> {
+	const { data, error } = await service.rpc('admin_batch_redemptions', {
+		p_batch: batch,
+		p_limit: ADMIN_PAGE_ROWS,
+		p_offset: pageIndex * ADMIN_PAGE_ROWS,
+	});
+	if (error) throw new Error(error.message);
+	return pageSchema(RedemptionSchema).parse(data);
 }
 
 const DeletedSchema = z.object({ deleted: z.number(), ended: z.number() });

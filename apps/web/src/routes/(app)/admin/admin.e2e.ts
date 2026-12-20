@@ -408,7 +408,7 @@ test('an admin clears an account’s bio and website from its page, each kept in
 	expect(kept).toEqual(expect.arrayContaining(['account.clear_bio', 'account.clear_website']));
 });
 
-test('an admin makes a batch of codes, one followed from its link puts an account on its tier, and the batch is deleted but for it, each kept in the audit log first', async ({
+test('an admin makes a batch of codes, one followed from its link puts an account on its tier and lists it as the redeemer, and the batch is deleted but for it, each kept in the audit log first', async ({
 	page,
 	browser,
 }) => {
@@ -437,7 +437,8 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 		'href',
 		`/sign-in?next=${encodeURIComponent(`/redeem/${code}`)}`,
 	);
-	await signIn(redeemer, freshEmail('redeemer'), `/redeem/${code}`);
+	const redeemerEmail = freshEmail('redeemer');
+	await signIn(redeemer, redeemerEmail, `/redeem/${code}`);
 	await redeemer.getByRole('button', { name: 'Redeem' }).click();
 	await expect(redeemer.getByRole('status')).toContainText('Your account is on Supporter until');
 	await redeemer.goto('/account');
@@ -459,6 +460,10 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 	await expect(listed).toContainText('1 of 2 redeemed');
 
 	await listed.getByRole('link', { name: batch }).click();
+	const redeemedBy = page.getByRole('list', { name: 'Redemptions' }).getByRole('listitem');
+	await expect(redeemedBy).toHaveCount(1);
+	await expect(redeemedBy).toContainText(redeemerEmail);
+	await expect(redeemedBy).toContainText(code);
 	await page.getByRole('button', { name: 'Delete batch' }).click();
 	const dialog = page.getByRole('dialog', { name: `Delete “${batch}”` });
 	await dialog.getByLabel('Reason').fill('Made in error');

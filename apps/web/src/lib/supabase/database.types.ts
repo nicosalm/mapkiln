@@ -804,6 +804,10 @@ export type Database = {
 					uses: number;
 				}[];
 			};
+			admin_batch_redemptions: {
+				Args: { p_batch: string; p_limit: number; p_offset: number };
+				Returns: Json;
+			};
 			admin_batches: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_clear_profile: { Args: { p_field: string; p_user: string }; Returns: boolean };
 			admin_counter_notice: { Args: { p_world: string }; Returns: Json };
