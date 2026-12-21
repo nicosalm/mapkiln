@@ -14,7 +14,6 @@
 	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import {
 		EDITOR_FITS_QUERY,
-		EDITOR_NEEDS,
 		GALLERY_PATH,
 		PUBLIC_PAGE_WORDS,
 		tabTitle,
@@ -454,11 +453,7 @@
 					lookedAt: rememberedView(open.summary.id),
 					onLand: true,
 				});
-				// A phone opens to the map, its outline closed, and tells whoever could edit the world why they cannot here.
-				if (!editorFits.current) {
-					editor.outlineOpen = false;
-					if (!open.byPublicLink && (open.role === undefined || canWrite(open.role))) notify.info(EDITOR_NEEDS);
-				}
+				if (!editorFits.current) editor.outlineOpen = false;
 				current = { status: 'ready', editor };
 				void fetchAheadForOffline();
 			})

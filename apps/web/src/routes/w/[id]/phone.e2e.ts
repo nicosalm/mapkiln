@@ -1,6 +1,5 @@
 // A world opened on a phone (PLAN D94): viewed by touch, with the bar kept to what viewing asks for.
 import { expect, type Page, test } from '@playwright/test';
-import { EDITOR_NEEDS } from '../../../lib/components/site/site';
 import { makeWorld } from '../../../lib/testing/new-world';
 
 const PHONE = { width: 390, height: 844 };
@@ -54,12 +53,12 @@ async function worldOnPhone(page: Page) {
 
 test.use({ hasTouch: true });
 
-test('a world on a phone opens to view, its bar within the screen, and says why it is not edited there', async ({
+test('a world on a phone opens to view, its bar within the screen, with no notice about the editor', async ({
 	page,
 }) => {
 	await worldOnPhone(page);
-	await expect(page.getByText(EDITOR_NEEDS)).toBeVisible();
 	await expect(stages(page)).toHaveCount(0);
+	await expect(page.getByText(/larger screen/)).toHaveCount(0);
 	await expect(page.getByRole('heading', { name: 'Outline' })).toHaveCount(0);
 	await expect(keysButton(page)).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Find' })).toBeHidden();

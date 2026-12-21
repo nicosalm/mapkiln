@@ -10,8 +10,6 @@ export const WORLDS_PATH = '/worlds';
  * a phone, the site offers no world to start, and a world opens to be viewed by touch (PLAN D94).
  */
 export const EDITOR_FITS_QUERY = '(min-width: 40rem)';
-/** What a phone is told of the editor, wherever it is told. */
-export const EDITOR_NEEDS = 'The editor needs a larger screen and a mouse or pen.';
 export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
 /** The admin area, its pages under it (PLAN D43). */

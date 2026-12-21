@@ -1,12 +1,20 @@
 // The world the landing page's editor opens (PLAN D94): a starter continent from a fixed seed,
-// kept in memory only. Nothing is written to this browser until the person takes it to the
+// with Nico's edits painted over it, kept in memory only. Nothing is written to this browser until the person takes it to the
 // editor, and then it is kept as any new world is.
-import { createSession, createWorldDoc, readMeta } from '@map/doc';
+import {
+	createSession,
+	createWorldDoc,
+	paintStroke,
+	readMeta,
+	resizePeak,
+	shapePeak,
+} from '@map/doc';
 import * as Y from 'yjs';
 import { accountSession } from '../account/session.svelte';
 import { worldBounds } from '../editor/derive-input';
 import type { View } from '../editor/view';
 import { rememberView } from '../editor/view-memory';
+import { DEMO_PEAKS, DEMO_STROKES } from './demo-edits';
 import { DEMO_SEED, DEMO_VIEW } from './demo-opening';
 import {
 	DEFAULT_WORLD_NAME,
@@ -27,9 +35,28 @@ export const DEMO_WORLD_ID = 'landing-demo';
 let kept: OpenWorld | undefined;
 let lookedAt: View = DEMO_VIEW;
 
+/** Paints the landing page's edits over its starter continent, before anyone has the world to undo them. */
+export function paintDemoEdits(doc: Y.Doc, author: string, now: number): void {
+	const session = createSession(doc, author);
+	DEMO_STROKES.forEach((stroke, index) => {
+		paintStroke(session, {
+			...stroke,
+			shape: stroke.shape.map((ring) => Float64Array.from(ring)),
+			id: `demo_${index + 1}`,
+			now,
+		});
+	});
+	for (const peak of DEMO_PEAKS) {
+		if ('shape' in peak) shapePeak(session, { ...peak, now });
+		else resizePeak(session, { ...peak, now });
+	}
+	session.undo.destroy();
+}
+
 function makeDemoWorld(): OpenWorld {
 	const doc = createWorldDoc({ ...NEW_WORLD_INIT, seed: DEMO_SEED });
 	paintStarter(doc, guestId(), 0);
+	paintDemoEdits(doc, guestId(), 0);
 	const now = Date.now();
 	return {
 		summary: { id: DEMO_WORLD_ID, name: DEFAULT_WORLD_NAME, createdAt: now, updatedAt: now },

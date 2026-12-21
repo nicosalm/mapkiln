@@ -11,7 +11,7 @@
 	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
-	import { ACCOUNT_PATH, EDITOR_NEEDS, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
+	import { ACCOUNT_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
@@ -129,7 +129,6 @@
 						<Button class="w-full max-sm:hidden" onclick={() => startDrawing()}>
 							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 						</Button>
-						<p class="text-fg-muted text-sm sm:hidden">{EDITOR_NEEDS}</p>
 					{:else if t === SUPPORTER}
 						<SubscribeButtons client={supabase()} />
 					{/if}

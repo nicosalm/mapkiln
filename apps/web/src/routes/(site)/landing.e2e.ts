@@ -17,10 +17,9 @@ test('on a phone the landing page leads to the gallery and offers no world to st
 	await page.setViewportSize(PHONE);
 	await page.goto('/');
 	const main = page.getByRole('main');
-	await expect(
-		main.getByText('The editor needs a larger screen and a mouse or pen.'),
-	).toBeVisible();
 	await expect(main.getByRole('button', { name: 'Start drawing' })).toHaveCount(0);
+	// Regression: a phone was told the editor needs a larger screen, which says nothing to someone who has never seen it.
+	await expect(main.getByText(/larger screen/)).toHaveCount(0);
 	await main.getByRole('link', { name: 'Browse the gallery' }).first().click();
 	await expect(page).toHaveURL(/\/gallery$/);
 });
@@ -32,10 +31,8 @@ test('on a phone Pricing sells Supporter and offers no world to start', async ({
 	const main = page.getByRole('main');
 	await expect(main.getByRole('link', { name: 'Subscribe yearly' })).toBeVisible();
 	await expect(main.getByRole('link', { name: 'Subscribe monthly' })).toBeVisible();
-	await expect(
-		main.getByText('The editor needs a larger screen and a mouse or pen.'),
-	).toBeVisible();
 	await expect(main.getByRole('button', { name: 'Start drawing' })).toBeHidden();
+	await expect(main.getByText(/larger screen/)).toHaveCount(0);
 });
 
 // Regression: a page of the site was drawn in a fallback face, and its text moved when Kiln Sans

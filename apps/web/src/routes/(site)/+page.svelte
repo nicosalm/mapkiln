@@ -27,7 +27,6 @@
 	} from '#lib/components/landing/pictures.js';
 	import MapWindow from '#lib/components/site/map-window.svelte';
 	import {
-		EDITOR_NEEDS,
 		GALLERY_PATH,
 		HERO_START_ID,
 		HOME_PATH,
@@ -164,10 +163,7 @@
 			<Button href={GALLERY_PATH} size="lg" class="sm:hidden">Browse the gallery</Button>
 			<a href={GALLERY_PATH} class="{TEXT_LINK} max-sm:hidden">Browse the gallery</a>
 		</div>
-		<p class={CAPTION}>
-			<span class="max-sm:hidden">MapKiln is free, and you can start without an account.</span>
-			<span class="sm:hidden">{EDITOR_NEEDS}</span>
-		</p>
+		<p class="{CAPTION} max-sm:hidden">MapKiln is free, and you can start without an account.</p>
 	</div>
 	<HeroMap />
 </SiteBand>
