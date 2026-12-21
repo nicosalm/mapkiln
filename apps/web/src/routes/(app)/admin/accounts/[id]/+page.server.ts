@@ -96,9 +96,19 @@ const CLEARED: Record<ProfileText, { action: AdminAction; done: string; none: st
 		done: 'Website cleared.',
 		none: 'This account has no website.',
 	},
+	display_name: {
+		action: 'account.reset_display_name',
+		done: 'Display name reset.',
+		none: 'This account already has the default display name.',
+	},
+	username: {
+		action: 'account.reset_username',
+		done: 'Username reset.',
+		none: 'This account has no profile.',
+	},
 };
 
-/** Clears a bio or a website, audited with its reason before it runs. */
+/** Clears or resets one part of the profile, audited with its reason before it runs. */
 async function clearText({ locals, params, request }: RequestEvent, field: ProfileText) {
 	const adminId = requireAdmin(locals);
 	const service = requireService();
@@ -255,6 +265,10 @@ export const actions: Actions = {
 	bio: async (event) => clearText(event, 'bio'),
 
 	website: async (event) => clearText(event, 'website'),
+
+	displayName: async (event) => clearText(event, 'display_name'),
+
+	username: async (event) => clearText(event, 'username'),
 
 	restore: async ({ locals, params, request }) => {
 		const adminId = requireAdmin(locals);

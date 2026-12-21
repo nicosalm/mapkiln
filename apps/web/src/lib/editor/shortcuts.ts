@@ -23,7 +23,8 @@ export const SHORTCUTS = {
 	barLarger: 'Shift+BracketRight',
 	barSize: 'Shift+s',
 	barDefault: 'Shift+p',
-	barDescribe: 'Shift+d',
+	/** A named thing's Details (PLAN D139): of what the pointer is on, else of what is selected. */
+	details: 'i',
 	peakShape: 'Shift+v',
 } as const;
 
@@ -115,7 +116,8 @@ const SHIFT_ARROW = '⇧';
 /** What a key is called where a sentence names it: "Option" on an Apple keyboard, "Alt" on any other. */
 export function keyName(key: string): string {
 	const label = KEY_LABELS[key];
-	if (!label) return key;
+	// A letter's cap is printed in capitals, as the tools' are.
+	if (!label) return key.length === 1 ? key.toUpperCase() : key;
 	return isMac() ? label.macName : label.other;
 }
 

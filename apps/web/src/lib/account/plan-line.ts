@@ -1,5 +1,5 @@
-// A plan in a line, as the account page and a redeemed code say it: "Free", "Supporter until Jan 2,
-// 2027", "Supporter with no end date".
+// A plan in a line, as the account page and a redeemed code say it: "Free", "Supporter, until Jan 2,
+// 2027", "Supporter, with no end date".
 import type { Redeemed } from './codes';
 import { type Plan, TIER_LABELS } from './plan';
 
@@ -9,7 +9,7 @@ export function planLine(plan: Plan): string {
 	if (plan.tier === 'free') return TIER_LABELS.free;
 	const until =
 		plan.endsAtMs === undefined ? 'with no end date' : `until ${DATE.format(plan.endsAtMs)}`;
-	return `${TIER_LABELS[plan.tier]} ${until}`;
+	return `${TIER_LABELS[plan.tier]}, ${until}`;
 }
 
 export function redeemedLine(redeemed: Redeemed): string {

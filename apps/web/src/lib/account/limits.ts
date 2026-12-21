@@ -7,6 +7,8 @@ import type { Entitlements } from './entitlements';
 import type { Tier } from './plan';
 
 export const DISPLAY_NAME_MAX_LENGTH = 50;
+/** The display name of an account whose provider gave it none (`private.default_display_name()`). */
+export const DEFAULT_DISPLAY_NAME = 'Mapmaker';
 /** A profile's bio and website (PLAN D135; `private.bio_max_length()`, `website_max_length()`). */
 export const BIO_MAX_LENGTH = 160;
 export const WEBSITE_MAX_LENGTH = 200;

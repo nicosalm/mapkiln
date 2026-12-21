@@ -8,9 +8,9 @@ export const FLAG_KINDS = ['spam', 'offensive', 'copyright', 'other'] as const;
 export type FlagKind = (typeof FLAG_KINDS)[number];
 
 export const FLAG_LABELS: Record<FlagKind, string> = {
+	offensive: 'Inappropriate content',
 	spam: 'Spam',
-	offensive: 'Offensive',
-	copyright: 'Copyright',
+	copyright: 'Copyright infringement',
 	other: 'Other',
 };
 

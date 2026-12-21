@@ -6,9 +6,13 @@ import { PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
 import {
 	AccountSettings,
 	bioOf,
+	changedFields,
 	currentSignIn,
 	NAME_REFUSED,
+	type ProfileDraft,
+	type SavedProfile,
 	USERNAME_REFUSED,
+	WEBSITE_INVALID,
 	websiteOf,
 } from './settings.svelte';
 
@@ -18,9 +22,30 @@ const QR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${QR_SIDE_PX}" he
 
 const USER_ID = 'u1';
 const PASSKEY = { id: 'pk1', created_at: '2026-12-01T00:00:00Z' };
+const SAVED: SavedProfile = { displayName: 'Ada' };
+const draftOf = (changes: Partial<ProfileDraft> = {}): ProfileDraft => ({
+	displayName: 'Ada',
+	bio: '',
+	website: '',
+	...changes,
+});
+
+/** Spies on success toasts for the rest of the test. */
+function toasts() {
+	const said = vi.spyOn(notify, 'success').mockImplementation(() => 0);
+	onTestFinished(() => {
+		said.mockRestore();
+	});
+	return said;
+}
 
 function fakeClient(
-	options: { updateError?: unknown; registerError?: unknown; wrongCode?: boolean } = {},
+	options: {
+		/** The error an update answers with, or one picked by the values it writes. */
+		updateError?: unknown;
+		registerError?: unknown;
+		wrongCode?: boolean;
+	} = {},
 ) {
 	const updates: unknown[] = [];
 	const factors: { id: string; status: 'verified' | 'unverified' }[] = [];
@@ -100,7 +125,10 @@ function fakeClient(
 			update: (values: unknown) => ({
 				eq: async (column: string, value: string) => {
 					updates.push({ table, values, column, value });
-					return { error: options.updateError ?? null };
+					const { updateError } = options;
+					return {
+						error: (typeof updateError === 'function' ? updateError(values) : updateError) ?? null,
+					};
 				},
 			}),
 		}),
@@ -121,32 +149,110 @@ describe('account settings', () => {
 		expect(settings.current).toEqual({ kind: 'identity', provider: 'email' });
 	});
 
-	it('saves the name trimmed and cut to fit, an empty one as none, and tells the bars', async () => {
+	it('saves only the fields that changed, each as it is kept, and tells the bars once', async () => {
+		const said = toasts();
 		const { client, updates } = fakeClient();
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
-		await settings.saveName(`  ${'x'.repeat(DISPLAY_NAME_MAX_LENGTH + 5)} `);
-		await settings.saveName('   ');
-		expect(updates).toEqual([
-			{
-				table: 'profiles',
-				values: { display_name: 'x'.repeat(DISPLAY_NAME_MAX_LENGTH) },
-				column: 'id',
-				value: USER_ID,
-			},
-			{ table: 'profiles', values: { display_name: null }, column: 'id', value: USER_ID },
+		const draft = draftOf({
+			displayName: `  ${'x'.repeat(DISPLAY_NAME_MAX_LENGTH + 5)} `,
+			bio: '  Maps   of the isles ',
+			website: 'ada.example',
+		});
+		expect(await settings.saveProfile(draft, SAVED)).toBe(true);
+		expect(updates.map((update) => (update as { values: unknown }).values)).toEqual([
+			{ display_name: 'x'.repeat(DISPLAY_NAME_MAX_LENGTH) },
+			{ bio: 'Maps of the isles' },
+			{ website: 'https://ada.example/' },
 		]);
-		expect(saved).toHaveBeenCalledTimes(2);
+		expect(saved).toHaveBeenCalledOnce();
+		expect(said.mock.calls).toEqual([['Profile saved']]);
+		expect(settings.errors).toEqual({});
 	});
 
-	it('says when a change did not save, and leaves the bars as they were', async () => {
-		const { client } = fakeClient({ updateError: { code: '23514' } });
+	it('saves an emptied display name as none', async () => {
+		const { client, updates } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.saveProfile(draftOf({ displayName: '   ' }), SAVED);
+		expect(updates).toEqual([
+			{ table: 'profiles', values: { display_name: null }, column: 'id', value: USER_ID },
+		]);
+	});
+
+	it('writes nothing and says nothing where nothing changed', async () => {
+		const said = toasts();
+		const { client, updates } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		expect(changedFields(draftOf({ displayName: ' Ada ' }), SAVED)).toEqual([]);
+		expect(await settings.saveProfile(draftOf(), SAVED)).toBe(true);
+		expect(updates).toEqual([]);
+		expect(said).not.toHaveBeenCalled();
+	});
+
+	// Regression: Enter in Bio saved the profile again while the first save was under way.
+	it('saves once where a second save is asked for while the first is under way', async () => {
+		toasts();
+		const { client, updates } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		const draft = draftOf({ bio: 'Maps' });
+		const done = await Promise.all([
+			settings.saveProfile(draft, SAVED),
+			settings.saveProfile(draft, SAVED),
+		]);
+		expect(done).toEqual([true, false]);
+		expect(updates).toHaveLength(1);
+	});
+
+	// Regression: Discard put the saved profile back and left the errors of the fields it reset.
+	it('forgets the profile’s errors on discarding, and keeps the rest of the page’s', async () => {
+		const settings = new AccountSettings(fakeClient().client, USER_ID, async () => {});
+		await settings.saveProfile(draftOf({ website: 'not a site' }), SAVED);
+		await settings.uploadPhoto(
+			new Blob(),
+			(async () => new Response(null, { status: 500 })) as unknown as typeof fetch,
+		);
+		settings.clearProfileErrors();
+		expect(settings.errors).toEqual({ avatar: PHOTO_MESSAGES.failed });
+	});
+
+	it('reads a website typed without its scheme as the one saved', () => {
+		const saved = { ...SAVED, website: 'https://ada.example/' };
+		expect(changedFields(draftOf({ website: 'ada.example' }), saved)).toEqual([]);
+	});
+
+	// Regression: each field had its own Save, and a second edited field was left unsaved without notice.
+	it('saves the other fields where one is refused, and names the one refused beside it', async () => {
+		const said = toasts();
+		const { client, updates } = fakeClient({
+			updateError: (values: object) =>
+				'display_name' in values ? { code: '23514', hint: 'reserved' } : undefined,
+		});
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
-		await settings.saveName('Ada');
-		expect(settings.error).toEqual({
-			at: 'displayName',
-			text: 'Could not save your display name. Try again.',
+		const done = await settings.saveProfile(draftOf({ displayName: 'Staff', bio: 'Maps' }), SAVED);
+		expect(done).toBe(false);
+		expect(updates).toHaveLength(2);
+		expect(settings.errors).toEqual({ displayName: NAME_REFUSED.reserved });
+		expect(saved).toHaveBeenCalledOnce();
+		expect(said).not.toHaveBeenCalled();
+	});
+
+	it('writes nothing for a website that is not one, and says why beside it', async () => {
+		const { client, updates } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		const draft = draftOf({ website: 'not a site', bio: 'Maps' });
+		expect(await settings.saveProfile(draft, SAVED)).toBe(false);
+		expect(updates).toEqual([]);
+		expect(settings.errors).toEqual({ website: WEBSITE_INVALID });
+	});
+
+	it('says when a field did not save, and leaves the bars as they were', async () => {
+		const { client } = fakeClient({ updateError: { code: '08006' } });
+		const saved = vi.fn(async () => {});
+		const settings = new AccountSettings(client, USER_ID, saved);
+		await settings.saveProfile(draftOf({ displayName: 'Ada Lane' }), SAVED);
+		expect(settings.errors).toEqual({
+			displayName: 'Could not save your display name. Try again.',
 		});
 		expect(saved).not.toHaveBeenCalled();
 	});
@@ -158,45 +264,35 @@ describe('account settings', () => {
 			{ code: '54000', hint: 'nameChanges' },
 			NAME_REFUSED.nameChanges,
 		],
-	])('says why a name was refused where it %s', async (_, updateError, said) => {
+	])('says why a display name was refused where it %s', async (_, updateError, said) => {
 		const { client } = fakeClient({ updateError });
 		const settings = new AccountSettings(client, USER_ID, async () => {});
-		await settings.saveName('Ada');
-		expect(settings.error).toEqual({ at: 'displayName', text: said });
+		await settings.saveProfile(draftOf({ displayName: 'Staff' }), SAVED);
+		expect(settings.errors).toEqual({ displayName: said });
 	});
 
-	// Regression: a saved name or username was told only by the absence of an error.
-	it('says a display name or a username was saved, and says nothing of one that was not', async () => {
-		const said = vi.spyOn(notify, 'success').mockImplementation(() => 0);
-		onTestFinished(() => {
-			said.mockRestore();
-		});
-		const settings = new AccountSettings(fakeClient().client, USER_ID, async () => {});
-		await settings.saveName('Ada');
-		await settings.saveUsername('ada_lane');
-		expect(said.mock.calls.map(([message]) => message)).toEqual([
-			'Display name saved',
-			'Username saved',
-		]);
-		const refused = new AccountSettings(
-			fakeClient({ updateError: { code: '23505' } }).client,
-			USER_ID,
-			async () => {},
-		);
-		await refused.saveUsername('ada_lane');
-		expect(said).toHaveBeenCalledTimes(2);
-	});
-
-	it('saves a username, and tells the bars', async () => {
+	it('changes the username on its own, trimmed, says so and tells the bars', async () => {
+		const said = toasts();
 		const { client, updates } = fakeClient();
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
-		await settings.saveUsername(' ada_lane ');
+		expect(await settings.changeUsername(' ada_lane ')).toBe(true);
 		expect(updates).toEqual([
 			{ table: 'profiles', values: { username: 'ada_lane' }, column: 'id', value: USER_ID },
 		]);
 		expect(saved).toHaveBeenCalledOnce();
-		expect(settings.error).toBeUndefined();
+		expect(said.mock.calls).toEqual([['Username changed']]);
+	});
+
+	it.each([
+		['out of its form', 'Ada Lane'],
+		['too short', 'ad'],
+	])('writes no username %s, and says why', async (_, typed) => {
+		const { client, updates } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		expect(await settings.changeUsername(typed)).toBe(false);
+		expect(updates).toEqual([]);
+		expect(settings.errors).toEqual({ username: USERNAME_REFUSED.invalid });
 	});
 
 	it.each([
@@ -208,15 +304,22 @@ describe('account settings', () => {
 			{ code: '54000', hint: 'nameChanges' },
 			USERNAME_REFUSED.nameChanges,
 		],
-	])(
-		'says why a username was refused where it %s, beside its field',
-		async (_, updateError, said) => {
-			const { client } = fakeClient({ updateError });
-			const settings = new AccountSettings(client, USER_ID, async () => {});
-			await settings.saveUsername('ada_lane');
-			expect(settings.error).toEqual({ at: 'username', text: said });
-		},
-	);
+	])('says why a username was refused where it %s', async (_, updateError, said) => {
+		const { client } = fakeClient({ updateError });
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		expect(await settings.changeUsername('ada_lane')).toBe(false);
+		expect(settings.errors).toEqual({ username: said });
+		settings.clearUsernameError();
+		expect(settings.errors).toEqual({});
+	});
+
+	// Regression: starting two-factor cleared the website's error while the address was still wrong.
+	it('keeps an error in one part of the page while another part is used', async () => {
+		const settings = new AccountSettings(fakeClient().client, USER_ID, async () => {});
+		await settings.saveProfile(draftOf({ website: 'not a site' }), SAVED);
+		await settings.startTwoFactor();
+		expect(settings.errors).toEqual({ website: WEBSITE_INVALID });
+	});
 
 	it('uploads a photo, shows it or the identicon, and removes it, telling the page each time', async () => {
 		const { client, rpcs } = fakeClient();
@@ -235,7 +338,7 @@ describe('account settings', () => {
 		await settings.removePhoto(send as unknown as typeof fetch);
 		expect(send).toHaveBeenLastCalledWith(PHOTO_API, { method: 'DELETE' });
 		expect(saved).toHaveBeenCalledTimes(3);
-		expect(settings.error).toBeUndefined();
+		expect(settings.errors).toEqual({});
 	});
 
 	it('says why a photo was not kept: a day’s changes used up, or anything else', async () => {
@@ -244,12 +347,13 @@ describe('account settings', () => {
 		const refusing = (status: number, body: unknown) =>
 			(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 		await settings.uploadPhoto(new Blob(), refusing(429, { reason: 'photoChanges' }));
-		expect(settings.error).toEqual({ at: 'avatar', text: PHOTO_MESSAGES.photoChanges });
+		expect(settings.errors).toEqual({ avatar: PHOTO_MESSAGES.photoChanges });
 		await settings.uploadPhoto(new Blob(), refusing(500, {}));
-		expect(settings.error).toEqual({ at: 'avatar', text: PHOTO_MESSAGES.failed });
+		expect(settings.errors).toEqual({ avatar: PHOTO_MESSAGES.failed });
 	});
 
-	it('adds and removes passkeys, showing the list as it then stands', async () => {
+	it('adds and removes passkeys, showing the list as it then stands, and says so', async () => {
+		const said = toasts();
 		const { client } = fakeClient();
 		const settings = new AccountSettings(client, USER_ID, async () => {});
 		await settings.load();
@@ -257,24 +361,27 @@ describe('account settings', () => {
 		expect(settings.passkeys.map((passkey) => passkey.id)).toEqual(['pk1', 'pk2']);
 		await settings.removePasskey('pk1');
 		expect(settings.passkeys.map((passkey) => passkey.id)).toEqual(['pk2']);
-		expect(settings.error).toBeUndefined();
+		expect(settings.errors).toEqual({});
+		expect(said.mock.calls).toEqual([['Passkey added'], ['Passkey removed']]);
 	});
 
 	it('says nothing when the person closes the passkey prompt, and reports a real failure', async () => {
+		const said = toasts();
 		const cancelled = new AccountSettings(
 			fakeClient({ registerError: { name: 'NotAllowedError' } }).client,
 			USER_ID,
 			async () => {},
 		);
 		await cancelled.addPasskey();
-		expect(cancelled.error).toBeUndefined();
+		expect(cancelled.errors).toEqual({});
+		expect(said).not.toHaveBeenCalled();
 		const failed = new AccountSettings(
 			fakeClient({ registerError: { name: 'AuthApiError' } }).client,
 			USER_ID,
 			async () => {},
 		);
 		await failed.addPasskey();
-		expect(failed.error).toEqual({ at: 'signIn', text: 'Could not add the passkey. Try again.' });
+		expect(failed.errors).toEqual({ passkeys: 'Could not add the passkey. Try again.' });
 	});
 });
 
@@ -339,6 +446,7 @@ describe('how this session was signed in', () => {
 
 describe('two-factor', () => {
 	it('turns on with the app’s first code, shows the key and QR code meanwhile, and turns off', async () => {
+		const said = toasts();
 		const { client } = fakeClient();
 		const saved = vi.fn(async () => {});
 		const settings = new AccountSettings(client, USER_ID, saved);
@@ -350,22 +458,39 @@ describe('two-factor', () => {
 		qrCode.src = settings.enrollment?.qrCode ?? '';
 		await qrCode.decode();
 		expect(qrCode.naturalWidth).toBe(QR_SIDE_PX);
-		await settings.confirmTwoFactor('12 34 56');
+		expect(await settings.confirmTwoFactor('12 34 56')).toBe(true);
 		expect(settings.enrollment).toBeUndefined();
 		expect(settings.twoFactorId).toBe('f0');
 		expect(saved).toHaveBeenCalled();
-		await settings.turnOffTwoFactor();
+		expect(await settings.turnOffTwoFactor()).toBe(true);
 		expect(settings.twoFactorId).toBeUndefined();
+		expect(said.mock.calls).toEqual([
+			['Two-factor authentication turned on'],
+			['Two-factor authentication turned off'],
+		]);
 	});
 
 	it('says a wrong code is wrong, and keeps the half-made factor to try again', async () => {
 		const { client } = fakeClient({ wrongCode: true });
 		const settings = new AccountSettings(client, USER_ID, async () => {});
 		await settings.startTwoFactor();
-		await settings.confirmTwoFactor('000000');
-		expect(settings.error?.text).toMatch(/not right/);
+		expect(await settings.confirmTwoFactor('000000')).toBe(false);
+		expect(settings.errors.twoFactor).toMatch(/not right/);
 		expect(settings.enrollment).toBeDefined();
 		expect(settings.twoFactorId).toBeUndefined();
+	});
+
+	// Regression: Cancel left a wrong code's error under the Turn on button that replaced the form.
+	it('forgets a wrong code’s error on cancelling', async () => {
+		const settings = new AccountSettings(
+			fakeClient({ wrongCode: true }).client,
+			USER_ID,
+			async () => {},
+		);
+		await settings.startTwoFactor();
+		await settings.confirmTwoFactor('000000');
+		await settings.cancelTwoFactor();
+		expect(settings.errors).toEqual({});
 	});
 
 	it('clears a half-made factor before starting again, and on cancelling', async () => {

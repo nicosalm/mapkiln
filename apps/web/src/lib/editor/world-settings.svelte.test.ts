@@ -56,9 +56,13 @@ describe('world settings panel', () => {
 
 	it('lists every setting under its group, with a slider named for it', async () => {
 		shown();
-		for (const group of ['Mountains', 'Weather', 'Climate', 'Rivers', 'Light']) {
-			await expect.element(page.getByRole('heading', { name: group })).toBeVisible();
-		}
+		await expect.element(page.getByRole('heading', { name: 'Units' })).toBeVisible();
+		expect(
+			page
+				.getByRole('heading', { level: 3 })
+				.elements()
+				.map((heading) => heading.textContent?.trim()),
+		).toEqual(['Units', 'Climate', 'Weather', 'Rivers', 'Mountains', 'Light']);
 		const switches = WORLD_SETTINGS.filter((setting) => setting.toggle);
 		for (const setting of WORLD_SETTINGS) {
 			const control = setting.toggle
@@ -70,6 +74,53 @@ describe('world settings panel', () => {
 			WORLD_SETTINGS.length - switches.length,
 		);
 		expect(page.getByRole('switch').elements()).toHaveLength(switches.length);
+	});
+
+	it('says what each setting does in a line under it, read out with its control', async () => {
+		shown();
+		for (const setting of WORLD_SETTINGS) {
+			const control = setting.toggle
+				? page.getByRole('switch', { name: setting.label, exact: true })
+				: slider(setting.label);
+			await expect.element(control).toHaveAccessibleDescription(setting.hint);
+			const hint = document.getElementById(`setting-hint-${setting.id}`);
+			if (!hint) throw new Error(`${setting.label} has a hint`);
+			expect(hint.getClientRects()).toHaveLength(1);
+			expect(hint.getBoundingClientRect().height).toBeLessThanOrEqual(
+				Number.parseFloat(getComputedStyle(hint).lineHeight),
+			);
+		}
+	});
+
+	it('shows a value with its thousands grouped', async () => {
+		const editor = shown();
+		editor.setSetting('relief.peakHeight', 5_000);
+		const row = page
+			.getByRole('region', { name: 'World settings' })
+			.element()
+			.querySelector('[data-setting="relief.peakHeight"]');
+		expect(row?.textContent).toContain('5,000 m');
+	});
+
+	it('sets a switch at the end of its label’s row, with no word for its state', async () => {
+		const editor = shown();
+		const seaIce = page.getByRole('switch', { name: 'Sea ice', exact: true });
+		const row = seaIce.element().closest('[data-setting]');
+		const label = document.getElementById('setting-label-climate.seaIce');
+		if (!row || !label) throw new Error('Sea ice has a row and a label');
+		const switchBox = seaIce.element().getBoundingClientRect();
+		const labelBox = label.getBoundingClientRect();
+		expect(switchBox.top).toBeLessThan(labelBox.bottom);
+		expect(switchBox.bottom).toBeGreaterThan(labelBox.top);
+		expect(switchBox.right).toBeCloseTo(row.getBoundingClientRect().right, 0);
+		expect(row.textContent).not.toMatch(/\b(On|Off)\b/);
+		editor.setSetting('climate.seaIce', 0);
+		const reset = page.getByRole('button', { name: 'Reset Sea ice' });
+		await expect.element(reset).toBeVisible();
+		expect(row.textContent).not.toMatch(/\b(On|Off)\b/);
+		const resetBox = reset.element().getBoundingClientRect();
+		expect(resetBox.top).toBeLessThan(labelBox.bottom);
+		expect(resetBox.right).toBeLessThanOrEqual(seaIce.element().getBoundingClientRect().left);
 	});
 
 	it('changes a setting from the keyboard, then offers to put it back', async () => {

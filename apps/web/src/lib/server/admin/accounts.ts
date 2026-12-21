@@ -282,10 +282,13 @@ export async function removePhoto(service: Supabase, accountId: string): Promise
 	return data === true;
 }
 
-/** What a profile says that staff may clear (PLAN D135). */
-export type ProfileText = 'bio' | 'website';
+/**
+ * What a profile says that staff may clear or reset (PLAN D135): the bio and website are emptied,
+ * the display name goes back to the default and the username to a fresh one.
+ */
+export type ProfileText = 'bio' | 'website' | 'display_name' | 'username';
 
-/** Clears an account's bio or website, which its owner may write again; whether there was one. */
+/** Clears or resets one part of an account's profile, which its owner may change again; whether it changed. */
 export async function clearProfileText(
 	service: Supabase,
 	accountId: string,

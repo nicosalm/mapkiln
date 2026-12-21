@@ -476,7 +476,8 @@ describe('settlements in the editor’s parts', () => {
 	const option = (name: string) => page.getByRole('radio', { name });
 	const canvas = () => page.getByRole('application', { name: 'Map canvas' });
 	const field = (name: string) => page.getByRole('textbox', { name, exact: true });
-	const cue = () => document.querySelector('[data-slot="point-cue"]')?.textContent?.trim();
+	/** The cue's first line: what is pointed at, before its description, its facts and the Details key. */
+	const cue = () => document.querySelector('[data-slot="point-cue"] > div')?.textContent?.trim();
 
 	/** The canvas with a land on it, the tool in hand and a point of the land in its middle. */
 	async function shown(center: Point = INLAND, engine = immediateEngine): Promise<Editor> {

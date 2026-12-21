@@ -19,7 +19,9 @@ const trigger = () => page.getByRole('button', { name: 'Style' });
 const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
 const part = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
 const TYPEFACES = ['sans', 'serif', 'hand'];
-const PARTS = ['Frame', 'Title', 'Subtitle', 'North arrow', 'Scale bar'];
+const PARTS = ['Frame', 'Title', 'North arrow', 'Scale bar'];
+/** The subtitle's row, which opens its submenu. */
+const subtitleRow = () => page.getByRole('menuitem', { name: /^Subtitle/ });
 
 describe('style menu', () => {
 	it('offers every style, each shown by its own paper, and the world’s own chosen', async () => {
@@ -146,7 +148,8 @@ describe('style menu', () => {
 	it('asks for a subtitle before showing one, and shows and clears it as one undo step each', async () => {
 		const editor = shown();
 		await trigger().click();
-		await part('Subtitle').click();
+		await subtitleRow().click();
+		await part('Show subtitle').click();
 		const field = page.getByRole('textbox', { name: 'Subtitle' });
 		await expect.element(field).toBeVisible();
 		expect(editor.sheet).toEqual([]);
@@ -173,13 +176,52 @@ describe('style menu', () => {
 		await expect.element(choice('Serif')).toHaveFocus();
 		await userEvent.keyboard(' ');
 		expect(editor.typeface).toBe('serif');
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
 		await expect.element(part('North arrow')).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		expect(editor.sheet).toEqual(['north']);
 		await userEvent.keyboard('{Escape}');
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 		await expect.element(trigger()).toHaveFocus();
+	});
+
+	// Regression: the subtitle had a toggle and an Edit subtitle row of its own, two rows for one part.
+	it('shows and edits the subtitle from one row, its submenu opened from the keyboard', async () => {
+		const editor = shown();
+		await trigger().click();
+		(subtitleRow().element() as HTMLElement).focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.element(part('Show subtitle')).toHaveFocus();
+		await userEvent.keyboard('{ArrowDown}{Enter}');
+		await expect.element(page.getByRole('textbox', { name: 'Subtitle' })).toBeVisible();
+		expect(editor.sheet).toEqual([]);
+		expect(page.getByRole('menuitem', { name: 'Edit subtitle...' }).elements()).toHaveLength(0);
+	});
+
+	it('lists the title with its subtitle, then the north arrow and scale bar, then the frame round them', async () => {
+		shown();
+		await trigger().click();
+		const rows = page
+			.getByRole('group', { name: 'Decorations' })
+			.element()
+			.querySelectorAll('[role="menuitemcheckbox"], [role="menuitem"]');
+		expect([...rows].map((row) => row.textContent?.trim())).toEqual([
+			'Title',
+			'Subtitle',
+			'North arrow',
+			'Scale bar',
+			'Frame',
+		]);
+	});
+
+	it('marks the subtitle shown where the other decorations mark theirs', async () => {
+		const editor = shown();
+		editor.setSubtitle('The Western Kingdoms');
+		editor.setSheet(['subtitle', 'title']);
+		await trigger().click();
+		await expect.element(subtitleRow()).toHaveAccessibleName('Subtitle, shown');
+		const check = (row: Element) => row.querySelector('svg')?.getBoundingClientRect().right;
+		expect(check(subtitleRow().element())).toBe(check(part('Title').element()));
 	});
 
 	it('names its typefaces and its decorations as groups', async () => {

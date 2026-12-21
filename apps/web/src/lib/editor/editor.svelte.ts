@@ -1,7 +1,12 @@
 import {
+	type CustomField,
 	type DescriptionPart,
+	defineField,
 	describeEntity,
 	drawRoute,
+	type FieldValue,
+	InvalidCommandError,
+	MAX_CUSTOM_FIELDS,
 	MAX_PATH_POINTS,
 	movePoint,
 	moveSeed,
@@ -17,9 +22,11 @@ import {
 	readMeta,
 	readWorld,
 	removeEntity,
+	removeField,
 	removeRoute as removeRouteFeature,
 	renameEntity,
 	reshapeZone,
+	setEntityField,
 	setLabelHidden,
 	setLabelPlacement,
 	setLabelSize,
@@ -31,6 +38,7 @@ import {
 	setWorldSubtitle,
 	setWorldTypeface,
 	setWorldUnits,
+	writeDetails,
 	type ZoneStroke,
 } from '@map/doc';
 import {
@@ -43,6 +51,7 @@ import {
 	inputDigest,
 	type LabelOverride,
 	type LabelOverrides,
+	latitudeAt,
 	leastCorridorM,
 	markShapes,
 	type NamedType,
@@ -130,6 +139,7 @@ import {
 	ZOOM_STEP,
 } from './config';
 import { deriveInput, worldBounds, worldFrame } from './derive-input';
+import type { Kind } from './details';
 import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
@@ -548,6 +558,21 @@ export class Editor {
 	>;
 	/** Everything named, as the document has it. */
 	entities = $state.raw<NamedEntity[]>([]);
+	/** The fields the world defines for itself, beside those its pack offers (PLAN D139). */
+	customFields = $state.raw<CustomField[]>([]);
+	/** The named thing whose Details are open beside the outline: none while they are shut. */
+	detailsId = $state<string | undefined>();
+	/** Whether the open Details hold edits not yet saved, which Escape leaves to them. */
+	detailsUnsaved = $state(false);
+	/**
+	 * Where a change of Details waits while the open ones hold unsaved edits: another thing's, or
+	 * none, and whether the outline was being shut with them. Their discard prompt answers it.
+	 */
+	detailsAsked = $state<
+		{ to: string | undefined; edit?: true; shutOutline?: true; stage?: StageId } | undefined
+	>();
+	/** The thing whose Details were opened to be written in: they open in editing, then this clears. */
+	detailsEditAsked = $state<string | undefined>();
 	/** What the world says of each name's label beside its style, by entity id (PLAN D85). */
 	labels = $state.raw<LabelOverrides>({});
 	/** What the world says of its peaks beside what the terrain makes of them, by peak id. */
@@ -620,7 +645,19 @@ export class Editor {
 	 */
 	#asked = 0;
 	/** Whether the outline of what is named is showing, in the stage it belongs to. */
-	outlineOpen = $state(true);
+	#outlineOpen = $state(true);
+	/** Whether the outline is open. Shutting it, by any of its ways, shuts the Details beside it. */
+	get outlineOpen(): boolean {
+		return this.#outlineOpen;
+	}
+	set outlineOpen(open: boolean) {
+		if (!open && this.detailsId !== undefined && this.detailsUnsaved) {
+			this.detailsAsked = { to: undefined, shutOutline: true };
+			return;
+		}
+		this.#outlineOpen = open;
+		if (!open) this.detailsId = undefined;
+	}
 	/**
 	 * Whether the editor's tools fit the screen. A phone's does not, and there the world is only
 	 * viewed, by touch (PLAN D94).
@@ -842,6 +879,12 @@ export class Editor {
 	/** Goes to a stage, with the tool it was last used with. */
 	set stage(id: StageId) {
 		if (id === this.#stage || (this.readOnly && !stageById(id).viewOnly)) return;
+		// A stage with no outline shuts Details, and one where nothing is edited ends their editing:
+		// either waits on the discard prompt where their edits are unsaved.
+		if (this.detailsUnsaved && (id === 'terrain' || stageById(id).viewOnly)) {
+			this.detailsAsked = { to: id === 'terrain' ? undefined : this.detailsId, stage: id };
+			return;
+		}
 		this.#tool = this.#lastTool[id];
 		if (this.#tool !== 'peak') this.peaks.clear();
 		this.enter(id);
@@ -850,6 +893,8 @@ export class Editor {
 	private enter(stage: StageId): void {
 		this.#asked += 1;
 		this.#stage = stage;
+		// Terrain has no outline to stand Details beside.
+		if (stage === 'terrain') this.closeDetails();
 		this.pointAt(undefined);
 		this.naming = undefined;
 		this.#founding = undefined;
@@ -1278,18 +1323,163 @@ export class Editor {
 		setWorldSetting(this.world.session, { id, value: null });
 	}
 
-	/** The named thing whose description is being written, by its id, while one is. */
-	describing = $state<string | undefined>();
+	/**
+	 * The Details key's action: closes the Details where they are open, asking first where they
+	 * hold unsaved edits; else opens those of what the pointer is on, else of what is selected.
+	 */
+	toggleDetails(): void {
+		if (this.detailsId !== undefined) {
+			this.closeDetails();
+			return;
+		}
+		if (this.stage === 'terrain') return;
+		const [top] = this.pointed?.found ?? [];
+		const pointedId = this.routeListing(top?.routeId)?.entityId ?? top?.entityId;
+		const id = this.entity(pointedId) ? pointedId : (this.barName?.id ?? this.selectedId);
+		if (id !== undefined) this.openDetails(id);
+	}
 
-	/** Starts writing the description of the name the bar acts on: its key's action. */
-	describeBarName(): void {
-		const name = this.barName;
-		if (name) this.describing = name.id;
+	/**
+	 * Opens a named thing's Details beside the outline, which opens too; none for a thing not named.
+	 * Opened to `edit`, they start in editing where the world may be edited.
+	 */
+	openDetails(id: string, { edit = false }: { edit?: boolean } = {}): void {
+		if (this.entity(id)) this.#toDetails(id, edit && this.canEdit);
+	}
+
+	closeDetails(): void {
+		this.#toDetails(undefined);
+	}
+
+	/** Lets the open Details' unsaved edits go, and makes the change that waited on them. */
+	discardDetails(): void {
+		const asked = this.detailsAsked;
+		this.detailsAsked = undefined;
+		this.detailsUnsaved = false;
+		if (!asked) return;
+		this.#showDetails(asked.to, asked.edit === true);
+		if (asked.shutOutline) this.outlineOpen = false;
+		if (asked.stage) this.stage = asked.stage;
+	}
+
+	/**
+	 * Keeps the open Details' unsaved edits: the change that waited on them is not made, and what
+	 * is selected goes back to the thing they tell of, where selecting another had asked.
+	 */
+	keepDetails(): void {
+		this.detailsAsked = undefined;
+		if (this.detailsId !== undefined) this.#selectDetailed(this.detailsId);
+	}
+
+	/** Changes the Details shown, once any unsaved edits in the open ones are let go. */
+	#toDetails(to: string | undefined, edit = false): void {
+		if (to === this.detailsId) {
+			if (edit) this.detailsEditAsked = to;
+			return;
+		}
+		if (this.detailsId !== undefined && this.detailsUnsaved) {
+			this.detailsAsked = edit ? { to, edit } : { to };
+			return;
+		}
+		this.#showDetails(to, edit);
+	}
+
+	/**
+	 * Shows a thing's Details, or none: the outline beside them opens, and the thing is selected,
+	 * so the map, the outline and the Details tell of one thing.
+	 */
+	#showDetails(to: string | undefined, edit = false): void {
+		this.detailsId = to;
+		this.detailsEditAsked = edit ? to : undefined;
+		if (to === undefined) return;
+		this.#outlineOpen = true;
+		this.#selectDetailed(to);
+	}
+
+	#selectDetailed(to: string): void {
+		const entity = this.entity(to);
+		const road = entity && isLine(entity.type) ? this.routeNamed(to) : undefined;
+		if (road) {
+			if (this.selectedRouteId !== road.id) this.selectRoute(road.id);
+		} else if (this.selectedId !== to) this.select(to);
+	}
+
+	/** The latitude where a thing's name stands, in degrees, as the world's climate reckons it. */
+	latitudeOf(entity: NamedEntity): number {
+		const { climate } = worldConfig(this.style, this.settings);
+		return latitudeAt(this.standing(entity).y, climate, this.bounds);
+	}
+
+	/** What a named thing is: its type, and the class of it where it has one. */
+	kindOf(entity: NamedEntity): Kind {
+		const thing = this.places.get(entity.id)?.thing;
+		if (thing) {
+			if ('classId' in thing) return { type: thing.type, classId: thing.classId };
+			if (thing.type === 'water-body') return { type: thing.type, classId: thing.body };
+			return { type: thing.type };
+		}
+		const { type } = entity;
+		if (isLine(type)) {
+			const road = this.routeNamed(entity.id);
+			return road ? { type, classId: road.classId } : { type };
+		}
+		if (isPoint(type)) {
+			const classId = this.#pointById.get(entity.id)?.classId;
+			return classId === undefined ? { type } : { type, classId };
+		}
+		if (!isPainted(type)) return { type };
+		const painted = type === 'zone' ? this.zones : this.polities;
+		const classId = painted.find(({ id }) => id === entity.id)?.classId;
+		return classId === undefined ? { type } : { type, classId };
+	}
+
+	/** Sets one field of a named thing's Details: one undo step. No value takes the field away. */
+	setField(id: string, field: string, value?: FieldValue): void {
+		if (this.canEdit) setEntityField(this.world.session, { id, field, value });
+	}
+
+	/**
+	 * Saves what a thing's Details were edited to, its fields and its description together, as one
+	 * undo step. A field given no value is taken away; a description left out is left as it is.
+	 * Says whether they were saved: none of it is where any of it does not fit.
+	 */
+	saveDetails(
+		id: string,
+		{
+			fields,
+			description,
+		}: { fields: Record<string, FieldValue | undefined>; description?: readonly DescriptionPart[] },
+	): boolean {
+		if (!this.canEdit) return false;
+		try {
+			writeDetails(this.world.session, { id, fields, description });
+			return true;
+		} catch (error) {
+			if (error instanceof InvalidCommandError) return false;
+			throw error;
+		}
+	}
+
+	/** Adds a field of the world's own, for what its scope names: one undo step. */
+	addField(field: Omit<CustomField, 'id'>): string | undefined {
+		if (!this.canEdit || this.customFields.length >= MAX_CUSTOM_FIELDS) return undefined;
+		const id = `fd_${crypto.randomUUID()}`;
+		try {
+			defineField(this.world.session, { id, ...field });
+		} catch (error) {
+			if (error instanceof InvalidCommandError) return undefined;
+			throw error;
+		}
+		return id;
+	}
+
+	/** Removes a field of the world's own, and what was written in it everywhere: one undo step. */
+	removeCustomField(id: string): void {
+		if (this.canEdit) removeField(this.world.session, id);
 	}
 
 	/** Describes a named thing in words of its own, which may mention others: one undo step. */
 	describe(id: string, description: readonly DescriptionPart[]): void {
-		this.describing = undefined;
 		if (this.canEdit) describeEntity(this.world.session, { id, description });
 	}
 
@@ -1741,9 +1931,11 @@ export class Editor {
 		this.selectedId = id;
 		this.selectedRouteId = undefined;
 		this.naming = undefined;
-		this.describing = undefined;
 		this.#founding = undefined;
 		if (id === undefined) this.selectedFound = undefined;
+		// Open Details follow what is selected: another named thing's are shown in their place.
+		if (id !== undefined && this.detailsId !== undefined && id !== this.detailsId)
+			this.openDetails(id);
 	}
 
 	/** The part of the page the canvas shows, less a margin: what is drawn inside it is in view. */
@@ -2844,7 +3036,11 @@ export class Editor {
 	/** Selects a route; none lets go of whatever is selected. */
 	selectRoute(id: string | undefined): void {
 		this.select(undefined);
-		if (id !== undefined && this.#routeById.has(id)) this.selectedRouteId = id;
+		if (id === undefined || !this.#routeById.has(id)) return;
+		this.selectedRouteId = id;
+		// Open Details follow a road selected, where the road has a name of its own.
+		const named = this.routeListing(id)?.entityId;
+		if (named !== undefined && this.detailsId !== undefined) this.openDetails(named);
 	}
 
 	/** Selects a route and brings it into view. */
@@ -2863,6 +3059,12 @@ export class Editor {
 		if (!route) return;
 		this.selectRoute(id);
 		this.centerOn(this.routeMiddle(route));
+	}
+
+	/** The middle of a route on the page, by its id: where the outline measures it from. */
+	routeMiddleOf(id: string): Point | undefined {
+		const route = this.#routeById.get(id);
+		return route && this.routeMiddle(route);
 	}
 
 	/**
@@ -3374,6 +3576,7 @@ export class Editor {
 			sheet,
 			settings,
 			quarantined,
+			customFields,
 		} = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
@@ -3385,6 +3588,7 @@ export class Editor {
 		this.points = points;
 		this.routes = routes;
 		this.entities = entities;
+		this.customFields = customFields;
 		this.labels = labels;
 		this.peakPatches = peaks;
 		// A route that is gone, by an undo or another's hand, is no longer selected.
@@ -3396,6 +3600,7 @@ export class Editor {
 		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);
 		if (this.selectedId !== undefined && !named(this.selectedId)) this.select(undefined);
 		if (!named(this.placingId)) this.placingId = undefined;
+		if (!named(this.detailsId)) this.detailsId = undefined;
 		if (this.nameHold && !named(this.nameHold.id)) this.nameHold = undefined;
 		if (this.movingId !== undefined && !named(this.movingId)) this.cancelMoving();
 		this.#settling = this.#settling.filter(({ ghost }) => named(ghost.moving));

@@ -31,7 +31,7 @@
 	const NOTE = 'text-fg-muted text-xs';
 	const number = (count: number) => count.toLocaleString('en-US');
 	const counted = (count: number) => (count === 1 ? '1 code' : `${number(count)} codes`);
-	const lasts = (batch: CodeBatch) => `${TIER_LABELS[batch.tier]} ${batch.days === null ? 'with no end date' : `for ${number(batch.days)} days`}`;
+	const lasts = (batch: CodeBatch) => `${TIER_LABELS[batch.tier]}, ${batch.days === null ? 'with no end date' : `for ${number(batch.days)} days`}`;
 
 	const codes = $derived(shown?.codes ?? []);
 	const waiting = $derived(codes.filter((code) => code.redeemable));

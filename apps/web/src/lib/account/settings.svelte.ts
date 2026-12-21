@@ -14,6 +14,7 @@ import {
 	WEBSITE_MAX_LENGTH,
 } from './limits';
 import { isPhotoRefusal, PHOTO, PHOTO_API, PHOTO_MESSAGES } from './photo';
+import type { Account } from './session.svelte';
 
 export interface SignInIdentity {
 	provider: string;
@@ -80,6 +81,8 @@ type HintedRefusal = 'reserved' | 'nameChanges';
 type UsernameRefusal = HintedRefusal | 'taken' | 'invalid';
 
 const NAME_CHANGES = `You can change your display name and username ${NAME_CHANGES_PER_DAY} times a day in total. Try again tomorrow.`;
+/** The characters Postgres allows in a username (`profiles_username_format`). */
+const USERNAME_CHARACTERS = /^[a-z0-9_]+$/;
 /** A username's form, as its field says it. */
 export const USERNAME_FORM = `${USERNAME_MIN_LENGTH} to ${USERNAME_MAX_LENGTH} lowercase letters, numbers and underscores.`;
 export const NAME_REFUSED: Record<HintedRefusal, string> = {
@@ -194,8 +197,56 @@ export interface TwoFactorEnrollment {
 /** A person closing the browser's passkey prompt is not an error worth a message. */
 const CANCELLED_PASSKEY = 'NotAllowedError';
 
+/**
+ * The profile's fields as typed on the page. The username is not among them: it changes the
+ * profile's address, so it is changed on its own (`changeUsername`).
+ */
+export interface ProfileDraft {
+	displayName: string;
+	bio: string;
+	website: string;
+}
+export type ProfileField = keyof ProfileDraft;
+/** The profile as saved, which the draft is compared against. */
+export type SavedProfile = Pick<Account, ProfileField>;
+
+/** The order the fields are written in when the profile is saved. */
+const PROFILE_FIELDS: readonly ProfileField[] = ['displayName', 'bio', 'website'];
+const FIELD_FAILED: Record<ProfileField, string> = {
+	displayName: couldNot('save your display name'),
+	bio: couldNot('save your bio'),
+	website: couldNot('save your website'),
+};
+
+/** The fields whose typed value differs from the saved one, compared as each is kept. */
+export function changedFields(draft: ProfileDraft, saved: SavedProfile): ProfileField[] {
+	const changed: Record<ProfileField, boolean> = {
+		displayName: draft.displayName.trim() !== (saved.displayName ?? ''),
+		bio: bioOf(draft.bio) !== (saved.bio ?? null),
+		website: (() => {
+			const kept = websiteOf(draft.website);
+			return kept === 'invalid' || kept.website !== (saved.website ?? null);
+		})(),
+	};
+	return PROFILE_FIELDS.filter((field) => changed[field]);
+}
+
+/** Whether a username fits the form Postgres holds it to, checked before it is written. */
+export function usernameFits(typed: string): boolean {
+	const username = typed.trim();
+	return username.length >= USERNAME_MIN_LENGTH && USERNAME_CHARACTERS.test(username);
+}
+
 /** The part of the account page an error is shown in. */
-export type ErrorPlace = 'displayName' | 'username' | 'bio' | 'website' | 'avatar' | 'signIn';
+export type ErrorPlace = ProfileField | 'username' | 'avatar' | 'passkeys' | 'twoFactor';
+/** What is under way: a save of the profile or the username, the avatar, a passkey, or two-factor. */
+export type Work =
+	| 'profile'
+	| 'username'
+	| 'avatar'
+	| 'addPasskey'
+	| `removePasskey:${string}`
+	| 'twoFactor';
 
 export class AccountSettings {
 	identities = $state<SignInIdentity[]>([]);
@@ -205,9 +256,13 @@ export class AccountSettings {
 	/** The authenticator app the account signs in with as its second factor, if it has one. */
 	twoFactorId = $state<string | undefined>(undefined);
 	enrollment = $state<TwoFactorEnrollment | undefined>(undefined);
-	/** What went wrong, and which part of the page it belongs to, so it shows beside what was tried. */
-	error = $state<{ at: ErrorPlace; text: string } | undefined>(undefined);
-	busy = $state(false);
+	/** What went wrong in each part of the page, shown beside what was tried. */
+	errors = $state<Partial<Record<ErrorPlace, string>>>({});
+	working = $state<Work | undefined>(undefined);
+
+	get busy(): boolean {
+		return this.working !== undefined;
+	}
 
 	constructor(
 		private readonly client: Supabase,
@@ -229,167 +284,251 @@ export class AccountSettings {
 		await this.loadTwoFactor();
 	}
 
-	async saveName(displayName: string): Promise<void> {
-		await this.run('displayName', couldNot('save your display name'), async () => {
-			const written = await writeDisplayName(this.client, this.userId, displayName);
-			if (written === 'failed') return false;
-			if (written !== 'saved') return NAME_REFUSED[written];
-			await this.onProfileSaved();
-			notify.success('Display name saved');
-			return true;
-		});
+	/**
+	 * Saves the fields that changed, each written on its own so a refusal names its field. A
+	 * website that would be refused stops the save before anything is written. True once every
+	 * changed field is saved; false, writing nothing, while other work is under way.
+	 */
+	async saveProfile(draft: ProfileDraft, saved: SavedProfile): Promise<boolean> {
+		if (this.busy) return false;
+		const fields = changedFields(draft, saved);
+		const invalid: Partial<Record<ProfileField, string>> =
+			fields.includes('website') && websiteOf(draft.website) === 'invalid'
+				? { website: WEBSITE_INVALID }
+				: {};
+		this.clearProfileErrors();
+		this.errors = { ...this.errors, ...invalid };
+		if (fields.length === 0) return true;
+		if (Object.keys(invalid).length > 0) return false;
+		this.working = 'profile';
+		const refused: Partial<Record<ProfileField, string>> = {};
+		try {
+			let anySaved = false;
+			for (const field of fields) {
+				const outcome = await this.writeField(field, draft).catch(() => false as const);
+				if (outcome === true) anySaved = true;
+				else refused[field] = outcome === false ? FIELD_FAILED[field] : outcome;
+			}
+			if (anySaved) await this.onProfileSaved();
+		} finally {
+			this.errors = { ...this.errors, ...refused };
+			this.working = undefined;
+		}
+		const done = Object.keys(refused).length === 0;
+		if (done) notify.success('Profile saved');
+		return done;
 	}
 
-	async saveUsername(username: string): Promise<void> {
-		await this.run('username', couldNot('save your username'), async () => {
-			const written = await writeUsername(this.client, this.userId, username);
-			if (written === 'failed') return false;
-			if (written !== 'saved') return USERNAME_REFUSED[written];
-			await this.onProfileSaved();
-			notify.success('Username saved');
-			return true;
-		});
+	/** Forgets the errors beside the profile's fields, as its changes are discarded. */
+	clearProfileErrors() {
+		this.errors = Object.fromEntries(
+			Object.entries(this.errors).filter(
+				([place]) => !PROFILE_FIELDS.includes(place as ProfileField),
+			),
+		);
 	}
 
-	async saveBio(typed: string): Promise<void> {
-		await this.run('bio', couldNot('save your bio'), async () => {
-			const { outcome } = await writeProfile(this.client, this.userId, { bio: bioOf(typed) });
-			if (outcome !== 'saved') return false;
-			await this.onProfileSaved();
-			notify.success('Bio saved');
-			return true;
-		});
+	/** Changes the username, which moves the profile to a new address. True once changed. */
+	async changeUsername(typed: string): Promise<boolean> {
+		if (!usernameFits(typed)) {
+			this.setError('username', USERNAME_REFUSED.invalid);
+			return false;
+		}
+		return this.run(
+			'username',
+			couldNot('change your username'),
+			async () => {
+				const written = await writeUsername(this.client, this.userId, typed);
+				if (written === 'failed') return false;
+				if (written !== 'saved') return USERNAME_REFUSED[written];
+				await this.onProfileSaved();
+				notify.success('Username changed');
+				return true;
+			},
+			'username',
+		);
 	}
 
-	async saveWebsite(typed: string): Promise<void> {
-		await this.run('website', couldNot('save your website'), async () => {
-			const kept = websiteOf(typed);
-			if (kept === 'invalid') return WEBSITE_INVALID;
-			const { outcome } = await writeProfile(this.client, this.userId, kept);
-			if (outcome !== 'saved') return false;
-			await this.onProfileSaved();
-			notify.success('Website saved');
-			return true;
-		});
+	/** Forgets the username's error, as its dialog closes. */
+	clearUsernameError() {
+		this.setError('username', undefined);
+	}
+
+	/** Writes one field: true once saved, false where it failed, or why it was refused. */
+	private async writeField(field: ProfileField, draft: ProfileDraft): Promise<boolean | string> {
+		if (field === 'displayName') {
+			const written = await writeDisplayName(this.client, this.userId, draft.displayName);
+			return written === 'saved' || (written !== 'failed' && NAME_REFUSED[written]);
+		}
+		const values = field === 'bio' ? { bio: bioOf(draft.bio) } : websiteOf(draft.website);
+		if (values === 'invalid') return WEBSITE_INVALID;
+		const { outcome } = await writeProfile(this.client, this.userId, values);
+		return outcome === 'saved';
 	}
 
 	/** Uploads a photo the page has prepared (`photo-image.ts`), which the avatar shows at once. */
 	async uploadPhoto(photo: Blob, send: typeof fetch = fetch): Promise<void> {
-		await this.run('avatar', PHOTO_MESSAGES.failed, async () => {
-			const response = await send(PHOTO_API, {
-				method: 'PUT',
-				headers: { 'content-type': PHOTO.imageType },
-				body: photo,
-			});
-			if (!response.ok) {
-				const body = (await response.json().catch(() => undefined)) as
-					| { reason?: unknown }
-					| undefined;
-				return isPhotoRefusal(body?.reason) ? PHOTO_MESSAGES[body.reason] : false;
-			}
-			await this.onProfileSaved();
-			return true;
-		});
+		await this.run(
+			'avatar',
+			PHOTO_MESSAGES.failed,
+			async () => {
+				const response = await send(PHOTO_API, {
+					method: 'PUT',
+					headers: { 'content-type': PHOTO.imageType },
+					body: photo,
+				});
+				if (!response.ok) {
+					const body = (await response.json().catch(() => undefined)) as
+						| { reason?: unknown }
+						| undefined;
+					return isPhotoRefusal(body?.reason) ? PHOTO_MESSAGES[body.reason] : false;
+				}
+				await this.onProfileSaved();
+				return true;
+			},
+			'avatar',
+		);
 	}
 
 	/** Shows the uploaded photo on the avatar, or the identicon in its place. */
 	async showPhoto(shown: boolean): Promise<void> {
-		await this.run('avatar', couldNot('change your avatar'), async () => {
-			const { error } = await this.client.rpc('show_photo', { p_shown: shown });
-			if (error) return false;
-			await this.onProfileSaved();
-			return true;
-		});
+		await this.run(
+			'avatar',
+			couldNot('change your avatar'),
+			async () => {
+				const { error } = await this.client.rpc('show_photo', { p_shown: shown });
+				if (error) return false;
+				await this.onProfileSaved();
+				return true;
+			},
+			'avatar',
+		);
 	}
 
 	/** Deletes the uploaded photo: the identicon stands in its place. */
 	async removePhoto(send: typeof fetch = fetch): Promise<void> {
-		await this.run('avatar', couldNot('remove your photo'), async () => {
-			const response = await send(PHOTO_API, { method: 'DELETE' });
-			if (!response.ok) return false;
-			await this.onProfileSaved();
-			return true;
-		});
+		await this.run(
+			'avatar',
+			couldNot('remove your photo'),
+			async () => {
+				const response = await send(PHOTO_API, { method: 'DELETE' });
+				if (!response.ok) return false;
+				await this.onProfileSaved();
+				return true;
+			},
+			'avatar',
+		);
 	}
 
 	async addPasskey(): Promise<void> {
-		await this.run('signIn', couldNot('add the passkey'), async () => {
-			try {
-				const { error } = await this.client.auth.registerPasskey();
-				if (error) return error.name === CANCELLED_PASSKEY;
-			} catch (error) {
-				if (!(error instanceof Error && error.name === CANCELLED_PASSKEY)) return false;
-			}
-			await this.loadPasskeys();
-			return true;
-		});
+		await this.run(
+			'passkeys',
+			couldNot('add the passkey'),
+			async () => {
+				try {
+					const { error } = await this.client.auth.registerPasskey();
+					if (error) return error.name === CANCELLED_PASSKEY;
+				} catch (error) {
+					return error instanceof Error && error.name === CANCELLED_PASSKEY;
+				}
+				await this.loadPasskeys();
+				notify.success('Passkey added');
+				return true;
+			},
+			'addPasskey',
+		);
 	}
 
 	async removePasskey(passkeyId: string): Promise<void> {
-		await this.run('signIn', couldNot('remove the passkey'), async () => {
-			const { error } = await this.client.auth.passkey.delete({ passkeyId });
-			if (error) return false;
-			await this.loadPasskeys();
-			return true;
-		});
+		await this.run(
+			'passkeys',
+			couldNot('remove the passkey'),
+			async () => {
+				const { error } = await this.client.auth.passkey.delete({ passkeyId });
+				if (error) return false;
+				await this.loadPasskeys();
+				notify.success('Passkey removed');
+				return true;
+			},
+			`removePasskey:${passkeyId}`,
+		);
 	}
 
 	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
 	async startTwoFactor(): Promise<void> {
-		await this.run('signIn', couldNot('turn on two-factor authentication'), async () => {
-			const { data: factors } = await this.client.auth.mfa.listFactors();
-			for (const stale of factors?.all.filter((factor) => factor.status === 'unverified') ?? []) {
-				await this.client.auth.mfa.unenroll({ factorId: stale.id });
-			}
-			const { data, error } = await this.client.auth.mfa.enroll({
-				factorType: 'totp',
-				friendlyName: AUTHENTICATOR_NAME,
-			});
-			if (error || !data) return false;
-			this.enrollment = {
-				factorId: data.id,
-				qrCode: svgDataUrl(data.totp.qr_code),
-				secret: data.totp.secret,
-			};
-			return true;
-		});
+		await this.run(
+			'twoFactor',
+			couldNot('turn on two-factor authentication'),
+			async () => {
+				const { data: factors } = await this.client.auth.mfa.listFactors();
+				for (const stale of factors?.all.filter((factor) => factor.status === 'unverified') ?? []) {
+					await this.client.auth.mfa.unenroll({ factorId: stale.id });
+				}
+				const { data, error } = await this.client.auth.mfa.enroll({
+					factorType: 'totp',
+					friendlyName: AUTHENTICATOR_NAME,
+				});
+				if (error || !data) return false;
+				this.enrollment = {
+					factorId: data.id,
+					qrCode: svgDataUrl(data.totp.qr_code),
+					secret: data.totp.secret,
+				};
+				return true;
+			},
+			'twoFactor',
+		);
 	}
 
-	/** Finishes turning two-factor on with the app's first code. */
-	async confirmTwoFactor(rawCode: string): Promise<void> {
+	/** Finishes turning two-factor on with the app's first code. True once on. */
+	async confirmTwoFactor(rawCode: string): Promise<boolean> {
 		const enrollment = this.enrollment;
-		if (!enrollment) return;
+		if (!enrollment) return false;
 		const code = rawCode.replace(/\s/g, '');
-		await this.run('signIn', WRONG_CODE, async () => {
-			const { error } = await this.client.auth.mfa.challengeAndVerify({
-				factorId: enrollment.factorId,
-				code,
-			});
-			if (error) return false;
-			this.enrollment = undefined;
-			await this.loadTwoFactor();
-			await this.onProfileSaved();
-			return true;
-		});
+		return this.run(
+			'twoFactor',
+			WRONG_CODE,
+			async () => {
+				const { error } = await this.client.auth.mfa.challengeAndVerify({
+					factorId: enrollment.factorId,
+					code,
+				});
+				if (error) return false;
+				this.enrollment = undefined;
+				await this.loadTwoFactor();
+				await this.onProfileSaved();
+				notify.success('Two-factor authentication turned on');
+				return true;
+			},
+			'twoFactor',
+		);
 	}
 
 	async cancelTwoFactor(): Promise<void> {
 		const enrollment = this.enrollment;
 		if (!enrollment) return;
 		this.enrollment = undefined;
+		this.setError('twoFactor', undefined);
 		await this.client.auth.mfa.unenroll({ factorId: enrollment.factorId });
 	}
 
-	async turnOffTwoFactor(): Promise<void> {
+	/** True once off. */
+	async turnOffTwoFactor(): Promise<boolean> {
 		const factorId = this.twoFactorId;
-		if (!factorId) return;
-		await this.run('signIn', couldNot('turn off two-factor authentication'), async () => {
-			const { error } = await this.client.auth.mfa.unenroll({ factorId });
-			if (error) return false;
-			await this.client.auth.refreshSession();
-			await this.loadTwoFactor();
-			return true;
-		});
+		if (!factorId) return false;
+		return this.run(
+			'twoFactor',
+			couldNot('turn off two-factor authentication'),
+			async () => {
+				const { error } = await this.client.auth.mfa.unenroll({ factorId });
+				if (error) return false;
+				await this.client.auth.refreshSession();
+				await this.loadTwoFactor();
+				notify.success('Two-factor authentication turned off');
+				return true;
+			},
+			'twoFactor',
+		);
 	}
 
 	private async loadTwoFactor() {
@@ -402,18 +541,34 @@ export class AccountSettings {
 		this.passkeys = data ?? [];
 	}
 
-	/** Runs an attempt, which answers true once done, false where it failed, or what to say of why. */
-	private async run(place: ErrorPlace, failure: string, attempt: () => Promise<boolean | string>) {
-		this.busy = true;
-		this.error = undefined;
+	/**
+	 * Runs an attempt, which answers true once done, false where it failed, or why it was refused.
+	 * Only the error in `place` is cleared or set, so one part of the page never hides another's.
+	 * True once done.
+	 */
+	private async run(
+		place: ErrorPlace,
+		failure: string,
+		attempt: () => Promise<boolean | string>,
+		work: Work,
+	): Promise<boolean> {
+		this.working = work;
+		this.setError(place, undefined);
 		try {
 			const outcome = await attempt();
-			if (outcome !== true) this.error = { at: place, text: outcome === false ? failure : outcome };
+			if (outcome !== true) this.setError(place, outcome === false ? failure : outcome);
+			return outcome === true;
 		} catch {
-			this.error = { at: place, text: failure };
+			this.setError(place, failure);
+			return false;
 		} finally {
-			this.busy = false;
+			this.working = undefined;
 		}
+	}
+
+	private setError(place: ErrorPlace, text: string | undefined) {
+		const { [place]: _, ...others } = this.errors;
+		this.errors = text === undefined ? others : { ...others, [place]: text };
 	}
 }
 

@@ -1,7 +1,7 @@
 // Reports, as the person sending one meets them (PLAN D86, D130): of a world, its reasons those
 // a world is flagged for, a copyright claim among them, which is sent as a copyright notice; of
 // a person, their photo, their name, impersonation or spam, each by its standard name.
-import { FLAG_KINDS, type FlagKind, flagWorld } from '../gallery/flags';
+import { FLAG_KINDS, FLAG_LABELS, type FlagKind, flagWorld } from '../gallery/flags';
 import { ShownError } from '../worlds/cloud';
 
 export type ReportTarget =
@@ -15,11 +15,12 @@ export interface Reason {
 	label: string;
 }
 
+/** The reasons a world is reported for, named as staff see them on its flags. */
 export const WORLD_REASONS: Record<FlagKind, Reason> = {
-	offensive: { label: 'Inappropriate content' },
-	spam: { label: 'Spam' },
-	copyright: { label: 'Copyright infringement' },
-	other: { label: 'Other' },
+	offensive: { label: FLAG_LABELS.offensive },
+	spam: { label: FLAG_LABELS.spam },
+	copyright: { label: FLAG_LABELS.copyright },
+	other: { label: FLAG_LABELS.other },
 };
 
 export const ACCOUNT_REASONS: Record<AccountReportKind, Reason> = {

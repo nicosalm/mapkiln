@@ -23,7 +23,7 @@
 	const TAB = `border-border-strong bg-tile shadow-foot hover:bg-tile-hover focus-visible:ring-ring/50 group/tab relative -ml-px inline-flex h-8 items-center gap-1.5 border px-3 font-sans text-sm font-medium whitespace-nowrap outline-none first:ml-0 first:rounded-l-lg last:rounded-r-lg focus-visible:z-10 focus-visible:ring-3 ${HELD}`;
 	/** Muted beside a view's name; in the text's own color on the well, where muted would be too faint. */
 	const FIGURE = 'text-fg-muted group-aria-[current=page]/tab:text-fg tabular-nums';
-	const PRESSING = 'bg-fg text-surface text-2xs rounded-full px-1.5 py-0.5 font-semibold tabular-nums';
+	const PRESSING = 'bg-fg text-surface text-2xs rounded-sm px-1.5 py-0.5 font-semibold tabular-nums';
 </script>
 
 <nav aria-label={label} class="flex">

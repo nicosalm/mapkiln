@@ -9,10 +9,13 @@
 <script lang="ts">
 	import { READOUT } from '../styles/surfaces.js';
 	import { POINT_TAG_GAP_PX } from './config';
-	import DescriptionText from './description-text.svelte';
+	import { plainText, readDescription } from './description-markdown';
 	import type { Editor } from './editor.svelte';
+	import KeyedText from './keyed-text.svelte';
 	import { isSeeded, NAME_GROUPS, nounOf } from './names';
 	import { formatDistance } from './scale';
+	import { keyCap, SHORTCUTS } from './shortcuts';
+	import ThingSummary from './thing-summary.svelte';
 	import { toolAims, toolById } from './tools';
 	import { worldToScreen } from './view';
 
@@ -82,11 +85,18 @@
 		if (!top) return undefined;
 		return editor.entity(editor.routeListing(top.routeId)?.entityId ?? top.entityId)?.description;
 	});
+	const DETAILS_PROMPT = `${keyCap(SHORTCUTS.details)} Details`;
+
+	/** The named thing pointed at, where the cue tells of one; its Details open from here. */
+	const pointedEntity = $derived.by(() => {
+		if (ghost || hold || !pointed || editor.placingId) return undefined;
+		const [top] = pointed.found;
+		if (!top) return undefined;
+		return editor.entity(editor.routeListing(top.routeId)?.entityId ?? top.entityId);
+	});
 	/** The description as words alone, for a screen reader: each mention by the name it bears now. */
 	const spoken = $derived(
-		(described ?? [])
-			.map((part) => ('text' in part ? part.text : (editor.entity(part.mention)?.name ?? part.name)))
-			.join(''),
+		plainText(readDescription(described ?? []), (part) => editor.entity(part.mention)?.name ?? part.name),
 	);
 	const position = $derived.by(() => {
 		if (ghost) {
@@ -122,11 +132,8 @@
 		data-slot="point-cue"
 	>
 		<!-- No space stands after the words where nothing is said of the thing: the cue reads as its words alone. -->
-		<div class="whitespace-nowrap">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</div>{#if described}
-			<!-- Its rule runs the cue's full width, as a panel's do; its words keep the cue's own margins. -->
-			<div class="-mx-2 mt-1 line-clamp-6 max-w-68 border-t px-2 pt-1 leading-4" data-slot="point-cue-description">
-				<DescriptionText {editor} parts={described} />
-			</div>
+		<div class="whitespace-nowrap">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</div>{#if pointedEntity}<ThingSummary {editor} entity={pointedEntity} />{/if}{#if pointedEntity && editor.stage !== 'terrain'}
+			<div class="text-fg-muted -mx-2 mt-1 border-t px-2 pt-1 leading-4" data-slot="point-cue-details"><KeyedText words={DETAILS_PROMPT} /></div>
 		{/if}
 	</div>
 {/if}

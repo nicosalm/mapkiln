@@ -12,6 +12,8 @@ export type AdminAction =
 	| 'account.remove_photo'
 	| 'account.clear_bio'
 	| 'account.clear_website'
+	| 'account.reset_display_name'
+	| 'account.reset_username'
 	| 'entitlement.grant'
 	| 'entitlement.end'
 	| 'world.transfer'

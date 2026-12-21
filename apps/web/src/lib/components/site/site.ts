@@ -79,7 +79,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	'/help': {
 		name: 'Help',
 		summary:
-			'What each tool in MapKiln does, the editor’s keyboard shortcuts, and how to export and share a world.',
+			'What each tool in MapKiln does, how names and their Details work, the editor’s keyboard shortcuts, and how to export and share a world.',
 	},
 	'/terms': {
 		name: 'Terms of Service',

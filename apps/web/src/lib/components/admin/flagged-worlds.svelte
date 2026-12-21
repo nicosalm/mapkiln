@@ -76,7 +76,7 @@
 									<ReasonAction
 										label="Take down for copyright"
 										title="Take down “{world.name}” for {flag.notice.name}’s notice"
-										says="The world becomes private and its owner is emailed the reason, which should say what the notice claims. It is a strike against the owner, and strike {STRIKES_TO_CLOSE} closes their account. Only this notice’s sender is sent the owner’s counter-notice."
+										says="The world becomes private and its owner is emailed the reason, which should say what the notice claims. It counts as a strike against the owner, and {STRIKES_TO_CLOSE} strikes close their account. If the owner sends a counter-notice, it goes only to this notice’s sender."
 										action="?/takeDownForCopyright"
 										fields={{ [WORLD_FORM.world]: world.id, [WORLD_FORM.notice]: flag.id }}
 										destructive
@@ -101,9 +101,9 @@
 					<!-- A world already taken down is not taken down again: what waits on it is dismissed. -->
 					{#if !world.takenDown}
 						<ReasonAction
-							label="Take down"
-							title="Take down “{world.name}”"
-							says="The world becomes private: it leaves the gallery, its link stops working and its owner is emailed the reason."
+							label="Take down for the terms"
+							title="Take down “{world.name}” for breaking the terms"
+							says="The world becomes private. It leaves the gallery, its link stops working and its owner is emailed the reason."
 							action="?/takeDown"
 							fields={{ [WORLD_FORM.world]: world.id }}
 							destructive

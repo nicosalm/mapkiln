@@ -35,7 +35,7 @@
 	<WorldPicture {preview} />
 	<div class="flex flex-1 flex-col gap-3 p-4">
 		<div class="flex flex-col gap-1">
-			<h2 class="truncate text-sm font-medium">{world.name}</h2>
+			<h2 class="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{world.name}</h2>
 			<p class="text-fg-muted text-xs">
 				This world was moved to the trash {relativeTime(movedAt, now)}, and will be deleted permanently after {DAY.format(keptInTrashThrough(movedAt))}.
 			</p>

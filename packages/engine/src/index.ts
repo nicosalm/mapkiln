@@ -66,6 +66,7 @@ export { SHEET_PARTS, type SheetInput, type SheetPart } from './sheet';
 export { type StarterLayers, starterContinent } from './starter';
 export { type StrokeSample, strokeBand, strokeShape } from './stroke';
 export { FoldCache, type SurfaceOp, type SurfaceValue } from './surface';
+export { latitudeAt } from './terrain/climate';
 export type { Summit } from './terrain/heightfield';
 export {
 	LONE_PEAK_OF_LARGEST,

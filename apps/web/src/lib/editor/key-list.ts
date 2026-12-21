@@ -62,6 +62,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			bound('Show the grid as lines, as dots or not at all', 'grid'),
 			{ label: 'Pan while held', keys: keyCap('Space') },
 			bound('Find a name', 'find'),
+			bound('Open or close the Details of the name at the pointer, or the one selected', 'details'),
 			bound(KEYS_LABEL, 'keys'),
 		],
 	};
@@ -139,7 +140,6 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 				bound('Larger', 'barLarger'),
 				bound('Reset size', 'barSize'),
 				bound('Default placement', 'barDefault'),
-				bound('Description', 'barDescribe'),
 			],
 		},
 		{

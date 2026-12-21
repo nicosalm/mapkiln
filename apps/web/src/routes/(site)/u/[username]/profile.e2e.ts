@@ -48,11 +48,9 @@ test('the account menu leads to one’s profile, which shows its listed worlds b
 
 	await page.getByRole('link', { name: 'Account settings' }).click();
 	await page.getByLabel('Bio').fill('Maps of cold seas.');
-	await page.getByLabel('Bio').press('Enter');
-	await expect(page.getByText('Bio saved')).toBeVisible();
 	await page.getByLabel('Website').fill('ada.example/maps');
 	await page.getByLabel('Website').press('Enter');
-	await expect(page.getByText('Website saved')).toBeVisible();
+	await expect(page.getByText('Profile saved')).toBeVisible();
 
 	const visitor = await (await browser.newContext()).newPage();
 	await visitor.goto(`/u/${username.toUpperCase()}`);

@@ -1,7 +1,7 @@
 <!--
-	A button in the top bar that opens a menu. Its tooltip names it and keeps out of the menu's way
-	while that is open. A `labelled` button says its name itself where the bar has room, and its
-	tooltip says it only where it does not.
+	A button in a bar or a panel's header that opens a menu. Its tooltip names it and keeps out of
+	the menu's way while that is open. A `labelled` button says its name itself where the bar has
+	room, and its tooltip says it only where it does not.
 -->
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';

@@ -1,9 +1,9 @@
 <!--
 	The world's name in the editor's bar. Whoever may change the world renames it where it is read
 	(naming is pointing): a click makes the name a field, Enter or leaving the field gives what
-	was typed, and Escape gives it up. A name emptied stays as it was. Where the world has more of
-	its own words to set, its subtitle and its description, the name opens a menu of them, Rename
-	first.
+	was typed, and Escape gives it up. A name emptied stays as it was. Where the world also has a
+	description to set, for the gallery and its link, the name opens a menu of Rename and Edit
+	description. The subtitle is part of the map, so it is set from the Style menu.
 -->
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
@@ -17,19 +17,16 @@
 	let {
 		name,
 		onrename,
-		onsubtitle,
 		ondescribe,
 	}: {
 		name: string;
 		/** Absent where the person may not rename the world. */
 		onrename?: (name: string) => void;
-		/** Opens the subtitle's dialog; absent where the person may not set it. */
-		onsubtitle?: () => void;
 		/** Opens the description's dialog; absent for a world with none to set, a guest's. */
 		ondescribe?: () => void;
 	} = $props();
 
-	const menu = $derived(onrename !== undefined && (onsubtitle !== undefined || ondescribe !== undefined));
+	const menu = $derived(onrename !== undefined && ondescribe !== undefined);
 
 	const HEADING = 'min-w-0 text-sm font-semibold tracking-tight';
 	const RENAME = 'Rename';
@@ -109,8 +106,7 @@
 				}}
 			>
 				<DropdownMenu.Item onSelect={start}>{RENAME}</DropdownMenu.Item>
-				{#if onsubtitle}<DropdownMenu.Item onSelect={onsubtitle}>Edit subtitle...</DropdownMenu.Item>{/if}
-				{#if ondescribe}<DropdownMenu.Item onSelect={ondescribe}>Edit description...</DropdownMenu.Item>{/if}
+				<DropdownMenu.Item onSelect={ondescribe}>Edit description...</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	</h1>

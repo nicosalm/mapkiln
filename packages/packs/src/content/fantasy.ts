@@ -36,6 +36,35 @@ export const fantasyPack: ContentPack = {
 			{ id: 'trail', label: 'Trail', noun: 'trail', profile: 'trail' },
 		],
 	},
+	details: {
+		common: [{ id: 'aka', label: 'Also known as', type: 'text' }],
+		byType: {
+			settlement: [
+				{ id: 'population', label: 'Population', type: 'number' },
+				{ id: 'ruler', label: 'Ruler', type: 'text' },
+				{ id: 'founded', label: 'Founded', type: 'text' },
+				{
+					id: 'partOf',
+					label: 'Part of',
+					type: 'entity',
+					targets: ['settlement', 'polity'],
+					inverse: 'Constituents',
+				},
+			],
+			polity: [
+				{
+					id: 'capital',
+					label: 'Capital',
+					type: 'entity',
+					targets: ['settlement'],
+					inverse: 'Capital of',
+				},
+				{ id: 'ruler', label: 'Ruler', type: 'text' },
+				{ id: 'government', label: 'Government', type: 'text' },
+				{ id: 'demonym', label: 'Demonym', type: 'text' },
+			],
+		},
+	},
 	starter: {
 		range: 'mountains',
 		hills: 'hills',

@@ -9,6 +9,7 @@
 	import { PAGE_PARAMS } from '#lib/admin/paging.js';
 	import Avatar from '#lib/components/account/avatar.svelte';
 	import Paged from '#lib/components/admin/paged.svelte';
+	import ClippedText from '#lib/components/clipped-text.svelte';
 	import { tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -60,13 +61,23 @@
 						<!-- One line each, cut where long: the account's own page shows them whole. -->
 						<span class="flex min-w-0 flex-1 flex-col gap-0.5">
 							<span class="flex min-w-0 items-center gap-2">
-								<span class="truncate font-medium">{account.displayName ?? account.email ?? account.id}</span>
+								<ClippedText text={account.displayName ?? account.email ?? account.id}>
+									{#snippet element({ reveal })}
+										<span {@attach reveal} class="truncate font-medium">{account.displayName ?? account.email ?? account.id}</span>
+									{/snippet}
+								</ClippedText>
 								{#if account.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
 								{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
 							</span>
 							<span class="text-fg-muted flex min-w-0 gap-x-4 text-xs">
 								<span class="shrink-0">@{account.username}</span>
-								{#if account.displayName && account.email}<span class="truncate">{account.email}</span>{/if}
+								{#if account.displayName && account.email}
+									<ClippedText text={account.email}>
+										{#snippet element({ reveal })}
+											<span {@attach reveal} class="truncate">{account.email}</span>
+										{/snippet}
+									</ClippedText>
+								{/if}
 							</span>
 						</span>
 						<span class="text-fg-muted flex shrink-0 flex-col items-end gap-0.5 text-xs max-sm:hidden">

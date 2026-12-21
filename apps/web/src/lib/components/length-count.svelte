@@ -10,6 +10,6 @@
 	const length = $derived([...value].length);
 </script>
 
-<span {id} class={['text-xs tabular-nums', length >= max ? 'text-danger-text' : 'text-fg-muted', length < max * NEAR_SHARE && 'sr-only']}>
+<span {id} class={['shrink-0 text-xs whitespace-nowrap tabular-nums', length >= max ? 'text-danger-text' : 'text-fg-muted', length < max * NEAR_SHARE && 'sr-only']}>
 	{length}/{max} characters
 </span>

@@ -125,15 +125,20 @@ test('a name set on the account page shows in the menu, and a passkey added ther
 	).toBeVisible();
 	const run = crypto.randomUUID().slice(0, 8);
 	const name = `Ada ${run}`;
-	const nameForm = page.locator('form', { has: page.getByLabel('Display name') });
 	await page.getByLabel('Display name').fill(name);
-	await nameForm.getByRole('button', { name: 'Save' }).click();
-	await expect(nameForm.getByRole('button', { name: 'Save' })).toBeDisabled();
-	const usernameForm = page.locator('form', { has: page.getByLabel('Username') });
-	await page.getByLabel('Username').fill(`Ada_${run}`);
-	await expect(page.getByLabel('Username')).toHaveValue(`ada_${run}`);
-	await usernameForm.getByRole('button', { name: 'Save' }).click();
-	await expect(usernameForm.getByRole('button', { name: 'Save' })).toBeDisabled();
+	await page.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByText('Profile saved')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Save changes' })).toHaveAttribute(
+		'aria-disabled',
+		'true',
+	);
+	await page.getByRole('button', { name: 'Change username' }).click();
+	const usernameDialog = page.getByRole('dialog', { name: 'Change username' });
+	await usernameDialog.getByLabel('Username').fill(`Ada_${run}`);
+	await expect(usernameDialog.getByLabel('Username')).toHaveValue(`ada_${run}`);
+	await usernameDialog.getByRole('button', { name: 'Change username' }).click();
+	await expect(usernameDialog).toBeHidden();
+	await expect(page.getByText(`@ada_${run}`)).toBeVisible();
 	await accountButton(page).click();
 	await expect(page.getByRole('menu').getByText(name)).toBeVisible();
 	await expect(page.getByRole('menu').getByText(`@ada_${run}`)).toBeVisible();
@@ -163,7 +168,7 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await signInWithCode(page, email);
 	await expect(page).toHaveURL(/\/account$/);
 	await page.getByRole('button', { name: 'Turn on' }).click();
-	const key = await page.getByLabel('Key').inputValue();
+	const key = await page.getByLabel('Key', { exact: true }).inputValue();
 	expect(key).toMatch(/^[A-Z2-7]+=*$/);
 	await expect
 		.poll(() =>
@@ -192,5 +197,10 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await appCode.fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page).toHaveURL(/\/account$/);
-	await expect(page.getByRole('button', { name: 'Turn off' })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Turn off' }).click();
+	const confirm = page.getByRole('alertdialog', { name: 'Turn off two-factor authentication?' });
+	await confirm.getByRole('button', { name: 'Turn off' }).click();
+	await expect(page.getByText('Two-factor authentication turned off')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible();
 });

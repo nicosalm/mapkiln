@@ -64,7 +64,7 @@
 
 {#snippet lastUsedTag(method: SignInMethod)}
 	{#if lastUsed === method}
-		<span class="bg-surface text-fg-muted absolute -top-2 right-3 rounded-full border px-2 text-xs leading-4 font-normal">Last used</span>
+		<span class="bg-surface text-fg-muted absolute -top-2 right-3 rounded-md border px-1.5 text-xs leading-4 font-normal">Last used</span>
 	{/if}
 {/snippet}
 

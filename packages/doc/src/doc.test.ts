@@ -7,6 +7,7 @@ import {
 	describeEntity,
 	drawRoute,
 	InvalidCommandError,
+	keptDescription,
 	movePeak,
 	movePoint,
 	moveSeed,
@@ -39,6 +40,7 @@ import {
 } from './commands';
 import { MIGRATIONS, migrate, NewerSchemaError } from './migrate';
 import { type NamedEntity, readWorld } from './read';
+import type { DescriptionPart } from './schema';
 import {
 	MAX_DESCRIPTION_LENGTH,
 	MAX_NAME_LENGTH,
@@ -92,6 +94,7 @@ describe('world document', () => {
 			points: [],
 			routes: [],
 			entities: [],
+			customFields: [],
 			style: STYLE,
 			typeface: 'sans',
 			sheet: [],
@@ -1581,6 +1584,44 @@ describe('descriptions', () => {
 		expect(of(doc, 'e_holt')).toBeUndefined();
 		session.undo.undo();
 		expect(of(doc, 'e_holt')).toEqual([{ text: 'A mill town.' }]);
+	});
+
+	it('tidies whitespace as a text field does: one blank line at most, nothing at a line’s end', () => {
+		const { doc, session } = world();
+		describeEntity(session, {
+			id: 'e_holt',
+			description: [
+				{ text: '\n\n  A mill town.  \r\n\r\n\r\n\n\nIts mill \t\nstands by ' },
+				{ mention: 'e_wick', name: 'Wick' },
+				{ text: ' road.\n\n\n\n' },
+			],
+		});
+		expect(of(doc, 'e_holt')).toEqual([
+			{ text: 'A mill town.\n\nIts mill\nstands by ' },
+			{ mention: 'e_wick', name: 'Wick' },
+			{ text: ' road.' },
+		]);
+	});
+
+	it('keeps whatever whitespace it is given tidy, and leaves a tidy description as it is', () => {
+		const words = fc.stringMatching(/^[a-z \t\r\n]{0,40}$/);
+		const part = fc.oneof(
+			words.map((text): DescriptionPart => ({ text })),
+			fc.constant<DescriptionPart>({ mention: 'e_wick', name: 'Wick' }),
+		);
+		fc.assert(
+			fc.property(fc.array(part, { maxLength: 6 }), (parts) => {
+				const kept = keptDescription(parts);
+				for (const each of kept) {
+					if (!('text' in each)) continue;
+					expect(each.text).not.toMatch(/\r|[ \t]\n|\n{3,}/);
+				}
+				expect(keptDescription(kept)).toEqual(kept);
+				expect(kept.filter((each) => 'mention' in each)).toHaveLength(
+					parts.filter((each) => 'mention' in each).length,
+				);
+			}),
+		);
 	});
 
 	it('joins runs of text, trims its ends, and keeps a mention by its id and the name it had', () => {

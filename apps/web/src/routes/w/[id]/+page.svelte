@@ -50,7 +50,6 @@
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
 	import StyleMenu from '#lib/editor/style-menu.svelte';
-	import SubtitleDialog from '#lib/editor/subtitle-dialog.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import VersionHistory from '#lib/editor/version-history.svelte';
@@ -203,8 +202,7 @@
 	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
 	 * History needs no room: it is read and kept through Postgres and the app's server.
 	 */
-	/** Whether the subtitle's or the description's dialog is open, from the world's name. */
-	let subtitling = $state(false);
+	/** Whether the description's dialog is open, from the world's name. */
 	let describing = $state(false);
 	const historyClient = $derived.by(() => {
 		if (current.status !== 'ready') return undefined;
@@ -501,14 +499,20 @@
 				[SHORTCUTS.barLarger]: run((editor) => editor.resizeBar(1), held),
 				[SHORTCUTS.barSize]: run((editor) => editor.resizeBar(0)),
 				[SHORTCUTS.barDefault]: run((editor) => editor.resetBar()),
-				[SHORTCUTS.barDescribe]: run((editor) => editor.describeBarName()),
+				[SHORTCUTS.details]: run((editor) => editor.toggleDetails()),
 				[SHORTCUTS.peakShape]: run((editor) => editor.toggleBarShape()),
 				// Escape backs out of the innermost thing first: a press under way, a line measured,
-				// what is being placed or is selected; only with nothing else does the panel close.
+				// a thing's Details, what is being placed or is selected; only with nothing else does
+				// the panel close.
 				Escape: run((editor) => {
 					const pressed = canvas?.cancelStroke() ?? false;
 					const measured = editor.clearMeasurement();
-					if (pressed || measured || editor.escape()) return;
+					if (pressed || measured) return;
+					if (editor.detailsId !== undefined) {
+						editor.closeDetails();
+						return;
+					}
+					if (editor.escape()) return;
 					if (historyOpen) closeHistory();
 					else closePanel(editor);
 				}),
@@ -573,10 +577,8 @@
 			<WorldTitle
 				name={editor.name}
 				onrename={editor.canEdit ? (name) => void rename(editor, name) : undefined}
-				onsubtitle={editor.canEdit ? () => (subtitling = true) : undefined}
 				ondescribe={historyClient ? () => (describing = true) : undefined}
 			/>
-			<SubtitleDialog {editor} bind:open={subtitling} />
 			{#if historyClient}
 				<DescriptionDialog client={historyClient} worldId={editor.world.summary.id} bind:open={describing} />
 			{/if}

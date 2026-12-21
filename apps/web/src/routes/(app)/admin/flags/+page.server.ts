@@ -206,7 +206,7 @@ export const actions: Actions = {
 		const { adminId, service, world } = await asked(event);
 		if (!world) return fail(HTTP.invalid, { message: NO_REASON });
 		const mail = env.EMAIL;
-		if (!mail) return fail(HTTP.invalid, { message: 'This copy of MapKiln sends no email.' });
+		if (!mail) return fail(HTTP.invalid, { message: 'Email is not set up on this server.' });
 		const sentTo = await audited(
 			service,
 			adminId,

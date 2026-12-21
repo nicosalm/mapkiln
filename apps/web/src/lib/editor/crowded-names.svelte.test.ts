@@ -171,7 +171,7 @@ describe('a name the map has no room for', () => {
 });
 
 describe('the outline’s marks on a name not on the map', () => {
-	it('say a name has no room, or is hidden, to those who edit, and nothing in View', async () => {
+	it('say a name is hidden to those who edit, and nothing in View; no room is the map’s to show', async () => {
 		const { editor } = await packed();
 		const hidden = editor.entities.find(({ id }) => editor.nameLabel(id));
 		if (!hidden) throw new Error('no name on the map to hide');
@@ -183,11 +183,10 @@ describe('the outline’s marks on a name not on the map', () => {
 		render(EditorPart, { component: OutlinePanel, editor });
 		const row = (id: string) =>
 			page.getByRole('button', { name: new RegExp(`^${editor.entity(id)?.name}`) });
-		await expect.element(row(crowded)).toHaveAccessibleName(/no room on the map/);
-		await expect.element(row(hidden.id)).toHaveAccessibleName(/name hidden/);
+		await expect.element(row(crowded)).not.toHaveAccessibleName(/hidden/);
+		await expect.element(row(hidden.id)).toHaveAccessibleName(/Name hidden on the map/);
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		editor.stage = 'view';
-		await expect.element(row(crowded)).not.toHaveAccessibleName(/no room on the map/);
-		await expect.element(row(hidden.id)).not.toHaveAccessibleName(/name hidden/);
+		await expect.element(row(hidden.id)).not.toHaveAccessibleName(/Name hidden on the map/);
 	});
 });

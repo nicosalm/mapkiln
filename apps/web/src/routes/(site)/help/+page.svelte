@@ -1,21 +1,22 @@
 <!--
-	Help (PLAN D98): how a map is begun, what each tool does, the editor's keys, exporting and
-	sharing. The stages, the tools and the keys are read from the editor's own lists, so the page
-	says what the editor does. Its other copy is a draft under PLAN D96; the red notes mark what
-	is still to come and are removed before launch.
+	Help (PLAN D98): how a map is begun, what each tool does, names and their Details, the Style
+	menu and the world's settings, the editor's keys, exporting and sharing. The stages, the tools,
+	the keys, the styles, the sheet's parts and the settings' groups are read from the editor's own
+	lists, so the page says what the editor does.
 -->
 <script lang="ts">
-	import { DEFAULT_CONTENT_PACK } from '@map/packs';
+	import { DEFAULT_CONTENT_PACK, SETTING_GROUPS, STYLE_PACKS } from '@map/packs';
+	import { TYPEFACES } from '@map/text';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle, WORLDS_PATH } from '#lib/components/site/site.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
 	import { keyGroups } from '#lib/editor/key-list.js';
 	import KeyList from '#lib/editor/key-list.svelte';
 	import KeyedText from '#lib/editor/keyed-text.svelte';
 	import ShortcutHint from '#lib/editor/shortcut-hint.svelte';
 	import { SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { STAGES } from '#lib/editor/stages.js';
+	import { MENU_PARTS, PART_LABELS, TYPEFACE_NAMES } from '#lib/editor/style-parts.js';
 	import { TOOLS, type ToolDef, toolHint, toolLabel } from '#lib/editor/tools.js';
 	import { IMAGE_SIZES } from '#lib/export/sizes.js';
 	import { PAGE_CARD } from '#lib/styles/surfaces.js';
@@ -24,10 +25,12 @@
 	const SECTIONS = [
 		{ id: 'start', label: 'Getting started' },
 		{ id: 'tools', label: 'Tools' },
+		{ id: 'names', label: 'Names and Details' },
+		{ id: 'style', label: 'Style' },
+		{ id: 'settings', label: 'World settings' },
 		{ id: 'keys', label: 'Keyboard shortcuts' },
 		{ id: 'export', label: 'Export' },
 		{ id: 'sharing', label: 'Sharing' },
-		{ id: 'questions', label: 'Questions' },
 	] as const;
 
 	/** The tools are called what the content pack a new world names calls them. */
@@ -50,6 +53,10 @@
 		TOOLS.filter((tool) => tool.options).map((tool) => toolLabel(tool, content)),
 	);
 	const sizes = any.format(IMAGE_SIZES.map((size) => size.label));
+	const styles = all.format(STYLE_PACKS.map((style) => style.name));
+	const typefaces = all.format(TYPEFACES.map((typeface) => TYPEFACE_NAMES[typeface]));
+	const parts = all.format(MENU_PARTS.map((part) => PART_LABELS[part]));
+	const settingGroups = all.format(SETTING_GROUPS.map((group) => group.label.toLowerCase()));
 
 	/**
 	 * A group of terms as a tile (PLAN D131): its name in a bar over rows set apart by rules, each
@@ -68,10 +75,6 @@
 <PolicyPage title="Help" sections={SECTIONS}>
 	{#snippet intro()}
 		<p>{PUBLIC_PAGE_WORDS[HELP].summary}</p>
-		<TodoNote>
-			Draft. The stages, tools and keys below are read from the editor itself; the rest is written from PLAN D98 and waits
-			for Nico’s read (D96).
-		</TodoNote>
 	{/snippet}
 
 	<PolicySection id="start" title="Getting started">
@@ -125,6 +128,44 @@
 		</p>
 	</PolicySection>
 
+	<PolicySection id="names" title="Names and Details">
+		<p>
+			In Places, click a place on the map and type its name. The Outline, at the right, lists every name. Sort, in its
+			header, lists them by category, by name or by distance from the middle of the view. Click a row to select its name,
+			and double-click it to bring the name to the middle of the view.
+		</p>
+		<p>
+			Every name has Details, a page beside the Outline with a description and facts such as its population or its
+			ruler. The arrow at a row’s left opens them, as does <ShortcutHint binding={SHORTCUTS.details} /> for the name
+			under the pointer or the one selected. Where nothing is written in them yet, a + in the arrow’s place opens them
+			ready to write in.
+		</p>
+		<p>
+			In a description, type @ to mention another name on the map: the mention links to that name’s Details. Write
+			<code>**bold**</code>, <code>*italic*</code>, a line starting with <code>-</code> for a list and one starting with
+			<code>##</code> for a heading.
+		</p>
+		<p>
+			Add field gives names a field of the world’s own, for words or a number: for that name alone, or for every name
+			like it, such as every village or every settlement.
+		</p>
+		<p>Find, at <ShortcutHint binding={SHORTCUTS.find} />, finds a name and brings it into view.</p>
+	</PolicySection>
+
+	<PolicySection id="style" title="Style">
+		<p>
+			Style, in the top bar, chooses how the map is drawn: {styles}. It also chooses the typeface the names are set in,
+			{typefaces}, and the parts of the sheet shown round the map: {parts}.
+		</p>
+	</PolicySection>
+
+	<PolicySection id="settings" title="World settings">
+		<p>
+			In Terrain, World settings set the world’s {settingGroups}. Each says what it changes, and Reset puts it back to its
+			default.
+		</p>
+	</PolicySection>
+
 	<PolicySection id="keys" title="Keyboard shortcuts">
 		<p>The editor shows this list at <ShortcutHint binding={SHORTCUTS.keys} />.</p>
 		<div class="text-base"><KeyList groups={keyGroups(content)} id="help-keys" class="sm:columns-2" framed /></div>
@@ -165,12 +206,5 @@
 			Version history keeps a version of a world each day it is edited, and lets you save a named version. Restoring a
 			version adds it as a new change, so it can be undone.
 		</p>
-	</PolicySection>
-
-	<PolicySection id="questions" title="Questions">
-		<TodoNote>
-			The questions people ask, written once there are some, and where to write with one that is not here: the support
-			address and the Contact page (PLAN D93, D98).
-		</TodoNote>
 	</PolicySection>
 </PolicyPage>

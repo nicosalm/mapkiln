@@ -167,9 +167,9 @@ select is(
   'clearing the bio leaves the website, which the admin area shows'
 );
 select throws_ok(
-  $$ select public.admin_clear_profile(current_setting('t.ada')::uuid, 'display_name') $$,
+  $$ select public.admin_clear_profile(current_setting('t.ada')::uuid, 'photo') $$,
   '23514', null,
-  'and nothing but a bio or a website is cleared so'
+  'and nothing but a profile''s text is cleared so'
 );
 select tests.act_as(current_setting('t.ada')::uuid);
 update public.profiles set bio = null, website = null where id = current_setting('t.ada')::uuid;

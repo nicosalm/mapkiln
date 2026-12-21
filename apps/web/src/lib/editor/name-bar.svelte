@@ -11,7 +11,7 @@
 	import AArrowUpIcon from '@lucide/svelte/icons/a-arrow-up';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
-	import NotebookPenIcon from '@lucide/svelte/icons/notebook-pen';
+	import PanelLeftOpenIcon from '@lucide/svelte/icons/panel-left-open';
 	import PinOffIcon from '@lucide/svelte/icons/pin-off';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -20,7 +20,6 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { FLOAT_CARD, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
-	import DescriptionCard from './description-card.svelte';
 	import type { Editor } from './editor.svelte';
 	import { isLine, isPoint } from './names';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -41,16 +40,9 @@
 
 	let width = $state(0);
 	let height = $state(0);
-	let cardWidth = $state(0);
-	let cardHeight = $state(0);
 
 	const entity = $derived(editor.barName);
-	const describing = $derived(entity !== undefined && editor.describing === entity.id);
-	/**
-	 * Whether the description was being written as Description was pressed: the press takes the
-	 * keyboard from it, which keeps it and closes it, and the click must not open it again.
-	 */
-	let keptByPress = false;
+	const detailed = $derived(entity !== undefined && editor.detailsId === entity.id);
 	const over = $derived(entity && editor.nameBarAt(entity));
 	const hidden = $derived(entity ? editor.labelOf(entity.id)?.hidden === true : false);
 	const scale = $derived(entity ? editor.nameScale(entity.id) : 1);
@@ -73,14 +65,6 @@
 		if (!over) return 0;
 		const above = over.top - NAME_BAR_GAP_PX - height;
 		return above >= NAME_BAR_GAP_PX ? above : over.bottom + NAME_BAR_GAP_PX;
-	});
-	/** Where the description is written: under the label and the bar, or over them where the canvas ends below. */
-	const cardTop = $derived.by(() => {
-		if (!over) return 0;
-		const under = Math.max(over.bottom, top + height) + NAME_BAR_GAP_PX;
-		const above = Math.min(over.top, top) - NAME_BAR_GAP_PX - cardHeight;
-		const fitsUnder = under + cardHeight <= editor.viewport.heightPx - NAME_BAR_GAP_PX;
-		return fitsUnder || above < NAME_BAR_GAP_PX ? under : above;
 	});
 	const resetLabel = $derived(reset === 'reach' ? 'Default reach' : 'Default placement');
 </script>
@@ -164,34 +148,14 @@
 			/>
 		{/if}
 		<Separator orientation="vertical" class={GROUP_GAP} />
-		<span
-			class="inline-flex"
-			onpointerdowncapture={() => {
-				keptByPress = describing;
-			}}
-		>
-			<ToolButton
-				label="Description"
-				icon={NotebookPenIcon}
-				binding={SHORTCUTS.barDescribe}
-				side="top"
-				pressed={describing}
-				onclick={() => {
-					if (!keptByPress) editor.describeBarName();
-					keptByPress = false;
-				}}
-			/>
-		</span>
+		<ToolButton
+			label="Details"
+			icon={PanelLeftOpenIcon}
+			binding={SHORTCUTS.details}
+			side="top"
+			pressed={detailed}
+			onclick={() => (detailed ? editor.closeDetails() : editor.openDetails(entity.id))}
+		/>
 		<span class="sr-only" aria-live="polite">{`Set at ${timesOf(scale)}${hidden ? ', hidden' : ''}`}</span>
 	</div>
-	{#if describing}
-		<div
-			class="absolute top-0 left-0 z-10"
-			style:transform="translate({centered(cardWidth)}px, {cardTop}px)"
-			bind:clientWidth={cardWidth}
-			bind:clientHeight={cardHeight}
-		>
-			<DescriptionCard {editor} {entity} />
-		</div>
-	{/if}
 {/if}

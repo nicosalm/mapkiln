@@ -59,6 +59,7 @@ import {
 	FEATURE_ANCHOR,
 	FEATURE_KEYS,
 	featuresMap,
+	fieldDefsMap,
 	LABEL_KEYS,
 	layerOps,
 	META_KEYS,
@@ -103,6 +104,7 @@ export function createSession(doc: Y.Doc, userId: string): Session {
 			doc.getMap(ROOT.entities),
 			patchesMap(doc),
 			settingsMap(doc),
+			doc.getMap(ROOT.fieldDefs),
 			// Only what a session's own commands write here is undone: the style, never the schema.
 			metaMap(doc),
 		],
@@ -142,7 +144,7 @@ function validClass(classId: unknown): classId is string {
 	return typeof classId === 'string' && classId.length > 0 && classId.length <= MAX_CLASS_ID_LENGTH;
 }
 
-function validId(id: unknown): id is string {
+export function validId(id: unknown): id is string {
 	return typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH;
 }
 
@@ -351,7 +353,7 @@ function newEntity(type: string, name: string, locator: LocatorRecord): Y.Map<un
 	return entity;
 }
 
-function entityOf(doc: Y.Doc, id: string): Y.Map<unknown> {
+export function entityOf(doc: Y.Doc, id: string): Y.Map<unknown> {
 	const entity = entitiesMap(doc).get(id);
 	if (!(entity instanceof Y.Map)) throw new InvalidCommandError('Nothing has that name to change');
 	return entity;
@@ -393,13 +395,31 @@ export function renameEntity(session: Session, { id, name }: { id: string; name:
  * A description as it is kept: runs of text next to each other joined, empty ones dropped, and
  * the whole trimmed at either end.
  */
-function keptDescription(description: readonly DescriptionPart[]): DescriptionPart[] {
+/** Blank lines past one between paragraphs: three line breaks or more, with nothing between. */
+const EXTRA_BLANK_LINES = /\n{3,}/g;
+/** Spaces and tabs at a line's end, which show nothing. */
+const LINE_END_SPACE = /[ \t]+\n/g;
+const OTHER_LINE_BREAKS = /\r\n?/g;
+
+/**
+ * A description as it is kept, its whitespace tidied as text fields keep it: one kind of line
+ * break, nothing at a line's end, at most one blank line between paragraphs, and nothing at the
+ * start or the end. Words beside a mention keep their spaces.
+ */
+export function keptDescription(description: readonly DescriptionPart[]): DescriptionPart[] {
 	const parts: DescriptionPart[] = [];
 	for (const part of description) {
 		const last = parts.at(-1);
 		if ('mention' in part) parts.push({ mention: part.mention, name: part.name });
 		else if (last && 'text' in last) last.text += part.text;
 		else parts.push({ text: part.text });
+	}
+	for (const part of parts) {
+		if (!('text' in part)) continue;
+		part.text = part.text
+			.replace(OTHER_LINE_BREAKS, '\n')
+			.replace(LINE_END_SPACE, '\n')
+			.replace(EXTRA_BLANK_LINES, '\n\n');
 	}
 	const first = parts[0];
 	if (first && 'text' in first) first.text = first.text.trimStart();
@@ -418,6 +438,13 @@ export function describeEntity(
 	{ id, description }: { id: string; description: readonly DescriptionPart[] },
 ): void {
 	const entity = entityOf(session.doc, id);
+	const parts = checkedDescription(description);
+	if (!describesAnew(entity, parts)) return;
+	session.doc.transact(() => writeDescription(entity, parts), session.origin);
+}
+
+/** A description as it is kept, once it is found to fit: throws where it does not. */
+export function checkedDescription(description: readonly DescriptionPart[]): DescriptionPart[] {
 	const parts = keptDescription(description);
 	let length = 0;
 	let mentions = 0;
@@ -437,12 +464,19 @@ export function describeEntity(
 	if (length > MAX_DESCRIPTION_LENGTH || mentions > MAX_MENTIONS) {
 		throw new InvalidCommandError('That description is too long');
 	}
+	return parts;
+}
+
+/** Whether a checked description reads otherwise than the entity's does now. */
+export function describesAnew(entity: Y.Map<unknown>, parts: readonly DescriptionPart[]): boolean {
 	const now = readDescription(entity.get(ENTITY_KEYS.description)) ?? [];
-	if (JSON.stringify(now) === JSON.stringify(parts)) return;
-	session.doc.transact(() => {
-		if (parts.length === 0) entity.delete(ENTITY_KEYS.description);
-		else entity.set(ENTITY_KEYS.description, parts);
-	}, session.origin);
+	return JSON.stringify(now) !== JSON.stringify(parts);
+}
+
+/** Writes a checked description, inside a transaction the caller holds. */
+export function writeDescription(entity: Y.Map<unknown>, parts: readonly DescriptionPart[]): void {
+	if (parts.length === 0) entity.delete(ENTITY_KEYS.description);
+	else entity.set(ENTITY_KEYS.description, [...parts]);
 }
 
 /** Points an entity's name at another place: its seed moves, its type stays. */
@@ -471,12 +505,50 @@ export function removeEntity(session: Session, id: string): void {
 			? routeFeatures(doc).filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id)
 			: [];
 	const mentioning = mentionsOf(doc, id);
+	const naming = fieldsNaming(doc, id);
+	const ownFields = fieldsOfOnly(doc, id);
 	doc.transact(() => {
 		entitiesMap(doc).delete(id);
 		for (const [featureId] of own) featuresMap(doc).delete(featureId);
 		for (const [, road] of roads) road.delete(FEATURE_KEYS.entityId);
 		for (const [other, description] of mentioning) other.set(ENTITY_KEYS.description, description);
+		for (const [values, field, value] of naming) values.set(field, value);
+		for (const field of ownFields) fieldDefsMap(doc).delete(field);
 	}, session.origin);
+}
+
+/**
+ * Every field value that names a thing under another name than it bears now, as it is to read
+ * once the thing is gone: with the name it bore as it went, as a mention of it does.
+ */
+function fieldsNaming(doc: Y.Doc, id: string): [Y.Map<unknown>, string, unknown][] {
+	const entity = entitiesMap(doc).get(id);
+	const name = entity instanceof Y.Map ? entity.get(ENTITY_KEYS.name) : undefined;
+	if (typeof name !== 'string') return [];
+	const naming: [Y.Map<unknown>, string, unknown][] = [];
+	entitiesMap(doc).forEach((other) => {
+		const values = other instanceof Y.Map ? other.get(ENTITY_KEYS.fields) : undefined;
+		if (!(values instanceof Y.Map)) return;
+		values.forEach((value, field) => {
+			const named = value as { entity?: unknown; name?: unknown } | null;
+			if (named?.entity === id && named.name !== name)
+				naming.push([values, field, { ...named, name }]);
+		});
+	});
+	return naming;
+}
+
+/** The world's own fields asked of this one thing alone: they go with it. */
+function fieldsOfOnly(doc: Y.Doc, id: string): string[] {
+	const fields: string[] = [];
+	fieldDefsMap(doc).forEach((record, field) => {
+		const scope =
+			record instanceof Y.Map
+				? (record.get('scope') as { entity?: unknown } | undefined)
+				: undefined;
+		if (scope?.entity === id) fields.push(field);
+	});
+	return fields;
 }
 
 /**

@@ -15,6 +15,7 @@ import {
 	entitlementRowsOf,
 	freshEmail,
 	makeAccount,
+	makeNamedAccount,
 	remakeAccount,
 	setProfileText,
 	shareWorld,
@@ -56,7 +57,7 @@ async function actWithReason(page: Page, row: Locator, button: string, reason: s
 async function turnOnTwoFactor(page: Page) {
 	await page.goto('/account');
 	await page.getByRole('button', { name: 'Turn on' }).click();
-	const key = await page.getByLabel('Key').inputValue();
+	const key = await page.getByLabel('Key', { exact: true }).inputValue();
 	await page.getByLabel('Code from your app').fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Turn on' }).click();
 	await expect(page.getByRole('button', { name: 'Turn off' })).toBeVisible();
@@ -270,7 +271,7 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 		.getByRole('list', { name: 'Flagged worlds' })
 		.getByRole('listitem')
 		.filter({ hasText: note });
-	await actWithReason(page, flagged, 'Take down', reason);
+	await actWithReason(page, flagged, 'Take down for the terms', reason);
 	await expect(page.getByRole('status')).toHaveText(
 		'Taken down. The owner was emailed the reason.',
 	);
@@ -382,15 +383,16 @@ test('a visitor’s copyright notice is reviewed, the world taken down as a stri
 	);
 });
 
-test('an admin clears an account’s bio and website from its page, each kept in the audit log first', async ({
+test('an admin clears an account’s bio and website and resets its names from its page, each kept in the audit log first', async ({
 	page,
 }) => {
 	await signInAsAdmin(page);
 	const email = freshEmail('bio');
-	const id = await makeAccount(email);
+	await makeNamedAccount(email, 'Cheap Followers');
+	const id = await userIdOf(email);
 	await setProfileText(id, { bio: 'Buy followers here.', website: 'https://spam.example' });
 	await page.goto(`/admin/accounts/${id}`);
-	const facts = page.getByRole('region', { name: 'Account' }).locator('dl');
+	const facts = page.getByRole('region', { name: 'Profile' }).locator('dl');
 	await expect(factOf(facts, 'Bio')).toContainText('Buy followers here.');
 
 	await actWithReason(page, factOf(facts, 'Bio'), 'Clear bio', 'Spam');
@@ -402,10 +404,25 @@ test('an admin clears an account’s bio and website from its page, each kept in
 	await expect(page.getByRole('status').filter({ hasText: 'Website cleared.' })).toBeVisible();
 	await expect(factOf(facts, 'Website')).toHaveText('None');
 
+	await actWithReason(page, factOf(facts, 'Display name'), 'Reset display name', 'Spam');
+	await expect(page.getByRole('status').filter({ hasText: 'Display name reset.' })).toBeVisible();
+	await expect(factOf(facts, 'Display name')).toHaveText('Mapmaker');
+	const username = (await factOf(facts, 'Username').locator('span').first().textContent()) ?? '';
+	await actWithReason(page, factOf(facts, 'Username'), 'Reset username', 'Spam');
+	await expect(page.getByRole('status').filter({ hasText: 'Username reset.' })).toBeVisible();
+	await expect(factOf(facts, 'Username').locator('span').first()).not.toHaveText(username);
+
 	const kept = (await auditedBy(E2E_ADMIN_ID))
 		.filter((row) => row.target_id === id)
 		.map((row) => row.action);
-	expect(kept).toEqual(expect.arrayContaining(['account.clear_bio', 'account.clear_website']));
+	expect(kept).toEqual(
+		expect.arrayContaining([
+			'account.clear_bio',
+			'account.clear_website',
+			'account.reset_display_name',
+			'account.reset_username',
+		]),
+	);
 });
 
 test('an admin makes a batch of codes, one followed from its link puts an account on its tier and lists it as the redeemer, and the batch is deleted but for it, each kept in the audit log first', async ({
@@ -442,7 +459,7 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 	await redeemer.getByRole('button', { name: 'Redeem' }).click();
 	await expect(redeemer.getByRole('status')).toContainText('Your account is on Supporter until');
 	await redeemer.goto('/account');
-	await expect(redeemer.getByText(/^Supporter until /)).toBeVisible();
+	await expect(redeemer.getByText(/^Supporter, until /)).toBeVisible();
 
 	const another = await (await browser.newContext()).newPage();
 	await signIn(another, freshEmail('another'), '/account');

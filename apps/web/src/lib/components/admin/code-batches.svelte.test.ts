@@ -65,10 +65,10 @@ describe('grant codes in the admin area', () => {
 	it('lists each batch with its tier, how long, until when and how many are redeemed', async () => {
 		await render(CodeBatches, { target: frame(760), props: { batches: BATCHES, hrefOf } });
 		const rows = page.getByRole('list', { name: 'Batches' }).getByRole('listitem');
-		await expect.element(rows.nth(0).getByText('Supporter for 30 days')).toBeVisible();
+		await expect.element(rows.nth(0).getByText('Supporter, for 30 days')).toBeVisible();
 		await expect.element(rows.nth(0).getByText('Redeemable until Jan 31, 2027')).toBeVisible();
 		await expect.element(rows.nth(0).getByText('3 of 20 redeemed')).toBeVisible();
-		await expect.element(rows.nth(1).getByText('Supporter with no end date')).toBeVisible();
+		await expect.element(rows.nth(1).getByText('Supporter, with no end date')).toBeVisible();
 		await expect.element(rows.nth(2).getByText('500 uses per code')).toBeVisible();
 		await expect.element(rows.nth(2).getByText('120 of 500 redeemed')).toBeVisible();
 		await expect.element(rows.nth(0).getByText(/uses per code/)).not.toBeInTheDocument();

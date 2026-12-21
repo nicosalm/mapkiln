@@ -11,6 +11,7 @@
 	import FlagIcon from '@lucide/svelte/icons/flag';
 	import { UNNAMED_USER } from '../account/initials';
 	import type { Mark } from '../account/marks';
+	import ClippedText from '../components/clipped-text.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import PersonMenu from '../reports/person-menu.svelte';
@@ -33,6 +34,7 @@
 		eager = false,
 		onvisibility,
 		reportable = false,
+		byline = true,
 	}: {
 		card: GalleryCard;
 		mark?: Mark;
@@ -44,11 +46,14 @@
 		onvisibility?: (visibility: Visibility) => void;
 		/** Someone signed in who does not own the world may report it and its owner. */
 		reportable?: boolean;
+		/** Shows who owns the world. Left out on the owner's profile, where every card is theirs. */
+		byline?: boolean;
 	} = $props();
 
 	let reporting = $state(false);
 
 	const LISTED: Visibility = 'listed';
+	const menu = $derived(onvisibility !== undefined || reportable);
 	const href = $derived(`/w/${card.id}`);
 	/** The world's picture in the page's color scheme; none until the server has drawn one. */
 	const picture = $derived(cardPicture(card, shownScheme()));
@@ -57,33 +62,50 @@
 <!-- Set in the interface's face, as the world cards of Your worlds are, though the gallery is a page of the site. -->
 <li class="{PAGE_CARD} hover:border-fg-muted group relative flex flex-col font-sans transition-colors">
 	<WorldPicture preview={picture} loading={eager ? 'eager' : 'lazy'} />
-	<div class="flex flex-1 flex-col gap-1 p-4 pr-12 pb-2">
-		<h2 class="truncate text-sm font-medium">
-			<a
-				{href}
-				class="focus-visible:after:ring-focus-ring/50 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3"
-			>
-				{card.name}
-			</a>
+	<div class="flex flex-1 flex-col gap-1 p-4 pb-2">
+		<!-- Two lines, so a long name keeps the words that tell it apart; one word too long for the card breaks. -->
+		<h2 class="text-sm font-medium">
+			<ClippedText text={card.name}>
+				{#snippet element({ reveal })}
+					<a
+						{@attach reveal}
+						{href}
+						class="focus-visible:after:ring-focus-ring/50 line-clamp-2 outline-none [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3"
+					>
+						{card.name}
+					</a>
+				{/snippet}
+			</ClippedText>
 		</h2>
 		{#if card.description}
-			<p class="text-fg-muted line-clamp-2 text-xs">{card.description}</p>
+			<p class="text-fg-muted line-clamp-2 text-xs [overflow-wrap:anywhere]">{card.description}</p>
 		{/if}
-		<div class="mt-auto flex items-center justify-between gap-3 pt-2">
-			<span class="flex min-w-0 items-center gap-2 text-xs">
-				<span class="relative flex"><PersonMenu person={card.owner} {mark} {reportable} /></span>
+		<!-- Room on the right for the card's menu, which stands over the corner. -->
+		<div class={['mt-auto flex items-center gap-3 pt-2', byline ? 'justify-between' : 'justify-end', menu && 'pr-8']}>
+			{#if byline}<span class="flex min-w-0 items-center gap-2 text-xs">
+				<span class="relative flex shrink-0"><PersonMenu person={card.owner} {mark} {reportable} /></span>
 				{#if card.owner.username}
+					{@const ownerHref = profileHref(card.owner.username)}
 					<!-- Above the name's link, which stretches over the card. -->
-					<a
-						href={profileHref(card.owner.username)}
-						class="focus-visible:ring-focus-ring/50 relative truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3"
-					>
-						{card.owner.name ?? UNNAMED_USER}
-					</a>
+					<ClippedText text={card.owner.name ?? UNNAMED_USER}>
+						{#snippet element({ reveal })}
+							<a
+								{@attach reveal}
+								href={ownerHref}
+								class="focus-visible:ring-focus-ring/50 relative truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+							>
+								{card.owner.name ?? UNNAMED_USER}
+							</a>
+						{/snippet}
+					</ClippedText>
 				{:else}
-					<span class="truncate">{card.owner.name ?? UNNAMED_USER}</span>
+					<ClippedText text={card.owner.name ?? UNNAMED_USER}>
+						{#snippet element({ reveal })}
+							<span {@attach reveal} class="truncate">{card.owner.name ?? UNNAMED_USER}</span>
+						{/snippet}
+					</ClippedText>
 				{/if}
-			</span>
+			</span>{/if}
 			<div class="relative flex shrink-0 items-center gap-1">
 				<VoteButton worldName={card.name} votes={card.votes} voted={card.voted} member={card.member} {signInHref} {vote} />
 				{#if reportable}
@@ -93,7 +115,7 @@
 		</div>
 	</div>
 	<!-- Where the world cards of Your worlds keep theirs, so the menu stands in one place on every card. -->
-	{#if onvisibility || reportable}
+	{#if menu}
 		<div class="absolute right-2 bottom-2">
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>

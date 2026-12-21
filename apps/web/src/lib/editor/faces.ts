@@ -90,3 +90,39 @@ export async function fetchEveryFace(): Promise<void> {
 		}),
 	);
 }
+
+/** The family a typeface's map faces go by as type on the page, once `givePage` has given them. */
+export const PAGE_FAMILY: Record<Typeface, string> = {
+	sans: 'Kiln Map Sans',
+	serif: 'Kiln Map Serif',
+	hand: 'Kiln Map Hand',
+};
+/** Each style of a face as the page asks for it. */
+const PAGE_STYLE: Record<FaceStyle, FontFaceDescriptors> = {
+	regular: { weight: '400', style: 'normal' },
+	medium: { weight: '500', style: 'normal' },
+	semibold: { weight: '600', style: 'normal' },
+	italic: { weight: '400', style: 'italic' },
+};
+const given = new Set<Typeface>();
+
+/**
+ * Gives the page a typeface's map faces under its own family, once, so a name on the page (its
+ * Details' title) is set in the face it is set in on the map. A face that fails to load leaves
+ * the page's own sans in its place.
+ */
+export function givePage(typeface: Typeface): void {
+	if (given.has(typeface) || typeof document === 'undefined') return;
+	given.add(typeface);
+	for (const style of FACE_STYLES) {
+		const url = URLS[TYPEFACE_FILES[typeface][style]];
+		if (!url) continue;
+		const font = new FontFace(PAGE_FAMILY[typeface], `url(${url})`, PAGE_STYLE[style]);
+		document.fonts.add(font);
+		font
+			.load()
+			.catch((error: unknown) =>
+				console.warn(`The ${typeface} face could not be given the page`, error),
+			);
+	}
+}

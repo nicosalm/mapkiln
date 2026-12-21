@@ -49,7 +49,7 @@ describe('the list of the editor’s keys', () => {
 		const [tools] = groups;
 		expect(tools?.entries.map((entry) => entry.label)).toEqual(['Select', 'Pan', 'Measure']);
 		const listed = new Set(bindingsOf(false));
-		for (const action of ['undo', 'redo', 'brushSmaller', 'nameHidden', 'barDescribe'] as const) {
+		for (const action of ['undo', 'redo', 'brushSmaller', 'nameHidden'] as const) {
 			expect(listed.has(SHORTCUTS[action])).toBe(false);
 		}
 	});

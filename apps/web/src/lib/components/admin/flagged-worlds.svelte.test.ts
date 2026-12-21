@@ -109,7 +109,7 @@ describe('the flags in the admin area', () => {
 		await render(FlaggedWorlds, { target, props: { worlds: FLAGGED } });
 		await render(TakenDownWorlds, { target, props: { worlds: TAKEN_DOWN } });
 		const flags = page.getByRole('list', { name: 'Flags on Holt' }).getByRole('listitem');
-		await expect.element(flags.nth(0).getByText('Offensive')).toBeVisible();
+		await expect.element(flags.nth(0).getByText('Inappropriate content')).toBeVisible();
 		await expect.element(flags.nth(0).getByText('Slurs in the place names.')).toBeVisible();
 		await expect.element(flags.nth(1).getByText('Spam')).toBeVisible();
 		await expect
@@ -121,9 +121,11 @@ describe('the flags in the admin area', () => {
 
 	it('takes a world down from the keyboard, the reason asked first', async () => {
 		await render(FlaggedWorlds, { target: frame(760), props: { worlds: FLAGGED } });
-		(page.getByRole('button', { name: 'Take down' }).element() as HTMLElement).focus();
+		(
+			page.getByRole('button', { name: 'Take down for the terms' }).element() as HTMLElement
+		).focus();
 		await userEvent.keyboard('{Enter}');
-		const dialog = page.getByRole('dialog', { name: 'Take down “Holt”' });
+		const dialog = page.getByRole('dialog', { name: 'Take down “Holt” for breaking the terms' });
 		await expect.element(dialog.getByLabelText('Reason')).toHaveFocus();
 		await expect.element(dialog.getByLabelText('Reason')).toBeRequired();
 		await expect.element(dialog.getByText(/its owner is emailed the reason/)).toBeVisible();
@@ -141,7 +143,7 @@ describe('the flags in the admin area', () => {
 		await expect.element(notice.getByText('Its coast copies plate 4.')).toBeVisible();
 		await notice.getByRole('button', { name: 'Take down for copyright' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Take down “Carrow” for Rae Marsh’s notice' });
-		await expect.element(dialog.getByText(/strike 3 closes their account/)).toBeVisible();
+		await expect.element(dialog.getByText(/3 strikes close their account/)).toBeVisible();
 		const form = dialog.element().querySelector('form');
 		expect(form?.getAttribute('action')).toBe('?/takeDownForCopyright');
 		expect(form?.querySelector<HTMLInputElement>('input[name="notice"]')?.value).toBe(NOTICE_ID);

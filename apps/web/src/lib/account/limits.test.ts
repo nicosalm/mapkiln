@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { ADMIN_PAGE_MAX } from '../admin/paging';
 import {
 	BIO_MAX_LENGTH,
+	DEFAULT_DISPLAY_NAME,
 	DISPLAY_NAME_MAX_LENGTH,
 	FLAG_NOTE_MAX_LENGTH,
 	FLAGS_PER_DAY,
@@ -39,6 +40,11 @@ function sqlLimit(name: string): number | undefined {
 	const definitions = [...SQL.matchAll(pattern)].map((match) => Number(match[1]));
 	return definitions.at(-1);
 }
+
+it('names an account with no name of its own as Postgres does', () => {
+	const pattern = /function private\.default_display_name\(\)[^$]*\$\$\s*select '([^']+)'/g;
+	expect([...SQL.matchAll(pattern)].at(-1)?.[1]).toBe(DEFAULT_DISPLAY_NAME);
+});
 
 it('holds names and descriptions to the lengths Postgres holds them to', () => {
 	expect(sqlLimit('display_name_max_length')).toBe(DISPLAY_NAME_MAX_LENGTH);

@@ -6,30 +6,37 @@
 	nothing to change them by. Routes have no names: they are listed after the names, each told
 	by the settlements it runs between and by how long it is, to select, bring into view and
 	remove. A click on a row selects it and brings it into view; a double click puts it in the
-	middle of the canvas, as finding a name does. A name with a description opens to it under
-	its row, where each thing it mentions is a link to that thing's row (PLAN M6).
+	middle of the canvas, as finding a name does. The arrow at a named row's left opens its
+	Details beside the outline (PLAN D139).
 -->
 <script lang="ts">
-	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
+	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import ShrinkIcon from '@lucide/svelte/icons/shrink';
+	import PlusIcon from '@lucide/svelte/icons/plus';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { NamedEntity } from '@map/doc';
 	import { NAMED_TYPES } from '@map/engine';
-	import { tick } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import ClippedText from '../components/clipped-text.svelte';
+	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE, ROW_ICON } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
-	import DescriptionText from './description-text.svelte';
+	import { hasDetails } from './details';
+	import DetailsPanel from './details-panel.svelte';
 	import type { Editor, RouteListing } from './editor.svelte';
-	import { capitalized, groupLabel, isLine, isPainted } from './names';
+	import MenuButton from './menu-button.svelte';
+	import { capitalized, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
+	import { byText, isOutlineOrder, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
 	import { formatDistance } from './scale';
-	import { toolLabel, toolPainting, toolsOf } from './tools';
+	import ShortcutHint from './shortcut-hint.svelte';
+	import { SHORTCUTS } from './shortcuts';
+	import { toolPainting } from './tools';
+	import type { Point } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -44,6 +51,8 @@
 		title: string;
 		/** What it is, beside its title: a name's kind, a route's class and length. */
 		note: string;
+		/** Where it lies on the page, where it lies anywhere: what a list by distance measures. */
+		at: Point | undefined;
 		renameLabel: string;
 		removeLabel: string;
 		selected: () => boolean;
@@ -56,7 +65,10 @@
 	const UNPLACED_ID = 'unplaced';
 	const ROUTES_ID = 'routes';
 
-	const text = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+	const text = byText;
+	let order = $state<OutlineOrder>(keptOutlineOrder.read() ?? 'category');
+	/** Whether rows are listed under headings by what they are, which then goes unsaid on each. */
+	const byCategory = $derived(order === 'category');
 	const byName = (a: NamedEntity, b: NamedEntity) => text(a.name, b.name) || (a.id < b.id ? -1 : 1);
 	/** Routes told by settlements first, by what they are told by; then the rest, the longest first. */
 	const byTitle = (a: RouteListing, b: RouteListing) => {
@@ -77,11 +89,18 @@
 		return note.length > 0 ? `the ${route.noun}: ${note}` : `the ${route.noun}`;
 	}
 
+	/** What a name is, beside it: left out where its section's heading says it already (Land, Rivers). */
+	function kindNote(entity: NamedEntity): string {
+		const noun = editor.nounOfEntity(entity);
+		return byCategory && noun === NAME_GROUPS[entity.type].noun ? '' : capitalized(noun);
+	}
+
 	const nameRow = (entity: NamedEntity): Row => ({
 		key: entity.id,
 		entity,
 		title: entity.name,
-		note: capitalized(editor.nounOfEntity(entity)),
+		note: kindNote(entity),
+		at: editor.pageOf(editor.standing(entity)),
 		renameLabel: `Rename ${entity.name}`,
 		removeLabel: `Remove the name ${entity.name}`,
 		selected: () => entity.id === editor.selectedId,
@@ -96,6 +115,7 @@
 		entity: editor.entity(route.entityId),
 		title: route.title ?? route.label,
 		note: noteOf(route),
+		at: editor.routeMiddleOf(route.id),
 		// The button that names a road renames one that has a name.
 		renameLabel: route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`,
 		removeLabel: `Remove ${spoken(route)}`,
@@ -107,41 +127,86 @@
 	});
 
 	const unplaced = $derived(editor.unplaced.toSorted(byName));
-	/** The names by kind, then the routes: roads are listed there, by their names where they have them. */
-	const sections = $derived(
-		[
+	const listedNames = (type: NamedEntity['type'] | undefined) =>
+		editor.entities.filter(
+			(entity) =>
+				(type === undefined ? !isLine(entity.type) : entity.type === type) &&
+				!editor.isUnplaced(entity) &&
+				!editor.isOutsideWorld(entity),
+		);
+	const listedRoutes = () => editor.routeListings.filter((route) => !editor.isRouteOutsideWorld(route.id));
+
+	/**
+	 * By category, the names by kind, then the routes: roads are listed there, by their names where
+	 * they have them. In any other order, every name and route in one list, without headings.
+	 */
+	/** Every name and route as one list's rows, made again only as they or the map change, never as the view moves. */
+	const flatRows = $derived(
+		order === 'category' ? [] : [...listedNames(undefined).map(nameRow), ...listedRoutes().map(routeRow)],
+	);
+
+	/**
+	 * How long the view holds still before a list by distance is ordered again. While the view moves
+	 * the list keeps still, so a pan costs no reordering; while the pointer, or the keyboard's focus,
+	 * is in the outline it keeps still too, so a row chosen, which may move the view, stays put.
+	 */
+	const RESORT_REST_MS = 150;
+	const viewCenter = (): Point => ({ x: editor.view.centerX, y: editor.view.centerY });
+	let sortCenter = $state<Point>(viewCenter());
+	let outline = $state<HTMLElement>();
+
+	/**
+	 * Whether the pointer, or the keyboard's focus, is in the outline. Read when a reordering falls
+	 * due, not kept from events: the outline shut under the pointer, or a focused row removed, sends
+	 * no word of leaving, and would keep the list still for good.
+	 */
+	function held(): boolean {
+		if (!outline?.isConnected) return false;
+		const focused = document.activeElement;
+		return outline.matches(':hover') || (!!focused && outline.contains(focused) && focused.matches(':focus-visible'));
+	}
+
+	$effect(() => {
+		if (order !== 'distance') return;
+		const center = viewCenter();
+		let timer: ReturnType<typeof setTimeout>;
+		const due = () => {
+			if (held()) timer = setTimeout(due, RESORT_REST_MS);
+			else sortCenter = center;
+		};
+		timer = setTimeout(due, RESORT_REST_MS);
+		return () => clearTimeout(timer);
+	});
+
+	/** Orders a list by distance from where the view is now, at once: what going to a row asks for. */
+	function resortNow(): void {
+		if (order === 'distance') sortCenter = viewCenter();
+	}
+
+	const sections = $derived.by((): { id: string; label?: string; rows: Row[] }[] => {
+		if (order !== 'category') {
+			return [{ id: order, rows: order === 'name' ? listedByName(flatRows) : listedByDistance(flatRows, sortCenter) }];
+		}
+		return [
 			...NAMED_TYPES.filter((type) => !isLine(type)).map((type) => ({
 				id: type as string,
 				label: groupLabel(type, editor.content),
-				rows: editor.entities
-					.filter(
-						(entity) => entity.type === type && !editor.isUnplaced(entity) && !editor.isOutsideWorld(entity),
-					)
-					.toSorted(byName)
-					.map(nameRow),
+				rows: listedNames(type).toSorted(byName).map(nameRow),
 			})),
 			{
 				id: ROUTES_ID,
 				label: capitalized(editor.content.routes.plural),
-				rows: editor.routeListings
-					.filter((route) => !editor.isRouteOutsideWorld(route.id))
-					.toSorted(byTitle)
-					.map(routeRow),
+				rows: listedRoutes().toSorted(byTitle).map(routeRow),
 			},
-		].filter(({ rows }) => rows.length > 0),
-	);
+		].filter(({ rows }) => rows.length > 0);
+	});
 
-	/**
-	 * The tools that put something of one's own on the map with a name, as this world calls
-	 * them: "the Area, the Realm or the Settlement".
-	 */
-	const namingTools = $derived(
-		new Intl.ListFormat('en-GB', { type: 'disjunction' }).format(
-			toolsOf('places', editor.content)
-				.filter((tool) => tool.named && (tool.paints || tool.places))
-				.map((tool) => `the ${toolLabel(tool, editor.content)}`),
-		),
-	);
+	function orderBy(value: string): void {
+		if (!isOutlineOrder(value)) return;
+		if (value === 'distance') sortCenter = viewCenter();
+		order = value;
+		keptOutlineOrder.keep(value);
+	}
 
 	/** What the keyboard does to what its row lists, beyond pressing the row's buttons. */
 	function onRowKeyDown(event: KeyboardEvent, row: Row): void {
@@ -155,85 +220,80 @@
 		}
 	}
 
-	/** A row's button, lit while the pointer is on the row or on what acts on it. */
+	/** A row's button. The row around it is lit as a whole, with its arrow and what acts on it. */
 	const ROW =
-		'group-hover/row:bg-surface-hover focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3';
+		'focus-visible:ring-ring/50 flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden rounded-md py-1.5 pr-2 pl-1 text-left text-sm outline-none focus-visible:ring-3';
 	/**
 	 * What acts on a row lies over its end while the pointer or the keyboard is on it, so a row
 	 * keeps its whole width for what it says; until then it takes no press from the row.
 	 */
 	const ROW_ACTIONS =
-		'pointer-events-none absolute inset-y-0 right-0 flex items-center rounded-r-md pl-1 opacity-0 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100';
+		'pointer-events-none absolute inset-y-0 right-0 flex items-center pl-1 opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100';
 	/** The ground under them, as the row's is there: the panel's, or a row's the pointer is on. */
-	const ROW_ACTIONS_GROUND = 'bg-surface-raised group-hover/row:bg-surface-hover';
+	const ROW_ACTIONS_GROUND = 'bg-surface-raised group-hover/item:bg-surface-hover';
+	/**
+	 * A row the browser lays out only once it scrolls near: a world with many names reorders and
+	 * opens its outline without laying out every row. The size held for one unseen is a row's.
+	 */
+	const OFF_SCREEN_ROW = '[content-visibility:auto] [contain-intrinsic-size:auto_2rem]';
+	/** A row as a whole: its arrow, its button and what acts on it, lit together. */
+	const ITEM = 'group/item hover:bg-surface-hover flex items-center rounded-md';
 
-	/** What a mark beside a name says: under the pointer, and to a screen reader in its row's name. */
-	const NAME_HIDDEN = 'name hidden';
-	const NO_ROOM = 'no room on the map';
+	/** Whether a row's actions, shown over its end, hide part of a text in it. */
+	function underActions(text: HTMLElement): boolean {
+		const actions = text.closest('li')?.querySelector<HTMLElement>('[data-row-actions]');
+		if (!actions || getComputedStyle(actions).opacity === '0') return false;
+		return text.getBoundingClientRect().right > actions.getBoundingClientRect().left;
+	}
 
-	/** The names whose descriptions are open under their rows, by id. */
-	const opened = new SvelteSet<string>();
-	const regionPrefix = $props.id();
-	const regionOf = (id: string) => `${regionPrefix}-${id}`;
+	/** Whether a row's name or what it is is cut short, or lies under its actions. */
+	function partCut(text: HTMLElement): boolean {
+		return [...text.children].some(
+			(part) => part instanceof HTMLElement && (part.scrollWidth > part.clientWidth || underActions(part)),
+		);
+	}
+
+	const NAME_HIDDEN = 'Name hidden on the map';
 
 	let body = $state<HTMLElement>();
 	const selectedKey = $derived(editor.selectedRouteId ?? editor.selectedId);
 	const rowOf = (key: string | undefined) =>
 		key === undefined ? undefined : body?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
 
-	/** What is selected, on the map or here, has its row brought into view. */
+	/** What is selected, on the map or here, has its row brought into view, and again once the rows are ordered anew. */
 	$effect(() => {
+		void sortCenter;
 		rowOf(selectedKey)?.scrollIntoView({ block: 'nearest' });
 	});
 
-	/**
-	 * Follows a mention to what it names: selects it and brings it into view, as its row does,
-	 * opens its description and takes the keyboard to its row.
-	 */
-	async function follow(id: string): Promise<void> {
-		const thing = editor.entity(id);
-		if (!thing) return;
-		editor.revealNamed(id);
-		if (thing.description) opened.add(id);
-		await tick();
-		rowOf(selectedKey)?.querySelector('button')?.focus();
-	}
 </script>
 
 <!--
-	Where a name is not on the map, for those who edit it: hidden by hand, to show again; or with no
-	room, to put by hand where it shows faded once selected. A viewer can do neither.
+	After a name hidden by hand, for those who edit it: an eye, which says so when pointed at; a
+	screen reader hears it in the row's name. A viewer sees none, having nothing to do about it.
 -->
-{#snippet nameMarks(id: string | undefined)}
-	{#if editor.canEdit && id !== undefined}
-		{#if editor.labelOf(id)?.hidden}
-			{@render nameMark(EyeOffIcon, NAME_HIDDEN)}
-		{:else if editor.crowdedOut.has(id)}
-			{@render nameMark(ShrinkIcon, NO_ROOM)}
-		{/if}
+{#snippet nameMarks(entity: NamedEntity | undefined)}
+	{#if editor.canEdit && entity && editor.labelOf(entity.id)?.hidden}
+		<Tooltip.Root>
+			<Tooltip.Trigger>
+				{#snippet child({ props: { tabindex: _focusable, ...props } })}
+					<!-- Inside the row's button, so it takes no focus of its own: what it says is in the row's name. -->
+					<span {...props} aria-hidden="true" class="shrink-0 self-center">
+						<EyeOffIcon class="text-fg-muted size-3.5" />
+					</span>
+				{/snippet}
+			</Tooltip.Trigger>
+			<Tooltip.Content side="left">{NAME_HIDDEN}</Tooltip.Content>
+		</Tooltip.Root>
+		<span class="sr-only">, {NAME_HIDDEN}</span>
 	{/if}
 {/snippet}
 
-{#snippet nameMark(Icon: typeof EyeOffIcon, meaning: string)}
-	<Tooltip.Root>
-		<Tooltip.Trigger>
-			{#snippet child({ props })}
-				<!-- The row is the tab stop: a second one inside its button would be a control within a control. -->
-				{@const { tabindex: _tabindex, ...shown } = props}
-				<span {...shown} class="inline-flex shrink-0 self-center">
-					<Icon class="text-fg-muted size-3.5" aria-hidden="true" />
-				</span>
-			{/snippet}
-		</Tooltip.Trigger>
-		<Tooltip.Content side="top">{capitalized(meaning)}</Tooltip.Content>
-	</Tooltip.Root>
-	<span class="sr-only">, {meaning}</span>
-{/snippet}
-
-{#snippet actions(row: Row)}
+{#snippet actions(row: Row, lit: boolean)}
 	<Button
 		variant="ghost"
 		size="icon-sm"
+		class={lit ? ROW_ICON : undefined}
 		aria-label={row.renameLabel}
 		onclick={() => {
 			row.select();
@@ -242,34 +302,53 @@
 	>
 		<PencilIcon />
 	</Button>
-	<Button variant="ghost" size="icon-sm" aria-label={row.removeLabel} onclick={row.remove}>
+	<Button variant="ghost" size="icon-sm" class={lit ? ROW_ICON : undefined} aria-label={row.removeLabel} onclick={row.remove}>
 		<Trash2Icon />
 	</Button>
 {/snippet}
 
-<!-- The button that opens a name's description under its row, where it has one. -->
-{#snippet disclosure(entity: NamedEntity | undefined)}
-	{#if entity?.description}
-		{@const open = opened.has(entity.id)}
-		<Button
-			variant="ghost"
-			size="icon-xs"
-			class="text-fg-muted aria-expanded:bg-transparent"
-			aria-label={`Description of ${entity.name}`}
-			aria-expanded={open}
-			aria-controls={open ? regionOf(entity.id) : undefined}
-			onclick={() => (open ? opened.delete(entity.id) : opened.add(entity.id))}
-		>
-			<ChevronDownIcon class={open ? 'rotate-180 transition-transform' : 'transition-transform'} />
-		</Button>
-	{/if}
-{/snippet}
-
-{#snippet description(entity: NamedEntity | undefined, inset: string)}
-	{#if entity?.description && opened.has(entity.id)}
-		<div id={regionOf(entity.id)} class="{inset} text-xs leading-5" data-slot="outline-description">
-			<DescriptionText {editor} parts={entity.description} onmention={follow} />
-		</div>
+<!--
+	At a row's left, kept in its place on every row: the arrow to a name's Details, pointing where they
+	open, where anything is written in them or they are open; else, for those who edit, a + that opens
+	them to be written in, shown with the row's other actions.
+-->
+{#snippet detailsButton(entity: NamedEntity | undefined, shown: boolean, lit: boolean)}
+	{@const open = entity !== undefined && editor.detailsId === entity.id}
+	{@const written = open || (entity !== undefined && hasDetails(entity))}
+	<!-- One button either way, so the keyboard keeps its place as Details open and close. -->
+	{#if entity && (written || editor.canEdit)}
+		{@const Icon = written ? ChevronLeftIcon : PlusIcon}
+		<Tooltip.Root>
+			<Tooltip.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="ghost"
+						size="icon-xs"
+						class={[
+							'shrink-0',
+							lit ? ROW_ICON : 'text-fg-muted',
+							!written &&
+								!shown &&
+								'opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100 focus-visible:opacity-100',
+						]}
+						aria-label={written ? `Details of ${entity.name}` : `Create Details page for ${entity.name}`}
+						aria-pressed={written ? open : undefined}
+						onclick={() =>
+							open
+								? editor.closeDetails()
+								: editor.openDetails(entity.id, { edit: !written })}
+					>
+						<Icon />
+					</Button>
+				{/snippet}
+			</Tooltip.Trigger>
+			<Tooltip.Content side="left" class="flex items-center gap-2">
+				{#if written}Details<ShortcutHint binding={SHORTCUTS.details} />{:else}Create Details page{/if}
+			</Tooltip.Content>
+		</Tooltip.Root>
+	{:else}
+		<span class="size-6 shrink-0" aria-hidden="true"></span>
 	{/if}
 {/snippet}
 
@@ -277,19 +356,29 @@
 	<section
 		aria-label="Outline"
 		class="{PANEL} {PANEL_DOCK}"
+		bind:this={outline}
 	>
 		<div class={PANEL_HEADER}>
 			<h2 class={PANEL_TITLE}>Outline</h2>
-			<Button variant="ghost" size="icon" aria-label="Close outline" onclick={() => (editor.outlineOpen = false)}>
-				<XIcon />
-			</Button>
+			<div class="flex items-center">
+				<MenuButton label="Sort" icon={ArrowDownUpIcon}>
+					<DropdownMenu.Label>Sort by</DropdownMenu.Label>
+					<DropdownMenu.RadioGroup aria-label="Sort by" value={order} onValueChange={orderBy}>
+						{#each OUTLINE_ORDERS as choice (choice.id)}
+							<DropdownMenu.RadioItem value={choice.id}>{choice.label}</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+				</MenuButton>
+				<Button variant="ghost" size="icon" aria-label="Close outline" onclick={() => (editor.outlineOpen = false)}>
+					<XIcon />
+				</Button>
+			</div>
 		</div>
 		<div class={PANEL_BODY} bind:this={body}>
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}
-						Nothing is named yet. Click a land, a sea, a lake, a range, a forest or a river on the map and type its name,
-						or put something of your own there with {namingTools} tool.
+						Nothing is named yet. Click a place on the map and type its name.
 					{:else if editor.readOnly}
 						Nothing is named yet.
 					{:else}
@@ -313,14 +402,17 @@
 					<ul class="flex flex-col gap-1">
 						{#each unplaced as entity (entity.id)}
 							<li class="flex flex-col gap-1 rounded-md border p-2" data-row={entity.id}>
-								<div class="flex items-center justify-between gap-1">
-									<span class="text-sm font-medium">{entity.name}</span>
-									{@render disclosure(entity)}
+								<div class="group/item flex items-center gap-1">
+									{@render detailsButton(entity, true, false)}
+									<ClippedText text={entity.name}>
+										{#snippet element({ reveal })}
+											<span {@attach reveal} class="min-w-0 truncate text-sm font-medium">{entity.name}</span>
+										{/snippet}
+									</ClippedText>
 								</div>
 								<span class="text-fg-muted text-xs">
 									No {editor.nounOfEntity(entity)} where it was.
 								</span>
-								{@render description(entity, '')}
 								{#if editor.canEdit}
 									<div class="flex items-center gap-1">
 										{#if isPainted(entity.type)}
@@ -348,7 +440,7 @@
 											</Button>
 										{/if}
 										<span class="flex-1"></span>
-										{@render actions(nameRow(entity))}
+										{@render actions(nameRow(entity), false)}
 									</div>
 								{/if}
 							</li>
@@ -357,17 +449,20 @@
 				</section>
 			{/if}
 			{#each sections as section (section.id)}
-				<section aria-labelledby={`outline-${section.id}`} class="flex flex-col gap-1">
-					<h3 id={`outline-${section.id}`} class="text-fg-muted {EYEBROW}">
-						{section.label}
-					</h3>
-					<ul class="flex flex-col">
+				<section aria-labelledby={section.label && `outline-${section.id}`} class="flex flex-col gap-1">
+					{#if section.label}
+						<h3 id={`outline-${section.id}`} class="text-fg-muted {EYEBROW}">
+							{section.label}
+						</h3>
+					{/if}
+					<!-- Out into the panel's margin by the arrow's room, so a name stands just in from its heading. -->
+					<ul class="-mx-2 flex flex-col">
 						{#each section.rows as row (row.key)}
 							{@const selected = row.selected()}
-							<li class="flex flex-col" data-row={row.key}>
-								<!-- The row alone is lit while selected: its description reads on the panel's own ground. -->
-								<div class={['flex items-center gap-1 rounded-md pr-1', selected && 'bg-surface-hover']}>
-									<div class="group/row relative flex min-w-0 flex-1">
+							<li class="flex flex-col {OFF_SCREEN_ROW}" data-row={row.key}>
+								<div class={[ITEM, selected && 'bg-surface-hover']}>
+									{@render detailsButton(row.entity, selected, true)}
+									<div class="relative flex min-w-0 flex-1">
 										<!-- Its name is kept whole while there is room for it: what it is gives way first. -->
 										<button
 											type="button"
@@ -375,24 +470,35 @@
 											aria-current={selected ? 'true' : undefined}
 											aria-keyshortcuts={editor.canEdit ? 'F2 Delete' : undefined}
 											onclick={row.select}
-											ondblclick={row.center}
+											ondblclick={() => {
+												row.center();
+												resortNow();
+											}}
 											onkeydown={(event) => onRowKeyDown(event, row)}
 										>
-											<span class="max-w-full shrink-0 truncate font-medium">{row.title}</span>
-											{#if row.note.length > 0}
-												<span class="text-fg-muted truncate text-xs tabular-nums">{row.note}</span>
-											{/if}
-											{@render nameMarks(row.entity?.id)}
+											<!--
+												A mark after the name keeps its room: the name and what it is give way before it.
+												Where either is cut, the row shows both whole, as one.
+											-->
+											<ClippedText text={row.note ? `${row.title}, ${row.note}` : row.title} cut={partCut}>
+												{#snippet element({ reveal })}
+													<span {@attach reveal} class="flex min-w-0 items-baseline gap-2">
+														<span class="max-w-full shrink-0 truncate font-medium">{row.title}</span>
+														{#if row.note.length > 0}
+															<span class="text-fg-muted truncate text-xs tabular-nums">{row.note}</span>
+														{/if}
+													</span>
+												{/snippet}
+											</ClippedText>
+											{@render nameMarks(row.entity)}
 										</button>
 										{#if editor.canEdit}
-											<div class={[ROW_ACTIONS, selected ? 'bg-surface-hover' : ROW_ACTIONS_GROUND]}>
-												{@render actions(row)}
+											<div class={[ROW_ACTIONS, selected ? 'bg-surface-hover' : ROW_ACTIONS_GROUND]} data-row-actions>
+												{@render actions(row, true)}
 											</div>
 										{/if}
 									</div>
-									{@render disclosure(row.entity)}
 								</div>
-								{@render description(row.entity, 'px-2 pb-2')}
 							</li>
 						{/each}
 					</ul>
@@ -400,4 +506,5 @@
 			{/each}
 		</div>
 	</section>
+	<DetailsPanel {editor} />
 {/if}

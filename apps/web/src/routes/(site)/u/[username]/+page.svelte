@@ -10,6 +10,7 @@
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import { UNNAMED_USER } from '#lib/account/initials.js';
 	import { MARK_LABELS } from '#lib/account/marks.js';
+	import { ownMarks } from '#lib/account/own-marks.svelte.js';
 	import { TIER_LABELS } from '#lib/account/plan.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
@@ -22,6 +23,7 @@
 	import { cardVote, GALLERY_ORDER_LABELS, GALLERY_ORDERS, type GalleryOrder, isGalleryOrder } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { DEFAULT_PROFILE_ORDER, memberSince, websiteLabel } from '#lib/gallery/profile.js';
+	import ReportPersonButton from '#lib/reports/report-person-button.svelte';
 	import { PAGE_COLUMN, TAG, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
@@ -34,6 +36,8 @@
 	const name = $derived(profile.name ?? UNNAMED_USER);
 	const signedInId = $derived(accountSession.status === 'signed-in' ? accountSession.account?.id : undefined);
 	const own = $derived(signedInId === profile.id);
+	/** Staff open someone's account in the admin area, where they act on it, in place of reporting it. */
+	const staffViewer = $derived(signedInId !== undefined && ownMarks.value.includes('staff'));
 	const signIn = $derived(signedInId ? undefined : signInHref(page.url));
 	const cards = $derived(profile.worlds[order]);
 	const listed = $derived(profile.worlds.latest.length > 0);
@@ -53,6 +57,7 @@
 
 <header class="{SITE_COLUMN} pt-8 font-sans">
 	<div class="flex flex-wrap items-start gap-x-5 gap-y-4 border-b pb-6">
+		<!-- On a phone, Account settings drops below so the name and bio keep the width beside the avatar. -->
 		<Avatar id={profile.id} photo={profile.photo} size="lg" />
 		<div class="flex min-w-0 flex-1 flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -94,7 +99,13 @@
 			{/if}
 		</div>
 		{#if own}
-			<Button variant="outline" href={ACCOUNT_PATH}>Account settings</Button>
+			<div class="max-sm:order-last max-sm:basis-full"><Button variant="outline" href={ACCOUNT_PATH}>Account settings</Button></div>
+		{:else if staffViewer}
+			<div class="max-sm:order-last max-sm:basis-full">
+				<Button variant="outline" href="/admin/accounts/{profile.id}">Open in admin</Button>
+			</div>
+		{:else if signedInId}
+			<ReportPersonButton accountId={profile.id} {name} />
 		{/if}
 	</div>
 </header>
@@ -129,6 +140,7 @@
 						vote={cardVote(card.id)}
 						eager
 						reportable={signedInId !== undefined && !own}
+						byline={false}
 					/>
 				{/each}
 			</ul>

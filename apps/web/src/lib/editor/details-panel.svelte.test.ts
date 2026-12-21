@@ -1,0 +1,255 @@
+// The app's own styles: axe judges the Details as they are drawn.
+import '../../routes/layout.css';
+import { MAX_CUSTOM_FIELDS, placePoint } from '@map/doc';
+import axe from 'axe-core';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import PagePart from '../testing/page-part.svelte';
+import { immediateEngine, testWorld } from '../testing/test-world';
+import { latitudeText } from './details';
+import DetailsPanel from './details-panel.svelte';
+import { Editor } from './editor.svelte';
+
+const KM = 1000;
+/** A canvas as wide as a laptop's, which Details stand in the middle of, beside the outline. */
+const CANVAS_PX = { width: 1280, height: 720 };
+
+async function shown() {
+	const editor = new Editor(testWorld(), immediateEngine);
+	editor.stage = 'places';
+	for (const [name, x] of [
+		['Holt', 0],
+		['Wick', 100 * KM],
+	] as const) {
+		placePoint(editor.world.session, {
+			entityId: `e_${name.toLowerCase()}`,
+			featureId: `f_${name.toLowerCase()}`,
+			kind: 'settlement',
+			classId: 'village',
+			name,
+			at: { x, y: 0 },
+		});
+	}
+	await expect.poll(() => editor.entities.length).toBe(2);
+	const target = document.body.appendChild(document.createElement('main'));
+	target.style.position = 'relative';
+	target.style.height = `${CANVAS_PX.height}px`;
+	target.style.width = `${CANVAS_PX.width}px`;
+	const { unmount } = await render(PagePart, {
+		target,
+		props: { component: DetailsPanel, props: { editor } },
+	});
+	onTestFinished(async () => {
+		await unmount();
+		target.remove();
+	});
+	editor.openDetails('e_holt');
+	await expect.element(details()).toBeVisible();
+	return editor;
+}
+
+const details = () => page.getByRole('region', { name: 'Details of Holt' });
+const rules = { rules: { region: { enabled: false } } };
+
+describe('a thing’s Details', () => {
+	it('reads first, with nothing written yet, and passes axe', async () => {
+		await shown();
+		await expect.element(details().getByRole('heading', { name: 'Holt' })).toBeVisible();
+		await expect.element(details().getByText('No description yet.')).toBeVisible();
+		expect(details().getByRole('textbox').elements()).toEqual([]);
+		expect((await axe.run(document.body, rules)).violations).toEqual([]);
+	});
+
+	it('shows the latitude where its name stands, read from the map and never a field', async () => {
+		const editor = await shown();
+		const holt = editor.entity('e_holt');
+		expect(holt).toBeDefined();
+		const latitude = holt && latitudeText(editor.latitudeOf(holt));
+		expect(latitude).toMatch(/^\d+° [NS]$|^0°$/);
+		const row = () => details().element().querySelector('[data-field="latitude"]');
+		await expect.poll(() => row()?.textContent).toBe(latitude);
+		await details().getByRole('button', { name: 'Edit' }).click();
+		expect(details().getByLabelText('Latitude').elements()).toEqual([]);
+		expect(row()?.textContent).toBe(latitude);
+	});
+
+	// Regression: a mention's preview said less of its thing than the cue on the map did, and no facts.
+	it('previews a mentioned thing as the map’s cue tells of it: its kind, its description, its facts', async () => {
+		const editor = await shown();
+		editor.saveDetails('e_wick', {
+			fields: { population: { number: 800 } },
+			description: [{ text: 'A fishing village.' }],
+		});
+		editor.saveDetails('e_holt', {
+			fields: {},
+			description: [{ text: 'Upriver from ' }, { mention: 'e_wick', name: 'Wick' }, { text: '.' }],
+		});
+		const link = details().getByRole('button', { name: 'Wick', exact: true });
+		await expect.element(link).toBeVisible();
+		await link.hover();
+		const reveal = () => document.querySelector('[data-slot="reveal"]');
+		await expect
+			.poll(() => reveal()?.textContent?.replace(/\s+/g, ' ').trim())
+			.toBe('Wick, village A fishing village. Population 800');
+	});
+
+	it('sets a description as its Markdown says, and what looks like HTML as the words typed', async () => {
+		const editor = await shown();
+		editor.saveDetails('e_holt', {
+			fields: {},
+			description: [
+				{ text: '## History\nA **ford** town.\n\n- Walled\n- Bridged\n\n<b>not bold</b>' },
+			],
+		});
+		const described = () => details().element().querySelector('[data-slot="description-text"]');
+		await expect.poll(() => described()?.querySelector('h4')?.textContent).toBe('History');
+		const text = described();
+		expect(text?.querySelector('strong')?.textContent).toBe('ford');
+		expect([...(text?.querySelectorAll('ul li') ?? [])].map((item) => item.textContent)).toEqual([
+			'Walled',
+			'Bridged',
+		]);
+		expect(text?.querySelector('b')).toBeNull();
+		expect(text?.textContent).toContain('<b>not bold</b>');
+		expect((await axe.run(document.body, rules)).violations).toEqual([]);
+	});
+
+	it('turns into fields on Edit, and Save writes them as one undo step', async () => {
+		const editor = await shown();
+		const steps = editor.world.session.undo.undoStack.length;
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByLabelText('Population').fill('12500');
+		await details().getByLabelText('Ruler').fill('Lady Wren');
+		expect((await axe.run(document.body, rules)).violations).toEqual([]);
+		await details().getByRole('button', { name: 'Save' }).click();
+		expect(editor.entity('e_holt')?.fields).toEqual({
+			population: { number: 12500 },
+			ruler: { text: 'Lady Wren' },
+		});
+		expect(editor.world.session.undo.undoStack.length).toBe(steps + 1);
+		await expect.poll(() => details().element().textContent).toContain('12,500');
+	});
+
+	it('says a number field holds no number, and saves nothing until it does', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByLabelText('Population').fill('many');
+		await expect.element(details().getByRole('alert')).toBeVisible();
+		await expect.element(details().getByRole('button', { name: 'Save' })).toBeDisabled();
+		expect(editor.entity('e_holt')?.fields).toBeUndefined();
+	});
+
+	it('leaves what was typed on Cancel', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByRole('button', { name: 'Cancel' }).click();
+		expect(editor.entity('e_holt')?.fields).toBeUndefined();
+		expect(details().getByRole('textbox').elements()).toEqual([]);
+	});
+
+	it('closes from the keyboard, and asks first where edits are unsaved', async () => {
+		const editor = await shown();
+		(details().getByRole('button', { name: 'Edit' }).element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await details().getByLabelText('Ruler').fill('Lady Wren');
+		editor.closeDetails();
+		await expect
+			.element(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' }))
+			.toBeVisible();
+		await page.getByRole('button', { name: 'Keep editing' }).click();
+		expect(editor.detailsId).toBe('e_holt');
+		editor.closeDetails();
+		await page.getByRole('button', { name: 'Discard' }).click();
+		expect(editor.detailsId).toBeUndefined();
+		expect(editor.entity('e_holt')?.fields).toBeUndefined();
+	});
+
+	it('puts the keyboard on the description on Edit, and back on Edit after Cancel or Save', async () => {
+		await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await expect
+			.element(details().getByRole('textbox', { name: 'Description of Holt' }))
+			.toHaveFocus();
+		await details().getByRole('button', { name: 'Cancel' }).click();
+		await expect.element(details().getByRole('button', { name: 'Edit' })).toHaveFocus();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByRole('button', { name: 'Save' }).click();
+		await expect.element(details().getByRole('button', { name: 'Edit' })).toHaveFocus();
+	});
+
+	// Regression: Escape with unsaved edits did nothing, where closing them in any other way asked.
+	it('asks before Escape lets unsaved edits go', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByLabelText('Ruler').fill('Lady Wren');
+		(details().getByRole('button', { name: 'Cancel' }).element() as HTMLElement).focus();
+		await userEvent.keyboard('{Escape}');
+		await expect
+			.element(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' }))
+			.toBeVisible();
+		await page.getByRole('button', { name: 'Keep editing' }).click();
+		expect(editor.detailsId).toBe('e_holt');
+	});
+
+	// Regression: in View the fields stayed open, and Save let what was typed go without a word.
+	it('reads again where the world can no longer be edited', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		editor.stage = 'view';
+		await expect.poll(() => details().getByRole('textbox').elements()).toEqual([]);
+		await expect.element(details().getByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+	});
+
+	it('refuses a field of a label the thing has already, saying why', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByRole('button', { name: 'Add field' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Add field' });
+		await dialog.getByLabelText('Label').fill('ruler');
+		await expect.element(dialog.getByText('Holt has a field called ruler already.')).toBeVisible();
+		await expect
+			.element(dialog.getByRole('button', { name: 'Add field' }))
+			.toHaveAttribute('aria-disabled', 'true');
+		(dialog.getByRole('button', { name: 'Add field' }).element() as HTMLElement).click();
+		await expect.element(dialog).toBeVisible();
+		expect(editor.customFields).toEqual([]);
+	});
+
+	// Regression: Add field failed without a word once the world held its most fields of its own.
+	it('says why Add field cannot be pressed once the world holds its most fields', async () => {
+		const editor = await shown();
+		for (let i = 0; i < MAX_CUSTOM_FIELDS; i++)
+			editor.addField({ label: `Field ${i}`, type: 'text', scope: { entity: 'e_wick' } });
+		await details().getByRole('button', { name: 'Edit' }).click();
+		const add = details().getByRole('button', { name: 'Add field' });
+		await expect.element(add).toHaveAttribute('aria-disabled', 'true');
+		(add.element() as HTMLElement).click();
+		await expect.element(page.getByRole('dialog', { name: 'Add field' })).not.toBeInTheDocument();
+		await add.hover();
+		await expect
+			.element(page.getByText(`A world holds ${MAX_CUSTOM_FIELDS} fields of its own at most.`))
+			.toBeVisible();
+	});
+
+	it('adds a field of the world’s own for every village from Add field', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByRole('button', { name: 'Add field' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Add field' });
+		await dialog.getByLabelText('Label').fill('Guild');
+		await expect.element(dialog.getByRole('radio', { name: 'Every village' })).toBeChecked();
+		expect((await axe.run(document.body, rules)).violations).toEqual([]);
+		await dialog.getByRole('button', { name: 'Add field' }).click();
+		expect(editor.customFields).toEqual([
+			expect.objectContaining({
+				label: 'Guild',
+				type: 'text',
+				scope: { type: 'settlement', classId: 'village' },
+			}),
+		]);
+		await expect.element(details().getByLabelText('Guild')).toBeVisible();
+	});
+});

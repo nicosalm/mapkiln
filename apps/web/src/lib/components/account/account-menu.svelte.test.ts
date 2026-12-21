@@ -101,12 +101,12 @@ describe('account menu', () => {
 			await shown();
 			await page.getByRole('button', { name: 'Account' }).click();
 			const head = page.getByRole('menu').getByRole('menuitem', { name: /^Ada Lane/ });
-			const flame = head.element().querySelector('.lucide-flame');
-			if (!flame) throw new Error('no staff mark in the head');
-			const before = getComputedStyle(flame).color;
+			const stroke = head.element().querySelector('.lucide-flame path');
+			if (!stroke) throw new Error('no staff mark in the head');
+			const before = getComputedStyle(stroke).stroke;
 			await head.hover();
 			await expect.element(head).toHaveAttribute('data-highlighted');
-			expect(getComputedStyle(flame).color).toBe(before);
+			expect(getComputedStyle(stroke).stroke).toBe(before);
 		},
 	);
 

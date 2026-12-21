@@ -68,7 +68,8 @@ async function shown(center: Point = BARE, engine: Engine = immediateEngine): Pr
 
 const canvas = () => page.getByRole('application', { name: 'Map canvas' });
 const field = (name: string) => page.getByRole('textbox', { name, exact: true });
-const cue = () => document.querySelector('[data-slot="point-cue"]')?.textContent?.trim();
+/** The cue's first line: what is pointed at, before its description, its facts and the Details key. */
+const cue = () => document.querySelector('[data-slot="point-cue"] > div')?.textContent?.trim();
 const keyPointer = () => document.querySelector<HTMLElement>('[data-slot="key-pointer"]');
 const focusCanvas = () => (canvas().element() as HTMLElement).focus();
 

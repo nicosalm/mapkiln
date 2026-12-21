@@ -1,14 +1,16 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import { SETTING_GROUPS, type WorldSetting } from '@map/packs';
+	import { SETTING_GROUPS } from '@map/packs';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { cn } from '#lib/utils.js';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
 	import type { DistanceUnits } from './scale';
+	import { settingReadout } from './setting-readout';
 
 	const UNITS: { id: DistanceUnits; label: string }[] = [
 		{ id: 'km', label: 'Kilometers' },
@@ -28,12 +30,6 @@
 		const dragging = dragged?.id === state.setting.id && dragged.from === state.value;
 		return dragging && dragged ? dragged.value : state.value;
 	}
-
-	function formatted({ step, suffix = '', toggle, max }: WorldSetting, value: number): string {
-		if (toggle) return value >= max ? 'On' : 'Off';
-		const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-		return `${value.toFixed(decimals)}${suffix}`;
-	}
 </script>
 
 {#if editor.settingsOpen}
@@ -47,10 +43,10 @@
 				<XIcon />
 			</Button>
 		</div>
-		<div class={PANEL_BODY}>
+		<div class={cn(PANEL_BODY, 'gap-8')}>
 			<section aria-labelledby="settings-units" class="flex flex-col gap-3">
 				<h3 id="settings-units" class="text-fg-muted {EYEBROW}">Units</h3>
-				<div class="flex flex-col gap-1.5">
+				<div class="flex flex-col gap-1">
 					<ToggleGroup.Root
 						type="single"
 						value={editor.units}
@@ -75,39 +71,10 @@
 					<h3 id={`settings-${group.id}`} class="text-fg-muted {EYEBROW}">
 						{group.label}
 					</h3>
-					{#each editor.settingStates.filter((state) => state.setting.group === group.id) as state (state.setting.id)}
-						{@const { setting } = state}
-						<div class="flex flex-col gap-1.5" data-setting={setting.id}>
-							<div class="flex items-baseline justify-between gap-2">
-								<span id={`setting-label-${setting.id}`} class="text-sm">{setting.label}</span>
-								<span class={['text-fg-muted text-xs tabular-nums', !setting.toggle && 'font-mono']}>{formatted(setting, shown(state))}</span>
-							</div>
-							<div class="flex h-6 items-center gap-2">
-								{#if setting.toggle}
-									<Switch
-										checked={state.value >= setting.max}
-										aria-labelledby={`setting-label-${setting.id}`}
-										aria-describedby={`setting-hint-${setting.id}`}
-										onCheckedChange={(checked: boolean) =>
-											editor.setSetting(setting.id, checked ? setting.max : setting.min)}
-									/>
-									<span class="flex-1"></span>
-								{:else}
-									<Slider
-										type="single"
-										value={shown(state)}
-										min={setting.min}
-										max={setting.max}
-										step={setting.step}
-										thumbLabel={setting.label}
-										thumbDescribedBy={`setting-hint-${setting.id}`}
-										onValueChange={(value: number) => (dragged = { id: setting.id, value, from: state.value })}
-										onValueCommit={(value: number) => {
-											dragged = undefined;
-											editor.setSetting(setting.id, value);
-										}}
-									/>
-								{/if}
+					<div class="flex flex-col gap-5">
+						{#each editor.settingStates.filter((state) => state.setting.group === group.id) as state (state.setting.id)}
+							{@const { setting } = state}
+							{#snippet reset()}
 								{#if state.own}
 									<Button
 										variant="ghost"
@@ -119,10 +86,48 @@
 										Reset
 									</Button>
 								{/if}
+							{/snippet}
+							<div class="flex flex-col gap-1" data-setting={setting.id}>
+								{#if setting.toggle}
+									<div class="flex h-6 items-center gap-2">
+										<span id={`setting-label-${setting.id}`} class="flex-1 text-sm">{setting.label}</span>
+										{@render reset()}
+										<Switch
+											checked={state.value >= setting.max}
+											aria-labelledby={`setting-label-${setting.id}`}
+											aria-describedby={`setting-hint-${setting.id}`}
+											onCheckedChange={(checked: boolean) =>
+												editor.setSetting(setting.id, checked ? setting.max : setting.min)}
+										/>
+									</div>
+								{:else}
+									<!-- Reset stands on the label's line, before the value, as it does beside a switch. -->
+									<div class="flex h-6 items-center gap-2">
+										<span class="flex-1 text-sm">{setting.label}</span>
+										{@render reset()}
+										<span class="text-fg-muted font-mono text-xs tabular-nums">{settingReadout(setting, shown(state))}</span>
+									</div>
+									<div class="flex h-6 items-center gap-2">
+										<Slider
+											type="single"
+											value={shown(state)}
+											min={setting.min}
+											max={setting.max}
+											step={setting.step}
+											thumbLabel={setting.label}
+											thumbDescribedBy={`setting-hint-${setting.id}`}
+											onValueChange={(value: number) => (dragged = { id: setting.id, value, from: state.value })}
+											onValueCommit={(value: number) => {
+												dragged = undefined;
+												editor.setSetting(setting.id, value);
+											}}
+										/>
+									</div>
+								{/if}
+								<p id={`setting-hint-${setting.id}`} class="text-fg-muted text-xs">{setting.hint}</p>
 							</div>
-							<p id={`setting-hint-${setting.id}`} class="text-fg-muted text-xs">{setting.hint}</p>
-						</div>
-					{/each}
+						{/each}
+					</div>
 				</section>
 			{/each}
 		</div>

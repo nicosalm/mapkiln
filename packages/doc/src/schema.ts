@@ -109,7 +109,7 @@ const BinarySchema = z.custom<Uint8Array>(
 	(value) => value instanceof Uint8Array,
 	'Expected binary geometry',
 );
-const NameTextSchema = z.string().min(1).max(MAX_NAME_LENGTH);
+export const NameTextSchema = z.string().min(1).max(MAX_NAME_LENGTH);
 
 /**
  * A name, or one that changes over world time (DATA_MODEL §2.5). Nothing writes the second

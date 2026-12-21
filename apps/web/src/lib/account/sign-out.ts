@@ -6,7 +6,22 @@ import { accountSession } from './session.svelte';
 
 export const HOME = '/';
 
+/** The page that holds signing out while it asks about unsaved changes, if one does. */
+let holder: (() => boolean) | undefined;
+
+/**
+ * Lets a page hold signing out: `hold` answers true where the page stops to ask first, and
+ * calls `signOut` again once let go. Returns the function that releases the hold.
+ */
+export function holdSignOut(hold: () => boolean): () => void {
+	holder = hold;
+	return () => {
+		if (holder === hold) holder = undefined;
+	};
+}
+
 export async function signOut(): Promise<void> {
+	if (holder?.()) return;
 	await goto(HOME);
 	await accountSession.signOut();
 }

@@ -24,6 +24,7 @@ import type { Ring } from '@map/scene';
 import { DEFAULT_TYPEFACE, isTypeface, type Typeface } from '@map/text';
 import * as Y from 'yjs';
 import { z } from 'zod';
+import { type CustomField, type FieldValue, readCustomFields, readFieldValues } from './details';
 import { decodeRings, GeometryKind } from './geometry';
 import {
 	AnchorSchema,
@@ -102,6 +103,8 @@ export interface NamedEntity {
 	reachM?: number;
 	/** What the world says of it in words of its own, which may mention other named things. */
 	description?: DescriptionPart[];
+	/** What its Details says beside its description, by field id (PLAN D139). */
+	fields?: Record<string, FieldValue>;
 }
 
 export interface WorldRead {
@@ -116,6 +119,8 @@ export interface WorldRead {
 	routes: RouteFeature[];
 	/** Everything named, by id, so every client lists them alike. */
 	entities: NamedEntity[];
+	/** The fields the world defines for itself, beside those its pack offers (PLAN D139). */
+	customFields: CustomField[];
 	/** The style the world asks to be drawn in: a reference, which may name one this app lacks. */
 	style: string;
 	/** The typeface its names are set in: one this app lacks reads as the default. */
@@ -403,6 +408,24 @@ export function readDescription(
 		return undefined;
 	}
 	return parsed.data;
+}
+
+/** Every named thing's field values, by its id. */
+function readFieldsOf(
+	doc: Y.Doc,
+	quarantined: Quarantined[],
+): Map<string, Record<string, FieldValue>> {
+	const fields = new Map<string, Record<string, FieldValue>>();
+	entitiesMap(doc).forEach((raw, id) => {
+		if (!(raw instanceof Y.Map)) return;
+		const values = readFieldValues(
+			raw.get(ENTITY_KEYS.fields),
+			`entities/${id}/fields`,
+			quarantined,
+		);
+		if (values) fields.set(id, values);
+	});
+	return fields;
 }
 
 /** Every named thing's description, by its id. */
@@ -973,6 +996,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 	} = readPolitical(doc, quantum, polityNames, quarantined);
 	const layers = { surface, relief: area('relief'), cover: area('cover'), political };
 	const descriptions = readDescriptions(doc, quarantined);
+	const fields = readFieldsOf(doc, quarantined);
 	return {
 		layers,
 		zones,
@@ -983,8 +1007,14 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 			.map((entity) => {
 				const description = descriptions.get(entity.id);
-				return description ? { ...entity, description } : entity;
+				const values = fields.get(entity.id);
+				return {
+					...entity,
+					...(description ? { description } : {}),
+					...(values ? { fields: values } : {}),
+				};
 			}),
+		customFields: readCustomFields(doc, quarantined),
 		style: meta.defaultStyle,
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
 		sheet: readSheet(meta.sheet),

@@ -17,7 +17,12 @@ const card: Card = {
 	member: false,
 };
 
-async function shown(props: Card, eager?: boolean, onvisibility?: (visibility: string) => void) {
+async function shown(
+	props: Card,
+	eager?: boolean,
+	onvisibility?: (visibility: string) => void,
+	byline?: boolean,
+) {
 	const target = document.body.appendChild(document.createElement('ul'));
 	onTestFinished(() => {
 		target.remove();
@@ -26,7 +31,7 @@ async function shown(props: Card, eager?: boolean, onvisibility?: (visibility: s
 		target,
 		props: {
 			component: GalleryCard,
-			props: { card: props, vote: async () => props.votes, eager, onvisibility },
+			props: { card: props, vote: async () => props.votes, eager, onvisibility, byline },
 		},
 	});
 }
@@ -48,6 +53,18 @@ describe('a world’s card in the gallery', () => {
 		const box = owner.element().getBoundingClientRect();
 		const pointed = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
 		expect(pointed?.closest('a')).toBe(owner.element());
+	});
+
+	// Regression: on the owner's own profile every card repeated their avatar and name.
+	it('leaves out its owner where the page is theirs, and keeps the vote', async () => {
+		await shown(
+			{ ...card, owner: { ...card.owner, username: 'ada_lane' } },
+			false,
+			undefined,
+			false,
+		);
+		expect(page.getByText('Ada Lane').elements()).toEqual([]);
+		await expect.element(page.getByRole('button', { name: /vote/i })).toBeVisible();
 	});
 
 	it('names an owner whose username it was not given without a link', async () => {

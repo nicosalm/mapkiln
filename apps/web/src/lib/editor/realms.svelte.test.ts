@@ -504,7 +504,8 @@ describe('realms in the editor’s panels', () => {
 		const group = page.getByRole('region', { name: 'Realms' });
 		await expect.element(group).toBeVisible();
 		await expect.element(group.getByRole('button', { name: /^Arendor/ })).toBeVisible();
-		await expect.element(group.getByText('Realm').first()).toBeVisible();
+		// What it is goes unsaid where its heading says it: a realm under Realms.
+		expect(group.getByText('Realm', { exact: true }).elements()).toEqual([]);
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		// Belmark takes all of Arendor's land: Arendor is listed with nothing to name.
 		editor.select(editor.entities.find(({ name }) => name === 'Belmark')?.id);

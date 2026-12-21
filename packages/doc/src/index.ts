@@ -4,6 +4,7 @@ export {
 	describeEntity,
 	drawRoute,
 	InvalidCommandError,
+	keptDescription,
 	type LabelPlacement,
 	movePeak,
 	movePoint,
@@ -54,6 +55,20 @@ export {
 	type ZoneChange,
 	type ZoneStroke,
 } from './commands';
+export {
+	CUSTOM_FIELD_TYPES,
+	type CustomField,
+	type CustomFieldType,
+	defineField,
+	type FieldScope,
+	type FieldValue,
+	MAX_CUSTOM_FIELDS,
+	MAX_FIELD_LABEL_LENGTH,
+	MAX_FIELD_TEXT_LENGTH,
+	removeField,
+	setEntityField,
+	writeDetails,
+} from './details';
 export { type CutOff, cutOff, cutsOff, surfaceWithin, worldEdges } from './edges';
 export { ensureLabelRecords, migrate, NewerSchemaError } from './migrate';
 export { type NamedEntity, type Quarantined, readWorld, type WorldRead } from './read';
@@ -61,6 +76,7 @@ export { restoreVersion } from './restore';
 export {
 	type DescriptionPart,
 	MAX_DESCRIPTION_LENGTH,
+	MAX_MENTIONS,
 	MAX_NAME_LENGTH,
 	MAX_PATH_POINTS,
 	MAX_ROUTE_BENDS,

@@ -48,6 +48,8 @@ export const ENTITY_KEYS = {
 	subtype: 'subtype',
 	color: 'color',
 	description: 'description',
+	/** What its Details says beside its description: a record of a value for each field (PLAN D139). */
+	fields: 'fields',
 } as const;
 
 /** The fields of an entity's label settings (DATA_MODEL §4.7): a record of its own in the entity's. */
@@ -205,6 +207,11 @@ export type PeakPart = (typeof PEAK_PARTS)[keyof typeof PEAK_PARTS];
 /** The key a part of a peak's patch is kept under. */
 export function peakPatchKey(peakId: string, part: PeakPart): string {
 	return `${PEAK_TARGET}${peakId}/${part}`;
+}
+
+/** The fields a world defines for itself, by id (PLAN D139), beside those its packs offer. */
+export function fieldDefsMap(doc: Y.Doc): Y.Map<unknown> {
+	return doc.getMap(ROOT.fieldDefs);
 }
 
 /** Named things by id. A root map, which every client has from the start. */

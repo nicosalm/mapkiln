@@ -19,6 +19,9 @@ export const PANEL =
  * selected name or peak, a notice. A tile, as a panel is, casting the same shadow.
  */
 export const FLOAT_CARD = 'bg-surface-raised border-border-strong shadow-float rounded-lg border';
+/** The whole of a cut-off text, shown beside the pointer (`clipped-text.svelte`): a float card's surface, at a label's size. */
+export const REVEAL =
+	'bg-surface-raised border-border-strong shadow-float text-fg rounded-md border px-2 py-1 text-xs';
 /**
  * A readout over the map: the scale bar, the time a wait took, what the pointer is on, a line
  * measured. What lies behind shows through it (`FROSTED`).
@@ -50,6 +53,14 @@ export const PRICE_PANEL =
  * map, which comes after it in the page so that the Tab key reaches the panel first.
  */
 export const PANEL_DOCK = 'absolute top-3 right-3 bottom-16 z-10 w-72';
+/**
+ * Where a thing's Details stand (PLAN D139): as tall as the dock, one gap from the outline's left
+ * edge, and as far in from the canvas's left as the outline stands from its right, so the view
+ * is centered on the canvas. `78` is the dock's `right-3`, its `w-72` and a `3` between. On a
+ * canvas too narrow for that, they stand over the whole of it, the outline too.
+ */
+export const DETAILS_DOCK =
+	'absolute top-3 right-3 bottom-16 left-3 z-10 flex lg:right-78 lg:left-78';
 /** Where the tools stand over the map: halfway down the left, in the room above the scale bar. */
 export const TOOLS_DOCK = 'absolute top-3 bottom-16 left-3';
 /**
@@ -58,6 +69,12 @@ export const TOOLS_DOCK = 'absolute top-3 bottom-16 left-3';
  * of it runs past a short window's edge. A dialog of one size stands in the window's middle.
  */
 export const DIALOG_FROM_TOP = 'top-[10dvh] max-h-[80dvh] translate-y-0';
+/**
+ * A ghost icon button on a row that lights as a whole: under the pointer its icon darkens, with
+ * no fill of its own crowding the row's edge.
+ */
+export const ROW_ICON =
+	'text-fg-muted hover:text-fg hover:bg-transparent dark:hover:bg-transparent';
 export const PANEL_HEADER = 'flex items-center justify-between border-b py-1 pr-1 pl-3';
 export const PANEL_TITLE = 'text-sm font-semibold';
 export const PANEL_BODY = 'flex flex-col gap-5 overflow-y-auto p-3';
@@ -100,8 +117,11 @@ export const PAGE_PANEL = `${PAGE_CARD} flex flex-col`;
 export const PAGE_PANEL_HEADER =
 	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
 export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';
-/** A word that labels what it stands beside, as a pill: a plan, a role, where one signed in. */
-export const TAG = 'text-fg-muted rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
+/** A label beside what it describes, such as a plan, a role or where you signed in. Square-cornered like a button, but flat because it cannot be pressed. */
+/** A link set inline with words, a mention or a field naming a thing: the Button's link look. */
+export const INLINE_LINK =
+	'text-primary focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';
+export const TAG = 'text-fg-muted rounded-md border px-1.5 text-xs leading-5 whitespace-nowrap';
 /**
  * Figures as rows, each named on the left and given on the right, a rule between them: the admin
  * area's facts, as its stats are listed. On a `<dl>` of `<dt>` and `<dd>` pairs.

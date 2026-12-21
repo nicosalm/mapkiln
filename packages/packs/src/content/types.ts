@@ -1,6 +1,7 @@
 // What a content pack declares (DATA_MODEL §4.11). The engine sees only opaque class ids and
 // the parameters here; genre lives in which classes a pack offers and what they are called.
 
+import type { DetailFields } from './details';
 import type { StarterClasses } from './starter';
 
 export type ClassId = string;
@@ -140,4 +141,6 @@ export interface ContentPack {
 	routes: RouteClasses;
 	/** The classes a starter continent is painted in (PLAN D94); a pack with none offers no such start. */
 	starter?: StarterClasses;
+	/** What each kind of named thing's Details asks (PLAN D139). */
+	details: DetailFields;
 }

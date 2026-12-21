@@ -5,13 +5,14 @@
 	Shift Enter starts a new line, Escape leaves it as it was; going elsewhere keeps it too.
 -->
 <script lang="ts">
-	import { type DescriptionPart, MAX_DESCRIPTION_LENGTH } from '@map/doc';
+	import type { DescriptionPart } from '@map/doc';
 	import { Portal } from 'bits-ui';
 	import { untrack } from 'svelte';
 	import type { CommandRootApi } from '#lib/components/ui/command/command.svelte';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { notify } from '../notify';
 	import { PANEL } from '../styles/surfaces.js';
+	import { DESCRIPTION_TOO_LONG, descriptionFits } from './details';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
 	import { capitalized } from './names';
@@ -23,6 +24,7 @@
 		label,
 		onsave,
 		oncancel,
+		onchange,
 	}: {
 		editor: Editor;
 		/** The thing described, which is not offered to mention itself. */
@@ -31,6 +33,11 @@
 		label: string;
 		onsave: (parts: DescriptionPart[]) => void;
 		oncancel: () => void;
+		/**
+		 * Hears every change as it is written. Where it is given, the description belongs to a form
+		 * that saves it (Details): Enter, Escape and going elsewhere keep or leave nothing themselves.
+		 */
+		onchange?: (parts: DescriptionPart[]) => void;
 	} = $props();
 
 	/** Names offered at once, and how much may follow an @ before it is taken for words. */
@@ -143,6 +150,7 @@
 	/** Puts text in at the caret, as typing would. */
 	function insert(text: string): void {
 		document.execCommand('insertText', false, text);
+		changed();
 	}
 
 	/** Whether an @ is being typed before the caret: offers names for what follows it, or none. */
@@ -192,23 +200,24 @@
 		window.getSelection()?.addRange(caret);
 		typed = undefined;
 		sign = undefined;
+		changed();
 	}
 
 	function save(): void {
 		if (done || !field) return;
 		const parts = partsOf(field);
-		const length = parts.reduce((sum, part) => sum + ('text' in part ? part.text : part.name).length, 0);
-		if (length > MAX_DESCRIPTION_LENGTH) {
-			notify.warning(`A description holds ${MAX_DESCRIPTION_LENGTH.toLocaleString()} characters at most`);
+		if (!descriptionFits(parts)) {
+			notify.warning(DESCRIPTION_TOO_LONG);
 			return;
 		}
-		done = true;
+		// In a form the description stays open after Enter: the form may refuse to save.
+		if (!onchange) done = true;
 		onsave(parts);
 	}
 
 	function cancel(): void {
 		if (done) return;
-		done = true;
+		if (!onchange) done = true;
 		oncancel();
 	}
 
@@ -248,7 +257,12 @@
 	}
 
 	function onfocusout(): void {
-		save();
+		if (!onchange) save();
+	}
+
+	/** Tells a form that holds the description what it now says. */
+	function changed(): void {
+		if (onchange && field) onchange(partsOf(field));
 	}
 </script>
 
@@ -265,10 +279,13 @@
 		aria-controls={offering ? listId : undefined}
 		aria-activedescendant={offering && chosen ? optionId(chosen) : undefined}
 		contenteditable="true"
-		class="focus-visible:outline-focus-ring max-h-48 min-h-16 overflow-y-auto rounded-md border px-2 py-1.5 whitespace-pre-wrap break-words outline-offset-2 focus-visible:outline-2"
+		class="focus-visible:outline-focus-ring min-h-16 rounded-md border px-2 py-1.5 whitespace-pre-wrap break-words outline-offset-2 focus-visible:outline-2"
 		data-slot="description-field"
 		{onkeydown}
-		oninput={look}
+		oninput={() => {
+			look();
+			changed();
+		}}
 		onkeyup={(event) => {
 			if (event.key.startsWith('Arrow') && typed === undefined) look();
 		}}

@@ -32,9 +32,9 @@
 						<span class="text-fg-muted text-xs">@{account.username}</span>
 					</a>
 					<ReasonAction
-						label="Dismiss"
+						label="Dismiss reports"
 						title="Dismiss the reports of @{account.username}"
-						says="Closes these reports with nothing done to the account."
+						says="Closes these reports. Nothing changes on the account."
 						action="?/dismissAccount"
 						fields={{ [REPORTS_FORM.account]: account.id }}
 					/>

@@ -8,6 +8,7 @@
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import type { Role } from '@map/sync';
 	import Busy from '#lib/components/busy.svelte';
+	import ClippedText from '#lib/components/clipped-text.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
@@ -88,7 +89,11 @@
 	>
 		<WorldPicture {preview} />
 		<div class="flex flex-col gap-1 p-4 pr-12">
-			<h2 class="truncate text-sm font-medium">{world.name}</h2>
+			<ClippedText text={world.name}>
+				{#snippet element({ reveal })}
+					<h2 {@attach reveal} class="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{world.name}</h2>
+				{/snippet}
+			</ClippedText>
 			<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>
 			{#if exporting}
 				<p class="text-fg-muted text-xs" role="status"><Busy>Exporting</Busy></p>

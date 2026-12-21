@@ -13,6 +13,8 @@ import { inkStyle } from './styles/ink';
 const packs = worldConfig(inkStyle);
 /** Steps are counted in floating point: this much off a whole step is rounding, not a value between steps. */
 const STEP_TOLERANCE = 1e-9;
+/** About a line of the settings panel, which shows each hint on one line. */
+const HINT_MAX_CHARS = 48;
 
 describe('world settings', () => {
 	it('gives the packs’ own values when a world has set nothing', () => {
@@ -35,6 +37,13 @@ describe('world settings', () => {
 		for (const setting of WORLD_SETTINGS) expect(groups).toContain(setting.group);
 		for (const group of groups) {
 			expect(WORLD_SETTINGS.some((setting) => setting.group === group)).toBe(true);
+		}
+	});
+
+	it('says what each setting does in one short sentence', () => {
+		for (const { hint } of WORLD_SETTINGS) {
+			expect(hint.length).toBeLessThanOrEqual(HINT_MAX_CHARS);
+			expect(hint).toMatch(/^[A-Z][^.!?]*\.$/);
 		}
 	});
 

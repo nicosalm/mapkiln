@@ -1,5 +1,5 @@
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { RoomConnection } from '../sync/room-connection.svelte';
@@ -68,6 +68,11 @@ async function shown(): Promise<Editor> {
 }
 
 const panel = () => page.getByRole('region', { name: 'Outline' });
+/** The view's center over a point of ground. */
+const centerOver = (editor: Editor, ground: Point) => {
+	const at = editor.pageOf(ground);
+	return { centerX: at.x, centerY: at.y };
+};
 const group = (name: string) => page.getByRole('region', { name, exact: true });
 const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}\\b`) });
 const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -116,11 +121,15 @@ describe('outline panel', () => {
 		expect(headings).toEqual(['Land', 'Water', 'Cover']);
 		const rows = (name: string) =>
 			Array.from(group(name).element().querySelectorAll('li')).map((item) =>
-				item.querySelector('button')?.textContent?.replace(/\s+/g, ' ').trim(),
+				item
+					.querySelector('button[aria-keyshortcuts], button:not([aria-label])')
+					?.textContent?.replace(/\s+/g, ' ')
+					.trim(),
 			);
 		// Within a kind, by name.
 		expect(rows('Cover')).toEqual(['Ashenwood Forest', 'Greywood Forest']);
-		expect(rows('Land')).toEqual(['Aldmark Land']);
+		// What it is goes unsaid where its heading says it: land under Land.
+		expect(rows('Land')).toEqual(['Aldmark']);
 		expect(rows('Water')).toEqual(['The Sundering Sea Sea']);
 	});
 
@@ -176,12 +185,13 @@ describe('outline panel', () => {
 		expect(headings).toEqual(['Cover', 'Areas']);
 		// What each row says in words: its name and what it is, beside any mark and any word for a screen reader alone.
 		const rows = Array.from(group('Areas').element().querySelectorAll('li')).map((item) =>
-			Array.from(item.querySelectorAll('button span:not(.sr-only)'))
+			Array.from(item.querySelectorAll('button span:not(.sr-only):not(:has(span))'))
 				.map((span) => span.textContent?.trim())
 				.filter((text) => text)
 				.join(' '),
 		);
-		expect(rows).toEqual(['Ashen March Area', 'Hyrule Field Area']);
+		// What it is goes unsaid where its heading says it: an area under Areas.
+		expect(rows).toEqual(['Ashen March', 'Hyrule Field']);
 		await row('Hyrule Field').click();
 		expect(editor.selectedId).toBe(field);
 		await button('Rename Hyrule Field').click();
@@ -273,129 +283,248 @@ describe('outline panel', () => {
 	});
 });
 
-/** The button that opens a name's description under its row. */
-const disclosure = (name: string) =>
-	page.getByRole('button', { name: `Description of ${name}`, exact: true });
-/** A name's description as its row shows it, while it is open. */
-const shownOf = (id: string) =>
-	document.querySelector(`[data-row="${id}"] [data-slot="outline-description"]`)?.textContent;
-/** A thing mentioned in a description that is open, as a link to it. */
-const mention = (name: string) => page.getByRole('button', { name, exact: true });
-const rowButton = (id: string) => document.querySelector(`[data-row="${id}"] button`);
+/** A mark after a row's name, by its icon (`eye-off`): none where it has none. */
+const markOf = (name: string, icon: string, within = panel()) =>
+	(
+		within.getByRole('button', { name: new RegExp(`^${name}\\b`) }).elements()[0] as
+			| Element
+			| undefined
+	)?.querySelector(`.lucide-${icon}`) ?? null;
 
-describe('outline panel, descriptions', () => {
-	it('opens a name’s description under its row, where it has one, and selects nothing by it', async () => {
+/** The arrow at a named row's end that opens its Details. */
+const detailsArrow = (name: string) =>
+	page.getByRole('button', { name: `Details of ${name}`, exact: true });
+/** The + in its place on a row whose Details hold nothing yet. */
+const createDetails = (name: string) =>
+	page.getByRole('button', { name: `Create Details page for ${name}`, exact: true });
+
+/** Names a thing and writes a line of its Details, so that its row shows the arrow to them. */
+async function described(editor: Editor, ground: Point, text: string): Promise<string> {
+	const id = await name(editor, ground, text);
+	editor.saveDetails(id, { fields: {}, description: [{ text: `What ${text} is.` }] });
+	return id;
+}
+
+describe('outline panel, Details', () => {
+	it('opens a name’s Details from the arrow at its row’s left, selecting it, and closes them from it again', async () => {
 		const editor = await shown();
-		const greywood = await name(editor, WEST, 'Greywood');
+		const greywood = await described(editor, WEST, 'Greywood');
 		await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [{ text: 'Old oaks.' }]);
 		editor.select(undefined);
-		await expect.element(disclosure('Greywood')).toHaveAttribute('aria-expanded', 'false');
-		// A name with nothing said of it has nothing to open.
-		await expect.element(disclosure('Ashenwood')).not.toBeInTheDocument();
-		expect(shownOf(greywood)).toBeUndefined();
-		const view = editor.view;
-		await disclosure('Greywood').click();
-		await expect.element(disclosure('Greywood')).toHaveAttribute('aria-expanded', 'true');
-		expect(shownOf(greywood)).toBe('Old oaks.');
-		const opened = disclosure('Greywood').element().getAttribute('aria-controls') ?? '';
-		expect(document.getElementById(opened)?.textContent).toBe('Old oaks.');
-		expect(editor.selectedId).toBeUndefined();
-		expect(editor.view).toBe(view);
-		await disclosure('Greywood').click();
-		await expect.element(disclosure('Greywood')).toHaveAttribute('aria-expanded', 'false');
-		expect(shownOf(greywood)).toBeUndefined();
+		await expect.element(detailsArrow('Greywood')).toHaveAttribute('aria-pressed', 'false');
+		await detailsArrow('Greywood').click();
+		expect(editor.detailsId).toBe(greywood);
+		expect(editor.selectedId).toBe(greywood);
+		await expect.element(detailsArrow('Greywood')).toHaveAttribute('aria-pressed', 'true');
+		await detailsArrow('Greywood').click();
+		expect(editor.detailsId).toBeUndefined();
 	});
 
-	it('follows a mention to what it names: selects it, brings it into view, opens its description and takes the keyboard to its row', async () => {
+	it('swaps the Details open for the row selected', async () => {
 		const editor = await shown();
-		const greywood = await name(editor, WEST, 'Greywood');
+		await described(editor, WEST, 'Greywood');
 		const ashenwood = await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [
-			{ text: 'West of ' },
-			{ mention: ashenwood, name: 'Ashenwood' },
-			{ text: '.' },
-		]);
-		editor.describe(ashenwood, [{ text: 'Burnt in the war.' }]);
-		editor.select(undefined);
-		editor.view = { ...editor.view, centerX: 3_000_000, magnification: 8 };
-		await disclosure('Greywood').click();
-		expect(shownOf(greywood)).toBe('West of Ashenwood.');
-		await mention('Ashenwood').click();
-		expect(editor.selectedId).toBe(ashenwood);
-		expect(editor.view.centerX).toBeCloseTo(EAST.x, -3);
-		await expect.poll(() => shownOf(ashenwood)).toBe('Burnt in the war.');
-		await expect.poll(() => document.activeElement).toBe(rowButton(ashenwood));
-		// The description it was followed from stays open.
-		expect(shownOf(greywood)).toBe('West of Ashenwood.');
+		await detailsArrow('Greywood').click();
+		await row('Ashenwood').click();
+		expect(editor.detailsId).toBe(ashenwood);
 	});
 
-	it('follows a mention by the name its thing bears now, and leaves a thing gone since as words', async () => {
+	it('reaches the arrow from the keyboard', async () => {
 		const editor = await shown();
-		const greywood = await name(editor, WEST, 'Greywood');
-		const ashenwood = await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [{ text: 'West of ' }, { mention: ashenwood, name: 'Ashenwood' }]);
-		editor.rename(ashenwood);
-		editor.commitName('Cinderwood');
-		await disclosure('Greywood').click();
-		await expect.element(mention('Cinderwood')).toBeVisible();
-		editor.removeName(ashenwood);
-		await expect.element(mention('Cinderwood')).not.toBeInTheDocument();
-		expect(shownOf(greywood)).toBe('West of Cinderwood, no longer on the map');
-	});
-
-	it('is read and followed from the keyboard, after the row and its buttons', async () => {
-		const editor = await shown();
-		const greywood = await name(editor, WEST, 'Greywood');
-		const ashenwood = await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [{ text: 'West of ' }, { mention: ashenwood, name: 'Ashenwood' }]);
+		const greywood = await described(editor, WEST, 'Greywood');
 		editor.select(undefined);
-		(rowButton(greywood) as HTMLElement).focus();
-		await userEvent.keyboard('{Tab}{Tab}{Tab}');
-		await expect.element(disclosure('Greywood')).toHaveFocus();
+		(detailsArrow('Greywood').element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
-		expect(shownOf(greywood)).toBe('West of Ashenwood');
-		await userEvent.keyboard('{Tab}');
-		await expect.element(mention('Ashenwood')).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
-		expect(editor.selectedId).toBe(ashenwood);
-		await expect.poll(() => document.activeElement).toBe(rowButton(ashenwood));
+		expect(editor.detailsId).toBe(greywood);
 	});
 
-	it('shows a name with nothing to hold on to its description too, where no pointer reaches it', async () => {
+	it('shows the arrow on every row whose Details hold something, and a + only with the row’s actions on the rest', async () => {
 		const editor = await shown();
-		const id = await name(editor, WEST, 'Greywood');
-		editor.describe(id, [{ text: 'Felled long ago.' }]);
-		editor.paint({ layer: 'cover', value: null }, [square(WEST, FOREST_HALF_M * 2)], CORRIDOR_M);
-		await derived(editor);
-		await expect.element(group('Unplaced')).toBeVisible();
-		await disclosure('Greywood').click();
-		expect(shownOf(id)).toBe('Felled long ago.');
-	});
-
-	it('is read and followed where the world is only viewed', async () => {
-		const editor = await shown();
-		const greywood = await name(editor, WEST, 'Greywood');
-		const ashenwood = await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [{ text: 'West of ' }, { mention: ashenwood, name: 'Ashenwood' }]);
+		await described(editor, WEST, 'Greywood');
+		await name(editor, EAST, 'Ashenwood');
 		editor.select(undefined);
-		editor.stage = 'view';
-		await disclosure('Greywood').click();
-		await mention('Ashenwood').click();
-		expect(editor.selectedId).toBe(ashenwood);
+		await expect.element(detailsArrow('Greywood')).not.toHaveClass('opacity-0');
+		await expect.element(detailsArrow('Ashenwood')).not.toBeInTheDocument();
+		await expect.element(createDetails('Ashenwood')).toHaveClass('opacity-0');
+		await expect.element(createDetails('Greywood')).not.toBeInTheDocument();
 	});
 
-	it('has no accessibility violations with a description open, edited or only viewed', async () => {
+	it('opens empty Details to be written in from the +, and they keep the arrow while open', async () => {
+		const editor = await shown();
+		const ashenwood = await name(editor, EAST, 'Ashenwood');
+		editor.select(undefined);
+		await createDetails('Ashenwood').click();
+		expect(editor.detailsId).toBe(ashenwood);
+		const details = page.getByRole('region', { name: 'Details of Ashenwood' });
+		await expect.element(details.getByRole('button', { name: 'Save' })).toBeVisible();
+		await expect.element(detailsArrow('Ashenwood')).toHaveAttribute('aria-pressed', 'true');
+		await detailsArrow('Ashenwood').click();
+		expect(editor.detailsId).toBeUndefined();
+		await expect.element(createDetails('Ashenwood')).toBeInTheDocument();
+	});
+
+	it('opens Details already shown for reading in editing from the +, keeping what was typed', async () => {
+		const editor = await shown();
+		const ashenwood = await name(editor, EAST, 'Ashenwood');
+		editor.openDetails(ashenwood);
+		const details = page.getByRole('region', { name: 'Details of Ashenwood' });
+		await expect.element(details.getByRole('button', { name: 'Edit' })).toBeVisible();
+		editor.openDetails(ashenwood, { edit: true });
+		await expect.element(details.getByRole('button', { name: 'Save' })).toBeVisible();
+		await details.getByLabelText('Also known as').fill('The Old Wood');
+		editor.openDetails(ashenwood, { edit: true });
+		await expect.element(details.getByLabelText('Also known as')).toHaveValue('The Old Wood');
+	});
+
+	it('marks a hidden name with an eye, said in its row’s name and when pointed at', async () => {
 		const editor = await shown();
 		const greywood = await name(editor, WEST, 'Greywood');
-		const ashenwood = await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [{ text: 'West of ' }, { mention: ashenwood, name: 'Ashenwood' }]);
-		await disclosure('Greywood').click();
-		await expect.element(mention('Ashenwood')).toBeVisible();
-		expect((await axe.run(document.body)).violations).toEqual([]);
+		editor.hideName(greywood, true);
+		await expect.poll(() => markOf('Greywood', 'eye-off')).toBeTruthy();
+		await expect.element(row('Greywood')).toHaveAccessibleName(/Name hidden on the map/);
+		await userEvent.hover(markOf('Greywood', 'eye-off') as Element);
+		await expect
+			.poll(() => document.querySelector('[data-slot="tooltip-content"]')?.textContent?.trim())
+			.toBe('Name hidden on the map');
+	});
+
+	it('shows no mark to someone who may only view the world', async () => {
+		const editor = await shown();
+		const greywood = await name(editor, WEST, 'Greywood');
+		editor.hideName(greywood, true);
+		await expect.poll(() => markOf('Greywood', 'eye-off')).toBeTruthy();
 		editor.stage = 'view';
-		await expect.element(mention('Ashenwood')).toBeVisible();
-		expect((await axe.run(document.body)).violations).toEqual([]);
+		await expect.poll(() => markOf('Greywood', 'eye-off')).toBeNull();
+	});
+});
+
+/** The names of the outline's rows, top to bottom, Unplaced aside. */
+const rowNames = (editor: Editor) =>
+	Array.from(panel().element().querySelectorAll<HTMLElement>('li[data-row]'))
+		.filter((item) => !item.closest('[aria-labelledby="outline-unplaced"]'))
+		.map((item) => editor.entity(item.dataset.row ?? '')?.name);
+
+/** Which of two names the outline lists first. */
+const firstOf = (editor: Editor, a: string, b: string) => {
+	const names = rowNames(editor);
+	return names.indexOf(a) < names.indexOf(b) ? a : b;
+};
+
+/** Takes the pointer and the keyboard's focus out of the outline, as going back to the map does. */
+async function leaveOutline(): Promise<void> {
+	await userEvent.unhover(panel());
+	(document.activeElement as HTMLElement | null)?.blur();
+}
+
+async function sortBy(choice: string): Promise<void> {
+	await button('Sort').click();
+	await page.getByRole('menuitemradio', { name: choice, exact: true }).click();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+}
+
+describe('outline panel, sorted', () => {
+	const KEPT_ORDER = 'mapkiln:outline-order';
+	const forget = () => localStorage.removeItem(KEPT_ORDER);
+	/** Longer than the outline waits for the view to rest before it orders again. */
+	const REST_MS = 400;
+
+	it('lists every name in one list by name, saying what each is, and keeps the choice', async () => {
+		forget();
+		onTestFinished(forget);
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		await area(editor, BARE, 'Ashen March');
+		editor.select(undefined);
+		await expect.element(group('Cover')).toBeVisible();
+		await sortBy('Name');
+		await expect.element(group('Cover')).not.toBeInTheDocument();
+		await expect.element(row('Ashen March')).toBeVisible();
+		expect(
+			rowNames(editor).filter((text) => text === 'Ashen March' || text === 'Greywood'),
+		).toEqual(['Ashen March', 'Greywood']);
+		expect(row('Greywood').element().textContent).toContain('Forest');
+		expect(localStorage.getItem(KEPT_ORDER)).toBe('"name"');
+	});
+
+	it('lists nearest the middle of the view first, and again as the view moves', async () => {
+		forget();
+		onTestFinished(forget);
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		await name(editor, EAST, 'Ashenwood');
+		editor.select(undefined);
+		await sortBy('Distance from center');
+		await leaveOutline();
+		editor.view = { ...editor.view, ...centerOver(editor, EAST) };
+		await expect.poll(() => firstOf(editor, 'Ashenwood', 'Greywood')).toBe('Ashenwood');
+		editor.view = { ...editor.view, ...centerOver(editor, WEST) };
+		await expect.poll(() => firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Greywood');
+	});
+
+	it('keeps its order while the view moves and while the pointer is on the outline, and orders anew after', async () => {
+		forget();
+		onTestFinished(forget);
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		await name(editor, EAST, 'Ashenwood');
+		editor.select(undefined);
+		editor.view = { ...editor.view, ...centerOver(editor, WEST) };
+		await sortBy('Distance from center');
+		await expect.poll(() => firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Greywood');
+		await row('Greywood').hover();
+		editor.view = { ...editor.view, ...centerOver(editor, EAST) };
+		await new Promise((resolve) => setTimeout(resolve, REST_MS));
+		expect(firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Greywood');
+		await leaveOutline();
+		await expect.poll(() => firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Ashenwood');
+	});
+
+	it('orders anew at once from a row double-clicked, which then heads the list', async () => {
+		forget();
+		onTestFinished(forget);
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		await name(editor, EAST, 'Ashenwood');
+		editor.select(undefined);
+		editor.view = { ...editor.view, ...centerOver(editor, WEST) };
+		await sortBy('Distance from center');
+		await expect.poll(() => firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Greywood');
+		await row('Ashenwood').dblClick();
+		expect(firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Ashenwood');
+	});
+
+	// Regression: shut under the pointer, the outline never heard it leave, and its list stood still for good.
+	it('orders anew once the pointer has gone from an outline shut under it', async () => {
+		forget();
+		onTestFinished(forget);
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		await name(editor, EAST, 'Ashenwood');
+		editor.select(undefined);
+		editor.view = { ...editor.view, ...centerOver(editor, WEST) };
+		await sortBy('Distance from center');
+		await button('Close outline').click();
+		// Off to the map, as the outline is shut: it hears of no leaving.
+		await userEvent.hover(document.body, { position: { x: 1, y: 1 } });
+		editor.view = { ...editor.view, ...centerOver(editor, EAST) };
+		editor.outlineOpen = true;
+		await expect.poll(() => firstOf(editor, 'Greywood', 'Ashenwood')).toBe('Ashenwood');
+	});
+
+	it('is worked from the keyboard', async () => {
+		forget();
+		onTestFinished(forget);
+		const editor = await shown();
+		await name(editor, WEST, 'Greywood');
+		(button('Sort').element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect
+			.element(page.getByRole('menuitemradio', { name: 'Category' }))
+			.toHaveAttribute('aria-checked', 'true');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+		await expect.element(group('Cover')).not.toBeInTheDocument();
+		expect(localStorage.getItem(KEPT_ORDER)).toBe('"distance"');
 	});
 });
 
@@ -464,6 +593,7 @@ describe('outline panel, where the world is only viewed', () => {
 		await expect.element(button('Rename Greywood')).not.toBeInTheDocument();
 		await expect.element(button('Remove the name Greywood')).not.toBeInTheDocument();
 		await expect.element(row('Greywood')).not.toHaveAttribute('aria-keyshortcuts');
+		await expect.element(createDetails('Greywood')).not.toBeInTheDocument();
 		editor.view = { ...editor.view, centerX: 3_000_000, magnification: 8 };
 		await row('Greywood').click();
 		expect(editor.selectedId).toBe(id);
@@ -478,6 +608,7 @@ describe('outline panel, where the world is only viewed', () => {
 		editor.stage = 'places';
 		await expect.element(button('Rename Greywood')).toBeInTheDocument();
 		await expect.element(row('Greywood')).toHaveAttribute('aria-keyshortcuts', 'F2 Delete');
+		await expect.element(createDetails('Greywood')).toBeInTheDocument();
 	});
 
 	it('lists a name with nothing to hold on to, without offering to place or remove it', async () => {
@@ -517,25 +648,118 @@ describe('outline panel, where the world is only viewed', () => {
 
 // Last in the file: the app's stylesheet, once loaded, stays for every test after.
 describe('outline panel, as the app styles it', () => {
-	// Regression: a selected row's tint ran under its open description, where the ember of a
-	// link fell short of what small text needs against it (4.3 to 1).
-	it('keeps a selected name’s description and the links in it readable, in both themes', async () => {
+	it('keeps a selected row, its Details arrow and a row’s + readable, in both themes', async () => {
 		await import('../../routes/layout.css');
 		const editor = await shown();
-		const greywood = await name(editor, WEST, 'Greywood');
-		const ashenwood = await name(editor, EAST, 'Ashenwood');
-		editor.describe(greywood, [{ text: 'West of ' }, { mention: ashenwood, name: 'Ashenwood' }]);
+		const greywood = await described(editor, WEST, 'Greywood');
+		await name(editor, EAST, 'Ashenwood');
 		editor.select(greywood);
-		await disclosure('Greywood').click();
-		await expect.element(mention('Ashenwood')).toBeVisible();
+		await expect.element(detailsArrow('Greywood')).toBeVisible();
+		(createDetails('Ashenwood').element() as HTMLElement).focus();
+		await expect.element(createDetails('Ashenwood')).toBeVisible();
 		try {
 			for (const dark of [false, true]) {
 				document.documentElement.classList.toggle('dark', dark);
 				await Promise.all(document.getAnimations().map((animation) => animation.finished));
-				expect((await axe.run(document.body)).violations).toEqual([]);
+				// A tooltip opens outside the page's landmarks, in the layer over it.
+				expect(
+					(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
+				).toEqual([]);
 			}
 		} finally {
 			document.documentElement.classList.remove('dark');
 		}
+	});
+
+	const LONG_NAME = 'The Great Northern Forest of Everlasting Twilight and Mist';
+	/** Long enough that what it is, after it, is cut, but short enough to be read whole. */
+	const FITS_BUT_NOT_ITS_KIND = 'The Northern Forest of Ashwater';
+	const UNBROKEN_NAME = 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch';
+	const inside = (inner: Element, outer: Element) => {
+		const a = inner.getBoundingClientRect();
+		const b = outer.getBoundingClientRect();
+		return a.left >= b.left && a.right <= b.right && a.width > 0;
+	};
+	const cutToOneLine = (text: Element) => {
+		const box = text as HTMLElement;
+		const lineHeightPx = Number.parseFloat(getComputedStyle(box).lineHeight);
+		return box.scrollWidth > box.clientWidth && box.getBoundingClientRect().height <= lineHeightPx;
+	};
+
+	it('lights the whole row under the pointer, the arrow with it, and darkens the arrow alone', async () => {
+		await import('../../routes/layout.css');
+		const editor = await shown();
+		await described(editor, WEST, 'Greywood');
+		editor.select(undefined);
+		const style = (element: Element) => getComputedStyle(element);
+		const colorOf = (token: string) => {
+			const probe = document.body.appendChild(document.createElement('div'));
+			probe.style.color = `var(--${token})`;
+			const color = style(probe).color;
+			probe.remove();
+			return color;
+		};
+		const lit = () => {
+			const probe = document.body.appendChild(document.createElement('div'));
+			probe.style.backgroundColor = 'var(--surface-hover)';
+			const color = style(probe).backgroundColor;
+			probe.remove();
+			return color;
+		};
+		const item = row('Greywood').element().closest('li')?.firstElementChild;
+		const arrow = () => detailsArrow('Greywood').element();
+		expect(item).toBeTruthy();
+		await row('Greywood').hover();
+		await expect.poll(() => item && style(item).backgroundColor).toBe(lit());
+		expect(style(arrow()).color).toBe(colorOf('fg-muted'));
+		await detailsArrow('Greywood').hover();
+		await expect.poll(() => item && style(item).backgroundColor).toBe(lit());
+		await expect.poll(() => style(arrow()).color).toBe(colorOf('fg'));
+		expect(style(arrow()).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+	});
+
+	it('cuts a long name short and keeps its marks in the row', async () => {
+		await import('../../routes/layout.css');
+		const editor = await shown();
+		editor.hideName(await name(editor, WEST, LONG_NAME), true);
+		await expect.poll(() => markOf('The Great', 'eye-off')).toBeTruthy();
+		const rowButton = row('The Great').element();
+		expect(inside(markOf('The Great', 'eye-off') as Element, rowButton)).toBe(true);
+		expect(cutToOneLine(group('Cover').getByText(LONG_NAME, { exact: true }).element())).toBe(true);
+	});
+
+	// Regression: a name read whole showed itself again when pointed at, as what it is was cut after it.
+	it('shows a row’s name and what it is together where either is cut, and nothing where both show', async () => {
+		await import('../../routes/layout.css');
+		const editor = await shown();
+		await name(editor, WEST, FITS_BUT_NOT_ITS_KIND);
+		await name(editor, EAST, 'Ashenwood');
+		editor.select(undefined);
+		const reveal = () => document.querySelector('[data-slot="reveal"]')?.textContent?.trim();
+		const parts = (text: string) =>
+			Array.from(row(text).element().querySelectorAll<HTMLElement>(':scope > span > span'));
+		const [title, kind] = parts(FITS_BUT_NOT_ITS_KIND);
+		expect(title && title.scrollWidth <= title.clientWidth).toBe(true);
+		expect(kind && kind.scrollWidth > kind.clientWidth).toBe(true);
+		await row(FITS_BUT_NOT_ITS_KIND).hover({ position: { x: 20, y: 8 } });
+		await expect.poll(reveal).toBe(`${FITS_BUT_NOT_ITS_KIND}, Forest`);
+		await row('Ashenwood').hover({ position: { x: 20, y: 8 } });
+		await expect.poll(reveal).toBeUndefined();
+	});
+
+	it('cuts an unplaced name to one line inside its card, as a row does', async () => {
+		await import('../../routes/layout.css');
+		const editor = await shown();
+		await area(editor, BARE, UNBROKEN_NAME);
+		editor.tool = 'zone';
+		editor.zoneMode = 'erase';
+		editor.stroke(toolById('zone'), [square(BARE, 200_000)], CORRIDOR_M);
+		await derived(editor);
+		const unplaced = group('Unplaced');
+		await expect.element(unplaced).toBeVisible();
+		const text = unplaced.getByText(UNBROKEN_NAME, { exact: true }).element();
+		const card = text.closest('li');
+		expect(card && inside(text, card)).toBe(true);
+		expect(cutToOneLine(text)).toBe(true);
 	});
 });
