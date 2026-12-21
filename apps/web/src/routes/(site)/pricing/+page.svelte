@@ -6,6 +6,7 @@
 <script lang="ts">
 	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
 	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { accountSession } from '#lib/account/session.svelte.js';
 	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
@@ -125,10 +126,13 @@
 				</dl>
 				<div class="mt-auto">
 					{#if t === FREE}
-						<!-- A phone views worlds and buys Supporter, but starts no world (PLAN D94). -->
+						<!-- A phone views worlds and buys Supporter, but starts no world (PLAN D94): there the free plan is signed up for. -->
 						<Button class="w-full max-sm:hidden" onclick={() => startDrawing()}>
 							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 						</Button>
+						{#if !accountSession.account && !accountSession.remembered}
+							<Button href={SIGN_IN_PATH} class="w-full sm:hidden">Sign up</Button>
+						{/if}
 					{:else if t === SUPPORTER}
 						<SubscribeButtons client={supabase()} />
 					{/if}

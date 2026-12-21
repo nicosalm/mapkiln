@@ -24,8 +24,11 @@ test('on a phone the landing page leads to the gallery and offers no world to st
 	await expect(page).toHaveURL(/\/gallery$/);
 });
 
-// Regression: Pricing's free plan offered Start drawing on a phone, where a world is only viewed.
-test('on a phone Pricing sells Supporter and offers no world to start', async ({ page }) => {
+// Regression: Pricing's free plan offered Start drawing on a phone, where a world is only viewed,
+// and then nothing at all, leaving the free plan without a way in.
+test('on a phone Pricing sells Supporter, offers no world to start, and signs up for the free plan', async ({
+	page,
+}) => {
 	await page.setViewportSize(PHONE);
 	await page.goto('/pricing');
 	const main = page.getByRole('main');
@@ -33,6 +36,17 @@ test('on a phone Pricing sells Supporter and offers no world to start', async ({
 	await expect(main.getByRole('link', { name: 'Subscribe monthly' })).toBeVisible();
 	await expect(main.getByRole('button', { name: 'Start drawing' })).toBeHidden();
 	await expect(main.getByText(/larger screen/)).toHaveCount(0);
+	await main.getByRole('link', { name: 'Sign up' }).first().click();
+	await expect(page).toHaveURL(/\/sign-in/);
+});
+
+test('on a larger screen Pricing starts a world from the free plan, not a sign-up', async ({
+	page,
+}) => {
+	await page.goto('/pricing');
+	const main = page.getByRole('main');
+	await expect(main.getByRole('button', { name: 'Start drawing' })).toBeVisible();
+	await expect(main.locator('a[href="/sign-in"]', { hasText: 'Sign up' }).first()).toBeHidden();
 });
 
 // Regression: a page of the site was drawn in a fallback face, and its text moved when Kiln Sans
