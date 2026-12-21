@@ -104,8 +104,7 @@
 		<h2 id="listing" class={H2}>Listing a world</h2>
 		<div class="flex flex-col gap-4">
 			<p class="text-fg text-lg leading-relaxed text-pretty">
-				List a world you own from its share settings to show it in the gallery. Anyone can view a listed world, and each
-				upvote it gets adds to your karma. You can unlist it at any time.
+				List one of the worlds you own from its share settings and show it in the Worlds gallery.
 			</p>
 		</div>
 	</section>
