@@ -32,9 +32,8 @@
 	<title>{pageTitle('/copyright')}</title>
 </svelte:head>
 
-<PolicyPage title="Copyright" updated={UPDATED} sections={SECTIONS} adapted>
-	{#snippet intro()}
-		<p>{PUBLIC_PAGE_WORDS['/copyright'].summary}</p>
+<PolicyPage title="Copyright" summary={PUBLIC_PAGE_WORDS['/copyright'].summary} updated={UPDATED} sections={SECTIONS} adapted>
+	{#snippet preamble()}
 		<p>MapKiln follows the notice and takedown procedure of the US Digital Millennium Copyright Act (17 U.S.C. § 512).</p>
 	{/snippet}
 

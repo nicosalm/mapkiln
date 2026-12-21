@@ -8,14 +8,14 @@ import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../landing/test-frame';
 import PolicyPage from './policy-page.svelte';
 import PolicySection from './policy-section.svelte';
+import { PUBLIC_PAGE_WORDS } from './site';
 
 const SECTIONS = [
 	{ id: 'account', label: 'Your account' },
 	{ id: 'maps', label: 'Your maps' },
 ] as const;
-const intro = createRawSnippet(() => ({
-	render: () => '<p>What you agree to when you use MapKiln.</p>',
-}));
+const PREAMBLE = 'These terms are an agreement between you and MapKiln.';
+const preamble = createRawSnippet(() => ({ render: () => `<div><p>${PREAMBLE}</p></div>` }));
 const sections = createRawSnippet(() => ({
 	render: () =>
 		`<div>${SECTIONS.map(
@@ -27,20 +27,57 @@ const text = createRawSnippet(() => ({
 	render: () =>
 		'<div><p><strong>Leads.</strong> A paragraph with <a href="/privacy">a link</a>.</p><ol><li>First</li><li>Second</li></ol></div>',
 }));
-const PROPS = { title: 'Terms of Service', updated: '2026-12-09', sections: SECTIONS, intro };
+const PROPS = {
+	title: 'Terms of Service',
+	summary: 'What you agree to when you use MapKiln.',
+	updated: '2026-12-09',
+	sections: SECTIONS,
+};
+/** The pages set out as a policy's, each opening with its public page's summary. */
+const POLICY_PAGES = ['/help', '/terms', '/privacy', '/copyright', '/license'] as const;
+/** How many lines a summary fills in the head, wide enough for the head's reading measure. */
+const SUMMARY_LINES = 2;
 /** Wide enough for the list of sections to stand beside the text. */
 const WIDE = { widthPx: 1280, heightPx: 800 };
 
 describe('a policy’s page', () => {
-	it('names the policy as its one top heading and says when it last changed', async () => {
+	it('names the policy as its one top heading and says when it last changed after its text', async () => {
 		await render(PolicyPage, { target: frame(), props: { ...PROPS, children: sections } });
-		await expect
-			.element(page.getByRole('heading', { name: 'Terms of Service', level: 1 }))
-			.toBeVisible();
+		const title = page.getByRole('heading', { name: 'Terms of Service', level: 1 });
+		await expect.element(title).toBeVisible();
 		const changed = page.getByText('December 9, 2026').element();
 		expect(changed.tagName).toBe('TIME');
 		expect(changed.getAttribute('datetime')).toBe('2026-12-09');
+		const last = page.getByRole('region', { name: SECTIONS.at(-1)?.label }).element();
+		expect(last.compareDocumentPosition(changed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
+
+	it('sets its preamble before the first section, in the sections’ text', async () => {
+		await render(PolicyPage, {
+			target: frame(),
+			props: { ...PROPS, preamble, children: sections },
+		});
+		const said = page.getByText(PREAMBLE, { exact: true }).element();
+		const first = page.getByRole('region', { name: SECTIONS[0].label }).element();
+		expect(said.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it.each(POLICY_PAGES)(
+		'heads %s with its summary on two lines, where the contents stand beside the text',
+		async (path) => {
+			await page.viewport(WIDE.widthPx, WIDE.heightPx);
+			const { summary } = PUBLIC_PAGE_WORDS[path];
+			await render(PolicyPage, {
+				target: frame(),
+				props: { ...PROPS, summary, children: sections },
+			});
+			const said = page.getByText(summary).element();
+			const style = getComputedStyle(said);
+			await document.fonts.load(`${style.fontSize} ${style.fontFamily}`);
+			const lineHeightPx = Number.parseFloat(style.lineHeight);
+			expect(Math.round(said.getBoundingClientRect().height / lineHeightPx)).toBe(SUMMARY_LINES);
+		},
+	);
 
 	it('lists its sections, each leading to its heading', async () => {
 		await page.viewport(WIDE.widthPx, WIDE.heightPx);

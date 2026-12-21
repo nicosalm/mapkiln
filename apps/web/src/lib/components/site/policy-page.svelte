@@ -1,27 +1,30 @@
 <!--
-	A policy of the site (PLAN D92, D98, D131): its name, what it covers set off by a rule and when it
-	last changed, in a head band; then its contents in a tile down the left and the text in a reading
-	column, each section set off from the last by a line and, for a policy, numbered so it can be
-	cited. The policies share it, so they read as one set. Help is set out the same way, and is no
+	A policy of the site (PLAN D92, D98, D131): its name and summary in a head band; then its
+	contents in a tile down the left and the text in a reading column, each section set off from the
+	last by a line and, for a policy, numbered so it can be cited, with the day it last changed at
+	the end. The policies share it, so they read as one set. Help is set out the same way, and is no
 	policy: it says no day it last changed and numbers nothing.
 -->
 <script lang="ts">
 	import { type Snippet, setContext } from 'svelte';
 	import { SITE_TEXT, SITE_TITLE } from '../../styles/type.js';
-	import { POLICY_SECTIONS } from './policy-sections.js';
+	import { POLICY_SECTIONS, POLICY_TEXT } from './policy-sections.js';
 	import SectionNav from './section-nav.svelte';
 	import SiteBand from './site-band.svelte';
 
 	let {
 		title,
+		summary,
 		updated,
 		sections,
 		adapted = false,
 		numbered = updated !== undefined,
-		intro,
+		preamble,
 		children,
 	}: {
 		title: string;
+		/** What the page holds, as its public page's words say it: two lines in the head. */
+		summary: string;
 		/** The day a policy last changed, as `2026-12-09`. */
 		updated?: string;
 		sections: readonly { id: string; label: string }[];
@@ -29,7 +32,8 @@
 		adapted?: boolean;
 		/** Whether its sections go by numbers: a policy's do, so one can be cited. */
 		numbered?: boolean;
-		intro: Snippet;
+		/** Text that applies to the whole policy, set before its first section. */
+		preamble?: Snippet;
 		children: Snippet;
 	} = $props();
 
@@ -41,23 +45,30 @@
 	const CONTENTS_BESIDE = 'lg:grid lg:grid-cols-[14rem_minmax(0,48rem)] lg:items-start lg:gap-x-12';
 </script>
 
-<SiteBand tone="raised" dots class="flex flex-col gap-4 py-10">
+<SiteBand tone="raised" dots class="flex flex-col gap-3 py-10">
 	<h1 class={SITE_TITLE}>{title}</h1>
-	<div class="border-border-strong {SITE_TEXT} flex max-w-2xl flex-col gap-4 border-l-2 pl-5">{@render intro()}</div>
-	{#if updated}
-		<p class="text-fg-muted">Last updated <time datetime={updated}>{DAY.format(new Date(updated))}</time></p>
-	{/if}
+	<p class="{SITE_TEXT} max-w-2xl" data-slot="summary">{summary}</p>
 </SiteBand>
 
 <SiteBand class="{CONTENTS_BESIDE} py-10">
 	<SectionNav {sections} {numbered} />
-	<div class="flex flex-col gap-8 [&>section+section]:border-t [&>section+section]:pt-8">
+	<div class="flex flex-col gap-8 [&>*+section]:border-t [&>*+section]:pt-8">
+		{#if preamble}
+			<div class="{POLICY_TEXT} flex flex-col gap-3">{@render preamble()}</div>
+		{/if}
 		{@render children()}
-		{#if adapted}
-			<p class="text-fg-muted border-t pt-6 text-sm">
-				Adapted from the <a class={LINK} href="https://github.com/basecamp/policies">Basecamp open-source policies</a> /
-				<a class={LINK} href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-			</p>
+		{#if updated || adapted}
+			<div class="text-fg-muted flex flex-col gap-1 border-t pt-6 text-sm">
+				{#if updated}
+					<p>Last updated <time datetime={updated}>{DAY.format(new Date(updated))}</time></p>
+				{/if}
+				{#if adapted}
+					<p>
+						Adapted from the <a class={LINK} href="https://github.com/basecamp/policies">Basecamp open-source policies</a> /
+						<a class={LINK} href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+					</p>
+				{/if}
+			</div>
 		{/if}
 	</div>
 </SiteBand>

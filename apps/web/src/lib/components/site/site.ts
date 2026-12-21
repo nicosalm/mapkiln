@@ -12,6 +12,7 @@ export const WORLDS_PATH = '/worlds';
 export const EDITOR_FITS_QUERY = '(min-width: 40rem)';
 export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
+export const ABOUT_PATH = '/about';
 /** The admin area, its pages under it (PLAN D43). */
 export const ADMIN_PATH = '/admin';
 export const ACCOUNT_PATH = '/account';
@@ -42,6 +43,7 @@ export const PUBLIC_PAGES = [
 	HOME_PATH,
 	GALLERY_PATH,
 	PRICING_PATH,
+	ABOUT_PATH,
 	'/help',
 	'/terms',
 	'/privacy',
@@ -74,29 +76,34 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 		name: 'Pricing',
 		summary: `The free tier includes every tool, style and typeface, and up to ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter tier helps pay for our infrastructure and raises the cap to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
 	},
+	[ABOUT_PATH]: {
+		name: 'About',
+		summary: 'Who makes MapKiln and why.',
+	},
 	'/help': {
 		name: 'Help',
 		summary:
-			'What each tool in MapKiln does, how names and their Details work, the editor’s keyboard shortcuts, and how to export and share a world.',
+			'A reference for the MapKiln editor. It covers each tool, names and their Details, the Style menu, world settings, keyboard shortcuts, exporting and sharing.',
 	},
 	'/terms': {
 		name: 'Terms of Service',
-		summary: 'What you agree to when you use MapKiln.',
+		summary:
+			'The agreement for using MapKiln. It sets out who owns what you make, what you may not post, how paid plans are billed and how an account is closed.',
 	},
 	'/privacy': {
 		name: 'Privacy policy',
 		summary:
-			'What MapKiln stores about you and why, who else handles it, and how to export or delete it.',
+			'What MapKiln stores about you and why, which services handle it, how long it is kept, and how to export a copy of your data or delete it.',
 	},
 	'/copyright': {
 		name: 'Copyright',
 		summary:
-			'How to tell MapKiln that a world infringes your copyright, and how the world’s owner can answer.',
+			'How to report a world that infringes your copyright, what MapKiln does with a notice, and how the world’s owner can answer it with a counter-notice.',
 	},
 	'/license': {
 		name: 'License',
 		summary:
-			'What you may do with the maps you export from MapKiln, for yourself and in work you sell.',
+			'What you may do with the maps you export from MapKiln. On the free plan they are for personal use. With Supporter you may also sell them or use them in paid work.',
 	},
 };
 
@@ -191,6 +198,7 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		label: 'Community',
 		swatch: 'bg-legend-3',
 		links: [
+			{ label: 'About', href: ABOUT_PATH },
 			{ label: 'Discord', href: DISCORD_PATH, external: true },
 			{ label: 'GitHub', href: SITE.repository, external: true },
 		],

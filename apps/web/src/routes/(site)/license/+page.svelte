@@ -21,11 +21,7 @@
 	<title>{pageTitle('/license')}</title>
 </svelte:head>
 
-<PolicyPage title="License" updated={UPDATED} sections={SECTIONS}>
-	{#snippet intro()}
-		<p>{PUBLIC_PAGE_WORDS['/license'].summary}</p>
-		<p>It covers everything you export from MapKiln, as images, SVG files or prints.</p>
-	{/snippet}
+<PolicyPage title="License" summary={PUBLIC_PAGE_WORDS['/license'].summary} updated={UPDATED} sections={SECTIONS}>
 
 	<PolicySection id="yours" title="What is yours">
 		<p>

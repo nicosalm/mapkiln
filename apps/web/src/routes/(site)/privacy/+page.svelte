@@ -29,11 +29,10 @@
 	<title>{pageTitle('/privacy')}</title>
 </svelte:head>
 
-<PolicyPage title="Privacy policy" updated={UPDATED} sections={SECTIONS} adapted>
-	{#snippet intro()}
-		<p>{PUBLIC_PAGE_WORDS['/privacy'].summary}</p>
+<PolicyPage title="Privacy policy" summary={PUBLIC_PAGE_WORDS['/privacy'].summary} updated={UPDATED} sections={SECTIONS} adapted>
+	{#snippet preamble()}
 		<p>
-			MapKiln, as named in the <a class="underline decoration-1 underline-offset-4" href="/terms">Terms of Service</a>, is
+			MapKiln, as named in the <a href="/terms">Terms of Service</a>, is
 			responsible for the personal data described here. It does not sell personal data or share it for advertising.
 		</p>
 	{/snippet}

@@ -72,10 +72,7 @@
 	<title>{pageTitle(HELP)}</title>
 </svelte:head>
 
-<PolicyPage title="Help" sections={SECTIONS}>
-	{#snippet intro()}
-		<p>{PUBLIC_PAGE_WORDS[HELP].summary}</p>
-	{/snippet}
+<PolicyPage title="Help" summary={PUBLIC_PAGE_WORDS[HELP].summary} sections={SECTIONS}>
 
 	<PolicySection id="start" title="Getting started">
 		<p>

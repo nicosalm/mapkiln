@@ -106,7 +106,7 @@
 <SiteBand labelledBy="plans" class="flex flex-col gap-5 py-10">
 	<div class="flex flex-col gap-2">
 		<h2 id="plans" class="{H2} {BELOW_BAR_SCROLL}">Plans</h2>
-		<p class="text-fg-muted">Only a world’s owner pays. Prices include tax, and yearly is the default.</p>
+		<p class="text-fg-muted">Prices include tax. Editors and viewers of your worlds never pay.</p>
 	</div>
 	<div class="grid gap-4 font-sans md:grid-cols-2">
 		{#each TIERS as tier, t (tier.name)}
