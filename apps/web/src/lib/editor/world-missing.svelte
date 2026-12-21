@@ -5,6 +5,8 @@
 -->
 <script lang="ts">
 	import type { SessionStatus } from '../account/session.svelte';
+	import InkSprite from '../components/brand/ink-sprite.svelte';
+	import { KEEP } from '../components/brand/scenes/keep.js';
 	import { WORLDS_PATH } from '../components/site/site.js';
 	import { Button } from '../components/ui/button/index.js';
 
@@ -57,6 +59,8 @@
 </script>
 
 <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+	<!-- A window too short for the picture and the words shows the words. -->
+	<div class="mb-4 [@media(max-height:32rem)]:hidden"><InkSprite rows={KEEP} /></div>
 	<p class="font-medium">{missing.title}</p>
 	<p class="text-fg-muted max-w-sm text-sm">{missing.why}</p>
 	<div class="flex flex-wrap justify-center gap-2">

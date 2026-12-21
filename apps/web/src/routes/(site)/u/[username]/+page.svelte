@@ -22,6 +22,7 @@
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { cardVote, GALLERY_ORDER_LABELS, GALLERY_ORDERS, type GalleryOrder, isGalleryOrder } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
+	import KarmaFigure from '#lib/gallery/karma-figure.svelte';
 	import { DEFAULT_PROFILE_ORDER, memberSince, websiteLabel } from '#lib/gallery/profile.js';
 	import ReportPersonButton from '#lib/reports/report-person-button.svelte';
 	import { PAGE_COLUMN, TAG, WORLD_GRID } from '#lib/styles/surfaces.js';
@@ -83,7 +84,7 @@
 			<dl class="mt-2 flex flex-wrap gap-x-8 gap-y-2 text-sm">
 				<div class="flex flex-col">
 					<dt class="text-fg-muted text-xs">Karma</dt>
-					<dd class="font-medium tabular-nums">{profile.karma.toLocaleString('en-US')}</dd>
+					<dd class="font-medium"><KarmaFigure value={profile.karma} /></dd>
 				</div>
 				<div class="flex flex-col">
 					<dt class="text-fg-muted text-xs">Member since</dt>
@@ -91,7 +92,8 @@
 				</div>
 			</dl>
 			{#if badges.length > 0}
-				<ul class="mt-3 flex flex-wrap gap-2" aria-label="Badges">
+				<!-- A badge's picture has a clear margin round its tile: the list is drawn in by it, so the first tile stands under the text. -->
+				<ul class="mt-2 -ml-1.5 flex flex-wrap" aria-label="Badges">
 					{#each badges as badge (badge.kind)}
 						<li><BadgeTile {badge} /></li>
 					{/each}

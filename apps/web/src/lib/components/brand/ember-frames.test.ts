@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { EMBER, EMBER_FILLS, pixelRuns } from './ember-frames';
+import { EMBER, EMBER_FILLS } from './ember-frames';
+import { pixelRuns } from './pixel-runs';
 
 const EMPTY = '.';
 const EYE = 'K';
@@ -50,7 +51,7 @@ describe('the mascot’s frames', () => {
 	it('is drawn in runs that cover each of its pixels once and nothing else', () => {
 		for (const frame of frames) {
 			const covered = new Set<string>();
-			for (const run of pixelRuns(frame)) {
+			for (const run of pixelRuns(frame, EMBER_FILLS)) {
 				for (let x = run.x; x < run.x + run.width; x++) {
 					const key = `${x},${run.y}`;
 					expect(covered.has(key)).toBe(false);

@@ -27,6 +27,9 @@ const text = createRawSnippet(() => ({
 	render: () =>
 		'<div><p><strong>Leads.</strong> A paragraph with <a href="/privacy">a link</a>.</p><ol><li>First</li><li>Second</li></ol></div>',
 }));
+const emblem = createRawSnippet(() => ({
+	render: () => '<div data-testid="emblem" style="width: 78px; height: 78px"></div>',
+}));
 const PROPS = {
 	title: 'Terms of Service',
 	summary: 'What you agree to when you use MapKiln.',
@@ -50,6 +53,22 @@ describe('a policy’s page', () => {
 		expect(changed.getAttribute('datetime')).toBe('2026-12-09');
 		const last = page.getByRole('region', { name: SECTIONS.at(-1)?.label }).element();
 		expect(last.compareDocumentPosition(changed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it('centers its emblem on the head’s text, ending where the reading column does', async () => {
+		await page.viewport(WIDE.widthPx, WIDE.heightPx);
+		const target = frame(WIDE.widthPx);
+		await render(PolicyPage, { target, props: { ...PROPS, emblem, children: sections } });
+		const box = (element: Element | null) => {
+			if (!element) throw new Error('Not on the page');
+			return element.getBoundingClientRect();
+		};
+		const picture = box(target.querySelector('[data-testid="emblem"]'));
+		const title = page.getByRole('heading', { name: PROPS.title, level: 1 }).element();
+		const text = box(title.parentElement);
+		const reading = box(page.getByRole('region', { name: SECTIONS[0].label }).element());
+		expect(picture.top + picture.height / 2).toBeCloseTo(text.top + text.height / 2, 0);
+		expect(picture.right).toBeCloseTo(reading.right, 0);
 	});
 
 	it('sets its preamble before the first section, in the sections’ text', async () => {

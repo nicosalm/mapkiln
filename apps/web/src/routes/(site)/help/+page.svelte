@@ -7,6 +7,8 @@
 <script lang="ts">
 	import { DEFAULT_CONTENT_PACK, SETTING_GROUPS, STYLE_PACKS } from '@map/packs';
 	import { TYPEFACES } from '@map/text';
+	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
+	import { COMPASS } from '#lib/components/brand/scenes/compass.js';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
 	import { PUBLIC_PAGE_WORDS, pageTitle, WORLDS_PATH } from '#lib/components/site/site.js';
@@ -73,6 +75,7 @@
 </svelte:head>
 
 <PolicyPage title="Help" summary={PUBLIC_PAGE_WORDS[HELP].summary} sections={SECTIONS}>
+	{#snippet emblem()}<InkSprite rows={COMPASS} />{/snippet}
 
 	<PolicySection id="start" title="Getting started">
 		<p>

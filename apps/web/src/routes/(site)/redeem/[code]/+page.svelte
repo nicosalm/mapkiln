@@ -7,9 +7,14 @@
 	import { redeemedLine } from '#lib/account/plan-line.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
+	import { CHEST_OPEN } from '#lib/components/brand/scenes/chest-open.js';
+	import { CHEST_SHUT } from '#lib/components/brand/scenes/chest-shut.js';
 	import Busy from '#lib/components/busy.svelte';
-	import { SITE_COLUMN, tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
+	import { tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
+	import SparsePage from '#lib/components/site/sparse-page.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { SITE_TITLE } from '#lib/styles/type.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -34,8 +39,9 @@
 	<title>{tabTitle('Redeem a code')}</title>
 </svelte:head>
 
-<section class="{SITE_COLUMN} flex max-w-2xl flex-col gap-6 py-16 sm:py-24">
-	<h1 class="text-5xl leading-none font-semibold tracking-tight">Redeem a code</h1>
+<SparsePage>
+	{#snippet scene()}<InkSprite rows={redeemed ? CHEST_OPEN : CHEST_SHUT} />{/snippet}
+	<h1 class={SITE_TITLE}>Redeem a code</h1>
 	<p class="text-2xl font-semibold tracking-wide break-all">{data.code}</p>
 	{#if redeemed}
 		<p role="status">Redeemed. Your account is on {redeemedLine(redeemed)}.</p>
@@ -49,4 +55,4 @@
 		<Button href={signInHref(page.url)} class="self-start">Sign in to redeem</Button>
 	{/if}
 	{#if message}<p role="alert" class="text-danger-text">{message}</p>{/if}
-</section>
+</SparsePage>

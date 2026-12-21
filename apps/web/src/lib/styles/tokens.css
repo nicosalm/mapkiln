@@ -101,6 +101,8 @@
 	/* The mascot's flame sways through its four frames in this long, and it blinks once in this. */
 	--duration-ember-sway: 560ms;
 	--duration-ember-blink: 3600ms;
+	/* Karma's color warms and cools once in this, as a coal's does. */
+	--duration-karma-glow: 3200ms;
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
 	--surface: var(--neutral-0);
@@ -158,6 +160,9 @@
 	--selection: var(--blue-500);
 	/* The mark on an avatar (PLAN D91): staff, as the kiln's flame. */
 	--mark-staff: var(--ember-600);
+	/* Karma, the color of an ember, and the same at its hottest. */
+	--karma: color-mix(in oklab, var(--ember-600) 45%, var(--ember-800));
+	--karma-hot: color-mix(in oklab, var(--ember-600) 95%, var(--ember-800));
 	/* An identicon (PLAN D54): its cells in one of eight colors, on a ground of that color let into the surface. */
 	--identicon-1: var(--rose-500);
 	--identicon-2: var(--gold-500);
@@ -196,6 +201,11 @@
 	--mascot-core: var(--amber-50);
 	--mascot-eye: var(--ink-900);
 	--mascot-glint: var(--neutral-0);
+	/* The site's ink scenes in pixels: ink, its pale tone, and the spot colors. */
+	--pixel-ink: var(--ink-900);
+	--pixel-pale: color-mix(in oklab, var(--amber-300) 30%, var(--neutral-300));
+	--pixel-ember: var(--ember-500);
+	--pixel-gold: var(--gold-500);
 }
 
 .dark {
@@ -244,6 +254,8 @@
 	--fall-inverse: var(--red-700);
 	--selection: var(--blue-400);
 	--mark-staff: var(--ember-400);
+	--karma: color-mix(in oklab, var(--ember-400) 75%, var(--ember-500));
+	--karma-hot: color-mix(in oklab, var(--ember-400) 45%, var(--amber-300));
 	/* The night takes more of the color into the ground, or the cells stand on black. */
 	--identicon-ground: 26%;
 	/* And lighter cells, which the darker of the colors would sink into it without. */
@@ -265,6 +277,9 @@
 	--site-dot: color-mix(in oklch, var(--neutral-400) 22%, transparent);
 	--legend-1: var(--blue-400);
 	--legend-2: var(--green-400);
+	--pixel-ink: color-mix(in oklab, var(--blue-600) 22%, var(--neutral-700));
+	--pixel-pale: color-mix(in oklab, var(--amber-300) 12%, var(--neutral-300));
+	--pixel-ember: var(--ember-400);
 	color-scheme: dark;
 }
 

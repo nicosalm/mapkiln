@@ -211,6 +211,8 @@
 	--color-chart-4: var(--chart-4);
 	--color-selection: var(--selection);
 	--color-mark-staff: var(--mark-staff);
+	--color-karma: var(--karma);
+	--color-karma-hot: var(--karma-hot);
 	--color-scan-plate: var(--scan-plate);
 	--color-snap-target: var(--snap-target);
 	--color-brand-flame: var(--brand-flame);
@@ -288,6 +290,7 @@
 	--animate-ember-f3: ember-f3 var(--duration-ember-sway) steps(1, end) infinite;
 	--animate-ember-awake: ember-awake var(--duration-ember-blink) steps(1, end) infinite;
 	--animate-ember-blink: ember-blink var(--duration-ember-blink) steps(1, end) infinite;
+	--animate-karma-glow: karma-glow var(--duration-karma-glow) ease-in-out infinite;
 
 	--font-sans: var(--font-family-ui);
 	--font-site: var(--font-family-site);
@@ -453,5 +456,16 @@
 	::after {
 		animation-duration: var(--duration-instant);
 		animation-iteration-count: 1;
+	}
+}
+
+/* An ember's color, cooler and hotter by turns. */
+@keyframes karma-glow {
+	0%,
+	100% {
+		color: var(--karma);
+	}
+	50% {
+		color: var(--karma-hot);
 	}
 }

@@ -52,7 +52,11 @@ describe('account menu', () => {
 			.toHaveAttribute('href', '/admin');
 		for (const theme of ['System', 'Light', 'Dark'])
 			await expect.element(menu.getByRole('menuitemradio', { name: theme })).toBeVisible();
-		await Promise.all(document.getAnimations().map((animation) => animation.finished));
+		// Karma glows for as long as the menu is open.
+		const ending = document
+			.getAnimations()
+			.filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+		await Promise.all(ending.map((animation) => animation.finished));
 		// The menu is portaled to the body, outside the test's landmarks, as it is outside the page's in the app.
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
@@ -109,6 +113,23 @@ describe('account menu', () => {
 			expect(getComputedStyle(stroke).stroke).toBe(before);
 		},
 	);
+
+	it('keeps karma lit while its head is pointed at', async () => {
+		await shown();
+		await page.getByRole('button', { name: 'Account' }).click();
+		const menu = page.getByRole('menu');
+		const figure = menu.getByText('7 karma').element();
+		// Its glow held at one moment, so the color can be compared.
+		for (const animation of figure.getAnimations()) {
+			animation.pause();
+			animation.currentTime = 0;
+		}
+		const before = getComputedStyle(figure).color;
+		const head = menu.getByRole('menuitem', { name: /^Ada Lane/ });
+		await head.hover();
+		await expect.element(head).toHaveAttribute('data-highlighted');
+		expect(getComputedStyle(figure).color).toBe(before);
+	});
 
 	it('leads to no profile until the username is known', async () => {
 		await shown({ account: { id: 'u2', name: 'Bo Reyes' } });

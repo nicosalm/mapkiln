@@ -45,6 +45,7 @@
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import { TRY_AGAIN } from '#lib/failures.js';
 	import { karma } from '#lib/gallery/karma.svelte.js';
+	import KarmaFigure from '#lib/gallery/karma-figure.svelte';
 	import { profileHref } from '#lib/gallery/profile.js';
 	import { notify } from '#lib/notify.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
@@ -345,7 +346,7 @@
 						{#if karma.value}
 							<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 text-sm">
 								<dt class="text-fg-muted">Karma</dt>
-								<dd class="tabular-nums">{karma.value.toLocaleString('en-US')}</dd>
+								<dd><KarmaFigure value={karma.value} /></dd>
 							</dl>
 						{/if}
 						<div class="flex justify-end gap-2 border-t pt-5">

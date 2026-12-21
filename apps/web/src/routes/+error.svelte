@@ -5,8 +5,11 @@
 	stand at an address the server lets be listed (PLAN D94), when that page fails in the browser.
 -->
 <script lang="ts">
-	import { SITE_COLUMN, tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
+	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
+	import { SHIP } from '#lib/components/brand/scenes/ship.js';
+	import { tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
 	import SiteFrame from '#lib/components/site/site-frame.svelte';
+	import SparsePage from '#lib/components/site/sparse-page.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { SITE_TITLE } from '#lib/styles/type.js';
 	import { page } from '$app/state';
@@ -28,13 +31,15 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
+{#snippet ship()}<InkSprite rows={SHIP} />{/snippet}
+
 <SiteFrame>
-	<section class="{SITE_COLUMN} flex flex-col gap-6 py-16 sm:py-24">
+	<SparsePage scene={page.status === NOT_FOUND ? ship : undefined}>
 		<h1 class={SITE_TITLE}>{title}</h1>
-		<p class="text-fg max-w-2xl text-lg leading-relaxed text-pretty">{why}</p>
+		<p class="text-fg text-lg leading-relaxed text-pretty">{why}</p>
 		<div class="flex flex-wrap gap-3">
 			<Button href="/">Go to the home page</Button>
 			<Button href={WORLDS_PATH} variant="outline">Your worlds</Button>
 		</div>
-	</section>
+	</SparsePage>
 </SiteFrame>

@@ -7,10 +7,10 @@
 -->
 <script lang="ts">
 	import { type Snippet, setContext } from 'svelte';
-	import { SITE_TEXT, SITE_TITLE } from '../../styles/type.js';
 	import { POLICY_SECTIONS, POLICY_TEXT } from './policy-sections.js';
 	import SectionNav from './section-nav.svelte';
 	import SiteBand from './site-band.svelte';
+	import SiteHead from './site-head.svelte';
 
 	let {
 		title,
@@ -20,6 +20,7 @@
 		adapted = false,
 		numbered = updated !== undefined,
 		preamble,
+		emblem,
 		children,
 	}: {
 		title: string;
@@ -34,6 +35,8 @@
 		numbered?: boolean;
 		/** Text that applies to the whole policy, set before its first section. */
 		preamble?: Snippet;
+		/** A picture at the end of the head. */
+		emblem?: Snippet;
 		children: Snippet;
 	} = $props();
 
@@ -43,12 +46,11 @@
 	const LINK = 'underline decoration-1 underline-offset-4';
 	/** The contents' column, wide enough for a section's name on one line, beside a reading column. */
 	const CONTENTS_BESIDE = 'lg:grid lg:grid-cols-[14rem_minmax(0,48rem)] lg:items-start lg:gap-x-12';
+	/** The head as wide as the contents and the reading column with the gap between them, so what ends it stands over the text's edge. */
+	const HEAD_WIDTH = 'max-w-[65rem]';
 </script>
 
-<SiteBand tone="raised" dots class="flex flex-col gap-3 py-10">
-	<h1 class={SITE_TITLE}>{title}</h1>
-	<p class="{SITE_TEXT} max-w-2xl" data-slot="summary">{summary}</p>
-</SiteBand>
+<SiteHead {title} {summary} width={HEAD_WIDTH} {emblem} />
 
 <SiteBand class="{CONTENTS_BESIDE} py-10">
 	<SectionNav {sections} {numbered} />

@@ -9,6 +9,8 @@
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
+	import { ISLAND } from '#lib/components/brand/scenes/island.js';
 	import Busy from '#lib/components/busy.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
 	import PageTabs from '#lib/components/site/page-tabs.svelte';
@@ -21,6 +23,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { karma } from '#lib/gallery/karma.svelte.js';
+	import KarmaFigure from '#lib/gallery/karma-figure.svelte';
 	import { notify } from '#lib/notify.js';
 	import { MENU_WIDTH, PAGE_COLUMN, UNAVAILABLE, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { EYEBROW } from '#lib/styles/type.js';
@@ -486,6 +489,7 @@
 					<div class="h-24" aria-busy="true"></div>
 				{:else if worlds.length === 0}
 					<div class={EMPTY_STATE}>
+						<InkSprite rows={ISLAND} />
 						<p class="text-sm font-medium">No worlds yet</p>
 						<!-- A phone cannot use the editor, so the page there makes no world. -->
 						<div class="max-sm:hidden">{@render newWorld('center')}</div>
@@ -516,9 +520,7 @@
 				{#if worldsAllowed !== null}
 					<p class="text-fg-muted flex gap-3 text-xs">
 						<span class="tabular-nums">
-							You've created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds{#if karma.value}, and earned {karma.value.toLocaleString(
-									'en-US',
-								)} karma{/if}.
+							You've created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds{#if karma.value}, and earned <KarmaFigure value={karma.value} unit />{/if}.
 						</span>
 						{#if entitlements && !holdsEveryFeature(entitlements)}
 							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>See pricing</a>

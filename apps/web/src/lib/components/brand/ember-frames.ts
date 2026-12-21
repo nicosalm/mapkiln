@@ -139,30 +139,3 @@ export const EMBER_FILLS: Readonly<Record<string, string>> = {
 	K: 'var(--mascot-eye)',
 	H: 'var(--mascot-glint)',
 };
-
-/** A run of one color along a row: one rect to draw it. */
-export interface PixelRun {
-	x: number;
-	y: number;
-	width: number;
-	fill: string;
-}
-
-const EMPTY = '.';
-
-/** A frame as runs of one color, a rect each, so a frame is drawn in few shapes. */
-export function pixelRuns(rows: readonly string[]): PixelRun[] {
-	const runs: PixelRun[] = [];
-	rows.forEach((row, y) => {
-		let x = 0;
-		while (x < row.length) {
-			const pixel = row[x] ?? EMPTY;
-			let width = 1;
-			while (row[x + width] === pixel) width++;
-			const fill = EMBER_FILLS[pixel];
-			if (fill) runs.push({ x, y, width, fill });
-			x += width;
-		}
-	});
-	return runs;
-}

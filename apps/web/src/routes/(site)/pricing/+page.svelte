@@ -10,13 +10,16 @@
 	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
+	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
+	import { DRAGON } from '#lib/components/brand/scenes/dragon.js';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
 	import { ACCOUNT_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
+	import SiteHead from '#lib/components/site/site-head.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
-	import { SITE_HEADING as H2, SITE_TITLE, SITE_TEXT as TEXT, TEXT_LINK } from '#lib/styles/type.js';
+	import { SITE_HEADING as H2, TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
@@ -98,10 +101,9 @@
 	<title>{pageTitle(PRICING_PATH)}</title>
 </svelte:head>
 
-<SiteBand tone="raised" dots class="flex flex-col gap-3 py-10">
-	<h1 class={SITE_TITLE}>Pricing</h1>
-	<p class="{TEXT} max-w-2xl">{PUBLIC_PAGE_WORDS[PRICING_PATH].summary}</p>
-</SiteBand>
+<SiteHead title="Pricing" summary={PUBLIC_PAGE_WORDS[PRICING_PATH].summary}>
+	{#snippet scene()}<InkSprite rows={DRAGON} />{/snippet}
+</SiteHead>
 
 <SiteBand labelledBy="plans" class="flex flex-col gap-5 py-10">
 	<div class="flex flex-col gap-2">

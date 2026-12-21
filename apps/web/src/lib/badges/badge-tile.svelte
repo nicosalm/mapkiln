@@ -24,7 +24,7 @@
 				aria-label="{title}: {badge.earnedBy}"
 				class="focus-visible:ring-focus-ring/50 inline-flex rounded-md outline-none focus-visible:ring-3"
 			>
-				<img src={badge.picture} alt="" class="size-16 [image-rendering:pixelated]" />
+				<img src={badge.picture} alt="" class="size-18 [image-rendering:pixelated]" />
 			</span>
 		{/snippet}
 	</Tooltip.Trigger>

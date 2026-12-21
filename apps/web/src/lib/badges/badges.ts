@@ -1,6 +1,6 @@
 // Badges on a profile (PLAN D135): pixel tiles earned by what a person does, each kind in four
-// levels. A level's glaze is the same on every kind (clay, ember, cobalt, gold luster), and its
-// scene grows with it. The art is drawn by `docs/brand/pixel/profile_badges.py`.
+// levels. A level's tile is the same on every kind (clay, studded ember, cobalt under a gem, gold
+// under a crown), and its scene grows with it. The art is drawn by `docs/brand/pixel/profile_badges.py`.
 
 export const BADGE_KINDS = ['karma', 'listed', 'favorite', 'coeditors'] as const;
 export type BadgeKind = (typeof BADGE_KINDS)[number];

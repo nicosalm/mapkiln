@@ -15,6 +15,7 @@
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import { MARK_LABELS, type Mark, shownMark } from '../../account/marks';
+	import KarmaFigure from '../../gallery/karma-figure.svelte';
 	import { profileHref } from '../../gallery/profile';
 	import { ACCOUNT_PATH, WORLDS_PATH } from '../site/site';
 	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
@@ -54,7 +55,7 @@
 		{#if mark}<span class="sr-only">{MARK_LABELS[mark]}</span>{/if}
 		{#if account.username}<span class="text-fg-muted truncate text-xs leading-4">@{account.username}</span>{/if}
 		{#if account.karma}
-			<span class="text-fg-muted text-xs leading-4 tabular-nums">{account.karma.toLocaleString('en-US')} karma</span>
+			<span class="text-xs leading-4"><KarmaFigure value={account.karma} unit /></span>
 		{/if}
 	</div>
 {/snippet}
