@@ -20,8 +20,8 @@
 		archipelagoPicture,
 		CLIMATE,
 		climatePicture,
-		PRINT,
-		printPicture,
+		DETAILS,
+		detailsPicture,
 		RIVER_RECORDING,
 		SHARING_RECORDING,
 	} from '#lib/components/landing/pictures.js';
@@ -86,9 +86,9 @@
 			alt: `Elturon and its neighbors in the ${name} style: ranges, forest, towns, roads and borders.`,
 		})),
 	);
-	const print = $derived(printPicture(scheme, PANEL_SIZES));
+	const details = $derived(detailsPicture(scheme, PANEL_SIZES));
 
-	type FeatureId = 'rivers' | 'names' | 'climate' | 'styles' | 'export' | 'sharing';
+	type FeatureId = 'rivers' | 'names' | 'climate' | 'styles' | 'details' | 'sharing';
 	const FEATURES: readonly Feature<FeatureId>[] = [
 		{
 			id: 'rivers',
@@ -99,28 +99,28 @@
 		{
 			id: 'names',
 			label: 'Names',
-			heading: 'Click a place and type its name.',
+			heading: 'Name anything on the map.',
 			lingers: true,
-			text: "Each name is placed to fit what it names. A river's name winds along its course, a range's runs along its length, and a lake's or a forest's sits inside it. Drag or resize any name to place it yourself.",
+			text: "Names are positioned automatically. A river's name winds along its course, a range's runs along its length, and a lake's or a forest's sits inside it. Drag or resize any name to place it yourself.",
 		},
 		{
 			id: 'climate',
 			label: 'Climate',
-			heading: 'Set the latitude, and the climate follows.',
+			heading: 'Climate changes with latitude.',
 			text: 'Up north, seas, lakes and rivers freeze over and snow blankets the frozen tundra. Rivers run full in the wet belts, near the equator and around 60°, and run low in the dry belts near 30°. Forests turn from broad, tropical trees near the equator to dense, snowy spruce toward the poles.',
 		},
 		{
 			id: 'styles',
 			label: 'Styles',
-			heading: 'Switch a world between Atlas, Ink, Parchment and Canvas at any time.',
+			heading: 'Switch a world between Atlas, Ink, Parchment and Canvas.',
 			text: 'Atlas renders the map in natural color, Ink in pen and wash, Parchment in sepia on aged paper, and Canvas in ink and brushed paint. Switch styles with no changes to your underlying world.',
 		},
 		{
-			id: 'export',
-			label: 'Export',
-			heading: 'Print it at up to 8K, or export it as an SVG.',
+			id: 'details',
+			label: 'Details',
+			heading: 'Create a living world.',
 			lingers: true,
-			text: 'Finish the world with a frame, a title, a north arrow and a scale bar from the Style menu, and the export matches what you see on screen.',
+			text: 'Open a town, a forest or a realm and write its history. Each kind of place has its own fields, like population and ruler for a city. Add fields of your own. Set a town as part of a realm, and the realm lists it. Point at a place on the map to see its description and facts.',
 		},
 		{
 			id: 'sharing',
@@ -135,9 +135,8 @@
 	const CAPTION = 'text-fg-muted text-sm';
 	/** A recording or a gallery card on its tile. */
 	const TILE = `${PAGE_CARD} overflow-hidden`;
-	/** A map filling its window, and a print laid whole on the sunken ground inside it. */
+	/** A map filling its window. */
 	const FILLS = 'absolute inset-0 size-full object-cover';
-	const PRINT_FITS = 'bg-surface-sunken absolute inset-0 size-full object-contain p-4';
 	const BAND = 'py-16';
 	/** A plan's card leads to the plans on Pricing: its name's link stretches over the whole card, as a gallery card's does. */
 	const PLANS_HREF = `${PRICING_PATH}#plans`;
@@ -196,17 +195,17 @@
 				<PagedView stops={climate} name="Latitude" start={CLIMATE_START} width={CLIMATE.widthPx} height={CLIMATE.heightPx} {tour} />
 			{:else if id === 'styles'}
 				<PagedView stops={styles} name="Style" width={ARCHIPELAGO.widthPx} height={ARCHIPELAGO.heightPx} {tour} />
-			{:else if id === 'export'}
-				<MapWindow title="Style: Parchment">
+			{:else if id === 'details'}
+				<div class="{TILE} h-full">
 					<img
-						{...print}
-						alt="Aldria printed in the Parchment style, with a frame, its name and subtitle, a north arrow and a scale bar."
-						width={PRINT.widthPx}
-						height={PRINT.heightPx}
-						class={PRINT_FITS}
+						{...details}
+						alt="The editor with Terrasburg's Details open beside the Outline: a description with headings, a list and links to Caledor, Quinlain, The Hinterlands and Brokvar, and its facts, Part of Caledor among them."
+						width={DETAILS.widthPx}
+						height={DETAILS.heightPx}
+						class="block size-full object-cover"
 						decoding="async"
 					/>
-				</MapWindow>
+				</div>
 			{:else}
 				<LoopVideo
 					recording={SHARING_RECORDING[scheme]}

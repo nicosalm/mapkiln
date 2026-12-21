@@ -120,9 +120,8 @@
 	});
 </script>
 
-{@render element({ reveal })}
-
-{#if at}
+<!-- Nothing stands between the element and what follows it: a space would show beside inline text. -->
+{@render element({ reveal })}{#if at}
 	<Portal>
 		<div
 			bind:this={box}

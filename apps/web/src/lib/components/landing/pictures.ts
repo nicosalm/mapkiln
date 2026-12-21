@@ -18,6 +18,10 @@ import climateLight45Half from '../../assets/landing/climate-light-45-1190.webp'
 import climateLight45 from '../../assets/landing/climate-light-45-2380.webp';
 import climateLight65Half from '../../assets/landing/climate-light-65-1190.webp';
 import climateLight65 from '../../assets/landing/climate-light-65-2380.webp';
+import detailsDarkHalf from '../../assets/landing/details-dark-1280.webp';
+import detailsDark from '../../assets/landing/details-dark-2560.webp';
+import detailsLightHalf from '../../assets/landing/details-light-1280.webp';
+import detailsLight from '../../assets/landing/details-light-2560.webp';
 import editorDark from '../../assets/landing/editor-dark.mp4';
 import editorDarkFirst from '../../assets/landing/editor-dark-first.webp';
 import editorDarkPoster from '../../assets/landing/editor-dark-poster.webp';
@@ -38,10 +42,6 @@ import parchmentMapDarkHalf from '../../assets/landing/parchment-map-dark-1296.w
 import parchmentMapDark from '../../assets/landing/parchment-map-dark-2592.webp';
 import parchmentMapLightHalf from '../../assets/landing/parchment-map-light-1296.webp';
 import parchmentMapLight from '../../assets/landing/parchment-map-light-2592.webp';
-import printDarkHalf from '../../assets/landing/print-dark-1296.webp';
-import printDark from '../../assets/landing/print-dark-2592.webp';
-import printLightHalf from '../../assets/landing/print-light-1296.webp';
-import printLight from '../../assets/landing/print-light-2592.webp';
 import riverDark from '../../assets/landing/river-dark.mp4';
 import riverDarkFirst from '../../assets/landing/river-dark-first.webp';
 import riverDarkPoster from '../../assets/landing/river-dark-poster.webp';
@@ -100,15 +100,15 @@ export const archipelagoPicture = (
 	sizes: string,
 ): Picture => twoWidths(ARCHIPELAGO_STYLES[style][scheme], ARCHIPELAGO, sizes);
 
-/** An 8K print of a world on its sheet, in Parchment, scaled down. */
-export const PRINT = { widthPx: 2592, heightPx: 1795, halfPx: 1296 };
-const PRINT_WIDTHS: Widths = {
-	light: [printLightHalf, printLight],
-	dark: [printDarkHalf, printDark],
+/** Terrasburg's Details open in the editor beside the Outline, over Caledor, read in View. */
+export const DETAILS = { widthPx: 2560, heightPx: 1600, halfPx: 1280 };
+const DETAILS_WIDTHS: Widths = {
+	light: [detailsLightHalf, detailsLight],
+	dark: [detailsDarkHalf, detailsDark],
 };
 
-export const printPicture = (scheme: ColorScheme, sizes: string): Picture =>
-	twoWidths(PRINT_WIDTHS[scheme], PRINT, sizes);
+export const detailsPicture = (scheme: ColorScheme, sizes: string): Picture =>
+	twoWidths(DETAILS_WIDTHS[scheme], DETAILS, sizes);
 
 /** The climate render's widths: one stretch of a world at the three latitudes it is shown at. */
 export const CLIMATE = { widthPx: 2380, heightPx: 1330, halfPx: 1190 };

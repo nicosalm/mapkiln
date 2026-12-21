@@ -115,6 +115,24 @@ describe('a thing’s Details', () => {
 		expect((await axe.run(document.body, rules)).violations).toEqual([]);
 	});
 
+	// Regression: a mention that could be previewed was drawn with a space after it, before any comma or period.
+	it('sets a mention close against the punctuation after it', async () => {
+		const editor = await shown();
+		editor.saveDetails('e_holt', {
+			fields: {},
+			description: [
+				{ text: 'Upriver from ' },
+				{ mention: 'e_wick', name: 'Wick' },
+				{ text: ', by the ford.' },
+			],
+		});
+		await expect
+			.poll(() =>
+				details().element().querySelector('[data-slot="description-text"]')?.textContent?.trim(),
+			)
+			.toBe('Upriver from Wick, by the ford.');
+	});
+
 	it('turns into fields on Edit, and Save writes them as one undo step', async () => {
 		const editor = await shown();
 		const steps = editor.world.session.undo.undoStack.length;
