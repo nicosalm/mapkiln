@@ -15,7 +15,7 @@ export interface Redeemed {
 
 /** What the server says when a code redeems nothing, was redeemed already, or tries come too fast. */
 export const REDEEM_MESSAGES = {
-	nothing: 'That code does not work. Check it, or ask whoever gave it to you.',
+	nothing: 'That code is invalid, expired or used up.',
 	already: 'This account has already redeemed that code.',
 	tooFast: 'Too many tries. Wait a minute, then try again.',
 	failed: couldNot('redeem the code'),

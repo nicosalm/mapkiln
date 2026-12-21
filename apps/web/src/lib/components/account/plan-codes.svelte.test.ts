@@ -65,10 +65,10 @@ describe('the plan and codes on the account page', () => {
 			}),
 		);
 		await render(PlanCodes, { target: frame(640), props: { client, accountId: ACCOUNT } });
-		await expect.element(page.getByText('Free')).toBeVisible();
+		await expect.element(page.getByText('Free.')).toBeVisible();
 		await page.getByLabelText('Redeem a code').fill('beta-aaaa-bbbb-cccc');
 		await userEvent.keyboard('{Enter}');
-		await expect.element(page.getByText('Supporter, until Jan 2, 2027')).toBeVisible();
+		await expect.element(page.getByText('Supporter, until Jan 2, 2027.')).toBeVisible();
 		await expect.element(page.getByLabelText('Redeem a code')).toHaveValue('');
 	});
 
@@ -102,7 +102,7 @@ describe('the plan and codes on the account page', () => {
 		await expect.element(page.getByText(/Waiting for Stripe/)).toBeVisible();
 		rows.push(SUPPORTER_ROW);
 		Object.assign(billing, { customer: 'cus_1', subscribed: true });
-		await expect.element(page.getByText('Supporter, with no end date')).toBeVisible();
+		await expect.element(page.getByText('Supporter, with no end date.')).toBeVisible();
 		await expect.element(page.getByText(/Waiting for Stripe/)).not.toBeInTheDocument();
 		await expect.element(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
 	});
@@ -113,7 +113,7 @@ describe('the plan and codes on the account page', () => {
 			target: frame(640),
 			props: { client: account().client, accountId: ACCOUNT },
 		});
-		await expect.element(page.getByText('Free')).toBeVisible();
+		await expect.element(page.getByText('Free.')).toBeVisible();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

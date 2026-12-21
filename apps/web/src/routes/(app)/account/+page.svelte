@@ -383,7 +383,7 @@
 								<SignInWayIcon way="passkey" />
 								<div class="flex flex-col">
 									<span class="font-medium">Passkeys</span>
-									<span class="text-fg-muted text-xs">Sign in with this device's fingerprint, face or screen lock.</span>
+									<span class="text-fg-muted text-xs">Sign in with a fingerprint, face scan or device PIN.</span>
 								</div>
 							</div>
 							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>
@@ -417,11 +417,7 @@
 									Two-factor authentication
 									{#if settings.twoFactorId}<span class={TAG}>On</span>{/if}
 								</span>
-								<span class="text-fg-muted text-xs">
-									{settings.twoFactorId
-										? 'Signing in asks for a code from your authenticator app.'
-										: 'A code from an authenticator app each time you sign in.'}
-								</span>
+								<span class="text-fg-muted text-xs">Require a code from an authenticator app to sign in.</span>
 							</div>
 							{#if settings.twoFactorId}
 								<Button id={TWO_FACTOR_BUTTON_ID} variant="outline" size="sm" disabled={settings.busy} onclick={() => (turningOffTwoFactor = true)}>Turn off</Button>

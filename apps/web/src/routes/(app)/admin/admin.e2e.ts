@@ -465,9 +465,7 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 	await signIn(another, freshEmail('another'), '/account');
 	await another.getByLabel('Redeem a code').fill(code.toLowerCase());
 	await another.getByRole('button', { name: 'Redeem' }).click();
-	await expect(another.getByRole('alert')).toHaveText(
-		'That code does not work. Check it, or ask whoever gave it to you.',
-	);
+	await expect(another.getByRole('alert')).toHaveText('That code is invalid, expired or used up.');
 
 	await page.goto('/admin/codes');
 	const listed = page

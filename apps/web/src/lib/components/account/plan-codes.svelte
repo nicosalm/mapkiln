@@ -118,7 +118,7 @@
 			<div class="flex flex-col">
 				<span class="font-medium">Plan</span>
 				<!-- The line keeps its height while the plan is read, so nothing below it moves. -->
-				<span class="text-fg-muted min-h-4 text-xs">{plan ? planLine(plan) : ''}</span>
+				<span class="text-fg-muted min-h-4 text-xs">{plan ? `${planLine(plan)}.` : ''}</span>
 			</div>
 			{#if billing?.customer}
 				<Button variant="outline" size="sm" disabled={opening} onclick={() => void manage()}>
