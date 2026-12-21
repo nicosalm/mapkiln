@@ -17,7 +17,7 @@ const SCROLL_PX = 40;
 
 async function shown(text: string, extra: Partial<ComponentProps<typeof ClippedName>> = {}) {
 	const target = document.body.appendChild(document.createElement('main'));
-	const { unmount } = await render(ClippedName, {
+	const { unmount, rerender } = await render(ClippedName, {
 		target,
 		props: { text, widthPx: WIDTH_PX, ...extra },
 	});
@@ -25,8 +25,13 @@ async function shown(text: string, extra: Partial<ComponentProps<typeof ClippedN
 		await unmount();
 		target.remove();
 	});
+	shownAgain = rerender;
 	return extra.inButton ? page.getByRole('button') : page.getByRole('link');
 }
+
+let shownAgain:
+	| ((props: Partial<ComponentProps<typeof ClippedName>>) => Promise<void> | void)
+	| undefined;
 
 const reveal = () => document.querySelector<HTMLElement>('[data-slot="reveal"]');
 
@@ -93,5 +98,16 @@ describe('a text its box may cut short', () => {
 		const link = await shown('Mapmaker', { cut: () => true });
 		await link.hover();
 		await expect.poll(() => reveal()?.textContent?.trim()).toBe('Mapmaker');
+	});
+
+	// Regression: a row removed while the keyboard was on it lost its focus as it was taken down,
+	// and the reveal's state was set then, which Svelte forbids: it threw.
+	it('lets its control go while the keyboard is on it, its reveal showing or not', async () => {
+		const button = await shown(LONG, { inButton: true });
+		(button.element() as HTMLElement).focus();
+		await expect.poll(() => reveal()).not.toBeNull();
+		await shownAgain?.({ text: LONG, widthPx: WIDTH_PX, inButton: true, present: false });
+		await expect.poll(() => reveal()).toBeNull();
+		expect(document.querySelector('button')).toBeNull();
 	});
 });

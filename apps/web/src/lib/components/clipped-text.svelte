@@ -73,6 +73,11 @@
 		const hide = () => {
 			at = undefined;
 		};
+		// A control taken away with the keyboard on it loses its focus as Svelte takes it down, when
+		// no state may be set: the reveal goes just after, and only where it shows.
+		const letGo = () => {
+			if (at !== undefined) queueMicrotask(hide);
+		};
 		const follow = (event: PointerEvent) => {
 			if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
 			at = always || isClipped(target) ? { x: event.clientX, y: event.clientY } : undefined;
@@ -92,13 +97,13 @@
 		target.addEventListener('pointerleave', hide);
 		target.addEventListener('pointerdown', hide);
 		focusable.addEventListener('focus', focus);
-		focusable.addEventListener('blur', hide);
+		focusable.addEventListener('blur', letGo);
 		return () => {
 			target.removeEventListener('pointermove', follow);
 			target.removeEventListener('pointerleave', hide);
 			target.removeEventListener('pointerdown', hide);
 			focusable.removeEventListener('focus', focus);
-			focusable.removeEventListener('blur', hide);
+			focusable.removeEventListener('blur', letGo);
 		};
 	};
 

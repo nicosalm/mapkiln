@@ -9,12 +9,15 @@
 		text,
 		widthPx,
 		inButton = false,
+		present = true,
 		note = '',
 		cut,
 	}: {
 		text: string;
 		widthPx: number;
 		inButton?: boolean;
+		/** Whether the control is drawn: taking it away while it has focus is what a removed row does. */
+		present?: boolean;
 		note?: string;
 		cut?: (target: HTMLElement) => boolean;
 	} = $props();
@@ -22,7 +25,7 @@
 
 {#if inButton}
 	<div class="h-24 overflow-y-auto" data-testid="scroller">
-		<button type="button" class="flex" style:width="{widthPx}px">
+		{#if present}<button type="button" class="flex" style:width="{widthPx}px">
 			<ClippedText {text} {cut}>
 				{#snippet element({ reveal })}
 					<span {@attach reveal} class="truncate">{text}</span>
@@ -35,7 +38,7 @@
 					{/snippet}
 				</ClippedText>
 			{/if}
-		</button>
+		</button>{/if}
 		<div class="h-96"></div>
 	</div>
 {:else}
