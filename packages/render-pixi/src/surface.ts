@@ -9,7 +9,9 @@ import {
 	type ClimateField,
 	type CoarseGrid,
 	type ColorRole,
+	DUNES,
 	EDGE,
+	FIELDS,
 	GRAIN,
 	ICE,
 	INKED,
@@ -432,6 +434,14 @@ uniform vec3 uCanopyHot;
 uniform vec3 uFlatDry;
 uniform vec3 uFlatCold;
 uniform vec3 uFlatHot;
+uniform vec4 uFields;
+uniform float uFieldsOpacity;
+uniform vec3 uFieldLeaf;
+uniform vec3 uFieldGrain;
+uniform vec3 uFieldPlowed;
+uniform vec3 uFieldHedge;
+uniform vec4 uDunes;
+uniform vec4 uDunesShape;
 uniform vec2 uSnowShed;
 uniform float uSnowOnTrees;
 uniform vec4 uEdge;
@@ -466,6 +476,78 @@ float unit(ivec2 cell, uint salt) {
 	h *= ${GRAIN.mixB}u;
 	h ^= h >> 16;
 	return float(h >> ${32 - GRAIN.unitBits}) / ${float(2 ** GRAIN.unitBits)};
+}
+
+// Farmland and dunes, as \`fieldTonesAt\` and \`duneSlopeAt\` in @map/scene read them: how far a
+// point is in a field in leaf, in grain or plowed, and on a hedge; and how steeply a dune climbs.
+vec4 fieldTones(vec2 cell, float density, float pixelCells, vec2 texel) {
+	float district = uFields.x;
+	float shortCells = uFields.z;
+	float thin = smooth01(density / ${float(FIELDS.thin)});
+	float detail = clamp((${float(FIELDS.fadeFromPixelsPerField)} - pixelCells / shortCells) / ${float(FIELDS.fadeRange)}, 0.0, 1.0);
+	vec4 averaged = density * thin * (1.0 - detail) * vec4(${float(FIELDS.leaf)}, ${float(FIELDS.grain)}, ${float(1 - FIELDS.leaf - FIELDS.grain)}, 0.0);
+	if (detail <= 0.0) return averaged;
+	vec2 p = cell / district;
+	ivec2 own = ivec2(floor(p));
+	ivec2 best = own;
+	vec2 at = vec2(0.0);
+	vec2 next = vec2(0.0);
+	float least = 1.0e9;
+	float second = 1.0e9;
+	for (int dj = -1; dj <= 1; dj++) {
+		for (int di = -1; di <= 1; di++) {
+			ivec2 c = own + ivec2(di, dj);
+			vec2 middle = vec2(c) + 0.5 + ${float(FIELDS.jitter)} * (vec2(unit(c, ${FIELDS.saltX}u), unit(c, ${FIELDS.saltY}u)) - 0.5);
+			vec2 from = p - middle;
+			float away = dot(from, from);
+			if (away < least) {
+				second = least;
+				next = at;
+				least = away;
+				at = middle;
+				best = c;
+			} else if (away < second) {
+				second = away;
+				next = middle;
+			}
+		}
+	}
+	float border = (second - least) / (2.0 * length(next - at)) * district;
+	vec2 along = normalize(vec2(1.0, 2.0 * unit(best, ${FIELDS.saltTurn}u) - 1.0));
+	vec2 across = vec2(-along.y, along.x);
+	vec2 from = (p - at) * district;
+	float v = dot(from, across) / shortCells;
+	float row = floor(v);
+	ivec2 rowCell = ivec2(best.x * ${FIELDS.perDistrict} + int(row), best.y);
+	float shift = unit(rowCell, ${FIELDS.saltShift}u);
+	float longCells = uFields.y * (${float(FIELDS.shortest)} + ${float(FIELDS.longer)} * unit(rowCell, ${FIELDS.saltLength}u));
+	float u = dot(from, along) / longCells + shift;
+	float column = floor(u);
+	vec2 middle = at * district + along * (column + 0.5 - shift) * longCells + across * (row + 0.5) * shortCells;
+	if (-texture(uGround, (middle - uTileCell + ${float(SURFACE_MARGIN)}) * texel).b < ${float(FIELDS.worked)}) return averaged;
+	float edge = min(min(min(u - column, column + 1.0 - u) * longCells, min(v - row, row + 1.0 - v) * shortCells), border);
+	float crop = unit(best * ${FIELDS.perDistrict} + ivec2(int(column), int(row)), ${FIELDS.saltCrop}u);
+	float near = thin * detail;
+	vec3 kind = crop < ${float(FIELDS.leaf)} ? vec3(1.0, 0.0, 0.0) : crop < ${float(FIELDS.leaf + FIELDS.grain)} ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+	return averaged + near * vec4(kind, clamp((uFields.w * 0.5 - edge) / pixelCells + 0.5, 0.0, 1.0));
+}
+
+float duneSlope(vec2 cell, float pixelCells) {
+	float detail = clamp((${float(DUNES.fadeFromPixelsPerDune)} - pixelCells / uDunesShape.x) / ${float(DUNES.fadeRange)}, 0.0, 1.0);
+	if (detail <= 0.0) return 0.0;
+	vec2 q = cell / uDunesShape.x;
+	vec2 bends = q / ${float(DUNES.bendLength)};
+	float bent = ${float(DUNES.bend)} * (
+		(2.0 * latticeAt(bends + ${float(DUNES.bendAt)}) - 1.0)
+		+ ${float(DUNES.finerShare)} * (2.0 * latticeAt(bends * ${float(DUNES.finer)} + ${float(DUNES.finerAt)}) - 1.0)
+	);
+	float way = fract(dot(q, uDunesShape.zw) + bent);
+	float windward = ${float(DUNES.windward)};
+	bool rising = way < windward;
+	float part = rising ? way / windward : (way - windward) / (1.0 - windward);
+	float slope = ${float(DUNES.climb)} * part * (1.0 - part) / (rising ? windward : windward - 1.0);
+	float patches = latticeAt(q / ${float(DUNES.patchLength)} + ${float(DUNES.patchAt)});
+	return slope * smooth01((patches - ${float(DUNES.goneBelow)}) / ${float(DUNES.fullOver)}) * detail;
 }
 
 // How far inside the union of two shapes a point lies (x): the larger of its distances inside
@@ -731,6 +813,14 @@ void main() {
 		canopy = grained * detail + ${float(GRAIN.average)} * density * (1.0 - detail);
 	}
 
+	vec4 fields = ground.b < 0.0 ? fieldTones(cell, -ground.b, pixelCells, texel) : vec4(0.0);
+	float sand = max(0.0, -ground.a);
+	if (sand > 0.0) {
+		vec2 climb = uDunesShape.y * sand * duneSlope(cell, pixelCells) * uDunesShape.zw;
+		east += climb.x;
+		south += climb.y;
+	}
+
 	// The edge under a silhouette: look north; where the ground stops being drawn higher up
 	// the page and comes back down, it has folded out of sight.
 	// Where no ground of the tile is steep enough to fold, there is no edge to look for.
@@ -792,7 +882,12 @@ void main() {
 	// one, the soaked one a hot climate's in the heat, and all of it a cold climate's in the
 	// cold. Snow lies over the ground and under the trees, less of it on steep ground.
 	vec3 low = mix(mix(uFlatDry, mix(uFlat.rgb, uFlatHot, hot), wetness), uFlatCold, cold);
-	color = mix(color, low, uFlat.a * ground.a);
+	color = mix(color, low, uFlat.a * max(0.0, ground.a));
+	color = mix(color, uDunes.rgb, uDunes.a * smooth01(sand));
+	color = mix(color, uFieldLeaf, uFieldsOpacity * fields.x);
+	color = mix(color, uFieldGrain, uFieldsOpacity * fields.y);
+	color = mix(color, uFieldPlowed, uFieldsOpacity * fields.z);
+	color = mix(color, uFieldHedge, uFieldsOpacity * fields.w);
 	float snow = smooth01((uSnowAt.x - warmth) / uSnowAt.y)
 		* (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
 	color = mix(color, uSnow.rgb, uSnow.a * snow);
@@ -1156,6 +1251,14 @@ export class SurfaceRenderer {
 		uFlatDry: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFlatCold: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFlatHot: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFields: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uFieldsOpacity: { value: 0, type: 'f32' },
+		uFieldLeaf: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFieldGrain: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFieldPlowed: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFieldHedge: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uDunes: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uDunesShape: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uHardness: { value: 0, type: 'f32' },
 		uBands: { value: 0, type: 'f32' },
 		uWanderCells: { value: 1, type: 'f32' },
@@ -1280,6 +1383,19 @@ export class SurfaceRenderer {
 		uniforms.uFlatDry.set(rgb(palette[look.flat.dry]));
 		uniforms.uFlatCold.set(rgb(palette[look.flat.cold]));
 		uniforms.uFlatHot.set(rgb(palette[look.flat.hot]));
+		const { fields, dunes } = look;
+		uniforms.uFields.set([
+			fields.districtM / cellM,
+			fields.longM / cellM,
+			fields.shortM / cellM,
+			fields.hedgeM / cellM,
+		]);
+		uniforms.uFieldsOpacity = fields.opacity;
+		uniforms.uFieldLeaf.set(rgb(palette[fields.leaf]));
+		uniforms.uFieldGrain.set(rgb(palette[fields.grain]));
+		uniforms.uFieldPlowed.set(rgb(palette[fields.plowed]));
+		uniforms.uFieldHedge.set(rgb(palette[fields.hedge]));
+		uniforms.uDunesShape.set([dunes.lengthM / cellM, dunes.relief, dunes.wind.x, dunes.wind.y]);
 		this.setInked(look.inked, cellM, palette);
 		this.texture = {
 			wander: look.water.wander,
@@ -1311,6 +1427,7 @@ export class SurfaceRenderer {
 		tone(uniforms.uTint, look.tint);
 		tone(uniforms.uFlat, look.flat);
 		tone(uniforms.uCanopy, look.canopy);
+		tone(uniforms.uDunes, look.dunes);
 		tone(uniforms.uEdge, look.edge);
 		tone(uniforms.uCoast, look.coast);
 		tone(uniforms.uShadow, look.shadow);

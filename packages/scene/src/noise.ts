@@ -77,7 +77,7 @@ export function noiseLattice(): Uint8Array {
 }
 
 /** The lattice at a point between its points, from 0 to 1: level at each point, smooth between. */
-function latticeAt(x: number, y: number): number {
+export function latticeAt(x: number, y: number): number {
 	const values = noiseLattice();
 	const i = Math.floor(x);
 	const j = Math.floor(y);

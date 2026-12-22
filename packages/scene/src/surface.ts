@@ -3,6 +3,7 @@
 import { type HeightSource, REALMS, seenGroundY } from './ground';
 import type { Bounds, ColorRole, InkedLook, StrokeLook, TerrainLook } from './index';
 import { layeredNoise, layerSlope, NOISE } from './noise';
+import { duneSlopeAt, fieldTonesAt, NO_FIELDS } from './worked-ground';
 
 export type Rgb = readonly [number, number, number];
 
@@ -237,6 +238,13 @@ export interface SurfaceTones {
 	tint: number;
 	canopy: number;
 	flat: number;
+	/** The kinds of field the point is in, and how far it is on a hedge between them. */
+	inLeaf: number;
+	inGrain: number;
+	plowed: number;
+	hedge: number;
+	/** How far it is sand. */
+	sand: number;
 	edge: number;
 	/** The share of the pixel that is land; the rest is water. */
 	land: number;
@@ -297,6 +305,11 @@ const BARE: Omit<
 	tint: 0,
 	canopy: 0,
 	flat: 0,
+	inLeaf: 0,
+	inGrain: 0,
+	plowed: 0,
+	hedge: 0,
+	sand: 0,
 	edge: 0,
 };
 
@@ -761,6 +774,19 @@ export function surfaceTonesAt(
 		canopy = grained * detail + GRAIN.average * density * (1 - detail);
 	}
 
+	const farmed = source.fieldsAt(x, y);
+	const fields =
+		farmed > 0
+			? fieldTonesAt(x, y, look.fields, pixelM, farmed, (fx, fy) => source.fieldsAt(fx, fy), unit)
+			: NO_FIELDS;
+	const sand = source.sandAt(x, y);
+	if (sand > 0) {
+		const { dunes } = look;
+		const slope = dunes.relief * sand * duneSlopeAt(x, y, dunes.lengthM, dunes.wind, pixelM);
+		east += slope * dunes.wind.x;
+		south += slope * dunes.wind.y;
+	}
+
 	// The edge under a silhouette (see EDGE): how near the fold is up the page, and how deep.
 	let edge = 0;
 	if (look.edge.opacity > 0 && look.liftPerM > 0) {
@@ -827,6 +853,11 @@ export function surfaceTonesAt(
 		tint,
 		canopy,
 		flat: source.flatAt(x, y),
+		inLeaf: fields.leaf,
+		inGrain: fields.grain,
+		plowed: fields.plowed,
+		hedge: fields.hedge,
+		sand: smooth(sand),
 		edge,
 		land,
 		...water,
@@ -1039,6 +1070,11 @@ export function surfaceRaster(
 		{ rgb: wetTone, opacity: look.wet.opacity, key: 'wet' },
 		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
 		{ rgb: flat, opacity: look.flat.opacity, key: 'flat' },
+		{ rgb: palette[look.dunes.color], opacity: look.dunes.opacity, key: 'sand' },
+		{ rgb: palette[look.fields.leaf], opacity: look.fields.opacity, key: 'inLeaf' },
+		{ rgb: palette[look.fields.grain], opacity: look.fields.opacity, key: 'inGrain' },
+		{ rgb: palette[look.fields.plowed], opacity: look.fields.opacity, key: 'plowed' },
+		{ rgb: palette[look.fields.hedge], opacity: look.fields.opacity, key: 'hedge' },
 		{ rgb: palette[look.snow.color], opacity: look.snow.opacity, key: 'snow' },
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },

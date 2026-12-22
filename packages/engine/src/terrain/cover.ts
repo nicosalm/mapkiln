@@ -41,11 +41,15 @@ export interface CoverClass {
 export interface CoverTile {
 	/** What the tile was computed from: anything built on it depends on this. */
 	fingerprint: string;
-	/** How densely trees stand at each cell, 0 to 1. */
+	/** How densely the cover stands at each cell, 0 to 1. */
 	canopy: Float32Array;
 }
 
 export type Cover = ReadonlyMap<string, CoverTile>;
+
+/** What cover is made of: each kind is a field of its own over the ground. */
+export const COVER_KINDS = ['trees', 'fields', 'sand'] as const;
+export type CoverKind = (typeof COVER_KINDS)[number];
 
 const NO_COVER: Cover = new Map();
 

@@ -89,6 +89,24 @@ const look: TerrainLook = {
 		hot: 'relief-low-hot',
 		opacity: 0.4,
 	},
+	fields: {
+		leaf: 'field-leaf',
+		grain: 'field-grain',
+		plowed: 'field-plowed',
+		hedge: 'field-hedge',
+		opacity: 0.8,
+		districtM: CELL_M * 21,
+		longM: CELL_M * 5.8,
+		shortM: CELL_M * 3,
+		hedgeM: CELL_M * 0.3,
+	},
+	dunes: {
+		color: 'sand',
+		opacity: 0.7,
+		lengthM: CELL_M * 4.5,
+		relief: 0.2,
+		wind: { x: 0.8, y: 0.6 },
+	},
 	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
 	water: {
 		shallow: 'water-shallow',
@@ -123,6 +141,11 @@ const CANOPY_DRY: Rgb = [160, 150, 90];
 const LOW_WET: Rgb = [150, 160, 170];
 const LOW_DRY: Rgb = [200, 180, 140];
 const CANOPY_COLD: Rgb = [60, 90, 100];
+const FIELD_LEAF: Rgb = [76, 154, 60];
+const FIELD_GRAIN: Rgb = [230, 192, 64];
+const FIELD_PLOWED: Rgb = [138, 80, 48];
+const FIELD_HEDGE: Rgb = [32, 48, 24];
+const SAND: Rgb = [240, 200, 120];
 const CANOPY_HOT: Rgb = [40, 140, 50];
 const LOW_COLD: Rgb = [170, 180, 200];
 const LOW_HOT: Rgb = [90, 170, 110];
@@ -145,6 +168,11 @@ const palette = {
 	'cover-canopy-dry': CANOPY_DRY,
 	'cover-canopy-cold': CANOPY_COLD,
 	'cover-canopy-hot': CANOPY_HOT,
+	'field-leaf': FIELD_LEAF,
+	'field-grain': FIELD_GRAIN,
+	'field-plowed': FIELD_PLOWED,
+	'field-hedge': FIELD_HEDGE,
+	sand: SAND,
 	'relief-low': LOW_WET,
 	'relief-low-dry': LOW_DRY,
 	'relief-low-cold': LOW_COLD,
@@ -1271,5 +1299,76 @@ describe('what the climate does to trees, low ground, snow and water', () => {
 				surfaceTonesAt(forestIn(warmth), look, CENTER, CENTER, PIXEL_M).canopy;
 			expect(canopyOf(HOT_AT)).toBe(canopyOf(MILD));
 		});
+	});
+});
+
+describe('farmland', () => {
+	const farmed = groundSource([tile(() => 0, FAR_INLAND, { canopy: -1 })]);
+	const at = (x: number, y: number, pixelM = CELL_M / 20) =>
+		surfaceTonesAt(farmed, look, x, y, pixelM);
+	const SPOTS = Array.from(
+		{ length: 400 },
+		(_, k) => [TILE_M * (0.2 + 0.6 * ((k * 0.618) % 1)), TILE_M * (0.2 + 0.6 * (k / 400))] as const,
+	);
+
+	it('puts every point in one kind of field, and shows all three', () => {
+		const seen = { inLeaf: 0, inGrain: 0, plowed: 0 };
+		for (const [x, y] of SPOTS) {
+			const tones = at(x, y);
+			expect(tones.inLeaf + tones.inGrain + tones.plowed).toBeCloseTo(1);
+			for (const kind of ['inLeaf', 'inGrain', 'plowed'] as const) seen[kind] += tones[kind];
+			expect(tones.canopy).toBe(0);
+		}
+		expect(Math.min(seen.inLeaf, seen.inGrain, seen.plowed)).toBeGreaterThan(SPOTS.length / 12);
+	});
+
+	it('has hedges between its fields, on a small share of the ground', () => {
+		const hedged = SPOTS.filter(([x, y]) => at(x, y).hedge > 0.5).length;
+		expect(hedged).toBeGreaterThan(0);
+		expect(hedged).toBeLessThan(SPOTS.length / 2);
+	});
+
+	it('settles to an even tone where fields are finer than a pixel', () => {
+		const first = at(CENTER, CENTER, look.fields.shortM * 2);
+		for (const [x, y] of SPOTS.slice(0, 20)) {
+			const tones = at(x, y, look.fields.shortM * 2);
+			expect(tones.inLeaf).toBeCloseTo(first.inLeaf);
+			expect(tones.hedge).toBe(0);
+		}
+	});
+
+	it('is not there where there is none, nor under trees', () => {
+		for (const canopy of [0, 1]) {
+			const other = groundSource([tile(() => 0, FAR_INLAND, { canopy })]);
+			const tones = surfaceTonesAt(other, look, CENTER, CENTER, PIXEL_M);
+			expect([tones.inLeaf, tones.inGrain, tones.plowed, tones.hedge]).toEqual([0, 0, 0, 0]);
+		}
+	});
+});
+
+describe('dunes', () => {
+	const sand = groundSource([tile(() => 0, FAR_INLAND, { flat: -1 })]);
+	const bare = groundSource([tile(() => 0, FAR_INLAND)]);
+	const ALONG = 600;
+	const across = (source: typeof sand, pixelM: number) =>
+		Array.from({ length: ALONG }, (_, k) => {
+			const m = TILE_M * (0.2 + (0.6 * k) / ALONG);
+			return surfaceTonesAt(source, look, m, m, pixelM);
+		});
+
+	it('are sand all over, and lit on one side and dark on the other', () => {
+		const tones = across(sand, CELL_M / 20);
+		for (const { sand: amount, flat } of tones) {
+			expect(amount).toBeCloseTo(1);
+			// Dunes lie over low ground: its tone does not show through them.
+			expect(flat).toBe(0);
+		}
+		expect(Math.max(...tones.map(({ shadow }) => shadow))).toBeGreaterThan(0.1);
+		expect(Math.max(...tones.map(({ highlight }) => highlight))).toBeGreaterThan(0.02);
+		expect(Math.max(...across(bare, CELL_M / 20).map(({ shadow }) => shadow))).toBeCloseTo(0);
+	});
+
+	it('lie smooth where they are finer than a pixel', () => {
+		for (const { shadow } of across(sand, look.dunes.lengthM * 2)) expect(shadow).toBeCloseTo(0);
 	});
 });

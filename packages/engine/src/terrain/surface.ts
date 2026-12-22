@@ -10,11 +10,14 @@ import {
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import type { RealmTiles } from '../realms';
-import type { Cover } from './cover';
+import { COVER_KINDS, type Cover, type CoverKind } from './cover';
 import { type Heights, type HeightTile, tileKey } from './heightfield';
 
 const T = SURFACE_TILE_CELLS;
 const S = SURFACE_SAMPLES;
+/** The ground's cover, by what it is made of. */
+export type GroundCover = Readonly<Record<CoverKind, Cover>>;
+
 /** A stroke that shaped the terrain or its cover, and the ground it covers. */
 export interface TerrainSource {
 	id: string;
@@ -54,7 +57,7 @@ export class SurfaceCache {
 	 */
 	last?: {
 		heights: Heights;
-		cover: Cover;
+		cover: GroundCover;
 		realms: RealmTiles;
 		sources: TerrainSources;
 		reach: SurfaceReach;
@@ -77,10 +80,22 @@ function fill(target: Float32Array, source: Float32Array, di: number, dj: number
 	}
 }
 
+/** One field less another, cell by cell; the very field where there is no other. */
+function less(field: Float32Array | undefined, other: Float32Array | undefined): Float32Array {
+	if (!other) return field ?? new Float32Array(T * T);
+	return other.map((value, cell) => (field?.[cell] ?? 0) - value);
+}
+
+/** Low ground with dunes over it, those as less than none. */
+function over(low: Float32Array | undefined, sand: Float32Array | undefined): Float32Array {
+	if (!sand) return low ?? new Float32Array(T * T);
+	return sand.map((value, cell) => (value > 0 ? -value : (low?.[cell] ?? 0)));
+}
+
 function buildItem(
 	tile: HeightTile,
 	heights: Heights,
-	cover: Cover,
+	cover: GroundCover,
 	realms: RealmTiles,
 	key: string,
 	provenance: string[],
@@ -97,14 +112,15 @@ function buildItem(
 			if (!ground) continue;
 			fill(samples, ground.heights, di, dj);
 			fill(inland, ground.inland, di, dj);
-			const covered = cover.get(id);
-			if (covered) {
+			const [trees, fields, sand] = [cover.trees.get(id), cover.fields.get(id), cover.sand.get(id)];
+			// Farmland is carried as trees less than none, and dunes as low ground less than none (see `SurfaceTile`).
+			if (trees || fields) {
 				canopy ??= new Float32Array(S * S);
-				fill(canopy, covered.canopy, di, dj);
+				fill(canopy, less(trees?.canopy, fields?.canopy), di, dj);
 			}
-			if (ground.low) {
+			if (ground.low || sand) {
 				flat ??= new Float32Array(S * S);
-				fill(flat, ground.low, di, dj);
+				fill(flat, over(ground.low, sand?.canopy), di, dj);
 			}
 		}
 	}
@@ -141,7 +157,7 @@ function sameSources(a: readonly TerrainSource[], b: readonly TerrainSource[]): 
 /** One surface item per tile, north to south: nearer tiles draw over farther ones. */
 export function surfaceItems(
 	heights: Heights,
-	cover: Cover,
+	cover: GroundCover,
 	/** Whose land each tile is, for the tiles near a territory's edge. */
 	realms: RealmTiles,
 	sources: TerrainSources,
@@ -152,7 +168,7 @@ export function surfaceItems(
 	if (
 		last &&
 		last.heights === heights &&
-		last.cover === cover &&
+		COVER_KINDS.every((kind) => last.cover[kind] === cover[kind]) &&
 		last.realms === realms &&
 		last.reach.groundM === reach.groundM &&
 		last.reach.politicalM === reach.politicalM &&
@@ -193,7 +209,9 @@ export function surfaceItems(
 			for (let di = -1; di <= 1; di++) {
 				const id = tileKey(tile.ti + di, tile.tj + dj);
 				fingerprint.addString(heights.tiles.get(id)?.fingerprint ?? '');
-				fingerprint.addString(cover.get(id)?.fingerprint ?? '');
+				for (const kind of COVER_KINDS) {
+					fingerprint.addString(cover[kind].get(id)?.fingerprint ?? '');
+				}
 			}
 		}
 		const id = tileKey(tile.ti, tile.tj);

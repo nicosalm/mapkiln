@@ -21,6 +21,8 @@ export const fantasyPack: ContentPack = {
 	cover: [
 		{ id: 'forest', label: 'Forest', regionNoun: 'forest', maxHeightM: 1_500 },
 		{ id: 'woodland', label: 'Woodland', regionNoun: 'woodland', maxHeightM: 1_200 },
+		{ id: 'farmland', label: 'Farmland', regionNoun: 'farmland', maxHeightM: 900, of: 'fields' },
+		{ id: 'dunes', label: 'Dunes', regionNoun: 'dunes', maxHeightM: 1_800, of: 'sand' },
 	],
 	watercourses: [{ id: 'river', label: 'River', noun: 'river' }],
 	zones: [{ id: 'area', label: 'Area', noun: 'area' }],

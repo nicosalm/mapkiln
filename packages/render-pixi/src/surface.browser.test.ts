@@ -138,6 +138,11 @@ const hex: Record<string, string> = {
 	'cover-canopy-dry': '#b0a060',
 	'cover-canopy-cold': '#3c5a64',
 	'cover-canopy-hot': '#288c32',
+	'field-leaf': '#4c9a3c',
+	'field-grain': '#e6c040',
+	'field-plowed': '#8a5030',
+	'field-hedge': '#203018',
+	sand: '#f0c878',
 	'relief-low': '#b9c1c6',
 	'relief-low-dry': '#d8c690',
 	'relief-low-cold': '#aab4c8',
@@ -208,6 +213,24 @@ function look(liftPerM: number): TerrainLook {
 			cold: 'relief-low-cold',
 			hot: 'relief-low-hot',
 			opacity: 0.5,
+		},
+		fields: {
+			leaf: 'field-leaf',
+			grain: 'field-grain',
+			plowed: 'field-plowed',
+			hedge: 'field-hedge',
+			opacity: 0.8,
+			districtM: CELL_M * 21,
+			longM: CELL_M * 5.8,
+			shortM: CELL_M * 3,
+			hedgeM: CELL_M * 0.3,
+		},
+		dunes: {
+			color: 'sand',
+			opacity: 0.7,
+			lengthM: CELL_M * 4.5,
+			relief: 0.2,
+			wind: { x: 0.8, y: 0.6 },
 		},
 		edge: { color: 'relief-edge', opacity: 0.6, widthM: CELL_M * 0.6 },
 		water: {
@@ -301,11 +324,11 @@ function rolling(x: number, y: number): number {
 }
 
 /**
- * What the tile holds. 'covered' is rolling ground with trees thinning from west to east and
+ * What the tile holds. 'worked' is farmland in the west and dunes in the east; 'covered' is rolling ground with trees thinning from west to east and
  * low ground in its southern half; 'island' is a round island rising from water all round;
  * 'rivers' is rolling ground crossed by a river that a thin stream joins.
  */
-type Kind = 'bare' | 'covered' | 'island' | 'rivers' | 'ridge';
+type Kind = 'bare' | 'covered' | 'worked' | 'island' | 'rivers' | 'ridge';
 
 /** Courses as points in cells from the tile's north-west corner, each with half the water's width there. */
 const COURSES: readonly (readonly [x: number, y: number, half: number][])[] = [
@@ -431,6 +454,18 @@ function tile(kind: Kind = 'bare', realms = false): SurfaceItem {
 		cellM: CELL_M,
 		heights,
 		inland,
+		...(cover === 'worked'
+			? {
+					canopy: Float32Array.from(heights, (_, k) =>
+						k % SURFACE_SAMPLES < SURFACE_SAMPLES * 0.6
+							? -1 + (k % SURFACE_SAMPLES) / SURFACE_SAMPLES
+							: 0,
+					),
+					flat: Float32Array.from(heights, (_, k) =>
+						k % SURFACE_SAMPLES > SURFACE_SAMPLES * 0.55 ? -1 : k > heights.length / 2 ? 0.6 : 0,
+					),
+				}
+			: {}),
 		...(cover === 'covered'
 			? {
 					canopy: Float32Array.from(heights, (_, k) => 1 - (k % SURFACE_SAMPLES) / SURFACE_SAMPLES),
@@ -695,8 +730,26 @@ const INKED_LOOK: InkedLook = {
  * reference measures on the ground: this share of a tile's pixels may differ for them.
  */
 const INKED_EDGE_SHARE = 0.05;
+/** A hedge or a field's edge is a pixel of blend too, which may lie a fraction of a pixel off: so many pixels may differ for it. */
+const WORKED_EDGE_SHARE = 0.01;
 
 describe('the surface shader', () => {
+	it('draws fields and dunes as the reference does, field for field and crest for crest', async () => {
+		const print = look(0);
+		for (const [terrain, most] of [
+			[print, WORKED_EDGE_SHARE],
+			[{ ...print, inked: INKED_LOOK }, INKED_EDGE_SHARE],
+		] as const) {
+			const expected = reference(terrain, 'worked');
+			// The fields and the sand are really there: the same ground without them looks otherwise.
+			expect(
+				mismatchShare(expected, reference(terrain), TOLERANCE * 2, () => true),
+			).toBeGreaterThan(0.5);
+			const actual = await drawn(terrain, 'worked');
+			expect(mismatchShare(actual, expected, TOLERANCE * 2, () => true)).toBeLessThanOrEqual(most);
+		}
+	});
+
 	it('draws an inked surface as the reference does: steps, lines, hatching and paint', async () => {
 		const print = {
 			...look(0),

@@ -80,7 +80,7 @@ function terrainOf(heights: Heights) {
 	const sources = { ground: [{ id: 'op', bounds: everywhere }], cover: [], political: [] };
 	const surface = surfaceItems(
 		heights,
-		new Map(),
+		{ trees: new Map(), fields: new Map(), sand: new Map() },
 		new Map(),
 		sources,
 		{ groundM: 0, politicalM: 0 },

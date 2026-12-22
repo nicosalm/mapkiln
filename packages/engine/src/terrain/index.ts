@@ -1,5 +1,12 @@
 export { ClimateCache, climateField, warmthOf } from './climate';
-export { CoverCache, type CoverClass, coverTiles } from './cover';
+export {
+	type Cover,
+	CoverCache,
+	type CoverClass,
+	type CoverKind,
+	type CoverOptions,
+	coverTiles,
+} from './cover';
 export {
 	groundReader,
 	HeightCache,

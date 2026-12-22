@@ -35,9 +35,15 @@ export interface SurfaceTile {
 	 * as water is shown deepening.
 	 */
 	inland: Float32Array;
-	/** How densely trees stand at each sample, 0 to 1; absent where there are none. */
+	/**
+	 * What grows at each sample: how densely trees stand, 0 to 1, or how far it is farmland, 0 to
+	 * -1, as no ground is both. Absent where there is neither.
+	 */
 	canopy?: Float32Array;
-	/** How far each sample lies into low ground, 0 to 1, for its tone; absent where there is none. */
+	/**
+	 * What the ground at each sample is, for its tone: how far it lies into low ground, 0 to 1, or
+	 * how far it is dunes, 0 to -1, which show over low ground. Absent where it is neither.
+	 */
 	flat?: Float32Array;
 	/**
 	 * The watercourses on and near the tile; absent where there are none. They are too fine for
@@ -212,8 +218,12 @@ export interface HeightSource {
 	inlandAt(x: number, y: number): number;
 	/** How densely trees stand at a world point, 0 to 1. */
 	canopyAt(x: number, y: number): number;
+	/** How far a world point is farmland, 0 to 1. */
+	fieldsAt(x: number, y: number): number;
 	/** How far a world point lies into low ground, 0 to 1. */
 	flatAt(x: number, y: number): number;
+	/** How far a world point is dunes, 0 to 1. */
+	sandAt(x: number, y: number): number;
 	/** How deep the water is at a world point, in meters. */
 	depthAt(x: number, y: number): number;
 	/** How wet the land is at a world point, 0 to 1. */
@@ -290,11 +300,19 @@ class TileSource implements HeightSource {
 	}
 
 	canopyAt(x: number, y: number): number {
-		return this.sample(x, y, 'canopy', 0);
+		return Math.max(0, this.sample(x, y, 'canopy', 0));
+	}
+
+	fieldsAt(x: number, y: number): number {
+		return Math.max(0, -this.sample(x, y, 'canopy', 0));
 	}
 
 	flatAt(x: number, y: number): number {
-		return this.sample(x, y, 'flat', 0);
+		return Math.max(0, this.sample(x, y, 'flat', 0));
+	}
+
+	sandAt(x: number, y: number): number {
+		return Math.max(0, -this.sample(x, y, 'flat', 0));
 	}
 
 	depthAt(x: number, y: number): number {

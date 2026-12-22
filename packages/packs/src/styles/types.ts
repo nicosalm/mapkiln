@@ -331,6 +331,27 @@ export interface TerrainStyle {
 	 * hot climate, and `cold` in a cold one, wet or dry.
 	 */
 	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
+	/**
+	 * Farmland: fields `longMm` by `shortMm`, laid out one way over a district `districtMm` across,
+	 * each in leaf, in grain or plowed, with hedges between them.
+	 */
+	fields: {
+		leaf: ColorRole;
+		grain: ColorRole;
+		plowed: ColorRole;
+		hedge: ColorRole;
+		opacity: number;
+		districtMm: number;
+		longMm: number;
+		shortMm: number;
+		hedgeMm: number;
+	};
+	/**
+	 * Sand in dunes, `lengthMm` from crest to crest, toned and lit like the ground they stand on:
+	 * `relief` is how strongly a dune catches the light. They climb toward `towardDeg`, the
+	 * compass bearing the wind blows to, and fall away beyond their crests.
+	 */
+	dunes: Tone & { lengthMm: number; relief: number; towardDeg: number };
 	/** Cover fades in over this distance from the edge of what was painted. */
 	coverEdgeMm: number;
 	/**

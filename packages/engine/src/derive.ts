@@ -76,8 +76,11 @@ import { layOutSheet, type SheetInput, sheetKeptClear } from './sheet';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
+	type Cover,
 	CoverCache,
 	type CoverClass,
+	type CoverKind,
+	type CoverOptions,
 	carved,
 	climateField,
 	coverTiles,
@@ -205,7 +208,7 @@ export interface EngineCaches {
 	heights: HeightCache;
 	watercourses: WatercourseCache;
 	rivers: RiverCache;
-	cover: CoverCache;
+	cover: Record<CoverKind, CoverCache>;
 	surface: SurfaceCache;
 	climate: ClimateCache;
 	territories: TerritoryCache;
@@ -238,7 +241,7 @@ export function createCaches(): EngineCaches {
 		heights: new HeightCache(),
 		watercourses: new WatercourseCache(),
 		rivers: new RiverCache(),
-		cover: new CoverCache(),
+		cover: { trees: new CoverCache(), fields: new CoverCache(), sand: new CoverCache() },
 		surface: new SurfaceCache(),
 		climate: new ClimateCache(),
 		territories: new TerritoryCache(),
@@ -386,6 +389,24 @@ function terrainLook(
 			relief: terrain.canopy.relief,
 		},
 		flat: terrain.flat,
+		fields: {
+			leaf: terrain.fields.leaf,
+			grain: terrain.fields.grain,
+			plowed: terrain.fields.plowed,
+			hedge: terrain.fields.hedge,
+			opacity: terrain.fields.opacity,
+			districtM: terrain.fields.districtMm * metersPerMm,
+			longM: terrain.fields.longMm * metersPerMm,
+			shortM: terrain.fields.shortMm * metersPerMm,
+			hedgeM: terrain.fields.hedgeMm * metersPerMm,
+		},
+		dunes: {
+			color: terrain.dunes.color,
+			opacity: terrain.dunes.opacity,
+			lengthM: terrain.dunes.lengthMm * metersPerMm,
+			relief: terrain.dunes.relief,
+			wind: headingOf(terrain.dunes.towardDeg),
+		},
 		edge: {
 			color: terrain.edge.color,
 			opacity: terrain.edge.opacity,
@@ -733,26 +754,28 @@ export function deriveMap(
 	const look = terrainLook(config, view.metersPerMm);
 	// Cover is shown in the surface, as its grain. A class is drawn when the style says how and
 	// the content pack knows it.
-	const painted = content.cover.flatMap((cls): CoverClass[] => {
-		const outline = outlines.cover.get(cls.id);
-		const treatment = style.cover[cls.id];
-		return outline && treatment
-			? [{ amount: treatment.density, maxHeightM: cls.maxHeightM, outline }]
-			: [];
-	});
-	const cover = timed('cover', () =>
-		coverTiles(
-			heights,
-			painted,
-			{
-				frame,
-				edgeM: style.terrain.coverEdgeMm * view.metersPerMm,
-				// Steepness is judged as the tilt draws it, so cover thins alike at every scale.
-				steepest: style.terrain.coverSteepest / look.liftPerM,
-			},
-			caches.cover,
-		),
-	);
+	const coverOptions: CoverOptions = {
+		frame,
+		edgeM: style.terrain.coverEdgeMm * view.metersPerMm,
+		// Steepness is judged as the tilt draws it, so cover thins alike at every scale.
+		steepest: style.terrain.coverSteepest / look.liftPerM,
+	};
+	/** What is painted of one kind of cover: each has a field of its own, as the surface shows each its own way. */
+	const coverOf = (kind: CoverKind): Cover => {
+		const painted = content.cover.flatMap((cls): CoverClass[] => {
+			const outline = outlines.cover.get(cls.id);
+			const treatment = style.cover[cls.id];
+			return outline && treatment && (cls.of ?? 'trees') === kind
+				? [{ amount: treatment.density, maxHeightM: cls.maxHeightM, outline }]
+				: [];
+		});
+		return coverTiles(heights, painted, coverOptions, caches.cover[kind]);
+	};
+	const cover = timed('cover', () => ({
+		trees: coverOf('trees'),
+		fields: coverOf('fields'),
+		sand: coverOf('sand'),
+	}));
 	// Who holds the land: what was painted for each polity, with its borders on the rivers they
 	// were painted near, and for the tiles near an edge, whose ground each sample is.
 	const polities = input.polities ?? [];
@@ -828,7 +851,7 @@ export function deriveMap(
 			input.routes ?? [],
 			new Map(standings.map(({ id, x, y }) => [id, { x, y }])),
 			heights,
-			cover,
+			cover.trees,
 			water,
 			{
 				generator: config.routes,

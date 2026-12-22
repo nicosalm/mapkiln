@@ -881,7 +881,7 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 
 	// The forest cleared from under it, the name has nothing to hold on to, and says so...
 	await page.keyboard.press('f');
-	await page.keyboard.press('3');
+	await page.keyboard.press('5');
 	await drawLoop(page);
 	await expectMapCurrent(reloaded);
 	const places = page.getByRole('radio', { name: /^Places/ });

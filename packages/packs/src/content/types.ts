@@ -42,8 +42,10 @@ export interface ReliefClass extends AreaClass {
 	tableM?: number;
 }
 
-/** Cover grows on the land: forest, woodland. */
+/** Cover lies on the land: forest, woodland, farmland, dunes. */
 export interface CoverClass extends AreaClass {
+	/** What it is made of, and so how the surface shows it: trees, unless it says otherwise. */
+	of?: 'fields' | 'sand';
 	/** The cover thins out and stops as the land climbs to this height. */
 	maxHeightM: number;
 }

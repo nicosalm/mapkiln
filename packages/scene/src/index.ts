@@ -1,6 +1,8 @@
 // Backend-agnostic display list. The engine produces it; Pixi (screen) and SVG (export)
 // draw it. Geometry is in world meters.
+
 import type { ClimateField, SeaField, SurfaceTile } from './ground';
+import type { FieldsLayout } from './worked-ground';
 
 /** A ring or polyline as interleaved x, y pairs in world meters. */
 export type Ring = Float64Array;
@@ -25,6 +27,11 @@ export type ColorRole =
 	| 'cover-canopy-dry'
 	| 'cover-canopy-cold'
 	| 'cover-canopy-hot'
+	| 'field-leaf'
+	| 'field-grain'
+	| 'field-plowed'
+	| 'field-hedge'
+	| 'sand'
 	| 'relief-low'
 	| 'relief-low-dry'
 	| 'relief-low-cold'
@@ -147,6 +154,23 @@ export interface TerrainLook {
 	 * `color` in a hot climate, and `cold` in a cold one, wet or dry.
 	 */
 	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
+	/**
+	 * Farmland: fields `longM` by `shortM`, laid out one way a district at a time, each in leaf,
+	 * in grain or plowed, with hedges `hedgeM` wide between them. `opacity` is the fields' and the
+	 * hedges' alike.
+	 */
+	fields: FieldsLayout & {
+		leaf: ColorRole;
+		grain: ColorRole;
+		plowed: ColorRole;
+		hedge: ColorRole;
+		opacity: number;
+	};
+	/**
+	 * Sand in dunes `lengthM` from crest to crest, toned and lit like the ground they stand on:
+	 * `relief` is how strongly a dune catches the light, and `wind` the way they climb.
+	 */
+	dunes: Tone & { lengthM: number; relief: number; wind: { x: number; y: number } };
 	/**
 	 * The dark edge under a silhouette, where ground stands against whatever lies behind it:
 	 * what makes a peak read as sharp. It runs `widthM` down the page from the silhouette.
@@ -577,3 +601,4 @@ export {
 	surfaceRaster,
 	waterStrokeRate,
 } from './surface';
+export { DUNES, FIELDS, type FieldsLayout } from './worked-ground';

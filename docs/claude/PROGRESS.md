@@ -1721,6 +1721,11 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - The watershed now has two lists: `courses`, the rivers, which names, settlements and borders hold on to, and `water`, the rivers and all a marsh makes of them, which is what is drawn, carved and crossed.
 - **Tests:** water in every marsh and in nothing else, none of it a river, more water leaving a marsh than dry low ground, mouths past the shore, levels that never rise, and the marsh kept as a fresh one is made, the very water it was when another is painted far off.
 
+## Farmland and dunes (2026-12-21)
+
+- **Farmland** and **Dunes** (PLAN D147) are choices of the Cover tool, after Woodland, drawn in every style by day and by night, alike on screen and in export. Each kind of cover has a field and a cache of its own in the engine.
+- **Tests:** every point in one kind of field, hedges on a small share of it, an even tone where fields are finer than a pixel; dunes lit and shaded, over low ground, smooth from afar; both carried through a whole derive and kept as fresh ones are made; the shader held to the reference, printed and inked.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.
