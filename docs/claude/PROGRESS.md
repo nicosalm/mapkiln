@@ -1715,6 +1715,12 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - **Plateau** (PLAN D145) is a choice of the Relief tool, between Hills and Lowland: a level top 1,000 m up with a gullied cliff round it. Hills and ranges painted against it stand on it, forest grows on it as on the plain, and rivers cut through its rim. Its measures are the terrain generator's (`scarpMm`, `benchAt`, `gullyMm`, `tableUnderMm`).
 - **Tests:** level on top and lifted whole, nothing changed outside, steep at its side and never falling on the way up, a thin stroke that still reaches its height, hills standing on it, no range past the tallest height, and tiles kept stroke after stroke as fresh ones are made; cover as dense on top as on the plain.
 
+## Marshes (2026-12-21)
+
+- **Marsh** (PLAN D146) is a choice of the Relief tool, after Lowland: low ground with a net of channels and ponds. Rivers narrow through it and spill into the channels, streams rise in it, and on a coast it opens into the sea. Roads and trails find their way round its water, and forest on it floods.
+- The watershed now has two lists: `courses`, the rivers, which names, settlements and borders hold on to, and `water`, the rivers and all a marsh makes of them, which is what is drawn, carved and crossed.
+- **Tests:** water in every marsh and in nothing else, none of it a river, more water leaving a marsh than dry low ground, mouths past the shore, levels that never rise, and the marsh kept as a fresh one is made, the very water it was when another is painted far off.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.

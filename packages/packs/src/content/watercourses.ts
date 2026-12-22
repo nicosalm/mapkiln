@@ -138,6 +138,37 @@ export interface WatercourseGenerator {
 	 * narrower water, as its valley narrows.
 	 */
 	clearMm: number;
+	/** The water of low ground that holds it (PLAN D146). */
+	marsh: MarshGenerator;
+}
+
+/** What a marsh makes of the rivers through it, and what water stands in it. */
+export interface MarshGenerator {
+	/** A marsh gives its streams this much more flow for its rain than dry ground does. */
+	flow: number;
+	/** A river keeps this share of its width there: the rest runs in the channels beside it. */
+	riverShare: number;
+	/** Channels run between points this far apart, each moved by up to this share of that. */
+	spacingMm: number;
+	jitter: number;
+	/**
+	 * This share of the channels there could be runs, and this share beside a river, which spills
+	 * into them; and this share of those that would cut across a corner.
+	 */
+	runShare: number;
+	runShareBeside: number;
+	acrossShare: number;
+	/** Channels are at most this wide where they meet, and no narrower than this between. */
+	channelMm: number;
+	narrowestMm: number;
+	/** This share of the points hold a pond, from this narrow to this wide, most of them small. */
+	pondShare: number;
+	smallestPondMm: number;
+	pondMm: number;
+	/** A channel bows aside by up to this share of its length, and wanders by up to this far, in bends this long. */
+	bow: number;
+	wanderMm: number;
+	wanderWavelengthMm: number;
 }
 
 export const watercourseGenerator: WatercourseGenerator = {
@@ -183,4 +214,21 @@ export const watercourseGenerator: WatercourseGenerator = {
 	gorgeM: 500,
 	valleyFlowShare: 0.2,
 	clearMm: 0.4,
+	marsh: {
+		flow: 5,
+		riverShare: 0.7,
+		spacingMm: 1.2,
+		jitter: 0.85,
+		runShare: 0.2,
+		runShareBeside: 0.42,
+		acrossShare: 0.08,
+		channelMm: 0.24,
+		narrowestMm: 0.09,
+		pondShare: 0.55,
+		smallestPondMm: 0.34,
+		pondMm: 1.05,
+		bow: 0.28,
+		wanderMm: 0.6,
+		wanderWavelengthMm: 1.7,
+	},
 };

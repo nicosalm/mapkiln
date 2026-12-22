@@ -13,6 +13,7 @@ import { depthInside } from '../grid';
 import { clamp01, smoothstep } from '../math';
 import { latitudeAt, rainBeltAt } from './climate';
 import { groundReader, type Heights, type HeightTile } from './heightfield';
+import { MarshCache, marshWater } from './marsh';
 import { type Moisture, moistureField, moisturePatches, PatchCache } from './moisture';
 
 const T = SURFACE_TILE_CELLS;
@@ -81,7 +82,10 @@ export interface Watercourse {
 
 /** What the weather makes of the ground: the watercourses its rain feeds, and how wet it leaves the land. */
 export interface Watershed {
+	/** The rivers: what a name or a settlement may hold on to. */
 	courses: Watercourse[];
+	/** Every water that is drawn and cut into the ground: the rivers, then what marshes make of them. */
+	water: readonly Watercourse[];
 	/** Absent while there is no land. */
 	moisture?: Moisture;
 }
@@ -115,6 +119,8 @@ interface NodeBlock {
 	rugged: Float64Array;
 	/** The lie of the land at the node, -1 to 1; unused on water. */
 	lie: Float64Array;
+	/** How far the node lies into a marsh, 0 to 1. */
+	marsh: Float64Array;
 }
 
 /** The watershed as last inferred, kept while the ground and the weather are the same. */
@@ -131,6 +137,7 @@ export class WatercourseCache {
 	/** How many courses were drawn: the rest were kept. */
 	drawn = 0;
 	patches = new PatchCache();
+	marsh = new MarshCache();
 	/**
 	 * How far each node lies from the shore, by the land it was measured on: a change to the
 	 * ground that moves no shore (relief painted, a setting of the peaks) leaves it as it was.
@@ -169,6 +176,8 @@ interface Nodes {
 	 * valley floor, on smooth ground it wanders.
 	 */
 	rugged: Float64Array;
+	/** How far the node lies into a marsh, 0 to 1. */
+	marsh: Float64Array;
 }
 
 /** The nodes of one tile of the ground: each at the lowest of a few spots tried in its cell. */
@@ -187,6 +196,7 @@ function nodeBlock(
 		elevation: new Float64Array(count),
 		rugged: new Float64Array(count),
 		lie: new Float64Array(count),
+		marsh: new Float64Array(count),
 	};
 	const seedX = hashString('watercourse/node/x', frame.seed);
 	const seedY = hashString('watercourse/node/y', frame.seed);
@@ -209,6 +219,7 @@ function nodeBlock(
 				total += groundM;
 				if (groundM >= lowest) continue;
 				lowest = groundM;
+				block.marsh[k] = tile.marsh?.[(cj - tile.tj * T) * T + ci - tile.ti * T] ?? 0;
 				block.x[k] = (ci + HALF) * ground.cellM;
 				block.y[k] = (cj + HALF) * ground.cellM;
 			}
@@ -252,6 +263,7 @@ function nodesOf(input: WatercourseInput, cache: WatercourseCache): Nodes {
 		elevation: new Float64Array(count),
 		routeM: new Float64Array(count),
 		rugged: new Float64Array(count),
+		marsh: new Float64Array(count),
 	};
 	/** Cells of the ground along each side of a node's cell. */
 	const fine = Math.round(cellM / ground.cellM);
@@ -290,6 +302,7 @@ function nodesOf(input: WatercourseInput, cache: WatercourseCache): Nodes {
 				nodes.groundM[k] = groundM;
 				nodes.elevation[k] = block.elevation[at] ?? 0;
 				nodes.rugged[k] = block.rugged[at] ?? 0;
+				nodes.marsh[k] = block.marsh[at] ?? 0;
 				lie[k] = block.lie[at] ?? 0;
 			}
 		}
@@ -566,7 +579,11 @@ function valleysOf(
 	for (const node of reached) {
 		const fallen = rain[node] ?? 0;
 		// High ground sheds more of what falls on it: rivers rise in the mountains.
-		const shed = 1 + generator.highlandFlow * (nodes.elevation[node] ?? 0);
+		// A marsh holds what falls on it and lets it go all year: streams rise in it.
+		const shed =
+			1 +
+			generator.highlandFlow * (nodes.elevation[node] ?? 0) +
+			generator.marsh.flow * (nodes.marsh[node] ?? 0);
 		flow[node] = generator.flowOfRain * fallen * fallen * cellMm * cellMm * shed;
 	}
 	// Nodes were reached from the water upward, so working backward gathers flow downhill.
@@ -628,7 +645,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 	const { ground, generator, metersPerMm } = input;
 	if (!ground.sea) {
 		cache.last = undefined;
-		return { courses: [] };
+		return { courses: [], water: [] };
 	}
 	const key = inputsKey(input);
 	if (cache.last?.ground === ground && cache.last.key === key) return cache.last.watershed;
@@ -789,6 +806,29 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 		return print.digest();
 	};
 
+	/**
+	 * Runs a line that has reached the sea or a lake on, straight out from the shore, until it is
+	 * well clear of it: the two waters are drawn as one, and its end must not show.
+	 */
+	const runOut = (points: number[], halfM: number): void => {
+		let x = points[points.length - 2] ?? 0;
+		let y = points[points.length - 1] ?? 0;
+		const cell = ground.cellM;
+		const clearCells = halfM / cell + MOUTH.roundMostCells + MOUTH_CLEAR_CELLS;
+		// Water is tracked only so far from the shore: beyond, there is no way out to follow.
+		const farthest = Math.ceil((ground.offshoreCells * cell) / stepM);
+		for (let step = 0; step < farthest && read.inlandAt(x, y) > -clearCells; step++) {
+			// The distance from the shore falls fastest straight out to open water.
+			const outX = read.inlandAt(x - cell, y) - read.inlandAt(x + cell, y);
+			const outY = read.inlandAt(x, y - cell) - read.inlandAt(x, y + cell);
+			const out = distance(outX, outY);
+			if (out <= 0) break;
+			x += (outX / out) * stepM;
+			y += (outY / out) * stepM;
+			points.push(x, y);
+		}
+	};
+
 	const draw = (chain: readonly number[], carried: readonly number[]): Watercourse => {
 		const reachesWater = (groundM[chain.at(-1) ?? 0] ?? 0) <= 0;
 		const course: number[] = [];
@@ -838,6 +878,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 				// Banks are never quite parallel: the water is a little wider here, narrower there.
 				const half =
 					halfOf(here) *
+					(1 - (1 - generator.marsh.riverShare) * read.marshAt(x, y)) *
 					(1 +
 						generator.widthVariation *
 							noise3(x / widthWavelengthM, y / widthWavelengthM, WIDTH_Z, widthSeed));
@@ -848,25 +889,9 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 			}
 		}
 		if (reachesWater) {
-			// The course has reached the sea or a lake. It runs on, straight out from the shore,
-			// until it is well clear of it: the two waters are drawn as one, and its end must
-			// not show.
 			const last = halves.length - 1;
-			let x = course[last * 2] ?? 0;
-			let y = course[last * 2 + 1] ?? 0;
-			const cell = ground.cellM;
-			const clearCells = (halves[last] ?? 0) / cell + MOUTH.roundMostCells + MOUTH_CLEAR_CELLS;
-			// Water is tracked only so far from the shore: beyond, there is no way out to follow.
-			const farthest = Math.ceil((ground.offshoreCells * cell) / stepM);
-			for (let step = 0; step < farthest && read.inlandAt(x, y) > -clearCells; step++) {
-				// The distance from the shore falls fastest straight out to open water.
-				const outX = read.inlandAt(x - cell, y) - read.inlandAt(x + cell, y);
-				const outY = read.inlandAt(x, y - cell) - read.inlandAt(x, y + cell);
-				const out = distance(outX, outY);
-				if (out <= 0) break;
-				x += (outX / out) * stepM;
-				y += (outY / out) * stepM;
-				course.push(x, y);
+			runOut(course, halves[last] ?? 0);
+			while (halves.length < course.length / 2) {
 				halves.push(halves[last] ?? 0);
 				beds.push(beds[last] ?? 0);
 				drops.push(drops[last] ?? 0);
@@ -913,9 +938,12 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 		courses.push(course);
 	}
 	cache.courses = kept;
+	const { frame } = input;
+	const marsh = marshWater({ ground, courses, generator, frame, metersPerMm, runOut }, cache.marsh);
 	const patches = moisturePatches(ground.sea, generator, input.frame, metersPerMm, cache.patches);
 	const watershed = {
 		courses,
+		water: marsh.length > 0 ? [...courses, ...marsh] : courses,
 		moisture: moistureField(ground.sea, rain, generator, metersPerMm, patches),
 	};
 	cache.last = { ground, key, watershed };

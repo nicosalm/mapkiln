@@ -497,7 +497,7 @@ type AssetRef = `builtin:${string}` | `asset:${string}`;
 
 ContentPack {                 // WHAT exists
   id; name;                   // 'fantasy', 'modern', 'military'
-  relief: ReliefClass[];      // id, label, regionNoun, level (0..1 intent); basinM for a class that lets the ground down, tableM for one that lifts it level (PLAN D145)
+  relief: ReliefClass[];      // id, label, regionNoun, level (0..1 intent); basinM for a class that lets the ground down, tableM for one that lifts it level (PLAN D145), holdsWater for a marsh (PLAN D146)
   cover: CoverClass[];        // id, label, regionNoun, maxHeightM (thins out and stops as the land climbs)
   watercourses: ...;          // what a river is called
   zones: ZoneClass[];         // id, label, noun: the kinds of zone people paint over the map (an area; PLAN D73)

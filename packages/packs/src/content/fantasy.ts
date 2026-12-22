@@ -9,6 +9,14 @@ export const fantasyPack: ContentPack = {
 		{ id: 'hills', label: 'Hills', regionNoun: 'hills', level: 0.5 },
 		{ id: 'plateau', label: 'Plateau', regionNoun: 'plateau', level: 0, tableM: 1_000 },
 		{ id: 'lowland', label: 'Lowland', regionNoun: 'lowland', level: 0, basinM: 200 },
+		{
+			id: 'marsh',
+			label: 'Marsh',
+			regionNoun: 'marsh',
+			level: 0,
+			basinM: 230,
+			holdsWater: true,
+		},
 	],
 	cover: [
 		{ id: 'forest', label: 'Forest', regionNoun: 'forest', maxHeightM: 1_500 },

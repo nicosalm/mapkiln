@@ -142,6 +142,8 @@ export interface HeightTile {
 	 * all the way once well inside. Absent where there is none.
 	 */
 	low?: Float32Array;
+	/** How far each cell lies into low ground that holds water, 0 to 1. Absent where there is none. */
+	marsh?: Float32Array;
 	/**
 	 * How far a plateau lifts each cell, in meters: cover that climbs only so high counts from its
 	 * top. Absent where there is none.
@@ -215,15 +217,24 @@ export interface GroundReader {
 	inlandAt(x: number, y: number): number;
 }
 
+/** A reader of the ground that knows its marshes too. */
+export interface MarshReader extends GroundReader {
+	/** How far a point lies into low ground that holds water, 0 to 1. */
+	marshAt(x: number, y: number): number;
+}
+
+/** What of a tile's cells a reader reads. */
+type ReadField = 'heights' | 'inland' | 'marsh';
+
 /**
  * A reader of the ground that remembers the tile it read last: following a course point by
  * point, nearly every read lands on the same tile as the one before.
  */
-export function groundReader(heights: Heights): GroundReader {
+export function groundReader(heights: Heights): MarshReader {
 	let lastTi = Number.NaN;
 	let lastTj = Number.NaN;
 	let last: HeightTile | undefined;
-	const cell = (field: 'heights' | 'inland', ci: number, cj: number, empty: number) => {
+	const cell = (field: ReadField, ci: number, cj: number, empty: number) => {
 		const ti = Math.floor(ci / T);
 		const tj = Math.floor(cj / T);
 		if (ti !== lastTi || tj !== lastTj) {
@@ -231,9 +242,9 @@ export function groundReader(heights: Heights): GroundReader {
 			lastTj = tj;
 			last = heights.tiles.get(tileKey(ti, tj));
 		}
-		return last ? (last[field][(cj - tj * T) * T + ci - ti * T] ?? empty) : empty;
+		return last ? (last[field]?.[(cj - tj * T) * T + ci - ti * T] ?? empty) : empty;
 	};
-	const valueAt = (field: 'heights' | 'inland', x: number, y: number, empty: number) => {
+	const valueAt = (field: ReadField, x: number, y: number, empty: number) => {
 		const gx = x / heights.cellM - HALF;
 		const gy = y / heights.cellM - HALF;
 		const i = Math.floor(gx);
@@ -247,6 +258,7 @@ export function groundReader(heights: Heights): GroundReader {
 	return {
 		heightAt: (x, y) => valueAt('heights', x, y, 0),
 		inlandAt: (x, y) => valueAt('inland', x, y, -heights.offshoreCells),
+		marshAt: (x, y) => valueAt('marsh', x, y, 0),
 	};
 }
 
@@ -420,6 +432,7 @@ interface IntentLevel {
 /** A class that lets the ground down inside what was painted with it, and where that is. */
 interface Basin {
 	dropM: number;
+	holdsWater: boolean;
 	painted: PaintedZone;
 }
 
@@ -1317,8 +1330,9 @@ function computeTile(
 	 * How far into a basin a cell of the window lies, 0 to 1, and how far the ground is let
 	 * down there. A basin's edge eases in as a range's does.
 	 */
-	const basinAt = (k: number): { low: number; dropM: number } => {
+	const basinAt = (k: number): { low: number; marsh: number; dropM: number } => {
 		let low = 0;
+		let marsh = 0;
 		let dropM = 0;
 		masks.basins.forEach((basin, index) => {
 			const depth = sunk[index]?.[k] ?? 0;
@@ -1328,9 +1342,10 @@ function computeTile(
 			if (depth <= fromM) return;
 			const within = smoothstep((depth - fromM) / (rampM - fromM));
 			low = Math.max(low, within);
+			if (basin.holdsWater) marsh = Math.max(marsh, within);
 			dropM += basin.dropM * within;
 		});
-		return { low, dropM };
+		return { low, marsh, dropM };
 	};
 	const scarpM = generator.scarpMm * metersPerMm;
 	const gullyM = generator.gullyMm * metersPerMm;
@@ -1367,6 +1382,9 @@ function computeTile(
 	const heights = new Float32Array(T * T);
 	const inland = new Float32Array(T * T);
 	const lows = basins ? new Float32Array(T * T) : undefined;
+	const marshes = masks.basins.some(({ holdsWater }, index) => holdsWater && sunk[index])
+		? new Float32Array(T * T)
+		: undefined;
 	let nearShore = false;
 	for (let lj = 0; lj < T; lj++) {
 		for (let li = 0; li < T; li++) {
@@ -1380,7 +1398,11 @@ function computeTile(
 			if (cells > -offshoreCells) nearShore = true;
 			if (toCoast <= 0) {
 				// Water beside low ground is as low: its tone reaches the very shore.
-				if (lows) lows[cell] = basinAt(k).low;
+				if (lows) {
+					const { low, marsh } = basinAt(k);
+					lows[cell] = low;
+					if (marshes) marshes[cell] = marsh;
+				}
 				continue;
 			}
 			const swell = noise3(x / lowlandWavelengthM, y / lowlandWavelengthM, LOWLAND_Z, lowlandSeed);
@@ -1398,7 +1420,8 @@ function computeTile(
 				raised[cell] = liftedM;
 			}
 			if (lows) {
-				const { low, dropM } = basinAt(k);
+				const { low, marsh, dropM } = basinAt(k);
+				if (marshes) marshes[cell] = marsh;
 				if (low > 0) {
 					// Low ground lies lower all over, and near the water has no bank: the shore's
 					// step is taken out of it, less and less as the land rises inland. It keeps a
@@ -1431,6 +1454,7 @@ function computeTile(
 		heights,
 		inland,
 		...(low ? { low } : {}),
+		...(marshes?.some((share) => share > 0) ? { marsh: marshes } : {}),
 		...(raised?.some((liftedM) => liftedM > 0) ? { raised } : {}),
 		...(summits.length > 0 ? { summits } : {}),
 	};
@@ -1666,7 +1690,7 @@ function basinsOf(
 	return relief.flatMap(({ cls, outline }): Basin[] => {
 		if (!cls.basinM || outline.length === 0) return [];
 		const painted = memo.zone(grid, [memo.mask(grid, outline, frame.quantumM)], zoneOf);
-		return [{ dropM: cls.basinM, painted }];
+		return [{ dropM: cls.basinM, holdsWater: cls.holdsWater ?? false, painted }];
 	});
 }
 

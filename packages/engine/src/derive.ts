@@ -698,7 +698,7 @@ export function deriveMap(
 			caches.heights,
 		),
 	);
-	const { courses, moisture } = timed('watercourses', () =>
+	const { courses, water, moisture } = timed('watercourses', () =>
 		watercourses(
 			{
 				ground,
@@ -716,7 +716,7 @@ export function deriveMap(
 	const heights = timed('carve', () =>
 		carved(
 			ground,
-			courses,
+			water,
 			{ generator: config.watercourses, metersPerMm: view.metersPerMm },
 			caches.rivers,
 		),
@@ -829,7 +829,7 @@ export function deriveMap(
 			new Map(standings.map(({ id, x, y }) => [id, { x, y }])),
 			heights,
 			cover,
-			courses,
+			water,
 			{
 				generator: config.routes,
 				classes: content.routes.classes,

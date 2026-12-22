@@ -416,7 +416,10 @@ describe('watercourses', () => {
 			},
 			new HeightCache(),
 		);
-		expect(watercourses(inputFor({}, sea), new WatercourseCache())).toEqual({ courses: [] });
+		expect(watercourses(inputFor({}, sea), new WatercourseCache())).toEqual({
+			courses: [],
+			water: [],
+		});
 	});
 });
 

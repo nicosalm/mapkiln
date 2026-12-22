@@ -31,6 +31,11 @@ export interface ReliefClass extends AreaClass {
 	 */
 	basinM?: number;
 	/**
+	 * Low ground that holds water: a marsh. Rivers part into threads through it, still pools lie
+	 * in it, and it feeds the streams that leave it.
+	 */
+	holdsWater?: boolean;
+	/**
 	 * A class that raises nothing may instead lift the ground by this much, level on top and
 	 * steep at its sides: a plateau. Higher relief painted against it stands on it.
 	 */
