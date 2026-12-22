@@ -1710,6 +1710,11 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - A routing profile now says what it runs over: `OverlandProfile` for a road and a trail, `SeawayProfile` for a sea lane. The finder (`engine/routes.ts`) counts what a way runs _off its element_, water for one and land for the other, so straightening, rounding, wandering and easing serve both.
 - **Tests:** a cape rounded by water, a shore stood off, an isthmus crossed where it must be and a river ignored, random islands never run aground (a property); the profile's costs in order; a class changing only into another over the same ground; no such button on a sea lane.
 
+## Plateaus (2026-12-21)
+
+- **Plateau** (PLAN D145) is a choice of the Relief tool, between Hills and Lowland: a level top 1,000 m up with a gullied cliff round it. Hills and ranges painted against it stand on it, forest grows on it as on the plain, and rivers cut through its rim. Its measures are the terrain generator's (`scarpMm`, `benchAt`, `gullyMm`, `tableUnderMm`).
+- **Tests:** level on top and lifted whole, nothing changed outside, steep at its side and never falling on the way up, a thin stroke that still reaches its height, hills standing on it, no range past the tallest height, and tiles kept stroke after stroke as fresh ones are made; cover as dense on top as on the plain.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.

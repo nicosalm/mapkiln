@@ -168,7 +168,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'relief',
 		label: 'Relief',
-		hint: 'Paint mountains and hills.',
+		hint: 'Paint mountains, hills and other relief.',
 		shortcut: 't',
 		icon: MountainIcon,
 		stages: ['terrain'],

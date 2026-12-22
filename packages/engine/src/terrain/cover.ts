@@ -196,7 +196,7 @@ function spreadOf(
 function onGround(
 	spread: Spread,
 	classes: readonly CoverClass[],
-	ground: { heights: Float32Array; clear?: Float32Array },
+	ground: { heights: Float32Array; raised?: Float32Array; clear?: Float32Array },
 	/** The ground's height at a cell of the tile, or of the tile beside it past a side. */
 	heightOf: (li: number, lj: number) => number,
 	steepest: number,
@@ -215,7 +215,9 @@ function onGround(
 			// The class painted at the cell decides how high its cover may climb.
 			const limitM = classes[(spread.owner[cell] ?? 0) - 1]?.maxHeightM ?? 0;
 			const allowed =
-				atHeight(ground.heights[cell] ?? 0, limitM) * onSlope * (ground.clear?.[cell] ?? 1);
+				atHeight((ground.heights[cell] ?? 0) - (ground.raised?.[cell] ?? 0), limitM) *
+				onSlope *
+				(ground.clear?.[cell] ?? 1);
 			// Both factors as the tile holds them, single precision, so a kept spread gives the
 			// very numbers a fresh one would.
 			canopy[cell] = density * Math.fround(allowed);

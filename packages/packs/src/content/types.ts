@@ -30,6 +30,11 @@ export interface ReliefClass extends AreaClass {
 	 * meets a shore.
 	 */
 	basinM?: number;
+	/**
+	 * A class that raises nothing may instead lift the ground by this much, level on top and
+	 * steep at its sides: a plateau. Higher relief painted against it stands on it.
+	 */
+	tableM?: number;
 }
 
 /** Cover grows on the land: forest, woodland. */

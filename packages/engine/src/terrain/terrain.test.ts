@@ -34,6 +34,7 @@ const classOf = (id: string) => fantasyPack.relief.find((cls) => cls.id === id) 
 const mountains = classOf('mountains');
 const hills = classOf('hills');
 const lowland = classOf('lowland');
+const plateau = classOf('plateau');
 const disc = (x: number, y: number, radius: number): Paths64 => [
 	ringToPath(circle(x, y, radius), FRAME.quantumM, 0),
 ];
@@ -43,6 +44,7 @@ interface Painted {
 	mountains?: Paths64;
 	hills?: Paths64;
 	lowland?: Paths64;
+	plateau?: Paths64;
 }
 
 function heightsOf(
@@ -57,6 +59,7 @@ function heightsOf(
 				{ cls: mountains, outline: painted.mountains ?? [] },
 				{ cls: hills, outline: painted.hills ?? [] },
 				{ cls: lowland, outline: painted.lowland ?? [] },
+				{ cls: plateau, outline: painted.plateau ?? [] },
 			],
 			generator,
 			frame: FRAME,
@@ -567,6 +570,102 @@ describe('low ground', () => {
 				inlandOf(wet, CELL_M * 2).height,
 			);
 		});
+	});
+});
+
+describe('a plateau', () => {
+	const PLATEAU_RADIUS_M = 150_000;
+	const RAISE_M = plateau.tableM ?? 0;
+	const plains = heightsOf({});
+	const flat = terrainOf(plains).terrain;
+	const table = heightsOf({ plateau: disc(0, 0, PLATEAU_RADIUS_M) });
+	const raised = terrainOf(table).terrain;
+	const climbM = (terrainGenerator.scarpMm + terrainGenerator.gullyMm) * METERS_PER_MM + CELL_M * 2;
+	const TURNS = 24;
+	const around = (radiusM: number) =>
+		Array.from({ length: TURNS }, (_, turn) => {
+			const angle = (turn / TURNS) * Math.PI * 2;
+			return [Math.cos(angle) * radiusM, Math.sin(angle) * radiusM] as const;
+		});
+
+	it('lifts the ground whole, as level on top as the plain it was, from the head of its scarp in', () => {
+		for (const radiusM of [0, PLATEAU_RADIUS_M / 2, PLATEAU_RADIUS_M - climbM]) {
+			for (const [x, y] of around(radiusM)) {
+				expect(raised.heightAt(x, y) - flat.heightAt(x, y)).toBeCloseTo(RAISE_M, 0);
+			}
+		}
+	});
+
+	it('changes nothing outside what was painted', () => {
+		for (const [x, y] of around(PLATEAU_RADIUS_M + CELL_M * 3)) {
+			expect(raised.heightAt(x, y)).toBeCloseTo(flat.heightAt(x, y), 3);
+		}
+	});
+
+	it('is steep at its side, and never falls on the way up', () => {
+		const heights = Array.from({ length: Math.ceil(climbM / CELL_M) + 3 }, (_, k) => {
+			const x = PLATEAU_RADIUS_M + CELL_M - k * CELL_M;
+			return raised.heightAt(x, 0) - flat.heightAt(x, 0);
+		});
+		for (let k = 1; k < heights.length; k++) {
+			expect(heights[k] ?? 0).toBeGreaterThanOrEqual((heights[k - 1] ?? 0) - 1);
+		}
+		const steepest = Math.max(...heights.slice(1).map((height, k) => height - (heights[k] ?? 0)));
+		expect(steepest).toBeGreaterThan(RAISE_M / 5);
+	});
+
+	it('is reached by a thin stroke too', () => {
+		const thin = terrainOf(heightsOf({ plateau: disc(0, 0, CELL_M * 6) })).terrain;
+		expect(thin.heightAt(0, 0) - flat.heightAt(0, 0)).toBeGreaterThan(RAISE_M * 0.8);
+	});
+
+	it('carries hills painted on it: none stands in a pit', () => {
+		const HILLS_RADIUS_M = 25_000;
+		const hole = [
+			...disc(0, 0, PLATEAU_RADIUS_M),
+			...disc(0, 0, HILLS_RADIUS_M).map((path) => [...path].reverse()),
+		];
+		const carried = terrainOf(
+			heightsOf({ plateau: hole, hills: disc(0, 0, HILLS_RADIUS_M) }),
+		).terrain;
+		for (let radiusM = 0; radiusM < PLATEAU_RADIUS_M - climbM; radiusM += CELL_M * 2) {
+			for (const [x, y] of around(radiusM)) {
+				const lift = carried.heightAt(x, y) - flat.heightAt(x, y);
+				expect(lift, `${radiusM} m out`).toBeGreaterThan(RAISE_M * 0.6);
+			}
+		}
+	});
+
+	it('never lifts a range past the tallest a map may hold', () => {
+		const both = heightsOf({
+			plateau: disc(0, 0, RANGE_RADIUS_M * 1.4),
+			mountains: disc(0, 0, RANGE_RADIUS_M),
+		});
+		for (const tile of both.tiles.values()) {
+			expect(Math.max(...tile.heights)).toBeLessThanOrEqual(maxHeightM(terrainGenerator));
+		}
+	});
+
+	it('is kept as a fresh one is made, stroke after stroke beside other relief', () => {
+		const cache = new HeightCache();
+		const steps: Painted[] = [
+			{ plateau: disc(0, 0, PLATEAU_RADIUS_M) },
+			{ plateau: disc(0, 0, PLATEAU_RADIUS_M), hills: disc(PLATEAU_RADIUS_M * 1.2, 0, 60_000) },
+			{
+				plateau: disc(30_000, 0, PLATEAU_RADIUS_M),
+				hills: disc(PLATEAU_RADIUS_M * 1.2, 0, 60_000),
+			},
+			{ hills: disc(PLATEAU_RADIUS_M * 1.2, 0, 60_000) },
+		];
+		for (const painted of steps) {
+			const kept = heightsOf(painted, cache);
+			const fresh = heightsOf(painted);
+			expect([...kept.tiles.keys()].sort()).toEqual([...fresh.tiles.keys()].sort());
+			for (const [id, tile] of fresh.tiles) {
+				expect(kept.tiles.get(id)?.heights, id).toEqual(tile.heights);
+				expect(kept.tiles.get(id)?.raised, id).toEqual(tile.raised);
+			}
+		}
 	});
 });
 

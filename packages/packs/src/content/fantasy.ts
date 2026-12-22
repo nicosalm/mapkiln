@@ -7,6 +7,7 @@ export const fantasyPack: ContentPack = {
 	relief: [
 		{ id: 'mountains', label: 'Mountains', regionNoun: 'mountain range', level: 1 },
 		{ id: 'hills', label: 'Hills', regionNoun: 'hills', level: 0.5 },
+		{ id: 'plateau', label: 'Plateau', regionNoun: 'plateau', level: 0, tableM: 1_000 },
 		{ id: 'lowland', label: 'Lowland', regionNoun: 'lowland', level: 0, basinM: 200 },
 	],
 	cover: [

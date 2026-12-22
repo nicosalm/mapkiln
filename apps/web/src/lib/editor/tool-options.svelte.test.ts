@@ -78,7 +78,7 @@ describe('tool options', () => {
 	it('follows the editor when the option is chosen elsewhere', async () => {
 		const editor = shown('relief');
 		editor.chooseAreaOption('relief', 2);
-		await expect.element(option('Lowland')).toBeChecked();
+		await expect.element(option(editor.content.relief[2]?.label ?? '')).toBeChecked();
 	});
 
 	it('has no accessibility violations', async () => {

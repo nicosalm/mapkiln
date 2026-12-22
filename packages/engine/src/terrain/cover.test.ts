@@ -21,13 +21,13 @@ const disc = (x: number, y: number, radius: number): Paths64 => [
 	ringToPath(circle(x, y, radius), FRAME.quantumM, 0),
 ];
 
-function heightsOf(mountains: Paths64 = []): Heights {
+function heightsOf(mountains: Paths64 = [], plateau: Paths64 = []): Heights {
 	return heightfield(
 		{
 			land: disc(0, 0, ISLAND_RADIUS_M),
 			relief: fantasyPack.relief.map((cls: ReliefClass) => ({
 				cls,
-				outline: cls.id === 'mountains' ? mountains : [],
+				outline: cls.id === 'mountains' ? mountains : cls.id === 'plateau' ? plateau : [],
 			})),
 			generator: terrainGenerator,
 			frame: FRAME,
@@ -66,6 +66,17 @@ describe('cover', () => {
 		options,
 		new CoverCache(),
 	);
+
+	it('stands on a plateau as densely as on the plain: its limit counts from the top', () => {
+		const lifted = heightsOf([], disc(0, 0, FOREST_RADIUS_M * 1.5));
+		const onTop = coverTiles(
+			lifted,
+			[forest(disc(0, 0, FOREST_RADIUS_M), { maxHeightM: 1_000 })],
+			options,
+			new CoverCache(),
+		);
+		expect(at(onTop, 0, 0)).toBeCloseTo(1);
+	});
 
 	it('covers what was painted in full, and nothing outside it', () => {
 		expect(at(cover, 0, 0)).toBeCloseTo(1);

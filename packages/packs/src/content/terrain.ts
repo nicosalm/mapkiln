@@ -45,6 +45,29 @@ export interface TerrainGenerator {
 	 * far it is let down: it slopes to the water and never sinks to its level.
 	 */
 	basinFloor: number;
+	/**
+	 * A plateau's scarp climbs from its painted edge to its top over this distance on paper: as
+	 * steep as the ground gets, and drawn as a cliff.
+	 */
+	scarpMm: number;
+	/**
+	 * Partway up the scarp breaks into a bench: a ledge at this share of the climb, taking this
+	 * share of the scarp's width.
+	 */
+	benchAt: number;
+	benchWidth: number;
+	/**
+	 * The scarp is notched: its foot and its rim stand back by up to this much on paper, in
+	 * buttresses about this far apart with gullies between them, cut finer by this share.
+	 */
+	gullyMm: number;
+	gullyWavelengthMm: number;
+	gullyFinerShare: number;
+	/**
+	 * Higher relief painted against a plateau stands on it: the plateau runs on under it, easing
+	 * down to nothing this far in on paper.
+	 */
+	tableUnderMm: number;
 	/** Gentle undulation everywhere on land: its height and the spacing of its swells. */
 	lowlandNoiseM: number;
 	lowlandWavelengthMm: number;
@@ -149,6 +172,13 @@ export const terrainGenerator: TerrainGenerator = {
 	seaWavelengthMm: 24,
 	coarseCells: 8,
 	basinFloor: 0.15,
+	scarpMm: 0.8,
+	benchAt: 0.6,
+	benchWidth: 0.25,
+	gullyMm: 1.5,
+	gullyWavelengthMm: 2.6,
+	gullyFinerShare: 0.45,
+	tableUnderMm: 4,
 	lowlandNoiseM: 60,
 	lowlandWavelengthMm: 6,
 	hillM: 320,

@@ -51,6 +51,11 @@ const HILL_Z = 27.1;
 const FOLD_Z = 83.3;
 const MASSIF_Z = 45.9;
 const SIZE_Z = 12.6;
+const GULLY_Z = 71.3;
+/** The finer cuts in a scarp are this many times closer together than its gullies. */
+const GULLY_FINER = 2.7;
+/** Under higher relief a plateau runs on whole for this share of its reach there, then eases down. */
+const UNDER_WHOLE = 0.5;
 /**
  * For the ramp at its edge, how much room relief has around a point is judged within this
  * many cells: enough to tell a thin stroke, which must rise at once, from a wide one.
@@ -137,6 +142,11 @@ export interface HeightTile {
 	 * all the way once well inside. Absent where there is none.
 	 */
 	low?: Float32Array;
+	/**
+	 * How far a plateau lifts each cell, in meters: cover that climbs only so high counts from its
+	 * top. Absent where there is none.
+	 */
+	raised?: Float32Array;
 	/**
 	 * How much ground cover the watercourses near each cell leave it, 0 to 1: none in the water
 	 * and at its banks, all of it clear of them. Absent where no watercourse comes near.
@@ -413,8 +423,14 @@ interface Basin {
 	painted: PaintedZone;
 }
 
+/** A class that lifts the ground to a level top inside what was painted with it, and where that is. */
+interface Table {
+	raiseM: number;
+	painted: PaintedZone;
+}
+
 /**
- * Masks of the land, each intent level and each basin over the whole region, at the
+ * Masks of the land, each intent level, each basin and each table over the whole region, at the
  * heightfield's cells.
  */
 interface RegionMasks {
@@ -422,6 +438,7 @@ interface RegionMasks {
 	land: RegionMask;
 	levels: IntentLevel[];
 	basins: Basin[];
+	tables: Table[];
 }
 
 /** One listed size of peak: its share of the largest size's spacing and of its height. */
@@ -694,6 +711,18 @@ class PeakBand {
 		}
 		return highest;
 	}
+}
+
+/**
+ * How far up a plateau's side the ground stands, as the way in from its foot goes from 0 to 1:
+ * a steep climb, a bench, and a second climb to the rim.
+ */
+function scarpUp({ benchAt, benchWidth }: TerrainGenerator, way: number): number {
+	const climb = (1 - benchWidth) * HALF;
+	return (
+		benchAt * smoothstep(way / climb) +
+		(1 - benchAt) * smoothstep((way - climb - benchWidth) / climb)
+	);
 }
 
 /** The seed the terrain's peaks are scattered by. */
@@ -1154,6 +1183,25 @@ function computeTile(
 			),
 		);
 	});
+	// A plateau has no scarp where higher relief is painted against it: it runs on under that,
+	// easing down, so a range stands on the plateau and not in a pit.
+	const underM = generator.tableUnderMm * metersPerMm;
+	const tables = masks.tables.map(({ painted }) => {
+		const table = cropGrid(masks.grid, painted.mask, window);
+		if (!table.includes(1)) return undefined;
+		const fromTable = depthInside(
+			window,
+			table.map((cell) => 1 - cell),
+		);
+		const raised = depths.find((depth) => depth !== undefined);
+		const depth = depthInside(
+			window,
+			table.map((cell, k) =>
+				cell === 1 || ((raised?.[k] ?? 0) > 0 && (fromTable[k] ?? 0) <= underM) ? 1 : 0,
+			),
+		);
+		return { depth, fromTable, room: roomAround(window, depth, ROOM_CELLS) };
+	});
 	const sizes = peakSizes(generator);
 	const edgeRampM = generator.edgeRampMm * metersPerMm;
 	/** How far each level has let the ground in at the cell in hand, 0 to 1. */
@@ -1284,6 +1332,37 @@ function computeTile(
 		});
 		return { low, dropM };
 	};
+	const scarpM = generator.scarpMm * metersPerMm;
+	const gullyM = generator.gullyMm * metersPerMm;
+	const gullyWavelengthM = generator.gullyWavelengthMm * metersPerMm;
+	const gullySeed = hashString('terrain/gully', frame.seed);
+	/** How far the scarp stands back at a point, 0 on a buttress to 1 in a gully: gullies are narrow, and cut finer inside. */
+	const gullyAt = (x: number, y: number): number => {
+		const u = x / gullyWavelengthM;
+		const v = y / gullyWavelengthM;
+		const broad = 1 - Math.abs(noise3(u, v, GULLY_Z, gullySeed));
+		const fine = 1 - Math.abs(noise3(u * GULLY_FINER, v * GULLY_FINER, GULLY_Z, gullySeed + 1));
+		const finer = generator.gullyFinerShare;
+		return (1 - finer) * broad * broad + finer * fine * fine;
+	};
+	/** How far the ground is lifted onto a plateau at a cell of the window. */
+	const tableAt = (k: number, x: number, y: number): number => {
+		let raisedM = 0;
+		masks.tables.forEach((table, index) => {
+			const near = tables[index];
+			const depth = near?.depth[k] ?? 0;
+			// A thin stroke has room for less of a scarp, and still reaches its top.
+			const roomM = (near?.room[k] ?? 0) * RAMP_OF_ROOM;
+			if (depth <= 0 || roomM <= 0) return;
+			const fits = Math.min(1, roomM / (scarpM + gullyM));
+			const up = clamp01((depth - gullyM * fits * gullyAt(x, y)) / (scarpM * fits));
+			const under =
+				1 - smoothstep(((near?.fromTable[k] ?? 0) / underM - UNDER_WHOLE) / (1 - UNDER_WHOLE));
+			raisedM = Math.max(raisedM, table.raiseM * under * scarpUp(generator, up));
+		});
+		return raisedM;
+	};
+	const raised = tables.some((near) => near !== undefined) ? new Float32Array(T * T) : undefined;
 	const basins = sunk.some((depth) => depth !== undefined);
 	const heights = new Float32Array(T * T);
 	const inland = new Float32Array(T * T);
@@ -1309,7 +1388,15 @@ function computeTile(
 			const rise =
 				smoothstep(toCoast / riseM) * (generator.landRiseM + generator.lowlandNoiseM * swell);
 			let height = bank + rise;
-			if (relief) height += reliefAt(k, x, y);
+			const reliefM = relief ? reliefAt(k, x, y) : 0;
+			height += reliefM;
+			if (raised) {
+				// What stands on a plateau is lifted with it, the tallest least: nothing stands taller
+				// than the tallest peak.
+				const liftedM = tableAt(k, x, y) * (1 - Math.min(1, reliefM / generator.peakM));
+				height += liftedM;
+				raised[cell] = liftedM;
+			}
 			if (lows) {
 				const { low, dropM } = basinAt(k);
 				if (low > 0) {
@@ -1344,6 +1431,7 @@ function computeTile(
 		heights,
 		inland,
 		...(low ? { low } : {}),
+		...(raised?.some((liftedM) => liftedM > 0) ? { raised } : {}),
 		...(summits.length > 0 ? { summits } : {}),
 	};
 }
@@ -1582,6 +1670,21 @@ function basinsOf(
 	});
 }
 
+/** The classes that lift the ground to a level top, each where it was painted. */
+function tablesOf(
+	{ relief, generator, frame, metersPerMm }: HeightInput,
+	grid: Grid,
+	memo: PaintedMemo,
+): Table[] {
+	const zoneOf = (mask: Uint8Array, rows: Rows) =>
+		paintedZone(grid, mask, rows, edgeDepthCells(generator), generator, metersPerMm);
+	return relief.flatMap(({ cls, outline }): Table[] => {
+		if (!cls.tableM || outline.length === 0) return [];
+		const painted = memo.zone(grid, [memo.mask(grid, outline, frame.quantumM)], zoneOf);
+		return [{ raiseM: cls.tableM, painted }];
+	});
+}
+
 /**
  * How far beyond its own edge a painted stroke can change a tile: land as far as it rises
  * inland and its water is tracked out to sea, relief as far as it changes the room of relief
@@ -1589,8 +1692,12 @@ function basinsOf(
  */
 export function heightReachM(generator: TerrainGenerator, metersPerMm: number): number {
 	return (
-		Math.max(generator.landRiseMm, generator.offshoreMm, ROOM_CELLS * generator.cellMm) *
-		metersPerMm
+		Math.max(
+			generator.landRiseMm,
+			generator.offshoreMm,
+			generator.tableUnderMm,
+			ROOM_CELLS * generator.cellMm,
+		) * metersPerMm
 	);
 }
 
@@ -1626,8 +1733,12 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		return { cellM, offshoreCells, tiles };
 	}
 	const padCells =
-		Math.max(coastReachCells(generator), edgeDepthCells(generator), roomPadCells(ROOM_CELLS)) +
-		PAD_EXTRA_CELLS;
+		Math.max(
+			coastReachCells(generator),
+			edgeDepthCells(generator),
+			Math.ceil(generator.tableUnderMm / generator.cellMm),
+			roomPadCells(ROOM_CELLS),
+		) + PAD_EXTRA_CELLS;
 	const reachTiles = Math.ceil(padCells / T);
 	const key = JSON.stringify({
 		generator,
@@ -1673,10 +1784,11 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		),
 		levels: intentLevels(input, grid, cache.painted),
 		basins: basinsOf(input, grid, cache.painted),
+		tables: tablesOf(input, grid, cache.painted),
 	};
 	cache.painted.end();
-	// Everything painted that shapes the ground: each level, then each basin.
-	const zones = [...masks.levels, ...masks.basins].map((zone) => zone.painted);
+	// Everything painted that shapes the ground: each level, then each basin and each table.
+	const zones = [...masks.levels, ...masks.basins, ...masks.tables].map((zone) => zone.painted);
 	const blockCells = blockCellsOf(generator);
 	const blocksWide = grid.width / blockCells;
 	const maskRing = Math.ceil(padCells / blockCells);

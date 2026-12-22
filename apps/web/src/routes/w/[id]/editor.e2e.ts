@@ -516,7 +516,7 @@ test('paints relief and cover, choosing what to paint from the options bar', asy
 	await page.keyboard.press('t');
 	const relief = page.getByRole('group', { name: 'Relief to paint' });
 	await expect(relief.getByRole('radio', { name: 'Mountains' })).toBeChecked();
-	await page.keyboard.press('3');
+	await page.keyboard.press('4');
 	await expect(relief.getByRole('radio', { name: 'Lowland' })).toBeChecked();
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '2');
@@ -1992,7 +1992,9 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expectMapCurrent(reloaded);
 	await page.keyboard.press('v');
 	await expect(settled('Holt')).toBeVisible();
-	const kept = page.getByRole('region', { name: 'Outline' }).getByRole('region', { name: 'Routes' });
+	const kept = page
+		.getByRole('region', { name: 'Outline' })
+		.getByRole('region', { name: 'Routes' });
 	await expect(kept.getByRole('listitem')).toHaveCount(2);
 	await expect(kept.getByRole('button', { name: /^Holt to Wick/ })).toContainText(
 		/Road, [\d,.]+ km/,
