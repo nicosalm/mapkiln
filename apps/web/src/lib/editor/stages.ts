@@ -33,7 +33,7 @@ export const STAGES: readonly StageDef[] = [
 	{
 		id: 'places',
 		label: 'Places',
-		hint: 'Name things, and add settlements, roads, areas and realms.',
+		hint: 'Name things, and add settlements, routes, areas and realms.',
 		tool: 'select',
 		shortcut: 'Shift+Digit2',
 		waiting: { count: (editor) => editor.unplaced.length, what: 'unplaced' },

@@ -330,7 +330,14 @@ function rolling(x: number, y: number): number {
  */
 type Kind = 'bare' | 'covered' | 'worked' | 'island' | 'rivers' | 'ridge';
 
-/** Courses as points in cells from the tile's north-west corner, each with half the water's width there. */
+/**
+ * Courses as points in cells from the tile's north-west corner, each with half the water's width
+ * there. The second, the stream, is marked as a marsh's water: only a look that draws such
+ * water finer tells it from a river's.
+ */
+const MARSH_COURSE = 1;
+/** How far a bank's line reaches on a marsh's water, in the look that asks for a finer one there. */
+const MARSH_SHARE = 0.2;
 const COURSES: readonly (readonly [x: number, y: number, half: number][])[] = [
 	[
 		[6, 9, 1.2],
@@ -351,7 +358,7 @@ const STRETCH_CELLS = 2;
 /** The courses cut into short stretches and listed by square, as the engine hands them over. */
 function listed(): TileRivers {
 	const stretches: number[] = [];
-	for (const course of COURSES) {
+	for (const [index, course] of COURSES.entries()) {
 		for (let k = 0; k + 1 < course.length; k++) {
 			const [ax, ay, halfA] = course[k] ?? [0, 0, 0];
 			const [bx, by, halfB] = course[k + 1] ?? [0, 0, 0];
@@ -366,6 +373,7 @@ function listed(): TileRivers {
 					ay + (by - ay) * to,
 					halfA + (halfB - halfA) * from,
 					halfA + (halfB - halfA) * to,
+					index === MARSH_COURSE ? 1 : 0,
 				);
 			}
 		}
@@ -872,6 +880,22 @@ describe('the surface shader', () => {
 		const offBank = (row: number, column: number) => !onRiverBank(row, column);
 		expect(compare(actual, expected, 0, offBank).worst).toBeLessThanOrEqual(TOLERANCE * 2);
 		// A bank is one pixel of blend, as the shore is.
+		expect(compare(actual, expected, 0, onRiverBank).worst).toBeLessThanOrEqual(
+			SHORE_BLEND_TOLERANCE,
+		);
+	});
+
+	it('draws a marsh’s water with the finer bank line a look asks for, as the reference does', async () => {
+		const plain = look(0);
+		const finer: TerrainLook = { ...plain, coast: { ...plain.coast, marshShare: MARSH_SHARE } };
+		const expected = reference(finer, 'rivers');
+		// The line is really finer: the stream differs from the same water drawn as a river's.
+		expect(compare(expected, reference(plain, 'rivers'), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		const actual = await drawn(finer, 'rivers');
+		const offBank = (row: number, column: number) => !onRiverBank(row, column);
+		expect(compare(actual, expected, 0, offBank).worst).toBeLessThanOrEqual(TOLERANCE * 2);
 		expect(compare(actual, expected, 0, onRiverBank).worst).toBeLessThanOrEqual(
 			SHORE_BLEND_TOLERANCE,
 		);

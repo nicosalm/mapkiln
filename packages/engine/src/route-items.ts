@@ -68,6 +68,11 @@ export function routeLineId(id: string): string {
 	return `route/${id}`;
 }
 
+/** The id of the line a route is drawn with over a lake or the sea. */
+export function routeAfloatLineId(id: string): string {
+	return `${routeLineId(id)}/afloat`;
+}
+
 /** What a derive says of a route, beside what the scene draws of it. */
 export interface RouteFound {
 	/** The feature's id. */
@@ -162,12 +167,12 @@ export class RouteCache {
 	found = 0;
 	/**
 	 * What everything kept was made with: the tiles of the ground and its cover, and the watercourses, each
-	 * the very object it was, and what is the same for every route.
+	 * the very object it was, and what is the same for every route, as written out.
 	 */
 	tiles: ReadonlyMap<string, unknown> = new Map();
 	cover: Cover = new Map();
 	courses: ReadonlySet<Watercourse> = new Set();
-	common: readonly unknown[] = [];
+	common = '';
 }
 
 /** What a derive makes of the routes. */
@@ -194,13 +199,15 @@ export function leastCorridorM(
 	return Math.max(leastCorridorMm, stepMm * Math.SQRT2) * metersPerMm;
 }
 
-function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
-	return a.length === b.length && a.every((read, index) => read === b[index]);
-}
-
 /** A line's look at the map's scale. */
 function lookOf(
-	{ widthMm, color, rim, dashMm }: Pick<LineStyle, 'widthMm' | 'color' | 'rim' | 'dashMm'>,
+	{
+		widthMm,
+		color,
+		rim,
+		dashMm,
+		ties,
+	}: Pick<LineStyle, 'widthMm' | 'color' | 'rim' | 'dashMm' | 'ties'>,
 	metersPerMm: number,
 ): LineLook {
 	return {
@@ -208,6 +215,15 @@ function lookOf(
 		color,
 		...(rim ? { rim: { widthM: rim.widthMm * metersPerMm, color: rim.color } } : {}),
 		...(dashMm ? { dashM: [dashMm[0] * metersPerMm, dashMm[1] * metersPerMm] as const } : {}),
+		...(ties
+			? {
+					ties: {
+						everyM: ties.everyMm * metersPerMm,
+						lengthM: ties.lengthMm * metersPerMm,
+						widthM: ties.widthMm * metersPerMm,
+					},
+				}
+			: {}),
 	};
 }
 
@@ -492,9 +508,10 @@ function itemsOf(
 			? []
 			: [{ id: routeLineId(id), afloat: false, look: lookOf(style, view.metersPerMm) }]),
 		{
-			id: `${routeLineId(id)}/afloat`,
+			id: routeAfloatLineId(id),
 			afloat: true,
-			look: lookOf({ ...style, ...style.afloat }, view.metersPerMm),
+			// Over water a line has its dashes and no ties.
+			look: lookOf({ ...style, ties: undefined, ...style.afloat }, view.metersPerMm),
 		},
 	];
 	for (const { id: lineId, afloat, look } of looks) {
@@ -647,7 +664,9 @@ export function routedItems(
 		metersPerMm,
 		extent: view.extent,
 	};
-	const common = [
+	// Told by what they say and not by which objects they are: the engine's worker is sent the
+	// packs as a copy with every derive.
+	const common = JSON.stringify([
 		generator,
 		view.classes,
 		view.style.routes,
@@ -656,10 +675,10 @@ export function routedItems(
 		metersPerMm,
 		view.liftPerM,
 		view.maxHeightM,
-		JSON.stringify(view.extent),
+		view.extent,
 		heights.cellM,
-	];
-	const comparable = sameReads(cache.common, common);
+	]);
+	const comparable = cache.common === common;
 	const changed = comparable ? changedSince(cache, heights, cover, courses) : [];
 	const ground: WayGround = {
 		...groundReader(heights),

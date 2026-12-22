@@ -354,6 +354,8 @@ interface WaterAt {
 	 * too far to matter.
 	 */
 	acrossM: number;
+	/** How far the water is a marsh's own, 0 to 1: a pond or a channel of it, not a river through it. */
+	marsh: number;
 }
 
 /** What scales a vector to unit length; a vector of no length is left as it is. */
@@ -383,6 +385,7 @@ function waterAt(
 			toLandX: lined ? source.inlandAt(x + cell, y) - source.inlandAt(x - cell, y) : 0,
 			toLandY: lined ? source.inlandAt(x, y + cell) - source.inlandAt(x, y - cell) : 0,
 			acrossM: Number.POSITIVE_INFINITY,
+			marsh: 0,
 		};
 	}
 	const axisM = river.axis * cell;
@@ -402,18 +405,26 @@ function waterAt(
 		toLandY: first * river.awayY + (1 - first) * seaY * toSea,
 		// The bank across the water matters only where the water is the course's own.
 		acrossM: first >= 1 ? halfM + axisM : Number.POSITIVE_INFINITY,
+		marsh: river.marsh ? first : 0,
 	};
 }
 
 /**
- * The dark line a bank lays on its water, this far out from it. `shaded` is 1 where the land
- * stands between the water and the light, -1 where the bank faces it.
+ * The dark line a bank lays on its water, this far out from it, where the line reaches
+ * `reachM` at its fullest. `shaded` is 1 where the land stands between the water and the light,
+ * -1 where the bank faces it.
  */
-function bankLine(look: TerrainLook, offshoreM: number, shaded: number, pixelM: number): number {
+function bankLine(
+	look: TerrainLook,
+	reachM: number,
+	offshoreM: number,
+	shaded: number,
+	pixelM: number,
+): number {
 	const share = look.coast.litShare + (1 - look.coast.litShare) * smooth(HALF + HALF * shaded);
 	// Inked, the line is solid and as wide as it reaches, edged over one pixel.
-	if (look.inked) return clamp01((look.coast.widthM * share - offshoreM) / pixelM + HALF);
-	return share * (1 - smooth(offshoreM / (look.coast.widthM * share)));
+	if (look.inked) return clamp01((reachM * share - offshoreM) / pixelM + HALF);
+	return share * (1 - smooth(offshoreM / (reachM * share)));
 }
 
 /**
@@ -654,7 +665,7 @@ function iceAt(
 		ice: cover * thickness,
 		iceRim:
 			insideM > 0 ? (1 - smooth(insideM / (ICE.rimOfLine * coast.widthM))) * ICE.rim * shaded : 0,
-		line: insideM < 0 ? ICE.line * bankLine(look, -insideM, shaded, pixelM) : 0,
+		line: insideM < 0 ? ICE.line * bankLine(look, coast.widthM, -insideM, shaded, pixelM) : 0,
 	};
 }
 
@@ -678,12 +689,13 @@ function waterTones(
 			(light.x * light.x + light.y * light.y),
 	);
 	const shaded = length > 0 ? (water.toLandX * light.x + water.toLandY * light.y) / length : 0;
+	const reachM = look.coast.widthM * (1 - (1 - (look.coast.marshShare ?? 1)) * water.marsh);
 	// Each bank lays its line; in a narrow stream the two fill it. The ice's edge lays one too.
 	return {
 		depth,
 		coast: Math.max(
-			bankLine(look, water.offshoreM, shaded, pixelM),
-			bankLine(look, water.acrossM, -shaded, pixelM),
+			bankLine(look, reachM, water.offshoreM, shaded, pixelM),
+			bankLine(look, reachM, water.acrossM, -shaded, pixelM),
 			line,
 		),
 		ice,

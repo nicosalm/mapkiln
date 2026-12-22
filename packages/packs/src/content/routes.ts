@@ -127,6 +127,15 @@ export const routeGenerator: RouteGenerator = {
 			waterCost: 20,
 			coverCost: 4,
 		},
+		railroad: {
+			over: 'land',
+			easyGrade: 0.012,
+			steepestCost: 60,
+			bridgeMm: 4,
+			bridgeOfWidth: 25,
+			waterCost: 30,
+			coverCost: 1,
+		},
 		'sea-lane': {
 			over: 'water',
 			landCost: 40,

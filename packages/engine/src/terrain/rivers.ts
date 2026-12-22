@@ -14,13 +14,15 @@ const T = SURFACE_TILE_CELLS;
 const HALF = 0.5;
 /**
  * Numbers per stretch in the index: ax, ay, bx, by, then at a and at b in turn: half the
- * water's width, its level, how deep its banks hold it, how far its valley falls to it.
+ * water's width, its level, how deep its banks hold it, how far its valley falls to it. Then 1
+ * where a marsh holds the water.
  */
-const STRETCH = 12;
+const STRETCH = 13;
 const HALVES = 4;
 const LEVELS = 6;
 const BEDS = 8;
 const DROPS = 10;
+const MARSH = 12;
 /**
  * The ground is carved along every this-many-th point of a course, fewer still where it is a
  * dry valley: the ground's cells are coarser than a course's bends, a valley is gentler than
@@ -198,6 +200,7 @@ class Stretches {
 					maxY = Math.max(maxY, y);
 					widest = Math.max(widest, halves[end] ?? 0);
 				}
+				this.values[s + MARSH] = watercourse.marsh ? 1 : 0;
 				s += STRETCH;
 			}
 		}
@@ -353,6 +356,7 @@ function tileRivers(tile: HeightTile, cellM: number, stretches: Stretches): Tile
 		out[k + 3] = ((values[stretch + 3] ?? 0) - originY) / cellM;
 		out[k + 4] = (values[stretch + HALVES] ?? 0) / cellM;
 		out[k + 5] = (values[stretch + HALVES + 1] ?? 0) / cellM;
+		out[k + 6] = values[stretch + MARSH] ?? 0;
 	}
 	return { stretches: out, near };
 }

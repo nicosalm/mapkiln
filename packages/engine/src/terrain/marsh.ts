@@ -256,6 +256,7 @@ function laid(
 		levels,
 		beds,
 		drops: new Float64Array(halves.length),
+		marsh: true,
 	};
 }
 

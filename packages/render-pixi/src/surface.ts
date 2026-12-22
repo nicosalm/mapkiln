@@ -87,7 +87,7 @@ const RGBA = 4;
  * A tile's watercourses as one texture. Its first rows list, for each square of the tile,
  * the stretches near it: a row of the texture per row of squares, `RIVER_LIST_TEXELS` texels
  * per square, four stretches to a texel. Below them lie the stretches, two texels each: their
- * ends, then half their widths.
+ * ends, then half their widths and whether a marsh holds their water.
  */
 const RIVER_LIST_TEXELS = RIVERS.slots / RGBA;
 const RIVER_TEXTURE_WIDTH = RIVERS.buckets * RIVER_LIST_TEXELS;
@@ -191,6 +191,7 @@ uniform vec4 uHighlight;
 uniform vec4 uCoast;
 uniform float uCoastWidthCells;
 uniform float uCoastLitShare;
+uniform float uCoastMarshShare;
 
 float smooth01(float value) {
 	float t = clamp(value, 0.0, 1.0);
@@ -345,12 +346,13 @@ float warmthBySea(vec2 cell) {
 	return textureLod(uClimate, at / vec2(textureSize(uClimate, 0)), 0.0).g;
 }
 
-// The dark line a bank lays on its water, this many cells out from it. shaded is 1 where the
-// land (or the ice) stands between the water and the light, -1 where the bank faces it.
-float bankLine(float offshore, float shaded) {
+// The dark line a bank lays on its water, this many cells out from it, where the line reaches
+// so many cells at its fullest. shaded is 1 where the land (or the ice) stands between the
+// water and the light, -1 where the bank faces it.
+float bankLine(float reach, float offshore, float shaded) {
 	float share = uCoastLitShare + (1.0 - uCoastLitShare) * smooth01(0.5 + 0.5 * shaded);
-	if (INKED) return clamp((uCoastWidthCells * share - offshore) / pixelSpan + 0.5, 0.0, 1.0);
-	return share * (1.0 - smooth01(offshore / (uCoastWidthCells * share)));
+	if (INKED) return clamp((reach * share - offshore) / pixelSpan + 0.5, 0.0, 1.0);
+	return share * (1.0 - smooth01(offshore / (reach * share)));
 }
 
 // How far the wander of the ice's margin moves it at a point, in warmth.
@@ -391,7 +393,7 @@ vec3 frozen(vec2 cell, float pixelCells) {
 	float shaded = span > 0.0 ? dot(toIce, uLight.xy) / span : 0.0;
 	return vec3(
 		cover * thickness,
-		inside < 0.0 ? ${float(ICE.line)} * bankLine(-inside, shaded) : 0.0,
+		inside < 0.0 ? ${float(ICE.line)} * bankLine(uCoastWidthCells, -inside, shaded) : 0.0,
 		inside > 0.0
 			? (1.0 - smooth01(inside / (${float(ICE.rimOfLine)} * uCoastWidthCells))) * ${float(ICE.rim)} * shaded
 			: 0.0
@@ -560,14 +562,15 @@ vec2 joined(float a, float b, float round) {
 
 // The water's color where it is shown this deep (0 to 1), this many cells out from its bank
 // and (in a watercourse) from the bank across it. toLand points to the nearer bank's land:
-// that way lies whatever casts a shadow.
-vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float across, vec2 toLand) {
+// that way lies whatever casts a shadow. marsh is how far the water is a marsh's own, 0 to 1.
+vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float across, vec2 toLand, float marsh) {
 	vec3 color = mix(uWaterShallow, uWaterDeep, depth);
 	vec3 ice = frozen(cell, pixelCells);
 	if (min(offshore, across) >= uCoastWidthCells) return withIce(color, ice, 0.0);
 	float span = length(toLand) * length(uLight.xy);
 	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
-	return withIce(color, ice, max(bankLine(offshore, shaded), bankLine(across, -shaded)));
+	float reach = uCoastWidthCells * (1.0 - (1.0 - uCoastMarshShare) * marsh);
+	return withIce(color, ice, max(bankLine(reach, offshore, shaded), bankLine(reach, across, -shaded)));
 }
 
 // A realm's color by its number among the look's, counted from 1.
@@ -667,6 +670,7 @@ void main() {
 	float bank = ${float(NO_RIVER_CELLS)};
 	float axis = ${float(NO_RIVER_CELLS)};
 	float halfWidth = 0.0;
+	float held = 0.0;
 	vec2 away = vec2(0.0);
 	if (uHasRivers > 0.5) {
 		ivec2 square = clamp(ivec2(floor(place / ${float(SURFACE_TILE_CELLS / RIVERS.buckets)})), ivec2(0), ivec2(${RIVERS.buckets - 1}));
@@ -677,7 +681,7 @@ void main() {
 				int at = int(listed[slot]) * ${STRETCH_TEXELS};
 				ivec2 texel = ivec2(at % ${RIVER_TEXTURE_WIDTH}, ${RIVER_LIST_ROWS} + at / ${RIVER_TEXTURE_WIDTH});
 				vec4 ends = texelFetch(uRivers, texel, 0);
-				vec2 halves = texelFetch(uRivers, texel + ivec2(1, 0), 0).xy;
+				vec3 halves = texelFetch(uRivers, texel + ivec2(1, 0), 0).xyz;
 				vec2 run = ends.zw - ends.xy;
 				float lengthSquared = dot(run, run);
 				float along = lengthSquared > 0.0 ? clamp(dot(place - ends.xy, run) / lengthSquared, 0.0, 1.0) : 0.0;
@@ -688,6 +692,7 @@ void main() {
 					bank = fromAxis - halfHere;
 					axis = fromAxis;
 					halfWidth = halfHere;
+					held = halves.z;
 					// Beside a stretch the bank lies straight across it, to the side the point is on;
 					// past an end it curves round it. On the axis itself the offset gives no
 					// direction: there the answer is straight across, either way.
@@ -707,6 +712,7 @@ void main() {
 	float wet = sea;
 	float offshore = -ground.g;
 	float across = ${float(NO_RIVER_CELLS)};
+	float marsh = 0.0;
 	vec2 toLand = vec2(eastward.g, southward.g);
 	if (bank < ${float(NO_RIVER_CELLS)}) {
 		vec2 body = joined(halfWidth - axis, offshore, min(halfWidth * ${float(MOUTH.roundOfHalf)}, ${float(MOUTH.roundMostCells)}));
@@ -719,6 +725,7 @@ void main() {
 		toLand = body.y * away + (1.0 - body.y) * (seaward > 0.0 ? toLand / seaward : vec2(0.0));
 		// The bank across the water matters only where the water is the course's own.
 		if (body.y >= 1.0) across = halfWidth + axis;
+		marsh = body.y * held;
 	}
 
 	// Only a pixel with water in it reads the sea floor, at this point of the world: a frame
@@ -729,7 +736,7 @@ void main() {
 	float speck = speckAt(cell);
 	vec3 water = vec3(0.0);
 	if (wet > 0.0) {
-		water = waterColor(depthTone(cell, pixelCells), cell, pixelCells, offshore, across, toLand);
+		water = waterColor(depthTone(cell, pixelCells), cell, pixelCells, offshore, across, toLand, marsh);
 		if (wet >= 1.0) {
 			if (INKED) speck += uPaint.x * uPaint2.z * waterStrokeAt(cell, ${float(INKED.strokeAt)});
 			finalColor = vec4(min(water * speck, 1.0), 1.0);
@@ -1274,6 +1281,7 @@ export class SurfaceRenderer {
 		uDeepAtM: { value: 1, type: 'f32' },
 		uCoastWidthCells: { value: 1, type: 'f32' },
 		uCoastLitShare: { value: 0, type: 'f32' },
+		uCoastMarshShare: { value: 1, type: 'f32' },
 		uShadow: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uHighlight: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uRealmBand: { value: new Float32Array([0, 1, 0, 1]), type: 'vec4<f32>' },
@@ -1406,6 +1414,7 @@ export class SurfaceRenderer {
 		this.setTexture();
 		uniforms.uCoastWidthCells = look.coast.widthM / cellM;
 		uniforms.uCoastLitShare = look.coast.litShare;
+		uniforms.uCoastMarshShare = look.coast.marshShare ?? 1;
 		uniforms.uPaper.set(rgb(palette.paper));
 		const { ground, snow } = look;
 		uniforms.uColdDry.set(rgb(palette[ground.cold.dry]));

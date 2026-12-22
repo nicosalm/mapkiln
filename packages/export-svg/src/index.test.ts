@@ -259,6 +259,8 @@ describe('sceneToSvg marks', () => {
 });
 
 describe('sceneToSvg lines', () => {
+	/** The road between the towns is some 25 mm long on paper: a railroad along it has more ties than this. */
+	const FEWEST_TIES = 10;
 	const WEST = { x: -120_000, y: 20_000 };
 	const EAST = { x: 130_000, y: -40_000 };
 	const town = (id: string, at: { x: number; y: number }): PointFeature => ({
@@ -302,6 +304,21 @@ describe('sceneToSvg lines', () => {
 			expect(stroke).toContain('stroke-linecap="round"');
 			expect(stroke).toContain('fill="none"');
 		}
+	});
+
+	it('draws a railroad’s ties as strokes of their own width across its line', () => {
+		const rails = { ...road, id: 'f_rails', classId: 'railroad' };
+		const ties = inkStyle.routes.railroad?.ties;
+		if (!ties) throw new Error('the style ties a railroad');
+		const svg = svgFor([island], towns, light, [rails]);
+		const strokes = part(svg, `route/${rails.id}`).match(/<polyline [^>]*>/g) ?? [];
+		const tieWidth = `stroke-width="${ties.widthMm * METERS_PER_MM}"`;
+		const across = strokes.filter((stroke) => stroke.includes(tieWidth));
+		// The line itself, then a tie for every stretch of it as long as their spacing.
+		expect(strokes.length - across.length).toBe(1);
+		expect(across.length).toBeGreaterThan(FEWEST_TIES);
+		// Each tie is a stroke of two points.
+		for (const tie of across) expect(tie).toMatch(/points="[^" ]+ [^" ]+"/);
 	});
 
 	it('draws a trail in the dashes the scene cuts, each its own stroke, on a rim that runs unbroken', () => {

@@ -66,7 +66,7 @@ const TERRAIN: TerrainStyle = {
 	flat: { ...ink.flat, opacity: 0.5 },
 	edge: { color: 'relief-edge', opacity: 0.95, widthMm: 0.3 },
 	water: { ...ink.water, bands: 3, wander: 0.3 },
-	coast: { color: 'coast', opacity: 1, widthMm: 0.35, litShare: 0.35 },
+	coast: { color: 'coast', opacity: 1, widthMm: 0.35, litShare: 0.35, marshShare: 0.35 },
 	grain: { ...ink.grain, strength: 0.06 },
 	realm: { ...ink.realm, line: { color: 'border', opacity: 0.9, widthMm: 0.25 } },
 	inked: INKED,

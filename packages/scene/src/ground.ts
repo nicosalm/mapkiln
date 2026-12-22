@@ -85,8 +85,12 @@ export function pageBounds(
  * this layout.
  */
 export const RIVERS = {
-	/** Numbers per stretch: ax, ay, bx, by in cells from the tile's north-west corner, then half the water's width at a and at b, in cells. */
-	values: 6,
+	/**
+	 * Numbers per stretch: ax, ay, bx, by in cells from the tile's north-west corner, then half
+	 * the water's width at a and at b, in cells, then 1 where the water is held by a marsh and 0
+	 * where it is a river's.
+	 */
+	values: 7,
 	/** The tile is divided into this many squares along each side... */
 	buckets: 16,
 	/** ...each listing up to this many stretches, nearest first... */
@@ -164,6 +168,8 @@ export interface RiverReading {
 	/** Unit vector from the axis toward the point: the way to the nearer bank. */
 	awayX: number;
 	awayY: number;
+	/** Whether the water is held by a marsh: one of its ponds or channels. */
+	marsh: boolean;
 }
 
 /**
@@ -474,7 +480,13 @@ export function nearestStretch(
 	const from = (bj * RIVERS.buckets + bi) * RIVERS.slots;
 	if (near[from] === RIVERS.none) return undefined;
 	let nearest = Number.POSITIVE_INFINITY;
-	const reading: RiverReading = { axis: Number.POSITIVE_INFINITY, half: 0, awayX: 0, awayY: 0 };
+	const reading: RiverReading = {
+		axis: Number.POSITIVE_INFINITY,
+		half: 0,
+		awayX: 0,
+		awayY: 0,
+		marsh: false,
+	};
 	for (let slot = 0; slot < RIVERS.slots; slot++) {
 		const index = near[from + slot] ?? RIVERS.none;
 		if (index === RIVERS.none) break;
@@ -497,6 +509,7 @@ export function nearestStretch(
 		nearest = axis - half;
 		reading.axis = axis;
 		reading.half = half;
+		reading.marsh = (stretches[k + 6] ?? 0) > 0;
 		// Beside a stretch the bank lies straight across it, to the side the point is on; past
 		// an end it curves round it. On the axis itself both banks are as near, and the offset
 		// gives no direction: there the answer is straight across, either way.

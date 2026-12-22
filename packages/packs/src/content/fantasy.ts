@@ -45,6 +45,7 @@ export const fantasyPack: ContentPack = {
 		classes: [
 			{ id: 'road', label: 'Road', noun: 'road', profile: 'road', changesTo: 'trail' },
 			{ id: 'trail', label: 'Trail', noun: 'trail', profile: 'trail', changesTo: 'road' },
+			{ id: 'railroad', label: 'Railroad', noun: 'railroad', profile: 'railroad' },
 			{ id: 'sea-lane', label: 'Sea lane', noun: 'sea lane', profile: 'sea-lane' },
 		],
 	},

@@ -1,4 +1,5 @@
-import { atlasStyle, terrainGenerator } from '@map/packs';
+import { atlasStyle, canvasStyle, terrainGenerator } from '@map/packs';
+import { RIVERS } from '@map/scene';
 import { describe, expect, it } from 'vitest';
 import { createCaches, type DeriveInput, deriveMap } from './derive';
 import { archipelagoWorld, FIXTURE_EXTENT } from './fixtures';
@@ -6,6 +7,9 @@ import { areaOp, input } from './test-derive';
 import { circle, op } from './test-fixtures';
 
 const STROKE_RADIUS_M = 200_000;
+/** Open country east of the fixture's lake, where rivers run: a marsh painted there holds water beside them. */
+const MARSH_AT = { x: -100_000, y: 60_000 };
+const MARSH_RADIUS_M = 90_000;
 
 describe('deriveMap with relief and cover', () => {
 	const world = archipelagoWorld();
@@ -160,6 +164,36 @@ describe('deriveMap with relief and cover', () => {
 		expect(renamed).not.toBe(first);
 		expect(renamed).toEqual(deriveMap(input(again)).scene.items);
 		expect(deriveMap(input(world), caches).scene.items).toEqual(first);
+	});
+
+	it('carries a marsh’s water in the surface marked as its own, and tells a style’s finer line for it', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const marshy = {
+			...world,
+			relief: [...world.relief, areaOp(MARSH_AT.x, MARSH_AT.y, MARSH_RADIUS_M, 'marsh')],
+		};
+		const drawn = deriveMap({ ...input(marshy), style: canvasStyle }).scene;
+		const marks = new Set(
+			drawn.items.flatMap(({ rivers }) =>
+				rivers
+					? Array.from(
+							{ length: rivers.stretches.length / RIVERS.values },
+							(_, k) => rivers.stretches[(k + 1) * RIVERS.values - 1],
+						)
+					: [],
+			),
+		);
+		expect(marks).toEqual(new Set([0, 1]));
+		expect(drawn.terrain.coast.marshShare).toBe(canvasStyle.terrain.coast.marshShare);
+		expect(drawn.terrain.coast.marshShare).toBeLessThan(1);
+		// No river of the world without a marsh is marked, and a style that asks for no finer line gets none.
+		for (const { rivers } of scene.items) {
+			for (let k = RIVERS.values - 1; k < (rivers?.stretches.length ?? 0); k += RIVERS.values) {
+				expect(rivers?.stretches[k]).toBe(0);
+			}
+		}
+		expect(scene.terrain.coast.marshShare).toBeUndefined();
 	});
 
 	it('draws another style from the very same tiles: only the look changes', () => {

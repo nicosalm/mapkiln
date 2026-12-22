@@ -69,6 +69,7 @@ import {
 	RouteCache,
 	type RouteFeature,
 	type RouteFound,
+	routeAfloatLineId,
 	routedItems,
 	routeLineId,
 } from './route-items';
@@ -426,6 +427,7 @@ function terrainLook(
 			// The shore is only measured so far out: the coast cannot be drawn beyond that.
 			widthM: Math.min(terrain.coast.widthMm, ground.offshoreMm) * metersPerMm,
 			litShare: terrain.coast.litShare,
+			...(terrain.coast.marshShare === undefined ? {} : { marshShare: terrain.coast.marshShare }),
 		},
 		grain: { strength: terrain.grain.strength, sizeM: terrain.grain.sizeMm * metersPerMm },
 		realm: {
@@ -1004,7 +1006,11 @@ export function deriveMap(
 			const routeNames = new Map(
 				(input.routes ?? []).flatMap(({ id, classId, entityId }) => {
 					const text = entityId ? names[entityId] : undefined;
-					return entityId && text ? [[routeLineId(id), { entityId, text, classId }]] : [];
+					// A route's name is set by its line over land; a sea lane has only the one over water.
+					const lineId = style.routes[classId]?.onlyAfloat
+						? routeAfloatLineId(id)
+						: routeLineId(id);
+					return entityId && text ? [[lineId, { entityId, text, classId }]] : [];
 				}),
 			);
 			const roads = roadLines(

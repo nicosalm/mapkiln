@@ -194,9 +194,10 @@ export interface TerrainLook {
 	 * The dark line on the water along a bank, where land meets it: what draws the coast. It
 	 * is full where the bank faces away from the light, reaching `widthM` out; where the bank
 	 * faces the light it keeps `litShare` of that, in strength and in reach. Both banks of a
-	 * watercourse lay theirs, so a stream narrower than the line is drawn as a line.
+	 * watercourse lay theirs, so a stream narrower than the line is drawn as a line. On the
+	 * water a marsh holds the line reaches `marshShare` as far; as far as anywhere without.
 	 */
-	coast: Tone & { widthM: number; litShare: number };
+	coast: Tone & { widthM: number; litShare: number; marshShare?: number };
 	/**
 	 * The print's grain, over land and water alike: every tone is up to `strength` lighter or
 	 * darker from speck to speck. The coarsest specks are `sizeM` across, with finer ones
@@ -379,6 +380,8 @@ export interface LineLook {
 	rim?: { widthM: number; color: ColorRole };
 	/** Drawn in dashes: how long each is, and the gap after it. A solid line without. */
 	dashM?: readonly [number, number];
+	/** Ties across the line, as a railroad has: a stroke this long and this wide, every so far along it. */
+	ties?: { everyM: number; lengthM: number; widthM: number };
 }
 
 /** A stretch of a line that is in sight. */
@@ -471,6 +474,37 @@ export function runOnPage({ points, heightsM }: LineRun, liftPerM: number): Floa
 		drawn[k + 1] = (points[k + 1] ?? 0) - (heightsM[k / 2] ?? 0) * liftPerM;
 	}
 	return drawn;
+}
+
+/**
+ * The ties across a stretch of a line, on the page: each a stroke of two points square to the
+ * line, in step with the ties of the stretches before it. Every backend draws these, so a tie
+ * falls in the same place on screen and in export.
+ */
+export function tiesOf(run: LineRun, { ties }: LineLook, liftPerM: number): Float64Array[] {
+	if (!ties || !(ties.everyM > 0)) return [];
+	const drawn = runOnPage(run, liftPerM);
+	const half = ties.lengthM / 2;
+	const strokes: Float64Array[] = [];
+	// How far the stretch runs before its first tie.
+	let next = Math.ceil(run.fromM / ties.everyM) * ties.everyM - run.fromM;
+	for (let k = 0; k + 3 < drawn.length; k += 2) {
+		const ax = drawn[k] ?? 0;
+		const ay = drawn[k + 1] ?? 0;
+		const alongX = (drawn[k + 2] ?? 0) - ax;
+		const alongY = (drawn[k + 3] ?? 0) - ay;
+		const length = Math.sqrt(alongX * alongX + alongY * alongY);
+		if (!(length > 0)) continue;
+		const acrossX = (-alongY / length) * half;
+		const acrossY = (alongX / length) * half;
+		for (; next <= length; next += ties.everyM) {
+			const x = ax + (alongX * next) / length;
+			const y = ay + (alongY * next) / length;
+			strokes.push(Float64Array.of(x - acrossX, y - acrossY, x + acrossX, y + acrossY));
+		}
+		next -= length;
+	}
+	return strokes;
 }
 
 /**

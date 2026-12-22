@@ -91,6 +91,7 @@ export const LABELS: LabelStyle = {
 		},
 		road: ROAD,
 		trail: ROAD,
+		railroad: ROAD,
 		'sea-lane': SEA_LANE,
 	},
 	areas: {

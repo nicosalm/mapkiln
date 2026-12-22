@@ -94,6 +94,11 @@ describe('a marsh', () => {
 		for (const each of standing(inlandShed)) expect(inlandShed.courses).not.toContain(each);
 	});
 
+	it('marks its own water, and no river’s, as held by a marsh', () => {
+		for (const each of standing(inlandShed)) expect(each.marsh).toBe(true);
+		for (const each of inlandShed.courses) expect(each.marsh).toBeUndefined();
+	});
+
 	it('feeds streams: more water leaves it than leaves dry low ground', () => {
 		const widest = ({ courses }: Watershed) => {
 			let most = 0;

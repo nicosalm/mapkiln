@@ -90,6 +90,8 @@ const DOT_MM = 0.001;
  * A road is a pale track between two edges in the marks' ink, told by them from a coast, a
  * river and a trail (Nico's pick of four renders, 2026-12-21); a trail is a fine line in dashes
  * on a rim of paper. Over a lake or the sea a road runs in dashes of ink and a trail in sparse dots.
+ * A railroad is a fine line with ties across it (Nico's pick of three renders, 2026-12-21), and a
+ * sea lane a fine line of short dashes in the water's ink.
  */
 const ROUTES: Record<string, LineStyle> = {
 	road: {
@@ -110,11 +112,18 @@ const ROUTES: Record<string, LineStyle> = {
 		dashMm: [0.5, 0.3],
 		afloat: { dashMm: [DOT_MM, 0.5] },
 	},
+	railroad: {
+		widthMm: 0.1,
+		color: 'symbol',
+		rim: { widthMm: 0.07, color: 'symbol-halo' },
+		ties: { everyMm: 0.8, lengthMm: 0.42, widthMm: 0.07 },
+		afloat: { dashMm: [0.5, 0.4] },
+	},
 	'sea-lane': {
-		widthMm: 0.16,
+		widthMm: 0.14,
 		color: 'water-ink',
 		onlyAfloat: true,
-		afloat: { dashMm: [1.4, 0.7] },
+		afloat: { dashMm: [0.8, 0.6] },
 	},
 };
 

@@ -179,7 +179,7 @@ describe('the Road tool', () => {
 		editor.stage = 'view';
 		editor.tool = 'route';
 		expect([editor.stage, editor.tool]).toEqual(['view', 'select']);
-		expect(stageById('places').hint).toMatch(/roads/);
+		expect(stageById('places').hint).toMatch(/routes/);
 	});
 
 	it('is no tool in a world whose pack has no routes', () => {
@@ -193,11 +193,17 @@ describe('the Road tool', () => {
 		expect(editor.toolOptions(ROAD)).toEqual([
 			{ label: 'Road', chosen: true },
 			{ label: 'Trail', chosen: false },
+			{ label: 'Railroad', chosen: false },
 			{ label: 'Sea lane', chosen: false },
 		]);
 		editor.chooseToolOption(ROAD, 1);
 		expect(editor.routeClass?.id).toBe('trail');
-		expect(editor.toolOptions(ROAD).map(({ chosen }) => chosen)).toEqual([false, true, false]);
+		expect(editor.toolOptions(ROAD).map(({ chosen }) => chosen)).toEqual([
+			false,
+			true,
+			false,
+			false,
+		]);
 		editor.chooseToolOption(ROAD, editor.content.routes.classes.length);
 		expect(editor.routeClass?.id).toBe('trail');
 	});

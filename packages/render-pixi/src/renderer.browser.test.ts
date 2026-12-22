@@ -1207,6 +1207,26 @@ describe('lines over the surface', () => {
 		expect(next).toEqual(bytes(light.symbol));
 	});
 
+	it('are drawn with their ties: ink across the line where a tie lies, and none between two', async () => {
+		// Ties a quarter of the view apart from its west edge, reaching well clear of the line and its rim.
+		const EVERY_M = HALF_VIEW_M / 2;
+		const TIE_M = LINE_M * 8;
+		const tied = line({
+			key: 'tied',
+			look: { ...line().look, ties: { everyM: EVERY_M, lengthM: TIE_M, widthM: LINE_M } },
+		});
+		renderer.setScene({ ...scene(0, 0), lines: [tied] }, light);
+		renderer.setView(middleOnly);
+		const fromWest = (meters: number) => pxOf(meters - HALF_VIEW_M);
+		const beside = pxOf(TIE_M / 4);
+		const [onTie, between] = await pixelsFromMiddle(
+			[fromWest(EVERY_M), beside],
+			[fromWest(EVERY_M * 1.5), beside],
+		);
+		expect(onTie).toEqual(bytes(light.symbol));
+		expect(between).not.toEqual(bytes(light.symbol));
+	});
+
 	it('draw a dash too short to see as a dot as wide as the line: the round of its two ends', async () => {
 		// Dots a quarter of the view apart, from its west edge.
 		const DOT_M = LINE_M / 1_000;

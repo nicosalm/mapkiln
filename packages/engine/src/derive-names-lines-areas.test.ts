@@ -21,6 +21,13 @@ import { areaOp, input, view } from './test-derive';
 import { circle, op } from './test-fixtures';
 import { inkBoxes } from './test-labels';
 
+const METERS_PER_KM = 1_000;
+/** A sea lane's stroke across the open water east of the archipelago's continent, and its reach. */
+const LANE_KM = [760, -130, 1_250, 60, 1_900, 160];
+const LANE_CORRIDOR_KM = 150;
+/** A name along a line is set within this far of it on paper: beside it, not somewhere else. */
+const NAME_BESIDE_LANE_MM = 3;
+
 describe('deriveMap with names set on the map', () => {
 	const SEVERAL_DERIVES_MS = 60_000;
 	const world = archipelagoWorld();
@@ -84,6 +91,44 @@ describe('deriveMap with names set on the map', () => {
 				for (const point of beside) expect(apart(glyph, onPage(point))).toBe(true);
 			}
 		}
+	});
+
+	// Regression: a sea lane has no line over land, which was the only line a route's name was set by.
+	it('sets a sea lane’s name along it over the water, in the water’s face and ink', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const lane = {
+			id: 'r_lane',
+			classId: 'sea-lane',
+			path: Float64Array.from(LANE_KM.map((km) => km * METERS_PER_KM)),
+			corridorM: LANE_CORRIDOR_KM * METERS_PER_KM,
+			entityId: 'e_passage',
+		};
+		const { scene } = deriveMap({
+			...input(world),
+			routes: [lane],
+			names: { e_passage: 'The Amber Passage' },
+			faces,
+		});
+		const lanes = inkStyle.labels.lines['sea-lane'];
+		const label = scene.labels?.find(({ provenance }) => provenance[0] === 'e_passage');
+		expect(label).toMatchObject({
+			face: faceIdOf('sans', lanes?.face ?? 'regular'),
+			color: lanes?.color,
+			text: 'The Amber Passage',
+		});
+		const drawn = scene.lines?.find(({ provenance }) => provenance[0] === 'r_lane');
+		const along = drawn?.runs.flatMap(({ points }) => Array.from(points)) ?? [];
+		const nearest = Math.min(
+			...Array.from({ length: along.length / 2 }, (_, k) =>
+				Math.hypot(
+					(along[k * 2] ?? 0) - (label?.x ?? 0),
+					(along[k * 2 + 1] ?? 0) - (label?.y ?? 0),
+				),
+			),
+		);
+		expect(nearest).toBeLessThan(NAME_BESIDE_LANE_MM * view.metersPerMm);
 	});
 
 	it('sets every name in the world’s typeface, and the same from what it kept as from nothing as the typeface changes', {

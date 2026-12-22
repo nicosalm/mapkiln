@@ -20,6 +20,7 @@ import {
 	strokesOf,
 	surfaceRaster,
 	type TerrainLook,
+	tiesOf,
 } from '@map/scene';
 import { type FaceId, type FaceSet, type PathStep, pathData } from '@map/text';
 import { base64, encodePng } from './png';
@@ -210,7 +211,12 @@ function linesToSvg(
 				polyline(stroke, palette[look.color], look.widthM),
 			),
 		);
-		return `<g data-id="${attribute(id)}">${strokes.join('')}</g>`;
+		const ties = runs.flatMap((run) =>
+			tiesOf(run, look, liftPerM).map((tie) =>
+				polyline(tie, palette[look.color], look.ties?.widthM ?? look.widthM),
+			),
+		);
+		return `<g data-id="${attribute(id)}">${strokes.join('')}${ties.join('')}</g>`;
 	});
 	return `<g data-id="lines"><g data-id="rims">${rims.join('')}</g>${inked.join('')}</g>`;
 }

@@ -219,6 +219,8 @@ export interface LineStyle {
 	rim?: { widthMm: number; color: ColorRole };
 	/** Dashes: how long each is, and the gap after it. A solid line without. */
 	dashMm?: readonly [number, number];
+	/** Ties across the line where it runs over land, as a railroad has: each this long and this wide, every so far along it. */
+	ties?: { everyMm: number; lengthMm: number; widthMm: number };
 	/** Drawn over water alone: a sea lane, whose last stretch to a harbor is not shown. */
 	onlyAfloat?: boolean;
 	/**
@@ -381,9 +383,11 @@ export interface TerrainStyle {
 	 * The dark line on the water along a bank, where land meets it: what draws the coast. Full
 	 * where the bank faces away from the light, reaching this far out; where the bank faces the
 	 * light it keeps `litShare` of that, in strength and in reach. Both banks of a watercourse
-	 * lay theirs, so a stream narrower than the line is drawn as a line.
+	 * lay theirs, so a stream narrower than the line is drawn as a line. On the water a marsh
+	 * holds, its ponds and channels, the line reaches `marshShare` as far, so a heavy line leaves
+	 * them their water; as far as anywhere without.
 	 */
-	coast: Tone & { widthMm: number; litShare: number };
+	coast: Tone & { widthMm: number; litShare: number; marshShare?: number };
 	/**
 	 * The print's grain, on land and water alike: every tone is up to `strength` lighter or
 	 * darker from speck to speck, the coarsest specks `sizeMm` across with finer ones inside

@@ -1,7 +1,7 @@
 // Lines: what people draw across the map (routes), drawn over the surface and under the marks.
 // A line is drawn where the ground it runs on is drawn, in the stretches of it that are in
 // sight; its dashes are those the scene cuts, so they fall where the export puts them.
-import { type ColorRole, type LineItem, runOnPage, strokesOf } from '@map/scene';
+import { type ColorRole, type LineItem, runOnPage, strokesOf, tiesOf } from '@map/scene';
 import type { Graphics } from 'pixi.js';
 import type { Placed } from './parts';
 
@@ -49,6 +49,12 @@ export function paintLines(
 				if (inked.length >= MIN_STROKE_VALUES) inks.poly(toLocal(inked), false).stroke(stroke);
 			}
 		}
+		if (!look.ties) continue;
+		const tie = { ...stroke, width: look.ties.widthM / unitM };
+		for (const run of runs) {
+			for (const across of tiesOf(run, look, liftPerM))
+				inks.poly(toLocal(across), false).stroke(tie);
+		}
 	}
 }
 
@@ -57,7 +63,8 @@ export function paintLines(
  * page as far as its stretches run, rim and all.
  */
 export function linePlaced({ look, runs }: LineItem, liftPerM: number): Placed {
-	const reachM = look.widthM / 2 + (look.rim?.widthM ?? 0);
+	const tiesM = look.ties ? (look.ties.lengthM + look.ties.widthM) / 2 : 0;
+	const reachM = Math.max(look.widthM / 2 + (look.rim?.widthM ?? 0), tiesM);
 	const bounds = {
 		minX: Number.POSITIVE_INFINITY,
 		minY: Number.POSITIVE_INFINITY,

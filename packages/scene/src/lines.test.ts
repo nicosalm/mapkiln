@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type LineLook, type LineRun, runOnPage, strokesOf } from './index';
+import { type LineLook, type LineRun, runOnPage, strokesOf, tiesOf } from './index';
 
 const LIFT = 10;
 const solid: LineLook = { widthM: 100, color: 'symbol' };
@@ -93,5 +93,45 @@ describe('the dashes of a stretch', () => {
 				for (const stroke of strokes) expect(lengthOf(stroke)).toBeLessThanOrEqual(DASH_M + 1e-6);
 			}),
 		);
+	});
+});
+
+describe('the ties of a stretch', () => {
+	const EVERY_M = 400;
+	const TIE_M = 120;
+	const tied: LineLook = { ...solid, ties: { everyM: EVERY_M, lengthM: TIE_M, widthM: 30 } };
+	/** Each tie as the point it crosses the line at and the way it runs. */
+	const laid = (stretch: LineRun) =>
+		tiesOf(stretch, tied, LIFT).map(([ax = 0, ay = 0, bx = 0, by = 0]) => ({
+			x: (ax + bx) / 2,
+			y: (ay + by) / 2,
+			alongX: bx - ax,
+			alongY: by - ay,
+		}));
+
+	it('lie square across the line, each as long as the look says, one every so far from its start', () => {
+		const ties = laid(run([0, 0, 1_000, 0]));
+		expect(ties.map(({ x }) => x)).toEqual([0, EVERY_M, EVERY_M * 2]);
+		for (const { y, alongX, alongY } of ties) {
+			expect(y).toBeCloseTo(0, 9);
+			expect(alongX).toBeCloseTo(0, 9);
+			expect(Math.abs(alongY)).toBeCloseTo(TIE_M, 9);
+		}
+	});
+
+	it('keep their step round a corner, and across whatever hides the line before the stretch', () => {
+		const [, second] = laid(run([0, 0, 300, 0, 300, 1_000]));
+		// 400 m along: 100 m down the second leg, and square to it.
+		expect([second?.x, second?.y]).toEqual([300, EVERY_M - 300]);
+		expect(Math.abs(second?.alongX ?? 0)).toBeCloseTo(TIE_M, 9);
+		const [first] = laid(run([0, 0, 1_000, 0], undefined, EVERY_M * 3 + 150));
+		expect(first?.x).toBeCloseTo(EVERY_M - 150, 9);
+	});
+
+	it('are lifted with the ground the line runs on, and are none for a line without them', () => {
+		const HEIGHT_M = 50;
+		const [first] = laid(run([0, 0, 1_000, 0], [HEIGHT_M, HEIGHT_M]));
+		expect(first?.y).toBeCloseTo(-HEIGHT_M * LIFT, 9);
+		expect(tiesOf(run([0, 0, 1_000, 0]), solid, LIFT)).toEqual([]);
 	});
 });

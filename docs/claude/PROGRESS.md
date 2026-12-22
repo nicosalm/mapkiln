@@ -1726,6 +1726,22 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - **Farmland** and **Dunes** (PLAN D147) are choices of the Cover tool, after Woodland, drawn in every style by day and by night, alike on screen and in export. Each kind of cover has a field and a cache of its own in the engine.
 - **Tests:** every point in one kind of field, hedges on a small share of it, an even tone where fields are finer than a pixel; dunes lit and shaded, over low ground, smooth from afar; both carried through a whole derive and kept as fresh ones are made; the shader held to the reference, printed and inked.
 
+## Review of the new ground and routes (2026-12-21)
+
+- **Seen in the running app** for the first time, in both themes: a world with every new kind of ground and route, the tools' option bars, the Outline, the bars over a selected lane and road, the keys dialog and Help. The option bars, the Outline's groups and Help's tool list all follow the pack and needed nothing.
+- **A sea lane's name is set on the map.** It was kept, listed in the Outline and never drawn: a route's name was set by its line over land, and a sea lane has none.
+- **Sea lanes are drawn finer,** in shorter dashes (PLAN D144), from how charts, topographic maps and OpenStreetMap draw a ferry or a ship's track. The first look read as a border.
+- **A marsh's ponds show their water in Canvas** (PLAN D146). Its heavy coast line filled each pond with ink. The engine now marks the water a marsh holds, and a style may lay a finer line along it.
+- **Plateaus stay as they are.** Two looks with a rounded rim were rendered beside it and both weakened the cliff.
+- **Hints:** the Places stage and the Select tool say routes where any route is meant.
+- **Not measured:** what the four features cost an edit or a frame. A second session is working through the performance list on the same tree, so no timings were taken beside it.
+- **Tests:** a sea lane's name beside its line; a marsh's water marked and no river's; the finer line in the reference and, against it, in the shader.
+
+## Railroads (2026-12-21)
+
+- **Railroad** (PLAN D148) is a choice of the Route tool, between Trail and Sea lane: a fine line with ties across it, in every style by day and by night, alike on screen and in export. It finds a gentler way than a road. The Outline lists it under Routes with its length.
+- **Tests:** where ties fall along a line, round a corner and past a hidden stretch; a railroad's look over land and over water; its profile against a road's; ties in the export's strokes and in the renderer's pixels.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.

@@ -57,6 +57,14 @@ describe('the routing profiles', () => {
 		expect(trail.easyGrade).toBeGreaterThan(road.easyGrade);
 	});
 
+	it('hold a railroad to gentler grades than a road, with dearer crossings', () => {
+		const { road, railroad } = routeGenerator.profiles;
+		if (road?.over !== 'land' || railroad?.over !== 'land') throw new Error('both run over land');
+		expect(railroad.easyGrade).toBeLessThan(road.easyGrade);
+		expect(railroad.steepestCost).toBeGreaterThan(road.steepestCost);
+		expect(railroad.bridgeMm).toBeGreaterThan(road.bridgeMm);
+	});
+
 	it('keep a sea lane off the land first, then off the shore, in longer curves than a road', () => {
 		const lane = routeGenerator.profiles['sea-lane'];
 		if (lane?.over !== 'water') throw new Error('a sea lane runs over water');

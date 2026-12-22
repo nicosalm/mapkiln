@@ -78,6 +78,8 @@ export interface Watercourse {
 	beds: Float64Array;
 	/** How far the land falls to the course across its valley. */
 	drops: Float64Array;
+	/** Water a marsh holds, a pond or a channel of it: a style may draw its banks finer. */
+	marsh?: true;
 }
 
 /** What the weather makes of the ground: the watercourses its rain feeds, and how wet it leaves the land. */

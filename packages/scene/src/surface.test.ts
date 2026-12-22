@@ -33,6 +33,8 @@ const PIXEL_M = GRAIN_M / 8;
 const DEEP_AT_M = 3_000;
 const COAST_WIDTH_M = 6_000;
 const LIT_SHARE = 0.25;
+/** How far a bank's line reaches on a marsh's water, in a look that asks for a finer one there. */
+const MARSH_SHARE = 0.4;
 const LIGHT_LENGTH = Math.sqrt(1 + 0.09 + 1.21);
 const WET_OPACITY = 0.8;
 /** Warmth at which the ground is all cold, mild again, still mild, and all hot. */
@@ -429,29 +431,36 @@ describe('watercourses', () => {
 	/** Cells from the tile's north-west corner. */
 	const MID = SURFACE_TILE_CELLS / 2;
 
-	/** Stretches listed for every square of the tile, as the engine lists them. */
-	function listed(stretches: readonly number[][]): TileRivers {
+	/** Stretches listed for every square of the tile, as the engine lists them: a river's, or a marsh's own water. */
+	function listed(stretches: readonly number[][], marsh = false): TileRivers {
 		const near = new Int16Array(RIVERS.buckets * RIVERS.buckets * RIVERS.slots).fill(RIVERS.none);
 		for (let square = 0; square < RIVERS.buckets * RIVERS.buckets; square++) {
 			stretches.forEach((_, index) => {
 				near[square * RIVERS.slots + index] = index;
 			});
 		}
-		return { stretches: Float32Array.from(stretches.flat()), near };
+		return {
+			stretches: Float32Array.from(stretches.flatMap((stretch) => [...stretch, marsh ? 1 : 0])),
+			near,
+		};
 	}
 
 	/** A course running north to south down the middle of the tile, this many cells wide. */
 	const river = (
 		widthCells: number,
 		inland: number | ((x: number, y: number) => number) = FAR_INLAND,
+		marsh = false,
 	) =>
 		groundSource([
 			{
 				...tile(() => 0, inland),
-				rivers: listed([
-					[MID, -4, MID, MID, widthCells / 2, widthCells / 2],
-					[MID, MID, MID, SURFACE_TILE_CELLS + 4, widthCells / 2, widthCells / 2],
-				]),
+				rivers: listed(
+					[
+						[MID, -4, MID, MID, widthCells / 2, widthCells / 2],
+						[MID, MID, MID, SURFACE_TILE_CELLS + 4, widthCells / 2, widthCells / 2],
+					],
+					marsh,
+				),
 			},
 		]);
 	/** Tones this many cells east of the course's axis, halfway down the tile. */
@@ -485,6 +494,23 @@ describe('watercourses', () => {
 		for (const cells of [-0.2, 0, 0.2] as const) {
 			expect(across(narrow, cells * lineCells).coast).toBeGreaterThan(0.5);
 		}
+	});
+
+	it('lays a finer line on the water a marsh holds, where the look asks for one, and on no river', () => {
+		const lineCells = COAST_WIDTH_M / CELL_M;
+		const finer: TerrainLook = { ...look, coast: { ...look.coast, marshShare: MARSH_SHARE } };
+		const tones = (source: ReturnType<typeof river>, cells: number, terrain: TerrainLook) =>
+			surfaceTonesAt(source, terrain, (MID + cells) * CELL_M, CENTER, PIXEL_M);
+		const pond = river(lineCells * 4, FAR_INLAND, true);
+		const stream = river(lineCells * 4);
+		// Under the shaded west bank: half the line's reach in from it, past where the finer line ends.
+		const inFromBank = -lineCells * 1.5;
+		expect(tones(stream, inFromBank, finer).coast).toBeGreaterThan(0);
+		expect(tones(pond, inFromBank, finer).coast).toBe(0);
+		expect(tones(pond, -lineCells * 1.95, finer).coast).toBeGreaterThan(0);
+		// A look that asks for nothing draws a marsh's water as it draws a river.
+		expect(tones(pond, inFromBank, look)).toEqual(tones(stream, inFromBank, look));
+		expect(tones(stream, inFromBank, finer)).toEqual(tones(stream, inFromBank, look));
 	});
 
 	it('darkens the bank that stands between the water and the light more than the lit one', () => {

@@ -197,7 +197,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'select',
 		label: 'Select',
-		hint: 'Click to select or name. Double-click a name to rename it; drag it to move it. Drag a selected road to bend it.',
+		hint: 'Click to select or name. Double-click a name to rename it; drag it to move it. Drag a selected route to bend it.',
 		shortcut: 'v',
 		icon: MousePointer2Icon,
 		stages: ['places', 'view'],
@@ -315,6 +315,11 @@ export function toolPainting(type: PaintedType): ToolDef | undefined {
 /** Whether a tool aims at a point of the map: it acts there, so the keyboard's pointer serves it. */
 export function toolAims(tool: ToolDef): boolean {
 	return tool.points === true || tool.places === true || tool.draws === true || tool.peaks === true;
+}
+
+/** Whether the keyboard's pointer serves a tool: it aims at a point, or measures from one to another. */
+export function toolTakesKeys(tool: ToolDef): boolean {
+	return toolAims(tool) || tool.measures === true;
 }
 
 /** Whether a tool works with the brush: its size is then chosen in the toolbar, and shown at the pointer. */
