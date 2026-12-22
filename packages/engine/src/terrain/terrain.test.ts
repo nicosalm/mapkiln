@@ -224,6 +224,76 @@ describe('a heightfield kept from one derive to the next', () => {
 		for (const [id, tile] of rangeTiles) expect(after.tiles.get(id)).toBe(tile);
 	});
 
+	it('computes no tile again for relief painted beside it, where none is painted on it', () => {
+		const cache = new HeightCache();
+		const before = heightsOf({ mountains: disc(0, 0, RANGE_RADIUS_M) }, cache);
+		const computedBefore = cache.computed;
+		const painted = {
+			mountains: disc(0, 0, RANGE_RADIUS_M),
+			hills: disc(RANGE_RADIUS_M + TILE_M * 2, 0, TILE_M / 2),
+		};
+		const after = heightsOf(painted, cache);
+		// Relief rises only on what is painted: every tile computed again holds some of the hills.
+		const changed = [...after.tiles].filter(([id, tile]) => before.tiles.get(id) !== tile);
+		expect(changed.length).toBeGreaterThan(0);
+		expect(cache.computed - computedBefore).toBe(changed.length);
+		for (const [, tile] of changed) expect(tile.heights.some((height) => height > 0)).toBe(true);
+		expect(new Map(after.tiles)).toEqual(new Map(heightsOf(painted).tiles));
+	});
+
+	/** A tile east of the range and clear of it, with the tile east of that. */
+	const EAST = { ti: 3, tj: 0 };
+	const eastX = EAST.ti * TILE_M;
+	const midY = (EAST.tj + 0.5) * TILE_M;
+
+	it('computes a tile again for relief painted against a plateau on it: the plateau runs on under that', () => {
+		const cache = new HeightCache();
+		// A plateau up to the tile's east edge, then a range begun against it, just across that edge.
+		const table = disc(eastX + TILE_M * 0.8, midY, TILE_M * 0.2);
+		const before = heightsOf({ plateau: table }, cache);
+		const painted = { plateau: table, mountains: disc(eastX + TILE_M * 1.1, midY, TILE_M * 0.1) };
+		const after = heightsOf(painted, cache);
+		const id = `${EAST.ti},${EAST.tj}`;
+		expect(after.tiles.get(id)).not.toBe(before.tiles.get(id));
+		expect(new Map(after.tiles)).toEqual(new Map(heightsOf(painted).tiles));
+	});
+
+	it('leaves a tile it computes again the very tile it was, where the stroke changed nothing of it', () => {
+		const flat = (shore: Paths64, cache: HeightCache) =>
+			heightfield(
+				{
+					land: shore,
+					relief: [mountains, hills, lowland, plateau].map((cls) => ({ cls, outline: [] })),
+					generator: terrainGenerator,
+					frame: FRAME,
+					metersPerMm: METERS_PER_MM,
+				},
+				cache,
+			);
+		// The island's east shore crosses this tile. An islet rises in the tile east of it: within
+		// the blocks the shore's tile reads of the land, and farther off than its water is tracked.
+		const shoreTile = `${Math.floor(ISLAND_RADIUS_M / TILE_M)},0`;
+		const isletAt = (Math.floor(ISLAND_RADIUS_M / TILE_M) + 1) * TILE_M + CELL_M * 20;
+		const withIslet = [...land, ...disc(isletAt, TILE_M / 2, CELL_M * 2)];
+		const cache = new HeightCache();
+		const before = flat(land, cache);
+		const readBefore = cache.readBy.get(shoreTile);
+		const after = flat(withIslet, cache);
+		expect(after.tiles.size).toBeGreaterThan(before.tiles.size);
+		expect(cache.readBy.get(shoreTile)).not.toBe(readBefore);
+		expect(after.tiles.get(shoreTile)).toBe(before.tiles.get(shoreTile));
+		// A tile's fingerprint tells what it holds, however it came to hold it.
+		const fresh = new HeightCache();
+		expect(new Map(after.tiles)).toEqual(new Map(flat(withIslet, fresh).tiles));
+		// What the tile read is remembered with it: a change far from it computes no more tiles
+		// here than in a cache that never held the tile it was.
+		const farther = [...withIslet, ...disc(-isletAt, TILE_M / 2, CELL_M * 2)];
+		const [computedAfter, computedFresh] = [cache.computed, fresh.computed];
+		flat(farther, cache);
+		flat(farther, fresh);
+		expect(cache.computed - computedAfter).toBe(fresh.computed - computedFresh);
+	});
+
 	/** An island small enough that working it out afresh is quick. */
 	const ISLET_RADIUS_M = 250_000;
 	/** Strokes land on the islet, across its shore, and clear of it. */
@@ -697,6 +767,68 @@ describe('terrain in the tilted view', () => {
 		expect(surface.length).toBe(range.tiles.size);
 		for (let k = 1; k < surface.length; k++) {
 			expect(surface[k]?.tj ?? 0).toBeGreaterThanOrEqual(surface[k - 1]?.tj ?? 0);
+		}
+	});
+});
+
+describe('a surface item kept from one derive to the next', () => {
+	const noCover = { trees: new Map(), fields: new Map(), sand: new Map() };
+	const sources = { ground: [], cover: [], political: [] };
+	const reach = { groundM: 0, politicalM: 0 };
+	const itemsOf = (heights: Heights, cache: SurfaceCache) =>
+		new Map(
+			surfaceItems(heights, noCover, new Map(), sources, reach, cache).map((item) => [
+				item.id,
+				item,
+			]),
+		);
+	const sameSamples = (one: Float32Array, other: Float32Array) =>
+		one.length === other.length && one.every((value, k) => Object.is(value, other[k]));
+
+	it('has a new key only where what it shows changed, and is otherwise the very item it was', () => {
+		const cache = new SurfaceCache();
+		const before = itemsOf(range, cache);
+		// Hills well inside one tile: the tiles around it are built from it too, and show none of it.
+		const hillsAt = { x: RANGE_RADIUS_M + TILE_M * 2.5, y: TILE_M * 0.5 };
+		const hilly = heightsOf({
+			mountains: disc(0, 0, RANGE_RADIUS_M),
+			hills: disc(hillsAt.x, hillsAt.y, TILE_M / 8),
+		});
+		const after = itemsOf(hilly, cache);
+		const beside = [...after.values()].filter(
+			({ ti, tj }) =>
+				Math.abs(ti - Math.floor(hillsAt.x / TILE_M)) <= 1 &&
+				Math.abs(tj - Math.floor(hillsAt.y / TILE_M)) <= 1,
+		);
+		expect(beside).toHaveLength(9);
+		let redrawn = 0;
+		for (const item of after.values()) {
+			const was = before.get(item.id);
+			if (!was) throw new Error('the same tiles hold the ground');
+			const shows = sameSamples(item.heights, was.heights) && sameSamples(item.inland, was.inland);
+			expect(item.key === was.key).toBe(shows);
+			if (shows) expect(item).toBe(was);
+			else redrawn += 1;
+		}
+		// The hills' own tile, and no more of those around it than their slopes reach.
+		expect(redrawn).toBeGreaterThan(0);
+		expect(redrawn).toBeLessThan(beside.length);
+		// The keys are those a fresh build gives.
+		const fresh = itemsOf(hilly, new SurfaceCache());
+		for (const [id, item] of after) expect(item.key).toBe(fresh.get(id)?.key);
+	});
+
+	it('takes the strokes it now comes from, and is still the picture it was', () => {
+		const cache = new SurfaceCache();
+		const first = surfaceItems(range, noCover, new Map(), sources, reach, cache);
+		const everywhere = { minX: -1e9, minY: -1e9, maxX: 1e9, maxY: 1e9 };
+		const other = { ...sources, ground: [{ id: 'op', bounds: everywhere }] };
+		const second = surfaceItems(range, noCover, new Map(), other, reach, cache);
+		expect(second).not.toBe(first);
+		for (const [k, item] of second.entries()) {
+			expect(item.key).toBe(first[k]?.key);
+			expect(item.heights).toBe(first[k]?.heights);
+			expect(item.provenance).toEqual(['op']);
 		}
 	});
 });

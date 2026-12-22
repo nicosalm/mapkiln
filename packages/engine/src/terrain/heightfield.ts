@@ -8,11 +8,13 @@
 // points: repainting changes how high they reach, never where they are.
 //
 // Computed in tiles: a tile reads only the coast and relief within a padding that covers the
-// farthest any of them reaches, so it is fingerprinted and recomputed only when those change.
+// farthest any of them reaches, so it is recomputed only when those change. One that comes out
+// as it was is the very tile it was, so nothing built on it is worked out again.
 import type { ReliefClass, TerrainGenerator } from '@map/packs';
 import { type Bounds, type SeaField, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
 import { cosSin, Fingerprint, hashString, noise3 } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
+import { ContentDigest } from '../content-digest';
 import { pathsDigest, pathsToRings, type WorldFrame } from '../geometry';
 import {
 	coarsen,
@@ -127,7 +129,10 @@ export interface HeightInput {
 export interface HeightTile {
 	ti: number;
 	tj: number;
-	/** What the tile was computed from: anything built on it depends on this. */
+	/**
+	 * A digest of everything the tile holds: equal fingerprints mean equal tiles, so anything
+	 * built on a tile is keyed by it.
+	 */
 	fingerprint: string;
 	/** Height in meters at each cell center; zero on water. */
 	heights: Float32Array;
@@ -392,10 +397,12 @@ class PaintedMemo {
 	}
 }
 
-/** Tile results from previous runs, reused when a tile's fingerprint matches. */
+/** Tile results from previous runs, reused while what a tile reads stands. */
 export class HeightCache {
 	tiles = new Map<string, HeightTile>();
-	/** Tiles found to be open water, by the fingerprint they were found with. */
+	/** What each of those tiles was last computed from, by tile. */
+	readBy = new Map<string, string>();
+	/** Tiles found to be open water, by what they were computed from. */
 	open = new Map<string, string>();
 	sea = new SeaCache();
 	painted = new PaintedMemo();
@@ -1120,7 +1127,6 @@ function coastReachCells(generator: TerrainGenerator): number {
 function computeTile(
 	ti: number,
 	tj: number,
-	fingerprint: string,
 	window: Grid,
 	masks: RegionMasks,
 	input: HeightInput,
@@ -1445,10 +1451,7 @@ function computeTile(
 	for (const field of new Set(fields.values())) field.summitsIn(own, above, standing);
 
 	const summits = [...standing.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-	return {
-		ti,
-		tj,
-		fingerprint,
+	const held = {
 		heights,
 		inland,
 		...(low ? { low } : {}),
@@ -1456,6 +1459,41 @@ function computeTile(
 		...(raised?.some((liftedM) => liftedM > 0) ? { raised } : {}),
 		...(summits.length > 0 ? { summits } : {}),
 	};
+	return { ti, tj, fingerprint: tileDigest(ti, tj, held), ...held };
+}
+
+/** A digest of everything a tile at a place holds. */
+function tileDigest(
+	ti: number,
+	tj: number,
+	{
+		heights,
+		inland,
+		low,
+		marsh,
+		raised,
+		summits = [],
+	}: Omit<HeightTile, 'ti' | 'tj' | 'fingerprint'>,
+): string {
+	const digest = new ContentDigest()
+		.add(ti)
+		.add(tj)
+		.addField(heights)
+		.addField(inland)
+		.addField(low)
+		.addField(marsh)
+		.addField(raised)
+		.add(summits.length);
+	for (const { id, x, y, footM, share, mostScale } of summits) {
+		digest
+			.addString(id)
+			.addNumber(x)
+			.addNumber(y)
+			.addNumber(footM)
+			.addNumber(share)
+			.addNumber(mostScale);
+	}
+	return digest.digest();
 }
 
 const CELLS_PER_WORD = 4;
@@ -1747,6 +1785,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	const tiles = new Map<string, HeightTile>();
 	if (land.length === 0) {
 		cache.tiles.clear();
+		cache.readBy.clear();
 		cache.open.clear();
 		cache.painted.clear();
 		cache.last = undefined;
@@ -1831,6 +1870,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	const scatteredM = peakFootMm(generator) * metersPerMm;
 	const foldM = generator.peakSpacingMm * metersPerMm * generator.foldOfSpacing;
 	const open = new Map<string, string>();
+	const readBy = new Map<string, string>();
 	for (let tj = first.tj - reachTiles; tj <= last.tj + reachTiles; tj++) {
 		for (let ti = first.ti - reachTiles; ti <= last.ti + reachTiles; ti++) {
 			// A tile is what it reads: the land and whatever is painted, as far as its window
@@ -1840,23 +1880,31 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 			const read = blocksAround(grid, blockCells, ti, tj, maskRing);
 			if (!heldIn(masks.land.blocks, blocksWide, read)) continue;
 			const id = tileKey(ti, tj);
-			const fingerprint = new Fingerprint().addString(keyDigest).add(ti).add(tj);
-			addBlocks(fingerprint, masks.land.blocks, blocksWide, read);
+			const reads = new Fingerprint().addString(keyDigest).add(ti).add(tj);
+			addBlocks(reads, masks.land.blocks, blocksWide, read);
 			// The mask says which cells are land, not where between two of them the shore runs:
 			// near the shore a tile is also the stretch of coastline it measures itself from.
 			coastline().addWithin(
-				fingerprint,
+				reads,
 				ti * tileM - shoreReadM,
 				tj * tileM - shoreReadM,
 				(ti + 1) * tileM + shoreReadM,
 				(tj + 1) * tileM + shoreReadM,
 			);
+			// Relief rises only on what is painted: with none of it on the tile itself, what is
+			// painted beside it changes nothing here. Unless a plateau lies in reach, which runs on
+			// under relief painted against it.
+			const own = blocksAround(grid, blockCells, ti, tj, 0);
+			const rises =
+				masks.levels.some(({ painted }) => painted && heldIn(painted.blocks, blocksWide, own)) ||
+				masks.tables.some(({ painted }) => heldIn(painted.blocks, blocksWide, read));
 			zones.forEach((zone, index) => {
 				if (!zone || !heldIn(zone.blocks, blocksWide, read)) return;
-				fingerprint.add(index + 1);
-				addBlocks(fingerprint, zone.blocks, blocksWide, read);
+				if (index < masks.levels.length && !rises) return;
+				reads.add(index + 1);
+				addBlocks(reads, zone.blocks, blocksWide, read);
 				const sized = blocksAround(grid, blockCells, ti, tj, roomRing);
-				addBlocks(fingerprint, zone.roomBlocks, blocksWide, sized);
+				addBlocks(reads, zone.roomBlocks, blocksWide, sized);
 			});
 			const tileBounds = {
 				minX: ti * tileM,
@@ -1865,7 +1913,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 				maxY: (tj + 1) * tileM,
 			};
 			for (const first of firsts) {
-				if (nearBounds(tileBounds, first.x, first.y, scatteredM)) fingerprint.addString(first.key);
+				if (nearBounds(tileBounds, first.x, first.y, scatteredM)) reads.addString(first.key);
 			}
 			// A peak on its own reaches a tile with its slopes, or with the peaks it buries that
 			// the tile scatters.
@@ -1877,14 +1925,14 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 					Math.max(peak.reachM * CORNER_REACH + foldM, buriesM + scatteredM),
 				),
 			);
-			for (const { key } of near) fingerprint.addString(key);
-			const digest = fingerprint.digest();
+			for (const { key } of near) reads.addString(key);
+			const digest = reads.digest();
 			if (cache.open.get(id) === digest) {
 				open.set(id, digest);
 				continue;
 			}
 			let tile = cache.tiles.get(id);
-			if (tile?.fingerprint !== digest) {
+			if (!tile || cache.readBy.get(id) !== digest) {
 				const window: Grid = {
 					cell: cellM,
 					originI: ti * T - padCells,
@@ -1892,11 +1940,14 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 					width: T + padCells * 2,
 					height: T + padCells * 2,
 				};
-				tile = computeTile(ti, tj, digest, window, masks, input, coastline, patches, near);
+				const computed = computeTile(ti, tj, window, masks, input, coastline, patches, near);
 				cache.computed += 1;
+				// What it read has changed, and often not what came of it: it is then the tile it was.
+				tile = computed && tile?.fingerprint === computed.fingerprint ? tile : computed;
 			}
 			if (tile) {
 				cache.tiles.set(id, tile);
+				readBy.set(id, digest);
 				tiles.set(id, tile);
 			} else {
 				open.set(id, digest);
@@ -1904,6 +1955,7 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 		}
 	}
 	for (const id of cache.tiles.keys()) if (!tiles.has(id)) cache.tiles.delete(id);
+	cache.readBy = readBy;
 	cache.open = open;
 	const sea = seaField(
 		{ land, shores: masks.land.coarse, generator, frame, metersPerMm },

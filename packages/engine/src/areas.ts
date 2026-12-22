@@ -123,8 +123,10 @@ export function areasOnLand(
 			const held = caches.cut.get(classId);
 			let area = held?.area;
 			if (!held || held.painted !== region || !sameRings(held.coast, coast)) {
-				area = intersect(region, coast, FillRule.NonZero);
+				const onLand = intersect(region, coast, FillRule.NonZero);
 				caches.cuts += 1;
+				// Cut to where it was, it is the area it was: nothing that reads it works again.
+				area = held && sameRings(held.area, onLand) ? held.area : onLand;
 			}
 			if (!area) continue;
 			cut.set(classId, { painted: region, coast, area });

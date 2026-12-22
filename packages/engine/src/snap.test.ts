@@ -2,7 +2,7 @@ import { area, difference, FillRule, intersect, type Paths64, union } from 'clip
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { regionAt } from './rings';
-import { courseIndex, SNAP, type SnapView, snapOutline } from './snap';
+import { courseIndex, SNAP, type SnapView, snapOutline, snapReads } from './snap';
 import type { Watercourse } from './terrain/watercourses';
 
 const QUANTUM_M = 10;
@@ -517,5 +517,228 @@ describe('the water by place', () => {
 		// The water's end is as near as any of it, for telling how far off the water lies.
 		expect(index.distance(0, -20 * KM, 50 * KM)).toBe(20 * KM);
 		expect(index.distance(0, -80 * KM, 50 * KM)).toBe(50 * KM);
+	});
+
+	it('finds no water where there is none at all', () => {
+		const dry = courseIndex([], VIEW);
+		expect(dry.near(0, 0, 50 * KM)).toEqual([]);
+		expect(dry.distance(0, 0, 50 * KM)).toBe(50 * KM);
+		expect(dry.reaches(-KM, -KM, KM, KM)).toBe(false);
+	});
+
+	/**
+	 * How near a course's water comes to a point, measuring every stretch of it: from the nearest
+	 * place on each, with the places that near, and squared, from the point's offset to each.
+	 */
+	function measured({ course }: Watercourse, x: number, y: number) {
+		let nearest = Number.POSITIVE_INFINITY;
+		let squared = Number.POSITIVE_INFINITY;
+		let places: number[] = [];
+		for (let i = 0; i + 1 < course.length / 2; i++) {
+			const ax = course[i * 2] ?? 0;
+			const ay = course[i * 2 + 1] ?? 0;
+			const dx = (course[i * 2 + 2] ?? 0) - ax;
+			const dy = (course[i * 2 + 3] ?? 0) - ay;
+			const lengthSquared = dx * dx + dy * dy;
+			const along =
+				lengthSquared > 0
+					? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / lengthSquared))
+					: 0;
+			const toX = x - (ax + dx * along);
+			const toY = y - (ay + dy * along);
+			const away = Math.sqrt(toX * toX + toY * toY);
+			if (away < nearest) places = [];
+			if (away <= nearest) places.push(i + along);
+			nearest = Math.min(nearest, away);
+			const offX = x - ax - dx * along;
+			const offY = y - ay - dy * along;
+			squared = Math.min(squared, offX * offX + offY * offY);
+		}
+		return { nearest, squared, places, last: course.length / 2 - 1 };
+	}
+
+	it('finds what a measure of every stretch finds, wherever its buckets fall', () => {
+		const end = fc.record({
+			x: fc.integer({ min: -700, max: 700 }),
+			y: fc.integer({ min: -700, max: 700 }),
+		});
+		const rivers = fc.array(
+			fc.record({ from: end, to: end, swing: fc.integer({ min: 0, max: 40 }) }),
+			{ minLength: 1, maxLength: 5 },
+		);
+		const probe = fc.record({
+			x: fc.double({ min: -800, max: 800, noNaN: true }),
+			y: fc.double({ min: -800, max: 800, noNaN: true }),
+			within: fc.double({ min: 1, max: 120, noNaN: true }),
+		});
+		fc.assert(
+			fc.property(rivers, fc.array(probe, { minLength: 1, maxLength: 12 }), (drawn, probes) => {
+				const courses = drawn
+					.filter(({ from, to }) => Math.hypot(to.x - from.x, to.y - from.y) >= STEP_KM * 2)
+					.map(({ from, to, swing }) => river([from.x, from.y], [to.x, to.y], swing));
+				const index = courseIndex(courses, VIEW);
+				for (const { x, y, within } of probes) {
+					const all = courses.map((course) => measured(course, x * KM, y * KM));
+					const withinM = within * KM;
+					const nearest = Math.sqrt(
+						Math.min(withinM * withinM, ...all.map((each) => each.squared)),
+					);
+					expect(index.distance(x * KM, y * KM, withinM)).toBe(nearest);
+					const hits = index.near(x * KM, y * KM, within * KM);
+					for (const [c, { nearest: away, places, last }] of all.entries()) {
+						const hit = hits.find(({ course }) => course === c);
+						if (hit) expect(hit.distance).toBe(away);
+						// A course is counted where its water runs beside the point, not where only an end of it is near.
+						const beside = places.every((at) => at > 0 && at < last);
+						const pastAnEnd = places.every((at) => at <= 0 || at >= last);
+						if (away > within * KM || pastAnEnd) expect(hit).toBeUndefined();
+						else if (beside) expect(hit).toBeDefined();
+					}
+					// Water in a box is never missed, though the buckets may tell of water beside it.
+					const box = [
+						(x - within) * KM,
+						(y - within) * KM,
+						(x + within) * KM,
+						(y + within) * KM,
+					] as const;
+					if (nearest < withinM) expect(index.reaches(...box)).toBe(true);
+				}
+			}),
+			{ numRuns: 200 },
+		);
+	});
+});
+
+describe('what carrying an outline reads of the water', () => {
+	const painted = westOf([15, -500], [15, 500]);
+	const read = (courses: readonly Watercourse[], ground: Paths64 = painted) =>
+		snapReads(ground, courseIndex(courses, VIEW), VIEW).digest;
+	/** A river far to the east of anything painted here. */
+	const FAR = river([900, -600], [900, 600]);
+	const wider = (course: Watercourse): Watercourse => ({
+		...course,
+		halves: course.halves.map((half) => half * 3),
+	});
+
+	it('stands while a river far from the outline comes, goes or moves', () => {
+		const alone = read([MAIN]);
+		expect(read([MAIN, FAR])).toBe(alone);
+		expect(read([FAR, MAIN])).toBe(alone);
+		expect(read([MAIN, river([950, -600], [950, 600], 20)])).toBe(alone);
+		expect(snapped(painted, [FAR, MAIN])).toEqual(snapped(painted, [MAIN]));
+	});
+
+	it('stands while a river beside the outline only runs wider', () => {
+		expect(read([wider(MAIN)])).toBe(read([MAIN]));
+		expect(snapped(painted, [wider(MAIN)])).toEqual(snapped(painted, [MAIN]));
+	});
+
+	it('changes when a river beside the outline moves, begins farther down, or is joined by another', () => {
+		const alone = read([MAIN]);
+		const moved = {
+			...MAIN,
+			course: MAIN.course.map((value, k) => (k === 300 ? value + KM : value)),
+		};
+		expect(read([moved])).not.toBe(alone);
+		const dryHead = { ...MAIN, halves: MAIN.halves.map((half, i) => (i < 40 ? 0 : half)) };
+		expect(read([dryHead])).not.toBe(alone);
+		expect(read([MAIN, river([60, -600], [60, 600])])).not.toBe(alone);
+		expect(read([])).not.toBe(alone);
+	});
+
+	it('changes with the outline, and with how far it is carried', () => {
+		const alone = read([MAIN]);
+		expect(read([MAIN], westOf([16, -500], [15, 500]))).not.toBe(alone);
+		const nearer = { ...VIEW, snapM: 30 * KM };
+		expect(snapReads(painted, courseIndex([MAIN], nearer), nearer).digest).not.toBe(alone);
+		// Nothing is carried where nothing snaps: the outline alone is read, and it is still told.
+		const never = { ...VIEW, snapM: 0 };
+		const still = snapReads(painted, courseIndex([MAIN], never), never);
+		expect(still.rings).toEqual([]);
+		expect(still.digest).not.toBe(
+			snapReads(westOf([16, -500], [15, 500]), courseIndex([MAIN], never), never).digest,
+		);
+	});
+
+	it('is the same for two outlines that are carried alike, whatever the water does elsewhere', () => {
+		interface End {
+			x: number;
+			y: number;
+		}
+		interface Drawn {
+			from: End;
+			to: End;
+			swing: number;
+			dry: number;
+		}
+		const end = fc.record({
+			x: fc.integer({ min: -600, max: 600 }),
+			y: fc.integer({ min: -600, max: 600 }),
+		});
+		const drawn = fc.record({
+			from: end,
+			to: end,
+			swing: fc.integer({ min: 0, max: 30 }),
+			dry: fc.integer({ min: 0, max: 3 }),
+		});
+		const change = fc.record({
+			kind: fc.constantFrom('gone', 'come', 'wider', 'drier', 'moved', 'turned'),
+			pick: fc.nat(),
+			come: drawn,
+		});
+		const flowing = ({ from, to, swing, dry }: Drawn): Watercourse => {
+			const course = river([from.x, from.y], [to.x, to.y], swing);
+			return { ...course, halves: course.halves.map((half, i) => (i < dry ? 0 : half)) };
+		};
+		/** Long enough to have water between its ends. */
+		const long = ({ from, to }: Drawn) => Math.hypot(to.x - from.x, to.y - from.y) >= STEP_KM * 2;
+		let stood = 0;
+		let carriedElsewhere = 0;
+		fc.assert(
+			fc.property(
+				fc.array(drawn, { minLength: 1, maxLength: 6 }),
+				fc.array(end, { minLength: 3, maxLength: 7 }),
+				fc.array(change, { minLength: 1, maxLength: 8 }),
+				(rivers, corners, changes) => {
+					fc.pre(rivers.every(long) && changes.every(({ come }) => long(come)));
+					const ground = outline(...corners.map(({ x, y }): Point => [x, y]));
+					fc.pre(ground.length > 0);
+					const courses = rivers.map(flowing);
+					const index = courseIndex(courses, VIEW);
+					const before = snapReads(ground, index, VIEW);
+					const carried = snapOutline(ground, index, VIEW, before);
+					for (const { kind, pick, come } of changes) {
+						const k = pick % courses.length;
+						const course = courses[k] as Watercourse;
+						let next = courses.slice();
+						if (kind === 'gone') next.splice(k, 1);
+						else if (kind === 'come') next.splice(k, 0, flowing(come));
+						else if (kind === 'wider') next[k] = wider(course);
+						else if (kind === 'drier') {
+							next[k] = { ...course, halves: course.halves.map((half, i) => (i < 6 ? 0 : half)) };
+						} else if (kind === 'moved') {
+							const at = (pick % (course.course.length / 2)) * 2;
+							next[k] = {
+								...course,
+								course: course.course.map((v, i) => (i === at ? v + 500 : v)),
+							};
+						} else next = [...next.slice(0, 1), ...next.slice(1).reverse()];
+						const changed = courseIndex(next, VIEW);
+						const after = snapReads(ground, changed, VIEW);
+						const again = snapOutline(ground, changed, VIEW, after);
+						if (after.digest === before.digest) {
+							stood += 1;
+							expect(again).toEqual(carried);
+						} else if (JSON.stringify(again) !== JSON.stringify(carried)) {
+							carriedElsewhere += 1;
+						}
+					}
+				},
+			),
+			{ numRuns: 150 },
+		);
+		// Both happen: reads that stand through a change, and changes that carry the outline elsewhere.
+		expect(stood).toBeGreaterThan(50);
+		expect(carriedElsewhere).toBeGreaterThan(20);
 	});
 });

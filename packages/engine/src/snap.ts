@@ -15,6 +15,7 @@
 // it alike, onto the same water, and nothing opens between them. Where two watercourses both
 // run within the snap distance, a point goes onto the one its stretch of border runs nearest
 // along.
+import { Fingerprint } from '@map/shared';
 import { area, FillRule, type Path64, type Paths64, union } from 'clipper2-ts';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
@@ -64,9 +65,6 @@ export const SNAP = {
 
 const HALF = 0.5;
 const STRETCH_VALUES = 4;
-/** Bucket indexes fit in 20 bits on any world, so (i, j) packs into one exact number. */
-const BUCKET_OFFSET = 2 ** 19;
-const BUCKET_STRIDE = 2 ** 20;
 /** Two divisions of an edge closer together than this share of it are one. */
 const SAME_DIVISION = 1e-9;
 const MIN_RING_POINTS = 3;
@@ -74,10 +72,6 @@ const MIN_RING_POINTS = 3;
 function smooth(value: number): number {
 	const t = Math.min(1, Math.max(0, value));
 	return t * t * (3 - 2 * t);
-}
-
-function bucketKey(i: number, j: number): number {
-	return (i + BUCKET_OFFSET) * BUCKET_STRIDE + j + BUCKET_OFFSET;
 }
 
 /** The nearest point of one course's water to a point. */
@@ -94,6 +88,32 @@ interface Hit {
 	down: number;
 }
 
+const NO_HITS: readonly Hit[] = [];
+
+/** The buckets of an index that lookups have read, and the courses with water in them. */
+interface WaterMarks {
+	buckets: Uint8Array;
+	courses: Uint8Array;
+}
+
+const courseReads = new WeakMap<Watercourse, string>();
+
+/**
+ * What the index reads of a course, as a digest: its points and the stretch of them that is
+ * wet. Two courses that differ only in how wide or how deep their water runs read alike.
+ */
+function courseRead(course: Watercourse): string {
+	let read = courseReads.get(course);
+	if (read === undefined) {
+		const wet = wetOf(course);
+		const print = new Fingerprint().add(wet ? wet.from : -1).add(wet ? wet.to : -1);
+		for (const value of course.course) print.addNumber(value);
+		read = print.digest();
+		courseReads.set(course, read);
+	}
+	return read;
+}
+
 /** The water of every course by place: straight stretches, in buckets. */
 export class CourseIndex {
 	/** Per stretch: ax, ay, bx, by in meters. */
@@ -105,7 +125,25 @@ export class CourseIndex {
 	private readonly downs: Float64Array[];
 	private readonly firstWet: Int32Array;
 	private readonly lastWet: Int32Array;
-	private readonly buckets = new Map<number, number[]>();
+	/** The buckets that hold water: a grid `wide` by `high`, its first bucket at (`i0`, `j0`). */
+	private readonly i0: number;
+	private readonly j0: number;
+	private readonly wide: number;
+	private readonly high: number;
+	/** Bucket by bucket, the stretches in it, in the order of the courses and of their points. */
+	private readonly start: Int32Array;
+	private readonly members: Int32Array;
+	/**
+	 * The lookup each stretch was last measured in, and the one each course was last found in,
+	 * with the nearest of its water found then: nothing is cleared between lookups.
+	 */
+	private readonly measuredIn: Int32Array;
+	private readonly foundIn: Int32Array;
+	private readonly nearestAway: Float64Array;
+	private readonly nearestAt: Float64Array;
+	private readonly nearestX: Float64Array;
+	private readonly nearestY: Float64Array;
+	private lookup = 0;
 
 	constructor(
 		readonly courses: readonly Watercourse[],
@@ -122,6 +160,10 @@ export class CourseIndex {
 		this.firstWet = new Int32Array(courses.length);
 		this.lastWet = new Int32Array(courses.length);
 		this.downs = [];
+		let minX = Number.POSITIVE_INFINITY;
+		let minY = Number.POSITIVE_INFINITY;
+		let maxX = Number.NEGATIVE_INFINITY;
+		let maxY = Number.NEGATIVE_INFINITY;
 		let s = 0;
 		for (const [c, course] of courses.entries()) {
 			const wet = wetOf(course);
@@ -139,38 +181,80 @@ export class CourseIndex {
 				this.courseOf[s] = c;
 				this.pointOf[s] = i;
 				down[i - wet.from + 1] = (down[i - wet.from] ?? 0) + distance(bx - ax, by - ay);
-				this.eachBucket(ax, ay, bx, by, (key) => {
-					const held = this.buckets.get(key);
-					if (held) held.push(s);
-					else this.buckets.set(key, [s]);
-				});
+				minX = Math.min(minX, ax, bx);
+				maxX = Math.max(maxX, ax, bx);
+				minY = Math.min(minY, ay, by);
+				maxY = Math.max(maxY, ay, by);
 				s += 1;
+			}
+		}
+		this.i0 = count > 0 ? Math.floor(minX / bucketM) : 0;
+		this.j0 = count > 0 ? Math.floor(minY / bucketM) : 0;
+		this.wide = count > 0 ? Math.floor(maxX / bucketM) - this.i0 + 1 : 0;
+		this.high = count > 0 ? Math.floor(maxY / bucketM) - this.j0 + 1 : 0;
+		this.start = new Int32Array(this.wide * this.high + 1);
+		this.eachBucketOf((bucket) => {
+			this.start[bucket + 1] = (this.start[bucket + 1] ?? 0) + 1;
+		});
+		for (let b = 1; b < this.start.length; b++) {
+			this.start[b] = (this.start[b] ?? 0) + (this.start[b - 1] ?? 0);
+		}
+		this.members = new Int32Array(this.start.at(-1) ?? 0);
+		const filled = Int32Array.from(this.start);
+		this.eachBucketOf((bucket, stretch) => {
+			this.members[filled[bucket] ?? 0] = stretch;
+			filled[bucket] = (filled[bucket] ?? 0) + 1;
+		});
+		this.measuredIn = new Int32Array(count);
+		this.foundIn = new Int32Array(courses.length);
+		this.nearestAway = new Float64Array(courses.length);
+		this.nearestAt = new Float64Array(courses.length);
+		this.nearestX = new Float64Array(courses.length);
+		this.nearestY = new Float64Array(courses.length);
+	}
+
+	/** Visits every bucket each stretch's bounds touch, stretch after stretch. */
+	private eachBucketOf(visit: (bucket: number, stretch: number) => void): void {
+		const { ends, bucketM, i0, j0, wide } = this;
+		for (let s = 0; s < this.courseOf.length; s++) {
+			const ax = ends[s * STRETCH_VALUES] ?? 0;
+			const ay = ends[s * STRETCH_VALUES + 1] ?? 0;
+			const bx = ends[s * STRETCH_VALUES + 2] ?? 0;
+			const by = ends[s * STRETCH_VALUES + 3] ?? 0;
+			const toI = Math.floor(Math.max(ax, bx) / bucketM) - i0;
+			const toJ = Math.floor(Math.max(ay, by) / bucketM) - j0;
+			for (let j = Math.floor(Math.min(ay, by) / bucketM) - j0; j <= toJ; j++) {
+				for (let i = Math.floor(Math.min(ax, bx) / bucketM) - i0; i <= toI; i++) {
+					visit(j * wide + i, s);
+				}
 			}
 		}
 	}
 
-	private eachBucket(
-		ax: number,
-		ay: number,
-		bx: number,
-		by: number,
-		visit: (key: number) => void,
-	): void {
+	/** The buckets a rectangle given in meters touches, of those that hold water. */
+	private span(
+		minX: number,
+		minY: number,
+		maxX: number,
+		maxY: number,
+	): { fromI: number; toI: number; fromJ: number; toJ: number } {
 		const { bucketM } = this;
-		const toI = Math.floor(Math.max(ax, bx) / bucketM);
-		const toJ = Math.floor(Math.max(ay, by) / bucketM);
-		for (let j = Math.floor(Math.min(ay, by) / bucketM); j <= toJ; j++) {
-			for (let i = Math.floor(Math.min(ax, bx) / bucketM); i <= toI; i++) visit(bucketKey(i, j));
-		}
+		return {
+			fromI: Math.max(0, Math.floor(minX / bucketM) - this.i0),
+			toI: Math.min(this.wide - 1, Math.floor(maxX / bucketM) - this.i0),
+			fromJ: Math.max(0, Math.floor(minY / bucketM) - this.j0),
+			toJ: Math.min(this.high - 1, Math.floor(maxY / bucketM) - this.j0),
+		};
 	}
 
 	/** Whether any water lies in the buckets a rectangle given in meters touches. */
 	reaches(minX: number, minY: number, maxX: number, maxY: number): boolean {
-		let found = false;
-		this.eachBucket(minX, minY, maxX, maxY, (key) => {
-			found ||= this.buckets.has(key);
-		});
-		return found;
+		const { fromI, toI, fromJ, toJ } = this.span(minX, minY, maxX, maxY);
+		for (let j = fromJ; j <= toJ; j++) {
+			const row = j * this.wide;
+			if (toI >= fromI && this.start[row + fromI] !== this.start[row + toI + 1]) return true;
+		}
+		return false;
 	}
 
 	/** How far down a course's water a place on it lies, in meters. */
@@ -188,17 +272,26 @@ export class CourseIndex {
 	 * point of that water. A course that only ends near the point, with none of its water
 	 * beside it, is not counted: past the end of a river nothing is carried onto it.
 	 */
-	near(x: number, y: number, withinM: number): Hit[] {
-		const best = new Map<number, Hit>();
-		const seen = new Set<number>();
-		const { ends, bucketM } = this;
-		const toI = Math.floor((x + withinM) / bucketM);
-		const toJ = Math.floor((y + withinM) / bucketM);
-		for (let j = Math.floor((y - withinM) / bucketM); j <= toJ; j++) {
-			for (let i = Math.floor((x - withinM) / bucketM); i <= toI; i++) {
-				for (const s of this.buckets.get(bucketKey(i, j)) ?? []) {
-					if (seen.has(s)) continue;
-					seen.add(s);
+	near(x: number, y: number, withinM: number): readonly Hit[] {
+		const { ends, start, members, measuredIn, foundIn } = this;
+		const { nearestAway, nearestAt, nearestX, nearestY } = this;
+		this.lookup += 1;
+		const { lookup } = this;
+		let found: number[] | undefined;
+		const { fromI, toI, fromJ, toJ } = this.span(
+			x - withinM,
+			y - withinM,
+			x + withinM,
+			y + withinM,
+		);
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				const bucket = j * this.wide + i;
+				const end = start[bucket + 1] ?? 0;
+				for (let member = start[bucket] ?? 0; member < end; member++) {
+					const s = members[member] ?? 0;
+					if (measuredIn[s] === lookup) continue;
+					measuredIn[s] = lookup;
 					const ax = ends[s * STRETCH_VALUES] ?? 0;
 					const ay = ends[s * STRETCH_VALUES + 1] ?? 0;
 					const dx = (ends[s * STRETCH_VALUES + 2] ?? 0) - ax;
@@ -213,33 +306,93 @@ export class CourseIndex {
 					const away = distance(x - onX, y - onY);
 					if (away > withinM) continue;
 					const course = this.courseOf[s] ?? 0;
-					const held = best.get(course);
-					if (held && held.distance <= away) continue;
-					const at = (this.pointOf[s] ?? 0) + along;
-					best.set(course, { course, at, x: onX, y: onY, distance: away, down: 0 });
+					if (foundIn[course] !== lookup) {
+						foundIn[course] = lookup;
+						found ??= [];
+						found.push(course);
+					} else if ((nearestAway[course] ?? 0) <= away) {
+						continue;
+					}
+					nearestAway[course] = away;
+					nearestAt[course] = (this.pointOf[s] ?? 0) + along;
+					nearestX[course] = onX;
+					nearestY[course] = onY;
 				}
 			}
 		}
+		if (!found) return NO_HITS;
 		const hits: Hit[] = [];
-		for (const hit of best.values()) {
-			if (hit.at <= (this.firstWet[hit.course] ?? 0) || hit.at >= (this.lastWet[hit.course] ?? 0)) {
-				continue;
-			}
-			hit.down = this.downAt(hit.course, hit.at);
-			hits.push(hit);
+		for (const course of found) {
+			const at = nearestAt[course] ?? 0;
+			if (at <= (this.firstWet[course] ?? 0) || at >= (this.lastWet[course] ?? 0)) continue;
+			hits.push({
+				course,
+				at,
+				x: nearestX[course] ?? 0,
+				y: nearestY[course] ?? 0,
+				distance: nearestAway[course] ?? 0,
+				down: this.downAt(course, at),
+			});
 		}
 		return hits.sort((a, b) => a.course - b.course);
+	}
+
+	/** Nothing marked yet, for `markNear` to mark in. */
+	marks(): WaterMarks {
+		return {
+			buckets: new Uint8Array(this.wide * this.high),
+			courses: new Uint8Array(this.courses.length),
+		};
+	}
+
+	/**
+	 * Marks the courses with water in the buckets `near` reads for a point: whatever it finds
+	 * there is theirs, whatever other water the index holds.
+	 */
+	markNear(x: number, y: number, withinM: number, marks: WaterMarks): void {
+		const { start, members, courseOf } = this;
+		const { fromI, toI, fromJ, toJ } = this.span(
+			x - withinM,
+			y - withinM,
+			x + withinM,
+			y + withinM,
+		);
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				const bucket = j * this.wide + i;
+				if (marks.buckets[bucket] === 1) continue;
+				marks.buckets[bucket] = 1;
+				const end = start[bucket + 1] ?? 0;
+				for (let member = start[bucket] ?? 0; member < end; member++) {
+					marks.courses[courseOf[members[member] ?? 0] ?? 0] = 1;
+				}
+			}
+		}
+	}
+
+	/** Adds what the index reads of each marked course to a fingerprint, in the courses' order. */
+	addMarked(print: Fingerprint, marks: WaterMarks): void {
+		for (const [c, course] of this.courses.entries()) {
+			if (marks.courses[c] === 1) print.addString(courseRead(course));
+		}
 	}
 
 	/** How far a point lies from the nearest water, or `withinM` when none is that near. */
 	distance(x: number, y: number, withinM: number): number {
 		let nearest = withinM * withinM;
-		const { ends, bucketM } = this;
-		const toI = Math.floor((x + withinM) / bucketM);
-		const toJ = Math.floor((y + withinM) / bucketM);
-		for (let j = Math.floor((y - withinM) / bucketM); j <= toJ; j++) {
-			for (let i = Math.floor((x - withinM) / bucketM); i <= toI; i++) {
-				for (const s of this.buckets.get(bucketKey(i, j)) ?? []) {
+		const { ends, start, members } = this;
+		const { fromI, toI, fromJ, toJ } = this.span(
+			x - withinM,
+			y - withinM,
+			x + withinM,
+			y + withinM,
+		);
+		for (let j = fromJ; j <= toJ; j++) {
+			for (let i = fromI; i <= toI; i++) {
+				const bucket = j * this.wide + i;
+				const end = start[bucket + 1] ?? 0;
+				for (let member = start[bucket] ?? 0; member < end; member++) {
+					const s = members[member] ?? 0;
 					const ax = ends[s * STRETCH_VALUES] ?? 0;
 					const ay = ends[s * STRETCH_VALUES + 1] ?? 0;
 					const dx = (ends[s * STRETCH_VALUES + 2] ?? 0) - ax;
@@ -370,7 +523,7 @@ function divided(ring: Path64, index: CourseIndex, view: SnapView): number[] {
  */
 function carriedOnto(
 	points: readonly number[],
-	hits: readonly Hit[][],
+	hits: readonly (readonly Hit[])[],
 	{ snapM, easeM, quantumM }: SnapView,
 ): (Hit | undefined)[] {
 	const count = points.length / 2;
@@ -547,13 +700,19 @@ function drawnToward(
 	return most > next ? { toward, pull: (most - next) / (1 - next) } : undefined;
 }
 
-/** A ring carried onto the watercourses near it: nothing where none of it is near any. */
-function snapRing(ring: Path64, index: CourseIndex, view: SnapView): Path64 | undefined {
+/**
+ * A ring carried onto the watercourses near it, given its points as `divided` leaves them:
+ * nothing where none of it is near any.
+ */
+function snapRing(
+	points: readonly number[],
+	index: CourseIndex,
+	view: SnapView,
+): Path64 | undefined {
 	const { quantumM, snapM, easeM } = view;
 	const reachM = snapM + easeM;
-	const points = divided(ring, index, view);
 	const count = points.length / 2;
-	const hits: Hit[][] = [];
+	const hits: (readonly Hit[])[] = [];
 	let any = false;
 	for (let k = 0; k < count; k++) {
 		const found = index.near(points[k * 2] ?? 0, points[k * 2 + 1] ?? 0, reachM);
@@ -615,15 +774,70 @@ function snapRing(ring: Path64, index: CourseIndex, view: SnapView): Path64 | un
 	return out.length >= MIN_RING_POINTS ? out : [];
 }
 
+/** What carrying an outline reads, worked out before any of it is carried. */
+export interface SnapReads {
+	/** Each ring's points in meters, as `divided` leaves them; none where nothing is carried. */
+	rings: readonly (readonly number[])[];
+	/**
+	 * A digest of the outline, of those points and of the water near them: the courses with
+	 * water in any bucket a point looks into, each as the index reads it, in their order. An
+	 * outline with equal reads is carried alike, whatever other water there is and however the
+	 * courses are numbered.
+	 */
+	digest: string;
+}
+
+/** What carrying an outline onto some water reads of the two. */
+export function snapReads(outline: Paths64, index: CourseIndex, view: SnapView): SnapReads {
+	const print = new Fingerprint()
+		.addNumber(view.quantumM)
+		.addNumber(view.snapM)
+		.addNumber(view.easeM)
+		.add(outline.length);
+	for (const ring of outline) {
+		print.add(ring.length);
+		for (const point of ring)
+			print
+				.add(point.x)
+				.add(point.y)
+				.add(point.z ?? 0);
+	}
+	if (!(view.snapM > 0)) return { rings: [], digest: print.digest() };
+	const reachM = view.snapM + view.easeM;
+	const marks = index.marks();
+	const rings = outline.map((ring) => {
+		const points = divided(ring, index, view);
+		// Which edges were divided shows in the points alone: an edge is divided where any water
+		// lies in the box around it, however far from the edge itself.
+		print.add(points.length);
+		for (let k = 0; k + 1 < points.length; k += 2) {
+			const x = points[k] ?? 0;
+			const y = points[k + 1] ?? 0;
+			print.addNumber(x).addNumber(y);
+			index.markNear(x, y, reachM, marks);
+		}
+		return points;
+	});
+	index.addMarked(print, marks);
+	return { rings, digest: print.digest() };
+}
+
 /**
  * An outline with its edges on the watercourses they were painted near. An outline no part of
- * which is near any water is the very object it was.
+ * which is near any water is the very object it was. `reads` is what `snapReads` says of the
+ * three, where it was asked already.
  */
-export function snapOutline(outline: Paths64, index: CourseIndex, view: SnapView): Paths64 {
+export function snapOutline(
+	outline: Paths64,
+	index: CourseIndex,
+	view: SnapView,
+	reads?: SnapReads,
+): Paths64 {
 	if (!(view.snapM > 0)) return outline;
+	const { rings: divided } = reads ?? snapReads(outline, index, view);
 	let changed = false;
-	const rings = outline.map((ring) => {
-		const snapped = snapRing(ring, index, view);
+	const rings = outline.map((ring, r) => {
+		const snapped = snapRing(divided[r] ?? [], index, view);
 		changed ||= snapped !== undefined;
 		return snapped ?? ring;
 	});

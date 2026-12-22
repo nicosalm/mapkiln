@@ -192,6 +192,32 @@ describe('cover', () => {
 		expect(new Map(onRange)).toEqual(new Map(fresh));
 	});
 
+	it('leaves a tile the very tile it was where the ground beside it changed and its cover did not', () => {
+		const cache = new CoverCache();
+		const classes = [forest(disc(0, 0, FOREST_RADIUS_M * 1.5), { maxHeightM: 4_000 })];
+		const onPlains = coverTiles(plains, classes, options, cache);
+		// A range on some of the forest's tiles: those beside them read its first cells and no more.
+		const range = heightsOf(disc(FOREST_RADIUS_M, 0, TILE_M / 4));
+		const raised = [...range.tiles].filter(([id, tile]) => plains.tiles.get(id) !== tile);
+		const beside = (ti: number, tj: number) =>
+			raised.some(([, tile]) => Math.abs(tile.ti - ti) + Math.abs(tile.tj - tj) === 1);
+		const onRange = coverTiles(range, classes, options, cache);
+		let keptBeside = 0;
+		for (const [id, tile] of onRange) {
+			const was = onPlains.get(id);
+			const same =
+				was !== undefined && tile.canopy.every((amount, cell) => amount === was.canopy[cell]);
+			expect(tile === was).toBe(same);
+			expect(tile.fingerprint === was?.fingerprint).toBe(same);
+			const [ti = 0, tj = 0] = id.split(',').map(Number);
+			if (same && beside(ti, tj)) keptBeside += 1;
+		}
+		expect(keptBeside).toBeGreaterThan(0);
+		expect(new Map(onRange)).toEqual(
+			new Map(coverTiles(range, classes, options, new CoverCache())),
+		);
+	});
+
 	// Every class was drawn as a mask over the whole region, and every tile read of it, on every
 	// derive that changed the ground, whether or not any cover had been painted.
 	it('draws a class’s mask once for as long as its outline stands, and gives what a fresh run gives', () => {

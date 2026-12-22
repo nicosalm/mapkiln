@@ -374,6 +374,20 @@ describe('whose land a tile’s ground is', () => {
 		expect(after).toEqual(tilesOf(patched, all));
 	});
 
+	it('is the very answer it was when only the ground under the same tiles changed', () => {
+		const cache = new RealmCache();
+		const first = tilesOf(made, ground(Object.values(spots)), POLITIES, cache);
+		// Other heights on the same tiles: nothing here reads them.
+		expect(tilesOf(made, ground(Object.values(spots)), POLITIES, cache)).toBe(first);
+		expect(cache.worked).toBe(4);
+		// One tile fewer, and the tiles in another order: each is another ground to work out.
+		const fewer = ground(Object.values(spots).slice(1));
+		expect(tilesOf(made, fewer, POLITIES, cache)).not.toBe(first);
+		const turned = ground(Object.values(spots).reverse());
+		const after = tilesOf(made, turned, POLITIES, cache);
+		expect([...after.keys()]).toEqual([...tilesOf(made, turned).keys()]);
+	});
+
 	it('gives a tile a new key when a realm on it changes color, and leaves the others be', () => {
 		const cache = new RealmCache();
 		const all = ground(Object.values(spots));

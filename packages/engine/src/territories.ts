@@ -1,9 +1,9 @@
 // Territories (DATA_MODEL §4.2, §6 step 6): the land polities hold. The political layer is
 // painted like any area layer, each stroke giving ground to one polity or clearing it, so no
 // two hold the same ground. What was painted for each polity is carried onto the watercourses
-// it was painted near (see `snap.ts`), then cut to the land. That is worked out again on every
-// derive, so a river the land moves takes the border with it, and no sliver is left between
-// them.
+// it was painted near (see `snap.ts`), then cut to the land. A river the land moves takes the
+// border with it, and no sliver is left between them. A territory is carried again only when
+// the water its own outline reads has changed.
 import type { ClassId } from '@map/packs';
 import {
 	FillRule,
@@ -24,7 +24,7 @@ import {
 	namedArea,
 } from './named-area';
 import { SegmentIndex } from './segments';
-import { type CourseIndex, courseIndex, snapOutline } from './snap';
+import { type CourseIndex, courseIndex, snapOutline, snapReads } from './snap';
 import type { Watercourse } from './terrain/watercourses';
 import type { EdgeCarry, WorldEdge } from './world-edge';
 
@@ -133,6 +133,8 @@ interface Held {
 	/** What was painted for it, and that carried onto the watercourses. */
 	painted: Paths64;
 	water: CourseIndex;
+	/** What carrying it read of the two (`SnapReads.digest`): while that stands, so does `snapped`. */
+	reads: string;
 	snapped: Paths64;
 	/** The rings of the coast near enough to cut it, and what they leave of it. */
 	coast: Path64[];
@@ -226,13 +228,20 @@ export function territories(
 		if (!known.has(id)) continue;
 		const before = cache.held.get(id);
 		let snapped = before?.snapped;
+		let reads = before?.reads;
 		if (!before || before.painted !== region || before.water !== water) {
-			const carried = snapOutline(region, water, snap);
-			cache.snapped += 1;
-			// Carried to where it was, it is the outline it was: nothing that reads it works again.
-			snapped = before && sameRings(before.snapped, carried) ? before.snapped : carried;
+			// Other water, or other paint, may be the same where this outline reads it: a river far
+			// from it has moved, or one beside it runs wider.
+			const read = snapReads(region, water, snap);
+			reads = read.digest;
+			if (!before || before.reads !== reads) {
+				const carried = snapOutline(region, water, snap, read);
+				cache.snapped += 1;
+				// Carried to where it was, it is the outline it was: nothing that reads it works again.
+				snapped = before && sameRings(before.snapped, carried) ? before.snapped : carried;
+			}
 		}
-		if (!snapped) continue;
+		if (!snapped || reads === undefined) continue;
 		const bounds = getBoundsPaths(snapped);
 		const coast = land.filter((_, index) => {
 			const ring = coastBounds[index];
@@ -245,7 +254,7 @@ export function territories(
 			outline = before && sameRings(before.outline, cut) ? before.outline : cut;
 		}
 		if (!outline) continue;
-		held.set(id, { painted: region, water, snapped, coast, outline });
+		held.set(id, { painted: region, water, reads, snapped, coast, outline });
 		if (outline.length > 0) outlines.set(id, outline);
 	}
 	cache.held = held;

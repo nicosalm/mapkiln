@@ -1878,6 +1878,51 @@ Two decisions Nico took on recommendation.
 - **Tests:** the room keeping one version for each member's first edit of a day, and none for later ones; the labels in Versions; pgTAP for the flag (filed once, held after a dismissal, a link-only world passed by, the limits); the names found and passed; with four accounts in one world, the owner's Versions listing each of the others.
 - **Not run:** the word check end to end, which needs Browser Run to draw a card.
 
+## Performance: realms and tiles kept where a stroke changes nothing of them (2026-12-22)
+
+The fifth item of the pass Nico set: what a stroke on a typical world costs. The stage timings showed no hot spot, so each stroke was audited for work whose result comes out as it was: everything the caches hold was hashed before and after a stroke, and whatever had been replaced by equal content was listed. Five such wastes were taken out. The map is unchanged: the goldens stand, and a random walk of 480 edits over twelve seeds gave from kept caches what a derive from nothing gives, every item's key and every tile's fingerprint included.
+
+- **A realm is carried onto the rivers again only when the water its outline reads has changed.** Every realm was carried again whenever any river changed anywhere: each was kept by the whole index of the water. A carried outline is now kept by what carrying it reads (`snapReads`): its own points, and every course with water in the buckets those points look into, each told by its points and by where its water begins and ends. A river that runs wider, or one that moves far from the border, leaves the realm as it was. The water's stretches also lie in flat arrays by bucket now (`CourseIndex`): carrying the typical world's three realms takes 6 ms where it took 14, and telling what they read 0.4 ms.
+- **Realm tiles stand while only the heights under them change.** They read of the ground which tiles there are and nothing else, and were gone through one by one whenever the heights were other objects.
+- **A tile that comes out as it was is the very tile it was.** A tile of the ground, of carving or of cover was told by a fingerprint of what it was computed from. One computed again to the same heights was another tile to every stage after it, and its surface item got a new key, which the page draws again. Each is now told by a digest of what it holds (`ContentDigest`), and what it was computed from is kept beside it. A surface item's key is a digest of what it shows: an item is built from nine tiles and shows only a margin of eight of them.
+- **A tile with no relief of its own is not computed again for relief painted beside it.** Relief rises only on what is painted. The exception is a tile with a plateau in reach, which runs on under relief painted against it.
+- **A painted area cut to the land again is the very area it was where it comes out the same**, so the masks drawn from it are not made again.
+
+**A stroke in the engine, by turns with the commit before** (Apple M1 Pro, Node 26; `pnpm --filter @map/engine perf`, three rounds, medians of five; the tiles are those whose surface item has a new key, which the page draws again)
+
+| World   | Edit            | Before            | After             | Tiles drawn again |
+| ------- | --------------- | ----------------- | ----------------- | ----------------- |
+| Typical | Mountain stroke | 131 to 137 ms     | 110 to 111 ms     | 17 where 60       |
+|         | Land stroke     | 193 to 201 ms     | 189 to 198 ms     | 41 where 82       |
+|         | Forest stroke   | 22 ms             | 22 to 23 ms       | 6 where 16        |
+|         | Realm's stroke  | 45 to 48 ms       | 35 to 36 ms       | 11, as before     |
+| Heavy   | Mountain stroke | 354 to 371 ms     | 286 to 297 ms     | 6 where 54        |
+|         | Land stroke     | 1,108 to 1,134 ms | 1,089 to 1,104 ms | 35 where 64       |
+|         | Forest stroke   | 167 to 171 ms     | 167 to 169 ms     | 6 where 20        |
+|         | Realm's stroke  | 129 to 137 ms     | 123 to 126 ms     | 8, as before      |
+|         | Peak moved      | 454 to 473 ms     | 395 to 407 ms     | not counted       |
+
+A first open hashes every tile once: its surface stage takes 57 to 66 ms where 48 on the typical world and 109 to 119 where 89 on the heavy one, within what a first open varies by from run to run (1.7 and 6.7 s).
+
+**A stroke in the browser** (built app, the same machine; `PERF=1 pnpm --filter web test:e2e edit.perf`, by turns with the commit before, medians of five; ms)
+
+| World   | Edit            | Shown, before  | Shown, now     | The worker's derive, before | Now            | The page once answered, before | Now      |
+| ------- | --------------- | -------------- | -------------- | --------------------------- | -------------- | ------------------------------ | -------- |
+| Typical | Mountain stroke | 133 to 134     | 98 to 99       | 112 to 113                  | 88 to 89       | 14                             | 5        |
+|         | Land stroke     | 186 to 197     | 172 to 174     | 153 to 162                  | 150 to 151     | 22 to 24                       | 15       |
+|         | Forest stroke   | 32 to 33       | 32             | 22 to 24                    | 23 to 24       | 4 to 5                         | 2        |
+| Heavy   | Mountain stroke | 361 to 371     | 294            | 306 to 307                  | 250 to 253     | 24 to 26                       | 12 to 13 |
+|         | Land stroke     | 1,097 to 1,180 | 1,064 to 1,078 | 1,024 to 1,106              | 1,000 to 1,014 | 36 to 38                       | 29       |
+|         | Forest stroke   | 200 to 203     | 197 to 206     | 160 to 161                  | 162 to 170     | 14 to 15                       | 11 to 12 |
+
+**Against PLAN §2.** On a typical world a mountain stroke now meets the 100 ms a regional edit has: the worker derives it in 88 to 89 ms, and it shows 98 to 99 ms after the pointer is released. A land stroke still misses, at 150 ms in the worker and about 173 until it shows. Its coast (20 ms), heights (31), rivers (21) and carving (14) are work the audit found no waste in; of its realms (29) about 8 ms is the cutting and carrying named below, and of its names (14) a few are set again as they were. A peak moved takes about what it did on a typical world (215 to 231 ms in Node, where 225 to 231). On the heavy world every stroke misses, as before.
+
+**Left, each in DEFERRED:** a realm is still cut to the land again whenever the coast changes anywhere on its landmass (134 ms for twelve realms on the heavy world, ten of them for nothing), and carried again when a river beside it changed anywhere along its length; a land stroke sets a few names again as they were.
+
+**Tests:** 23 new in the engine, 660 in all. A carried outline's reads: they stand while a river far off comes, goes or moves and while one beside the outline runs wider, they change when it moves or begins farther down, and equal reads carry alike over random waters and changes (a property). The water's index against a measure of every stretch (a property). Territories carried again only where the water they read changed, and not for another polity's stroke that only comes near. Realm tiles the very answer under other heights. A tile of the ground, of carving and of cover the very tile it was where it comes out the same, with what it read remembered; no tile computed again for relief beside it, and one computed again for relief against its plateau. A surface item with a new key only where what it shows changed, in the stage and through a mountain and a forest stroke of a whole derive, with the keys a derive from nothing gives. The digest: any one bit of any value tells, a field that starts off a word reads as one that does not, an absent field reads apart from an empty one. Each key was also broken on purpose (the rivers left out of the reads; a field left out of each tile's digest) to see tests fail: at least one did each time.
+
+**Checked** in a clean copy of d969cf7 with these files: Biome, every package's type check and tests, the renderer's GPU tests (92) and the end-to-end suite (63 passed and 43 skipped, with the local database's key in the copy). One engine test fails about one run in nine, on d969cf7 itself too: a property of the brush's stroke shape (`stroke.test.ts`; fast-check's seed 18889404 replays it), where a hole comes out as a ring of its own. It is not from these changes.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.

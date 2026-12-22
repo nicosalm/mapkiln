@@ -464,6 +464,14 @@ function fieldsOf(
 	};
 }
 
+/** Whether two grounds hold the very same tiles, in the same order. */
+function sameTiles(a: Heights, b: Heights): boolean {
+	if (a.tiles.size !== b.tiles.size) return false;
+	const others = b.tiles.keys();
+	for (const key of a.tiles.keys()) if (others.next().value !== key) return false;
+	return true;
+}
+
 /**
  * The realms of every tile of the ground near a territory's edge. A tile is worked out from
  * the edges in the buckets it reads and the colors of their holders; while those stand it is
@@ -490,7 +498,15 @@ export function realmTiles(
 	});
 	const viewReads = JSON.stringify([view, heights.cellM, ids, [...colors]]);
 	const { last } = cache;
-	if (last && last.made === made && last.heights === heights && last.view === viewReads) {
+	// Of the ground only which tiles there are is read, and their order: heights that changed
+	// under the same tiles change nothing here.
+	if (
+		last &&
+		last.made === made &&
+		last.view === viewReads &&
+		(last.heights === heights || sameTiles(last.heights, heights))
+	) {
+		cache.last = { ...last, heights };
 		return last.tiles;
 	}
 	const { cellM } = heights;

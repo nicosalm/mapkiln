@@ -245,20 +245,22 @@ describe('areas on land', () => {
 		expect(second.get('forest')).toBe(first.get('forest'));
 		expect(second.get('scrub')).not.toBe(first.get('scrub'));
 		expect(caches.cuts).toBe(3);
-		// The eastern island grows: only what is painted on it is cut again.
+		// The eastern island grows: only what is painted on it is cut again, and it comes out the
+		// very area it was.
 		const third = areasOnLand(more, [west, island(700_000, 300_000)], FRAME, caches);
 		expect(third.get('forest')).toBe(second.get('forest'));
-		expect(third.get('scrub')).not.toBe(second.get('scrub'));
+		expect(third.get('scrub')).toBe(second.get('scrub'));
 		expect(caches.cuts).toBe(4);
+		// The island shrinks to less than its scrub: the scrub is cut to it.
+		const small = island(700_000, 90_000);
+		const shrunk = areasOnLand(more, [west, small], FRAME, caches);
+		expect(shrunk.get('forest')).toBe(third.get('forest'));
+		expect(shrunk.get('scrub')).not.toBe(third.get('scrub'));
+		expect(caches.cuts).toBe(5);
 		// A new island far from both: nothing painted is cut again.
-		const fourth = areasOnLand(
-			more,
-			[west, island(700_000, 300_000), island(2_000_000)],
-			FRAME,
-			caches,
-		);
-		expect(fourth.get('forest')).toBe(third.get('forest'));
-		expect(fourth.get('scrub')).toBe(third.get('scrub'));
-		expect(caches.cuts).toBe(4);
+		const fourth = areasOnLand(more, [west, small, island(2_000_000)], FRAME, caches);
+		expect(fourth.get('forest')).toBe(shrunk.get('forest'));
+		expect(fourth.get('scrub')).toBe(shrunk.get('scrub'));
+		expect(caches.cuts).toBe(5);
 	});
 });

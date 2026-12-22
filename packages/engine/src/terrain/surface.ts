@@ -9,7 +9,8 @@ import {
 	type SurfaceItem,
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
-import type { RealmTiles } from '../realms';
+import { ContentDigest } from '../content-digest';
+import type { RealmTile, RealmTiles } from '../realms';
 import { COVER_KINDS, type Cover, type CoverKind } from './cover';
 import { type Heights, type HeightTile, tileKey } from './heightfield';
 
@@ -42,14 +43,25 @@ export interface SurfaceReach {
 	politicalM: number;
 }
 
+/** What an item was last built from, and what its ground then came to. */
+interface Built {
+	/** The tiles its ground is built from: its own and those around it, with their cover. */
+	ground: string;
+	/** Its realms' key; empty where no realm's edge comes near. */
+	realms: string;
+	/** A digest of the ground it holds: see `groundDigest`. */
+	holds: string;
+}
+
 /** Surface items as last built, reused while a tile and its neighbors are unchanged. */
 export class SurfaceCache {
 	items = new Map<string, SurfaceItem>();
 	/**
-	 * What each item's ground was built from, by tile: while that stands, a change in who
-	 * holds the tile keeps the ground it had.
+	 * What each item was built from, by tile. While its ground stands, a change in who holds the
+	 * tile keeps the ground it had; and an item built again that comes out as it was is the very
+	 * item it was, key and all, so no backend draws it again.
 	 */
-	grounds = new Map<string, string>();
+	built = new Map<string, Built>();
 	/**
 	 * Everything the items were last built from, and the list of them: while all of it is the
 	 * very same, so is the list, and no tile is looked at. A change to what the surface does
@@ -92,14 +104,10 @@ function over(low: Float32Array | undefined, sand: Float32Array | undefined): Fl
 	return sand.map((value, cell) => (value > 0 ? -value : (low?.[cell] ?? 0)));
 }
 
-function buildItem(
-	tile: HeightTile,
-	heights: Heights,
-	cover: GroundCover,
-	realms: RealmTiles,
-	key: string,
-	provenance: string[],
-): SurfaceItem {
+/** A tile's ground as the scene carries it: everything of an item but its realms, its key and its provenance. */
+type ItemGround = Omit<SurfaceItem, 'realms' | 'key' | 'provenance'>;
+
+function buildGround(tile: HeightTile, heights: Heights, cover: GroundCover): ItemGround {
 	const samples = new Float32Array(S * S);
 	// Beyond every kept tile lies open water.
 	const inland = new Float32Array(S * S).fill(-heights.offshoreCells);
@@ -126,7 +134,6 @@ function buildItem(
 	}
 	let maxHeightM = 0;
 	for (const height of samples) if (height > maxHeightM) maxHeightM = height;
-	const held = realms.get(tileKey(tile.ti, tile.tj));
 	return {
 		kind: 'surface',
 		id: `surface/${tile.ti},${tile.tj}`,
@@ -138,11 +145,30 @@ function buildItem(
 		...(canopy ? { canopy } : {}),
 		...(flat ? { flat } : {}),
 		...(tile.rivers ? { rivers: tile.rivers } : {}),
-		...(held ? { realms: held.realms } : {}),
 		maxHeightM,
-		provenance,
-		key,
 	};
+}
+
+/**
+ * A digest of the ground an item holds, to the last bit. An item is built from nine tiles and
+ * shows only a margin of eight of them: one built again because a tile beside it changed away
+ * from their shared edge comes out as it was.
+ */
+function groundDigest({ cellM, heights, inland, canopy, flat, rivers }: ItemGround): string {
+	return new ContentDigest()
+		.addNumber(cellM)
+		.addField(heights)
+		.addField(inland)
+		.addField(canopy)
+		.addField(flat)
+		.addField(rivers?.stretches)
+		.addField(rivers?.near)
+		.digest();
+}
+
+/** An item's key: the ground it holds and the realms on it. Equal keys mean the same picture. */
+function keyOf(holds: string, realms: RealmTile | undefined): string {
+	return realms ? new Fingerprint().addString(holds).addString(realms.key).digest() : holds;
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -182,7 +208,7 @@ export function surfaceItems(
 	// Cover never spreads beyond what was painted: a tile only carries a margin of its neighbors.
 	const coverReachM = SURFACE_MARGIN * heights.cellM;
 	const items = new Map<string, SurfaceItem>();
-	const grounds = new Map<string, string>();
+	const built = new Map<string, Built>();
 	const ordered = [...heights.tiles.values()].sort((a, b) => a.tj - b.tj || a.ti - b.ti);
 	for (const tile of ordered) {
 		// A tile's provenance is the strokes near enough to have shaped it, so a stroke far
@@ -202,8 +228,7 @@ export function surfaceItems(
 			...near(sources.cover, coverReachM),
 			...near(sources.political, reach.politicalM),
 		];
-		// The key is what the tile shows, and nothing else: a stroke that changes nothing here
-		// must not make a backend draw the tile again.
+		// What the item is built from: the tiles it reads, and its realms.
 		const fingerprint = new Fingerprint();
 		for (let dj = -1; dj <= 1; dj++) {
 			for (let di = -1; di <= 1; di++) {
@@ -216,29 +241,40 @@ export function surfaceItems(
 		}
 		const id = tileKey(tile.ti, tile.tj);
 		const ground = fingerprint.digest();
-		grounds.set(id, ground);
 		const held = realms.get(id);
-		// A tile no realm's edge comes near is keyed by its ground alone, as it always was.
-		const key = held ? fingerprint.addString(held.key).digest() : ground;
 		const previous = cache.items.get(id);
-		if (previous?.key !== key) {
-			if (previous && cache.grounds.get(id) === ground) {
-				// The same ground under other realms: its heights and cover are the arrays they were.
-				const { realms: _, ...rest } = previous;
-				items.set(id, { ...rest, ...(held ? { realms: held.realms } : {}), key, provenance });
-			} else {
-				items.set(id, buildItem(tile, heights, cover, realms, key, provenance));
-			}
-		} else if (sameIds(previous.provenance, provenance)) {
-			items.set(id, previous);
+		const from = previous && cache.built.get(id);
+		let item: SurfaceItem;
+		let holds: string;
+		if (previous && from && from.ground === ground && from.realms === (held?.key ?? '')) {
+			item = previous;
+			holds = from.holds;
 		} else {
-			// The same picture, from other strokes: one that changed nothing here, or one undone.
-			items.set(id, { ...previous, provenance });
+			let shown: ItemGround;
+			if (previous && from && from.ground === ground) {
+				// The same ground under other realms: its heights and cover are the arrays they were.
+				const { realms: _, key: __, provenance: ___, ...rest } = previous;
+				shown = rest;
+				holds = from.holds;
+			} else {
+				shown = buildGround(tile, heights, cover);
+				holds = groundDigest(shown);
+			}
+			// The key is what the tile shows, and nothing else: a stroke that changes nothing here
+			// must not make a backend draw the tile again.
+			const key = keyOf(holds, held);
+			item =
+				previous?.key === key
+					? previous
+					: { ...shown, ...(held ? { realms: held.realms } : {}), provenance, key };
 		}
+		built.set(id, { ground, realms: held?.key ?? '', holds });
+		// The same picture, from other strokes: one that changed nothing here, or one undone.
+		items.set(id, sameIds(item.provenance, provenance) ? item : { ...item, provenance });
 	}
 	const list = [...items.values()];
 	cache.items = items;
-	cache.grounds = grounds;
+	cache.built = built;
 	cache.last = { heights, cover, realms, sources, reach, list };
 	return list;
 }

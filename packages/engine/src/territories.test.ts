@@ -265,6 +265,45 @@ describe('territories', () => {
 		expect(edited).toEqual(derived([WEST, EAST, more], [STRAIGHT, elsewhere]));
 	});
 
+	it('are carried again only where the water an outline reads has changed', () => {
+		// The west and the east meet on the river; the north lies across both, far from any water.
+		const north = paint('e_a', box(-ISLAND_M * 2, -ISLAND_M * 2, ISLAND_M * 2, -ISLAND_M * 0.8));
+		const south = river(() => 0, -ISLAND_M * 0.5);
+		const cache = new TerritoryCache();
+		const first = derived([WEST, EAST, north], [south], cache);
+		expect(cache.snapped).toBe(3);
+		// The river runs wider, and another rises far from every border: nothing is carried again.
+		const wider = { ...south, halves: south.halves.map((half) => half * 2) };
+		const elsewhere = river(() => -400_000, -100_000, 100_000);
+		expect(derived([WEST, EAST, north], [wider, elsewhere], cache)).toBe(first);
+		expect(cache.snapped).toBe(3);
+		// It bends where the west and the east meet: those two are carried again, the north is not.
+		const bent = river((y) => (y > 200_000 ? 30_000 : 0), -ISLAND_M * 0.5);
+		const moved = derived([WEST, EAST, north], [bent, elsewhere], cache);
+		expect(cache.snapped).toBe(5);
+		expect(moved.outlines.get('e_a')).toBe(first.outlines.get('e_a'));
+		expect(moved.outlines.get('e_west')).not.toBe(first.outlines.get('e_west'));
+		expect(moved).toEqual(derived([WEST, EAST, north], [bent, elsewhere]));
+	});
+
+	it('are not carried again when a stroke for another polity only comes near what they hold', () => {
+		const round = paint('e_a', circle(-200_000, 0, 150_000));
+		const cache = new TerritoryCache();
+		const first = derived([round], [STRAIGHT], cache);
+		expect(cache.snapped).toBe(1);
+		const painted = cache.areas.fold.fold([round], FRAME).get('e_a');
+		// In a corner of the box around the round realm, clear of its ground: the fold cuts its
+		// paint again, to what it was.
+		const corner = paint('e_b', box(-340_000, -140_000, -330_000, -130_000));
+		const second = derived([round, corner], [STRAIGHT], cache);
+		const cutAgain = cache.areas.fold.fold([round, corner], FRAME).get('e_a');
+		expect(cutAgain).not.toBe(painted);
+		expect(cutAgain).toEqual(painted);
+		expect(cache.snapped).toBe(2);
+		expect(second.outlines.get('e_a')).toBe(first.outlines.get('e_a'));
+		expect(second).toEqual(derived([round, corner], [STRAIGHT]));
+	});
+
 	it('stay a partition of the land, with ground far from any watercourse as it was painted, whatever is painted', () => {
 		const stroke = fc.record({
 			holder: fc.constantFrom('e_a', 'e_b', 'e_c', null),

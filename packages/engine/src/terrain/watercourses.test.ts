@@ -840,6 +840,34 @@ describe('the ground carved by watercourses', () => {
 		expect(differing.map(([id]) => id)).toEqual([]);
 	});
 
+	it('leaves a tile the very tile it was where a course moves by less than the ground tells', () => {
+		const wetPoints = ({ halves }: Watercourse) => halves.filter((half) => half > 0).length;
+		const longest = courses.reduce((a, b) => (wetPoints(b) > wetPoints(a) ? b : a));
+		// A hair's breadth: far less than single precision tells of a height or of where water runs.
+		const HAIR_M = 1e-7;
+		const course = longest.course.map((value) => value + HAIR_M);
+		const moved = courses.map((each) => (each === longest ? { ...longest, course } : each));
+		const cache = new RiverCache();
+		const first = carved(ground, courses, options, cache);
+		const second = carved(ground, moved, options, cache);
+		expect(second).not.toBe(first);
+		let alongIt = 0;
+		for (const [id, tile] of second.tiles) {
+			const was = first.tiles.get(id);
+			const same =
+				was !== undefined &&
+				tile.heights.every((height, cell) => height === was.heights[cell]) &&
+				JSON.stringify([tile.clear, tile.rivers]) === JSON.stringify([was.clear, was.rivers]);
+			expect(tile === was).toBe(same);
+			if (same && tile.rivers) alongIt += 1;
+		}
+		expect(alongIt).toBeGreaterThan(0);
+		const fresh = carved(ground, moved, options, new RiverCache());
+		for (const [id, tile] of fresh.tiles) {
+			expect(second.tiles.get(id)?.fingerprint).toBe(tile.fingerprint);
+		}
+	});
+
 	it('is the ground itself where there are no courses', () => {
 		expect(carved(ground, [], options, new RiverCache())).toBe(ground);
 	});

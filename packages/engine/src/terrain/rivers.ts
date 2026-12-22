@@ -6,6 +6,7 @@
 import type { WatercourseGenerator } from '@map/packs';
 import { RIVERS, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
 import { Fingerprint } from '@map/shared';
+import { ContentDigest } from '../content-digest';
 import { smoothstep } from '../math';
 import { type Heights, type HeightTile, tileKey } from './heightfield';
 import type { Watercourse } from './watercourses';
@@ -37,9 +38,8 @@ export interface RiverOptions {
 	metersPerMm: number;
 }
 
-/** Carved tiles from previous runs, reused when a tile's fingerprint matches. */
+/** Carved tiles from previous runs, reused while what a tile is carved from stands. */
 export class RiverCache {
-	tiles = new Map<string, HeightTile>();
 	/** The whole result as last built: returned as is while nothing it reads has changed. */
 	last?: { ground: Heights; courses: readonly Watercourse[]; heights: Heights };
 	/**
@@ -59,6 +59,8 @@ interface Settled {
 	key: string;
 	/** The tile as carved, or nothing where no course came near and the ground stands as it was. */
 	carved: HeightTile | undefined;
+	/** A digest of what it was carved from: the ground, and the stretches near it and cut along. */
+	reads?: string;
 }
 
 interface CourseSpan {
@@ -364,7 +366,6 @@ function tileRivers(tile: HeightTile, cellM: number, stretches: Stretches): Tile
 /** A tile with its ground carved by the courses near it, and the water it carries. */
 function carveTile(
 	tile: HeightTile,
-	fingerprint: string,
 	cellM: number,
 	cut: Stretches,
 	/** The stretches of `cut` the tile is cut along: what `cutAlong` gives. */
@@ -452,6 +453,14 @@ function carveTile(
 		}
 	}
 	const rivers = tileRivers(tile, cellM, drawn);
+	// The ground it was carved from, and what carving made of it.
+	const fingerprint = new ContentDigest()
+		.addString(tile.fingerprint)
+		.addField(heights)
+		.addField(clear)
+		.addField(rivers?.stretches)
+		.addField(rivers?.near)
+		.digest();
 	return { ...tile, fingerprint, heights, clear, ...(rivers ? { rivers } : {}) };
 }
 
@@ -520,7 +529,6 @@ export function carved(
 	cache: RiverCache,
 ): Heights {
 	if (courses.length === 0) {
-		cache.tiles.clear();
 		cache.settled.clear();
 		cache.last = undefined;
 		return ground;
@@ -544,38 +552,46 @@ export function carved(
 	const key = new Fingerprint().addString(JSON.stringify({ generator, metersPerMm })).digest();
 	const near = coursesByTile(courses, cellM, reachM, cache.spans);
 	const tiles = new Map<string, HeightTile>();
-	const kept = new Map<string, HeightTile>();
 	const settled = new Map<string, Settled>();
 	for (const [id, tile] of ground.tiles) {
 		const nearby = near.get(id) ?? NO_COURSES;
 		const held = cache.settled.get(id);
 		let carvedTile: HeightTile | undefined;
+		let reads: string | undefined;
 		if (held && held.ground === tile && held.key === key && sameCourses(held.courses, nearby)) {
 			carvedTile = held.carved;
+			reads = held.reads;
 		} else {
 			const { drawn, cut } = stretches();
 			const digest = nearDigest(tile, cellM, reachM, drawn);
 			if (digest !== undefined) {
 				const along = cutAlong(tile, cellM, valleyM, cut);
-				const fingerprint = new Fingerprint()
+				reads = new Fingerprint()
 					.addString(key)
 					.addString(tile.fingerprint)
 					.addString(digest)
 					.addString(cutDigest(along, cut))
 					.digest();
-				const known = cache.tiles.get(id);
-				carvedTile =
-					known?.fingerprint === fingerprint
-						? known
-						: carveTile(tile, fingerprint, cellM, cut, along, drawn, options);
+				const known = held?.carved;
+				if (known && held?.reads === reads) {
+					carvedTile = known;
+				} else {
+					const made = carveTile(tile, cellM, cut, along, drawn, options);
+					// Carved from other stretches to the same ground and water, it is the tile it was.
+					carvedTile = known?.fingerprint === made.fingerprint ? known : made;
+				}
 			}
 		}
-		settled.set(id, { ground: tile, courses: nearby, key, carved: carvedTile });
+		settled.set(id, {
+			ground: tile,
+			courses: nearby,
+			key,
+			carved: carvedTile,
+			...(reads === undefined ? {} : { reads }),
+		});
 		tiles.set(id, carvedTile ?? tile);
-		if (carvedTile) kept.set(id, carvedTile);
 	}
 	cache.settled = settled;
-	cache.tiles = kept;
 	const heights = { ...ground, tiles };
 	cache.last = { ground, courses, heights };
 	return heights;

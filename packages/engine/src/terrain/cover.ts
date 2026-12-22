@@ -1,10 +1,12 @@
 // Ground cover as the surface carries it: per tile, how densely trees stand. Cover fades in
 // from the edge of what was painted, thins out as the land climbs and steepens, and keeps
 // clear of watercourses, so forest gives way to bare peaks and to river banks without a line.
-// Computed in tiles and reused while a tile's cover and the ground under it are unchanged.
+// Computed in tiles and reused while a tile's cover and the ground under it are unchanged. A
+// tile that comes out as it was is the very tile it was.
 import { SURFACE_TILE_CELLS } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
+import { ContentDigest } from '../content-digest';
 import { pathsDigest, pathsToRings, type WorldFrame } from '../geometry';
 import {
 	cropGrid,
@@ -39,7 +41,7 @@ export interface CoverClass {
 }
 
 export interface CoverTile {
-	/** What the tile was computed from: anything built on it depends on this. */
+	/** A digest of the cover the tile holds: equal fingerprints mean equal tiles. */
 	fingerprint: string;
 	/** How densely the cover stands at each cell, 0 to 1. */
 	canopy: Float32Array;
@@ -85,9 +87,11 @@ interface PaintedMasks {
 	near: Map<string, PaintNear>;
 }
 
-/** Tile results from previous runs, reused when a tile's fingerprint matches. */
+/** Tile results from previous runs, reused while what a tile reads stands. */
 export class CoverCache {
 	tiles = new Map<string, CoverTile>();
+	/** What each of those tiles was last computed from, by tile: the paint near it and the ground. */
+	readBy = new Map<string, string>();
 	spreads = new Map<string, Spread>();
 	masks?: PaintedMasks;
 	/** How many class masks were drawn: the rest were kept. */
@@ -239,6 +243,7 @@ export function coverTiles(
 	const painted = classes.filter((cls) => cls.outline.length > 0);
 	if (painted.length === 0) {
 		cache.tiles.clear();
+		cache.readBy.clear();
 		cache.spreads.clear();
 		cache.masks = undefined;
 		cache.last = undefined;
@@ -314,14 +319,14 @@ export function coverTiles(
 				.add(paintedNear.a)
 				.add(paintedNear.b)
 				.digest();
-			const fingerprint = new Fingerprint().addString(paint);
+			const reads = new Fingerprint().addString(paint);
 			// Slopes along a tile's sides read the first cells of the tiles beside it.
 			for (const [di, dj] of BESIDE) {
-				fingerprint.addString(heights.tiles.get(tileKey(ti + di, tj + dj))?.fingerprint ?? '');
+				reads.addString(heights.tiles.get(tileKey(ti + di, tj + dj))?.fingerprint ?? '');
 			}
-			const digest = fingerprint.digest();
+			const digest = reads.digest();
 			const known = cache.tiles.get(id);
-			if (known?.fingerprint === digest) {
+			if (known && cache.readBy.get(id) === digest) {
 				cover.set(id, known);
 				continue;
 			}
@@ -336,15 +341,20 @@ export function coverTiles(
 				li >= 0 && li < T && lj >= 0 && lj < T
 					? (ground.heights[lj * T + li] ?? 0)
 					: read.heightAt((ti * T + li + HALF) * cellM, (tj * T + lj + HALF) * cellM);
-			const tile: CoverTile = {
-				fingerprint: digest,
-				canopy: onGround(spread, painted, ground, heightOf, steepest, cellM),
-			};
+			const canopy = onGround(spread, painted, ground, heightOf, steepest, cellM);
+			const fingerprint = new ContentDigest().addField(canopy).digest();
+			// Other ground beside it, and often the same cover: it is then the tile it was.
+			const tile = known?.fingerprint === fingerprint ? known : { fingerprint, canopy };
 			cache.tiles.set(id, tile);
+			cache.readBy.set(id, digest);
 			cover.set(id, tile);
 		}
 	}
-	for (const id of cache.tiles.keys()) if (!cover.has(id)) cache.tiles.delete(id);
+	for (const id of cache.tiles.keys()) {
+		if (cover.has(id)) continue;
+		cache.tiles.delete(id);
+		cache.readBy.delete(id);
+	}
 	for (const id of cache.spreads.keys()) if (!cover.has(id)) cache.spreads.delete(id);
 	cache.last = { inputs: inputsKey, heights, cover };
 	return cover;
