@@ -12,14 +12,23 @@ async function removeCard(blobs: Blobs, worldId: string, drawnAtMs: number): Pro
 	await blobs.delete(CARD_SCHEMES.map((scheme) => cardObject(worldId, drawnAtMs, scheme)));
 }
 
-/** The world a live token asks a card of, and as it stood when; none for a spent or foreign token. */
-async function cardAsked(
+/** A drawing Postgres asked for: the world, as it stood when, and the token that keeps its card. */
+export interface CardAsked {
+	worldId: string;
+	token: string;
+	askedAtMs: number;
+}
+
+/** The drawing of a world's card a live token was given for; none for a token spent, run out or another world's. */
+export async function cardAsked(
 	supabase: Supabase,
+	worldId: string,
 	token: string,
-): Promise<{ worldId: string; askedAtMs: number } | undefined> {
+): Promise<CardAsked | undefined> {
 	const { data, error } = await supabase.rpc('card_asked', { p_token: token });
 	const row = (data as { world_id: string; asked_at: string }[] | null)?.[0];
-	return error || !row ? undefined : { worldId: row.world_id, askedAtMs: Date.parse(row.asked_at) };
+	if (error || row?.world_id !== worldId) return undefined;
+	return { worldId, token, askedAtMs: Date.parse(row.asked_at) };
 }
 
 /** Spends the token on the card; when the card it replaces was asked for, if any. */
@@ -33,26 +42,23 @@ async function keep(
 	return { replacedAtMs: row.replaced_at ? Date.parse(row.replaced_at) : undefined };
 }
 
-/** Keeps a card the render page drew; false where its token keeps no card of this world. */
+/** Keeps a card the render page drew; false where a later one was kept meanwhile. */
 export async function storeCard(
 	blobs: Blobs,
 	supabase: Supabase,
-	worldId: string,
-	token: string,
+	{ worldId, token, askedAtMs }: CardAsked,
 	pictures: Record<ColorScheme, Uint8Array>,
 ): Promise<boolean> {
-	const asked = await cardAsked(supabase, token);
-	if (asked?.worldId !== worldId) return false;
 	await Promise.all(
 		CARD_SCHEMES.map((scheme) =>
-			blobs.put(cardObject(worldId, asked.askedAtMs, scheme), pictures[scheme], {
+			blobs.put(cardObject(worldId, askedAtMs, scheme), pictures[scheme], {
 				httpMetadata: { contentType: CARD.imageType },
 			}),
 		),
 	);
 	const kept = await keep(supabase, token);
 	if (!kept) {
-		await removeCard(blobs, worldId, asked.askedAtMs);
+		await removeCard(blobs, worldId, askedAtMs);
 		return false;
 	}
 	if (kept.replacedAtMs !== undefined) await removeCard(blobs, worldId, kept.replacedAtMs);

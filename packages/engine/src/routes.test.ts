@@ -501,9 +501,6 @@ describe('a way and the water', () => {
 			expect(crossing?.x).toBeCloseTo(x, 6);
 			expect(Math.abs((crossing?.y ?? 0) - FORD_Y)).toBeLessThanOrEqual(FORD_HALF_M + RIVER_STEP_M);
 			expect(crossing?.widthM).toBe(NARROW_M);
-			// It heads east across it: the heading is a unit vector.
-			expect(crossing?.alongX).toBeGreaterThan(0);
-			expect(Math.hypot(crossing?.alongX ?? 0, crossing?.alongY ?? 0)).toBeCloseTo(1, 9);
 		},
 	);
 

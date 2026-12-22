@@ -114,7 +114,7 @@ export class TestClient {
 	resendState(): void {
 		const message = encoding.createEncoder();
 		encoding.writeVarUint(message, BinaryKind.sync);
-		syncProtocol.writeUpdate(message, Y.encodeStateAsUpdate(this.doc));
+		syncProtocol.writeSyncStep2(message, this.doc);
 		this.send(encoding.toUint8Array(message));
 	}
 

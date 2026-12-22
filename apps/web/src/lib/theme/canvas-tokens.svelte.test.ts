@@ -1,12 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import '../styles/tokens.css';
-import {
-	CANVAS_TOKEN_NAMES,
-	readCanvasTokens,
-	readDurationMs,
-	toCss,
-	toHex,
-} from './canvas-tokens';
+import { CANVAS_TOKEN_NAMES, readCanvasTokens, toCss, toHex } from './canvas-tokens';
+import { durationMs } from './duration';
 
 const DARK_CLASS = 'dark';
 
@@ -23,7 +18,7 @@ describe('canvas token bridge', () => {
 			['0ms', 0],
 		] as const) {
 			document.documentElement.style.setProperty('--duration-base', written);
-			expect(readDurationMs('duration-base')).toBeCloseTo(ms);
+			expect(durationMs('--duration-base')).toBeCloseTo(ms);
 		}
 	});
 

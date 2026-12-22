@@ -11,12 +11,15 @@ export interface DrawnRun {
 	page: Float64Array;
 	/** The same points on the ground. */
 	ground: Float64Array;
+	/** How far along the route it begins. */
+	fromM: number;
 }
 
 /** A route as the scene draws it. */
 export interface DrawnRoute {
 	/** The route's feature. */
 	id: string;
+	/** Its stretches in sight, in the order the route runs. */
 	runs: DrawnRun[];
 	/** How wide its line is, its rim on either side included. */
 	widthM: number;
@@ -59,7 +62,7 @@ export function drawnRoutes(lines: readonly LineItem[], liftPerM: number): Drawn
 		const { bounds } = route;
 		for (const run of runs) {
 			const page = runOnPage(run, liftPerM);
-			route.runs.push({ page, ground: run.points });
+			route.runs.push({ page, ground: run.points, fromM: run.fromM });
 			for (let k = 0; k + 1 < page.length; k += 2) {
 				bounds.minX = Math.min(bounds.minX, page[k] ?? 0);
 				bounds.maxX = Math.max(bounds.maxX, page[k] ?? 0);
@@ -68,6 +71,8 @@ export function drawnRoutes(lines: readonly LineItem[], liftPerM: number): Drawn
 			}
 		}
 	}
+	// The scene lists every stretch over land before those over water.
+	for (const { runs } of routes.values()) runs.sort((a, b) => a.fromM - b.fromM);
 	return [...routes.values()];
 }
 

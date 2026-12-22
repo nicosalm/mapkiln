@@ -9,13 +9,10 @@
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
-	import type { DistanceUnits } from './scale';
+	import { type DistanceUnits, UNIT_LABELS } from './scale';
 	import { settingReadout } from './setting-readout';
 
-	const UNITS: { id: DistanceUnits; label: string }[] = [
-		{ id: 'km', label: 'Kilometers' },
-		{ id: 'mi', label: 'Miles' },
-	];
+	const UNITS: readonly DistanceUnits[] = ['km', 'mi'];
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -51,16 +48,16 @@
 						type="single"
 						value={editor.units}
 						onValueChange={(value) => {
-							const units = UNITS.find((option) => option.id === value);
-							if (units) editor.setUnits(units.id);
+							const units = UNITS.find((option) => option === value);
+							if (units) editor.setUnits(units);
 						}}
 						variant="outline"
 						aria-label="Units"
 						aria-describedby="settings-units-hint"
 						class="self-start font-sans"
 					>
-						{#each UNITS as option (option.id)}
-							<ToggleGroup.Item value={option.id}>{option.label}</ToggleGroup.Item>
+						{#each UNITS as option (option)}
+							<ToggleGroup.Item value={option}>{UNIT_LABELS[option]}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
 					<p id="settings-units-hint" class="text-fg-muted text-xs">Units for the scale bar, measurements and printed maps.</p>

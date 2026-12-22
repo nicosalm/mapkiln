@@ -86,13 +86,11 @@ describe('the versions the room keeps', () => {
 		client.map().set('coast', 'drawn');
 		client.map().set('coast', 'redrawn');
 		await waitFor(() => versionsOf(worldId).length === 1, 'a version');
-		// What the room holds already changes nothing, but the world changed since that version.
+		// The world changed since that version, but what the room holds already is no edit.
 		client.resendState();
-		await waitFor(() => versionsOf(worldId).length === 2, 'a version of the last edit');
-		client.resendState();
-		await waitFor(() => stored(client) === 5, 'the state sent again kept');
+		await waitFor(() => stored(client) === 4, 'the state sent again kept');
 		await settle();
-		expect(versionsOf(worldId)).toHaveLength(2);
+		expect(versionsOf(worldId)).toHaveLength(1);
 		client.close();
 	});
 });
@@ -117,6 +115,28 @@ describe('the versions the room keeps through a day', () => {
 
 	afterAll(async () => {
 		await daily?.close();
+	});
+
+	// Regression: a client with a saved copy sends every past deletion on connecting. That counted as
+	// an edit, so the day's version was kept before the member had changed anything.
+	it('keeps none for a member who only connects with a saved copy, and one before their first edit', async () => {
+		const worldId = randomUUID();
+		const ada = await member(worldId, 'owner', daily);
+		ada.client.map().set('coast', 'drawn');
+		ada.client.map().set('coast', 'redrawn');
+		await waitFor(() => versionsOf(worldId).length === 1, 'a version before her edits');
+		const bob = await member(worldId, 'editor', daily);
+		await waitFor(() => bob.client.map().get('coast') === 'redrawn', 'the world as it stands');
+		bob.client.resendState();
+		await waitFor(() => stored(bob.client) === 2, 'his copy answered');
+		await settle();
+		expect(versionsOf(worldId)).toHaveLength(1);
+
+		bob.client.map().set('town', 'put');
+		await waitFor(() => versionsOf(worldId).length === 2, 'a version before his edits');
+		expect(versionsOf(worldId)[1]).toMatchObject({ created_by: bob.userId });
+		ada.client.close();
+		bob.client.close();
 	});
 
 	it('keeps one before each member’s first edit of the day, named for them, and none before their later edits', async () => {

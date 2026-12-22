@@ -8,7 +8,8 @@
 	import { onMount } from 'svelte';
 	import { Tween } from 'svelte/motion';
 	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
-	import { type CanvasTokens, readCanvasTokens, readDurationMs, toCss, toHex } from '../theme/canvas-tokens';
+	import { type CanvasTokens, readCanvasTokens, toCss, toHex } from '../theme/canvas-tokens';
+	import { durationMs } from '../theme/duration';
 	import { shownScheme } from '../theme/scheme';
 	import BendHandles from './bend-handles.svelte';
 	import {
@@ -749,8 +750,7 @@
 
 	$effect(() => {
 		// The first map drawn shows the names it opens with at once; after that, one set fades into the other.
-		const durationMs = opened ? readDurationMs('duration-base') : 0;
-		overview.set(overviewShown ? 1 : 0, { duration: durationMs });
+		overview.set(overviewShown ? 1 : 0, { duration: opened ? durationMs('--duration-base') : 0 });
 		opened = hasScene;
 	});
 

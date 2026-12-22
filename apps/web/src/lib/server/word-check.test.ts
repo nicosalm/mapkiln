@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
+import { CARD } from '../worlds/cards';
 import {
 	checkListedWorld,
 	FLAGGED_NAME_MAX_LENGTH,
@@ -45,6 +46,16 @@ describe('the names the word check finds', () => {
 		const [long] = flaggedNames([`${FOUL} ${'x'.repeat(FLAGGED_NAME_MAX_LENGTH)}`]);
 		expect(long).toHaveLength(FLAGGED_NAME_MAX_LENGTH);
 	});
+
+	// Regression: a long description was quoted by its opening words, which showed staff nothing wrong.
+	it('quotes the part of a long text around each word it finds', () => {
+		const quiet = 'A quiet coast of fishing villages and old mills. '.repeat(3);
+		const quotes = flaggedNames([`${quiet}${FOUL}. ${quiet}Shitford. ${quiet}`]);
+		expect(quotes).toHaveLength(2);
+		expect(quotes[0]).toContain(FOUL);
+		expect(quotes[1]).toContain('Shitford');
+		for (const quote of quotes) expect(quote.length).toBeLessThanOrEqual(FLAGGED_NAME_MAX_LENGTH);
+	});
 });
 
 describe('the names a card is sent with', () => {
@@ -54,6 +65,12 @@ describe('the names a card is sent with', () => {
 		expect(namesSent(JSON.stringify({ name: 'Aldmark' }))).toEqual([]);
 		expect(namesSent(JSON.stringify(['Aldmark', 7]))).toEqual([]);
 		expect(namesSent(null)).toEqual([]);
+	});
+
+	it('are none where the list weighs more than a card may send', () => {
+		const name = 'x'.repeat(100);
+		const many = Array.from({ length: CARD.namesMaxBytes / name.length }, () => name);
+		expect(namesSent(JSON.stringify(many))).toEqual([]);
 	});
 });
 

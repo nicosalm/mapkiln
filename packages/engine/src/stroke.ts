@@ -125,8 +125,13 @@ function resolved(outline: Ring, unitM: number, fillHoles: boolean): Ring[] {
 	const visit = (parent: PolyPath64) => {
 		for (let i = 0; i < parent.count; i++) {
 			const outer = parent.child(i);
-			if (outer.poly) rings.push(ringOf(outer.poly, unitM));
-			if (fillHoles) continue;
+			const ring = outer.poly && ringOf(outer.poly, unitM);
+			if (fillHoles) {
+				// Clipper can list a sliver of a hole beside the ring round it, not within it.
+				if (ring && signedArea(ring) > 0) rings.push(ring);
+				continue;
+			}
+			if (ring) rings.push(ring);
 			for (let j = 0; j < outer.count; j++) {
 				const hole = outer.child(j);
 				if (hole.poly) rings.push(ringOf(hole.poly, unitM));

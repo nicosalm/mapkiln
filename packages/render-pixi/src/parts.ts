@@ -6,8 +6,8 @@
 //
 // The scene lists things back to front. Two things of different parts may be drawn in either
 // order, so where that order would show (they overlap, and are told to clash) the later of
-// them, and everything listed after it, goes to a level of parts of its own, drawn over the
-// levels before it.
+// them goes to a level of parts drawn over the earlier one's. Everything else stays as low as it
+// can: each part is a drawing of its own, and a level for all that follows cost every frame.
 import type { Bounds } from '@map/scene';
 import { type Container, Graphics } from 'pixi.js';
 
@@ -55,10 +55,22 @@ interface Entry<Item> {
 	item: Item;
 	cell: string;
 	bounds: Bounds;
+	level: number;
 }
 
 function overlap(a: Bounds, b: Bounds): boolean {
 	return a.maxX >= b.minX && a.minX <= b.maxX && a.maxY >= b.minY && a.minY <= b.maxY;
+}
+
+/**
+ * A drawing kept on the GPU as it is. Pixi gathers small drawings into one buffer, which it works
+ * out and sends again on every frame the view moves in: on the heavy world a few small parts took
+ * 2.5 ms a frame that way.
+ */
+function newDrawing(): Graphics {
+	const drawing = new Graphics();
+	drawing.context.batchMode = 'no-batch';
+	return drawing;
 }
 
 export class Parts<Item extends Parted> {
@@ -74,54 +86,42 @@ export class Parts<Item extends Parted> {
 		items: readonly Item[],
 		{ cellM, placed, clashes, common, paint }: PartsDrawing<Item>,
 	): void {
-		const grouped = new Map<string, { items: Item[]; bounds: Bounds }>();
-		let level = 0;
-		/** For each cell, the items of the level in use that lie in it, and those of other cells that reach into it. */
-		let within = new Map<string, Entry<Item>[]>();
-		let reaching = new Map<string, Entry<Item>[]>();
+		const grouped = new Map<string, { items: Item[]; bounds: Bounds; level: number }>();
+		/** The items so far that lie in each cell or reach into it. */
+		const reaching = new Map<string, Entry<Item>[]>();
 		for (const item of items) {
 			const { x, y, bounds } = placed(item);
 			const cell = `${Math.floor(x / cellM)},${Math.floor(y / cellM)}`;
-			const entry = { item, cell, bounds };
-			/** The cells its drawing reaches into beside its own. */
-			const reached: string[] = [];
+			let level = 0;
 			if (clashes) {
-				const fromI = Math.floor(bounds.minX / cellM);
+				// Two things that overlap share a cell that both of them reach into.
+				const shared: Entry<Item>[][] = [];
 				const toI = Math.floor(bounds.maxX / cellM);
-				const fromJ = Math.floor(bounds.minY / cellM);
 				const toJ = Math.floor(bounds.maxY / cellM);
-				for (let j = fromJ; j <= toJ; j++) {
-					for (let i = fromI; i <= toI; i++) {
-						const other = `${i},${j}`;
-						if (other !== cell) reached.push(other);
+				for (let j = Math.floor(bounds.minY / cellM); j <= toJ; j++) {
+					for (let i = Math.floor(bounds.minX / cellM); i <= toI; i++) {
+						const at = `${i},${j}`;
+						const entries = reaching.get(at) ?? [];
+						if (entries.length === 0) reaching.set(at, entries);
+						shared.push(entries);
 					}
 				}
-				const met = (earlier: Entry<Item>) =>
-					earlier.cell !== cell && overlap(earlier.bounds, bounds) && clashes(earlier.item, item);
-				// Two things overlap in a cell at least one of them reaches into: its own, the
-				// other's, or a third that both reach into from either side.
-				const clash =
-					(reaching.get(cell) ?? []).some(met) ||
-					reached.some(
-						(other) => (within.get(other) ?? []).some(met) || (reaching.get(other) ?? []).some(met),
-					);
-				if (clash) {
-					level += 1;
-					within = new Map();
-					reaching = new Map();
+				for (const entries of shared) {
+					for (const earlier of entries) {
+						// A part draws its items in the order listed, so two of one part need no level between them.
+						const above = earlier.cell === cell ? earlier.level : earlier.level + 1;
+						if (above > level && overlap(earlier.bounds, bounds) && clashes(earlier.item, item)) {
+							level = above;
+						}
+					}
 				}
-				const add = (kept: Map<string, Entry<Item>[]>, at: string) => {
-					const list = kept.get(at);
-					if (list) list.push(entry);
-					else kept.set(at, [entry]);
-				};
-				add(within, cell);
-				for (const other of reached) add(reaching, other);
+				const entry = { item, cell, bounds, level };
+				for (const entries of shared) entries.push(entry);
 			}
 			const id = `${level}/${cell}`;
 			const group = grouped.get(id);
 			if (!group) {
-				grouped.set(id, { items: [item], bounds: { ...bounds } });
+				grouped.set(id, { items: [item], bounds: { ...bounds }, level });
 				continue;
 			}
 			group.items.push(item);
@@ -135,14 +135,14 @@ export class Parts<Item extends Parted> {
 			for (const drawing of part.drawings) drawing.destroy();
 			this.#parts.delete(id);
 		}
-		// A map keeps its parts in the order they were first met, level after level: the order
-		// the layers hold their drawings in.
+		// The layers hold their drawings level after level.
 		const ordered: Part[] = [];
-		for (const [id, { items: own, bounds }] of grouped) {
+		const byLevel = [...grouped].sort(([, a], [, b]) => a.level - b.level);
+		for (const [id, { items: own, bounds }] of byLevel) {
 			const key = `${common}|${own.map((item) => `${item.id}:${item.key}`).join('|')}`;
 			let part = this.#parts.get(id);
 			if (!part) {
-				part = { key: '', drawings: this.layers.map(() => new Graphics()), bounds };
+				part = { key: '', drawings: this.layers.map(newDrawing), bounds };
 				this.#parts.set(id, part);
 			}
 			part.bounds = bounds;

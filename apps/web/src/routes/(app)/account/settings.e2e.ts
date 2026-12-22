@@ -117,7 +117,7 @@ test('signing out with unsaved changes asks first, and signs out once they are d
 	const bio = page.getByLabel('Bio');
 	await bio.fill('Maps of cold seas.');
 	const leave = leaveDialog(page);
-	const signOut = page.getByRole('button', { name: 'Sign out' });
+	const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
 
 	await signOut.click();
 	await expect(leave).toBeVisible();

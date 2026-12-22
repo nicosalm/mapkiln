@@ -97,6 +97,8 @@ void main() {
 	float legible = clamp((aCap * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
 	float seen = aSet < ${SET_ALONE + HALF} ? 1.0 - uOverview : aSet < ${IN_BOTH + HALF} ? 1.0 : uOverview;
 	vShown = legible * seen;
+	// A glyph that does not show is moved out of view, so none of its pixels are drawn.
+	if (vShown <= 0.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
 }`;
 
 const FRAGMENT = `#version 300 es

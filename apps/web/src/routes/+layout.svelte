@@ -10,6 +10,7 @@
 	import { dropServedHead } from '#lib/served-head.js';
 	import { holdsSession, supabase } from '#lib/supabase/client.js';
 	import { MODE_OPTIONS } from '#lib/theme/mode-options.js';
+	import { resumeClearing } from '#lib/worlds/clear-copies.js';
 	import { setCloudContext } from '#lib/worlds/cloud.js';
 	import { REALTIME_URL } from '$app/env/public';
 	import { onNavigate } from '$app/navigation';
@@ -21,6 +22,7 @@
 	accountSession.start(client);
 	onMount(() => accountSession.recall(holdsSession()));
 	onMount(notePageShown);
+	onMount(() => void resumeClearing());
 	// What the server wrote of the page it served is true of that page alone (PLAN D94).
 	onNavigate(dropServedHead);
 	const cloud = client && REALTIME_URL ? { client, realtimeUrl: REALTIME_URL, accounts: accountSession } : undefined;

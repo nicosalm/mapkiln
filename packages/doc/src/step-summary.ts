@@ -3,7 +3,7 @@
 // names the kind of thing changed, whether it was made, removed or changed, and the thing's name
 // where it has one. The words are the app's.
 import * as Y from 'yjs';
-import { ENTITY_KEYS, FEATURE_KEYS, ROOT } from './world';
+import { ENTITY_KEYS, FEATURE_KEYS, LAYER_KEYS, ROOT } from './world';
 
 /** The kinds of thing a step changes, by where the world keeps them. */
 export type StepWhat = 'paint' | 'feature' | 'entity' | 'peak' | 'field' | 'setting' | 'meta';
@@ -35,8 +35,6 @@ const TOLD_BY: readonly [root: string, what: StepWhat][] = [
 	[ROOT.settings, 'setting'],
 	[ROOT.meta, 'meta'],
 ];
-const LAYER_ROLE = 'role';
-const LAYER_OPS = 'ops';
 
 /** A shared type as far as its place in the document goes: the item that holds it, if it is no root. */
 interface Placed {
@@ -67,6 +65,13 @@ function nameOf(entities: Y.Map<unknown>, entityId: unknown): string | undefined
 	return typeof name === 'string' ? name : undefined;
 }
 
+/** The document's clients whose writing a transaction brought. */
+export function writersOf({ afterState, beforeState }: Y.Transaction): number[] {
+	return [...afterState]
+		.filter(([client, clock]) => clock > (beforeState.get(client) ?? 0))
+		.map(([client]) => client);
+}
+
 /** What a transaction did to the world, or nothing where it wrote none of what a step is told by. */
 export function stepSummary(transaction: Y.Transaction): StepSummary | undefined {
 	const { doc } = transaction;
@@ -80,9 +85,7 @@ export function stepSummary(transaction: Y.Transaction): StepSummary | undefined
 	}
 	const entities = doc.getMap(ROOT.entities);
 	/** Whether anything was written, or only taken away: a stroke undone leaves its layer shorter. */
-	const wrote = [...transaction.afterState].some(
-		([client, clock]) => clock > (transaction.beforeState.get(client) ?? 0),
-	);
+	const wrote = writersOf(transaction).length > 0;
 	for (const [rootName, what] of TOLD_BY) {
 		const root = doc.getMap(rootName);
 		const at = written.get(root);
@@ -107,8 +110,8 @@ export function stepSummary(transaction: Y.Transaction): StepSummary | undefined
 		if (what === 'entity') return { what, how, name: nameOf(entities, id) };
 		if (what === 'paint') {
 			const layer = held instanceof Y.Map ? held : undefined;
-			const role = layer?.get(LAYER_ROLE);
-			const ops = layer?.get(LAYER_OPS);
+			const role = layer?.get(LAYER_KEYS.role);
+			const ops = layer?.get(LAYER_KEYS.ops);
 			const last = ops instanceof Y.Array && ops.length > 0 ? ops.get(ops.length - 1) : undefined;
 			return {
 				what,

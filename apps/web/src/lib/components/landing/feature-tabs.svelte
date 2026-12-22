@@ -28,9 +28,10 @@
 <script lang="ts" generics="Id extends string">
 	import { type Snippet, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import { durationMs } from '../../theme/duration';
 	import LinkedText from '../site/linked-text.svelte';
 	import DwellBar from './dwell-bar.svelte';
-	import { durationMs, runClock, type TourStep } from './tour';
+	import { runClock, type TourStep } from './tour';
 
 	let {
 		features,

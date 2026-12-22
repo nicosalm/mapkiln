@@ -461,7 +461,6 @@ export class AccountSettings {
 		);
 	}
 
-	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
 	/**
 	 * Ends the account's sessions in every browser but this one (PLAN D122). The server ends them,
 	 * so nothing is ended where it does not answer. A token another browser already holds runs
@@ -481,6 +480,7 @@ export class AccountSettings {
 		);
 	}
 
+	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
 	async startTwoFactor(): Promise<void> {
 		await this.run(
 			'twoFactor',

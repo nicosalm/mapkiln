@@ -2,6 +2,7 @@
 // at a shared computer is left none of them. A guest's worlds are theirs in this browser and
 // stay, as does any copy that may hold edits its room has not kept (`unsent.ts`): those open
 // and are sent the next time the account signs in here.
+import { whileClosed } from './open-lock';
 import { mayHoldUnsent } from './unsent';
 import { listWorlds } from './world-list';
 import { DOC_PREFIX, deleteWorld } from './worlds';
@@ -21,10 +22,10 @@ export async function clearableCopies(): Promise<string[]> {
 	return (await keptWorldIds()).filter((id) => !guests.has(id) && !mayHoldUnsent(id));
 }
 
-/**
- * Clears them. A copy another tab still has open is cleared once that tab lets go of it, so
- * this may take as long as the tab stays: a caller does not wait on it.
- */
-export async function clearCloudCopies(): Promise<void> {
-	await Promise.all((await clearableCopies()).map((id) => deleteWorld(id)));
+/** Clears them, but for any open in a tab, which goes on saving there. True once none is left to clear. */
+export async function clearCloudCopies(): Promise<boolean> {
+	const cleared = await Promise.all(
+		(await clearableCopies()).map((id) => whileClosed(id, () => deleteWorld(id))),
+	);
+	return cleared.every(Boolean);
 }

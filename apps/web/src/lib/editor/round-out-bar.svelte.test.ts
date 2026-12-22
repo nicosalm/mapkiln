@@ -234,6 +234,27 @@ describe('Round out', () => {
 		await expect.element(previous()).toHaveAttribute('aria-disabled', 'true');
 	});
 
+	// Regression: the first issue a change made was gone to at once, which moved the map and closed
+	// the name field the user was typing in.
+	it('stays where the user is working when a change makes the first issue', async () => {
+		const { editor, west, east } = await shown();
+		editor.removeName(west);
+		editor.describe(east, [{ text: 'Old oaks.' }]);
+		await derived(editor);
+		await opener().click();
+		await says('No issues.');
+		const { view } = editor;
+		editor.describe(east, []);
+		await derived(editor);
+		await says('1 left');
+		expect(editor.view).toEqual(view);
+		expect(editor.selectedId).toBeUndefined();
+		next().element().focus();
+		await userEvent.keyboard('{Enter}');
+		await says('1 of 1');
+		expect(editor.selectedId).toBe(east);
+	});
+
 	it('has no accessibility violations in either color scheme, with an issue shown and with the filter menu open', async () => {
 		await shown();
 		opener().element().focus();

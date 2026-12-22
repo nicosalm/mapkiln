@@ -208,6 +208,23 @@ describe('editing together', () => {
 		for (const client of [owner, viewer, late]) client.close();
 	});
 
+	it('does not reject a viewer who connects with a saved copy of a world with deletions', async () => {
+		const { worldId, users } = world('owner', 'viewer');
+		const owner = await join(worldId, users[0] as string);
+		const viewer = await join(worldId, users[1] as string);
+		owner.map().set('coast', 'drawn');
+		owner.map().set('coast', 'redrawn');
+		await waitFor(() => viewer.map().get('coast') === 'redrawn', 'the owner’s edits');
+		viewer.resendState();
+		await waitFor(
+			() => viewer.messages.filter(({ type }) => type === 'stored').length === 2,
+			'the copy answered',
+		);
+		expect(viewer.messages.some(({ type }) => type === 'rejected')).toBe(false);
+		owner.close();
+		viewer.close();
+	});
+
 	it('keeps nothing that would take the world past its size limit, and says so once', async () => {
 		const { worldId, users } = world('owner', 'editor');
 		const owner = await join(worldId, users[0] as string);

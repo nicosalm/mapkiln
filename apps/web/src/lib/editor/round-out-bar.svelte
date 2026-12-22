@@ -14,16 +14,15 @@
 	import { Button } from '../components/ui/button/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import { Separator } from '../components/ui/separator/index.js';
-	import { FLOAT_CARD, MAP_FOOT_ROW, MENU_WIDTH } from '../styles/surfaces.js';
+	import { FLOAT_CARD, GROUP_GAP, MAP_FOOT_ROW, MENU_WIDTH } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
-	import { ROUND_OUT_LABEL } from './round-out';
+	import { ISSUE_KINDS, ROUND_OUT_LABEL } from './round-out';
 	import { ALL_KINDS, type RoundOut } from './round-out.svelte';
 	import { SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor, roundOut }: { editor: Editor; roundOut: RoundOut } = $props();
 
-	const GROUP_GAP = 'mx-0.5 data-vertical:h-5 data-vertical:self-center';
 	/** The thing's name is a button that centers the map on it again. It keeps the text color, as an outline row does. */
 	const TITLE =
 		'focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';
@@ -39,13 +38,13 @@
 	const chosen = $derived(
 		roundOut.filter === ALL_KINDS.id
 			? ALL_KINDS.label
-			: (roundOut.kinds.find(({ id }) => id === roundOut.filter)?.label ?? ALL_KINDS.label),
+			: (ISSUE_KINDS.find(({ id }) => id === roundOut.filter)?.label ?? ALL_KINDS.label),
 	);
-	/** The current issue's place in the list, or how many remain once it is resolved. */
+	/** The current issue's place in the list, or how many are left while none is shown or it is resolved. */
 	const tally = $derived.by(() => {
 		const at = roundOut.position;
 		if (at !== undefined) return `${at + 1} of ${count}`;
-		return issue ? `${count} left` : '';
+		return issue || count > 0 ? `${count} left` : '';
 	});
 	const none = $derived(roundOut.all.length === 0 ? NO_ISSUES : NONE_OF_KIND);
 	/** Set when there is nothing to step through. The step buttons show it as their reason. */
@@ -146,8 +145,8 @@
 						{/snippet}
 					</ClippedText>
 				{/if}
-			{:else}
-				<span class="text-fg-muted truncate">{none}</span>
+			{:else if noSteps}
+				<span class="text-fg-muted truncate">{noSteps}</span>
 			{/if}
 		</p>
 		{#if action}

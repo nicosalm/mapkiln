@@ -3,6 +3,7 @@
 import type { OthersChange, StepSummary, UndoStep } from '@map/doc';
 import { type ContentPack, STYLE_PACKS, WORLD_SETTINGS } from '@map/packs';
 import type { Typeface } from '@map/text';
+import { type DistanceUnits, UNIT_LABELS } from './scale';
 import { MENU_PARTS, PART_LABELS, TYPEFACE_NAMES } from './style-parts';
 
 /** The state before any change of this session. */
@@ -12,7 +13,6 @@ const UNTOLD = 'Edited';
 /** Who made a change whose writer is not known. */
 export const SOMEONE = 'Someone';
 
-const UNITS: Record<string, string> = { km: 'Kilometers', mi: 'Miles' };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null;
 
@@ -50,7 +50,7 @@ function set({ which, value }: StepSummary, shownBefore?: readonly unknown[]): s
 		return `Map style: ${STYLE_PACKS.find(({ id }) => id === value)?.name ?? value}`;
 	}
 	if (which === 'typeface') return `Typeface: ${TYPEFACE_NAMES[value as Typeface] ?? value}`;
-	if (which === 'units') return `Units: ${UNITS[String(value)] ?? value}`;
+	if (which === 'units') return `Units: ${UNIT_LABELS[value as DistanceUnits] ?? value}`;
 	if (which === 'subtitle') return value ? `Subtitle: ${String(value)}` : 'Removed subtitle';
 	if (which === 'surface') return 'Resized world';
 	if (which === 'sheet') {

@@ -1,7 +1,7 @@
 import { cardObject } from '@map/sync';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
-import { readCard, storeCard } from './cards';
+import { cardAsked, readCard, storeCard } from './cards';
 import type { Blobs } from './thumbnails';
 
 const WORLD = '00000000-0000-4000-8000-000000000001';
@@ -10,6 +10,7 @@ const ASKED_AT = '2026-12-04T03:10:51.864503+00:00';
 const ASKED_MS = Date.parse(ASKED_AT);
 const REPLACED_AT = '2026-12-03T10:00:00+00:00';
 const webp = (text: string) => new TextEncoder().encode(`RIFF\0\0\0\0WEBP${text}`);
+const ASKED = { worldId: WORLD, token: 'token', askedAtMs: ASKED_MS };
 const pictures = { light: webp('by day'), dark: webp('by night') };
 
 function memoryBlobs(): Blobs & { data: Map<string, string> } {
@@ -64,7 +65,7 @@ describe('a public world’s card', () => {
 			{ replaced_at: REPLACED_AT },
 			blobs,
 		);
-		expect(await storeCard(blobs, client, WORLD, 'token', pictures)).toBe(true);
+		expect(await storeCard(blobs, client, ASKED, pictures)).toBe(true);
 		expect(kept[0]).toContain(cardObject(WORLD, ASKED_MS, 'dark'));
 		expect(blobs.data.has(replaced)).toBe(false);
 		const shown = await readCard(blobs, client, WORLD, 'dark');
@@ -75,17 +76,15 @@ describe('a public world’s card', () => {
 	it('leaves nothing in R2 when a later card was kept meanwhile', async () => {
 		const blobs = memoryBlobs();
 		const { client } = postgres({ world_id: WORLD, asked_at: ASKED_AT }, 'refused', blobs);
-		expect(await storeCard(blobs, client, WORLD, 'token', pictures)).toBe(false);
+		expect(await storeCard(blobs, client, ASKED, pictures)).toBe(false);
 		expect(blobs.data.size).toBe(0);
 	});
 
-	it('writes nothing for a token spent, run out or asking another world’s card', async () => {
-		for (const asked of [undefined, { world_id: OTHER, asked_at: ASKED_AT }]) {
-			const blobs = memoryBlobs();
-			const { client, kept } = postgres(asked, { replaced_at: null }, blobs);
-			expect(await storeCard(blobs, client, WORLD, 'token', pictures)).toBe(false);
-			expect(blobs.data.size).toBe(0);
-			expect(kept).toEqual([]);
-		}
+	it('is asked for by a live token of that world, and by no token spent, run out or another world’s', async () => {
+		const askedFor = (asked: { world_id: string; asked_at: string } | undefined) =>
+			cardAsked(postgres(asked, { replaced_at: null }, memoryBlobs()).client, WORLD, 'token');
+		expect(await askedFor({ world_id: WORLD, asked_at: ASKED_AT })).toEqual(ASKED);
+		expect(await askedFor(undefined)).toBeUndefined();
+		expect(await askedFor({ world_id: OTHER, asked_at: ASKED_AT })).toBeUndefined();
 	});
 });

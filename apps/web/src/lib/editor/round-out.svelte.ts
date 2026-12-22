@@ -120,6 +120,8 @@ export class RoundOut {
 	#index = 0;
 	/** The map's unnamed things, by id, as the engine last listed them. */
 	#unnamed = $state.raw<ReadonlyMap<string, Unnamed>>(new Map());
+	/** Opened, and the engine has not listed the unnamed things yet: its list may hold the first issue. */
+	#opening = false;
 	/** Counts the engine's lists asked for: only the answer to the latest is kept. */
 	#asked = 0;
 	/** Every issue in the world. Computed only while something reads it. */
@@ -194,6 +196,7 @@ export class RoundOut {
 		this.#editor.stage = 'places';
 		this.#editor.tool = 'select';
 		this.#open = true;
+		this.#opening = true;
 		this.#restart();
 	}
 
@@ -213,8 +216,11 @@ export class RoundOut {
 		const listed = await this.#editor.unnamedThings();
 		if (asked !== this.#asked) return;
 		this.#unnamed = new Map(listed.map((each) => [unnamedId(each), each]));
-		// Opened before the first list arrived with nothing else to show: start at its first issue.
-		if (this.#open && this.#seen === undefined) this.next();
+		// Only the first list after opening starts the steps. A later one comes while the user is
+		// working, and moving the map then would take them from what they are doing.
+		const opening = this.#opening;
+		this.#opening = false;
+		if (opening && this.#open && this.#seen === undefined) this.next();
 	}
 
 	/** Shows one kind of issue, or all, starting from the first. */

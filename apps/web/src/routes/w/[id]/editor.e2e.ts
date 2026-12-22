@@ -427,6 +427,31 @@ test('opens Style where the stage’s panel stands, each closing the other, and 
 	await expect(styleButton).toBeFocused();
 });
 
+// Regression: Style and History opened over the Outline while its Details asked about unsaved changes.
+test('keeps Style and History closed while unsaved Details hold the Outline open', async ({
+	page,
+}) => {
+	const { cx, cy } = await dryLand(page);
+	await page.keyboard.press('Shift+Digit2');
+	await nameAt(page, cx, cy, 'land', 'Kestria');
+	await page.getByRole('button', { name: 'Details', exact: true }).click();
+	const details = page.getByRole('region', { name: 'Details of Kestria' });
+	await details.getByRole('button', { name: 'Edit', exact: true }).click();
+	await details.getByRole('textbox', { name: 'Description of Kestria' }).click();
+	await page.keyboard.type('An island.');
+	const question = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' });
+	for (const name of ['Style settings', 'History']) {
+		const button = page.getByRole('button', { name, exact: true });
+		await button.click();
+		await question.getByRole('button', { name: 'Keep editing' }).click();
+		await expect(question).toHaveCount(0);
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await expect(details).toBeVisible();
+	}
+	await expect(page.getByRole('region', { name: 'Style settings', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('complementary', { name: 'History' })).toHaveCount(0);
+});
+
 test('keeps strokes undone before another as a branch in History, and goes back to them', async ({
 	page,
 }) => {

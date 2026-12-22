@@ -1921,7 +1921,41 @@ A first open hashes every tile once: its surface stage takes 57 to 66 ms where 4
 
 **Tests:** 23 new in the engine, 660 in all. A carried outline's reads: they stand while a river far off comes, goes or moves and while one beside the outline runs wider, they change when it moves or begins farther down, and equal reads carry alike over random waters and changes (a property). The water's index against a measure of every stretch (a property). Territories carried again only where the water they read changed, and not for another polity's stroke that only comes near. Realm tiles the very answer under other heights. A tile of the ground, of carving and of cover the very tile it was where it comes out the same, with what it read remembered; no tile computed again for relief beside it, and one computed again for relief against its plateau. A surface item with a new key only where what it shows changed, in the stage and through a mountain and a forest stroke of a whole derive, with the keys a derive from nothing gives. The digest: any one bit of any value tells, a field that starts off a word reads as one that does not, an absent field reads apart from an empty one. Each key was also broken on purpose (the rivers left out of the reads; a field left out of each tile's digest) to see tests fail: at least one did each time.
 
-**Checked** in a clean copy of d969cf7 with these files: Biome, every package's type check and tests, the renderer's GPU tests (92) and the end-to-end suite (63 passed and 43 skipped, with the local database's key in the copy). One engine test fails about one run in nine, on d969cf7 itself too: a property of the brush's stroke shape (`stroke.test.ts`; fast-check's seed 18889404 replays it), where a hole comes out as a ring of its own. It is not from these changes.
+**Checked** in a clean copy of d969cf7 with these files: Biome, every package's type check and tests, the renderer's GPU tests (92) and the end-to-end suite (63 passed and 43 skipped, with the local database's key in the copy).
+
+## Review of the unpushed commits (2026-12-22)
+
+A code review and a cleanup pass over everything since the last push, 13 commits.
+
+**Fixed:**
+
+- **Signing out cleared copies that held unsent edits.** A copy without a mark counted as safe to clear, and the mark was also missing where storage was full or the edits came from an older build. A copy is now marked once its room has all of it, and only a marked copy is cleared.
+- **Signing out in one tab stopped another tab from saving.** Deleting a document closes the database of the tab that has it open. Each open world now holds a Web Lock (`worlds/open-lock.ts`), and a world in use is cleared at a later page load. So is anything that could not be cleared at once, such as when offline.
+- **Opening a world could use up a member's version of the day.** A client with a saved copy sends every past deletion on connecting, and the room took that for an edit. The room now checks whether it already has all of what a client catches up with. The same check stops a viewer with a saved copy from being told that their edits were rejected.
+- **A word check flag could leave out the word.** It quoted the first 40 characters of a long description. It now quotes the part around each word found. The card's route checks its token before it reads the upload.
+- **Round out moved the map while the user worked,** when a change made the first issue. Its filter also showed All after the last issue of the chosen kind was fixed.
+- **Add bend could put a bend off the road** where a road crosses water or runs behind a mountain. A route's stretches are now listed in the order it runs.
+- **Style and History opened over the Outline** while its Details asked about unsaved changes.
+- **A legend that grew told no name near it,** so a place name could stay under it, because its words were keyed before they were put in place. The scale bar had the same fault when the units changed.
+- **A hole in a tangled stroke came back as ground,** in about one run of the engine's tests in nine.
+
+**The frame, back to what it was.** The 13 commits had made a frame of the heavy world half as slow again, and the picture is the same to the pixel with the time taken back (`magnify`, Apple M1 Pro, two runs of each by turns):
+
+| Magnification | Before the commits | With them | Now     |
+| ------------- | ------------------ | --------- | ------- |
+| 1×            | 11.0 ms            | 16.6 ms   | 10.6 ms |
+| 2×            | 11.7 ms            | 17.0 ms   | 11.8 ms |
+| 4×            | 7.7 ms             | 9.7 ms    | 7.7 ms  |
+
+- **Farmland and dunes cost every tile,** about 2.5 ms, whether it held any or not, because their code was in every tile's program. A tile with neither is now drawn with a program that leaves the code out (`surface.ts`).
+- **Roads and trails of two inks split the lines into many drawings.** Where two overlapped, everything listed after them went to a new level. Now only a line that overlaps goes up (`parts.ts`): 906 drawings a frame, where there were 1,056.
+- **Small drawings were gathered and sent to the GPU again on every frame** that the view moved in. The parts are now kept as they are.
+
+**Simplified:** one value for which panel stands on the right, one function that opens a world's saved copy, one place that says how a route is drawn over water, shared label styles, and shared helpers in place of copies.
+
+**Checked** in a clean copy: Biome, every type check, every package's tests, the renderer's GPU tests (92), and the end-to-end suite with accounts. Each new regression test for the room, the sheet, the stroke, Round out, a route's stretches and the word check fails on the code before its fix. The heavy world's picture is the same to the pixel at 1×, 2×, 4× and 16× before and after.
+
+**Found and left:** a scale bar 10 miles long prints 2.5 and 7.5 as 3 and 8, which can happen on worlds about 200 to 214 km wide.
 
 ## Next up
 

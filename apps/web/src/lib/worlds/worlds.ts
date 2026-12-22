@@ -44,7 +44,8 @@ import {
 	renameCloudWorld,
 	signedIn,
 } from './cloud';
-import { forgetUnsent, noteUnsent, unsentTracker } from './unsent';
+import { holdOpen } from './open-lock';
+import { forgetStored, unsentTracker } from './unsent';
 import { addWorld, findWorld, removeWorld, updateWorld, type WorldSummary } from './world-list';
 
 export const DEFAULT_WORLD_NAME = 'Untitled world';
@@ -190,6 +191,30 @@ function persist(id: string, doc: Y.Doc): IndexeddbPersistence {
 	return persistence;
 }
 
+interface OpenCopy {
+	doc: Y.Doc;
+	persistence: IndexeddbPersistence;
+	/** Stops storing the document and lets go of the world. */
+	close: () => Promise<void>;
+}
+
+/** Opens this browser's copy of a world, held as open so that signing out in another tab leaves it be. */
+async function openCopy(id: string): Promise<OpenCopy> {
+	const letGo = await holdOpen(id);
+	const doc = new Y.Doc();
+	const persistence = persist(id, doc);
+	await persistence.whenSynced;
+	return {
+		doc,
+		persistence,
+		close: async () => {
+			await persistence.destroy();
+			doc.destroy();
+			letGo();
+		},
+	};
+}
+
 /**
  * Keeps a new document as a world, and gives its id: a cloud world for someone signed in,
  * registered before anything is written here, else a guest's world in this browser's list.
@@ -199,8 +224,6 @@ export async function registerWorld(doc: Y.Doc, givenName: string): Promise<stri
 	const name = fitWorldName(givenName);
 	const signedInTo = await signedIn();
 	if (signedInTo) await createCloudWorld(signedInTo.cloud.client, id, name);
-	// A new cloud world is only in this browser until its room is first reached.
-	if (signedInTo) noteUnsent(id);
 	const persistence = persist(id, doc);
 	await persistence.whenSynced;
 	await persistence.destroy();
@@ -267,9 +290,7 @@ export async function openWorld(id: string, publicToken?: string): Promise<OpenW
 }
 
 async function openGuestWorld(id: string, summary: WorldSummary): Promise<OpenWorld> {
-	const doc = new Y.Doc();
-	const persistence = persist(id, doc);
-	await persistence.whenSynced;
+	const { doc, persistence, close } = await openCopy(id);
 	migrate(doc);
 	const meta = readMeta(doc);
 	const session = createSession(doc, guestId());
@@ -284,8 +305,7 @@ async function openGuestWorld(id: string, summary: WorldSummary): Promise<OpenWo
 		close: async () => {
 			doc.off('update', touch);
 			session.undo.destroy();
-			await persistence.destroy();
-			doc.destroy();
+			await close();
 		},
 	};
 }
@@ -340,16 +360,13 @@ async function openCloudWorld(
 ): Promise<OpenWorld> {
 	const found = await findCloudWorld(cloud.client, id);
 	if (!found) throw new WorldNotFoundError(`No world ${id} for this account`);
-	const doc = new Y.Doc();
-	const persistence = persist(id, doc);
-	await persistence.whenSynced;
+	const { doc, persistence, close } = await openCopy(id);
 	const room = memberRoom(id, doc, cloud, account);
 	if ((schemaVersionOf(doc) ?? 0) < SCHEMA_VERSION) {
 		const state = await roomSynced(room);
 		if (!state || state.connection === 'refused') {
 			room.destroy();
-			await persistence.destroy();
-			doc.destroy();
+			await close();
 			throw state
 				? refusedError(id, state.refusal)
 				: new Error(`The room of world ${id} did not answer`);
@@ -368,8 +385,7 @@ async function openCloudWorld(
 		close: async () => {
 			room.destroy();
 			session.undo.destroy();
-			await persistence.destroy();
-			doc.destroy();
+			await close();
 		},
 	};
 }
@@ -444,7 +460,7 @@ export async function deleteWorld(id: string): Promise<void> {
 	await indexedDbSceneStore.remove(id);
 	await indexedDbPreviewStore.remove(id);
 	await removeWorld(id);
-	forgetUnsent(id);
+	forgetStored(id);
 }
 
 /**

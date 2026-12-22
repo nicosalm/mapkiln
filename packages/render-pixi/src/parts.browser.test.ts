@@ -144,11 +144,11 @@ describe('what is drawn over the surface, in parts of the map', () => {
 		expect(held()).toEqual([[['w'], ['e']]]);
 		parts.draw([east, west], drawing(always));
 		expect(held()).toEqual([[['e'], ['w']]]);
-		// Things of the east part listed after the clash lie over it too: one more drawing there.
+		// What clashes with nothing stays in its part's first drawing, though listed after a clash.
 		const before = thing('early', 1_800, 800);
 		const after = thing('late', 1_900, 900);
 		parts.draw([before, west, east, after], drawing(always));
-		expect(held()).toEqual([[['early'], ['w'], ['e', 'late']]]);
+		expect(held()).toEqual([[['early', 'late'], ['w'], ['e']]]);
 	});
 
 	// Regression: found by the property below. The two were looked for only in each other's

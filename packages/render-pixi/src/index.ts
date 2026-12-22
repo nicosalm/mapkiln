@@ -365,7 +365,9 @@ export class MapRenderer {
 	 */
 	setChosenLabels(labels: readonly LabelItem[], ink: string, halo: string): void {
 		this.chosen = { labels, ink, halo };
-		this.redrawLabels();
+		if (!this.scene || !this.palette) return;
+		this.drawChosenLabels(this.scene, this.palette);
+		this.requestRender();
 	}
 
 	/**
@@ -490,6 +492,18 @@ export class MapRenderer {
 			this.hiddenLabels,
 			scene.overview,
 		);
+		this.drawChosenLabels(scene, palette);
+		this.previewLabels.draw(
+			this.previewed,
+			scene.terrain.liftPerM,
+			this.origin,
+			LOCAL_UNIT_M,
+			palette,
+			NOTHING_HIDDEN,
+		);
+	}
+
+	private drawChosenLabels(scene: Scene, palette: ResolvedPalette): void {
 		const { labels: chosen, ink, halo } = this.chosen;
 		const lit = chosen.flatMap(({ color, halo: own }) => [
 			...(own ? [[own.color, halo]] : []),
@@ -502,14 +516,6 @@ export class MapRenderer {
 			LOCAL_UNIT_M,
 			{ ...palette, ...Object.fromEntries(lit) },
 			this.hiddenLabels,
-		);
-		this.previewLabels.draw(
-			this.previewed,
-			scene.terrain.liftPerM,
-			this.origin,
-			LOCAL_UNIT_M,
-			palette,
-			NOTHING_HIDDEN,
 		);
 	}
 

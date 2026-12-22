@@ -25,7 +25,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
+	import { FLOAT_CARD, GROUP_GAP } from '#lib/styles/surfaces.js';
 	import { MIN_MAGNIFICATION } from './config';
 	import { gridActionLabel } from './grid';
 	import { KEYS_LABEL } from './key-list';
@@ -48,8 +48,6 @@
 	} = $props();
 
 	const FIT_WORLD = 'Fit world';
-	/** A divider between the card's groups of controls, as tall as a control's icon. */
-	const GROUP_GAP = 'mx-0.5 data-vertical:h-5 data-vertical:self-center';
 	const magnified = $derived(timesOf(editor.view.magnification));
 </script>
 

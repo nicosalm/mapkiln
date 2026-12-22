@@ -13,7 +13,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { FLOAT_CARD, UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { FLOAT_CARD, GROUP_GAP, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -29,8 +29,6 @@
 	const RESET_SIZE = 'Reset size';
 	/** Why a control does nothing where the peak is as the terrain makes it. */
 	const ALREADY = 'Already default';
-	/** A divider between the bar's groups of controls. */
-	const GROUP_GAP = 'mx-0.5 data-vertical:h-5 data-vertical:self-center';
 
 	let width = $state(0);
 	let height = $state(0);

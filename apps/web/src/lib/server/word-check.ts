@@ -5,6 +5,7 @@
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from 'obscenity';
 import { z } from 'zod';
 import type { Supabase } from '../supabase/types';
+import { CARD } from '../worlds/cards';
 
 /** The most names a check reports, and the most of a name it quotes: enough for staff to judge a world by. */
 export const FLAGGED_NAMES_MAX = 10;
@@ -17,21 +18,37 @@ const NamesSchema = z.array(z.string().max(NAME_MAX_LENGTH)).max(NAMES_MAX);
 
 let matcher: RegExpMatcher | undefined;
 
-/** The names among these that hold a word the check knows, each once, as they are written. */
+/** Half of a character written in two, left at either end by a cut through it. */
+const CUT_CHARACTER = /^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g;
+
+/** As much of a text as staff are shown, with the word found in the middle of it. */
+function quoteAround(text: string, start: number, length: number): string {
+	if (text.length <= FLAGGED_NAME_MAX_LENGTH) return text;
+	const before = Math.max(0, Math.floor((FLAGGED_NAME_MAX_LENGTH - length) / 2));
+	const from = Math.max(0, Math.min(start - before, text.length - FLAGGED_NAME_MAX_LENGTH));
+	return text
+		.slice(from, from + FLAGGED_NAME_MAX_LENGTH)
+		.replace(CUT_CHARACTER, '')
+		.trim();
+}
+
+/** The names among these that hold a word the check knows, each once: a long text by the part around each word. */
 export function flaggedNames(names: readonly string[]): string[] {
 	matcher ??= new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
 	const found = new Set<string>();
 	for (const name of names) {
 		if (found.size >= FLAGGED_NAMES_MAX) break;
-		const trimmed = name.trim();
-		if (trimmed && matcher.hasMatch(trimmed)) found.add(trimmed.slice(0, FLAGGED_NAME_MAX_LENGTH));
+		const text = name.trim();
+		for (const { startIndex, endIndex } of matcher.getAllMatches(text, true)) {
+			found.add(quoteAround(text, startIndex, endIndex + 1 - startIndex));
+		}
 	}
-	return [...found];
+	return [...found].slice(0, FLAGGED_NAMES_MAX);
 }
 
 /** The names a card was sent with, as the form carries them; none where they cannot be read. */
 export function namesSent(field: FormDataEntryValue | null): string[] {
-	if (typeof field !== 'string') return [];
+	if (typeof field !== 'string' || new Blob([field]).size > CARD.namesMaxBytes) return [];
 	try {
 		const parsed = NamesSchema.safeParse(JSON.parse(field));
 		return parsed.success ? parsed.data : [];

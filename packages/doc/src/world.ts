@@ -37,7 +37,8 @@ export const ROOT = {
 	fieldDefs: 'fieldDefs',
 } as const;
 
-const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
+/** The fields of a paint layer's record. */
+export const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
 
 /** The fields of an entity's record: each a key of its own, so edits to different ones merge. */
 export const ENTITY_KEYS = {

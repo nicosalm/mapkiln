@@ -6,6 +6,9 @@
 
 export type DistanceUnits = 'km' | 'mi';
 
+/** What each is called where it is chosen, and in the history of that choice. */
+export const UNIT_LABELS: Record<DistanceUnits, string> = { km: 'Kilometers', mi: 'Miles' };
+
 const DECADE = 10;
 const METERS_PER_KM = 1000;
 const METERS_PER_MILE = 1609.344;

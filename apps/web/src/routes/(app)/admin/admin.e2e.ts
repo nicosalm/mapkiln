@@ -457,7 +457,7 @@ test('an admin makes a batch of codes, one followed from its link puts an accoun
 	const redeemerEmail = freshEmail('redeemer');
 	await signIn(redeemer, redeemerEmail, `/redeem/${code}`);
 	await redeemer.getByRole('button', { name: 'Redeem' }).click();
-	await expect(redeemer.getByRole('status')).toContainText('Your account is on Supporter until');
+	await expect(redeemer.getByRole('status')).toContainText('Your account is on Supporter, until');
 	await redeemer.goto('/account');
 	await expect(redeemer.getByText(/^Supporter, until /)).toBeVisible();
 

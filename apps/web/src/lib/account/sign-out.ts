@@ -3,6 +3,7 @@
 // an account would send the person to sign in again the moment the account went. This browser's
 // copies of the account's worlds go with it, but for edits no room has kept (`cloud-copies.ts`).
 import { goto } from '$app/navigation';
+import { clearCopies } from '../worlds/clear-copies';
 import { accountSession } from './session.svelte';
 
 export const HOME = '/';
@@ -25,9 +26,5 @@ export async function signOut(): Promise<void> {
 	if (holder?.()) return;
 	await goto(HOME);
 	await accountSession.signOut();
-	// Read only now: the worlds' code is no part of the bar every page loads.
-	const { clearCloudCopies } = await import('../worlds/cloud-copies');
-	void clearCloudCopies().catch((error: unknown) => {
-		console.error('This browser’s copies of the account’s worlds could not be cleared', error);
-	});
+	void clearCopies();
 }

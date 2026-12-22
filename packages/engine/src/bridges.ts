@@ -37,20 +37,6 @@ export interface Bridge {
 	shapes: MarkShape[];
 }
 
-/** How far along a way each of its points lies, over the ground. */
-export function alongOf({ points }: Way): Float64Array {
-	const alongM = new Float64Array(points.length / 2);
-	for (let k = 1; k < alongM.length; k++) {
-		alongM[k] =
-			(alongM[k - 1] ?? 0) +
-			distance(
-				(points[k * 2] ?? 0) - (points[k * 2 - 2] ?? 0),
-				(points[k * 2 + 1] ?? 0) - (points[k * 2 - 1] ?? 0),
-			);
-	}
-	return alongM;
-}
-
 /** The stretch of a way a point this far along it lies on, by the index of the stretch's first point. */
 function stretchAt(alongM: Float64Array, atM: number): number {
 	let low = 0;

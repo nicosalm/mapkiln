@@ -6,7 +6,7 @@
 import { env } from 'cloudflare:workers';
 import { FLAG_LABELS } from '#lib/gallery/flags.js';
 import { declaresAtMost, FORM_OVERHEAD_BYTES, TOO_LARGE } from '#lib/server/body.js';
-import { storeCard } from '#lib/server/cards.js';
+import { cardAsked, storeCard } from '#lib/server/cards.js';
 import { flagEmail } from '#lib/server/email/messages.js';
 import { sendAll } from '#lib/server/email/send.js';
 import { readPictures } from '#lib/server/pictures.js';
@@ -43,6 +43,8 @@ export const POST: RequestHandler = async ({ request, params, cookies, url }) =>
 	const token = request.headers.get(CARD.tokenHeader);
 	if (!supabase || !env.BLOBS || !token) return new Response(null, { status: HTTP.notFound });
 	if (!declaresAtMost(request, UPLOAD_MAX_BYTES)) return new Response(null, { status: TOO_LARGE });
+	const asked = await cardAsked(supabase, params.id, token);
+	if (!asked) return new Response(null, { status: HTTP.forbidden });
 	const form = await request.formData().catch(() => new FormData());
 	const pictures = await readPictures(form, CARD_SCHEMES, CARD.maxBytes);
 	if (!pictures) return new Response(null, { status: HTTP.invalid });
@@ -56,6 +58,6 @@ export const POST: RequestHandler = async ({ request, params, cookies, url }) =>
 		},
 	);
 	if (flag) await tellStaff(flag, url.origin);
-	const kept = await storeCard(env.BLOBS, supabase, params.id, token, pictures);
+	const kept = await storeCard(env.BLOBS, supabase, asked, pictures);
 	return new Response(null, { status: kept ? HTTP.noContent : HTTP.forbidden });
 };

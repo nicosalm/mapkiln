@@ -820,9 +820,10 @@ void main() {
 		canopy = grained * detail + ${float(GRAIN.average)} * density * (1.0 - detail);
 	}
 
-	vec4 fields = ground.b < 0.0 ? fieldTones(cell, -ground.b, pixelCells, texel) : vec4(0.0);
-	float sand = max(0.0, -ground.a);
-	if (sand > 0.0) {
+	vec4 fields = vec4(0.0);
+	if (WORKED && ground.b < 0.0) fields = fieldTones(cell, -ground.b, pixelCells, texel);
+	float sand = WORKED ? max(0.0, -ground.a) : 0.0;
+	if (WORKED && sand > 0.0) {
 		vec2 climb = uDunesShape.y * sand * duneSlope(cell, pixelCells) * uDunesShape.zw;
 		east += climb.x;
 		south += climb.y;
@@ -890,11 +891,13 @@ void main() {
 	// cold. Snow lies over the ground and under the trees, less of it on steep ground.
 	vec3 low = mix(mix(uFlatDry, mix(uFlat.rgb, uFlatHot, hot), wetness), uFlatCold, cold);
 	color = mix(color, low, uFlat.a * max(0.0, ground.a));
-	color = mix(color, uDunes.rgb, uDunes.a * smooth01(sand));
-	color = mix(color, uFieldLeaf, uFieldsOpacity * fields.x);
-	color = mix(color, uFieldGrain, uFieldsOpacity * fields.y);
-	color = mix(color, uFieldPlowed, uFieldsOpacity * fields.z);
-	color = mix(color, uFieldHedge, uFieldsOpacity * fields.w);
+	if (WORKED && sand > 0.0) color = mix(color, uDunes.rgb, uDunes.a * smooth01(sand));
+	if (WORKED && ground.b < 0.0) {
+		color = mix(color, uFieldLeaf, uFieldsOpacity * fields.x);
+		color = mix(color, uFieldGrain, uFieldsOpacity * fields.y);
+		color = mix(color, uFieldPlowed, uFieldsOpacity * fields.z);
+		color = mix(color, uFieldHedge, uFieldsOpacity * fields.w);
+	}
 	float snow = smooth01((uSnowAt.x - warmth) / uSnowAt.y)
 		* (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
 	color = mix(color, uSnow.rgb, uSnow.a * snow);
@@ -969,13 +972,31 @@ void main() {
 	finalColor = vec4(min(water * speck, 1.0), 1.0);
 }`;
 
+/** What a program is made to draw: what it leaves out costs its tiles nothing. */
+interface Drawing {
+	/** The inked surface (PLAN D129). */
+	inked: boolean;
+	/** Farmland and dunes. */
+	worked?: boolean;
+}
+
 /**
- * A shader's text with the inked surface's code (PLAN D129) or without it. A program that leaves
- * the code out pays nothing for it, where a branch on a uniform cost every style: Atlas's frame
- * on the heavy world took 13.2 ms at 2× where it takes 11.5.
+ * A shader's text with the code for some of what a surface may hold, or without it. A branch on a
+ * uniform costs every pixel even where it is not taken. On the heavy world Atlas's frame took
+ * 13.2 ms at 2× with the inked code in it, where it took 11.5 without. Farmland and dunes in every
+ * tile's program took nearly 3 ms more at 1×, on a world with neither.
  */
-function withInked(source: string, inked: boolean): string {
-	return source.replace('precision highp float;', `precision highp float;\n#define INKED ${inked}`);
+function made(source: string, { inked, worked = false }: Drawing): string {
+	return source.replace(
+		'precision highp float;',
+		`precision highp float;\n#define INKED ${inked}\n#define WORKED ${worked}`,
+	);
+}
+
+/** Whether a tile holds farmland or dunes, which its cover and its low ground tell by being negative. */
+function isWorked({ canopy, flat }: SurfaceItem): boolean {
+	const below = (value: number) => value < 0;
+	return Boolean(canopy?.some(below) || flat?.some(below));
 }
 
 /** Where each of a tile's fields lies among the channels of its ground texture. */
@@ -1184,34 +1205,38 @@ interface DrawnTile {
 	geometries: Map<string, Geometry>;
 	/** The most the ground falls from one sample to the next one north of it, in meters. */
 	northFallM: number;
+	/** Whether it holds farmland or dunes. */
+	worked: boolean;
 	/** The tile's own uniforms. */
 	own: UniformGroup;
 }
 
-/** Draws surface items. One program, one grid of corners and one set of tones serve every tile. */
+function tileProgram(name: string, drawing: Drawing): GlProgram {
+	return GlProgram.from({ vertex: VERTEX, fragment: made(FRAGMENT, drawing), name });
+}
+
+/** Draws surface items. A few programs, one grid of corners and one set of tones serve every tile. */
 export class SurfaceRenderer {
-	/** The tiles' program, and the inked one; each is compiled when first drawn with. */
+	/** The tiles' programs, for ground with farmland or dunes and for ground with neither, inked or not; each is compiled when first drawn with. */
 	private readonly programs = {
-		print: GlProgram.from({
-			vertex: VERTEX,
-			fragment: withInked(FRAGMENT, false),
-			name: 'surface',
-		}),
-		inked: GlProgram.from({
-			vertex: VERTEX,
-			fragment: withInked(FRAGMENT, true),
-			name: 'surface-inked',
-		}),
+		print: {
+			plain: tileProgram('surface', { inked: false }),
+			worked: tileProgram('surface-worked', { inked: false, worked: true }),
+		},
+		inked: {
+			plain: tileProgram('surface-inked', { inked: true }),
+			worked: tileProgram('surface-inked-worked', { inked: true, worked: true }),
+		},
 	};
 	private readonly seaPrograms = {
 		print: GlProgram.from({
 			vertex: SEA_VERTEX,
-			fragment: withInked(SEA_FRAGMENT, false),
+			fragment: made(SEA_FRAGMENT, { inked: false }),
 			name: 'sea',
 		}),
 		inked: GlProgram.from({
 			vertex: SEA_VERTEX,
-			fragment: withInked(SEA_FRAGMENT, true),
+			fragment: made(SEA_FRAGMENT, { inked: true }),
 			name: 'sea-inked',
 		}),
 	};
@@ -1480,6 +1505,13 @@ export class SurfaceRenderer {
 		uniforms.uWaterStrokeRate = waterStrokeRate(paint, pixelM);
 	}
 
+	private programFor(worked: boolean): GlProgram {
+		const { plain, worked: withWorked } = this.inkedLook
+			? this.programs.inked
+			: this.programs.print;
+		return worked ? withWorked : plain;
+	}
+
 	/** The inked surface's values, in cells; none where the look is not inked. */
 	private setInked(
 		inked: InkedLook | undefined,
@@ -1490,8 +1522,9 @@ export class SurfaceRenderer {
 		this.inked = inked ? { look: inked, cellM } : undefined;
 		if (Boolean(inked) !== this.inkedLook) {
 			this.inkedLook = Boolean(inked);
-			const program = this.inkedLook ? this.programs.inked : this.programs.print;
-			for (const { mesh } of this.tiles) if (mesh.shader) mesh.shader.glProgram = program;
+			for (const { mesh, worked } of this.tiles) {
+				if (mesh.shader) mesh.shader.glProgram = this.programFor(worked);
+			}
 			if (this.seaMesh?.shader) {
 				this.seaMesh.shader.glProgram = this.inkedLook
 					? this.seaPrograms.inked
@@ -1763,8 +1796,9 @@ export class SurfaceRenderer {
 			uHasRealms: { value: realms ? 1 : 0, type: 'f32' },
 			uFolds: { value: 0, type: 'f32' },
 		});
+		const worked = isWorked(item);
 		const shader = new Shader({
-			glProgram: this.inkedLook ? this.programs.inked : this.programs.print,
+			glProgram: this.programFor(worked),
 			resources: {
 				uGround: source,
 				uSea: this.seaSource,
@@ -1791,6 +1825,7 @@ export class SurfaceRenderer {
 			detail: this.detail.key,
 			geometries: new Map([[this.detail.key, geometry]]),
 			northFallM,
+			worked,
 			own,
 		};
 		this.setFolds(tile);
@@ -1819,7 +1854,10 @@ export class SurfaceRenderer {
 		this.noRivers.destroy();
 		this.noRealms.destroy();
 		this.noise.destroy();
-		for (const program of [...Object.values(this.programs), ...Object.values(this.seaPrograms)]) {
+		for (const program of [
+			...Object.values(this.programs).flatMap((made) => Object.values(made)),
+			...Object.values(this.seaPrograms),
+		]) {
 			program.destroy();
 		}
 	}

@@ -90,7 +90,6 @@ import {
 	type RouteClass,
 	resolveContentPack,
 	resolveStyle,
-	routeGenerator,
 	type SettingValues,
 	type StylePack,
 	WORLD_SETTINGS,
@@ -713,7 +712,12 @@ export class Editor {
 	 */
 	readonly history: UndoTree;
 	/** Every step of the history, and the one the world stands at. */
-	historySteps = $state.raw<UndoStep[]>([]);
+	readonly historySteps: UndoStep[] = $derived.by(() => {
+		this.#historyChanges;
+		return this.history.steps;
+	});
+	/** Counts changes to the history, whose steps are listed only while something shows them. */
+	#historyChanges = $state(0);
 	historyAt = $state(0);
 	/**
 	 * Whether every change is committed to this browser's storage; `failed` once a write was lost,
@@ -1725,10 +1729,10 @@ export class Editor {
 	 * alone, each round the middle of its area, in place of every name as set. A map with none
 	 * of those names keeps the ones it has.
 	 */
-	get overviewShown(): boolean {
-		const named = (this.scene?.overview?.length ?? 0) > 0;
-		return named && this.view.magnification < OVERVIEW_BELOW_MAGNIFICATION;
-	}
+	readonly overviewShown: boolean = $derived(
+		(this.scene?.overview?.length ?? 0) > 0 &&
+			this.view.magnification < OVERVIEW_BELOW_MAGNIFICATION,
+	);
 
 	/** The names the map shows at this magnification: those that can be pointed at, where they are read. */
 	get shownLabels(): readonly LabelItem[] {
@@ -3015,8 +3019,7 @@ export class Editor {
 	 */
 	private hasGroundFor(classId: string, path: Float64Array): boolean {
 		const cls = this.content.routes.classes.find(({ id }) => id === classId);
-		if (!cls || !this.#ground || routeGenerator.profiles[cls.profile]?.over !== 'water')
-			return true;
+		if (!cls || !this.#ground || !this.style.routes[classId]?.onlyAfloat) return true;
 		if (strokeCrossesWater(path, this.#ground)) return true;
 		notify.info(withNoun(NO_WATER_FOR_A_ROUTE, cls.noun));
 		return false;
@@ -3093,10 +3096,10 @@ export class Editor {
 			: this.#routeById.get(this.selectedRouteId);
 	}
 
-	/** The selected road's way as the map draws it: its points on the ground, in order. */
-	get selectedWay(): Point[] {
+	/** The selected road's way as the map draws it: each stretch in sight, in order, as points on the ground. */
+	get selectedWay(): Point[][] {
 		const drawn = this.#drawnRoutes.find(({ id }) => id === this.selectedRouteId);
-		return (drawn?.runs ?? []).flatMap(({ ground }) =>
+		return (drawn?.runs ?? []).map(({ ground }) =>
 			Array.from({ length: ground.length / 2 }, (_, k) => ({
 				x: ground[k * 2] ?? 0,
 				y: ground[k * 2 + 1] ?? 0,
@@ -3635,7 +3638,7 @@ export class Editor {
 	private syncUndoState(): void {
 		this.canUndo = this.history.canUndo;
 		this.canRedo = this.history.canRedo;
-		this.historySteps = this.history.steps;
+		this.#historyChanges += 1;
 		this.historyAt = this.history.current;
 	}
 

@@ -2,10 +2,11 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { clearableCopies, clearCloudCopies } from './cloud-copies';
-import { forgetUnsent, noteUnsent } from './unsent';
+import { holdOpen } from './open-lock';
+import { forgetStored, noteStored } from './unsent';
 import { createWorld, DOC_PREFIX, deleteWorld } from './worlds';
 
-/** A cloud world's copy as the editor leaves it in this browser: a document, and no place in the guest's list. */
+/** A cloud world's copy as the editor leaves it once its room has it: a document, marked stored, not in the guest's list. */
 async function cloudCopy(): Promise<string> {
 	const id = crypto.randomUUID();
 	const doc = new Y.Doc();
@@ -14,10 +15,8 @@ async function cloudCopy(): Promise<string> {
 	doc.getMap('test').set('coast', 'drawn');
 	await persistence.destroy();
 	doc.destroy();
-	onTestFinished(async () => {
-		forgetUnsent(id);
-		await deleteWorld(id);
-	});
+	noteStored(id);
+	onTestFinished(() => deleteWorld(id));
 	return id;
 }
 
@@ -36,11 +35,23 @@ describe('this browser’s copies of cloud worlds, at sign-out', () => {
 
 	it('are kept where they may hold edits no room has, and cleared once those are stored', async () => {
 		const copy = await cloudCopy();
-		noteUnsent(copy);
+		forgetStored(copy);
 		await clearCloudCopies();
 		expect(await keptHere(copy)).toBe(true);
-		forgetUnsent(copy);
+		noteStored(copy);
 		await clearCloudCopies();
+		expect(await keptHere(copy)).toBe(false);
+	});
+
+	// Regression: deleting a document closes the database of the tab that has it open, and that tab's
+	// later edits were neither saved nor sent.
+	it('are kept while a tab has them open, and cleared once it lets go', async () => {
+		const copy = await cloudCopy();
+		const letGo = await holdOpen(copy);
+		expect(await clearCloudCopies()).toBe(false);
+		expect(await keptHere(copy)).toBe(true);
+		letGo();
+		await expect.poll(() => clearCloudCopies()).toBe(true);
 		expect(await keptHere(copy)).toBe(false);
 	});
 

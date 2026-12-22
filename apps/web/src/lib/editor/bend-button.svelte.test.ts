@@ -8,7 +8,7 @@ import { render } from 'vitest-browser-svelte';
 import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
-import { alongLine, roomiestOnWay } from './bends.svelte';
+import { alongWay, type DrawnWay, roomiestOnWay } from './bends.svelte';
 import { Editor } from './editor.svelte';
 import type { Point } from './view';
 
@@ -65,7 +65,8 @@ const handles = () => [
 ];
 const viasOf = (editor: Editor, road: string) => editor.routes.find(({ id }) => id === road)?.vias;
 
-function awayFrom(line: readonly Point[], at: Point): number {
+function awayFrom(way: DrawnWay, at: Point): number {
+	const line = way.flat();
 	let least = Number.POSITIVE_INFINITY;
 	for (let k = 0; k + 1 < line.length; k++) {
 		const a = line[k] as Point;
@@ -85,9 +86,11 @@ function awayFrom(line: readonly Point[], at: Point): number {
 
 describe('where a bend put on without pointing goes', () => {
 	const LINE = [
-		{ x: 0, y: 0 },
-		{ x: 60, y: 0 },
-		{ x: 60, y: 40 },
+		[
+			{ x: 0, y: 0 },
+			{ x: 60, y: 0 },
+			{ x: 60, y: 40 },
+		],
 	];
 
 	it('is the middle of a way that has no bend', () => {
@@ -106,7 +109,22 @@ describe('where a bend put on without pointing goes', () => {
 
 	it('is nowhere on a way of no length', () => {
 		expect(roomiestOnWay([], [])).toBeUndefined();
-		expect(roomiestOnWay([{ x: 5, y: 5 }], [])).toBeUndefined();
+		expect(roomiestOnWay([[{ x: 5, y: 5 }]], [])).toBeUndefined();
+	});
+
+	// Regression: the line was taken as unbroken, so a bend could land where the map draws no road.
+	it('is on a stretch in sight, never between two', () => {
+		const behindHills = [
+			[
+				{ x: 0, y: 0 },
+				{ x: 30, y: 0 },
+			],
+			[
+				{ x: 90, y: 0 },
+				{ x: 140, y: 0 },
+			],
+		];
+		expect(roomiestOnWay(behindHills, [])).toEqual({ x: 100, y: 0 });
 	});
 });
 
@@ -135,7 +153,7 @@ describe('the bar’s button for a bend', () => {
 		await derived(editor);
 		await addBend().click();
 		const way = editor.selectedWay;
-		const alongs = editor.bends.bends.map((bend) => alongLine(way, bend));
+		const alongs = editor.bends.bends.map((bend) => alongWay(way, bend));
 		expect(alongs).toHaveLength(3);
 		expect(alongs).toEqual([...alongs].sort((a, b) => a - b));
 		await expect.poll(() => document.activeElement?.getAttribute('data-slot')).toBe('bend-handle');

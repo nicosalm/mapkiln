@@ -571,6 +571,19 @@ describe('the sheet’s legend', () => {
 		).toBe(true);
 	});
 
+	// Regression: a word's key was taken before the word was put in its place, so a legend that grew
+	// told no name near it, and a name stayed set under it.
+	it('gives its words new keys when it grows, since they move', async () => {
+		const small = await laid(['town'], []);
+		const large = await laid(['town', 'village'], ['road']);
+		for (const text of ['LEGEND', 'Town']) {
+			const before = small?.labels.find((label) => label.text === text);
+			const after = large?.labels.find((label) => label.text === text);
+			expect(after?.y).not.toBe(before?.y);
+			expect(after?.key).not.toBe(before?.key);
+		}
+	});
+
 	it('lists what the derived map holds, and gives with kept caches what a fresh derive gives', async () => {
 		const faces = await testFaces();
 		const world = {

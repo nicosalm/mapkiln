@@ -16,6 +16,7 @@ import { Fingerprint } from '@map/shared';
 import { type FaceSet, type FaceStyle, faceIdOf, shape, type Typeface } from '@map/text';
 import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
 import { markShapes } from './points';
+import { afloatStyle } from './route-items';
 
 /** What may be shown on a sheet, each on its own, in the order they are drawn. */
 export const SHEET_PARTS = ['frame', 'title', 'subtitle', 'north', 'scale', 'legend'] as const;
@@ -49,7 +50,8 @@ const NORTH = 'north';
 const SCALE = 'scale';
 const LEGEND = 'legend';
 const NORTH_LETTER = `${NORTH}/letter`;
-const FIRST_FIGURE = `${SCALE}/0`;
+/** Stands at the end of the scale's bar, so it moves whenever the bar's length changes. */
+const SCALE_UNITS = `${SCALE}/units`;
 const LEGEND_BOX = `${LEGEND}/box`;
 const LEGEND_HEADING = `${LEGEND}/heading`;
 const LEGEND_TITLE = 'Legend';
@@ -165,6 +167,12 @@ function words(
 			maxY: tall / 2 + halo.widthM,
 		},
 	};
+}
+
+/** A line of text moved to a point, told apart by its key from the same text elsewhere. */
+function movedTo(label: LabelItem, at: { x: number; y: number }): LabelItem {
+	const key = new Fingerprint().addString(label.key).addNumber(at.x).addNumber(at.y).digest();
+	return { ...label, ...at, key };
 }
 
 /** A scale's length, in whole units, and how many segments it is cut into. */
@@ -352,7 +360,7 @@ export function legendEntries(
  * the map draws the route over land, or over water for one drawn there alone.
  */
 function lineSample(style: LineStyle, lengthM: number, metersPerMm: number): MarkShape[] {
-	const look = style.onlyAfloat ? { ...style, ...style.afloat } : style;
+	const look = style.onlyAfloat ? afloatStyle(style) : style;
 	const m = (valueMm: number) => valueMm * metersPerMm;
 	const half = lengthM / 2;
 	const bar = (x0: number, x1: number, tall: number, color: MarkShape['color']): MarkShape => ({
@@ -382,20 +390,7 @@ function lineSample(style: LineStyle, lengthM: number, metersPerMm: number): Mar
 	if (ties) {
 		const tie = m(ties.widthMm) / 2;
 		for (let x = -half + m(ties.everyMm) / 2; x < half; x += m(ties.everyMm)) {
-			shapes.push({
-				kind: 'polygon',
-				points: [
-					x - tie,
-					-m(ties.lengthMm) / 2,
-					x + tie,
-					-m(ties.lengthMm) / 2,
-					x + tie,
-					m(ties.lengthMm) / 2,
-					x - tie,
-					m(ties.lengthMm) / 2,
-				],
-				color: look.color,
-			});
+			shapes.push(bar(x - tie, x + tie, m(ties.lengthMm), look.color));
 		}
 	}
 	return shapes;
@@ -552,7 +547,7 @@ export function layOutSheet(
 				labels.push(shownFigure);
 				if (k < segments) continue;
 				const after = shownFigure.bounds.maxX - set.halo.widthM;
-				const units = figure(`${SCALE}/units`, ` ${input.units}`, x + after, 'start');
+				const units = figure(SCALE_UNITS, ` ${input.units}`, x + after, 'start');
 				if (units) labels.push(units);
 			}
 		}
@@ -609,7 +604,7 @@ export function layOutSheet(
 		);
 		const x = box.minX + mm(look.padMm);
 		const top = box.minY + mm(look.padMm);
-		if (heading) labels.push({ ...heading, x, y: top + mm(headMm) });
+		if (heading) labels.push(movedTo(heading, { x, y: top + mm(headMm) }));
 		worded.forEach(({ entry, label }, row) => {
 			const middle = top + mm(headMm + look.headGapMm + row * look.rowMm + labelMm / 2);
 			const sample = entry.line
@@ -619,11 +614,12 @@ export function layOutSheet(
 				mark(`${LEGEND}/${entry.id}`, { x: x + mm(look.sampleMm) / 2, y: middle }, sample),
 			);
 			if (label)
-				labels.push({
-					...label,
-					x: x + mm(look.sampleMm + look.gapMm),
-					y: middle + mm(labelMm) / 2,
-				});
+				labels.push(
+					movedTo(label, {
+						x: x + mm(look.sampleMm + look.gapMm),
+						y: middle + mm(labelMm) / 2,
+					}),
+				);
 		});
 	}
 	return { bounds: sheet, ...(framed ? { cut: inner } : {}), marks, labels };
@@ -652,7 +648,7 @@ export function sheetKeptClear(sheet: SheetItems | undefined): NamesBefore {
 	if (!sheet) return NO_NAMES_BEFORE;
 	const goesWith: Record<string, string> = {
 		[`${ID}/${NORTH_LETTER}`]: `${ID}/${NORTH}`,
-		[`${ID}/${FIRST_FIGURE}`]: `${ID}/${SCALE}`,
+		[`${ID}/${SCALE_UNITS}`]: `${ID}/${SCALE}`,
 		[`${ID}/${LEGEND_HEADING}`]: `${ID}/${LEGEND_BOX}`,
 	};
 	const boxes = new Map<string, readonly Bounds[]>();

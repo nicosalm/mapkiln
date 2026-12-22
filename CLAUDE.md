@@ -1,6 +1,6 @@
 # MapKiln — working notes
 
-Read first: [PROGRESS.md](docs/claude/PROGRESS.md) (where we are), [PLAN.md](docs/claude/PLAN.md) (architecture, milestones), [DATA_MODEL.md](docs/claude/DATA_MODEL.md) (schema), [DEFERRED.md](docs/claude/DEFERRED.md) (postponed work).
+Start with the Current and Next up sections of [PROGRESS.md](docs/claude/PROGRESS.md). The planning docs are too long to read whole, so search them for what the task touches: [PLAN.md](docs/claude/PLAN.md) (architecture, numbered decisions, milestones), [DATA_MODEL.md](docs/claude/DATA_MODEL.md) (schema), [DEFERRED.md](docs/claude/DEFERRED.md) (postponed work).
 Quality bar: in-depth and high quality. Cut scope by deferring (and logging the item in DEFERRED.md), never by shipping something half-done.
 **Simple and agile, not enterprise:** choose the simplest design that meets the quality bar. Add process or machinery only when a measured need appears. Put quality where users see it.
 
@@ -51,7 +51,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - Components and Tailwind utilities use **semantic tokens only**. Never raw hex/rgb values, and never primitives directly.
 - **Light and dark from day one.** `mode-watcher` toggles `.dark` on `<html>`: a Dark theme button that follows the system until pressed (with accounts, System / Light / Dark in the account menu, PLAN D54). Themes only **redefine semantic tokens** under `.dark` (or future theme classes). Every UI change is checked in both modes.
 - Canvas overlays (selection, snap highlights, handles, cursors drawn in Pixi) read the same tokens through the one bridge, `#lib/theme/canvas-tokens.ts`, refreshed on theme change. No colors are hard-coded in render code.
-- The editor UI theme is separate from **map style packs** (Ink, Parchment). Map colors come from the style pack, not from UI tokens.
+- The editor UI theme is separate from **map style packs** (`packages/packs/src/styles`). Map colors come from the style pack, not from UI tokens.
 
 **Toasts**
 
@@ -120,7 +120,7 @@ Quality bar: in-depth and high quality. Cut scope by deferring (and logging the 
 - Admins come only from the `ADMIN_USER_IDS` environment config (validated, fail closed). Never hard-code user IDs or emails.
 - Every admin action writes to `admin_audit_log` **before** it runs. Content views need a reason. No impersonation.
 - The service-role key is used only in three server-only modules: `/admin` (loaders and actions), the Stripe webhook, and the DO's mirror and purge job. Never in shared modules or the browser.
-- Feature and quota checks ask for **entitlements** (`can(user, 'exportSvgHiRes')`, `quota(user, 'maxWorlds')`), never plan names.
+- Feature and quota checks ask for **entitlements** (`can(entitlements, 'exportSvg')`, `quota(entitlements, 'maxWorlds')`), never plan names.
 
 ## Tooling & workflow
 

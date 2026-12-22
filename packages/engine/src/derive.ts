@@ -66,12 +66,11 @@ import {
 } from './points';
 import { RealmCache, realmTiles } from './realms';
 import {
+	namedLineId,
 	RouteCache,
 	type RouteFeature,
 	type RouteFound,
-	routeAfloatLineId,
 	routedItems,
-	routeLineId,
 } from './route-items';
 import { layOutSheet, legendEntries, type SheetInput, sheetKeptClear } from './sheet';
 import { FoldCache, type SurfaceOp } from './surface';
@@ -1027,10 +1026,7 @@ export function deriveMap(
 			const routeNames = new Map(
 				(input.routes ?? []).flatMap(({ id, classId, entityId }) => {
 					const text = entityId ? names[entityId] : undefined;
-					// A route's name is set by its line over land; a sea lane has only the one over water.
-					const lineId = style.routes[classId]?.onlyAfloat
-						? routeAfloatLineId(id)
-						: routeLineId(id);
+					const lineId = namedLineId(id, style.routes[classId]);
 					return entityId && text ? [[lineId, { entityId, text, classId }]] : [];
 				}),
 			);
@@ -1117,7 +1113,7 @@ export function deriveMap(
 			// round the middle of its area, clear of one another and of the sheet, a land's first.
 			const overview = areaLabels(
 				areaNames,
-				{ marks: [], ...clearOfSheet({ labels: [], boxes: new Map() }) },
+				{ marks: [], ...keptClear },
 				overviewRules(style.labels),
 				faces,
 				labelView,

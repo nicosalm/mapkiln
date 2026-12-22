@@ -8,14 +8,16 @@ import { MAX_ROUTE_BENDS, type Session, setRouteBends } from '@map/doc';
 import type { RouteFeature } from '@map/engine';
 import type { Point } from './view';
 
+/** A road's way as the map draws it: its stretches in sight, in order, each as points on the ground. */
+export type DrawnWay = readonly (readonly Point[])[];
+
 /** What of the editor bends are read and changed through. */
 export interface BendHost {
 	readonly session: Session;
 	readonly canEdit: boolean;
 	/** The selected road, whose bends these are. */
 	readonly selectedRoute: RouteFeature | undefined;
-	/** The selected road's way as the map draws it: its points on the ground, in order. */
-	readonly selectedWay: readonly Point[];
+	readonly selectedWay: DrawnWay;
 }
 
 /** A bend being dragged: which of the road's (none for a new one), and where it would stand if let go now. */
@@ -34,17 +36,25 @@ function pointsOf(vias: Float64Array | undefined): Point[] {
 	return points;
 }
 
-/** How far along a line a point lies, by the nearest point of it. */
-export function alongLine(line: readonly Point[], at: Point): number {
+/** Each piece of a way between two points next to each other. What is out of sight between two stretches is none. */
+function* piecesOf(way: DrawnWay): Generator<{ a: Point; b: Point; length: number }> {
+	for (const stretch of way) {
+		for (let k = 0; k + 1 < stretch.length; k++) {
+			const a = stretch[k] as Point;
+			const b = stretch[k + 1] as Point;
+			yield { a, b, length: Math.hypot(b.x - a.x, b.y - a.y) };
+		}
+	}
+}
+
+/** How far along a way a point lies, by the nearest point of it. */
+export function alongWay(way: DrawnWay, at: Point): number {
 	let best = Number.POSITIVE_INFINITY;
 	let along = 0;
 	let walked = 0;
-	for (let k = 0; k + 1 < line.length; k++) {
-		const a = line[k] as Point;
-		const b = line[k + 1] as Point;
+	for (const { a, b, length } of piecesOf(way)) {
 		const dx = b.x - a.x;
 		const dy = b.y - a.y;
-		const length = Math.hypot(dx, dy);
 		const t =
 			length > 0
 				? Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.y - a.y) * dy) / length ** 2))
@@ -59,41 +69,34 @@ export function alongLine(line: readonly Point[], at: Point): number {
 	return along;
 }
 
-/** How long a line is. */
-function lengthOf(line: readonly Point[]): number {
-	let length = 0;
-	for (let k = 0; k + 1 < line.length; k++) {
-		const a = line[k] as Point;
-		const b = line[k + 1] as Point;
-		length += Math.hypot(b.x - a.x, b.y - a.y);
-	}
-	return length;
+/** How long a way is, where it is in sight. */
+function lengthOf(way: DrawnWay): number {
+	let total = 0;
+	for (const { length } of piecesOf(way)) total += length;
+	return total;
 }
 
-/** The point of a line a distance along it. */
-function pointAlong(line: readonly Point[], along: number): Point | undefined {
+/** The point of a way a distance along it. */
+function pointAlong(way: DrawnWay, along: number): Point | undefined {
 	let walked = 0;
-	for (let k = 0; k + 1 < line.length; k++) {
-		const a = line[k] as Point;
-		const b = line[k + 1] as Point;
-		const length = Math.hypot(b.x - a.x, b.y - a.y);
+	for (const { a, b, length } of piecesOf(way)) {
 		if (length > 0 && walked + length >= along) {
 			const t = Math.max(0, along - walked) / length;
 			return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 		}
 		walked += length;
 	}
-	return line.at(-1);
+	return way.at(-1)?.at(-1);
 }
 
 /**
  * Where a bend put on a road without pointing goes: the middle of the longest stretch of its
- * way that has no bend, a point of the line itself.
+ * way that has no bend, always a point the map draws.
  */
-export function roomiestOnWay(way: readonly Point[], bends: readonly Point[]): Point | undefined {
+export function roomiestOnWay(way: DrawnWay, bends: readonly Point[]): Point | undefined {
 	const stops = [
 		0,
-		...bends.map((bend) => alongLine(way, bend)).sort((a, b) => a - b),
+		...bends.map((bend) => alongWay(way, bend)).sort((a, b) => a - b),
 		lengthOf(way),
 	];
 	let from = 0;
@@ -109,9 +112,9 @@ export function roomiestOnWay(way: readonly Point[], bends: readonly Point[]): P
 }
 
 /** Where along a road a new bend goes among those it has: after every one that lies before it on its way. */
-export function bendIndex(way: readonly Point[], bends: readonly Point[], at: Point): number {
-	const here = alongLine(way, at);
-	return bends.filter((bend) => alongLine(way, bend) < here).length;
+export function bendIndex(way: DrawnWay, bends: readonly Point[], at: Point): number {
+	const here = alongWay(way, at);
+	return bends.filter((bend) => alongWay(way, bend) < here).length;
 }
 
 export class BendEditing {

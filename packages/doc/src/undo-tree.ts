@@ -18,7 +18,7 @@
 // go back over them. While the tree moves it therefore shows the manager what every undone
 // step made (`#vouched`), on the stack the move does not take from.
 import * as Y from 'yjs';
-import { type StepSummary, stepSummary } from './step-summary';
+import { type StepSummary, stepSummary, writersOf } from './step-summary';
 
 type StackItem = Y.UndoManager['undoStack'][number];
 type Made = StackItem['insertions'];
@@ -249,13 +249,10 @@ export class UndoTree {
 		if (transaction.local) return;
 		const summary = stepSummary(transaction);
 		if (!summary) return;
-		const clients = [...transaction.afterState]
-			.filter(([client, clock]) => clock > (transaction.beforeState.get(client) ?? 0))
-			.map(([client]) => client);
 		const { others } = this.#current;
 		others.push({
 			summary,
-			by: this.#options.whoOf?.(clients, transaction.origin),
+			by: this.#options.whoOf?.(writersOf(transaction), transaction.origin),
 			at: this.#options.now?.(),
 		});
 		if (others.length > OTHERS_KEPT) others.splice(0, others.length - OTHERS_KEPT);

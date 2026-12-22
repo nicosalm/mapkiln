@@ -32,7 +32,7 @@
 <Tooltip.Root>
 	<Tooltip.Trigger>
 		{#snippet child({ props })}
-			<Toggle {...props} bind:ref aria-label={label} {pressed} onPressedChange={onchange}>
+			<Toggle {...props} bind:ref aria-label={label} bind:pressed={() => pressed, onchange}>
 				<Icon />
 				<span class="max-xl:hidden">{short}</span>
 			</Toggle>

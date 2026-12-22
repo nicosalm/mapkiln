@@ -24,9 +24,6 @@ import type { Watercourse } from './terrain/watercourses';
 export interface Crossing {
 	x: number;
 	y: number;
-	/** The way's heading there: a unit vector. */
-	alongX: number;
-	alongY: number;
 	/** How wide the water is where it is crossed. */
 	widthM: number;
 	/** How far along the way it lies, over the ground. */
@@ -47,6 +44,20 @@ export interface Way {
 	afloat: Uint8Array;
 	/** The watercourses it crosses, in the order it comes to them. */
 	crossings: Crossing[];
+}
+
+/** How far along a way each of its points lies, over the ground. */
+export function alongOf({ points }: Way): Float64Array {
+	const alongM = new Float64Array(points.length / 2);
+	for (let k = 1; k < alongM.length; k++) {
+		alongM[k] =
+			(alongM[k - 1] ?? 0) +
+			distance(
+				(points[k * 2] ?? 0) - (points[k * 2 - 2] ?? 0),
+				(points[k * 2 + 1] ?? 0) - (points[k * 2 - 1] ?? 0),
+			);
+	}
+	return alongM;
 }
 
 /** What a way is found by, beside its profile: lengths in world meters at the map's scale. */
@@ -1480,11 +1491,7 @@ export function findWay(
 	const runXs = Array.from({ length: run.points.length / 2 }, (_, k) => run.points[k * 2] ?? 0);
 	const runYs = Array.from({ length: runXs.length }, (_, k) => run.points[k * 2 + 1] ?? 0);
 	const passed = nearestInOrder(runXs, runYs, vias);
-	const along = new Float64Array(runXs.length);
-	for (let k = 1; k < along.length; k++) {
-		const stretchX = (runXs[k] ?? 0) - (runXs[k - 1] ?? 0);
-		along[k] = (along[k - 1] ?? 0) + distance(stretchX, (runYs[k] ?? 0) - (runYs[k - 1] ?? 0));
-	}
+	const along = alongOf(run);
 	// Eased across its rivers where that leaves each crossing as good as it was, else up to them,
 	// and then held wherever easing still took it into water.
 	let held = heldOf(country, run, along, passed, false);
@@ -1557,8 +1564,6 @@ function traced(country: Country, xs: number[], ys: number[]): Way {
 			crossings.push({
 				x: x + (nextX - x) * t,
 				y: y + (nextY - y) * t,
-				alongX: (nextX - x) / length,
-				alongY: (nextY - y) / length,
 				widthM,
 				alongM: alongM + length * t,
 			});

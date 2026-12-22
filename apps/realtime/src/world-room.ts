@@ -304,7 +304,8 @@ export class WorldRoom extends DurableObject<Env> {
 				syncProtocol.readSyncStep1(decoder, reply, this.doc);
 				ws.send(encoding.toUint8Array(reply));
 			} else {
-				this.receiveUpdate(ws, attachment, decoding.readVarUint8Array(decoder));
+				const catchingUp = step === syncProtocol.messageYjsSyncStep2;
+				this.receiveUpdate(ws, attachment, decoding.readVarUint8Array(decoder), catchingUp);
 			}
 		} else if (kind === BinaryKind.awareness) {
 			this.receivePresence(ws, attachment, decoding.readVarUint8Array(decoder));
@@ -315,9 +316,11 @@ export class WorldRoom extends DurableObject<Env> {
 		ws: WebSocket,
 		attachment: Attachment & { state: 'joined' },
 		update: Uint8Array,
+		catchingUp: boolean,
 	) {
 		if (attachment.refused) return;
-		if (isEmptyUpdate(update)) {
+		// Catching up sends every deletion the client knows of, so it is seldom empty though it holds no edit.
+		if (isEmptyUpdate(update) || (catchingUp && this.holds(update))) {
 			this.send(ws, { type: 'stored' });
 		} else if (!canWrite(attachment.role)) {
 			this.reject(ws, attachment, 'read-only');
@@ -329,6 +332,11 @@ export class WorldRoom extends DurableObject<Env> {
 			Y.applyUpdate(this.doc, update, ws);
 			this.send(ws, { type: 'stored' });
 		}
+	}
+
+	/** Whether the room has all of an update already. It reads the whole document, so it is not for every edit. */
+	private holds(update: Uint8Array): boolean {
+		return Y.snapshotContainsUpdate(Y.snapshot(this.doc), update);
 	}
 
 	private reject(ws: WebSocket, attachment: Attachment & { state: 'joined' }, reason: Rejection) {
@@ -460,7 +468,6 @@ export class WorldRoom extends DurableObject<Env> {
 		this.broadcast(awarenessMessage(update), ws, true);
 	}
 
-	/** Sends to every joined socket but `except`; presence never reaches a visitor by public link. */
 	/**
 	 * Sends a message to everyone joined but one socket. `from` is the member an update came
 	 * from: members are told before the update itself (PLAN D151). A visitor by public link is

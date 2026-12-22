@@ -142,3 +142,6 @@ export const TAG = 'text-fg-muted rounded-md border px-1.5 text-xs leading-5 whi
  */
 export const FACT_ROWS =
 	'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 [&>*]:border-b [&>*]:py-2.5 [&>*:nth-last-child(-n+2)]:border-b-0 [&>dt]:text-fg-muted [&>dd]:text-right [&>dd]:font-medium [&>dd]:tabular-nums';
+
+/** The line between groups of controls in a card over the map, as tall as a control's icon. */
+export const GROUP_GAP = 'mx-0.5 data-vertical:h-5 data-vertical:self-center';

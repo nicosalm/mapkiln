@@ -819,7 +819,7 @@ create table entitlements (                -- what a user may do; the app never 
   source text not null check (source in ('grant','purchase','promo')),  -- defaults are config, not rows
   source_ref text,                         -- the subscription's Stripe id (sub_...), or the promo code's id
   tier text check (tier = 'supporter'),    -- resolved through config, so a tier's later features reach it (PLAN D87)
-  grants jsonb,                            -- e.g. {"maxWorlds": 50, "features": ["exportSvgHiRes"]}
+  grants jsonb,                            -- e.g. {"maxWorlds": 50, "features": ["exportSvg"]}
   reason text,                             -- required when source = 'grant'
   granted_by uuid,                         -- an admin's id, from config: no reference, so an admin may leave
   starts_at timestamptz not null default now(),

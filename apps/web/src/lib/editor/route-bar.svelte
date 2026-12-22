@@ -7,7 +7,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Separator } from '#lib/components/ui/separator/index.js';
-	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
+	import { FLOAT_CARD, GROUP_GAP } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized } from './names';
@@ -18,8 +18,6 @@
 	let { editor }: { editor: Editor } = $props();
 
 	const HALF = 0.5;
-	/** A divider between the bar's controls. */
-	const GROUP_GAP = 'mx-0.5 data-vertical:h-5 data-vertical:self-center';
 
 	let width = $state(0);
 	let height = $state(0);

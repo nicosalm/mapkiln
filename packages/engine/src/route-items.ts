@@ -19,10 +19,11 @@ import {
 	SURFACE_TILE_CELLS,
 } from '@map/scene';
 import { Fingerprint, hashString } from '@map/shared';
-import { alongOf, bridgesOf, graded, type LaidWay } from './bridges';
+import { bridgesOf, graded, type LaidWay } from './bridges';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
 import {
+	alongOf,
 	findWay,
 	reachingVias,
 	type Way,
@@ -71,6 +72,16 @@ export function routeLineId(id: string): string {
 /** The id of the line a route is drawn with over a lake or the sea. */
 export function routeAfloatLineId(id: string): string {
 	return `${routeLineId(id)}/afloat`;
+}
+
+/** How a route is drawn over water: with its dashes and no ties, and with what its style changes there. */
+export function afloatStyle(style: LineStyle): LineStyle {
+	return { ...style, ties: undefined, ...style.afloat };
+}
+
+/** The id of the line a route's name is set along: the one over land, unless it is drawn over water alone. */
+export function namedLineId(id: string, style: LineStyle | undefined): string {
+	return style?.onlyAfloat ? routeAfloatLineId(id) : routeLineId(id);
 }
 
 /** What a derive says of a route, beside what the scene draws of it. */
@@ -510,8 +521,7 @@ function itemsOf(
 		{
 			id: routeAfloatLineId(id),
 			afloat: true,
-			// Over water a line has its dashes and no ties.
-			look: lookOf({ ...style, ties: undefined, ...style.afloat }, view.metersPerMm),
+			look: lookOf(afloatStyle(style), view.metersPerMm),
 		},
 	];
 	for (const { id: lineId, afloat, look } of looks) {
@@ -546,25 +556,22 @@ function itemsOf(
 /** A reader of how densely cover stands at a point, 0 to 1: as the cell it lies in has it. */
 function coverReader(cover: Cover, cellM: number): (x: number, y: number) => number {
 	const T = SURFACE_TILE_CELLS;
+	// Points read one after another mostly lie in one tile.
+	let lastTi = Number.NaN;
+	let lastTj = Number.NaN;
+	let canopy: Float32Array | undefined;
 	return (x, y) => {
 		const ci = Math.floor(x / cellM);
 		const cj = Math.floor(y / cellM);
 		const ti = Math.floor(ci / T);
 		const tj = Math.floor(cj / T);
-		return cover.get(tileKey(ti, tj))?.canopy[(cj - tj * T) * T + ci - ti * T] ?? 0;
+		if (ti !== lastTi || tj !== lastTj) {
+			lastTi = ti;
+			lastTj = tj;
+			canopy = cover.get(tileKey(ti, tj))?.canopy;
+		}
+		return canopy?.[(cj - tj * T) * T + ci - ti * T] ?? 0;
 	};
-}
-
-/** How long a way is over the ground. */
-function lengthOf({ points }: Way): number {
-	let lengthM = 0;
-	for (let k = 0; k + 3 < points.length; k += 2) {
-		lengthM += distance(
-			(points[k + 2] ?? 0) - (points[k] ?? 0),
-			(points[k + 3] ?? 0) - (points[k + 1] ?? 0),
-		);
-	}
-	return lengthM;
 }
 
 /** The point of a way nearest a point: where a route that holds on to the way joins it. */
@@ -762,7 +769,7 @@ export function routedItems(
 				reads,
 				read,
 				way,
-				lengthM: way ? lengthOf(way) : 0,
+				lengthM: way ? (alongOf(way).at(-1) ?? 0) : 0,
 				...(way ? itemsOf(feature, way, ground, view, heights.cellM) : { lines: [], marks: [] }),
 			};
 		}

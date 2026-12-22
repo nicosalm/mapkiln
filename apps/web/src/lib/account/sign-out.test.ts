@@ -24,7 +24,7 @@ describe('signing out', () => {
 			expect(cleared).not.toHaveBeenCalled();
 		});
 		await signOut();
-		expect(cleared).toHaveBeenCalledOnce();
+		await vi.waitFor(() => expect(cleared).toHaveBeenCalledOnce());
 	});
 
 	it('is done though the copies could not be cleared', async () => {

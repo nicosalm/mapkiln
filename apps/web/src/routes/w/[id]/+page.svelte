@@ -102,7 +102,8 @@
 	let find = $state<FindName>();
 	/** The top bar's button for the stage's panel: the keyboard goes back to it when Escape closes the panel. */
 	let panelToggle = $state<HTMLButtonElement | null>(null);
-	let styleOpen = $state(false);
+	/** The panel open in the stage panel's place, if one is. */
+	let sidePanel = $state<'style' | 'history'>();
 	/** The top bar's button for the Style panel: the keyboard goes back to it when the panel closes under it. */
 	let styleToggle = $state<HTMLButtonElement | null>(null);
 	const STYLE_LABEL = 'Style settings';
@@ -202,7 +203,6 @@
 	/** Round out for the open world (PLAN D150). */
 	const roundOut = $derived(current.status === 'ready' ? roundOutOf(current.editor) : undefined);
 
-	let historyOpen = $state(false);
 	/** The top bar's button for History: the keyboard goes back to it when the view closes under it. */
 	let historyToggle = $state<HTMLButtonElement | null>(null);
 	const HISTORY_LABEL = 'History';
@@ -352,18 +352,15 @@
 	 * The stage's panel, Style and History take the same place on the right, so they take turns:
 	 * opening one closes the others, however it was opened.
 	 */
-	function toggleHistory(editor: Editor): void {
-		historyOpen = !historyOpen;
-		if (!historyOpen) return;
-		styleOpen = false;
-		STAGE_PANELS[editor.stage].setOpen(editor, false);
+	function setSidePanel(editor: Editor, which: 'style' | 'history', open: boolean): void {
+		sidePanel = open && freesPlace(editor) ? which : undefined;
 	}
 
-	function setStyleOpen(editor: Editor, open: boolean): void {
-		styleOpen = open;
-		if (!open) return;
-		historyOpen = false;
-		STAGE_PANELS[editor.stage].setOpen(editor, false);
+	/** Closes the stage's panel for another to take its place. False where it stays to ask about unsaved Details. */
+	function freesPlace(editor: Editor): boolean {
+		const panel = STAGE_PANELS[editor.stage];
+		panel.setOpen(editor, false);
+		return !panel.isOpen(editor);
 	}
 
 	// The stage's panel opens in ways of its own (a thing's Details open the Outline), and stays
@@ -372,8 +369,7 @@
 		if (current.status !== 'ready') return;
 		const editor = current.editor;
 		if (!STAGE_PANELS[editor.stage].isOpen(editor)) return;
-		historyOpen = false;
-		styleOpen = false;
+		sidePanel = undefined;
 	});
 
 	/** Gives the keyboard to a panel's button once the panel is gone, if the keyboard was in the panel. */
@@ -391,14 +387,10 @@
 		backTo(panelToggle);
 	}
 
-	function closeHistory(): void {
-		historyOpen = false;
-		backTo(historyToggle);
-	}
-
-	function closeStyle(): void {
-		styleOpen = false;
-		backTo(styleToggle);
+	function closeSidePanel(): void {
+		const toggle = sidePanel === 'style' ? styleToggle : historyToggle;
+		sidePanel = undefined;
+		backTo(toggle);
 	}
 
 	function closeRoundOut(): void {
@@ -559,8 +551,7 @@
 					}
 					if (editor.escape()) return;
 					if (roundOut?.open) closeRoundOut();
-					else if (historyOpen) closeHistory();
-					else if (styleOpen) closeStyle();
+					else if (sidePanel) closeSidePanel();
 					else closePanel(editor);
 				}),
 			},
@@ -676,8 +667,8 @@
 							label={STYLE_LABEL}
 							short={STYLE_SHORT}
 							icon={PaletteIcon}
-							pressed={styleOpen}
-							onchange={(open) => setStyleOpen(editor, open)}
+							pressed={sidePanel === 'style'}
+							onchange={(open) => setSidePanel(editor, 'style', open)}
 						/>
 					{/if}
 					<Separator orientation="vertical" class="{GROUP_GAP} max-sm:hidden" />
@@ -694,7 +685,7 @@
 										bind:ref={historyToggle}
 										aria-label={HISTORY_LABEL}
 										class="px-0 max-sm:hidden"
-										bind:pressed={() => historyOpen, () => toggleHistory(editor)}
+										bind:pressed={() => sidePanel === 'history', (open) => setSidePanel(editor, 'history', open)}
 									>
 										<HistoryIcon />
 									</Toggle>
@@ -743,17 +734,17 @@
 			<!-- The panel a button of the bar opens comes first after the bar, so the Tab key goes from the bar into it. -->
 			{@const Panel = STAGE_PANELS[current.editor.stage].component}
 			<Panel editor={current.editor} />
-			{#if styleOpen && current.editor.canEdit}
-				<StylePanel editor={current.editor} onclose={closeStyle} />
+			{#if sidePanel === 'style' && current.editor.canEdit}
+				<StylePanel editor={current.editor} onclose={closeSidePanel} />
 			{/if}
-			{#if historyOpen && current.editor.canEdit}
+			{#if sidePanel === 'history' && current.editor.canEdit}
 				<HistoryPanel
 					editor={current.editor}
 					client={historyClient}
 					versionsShut={historyShut}
 					marks={worldMarks}
 					selfId={accountSession.account?.id}
-					onclose={closeHistory}
+					onclose={closeSidePanel}
 				/>
 			{/if}
 			{#if roundOut}<RoundOutBar editor={current.editor} {roundOut} />{/if}

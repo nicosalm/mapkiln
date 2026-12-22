@@ -245,6 +245,25 @@ describe('what a stroke paints, for any stroke a hand draws', () => {
 		);
 	});
 
+	// Regression: the union listed a hole of this stroke beside the ring round it, and it came back as ground.
+	it('gives back no hole where the stroke folds over itself in a sliver', () => {
+		const samples = [
+			[0, 0, 0.5],
+			[86880.76952364792, 4553.228193136113, 0.2],
+			[131797.38247923108, 39645.932286698626, 0.3],
+			[129709.7859648301, 54499.95331782218, 0.2],
+			[88343.38603640527, 19789.422394749083, 0.3],
+			[155495.4294133637, 65084.04757587953, 0.2],
+			[219246.53394844217, 48001.99059911311, 0.3],
+			[214175.11480755376, 37126.29715467331, 0.2],
+			[142080.48761217983, 16453.495468398414, 0.3],
+			[193796.05153953517, 82646.39877136302, 0.2],
+		].map(([x = 0, y = 0, pressure = 0]) => ({ x, y, pressure }));
+		const rings = strokeShape(samples, { ...OPTIONS, pressureSensitive: true });
+		expect(rings).toHaveLength(1);
+		for (const ring of rings) expect(signedArea(ring)).toBeGreaterThan(0);
+	});
+
 	it('covers all the brush’s outline does, and as a band exactly that', () => {
 		fc.assert(
 			fc.property(handStroke, ({ samples, options }) => {

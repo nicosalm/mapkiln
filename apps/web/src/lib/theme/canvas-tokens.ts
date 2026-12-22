@@ -48,18 +48,6 @@ export function readCanvasTokens(root: Element = document.documentElement): Canv
 	return Object.fromEntries(entries) as CanvasTokens;
 }
 
-const MS_PER_S = 1_000;
-
-/** How long a motion token lasts now, in milliseconds: nothing where less motion is asked for. */
-export function readDurationMs(
-	name: 'duration-base',
-	root: Element = document.documentElement,
-): number {
-	const value = getComputedStyle(root).getPropertyValue(`--${name}`).trim();
-	const amount = Number.parseFloat(value) || 0;
-	return value.endsWith('ms') ? amount : amount * MS_PER_S;
-}
-
 export function toHex({ r, g, b }: Rgba): number {
 	return (r << RED_SHIFT) | (g << GREEN_SHIFT) | b;
 }

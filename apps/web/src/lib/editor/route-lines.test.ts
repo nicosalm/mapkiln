@@ -10,8 +10,9 @@ const LOOK = { widthM: 100, color: 'symbol' } as const;
 function run(
 	points: number[],
 	heightsM: number[] = points.filter((_, k) => k % 2 === 0).map(() => 0),
+	fromM = 0,
 ): LineRun {
-	return { points: Float64Array.from(points), heightsM: Float32Array.from(heightsM), fromM: 0 };
+	return { points: Float64Array.from(points), heightsM: Float32Array.from(heightsM), fromM };
 }
 
 function line(route: string, runs: LineRun[], afloat = false): LineItem {
@@ -50,6 +51,20 @@ describe('the routes a scene draws', () => {
 
 	it('are none where the scene lists no line', () => {
 		expect(drawnRoutes([], LIFT)).toEqual([]);
+	});
+
+	// Regression: the stretch over a lake came after both shores', so the route's middle and its
+	// bends were worked out along a line the road does not take.
+	it('lists a route’s stretches in the order it runs, over land and water alike', () => {
+		const [route] = drawnRoutes(
+			[
+				line('ferry', [run([0, 0, 50, 0]), run([150, 0, 250, 0], undefined, 150)]),
+				line('ferry', [run([50, 0, 150, 0], undefined, 50)], true),
+			],
+			0,
+		);
+		expect(route?.runs.map(({ fromM }) => fromM)).toEqual([0, 50, 150]);
+		expect(route && middleOf(route)).toEqual({ x: 125, y: 0 });
 	});
 });
 
