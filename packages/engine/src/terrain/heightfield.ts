@@ -13,7 +13,7 @@ import type { ReliefClass, TerrainGenerator } from '@map/packs';
 import { type Bounds, type SeaField, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
 import { cosSin, Fingerprint, hashString, noise3 } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
-import { addPaths, pathsToRings, type WorldFrame } from '../geometry';
+import { pathsDigest, pathsToRings, type WorldFrame } from '../geometry';
 import {
 	coarsen,
 	cropGrid,
@@ -333,9 +333,7 @@ class PaintedMemo {
 	}
 
 	mask(grid: Grid, outline: Paths64, quantumM: number): OutlineMask {
-		const print = new Fingerprint();
-		addPaths(print, outline);
-		const digest = print.digest();
+		const digest = pathsDigest(outline);
 		let held = this.masks.get(digest);
 		if (!held) {
 			const rings = pathsToRings(outline, quantumM);
@@ -1773,9 +1771,8 @@ export function heightfield(input: HeightInput, cache: HeightCache): Heights {
 	// Most derives change nothing the heights read: then the last result stands as it is.
 	// The key is long: tiles are fingerprinted with its digest, worked out once.
 	const keyDigest = new Fingerprint().addString(key).digest();
-	const inputs = new Fingerprint().addString(key);
-	addPaths(inputs, land);
-	for (const { outline } of relief) addPaths(inputs, outline);
+	const inputs = new Fingerprint().addString(key).addString(pathsDigest(land));
+	for (const { outline } of relief) inputs.addString(pathsDigest(outline));
 	const patches = input.peaks ?? NO_PEAK_PATCHES;
 	inputs.addString(peakPatchesKey(patches));
 	const inputsKey = inputs.digest();

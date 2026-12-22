@@ -164,8 +164,13 @@ interface Kept {
 export class PointCache {
 	/** Each point feature's standing as last worked out, by its id. */
 	held = new Map<string, Kept>();
-	/** The marks as last made, by id: one whose key is unchanged is the very mark it was. */
-	marks = new Map<string, MarkItem>();
+	/**
+	 * Each mark as last made, by its id, with the standing and the shapes it was made of: one
+	 * whose key is unchanged is the very mark it was.
+	 */
+	marks = new Map<string, { mark: MarkItem; standing: PointStanding; shapes: string }>();
+	/** The ground the marks' heights were last read from, where the derive said which it was. */
+	ground?: object;
 	/** How many standings were worked out: the rest were kept. */
 	stood = 0;
 }
@@ -264,16 +269,22 @@ export function markShapes(symbols: StylePack['symbols'], metersPerMm: number): 
 /**
  * The marks of the point features that the style draws, in the order they were given: each
  * where it stands, with the height of the ground there, which is what lifts it up the page.
+ * `ground` is what the heights are read from, where it is the very same object for as long as
+ * it stands: on the ground of the last derive, a standing that is the very one it was has the
+ * mark it had, and no height is read for it.
  */
 export function pointMarks(
 	standings: readonly PointStanding[],
 	shapesOf: MarkShapes,
 	heightAt: (x: number, y: number) => number,
 	cache: PointCache,
+	ground?: object,
 ): MarkItem[] {
-	const made = new Map<string, MarkItem>();
+	const made: PointCache['marks'] = new Map();
 	const digests = new Map<ClassId, string>();
-	const marks = standings.flatMap(({ id, classId, x, y }) => {
+	const sameGround = ground !== undefined && cache.ground === ground;
+	const marks = standings.flatMap((standing) => {
+		const { id, classId, x, y } = standing;
 		const shapes = shapesOf(classId);
 		if (!shapes) return [];
 		let digest = digests.get(classId);
@@ -281,20 +292,27 @@ export function pointMarks(
 			digest = new Fingerprint().addString(JSON.stringify(shapes)).digest();
 			digests.set(classId, digest);
 		}
-		const heightM = heightAt(x, y);
-		const key = new Fingerprint()
-			.addString(digest)
-			.addNumber(x)
-			.addNumber(y)
-			.addNumber(heightM)
-			.digest();
 		const markId = `point/${id}`;
 		const last = cache.marks.get(markId);
-		const mark =
-			last?.key === key ? last : { id: markId, provenance: [id], key, x, y, heightM, shapes };
-		made.set(markId, mark);
+		let mark =
+			sameGround && last?.standing === standing && last.shapes === digest ? last.mark : undefined;
+		if (!mark) {
+			const heightM = heightAt(x, y);
+			const key = new Fingerprint()
+				.addString(digest)
+				.addNumber(x)
+				.addNumber(y)
+				.addNumber(heightM)
+				.digest();
+			mark =
+				last?.mark.key === key
+					? last.mark
+					: { id: markId, provenance: [id], key, x, y, heightM, shapes };
+		}
+		made.set(markId, { mark, standing, shapes: digest });
 		return [mark];
 	});
 	cache.marks = made;
+	cache.ground = ground;
 	return marks;
 }

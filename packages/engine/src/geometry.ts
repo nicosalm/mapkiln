@@ -1,5 +1,5 @@
 import type { Ring } from '@map/scene';
-import type { Fingerprint } from '@map/shared';
+import { Fingerprint } from '@map/shared';
 import type { Path64, Paths64 } from 'clipper2-ts';
 
 export interface WorldFrame {
@@ -69,6 +69,24 @@ export function sameRings(a: readonly Path64[], b: readonly Path64[]): boolean {
 		}
 	}
 	return true;
+}
+
+const digests = new WeakMap<Paths64, string>();
+
+/**
+ * The digest of an outline's points: equal digests mean the same outline. Worked out once for
+ * an outline and kept with it: an outline is never changed where it lies, and most derives
+ * ask again about the very ones of the derive before.
+ */
+export function pathsDigest(paths: Paths64): string {
+	let digest = digests.get(paths);
+	if (digest === undefined) {
+		const print = new Fingerprint();
+		addPaths(print, paths);
+		digest = print.digest();
+		digests.set(paths, digest);
+	}
+	return digest;
 }
 
 /** Adds every point of the paths to a fingerprint: equal digests mean the same outline. */

@@ -15,6 +15,8 @@ import {
 	paintedGrounds,
 	placesOf,
 	thingsAt,
+	UNNAMED,
+	unnamedThings,
 	zonesShown,
 } from './places';
 import { apply } from './surface';
@@ -774,6 +776,141 @@ describe('the ground a painted area’s name is set across', () => {
 					expect(ground(cache)).toEqual(ground(new PlaceCache()));
 				}
 			}),
+		);
+	});
+});
+
+describe('what has no name', () => {
+	const kinds = (cache: PlaceCache) =>
+		unnamedThings(cache).map(({ thing }) =>
+			'classId' in thing ? thing.classId : 'body' in thing ? thing.body : thing.type,
+		);
+	const derived = (nameable: Nameable, named: readonly EntitySeed[] = []) => {
+		const cache = new PlaceCache();
+		placesOf(named, nameable, cache);
+		return cache;
+	};
+	const WIDE_LAKE_M = 120_000;
+	const RIVER = { fromX: -500_000, toX: 0, y: 350_000 };
+	/** The island with a lake and a river large enough to be listed. */
+	const large = (parts: Partial<Nameable> = {}) =>
+		island({
+			land: less(union(circle(0, 0, ISLAND_M)), circle(LAKE.x, LAKE.y, WIDE_LAKE_M)),
+			courses: [courseAlong(RIVER.y, RIVER.fromX, RIVER.toX)],
+			...parts,
+		});
+
+	it('lists nothing before anything is derived', () => {
+		expect(unnamedThings(new PlaceCache())).toEqual([]);
+	});
+
+	it('lists the land, the lake, the river, the range and the forest of a world with no names', () => {
+		expect(kinds(derived(large()))).toEqual([
+			'landmass',
+			'lake',
+			'watercourse',
+			'mountains',
+			'forest',
+		]);
+	});
+
+	it('lists nothing once each is named, and leaves out exactly what a name holds', () => {
+		expect(unnamedThings(derived(large(), seeds))).toEqual([]);
+		const withoutLake = seeds.filter(({ id }) => id !== 'e_lake');
+		expect(kinds(derived(large(), withoutLake))).toEqual(['lake']);
+		const riverOnly = seeds.filter(({ id }) => id === 'e_river');
+		expect(kinds(derived(large(), riverOnly))).toEqual(['landmass', 'lake', 'mountains', 'forest']);
+	});
+
+	it('gives each a point where a name holds on to that very thing', () => {
+		const world = large();
+		const listed = unnamedThings(derived(world));
+		for (const [index, each] of listed.entries()) {
+			// What a pointer finds there, looking for its kind alone, is the thing, with no name.
+			const cache = derived(world);
+			const [found] = thingsAt(cache, each.x, each.y, { ...pointing, only: each.thing.type });
+			expect(found?.thing).toEqual(each.thing);
+			expect(found?.entityId).toBeUndefined();
+			// A name given at the point takes that one thing off the list and no other.
+			const seed = { id: 'e_new', type: each.thing.type, x: each.x, y: each.y } as EntitySeed;
+			const after = unnamedThings(derived(world, [seed]));
+			expect(after).toEqual(listed.filter((_, k) => k !== index));
+		}
+	});
+
+	it('gives an area its size on paper in square millimeters, and a river its length in millimeters', () => {
+		const [land, lake, river] = unnamedThings(derived(large()));
+		const mm2 = (radiusM: number) => (Math.PI * radiusM ** 2) / METERS_PER_MM ** 2;
+		const NEAR_SHARE = 0.01;
+		expect(Math.abs((land?.sizeMm ?? 0) / mm2(ISLAND_M) - 1)).toBeLessThan(NEAR_SHARE);
+		expect(Math.abs((lake?.sizeMm ?? 0) / mm2(WIDE_LAKE_M) - 1)).toBeLessThan(NEAR_SHARE);
+		// The course's water runs from its fifth point of 41 to its last.
+		const WET_M = ((RIVER.toX - RIVER.fromX) * 36) / 40;
+		expect(river?.sizeMm).toBeCloseTo(WET_M / METERS_PER_MM, 3);
+		// The river's point is the middle of its water.
+		expect(river?.x).toBeCloseTo(RIVER.toX - WET_M / 2, 0);
+	});
+
+	it('leaves out an islet, a pond, a brook and a copse too small to ask for a name, and open sea', () => {
+		const leastM = Math.sqrt((UNNAMED.leastAreaMm2 * METERS_PER_MM ** 2) / Math.PI);
+		const small = leastM * 0.8;
+		const ISLET = { x: 1_500_000, y: 0 };
+		const world = island({
+			land: less(
+				union(circle(0, 0, ISLAND_M), circle(ISLET.x, ISLET.y, small)),
+				circle(LAKE.x, LAKE.y, small),
+			),
+			cover: [{ classId: 'forest', outline: union(circle(FOREST.x, FOREST.y, small)) }],
+			relief: [],
+			courses: [courseAlong(350_000, -500_000, -500_000 + UNNAMED.leastCourseMm * METERS_PER_MM)],
+		});
+		expect(kinds(derived(world))).toEqual(['landmass']);
+	});
+
+	it('lists the things of a kind the largest first', () => {
+		const world = island({
+			land: union(
+				circle(0, 0, 200_000),
+				circle(1_500_000, 0, ISLAND_M),
+				circle(-1_500_000, 0, 300_000),
+			),
+			relief: [],
+			cover: [],
+			courses: [],
+		});
+		const sizes = unnamedThings(derived(world)).map(({ sizeMm }) => sizeMm);
+		expect(sizes).toHaveLength(3);
+		expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
+	});
+
+	it('lists, for any islands, only lands large enough, each at a point on its own land', () => {
+		const islands = fc.array(
+			fc.record({
+				x: fc.integer({ min: -3_000_000, max: 3_000_000 }),
+				y: fc.integer({ min: -1_500_000, max: 1_500_000 }),
+				radius: fc.integer({ min: 20_000, max: 400_000 }),
+			}),
+			{ minLength: 1, maxLength: 5 },
+		);
+		fc.assert(
+			fc.property(islands, (drawn) => {
+				const land = union(...drawn.map(({ x, y, radius }) => circle(x, y, radius)));
+				const world = island({ land, relief: [], cover: [], courses: [] });
+				const cache = derived(world);
+				const listed = unnamedThings(cache);
+				for (const each of listed) {
+					expect(each.thing).toEqual({ type: 'landmass' });
+					expect(each.sizeMm).toBeGreaterThanOrEqual(UNNAMED.leastAreaMm2);
+					const [found] = thingsAt(cache, each.x, each.y, { ...pointing, only: 'landmass' });
+					expect(found?.thing).toEqual(each.thing);
+				}
+				// Every drawn island large enough by itself lies in a land that is listed.
+				const large = drawn.filter(
+					({ radius }) => (Math.PI * radius ** 2) / METERS_PER_MM ** 2 > UNNAMED.leastAreaMm2 * 1.1,
+				);
+				if (large.length > 0) expect(listed.length).toBeGreaterThan(0);
+			}),
+			{ numRuns: 40 },
 		);
 	});
 });

@@ -273,6 +273,42 @@ describe('the marks of point features', () => {
 		expect(marks(0, 'town', 50)[0]?.key).not.toBe(first?.key);
 	});
 
+	it('are kept with no height read on the very ground they stood on, and read again on any other', () => {
+		const cache = new PointCache();
+		const standings = pointStandings(
+			[town({ id: 'a', x: 0 }), town({ id: 'b', x: 20_000 })],
+			island(),
+			view,
+			new PointCache(),
+		);
+		let reads = 0;
+		const sloping = (lift: number) => (x: number, y: number) => {
+			reads += 1;
+			return x / 100 + y + lift;
+		};
+		const low = {};
+		const first = pointMarks(standings, shapesOf, sloping(0), cache, low);
+		expect(reads).toBe(standings.length);
+		// The same standings on the same ground: the very marks, and nothing read.
+		const again = pointMarks([...standings], shapesOf, sloping(0), cache, low);
+		expect(reads).toBe(standings.length);
+		expect(again).toEqual(first);
+		again.forEach((mark, index) => {
+			expect(mark).toBe(first[index]);
+		});
+		// One standing made anew where it stood: its height is read, and its mark is the one it was.
+		const [a, b] = standings;
+		if (!a || !b) throw new Error('two towns stand');
+		const moved = pointMarks([a, { ...b }], shapesOf, sloping(0), cache, low);
+		expect(reads).toBe(standings.length + 1);
+		expect(moved[1]).toBe(first[1]);
+		// Other ground: every height is read, and the marks are those a fresh look gives.
+		const raised = pointMarks([a, b], shapesOf, sloping(50), cache, {});
+		expect(reads).toBe(standings.length * 2 + 1);
+		expect(raised).toEqual(pointMarks([a, b], shapesOf, sloping(50), new PointCache()));
+		expect(raised[0]?.heightM).toBe((first[0]?.heightM ?? 0) + 50);
+	});
+
 	it('leave out a class the style has no mark for', () => {
 		const standings = pointStandings(
 			[town({ id: 'a' }), town({ id: 'b', classId: 'no-such-class' })],

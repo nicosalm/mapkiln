@@ -34,6 +34,7 @@ import { sizeScaleOf } from './label-overrides';
 import {
 	boxesBefore,
 	boxRound,
+	Changes,
 	type Crossings,
 	grown,
 	LABEL_PREFIX,
@@ -47,6 +48,7 @@ import {
 	type Setting,
 	SIZE_EPSILON_PT,
 	SMALLER_BY,
+	sameItems,
 	setIn,
 } from './label-room';
 import type { Thing } from './places';
@@ -554,6 +556,9 @@ export class AreaLabelCache {
 	/** Each mark and each name taken before as at the last derive, by its id: what it is, and what of the page it covers. */
 	marks = new Map<string, { key: string; box: Bounds }>();
 	before = new Map<string, { key: string; box: Bounds }>();
+	/** The marks and the names taken before as the last derive was given them: lists of the very same things changed nothing. */
+	marksGiven: readonly MarkItem[] = [];
+	beforeGiven: readonly LabelItem[] = [];
 	/** The names beside marks to be set after these as at the last derive. */
 	besides: readonly PlacesRound[] = [];
 	/** Each name as last set, by the id of its entity. */
@@ -684,6 +689,8 @@ export function areaLabels(
 		cache.placed = new Map();
 		cache.marks = new Map();
 		cache.before = new Map();
+		cache.marksGiven = [];
+		cache.beforeGiven = [];
 		cache.besides = [];
 		cache.madeIn = madeIn;
 		cache.faces = faces;
@@ -729,17 +736,9 @@ export function areaLabels(
 	// What changed since the last derive, and where on the page: marks and names taken before
 	// that came, went or changed, names across areas gone or now set in another turn, and, as
 	// each is set, those that came out otherwise. A name nothing near which changed is kept.
-	const changed = new Near(cellM, extent);
-	let changes = 0;
-	const change = ({ minX, minY, maxX, maxY }: Bounds) => {
-		if (minX <= maxX) changed.add(changes++, minX, minY, maxX, maxY);
-	};
-	const meets = (box: Bounds): boolean => {
-		let met = false;
-		changed.visit(box, () => {
-			met = true;
-		});
-		return met;
+	const changed = new Changes(cellM, extent);
+	const change = (box: Bounds) => {
+		if (box.minX <= box.maxX) changed.add(box);
 	};
 	// What each mark and name taken before is and covers, as kept where it is the same as at the
 	// last derive: only what came, went or changed is a change.
@@ -763,16 +762,23 @@ export function areaLabels(
 		for (const [id, { box }] of last) if (!now.has(id)) change(box);
 		return now;
 	};
-	cache.marks = differ(cache.marks, taken.marks, (index) => {
-		const mark = taken.marks[index];
-		if (!mark) return NOWHERE;
-		const { x, y, reach } = drawnMark(mark);
-		return { minX: x - reach, minY: y - reach, maxX: x + reach, maxY: y + reach };
-	});
-	cache.before = differ(cache.before, taken.labels, (index) => {
-		const label = taken.labels[index];
-		return label ? boxRound(takenBoxesOf(label)) : NOWHERE;
-	});
+	// Lists of the very same marks and names as at the last derive have changed nothing.
+	if (!sameItems(taken.marks, cache.marksGiven)) {
+		cache.marks = differ(cache.marks, taken.marks, (index) => {
+			const mark = taken.marks[index];
+			if (!mark) return NOWHERE;
+			const { x, y, reach } = drawnMark(mark);
+			return { minX: x - reach, minY: y - reach, maxX: x + reach, maxY: y + reach };
+		});
+		cache.marksGiven = taken.marks;
+	}
+	if (!sameItems(taken.labels, cache.beforeGiven)) {
+		cache.before = differ(cache.before, taken.labels, (index) => {
+			const label = taken.labels[index];
+			return label ? boxRound(takenBoxesOf(label)) : NOWHERE;
+		});
+		cache.beforeGiven = taken.labels;
+	}
 	// The names beside marks whose places came, went or changed since the last derive. They come
 	// in the order they are set, so mostly each stands where it stood in the last derive's list.
 	const besides = taken.beside ?? [];
@@ -796,34 +802,16 @@ export function areaLabels(
 		for (const { id } of lastBesides) if (!now.has(id)) besidesChanged.add(id);
 	}
 	cache.besides = besides;
-	const wetChanged = new Near(cellM, extent);
-	(crossings?.lastChanged ?? []).forEach(({ minX, minY, maxX, maxY }, index) => {
-		wetChanged.add(index, minX, minY, maxX, maxY);
-	});
-	const wetMeets = (box: Bounds): boolean => {
-		let met = false;
-		wetChanged.visit(box, () => {
-			met = true;
-		});
-		return met;
-	};
+	const wetChanged = new Changes(cellM, extent);
+	for (const box of crossings?.lastChanged ?? []) wetChanged.add(box);
 	// Ground that changed: a name lifted with ground it read is set afresh.
-	const groundChanged = new Near(cellM, extent);
-	let groundChanges = 0;
-	const groundChange = (key: string) => {
-		const { minX, minY, maxX, maxY } = ground.readFor(key);
-		groundChanged.add(groundChanges++, minX, minY, maxX, maxY);
-	};
-	for (const [key, tile] of ground.tiles) if (cache.tiles.get(key) !== tile) groundChange(key);
-	for (const key of cache.tiles.keys()) if (!ground.tiles.has(key)) groundChange(key);
-	cache.tiles = ground.tiles;
-	const groundMeets = (box: Bounds): boolean => {
-		let met = false;
-		groundChanged.visit(box, () => {
-			met = true;
-		});
-		return met;
-	};
+	const groundChanged = new Changes(cellM, extent);
+	if (ground.tiles !== cache.tiles) {
+		const groundChange = (key: string) => groundChanged.add(ground.readFor(key));
+		for (const [key, tile] of ground.tiles) if (cache.tiles.get(key) !== tile) groundChange(key);
+		for (const key of cache.tiles.keys()) if (!ground.tiles.has(key)) groundChange(key);
+		cache.tiles = ground.tiles;
+	}
 	const clear = (box: Bounds): boolean => {
 		if (
 			box.minX < extent.minX ||
@@ -1000,9 +988,9 @@ export function areaLabels(
 			last.y === name.y &&
 			last.rank === rule.rank &&
 			last.sizeScale === sizeScale &&
-			!meets(last.reads) &&
-			!wetMeets(last.crossed) &&
-			(name.water || !groundMeets(last.ground)) &&
+			!changed.meets(last.reads) &&
+			!wetChanged.meets(last.crossed) &&
+			(name.water || !groundChanged.meets(last.ground)) &&
 			![...last.crowded].some((id) => besidesChanged.has(id)) &&
 			!takesChanged(last.boxes)
 		) {

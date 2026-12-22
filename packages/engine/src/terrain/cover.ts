@@ -5,7 +5,7 @@
 import { SURFACE_TILE_CELLS } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
-import { addPaths, pathsToRings, type WorldFrame } from '../geometry';
+import { pathsDigest, pathsToRings, type WorldFrame } from '../geometry';
 import {
 	cropGrid,
 	depthInside,
@@ -254,7 +254,7 @@ export function coverTiles(
 	// The key is long: tiles are fingerprinted with its digest, worked out once.
 	const keyDigest = new Fingerprint().addString(key).digest();
 	const inputs = new Fingerprint().addString(key);
-	for (const { outline } of painted) addPaths(inputs, outline);
+	for (const { outline } of painted) inputs.addString(pathsDigest(outline));
 	const inputsKey = inputs.digest();
 	if (cache.last?.inputs === inputsKey && cache.last.heights === heights) return cache.last.cover;
 

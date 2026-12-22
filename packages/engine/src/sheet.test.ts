@@ -1,11 +1,18 @@
-import { inkStyle } from '@map/packs';
+import { DEFAULT_CONTENT_PACK, inkStyle } from '@map/packs';
 import { type Bounds, groundSource, type LabelItem, SURFACE_TILE_CELLS } from '@map/scene';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import { createCaches, deriveMap } from './derive';
 import { archipelagoWorld, FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from './fixtures';
 import { boxesBefore } from './label-room';
-import { layOutSheet, roundLength, type SheetInput, type SheetPart } from './sheet';
+import {
+	layOutSheet,
+	legendEntries,
+	roundLength,
+	type SheetInput,
+	type SheetPart,
+	sheetKeptClear,
+} from './sheet';
 import { areaOp, input } from './test-derive';
 import { circle, op } from './test-fixtures';
 
@@ -81,18 +88,43 @@ describe('the sheet', () => {
 			}, 0);
 		};
 		const ROUNDING = -3;
+		// The side bands lie over the ends of the top and bottom ones, so each corner is covered twice.
+		const CORNERS = 4;
+		const marginM = marginMm * FIXTURE_METERS_PER_MM - halfLineM;
+		const lineM = 2 * halfLineM;
 		expect(covered(paper)).toBeCloseTo(
-			area(sheet.bounds) - area(grown(FIXTURE_EXTENT, halfLineM)),
+			area(sheet.bounds) - area(grown(FIXTURE_EXTENT, halfLineM)) + CORNERS * marginM ** 2,
 			ROUNDING,
 		);
 		expect(covered(ink)).toBeCloseTo(
-			area(grown(FIXTURE_EXTENT, halfLineM)) - area(grown(FIXTURE_EXTENT, -halfLineM)),
+			area(grown(FIXTURE_EXTENT, halfLineM)) -
+				area(grown(FIXTURE_EXTENT, -halfLineM)) +
+				CORNERS * lineM ** 2,
 			ROUNDING,
 		);
 		expect(sheet.labels).toEqual([]);
 	});
 
-	it('stands its title, arrow and scale inside the line, each as far in from it', async () => {
+	// The four bands of the paper met edge to edge at the corners, and a hairline of the map
+	// showed between them in an export.
+	it('leaves no seam at the frame’s corners: its side bands run the sheet’s whole height', async () => {
+		const sheet = (await sheetOf(['frame'])).sheet;
+		const [frame] = sheet?.marks ?? [];
+		if (!sheet || !frame) throw new Error('no frame');
+		const tall = sheet.bounds.maxY - sheet.bounds.minY;
+		const wide = sheet.bounds.maxX - sheet.bounds.minX;
+		const sizes = frame.shapes
+			.filter((shape) => shape.color === inkStyle.sheet.paper)
+			.map((shape) => {
+				if (shape.kind !== 'polygon') return { width: 0, height: 0 };
+				const [x0 = 0, y0 = 0, x1 = 0, , , y2 = 0] = shape.points;
+				return { width: Math.abs(x1 - x0), height: Math.abs(y2 - y0) };
+			});
+		expect(sizes.filter(({ height }) => Math.abs(height - tall) < 1)).toHaveLength(2);
+		expect(sizes.filter(({ width }) => Math.abs(width - wide) < 1)).toHaveLength(2);
+	});
+
+	it('stands its title and scale inside the line, each as far in from it, and the rose clear of it', async () => {
 		const sheet = (await sheetOf(['title', 'north', 'scale'])).sheet;
 		if (!sheet) throw new Error('no sheet');
 		const insetM = inkStyle.sheet.insetMm * FIXTURE_METERS_PER_MM;
@@ -108,13 +140,70 @@ describe('the sheet', () => {
 			const ys = points.filter((_, k) => k % 2 === 1).map((y) => y + (item?.y ?? 0));
 			return { minX: Math.min(...xs), maxX: Math.max(...xs), maxY: Math.max(...ys) };
 		};
-		// The arrow's east half is ringed with ink, which reaches a little past its box.
-		const ringM = inkStyle.sheet.north.lineMm * FIXTURE_METERS_PER_MM;
-		expect(extentOf('sheet/north').maxX).toBeCloseTo(FIXTURE_EXTENT.maxX - insetM + ringM, 3);
+		expect(extentOf('sheet/north').maxX).toBeLessThan(FIXTURE_EXTENT.maxX - insetM);
 		const lineM = inkStyle.sheet.scale.lineMm * FIXTURE_METERS_PER_MM;
 		expect(extentOf('sheet/scale').minX).toBeCloseTo(FIXTURE_EXTENT.minX + insetM - lineM, 3);
 		const lowest = Math.max(...sheet.labels.map(({ y, bounds }) => y + bounds.maxY));
 		expect(lowest).toBeLessThan(FIXTURE_EXTENT.maxY - insetM / 2);
+	});
+
+	// Set by its right edge, a tall narrow needle stood nearer the line beside it than the one
+	// above it, and read as pushed into the corner.
+	it('stands the rose and its letter in the corner by their middle, as far from the line beside them as from the line above', async () => {
+		const sheet = (await sheetOf(['north'])).sheet;
+		const rose = sheet?.marks.find(({ id }) => id === 'sheet/north');
+		const letter = sheet?.labels.find(({ id }) => id === 'sheet/north/letter');
+		if (!rose || !letter) throw new Error('no rose');
+		const { insetMm, north } = inkStyle.sheet;
+		const m = FIXTURE_METERS_PER_MM;
+		const tallM = (north.letterCapMm + north.gapMm + north.northMm + north.mainMm) * m;
+		const fromLine = insetMm * m + tallM / 2;
+		expect(FIXTURE_EXTENT.maxX - rose.x).toBeCloseTo(fromLine, 3);
+		expect(letter.x).toBeCloseTo(rose.x, 3);
+		const capTop = letter.y - north.letterCapMm * m;
+		const foot = rose.y + north.mainMm * m;
+		expect(capTop - FIXTURE_EXTENT.minY).toBeCloseTo(insetMm * m, 3);
+		expect((capTop + foot) / 2 - FIXTURE_EXTENT.minY).toBeCloseTo(fromLine, 3);
+	});
+
+	it('draws the rose as a ring under eight points, the north point the longest, in the sheet’s ink and paper', async () => {
+		const sheet = (await sheetOf(['north'])).sheet;
+		const rose = sheet?.marks.find(({ id }) => id === 'sheet/north');
+		if (!rose) throw new Error('no rose');
+		const { north, ink, paper } = inkStyle.sheet;
+		const m = FIXTURE_METERS_PER_MM;
+		const [ring, ...stars] = rose.shapes;
+		expect(ring).toEqual({
+			kind: 'ring',
+			radiusM: north.ringMm * m,
+			widthM: north.lineMm * m,
+			color: ink,
+		});
+		expect(new Set(rose.shapes.map(({ color }) => color))).toEqual(new Set([ink, paper]));
+		// Two stars, each an outline in ink and four halves in paper; the main one is drawn last.
+		const outlines = stars.flatMap((shape) =>
+			shape.kind === 'polygon' && shape.color === ink ? [shape.points] : [],
+		);
+		expect(outlines).toHaveLength(2);
+		expect(stars.filter(({ color }) => color === paper)).toHaveLength(8);
+		const reach = (points: readonly number[]) => {
+			const xs = points.filter((_, k) => k % 2 === 0);
+			const ys = points.filter((_, k) => k % 2 === 1);
+			return {
+				north: -Math.min(...ys),
+				south: Math.max(...ys),
+				east: Math.max(...xs),
+				west: -Math.min(...xs),
+			};
+		};
+		const main = reach(outlines[1] ?? []);
+		expect(main.north).toBeCloseTo(north.northMm * m, 3);
+		expect(main.south).toBeCloseTo(north.mainMm * m, 3);
+		expect(main.east).toBeCloseTo(north.mainMm * m, 3);
+		expect(main.west).toBeCloseTo(main.east, 3);
+		const minor = reach(outlines[0] ?? []);
+		expect(minor.north).toBeLessThan(main.south);
+		expect(minor.east).toBeCloseTo(north.minorMm * m * Math.SQRT1_2, 3);
 	});
 
 	it('titles the sheet with the world’s name in capitals, and draws the arrow and the scale it shows', async () => {
@@ -128,11 +217,12 @@ describe('the sheet', () => {
 			'250',
 			'500',
 			'750',
-			'1000',
+			'1,000',
 			' km',
 		]);
 		expect(sheet.marks.map(({ id }) => id)).toEqual(['sheet/north', 'sheet/scale']);
 		for (const item of [...sheet.marks, ...sheet.labels]) expect(item.heightM).toBe(0);
+		// Regression: the last figure read 1000, where the app writes 1,000 everywhere else.
 		// Every word reads over the map as a name does, by the halo names have.
 		for (const { halo } of sheet.labels) expect(halo?.color).toBe(inkStyle.sheet.halo.color);
 		// Laid out alike every time.
@@ -302,9 +392,33 @@ describe('the sheet’s size', () => {
 	it('sets the title, its subtitle and the rest in proportion to a sheet resized smaller or larger', async () => {
 		const reference = await laid(sheet.referenceSideMm, { subtitle: 'The Western Kingdoms' });
 		const half = await laid(sheet.referenceSideMm / 2, { subtitle: 'The Western Kingdoms' });
-		for (const id of ['title', 'subtitle']) {
-			expect((label(half, id)?.emM ?? 0) / (label(reference, id)?.emM ?? 1)).toBeCloseTo(0.5);
-		}
+		const shrunk = (id: string) => (label(half, id)?.emM ?? 0) / (label(reference, id)?.emM ?? 1);
+		expect(shrunk('title')).toBeCloseTo(0.5);
+		// The subtitle's capitals would be 1.5 mm at half size: they keep the least a word may have.
+		expect(shrunk('subtitle')).toBeCloseTo(sheet.leastCapMm / sheet.subtitle.capMm);
+	});
+
+	/** How tall a label's capitals are on paper, in millimeters. */
+	const capMm = (item: ReturnType<typeof label>) =>
+		item ? (-item.bounds.minY - (item.halo?.widthM ?? 0)) / FIXTURE_METERS_PER_MM : 0;
+
+	// On a world resized to half the reference the scale's figures had 1 mm capitals, about 4 pt.
+	it('keeps every word at the least size a word may have, on a sheet resized small', async () => {
+		const half = await laid(sheet.referenceSideMm / 2, { subtitle: 'The Western Kingdoms' });
+		const NEAR_DIGITS = 6;
+		expect(capMm(label(half, 'scale/0'))).toBeCloseTo(sheet.leastCapMm, NEAR_DIGITS);
+		expect(capMm(label(half, 'north/letter'))).toBeCloseTo(sheet.leastCapMm, NEAR_DIGITS);
+		expect(capMm(label(half, 'title'))).toBeCloseTo(sheet.title.capMm / 2, NEAR_DIGITS);
+		const reference = await laid(sheet.referenceSideMm);
+		expect(capMm(label(reference, 'scale/0'))).toBeCloseTo(sheet.scale.labelCapMm, NEAR_DIGITS);
+	});
+
+	// The sheet's halo is as wide as the italic's strokes, and smudged the line over dark water.
+	it('gives the subtitle a thinner halo than the sheet’s other words', async () => {
+		const items = await laid(sheet.referenceSideMm, { subtitle: 'The Western Kingdoms' });
+		const halo = (id: string) => (label(items, id)?.halo?.widthM ?? 0) / FIXTURE_METERS_PER_MM;
+		expect(halo('subtitle')).toBeCloseTo(sheet.subtitle.haloMm);
+		expect(halo('subtitle')).toBeLessThan(halo('scale/0'));
 	});
 
 	it('keeps what it shows readable on the smallest world and in its place on the largest', async () => {
@@ -326,5 +440,158 @@ describe('the sheet’s size', () => {
 		expect(
 			label(await laid(sheet.referenceSideMm, { subtitle: '   ' }), 'subtitle'),
 		).toBeUndefined();
+	});
+});
+
+describe('the sheet’s legend', () => {
+	const sheet = inkStyle.sheet;
+	const point = (classId: string) => ({ classId });
+	const entriesOf = (points: string[], routes: string[]) =>
+		legendEntries(
+			inkStyle,
+			DEFAULT_CONTENT_PACK,
+			points.map(point),
+			routes.map(point),
+			FIXTURE_METERS_PER_MM,
+		);
+	async function laid(points: string[], routes: string[], parts: SheetPart[] = ['legend']) {
+		return layOutSheet(
+			{ extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
+			{ parts, title: 'Kestria', units: 'km' },
+			sheet,
+			await testFaces(),
+			'sans',
+			entriesOf(points, routes),
+		);
+	}
+	const boxOf = (items: Awaited<ReturnType<typeof laid>>): Bounds => {
+		const box = items?.marks.find(({ id }) => id === 'sheet/legend/box');
+		const paper = box?.shapes.find((shape) => shape.color === sheet.paper);
+		if (!box || paper?.kind !== 'polygon') throw new Error('no legend');
+		const xs = paper.points.filter((_, k) => k % 2 === 0).map((x) => x + box.x);
+		const ys = paper.points.filter((_, k) => k % 2 === 1).map((y) => y + box.y);
+		return {
+			minX: Math.min(...xs),
+			minY: Math.min(...ys),
+			maxX: Math.max(...xs),
+			maxY: Math.max(...ys),
+		};
+	};
+
+	it('lists the classes the map uses and the style draws: points by rank, a capital first, then routes in the pack’s order', () => {
+		const entries = entriesOf(['village', 'capital', 'village'], ['trail', 'road']);
+		expect(entries.map(({ id, label }) => `${id}: ${label}`)).toEqual([
+			'point/capital: Capital',
+			'point/village: Village',
+			'route/road: Road',
+			'route/trail: Trail',
+		]);
+		expect(entriesOf([], [])).toEqual([]);
+		expect(entriesOf(['no-such-class'], ['no-such-class'])).toEqual([]);
+	});
+
+	it('stands at the bottom right, as far in from both lines as the title is, under a heading', async () => {
+		const items = await laid(['town'], ['road']);
+		const box = boxOf(items);
+		const insetM = sheet.insetMm * FIXTURE_METERS_PER_MM;
+		expect(FIXTURE_EXTENT.maxX - box.maxX).toBeCloseTo(insetM, 3);
+		expect(FIXTURE_EXTENT.maxY - box.maxY).toBeCloseTo(insetM, 3);
+		expect(items?.labels.map(({ text }) => text)).toEqual(['LEGEND', 'Town', 'Road']);
+		expect(items?.marks.map(({ id }) => id)).toEqual([
+			'sheet/legend/box',
+			'sheet/legend/point/town',
+			'sheet/legend/route/road',
+		]);
+	});
+
+	it('holds every sample and word inside its panel, however many classes it lists', async () => {
+		const points = DEFAULT_CONTENT_PACK.points.classes.map(({ id }) => id);
+		const routes = DEFAULT_CONTENT_PACK.routes.classes.map(({ id }) => id);
+		for (const [somePoints, someRoutes] of [
+			[points, routes],
+			[points.slice(0, 1), []],
+			[[], routes.slice(-1)],
+		] as const) {
+			const items = await laid([...somePoints], [...someRoutes]);
+			const box = boxOf(items);
+			for (const label of items?.labels ?? []) {
+				expect(label.x + label.bounds.minX).toBeGreaterThanOrEqual(box.minX);
+				expect(label.x + label.bounds.maxX).toBeLessThanOrEqual(box.maxX);
+				expect(label.y + label.bounds.minY).toBeGreaterThanOrEqual(box.minY);
+				expect(label.y + label.bounds.maxY).toBeLessThanOrEqual(box.maxY);
+			}
+			for (const mark of (items?.marks ?? []).slice(1)) {
+				expect(mark.x).toBeGreaterThan(box.minX);
+				expect(mark.x).toBeLessThan(box.maxX);
+				expect(mark.y).toBeGreaterThan(box.minY);
+				expect(mark.y).toBeLessThan(box.maxY);
+			}
+		}
+	});
+
+	it('draws a point class by its mark at the map’s size, and a route class by a sample of its line', async () => {
+		const items = await laid(['town'], ['railroad']);
+		const town = items?.marks.find(({ id }) => id === 'sheet/legend/point/town');
+		const symbol = inkStyle.symbols.town ?? [];
+		expect(town?.shapes.map(({ kind, color }) => `${kind} ${color}`)).toEqual(
+			symbol.map(({ kind, color }) => `${kind} ${color}`),
+		);
+		const rail = items?.marks.find(({ id }) => id === 'sheet/legend/route/railroad');
+		const style = inkStyle.routes.railroad;
+		if (!rail || !style?.ties) throw new Error('no railroad');
+		const ties = Math.round(sheet.legend.sampleMm / style.ties.everyMm);
+		// A rim, the line, and a tie every so far along the sample.
+		expect(rail.shapes).toHaveLength(2 + ties);
+		// A solid line's rim stops where the line does: a road's edges do not close its ends.
+		const ends = (shape: (typeof rail.shapes)[number]) =>
+			shape.kind === 'polygon' ? [shape.points[0], shape.points[2]] : [];
+		expect(ends(rail.shapes[0] as (typeof rail.shapes)[number])).toEqual(
+			ends(rail.shapes[1] as (typeof rail.shapes)[number]),
+		);
+	});
+
+	it('is left out with nothing to list, and when it is not shown', async () => {
+		expect((await laid([], []))?.marks).toEqual([]);
+		expect((await laid(['town'], ['road'], ['title']))?.marks).toEqual([]);
+	});
+
+	it('keeps the map’s names clear of its whole panel', async () => {
+		const items = await laid(['town'], ['road']);
+		const box = boxOf(items);
+		const lineM = sheet.legend.lineMm * FIXTURE_METERS_PER_MM;
+		const kept = [...(sheetKeptClear(items).boxes?.values() ?? [])].flat();
+		expect(
+			kept.some(
+				(clear) =>
+					clear.minX <= box.minX &&
+					clear.maxX >= box.maxX &&
+					clear.minY <= box.minY &&
+					clear.maxY >= box.maxY + lineM - 1,
+			),
+		).toBe(true);
+	});
+
+	it('lists what the derived map holds, and gives with kept caches what a fresh derive gives', async () => {
+		const faces = await testFaces();
+		const world = {
+			...input({ surface: [op(circle(0, 0, 600_000))] }),
+			points: [
+				{ id: 'e_holt', kind: 'settlement' as const, classId: 'town', x: 0, y: 0 },
+				{ id: 'e_varn', kind: 'settlement' as const, classId: 'village', x: 200_000, y: 0 },
+			],
+			names: { e_holt: 'Holt', e_varn: 'Varn' },
+			faces,
+		};
+		const caches = createCaches();
+		const shown: SheetInput = { parts: ['frame', 'legend'], title: 'Kestria', units: 'km' };
+		const fresh = deriveMap({ ...world, sheet: shown }).scene;
+		expect(deriveMap({ ...world, sheet: shown }, caches).scene).toEqual(fresh);
+		expect(fresh.sheet?.labels.map(({ text }) => text)).toEqual(['LEGEND', 'Town', 'Village']);
+		const fewer = { ...world, points: world.points.slice(0, 1), sheet: shown };
+		expect(deriveMap(fewer, caches).scene).toEqual(deriveMap(fewer).scene);
+		expect(deriveMap(fewer, caches).scene.sheet?.labels.map(({ text }) => text)).toEqual([
+			'LEGEND',
+			'Town',
+		]);
 	});
 });

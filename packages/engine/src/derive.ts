@@ -73,7 +73,7 @@ import {
 	routedItems,
 	routeLineId,
 } from './route-items';
-import { layOutSheet, type SheetInput, sheetKeptClear } from './sheet';
+import { layOutSheet, legendEntries, type SheetInput, sheetKeptClear } from './sheet';
 import { FoldCache, type SurfaceOp } from './surface';
 import {
 	ClimateCache,
@@ -847,6 +847,7 @@ export function deriveMap(
 				markShapes(style.symbols, view.metersPerMm),
 				(x, y) => ground.heightAt(x, y),
 				caches.points,
+				heights,
 			),
 		};
 	});
@@ -919,7 +920,22 @@ export function deriveMap(
 	const allMarks = [...routed.marks, ...marks];
 	const sheet = timed('sheet', () =>
 		input.sheet
-			? layOutSheet(view, input.sheet, style.sheet, input.faces, input.typeface ?? DEFAULT_TYPEFACE)
+			? layOutSheet(
+					view,
+					input.sheet,
+					style.sheet,
+					input.faces,
+					input.typeface ?? DEFAULT_TYPEFACE,
+					input.sheet.parts.includes('legend')
+						? legendEntries(
+								style,
+								content,
+								input.points ?? [],
+								input.routes ?? [],
+								view.metersPerMm,
+							)
+						: [],
+				)
 			: undefined,
 	);
 	// Names keep clear of what the sheet sets over the map, as of the names set before them.

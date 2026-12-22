@@ -106,23 +106,25 @@ export class Near {
 		this.columns = Math.ceil((extent.maxX - extent.minX) / cellM) + 1;
 	}
 
-	private span(minX: number, minY: number, maxX: number, maxY: number) {
+	add(index: number, minX: number, minY: number, maxX: number, maxY: number): void {
+		const { cellM } = this;
 		const { minX: x0, minY: y0 } = this.extent;
-		return {
-			fromI: Math.floor((minX - x0) / this.cellM),
-			toI: Math.floor((maxX - x0) / this.cellM),
-			fromJ: Math.floor((minY - y0) / this.cellM),
-			toJ: Math.floor((maxY - y0) / this.cellM),
-		};
+		this.addCells(
+			index,
+			Math.floor((minX - x0) / cellM),
+			Math.floor((maxX - x0) / cellM),
+			Math.floor((minY - y0) / cellM),
+			Math.floor((maxY - y0) / cellM),
+		);
 	}
 
-	add(index: number, minX: number, minY: number, maxX: number, maxY: number): void {
+	/** Sorts a thing into the cells it covers, from one to another across and down. */
+	addCells(index: number, fromI: number, toI: number, fromJ: number, toJ: number): void {
 		if (index >= this.seen.length) {
 			const seen = new Float64Array(Math.max(index + 1, this.seen.length * 2));
 			seen.set(this.seen);
 			this.seen = seen;
 		}
-		const { fromI, toI, fromJ, toJ } = this.span(minX, minY, maxX, maxY);
 		for (let j = fromJ; j <= toJ; j++) {
 			for (let i = fromI; i <= toI; i++) {
 				const key = j * this.columns + i;
@@ -135,8 +137,26 @@ export class Near {
 
 	/** Visits each thing whose cells meet the box once. */
 	visit(box: Bounds, each: (index: number) => void): void {
+		const { cellM } = this;
+		const { minX: x0, minY: y0 } = this.extent;
+		this.visitCells(
+			Math.floor((box.minX - x0) / cellM),
+			Math.floor((box.maxX - x0) / cellM),
+			Math.floor((box.minY - y0) / cellM),
+			Math.floor((box.maxY - y0) / cellM),
+			each,
+		);
+	}
+
+	/** Visits each thing sorted into any of the cells from one to another across and down, once. */
+	visitCells(
+		fromI: number,
+		toI: number,
+		fromJ: number,
+		toJ: number,
+		each: (index: number) => void,
+	): void {
 		this.stamp += 1;
-		const { fromI, toI, fromJ, toJ } = this.span(box.minX, box.minY, box.maxX, box.maxY);
 		for (let j = fromJ; j <= toJ; j++) {
 			for (let i = fromI; i <= toI; i++) {
 				for (const index of this.cells.get(j * this.columns + i) ?? []) {
@@ -147,6 +167,162 @@ export class Near {
 			}
 		}
 	}
+}
+
+/** The numbers a change keeps: the cells it covers, from and to across, then from and to down. */
+const SPAN = 4;
+/** No more changes than this are looked through one by one: more are sorted into cells. */
+const CHANGES_LOOKED_THROUGH = 32;
+
+/**
+ * Where on the page something changed since the last derive, to tell whether a box lies near
+ * any of it: in a cell a change covers, as `Near` would find it. On most derives little or
+ * nothing changed, so the changes are sorted into no cells while they are few: each is looked
+ * at in turn, and the answer is the same.
+ */
+export class Changes {
+	private readonly spans: number[] = [];
+	private near?: Near;
+
+	constructor(
+		private readonly cellM: number,
+		private readonly extent: Bounds,
+	) {}
+
+	get count(): number {
+		return this.spans.length / SPAN;
+	}
+
+	add({ minX, minY, maxX, maxY }: Bounds): void {
+		const { cellM, spans } = this;
+		const { minX: x0, minY: y0 } = this.extent;
+		const fromI = Math.floor((minX - x0) / cellM);
+		const toI = Math.floor((maxX - x0) / cellM);
+		const fromJ = Math.floor((minY - y0) / cellM);
+		const toJ = Math.floor((maxY - y0) / cellM);
+		// A box that covers no cell is near nothing.
+		if (!(fromI <= toI && fromJ <= toJ)) return;
+		this.near?.addCells(this.count, fromI, toI, fromJ, toJ);
+		spans.push(fromI, toI, fromJ, toJ);
+	}
+
+	/** Whether any change covers a cell the box covers. */
+	meets({ minX, minY, maxX, maxY }: Bounds): boolean {
+		const { cellM, spans } = this;
+		if (spans.length === 0) return false;
+		const { minX: x0, minY: y0 } = this.extent;
+		const fromI = Math.floor((minX - x0) / cellM);
+		const toI = Math.floor((maxX - x0) / cellM);
+		const fromJ = Math.floor((minY - y0) / cellM);
+		const toJ = Math.floor((maxY - y0) / cellM);
+		if (!(fromI <= toI && fromJ <= toJ)) return false;
+		if (this.count > CHANGES_LOOKED_THROUGH) {
+			let met = false;
+			this.sorted().visitCells(fromI, toI, fromJ, toJ, () => {
+				met = true;
+			});
+			return met;
+		}
+		for (let at = 0; at < spans.length; at += SPAN) {
+			if (
+				(spans[at] ?? 0) <= toI &&
+				fromI <= (spans[at + 1] ?? 0) &&
+				(spans[at + 2] ?? 0) <= toJ &&
+				fromJ <= (spans[at + 3] ?? 0)
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private sorted(): Near {
+		if (!this.near) {
+			const { spans } = this;
+			this.near = new Near(this.cellM, this.extent);
+			for (let at = 0; at < spans.length; at += SPAN) {
+				this.near.addCells(
+					at / SPAN,
+					spans[at] ?? 0,
+					spans[at + 1] ?? 0,
+					spans[at + 2] ?? 0,
+					spans[at + 3] ?? 0,
+				);
+			}
+		}
+		return this.near;
+	}
+}
+
+/** The numbers a box keeps: its least x and y, then its most. */
+const BOX = 4;
+/** Boxes asked about no more often than this in a derive are looked through one by one each time. */
+const ASKED_ONE_BY_ONE = 32;
+
+/**
+ * Boxes on the page, in the order they were given, to find those that may meet another box:
+ * every one that does is found, and others near it may be, so whoever asks tests each. On most
+ * derives every name is kept and nothing is asked, so the boxes are sorted into cells only
+ * once they have been asked about often; until then each is looked at in turn.
+ */
+export class NearBoxes {
+	private readonly bounds: number[] = [];
+	private near?: Near;
+	/** How many of the boxes are sorted into cells. */
+	private sorted = 0;
+	private asked = 0;
+
+	constructor(
+		private readonly cellM: number,
+		private readonly extent: Bounds,
+	) {}
+
+	get count(): number {
+		return this.bounds.length / BOX;
+	}
+
+	add(minX: number, minY: number, maxX: number, maxY: number): void {
+		this.bounds.push(minX, minY, maxX, maxY);
+	}
+
+	/** Visits every box that meets this one, by its place in the order they were given, and maybe others near it. */
+	visit(box: Bounds, each: (index: number) => void): void {
+		const { bounds } = this;
+		if (!this.near && this.asked < ASKED_ONE_BY_ONE) {
+			this.asked += 1;
+			for (let at = 0; at < bounds.length; at += BOX) {
+				if (
+					(bounds[at] ?? 0) <= box.maxX &&
+					box.minX <= (bounds[at + 2] ?? 0) &&
+					(bounds[at + 1] ?? 0) <= box.maxY &&
+					box.minY <= (bounds[at + 3] ?? 0)
+				) {
+					each(at / BOX);
+				}
+			}
+			return;
+		}
+		this.near ??= new Near(this.cellM, this.extent);
+		for (let at = this.sorted * BOX; at < bounds.length; at += BOX) {
+			this.near.add(
+				at / BOX,
+				bounds[at] ?? 0,
+				bounds[at + 1] ?? 0,
+				bounds[at + 2] ?? 0,
+				bounds[at + 3] ?? 0,
+			);
+		}
+		this.sorted = this.count;
+		this.near.visit(box, each);
+	}
+}
+
+/** Whether two lists hold the very same things in the same order. */
+export function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
+	if (a === b) return true;
+	if (a.length !== b.length) return false;
+	for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false;
+	return true;
 }
 
 /** How much of a segment lies inside a box. */
@@ -329,6 +505,11 @@ export class Crossings {
 		}
 		this.lastChanged = changed;
 		return changed;
+	}
+
+	/** Nothing came or went: the sources are the very ones the segments were last brought up to. */
+	rest(): void {
+		this.lastChanged = [];
 	}
 
 	/** Numbers a segment of a source and sorts it into the cells it crosses. */

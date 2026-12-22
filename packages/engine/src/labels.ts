@@ -25,6 +25,7 @@ import {
 } from './label-overrides';
 import {
 	boxesBefore,
+	Changes,
 	Crossings,
 	grown,
 	LABEL_PREFIX,
@@ -33,11 +34,12 @@ import {
 	meetsBox,
 	meetsCircle,
 	type NamesBefore,
-	Near,
+	NearBoxes,
 	NO_NAMES_BEFORE,
 	type PlacesRound,
 	type Segment,
 	type Setting,
+	sameItems,
 	setIn,
 } from './label-room';
 import type { PointStanding } from './points';
@@ -114,6 +116,8 @@ interface Spots {
 export class LabelCache {
 	/** The roads and water names keep off, each kept while the line or the course it came from stands. */
 	crossings?: Crossings;
+	/** The lines and the watercourses they were last gathered from: the very same again give the very same. */
+	gathered?: { lines: readonly LineItem[]; courses: readonly Watercourse[] };
 	/** The rules and the faces names were last set by: under others, nothing below holds. */
 	rules?: string;
 	faces?: FaceSet;
@@ -142,6 +146,12 @@ export class LabelCache {
 	placed = new Map<string, { rank: number; box: Bounds; turn: number } | null>();
 	/** Each mark as it was at the last derive, by its id: what it is, and what of the page it covers. */
 	marks = new Map<string, { key: string; box: Bounds }>();
+	/**
+	 * The marks, and the names set before these, as the last derive was given them. Lists of the
+	 * very same things again have changed nothing, and are not gone through.
+	 */
+	marksGiven: readonly MarkItem[] = [];
+	beforeGiven: readonly LabelItem[] = [];
 	/** The names beside marks of the last derive: what a name taken in hand is put from. */
 	beside?: NamesBeside;
 	/** The view the last derive set names in. */
@@ -164,6 +174,8 @@ export class LabelCache {
 		this.placed = new Map();
 		this.marks = new Map();
 		this.before = new Map();
+		this.marksGiven = [];
+		this.beforeGiven = [];
 		this.beside = undefined;
 		this.held = new Map();
 	}
@@ -249,7 +261,7 @@ export interface NamesBeside {
 	turns: ReadonlyMap<string, number>;
 	marks: readonly MarkItem[];
 	drawn: readonly { x: number; y: number; reach: number }[];
-	markNear: Near;
+	markNear: NearBoxes;
 	/** Each text set in each face this derive. */
 	settings: Map<string, Setting>;
 }
@@ -268,9 +280,16 @@ export function gatherCrossings(
 	const cellM = CROSSING_CELL_MM * metersPerMm;
 	if (!cache.crossings?.fits(cellM, extent, liftPerM)) {
 		cache.crossings = new Crossings(cellM, extent, liftPerM);
+		cache.gathered = undefined;
 		cache.forget();
 	}
-	cache.crossings.update(crossingSources(over.lines, over.courses, liftPerM, cache));
+	const last = cache.gathered;
+	if (last && sameItems(last.lines, over.lines) && sameItems(last.courses, over.courses)) {
+		cache.crossings.rest();
+	} else {
+		cache.crossings.update(crossingSources(over.lines, over.courses, liftPerM, cache));
+	}
+	cache.gathered = over;
 	return cache.crossings;
 }
 
@@ -299,13 +318,13 @@ export function namesBeside(
 	}
 	toName.sort((a, b) => a.rule.rank - b.rule.rank || (a.point.id < b.point.id ? -1 : 1));
 	const cellM = CELL_MM * metersPerMm;
-	const markNear = new Near(cellM, extent);
+	const markNear = new NearBoxes(cellM, extent);
 	const markIndex = new Map<string, number>();
 	const drawn = marks.map((mark, index) => {
 		const reach = markReachM(mark);
 		const x = mark.x;
 		const y = mark.y - mark.heightM * liftPerM;
-		markNear.add(index, x - reach, y - reach, x + reach, y + reach);
+		markNear.add(x - reach, y - reach, x + reach, y + reach);
 		markIndex.set(mark.id, index);
 		return { x, y, reach };
 	});
@@ -555,76 +574,71 @@ export function setBeside(
 	// moved, and names that took another place. A name with no change near any of its places
 	// takes the very place it took then: names are set in the same order, and everything it
 	// was set against near it is as it was.
-	const wet = new Near(cellM, extent);
-	const changed = new Near(cellM, extent);
-	let changes = 0;
-	const change = ({ minX, minY, maxX, maxY }: Bounds) => {
-		changed.add(changes++, minX, minY, maxX, maxY);
-	};
-	crossings.lastChanged.forEach((box, index) => {
-		wet.add(index, box.minX, box.minY, box.maxX, box.maxY);
+	const wet = new Changes(cellM, extent);
+	const changed = new Changes(cellM, extent);
+	const change = (box: Bounds) => changed.add(box);
+	for (const box of crossings.lastChanged) {
+		wet.add(box);
 		change(box);
-	});
-	const marksNow: LabelCache['marks'] = new Map();
-	marks.forEach(({ id, key }, index) => {
-		const drawn = drawnMarks[index];
-		if (!drawn) return;
-		const box = {
-			minX: drawn.x - drawn.reach,
-			minY: drawn.y - drawn.reach,
-			maxX: drawn.x + drawn.reach,
-			maxY: drawn.y + drawn.reach,
-		};
-		marksNow.set(id, { key, box });
-		const last = cache.marks.get(id);
-		if (last?.key === key) return;
-		change(box);
-		if (last) change(last.box);
-	});
-	for (const [id, { box }] of cache.marks) if (!marksNow.has(id)) change(box);
-	// Names set before these, as a realm's across its land, bar the places they lie over.
-	const beforeNow: LabelCache['before'] = new Map();
-	for (const label of earlier.labels) {
-		const last = cache.before.get(label.id);
-		const kept = last?.key === label.key ? last : undefined;
-		const now = kept ?? { key: label.key, boxes: boxesBefore(label, liftPerM, earlier.boxes) };
-		beforeNow.set(label.id, now);
-		if (kept) continue;
-		for (const box of now.boxes) change(box);
-		for (const box of last?.boxes ?? []) change(box);
 	}
-	for (const [id, { boxes }] of cache.before) {
-		if (!beforeNow.has(id)) for (const box of boxes) change(box);
+	let marksNow = cache.marks;
+	if (!sameItems(marks, cache.marksGiven)) {
+		marksNow = new Map();
+		marks.forEach(({ id, key }, index) => {
+			const drawn = drawnMarks[index];
+			if (!drawn) return;
+			const box = {
+				minX: drawn.x - drawn.reach,
+				minY: drawn.y - drawn.reach,
+				maxX: drawn.x + drawn.reach,
+				maxY: drawn.y + drawn.reach,
+			};
+			marksNow.set(id, { key, box });
+			const last = cache.marks.get(id);
+			if (last?.key === key) return;
+			change(box);
+			if (last) change(last.box);
+		});
+		for (const [id, { box }] of cache.marks) if (!marksNow.has(id)) change(box);
+	}
+	// Names set before these, as a realm's across its land, bar the places they lie over.
+	let beforeNow = cache.before;
+	if (!sameItems(earlier.labels, cache.beforeGiven)) {
+		beforeNow = new Map();
+		for (const label of earlier.labels) {
+			const last = cache.before.get(label.id);
+			const kept = last?.key === label.key ? last : undefined;
+			const now = kept ?? { key: label.key, boxes: boxesBefore(label, liftPerM, earlier.boxes) };
+			beforeNow.set(label.id, now);
+			if (kept) continue;
+			for (const box of now.boxes) change(box);
+			for (const box of last?.boxes ?? []) change(box);
+		}
+		for (const [id, { boxes }] of cache.before) {
+			if (!beforeNow.has(id)) for (const box of boxes) change(box);
+		}
 	}
 	// A name gone, or now set in another turn, no longer bars the names set after it where it
 	// stood: those it was set before may now be set after it, and the other way round.
 	for (const [id, last] of cache.placed) if (last && turns.get(id) !== last.turn) change(last.box);
-	const meets = (near: Near, box: Bounds): boolean => {
-		let met = false;
-		near.visit(box, () => {
-			met = true;
-		});
-		return met;
-	};
 	const placedNow: LabelCache['placed'] = new Map();
 	const crossingStepM = (CROSSING_UNIT_MM * metersPerMm) / CROSSING_STEPS_PER_UNIT;
 	const crossedIn = (box: Bounds): number =>
 		Math.floor(crossings.stepsIn(box, crossingStepM) / CROSSING_STEPS_PER_UNIT);
 	const spacingM = style.spacingMm * metersPerMm;
-	const setNear = new Near(cellM, extent);
+	const setNear = new NearBoxes(cellM, extent);
 	const set: Bounds[] = [];
-	for (const { boxes } of beforeNow.values()) {
-		for (const box of boxes) {
-			setNear.add(set.length, box.minX, box.minY, box.maxX, box.maxY);
-			set.push(box);
-		}
-	}
+	const take = (box: Bounds) => {
+		setNear.add(box.minX, box.minY, box.maxX, box.maxY);
+		set.push(box);
+	};
+	for (const { boxes } of beforeNow.values()) for (const box of boxes) take(box);
 	const items: LabelItem[] = [];
 	const made: LabelCache['items'] = new Map();
 	const spotsMade = new Map<string, Spots>();
 	for (const name of named) {
 		const { point, rule, own, spots: kept, same } = name;
-		if (same && meets(wet, kept.covers)) {
+		if (same && wet.meets(kept.covers)) {
 			for (const spot of kept.spots) spot.crossed = undefined;
 		}
 		spotsMade.set(point.id, kept);
@@ -647,7 +661,7 @@ export function setBeside(
 		const before = cache.placed.get(point.id);
 		let taken: number | undefined;
 		// A name set within spacing of a place bars it, so a change that near is a change to it.
-		if (same && before !== undefined && !meets(changed, grown(kept.covers, spacingM))) {
+		if (same && before !== undefined && !changed.meets(grown(kept.covers, spacingM))) {
 			taken = before?.rank;
 		} else {
 			let best: { cost: number; rank: number } | undefined;
@@ -673,9 +687,7 @@ export function setBeside(
 			spot && taken !== undefined ? { rank: taken, box: spot.box, turn: rule.rank } : null,
 		);
 		if (!spot) continue;
-		const { box } = spot;
-		setNear.add(set.length, box.minX, box.minY, box.maxX, box.maxY);
-		set.push(box);
+		take(spot.box);
 		items.push(labelAt(name, spot, marks, cache.items, made));
 	}
 	cache.items = made;
@@ -684,6 +696,8 @@ export function setBeside(
 	cache.placed = placedNow;
 	cache.marks = marksNow;
 	cache.before = beforeNow;
+	cache.marksGiven = marks;
+	cache.beforeGiven = earlier.labels;
 	return items;
 }
 

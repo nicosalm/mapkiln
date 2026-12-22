@@ -24,6 +24,7 @@ import { nearestCourse, wetOf } from './course-water';
 import { distance, pathToRing, type WorldFrame } from './geometry';
 import type { NamedArea } from './named-area';
 import { POINT_KINDS, type PointAnchor, type PointKind, type PointStanding } from './points';
+import { poleOf } from './pole';
 import {
 	edgesOf,
 	type IndexedRing,
@@ -980,4 +981,106 @@ export function zonesShown(cache: PlaceCache, stepM: number): Found[] {
 	return nameable.zones
 		.filter(({ outline }) => outline.length > 0)
 		.map((zone) => foundArea('zone', zone, nameable, stepM));
+}
+
+/** Something on the map that no name holds. */
+export interface Unnamed {
+	thing: Thing;
+	/** A point of it, in world meters: the roomiest of an area, the middle of a watercourse. A name given there holds on to it. */
+	x: number;
+	y: number;
+	/** Its size on paper: an area in square millimeters, a watercourse's length in millimeters. */
+	sizeMm: number;
+}
+
+export const UNNAMED = {
+	/**
+	 * A smaller area or a shorter watercourse on paper is not listed: an islet or a brook asks
+	 * for no name. Set on three starter continents, which hold 165 to 213 unnamed things of any
+	 * size and 22 to 27 of these sizes, 6 to 10 of them rivers.
+	 */
+	leastAreaMm2: 200,
+	leastCourseMm: 40,
+	/** How closely an area's roomiest point is found, on paper. */
+	poleWithinMm: 1,
+} as const;
+
+/** The middle of a watercourse's water along its course, and how long that water is, in meters. */
+function courseMiddle(course: Watercourse): { x: number; y: number; lengthM: number } | undefined {
+	const wet = wetOf(course);
+	if (!wet) return undefined;
+	const at = (i: number) => ({ x: course.course[i * 2] ?? 0, y: course.course[i * 2 + 1] ?? 0 });
+	let lengthM = 0;
+	for (let i = wet.from; i < wet.to; i++) {
+		const [a, b] = [at(i), at(i + 1)];
+		lengthM += distance(b.x - a.x, b.y - a.y);
+	}
+	let left = lengthM / 2;
+	for (let i = wet.from; i < wet.to; i++) {
+		const [a, b] = [at(i), at(i + 1)];
+		const step = distance(b.x - a.x, b.y - a.y);
+		if (step >= left && step > 0) {
+			const share = left / step;
+			return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, lengthM };
+		}
+		left -= step;
+	}
+	return { ...at(wet.from), lengthM };
+}
+
+/**
+ * What the last derived map holds that has no name and is large enough to ask for one: lands,
+ * lakes, watercourses, then relief and cover by class, each kind the largest first. Open sea is
+ * left out, since it has no shore of its own to tell one sea from another. Nothing while nothing
+ * has been derived.
+ */
+export function unnamedThings(cache: PlaceCache): Unnamed[] {
+	const { nameable } = cache;
+	if (!nameable) return [];
+	const { quantumM } = nameable.frame;
+	const unitsPerMm = nameable.metersPerMm / quantumM;
+	const mm2PerUnit2 = 1 / (unitsPerMm * unitsPerMm);
+	const heldRings = new Set<Path64>();
+	const heldCourses = new Set<Watercourse>();
+	for (const { hold } of cache.held.values()) {
+		if (hold.ring) heldRings.add(hold.ring);
+		if (hold.course) heldCourses.add(hold.course);
+	}
+	const largestFirst = (a: Unnamed, b: Unnamed) => b.sizeMm - a.sizeMm || a.x - b.x || a.y - b.y;
+	const regions = (
+		outline: Paths64,
+		thingOf: (ring: IndexedRing) => Thing | undefined,
+	): Unnamed[] =>
+		ringsOf(outline)
+			.flatMap((ring): Unnamed[] => {
+				const thing = thingOf(ring);
+				const sizeMm = ring.size * mm2PerUnit2;
+				if (!thing || sizeMm < UNNAMED.leastAreaMm2 || heldRings.has(ring.path)) return [];
+				const { rings } = regionShape(outline, ring, quantumM);
+				const pole = poleOf([...rings], UNNAMED.poleWithinMm * unitsPerMm);
+				return pole ? [{ thing, x: pole.x * quantumM, y: pole.y * quantumM, sizeMm }] : [];
+			})
+			.sort(largestFirst);
+	const painted = (type: 'relief' | 'cover-area', classes: readonly PaintedClass[]) =>
+		classes.flatMap(({ classId, outline }) =>
+			regions(outline, (ring) => (ring.hole ? undefined : { type, classId })),
+		);
+	const land = regions(nameable.land, (ring) => (ring.hole ? undefined : LANDMASS));
+	const lakes = regions(nameable.land, (ring) => (ring.hole ? LAKE : undefined));
+	const courses = nameable.courses
+		.flatMap((course): Unnamed[] => {
+			const middle = heldCourses.has(course) ? undefined : courseMiddle(course);
+			const sizeMm = (middle?.lengthM ?? 0) / nameable.metersPerMm;
+			return middle && sizeMm >= UNNAMED.leastCourseMm
+				? [{ thing: WATERCOURSE, x: middle.x, y: middle.y, sizeMm }]
+				: [];
+		})
+		.sort(largestFirst);
+	return [
+		...land,
+		...lakes,
+		...courses,
+		...painted('relief', nameable.relief),
+		...painted('cover-area', nameable.cover),
+	];
 }

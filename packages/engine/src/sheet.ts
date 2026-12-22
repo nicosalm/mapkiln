@@ -1,9 +1,9 @@
 // The sheet a world's map is printed on (PLAN M6): what the style draws round the world and
 // over it, each part shown or not: the paper round the map with a line round it, the world's
-// name, an arrow to the north and a bar for the scale. The line runs along the world's edge,
+// name, a compass rose, a bar for the scale and a legend. The line runs along the world's edge,
 // where the editor's grid stops, and the paper lies outside it. Everything is sized on paper
 // and lies flat on the page, over everything the map draws.
-import type { SheetStyle } from '@map/packs';
+import type { ContentPack, LineStyle, SheetStyle, StylePack } from '@map/packs';
 import {
 	type Bounds,
 	GLYPH_STRIDE,
@@ -15,9 +15,10 @@ import {
 import { Fingerprint } from '@map/shared';
 import { type FaceSet, type FaceStyle, faceIdOf, shape, type Typeface } from '@map/text';
 import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
+import { markShapes } from './points';
 
-/** What may be shown on a sheet, each on its own. */
-export const SHEET_PARTS = ['frame', 'title', 'subtitle', 'north', 'scale'] as const;
+/** What may be shown on a sheet, each on its own, in the order they are drawn. */
+export const SHEET_PARTS = ['frame', 'title', 'subtitle', 'north', 'scale', 'legend'] as const;
 export type SheetPart = (typeof SHEET_PARTS)[number];
 
 /** What a sheet is laid out from. */
@@ -46,8 +47,14 @@ const DECIMAL = 10;
 const ID = 'sheet';
 const NORTH = 'north';
 const SCALE = 'scale';
+const LEGEND = 'legend';
 const NORTH_LETTER = `${NORTH}/letter`;
 const FIRST_FIGURE = `${SCALE}/0`;
+const LEGEND_BOX = `${LEGEND}/box`;
+const LEGEND_HEADING = `${LEGEND}/heading`;
+const LEGEND_TITLE = 'Legend';
+const THOUSAND = 1_000;
+const GROUP_DIGITS = 3;
 
 function inset(b: Bounds, by: number): Bounds {
 	return { minX: b.minX + by, minY: b.minY + by, maxX: b.maxX - by, maxY: b.maxY - by };
@@ -59,7 +66,11 @@ function rect(b: Bounds, about: { x: number; y: number }, color: MarkShape['colo
 	return { kind: 'polygon', points: [x0, y0, x1, y0, x1, y1, x0, y1], color };
 }
 
-/** The ring of a rectangle between two bounds, as four bands about a point. */
+/**
+ * The ring of a rectangle between two bounds, as four bands about a point. The side bands run
+ * the ring's whole height, over the ends of the top and bottom ones: bands that only met at the
+ * corners showed a hairline of the map between them.
+ */
 function band(
 	outer: Bounds,
 	inner: Bounds,
@@ -69,8 +80,8 @@ function band(
 	return [
 		rect({ minX: outer.minX, minY: outer.minY, maxX: outer.maxX, maxY: inner.minY }, about, color),
 		rect({ minX: outer.minX, minY: inner.maxY, maxX: outer.maxX, maxY: outer.maxY }, about, color),
-		rect({ minX: outer.minX, minY: inner.minY, maxX: inner.minX, maxY: inner.maxY }, about, color),
-		rect({ minX: inner.maxX, minY: inner.minY, maxX: outer.maxX, maxY: inner.maxY }, about, color),
+		rect({ minX: outer.minX, minY: outer.minY, maxX: inner.minX, maxY: outer.maxY }, about, color),
+		rect({ minX: inner.maxX, minY: outer.minY, maxX: outer.maxX, maxY: outer.maxY }, about, color),
 	];
 }
 
@@ -175,37 +186,219 @@ export function roundLength(mostM: number, unitM: number): RoundLength {
 	return best;
 }
 
-/** A needle to the north standing in a box, its tip at the top: its west half in ink, its east in paper ringed with ink. */
-function northArrow(box: Bounds, { north, ink, paper }: SheetStyle, metersPerMm: number): MarkItem {
-	const x = (box.minX + box.maxX) / 2;
-	const tip = box.minY;
-	const base = box.maxY;
-	const halfWidth = (north.widthMm * metersPerMm) / 2;
-	const notch = base - north.notchMm * metersPerMm;
-	const line = north.lineMm * metersPerMm;
-	const about = { x, y: (tip + base) / 2 };
-	const at = (px: number, py: number) => [px - about.x, py - about.y];
-	// The east half is ringed with ink: the paper is laid inside its own outline, `line` in.
-	const ringed = [
-		...at(x, tip - line),
-		...at(x + halfWidth + line, base + line),
-		...at(x, notch + line),
-	];
-	const paperHalf = [
-		...at(x + line / 2, tip + line * 2),
-		...at(x + halfWidth - line, base - line / 2),
-		...at(x + line / 2, notch),
-	];
-	const shapes: MarkShape[] = [
-		{ kind: 'polygon', points: ringed, color: ink },
-		{ kind: 'polygon', points: paperHalf, color: paper },
-		{
+/** A whole number as the app writes one: "1,000", whatever the locale of the machine that derives it. */
+function grouped(value: number): string {
+	const digits = `${Math.round(value)}`;
+	const lead = digits.length % GROUP_DIGITS;
+	const groups = lead > 0 ? [digits.slice(0, lead)] : [];
+	for (let k = lead; k < digits.length; k += GROUP_DIGITS)
+		groups.push(digits.slice(k, k + GROUP_DIGITS));
+	return value < THOUSAND ? digits : groups.join(',');
+}
+
+type Direction = readonly [number, number];
+
+/** The compass points as unit vectors on the page, clockwise from north, which is up. */
+const CARDINALS: readonly Direction[] = [
+	[0, -1],
+	[1, 0],
+	[0, 1],
+	[-1, 0],
+];
+const DIAGONALS: readonly Direction[] = [
+	[Math.SQRT1_2, -Math.SQRT1_2],
+	[Math.SQRT1_2, Math.SQRT1_2],
+	[-Math.SQRT1_2, Math.SQRT1_2],
+	[-Math.SQRT1_2, -Math.SQRT1_2],
+];
+/** The direction clockwise after each of `DIAGONALS`. */
+const AFTER_DIAGONALS: readonly Direction[] = [
+	CARDINALS[1],
+	CARDINALS[2],
+	CARDINALS[3],
+	CARDINALS[0],
+] as Direction[];
+
+function length(dx: number, dy: number): number {
+	return Math.sqrt(dx * dx + dy * dy);
+}
+
+/** A triangle moved in from each of its edges by `by`, toward its incenter. */
+function insetTriangle(points: readonly number[], by: number): number[] {
+	const [ax = 0, ay = 0, bx = 0, by2 = 0, cx = 0, cy = 0] = points;
+	const a = length(bx - cx, by2 - cy);
+	const b = length(ax - cx, ay - cy);
+	const c = length(ax - bx, ay - by2);
+	const around = a + b + c;
+	const ix = (a * ax + b * bx + c * cx) / around;
+	const iy = (a * ay + b * by2 + c * cy) / around;
+	const area = Math.abs((bx - ax) * (cy - ay) - (cx - ax) * (by2 - ay)) / 2;
+	const inradius = (2 * area) / around;
+	const share = Math.max(0, (inradius - by) / inradius);
+	return [ax, ay, bx, by2, cx, cy].map((value, k) => {
+		const middle = k % 2 === 0 ? ix : iy;
+		return middle + (value - middle) * share;
+	});
+}
+
+/**
+ * A star of four points about the origin. Each point reaches `tips[k]` along `directions[k]`,
+ * and two points meet `corner` from the middle along `between[k]`. The star is ink, and the half
+ * of each point clockwise of its middle line is paper, inside a line of ink.
+ */
+function star(
+	directions: readonly Direction[],
+	between: readonly Direction[],
+	tips: readonly number[],
+	corner: number,
+	line: number,
+	{ ink, paper }: SheetStyle,
+): MarkShape[] {
+	const outline: number[] = [];
+	const halves: MarkShape[] = [];
+	directions.forEach(([dx, dy], k) => {
+		const reach = tips[k] ?? 0;
+		const [cx, cy] = between[k] ?? [0, 0];
+		const tip = [dx * reach, dy * reach];
+		const meet = [cx * corner, cy * corner];
+		outline.push(...tip, ...meet);
+		halves.push({
 			kind: 'polygon',
-			points: [...at(x, tip), ...at(x - halfWidth, base), ...at(x, notch)],
-			color: ink,
-		},
+			points: insetTriangle([...tip, 0, 0, ...meet], line),
+			color: paper,
+		});
+	});
+	return [{ kind: 'polygon', points: outline, color: ink }, ...halves];
+}
+
+/** A compass rose about a point: a ring, the four points between the main ones, and the main four over them. */
+function compassRose(
+	middle: { x: number; y: number },
+	style: SheetStyle,
+	metersPerMm: number,
+): MarkItem {
+	const { north } = style;
+	const m = (valueMm: number) => valueMm * metersPerMm;
+	const line = m(north.lineMm);
+	const minor = m(north.minorMm);
+	const main = m(north.mainMm);
+	return mark(NORTH, middle, [
+		{ kind: 'ring', radiusM: m(north.ringMm), widthM: line, color: style.ink },
+		...star(
+			DIAGONALS,
+			AFTER_DIAGONALS,
+			[minor, minor, minor, minor],
+			m(north.minorCornerMm),
+			line,
+			style,
+		),
+		...star(
+			CARDINALS,
+			DIAGONALS,
+			[m(north.northMm), main, main, main],
+			m(north.cornerMm),
+			line,
+			style,
+		),
+	]);
+}
+
+/** A class the legend lists: its label, and how the map draws it. */
+export interface LegendEntry {
+	/** What it is a sample of: `point/town`, `route/road`. */
+	id: string;
+	label: string;
+	/** A point class's mark, at the map's scale. */
+	mark?: readonly MarkShape[];
+	/** A route class's line, which the legend draws a sample of. */
+	line?: LineStyle;
+}
+
+/**
+ * The legend's entries: the point classes that the map uses and the style draws, then the route
+ * classes. Point classes come in the order their names are placed, a capital before a village
+ * (`rank`), and classes of one rank in the pack's order. Route classes come in the pack's order.
+ */
+export function legendEntries(
+	style: StylePack,
+	content: ContentPack,
+	points: readonly { classId: string }[],
+	routes: readonly { classId: string }[],
+	metersPerMm: number,
+): LegendEntry[] {
+	const marksOf = markShapes(style.symbols, metersPerMm);
+	const used = (features: readonly { classId: string }[]) =>
+		new Set(features.map(({ classId }) => classId));
+	const pointsUsed = used(points);
+	const routesUsed = used(routes);
+	const rankOf = (id: string) => style.labels.points[id]?.rank ?? Number.POSITIVE_INFINITY;
+	const byRank = content.points.classes
+		.map((cls, listed) => ({ cls, listed }))
+		.sort((a, b) => rankOf(a.cls.id) - rankOf(b.cls.id) || a.listed - b.listed);
+	return [
+		...byRank.flatMap(({ cls: { id, label } }): LegendEntry[] => {
+			const shapes = marksOf(id);
+			return pointsUsed.has(id) && shapes ? [{ id: `point/${id}`, label, mark: shapes }] : [];
+		}),
+		...content.routes.classes.flatMap(({ id, label }): LegendEntry[] => {
+			const line = style.routes[id];
+			return routesUsed.has(id) && line ? [{ id: `route/${id}`, label, line }] : [];
+		}),
 	];
-	return mark(NORTH, about, shapes);
+}
+
+/**
+ * A sample of a route's line, level and `lengthM` long about the origin, at the map's scale: as
+ * the map draws the route over land, or over water for one drawn there alone.
+ */
+function lineSample(style: LineStyle, lengthM: number, metersPerMm: number): MarkShape[] {
+	const look = style.onlyAfloat ? { ...style, ...style.afloat } : style;
+	const m = (valueMm: number) => valueMm * metersPerMm;
+	const half = lengthM / 2;
+	const bar = (x0: number, x1: number, tall: number, color: MarkShape['color']): MarkShape => ({
+		kind: 'polygon',
+		points: [x0, -tall / 2, x1, -tall / 2, x1, tall / 2, x0, tall / 2],
+		color,
+	});
+	const runs: [number, number][] = [];
+	if (look.dashMm) {
+		const [dashMm, gapMm] = look.dashMm;
+		// A dash is drawn with round ends, so the shortest is as long as the line is wide.
+		const dash = m(Math.max(dashMm, look.widthMm));
+		for (let x = -half; x < half; x += dash + m(gapMm)) runs.push([x, Math.min(half, x + dash)]);
+	} else runs.push([-half, half]);
+	const width = m(look.widthMm);
+	const shapes: MarkShape[] = [];
+	const { rim, ties } = look;
+	if (rim) {
+		const rimM = m(rim.widthMm);
+		// A rim runs along a solid line's sides and stops with it, and goes round each dash.
+		const past = look.dashMm ? rimM : 0;
+		for (const [x0, x1] of runs) {
+			shapes.push(bar(x0 - past, x1 + past, width + 2 * rimM, rim.color));
+		}
+	}
+	for (const [x0, x1] of runs) shapes.push(bar(x0, x1, width, look.color));
+	if (ties) {
+		const tie = m(ties.widthMm) / 2;
+		for (let x = -half + m(ties.everyMm) / 2; x < half; x += m(ties.everyMm)) {
+			shapes.push({
+				kind: 'polygon',
+				points: [
+					x - tie,
+					-m(ties.lengthMm) / 2,
+					x + tie,
+					-m(ties.lengthMm) / 2,
+					x + tie,
+					m(ties.lengthMm) / 2,
+					x - tie,
+					m(ties.lengthMm) / 2,
+				],
+				color: look.color,
+			});
+		}
+	}
+	return shapes;
 }
 
 /** The world a sheet lies round, at the map's scale. */
@@ -216,8 +409,10 @@ export interface SheetView {
 
 /**
  * Lays out the sheet round the world: none where nothing is shown. The title stands at the top
- * left inside the line, the arrow at the top right and the scale at the bottom left, each
- * `insetMm` in from the line.
+ * left inside the line, the scale at the bottom left and the legend at the bottom right, each
+ * `insetMm` in from the line. The compass rose stands in the top right corner, with the middle
+ * of the rose and its letter as far from the line beside them as from the line above. The
+ * legend lists `legend`, and is left out when that is empty.
  */
 export function layOutSheet(
 	{ extent, metersPerMm }: SheetView,
@@ -225,6 +420,7 @@ export function layOutSheet(
 	style: SheetStyle,
 	faces: FaceSet | undefined,
 	typeface: Typeface,
+	legend: readonly LegendEntry[] = [],
 ): SheetItems | undefined {
 	const shown = new Set(input.parts);
 	if (shown.size === 0) return undefined;
@@ -236,6 +432,8 @@ export function layOutSheet(
 	// Every size on the sheet is on paper, in proportion to the sheet.
 	const paperM = scaled * metersPerMm;
 	const mm = (value: number) => value * paperM;
+	// A word's capitals, in the sheet's millimeters: never smaller on paper than the style's least.
+	const cap = (valueMm: number) => Math.max(valueMm, style.leastCapMm / scaled);
 	const inner = extent;
 	const framed = shown.has('frame');
 	// The paper round the map is the frame's: with no frame the sheet is the world.
@@ -261,11 +459,12 @@ export function layOutSheet(
 		halo: { color: style.halo.color, widthM: mm(style.halo.widthMm), opacity: 1 },
 	};
 	const left = inner.minX + mm(style.insetMm);
+	const right = inner.maxX - mm(style.insetMm);
 	// The subtitle stands under the title, or where the title would where there is none.
 	let underTitle = inner.minY + mm(style.insetMm);
 	if (shown.has('title') && set) {
 		const { face, capMm, trackingEm, haloMm } = style.title;
-		const at = { x: left, y: inner.minY + mm(style.insetMm + capMm) };
+		const at = { x: left, y: inner.minY + mm(style.insetMm + cap(capMm)) };
 		underTitle = at.y + mm(style.subtitle.gapMm);
 		const title = words(
 			'title',
@@ -273,7 +472,7 @@ export function layOutSheet(
 			input.title.toUpperCase(),
 			at,
 			face,
-			capMm,
+			cap(capMm),
 			trackingEm,
 			'start',
 			{ ...set, halo: { ...set.halo, widthM: mm(haloMm) } },
@@ -282,38 +481,37 @@ export function layOutSheet(
 	}
 	const subtitle = input.subtitle?.trim();
 	if (shown.has('subtitle') && set && subtitle) {
-		const { face, capMm } = style.subtitle;
+		const { face, capMm, haloMm } = style.subtitle;
 		const line = words(
 			'subtitle',
 			subtitle,
-			{ x: left, y: underTitle + mm(capMm) },
+			{ x: left, y: underTitle + mm(cap(capMm)) },
 			face,
-			capMm,
+			cap(capMm),
 			0,
 			'start',
-			set,
+			{ ...set, halo: { ...set.halo, widthM: mm(haloMm) } },
 		);
 		if (line) labels.push(line);
 	}
 	if (shown.has('north')) {
 		const { north } = style;
-		const right = inner.maxX - mm(style.insetMm);
-		const top = inner.minY + mm(style.insetMm + north.letterCapMm + north.gapMm);
-		const box = {
-			minX: right - mm(north.widthMm),
-			minY: top,
-			maxX: right,
-			maxY: top + mm(north.heightMm),
-		};
-		marks.push(northArrow(box, style, paperM));
+		const letterMm = cap(north.letterCapMm);
+		const tallMm = letterMm + north.gapMm + north.northMm + north.mainMm;
+		const wideMm = north.mainMm * 2;
+		// Set by its edge, a rose taller than wide would stand nearer the line beside it than the
+		// line above. It stands by its middle, as far from either.
+		const axis = inner.maxX - mm(style.insetMm + Math.max(tallMm, wideMm) / 2);
+		const tip = inner.minY + mm(style.insetMm + letterMm + north.gapMm);
+		marks.push(compassRose({ x: axis, y: tip + mm(north.northMm) }, style, paperM));
 		const letter =
 			set &&
 			words(
 				NORTH_LETTER,
 				'N',
-				{ x: (box.minX + box.maxX) / 2, y: top - mm(north.gapMm) },
+				{ x: axis, y: tip - mm(north.gapMm) },
 				north.face,
-				north.letterCapMm,
+				letterMm,
 				0,
 				'middle',
 				set,
@@ -322,10 +520,11 @@ export function layOutSheet(
 	}
 	if (shown.has('scale')) {
 		const { scale } = style;
+		const figureMm = cap(scale.labelCapMm);
 		const unitM = METERS[input.units];
 		const { length, segments } = roundLength((inner.maxX - inner.minX) * scale.mostShare, unitM);
 		const lengthM = length * unitM;
-		const top = inner.maxY - mm(style.insetMm + scale.labelCapMm + scale.gapMm + scale.heightMm);
+		const top = inner.maxY - mm(style.insetMm + figureMm + scale.gapMm + scale.heightMm);
 		const bar = { minX: left, minY: top, maxX: left + lengthM, maxY: top + mm(scale.heightMm) };
 		const about = { x: (bar.minX + bar.maxX) / 2, y: (bar.minY + bar.maxY) / 2 };
 		const segmentM = lengthM / segments;
@@ -342,13 +541,13 @@ export function layOutSheet(
 		}
 		marks.push(mark(SCALE, about, shapes));
 		if (set) {
-			const baseline = bar.maxY + mm(scale.gapMm + scale.labelCapMm);
+			const baseline = bar.maxY + mm(scale.gapMm + figureMm);
 			const figure = (id: string, text: string, x: number, anchor: Anchor) =>
-				words(id, text, { x, y: baseline }, scale.face, scale.labelCapMm, 0, anchor, set);
+				words(id, text, { x, y: baseline }, scale.face, figureMm, 0, anchor, set);
 			// Each figure stands centered under the end of its segment; the units follow the last.
 			for (let k = 0; k <= segments; k++) {
 				const x = bar.minX + k * segmentM;
-				const shownFigure = figure(`${SCALE}/${k}`, `${(length * k) / segments}`, x, 'middle');
+				const shownFigure = figure(`${SCALE}/${k}`, grouped((length * k) / segments), x, 'middle');
 				if (!shownFigure) continue;
 				labels.push(shownFigure);
 				if (k < segments) continue;
@@ -357,6 +556,75 @@ export function layOutSheet(
 				if (units) labels.push(units);
 			}
 		}
+	}
+	if (shown.has('legend') && set && legend.length > 0) {
+		const look = style.legend;
+		const labelMm = cap(look.capMm);
+		const headMm = cap(look.headCapMm);
+		// Its paper is its ground: a word on it has a halo of paper, which shows nothing.
+		const onPaper: Words = { ...set, halo: { ...set.halo, color: style.paper } };
+		const worded = legend.map((entry) => ({
+			entry,
+			label: words(
+				`${LEGEND}/${entry.id}/label`,
+				entry.label,
+				{ x: 0, y: 0 },
+				look.face,
+				labelMm,
+				0,
+				'start',
+				onPaper,
+			),
+		}));
+		const heading = words(
+			LEGEND_HEADING,
+			LEGEND_TITLE.toUpperCase(),
+			{ x: 0, y: 0 },
+			look.headFace,
+			headMm,
+			look.headTrackingEm,
+			'start',
+			onPaper,
+		);
+		const widthOf = (item: LabelItem | undefined) =>
+			item ? item.bounds.maxX - item.bounds.minX - 2 * onPaper.halo.widthM : 0;
+		const rowsWide =
+			mm(look.sampleMm + look.gapMm) + Math.max(...worded.map(({ label }) => widthOf(label)));
+		const width = Math.max(rowsWide, widthOf(heading)) + 2 * mm(look.padMm);
+		// The last row is as tall as its capitals, with no gap under it but the panel's own.
+		const rowsTall = mm((legend.length - 1) * look.rowMm + labelMm);
+		const height = mm(headMm + look.headGapMm) + rowsTall + 2 * mm(look.padMm);
+		const box = {
+			minX: right - width,
+			minY: inner.maxY - mm(style.insetMm) - height,
+			maxX: right,
+			maxY: inner.maxY - mm(style.insetMm),
+		};
+		const about = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+		marks.push(
+			mark(LEGEND_BOX, about, [
+				rect(inset(box, -mm(look.lineMm)), about, style.ink),
+				rect(box, about, style.paper),
+			]),
+		);
+		const x = box.minX + mm(look.padMm);
+		const top = box.minY + mm(look.padMm);
+		if (heading) labels.push({ ...heading, x, y: top + mm(headMm) });
+		worded.forEach(({ entry, label }, row) => {
+			const middle = top + mm(headMm + look.headGapMm + row * look.rowMm + labelMm / 2);
+			const sample = entry.line
+				? lineSample(entry.line, mm(look.sampleMm), metersPerMm)
+				: [...(entry.mark ?? [])];
+			marks.push(
+				mark(`${LEGEND}/${entry.id}`, { x: x + mm(look.sampleMm) / 2, y: middle }, sample),
+			);
+			if (label)
+				labels.push({
+					...label,
+					x: x + mm(look.sampleMm + look.gapMm),
+					y: middle + mm(labelMm) / 2,
+				});
+		});
 	}
 	return { bounds: sheet, ...(framed ? { cut: inner } : {}), marks, labels };
 }
@@ -377,14 +645,15 @@ function markBox({ x, y, shapes }: MarkItem): Bounds {
 }
 
 /**
- * What of a sheet the map's names keep clear of: its words, and the arrow and the scale's bar
- * with the words they go with. The frame keeps names off by the world's edge already.
+ * What of a sheet the map's names keep clear of: its words, and the rose, the scale's bar and the
+ * legend's panel with the words they go with. The frame keeps names off by the world's edge already.
  */
 export function sheetKeptClear(sheet: SheetItems | undefined): NamesBefore {
 	if (!sheet) return NO_NAMES_BEFORE;
 	const goesWith: Record<string, string> = {
 		[`${ID}/${NORTH_LETTER}`]: `${ID}/${NORTH}`,
 		[`${ID}/${FIRST_FIGURE}`]: `${ID}/${SCALE}`,
+		[`${ID}/${LEGEND_HEADING}`]: `${ID}/${LEGEND_BOX}`,
 	};
 	const boxes = new Map<string, readonly Bounds[]>();
 	for (const label of sheet.labels) {

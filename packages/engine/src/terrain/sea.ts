@@ -6,7 +6,7 @@ import type { TerrainGenerator } from '@map/packs';
 import type { SeaField } from '@map/scene';
 import { Fingerprint, hashString, noise3 } from '@map/shared';
 import { getBoundsPaths, type Paths64 } from 'clipper2-ts';
-import { addPaths, type WorldFrame } from '../geometry';
+import { pathsDigest, type WorldFrame } from '../geometry';
 import { depthInside, type Grid } from '../grid';
 import { clamp01 } from '../math';
 
@@ -42,9 +42,7 @@ export interface SeaInput {
 export function seaField(input: SeaInput, cache: SeaCache): SeaField {
 	const { land, shores, generator, frame, metersPerMm } = input;
 	const settings = JSON.stringify({ generator, frame, metersPerMm });
-	const key = new Fingerprint().addString(settings);
-	addPaths(key, land);
-	const inputs = key.digest();
+	const inputs = new Fingerprint().addString(settings).addString(pathsDigest(land)).digest();
 	if (cache.last?.inputs === inputs) return cache.last.sea;
 	const cellM = shores.grid.cell;
 	const reachM = generator.seaReachMm * metersPerMm;

@@ -628,3 +628,148 @@ export function scatteredZones(count: number): Zone[] {
 		return { id: `z_${k}`, classId: 'area', ops: [{ id, shape, adds: true }] };
 	});
 }
+
+/** Where the timings make their edits on a world. */
+export interface TimedSpots {
+	/** Where a stroke reaches out to sea from the south coast. */
+	coast: readonly [number, number];
+	/** Open land with no relief or cover painted yet. */
+	inland: readonly [number, number];
+}
+
+/**
+ * A world timings are taken on (PLAN D39). The engine's (`heavy.perf.test.ts`) and the
+ * browser's (`edit.perf.e2e.ts` in the app) are taken on the same two, so that they can be
+ * read together.
+ */
+export interface TimedWorld {
+	world: string;
+	layers: WorldLayers;
+	polities: Polity[];
+	entities: EntitySeed[];
+	zones: Zone[];
+	points: PointFeature[];
+	/** One in every `NAMED_ROAD_EVERY` is named by an entity of its own. */
+	routes: RouteFeature[];
+	/** What each named thing is called, by its id. */
+	names: Record<string, string>;
+	spots: TimedSpots;
+}
+
+/** What a typical world holds, and as much as the heavy reference world is to hold (PLAN D39). */
+const TYPICAL_HOLDS = { names: 40, zones: 8, settlements: 40, routes: 12 };
+const HEAVY_HOLDS = { names: 600, zones: 60, settlements: 1_500, routes: 1_000 };
+const HEAVY_STROKES = 1_000;
+/** Realms on the heavy world: a grid of them, so borders cross the whole continent. */
+const HEAVY_REALMS = { columns: 4, rows: 3 };
+const NAMED_ROAD_EVERY = 4;
+/** What the timed worlds' things are called: names of the lengths real ones have. */
+const TIMED_NAMES = [
+	'Holt',
+	'Wick',
+	'Ashbury',
+	'Caldmoor',
+	'Fenby',
+	'Gullhaven',
+	'Oldstones',
+	'Brackwater',
+];
+/** The settlements a timing puts on a world already open, named alongside the rest. */
+export const TIMED_PUT_IDS = ['perf_point_0', 'perf_point_1'];
+
+function timedWorld(
+	world: string,
+	terrain: WorldLayers,
+	{ political, polities }: FixtureRealms,
+	holds: typeof TYPICAL_HOLDS,
+	spots: TimedSpots,
+): TimedWorld {
+	const points = scatteredPoints(holds.settlements);
+	const entities = scatteredNames(holds.names);
+	const routes = scatteredRoutes(holds.routes).map((route, k) =>
+		k % NAMED_ROAD_EVERY === 0 ? { ...route, entityId: `road_${route.id}` } : route,
+	);
+	const zones = scatteredZones(holds.zones);
+	const named = [
+		...points.map(({ id }) => id),
+		...TIMED_PUT_IDS,
+		...entities.map(({ id }) => id),
+		...routes.flatMap(({ entityId }) => (entityId ? [entityId] : [])),
+		...zones.map(({ id }) => id),
+		...polities.map(({ id }) => id),
+	];
+	return {
+		world,
+		layers: { ...terrain, political },
+		polities,
+		entities,
+		zones,
+		points,
+		routes,
+		names: Object.fromEntries(
+			named.map((id, k) => [id, TIMED_NAMES[k % TIMED_NAMES.length] ?? id]),
+		),
+		spots,
+	};
+}
+
+/** A typical world: the archipelago, with as much named on it as a person would put there. */
+export function typicalWorld(): TimedWorld {
+	return timedWorld('archipelago', archipelagoWorld(), archipelagoRealms(), TYPICAL_HOLDS, {
+		coast: [-600_000, 750_000],
+		inland: [-200_000, -350_000],
+	});
+}
+
+/** The heavy reference world, with everything it is to hold on it. */
+export function heavyReferenceWorld(): TimedWorld {
+	return timedWorld(
+		'heavy with terrain',
+		heavyWorld(HEAVY_STROKES),
+		gridRealms(HEAVY_REALMS.columns, HEAVY_REALMS.rows),
+		HEAVY_HOLDS,
+		{ coast: [0, 1_200_000], inland: [300_000, 0] },
+	);
+}
+
+/** A brush stroke the timings paint, running south from one of a world's spots. */
+export interface TimedStroke {
+	edit: string;
+	layer: 'surface' | 'relief' | 'cover';
+	value: string;
+	at: keyof TimedSpots;
+	lengthM: number;
+	widthM: number;
+}
+
+export const TIMED_STROKES: readonly TimedStroke[] = [
+	{
+		edit: 'land stroke',
+		layer: 'surface',
+		value: 'land',
+		at: 'coast',
+		lengthM: 250_000,
+		widthM: 100_000,
+	},
+	{
+		edit: 'mountain stroke',
+		layer: 'relief',
+		value: 'mountains',
+		at: 'inland',
+		lengthM: 150_000,
+		widthM: 70_000,
+	},
+	{
+		edit: 'forest stroke',
+		layer: 'cover',
+		value: 'forest',
+		at: 'inland',
+		lengthM: 120_000,
+		widthM: 60_000,
+	},
+];
+
+/** A road the timings draw east from a world's inland spot: this long, with this far to either side to find its way in. */
+export const TIMED_ROAD = { lengthM: 300_000, corridorM: 50_000 };
+/** Each edit is made twice, this far apart: the first warms up, the second is timed. */
+export const TIMED_APART_M = 200_000;

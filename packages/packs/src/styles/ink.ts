@@ -129,9 +129,10 @@ const ROUTES: Record<string, LineStyle> = {
 
 /**
  * The sheet a print is laid on (2026-12-02, Nico's pick of three renders): a margin of paper, a
- * hairline along the world's edge, the world's name in spaced capitals at its top left, a needle
- * to the north at its top right and a bar scale at its bottom left. They stand 100 km in from
- * the line at the design scale, on the editor's grid.
+ * hairline along the world's edge, the world's name in spaced capitals at its top left and a bar
+ * scale at its bottom left. They stand 100 km in from the line at the design scale, on the
+ * editor's grid. A compass rose stands at the top right and a legend at the bottom right
+ * (2026-12-22, his picks of five renders and of three).
  */
 const SHEET: SheetStyle = {
 	marginMm: 6,
@@ -141,14 +142,18 @@ const SHEET: SheetStyle = {
 	ink: 'symbol',
 	halo: { color: 'symbol-halo', widthMm: 0.35 },
 	title: { face: 'semibold', capMm: 6, trackingEm: 0.2, haloMm: 0.45 },
-	subtitle: { face: 'italic', capMm: 3, gapMm: 2.6 },
+	subtitle: { face: 'italic', capMm: 3, gapMm: 3.4, haloMm: 0.2 },
+	leastCapMm: 1.6,
 	// A new world, 4,000 km tall, at 10 km to the millimeter.
 	referenceSideMm: 400,
 	scaled: { least: 0.5, most: 2 },
 	north: {
-		heightMm: 16,
-		widthMm: 6.4,
-		notchMm: 3.5,
+		northMm: 9.6,
+		mainMm: 8,
+		minorMm: 5.2,
+		cornerMm: 1.9,
+		minorCornerMm: 1.5,
+		ringMm: 6.2,
 		lineMm: 0.25,
 		face: 'semibold',
 		letterCapMm: 3,
@@ -161,6 +166,19 @@ const SHEET: SheetStyle = {
 		face: 'regular',
 		labelCapMm: 2,
 		gapMm: 1.4,
+	},
+	legend: {
+		padMm: 4,
+		lineMm: 0.25,
+		headFace: 'semibold',
+		headCapMm: 2.2,
+		headTrackingEm: 0.18,
+		headGapMm: 3.4,
+		rowMm: 4.8,
+		sampleMm: 9,
+		gapMm: 2.6,
+		face: 'regular',
+		capMm: 2.2,
 	},
 };
 

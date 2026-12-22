@@ -5,7 +5,7 @@ import { GLYPH_STRIDE, type Scene } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import type { FaceSet } from '@map/text';
 import type { Paths64 } from 'clipper2-ts';
-import { createCaches, deriveMap } from './derive';
+import { createCaches, type DeriveInput, deriveMap } from './derive';
 import {
 	archipelago,
 	archipelagoAreaNames,
@@ -119,26 +119,28 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 	return { fingerprint: fingerprint.digest(), items };
 }
 
-/** The archipelago's scene, its settlements, rivers, road, areas and realms named and set in `faces`. */
+/** The archipelago with its settlements, rivers, road, areas and realms named and set in `faces`. */
+export function archipelagoGoldenInput(faces: FaceSet): DeriveInput {
+	const { political, polities } = archipelagoRealms();
+	return {
+		layers: { ...archipelagoWorld(), political },
+		polities,
+		points: archipelagoSettlements(),
+		routes: [...archipelagoRoutes(), archipelagoNamedRoad()],
+		entities: [...archipelagoRivers(), ...archipelagoAreas()],
+		names: { ...archipelagoNames(), ...archipelagoLineNames(), ...archipelagoAreaNames() },
+		faces,
+		frame: FIXTURE_FRAME,
+		view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
+		style: inkStyle,
+		content: fantasyPack,
+	};
+}
+
+/** That world's scene. */
 export function archipelagoGolden(faces: FaceSet): SceneGolden {
 	const caches = createCaches();
-	const { political, polities } = archipelagoRealms();
-	const { scene } = deriveMap(
-		{
-			layers: { ...archipelagoWorld(), political },
-			polities,
-			points: archipelagoSettlements(),
-			routes: [...archipelagoRoutes(), archipelagoNamedRoad()],
-			entities: [...archipelagoRivers(), ...archipelagoAreas()],
-			names: { ...archipelagoNames(), ...archipelagoLineNames(), ...archipelagoAreaNames() },
-			faces,
-			frame: FIXTURE_FRAME,
-			view: { extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
-			style: inkStyle,
-			content: fantasyPack,
-		},
-		caches,
-	);
+	const { scene } = deriveMap(archipelagoGoldenInput(faces), caches);
 	return sceneGolden(scene, caches.land);
 }
 

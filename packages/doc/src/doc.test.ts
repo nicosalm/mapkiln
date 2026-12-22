@@ -465,8 +465,8 @@ describe('the sheet', () => {
 
 	it('refuses a part it does not know, and reads past one written by a newer app', () => {
 		const { doc, session } = world();
-		expect(() => setSheetParts(session, ['legend' as 'frame'])).toThrow(InvalidCommandError);
-		metaMap(doc).set('sheet', { parts: ['title', 'legend'] });
+		expect(() => setSheetParts(session, ['cartouche' as 'frame'])).toThrow(InvalidCommandError);
+		metaMap(doc).set('sheet', { parts: ['title', 'cartouche'] });
 		expect(readWorld(doc).sheet).toEqual(['title']);
 		metaMap(doc).set('sheet', 'not a record');
 		expect(readWorld(doc).sheet).toEqual([]);

@@ -43,6 +43,9 @@ export {
 	type SeededType,
 	type Thing,
 	thingsAt,
+	UNNAMED,
+	type Unnamed,
+	unnamedThings,
 	zonesShown,
 } from './places';
 export {

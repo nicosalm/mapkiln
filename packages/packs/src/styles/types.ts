@@ -34,8 +34,8 @@ export interface StylePack {
 
 /**
  * The sheet a world's map is printed on (PLAN M6): paper round the world with a line along its
- * edge, the world's name, an arrow to the north and a bar for the scale, each sized on paper and
- * drawn over everything else, the same on screen and in export.
+ * edge, the world's name, a compass rose, a bar for the scale and a legend, each sized on paper
+ * and drawn over everything else, the same on screen and in export.
  */
 export interface SheetStyle {
 	/** The paper outside the line along the world's edge, and how wide that line is. */
@@ -49,8 +49,17 @@ export interface SheetStyle {
 	halo: { color: ColorRole; widthMm: number };
 	/** The world's name, in capitals spaced out, with a halo of its own width. */
 	title: { face: FaceStyle; capMm: number; trackingEm: number; haloMm: number };
-	/** A line under the title, as the world says it, set smaller and this far below it. */
-	subtitle: { face: FaceStyle; capMm: number; gapMm: number };
+	/**
+	 * A line under the title, as the world says it, set smaller and this far below it. Its halo is
+	 * thinner than the sheet's: the italic's strokes are fine, and a halo as wide as they are
+	 * smudges them.
+	 */
+	subtitle: { face: FaceStyle; capMm: number; gapMm: number; haloMm: number };
+	/**
+	 * No word on the sheet has capitals smaller than this on paper, however small the sheet: a
+	 * figure of the scale stays readable in print on a world resized small.
+	 */
+	leastCapMm: number;
 	/**
 	 * Everything on the sheet is drawn at its size here on a sheet whose shorter side is this long
 	 * on paper, a new world's, and in proportion on a sheet resized larger or smaller, within
@@ -58,11 +67,23 @@ export interface SheetStyle {
 	 */
 	referenceSideMm: number;
 	scaled: { least: number; most: number };
-	/** A needle, its west half in ink and its east half in paper ringed with ink, under an N. */
+	/**
+	 * A compass rose of eight points under an N (Nico's pick of five renders, 2026-12-22). Each
+	 * point is half ink and half paper. The four main points lie over the four between them, and
+	 * a ring lies behind them all.
+	 */
 	north: {
-		heightMm: number;
-		widthMm: number;
-		notchMm: number;
+		/** How far the north point reaches from the middle: it is the longest. */
+		northMm: number;
+		/** How far the east, south and west points reach. */
+		mainMm: number;
+		/** How far the four points between them reach. */
+		minorMm: number;
+		/** How far from the middle two main points meet, and two points between them. */
+		cornerMm: number;
+		minorCornerMm: number;
+		/** The ring's radius. */
+		ringMm: number;
 		lineMm: number;
 		face: FaceStyle;
 		letterCapMm: number;
@@ -79,6 +100,27 @@ export interface SheetStyle {
 		face: FaceStyle;
 		labelCapMm: number;
 		gapMm: number;
+	};
+	/**
+	 * A key to the marks and lines the map uses (Nico's pick of three renders, 2026-12-22): a
+	 * panel of paper with a line round it, a heading, and a row for each class, its sample drawn
+	 * as the map draws it.
+	 */
+	legend: {
+		/** The paper between the panel's line and what it holds, and how wide that line is. */
+		padMm: number;
+		lineMm: number;
+		/** The heading, in spaced capitals, and how far the first row stands below it. */
+		headFace: FaceStyle;
+		headCapMm: number;
+		headTrackingEm: number;
+		headGapMm: number;
+		/** A row: its height, how wide its sample is, and the gap between the sample and its label. */
+		rowMm: number;
+		sampleMm: number;
+		gapMm: number;
+		face: FaceStyle;
+		capMm: number;
 	};
 }
 

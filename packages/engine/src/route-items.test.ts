@@ -307,6 +307,19 @@ describe('the routes of a world that changes', () => {
 		);
 	});
 
+	it('are kept when the world comes again as a copy of itself, as the engine worker is sent it', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const caches = createCaches();
+		const first = deriveMap(input, caches);
+		const found = caches.routes.found;
+		const copied = deriveMap(structuredClone(input), caches);
+		expect(caches.routes.found).toBe(found);
+		for (const [k, line] of (first.scene.lines ?? []).entries()) {
+			expect(copied.scene.lines?.[k]).toBe(line);
+		}
+	});
+
 	it('finds a road again when a bend is dragged, keeps it while its bends stay, and as a fresh derive finds it', {
 		timeout: SEVERAL_DERIVES_MS,
 	}, () => {

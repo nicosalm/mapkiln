@@ -1,6 +1,16 @@
+import type { Bounds } from '@map/scene';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { Crossings, type Segment } from './label-room';
+import {
+	Changes,
+	Crossings,
+	grown,
+	meetsBox,
+	Near,
+	NearBoxes,
+	type Segment,
+	sameItems,
+} from './label-room';
 
 const EXTENT = { minX: 0, minY: 0, maxX: 1_000, maxY: 1_000 };
 const CELL = 50;
@@ -71,5 +81,108 @@ describe('crossings', () => {
 		expect(crossings.stepsIn(box, 1)).toBe(200);
 		expect(crossings.stepsIn(box, 3)).toBe(67);
 		expect(crossings.stepsIn({ ...box, minY: 520 }, 1)).toBe(0);
+	});
+});
+
+/** A box, now and then one turned inside out: its least x past its most. */
+const box = fc
+	.tuple(coordinate, coordinate, coordinate, coordinate, fc.boolean())
+	.map(([x0, y0, x1, y1, turned]): Bounds => {
+		const minX = Math.min(x0, x1);
+		const maxX = Math.max(x0, x1);
+		return {
+			minX: turned ? maxX + 1 : minX,
+			minY: Math.min(y0, y1),
+			maxX: turned ? minX : maxX,
+			maxY: Math.max(y0, y1),
+		};
+	});
+/** Few enough to be looked through one by one, and enough to be sorted into cells. */
+const FEW = 8;
+const MANY = 80;
+
+describe('changes', () => {
+	it('tell a box near a change as cells sorted afresh do, however many changes there are', () => {
+		fc.assert(
+			fc.property(
+				fc.oneof(
+					fc.array(box, { maxLength: FEW }),
+					fc.array(box, { minLength: FEW, maxLength: MANY }),
+				),
+				fc.array(box, { minLength: 1, maxLength: FEW }),
+				(changed, asked) => {
+					const changes = new Changes(CELL, EXTENT);
+					const cells = new Near(CELL, EXTENT);
+					const inCells = (each: Bounds) => {
+						let met = false;
+						cells.visit(each, () => {
+							met = true;
+						});
+						return met;
+					};
+					changed.forEach((each, index) => {
+						changes.add(each);
+						cells.add(index, each.minX, each.minY, each.maxX, each.maxY);
+						// One asked about between two changes is told by those so far.
+						const [first] = asked;
+						if (first) expect(changes.meets(first)).toBe(inCells(first));
+					});
+					for (const each of asked) expect(changes.meets(each)).toBe(inCells(each));
+				},
+			),
+			{ numRuns: 500 },
+		);
+	});
+
+	it('are near nothing while there are none', () => {
+		const changes = new Changes(CELL, EXTENT);
+		expect(changes.count).toBe(0);
+		expect(changes.meets(EXTENT)).toBe(false);
+	});
+});
+
+describe('boxes near a box', () => {
+	it('are all found, asked about seldom or often, and as more are given', () => {
+		fc.assert(
+			fc.property(
+				fc.array(box, { minLength: 1, maxLength: MANY }),
+				fc.array(box, { minLength: 1, maxLength: MANY }),
+				fc.double({ min: 0, max: 60, noNaN: true }),
+				(given, asked, apart) => {
+					const boxes = new NearBoxes(CELL, EXTENT);
+					const held: Bounds[] = [];
+					asked.forEach((each, turn) => {
+						// One more is given before each asking, while there are more to give.
+						const next = given[turn];
+						if (next && next.minX <= next.maxX) {
+							boxes.add(next.minX, next.minY, next.maxX, next.maxY);
+							held.push(next);
+						}
+						const found = new Set<number>();
+						boxes.visit(grown(each, apart), (index) => {
+							const other = held[index];
+							if (other && meetsBox(each, other, apart)) found.add(index);
+						});
+						const meeting = held.flatMap((other, index) =>
+							meetsBox(each, other, apart) ? [index] : [],
+						);
+						expect([...found].sort((a, b) => a - b)).toEqual(meeting);
+					});
+					expect(boxes.count).toBe(held.length);
+				},
+			),
+			{ numRuns: 500 },
+		);
+	});
+});
+
+describe('lists', () => {
+	it('are the same only where they hold the very same things in the same order', () => {
+		const [a, b] = [{}, {}];
+		expect(sameItems([a, b], [a, b])).toBe(true);
+		expect(sameItems([a, b], [b, a])).toBe(false);
+		expect(sameItems([a], [a, b])).toBe(false);
+		expect(sameItems([a], [{}])).toBe(false);
+		expect(sameItems([], [])).toBe(true);
 	});
 });

@@ -30,6 +30,7 @@ import { heldAt, type LabelOverride, type LabelOverrides, sizeScaleOf } from './
 import {
 	boxesBefore,
 	boxRound,
+	Changes,
 	type Crossings,
 	grown,
 	LABEL_PREFIX,
@@ -39,10 +40,12 @@ import {
 	meetsCircle,
 	type NamesBefore,
 	Near,
+	NearBoxes,
 	type Segment,
 	type Setting,
 	SIZE_EPSILON_PT,
 	SMALLER_BY,
+	sameItems,
 	setIn,
 } from './label-room';
 import { regionAt } from './rings';
@@ -182,6 +185,9 @@ export class LineLabelCache {
 	/** Each mark and each name beside one as at the last derive, by its id: what it is, and what of the page it covers. */
 	marks = new Map<string, { key: string; box: Bounds }>();
 	besides = new Map<string, { key: string; box: Bounds }>();
+	/** The marks and the names beside them as the last derive was given them: lists of the very same things changed nothing. */
+	marksGiven: readonly MarkItem[] = [];
+	besidesGiven: readonly LabelItem[] = [];
 	/**
 	 * Each line's names as last set, by the id of the entity it is named by: the very line and
 	 * the rule they were set by, the names, what of the page they took, and what of the page
@@ -1055,22 +1061,47 @@ export function lineLabels(
 ): LabelItem[] {
 	const { metersPerMm, liftPerM, extent } = view;
 	const cellM = CELL_MM * metersPerMm;
-	const markNear = new Near(cellM, extent);
-	const marks = taken.marks.map((mark, index) => {
-		const reach = markReachM(mark);
-		const x = mark.x;
-		const y = mark.y - mark.heightM * liftPerM;
-		markNear.add(index, x - reach, y - reach, x + reach, y + reach);
-		return { x, y, reach };
-	});
-	const setNear = new Near(cellM, extent);
+	// The marks and the names taken before are drawn and sorted only once something asks about
+	// them: on most derives every line keeps its names, and nothing does.
+	let drawn: { x: number; y: number; reach: number }[] | undefined;
+	const marksDrawn = () => {
+		drawn ??= taken.marks.map((mark) => ({
+			x: mark.x,
+			y: mark.y - mark.heightM * liftPerM,
+			reach: markReachM(mark),
+		}));
+		return drawn;
+	};
+	let markNear: NearBoxes | undefined;
+	const marksNear = () => {
+		if (!markNear) {
+			markNear = new NearBoxes(cellM, extent);
+			for (const { x, y, reach } of marksDrawn()) {
+				markNear.add(x - reach, y - reach, x + reach, y + reach);
+			}
+		}
+		return markNear;
+	};
+	let takenBoxes: (readonly Bounds[])[] | undefined;
+	const boxesTaken = () => {
+		takenBoxes ??= taken.labels.map((label) => boxesBefore(label, liftPerM, taken.boxes));
+		return takenBoxes;
+	};
+	let before: { near: NearBoxes; boxes: Bounds[] } | undefined;
+	const takenBefore = () => {
+		if (!before) {
+			before = { near: new NearBoxes(cellM, extent), boxes: boxesTaken().flat() };
+			for (const box of before.boxes) before.near.add(box.minX, box.minY, box.maxX, box.maxY);
+		}
+		return before;
+	};
+	// What the lines' own names take, in the order they are set.
+	const setNear = new NearBoxes(cellM, extent);
 	const set: Bounds[] = [];
 	const take = (box: Bounds) => {
-		setNear.add(set.length, box.minX, box.minY, box.maxX, box.maxY);
+		setNear.add(box.minX, box.minY, box.maxX, box.maxY);
 		set.push(box);
 	};
-	const takenBoxes = taken.labels.map((label) => boxesBefore(label, liftPerM, taken.boxes));
-	for (const boxes of takenBoxes) for (const box of boxes) take(box);
 	const spacingM = style.spacingMm * metersPerMm;
 	// Everything kept was worked out in one view, under one spacing, in one set of faces and
 	// against one gathering of roads and water: under others none of it holds.
@@ -1088,6 +1119,8 @@ export function lineLabels(
 		cache.placed = new Map();
 		cache.marks = new Map();
 		cache.besides = new Map();
+		cache.marksGiven = [];
+		cache.besidesGiven = [];
 		cache.madeIn = madeIn;
 		cache.faces = faces;
 		cache.crossings = crossings;
@@ -1096,18 +1129,8 @@ export function lineLabels(
 	// went, marks and names beside them that came, went or changed, names along lines gone or
 	// now set in another turn, and, as each line is set, names along lines that came out
 	// otherwise. A line nothing near which changed keeps the names it had.
-	const changed = new Near(cellM, extent);
-	let changes = 0;
-	const change = ({ minX, minY, maxX, maxY }: Bounds) => {
-		changed.add(changes++, minX, minY, maxX, maxY);
-	};
-	const meets = (box: Bounds): boolean => {
-		let met = false;
-		changed.visit(box, () => {
-			met = true;
-		});
-		return met;
-	};
+	const changed = new Changes(cellM, extent);
+	const change = (box: Bounds) => changed.add(box);
 	for (const box of crossings?.lastChanged ?? []) change(box);
 	const differ = (
 		last: ReadonlyMap<string, { key: string; box: Bounds }>,
@@ -1121,28 +1144,37 @@ export function lineLabels(
 		}
 		for (const [id, { box }] of last) if (!now.has(id)) change(box);
 	};
-	const marksNow = new Map(
-		taken.marks.map(({ id, key }, index) => {
-			const mark = marks[index];
-			const reach = mark?.reach ?? 0;
-			const x = mark?.x ?? 0;
-			const y = mark?.y ?? 0;
-			return [
-				id,
-				{
-					key: key ?? '',
-					box: { minX: x - reach, minY: y - reach, maxX: x + reach, maxY: y + reach },
-				},
-			];
-		}),
-	);
-	const besidesNow = new Map(
-		taken.labels.map(({ id, key }, index) => [id, { key, box: boxRound(takenBoxes[index] ?? []) }]),
-	);
-	differ(cache.marks, marksNow);
-	differ(cache.besides, besidesNow);
-	cache.marks = marksNow;
-	cache.besides = besidesNow;
+	// Lists of the very same marks and names as at the last derive have changed nothing.
+	if (!sameItems(taken.marks, cache.marksGiven)) {
+		const marks = marksDrawn();
+		const marksNow = new Map(
+			taken.marks.map(({ id, key }, index) => {
+				const mark = marks[index];
+				const reach = mark?.reach ?? 0;
+				const x = mark?.x ?? 0;
+				const y = mark?.y ?? 0;
+				return [
+					id,
+					{
+						key: key ?? '',
+						box: { minX: x - reach, minY: y - reach, maxX: x + reach, maxY: y + reach },
+					},
+				];
+			}),
+		);
+		differ(cache.marks, marksNow);
+		cache.marks = marksNow;
+		cache.marksGiven = taken.marks;
+	}
+	if (!sameItems(taken.labels, cache.besidesGiven)) {
+		const boxes = boxesTaken();
+		const besidesNow = new Map(
+			taken.labels.map(({ id, key }, index) => [id, { key, box: boxRound(boxes[index] ?? []) }]),
+		);
+		differ(cache.besides, besidesNow);
+		cache.besides = besidesNow;
+		cache.besidesGiven = taken.labels;
+	}
 	const clear = (box: Bounds): boolean => {
 		if (
 			box.minX < extent.minX ||
@@ -1153,21 +1185,20 @@ export function lineLabels(
 			return false;
 		}
 		let free = true;
-		markNear.visit(box, (index) => {
+		const marks = marksDrawn();
+		marksNear().visit(box, (index) => {
 			const mark = marks[index];
 			if (free && mark && meetsCircle(box, mark.x, mark.y, mark.reach)) free = false;
 		});
 		if (!free) return false;
-		const reach = {
-			minX: box.minX - spacingM,
-			minY: box.minY - spacingM,
-			maxX: box.maxX + spacingM,
-			maxY: box.maxY + spacingM,
-		};
-		setNear.visit(reach, (index) => {
-			const other = set[index];
+		const reach = grown(box, spacingM);
+		const bars = (boxes: readonly Bounds[]) => (index: number) => {
+			const other = boxes[index];
 			if (free && other && meetsBox(box, other, spacingM)) free = false;
-		});
+		};
+		const { near, boxes } = takenBefore();
+		near.visit(reach, bars(boxes));
+		if (free) setNear.visit(reach, bars(set));
 		return free;
 	};
 	const named = lines
@@ -1285,7 +1316,7 @@ export function lineLabels(
 			last?.line === line &&
 			last.rule === ruleKey &&
 			last.rank === rule.rank &&
-			!meets(last.reads)
+			!changed.meets(last.reads)
 		) {
 			for (const box of last.boxes) take(box);
 			items.push(...last.items);
