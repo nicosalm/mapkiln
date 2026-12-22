@@ -7,7 +7,15 @@ import {
 import { hashString } from '@map/shared';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { findWay, ROUTES, reachingVias, type Way, type WayView, wanderReachM } from './routes';
+import {
+	findWay,
+	ROUTES,
+	reachingVias,
+	type Way,
+	type WayGround,
+	type WayView,
+	wanderReachM,
+} from './routes';
 import type { GroundReader } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 import { FRAME, METERS_PER_MM } from './test-fixtures';
@@ -20,6 +28,9 @@ const view: WayView = {
 	straightenWithin: routeGenerator.straightenWithin,
 	roundM: routeGenerator.roundMm * METERS_PER_MM,
 	roundPoints: routeGenerator.roundPoints,
+	roundPastM: routeGenerator.roundPastMm * METERS_PER_MM,
+	easeM: routeGenerator.easeMm * METERS_PER_MM,
+	brookM: routeGenerator.brookMm * METERS_PER_MM,
 	wanderM: routeGenerator.wanderMm * METERS_PER_MM,
 	wanderWavelengthM: routeGenerator.wanderWavelengthMm * METERS_PER_MM,
 	wanderBends: routeGenerator.wanderBends,
@@ -290,6 +301,20 @@ describe('a way through points it must pass (D10)', () => {
 		expect(reaching.slice(-2)).toEqual(Float64Array.from(EAST));
 	});
 
+	it('has no two points so near each other that a line’s joins would show, but where it must pass both', () => {
+		const leastM = view.stepM * ROUTES.leastSpacingOfStep;
+		for (const bendY of [40 * KM, 75 * KM, 110 * KM]) {
+			const vias = stroke([0, bendY]);
+			const found = findWay(stroke(WEST, EAST), TIGHT_CORRIDOR_M, plain, [], road, view, vias);
+			const points = found ? pointsOf(found) : [];
+			expect(points.length).toBeGreaterThan(2);
+			points.slice(1).forEach((point, k) => {
+				const before = points[k] ?? point;
+				expect(Math.hypot(point.x - before.x, point.y - before.y)).toBeGreaterThan(leastM / 2);
+			});
+		}
+	});
+
 	it('passes any points given, keeps its ends, and comes out the same every time', () => {
 		const coordinate = fc.integer({ min: -250, max: 250 }).map((km) => km * KM);
 		fc.assert(
@@ -388,7 +413,11 @@ describe('a way that wanders', () => {
 	it('crosses a river where the way as found crosses it, straight across', () => {
 		const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain, [river()]);
 		const unswung = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, plain, [river()], road, still);
-		expect(found.crossings).toEqual(unswung.crossings);
+		expect(found.crossings).toHaveLength(1);
+		const [crossing] = found.crossings;
+		const [before] = unswung.crossings;
+		expect(crossing?.widthM).toBe(before?.widthM);
+		expect(Math.abs((crossing?.y ?? 0) - (before?.y ?? 0))).toBeLessThan(view.stepM);
 	});
 });
 
@@ -429,12 +458,35 @@ describe('a way through high ground', () => {
 			...still,
 			roundM: 0,
 		});
-		expect(highest(rounded)).toBeLessThanOrEqual(highest(unrounded));
+		// Easing the whole way may lift it a little, by far less than a shoulder stands over its pass.
+		const EASED_SHARE = 1.02;
+		expect(highest(rounded)).toBeLessThanOrEqual(highest(unrounded) * EASED_SHARE);
 	});
 
 	it('turns gradually: no stretch turns from the one before by more than a few degrees', () => {
 		const found = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, ridge, [], road, still);
 		expect(sharpestTurnDeg(found)).toBeLessThan(GRADUAL_TURN_DEG);
+	});
+});
+
+describe('a way and what grows on the land', () => {
+	const WOOD_HALF_M = 40 * KM;
+	/** Level land with a square wood in the middle of the way. */
+	const wooded: WayGround = {
+		...plain,
+		coverAt: (x, y) => (Math.max(Math.abs(x), Math.abs(y)) < WOOD_HALF_M ? 1 : 0),
+	};
+	/** How many of a way's points lie in the wood, past its edge by more than an eased bend cuts in. */
+	const EDGE_M = 10 * KM;
+	const through = (found: Way) =>
+		pointsOf(found).filter(({ x, y }) => Math.max(Math.abs(x), Math.abs(y)) < WOOD_HALF_M - EDGE_M)
+			.length;
+
+	it('goes round a wood where its reach has the room, and through it where it has none', () => {
+		const round = way(stroke(WEST, EAST), WIDE_CORRIDOR_M, wooded, [], road, still);
+		expect(through(round)).toBe(0);
+		const straight = way(stroke(WEST, EAST), TIGHT_CORRIDOR_M, wooded, [], road, still);
+		expect(through(straight)).toBeGreaterThan(0);
 	});
 });
 
@@ -460,6 +512,42 @@ describe('a way and the water', () => {
 		expect(found.crossings).toHaveLength(1);
 		expect(Math.abs(found.crossings[0]?.y ?? Number.NaN)).toBeLessThan(view.stepM);
 		expect(found.crossings[0]?.widthM).toBe(WIDE_M);
+	});
+
+	// Regression: where easing took one spot of a way into a lake or over a stream beside it, the
+	// whole way was left as it was found, every kink of it.
+	it('is eased everywhere else where one spot of it runs close beside water', () => {
+		const CORNER: [number, number] = [-100 * KM, 60 * KM];
+		// A stream that rises just inside the corner and runs away from it: an eased corner would cross it.
+		const inside = Array.from({ length: 20 }, (_, k) => [
+			CORNER[0] + (1 + k) * RIVER_STEP_M,
+			CORNER[1] - (1 + k) * RIVER_STEP_M,
+		]);
+		const level = new Float64Array(inside.length);
+		const stream: Watercourse = {
+			course: Float64Array.from(inside.flat()),
+			halves: new Float64Array(inside.length).fill(NARROW_M / 2),
+			levels: level,
+			beds: level,
+			drops: level,
+		};
+		const drawn = stroke([-100 * KM, -60 * KM], CORNER, [20 * KM, 60 * KM], [20 * KM, -60 * KM]);
+		const by = { ...still, roundM: 0 };
+		const found = way(drawn, TIGHT_CORRIDOR_M, plain, [stream], road, by);
+		const raw = way(drawn, TIGHT_CORRIDOR_M, plain, [stream], road, { ...by, easeM: 0 });
+		expect(found.crossings).toHaveLength(raw.crossings.length);
+		// The far corner, clear of the stream, is a curve.
+		const farTurn = (each: Way) => {
+			const points = pointsOf(each).filter(({ x }) => x > -40 * KM);
+			return Math.max(
+				...points.slice(2).map((c, k) => {
+					const [a = c, b = c] = points.slice(k, k + 2);
+					const turn = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(b.y - a.y, b.x - a.x);
+					return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+				}),
+			);
+		};
+		expect(farTurn(found)).toBeLessThan(farTurn(raw) / 2);
 	});
 
 	it('does not cross a river it has no need to cross', () => {
@@ -521,7 +609,7 @@ describe('any way', () => {
 				const along = pointsOf(found);
 				expect(along[0]).toEqual({ x: points[0]?.[0], y: points[0]?.[1] });
 				expect(along.at(-1)).toEqual({ x: points.at(-1)?.[0], y: points.at(-1)?.[1] });
-				const reach = Math.max(corridorM, view.leastCorridorM) + view.stepM;
+				const reach = Math.max(corridorM, view.leastCorridorM) + view.stepM + view.roundPastM;
 				for (const { x, y } of along) expect(fromStroke(drawn, x, y)).toBeLessThanOrEqual(reach);
 				expect(way(drawn, corridorM, on, courses)).toEqual(found);
 			}),

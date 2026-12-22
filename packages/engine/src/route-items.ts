@@ -3,7 +3,6 @@
 // the stretches of it that run over water told apart, and a bridge at each watercourse it
 // crosses.
 import type {
-	BridgeStyle,
 	ClassId,
 	LineStyle,
 	RouteClass,
@@ -17,21 +16,22 @@ import {
 	type LineLook,
 	type LineRun,
 	type MarkItem,
-	type MarkShape,
 	SURFACE_TILE_CELLS,
 } from '@map/scene';
 import { Fingerprint, hashString } from '@map/shared';
+import { alongOf, bridgesOf, graded, type LaidWay } from './bridges';
 import { wetOf } from './course-water';
 import { distance } from './geometry';
 import {
-	type Crossing,
 	findWay,
 	reachingVias,
 	type Way,
+	type WayGround,
 	type WayView,
 	wanderReachM,
 } from './routes';
-import { type GroundReader, groundReader, type Heights } from './terrain/heightfield';
+import type { Cover } from './terrain/cover';
+import { type GroundReader, groundReader, type Heights, tileKey } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 
 /**
@@ -94,6 +94,8 @@ export interface RouteView {
 export const ROUTE_ITEMS = {
 	/** Where a line goes out of sight is found to within its spacing halved this many times. */
 	sightCuts: 3,
+	/** A stretch hidden for less than this on paper is drawn through: cut there, a line looks broken and not covered. */
+	leastHiddenMm: 0.7,
 } as const;
 
 /** A height is read from the cells round a point: a route reads this many cells past its reach. */
@@ -106,12 +108,8 @@ const READ_PAD_CELLS = 2;
 const READ_BOX_OF_REACH = 2;
 
 const HALF = 0.5;
-/** The two sides of a way a rail stands on, and the two ends of a rail. */
-const SIDES = [-1, 1] as const;
 /** The ends of a route, in the order its stroke runs. */
 const ENDS = ['from', 'to'] as const;
-/** A rail's end turns outward by half a right angle: this far along and this far out, of its length. */
-const FLARE_TURN = Math.SQRT1_2;
 
 /**
  * Where an end that holds on to another route lies: the point of that route's way nearest
@@ -162,10 +160,11 @@ export class RouteCache {
 	/** How many ways were found: the rest were kept. */
 	found = 0;
 	/**
-	 * What everything kept was made with: the tiles of the ground and the watercourses, each
+	 * What everything kept was made with: the tiles of the ground and its cover, and the watercourses, each
 	 * the very object it was, and what is the same for every route.
 	 */
 	tiles: ReadonlyMap<string, unknown> = new Map();
+	cover: Cover = new Map();
 	courses: ReadonlySet<Watercourse> = new Set();
 	common: readonly unknown[] = [];
 }
@@ -200,8 +199,7 @@ function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
 
 /** A line's look at the map's scale. */
 function lookOf(
-	{ widthMm, color, rim }: LineStyle,
-	dashMm: readonly [number, number] | undefined,
+	{ widthMm, color, rim, dashMm }: Pick<LineStyle, 'widthMm' | 'color' | 'rim' | 'dashMm'>,
 	metersPerMm: number,
 ): LineLook {
 	return {
@@ -291,12 +289,13 @@ function around(boxes: readonly Bounds[]): Bounds {
 
 /**
  * The parts of the world that are not what they were when the routes were last made: every
- * tile of ground that is another object, come or gone, and the reach of every watercourse
+ * tile of ground or of its cover that is another object, come or gone, and the reach of every watercourse
  * that is. A route that read none of them reads now what it read then.
  */
 function changedSince(
 	cache: RouteCache,
 	heights: Heights,
+	cover: Cover,
 	courses: readonly Watercourse[],
 ): Bounds[] {
 	const changed: Bounds[] = [];
@@ -305,14 +304,13 @@ function changedSince(
 		const [ti = 0, tj = 0] = key.split(',').map(Number);
 		return { minX: ti * span, minY: tj * span, maxX: (ti + 1) * span, maxY: (tj + 1) * span };
 	};
-	if (heights.tiles !== cache.tiles) {
-		for (const [key, tile] of heights.tiles) {
-			if (cache.tiles.get(key) !== tile) changed.push(tileBounds(key));
-		}
-		for (const key of cache.tiles.keys()) {
-			if (!heights.tiles.has(key)) changed.push(tileBounds(key));
-		}
-	}
+	const differ = (now: ReadonlyMap<string, unknown>, before: ReadonlyMap<string, unknown>) => {
+		if (now === before) return;
+		for (const [key, tile] of now) if (before.get(key) !== tile) changed.push(tileBounds(key));
+		for (const key of before.keys()) if (!now.has(key)) changed.push(tileBounds(key));
+	};
+	differ(heights.tiles, cache.tiles);
+	differ(cover, cache.cover);
 	const now = new Set(courses);
 	for (const course of courses) {
 		const bounds = cache.courses.has(course) ? undefined : wetOf(course)?.bounds;
@@ -355,6 +353,19 @@ interface Sighted {
 	seen: Uint8Array;
 	/** How far along the line each point lies, as the line is drawn on the page. */
 	along: Float64Array;
+	/** The way with those heights, as its bridges are drawn from it. */
+	laid: LaidWay;
+}
+
+/** Takes each stretch hidden between two that are in sight, where it is shorter than `leastM`, as in sight. */
+function showShortGaps(seen: Uint8Array, along: Float64Array, leastM: number): void {
+	let shown = -1;
+	for (let k = 0; k < seen.length; k++) {
+		if (!seen[k]) continue;
+		const gapM = shown < 0 ? Number.POSITIVE_INFINITY : (along[k] ?? 0) - (along[shown] ?? 0);
+		if (k - shown > 1 && gapM < leastM) seen.fill(1, shown + 1, k);
+		shown = k;
+	}
 }
 
 function sighted(way: Way, ground: GroundReader, view: RouteView, cellM: number): Sighted {
@@ -372,14 +383,17 @@ function sighted(way: Way, ground: GroundReader, view: RouteView, cellM: number)
 		ys[k] = y;
 		heights[k] = heightM;
 		seen[k] = inSight(ground, x, y, heightM, view, cellM) ? 1 : 0;
-		if (k > 0) {
-			const before = k - 1;
-			const rise = ((heights[before] ?? 0) - heightM) * view.liftPerM;
-			along[k] =
-				(along[before] ?? 0) + distance(x - (xs[before] ?? 0), y - (ys[before] ?? 0) + rise);
-		}
 	}
-	return { xs, ys, heights, seen, along };
+	const alongM = alongOf(way);
+	const level = graded({ way, alongM, heightsM: heights }, view.metersPerMm);
+	for (let k = 1; k < count; k++) {
+		const rise = ((level[k - 1] ?? 0) - (level[k] ?? 0)) * view.liftPerM;
+		along[k] =
+			(along[k - 1] ?? 0) +
+			distance((xs[k] ?? 0) - (xs[k - 1] ?? 0), (ys[k] ?? 0) - (ys[k - 1] ?? 0) + rise);
+	}
+	showShortGaps(seen, along, ROUTE_ITEMS.leastHiddenMm * view.metersPerMm);
+	return { xs, ys, heights: level, seen, along, laid: { way, alongM, heightsM: level } };
 }
 
 /**
@@ -460,88 +474,6 @@ function runsOf(
 	return runs;
 }
 
-/** A rail, or the paper under it: a bar this long and this thick, about a point and along a heading. */
-function bar(
-	centerX: number,
-	centerY: number,
-	alongX: number,
-	alongY: number,
-	lengthM: number,
-	thickM: number,
-	color: MarkShape['color'],
-): MarkShape {
-	const halfX = (alongX * lengthM) / 2;
-	const halfY = (alongY * lengthM) / 2;
-	const outX = (-alongY * thickM) / 2;
-	const outY = (alongX * thickM) / 2;
-	return {
-		kind: 'polygon',
-		points: [
-			centerX - halfX - outX,
-			centerY - halfY - outY,
-			centerX + halfX - outX,
-			centerY + halfY - outY,
-			centerX + halfX + outX,
-			centerY + halfY + outY,
-			centerX - halfX + outX,
-			centerY - halfY + outY,
-		],
-		color,
-	};
-}
-
-/**
- * A bridge's shapes about the point where the way meets the water: a rail either side of the
- * way, as long as the water is wide and a little more, each turned outward at both ends; the
- * paper under them first.
- */
-function bridgeShapes(
-	{ alongX, alongY, widthM }: Crossing,
-	bridge: BridgeStyle,
-	metersPerMm: number,
-): MarkShape[] {
-	const gapM = bridge.gapMm * metersPerMm;
-	const railM = bridge.railMm * metersPerMm;
-	const rimM = bridge.rimMm * metersPerMm;
-	const flareM = bridge.flareMm * metersPerMm;
-	const lengthM = Math.max(bridge.leastMm * metersPerMm, widthM + bridge.pastMm * metersPerMm * 2);
-	const bars: { x: number; y: number; alongX: number; alongY: number; lengthM: number }[] = [];
-	for (const side of SIDES) {
-		// Out from the way to this side: a quarter turn from its heading.
-		const outX = -alongY * side;
-		const outY = alongX * side;
-		const railX = (outX * gapM) / 2;
-		const railY = (outY * gapM) / 2;
-		bars.push({ x: railX, y: railY, alongX, alongY, lengthM });
-		for (const end of SIDES) {
-			const turnedX = (alongX * end + outX) * FLARE_TURN;
-			const turnedY = (alongY * end + outY) * FLARE_TURN;
-			bars.push({
-				x: railX + (alongX * end * lengthM) / 2 + (turnedX * flareM) / 2,
-				y: railY + (alongY * end * lengthM) / 2 + (turnedY * flareM) / 2,
-				alongX: turnedX,
-				alongY: turnedY,
-				lengthM: flareM,
-			});
-		}
-	}
-	const under = bars.map((each) =>
-		bar(
-			each.x,
-			each.y,
-			each.alongX,
-			each.alongY,
-			each.lengthM + rimM * 2,
-			railM + rimM * 2,
-			bridge.rim,
-		),
-	);
-	const rails = bars.map((each) =>
-		bar(each.x, each.y, each.alongX, each.alongY, each.lengthM, railM, bridge.color),
-	);
-	return [...under, ...rails];
-}
-
 /** The scene's items for one route: its line over land, its line over water, and its bridges. */
 function itemsOf(
 	{ id, classId }: RouteFeature,
@@ -555,11 +487,11 @@ function itemsOf(
 	const sight = sighted(way, ground, view, cellM);
 	const lines: LineItem[] = [];
 	const looks = [
-		{ id: routeLineId(id), afloat: false, look: lookOf(style, style.dashMm, view.metersPerMm) },
+		{ id: routeLineId(id), afloat: false, look: lookOf(style, view.metersPerMm) },
 		{
 			id: `${routeLineId(id)}/afloat`,
 			afloat: true,
-			look: lookOf(style, style.afloatDashMm, view.metersPerMm),
+			look: lookOf({ ...style, ...style.afloat }, view.metersPerMm),
 		},
 	];
 	for (const { id: lineId, afloat, look } of looks) {
@@ -574,27 +506,33 @@ function itemsOf(
 		lines.push({ id: lineId, provenance: [id], key: key.digest(), look, runs });
 	}
 	const marks: MarkItem[] = [];
-	way.crossings.forEach((crossing, index) => {
-		const heightM = ground.heightAt(crossing.x, crossing.y);
-		if (!inSight(ground, crossing.x, crossing.y, heightM, view, cellM)) return;
-		const shapes = bridgeShapes(crossing, view.style.bridge, view.metersPerMm);
+	const roadHalfM = (style.widthMm * HALF + (style.rim?.widthMm ?? 0)) * view.metersPerMm;
+	const brookM = view.generator.brookMm * view.metersPerMm;
+	const bridges = bridgesOf(sight.laid, roadHalfM, view.style.bridge, { ...view, brookM });
+	for (const [index, bridge] of bridges) {
+		const { x, y, heightM, shapes } = bridge;
+		if (!inSight(ground, x, y, heightM, view, cellM)) continue;
 		const key = new Fingerprint()
 			.addString(JSON.stringify(shapes))
-			.addNumber(crossing.x)
-			.addNumber(crossing.y)
+			.addNumber(x)
+			.addNumber(y)
 			.addNumber(heightM)
 			.digest();
-		marks.push({
-			id: `bridge/${id}/${index}`,
-			provenance: [id],
-			key,
-			x: crossing.x,
-			y: crossing.y,
-			heightM,
-			shapes,
-		});
-	});
+		marks.push({ id: `bridge/${id}/${index}`, provenance: [id], key, x, y, heightM, shapes });
+	}
 	return { lines, marks };
+}
+
+/** A reader of how densely cover stands at a point, 0 to 1: as the cell it lies in has it. */
+function coverReader(cover: Cover, cellM: number): (x: number, y: number) => number {
+	const T = SURFACE_TILE_CELLS;
+	return (x, y) => {
+		const ci = Math.floor(x / cellM);
+		const cj = Math.floor(y / cellM);
+		const ti = Math.floor(ci / T);
+		const tj = Math.floor(cj / T);
+		return cover.get(tileKey(ti, tj))?.canopy[(cj - tj * T) * T + ci - ti * T] ?? 0;
+	};
 }
 
 /** How long a way is over the ground. */
@@ -683,6 +621,7 @@ export function routedItems(
 	features: readonly RouteFeature[],
 	standings: ReadonlyMap<string, { x: number; y: number }>,
 	heights: Heights,
+	cover: Cover,
 	courses: readonly Watercourse[],
 	view: RouteView,
 	cache: RouteCache,
@@ -694,6 +633,9 @@ export function routedItems(
 		straightenWithin: generator.straightenWithin,
 		roundM: generator.roundMm * metersPerMm,
 		roundPoints: generator.roundPoints,
+		roundPastM: generator.roundPastMm * metersPerMm,
+		easeM: generator.easeMm * metersPerMm,
+		brookM: generator.brookMm * metersPerMm,
 		wanderM: generator.wanderMm * metersPerMm,
 		wanderWavelengthM: generator.wanderWavelengthMm * metersPerMm,
 		wanderBends: generator.wanderBends,
@@ -715,8 +657,11 @@ export function routedItems(
 		heights.cellM,
 	];
 	const comparable = sameReads(cache.common, common);
-	const changed = comparable ? changedSince(cache, heights, courses) : [];
-	const ground = groundReader(heights);
+	const changed = comparable ? changedSince(cache, heights, cover, courses) : [];
+	const ground: WayGround = {
+		...groundReader(heights),
+		coverAt: coverReader(cover, heights.cellM),
+	};
 	const kept = new Map<string, Kept>();
 	// A height between cell centers is read from the cells on either side of it.
 	const reachOfRead = heights.cellM * READ_PAD_CELLS;
@@ -813,6 +758,7 @@ export function routedItems(
 	}
 	cache.kept = kept;
 	cache.tiles = heights.tiles;
+	cache.cover = cover;
 	cache.courses = new Set(courses);
 	cache.common = common;
 	return routed;

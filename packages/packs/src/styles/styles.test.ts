@@ -133,7 +133,6 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				...(rim ? [rim.color] : []),
 			]),
 			style.bridge.color,
-			style.bridge.rim,
 			...Object.values(style.labels.points).flatMap(({ color, halo }) => [color, halo.color]),
 			...Object.values(style.labels.lines).flatMap(({ color, halo }) => [color, halo.color]),
 		];
@@ -487,13 +486,15 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				if (!line) throw new Error(`no line for ${id}`);
 				expect(line.widthMm, id).toBeGreaterThan(0);
 				expect(line.widthMm, id).toBeLessThanOrEqual(MOST_LINE_WIDTH_MM);
-				for (const [dash, gap] of [line.dashMm ?? [1, 1], line.afloatDashMm]) {
+				for (const [dash, gap] of [line.dashMm ?? [1, 1], line.afloat.dashMm]) {
 					expect(dash, id).toBeGreaterThan(0);
 					// A gap narrower than the line is closed by the line's round ends.
 					expect(gap, id).toBeGreaterThan(line.widthMm);
 				}
 				// Over water a route is told apart: its dashes there are not its dashes on land.
-				expect(line.afloatDashMm).not.toEqual(line.dashMm);
+				expect(line.afloat.dashMm).not.toEqual(line.dashMm);
+				// Dashes are of ink on paper: of paper on ink, a line reads as a railway.
+				expect({ ...line, ...line.afloat }.color, id).toBe('symbol');
 				if (line.rim) expect(line.rim.widthMm, id).toBeGreaterThan(0);
 			}
 		});
@@ -506,19 +507,27 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			expect(new Set(lines).size).toBe(lines.length);
 		});
 
-		it('marks a bridge with rails that clear the widest route between them, and are long enough to see', () => {
+		it('marks a bridge with a parapet that shows and posts that stand out past it, clear of its road’s ends', () => {
 			const { bridge } = style;
-			const widest = Math.max(
-				...Object.values(style.routes).map(({ widthMm, rim }) => widthMm + (rim?.widthMm ?? 0)),
-			);
-			for (const size of [bridge.gapMm, bridge.railMm, bridge.leastMm, bridge.flareMm]) {
-				expect(size).toBeGreaterThan(0);
+			const { parapetMm, postMm, pastMm, leastMm, clearMm } = bridge;
+			expect(parapetMm).toBeGreaterThan(0);
+			expect(postMm).toBeGreaterThan(parapetMm);
+			expect(pastMm).toBeGreaterThan(postMm);
+			// Its two posts on a side stand apart.
+			expect(leastMm).toBeGreaterThan(postMm * 2);
+			// A bridge as short as they come lies wholly within its road, clear of its ends.
+			expect(clearMm).toBeGreaterThan((leastMm + postMm) / 2);
+		});
+
+		it('draws a road’s edges and its bridges in one ink, which its track is told from', () => {
+			const { road } = style.routes;
+			expect(style.bridge.color).toBe(road?.rim?.color);
+			for (const scheme of SCHEMES) {
+				const [track, edge] = [road?.color, road?.rim?.color].map((role) =>
+					rgb(palette[scheme][role ?? 'paper']),
+				) as [Rgb, Rgb];
+				expect(apart(track, edge), scheme).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
 			}
-			expect(bridge.pastMm).toBeGreaterThanOrEqual(0);
-			expect(bridge.rimMm).toBeGreaterThanOrEqual(0);
-			// Between the rails' inner edges there is room for the line and half its rim either side.
-			expect(bridge.gapMm - bridge.railMm).toBeGreaterThanOrEqual(widest);
-			expect(bridge.leastMm).toBeGreaterThan(bridge.gapMm);
 		});
 
 		it('sets the name of every class of point feature, in a face there is, a larger settlement’s first and no smaller', () => {
@@ -632,6 +641,23 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			const [realm] = fantasyPack.polities;
 			for (const id of classes.filter((each) => each !== realm?.id && each !== 'sea')) {
 				expect(areas[realm?.id ?? '']?.rank).toBeLessThan(areas[id]?.rank ?? 0);
+			}
+		});
+
+		it('sets the overview’s names larger than the map does, a land’s largest, with room for their halos', () => {
+			const { areas, overview } = style.labels;
+			for (const [id, otherwise] of Object.entries(overview.areas)) {
+				const rule = areas[id];
+				if (!rule) throw new Error(`the overview shows ${id}, which has no label`);
+				const afar = { ...rule, ...otherwise };
+				expect(afar.sizePt.least).toBeGreaterThan(rule.sizePt.least);
+				expect(afar.smallest?.sizePt).toBeLessThanOrEqual(afar.sizePt.least);
+				expect(overview.spacingMm).toBeGreaterThanOrEqual(2 * (afar.halo?.widthMm ?? 0));
+			}
+			const { landmass, ...rest } = overview.areas;
+			for (const { sizePt, rank } of Object.values(rest)) {
+				expect(landmass?.sizePt?.most).toBeGreaterThan(sizePt?.most ?? 0);
+				expect(landmass?.rank).toBeLessThan(rank ?? 0);
 			}
 		});
 

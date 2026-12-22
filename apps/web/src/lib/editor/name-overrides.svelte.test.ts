@@ -11,7 +11,7 @@ import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { onGlyph } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
-import { DOUBLE_CLICK_MS, METERS_PER_MM } from './config';
+import { DOUBLE_CLICK_MS, METERS_PER_MM, OVERVIEW_BELOW_MAGNIFICATION } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import { NAME_SCALES } from './sizes';
@@ -280,6 +280,90 @@ describe('a name taken in hand', () => {
 	});
 });
 
+describe('the names of what is selected', () => {
+	it('are lit with it: a settlement’s, and a named road’s with its road', async () => {
+		const { editor, holt } = await world();
+		const { session } = editor.world;
+		drawRoute(session, {
+			featureId: 'f_kings',
+			classId: 'road',
+			path: Float64Array.from([HOLT_AT.x, HOLT_AT.y, WICK_AT.x, WICK_AT.y]),
+			corridorM: CORRIDOR_M,
+		});
+		nameRoute(session, { featureId: 'f_kings', entityId: 'e_kings', name: 'Kings Way' });
+		await derived(editor);
+		const lit = () => editor.chosenLabels.map(({ text }) => text);
+		editor.select(holt);
+		expect(lit()).toEqual(['Holt']);
+		editor.selectRoute('f_kings');
+		expect(new Set(lit())).toEqual(new Set(['Kings Way']));
+		// Its band is told how wide the road is drawn, so it shows past it.
+		expect(editor.outlines.at(-1)?.lineWidthM).toBeGreaterThan(0);
+		editor.select(undefined);
+		expect(lit()).toEqual([]);
+	});
+});
+
+describe('the overview, seen from afar', () => {
+	/** Holt in the middle of Kestria, a realm, on the land. */
+	async function realmWorld(): Promise<{ editor: Editor; holt: string; kestria: string }> {
+		const { editor, holt } = await world();
+		editor.tool = 'polity';
+		editor.select(undefined);
+		const ground = [square({ x: 0, y: 0 }, LAND_HALF_M * 0.9)];
+		editor.trail.draw(ground);
+		editor.stroke(toolById('polity'), ground, CORRIDOR_M);
+		await expect.poll(() => editor.naming && 'ground' in editor.naming).toBe(true);
+		editor.commitName('Kestria');
+		await derived(editor);
+		const kestria = editor.selectedId ?? '';
+		editor.tool = 'select';
+		editor.select(undefined);
+		return { editor, holt, kestria };
+	}
+	const zoomed = (editor: Editor, magnification: number) => {
+		editor.view = { ...editor.view, magnification };
+	};
+
+	it('shows the largest areas’ names alone, and every name again up close', async () => {
+		const { editor, holt, kestria } = await realmWorld();
+		const shown = () => editor.shownLabels.map(({ provenance }) => provenance[0]);
+		zoomed(editor, OVERVIEW_BELOW_MAGNIFICATION);
+		expect(shown()).toEqual(expect.arrayContaining([holt, kestria]));
+		zoomed(editor, 1);
+		expect(shown()).toEqual([kestria]);
+		expect(editor.nameLabel(kestria)).toBe(editor.scene?.overview?.[0]);
+		// A name it leaves out is still found where the map sets it.
+		expect(editor.nameLabel(holt)?.provenance[0]).toBe(holt);
+	});
+
+	// Regression: zoomed out, a world with no large area named lost every name and showed none instead.
+	it('leaves a world with no large area named the names it has', async () => {
+		const { editor, holt } = await world();
+		zoomed(editor, 1);
+		expect(editor.scene?.overview).toBeUndefined();
+		expect(editor.shownLabels.map(({ provenance }) => provenance[0])).toEqual([holt]);
+	});
+
+	it('selects a name by a click on it there, and does not take it along when dragged', async () => {
+		const { editor, kestria } = await realmWorld();
+		await onCanvas(editor);
+		zoomed(editor, 1);
+		await derived(editor);
+		const on = onGlyph(editor, kestria);
+		const steps = editor.world.session.undo.undoStack.length;
+		drag(on, { x: on.x + 30, y: on.y + 10 });
+		await derived(editor);
+		expect(editor.world.session.undo.undoStack).toHaveLength(steps);
+		// The drag moved the map, and the name with it.
+		const after = onGlyph(editor, kestria);
+		expect(after).not.toEqual(on);
+		pointer('pointerdown', after);
+		pointer('pointerup', after);
+		await expect.poll(() => editor.selectedId).toBe(kestria);
+	});
+});
+
 const bar = () => page.getByRole('toolbar', { name: /^Name of the/ });
 const control = (name: string) => bar().getByRole('button', { name, exact: true });
 
@@ -409,6 +493,40 @@ describe('the bar over a selected name', () => {
 		await roadBar.getByRole('button', { name: 'Remove road', exact: true }).click();
 		expect(editor.routeListing('f_track')).toBeUndefined();
 		await expect.element(roadBar).not.toBeInTheDocument();
+	});
+
+	it('changes a road into a trail and back, each as one undo step, whether or not it has a name', async () => {
+		const { editor } = await world();
+		const { session } = editor.world;
+		drawRoute(session, {
+			featureId: 'f_kings',
+			classId: 'road',
+			path: Float64Array.from([HOLT_AT.x, HOLT_AT.y, WICK_AT.x, WICK_AT.y]),
+			corridorM: CORRIDOR_M,
+		});
+		await derived(editor);
+		await onCanvas(editor);
+		editor.selectRoute('f_kings');
+		const classOf = () => editor.routes.find(({ id }) => id === 'f_kings')?.classId;
+		const barOf = (name: string) => page.getByRole('toolbar', { name });
+		const steps = session.undo.undoStack.length;
+		await barOf('Road').getByRole('button', { name: 'Change to trail', exact: true }).click();
+		expect(classOf()).toBe('trail');
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		// It stays selected, and the button now offers the way back.
+		expect(editor.selectedRouteId).toBe('f_kings');
+		const back = barOf('Trail').getByRole('button', { name: 'Change to road', exact: true });
+		await expect.element(back).toBeVisible();
+		nameRoute(session, { featureId: 'f_kings', entityId: 'e_kings', name: 'Kings Way' });
+		await derived(editor);
+		await control('Change to road').click();
+		expect(classOf()).toBe('road');
+		// Its key does the same, and nothing once the road is let go.
+		editor.changeBarRoute();
+		expect(classOf()).toBe('trail');
+		editor.selectRoute(undefined);
+		editor.changeBarRoute();
+		expect(classOf()).toBe('trail');
 	});
 
 	it('is shown with Select in hand in Places alone, and not while the name is typed', async () => {

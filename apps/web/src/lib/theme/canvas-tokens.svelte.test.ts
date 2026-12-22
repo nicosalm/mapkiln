@@ -1,17 +1,41 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import '../styles/tokens.css';
-import { CANVAS_TOKEN_NAMES, readCanvasTokens, toHex } from './canvas-tokens';
+import {
+	CANVAS_TOKEN_NAMES,
+	readCanvasTokens,
+	readDurationMs,
+	toCss,
+	toHex,
+} from './canvas-tokens';
 
 const DARK_CLASS = 'dark';
 
 describe('canvas token bridge', () => {
-	afterEach(() => document.documentElement.classList.remove(DARK_CLASS));
+	afterEach(() => {
+		document.documentElement.classList.remove(DARK_CLASS);
+		document.documentElement.style.removeProperty('--duration-base');
+	});
+
+	it('reads how long a motion lasts, however its token is written', () => {
+		for (const [written, ms] of [
+			['200ms', 200],
+			['.2s', 200],
+			['0ms', 0],
+		] as const) {
+			document.documentElement.style.setProperty('--duration-base', written);
+			expect(readDurationMs('duration-base')).toBeCloseTo(ms);
+		}
+	});
 
 	it('resolves every token to an opaque sRGB color', () => {
 		const tokens = readCanvasTokens();
 		for (const name of CANVAS_TOKEN_NAMES) {
 			expect(tokens[name].a).toBe(1);
 		}
+	});
+
+	it('writes a color as a palette does, its leading zeros kept', () => {
+		expect(toCss({ r: 0, g: 10, b: 255, a: 1 })).toBe('#000aff');
 	});
 
 	it('follows the dark theme', () => {

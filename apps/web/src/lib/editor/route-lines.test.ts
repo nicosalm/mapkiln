@@ -140,7 +140,7 @@ describe('showing a route', () => {
 		expect(middleOf(bent)).toEqual({ x: 300, y: 50 });
 		const [straight] = drawnRoutes([ALONG], 0);
 		expect(straight && middleOf(straight)).toEqual({ x: 500, y: 0 });
-		expect(middleOf({ id: 'none', runs: [], bounds: bent.bounds })).toBeUndefined();
+		expect(middleOf({ id: 'none', runs: [], widthM: 0, bounds: bent.bounds })).toBeUndefined();
 	});
 
 	it('is in view where a point of its line is, and not where only its bounds are', () => {

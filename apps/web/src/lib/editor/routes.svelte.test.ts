@@ -274,10 +274,10 @@ describe('drawing a road', () => {
 		const bend = { x: 0, y: 150_000 };
 		const id = await drawn(editor, [WEST, bend, EAST]);
 		const stroke = [WEST, bend, EAST];
-		// The lattice the way is searched through steps a little past the brush's own edge.
-		const stepM = routeGenerator.stepMm * METERS_PER_MM;
+		// The lattice the way is searched through steps a little past the brush's own edge, and a bend is rounded a little past it.
+		const pastM = (routeGenerator.stepMm + routeGenerator.roundPastMm) * METERS_PER_MM;
 		for (const point of groundOf(editor, id)) {
-			expect(awayFrom(stroke, point)).toBeLessThanOrEqual(roomM + stepM);
+			expect(awayFrom(stroke, point)).toBeLessThanOrEqual(roomM + pastM);
 		}
 		// It went by the bend, not straight across.
 		expect(Math.max(...groundOf(editor, id).map(({ y }) => y))).toBeGreaterThan(100_000);

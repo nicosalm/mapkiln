@@ -106,6 +106,7 @@ function namesAfresh(caches: EngineCaches): EngineCaches {
 		lineLabels: new LineLabelCache(),
 		leadingAreaLabels: new AreaLabelCache(),
 		areaLabels: new AreaLabelCache(),
+		overviewLabels: new AreaLabelCache(),
 	};
 }
 
@@ -145,6 +146,20 @@ describe('labels told by the world', () => {
 		expect(hidden.scene.labels).toEqual(unnamed.scene.labels);
 		// The settlement itself is where it was.
 		expect(hidden.scene.marks).toEqual(shown.marks);
+	});
+
+	it('shows a sea’s and the realms’ names alone in the overview, but for those hidden', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, () => {
+		const caches = createCaches();
+		const shown = (labels: LabelOverrides) =>
+			deriveMap(named(labels), caches).scene.overview?.map(({ provenance }) => provenance[0]);
+		expect(shown({})?.sort()).toEqual([WENDS, 'realm_0', 'realm_1', 'realm_2'].sort());
+		const hidden = { hidden: true } as const;
+		expect(shown({ [WENDS]: hidden })).not.toContain(WENDS);
+		expect(
+			shown({ [WENDS]: hidden, realm_0: hidden, realm_1: hidden, realm_2: hidden }),
+		).toBeUndefined();
 	});
 
 	it('sets a name larger or smaller by its own share, of a settlement, a river and an area', {
@@ -309,9 +324,10 @@ describe('labels told by the world', () => {
 						labels[one.id] = { ...was, held: { at: { x: xKm * 1_000, y: yKm * 1_000 } } };
 					}
 					const input = named({ ...labels });
-					const kept = deriveMap(input, caches).scene.labels;
-					const fresh = deriveMap(input, namesAfresh(caches)).scene.labels;
-					expect(kept).toEqual(fresh);
+					const kept = deriveMap(input, caches).scene;
+					const fresh = deriveMap(input, namesAfresh(caches)).scene;
+					expect(kept.labels).toEqual(fresh.labels);
+					expect(kept.overview).toEqual(fresh.overview);
 				}
 			}),
 			{ numRuns: 12, seed: 5 },

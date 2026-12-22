@@ -105,8 +105,8 @@ function ringOf(path: Path64, unitM: number): Ring {
 }
 
 /**
- * The ground an outline covers by the nonzero rule, as rings that never cross: each ring that
- * bounds ground (counter-clockwise), followed by the holes in it (clockwise), unless the
+ * The ground an outline covers by the nonzero rule, as rings that never cross by as much as a
+ * unit, which their points are rounded to: each ring that bounds ground (counter-clockwise), followed by the holes in it (clockwise), unless the
  * holes are filled.
  */
 function resolved(outline: Ring, unitM: number, fillHoles: boolean): Ring[] {

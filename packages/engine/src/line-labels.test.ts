@@ -273,6 +273,7 @@ describe('the names of lines', () => {
 		).toEqual([]);
 	});
 
+	// Regression: from 5.5 pt the steps went past 5, so a road too short for its name lost it.
 	it('are set smaller where their line has no room for them at their size, down to their style’s smallest', () => {
 		const road = style.lines.road as LineLabelStyle;
 		const rules: LabelStyle = { ...style, lines: { road: { ...road, runOnMm: 0 } } };

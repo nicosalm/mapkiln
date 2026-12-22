@@ -48,7 +48,7 @@
 	import { givePage, PAGE_FAMILY } from './faces';
 	import MentionEditor from './mention-editor.svelte';
 	import { capitalized, NAME_GROUPS } from './names';
-	import ThingSummary from './thing-summary.svelte';
+	import ThingLink from './thing-link.svelte';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -244,11 +244,7 @@
 	}
 </script>
 
-<!-- A mention's preview of its thing: what the cue on the map tells of it, its name heading it. -->
-{#snippet mentionPreview(thing: NamedEntity)}
-	<div class="whitespace-nowrap">{thing.name}<span class="text-fg-muted">, {editor.nounOfEntity(thing)}</span></div>
-	<ThingSummary {editor} entity={thing} />
-{/snippet}
+{#snippet mentionLink(thing: NamedEntity)}<ThingLink {editor} {thing} onfollow={leaveTo} class={INLINE_LINK} />{/snippet}
 
 {#snippet removeButton(field: DetailField)}
 	<Tooltip.Root>
@@ -375,7 +371,7 @@
 						<p class="text-fg-muted text-xs">Type @ to mention another name on the map. Write **bold**, *italic*, - for a list and ## for a heading.</p>
 					{:else if entity.description}
 						<div class="text-base leading-7 text-pretty" data-slot="details-description">
-							<DescriptionText {editor} parts={entity.description} onmention={(id) => leaveTo(id)} preview={mentionPreview} />
+							<DescriptionText {editor} parts={entity.description} link={mentionLink} />
 						</div>
 					{:else}
 						<p class="text-fg-muted text-sm">No description yet.</p>
@@ -424,12 +420,11 @@
 							<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
 								{#each filled as field (field.id)}
 									{@const value = savedValue(field)}
+									{@const named = value && 'entity' in value ? editor.entity(value.entity) : undefined}
 									<dt class="text-fg-muted">{field.label}</dt>
 									<dd class="min-w-0 [overflow-wrap:anywhere]" data-field={field.id}>
-										{#if value && 'entity' in value && editor.entity(value.entity)}
-											<button type="button" class={INLINE_LINK} onclick={() => leaveTo(value.entity)}
-												>{valueText(value, editor.entities)}</button
-											>
+										{#if named}
+											<ThingLink {editor} thing={named} onfollow={leaveTo} class={INLINE_LINK} />
 										{:else if value && 'entity' in value}
 											<span class="text-fg-muted">{value.name}<span class="sr-only">, no longer on the map</span></span>
 										{:else if value}
@@ -447,13 +442,12 @@
 							<ul class="flex flex-col">
 								{#each reference.entities as named (named.id)}
 									<li>
-										<button
-											type="button"
+										<ThingLink
+											{editor}
+											thing={named}
+											onfollow={leaveTo}
 											class="hover:bg-surface-hover focus-visible:ring-ring/50 -mx-2 w-full rounded-md px-2 py-1 text-left text-sm outline-none focus-visible:ring-3"
-											onclick={() => leaveTo(named.id)}
-										>
-											{named.name}
-										</button>
+										/>
 									</li>
 								{/each}
 							</ul>

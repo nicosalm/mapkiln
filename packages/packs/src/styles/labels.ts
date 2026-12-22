@@ -13,21 +13,33 @@ import type { AreaLabelStyle, LabelStyle, LineLabelStyle, PointLabelStyle } from
 
 const HALO: PointLabelStyle['halo'] = { color: 'symbol-halo', widthMm: 0.3, opacity: 0.85 };
 
+/** Names set larger for a view from afar have a halo as much wider, so they stand clear of the peaks under them. */
+const AFAR_HALO_MM = 0.55;
+
+/** The smallest a name is set for a view from afar: still read on a laptop's screen with the whole world in view. */
+const AFAR_SMALLEST: NonNullable<AreaLabelStyle['smallest']> = {
+	sizePt: 13,
+	trackingEm: 0.05,
+	runsOn: false,
+};
+
 /** A road's name, and a trail's, beside it in the marks' ink: compact, where a river's is spaced out. */
 const ROAD: LineLabelStyle = {
 	face: 'regular',
-	sizePt: 6,
+	sizePt: 5.5,
 	smallestPt: 5,
 	runOnMm: 8,
-	trackingEm: 0.04,
+	trackingEm: 0.06,
 	color: 'symbol',
 	halo: HALO,
 	sides: ['above', 'below'],
-	gapMm: 0.3,
+	gapMm: 0.55,
 	repeatMm: 120,
 	steepest: 20,
 	rank: 1,
 };
+
+const WATER_HALO: PointLabelStyle['halo'] = { ...HALO, color: 'water-shallow' };
 
 /**
  * Water's names, in italic in the water's ink, with a halo of the shallows: lost over the shelf,
@@ -37,14 +49,14 @@ const WATER: Pick<AreaLabelStyle, 'face' | 'capitals' | 'color' | 'halo'> = {
 	face: 'italic',
 	capitals: false,
 	color: 'water-ink',
-	halo: { color: 'water-shallow', widthMm: 0.3, opacity: 0.85 },
+	halo: WATER_HALO,
 };
 
 /** Land's names, spaced out in capitals over the ground they name, each with a halo of the paper. */
 const LAND: Pick<AreaLabelStyle, 'capitals' | 'halo'> = { capitals: true, halo: HALO };
 
 /** How small the name of a range, a forest, a lake or an island is set, and how close its spacing, where its area has no room for it. */
-const SMALL_AREA: AreaLabelStyle['smallest'] = { sizePt: 5, trackingEm: 0.05 };
+const SMALL_AREA: AreaLabelStyle['smallest'] = { sizePt: 5, trackingEm: 0.05, runsOn: true };
 
 /** A settlement's name is set larger and heavier the larger the settlement; a landmark's in italic. */
 export const LABELS: LabelStyle = {
@@ -214,4 +226,31 @@ export const LABELS: LabelStyle = {
 	},
 	gapMm: 0.5,
 	spacingMm: 0.8,
+	overview: {
+		areas: {
+			landmass: {
+				rank: 0,
+				face: 'medium',
+				sizePt: { least: 14, most: 26 },
+				trackingEm: { least: 0.2, most: 0.8 },
+				smallest: AFAR_SMALLEST,
+				halo: { ...HALO, widthMm: AFAR_HALO_MM },
+			},
+			sea: {
+				rank: 1,
+				sizePt: { least: 14, most: 22 },
+				smallest: AFAR_SMALLEST,
+				halo: { ...WATER_HALO, widthMm: AFAR_HALO_MM },
+			},
+			realm: {
+				rank: 2,
+				face: 'semibold',
+				sizePt: { least: 14, most: 16 },
+				trackingEm: { least: 0.15, most: 0.4 },
+				smallest: { ...AFAR_SMALLEST, runsOn: true },
+				halo: { ...HALO, widthMm: AFAR_HALO_MM },
+			},
+		},
+		spacingMm: 3,
+	},
 };

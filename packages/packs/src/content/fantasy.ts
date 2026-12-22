@@ -41,7 +41,7 @@ export const fantasyPack: ContentPack = {
 		byType: {
 			settlement: [
 				{ id: 'population', label: 'Population', type: 'number' },
-				{ id: 'ruler', label: 'Ruler', type: 'text' },
+				{ id: 'ruler', label: 'Leadership', type: 'text' },
 				{ id: 'founded', label: 'Founded', type: 'text' },
 				{
 					id: 'partOf',
@@ -59,7 +59,7 @@ export const fantasyPack: ContentPack = {
 					targets: ['settlement'],
 					inverse: 'Capital of',
 				},
-				{ id: 'ruler', label: 'Ruler', type: 'text' },
+				{ id: 'ruler', label: 'Leadership', type: 'text' },
 				{ id: 'government', label: 'Government', type: 'text' },
 				{ id: 'demonym', label: 'Demonym', type: 'text' },
 			],

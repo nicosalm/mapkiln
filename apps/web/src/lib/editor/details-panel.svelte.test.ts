@@ -94,6 +94,58 @@ describe('a thing’s Details', () => {
 			.toBe('Wick, village A fishing village. Population 800');
 	});
 
+	// Regression: a field naming a thing, and a row of what names a thing, led to it with no preview.
+	it('previews the thing a field names, and each thing that names it, as a mention does', async () => {
+		const editor = await shown();
+		editor.saveDetails('e_wick', {
+			fields: { population: { number: 800 } },
+			description: [{ text: 'A fishing village.' }],
+		});
+		editor.saveDetails('e_holt', {
+			fields: { partOf: { entity: 'e_wick', name: 'Wick' } },
+			description: [{ text: 'A mill town.' }],
+		});
+		const revealed = () =>
+			document.querySelector('[data-slot="reveal"]')?.textContent?.replace(/\s+/g, ' ').trim();
+		const field = details().getByRole('button', { name: 'Wick', exact: true });
+		await field.hover();
+		await expect.poll(revealed).toBe('Wick, village A fishing village. Population 800');
+		await field.click();
+		const constituent = page
+			.getByRole('region', { name: 'Details of Wick' })
+			.getByRole('button', { name: 'Holt', exact: true });
+		await constituent.hover();
+		await expect.poll(revealed).toBe('Holt, village A mill town. Part of Wick');
+	});
+
+	// Regression: the clamp on a preview's description never took, since its blocks stood in a flex
+	// column, so a long description made the preview as tall as the description.
+	it('previews no more than the first lines of a long description', async () => {
+		const SHOWN_LINES = 4;
+		const editor = await shown();
+		const sentence =
+			'The harbor freezes over every winter, and the fleet waits in the sound until the thaw. ';
+		editor.saveDetails('e_wick', {
+			fields: {},
+			description: [{ text: `${sentence.repeat(6)}\n\n${sentence.repeat(6)}` }],
+		});
+		editor.saveDetails('e_holt', {
+			fields: {},
+			description: [{ mention: 'e_wick', name: 'Wick' }],
+		});
+		await details().getByRole('button', { name: 'Wick', exact: true }).hover();
+		const shownText = () =>
+			document.querySelector<HTMLElement>('[data-slot="reveal"] [data-slot="summary-description"]');
+		await expect.poll(shownText).not.toBeNull();
+		const box = shownText();
+		if (!box) throw new Error('no description in the preview');
+		const { lineHeight, paddingTop } = getComputedStyle(box);
+		const lines =
+			(box.clientHeight - Number.parseFloat(paddingTop)) / Number.parseFloat(lineHeight);
+		expect(Math.round(lines)).toBe(SHOWN_LINES);
+		expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+	});
+
 	it('sets a description as its Markdown says, and what looks like HTML as the words typed', async () => {
 		const editor = await shown();
 		editor.saveDetails('e_holt', {
@@ -138,7 +190,7 @@ describe('a thing’s Details', () => {
 		const steps = editor.world.session.undo.undoStack.length;
 		await details().getByRole('button', { name: 'Edit' }).click();
 		await details().getByLabelText('Population').fill('12500');
-		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByLabelText('Leadership').fill('Lady Wren');
 		expect((await axe.run(document.body, rules)).violations).toEqual([]);
 		await details().getByRole('button', { name: 'Save' }).click();
 		expect(editor.entity('e_holt')?.fields).toEqual({
@@ -161,7 +213,7 @@ describe('a thing’s Details', () => {
 	it('leaves what was typed on Cancel', async () => {
 		const editor = await shown();
 		await details().getByRole('button', { name: 'Edit' }).click();
-		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByLabelText('Leadership').fill('Lady Wren');
 		await details().getByRole('button', { name: 'Cancel' }).click();
 		expect(editor.entity('e_holt')?.fields).toBeUndefined();
 		expect(details().getByRole('textbox').elements()).toEqual([]);
@@ -171,7 +223,7 @@ describe('a thing’s Details', () => {
 		const editor = await shown();
 		(details().getByRole('button', { name: 'Edit' }).element() as HTMLElement).focus();
 		await userEvent.keyboard('{Enter}');
-		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByLabelText('Leadership').fill('Lady Wren');
 		editor.closeDetails();
 		await expect
 			.element(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' }))
@@ -193,7 +245,7 @@ describe('a thing’s Details', () => {
 		await details().getByRole('button', { name: 'Cancel' }).click();
 		await expect.element(details().getByRole('button', { name: 'Edit' })).toHaveFocus();
 		await details().getByRole('button', { name: 'Edit' }).click();
-		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByLabelText('Leadership').fill('Lady Wren');
 		await details().getByRole('button', { name: 'Save' }).click();
 		await expect.element(details().getByRole('button', { name: 'Edit' })).toHaveFocus();
 	});
@@ -202,7 +254,7 @@ describe('a thing’s Details', () => {
 	it('asks before Escape lets unsaved edits go', async () => {
 		const editor = await shown();
 		await details().getByRole('button', { name: 'Edit' }).click();
-		await details().getByLabelText('Ruler').fill('Lady Wren');
+		await details().getByLabelText('Leadership').fill('Lady Wren');
 		(details().getByRole('button', { name: 'Cancel' }).element() as HTMLElement).focus();
 		await userEvent.keyboard('{Escape}');
 		await expect
@@ -226,8 +278,10 @@ describe('a thing’s Details', () => {
 		await details().getByRole('button', { name: 'Edit' }).click();
 		await details().getByRole('button', { name: 'Add field' }).click();
 		const dialog = page.getByRole('dialog', { name: 'Add field' });
-		await dialog.getByLabelText('Label').fill('ruler');
-		await expect.element(dialog.getByText('Holt has a field called ruler already.')).toBeVisible();
+		await dialog.getByLabelText('Label').fill('leadership');
+		await expect
+			.element(dialog.getByText('Holt has a field called leadership already.'))
+			.toBeVisible();
 		await expect
 			.element(dialog.getByRole('button', { name: 'Add field' }))
 			.toHaveAttribute('aria-disabled', 'true');

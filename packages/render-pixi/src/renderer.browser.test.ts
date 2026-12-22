@@ -97,6 +97,7 @@ const overlayStyle: OverlayStyle = {
 	cursorColor: 0,
 	trailColor: 0,
 	trailAlpha: 1,
+	bandAlpha: 1,
 	cursorWidthPx: 1,
 	measureColor: 0,
 	measureWidthPx: 1,
@@ -705,6 +706,19 @@ describe('labels over the surface', () => {
 		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
 	});
 
+	it('are drawn in another ink and halo while what they name is selected, and in their own after', async () => {
+		renderer.setScene({ ...scene(0, 0), labels: [label()] }, light);
+		renderer.setView(middleOnly);
+		const inks = () => pixelsFromMiddle([0, 0], [stemHalfPx + pxOf(HALO_M) / 2, 0]);
+		renderer.setChosenLabels([label()], '#0000ff', '#ff0000');
+		expect(await inks()).toEqual([bytes('#0000ff'), bytes('#ff0000')]);
+		renderer.setHiddenLabels(new Set(['holt']));
+		expect(await inks()).toEqual([bytes(light.paper), bytes(light.paper)]);
+		renderer.setHiddenLabels(new Set());
+		renderer.setChosenLabels([], '#0000ff', '#ff0000');
+		expect(await inks()).toEqual([bytes(light.symbol), bytes(light['symbol-halo'])]);
+	});
+
 	it('draw a name not on the map yet faded as told, over the land, and whole once it is taken in hand', async () => {
 		const FADED = 0.5;
 		renderer.setScene(scene(0, 0), light);
@@ -723,6 +737,31 @@ describe('labels over the surface', () => {
 		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.symbol));
 		renderer.setPreviewLabels([], FADED);
 		expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light.paper));
+	});
+
+	it('give way to the overview’s as told, a name in both standing whole throughout, and nothing built again', async () => {
+		const APART_PX = 60;
+		const apartM = APART_PX / middleOnly.pixelsPerMeter;
+		const set = label({ id: 'label/town', provenance: ['town'], key: 'town', x: MIDDLE - apartM });
+		const both = label();
+		const far = label({
+			id: 'label/realm',
+			provenance: ['realm'],
+			key: 'realm',
+			x: MIDDLE + apartM,
+		});
+		renderer.setScene({ ...scene(0, 0), labels: [set, both], overview: [both, far] }, light);
+		renderer.setView(middleOnly);
+		const inks = () => pixelsFromMiddle([-APART_PX, 0], [0, 0], [APART_PX, 0]);
+		const [symbol, paper] = [bytes(light.symbol), bytes(light.paper)];
+		renderer.setOverview(0);
+		expect(await inks()).toEqual([symbol, symbol, paper]);
+		const { builds } = renderer.labelsBuilt;
+		renderer.setOverview(1);
+		expect(await inks()).toEqual([paper, symbol, symbol]);
+		renderer.setOverview(0);
+		expect(await inks()).toEqual([symbol, symbol, paper]);
+		expect(renderer.labelsBuilt.builds).toBe(builds);
 	});
 
 	it('take another palette’s colors without building or uploading anything again', async () => {
@@ -1105,6 +1144,24 @@ describe('lines over the surface', () => {
 		expect(ink).toEqual(bytes(light.symbol));
 		expect(rim).toEqual(bytes(light['symbol-halo']));
 		expect(land).toEqual(bytes(light.paper));
+	});
+
+	it('lie over the band along one that is selected, which shows on either side of its rim', async () => {
+		const PAST_PX = 4;
+		renderer.setScene({ ...scene(0, 0), lines: [line()] }, light);
+		renderer.setView(middleOnly);
+		const widthPx = pxOf(LINE_M + 2 * RIM_M) + 2 * PAST_PX;
+		const { points } = across();
+		renderer.setOverlay({ bands: [{ lines: [points], color: 0x00ff00, widthPx }] }, overlayStyle);
+		const places = [0, pxOf(LINE_M / 2 + RIM_M / 2), widthPx / 2 - PAST_PX / 2, widthPx] as const;
+		const [ink, rim, band, land] = await pixelsFromMiddle(
+			...places.map((down): [number, number] => [0, down]),
+		);
+		expect(ink).toEqual(bytes(light.symbol));
+		expect(rim).toEqual(bytes(light['symbol-halo']));
+		expect(band).toEqual(bytes('#00ff00'));
+		expect(land).toEqual(bytes(light.paper));
+		renderer.setOverlay({}, overlayStyle);
 	});
 
 	it('are drawn in the dashes the scene cuts, on a rim that runs unbroken under them', async () => {

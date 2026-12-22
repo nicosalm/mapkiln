@@ -1,6 +1,6 @@
 <!--
 	The controls of a selected road that has no name, in a small bar over its middle, as a name has
-	its own: name it, or take it off the map. With Select in hand in Places, where the world is
+	its own: name it, change its class, or take it off the map. With Select in hand in Places, where the world is
 	edited, while nothing else is under way.
 -->
 <script lang="ts">
@@ -11,6 +11,7 @@
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized } from './names';
+	import RouteClassButton from './route-class-button.svelte';
 	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -55,5 +56,6 @@
 		<ToolButton label={`Remove ${noun}`} icon={Trash2Icon} side="top" onclick={() => editor.removeRoute(routeId)} />
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton label={`Name ${noun}`} icon={PencilIcon} side="top" onclick={() => editor.renameRoute(routeId)} />
+		<RouteClassButton {editor} {routeId} />
 	</div>
 {/if}

@@ -22,6 +22,11 @@ export const FIT_FILL = 0.95;
 export const HOME_MAGNIFICATION = 2;
 export const MIN_MAGNIFICATION = 1;
 export const MAX_MAGNIFICATION = 16;
+/**
+ * Zoomed out past this, short of where a world opens, the map shows its overview in place of its
+ * names as set: about where a village's name is too small to read on a laptop's screen.
+ */
+export const OVERVIEW_BELOW_MAGNIFICATION = 1.7;
 export const ZOOM_STEP = 1.5;
 /** Pinch and wheel deltas are converted to zoom factors with this sensitivity. */
 export const WHEEL_ZOOM_SENSITIVITY = 0.004;
@@ -97,7 +102,7 @@ export const POINT_SNAP_REACH_PX = 14;
 /** A mark is pointed at from at least this far off its middle, on screen, however small it is drawn. */
 export const POINT_HIT_MIN_PX = 9;
 /** The ring that shows a mark is selected or pointed at stands this far outside it, on screen. */
-export const POINT_OUTLINE_GAP_PX = 4;
+export const POINT_OUTLINE_GAP_PX = 2.5;
 /** That ring is drawn through this many points. */
 export const POINT_OUTLINE_SIDES = 48;
 /** A mark's name field, and what the pointer says of it, stand this far beside it on screen. */

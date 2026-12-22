@@ -68,6 +68,17 @@ export interface AreaName {
 	sizeScale?: number;
 }
 
+/** The rules the overview sets names by: those of the classes it shows alone, each as it sets them, and its own spacing. */
+export function overviewRules(style: LabelStyle): LabelStyle {
+	const areas = Object.fromEntries(
+		Object.entries(style.overview.areas).flatMap(([classId, otherwise]) => {
+			const rule = style.areas[classId];
+			return rule ? [[classId, { ...rule, ...otherwise }]] : [];
+		}),
+	);
+	return { ...style, spacingMm: style.overview.spacingMm, areas };
+}
+
 /** The class a thing's name is set as among the style's names of areas; none for what is no area. */
 export function areaClassOf(thing: Thing): string | undefined {
 	switch (thing.type) {
@@ -93,6 +104,15 @@ export interface AreaTaken extends NamesBefore {
 	 * of them a place where its area lets it.
 	 */
 	beside?: readonly PlacesRound[];
+}
+
+/** How names across areas are set beside what they are always held to. */
+export interface AreaSetting {
+	/**
+	 * Each name holds on to its area's middle, wherever it was named or put: as the overview
+	 * sets the names a view from afar shows.
+	 */
+	centered?: boolean;
 }
 
 /** Names set across areas, with what of the page each one's glyphs cover, by its label's id. */
@@ -176,9 +196,9 @@ interface Try {
 
 /**
  * The sizes a name is tried at, its own first. Where its style lets it shrink, each after is
- * `SMALLER_BY` of the one before, in half points, down to the style's smallest, its spacing let
- * close up; each of those keeps inside its area, and the last is tried again running on past the
- * area's ends.
+ * `SMALLER_BY` of the one before, in half points, and the last the style's smallest, its spacing
+ * let close up; each of those keeps inside its area, and the last is tried again running on past
+ * the area's ends where the style lets it.
  */
 function triesOf(rule: AreaLabelStyle, sizePt: number): Try[] {
 	const { smallest } = rule;
@@ -200,7 +220,14 @@ function triesOf(rule: AreaLabelStyle, sizePt: number): Try[] {
 		last = Math.round(size / SIZE_STEP_PT) * SIZE_STEP_PT;
 		tries.push({ sizePt: last, rule: closed, overflow: 0, runsOn: false });
 	}
-	tries.push({ sizePt: last, rule: closed, overflow: RUN_ON_SHARE, runsOn: true });
+	// The steps rarely land on the smallest itself: from 6.5 pt they go to 5.5 and then past 5.
+	if (last > smallest.sizePt + SIZE_EPSILON_PT) {
+		last = smallest.sizePt;
+		tries.push({ sizePt: last, rule: closed, overflow: 0, runsOn: false });
+	}
+	if (smallest.runsOn) {
+		tries.push({ sizePt: last, rule: closed, overflow: RUN_ON_SHARE, runsOn: true });
+	}
 	return tries;
 }
 
@@ -309,6 +336,13 @@ function middles(corridor: Corridor, from: number, to: number, leans: boolean): 
 	return mids;
 }
 
+/** Whether a line across a corridor stands in its room at one of its bins. */
+function crossesAt(corridor: Corridor, bin: number, v: number | undefined): boolean {
+	const lo = corridor.lo[bin];
+	const hi = corridor.hi[bin];
+	return lo !== undefined && hi !== undefined && v !== undefined && v >= lo && v <= hi;
+}
+
 /**
  * Whether a line across bins from `from` stays in the corridor's room at every bin of the
  * corridor's own; a name too long for its area runs on past the corridor's ends.
@@ -395,7 +429,9 @@ function climbs({ ux, uy }: Way, steepest: number): { least: number; most: numbe
  * arc, a parabola whose bend is held to `bend` of the name's length; a straight line; and one
  * along the way through the middle there. Each climbs no steeper than the rule's steepest and
  * stays in the room. A name that runs on past its area is not set on an arc: one fitted to a
- * short corridor bends too far beyond it.
+ * short corridor bends too far beyond it. Its glyphs are free of the area's edge, so its line
+ * need only cross the room at the name's middle: no straight line stays in the room of a
+ * winding or lopsided area end to end.
  */
 function linesThrough(
 	corridor: Corridor,
@@ -433,9 +469,10 @@ function linesThrough(
 	}
 	const middle = mids[Math.round((centerU - corridor.fromU) / corridor.stepM) - first];
 	if (middle !== undefined) tries.push([middle]);
-	return tries
-		.map((coefficients) => valuesOf(along, coefficients))
-		.filter((vs) => within(corridor, from, vs));
+	const lines = tries.map((coefficients) => valuesOf(along, coefficients));
+	if (!runsOn) return lines.filter((vs) => within(corridor, from, vs));
+	const middleBin = Math.round((centerU - corridor.fromU) / corridor.stepM);
+	return lines.filter((vs) => crossesAt(corridor, middleBin, vs[middleBin - from]));
 }
 
 /** How far a line across a corridor's bins may move across it, up and down the page, staying in the room. */
@@ -529,6 +566,53 @@ export class AreaLabelCache {
 	worked = 0;
 }
 
+/**
+ * Of a room's cells, those at least this share as deep as the deepest have room enough to be its
+ * middle: an area's middle as the eye takes it, not a narrow neck or a far bay.
+ */
+const MIDDLE_DEPTH_SHARE = 0.5;
+
+const middlesKept = new WeakMap<Room, { x: number; y: number }>();
+
+/**
+ * Where an area's name stands round its middle: the cell with room enough nearest the middle of
+ * all its cells, the first of them row by row from the north. A lobed land is held by its middle,
+ * where its deepest cell may lie off in one lobe.
+ */
+function middleCell(room: Room): { x: number; y: number } {
+	let found = middlesKept.get(room);
+	if (!found) {
+		const { columns, depth, deepestM, x0, y0, cellM } = room;
+		let count = 0;
+		let sumI = 0;
+		let sumJ = 0;
+		depth.forEach((d, k) => {
+			if (d <= 0) return;
+			count += 1;
+			sumI += k % columns;
+			sumJ += Math.floor(k / columns);
+		});
+		const midI = sumI / Math.max(1, count);
+		const midJ = sumJ / Math.max(1, count);
+		const enough = deepestM * MIDDLE_DEPTH_SHARE;
+		let best = Math.max(0, depth.indexOf(deepestM));
+		let bestApart = Number.POSITIVE_INFINITY;
+		depth.forEach((d, k) => {
+			if (d < enough) return;
+			const di = (k % columns) - midI;
+			const dj = Math.floor(k / columns) - midJ;
+			const apart = di * di + dj * dj;
+			if (apart < bestApart) {
+				bestApart = apart;
+				best = k;
+			}
+		});
+		found = { x: x0 + (best % columns) * cellM, y: y0 + Math.floor(best / columns) * cellM };
+		middlesKept.set(room, found);
+	}
+	return found;
+}
+
 /** The smallest box round two. */
 function joined(a: Bounds, b: Bounds): Bounds {
 	return {
@@ -581,6 +665,7 @@ export function areaLabels(
 	cache: AreaLabelCache,
 	crossings?: Crossings,
 	typeface: Typeface = DEFAULT_TYPEFACE,
+	{ centered = false }: AreaSetting = {},
 ): AreasSet {
 	const { metersPerMm, liftPerM, extent } = view;
 	const cellM = CELL_MM * metersPerMm;
@@ -887,11 +972,11 @@ export function areaLabels(
 	const items: LabelItem[] = [];
 	const boxesOf = new Map<string, readonly Bounds[]>();
 	cache.worked = 0;
-	for (const { name, rule } of named) {
+	for (const { name: given, rule } of named) {
 		const faceId = faceIdOf(typeface, rule.face);
 		const face = faces.get(faceId);
 		if (!face) continue;
-		const { shape } = name;
+		const { shape } = given;
 		const { bounds } = shape;
 		const spanM = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
 		const roomCellM = Math.max(spanM / MOST_CELLS, LEAST_CELL_MM * metersPerMm);
@@ -900,6 +985,7 @@ export function areaLabels(
 			cache.rooms.get(roomKey) ?? { cellM: roomCellM, room: roomOf(shape, quantumM, roomCellM) };
 		roomsNow.set(roomKey, roomKept);
 		const { room } = roomKept;
+		const name = centered ? { ...given, ...middleCell(room) } : given;
 		const ruleKey = rules.get(name.classId) ?? '';
 		const text = rule.capitals ? name.text.toUpperCase() : name.text;
 		const sizeScale = sizeScaleOf({ sizeScale: name.sizeScale });
@@ -1205,7 +1291,9 @@ function crossedIn(laid: Laid, crossings: Crossings, stepM: number): number {
 /**
  * A name laid along a line across a corridor's bins, moved across it by `shift`, as the scene
  * draws it: lifted by the ground's height along it, or at the water's level. Every glyph's
- * strip lies inside the area, its inset clear of the edge, and clear of what is taken.
+ * strip lies clear of what is taken, and inside the area, its inset clear of the edge, but for
+ * a name running on at its smallest, which may hang past the edge: over the sea from an
+ * island's shore, over the land round a lake.
  */
 function layAcross(
 	placing: Placing,
@@ -1247,6 +1335,7 @@ function layAcross(
 	const firstU = corridor.fromU;
 	const lastU = corridor.fromU + (corridor.lo.length - 1) * corridor.stepM;
 	const inside = (strip: Turned): boolean => {
+		if (runsOn) return true;
 		const { ox, oy, ux, uy, box } = strip;
 		// A glyph past the corridor's ends, of a name running on past its area, lies outside it.
 		const midAlong = (box.minX + box.maxX) * HALF;
@@ -1255,7 +1344,6 @@ function layAcross(
 		const gy = oy + midAlong * uy + midDown * ux + liftM - corridor.y;
 		const u = gx * way.ux + gy * way.uy;
 		if (u < firstU || u > lastU) return true;
-		if (runsOn && setting.advance * scale > lastU - firstU) return true;
 		for (const along of [box.minX, (box.minX + box.maxX) * HALF, box.maxX]) {
 			for (const down of [box.minY, (box.minY + box.maxY) * HALF, box.maxY]) {
 				const x = ox + along * ux - down * uy;

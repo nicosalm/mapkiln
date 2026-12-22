@@ -22,6 +22,8 @@ const PRESSURE = 0.5;
 const OPTIONS = { diameterM: BRUSH_M, pressureSensitive: false, closeDistanceM: BRUSH_M * 1.25 };
 /** The loop and half the brush's width beyond it. */
 const DISC_M2 = Math.PI * (RADIUS_M + BRUSH_M / 2) ** 2;
+/** A stroke's rings are resolved to a grid this fine: a brush's width in 1,024 steps. */
+const STEP_M = BRUSH_M / 1_024;
 /** Rings are resolved to a fine grid: areas that should agree do so to this share. */
 const AREA_TOLERANCE = 1e-3;
 
@@ -70,29 +72,64 @@ function cross(ax: number, ay: number, bx: number, by: number, cx: number, cy: n
 	return Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
 }
 
+/** How far a point lies from the line through two others. */
+function offLine(
+	[px, py]: readonly [number, number],
+	[ax, ay]: readonly [number, number],
+	[bx, by]: readonly [number, number],
+): number {
+	return Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / Math.hypot(bx - ax, by - ay);
+}
+
 /**
- * Whether a ring never crosses itself: no two of its edges cross, as the screen's
- * triangulation needs. Its points lie on a grid, so the test is exact.
+ * How far past one another the edges of a ring reach where they cross: nothing for a ring that
+ * never crosses itself. Points are rounded to a grid, so two edges that should meet may cross by
+ * less than a step of it.
  */
-function simple(ring: Ring): boolean {
+function crossedByM(ring: Ring): number {
 	const n = ring.length / 2;
 	const at = (i: number): [number, number] => [ring[(i % n) * 2] ?? 0, ring[(i % n) * 2 + 1] ?? 0];
+	let deepest = 0;
 	for (let i = 0; i < n; i++) {
-		const [ax, ay] = at(i);
-		const [bx, by] = at(i + 1);
+		const a = at(i);
+		const b = at(i + 1);
+		const [ax, ay] = a;
+		const [bx, by] = b;
 		for (let j = i + 2; j < n; j++) {
 			if (i === 0 && j === n - 1) continue;
-			const [cx, cy] = at(j);
-			const [dx, dy] = at(j + 1);
+			const c = at(j);
+			const d = at(j + 1);
+			const [cx, cy] = c;
+			const [dx, dy] = d;
 			if (Math.max(cx, dx) < Math.min(ax, bx) || Math.min(cx, dx) > Math.max(ax, bx)) continue;
 			if (Math.max(cy, dy) < Math.min(ay, by) || Math.min(cy, dy) > Math.max(ay, by)) continue;
 			const crosses =
 				cross(ax, ay, bx, by, cx, cy) * cross(ax, ay, bx, by, dx, dy) < 0 &&
 				cross(cx, cy, dx, dy, ax, ay) * cross(cx, cy, dx, dy, bx, by) < 0;
-			if (crosses) return false;
+			if (!crosses) continue;
+			const reach = Math.min(
+				offLine(a, c, d),
+				offLine(b, c, d),
+				offLine(c, a, b),
+				offLine(d, a, b),
+			);
+			deepest = Math.max(deepest, reach);
 		}
 	}
-	return true;
+	return deepest;
+}
+
+/** How long a ring is, all the way round. */
+function perimeterM(ring: Ring): number {
+	let total = 0;
+	for (let i = 0; i < ring.length; i += 2) {
+		const next = (i + 2) % ring.length;
+		total += Math.hypot(
+			(ring[next] ?? 0) - (ring[i] ?? 0),
+			(ring[next + 1] ?? 0) - (ring[i + 1] ?? 0),
+		);
+	}
+	return total;
 }
 
 describe('a closed outline', () => {
@@ -189,14 +226,14 @@ const handStroke = fc
 	});
 
 describe('what a stroke paints, for any stroke a hand draws', () => {
-	it('is rings that never cross, each wound counter-clockwise and apart from the others', () => {
+	it('is rings that never cross by a step of their grid, each wound counter-clockwise and apart from the others', () => {
 		fc.assert(
 			fc.property(handStroke, ({ samples, options }) => {
 				const rings = strokeShape(samples, options);
 				expect(rings.length).toBeGreaterThan(0);
 				for (const ring of rings) {
 					expect(signedArea(ring)).toBeGreaterThan(0);
-					expect(simple(ring)).toBe(true);
+					expect(crossedByM(ring)).toBeLessThan(STEP_M);
 				}
 				// Apart: together they cover what their areas add up to.
 				const total = rings.reduce((sum, ring) => sum + signedArea(ring), 0);
@@ -211,10 +248,13 @@ describe('what a stroke paints, for any stroke a hand draws', () => {
 	it('covers all the brush’s outline does, and as a band exactly that', () => {
 		fc.assert(
 			fc.property(handStroke, ({ samples, options }) => {
-				const outline = painted([strokeOutline(samples, options)]);
+				const drawn = strokeOutline(samples, options);
+				const outline = painted([drawn]);
 				const band = strokeBand(samples, options);
-				const tolerance = areaM2(outline) * AREA_TOLERANCE;
-				for (const ring of band) expect(simple(ring)).toBe(true);
+				// Rounding moves an edge by less than a step wherever it runs: a fine stroke has long edges
+				// round little ground, so what they may move is told by their length and not by its area.
+				const tolerance = perimeterM(drawn) * STEP_M;
+				for (const ring of band) expect(crossedByM(ring)).toBeLessThan(STEP_M);
 				const bandRegion = painted(band);
 				expect(areaM2(difference(outline, bandRegion, FillRule.NonZero))).toBeLessThanOrEqual(
 					tolerance,

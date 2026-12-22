@@ -619,7 +619,7 @@ function trackingsOf({ trackingEm, leastTrackingEm = trackingEm }: LineLabelStyl
 
 /**
  * The sizes a line's name is tried at: its style's own, then each `SMALLER_BY` of the one
- * before, down to its style's smallest.
+ * before, and its style's smallest last, which the steps rarely land on.
  */
 function sizesOf({ sizePt, smallestPt }: LineLabelStyle, scale = 1): number[] {
 	const own = sizePt * scale;
@@ -628,6 +628,7 @@ function sizesOf({ sizePt, smallestPt }: LineLabelStyle, scale = 1): number[] {
 	for (let size = own * SMALLER_BY; size >= least - SIZE_EPSILON_PT; size *= SMALLER_BY) {
 		sizes.push(size);
 	}
+	if ((sizes[sizes.length - 1] ?? own) > least + SIZE_EPSILON_PT) sizes.push(least);
 	return sizes;
 }
 

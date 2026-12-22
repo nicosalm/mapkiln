@@ -16,8 +16,10 @@ import {
 	type AreaGround,
 	AreaLabelCache,
 	type AreaName,
+	type AreaSetting,
 	areaLabels,
 	areaSizePt,
+	overviewRules,
 } from './area-labels';
 import { type AreaShape, depthAt, roomOf } from './area-room';
 import {
@@ -31,6 +33,7 @@ import {
 import { gatherCrossings, LabelCache } from './labels';
 import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
 import { FRAME, METERS_PER_MM } from './test-fixtures';
+import { boxesMeet, inkBoxes } from './test-labels';
 
 const faces = await testFaces();
 const MM = METERS_PER_MM;
@@ -106,6 +109,7 @@ function set(
 		cache = new AreaLabelCache(),
 		crossings,
 		beside,
+		setting,
 	}: {
 		marks?: readonly MarkItem[];
 		labels?: readonly LabelItem[];
@@ -115,6 +119,7 @@ function set(
 		cache?: AreaLabelCache;
 		crossings?: Crossings;
 		beside?: readonly PlacesRound[];
+		setting?: AreaSetting;
 	} = {},
 ): LabelItem[] {
 	return areaLabels(
@@ -127,6 +132,8 @@ function set(
 		FRAME.quantumM,
 		cache,
 		crossings,
+		undefined,
+		setting,
 	).items;
 }
 
@@ -392,6 +399,61 @@ describe('names across areas', () => {
 				expect(ux).toBeCloseTo(first?.ux ?? 0, 9);
 				expect(uy).toBeCloseTo(first?.uy ?? 0, 9);
 			}
+		});
+
+		// Regression: the steps went from 6.5 pt to 5.5 and then past 5, so 5 pt was never tried.
+		it('are tried at their style’s smallest, inside their area, before they run on', () => {
+			const WIDE_MM = 10;
+			const label = greywood(WIDE_MM);
+			if (!label) throw new Error('no label');
+			expect(sizePt(label)).toBeCloseTo(smallest, 6);
+			for (const { x } of inkCorners(label)) {
+				expect(Math.abs(x)).toBeLessThanOrEqual((WIDE_MM / 2 - forest.insetMm) * MM);
+			}
+		});
+
+		/** A band this thick bent into a V this wide, its point down the page. */
+		const chevron = (wideMm: number, thickMm = 3, dropMm = 4): [number, number][] => [
+			[-wideMm / 2, 0],
+			[0, dropMm],
+			[wideMm / 2, 0],
+			[wideMm / 2, thickMm],
+			[0, dropMm + thickMm],
+			[-wideMm / 2, thickMm],
+		];
+		const straight = (label: LabelItem) => {
+			const [first, ...rest] = glyphsOf(label);
+			return rest.every(
+				({ ux, uy }) =>
+					Math.abs(ux - (first?.ux ?? 0)) < ROUNDING_M &&
+					Math.abs(uy - (first?.uy ?? 0)) < ROUNDING_M,
+			);
+		};
+
+		// Regression: a name too long for its area ran on only along a line that stayed in the
+		// area's room end to end, which no straight line does through a bent area, so it was not set.
+		it('run on past a small area’s ends at their smallest whatever its shape', () => {
+			const WIDE_MM = 8;
+			const [label] = set([area('a', 'Greywood', chevron(WIDE_MM), [0, 4], FOREST)]);
+			if (!label) throw new Error('no label');
+			expect(sizePt(label)).toBeCloseTo(smallest, 6);
+			expect(straight(label)).toBe(true);
+			const xs = inkCorners(label).map(({ x }) => x);
+			expect(Math.min(...xs)).toBeLessThan((-WIDE_MM / 2) * MM);
+			expect(Math.max(...xs)).toBeGreaterThan((WIDE_MM / 2) * MM);
+		});
+
+		// Regression: a name as long as its area allows, in an area no line through which holds it,
+		// was not set, though its area was long enough for it.
+		it('hang past their area’s edge at their smallest where no line through it holds them', () => {
+			const WIDE_MM = 16;
+			const shape = area('a', 'Greywood', chevron(WIDE_MM), [0, 4], FOREST);
+			const [label] = set([shape]);
+			if (!label) throw new Error('no label');
+			expect(sizePt(label)).toBeCloseTo(smallest, 6);
+			expect(straight(label)).toBe(true);
+			const room = roomOf(shape.shape, FRAME.quantumM, MM / 10);
+			expect(inkCorners(label).some(({ x, y }) => depthAt(room, x, y) === 0)).toBe(true);
 		});
 
 		it('are never smaller than their style’s smallest', () => {
@@ -792,6 +854,69 @@ describe('names across areas', () => {
 			{ kind: 'beside', k: 0, at: [31, 0], w: 3 },
 			{ kind: 'rename', k: 2, text: 'The Long Heath' },
 		]);
+	});
+});
+
+describe('names in the overview', () => {
+	const rules = overviewRules(style);
+	const afar = (names: readonly AreaName[]) => set(names, { rules, setting: { centered: true } });
+	const SIDE_MM = 60;
+	const SQUARE = box(-SIDE_MM / 2, -SIDE_MM / 2, SIDE_MM / 2, SIDE_MM / 2);
+	const ISLET = box(-4, -4, 4, 4);
+
+	it('are of the classes the style lists for it alone', () => {
+		const names = Object.keys(style.areas).map((classId, k) =>
+			area(classId, 'Holt', box(k * 70, 0, k * 70 + SIDE_MM, SIDE_MM), [k * 70, 0], classId),
+		);
+		const view = { ...VIEW, extent: { ...EXTENT, maxX: names.length * 70 * MM } };
+		const shown = set(names, { rules, view, setting: { centered: true } });
+		expect(shown.map(({ provenance }) => provenance[0]).sort()).toEqual(
+			Object.keys(style.overview.areas).sort(),
+		);
+	});
+
+	it('stand round the middle of their areas, wherever they were named', () => {
+		const at = (x: number, y: number) => afar([area('a', 'Kestria', SQUARE, [x, y], 'realm')]);
+		const [label] = at(25, -25);
+		const xs = inkCorners(label as LabelItem).map(({ x }) => x);
+		expect(Math.abs(Math.min(...xs) + Math.max(...xs)) / 2).toBeLessThan(MM);
+		expect(at(-20, 20)).toEqual([label]);
+	});
+
+	it('leave out a land too small to hold its name, where a realm’s runs on past it', () => {
+		expect(afar([area('a', 'Mootland', ISLET, [0, 0], 'landmass')])).toEqual([]);
+		expect(afar([area('a', 'Mootland', ISLET, [0, 0], 'realm')])).toHaveLength(1);
+	});
+
+	it('set a land’s name before and larger than the names of the realms on it, none meeting another', () => {
+		const mm = fc.integer({ min: 12, max: 90 });
+		const word = fc.constantFrom('Ish', 'Kestria', 'Monserrat', 'Upper Vellard');
+		fc.assert(
+			fc.property(fc.array(fc.tuple(mm, word), { minLength: 1, maxLength: 5 }), mm, (cut, high) => {
+				let from = 0;
+				const realms = cut.map(([wide, text], k) => {
+					const shape = box(from, 0, from + wide, high);
+					from += wide;
+					return area(`r${k}`, text, shape, [from - wide / 2, high / 2], 'realm');
+				});
+				const land = area('land', 'Aldmark', box(0, 0, from, high), [1, 1], 'landmass');
+				const labels = afar([...realms, land]);
+				const boxes = labels.map((label) => inkBoxes(label, faces, 0));
+				boxes.forEach((own, i) => {
+					for (const other of boxes.slice(i + 1)) {
+						expect(own.some((a) => other.some((b) => boxesMeet(a, b)))).toBe(false);
+					}
+				});
+				const alone = afar([land]);
+				expect(labels.filter(({ provenance }) => provenance[0] === 'land')).toEqual(alone);
+			}),
+			{ numRuns: 60 },
+		);
+		const [land, realm] = ['landmass', 'realm'].map((classId) => {
+			const [label] = afar([area('a', 'Aldmark', box(-90, -60, 90, 60), [0, 0], classId)]);
+			return sizePt(label as LabelItem);
+		});
+		expect(land).toBeGreaterThan(realm ?? 0);
 	});
 });
 

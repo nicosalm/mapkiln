@@ -520,6 +520,12 @@ export interface Scene {
 	marks?: MarkItem[];
 	/** The names set on the map, drawn over everything else in this order; absent where there is none. */
 	labels?: LabelItem[];
+	/**
+	 * What a view from afar shows in place of `labels`: the names of the largest areas alone,
+	 * each round the middle of its area. Never printed: a print is the map at its scale, where
+	 * `labels` stand. Absent where no such name is set.
+	 */
+	overview?: LabelItem[];
 	/** The sheet a print is laid on, drawn over the names; absent where nothing of it is shown. */
 	sheet?: SheetItems;
 }

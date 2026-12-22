@@ -36,6 +36,8 @@ export interface OverlayStyle {
 	cursorColor: number;
 	trailColor: number;
 	trailAlpha: number;
+	/** How faint a band along a line is. */
+	bandAlpha: number;
 	cursorWidthPx: number;
 	measureColor: number;
 	measureWidthPx: number;
@@ -94,7 +96,17 @@ export interface Outline {
 	widthPx: number;
 }
 
+/** A band along a line of the map, such as a road: an editing aid, wider than the line and under it. */
+export interface Band {
+	/** Open lines, in world meters on the page. */
+	lines: readonly Ring[];
+	color: number;
+	widthPx: number;
+}
+
 export interface Overlay {
+	/** Along what is pointed at or selected of the map's lines: under the lines, so their ink and dashes show. */
+	bands?: readonly Band[];
 	/**
 	 * What is pointed at or selected, drawn in order over the scene's lines and under its marks
 	 * and names: what is selected is shown, and what is drawn over it stays whole.
@@ -180,6 +192,9 @@ interface Drawn {
 	release: () => void;
 }
 
+/** A layer faded as one: drawn apart at the canvas's own resolution and smoothness, so its edges stay as fine. */
+const fade = () => new AlphaFilter({ alpha: 1, resolution: 'inherit', antialias: 'inherit' });
+
 export class MapRenderer {
 	private readonly app: Application;
 	private readonly world = new Container();
@@ -191,8 +206,12 @@ export class MapRenderer {
 	private readonly overlay = new Graphics();
 	/** The outlines of what is pointed at or selected, over the scene's lines and under its marks. */
 	private readonly outlines = new Graphics();
+	/** The bands along lines pointed at or selected, over the surface and under the scene's lines. */
+	private readonly bands = new Graphics();
+	/** Fades the bands as one layer, so one is as faint where its stretches meet. */
+	private readonly bandFade = fade();
 	private readonly trail = new Graphics();
-	private readonly trailFade = new AlphaFilter();
+	private readonly trailFade = fade();
 	/** The scene's lines, over the surface and under its marks: every rim under every line's ink. */
 	private readonly lineRims = new Container();
 	private readonly lineInks = new Container();
@@ -207,6 +226,13 @@ export class MapRenderer {
 	private readonly labels = new LabelRenderer();
 	/** The names whose labels are not drawn for now, by their entities' ids. */
 	private hiddenLabels: ReadonlySet<string> = new Set();
+	/** The labels of what is selected, over the same labels in the map's own ink. */
+	private readonly chosenLabels = new LabelRenderer();
+	private chosen: { labels: readonly LabelItem[]; ink: string; halo: string } = {
+		labels: [],
+		ink: '',
+		halo: '',
+	};
 	/**
 	 * Labels not on the map yet, over the rest, where they would stand: a name taken in hand, or
 	 * one the map has no room for.
@@ -214,7 +240,7 @@ export class MapRenderer {
 	private readonly previewLabels = new LabelRenderer();
 	private previewed: readonly LabelItem[] = [];
 	/** Fades the labels not on the map yet as one layer, so each glyph's halo and ink fade as one. */
-	private readonly previewFade = new AlphaFilter();
+	private readonly previewFade = fade();
 	/** The sheet a print is laid on, flat over everything the map draws: its marks, then its words. */
 	private readonly sheetMarks = new Graphics();
 	private readonly sheetLabels = new LabelRenderer(EVERY_SIZE);
@@ -225,7 +251,7 @@ export class MapRenderer {
 	private placedMarks = new WeakMap<MarkItem, Placed>();
 	/** Marks not yet on the map, faded together as one layer. */
 	private readonly ghost = new Graphics();
-	private readonly ghostFade = new AlphaFilter();
+	private readonly ghostFade = fade();
 	/** The colors of the scene drawn: what marks over it are drawn in. */
 	private palette: ResolvedPalette | undefined;
 	private readonly grid = new Graphics();
@@ -249,11 +275,13 @@ export class MapRenderer {
 		this.ghost.filters = [this.ghostFade];
 		this.map.addChild(
 			this.content,
+			this.bands,
 			this.lineRims,
 			this.lineInks,
 			this.outlines,
 			this.markLayer,
 			this.labels.container,
+			this.chosenLabels.container,
 			this.previewLabels.container,
 		);
 		// The grid stops at the world's edge, under the sheet's words and marks.
@@ -310,6 +338,7 @@ export class MapRenderer {
 	/** The faces the scene's labels are set in: without them none is drawn. */
 	setFaces(faces: FaceSet): void {
 		this.labels.setFaces(faces);
+		this.chosenLabels.setFaces(faces);
 		this.previewLabels.setFaces(faces);
 		this.sheetLabels.setFaces(faces);
 		if (this.scene && this.palette) this.drawSheet(this.scene, this.palette);
@@ -327,6 +356,15 @@ export class MapRenderer {
 		// A filter draws its layer apart first: none unless there is something to fade.
 		const faded = alpha < 1 && labels.length > 0;
 		this.previewLabels.container.filters = faded ? [this.previewFade] : null;
+		this.redrawLabels();
+	}
+
+	/**
+	 * Draws these of the map's labels in another ink and halo, each given as `#rrggbb`, until
+	 * told otherwise: the names of what is selected.
+	 */
+	setChosenLabels(labels: readonly LabelItem[], ink: string, halo: string): void {
+		this.chosen = { labels, ink, halo };
 		this.redrawLabels();
 	}
 
@@ -450,6 +488,20 @@ export class MapRenderer {
 			LOCAL_UNIT_M,
 			palette,
 			this.hiddenLabels,
+			scene.overview,
+		);
+		const { labels: chosen, ink, halo } = this.chosen;
+		const lit = chosen.flatMap(({ color, halo: own }) => [
+			...(own ? [[own.color, halo]] : []),
+			[color, ink],
+		]);
+		this.chosenLabels.draw(
+			chosen,
+			scene.terrain.liftPerM,
+			this.origin,
+			LOCAL_UNIT_M,
+			{ ...palette, ...Object.fromEntries(lit) },
+			this.hiddenLabels,
 		);
 		this.previewLabels.draw(
 			this.previewed,
@@ -565,6 +617,15 @@ export class MapRenderer {
 		this.applyView();
 	}
 
+	/**
+	 * How far the scene's overview has taken the place of its names as set, from 0 to 1: the
+	 * names of its largest areas alone, round their middles, as a view from afar shows them.
+	 */
+	setOverview(share: number): void {
+		this.labels.setOverview(share);
+		this.requestRender();
+	}
+
 	setGrid(grid: GridOverlay | undefined): void {
 		this.gridSpec = grid;
 		this.drawGrid();
@@ -590,6 +651,12 @@ export class MapRenderer {
 			}
 		}
 		if (holes) trail.cut();
+		const bands = this.bands.clear();
+		this.bandFade.alpha = style.bandAlpha;
+		// A filter draws its layer apart first: none unless there is something to fade.
+		this.bands.filters = overlay.bands?.length ? [this.bandFade] : null;
+		for (const band of overlay.bands ?? [])
+			this.drawOutline(bands, { ...band, rings: [], alpha: 1 });
 		const outlines = this.outlines.clear();
 		for (const outline of overlay.outlines ?? []) this.drawOutline(outlines, outline);
 		this.drawGhosts(g, overlay.marks ?? [], style);
@@ -667,6 +734,7 @@ export class MapRenderer {
 		this.lineParts.destroy();
 		this.markParts.destroy();
 		this.labels.destroy();
+		this.chosenLabels.destroy();
 		this.previewLabels.destroy();
 		this.sheetLabels.destroy();
 		this.surface.destroy();
@@ -765,6 +833,7 @@ export class MapRenderer {
 		const scale = this.view.pixelsPerMeter * LOCAL_UNIT_M;
 		this.world.scale.set(scale);
 		this.labels.setScale(scale);
+		this.chosenLabels.setScale(scale);
 		this.previewLabels.setScale(scale);
 		this.sheetLabels.setScale(scale);
 		this.world.position.set(

@@ -1,7 +1,8 @@
 <!--
 	What a glance at a named thing tells of it, under its name wherever it is pointed at (the cue on
-	the map, a mention's preview): its description's start, then its first facts. Each part has a
-	rule across the box above it, so the box gives it the room of its own margins.
+	the map, a link's preview in Details): its description's first lines, then its first facts, so
+	a long description leaves the box no taller. Each part has a rule across the box above it, so
+	the box gives it the room of its own margins.
 -->
 <script lang="ts">
 	import type { NamedEntity } from '@map/doc';
@@ -17,7 +18,7 @@
 </script>
 
 {#if entity.description}
-	<div class="-mx-2 mt-1 line-clamp-6 max-w-68 border-t px-2 pt-1 leading-4" data-slot="summary-description">
+	<div class="-mx-2 mt-1 line-clamp-4 max-w-68 border-t px-2 pt-1 leading-4" data-slot="summary-description">
 		<DescriptionText {editor} parts={entity.description} compact />
 	</div>
 {/if}

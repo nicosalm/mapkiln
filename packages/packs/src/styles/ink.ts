@@ -87,23 +87,28 @@ const SYMBOLS: Record<string, readonly SymbolShape[]> = {
 const DOT_MM = 0.001;
 
 /**
- * Routes are lines in the marks' ink, each on a rim of paper (the owner's pick of three
- * renders, 2026-11-26): a road is a solid line, a trail a finer one in dashes. Over a lake
- * or the sea a road runs in dashes and a trail in sparse dots.
+ * A road is a pale track between two edges in the marks' ink, told by them from a coast, a
+ * river and a trail (Nico's pick of four renders, 2026-12-21); a trail is a fine line in dashes
+ * on a rim of paper. Over a lake or the sea a road runs in dashes of ink and a trail in sparse dots.
  */
 const ROUTES: Record<string, LineStyle> = {
 	road: {
-		widthMm: 0.17,
-		color: 'symbol',
-		rim: { widthMm: MARK_RIM_MM, color: 'symbol-halo' },
-		afloatDashMm: [0.5, 0.4],
+		widthMm: 0.18,
+		color: 'symbol-halo',
+		rim: { widthMm: 0.1, color: 'symbol' },
+		afloat: {
+			dashMm: [0.5, 0.4],
+			widthMm: 0.17,
+			color: 'symbol',
+			rim: { widthMm: 0.1, color: 'symbol-halo' },
+		},
 	},
 	trail: {
 		widthMm: 0.12,
 		color: 'symbol',
-		rim: { widthMm: MARK_RIM_MM, color: 'symbol-halo' },
+		rim: { widthMm: 0.1, color: 'symbol-halo' },
 		dashMm: [0.5, 0.3],
-		afloatDashMm: [DOT_MM, 0.5],
+		afloat: { dashMm: [DOT_MM, 0.5] },
 	},
 };
 
@@ -144,15 +149,14 @@ const SHEET: SheetStyle = {
 	},
 };
 
+/** A bridge's parapets and posts are in the ink of the road's edges, by day and by night (Nico's pick, 2026-12-21). */
 const BRIDGE: BridgeStyle = {
-	gapMm: 0.55,
-	railMm: MARK_LINE_MM,
-	pastMm: 0.25,
+	parapetMm: 0.05,
+	postMm: 0.14,
+	pastMm: 0.28,
 	leastMm: 0.8,
-	flareMm: 0.25,
-	rimMm: MARK_RIM_MM,
+	clearMm: 0.9,
 	color: 'symbol',
-	rim: 'symbol-halo',
 };
 
 export const inkStyle: StylePack = {

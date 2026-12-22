@@ -6,9 +6,9 @@ import { type Point, worldToScreen } from '../editor/view';
 
 const HALF = 0.5;
 
-/** The label the latest scene sets for a name, by its entity's id. */
+/** The label the map shows for a name at the view's magnification, by its entity's id. */
 export function labelOf(editor: Editor, id: string): LabelItem | undefined {
-	return editor.scene?.labels?.find(({ provenance }) => provenance[0] === id);
+	return editor.shownLabels.find(({ provenance }) => provenance[0] === id);
 }
 
 /**

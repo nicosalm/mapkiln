@@ -32,6 +32,7 @@ import {
 	setLabelSize,
 	setNameBeside,
 	setNameReach,
+	setRouteClass,
 	setSheetParts,
 	setWorldSetting,
 	setWorldStyle,
@@ -125,6 +126,7 @@ import {
 	METERS_PER_MM,
 	MOUSE_PRESSURE,
 	OUTLINE_STEP_PX,
+	OVERVIEW_BELOW_MAGNIFICATION,
 	POINT_HIT_MIN_PX,
 	POINT_OUTLINE_GAP_PX,
 	POINT_OUTLINE_SIDES,
@@ -260,8 +262,12 @@ export interface Pointed {
 export interface ShownOutline {
 	rings: Ring[];
 	lines: Ring[];
+	/** How wide the lines themselves are drawn, rim and all, where that is known: a road's. */
+	lineWidthM?: number;
 	/** Whether it is what is selected or being named; otherwise it is only pointed at. */
 	chosen: boolean;
+	/** Set where it is neither, and shows only while the tool that paints its kind is in hand. */
+	resting?: true;
 }
 
 /**
@@ -1678,11 +1684,33 @@ export class Editor {
 	}
 
 	/**
+	 * Whether the map shows its overview at this magnification: the names of the largest areas
+	 * alone, each round the middle of its area, in place of every name as set. A map with none
+	 * of those names keeps the ones it has.
+	 */
+	get overviewShown(): boolean {
+		const named = (this.scene?.overview?.length ?? 0) > 0;
+		return named && this.view.magnification < OVERVIEW_BELOW_MAGNIFICATION;
+	}
+
+	/** The names the map shows at this magnification: those that can be pointed at, where they are read. */
+	get shownLabels(): readonly LabelItem[] {
+		return (this.overviewShown ? this.scene?.overview : this.scene?.labels) ?? [];
+	}
+
+	/** A name's own label where the map shows it now, or where the map sets it while it shows its overview. */
+	private labelOfName(id: string): LabelItem | undefined {
+		const own = nameLabelId(id);
+		const isOwn = (label: LabelItem) => label.id === own;
+		return this.shownLabels.find(isOwn) ?? this.scene?.labels?.find(isOwn);
+	}
+
+	/**
 	 * The label a point of the page is on, the uppermost first: one drawn, and drawn large enough
 	 * to read. A name too small to read is not drawn, and is no more there to point at.
 	 */
 	labelAt(page: Point): LabelItem | undefined {
-		const labels = this.scene?.labels ?? [];
+		const labels = this.shownLabels;
 		const liftPerM = this.scene?.terrain.liftPerM ?? 0;
 		const hidden = this.hiddenLabels;
 		// A name the map has no room for, drawn faded over it, is pointed at first.
@@ -1712,7 +1740,8 @@ export class Editor {
 	get renamedLabel(): LabelItem | undefined {
 		const naming = this.naming;
 		if (!naming || !('entityId' in naming)) return undefined;
-		return this.scene?.labels?.find(({ provenance }) => provenance[0] === naming.entityId);
+		const named = ({ provenance }: LabelItem) => provenance[0] === naming.entityId;
+		return this.shownLabels.find(named) ?? this.scene?.labels?.find(named);
 	}
 
 	/** The middle of what a label covers, where it is drawn on the page. */
@@ -1852,6 +1881,13 @@ export class Editor {
 		];
 	}
 
+	/** The labels of what is selected, each of a long line's: they are lit with its outline. */
+	get chosenLabels(): readonly LabelItem[] {
+		const id = this.selectedId ?? this.#selectedRoute?.entityId;
+		if (id === undefined) return [];
+		return this.shownLabels.filter(({ provenance }) => provenance[0] === id);
+	}
+
 	/** The round a name on open water reaches over, as it is outlined while it is drawn. */
 	private reachShown({ x, y, radiusM }: { x: number; y: number; radiusM: number }): ShownOutline {
 		const ring = new Float64Array(REACH_DRAFT_SIDES * 2);
@@ -1915,7 +1951,9 @@ export class Editor {
 		const found = await this.#engine.zones(this.world.summary.id, this.outlineStepM);
 		if (!this.paintsZones) return;
 		this.zoneOutlines = found.flatMap((zone) =>
-			zone.entityId === undefined ? [] : [{ ...this.shown(zone, false), entityId: zone.entityId }],
+			zone.entityId === undefined
+				? []
+				: [{ ...this.shown(zone, false), resting: true, entityId: zone.entityId }],
 		);
 	}
 
@@ -2004,9 +2042,7 @@ export class Editor {
 			return;
 		}
 		this.select(id);
-		const label = isPoint(entity.type)
-			? undefined
-			: this.scene?.labels?.find(({ provenance }) => provenance[0] === id);
+		const label = isPoint(entity.type) ? undefined : this.labelOfName(id);
 		this.centerOn(label ? this.labelPage(label) : this.pageOf(this.standing(entity)));
 	}
 
@@ -2424,10 +2460,9 @@ export class Editor {
 		this.nameHold = { id };
 	}
 
-	/** A name's own label in the latest scene: the first it is set as, not one of its repeats. */
+	/** A name's own label in the latest scene, where it is read now: the first it is set as, not one of its repeats. */
 	nameLabel(id: string): LabelItem | undefined {
-		const own = nameLabelId(id);
-		return this.scene?.labels?.find((label) => label.id === own);
+		return this.labelOfName(id);
 	}
 
 	/**
@@ -3030,7 +3065,12 @@ export class Editor {
 	/** A route's line where it is drawn on the page, as an outline. */
 	private shownRoute(id: string, chosen: boolean): ShownOutline {
 		const drawn = this.#drawnRoutes.find((route) => route.id === id);
-		return { rings: [], lines: drawn?.runs.map(({ page }) => page) ?? [], chosen };
+		return {
+			rings: [],
+			lines: drawn?.runs.map(({ page }) => page) ?? [],
+			...(drawn ? { lineWidthM: drawn.widthM } : {}),
+			chosen,
+		};
 	}
 
 	/** Selects a route; none lets go of whatever is selected. */
@@ -3109,6 +3149,28 @@ export class Editor {
 		const { routes } = this.content;
 		const cls = routes.classes.find((each) => each.id === classId);
 		return { label: cls?.label ?? routes.label, noun: cls?.noun ?? routes.noun };
+	}
+
+	/** The class a route changes to: the pack's next after its own, round to the first. None where there is no other. */
+	otherRouteClass(id: string): RouteClass | undefined {
+		const { classes } = this.content.routes;
+		const own = this.#routeById.get(id)?.classId;
+		const at = classes.findIndex((each) => each.id === own);
+		return classes.length > 1 ? classes[(at + 1) % classes.length] : undefined;
+	}
+
+	/** Changes a route into its other class, a road into a trail: one undo step. */
+	changeRouteClass(id: string): void {
+		const other = this.otherRouteClass(id);
+		if (!other || !this.canEdit || !this.#routeById.has(id)) return;
+		setRouteClass(this.world.session, { featureId: id, classId: other.id });
+	}
+
+	/** Changes the selected road, whose bar is showing, into its other class: its key's action. */
+	changeBarRoute(): void {
+		if (this.#barsShown && this.selectedRouteId !== undefined) {
+			this.changeRouteClass(this.selectedRouteId);
+		}
 	}
 
 	/** Takes a route off the map: one undo step. Its bridges go with it, being nothing kept. */

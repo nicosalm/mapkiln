@@ -24,6 +24,11 @@ export interface RoutingProfile {
 	 * while there is land to keep to, and is still found where there is none.
 	 */
 	waterCost: number;
+	/**
+	 * What the densest cover adds to a stretch through it, in times its length: a way goes round
+	 * a wood where that is not much farther, and through it where it is.
+	 */
+	coverCost: number;
 }
 
 export interface RouteGenerator {
@@ -41,6 +46,15 @@ export interface RouteGenerator {
 	roundMm: number;
 	/** A rounded corner is drawn through this many points. */
 	roundPoints: number;
+	/** A rounded corner may leave the stroke's reach by this much on paper, where the reach itself bends sharply. */
+	roundPastMm: number;
+	/**
+	 * Water narrower than this on paper is a brook: a way runs over it wherever it comes to it,
+	 * without a bridge, where a river is crossed at the place found for it.
+	 */
+	brookMm: number;
+	/** The whole way is eased over this far to either side of each of its points, on paper: no kink is left in it. */
+	easeMm: number;
 	/**
 	 * Where the ground is level and no water is near, a way wanders aside from the line it was
 	 * found on, as far as this on paper: bends on bends, `wanderBends` sizes in all, each half as
@@ -57,13 +71,30 @@ export const routeGenerator: RouteGenerator = {
 	stepMm: 0.3,
 	leastCorridorMm: 1,
 	straightenWithin: 0.02,
-	roundMm: 2.5,
+	roundMm: 4,
 	roundPoints: 16,
-	wanderMm: 0.5,
-	wanderWavelengthMm: 6,
+	roundPastMm: 1.2,
+	brookMm: 0.1,
+	easeMm: 2,
+	wanderMm: 1.3,
+	wanderWavelengthMm: 7,
 	wanderBends: 2,
 	profiles: {
-		road: { easyGrade: 0.03, steepestCost: 40, bridgeMm: 3, bridgeOfWidth: 20, waterCost: 12 },
-		trail: { easyGrade: 0.08, steepestCost: 25, bridgeMm: 1.5, bridgeOfWidth: 30, waterCost: 20 },
+		road: {
+			easyGrade: 0.03,
+			steepestCost: 40,
+			bridgeMm: 3,
+			bridgeOfWidth: 20,
+			waterCost: 12,
+			coverCost: 4,
+		},
+		trail: {
+			easyGrade: 0.08,
+			steepestCost: 25,
+			bridgeMm: 1.5,
+			bridgeOfWidth: 30,
+			waterCost: 20,
+			coverCost: 4,
+		},
 	},
 };

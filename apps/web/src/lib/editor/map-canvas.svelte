@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { type StrokeSample, type Summit, strokeShape } from '@map/engine';
-	import { MapRenderer, type Outline } from '@map/render-pixi';
+	import { type Band, MapRenderer, type Outline } from '@map/render-pixi';
 	import type { ColorScheme } from '@map/scene';
 	import { markReachM } from '@map/scene';
 	import { SITE } from '@map/shared';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { onMount } from 'svelte';
+	import { Tween } from 'svelte/motion';
 	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
-	import { type CanvasTokens, readCanvasTokens, toHex } from '../theme/canvas-tokens';
+	import { type CanvasTokens, readCanvasTokens, readDurationMs, toCss, toHex } from '../theme/canvas-tokens';
 	import { shownScheme } from '../theme/scheme';
 	import BendHandles from './bend-handles.svelte';
 	import {
@@ -73,14 +74,19 @@
 	/**
 	 * The outline of what is selected or pointed at is a line with a halo of the theme's
 	 * opposite tone under it, so it holds on water and land of any color; what is only
-	 * pointed at is drawn finer and fainter.
+	 * pointed at is drawn finer and fainter in the same color, as what a click would select.
 	 */
 	const OUTLINE = {
 		chosen: { widthPx: 2, alpha: 1 },
-		pointed: { widthPx: 1.25, alpha: 0.8 },
+		pointed: { widthPx: 1.5, alpha: 0.75 },
 		haloPx: 2,
 		haloAlpha: 0.7,
 	} as const;
+	/**
+	 * A road, a trail or a river is lit by a band under it, this far past its ink and rim on either side:
+	 * a line over it would hide its ink, and a trail's dashes.
+	 */
+	const BAND = { chosenPx: 2.5, pointedPx: 1.5, alpha: 0.7 } as const;
 	/** The ways the arrow keys move the keyboard's pointer. */
 	const KEY_MOVES: Record<string, readonly [number, number]> = {
 		ArrowLeft: [-1, 0],
@@ -147,6 +153,12 @@
 	const scheme = $derived(shownScheme());
 	const activeTool = $derived(spaceHeld ? toolById('pan') : toolById(editor.tool));
 	const ppm = $derived(editor.pixelsPerMeter);
+	const hasScene = $derived(editor.scene !== undefined);
+	const overviewShown = $derived(editor.overviewShown);
+	/** How far the overview has taken the place of the names as set, from 0 to 1. */
+	const overview = new Tween(0);
+	/** Whether the map has been drawn since the canvas opened. */
+	let opened = false;
 	const insideWorld = $derived(cursor === undefined || editor.canPaintAt(cursor));
 	/** Whether a click now would do something: there is a thing to name, select or place a name on. */
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
@@ -157,6 +169,8 @@
 	const grabs = $derived.by(() => {
 		if (!cursor || !editor.canEdit || activeTool.peaks || !toolAims(activeTool)) return false;
 		if (editor.markAt(cursor, false)) return true;
+		// The overview sets each name round the middle of its area wherever it is put, so there a name stays put.
+		if (editor.overviewShown) return false;
 		const named = editor.entity(editor.labelAt(cursor)?.provenance[0]);
 		return named !== undefined && (isArea(named.type) || editor.takesInHand(named.type));
 	});
@@ -279,7 +293,7 @@
 		const label = naming && !mark ? editor.labelAt(worldPoint(event)) : undefined;
 		const peak = pointing && activeTool.peaks ? editor.peaks.pointed : undefined;
 		const bend = pointing && activeTool.points && !mark && !label ? editor.bendAt(worldPoint(event)) : undefined;
-		const named = editor.entity(label?.provenance[0]);
+		const named = editor.overviewShown ? undefined : editor.entity(label?.provenance[0]);
 		const middle = label && editor.labelMiddle(label);
 		drag = {
 			kind: painting ? 'paint' : drawing ? 'route' : measuring ? 'measure' : pointing ? 'point' : 'pan',
@@ -608,20 +622,31 @@
 
 	/** An outline as the renderer draws it: its halo, then its line over that. */
 	function outlineOf(
-		{ rings, lines, chosen }: Editor['outlines'][number],
+		{ rings, chosen, resting }: Editor['outlines'][number],
 		colors: CanvasTokens,
 	): Outline[] {
+		if (rings.length === 0) return [];
 		const { widthPx, alpha } = chosen ? OUTLINE.chosen : OUTLINE.pointed;
 		return [
 			{
 				rings,
-				lines,
+				lines: [],
 				color: toHex(colors['surface-sunken']),
 				alpha: alpha * OUTLINE.haloAlpha,
 				widthPx: widthPx + OUTLINE.haloPx,
 			},
-			{ rings, lines, color: toHex(chosen ? colors.selection : colors.fg), alpha, widthPx },
+			{ rings, lines: [], color: toHex(resting ? colors.fg : colors.selection), alpha, widthPx },
 		];
+	}
+
+	/** The band along a line of the map, such as a road, that is selected or pointed at. */
+	function bandOf(
+		{ lines, lineWidthM = 0, chosen }: Editor['outlines'][number],
+		colors: CanvasTokens,
+	): Band[] {
+		if (lines.length === 0) return [];
+		const pastPx = chosen ? BAND.chosenPx : BAND.pointedPx;
+		return [{ lines, color: toHex(colors.selection), widthPx: lineWidthM * ppm + 2 * pastPx }];
 	}
 
 	onMount(() => {
@@ -696,6 +721,12 @@
 	});
 
 	$effect(() => {
+		if (!tokens) return;
+		const labels = stagePoints(editor.stage) ? editor.chosenLabels : [];
+		renderer?.setChosenLabels(labels, toCss(tokens.selection), toCss(tokens['surface-sunken']));
+	});
+
+	$effect(() => {
 		// A name in hand is drawn where it would stand; one the map has no room for, faded there.
 		const held = editor.previewLabels;
 		if (held.length > 0) renderer?.setPreviewLabels(held);
@@ -705,6 +736,17 @@
 	$effect(() => {
 		editor.viewport;
 		renderer?.setView({ centerX: editor.view.centerX, centerY: editor.view.centerY, pixelsPerMeter: ppm });
+	});
+
+	$effect(() => {
+		// The first map drawn shows the names it opens with at once; after that, one set fades into the other.
+		const durationMs = opened ? readDurationMs('duration-base') : 0;
+		overview.set(overviewShown ? 1 : 0, { duration: durationMs });
+		opened = hasScene;
+	});
+
+	$effect(() => {
+		renderer?.setOverview(overview.current);
 	});
 
 	$effect(() => {
@@ -772,11 +814,11 @@
 	$effect(() => {
 		if (!renderer || !tokens) return;
 		const colors = tokens;
+		const lit = [...(stagePoints(editor.stage) ? editor.outlines : []), ...editor.peaks.outlines];
 		renderer.setOverlay(
 			{
-				outlines: [...(stagePoints(editor.stage) ? editor.outlines : []), ...editor.peaks.outlines].flatMap(
-					(outline) => outlineOf(outline, colors),
-				),
+				outlines: lit.flatMap((outline) => outlineOf(outline, colors)),
+				bands: lit.flatMap((outline) => bandOf(outline, colors)),
 				cursor:
 					toolBrushes(activeTool) && cursor && insideWorld
 						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
@@ -797,6 +839,7 @@
 				cursorColor: toHex(tokens.fg),
 				trailColor: toHex(tokens.fg),
 				trailAlpha: TRAIL_ALPHA,
+				bandAlpha: BAND.alpha,
 				cursorWidthPx: CURSOR_WIDTH_PX,
 				measureColor: toHex(tokens.fg),
 				measureWidthPx: MEASURE_WIDTH_PX,

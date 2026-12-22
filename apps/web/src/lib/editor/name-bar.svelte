@@ -22,6 +22,7 @@
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { isLine, isPoint } from './names';
+	import RouteClassButton from './route-class-button.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
 	import { nextScale } from './sizes';
@@ -81,6 +82,10 @@
 	>
 		<ToolButton label={removeLabel} icon={Trash2Icon} side="top" onclick={() => editor.removeSelected()} />
 		<Separator orientation="vertical" class={GROUP_GAP} />
+		{#if editor.selectedRouteId !== undefined}
+			<RouteClassButton {editor} routeId={editor.selectedRouteId} />
+			<Separator orientation="vertical" class={GROUP_GAP} />
+		{/if}
 		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->
 		<ToolButton
 			label={hidden ? 'Show name' : 'Hide name'}

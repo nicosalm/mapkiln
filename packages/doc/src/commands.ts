@@ -1145,6 +1145,24 @@ export function setRouteBends(session: Session, { featureId, vias }: RouteBends)
 }
 
 /**
+ * Makes a route one of another class, a trail of a road: one undo step, and none where it is of
+ * that class already. Its stroke, its bends, its ends and its name stay.
+ */
+export function setRouteClass(
+	session: Session,
+	{ featureId, classId }: { featureId: string; classId: string },
+): void {
+	const { doc } = session;
+	const feature = featuresMap(doc).get(featureId);
+	if (!(feature instanceof Y.Map) || feature.get(FEATURE_KEYS.kind) !== ROUTE) {
+		throw new InvalidCommandError('There is no such route');
+	}
+	if (!validClass(classId)) throw new InvalidCommandError('Unknown class of route');
+	if (feature.get(FEATURE_KEYS.class) === classId) return;
+	doc.transact(() => feature.set(FEATURE_KEYS.class, classId), session.origin);
+}
+
+/**
  * Takes a route off the map: one undo step. Its bridges go with it, being nothing kept, and
  * its name, which names nothing else.
  */

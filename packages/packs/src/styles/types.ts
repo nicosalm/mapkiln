@@ -104,6 +104,12 @@ export interface LabelStyle {
 	gapMm: number;
 	/** No two names come nearer each other than this. */
 	spacingMm: number;
+	/**
+	 * What a view from afar shows in place of every name: the names of the classes of area listed
+	 * here, each round the middle of its area, by its class's rule in `areas` but for what is
+	 * given here, and no two nearer each other than its own spacing.
+	 */
+	overview: { areas: Record<string, Partial<AreaLabelStyle>>; spacingMm: number };
 }
 
 /** Where along a line its name runs: beside it, above or below, or over it. */
@@ -175,10 +181,10 @@ export interface AreaLabelStyle {
 	overflow?: number;
 	/**
 	 * Where its area has no room for it at its size, a name is set smaller a step at a time, down
-	 * to this size in points, its spacing closing up as far as `trackingEm`; at the smallest it
-	 * runs on past its area's ends, straight, as far as it needs. Absent, it keeps its size.
+	 * to this size in points, its spacing closing up as far as `trackingEm`; where it `runsOn`, it
+	 * then runs on past its area's ends, straight, as far as it needs. Absent, it keeps its size.
 	 */
-	smallest?: { sizePt: number; trackingEm: number };
+	smallest?: { sizePt: number; trackingEm: number; runsOn: boolean };
 	color: ColorRole;
 	/** A halo round the glyphs: none on water, where a name lies over nothing else. */
 	halo?: { color: ColorRole; widthMm: number; opacity: number };
@@ -213,27 +219,29 @@ export interface LineStyle {
 	rim?: { widthMm: number; color: ColorRole };
 	/** Dashes: how long each is, and the gap after it. A solid line without. */
 	dashMm?: readonly [number, number];
-	/** The dashes of the stretches that run over a lake or the sea: those are told apart by them. */
-	afloatDashMm: readonly [number, number];
+	/**
+	 * How the stretches that run over a lake or the sea are drawn otherwise: they are told apart
+	 * by their dashes.
+	 */
+	afloat: { dashMm: readonly [number, number] } & Partial<
+		Pick<LineStyle, 'widthMm' | 'color' | 'rim'>
+	>;
 }
 
 /**
- * A bridge: two rails, one either side of the way, across the water and a little past it,
- * each turned outward at its ends.
+ * A bridge: a parapet along either edge of the road, over the water and a little past it, with
+ * a post at each end. The road between them is drawn as it is anywhere.
  */
 export interface BridgeStyle {
-	/** How far apart the rails stand, middle to middle, and how thick each is. */
-	gapMm: number;
-	railMm: number;
-	/** A rail runs this far past the water on either bank, and is at least this long in all. */
+	/** How far a parapet stands out from the road's edge, and how long and deep each post is. */
+	parapetMm: number;
+	postMm: number;
+	/** A parapet runs this far past the water on either bank, and is at least this long in all. */
 	pastMm: number;
 	leastMm: number;
-	/** How long the turned-out end of a rail is. */
-	flareMm: number;
-	/** A rim of paper this wide stands round the rails. */
-	rimMm: number;
+	/** No bridge stands nearer an end of its road than this: a town's mark there would cover it. */
+	clearMm: number;
 	color: ColorRole;
-	rim: ColorRole;
 }
 
 /**

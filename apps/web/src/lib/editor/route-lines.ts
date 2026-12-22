@@ -18,6 +18,8 @@ export interface DrawnRoute {
 	/** The route's feature. */
 	id: string;
 	runs: DrawnRun[];
+	/** How wide its line is, its rim on either side included. */
+	widthM: number;
 	/** What its line covers of the page. */
 	bounds: Bounds;
 }
@@ -36,7 +38,7 @@ export interface OnRoute {
 /** The routes a scene draws, in the order they are drawn: the last lies uppermost. */
 export function drawnRoutes(lines: readonly LineItem[], liftPerM: number): DrawnRoute[] {
 	const routes = new Map<string, DrawnRoute>();
-	for (const { provenance, runs } of lines) {
+	for (const { provenance, look, runs } of lines) {
 		const [id] = provenance;
 		if (id === undefined) continue;
 		let route = routes.get(id);
@@ -44,6 +46,7 @@ export function drawnRoutes(lines: readonly LineItem[], liftPerM: number): Drawn
 			route = {
 				id,
 				runs: [],
+				widthM: look.widthM + 2 * (look.rim?.widthM ?? 0),
 				bounds: {
 					minX: Number.POSITIVE_INFINITY,
 					minY: Number.POSITIVE_INFINITY,

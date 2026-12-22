@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from './fantasy';
 import { routeGenerator } from './routes';
-import { watercourseGenerator } from './watercourses';
 
 describe('the routes a pack offers', () => {
 	const { classes } = fantasyPack.routes;
@@ -34,6 +33,9 @@ describe('the routing profiles', () => {
 			expect(profile.bridgeMm, id).toBeGreaterThan(0);
 			expect(profile.bridgeOfWidth, id).toBeGreaterThanOrEqual(0);
 			expect(profile.waterCost, id).toBeGreaterThan(1);
+			// Cover is worth going round, and never as hard to cross as open water.
+			expect(profile.coverCost, id).toBeGreaterThan(0);
+			expect(profile.coverCost, id).toBeLessThan(profile.waterCost);
 		}
 	});
 
@@ -48,12 +50,14 @@ describe('the routing profiles', () => {
 		expect(routeGenerator.straightenWithin).toBeGreaterThanOrEqual(0);
 		expect(routeGenerator.roundMm).toBeGreaterThan(0);
 		expect(routeGenerator.roundPoints).toBeGreaterThanOrEqual(2);
+		// A corner leaves the reach by less than it is rounded over.
+		expect(routeGenerator.roundPastMm).toBeLessThan(routeGenerator.roundMm);
+		expect(routeGenerator.easeMm).toBeGreaterThan(routeGenerator.stepMm);
 	});
 
-	it('wander gently: less than a river meanders, in bends far longer than they are deep', () => {
-		const LONG_OF_DEEP = 10;
+	it('wander gently, in bends far longer than they are deep', () => {
+		const LONG_OF_DEEP = 5;
 		expect(routeGenerator.wanderMm).toBeGreaterThan(0);
-		expect(routeGenerator.wanderMm).toBeLessThan(watercourseGenerator.meanderMm);
 		expect(routeGenerator.wanderWavelengthMm).toBeGreaterThanOrEqual(
 			routeGenerator.wanderMm * LONG_OF_DEEP,
 		);

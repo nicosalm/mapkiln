@@ -1,7 +1,7 @@
-import { fantasyPack, inkStyle } from '@map/packs';
+import { fantasyPack, inkStyle, routeGenerator } from '@map/packs';
 import { groundSource, type LineItem, seenGroundY } from '@map/scene';
 import { describe, expect, it } from 'vitest';
-import { nearestCourse } from './course-water';
+import { BRIDGES } from './bridges';
 import { createCaches, type DeriveInput, deriveMap } from './derive';
 import {
 	archipelagoRoutes,
@@ -11,7 +11,7 @@ import {
 	FIXTURE_FRAME,
 	FIXTURE_METERS_PER_MM,
 } from './fixtures';
-import type { RouteEnd, RouteFeature } from './route-items';
+import { ROUTE_ITEMS, type RouteEnd, type RouteFeature } from './route-items';
 import { inputDigest } from './scene-snapshot';
 import { circle, op } from './test-fixtures';
 
@@ -106,26 +106,30 @@ describe('the routes of a derived world', () => {
 		expect(taken).toBeLessThan(straight / 2);
 	});
 
-	it('bridges every watercourse a road crosses, where the way meets the water', () => {
-		const courses = caches.watercourses.last?.watershed.courses ?? [];
+	it('bridges every watercourse a road crosses but a brook, and none at its very end', () => {
+		const { clearMm } = inkStyle.bridge;
 		const bridges = (scene.marks ?? []).filter(({ id }) => id.startsWith('bridge/'));
 		expect(bridges.length).toBeGreaterThan(0);
+		let passedOver = 0;
 		for (const route of routes) {
 			const own = bridges.filter(({ provenance }) => provenance[0] === route.id);
-			const crossed = caches.routes.kept.get(route.id)?.way?.crossings ?? [];
-			// A bridge to each crossing in sight, and no other.
-			expect(own.length).toBeLessThanOrEqual(crossed.length);
-			for (const bridge of own) {
-				expect(bridge.id).toMatch(new RegExp(`^bridge/${route.id}/\\d+$`));
-				const water = nearestCourse(courses, FIXTURE_FRAME.quantumM, bridge.x, bridge.y, 0);
-				expect(water, bridge.id).toBeDefined();
-				expect(bridge.shapes.length).toBeGreaterThan(0);
-			}
+			const kept = caches.routes.kept.get(route.id);
+			const wanted = (kept?.way?.crossings ?? []).flatMap((crossing, index) => {
+				const fromEndM = Math.min(crossing.alongM, (kept?.lengthM ?? 0) - crossing.alongM);
+				const needsOne =
+					crossing.widthM >= routeGenerator.brookMm * FIXTURE_METERS_PER_MM &&
+					fromEndM >= clearMm * FIXTURE_METERS_PER_MM;
+				if (!needsOne) passedOver += 1;
+				return needsOne ? [{ id: `bridge/${route.id}/${index}`, crossing }] : [];
+			});
+			expect(own.map(({ id }) => id)).toEqual(wanted.map(({ id }) => id));
+			own.forEach((bridge, k) => {
+				expect(bridge.x).toBeCloseTo(wanted[k]?.crossing.x ?? Number.NaN, 3);
+				expect(bridge.y).toBeCloseTo(wanted[k]?.crossing.y ?? Number.NaN, 3);
+			});
 		}
-		// The road over the range and the trail each cross water.
-		for (const route of [overRange, toLandmark]) {
-			expect(bridges.some(({ provenance }) => provenance[0] === route.id)).toBe(true);
-		}
+		// The road over the range begins at a stream and crosses a brook: it needs no bridge.
+		expect(passedOver).toBeGreaterThan(0);
 		// A bridge lies under the mark of a settlement: bridges come first among the marks.
 		const marks = scene.marks ?? [];
 		const firstPoint = marks.findIndex(({ id }) => id.startsWith('point/'));
@@ -144,40 +148,106 @@ describe('the routes of a derived world', () => {
 		expect(lineOf(scene.lines, `route/${toTown.id}/afloat`)).toBeUndefined();
 	});
 
-	it('lists what is in sight and no more: nearer ground hides the rest', () => {
-		const within = source.cellM / 4;
-		let hidden = 0;
+	it('runs over the water it crosses, never down into the bed, and meets the ground at both its ends', () => {
+		let over = 0;
 		for (const route of routes) {
+			const kept = caches.routes.kept.get(route.id);
 			const drawn = drawnOf(lineOf(scene.lines, `route/${route.id}`));
-			for (const { x, y, heightM } of drawn) {
-				// What is drawn there on the page is this very ground, not ground in front of it.
-				expect(Math.abs(seenGroundY(source, x, y - heightM * lift, lift) - y)).toBeLessThan(within);
+			for (const at of kept?.way?.crossings ?? []) {
+				const fromEndM = Math.min(at.alongM, (kept?.lengthM ?? 0) - at.alongM);
+				if (fromEndM < BRIDGES.gradeMm * FIXTURE_METERS_PER_MM) continue;
+				const [nearest] = drawn
+					.map((point) => ({ ...point, awayM: Math.hypot(point.x - at.x, point.y - at.y) }))
+					.sort((a, b) => a.awayM - b.awayM);
+				if (!nearest || nearest.awayM > 3_000) continue;
+				over += 1;
+				expect(nearest.heightM).toBeGreaterThan(source.heightAt(nearest.x, nearest.y));
 			}
-			for (const { x, y } of wayOf(route)) {
-				const pageY = y - source.heightAt(x, y) * lift;
-				if (seenGroundY(source, x, pageY, lift) - y > within) hidden += 1;
-			}
+			const [first] = drawn;
+			if (!first) continue;
+			expect(first.heightM).toBeCloseTo(source.heightAt(first.x, first.y), 0);
 		}
-		// The road over the range goes behind a peak on its way.
-		expect(hidden).toBeGreaterThan(0);
-		expect(lineOf(scene.lines, `route/${overRange.id}`)?.runs.length).toBeGreaterThan(1);
+		expect(over).toBeGreaterThan(0);
 	});
 
-	it('keeps each stretch’s dashes in step with the line before it', () => {
-		const line = lineOf(scene.lines, `route/${overRange.id}`);
-		const [first, second] = line?.runs ?? [];
-		expect(first?.fromM).toBe(0);
-		// The second stretch begins as far along as the first ran, and what is hidden between.
-		const ran = drawnOf({ runs: first ? [first] : [] } as unknown as LineItem).reduce(
-			(sum, at, k, all) => {
-				const before = all[k - 1];
-				if (!before) return sum;
-				const rise = (before.heightM - at.heightM) * lift;
-				return sum + Math.hypot(at.x - before.x, at.y - before.y + rise);
-			},
-			0,
-		);
-		expect(second?.fromM).toBeGreaterThan(ran);
+	describe('drawn with too narrow a band to go round a peak', () => {
+		const behind = { ...overRange, id: 'behind', corridorM: 12_000 };
+		const own = createCaches();
+		const { scene: peaked } = deriveMap({ ...input, routes: [behind] }, own);
+		const line = lineOf(peaked.lines, 'route/behind');
+
+		it('are listed where they are in sight and no more: nearer ground hides the rest', () => {
+			const within = source.cellM / 4;
+			const way = own.routes.kept.get('behind')?.way;
+			/** Whether nearer ground is drawn over the ground at a point. */
+			const covered = (x: number, y: number) =>
+				seenGroundY(source, x, y - source.heightAt(x, y) * lift, lift) - y > within;
+			// Drawn only where its ground is in sight, but through a break too short to read as one.
+			for (const run of line?.runs ?? []) {
+				let coveredM = 0;
+				const drawn = drawnOf({ runs: [run] } as unknown as LineItem);
+				drawn.forEach(({ x, y }, k) => {
+					const before = drawn[k - 1];
+					const stepM = before ? Math.hypot(x - before.x, y - before.y) : 0;
+					coveredM = covered(x, y) ? coveredM + stepM : 0;
+					expect(coveredM).toBeLessThan(ROUTE_ITEMS.leastHiddenMm * FIXTURE_METERS_PER_MM);
+				});
+			}
+			const points = way?.points ?? new Float64Array();
+			let hidden = 0;
+			for (let k = 0; k + 1 < points.length; k += 2) {
+				const [x = 0, y = 0] = points.subarray(k, k + 2);
+				if (covered(x, y)) hidden += 1;
+			}
+			expect(hidden).toBeGreaterThan(0);
+			expect(line?.runs.length).toBeGreaterThan(1);
+		});
+
+		// Regression: a road that went behind the ground for a single point of its way was drawn as two,
+		// the ends of both showing in the middle of it.
+		it('are broken only where they are hidden for longer than a break takes to read as one', () => {
+			const leastM = ROUTE_ITEMS.leastHiddenMm * FIXTURE_METERS_PER_MM;
+			let gaps = 0;
+			for (let k = -6; k <= 6; k++) {
+				const [ax = 0, ay = 0, bx = 0, by = 0] = overRange.path;
+				const shifted = Float64Array.from([ax, ay, bx + k * 15_000, by]);
+				const caches = createCaches();
+				const { scene: drawn } = deriveMap(
+					{ ...input, routes: [{ ...behind, path: shifted }] },
+					caches,
+				);
+				const runs = lineOf(drawn.lines, 'route/behind')?.runs ?? [];
+				runs.slice(1).forEach((run, r) => {
+					const before = drawnOf({ runs: [runs[r]] } as unknown as LineItem);
+					const ranM = before.reduce((sum, at, i) => {
+						const last = before[i - 1];
+						if (!last) return sum;
+						const rise = (last.heightM - at.heightM) * lift;
+						return sum + Math.hypot(at.x - last.x, at.y - last.y + rise);
+					}, 0);
+					gaps += 1;
+					// Each edge of a break is cut a little into the stretch that is hidden.
+					expect(run.fromM - ((runs[r]?.fromM ?? 0) + ranM)).toBeGreaterThan(leastM / 2);
+				});
+			}
+			expect(gaps).toBeGreaterThan(0);
+		});
+
+		it('keep each stretch’s dashes in step with the line before it', () => {
+			const [first, second] = line?.runs ?? [];
+			expect(first?.fromM).toBe(0);
+			// The second stretch begins as far along as the first ran, and what is hidden between.
+			const ran = drawnOf({ runs: first ? [first] : [] } as unknown as LineItem).reduce(
+				(sum, at, k, all) => {
+					const before = all[k - 1];
+					if (!before) return sum;
+					const rise = (before.heightM - at.heightM) * lift;
+					return sum + Math.hypot(at.x - before.x, at.y - before.y + rise);
+				},
+				0,
+			);
+			expect(second?.fromM).toBeGreaterThan(ran);
+		});
 	});
 
 	it('changes nothing of the surface, of where settlements stand, or of what marks them', {

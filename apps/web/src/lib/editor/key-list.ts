@@ -143,6 +143,11 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			],
 		},
 		{
+			id: 'road',
+			label: 'A selected road',
+			entries: [bound('Change to a trail or back', 'routeClass')],
+		},
+		{
 			id: 'bend',
 			label: 'A bend of a selected road',
 			entries: [

@@ -2,7 +2,9 @@
 // D80). Each glyph is a quad over its distance field in one atlas: ink where the field crosses
 // its middle, a halo a little further out, crisp at any magnification. Every label's halo is
 // drawn before any ink, so no glyph's halo covers another's ink. A name too small to read on
-// screen fades out; colors are uniforms, so another palette uploads nothing.
+// screen fades out; colors are uniforms, so another palette uploads nothing. Seen from afar, the
+// map shows its overview in place of its names as set: the two are drawn together, each glyph
+// told which it belongs to, and a uniform fades one into the other as the view is magnified.
 import {
 	type ColorRole,
 	GLYPH_STRIDE,
@@ -42,6 +44,11 @@ export interface Legibility {
 export const LABEL_LEGIBILITY = { fromPx: 4, fullPx: 5 } as const satisfies Legibility;
 /** Words drawn whole at any size, as a print shows them however small it is. */
 export const EVERY_SIZE: Legibility = { fromPx: -1, fullPx: 0 };
+/** Which of the map's two sets of names a glyph is drawn in: the names as set, both, or the overview alone. */
+const SET_ALONE = 0;
+const IN_BOTH = 1;
+const OVERVIEW_ALONE = 2;
+const HALF = 0.5;
 /** How many colors one draw of labels tells apart: the roles names are set in. */
 const COLOR_SLOTS = 8;
 /** Where a field does not change across a pixel, its edge is taken as this sharp: nothing is divided by nothing. */
@@ -60,11 +67,13 @@ in vec2 aPosition;
 in vec2 aUv;
 in vec4 aStyle;
 in float aCap;
+in float aSet;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 uniform float uPixelsPerLocal;
 uniform vec2 uLegible;
+uniform float uOverview;
 ${COLOR_UNIFORMS.map((name) => `uniform vec3 ${name};`).join('\n')}
 out vec2 vUv;
 out vec3 vInk;
@@ -85,7 +94,9 @@ void main() {
 	vInk = slot(aStyle.x);
 	vHalo = vec4(slot(aStyle.y), aStyle.z);
 	vHaloField = aStyle.w;
-	vShown = clamp((aCap * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
+	float legible = clamp((aCap * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
+	float seen = aSet < ${SET_ALONE + HALF} ? 1.0 - uOverview : aSet < ${IN_BOTH + HALF} ? 1.0 : uOverview;
+	vShown = legible * seen;
 }`;
 
 const FRAGMENT = `#version 300 es
@@ -303,6 +314,7 @@ export class LabelRenderer {
 			type: 'vec2<f32>',
 		},
 		uSpread: { value: FIELD_SPREAD_PX, type: 'f32' },
+		uOverview: { value: 0, type: 'f32' },
 	});
 	private readonly passes = [HALO_PASS, INK_PASS].map(
 		(pass) => new UniformGroup({ uPass: { value: pass, type: 'f32' } }),
@@ -336,11 +348,18 @@ export class LabelRenderer {
 		this.view.update();
 	}
 
+	/** How far the overview has taken the place of the names as set, from 0 to 1. */
+	setOverview(share: number): void {
+		this.view.uniforms.uOverview = share;
+		this.view.update();
+	}
+
 	/**
 	 * Draws labels about their ground, lifted by the tilt, in local units of `unitM` meters about
-	 * `origin`, leaving out the labels of the `hidden` names, by the ids of their entities.
-	 * Labels, tilt, origin and what is hidden the same as last time build nothing; the colors
-	 * are set either way.
+	 * `origin`, leaving out the labels of the `hidden` names, by the ids of their entities: the
+	 * names as set, and those the overview shows in their place. A name the overview sets just
+	 * as it is set is drawn once, in both. Labels, tilt, origin and what is hidden the same as
+	 * last time build nothing; the colors are set either way.
 	 */
 	draw(
 		labels: readonly LabelItem[],
@@ -349,9 +368,15 @@ export class LabelRenderer {
 		unitM: number,
 		palette: Readonly<Record<ColorRole, string>>,
 		hidden: ReadonlySet<string>,
+		overview: readonly LabelItem[] = [],
 	): void {
 		const roles = [
-			...new Set(labels.flatMap(({ color, halo }) => [color, ...(halo ? [halo.color] : [])])),
+			...new Set(
+				[...labels, ...overview].flatMap(({ color, halo }) => [
+					color,
+					...(halo ? [halo.color] : []),
+				]),
+			),
 		];
 		const key = [
 			liftPerM,
@@ -361,12 +386,26 @@ export class LabelRenderer {
 			roles.join(','),
 			[...hidden].sort().join(','),
 			...labels.map(({ id, key: drawn }) => `${id}:${drawn}`),
+			'overview',
+			...overview.map(({ id, key: drawn }) => `${id}:${drawn}`),
 		].join('|');
 		if (key !== this.built) {
 			this.built = key;
 			this.slots = roles.slice(0, COLOR_SLOTS);
+			const shown = ({ provenance }: LabelItem) => !hidden.has(provenance[0] ?? '');
+			const far = new Map(overview.filter(shown).map((label) => [label.id, label]));
+			const inBoth = new Set(
+				labels.filter((label) => far.get(label.id)?.key === label.key).map(({ id }) => id),
+			);
 			this.build(
-				labels.filter(({ provenance }) => !hidden.has(provenance[0] ?? '')),
+				[
+					...labels
+						.filter(shown)
+						.map((label) => ({ label, set: inBoth.has(label.id) ? IN_BOTH : SET_ALONE })),
+					...[...far.values()]
+						.filter(({ id }) => !inBoth.has(id))
+						.map((label) => ({ label, set: OVERVIEW_ALONE })),
+				],
 				liftPerM,
 				origin,
 				unitM,
@@ -384,7 +423,7 @@ export class LabelRenderer {
 	}
 
 	private build(
-		labels: readonly LabelItem[],
+		drawn: readonly { label: LabelItem; set: number }[],
 		liftPerM: number,
 		origin: { x: number; y: number },
 		unitM: number,
@@ -392,7 +431,7 @@ export class LabelRenderer {
 		this.clear();
 		this.builds += 1;
 		// Every field is in the atlas before any quad says where in it: the atlas may grow.
-		const fields: (Placed | undefined)[][] = labels.map((label) => {
+		const fields: (Placed | undefined)[][] = drawn.map(({ label }) => {
 			const face = this.faces.get(label.face as FaceId);
 			const placed: (Placed | undefined)[] = [];
 			for (let at = 0; at < label.glyphs.length; at += GLYPH_STRIDE) {
@@ -407,9 +446,10 @@ export class LabelRenderer {
 		const uvs = new Float32Array(glyphs * VERTICES_PER_GLYPH * 2);
 		const styles = new Float32Array(glyphs * VERTICES_PER_GLYPH * 4);
 		const caps = new Float32Array(glyphs * VERTICES_PER_GLYPH);
+		const sets = new Float32Array(glyphs * VERTICES_PER_GLYPH);
 		const indices = new Uint32Array(glyphs * INDICES_PER_GLYPH);
 		let quad = 0;
-		labels.forEach((label, index) => {
+		drawn.forEach(({ label, set }, index) => {
 			const face = this.faces.get(label.face as FaceId);
 			if (!face) return;
 			const anchor = labelAnchor(label, liftPerM);
@@ -453,6 +493,7 @@ export class LabelRenderer {
 					uvs[vertex * 2 + 1] = this.atlas.v(ay);
 					styles.set(style, vertex * 4);
 					caps[vertex] = cap;
+					sets[vertex] = set;
 				});
 				const first = quad * VERTICES_PER_GLYPH;
 				indices.set(
@@ -468,6 +509,7 @@ export class LabelRenderer {
 				aUv: uvs,
 				aStyle: { buffer: styles, format: 'float32x4' },
 				aCap: { buffer: caps, format: 'float32' },
+				aSet: { buffer: sets, format: 'float32' },
 			},
 			indexBuffer: indices,
 		});

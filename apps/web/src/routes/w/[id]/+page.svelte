@@ -496,6 +496,7 @@
 				[SHORTCUTS.barDefault]: run((editor) => editor.resetBar()),
 				[SHORTCUTS.details]: run((editor) => editor.toggleDetails()),
 				[SHORTCUTS.peakShape]: run((editor) => editor.toggleBarShape()),
+				[SHORTCUTS.routeClass]: run((editor) => editor.changeBarRoute()),
 				// Escape backs out of the innermost thing first: a press under way, a line measured,
 				// a thing's Details, what is being placed or is selected; only with nothing else does
 				// the panel close.

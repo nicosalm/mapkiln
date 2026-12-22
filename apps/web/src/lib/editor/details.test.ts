@@ -175,7 +175,7 @@ describe('a glance at a thing', () => {
 		expect(facts.map(({ label, value }) => [label, value])).toEqual([
 			['Also known as', 'The Ford'],
 			['Population', '12,500'],
-			['Ruler', 'Lady Wren'],
+			['Leadership', 'Lady Wren'],
 		]);
 		expect(summaryFacts(DEFAULT_CONTENT_PACK, [], HOLT, { type: 'settlement' }, ENTITIES)).toEqual(
 			[],

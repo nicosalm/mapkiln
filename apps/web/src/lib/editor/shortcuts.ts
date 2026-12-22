@@ -26,6 +26,8 @@ export const SHORTCUTS = {
 	/** A named thing's Details (PLAN D139): of what the pointer is on, else of what is selected. */
 	details: 'i',
 	peakShape: 'Shift+v',
+	/** Changes a selected road into a trail, and a trail into a road. */
+	routeClass: 'Shift+d',
 } as const;
 
 export type ShortcutAction = keyof typeof SHORTCUTS;

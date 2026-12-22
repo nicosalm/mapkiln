@@ -279,8 +279,11 @@ describe('sceneToSvg lines', () => {
 	const { light, dark } = inkStyle.palette;
 	const style = inkStyle.routes.road;
 	if (!style) throw new Error('the style draws roads');
+	const { color: track, rim } = style;
+	if (!rim) throw new Error('the style gives a road edges');
+	const edge = rim.color;
 	const widthM = style.widthMm * METERS_PER_MM;
-	const rimmedM = widthM + (style.rim?.widthMm ?? 0) * METERS_PER_MM * 2;
+	const rimmedM = widthM + rim.widthMm * METERS_PER_MM * 2;
 	const part = (svg: string, id: string) =>
 		svg.slice(svg.indexOf(`<g data-id="${id}">`)).split('</g>')[0] ?? '';
 
@@ -290,11 +293,11 @@ describe('sceneToSvg lines', () => {
 		expect(lines).toBeGreaterThan(svg.lastIndexOf('<image'));
 		expect(lines).toBeLessThan(svg.indexOf('<g data-id="marks">'));
 		const strokes = part(svg, `route/${road.id}`).match(/<polyline [^>]*>/g) ?? [];
-		// A road is a solid line: one stroke for the stretch of it in sight, in the marks' ink,
+		// A road is a solid line: one stroke for the stretch of it in sight, in its track's color,
 		// round at its ends.
 		expect(strokes).toHaveLength(1);
 		for (const stroke of strokes) {
-			expect(stroke).toContain(`stroke="${light.symbol}"`);
+			expect(stroke).toContain(`stroke="${light[track]}"`);
 			expect(stroke).toContain(`stroke-width="${widthM}"`);
 			expect(stroke).toContain('stroke-linecap="round"');
 			expect(stroke).toContain('fill="none"');
@@ -340,11 +343,11 @@ describe('sceneToSvg lines', () => {
 		).toBeGreaterThan(1);
 	});
 
-	it('lays the paper under every line before any line is inked, unbroken and wider than the line', () => {
+	it('lays every line’s rim before any line is drawn over it, unbroken and wider than the line', () => {
 		const svg = svgFor([island], towns, light, [road]);
 		const rims = part(svg, 'rims').match(/<polyline [^>]*>/g) ?? [];
 		expect(rims).toHaveLength(1);
-		expect(rims[0]).toContain(`stroke="${light['symbol-halo']}"`);
+		expect(rims[0]).toContain(`stroke="${light[edge]}"`);
 		expect(rims[0]).toContain(`stroke-width="${rimmedM}"`);
 		expect(svg.indexOf('<g data-id="rims">')).toBeLessThan(
 			svg.indexOf(`<g data-id="route/${road.id}">`),
@@ -384,8 +387,8 @@ describe('sceneToSvg lines', () => {
 	it('draws nothing of lines where no road was drawn, and follows the palette where one was', () => {
 		expect(svgFor([island], towns)).not.toContain('data-id="lines"');
 		const svg = svgFor([island], towns, dark, [road]);
-		expect(part(svg, `route/${road.id}`)).toContain(`stroke="${dark.symbol}"`);
-		expect(part(svg, 'rims')).toContain(`stroke="${dark['symbol-halo']}"`);
+		expect(part(svg, `route/${road.id}`)).toContain(`stroke="${dark[track]}"`);
+		expect(part(svg, 'rims')).toContain(`stroke="${dark[edge]}"`);
 	});
 
 	it('is deterministic', () => {

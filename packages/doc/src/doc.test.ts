@@ -32,6 +32,7 @@ import {
 	setNameBeside,
 	setNameReach,
 	setRouteBends,
+	setRouteClass,
 	setSheetParts,
 	setWorldSetting,
 	setWorldStyle,
@@ -2182,6 +2183,29 @@ describe('routes', () => {
 		expect(readWorld(doc).routes[0]?.vias).toEqual(BENDS);
 		session.undo.undo();
 		expect(readWorld(doc).routes[0]?.vias).toBeUndefined();
+	});
+
+	it('changes a road into a trail as one undo step, its stroke, bends, ends and name as they were', () => {
+		const { doc, session } = world();
+		drawRoute(session, { ...ROAD, from: FROM_HOLT, to: TO_SEAT });
+		setRouteBends(session, { featureId: ROAD.featureId, vias: Float64Array.from([0, 90_000]) });
+		nameRoute(session, { featureId: ROAD.featureId, entityId: 'e_way', name: 'Kings Way' });
+		const [before] = readWorld(doc).routes;
+		const steps = session.undo.undoStack.length;
+		setRouteClass(session, { featureId: ROAD.featureId, classId: 'trail' });
+		expect(readWorld(doc).routes).toEqual([{ ...before, classId: 'trail' }]);
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		// A trail made a trail is no step to undo.
+		setRouteClass(session, { featureId: ROAD.featureId, classId: 'trail' });
+		expect(session.undo.undoStack).toHaveLength(steps + 1);
+		session.undo.undo();
+		expect(readWorld(doc).routes).toEqual([before]);
+		expect(() => setRouteClass(session, { featureId: HOLT.featureId, classId: 'trail' })).toThrow(
+			InvalidCommandError,
+		);
+		expect(() => setRouteClass(session, { featureId: ROAD.featureId, classId: '' })).toThrow(
+			InvalidCommandError,
+		);
 	});
 
 	it('refuses bends for what is no route, past the most a route has, or beyond the world', () => {

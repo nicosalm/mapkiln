@@ -27,7 +27,7 @@ import {
 import { cosSin, Fingerprint, hashString } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
-import { AreaLabelCache, areaClassOf, areaLabels } from './area-labels';
+import { AreaLabelCache, areaClassOf, areaLabels, overviewRules } from './area-labels';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
 import { type LabelOverrides, shownNames, sizeScaleOf } from './label-overrides';
@@ -219,6 +219,8 @@ export interface EngineCaches {
 	/** Names of the largest areas, set before every other name, and the names of the rest, set after. */
 	leadingAreaLabels: AreaLabelCache;
 	areaLabels: AreaLabelCache;
+	/** The names of the largest areas as the overview sets them, each by itself. */
+	overviewLabels: AreaLabelCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -249,6 +251,7 @@ export function createCaches(): EngineCaches {
 		lineLabels: new LineLabelCache(),
 		leadingAreaLabels: new AreaLabelCache(),
 		areaLabels: new AreaLabelCache(),
+		overviewLabels: new AreaLabelCache(),
 		land: [],
 		sources: new Map(),
 		edge: new EdgeCarry(),
@@ -825,6 +828,7 @@ export function deriveMap(
 			input.routes ?? [],
 			new Map(standings.map(({ id, x, y }) => [id, { x, y }])),
 			heights,
+			cover,
 			courses,
 			{
 				generator: config.routes,
@@ -897,160 +901,190 @@ export function deriveMap(
 	// The names set on the map: those put by hand first, then the largest areas', settlements' and
 	// sites' beside their marks, rivers' and roads' along their lines, and the other areas'
 	// across them, each clear of every mark and every name set before it.
-	const labels = timed('labels', (): { items: LabelItem[]; crowdedOut: string[] } => {
-		const { faces, typeface = DEFAULT_TYPEFACE } = input;
-		if (!faces) return { items: [], crowdedOut: [] };
-		const overrides = input.labels ?? {};
-		// A hidden name is set nowhere, and bars no other.
-		const names = shownNames(input.names ?? {}, overrides);
-		const labelView = {
-			metersPerMm: view.metersPerMm,
-			liftPerM: look.liftPerM,
-			extent: view.extent,
-		};
-		const heightsAt = groundReader(heights);
-		const areaGround = {
-			heightAt: (x: number, y: number) => heightsAt.heightAt(x, y),
-			tiles: heights.tiles,
-			readFor: (key: string) => tileReadFor(heights, key),
-		};
-		// A range's or a forest's name is laid out in its area as it was painted: its natural
-		// edge is drawn, and pointed at, and takes no name away. The folds are the very ones
-		// the areas were roughened from.
-		const painted = {
-			relief: caches.areas.relief.fold.fold(layers.relief, frame),
-			cover: caches.areas.cover.fold.fold(layers.cover, frame),
-		};
-		const held = areasHeld(caches.places).filter(({ id }) => names[id]);
-		const areaNames = paintedGrounds(
-			held,
-			painted,
-			coastPaths,
-			frame.quantumM,
-			caches.places,
-		).flatMap(({ id, thing, x, y, shape }) => {
-			const text = names[id];
-			const classId = areaClassOf(thing);
-			const sizeScale = sizeScaleOf(overrides[id]);
-			return text && classId
-				? [
-						{
-							id,
-							text,
-							classId,
-							shape,
-							x,
-							y,
-							water: thing.type === 'water-body',
-							...(sizeScale === 1 ? {} : { sizeScale }),
-						},
-					]
-				: [];
-		});
-		caches.labels.areas = new Map(areaNames.map(({ id, shape }) => [id, shape]));
-		const crossings = gatherCrossings({ lines: routed.lines, courses }, labelView, caches.labels);
-		const leads = ({ classId }: { classId: string }) => style.labels.areas[classId]?.leads === true;
-		// Settlements' and sites' names, with their places round their marks.
-		const toSet = namesBeside(
-			standings,
-			names,
-			allMarks,
-			style.labels,
-			faces,
-			labelView,
-			caches.labels,
-			typeface,
-			overrides,
-		);
-		const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
-		const rivers = riverLines(
-			heldCourses(caches.places),
-			names,
-			ground,
-			(course) => courseSource(caches.labels, course),
-			caches.lineLabels,
-			overrides,
-		);
-		const routeNames = new Map(
-			(input.routes ?? []).flatMap(({ id, classId, entityId }) => {
-				const text = entityId ? names[entityId] : undefined;
-				return entityId && text ? [[routeLineId(id), { entityId, text, classId }]] : [];
-			}),
-		);
-		const roads = roadLines(
-			routed.lines.flatMap((item) => {
-				const named = routeNames.get(item.id);
-				return named ? [{ ...named, item, own: lineSource(item) }] : [];
-			}),
-			look.liftPerM,
-			caches.lineLabels,
-			overrides,
-		);
-		const lines = [...rivers, ...roads];
-		// Names put by hand first, each where it was put, whatever else is there: every other name
-		// keeps clear of them, so nudging one moves only the names near it.
-		const putBeside = heldBeside(toSet, labelView, caches.labels);
-		const putAlong = heldAlong(lines, style.labels, faces, labelView, caches.lineLabels, typeface);
-		const put = [...putBeside, ...putAlong.items];
-		// The largest areas' names next: from afar they are what the map shows, so they take the
-		// middle of their areas, and every smaller name keeps clear of them. Settlements' and
-		// sites' names that find their own places come after, and the largest names leave each
-		// of them a place.
-		const leading = areaLabels(
-			areaNames.filter(leads),
-			{
-				marks: allMarks,
-				...clearOfSheet({ labels: put, boxes: putAlong.boxes }),
-				beside: placedByThemselves(toSet.named),
-			},
-			style.labels,
-			faces,
-			labelView,
-			areaGround,
-			frame.quantumM,
-			caches.leadingAreaLabels,
-			crossings,
-			typeface,
-		);
-		const boxes = new Map([...putAlong.boxes, ...leading.boxes]);
-		const before = [...put, ...leading.items];
-		const beside = setBeside(
-			toSet,
-			crossings,
-			style.labels,
-			labelView,
-			caches.labels,
-			clearOfSheet({ labels: before, boxes }),
-		);
-		const along = lineLabels(
-			lines,
-			{ marks: allMarks, ...clearOfSheet({ labels: [...before, ...beside], boxes }) },
-			style.labels,
-			faces,
-			labelView,
-			caches.lineLabels,
-			crossings,
-			typeface,
-			putAlong.laid,
-		);
-		const across = areaLabels(
-			areaNames.filter((name) => !leads(name)),
-			{ marks: allMarks, ...clearOfSheet({ labels: [...before, ...beside, ...along], boxes }) },
-			style.labels,
-			faces,
-			labelView,
-			areaGround,
-			frame.quantumM,
-			caches.areaLabels,
-			crossings,
-			typeface,
-		);
-		// Names put by hand are drawn over the rest.
-		const items = [...leading.items, ...beside, ...along, ...across.items, ...put];
-		const set = new Set(items.map(({ provenance }) => provenance[0]));
-		const toName = [...toSet.named, ...lines, ...areaNames].map(({ id }) => id);
-		return { items, crowdedOut: toName.filter((id) => !set.has(id)).sort() };
-	});
+	const labels = timed(
+		'labels',
+		(): { items: LabelItem[]; overview: LabelItem[]; crowdedOut: string[] } => {
+			const { faces, typeface = DEFAULT_TYPEFACE } = input;
+			if (!faces) return { items: [], overview: [], crowdedOut: [] };
+			const overrides = input.labels ?? {};
+			// A hidden name is set nowhere, and bars no other.
+			const names = shownNames(input.names ?? {}, overrides);
+			const labelView = {
+				metersPerMm: view.metersPerMm,
+				liftPerM: look.liftPerM,
+				extent: view.extent,
+			};
+			const heightsAt = groundReader(heights);
+			const areaGround = {
+				heightAt: (x: number, y: number) => heightsAt.heightAt(x, y),
+				tiles: heights.tiles,
+				readFor: (key: string) => tileReadFor(heights, key),
+			};
+			// A range's or a forest's name is laid out in its area as it was painted: its natural
+			// edge is drawn, and pointed at, and takes no name away. The folds are the very ones
+			// the areas were roughened from.
+			const painted = {
+				relief: caches.areas.relief.fold.fold(layers.relief, frame),
+				cover: caches.areas.cover.fold.fold(layers.cover, frame),
+			};
+			const held = areasHeld(caches.places).filter(({ id }) => names[id]);
+			const areaNames = paintedGrounds(
+				held,
+				painted,
+				coastPaths,
+				frame.quantumM,
+				caches.places,
+			).flatMap(({ id, thing, x, y, shape }) => {
+				const text = names[id];
+				const classId = areaClassOf(thing);
+				const sizeScale = sizeScaleOf(overrides[id]);
+				return text && classId
+					? [
+							{
+								id,
+								text,
+								classId,
+								shape,
+								x,
+								y,
+								water: thing.type === 'water-body',
+								...(sizeScale === 1 ? {} : { sizeScale }),
+							},
+						]
+					: [];
+			});
+			caches.labels.areas = new Map(areaNames.map(({ id, shape }) => [id, shape]));
+			const crossings = gatherCrossings({ lines: routed.lines, courses }, labelView, caches.labels);
+			const leads = ({ classId }: { classId: string }) =>
+				style.labels.areas[classId]?.leads === true;
+			// Settlements' and sites' names, with their places round their marks.
+			const toSet = namesBeside(
+				standings,
+				names,
+				allMarks,
+				style.labels,
+				faces,
+				labelView,
+				caches.labels,
+				typeface,
+				overrides,
+			);
+			const ground = { land: coastPaths, quantumM: frame.quantumM, liftPerM: look.liftPerM };
+			const rivers = riverLines(
+				heldCourses(caches.places),
+				names,
+				ground,
+				(course) => courseSource(caches.labels, course),
+				caches.lineLabels,
+				overrides,
+			);
+			const routeNames = new Map(
+				(input.routes ?? []).flatMap(({ id, classId, entityId }) => {
+					const text = entityId ? names[entityId] : undefined;
+					return entityId && text ? [[routeLineId(id), { entityId, text, classId }]] : [];
+				}),
+			);
+			const roads = roadLines(
+				routed.lines.flatMap((item) => {
+					const named = routeNames.get(item.id);
+					return named ? [{ ...named, item, own: lineSource(item) }] : [];
+				}),
+				look.liftPerM,
+				caches.lineLabels,
+				overrides,
+			);
+			const lines = [...rivers, ...roads];
+			// Names put by hand first, each where it was put, whatever else is there: every other name
+			// keeps clear of them, so nudging one moves only the names near it.
+			const putBeside = heldBeside(toSet, labelView, caches.labels);
+			const putAlong = heldAlong(
+				lines,
+				style.labels,
+				faces,
+				labelView,
+				caches.lineLabels,
+				typeface,
+			);
+			const put = [...putBeside, ...putAlong.items];
+			// The largest areas' names next: from afar they are what the map shows, so they take the
+			// middle of their areas, and every smaller name keeps clear of them. Settlements' and
+			// sites' names that find their own places come after, and the largest names leave each
+			// of them a place.
+			const leading = areaLabels(
+				areaNames.filter(leads),
+				{
+					marks: allMarks,
+					...clearOfSheet({ labels: put, boxes: putAlong.boxes }),
+					beside: placedByThemselves(toSet.named),
+				},
+				style.labels,
+				faces,
+				labelView,
+				areaGround,
+				frame.quantumM,
+				caches.leadingAreaLabels,
+				crossings,
+				typeface,
+			);
+			const boxes = new Map([...putAlong.boxes, ...leading.boxes]);
+			const before = [...put, ...leading.items];
+			const beside = setBeside(
+				toSet,
+				crossings,
+				style.labels,
+				labelView,
+				caches.labels,
+				clearOfSheet({ labels: before, boxes }),
+			);
+			const along = lineLabels(
+				lines,
+				{ marks: allMarks, ...clearOfSheet({ labels: [...before, ...beside], boxes }) },
+				style.labels,
+				faces,
+				labelView,
+				caches.lineLabels,
+				crossings,
+				typeface,
+				putAlong.laid,
+			);
+			const across = areaLabels(
+				areaNames.filter((name) => !leads(name)),
+				{ marks: allMarks, ...clearOfSheet({ labels: [...before, ...beside, ...along], boxes }) },
+				style.labels,
+				faces,
+				labelView,
+				areaGround,
+				frame.quantumM,
+				caches.areaLabels,
+				crossings,
+				typeface,
+			);
+			// Names put by hand are drawn over the rest.
+			const items = [...leading.items, ...beside, ...along, ...across.items, ...put];
+			const set = new Set(items.map(({ provenance }) => provenance[0]));
+			const toName = [...toSet.named, ...lines, ...areaNames].map(({ id }) => id);
+			// What a view from afar shows in place of every name: the largest areas' names alone, each
+			// round the middle of its area, clear of one another and of the sheet, a land's first.
+			const overview = areaLabels(
+				areaNames,
+				{ marks: [], ...clearOfSheet({ labels: [], boxes: new Map() }) },
+				overviewRules(style.labels),
+				faces,
+				labelView,
+				areaGround,
+				frame.quantumM,
+				caches.overviewLabels,
+				undefined,
+				typeface,
+				{ centered: true },
+			);
+			return {
+				items,
+				overview: overview.items,
+				crowdedOut: toName.filter((id) => !set.has(id)).sort(),
+			};
+		},
+	);
 	const scene: Scene = {
 		metersPerMm: view.metersPerMm,
 		extent: view.extent,
@@ -1061,6 +1095,7 @@ export function deriveMap(
 		...(routed.lines.length > 0 ? { lines: routed.lines } : {}),
 		...(allMarks.length > 0 ? { marks: allMarks } : {}),
 		...(labels.items.length > 0 ? { labels: labels.items } : {}),
+		...(labels.overview.length > 0 ? { overview: labels.overview } : {}),
 	};
 	return {
 		scene: sheet ? { ...scene, sheet } : scene,
