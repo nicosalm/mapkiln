@@ -160,6 +160,8 @@
 	--selection: var(--blue-500);
 	/* The mark on an avatar (PLAN D91): staff, as the kiln's flame. */
 	--mark-staff: var(--ember-600);
+	/* The heart beside Supporter on a profile. */
+	--mark-supporter: var(--rose-500);
 	/* Karma, the color of an ember, and the same at its hottest. */
 	--karma: color-mix(in oklab, var(--ember-600) 45%, var(--ember-800));
 	--karma-hot: color-mix(in oklab, var(--ember-600) 95%, var(--ember-800));
@@ -254,6 +256,7 @@
 	--fall-inverse: var(--red-700);
 	--selection: var(--blue-400);
 	--mark-staff: var(--ember-400);
+	--mark-supporter: color-mix(in oklab, var(--rose-500) 75%, var(--white));
 	--karma: color-mix(in oklab, var(--ember-400) 75%, var(--ember-500));
 	--karma-hot: color-mix(in oklab, var(--ember-400) 45%, var(--amber-300));
 	/* The night takes more of the color into the ground, or the cells stand on black. */

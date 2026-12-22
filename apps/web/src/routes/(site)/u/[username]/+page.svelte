@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
 	import FlameIcon from '@lucide/svelte/icons/flame';
+	import HeartIcon from '@lucide/svelte/icons/heart';
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import { UNNAMED_USER } from '#lib/account/initials.js';
 	import { MARK_LABELS } from '#lib/account/marks.js';
@@ -66,7 +67,7 @@
 				{#if data.mark}
 					<span class="{TAG} inline-flex items-center gap-1"><FlameIcon class="text-mark-staff size-3" aria-hidden="true" />{MARK_LABELS[data.mark]}</span>
 				{:else if profile.supporter}
-					<span class={TAG}>{TIER_LABELS.supporter}</span>
+					<span class="{TAG} inline-flex items-center gap-1"><HeartIcon class="text-mark-supporter size-3" aria-hidden="true" />{TIER_LABELS.supporter}</span>
 				{/if}
 			</div>
 			<p class="text-fg-muted text-sm">@{profile.username}</p>
