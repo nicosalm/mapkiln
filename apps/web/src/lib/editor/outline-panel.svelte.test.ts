@@ -15,6 +15,7 @@ const FOREST = { layer: 'cover', value: 'forest' } as const;
 const CORRIDOR_M = 20_000;
 const LAND_HALF_M = 400_000;
 const FOREST_HALF_M = 60_000;
+const SHORT_NAME = 'Esk';
 const WEST = { x: -150_000, y: 0 };
 const EAST = { x: 150_000, y: 0 };
 const BARE = { x: 0, y: 250_000 };
@@ -733,17 +734,19 @@ describe('outline panel, as the app styles it', () => {
 		await import('../../routes/layout.css');
 		const editor = await shown();
 		await name(editor, WEST, FITS_BUT_NOT_ITS_KIND);
-		await name(editor, EAST, 'Ashenwood');
+		// This name is shorter than its kind, and neither should be cut.
+		await name(editor, EAST, SHORT_NAME);
 		editor.select(undefined);
 		const reveal = () => document.querySelector('[data-slot="reveal"]')?.textContent?.trim();
 		const parts = (text: string) =>
 			Array.from(row(text).element().querySelectorAll<HTMLElement>(':scope > span > span'));
 		const [title, kind] = parts(FITS_BUT_NOT_ITS_KIND);
-		expect(title && title.scrollWidth <= title.clientWidth).toBe(true);
-		expect(kind && kind.scrollWidth > kind.clientWidth).toBe(true);
+		// The name is cut and the kind stays whole. The other way round, a long name left one letter of the kind.
+		expect(title && title.scrollWidth > title.clientWidth).toBe(true);
+		expect(kind && kind.scrollWidth <= kind.clientWidth).toBe(true);
 		await row(FITS_BUT_NOT_ITS_KIND).hover({ position: { x: 20, y: 8 } });
 		await expect.poll(reveal).toBe(`${FITS_BUT_NOT_ITS_KIND}, Forest`);
-		await row('Ashenwood').hover({ position: { x: 20, y: 8 } });
+		await row(SHORT_NAME).hover({ position: { x: 20, y: 8 } });
 		await expect.poll(reveal).toBeUndefined();
 	});
 

@@ -116,6 +116,22 @@ describe('tool options, for the Area tool', () => {
 		await expect.element(option('New')).not.toHaveAttribute('aria-disabled');
 	});
 
+	it('shows a hint for an option whose name needs one, and no tooltip for the others', async () => {
+		const editor = shown('relief');
+		const plateau = editor.content.relief.find(({ id }) => id === 'plateau');
+		if (!plateau?.hint) throw new Error('the pack says what a plateau is');
+		await option('Plateau').hover();
+		await expect.element(page.getByText(plateau.hint).first()).toBeVisible();
+		await option('Plateau').unhover();
+		await option('Mountains').hover();
+		await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
+		await option('Mountains').unhover();
+		// Clear has a hint, and each route option takes its hint from the pack.
+		expect(editor.toolOptions(toolById('relief')).at(-1)?.hint).toBeTruthy();
+		const hints = editor.toolOptions(toolById('route')).map(({ hint }) => hint);
+		expect(hints).toEqual(editor.content.routes.classes.map(({ hint }) => hint));
+	});
+
 	it('says why a choice cannot be made, to the keyboard and to the pointer alike, and does not make it', async () => {
 		const editor = await areas();
 		// The pointer rests where an earlier test left it, which may be on the bar: off it, so

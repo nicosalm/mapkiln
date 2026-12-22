@@ -49,6 +49,8 @@ async function shown() {
 	return editor;
 }
 
+/** The panel's width in a window 1,024 px wide. The name and the buttons do not fit side by side in it. */
+const NARROW_PANEL_PX = 400;
 const details = () => page.getByRole('region', { name: 'Details of Holt' });
 const rules = { rules: { region: { enabled: false } } };
 
@@ -59,6 +61,21 @@ describe('a thing’s Details', () => {
 		await expect.element(details().getByText('No description yet.')).toBeVisible();
 		expect(details().getByRole('textbox').elements()).toEqual([]);
 		expect((await axe.run(document.body, rules)).violations).toEqual([]);
+	});
+
+	// Regression: in a narrow panel the buttons used most of the row, and the name was cut to a few letters.
+	it('puts the name on its own row when the panel is narrow', async () => {
+		await shown();
+		const heading = () => details().getByRole('heading', { name: 'Holt' }).element();
+		const close = () => details().getByRole('button', { name: 'Close Details' }).element();
+		const rowOf = (element: Element) => element.getBoundingClientRect();
+		// In a wide panel the name is beside the buttons.
+		expect(rowOf(heading()).top).toBeLessThan(rowOf(close()).bottom);
+		const panel = details().element() as HTMLElement;
+		panel.style.maxWidth = `${NARROW_PANEL_PX}px`;
+		await expect.poll(() => rowOf(heading()).top).toBeGreaterThanOrEqual(rowOf(close()).bottom);
+		// The name has most of the panel's width, with no button beside it.
+		expect(rowOf(heading()).width).toBeGreaterThan(NARROW_PANEL_PX / 2);
 	});
 
 	it('shows the latitude where its name stands, read from the map and never a field', async () => {

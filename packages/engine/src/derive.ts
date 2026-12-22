@@ -771,7 +771,12 @@ export function deriveMap(
 				? [{ amount: treatment.density, maxHeightM: cls.maxHeightM, outline }]
 				: [];
 		});
-		return coverTiles(heights, painted, coverOptions, caches.cover[kind]);
+		// Sand fades in over a wider edge than trees and fields, so a dune field has no hard outline.
+		const options =
+			kind === 'sand'
+				? { ...coverOptions, edgeM: style.terrain.dunes.edgeMm * view.metersPerMm }
+				: coverOptions;
+		return coverTiles(heights, painted, options, caches.cover[kind]);
 	};
 	const cover = timed('cover', () => ({
 		trees: coverOf('trees'),

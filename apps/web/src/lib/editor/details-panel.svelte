@@ -311,10 +311,13 @@
 {#if entity && kind}
 	<div class={DETAILS_DOCK}>
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-		<section bind:this={panel} aria-label={`Details of ${entity.name}`} class="{PANEL} w-full" {onkeydown}>
-			<!-- The title on its own ground, set as the name is on the map: its face, its color, its capitals. -->
-			<div class="{PANEL_HEADER} gap-4 py-4 pl-6" style:background-color={ground}>
-				<div class="flex min-w-0 flex-col gap-0.5" style:color={ink}>
+		<section bind:this={panel} aria-label={`Details of ${entity.name}`} class="{PANEL} @container/details w-full" {onkeydown}>
+			<!--
+				The title on its own ground, set as the name is on the map: its face, its color, its capitals.
+				In a narrow panel the name moves to its own row below the buttons.
+			-->
+			<div class="{PANEL_HEADER} flex-wrap gap-x-4 gap-y-2 py-4 pl-6 @xl/details:flex-nowrap" style:background-color={ground}>
+				<div class="order-last flex min-w-0 basis-full flex-col gap-0.5 @xl/details:order-none @xl/details:basis-auto" style:color={ink}>
 					<span class="text-xs">{capitalized(noun)}</span>
 					<h2
 						class={[look ? FACE_TYPE[look.face] : 'font-medium', look?.capitals && 'uppercase', 'truncate text-3xl leading-tight']}
@@ -324,7 +327,7 @@
 						{entity.name}
 					</h2>
 				</div>
-				<div class="flex shrink-0 items-center gap-2">
+				<div class="ml-auto flex shrink-0 items-center gap-2">
 					<Button variant="ghost" size="sm" onclick={() => showOnMap(entity.id)}><LocateIcon />Show on map</Button>
 					{#if editing}
 						<Button variant="ghost" size="sm" onclick={stopEditing}>Cancel</Button>

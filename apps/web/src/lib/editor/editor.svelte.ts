@@ -86,6 +86,7 @@ import {
 	type RouteClass,
 	resolveContentPack,
 	resolveStyle,
+	routeGenerator,
 	type SettingValues,
 	type StylePack,
 	WORLD_SETTINGS,
@@ -157,6 +158,7 @@ import {
 	nounOf,
 } from './names';
 import { PeakEditing } from './peak-editing.svelte';
+import { strokeCrossesWater } from './route-ground';
 import {
 	drawnRoutes,
 	middleOf,
@@ -204,6 +206,8 @@ import type { KeptView } from './view-memory';
 export interface AreaOption {
 	value: string | null;
 	label: string;
+	/** A one-line description for the tooltip, when the label needs one. */
+	hint?: string;
 }
 
 /** One choice in a painting tool's options bar, as the bar shows it. */
@@ -384,6 +388,10 @@ export type Naming =
 	| { route: string };
 
 const CLEAR_LABEL = 'Clear';
+const CLEAR_HINTS: Record<AreaLayerId, string> = {
+	relief: 'Erases painted relief.',
+	cover: 'Erases painted cover.',
+};
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
 const NO_SETTINGS: SettingValues = {};
 const NEEDS_A_ZONE =
@@ -391,6 +399,7 @@ const NEEDS_A_ZONE =
 const NEEDS_A_POLITY =
 	'Select a {noun} first: click its name in the outline, or the {noun} itself with Select.';
 const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over land to found one.';
+const NO_WATER_FOR_A_ROUTE = 'A {noun} must cross water. Draw it across a sea or a lake.';
 const NOT_KEPT_HERE = {
 	title: 'Could not save changes in this browser',
 	online: 'They are still saved online while you are connected.',
@@ -859,8 +868,10 @@ export class Editor {
 		if (id !== 'peak') this.peaks.clear();
 		const { stages } = toolById(id);
 		if (!stages) {
-			// A route half drawn is given up with the tool that drew it, whichever is taken up.
+			// A route half drawn is given up with the tool that drew it, whichever is taken up, and
+			// a line being measured ends where it is.
 			if (id !== this.#tool && this.#routeStroke) this.cancelStroke();
+			if (id !== this.#tool) this.endMeasure();
 			this.#tool = id;
 			return;
 		}
@@ -873,6 +884,7 @@ export class Editor {
 		if (id !== this.#tool && this.#routeStroke) this.cancelStroke();
 		this.aimPoint(undefined);
 		this.aimRoute(undefined);
+		if (id !== this.#tool) this.endMeasure();
 		this.#tool = id;
 		this.#lastTool[here ? this.#stage : stage] = id;
 		if (!here) this.enter(stage);
@@ -958,8 +970,12 @@ export class Editor {
 	/** The classes an area tool can paint, from the world's content pack, then Clear. */
 	areaOptions(layer: AreaLayerId): AreaOption[] {
 		return [
-			...this.content[layer].map((cls) => ({ value: cls.id, label: cls.label })),
-			{ value: null, label: CLEAR_LABEL },
+			...this.content[layer].map(({ id, label, hint }) => ({
+				value: id,
+				label,
+				...(hint ? { hint } : {}),
+			})),
+			{ value: null, label: CLEAR_LABEL, hint: CLEAR_HINTS[layer] },
 		];
 	}
 
@@ -1065,7 +1081,11 @@ export class Editor {
 		}
 		if (tool.draws) {
 			const chosen = this.routeClass?.id;
-			return this.content.routes.classes.map(({ id, label }) => ({ label, chosen: id === chosen }));
+			return this.content.routes.classes.map(({ id, label, hint }) => ({
+				label,
+				chosen: id === chosen,
+				...(hint ? { hint } : {}),
+			}));
 		}
 		const paints = tool.paints;
 		if (!paints || paints.layer === 'surface') return [];
@@ -1089,9 +1109,10 @@ export class Editor {
 			}));
 		}
 		const chosen = this.areaClass[paints.layer];
-		return this.areaOptions(paints.layer).map(({ value, label }) => ({
+		return this.areaOptions(paints.layer).map(({ value, label, hint }) => ({
 			label,
 			chosen: value === chosen,
+			...(hint ? { hint } : {}),
 		}));
 	}
 
@@ -2936,7 +2957,7 @@ export class Editor {
 		const from = this.stillThere(stroke?.from);
 		const to = free || !stroke ? undefined : this.routeHoldAt(page, from);
 		const path = stroke && this.canEdit ? this.routePath(stroke, from, to) : undefined;
-		if (!stroke || !path) {
+		if (!stroke || !path || !this.hasGroundFor(stroke.classId, path)) {
 			this.trail.cancel();
 			return;
 		}
@@ -2949,6 +2970,19 @@ export class Editor {
 			...(to ? { to: to.end } : {}),
 		});
 		this.trail.release(this.revision);
+	}
+
+	/**
+	 * Checks that a drawn route will be visible on the map. A class that runs over water is only
+	 * drawn over water, so a stroke that crosses none is rejected with a notice.
+	 */
+	private hasGroundFor(classId: string, path: Float64Array): boolean {
+		const cls = this.content.routes.classes.find(({ id }) => id === classId);
+		if (!cls || !this.#ground || routeGenerator.profiles[cls.profile]?.over !== 'water')
+			return true;
+		if (strokeCrossesWater(path, this.#ground)) return true;
+		notify.info(withNoun(NO_WATER_FOR_A_ROUTE, cls.noun));
+		return false;
 	}
 
 	/** What an end holds on to, while that is on the map: another hand may have taken it off since. */
@@ -3375,6 +3409,19 @@ export class Editor {
 
 	endMeasure(): void {
 		this.measuring = false;
+	}
+
+	/**
+	 * Enter with the Measure tool in hand: begins a line where the keyboard's pointer is, or
+	 * ends there the one being measured.
+	 */
+	keyMeasure(page: Point): void {
+		if (!this.measuring) {
+			this.startMeasure(page);
+			return;
+		}
+		this.moveMeasure(page, false);
+		this.endMeasure();
 	}
 
 	/** Takes away the line last measured; whether there was one. */

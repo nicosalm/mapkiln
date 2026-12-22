@@ -1728,19 +1728,34 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 
 ## Review of the new ground and routes (2026-12-21)
 
-- **Seen in the running app** for the first time, in both themes: a world with every new kind of ground and route, the tools' option bars, the Outline, the bars over a selected lane and road, the keys dialog and Help. The option bars, the Outline's groups and Help's tool list all follow the pack and needed nothing.
-- **A sea lane's name is set on the map.** It was kept, listed in the Outline and never drawn: a route's name was set by its line over land, and a sea lane has none.
-- **Sea lanes are drawn finer,** in shorter dashes (PLAN D144), from how charts, topographic maps and OpenStreetMap draw a ferry or a ship's track. The first look read as a border.
-- **A marsh's ponds show their water in Canvas** (PLAN D146). Its heavy coast line filled each pond with ink. The engine now marks the water a marsh holds, and a style may lay a finer line along it.
-- **Plateaus stay as they are.** Two looks with a rounded rim were rendered beside it and both weakened the cliff.
-- **Hints:** the Places stage and the Select tool say routes where any route is meant.
-- **Not measured:** what the four features cost an edit or a frame. A second session is working through the performance list on the same tree, so no timings were taken beside it.
-- **Tests:** a sea lane's name beside its line; a marsh's water marked and no river's; the finer line in the reference and, against it, in the shader.
+- **Checked in the running app** for the first time, in both themes: a world with every new kind of ground and route, the option bars, the Outline, the selection bars, the keys dialog and Help. The option bars, the Outline's groups and Help's tool list all come from the pack and needed no changes.
+- **A sea lane's name now appears on the map.** It was saved and listed in the Outline but never drawn. The engine placed a route's name along its line over land, and a sea lane has no line over land.
+- **Sea lanes use a finer line with shorter dashes** (PLAN D144). This follows how charts, topographic maps and OpenStreetMap draw ferry and ship routes. The first look read as a border.
+- **Marsh ponds show their water in Canvas** (PLAN D146). Canvas has a heavy coast line, and it filled each pond with ink. The engine now marks marsh water, and a style can draw a finer line along its banks.
+- **Plateaus are unchanged.** Two versions with a rounded rim were rendered next to the current one, and both weakened the cliff.
+- **Hints:** the Places stage and the Select tool say "routes" when they mean any kind of route.
+- **Not measured:** the cost of the four features per edit and per frame. Another session was measuring performance on the same tree, so no timings were taken.
+- **Tests:** a sea lane's name beside its line; marsh water marked, and river water not marked; the finer bank line in the reference renderer and in the shader.
 
 ## Railroads (2026-12-21)
 
-- **Railroad** (PLAN D148) is a choice of the Route tool, between Trail and Sea lane: a fine line with ties across it, in every style by day and by night, alike on screen and in export. It finds a gentler way than a road. The Outline lists it under Routes with its length.
-- **Tests:** where ties fall along a line, round a corner and past a hidden stretch; a railroad's look over land and over water; its profile against a road's; ties in the export's strokes and in the renderer's pixels.
+- **Railroad** (PLAN D148) is an option of the Route tool, between Trail and Sea lane. It is a fine line with ties across it, in every style, by day and by night, and it looks the same on screen and in export. It follows gentler slopes than a road. The Outline lists it under Routes with its length.
+- **Tests:** tie positions along a line, round a corner and after a hidden stretch; a railroad's look over land and over water; its routing profile compared with a road's; ties in the exported SVG and in the renderer's pixels.
+
+## Editor walk-through (2026-12-21)
+
+- **A sea lane drawn over land is rejected** (PLAN D144). It used to be saved without being shown on the map. A notice now says to draw it across a sea or a lake.
+- **Tool options have hints** when the name alone is unclear: Plateau, Lowland, Marsh, Woodland, Trail, Railroad, Sea lane and Clear. The hints are in the pack (`hint`). Options with a clear name have no tooltip, because the key is already shown beside the label.
+- **Details in a narrow window** puts the name on its own row below the buttons. At 1,024 px a short name was cut to five letters.
+- **Outline rows cut the name before the kind.** A long route name used to push its kind and length down to one letter.
+- **Unchanged:** a selection bar can cover nearby names. Every selection bar is placed this way.
+- **Tests:** the check that a stroke crosses water, and the Route tool rejecting a sea lane over land; an option's hint, and no tooltip without one; the name's row in a narrow panel; which part of an Outline row is cut.
+
+## Dunes softened (2026-12-21)
+
+- **Dunes blend into the land** (PLAN D147). The sand is less saturated and closer to each style's land color, it fades in over 2 mm at its edge, its crests are shaded less, and it no longer glows at night. Checked in the app in Atlas and Canvas by day and in Atlas at night.
+- **Cost:** a dune stroke on the archipelago takes about 30 ms to derive, up from about 23 ms, because sand reads more ground at its wider edge. Other cover is unchanged.
+- **Tests:** one millimeter inside a stroke's edge, dunes are partly sand and farmland is whole.
 
 ## Next up
 

@@ -351,9 +351,11 @@ export interface TerrainStyle {
 	/**
 	 * Sand in dunes, `lengthMm` from crest to crest, toned and lit like the ground they stand on:
 	 * `relief` is how strongly a dune catches the light. They climb toward `towardDeg`, the
-	 * compass bearing the wind blows to, and fall away beyond their crests.
+	 * compass bearing the wind blows to, and fall away beyond their crests. The sand fades in over
+	 * `edgeMm` from the edge of what was painted, wider than other cover, so a dune field has no
+	 * hard outline.
 	 */
-	dunes: Tone & { lengthMm: number; relief: number; towardDeg: number };
+	dunes: Tone & { lengthMm: number; relief: number; towardDeg: number; edgeMm: number };
 	/** Cover fades in over this distance from the edge of what was painted. */
 	coverEdgeMm: number;
 	/**

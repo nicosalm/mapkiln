@@ -7,10 +7,15 @@ import { strokeShape } from './stroke';
 
 const KM = 1_000;
 /** Open plain, south of the fixture's forest, and its lowland by the lake. */
+const PLAIN_Y = 560;
 const PLAIN: readonly (readonly [number, number])[] = [
-	[-450, 560],
-	[-300, 560],
+	[-450, PLAIN_Y],
+	[-300, PLAIN_Y],
 ];
+/** One millimeter on paper inside a stroke's edge: past the edge of fields, and within the edge of sand. */
+const INSIDE_EDGE_KM = 10;
+/** A cover amount that is clearly neither none nor all. */
+const PARTLY = { least: 0.1, most: 0.9 };
 const LOW_AT = [-250, 20] as const;
 const BRUSH_KM = 120;
 
@@ -60,6 +65,19 @@ describe('cover that is not trees', () => {
 		const sandy = deriveMap(input([painted('dunes', PLAIN)])).scene;
 		expect(heldAt(sandy.items, 'canopy', -380, 560)).toBe(0);
 		expect(heldAt(sandy.items, 'flat', -380, 560)).toBeCloseTo(-1);
+	});
+
+	// Regression: dunes ended at a hard line, because sand used the narrow edge that trees and fields use.
+	it('fades sand in over a wider edge than fields: a millimeter inside the stroke, dunes are partly sand', () => {
+		const insideEdge = [-380, PLAIN_Y - BRUSH_KM / 2 + INSIDE_EDGE_KM] as const;
+		const sandy = deriveMap(input([painted('dunes', PLAIN)])).scene;
+		const sand = -heldAt(sandy.items, 'flat', ...insideEdge);
+		expect(sand).toBeGreaterThan(PARTLY.least);
+		expect(sand).toBeLessThan(PARTLY.most);
+		const farmed = deriveMap(input([painted('farmland', PLAIN)])).scene;
+		expect(heldAt(farmed.items, 'canopy', ...insideEdge)).toBeCloseTo(-1);
+		// The middle of the stroke is all sand.
+		expect(heldAt(sandy.items, 'flat', -380, PLAIN_Y)).toBeCloseTo(-1);
 	});
 
 	it('takes the place of the trees it is painted over, as any cover does', () => {

@@ -477,15 +477,15 @@
 											onkeydown={(event) => onRowKeyDown(event, row)}
 										>
 											<!--
-												A mark after the name keeps its room: the name and what it is give way before it.
-												Where either is cut, the row shows both whole, as one.
+												A mark after the name keeps its room. A long name is cut first, and its kind and
+												length stay whole. When the name is cut, hovering the row shows the full text.
 											-->
 											<ClippedText text={row.note ? `${row.title}, ${row.note}` : row.title} cut={partCut}>
 												{#snippet element({ reveal })}
 													<span {@attach reveal} class="flex min-w-0 items-baseline gap-2">
-														<span class="max-w-full shrink-0 truncate font-medium">{row.title}</span>
+														<span class="min-w-0 truncate font-medium">{row.title}</span>
 														{#if row.note.length > 0}
-															<span class="text-fg-muted truncate text-xs tabular-nums">{row.note}</span>
+															<span class="text-fg-muted shrink-0 text-xs tabular-nums">{row.note}</span>
 														{/if}
 													</span>
 												{/snippet}

@@ -12,6 +12,8 @@ export interface AreaClass {
 	label: string;
 	/** What one connected area is called, e.g. "mountain range". */
 	regionNoun: string;
+	/** A one-line description for the option's tooltip. Leave it out when the label is clear without one. */
+	hint?: string;
 }
 
 /**
@@ -119,6 +121,8 @@ export interface RouteClass {
 	noun: string;
 	/** The routing profile its way is found by (`RouteGenerator.profiles`). */
 	profile: string;
+	/** A one-line description for the option's tooltip. Leave it out when the label is clear without one. */
+	hint?: string;
 	/** The class one is changed into, by its button and its key; none for a class that stays what it is. */
 	changesTo?: ClassId;
 }

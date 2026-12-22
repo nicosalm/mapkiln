@@ -8,6 +8,7 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { notify } from '../notify';
 import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
@@ -37,6 +38,9 @@ const EAST = { x: 200_000, y: 0 };
 const NORTH = { x: 0, y: -180_000 };
 const SOUTH = { x: 0, y: 180_000 };
 const BEYOND_THE_WORLD = { x: 5_000_000, y: 0 };
+/** Open water east of the land. */
+const OFFSHORE_NORTH = { x: 600_000, y: -150_000 };
+const OFFSHORE_SOUTH = { x: 600_000, y: 150_000 };
 /** Close enough that a mark is many pixels across and the brush a few kilometers wide. */
 const MAGNIFICATION = 8;
 /** A place is kept in whole coordinate units: two places a unit apart are one. */
@@ -190,7 +194,7 @@ describe('the Road tool', () => {
 
 	it('offers the kinds of route the pack has, the first chosen, and takes another by its number', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
-		expect(editor.toolOptions(ROAD)).toEqual([
+		expect(editor.toolOptions(ROAD).map(({ label, chosen }) => ({ label, chosen }))).toEqual([
 			{ label: 'Road', chosen: true },
 			{ label: 'Trail', chosen: false },
 			{ label: 'Railroad', chosen: false },
@@ -206,6 +210,31 @@ describe('the Road tool', () => {
 		]);
 		editor.chooseToolOption(ROAD, editor.content.routes.classes.length);
 		expect(editor.routeClass?.id).toBe('trail');
+	});
+
+	// Regression: a sea lane is only drawn over water, so one dragged across land was saved but
+	// never shown on the map.
+	it('does not keep a sea lane drawn over land, and shows a notice', async () => {
+		const editor = await world();
+		const said = vi.spyOn(notify, 'info').mockImplementation(() => 0);
+		const lane = editor.content.routes.classes.findIndex(({ id }) => id === 'sea-lane');
+		editor.chooseToolOption(ROAD, lane);
+		const { revision } = editor;
+		expect(await draw(editor, [WEST, EAST], true)).toBeUndefined();
+		expect(said).toHaveBeenCalledExactlyOnceWith(
+			'A sea lane must cross water. Draw it across a sea or a lake.',
+		);
+		expect(editor.revision).toBe(revision);
+		// A stroke at sea is kept, and so is one that starts on land and ends at sea.
+		const atSea = await drawn(editor, [OFFSHORE_NORTH, OFFSHORE_SOUTH], true);
+		expect(routeOf(editor, atSea).classId).toBe('sea-lane');
+		const fromShore = await drawn(editor, [EAST, OFFSHORE_NORTH], true);
+		expect(routeOf(editor, fromShore).classId).toBe('sea-lane');
+		// A road can be drawn anywhere.
+		editor.chooseToolOption(ROAD, 0);
+		expect(routeOf(editor, await drawn(editor, [WEST, EAST], true)).classId).toBe('road');
+		expect(said).toHaveBeenCalledOnce();
+		said.mockRestore();
 	});
 
 	it('keeps a brush size of its own, wider than a brush that paints: neither size changes the other', () => {
