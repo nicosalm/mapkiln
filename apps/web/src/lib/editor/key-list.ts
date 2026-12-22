@@ -3,6 +3,7 @@
 // answers to while it has the keyboard, so it names no key that does nothing and leaves out none
 // that does.
 import type { ContentPack } from '@map/packs';
+import { ROUND_OUT_LABEL } from './round-out';
 import { AREA_OPTION_KEYS, keyCap, SHORTCUTS, type ShortcutAction } from './shortcuts';
 import { STAGES, type StageId } from './stages';
 import { type ToolDef, toolLabel, toolsOf } from './tools';
@@ -74,8 +75,8 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
 			{
 				label: editing
-					? 'Select, name, place or draw at the pointer'
-					: 'Select the name at the pointer',
+					? 'Select, name, place, draw or measure at the pointer'
+					: 'Select or measure at the pointer',
 				keys: keyCap('Enter'),
 			},
 			...(editing
@@ -166,6 +167,11 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 				bound('Volcano', 'peakShape'),
 				bound('Reset peak', 'barDefault'),
 			],
+		},
+		{
+			id: 'round-out',
+			label: ROUND_OUT_LABEL,
+			entries: [bound('Next issue', 'roundOutNext'), bound('Previous issue', 'roundOutPrevious')],
 		},
 		map,
 	];

@@ -101,7 +101,7 @@ test('a guest who signs in from the editor goes on in the same world, saved to t
 	await expect(page).toHaveURL(new RegExp(`/w/${worldId}$`));
 	await expect(saveStatus(page)).toHaveText('Saved');
 	await expect(page.getByRole('button', { name: 'Share' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Version history' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'History', exact: true })).toBeEnabled();
 
 	await drawLoop(page);
 	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '2');

@@ -13,6 +13,7 @@
 	import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -32,9 +33,12 @@
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
 	import { byText, isOutlineOrder, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
+	import { ROUND_OUT_LABEL } from './round-out';
+	import { roundOutOf } from './round-out.svelte';
 	import { formatDistance } from './scale';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
+	import ToolButton from './tool-button.svelte';
 	import { toolPainting } from './tools';
 	import type { Point } from './view';
 
@@ -64,6 +68,8 @@
 
 	const UNPLACED_ID = 'unplaced';
 	const ROUTES_ID = 'routes';
+
+	const roundOut = $derived(roundOutOf(editor));
 
 	const text = byText;
 	let order = $state<OutlineOrder>(keptOutlineOrder.read() ?? 'category');
@@ -361,6 +367,17 @@
 		<div class={PANEL_HEADER}>
 			<h2 class={PANEL_TITLE}>Outline</h2>
 			<div class="flex items-center">
+				<!-- Round out leads to edits, so it is offered only where the world can be edited. -->
+				{#if editor.canEdit}
+					<ToolButton
+						bind:ref={roundOut.opener}
+						label={ROUND_OUT_LABEL}
+						icon={ListChecksIcon}
+						side="bottom"
+						pressed={roundOut.open}
+						onclick={() => roundOut.toggle()}
+					/>
+				{/if}
 				<MenuButton label="Sort" icon={ArrowDownUpIcon}>
 					<DropdownMenu.Label>Sort by</DropdownMenu.Label>
 					<DropdownMenu.RadioGroup aria-label="Sort by" value={order} onValueChange={orderBy}>

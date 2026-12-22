@@ -46,6 +46,7 @@ export const RULE_GROUPS: readonly RuleGroup[] = [
 			`Anyone signed in can report a listed world once, and another account once, with a reason and a note of up to ${FLAG_NOTE_MAX_LENGTH} characters. A copyright claim is sent as a copyright notice instead.`,
 			`An account can send ${FLAGS_PER_DAY} reports a day, of worlds and accounts together.`,
 			'A flag only queues the world for review here. Flags never hide or take down a world on their own.',
+			'A listed world’s name, description and place names are read for profanity each time its card is drawn. A match is flagged as inappropriate content with the names found, and is not flagged again for the same names once dismissed.',
 			'Staff are emailed when a world or an account gets its first report waiting for review (MODERATION_EMAIL).',
 			'A takedown is written to the audit log before it runs, makes the world private and emails its owner the reason.',
 			`${STRIKES_TO_CLOSE} standing copyright takedowns close an account.`,
@@ -66,7 +67,7 @@ export const RULE_GROUPS: readonly RuleGroup[] = [
 		id: 'unchecked',
 		title: 'Not checked automatically',
 		rules: [
-			'A world’s name, description, place names and drawing are not checked for slurs or abuse. Only a flag brings a world to review.',
+			'A world’s drawing is not checked, and the word check reads English only. Anything else comes to review by a flag.',
 			'Votes are not checked for rings beyond the account age above.',
 		],
 	},

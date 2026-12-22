@@ -95,6 +95,22 @@ describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
 		expect(derived.scene).toEqual(deriveMap(input()).scene);
 	});
 
+	it('times each stage of a derive by the clock it is given, and none without one', async () => {
+		let ticks = 0;
+		const timed = new EngineSessions(
+			memoryStores(),
+			SAVE_DELAY_MS,
+			BUILD,
+			undefined,
+			() => ticks++,
+		);
+		const { stageMs } = (await timed.derive(WORLD, input())).stats;
+		expect(stageMs?.coast).toBeGreaterThan(0);
+		expect(stageMs?.labels).toBeGreaterThan(0);
+		const untimed = new EngineSessions(memoryStores(), SAVE_DELAY_MS, BUILD);
+		expect((await untimed.derive(WORLD, input())).stats.stageMs).toBeUndefined();
+	});
+
 	it('writes once for a burst of edits', async () => {
 		const stores = memoryStores();
 		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);

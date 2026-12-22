@@ -40,7 +40,7 @@
 	import ReachHandle from './reach-handle.svelte';
 	import RouteBar from './route-bar.svelte';
 	import { keyName } from './shortcuts';
-	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun } from './tools';
+	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
 	import { type Point, panBy, screenToWorld } from './view';
 
 	let {
@@ -331,8 +331,10 @@
 		cursor = worldPoint(event);
 		cursorClient = { clientX: event.clientX, clientY: event.clientY };
 		editor.world.room?.point(onMap(event) ? editor.groundPoint(cursor) : undefined);
-		// The pointer takes over from the keyboard's: a route that was drawing is given up.
+		// The pointer takes over from the keyboard's: a route that was drawing is given up, and a
+		// line being measured ends where the keyboard left it.
 		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
+		if (keyPointer && !drag) editor.endMeasure();
 		keyPointer = undefined;
 		if (!drag || drag.pointerId !== event.pointerId) {
 			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? cursor : undefined);
@@ -537,7 +539,9 @@
 			editor.view = panBy(editor.view, kept.x - wanted.x, kept.y - wanted.y, editor.bounds, editor.viewport);
 		}
 		keyPointer = kept;
-		if (activeTool.peaks) editor.peaks.aim(pageAt(kept));
+		// The keyboard's pointer takes the end of a line being measured along with it.
+		if (activeTool.measures) editor.moveMeasure(pageAt(kept), false);
+		else if (activeTool.peaks) editor.peaks.aim(pageAt(kept));
 		else if (activeTool.places) editor.aimPoint(pageAt(kept));
 		else if (!activeTool.draws) editor.pointAt(pageAt(kept));
 		// The keyboard's pointer is the brush: it takes a route being drawn along with it.
@@ -548,7 +552,7 @@
 	/** Pointing by keyboard: the arrows move a pointer, Enter clicks where it is. */
 	function onKeyDown(event: KeyboardEvent): void {
 		if (!onMap(event)) return;
-		if (!toolAims(activeTool) || event.ctrlKey || event.metaKey) return;
+		if (!toolTakesKeys(activeTool) || event.ctrlKey || event.metaKey) return;
 		// Alt goes with Enter alone: it puts a settlement exactly where the pointer is.
 		if (event.altKey && event.key !== 'Enter') return;
 		const move = KEY_MOVES[event.key];
@@ -556,6 +560,10 @@
 			event.preventDefault();
 			const step = event.shiftKey ? KEY_POINTER_LEAP_PX : KEY_POINTER_STEP_PX;
 			moveKeyPointer(move[0] * step, move[1] * step);
+		} else if (activeTool.measures) {
+			if (event.key !== 'Enter' || !keyPointer) return;
+			event.preventDefault();
+			editor.keyMeasure(pageAt(keyPointer));
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			if (keyPointer && activeTool.peaks) void editor.peaks.click(pageAt(keyPointer));
@@ -579,8 +587,9 @@
 			editor.peaks.aim(undefined);
 			editor.aimPoint(undefined);
 			editor.aimRoute(undefined);
-			// A route drawn by the keyboard's pointer goes with it.
+			// A route drawn by the keyboard's pointer goes with it; a line it measures ends where it is.
 			if (!drag && editor.drawingRoute) editor.cancelStroke();
+			if (!drag) editor.endMeasure();
 		}
 		keyPointer = undefined;
 	}
@@ -752,7 +761,7 @@
 	$effect(() => {
 		// A tool that does not point says nothing of what the pointer is over, and one that puts
 		// or draws nothing on the map shows nothing about to be put or joined.
-		if (!toolAims(activeTool)) keyPointer = undefined;
+		if (!toolTakesKeys(activeTool)) keyPointer = undefined;
 		if (!activeTool.points) editor.pointAt(undefined);
 		if (!activeTool.places) editor.aimPoint(undefined);
 		if (!activeTool.draws) editor.aimRoute(undefined);
@@ -866,7 +875,7 @@
 	style:cursor={cursorStyle}
 	style:background-color={seaUnderMap}
 	role="application"
-	tabindex={toolAims(activeTool) ? 0 : undefined}
+	tabindex={toolTakesKeys(activeTool) ? 0 : undefined}
 	aria-label="Map canvas"
 	aria-describedby={KEYS_HINT_ID}
 	data-op-count={editor.strokeCount}
@@ -898,6 +907,8 @@
 			The arrow keys move a pointer over the map. Enter begins a {noun} where the pointer is, the arrow keys take it
 			along, and Enter again ends it there: it finds its way between, within the brush's width, and joins a
 			settlement or another {noun} it begins or ends on. {keyName('Alt')} with Enter leaves that end free.
+		{:else if activeTool.measures}
+			Use the arrow keys to move the pointer. Press Enter to start measuring and Enter again to finish.
 		{:else if editor.canEdit}
 			With the Select tool, the arrow keys move a pointer over the map and Enter names or selects what is under it. F2
 			renames the selected name and Delete removes what is selected.

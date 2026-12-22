@@ -73,8 +73,8 @@
 	<PolicySection id="browser" title="Cookies and storage">
 		<p>
 			MapKiln sets only the cookies needed to keep you signed in. Your browser also stores your worlds, so they open quickly
-			and work offline, and a few preferences such as your theme. These copies stay after you sign out until you clear the
-			site’s data in your browser.
+			and work offline, and a few preferences such as your theme. Signing out removes these copies from that browser, except
+			for worlds with unsaved changes.
 		</p>
 		<p>
 			Visits to the site’s pages, but not the editor, are counted with Rybbit, run on MapKiln’s own server without cookies.

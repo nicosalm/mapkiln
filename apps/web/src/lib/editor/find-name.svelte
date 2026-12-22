@@ -1,6 +1,7 @@
 <!--
-	Finding a name by typing it (the owner's idea, 2026-11-28). A button in the top bar, or its
-	shortcut, opens a field that lists the names holding what is typed, each with what it names;
+	Finding a name by typing it (Nico's idea, 2026-11-28). A button in the top bar, beside the
+	others that act on the whole world (PLAN D149), or its shortcut, opens a field that lists the
+	names holding what is typed, each with what it names;
 	choosing one selects what it names and puts it in the middle of the map.
 	A name with nothing left on the map to hold on to is not among them: the outline lists it.
 -->
@@ -62,20 +63,15 @@
 <Tooltip.Root>
 	<Tooltip.Trigger>
 		{#snippet child({ props })}
-			<!-- Drawn as a search field is, so it reads as one: what it finds, and its key. Where the bar is narrow it keeps its icon alone. -->
 			<Button
 				{...props}
-				variant="field"
-				class="gap-2 pr-1.5 max-xl:size-8 max-xl:p-0"
+				variant="ghost"
+				size="icon"
 				aria-label="Find"
 				aria-keyshortcuts={ariaShortcut(SHORTCUTS.find)}
 				onclick={show}
 			>
 				<SearchIcon />
-				<span class="contents max-xl:hidden">
-					Find
-					<ShortcutHint binding={SHORTCUTS.find} />
-				</span>
 			</Button>
 		{/snippet}
 	</Tooltip.Trigger>

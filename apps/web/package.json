@@ -59,6 +59,7 @@
 		"comlink": "^4.4.2",
 		"fflate": "^0.8.3",
 		"idb-keyval": "^6.3.0",
+		"obscenity": "^0.4.6",
 		"y-indexeddb": "^9.0.12",
 		"y-protocols": "^1.0.7",
 		"yjs": "^13.6.33",

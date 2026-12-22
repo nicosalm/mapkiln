@@ -40,8 +40,8 @@ test('a version saved by name is restored over later edits as one change that un
 	await expect(ops).toHaveAttribute('data-op-count', '1');
 	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
 
-	await page.getByRole('button', { name: 'Version history' }).click();
-	const panel = page.getByRole('complementary', { name: 'Version history' });
+	await page.getByRole('button', { name: 'History', exact: true }).click();
+	const panel = page.getByRole('complementary', { name: 'History' });
 	await panel.getByRole('button', { name: 'Save version as...' }).click();
 	await expect(panel.getByLabel('Version name')).toBeFocused();
 	await page.keyboard.type('One loop');

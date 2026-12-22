@@ -618,6 +618,69 @@ function apart(a: Point, b: Point): number {
 	return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+describe('map canvas, measuring', () => {
+	const STEPS = 3;
+
+	async function measuring(): Promise<Editor> {
+		const editor = await shown();
+		editor.tool = 'measure';
+		await expect.element(canvas()).toHaveAttribute('tabindex', '0');
+		focusCanvas();
+		return editor;
+	}
+
+	it('measures by the keyboard: Enter begins a line at the pointer, the arrows take its end along, and Enter ends it', async () => {
+		const editor = await measuring();
+		await userEvent.keyboard('{ArrowRight}{Enter}');
+		expect(editor.measuring).toBe(true);
+		const from = editor.measurement?.from;
+		expect(editor.measurement?.to).toEqual(from);
+
+		await userEvent.keyboard('{ArrowRight}'.repeat(STEPS));
+		const alongM = (STEPS * KEY_POINTER_STEP_PX) / editor.pixelsPerMeter;
+		expect(editor.measurement?.from).toEqual(from);
+		expect((editor.measurement?.to.x ?? 0) - (from?.x ?? 0)).toBeCloseTo(alongM, 0);
+		expect(editor.measurement?.to.y).toBeCloseTo(from?.y ?? 0, 0);
+
+		await userEvent.keyboard('{Enter}');
+		expect(editor.measuring).toBe(false);
+		await userEvent.keyboard('{ArrowRight}');
+		expect((editor.measurement?.to.x ?? 0) - (from?.x ?? 0)).toBeCloseTo(alongM, 0);
+	});
+
+	it('begins another line on the next Enter, and removes nothing on Delete', async () => {
+		const editor = await measuring();
+		const strokes = editor.strokeCount;
+		await userEvent.keyboard('{ArrowRight}{Enter}{ArrowRight}{Enter}{ArrowDown}{Enter}');
+		expect(editor.measuring).toBe(true);
+		expect(editor.measurement?.to).toEqual(editor.measurement?.from);
+		await userEvent.keyboard('{Delete}');
+		expect(editor.measuring).toBe(true);
+		expect(editor.strokeCount).toBe(strokes);
+	});
+
+	it('ends the line where it is when the keyboard leaves the map or another tool is taken up', async () => {
+		const editor = await measuring();
+		await userEvent.keyboard('{ArrowRight}{Enter}{ArrowRight}');
+		(canvas().element() as HTMLElement).blur();
+		expect(editor.measuring).toBe(false);
+		expect(editor.measurement?.to).not.toEqual(editor.measurement?.from);
+
+		focusCanvas();
+		await userEvent.keyboard('{ArrowRight}{Enter}');
+		expect(editor.measuring).toBe(true);
+		editor.tool = 'pan';
+		expect(editor.measuring).toBe(false);
+	});
+
+	it('tells assistive technology how a line is measured by the keys, with no accessibility violations', async () => {
+		await measuring();
+		await expect.element(canvas()).toHaveAccessibleDescription(/Press Enter to start measuring/);
+		await userEvent.keyboard('{ArrowRight}{Enter}{ArrowRight}');
+		expect((await axe.run(document.body)).violations).toEqual([]);
+	});
+});
+
 describe('map canvas, areas', () => {
 	const FIELD = 'Name this area';
 	/** An area's name runs through where it stands, within this on the canvas. */

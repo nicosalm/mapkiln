@@ -1,8 +1,9 @@
 <!--
 	Where a public world's card is drawn (PLAN D101), for Browser Run alone. It opens the world
 	with the token its address carries, derives the map, draws its picture in both schemes as a
-	card on the worlds page is drawn, and keeps it through the app with the same token. It says how
-	that went in `data-card`, for the browser driving it to read.
+	card on the worlds page is drawn, and keeps it through the app with the same token, with the
+	names on the map for the server's word check (D130). It says how that went in `data-card`, for
+	the browser driving it to read.
 -->
 <script lang="ts">
 	import { readWorld } from '@map/doc';
@@ -23,14 +24,18 @@
 		const world = await openWorld(worldId, token);
 		const engine = workerEngine();
 		try {
-			const input = deriveInput(mapState(world.meta, readWorld(world.doc), world.summary.name));
+			const state = readWorld(world.doc);
+			const input = deriveInput(mapState(world.meta, state, world.summary.name));
 			const { scene } = await engine.derive(worldId, input);
 			const pixels = await drawPreview(scene, input.style, async () => true);
 			if (!pixels) throw new Error('The picture was not drawn');
-			await keepCard(worldId, token, {
-				light: await previewImage(pixels.light),
-				dark: await previewImage(pixels.dark),
-			});
+			const names = [world.summary.name, world.meta.subtitle ?? '', ...state.entities.map(({ name }) => name)];
+			await keepCard(
+				worldId,
+				token,
+				{ light: await previewImage(pixels.light), dark: await previewImage(pixels.dark) },
+				names.filter((name) => name !== ''),
+			);
 		} finally {
 			await engine.close(worldId);
 			await world.close();

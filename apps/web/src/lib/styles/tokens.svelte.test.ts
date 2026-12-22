@@ -6,7 +6,7 @@ import './tokens.css';
 
 const DARK_CLASS = 'dark';
 const THEMES = ['light', DARK_CLASS] as const;
-const TEXT = ['fg', 'fg-muted'] as const;
+const TEXT = ['fg', 'fg-muted', 'danger-text'] as const;
 const SURFACES = [
 	'surface',
 	'surface-sunken',
@@ -20,6 +20,13 @@ const SURFACES = [
 const CHANNELS = 3;
 /** What a well may be let into: it is the surface's own darker step by day, and a shade laid over it by night. */
 const WELL_GROUNDS = ['surface', 'surface-sunken', 'surface-raised', 'overlay'] as const;
+/**
+ * The destructive button's face, at rest and under the pointer: the danger text's own color laid
+ * thin over the ground, as `button.svelte` and the menu's destructive item write it.
+ */
+const DESTRUCTIVE_TINT_PERCENTS = { light: [10, 20], [DARK_CLASS]: [10, 15] } as const;
+/** What a destructive button or menu item lies on: a page, a card, a dialog, a menu. */
+const DESTRUCTIVE_GROUNDS = ['surface', 'surface-raised', 'overlay'] as const;
 
 /** A token's color as the browser draws it: its red, green and blue of 255. */
 function colorOf(token: string): number[] {
@@ -32,16 +39,28 @@ function colorOf(token: string): number[] {
 	return [...context.getImageData(0, 0, 1, 1).data].slice(0, CHANNELS);
 }
 
-/** A token's color as it is drawn over another's: a shade laid on a ground shows the ground through it. */
-function colorOver(ground: string, token: string): number[] {
+/** Colors as they are drawn one over another: a shade laid on a ground shows the ground through it. */
+function laid(colors: readonly string[]): number[] {
 	const context = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
 	if (!context) throw new Error('2D canvas context unavailable');
-	const style = getComputedStyle(document.documentElement);
-	for (const name of [ground, token]) {
-		context.fillStyle = style.getPropertyValue(`--${name}`).trim();
+	for (const css of colors) {
+		context.fillStyle = css;
 		context.fillRect(0, 0, 1, 1);
 	}
 	return [...context.getImageData(0, 0, 1, 1).data].slice(0, CHANNELS);
+}
+
+function cssOf(token: string): string {
+	return getComputedStyle(document.documentElement).getPropertyValue(`--${token}`).trim();
+}
+
+function colorOver(ground: string, token: string): number[] {
+	return laid([cssOf(ground), cssOf(token)]);
+}
+
+/** A token laid over a ground at a share of its strength, mixed as Tailwind mixes `bg-token/10`. */
+function tintOver(ground: string, token: string, percent: number): number[] {
+	return laid([cssOf(ground), `color-mix(in oklab, ${cssOf(token)} ${percent}%, transparent)`]);
 }
 
 describe('the text tokens', () => {
@@ -62,6 +81,16 @@ describe('the text tokens', () => {
 			expect(contrast(colorOf('fg'), colorOver(ground, 'well'))).toBeGreaterThanOrEqual(
 				AA_TEXT_CONTRAST,
 			);
+		});
+
+		it.each(DESTRUCTIVE_GROUNDS)('danger text reads on a destructive button on %s', (ground) => {
+			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+			for (const percent of DESTRUCTIVE_TINT_PERCENTS[theme]) {
+				const face = tintOver(ground, 'danger-text', percent);
+				expect(contrast(colorOf('danger-text'), face), `${percent}%`).toBeGreaterThanOrEqual(
+					AA_TEXT_CONTRAST,
+				);
+			}
 		});
 	});
 });

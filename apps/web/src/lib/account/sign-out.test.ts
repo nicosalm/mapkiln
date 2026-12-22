@@ -4,7 +4,9 @@ import { HOME, holdSignOut, signOut } from './sign-out';
 const went = vi.hoisted(() => vi.fn(async () => {}));
 const ended = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('$app/navigation', () => ({ goto: went }));
+const cleared = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./session.svelte', () => ({ accountSession: { signOut: ended } }));
+vi.mock('../worlds/cloud-copies', () => ({ clearCloudCopies: cleared }));
 
 afterEach(() => {
 	vi.clearAllMocks();
@@ -15,6 +17,22 @@ describe('signing out', () => {
 		await signOut();
 		expect(went).toHaveBeenCalledWith(HOME);
 		expect(ended).toHaveBeenCalledOnce();
+	});
+
+	it('clears this browser’s copies of the account’s worlds once the session has ended', async () => {
+		ended.mockImplementationOnce(async () => {
+			expect(cleared).not.toHaveBeenCalled();
+		});
+		await signOut();
+		expect(cleared).toHaveBeenCalledOnce();
+	});
+
+	it('is done though the copies could not be cleared', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		onTestFinished(() => logged.mockRestore());
+		cleared.mockRejectedValueOnce(new Error('IndexedDB is gone'));
+		await expect(signOut()).resolves.toBeUndefined();
+		await vi.waitFor(() => expect(logged).toHaveBeenCalledOnce());
 	});
 
 	// Regression: the account page stopped the way home to ask about unsaved changes, and the

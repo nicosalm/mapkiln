@@ -49,6 +49,20 @@ export const PAGE_CARD = 'bg-surface-raised border-border-strong shadow-foot rou
 export const PRICE_PANEL =
 	'bg-surface-sunken flex min-h-20 flex-col justify-center rounded-md px-4 py-3';
 /**
+ * The rows something centered over the top of the map stands in. A tool's options take the
+ * first. A notice takes the first too while no options show, and the second, clear of them,
+ * while they do: one bar's height and the gap between two cards further down.
+ */
+export const MAP_TOP_ROW = 'absolute top-3 left-1/2 -translate-x-1/2';
+export const MAP_SECOND_ROW = 'absolute top-16 left-1/2 -translate-x-1/2';
+/**
+ * A strip along the foot of the map, centered in the row between the scale bar and the zoom
+ * controls. Panels end above that row. On a canvas narrower than `lg` the row has no room, so
+ * the strip spans the canvas one row up.
+ */
+export const MAP_FOOT_ROW =
+	'absolute bottom-3 left-1/2 z-20 w-[min(44rem,calc(100%-32rem))] -translate-x-1/2 max-lg:bottom-16 max-lg:w-[calc(100%-1.5rem)]';
+/**
  * Where a panel stands over the map: down the right, clear of the zoom controls, and over the
  * map, which comes after it in the page so that the Tab key reaches the panel first.
  */

@@ -471,6 +471,18 @@
 						{/if}
 						{@render errorIn('twoFactor')}
 					</div>
+					<div class="flex flex-col gap-3 border-t pt-5">
+						<div class={ROW}>
+							<div class="flex flex-col">
+								<span class="font-medium">Sessions</span>
+								<span class="text-fg-muted text-xs">Sign out of every other browser and device. This can take up to an hour.</span>
+							</div>
+							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.signOutOthers()}>
+								{#if settings.working === 'sessions'}<Busy>Signing out</Busy>{:else}Sign out other sessions{/if}
+							</Button>
+						</div>
+						{@render errorIn('sessions')}
+					</div>
 				</div>
 			</section>
 

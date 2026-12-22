@@ -44,6 +44,7 @@ import {
 	renameCloudWorld,
 	signedIn,
 } from './cloud';
+import { forgetUnsent, noteUnsent, unsentTracker } from './unsent';
 import { addWorld, findWorld, removeWorld, updateWorld, type WorldSummary } from './world-list';
 
 export const DEFAULT_WORLD_NAME = 'Untitled world';
@@ -198,6 +199,8 @@ export async function registerWorld(doc: Y.Doc, givenName: string): Promise<stri
 	const name = fitWorldName(givenName);
 	const signedInTo = await signedIn();
 	if (signedInTo) await createCloudWorld(signedInTo.cloud.client, id, name);
+	// A new cloud world is only in this browser until its room is first reached.
+	if (signedInTo) noteUnsent(id);
 	const persistence = persist(id, doc);
 	await persistence.whenSynced;
 	await persistence.destroy();
@@ -296,6 +299,7 @@ function memberRoom(id: string, doc: Y.Doc, cloud: CloudContext, account: Accoun
 		schema: SCHEMA_VERSION,
 		token: () => accessToken(cloud.client),
 		user: { id: account.id, name: account.name },
+		onState: unsentTracker(id),
 	});
 }
 
@@ -440,6 +444,7 @@ export async function deleteWorld(id: string): Promise<void> {
 	await indexedDbSceneStore.remove(id);
 	await indexedDbPreviewStore.remove(id);
 	await removeWorld(id);
+	forgetUnsent(id);
 }
 
 /**

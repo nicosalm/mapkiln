@@ -908,6 +908,13 @@ export type Database = {
 				};
 				Returns: undefined;
 			};
+			flag_for_words: {
+				Args: { p_names: string[]; p_token: string };
+				Returns: {
+					first: boolean;
+					world_name: string;
+				}[];
+			};
 			flag_world: {
 				Args: { p_kind: string; p_note: string; p_world_id: string };
 				Returns: boolean;

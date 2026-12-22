@@ -138,11 +138,15 @@ async function expectDrawnIn(page: Page, canvas: Locator, style: StylePack, sche
 	}
 }
 
-/** Draws the world in a style, chosen from the Style menu, which stays open for another. */
+/** Draws the world in a style, chosen from the Style panel, which is left shut. */
 async function chooseStyle(page: Page, style: StylePack) {
-	await page.getByRole('button', { name: 'Style' }).click();
-	await page.getByRole('menuitemradio', { name: style.name }).click();
-	await page.keyboard.press('Escape');
+	const button = page.getByRole('button', { name: 'Style settings', exact: true });
+	if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+	await page
+		.getByRole('region', { name: 'Style settings', exact: true })
+		.getByRole('radio', { name: style.name, exact: true })
+		.click();
+	await button.click();
 }
 
 /** A guest turns the theme with the bar's button; someone signed in (the mock account) chooses it in the account menu. */
@@ -189,9 +193,9 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 	const controls = [
 		bar.getByRole('link', { name: 'Your worlds' }),
 		bar.getByRole('radio', { name: 'Terrain' }),
-		bar.getByRole('button', { name: 'Style' }),
-		bar.getByRole('button', { name: /^Find/ }),
 		bar.getByRole('button', { name: 'World settings' }),
+		bar.getByRole('button', { name: 'Style settings', exact: true }),
+		bar.getByRole('button', { name: /^Find/ }),
 		bar.getByRole('button', { name: 'Export', exact: true }),
 		bar.getByRole('button', { name: /^(Dark theme|Account)$/ }),
 	];
@@ -200,7 +204,7 @@ test('keeps the stages in the middle of the top bar, with every control one heig
 	);
 	expect(new Set(heights).size).toBe(1);
 	for (const [name, label] of [
-		[/^Style$/, 'Style'],
+		[/^Style settings$/, 'Style settings'],
 		[/^Find/, 'Find a name'],
 		[/^Export$/, 'Export'],
 	] as const) {
@@ -264,7 +268,7 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await page.keyboard.press('ControlOrMeta+0');
-	const styleButton = page.getByRole('button', { name: 'Style' });
+	const styleButton = page.getByRole('button', { name: 'Style settings', exact: true });
 	// The pointer rests on the button from here on: no brush is drawn over the map.
 	await styleButton.hover();
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'light');
@@ -298,15 +302,15 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await expectDrawnIn(page, canvas, DEFAULT_STYLE, 'dark');
 });
 
-test('sets the world’s names in another typeface from the Style menu, and keeps it across a reload', async ({
+test('sets the world’s names in another typeface from the Style panel, and keeps it across a reload', async ({
 	page,
 }) => {
 	await newWorld(page);
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(canvas);
-	const styleButton = page.getByRole('button', { name: 'Style' });
+	const styleButton = page.getByRole('button', { name: 'Style settings', exact: true });
 	const typeface = (name: string) =>
-		page.getByRole('group', { name: 'Typeface' }).getByRole('menuitemradio', { name, exact: true });
+		page.getByRole('group', { name: 'Typeface' }).getByRole('radio', { name, exact: true });
 	await styleButton.click();
 	await expect(typeface('Sans')).toBeChecked();
 	// Each typeface is shown by letters drawn from its own face.
@@ -315,19 +319,17 @@ test('sets the world’s names in another typeface from the Style menu, and keep
 	}
 	await typeface('Serif').click();
 	await expect(typeface('Serif')).toBeChecked();
-	await page.keyboard.press('Escape');
 	await expectMapCurrent(canvas);
-	// Choosing a typeface is a change to the world like any other: one undo step.
+	// Choosing a typeface is a change to the world like any other: one undo step, which the
+	// panel shows while it stays open.
 	await page.keyboard.press('ControlOrMeta+z');
-	await styleButton.click();
 	await expect(typeface('Sans')).toBeChecked();
-	await page.keyboard.press('Escape');
 	await page.keyboard.press('ControlOrMeta+Shift+z');
+	await expect(typeface('Serif')).toBeChecked();
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	await styleButton.click();
 	await expect(typeface('Serif')).toBeChecked();
-	await page.keyboard.press('Escape');
 	await expectMapCurrent(page.getByRole('application', { name: 'Map canvas' }));
 });
 
@@ -384,8 +386,92 @@ test('takes Save for itself: it says where the world is kept, and the browser op
 	);
 });
 
-// Regression: the editor's keys ran while a menu or a dialog had the keyboard. Escape on the
-// Style menu closed the Outline too, a letter typed in a menu or in the Export dialog picked a
+test('opens Style where the stage’s panel stands, each closing the other, and closes it with Escape, the keyboard back on its button', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const settingsButton = page.getByRole('button', { name: 'World settings' });
+	const styleButton = page.getByRole('button', { name: 'Style settings', exact: true });
+	const settings = page.getByRole('region', { name: 'World settings' });
+	const style = page.getByRole('region', { name: 'Style settings', exact: true });
+	await settingsButton.click();
+	await expect(settings).toBeVisible();
+
+	await styleButton.click();
+	await expect(style).toBeVisible();
+	await expect(settings).toHaveCount(0);
+	await expect(styleButton).toHaveAttribute('aria-pressed', 'true');
+	await expect(settingsButton).toHaveAttribute('aria-pressed', 'false');
+
+	await settingsButton.click();
+	await expect(settings).toBeVisible();
+	await expect(style).toHaveCount(0);
+
+	// In Places the Outline is the stage's panel, open from the start: Style takes its place too.
+	await page.keyboard.press('Shift+Digit2');
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline).toBeVisible();
+	await styleButton.click();
+	await expect(style).toBeVisible();
+	await expect(outline).toHaveCount(0);
+
+	// A tool's key still picks its tool while the panel is open, as beside the Outline.
+	await style.getByRole('switch', { name: 'Title', exact: true }).focus();
+	await page.keyboard.press('m');
+	await expect(page.getByRole('radio', { name: 'Measure' })).toHaveAttribute(
+		'aria-checked',
+		'true',
+	);
+	await page.keyboard.press('Escape');
+	await expect(style).toHaveCount(0);
+	await expect(styleButton).toBeFocused();
+});
+
+test('keeps strokes undone before another as a branch in History, and goes back to them', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const canvas = page.getByRole('application', { name: 'Map canvas' });
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	await drawLoop(page);
+	await expect(canvas).toHaveAttribute('data-op-count', '2');
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+	// Another change after the undo: the stroke undone is no longer what redo makes.
+	await page.getByRole('button', { name: 'Style settings', exact: true }).click();
+	await page
+		.getByRole('region', { name: 'Style settings', exact: true })
+		.getByRole('switch', { name: 'Frame' })
+		.click();
+
+	await page.getByRole('button', { name: 'History', exact: true }).click();
+	const history = page.getByRole('complementary', { name: 'History' });
+	await expect(page.getByRole('region', { name: 'Style settings', exact: true })).toHaveCount(0);
+	const changes = history.getByRole('list', { name: 'Changes' }).getByRole('button');
+	await expect(changes).toHaveText([
+		/Opened/,
+		/Painted land/,
+		/Painted land/,
+		/Decorations: Frame/,
+	]);
+	await expect(changes.nth(3)).toHaveAttribute('aria-current', 'step');
+	// A guest's world keeps no versions, and says how one would.
+	await expect(history.getByText('Sign in to save versions.')).toBeVisible();
+
+	await changes.nth(2).click();
+	await expect(canvas).toHaveAttribute('data-op-count', '2');
+	await expect(changes.nth(2)).toHaveAttribute('aria-current', 'step');
+	await changes.nth(3).click();
+	await expect(canvas).toHaveAttribute('data-op-count', '1');
+
+	await page.keyboard.press('Escape');
+	await expect(history).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'History', exact: true })).toBeFocused();
+});
+
+// Regression: the editor's keys ran while a menu or a dialog had the keyboard. Escape on a menu
+// of the bar closed the Outline too, a letter typed in a menu or in the Export dialog picked a
 // tool behind it, and the dialog, opened from its menu by the keyboard, was left without it.
 test('leaves a key pressed in a menu or a dialog to that: Escape closes it alone, and a letter picks no tool', async ({
 	page,
@@ -397,8 +483,9 @@ test('leaves a key pressed in a menu or a dialog to that: Escape closes it alone
 	const select = page.getByRole('radio', { name: 'Select' });
 	await expect(select).toHaveAttribute('aria-checked', 'true');
 
-	await page.getByRole('button', { name: 'Style' }).click();
-	await expect(page.getByRole('menu')).toBeVisible();
+	await page.getByRole('button', { name: 'Export', exact: true }).click();
+	// The menu takes the keyboard a moment after it shows: a key pressed before that is the bar's.
+	await expect(page.getByRole('menu')).toBeFocused();
 	await page.keyboard.press('m');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('menu')).toHaveCount(0);
@@ -1104,7 +1191,7 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await expect(page.getByRole('group', { name: 'Tools' }).getByRole('radio')).toHaveCount(3);
 	await expect(page.getByRole('radio', { name: 'Select' })).toBeChecked();
 	await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Style' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Style settings', exact: true })).toHaveCount(0);
 	await expect(outline.getByRole('button', { name: 'Rename Greywood' })).toHaveCount(0);
 
 	// The pointer says what is named under it, and nothing over land with no name.
@@ -1412,7 +1499,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	const warmest = (colors: number[][], cooler: 1 | 2) =>
 		Math.max(...colors.map((color) => (color[0] ?? 0) - (color[cooler] ?? 0)));
 	// The pointer rests off the map while its colors are read: no brush is drawn over them.
-	const rest = () => page.getByRole('button', { name: 'Style' }).hover();
+	const rest = () => page.getByRole('button', { name: 'Style settings', exact: true }).hover();
 
 	// The Realm tool's key goes to the stage where the map is named, with a brush to paint by.
 	await page.keyboard.press('r');
@@ -1769,7 +1856,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	// through ink, paper, then the ring's ink; and the star's ink runs farther up, along one of
 	// its points, than to the side, into the gap between two.
 	for (let i = 0; i < ZOOMS_TO_CLOSEST; i++) await page.keyboard.press('ControlOrMeta+=');
-	await page.getByRole('button', { name: 'Style' }).hover();
+	await page.getByRole('button', { name: 'Style settings', exact: true }).hover();
 	const { symbol, 'symbol-halo': halo } = DEFAULT_STYLE.palette.light;
 	const apart = (color: number[], hex: string) =>
 		Math.hypot(...channels(hex).map((channel, k) => channel - (color[k] ?? 0)));
@@ -1902,7 +1989,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expect(tools.getByRole('radio', { name: 'Route', exact: true })).toBeChecked();
 	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
 	const kinds = page.getByRole('group', { name: 'What to draw' });
-	await expect(kinds.getByRole('radio', { name: 'Road' })).toBeChecked();
+	await expect(kinds.getByRole('radio', { name: 'Road', exact: true })).toBeChecked();
 
 	// The brush says what a stroke begun there would run from, and what it would end on.
 	const before = await revision(canvas);

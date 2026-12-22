@@ -11,6 +11,7 @@ import { DARK_CLASS } from '../components/landing/test-frame';
 import { notify } from '../notify';
 import type { Presence, RoomConnection } from '../sync/room-connection.svelte';
 import EditorPart from '../testing/editor-part.svelte';
+import NoticesOverOptions from '../testing/notices-over-options.svelte';
 import PagePart from '../testing/page-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { WorldMarks } from '../worlds/world-marks.svelte';
@@ -23,6 +24,7 @@ import SaveStatus from './save-status.svelte';
 const WAITED_PAST_SLOW_SAVE_MS = 600;
 /** Wider than the bar's left at which the status says nothing, narrower than where it says it all. */
 const NARROW_BAR_PX = 400;
+const OPTIONS = '[data-slot="tool-options"]';
 const ONLINE: RoomState = { connection: 'online', role: 'editor', synced: true, unsaved: false };
 
 function fakeRoom(state: Partial<RoomState> = {}, others: [number, Presence][] = []) {
@@ -167,6 +169,29 @@ describe('room notices', () => {
 		expect(notice.query()?.textContent).toContain('could not be saved on this computer');
 		expect(notice.query()?.textContent).not.toContain('are kept');
 		expect(notice.getByRole('button', { name: 'Export them' }).query()).not.toBeNull();
+	});
+
+	// Regression: the notice lay over the options of the tool in hand, which could not be reached while offline.
+	it('stands under the options of the tool in hand, and in the top row where the tool has none', async () => {
+		const room = fakeRoom({ connection: 'paused' });
+		const editor = editorWith(room);
+		editor.tool = 'cover';
+		await render(EditorPart, { component: NoticesOverOptions, editor });
+		const boxOf = (selector: string) => {
+			const found = document.querySelector(selector);
+			if (!found) throw new Error(`nothing matches ${selector}`);
+			return found.getBoundingClientRect();
+		};
+		const notice = () => boxOf('[role="status"] > div');
+		await expect.poll(() => document.querySelector(OPTIONS)).not.toBeNull();
+		const options = boxOf(OPTIONS);
+		expect(notice().top).toBeGreaterThan(options.bottom);
+		await page.getByRole('button', { name: 'Reconnect' }).click();
+		expect(room.reconnect).toHaveBeenCalledOnce();
+
+		editor.tool = 'pan';
+		await expect.poll(() => document.querySelector(OPTIONS)).toBeNull();
+		expect(notice().top).toBe(options.top);
 	});
 
 	it('says nothing for a world that is online and editable', async () => {

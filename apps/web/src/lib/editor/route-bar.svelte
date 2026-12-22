@@ -11,6 +11,7 @@
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized } from './names';
+	import RouteBendButton from './route-bend-button.svelte';
 	import RouteClassButton from './route-class-button.svelte';
 	import ToolButton from './tool-button.svelte';
 
@@ -57,5 +58,6 @@
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton label={`Name ${noun}`} icon={PencilIcon} side="top" onclick={() => editor.renameRoute(routeId)} />
 		<RouteClassButton {editor} {routeId} />
+		<RouteBendButton {editor} />
 	</div>
 {/if}

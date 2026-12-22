@@ -16,6 +16,7 @@
 		side = 'right',
 		pressed,
 		size = 'icon',
+		ref = $bindable(null),
 	}: {
 		label: string;
 		icon: Component;
@@ -28,6 +29,8 @@
 		pressed?: boolean;
 		/** The larger size leaves the corner free for a key cue: every button of a bar that shows cues takes it. */
 		size?: 'icon' | 'icon-lg';
+		/** The button element, for a caller that returns focus to it. */
+		ref?: HTMLElement | null;
 	} = $props();
 </script>
 
@@ -36,6 +39,7 @@
 		{#snippet child({ props })}
 			<Button
 				{...props}
+				bind:ref
 				variant="ghost"
 				{size}
 				aria-label={label}

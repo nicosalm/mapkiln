@@ -4,7 +4,8 @@
 	Delete takes the bend off, and the road runs as it would without it; each one undo step. A
 	click alone changes nothing on the map: it gives the handle the keyboard, which shows filled,
 	so Delete then takes that bend off and not the road. A bend being put on the road from its
-	line shows here too, following the pointer, until it is let go.
+	line shows here too, following the pointer, until it is let go. A bend put on by the bar's
+	button takes the keyboard as soon as its handle is drawn, so the arrow keys move it at once.
 -->
 <script lang="ts">
 	import { tick } from 'svelte';
@@ -39,6 +40,7 @@
 	}
 
 	let press = $state<Press>();
+	let handles = $state<(HTMLButtonElement | undefined)[]>([]);
 	const dragging = $derived(press?.taken ? press.pointerId : undefined);
 
 	const bends = $derived(editor.canEdit ? editor.bends.bends : []);
@@ -46,6 +48,14 @@
 		const dragged = editor.bends.dragged;
 		if (!dragged || dragged.index !== undefined) return undefined;
 		return bends.findIndex(({ x, y }) => x === dragged.at.x && y === dragged.at.y);
+	});
+
+	$effect(() => {
+		const { added } = editor.bends;
+		const handle = added === undefined ? undefined : handles[added];
+		if (!handle) return;
+		handle.focus();
+		editor.bends.added = undefined;
 	});
 
 	/** The ground under the pointer. */
@@ -150,6 +160,7 @@
 		<div class="{HANDLE} pointer-events-none" style:transform="translate(calc({at.x}px - 50%), calc({at.y}px - 50%))" data-slot="bend-handle"></div>
 	{:else}
 		<button
+			bind:this={handles[index]}
 			type="button"
 			aria-label="Bend {index + 1} of {bends.length}"
 			aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Delete"

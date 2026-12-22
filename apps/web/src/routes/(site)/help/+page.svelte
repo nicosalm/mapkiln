@@ -149,6 +149,11 @@
 			Add field gives names a field of the world’s own, for words or a number: for that name alone, or for every name
 			like it, such as every village or every settlement.
 		</p>
+		<p>
+			Round out, in the Outline’s header, steps through a world’s issues: unplaced names, broken links, names that do
+			not fit on the map, duplicate names, large things with no name and empty Details. Next and Previous move between
+			issues, and Filter shows one kind.
+		</p>
 		<p>Find, at <ShortcutHint binding={SHORTCUTS.find} />, finds a name and brings it into view.</p>
 	</PolicySection>
 
@@ -173,13 +178,13 @@
 
 	<PolicySection id="export" title="Export">
 		<p>
-			Export image saves the map as a PNG, {sizes} wide. Export SVG saves the names, roads and marks as vectors over an
+			Export image saves the map as a PNG, {sizes} wide. Export SVG saves the names, routes and marks as vectors over an
 			image of the terrain.
 		</p>
 		<p>
 			Both are cropped to the land, in the style the world is drawn in and the light or dark theme on
-			screen. With the frame, the title, the north arrow or the scale bar turned on in the Style menu, they show the whole
-			sheet.
+			screen. With the frame, the title, the compass, the scale bar or the legend turned on in Style, they show the
+			whole sheet. The legend lists the kinds of settlement and route the map uses.
 		</p>
 		<p>
 			The Free plan exports images up to 4K. SVG and 8K come with Supporter. Exports follow the world owner’s plan,
@@ -203,8 +208,10 @@
 		</p>
 		<p>Only a world’s owner pays for a plan. Editors and viewers never do.</p>
 		<p>
-			Version history keeps a version of a world each day it is edited, and lets you save a named version. Restoring a
-			version adds it as a new change, so it can be undone.
+			History, in the top bar, lists the changes you made since opening the world. Select one to go to it. If you undo and
+			then make another change, the changes you undid stay in the list as a branch. Changes other people make are listed
+			with their names. For a world in your account, History also saves a version before each person’s first edit of the
+			day, and lets you save a named version. Restoring a version adds it as a new change, so it can be undone.
 		</p>
 	</PolicySection>
 </PolicyPage>

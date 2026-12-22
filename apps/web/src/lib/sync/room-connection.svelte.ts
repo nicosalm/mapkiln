@@ -39,6 +39,8 @@ export interface RoomConnectionOptions {
 	user?: Presence['user'];
 	/** The browser's WebSocket unless a test gives another. */
 	createSocket?: (url: string) => RoomSocket;
+	/** Told each state of the connection as it comes, outside any component. */
+	onState?: (state: RoomState) => void;
 }
 
 export class RoomConnection {
@@ -72,6 +74,7 @@ export class RoomConnection {
 				options.createSocket ?? ((address) => new WebSocket(address) as unknown as RoomSocket),
 			onChange: (state) => {
 				this.state = state;
+				options.onState?.(state);
 				if (settled(state)) for (const resolve of this.waiting.splice(0)) resolve(state);
 			},
 		};

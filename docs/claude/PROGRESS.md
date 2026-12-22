@@ -1757,6 +1757,127 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - **Cost:** a dune stroke on the archipelago takes about 30 ms to derive, up from about 23 ms, because sand reads more ground at its wider edge. Other cover is unchanged.
 - **Tests:** one millimeter inside a stroke's edge, dunes are partly sand and farmland is whole.
 
+## Accessibility and sign-out leftovers (2026-12-21)
+
+Rows of DEFERRED that named R1's accessibility check or its security review.
+
+- **Measuring by keyboard.** With Measure in hand the arrow keys move the keyboard's pointer, Enter begins a line there, the arrows take its end along and Enter ends it, as a route is drawn by keys. A line being measured ends where it is when the mouse takes over, the map loses the keyboard or another tool is taken up. The keys list says so.
+- **A bend without a drag** (WCAG 2.2, 2.5.7). The bar over a selected route has **Add bend**: it puts a bend on the route's own line, in the middle of its longest stretch that has none, and gives its handle the keyboard, so the arrow keys move it at once. At 32 bends the button says why it adds none.
+- **Danger text reads on every surface.** The DEFERRED row was out of date: `--danger-text` already met AA. The token test now holds it on every surface in both themes, and on the destructive button's face at rest and under the pointer.
+- **Sign out other sessions** (PLAN D122), under Account's Signing in: ends every other session of the account and keeps this one.
+- **Signing out clears the browser's copies of the account's cloud worlds** (D122). A guest's worlds stay. A copy is marked from an edit until its room says it stored it (`worlds/unsent.ts`), and a marked copy is kept, so no unsent edit is lost. The privacy policy's sentence about these copies is changed to match and waits for Nico's read.
+- **A content security policy, tried report-only** on the built app and not shipped: an enforced one would refuse Pixi's generated functions, zod's test for `eval` and the theme script, and sent as it stands every page would post a report. What it needs is in its DEFERRED row.
+- **Not built:** the word check on listed worlds. It needs a migration, a message to the owner and a rule for false matches on invented place names, which are Nico's to decide.
+- **Tests:** a line measured by keys, ended by Enter, by leaving the map and by another tool; a bend put on the line, in order along the road, refused at the limit; the other sessions ended and a failure said beside the button; a copy cleared, kept while marked, a guest's world left; the mark kept until this connection's own edits are stored.
+
+## The editor's bar, and Style as a panel (2026-12-21)
+
+Nico's pick of three mock-ups beside the bar as it was (PLAN D149).
+
+- **The bar's right is in two groups.** First what opens a panel on the right: the stage's panel (World settings or the Outline) and Style settings, their buttons reading World, Outline and Style from 1,280 px up. Then Find as an icon, version history and Export.
+- **Style settings is a panel** in the place the stage's panel has, in place of the Style menu: the map styles as pictures, the typefaces, and the decorations as switches. A subtitle is still typed before it is shown, and changed by Edit on its row.
+- **The three panels take turns.** Opening one closes the others, and Escape closes the one open and gives the keyboard back to its button.
+- **A notice no longer covers a tool's options.** Offline, with a tool that has options in hand, the notice lay over them and they could not be reached. It now stands one row down while options show.
+- **Tests:** the panel's choices, undo steps, keyboard path and axe; the notice under the options and back in the top row; end to end, the panels taking turns and the styles and typefaces chosen from the panel.
+- **Not yet run:** the end-to-end suite with these changes.
+
+## History: the undo tree and versions in one panel (2026-12-21)
+
+From DEFERRED, at Nico's ask (PLAN D151).
+
+- **Undo is a tree.** A step undone before another change is made stays as a branch, and any step can be gone to. Undo and redo work as before, and redo follows the branch made or left last. It is each person's own and lasts for the session.
+- **It is safe with others in the world.** Moving through it never removes what someone else made and never writes over what someone else set last. Two random walks hold this in `@map/doc`, one alone and one with four people in one world.
+- **Who did what.** What others change is listed under the step the world stood at, with their name and when. A change that only removes, as an undo does, has no writer in Yjs, so the room now tells members who sent each update. This needs the realtime Worker deployed with the app.
+- **One History panel**, from the header's button, in place of Version history: This session, then Versions. A guest's world gets the panel too, with how versions would be kept. An expanded view the size of Details was built and dropped: it hid the branches behind a second step.
+- **Each change is named from what it wrote:** Map style: Parchment, Painted mountains, Showed frame, Named Aldmark.
+- **Tests:** the tree and its steps' names in `@map/doc`; the names and the layout of branches; the panel's rows, a branch gone to by a press and from the keyboard, another's change with their name, axe; end to end, two strokes forked and gone between.
+- **With four accounts in one world** (`history.e2e.ts`, on demand with `ACCOUNTS=1`): each person's changes are listed by name in the others' History, an undo among them too, and one person's moves through their own steps leave the others' strokes.
+
+## Round out, and the north arrow (2026-12-21)
+
+Round out steps through a world's issues one at a time (PLAN D150).
+
+- **Kinds of issue**, each about one thing: Unplaced, Broken links, Names that do not fit, Duplicate names, Unnamed and Empty Details. They are computed from the world and its map (`round-out.ts`) and are not stored.
+- **A strip along the foot of the map** shows the current issue, with Previous, Next, a filter by kind with counts, and a button that starts the fix (Rename, Name, Edit Details, Place or Paint). Each step selects the thing and centers the map on it. A resolved issue reads Resolved until the next step.
+- **Its button is in the Outline's header**, beside Sort (Nico's ask). It opens Round out in Places with the Select tool, and Round out closes when the stage changes.
+- **Keys:** Command or Ctrl with G for Next, with Shift for Previous, while it is open. Escape closes it once nothing is selected. Both keys are in the keys list and in Help.
+- **The north arrow stands by its middle.** It was set by its right edge, so the tall, narrow needle stood nearer the line beside it than the line above (Nico's report). Its middle is now as far from either line.
+- **Tests:** the issues as examples and properties (unique keys, the kinds' order, exactly the kinds that apply, the same result in any order); the strip in the browser (stepping by keyboard, wrapping, the filter, each action, Resolved, closing with the stage, axe in both schemes); the Outline's button; the arrow's place, failing before the fix.
+- **Unnamed things** (2026-12-22): a sixth kind lists the lands, lakes, rivers, ranges and forests no name holds, from a new engine query (`unnamedThings`). Areas under 200 mm² on paper and rivers under 40 mm are left out, which leaves 22 to 27 on a new starter continent. Going to one opens its name field. Tested in the engine (a name given at a listed point takes off that thing alone; sizes; an islet, a pond and a brook left out) and in the strip.
+- **Not yet run:** the end-to-end suite with these changes.
+
+## Performance: the world as the worker gets it, edits timed in the browser, names kept cheaply (2026-12-21)
+
+A pass over what the editor costs in use, in the order Nico set: a fault the timings could not see, edits timed in the browser, what names cost every derive, and the frame from afar. The map is unchanged: the goldens stand, and a random walk of 260 edits gave the very same scene in the engine before and after.
+
+- **Every road was found again on every derive.** The page posts the world to the engine's worker, so the worker gets a copy of it with every derive. The routes stage told what it had kept by whether the pack's generator and classes and the style's routes were the very objects they had been, and in the worker they never were. A way takes about 1 ms to find, so every edit cost about 1 ms a road more than it should, whatever the edit. The stage now tells them by what they say, as every other stage does (`route-items.ts`). The engine's timings passed the same objects every time and never showed it: they now derive from a copy, as the worker does (`asSent`), and a test derives the named fixture again from a copy and holds every cache's counts and every scene item to what a derive from the very same objects leaves (`derive-copied.test.ts`).
+- **Edits are timed in the browser** (`edit.perf.e2e.ts`, on demand: `PERF=1 pnpm --filter web test:e2e edit.perf`). The two worlds the engine's timings are taken on are fixtures now (`typicalWorld`, `heavyReferenceWorld`), opened in the built app as world files (`lib/testing/world-files.ts`). Each edit is made with the pointer and timed from its release to the frame that shows it: how long the worker took over each stage (it times its stages for this), how long the page took before it asked and after it was answered, and the longest the page went without a frame.
+- **Names are kept cheaply.** On a derive that changed little, the names' stage went through every mark and every name several times to learn that nothing near them had changed. Lists of the very same marks and names as at the last derive are no longer gone through (`sameItems`); what changed on the page is looked through one by one while it is little (`Changes`); and what names keep clear of is sorted into cells only once it is asked about often (`NearBoxes`). Beside the names, a point's mark is kept with no height read while its standing and the ground are the very same, and an outline's digest is kept with the outline, where the heights, the cover and the sea each worked it out from every point on every derive.
+- **The frame from afar was measured and left as it is** (DEFERRED). With the heavy world whole in view a frame takes about 17 ms: the surface 10.5, roads 3.5, marks 2, names under 1; multisampling is about 6 ms of it. A typical world's frame takes about 7.5 ms. Drawing the tiles whose ground folds over nothing with no multisampling was tried: it saved 2 ms from afar and cost 1.5 ms closer in, and was dropped.
+
+**The fault, in the browser** (built app, Apple M1 Pro, from the pointer's release to the frame that shows the edit):
+
+| World               | Edit            | Before   | After    |
+| ------------------- | --------------- | -------- | -------- |
+| Typical (12 roads)  | Forest stroke   | 48 ms    | 33 ms    |
+|                     | Road drawn      | 37 ms    | 34 ms    |
+| Heavy (1,000 roads) | Forest stroke   | 1,174 ms | 245 ms   |
+|                     | Mountain stroke | 1,321 ms | 378 ms   |
+|                     | Land stroke     | 2,070 ms | 1,101 ms |
+
+**An edit in the browser now** (the same; medians of five, two runs; ms):
+
+| World   | Edit            | Shown          | The worker's derive | The page, once answered | Longest between frames |
+| ------- | --------------- | -------------- | ------------------- | ----------------------- | ---------------------- |
+| Typical | Land stroke     | 190 to 195     | 154 to 163          | 24                      | 32 to 35               |
+|         | Mountain stroke | 133 to 136     | 112 to 114          | 14                      | 18 to 20               |
+|         | Forest stroke   | 32 to 35       | 22 to 25            | 5                       | 17 to 20               |
+|         | Road drawn      | 33 to 34       | 5 to 6              | 4                       | 18 to 19               |
+| Heavy   | Land stroke     | 1,120 to 1,127 | 1,049 to 1,054      | 37 to 40                | 46 to 55               |
+|         | Mountain stroke | 375 to 411     | 319 to 353          | 25 to 29                | 42 to 44               |
+|         | Forest stroke   | 217 to 220     | 176                 | 15 to 17                | 28 to 30               |
+|         | Road drawn      | 504 to 526     | 21 to 27            | 203 to 209              | 222 to 227             |
+
+The worker's derive is the engine's own time, 10 to 25% under what the timings read in Node, and the page goes on drawing frames while it runs. What the page costs beside (each in DEFERRED): once the scene arrives it is held while the changed tiles are made ready, 14 to 24 ms for a typical land or mountain stroke; in the Places stage the outline goes through every row twice an edit, which is the heavy world's 200 ms and more for a road drawn; and a road drawn has its part of the lines cut again in the next frame. An edit that lands while the scene is being stored, two seconds after the last, waits about 12 ms longer on a typical world.
+
+**Names, by turns with the commit before** (`pnpm --filter @map/engine perf`, two rounds, medians of five):
+
+| Edit on the heavy world       | Before      | After       |
+| ----------------------------- | ----------- | ----------- |
+| A derive that changes nothing | 21 ms       | 14 ms       |
+| Settlement renamed            | 21 to 22 ms | 9 to 10 ms  |
+| Area stroke                   | 20 to 21 ms | 10 ms       |
+| Road drawn                    | 30 to 34 ms | 20 to 21 ms |
+| Settlement put                | 32 to 33 ms | 25 to 26 ms |
+
+Strokes cost what they did, and so does everything on a typical world but its one-feature edits, 1 to 5 ms where they took 2 to 7. The heavy land stroke's 435 ms of names is not what a large world would pay: 324 ms of it is the fixture naming its one continent 47 times, each name laid out afresh in its turn and again for the view from afar.
+
+**Against PLAN §2.** On a typical world a one-feature edit and a forest or a realm's stroke meet their budgets; a mountain stroke (112 to 114 ms in the built app), a land stroke (154 to 163) and a peak moved (about 230 in Node) miss the 100 ms a regional edit has. On the heavy world a rename and an area's stroke are back within 16 ms; a road drawn and a settlement put are not, and every stroke misses, as before. The heavy world's frame from afar is at the 16.7 ms sixty frames a second allow.
+
+**Tests:** 9 new in the engine (a road kept when the world comes as a copy, failing before the fix; every stage's counts and every scene item kept from a copy; changes told near a box as cells sorted afresh tell them, few or many; boxes near a box all found, asked about seldom or often; lists the same only where they hold the very same things; a mark kept with no height read on the very ground it stood on; an outline's digest), 1 in the app (the worker times its stages by the clock it is given). End to end in a clean copy: 58 passed and 6 failed, none of them these changes: five on pages that read the gallery, where the copy has no key, and one roads test that reads "Road" where there is now a "Railroad" too.
+
+## The sheet: a compass rose, a legend, and four fixes (2026-12-22)
+
+Nico's picks from renders side by side (PLAN D152): the eight-point rose from five compass designs, and the boxed legend from three looks.
+
+- **The compass is an eight-point rose** under its N, at the top right, in place of the needle. It stands by its middle, as the needle did after its fix.
+- **A legend is a sixth decoration**, at the bottom right: a panel of paper that lists the classes of settlement and route the map uses, a capital first, each with its mark or a sample of its line. With nothing to list it is not drawn. The map's names keep clear of it.
+- **The Style panel lists** Title, Subtitle, Compass, Scale bar, Legend, Frame, the order the sheet reads in.
+- **Fixed, from a review of the sheet in renders:** the subtitle's halo smudged its italic over dark water, so it has a thinner halo and stands a little lower; on a world resized small the scale's figures were about 4 pt, so no word is set smaller than 1.6 mm; the last figure read 1000 and now reads 1,000; the frame's bands left a hairline at each corner of an export.
+- **Left as it is:** with the whole world in the window, the scale's figures and the subtitle are too small to read on screen. They are sized on paper, and the editor has its own scale readout.
+- **Tests:** the rose's shape and place; the legend's entries, order, place, panel and samples, kept caches against a fresh derive; the least word size; the subtitle's halo; the grouped figure; the frame's corners. Seen in the running app in all four styles, by day and by night.
+- **Not yet run:** the end-to-end suite.
+
+## Owner recovery and the word check (2026-12-22)
+
+Two decisions Nico took on recommendation.
+
+- **A version before each person's edits** (PLAN D151). The room keeps the world as it stood before each member's first edit of a day, where it kept one a day, and names the member. Versions lists it as Before Bob Stone's edits, or Before your edits, under a line that says when versions are saved. An owner can so restore to just before a collaborator's changes. A restore is of the whole world. No migration: the daily row carries the member in `created_by`.
+- **The word check on listed worlds** (PLAN D130), on `obscenity`. Each time a listed world's card is drawn its names, with its name and description, are read on the app's server. A match files a flag for staff with the names found and emails them of a world's first flag. It unlists nothing, and names dismissed once are not flagged again. The admin Rules page says so.
+- **Migration** `20261222090000_word_check_flags.sql` (`flag_for_words`): applied locally, to be pushed to the hosted database. The realtime Worker and the app deploy together for the versions.
+- **Tests:** the room keeping one version for each member's first edit of a day, and none for later ones; the labels in Versions; pgTAP for the flag (filed once, held after a dismissal, a link-only world passed by, the limits); the names found and passed; with four accounts in one world, the owner's Versions listing each of the others.
+- **Not run:** the word check end to end, which needs Browser Run to draw a card.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.
@@ -1785,3 +1906,4 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - Under `pnpm turbo run check test --force`, with every package's tests at once, the app's tests end with one to three unhandled `Cannot read properties of null (reading 'aPosition')` errors from Pixi drawing a mesh whose geometry is gone, while every test passes; seen at 2307be5 too (2026-11-30, from `routes.svelte.test.ts` there and `peaks.svelte.test.ts` with this day's changes). The app's tests alone pass. Not caught yet: if the push hook trips on it, run it again.
 - The admin area's `reason-action.svelte.test.ts` (opens from its button and posts the reason) failed once in two runs of `pnpm turbo run check test` on 2026-12-19 with `AbortError: The user aborted a request`, and passed three runs alone. Its failure was not caught, so it is not changed yet.
 - Since 2026-12-12 a package's tests wait for the tests of the packages it depends on (`turbo.json`), so the engine's and the app's no longer run at once. `pnpm turbo run check test` passed three times running in a clean copy, each in about 1 min 40 s; with every package's tests at once the same tree took 2 min 37 s and timed out three of the engine's derive tests (two in the names' files at 60 s, the relief's list of tiles at 30 s), which take 7 to 12 s in the ordered run. The load failures noted above (the derive tests, `tool-options`, `world-settings`, the unhandled Pixi errors) were all seen with every package's tests at once: if one comes back, note it here.
+- The editor's test that says once that the map could not be drawn (`editor.svelte.test.ts`) failed once in a full run of the app's browser tests on 2026-12-22, taking 6.7 s while other sessions' tests ran on the machine, and passed three of three runs alone. Its waits use the default timeout of one second. Its failure was not caught, so it is not changed yet.

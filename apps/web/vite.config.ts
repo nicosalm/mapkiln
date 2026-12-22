@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -12,6 +13,9 @@ import { buildId } from './build-id';
  * before the frame that would have satisfied it was drawn.
  */
 const POLL_TIMEOUT_MS = 10_000;
+const OBSCENITY_BUILD = fileURLToPath(
+	new URL('./node_modules/obscenity/dist/index.js', import.meta.url),
+);
 
 /**
  * Draws the browser tests on the Mac's GPU. Headless Chromium otherwise draws in software and
@@ -35,6 +39,12 @@ export default defineConfig({
 			adapter: adapter(),
 		}),
 	],
+	resolve: {
+		// `obscenity` ships a CommonJS build behind an ESM entry that reads it as a default
+		// export, which the CommonJS build marks as absent: the entry then has nothing to give.
+		// The build itself is read instead.
+		alias: { obscenity: OBSCENITY_BUILD },
+	},
 	// A worker is bundled apart from the page, with plugins of its own: the engine's worker
 	// reads the build's name, so it needs the plugin that gives it as much as the page does.
 	worker: { plugins: () => [buildId()] },

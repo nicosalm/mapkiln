@@ -5,28 +5,25 @@ import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
+import StylePanelPart from '../testing/style-panel-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
-import StyleMenu from './style-menu.svelte';
 
 function shown(): Editor {
 	const editor = new Editor(testWorld(), immediateEngine);
-	render(EditorPart, { component: StyleMenu, editor });
+	render(EditorPart, { component: StylePanelPart, editor });
 	return editor;
 }
 
-const trigger = () => page.getByRole('button', { name: 'Style' });
-const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
-const part = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+const panel = () => page.getByRole('region', { name: 'Style settings', exact: true });
+const choice = (name: string) => page.getByRole('radio', { name, exact: true });
+const part = (name: string) => page.getByRole('switch', { name, exact: true });
 const TYPEFACES = ['sans', 'serif', 'hand'];
-const PARTS = ['Frame', 'Title', 'North arrow', 'Scale bar'];
-/** The subtitle's row, which opens its submenu. */
-const subtitleRow = () => page.getByRole('menuitem', { name: /^Subtitle/ });
+const PARTS = ['Frame', 'Title', 'Compass', 'Scale bar', 'Legend'];
 
-describe('style menu', () => {
+describe('style panel', () => {
 	it('offers every style, each shown by its own paper, and the world’s own chosen', async () => {
 		shown();
-		await trigger().click();
 		for (const { name, id, palette } of STYLE_PACKS) {
 			await expect.element(choice(name)).toBeVisible();
 			const swatch = document.querySelector(`[data-style-swatch="${id}"]`);
@@ -38,11 +35,12 @@ describe('style menu', () => {
 
 	it('draws the world in the style chosen, one undo step each, and none for the style it has', async () => {
 		const editor = shown();
-		await trigger().click();
 		await choice('Parchment').click();
 		expect(editor.style).toBe(parchmentStyle);
 		await expect.element(choice('Parchment')).toBeChecked();
+		// Pressed again, the chosen style stays chosen.
 		await choice('Parchment').click();
+		await expect.element(choice('Parchment')).toBeChecked();
 		await choice('Ink').click();
 		expect(editor.style.name).toBe('Ink');
 		editor.undo();
@@ -54,7 +52,6 @@ describe('style menu', () => {
 
 	it('derives the map in the style chosen', async () => {
 		const editor = shown();
-		await trigger().click();
 		await choice('Parchment').click();
 		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
 		expect(editor.sceneStyle).toBe(parchmentStyle);
@@ -64,7 +61,6 @@ describe('style menu', () => {
 	it('sets a new world’s names in the sans, and shows each typeface by letters drawn from its own face', async () => {
 		const editor = shown();
 		expect(editor.typeface).toBe('sans');
-		await trigger().click();
 		await expect.element(choice('Sans')).toBeChecked();
 		await expect.element(choice('Serif')).not.toBeChecked();
 		await expect.element(choice('Hand-lettered')).not.toBeChecked();
@@ -77,9 +73,9 @@ describe('style menu', () => {
 
 	it('sets the world’s names in the typeface chosen, one undo step each, and none for the one it has', async () => {
 		const editor = shown();
-		await trigger().click();
 		await choice('Sans').click();
 		expect(editor.world.session.undo.canUndo()).toBe(false);
+		await expect.element(choice('Sans')).toBeChecked();
 		await choice('Serif').click();
 		expect(editor.typeface).toBe('serif');
 		await expect.element(choice('Serif')).toBeChecked();
@@ -95,7 +91,6 @@ describe('style menu', () => {
 
 	it('derives the map in the typeface chosen: every name set in it', async () => {
 		const editor = shown();
-		await trigger().click();
 		await choice('Serif').click();
 		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
 		for (const label of editor.scene?.labels ?? []) expect(label.face).toMatch(/^kiln-serif-/);
@@ -103,11 +98,10 @@ describe('style menu', () => {
 
 	it('shows nothing on a new world’s sheet, and turns each part on or off as one undo step', async () => {
 		const editor = shown();
-		await trigger().click();
 		for (const name of PARTS) await expect.element(part(name)).not.toBeChecked();
 		await part('Scale bar').click();
 		await part('Frame').click();
-		// The menu stays open while parts are chosen, and keeps them in the sheet's own order.
+		// The parts are kept in the sheet's own order, whichever was turned on first.
 		expect(editor.sheet).toEqual(['frame', 'scale']);
 		await expect.element(part('Frame')).toBeChecked();
 		await part('Scale bar').click();
@@ -120,7 +114,6 @@ describe('style menu', () => {
 
 	it('derives the map with the parts shown: the frame round it and the world’s name over it', async () => {
 		const editor = shown();
-		await trigger().click();
 		await part('Frame').click();
 		await part('Title').click();
 		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
@@ -137,7 +130,6 @@ describe('style menu', () => {
 		const editor = shown();
 		const closer = { centerX: 1_000_000, centerY: -500_000, magnification: 4 };
 		editor.view = closer;
-		await trigger().click();
 		await part('Frame').click();
 		expect(editor.view).toEqual({ centerX: 0, centerY: 0, magnification: 1 });
 		editor.view = closer;
@@ -147,9 +139,7 @@ describe('style menu', () => {
 
 	it('asks for a subtitle before showing one, and shows and clears it as one undo step each', async () => {
 		const editor = shown();
-		await trigger().click();
-		await subtitleRow().click();
-		await part('Show subtitle').click();
+		await part('Subtitle').click();
 		const field = page.getByRole('textbox', { name: 'Subtitle' });
 		await expect.element(field).toBeVisible();
 		expect(editor.sheet).toEqual([]);
@@ -157,90 +147,76 @@ describe('style menu', () => {
 		await page.getByRole('button', { name: 'Save' }).click();
 		expect(editor.subtitle).toBe('The Western Kingdoms');
 		expect(editor.sheet).toEqual(['subtitle']);
+		await expect.element(part('Subtitle')).toBeChecked();
 		editor.undo();
 		expect(editor.subtitle).toBe('');
 		expect(editor.sheet).toEqual([]);
 	});
 
-	it('is reached and worked from the keyboard, through its styles, typefaces and parts', async () => {
+	it('changes a subtitle’s words from its own row, once it has some, and hides it without losing them', async () => {
+		const editor = shown();
+		const edit = page.getByRole('button', { name: 'Edit subtitle' });
+		await expect.element(edit).not.toBeInTheDocument();
+		editor.setSubtitle('The Western Kingdoms');
+		await expect.element(part('Subtitle')).toBeChecked();
+		await part('Subtitle').click();
+		expect(editor.sheet).toEqual([]);
+		expect(editor.subtitle).toBe('The Western Kingdoms');
+		await edit.click();
+		await expect
+			.element(page.getByRole('textbox', { name: 'Subtitle' }))
+			.toHaveValue('The Western Kingdoms');
+	});
+
+	it('is worked from the keyboard: each group one stop of the Tab key, at what is chosen', async () => {
 		const editor = shown();
 		await userEvent.keyboard('{Tab}');
-		await expect.element(trigger()).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
-		await expect.element(choice('Atlas')).toHaveFocus();
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
-		await expect.element(choice('Parchment')).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
-		expect(editor.style).toBe(parchmentStyle);
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
-		await expect.element(choice('Serif')).toHaveFocus();
-		await userEvent.keyboard(' ');
+		await expect.element(page.getByRole('button', { name: 'Close style settings' })).toHaveFocus();
+		await userEvent.keyboard('{Tab}');
+		await expect.element(choice(DEFAULT_STYLE.name)).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}{Enter}');
+		expect(editor.style).not.toBe(DEFAULT_STYLE);
+		await userEvent.keyboard('{Tab}');
+		await expect.element(choice('Sans')).toHaveFocus();
+		await userEvent.keyboard('{ArrowDown} ');
 		expect(editor.typeface).toBe('serif');
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
-		await expect.element(part('North arrow')).toHaveFocus();
-		await userEvent.keyboard('{Enter}');
-		expect(editor.sheet).toEqual(['north']);
-		await userEvent.keyboard('{Escape}');
-		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
-		await expect.element(trigger()).toHaveFocus();
+		await userEvent.keyboard('{Tab}');
+		await expect.element(part('Title')).toHaveFocus();
+		await userEvent.keyboard(' ');
+		expect(editor.sheet).toEqual(['title']);
 	});
 
-	// Regression: the subtitle had a toggle and an Edit subtitle row of its own, two rows for one part.
-	it('shows and edits the subtitle from one row, its submenu opened from the keyboard', async () => {
-		const editor = shown();
-		await trigger().click();
-		(subtitleRow().element() as HTMLElement).focus();
-		await userEvent.keyboard('{ArrowRight}');
-		await expect.element(part('Show subtitle')).toHaveFocus();
-		await userEvent.keyboard('{ArrowDown}{Enter}');
-		await expect.element(page.getByRole('textbox', { name: 'Subtitle' })).toBeVisible();
-		expect(editor.sheet).toEqual([]);
-		expect(page.getByRole('menuitem', { name: 'Edit subtitle...' }).elements()).toHaveLength(0);
-	});
-
-	it('lists the title with its subtitle, then the north arrow and scale bar, then the frame round them', async () => {
+	it('lists the title with its subtitle, then the compass, scale bar and legend, then the frame round them', () => {
 		shown();
-		await trigger().click();
-		const rows = page
-			.getByRole('group', { name: 'Decorations' })
-			.element()
-			.querySelectorAll('[role="menuitemcheckbox"], [role="menuitem"]');
+		const rows = panel().element().querySelectorAll('[data-part]');
 		expect([...rows].map((row) => row.textContent?.trim())).toEqual([
 			'Title',
 			'Subtitle',
-			'North arrow',
+			'Compass',
 			'Scale bar',
+			'Legend',
 			'Frame',
 		]);
 	});
 
-	it('marks the subtitle shown where the other decorations mark theirs', async () => {
-		const editor = shown();
-		editor.setSubtitle('The Western Kingdoms');
-		editor.setSheet(['subtitle', 'title']);
-		await trigger().click();
-		await expect.element(subtitleRow()).toHaveAccessibleName('Subtitle, shown');
-		const check = (row: Element) => row.querySelector('svg')?.getBoundingClientRect().right;
-		expect(check(subtitleRow().element())).toBe(check(part('Title').element()));
-	});
-
-	it('names its typefaces and its decorations as groups', async () => {
+	it('names its styles and its typefaces as groups, and its decorations as a part of the panel', async () => {
 		shown();
-		await trigger().click();
-		for (const name of ['Style', 'Typeface', 'Decorations'])
+		for (const name of ['Map style', 'Typeface'])
 			await expect.element(page.getByRole('group', { name })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Decorations' })).toBeVisible();
 	});
 
-	it('has no accessibility violations, open or shut', async () => {
+	it('closes by its button', async () => {
 		shown();
-		await expect.element(trigger()).toBeVisible();
-		expect((await axe.run(document.body)).violations).toEqual([]);
-		await trigger().click();
+		await page.getByRole('button', { name: 'Close style settings' }).click();
+		await expect.element(panel()).not.toBeInTheDocument();
+	});
+
+	it('has no accessibility violations, with a style, a typeface and a part chosen', async () => {
+		shown();
 		await choice('Parchment').click();
+		await choice('Serif').click();
 		await part('Title').click();
-		await Promise.all(document.getAnimations().map((animation) => animation.finished));
-		// The menu is portaled to the body, outside the test's landmarks, as it is outside the page's in the app.
-		const options = { rules: { region: { enabled: false } } };
-		expect((await axe.run(document.body, options)).violations).toEqual([]);
+		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

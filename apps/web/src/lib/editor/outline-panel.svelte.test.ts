@@ -7,6 +7,7 @@ import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
 import OutlinePanel from './outline-panel.svelte';
+import { roundOutOf } from './round-out.svelte';
 import { toolById } from './tools';
 import type { Point } from './view';
 
@@ -423,6 +424,31 @@ async function sortBy(choice: string): Promise<void> {
 	await userEvent.keyboard('{Escape}');
 	await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 }
+
+describe('outline panel, Round out', () => {
+	const button = () => panel().getByRole('button', { name: 'Round out' });
+
+	it('opens and closes Round out from its header, and shows the button as pressed while it is open', async () => {
+		const editor = await shown();
+		await name(editor, WEST, 'Elderwood');
+		const roundOut = roundOutOf(editor);
+		await expect.element(button()).toHaveAttribute('aria-pressed', 'false');
+		button().element().focus();
+		await userEvent.keyboard('{Enter}');
+		expect(roundOut.open).toBe(true);
+		await expect.element(button()).toHaveAttribute('aria-pressed', 'true');
+		expect(roundOut.current?.title).toBe('Elderwood');
+		await userEvent.keyboard('{Enter}');
+		expect(roundOut.open).toBe(false);
+	});
+
+	it('has no Round out button in the View stage', async () => {
+		const editor = await shown();
+		editor.stage = 'view';
+		await expect.element(panel()).toBeVisible();
+		await expect.element(button()).not.toBeInTheDocument();
+	});
+});
 
 describe('outline panel, sorted', () => {
 	const KEPT_ORDER = 'mapkiln:outline-order';

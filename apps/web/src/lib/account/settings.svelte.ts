@@ -2,7 +2,7 @@
 // website, the photo on their avatar or their identicon in its place, and their passkeys. The ways they sign in are read from
 // their Supabase user.
 import type { PasskeyListItem, UserIdentity } from '@supabase/supabase-js';
-import { couldNot } from '../failures';
+import { CHECK_CONNECTION, couldNot } from '../failures';
 import { notify } from '../notify';
 import type { Supabase } from '../supabase/types';
 import {
@@ -238,15 +238,22 @@ export function usernameFits(typed: string): boolean {
 }
 
 /** The part of the account page an error is shown in. */
-export type ErrorPlace = ProfileField | 'username' | 'avatar' | 'passkeys' | 'twoFactor';
-/** What is under way: a save of the profile or the username, the avatar, a passkey, or two-factor. */
+export type ErrorPlace =
+	| ProfileField
+	| 'username'
+	| 'avatar'
+	| 'passkeys'
+	| 'twoFactor'
+	| 'sessions';
+/** What is under way: a save of the profile or the username, the avatar, a passkey, two-factor, or ending the other sessions. */
 export type Work =
 	| 'profile'
 	| 'username'
 	| 'avatar'
 	| 'addPasskey'
 	| `removePasskey:${string}`
-	| 'twoFactor';
+	| 'twoFactor'
+	| 'sessions';
 
 export class AccountSettings {
 	identities = $state<SignInIdentity[]>([]);
@@ -455,6 +462,25 @@ export class AccountSettings {
 	}
 
 	/** Begins turning two-factor on: a new authenticator factor, its QR code and key to add to an app. */
+	/**
+	 * Ends the account's sessions in every browser but this one (PLAN D122). The server ends them,
+	 * so nothing is ended where it does not answer. A token another browser already holds runs
+	 * until it expires: Postgres and the room check its signature, not its session.
+	 */
+	async signOutOthers(): Promise<void> {
+		await this.run(
+			'sessions',
+			couldNot('sign out other sessions', CHECK_CONNECTION),
+			async () => {
+				const { error } = await this.client.auth.signOut({ scope: 'others' });
+				if (error) return false;
+				notify.success('Signed out of other sessions');
+				return true;
+			},
+			'sessions',
+		);
+	}
+
 	async startTwoFactor(): Promise<void> {
 		await this.run(
 			'twoFactor',

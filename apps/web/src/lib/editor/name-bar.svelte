@@ -22,6 +22,7 @@
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { isLine, isPoint } from './names';
+	import RouteBendButton from './route-bend-button.svelte';
 	import RouteClassButton from './route-class-button.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
@@ -84,6 +85,7 @@
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		{#if editor.selectedRouteId !== undefined}
 			<RouteClassButton {editor} routeId={editor.selectedRouteId} />
+			<RouteBendButton {editor} />
 			<Separator orientation="vertical" class={GROUP_GAP} />
 		{/if}
 		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->

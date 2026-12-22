@@ -11,6 +11,8 @@ import WorldSettings from './world-settings.svelte';
 
 export interface StagePanel {
 	label: string;
+	/** What its button in the bar reads, where that is shorter than its name: the icon beside it says the rest. */
+	short?: string;
 	icon: Component;
 	component: Component<{ editor: Editor }>;
 	isOpen(editor: Editor): boolean;
@@ -19,6 +21,7 @@ export interface StagePanel {
 
 const WORLD_SETTINGS_PANEL: StagePanel = {
 	label: 'World settings',
+	short: 'World',
 	icon: SlidersHorizontalIcon,
 	component: WorldSettings,
 	isOpen: (editor) => editor.settingsOpen,

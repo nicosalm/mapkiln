@@ -1,5 +1,5 @@
 // A world's versions (DATA_MODEL §8): listed by Postgres for those who may edit it; kept by the
-// room each day the world is edited and before a migration, and by a person, by name or as the
+// room before each member's first edit of a day and before a migration, and by a person, by name or as the
 // world stood before they restore another. Restoring writes a version over the world as one
 // change its author can undo, once the world as it stood is kept.
 
@@ -31,7 +31,10 @@ export interface WorldVersion {
 	/** A version kept by name has one. */
 	name?: string;
 	createdAtMs: number;
-	/** Who kept it; none for the room's, or once their account is gone. */
+	/**
+	 * Who kept it, or for one of the room's daily versions the member whose first edit of the day
+	 * it was kept before (PLAN D151); none for the room's others, or once their account is gone.
+	 */
 	by?: { id: string; name?: string; photo?: string };
 }
 

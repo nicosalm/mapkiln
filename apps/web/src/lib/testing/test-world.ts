@@ -13,6 +13,7 @@ import {
 	polityStanding,
 	roomiestOf,
 	thingsAt,
+	unnamedThings,
 	zonesShown,
 } from '@map/engine';
 import { DEFAULT_TYPEFACE } from '@map/text';
@@ -75,6 +76,7 @@ export const immediateEngine: Engine = {
 		const input = inputs.get(id);
 		return input && roomiestOf(input, cachesOf(id), entityId);
 	},
+	unnamed: async (id) => unnamedThings(cachesOf(id).places),
 	peak: async (id, x, y) => {
 		const input = inputs.get(id);
 		return input && peakOn(input, cachesOf(id), x, y);

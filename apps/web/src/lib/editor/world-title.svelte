@@ -3,7 +3,7 @@
 	(naming is pointing): a click makes the name a field, Enter or leaving the field gives what
 	was typed, and Escape gives it up. A name emptied stays as it was. Where the world also has a
 	description to set, for the gallery and its link, the name opens a menu of Rename and Edit
-	description. The subtitle is part of the map, so it is set from the Style menu.
+	description. The subtitle is part of the map, so it is set from the Style panel.
 -->
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';

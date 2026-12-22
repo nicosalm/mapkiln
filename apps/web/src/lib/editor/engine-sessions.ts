@@ -2,6 +2,7 @@
 // stored fold and scene that make reopening cheap.
 import {
 	type AreaOp,
+	type Clock,
 	createCaches,
 	type Derived,
 	type DeriveInput,
@@ -27,6 +28,8 @@ import {
 	snapshotFold,
 	snapshotScene,
 	thingsAt,
+	type Unnamed,
+	unnamedThings,
 	type WorldLayers,
 	zonesShown,
 } from '@map/engine';
@@ -95,6 +98,8 @@ export class EngineSessions {
 		/** Names this build of the app: a scene another build stored is never shown. */
 		private readonly build: string,
 		private readonly pictures?: Pictures,
+		/** What a derive times its stages by, where its timings are wanted. */
+		private readonly clock?: Clock,
 	) {}
 
 	async derive(worldId: string, input: DeriveInput): Promise<Derived> {
@@ -115,7 +120,7 @@ export class EngineSessions {
 		clearTimeout(session.warmUp);
 		session.warmUp = undefined;
 		renewForExtent(session, input);
-		const derived = deriveMap(input, session.caches);
+		const derived = deriveMap(input, session.caches, this.clock);
 		session.latest = { input, derived };
 		this.#scheduleSave(worldId, session);
 		return derived;
@@ -189,6 +194,15 @@ export class EngineSessions {
 		const session = await this.#derived(worldId);
 		if (!session?.latest) return undefined;
 		return roomiestOf(session.latest.input, session.caches, id);
+	}
+
+	/**
+	 * What a world's map as last derived holds that has no name and is large enough to ask for
+	 * one; nothing for a world that is not open.
+	 */
+	async unnamed(worldId: string): Promise<Unnamed[]> {
+		const session = await this.#derived(worldId);
+		return session?.latest ? unnamedThings(session.caches.places) : [];
 	}
 
 	/**

@@ -45,6 +45,7 @@ function fakeClient(
 		updateError?: unknown;
 		registerError?: unknown;
 		wrongCode?: boolean;
+		signOutError?: unknown;
 	} = {},
 ) {
 	const updates: unknown[] = [];
@@ -99,6 +100,9 @@ function fakeClient(
 				},
 			}),
 			mfa,
+			signOut: vi.fn(async (_options: { scope: string }) => ({
+				error: options.signOutError ?? null,
+			})),
 			refreshSession: async () => ({ data: {}, error: null }),
 			getClaims: async () => ({
 				data: { claims: { amr: [{ method: 'otp', timestamp: 1 }] } },
@@ -382,6 +386,30 @@ describe('account settings', () => {
 		);
 		await failed.addPasskey();
 		expect(failed.errors).toEqual({ passkeys: 'Could not add the passkey. Try again.' });
+	});
+});
+
+describe('the other sessions', () => {
+	it('ends every session but this one, and says so', async () => {
+		const said = toasts();
+		const { client } = fakeClient();
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.signOutOthers();
+		expect(vi.mocked(client.auth.signOut).mock.calls).toEqual([[{ scope: 'others' }]]);
+		expect(settings.errors).toEqual({});
+		expect(said.mock.calls).toEqual([['Signed out of other sessions']]);
+	});
+
+	it('says beside the button when the server could not be asked, and claims nothing', async () => {
+		const said = toasts();
+		const { client } = fakeClient({ signOutError: { status: 0 } });
+		const settings = new AccountSettings(client, USER_ID, async () => {});
+		await settings.signOutOthers();
+		expect(settings.errors.sessions).toBe(
+			'Could not sign out other sessions. Check your connection and try again.',
+		);
+		expect(said).not.toHaveBeenCalled();
+		expect(settings.busy).toBe(false);
 	});
 });
 

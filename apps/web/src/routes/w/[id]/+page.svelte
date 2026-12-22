@@ -2,6 +2,7 @@
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import ImageIcon from '@lucide/svelte/icons/image';
+	import PaletteIcon from '@lucide/svelte/icons/palette';
 	import PenToolIcon from '@lucide/svelte/icons/pen-tool';
 	import { SITE } from '@map/shared';
 	import { canWrite } from '@map/sync';
@@ -25,12 +26,14 @@
 	import { Toggle } from '#lib/components/ui/toggle/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
+	import BarToggle from '#lib/editor/bar-toggle.svelte';
 	import DescriptionDialog from '#lib/editor/description-dialog.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
+	import HistoryPanel from '#lib/editor/history-panel.svelte';
 	import { isControl, keepsKey, passesTooltip } from '#lib/editor/key-guards.js';
 	import KeysDialog from '#lib/editor/keys-dialog.svelte';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
@@ -40,6 +43,8 @@
 	import People from '#lib/editor/people.svelte';
 	import Pointers from '#lib/editor/pointers.svelte';
 	import RoomNotices from '#lib/editor/room-notices.svelte';
+	import { type RoundOut, roundOutOf } from '#lib/editor/round-out.svelte.js';
+	import RoundOutBar from '#lib/editor/round-out-bar.svelte';
 	import SaveStatus from '#lib/editor/save-status.svelte';
 	import { SAVED_WORDS, savedWhere, savedWords } from '#lib/editor/save-words.js';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
@@ -48,10 +53,9 @@
 	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
-	import StyleMenu from '#lib/editor/style-menu.svelte';
+	import StylePanel from '#lib/editor/style-panel.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
-	import VersionHistory from '#lib/editor/version-history.svelte';
 	import { rememberedView, rememberView } from '#lib/editor/view-memory.js';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import WorldTitle from '#lib/editor/world-title.svelte';
@@ -67,7 +71,6 @@
 	import { notify } from '#lib/notify.js';
 	import ReportWorldButton from '#lib/reports/report-world-button.svelte';
 	import { servedTitle } from '#lib/served-head.js';
-	import { UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
 	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
@@ -99,6 +102,12 @@
 	let find = $state<FindName>();
 	/** The top bar's button for the stage's panel: the keyboard goes back to it when Escape closes the panel. */
 	let panelToggle = $state<HTMLButtonElement | null>(null);
+	let styleOpen = $state(false);
+	/** The top bar's button for the Style panel: the keyboard goes back to it when the panel closes under it. */
+	let styleToggle = $state<HTMLButtonElement | null>(null);
+	const STYLE_LABEL = 'Style settings';
+	/** What Style's button reads: its palette says the rest, as the sliders do beside World. */
+	const STYLE_SHORT = 'Style';
 	let spaceHeld = $state(false);
 	let sharing = $state(false);
 	/** The public link the world was asked for by, if any: it opens the world to view, and says what to tell someone it no longer opens for. */
@@ -190,11 +199,14 @@
 		}
 	}
 
+	/** Round out for the open world (PLAN D150). */
+	const roundOut = $derived(current.status === 'ready' ? roundOutOf(current.editor) : undefined);
+
 	let historyOpen = $state(false);
-	/** The top bar's button for version history: the keyboard goes back to it when the panel closes under it. */
+	/** The top bar's button for History: the keyboard goes back to it when the view closes under it. */
 	let historyToggle = $state<HTMLButtonElement | null>(null);
-	const HISTORY_LABEL = 'Version history';
-	const HISTORY_SHUT = 'Sign in to keep versions';
+	const HISTORY_LABEL = 'History';
+	const HISTORY_SHUT = 'Sign in to save versions.';
 	const SHARE_SHUT = 'Sign in to share';
 	/**
 	 * Supabase, where the person may keep and restore this world's versions: a cloud world they
@@ -210,7 +222,7 @@
 		if (!role || !canWrite(role) || world.byPublicLink) return undefined;
 		return cloudContext()?.client;
 	});
-	/** Why version history is shut here, where signing in opens it: a guest's world. */
+	/** Why no versions are kept here, where signing in would keep them: a guest's world. */
 	const historyShut = $derived(
 		current.status === 'ready' &&
 			!current.editor.world.room &&
@@ -325,22 +337,47 @@
 	}
 
 	/**
-	 * Version history takes the same place on the right as the stage's panel, so the two take
-	 * turns: opening one closes the other, however it was opened.
+	 * Handles a Round out step key. It works from a text field too, like Save, because fixing an
+	 * issue often means typing. While Round out is closed the browser keeps the key for Find Next.
+	 */
+	function roundOutKey(step: (stepped: RoundOut) => void) {
+		return (event: KeyboardEvent) => {
+			if (!roundOut?.open) return;
+			event.preventDefault();
+			if (!event.repeat) step(roundOut);
+		};
+	}
+
+	/**
+	 * The stage's panel, Style and History take the same place on the right, so they take turns:
+	 * opening one closes the others, however it was opened.
 	 */
 	function toggleHistory(editor: Editor): void {
 		historyOpen = !historyOpen;
-		if (historyOpen) STAGE_PANELS[editor.stage].setOpen(editor, false);
+		if (!historyOpen) return;
+		styleOpen = false;
+		STAGE_PANELS[editor.stage].setOpen(editor, false);
 	}
 
+	function setStyleOpen(editor: Editor, open: boolean): void {
+		styleOpen = open;
+		if (!open) return;
+		historyOpen = false;
+		STAGE_PANELS[editor.stage].setOpen(editor, false);
+	}
+
+	// The stage's panel opens in ways of its own (a thing's Details open the Outline), and stays
+	// where shutting it waits on a question: then it keeps the place.
 	$effect(() => {
 		if (current.status !== 'ready') return;
 		const editor = current.editor;
-		if (STAGE_PANELS[editor.stage].isOpen(editor)) historyOpen = false;
+		if (!STAGE_PANELS[editor.stage].isOpen(editor)) return;
+		historyOpen = false;
+		styleOpen = false;
 	});
 
 	/** Gives the keyboard to a panel's button once the panel is gone, if the keyboard was in the panel. */
-	function backTo(toggle: HTMLButtonElement | null): void {
+	function backTo(toggle: HTMLElement | null): void {
 		void tick().then(() => {
 			if (document.activeElement === document.body) toggle?.focus();
 		});
@@ -357,6 +394,16 @@
 	function closeHistory(): void {
 		historyOpen = false;
 		backTo(historyToggle);
+	}
+
+	function closeStyle(): void {
+		styleOpen = false;
+		backTo(styleToggle);
+	}
+
+	function closeRoundOut(): void {
+		roundOut?.close();
+		backTo(roundOut?.opener ?? null);
 	}
 
 	function exportAs(format: ExportFormat): void {
@@ -497,9 +544,11 @@
 				[SHORTCUTS.details]: run((editor) => editor.toggleDetails()),
 				[SHORTCUTS.peakShape]: run((editor) => editor.toggleBarShape()),
 				[SHORTCUTS.routeClass]: run((editor) => editor.changeBarRoute()),
+				[SHORTCUTS.roundOutNext]: roundOutKey((stepped) => stepped.next()),
+				[SHORTCUTS.roundOutPrevious]: roundOutKey((stepped) => stepped.previous()),
 				// Escape backs out of the innermost thing first: a press under way, a line measured,
 				// a thing's Details, what is being placed or is selected; only with nothing else does
-				// the panel close.
+				// Round out close, and then the panel.
 				Escape: run((editor) => {
 					const pressed = canvas?.cancelStroke() ?? false;
 					const measured = editor.clearMeasurement();
@@ -509,7 +558,9 @@
 						return;
 					}
 					if (editor.escape()) return;
-					if (historyOpen) closeHistory();
+					if (roundOut?.open) closeRoundOut();
+					else if (historyOpen) closeHistory();
+					else if (styleOpen) closeStyle();
 					else closePanel(editor);
 				}),
 			},
@@ -609,30 +660,31 @@
 				{@const editor = current.editor}
 				{@const panel = STAGE_PANELS[editor.stage]}
 				<div class="flex items-center gap-1">
+					<!-- What opens a panel on the right comes first: the stage's own, then the world's look. -->
+					<BarToggle
+						bind:ref={panelToggle}
+						label={panel.label}
+						short={panel.short}
+						icon={panel.icon}
+						pressed={panel.isOpen(editor)}
+						onchange={(open) => panel.setOpen(editor, open)}
+					/>
 					<!-- The world's look is part of the world: where it is only viewed it is not changed. -->
-					{#if editor.canEdit}<StyleMenu {editor} />{/if}
+					{#if editor.canEdit}
+						<BarToggle
+							bind:ref={styleToggle}
+							label={STYLE_LABEL}
+							short={STYLE_SHORT}
+							icon={PaletteIcon}
+							pressed={styleOpen}
+							onchange={(open) => setStyleOpen(editor, open)}
+						/>
+					{/if}
+					<Separator orientation="vertical" class="{GROUP_GAP} max-sm:hidden" />
 					<!-- On a phone the Outline finds a name, and nothing is exported: the bar keeps room for the world's name. -->
 					<span class="contents max-sm:hidden"><FindName bind:this={find} {editor} /></span>
-					<!-- Where the bar is narrow the panel's button keeps its icon alone, and its tooltip says what it opens: there alone, as the button says so itself where it has room. -->
-					<Tooltip.Root>
-						<Tooltip.Trigger>
-							{#snippet child({ props })}
-								<Toggle
-									{...props}
-									bind:ref={panelToggle}
-									aria-label={panel.label}
-									pressed={panel.isOpen(editor)}
-									onPressedChange={(open) => panel.setOpen(editor, open)}
-								>
-									<panel.icon />
-									<span class="max-2xl:hidden">{panel.label}</span>
-								</Toggle>
-							{/snippet}
-						</Tooltip.Trigger>
-						<Tooltip.Content side="bottom" class="2xl:hidden">{panel.label}</Tooltip.Content>
-					</Tooltip.Root>
-					<Separator orientation="vertical" class="{GROUP_GAP} max-sm:hidden" />
-					{#if historyClient || historyShut}
+					<!-- History is of the changes made here and of the versions kept: where the world is only viewed there are neither. -->
+					{#if editor.canEdit}
 						<!-- A toggle, as the panel's button beside it is: it shows as pressed while its panel is open. -->
 						<Tooltip.Root>
 							<Tooltip.Trigger>
@@ -641,20 +693,14 @@
 										{...props}
 										bind:ref={historyToggle}
 										aria-label={HISTORY_LABEL}
-										aria-disabled={historyShut ? 'true' : undefined}
-										class="px-0 max-sm:hidden {UNAVAILABLE}"
-										bind:pressed={
-											() => historyClient !== undefined && historyOpen,
-											() => {
-												if (historyClient) toggleHistory(editor);
-											}
-										}
+										class="px-0 max-sm:hidden"
+										bind:pressed={() => historyOpen, () => toggleHistory(editor)}
 									>
 										<HistoryIcon />
 									</Toggle>
 								{/snippet}
 							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom">{historyShut ?? HISTORY_LABEL}</Tooltip.Content>
+							<Tooltip.Content side="bottom">{HISTORY_LABEL}</Tooltip.Content>
 						</Tooltip.Root>
 					{/if}
 					<!-- Quiet while its dialog is open: see the menu button. -->
@@ -697,9 +743,20 @@
 			<!-- The panel a button of the bar opens comes first after the bar, so the Tab key goes from the bar into it. -->
 			{@const Panel = STAGE_PANELS[current.editor.stage].component}
 			<Panel editor={current.editor} />
-			{#if historyClient && historyOpen}
-				<VersionHistory world={current.editor.world} client={historyClient} marks={worldMarks} onclose={closeHistory} />
+			{#if styleOpen && current.editor.canEdit}
+				<StylePanel editor={current.editor} onclose={closeStyle} />
 			{/if}
+			{#if historyOpen && current.editor.canEdit}
+				<HistoryPanel
+					editor={current.editor}
+					client={historyClient}
+					versionsShut={historyShut}
+					marks={worldMarks}
+					selfId={accountSession.account?.id}
+					onclose={closeHistory}
+				/>
+			{/if}
+			{#if roundOut}<RoundOutBar editor={current.editor} {roundOut} />{/if}
 			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
 			<MeasureLabel editor={current.editor} />
 			<!-- A phone's finger pans, pinches and selects: the tools are the mouse's and the pen's. -->
@@ -711,6 +768,7 @@
 				<Pointers editor={current.editor} room={current.editor.world.room} />
 				<RoomNotices
 					room={current.editor.world.room}
+					editor={current.editor}
 					onexport={mayBackUp ? exportCurrent : undefined}
 					visitor={current.editor.world.byPublicLink === true}
 					keptHere={current.editor.saveState !== 'failed'}

@@ -40,6 +40,7 @@ const sessions = new EngineSessions(
 	SNAPSHOT_SAVE_DELAY_MS,
 	BUILD_ID,
 	pictures,
+	() => performance.now(),
 );
 /** What each page holds of each world's scene, so only what changed is sent. */
 const senders = new Map<string, { holder: string; sender: SceneSender }>();
@@ -70,6 +71,7 @@ const api = {
 	holdName: (worldId: string, taken: NameTaken) => sessions.holdName(worldId, taken),
 	crowdedName: (worldId: string, id: string) => sessions.crowdedName(worldId, id),
 	roomiest: (worldId: string, id: string) => sessions.roomiest(worldId, id),
+	unnamed: (worldId: string) => sessions.unnamed(worldId),
 	peak: (worldId: string, x: number, y: number) => sessions.peak(worldId, x, y),
 	summit: (worldId: string, id: string) => sessions.summit(worldId, id),
 	close: (worldId: string) => {

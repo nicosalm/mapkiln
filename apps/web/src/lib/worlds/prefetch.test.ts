@@ -41,6 +41,7 @@ function engine(failing: readonly string[] = []) {
 		holdName: async () => undefined,
 		crowdedName: async () => undefined,
 		roomiest: async () => undefined,
+		unnamed: async () => [],
 		peak: async () => undefined,
 		summit: async () => undefined,
 		close: async (id) => {

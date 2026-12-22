@@ -2,6 +2,8 @@
 // its line that travels puts a bend there; a bend's handle is dragged to move it, or moved by the
 // arrow keys, and Delete takes it off. Each change is one undo step, made when the bend is let
 // go; while it is dragged its handle follows the pointer, and the road follows once it is let go.
+// A bend is put on without a drag too (WCAG 2.2, 2.5.7), by the button in the road's bar: on the
+// road's own line, where the arrow keys then move it.
 import { MAX_ROUTE_BENDS, type Session, setRouteBends } from '@map/doc';
 import type { RouteFeature } from '@map/engine';
 import type { Point } from './view';
@@ -57,6 +59,55 @@ export function alongLine(line: readonly Point[], at: Point): number {
 	return along;
 }
 
+/** How long a line is. */
+function lengthOf(line: readonly Point[]): number {
+	let length = 0;
+	for (let k = 0; k + 1 < line.length; k++) {
+		const a = line[k] as Point;
+		const b = line[k + 1] as Point;
+		length += Math.hypot(b.x - a.x, b.y - a.y);
+	}
+	return length;
+}
+
+/** The point of a line a distance along it. */
+function pointAlong(line: readonly Point[], along: number): Point | undefined {
+	let walked = 0;
+	for (let k = 0; k + 1 < line.length; k++) {
+		const a = line[k] as Point;
+		const b = line[k + 1] as Point;
+		const length = Math.hypot(b.x - a.x, b.y - a.y);
+		if (length > 0 && walked + length >= along) {
+			const t = Math.max(0, along - walked) / length;
+			return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+		}
+		walked += length;
+	}
+	return line.at(-1);
+}
+
+/**
+ * Where a bend put on a road without pointing goes: the middle of the longest stretch of its
+ * way that has no bend, a point of the line itself.
+ */
+export function roomiestOnWay(way: readonly Point[], bends: readonly Point[]): Point | undefined {
+	const stops = [
+		0,
+		...bends.map((bend) => alongLine(way, bend)).sort((a, b) => a - b),
+		lengthOf(way),
+	];
+	let from = 0;
+	let longest = 0;
+	for (let k = 0; k + 1 < stops.length; k++) {
+		const stretch = (stops[k + 1] ?? 0) - (stops[k] ?? 0);
+		if (stretch > longest) {
+			longest = stretch;
+			from = stops[k] ?? 0;
+		}
+	}
+	return longest > 0 ? pointAlong(way, from + longest / 2) : undefined;
+}
+
 /** Where along a road a new bend goes among those it has: after every one that lies before it on its way. */
 export function bendIndex(way: readonly Point[], bends: readonly Point[], at: Point): number {
 	const here = alongLine(way, at);
@@ -66,6 +117,8 @@ export function bendIndex(way: readonly Point[], bends: readonly Point[], at: Po
 export class BendEditing {
 	/** The bend being dragged, while one is. */
 	dragged = $state.raw<Dragged>();
+	/** The bend just put on by the bar's button: its handle takes the keyboard once it is drawn. */
+	added = $state<number>();
 
 	readonly #host: BendHost;
 
@@ -113,6 +166,23 @@ export class BendEditing {
 
 	cancel(): void {
 		this.dragged = undefined;
+	}
+
+	/**
+	 * Puts a bend on the selected road without a drag, in the middle of its longest stretch that
+	 * has none: one undo step. The road runs as it did until the bend is moved.
+	 */
+	add(): void {
+		const route = this.#host.selectedRoute;
+		if (!route || !this.#host.canEdit || !this.roomForMore) return;
+		const way = this.#host.selectedWay;
+		const bends = pointsOf(route.vias);
+		const at = roomiestOnWay(way, bends);
+		if (!at) return;
+		const index = bendIndex(way, bends, at);
+		bends.splice(index, 0, at);
+		this.#set(bends);
+		this.added = index;
 	}
 
 	/** Moves one of the selected road's bends to a point of the ground: one undo step. */

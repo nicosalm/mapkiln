@@ -26,6 +26,7 @@ import {
 	removeRoute as removeRouteFeature,
 	renameEntity,
 	reshapeZone,
+	type StepAuthor,
 	setEntityField,
 	setLabelHidden,
 	setLabelPlacement,
@@ -39,6 +40,8 @@ import {
 	setWorldSubtitle,
 	setWorldTypeface,
 	setWorldUnits,
+	type UndoStep,
+	UndoTree,
 	writeDetails,
 	type ZoneStroke,
 } from '@map/doc';
@@ -75,6 +78,7 @@ import {
 	type Summit,
 	strokeBand,
 	thinnedStroke,
+	type Unnamed,
 	type WorldLayers,
 	type Zone,
 	zoneStanding,
@@ -106,6 +110,7 @@ import {
 	type Scene,
 	seenGroundY,
 } from '@map/scene';
+import { RemoteChange } from '@map/sync';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
 import { notify } from '../notify';
 import { landFrame } from '../worlds/preview';
@@ -703,6 +708,14 @@ export class Editor {
 	canUndo = $state(false);
 	canRedo = $state(false);
 	/**
+	 * This session's own steps as a tree (PLAN D151): steps undone before another change was made
+	 * stay as a branch, to go back to.
+	 */
+	readonly history: UndoTree;
+	/** Every step of the history, and the one the world stands at. */
+	historySteps = $state.raw<UndoStep[]>([]);
+	historyAt = $state(0);
+	/**
 	 * Whether every change is committed to this browser's storage; `failed` once a write was lost,
 	 * from then on, since what is kept here stays short of the world.
 	 */
@@ -761,7 +774,7 @@ export class Editor {
 		this.refresh();
 		this.trackSave();
 	};
-	readonly #onUndoStack = () => this.syncUndoState();
+	#stopFollowingHistory: () => void = () => {};
 
 	/**
 	 * `prepared` is the world's map derived ahead of time: if it is of the world as it stands,
@@ -841,8 +854,11 @@ export class Editor {
 		this.#landUnseen = onLand && !lookedAt;
 		this.#namesUnseen = this.#landUnseen;
 		world.doc.on('update', this.#onDocUpdate);
-		world.session.undo.on('stack-item-added', this.#onUndoStack);
-		world.session.undo.on('stack-item-popped', this.#onUndoStack);
+		this.history = new UndoTree(world.session.undo, {
+			now: () => Date.now(),
+			whoOf: (clients, origin) => this.#writerOf(clients, origin),
+		});
+		this.#stopFollowingHistory = this.history.onChange(() => this.syncUndoState());
 		this.refresh(prepared);
 	}
 
@@ -850,8 +866,8 @@ export class Editor {
 		this.#destroyed = true;
 		this.#deriveWanted = false;
 		this.world.doc.off('update', this.#onDocUpdate);
-		this.world.session.undo.off('stack-item-added', this.#onUndoStack);
-		this.world.session.undo.off('stack-item-popped', this.#onUndoStack);
+		this.#stopFollowingHistory();
+		this.history.destroy();
 		void this.#engine.close(this.world.summary.id);
 	}
 
@@ -2792,6 +2808,27 @@ export class Editor {
 		this.roomiest = at && { id: entity.id, at };
 	}
 
+	/** What the map as last derived holds that has no name and is large enough to ask for one. */
+	unnamedThings(): Promise<Unnamed[]> {
+		return this.#engine.unnamed(this.world.summary.id);
+	}
+
+	/**
+	 * Centers the map on an unnamed thing and opens the field its name is typed in, as a click
+	 * on it does. Nothing where the world may not be edited, or the thing has a name by now.
+	 */
+	async nameUnnamed({ thing, x, y }: Unnamed): Promise<void> {
+		if (!this.canEdit) return;
+		const asked = ++this.#asked;
+		const found = await this.#engine.pick(this.world.summary.id, x, y, this.pointing(thing.type));
+		if (asked !== this.#asked) return;
+		const candidates = found.filter((each) => each.entityId === undefined && isNameable(each));
+		if (candidates.length === 0) return;
+		this.select(undefined);
+		this.naming = { candidates, chosen: 0 };
+		this.centerOn(this.pageOf({ x, y }));
+	}
+
 	/**
 	 * How far the selected name reaches over open water, about its seed, as its handle shows
 	 * it: as far as the handle is being drawn, while it is. Nothing for any other name.
@@ -3319,11 +3356,41 @@ export class Editor {
 	}
 
 	undo(): void {
-		if (this.canEdit) this.world.session.undo.undo();
+		if (this.canEdit) this.history.undo();
 	}
 
+	/** Goes forward one step, along the branch last made or last left. */
 	redo(): void {
-		if (this.canEdit) this.world.session.undo.redo();
+		if (this.canEdit) this.history.redo();
+	}
+
+	/** Everyone seen in the world this session, by account: a change is named for someone who has since left, too. */
+	readonly #met = new Map<string, StepAuthor>();
+
+	/**
+	 * Who made a change that arrived from the room, for the history. The room says which account
+	 * sent each update it passes on. Where it did not (an older room, or what it had stored before
+	 * this session), the change is put to the one person present who writes with its client ids.
+	 */
+	#writerOf(clients: readonly number[], origin: unknown): StepAuthor | undefined {
+		const room = this.world.room;
+		if (!room) return undefined;
+		for (const { user } of room.others.values()) {
+			this.#met.set(user.id, { id: user.id, name: user.name });
+		}
+		if (origin instanceof RemoteChange && origin.userId) return this.#met.get(origin.userId);
+		const writers = new Map(
+			[...room.others]
+				.filter(([client]) => clients.includes(client))
+				.map(([, { user }]) => [user.id, user]),
+		);
+		const [only] = writers.values();
+		return writers.size === 1 && only ? { id: only.id, name: only.name } : undefined;
+	}
+
+	/** Goes to any step of this session's history, on whichever branch it lies. */
+	goToStep(id: number): void {
+		if (this.canEdit) this.history.goTo(id);
 	}
 
 	/**
@@ -3566,8 +3633,10 @@ export class Editor {
 	}
 
 	private syncUndoState(): void {
-		this.canUndo = this.world.session.undo.canUndo();
-		this.canRedo = this.world.session.undo.canRedo();
+		this.canUndo = this.history.canUndo;
+		this.canRedo = this.history.canRedo;
+		this.historySteps = this.history.steps;
+		this.historyAt = this.history.current;
 	}
 
 	/** What the engine derives the map of the world as it stands from. */

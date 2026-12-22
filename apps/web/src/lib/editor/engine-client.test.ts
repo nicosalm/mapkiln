@@ -60,6 +60,7 @@ function workers() {
 				holdName: async () => undefined,
 				crowdedName: async () => undefined,
 				roomiest: async () => undefined,
+				unnamed: async () => [],
 				peak: async () => undefined,
 				summit: async () => undefined,
 				close: async (worldId) => {

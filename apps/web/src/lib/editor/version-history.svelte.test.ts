@@ -72,14 +72,28 @@ function history(named: string, at: number) {
 
 async function shown(
 	marks?: WorldMarks,
-	{ atLimit = false, failWith }: { atLimit?: boolean; failWith?: Error } = {},
+	{
+		atLimit = false,
+		failWith,
+		selfId,
+		rows = [],
+	}: {
+		atLimit?: boolean;
+		failWith?: Error;
+		selfId?: string;
+		/** More versions the world has, older than the two every test lists. */
+		rows?: Record<string, unknown>[];
+	} = {},
 ) {
 	const doc = createWorldDoc(INIT);
 	const session = createSession(doc, 'ada');
 	paint(session, 'op_kept', 0);
 	const version = Y.encodeStateAsUpdate(doc);
 	paint(session, 'op_since', 100_000);
-	const rpc = vi.fn(async () => ({ data: history('v-named', Date.now()), error: null }));
+	const rpc = vi.fn(async () => ({
+		data: [...history('v-named', Date.now()), ...rows],
+		error: null,
+	}));
 	const sent: { method: string; form?: FormData }[] = [];
 	vi.stubGlobal(
 		'fetch',
@@ -93,7 +107,6 @@ async function shown(
 				: new Response(JSON.stringify({ id: crypto.randomUUID() }));
 		}),
 	);
-	const onclose = vi.fn();
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
 		target.remove();
@@ -104,15 +117,46 @@ async function shown(
 		target,
 		props: {
 			component: VersionHistory,
-			props: { world, client: { rpc } as unknown as SupabaseClient, marks, onclose },
+			props: { world, client: { rpc } as unknown as SupabaseClient, marks, selfId },
 		},
 	});
 	const versions = page.getByRole('list', { name: 'Versions' });
 	await expect.element(versions.getByText('Before the war')).toBeVisible();
-	return { doc, rpc, sent, onclose, versions };
+	return { doc, rpc, sent, versions };
 }
 
 describe('version history', () => {
+	it('names a version kept before someone’s edits for them, and says your own are yours', async () => {
+		const at = Date.now();
+		const keptBefore = (id: string, by: string, name: string, hoursAgo: number) => ({
+			id,
+			kind: 'daily',
+			name: null,
+			created_at: new Date(at - hoursAgo * HOUR_MS).toISOString(),
+			created_by: by,
+			creator_name: name,
+			creator_photo: null,
+		});
+		const { versions } = await shown(undefined, {
+			selfId: 'ada',
+			rows: [keptBefore('v-bob', 'bob', 'Bob Stone', 1), keptBefore('v-ada', 'ada', 'Ada Lane', 2)],
+		});
+		const rows = versions
+			.getByRole('button')
+			.elements()
+			.map((row) => row.querySelector('span span')?.textContent?.trim());
+		expect(rows).toEqual([
+			'Current',
+			'Before the war',
+			'Daily',
+			'Before Bob Stone’s edits',
+			'Before your edits',
+		]);
+		await expect
+			.element(page.getByText('Saved before each person’s first edit of the day.'))
+			.toBeVisible();
+	});
+
 	it('names who saved a version, with the mark their avatar carries', async () => {
 		const send = vi.fn(
 			async () => new Response(JSON.stringify({ people: [{ id: 'ada', mark: 'staff' }] })),
@@ -154,12 +198,17 @@ describe('version history', () => {
 		await expect.element(page.getByRole('button', { name: 'Save version as...' })).toBeVisible();
 	});
 
-	it('lets Escape give up a name without closing the panel', async () => {
-		const { onclose, sent } = await shown();
+	it('lets Escape give up a name without the key going on to close the panel', async () => {
+		const { sent } = await shown();
+		const heard = vi.fn();
+		window.addEventListener('keydown', heard);
+		onTestFinished(() => window.removeEventListener('keydown', heard));
 		await page.getByRole('button', { name: 'Save version as...' }).click();
-		await userEvent.keyboard('Half a name{Escape}');
+		await userEvent.keyboard('Half a name');
+		heard.mockClear();
+		await userEvent.keyboard('{Escape}');
 		await expect.element(page.getByRole('button', { name: 'Save version as...' })).toBeVisible();
-		expect(onclose).not.toHaveBeenCalled();
+		expect(heard).not.toHaveBeenCalled();
 		expect(sent).toEqual([]);
 	});
 

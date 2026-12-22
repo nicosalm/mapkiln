@@ -11,6 +11,12 @@ export const CARD = {
 	tokenHeader: 'x-card-token',
 	/** Asks for the card drawn at that time, so an address names one picture for good. */
 	versionParam: 'v',
+	/**
+	 * The form field the world's names travel in beside its pictures, as a JSON list, for the
+	 * server's word check on a listed world (PLAN D130), and the most it may weigh.
+	 */
+	namesField: 'names',
+	namesMaxBytes: 262_144,
 } as const;
 
 export const CARD_SCHEMES = PREVIEW_SCHEMES;
@@ -34,14 +40,19 @@ export function cardPicture(
 		: cardUrl(world.id, world.cardDrawnAtMs, scheme);
 }
 
-/** Keeps the card the render page drew, with the token its address carries. */
+/**
+ * Keeps the card the render page drew, with the token its address carries. The world's names go
+ * with it: the server reads those of a listed world for words the gallery should not show.
+ */
 export async function keepCard(
 	worldId: string,
 	token: string,
 	pictures: Record<ColorScheme, Blob>,
+	names: readonly string[],
 ): Promise<void> {
 	const form = new FormData();
 	for (const scheme of CARD_SCHEMES) form.set(scheme, pictures[scheme]);
+	form.set(CARD.namesField, JSON.stringify(names));
 	const response = await fetch(cardPath(worldId), {
 		method: 'POST',
 		headers: { [CARD.tokenHeader]: token },

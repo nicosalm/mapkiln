@@ -2,7 +2,8 @@
 	What the editor says over the map about a cloud world's connection (PLAN D42, D89, D100): a
 	world that cannot reach its room, a tab that let go of it while hidden, edits the room would
 	not keep, a newer app needed, and a world opened only to view. One at a time, the most pressing
-	first, on the surface the panels and the toasts share.
+	first, on the surface the panels and the toasts share. It stands at the top of the map, and one
+	row down while the tool in hand shows its options there, so it never lies over them.
 -->
 <script lang="ts" module>
 	/** A connection that drops and comes back within this long is not worth a notice. */
@@ -12,16 +13,21 @@
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { Button } from '../components/ui/button/index.js';
-	import { FLOAT_CARD } from '../styles/surfaces.js';
+	import { FLOAT_CARD, MAP_SECOND_ROW, MAP_TOP_ROW } from '../styles/surfaces.js';
 	import type { RoomConnection } from '../sync/room-connection.svelte';
+	import type { Editor } from './editor.svelte';
+	import { toolById } from './tools';
 
 	let {
 		room,
+		editor,
 		onexport,
 		visitor = false,
 		keptHere = true,
 	}: {
 		room: RoomConnection;
+		/** The editor the notice stands over, where it is one: its tool's options keep the top row. */
+		editor?: Editor;
 		/**
 		 * Exports the world as it stands here, for someone who may take a backup of it: whoever may
 		 * edit it. Left out for someone who could only view it, who has made no changes to keep.
@@ -42,6 +48,7 @@
 	const NOT_KEPT = ' Your latest changes could not be saved on this computer.';
 
 	let offlineLong = $state(false);
+	const optionsShown = $derived(editor !== undefined && editor.toolOptions(toolById(editor.tool)).length > 0);
 
 	$effect(() => {
 		if (room.state.connection !== 'connecting') {
@@ -86,7 +93,7 @@
 </script>
 
 {#if notice}
-	<div class="absolute top-3 left-1/2 z-20 -translate-x-1/2" role="status">
+	<div class="{optionsShown ? MAP_SECOND_ROW : MAP_TOP_ROW} z-20" role="status">
 		<div class="{FLOAT_CARD} text-fg flex h-10 items-center gap-3 pr-1.5 pl-3 text-sm whitespace-nowrap">
 			<span class="pr-1.5">{notice.text}</span>
 			{#if notice.action}

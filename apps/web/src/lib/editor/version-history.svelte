@@ -1,13 +1,12 @@
 <!--
-	A world's version history (DATA_MODEL §8), in the stage panels' place and frame: the versions
-	kept of it, newest first, one each day it is edited and those saved by name, with who saved
-	each. A version chosen can be restored, which writes it over the world as a change that can be
+	A world's versions (DATA_MODEL §8), as a part of the History panel (PLAN D151): the versions
+	kept of it, newest first, one before each person's first edit of a day, named for them, and
+	those saved by name, with who saved each. A version chosen can be restored, which writes it over the world as a change that can be
 	undone, once the world as it stands is kept as a version too. For those who may edit a cloud
-	world; the editor opens this or the stage's panel, never both. Who saved a version is shown by
-	their avatar, with its mark (D91), and named for assistive technology.
+	world. Who saved a version is shown by their avatar, with its mark (D91), and named for
+	assistive technology.
 -->
 <script lang="ts">
-	import XIcon from '@lucide/svelte/icons/x';
 	import { tick } from 'svelte';
 	import { UNNAMED_USER } from '../account/initials';
 	import { VERSIONS_PER_WORLD_PER_DAY, WORLD_NAME_MAX_LENGTH } from '../account/limits';
@@ -18,7 +17,6 @@
 	import { Input } from '../components/ui/input/index.js';
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
-	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import type { Supabase } from '../supabase/types';
 	import { versionTime } from '../worlds/version-time';
@@ -30,8 +28,14 @@
 		world,
 		client,
 		marks,
-		onclose,
-	}: { world: OpenWorld; client: Supabase; marks?: WorldMarks; onclose: () => void } = $props();
+		selfId,
+	}: {
+		world: OpenWorld;
+		client: Supabase;
+		marks?: WorldMarks;
+		/** The person's own account: a version kept before their own edits says so. */
+		selfId?: string;
+	} = $props();
 
 	/** The world as it stands, chosen until a version is: there is nothing to restore then. */
 	const CURRENT = 'current';
@@ -50,7 +54,13 @@
 	let nameField = $state<HTMLInputElement | null>(null);
 	let now = $state(Date.now());
 
-	const labelOf = (version: WorldVersion) => (version.kind === 'named' ? (version.name ?? '') : KIND_LABELS[version.kind]);
+	/** A daily version is kept before a member's first edit of the day, and is named for them where the room said who. */
+	function labelOf(version: WorldVersion): string {
+		if (version.kind === 'named') return version.name ?? '';
+		if (version.kind !== 'daily' || !version.by) return KIND_LABELS[version.kind];
+		if (version.by.id === selfId) return 'Before your edits';
+		return `Before ${version.by.name ?? UNNAMED_USER}’s edits`;
+	}
 
 	async function load(): Promise<void> {
 		try {
@@ -127,12 +137,11 @@
 	}
 </script>
 
-<aside class="{PANEL} {PANEL_DOCK} z-20" aria-labelledby="version-history">
-	<div class={PANEL_HEADER}>
-		<h2 id="version-history" class={PANEL_TITLE}>Version history</h2>
-		<Button variant="ghost" size="icon" aria-label="Close version history" onclick={onclose}><XIcon /></Button>
+<section aria-labelledby="versions" class="flex flex-col gap-3">
+	<div class="flex flex-col gap-1">
+		<h3 id="versions" class="text-fg-muted {EYEBROW}">Versions</h3>
+		<p class="text-fg-muted text-xs">Saved before each person’s first edit of the day.</p>
 	</div>
-	<div class="{PANEL_BODY} flex-1">
 		{#if naming}
 			<form class="flex flex-col gap-2" onsubmit={save}>
 				<Input
@@ -159,8 +168,6 @@
 		{:else}
 			<Button variant="outline" onclick={startNaming}>Save version as...</Button>
 		{/if}
-		<section aria-labelledby="versions" class="flex flex-col gap-3">
-			<h3 id="versions" class="text-fg-muted {EYEBROW}">Versions</h3>
 			{#if failed}
 				<div class="flex flex-col items-start gap-2">
 					<p class="text-fg-muted text-sm">The versions could not be loaded.</p>
@@ -188,7 +195,10 @@
 									<span class="flex" aria-hidden="true">
 										<Avatar id={version.by.id} photo={version.by.photo} {mark} tooltip={false} />
 									</span>
-									<span class="sr-only">Saved by {version.by.name ?? UNNAMED_USER}{mark ? `, ${MARK_LABELS[mark]}` : ''}</span>
+									<!-- A daily version's own label says whose edits it was kept before. -->
+									{#if version.kind !== 'daily'}
+										<span class="sr-only">Saved by {version.by.name ?? UNNAMED_USER}{mark ? `, ${MARK_LABELS[mark]}` : ''}</span>
+									{/if}
 								{/if}
 							</button>
 						</li>
@@ -198,14 +208,12 @@
 					<p class="text-fg-muted text-sm">No versions yet.</p>
 				{/if}
 			{/if}
-		</section>
-	</div>
 	{#if chosen !== CURRENT}
-		<div class="flex flex-col gap-2 border-t p-3">
+		<div class="flex flex-col gap-2 border-t pt-3">
 			<Button onclick={restore} disabled={busy}>
 				{#if working === 'restoring'}<Busy>Restoring</Busy>{:else}Restore this version{/if}
 			</Button>
 			<p class="text-fg-muted text-xs">Restoring adds it as a new change, so you can undo it.</p>
 		</div>
 	{/if}
-</aside>
+</section>

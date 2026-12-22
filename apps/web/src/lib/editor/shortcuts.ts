@@ -28,6 +28,9 @@ export const SHORTCUTS = {
 	peakShape: 'Shift+v',
 	/** Changes a selected road into a trail, and a trail into a road. */
 	routeClass: 'Shift+d',
+	/** Steps through Round out's issues while it is open (PLAN D150). Browsers use these keys for Find Next and Find Previous. */
+	roundOutNext: '$mod+g',
+	roundOutPrevious: '$mod+Shift+g',
 } as const;
 
 export type ShortcutAction = keyof typeof SHORTCUTS;
