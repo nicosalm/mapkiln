@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCHEMA_VERSION } from '@map/doc';
 import {
+	RemoteChange,
 	RoomProvider,
 	type RoomSocket,
 	type RoomState,
@@ -250,6 +251,36 @@ describe('room provider', () => {
 		owner.provider.pause();
 		owner.provider.resume();
 		await waitFor(() => saved(owner), 'saved after the pause');
+	});
+
+	it('tells each member who made a change the room passes on, a removal too, and tells a visitor of no one', async () => {
+		const { worldId, users } = world('owner', 'editor');
+		supabase.setPublicLink(worldId, 'seen-by-link');
+		const owner = connect(worldId, users[0]);
+		const editor = connect(worldId, users[1]);
+		const visitor = connect(worldId, undefined, { publicToken: 'seen-by-link' });
+		await waitFor(() => saved(owner) && saved(editor), 'both members in');
+		await waitFor(() => visitor.provider.state.synced, 'the visitor in');
+		const heard = (client: Client) => {
+			const from: (string | undefined)[] = [];
+			client.doc.on('afterTransaction', (transaction: Y.Transaction) => {
+				if (transaction.origin instanceof RemoteChange) from.push(transaction.origin.userId);
+			});
+			return from;
+		};
+		const byEditor = heard(editor);
+		const byOwner = heard(owner);
+		const byVisitor = heard(visitor);
+		owner.doc.getMap('m').set('coast', 'drawn');
+		await waitFor(() => editor.doc.getMap('m').get('coast') === 'drawn', 'the owner’s edit');
+		owner.doc.getMap('m').delete('coast');
+		await waitFor(() => !editor.doc.getMap('m').has('coast'), 'the owner’s removal');
+		await waitFor(() => !visitor.doc.getMap('m').has('coast'), 'the removal, to the visitor');
+		expect(byEditor).toEqual([users[0], users[0]]);
+		expect(byVisitor).toEqual([undefined, undefined]);
+		editor.doc.getMap('m').set('river', 'named');
+		await waitFor(() => owner.doc.getMap('m').get('river') === 'named', 'the editor’s edit');
+		expect(byOwner).toEqual([users[1]]);
 	});
 
 	it('opens a world to anyone with its public link, to view, unseen and seeing no one', async () => {

@@ -30,6 +30,7 @@ export {
 export {
 	type Connection,
 	RECONNECT_DELAYS_MS,
+	RemoteChange,
 	RoomProvider,
 	type RoomProviderOptions,
 	type RoomSocket,

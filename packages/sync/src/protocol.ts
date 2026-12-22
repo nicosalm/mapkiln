@@ -61,6 +61,12 @@ const ServerMessageSchema = z.discriminatedUnion('type', [
 	z.object({ type: z.literal('stored') }),
 	/** The person's role changed while they were connected (PLAN D15). */
 	z.object({ type: z.literal('role'), role: z.enum(ROLES) }),
+	/**
+	 * Sent to a member just before an update the room passes on from another: who made it (PLAN
+	 * D151). An update that only removes carries no writer of its own, so the room, which knows
+	 * each socket's account, says it. A client that does not know the message passes it by.
+	 */
+	z.object({ type: z.literal('from'), userId: z.string().min(1) }),
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 

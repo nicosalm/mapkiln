@@ -324,7 +324,7 @@ export class WorldRoom extends DurableObject<Env> {
 		} else if (this.store.bytes + update.byteLength > this.env.DOC_LIMIT_BYTES) {
 			this.reject(ws, attachment, 'too-large');
 		} else {
-			this.keepDaily();
+			this.keepBefore(attachment.userId);
 			// Applying stores the update (onDocUpdate) before the client is told it is kept.
 			Y.applyUpdate(this.doc, update, ws);
 			this.send(ws, { type: 'stored' });
@@ -356,26 +356,35 @@ export class WorldRoom extends DurableObject<Env> {
 	}
 
 	/**
-	 * Keeps the world as it stood before its first edit a day after the room's last version,
-	 * where it has changed since: a version for each day it is edited (DATA_MODEL §8).
+	 * Keeps the world as it stood before a member's first edit of a day, where it has changed
+	 * since the last version: a version for each day each person edits it, named for them
+	 * (DATA_MODEL §8, PLAN D151). Whoever owns the world can so restore it to just before anyone
+	 * else's edits.
 	 */
-	private keepDaily(): void {
+	private keepBefore(userId: string): void {
 		if (!this.changed) return;
 		const { kv } = this.ctx.storage;
 		const now = Date.now();
-		if (now - (kv.get<number>(VERSIONED_AT_KEY) ?? 0) < this.env.VERSION_EVERY_MS) return;
-		kv.put(VERSIONED_AT_KEY, now);
+		const key = `${VERSIONED_AT_KEY}:${userId}`;
+		if (now - (kv.get<number>(key) ?? 0) < this.env.VERSION_EVERY_MS) return;
+		kv.put(key, now);
 		this.changed = false;
 		kv.put(CHANGED_KEY, false);
-		this.ctx.waitUntil(this.keep('daily', Y.encodeStateAsUpdate(this.doc), SCHEMA_VERSION));
+		const state = Y.encodeStateAsUpdate(this.doc);
+		this.ctx.waitUntil(this.keep('daily', state, SCHEMA_VERSION, userId));
 	}
 
 	/** Keeps a version of the world the room holds; a version that cannot be kept is told to the log, never to the room. */
-	private async keep(kind: RoomVersionKind, state: Uint8Array, schemaVersion: number) {
+	private async keep(
+		kind: RoomVersionKind,
+		state: Uint8Array,
+		schemaVersion: number,
+		before?: string,
+	) {
 		const worldId = this.ctx.storage.kv.get<string>('worldId');
 		if (!worldId) return;
 		try {
-			await keepVersion(this.env, worldId, kind, state, schemaVersion);
+			await keepVersion(this.env, worldId, kind, state, schemaVersion, before);
 		} catch (error) {
 			console.error('keeping a version failed', worldId, kind, error);
 		}
@@ -390,8 +399,17 @@ export class WorldRoom extends DurableObject<Env> {
 		const message = encoding.createEncoder();
 		encoding.writeVarUint(message, BinaryKind.sync);
 		syncProtocol.writeUpdate(message, update);
-		this.broadcast(encoding.toUint8Array(message), origin);
+		this.broadcast(encoding.toUint8Array(message), origin, false, this.memberBehind(origin));
 		void this.scheduleMirror();
+	}
+
+	/** The account whose socket an update came in by; none for what the room wrote itself, or a visitor's. */
+	private memberBehind(origin: unknown): string | undefined {
+		const socket = this.ctx.getWebSockets().find((each) => each === origin);
+		const attachment = socket?.deserializeAttachment() as Attachment | undefined;
+		return attachment?.state === 'joined' && !attachment.publicToken
+			? attachment.userId
+			: undefined;
 	}
 
 	private async scheduleMirror() {
@@ -443,12 +461,18 @@ export class WorldRoom extends DurableObject<Env> {
 	}
 
 	/** Sends to every joined socket but `except`; presence never reaches a visitor by public link. */
-	private broadcast(message: Uint8Array, except: unknown, presence = false) {
+	/**
+	 * Sends a message to everyone joined but one socket. `from` is the member an update came
+	 * from: members are told before the update itself (PLAN D151). A visitor by public link is
+	 * told of no one, as with presence.
+	 */
+	private broadcast(message: Uint8Array, except: unknown, presence = false, from?: string) {
 		for (const socket of this.ctx.getWebSockets()) {
 			if (socket === except) continue;
 			const attachment = socket.deserializeAttachment() as Attachment;
 			if (attachment.state !== 'joined' || (presence && attachment.publicToken)) continue;
 			try {
+				if (from && !attachment.publicToken) this.send(socket, { type: 'from', userId: from });
 				socket.send(message);
 			} catch {
 				// Closing; its close handler tidies up.

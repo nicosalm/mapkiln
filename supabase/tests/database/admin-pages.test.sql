@@ -112,13 +112,22 @@ select tests.act_as_postgres();
 update public.worlds set doc_bytes = 15999999 where id = current_setting('t.flagged')::uuid;
 select set_config('t.voted', (select id::text from public.worlds where owner_id = current_setting('t.one')::uuid and name = 'First'), true);
 update public.worlds set visibility = 'listed', listed_at = now() where id = current_setting('t.voted')::uuid;
-insert into public.world_votes (world_id, user_id)
-select current_setting('t.voted')::uuid, tests.create_user(null) from generate_series(1, 40);
+-- More karma than any account the database holds already, so the test's own account ranks first
+-- on a database full of other tests' data and anyone's own.
+select set_config('t.karma', (
+  select (coalesce(max(k.karma), 0) + 40)::text
+  from (select sum(c.votes) as karma from private.gallery_cards c group by c.owner_id) k
+), true);
+update public.worlds set vote_count = current_setting('t.karma')::integer
+where id = current_setting('t.voted')::uuid;
 select tests.act_as_service_role();
 select is(
   (select jsonb_build_object('largest', s #>> '{largestWorlds,0,id}', 'karma', (s #> '{mostKarma,0}') - 'email'::text - 'name'::text)
    from public.admin_stats(30) s),
-  jsonb_build_object('largest', current_setting('t.flagged'), 'karma', jsonb_build_object('id', current_setting('t.one'), 'karma', 40)),
+  jsonb_build_object(
+    'largest', current_setting('t.flagged'),
+    'karma', jsonb_build_object('id', current_setting('t.one'), 'karma', current_setting('t.karma')::integer)
+  ),
   'the stats list the largest worlds and the accounts with the most karma, the largest first'
 );
 

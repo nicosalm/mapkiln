@@ -28,7 +28,9 @@ export type RoomVersionKind = 'daily' | 'migration';
 
 /**
  * Keeps a version of a world: its state in R2, then its row, which lists it. Where the row
- * cannot be written the state goes too, so nothing in R2 is left that no row names.
+ * cannot be written the state goes too, so nothing in R2 is left that no row names. `before`
+ * is the member whose first edit of the day the version was kept ahead of: the row names them
+ * where a person's own version names who kept it.
  */
 export async function keepVersion(
 	env: Env,
@@ -36,6 +38,7 @@ export async function keepVersion(
 	kind: RoomVersionKind,
 	state: Uint8Array,
 	schemaVersion: number,
+	before?: string,
 ): Promise<void> {
 	const secret = env.SUPABASE_SECRET_KEY;
 	if (!secret) return;
@@ -51,6 +54,7 @@ export async function keepVersion(
 			kind,
 			doc_bytes: state.byteLength,
 			schema_version: schemaVersion,
+			...(before ? { created_by: before } : {}),
 		}),
 	}).catch(() => undefined);
 	if (!response?.ok) {

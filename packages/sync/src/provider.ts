@@ -31,6 +31,15 @@ const FINAL_CLOSES = new Map<number, Refusal>([
 
 const REMOTE = Symbol('room');
 
+/**
+ * The origin of a change the room passed on: what the document's transaction is tagged with, so
+ * whoever reads the transaction can tell it came from the room, and from whom where the room said.
+ */
+export class RemoteChange {
+	/** The account that made the change; none where the room did not say, as for what it had stored. */
+	constructor(readonly userId: string | undefined) {}
+}
+
 /** The part of a WebSocket the provider uses, so this package needs no DOM. */
 export interface RoomSocket {
 	binaryType: string;
@@ -99,6 +108,8 @@ export class RoomProvider {
 	private offlineEdits = false;
 	private stopped = false;
 	private retriedToken = false;
+	/** Who the room said made the update that comes next. */
+	private from: string | undefined;
 	private current: RoomState = { connection: 'connecting', synced: false, unsaved: false };
 
 	constructor(private readonly options: RoomProviderOptions) {
@@ -211,7 +222,9 @@ export class RoomProvider {
 		if (kind === BinaryKind.sync) {
 			const reply = encoding.createEncoder();
 			encoding.writeVarUint(reply, BinaryKind.sync);
-			const step = syncProtocol.readSyncMessage(decoder, reply, this.options.doc, REMOTE);
+			const origin = new RemoteChange(this.from);
+			this.from = undefined;
+			const step = syncProtocol.readSyncMessage(decoder, reply, this.options.doc, origin);
 			if (step === syncProtocol.messageYjsSyncStep1) this.sendTracked(reply);
 			if (step === syncProtocol.messageYjsSyncStep2) this.update({ synced: true });
 		} else if (kind === BinaryKind.awareness && this.options.awareness) {
@@ -265,6 +278,9 @@ export class RoomProvider {
 							: this.current.rejection,
 				});
 				break;
+			case 'from':
+				this.from = message.userId;
+				break;
 			case 'stored':
 				this.pending = Math.max(0, this.pending - 1);
 				this.update({ unsaved: this.pending > 0 || this.offlineEdits || !!this.current.rejection });
@@ -282,7 +298,7 @@ export class RoomProvider {
 	}
 
 	private onDocUpdate = (update: Uint8Array, origin: unknown) => {
-		if (origin === REMOTE) return;
+		if (origin instanceof RemoteChange) return;
 		if (!this.welcomed || this.current.rejection) {
 			this.offlineEdits = true;
 			this.update({ unsaved: true });

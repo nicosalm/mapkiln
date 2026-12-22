@@ -86,6 +86,14 @@ export {
 	type Surface,
 	type WorldMeta,
 } from './schema';
+export { type StepSummary, type StepWhat, stepSummary } from './step-summary';
+export {
+	type OthersChange,
+	type StepAuthor,
+	type UndoStep,
+	UndoTree,
+	type UndoTreeOptions,
+} from './undo-tree';
 export { createWorldDoc, readMeta, schemaVersionOf, type WorldInit } from './world';
 export {
 	exportWorldFile,

@@ -36,6 +36,8 @@ export interface VersionRow {
 	kind: string;
 	doc_bytes: number;
 	schema_version: number;
+	/** The member whose first edit of the day a daily version was kept ahead of. */
+	created_by?: string;
 }
 
 export async function startFakeSupabase(): Promise<FakeSupabase> {
