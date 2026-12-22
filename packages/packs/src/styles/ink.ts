@@ -110,6 +110,12 @@ const ROUTES: Record<string, LineStyle> = {
 		dashMm: [0.5, 0.3],
 		afloat: { dashMm: [DOT_MM, 0.5] },
 	},
+	'sea-lane': {
+		widthMm: 0.16,
+		color: 'water-ink',
+		onlyAfloat: true,
+		afloat: { dashMm: [1.4, 0.7] },
+	},
 };
 
 /**

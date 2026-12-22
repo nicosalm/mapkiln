@@ -96,8 +96,8 @@ export interface PointClasses {
 }
 
 /**
- * A route is a way people draw from one place to another (DATA_MODEL §4.3): a road, a trail.
- * Its class says how it finds its way, by the routing profile it names.
+ * A route is a way people draw from one place to another (DATA_MODEL §4.3): a road, a trail,
+ * a sea lane. Its class says how it finds its way, by the routing profile it names.
  */
 export interface RouteClass {
 	id: ClassId;
@@ -107,6 +107,8 @@ export interface RouteClass {
 	noun: string;
 	/** The routing profile its way is found by (`RouteGenerator.profiles`). */
 	profile: string;
+	/** The class one is changed into, by its button and its key; none for a class that stays what it is. */
+	changesTo?: ClassId;
 }
 
 /** The routes a pack has, and what the tool that draws them is called. */

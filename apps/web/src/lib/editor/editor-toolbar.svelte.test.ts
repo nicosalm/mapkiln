@@ -47,7 +47,7 @@ describe('editor toolbar', () => {
 		editor.stage = 'places';
 		await expect.element(toolButton('Select')).toBeChecked();
 		// The tools a pack names are called what the pack calls them.
-		expect(labels()).toEqual(['Select', 'Area', 'Realm', 'Settlement', 'Road', 'Pan', 'Measure']);
+		expect(labels()).toEqual(['Select', 'Area', 'Realm', 'Settlement', 'Route', 'Pan', 'Measure']);
 		// Pointing takes no brush: there is nothing to size until areas are painted.
 		await expect.element(button('Larger brush')).not.toBeInTheDocument();
 		editor.tool = 'zone';
@@ -267,7 +267,7 @@ describe('editor toolbar', () => {
 		editor.stage = 'places';
 		await expect.poll(stops).toEqual(['Select']);
 		editor.tool = 'route';
-		await expect.poll(stops).toEqual(['Road']);
+		await expect.poll(stops).toEqual(['Route']);
 	});
 
 	// Regression: each control under the tools was two stops of the Tab key, the first a wrapper

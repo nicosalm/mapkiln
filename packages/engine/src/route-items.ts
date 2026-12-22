@@ -29,6 +29,7 @@ import {
 	type WayGround,
 	type WayView,
 	wanderReachM,
+	wayViewFor,
 } from './routes';
 import type { Cover } from './terrain/cover';
 import { type GroundReader, groundReader, type Heights, tileKey } from './terrain/heightfield';
@@ -487,7 +488,9 @@ function itemsOf(
 	const sight = sighted(way, ground, view, cellM);
 	const lines: LineItem[] = [];
 	const looks = [
-		{ id: routeLineId(id), afloat: false, look: lookOf(style, view.metersPerMm) },
+		...(style.onlyAfloat
+			? []
+			: [{ id: routeLineId(id), afloat: false, look: lookOf(style, view.metersPerMm) }]),
 		{
 			id: `${routeLineId(id)}/afloat`,
 			afloat: true,
@@ -709,11 +712,13 @@ export function routedItems(
 		// A route kept as it was is still told by what its ends lie on now.
 		if (made) made.joins = joins;
 		else {
+			const profile: RoutingProfile | undefined =
+				generator.profiles[view.classes.find(({ id }) => id === feature.classId)?.profile ?? ''];
 			const reachM =
 				Math.max(feature.corridorM, wayView.leastCorridorM) +
 				wayView.stepM * 2 +
 				reachOfRead +
-				wanderReachM(wayView);
+				wanderReachM(profile ? wayViewFor(profile, wayView) : wayView);
 			const reads = readBoxes(
 				feature.vias ? reachingVias(stroke, feature.vias) : stroke,
 				reachM,
@@ -725,8 +730,6 @@ export function routedItems(
 				const bounds = wetOf(course)?.bounds;
 				return bounds !== undefined && wasRead(bounds, { read, reads });
 			});
-			const profile: RoutingProfile | undefined =
-				generator.profiles[view.classes.find(({ id }) => id === feature.classId)?.profile ?? ''];
 			const way = profile
 				? findWay(stroke, feature.corridorM, ground, near, profile, wayView, feature.vias)
 				: undefined;

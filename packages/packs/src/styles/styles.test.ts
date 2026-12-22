@@ -493,16 +493,19 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				}
 				// Over water a route is told apart: its dashes there are not its dashes on land.
 				expect(line.afloat.dashMm).not.toEqual(line.dashMm);
-				// Dashes are of ink on paper: of paper on ink, a line reads as a railway.
-				expect({ ...line, ...line.afloat }.color, id).toBe('symbol');
+				// Dashes are of ink on paper: of paper on ink, a line reads as a railway. A line drawn
+				// over water alone is in the water's ink.
+				expect({ ...line, ...line.afloat }.color, id).toBe(
+					line.onlyAfloat ? 'water-ink' : 'symbol',
+				);
 				if (line.rim) expect(line.rim.widthMm, id).toBeGreaterThan(0);
 			}
 		});
 
 		it('tells the classes of route apart by their lines', () => {
 			const lines = fantasyPack.routes.classes.map(({ id }) => {
-				const { widthMm, dashMm } = style.routes[id] ?? { widthMm: 0 };
-				return JSON.stringify([widthMm, dashMm]);
+				const { widthMm, dashMm, afloat } = style.routes[id] ?? { widthMm: 0 };
+				return JSON.stringify([widthMm, dashMm, afloat]);
 			});
 			expect(new Set(lines).size).toBe(lines.length);
 		});

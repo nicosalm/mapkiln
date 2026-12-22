@@ -193,11 +193,12 @@ describe('the Road tool', () => {
 		expect(editor.toolOptions(ROAD)).toEqual([
 			{ label: 'Road', chosen: true },
 			{ label: 'Trail', chosen: false },
+			{ label: 'Sea lane', chosen: false },
 		]);
 		editor.chooseToolOption(ROAD, 1);
 		expect(editor.routeClass?.id).toBe('trail');
-		expect(editor.toolOptions(ROAD).map(({ chosen }) => chosen)).toEqual([false, true]);
-		editor.chooseToolOption(ROAD, 2);
+		expect(editor.toolOptions(ROAD).map(({ chosen }) => chosen)).toEqual([false, true, false]);
+		editor.chooseToolOption(ROAD, editor.content.routes.classes.length);
 		expect(editor.routeClass?.id).toBe('trail');
 	});
 
@@ -230,7 +231,7 @@ describe('the Road tool', () => {
 		// The size shown is the size that draws: the band is the room the road has.
 		expect(editor.brush.paintPx).toBe(Math.ceil(leastPx));
 		expect(editor.canShrinkBrush).toBe(false);
-		expect(finestBrushReason(ROAD, editor.content)).toMatch(/least room a road needs/);
+		expect(finestBrushReason(ROAD, editor.content)).toMatch(/least room a route needs/);
 		// A brush that paints goes finer there: its floor is the surface's, not a road's.
 		editor.tool = 'zone';
 		expect(editor.brush.paintPx).toBeLessThan(leastPx);
@@ -886,7 +887,7 @@ describe('roads in the editor’s parts', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.tool = 'route';
 		render(EditorPart, { component: EditorToolbar, editor });
-		await expect.element(page.getByRole('radio', { name: 'Road', exact: true })).toBeChecked();
+		await expect.element(page.getByRole('radio', { name: 'Route', exact: true })).toBeChecked();
 		await expect
 			.element(button('Larger brush'))
 			.toHaveAttribute('aria-keyshortcuts', SHORTCUTS.brushLarger);
@@ -911,7 +912,7 @@ describe('roads in the editor’s parts', () => {
 		editor.chooseToolOption(ROAD, 1);
 		const trail = await drawn(editor, [NORTH, SOUTH], true);
 		render(EditorPart, { component: OutlinePanel, editor });
-		const roads = region('Roads');
+		const roads = region('Routes');
 		await expect.element(roads).toBeVisible();
 		const rows = () => roads.getByRole('listitem').elements();
 		const length = (id: string) =>
@@ -921,7 +922,7 @@ describe('roads in the editor’s parts', () => {
 		).toEqual([`Holt to Wick Road, ${length(road)}`, `Trail ${length(trail)}`]);
 		// The names come first: a road is listed after everything named.
 		const headings = page.getByRole('heading', { level: 3 }).elements();
-		expect(headings.at(-1)?.textContent?.trim()).toBe('Roads');
+		expect(headings.at(-1)?.textContent?.trim()).toBe('Routes');
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		const row = roads.getByRole('button', { name: /^Holt to Wick/ });
 		await row.click();
@@ -946,7 +947,7 @@ describe('roads in the editor’s parts', () => {
 		// In view, off the middle: a click selects it and leaves the map where it is.
 		editor.view = { ...editor.view, centerX: NORTH.x, centerY: NORTH.y };
 		const view = editor.view;
-		const row = region('Roads').getByRole('button', { name: /^Holt to Wick/ });
+		const row = region('Routes').getByRole('button', { name: /^Holt to Wick/ });
 		await row.click();
 		expect(editor.selectedRouteId).toBe(road);
 		expect(editor.view).toBe(view);
@@ -962,7 +963,7 @@ describe('roads in the editor’s parts', () => {
 		await settle(editor, 'Wick', EAST, 'town');
 		const road = await drawn(editor, [WEST, EAST]);
 		render(EditorPart, { component: OutlinePanel, editor });
-		const roads = region('Roads');
+		const roads = region('Routes');
 		await button('Name the road: Holt to Wick').click();
 		expect(editor.selectedRouteId).toBe(road);
 		expect(editor.naming).toEqual({ route: road });
@@ -981,7 +982,7 @@ describe('roads in the editor’s parts', () => {
 				.getByRole('heading', { level: 3 })
 				.elements()
 				.map((h) => h.textContent?.trim()),
-		).toEqual(['Settlements', 'Roads']);
+		).toEqual(['Settlements', 'Routes']);
 		await button("Rename The King's Road").click();
 		expect(editor.naming).toEqual({ entityId: named });
 		editor.commitName('Old Road');
@@ -1053,7 +1054,7 @@ describe('roads in the editor’s parts', () => {
 		const road = await drawn(editor, [WEST, EAST]);
 		editor.stage = 'view';
 		render(EditorPart, { component: OutlinePanel, editor });
-		const roads = region('Roads');
+		const roads = region('Routes');
 		const row = roads.getByRole('button', { name: /^Road/ });
 		await expect.element(row).not.toHaveAttribute('aria-keyshortcuts');
 		expect(roads.getByRole('button').elements()).toHaveLength(1);
@@ -1316,7 +1317,7 @@ describe('roads in the editor’s parts', () => {
 				document.getElementById(canvas().element().getAttribute('aria-describedby') ?? '')
 					?.textContent ?? ''
 			).replace(/\s+/g, ' ');
-			expect(hint).toContain('Enter begins a road where the pointer is');
+			expect(hint).toContain('Enter begins a route where the pointer is');
 			expect(hint).toContain('Enter again ends it there');
 			expect(hint).toContain(`${called} with Enter leaves that end free.`);
 		},

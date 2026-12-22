@@ -584,7 +584,7 @@ RouteGenerator {              // how routes find their way (PLAN D76); distances
   leastCorridorMm;            // a way has at least this far to either side of its stroke to find itself in
   straightenWithin;           // a stretch is drawn straight where that costs no more than this share of its length above the way as found
   roundMm; roundPoints;       // a corner is rounded from this far before it to this far after, through this many points
-  profiles: Record<string, {  // what each kind of route finds easy, by the id a route class names
+  profiles: Record<string, {  // what each kind of route finds easy, by the id a route class names; one that runs over water (a sea lane, PLAN D144) has costs of its own
     easyGrade;                // the grade at which a stretch costs twice its length; cost grows with the square of the grade
     steepestCost;             // however steep, a stretch costs no more than this many times its length: a way is always found
     bridgeMm; bridgeOfWidth;  // a crossing costs this much level road, and this many times the water's width besides

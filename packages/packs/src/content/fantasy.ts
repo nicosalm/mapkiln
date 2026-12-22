@@ -28,12 +28,13 @@ export const fantasyPack: ContentPack = {
 		],
 	},
 	routes: {
-		label: 'Road',
-		noun: 'road',
-		plural: 'roads',
+		label: 'Route',
+		noun: 'route',
+		plural: 'routes',
 		classes: [
-			{ id: 'road', label: 'Road', noun: 'road', profile: 'road' },
-			{ id: 'trail', label: 'Trail', noun: 'trail', profile: 'trail' },
+			{ id: 'road', label: 'Road', noun: 'road', profile: 'road', changesTo: 'trail' },
+			{ id: 'trail', label: 'Trail', noun: 'trail', profile: 'trail', changesTo: 'road' },
+			{ id: 'sea-lane', label: 'Sea lane', noun: 'sea lane', profile: 'sea-lane' },
 		],
 	},
 	details: {

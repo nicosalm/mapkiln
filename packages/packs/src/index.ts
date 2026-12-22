@@ -4,7 +4,13 @@ export { type EdgeGenerator, edgeGenerator } from './content/edge';
 export { fantasyPack } from './content/fantasy';
 export { type PointGenerator, pointGenerator } from './content/points';
 export { type PoliticalGenerator, politicalGenerator } from './content/political';
-export { type RouteGenerator, type RoutingProfile, routeGenerator } from './content/routes';
+export {
+	type OverlandProfile,
+	type RouteGenerator,
+	type RoutingProfile,
+	routeGenerator,
+	type SeawayProfile,
+} from './content/routes';
 export {
 	type Span,
 	type StarterClasses,

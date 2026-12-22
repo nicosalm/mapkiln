@@ -1704,13 +1704,19 @@ PLAN D94: a phone views worlds and buys Supporter, and never edits (Nico's call,
 - **Road names** shrink to 5 pt again: from 5.5 the steps went past it, so a road too short for its name would have lost it.
 - **Tests:** a wood gone round and gone through; crossings kept off wider water; which crossings have a bridge and where it stands; the road level over the water; the change of class in the document and from both bars; a road's track told from its edges in every style.
 
+## Sea lanes (2026-12-21)
+
+- **Sea lane** (PLAN D144) is a third choice of the route tool, which is now called Route and lists Routes in the outline. It keeps to the water, stands about a millimeter off the shore where it can, rounds capes in long curves and is drawn over water alone, in dashes of the water's ink.
+- A routing profile now says what it runs over: `OverlandProfile` for a road and a trail, `SeawayProfile` for a sea lane. The finder (`engine/routes.ts`) counts what a way runs _off its element_, water for one and land for the other, so straightening, rounding, wandering and easing serve both.
+- **Tests:** a cape rounded by water, a shore stood off, an isthmus crossed where it must be and a river ignored, random islands never run aground (a property); the profile's costs in order; a class changing only into another over the same ground; no such button on a sea lane.
+
 ## Next up
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.
 2. **M6b** (PLAN §8), from Nico: a read of the four policies as revised, and one from someone with a legal background; the facts their red notes ask for (the legal entity, the governing law, the backups' window, where data is stored); the designated agent's registration; the support address, which also brings back Contact; the picks the other red notes ask for.
 3. **M6b, to build:** the public pages rendered on the server if the slow line calls for it (DEFERRED); a production deployment, which does not exist yet (no `mapkiln-web` or `map-realtime` Worker, no production settings in either Worker's config). The phone view is built, and the four-argument `admin_take_down` is dropped. The starter continent is built (D119) and Help is drafted (D98): both wait for Nico's eye.
 4. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
-5. **Catalogued for later** (DEFERRED, ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them. And of 2026-11-28: plateaus as a class of relief.
+5. **Catalogued for later** (DEFERRED, ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 
 ## Known notes
 

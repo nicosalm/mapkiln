@@ -110,7 +110,7 @@ export const NAME_GROUPS: Record<NamedType, NameGroup> = {
 	polity: { label: 'Realms', noun: 'realm' },
 	settlement: { label: 'Settlements', noun: 'settlement' },
 	site: { label: 'Sites', noun: 'site' },
-	route: { label: 'Roads', noun: 'road' },
+	route: { label: 'Routes', noun: 'route' },
 };
 
 /**

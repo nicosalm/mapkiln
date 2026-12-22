@@ -495,6 +495,24 @@ describe('the bar over a selected name', () => {
 		await expect.element(roadBar).not.toBeInTheDocument();
 	});
 
+	it('offers no other class for a sea lane, which stays what it is', async () => {
+		const { editor } = await world();
+		drawRoute(editor.world.session, {
+			featureId: 'f_lane',
+			classId: 'sea-lane',
+			path: Float64Array.from([HOLT_AT.x, HOLT_AT.y, WICK_AT.x, WICK_AT.y]),
+			corridorM: CORRIDOR_M,
+		});
+		await derived(editor);
+		await onCanvas(editor);
+		editor.selectRoute('f_lane');
+		const bar = page.getByRole('toolbar', { name: 'Sea lane' });
+		await expect.element(bar).toBeVisible();
+		await expect.element(bar.getByRole('button', { name: /^Change to/ })).not.toBeInTheDocument();
+		editor.changeBarRoute();
+		expect(editor.routes.find(({ id }) => id === 'f_lane')?.classId).toBe('sea-lane');
+	});
+
 	it('changes a road into a trail and back, each as one undo step, whether or not it has a name', async () => {
 		const { editor } = await world();
 		const { session } = editor.world;

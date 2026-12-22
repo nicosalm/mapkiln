@@ -219,6 +219,8 @@ export interface LineStyle {
 	rim?: { widthMm: number; color: ColorRole };
 	/** Dashes: how long each is, and the gap after it. A solid line without. */
 	dashMm?: readonly [number, number];
+	/** Drawn over water alone: a sea lane, whose last stretch to a harbor is not shown. */
+	onlyAfloat?: boolean;
 	/**
 	 * How the stretches that run over a lake or the sea are drawn otherwise: they are told apart
 	 * by their dashes.

@@ -52,6 +52,14 @@ const WATER: Pick<AreaLabelStyle, 'face' | 'capitals' | 'color' | 'halo'> = {
 	halo: WATER_HALO,
 };
 
+/** A sea lane's name, beside it as a road's is, in the water's italic and ink. */
+const SEA_LANE: LineLabelStyle = {
+	...ROAD,
+	face: WATER.face,
+	color: WATER.color,
+	halo: WATER_HALO,
+};
+
 /** Land's names, spaced out in capitals over the ground they name, each with a halo of the paper. */
 const LAND: Pick<AreaLabelStyle, 'capitals' | 'halo'> = { capitals: true, halo: HALO };
 
@@ -83,6 +91,7 @@ export const LABELS: LabelStyle = {
 		},
 		road: ROAD,
 		trail: ROAD,
+		'sea-lane': SEA_LANE,
 	},
 	areas: {
 		sea: {

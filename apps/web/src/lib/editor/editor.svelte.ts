@@ -3151,12 +3151,12 @@ export class Editor {
 		return { label: cls?.label ?? routes.label, noun: cls?.noun ?? routes.noun };
 	}
 
-	/** The class a route changes to: the pack's next after its own, round to the first. None where there is no other. */
+	/** The class a route changes to, as the pack says: a road to a trail. None for one that stays what it is. */
 	otherRouteClass(id: string): RouteClass | undefined {
 		const { classes } = this.content.routes;
 		const own = this.#routeById.get(id)?.classId;
-		const at = classes.findIndex((each) => each.id === own);
-		return classes.length > 1 ? classes[(at + 1) % classes.length] : undefined;
+		const to = classes.find((each) => each.id === own)?.changesTo;
+		return classes.find((each) => each.id === to);
 	}
 
 	/** Changes a route into its other class, a road into a trail: one undo step. */

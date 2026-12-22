@@ -5,7 +5,11 @@
 // routing profile, registered here under its id. Genre-neutral.
 
 /** What a kind of route finds easy and hard: what its way is chosen by. */
-export interface RoutingProfile {
+export type RoutingProfile = OverlandProfile | SeawayProfile;
+
+/** A way over the ground. */
+export interface OverlandProfile {
+	over: 'land';
 	/**
 	 * The grade (rise over run) at which a stretch costs twice its length. Cost grows with the
 	 * square of the grade, so a way winds to keep its climbs gentle.
@@ -29,6 +33,31 @@ export interface RoutingProfile {
 	 * a wood where that is not much farther, and through it where it is.
 	 */
 	coverCost: number;
+}
+
+/**
+ * A way ships take: over the sea and lakes, standing off the shore where there is room to, in
+ * long curves. Rivers are nothing to it.
+ */
+export interface SeawayProfile {
+	over: 'water';
+	/**
+	 * What a stretch over land costs, in times its length: a way keeps to the water while there is
+	 * water to keep to, and is still found from a harbor inland or across an isthmus.
+	 */
+	landCost: number;
+	/**
+	 * What the water at the shore's edge adds to a stretch over it, in times its length: less and
+	 * less out to `clearMm` on paper, where the water is open.
+	 */
+	shoreCost: number;
+	clearMm: number;
+	/** Its corners are rounded and its line eased over these lengths on paper, in place of a road's. */
+	roundMm: number;
+	easeMm: number;
+	/** Over open water it bows aside as far as this on paper, in bends this long: no leg is ruled. */
+	wanderMm: number;
+	wanderWavelengthMm: number;
 }
 
 export interface RouteGenerator {
@@ -81,6 +110,7 @@ export const routeGenerator: RouteGenerator = {
 	wanderBends: 2,
 	profiles: {
 		road: {
+			over: 'land',
 			easyGrade: 0.03,
 			steepestCost: 40,
 			bridgeMm: 3,
@@ -89,12 +119,23 @@ export const routeGenerator: RouteGenerator = {
 			coverCost: 4,
 		},
 		trail: {
+			over: 'land',
 			easyGrade: 0.08,
 			steepestCost: 25,
 			bridgeMm: 1.5,
 			bridgeOfWidth: 30,
 			waterCost: 20,
 			coverCost: 4,
+		},
+		'sea-lane': {
+			over: 'water',
+			landCost: 40,
+			shoreCost: 6,
+			clearMm: 1,
+			roundMm: 20,
+			easeMm: 6,
+			wanderMm: 3,
+			wanderWavelengthMm: 45,
 		},
 	},
 };

@@ -1,5 +1,5 @@
 import {
-	type RoutingProfile,
+	type OverlandProfile,
 	routeGenerator,
 	terrainGenerator,
 	watercourseGenerator,
@@ -51,9 +51,9 @@ const CLEAR_M = view.stepM * ROUTES.wanderClearOfStep;
 const EASE_M = view.wanderWavelengthM * ROUTES.wanderEaseOfWavelength;
 /** A bend drawn with a few degrees of turn from one stretch to the next reads as a curve. */
 const GRADUAL_TURN_DEG = 6;
-function profileOf(id: string): RoutingProfile {
+function profileOf(id: string): OverlandProfile {
 	const profile = routeGenerator.profiles[id];
-	if (!profile) throw new Error(`the pack has no routing profile called ${id}`);
+	if (profile?.over !== 'land') throw new Error(`no routing profile over land is called ${id}`);
 	return profile;
 }
 const road = profileOf('road');
@@ -649,6 +649,91 @@ describe('any way', () => {
 				expect(found.crossings.length % 2).toBe(opposite ? 1 : 0);
 			}),
 			{ numRuns: RUNS },
+		);
+	});
+});
+
+describe('the way of a sea lane', () => {
+	const lane = routeGenerator.profiles['sea-lane'];
+	if (lane?.over !== 'water') throw new Error('a sea lane runs over water');
+	const CAPE_HALF_M = 40 * KM;
+	const CAPE_TIP_Y = 60 * KM;
+	const CLEAR_CELLS = 5;
+	const LANE_CORRIDOR_M = 160 * KM;
+	/** Open sea, with a cape reaching south across the middle as far as its tip. */
+	const cape: GroundReader = {
+		heightAt: (x, y) => (Math.abs(x) < CAPE_HALF_M && y < CAPE_TIP_Y ? LEVEL_M : 0),
+		inlandAt: (x, y) => {
+			const outX = Math.abs(x) - CAPE_HALF_M;
+			const outY = y - CAPE_TIP_Y;
+			const out =
+				outX > 0 && outY > 0 ? Math.sqrt(outX * outX + outY * outY) : Math.max(outX, outY);
+			return Math.min(INLAND, Math.max(-CLEAR_CELLS, -out / view.cellM));
+		},
+	};
+	const from: [number, number] = [-200 * KM, 0];
+	const to: [number, number] = [200 * KM, 0];
+
+	it('goes round a cape by the water, and never ashore', () => {
+		const way = findWay(stroke(from, to), LANE_CORRIDOR_M, cape, [], lane, view);
+		if (!way) throw new Error('no way');
+		expect([...way.afloat].slice(0, -1).every((afloat) => afloat === 1)).toBe(true);
+		for (let k = 0; k < way.points.length; k += 2) {
+			const [x, y] = [way.points[k] ?? 0, way.points[k + 1] ?? 0];
+			expect(cape.inlandAt(x, y), `${x}, ${y}`).toBeLessThanOrEqual(0);
+		}
+	});
+
+	it('stands off a shore it runs along, where there is room to', () => {
+		const along = findWay(
+			stroke([-200 * KM, CAPE_TIP_Y + view.stepM], [200 * KM, CAPE_TIP_Y + view.stepM]),
+			LANE_CORRIDOR_M,
+			cape,
+			[],
+			lane,
+			view,
+		);
+		if (!along) throw new Error('no way');
+		let nearest = Number.POSITIVE_INFINITY;
+		for (let k = 0; k < along.points.length; k += 2) {
+			nearest = Math.min(nearest, -cape.inlandAt(along.points[k] ?? 0, along.points[k + 1] ?? 0));
+		}
+		expect(nearest).toBeGreaterThan(CLEAR_CELLS / 2);
+	});
+
+	it('is still found across an isthmus with no way round, and crosses no river', () => {
+		const isthmus: GroundReader = {
+			heightAt: (x) => (Math.abs(x) < CAPE_HALF_M ? LEVEL_M : 0),
+			inlandAt: (x) => Math.max(-CLEAR_CELLS, (CAPE_HALF_M - Math.abs(x)) / view.cellM),
+		};
+		const way = findWay(stroke(from, to), TIGHT_CORRIDOR_M, isthmus, [river()], lane, view);
+		expect(way?.afloat).toContain(0);
+		expect(way?.crossings).toEqual([]);
+	});
+
+	it('keeps to the water on random coasts, whatever its band', () => {
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 20, max: 90 }),
+				fc.integer({ min: -60, max: 60 }),
+				(radiusKm, offKm) => {
+					const inlandAt = (x: number, y: number) =>
+						Math.min(
+							INLAND,
+							Math.max(
+								-CLEAR_CELLS,
+								(radiusKm * KM - Math.sqrt(x * x + (y - offKm * KM) ** 2)) / view.cellM,
+							),
+						);
+					const islet: GroundReader = {
+						heightAt: (x, y) => (inlandAt(x, y) > 0 ? LEVEL_M : 0),
+						inlandAt,
+					};
+					const way = findWay(stroke(from, to), LANE_CORRIDOR_M, islet, [], lane, view);
+					if (!way) return false;
+					return [...way.afloat].slice(0, -1).every((afloat) => afloat === 1);
+				},
+			),
 		);
 	});
 });

@@ -239,7 +239,7 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'route',
-		label: 'Road',
+		label: 'Route',
 		hint: `Drag roughly along the route. The {noun} finds its own path. Hold ${keyCap('Alt')} to leave an end free.`,
 		named: ({ routes }) => (routes.classes.length > 0 ? routes : undefined),
 		shortcut: 'd',

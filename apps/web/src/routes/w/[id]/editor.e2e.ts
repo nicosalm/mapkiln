@@ -1878,7 +1878,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 		outline
 			.getByRole('region', { name: 'Settlements' })
 			.getByRole('button', { name: new RegExp(`^${name}`) });
-	const roads = outline.getByRole('region', { name: 'Roads' });
+	const roads = outline.getByRole('region', { name: 'Routes' });
 	const holt = { x: cx + HOLT_PX.x, y: cy + HOLT_PX.y };
 	const wick = { x: cx + WICK_PX.x, y: cy + WICK_PX.y };
 
@@ -1899,7 +1899,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	// The Road tool's key takes it up. It works with the brush, and what it draws is chosen in
 	// the options bar.
 	await page.keyboard.press('d');
-	await expect(tools.getByRole('radio', { name: 'Road', exact: true })).toBeChecked();
+	await expect(tools.getByRole('radio', { name: 'Route', exact: true })).toBeChecked();
 	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
 	const kinds = page.getByRole('group', { name: 'What to draw' });
 	await expect(kinds.getByRole('radio', { name: 'Road' })).toBeChecked();
@@ -1992,7 +1992,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expectMapCurrent(reloaded);
 	await page.keyboard.press('v');
 	await expect(settled('Holt')).toBeVisible();
-	const kept = page.getByRole('region', { name: 'Outline' }).getByRole('region', { name: 'Roads' });
+	const kept = page.getByRole('region', { name: 'Outline' }).getByRole('region', { name: 'Routes' });
 	await expect(kept.getByRole('listitem')).toHaveCount(2);
 	await expect(kept.getByRole('button', { name: /^Holt to Wick/ })).toContainText(
 		/Road, [\d,.]+ km/,

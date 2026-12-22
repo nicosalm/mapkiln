@@ -177,7 +177,7 @@ export function cutOffWords(cut: CutOff): string {
 		[
 			[cut.strokes, 'stroke', 'strokes'],
 			[cut.places, 'place', 'places'],
-			[cut.roads, 'road', 'roads'],
+			[cut.roads, 'route', 'routes'],
 			[cut.names, 'name', 'names'],
 		] as const
 	)

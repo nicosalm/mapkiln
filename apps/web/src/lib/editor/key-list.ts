@@ -144,12 +144,12 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 		},
 		{
 			id: 'road',
-			label: 'A selected road',
-			entries: [bound('Change to a trail or back', 'routeClass')],
+			label: 'A selected road or trail',
+			entries: [bound('Change to the other', 'routeClass')],
 		},
 		{
 			id: 'bend',
-			label: 'A bend of a selected road',
+			label: 'A bend of a selected route',
 			entries: [
 				{ label: 'Move it', keys: ARROWS },
 				{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
