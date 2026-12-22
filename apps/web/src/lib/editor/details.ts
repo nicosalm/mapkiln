@@ -153,10 +153,28 @@ export function hasDetails(entity: NamedEntity): boolean {
 	return described || Object.keys(entity.fields ?? {}).length > 0;
 }
 
+/** The most decimals a number may be written with: more than a double in ordinary use holds. */
+const MOST_DECIMALS = 20;
+const everyDigit = new Intl.NumberFormat('en-US', { maximumFractionDigits: MOST_DECIMALS });
+const IN_THOUSANDS = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/;
+
+/** A number as a field shows it, every digit it holds: "12,500", "0.0004". */
+export function numberText(number: number): string {
+	return everyDigit.format(number);
+}
+
+/** The number some words write, commas allowed between its thousands; none where they write none. */
+export function readNumber(words: string): number | undefined {
+	const trimmed = words.trim();
+	if (trimmed === '' || (trimmed.includes(',') && !IN_THOUSANDS.test(trimmed))) return undefined;
+	const number = Number(trimmed.replaceAll(',', ''));
+	return Number.isFinite(number) ? number : undefined;
+}
+
 /** A value as one line of words: what a cue or a summary shows of it. */
 export function valueText(value: FieldValue, entities: readonly NamedEntity[]): string {
 	if ('text' in value) return value.text;
-	if ('number' in value) return value.number.toLocaleString('en-US');
+	if ('number' in value) return numberText(value.number);
 	return entities.find((entity) => entity.id === value.entity)?.name ?? value.name;
 }
 

@@ -2,7 +2,6 @@
 // session, counted with their reports of worlds toward a day's limit, and on an account's first
 // report waiting for review this tells staff at MODERATION_EMAIL.
 
-import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { FLAG_NOTE_MAX_LENGTH } from '#lib/account/limits.js';
@@ -11,9 +10,8 @@ import { GALLERY_REFUSALS } from '#lib/gallery/refusals.js';
 import { ACCOUNT_REASONS, ACCOUNT_REPORT_KINDS } from '#lib/reports/reports.js';
 import { declaresAtMost, JSON_MAX_BYTES, TOO_LARGE } from '#lib/server/body.js';
 import { accountReportEmail } from '#lib/server/email/messages.js';
-import { sendAll } from '#lib/server/email/send.js';
+import { tellStaff } from '#lib/server/email/staff.js';
 import { requestSupabase } from '#lib/server/supabase.js';
-import { MODERATION_EMAIL } from '$app/env/private';
 import type { RequestHandler } from './$types';
 
 const ReportSchema = z.object({
@@ -57,21 +55,18 @@ export const POST: RequestHandler = async ({ request, params, cookies, url }) =>
 		};
 		return json({ message: refusal.message }, { status: refusal.status });
 	}
-	if (typeof firstOf === 'string' && MODERATION_EMAIL && env.EMAIL) {
-		// The report is recorded whatever becomes of its email: staff see it in the queue regardless.
-		try {
-			await sendAll(env.EMAIL, [
+	if (typeof firstOf === 'string') {
+		await tellStaff(
+			(to) =>
 				accountReportEmail({
-					to: MODERATION_EMAIL,
+					to,
 					accountName: `@${firstOf}`,
 					kind: ACCOUNT_REASONS[kind].label,
 					note,
 					reviewLink: `${url.origin}/admin/flags`,
 				}),
-			]);
-		} catch (sendError) {
-			console.error('report email failed', sendError);
-		}
+			'report email failed',
+		);
 	}
 	return new Response(null, { status: HTTP.noContent });
 };

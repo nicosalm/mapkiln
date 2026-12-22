@@ -2,6 +2,7 @@
 // how far each lies from the middle of the view.
 import { z } from 'zod';
 import { kept } from '../kept';
+import { byText } from './text-order';
 import type { Point } from './view';
 
 export const OUTLINE_ORDERS = [
@@ -28,9 +29,6 @@ export interface Listed {
 	/** Where it lies on the page, where it lies anywhere. */
 	at: Point | undefined;
 }
-
-export const byText = (a: string, b: string) =>
-	a.localeCompare(b, undefined, { sensitivity: 'base' });
 
 const byTitle = (a: Listed, b: Listed) =>
 	byText(a.title, b.title) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);

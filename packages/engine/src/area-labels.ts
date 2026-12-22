@@ -45,13 +45,14 @@ import {
 	type NamesBefore,
 	Near,
 	type PlacesRound,
+	type SetBefore,
 	type Setting,
 	SIZE_EPSILON_PT,
 	SMALLER_BY,
-	sameItems,
 	setIn,
 } from './label-room';
 import type { Thing } from './places';
+import { sameItems } from './same-items';
 
 /** A name to set across an area. */
 export interface AreaName {
@@ -558,7 +559,7 @@ export class AreaLabelCache {
 	before = new Map<string, { key: string; box: Bounds }>();
 	/** The marks and the names taken before as the last derive was given them: lists of the very same things changed nothing. */
 	marksGiven: readonly MarkItem[] = [];
-	beforeGiven: readonly LabelItem[] = [];
+	beforeGiven: readonly SetBefore[] = [];
 	/** The names beside marks to be set after these as at the last derive. */
 	besides: readonly PlacesRound[] = [];
 	/** Each name as last set, by the id of its entity. */
@@ -702,7 +703,7 @@ export function areaLabels(
 		y: mark.y - mark.heightM * liftPerM,
 		reach: markReachM(mark),
 	});
-	const takenBoxesOf = (label: LabelItem) => boxesBefore(label, liftPerM, taken.boxes);
+	const takenBoxesOf = (label: SetBefore) => boxesBefore(label, liftPerM, taken.boxes);
 	// Marks and names are drawn and sorted into cells only once a name is to be set afresh:
 	// most derives keep every name and look nothing up.
 	const own: Bounds[] = [];

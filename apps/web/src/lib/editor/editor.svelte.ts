@@ -27,7 +27,6 @@ import {
 	renameEntity,
 	reshapeZone,
 	type StepAuthor,
-	setEntityField,
 	setLabelHidden,
 	setLabelPlacement,
 	setLabelSize,
@@ -583,13 +582,8 @@ export class Editor {
 	detailsId = $state<string | undefined>();
 	/** Whether the open Details hold edits not yet saved, which Escape leaves to them. */
 	detailsUnsaved = $state(false);
-	/**
-	 * Where a change of Details waits while the open ones hold unsaved edits: another thing's, or
-	 * none, and whether the outline was being shut with them. Their discard prompt answers it.
-	 */
-	detailsAsked = $state<
-		{ to: string | undefined; edit?: true; shutOutline?: true; stage?: StageId } | undefined
-	>();
+	/** The change that waits while the open Details hold unsaved edits: their discard prompt answers it. */
+	detailsAsked = $state.raw<(() => void) | undefined>();
 	/** The thing whose Details were opened to be written in: they open in editing, then this clears. */
 	detailsEditAsked = $state<string | undefined>();
 	/** What the world says of each name's label beside its style, by entity id (PLAN D85). */
@@ -671,7 +665,9 @@ export class Editor {
 	}
 	set outlineOpen(open: boolean) {
 		if (!open && this.detailsId !== undefined && this.detailsUnsaved) {
-			this.detailsAsked = { to: undefined, shutOutline: true };
+			this.detailsAsked = () => {
+				this.outlineOpen = false;
+			};
 			return;
 		}
 		this.#outlineOpen = open;
@@ -704,8 +700,6 @@ export class Editor {
 	#landUnseen = false;
 	/** Whether its names are still to be brought close enough to read (`bringNamesInReach`). */
 	#namesUnseen = false;
-	canUndo = $state(false);
-	canRedo = $state(false);
 	/**
 	 * This session's own steps as a tree (PLAN D151): steps undone before another change was made
 	 * stay as a branch, to go back to.
@@ -716,9 +710,20 @@ export class Editor {
 		this.#historyChanges;
 		return this.history.steps;
 	});
+	readonly historyAt: number = $derived.by(() => {
+		this.#historyChanges;
+		return this.history.current;
+	});
+	readonly canUndo: boolean = $derived.by(() => {
+		this.#historyChanges;
+		return this.history.canUndo;
+	});
+	readonly canRedo: boolean = $derived.by(() => {
+		this.#historyChanges;
+		return this.history.canRedo;
+	});
 	/** Counts changes to the history, whose steps are listed only while something shows them. */
 	#historyChanges = $state(0);
-	historyAt = $state(0);
 	/**
 	 * Whether every change is committed to this browser's storage; `failed` once a write was lost,
 	 * from then on, since what is kept here stays short of the world.
@@ -898,6 +903,10 @@ export class Editor {
 		const here = stages.includes(this.#stage);
 		const [stage] = stages;
 		if (!stage || (!here && !this.canEdit)) return;
+		const goes = () => {
+			this.tool = id;
+		};
+		if (!here && this.#asksToLeaveFor(stage, goes)) return;
 		// A settlement that waits for its name is given up with the tool that put it, and a
 		// route half drawn with the tool that drew it.
 		if (id !== this.#tool && this.naming && 'point' in this.naming) this.naming = undefined;
@@ -917,22 +926,31 @@ export class Editor {
 	/** Goes to a stage, with the tool it was last used with. */
 	set stage(id: StageId) {
 		if (id === this.#stage || (this.readOnly && !stageById(id).viewOnly)) return;
-		// A stage with no outline shuts Details, and one where nothing is edited ends their editing:
-		// either waits on the discard prompt where their edits are unsaved.
-		if (this.detailsUnsaved && (id === 'terrain' || stageById(id).viewOnly)) {
-			this.detailsAsked = { to: id === 'terrain' ? undefined : this.detailsId, stage: id };
-			return;
-		}
+		const goes = () => {
+			this.stage = id;
+		};
+		if (this.#asksToLeaveFor(id, goes)) return;
 		this.#tool = this.#lastTool[id];
 		if (this.#tool !== 'peak') this.peaks.clear();
 		this.enter(id);
 	}
 
+	/**
+	 * Whether going to a stage waits on the discard prompt: a stage with no outline shuts Details,
+	 * and one where nothing is edited ends their editing. Edits that can no longer be
+	 * saved are not asked about.
+	 */
+	#asksToLeaveFor(stage: StageId, goes: () => void): boolean {
+		const { outline, viewOnly } = stageById(stage);
+		if ((outline && !viewOnly) || !this.detailsUnsaved || !this.canEdit) return false;
+		this.detailsAsked = goes;
+		return true;
+	}
+
 	private enter(stage: StageId): void {
 		this.#asked += 1;
 		this.#stage = stage;
-		// Terrain has no outline to stand Details beside.
-		if (stage === 'terrain') this.closeDetails();
+		if (!stageById(stage).outline) this.closeDetails();
 		this.pointAt(undefined);
 		this.naming = undefined;
 		this.#founding = undefined;
@@ -954,10 +972,11 @@ export class Editor {
 	/**
 	 * Whether the world may only be viewed here, whatever the stage: the editor does not fit the
 	 * screen (PLAN D94), or its room says this person is a viewer (D71), or has stopped keeping
-	 * their edits (D100).
+	 * their edits (D100). In a window made too narrow while Details hold unsaved edits, they may
+	 * still be saved.
 	 */
 	get readOnly(): boolean {
-		return this.viewOnlyByRoom || !this.fitsScreen;
+		return this.viewOnlyByRoom || !(this.fitsScreen || this.detailsUnsaved);
 	}
 
 	/** Whether the world's room allows this person only to view it, whatever the screen. */
@@ -1379,7 +1398,7 @@ export class Editor {
 			this.closeDetails();
 			return;
 		}
-		if (this.stage === 'terrain') return;
+		if (!stageById(this.stage).outline) return;
 		const [top] = this.pointed?.found ?? [];
 		const pointedId = this.routeListing(top?.routeId)?.entityId ?? top?.entityId;
 		const id = this.entity(pointedId) ? pointedId : (this.barName?.id ?? this.selectedId);
@@ -1403,10 +1422,7 @@ export class Editor {
 		const asked = this.detailsAsked;
 		this.detailsAsked = undefined;
 		this.detailsUnsaved = false;
-		if (!asked) return;
-		this.#showDetails(asked.to, asked.edit === true);
-		if (asked.shutOutline) this.outlineOpen = false;
-		if (asked.stage) this.stage = asked.stage;
+		asked?.();
 	}
 
 	/**
@@ -1425,7 +1441,7 @@ export class Editor {
 			return;
 		}
 		if (this.detailsId !== undefined && this.detailsUnsaved) {
-			this.detailsAsked = edit ? { to, edit } : { to };
+			this.detailsAsked = () => this.#toDetails(to, edit);
 			return;
 		}
 		this.#showDetails(to, edit);
@@ -1468,21 +1484,12 @@ export class Editor {
 		const { type } = entity;
 		if (isLine(type)) {
 			const road = this.routeNamed(entity.id);
-			return road ? { type, classId: road.classId } : { type };
+			return { type, classId: road?.classId };
 		}
-		if (isPoint(type)) {
-			const classId = this.#pointById.get(entity.id)?.classId;
-			return classId === undefined ? { type } : { type, classId };
-		}
+		if (isPoint(type)) return { type, classId: this.#pointById.get(entity.id)?.classId };
 		if (!isPainted(type)) return { type };
 		const painted = type === 'zone' ? this.zones : this.polities;
-		const classId = painted.find(({ id }) => id === entity.id)?.classId;
-		return classId === undefined ? { type } : { type, classId };
-	}
-
-	/** Sets one field of a named thing's Details: one undo step. No value takes the field away. */
-	setField(id: string, field: string, value?: FieldValue): void {
-		if (this.canEdit) setEntityField(this.world.session, { id, field, value });
+		return { type, classId: painted.find(({ id }) => id === entity.id)?.classId };
 	}
 
 	/**
@@ -1536,13 +1543,13 @@ export class Editor {
 		setWorldStyle(this.world.session, id);
 	}
 
-	/** Sets the world's names in another typeface: one undo step, and none for the one it has. */
 	/** Writes the world's distances in other units (PLAN D134): one undo step, and none for those it has. */
 	setUnits(units: DistanceUnits): void {
 		if (!this.canEdit || units === this.units) return;
 		setWorldUnits(this.world.session, units);
 	}
 
+	/** Sets the world's names in another typeface: one undo step, and none for the one it has. */
 	setTypeface(typeface: Typeface): void {
 		if (!this.canEdit || typeface === this.typeface) return;
 		setWorldTypeface(this.world.session, typeface);
@@ -1573,7 +1580,7 @@ export class Editor {
 
 	/** Whether every point of a route's stroke lies past the world's edges. */
 	isRouteOutsideWorld(id: string): boolean {
-		const path = this.routes.find((route) => route.id === id)?.path;
+		const path = this.#routeById.get(id)?.path;
 		if (!path) return false;
 		for (let i = 0; i + 1 < path.length; i += 2) {
 			if (contains(this.bounds, { x: path[i] as number, y: path[i + 1] as number })) return false;
@@ -1592,21 +1599,9 @@ export class Editor {
 	nounOfEntity(entity: NamedEntity): string {
 		const thing = this.places.get(entity.id)?.thing;
 		if (thing) return nounOf(this.content, thing);
-		const { type } = entity;
-		if (isLine(type)) {
-			const road = this.routeNamed(entity.id);
-			return road ? this.routeClassOf(road.classId).noun : NAME_GROUPS[type].noun;
-		}
-		if (isPoint(type)) {
-			const classId = this.#pointById.get(entity.id)?.classId;
-			return classId === undefined
-				? NAME_GROUPS[type].noun
-				: nounOf(this.content, { type, classId });
-		}
-		if (!isPainted(type)) return NAME_GROUPS[type].noun;
-		const painted = type === 'zone' ? this.zones : this.polities;
-		const classId = painted.find(({ id }) => id === entity.id)?.classId;
-		return classId === undefined ? NAME_GROUPS[type].noun : nounOf(this.content, { type, classId });
+		const { type, classId } = this.kindOf(entity);
+		if (classId === undefined) return NAME_GROUPS[type].noun;
+		return nounOf(this.content, { type, classId } as MapThing);
 	}
 
 	/** Where a point of the ground is drawn on the page: high ground is lifted up it. */
@@ -1739,8 +1734,11 @@ export class Editor {
 		return (this.overviewShown ? this.scene?.overview : this.scene?.labels) ?? [];
 	}
 
-	/** A name's own label where the map shows it now, or where the map sets it while it shows its overview. */
-	private labelOfName(id: string): LabelItem | undefined {
+	/**
+	 * A name's own label where the map shows it now, or where the map sets it while it shows its
+	 * overview: the first it is set as, not one of its repeats.
+	 */
+	nameLabel(id: string): LabelItem | undefined {
 		const own = nameLabelId(id);
 		const isOwn = (label: LabelItem) => label.id === own;
 		return this.shownLabels.find(isOwn) ?? this.scene?.labels?.find(isOwn);
@@ -2083,7 +2081,7 @@ export class Editor {
 			return;
 		}
 		this.select(id);
-		const label = isPoint(entity.type) ? undefined : this.labelOfName(id);
+		const label = isPoint(entity.type) ? undefined : this.nameLabel(id);
 		this.centerOn(label ? this.labelPage(label) : this.pageOf(this.standing(entity)));
 	}
 
@@ -2499,11 +2497,6 @@ export class Editor {
 		if (road) this.selectRoute(road.id);
 		else this.select(id);
 		this.nameHold = { id };
-	}
-
-	/** A name's own label in the latest scene, where it is read now: the first it is set as, not one of its repeats. */
-	nameLabel(id: string): LabelItem | undefined {
-		return this.labelOfName(id);
 	}
 
 	/**
@@ -3424,7 +3417,6 @@ export class Editor {
 		return scaleBar(this.pixelsPerMeter, GRID_FULL_PX, this.units);
 	}
 
-	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
 	/** The grid's finest line shown in full at this magnification, whether the grid is on or not: what the scale bar spans. */
 	get gridStepM(): number {
 		return (
@@ -3433,6 +3425,7 @@ export class Editor {
 		);
 	}
 
+	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
 	get gridLevels(): GridLevel[] {
 		if (this.gridMode === 'off') return [];
 		const fadeStartPx = this.gridMode === 'dots' ? GRID_DOT_FADE_START_PX : GRID_FADE_START_PX;
@@ -3636,10 +3629,7 @@ export class Editor {
 	}
 
 	private syncUndoState(): void {
-		this.canUndo = this.history.canUndo;
-		this.canRedo = this.history.canRedo;
 		this.#historyChanges += 1;
-		this.historyAt = this.history.current;
 	}
 
 	/** What the engine derives the map of the world as it stands from. */
@@ -3690,11 +3680,6 @@ export class Editor {
 	}
 
 	/**
-	 * Shows these parts of the sheet a print is laid on, and no other: one undo step. The sheet
-	 * lies round the whole world, so a part turned on fits the world to the canvas, where it is
-	 * seen.
-	 */
-	/**
 	 * Sets the line under the world's name on its sheet and shows it there, or takes it off for a
 	 * blank: one undo step either way.
 	 */
@@ -3709,6 +3694,11 @@ export class Editor {
 		}, session.origin);
 	}
 
+	/**
+	 * Shows these parts of the sheet a print is laid on, and no other: one undo step. The sheet
+	 * lies round the whole world, so a part turned on fits the world to the canvas, where it is
+	 * seen.
+	 */
 	setSheet(parts: readonly SheetPart[]): void {
 		if (!this.canEdit) return;
 		const added = parts.some((part) => !this.sheet.includes(part));

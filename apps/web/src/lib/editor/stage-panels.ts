@@ -6,7 +6,7 @@ import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 import type { Component } from 'svelte';
 import type { Editor } from './editor.svelte';
 import OutlinePanel from './outline-panel.svelte';
-import type { StageId } from './stages';
+import { type StageId, stageById } from './stages';
 import WorldSettings from './world-settings.svelte';
 
 export interface StagePanel {
@@ -40,8 +40,6 @@ const OUTLINE_PANEL: StagePanel = {
 	},
 };
 
-export const STAGE_PANELS: Record<StageId, StagePanel> = {
-	terrain: WORLD_SETTINGS_PANEL,
-	places: OUTLINE_PANEL,
-	view: OUTLINE_PANEL,
-};
+export function panelOf(stage: StageId): StagePanel {
+	return stageById(stage).outline ? OUTLINE_PANEL : WORLD_SETTINGS_PANEL;
+}

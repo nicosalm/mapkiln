@@ -3,7 +3,7 @@
 // names the kind of thing changed, whether it was made, removed or changed, and the thing's name
 // where it has one. The words are the app's.
 import * as Y from 'yjs';
-import { ENTITY_KEYS, FEATURE_KEYS, LAYER_KEYS, ROOT } from './world';
+import { entityName, FEATURE_KEYS, LAYER_KEYS, ROOT } from './world';
 
 /** The kinds of thing a step changes, by where the world keeps them. */
 export type StepWhat = 'paint' | 'feature' | 'entity' | 'peak' | 'field' | 'setting' | 'meta';
@@ -42,10 +42,10 @@ interface Placed {
 }
 
 interface Written {
-	/** The keys of the root itself that were set or removed. */
-	keys: Set<string>;
-	/** The records of the root that something was written in, by their key. */
-	records: Set<string>;
+	/** The first key of the root itself that was set or removed. */
+	key?: string;
+	/** The first record of the root that something was written in, by its key. */
+	record?: string;
 }
 
 /** The root a type lies in, and the key of the root's record it lies in, if it is not the root itself. */
@@ -57,12 +57,6 @@ function placeOf(type: Placed): { root: object; record?: string } {
 		at = at._item.parent as Placed;
 	}
 	return { root: at, record };
-}
-
-function nameOf(entities: Y.Map<unknown>, entityId: unknown): string | undefined {
-	const entity = typeof entityId === 'string' ? entities.get(entityId) : undefined;
-	const name = entity instanceof Y.Map ? entity.get(ENTITY_KEYS.name) : undefined;
-	return typeof name === 'string' ? name : undefined;
 }
 
 /** The document's clients whose writing a transaction brought. */
@@ -78,20 +72,18 @@ export function stepSummary(transaction: Y.Transaction): StepSummary | undefined
 	const written = new Map<object, Written>();
 	for (const [type, keys] of transaction.changed) {
 		const { root, record } = placeOf(type);
-		const at = written.get(root) ?? { keys: new Set<string>(), records: new Set<string>() };
+		const at = written.get(root) ?? {};
 		written.set(root, at);
-		if (record !== undefined) at.records.add(record);
-		else for (const key of keys) if (key !== null) at.keys.add(key);
+		if (record !== undefined) at.record ??= record;
+		else for (const key of keys) if (key !== null) at.key ??= key;
 	}
-	const entities = doc.getMap(ROOT.entities);
 	/** Whether anything was written, or only taken away: a stroke undone leaves its layer shorter. */
 	const wrote = writersOf(transaction).length > 0;
 	for (const [rootName, what] of TOLD_BY) {
 		const root = doc.getMap(rootName);
 		const at = written.get(root);
 		if (!at) continue;
-		const [key] = at.keys;
-		const [record] = at.records;
+		const { key, record } = at;
 		const id = key ?? record;
 		if (id === undefined) continue;
 		const how = key === undefined ? 'changed' : root.has(key) ? 'added' : 'removed';
@@ -102,12 +94,12 @@ export function stepSummary(transaction: Y.Transaction): StepSummary | undefined
 			return {
 				what,
 				how,
-				name: nameOf(entities, feature?.get(FEATURE_KEYS.entityId)),
+				name: entityName(doc, feature?.get(FEATURE_KEYS.entityId)),
 				which: typeof kind === 'string' ? kind : undefined,
 				value: feature?.get(FEATURE_KEYS.class),
 			};
 		}
-		if (what === 'entity') return { what, how, name: nameOf(entities, id) };
+		if (what === 'entity') return { what, how, name: entityName(doc, id) };
 		if (what === 'paint') {
 			const layer = held instanceof Y.Map ? held : undefined;
 			const role = layer?.get(LAYER_KEYS.role);

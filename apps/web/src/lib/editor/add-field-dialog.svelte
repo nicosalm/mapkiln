@@ -10,9 +10,10 @@
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { Input } from '../components/ui/input/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
-	import * as Tooltip from '../components/ui/tooltip/index.js';
-	import { RADIO, UNAVAILABLE } from '../styles/surfaces.js';
+	import UnavailableButton from '../components/unavailable-button.svelte';
+	import { RADIO } from '../styles/surfaces.js';
 	import { type Kind, scopeChoices } from './details';
+	import { byText } from './text-order';
 
 	let {
 		open = $bindable(false),
@@ -54,12 +55,11 @@
 		});
 	});
 
-	const sameLabel = (a: string, b: string) => a.trim().localeCompare(b.trim(), undefined, { sensitivity: 'base' }) === 0;
 	/** Why the field cannot be added as it stands, where it cannot. */
 	const blocked = $derived(
 		!label.trim()
 			? 'Enter a label.'
-			: taken.some((existing) => sameLabel(existing, label))
+			: taken.some((existing) => byText(existing.trim(), label.trim()) === 0)
 				? `${entity.name} has a field called ${label.trim()} already.`
 				: undefined,
 	);
@@ -120,14 +120,7 @@
 			</fieldset>
 			<Dialog.Footer>
 				<Button type="button" variant="ghost" onclick={() => (open = false)}>Cancel</Button>
-				<Tooltip.Root disabled={!blocked}>
-					<Tooltip.Trigger>
-						{#snippet child({ props })}
-							<Button {...props} type="submit" class={UNAVAILABLE} aria-disabled={blocked ? true : undefined}>Add field</Button>
-						{/snippet}
-					</Tooltip.Trigger>
-					<Tooltip.Content>{blocked}</Tooltip.Content>
-				</Tooltip.Root>
+				<UnavailableButton type="submit" unavailable={blocked}>Add field</UnavailableButton>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

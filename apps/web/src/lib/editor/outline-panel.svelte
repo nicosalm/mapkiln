@@ -32,12 +32,13 @@
 	import type { Editor, RouteListing } from './editor.svelte';
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
-	import { byText, isOutlineOrder, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
+	import { isOutlineOrder, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
 	import { ROUND_OUT_LABEL } from './round-out';
 	import { roundOutOf } from './round-out.svelte';
 	import { formatDistance } from './scale';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
+	import { byText } from './text-order';
 	import ToolButton from './tool-button.svelte';
 	import { toolPainting } from './tools';
 	import type { Point } from './view';
@@ -71,16 +72,17 @@
 
 	const roundOut = $derived(roundOutOf(editor));
 
-	const text = byText;
 	let order = $state<OutlineOrder>(keptOutlineOrder.read() ?? 'category');
 	/** Whether rows are listed under headings by what they are, which then goes unsaid on each. */
 	const byCategory = $derived(order === 'category');
-	const byName = (a: NamedEntity, b: NamedEntity) => text(a.name, b.name) || (a.id < b.id ? -1 : 1);
+	/** Whether rows are listed by where they lie, which is worked out only then. */
+	const byDistance = $derived(order === 'distance');
+	const byName = (a: NamedEntity, b: NamedEntity) => byText(a.name, b.name) || (a.id < b.id ? -1 : 1);
 	/** Routes told by settlements first, by what they are told by; then the rest, the longest first. */
 	const byTitle = (a: RouteListing, b: RouteListing) => {
-		if (a.title !== undefined && b.title !== undefined) return text(a.title, b.title) || text(a.id, b.id);
+		if (a.title !== undefined && b.title !== undefined) return byText(a.title, b.title) || byText(a.id, b.id);
 		if (a.title !== undefined || b.title !== undefined) return a.title === undefined ? 1 : -1;
-		return text(a.label, b.label) || (b.lengthM ?? 0) - (a.lengthM ?? 0) || text(a.id, b.id);
+		return byText(a.label, b.label) || (b.lengthM ?? 0) - (a.lengthM ?? 0) || byText(a.id, b.id);
 	};
 
 	/** What a route is beside what it is told by: its class where that does not head the row, and its length. */
@@ -106,7 +108,7 @@
 		entity,
 		title: entity.name,
 		note: kindNote(entity),
-		at: editor.pageOf(editor.standing(entity)),
+		at: byDistance ? editor.pageOf(editor.standing(entity)) : undefined,
 		renameLabel: `Rename ${entity.name}`,
 		removeLabel: `Remove the name ${entity.name}`,
 		selected: () => entity.id === editor.selectedId,
@@ -121,7 +123,7 @@
 		entity: editor.entity(route.entityId),
 		title: route.title ?? route.label,
 		note: noteOf(route),
-		at: editor.routeMiddleOf(route.id),
+		at: byDistance ? editor.routeMiddleOf(route.id) : undefined,
 		// The button that names a road renames one that has a name.
 		renameLabel: route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`,
 		removeLabel: `Remove ${spoken(route)}`,
@@ -142,10 +144,6 @@
 		);
 	const listedRoutes = () => editor.routeListings.filter((route) => !editor.isRouteOutsideWorld(route.id));
 
-	/**
-	 * By category, the names by kind, then the routes: roads are listed there, by their names where
-	 * they have them. In any other order, every name and route in one list, without headings.
-	 */
 	/** Every name and route as one list's rows, made again only as they or the map change, never as the view moves. */
 	const flatRows = $derived(
 		order === 'category' ? [] : [...listedNames(undefined).map(nameRow), ...listedRoutes().map(routeRow)],
@@ -189,6 +187,10 @@
 		if (order === 'distance') sortCenter = viewCenter();
 	}
 
+	/**
+	 * By category, the names by kind, then the routes: roads are listed there, by their names where
+	 * they have them. In any other order, every name and route in one list, without headings.
+	 */
 	const sections = $derived.by((): { id: string; label?: string; rows: Row[] }[] => {
 		if (order !== 'category') {
 			return [{ id: order, rows: order === 'name' ? listedByName(flatRows) : listedByDistance(flatRows, sortCenter) }];
@@ -209,8 +211,8 @@
 
 	function orderBy(value: string): void {
 		if (!isOutlineOrder(value)) return;
-		if (value === 'distance') sortCenter = viewCenter();
 		order = value;
+		resortNow();
 		keptOutlineOrder.keep(value);
 	}
 

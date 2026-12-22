@@ -3,11 +3,8 @@
 	person has reported the world it stays, dimmed, and says so.
 -->
 <script lang="ts">
-	import FlagIcon from '@lucide/svelte/icons/flag';
-	import { Button } from '../components/ui/button/index.js';
-	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { type FlagKind, isFlagKind } from '../gallery/flags';
-	import { UNAVAILABLE } from '../styles/surfaces.js';
+	import ReportButton from './report-button.svelte';
 	import ReportDialog from './report-dialog.svelte';
 
 	let {
@@ -21,32 +18,12 @@
 		reported?: FlagKind;
 	} = $props();
 
-	const LABEL = 'Report';
 	const REPORTED = 'You reported this world';
 
 	let open = $state(false);
 </script>
 
-<Tooltip.Root>
-	<Tooltip.Trigger>
-		{#snippet child({ props })}
-			<Button
-				{...props}
-				variant="ghost"
-				size="icon"
-				aria-label={reported ? REPORTED : LABEL}
-				aria-disabled={reported ? 'true' : undefined}
-				class={UNAVAILABLE}
-				onclick={() => {
-					if (!reported) open = true;
-				}}
-			>
-				<FlagIcon />
-			</Button>
-		{/snippet}
-	</Tooltip.Trigger>
-	<Tooltip.Content side="bottom">{reported ? REPORTED : LABEL}</Tooltip.Content>
-</Tooltip.Root>
+<ReportButton reported={reported !== undefined} reportedLabel={REPORTED} onopen={() => (open = true)} />
 
 <ReportDialog
 	bind:open

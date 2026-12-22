@@ -4,6 +4,7 @@
 // stands on whatever of that lies nearest the point, within reach. A river the land moves
 // takes its towns along; one that is gone leaves them where they were put, and takes them
 // up again when it is back.
+
 import type { ClassId, StylePack, SymbolShape } from '@map/packs';
 import type { MarkItem, MarkShape } from '@map/scene';
 import { Fingerprint } from '@map/shared';
@@ -11,6 +12,7 @@ import type { Paths64 } from 'clipper2-ts';
 import { nearestCourse } from './course-water';
 import { distance, type WorldFrame } from './geometry';
 import { nearestEdge, regionAt, ringsOf } from './rings';
+import { sameItems } from './same-items';
 import type { Watercourse } from './terrain/watercourses';
 
 /** The kinds of point feature there are: where people live, and any other place of note. */
@@ -175,10 +177,6 @@ export class PointCache {
 	stood = 0;
 }
 
-function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
-	return a.length === b.length && a.every((read, index) => read === b[index]);
-}
-
 /**
  * Where every point feature stands, in the order they were given. A standing is kept while
  * its feature and what it holds on to stand: a town on a river is worked out again when the
@@ -208,7 +206,7 @@ export function pointStandings(
 			last.feature.x === feature.x &&
 			last.feature.y === feature.y &&
 			last.feature.anchor === feature.anchor &&
-			sameReads(last.reads, reads)
+			sameItems(last.reads, reads)
 				? last
 				: undefined;
 		if (!kept) {

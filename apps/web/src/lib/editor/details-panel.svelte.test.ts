@@ -1,37 +1,21 @@
 // The app's own styles: axe judges the Details as they are drawn.
 import '../../routes/layout.css';
-import { MAX_CUSTOM_FIELDS, placePoint } from '@map/doc';
+import { MAX_CUSTOM_FIELDS, renameEntity } from '@map/doc';
 import axe from 'axe-core';
+import { tick } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import PagePart from '../testing/page-part.svelte';
-import { immediateEngine, testWorld } from '../testing/test-world';
+import { villagesEditor } from '../testing/villages';
 import { latitudeText } from './details';
 import DetailsPanel from './details-panel.svelte';
-import { Editor } from './editor.svelte';
 
-const KM = 1000;
 /** A canvas as wide as a laptop's, which Details stand in the middle of, beside the outline. */
 const CANVAS_PX = { width: 1280, height: 720 };
 
 async function shown() {
-	const editor = new Editor(testWorld(), immediateEngine);
-	editor.stage = 'places';
-	for (const [name, x] of [
-		['Holt', 0],
-		['Wick', 100 * KM],
-	] as const) {
-		placePoint(editor.world.session, {
-			entityId: `e_${name.toLowerCase()}`,
-			featureId: `f_${name.toLowerCase()}`,
-			kind: 'settlement',
-			classId: 'village',
-			name,
-			at: { x, y: 0 },
-		});
-	}
-	await expect.poll(() => editor.entities.length).toBe(2);
+	const editor = await villagesEditor();
 	const target = document.body.appendChild(document.createElement('main'));
 	target.style.position = 'relative';
 	target.style.height = `${CANVAS_PX.height}px`;
@@ -225,6 +209,25 @@ describe('a thing’s Details', () => {
 		await expect.element(details().getByRole('alert')).toBeVisible();
 		await expect.element(details().getByRole('button', { name: 'Save' })).toBeDisabled();
 		expect(editor.entity('e_holt')?.fields).toBeUndefined();
+	});
+
+	// Regression: a description that mentions a name was filled again on every change of the world,
+	// and took the keyboard from the field being typed in.
+	it('keeps the keyboard in a field while the world changes', async () => {
+		const editor = await shown();
+		editor.saveDetails('e_holt', {
+			fields: {},
+			description: [{ text: 'Upriver from ' }, { mention: 'e_wick', name: 'Wick' }],
+		});
+		await details().getByRole('button', { name: 'Edit' }).click();
+		const population = details().getByLabelText('Population');
+		await population.fill('12');
+		renameEntity(editor.world.session, { id: 'e_wick', name: 'Wickham' });
+		await expect.poll(() => editor.entity('e_wick')?.name).toBe('Wickham');
+		await tick();
+		await expect.element(population).toHaveFocus();
+		await userEvent.keyboard('5');
+		await expect.element(population).toHaveValue('125');
 	});
 
 	it('leaves what was typed on Cancel', async () => {

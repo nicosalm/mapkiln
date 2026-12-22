@@ -299,14 +299,12 @@ export class AccountSettings {
 	async saveProfile(draft: ProfileDraft, saved: SavedProfile): Promise<boolean> {
 		if (this.busy) return false;
 		const fields = changedFields(draft, saved);
-		const invalid: Partial<Record<ProfileField, string>> =
-			fields.includes('website') && websiteOf(draft.website) === 'invalid'
-				? { website: WEBSITE_INVALID }
-				: {};
 		this.clearProfileErrors();
-		this.errors = { ...this.errors, ...invalid };
 		if (fields.length === 0) return true;
-		if (Object.keys(invalid).length > 0) return false;
+		if (fields.includes('website') && websiteOf(draft.website) === 'invalid') {
+			this.setError('website', WEBSITE_INVALID);
+			return false;
+		}
 		this.working = 'profile';
 		const refused: Partial<Record<ProfileField, string>> = {};
 		try {

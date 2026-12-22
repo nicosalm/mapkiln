@@ -13,7 +13,7 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { type DescriptionPart, type FieldValue, MAX_CUSTOM_FIELDS, MAX_FIELD_TEXT_LENGTH, type NamedEntity } from '@map/doc';
+	import { type CustomField, type DescriptionPart, type FieldValue, MAX_CUSTOM_FIELDS, MAX_FIELD_TEXT_LENGTH, type NamedEntity } from '@map/doc';
 	import type { NamedType } from '@map/engine';
 	import type { DetailField } from '@map/packs';
 	import type { FaceStyle } from '@map/text';
@@ -23,9 +23,10 @@
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import { Input } from '../components/ui/input/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
+	import UnavailableButton from '../components/unavailable-button.svelte';
 	import { couldNot } from '../failures';
 	import { notify } from '../notify';
-	import { DETAILS_DOCK, INLINE_LINK, PANEL, PANEL_HEADER, UNAVAILABLE } from '../styles/surfaces.js';
+	import { DETAILS_DOCK, INLINE_LINK, PANEL, PANEL_HEADER } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import AddFieldDialog from './add-field-dialog.svelte';
@@ -39,7 +40,9 @@
 		detailFieldsOf,
 		groundColorAt,
 		latitudeText,
+		numberText,
 		readableGround,
+		readNumber,
 		referencesTo,
 		titleLook,
 		valueText,
@@ -102,13 +105,13 @@
 
 	let editing = $state<Editing>();
 	let adding = $state(false);
-	let removing = $state<DetailField | undefined>(undefined);
+	let removing = $state<CustomField>();
 	let shownId: string | undefined;
 
 	const savedValue = (field: DetailField): FieldValue | undefined => entity?.fields?.[field.id];
 	const inputId = (field: DetailField) => `details-${field.id}`;
 	const wordsOf = (value: FieldValue | undefined) =>
-		!value ? '' : 'number' in value ? value.number.toLocaleString('en-US') : 'text' in value ? value.text : '';
+		!value ? '' : 'number' in value ? numberText(value.number) : 'text' in value ? value.text : '';
 
 	let panel = $state<HTMLElement>();
 	let editButton = $state<HTMLElement | null>(null);
@@ -133,8 +136,8 @@
 		const trimmed = words.trim();
 		if (trimmed === '') return undefined;
 		if (field.type !== 'number') return { text: trimmed };
-		const number = Number(trimmed.replaceAll(',', ''));
-		return Number.isFinite(number) ? { number } : 'wrong';
+		const number = readNumber(trimmed);
+		return number === undefined ? 'wrong' : { number };
 	}
 
 	const wrong = $derived(
@@ -170,8 +173,10 @@
 		void stopEditing();
 	}
 
-	/** Whether the world holds as many fields of its own as it may. */
-	const fieldsFull = $derived(editor.customFields.length >= MAX_CUSTOM_FIELDS);
+	/** Why Add field cannot be pressed: the world holds as many fields of its own as it may. */
+	const addBlocked = $derived(
+		editor.customFields.length >= MAX_CUSTOM_FIELDS ? `A world holds ${MAX_CUSTOM_FIELDS} fields of its own at most.` : undefined,
+	);
 	/** Why Save cannot be pressed yet: a number field holds words. */
 	const saveBlocked = $derived(wrong[0] && `Enter a number in ${wrong[0].label}.`);
 
@@ -211,11 +216,9 @@
 		if (editing && editing.id !== id) editing = undefined;
 	});
 
-	function removeAsked(field: DetailField): void {
-		const custom = customFieldOf(editor.customFields, field.id);
-		if (!custom) return;
+	function removeAsked(field: CustomField): void {
 		// A field of this thing's alone goes at once; one asked of many asks first.
-		if ('entity' in custom.scope) removeField(custom.id);
+		if ('entity' in field.scope) removeField(field.id);
 		else removing = field;
 	}
 
@@ -228,11 +231,10 @@
 	}
 
 	/** Who a field of the world's own is asked of, as its removal says it. */
-	const reachOf = (field: DetailField) => {
-		const custom = customFieldOf(editor.customFields, field.id);
-		if (!custom || 'entity' in custom.scope) return '';
-		const typeNoun = NAME_GROUPS[custom.scope.type as NamedType]?.noun ?? custom.scope.type;
-		return custom.scope.classId === undefined ? `every ${typeNoun}` : `every ${noun}`;
+	const reachOf = ({ scope }: CustomField) => {
+		if ('entity' in scope) return '';
+		const typeNoun = NAME_GROUPS[scope.type as NamedType]?.noun ?? scope.type;
+		return scope.classId === undefined ? `every ${typeNoun}` : `every ${noun}`;
 	};
 
 	function onkeydown(event: KeyboardEvent): void {
@@ -246,7 +248,7 @@
 
 {#snippet mentionLink(thing: NamedEntity)}<ThingLink {editor} {thing} onfollow={leaveTo} class={INLINE_LINK} />{/snippet}
 
-{#snippet removeButton(field: DetailField)}
+{#snippet removeButton(field: CustomField)}
 	<Tooltip.Root>
 		<Tooltip.Trigger>
 			{#snippet child({ props })}
@@ -331,14 +333,7 @@
 					<Button variant="ghost" size="sm" onclick={() => showOnMap(entity.id)}><LocateIcon />Show on map</Button>
 					{#if editing}
 						<Button variant="ghost" size="sm" onclick={stopEditing}>Cancel</Button>
-						<Tooltip.Root disabled={!saveBlocked}>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button {...props} size="sm" class={UNAVAILABLE} aria-disabled={saveBlocked ? true : undefined} onclick={save}>Save</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content>{saveBlocked}</Tooltip.Content>
-						</Tooltip.Root>
+						<UnavailableButton size="sm" unavailable={saveBlocked} onclick={save}>Save</UnavailableButton>
 					{:else if editor.canEdit}
 						<Button bind:ref={editButton} variant="outline" size="sm" onclick={startEditing}><PencilIcon />Edit</Button>
 					{/if}
@@ -365,7 +360,6 @@
 							value={editing.description ?? entity.description ?? []}
 							label={`Description of ${entity.name}`}
 							onsave={save}
-							oncancel={() => {}}
 							onchange={(written) => {
 								if (editing) editing.description = written;
 							}}
@@ -393,31 +387,16 @@
 						{#if editing}
 							<div class="flex flex-col gap-4">
 								{#each fields as field (field.id)}
+									{@const custom = customFieldOf(editor.customFields, field.id)}
 									<div class="flex flex-col gap-1" data-field={field.id}>
 										<div class="flex min-h-6 items-center justify-between gap-2">
 											<label for={inputId(field)} class="text-sm">{field.label}</label>
-											{#if customFieldOf(editor.customFields, field.id)}{@render removeButton(field)}{/if}
+											{#if custom}{@render removeButton(custom)}{/if}
 										</div>
 										{@render control(field)}
 									</div>
 								{/each}
-								<Tooltip.Root disabled={!fieldsFull}>
-									<Tooltip.Trigger>
-										{#snippet child({ props })}
-											<Button
-												{...props}
-												variant="ghost"
-												size="sm"
-												class="self-start {UNAVAILABLE}"
-												aria-disabled={fieldsFull ? true : undefined}
-												onclick={() => {
-													if (!fieldsFull) adding = true;
-												}}><PlusIcon />Add field</Button
-											>
-										{/snippet}
-									</Tooltip.Trigger>
-									<Tooltip.Content>A world holds {MAX_CUSTOM_FIELDS} fields of its own at most.</Tooltip.Content>
-								</Tooltip.Root>
+								<UnavailableButton variant="ghost" size="sm" class="self-start" unavailable={addBlocked} onclick={() => (adding = true)}><PlusIcon />Add field</UnavailableButton>
 							</div>
 						{:else if filled.length > 0}
 							<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">

@@ -4,6 +4,7 @@
 // it was painted near (see `snap.ts`), then cut to the land. A river the land moves takes the
 // border with it, and no sliver is left between them. A territory is carried again only when
 // the water its own outline reads has changed.
+
 import type { ClassId } from '@map/packs';
 import {
 	FillRule,
@@ -23,6 +24,7 @@ import {
 	type NamedArea,
 	namedArea,
 } from './named-area';
+import { sameItems } from './same-items';
 import { SegmentIndex } from './segments';
 import { type CourseIndex, courseIndex, snapOutline, snapReads } from './snap';
 import type { Watercourse } from './terrain/watercourses';
@@ -172,14 +174,6 @@ export class TerritoryCache {
 	cut = 0;
 }
 
-function sameCourses(a: readonly Watercourse[], b: readonly Watercourse[]): boolean {
-	return a.length === b.length && a.every((course, index) => course === b[index]);
-}
-
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-	return a.length === b.length && a.every((id, index) => id === b[index]);
-}
-
 /**
  * The land polities hold: what was painted for each of `holders` (the ids of the polities there
  * are), with its edges on the watercourses they were painted near, cut to the land. A stroke
@@ -206,17 +200,13 @@ export function territories(
 		last.painted === painted &&
 		last.land === land &&
 		last.view === viewReads &&
-		sameIds(last.holders, holders) &&
-		sameCourses(last.courses, courses)
+		sameItems(last.holders, holders) &&
+		sameItems(last.courses, courses)
 	) {
 		return last.territories;
 	}
 	const snap = { quantumM: view.frame.quantumM, snapM: view.snapM, easeM: view.easeM };
-	if (
-		!cache.water ||
-		cache.water.view !== viewReads ||
-		!sameCourses(cache.water.courses, courses)
-	) {
+	if (!cache.water || cache.water.view !== viewReads || !sameItems(cache.water.courses, courses)) {
 		cache.water = { courses, view: viewReads, index: courseIndex(courses, snap) };
 	}
 	const water = cache.water.index;

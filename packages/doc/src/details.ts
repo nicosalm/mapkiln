@@ -117,20 +117,6 @@ function keptValue(value: FieldValue | undefined): FieldValue | undefined {
 }
 
 /**
- * Sets one field of a named thing: one undo step, and none where it reads as it did. No value,
- * or words with nothing in them, takes the field away.
- */
-export function setEntityField(
-	session: Session,
-	{ id, field, value }: { id: string; field: string; value?: FieldValue },
-): void {
-	const entity = entityOf(session.doc, id);
-	const kept = checkedFieldValue(id, field, value);
-	if (!fieldChanges(entity, field, kept)) return;
-	session.doc.transact(() => writeField(entity, field, kept), session.origin);
-}
-
-/**
  * Writes a thing's Details at once: its fields' values and, where given, its description, as one
  * undo step. Everything is checked before anything is written, so a value that does not fit
  * leaves the thing as it was.
@@ -225,8 +211,7 @@ export function removeField(session: Session, id: string): void {
 			if (!(entity instanceof Y.Map)) return;
 			const fields = entity.get(ENTITY_KEYS.fields);
 			if (!(fields instanceof Y.Map) || !fields.has(id)) return;
-			fields.delete(id);
-			if (fields.size === 0) entity.delete(ENTITY_KEYS.fields);
+			writeField(entity, id, undefined);
 		});
 	}, session.origin);
 }

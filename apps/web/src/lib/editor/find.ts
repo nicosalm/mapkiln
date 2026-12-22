@@ -1,6 +1,7 @@
 // Finding a name by typing part of it. Letters are compared without case or accents, so "ash"
 // finds "Ashbury" and "Ålesund" is found by "ale"; a name the typed letters begin is listed
 // before one where they begin a later word, and that before one they only stand inside.
+import { byText } from './text-order';
 
 /** How many names a search lists at the most. */
 export const MOST_FOUND = 8;
@@ -53,7 +54,7 @@ export function findNames<T extends Findable>(
 		.sort(
 			(a, b) =>
 				a.match - b.match ||
-				a.each.name.localeCompare(b.each.name, undefined, { sensitivity: 'base' }) ||
+				byText(a.each.name, b.each.name) ||
 				(a.each.id < b.each.id ? -1 : a.each.id > b.each.id ? 1 : 0),
 		)
 		.slice(0, most)

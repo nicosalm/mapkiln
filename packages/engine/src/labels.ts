@@ -38,11 +38,12 @@ import {
 	NO_NAMES_BEFORE,
 	type PlacesRound,
 	type Segment,
+	type SetBefore,
 	type Setting,
-	sameItems,
 	setIn,
 } from './label-room';
 import type { PointStanding } from './points';
+import { sameItems } from './same-items';
 import type { Watercourse } from './terrain/watercourses';
 
 export type { LabelView } from './label-room';
@@ -151,7 +152,7 @@ export class LabelCache {
 	 * very same things again have changed nothing, and are not gone through.
 	 */
 	marksGiven: readonly MarkItem[] = [];
-	beforeGiven: readonly LabelItem[] = [];
+	beforeGiven: readonly SetBefore[] = [];
 	/** The names beside marks of the last derive: what a name taken in hand is put from. */
 	beside?: NamesBeside;
 	/** The view the last derive set names in. */

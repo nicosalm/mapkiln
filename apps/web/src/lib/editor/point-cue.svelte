@@ -15,6 +15,7 @@
 	import { isSeeded, NAME_GROUPS, nounOf } from './names';
 	import { formatDistance } from './scale';
 	import { keyCap, SHORTCUTS } from './shortcuts';
+	import { stageById } from './stages';
 	import ThingSummary from './thing-summary.svelte';
 	import { toolAims, toolById } from './tools';
 	import { worldToScreen } from './view';
@@ -78,13 +79,6 @@
 		const named = editor.entity(top.entityId);
 		return named ? { text: named.name, note: noun } : { text: `Name this ${noun}` };
 	});
-	/** What the world says of the named thing pointed at, where it says anything: read out under its name. */
-	const described = $derived.by(() => {
-		if (ghost || hold || !pointed || editor.placingId) return undefined;
-		const [top] = pointed.found;
-		if (!top) return undefined;
-		return editor.entity(editor.routeListing(top.routeId)?.entityId ?? top.entityId)?.description;
-	});
 	const DETAILS_PROMPT = `${keyCap(SHORTCUTS.details)} Details`;
 
 	/** The named thing pointed at, where the cue tells of one; its Details open from here. */
@@ -96,7 +90,7 @@
 	});
 	/** The description as words alone, for a screen reader: each mention by the name it bears now. */
 	const spoken = $derived(
-		plainText(readDescription(described ?? []), (part) => editor.entity(part.mention)?.name ?? part.name),
+		plainText(readDescription(pointedEntity?.description ?? []), (part) => editor.entity(part.mention)?.name ?? part.name),
 	);
 	const position = $derived.by(() => {
 		if (ghost) {
@@ -132,7 +126,7 @@
 		data-slot="point-cue"
 	>
 		<!-- No space stands after the words where nothing is said of the thing: the cue reads as its words alone. -->
-		<div class="whitespace-nowrap">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</div>{#if pointedEntity}<ThingSummary {editor} entity={pointedEntity} />{/if}{#if pointedEntity && editor.stage !== 'terrain'}
+		<div class="whitespace-nowrap">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</div>{#if pointedEntity}<ThingSummary {editor} entity={pointedEntity} />{/if}{#if pointedEntity && stageById(editor.stage).outline}
 			<div class="text-fg-muted -mx-2 mt-1 border-t px-2 pt-1 leading-4" data-slot="point-cue-details"><KeyedText words={DETAILS_PROMPT} /></div>
 		{/if}
 	</div>

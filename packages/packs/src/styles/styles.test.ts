@@ -1,7 +1,8 @@
-import { type ColorRole, type ColorScheme, REALMS } from '@map/scene';
+import { type ColorRole, type ColorScheme, FIELDS, REALMS, SURFACE_MARGIN } from '@map/scene';
 import { FACE_STYLES } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
+import { terrainGenerator } from '../content/terrain';
 import { STYLE_PACKS } from '../registry';
 import { atlasStyle as COLOR_STYLE } from './atlas';
 import { inkStyle } from './ink';
@@ -864,5 +865,16 @@ describe('the styles together', () => {
 		};
 		expect(told(COLOR_STYLE)).toBeGreaterThan(told(inkStyle) * 4);
 		expect(told(inkStyle)).toBeGreaterThan(0);
+	});
+
+	// Regression: the screen reads whether a field is worked at the field's middle, from the tile's
+	// own samples. A middle past them read differently in two tiles, so a field was cut at their edge.
+	it('lays out no field so long that its middle lies past the samples of a tile it is drawn in', () => {
+		for (const { terrain } of STYLE_PACKS) {
+			const { longMm, shortMm } = terrain.fields;
+			const longestMm = longMm * (FIELDS.shortest + FIELDS.longer);
+			const farthestMm = Math.hypot(longestMm, shortMm) / 2;
+			expect(farthestMm / terrainGenerator.cellMm).toBeLessThanOrEqual(SURFACE_MARGIN);
+		}
 	});
 });

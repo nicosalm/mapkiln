@@ -14,6 +14,7 @@ import {
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { type FaceSet, type FaceStyle, faceIdOf, shape, type Typeface } from '@map/text';
+import { distance } from './geometry';
 import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
 import { markShapes } from './points';
 import { afloatStyle } from './route-items';
@@ -37,23 +38,22 @@ export interface SheetInput {
 const METERS = { km: 1_000, mi: 1_609.344 } as const;
 /**
  * A round length for a scale is one of these times a power of ten, cut into as many segments
- * as leave a round figure at the end of each: 250, 500 and 750 of 1000; 100 to 400 of 500.
+ * as leave a round figure at the end of each: 250, 500 and 750 of 1000; 100 to 400 of 500; 2.5,
+ * 5 and 7.5 of 10.
  */
 const ROUND_STEPS = [
 	{ step: 1, segments: 4 },
 	{ step: 2, segments: 4 },
 	{ step: 5, segments: 5 },
 ] as const;
+/** The least gap between two of a scale's figures, as a share of the height of their digits. */
+const FIGURE_GAP_OF_CAP = 0.5;
 const DECIMAL = 10;
 const ID = 'sheet';
 const NORTH = 'north';
 const SCALE = 'scale';
 const LEGEND = 'legend';
-const NORTH_LETTER = `${NORTH}/letter`;
-/** Stands at the end of the scale's bar, so it moves whenever the bar's length changes. */
-const SCALE_UNITS = `${SCALE}/units`;
 const LEGEND_BOX = `${LEGEND}/box`;
-const LEGEND_HEADING = `${LEGEND}/heading`;
 const LEGEND_TITLE = 'Legend';
 const THOUSAND = 1_000;
 const GROUP_DIGITS = 3;
@@ -194,14 +194,41 @@ export function roundLength(mostM: number, unitM: number): RoundLength {
 	return best;
 }
 
-/** A whole number as the app writes one: "1,000", whatever the locale of the machine that derives it. */
+/**
+ * A scale's figure as the app writes one: "1,000", or "2.5" on a bar ten long, whatever the locale
+ * of the machine that derives it. From a thousand up, every figure of a scale is whole.
+ */
 function grouped(value: number): string {
-	const digits = `${Math.round(value)}`;
+	const digits = `${value}`;
 	const lead = digits.length % GROUP_DIGITS;
 	const groups = lead > 0 ? [digits.slice(0, lead)] : [];
 	for (let k = lead; k < digits.length; k += GROUP_DIGITS)
 		groups.push(digits.slice(k, k + GROUP_DIGITS));
 	return value < THOUSAND ? digits : groups.join(',');
+}
+
+/** How far apart two words on one baseline stand, their halos aside. */
+function gapBetween(before: LabelItem, after: LabelItem): number {
+	const halosM = (before.halo?.widthM ?? 0) + (after.halo?.widthM ?? 0);
+	return after.x + after.bounds.minX - (before.x + before.bounds.maxX) + halosM;
+}
+
+/**
+ * The figures of a scale that are written: every one where they stand `leastGapM` apart, else
+ * every second or so, evenly from 0 to the last, else the last alone.
+ */
+function figuresWithRoom(figures: readonly LabelItem[], leastGapM: number): readonly LabelItem[] {
+	const segments = figures.length - 1;
+	for (let every = 1; every <= segments; every++) {
+		if (segments % every !== 0) continue;
+		const written = figures.filter((_, k) => k % every === 0);
+		const apart = written.every((figure, k) => {
+			const before = written[k - 1];
+			return !before || gapBetween(before, figure) >= leastGapM;
+		});
+		if (apart) return written;
+	}
+	return figures.slice(-1);
 }
 
 type Direction = readonly [number, number];
@@ -227,16 +254,12 @@ const AFTER_DIAGONALS: readonly Direction[] = [
 	CARDINALS[0],
 ] as Direction[];
 
-function length(dx: number, dy: number): number {
-	return Math.sqrt(dx * dx + dy * dy);
-}
-
 /** A triangle moved in from each of its edges by `by`, toward its incenter. */
 function insetTriangle(points: readonly number[], by: number): number[] {
 	const [ax = 0, ay = 0, bx = 0, by2 = 0, cx = 0, cy = 0] = points;
-	const a = length(bx - cx, by2 - cy);
-	const b = length(ax - cx, ay - cy);
-	const c = length(ax - bx, ay - by2);
+	const a = distance(bx - cx, by2 - cy);
+	const b = distance(ax - cx, ay - cy);
+	const c = distance(ax - bx, ay - by2);
 	const around = a + b + c;
 	const ix = (a * ax + b * bx + c * cx) / around;
 	const iy = (a * ay + b * by2 + c * cy) / around;
@@ -340,11 +363,10 @@ export function legendEntries(
 	const pointsUsed = used(points);
 	const routesUsed = used(routes);
 	const rankOf = (id: string) => style.labels.points[id]?.rank ?? Number.POSITIVE_INFINITY;
-	const byRank = content.points.classes
-		.map((cls, listed) => ({ cls, listed }))
-		.sort((a, b) => rankOf(a.cls.id) - rankOf(b.cls.id) || a.listed - b.listed);
+	// Two classes with no rank are Infinity less Infinity apart, which is no number: they stay as listed.
+	const byRank = [...content.points.classes].sort((a, b) => rankOf(a.id) - rankOf(b.id) || 0);
 	return [
-		...byRank.flatMap(({ cls: { id, label } }): LegendEntry[] => {
+		...byRank.flatMap(({ id, label }): LegendEntry[] => {
 			const shapes = marksOf(id);
 			return pointsUsed.has(id) && shapes ? [{ id: `point/${id}`, label, mark: shapes }] : [];
 		}),
@@ -455,23 +477,31 @@ export function layOutSheet(
 	};
 	const left = inner.minX + mm(style.insetMm);
 	const right = inner.maxX - mm(style.insetMm);
+	const { north } = style;
+	const letterMm = cap(north.letterCapMm);
+	const roseTallMm = letterMm + north.gapMm + north.northMm + north.mainMm;
+	const roseWideMm = north.mainMm * 2;
+	// Set by its edge, a rose taller than wide would stand nearer the line beside it than the
+	// line above. It stands by its middle, as far from either.
+	const roseX = inner.maxX - mm(style.insetMm + Math.max(roseTallMm, roseWideMm) / 2);
+	const titleEnd = shown.has('north') ? roseX - mm(roseWideMm / 2 + style.insetMm) : right;
 	// The subtitle stands under the title, or where the title would where there is none.
 	let underTitle = inner.minY + mm(style.insetMm);
 	if (shown.has('title') && set) {
 		const { face, capMm, trackingEm, haloMm } = style.title;
-		const at = { x: left, y: inner.minY + mm(style.insetMm + cap(capMm)) };
-		underTitle = at.y + mm(style.subtitle.gapMm);
-		const title = words(
-			'title',
-			// Not by the locale of whoever derives it: the same title is set the same everywhere.
-			input.title.toUpperCase(),
-			at,
-			face,
-			cap(capMm),
-			trackingEm,
-			'start',
-			{ ...set, halo: { ...set.halo, widthM: mm(haloMm) } },
-		);
+		const onMap: Words = { ...set, halo: { ...set.halo, widthM: mm(haloMm) } };
+		// Not by the locale of whoever derives it: the same title is set the same everywhere.
+		const text = input.title.toUpperCase();
+		const titled = (titleMm: number) => {
+			const at = { x: left, y: inner.minY + mm(style.insetMm + titleMm) };
+			return words('title', text, at, face, titleMm, trackingEm, 'start', onMap);
+		};
+		const fullMm = cap(capMm);
+		const full = titled(fullMm);
+		const fit = full ? (titleEnd - left) / full.bounds.maxX : 1;
+		const titleMm = fit < 1 ? cap(fullMm * fit) : fullMm;
+		underTitle = inner.minY + mm(style.insetMm + titleMm + style.subtitle.gapMm);
+		const title = fit < 1 ? titled(titleMm) : full;
 		if (title) labels.push(title);
 	}
 	const subtitle = input.subtitle?.trim();
@@ -490,21 +520,14 @@ export function layOutSheet(
 		if (line) labels.push(line);
 	}
 	if (shown.has('north')) {
-		const { north } = style;
-		const letterMm = cap(north.letterCapMm);
-		const tallMm = letterMm + north.gapMm + north.northMm + north.mainMm;
-		const wideMm = north.mainMm * 2;
-		// Set by its edge, a rose taller than wide would stand nearer the line beside it than the
-		// line above. It stands by its middle, as far from either.
-		const axis = inner.maxX - mm(style.insetMm + Math.max(tallMm, wideMm) / 2);
 		const tip = inner.minY + mm(style.insetMm + letterMm + north.gapMm);
-		marks.push(compassRose({ x: axis, y: tip + mm(north.northMm) }, style, paperM));
+		marks.push(compassRose({ x: roseX, y: tip + mm(north.northMm) }, style, paperM));
 		const letter =
 			set &&
 			words(
-				NORTH_LETTER,
+				`${NORTH}/letter`,
 				'N',
-				{ x: axis, y: tip - mm(north.gapMm) },
+				{ x: roseX, y: tip - mm(north.gapMm) },
 				north.face,
 				letterMm,
 				0,
@@ -540,16 +563,25 @@ export function layOutSheet(
 			const figure = (id: string, text: string, x: number, anchor: Anchor) =>
 				words(id, text, { x, y: baseline }, scale.face, figureMm, 0, anchor, set);
 			// Each figure stands centered under the end of its segment; the units follow the last.
-			for (let k = 0; k <= segments; k++) {
-				const x = bar.minX + k * segmentM;
-				const shownFigure = figure(`${SCALE}/${k}`, grouped((length * k) / segments), x, 'middle');
-				if (!shownFigure) continue;
-				labels.push(shownFigure);
-				if (k < segments) continue;
-				const after = shownFigure.bounds.maxX - set.halo.widthM;
-				const units = figure(SCALE_UNITS, ` ${input.units}`, x + after, 'start');
-				if (units) labels.push(units);
-			}
+			const figures = Array.from({ length: segments + 1 }, (_, k) =>
+				figure(
+					`${SCALE}/${k}`,
+					grouped((length * k) / segments),
+					bar.minX + k * segmentM,
+					'middle',
+				),
+			).filter((label) => label !== undefined);
+			labels.push(...figuresWithRoom(figures, mm(figureMm * FIGURE_GAP_OF_CAP)));
+			const last = figures.at(-1);
+			const units =
+				last &&
+				figure(
+					`${SCALE}/units`,
+					` ${input.units}`,
+					last.x + last.bounds.maxX - set.halo.widthM,
+					'start',
+				);
+			if (units) labels.push(units);
 		}
 	}
 	if (shown.has('legend') && set && legend.length > 0) {
@@ -572,7 +604,7 @@ export function layOutSheet(
 			),
 		}));
 		const heading = words(
-			LEGEND_HEADING,
+			`${LEGEND}/heading`,
 			LEGEND_TITLE.toUpperCase(),
 			{ x: 0, y: 0 },
 			look.headFace,
@@ -625,43 +657,34 @@ export function layOutSheet(
 	return { bounds: sheet, ...(framed ? { cut: inner } : {}), marks, labels };
 }
 
-/** What of the page a mark covers, from its shapes. */
-function markBox({ x, y, shapes }: MarkItem): Bounds {
-	const box = { minX: x, minY: y, maxX: x, maxY: y };
+/** What a mark covers about its point, from its shapes. */
+function markBounds({ shapes }: MarkItem): Bounds {
+	const box = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
 	for (const shape of shapes) {
 		if (shape.kind !== 'polygon') continue;
 		for (let k = 0; k + 1 < shape.points.length; k += 2) {
-			box.minX = Math.min(box.minX, x + (shape.points[k] ?? 0));
-			box.maxX = Math.max(box.maxX, x + (shape.points[k] ?? 0));
-			box.minY = Math.min(box.minY, y + (shape.points[k + 1] ?? 0));
-			box.maxY = Math.max(box.maxY, y + (shape.points[k + 1] ?? 0));
+			box.minX = Math.min(box.minX, shape.points[k] ?? 0);
+			box.maxX = Math.max(box.maxX, shape.points[k] ?? 0);
+			box.minY = Math.min(box.minY, shape.points[k + 1] ?? 0);
+			box.maxY = Math.max(box.maxY, shape.points[k + 1] ?? 0);
 		}
 	}
 	return box;
 }
 
+/** The marks of a sheet that names keep clear of. Its frame keeps them off by the world's edge already. */
+const KEPT_CLEAR: ReadonlySet<string> = new Set(
+	[NORTH, SCALE, LEGEND_BOX].map((id) => `${ID}/${id}`),
+);
+
 /**
- * What of a sheet the map's names keep clear of: its words, and the rose, the scale's bar and the
- * legend's panel with the words they go with. The frame keeps names off by the world's edge already.
+ * What of a sheet the map's names keep clear of: its words, the rose, the scale's bar and the
+ * legend's panel. Each stands for itself, by its own key.
  */
 export function sheetKeptClear(sheet: SheetItems | undefined): NamesBefore {
 	if (!sheet) return NO_NAMES_BEFORE;
-	const goesWith: Record<string, string> = {
-		[`${ID}/${NORTH_LETTER}`]: `${ID}/${NORTH}`,
-		[`${ID}/${SCALE_UNITS}`]: `${ID}/${SCALE}`,
-		[`${ID}/${LEGEND_HEADING}`]: `${ID}/${LEGEND_BOX}`,
-	};
-	const boxes = new Map<string, readonly Bounds[]>();
-	for (const label of sheet.labels) {
-		const { x, y, bounds } = label;
-		const own = {
-			minX: x + bounds.minX,
-			minY: y + bounds.minY,
-			maxX: x + bounds.maxX,
-			maxY: y + bounds.maxY,
-		};
-		const mark = sheet.marks.find(({ id }) => id === goesWith[label.id]);
-		boxes.set(label.id, mark ? [own, markBox(mark)] : [own]);
-	}
-	return { labels: sheet.labels, boxes };
+	const marks = sheet.marks
+		.filter(({ id }) => KEPT_CLEAR.has(id))
+		.map((item) => ({ ...item, bounds: markBounds(item) }));
+	return { labels: [...sheet.labels, ...marks] };
 }

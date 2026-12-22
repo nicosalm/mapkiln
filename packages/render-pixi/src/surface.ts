@@ -1048,10 +1048,6 @@ function halfOfBits(bits: number): number {
 const COARSE_CHANNELS = 2;
 
 /**
- * A coarse field's values as a texture, a second set of them in its second channel; a single
- * cell holding `empty` when there is no field.
- */
-/**
  * Fills one channel of a tile's ground texture with a field's values as half floats. The
  * values are read by their bits where they lie: every tile of a map is filled when it opens.
  */
@@ -1062,6 +1058,10 @@ function fillChannel(texture: Uint16Array, channel: number, values: Float32Array
 	}
 }
 
+/**
+ * A coarse field's values as a texture, a second set of them in its second channel; a single
+ * cell holding `empty` when there is no field.
+ */
 function coarseTexture(
 	grid: CoarseGrid | undefined,
 	values: Float32Array | undefined,

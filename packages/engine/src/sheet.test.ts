@@ -413,6 +413,74 @@ describe('the sheet’s size', () => {
 		expect(capMm(label(reference, 'scale/0'))).toBeCloseTo(sheet.scale.labelCapMm, NEAR_DIGITS);
 	});
 
+	describe('on a world of any width', () => {
+		const LEAST_WIDTH_KM = 200;
+		const WIDEST_KM = 16_000;
+		const GROWTH = 1.05;
+		const widthsKm: number[] = [];
+		for (let km = LEAST_WIDTH_KM; km <= WIDEST_KM; km *= GROWTH) widthsKm.push(km);
+		const sideMm = (widthKm: number) => (widthKm * KM) / 2 / FIXTURE_METERS_PER_MM;
+		const scaleOf = async (widthKm: number, units: SheetInput['units']) =>
+			((await laid(sideMm(widthKm), { parts: ['scale'], units }))?.labels ?? [])
+				.filter(({ id }) => id !== 'sheet/scale/units')
+				.map((item) => ({ item, value: Number(item.text.replace(',', '')) }));
+
+		// A bar 10 miles long ends its segments at 2.5 and 7.5, which were written 3 and 8.
+		it('writes the figure at each segment’s end as it is', async () => {
+			for (const units of ['km', 'mi'] as const) {
+				for (const widthKm of widthsKm) {
+					const figures = await scaleOf(widthKm, units);
+					const last = figures.at(-1);
+					if (!last) throw new Error('no figures');
+					const barStart = -widthKm * (KM / 2);
+					const unitM = units === 'km' ? KM : MILE;
+					const zeroX = last.item.x - last.value * unitM;
+					expect(zeroX).toBeGreaterThan(barStart);
+					for (const { item, value } of figures) {
+						expect(item.x).toBeCloseTo(zeroX + value * unitM, 3);
+					}
+				}
+			}
+		});
+
+		// Up to about 1,200 km wide, a bar's figures were written over one another.
+		it('writes only the figures with room between them, the last always among them', async () => {
+			for (const units of ['km', 'mi'] as const) {
+				for (const widthKm of widthsKm) {
+					const figures = await scaleOf(widthKm, units);
+					const mostM = widthKm * KM * sheet.scale.mostShare;
+					expect(figures.at(-1)?.value).toBe(roundLength(mostM, units === 'km' ? KM : MILE).length);
+					figures.slice(1).forEach(({ item }, k) => {
+						const before = figures[k]?.item;
+						if (!before) return;
+						const gapM = item.x + item.bounds.minX - (before.x + before.bounds.maxX);
+						expect(gapM + 2 * (item.halo?.widthM ?? 0)).toBeGreaterThan(0);
+					});
+				}
+			}
+			expect((await scaleOf(500, 'km')).map(({ value }) => value)).toEqual([0, 50]);
+			expect((await scaleOf(1_000, 'km')).map(({ value }) => value)).toEqual([0, 50, 100]);
+			expect((await scaleOf(4_000, 'km')).map(({ value }) => value)).toEqual([
+				0, 100, 200, 300, 400, 500,
+			]);
+		});
+	});
+
+	it('sets a title too wide for the sheet smaller, clear of the rose, and no smaller than a word may be', async () => {
+		const title = 'The Sundered Kingdoms of Aldria';
+		const wide = await laid(sheet.referenceSideMm, { title });
+		expect(capMm(label(wide, 'title'))).toBeCloseTo(sheet.title.capMm);
+		const small = await laid(sheet.referenceSideMm / 8, { title });
+		const set = label(small, 'title');
+		const rose = small?.marks.find(({ id }) => id === 'sheet/north');
+		if (!set || !rose) throw new Error('no title or rose');
+		const reachM = sheet.north.mainMm * sheet.scaled.least * FIXTURE_METERS_PER_MM;
+		expect(capMm(set)).toBeLessThan(sheet.title.capMm * sheet.scaled.least);
+		expect(set.x + set.bounds.maxX).toBeLessThan(rose.x - reachM);
+		const tiny = await laid(sheet.referenceSideMm / 20, { title });
+		expect(capMm(label(tiny, 'title'))).toBeCloseTo(sheet.leastCapMm);
+	});
+
 	// The sheet's halo is as wide as the italic's strokes, and smudged the line over dark water.
 	it('gives the subtitle a thinner halo than the sheet’s other words', async () => {
 		const items = await laid(sheet.referenceSideMm, { subtitle: 'The Western Kingdoms' });
@@ -421,9 +489,9 @@ describe('the sheet’s size', () => {
 		expect(halo('subtitle')).toBeLessThan(halo('scale/0'));
 	});
 
-	it('keeps what it shows readable on the smallest world and in its place on the largest', async () => {
+	it('keeps what it shows readable on a small world and in its place on the largest', async () => {
 		const reference = label(await laid(sheet.referenceSideMm), 'title')?.emM ?? 1;
-		const tiny = label(await laid(sheet.referenceSideMm / 100), 'title')?.emM ?? 0;
+		const tiny = label(await laid(sheet.referenceSideMm / 10), 'title')?.emM ?? 0;
 		const huge = label(await laid(sheet.referenceSideMm * 100), 'title')?.emM ?? 0;
 		expect(tiny / reference).toBeCloseTo(sheet.scaled.least);
 		expect(huge / reference).toBeCloseTo(sheet.scaled.most);
@@ -559,7 +627,7 @@ describe('the sheet’s legend', () => {
 		const items = await laid(['town'], ['road']);
 		const box = boxOf(items);
 		const lineM = sheet.legend.lineMm * FIXTURE_METERS_PER_MM;
-		const kept = [...(sheetKeptClear(items).boxes?.values() ?? [])].flat();
+		const kept = sheetKeptClear(items).labels.flatMap((each) => boxesBefore(each, 0));
 		expect(
 			kept.some(
 				(clear) =>

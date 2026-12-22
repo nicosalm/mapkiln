@@ -1,16 +1,8 @@
 import type { Bounds } from '@map/scene';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-	Changes,
-	Crossings,
-	grown,
-	meetsBox,
-	Near,
-	NearBoxes,
-	type Segment,
-	sameItems,
-} from './label-room';
+import { Changes, Crossings, grown, meetsBox, Near, NearBoxes, type Segment } from './label-room';
+import { sameItems } from './same-items';
 
 const EXTENT = { minX: 0, minY: 0, maxX: 1_000, maxY: 1_000 };
 const CELL = 50;

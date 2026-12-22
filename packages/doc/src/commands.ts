@@ -54,8 +54,10 @@ import {
 } from './schema';
 import {
 	ANCHOR_KEYS,
+	EDITED_ROOTS,
 	ENTITY_KEYS,
 	entitiesMap,
+	entityName,
 	FEATURE_ANCHOR,
 	FEATURE_KEYS,
 	featuresMap,
@@ -73,7 +75,6 @@ import {
 	pointFeatures,
 	pointKind,
 	REGION_LAYERS,
-	ROOT,
 	ROUTE,
 	readMeta,
 	readSheet,
@@ -98,16 +99,8 @@ export interface Session {
 export function createSession(doc: Y.Doc, userId: string): Session {
 	const origin = { userId };
 	const undo = new Y.UndoManager(
-		[
-			doc.getMap(ROOT.paint),
-			doc.getMap(ROOT.features),
-			doc.getMap(ROOT.entities),
-			patchesMap(doc),
-			settingsMap(doc),
-			doc.getMap(ROOT.fieldDefs),
-			// Only what a session's own commands write here is undone: the style, never the schema.
-			metaMap(doc),
-		],
+		// Of the metadata, only what a session's own commands write is undone: the style, never the schema.
+		EDITED_ROOTS.map((root) => doc.getMap(root)),
 		{ trackedOrigins: new Set([origin]), captureTimeout: 0 },
 	);
 	return { doc, userId, origin, undo };
@@ -391,10 +384,6 @@ export function renameEntity(session: Session, { id, name }: { id: string; name:
 	session.doc.transact(() => entity.set(ENTITY_KEYS.name, named), session.origin);
 }
 
-/**
- * A description as it is kept: runs of text next to each other joined, empty ones dropped, and
- * the whole trimmed at either end.
- */
 /** Blank lines past one between paragraphs: three line breaks or more, with nothing between. */
 const EXTRA_BLANK_LINES = /\n{3,}/g;
 /** Spaces and tabs at a line's end, which show nothing. */
@@ -504,17 +493,24 @@ export function removeEntity(session: Session, id: string): void {
 		type === ROUTE
 			? routeFeatures(doc).filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id)
 			: [];
-	const mentioning = mentionsOf(doc, id);
-	const naming = fieldsNaming(doc, id);
-	const ownFields = fieldsOfOnly(doc, id);
 	doc.transact(() => {
-		entitiesMap(doc).delete(id);
+		letGo(doc, id);
 		for (const [featureId] of own) featuresMap(doc).delete(featureId);
 		for (const [, road] of roads) road.delete(FEATURE_KEYS.entityId);
-		for (const [other, description] of mentioning) other.set(ENTITY_KEYS.description, description);
-		for (const [values, field, value] of naming) values.set(field, value);
-		for (const field of ownFields) fieldDefsMap(doc).delete(field);
 	}, session.origin);
+}
+
+/**
+ * Deletes an entity within a change, however it goes: what mentions or names it keeps the name
+ * it bore, and the fields asked of it alone go with it.
+ */
+function letGo(doc: Y.Doc, id: string): void {
+	const mentioning = mentionsOf(doc, id);
+	const naming = fieldsNaming(doc, id);
+	for (const field of fieldsOfOnly(doc, id)) fieldDefsMap(doc).delete(field);
+	entitiesMap(doc).delete(id);
+	for (const [other, description] of mentioning) other.set(ENTITY_KEYS.description, description);
+	for (const [values, field, value] of naming) values.set(field, value);
 }
 
 /**
@@ -522,9 +518,8 @@ export function removeEntity(session: Session, id: string): void {
  * once the thing is gone: with the name it bore as it went, as a mention of it does.
  */
 function fieldsNaming(doc: Y.Doc, id: string): [Y.Map<unknown>, string, unknown][] {
-	const entity = entitiesMap(doc).get(id);
-	const name = entity instanceof Y.Map ? entity.get(ENTITY_KEYS.name) : undefined;
-	if (typeof name !== 'string') return [];
+	const name = entityName(doc, id);
+	if (name === undefined) return [];
 	const naming: [Y.Map<unknown>, string, unknown][] = [];
 	entitiesMap(doc).forEach((other) => {
 		const values = other instanceof Y.Map ? other.get(ENTITY_KEYS.fields) : undefined;
@@ -557,9 +552,8 @@ function fieldsOfOnly(doc: Y.Doc, id: string): string[] {
  * gone stands by. Written in the change that takes the thing away, however it goes.
  */
 function mentionsOf(doc: Y.Doc, id: string): [Y.Map<unknown>, DescriptionPart[]][] {
-	const entity = entitiesMap(doc).get(id);
-	const name = entity instanceof Y.Map ? entity.get(ENTITY_KEYS.name) : undefined;
-	if (typeof name !== 'string') return [];
+	const name = entityName(doc, id);
+	if (name === undefined) return [];
 	const mentioning: [Y.Map<unknown>, DescriptionPart[]][] = [];
 	entitiesMap(doc).forEach((other) => {
 		if (!(other instanceof Y.Map)) return;
@@ -1174,11 +1168,9 @@ export function removeRoute(session: Session, featureId: string): void {
 	}
 	const entityId = feature.get(FEATURE_KEYS.entityId);
 	const named = typeof entityId === 'string' && namesRoute(doc, entityId) ? entityId : undefined;
-	const mentioning = named === undefined ? [] : mentionsOf(doc, named);
 	doc.transact(() => {
 		featuresMap(doc).delete(featureId);
-		if (named !== undefined) entitiesMap(doc).delete(named);
-		for (const [other, description] of mentioning) other.set(ENTITY_KEYS.description, description);
+		if (named !== undefined) letGo(doc, named);
 	}, session.origin);
 }
 

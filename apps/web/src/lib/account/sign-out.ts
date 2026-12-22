@@ -25,6 +25,11 @@ export function holdSignOut(hold: () => boolean): () => void {
 export async function signOut(): Promise<void> {
 	if (holder?.()) return;
 	await goto(HOME);
+	await endSession();
+}
+
+/** Ends the session on a page that is not left, and clears the copies of the account's worlds. */
+export async function endSession(): Promise<void> {
 	await accountSession.signOut();
 	void clearCopies();
 }

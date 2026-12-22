@@ -131,10 +131,12 @@ export const PAGE_PANEL = `${PAGE_CARD} flex flex-col`;
 export const PAGE_PANEL_HEADER =
 	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
 export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';
-/** A label beside what it describes, such as a plan, a role or where you signed in. Square-cornered like a button, but flat because it cannot be pressed. */
+/** A name that is a link and keeps the color of the words round it, as an outline's row does. */
+export const QUIET_LINK =
+	'focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';
 /** A link set inline with words, a mention or a field naming a thing: the Button's link look. */
-export const INLINE_LINK =
-	'text-primary focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';
+export const INLINE_LINK = `text-primary ${QUIET_LINK}`;
+/** A label beside what it describes, such as a plan, a role or where you signed in. Square-cornered like a button, but flat because it cannot be pressed. */
 export const TAG = 'text-fg-muted rounded-md border px-1.5 text-xs leading-5 whitespace-nowrap';
 /**
  * Figures as rows, each named on the left and given on the right, a rule between them: the admin

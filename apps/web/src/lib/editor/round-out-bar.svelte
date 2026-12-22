@@ -14,7 +14,7 @@
 	import { Button } from '../components/ui/button/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import { Separator } from '../components/ui/separator/index.js';
-	import { FLOAT_CARD, GROUP_GAP, MAP_FOOT_ROW, MENU_WIDTH } from '../styles/surfaces.js';
+	import { FLOAT_CARD, GROUP_GAP, MAP_FOOT_ROW, MENU_WIDTH, QUIET_LINK } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import { ISSUE_KINDS, ROUND_OUT_LABEL } from './round-out';
 	import { ALL_KINDS, type RoundOut } from './round-out.svelte';
@@ -23,9 +23,6 @@
 
 	let { editor, roundOut }: { editor: Editor; roundOut: RoundOut } = $props();
 
-	/** The thing's name is a button that centers the map on it again. It keeps the text color, as an outline row does. */
-	const TITLE =
-		'focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';
 	const NO_ISSUES = 'No issues.';
 	const NONE_OF_KIND = 'No issues of this kind.';
 	const RESOLVED = 'Resolved.';
@@ -125,7 +122,7 @@
 						<button
 							{@attach reveal}
 							type="button"
-							class="{TITLE} max-w-[45%] min-w-0 shrink-0 truncate"
+							class="{QUIET_LINK} max-w-[45%] min-w-0 shrink-0 truncate"
 							aria-label={`Go to ${issue.title}`}
 							onclick={() => roundOut.revisit()}
 						>

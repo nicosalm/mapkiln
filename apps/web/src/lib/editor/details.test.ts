@@ -18,7 +18,9 @@ import {
 	groundColorAt,
 	hasDetails,
 	latitudeText,
+	numberText,
 	readableGround,
+	readNumber,
 	referencesTo,
 	scopeChoices,
 	summaryFacts,
@@ -120,6 +122,28 @@ describe('what a thing’s Details ask', () => {
 		expect(valueText({ number: 12500 }, ENTITIES)).toBe('12,500');
 		expect(valueText({ entity: 'e_holt', name: 'Old Holt' }, ENTITIES)).toBe('Holt');
 		expect(valueText({ entity: 'e_gone', name: 'Lost Mill' }, ENTITIES)).toBe('Lost Mill');
+	});
+});
+
+describe('a number in a field', () => {
+	// Regression: 0.0004 was shown as 0, and editing 2.61803 began from 2.618.
+	it('is written with every digit it holds, and read back as the same number', () => {
+		expect(numberText(0.0004)).toBe('0.0004');
+		expect(numberText(2.61803)).toBe('2.61803');
+		expect(numberText(1_234_567.5)).toBe('1,234,567.5');
+		for (const number of [0, -12, 0.1 + 0.2, 12_500, 1e15]) {
+			expect(readNumber(numberText(number))).toBe(number);
+		}
+	});
+
+	// Regression: every comma was dropped, so 3,5 was saved as 35.
+	it('takes commas between thousands and nowhere else', () => {
+		expect(readNumber('12,500')).toBe(12_500);
+		expect(readNumber('-1,234,567.25')).toBe(-1_234_567.25);
+		expect(readNumber('12500')).toBe(12_500);
+		for (const words of ['3,5', '1,23', '12,3456', '1,2345', ',500', '1.5,000', 'many', '']) {
+			expect(readNumber(words)).toBeUndefined();
+		}
 	});
 });
 

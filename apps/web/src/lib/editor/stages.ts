@@ -16,6 +16,8 @@ export interface StageDef {
 	tool: ToolId;
 	/** Its key: Shift with its number, the number alone choosing a tool's option. */
 	shortcut: string;
+	/** Its panel is the outline of what is named, which Details open beside; without, the world's settings. */
+	outline?: true;
 	/** A stage for looking at the world: nothing done in it changes the world. */
 	viewOnly?: true;
 	/** What in the stage waits to be seen to, counted on its switch. */
@@ -36,6 +38,7 @@ export const STAGES: readonly StageDef[] = [
 		hint: 'Name things, and add settlements, routes, areas and realms.',
 		tool: 'select',
 		shortcut: 'Shift+Digit2',
+		outline: true,
 		waiting: { count: (editor) => editor.unplaced.length, what: 'unplaced' },
 	},
 	{
@@ -44,6 +47,7 @@ export const STAGES: readonly StageDef[] = [
 		hint: 'Look around without changing anything.',
 		tool: 'select',
 		shortcut: 'Shift+Digit3',
+		outline: true,
 		viewOnly: true,
 	},
 ];

@@ -1,8 +1,8 @@
 <!--
 	Writing a named thing's description: its own words, and other named things mentioned by
 	typing @ and choosing among the names that hold what follows it. A mention is set in the
-	words whole, as the thing's name, and goes as one when deleted. Enter keeps the description,
-	Shift Enter starts a new line, Escape leaves it as it was; going elsewhere keeps it too.
+	words whole, as the thing's name, and goes as one when deleted. It is one field of a form, which
+	hears every change and saves it: Enter asks for that, and Shift Enter starts a new line.
 -->
 <script lang="ts">
 	import type { DescriptionPart } from '@map/doc';
@@ -10,12 +10,11 @@
 	import { untrack } from 'svelte';
 	import type { CommandRootApi } from '#lib/components/ui/command/command.svelte';
 	import * as Command from '#lib/components/ui/command/index.js';
-	import { notify } from '../notify';
 	import { PANEL } from '../styles/surfaces.js';
-	import { DESCRIPTION_TOO_LONG, descriptionFits } from './details';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
 	import { capitalized } from './names';
+	import { byText } from './text-order';
 
 	let {
 		editor,
@@ -23,7 +22,6 @@
 		value,
 		label,
 		onsave,
-		oncancel,
 		onchange,
 	}: {
 		editor: Editor;
@@ -31,13 +29,10 @@
 		entityId: string;
 		value: readonly DescriptionPart[];
 		label: string;
-		onsave: (parts: DescriptionPart[]) => void;
-		oncancel: () => void;
-		/**
-		 * Hears every change as it is written. Where it is given, the description belongs to a form
-		 * that saves it (Details): Enter, Escape and going elsewhere keep or leave nothing themselves.
-		 */
-		onchange?: (parts: DescriptionPart[]) => void;
+		/** Asks the form to save. */
+		onsave: () => void;
+		/** Hears every change as it is written. */
+		onchange: (parts: DescriptionPart[]) => void;
 	} = $props();
 
 	/** Names offered at once, and how much may follow an @ before it is taken for words. */
@@ -67,8 +62,6 @@
 	);
 	let list = $state<CommandRootApi | null>(null);
 	let chosen = $state('');
-	/** Kept or left once: a field taken away as it closes says nothing more. */
-	let done = false;
 
 	const mentionable = $derived(
 		editor.entities
@@ -83,7 +76,7 @@
 		if (typed === undefined) return [];
 		if (typed.trim().length > 0) return findNames(typed, mentionable, MOST_OFFERED);
 		return [...mentionable]
-			.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+			.sort((a, b) => byText(a.name, b.name))
 			.slice(0, MOST_OFFERED);
 	});
 
@@ -106,11 +99,16 @@
 		return span;
 	}
 
-	/** Sets the words written so far in the field, with the caret after them: once, whatever changes after. */
+	/**
+	 * Sets the words written so far in the field, with the caret after them. An attachment runs
+	 * again when what it read changes: this one reads nothing, so it never takes the keyboard back.
+	 */
 	function fill(node: HTMLDivElement): void {
 		node.replaceChildren(
-			...untrack(() => value).map((part) =>
-				'text' in part ? document.createTextNode(part.text) : chip(part.mention, part.name),
+			...untrack(() =>
+				value.map((part) =>
+					'text' in part ? document.createTextNode(part.text) : chip(part.mention, part.name),
+				),
 			),
 		);
 		node.focus();
@@ -203,24 +201,6 @@
 		changed();
 	}
 
-	function save(): void {
-		if (done || !field) return;
-		const parts = partsOf(field);
-		if (!descriptionFits(parts)) {
-			notify.warning(DESCRIPTION_TOO_LONG);
-			return;
-		}
-		// In a form the description stays open after Enter: the form may refuse to save.
-		if (!onchange) done = true;
-		onsave(parts);
-	}
-
-	function cancel(): void {
-		if (done) return;
-		if (!onchange) done = true;
-		oncancel();
-	}
-
 	function onkeydown(event: KeyboardEvent): void {
 		if (offering) {
 			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -239,15 +219,14 @@
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
-			if (typed !== undefined) typed = undefined;
-			else cancel();
+			typed = undefined;
 			return;
 		}
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			event.stopPropagation();
 			if (event.shiftKey) insert('\n');
-			else save();
+			else onsave();
 		}
 	}
 
@@ -256,13 +235,9 @@
 		insert(event.clipboardData?.getData('text/plain') ?? '');
 	}
 
-	function onfocusout(): void {
-		if (!onchange) save();
-	}
-
 	/** Tells a form that holds the description what it now says. */
 	function changed(): void {
-		if (onchange && field) onchange(partsOf(field));
+		if (field) onchange(partsOf(field));
 	}
 </script>
 
@@ -291,7 +266,6 @@
 		}}
 		onclick={look}
 		{onpaste}
-		{onfocusout}
 	></div>
 	{#if offering}
 		<!-- Over everything, so nothing round the field clips it or is scrolled by it; a press here keeps

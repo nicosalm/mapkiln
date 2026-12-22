@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import { endSession } from '#lib/account/sign-out.js';
 	import Busy from '#lib/components/busy.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -95,7 +96,7 @@
 			<p role="alert">This world has reached its owner’s editor limit. Ask the owner to free up an editor spot, or to send you a link to view it.</p>
 		{:else if step === 'other-email'}
 			<p role="alert">This invite was sent to another email address. Sign in with that address to join.</p>
-			<Button variant="outline" size="lg" class="w-full" onclick={() => void accountSession.signOut().then(() => (step = 'sign-in'))}>Sign out</Button>
+			<Button variant="outline" size="lg" class="w-full" onclick={() => void endSession().then(() => (step = 'sign-in'))}>Sign out</Button>
 		{:else if step === 'failed'}
 			<p role="alert">{couldNot('join this world', CHECK_CONNECTION)}</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => code && void join(code)}>Try again</Button>

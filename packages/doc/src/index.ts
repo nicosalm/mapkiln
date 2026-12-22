@@ -67,7 +67,6 @@ export {
 	MAX_FIELD_LABEL_LENGTH,
 	MAX_FIELD_TEXT_LENGTH,
 	removeField,
-	setEntityField,
 	writeDetails,
 } from './details';
 export { type CutOff, cutOff, cutsOff, surfaceWithin, worldEdges } from './edges';

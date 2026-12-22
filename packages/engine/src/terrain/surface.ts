@@ -1,6 +1,7 @@
 // The surface as the scene carries it: one item per tile of land and of the water near it,
 // each holding its own cells and the margin its neighbors share, so a backend can draw a tile
 // on its own.
+
 import {
 	type Bounds,
 	SURFACE_MARGIN,
@@ -11,6 +12,7 @@ import {
 import { Fingerprint } from '@map/shared';
 import { ContentDigest } from '../content-digest';
 import type { RealmTile, RealmTiles } from '../realms';
+import { sameItems } from '../same-items';
 import { COVER_KINDS, type Cover, type CoverKind } from './cover';
 import { type Heights, type HeightTile, tileKey } from './heightfield';
 
@@ -78,30 +80,61 @@ export class SurfaceCache {
 }
 
 /**
- * Copies a neighboring tile's cells into the samples they fill. Sample (a, b) is the source
- * tile's cell (a - SURFACE_MARGIN - di * T, likewise b).
+ * Visits the rows of a neighboring tile's cells that an item's samples take, each as where it
+ * starts among the samples and among the cells, and its length. Sample (a, b) is the tile's
+ * cell (a - SURFACE_MARGIN - di * T, likewise b).
  */
-function fill(target: Float32Array, source: Float32Array, di: number, dj: number): void {
+function eachRow(
+	di: number,
+	dj: number,
+	visit: (sample: number, cell: number, length: number) => void,
+): void {
 	const firstA = Math.max(0, SURFACE_MARGIN + di * T);
 	const lastA = Math.min(S - 1, SURFACE_MARGIN + di * T + T - 1);
 	const firstB = Math.max(0, SURFACE_MARGIN + dj * T);
 	const lastB = Math.min(S - 1, SURFACE_MARGIN + dj * T + T - 1);
 	for (let b = firstB; b <= lastB; b++) {
 		const row = (b - SURFACE_MARGIN - dj * T) * T - SURFACE_MARGIN - di * T;
-		target.set(source.subarray(row + firstA, row + lastA + 1), b * S + firstA);
+		visit(b * S + firstA, row + firstA, lastA - firstA + 1);
 	}
 }
 
-/** One field less another, cell by cell; the very field where there is no other. */
-function less(field: Float32Array | undefined, other: Float32Array | undefined): Float32Array {
-	if (!other) return field ?? new Float32Array(T * T);
-	return other.map((value, cell) => (field?.[cell] ?? 0) - value);
+/** Copies a neighboring tile's cells into the samples they fill. */
+function fill(target: Float32Array, source: Float32Array, di: number, dj: number): void {
+	eachRow(di, dj, (sample, cell, length) =>
+		target.set(source.subarray(cell, cell + length), sample),
+	);
 }
 
-/** Low ground with dunes over it, those as less than none. */
-function over(low: Float32Array | undefined, sand: Float32Array | undefined): Float32Array {
-	if (!sand) return low ?? new Float32Array(T * T);
-	return sand.map((value, cell) => (value > 0 ? -value : (low?.[cell] ?? 0)));
+/** Fills samples with one field less another, only over the cells they take. */
+function fillLess(
+	target: Float32Array,
+	field: Float32Array | undefined,
+	other: Float32Array,
+	di: number,
+	dj: number,
+): void {
+	eachRow(di, dj, (sample, cell, length) => {
+		for (let k = 0; k < length; k++) {
+			target[sample + k] = (field?.[cell + k] ?? 0) - (other[cell + k] ?? 0);
+		}
+	});
+}
+
+/** Fills samples with low ground and dunes over it, those as less than none. */
+function fillOver(
+	target: Float32Array,
+	low: Float32Array | undefined,
+	sand: Float32Array,
+	di: number,
+	dj: number,
+): void {
+	eachRow(di, dj, (sample, cell, length) => {
+		for (let k = 0; k < length; k++) {
+			const dune = sand[cell + k] ?? 0;
+			target[sample + k] = dune > 0 ? -dune : (low?.[cell + k] ?? 0);
+		}
+	});
 }
 
 /** A tile's ground as the scene carries it: everything of an item but its realms, its key and its provenance. */
@@ -124,11 +157,13 @@ function buildGround(tile: HeightTile, heights: Heights, cover: GroundCover): It
 			// Farmland is carried as trees less than none, and dunes as low ground less than none (see `SurfaceTile`).
 			if (trees || fields) {
 				canopy ??= new Float32Array(S * S);
-				fill(canopy, less(trees?.canopy, fields?.canopy), di, dj);
+				if (fields) fillLess(canopy, trees?.canopy, fields.canopy, di, dj);
+				else if (trees) fill(canopy, trees.canopy, di, dj);
 			}
 			if (ground.low || sand) {
 				flat ??= new Float32Array(S * S);
-				fill(flat, over(ground.low, sand?.canopy), di, dj);
+				if (sand) fillOver(flat, ground.low, sand.canopy, di, dj);
+				else if (ground.low) fill(flat, ground.low, di, dj);
 			}
 		}
 	}
@@ -171,15 +206,6 @@ function keyOf(holds: string, realms: RealmTile | undefined): string {
 	return realms ? new Fingerprint().addString(holds).addString(realms.key).digest() : holds;
 }
 
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-	return a.length === b.length && a.every((id, index) => id === b[index]);
-}
-
-/** Whether two lists hold the very same strokes in the same order: a stroke never changes. */
-function sameSources(a: readonly TerrainSource[], b: readonly TerrainSource[]): boolean {
-	return a.length === b.length && a.every((source, index) => source === b[index]);
-}
-
 /** One surface item per tile, north to south: nearer tiles draw over farther ones. */
 export function surfaceItems(
 	heights: Heights,
@@ -198,9 +224,9 @@ export function surfaceItems(
 		last.realms === realms &&
 		last.reach.groundM === reach.groundM &&
 		last.reach.politicalM === reach.politicalM &&
-		sameSources(last.sources.ground, sources.ground) &&
-		sameSources(last.sources.cover, sources.cover) &&
-		sameSources(last.sources.political, sources.political)
+		sameItems(last.sources.ground, sources.ground) &&
+		sameItems(last.sources.cover, sources.cover) &&
+		sameItems(last.sources.political, sources.political)
 	) {
 		return last.list;
 	}
@@ -270,7 +296,7 @@ export function surfaceItems(
 		}
 		built.set(id, { ground, realms: held?.key ?? '', holds });
 		// The same picture, from other strokes: one that changed nothing here, or one undone.
-		items.set(id, sameIds(item.provenance, provenance) ? item : { ...item, provenance });
+		items.set(id, sameItems(item.provenance, provenance) ? item : { ...item, provenance });
 	}
 	const list = [...items.values()];
 	cache.items = items;

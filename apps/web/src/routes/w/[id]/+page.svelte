@@ -50,7 +50,7 @@
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
 	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
-	import { STAGE_PANELS } from '#lib/editor/stage-panels.js';
+	import { panelOf } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
 	import StylePanel from '#lib/editor/style-panel.svelte';
@@ -208,13 +208,13 @@
 	const HISTORY_LABEL = 'History';
 	const HISTORY_SHUT = 'Sign in to save versions.';
 	const SHARE_SHUT = 'Sign in to share';
+	/** Whether the description's dialog is open, from the world's name. */
+	let describing = $state(false);
 	/**
 	 * Supabase, where the person may keep and restore this world's versions: a cloud world they
 	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
 	 * History needs no room: it is read and kept through Postgres and the app's server.
 	 */
-	/** Whether the description's dialog is open, from the world's name. */
-	let describing = $state(false);
 	const historyClient = $derived.by(() => {
 		if (current.status !== 'ready') return undefined;
 		const { world } = current.editor;
@@ -358,7 +358,7 @@
 
 	/** Closes the stage's panel for another to take its place. False where it stays to ask about unsaved Details. */
 	function freesPlace(editor: Editor): boolean {
-		const panel = STAGE_PANELS[editor.stage];
+		const panel = panelOf(editor.stage);
 		panel.setOpen(editor, false);
 		return !panel.isOpen(editor);
 	}
@@ -368,7 +368,7 @@
 	$effect(() => {
 		if (current.status !== 'ready') return;
 		const editor = current.editor;
-		if (!STAGE_PANELS[editor.stage].isOpen(editor)) return;
+		if (!panelOf(editor.stage).isOpen(editor)) return;
 		sidePanel = undefined;
 	});
 
@@ -381,7 +381,7 @@
 
 	/** Closes the stage's panel, giving the keyboard back to its button if the keyboard was in it. */
 	function closePanel(editor: Editor): void {
-		const panel = STAGE_PANELS[editor.stage];
+		const panel = panelOf(editor.stage);
 		if (!panel.isOpen(editor)) return;
 		panel.setOpen(editor, false);
 		backTo(panelToggle);
@@ -649,7 +649,7 @@
 		{#snippet actions()}
 			{#if current.status === 'ready'}
 				{@const editor = current.editor}
-				{@const panel = STAGE_PANELS[editor.stage]}
+				{@const panel = panelOf(editor.stage)}
 				<div class="flex items-center gap-1">
 					<!-- What opens a panel on the right comes first: the stage's own, then the world's look. -->
 					<BarToggle
@@ -732,7 +732,7 @@
 	<main class="relative flex-1 overflow-hidden">
 		{#if current.status === 'ready'}
 			<!-- The panel a button of the bar opens comes first after the bar, so the Tab key goes from the bar into it. -->
-			{@const Panel = STAGE_PANELS[current.editor.stage].component}
+			{@const Panel = panelOf(current.editor.stage).component}
 			<Panel editor={current.editor} />
 			{#if sidePanel === 'style' && current.editor.canEdit}
 				<StylePanel editor={current.editor} onclose={closeSidePanel} />

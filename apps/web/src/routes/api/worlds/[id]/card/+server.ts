@@ -8,35 +8,16 @@ import { FLAG_LABELS } from '#lib/gallery/flags.js';
 import { declaresAtMost, FORM_OVERHEAD_BYTES, TOO_LARGE } from '#lib/server/body.js';
 import { cardAsked, storeCard } from '#lib/server/cards.js';
 import { flagEmail } from '#lib/server/email/messages.js';
-import { sendAll } from '#lib/server/email/send.js';
+import { tellStaff } from '#lib/server/email/staff.js';
 import { readPictures } from '#lib/server/pictures.js';
 import { requestSupabase } from '#lib/server/supabase.js';
-import { checkListedWorld, namesSent, type WordFlag } from '#lib/server/word-check.js';
+import { checkListedWorld, namesSent } from '#lib/server/word-check.js';
 import { CARD, CARD_SCHEMES } from '#lib/worlds/cards.js';
-import { MODERATION_EMAIL } from '$app/env/private';
 import type { RequestHandler } from './$types';
 
 const HTTP = { noContent: 204, forbidden: 403, notFound: 404, invalid: 422 } as const;
 const UPLOAD_MAX_BYTES =
 	CARD_SCHEMES.length * CARD.maxBytes + CARD.namesMaxBytes + FORM_OVERHEAD_BYTES;
-
-/** Tells staff of a world's first flag waiting for review, as a person's flag does. */
-async function tellStaff(flag: WordFlag, origin: string): Promise<void> {
-	if (!flag.first || !MODERATION_EMAIL || !env.EMAIL) return;
-	try {
-		await sendAll(env.EMAIL, [
-			flagEmail({
-				to: MODERATION_EMAIL,
-				worldName: flag.worldName,
-				kind: FLAG_LABELS.offensive,
-				note: `Word check: ${flag.names.join(', ')}`,
-				reviewLink: `${origin}/admin/flags`,
-			}),
-		]);
-	} catch (sendError) {
-		console.error('word check email failed', sendError);
-	}
-}
 
 export const POST: RequestHandler = async ({ request, params, cookies, url }) => {
 	const supabase = requestSupabase(cookies);
@@ -57,7 +38,19 @@ export const POST: RequestHandler = async ({ request, params, cookies, url }) =>
 			return undefined;
 		},
 	);
-	if (flag) await tellStaff(flag, url.origin);
+	if (flag?.first) {
+		await tellStaff(
+			(to) =>
+				flagEmail({
+					to,
+					worldName: flag.worldName,
+					kind: FLAG_LABELS.offensive,
+					note: `Word check: ${flag.names.join(', ')}`,
+					reviewLink: `${url.origin}/admin/flags`,
+				}),
+			'word check email failed',
+		);
+	}
 	const kept = await storeCard(env.BLOBS, supabase, asked, pictures);
 	return new Response(null, { status: kept ? HTTP.noContent : HTTP.forbidden });
 };

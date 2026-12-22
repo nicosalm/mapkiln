@@ -1955,7 +1955,13 @@ A code review and a cleanup pass over everything since the last push, 13 commits
 
 **Checked** in a clean copy: Biome, every type check, every package's tests, the renderer's GPU tests (92), and the end-to-end suite with accounts. Each new regression test for the room, the sheet, the stroke, Round out, a route's stretches and the word check fails on the code before its fix. The heavy world's picture is the same to the pixel at 1×, 2×, 4× and 16× before and after.
 
-**Found and left:** a scale bar 10 miles long prints 2.5 and 7.5 as 3 and 8, which can happen on worlds about 200 to 214 km wide.
+**Fixed after it, on the sheet of a small world:**
+
+- **A scale bar 10 miles long wrote 2.5 and 7.5 as 3 and 8,** on worlds about 200 to 214 km wide. Each figure is now written as it is.
+- **A scale bar's figures were written over one another** on worlds up to about 1,200 km wide. Only the figures with room are now written, evenly from 0 to the last, or the last alone.
+- **A long title ran under the compass or off the sheet.** It is now set smaller to fit, and no smaller than the least size a word may have.
+
+**Found and left:** a world near the 200 km minimum has no room for its sheet: the compass covers the scale bar and the title. Nothing on a sheet is drawn at less than half its size (`scaled.least`, PLAN D133).
 
 ## Next up
 
@@ -1986,3 +1992,25 @@ A code review and a cleanup pass over everything since the last push, 13 commits
 - The admin area's `reason-action.svelte.test.ts` (opens from its button and posts the reason) failed once in two runs of `pnpm turbo run check test` on 2026-12-19 with `AbortError: The user aborted a request`, and passed three runs alone. Its failure was not caught, so it is not changed yet.
 - Since 2026-12-12 a package's tests wait for the tests of the packages it depends on (`turbo.json`), so the engine's and the app's no longer run at once. `pnpm turbo run check test` passed three times running in a clean copy, each in about 1 min 40 s; with every package's tests at once the same tree took 2 min 37 s and timed out three of the engine's derive tests (two in the names' files at 60 s, the relief's list of tiles at 30 s), which take 7 to 12 s in the ordered run. The load failures noted above (the derive tests, `tool-options`, `world-settings`, the unhandled Pixi errors) were all seen with every package's tests at once: if one comes back, note it here.
 - The editor's test that says once that the map could not be drawn (`editor.svelte.test.ts`) failed once in a full run of the app's browser tests on 2026-12-22, taking 6.7 s while other sessions' tests ran on the machine, and passed three of three runs alone. Its waits use the default timeout of one second. Its failure was not caught, so it is not changed yet.
+
+## Second review and cleanup of the last days' work (2026-12-22)
+
+A code review and a cleanup pass over everything since 2026-12-20 (3693ad3 to 8aef82b).
+
+**Fixed,** each with a test that fails on the code before it:
+
+- **Unsaved Details were lost** when the key of a Terrain tool was pressed, and when the window was made too narrow for the editor. The first now asks. In the second the editing goes on until it is saved or discarded.
+- **A restored version left the world's own fields as they were.** What an undo tracks and what a restore writes is now one list (`EDITED_ROOTS`).
+- **Deleting a named route left its own fields behind,** where nothing could remove them and they counted toward the world's 50.
+- **Signing out from Join, or starting over at the second factor, left the account's worlds in the browser.** Both now clear them (`endSession`).
+- **A number field rounded to three decimals, and saved 3,5 as 35.** Every digit is now shown, and a comma is taken only between thousands.
+- **The keyboard went to the description** at any change to the world, while Details with a mention were edited.
+- **Farmland's longest fields reached past the samples a screen tile carries,** so the screen could cut a field that the export draws whole. Fields now run 0.65 to 1.28 times their usual length, where they ran 0.6 to 1.7 times. The cut was found by reading the code and was not seen on a map.
+
+**Faster:** a stroke near painted farmland or dunes negated those fields nine times for each tile. The surface stage of a mountain stroke there takes 6 ms where it took 12.5, and the whole derive 76 to 84 ms where it took 86 to 92 (typical world, Apple M1 Pro, old and new code by turns). Names are sorted with one collator, where each comparison made its own.
+
+**Simplified:** the parts of the description editor that only the removed description card used, one list comparison in place of seven, the sheet's marks kept clear of names by their own keys, one way to let a named thing go, one function that emails staff, and one report button.
+
+**Checked** in a clean copy: Biome, every type check, every package's tests, the renderer's GPU tests (92) and the end-to-end suite without accounts (64 passed, 43 skipped). The engine's output is the same before and after the cleanup, by the keys of everything drawn, on worlds with farmland, dunes, a marsh and none of them.
+
+**Found and left:** the landing page's stills show farmland with the longer fields until they are rendered again.

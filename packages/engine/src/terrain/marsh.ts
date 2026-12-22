@@ -288,14 +288,15 @@ export function marshWater(input: MarshInput, cache: MarshCache): readonly Water
 	for (const { ti, tj } of marshes) {
 		for (let j = first(tj); j < first(tj + 1); j++) {
 			for (let i = first(ti); i < first(ti + 1); i++) {
+				const { x, y } = net.at(i, j);
+				if (!net.inMarsh(x, y)) continue;
 				WAYS.forEach((_, way) => {
 					if (!net.runs(i, j, way)) return;
 					const line = channel(net, i, j, way, input, ground);
 					if (line) keep(line, false);
 				});
 				if (!net.isPond(i, j)) continue;
-				const { x, y } = net.at(i, j);
-				if (!net.inMarsh(x, y) || !(ground.inlandAt(x, y) > 0)) continue;
+				if (!(ground.inlandAt(x, y) > 0)) continue;
 				const still = pond(net, i, j);
 				if (still) keep(still, true);
 			}

@@ -27,9 +27,13 @@ export const FIELDS = {
 	saltTurn: 0x38495ab5,
 	saltShift: 0x7ed55d16,
 	saltCrop: 0x165667b1,
-	/** A row's fields are this much of the usual length at least, and up to this much more. */
-	shortest: 0.6,
-	longer: 1.1,
+	/**
+	 * A row's fields are this much of the usual length at least, and up to this much more. The
+	 * longest field's middle stays within `SURFACE_MARGIN` cells of every point of it, since the
+	 * screen reads whether the field is worked there from one tile's samples.
+	 */
+	shortest: 0.65,
+	longer: 0.63,
 	saltLength: 0x2f6e2b1b,
 } as const;
 

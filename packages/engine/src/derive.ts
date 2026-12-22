@@ -941,7 +941,7 @@ export function deriveMap(
 	const keptClear = sheetKeptClear(sheet);
 	const clearOfSheet = ({ labels, boxes }: NamesBefore): NamesBefore => ({
 		labels: [...labels, ...keptClear.labels],
-		boxes: new Map([...(boxes ?? []), ...(keptClear.boxes ?? [])]),
+		boxes,
 	});
 	// The names set on the map: those put by hand first, then the largest areas', settlements' and
 	// sites' beside their marks, rivers' and roads' along their lines, and the other areas'

@@ -6,17 +6,7 @@
 import * as Y from 'yjs';
 import { InvalidCommandError, type Session } from './commands';
 import { SCHEMA_VERSION } from './schema';
-import { META_KEYS, ROOT, schemaVersionOf } from './world';
-
-/** What a version restores: what a session's undo tracks, so a restore is one undo step. */
-const RESTORED_ROOTS = [
-	ROOT.paint,
-	ROOT.features,
-	ROOT.entities,
-	ROOT.patches,
-	ROOT.settings,
-	ROOT.meta,
-] as const;
+import { EDITED_ROOTS, META_KEYS, ROOT, schemaVersionOf } from './world';
 
 /** What a world's metadata says of the code it was opened with, which a version leaves as it is. */
 const KEPT_META: ReadonlySet<string> = new Set([META_KEYS.schemaVersion, META_KEYS.engineVersion]);
@@ -126,7 +116,7 @@ export function restoreVersion(session: Session, version: Y.Doc): boolean {
 	}
 	let changed = false;
 	session.doc.transact((transaction) => {
-		for (const root of RESTORED_ROOTS) {
+		for (const root of EDITED_ROOTS) {
 			restoreMap(
 				session.doc.getMap(root),
 				version.getMap(root),

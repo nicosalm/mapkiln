@@ -3,11 +3,13 @@
 // where a course crosses higher ground, the valley is cut through it, so nothing downstream
 // stands above the water. The water itself is too fine for the heightfield's cells: each tile
 // lists the stretches of course near it, and the backends draw the water from those.
+
 import type { WatercourseGenerator } from '@map/packs';
 import { RIVERS, SURFACE_TILE_CELLS, type TileRivers } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { ContentDigest } from '../content-digest';
 import { smoothstep } from '../math';
+import { sameItems } from '../same-items';
 import { type Heights, type HeightTile, tileKey } from './heightfield';
 import type { Watercourse } from './watercourses';
 
@@ -128,10 +130,6 @@ function coursesByTile(
 		}
 	}
 	return byTile;
-}
-
-function sameCourses(a: readonly Watercourse[], b: readonly Watercourse[]): boolean {
-	return a.length === b.length && a.every((course, index) => course === b[index]);
 }
 
 /** Every stretch of every course, sorted into square buckets, so a point meets only those near it. */
@@ -558,7 +556,7 @@ export function carved(
 		const held = cache.settled.get(id);
 		let carvedTile: HeightTile | undefined;
 		let reads: string | undefined;
-		if (held && held.ground === tile && held.key === key && sameCourses(held.courses, nearby)) {
+		if (held && held.ground === tile && held.key === key && sameItems(held.courses, nearby)) {
 			carvedTile = held.carved;
 			reads = held.reads;
 		} else {

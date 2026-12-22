@@ -12,12 +12,22 @@ import {
 	setWorldStyle,
 	setWorldTypeface,
 } from './commands';
+import { defineField, removeField } from './details';
+import { readWorld } from './read';
 import { restoreVersion } from './restore';
 import { SCHEMA_VERSION } from './schema';
 import { QUANTUM_M, STYLE, square, WORLD_INIT } from './test-world';
 import { createWorldDoc, LAYER_IDS, META_KEYS, metaMap, ROOT } from './world';
 
-const RESTORED = [ROOT.paint, ROOT.features, ROOT.entities, ROOT.patches, ROOT.settings, ROOT.meta];
+const RESTORED = [
+	ROOT.paint,
+	ROOT.features,
+	ROOT.entities,
+	ROOT.patches,
+	ROOT.settings,
+	ROOT.fieldDefs,
+	ROOT.meta,
+];
 const ATLAS = 'builtin:atlas';
 const CORRIDOR_M = 2_000;
 const STEP_M = 50_000;
@@ -89,6 +99,21 @@ describe('restoreVersion', () => {
 		expect(content(doc)).toEqual(before);
 		session.undo.redo();
 		expect(content(doc)).toEqual(content(version));
+	});
+
+	// Regression: a restore left the world's own fields as they were, so their values came back unseen.
+	it('brings back a field of the world’s own that was removed, and takes one added since', () => {
+		const { doc, session } = world();
+		const scope = { type: 'settlement' };
+		defineField(session, { id: 'fd_guild', label: 'Guild', type: 'text', scope });
+		const version = versionOf(doc);
+		removeField(session, 'fd_guild');
+		defineField(session, { id: 'fd_motto', label: 'Motto', type: 'text', scope });
+
+		restoreVersion(session, version);
+		expect(readWorld(doc).customFields.map(({ id }) => id)).toEqual(['fd_guild']);
+		session.undo.undo();
+		expect(readWorld(doc).customFields.map(({ id }) => id)).toEqual(['fd_motto']);
 	});
 
 	it('leaves what the world says of the code it was opened with as it is', () => {

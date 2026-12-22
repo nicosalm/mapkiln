@@ -24,13 +24,16 @@ export interface LabelView {
 	extent: Bounds;
 }
 
+/** What names keep clear of tells of it: which it is, a key that changes whenever it does, and where it lies. */
+export type SetBefore = Pick<LabelItem, 'id' | 'key' | 'x' | 'y' | 'heightM' | 'bounds'>;
+
 /**
  * Names set before others, which those keep clear of: each label, and for one spaced out across
  * an area what of the page its glyphs cover, by its id. Such a name runs along a bend, and its
  * bounds would bar far more of the page than its glyphs do; any other is barred by its bounds.
  */
 export interface NamesBefore {
-	labels: readonly LabelItem[];
+	labels: readonly SetBefore[];
 	boxes?: ReadonlyMap<string, readonly Bounds[]>;
 }
 
@@ -53,7 +56,7 @@ export interface PlacesRound {
 
 /** What of the page a name set before covers, drawn where its ground is drawn. */
 export function boxesBefore(
-	label: LabelItem,
+	label: SetBefore,
 	liftPerM: number,
 	boxes?: ReadonlyMap<string, readonly Bounds[]>,
 ): readonly Bounds[] {
@@ -315,14 +318,6 @@ export class NearBoxes {
 		this.sorted = this.count;
 		this.near.visit(box, each);
 	}
-}
-
-/** Whether two lists hold the very same things in the same order. */
-export function sameItems(a: readonly unknown[], b: readonly unknown[]): boolean {
-	if (a === b) return true;
-	if (a.length !== b.length) return false;
-	for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false;
-	return true;
 }
 
 /** How much of a segment lies inside a box. */

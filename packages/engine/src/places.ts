@@ -6,6 +6,7 @@
 // unplaced. A zone and a polity need no seed: each was painted for its name, which stands
 // where its ground is roomiest or where it was put by hand. The same lookups say what a
 // pointer is over.
+
 import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
@@ -35,6 +36,7 @@ import {
 	regionAt,
 	ringsOf,
 } from './rings';
+import { sameItems } from './same-items';
 import { apply } from './surface';
 import type { Watercourse } from './terrain/watercourses';
 
@@ -395,10 +397,6 @@ export class PlaceCache {
 	paintedCuts = new Map<string, PaintedCut>();
 }
 
-function sameReads(a: readonly unknown[], b: readonly unknown[]): boolean {
-	return a.length === b.length && a.every((read, index) => read === b[index]);
-}
-
 /** Where the name of ground painted for it stands, and what it names, while it has any ground. */
 function areaPlace(type: PaintedType, { id, classId, outline, x, y }: NamedArea): Placement {
 	return outline.length > 0 ? { id, x, y, thing: { type, classId } } : { id, x, y };
@@ -428,7 +426,7 @@ export function placesOf(
 			last.seed.x === seed.x &&
 			last.seed.y === seed.y &&
 			last.seed.reachM === seed.reachM &&
-			sameReads(last.reads, reads)
+			sameItems(last.reads, reads)
 				? last
 				: undefined;
 		if (!kept) {

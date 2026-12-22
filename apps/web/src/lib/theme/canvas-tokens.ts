@@ -1,5 +1,6 @@
 // The single bridge from CSS semantic tokens to the canvas. Pixi cannot parse oklch(),
 // so each token is resolved by painting it once and reading back sRGB bytes.
+import { hexOf } from './contrast';
 
 export const CANVAS_TOKEN_NAMES = [
 	'surface-sunken',
@@ -52,10 +53,7 @@ export function toHex({ r, g, b }: Rgba): number {
 	return (r << RED_SHIFT) | (g << GREEN_SHIFT) | b;
 }
 
-const HEX = 16;
-const HEX_DIGITS = 6;
-
 /** A token's color as `#rrggbb`, as a palette's are written. */
-export function toCss(color: Rgba): string {
-	return `#${toHex(color).toString(HEX).padStart(HEX_DIGITS, '0')}`;
+export function toCss({ r, g, b }: Rgba): string {
+	return hexOf([r, g, b]);
 }

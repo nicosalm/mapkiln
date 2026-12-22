@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { HOME, holdSignOut, signOut } from './sign-out';
+import { endSession, HOME, holdSignOut, signOut } from './sign-out';
 
 const went = vi.hoisted(() => vi.fn(async () => {}));
 const ended = vi.hoisted(() => vi.fn(async () => {}));
@@ -24,6 +24,14 @@ describe('signing out', () => {
 			expect(cleared).not.toHaveBeenCalled();
 		});
 		await signOut();
+		await vi.waitFor(() => expect(cleared).toHaveBeenCalledOnce());
+	});
+
+	// Regression: Join and Sign in ended the session alone, and the account's worlds stayed in the browser.
+	it('clears the copies where the session ends on a page that is not left', async () => {
+		await endSession();
+		expect(went).not.toHaveBeenCalled();
+		expect(ended).toHaveBeenCalledOnce();
 		await vi.waitFor(() => expect(cleared).toHaveBeenCalledOnce());
 	});
 

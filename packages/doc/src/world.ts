@@ -37,6 +37,17 @@ export const ROOT = {
 	fieldDefs: 'fieldDefs',
 } as const;
 
+/** The roots the commands write to: what an undo tracks, and what restoring a version brings back. */
+export const EDITED_ROOTS = [
+	ROOT.paint,
+	ROOT.features,
+	ROOT.entities,
+	ROOT.patches,
+	ROOT.settings,
+	ROOT.fieldDefs,
+	ROOT.meta,
+] as const;
+
 /** The fields of a paint layer's record. */
 export const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
 
@@ -218,6 +229,13 @@ export function fieldDefsMap(doc: Y.Doc): Y.Map<unknown> {
 /** Named things by id. A root map, which every client has from the start. */
 export function entitiesMap(doc: Y.Doc): Y.Map<unknown> {
 	return doc.getMap(ROOT.entities);
+}
+
+/** The name an entity bears, or nothing where there is no such entity. */
+export function entityName(doc: Y.Doc, id: unknown): string | undefined {
+	const entity = typeof id === 'string' ? entitiesMap(doc).get(id) : undefined;
+	const name = entity instanceof Y.Map ? entity.get(ENTITY_KEYS.name) : undefined;
+	return typeof name === 'string' ? name : undefined;
 }
 
 /** Features by id (DATA_MODEL §4.3). A root map, which every client has from the start. */

@@ -42,13 +42,14 @@ import {
 	Near,
 	NearBoxes,
 	type Segment,
+	type SetBefore,
 	type Setting,
 	SIZE_EPSILON_PT,
 	SMALLER_BY,
-	sameItems,
 	setIn,
 } from './label-room';
 import { regionAt } from './rings';
+import { sameItems } from './same-items';
 import type { Watercourse } from './terrain/watercourses';
 
 /** A line is walked in steps this long on paper. */
@@ -187,7 +188,7 @@ export class LineLabelCache {
 	besides = new Map<string, { key: string; box: Bounds }>();
 	/** The marks and the names beside them as the last derive was given them: lists of the very same things changed nothing. */
 	marksGiven: readonly MarkItem[] = [];
-	besidesGiven: readonly LabelItem[] = [];
+	besidesGiven: readonly SetBefore[] = [];
 	/**
 	 * Each line's names as last set, by the id of the entity it is named by: the very line and
 	 * the rule they were set by, the names, what of the page they took, and what of the page

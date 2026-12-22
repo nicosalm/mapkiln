@@ -3,7 +3,7 @@
 // stored: they are computed from the world and its map.
 import { folded } from './find';
 import { capitalized } from './names';
-import { byText } from './outline-order';
+import { byText } from './text-order';
 
 export const ROUND_OUT_LABEL = 'Round out';
 

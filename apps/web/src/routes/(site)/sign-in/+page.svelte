@@ -17,6 +17,7 @@
 		rememberedMethods,
 		type SignInMethod,
 	} from '#lib/account/sign-in-methods.js';
+	import { endSession } from '#lib/account/sign-out.js';
 	import SignInForm from '#lib/components/account/sign-in-form.svelte';
 	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
@@ -102,7 +103,7 @@
 				{passkeySupported}
 				{returnedError}
 				secondFactor={accountSession.status === 'second-factor'}
-				onstartover={() => void accountSession.signOut()}
+				onstartover={() => void endSession()}
 			/>
 		{/if}
 
