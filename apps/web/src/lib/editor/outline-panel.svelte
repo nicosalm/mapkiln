@@ -32,7 +32,7 @@
 	import type { Editor, RouteListing } from './editor.svelte';
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
-	import { isOutlineOrder, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
+	import { isOutlineOrder, KeptRows, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
 	import { ROUND_OUT_LABEL } from './round-out';
 	import { roundOutOf } from './round-out.svelte';
 	import { formatDistance } from './scale';
@@ -58,6 +58,8 @@
 		note: string;
 		/** Where it lies on the page, where it lies anywhere: what a list by distance measures. */
 		at: Point | undefined;
+		/** Whether its name is hidden by hand. */
+		hidden: boolean;
 		renameLabel: string;
 		removeLabel: string;
 		selected: () => boolean;
@@ -103,12 +105,15 @@
 		return byCategory && noun === NAME_GROUPS[entity.type].noun ? '' : capitalized(noun);
 	}
 
+	const isHidden = (entity: NamedEntity | undefined) => entity !== undefined && editor.labelOf(entity.id)?.hidden === true;
+
 	const nameRow = (entity: NamedEntity): Row => ({
 		key: entity.id,
 		entity,
 		title: entity.name,
 		note: kindNote(entity),
 		at: byDistance ? editor.pageOf(editor.standing(entity)) : undefined,
+		hidden: isHidden(entity),
 		renameLabel: `Rename ${entity.name}`,
 		removeLabel: `Remove the name ${entity.name}`,
 		selected: () => entity.id === editor.selectedId,
@@ -118,21 +123,37 @@
 		remove: () => editor.removeName(entity.id),
 	});
 
-	const routeRow = (route: RouteListing): Row => ({
-		key: route.id,
-		entity: editor.entity(route.entityId),
-		title: route.title ?? route.label,
-		note: noteOf(route),
-		at: byDistance ? editor.routeMiddleOf(route.id) : undefined,
-		// The button that names a road renames one that has a name.
-		renameLabel: route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`,
-		removeLabel: `Remove ${spoken(route)}`,
-		selected: () => route.id === editor.selectedRouteId,
-		select: () => editor.revealRoute(route.id),
-		center: () => editor.centerRoute(route.id),
-		rename: () => editor.renameRoute(route.id),
-		remove: () => editor.removeRoute(route.id),
-	});
+	const routeRow = (route: RouteListing): Row => {
+		const entity = editor.entity(route.entityId);
+		return {
+			key: route.id,
+			entity,
+			title: route.title ?? route.label,
+			note: noteOf(route),
+			at: byDistance ? editor.routeMiddleOf(route.id) : undefined,
+			hidden: isHidden(entity),
+			// The button that names a road renames one that has a name.
+			renameLabel: route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`,
+			removeLabel: `Remove ${spoken(route)}`,
+			selected: () => route.id === editor.selectedRouteId,
+			select: () => editor.revealRoute(route.id),
+			center: () => editor.centerRoute(route.id),
+			rename: () => editor.renameRoute(route.id),
+			remove: () => editor.removeRoute(route.id),
+		};
+	};
+
+	/** Whether two rows of one key draw the same: where a row lies orders it and is not drawn. */
+	const sameRow = (was: Row, row: Row) =>
+		was.title === row.title &&
+		was.note === row.note &&
+		was.hidden === row.hidden &&
+		was.renameLabel === row.renameLabel &&
+		was.removeLabel === row.removeLabel &&
+		was.entity?.id === row.entity?.id &&
+		was.entity?.name === row.entity?.name &&
+		(was.entity !== undefined && hasDetails(was.entity)) === (row.entity !== undefined && hasDetails(row.entity));
+	const keptRows = new KeptRows<Row>(sameRow);
 
 	const unplaced = $derived(editor.unplaced.toSorted(byName));
 	const listedNames = (type: NamedEntity['type'] | undefined) =>
@@ -191,7 +212,7 @@
 	 * By category, the names by kind, then the routes: roads are listed there, by their names where
 	 * they have them. In any other order, every name and route in one list, without headings.
 	 */
-	const sections = $derived.by((): { id: string; label?: string; rows: Row[] }[] => {
+	const listed = $derived.by((): { id: string; label?: string; rows: Row[] }[] => {
 		if (order !== 'category') {
 			return [{ id: order, rows: order === 'name' ? listedByName(flatRows) : listedByDistance(flatRows, sortCenter) }];
 		}
@@ -208,6 +229,8 @@
 			},
 		].filter(({ rows }) => rows.length > 0);
 	});
+	/** The same lists, each row that draws as it did being the very row drawn. */
+	const sections = $derived(keptRows.keep(listed));
 
 	function orderBy(value: string): void {
 		if (!isOutlineOrder(value)) return;
@@ -280,8 +303,8 @@
 	After a name hidden by hand, for those who edit it: an eye, which says so when pointed at; a
 	screen reader hears it in the row's name. A viewer sees none, having nothing to do about it.
 -->
-{#snippet nameMarks(entity: NamedEntity | undefined)}
-	{#if editor.canEdit && entity && editor.labelOf(entity.id)?.hidden}
+{#snippet nameMarks(hidden: boolean)}
+	{#if editor.canEdit && hidden}
 		<Tooltip.Root>
 			<Tooltip.Trigger>
 				{#snippet child({ props: { tabindex: _focusable, ...props } })}
@@ -509,7 +532,7 @@
 													</span>
 												{/snippet}
 											</ClippedText>
-											{@render nameMarks(row.entity)}
+											{@render nameMarks(row.hidden)}
 										</button>
 										{#if editor.canEdit}
 											<div class={[ROW_ACTIONS, selected ? 'bg-surface-hover' : ROW_ACTIONS_GROUND]} data-row-actions>

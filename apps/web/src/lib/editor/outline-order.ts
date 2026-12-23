@@ -53,3 +53,32 @@ export function listedByDistance<T extends Listed>(rows: readonly T[], center: P
 		(a, b) => (distance.get(a.key) ?? 0) - (distance.get(b.key) ?? 0) || byTitle(a, b),
 	);
 }
+
+/**
+ * Keeps each row that reads as it did, so that a list made again after an edit gives the page the
+ * very rows it drew, and only those that changed are drawn again.
+ */
+export class KeptRows<T extends { key: string }> {
+	#last = new Map<string, T>();
+	readonly #same: (was: T, row: T) => boolean;
+
+	constructor(same: (was: T, row: T) => boolean) {
+		this.#same = same;
+	}
+
+	/** The lists shown together, each row the one last given for its key where the two are the same. */
+	keep<S extends { rows: readonly T[] }>(lists: readonly S[]): (S & { rows: T[] })[] {
+		const next = new Map<string, T>();
+		const kept = lists.map((list) => ({
+			...list,
+			rows: list.rows.map((row) => {
+				const was = this.#last.get(row.key);
+				const own = was && this.#same(was, row) ? was : row;
+				next.set(row.key, own);
+				return own;
+			}),
+		}));
+		this.#last = next;
+		return kept;
+	}
+}

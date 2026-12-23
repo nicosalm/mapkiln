@@ -14,6 +14,13 @@ const NEVER_MS = 60_000;
 const MS_PER_SECOND = 1_000;
 /** A wait already this long when it is first shown. */
 const UNDERWAY_MS = 400;
+/** Longer than a frame lasts. */
+const FRAME_MS = 50;
+/**
+ * The least such a wait may read, in seconds. It is timed by the frame it is shown in, whose time
+ * is when that frame began: a little before the wait was read as already so long.
+ */
+const LEAST_READ_S = (UNDERWAY_MS - FRAME_MS) / MS_PER_SECOND;
 const WAIT = { label: 'Updating the map', done: 'Map updated' };
 
 /** The bar as the editor's page holds it: inside the page's main part. */
@@ -74,7 +81,7 @@ describe('loading bar', () => {
 		expect(said()).toBe('Updating the map...');
 		// The counter runs.
 		const first = Number.parseFloat(time() ?? '');
-		expect(first).toBeGreaterThanOrEqual(UNDERWAY_MS / MS_PER_SECOND);
+		expect(first).toBeGreaterThanOrEqual(LEAST_READ_S);
 		await expect.poll(() => Number.parseFloat(time() ?? '')).toBeGreaterThan(first);
 	});
 
@@ -95,7 +102,7 @@ describe('loading bar', () => {
 		await expect.poll(() => readout()).toMatch(/^Map updated in\s+\d+\.\d{2} s$/);
 		await expect.element(bar()).not.toBeInTheDocument();
 		const took = Number.parseFloat(time() ?? '');
-		expect(took).toBeGreaterThanOrEqual(UNDERWAY_MS / MS_PER_SECOND);
+		expect(took).toBeGreaterThanOrEqual(LEAST_READ_S);
 		expect(said()).toBe(`Map updated in ${took.toFixed(2)} s`);
 		// The time stands still: it is what the wait took, not a clock.
 		await new Promise((resolve) => setTimeout(resolve, LINGER_MS / 4));

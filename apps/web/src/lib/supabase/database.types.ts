@@ -819,16 +819,6 @@ export type Database = {
 			};
 			admin_dismiss_reports: { Args: { p_admin: string; p_world: string }; Returns: number };
 			admin_end_grant: { Args: { p_entitlement: string; p_user: string }; Returns: boolean };
-			admin_find_accounts: {
-				Args: { p_limit: number; p_query: string };
-				Returns: {
-					created_at: string;
-					display_name: string;
-					email: string;
-					id: string;
-					last_sign_in_at: string;
-				}[];
-			};
 			admin_flagged: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_lift_takedown: { Args: { p_world: string }; Returns: boolean };
 			admin_make_codes: {
@@ -848,7 +838,6 @@ export type Database = {
 			admin_mark_suspended: { Args: { p_suspended: boolean; p_user: string }; Returns: undefined };
 			admin_remove_photo: { Args: { p_user: string }; Returns: boolean };
 			admin_reported_accounts: { Args: { p_limit: number; p_offset: number }; Returns: Json };
-			admin_reports: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_restore_world: { Args: { p_world: string }; Returns: boolean };
 			admin_stats: { Args: { p_days: number }; Returns: Json };
 			admin_take_down: {
@@ -861,7 +850,6 @@ export type Database = {
 				};
 				Returns: Json;
 			};
-			admin_takedowns: { Args: Record<PropertyKey, never>; Returns: Json };
 			admin_taken_down: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_transfer_world: { Args: { p_owner: string; p_world: string }; Returns: undefined };
 			admin_view_token: { Args: { p_admin: string; p_world: string }; Returns: string };

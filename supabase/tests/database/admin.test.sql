@@ -11,7 +11,7 @@ select public.create_world(current_setting('t.world')::uuid, 'Holt');
 -- Only the service role asks
 
 select throws_ok(
-  $$ select * from public.admin_find_accounts('', 10) $$,
+  $$ select public.admin_accounts('', 10, 0) $$,
   '42501', null,
   'an account cannot search accounts'
 );
@@ -31,22 +31,22 @@ select throws_ok(
 
 select tests.act_as_service_role();
 select results_eq(
-  $$ select id from public.admin_find_accounts('quillfeather', 10) $$,
+  $$ select (found ->> 'id')::uuid from jsonb_array_elements(public.admin_accounts('quillfeather', 10, 0) -> 'items') found $$,
   $$ values (current_setting('t.ada')::uuid) $$,
   'an account is found by part of its name'
 );
 select results_eq(
-  $$ select id from public.admin_find_accounts(split_part(split_part(tests.email_of(current_setting('t.bo')::uuid), '@', 1), '-', 5), 10) $$,
+  $$ select (found ->> 'id')::uuid from jsonb_array_elements(public.admin_accounts(split_part(split_part(tests.email_of(current_setting('t.bo')::uuid), '@', 1), '-', 5), 10, 0) -> 'items') found $$,
   $$ values (current_setting('t.bo')::uuid) $$,
   'by part of its email'
 );
 select results_eq(
-  $$ select id from public.admin_find_accounts('  ' || upper(current_setting('t.bo')) || ' ', 10) $$,
+  $$ select (found ->> 'id')::uuid from jsonb_array_elements(public.admin_accounts('  ' || upper(current_setting('t.bo')) || ' ', 10, 0) -> 'items') found $$,
   $$ values (current_setting('t.bo')::uuid) $$,
   'or by its id, however it is typed'
 );
 select is(
-  (select count(*)::integer from public.admin_find_accounts('', 1)),
+  jsonb_array_length(public.admin_accounts('', 1, 0) -> 'items'),
   1,
   'nothing typed lists the newest, as many as asked'
 );

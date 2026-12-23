@@ -19,7 +19,7 @@ select public.set_visibility(current_setting('t.holt')::uuid, 'listed');
 create function pg_temp.queued(p_world uuid)
 returns jsonb
 language sql
-as $$ select q from jsonb_array_elements(public.admin_reports()) q where q ->> 'id' = p_world::text $$;
+as $$ select q from jsonb_array_elements(public.admin_flagged(25, 0) -> 'items') q where q ->> 'id' = p_world::text $$;
 
 -- Flags
 
@@ -56,7 +56,7 @@ select throws_ok(
   'no one reads the flags but the admin area'
 );
 select throws_ok(
-  $$ select public.admin_reports() $$,
+  $$ select public.admin_flagged(25, 0) $$,
   '42501', null,
   'whose queue is the service role''s alone'
 );
@@ -131,13 +131,13 @@ select is(
 -- Lifted
 
 select is(
-  (select t ->> 'reason' from jsonb_array_elements(public.admin_takedowns()) t where t ->> 'id' = current_setting('t.holt')),
+  (select t ->> 'reason' from jsonb_array_elements(public.admin_taken_down(25, 0) -> 'items') t where t ->> 'id' = current_setting('t.holt')),
   'Hateful names',
   'the admin area lists the worlds taken down, each with why'
 );
 select ok(public.admin_lift_takedown(current_setting('t.holt')::uuid), 'an admin lifts the takedown');
 select is_empty(
-  $$ select 1 from jsonb_array_elements(public.admin_takedowns()) t where t ->> 'id' = current_setting('t.holt') $$,
+  $$ select 1 from jsonb_array_elements(public.admin_taken_down(25, 0) -> 'items') t where t ->> 'id' = current_setting('t.holt') $$,
   'which takes it off that list'
 );
 select tests.act_as(current_setting('t.ada')::uuid);

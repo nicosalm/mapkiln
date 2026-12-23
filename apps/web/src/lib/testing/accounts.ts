@@ -44,6 +44,9 @@ export async function signIn(page: Page, email: string, next = '/worlds') {
 	await expect(page.getByLabel('Code')).toBeFocused();
 	await page.getByLabel('Code').fill(await codeSentTo(email));
 	await page.getByRole('button', { name: 'Sign in' }).click();
+	// The Account button shows before the page signed in from is left, and leaving takes its bar, with
+	// any menu opened in it, away.
+	await expect(page).not.toHaveURL(/\/sign-in/);
 	await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
 }
 

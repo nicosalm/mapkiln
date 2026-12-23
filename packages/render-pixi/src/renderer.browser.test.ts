@@ -941,6 +941,31 @@ describe('the map renderer', () => {
 		expect(await cornersFor(rough)).toBe(everyCorner * 2);
 	});
 
+	it('draws rough ground through every corner only where its cells are two pixels wide or more', async () => {
+		const land = scene(LIFT_PER_M, 0);
+		const items = land.items.map((item) => ({
+			...item,
+			key: 'rough',
+			heights: item.heights.map((_, k) => (k % 2) * PEAK_M),
+			maxHeightM: PEAK_M,
+		}));
+		renderer.setScene({ ...land, items }, light);
+		const resolution = renderer.canvas.width / CANVAS_PX;
+		const cornersAt = async (cellPx: number) => {
+			await drawsFor({ ...middleOnly, pixelsPerMeter: cellPx / CELL_M / resolution });
+			const before = cornersDrawn;
+			const draws = await drawsFor({
+				...middleOnly,
+				centerX: MIDDLE + 1,
+				pixelsPerMeter: cellPx / CELL_M / resolution,
+			});
+			return (cornersDrawn - before) / draws;
+		};
+		const every = await cornersAt(2.1);
+		const second = await cornersAt(1.9);
+		expect(second).toBeLessThan(every / 3);
+	});
+
 	it('takes another palette without uploading a tile again', async () => {
 		const land = scene(0, 0);
 		renderer.setScene(land, light);
@@ -1506,5 +1531,170 @@ describe('the brush’s trail', () => {
 		expect(eastHoles).toEqual(bytes(light.paper));
 		expect(middle).toEqual(INK);
 		expect(between).toEqual(bytes(light.paper));
+	});
+});
+
+describe('a lost WebGL context', () => {
+	const TILES = GRID * GRID;
+	const EM_M = 30_000;
+	const FULL_VIEW_M = GRID * TILE_M;
+	/** A scene with something of each kind the renderer keeps on the GPU. */
+	function everyKind(face: Face): Scene {
+		const land = scene(LIFT_PER_M, PEAK_M / 4);
+		const samples = SURFACE_SAMPLES * SURFACE_SAMPLES;
+		const items = land.items.map((item, at) =>
+			at % 2 === 0
+				? { ...item, canopy: new Float32Array(samples).fill(1), key: 'wooded' }
+				: {
+						...item,
+						key: 'held',
+						inland: Float32Array.from({ length: samples }, (_, k) => (k % SURFACE_SAMPLES) - 32),
+						realms: {
+							holders: new Uint8Array(samples).fill(1),
+							colors: Uint8Array.of(1),
+							edges: new Float32Array(samples),
+							overland: new Uint8Array(samples),
+						},
+					},
+		);
+		const grid = { cellM: TILE_M, originI: 0, originJ: 0, width: GRID, height: GRID };
+		return {
+			...land,
+			items,
+			sea: { ...grid, depths: new Float32Array(TILES).fill(1_000), key: 'sea' },
+			climate: {
+				...grid,
+				wetness: Float32Array.from({ length: TILES }, (_, k) => k / TILES),
+				warmth: new Float32Array(TILES).fill(TEMPERATE),
+				coolingPerM: 0,
+				key: 'rain',
+			},
+			lines: [
+				{
+					id: 'route/way',
+					provenance: ['way'],
+					key: 'way',
+					look: {
+						widthM: TILE_M / 32,
+						color: 'symbol',
+						rim: { widthM: TILE_M / 64, color: 'symbol-halo' },
+					},
+					runs: [
+						{
+							points: Float64Array.from([0, MIDDLE / 2, FULL_VIEW_M, MIDDLE / 2]),
+							heightsM: Float32Array.of(0, 0),
+							fromM: 0,
+						},
+					],
+				},
+			],
+			marks: [
+				{
+					id: 'point/holt',
+					provenance: ['holt'],
+					key: 'holt',
+					x: MIDDLE,
+					y: MIDDLE,
+					heightM: 0,
+					shapes: [{ kind: 'disc', radiusM: TILE_M / 16, color: 'symbol' }],
+				},
+			],
+			labels: [
+				{
+					id: 'label/holt',
+					provenance: ['holt'],
+					key: 'I',
+					text: 'I',
+					x: MIDDLE + TILE_M / 2,
+					y: MIDDLE,
+					heightM: 0,
+					face: 'kiln-sans-regular',
+					emM: EM_M,
+					color: 'symbol',
+					halo: { color: 'symbol-halo', widthM: EM_M / 30, opacity: 1 },
+					glyphs: Float64Array.from([face.glyphOf('I'.codePointAt(0) ?? 0), 0, 0, 1, 0]),
+					bounds: { minX: -EM_M, minY: -EM_M, maxX: EM_M, maxY: EM_M },
+				},
+			],
+		};
+	}
+
+	/** Every pixel of the canvas, read in the frame it was drawn in. */
+	function canvasPixels(): Promise<Uint8Array> {
+		return new Promise((resolve) => {
+			requestAnimationFrame(() => {
+				const context = renderer.canvas.getContext('webgl2');
+				const { width, height } = renderer.canvas;
+				const pixels = new Uint8Array(width * height * CHANNELS);
+				context?.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, pixels);
+				resolve(pixels);
+			});
+		});
+	}
+
+	/** Takes the context away and gives it back, as a driver that restarts does. `meanwhile` runs while it is gone. */
+	async function loseAndRestore(meanwhile: () => void = () => {}): Promise<void> {
+		const { canvas } = renderer;
+		const heard = (event: string) =>
+			new Promise<void>((resolve) =>
+				canvas.addEventListener(event, () => resolve(), { once: true }),
+			);
+		const extension = canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+		if (!extension) throw new Error('This browser cannot lose a context on purpose');
+		const lost = heard('webglcontextlost');
+		extension.loseContext();
+		await lost;
+		meanwhile();
+		await frames(SETTLE_FRAMES);
+		const restored = heard('webglcontextrestored');
+		extension.restoreContext();
+		await restored;
+	}
+
+	const differing = (one: Uint8Array, other: Uint8Array) =>
+		one.reduce((count, value, k) => count + (value === other[k] ? 0 : 1), 0);
+
+	let drawn: Scene;
+
+	beforeEach(async () => {
+		const face = new Face('kiln-sans-regular', await (await fetch(regularUrl)).arrayBuffer());
+		drawn = everyKind(face);
+		renderer.setFaces(new Map([['kiln-sans-regular', face]]));
+		renderer.setGrid({
+			levels: [{ spacingM: TILE_M / 2, alpha: 1 }],
+			extent: { minX: 0, minY: 0, maxX: FULL_VIEW_M, maxY: FULL_VIEW_M },
+			color: 0xff00ff,
+			mark: { kind: 'dots', radiusPx: 3 },
+		});
+		renderer.setView(everything);
+	});
+
+	/** The picture of a scene, drawn while the context is there. */
+	async function pictureOf(shown: Scene): Promise<Uint8Array> {
+		renderer.setScene(shown, light);
+		return canvasPixels();
+	}
+
+	it('comes back with the very picture it had', async () => {
+		const before = await pictureOf(drawn);
+		await loseAndRestore();
+		expect(differing(before, await canvasPixels())).toBe(0);
+	});
+
+	it('comes back with what changed while it was gone', async () => {
+		const [mark] = drawn.marks ?? [];
+		if (!mark) throw new Error('no mark');
+		const moved: Scene = {
+			...drawn,
+			items: drawn.items.map((item, at) =>
+				at === 0 ? { ...item, key: 'bare', canopy: undefined } : item,
+			),
+			marks: [{ ...mark, key: 'moved', x: MIDDLE - TILE_M / 2 }],
+		};
+		const changed = await pictureOf(moved);
+		const before = await pictureOf(drawn);
+		expect(differing(changed, before)).toBeGreaterThan(0);
+		await loseAndRestore(() => renderer.setScene(moved, light));
+		expect(differing(changed, await canvasPixels())).toBe(0);
 	});
 });

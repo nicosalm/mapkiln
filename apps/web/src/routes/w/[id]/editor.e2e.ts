@@ -378,8 +378,9 @@ test('takes Save for itself: it says where the world is kept, and the browser op
 		});
 	});
 	await page.keyboard.press('ControlOrMeta+s');
+	// By its case, apart from the notice of a first world, which may be up still: "Worlds are saved in this browser".
 	await expect(
-		page.locator('[data-sonner-toast]').filter({ hasText: 'Saved in this browser' }),
+		page.locator('[data-sonner-toast]').filter({ hasText: /Saved in this browser/ }),
 	).toBeVisible();
 	expect(await page.evaluate(() => (window as unknown as { saveKept: boolean }).saveKept)).toBe(
 		true,

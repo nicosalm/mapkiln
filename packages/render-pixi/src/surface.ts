@@ -55,10 +55,10 @@ const GROUND_CHANNELS = 4;
 const BYTE_MAX = 255;
 /**
  * No ground is drawn through corners nearer than about this on screen: smaller triangles cost
- * time without adding detail. Where a cell is narrower than half of it, every second, fourth
+ * time without adding detail, since every pixel an edge crosses is shaded once for each side. Where a cell is narrower than half of it, every second, fourth
  * or eighth corner is the finest drawn.
  */
-const FINEST_TRIANGLE_PX = 1.5;
+const FINEST_TRIANGLE_PX = 4;
 /**
  * Ground is drawn within this of where every corner would put it on the page, in device
  * pixels: the leave that lets level ground go through few corners (see `mesh.ts`). Ground
