@@ -16,7 +16,7 @@
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import PersonMenu from '../reports/person-menu.svelte';
 	import ReportDialog from '../reports/report-dialog.svelte';
-	import { MENU_WIDTH, PAGE_CARD } from '../styles/surfaces.js';
+	import { LINK_CARD, MENU_WIDTH } from '../styles/surfaces.js';
 	import { shownScheme } from '../theme/scheme';
 	import { cardPicture } from '../worlds/cards';
 	import type { Visibility } from '../worlds/cloud';
@@ -60,7 +60,7 @@
 </script>
 
 <!-- Set in the interface's face, as the world cards of Your worlds are, though the gallery is a page of the site. -->
-<li class="{PAGE_CARD} hover:border-fg-muted group @container relative flex flex-col font-sans transition-colors">
+<li class="{LINK_CARD} group @container flex flex-col font-sans">
 	<WorldPicture preview={picture} loading={eager ? 'eager' : 'lazy'} />
 	<div class="flex flex-1 flex-col gap-1 p-4 pb-2">
 		<!-- Two lines, so a long name keeps the words that tell it apart; one word too long for the card breaks. -->
@@ -70,7 +70,8 @@
 					<a
 						{@attach reveal}
 						{href}
-						class="focus-visible:after:ring-focus-ring/50 line-clamp-2 outline-none [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3"
+						data-card-link
+						class="line-clamp-2 outline-none [overflow-wrap:anywhere] after:absolute after:inset-0"
 					>
 						{card.name}
 					</a>

@@ -17,6 +17,7 @@ import {
 	detailFieldsOf,
 	groundColorAt,
 	hasDetails,
+	kindAs,
 	latitudeText,
 	numberText,
 	readableGround,
@@ -25,6 +26,7 @@ import {
 	scopeChoices,
 	summaryFacts,
 	titleLook,
+	typeChoices,
 	valueText,
 } from './details';
 
@@ -94,6 +96,46 @@ describe('what a thing’s Details ask', () => {
 			classId: 'forest',
 		});
 		expect(forest.map(({ id }) => id)).toEqual(['aka', 'fd_age']);
+	});
+
+	it('still lists what was written while a place was of another type or class, after what it asks now', () => {
+		const custom: CustomField[] = [
+			{
+				id: 'fd_mill',
+				label: 'Mills',
+				type: 'number',
+				scope: { type: 'settlement', classId: 'village' },
+			},
+		];
+		const filled = { ...HOLT, fields: { population: { number: 800 }, fd_mill: { number: 2 } } };
+		const labelsAs = (type: NamedEntity['type'], classId: string) =>
+			detailFieldsOf(DEFAULT_CONTENT_PACK, custom, filled, { type, classId }).map(
+				({ label }) => label,
+			);
+		const asked = ['Also known as', 'Population', 'Leadership', 'Founded', 'Part of'];
+		expect(labelsAs('settlement', 'village')).toEqual([...asked, 'Mills']);
+		expect(labelsAs('settlement', 'town')).toEqual([...asked, 'Mills']);
+		expect(labelsAs('site', 'landmark')).toEqual(['Also known as', 'Population', 'Mills']);
+	});
+
+	it('offers a place every kind of place, a road a trail, and anything else no other type', () => {
+		const labels = (type: NamedEntity['type'], classId?: string) =>
+			typeChoices(DEFAULT_CONTENT_PACK, { type, classId }).map(({ label }) => label);
+		const places = ['Village', 'Town', 'City', 'Capital', 'Landmark'];
+		expect(labels('settlement', 'village')).toEqual(places);
+		expect(labels('site', 'landmark')).toEqual(places);
+		expect(labels('route', 'trail')).toEqual(['Road', 'Trail']);
+		expect(labels('route', 'sea-lane')).toEqual([]);
+		expect(labels('cover-area', 'forest')).toEqual([]);
+		const village = { type: 'settlement', classId: 'village' } as const;
+		expect(kindAs(DEFAULT_CONTENT_PACK, village, 'landmark')).toEqual({
+			type: 'site',
+			classId: 'landmark',
+		});
+		expect(kindAs(DEFAULT_CONTENT_PACK, village, 'town')).toEqual({
+			type: 'settlement',
+			classId: 'town',
+		});
 	});
 
 	it('lists what points to a thing under its field’s heading, by name, and nothing for what does not', () => {

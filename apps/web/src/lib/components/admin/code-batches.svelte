@@ -49,7 +49,7 @@
 			: [
 					unredeemed > 0 ? `Deletes the ${counted(unredeemed)} not yet redeemed.` : '',
 					ending > 0 ? `${counted(ending)} with uses left can no longer be redeemed.` : '',
-					'The batch stays listed with its redeemed codes, and the accounts that redeemed them keep the tier.',
+					'The batch stays listed with its redeemed codes, and the accounts that redeemed them keep the plan.',
 				]
 					.filter(Boolean)
 					.join(' '),

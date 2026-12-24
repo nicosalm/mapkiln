@@ -2092,4 +2092,32 @@ Nico asked for a review of the whole app from several points of view: a first-ti
 - **Copy** follows a new rule in CLAUDE.md: full, well-written sentences about what people do and get.
 - **Tests** cover each change in the app and in Postgres. End to end, they cover the first stroke in a blank world, joining by link and by email, and an expired link.
 - **Before deploying,** apply `20261223010000_invite_previews.sql` to the hosted database. Without it, the invite page still works but does not name the world. Old invite links for viewing keep working until `supabase/later/drop_viewer_invite_links.sql` is run.
-- **Still open from the review:** renaming a place or changing its kind from its Details, names that are too small at the opening zoom, the blue frame that stays around the map after typing a name, panels that cover what they change, and a preview and color choice for exports.
+- **The rest of the review** is built ("Daily use, exports and the interface up close").
+
+## Daily use, exports and the interface up close (2026-12-23)
+
+The rest of that review, a list of faults found in Baileys Analytics that MapKiln might share, and what Nico asked for while the work went on.
+
+- **Details rename a thing and change its type** (PLAN D139): a village becomes a town, a landmark or any other place, and a road a trail, with everything written about it kept. The bar over a selected name starts with Rename (F2) and ends with Remove.
+- **An open panel no longer covers what it changes** (PLAN D157). The map is fitted, centered and zoomed in the part of the canvas beside it.
+- **The names of places can be read at every zoom** (PLAN D158), and a blank world opens closer on a small screen.
+- **Exports show a preview** and offer the area and light or dark colors (PLAN D159). A Supporter who exports a friend's world is told what the friend's plan allows. They used to be told that 8K comes with Supporter.
+- **The blue frame round the map** shows only while the map is used from the keyboard. It used to stay from the moment a name was typed.
+- **Buttons were checked at 16 times their size**, in Chrome and Firefox, by day and by night, and then everything else that has a foot, an edge or a corner (PLAN D128). What was wrong:
+  - Filled buttons had a clear border, which showed the foot as a dark frame in Chrome and the page as a white line in Firefox.
+  - The keyboard's ring lay see-through over the foot, a muddy strip under every button, tab and card.
+  - In Firefox a pale line ran round the lower corners of buttons, panels, menus and dialogs, where the page showed between an edge and its shadow.
+  - The chosen option of a row had no foot, which cut a notch in the row's lower edge.
+  - The red button faded under the pointer, where the orange one deepens by day and brightens by night.
+  - By night a switch that is on had a black line inside its upper edge.
+  - Toasts had no foot. The toast library's own shadow won over ours, and its `--lift` took the place of a token with that name.
+- **Start drawing keeps its words.** It read "Starting..." for 0.2 s on this machine and 0.5 s on a home connection, which only flickered. It now says so after a second, for a slow connection, where the wait is about 3 s.
+- **The staff mark** stands in a notch cut out of the avatar (PLAN D91). By night it stood on a black circle.
+- **On a touch screen** a tap opens the tooltip of a control that does nothing when pressed (PLAN D123): a size the plan does not allow, a badge, a figure explained in the admin area.
+- **An avatar's eight colors** can be told apart with each kind of color blindness: any two are at least 8 apart for red and green blindness and 6 for blue, in OKLab times 100. Violet and blue were 2.3 apart by night. Four tokens that lay outside what an ordinary screen shows are inside it.
+- **Plans** are called plans everywhere, and the limits written on the landing page, Pricing and Help are read from one place.
+- **The admin area's stats** fit a phone. One table was 76 px wider than the screen.
+- **Turbo** runs the app's tests again when a migration or the realtime Worker changes. It used to replay an old pass.
+- **Cost:** none to a frame. The heavy world takes 7.8 ms at 1× and 9.2 ms at 2×, as the last commit does (`magnify`, Apple M1 Pro, by turns), and both edit budgets hold. An export's preview takes about half a second.
+- **Tests:** a place's new class in the document, when two people change it at once and in the engine's kept caches; the view beside a panel and the names kept readable, as properties; the export's areas, colors and limits; the ring, the feet and the notch as the browser draws them; every pair of avatar colors to each kind of vision; and the tap. End to end, the tests that read names off the map zoom by the wheel, since a world opens closer and the zoom's keys keep to the part of the map beside a panel.
+- **Deferred:** a 16K image export, and the bar over a selected name kept clear of the tools (DEFERRED).

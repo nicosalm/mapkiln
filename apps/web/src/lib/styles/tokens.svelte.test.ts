@@ -2,8 +2,10 @@
 // are checked against each other here, since no one component shows every pairing.
 import { afterEach, describe, expect, it } from 'vitest';
 import { IDENTICON_COLORS, identiconGround } from '../account/identicon';
+import { apart, lightOf, type Vision } from '../testing/color-vision';
 import { AA_CONTROL_CONTRAST, AA_TEXT_CONTRAST, contrast } from '../theme/contrast';
 import './tokens.css';
+import CSS from './tokens.css?raw';
 
 const DARK_CLASS = 'dark';
 const THEMES = ['light', DARK_CLASS] as const;
@@ -25,6 +27,8 @@ const MOST_TINGE = 6;
 const WELL_GROUNDS = ['surface', 'surface-sunken', 'surface-raised', 'overlay'] as const;
 /** The destructive button's face, at rest and under the pointer. */
 const DESTRUCTIVE_FACES = ['danger-soft', 'danger-soft-hover'] as const;
+/** What a filled button is filled with, at rest and under the pointer. */
+const FILLED_FACES = ['accent', 'accent-hover', 'danger-text', 'danger-text-hover'] as const;
 /** What a destructive button or menu item lies on: a page, a card, a dialog, a menu. */
 const DESTRUCTIVE_GROUNDS = ['surface', 'surface-raised', 'overlay'] as const;
 
@@ -74,6 +78,36 @@ describe('the surfaces by day', () => {
 	);
 });
 
+// Regression: four of the palette's colors lay outside sRGB, so they looked stronger on a screen
+// with a wider range than on any other.
+describe('the palette', () => {
+	const DEGREES = Math.PI / 180;
+	/** Rounding leaves a color at the edge of sRGB this far out at most. */
+	const NEAR = 5e-4;
+	const COLORS = [...CSS.matchAll(/--([\w-]+): oklch\(([\d.]+) ([\d.]+) ([\d.]+|none)\)/g)].map(
+		([, token = '', lightness, chroma, hue]) => ({
+			token,
+			lightness: Number(lightness),
+			chroma: Number(chroma),
+			hue: hue === 'none' ? 0 : Number(hue),
+		}),
+	);
+
+	it('holds the colors it is read for', () => {
+		expect(COLORS.length).toBeGreaterThan(40);
+	});
+
+	it.each(COLORS)('looks the same on every screen: $token', ({ lightness, chroma, hue }) => {
+		const light = lightOf([
+			lightness,
+			chroma * Math.cos(hue * DEGREES),
+			chroma * Math.sin(hue * DEGREES),
+		]);
+		expect(Math.min(...light)).toBeGreaterThanOrEqual(-NEAR);
+		expect(Math.max(...light)).toBeLessThanOrEqual(1 + NEAR);
+	});
+});
+
 /** Where a color lies on the wheel, in degrees. */
 function hueOf(color: readonly number[]): number {
 	const [red = 0, green = 0, blue = 0] = color;
@@ -95,8 +129,14 @@ describe('an identicon', () => {
 	const HUES = Array.from({ length: IDENTICON_COLORS }, (_, k) => `identicon-${k + 1}`);
 	/** Two colors this near on the wheel are named alike. */
 	const SAME_HUE_DEGREES = 15;
-	/** Two people's colors differ by at least this, across red, green and blue of 255. */
-	const TELLS_PEOPLE_APART = 40;
+	/** Two people's colors look at least this far apart to each kind of vision. */
+	const TELLS_PEOPLE_APART: Record<Vision, number> = {
+		normal: 10,
+		protan: 8,
+		deutan: 8,
+		tritan: 6,
+	};
+	const VISIONS = Object.keys(TELLS_PEOPLE_APART) as Vision[];
 
 	it.each(HUES)('stands on a tint of its own color by day: %s', (token) => {
 		const ground = laid([
@@ -107,20 +147,22 @@ describe('an identicon', () => {
 		expect(degreesApart(hueOf(ground), hueOf(colorOf(token)))).toBeLessThan(SAME_HUE_DEGREES);
 	});
 
-	// By night the wine was mixed so pale that it was the rose's twin.
-	it.each(THEMES)('has a color no other is taken for, in the %s theme', (theme) => {
-		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
-		const colors = HUES.map(colorOf);
-		colors.forEach((one, k) => {
-			for (const other of colors.slice(k + 1)) {
-				const apart = one.reduce(
-					(sum, channel, at) => sum + Math.abs(channel - (other[at] ?? 0)),
-					0,
-				);
-				expect(apart, `${HUES[k]} and ${other}`).toBeGreaterThanOrEqual(TELLS_PEOPLE_APART);
-			}
-		});
-	});
+	// Regression: violet and blue were almost one color to a deuteranope, 2.3 apart by night.
+	it.each(THEMES.flatMap((theme) => VISIONS.map((vision) => ({ theme, vision }))))(
+		'has a color no other is taken for, in the $theme theme, to $vision vision',
+		({ theme, vision }) => {
+			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+			const colors = HUES.map(colorOf);
+			colors.forEach((one, k) => {
+				colors.slice(k + 1).forEach((other, after) => {
+					const pair = `${HUES[k]} and ${HUES[k + 1 + after]}`;
+					expect(apart(vision, one, other), pair).toBeGreaterThanOrEqual(
+						TELLS_PEOPLE_APART[vision],
+					);
+				});
+			});
+		},
+	);
 
 	it.each(HUES)('keeps its color by night: %s', (token) => {
 		const day = hueOf(colorOf(token));
@@ -177,6 +219,13 @@ describe('the text tokens', () => {
 		it.each(WELL_GROUNDS)('fg reads on a well let into %s', (ground) => {
 			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
 			expect(contrast(colorOf('fg'), colorOver(ground, 'well'))).toBeGreaterThanOrEqual(
+				AA_TEXT_CONTRAST,
+			);
+		});
+
+		it.each(FILLED_FACES)('the text of a filled button reads on %s', (face) => {
+			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
+			expect(contrast(colorOf('fg-on-accent'), colorOf(face))).toBeGreaterThanOrEqual(
 				AA_TEXT_CONTRAST,
 			);
 		});

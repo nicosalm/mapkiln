@@ -229,9 +229,11 @@ export class MapRenderer {
 	 * selected, and under every other editing aid.
 	 */
 	private readonly labels = new LabelRenderer();
+	/** The labels drawn in place of the scene's own, if any. */
+	private names?: readonly LabelItem[];
 	/** The names whose labels are not drawn for now, by their entities' ids. */
 	private hiddenLabels: ReadonlySet<string> = new Set();
-	/** The labels of what is selected, over the same labels in the map's own ink. */
+	/** The labels of what is selected, over the same labels in the map's own ink, or in their place. */
 	private readonly chosenLabels = new LabelRenderer();
 	private chosen: { labels: readonly LabelItem[]; ink: string; halo: string } = {
 		labels: [],
@@ -367,8 +369,9 @@ export class MapRenderer {
 	}
 
 	/**
-	 * Draws these of the map's labels in another ink and halo, each given as `#rrggbb`, until
-	 * told otherwise: the names of what is selected.
+	 * Draws these labels in another ink and halo, each given as `#rrggbb`, until told otherwise:
+	 * the names of what is selected. They are drawn even where `setHiddenLabels` leaves out the
+	 * same names, so a name can be drawn larger here in place of its label on the map.
 	 */
 	setChosenLabels(labels: readonly LabelItem[], ink: string, halo: string): void {
 		this.chosen = { labels, ink, halo };
@@ -383,6 +386,12 @@ export class MapRenderer {
 	 */
 	setHiddenLabels(ids: ReadonlySet<string>): void {
 		this.hiddenLabels = ids;
+		this.redrawLabels();
+	}
+
+	/** Draws these labels in place of the scene's own until told otherwise, as the view zooms out. */
+	setNames(labels: readonly LabelItem[] | undefined): void {
+		this.names = labels;
 		this.redrawLabels();
 	}
 
@@ -492,7 +501,7 @@ export class MapRenderer {
 	/** Draws the scene's labels about their ground, lifted with it, over everything else. */
 	private drawLabels(scene: Scene, palette: ResolvedPalette): void {
 		this.labels.draw(
-			scene.labels ?? [],
+			this.names ?? scene.labels ?? [],
 			scene.terrain.liftPerM,
 			this.origin,
 			LOCAL_UNIT_M,
@@ -523,7 +532,7 @@ export class MapRenderer {
 			this.origin,
 			LOCAL_UNIT_M,
 			{ ...palette, ...Object.fromEntries(lit) },
-			this.hiddenLabels,
+			NOTHING_HIDDEN,
 		);
 	}
 

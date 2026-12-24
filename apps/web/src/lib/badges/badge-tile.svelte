@@ -1,7 +1,7 @@
 <!--
 	A badge on a profile (PLAN D135): its pixel tile at two screen pixels a pixel, named by a
 	tooltip with its level and how it is earned. It takes a stop of the Tab key, so the keyboard
-	reads the tooltip as the pointer does, and nothing happens when it is pressed.
+	reads the tooltip as the pointer does. A tap opens the tooltip too, and nothing else happens.
 -->
 <script lang="ts">
 	import * as Tooltip from '../components/ui/tooltip/index.js';
@@ -13,7 +13,7 @@
 </script>
 
 <Tooltip.Root>
-	<Tooltip.Trigger>
+	<Tooltip.Trigger explains>
 		{#snippet child({ props })}
 			<!-- A stop of the Tab key though it does nothing pressed: the keyboard reads its tooltip there. -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->

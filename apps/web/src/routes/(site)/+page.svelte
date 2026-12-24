@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
+	import { largestPng, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
 	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
@@ -38,7 +39,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cardVote } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
-	import { PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
+	import { LINK_CARD, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO, TEXT_LINK } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
@@ -141,8 +142,9 @@
 	const BAND = 'py-16';
 	/** A plan's card leads to the plans on Pricing: its name's link stretches over the whole card, as a gallery card's does. */
 	const PLANS_HREF = `${PRICING_PATH}#plans`;
-	const PLAN_CARD = `${PAGE_CARD} hover:border-fg-muted relative flex flex-col gap-3 p-5 transition-colors`;
-	const STRETCHED = 'outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-focus-ring/50';
+	const PLAN_CARD = `${LINK_CARD} flex flex-col gap-3 p-4`;
+	const { free, supporter } = TIER_ENTITLEMENTS;
+	const STRETCHED = 'outline-none after:absolute after:inset-0';
 
 	let { data }: PageProps = $props();
 </script>
@@ -253,15 +255,15 @@
 	</div>
 	<div class="grid content-start gap-4 font-sans sm:grid-cols-2">
 		<section aria-labelledby="free-plan" class={PLAN_CARD}>
-			<h3 id="free-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Free</a></h3>
+			<h3 id="free-plan" class="font-semibold"><a href={PLANS_HREF} data-card-link class={STRETCHED}>Free</a></h3>
 			<p class="{PRICE_PANEL} justify-center"><span class="text-2xl font-semibold">$0</span></p>
-			<p class="text-fg-muted text-sm">Access to 3 cloud worlds with up to two editors each, and 4K PNG export.</p>
+			<p class="text-fg-muted text-sm">Access to {free.maxWorlds} cloud worlds with up to {free.maxEditors} editors each, and {largestPng(free)} PNG export.</p>
 		</section>
 		<section aria-labelledby="supporter-plan" class={PLAN_CARD}>
-			<h3 id="supporter-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Supporter</a></h3>
+			<h3 id="supporter-plan" class="font-semibold"><a href={PLANS_HREF} data-card-link class={STRETCHED}>Supporter</a></h3>
 			<p class="{PRICE_PANEL} justify-center"><span><span class="text-2xl font-semibold">{SUPPORTER_PRICE.month}</span> <span class="text-fg-muted text-sm">a month</span></span></p>
 			<p class="text-fg-muted text-sm">
-				Create 50 cloud worlds with up to ten editors each, plus SVG and 8K PNG export.
+				Create {supporter.maxWorlds} cloud worlds with up to {supporter.maxEditors} editors each, plus SVG and {largestPng(supporter)} PNG export.
 			</p>
 		</section>
 	</div>

@@ -6,11 +6,14 @@ import * as Y from 'yjs';
 import { z } from 'zod';
 import {
 	checkedDescription,
+	classChange,
 	describesAnew,
 	entityOf,
+	type FeatureClass,
 	InvalidCommandError,
 	type Session,
 	validId,
+	validName,
 	writeDescription,
 } from './commands';
 import type { Quarantined } from './read';
@@ -116,31 +119,38 @@ function keptValue(value: FieldValue | undefined): FieldValue | undefined {
 	return value;
 }
 
+/** What a thing's Details are edited to. What is left out stays as it is. */
+export interface DetailsChange {
+	id: string;
+	name?: string;
+	/** What a place or a route becomes: a village a town, a road a trail. */
+	becomes?: FeatureClass;
+	/** A value for each field that changes, or none for a field that is cleared. */
+	fields?: Readonly<Record<string, FieldValue | undefined>>;
+	description?: readonly DescriptionPart[];
+}
+
 /**
- * Writes a thing's Details at once: its fields' values and, where given, its description, as one
- * undo step. Everything is checked before anything is written, so a value that does not fit
- * leaves the thing as it was.
+ * Writes a thing's Details at once, as one undo step. Everything is checked before anything is
+ * written, so a value that does not fit leaves the thing as it was.
  */
 export function writeDetails(
 	session: Session,
-	{
-		id,
-		fields,
-		description,
-	}: {
-		id: string;
-		fields: Readonly<Record<string, FieldValue | undefined>>;
-		description?: readonly DescriptionPart[];
-	},
+	{ id, name, becomes, fields = {}, description }: DetailsChange,
 ): void {
 	const entity = entityOf(session.doc, id);
+	const named = name === undefined ? undefined : validName(name);
+	const renames = named !== undefined && named !== entity.get(ENTITY_KEYS.name);
+	const reclass = becomes && classChange(session.doc, id, becomes);
 	const values = Object.entries(fields)
 		.map(([field, value]) => [field, checkedFieldValue(id, field, value)] as const)
 		.filter(([field, kept]) => fieldChanges(entity, field, kept));
 	const parts = description && checkedDescription(description);
 	const describes = parts !== undefined && describesAnew(entity, parts);
-	if (values.length === 0 && !describes) return;
+	if (values.length === 0 && !describes && !renames && !reclass) return;
 	session.doc.transact(() => {
+		if (renames) entity.set(ENTITY_KEYS.name, named);
+		reclass?.();
 		for (const [field, kept] of values) writeField(entity, field, kept);
 		if (describes) writeDescription(entity, parts);
 	}, session.origin);

@@ -4,10 +4,12 @@ import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import DockedPart from '../testing/docked-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import StylePanelPart from '../testing/style-panel-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
+import { worldToScreen } from './view';
 
 function shown(): Editor {
 	const editor = new Editor(testWorld(), immediateEngine);
@@ -22,6 +24,27 @@ const TYPEFACES = ['sans', 'serif', 'hand'];
 const PARTS = ['Frame', 'Title', 'Compass', 'Scale bar', 'Legend'];
 
 describe('style panel', () => {
+	// Regression: the compass and the legend stand at the map's right, where the panel covered them,
+	// so their switches seemed to do nothing.
+	it('shows a decoration turned on beside the panel, and fits the canvas again once it closes', async () => {
+		await page.viewport(1280, 720);
+		const editor = new Editor(testWorld(), immediateEngine);
+		render(EditorPart, { component: DockedPart, editor });
+		await expect.element(panel()).toBeVisible();
+		await part('Compass').click();
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		const rose = editor.scene?.sheet?.marks.find(({ id }) => id === 'sheet/north');
+		if (!rose) throw new Error('no compass is drawn');
+		const canvas = page.getByRole('application', { name: 'Map canvas' }).element();
+		const roseX = () => worldToScreen(rose, editor.view, editor.bounds, editor.viewport).x;
+		const panelX =
+			panel().element().getBoundingClientRect().left - canvas.getBoundingClientRect().left;
+		expect(roseX()).toBeLessThan(panelX);
+		await page.getByRole('button', { name: 'Close style settings' }).click();
+		await expect.poll(roseX).toBeGreaterThan(panelX);
+		expect(editor.view).toMatchObject({ centerX: 0, magnification: 1 });
+	});
+
 	it('offers every style, each shown by its own paper, and the world’s own chosen', async () => {
 		shown();
 		for (const { name, id, palette } of STYLE_PACKS) {
@@ -31,6 +54,15 @@ describe('style panel', () => {
 		}
 		await expect.element(choice(DEFAULT_STYLE.name)).toBeChecked();
 		await expect.element(choice(parchmentStyle.name)).not.toBeChecked();
+	});
+
+	// Joined, the options of a group share one foot; these stand apart, each on its own.
+	it('holds the chosen style down, off its foot, where the others stand on theirs', async () => {
+		shown();
+		const shadowOf = (name: string) => getComputedStyle(choice(name).element()).boxShadow;
+		await expect.element(choice(DEFAULT_STYLE.name)).toBeChecked();
+		await expect.poll(() => shadowOf(DEFAULT_STYLE.name)).not.toContain('0px 2px 0px 0px');
+		expect(shadowOf(parchmentStyle.name)).toContain('0px 2px 0px 0px');
 	});
 
 	it('draws the world in the style chosen, one undo step each, and none for the style it has', async () => {

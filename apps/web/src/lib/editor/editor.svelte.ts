@@ -111,9 +111,10 @@ import {
 } from '@map/scene';
 import { RemoteChange } from '@map/sync';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
+import type { Attachment } from 'svelte/attachments';
 import { tellFailure } from '../errors/failures-told';
 import { notify } from '../notify';
-import { landFrame } from '../worlds/preview';
+import { landInView } from '../worlds/preview';
 import { starterStrokes } from '../worlds/starter';
 import type { OpenWorld } from '../worlds/worlds';
 import { BendEditing } from './bends.svelte';
@@ -148,7 +149,7 @@ import {
 	ZOOM_STEP,
 } from './config';
 import { deriveInput, worldBounds, worldFrame } from './derive-input';
-import type { Kind } from './details';
+import { type Kind, kindAs } from './details';
 import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
@@ -164,6 +165,7 @@ import {
 	nounOf,
 } from './names';
 import { PeakEditing } from './peak-editing.svelte';
+import { asSet, nameStep, readable, readableNames } from './readable-names';
 import { strokeCrossesWater } from './route-ground';
 import {
 	drawnRoutes,
@@ -180,6 +182,7 @@ import { STAGES, type StageId, stageById } from './stages';
 import {
 	POLITY_MODES,
 	type PolityMode,
+	stagePoints,
 	type ToolDef,
 	type ToolId,
 	toolById,
@@ -194,13 +197,19 @@ import {
 	centeredView,
 	clampMagnification,
 	clampToBounds,
+	clearMiddle,
+	clearOf,
 	contains,
 	fitPixelsPerMeter,
+	homeMagnification,
+	isFitted,
+	leastMagnification,
 	type Point,
 	pixelsPerMeter,
 	screenToWorld,
 	type View,
 	type Viewport,
+	viewAbout,
 	viewAcross,
 	viewOf,
 	worldToScreen,
@@ -627,14 +636,18 @@ export class Editor {
 	roomiest = $state.raw<{ id: string; at: Point }>();
 	/** Each of them by its id: the outline and the names' tags look them up by the hundred. */
 	#entityById = $derived(new Map(this.entities.map((entity) => [entity.id, entity])));
+	/** The names in hand: one being typed again, moved with its place, pointed elsewhere or dragged. */
+	#inHand = $derived.by((): (string | undefined)[] => {
+		const naming = this.naming;
+		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
+		return [renamed, this.pointGhost?.moving, this.placingId, this.nameHold?.id];
+	});
 	/**
 	 * The ids of the names whose labels are not drawn for now, as one text: the same names give
 	 * the same text, so what reads the set below is not told of a change while they are.
 	 */
 	#hiddenIds = $derived.by(() => {
-		const naming = this.naming;
-		const renamed = naming && 'entityId' in naming ? naming.entityId : undefined;
-		const ids = [renamed, this.pointGhost?.moving, this.placingId, this.nameHold?.id];
+		const ids = [...this.#inHand, this.#enlargedId];
 		return ids.filter((id) => id !== undefined).join(ID_BREAK);
 	});
 	#hiddenLabels = $derived(new Set(this.#hiddenIds === '' ? [] : this.#hiddenIds.split(ID_BREAK)));
@@ -702,6 +715,16 @@ export class Editor {
 	#brushPx = $state({ paints: BRUSH_DEFAULT_PX, draws: ROUTE_BRUSH_DEFAULT_PX });
 	view = $state.raw<View>({ centerX: 0, centerY: 0, magnification: HOME_MAGNIFICATION });
 	viewport = $state.raw<Viewport>(UNMEASURED);
+	/** The panel open on the canvas's right, if any. The canvas measures how much of it the panel covers. */
+	dock = $state.raw<HTMLElement>();
+	/** Attached to each panel that opens there. */
+	readonly docks: Attachment<HTMLElement> = (panel) => {
+		this.dock = panel;
+		return () => {
+			// The panel that takes this one's place may have opened already.
+			if (this.dock === panel) this.dock = undefined;
+		};
+	};
 	/** The view the world opened with: a view still this one has not been moved. */
 	#home: View;
 	/** Whether the world's land is still to be brought into view (`frameLand`). */
@@ -1503,20 +1526,34 @@ export class Editor {
 	}
 
 	/**
-	 * Saves what a thing's Details were edited to, its fields and its description together, as one
-	 * undo step. A field given no value is taken away; a description left out is left as it is.
-	 * Says whether they were saved: none of it is where any of it does not fit.
+	 * Saves what a thing's Details were edited to as one undo step: its name, the class it becomes,
+	 * its fields and its description. A field given no value is taken away; what is left out is
+	 * left as it is. Says whether they were saved: none of it is where any of it does not fit.
 	 */
 	saveDetails(
 		id: string,
 		{
+			name,
+			classId,
 			fields,
 			description,
-		}: { fields: Record<string, FieldValue | undefined>; description?: readonly DescriptionPart[] },
+		}: {
+			name?: string;
+			classId?: string;
+			fields: Record<string, FieldValue | undefined>;
+			description?: readonly DescriptionPart[];
+		},
 	): boolean {
-		if (!this.canEdit) return false;
+		const entity = this.entity(id);
+		if (!entity || !this.canEdit) return false;
+		const kind =
+			classId === undefined ? undefined : kindAs(this.content, this.kindOf(entity), classId);
+		const becomes =
+			kind && classId !== undefined && (isPoint(kind.type) || isLine(kind.type))
+				? { kind: kind.type, classId }
+				: undefined;
 		try {
-			writeDetails(this.world.session, { id, fields, description });
+			writeDetails(this.world.session, { id, name, becomes, fields, description });
 			return true;
 		} catch (error) {
 			if (error instanceof InvalidCommandError) return false;
@@ -1739,9 +1776,27 @@ export class Editor {
 			this.view.magnification < OVERVIEW_BELOW_MAGNIFICATION,
 	);
 
+	/** The scale names are worked out at: it changes in steps, so a zoom works them out seldom. */
+	#nameStep = $derived(nameStep(this.pixelsPerMeter));
+
+	/** The names the map draws outside its overview: those of places large enough to read. */
+	readonly names: readonly LabelItem[] = $derived.by(() => {
+		const { labels = [], marks = [], terrain } = this.scene ?? {};
+		return readableNames(labels, {
+			faces: this.faces,
+			pixelsPerMeter: this.#nameStep,
+			liftPerM: terrain?.liftPerM ?? 0,
+			marks: marks.flatMap((mark) => {
+				const id = mark.provenance[0] ?? '';
+				if (!this.#pointById.has(id)) return [];
+				return [{ id, ...this.markPage(mark), reachM: markReachM(mark) }];
+			}),
+		});
+	});
+
 	/** The names the map shows at this magnification: those that can be pointed at, where they are read. */
 	get shownLabels(): readonly LabelItem[] {
-		return (this.overviewShown ? this.scene?.overview : this.scene?.labels) ?? [];
+		return (this.overviewShown ? this.scene?.overview : this.names) ?? [];
 	}
 
 	/**
@@ -1762,8 +1817,8 @@ export class Editor {
 		const labels = this.shownLabels;
 		const liftPerM = this.scene?.terrain.liftPerM ?? 0;
 		const hidden = this.hiddenLabels;
-		// A name the map has no room for, drawn faded over it, is pointed at first.
-		for (const label of this.crowdedLabels) {
+		// The selected name, and one the map has no room for, are drawn over the rest.
+		for (const label of [...this.chosenLabels, ...this.crowdedLabels]) {
 			const face = this.faces?.get(label.face as FaceId);
 			if (
 				labelCovers(label, face, liftPerM, page) &&
@@ -1809,8 +1864,8 @@ export class Editor {
 
 	/**
 	 * The names whose labels are not drawn for now, by their entities' ids: one while it is typed
-	 * over it, a settlement's while the settlement is dragged to another place, and an area's
-	 * while it is taken to another: each label goes where it is let go.
+	 * over it, a settlement's while the settlement is dragged to another place, an area's while it
+	 * is taken to another, and the selected one's while it is drawn larger in its place.
 	 */
 	get hiddenLabels(): ReadonlySet<string> {
 		return this.#hiddenLabels;
@@ -1930,11 +1985,28 @@ export class Editor {
 		];
 	}
 
-	/** The labels of what is selected, each of a long line's: they are lit with its outline. */
-	get chosenLabels(): readonly LabelItem[] {
+	/**
+	 * The labels of what is selected, each of a long line's: they are lit with its outline, and
+	 * large enough to read at any magnification, where the overview leaves the name out too.
+	 */
+	readonly chosenLabels: readonly LabelItem[] = $derived.by(() => {
 		const id = this.selectedId ?? this.#selectedRoute?.entityId;
-		if (id === undefined) return [];
-		return this.shownLabels.filter(({ provenance }) => provenance[0] === id);
+		if (id === undefined || this.#inHand.includes(id) || !stagePoints(this.#stage)) return [];
+		const own = ({ provenance }: LabelItem) => provenance[0] === id;
+		const shown = this.shownLabels.filter(own);
+		const labels = shown.length > 0 ? shown : (this.scene?.labels ?? []).filter(own);
+		return labels.map((label) => (asSet(label) === label ? this.#readable(label) : label));
+	});
+
+	/** The selected name, while it is drawn larger than the map shows it. */
+	#enlargedId = $derived.by(() => {
+		const larger = this.chosenLabels.find((label) => !this.shownLabels.includes(label));
+		return larger?.provenance[0];
+	});
+
+	/** A label large enough to read, whatever it names. */
+	#readable(label: LabelItem): LabelItem {
+		return readable(label, this.faces, this.#nameStep);
 	}
 
 	/** The round a name on open water reaches over, as it is outlined while it is drawn. */
@@ -2025,10 +2097,19 @@ export class Editor {
 			this.openDetails(id);
 	}
 
-	/** The part of the page the canvas shows, less a margin: what is drawn inside it is in view. */
+	/** The part of the page the canvas shows beside an open panel. */
+	get pageShown(): Bounds {
+		return this.#pageWithin(0);
+	}
+
+	/** The same less a margin: what is drawn inside it is in view. */
 	private get pageInView(): Bounds {
-		const { widthPx, heightPx } = this.viewport;
-		const margin = Math.min(REVEAL_MARGIN_PX, widthPx / 2, heightPx / 2);
+		return this.#pageWithin(REVEAL_MARGIN_PX);
+	}
+
+	#pageWithin(marginPx: number): Bounds {
+		const { widthPx, heightPx } = clearOf(this.viewport);
+		const margin = Math.min(marginPx, widthPx / 2, heightPx / 2);
 		const from = screenToWorld({ x: margin, y: margin }, this.view, this.bounds, this.viewport);
 		const to = screenToWorld(
 			{ x: widthPx - margin, y: heightPx - margin },
@@ -2039,9 +2120,9 @@ export class Editor {
 		return { minX: from.x, minY: from.y, maxX: to.x, maxY: to.y };
 	}
 
-	/** Puts a point of the page in the middle of the canvas. */
-	private centerOn(page: Point): void {
-		this.view = clampToBounds({ ...this.view, centerX: page.x, centerY: page.y }, this.bounds);
+	/** Puts a point of the page in the middle of the canvas beside an open panel. */
+	private centerOn(page: Point, magnification = this.view.magnification): void {
+		this.view = viewAbout(page, magnification, this.bounds, this.viewport);
 	}
 
 	/** Moves the map no farther than brings a point of the page into view. */
@@ -2091,8 +2172,20 @@ export class Editor {
 			return;
 		}
 		this.select(id);
-		const label = isPoint(entity.type) ? undefined : this.nameLabel(id);
-		this.centerOn(label ? this.labelPage(label) : this.pageOf(this.standing(entity)));
+		const label = this.nameLabel(id);
+		const page =
+			label && !isPoint(entity.type) ? this.labelPage(label) : this.pageOf(this.standing(entity));
+		this.centerOn(page, this.#readableMagnification(label));
+	}
+
+	/**
+	 * How close to go to a place whose name was found: close enough to read it, and the names
+	 * round it, or no closer than now where it can be read already.
+	 */
+	#readableMagnification(label: LabelItem | undefined): number {
+		const { magnification } = this.view;
+		if (label && this.#readable(label) === label) return magnification;
+		return Math.max(magnification, homeMagnification(this.bounds, this.viewport));
 	}
 
 	/** Selects what a name names and brings it into view: a road's name by its road. */
@@ -2565,6 +2658,12 @@ export class Editor {
 			: this.#routeById.get(this.selectedRouteId);
 	}
 
+	/** Types another name for what the bar acts on, or a first one for a road without a name: its key's action. */
+	renameBar(): void {
+		if (this.barRoute !== undefined) this.renameRoute(this.barRoute);
+		else if (this.barName) this.rename(this.barName.id);
+	}
+
 	/** Hides the name the bar acts on, or shows it again: its key's action. */
 	toggleBarName(): void {
 		const name = this.barName;
@@ -2610,9 +2709,11 @@ export class Editor {
 	 * and bottom of its label where the map sets one, else of where it stands.
 	 */
 	nameBarAt(entity: NamedEntity): { x: number; top: number; bottom: number } {
+		const own = nameLabelId(entity.id);
 		const label =
+			this.chosenLabels.find(({ id }) => id === own) ??
 			this.nameLabel(entity.id) ??
-			(this.crowded?.id === entity.id ? this.crowded.labels[0] : undefined);
+			(this.crowded?.id === entity.id ? this.crowdedLabels[0] : undefined);
 		if (label) {
 			const liftPerM = this.scene?.terrain.liftPerM ?? 0;
 			const anchorY = label.y - label.heightM * liftPerM;
@@ -2711,17 +2812,18 @@ export class Editor {
 
 	/** Labels drawn over the map that are not on it, or not yet: a name in hand, where it would stand. */
 	get previewLabels(): readonly LabelItem[] {
-		return this.nameHold?.hold?.labels ?? [];
+		return (this.nameHold?.hold?.labels ?? []).map((label) => this.#readable(label));
 	}
 
 	/**
 	 * The labels of the bar's name while the map has no room for it, where it would stand put by
 	 * hand: drawn faded, to be taken in hand and put there or elsewhere.
 	 */
-	get crowdedLabels(): readonly LabelItem[] {
+	readonly crowdedLabels: readonly LabelItem[] = $derived.by(() => {
 		const crowded = this.crowded;
-		return crowded && crowded.id === this.barName?.id ? crowded.labels : [];
-	}
+		if (!crowded || crowded.id !== this.barName?.id) return [];
+		return crowded.labels.map((label) => this.#readable(label));
+	});
 
 	/**
 	 * Finds where the bar's name would stand put by hand, while the map has no room for it: a
@@ -3533,9 +3635,8 @@ export class Editor {
 		this.brushPx = Math.min(BRUSH_MAX_PX, Math.max(BRUSH_MIN_PX, finestPx, stepped));
 	}
 
-	zoomBy(factor: number, screen?: Point): void {
-		const anchor = screen ?? { x: this.viewport.widthPx / 2, y: this.viewport.heightPx / 2 };
-		this.view = zoomAt(this.view, factor, anchor, this.bounds, this.viewport);
+	zoomBy(factor: number, screen: Point = clearMiddle(this.viewport)): void {
+		this.view = zoomAt(this.view, factor, screen, this.bounds, this.viewport);
 	}
 
 	zoomIn(): void {
@@ -3547,7 +3648,7 @@ export class Editor {
 	}
 
 	fitWorld(): void {
-		this.view = centeredView(this.bounds);
+		this.view = viewOf(this.bounds, this.bounds, this.viewport);
 	}
 
 	/** The faces labels are set in, once read: what tells a label too small to read, and so not drawn. */
@@ -3560,10 +3661,27 @@ export class Editor {
 		this.bringNamesInReach();
 	}
 
-	/** The canvas has been measured, or has changed size. */
+	/**
+	 * The canvas has been measured, has changed size, or has had a panel open or close over it. A
+	 * world fitted to the canvas is fitted again, so its edges stay in sight beside the panel.
+	 */
 	resize(viewport: Viewport): void {
+		const wasFitted = isFitted(this.view, this.bounds, this.viewport);
 		this.viewport = viewport;
+		const refit = wasFitted && !isFitted(this.view, this.bounds, viewport);
+		if (refit || this.view.magnification < leastMagnification(this.bounds, viewport)) {
+			this.fitWorld();
+		}
+		this.openCloser();
 		this.frameLand();
+	}
+
+	/** Opens a world with nowhere it was last looked at close enough to read the names put on it. */
+	private openCloser(): void {
+		if (!this.#landUnseen || this.view !== this.#home) return;
+		const { centerX, centerY } = centeredView(this.bounds);
+		this.centerOn({ x: centerX, y: centerY }, homeMagnification(this.bounds, this.viewport));
+		this.#home = this.view;
 	}
 
 	/** Paints the world's starter continent (PLAN D119) as one undo step, and frames it in view. */
@@ -3577,7 +3695,7 @@ export class Editor {
 
 	/**
 	 * Brings the world's land into view, once, for a world that opened with nowhere it was last
-	 * looked at: framed as its card frames it, once its first map says where the land lies and the
+	 * looked at: as close as shows all of it, once its first map says where the land lies and the
 	 * canvas has a size. A world with no land stays at its middle, and a view moved meanwhile stays.
 	 */
 	private frameLand(): void {
@@ -3585,7 +3703,7 @@ export class Editor {
 		if (!this.#landUnseen || !scene || viewport === UNMEASURED) return;
 		if (this.sceneRevision < this.#landSince) return;
 		this.#landUnseen = false;
-		const land = landFrame(scene);
+		const land = landInView(scene);
 		if (land && this.view === this.#home)
 			this.#home = this.view = viewOf(land, this.bounds, viewport);
 		this.bringNamesInReach();

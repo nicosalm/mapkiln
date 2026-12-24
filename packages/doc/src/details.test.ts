@@ -1,8 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import {
 	createSession,
 	drawRoute,
+	type FeatureClass,
 	InvalidCommandError,
 	nameRoute,
 	placePoint,
@@ -316,5 +318,94 @@ describe('the fields a world defines for itself', () => {
 				scope: { type: 'settlement' },
 			}),
 		).toThrow(InvalidCommandError);
+	});
+
+	const holtOf = (doc: Y.Doc) => {
+		const { entities, points, quarantined } = readWorld(doc);
+		expect(quarantined).toEqual([]);
+		const own = ({ id }: { id: string }) => id === 'e_holt';
+		return { entity: entities.find(own), point: points.find(own) };
+	};
+
+	it('renames a town and makes it a city together with its fields, in one undo step', () => {
+		const { doc, session } = world();
+		drawRoute(session, {
+			featureId: 'f_road',
+			classId: 'road',
+			path: Float64Array.from([100_000, 0, 300_000, 0]),
+			corridorM: 10_000,
+			from: { point: 'e_holt' },
+			to: { point: 'e_wick' },
+		});
+		const before = holtOf(doc);
+		const { routes } = readWorld(doc);
+		const steps = session.undo.undoStack.length;
+		writeDetails(session, {
+			id: 'e_holt',
+			name: '  Holtbury ',
+			becomes: { kind: 'settlement', classId: 'city' },
+			fields: { population: { number: 90_000 } },
+		});
+		expect(holtOf(doc)).toEqual({
+			entity: { ...before.entity, name: 'Holtbury', fields: { population: { number: 90_000 } } },
+			point: { ...before.point, classId: 'city' },
+		});
+		// The road still leads to it.
+		expect(readWorld(doc).routes).toEqual(routes);
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		session.undo.undo();
+		expect(holtOf(doc)).toEqual(before);
+	});
+
+	it('makes a town a landmark and a town again, keeping what its Details hold', () => {
+		const { doc, session } = world();
+		writeDetails(session, { id: 'e_holt', fields: { population: { number: 1200 } } });
+		const before = holtOf(doc);
+		writeDetails(session, { id: 'e_holt', becomes: { kind: 'site', classId: 'landmark' } });
+		expect(holtOf(doc)).toEqual({
+			entity: { ...before.entity, type: 'site' },
+			point: { ...before.point, kind: 'site', classId: 'landmark' },
+		});
+		writeDetails(session, { id: 'e_holt', becomes: { kind: 'settlement', classId: 'town' } });
+		expect(holtOf(doc)).toEqual(before);
+	});
+
+	it('changes nothing where any of the name, the class or a field does not fit', () => {
+		const { doc, session } = world();
+		const before = holtOf(doc);
+		const fits = {
+			id: 'e_holt',
+			name: 'Holtbury',
+			becomes: { kind: 'settlement', classId: 'city' } as FeatureClass,
+			fields: { ruler: { text: 'Lady Wren' } },
+		};
+		for (const misfit of [
+			{ name: '   ' },
+			{ becomes: { kind: 'settlement', classId: '' } as FeatureClass },
+			{ becomes: { kind: 'route', classId: 'road' } as FeatureClass },
+			{ fields: { ruler: { text: 'x'.repeat(MAX_FIELD_TEXT_LENGTH + 1) } } },
+		]) {
+			expect(() => writeDetails(session, { ...fits, ...misfit })).toThrow(InvalidCommandError);
+			expect(holtOf(doc)).toEqual(before);
+		}
+	});
+
+	it('reads as one of the two where two people change what a place is at once', () => {
+		const { doc, session } = world();
+		const other = new Y.Doc();
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		writeDetails(session, { id: 'e_holt', becomes: { kind: 'settlement', classId: 'city' } });
+		writeDetails(createSession(other, 'user_b'), {
+			id: 'e_holt',
+			becomes: { kind: 'site', classId: 'landmark' },
+		});
+		Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+		Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+		const { entity, point } = holtOf(doc);
+		expect(holtOf(other)).toEqual({ entity, point });
+		expect([
+			['settlement', 'settlement', 'city'],
+			['site', 'site', 'landmark'],
+		]).toContainEqual([entity?.type, point?.kind, point?.classId]);
 	});
 });

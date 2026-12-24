@@ -202,6 +202,48 @@ describe('a thing’s Details', () => {
 		await expect.poll(() => details().element().textContent).toContain('12,500');
 	});
 
+	it('renames a village and makes it a town, its title showing both before they are saved', async () => {
+		const editor = await shown();
+		const steps = editor.world.session.undo.undoStack.length;
+		const title = () => details().getByRole('heading', { level: 2 }).element();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		await details().getByLabelText('Name', { exact: true }).fill('Holtbury');
+		await details().getByRole('button', { name: 'Type' }).click();
+		await page.getByRole('menuitemradio', { name: 'Town' }).click();
+		await expect.poll(() => title().textContent?.trim()).toBe('Holtbury');
+		await expect.poll(() => title().previousElementSibling?.textContent).toBe('Town');
+		expect((await axe.run(document.body, rules)).violations).toEqual([]);
+		expect(editor.entity('e_holt')?.name).toBe('Holt');
+		await details().getByLabelText('Population').fill('4200');
+		await details().getByRole('button', { name: 'Save' }).click();
+		expect(editor.entity('e_holt')).toMatchObject({
+			name: 'Holtbury',
+			fields: { population: { number: 4200 } },
+		});
+		expect(editor.points.find(({ id }) => id === 'e_holt')?.classId).toBe('town');
+		expect(editor.world.session.undo.undoStack.length).toBe(steps + 1);
+		editor.undo();
+		expect(editor.entity('e_holt')?.name).toBe('Holt');
+		expect(editor.points.find(({ id }) => id === 'e_holt')?.classId).toBe('village');
+	});
+
+	it('saves no thing without a name, and leaves the name and the type as they were on Cancel', async () => {
+		const editor = await shown();
+		await details().getByRole('button', { name: 'Edit' }).click();
+		const name = details().getByLabelText('Name', { exact: true });
+		await name.fill('  ');
+		await expect.element(details().getByText('Enter a name.')).toBeVisible();
+		await expect.element(details().getByRole('button', { name: 'Save' })).toBeDisabled();
+		await name.fill('Holtbury');
+		await details().getByRole('button', { name: 'Type' }).click();
+		await page.getByRole('menuitemradio', { name: 'Landmark' }).click();
+		await details().getByRole('button', { name: 'Cancel' }).click();
+		await expect
+			.element(details().getByRole('heading', { name: 'Holt', exact: true }))
+			.toBeVisible();
+		expect(editor.entity('e_holt')).toMatchObject({ name: 'Holt', type: 'settlement' });
+	});
+
 	it('says a number field holds no number, and saves nothing until it does', async () => {
 		const editor = await shown();
 		await details().getByRole('button', { name: 'Edit' }).click();

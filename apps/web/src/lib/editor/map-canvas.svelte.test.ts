@@ -172,10 +172,30 @@ describe('map canvas, naming', () => {
 		focusCanvas();
 		await userEvent.keyboard('{ArrowRight}');
 		const host = canvas().element();
-		await expect.poll(() => getComputedStyle(host).outlineWidth).toBe('2px');
+		await expect.poll(() => getComputedStyle(host).outline).toMatch(/^2px solid /);
 		const inner = getComputedStyle(host, '::after');
 		expect(inner.borderTopWidth).toBe('2px');
 		expect(inner.borderTopColor).not.toBe(getComputedStyle(host).outlineColor);
+	});
+
+	// Regression: a blue ring stood round the whole map from the moment a name was typed, though the
+	// mouse had begun the name and went on being used.
+	it('shows no ring after a name the mouse began, until a key moves the map’s pointer', async () => {
+		const editor = await shown();
+		const host = canvas().element();
+		const ring = () => getComputedStyle(host).outlineStyle;
+		const on = editor.screenOf(BARE);
+		pointer('pointerdown', host, on);
+		pointer('pointerup', host, on);
+		await expect.element(field('Name this land')).toHaveFocus();
+		await userEvent.keyboard('Aldmark{Enter}');
+		await expect.element(canvas()).toHaveFocus();
+		expect(ring()).toBe('none');
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.poll(ring).toBe('solid');
+		pointer('pointermove', host, on);
+		await expect.poll(ring).toBe('none');
+		await expect.element(canvas()).toHaveFocus();
 	});
 
 	it('moves the map under the pointer at the canvas’s edge, so the pointer reaches all of it', async () => {

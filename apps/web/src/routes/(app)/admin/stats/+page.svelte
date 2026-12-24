@@ -146,7 +146,8 @@
 
 	const TABLE = 'w-full';
 	const HEAD = 'text-fg-muted border-b text-left';
-	const CELL = 'py-2 pr-6 align-baseline';
+	/** A cell of names: these share the width the figures leave, so a table fits a phone, and long names are cut short. */
+	const CELL = 'max-w-0 py-2 pr-6 align-baseline';
 	const NUMBER = 'py-2 text-right align-baseline whitespace-nowrap tabular-nums';
 	const LINK = 'underline underline-offset-2';
 	/** A name cut to one line where long: the account's or world's own page shows it whole. */
@@ -161,7 +162,7 @@
 {#snippet explained(figure: Figure)}
 	{#if figure.explains}
 		<Tooltip.Root>
-			<Tooltip.Trigger>
+			<Tooltip.Trigger explains>
 				{#snippet child({ props })}
 					<button
 						{...props}
@@ -251,8 +252,8 @@
 					<table class={TABLE}>
 						<thead>
 							<tr class={HEAD}>
-								<th scope="col" class="{CELL} font-normal">World</th>
-								<th scope="col" class="{CELL} font-normal">Owner</th>
+								<th scope="col" class="{CELL} w-1/2 font-normal">World</th>
+								<th scope="col" class="{CELL} w-1/2 font-normal">Owner</th>
 								<th scope="col" class="{NUMBER} pr-6 font-normal">Size</th>
 								<th scope="col" class="{NUMBER} font-normal">Of {formatBytes(WORLD_MAX_BYTES)}</th>
 							</tr>
@@ -262,12 +263,12 @@
 								<tr>
 									<td class={CELL}>
 										<span class="flex items-center">
-											<span class="{CUT} max-w-48">{world.name}</span>
+											<span class={CUT}>{world.name}</span>
 											{#if world.deletedAt}<span class={TAG}>In the trash</span>{/if}
 										</span>
 									</td>
 									<td class={CELL}>
-										<a href="/admin/accounts/{world.ownerId}" class="{LINK} {CUT} max-w-40">{world.ownerName ?? world.ownerEmail ?? UNNAMED}</a>
+										<a href="/admin/accounts/{world.ownerId}" class="{LINK} {CUT}">{world.ownerName ?? world.ownerEmail ?? UNNAMED}</a>
 									</td>
 									<td class="{NUMBER} pr-6">{formatBytes(world.docBytes)}</td>
 									<td class={NUMBER}>{shareOfLimit(world.docBytes)}</td>
@@ -288,7 +289,7 @@
 					<table class={TABLE}>
 						<thead>
 							<tr class={HEAD}>
-								<th scope="col" class="{CELL} font-normal">Account</th>
+								<th scope="col" class="{CELL} w-full font-normal">Account</th>
 								<th scope="col" class="{NUMBER} font-normal">Karma</th>
 							</tr>
 						</thead>
@@ -296,7 +297,7 @@
 							{#each stats.mostKarma as account (account.id)}
 								<tr>
 									<td class={CELL}>
-										<a href="/admin/accounts/{account.id}" class="{LINK} {CUT} max-w-64">{account.name ?? account.email ?? UNNAMED}</a>
+										<a href="/admin/accounts/{account.id}" class="{LINK} {CUT}">{account.name ?? account.email ?? UNNAMED}</a>
 									</td>
 									<td class={NUMBER}>{count(account.karma)}</td>
 								</tr>

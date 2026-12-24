@@ -38,23 +38,52 @@ export function largestAllowed(allowance: ExportAllowance): ImageSize | undefine
 /** The plan that lifts a limit of the free tier, as the pricing page names it. */
 const PAID_PLANS = TIER_LABELS.supporter;
 
-/** Why a size is held back from whoever is exporting. */
+/** A limit an export has met. */
+export interface Limit {
+	/** Why, in a sentence. */
+	why: string;
+	/** Whether it is one a plan would lift that the person does not have, so Pricing is worth a link. */
+	upgradable: boolean;
+}
+
+const ON_OWNERS_PLAN = ', on the owner’s plan';
+
+/**
+ * Why a size is held back from whoever is exporting. `own` is what the plan of someone in
+ * another's world allows them, once it is read: whoever has it already is not offered it again.
+ */
 export function sizeHeldBack(
 	size: ImageSize,
 	allowance: ExportAllowance,
 	exporter: Exporter,
-): string {
+	own?: ExportAllowance,
+): Limit {
+	const largest = largestAllowed(allowance);
 	if (exporter === 'visitor') {
-		const largest = largestAllowed(allowance);
-		return largest
+		const why = largest
 			? `Visitors export up to ${largest.label}.`
 			: 'Image export is not available to visitors.';
+		return { why, upgradable: false };
 	}
-	return `${size.label} comes with ${PAID_PLANS}${exporter === 'member' ? ', on the owner’s plan' : ''}.`;
+	if (exporter === 'member' && (!own || sizeAllowed(own, size))) {
+		const most = largest ? `images up to ${largest.label}` : 'no images';
+		return { why: `The plan of this world’s owner allows ${most}.`, upgradable: false };
+	}
+	const whose = exporter === 'member' ? ON_OWNERS_PLAN : '';
+	return { why: `${size.label} comes with ${PAID_PLANS}${whose}.`, upgradable: true };
 }
 
-/** Why SVG is held back from whoever is exporting. */
-export function svgHeldBack(exporter: Exporter): string {
-	if (exporter === 'visitor') return 'SVG export is for members of this world.';
-	return `SVG export comes with ${PAID_PLANS}${exporter === 'member' ? ', on the owner’s plan' : ''}.`;
+/** Why SVG is held back from whoever is exporting, as `sizeHeldBack` says it of a size. */
+export function svgHeldBack(exporter: Exporter, own?: ExportAllowance): Limit {
+	if (exporter === 'visitor') {
+		return { why: 'SVG export is for members of this world.', upgradable: false };
+	}
+	if (exporter === 'member' && (!own || own.svg)) {
+		return {
+			why: 'The plan of this world’s owner does not include SVG export.',
+			upgradable: false,
+		};
+	}
+	const whose = exporter === 'member' ? ON_OWNERS_PLAN : '';
+	return { why: `SVG export comes with ${PAID_PLANS}${whose}.`, upgradable: true };
 }

@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { DEFAULT_CONTENT_PACK, SETTING_GROUPS, STYLE_PACKS } from '@map/packs';
 	import { TYPEFACES } from '@map/text';
+	import { largestPng, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
 	import { COMPASS } from '#lib/components/brand/scenes/compass.js';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
@@ -138,7 +139,7 @@
 			Every name has Details, a page beside the Outline with a description and facts such as its population or its
 			ruler. The arrow at a row’s left opens them, as does <ShortcutHint binding={SHORTCUTS.details} /> for the name
 			under the pointer or the one selected. Where nothing is written in them yet, a + in the arrow’s place opens them
-			ready to write in.
+			ready to write in. Press Edit to change the name as well, or to make a village a town or a road a trail.
 		</p>
 		<p>
 			In a description, type @ to mention another name on the map: the mention links to that name’s Details. Write
@@ -154,7 +155,7 @@
 			not fit on the map, duplicate names, large things with no name and empty Details. Next and Previous move between
 			issues, and Filter shows one kind.
 		</p>
-		<p>Find, at <ShortcutHint binding={SHORTCUTS.find} />, finds a name and brings it into view.</p>
+		<p>Find, at <ShortcutHint binding={SHORTCUTS.find} />, finds a name and brings it into view, close enough to read.</p>
 	</PolicySection>
 
 	<PolicySection id="style" title="Style">
@@ -182,12 +183,12 @@
 			image of the terrain.
 		</p>
 		<p>
-			Both are cropped to the land, in the style the world is drawn in and the light or dark theme on
-			screen. With the frame, the title, the compass, the scale bar or the legend turned on in Style, they show the
-			whole sheet. The legend lists the kinds of settlement and route the map uses.
+			A preview shows what you will get. Choose the full map, the land or the current view, and light or dark colors.
+			The full map includes the frame, the title, the compass, the scale bar and the legend where they are turned on in
+			Style. The legend lists the kinds of settlement and route the map uses.
 		</p>
 		<p>
-			The Free plan exports images up to 4K. SVG and 8K come with Supporter. Exports follow the world owner’s plan,
+			The Free plan exports images up to {largestPng(TIER_ENTITLEMENTS.free)}. SVG and {largestPng(TIER_ENTITLEMENTS.supporter)} come with Supporter. Exports follow the world owner’s plan,
 			whoever exports. What you may do with an export is set out in the <a href="/license">License</a>.
 		</p>
 		<p>

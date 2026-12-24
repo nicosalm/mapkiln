@@ -12,7 +12,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { MENU_WIDTH, PAGE_CARD, READOUT } from '#lib/styles/surfaces.js';
+	import { LINK_CARD, MENU_WIDTH, READOUT } from '#lib/styles/surfaces.js';
 	import { backupStatus } from './backup-status';
 	import type { Visibility } from './cloud';
 	import { relativeTime } from './relative-time';
@@ -77,10 +77,11 @@
 	);
 </script>
 
-<article class="{PAGE_CARD} hover:border-fg-muted group relative flex h-full flex-col transition-colors">
+<article class="{LINK_CARD} group flex h-full flex-col">
 	<a
 		href="/w/{world.id}"
-		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"
+		data-card-link
+		class="flex flex-1 flex-col rounded-lg outline-none"
 		onpointerenter={onrest}
 		onfocus={onrest}
 		onpointerleave={onleave}
@@ -107,7 +108,7 @@
 	{#if open}
 		<!-- A stop of the Tab key, so the keyboard can read the tooltip; it answers no press. -->
 		<Tooltip.Root>
-			<Tooltip.Trigger>
+			<Tooltip.Trigger explains>
 				{#snippet child({ props })}
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 					<span

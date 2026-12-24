@@ -4,7 +4,9 @@
 	page's column, with every thing it mentions a link to that thing's Details, and beside it what
 	the pack asks of its kind (a settlement's population, a realm's capital), the world's own
 	fields, and what points to it through a field (a settlement's constituents). Edit turns them
-	into fields to type in; Save writes them all as one undo step, Cancel leaves them as they were.
+	into fields to type in, with the name and, for a place or a road, its type first. The title
+	shows both as they are typed and chosen. Save writes everything as one undo step, and Cancel
+	leaves it as it was.
 	It is not modal: the map and the outline stay in reach, and another row's arrow shows that
 	thing's Details here. Someone who only views the world reads, with nothing to change.
 -->
@@ -13,7 +15,15 @@
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { type CustomField, type DescriptionPart, type FieldValue, MAX_CUSTOM_FIELDS, MAX_FIELD_TEXT_LENGTH, type NamedEntity } from '@map/doc';
+	import {
+		type CustomField,
+		type DescriptionPart,
+		type FieldValue,
+		MAX_CUSTOM_FIELDS,
+		MAX_FIELD_TEXT_LENGTH,
+		MAX_NAME_LENGTH,
+		type NamedEntity,
+	} from '@map/doc';
 	import type { NamedType } from '@map/engine';
 	import type { DetailField } from '@map/packs';
 	import type { FaceStyle } from '@map/text';
@@ -39,18 +49,20 @@
 		descriptionFits,
 		detailFieldsOf,
 		groundColorAt,
+		kindAs,
 		latitudeText,
 		numberText,
 		readableGround,
 		readNumber,
 		referencesTo,
 		titleLook,
+		typeChoices,
 		valueText,
 	} from './details';
 	import type { Editor } from './editor.svelte';
 	import { givePage, PAGE_FAMILY } from './faces';
 	import MentionEditor from './mention-editor.svelte';
-	import { capitalized, NAME_GROUPS } from './names';
+	import { capitalized, type MapThing, NAME_GROUPS, nounOf } from './names';
 	import ThingLink from './thing-link.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -64,10 +76,36 @@
 		italic: 'font-normal italic',
 	};
 	const NOT_A_NUMBER = 'Enter a number.';
+	const NO_NAME = 'Enter a name.';
+	const NAME_ID = 'details-name';
+	const TYPE_ID = 'details-type';
+
+	interface Editing {
+		id: string;
+		/** The name as typed, once it is typed in. */
+		name?: string;
+		/** The class chosen, once another is. */
+		classId?: string;
+		/** Each field's words as typed, by field id, for those typed in. */
+		typed: Record<string, string>;
+		/** Each field that names another thing as chosen, by field id, for those chosen. */
+		chosen: Record<string, FieldValue | undefined>;
+		description?: DescriptionPart[];
+	}
+
+	let editing = $state<Editing>();
 
 	const entity = $derived(editor.outlineOpen ? editor.entity(editor.detailsId) : undefined);
-	const kind = $derived(entity && editor.kindOf(entity));
-	const noun = $derived(entity ? editor.nounOfEntity(entity) : '');
+	const savedKind = $derived(entity && editor.kindOf(entity));
+	/** What it is, or what it has been chosen to become, so its title and its fields show that before it is saved. */
+	const kind = $derived(
+		savedKind && editing?.classId !== undefined ? kindAs(editor.content, savedKind, editing.classId) : savedKind,
+	);
+	const noun = $derived.by(() => {
+		if (!entity || !kind) return '';
+		return kind === savedKind ? editor.nounOfEntity(entity) : nounOf(editor.content, kind as MapThing);
+	});
+	const types = $derived(savedKind ? typeChoices(editor.content, savedKind) : []);
 	const fields = $derived(entity && kind ? detailFieldsOf(editor.content, editor.customFields, entity, kind) : []);
 	const filled = $derived(fields.filter((field) => entity?.fields?.[field.id]));
 	const references = $derived(entity ? referencesTo(editor.content, editor.entities, entity.id) : []);
@@ -94,16 +132,6 @@
 		givePage(editor.typeface);
 	});
 
-	interface Editing {
-		id: string;
-		/** Each field's words as typed, by field id, for those typed in. */
-		typed: Record<string, string>;
-		/** Each field that names another thing as chosen, by field id, for those chosen. */
-		chosen: Record<string, FieldValue | undefined>;
-		description?: DescriptionPart[];
-	}
-
-	let editing = $state<Editing>();
 	let adding = $state(false);
 	let removing = $state<CustomField>();
 	let shownId: string | undefined;
@@ -146,15 +174,20 @@
 			return typed !== undefined && typedValue(field, typed) === 'wrong';
 		}),
 	);
+	/** The name as it would be saved, while it is being typed. */
+	const typedName = $derived(editing?.name?.trim());
+	const nameless = $derived(typedName === '');
 	const changed = $derived(
 		editing !== undefined &&
-			(editing.description !== undefined ||
+			((typedName !== undefined && typedName !== entity?.name) ||
+				(editing.classId !== undefined && editing.classId !== savedKind?.classId) ||
+				editing.description !== undefined ||
 				Object.keys(editing.chosen).length > 0 ||
 				Object.entries(editing.typed).some(([id, words]) => words.trim() !== wordsOf(entity?.fields?.[id]))),
 	);
 
 	function save(): void {
-		if (!entity || !editing || wrong.length > 0) return;
+		if (!entity || !editing || wrong.length > 0 || nameless) return;
 		const values: Record<string, FieldValue | undefined> = { ...editing.chosen };
 		for (const field of fields) {
 			const typed = editing.typed[field.id];
@@ -166,7 +199,8 @@
 			notify.warning(DESCRIPTION_TOO_LONG);
 			return;
 		}
-		if (!editor.saveDetails(entity.id, { fields: values, description: editing.description })) {
+		const { classId, description } = editing;
+		if (!editor.saveDetails(entity.id, { name: typedName, classId, fields: values, description })) {
 			notify.error(couldNot('save the Details'));
 			return;
 		}
@@ -177,8 +211,8 @@
 	const addBlocked = $derived(
 		editor.customFields.length >= MAX_CUSTOM_FIELDS ? `A world holds ${MAX_CUSTOM_FIELDS} fields of its own at most.` : undefined,
 	);
-	/** Why Save cannot be pressed yet: a number field holds words. */
-	const saveBlocked = $derived(wrong[0] && `Enter a number in ${wrong[0].label}.`);
+	/** Why Save cannot be pressed yet: there is no name, or a number field holds words. */
+	const saveBlocked = $derived(nameless ? NO_NAME : wrong[0] && `Enter a number in ${wrong[0].label}.`);
 
 	// Where the world can no longer be edited (the stage changed, or the room says so) the page reads again.
 	$effect(() => {
@@ -261,6 +295,57 @@
 	</Tooltip.Root>
 {/snippet}
 
+<!-- The name and the type of what the Details are of, first among the fields. -->
+{#snippet identity(named: NamedEntity)}
+	<div class="flex flex-col gap-1">
+		<label for={NAME_ID} class="flex min-h-6 items-center text-sm">Name</label>
+		<Input
+			id={NAME_ID}
+			value={editing?.name ?? named.name}
+			maxlength={MAX_NAME_LENGTH}
+			autocomplete="off"
+			spellcheck={false}
+			aria-invalid={nameless ? true : undefined}
+			aria-describedby={nameless ? `${NAME_ID}-error` : undefined}
+			oninput={(event) => {
+				if (editing) editing.name = event.currentTarget.value;
+			}}
+			onkeydown={(event) => {
+				if (event.key === 'Enter') save();
+			}}
+		/>
+		{#if nameless}
+			<p id="{NAME_ID}-error" role="alert" class="text-danger-text text-xs">{NO_NAME}</p>
+		{/if}
+	</div>
+	{#if types.length > 0}
+		<div class="flex flex-col gap-1">
+			<label for={TYPE_ID} class="flex min-h-6 items-center text-sm">Type</label>
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} id={TYPE_ID} variant="field" class="w-full justify-between">
+							<span class="text-fg truncate">{types.find(({ classId }) => classId === kind?.classId)?.label}</span>
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="start" class="w-(--bits-dropdown-menu-anchor-width)">
+					<DropdownMenu.RadioGroup
+						value={kind?.classId}
+						onValueChange={(classId) => {
+							if (editing) editing.classId = classId;
+						}}
+					>
+						{#each types as each (each.classId)}
+							<DropdownMenu.RadioItem value={each.classId} closeOnSelect>{each.label}</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet control(field: DetailField)}
 	{#if field.type === 'entity'}
 		{@const choices = entity ? choicesFor(field, editor.entities, entity.id) : []}
@@ -326,7 +411,7 @@
 						style:font-family={`'${PAGE_FAMILY[editor.typeface]}', var(--font-family-site)`}
 						style:letter-spacing={look ? `${look.trackingEm}em` : undefined}
 					>
-						{entity.name}
+						{typedName || entity.name}
 					</h2>
 				</div>
 				<div class="ml-auto flex shrink-0 items-center gap-2">
@@ -386,6 +471,7 @@
 						</dl>
 						{#if editing}
 							<div class="flex flex-col gap-4">
+								{@render identity(entity)}
 								{#each fields as field (field.id)}
 									{@const custom = customFieldOf(editor.customFields, field.id)}
 									<div class="flex flex-col gap-1" data-field={field.id}>

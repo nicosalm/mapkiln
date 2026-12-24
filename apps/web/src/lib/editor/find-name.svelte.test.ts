@@ -1,4 +1,5 @@
 import '../../routes/layout.css';
+import { DEFAULT_TYPEFACE } from '@map/text';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -6,6 +7,7 @@ import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
+import { faces } from './faces';
 import FindName from './find-name.svelte';
 import type { Point } from './view';
 
@@ -118,6 +120,29 @@ describe('finding a name', () => {
 		const { x, y } = editor.labelMiddle(label);
 		expect(x).toBeCloseTo(editor.viewport.widthPx / 2, 0);
 		expect(y).toBeCloseTo(editor.viewport.heightPx / 2, 0);
+	});
+
+	// Regression: Find put a name in the middle of the map at whatever zoom the map was, where a
+	// small name was not drawn at all.
+	it('zooms in to a name too small to read, and stays there for a name that can be read', async () => {
+		const { editor } = await shown();
+		editor.faces = await faces(DEFAULT_TYPEFACE);
+		editor.fitWorld();
+		const go = async (typed: string, name: string) => {
+			await findButton().click();
+			await userEvent.type(field(), typed);
+			await option(name).click();
+		};
+		const far = editor.view.magnification;
+		await go('elder', 'Elderwood');
+		const near = editor.view.magnification;
+		expect(near).toBeGreaterThan(far);
+		await go('grey', 'Greywood');
+		expect(editor.view.magnification).toBe(near);
+		editor.zoomIn();
+		const closer = editor.view.magnification;
+		await go('elder', 'Elderwood');
+		expect(editor.view.magnification).toBe(closer);
 	});
 
 	it('selects the name clicked, and opens again empty', async () => {

@@ -15,12 +15,12 @@
 </script>
 
 <script lang="ts">
-	import { HELD } from '../../styles/surfaces.js';
+	import { HELD_IN_ROW, TILE } from '../../styles/surfaces.js';
 
 	let { label, tabs }: { label: string; tabs: readonly PageTab[] } = $props();
 
-	/** A key in a row of keys, as an option of a group is (`toggle.svelte`): on its foot until it is the view one is at. */
-	const TAB = `border-border-strong bg-tile shadow-foot hover:bg-tile-hover focus-visible:ring-ring/50 group/tab relative -ml-px inline-flex h-8 items-center gap-1.5 border px-3 font-sans text-sm font-medium whitespace-nowrap outline-none first:ml-0 first:rounded-l-lg last:rounded-r-lg focus-visible:z-10 focus-visible:ring-3 ${HELD}`;
+	/** A key in a row of keys, as an option of a group is (`toggle.svelte`): let into the row where it is the view one is at. */
+	const TAB = `border-border-strong bg-tile hover:bg-tile-hover group/tab relative -ml-px inline-flex h-8 items-center gap-1.5 border px-3 font-sans text-sm font-medium whitespace-nowrap outline-none first:ml-0 first:rounded-l-lg last:rounded-r-lg focus-visible:z-10 ${TILE} ${HELD_IN_ROW}`;
 	/** Muted beside a view's name; in the text's own color on the well, where muted would be too faint. */
 	const FIGURE = 'text-fg-muted group-aria-[current=page]/tab:text-fg tabular-nums';
 	const PRESSING = 'bg-fg text-surface text-2xs rounded-sm px-1.5 py-0.5 font-semibold tabular-nums';

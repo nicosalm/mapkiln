@@ -43,6 +43,14 @@ export const VERSIONS_PER_WORLD_PER_DAY = 100;
 /** Worlds an account may flag in a day (`private.flags_per_day()`). */
 export const FLAGS_PER_DAY = 5;
 
+/** Pixels in a K, as an export's size is sold. */
+const PX_PER_K = 1024;
+
+/** The largest image a plan exports, as its size is sold: "4K". Nothing where there is no limit. */
+export function largestPng({ exportPngPx }: Pick<Entitlements, 'exportPngPx'>): string | undefined {
+	return exportPngPx === null ? undefined : `${exportPngPx / PX_PER_K}K`;
+}
+
 /** What each tier holds, as the latest `entitlement_config` in the migrations gives it (PLAN D87). */
 export const TIER_ENTITLEMENTS: Record<Tier, Entitlements> = {
 	free: { maxWorlds: 3, maxEditors: 2, historyDays: 7, exportPngPx: 4096, features: [] },

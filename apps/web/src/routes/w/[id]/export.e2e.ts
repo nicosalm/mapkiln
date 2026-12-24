@@ -120,10 +120,9 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 	const image = page.getByRole('dialog', { name: 'Export image' });
 	const eightK = image.getByRole('radio', { name: '8K' });
 	await expect(eightK).toHaveAttribute('aria-disabled', 'true');
-	await eightK.hover();
-	await expect(
-		page.locator('[data-slot="tooltip-content"]').filter({ hasText: '8K comes with Supporter.' }),
-	).toBeVisible();
+	// The dialog itself says why, where a touch screen would open no tooltip.
+	await expect(eightK).toHaveAccessibleDescription(/^8K comes with Supporter\./);
+	await expect(image.getByText('8K comes with Supporter.')).toBeVisible();
 	await eightK.click({ force: true });
 	await expect(image.getByRole('radio', { name: '4K' })).toBeChecked();
 	await image.getByRole('button', { name: 'Cancel' }).click();

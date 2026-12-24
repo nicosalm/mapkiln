@@ -1,5 +1,13 @@
 import type { Bounds } from '@map/scene';
-import { FIT_FILL, MAX_MAGNIFICATION, MIN_MAGNIFICATION, WORLD } from './config';
+import {
+	FIT_FILL,
+	HOME_MAGNIFICATION,
+	HOME_PIXELS_PER_MM,
+	MAX_MAGNIFICATION,
+	METERS_PER_MM,
+	MIN_MAGNIFICATION,
+	WORLD,
+} from './config';
 
 export interface View {
 	centerX: number;
@@ -10,6 +18,8 @@ export interface View {
 export interface Viewport {
 	widthPx: number;
 	heightPx: number;
+	/** How much of the canvas an open panel covers, measured from the canvas's right edge. */
+	coveredPx?: number;
 }
 
 export interface Point {
@@ -25,18 +35,79 @@ export function centeredView(bounds: Bounds, magnification = 1): View {
 	};
 }
 
-/** The view that shows all of a part of the world, as close as the canvas allows. */
-export function viewOf(part: Bounds, world: Bounds, viewport: Viewport): View {
+/**
+ * A panel that leaves less than this share of the canvas clear is ignored. On a phone the outline
+ * covers most of the map, and nothing useful fits beside it.
+ */
+const LEAST_CLEAR_SHARE = 0.5;
+
+/** The part of the canvas beside an open panel, which is where the map is fitted and centered. */
+export function clearOf({ widthPx, heightPx, coveredPx = 0 }: Viewport): Viewport {
+	const clearPx = widthPx - coveredPx;
+	return { widthPx: clearPx < widthPx * LEAST_CLEAR_SHARE ? widthPx : clearPx, heightPx };
+}
+
+/** The middle of the clear part of the canvas, in pixels. */
+export function clearMiddle(viewport: Viewport): Point {
+	const { widthPx, heightPx } = clearOf(viewport);
+	return { x: widthPx / 2, y: heightPx / 2 };
+}
+
+/**
+ * Where something this wide begins, in pixels, to be centered on `x` and still lie wholly on the
+ * clear part of the canvas, at least `gapPx` from its sides.
+ */
+export function centeredAcross(
+	x: number,
+	widthPx: number,
+	gapPx: number,
+	viewport: Viewport,
+): number {
+	const last = clearOf(viewport).widthPx - widthPx - gapPx;
+	return Math.min(Math.max(x - widthPx / 2, gapPx), last);
+}
+
+/** The view that puts a point of the page in the middle of the clear part of the canvas. */
+export function viewAbout(
+	page: Point,
+	magnification: number,
+	world: Bounds,
+	viewport: Viewport,
+): View {
+	const middle = clearMiddle(viewport);
+	const ppm = fitPixelsPerMeter(world, viewport) * magnification;
 	return clampToBounds(
 		{
-			...centeredView(part),
-			magnification: clampMagnification(
-				fitPixelsPerMeter(part, viewport) / fitPixelsPerMeter(world, viewport),
-				world,
-				viewport,
-			),
+			magnification,
+			centerX: page.x + (viewport.widthPx / 2 - middle.x) / ppm,
+			centerY: page.y + (viewport.heightPx / 2 - middle.y) / ppm,
 		},
 		world,
+	);
+}
+
+/** The view that shows all of a part of the world, as large as fits in the clear part of the canvas. */
+export function viewOf(part: Bounds, world: Bounds, viewport: Viewport): View {
+	const { centerX, centerY } = centeredView(part);
+	const magnification = clampMagnification(
+		fitPixelsPerMeter(part, clearOf(viewport)) / fitPixelsPerMeter(world, viewport),
+		world,
+		viewport,
+	);
+	return viewAbout({ x: centerX, y: centerY }, magnification, world, viewport);
+}
+
+/** Two views this close, as a share of the magnification or of the world's width, look the same. */
+const SAME_VIEW_SHARE = 1e-6;
+
+/** Whether a view shows the whole world as Fit world does. */
+export function isFitted(view: View, world: Bounds, viewport: Viewport): boolean {
+	const fitted = viewOf(world, world, viewport);
+	const nearM = (world.maxX - world.minX) * SAME_VIEW_SHARE;
+	return (
+		Math.abs(view.magnification / fitted.magnification - 1) < SAME_VIEW_SHARE &&
+		Math.abs(view.centerX - fitted.centerX) < nearM &&
+		Math.abs(view.centerY - fitted.centerY) < nearM
 	);
 }
 
@@ -87,12 +158,32 @@ export function mostMagnification(bounds: Bounds, viewport: Viewport): number {
 	return Math.max(MIN_MAGNIFICATION, MAX_MAGNIFICATION * kept);
 }
 
+/**
+ * The farthest a view may zoom out: until the whole world fits in the clear part of the canvas.
+ * With no panel open this is `MIN_MAGNIFICATION`.
+ */
+export function leastMagnification(bounds: Bounds, viewport: Viewport): number {
+	const port = laidOut(viewport);
+	return (
+		MIN_MAGNIFICATION * (fitPixelsPerMeter(bounds, clearOf(port)) / fitPixelsPerMeter(bounds, port))
+	);
+}
+
 export function clampMagnification(
 	magnification: number,
 	bounds: Bounds,
 	viewport: Viewport,
 ): number {
-	return Math.min(mostMagnification(bounds, viewport), Math.max(MIN_MAGNIFICATION, magnification));
+	return Math.min(
+		mostMagnification(bounds, viewport),
+		Math.max(leastMagnification(bounds, viewport), magnification),
+	);
+}
+
+/** How close a blank world opens: close enough to read a village's name, on a canvas of any size. */
+export function homeMagnification(bounds: Bounds, viewport: Viewport): number {
+	const readable = HOME_PIXELS_PER_MM / METERS_PER_MM / fitPixelsPerMeter(bounds, viewport);
+	return clampMagnification(Math.max(HOME_MAGNIFICATION, readable), bounds, viewport);
 }
 
 /** Keeps the view centered inside the world, so panning stops at its edge. */
@@ -114,7 +205,7 @@ export function viewAcross(view: View, before: Bounds, after: Bounds, viewport: 
 	const magnification =
 		view.magnification * (fitPixelsPerMeter(before, port) / fitPixelsPerMeter(after, port));
 	// A view that showed more than the whole of the new world shows it whole.
-	if (magnification < MIN_MAGNIFICATION) return centeredView(after, MIN_MAGNIFICATION);
+	if (magnification < leastMagnification(after, port)) return viewOf(after, after, port);
 	return clampToBounds(
 		{ ...view, magnification: clampMagnification(magnification, after, viewport) },
 		after,

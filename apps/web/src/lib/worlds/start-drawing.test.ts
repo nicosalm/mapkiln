@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startDrawing, starting } from './start-drawing.svelte';
 
 const told = vi.hoisted(() => ({ error: vi.fn() }));
@@ -12,21 +12,36 @@ beforeEach(() => {
 	told.error.mockClear();
 	made.startWorld.mockReset();
 	made.startWorld.mockImplementation(async () => {});
+	vi.useFakeTimers();
+});
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 describe('startDrawing', () => {
-	// Regression: nothing showed while a world was made, and a second press made a second world.
-	it('says which start is under way, and begins no other until it is done', async () => {
+	// Regression: nothing showed while a world was made on a slow connection, and a second press
+	// made a second world.
+	it('says which start is under way once it takes a while, and begins no other until it is done', async () => {
 		let done: () => void = () => {};
 		made.startWorld.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
 		const first = startDrawing('starter');
-		expect(starting.now).toBe('starter');
 		await startDrawing('blank');
 		await vi.waitFor(() => expect(made.startWorld).toHaveBeenCalledOnce());
+		// Regression: the button's words changed for a moment on every press.
+		vi.advanceTimersByTime(500);
+		expect(starting.now).toBe(false);
+		vi.advanceTimersByTime(600);
+		expect(starting.now).toBe('starter');
 		done();
 		await first;
 		expect(starting.now).toBe(false);
 		expect(made.startWorld).toHaveBeenCalledWith('starter');
+	});
+
+	it('says nothing of a start that is done at once, then or later', async () => {
+		await startDrawing();
+		vi.advanceTimersByTime(5_000);
+		expect(starting.now).toBe(false);
 	});
 
 	// Regression: a failure other than a limit was let through to callers that said nothing.

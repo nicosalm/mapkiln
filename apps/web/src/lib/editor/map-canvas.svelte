@@ -5,7 +5,7 @@
 	import { markReachM } from '@map/scene';
 	import { SITE } from '@map/shared';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { Tween } from 'svelte/motion';
 	import { tellFailure } from '../errors/failures-told';
 	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
@@ -40,10 +40,11 @@
 	import { Pinch } from './pinch';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
+	import { asSet } from './readable-names';
 	import RouteBar from './route-bar.svelte';
 	import { keyName } from './shortcuts';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
-	import { type Point, panBy, screenToWorld } from './view';
+	import { clearMiddle, type Point, panBy, screenToWorld } from './view';
 
 	let {
 		editor,
@@ -103,7 +104,7 @@
 	 * either tone, and never both.
 	 */
 	const KEYBOARD_RING =
-		'focus-visible:outline-focus-ring outline-offset-[-2px] focus-visible:outline-2 focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0.5 focus-visible:after:z-10 focus-visible:after:border-2 focus-visible:after:border-surface';
+		'focus:outline-focus-ring outline-offset-[-2px] focus:outline-2 focus:after:pointer-events-none focus:after:absolute focus:after:inset-0.5 focus:after:z-10 focus:after:border-2 focus:after:border-surface';
 
 	let host: HTMLDivElement;
 	let renderer = $state.raw<MapRenderer>();
@@ -118,6 +119,12 @@
 	 * mouse moves or the canvas loses the keyboard.
 	 */
 	let keyPointer = $state.raw<Point>();
+	/**
+	 * Whether the map is being used from the keyboard, which is when the ring shows. The browser's
+	 * own `:focus-visible` cannot tell: it matches from the moment Enter gives a name until the map
+	 * loses the keyboard, though the name was begun and followed by the mouse.
+	 */
+	let byKeys = $state(false);
 	let drag = $state.raw<{
 		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold' | 'peak' | 'bend';
 		pointerId: number;
@@ -264,6 +271,7 @@
 	const TOUCH = 'touch';
 
 	function onPointerDown(event: PointerEvent): void {
+		byKeys = false;
 		if (!onMap(event)) return;
 		if (event.pointerType === TOUCH) {
 			// A second finger makes the two a pinch: what the first began is given up, as one gesture.
@@ -296,7 +304,8 @@
 		const peak = pointing && activeTool.peaks ? editor.peaks.pointed : undefined;
 		const bend = pointing && activeTool.points && !mark && !label ? editor.bendAt(worldPoint(event)) : undefined;
 		const named = editor.overviewShown ? undefined : editor.entity(label?.provenance[0]);
-		const middle = label && editor.labelMiddle(label);
+		// A name is put where its middle is at the size the map sets it, however large it is drawn.
+		const middle = label && editor.labelMiddle(asSet(label));
 		drag = {
 			kind: painting ? 'paint' : drawing ? 'route' : measuring ? 'measure' : pointing ? 'point' : 'pan',
 			pointerId: event.pointerId,
@@ -338,6 +347,7 @@
 		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
 		if (keyPointer && !drag) editor.endMeasure();
 		keyPointer = undefined;
+		byKeys = false;
 		if (!drag || drag.pointerId !== event.pointerId) {
 			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? cursor : undefined);
 			if (activeTool.points) editor.pointAt(onMap(event) ? cursor : undefined);
@@ -531,7 +541,7 @@
 	 */
 	function moveKeyPointer(dxPx: number, dyPx: number): void {
 		const { widthPx, heightPx } = editor.viewport;
-		const from = keyPointer ?? { x: widthPx / 2, y: heightPx / 2 };
+		const from = keyPointer ?? clearMiddle(editor.viewport);
 		const wanted = { x: from.x + dxPx, y: from.y + dyPx };
 		const kept = {
 			x: Math.min(widthPx, Math.max(0, wanted.x)),
@@ -558,6 +568,7 @@
 		// Alt goes with Enter alone: it puts a settlement exactly where the pointer is.
 		if (event.altKey && event.key !== 'Enter') return;
 		const move = KEY_MOVES[event.key];
+		if (move || event.key === 'Enter') byKeys = true;
 		if (move) {
 			event.preventDefault();
 			const step = event.shiftKey ? KEY_POINTER_LEAP_PX : KEY_POINTER_STEP_PX;
@@ -582,8 +593,16 @@
 		}
 	}
 
+	/** The Tab key brought the keyboard here. Focus given back by a name's field is not the keyboard arriving. */
+	function onFocusIn(event: FocusEvent): void {
+		if (event.target !== host) return;
+		if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return;
+		byKeys = host.matches(':focus-visible');
+	}
+
 	function onFocusOut(event: FocusEvent): void {
 		if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return;
+		byKeys = false;
 		if (keyPointer) {
 			editor.pointAt(undefined);
 			editor.peaks.aim(undefined);
@@ -660,11 +679,25 @@
 		return [{ lines, color: toHex(colors.selection), widthPx: lineWidthM * ppm + 2 * pastPx }];
 	}
 
+	/** Tells the editor how large the canvas is, and how much of it an open panel covers. */
+	function measure(): void {
+		const { left, top, right, bottom } = host.getBoundingClientRect();
+		const coveredPx = editor.dock ? right - editor.dock.getBoundingClientRect().left : 0;
+		editor.resize({
+			widthPx: right - left,
+			heightPx: bottom - top,
+			...(coveredPx > 0 ? { coveredPx } : {}),
+		});
+	}
+
+	$effect(() => {
+		editor.dock;
+		untrack(measure);
+	});
+
 	onMount(() => {
 		let disposed = false;
-		const observer = new ResizeObserver(([entry]) => {
-			if (entry) editor.resize({ widthPx: entry.contentRect.width, heightPx: entry.contentRect.height });
-		});
+		const observer = new ResizeObserver(measure);
 		observer.observe(host);
 		host.addEventListener('wheel', onWheel, { passive: false });
 		window.addEventListener('keydown', onAltChange);
@@ -702,6 +735,11 @@
 	});
 
 	$effect(() => {
+		// Before the scene is, so a new map is drawn once, with its own names.
+		renderer?.setNames(editor.names);
+	});
+
+	$effect(() => {
 		if (editor.scene) renderer?.setScene(editor.scene, editor.sceneStyle.palette[scheme]);
 	});
 
@@ -734,8 +772,7 @@
 
 	$effect(() => {
 		if (!tokens) return;
-		const labels = stagePoints(editor.stage) ? editor.chosenLabels : [];
-		renderer?.setChosenLabels(labels, toCss(tokens.selection), toCss(tokens['surface-sunken']));
+		renderer?.setChosenLabels(editor.chosenLabels, toCss(tokens.selection), toCss(tokens['surface-sunken']));
 	});
 
 	$effect(() => {
@@ -873,7 +910,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
 	bind:this={host}
-	class="{KEYBOARD_RING} absolute inset-0 isolate touch-none select-none"
+	class={['absolute inset-0 isolate touch-none select-none', byKeys ? KEYBOARD_RING : 'outline-none']}
 	style:cursor={cursorStyle}
 	style:background-color={seaUnderMap}
 	role="application"
@@ -895,6 +932,7 @@
 	onpointerleave={onPointerLeave}
 	ondblclick={onDoubleClick}
 	onkeydown={onKeyDown}
+	onfocusin={onFocusIn}
 	onfocusout={onFocusOut}
 >
 	<p id={KEYS_HINT_ID} class="sr-only">

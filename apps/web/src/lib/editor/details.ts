@@ -22,7 +22,7 @@ import {
 import type { FaceStyle } from '@map/text';
 import { AA_TEXT_CONTRAST, contrast, hexOf, rgbOf } from '../theme/contrast';
 import { previewColors } from '../worlds/preview';
-import { NAME_GROUPS } from './names';
+import { isLine, isPoint, NAME_GROUPS } from './names';
 import type { Point } from './view';
 
 /** What a named thing is: its type, and the class of it where it has one (a forest, a town). */
@@ -44,17 +44,56 @@ function reaches(scope: FieldScope, id: string, kind: Kind): boolean {
 	);
 }
 
-/** The fields a thing's Details asks: those every kind has, its type's, then the world's own that reach it. */
+/**
+ * The fields a thing's Details asks: those every kind has, its type's, then the world's own that
+ * reach it. A field filled in while the thing was of another type or class comes last, so nothing
+ * written is lost from sight when a village becomes a town, or a landmark.
+ */
 export function detailFieldsOf(
 	content: ContentPack,
 	custom: readonly CustomField[],
 	entity: NamedEntity,
 	kind: Kind,
 ): DetailField[] {
-	const own = custom
-		.filter((field) => reaches(field.scope, entity.id, kind))
-		.map(({ id, label, type }): DetailField => ({ id, label, type }));
-	return [...content.details.common, ...(content.details.byType[kind.type] ?? []), ...own];
+	const fieldOf = ({ id, label, type }: CustomField): DetailField => ({ id, label, type });
+	const { common, byType } = content.details;
+	const asked = [
+		...common,
+		...(byType[kind.type] ?? []),
+		...custom.filter((field) => reaches(field.scope, entity.id, kind)).map(fieldOf),
+	];
+	const known = [...Object.values(byType).flat(), ...custom.map(fieldOf)];
+	const kept = Object.keys(entity.fields ?? {})
+		.filter((id) => !asked.some((field) => field.id === id))
+		.flatMap((id) => known.find((field) => field.id === id) ?? []);
+	return [...asked, ...kept];
+}
+
+export interface TypeChoice {
+	classId: string;
+	/** As it is chosen: "Town". */
+	label: string;
+}
+
+/**
+ * What a named thing can be changed into, itself included: any other kind of settlement or site
+ * for one of those, and the class the pack gives for a route, a trail for a road. Nothing for
+ * anything else, whose type is what is painted there.
+ */
+export function typeChoices(content: ContentPack, { type, classId }: Kind): TypeChoice[] {
+	const choice = ({ id, label }: { id: string; label: string }) => ({ classId: id, label });
+	if (isPoint(type)) return content.points.classes.map(choice);
+	if (!isLine(type)) return [];
+	const { classes } = content.routes;
+	const own = classes.find(({ id }) => id === classId);
+	if (own?.changesTo === undefined) return [];
+	return classes.filter(({ id }) => id === own.id || id === own.changesTo).map(choice);
+}
+
+/** What a thing is once it is of another class: a site rather than a settlement, for a landmark. */
+export function kindAs(content: ContentPack, kind: Kind, classId: string): Kind {
+	const point = content.points.classes.find(({ id }) => id === classId);
+	return { type: isPoint(kind.type) && point ? point.kind : kind.type, classId };
 }
 
 /** The world's own field a Details lists, where the field is one: it may be removed from there. */

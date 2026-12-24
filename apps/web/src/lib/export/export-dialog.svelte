@@ -1,15 +1,16 @@
 <!--
-	Exporting the map (PLAN §5, Export): a PNG image at a size chosen here, or an SVG document.
-	Each shows what the world's card shows, its land with clear water round it, in the colors on
+	Exporting the map (PLAN §5, Export; D159): a PNG image at a size chosen here, or an SVG
+	document. A preview shows the area and the colors chosen: the full map, the land with clear
+	water round it or what the canvas shows, by day or by night. The colors start as those on
 	screen. The wait shows as a bar, and Cancel stops it. What the plan that holds the world does
-	not allow (D87) stays in reach and says why: a size too wide in its tooltip, SVG in the dialog.
+	not allow (D87) is said in the dialog, where a tooltip would never open on a touch screen.
 -->
 <script lang="ts">
+	import type { ColorScheme } from '@map/scene';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { Progress } from '../components/ui/progress/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
-	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { downloadBlob, fileNameOf } from '../download';
 	import type { Editor } from '../editor/editor.svelte';
 	import { tellFailure } from '../errors/failures-told';
@@ -17,18 +18,20 @@
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import { shownScheme } from '../theme/scheme';
-	import { previewBounds } from '../worlds/preview';
 	import { DEFAULT_WORLD_NAME } from '../worlds/worlds';
 	import {
 		EVERYTHING,
 		type ExportAllowance,
 		type Exporter,
+		type Limit,
 		largestAllowed,
 		sizeAllowed,
 		sizeHeldBack,
 		svgHeldBack,
 	} from './allowance';
+	import { type AreaId, exportAreas, firstArea } from './areas';
 	import { type ExportFormat, exportImage, exportVector, IMAGE_SIZES, type ImageSize, pixelsFor } from './export';
+	import ExportPreview from './export-preview.svelte';
 
 	let {
 		open = $bindable(false),
@@ -37,6 +40,7 @@
 		worldName,
 		allowance = EVERYTHING,
 		exporter = 'owner',
+		own,
 	}: {
 		open?: boolean;
 		format: ExportFormat;
@@ -46,6 +50,8 @@
 		allowance?: ExportAllowance;
 		/** Who is exporting, for whose plan a limit is said to be. */
 		exporter?: Exporter;
+		/** What the plan of someone in another's world allows them. */
+		own?: ExportAllowance;
 	} = $props();
 
 	const PERCENT = 100;
@@ -56,6 +62,11 @@
 		image: { title: 'Export image', extension: '.png', done: 'Image exported' },
 		vector: { title: 'Export SVG', extension: '.svg', done: 'SVG exported' },
 	} as const;
+	const SCHEMES: readonly { id: ColorScheme; label: string }[] = [
+		{ id: 'light', label: 'Light' },
+		{ id: 'dark', label: 'Dark' },
+	];
+	const id = $props.id();
 
 	/** The size asked for: the one exported is no wider than the plan allows. */
 	let sizeId = $state<ImageSize['id']>('4k');
@@ -66,20 +77,41 @@
 	const running = $derived(progress !== undefined);
 	/** The map is behind the world (an edit not drawn yet): an export now would leave that edit out. */
 	const behind = $derived(editor.waitingSince !== undefined);
-	/** The whole world on its sheet where decorations are shown, else the land with clear water round it, as the world's card frames it. */
-	const bounds = $derived(editor.scene ? (editor.scene.sheet?.bounds ?? previewBounds(editor.scene)) : undefined);
-	const covers = $derived(
-		editor.scene?.sheet ? 'The full map with its decorations' : 'Cropped to the land',
+	/** The area and the colors asked for, once either is chosen. They are kept for the next export. */
+	let areaId = $state<AreaId>();
+	let schemeId = $state<ColorScheme>();
+	const areas = $derived(open && editor.scene ? exportAreas(editor.scene, editor.pageShown) : []);
+	const area = $derived(areas.find((each) => each.id === areaId) ?? firstArea(areas));
+	const bounds = $derived(area?.bounds);
+	const scheme = $derived(schemeId ?? shownScheme());
+	/** What is exported, but for its size: the preview draws the same. */
+	const request = $derived(
+		editor.scene && bounds
+			? { scene: editor.scene, palette: editor.sceneStyle.palette[scheme], bounds, faces: editor.faces }
+			: undefined,
 	);
 	const size = $derived.by(() => {
 		const asked = IMAGE_SIZES.find(({ id }) => id === sizeId) ?? IMAGE_SIZES[0];
 		return sizeAllowed(allowance, asked) ? asked : (largestAllowed(allowance) ?? asked);
 	});
+	/** Why the larger sizes cannot be chosen, where the plan allows some and not all. */
+	const largerHeldBack = $derived.by(() => {
+		const larger = IMAGE_SIZES.find((each) => !sizeAllowed(allowance, each));
+		return larger && sizeHeldBack(larger, allowance, exporter, own);
+	});
 	/** Why nothing of this kind is exported here, where the plan allows none of it. */
 	const heldBack = $derived.by(() => {
-		if (format === 'vector') return allowance.svg ? undefined : svgHeldBack(exporter);
-		return largestAllowed(allowance) ? undefined : sizeHeldBack(IMAGE_SIZES[0], allowance, exporter);
+		if (format === 'vector') return allowance.svg ? undefined : svgHeldBack(exporter, own);
+		return largestAllowed(allowance) ? undefined : sizeHeldBack(IMAGE_SIZES[0], allowance, exporter, own);
 	});
+
+	function chooseArea(value: string): void {
+		areaId = areas.find((each) => each.id === value)?.id ?? areaId;
+	}
+
+	function chooseScheme(value: string): void {
+		schemeId = SCHEMES.find((each) => each.id === value)?.id ?? schemeId;
+	}
 
 	function chooseSize(value: string): void {
 		const chosen = IMAGE_SIZES.find(({ id }) => id === value);
@@ -101,13 +133,10 @@
 	}
 
 	async function run(): Promise<void> {
-		const { scene } = editor;
-		if (!scene || !bounds || running || behind || heldBack) return;
-		const palette = editor.sceneStyle.palette[shownScheme()];
+		if (!request || running || behind || heldBack) return;
 		const current = new AbortController();
 		controller = current;
 		progress = 0;
-		const request = { scene, palette, bounds, faces: editor.faces };
 		const onProgress = (share: number) => {
 			if (controller === current) progress = share * PERCENT;
 		};
@@ -135,70 +164,90 @@
 	}
 </script>
 
+{#snippet said({ why, upgradable }: Limit)}
+	{why}
+	{#if upgradable}<a class="whitespace-nowrap underline underline-offset-2" href="/pricing">See pricing</a>{/if}
+{/snippet}
+
+<!-- A row's choices, one of which is always chosen. -->
+{#snippet choices(row: string, options: readonly { id: string; label: string }[], chosen: string | undefined, choose: (value: string) => void)}
+	<ToggleGroup.Root
+		type="single"
+		variant="outline"
+		bind:value={() => chosen ?? '', choose}
+		disabled={running}
+		aria-labelledby="{id}-{row}"
+	>
+		{#each options as option (option.id)}
+			<ToggleGroup.Item value={option.id}>{option.label}</ToggleGroup.Item>
+		{/each}
+	</ToggleGroup.Root>
+{/snippet}
+
 <Dialog.Root
 	bind:open
 	onOpenChange={(next) => {
 		if (!next) stop();
 	}}
 >
-	<Dialog.Content class="sm:max-w-sm">
+	<Dialog.Content class="sm:max-w-lg">
 		<Dialog.Header>
 			<Dialog.Title>{FORMATS[format].title}</Dialog.Title>
-			<Dialog.Description>{covers}, in the colors on screen.</Dialog.Description>
 		</Dialog.Header>
 		{#if heldBack}
-			<p class="text-sm">
-				{heldBack}
-				{#if exporter !== 'visitor'}<a class="whitespace-nowrap underline underline-offset-2" href="/pricing">See pricing</a>{/if}
-			</p>
-		{:else if format === 'image'}
-			<div class="flex items-center justify-between gap-3">
-				<!-- One size is always chosen. A size the plan does not allow stays in reach, so that its tooltip can say why. -->
-				<ToggleGroup.Root
-					type="single"
-					variant="outline"
-					bind:value={() => size.id, chooseSize}
-					disabled={running}
-					aria-label="Image size"
-				>
-					{#each IMAGE_SIZES as each (each.id)}
-						{#if sizeAllowed(allowance, each)}
-							<ToggleGroup.Item value={each.id}>{each.label}</ToggleGroup.Item>
-						{:else}
-							<Tooltip.Root>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<ToggleGroup.Item
-											{...props}
-											value={each.id}
-											aria-disabled="true"
-											class={UNAVAILABLE}
-										>
-											{each.label}
-										</ToggleGroup.Item>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content side="bottom" class="max-w-56">{sizeHeldBack(each, allowance, exporter)}</Tooltip.Content>
-							</Tooltip.Root>
+			<p class="text-sm">{@render said(heldBack)}</p>
+		{:else}
+			{#if request}<ExportPreview {request} />{/if}
+			<div class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-3">
+				<span id="{id}-area">Area</span>
+				{@render choices('area', areas, area?.id, chooseArea)}
+				<span id="{id}-colors">Colors</span>
+				{@render choices('colors', SCHEMES, scheme, chooseScheme)}
+				<span id="{id}-size">Size</span>
+				{#if format === 'image'}
+					<div class="flex items-center justify-between gap-3">
+						<!-- One size is always chosen. A size the plan does not allow stays in reach, and what stands below says why. -->
+						<ToggleGroup.Root
+							type="single"
+							variant="outline"
+							bind:value={() => size.id, chooseSize}
+							disabled={running}
+							aria-labelledby="{id}-size"
+						>
+							{#each IMAGE_SIZES as each (each.id)}
+								{@const allowed = sizeAllowed(allowance, each)}
+								<ToggleGroup.Item
+									value={each.id}
+									aria-disabled={allowed ? undefined : 'true'}
+									aria-describedby={allowed ? undefined : `${id}-larger`}
+									class={UNAVAILABLE}
+								>
+									{each.label}
+								</ToggleGroup.Item>
+							{/each}
+						</ToggleGroup.Root>
+						{#if bounds}
+							{@const pixels = pixelsFor(bounds, size.longSidePx)}
+							<span class="text-fg-muted tabular-nums">{pixels.widthPx} × {pixels.heightPx} px</span>
 						{/if}
-					{/each}
-				</ToggleGroup.Root>
-				{#if bounds}
-					{@const pixels = pixelsFor(bounds, size.longSidePx)}
-					<span class="text-fg-muted text-sm tabular-nums">{pixels.widthPx} × {pixels.heightPx} px</span>
+					</div>
+					{#if largerHeldBack}
+						<p id="{id}-larger" class="text-fg-muted col-start-2 -mt-1">{@render said(largerHeldBack)}</p>
+					{/if}
+				{:else if paperMm}
+					<span class="text-fg-muted tabular-nums">{paperMm.width} × {paperMm.height} mm. Names, roads and marks are vectors.</span>
 				{/if}
 			</div>
-		{:else if paperMm}
-			<p class="text-fg-muted text-sm tabular-nums">{paperMm.width} × {paperMm.height} mm. Names, roads and marks are vectors.</p>
 		{/if}
-		{#if running}
-			<Progress value={progress} aria-label="Exporting" />
-		{:else if behind}
-			<p class="text-fg-muted text-sm">Waiting for the map to update.</p>
-		{/if}
-		<Dialog.Footer>
+		<Dialog.Footer class="items-center">
+			<!-- What is waited for stands beside the buttons, so the dialog keeps its height. -->
+			{#if running}
+				<Progress value={progress} aria-label="Exporting" class="mr-2 flex-1" />
+			{:else if behind}
+				<p class="text-fg-muted flex-1">Waiting for the map to update.</p>
+			{/if}
 			<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
-			<Button onclick={run} disabled={running || behind || !editor.scene || heldBack !== undefined}>Export</Button>
+			<Button onclick={run} disabled={running || behind || !request || heldBack !== undefined}>Export</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

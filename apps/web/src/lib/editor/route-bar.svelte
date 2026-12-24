@@ -13,7 +13,9 @@
 	import { capitalized } from './names';
 	import RouteBendButton from './route-bend-button.svelte';
 	import RouteClassButton from './route-class-button.svelte';
+	import { SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
+	import { centeredAcross } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -27,14 +29,7 @@
 	/** The road about its middle, as far either way as the bar is wide. */
 	const over = $derived(routeId ? editor.routeBarAt(routeId, width * HALF + NAME_BAR_GAP_PX) : undefined);
 	/** Kept wholly on the canvas: above the road where it has room, below it where it has not. */
-	const left = $derived(
-		over
-			? Math.min(
-					Math.max(over.x - width * HALF, NAME_BAR_GAP_PX),
-					editor.viewport.widthPx - width - NAME_BAR_GAP_PX,
-				)
-			: 0,
-	);
+	const left = $derived(over ? centeredAcross(over.x, width, NAME_BAR_GAP_PX, editor.viewport) : 0);
 	const top = $derived.by(() => {
 		if (!over) return 0;
 		const above = over.top - NAME_BAR_GAP_PX - height;
@@ -52,10 +47,16 @@
 		bind:clientHeight={height}
 		data-slot="route-bar"
 	>
-		<ToolButton label={`Remove ${noun}`} icon={Trash2Icon} side="top" onclick={() => editor.removeRoute(routeId)} />
-		<Separator orientation="vertical" class={GROUP_GAP} />
-		<ToolButton label={`Name ${noun}`} icon={PencilIcon} side="top" onclick={() => editor.renameRoute(routeId)} />
+		<ToolButton
+			label={`Name ${noun}`}
+			icon={PencilIcon}
+			binding={SHORTCUTS.rename}
+			side="top"
+			onclick={() => editor.renameRoute(routeId)}
+		/>
 		<RouteClassButton {editor} {routeId} />
 		<RouteBendButton {editor} />
+		<Separator orientation="vertical" class={GROUP_GAP} />
+		<ToolButton label={`Remove ${noun}`} icon={Trash2Icon} side="top" onclick={() => editor.removeRoute(routeId)} />
 	</div>
 {/if}

@@ -41,7 +41,7 @@
 		<label for="code-days" class={LABEL}>Days</label>
 		<Input id="code-days" type="number" name={CODE_FORM.days} min={1} max={GRANT_MAX_DAYS} aria-describedby="code-days-note" class="max-w-40" />
 		<span id="code-days-note" class={NOTE}>
-			Optional. How many days the tier lasts after a code is redeemed. If left blank, it has no end date.
+			Optional. How many days the plan lasts after a code is redeemed. If left blank, it has no end date.
 		</span>
 	</div>
 	<div class="flex flex-col gap-1">

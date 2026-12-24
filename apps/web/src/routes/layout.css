@@ -198,6 +198,7 @@
 	--color-fg-on-accent: var(--fg-on-accent);
 	--color-border-strong: var(--border-strong);
 	--color-focus-ring: var(--focus-ring);
+	--color-focus-glow: var(--focus-glow);
 	--color-danger: var(--danger);
 	--color-danger-text: var(--danger-text);
 	--color-danger-soft: var(--danger-soft);
@@ -230,18 +231,39 @@
 	--color-legend-3: var(--legend-3);
 	--color-legend-4: var(--legend-4);
 
-	/* A tile's foot, a key's and a thumb's; what floats also casts a shadow (PLAN D128). */
-	--shadow-foot: 0 var(--foot-depth) 0 0 var(--foot);
-	--shadow-foot-accent: 0 var(--foot-depth) 0 0 var(--foot-accent);
-	--shadow-foot-danger: 0 var(--foot-depth) 0 0 var(--foot-danger);
-	--shadow-foot-danger-soft: 0 var(--foot-depth) 0 0 var(--foot-danger-soft);
+	/*
+	 * A tile's foot, a key's and a thumb's; what floats also casts a shadow (PLAN D128). A filled
+	 * button gives its foot a tone of its own (`--foot-tone`), and a press or a choice takes
+	 * the foot in (`--foot-out`). The shallower copies lie under the tile's edge: Firefox softens that
+	 * edge and the shadow's apart, and the page showed between the two in a pale line.
+	 */
+	--shadow-foot:
+		0 var(--foot-out, var(--foot-depth)) 0 0 var(--foot-tone, var(--foot)),
+		0 calc(var(--foot-out, var(--foot-depth)) / 2) 0 0 var(--foot-tone, var(--foot)),
+		0 calc(var(--foot-out, var(--foot-depth)) / 2) 0 0 var(--foot-tone, var(--foot)),
+		0 calc(var(--foot-out, var(--foot-depth)) / 2) 0 0 var(--foot-tone, var(--foot));
+	/*
+	 * The same with the keyboard on it: a line and a glow round the tile and its foot as one shape,
+	 * each drawn once about either, with the foot in front of them.
+	 */
+	--shadow-foot-focus:
+		0 var(--foot-out, var(--foot-depth)) 0 0 var(--foot-tone, var(--foot)),
+		0 calc(var(--foot-out, var(--foot-depth)) / 2) 0 0 var(--foot-tone, var(--foot)),
+		0 calc(var(--foot-out, var(--foot-depth)) / 2) 0 0 var(--foot-tone, var(--foot)),
+		0 calc(var(--foot-out, var(--foot-depth)) / 2) 0 0 var(--foot-tone, var(--foot)),
+		0 0 0 var(--focus-line-width) var(--focus-ring),
+		0 var(--foot-out, var(--foot-depth)) 0 var(--focus-line-width) var(--focus-ring),
+		0 0 0 var(--focus-glow-width) var(--focus-glow),
+		0 var(--foot-out, var(--foot-depth)) 0 var(--focus-glow-width) var(--focus-glow);
 	--shadow-key: 0 var(--foot-depth-small) 0 0 var(--foot);
 	/* A key named on a tooltip, whose ground is the page's ink. */
 	--shadow-key-inverse: 0 var(--foot-depth-small) 0 0
 		color-mix(in oklch, var(--surface) 40%, transparent);
 	--shadow-thumb: 0 1px 0 0 var(--thumb-foot);
-	--shadow-float: 0 var(--foot-depth) 0 0 var(--foot), 0 8px 16px -6px var(--lift);
-	--shadow-dialog: 0 var(--foot-depth) 0 0 var(--foot), 0 18px 40px -16px var(--lift-deep);
+	--shadow-float:
+		0 var(--foot-depth) 0 0 var(--foot), var(--foot-under), 0 8px 16px -6px var(--cast);
+	--shadow-dialog:
+		0 var(--foot-depth) 0 0 var(--foot), var(--foot-under), 0 18px 40px -16px var(--cast-deep);
 	/* What is let in: a field's upper edge, a well's, a groove's; and the light on a filled tile. */
 	--inset-shadow-field: inset 0 var(--foot-depth-small) 0 0 var(--well-shade);
 	--inset-shadow-well: inset 0 2px 2px 0 var(--well-shade);
@@ -266,6 +288,7 @@
 	--color-accent-foreground: var(--fg);
 	/* What shadcn draws as destructive is read as text, or sits under text: the danger dark enough for both (WCAG AA). */
 	--color-destructive: var(--danger-text);
+	--color-destructive-hover: var(--danger-text-hover);
 	--color-border: var(--border);
 	--color-input: var(--input);
 	--color-ring: var(--focus-ring);
@@ -313,6 +336,19 @@
 		circle,
 		var(--accent) 0 var(--radio-dot),
 		transparent calc(var(--radio-dot) + var(--radio-dot-edge))
+	);
+}
+
+/*
+ * A round notch at an avatar's foot for its mark (`--mark` wide), so that what the avatar stands
+ * on shows behind the mark: a card, a menu, a row under the pointer.
+ */
+@utility notch-mark {
+	--notch-middle: calc(100% + var(--mark-out) - var(--mark) / 2);
+	mask-image: radial-gradient(
+		circle at var(--notch-middle) var(--notch-middle),
+		transparent calc(var(--mark) / 2),
+		black calc(var(--mark) / 2 + var(--notch-edge))
 	);
 }
 
@@ -442,9 +478,10 @@
 	}
 	/*
 	 * A link in running text shows the keyboard on it as every control does. Left to the browser,
-	 * its outline took the ring's color at half strength, a hairline that barely showed.
+	 * its outline took the ring's color at half strength, a hairline that barely showed. A card's
+	 * link shows it round the card (`LINK_CARD`).
 	 */
-	a:focus-visible {
+	a:focus-visible:not([data-card-link]) {
 		@apply ring-focus-ring/50 rounded-sm ring-3 outline-none;
 	}
 }

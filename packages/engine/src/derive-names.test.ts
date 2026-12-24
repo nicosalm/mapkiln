@@ -1,4 +1,4 @@
-import { inkStyle } from '@map/packs';
+import { fantasyPack, inkStyle } from '@map/packs';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import type { AreaOp } from './areas';
@@ -25,6 +25,10 @@ import { areaOp, input } from './test-derive';
 import { circle, op } from './test-fixtures';
 import { inkBoxes } from './test-labels';
 
+function raise(message: string): never {
+	throw new Error(message);
+}
+
 describe('deriveMap with names', () => {
 	const ISLAND_M = 600_000;
 	const FOREST_M = 90_000;
@@ -38,6 +42,42 @@ describe('deriveMap with names', () => {
 	const FOREST_THING = { type: 'cover-area', classId: 'forest' };
 	/** Derives of a small island, several to a test. */
 	const SEVERAL_DERIVES_MS = 30_000;
+
+	// Until Details could change a place's class, the caches never met a place that had changed.
+	it('draws a place that becomes another class from kept caches as a fresh derive would', {
+		timeout: SEVERAL_DERIVES_MS,
+	}, async () => {
+		const faces = await testFaces();
+		const caches = createCaches();
+		const classes = fantasyPack.points.classes;
+		const names = ['Caldmoor', 'Ashbury', 'Holt', 'Wick', 'Fenby', 'Morrow'];
+		const ofClass = (index: number) => {
+			const { id: classId, kind } = classes[index % classes.length] ?? raise('no classes');
+			return { classId, kind };
+		};
+		// Close enough together that a larger name takes room from the names round it.
+		let points = names.map((name, k) => ({
+			id: name,
+			...ofClass(k),
+			x: ((k % 3) - 1) * 60_000,
+			y: Math.floor(k / 3) * 30_000,
+		}));
+		const base = {
+			...input({ surface: [island] }),
+			faces,
+			names: Object.fromEntries(names.map((name) => [name, name])),
+		};
+		deriveMap({ ...base, points }, caches);
+		for (let changed = 0; changed < names.length; changed++) {
+			points = points.map((point, k) => (k === changed ? { ...point, ...ofClass(k + 1) } : point));
+			const kept = deriveMap({ ...base, points }, caches);
+			const fresh = deriveMap({ ...base, points });
+			expect(kept.scene.labels).toEqual(fresh.scene.labels);
+			expect(kept.scene.marks).toEqual(fresh.scene.marks);
+			expect(kept.places).toEqual(fresh.places);
+			expect(kept.crowdedOut).toEqual(fresh.crowdedOut);
+		}
+	});
 
 	it('says where each name stands, in the order the names were given', () => {
 		const standing = ({ id, x, y }: EntitySeed, thing: unknown) => ({ id, x, y, thing });

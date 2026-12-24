@@ -111,16 +111,20 @@ const AT_LIMIT = '54000';
 /** What a person is told of a refusal: its title, and how to go on. */
 type Refusal = { title: string; description: string };
 
+/** Whether Supporter would allow the account more worlds than it may have now. */
+export function supporterHoldsMore(held?: Entitlements): boolean {
+	const most = TIER_ENTITLEMENTS.supporter.maxWorlds;
+	return held === undefined || most === null || (held.maxWorlds ?? most) < most;
+}
+
 /**
  * The message for an account that owns as many cloud worlds as its plan allows. It suggests
  * Supporter, unless the account can already have that many worlds.
  */
 export function worldLimitNotice(held?: Entitlements): Refusal {
-	const most = TIER_ENTITLEMENTS.supporter.maxWorlds;
-	const upgradable = held === undefined || most === null || (held.maxWorlds ?? most) < most;
 	return {
 		title: 'Cloud world limit reached',
-		description: upgradable
+		description: supporterHoldsMore(held)
 			? 'Upgrade to Supporter, or move a world to the trash.'
 			: 'Move a world to the trash.',
 	};

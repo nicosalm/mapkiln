@@ -18,6 +18,7 @@ export const SHORTCUTS = {
 	 * The controls of the bar over what is selected, a name's (PLAN D85) or a peak's: Shift, so
 	 * no tool's key is taken. The same key does the same to either.
 	 */
+	rename: 'F2',
 	nameHidden: 'Shift+h',
 	barSmaller: 'Shift+BracketLeft',
 	barLarger: 'Shift+BracketRight',

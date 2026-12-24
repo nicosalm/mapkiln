@@ -34,10 +34,11 @@
 		{#each people as person, index (person.id)}
 			<li class="ring-surface rounded-full ring-2" style:z-index={people.length - index}>
 				<Tooltip.Root>
-					<Tooltip.Trigger>
+					<Tooltip.Trigger explains>
 						{#snippet child({ props })}
-							<span {...props} role="img" aria-label={person.label} class="block rounded-full">
-								<Avatar id={person.id} mark={person.mark} tooltip={false} />
+							<!-- A flex box, so no line of text leaves room under the avatar and lifts it in the bar. -->
+							<span {...props} role="img" aria-label={person.label} class="flex rounded-full">
+								<Avatar id={person.id} mark={person.mark} tooltip={false} overlapping />
 							</span>
 						{/snippet}
 					</Tooltip.Trigger>

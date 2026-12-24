@@ -33,6 +33,7 @@
 	<section
 		aria-label="World settings"
 		class="{PANEL} {PANEL_DOCK}"
+		{@attach editor.docks}
 	>
 		<div class={PANEL_HEADER}>
 			<h2 class={PANEL_TITLE}>World settings</h2>

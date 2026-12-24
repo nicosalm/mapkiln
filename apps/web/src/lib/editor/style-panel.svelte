@@ -95,7 +95,7 @@
 	}
 </script>
 
-<section aria-label="Style settings" class="{PANEL} {PANEL_DOCK}">
+<section aria-label="Style settings" class="{PANEL} {PANEL_DOCK}" {@attach editor.docks}>
 	<div class={PANEL_HEADER}>
 		<h2 class={PANEL_TITLE}>Style settings</h2>
 		<Button variant="ghost" size="icon" aria-label="Close style settings" onclick={onclose}>

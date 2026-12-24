@@ -3,6 +3,7 @@ export {
 	createSession,
 	describeEntity,
 	drawRoute,
+	type FeatureClass,
 	InvalidCommandError,
 	keptDescription,
 	type LabelPlacement,

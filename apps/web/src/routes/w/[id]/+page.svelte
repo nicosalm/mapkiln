@@ -9,7 +9,7 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { tinykeys } from 'tinykeys';
-	import { freeEntitlements, worldEntitlements } from '#lib/account/entitlements.js';
+	import { freeEntitlements, myEntitlements, worldEntitlements } from '#lib/account/entitlements.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { shownName } from '#lib/account/shown-name.js';
 	import { signInHref } from '#lib/account/sign-in.js';
@@ -256,16 +256,21 @@
 		return role === undefined || role === 'owner' ? 'owner' : 'member';
 	});
 	let allowance = $state.raw<ExportAllowance>(EVERYTHING);
+	/** What the plan of someone in another's world allows them, who is not offered what they have. */
+	let ownAllowance = $state.raw<ExportAllowance>();
 	$effect(() => {
 		const client = cloudContext()?.client;
 		if (current.status !== 'ready' || !client) return;
 		const { world: open } = current.editor;
 		const inWorld = !open.byPublicLink && (roomRole ?? open.role) !== undefined;
 		const held = inWorld ? worldEntitlements(client, open.summary.id) : freeEntitlements(client);
+		const own = exporter === 'member' ? myEntitlements(client).catch(() => undefined) : undefined;
 		let stale = false;
-		held
-			.then((read) => {
-				if (!stale) allowance = allowanceOf(read);
+		Promise.all([held, own])
+			.then(([read, mine]) => {
+				if (stale) return;
+				allowance = allowanceOf(read);
+				ownAllowance = mine && allowanceOf(mine);
 			})
 			.catch(() => undefined);
 		return () => {
@@ -548,6 +553,7 @@
 				[SHORTCUTS.grid]: run((editor) => editor.cycleGrid()),
 				[SHORTCUTS.find]: run(() => find?.show()),
 				[SHORTCUTS.keys]: run(() => (keysOpen = true)),
+				[SHORTCUTS.rename]: run((editor) => editor.renameBar()),
 				[SHORTCUTS.nameHidden]: run((editor) => editor.toggleBarName()),
 				[SHORTCUTS.barSmaller]: run((editor) => editor.resizeBar(-1), held),
 				[SHORTCUTS.barLarger]: run((editor) => editor.resizeBar(1), held),
@@ -793,6 +799,7 @@
 				editor={current.editor}
 				worldName={current.editor.name}
 				{allowance}
+				own={ownAllowance}
 				{exporter}
 			/>
 		{:else if current.status === 'missing'}

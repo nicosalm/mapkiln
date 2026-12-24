@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
-	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { largestPng, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { keptTier, readTier, TIER_LABELS, type Tier } from '#lib/account/plan.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
@@ -30,8 +30,6 @@
 		{ id: 'supporter', price: SUPPORTER_PRICE.month, per: 'a month', otherwise: `or ${SUPPORTER_PRICE.year} a year` },
 	] as const;
 
-	/** Pixels in a K, as an export's size is sold. */
-	const PX_PER_K = 1024;
 	const HELD = [TIER_ENTITLEMENTS.free, TIER_ENTITLEMENTS.supporter] as const;
 	const has = (held: Entitlements, feature: Feature) => held.features.includes(feature);
 	const count = (most: number | null) => (most === null ? 'Any number' : String(most));
@@ -44,7 +42,10 @@
 		{ feature: 'Viewers', value: () => 'Any number' },
 		{
 			feature: 'PNG export',
-			value: (held) => (held.exportPngPx === null ? 'Any size' : `Up to ${held.exportPngPx / PX_PER_K}K`),
+			value: (held) => {
+				const largest = largestPng(held);
+				return largest ? `Up to ${largest}` : 'Any size';
+			},
 		},
 		{ feature: 'SVG export', value: (held) => (has(held, 'exportSvg') ? 'Yes' : 'No') },
 		{
@@ -126,7 +127,7 @@
 	</div>
 	<div class="grid gap-4 font-sans md:grid-cols-2">
 		{#each TIERS as tier, t (tier.id)}
-			<section aria-labelledby="plan-{tier.id}" class="{PAGE_CARD} flex flex-col gap-4 p-5">
+			<section aria-labelledby="plan-{tier.id}" class="{PAGE_CARD} flex flex-col gap-4 p-4">
 				<div class="flex items-center gap-3">
 					<h3 id="plan-{tier.id}" class="text-lg font-semibold">{TIER_LABELS[tier.id]}</h3>
 					{#if ownTier === tier.id}<span class={TAG}>Your plan</span>{/if}

@@ -1,5 +1,6 @@
 import { atlasStyle, DEFAULT_STYLE, inkStyle, parchmentStyle, type StylePack } from '@map/packs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import { WHEEL_ZOOM_SENSITIVITY, ZOOM_STEP } from '../../../lib/editor/config';
 import { makeWorld } from '../../../lib/testing/new-world';
 
 const STROKE_STEPS = 20;
@@ -872,12 +873,15 @@ async function dryLand(page: Page) {
 	await page.getByRole('slider', { name: 'Rain', exact: true }).focus();
 	await page.keyboard.press('Home');
 	await page.getByRole('button', { name: 'Close world settings' }).click();
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+	// From farther out than a world opens, what is drawn is large enough on the ground for its name.
+	await zoomAbout(page, middle, -1);
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await expectMapCurrent(canvas);
-	const box = await canvas.boundingBox();
-	if (!box) throw new Error('canvas not visible');
-	return { canvas, cx: box.x + box.width / 2, cy: box.y + box.height / 2 };
+	return { canvas, cx: middle.x, cy: middle.y };
 }
 
 /** Names what is at a point of the page, in the stage where things are named. */
@@ -911,6 +915,34 @@ async function nameInkAbout(
 	if (!box) throw new Error('canvas not visible');
 	const ink = await darkestAbout(page, canvas, { x: at.x - box.x, y: at.y - box.y }, half);
 	return { x: box.x + ink.x, y: box.y + ink.y, darkerBy: ink.darkerBy };
+}
+
+/** The same, once the map has drawn the name there. */
+async function drawnNameAbout(...at: Parameters<typeof nameInkAbout>) {
+	let ink = await nameInkAbout(...at);
+	await expect
+		.poll(async () => {
+			ink = await nameInkAbout(...at);
+			return ink.darkerBy;
+		})
+		.toBeGreaterThan(NAME_DARKER_BY);
+	return ink;
+}
+
+/**
+ * Zooms in this many steps about a point of the page, or out where they are negative. The zoom's
+ * keys zoom about the middle of what a panel leaves clear of the canvas; the wheel zooms about
+ * the pointer, whatever is open.
+ */
+async function zoomAbout(page: Page, at: { x: number; y: number }, steps: number) {
+	const zoom = page.getByRole('button', { name: /Fit world$/ });
+	const before = (await zoom.textContent()) ?? '';
+	await page.mouse.move(at.x, at.y);
+	await page.keyboard.down('ControlOrMeta');
+	await page.mouse.wheel(0, -(steps * Math.log(ZOOM_STEP)) / WHEEL_ZOOM_SENSITIVITY);
+	await page.keyboard.up('ControlOrMeta');
+	// The wheel is answered in the page's own time.
+	await expect(zoom).not.toHaveText(before);
 }
 
 const WEST_PX = -60;
@@ -960,11 +992,10 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	// Its name is set across the forest: closer in it is ink where it was named, and a click
 	// there selects it. Back out as far, about the same middle: the view is as it was.
 	await page.keyboard.press('Escape');
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_READ_A_NAME);
 	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
 	await page.mouse.move(cx, cy + PARK_BELOW_PX);
-	const ink = await nameInkAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
-	expect(ink.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	const ink = await drawnNameAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
 	await page.mouse.click(ink.x, ink.y);
 	await expect(row).toHaveAttribute('aria-current', 'true');
 	// A double click on it types another name for it...
@@ -973,7 +1004,7 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await expect(renaming).toBeFocused();
 	await expect(renaming).toHaveValue('Greywood');
 	await page.keyboard.press('Escape');
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
+	await zoomAbout(page, { x: cx, y: cy }, -ZOOMS_TO_READ_A_NAME);
 	// ...and so does one on the forest itself, where its name is too small to draw.
 	await page.mouse.dblclick(cx + WEST_PX, cy + IN_FOREST_PX);
 	await expect(renaming).toBeFocused();
@@ -1066,7 +1097,7 @@ test('points a name at another forest by dragging its label there, as one undo s
 	await page.keyboard.press('Escape');
 	const cue = cueOf(page);
 	// Close enough that the name is drawn large enough to point at.
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_READ_A_NAME);
 	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
 	const west = { x: cx + WEST_PX * zoomed, y: cy };
 	const east = { x: cx + EAST_PX * zoomed, y: cy };
@@ -1077,8 +1108,7 @@ test('points a name at another forest by dragging its label there, as one undo s
 		return cue;
 	};
 	await page.mouse.move(bare.x, bare.y);
-	const from = await nameInkAbout(page, canvas, west);
-	expect(from.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	const from = await drawnNameAbout(page, canvas, west);
 	await expect(await nameOver(from)).toHaveText('Greywood, forest');
 
 	// Let go over bare land, the name stays where it was: there is no forest there to name.
@@ -1093,7 +1123,7 @@ test('points a name at another forest by dragging its label there, as one undo s
 	// Let go over the other forest, the name is its: one change. Its ink is found by how dark it is, so not while it is lit.
 	await page.keyboard.press('Escape');
 	await page.mouse.move(bare.x, bare.y);
-	const again = await nameInkAbout(page, canvas, west);
+	const again = await drawnNameAbout(page, canvas, west);
 	await page.mouse.move(again.x, again.y);
 	await page.mouse.down();
 	await page.mouse.move(east.x, east.y, { steps: 5 });
@@ -1105,9 +1135,7 @@ test('points a name at another forest by dragging its label there, as one undo s
 	await expect(await nameOver(west)).toHaveText('Name this forest');
 	await page.keyboard.press('Escape');
 	await page.mouse.move(bare.x, bare.y);
-	await expect
-		.poll(async () => (await nameInkAbout(page, canvas, east)).darkerBy)
-		.toBeGreaterThan(NAME_DARKER_BY);
+	await drawnNameAbout(page, canvas, east);
 
 	// One undo takes it back.
 	await page.keyboard.press('ControlOrMeta+z');
@@ -1245,11 +1273,10 @@ test('views the map without changing it: what is named is selected, and nothing 
 	// Closer in, a double click on its name types none, and a drag from its name moves the map
 	// and leaves the name where it is. Its ink is found by how dark it is, so not while it is lit.
 	await page.keyboard.press('Escape');
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+	await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_READ_A_NAME);
 	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
 	await page.mouse.move(cx, cy + PARK_BELOW_PX);
-	const ink = await nameInkAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
-	expect(ink.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	const ink = await drawnNameAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
 	await page.mouse.dblclick(ink.x, ink.y);
 	await expect(page.locator('[data-name-field]')).toHaveCount(0);
 	await page.mouse.move(ink.x, ink.y);
@@ -1258,9 +1285,8 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await page.mouse.up();
 	await page.keyboard.press('Escape');
 	await page.mouse.move(cx, cy + PARK_BELOW_PX);
-	const moved = await nameInkAbout(page, canvas, { x: cx + WEST_PX * zoomed + PAN_BY_PX, y: cy });
-	expect(moved.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
+	await drawnNameAbout(page, canvas, { x: cx + WEST_PX * zoomed + PAN_BY_PX, y: cy });
+	await zoomAbout(page, { x: cx, y: cy }, -ZOOMS_TO_READ_A_NAME);
 	await page.keyboard.press('ControlOrMeta+0');
 
 	// A brush's key does not leave the stage, a drag moves the map, and the keys that change a
@@ -1313,12 +1339,10 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 		y: cy + (at.y - cy) * zoomed,
 	});
 	const zoomIn = async () => {
-		for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
+		await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_READ_A_NAME);
 		await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
 	};
-	const zoomOut = async () => {
-		for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
-	};
+	const zoomOut = () => zoomAbout(page, { x: cx, y: cy }, -ZOOMS_TO_READ_A_NAME);
 
 	// The Area tool's key goes to the stage where the map is named, with a brush to paint by.
 	await page.keyboard.press('a');
@@ -1361,13 +1385,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	await page.keyboard.press('v');
 	await page.keyboard.press('Escape');
 	await zoomIn();
-	const stood = await nameInkAbout(
-		page,
-		canvas,
-		closer({ x: cx + FIELD_PX, y: cy }),
-		FIELD_NAME_PX,
-	);
-	expect(stood.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	await drawnNameAbout(page, canvas, closer({ x: cx + FIELD_PX, y: cy }), FIELD_NAME_PX);
 	await zoomOut();
 	await page.mouse.click(cx + ON_FIELD_PX.x, cy + ON_FIELD_PX.y);
 	const outline = page.getByRole('region', { name: 'Outline' });
@@ -1412,8 +1430,12 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	// Its name is taken along by a drag, closer in where it is drawn large enough to point at:
 	// let go off its ground, the name stays where it stood.
 	await zoomIn();
-	const from = await nameInkAbout(page, canvas, closer({ x: cx + FIELD_PX, y: cy }), FIELD_NAME_PX);
-	expect(from.darkerBy).toBeGreaterThan(NAME_DARKER_BY);
+	const from = await drawnNameAbout(
+		page,
+		canvas,
+		closer({ x: cx + FIELD_PX, y: cy }),
+		FIELD_NAME_PX,
+	);
 	const beforeDrag = await revision(canvas);
 	await page.mouse.move(from.x, from.y);
 	await page.mouse.down();
@@ -1430,7 +1452,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	await expect(nameBar).toHaveCount(0);
 	const to = closer({ x: cx + FIELD_PX, y: cy - FIELD_RADIUS_PX / 3 });
 	await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
-	const again = await nameInkAbout(
+	const again = await drawnNameAbout(
 		page,
 		canvas,
 		closer({ x: cx + FIELD_PX, y: cy }),
@@ -1444,21 +1466,18 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	await expect.poll(() => revision(canvas)).toBe(beforeDrag + 1);
 	await expectMapCurrent(canvas);
 	await page.mouse.move(cx + PARK_PX.x, cy + PARK_PX.y);
-	await expect
-		.poll(async () => (await nameInkAbout(page, canvas, to)).darkerBy)
-		.toBeGreaterThan(NAME_DARKER_BY);
+	await drawnNameAbout(page, canvas, to);
 
 	// The area, its shape and where its name was put are kept across a reload, which opens at
-	// the world's own view: closer in again, the name runs through where it was put.
+	// the view it was left at: closer in again, the name runs through where it was put.
 	await zoomOut();
+	await page.waitForTimeout(VIEW_RESTS_MS);
 	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
 	await zoomIn();
-	await expect
-		.poll(async () => (await nameInkAbout(page, reloaded, to)).darkerBy)
-		.toBeGreaterThan(NAME_DARKER_BY);
+	await drawnNameAbout(page, reloaded, to);
 	await zoomOut();
 	await page.keyboard.press('v');
 	await expect(row).toBeVisible();
@@ -1729,14 +1748,16 @@ const VILLAGE_PX = { x: -40, y: -30 };
 const DRAGGED_BY_PX = { x: -30, y: 50 };
 /** The land's shore lies about this far east of its middle: the loop's radius and half the brush. */
 const SHORE_PX = 138;
-/** Zooming in this many times from where a world opens reaches the closest magnification. */
+/** Zooming in this many times from where `dryLand` leaves the view reaches the closest magnification. */
 const ZOOMS_TO_CLOSEST = 6;
 /** At the closest magnification a line this long from a capital's middle runs out past its ring. */
 const MARK_SCAN_PX = 40;
 /** A point of a star runs out at least this many times as far as the gap between two of its points. */
 const POINT_OF_GAP = 1.5;
-/** Zooming in this many times from where a world opens draws a village's name large enough to read off the canvas. */
+/** Zooming in this many times from where `dryLand` leaves the view draws a name large enough to read off the canvas. */
 const ZOOMS_TO_READ_A_NAME = 4;
+/** Presses of the zoom's key that make a village's name large enough, and leave it clear of the outline. */
+const ZOOMS_BY_KEY = 3;
 /** A village's name is looked for in a strip beside its mark: this far out to its middle, this long and this tall. */
 const NAME_STRIP_PX = { out: 22, half: { x: 14, y: 3 } };
 /** A name's ink is at least this much darker than the land it is set on, of 255. */
@@ -1801,13 +1822,20 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await expect(row('Holt')).toContainText('Village');
 
 	// Its name is set on the map, to the right of its mark: closer in it is ink beside the
-	// mark, and nothing is to the mark's left. Over it the pointer means the village. The
+	// mark, and nothing is to the mark's left. The zoom's keys keep the middle of what the
+	// outline leaves clear in its place. Over the name the pointer means the village. The
 	// pointer waits in a far corner while the canvas is read, and nothing is selected, so
 	// neither what the pointer says nor a ring round the mark is taken for the name.
 	await page.keyboard.press('Escape');
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+=');
-	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
-	const near = { x: cx + VILLAGE_PX.x * zoomed, y: cy + VILLAGE_PX.y * zoomed };
+	const panel = await outline.boundingBox();
+	if (!panel) throw new Error('outline not visible');
+	const middleX = (box.x + panel.x) / 2;
+	for (let i = 0; i < ZOOMS_BY_KEY; i++) await page.keyboard.press('ControlOrMeta+=');
+	const zoomed = ZOOM_STEP ** ZOOMS_BY_KEY;
+	const near = {
+		x: middleX + (village.x - middleX) * zoomed,
+		y: cy + (village.y - cy) * zoomed,
+	};
 	const named = { x: near.x + NAME_STRIP_PX.out, y: near.y };
 	await page.mouse.move(box.x + CORNER_INSET_PX, box.y + box.height - CORNER_INSET_PX);
 	await expect.poll(() => inkAbout(named)).toBeGreaterThan(NAME_DARKER_BY);
@@ -1816,7 +1844,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await page.mouse.move(named.x, named.y);
 	await expect(cue).toHaveText('Holt, village');
 	// Back out as far, about the same middle: the view is as it was.
-	for (let i = 0; i < ZOOMS_TO_READ_A_NAME; i++) await page.keyboard.press('ControlOrMeta+-');
+	for (let i = 0; i < ZOOMS_BY_KEY; i++) await page.keyboard.press('ControlOrMeta+-');
 
 	// Over its mark the pointer says its name, and a click there selects it and puts nothing.
 	await expect(row('Holt')).not.toHaveAttribute('aria-current', 'true');
@@ -1894,7 +1922,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	// Seen from close, the capital is drawn as a star in a ring. A line from its middle runs
 	// through ink, paper, then the ring's ink; and the star's ink runs farther up, along one of
 	// its points, than to the side, into the gap between two.
-	for (let i = 0; i < ZOOMS_TO_CLOSEST; i++) await page.keyboard.press('ControlOrMeta+=');
+	await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_CLOSEST);
 	await page.getByRole('button', { name: 'Style settings', exact: true }).hover();
 	const { symbol, 'symbol-halo': halo } = DEFAULT_STYLE.palette.light;
 	const apart = (color: number[], hex: string) =>
@@ -1940,9 +1968,8 @@ const HOLT_PX = { x: -75, y: 0 };
 const WICK_PX = { x: 75, y: 0 };
 /** A trail is drawn up to the road from this far south of the canvas's middle. */
 const TRAIL_FROM_PX = 80;
-/** Zooming in this many times makes a road's line more than a pixel wide: each time by this much. */
-const ZOOMS_TO_READ_A_LINE = 2;
-const ZOOM_STEP = 1.5;
+/** Zooming in this many times makes a road's line well over a pixel wide. */
+const ZOOMS_TO_READ_A_LINE = 3;
 /** A line is looked for across a strip this long and this wide, about where it is expected. */
 const STRIP_PX = { along: 70, across: 4 };
 /** A line's ink is at least this much darker than the land it crosses, of 255. */
@@ -2071,7 +2098,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	// east south of it, and the bare land beside them has no such ink.
 	const zoom = ZOOM_STEP ** ZOOMS_TO_READ_A_LINE;
 	const closer = async () => {
-		for (let i = 0; i < ZOOMS_TO_READ_A_LINE; i++) await page.keyboard.press('ControlOrMeta+=');
+		await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_READ_A_LINE);
 		// The pointer rests on the page's header: the brush is drawn where it is, over the map.
 		await page.mouse.move(box.x + 420, box.y - 24);
 	};

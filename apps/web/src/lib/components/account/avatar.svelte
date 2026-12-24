@@ -1,7 +1,8 @@
 <!--
 	A person's avatar (PLAN D54): the photo they chose, else their identicon, with at most one mark at its
 	foot (D91), named by a tooltip, or left to the text beside it where its name is written: staff as
-	the kiln's flame in the ember (`--mark-staff`), a glyph of the one icon set (2026-12-18).
+	the kiln's flame in the ember (`--mark-staff`), a glyph of the one icon set (2026-12-18). The
+	mark stands in a notch cut out of the avatar, so the ground shows behind it whatever that is.
 -->
 <script lang="ts">
 	import FlameIcon from '@lucide/svelte/icons/flame';
@@ -16,6 +17,7 @@
 		size = 'sm',
 		tooltip = true,
 		pointerOnly = false,
+		overlapping = false,
 	}: {
 		/** The account's id, which its identicon is drawn from. */
 		id: string;
@@ -29,24 +31,34 @@
 		 * take focus; the mark's name is then the caller's to give screen readers.
 		 */
 		pointerOnly?: boolean;
+		/**
+		 * The avatar lies over another, which would show in the notch: the mark stands on the
+		 * page's surface instead.
+		 */
+		overlapping?: boolean;
 	} = $props();
 
 	const SIZES = { sm: 'size-8', md: 'size-12', lg: 'size-24' } as const;
-	const MARK_SIZES = { sm: 'size-4', md: 'size-5', lg: 'size-8' } as const;
+	/** How wide the mark is, as `--mark`, which sizes the notch too. */
+	const MARK_SIZES = { sm: '[--mark:--spacing(4)]', md: '[--mark:--spacing(5)]', lg: '[--mark:--spacing(8)]' } as const;
 	/** The identicon's square, its grid with the ground around it, in cells. */
 	const SPAN = IDENTICON_CELLS + 2 * IDENTICON_MARGIN;
-	const BADGE = $derived(`${MARK_SIZES[size]} bg-surface absolute -right-1 -bottom-1 flex items-center justify-center rounded-full p-px`);
+	const BADGE = $derived([
+		'absolute -right-(--mark-out) -bottom-(--mark-out) flex size-(--mark) items-center justify-center rounded-full p-px',
+		overlapping && 'bg-surface',
+	]);
+	const notch = $derived(mark && !overlapping && 'notch-mark');
 	const identicon = $derived(identiconOf(id));
 	const hue = $derived(`var(--identicon-${identicon.color})`);
 </script>
 
-<span class="relative inline-flex shrink-0">
+<span class={['relative inline-flex shrink-0', mark && MARK_SIZES[size]]}>
 	{#if photo}
 		<!-- The circle stands on its ground before the photo has loaded, so nothing shifts when it does. -->
-		<img src={photo} alt="" class="{SIZES[size]} bg-surface-sunken rounded-full object-cover" />
+		<img src={photo} alt="" class={[SIZES[size], notch, 'bg-surface-sunken rounded-full object-cover']} />
 	{:else}
 		<svg
-			class="{SIZES[size]} rounded-full"
+			class={[SIZES[size], notch, 'rounded-full']}
 			viewBox="0 0 {SPAN} {SPAN}"
 			shape-rendering="crispEdges"
 			aria-hidden="true"
@@ -65,7 +77,7 @@
 		{/snippet}
 		{#if tooltip}
 			<Tooltip.Root>
-				<Tooltip.Trigger>
+				<Tooltip.Trigger explains={!pointerOnly}>
 					{#snippet child({ props })}
 						{#if pointerOnly}
 							<span {...props} class={BADGE} tabindex="-1" aria-hidden="true">{@render glyph()}</span>

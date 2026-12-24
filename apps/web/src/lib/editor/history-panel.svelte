@@ -88,7 +88,7 @@
 	{/if}
 {/snippet}
 
-<aside class="{PANEL} {PANEL_DOCK} z-20" aria-labelledby="history">
+<aside class="{PANEL} {PANEL_DOCK} z-20" aria-labelledby="history" {@attach editor.docks}>
 	<div class={PANEL_HEADER}>
 		<h2 id="history" class={PANEL_TITLE}>History</h2>
 		<Button variant="ghost" size="icon" aria-label="Close history" onclick={onclose}><XIcon /></Button>

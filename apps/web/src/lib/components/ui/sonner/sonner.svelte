@@ -16,7 +16,8 @@
 	style="--normal-bg: var(--surface-raised); --normal-text: var(--fg); --normal-border: var(--border-strong); --border-radius: var(--radius-base);"
 	toastOptions={{
 		classes: {
-			toast: "font-sans shadow-float",
+			// Over the library's own shadow, which its styles hold to more closely than a class.
+			toast: "font-sans shadow-float!",
 		},
 	}}
 	{...restProps}

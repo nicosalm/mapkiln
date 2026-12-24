@@ -1,7 +1,8 @@
 <!--
-	The selected name's own controls (PLAN D85), in a small bar over its label: take it off the
-	map (with what it names, unless the terrain made that), hide it or show it again, set it a step smaller or larger, let it place itself again once it was put by hand,
-	or let a sea's name reach as far as it would by default, and describe the thing it names.
+	The selected name's own controls (PLAN D85), in a small bar over its label: rename it, hide it
+	or show it again, set it a step smaller or larger, let it place itself again once it was put by
+	hand, or let a sea's name reach as far as it would by default, and open its Details. Last, apart
+	from the rest, take it off the map (with what it names, unless the terrain made that).
 	With Select in hand in Places, where the world is edited, while nothing else is under way.
 	The description is written under the name, so the bar stays where it was pressed and the
 	name described stays in sight.
@@ -12,6 +13,7 @@
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 	import PanelLeftOpenIcon from '@lucide/svelte/icons/panel-left-open';
+	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PinOffIcon from '@lucide/svelte/icons/pin-off';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -29,10 +31,10 @@
 	import { nextScale } from './sizes';
 	import { timesOf } from './times';
 	import ToolButton from './tool-button.svelte';
+	import { centeredAcross } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
-	const HALF = 0.5;
 	/** What a click on the size does: the name goes back to the size its style gives it. */
 	const RESET_SIZE = 'Reset size';
 	/** Why a control does nothing where the name is as it would be by itself. */
@@ -50,16 +52,8 @@
 	const placed = $derived(entity ? editor.isPlacedByHand(entity.id) : false);
 	const noun = $derived(entity ? editor.nounOfEntity(entity) : '');
 	const removeLabel = $derived(entity && goesWithName(entity.type) ? `Remove ${noun}` : 'Remove name');
-	/** Where something this wide starts, centered on the label and kept on the canvas from side to side. */
-	const centered = (size: number) =>
-		over
-			? Math.min(
-					Math.max(over.x - size * HALF, NAME_BAR_GAP_PX),
-					editor.viewport.widthPx - size - NAME_BAR_GAP_PX,
-				)
-			: 0;
 	/** Kept wholly on the canvas: above the label where it has room, below it where it has not. */
-	const left = $derived(centered(width));
+	const left = $derived(over ? centeredAcross(over.x, width, NAME_BAR_GAP_PX, editor.viewport) : 0);
 	const top = $derived.by(() => {
 		if (!over) return 0;
 		const above = over.top - NAME_BAR_GAP_PX - height;
@@ -78,13 +72,18 @@
 		bind:clientHeight={height}
 		data-slot="name-bar"
 	>
-		<ToolButton label={removeLabel} icon={Trash2Icon} side="top" onclick={() => editor.removeSelected()} />
-		<Separator orientation="vertical" class={GROUP_GAP} />
+		<ToolButton
+			label="Rename"
+			icon={PencilIcon}
+			binding={SHORTCUTS.rename}
+			side="top"
+			onclick={() => editor.rename(entity.id)}
+		/>
 		{#if editor.selectedRouteId !== undefined}
 			<RouteClassButton {editor} routeId={editor.selectedRouteId} />
 			<RouteBendButton {editor} />
-			<Separator orientation="vertical" class={GROUP_GAP} />
 		{/if}
+		<Separator orientation="vertical" class={GROUP_GAP} />
 		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->
 		<ToolButton
 			label={hidden ? 'Show name' : 'Hide name'}
@@ -160,6 +159,8 @@
 			pressed={detailed}
 			onclick={() => (detailed ? editor.closeDetails() : editor.openDetails(entity.id))}
 		/>
+		<Separator orientation="vertical" class={GROUP_GAP} />
+		<ToolButton label={removeLabel} icon={Trash2Icon} side="top" onclick={() => editor.removeSelected()} />
 		<span class="sr-only" aria-live="polite">{`Set at ${timesOf(scale)}${hidden ? ', hidden' : ''}`}</span>
 	</div>
 {/if}

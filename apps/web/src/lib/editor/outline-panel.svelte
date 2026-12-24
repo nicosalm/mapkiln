@@ -388,6 +388,7 @@
 		aria-label="Outline"
 		class="{PANEL} {PANEL_DOCK}"
 		bind:this={outline}
+		{@attach editor.docks}
 	>
 		<div class={PANEL_HEADER}>
 			<h2 class={PANEL_TITLE}>Outline</h2>

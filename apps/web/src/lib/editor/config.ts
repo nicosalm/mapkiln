@@ -18,13 +18,18 @@ export const WORLD: Bounds = {
 
 /** 100% magnification fits the whole world, with this fraction of the canvas used. */
 export const FIT_FILL = 0.95;
-/** The editor opens zoomed in on the middle of the world. */
+/** The editor opens zoomed in on the middle of the world, at least this close. */
 export const HOME_MAGNIFICATION = 2;
+/**
+ * It opens closer than that on a small canvas, so that a millimeter of paper is this many pixels.
+ * The smallest names of places, a village's and a landmark's, can be read from there on.
+ */
+export const HOME_PIXELS_PER_MM = 5;
 export const MIN_MAGNIFICATION = 1;
 export const MAX_MAGNIFICATION = 16;
 /**
- * Zoomed out past this, short of where a world opens, the map shows its overview in place of its
- * names as set: about where a village's name is too small to read on a laptop's screen.
+ * Zoomed out past this, short of where a blank world opens, the map shows its overview in place
+ * of its names as set.
  */
 export const OVERVIEW_BELOW_MAGNIFICATION = 1.7;
 export const ZOOM_STEP = 1.5;

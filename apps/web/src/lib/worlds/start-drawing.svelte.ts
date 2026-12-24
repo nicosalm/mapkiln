@@ -5,13 +5,22 @@ import { CHECK_CONNECTION } from '../failures';
 import { notify } from '../notify';
 import type { Start } from './start';
 
-/** The start under way, from the press until the editor opens: one at a time. */
+/** Most starts are done well within this, and a button that changed its words for one would only flicker. */
+const SAID_AFTER_MS = 1_000;
+
+/** The start a button says is under way, once it has taken a while. */
 export const starting = $state<{ now: Start | false }>({ now: false });
+
+/** From the press until the editor opens: one start at a time. */
+let underWay = false;
 
 /** Makes a new world and opens it in the editor (`startWorld`). */
 export async function startDrawing(start: Start = 'blank'): Promise<void> {
-	if (starting.now) return;
-	starting.now = start;
+	if (underWay) return;
+	underWay = true;
+	const slow = setTimeout(() => {
+		starting.now = start;
+	}, SAID_AFTER_MS);
 	try {
 		const { startWorld } = await import('./start');
 		await startWorld(start);
@@ -19,6 +28,8 @@ export async function startDrawing(start: Start = 'blank'): Promise<void> {
 		console.error('Making a world failed', error);
 		notify.error('Could not make a world', { description: CHECK_CONNECTION });
 	} finally {
+		clearTimeout(slow);
 		starting.now = false;
+		underWay = false;
 	}
 }

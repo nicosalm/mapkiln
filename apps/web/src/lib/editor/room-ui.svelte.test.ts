@@ -335,6 +335,21 @@ describe('people', () => {
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 
+	// Regression: the avatars stood on a line of text, which lifted them 4 px above the bar's middle.
+	it('stands each avatar in the middle of its row', async () => {
+		const room = fakeRoom({}, [[2, { user: { id: 'u2', name: 'Bo Reyes' } }]]);
+		await part(People, { room, selfId: 'me' });
+		const row = page.getByRole('list', { name: 'Members' });
+		await expect.element(row).toBeVisible();
+		const middle = (element: Element) => {
+			const { top, height } = element.getBoundingClientRect();
+			return top + height / 2;
+		};
+		const avatar = row.element().querySelector('svg');
+		if (!avatar) throw new Error('no avatar is shown');
+		expect(middle(avatar)).toBeCloseTo(middle(row.element()), 1);
+	});
+
 	it('shows nothing in a world nobody else is in', async () => {
 		await part(People, { room: fakeRoom(), selfId: 'me' });
 		expect(page.getByRole('list').elements()).toEqual([]);

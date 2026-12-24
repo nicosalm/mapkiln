@@ -31,8 +31,9 @@ import { deriveInput, mapState } from './derive-input';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import { faces } from './faces';
+import { readable } from './readable-names';
 import { toolById } from './tools';
-import { pixelsPerMeter } from './view';
+import { pixelsPerMeter, worldToScreen } from './view';
 
 const SQUARE_HALF_M = 200_000;
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -270,6 +271,8 @@ describe('Editor', () => {
 		const CANVAS = { widthPx: 1_000, heightPx: 600 };
 		/** East of the world's middle, so a view on it is told from one on the middle. */
 		const ISLAND_X_M = 1_200_000;
+		/** About what a docked panel covers. */
+		const PANEL_PX = 300;
 
 		/** A world with an island east of its middle, and its map derived ahead. */
 		function islandWorld() {
@@ -314,6 +317,41 @@ describe('Editor', () => {
 			const fitted = editor.view;
 			editor.resize({ widthPx: 800, heightPx: 600 });
 			expect(editor.view).toBe(fitted);
+		});
+
+		it('opens on its land with clear water on every side, whatever shape the canvas is', () => {
+			for (const canvas of [LAPTOP, PHONE]) {
+				const { world, prepared } = islandWorld();
+				const editor = new Editor(world, immediateEngine, prepared, { onLand: true });
+				editor.resize(canvas);
+				const { minX, maxX, minY, maxY } = editor.pageShown;
+				expect(minX).toBeLessThan(ISLAND_X_M - SQUARE_HALF_M);
+				expect(maxX).toBeGreaterThan(ISLAND_X_M + SQUARE_HALF_M);
+				expect(minY).toBeLessThan(-SQUARE_HALF_M);
+				expect(maxY).toBeGreaterThan(SQUARE_HALF_M);
+			}
+		});
+
+		it('keeps a fitted world fitted beside a panel, and again once the panel closes', () => {
+			const editor = new Editor(testWorld(), immediateEngine);
+			editor.resize(LAPTOP);
+			editor.fitWorld();
+			const alone = editor.view;
+			editor.resize({ ...LAPTOP, coveredPx: PANEL_PX });
+			const east = worldToScreen(
+				{ x: editor.bounds.maxX, y: 0 },
+				editor.view,
+				editor.bounds,
+				editor.viewport,
+			);
+			expect(east.x).toBeLessThan(LAPTOP.widthPx - PANEL_PX);
+			editor.resize(LAPTOP);
+			expect(editor.view).toEqual(alone);
+			// A view the user moved stays where it is.
+			editor.zoomIn();
+			const moved = editor.view;
+			editor.resize({ ...LAPTOP, coveredPx: PANEL_PX });
+			expect(editor.view).toBe(moved);
 		});
 
 		/** A continent of a world's width and half its height, named or not, with its map derived ahead, its names set. */
@@ -400,12 +438,27 @@ describe('Editor', () => {
 			expect(unnamed.view).toBe(framed);
 		});
 
-		it('stays at its middle with no land, where it is not asked to, and where the view was moved first', () => {
-			const blank = new Editor(testWorld(), immediateEngine, undefined, { onLand: true });
-			const blankHome = blank.view;
-			blank.resize(CANVAS);
-			expect(blank.view).toBe(blankHome);
+		it('opens a blank world at its middle, close enough to read a village’s name on any canvas', async () => {
+			const read = await faces(DEFAULT_TYPEFACE);
+			for (const canvas of [CANVAS, LAPTOP, { widthPx: 2_560, heightPx: 1_300 }]) {
+				const blank = new Editor(testWorld(), immediateEngine, undefined, { onLand: true });
+				blank.resize(canvas);
+				expect(blank.view).toMatchObject({ centerX: 0, centerY: 0 });
+				blank.faces = read;
+				blank.setSetting('weather.rain', 0);
+				blank.paint(LAND, [square(0)], CORRIDOR_M);
+				blank.tool = 'point';
+				await expect.poll(() => blank.sceneRevision).toBe(blank.revision);
+				await blank.putPointAt({ x: 0, y: 0 }, true);
+				blank.commitName('Holt');
+				await expect.poll(() => blank.scene?.labels?.length).toBe(1);
+				const [holt] = blank.scene?.labels ?? [];
+				// It can be read at the size the map sets it, with no enlarging.
+				expect(holt && readable(holt, read, blank.pixelsPerMeter)).toBe(holt);
+			}
+		});
 
+		it('stays where it opened where it is not asked to, and where the view was moved first', () => {
 			const { world, prepared } = islandWorld();
 			const unasked = new Editor(world, immediateEngine, prepared);
 			const unaskedHome = unasked.view;

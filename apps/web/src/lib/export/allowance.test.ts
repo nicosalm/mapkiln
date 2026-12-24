@@ -46,13 +46,37 @@ describe('what a world may be exported as', () => {
 
 	it('says whose plan a limit is: the owner’s own, the owner’s for someone else in the world, none for a visitor', () => {
 		const free = allowanceOf(FREE);
-		expect(sizeHeldBack(eightK, free, 'owner')).toBe('8K comes with Supporter.');
-		expect(sizeHeldBack(eightK, free, 'member')).toBe(
-			'8K comes with Supporter, on the owner’s plan.',
+		expect(sizeHeldBack(eightK, free, 'owner')).toEqual({
+			why: '8K comes with Supporter.',
+			upgradable: true,
+		});
+		expect(sizeHeldBack(eightK, free, 'member', free)).toEqual({
+			why: '8K comes with Supporter, on the owner’s plan.',
+			upgradable: true,
+		});
+		expect(sizeHeldBack(eightK, free, 'visitor')).toEqual({
+			why: 'Visitors export up to 4K.',
+			upgradable: false,
+		});
+		expect(svgHeldBack('owner').why).toBe('SVG export comes with Supporter.');
+		expect(svgHeldBack('member', free).why).toBe(
+			'SVG export comes with Supporter, on the owner’s plan.',
 		);
-		expect(sizeHeldBack(eightK, free, 'visitor')).toBe('Visitors export up to 4K.');
-		expect(svgHeldBack('owner')).toBe('SVG export comes with Supporter.');
-		expect(svgHeldBack('member')).toBe('SVG export comes with Supporter, on the owner’s plan.');
-		expect(svgHeldBack('visitor')).toBe('SVG export is for members of this world.');
+		expect(svgHeldBack('visitor').why).toBe('SVG export is for members of this world.');
+	});
+
+	// Regression: a Supporter in a friend's world was told that 8K comes with Supporter.
+	it('offers Supporter to nobody who has it, nor to one whose plan could not be read', () => {
+		const free = allowanceOf(FREE);
+		for (const own of [allowanceOf(PAID), undefined]) {
+			expect(sizeHeldBack(eightK, free, 'member', own)).toEqual({
+				why: 'The plan of this world’s owner allows images up to 4K.',
+				upgradable: false,
+			});
+			expect(svgHeldBack('member', own)).toEqual({
+				why: 'The plan of this world’s owner does not include SVG export.',
+				upgradable: false,
+			});
+		}
 	});
 });

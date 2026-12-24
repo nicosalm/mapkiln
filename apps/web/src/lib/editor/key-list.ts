@@ -85,7 +85,6 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 							label: 'Place without snapping',
 							keys: `${keyCap('Alt')} ${keyCap('Enter')}`,
 						},
-						{ label: 'Rename the selected name', keys: keyCap('F2') },
 						{ label: 'Remove what is selected', keys: keyCap('Delete') },
 					]
 				: []),
@@ -136,6 +135,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			id: 'name',
 			label: 'A selected name',
 			entries: [
+				bound('Rename', 'rename'),
 				bound('Hide or show it', 'nameHidden'),
 				bound('Smaller', 'barSmaller'),
 				bound('Larger', 'barLarger'),

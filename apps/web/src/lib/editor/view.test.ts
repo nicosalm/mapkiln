@@ -2,13 +2,21 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { HOME_MAGNIFICATION, MAX_MAGNIFICATION, MIN_MAGNIFICATION, WORLD } from './config';
 import {
+	centeredAcross,
 	centeredView,
+	clearMiddle,
+	clearOf,
 	contains,
+	isFitted,
+	leastMagnification,
 	mostMagnification,
 	panBy,
 	pixelsPerMeter,
 	screenToWorld,
+	viewAbout,
 	viewAcross,
+	viewOf,
+	worldToScreen,
 	zoomAt,
 } from './view';
 
@@ -118,5 +126,69 @@ describe('view', () => {
 				expect(closest / reference).toBeCloseTo(1);
 			}),
 		);
+	});
+
+	describe('beside a panel', () => {
+		/** A canvas with a panel over up to half of it. */
+		const covered = fc
+			.record({
+				widthPx: fc.integer({ min: 700, max: 3_000 }),
+				heightPx: fc.integer({ min: 400, max: 1_600 }),
+				coveredShare: fc.double({ min: 0, max: 0.5, noNaN: true }),
+			})
+			.map(({ widthPx, heightPx, coveredShare }) => ({
+				widthPx,
+				heightPx,
+				coveredPx: Math.floor(widthPx * coveredShare),
+			}));
+		const NEAR_PX = 1e-6;
+
+		it('fits the whole world in the part of the canvas the panel leaves clear', () => {
+			fc.assert(
+				fc.property(covered, (canvas) => {
+					const view = viewOf(WORLD, WORLD, canvas);
+					const from = worldToScreen({ x: WORLD.minX, y: WORLD.minY }, view, WORLD, canvas);
+					const to = worldToScreen({ x: WORLD.maxX, y: WORLD.maxY }, view, WORLD, canvas);
+					expect(from.x).toBeGreaterThanOrEqual(0);
+					expect(from.y).toBeGreaterThanOrEqual(0);
+					expect(to.x).toBeLessThanOrEqual(clearOf(canvas).widthPx + NEAR_PX);
+					expect(to.y).toBeLessThanOrEqual(canvas.heightPx);
+					expect(view.magnification).toBeCloseTo(leastMagnification(WORLD, canvas));
+					expect(isFitted(view, WORLD, canvas)).toBe(true);
+				}),
+			);
+		});
+
+		it('centers a point in the clear part, and zooming there keeps it in place', () => {
+			const inland = fc.record({
+				x: fc.double({ min: WORLD.minX / 2, max: WORLD.maxX / 2, noNaN: true }),
+				y: fc.double({ min: WORLD.minY / 2, max: WORLD.maxY / 2, noNaN: true }),
+			});
+			fc.assert(
+				fc.property(covered, inland, (canvas, point) => {
+					const view = viewAbout(point, 4, WORLD, canvas);
+					const middle = clearMiddle(canvas);
+					const closer = zoomAt(view, 2, middle, WORLD, canvas);
+					for (const each of [view, closer]) {
+						const at = worldToScreen(point, each, WORLD, canvas);
+						expect(at.x).toBeCloseTo(middle.x, 3);
+						expect(at.y).toBeCloseTo(middle.y, 3);
+					}
+				}),
+			);
+		});
+
+		it('ignores a panel that covers most of the canvas, as the outline does on a phone', () => {
+			const phone = { widthPx: 390, heightPx: 790 };
+			expect(clearOf({ ...phone, coveredPx: 300 })).toEqual(phone);
+			expect(viewOf(WORLD, WORLD, { ...phone, coveredPx: 300 })).toEqual(centeredView(WORLD));
+		});
+
+		it('keeps a bar over the map clear of the panel', () => {
+			const canvas = { widthPx: 1_440, heightPx: 850, coveredPx: 300 };
+			expect(centeredAcross(600, 200, 8, canvas)).toBe(500);
+			expect(centeredAcross(1_130, 200, 8, canvas)).toBe(1_140 - 200 - 8);
+			expect(centeredAcross(20, 200, 8, canvas)).toBe(8);
+		});
 	});
 });

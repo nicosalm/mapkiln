@@ -309,7 +309,7 @@ export interface SeedPoint {
 	y: number;
 }
 
-function validName(name: string): string {
+export function validName(name: string): string {
 	const trimmed = name.trim();
 	if (trimmed.length === 0 || trimmed.length > MAX_NAME_LENGTH) {
 		throw new InvalidCommandError(`A name is 1 to ${MAX_NAME_LENGTH} characters`);
@@ -1161,6 +1161,41 @@ export function setRouteClass(
 	if (!validClass(classId)) throw new InvalidCommandError('Unknown class of route');
 	if (feature.get(FEATURE_KEYS.class) === classId) return;
 	doc.transact(() => feature.set(FEATURE_KEYS.class, classId), session.origin);
+}
+
+/** What a named place or route is: its kind of feature, and its class as the content pack lists it. */
+export interface FeatureClass {
+	kind: PointKind | typeof ROUTE;
+	classId: string;
+}
+
+/**
+ * Checks a change of class for a named place or route, such as a village that becomes a town, and
+ * returns what writes it inside a transaction. Returns nothing where it is of that class already.
+ * Its name, its place on the map, its Details and any roads that lead to it stay as they are.
+ */
+export function classChange(
+	doc: Y.Doc,
+	entityId: string,
+	{ kind, classId }: FeatureClass,
+): (() => void) | undefined {
+	if (!validClass(classId)) throw new InvalidCommandError(`Unknown class of ${kind}`);
+	const named = ([, feature]: [string, Y.Map<unknown>]) =>
+		feature.get(FEATURE_KEYS.entityId) === entityId;
+	const [own] = (kind === ROUTE ? routeFeatures(doc) : pointFeatures(doc)).filter(named);
+	if (!own) throw new InvalidCommandError(`No ${kind} has that name`);
+	const [, feature] = own;
+	const same =
+		feature.get(FEATURE_KEYS.class) === classId && feature.get(FEATURE_KEYS.kind) === kind;
+	if (same) return undefined;
+	const entity = entityOf(doc, entityId);
+	// The type and the kind are written even where only the class changes. When two people change
+	// one place at once, all three keys then come from the same person and agree with each other.
+	return () => {
+		feature.set(FEATURE_KEYS.class, classId);
+		feature.set(FEATURE_KEYS.kind, kind);
+		entity.set(ENTITY_KEYS.type, kind);
+	};
 }
 
 /**

@@ -74,7 +74,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 	'/pricing': {
 		name: 'Pricing',
-		summary: `The free tier includes every tool, style and typeface, and up to ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter tier helps pay for our infrastructure and raises the cap to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
+		summary: `The Free plan includes every tool, style and typeface, and up to ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter plan helps pay for our infrastructure and raises the limit to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
 	},
 	[ABOUT_PATH]: {
 		name: 'About',

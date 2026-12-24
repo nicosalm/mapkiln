@@ -125,7 +125,7 @@ describe('grant codes in the admin area', () => {
 		await expect
 			.element(dialog)
 			.toHaveAccessibleDescription(
-				'Deletes the 2 codes not yet redeemed. The batch stays listed with its redeemed codes, and the accounts that redeemed them keep the tier.',
+				'Deletes the 2 codes not yet redeemed. The batch stays listed with its redeemed codes, and the accounts that redeemed them keep the plan.',
 			);
 		await expect.element(dialog.getByLabelText('Reason')).toBeRequired();
 		await expect

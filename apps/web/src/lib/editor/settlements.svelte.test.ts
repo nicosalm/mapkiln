@@ -605,8 +605,8 @@ describe('settlements in the editor’s parts', () => {
 	});
 
 	describe('their names', () => {
-		const labelOf = (editor: Editor, id: string) =>
-			editor.scene?.labels?.find(({ provenance }) => provenance[0] === id);
+		/** A settlement's label as the canvas draws it. */
+		const labelOf = (editor: Editor, id: string) => editor.nameLabel(id);
 		/** The middle of a settlement's label, where the canvas draws it. */
 		const labelMiddle = (editor: Editor, id: string): Point => {
 			const label = labelOf(editor, id);
@@ -701,19 +701,17 @@ describe('settlements in the editor’s parts', () => {
 			expect((await axe.run(document.body)).violations).toEqual([]);
 		});
 
-		it('draw none too small to read, and point at none there', async () => {
+		it('can be read and pointed at with the whole world in view', async () => {
 			const editor = await shown();
 			const holt = await put(editor, INLAND, 'Holt');
-			const label = labelOf(editor, holt);
-			if (!label) throw new Error('Holt has no label');
-			const liftPerM = editor.scene?.terrain.liftPerM ?? 0;
-			const on = {
-				x: label.x + (label.bounds.minX + label.bounds.maxX) / 2,
-				y: label.y - label.heightM * liftPerM + (label.bounds.minY + label.bounds.maxY) / 2,
-			};
-			expect(editor.labelAt(on)).toBe(label);
-			editor.view = { ...editor.view, magnification: 1 };
-			expect(editor.labelAt(on)).toBeUndefined();
+			editor.select(undefined);
+			editor.fitWorld();
+			const at = labelMiddle(editor, holt);
+			pointer('pointermove', { x: at.x + 1, y: at.y });
+			pointer('pointermove', at);
+			await expect.poll(() => cue()).toBe('Holt, village');
+			doubleClick(at);
+			await expect.element(field('Name of this village')).toHaveFocus();
 		});
 	});
 

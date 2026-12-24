@@ -27,10 +27,12 @@
 	--neutral-950: oklch(0.15 0.035 245);
 
 	--blue-400: oklch(0.72 0.11 248);
+	--blue-450: oklch(0.713 0.089 249);
 	--blue-500: oklch(0.6 0.14 250);
 	--blue-600: oklch(0.5 0.14 252);
 	--teal-400: oklch(0.78 0.11 185);
-	--teal-500: oklch(0.66 0.12 188);
+	--teal-450: oklch(0.761 0.1 189);
+	--teal-500: oklch(0.6625 0.115 188);
 	--red-400: oklch(0.7 0.17 22);
 	--red-500: oklch(0.59 0.205 19);
 	--red-700: oklch(0.47 0.178 20);
@@ -40,16 +42,25 @@
 	--ember-400: oklch(0.73 0.164 53);
 	--ember-450: oklch(0.72 0.17 48);
 	--ember-500: oklch(0.64 0.19 38);
-	--ember-600: oklch(0.56 0.19 40);
+	--ember-600: oklch(0.561 0.187 37);
 	--ember-800: oklch(0.43 0.135 35);
-	--amber-50: oklch(0.96 0.055 91);
-	--amber-300: oklch(0.87 0.14 80);
-	/* An identicon's colors (PLAN D54), the hues of the map's realms beside those already here. */
-	--rose-500: oklch(0.6 0.146 11);
+	--amber-50: oklch(0.9595 0.0545 91.5);
+	--amber-300: oklch(0.8645 0.1375 82.5);
+	/*
+	 * An identicon's colors (PLAN D54), the hues of the map's realms beside those already here. They
+	 * differ in lightness as well as in hue, so that any two can be told apart with color blindness
+	 * (`tokens.svelte.test.ts`). Those numbered 450 are for the dark theme.
+	 */
+	--rose-450: oklch(0.683 0.079 12);
+	--rose-500: oklch(0.59 0.168 13);
+	--gold-450: oklch(0.79 0.113 76);
 	--gold-500: oklch(0.73 0.139 76);
-	--violet-500: oklch(0.56 0.132 294);
-	--rust-500: oklch(0.63 0.15 41);
-	--orchid-500: oklch(0.59 0.148 338);
+	--violet-450: oklch(0.643 0.138 292);
+	--violet-500: oklch(0.518 0.162 293);
+	--rust-450: oklch(0.702 0.161 44);
+	--rust-500: oklch(0.646 0.148 44);
+	--orchid-450: oklch(0.627 0.141 338);
+	--orchid-500: oklch(0.577 0.139 334);
 	--wine-450: oklch(0.6 0.165 14);
 	--wine-600: oklch(0.47 0.141 12);
 	/* The brand's own ink (docs/brand). */
@@ -62,9 +73,15 @@
 	/* How far a tile stands on its foot, which is how far a press moves it; a key's or a thumb's is shallower. */
 	--foot-depth: 2px;
 	--foot-depth-small: 1.5px;
+	/* The keyboard's ring round a tile: its line, and how far out its glow reaches. */
+	--focus-line-width: 1px;
+	--focus-glow-width: 3px;
 	/* A chosen radio button's dot, as a share of the button from its middle, and how soft its edge is. */
 	--radio-dot: 36%;
 	--radio-dot-edge: 6%;
+	/* How far a mark at an avatar's foot hangs out past it, and how soft the edge of its notch is. */
+	--mark-out: 0.25rem;
+	--notch-edge: 0.5px;
 	/* The dots behind a site page's head and its closing call, as the editor's grid of dots is drawn (PLAN D131). */
 	--dot-radius: 1px;
 	--dot-edge: 0.25px;
@@ -136,28 +153,41 @@
 	--tile: var(--neutral-0);
 	--tile-hover: var(--neutral-150);
 	--foot: var(--neutral-300);
+	/* The shallower copies of a plain foot, which lie under the edge of what stands on it (`--shadow-foot`). */
+	--foot-under:
+		0 calc(var(--foot-depth) / 2) 0 0 var(--foot), 0 calc(var(--foot-depth) / 2) 0 0 var(--foot),
+		0 calc(var(--foot-depth) / 2) 0 0 var(--foot);
 	--foot-accent: var(--ember-800);
 	--foot-danger: color-mix(in oklch, var(--red-700) 68%, var(--black));
-	--foot-danger-soft: color-mix(in oklch, var(--red-700) 32%, transparent);
+	--foot-danger-soft: color-mix(in oklab, var(--red-700) 32%, var(--surface));
 	/* The line round a tile that deletes: its foot's own color by day, as a plain tile's is. */
 	--edge-danger-soft: var(--foot-danger-soft);
 	/* The light along a filled tile's upper edge. */
 	--glaze: color-mix(in oklch, var(--white) 22%, transparent);
 	--well: var(--neutral-200);
 	--well-shade: color-mix(in oklch, var(--neutral-500) 38%, transparent);
+	/* The same along a groove the accent fills, as a switch that is on. */
+	--fill-shade: color-mix(in oklab, var(--foot-accent) 45%, transparent);
 	/* A thumb that runs in a groove, and the line round it. */
 	--thumb: var(--neutral-0);
 	--thumb-line: var(--neutral-300);
 	--thumb-foot: color-mix(in oklch, var(--black) 30%, transparent);
-	/* The shadow under what floats over a page or the map, and under a dialog. */
-	--lift: color-mix(in oklch, var(--black) 20%, transparent);
-	--lift-deep: color-mix(in oklch, var(--black) 35%, transparent);
+	/*
+	 * The shadow cast by what floats over a page or the map, and by a dialog. The toast library has a
+	 * `--lift` of its own, which on a toast took the place of a token with that name.
+	 */
+	--cast: color-mix(in oklch, var(--black) 20%, transparent);
+	--cast-deep: color-mix(in oklch, var(--black) 35%, transparent);
 	/* What dims the page behind a dialog. */
 	--scrim: color-mix(in oklch, var(--neutral-950) 32%, transparent);
 	--focus-ring: var(--blue-500);
+	/* The glow beyond the line of the keyboard's ring, solid, so that no foot under it shows through. */
+	--focus-glow: color-mix(in oklab, var(--focus-ring) 50%, var(--surface));
 	--danger: var(--red-500);
 	/* Danger as running text, dark enough to read at body sizes on the page's surfaces. */
 	--danger-text: var(--red-700);
+	/* The same under the pointer, as the accent's is: a step deeper by day, a step brighter by night. */
+	--danger-text-hover: color-mix(in oklch, var(--red-700) 86%, var(--black));
 	/* What a button or a menu item that deletes is filled with, at rest and under the pointer. */
 	--danger-soft: color-mix(in oklab, var(--red-700) 10%, transparent);
 	--danger-soft-hover: color-mix(in oklab, var(--red-700) 20%, transparent);
@@ -254,12 +284,13 @@
 	/* By night a thumb is the light thing in its dark groove. */
 	--thumb: var(--neutral-200);
 	--thumb-line: var(--neutral-400);
-	--lift: color-mix(in oklch, var(--black) 50%, transparent);
-	--lift-deep: color-mix(in oklch, var(--black) 60%, transparent);
+	--cast: color-mix(in oklch, var(--black) 50%, transparent);
+	--cast-deep: color-mix(in oklch, var(--black) 60%, transparent);
 	--scrim: color-mix(in oklch, var(--black) 50%, transparent);
 	--focus-ring: var(--blue-400);
 	--danger: var(--red-400);
 	--danger-text: var(--red-400);
+	--danger-text-hover: color-mix(in oklch, var(--red-400) 86%, var(--white));
 	/* The deep red, thicker: a thin light red over the night's navy came out grey. */
 	--danger-soft: color-mix(in oklab, var(--red-700) 30%, transparent);
 	--danger-soft-hover: color-mix(in oklab, var(--red-700) 40%, transparent);
@@ -275,13 +306,13 @@
 	/* The night takes more of the color into the ground, or the cells stand on black. */
 	--identicon-ground: 26%;
 	/* And lighter cells, which the darker of the colors would sink into it without. */
-	--identicon-1: color-mix(in oklch, var(--rose-500) 80%, var(--white));
-	--identicon-2: color-mix(in oklch, var(--gold-500) 80%, var(--white));
-	--identicon-3: color-mix(in oklch, var(--violet-500) 75%, var(--white));
-	--identicon-4: color-mix(in oklch, var(--teal-500) 80%, var(--white));
-	--identicon-5: color-mix(in oklch, var(--blue-500) 80%, var(--white));
-	--identicon-6: color-mix(in oklch, var(--rust-500) 80%, var(--white));
-	--identicon-7: color-mix(in oklch, var(--orchid-500) 80%, var(--white));
+	--identicon-1: var(--rose-450);
+	--identicon-2: var(--gold-450);
+	--identicon-3: var(--violet-450);
+	--identicon-4: var(--teal-450);
+	--identicon-5: var(--blue-450);
+	--identicon-6: var(--rust-450);
+	--identicon-7: var(--orchid-450);
 	--identicon-8: var(--wine-450);
 	--chart-mark: var(--ember-500);
 	--chart-1: var(--ember-500);

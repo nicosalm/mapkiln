@@ -1,8 +1,8 @@
 <!--
-	The selected peak's controls (PLAN D10), in a small bar over it, as a name has its own: take
-	it off the map, set it a step smaller or larger, make it a volcano, and let it be as the
-	terrain makes it again. With the Peak tool in hand, where the world is edited, while the peak
-	is not being dragged.
+	The selected peak's controls (PLAN D10), in a small bar over it, as a name has its own: set it a
+	step smaller or larger, make it a volcano, let it be as the terrain makes it again, and, last,
+	take it off the map. With the Peak tool in hand, where the world is edited, while the peak is
+	not being dragged.
 -->
 <script lang="ts">
 	import ExpandIcon from '@lucide/svelte/icons/expand';
@@ -21,10 +21,10 @@
 	import { nextScale } from './sizes';
 	import { timesOf } from './times';
 	import ToolButton from './tool-button.svelte';
+	import { centeredAcross } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
-	const HALF = 0.5;
 	/** What a click on the size does: the peak goes back to the size its place makes it. */
 	const RESET_SIZE = 'Reset size';
 	/** Why a control does nothing where the peak is as the terrain makes it. */
@@ -51,14 +51,7 @@
 		};
 	});
 	/** Kept wholly on the canvas: above the peak where it has room, below it where it has not. */
-	const left = $derived(
-		over
-			? Math.min(
-					Math.max(over.x - width * HALF, NAME_BAR_GAP_PX),
-					editor.viewport.widthPx - width - NAME_BAR_GAP_PX,
-				)
-			: 0,
-	);
+	const left = $derived(over ? centeredAcross(over.x, width, NAME_BAR_GAP_PX, editor.viewport) : 0);
 	/**
 	 * Above the round of its foot where that is on the canvas, below it where that is; over its
 	 * summit when the round is larger than the view; and on the canvas whatever it is.
@@ -84,8 +77,6 @@
 		bind:clientHeight={height}
 		data-slot="peak-bar"
 	>
-		<ToolButton label="Remove peak" icon={Trash2Icon} side="top" onclick={() => editor.peaks.remove()} />
-		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton
 			label="Smaller peak"
 			icon={ShrinkIcon}
@@ -150,6 +141,8 @@
 			disabledReason={patched ? undefined : ALREADY}
 			onclick={() => editor.peaks.reset()}
 		/>
+		<Separator orientation="vertical" class={GROUP_GAP} />
+		<ToolButton label="Remove peak" icon={Trash2Icon} side="top" onclick={() => editor.peaks.remove()} />
 		<span class="sr-only" aria-live="polite">{`Made at ${timesOf(scale)}${volcano ? ', a volcano' : ''}`}</span>
 	</div>
 {/if}

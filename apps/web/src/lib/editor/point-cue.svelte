@@ -18,7 +18,7 @@
 	import { stageById } from './stages';
 	import ThingSummary from './thing-summary.svelte';
 	import { toolAims, toolById } from './tools';
-	import { worldToScreen } from './view';
+	import { clearOf, worldToScreen } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -106,10 +106,10 @@
 		return within(at.x + OFFSET_PX, at.y + OFFSET_PX);
 	});
 
-	/** A corner for the cue kept inside the canvas, by its size where that is larger than the margins. */
+	/** A corner for the cue kept on the canvas beside an open panel, by its size where that is larger than the margins. */
 	function within(x: number, y: number): { x: number; y: number } {
 		return {
-			x: Math.min(editor.viewport.widthPx - Math.max(EDGE_MARGIN_PX, width + OFFSET_PX), Math.max(0, x)),
+			x: Math.min(clearOf(editor.viewport).widthPx - Math.max(EDGE_MARGIN_PX, width + OFFSET_PX), Math.max(0, x)),
 			y: Math.min(editor.viewport.heightPx - Math.max(OFFSET_PX * 2, height + OFFSET_PX), Math.max(0, y)),
 		};
 	}

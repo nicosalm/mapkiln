@@ -28,12 +28,26 @@ export const REVEAL =
  */
 export const READOUT = `${FROSTED} text-fg border-border-strong shadow-foot rounded-md border`;
 /**
- * What is chosen or current stays held down (`held`, `layout.css`): let into the surface and off
- * its foot, where a tile at rest stands on one. An option that is on, a button that is pressed,
- * the page or the section one is at. By night a well in a bar is as dark as the bar, and its line tells it.
+ * What is chosen or current in a row of joined tiles (`held`, `layout.css`): let into the row,
+ * whose foot runs on under it from end to end. By night a well in a bar is as dark as the bar, and
+ * its line tells it.
  */
-export const HELD =
-	'held:bg-well held:hover:bg-well held:inset-shadow-well held:shadow-none dark:held:border-border-strong';
+export const HELD_IN_ROW =
+	'held:bg-well held:hover:bg-well held:inset-shadow-well dark:held:border-border-strong';
+/**
+ * What is chosen or current and stands by itself stays held down: let into the surface and off its
+ * foot, where a tile at rest stands on one. An option that is on, a button that is pressed, the
+ * page or the section one is at.
+ */
+export const HELD = `${HELD_IN_ROW} held:[--foot-out:0px]`;
+/**
+ * What stands on a foot and takes the keyboard: its ring runs round the tile and its foot as one
+ * shape, in place of the ring every link has (`layout.css`).
+ */
+export const TILE = 'shadow-foot focus-visible:shadow-foot-focus focus-visible:ring-0';
+/** The keyboard on what has no foot: its line is lit, with a glow round it. */
+export const FLAT_FOCUS =
+	'focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3';
 /**
  * A radio button of a form the browser posts itself, so it stays the browser's own input: let in
  * as a field is, and lit with the accent once chosen.
@@ -42,6 +56,11 @@ export const RADIO =
 	'border-border-strong bg-surface inset-shadow-field checked:border-primary checked:bg-radio-dot focus-visible:ring-ring/50 size-4 shrink-0 cursor-pointer appearance-none rounded-full border outline-none checked:inset-shadow-none focus-visible:ring-3';
 /** A card on a page: a tile on its foot. */
 export const PAGE_CARD = 'bg-surface-raised border-border-strong shadow-foot rounded-lg border';
+/**
+ * A card that opens something. Its link carries `data-card-link`: while the keyboard is on it, the
+ * ring runs round the whole card and its foot.
+ */
+export const LINK_CARD = `${PAGE_CARD} hover:border-fg-muted has-[[data-card-link]:focus-visible]:shadow-foot-focus relative transition-colors`;
 /**
  * A plan's price on its card (PLAN D131): set into the card's sunken ground, plainly, with no
  * field's border or shadow, so it never reads as something to type in. Tall enough for a price

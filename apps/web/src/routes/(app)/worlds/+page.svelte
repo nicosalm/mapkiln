@@ -38,6 +38,7 @@
 		newWorldRefusal,
 		restoreCloudWorld,
 		signedIn,
+		supporterHoldsMore,
 		trashCloudWorld,
 		worldLimitNotice,
 	} from '#lib/worlds/cloud.js';
@@ -460,6 +461,17 @@
 						your account and share them.
 						{#if kept === false && worlds && worlds.length > 0}
 							Persistent storage is off in this browser, so it may clear them: export a backup from a world’s menu.
+						{/if}
+					</p>
+				{/if}
+				<!-- Said here as well as in the buttons' tooltips. A phone offers no new world, so nothing is said there. -->
+				{#if atWorldLimit}
+					<p class="text-fg-muted text-sm max-sm:hidden">
+						You have reached the limit of {worldsAllowed} cloud worlds.
+						{#if supporterHoldsMore(entitlements)}
+							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>Upgrade to Supporter</a>, or move a world to the trash.
+						{:else}
+							Move a world to the trash to make room.
 						{/if}
 					</p>
 				{/if}

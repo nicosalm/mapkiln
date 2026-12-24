@@ -26,14 +26,13 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { FLOAT_CARD, GROUP_GAP } from '#lib/styles/surfaces.js';
-	import { MIN_MAGNIFICATION } from './config';
 	import { gridActionLabel } from './grid';
 	import { KEYS_LABEL } from './key-list';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
 	import { timesOf } from './times';
 	import ToolButton from './tool-button.svelte';
-	import { mostMagnification } from './view';
+	import { leastMagnification, mostMagnification } from './view';
 
 	let {
 		editor,
@@ -67,7 +66,7 @@
 		icon={MinusIcon}
 		binding={SHORTCUTS.zoomOut}
 		side="top"
-		disabledReason={editor.view.magnification <= MIN_MAGNIFICATION ? 'Zoomed out fully' : undefined}
+		disabledReason={editor.view.magnification <= leastMagnification(editor.bounds, editor.viewport) ? 'Zoomed out fully' : undefined}
 		onclick={() => editor.zoomOut()}
 	/>
 	<Tooltip.Root>

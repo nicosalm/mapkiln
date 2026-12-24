@@ -101,6 +101,25 @@ export function previewBounds(scene: Scene): Bounds {
 	return landFrame(scene) ?? scene.extent;
 }
 
+/**
+ * The part of the page a world opens on: its land, with clear water kept on every side as its
+ * picture keeps it, whatever shape that is. Nothing while there is no land.
+ */
+export function landInView(scene: Scene): Bounds | undefined {
+	const land = landOf(scene);
+	if (!land) return undefined;
+	const { extent } = scene;
+	const leastM = (extent.maxX - extent.minX) * PREVIEW.leastShare;
+	const span = (from: number, to: number, least: number, most: number): [number, number] => {
+		const size = Math.max(leastM, (to - from) / (1 - 2 * PREVIEW.marginShare));
+		const middle = (from + to) / 2;
+		return [Math.max(least, middle - size / 2), Math.min(most, middle + size / 2)];
+	};
+	const [minX, maxX] = span(land.minX, land.maxX, extent.minX, extent.maxX);
+	const [minY, maxY] = span(land.minY, land.maxY, extent.minY, extent.maxY);
+	return { minX, minY, maxX, maxY };
+}
+
 /** The frame a world's picture puts round its land (`previewBounds`); nothing while there is no land. */
 export function landFrame(scene: Scene): Bounds | undefined {
 	const land = landOf(scene);
