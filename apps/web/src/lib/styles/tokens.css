@@ -32,11 +32,13 @@
 	--teal-400: oklch(0.78 0.11 185);
 	--teal-500: oklch(0.66 0.12 188);
 	--red-400: oklch(0.7 0.17 22);
-	--red-500: oklch(0.6 0.2 25);
-	--red-700: oklch(0.48 0.18 27);
+	--red-500: oklch(0.59 0.205 19);
+	--red-700: oklch(0.47 0.178 20);
 	--green-400: oklch(0.78 0.15 150);
+	--green-500: oklch(0.7 0.12 152);
 	--green-700: oklch(0.5 0.13 150);
 	--ember-400: oklch(0.73 0.164 53);
+	--ember-450: oklch(0.72 0.17 48);
 	--ember-500: oklch(0.64 0.19 38);
 	--ember-600: oklch(0.56 0.19 40);
 	--ember-800: oklch(0.43 0.135 35);
@@ -48,11 +50,13 @@
 	--violet-500: oklch(0.56 0.132 294);
 	--rust-500: oklch(0.63 0.15 41);
 	--orchid-500: oklch(0.59 0.148 338);
+	--wine-450: oklch(0.6 0.165 14);
 	--wine-600: oklch(0.47 0.141 12);
 	/* The brand's own ink (docs/brand). */
 	--ink-900: oklch(0.265 0.039 263);
-	--black: oklch(0 0 0);
-	--white: oklch(1 0 0);
+	/* They have no hue, and say so: given one, a color mixed with them in OKLCH turned toward it. */
+	--black: oklch(0 0 none);
+	--white: oklch(1 0 none);
 
 	--radius-base: 0.375rem;
 	/* How far a tile stands on its foot, which is how far a press moves it; a key's or a thumb's is shallower. */
@@ -135,6 +139,8 @@
 	--foot-accent: var(--ember-800);
 	--foot-danger: color-mix(in oklch, var(--red-700) 68%, var(--black));
 	--foot-danger-soft: color-mix(in oklch, var(--red-700) 32%, transparent);
+	/* The line round a tile that deletes: its foot's own color by day, as a plain tile's is. */
+	--edge-danger-soft: var(--foot-danger-soft);
 	/* The light along a filled tile's upper edge. */
 	--glaze: color-mix(in oklch, var(--white) 22%, transparent);
 	--well: var(--neutral-200);
@@ -152,6 +158,9 @@
 	--danger: var(--red-500);
 	/* Danger as running text, dark enough to read at body sizes on the page's surfaces. */
 	--danger-text: var(--red-700);
+	/* What a button or a menu item that deletes is filled with, at rest and under the pointer. */
+	--danger-soft: color-mix(in oklab, var(--red-700) 10%, transparent);
+	--danger-soft-hover: color-mix(in oklab, var(--red-700) 20%, transparent);
 	/* A figure that rose or fell (the admin area's trends), as running text on the page and on a tooltip's inverted ground. */
 	--rise: var(--green-700);
 	--fall: var(--red-700);
@@ -205,7 +214,7 @@
 	--mascot-glint: var(--neutral-0);
 	/* The site's ink scenes in pixels: ink, its pale tone, and the spot colors. */
 	--pixel-ink: var(--ink-900);
-	--pixel-pale: color-mix(in oklab, var(--amber-300) 30%, var(--neutral-300));
+	--pixel-pale: color-mix(in oklab, var(--amber-300) 8%, var(--neutral-300));
 	--pixel-ember: var(--ember-500);
 	--pixel-gold: var(--gold-500);
 }
@@ -228,8 +237,8 @@
 	--border: var(--neutral-800);
 	--border-strong: var(--neutral-700);
 	--input: var(--neutral-800);
-	--accent: var(--ember-400);
-	--accent-hover: color-mix(in oklch, var(--ember-400) 78%, var(--amber-300));
+	--accent: var(--ember-450);
+	--accent-hover: color-mix(in oklch, var(--ember-450) 78%, var(--amber-300));
 	/* By night a tile is a step lighter than the panel it lies on, its foot the darkest line. */
 	--tile: var(--neutral-800);
 	/* Part of the way to the next step: at the whole step muted text no longer read on it. */
@@ -237,7 +246,8 @@
 	--foot: var(--neutral-950);
 	--foot-accent: var(--ember-600);
 	--foot-danger: color-mix(in oklch, var(--red-400) 60%, var(--black));
-	--foot-danger-soft: color-mix(in oklch, var(--red-400) 32%, transparent);
+	--foot-danger-soft: color-mix(in oklch, var(--red-700) 45%, var(--black));
+	--edge-danger-soft: color-mix(in oklch, var(--red-400) 32%, transparent);
 	--glaze: color-mix(in oklch, var(--white) 30%, transparent);
 	--well: color-mix(in oklch, var(--black) 42%, transparent);
 	--well-shade: color-mix(in oklch, var(--black) 72%, transparent);
@@ -250,12 +260,15 @@
 	--focus-ring: var(--blue-400);
 	--danger: var(--red-400);
 	--danger-text: var(--red-400);
+	/* The deep red, thicker: a thin light red over the night's navy came out grey. */
+	--danger-soft: color-mix(in oklab, var(--red-700) 30%, transparent);
+	--danger-soft-hover: color-mix(in oklab, var(--red-700) 40%, transparent);
 	--rise: var(--green-400);
 	--fall: var(--red-400);
 	--rise-inverse: var(--green-700);
 	--fall-inverse: var(--red-700);
 	--selection: var(--blue-400);
-	--mark-staff: var(--ember-400);
+	--mark-staff: var(--ember-450);
 	--mark-supporter: color-mix(in oklab, var(--rose-500) 75%, var(--white));
 	--karma: color-mix(in oklab, var(--ember-400) 75%, var(--ember-500));
 	--karma-hot: color-mix(in oklab, var(--ember-400) 45%, var(--amber-300));
@@ -269,7 +282,7 @@
 	--identicon-5: color-mix(in oklch, var(--blue-500) 80%, var(--white));
 	--identicon-6: color-mix(in oklch, var(--rust-500) 80%, var(--white));
 	--identicon-7: color-mix(in oklch, var(--orchid-500) 80%, var(--white));
-	--identicon-8: color-mix(in oklch, var(--wine-600) 65%, var(--white));
+	--identicon-8: var(--wine-450);
 	--chart-mark: var(--ember-500);
 	--chart-1: var(--ember-500);
 	--chart-2: var(--blue-400);
@@ -279,10 +292,9 @@
 	--grid: var(--neutral-50);
 	--site-dot: color-mix(in oklch, var(--neutral-400) 22%, transparent);
 	--legend-1: var(--blue-400);
-	--legend-2: var(--green-400);
+	--legend-2: var(--green-500);
 	--pixel-ink: color-mix(in oklab, var(--blue-600) 22%, var(--neutral-700));
-	--pixel-pale: color-mix(in oklab, var(--amber-300) 12%, var(--neutral-300));
-	--pixel-ember: var(--ember-400);
+	--pixel-ember: var(--ember-450);
 	color-scheme: dark;
 }
 

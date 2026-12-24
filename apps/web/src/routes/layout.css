@@ -200,6 +200,8 @@
 	--color-focus-ring: var(--focus-ring);
 	--color-danger: var(--danger);
 	--color-danger-text: var(--danger-text);
+	--color-danger-soft: var(--danger-soft);
+	--color-danger-soft-hover: var(--danger-soft-hover);
 	--color-rise: var(--rise);
 	--color-fall: var(--fall);
 	--color-rise-inverse: var(--rise-inverse);

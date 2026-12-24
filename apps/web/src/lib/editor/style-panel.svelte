@@ -117,7 +117,7 @@
 					{@const colors = style.palette[scheme]}
 					<ToggleGroup.Item value={style.id} class="h-auto flex-col items-stretch gap-1.5 p-1.5">
 						<!-- The style's ground over its shallow water. The frame gives the picture its size: a toggle sizes any bare icon in it. -->
-						<span class="border-border block aspect-2/1 overflow-hidden rounded-sm border">
+						<span class="border-border-strong block aspect-2/1 overflow-hidden rounded-sm border">
 							<svg viewBox="0 0 32 16" preserveAspectRatio="none" class="size-full" aria-hidden="true" data-style-swatch={style.id}>
 								<rect width="32" height="16" fill={colors[style.terrain.water.shallow]} />
 								<path d="M0 10 Q8 5 16 9 T32 7 V0 H0 Z" fill={groundOf(style)} />

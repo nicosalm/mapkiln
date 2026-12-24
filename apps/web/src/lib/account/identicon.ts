@@ -32,6 +32,15 @@ function hashOf(id: string): number {
 	return hash;
 }
 
+/**
+ * The ground an identicon stands on, as CSS: a little of its color laid into the surface. Mixed in
+ * OKLab, which keeps the color's hue. OKLCH mixes the hues too, and turned every ground to the
+ * surface's own, a tan.
+ */
+export function identiconGround(hue: string): string {
+	return `color-mix(in oklab, ${hue} var(--identicon-ground), var(--surface))`;
+}
+
 export function identiconOf(id: string): Identicon {
 	const hash = hashOf(id);
 	const drawn = DRAWN_COLUMNS * IDENTICON_CELLS;

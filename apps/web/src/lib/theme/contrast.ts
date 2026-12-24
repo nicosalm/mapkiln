@@ -13,6 +13,8 @@ const FLARE = 0.05;
 
 /** WCAG 2.2 AA, for text of ordinary size against what it lies on. */
 export const AA_TEXT_CONTRAST = 4.5;
+/** WCAG 2.2 AA, for what tells a control and its state against what that lies on. */
+export const AA_CONTROL_CONTRAST = 3;
 
 export type Rgb = readonly [number, number, number];
 

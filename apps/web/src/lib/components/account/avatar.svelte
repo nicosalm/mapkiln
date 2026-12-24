@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 	import FlameIcon from '@lucide/svelte/icons/flame';
-	import { IDENTICON_CELLS, IDENTICON_MARGIN, identiconOf } from '../../account/identicon';
+	import { IDENTICON_CELLS, IDENTICON_MARGIN, identiconGround, identiconOf } from '../../account/identicon';
 	import { MARK_LABELS, type Mark } from '../../account/marks';
 	import * as Tooltip from '../ui/tooltip/index.js';
 
@@ -50,7 +50,7 @@
 			viewBox="0 0 {SPAN} {SPAN}"
 			shape-rendering="crispEdges"
 			aria-hidden="true"
-			style:background-color="color-mix(in oklch, {hue} var(--identicon-ground), var(--surface))"
+			style:background-color={identiconGround(hue)}
 		>
 			{#each identicon.cells as [column, row] (`${column},${row}`)}
 				<rect x={column + IDENTICON_MARGIN} y={row + IDENTICON_MARGIN} width="1" height="1" fill={hue} />

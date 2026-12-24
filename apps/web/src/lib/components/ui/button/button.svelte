@@ -21,7 +21,7 @@
 				outline: `border-border-strong bg-tile shadow-foot hover:bg-tile-hover hover:text-foreground aria-expanded:bg-tile-hover aria-expanded:text-foreground ${TILE_PRESS}`,
 				secondary: `border-border-strong bg-secondary text-secondary-foreground shadow-foot hover:bg-tile-hover aria-expanded:bg-secondary aria-expanded:text-secondary-foreground ${TILE_PRESS}`,
 				ghost: `hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 aria-expanded:bg-muted aria-expanded:text-foreground ${FLAT_PRESS}`,
-				destructive: `bg-destructive/10 shadow-foot-danger-soft hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive focus-visible:border-destructive/40 dark:hover:bg-destructive/15 ${TILE_PRESS}`,
+				destructive: `border-(--edge-danger-soft) bg-danger-soft shadow-foot-danger-soft hover:bg-danger-soft-hover focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive focus-visible:border-destructive/40 ${TILE_PRESS}`,
 				danger: `bg-destructive text-fg-on-accent inset-shadow-glaze shadow-foot-danger hover:bg-destructive/90 ${TILE_PRESS}`,
 				field: "border-border-strong bg-surface inset-shadow-field text-fg-muted hover:text-fg font-normal",
 				link: "text-primary underline-offset-4 hover:underline",

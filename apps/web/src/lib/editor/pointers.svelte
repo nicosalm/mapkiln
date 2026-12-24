@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 	import MousePointer2Icon from '@lucide/svelte/icons/mouse-pointer-2';
-	import { identiconOf } from '../account/identicon';
+	import { identiconGround, identiconOf } from '../account/identicon';
 	import type { RoomConnection } from '../sync/room-connection.svelte';
 	import type { Editor } from './editor.svelte';
 
@@ -33,7 +33,7 @@
 		<span
 			class="text-fg mt-4 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap"
 			style:border-color={person.hue}
-			style:background-color="color-mix(in oklch, {person.hue} var(--identicon-ground), var(--surface))"
+			style:background-color={identiconGround(person.hue)}
 		>
 			{person.name}
 		</span>
