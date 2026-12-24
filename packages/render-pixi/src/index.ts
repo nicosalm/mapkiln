@@ -18,9 +18,10 @@ import type { FaceSet } from '@map/text';
 import { AlphaFilter, Application, Container, Graphics } from 'pixi.js';
 import { DotGrid } from './dot-grid';
 import { EVERY_SIZE, LabelRenderer } from './labels';
-import { linePlaced, paintLines } from './lines';
+import { cutsOf, linePlaced, paintLines, paintStroke } from './lines';
 import { markPlaced, paintMark } from './marks';
-import { PARTS_ACROSS, Parts, type Placed } from './parts';
+import { newGraphics, PARTS_ACROSS, Parts, type Placed } from './parts';
+import { StrokeDrawing, StrokeInk } from './strokes';
 import { SurfaceRenderer, seaBounds } from './surface';
 
 export type ResolvedPalette = Record<ColorRole, string>;
@@ -206,8 +207,9 @@ export class MapRenderer {
 	private readonly overlay = new Graphics();
 	/** The outlines of what is pointed at or selected, over the scene's lines and under its marks. */
 	private readonly outlines = new Graphics();
+	private readonly strokeInk = new StrokeInk();
 	/** The bands along lines pointed at or selected, over the surface and under the scene's lines. */
-	private readonly bands = new Graphics();
+	private readonly bands = new StrokeDrawing(this.strokeInk);
 	/** Fades the bands as one layer, so one is as faint where its stretches meet. */
 	private readonly bandFade = fade();
 	private readonly trail = new Graphics();
@@ -215,10 +217,13 @@ export class MapRenderer {
 	/** The scene's lines, over the surface and under its marks: every rim under every line's ink. */
 	private readonly lineRims = new Container();
 	private readonly lineInks = new Container();
-	private readonly lineParts = new Parts<LineItem>([this.lineRims, this.lineInks]);
+	private readonly lineParts = new Parts<LineItem, StrokeDrawing>(
+		[this.lineRims, this.lineInks],
+		() => new StrokeDrawing(this.strokeInk),
+	);
 	/** The scene's marks, over its lines and under its labels. */
 	private readonly markLayer = new Container();
-	private readonly markParts = new Parts<MarkItem>([this.markLayer]);
+	private readonly markParts = new Parts<MarkItem>([this.markLayer], newGraphics);
 	/**
 	 * The scene's labels, over everything else the scene draws and the outline of what is
 	 * selected, and under every other editing aid.
@@ -245,6 +250,8 @@ export class MapRenderer {
 	private readonly sheetMarks = new Graphics();
 	private readonly sheetLabels = new LabelRenderer(EVERY_SIZE);
 	private scene: Scene | undefined;
+	/** See `cutsOf`. Made for the current scene when a band is first drawn over it. */
+	private cutsOfScene: ReturnType<typeof cutsOf> | undefined;
 	/** Where each line and mark is drawn, for as long as the scene's tilt is the one it was worked out for. */
 	private placedAtLift = Number.NaN;
 	private placedLines = new WeakMap<LineItem, Placed>();
@@ -442,6 +449,7 @@ export class MapRenderer {
 		this.drawLines(scene, palette);
 		this.drawMarks(scene, palette);
 		this.scene = scene;
+		this.cutsOfScene = undefined;
 		this.drawLabels(scene, palette);
 		this.drawSheet(scene, palette);
 		this.applyView();
@@ -657,12 +665,12 @@ export class MapRenderer {
 			}
 		}
 		if (holes) trail.cut();
-		const bands = this.bands.clear();
+		this.bands.clear();
 		this.bandFade.alpha = style.bandAlpha;
 		// A filter draws its layer apart first: none unless there is something to fade.
 		this.bands.filters = overlay.bands?.length ? [this.bandFade] : null;
-		for (const band of overlay.bands ?? [])
-			this.drawOutline(bands, { ...band, rings: [], alpha: 1 });
+		for (const band of overlay.bands ?? []) this.drawBand(band);
+		this.bands.finish();
 		const outlines = this.outlines.clear();
 		for (const outline of overlay.outlines ?? []) this.drawOutline(outlines, outline);
 		this.drawGhosts(g, overlay.marks ?? [], style);
@@ -697,6 +705,16 @@ export class MapRenderer {
 			color: style.snapColor,
 			width: style.snapWidthPx / (this.view.pixelsPerMeter * LOCAL_UNIT_M),
 		});
+	}
+
+	private drawBand({ lines, color, widthPx }: Band): void {
+		const { scene } = this;
+		this.cutsOfScene ??= cutsOf(scene?.lines ?? [], scene?.terrain.liftPerM ?? 0);
+		const space = { toLocal: (stroke: Ring) => this.local(stroke), unitM: LOCAL_UNIT_M };
+		for (const line of lines) {
+			const widthM = widthPx / this.view.pixelsPerMeter;
+			paintStroke(this.bands, this.cutsOfScene(line), { widthM, color }, space);
+		}
 	}
 
 	private drawOutline(g: Graphics, { rings, lines, color, alpha, widthPx }: Outline): void {
@@ -738,6 +756,8 @@ export class MapRenderer {
 		this.app.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
 		this.clearDrawn();
 		this.lineParts.destroy();
+		this.bands.destroy();
+		this.strokeInk.destroy();
 		this.markParts.destroy();
 		this.labels.destroy();
 		this.chosenLabels.destroy();
@@ -838,6 +858,7 @@ export class MapRenderer {
 		);
 		const scale = this.view.pixelsPerMeter * LOCAL_UNIT_M;
 		this.world.scale.set(scale);
+		this.strokeInk.setScale(scale * this.app.renderer.resolution);
 		this.labels.setScale(scale);
 		this.chosenLabels.setScale(scale);
 		this.previewLabels.setScale(scale);

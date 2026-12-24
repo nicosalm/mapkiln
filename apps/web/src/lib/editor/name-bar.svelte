@@ -1,6 +1,6 @@
 <!--
 	The selected name's own controls (PLAN D85), in a small bar over its label: take it off the
-	map (a settlement or a road with it, being what the name is of), hide it or show it again, set it a step smaller or larger, let it place itself again once it was put by hand,
+	map (with what it names, unless the terrain made that), hide it or show it again, set it a step smaller or larger, let it place itself again once it was put by hand,
 	or let a sea's name reach as far as it would by default, and describe the thing it names.
 	With Select in hand in Places, where the world is edited, while nothing else is under way.
 	The description is written under the name, so the bar stays where it was pressed and the
@@ -21,7 +21,7 @@
 	import { FLOAT_CARD, GROUP_GAP, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
-	import { isLine, isPoint } from './names';
+	import { goesWithName } from './names';
 	import RouteBendButton from './route-bend-button.svelte';
 	import RouteClassButton from './route-class-button.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -49,8 +49,7 @@
 	const reset = $derived(entity && editor.resetOf(entity));
 	const placed = $derived(entity ? editor.isPlacedByHand(entity.id) : false);
 	const noun = $derived(entity ? editor.nounOfEntity(entity) : '');
-	/** A settlement, a site or a road is taken off the map with its name; anything else loses its name alone. */
-	const removeLabel = $derived(entity && (isPoint(entity.type) || isLine(entity.type)) ? `Remove ${noun}` : 'Remove name');
+	const removeLabel = $derived(entity && goesWithName(entity.type) ? `Remove ${noun}` : 'Remove name');
 	/** Where something this wide starts, centered on the label and kept on the canvas from side to side. */
 	const centered = (size: number) =>
 		over

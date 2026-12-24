@@ -28,7 +28,7 @@ import { cosSin, Fingerprint, hashString } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaLabelCache, areaClassOf, areaLabels, overviewRules } from './area-labels';
-import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand } from './areas';
+import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand, standingOps } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
 import { type LabelOverrides, shownNames, sizeScaleOf } from './label-overrides';
 import type { NamesBefore } from './label-room';
@@ -205,6 +205,8 @@ export interface EngineCaches {
 	fold: FoldCache;
 	coast: OutlineCache;
 	areas: Record<AreaLayerId, AreaCaches>;
+	/** Plateaus as they stand under the other relief painted over them. */
+	standing: AreaCaches;
 	heights: HeightCache;
 	watercourses: WatercourseCache;
 	rivers: RiverCache;
@@ -238,6 +240,7 @@ export function createCaches(): EngineCaches {
 		fold: new FoldCache(),
 		coast: new OutlineCache(),
 		areas: { relief: new AreaCaches(), cover: new AreaCaches() },
+		standing: new AreaCaches(),
 		heights: new HeightCache(),
 		watercourses: new WatercourseCache(),
 		rivers: new RiverCache(),
@@ -395,6 +398,8 @@ function terrainLook(
 			plowed: terrain.fields.plowed,
 			hedge: terrain.fields.hedge,
 			opacity: terrain.fields.opacity,
+			coldCast: terrain.fields.coldCast,
+			hotCast: terrain.fields.hotCast,
 			districtM: terrain.fields.districtMm * metersPerMm,
 			longM: terrain.fields.longMm * metersPerMm,
 			shortM: terrain.fields.shortMm * metersPerMm,
@@ -707,11 +712,32 @@ export function deriveMap(
 		),
 	}));
 
+	const tables = new Set(
+		content.relief.filter(({ tableM }) => tableM !== undefined).map(({ id }) => id),
+	);
+	const standing = standingOps(layers.relief, tables);
+	const under = timed('areas', () =>
+		standing.length > 0
+			? areasOnLand(
+					standing,
+					coastPaths,
+					frame,
+					caches.standing,
+					edgesOf('relief', [...tables]),
+					pastEdge,
+				)
+			: undefined,
+	);
+
 	const ground = timed('heights', () =>
 		heightfield(
 			{
 				land: coastPaths,
-				relief: content.relief.map((cls) => ({ cls, outline: outlines.relief.get(cls.id) ?? [] })),
+				relief: content.relief.map((cls) => ({
+					cls,
+					outline: outlines.relief.get(cls.id) ?? [],
+					under: under?.get(cls.id) ?? [],
+				})),
 				generator: config.terrain,
 				frame,
 				metersPerMm: view.metersPerMm,
@@ -873,11 +899,11 @@ export function deriveMap(
 			caches.routes,
 		),
 	);
-	// Zones read nothing the land or the weather made: only their own strokes and the world's edge.
+	// Zones read their own strokes, the world's edge and the coast round them, and nothing else.
 	const zones = timed('zones', () =>
 		zoneAreas(
 			input.zones ?? [],
-			{ frame, extent: view.extent, metersPerMm: view.metersPerMm },
+			{ frame, extent: view.extent, metersPerMm: view.metersPerMm, land: coastPaths },
 			caches.zones,
 		),
 	);

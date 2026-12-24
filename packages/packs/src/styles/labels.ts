@@ -1,6 +1,7 @@
 // How names are set on the map (PLAN D80, D81, D83): in the world's typeface, Kiln Sans until it
 // chooses (the owner's pick of three rendered side by side, 2026-11-27), in the style of it its
-// class asks for, each with a halo of the paper round it, so a name reads on any ground: a
+// class asks for, each with a halo of the paper round it, so a name reads on any ground and is
+// stroked as heavily for its size as any other (2026-12-23): a
 // settlement's in the marks' ink beside its mark, a river's in the water's ink spaced out along
 // its course, a road's compact beside it (the owner's pick of three renders, 2026-11-28), and an
 // area's across it on one gentle arc, spaced out in capitals over land and in italic over water
@@ -11,10 +12,14 @@
 // read it. Ink and Atlas set names alike; only the colors differ.
 import type { AreaLabelStyle, LabelStyle, LineLabelStyle, PointLabelStyle } from './types';
 
-const HALO: PointLabelStyle['halo'] = { color: 'symbol-halo', widthMm: 0.3, opacity: 0.85 };
-
-/** Names set larger for a view from afar have a halo as much wider, so they stand clear of the peaks under them. */
-const AFAR_HALO_MM = 0.55;
+/** The room a name keeps round its letters, and what one set for a view from afar keeps. */
+const CLEAR_MM = 0.3;
+const AFAR_CLEAR_MM = 0.55;
+/** The halo of a name over land: the paper's. */
+const PAPER: Pick<PointLabelStyle, 'halo' | 'clearMm'> = {
+	halo: 'symbol-halo',
+	clearMm: CLEAR_MM,
+};
 
 /** The smallest a name is set for a view from afar: still read on a laptop's screen with the whole world in view. */
 const AFAR_SMALLEST: NonNullable<AreaLabelStyle['smallest']> = {
@@ -31,7 +36,7 @@ const ROAD: LineLabelStyle = {
 	runOnMm: 8,
 	trackingEm: 0.06,
 	color: 'symbol',
-	halo: HALO,
+	...PAPER,
 	sides: ['above', 'below'],
 	gapMm: 0.55,
 	repeatMm: 120,
@@ -39,17 +44,16 @@ const ROAD: LineLabelStyle = {
 	rank: 1,
 };
 
-const WATER_HALO: PointLabelStyle['halo'] = { ...HALO, color: 'water-shallow' };
-
 /**
  * Water's names, in italic in the water's ink, with a halo of the shallows: lost over the shelf,
  * where the ink reads on its own, it keeps a name clear of the deep, which may be nearly as dark.
  */
-const WATER: Pick<AreaLabelStyle, 'face' | 'capitals' | 'color' | 'halo'> = {
+const WATER: Pick<AreaLabelStyle, 'face' | 'capitals' | 'color' | 'halo' | 'clearMm'> = {
 	face: 'italic',
 	capitals: false,
 	color: 'water-ink',
-	halo: WATER_HALO,
+	halo: 'water-shallow',
+	clearMm: CLEAR_MM,
 };
 
 /** A sea lane's name, beside it as a road's is, in the water's italic and ink. */
@@ -57,11 +61,11 @@ const SEA_LANE: LineLabelStyle = {
 	...ROAD,
 	face: WATER.face,
 	color: WATER.color,
-	halo: WATER_HALO,
+	halo: WATER.halo,
 };
 
 /** Land's names, spaced out in capitals over the ground they name, each with a halo of the paper. */
-const LAND: Pick<AreaLabelStyle, 'capitals' | 'halo'> = { capitals: true, halo: HALO };
+const LAND: Pick<AreaLabelStyle, 'capitals' | 'halo' | 'clearMm'> = { capitals: true, ...PAPER };
 
 /** How small the name of a range, a forest, a lake or an island is set, and how close its spacing, where its area has no room for it. */
 const SMALL_AREA: AreaLabelStyle['smallest'] = { sizePt: 5, trackingEm: 0.05, runsOn: true };
@@ -101,11 +105,11 @@ const LOW_GROUND: AreaLabelStyle = {
 /** A settlement's name is set larger and heavier the larger the settlement; a landmark's in italic. */
 export const LABELS: LabelStyle = {
 	points: {
-		capital: { face: 'semibold', sizePt: 9.5, color: 'symbol', halo: HALO, rank: 0 },
-		city: { face: 'medium', sizePt: 8.5, color: 'symbol', halo: HALO, rank: 1 },
-		town: { face: 'regular', sizePt: 7.5, color: 'symbol', halo: HALO, rank: 2 },
-		village: { face: 'regular', sizePt: 6.5, color: 'symbol', halo: HALO, rank: 3 },
-		landmark: { face: 'italic', sizePt: 6.5, color: 'symbol', halo: HALO, rank: 4 },
+		capital: { face: 'semibold', sizePt: 9.5, color: 'symbol', ...PAPER, rank: 0 },
+		city: { face: 'medium', sizePt: 8.5, color: 'symbol', ...PAPER, rank: 1 },
+		town: { face: 'regular', sizePt: 7.5, color: 'symbol', ...PAPER, rank: 2 },
+		village: { face: 'regular', sizePt: 6.5, color: 'symbol', ...PAPER, rank: 3 },
+		landmark: { face: 'italic', sizePt: 6.5, color: 'symbol', ...PAPER, rank: 4 },
 	},
 	lines: {
 		watercourse: {
@@ -114,7 +118,7 @@ export const LABELS: LabelStyle = {
 			trackingEm: 0.3,
 			leastTrackingEm: 0.1,
 			color: 'water-ink',
-			halo: HALO,
+			...PAPER,
 			sides: ['above', 'below'],
 			gapMm: 0.35,
 			repeatMm: 120,
@@ -230,6 +234,7 @@ export const LABELS: LabelStyle = {
 		marsh: LOW_GROUND,
 		lowland: LOW_GROUND,
 	},
+	halo: { ofEm: 0.1, leastMm: 0.2, mostMm: 0.55 },
 	gapMm: 0.5,
 	spacingMm: 0.8,
 	overview: {
@@ -240,13 +245,13 @@ export const LABELS: LabelStyle = {
 				sizePt: { least: 14, most: 26 },
 				trackingEm: { least: 0.2, most: 0.8 },
 				smallest: AFAR_SMALLEST,
-				halo: { ...HALO, widthMm: AFAR_HALO_MM },
+				clearMm: AFAR_CLEAR_MM,
 			},
 			sea: {
 				rank: 1,
 				sizePt: { least: 14, most: 22 },
 				smallest: AFAR_SMALLEST,
-				halo: { ...WATER_HALO, widthMm: AFAR_HALO_MM },
+				clearMm: AFAR_CLEAR_MM,
 			},
 			realm: {
 				rank: 2,
@@ -254,7 +259,7 @@ export const LABELS: LabelStyle = {
 				sizePt: { least: 14, most: 16 },
 				trackingEm: { least: 0.15, most: 0.4 },
 				smallest: { ...AFAR_SMALLEST, runsOn: true },
-				halo: { ...HALO, widthMm: AFAR_HALO_MM },
+				clearMm: AFAR_CLEAR_MM,
 			},
 		},
 		spacingMm: 3,

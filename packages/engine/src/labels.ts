@@ -28,6 +28,7 @@ import {
 	Changes,
 	Crossings,
 	grown,
+	haloWidthM,
 	LABEL_PREFIX,
 	type LabelView,
 	MM_PER_PT,
@@ -103,7 +104,7 @@ interface Spots {
 	text: string;
 	face: string;
 	emM: number;
-	haloM: number;
+	clearM: number;
 	x: number;
 	y: number;
 	reach: number;
@@ -241,6 +242,8 @@ export interface NameBeside extends PlacesRound {
 	setting: Setting;
 	emM: number;
 	scale: number;
+	/** The room it keeps round its letters, and how far out its halo is drawn. */
+	clearM: number;
 	haloM: number;
 	/** Where its mark is among the marks, and where it is drawn. */
 	own: number;
@@ -349,7 +352,7 @@ export function namesBeside(
 		const override = overrides[point.id];
 		const emM = rule.sizePt * sizeScaleOf(override) * MM_PER_PT * metersPerMm;
 		const scale = emM / face.unitsPerEm;
-		const haloM = rule.halo.widthMm * metersPerMm;
+		const clearM = rule.clearMm * metersPerMm;
 		const setting = setIn(face, text, cache.settings, settings);
 		const kept = cache.spots.get(point.id);
 		const same =
@@ -357,7 +360,7 @@ export function namesBeside(
 			kept.text === text &&
 			kept.face === faceId &&
 			kept.emM === emM &&
-			kept.haloM === haloM &&
+			kept.clearM === clearM &&
 			kept.x === mark.x &&
 			kept.y === mark.y &&
 			kept.reach === mark.reach &&
@@ -369,7 +372,7 @@ export function namesBeside(
 						text,
 						face: faceId,
 						emM,
-						haloM,
+						clearM,
 						x: mark.x,
 						y: mark.y,
 						reach: mark.reach,
@@ -378,7 +381,7 @@ export function namesBeside(
 							setting,
 							scale,
 							face.capHeight * scale,
-							haloM,
+							clearM,
 							mark,
 							mark.reach + gapM,
 							extent,
@@ -396,7 +399,8 @@ export function namesBeside(
 			setting,
 			emM,
 			scale,
-			haloM,
+			clearM,
+			haloM: haloWidthM(style.halo, emM, metersPerMm),
 			own,
 			mark,
 			spots,
@@ -429,14 +433,14 @@ export function placedByThemselves(names: readonly NameBeside[]): NameBeside[] {
  * what it covers as far from its mark on paper as it was put. Nothing for one not put by hand.
  */
 export function heldSpot(
-	name: Pick<NameBeside, 'held' | 'spots' | 'setting' | 'scale' | 'haloM' | 'mark'>,
+	name: Pick<NameBeside, 'held' | 'spots' | 'setting' | 'scale' | 'clearM' | 'mark'>,
 	metersPerMm: number,
 ): Pick<Spot, 'startX' | 'baseline' | 'box'> | undefined {
 	const place = heldPlace(name.held);
 	if (place !== undefined) return name.spots.spots[place];
 	const offset = heldOffset(name.held);
 	if (!offset) return undefined;
-	const { setting, scale, haloM, mark } = name;
+	const { setting, scale, clearM, mark } = name;
 	const { ink } = setting;
 	const startX = mark.x + offset.x * metersPerMm - ((ink.minX + ink.maxX) / 2) * scale;
 	const baseline = mark.y + offset.y * metersPerMm + ((ink.minY + ink.maxY) / 2) * scale;
@@ -444,10 +448,10 @@ export function heldSpot(
 		startX,
 		baseline,
 		box: {
-			minX: startX + ink.minX * scale - haloM,
-			minY: baseline - ink.maxY * scale - haloM,
-			maxX: startX + ink.maxX * scale + haloM,
-			maxY: baseline - ink.minY * scale + haloM,
+			minX: startX + ink.minX * scale - clearM,
+			minY: baseline - ink.maxY * scale - clearM,
+			maxX: startX + ink.maxX * scale + clearM,
+			maxY: baseline - ink.minY * scale + clearM,
 		},
 	};
 }
@@ -463,7 +467,9 @@ function labelAt(
 	kept: ReadonlyMap<string, { item: LabelItem; startX: number; baseline: number }>,
 	made: Map<string, { item: LabelItem; startX: number; baseline: number }>,
 ): LabelItem {
-	const { point, rule, text, faceId, emM, haloM, own, mark, setting, scale } = name;
+	const { point, rule, text, faceId, emM, clearM, haloM, own, mark, setting, scale } = name;
+	/** How far its halo reaches past the room it keeps. */
+	const pastM = Math.max(0, haloM - clearM);
 	// Where the text begins and its baseline runs, from the point the label is drawn about.
 	const startX = spot.startX - mark.x;
 	const baseline = spot.baseline - mark.y;
@@ -488,10 +494,10 @@ function labelAt(
 					startX,
 					baseline,
 					{
-						minX: spot.box.minX - mark.x,
-						minY: spot.box.minY - mark.y,
-						maxX: spot.box.maxX - mark.x,
-						maxY: spot.box.maxY - mark.y,
+						minX: spot.box.minX - mark.x - pastM,
+						minY: spot.box.minY - mark.y - pastM,
+						maxX: spot.box.maxX - mark.x + pastM,
+						maxY: spot.box.maxY - mark.y + pastM,
 					},
 				);
 	made.set(point.id, { item, startX, baseline });
@@ -710,7 +716,7 @@ function placesRound(
 	setting: Setting,
 	scale: number,
 	capM: number,
-	haloM: number,
+	clearM: number,
 	mark: { x: number; y: number },
 	out: number,
 	extent: Bounds,
@@ -722,10 +728,10 @@ function placesRound(
 		const baseline =
 			dy === 0 ? mark.y + capM / 2 : dy < 0 ? mark.y + dy * out : mark.y + dy * out + capM;
 		const box = {
-			minX: startX + setting.ink.minX * scale - haloM,
-			minY: baseline - setting.ink.maxY * scale - haloM,
-			maxX: startX + setting.ink.maxX * scale + haloM,
-			maxY: baseline - setting.ink.minY * scale + haloM,
+			minX: startX + setting.ink.minX * scale - clearM,
+			minY: baseline - setting.ink.maxY * scale - clearM,
+			maxX: startX + setting.ink.maxX * scale + clearM,
+			maxY: baseline - setting.ink.minY * scale + clearM,
 		};
 		const outside =
 			box.minX < extent.minX ||
@@ -760,9 +766,8 @@ function sameLabel(
 		label.face === faceId &&
 		label.emM === emM &&
 		label.color === rule.color &&
-		label.halo?.color === rule.halo.color &&
+		label.halo?.color === rule.halo &&
 		label.halo.widthM === haloM &&
-		label.halo.opacity === rule.halo.opacity &&
 		label.x === point.x &&
 		label.y === point.y &&
 		label.heightM === heightM
@@ -788,7 +793,7 @@ function labelItem(
 	baseline: number,
 	bounds: Bounds,
 ): LabelItem {
-	const halo = { color: rule.halo.color, widthM: haloM, opacity: rule.halo.opacity };
+	const halo = { color: rule.halo, widthM: haloM };
 	const key = new Fingerprint()
 		.addString(text)
 		.addString(faceId)
@@ -796,7 +801,6 @@ function labelItem(
 		.addString(rule.color)
 		.addString(halo.color)
 		.addNumber(halo.widthM)
-		.addNumber(halo.opacity)
 		.addNumber(point.x)
 		.addNumber(point.y)
 		.addNumber(heightM)

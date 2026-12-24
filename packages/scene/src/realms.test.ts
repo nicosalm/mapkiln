@@ -73,6 +73,8 @@ const look: TerrainLook = {
 		plowed: 'field-plowed',
 		hedge: 'field-hedge',
 		opacity: 0,
+		coldCast: 0.5,
+		hotCast: 0.3,
 		districtM: CELL_M * 21,
 		longM: CELL_M * 5.8,
 		shortM: CELL_M * 3,
@@ -119,25 +121,49 @@ const palette = new Proxy(
 /**
  * A tile whose realms are told from a signed distance in meters to one straight border:
  * `west` holds where it is negative, `east` where it is positive, and the edge runs overland
- * or not. Its land lies `inland` cells from the shore everywhere.
+ * or not. Given `shoreM`, how far a point lies inland of a shore, the land ends there: the shore
+ * is the realms' edge too, and no line is drawn on it. Its land lies `inland` cells from the
+ * shore everywhere otherwise.
  */
 function borderTile(
 	signedM: (x: number, y: number) => number,
-	{ west = 1, east = 2, overland = true, inland = 8, colors = [1, 2] } = {},
+	{
+		west = 1,
+		east = 2,
+		overland = true,
+		inland = 8,
+		colors = [1, 2],
+		shoreM,
+	}: {
+		west?: number;
+		east?: number;
+		overland?: boolean;
+		inland?: number;
+		colors?: number[];
+		shoreM?: (x: number, y: number) => number;
+	} = {},
 ): SurfaceTile {
 	const realms: TileRealms = {
 		holders: new Uint8Array(S * S),
 		colors: Uint8Array.from(colors),
 		edges: new Float32Array(S * S),
-		overland: new Uint8Array(S * S).fill(overland ? 1 : 0),
+		toBorder: new Float32Array(S * S).fill(overland ? 0 : REALMS.noBorderCells),
 	};
+	const inlands = new Float32Array(S * S).fill(inland);
 	for (let b = 0; b < S; b++) {
 		for (let a = 0; a < S; a++) {
 			const x = (a - SURFACE_MARGIN + 0.5) * CELL_M;
 			const y = (b - SURFACE_MARGIN + 0.5) * CELL_M;
+			const k = b * S + a;
 			const signed = signedM(x, y) / CELL_M;
-			realms.holders[b * S + a] = signed < 0 ? west : east;
-			realms.edges[b * S + a] = Math.min(FAR_CELLS, Math.abs(signed));
+			const ashore = shoreM ? shoreM(x, y) / CELL_M : Number.POSITIVE_INFINITY;
+			const edge = Math.min(Math.abs(signed), Math.abs(ashore));
+			realms.holders[k] = ashore < 0 ? 0 : signed < 0 ? west : east;
+			realms.edges[k] = Math.min(FAR_CELLS, edge);
+			if (shoreM) {
+				inlands[k] = ashore;
+				realms.toBorder[k] = Math.min(REALMS.noBorderCells, Math.abs(signed) - edge);
+			}
 		}
 	}
 	return {
@@ -145,7 +171,7 @@ function borderTile(
 		tj: 0,
 		cellM: CELL_M,
 		heights: new Float32Array(S * S),
-		inland: new Float32Array(S * S).fill(inland),
+		inland: inlands,
 		realms,
 		maxHeightM: 0,
 	};
@@ -160,7 +186,7 @@ describe('whose land a point between samples is', () => {
 		holders: Uint8Array.of(1, 2, 1, 2),
 		colors: Uint8Array.of(4, 7),
 		edges: Float32Array.of(0.3, 0.7, 0.3, 0.7),
-		overland: Uint8Array.of(0, 1, 0, 1),
+		toBorder: Float32Array.of(4, 0, 4, 0),
 	};
 	// Four samples in a square: `realmBetween` reads them as the first two of two rows.
 	const square = (values: TileRealms): TileRealms => {
@@ -175,7 +201,7 @@ describe('whose land a point between samples is', () => {
 			holders: spread(values.holders, new Uint8Array(S + 2)),
 			colors: values.colors,
 			edges: spread(values.edges, new Float32Array(S + 2)),
-			overland: spread(values.overland, new Uint8Array(S + 2)),
+			toBorder: spread(values.toBorder, new Float32Array(S + 2)),
 		};
 	};
 
@@ -191,10 +217,14 @@ describe('whose land a point between samples is', () => {
 		expect(realmBetween(tile, 0, 0.3, 0.2).inside).toBeCloseTo(0);
 	});
 
-	it('takes whether the edge runs overland from the nearest sample', () => {
+	it('lies as far from a border that runs overland as the samples say between them', () => {
 		const tile = square(realms);
-		expect(realmBetween(tile, 0, 0.2, 0.2).overland).toBe(false);
-		expect(realmBetween(tile, 0, 0.8, 0.9).overland).toBe(true);
+		// Beside a sample whose nearest edge is that border, it is as far off as the point lies inside.
+		const east = realmBetween(tile, 0, 1, 0.5);
+		expect(east.border).toBeCloseTo(east.inside);
+		// Halfway to the samples that say it lies 4 cells farther, it lies half as much farther.
+		const middle = realmBetween(tile, 0, 0.5, 0.5);
+		expect(middle.border).toBeCloseTo(middle.inside + 2);
 	});
 
 	it('is as deep as the samples say where all four have one holder', () => {
@@ -202,13 +232,13 @@ describe('whose land a point between samples is', () => {
 			holders: Uint8Array.of(3, 3, 3, 3),
 			colors: Uint8Array.of(1, 2, 5),
 			edges: Float32Array.of(4, 5, 6, 7),
-			overland: new Uint8Array(4),
+			toBorder: new Float32Array(4).fill(REALMS.noBorderCells),
 		});
 		expect(realmBetween(inner, 0, 0.5, 0.5)).toEqual({
 			holder: 3,
 			color: 5,
 			inside: 5.5,
-			overland: false,
+			border: 5.5 + REALMS.noBorderCells,
 		});
 		expect(realmBetween(inner, 0, 0, 0).inside).toBe(4);
 	});
@@ -229,7 +259,7 @@ describe('whose land a point between samples is', () => {
 						holders: Uint8Array.from(corners, (d) => (d < 0 ? 1 : 2)),
 						colors: Uint8Array.of(1, 2),
 						edges: Float32Array.from(corners, Math.abs),
-						overland: new Uint8Array(4),
+						toBorder: new Float32Array(4),
 					});
 					const here = signed(fx, fy);
 					const read = realmBetween(tile, 0, fx, fy);
@@ -282,6 +312,40 @@ describe('a realm on its ground', () => {
 			surfaceTonesAt(alongWater, look, BORDER_X - LINE_M, MID_Y, PIXEL_M).band,
 		).toBeGreaterThan(BAND);
 	});
+
+	// Regression: whether a line is drawn was told by the nearest sample alone, so a border that met
+	// the shore at a slant was drawn in steps: a scrap of land held on another's shore had saw teeth.
+	it.each([0.2, 0.4, 0.7])(
+		'draws a border as a line of one width to where it meets a shore at %f of a radian',
+		(between) => {
+			const OUT_CELLS = 12;
+			const TURNS = 16;
+			let checked = 0;
+			let wrong = 0;
+			for (let k = 0; k < TURNS; k++) {
+				// The shore and the border both run through the tile's middle, this far turned from each other.
+				const turn = ((k + 0.3) / TURNS) * Math.PI * 2;
+				const off = (angle: number) => (x: number, y: number) =>
+					(x - MID_Y) * Math.sin(angle) - (y - MID_Y) * Math.cos(angle);
+				const border = off(turn);
+				const shoreM = off(turn + between);
+				const source = groundSource([borderTile(border, { shoreM })]);
+				for (let along = 0; along < OUT_CELLS * CELL_M; along += CELL_M / 4) {
+					for (let aside = -LINE_M; aside <= LINE_M; aside += LINE_M / 8) {
+						const x = MID_Y + Math.cos(turn) * along + Math.sin(turn) * aside;
+						const y = MID_Y + Math.sin(turn) * along - Math.cos(turn) * aside;
+						if (shoreM(x, y) < PIXEL_M) continue;
+						const drawn = surfaceTonesAt(source, look, x, y, PIXEL_M).border > 0.5;
+						checked += 1;
+						if (drawn !== Math.abs(aside) < LINE_M / 2 && Math.abs(aside) !== LINE_M / 2)
+							wrong += 1;
+					}
+				}
+			}
+			expect(checked).toBeGreaterThan(TURNS * 100);
+			expect(wrong / checked).toBeLessThan(0.01);
+		},
+	);
 
 	it('lays nothing on ground no one holds, though the border beside it is drawn', () => {
 		const frontier = groundSource([borderTile(straight, { east: 0 })]);

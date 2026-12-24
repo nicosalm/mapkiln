@@ -157,7 +157,8 @@ export interface TerrainLook {
 	/**
 	 * Farmland: fields `longM` by `shortM`, laid out one way a district at a time, each in leaf,
 	 * in grain or plowed, with hedges `hedgeM` wide between them. `opacity` is the fields' and the
-	 * hedges' alike.
+	 * hedges' alike. In a cold climate the fields take on the ground's color by `coldCast`, and in
+	 * a hot one by `hotCast`.
 	 */
 	fields: FieldsLayout & {
 		leaf: ColorRole;
@@ -165,6 +166,8 @@ export interface TerrainLook {
 		plowed: ColorRole;
 		hedge: ColorRole;
 		opacity: number;
+		coldCast: number;
+		hotCast: number;
 	};
 	/**
 	 * Sand in dunes `lengthM` from crest to crest, toned and lit like the ground they stand on:
@@ -332,8 +335,8 @@ export type SceneItem = SurfaceItem;
 export type MarkShape =
 	| { kind: 'disc'; radiusM: number; color: ColorRole }
 	| { kind: 'ring'; radiusM: number; widthM: number; color: ColorRole }
-	/** A filled outline through points given as x, y pairs. */
-	| { kind: 'polygon'; points: readonly number[]; color: ColorRole };
+	/** A filled outline through points given as x, y pairs. It is solid unless told how strongly it is laid, from 0 to 1. */
+	| { kind: 'polygon'; points: readonly number[]; color: ColorRole; opacity?: number };
 
 /**
  * A mark at a point of the map: what people put there (a settlement, a site), drawn over the
@@ -376,6 +379,8 @@ export function markReachM({ shapes }: Pick<MarkItem, 'shapes'>): number {
 export interface LineLook {
 	widthM: number;
 	color: ColorRole;
+	/** How strongly the line is drawn over what lies under it, from 0 to 1. Solid without. */
+	opacity?: number;
 	/** A rim of this color, this wide on either side, laid under the line: it reads on any ground. */
 	rim?: { widthM: number; color: ColorRole };
 	/** Drawn in dashes: how long each is, and the gap after it. A solid line without. */
@@ -395,6 +400,24 @@ export interface LineRun {
 	 * dashes keep the step of the dashes before whatever hides the line between.
 	 */
 	fromM: number;
+	hidden?: HiddenEnds;
+}
+
+/**
+ * The ends of a stretch where the line continues out of sight behind nearer ground. The line is
+ * cut there along the outline of that ground instead of getting a round end. Each value is the
+ * slant of the cut: how many meters farther the line runs per meter to the right of its middle,
+ * facing the way it disappears. 0 is a square cut.
+ */
+export interface HiddenEnds {
+	start?: number;
+	end?: number;
+}
+
+/** A stroke on the page, as x, y pairs. */
+export interface Stroke {
+	points: Float64Array;
+	hidden?: HiddenEnds;
 }
 
 /**
@@ -415,11 +438,10 @@ export interface LineItem {
 /** How many numbers each glyph of a label takes: its index in the face, its origin, its baseline's direction. */
 export const GLYPH_STRIDE = 5;
 
-/** A halo round a label's glyphs: its color, how far out from their outline it reaches, how strong it is. */
+/** A halo round a label's glyphs: its color, and how far out from their outline it reaches. It is solid. */
 export interface Halo {
 	color: ColorRole;
 	widthM: number;
-	opacity: number;
 }
 
 /**
@@ -464,6 +486,116 @@ export interface LabelItem {
 	glyphs: Float64Array;
 	/** What of the page its glyphs and their halo may cover, from the point it is drawn about. */
 	bounds: Bounds;
+}
+
+/** The shapes that make up a stroke. A backend draws all of them in the stroke's color. */
+export interface StrokeParts {
+	line: Float64Array;
+	cap: 'round' | 'butt';
+	/** Centers of discs as wide as the line, as x, y pairs. They round the one end of a line whose other end is cut. */
+	rounds: Float64Array;
+	/** Quadrilaterals that extend a cut end to the slant it is cut at. */
+	wedges: Float64Array[];
+}
+
+/** A wedge overlaps its line by this share of the line's width. Without the overlap a seam shows between them. */
+const WEDGE_OVERLAP = 0.25;
+/**
+ * The ink of a cut line runs past its rim by this share of the rim's width. If both were cut at
+ * the same place, a thin line of the rim would show along the cut.
+ */
+const INK_PAST_RIM = 0.3;
+
+/** The `pastM` of a line's ink in `partsOf`. */
+export function inkPastRimM({ rim }: LineLook): number {
+	return (rim?.widthM ?? 0) * INK_PAST_RIM;
+}
+
+/** A line with these lengths taken off its start and its end. */
+function shortened(points: Float64Array, startM: number, endM: number): Float64Array {
+	const cut = (line: Float64Array, byM: number): Float64Array => {
+		let left = byM;
+		for (let k = 0; k + 3 < line.length && left > 0; k += 2) {
+			const [ax = 0, ay = 0, bx = 0, by = 0] = line.subarray(k, k + 4);
+			const length = Math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+			if (length <= left) {
+				left -= length;
+				continue;
+			}
+			const rest = line.slice(k);
+			rest[0] = ax + ((bx - ax) * left) / length;
+			rest[1] = ay + ((by - ay) * left) / length;
+			return rest;
+		}
+		return left > 0 ? new Float64Array() : line;
+	};
+	return backward(cut(backward(cut(points, startM)), endM));
+}
+
+/** A line's points in reverse order. */
+function backward(points: Float64Array): Float64Array {
+	const turned = new Float64Array(points.length);
+	for (let k = 0; k + 1 < points.length; k += 2) {
+		turned[k] = points[points.length - 2 - k] ?? 0;
+		turned[k + 1] = points[points.length - 1 - k] ?? 0;
+	}
+	return turned;
+}
+
+/**
+ * Splits a stroke into the shapes to draw at a width. A hidden end is cut `pastM` beyond the
+ * ground that hides it. All backends use this, so the screen and exports cut a line the same way.
+ */
+export function partsOf({ points, hidden = {} }: Stroke, widthM: number, pastM = 0): StrokeParts {
+	const { start, end } = hidden;
+	const none = new Float64Array();
+	if (start === undefined && end === undefined) {
+		return { line: points, cap: 'round', rounds: none, wedges: [] };
+	}
+	const halfM = widthM / 2;
+	const rounds: number[] = [];
+	const wedges: Float64Array[] = [];
+	/** Adds the round end or the wedge at the last point of a line. */
+	const finish = (line: Float64Array, slant: number | undefined) => {
+		const [x = 0, y = 0] = line.subarray(-2);
+		if (slant === undefined) {
+			rounds.push(x, y);
+			return;
+		}
+		const base = Math.abs(slant) * halfM + widthM * WEDGE_OVERLAP;
+		// A line shorter than its wedge takes its direction from its first point.
+		const behind = shortened(line, 0, base);
+		const [fromX = x, fromY = y] = behind.length > 0 ? behind.subarray(-2) : line;
+		const length = Math.sqrt((x - fromX) * (x - fromX) + (y - fromY) * (y - fromY));
+		if (!(length > 0)) return;
+		const alongX = (x - fromX) / length;
+		const alongY = (y - fromY) / length;
+		const corner = (onM: number, rightM: number) => [
+			x + alongX * onM - alongY * rightM,
+			y + alongY * onM + alongX * rightM,
+		];
+		wedges.push(
+			Float64Array.from([
+				...corner(-base, -halfM),
+				...corner(pastM - slant * halfM, -halfM),
+				...corner(pastM + slant * halfM, halfM),
+				...corner(-base, halfM),
+			]),
+		);
+	};
+	finish(backward(points), start);
+	finish(points, end);
+	return {
+		line: shortened(points, Math.abs(start ?? 0) * halfM, Math.abs(end ?? 0) * halfM),
+		cap: 'butt',
+		rounds: Float64Array.from(rounds),
+		wedges,
+	};
+}
+
+/** A stretch as one stroke without dashes, as its rim is drawn. */
+export function wholeOf(run: LineRun, liftPerM: number): Stroke {
+	return { points: runOnPage(run, liftPerM), ...(run.hidden ? { hidden: run.hidden } : {}) };
 }
 
 /** A stretch of a line as it is drawn on the page: x, y pairs, each lifted by the height of its ground. */
@@ -512,13 +644,27 @@ export function tiesOf(run: LineRun, { ties }: LineLook, liftPerM: number): Floa
  * for a dashed one each dash, in step with the dashes of the stretches before it. Every
  * backend draws these, so a dash falls in the same place on screen and in export.
  */
-export function strokesOf(run: LineRun, { dashM }: LineLook, liftPerM: number): Float64Array[] {
-	const drawn = runOnPage(run, liftPerM);
-	if (!dashM) return [drawn];
+export function strokesOf(run: LineRun, { dashM }: LineLook, liftPerM: number): Stroke[] {
+	const whole = wholeOf(run, liftPerM);
+	if (!dashM) return [whole];
 	const [dash, gap] = dashM;
 	const period = dash + gap;
-	if (!(dash > 0) || !(period > 0)) return [drawn];
-	const strokes: Float64Array[] = [];
+	if (!(dash > 0) || !(period > 0)) return [whole];
+	const drawn = whole.points;
+	const strokes: Stroke[] = [];
+	const { start, end } = run.hidden ?? {};
+	/** Adds a dash. It is cut if it touches a hidden end of the stretch. */
+	const add = (dashed: number[], reachesEnd: boolean) => {
+		const reachesStart = dashed[0] === drawn[0] && dashed[1] === drawn[1];
+		const hidden = {
+			...(reachesStart && start !== undefined ? { start } : {}),
+			...(reachesEnd && end !== undefined ? { end } : {}),
+		};
+		strokes.push({
+			points: Float64Array.from(dashed),
+			...(hidden.start === undefined && hidden.end === undefined ? {} : { hidden }),
+		});
+	};
 	// How far into its period the pattern is where the stretch begins.
 	let into = run.fromM - Math.floor(run.fromM / period) * period;
 	let stroke: number[] = [];
@@ -543,12 +689,12 @@ export function strokesOf(run: LineRun, { dashM }: LineLook, liftPerM: number): 
 			into += step;
 			if (into >= period) into = 0;
 			else if (inked && into >= dash && stroke.length > 0) {
-				strokes.push(Float64Array.from(stroke));
+				add(stroke, false);
 				stroke = [];
 			}
 		}
 	}
-	if (stroke.length > 0) strokes.push(Float64Array.from(stroke));
+	if (stroke.length > 0) add(stroke, true);
 	return strokes;
 }
 

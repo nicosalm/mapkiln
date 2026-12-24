@@ -618,6 +618,18 @@ describe('the sheet’s legend', () => {
 		);
 	});
 
+	it('draws a sample as see-through as its line', async () => {
+		const items = await laid([], ['road', 'sea-lane']);
+		const opacities = (id: string) =>
+			items?.marks
+				.find((mark) => mark.id === `sheet/legend/route/${id}`)
+				?.shapes.map((shape) => (shape.kind === 'polygon' ? shape.opacity : undefined)) ?? [];
+		const lane = opacities('sea-lane');
+		expect(lane.length).toBeGreaterThan(1);
+		expect(new Set(lane)).toEqual(new Set([inkStyle.routes['sea-lane']?.opacity]));
+		expect(new Set(opacities('road'))).toEqual(new Set([undefined]));
+	});
+
 	it('is left out with nothing to list, and when it is not shown', async () => {
 		expect((await laid([], []))?.marks).toEqual([]);
 		expect((await laid(['town'], ['road'], ['title']))?.marks).toEqual([]);

@@ -12,6 +12,7 @@ import type {
 } from '@map/packs';
 import {
 	type Bounds,
+	type HiddenEnds,
 	type LineItem,
 	type LineLook,
 	type LineRun,
@@ -110,7 +111,9 @@ export interface RouteView {
 
 export const ROUTE_ITEMS = {
 	/** Where a line goes out of sight is found to within its spacing halved this many times. */
-	sightCuts: 3,
+	sightCuts: 5,
+	/** The steepest slant a line is cut at where ground hides it (see `HiddenEnds`). */
+	mostSlant: 2,
 	/** A stretch hidden for less than this on paper is drawn through: cut there, a line looks broken and not covered. */
 	leastHiddenMm: 0.7,
 } as const;
@@ -215,15 +218,17 @@ function lookOf(
 	{
 		widthMm,
 		color,
+		opacity,
 		rim,
 		dashMm,
 		ties,
-	}: Pick<LineStyle, 'widthMm' | 'color' | 'rim' | 'dashMm' | 'ties'>,
+	}: Pick<LineStyle, 'widthMm' | 'color' | 'opacity' | 'rim' | 'dashMm' | 'ties'>,
 	metersPerMm: number,
 ): LineLook {
 	return {
 		widthM: widthMm * metersPerMm,
 		color,
+		...(opacity === undefined ? {} : { opacity }),
 		...(rim ? { rim: { widthM: rim.widthMm * metersPerMm, color: rim.color } } : {}),
 		...(dashMm ? { dashM: [dashMm[0] * metersPerMm, dashMm[1] * metersPerMm] as const } : {}),
 		...(ties
@@ -432,6 +437,8 @@ function runsOf(
 	way: Way,
 	{ xs, ys, heights, seen, along }: Sighted,
 	afloat: boolean,
+	/** Half the line's drawn width, including its rim. */
+	halfM: number,
 	ground: GroundReader,
 	view: RouteView,
 	cellM: number,
@@ -440,16 +447,19 @@ function runsOf(
 	let points: number[] = [];
 	let heightsM: number[] = [];
 	let fromM = 0;
+	let ends: HiddenEnds = {};
 	const close = () => {
 		if (points.length >= 4) {
 			runs.push({
 				points: Float64Array.from(points),
 				heightsM: Float32Array.from(heightsM),
 				fromM,
+				...(ends.start === undefined && ends.end === undefined ? {} : { hidden: ends }),
 			});
 		}
 		points = [];
 		heightsM = [];
+		ends = {};
 	};
 	/** The point of a stretch where the way goes out of sight, between an end in sight and one that is not. */
 	const edgeOfSight = (shown: number, hidden: number) => {
@@ -462,9 +472,45 @@ function runsOf(
 			if (inSight(ground, x, y, ground.heightAt(x, y), view, cellM)) near = t;
 			else far = t;
 		}
-		const x = (xs[shown] ?? 0) + ((xs[hidden] ?? 0) - (xs[shown] ?? 0)) * near;
-		const y = (ys[shown] ?? 0) + ((ys[hidden] ?? 0) - (ys[shown] ?? 0)) * near;
-		return { x, y, heightM: ground.heightAt(x, y), t: near };
+		const between = (values: ArrayLike<number>) =>
+			(values[shown] ?? 0) + ((values[hidden] ?? 0) - (values[shown] ?? 0)) * near;
+		const edge = { x: between(xs), y: between(ys), heightM: between(heights), t: near };
+		return { ...edge, slant: slantAt(edge, shown, hidden) };
+	};
+	/** The slant of the ground that hides the line at an edge, measured where it hides each side of the line. */
+	const slantAt = (
+		{ x, y, heightM }: { x: number; y: number; heightM: number },
+		shown: number,
+		hidden: number,
+	): number => {
+		const onPage = (k: number) => (ys[k] ?? 0) - (heights[k] ?? 0) * view.liftPerM;
+		const goesX = (xs[hidden] ?? 0) - (xs[shown] ?? 0);
+		const goesY = onPage(hidden) - onPage(shown);
+		const length = distance(goesX, goesY);
+		if (!(length > 0)) return 0;
+		/** Whether nearer ground hides the page at this offset along the line and to its right. */
+		const isHidden = (onM: number, rightM: number) =>
+			!inSight(
+				ground,
+				x + (goesX * onM - goesY * rightM) / length,
+				y + (goesY * onM + goesX * rightM) / length,
+				heightM,
+				view,
+				cellM,
+			);
+		const hiddenFrom = (rightM: number) => {
+			const reachM = halfM * ROUTE_ITEMS.mostSlant;
+			let [near, far] = [-reachM, reachM];
+			if (isHidden(near, rightM)) return near;
+			if (!isHidden(far, rightM)) return far;
+			for (let cut = 0; cut < ROUTE_ITEMS.sightCuts; cut++) {
+				const middle = (near + far) / 2;
+				if (isHidden(middle, rightM)) far = middle;
+				else near = middle;
+			}
+			return (near + far) / 2;
+		};
+		return (hiddenFrom(halfM) - hiddenFrom(-halfM)) / (2 * halfM);
 	};
 	const count = xs.length;
 	for (let k = 0; k + 1 < count; k++) {
@@ -489,6 +535,7 @@ function runsOf(
 			const edge = edgeOfSight(k, next);
 			points.push(edge.x, edge.y);
 			heightsM.push(edge.heightM);
+			ends.end = edge.slant;
 			close();
 		} else {
 			const edge = edgeOfSight(next, k);
@@ -496,11 +543,15 @@ function runsOf(
 			points.push(edge.x, edge.y, xs[next] ?? 0, ys[next] ?? 0);
 			heightsM.push(edge.heightM, heights[next] ?? 0);
 			fromM = (along[next] ?? 0) - length * edge.t;
+			ends.start = edge.slant;
 		}
 	}
 	close();
 	return runs;
 }
+
+/** Stands for an end that is not hidden in a line's key. No slant has this value. */
+const NOT_HIDDEN = Number.POSITIVE_INFINITY;
 
 /** The scene's items for one route: its line over land, its line over water, and its bridges. */
 function itemsOf(
@@ -525,11 +576,13 @@ function itemsOf(
 		},
 	];
 	for (const { id: lineId, afloat, look } of looks) {
-		const runs = runsOf(way, sight, afloat, ground, view, cellM);
+		const halfM = look.widthM * HALF + (look.rim?.widthM ?? 0);
+		const runs = runsOf(way, sight, afloat, halfM, ground, view, cellM);
 		if (runs.length === 0) continue;
 		const key = new Fingerprint().addString(JSON.stringify(look));
 		for (const run of runs) {
 			key.add(run.points.length).addNumber(run.fromM);
+			key.addNumber(run.hidden?.start ?? NOT_HIDDEN).addNumber(run.hidden?.end ?? NOT_HIDDEN);
 			for (const value of run.points) key.addNumber(value);
 			for (const value of run.heightsM) key.addNumber(value);
 		}

@@ -59,6 +59,7 @@ export type { CoverTreatment } from './styles/treatments';
 export type {
 	AreaLabelStyle,
 	BridgeStyle,
+	HaloStyle,
 	InkedStyle,
 	LabelStyle,
 	LineLabelStyle,

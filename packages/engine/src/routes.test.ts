@@ -9,6 +9,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
 	findWay,
+	pulledTo,
 	ROUTES,
 	reachingVias,
 	type Way,
@@ -345,6 +346,30 @@ describe('a way through points it must pass (D10)', () => {
 			),
 			{ numRuns: 20 },
 		);
+	});
+});
+
+describe('a stroke drawn over to points its way must pass', () => {
+	const LONG = stroke(...Array.from({ length: 21 }, (_, k): [number, number] => [k * 10 * KM, 0]));
+	const pointsOf = (line: Float64Array) =>
+		Array.from({ length: line.length / 2 }, (_, k) => [line[k * 2], line[k * 2 + 1]]);
+
+	it('slopes over to each from either side, and is the stroke it was elsewhere', () => {
+		const pulled = pointsOf(pulledTo(LONG, Float64Array.of(100 * KM, 10 * KM)));
+		expect(pulled).toContainEqual([100 * KM, 10 * KM]);
+		const between = pulled.filter(([x = 0]) => Math.abs(x - 100 * KM) < 10 * KM * ROUTES.pullSlope);
+		expect(between).toEqual([[100 * KM, 10 * KM]]);
+		expect(pulled.filter(([, y]) => y === 0)).toHaveLength(21 - 5);
+	});
+
+	it('keeps its ends, and is the very stroke with no point to pass', () => {
+		const pulled = pointsOf(pulledTo(LONG, Float64Array.of(100 * KM, 90 * KM)));
+		expect(pulled).toEqual([
+			[0, 0],
+			[100 * KM, 90 * KM],
+			[200 * KM, 0],
+		]);
+		expect(pulledTo(LONG, new Float64Array())).toBe(LONG);
 	});
 });
 
@@ -696,6 +721,140 @@ describe('the way of a sea lane', () => {
 			nearest = Math.min(nearest, -cape.inlandAt(along.points[k] ?? 0, along.points[k + 1] ?? 0));
 		}
 		expect(nearest).toBeGreaterThan(CLEAR_CELLS / 2);
+	});
+
+	const OPEN: GroundReader = { heightAt: () => 0, inlandAt: () => -CLEAR_CELLS };
+	const MM = METERS_PER_MM;
+	type At = [x: number, y: number];
+	const wayOf = (drawn: Float64Array, ground: GroundReader, vias?: Float64Array): At[] => {
+		const way = findWay(drawn, LANE_CORRIDOR_M, ground, [], lane, view, vias);
+		if (!way) throw new Error('no way');
+		return pairsOf(way.points);
+	};
+	const pairsOf = (points: Float64Array): At[] =>
+		Array.from(
+			{ length: points.length / 2 },
+			(_, k): At => [points[k * 2] ?? 0, points[k * 2 + 1] ?? 0],
+		);
+	/** How tightly a line bends where it bends most, as the radius of the round it follows there. */
+	const tightestM = (line: readonly At[]) => {
+		let tightest = Number.POSITIVE_INFINITY;
+		// Read a millimeter to either side: nearer than that lie the points the line is drawn through.
+		const reach = Math.ceil(MM / view.stepM);
+		for (let k = reach; k + reach < line.length; k++) {
+			const [ax, ay] = line[k - reach] as At;
+			const [x, y] = line[k] as At;
+			const [bx, by] = line[k + reach] as At;
+			const before = Math.hypot(x - ax, y - ay);
+			const after = Math.hypot(bx - x, by - y);
+			const turn = Math.abs(
+				Math.atan2(
+					(x - ax) * (by - y) - (y - ay) * (bx - x),
+					(x - ax) * (bx - x) + (y - ay) * (by - y),
+				),
+			);
+			if (turn > 0) tightest = Math.min(tightest, (before + after) / 2 / turn);
+		}
+		return tightest;
+	};
+	const farthestAside = (line: readonly At[]) => {
+		const [[ax, ay], [bx, by]] = [line[0] as At, line.at(-1) as At];
+		const length = Math.hypot(bx - ax, by - ay);
+		return line.reduce((most, [x, y]) => {
+			const aside = ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / length;
+			return Math.abs(aside) > Math.abs(most) ? aside : most;
+		}, 0);
+	};
+
+	// Regression: a lane ran in ruled legs with short bends between them, and read as jagged.
+	it('is one long curve round a cape, with no corner in it', () => {
+		const LEAST_ROUND_MM = 10;
+		const round = stroke(
+			from,
+			[-60 * KM, CAPE_TIP_Y + 40 * KM],
+			[60 * KM, CAPE_TIP_Y + 30 * KM],
+			to,
+		);
+		expect(tightestM(wayOf(round, cape))).toBeGreaterThan(LEAST_ROUND_MM * MM);
+	});
+
+	it('keeps the sweep of the stroke it was drawn with, and none of a hand’s wobble', () => {
+		const SWEEP_M = 80 * KM;
+		const WOBBLE_M = 8 * KM;
+		const drawn = Array.from({ length: 81 }, (_, k): At => {
+			const t = k / 80;
+			return [
+				(t - 0.5) * 800 * KM,
+				-Math.sin(t * Math.PI) * SWEEP_M + Math.sin(k * 1.7) * WOBBLE_M,
+			];
+		});
+		const lane_ = wayOf(stroke(...drawn), OPEN);
+		expect(farthestAside(lane_)).toBeLessThan(-SWEEP_M * 0.8);
+		expect(farthestAside(lane_)).toBeGreaterThan(-SWEEP_M * 1.2);
+		expect(tightestM(lane_)).toBeGreaterThan(40 * MM);
+	});
+
+	it('bows gently aside where nothing bends it: up the page, whichever end it was drawn from', () => {
+		for (const [a, b] of [
+			[from, to],
+			[to, from],
+		] as const) {
+			const line = wayOf(stroke(a, b), OPEN);
+			const top = Math.min(...line.map(([, y]) => y));
+			expect(top / (400 * KM)).toBeCloseTo(-lane.bowOf, 2);
+		}
+		// A long one bows no farther than its most.
+		const far = wayOf(stroke([-900 * KM, 0], [900 * KM, 0]), OPEN);
+		expect(Math.min(...far.map(([, y]) => y))).toBeCloseTo(-lane.bowMostMm * MM, -3);
+	});
+
+	it('bows to the side its stroke leans to, and to the other where a shore lies in the way', () => {
+		const leaning = wayOf(stroke(from, [0, 20 * KM], to), OPEN);
+		expect(farthestAside(leaning)).toBeGreaterThan(0);
+		// A shore just north of the stroke: the bow that would cross it goes south.
+		const northShore: GroundReader = {
+			heightAt: (_, y) => (y < -10 * KM ? LEVEL_M : 0),
+			inlandAt: (_, y) => Math.max(-CLEAR_CELLS, Math.min(INLAND, (-10 * KM - y) / view.cellM)),
+		};
+		const line = wayOf(stroke(from, to), northShore);
+		expect(Math.max(...line.map(([, y]) => y))).toBeGreaterThan(5 * KM);
+		expect(line.every(([, y]) => y > -10 * KM)).toBe(true);
+	});
+
+	// Regression: a lane drawn from a harbor behind a spit hooked round the tip of the spit.
+	it('leaves a harbor over the spit beside it, and does not hook round it', () => {
+		const SPIT_M = 15 * KM;
+		const spit: GroundReader = {
+			heightAt: (x, y) => (Math.abs(x + 180 * KM) < SPIT_M / 2 && y < 40 * KM ? LEVEL_M : 0),
+			inlandAt: (x, y) => {
+				const outX = Math.abs(x + 180 * KM) - SPIT_M / 2;
+				const outY = y - 40 * KM;
+				return Math.max(-CLEAR_CELLS, Math.min(INLAND, -Math.max(outX, outY) / view.cellM));
+			},
+		};
+		const line = wayOf(stroke(from, to), spit);
+		const length = line.reduce((sum, [x, y], k) => {
+			const [px, py] = line[k - 1] ?? [x, y];
+			return sum + Math.hypot(x - px, y - py);
+		}, 0);
+		expect(length).toBeLessThan(400 * KM * 1.05);
+		for (let k = 1; k < line.length; k++) {
+			expect((line[k] as At)[0]).toBeGreaterThan((line[k - 1] as At)[0]);
+		}
+	});
+
+	it('passes each point it must, on a curve through them all', () => {
+		const vias: At[] = [
+			[-60 * KM, 90 * KM],
+			[80 * KM, -70 * KM],
+		];
+		const line = wayOf(stroke(from, to), OPEN, Float64Array.from(vias.flat()));
+		for (const [vx, vy] of vias) {
+			const nearest = Math.min(...line.map(([x, y]) => Math.hypot(x - vx, y - vy)));
+			expect(nearest).toBeLessThan(view.stepM);
+		}
+		// As tight as a spline through these four points alone has to bend, and no tighter.
+		expect(tightestM(line)).toBeGreaterThan(4 * MM);
 	});
 
 	it('is still found across an isthmus with no way round, and crosses no river', () => {

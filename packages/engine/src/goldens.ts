@@ -40,6 +40,8 @@ const CLIMATE_ID = 'climate';
 const MARKS_ID = 'marks';
 const LINES_ID = 'lines';
 const LABELS_ID = 'labels';
+/** The slant of a cut line is compared to a hundredth. */
+const SLANT_STEPS = 100;
 
 export interface SceneGolden {
 	fingerprint: string;
@@ -72,11 +74,11 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 		for (const index of item.rivers?.near ?? []) fingerprint.add(index);
 		fingerprint.add(item.realms ? item.realms.colors.length : 0);
 		if (item.realms) {
-			const { holders, colors, edges, overland } = item.realms;
+			const { holders, colors, edges, toBorder } = item.realms;
 			for (const color of colors) fingerprint.add(color);
 			for (const holder of holders) fingerprint.add(holder);
 			for (const edge of edges) fingerprint.add(Math.round(edge * REALM_STEPS));
-			for (const flag of overland) fingerprint.add(flag);
+			for (const cells of toBorder) fingerprint.add(Math.round(cells * REALM_STEPS));
 		}
 		items[item.id] = item.heights.length;
 	}
@@ -96,8 +98,11 @@ export function sceneGolden(scene: Scene, coast: Paths64): SceneGolden {
 	fingerprint.add(lines.length);
 	for (const { id, look, runs } of lines) {
 		fingerprint.addString(id).addString(JSON.stringify(look)).add(runs.length);
-		for (const { points, heightsM, fromM } of runs) {
+		for (const { points, heightsM, fromM, hidden } of runs) {
 			fingerprint.add(points.length).add(Math.round(fromM));
+			for (const slant of [hidden?.start, hidden?.end]) {
+				fingerprint.add(slant === undefined ? 0 : 1).add(Math.round((slant ?? 0) * SLANT_STEPS));
+			}
 			for (const value of points) fingerprint.add(Math.round(value));
 			for (const height of heightsM) fingerprint.add(Math.round(height));
 		}

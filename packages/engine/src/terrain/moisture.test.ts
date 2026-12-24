@@ -101,6 +101,37 @@ describe('moistureField', () => {
 		);
 	});
 
+	it('is soaked in a marsh under any rain, and unchanged outside it', () => {
+		fc.assert(
+			fc.property(
+				rained,
+				fc.infiniteStream(fc.double({ min: 0, max: 1, noNaN: true })),
+				(land, shares) => {
+					const marsh = Float64Array.from(land.rain, (_, k) =>
+						k % 3 === 0 ? 0 : k % 3 === 1 ? 1 : shares.next().value,
+					);
+					const rain = Float64Array.from(land.rain);
+					const dry = fieldOf(land);
+					const wet = moistureField(
+						grid(land.width, land.height),
+						rain,
+						watercourseGenerator,
+						METERS_PER_MM,
+						{ marsh },
+					);
+					wet.wetness.forEach((wetness, k) => {
+						const share = marsh[k] ?? 0;
+						if (share === 0) expect(wetness).toBe(dry.wetness[k]);
+						else if (share === 1) expect(wetness).toBe(1);
+						else expect(wetness).toBeGreaterThanOrEqual((dry.wetness[k] ?? 0) - 1e-6);
+					});
+					const soaks = marsh.some((share, k) => share > 0 && (dry.wetness[k] ?? 0) < 1);
+					if (soaks) expect(wet.key).not.toBe(dry.key);
+				},
+			),
+		);
+	});
+
 	it('tells grids apart by their place, even under the same rain', () => {
 		const rain = new Float64Array(4).fill(1);
 		const here = moistureField(grid(2, 2), rain, watercourseGenerator, METERS_PER_MM);
@@ -117,7 +148,8 @@ describe('patches of wetter and drier ground', () => {
 		moisturePatches(onGrid, watercourseGenerator, frame, METERS_PER_MM, cache);
 	const evenRain = (fallen: number) => new Float64Array(WIDE * HIGH).fill(fallen);
 	const wetnessUnder = (fallen: number, generator = watercourseGenerator) =>
-		moistureField(land, evenRain(fallen), generator, METERS_PER_MM, patchesOf()).wetness;
+		moistureField(land, evenRain(fallen), generator, METERS_PER_MM, { patches: patchesOf() })
+			.wetness;
 	const { parchedRain, soakingRain, moisturePatchiness } = watercourseGenerator;
 	const HALF_WET_RAIN = (parchedRain + soakingRain) / 2;
 

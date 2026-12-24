@@ -62,6 +62,23 @@ export class AreaFoldCache extends PrefixFold<AreaOp, AreaFold> {
 	}
 }
 
+/**
+ * The strokes that decide where plateaus stand. Any other relief painted over a plateau lies on
+ * it, so those strokes are left out, and only erasing takes a plateau away. The result is empty
+ * when nothing else was painted after a plateau, because the painted areas already show the
+ * whole plateau.
+ */
+export function standingOps(
+	ops: readonly AreaOp[],
+	tables: ReadonlySet<ClassId>,
+): readonly AreaOp[] {
+	const isTable = ({ value }: AreaOp) => value !== null && tables.has(value);
+	const first = ops.findIndex(isTable);
+	const since = first < 0 ? [] : ops.slice(first);
+	const standing = since.filter((op) => op.value === null || isTable(op));
+	return standing.length < since.length ? standing : [];
+}
+
 /** One class's area on land as last cut, with what it was cut from. */
 interface CutArea {
 	/** What was painted with the class. */

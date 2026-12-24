@@ -142,6 +142,8 @@ export interface LabelStyle {
 	 * list has no label.
 	 */
 	areas: Record<string, AreaLabelStyle>;
+	/** How wide the halo round a name's letters is drawn. */
+	halo: HaloStyle;
 	/** A name beside a mark stands this far from the mark's edge. */
 	gapMm: number;
 	/** No two names come nearer each other than this. */
@@ -152,6 +154,18 @@ export interface LabelStyle {
 	 * given here, and no two nearer each other than its own spacing.
 	 */
 	overview: { areas: Record<string, Partial<AreaLabelStyle>>; spacingMm: number };
+}
+
+/**
+ * How far a halo reaches out from the letters: a share of the name's em, between a least and a
+ * most on paper, so names of every size look stroked alike. A halo is solid. The halos of two
+ * letters overlap where a name is set close, and a halo that let the ground through would be
+ * paler there.
+ */
+export interface HaloStyle {
+	ofEm: number;
+	leastMm: number;
+	mostMm: number;
 }
 
 /** Where along a line its name runs: beside it, above or below, or over it. */
@@ -178,8 +192,10 @@ export interface LineLabelStyle {
 	/** A name may run on, straight, past either end of its line by this much on paper; none without. */
 	runOnMm?: number;
 	color: ColorRole;
-	/** A halo round the glyphs: its color, how far out from their outline it reaches, how strong it is. */
-	halo: { color: ColorRole; widthMm: number; opacity: number };
+	/** The color of the halo round its letters: see `LabelStyle.halo`. */
+	halo: ColorRole;
+	/** How much room it keeps round its letters, on paper. */
+	clearMm: number;
 	/** The sides of its line a name may run on, the most wanted first. */
 	sides: readonly LineSide[];
 	/** A name beside its line runs this far from the line's edge. */
@@ -228,8 +244,10 @@ export interface AreaLabelStyle {
 	 */
 	smallest?: { sizePt: number; trackingEm: number; runsOn: boolean };
 	color: ColorRole;
-	/** A halo round the glyphs: none on water, where a name lies over nothing else. */
-	halo?: { color: ColorRole; widthMm: number; opacity: number };
+	/** The color of the halo round its letters: see `LabelStyle.halo`. */
+	halo: ColorRole;
+	/** How much room it keeps round its letters, on paper. */
+	clearMm: number;
 	/**
 	 * Set before every name beside a mark and along a line, which keep clear of it: so large a
 	 * name is what a map shows from afar, and takes the middle of its area while the smaller
@@ -247,8 +265,10 @@ export interface PointLabelStyle {
 	/** The size of the face's em, in points on paper. */
 	sizePt: number;
 	color: ColorRole;
-	/** A halo round the glyphs: its color, how far out from their outline it reaches, how strong it is. */
-	halo: { color: ColorRole; widthMm: number; opacity: number };
+	/** The color of the halo round its letters: see `LabelStyle.halo`. */
+	halo: ColorRole;
+	/** How much room it keeps round its letters, on paper. */
+	clearMm: number;
 	/** Names are placed by rank, the lowest first: a capital's name takes its place before a village's. */
 	rank: number;
 }
@@ -257,6 +277,11 @@ export interface PointLabelStyle {
 export interface LineStyle {
 	widthMm: number;
 	color: ColorRole;
+	/**
+	 * How strongly it is drawn over what lies under it, from 0 to 1: a line let through by the water
+	 * is as quiet over its shallows as over its deep. Solid without.
+	 */
+	opacity?: number;
 	/** A rim of this color, this wide on either side, under the line: it reads on any ground. None without. */
 	rim?: { widthMm: number; color: ColorRole };
 	/** Dashes: how long each is, and the gap after it. A solid line without. */
@@ -377,7 +402,9 @@ export interface TerrainStyle {
 	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
 	/**
 	 * Farmland: fields `longMm` by `shortMm`, laid out one way over a district `districtMm` across,
-	 * each in leaf, in grain or plowed, with hedges between them.
+	 * each in leaf, in grain or plowed, with hedges between them. The mix of crops follows the
+	 * climate. The fields also take on the color of the ground: by `coldCast` in a cold climate
+	 * and by `hotCast` in a hot one, from 0 (not at all) to 1 (entirely).
 	 */
 	fields: {
 		leaf: ColorRole;
@@ -385,6 +412,8 @@ export interface TerrainStyle {
 		plowed: ColorRole;
 		hedge: ColorRole;
 		opacity: number;
+		coldCast: number;
+		hotCast: number;
 		districtMm: number;
 		longMm: number;
 		shortMm: number;

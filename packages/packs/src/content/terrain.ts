@@ -63,11 +63,6 @@ export interface TerrainGenerator {
 	gullyMm: number;
 	gullyWavelengthMm: number;
 	gullyFinerShare: number;
-	/**
-	 * Higher relief painted against a plateau stands on it: the plateau runs on under it, easing
-	 * down to nothing this far in on paper.
-	 */
-	tableUnderMm: number;
 	/** Gentle undulation everywhere on land: its height and the spacing of its swells. */
 	lowlandNoiseM: number;
 	lowlandWavelengthMm: number;
@@ -178,7 +173,6 @@ export const terrainGenerator: TerrainGenerator = {
 	gullyMm: 1.5,
 	gullyWavelengthMm: 2.6,
 	gullyFinerShare: 0.45,
-	tableUnderMm: 4,
 	lowlandNoiseM: 60,
 	lowlandWavelengthMm: 6,
 	hillM: 320,

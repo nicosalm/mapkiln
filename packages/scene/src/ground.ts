@@ -133,8 +133,13 @@ export interface TileRealms {
 	 * the edge itself, and kept to `REALMS.farCells` beyond where a band has faded out.
 	 */
 	edges: Float32Array;
-	/** For each sample, 1 where its nearest edge runs overland: where a line is drawn on it. */
-	overland: Uint8Array;
+	/**
+	 * How much farther from each sample the nearest edge that runs overland lies than its nearest
+	 * edge of all, in cells: 0 where that edge runs overland itself, and `REALMS.noBorderCells`
+	 * where none that does is near. A line is drawn on such an edge. Being a distance, this can be
+	 * read between samples, so the line ends cleanly where it meets a shore or a river.
+	 */
+	toBorder: Float32Array;
 }
 
 export const REALMS = {
@@ -145,6 +150,8 @@ export const REALMS = {
 	 * own, and what one backend cannot draw none draws. A realm of a color past it has no band.
 	 */
 	mostColors: 8,
+	/** Where no edge that runs overland is near a sample, one is said to lie this many cells farther than its nearest: far past any line's width. */
+	noBorderCells: 64,
 } as const;
 
 /** Whose land a point is, and how far inside it. */
@@ -155,8 +162,8 @@ export interface RealmReading {
 	color: number;
 	/** How far inside that holder's ground the point lies from the nearest territory's edge, in cells. */
 	inside: number;
-	/** Whether that edge runs overland. */
-	overland: boolean;
+	/** How far the nearest edge that runs overland lies from the point, in cells. */
+	border: number;
 }
 
 /** The nearest stretch of a watercourse to a point. */
@@ -429,11 +436,11 @@ const AROUND = [0, 1, S, S + 1] as const;
  * four, the point's depth inside that holder's ground is read between the samples, a sample
  * of another holder counting as that far outside: across a straight edge that is exact, so
  * the edge is drawn where it lies and not where the samples are. The point is the holder's
- * in whose ground it lies deepest; of equals, the first in the order of `AROUND`. Whether the
- * edge runs overland is what the nearest of the four says. Both backends follow this.
+ * in whose ground it lies deepest; of equals, the first in the order of `AROUND`. Both backends
+ * follow this.
  */
 export function realmBetween(
-	{ holders, colors, edges, overland }: TileRealms,
+	{ holders, colors, edges, toBorder }: TileRealms,
 	first: number,
 	fx: number,
 	fy: number,
@@ -441,8 +448,9 @@ export function realmBetween(
 	const weights = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
 	let holder = 0;
 	let inside = Number.NEGATIVE_INFINITY;
-	let nearest = 0;
+	let farther = 0;
 	for (let c = 0; c < AROUND.length; c++) {
+		farther += (weights[c] ?? 0) * (toBorder[first + (AROUND[c] ?? 0)] ?? 0);
 		const candidate = holders[first + (AROUND[c] ?? 0)] ?? 0;
 		let depth = 0;
 		for (let d = 0; d < AROUND.length; d++) {
@@ -454,13 +462,12 @@ export function realmBetween(
 			inside = depth;
 			holder = candidate;
 		}
-		if ((weights[c] ?? 0) > (weights[nearest] ?? 0)) nearest = c;
 	}
 	return {
 		holder,
 		color: holder > 0 ? (colors[holder - 1] ?? 0) : 0,
 		inside,
-		overland: (overland[first + (AROUND[nearest] ?? 0)] ?? 0) > 0,
+		border: Math.max(0, inside) + farther,
 	};
 }
 

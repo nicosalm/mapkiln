@@ -40,7 +40,7 @@ export type ToolPaint =
 	| { layer: PaintedType };
 
 /** What a stroke of the zone tool does: makes a zone, or reshapes the one selected. */
-export type ZoneMode = 'new' | 'add' | 'erase';
+export type ZoneMode = 'new' | 'add' | 'clear';
 
 export interface ZoneModeDef {
 	id: ZoneMode;
@@ -59,9 +59,9 @@ export const ZONE_MODES: readonly ZoneModeDef[] = [
 	},
 	{ id: 'add', label: 'Add', hint: 'Paint more ground into the selected area.', reshapes: true },
 	{
-		id: 'erase',
-		label: 'Erase',
-		hint: 'Take ground away from the selected area.',
+		id: 'clear',
+		label: 'Clear',
+		hint: 'Erase ground from the selected area.',
 		reshapes: true,
 	},
 ];
@@ -94,7 +94,7 @@ export const POLITY_MODES: readonly PolityModeDef[] = [
 	{
 		id: 'clear',
 		label: 'Clear',
-		hint: 'Paint land that no {noun} holds.',
+		hint: 'Erase land from any {noun}.',
 		needsSelected: false,
 	},
 ];

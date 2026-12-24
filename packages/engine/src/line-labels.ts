@@ -5,7 +5,7 @@
 // rank and then by id, each clear of every mark, of every name set before it and of its own
 // line; a line none of whose stretches holds its name clear has none. Where its style says, a
 // name with no room at its size is set smaller step by step, and may run on past its line's ends.
-import type { LabelStyle, LineLabelStyle, LineSide } from '@map/packs';
+import type { HaloStyle, LabelStyle, LineLabelStyle, LineSide } from '@map/packs';
 import {
 	type Bounds,
 	type LabelItem,
@@ -25,7 +25,15 @@ import {
 } from '@map/text';
 import type { Paths64 } from 'clipper2-ts';
 import { wetOf } from './course-water';
-import { type Laid, laidAlong, maxOf, segmentMeets, type Turned, type Walked } from './label-along';
+import {
+	type Laid,
+	laidAlong,
+	laidBounds,
+	maxOf,
+	segmentMeets,
+	type Turned,
+	type Walked,
+} from './label-along';
 import { heldAt, type LabelOverride, type LabelOverrides, sizeScaleOf } from './label-overrides';
 import {
 	boxesBefore,
@@ -33,6 +41,7 @@ import {
 	Changes,
 	type Crossings,
 	grown,
+	haloWidthM,
 	LABEL_PREFIX,
 	type LabelView,
 	MM_PER_PT,
@@ -712,6 +721,7 @@ function layHeld(
 	line: NamedLine,
 	at: { x: number; y: number },
 	rule: LineLabelStyle,
+	haloStyle: HaloStyle,
 	face: Face,
 	faceId: FaceId,
 	view: LabelView,
@@ -722,7 +732,7 @@ function layHeld(
 	const stepM = STEP_MM * metersPerMm;
 	const along = runOnWalks(walksOf(line, stepM, cache), rule);
 	const own = ownSegments(line, CELL_MM * metersPerMm, extent, cache);
-	const haloM = rule.halo.widthMm * metersPerMm;
+	const clearM = rule.clearMm * metersPerMm;
 	const gapM = rule.gapMm * metersPerMm;
 	const leastBendM = LEAST_BEND_MM * metersPerMm;
 	for (const sizePt of sizesOf(rule, line.sizeScale)) {
@@ -746,7 +756,7 @@ function layHeld(
 					face,
 					scale,
 					gapM,
-					haloM,
+					clearM,
 					liftPerM,
 					leastBendM,
 					(box, glyph) => inside(box, extent) && !(beside && lineMeets(own, glyph, box, halfM)),
@@ -766,7 +776,7 @@ function layHeld(
 						rule,
 						faceId,
 						emM,
-						haloM,
+						{ clearM, haloM: haloWidthM(haloStyle, emM, metersPerMm) },
 						laid,
 						liftPerM,
 					),
@@ -819,7 +829,7 @@ export function heldAlong(
 		const faceId = faceIdOf(typeface, rule.face);
 		const face = faces.get(faceId);
 		if (!face) continue;
-		const made = layHeld(line, at, rule, face, faceId, view, cache, settings);
+		const made = layHeld(line, at, rule, style.halo, face, faceId, view, cache, settings);
 		if (!made) continue;
 		const last = cache.held.get(line.id);
 		const held = last?.item.key === made.item.key ? { ...made, item: last.item } : made;
@@ -861,7 +871,7 @@ export function heldAlongAt(
 		y: Math.round(groundY / quantumM) * quantumM + 0,
 	};
 	const on = nearestOnLine(line.stretches, at, view.liftPerM);
-	const laid = on && layHeld(line, on, rule, face, faceId, view, cache, new Map());
+	const laid = on && layHeld(line, on, rule, style.halo, face, faceId, view, cache, new Map());
 	return laid && { at, laid };
 }
 
@@ -1002,19 +1012,12 @@ function labelItem(
 	rule: LineLabelStyle,
 	faceId: FaceId,
 	emM: number,
-	haloM: number,
+	room: { clearM: number; haloM: number },
 	laid: Laid,
 	liftPerM: number,
 ): LabelItem {
-	const halo = { color: rule.halo.color, widthM: haloM, opacity: rule.halo.opacity };
-	const anchorY = laid.y - laid.heightM * liftPerM;
-	const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-	for (const box of laid.boxes) {
-		bounds.minX = Math.min(bounds.minX, box.minX - laid.x);
-		bounds.minY = Math.min(bounds.minY, box.minY - anchorY);
-		bounds.maxX = Math.max(bounds.maxX, box.maxX - laid.x);
-		bounds.maxY = Math.max(bounds.maxY, box.maxY - anchorY);
-	}
+	const halo = { color: rule.halo, widthM: room.haloM };
+	const bounds = laidBounds(laid, room, liftPerM);
 	const key = new Fingerprint()
 		.addString(line.text)
 		.addString(faceId)
@@ -1022,7 +1025,6 @@ function labelItem(
 		.addString(rule.color)
 		.addString(halo.color)
 		.addNumber(halo.widthM)
-		.addNumber(halo.opacity)
 		.addNumber(laid.x)
 		.addNumber(laid.y)
 		.addNumber(laid.heightM);
@@ -1114,6 +1116,7 @@ export function lineLabels(
 		extent.maxX,
 		extent.maxY,
 		style.spacingMm,
+		JSON.stringify(style.halo),
 		typeface,
 	].join('\n');
 	if (cache.madeIn !== madeIn || cache.faces !== faces || cache.crossings !== crossings) {
@@ -1233,7 +1236,7 @@ export function lineLabels(
 		face: Face,
 		scale: number,
 		gapM: number,
-		haloM: number,
+		clearM: number,
 		wanted: number,
 		apartM: number,
 		rule: LineLabelStyle,
@@ -1281,7 +1284,7 @@ export function lineLabels(
 					face,
 					scale,
 					gapM,
-					haloM,
+					clearM,
 					liftPerM,
 					leastBendM,
 					(box, glyph) => clear(box) && !(beside && lineMeets(own, glyph, box, halfM)),
@@ -1324,7 +1327,7 @@ export function lineLabels(
 			placedNow.set(line.id, last);
 			continue;
 		}
-		const haloM = rule.halo.widthMm * metersPerMm;
+		const clearM = rule.clearMm * metersPerMm;
 		const gapM = rule.gapMm * metersPerMm;
 		const walks = walksOf(line, stepM, cache);
 		const along = runOnWalks(walks, rule);
@@ -1351,7 +1354,7 @@ export function lineLabels(
 					face,
 					scale,
 					gapM,
-					haloM,
+					clearM,
 					wanted,
 					repeatM / 2,
 					rule,
@@ -1367,7 +1370,7 @@ export function lineLabels(
 							rule,
 							faceId,
 							emM,
-							haloM,
+							{ clearM, haloM: haloWidthM(style.halo, emM, metersPerMm) },
 							laid,
 							liftPerM,
 						),
@@ -1382,7 +1385,7 @@ export function lineLabels(
 		const reach =
 			maxHalf(line) +
 			gapM +
-			2 * haloM +
+			2 * clearM +
 			READ_EMS *
 				rule.sizePt *
 				sizeScaleOf({ sizeScale: line.sizeScale }) *

@@ -1,11 +1,21 @@
 // What names are set against on the page: square cells to find what lies near a box, the
 // tests of a box against a mark and another box, and a text set in a face with how far its
 // ink reaches. Shared by the names set beside marks and those set along lines.
+import type { HaloStyle } from '@map/packs';
 import type { Bounds, LabelItem } from '@map/scene';
 import { type Face, shape } from '@map/text';
 
 export const MM_PER_PT = 25.4 / 72;
 export const LABEL_PREFIX = 'label/';
+
+/** How far out from its letters the halo of a name set at this em is drawn. */
+export function haloWidthM(
+	{ ofEm, leastMm, mostMm }: HaloStyle,
+	emM: number,
+	metersPerMm: number,
+): number {
+	return Math.min(Math.max(ofEm * emM, leastMm * metersPerMm), mostMm * metersPerMm);
+}
 
 /** The id of a name's own label, the first it is set as: its repeats along a long line add to it. */
 export function nameLabelId(entityId: string): string {

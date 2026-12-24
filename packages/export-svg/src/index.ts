@@ -9,18 +9,21 @@ import {
 	groundSource,
 	type HeightSource,
 	haloReachM,
+	inkPastRimM,
 	type LabelItem,
 	type LineItem,
 	type MarkItem,
 	type MarkShape,
+	partsOf,
 	type Rgb,
-	runOnPage,
 	type Scene,
+	type Stroke,
 	SURFACE_TILE_CELLS,
 	strokesOf,
 	surfaceRaster,
 	type TerrainLook,
 	tiesOf,
+	wholeOf,
 } from '@map/scene';
 import { type FaceId, type FaceSet, type PathStep, pathData } from '@map/text';
 import { base64, encodePng } from './png';
@@ -176,11 +179,28 @@ function surfaceToSvg(
 		.join('');
 }
 
-/** A stroke given as x, y pairs, as a line this wide with round ends and joins. */
-function polyline(stroke: Float64Array, color: string, widthM: number): string {
+/** Formats x, y pairs for an SVG `points` attribute. */
+function pointsOf(pairs: Float64Array): string {
 	const points: string[] = [];
-	for (let k = 0; k + 1 < stroke.length; k += 2) points.push(`${stroke[k]},${stroke[k + 1]}`);
-	return `<polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="${widthM}" stroke-linecap="round" stroke-linejoin="round"/>`;
+	for (let k = 0; k + 1 < pairs.length; k += 2) points.push(`${pairs[k]},${pairs[k + 1]}`);
+	return points.join(' ');
+}
+
+/** Draws a stroke as `partsOf` splits it. */
+function strokeToSvg(stroke: Stroke, color: string, widthM: number, pastM = 0): string {
+	const { line, cap, rounds, wedges } = partsOf(stroke, widthM, pastM);
+	const discs: string[] = [];
+	for (let k = 0; k + 1 < rounds.length; k += 2) {
+		discs.push(
+			`<circle cx="${rounds[k]}" cy="${rounds[k + 1]}" r="${widthM / 2}" fill="${color}"/>`,
+		);
+	}
+	const drawn =
+		line.length > 0
+			? `<polyline points="${pointsOf(line)}" fill="none" stroke="${color}" stroke-width="${widthM}" stroke-linecap="${cap}" stroke-linejoin="round"/>`
+			: '';
+	const cut = wedges.map((wedge) => `<polygon points="${pointsOf(wedge)}" fill="${color}"/>`);
+	return drawn + discs.join('') + cut.join('');
 }
 
 /**
@@ -197,8 +217,8 @@ function linesToSvg(
 	const rims = lines.flatMap(({ look, runs }) =>
 		look.rim
 			? runs.map((run) =>
-					polyline(
-						runOnPage(run, liftPerM),
+					strokeToSvg(
+						wholeOf(run, liftPerM),
 						palette[look.rim?.color ?? look.color],
 						look.widthM + (look.rim?.widthM ?? 0) * 2,
 					),
@@ -208,15 +228,16 @@ function linesToSvg(
 	const inked = lines.map(({ id, look, runs }) => {
 		const strokes = runs.flatMap((run) =>
 			strokesOf(run, look, liftPerM).map((stroke) =>
-				polyline(stroke, palette[look.color], look.widthM),
+				strokeToSvg(stroke, palette[look.color], look.widthM, inkPastRimM(look)),
 			),
 		);
 		const ties = runs.flatMap((run) =>
-			tiesOf(run, look, liftPerM).map((tie) =>
-				polyline(tie, palette[look.color], look.ties?.widthM ?? look.widthM),
+			tiesOf(run, look, liftPerM).map((points) =>
+				strokeToSvg({ points }, palette[look.color], look.ties?.widthM ?? look.widthM),
 			),
 		);
-		return `<g data-id="${attribute(id)}">${strokes.join('')}${ties.join('')}</g>`;
+		const seen = look.opacity === undefined ? '' : ` opacity="${look.opacity}"`;
+		return `<g data-id="${attribute(id)}"${seen}>${strokes.join('')}${ties.join('')}</g>`;
 	});
 	return `<g data-id="lines"><g data-id="rims">${rims.join('')}</g>${inked.join('')}</g>`;
 }
@@ -231,7 +252,10 @@ const SHAPE_ELEMENTS: { [Kind in MarkShape['kind']]: ShapeElement<Kind> } = {
 	disc: ({ radiusM }, color) => `<circle r="${radiusM}" fill="${color}"/>`,
 	ring: ({ radiusM, widthM }, color) =>
 		`<circle r="${radiusM}" fill="none" stroke="${color}" stroke-width="${widthM}"/>`,
-	polygon: ({ points }, color) => `<polygon points="${points.join(' ')}" fill="${color}"/>`,
+	polygon: ({ points, opacity }, color) => {
+		const laid = opacity === undefined ? '' : ` fill-opacity="${opacity}"`;
+		return `<polygon points="${points.join(' ')}" fill="${color}"${laid}/>`;
+	},
 };
 
 /**
@@ -311,7 +335,7 @@ function labelsToSvg(
 			if (halo) {
 				const haloColor = palette[halo.color];
 				halos.push(
-					`<path d="${d}" fill="${haloColor}" stroke="${haloColor}" stroke-width="${2 * haloReachM({ emM, halo })}" stroke-linejoin="round" opacity="${halo.opacity}"/>`,
+					`<path d="${d}" fill="${haloColor}" stroke="${haloColor}" stroke-width="${2 * haloReachM({ emM, halo })}" stroke-linejoin="round"/>`,
 				);
 			}
 			return [

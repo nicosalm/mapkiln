@@ -1061,7 +1061,7 @@ Checked by screenshots at 1,440 px in both schemes. Component tests: the header'
 **The preview, deployed** (2026-12-02):
 
 - The hosted Supabase project "MapKiln" is the preview's for now (a production project comes before mapkiln.com goes live). M5's eight migrations are on it (`supabase db push --remote`, through the CLI's sign-in, no database password), and its Vault holds the room's address and refresh secret.
-- `map-realtime-preview` and `mapkiln-web-preview` are deployed on workers.dev, their public settings in each `wrangler.jsonc`'s `preview` environment and their secrets uploaded with the deploy (`--secrets-file`), never written to the repo.
+- `mapkiln-realtime-preview` and `mapkiln-web-preview` are deployed on workers.dev, their public settings in each `wrangler.jsonc`'s `preview` environment and their secrets uploaded with the deploy (`--secrets-file`), never written to the repo.
 - The hosted auth settings, pushed from a config that declares only them: the preview's address as the site, 6-digit codes, Google and GitHub, and the send-email hook to the preview's `/api/auth/send-email`. Passkeys and Turnstile wait on the dashboard (passkeys did not push) and on the widget's keys.
 - Deploying by hand: `CLOUDFLARE_ENV=preview pnpm build` and `wrangler deploy` in `apps/web`; `wrangler deploy --env preview` in `apps/realtime`.
 
@@ -1967,7 +1967,7 @@ A code review and a cleanup pass over everything since the last push, 13 commits
 
 1. **Supporter in Stripe**, from Nico: the product with its tax code and its two prices, the portal's settings (cancel at the period's end, switching interval, invoices), renewal reminders turned on, the webhook endpoint with its events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `.updated`, `.deleted`), and the five `STRIPE_*` settings on the Worker. A refund ends Supporter only when the subscription is cancelled in Stripe with it.
 2. **M6b** (PLAN §8), from Nico: a read of the four policies as revised, and one from someone with a legal background; the facts their red notes ask for (the legal entity, the governing law, the backups' window, where data is stored); the designated agent's registration; the support address, which also brings back Contact; the picks the other red notes ask for.
-3. **M6b, to build:** the public pages rendered on the server if the slow line calls for it (DEFERRED); a production deployment, which does not exist yet (no `mapkiln-web` or `map-realtime` Worker, no production settings in either Worker's config). The phone view is built, and the four-argument `admin_take_down` is dropped. The starter continent is built (D119) and Help is drafted (D98): both wait for Nico's eye.
+3. **M6b, to build:** the public pages rendered on the server if the slow line calls for it (DEFERRED); a production deployment, which does not exist yet (no `mapkiln-web` or `mapkiln-realtime` Worker, no production settings in either Worker's config). The phone view is built, and the four-argument `admin_take_down` is dropped. The starter continent is built (D119) and Help is drafted (D98): both wait for Nico's eye.
 4. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
 5. **Catalogued for later** (DEFERRED, ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 
@@ -2025,9 +2025,37 @@ A code review and a cleanup pass over everything since 2026-12-20 (3693ad3 to 8a
 
 ## Error reports (2026-12-22)
 
-Errors in the browser, the web Worker and the realtime Worker are told to MapKiln's own GlitchTip (PLAN D153), where a deployment sets `ERROR_REPORTS_DSN`. The preview's web app has it; the realtime Worker reads the same setting and does not have it yet.
+Errors in the browser, the web Worker and the realtime Worker are told to MapKiln's own GlitchTip (PLAN D153), where a deployment sets `ERROR_REPORTS_DSN`. Both of the preview's Workers name it in their settings and have it from their next deployment.
 
 - **What is told:** what nothing catches in a page, its workers and a request; what SvelteKit's error hooks are given; and the failures the code meets and goes on from: drawing the map, starting the renderer, saving to the browser, exporting, restoring a version, and in a room opening, hearing a message, mirroring, keeping a version and bringing a world back.
 - **Two error messages held a world's name.** They no longer do, and a test keeps names out of messages.
 - **Tests:** the scrubbing on each place an address, a token, an email, a code or a typed name can stand, with a property for quoted text; the reporter in the browser and in the realtime Worker; and in the built app, one scrubbed report of an error posted to a stand-in server, and nothing read or sent with no server named (`error-reports.e2e.ts`).
-- **Waits on Nico:** the privacy policy's new paragraph on error reports.
+- **The privacy policy** says what a report holds, that it is used to fix errors, and that reports are deleted in time (2026-12-23). **Waits on Nico:** how many days GlitchTip keeps them, in a red note there.
+
+## Marshes, plateaus, roads and farmland (2026-12-23)
+
+- **A marsh drains** (PLAN D146). Its channels used to run between random points and made loops and loose ends. Now every creek takes the easiest way out to a river, a larger creek, a lake or the sea, and widens on the way. Ponds lie level between the creeks, and the ground is soaked, so a marsh stands out from the land around it. Nico picked this look from three renders.
+- **A marsh and a lowland that touch are one basin.** Each used to rise to the plain at its own edge, which left a ridge about 250 m high between them, inside one another or side by side.
+- **Any relief painted over a plateau lies on it** (PLAN D145). A plateau used to reach only 4 mm under hills and mountains, so wide hills had a crater in the middle and a range across a plateau cut a trench. A marsh or a lowland took the plateau away and lay in a pit with cliffs around it; now it lies in a hollow of the top. A plateau painted among or beside hills keeps its cliff, and the hills run up to it.
+- **A route that passes behind high ground is cut along the outline of that ground** (PLAN D143), on screen and in exports. It used to end there in a round, outlined cap. The highlight of a selected route is cut at the same place.
+- **Roads are lighter.** Their edges are 0.06 mm wide, down from 0.1 mm, so a road has as much ink as a trail and is about as wide. Bridges sit on the road's edge and needed no change.
+- **Farmland follows the climate in every style** (PLAN D147): more bare fields and duller colors in the cold, more fields in leaf in wet heat, more grain in dry heat, and hedges that show through snow. It used to look the same in every climate, and snow hid it.
+- **A stale tile is fixed.** A marsh painted with the exact outline of an undone plateau kept the plateau's ground, because a tile's key did not say which class it was painted with.
+- **Cost:** none measured. A stroke on a typical world with a wide marsh, or with hills on a plateau, takes as long as before (60 to 70 ms, by turns, Apple M1 Pro).
+- **Tests:** every creek ends in other water and never narrows downstream; a marsh is soaked and a lowland under the same rain is drier; no ridge between a marsh and a lowland, inside one another and side by side; wide hills held up over their whole area; nothing lifted outside a plateau; a road's cut in the engine, in the shapes both backends draw, in the renderer's pixels and in the SVG. Farmland's crops by climate, one crop to a field where the climate changes across it, and hedges in snow; the shader against the reference in every climate at once. A random walk of 120 edits over four worlds gave the same scene from kept caches as from fresh ones.
+- **The landing page's stills are rendered again** with the new marsh, plateau and farmland.
+- **Found and left:** the site's other pictures still show the heavier roads.
+
+## Lines, names, realms, areas and sea lanes (2026-12-23)
+
+Nico's asks: roads that look sharp zoomed all the way out, realms and areas that match the rest of the editor, letters stroked alike, and sea lanes that arch.
+
+- **Thin lines** (PLAN D143). Roads, trails, railroads, sea lanes and the bands that light them are drawn by a shader that works out how much of each pixel they cover. A line thinner than a pixel is evenly faint, where it was a string of beads.
+- **Letters** (PLAN D80). Halos are solid and a tenth of the em wide, so letters set close show no lenses between them, and small and large names are stroked alike, on screen and in exports. No name moved for it.
+- **Realms** (PLAN D74). An overland border is drawn cleanly to where it meets a shore. It had saw teeth there.
+- **Areas** (PLAN D73). An area's edge has rounded corners and ends at a shore it was painted a little past.
+- **Wording.** The button over a selected realm or area says Remove realm or Remove area, which is what it does: it said Remove name. Taking painted ground away is called Clear in all four tools that do it.
+- **Sea lanes** (PLAN D144) are one long curve each, softer in color, and leave a harbor without a hook.
+- **Cost** (Apple M1 Pro, by turns with the code of that morning). With 20 areas on the map, a coast stroke takes 3 ms longer. A sea lane takes about 6 ms more to find again when the coast by it changes. A frame of the heavy world, zoomed all the way out, takes 7.6 ms, and took 7.4.
+- **Tests:** thin lines as strong all along and holding their true ink; a border one line wide to the shore at three slants; area edges rounded, ended at shores and left alone where they should be; lanes with no corner, no hook and the sweep of their stroke; a lane's contrast over shallow and deep water in every style. 42 random edits of ground, coast, areas, realms and lanes gave the same scene from kept caches as from fresh ones.
+- **Logged:** scraps of a realm left on another's shore by a wide brush (DEFERRED).

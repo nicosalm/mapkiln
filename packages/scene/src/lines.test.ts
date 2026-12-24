@@ -1,6 +1,16 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type LineLook, type LineRun, runOnPage, strokesOf, tiesOf } from './index';
+import {
+	type HiddenEnds,
+	inkPastRimM,
+	type LineLook,
+	type LineRun,
+	partsOf,
+	runOnPage,
+	strokesOf,
+	tiesOf,
+	wholeOf,
+} from './index';
 
 const LIFT = 10;
 const solid: LineLook = { widthM: 100, color: 'symbol' };
@@ -15,6 +25,10 @@ function run(points: number[], heights?: number[], fromM = 0): LineRun {
 		fromM,
 	};
 }
+
+/** The points of each stroke of a stretch. */
+const drawnAs = (stretch: LineRun, look: LineLook) =>
+	strokesOf(stretch, look, LIFT).map(({ points }) => points);
 
 function lengthOf(line: Float64Array): number {
 	let length = 0;
@@ -35,13 +49,13 @@ describe('a stretch of a line on the page', () => {
 
 	it('is one stroke for a solid line: the stretch itself', () => {
 		const stretch = run([0, 0, 1_000, 0, 1_000, 1_000]);
-		expect(strokesOf(stretch, solid, LIFT)).toEqual([runOnPage(stretch, LIFT)]);
+		expect(strokesOf(stretch, solid, LIFT)).toEqual([{ points: runOnPage(stretch, LIFT) }]);
 	});
 });
 
 describe('the dashes of a stretch', () => {
 	it('are as long as the look says, with its gap between, from the stretch’s start', () => {
-		const strokes = strokesOf(run([0, 0, 1_300, 0]), dashed, LIFT);
+		const strokes = drawnAs(run([0, 0, 1_300, 0]), dashed);
 		expect(strokes.map((stroke) => [stroke[0], stroke.at(-2)])).toEqual([
 			[0, DASH_M],
 			[DASH_M + GAP_M, DASH_M * 2 + GAP_M],
@@ -50,18 +64,18 @@ describe('the dashes of a stretch', () => {
 	});
 
 	it('run on round a corner: a dash that meets one bends there, and is still one dash', () => {
-		const strokes = strokesOf(run([0, 0, 200, 0, 200, 1_000]), dashed, LIFT);
+		const strokes = drawnAs(run([0, 0, 200, 0, 200, 1_000]), dashed);
 		expect([...(strokes[0] ?? [])]).toEqual([0, 0, 200, 0, 200, 100]);
 		expect(lengthOf(strokes[0] ?? new Float64Array())).toBeCloseTo(DASH_M, 9);
 	});
 
 	it('keep the step of the line before the stretch: one that begins in a gap begins with the rest of the gap', () => {
 		const inGap = DASH_M + GAP_M / 2;
-		const strokes = strokesOf(run([0, 0, 1_000, 0], undefined, inGap), dashed, LIFT);
+		const strokes = drawnAs(run([0, 0, 1_000, 0], undefined, inGap), dashed);
 		expect(strokes[0]?.[0]).toBeCloseTo(GAP_M / 2, 9);
 		// One that begins in a dash begins with the rest of the dash.
 		const inDash = (DASH_M + GAP_M) * 3 + DASH_M / 3;
-		const rest = strokesOf(run([0, 0, 1_000, 0], undefined, inDash), dashed, LIFT);
+		const rest = drawnAs(run([0, 0, 1_000, 0], undefined, inDash), dashed);
 		expect(rest[0]?.[0]).toBe(0);
 		expect(lengthOf(rest[0] ?? new Float64Array())).toBeCloseTo((DASH_M * 2) / 3, 6);
 	});
@@ -69,7 +83,7 @@ describe('the dashes of a stretch', () => {
 	it('are measured on the page: a dash over rising ground is as long as one on the level', () => {
 		// Ground that rises to the north-east is drawn up the page: its dashes are measured there.
 		const rising = run([0, 0, 3_000, 0], [0, 150]);
-		const [first] = strokesOf(rising, dashed, LIFT);
+		const [first] = drawnAs(rising, dashed);
 		expect(lengthOf(first ?? new Float64Array())).toBeCloseTo(DASH_M, 6);
 	});
 
@@ -84,7 +98,7 @@ describe('the dashes of a stretch', () => {
 		fc.assert(
 			fc.property(points, fc.integer({ min: 0, max: 3_000 }), (line, fromM) => {
 				const stretch = run(line.flat(), undefined, fromM);
-				const strokes = strokesOf(stretch, dashed, LIFT);
+				const strokes = drawnAs(stretch, dashed);
 				const whole = lengthOf(runOnPage(stretch, LIFT));
 				const inked = strokes.reduce((sum, stroke) => sum + lengthOf(stroke), 0);
 				expect(Math.abs(inked - (whole * DASH_M) / (DASH_M + GAP_M))).toBeLessThanOrEqual(
@@ -92,6 +106,108 @@ describe('the dashes of a stretch', () => {
 				);
 				for (const stroke of strokes) expect(lengthOf(stroke)).toBeLessThanOrEqual(DASH_M + 1e-6);
 			}),
+		);
+	});
+});
+
+describe('a stretch that continues behind nearer ground', () => {
+	const WIDTH_M = 100;
+	const LENGTH_M = 1_000;
+	const hidden = (ends: HiddenEnds): LineRun => ({
+		...run([0, 0, LENGTH_M, 0]),
+		hidden: ends,
+	});
+	const cornersOf = (polygon: Float64Array | undefined) =>
+		Array.from({ length: (polygon?.length ?? 0) / 2 }, (_, k) => [
+			polygon?.[k * 2] ?? 0,
+			polygon?.[k * 2 + 1] ?? 0,
+		]);
+
+	it('has two round ends when neither is hidden', () => {
+		const parts = partsOf(wholeOf(run([0, 0, LENGTH_M, 0]), LIFT), WIDTH_M);
+		expect(parts).toMatchObject({ cap: 'round', wedges: [] });
+		expect(parts.rounds).toHaveLength(0);
+	});
+
+	it('is cut at its hidden end and round at the other', () => {
+		const { line, cap, rounds } = partsOf(wholeOf(hidden({ end: 0 }), LIFT), WIDTH_M);
+		expect(cap).toBe('butt');
+		expect([...line]).toEqual([0, 0, LENGTH_M, 0]);
+		expect([...rounds]).toEqual([0, 0]);
+	});
+
+	it('is cut at the slant it is given', () => {
+		// The line runs east, so its right side is the south one.
+		const SLANT = 0.5;
+		const { line, wedges } = partsOf(wholeOf(hidden({ end: SLANT }), LIFT), WIDTH_M);
+		const [north, south] = [
+			[LENGTH_M - (SLANT * WIDTH_M) / 2, -WIDTH_M / 2],
+			[LENGTH_M + (SLANT * WIDTH_M) / 2, WIDTH_M / 2],
+		];
+		expect(wedges).toHaveLength(1);
+		expect(cornersOf(wedges[0])).toContainEqual(north);
+		expect(cornersOf(wedges[0])).toContainEqual(south);
+		// The line stops before the cut, and the wedge overlaps it.
+		expect(line.at(-2)).toBeCloseTo(north?.[0] ?? 0, 9);
+		expect(Math.min(...cornersOf(wedges[0]).map(([x = 0]) => x))).toBeLessThan(north?.[0] ?? 0);
+	});
+
+	it('gives the same wedges when the line is reversed', () => {
+		const turned: LineRun = { ...run([LENGTH_M, 0, 0, 0]), hidden: { start: 0.7, end: -0.2 } };
+		const one = partsOf(wholeOf(hidden({ start: -0.2, end: 0.7 }), LIFT), WIDTH_M);
+		const other = partsOf(wholeOf(turned, LIFT), WIDTH_M);
+		const sorted = (wedges: Float64Array[]) => wedges.map((wedge) => [...wedge].join()).sort();
+		expect(sorted(other.wedges)).toEqual(sorted(one.wedges));
+	});
+
+	it('cuts the ink farther on than the rim', () => {
+		const rimmed: LineLook = { ...solid, rim: { widthM: 40, color: 'symbol-halo' } };
+		const farthest = (widthM: number, pastM = 0) =>
+			Math.max(
+				...partsOf(wholeOf(hidden({ end: 0 }), LIFT), widthM, pastM).wedges.flatMap((wedge) =>
+					cornersOf(wedge).map(([x = 0]) => x),
+				),
+			);
+		expect(inkPastRimM(solid)).toBe(0);
+		expect(farthest(WIDTH_M, inkPastRimM(rimmed))).toBeGreaterThan(farthest(WIDTH_M + 80));
+	});
+
+	it('gives finite shapes for any line, however short', () => {
+		const coordinate = fc.integer({ min: -300, max: 300 });
+		const slant = fc.option(fc.double({ min: -2, max: 2, noNaN: true }), { nil: undefined });
+		fc.assert(
+			fc.property(
+				fc.array(fc.tuple(coordinate, coordinate), { minLength: 1, maxLength: 6 }),
+				slant,
+				slant,
+				(points, start, end) => {
+					const ends = {
+						...(start === undefined ? {} : { start }),
+						...(end === undefined ? {} : { end }),
+					};
+					const parts = partsOf(wholeOf({ ...run(points.flat()), hidden: ends }, LIFT), WIDTH_M);
+					for (const values of [parts.line, parts.rounds, ...parts.wedges]) {
+						expect(values.every(Number.isFinite)).toBe(true);
+					}
+					const whole = lengthOf(Float64Array.from(points.flat()));
+					expect(lengthOf(parts.line)).toBeLessThanOrEqual(whole + 1e-6);
+				},
+			),
+		);
+	});
+
+	it('cuts only the dashes that touch a hidden end', () => {
+		// The dashes are 0 to 300, 500 to 800 and 1,000 to 1,100.
+		const stretch: LineRun = { ...run([0, 0, 1_100, 0]), hidden: { start: 0.1, end: 0.3 } };
+		expect(strokesOf(stretch, dashed, LIFT).map(({ hidden: ends }) => ends)).toEqual([
+			{ start: 0.1 },
+			undefined,
+			{ end: 0.3 },
+		]);
+		// This stretch ends in a gap.
+		const inGap: LineRun = { ...run([0, 0, 900, 0]), hidden: { end: 0.3 } };
+		expect(strokesOf(inGap, dashed, LIFT).every(({ hidden: ends }) => ends === undefined)).toBe(
+			true,
 		);
 	});
 });

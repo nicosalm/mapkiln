@@ -39,7 +39,7 @@ export interface ReliefClass extends AreaClass {
 	holdsWater?: boolean;
 	/**
 	 * A class that raises nothing may instead lift the ground by this much, level on top and
-	 * steep at its sides: a plateau. Higher relief painted against it stands on it.
+	 * steep at its sides: a plateau. Other relief painted over it lies on it.
 	 */
 	tableM?: number;
 }

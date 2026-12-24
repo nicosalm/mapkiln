@@ -91,17 +91,24 @@ function evenOut(values: Float32Array, width: number, height: number, scratch: F
 	}
 }
 
+/** What changes the wetness of a place besides its rain, per node of the grid, row by row. */
+export interface WetPlaces {
+	/** See `moisturePatches`. */
+	patches?: Float32Array;
+	/** How far each node lies into a marsh, 0 to 1. A marsh is soaked even where little rain falls. */
+	marsh?: Float64Array;
+}
+
 /**
- * The wetness of the land from the rain at each node of `grid`, row by row, made patchy by
- * `patches` (see `moisturePatches`). Nothing else is read but how the generator reads rain as
- * wetness, so the same rain gives the same field, key and all.
+ * The wetness of the land at each node of `grid`, row by row, from its rain, the patches and the
+ * marshes. The same input always gives the same field and the same key.
  */
 export function moistureField(
 	grid: CoarseGrid,
 	rain: Float64Array,
 	generator: WatercourseGenerator,
 	metersPerMm: number,
-	patches?: Float32Array,
+	{ patches, marsh }: WetPlaces = {},
 ): Moisture {
 	const { cellM, originI, originJ, width, height } = grid;
 	const { parchedRain, soakingRain } = generator;
@@ -117,6 +124,12 @@ export function moistureField(
 		for (let k = 0; k < wetness.length; k++) {
 			const patchy = (wetness[k] ?? 0) * (1 + generator.moisturePatchiness * (patches[k] ?? 0));
 			wetness[k] = clamp01(patchy);
+		}
+	}
+	if (marsh) {
+		for (let k = 0; k < wetness.length; k++) {
+			const dry = 1 - (wetness[k] ?? 0);
+			if ((marsh[k] ?? 0) > 0) wetness[k] = 1 - dry * (1 - (marsh[k] ?? 0));
 		}
 	}
 	const key = new Fingerprint().addNumber(cellM).add(originI).add(originJ).add(width).add(height);

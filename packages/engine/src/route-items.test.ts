@@ -1,6 +1,7 @@
 import { fantasyPack, inkStyle, routeGenerator } from '@map/packs';
-import { groundSource, type LineItem, seenGroundY } from '@map/scene';
+import { groundSource, type LineItem, runOnPage, seenGroundY } from '@map/scene';
 import { describe, expect, it } from 'vitest';
+import type { AreaOp } from './areas';
 import { BRIDGES } from './bridges';
 import { createCaches, type DeriveInput, deriveMap } from './derive';
 import {
@@ -13,6 +14,7 @@ import {
 } from './fixtures';
 import { ROUTE_ITEMS, type RouteEnd, type RouteFeature } from './route-items';
 import { inputDigest } from './scene-snapshot';
+import { areaOp } from './test-derive';
 import { circle, op } from './test-fixtures';
 
 const SEVERAL_DERIVES_MS = 120_000;
@@ -247,6 +249,79 @@ describe('the routes of a derived world', () => {
 				0,
 			);
 			expect(second?.fromM).toBeGreaterThan(ran);
+		});
+	});
+
+	// Regression: every stretch used to get round, rimmed ends, so a road that passed behind a hill
+	// looked as if it stopped there.
+	describe('behind a plateau', () => {
+		const RADIUS_M = 60_000;
+		/** North of the plateau. At this tilt the plateau's top is drawn over the road here. */
+		const BEHIND_Y = -95_000;
+		const TILT_MM_PER_KM = 6;
+		const past: RouteFeature = {
+			id: 'past',
+			classId: 'road',
+			path: Float64Array.from([-3 * RADIUS_M, BEHIND_Y, 3 * RADIUS_M, BEHIND_Y]),
+			corridorM: 4_000,
+		};
+		const sceneWith = (relief: AreaOp[]) =>
+			deriveMap({
+				...input,
+				layers: { surface: [op(circle(0, 0, 600_000))], relief, cover: [], political: [] },
+				points: [],
+				routes: [past],
+				style: {
+					...inkStyle,
+					terrain: { ...inkStyle.terrain, liftMmPerKm: TILT_MM_PER_KM },
+				},
+			}).scene;
+		// A corridor of 0 keeps the plateau's edge exactly as painted.
+		const hidden = sceneWith([{ ...areaOp(0, 0, RADIUS_M, 'plateau'), corridorM: 0 }]);
+		const line = lineOf(hidden.lines, 'route/past');
+		const [west, east] = line?.runs ?? [];
+
+		it('is marked as hidden at the plateau, and not at its own two ends', () => {
+			expect(line?.runs).toHaveLength(2);
+			expect(west?.hidden?.start).toBeUndefined();
+			expect(west?.hidden?.end).toBeDefined();
+			expect(east?.hidden?.start).toBeDefined();
+			expect(east?.hidden?.end).toBeUndefined();
+		});
+
+		it('is cut along the outline of the plateau', () => {
+			// The outline rises toward the plateau's middle. From the west, the road's right side is the
+			// lower one on the page, and it is hidden first. The east cut is measured looking west, so
+			// its right side is the upper one, and it is hidden last.
+			expect(west?.hidden?.end ?? 0).toBeLessThan(0);
+			expect(east?.hidden?.start ?? 0).toBeGreaterThan(0);
+			const ground = groundSource(hidden.items, hidden.sea, hidden.climate);
+			const lift = hidden.terrain.liftPerM;
+			const { widthM = 0, rim } = line?.look ?? {};
+			const halfM = widthM / 2 + (rim?.widthM ?? 0);
+			const page = runOnPage(west as NonNullable<typeof west>, lift);
+			const [fromX = 0, fromY = 0, x = 0, y = 0] = page.subarray(-4);
+			const length = Math.hypot(x - fromX, y - fromY);
+			const [alongX, alongY] = [(x - fromX) / length, (y - fromY) / length];
+			/** How much nearer the ground drawn at this offset from the cut is than the road's own ground. */
+			const nearerBy = (onM: number, rightM: number) => {
+				const pageX = x + alongX * onM - alongY * rightM;
+				const pageY = y + alongY * onM + alongX * rightM;
+				return seenGroundY(ground, pageX, pageY, lift) - (BEHIND_Y + pageY - y);
+			};
+			const slant = west?.hidden?.end ?? 0;
+			const clearM = ground.cellM;
+			for (const rightM of [-halfM, 0, halfM]) {
+				expect(nearerBy(slant * rightM - clearM, rightM)).toBeLessThan(RADIUS_M / 4);
+				expect(nearerBy(slant * rightM + clearM, rightM)).toBeGreaterThan(RADIUS_M / 4);
+			}
+		});
+
+		it('gives the line a different key when the plateau is gone, so it is drawn again', () => {
+			const whole = lineOf(sceneWith([]).lines, 'route/past');
+			expect(whole?.runs).toHaveLength(1);
+			expect(whole?.runs[0]?.hidden).toBeUndefined();
+			expect(whole?.key).not.toBe(line?.key);
 		});
 	});
 

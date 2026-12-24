@@ -1,55 +1,89 @@
-// The water of a marsh (PLAN D146): a net of channels round low islands, over low ground that
-// holds water. It is laid on points anchored to the world, so a stroke somewhere else moves none
-// of it. Beside a river nearly every channel runs, as the river spills into them; farther off
-// fewer do, and points no channel reaches may be ponds. On a coast channels run on into the sea
-// or the lake. All of it is watercourses, drawn and carved as rivers are, but none is a river:
-// nothing is named by them, and nothing is held to them.
+// The water of a marsh (PLAN D146): creeks that drain it, and ponds on the ground between them.
+// Points stand over the marsh on a lattice anchored to the world, so a stroke somewhere else
+// moves none of it. The water at each takes the easiest way out over uneven ground, to a river, a
+// lake or the sea, and gathers with what comes the same way: a creek is drawn where enough of it
+// has, so every creek leads somewhere, joins others on the way and widens as it goes. Where no
+// creek runs, ponds may lie. All of it is watercourses, drawn and carved as rivers are, but
+// none is a river: nothing is named by them, and nothing is held to them.
 import type { WatercourseGenerator } from '@map/packs';
 import { SURFACE_TILE_CELLS } from '@map/scene';
 import { cosSin, Fingerprint, hash2, hashString, noise3, toUnit } from '@map/shared';
-import type { WorldFrame } from '../geometry';
+import { Cheapest } from '../cheapest';
+import { distance, type WorldFrame } from '../geometry';
+import { placeOf } from '../grid';
+import { smoothstep } from '../math';
+import { through } from './curve';
 import { groundReader, type Heights, type MarshReader } from './heightfield';
 import type { Watercourse } from './watercourses';
 
 const T = SURFACE_TILE_CELLS;
 const HALF = 0.5;
-const FULL_TURN = Math.PI * 2;
 /** Ground this far into a marsh, 0 to 1, is marsh: what its water keeps to. */
 const WITHIN = 0.5;
-/** A channel is drawn through this many stretches from one point of the net to the next. */
-const CHANNEL_STRETCHES = 6;
-/** A channel widens toward each point it meets over this share of its length. */
-const WIDENS_OVER = 0.42;
-/** Channels run to the points east and south of each, and to one across a corner now and then. */
-const WAYS = [
-	[1, 0],
-	[0, 1],
-	[1, 1],
-] as const;
-const ACROSS = 2;
 /**
- * A pond is a run of wide water through this many points, this many times as long as half its
- * width, bending by up to this share of that. Its ends are this share as wide as its middle, and
- * it is up to this share narrower at any point.
+ * The lattice stands in rows this share of a spacing apart, every other one half a spacing
+ * aside: each point has six round it, all as far off.
  */
-const POND_POINTS = 5;
-const POND_LENGTH = 2.2;
-const POND_BEND = 0.9;
-const POND_ENDS = 0.35;
-const POND_UNEVEN = 0.45;
-const WANDER_Z = 17.7;
-const WANDER_AXIS_OFFSET = 31.9;
-/** What each point of the net is hashed for: every number it draws has a salt of its own. */
+const ROW_OF_SPACING = Math.sqrt(3) / 2;
+/**
+ * The ways from a point to the six round it: down and across, for a row that stands aside one
+ * more across to the next row. Each stretch belongs to the point it leaves eastward or
+ * southward, and is the first, second or third of that point's own.
+ */
+const WAYS = [
+	{ di: 1, dj: 0, stretch: 0, own: true },
+	{ di: -1, dj: 0, stretch: 0, own: false },
+	{ di: -1, dj: 1, stretch: 1, own: true },
+	{ di: 0, dj: -1, stretch: 1, own: false },
+	{ di: 0, dj: 1, stretch: 2, own: true },
+	{ di: -1, dj: -1, stretch: 2, own: false },
+] as const;
+/** What a way costs is counted in whole steps, this many to a spacing of the easiest ground. */
+const COST_STEPS = 1_000;
+/** A creek is drawn through this many pieces from one point to the next. */
+const CREEK_PIECES = 7;
+/**
+ * Creeks run through their points after each is eased toward its neighbors along the way, this
+ * many times over: its own place counts this much, each neighbor's once.
+ */
+const EASINGS = 2;
+const OWN_WEIGHT = 2;
+/** Where the swings of the plane read the noise: each axis and each size of bend for itself. */
+const SWING_Z = { x: 17.7, y: 49.6, finer: 5.3 } as const;
+const LIE_Z = 41.7;
+const PATCH_Z = 3.1;
+/** The shape of a pond: a few round basins run together. */
+const POND = {
+	/** One lies to either side of the middle one, and for this share of ponds one more beyond. */
+	fourthShare: 0.4,
+	/** Each is from this share to this as wide as the one it adjoins... */
+	leastWide: 0.5,
+	mostWide: 0.95,
+	/** ...and stands off from its middle by from this share to this of half that one's width. */
+	leastOff: 0.55,
+	mostOff: 1.5,
+	/** Ponds lie across the page, as marsh is drawn on a map, give or take this much as those near them do... */
+	lieRad: 0.5,
+	/** ...this much each by itself, and this much more from one basin to the next. */
+	strayRad: 0.11,
+	turnRad: 0.17,
+} as const;
+/** What each point of the lattice is hashed for: every number it draws has a salt of its own. */
 const SALT = {
 	x: 0,
 	y: 1,
-	width: 2,
-	pond: 3,
-	turn: 4,
-	bend: 5,
-	way: 6,
-	bow: 9,
-	shore: 12,
+	/** The three stretches a point has of its own. */
+	stretch: 2,
+	mouth: 5,
+	pond: 6,
+	headPond: 7,
+	size: 8,
+	stray: 9,
+	fourth: 10,
+	/** The basins beside the middle one: each draws three numbers. */
+	before: 11,
+	after: 14,
+	beyond: 17,
 } as const;
 
 /** The marshes' water as last worked out: whatever comes out the same is the very object it was. */
@@ -68,167 +102,237 @@ export interface MarshInput {
 	runOut(points: number[], halfM: number): void;
 }
 
+interface Place {
+	x: number;
+	y: number;
+}
+
+const NOWHERE: Place = { x: 0, y: 0 };
+
 /** A line of water before it is laid on the ground. */
 interface Line {
 	points: number[];
 	halves: number[];
 }
 
-/** The net's points, by their places on its lattice: where each stands and how wide its water is. */
-class Net {
-	readonly pitchM: number;
-	readonly #seed: number;
-	readonly #beside = new Set<string>();
+/** A point of the lattice that stands in a marsh. */
+interface Point extends Place {
+	i: number;
+	j: number;
+	/** Whether it stands in a lake or the sea. */
+	wet: boolean;
+	/** The nearest place on a river that runs beside it, and half the river's width there: its water runs in at once. */
+	mouth?: Place & { halfM: number };
+	/** The point its water goes on to; none where it has a way out of its own, or none at all. */
+	down?: Point;
+	/** How many points' water comes this way, its own among them. */
+	gathered: number;
+	/** Of the points whose water comes to it, the one that brings the most: that one's creek goes on through it. */
+	trunk?: Point;
+}
 
-	constructor(
-		private readonly input: MarshInput,
-		private readonly ground: MarshReader,
-	) {
-		const { generator, metersPerMm, frame, courses } = input;
-		this.pitchM = generator.marsh.spacingMm * metersPerMm;
+/** A marsh's lattice at a map's scale: where its points stand, and the numbers each draws. */
+class Lattice {
+	readonly spacingM: number;
+	readonly #rowM: number;
+	readonly #jitter: number;
+	readonly #seed: number;
+
+	constructor({ generator: { marsh }, metersPerMm, frame }: MarshInput) {
+		this.spacingM = marsh.spacingMm * metersPerMm;
+		this.#rowM = this.spacingM * ROW_OF_SPACING;
+		this.#jitter = marsh.jitter;
 		this.#seed = hashString('marsh/net', frame.seed);
-		for (const { course, halves } of courses) {
-			for (let k = 0; k < halves.length; k++) {
-				if (!((halves[k] ?? 0) > 0)) continue;
-				const x = course[k * 2] ?? 0;
-				const y = course[k * 2 + 1] ?? 0;
-				if (ground.marshAt(x, y) < WITHIN) continue;
-				this.#beside.add(`${Math.floor(x / this.pitchM)},${Math.floor(y / this.pitchM)}`);
-			}
-		}
 	}
 
 	draw(i: number, j: number, salt: number): number {
 		return toUnit(hash2(i, j, this.#seed + salt));
 	}
 
-	at(i: number, j: number): { x: number; y: number } {
-		const { jitter } = this.input.generator.marsh;
+	at(i: number, j: number): Place {
+		const aside = (j & 1) * HALF;
 		return {
-			x: (i + HALF + (this.draw(i, j, SALT.x) - HALF) * jitter) * this.pitchM,
-			y: (j + HALF + (this.draw(i, j, SALT.y) - HALF) * jitter) * this.pitchM,
+			x: (i + HALF + aside + (this.draw(i, j, SALT.x) - HALF) * this.#jitter) * this.spacingM,
+			y: (j + HALF + (this.draw(i, j, SALT.y) - HALF) * this.#jitter) * this.#rowM,
 		};
 	}
 
-	isPond(i: number, j: number): boolean {
-		return this.draw(i, j, SALT.pond) < this.input.generator.marsh.pondShare;
+	/** The place whose own part of the plane, before its point is moved, holds a spot or lies beside it. */
+	near(x: number, y: number): { i: number; j: number } {
+		const j = Math.floor(y / this.#rowM);
+		return { i: Math.floor(x / this.spacingM - (j & 1) * HALF), j };
 	}
 
-	/** Half the width of the channels that meet at a point. */
-	halfAt(i: number, j: number): number {
-		const { generator, metersPerMm } = this.input;
-		const { channelMm, narrowestMm } = generator.marsh;
-		const widthMm = narrowestMm + (channelMm - narrowestMm) * this.draw(i, j, SALT.width);
-		return widthMm * metersPerMm * HALF;
-	}
-
-	/** Half the width of the pond at a point: most are small. */
-	pondHalfAt(i: number, j: number): number {
-		const { generator, metersPerMm } = this.input;
-		const { smallestPondMm, pondMm } = generator.marsh;
-		const size = this.draw(i, j, SALT.width);
-		return (smallestPondMm + (pondMm - smallestPondMm) * size * size) * metersPerMm * HALF;
-	}
-
-	/** Whether a river runs through a point's square or one beside it. */
-	besideRiver(i: number, j: number): boolean {
-		for (let dj = -1; dj <= 1; dj++) {
-			for (let di = -1; di <= 1; di++) if (this.#beside.has(`${i + di},${j + dj}`)) return true;
+	/** Visits the six places round one, each with a number for how rough the stretch to it is, 0 to 1. */
+	around(i: number, j: number, visit: (i: number, j: number, rough: number) => void): void {
+		for (const { di, dj, stretch, own } of WAYS) {
+			const toI = i + di + (dj === 0 ? 0 : j & 1);
+			const toJ = j + dj;
+			const salt = SALT.stretch + stretch;
+			visit(toI, toJ, own ? this.draw(i, j, salt) : this.draw(toI, toJ, salt));
 		}
-		return false;
-	}
-
-	inMarsh(x: number, y: number): boolean {
-		return this.ground.marshAt(x, y) >= WITHIN;
-	}
-
-	/** Whether a channel runs from a point one of the net's ways. */
-	runs(i: number, j: number, way: number): boolean {
-		const { acrossShare, runShare, runShareBeside } = this.input.generator.marsh;
-		const share = way === ACROSS ? acrossShare : this.besideRiver(i, j) ? runShareBeside : runShare;
-		return this.draw(i, j, SALT.way + way) < share;
 	}
 }
 
-/** The channel from a point of the net one of its ways, or nothing where it leaves the marsh. */
-function channel(
-	net: Net,
-	i: number,
-	j: number,
-	way: number,
-	input: MarshInput,
+/** The points of every marsh, by their places: those of one on a shore stand in the water beside it too. */
+function pointsIn(
+	marshes: Heights,
+	lattice: Lattice,
 	ground: MarshReader,
-) {
-	const [di, dj] = WAYS[way] ?? WAYS[0];
-	const from = net.at(i, j);
-	const to = net.at(i + di, j + dj);
-	if (!net.inMarsh(from.x, from.y) || !net.inMarsh(to.x, to.y)) return undefined;
-	const fromWet = ground.inlandAt(from.x, from.y) < 0;
-	const toWet = ground.inlandAt(to.x, to.y) < 0;
-	if (fromWet && toWet) return undefined;
-	const { marsh } = input.generator;
-	const wanderM = marsh.wanderMm * input.metersPerMm;
-	const wavelengthM = marsh.wanderWavelengthMm * input.metersPerMm;
-	const seed = hashString('marsh/wander', input.frame.seed);
-	const line: Line = { points: [], halves: [] };
-	const halfFrom = net.halfAt(i, j);
-	const halfTo = net.halfAt(i + di, j + dj);
-	const leastM = marsh.narrowestMm * input.metersPerMm * HALF;
-	/** What a point's own water adds to the channel's this share of the way from it. */
-	const swelling = (halfM: number, t: number) => {
-		const left = Math.max(0, 1 - t / WIDENS_OVER);
-		return Math.max(0, halfM - leastM) * left * left;
-	};
-	const bow = (2 * net.draw(i, j, SALT.bow + way) - 1) * marsh.bow;
-	for (let p = 0; p <= CHANNEL_STRETCHES; p++) {
-		const t = p / CHANNEL_STRETCHES;
-		const aside = bow * 4 * t * (1 - t);
-		const x = from.x + (to.x - from.x) * t - (to.y - from.y) * aside;
-		const y = from.y + (to.y - from.y) * t + (to.x - from.x) * aside;
-		// A swing of the whole plane, so channels that meet at a point still meet there.
-		const px = x + wanderM * noise3(x / wavelengthM, y / wavelengthM, WANDER_Z, seed);
-		const py =
-			y + wanderM * noise3(x / wavelengthM, y / wavelengthM, WANDER_Z + WANDER_AXIS_OFFSET, seed);
-		if (!net.inMarsh(px, py)) return undefined;
-		line.points.push(px, py);
-		line.halves.push(leastM + swelling(halfFrom, t) + swelling(halfTo, 1 - t));
-	}
-	// Channels run down to the water they reach.
-	if (fromWet) {
-		const turned: number[] = [];
-		for (let p = line.halves.length - 1; p >= 0; p--) {
-			turned.push(line.points[p * 2] ?? 0, line.points[p * 2 + 1] ?? 0);
+	inMarsh: (x: number, y: number) => boolean,
+): Map<number, Point> {
+	const points = new Map<number, Point>();
+	const tileM = marshes.cellM * T;
+	for (const { ti, tj, marsh } of marshes.tiles.values()) {
+		if (!marsh) continue;
+		// A point may be moved onto a tile from the places just past its edge.
+		const first = lattice.near(ti * tileM, tj * tileM);
+		const last = lattice.near((ti + 1) * tileM, (tj + 1) * tileM);
+		for (let j = first.j - 1; j <= last.j + 1; j++) {
+			for (let i = first.i - 1; i <= last.i + 1; i++) {
+				const place = placeOf(i, j);
+				if (points.has(place)) continue;
+				const { x, y } = lattice.at(i, j);
+				if (!inMarsh(x, y)) continue;
+				points.set(place, { i, j, x, y, wet: ground.inlandAt(x, y) < 0, gathered: 0 });
+			}
 		}
-		line.points = turned;
-		line.halves.reverse();
 	}
-	if (fromWet || toWet) {
-		const halfM = line.halves[line.halves.length - 1] ?? leastM;
-		input.runOut(line.points, halfM);
-		while (line.halves.length < line.points.length / 2) line.halves.push(halfM);
-	}
-	return line;
+	return points;
 }
 
-/** A pond: a short bent run of wide water, wider here and narrower there, so its shore is uneven. */
-function pond(net: Net, i: number, j: number): Line | undefined {
-	const { x, y } = net.at(i, j);
-	const halfM = net.pondHalfAt(i, j);
-	const [cos, sin] = cosSin(net.draw(i, j, SALT.turn) * FULL_TURN);
-	const bend = (net.draw(i, j, SALT.bend) * 2 - 1) * halfM * POND_BEND;
-	const line: Line = { points: [], halves: [] };
-	for (let p = 0; p < POND_POINTS; p++) {
-		const t = p / (POND_POINTS - 1);
-		const along = (t - HALF) * halfM * POND_LENGTH;
-		const hump = 4 * t * (1 - t);
-		const px = x + cos * along - sin * bend * hump;
-		const py = y + sin * along + cos * bend * hump;
-		if (!net.inMarsh(px, py)) return undefined;
-		line.points.push(px, py);
-		const uneven = 1 - POND_UNEVEN * net.draw(i, j, SALT.shore + p);
-		line.halves.push(halfM * (POND_ENDS + (1 - POND_ENDS) * hump) * uneven);
+/** Gives each point with a river beside it the nearest place on the river: where its water runs in. */
+function findMouths(
+	points: ReadonlyMap<number, Point>,
+	lattice: Lattice,
+	courses: readonly Watercourse[],
+	besideM: number,
+	inMarsh: (x: number, y: number) => boolean,
+): void {
+	let [minX, minY] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+	let [maxX, maxY] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+	for (const { x, y } of points.values()) {
+		minX = Math.min(minX, x - besideM);
+		maxX = Math.max(maxX, x + besideM);
+		minY = Math.min(minY, y - besideM);
+		maxY = Math.max(maxY, y + besideM);
 	}
-	return line;
+	for (const { course, halves } of courses) {
+		for (let k = 0; k < halves.length; k++) {
+			const halfM = halves[k] ?? 0;
+			const x = course[k * 2] ?? 0;
+			const y = course[k * 2 + 1] ?? 0;
+			if (halfM <= 0 || x < minX || x > maxX || y < minY || y > maxY || !inMarsh(x, y)) continue;
+			const consider = (i: number, j: number) => {
+				const point = points.get(placeOf(i, j));
+				if (!point || point.wet) return;
+				const { mouth } = point;
+				const leastM = mouth ? distance(mouth.x - point.x, mouth.y - point.y) : besideM;
+				if (distance(x - point.x, y - point.y) < leastM) point.mouth = { x, y, halfM };
+			};
+			const { i, j } = lattice.near(x, y);
+			consider(i, j);
+			lattice.around(i, j, consider);
+		}
+	}
+}
+
+/**
+ * Finds the easiest way out for the water at every point, outward from the rivers, lakes and
+ * seas it may leave by, and gathers it. Gives back the points that have one, each after the point its
+ * water goes on to.
+ */
+function drained(
+	points: ReadonlyMap<number, Point>,
+	lattice: Lattice,
+	{ generator: { marsh } }: MarshInput,
+	inMarsh: (x: number, y: number) => boolean,
+): Point[] {
+	const open = new Cheapest();
+	const costs = new Map<Point, number>();
+	for (const [place, point] of points) {
+		if (!point.wet && !point.mouth) continue;
+		// Some places along a bank are harder to run out at than others: creeks gather to those that are not.
+		const cost = Math.round(
+			COST_STEPS * marsh.bankUnevenness * lattice.draw(point.i, point.j, SALT.mouth),
+		);
+		costs.set(point, cost);
+		open.push(place, cost);
+	}
+	const reached = new Set<Point>();
+	while (open.size > 0) {
+		const point = points.get(open.pop());
+		if (!point || reached.has(point)) continue;
+		reached.add(point);
+		const soFar = costs.get(point) ?? 0;
+		lattice.around(point.i, point.j, (i, j, rough) => {
+			const place = placeOf(i, j);
+			const next = points.get(place);
+			if (!next || next.wet || next.mouth || reached.has(next)) return;
+			if (!inMarsh((point.x + next.x) * HALF, (point.y + next.y) * HALF)) return;
+			const spacings = distance(next.x - point.x, next.y - point.y) / lattice.spacingM;
+			const cost = soFar + Math.round(COST_STEPS * spacings * (1 + marsh.unevenness * rough));
+			if (cost >= (costs.get(next) ?? Number.POSITIVE_INFINITY)) return;
+			costs.set(next, cost);
+			next.down = point;
+			open.push(place, cost);
+		});
+	}
+	const inOrder = [...reached];
+	for (let k = inOrder.length - 1; k >= 0; k--) {
+		const point = inOrder[k];
+		if (!point) continue;
+		point.gathered += 1;
+		const { down } = point;
+		if (!down) continue;
+		down.gathered += point.gathered;
+		if (point.gathered > (down.trunk?.gathered ?? 0)) down.trunk = point;
+	}
+	return inOrder;
+}
+
+/**
+ * The points each creek runs through, from its head to the river, the lake, the sea or the
+ * larger creek it runs into. One with nothing between its head and its end is left out: it would
+ * be a hair on the bank.
+ */
+function creeksAmong(points: readonly Point[], leastGathered: number): Point[][] {
+	const flows = (point: Point) => !point.wet && point.gathered >= leastGathered;
+	const fed = new Set<Point>();
+	for (const point of points) if (point.down && flows(point)) fed.add(point.down);
+	return points
+		.filter((point) => flows(point) && !fed.has(point))
+		.map((head) => {
+			const creek = [head];
+			for (let point = head; point.down; point = point.down) {
+				creek.push(point.down);
+				if (point.down.trunk !== point || !flows(point.down)) break;
+			}
+			return creek;
+		})
+		.filter(({ length }) => length > 2);
+}
+
+/** Where creeks run through each of their points: eased along the way, so they run in curves and still meet where they met. */
+function easedAlong(creeks: readonly (readonly Point[])[]): Map<Point, Place> {
+	let places = new Map<Point, Place>();
+	for (const point of creeks.flat()) places.set(point, point.mouth ?? point);
+	for (let easing = 0; easing < EASINGS; easing++) {
+		const eased = new Map(places);
+		for (const creek of creeks) {
+			creek.slice(0, -1).forEach((point, k) => {
+				const own = places.get(point);
+				const before = places.get(creek[Math.max(0, k - 1)] ?? point);
+				const after = places.get(creek[k + 1] ?? point);
+				if (!own || !before || !after) return;
+				const ease = (axis: 'x' | 'y') =>
+					(before[axis] + OWN_WEIGHT * own[axis] + after[axis]) / (OWN_WEIGHT + 2);
+				eased.set(point, { x: ease('x'), y: ease('y') });
+			});
+		}
+		places = eased;
+	}
+	return places;
 }
 
 /** Laid on the ground: its bed as deep as its width calls for, its level never rising along it. */
@@ -260,18 +364,127 @@ function laid(
 	};
 }
 
-/** Every channel and pond of the marshes, given the rivers that run through them. */
+/** Every creek and pond of the marshes, given the rivers that run through them. */
 export function marshWater(input: MarshInput, cache: MarshCache): readonly Watercourse[] {
-	const marshes = [...input.ground.tiles.values()].filter((tile) => tile.marsh !== undefined);
-	if (marshes.length === 0) {
+	if (![...input.ground.tiles.values()].some(({ marsh }) => marsh !== undefined)) {
 		cache.held = new Map();
 		return [];
 	}
+	const { generator, frame, metersPerMm, runOut } = input;
+	const { marsh } = generator;
 	const ground = groundReader(input.ground);
-	const net = new Net(input, ground);
+	const inMarsh = (x: number, y: number) => ground.marshAt(x, y) >= WITHIN;
+	const lattice = new Lattice(input);
+	const points = pointsIn(input.ground, lattice, ground, inMarsh);
+	findMouths(points, lattice, input.courses, marsh.besideRiver * lattice.spacingM, inMarsh);
+	const creeks = creeksAmong(drained(points, lattice, input, inMarsh), marsh.creekPoints);
+	const places = easedAlong(creeks);
+
+	const swingSeed = hashString('marsh/swing', frame.seed);
+	const swung = (x: number, y: number, z: number, { mm, wavelengthMm }: typeof marsh.swing) => {
+		const wavelengthM = wavelengthMm * metersPerMm;
+		return mm * metersPerMm * noise3(x / wavelengthM, y / wavelengthM, z, swingSeed);
+	};
+	/**
+	 * A swing of the whole plane, so creeks that meet at a point still meet there: wide bends
+	 * with finer ones on them, dying away toward the marsh's edge, which no creek is swung past.
+	 */
+	const swing = ({ x, y }: Place, share = 1): Place => {
+		const free = share * smoothstep((ground.marshAt(x, y) - WITHIN) / (1 - WITHIN));
+		const along = (z: number) =>
+			free * (swung(x, y, z, marsh.swing) + swung(x, y, z + SWING_Z.finer, marsh.finerSwing));
+		return { x: x + along(SWING_Z.x), y: y + along(SWING_Z.y) };
+	};
+	/** Half the width of a creek with this many points' water in it. */
+	const halfOf = (gathered: number) => {
+		const more = Math.sqrt(Math.max(0, gathered - marsh.creekPoints));
+		return (
+			Math.min(marsh.widestMm, marsh.creekMm + marsh.widthOfRootPoints * more) * metersPerMm * HALF
+		);
+	};
+	const creekLine = (creek: readonly Point[]): Line => {
+		const line: Line = { points: [], halves: [] };
+		const end = creek.at(-1);
+		const last = creek.length - 2;
+		const stops = creek.map((point) => places.get(point) ?? point);
+		const stop = (k: number) => stops[Math.min(stops.length - 1, Math.max(0, k))] ?? NOWHERE;
+		/** Where it runs, part of the way from one stop to the next: at a stop, the stop itself to the last bit, where another creek may meet it. */
+		const along = (k: number, t: number): Place => {
+			const [before, from, to, after] = [stop(k - 1), stop(k), stop(k + 1), stop(k + 2)];
+			if (t >= 1) return to;
+			return {
+				x: through(before.x, from.x, to.x, after.x, t),
+				y: through(before.y, from.y, to.y, after.y, t),
+			};
+		};
+		// No creek is wider than the river its water comes to, nor than the creek it runs into.
+		let out = end;
+		while (out?.down) out = out.down;
+		const mostM = out?.mouth
+			? Math.max(halfOf(0), out.mouth.halfM * marsh.ofRiver)
+			: Number.POSITIVE_INFINITY;
+		for (let k = 0; k <= last; k++) {
+			const own = creek[k]?.gathered ?? 0;
+			const from = k === 0 ? marsh.headMm * metersPerMm * HALF : halfOf(own);
+			// Where it runs into other water it is as wide as what it brings there.
+			const to = halfOf(k === last ? own : (creek[k + 1]?.gathered ?? 0));
+			for (let piece = k === 0 ? 0 : 1; piece <= CREEK_PIECES; piece++) {
+				const t = piece / CREEK_PIECES;
+				// Into a river it runs as it lies: the river has bends of its own.
+				const share = k === last && end?.mouth ? 1 - t : 1;
+				const { x, y } = swing(along(k, t), share);
+				line.points.push(x, y);
+				line.halves.push(Math.min(mostM, from + (to - from) * t));
+			}
+		}
+		if (end?.wet) {
+			const halfM = line.halves.at(-1) ?? 0;
+			runOut(line.points, halfM);
+			while (line.halves.length < line.points.length / 2) line.halves.push(halfM);
+		}
+		return line;
+	};
+
+	const pondSeed = hashString('marsh/ponds', frame.seed);
+	const lieM = marsh.pondLieMm * metersPerMm;
+	const patchM = marsh.pondPatchMm * metersPerMm;
+	/** A pond about a place, or nothing where it would not lie wholly in the marsh. */
+	const pondLine = ({ i, j }: Point, middle: Place, mostMm: number): Line | undefined => {
+		const drawn = (salt: number) => lattice.draw(i, j, salt);
+		const size = drawn(SALT.size);
+		// Most ponds are small.
+		const widthMm = marsh.smallestPondMm + (marsh.pondMm - marsh.smallestPondMm) * size * size;
+		const [cos, sin] = cosSin(
+			POND.lieRad * noise3(middle.x / lieM, middle.y / lieM, LIE_Z, pondSeed) +
+				POND.strayRad * (2 * drawn(SALT.stray) - 1),
+		);
+		type Basin = Place & { halfM: number };
+		const beside = (basin: Basin, side: number, salt: number): Basin => {
+			const between = (least: number, most: number, n: number) =>
+				least + (most - least) * drawn(salt + n);
+			const [turnCos, turnSin] = cosSin(between(-POND.turnRad, POND.turnRad, 0));
+			const offM = side * basin.halfM * between(POND.leastOff, POND.mostOff, 2);
+			return {
+				x: basin.x + (cos * turnCos - sin * turnSin) * offM,
+				y: basin.y + (sin * turnCos + cos * turnSin) * offM,
+				halfM: basin.halfM * between(POND.leastWide, POND.mostWide, 1),
+			};
+		};
+		const own: Basin = { ...middle, halfM: Math.min(mostMm, widthMm) * metersPerMm * HALF };
+		const after = beside(own, 1, SALT.after);
+		const basins = [beside(own, -1, SALT.before), own, after];
+		if (drawn(SALT.fourth) < POND.fourthShare) basins.push(beside(after, 1, SALT.beyond));
+		if (!basins.every(({ x, y }) => inMarsh(x, y))) return undefined;
+		return {
+			points: basins.flatMap(({ x, y }) => [x, y]),
+			halves: basins.map(({ halfM }) => halfM),
+		};
+	};
+
 	const kept = new Map<string, Watercourse>();
 	const water: Watercourse[] = [];
-	const keep = (line: Line, still: boolean) => {
+	const keep = (line: Line | undefined, still: boolean) => {
+		if (!line) return;
 		const made = laid(line, input, ground, still);
 		const print = new Fingerprint();
 		for (const values of [made.course, made.halves, made.levels]) {
@@ -283,24 +496,19 @@ export function marshWater(input: MarshInput, cache: MarshCache): readonly Water
 		kept.set(digest, same);
 		water.push(same);
 	};
-	const tileM = input.ground.cellM * T;
-	const first = (tile: number) => Math.ceil((tile * tileM) / net.pitchM - HALF);
-	for (const { ti, tj } of marshes) {
-		for (let j = first(tj); j < first(tj + 1); j++) {
-			for (let i = first(ti); i < first(ti + 1); i++) {
-				const { x, y } = net.at(i, j);
-				if (!net.inMarsh(x, y)) continue;
-				WAYS.forEach((_, way) => {
-					if (!net.runs(i, j, way)) return;
-					const line = channel(net, i, j, way, input, ground);
-					if (line) keep(line, false);
-				});
-				if (!net.isPond(i, j)) continue;
-				if (!(ground.inlandAt(x, y) > 0)) continue;
-				const still = pond(net, i, j);
-				if (still) keep(still, true);
-			}
-		}
+	for (const creek of creeks) keep(creekLine(creek), false);
+	for (const [head] of creeks) {
+		const place = head && places.get(head);
+		if (!place || lattice.draw(head.i, head.j, SALT.headPond) >= marsh.headPondShare) continue;
+		keep(pondLine(head, swing(place), marsh.headPondMm), true);
+	}
+	for (const point of points.values()) {
+		if (point.wet || point.mouth || places.has(point)) continue;
+		// Ponds lie many together in some parts of a marsh and few in others.
+		const many =
+			1 + marsh.pondPatchiness * noise3(point.x / patchM, point.y / patchM, PATCH_Z, pondSeed);
+		if (lattice.draw(point.i, point.j, SALT.pond) >= marsh.pondShare * many) continue;
+		keep(pondLine(point, point, marsh.pondMm), true);
 	}
 	cache.held = kept;
 	return water;

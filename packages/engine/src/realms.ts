@@ -1,7 +1,7 @@
 // Whose land the surface's tiles are (DATA_MODEL §6 step 6): for every sample of a tile that
-// lies near a territory's edge, who holds it, how far that edge is, and whether it runs
-// overland. A backend draws a realm's band and a border's line from these alone, so both are
-// as crisp as the shore at any magnification. A tile no edge comes near says nothing: deep
+// lies near a territory's edge, who holds it, how far that edge is, and how far the nearest
+// border is that runs overland. A backend draws a realm's band and a border's line from these
+// alone, so both are as crisp as the shore at any magnification. A tile no edge comes near says nothing: deep
 // inside a realm nothing of it is drawn.
 //
 // A tile is worked out from the edges near it and nothing else, and kept while those stand.
@@ -194,18 +194,19 @@ function reachOf({ bandM, lineM }: RealmView, cellM: number): Reach {
 }
 
 /**
- * A tile's window. For every sample of it: how far the nearest edge of any territory lies,
- * and which that is, as far as ground no one holds is measured; and how far the nearest edge
- * lies whose territory's ground the sample is on the side of, which for held ground is its
- * own territory's edge, as far as a band reaches.
+ * A tile's window. For every sample of it: how far the nearest edge of any territory lies, as
+ * far as ground no one holds is measured; and how far the nearest edge lies whose territory's
+ * ground the sample is on the side of, which for held ground is its own territory's edge, as far
+ * as a band reaches.
  */
 interface Window {
 	side: number;
 	/** Squared distances, in cells. */
 	any: Float64Array;
 	own: Float64Array;
-	/** Those edges' places among the tile's edges; none where no edge is near. */
-	anyEdge: Int32Array;
+	/** To the nearest edge that runs overland, of any territory, as far as ground no one holds is measured. */
+	border: Float64Array;
+	/** The own edges' places among the tile's edges; none where no edge is near. */
 	ownEdge: Int32Array;
 }
 
@@ -222,10 +223,16 @@ const AROUND = Int8Array.of(-1, -1, 0, -1, 1, -1, -1, 0, 1, 0, -1, 1, 0, 1, 1, 1
  * the far side of an edge beyond the first reach: out at sea, and on ground no one holds,
  * nothing more is drawn.
  */
-function nearestEdges(local: Float64Array, side: number, { unheld, held }: Reach): Window {
+function nearestEdges(
+	local: Float64Array,
+	/** For each edge, 1 where it runs overland. */
+	overland: Uint8Array,
+	side: number,
+	{ unheld, held }: Reach,
+): Window {
 	const any = new Float64Array(side * side).fill(Number.POSITIVE_INFINITY);
 	const own = new Float64Array(side * side).fill(Number.POSITIVE_INFINITY);
-	const anyEdge = new Int32Array(side * side).fill(-1);
+	const border = new Float64Array(side * side).fill(Number.POSITIVE_INFINITY);
 	const ownEdge = new Int32Array(side * side).fill(-1);
 	/** Samples by how far their own edge lies, in whole cells: nearer ones pass their edges on first. */
 	const farthest = Math.ceil(held) + 1;
@@ -253,10 +260,8 @@ function nearestEdges(local: Float64Array, side: number, { unheld, held }: Reach
 				const offY = j - ay - dy * along;
 				const d = offX * offX + offY * offY;
 				const k = j * side + i;
-				if (d < (any[k] ?? 0)) {
-					any[k] = d;
-					anyEdge[k] = c;
-				}
+				if (d < (any[k] ?? 0)) any[k] = d;
+				if (overland[c] === 1 && d < (border[k] ?? 0)) border[k] = d;
 				// The ground lies to the edge's left: where the turn from it to the sample is not to the right.
 				if (d < (own[k] ?? 0) && dx * (j - ay) - dy * (i - ax) >= 0) {
 					if (ownEdge[k] === -1) waiting[0]?.push(k);
@@ -309,7 +314,7 @@ function nearestEdges(local: Float64Array, side: number, { unheld, held }: Reach
 			}
 		}
 	}
-	return { side, any, own, anyEdge, ownEdge };
+	return { side, any, own, border, ownEdge };
 }
 
 /**
@@ -404,7 +409,9 @@ function fieldsOf(
 	/** The territories with an edge near the tile, by their place among all of them. */
 	const near: number[] = [];
 	const slots = new Int32Array(candidates.length);
+	const overland = new Uint8Array(candidates.length);
 	for (const [c, e] of candidates.entries()) {
+		overland[c] = made.overland[e] ?? 0;
 		local[c * EDGE_VALUES] = (made.edges[e * EDGE_VALUES] ?? 0) / cellM - HALF - originI;
 		local[c * EDGE_VALUES + 1] = (made.edges[e * EDGE_VALUES + 1] ?? 0) / cellM - HALF - originJ;
 		local[c * EDGE_VALUES + 2] = (made.edges[e * EDGE_VALUES + 2] ?? 0) / cellM - HALF - originI;
@@ -414,7 +421,7 @@ function fieldsOf(
 		if (slot < 0) slot = near.push(territory) - 1;
 		slots[c] = slot;
 	}
-	const { any, own, anyEdge, ownEdge } = nearestEdges(local, side, reach);
+	const { any, own, border } = nearestEdges(local, overland, side, reach);
 	const first = {
 		x: ((originI + pad + HALF) * cellM) / quantumM,
 		y: ((originJ + pad + HALF) * cellM) / quantumM,
@@ -427,7 +434,7 @@ function fieldsOf(
 		pad,
 	);
 	const edges = new Float32Array(S * S);
-	const overland = new Uint8Array(S * S);
+	const toBorder = new Float32Array(S * S);
 	const present = new Uint8Array(near.length);
 	let shown = false;
 	for (let row = 0; row < S; row++) {
@@ -437,12 +444,12 @@ function fieldsOf(
 			const slot = held[k] ?? 0;
 			// Held ground is measured from its own territory's edge; no one's from the nearest.
 			const far = Math.sqrt((slot > 0 ? own[at] : any[at]) ?? Number.POSITIVE_INFINITY);
-			const edge = (slot > 0 ? ownEdge[at] : anyEdge[at]) ?? -1;
+			const line = Math.sqrt(border[at] ?? Number.POSITIVE_INFINITY);
 			const kept = slot > 0 ? reach.held : reach.unheld;
 			if (slot > 0) present[slot - 1] = 1;
 			if (far < kept) shown = true;
 			edges[k] = Math.min(far, kept);
-			if (far < reach.unheld && made.overland[candidates[edge] ?? -1]) overland[k] = 1;
+			toBorder[k] = line < reach.unheld ? Math.max(0, line - far) : REALMS.noBorderCells;
 		}
 	}
 	if (!shown) return undefined;
@@ -460,7 +467,7 @@ function fieldsOf(
 		holders,
 		colors: Uint8Array.from(numbered, ({ territory }) => colors[territory] ?? 0),
 		edges,
-		overland,
+		toBorder,
 	};
 }
 

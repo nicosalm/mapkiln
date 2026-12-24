@@ -65,16 +65,21 @@ describe('the routing profiles', () => {
 		expect(railroad.bridgeMm).toBeGreaterThan(road.bridgeMm);
 	});
 
-	it('keep a sea lane off the land first, then off the shore, in longer curves than a road', () => {
+	it('keep a sea lane off the land first, then off the shore, but for the land by a harbor', () => {
 		const lane = routeGenerator.profiles['sea-lane'];
 		if (lane?.over !== 'water') throw new Error('a sea lane runs over water');
 		// Hugging a shore costs less than going ashore, and open water least of all.
 		expect(lane.shoreCost).toBeGreaterThan(0);
 		expect(lane.landCost).toBeGreaterThan(1 + lane.shoreCost);
+		expect(lane.harborCost).toBeGreaterThan(1);
+		expect(lane.harborCost).toBeLessThan(1 + lane.shoreCost);
 		// Water is tracked from the shore as far as this and no farther.
 		expect(lane.clearMm).toBeLessThanOrEqual(terrainGenerator.offshoreMm);
-		expect(lane.roundMm).toBeGreaterThan(routeGenerator.roundMm);
-		expect(lane.easeMm).toBeGreaterThan(routeGenerator.easeMm);
+		// A shore turns it aside sooner than its stroke holds it.
+		expect(lane.shoreCost).toBeGreaterThan(lane.strayCost);
+		expect(lane.easeMm).toBeGreaterThan(routeGenerator.stepMm);
+		expect(lane.fitMm).toBeLessThan(lane.bowMostMm);
+		expect(lane.bowOf).toBeGreaterThan(0);
 	});
 
 	it('search and draw at sizes that make a line: a step, some room, a rounding', () => {

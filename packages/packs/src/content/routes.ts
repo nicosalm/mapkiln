@@ -36,8 +36,8 @@ export interface OverlandProfile {
 }
 
 /**
- * A way ships take: over the sea and lakes, standing off the shore where there is room to, in
- * long curves. Rivers are nothing to it.
+ * A way ships take: over the sea and lakes, along the stroke it was drawn with, standing off the
+ * shore where there is room to, and drawn as one long curve. Rivers are nothing to it.
  */
 export interface SeawayProfile {
 	over: 'water';
@@ -47,17 +47,29 @@ export interface SeawayProfile {
 	 */
 	landCost: number;
 	/**
+	 * What land costs within `harborMm` of either end, on paper: a way leaves a harbor over the
+	 * spit beside it, where it is not drawn, and does not hook round it.
+	 */
+	harborCost: number;
+	harborMm: number;
+	/**
 	 * What the water at the shore's edge adds to a stretch over it, in times its length: less and
 	 * less out to `clearMm` on paper, where the water is open.
 	 */
 	shoreCost: number;
 	clearMm: number;
-	/** Its corners are rounded and its line eased over these lengths on paper, in place of a road's. */
-	roundMm: number;
+	/**
+	 * What the edge of its stroke's reach adds to a stretch there, in times its length, and less and
+	 * less in toward the stroke itself: over open water a way keeps the sweep it was drawn with.
+	 */
+	strayCost: number;
+	/** The way found is eased over this length on paper, which takes the lattice's zigzags out of it. */
 	easeMm: number;
-	/** Over open water it bows aside as far as this on paper, in bends this long: no leg is ruled. */
-	wanderMm: number;
-	wanderWavelengthMm: number;
+	/** Its curve lies within this of the way found, on paper: a hand's wobbles go, and its sweep stays. */
+	fitMm: number;
+	/** Where nothing bends it, it bows aside by this share of its length, and by this at most on paper. */
+	bowOf: number;
+	bowMostMm: number;
 }
 
 export interface RouteGenerator {
@@ -139,12 +151,15 @@ export const routeGenerator: RouteGenerator = {
 		'sea-lane': {
 			over: 'water',
 			landCost: 40,
+			harborCost: 2,
+			harborMm: 5,
 			shoreCost: 6,
 			clearMm: 1,
-			roundMm: 20,
-			easeMm: 6,
-			wanderMm: 3,
-			wanderWavelengthMm: 45,
+			strayCost: 3,
+			easeMm: 3,
+			fitMm: 2.5,
+			bowOf: 0.08,
+			bowMostMm: 12,
 		},
 	},
 };

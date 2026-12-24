@@ -54,6 +54,8 @@ const COLOR_SLOTS = 8;
 /** Where a field does not change across a pixel, its edge is taken as this sharp: nothing is divided by nothing. */
 const LEAST_FIELD_STEP = 1e-4;
 const RGB = 3;
+/** What each corner of a glyph says of its label: its ink's and its halo's color slots, and how far the halo reaches. */
+const STYLE_NUMBERS = 3;
 const VERTICES_PER_GLYPH = 4;
 const INDICES_PER_GLYPH = 6;
 const HALO_PASS = 0;
@@ -65,7 +67,7 @@ const VERTEX = `#version 300 es
 precision highp float;
 in vec2 aPosition;
 in vec2 aUv;
-in vec4 aStyle;
+in vec3 aStyle;
 in float aCap;
 in float aSet;
 uniform mat3 uProjectionMatrix;
@@ -77,7 +79,7 @@ uniform float uOverview;
 ${COLOR_UNIFORMS.map((name) => `uniform vec3 ${name};`).join('\n')}
 out vec2 vUv;
 out vec3 vInk;
-out vec4 vHalo;
+out vec3 vHalo;
 out float vHaloField;
 out float vShown;
 
@@ -92,8 +94,8 @@ void main() {
 	gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
 	vUv = aUv;
 	vInk = slot(aStyle.x);
-	vHalo = vec4(slot(aStyle.y), aStyle.z);
-	vHaloField = aStyle.w;
+	vHalo = slot(aStyle.y);
+	vHaloField = aStyle.z;
 	float legible = clamp((aCap * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
 	float seen = aSet < ${SET_ALONE + HALF} ? 1.0 - uOverview : aSet < ${IN_BOTH + HALF} ? 1.0 : uOverview;
 	vShown = legible * seen;
@@ -105,7 +107,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 in vec3 vInk;
-in vec4 vHalo;
+in vec3 vHalo;
 in float vHaloField;
 in float vShown;
 uniform sampler2D uAtlas;
@@ -122,10 +124,10 @@ void main() {
 	// where it does, never at the edge of the glyph's square, where a small name stood in boxes.
 	float reached = clamp((inside + uSpread) / pixel - 0.5, 0.0, 1.0);
 	float cover = halo
-		? clamp((inside + vHaloField) / pixel + 0.5, 0.0, 1.0) * reached * vHalo.a
+		? clamp((inside + vHaloField) / pixel + 0.5, 0.0, 1.0) * reached
 		: clamp(inside / pixel + 0.5, 0.0, 1.0);
 	float alpha = cover * vShown;
-	finalColor = vec4((halo ? vHalo.rgb : vInk) * alpha, alpha);
+	finalColor = vec4((halo ? vHalo : vInk) * alpha, alpha);
 }`;
 
 /** Where a glyph's field lies in the atlas, in atlas pixels, and where its grid lies from the glyph's origin. */
@@ -446,7 +448,7 @@ export class LabelRenderer {
 		if (glyphs === 0) return;
 		const positions = new Float32Array(glyphs * VERTICES_PER_GLYPH * 2);
 		const uvs = new Float32Array(glyphs * VERTICES_PER_GLYPH * 2);
-		const styles = new Float32Array(glyphs * VERTICES_PER_GLYPH * 4);
+		const styles = new Float32Array(glyphs * VERTICES_PER_GLYPH * STYLE_NUMBERS);
 		const caps = new Float32Array(glyphs * VERTICES_PER_GLYPH);
 		const sets = new Float32Array(glyphs * VERTICES_PER_GLYPH);
 		const indices = new Uint32Array(glyphs * INDICES_PER_GLYPH);
@@ -460,7 +462,6 @@ export class LabelRenderer {
 			const style = [
 				this.slotOf(label.color),
 				this.slotOf(label.halo?.color ?? label.color),
-				label.halo?.opacity ?? 0,
 				haloField,
 			];
 			const cap = (label.emM * face.capHeight) / face.unitsPerEm / unitM;
@@ -493,7 +494,7 @@ export class LabelRenderer {
 					const [ax, ay] = atlasCorners[corner] ?? [0, 0];
 					uvs[vertex * 2] = this.atlas.u(ax);
 					uvs[vertex * 2 + 1] = this.atlas.v(ay);
-					styles.set(style, vertex * 4);
+					styles.set(style, vertex * STYLE_NUMBERS);
 					caps[vertex] = cap;
 					sets[vertex] = set;
 				});
@@ -509,7 +510,7 @@ export class LabelRenderer {
 			attributes: {
 				aPosition: positions,
 				aUv: uvs,
-				aStyle: { buffer: styles, format: 'float32x4' },
+				aStyle: { buffer: styles, format: 'float32x3' },
 				aCap: { buffer: caps, format: 'float32' },
 				aSet: { buffer: sets, format: 'float32' },
 			},

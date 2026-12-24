@@ -34,9 +34,15 @@ const classOf = (id: string) => fantasyPack.relief.find((cls) => cls.id === id) 
 const mountains = classOf('mountains');
 const hills = classOf('hills');
 const lowland = classOf('lowland');
+const marsh = classOf('marsh');
 const plateau = classOf('plateau');
 const disc = (x: number, y: number, radius: number): Paths64 => [
 	ringToPath(circle(x, y, radius), FRAME.quantumM, 0),
+];
+/** A disc around the origin with a round hole in its middle. */
+const ringOf = (radius: number, within: number): Paths64 => [
+	...disc(0, 0, radius),
+	...disc(0, 0, within).map((path) => [...path].reverse()),
 ];
 const land = disc(0, 0, ISLAND_RADIUS_M);
 
@@ -44,7 +50,10 @@ interface Painted {
 	mountains?: Paths64;
 	hills?: Paths64;
 	lowland?: Paths64;
+	marsh?: Paths64;
 	plateau?: Paths64;
+	/** The ground a plateau holds up under relief painted over it. */
+	under?: Paths64;
 }
 
 function heightsOf(
@@ -59,7 +68,8 @@ function heightsOf(
 				{ cls: mountains, outline: painted.mountains ?? [] },
 				{ cls: hills, outline: painted.hills ?? [] },
 				{ cls: lowland, outline: painted.lowland ?? [] },
-				{ cls: plateau, outline: painted.plateau ?? [] },
+				{ cls: marsh, outline: painted.marsh ?? [] },
+				{ cls: plateau, outline: painted.plateau ?? [], under: painted.under ?? [] },
 			],
 			generator,
 			frame: FRAME,
@@ -246,7 +256,7 @@ describe('a heightfield kept from one derive to the next', () => {
 	const eastX = EAST.ti * TILE_M;
 	const midY = (EAST.tj + 0.5) * TILE_M;
 
-	it('computes a tile again for relief painted against a plateau on it: the plateau runs on under that', () => {
+	it('computes a tile again when relief is painted at the foot of its plateau', () => {
 		const cache = new HeightCache();
 		// A plateau up to the tile's east edge, then a range begun against it, just across that edge.
 		const table = disc(eastX + TILE_M * 0.8, midY, TILE_M * 0.2);
@@ -298,9 +308,10 @@ describe('a heightfield kept from one derive to the next', () => {
 	const ISLET_RADIUS_M = 250_000;
 	/** Strokes land on the islet, across its shore, and clear of it. */
 	const PAINTED_WITHIN_M = 380_000;
-	type Layer = 'land' | 'mountains' | 'hills' | 'lowland';
+	type Layer = 'land' | 'mountains' | 'hills' | 'lowland' | 'marsh' | 'plateau';
+	const NOTHING = { mountains: [], hills: [], lowland: [], marsh: [], plateau: [] };
 	const stroke = fc.record({
-		layer: fc.constantFrom<Layer>('land', 'mountains', 'hills', 'lowland'),
+		layer: fc.constantFrom<Layer>('land', 'mountains', 'hills', 'lowland', 'marsh', 'plateau'),
 		x: fc.integer({ min: -PAINTED_WITHIN_M, max: PAINTED_WITHIN_M }),
 		y: fc.integer({ min: -PAINTED_WITHIN_M, max: PAINTED_WITHIN_M }),
 		radius: fc.integer({ min: 12_000, max: 150_000 }),
@@ -309,7 +320,7 @@ describe('a heightfield kept from one derive to the next', () => {
 	function inputOf(painted: Record<Layer, Paths64>): HeightInput {
 		return {
 			land: painted.land,
-			relief: [mountains, hills, lowland].map((cls) => ({
+			relief: [mountains, hills, lowland, marsh, plateau].map((cls) => ({
 				cls,
 				outline: painted[cls.id as Layer] ?? [],
 			})),
@@ -334,7 +345,9 @@ describe('a heightfield kept from one derive to the next', () => {
 				!made ||
 				!same(held.heights, made.heights) ||
 				!same(held.inland, made.inland) ||
-				!same(held.low, made.low)
+				!same(held.low, made.low) ||
+				!same(held.marsh, made.marsh) ||
+				!same(held.raised, made.raised)
 			);
 		});
 		return same(kept.sea?.depths, fresh.sea?.depths) ? tiles : [...tiles, 'sea'];
@@ -352,12 +365,22 @@ describe('a heightfield kept from one derive to the next', () => {
 				0,
 			),
 		];
-		const none = { mountains: [], hills: [], lowland: [] };
 		const [nearer, farther] = [0.1, 0.4].map((share) => islet(HALF_M + share * CELL_M));
 		const cache = new HeightCache();
-		heightfield(inputOf({ land: nearer ?? [], ...none }), cache);
-		const moved = inputOf({ land: farther ?? [], ...none });
+		heightfield(inputOf({ land: nearer ?? [], ...NOTHING }), cache);
+		const moved = inputOf({ land: farther ?? [], ...NOTHING });
 		expect(differing(heightfield(moved, cache), heightfield(moved, new HeightCache()))).toEqual([]);
+	});
+
+	// Regression: a tile's key numbered only the classes that were painted, so a plateau alone and
+	// a marsh alone with the same outline had the same key.
+	it('computes a tile again when another class is painted with the same outline', () => {
+		const outline = disc(0, 0, TILE_M / 2);
+		const cache = new HeightCache();
+		for (const kind of ['plateau', 'marsh', 'lowland', 'hills', 'mountains'] as const) {
+			const kept = heightsOf({ [kind]: outline }, cache);
+			expect(differing(kept, heightsOf({ [kind]: outline })), kind).toEqual([]);
+		}
 	});
 
 	it('gives what a fresh derive gives, whatever was painted before', () => {
@@ -366,9 +389,7 @@ describe('a heightfield kept from one derive to the next', () => {
 				const cache = new HeightCache();
 				const painted: Record<Layer, Paths64> = {
 					land: disc(0, 0, ISLET_RADIUS_M),
-					mountains: [],
-					hills: [],
-					lowland: [],
+					...NOTHING,
 				};
 				heightfield(inputOf(painted), cache);
 				for (const { layer, x, y, radius } of strokes) {
@@ -609,6 +630,60 @@ describe('low ground', () => {
 		});
 	});
 
+	// Regression: each class used to rise to the plain at its own edge, which left a ridge of
+	// ordinary land between a marsh and the lowland around it.
+	describe('of two classes', () => {
+		const INNER_RADIUS_M = 80_000;
+		const inner = disc(0, 0, INNER_RADIUS_M);
+		const outer = ringOf(LOW_RADIUS_M, INNER_RADIUS_M);
+		/** Inside the ramp at the outer edge. */
+		const WITHIN_M = LOW_RADIUS_M - 2 * terrainGenerator.edgeRampMm * METERS_PER_MM;
+		const [shallower, deeper] = [lowland.basinM ?? 0, marsh.basinM ?? 0];
+
+		it.each([
+			['a marsh in a lowland', { lowland: outer, marsh: inner }],
+			['a lowland in a marsh', { marsh: outer, lowland: inner }],
+			[
+				'a marsh beside a lowland',
+				{
+					lowland: disc(0, 0, LOW_RADIUS_M).map((path) => path.filter(({ x }) => x <= 0)),
+					marsh: disc(0, 0, LOW_RADIUS_M).map((path) => path.filter(({ x }) => x >= 0)),
+				},
+			],
+		] as const)('has no ridge between them: %s', (_, painted) => {
+			const joined = terrainOf(heightsOf(painted)).terrain;
+			for (let x = -WITHIN_M; x <= WITHIN_M; x += CELL_M) {
+				for (const y of [CELL_M / 2, INNER_RADIUS_M / 3]) {
+					if (Math.hypot(x, y) > WITHIN_M) continue;
+					const downM = flat.heightAt(x, y) - joined.heightAt(x, y);
+					expect(downM, `${x}, ${y}`).toBeGreaterThan(shallower - 1);
+					expect(downM, `${x}, ${y}`).toBeLessThan(deeper + 1);
+					expect(joined.flatAt(x, y), `${x}, ${y}`).toBeCloseTo(1);
+				}
+			}
+		});
+
+		it('holds water only in the marsh', () => {
+			const { tiles } = heightsOf({ lowland: outer, marsh: inner });
+			let wettest = 0;
+			for (const { ti, tj, marsh: held } of tiles.values()) {
+				held?.forEach((share, k) => {
+					const x = (ti * SURFACE_TILE_CELLS + (k % SURFACE_TILE_CELLS) + 0.5) * CELL_M;
+					const y = (tj * SURFACE_TILE_CELLS + Math.floor(k / SURFACE_TILE_CELLS) + 0.5) * CELL_M;
+					wettest = Math.max(wettest, share);
+					if (Math.hypot(x, y) > INNER_RADIUS_M + CELL_M) expect(share).toBe(0);
+				});
+			}
+			expect(wettest).toBe(1);
+		});
+
+		it('does not change a marsh when a lowland is painted far away', () => {
+			const alone = heightsOf({ marsh: inner });
+			const both = heightsOf({ marsh: inner, lowland: disc(-600_000, 0, 60_000) });
+			expect(both.tiles.get('0,0')).toEqual(alone.tiles.get('0,0'));
+		});
+	});
+
 	// Low ground used to treat the shore as one of its own edges: it faded out along the
 	// water, and the shore's bank stood between the two as a pale rim.
 	describe('against the water', () => {
@@ -689,21 +764,87 @@ describe('a plateau', () => {
 		expect(thin.heightAt(0, 0) - flat.heightAt(0, 0)).toBeGreaterThan(RAISE_M * 0.8);
 	});
 
-	it('carries hills painted on it: none stands in a pit', () => {
-		const HILLS_RADIUS_M = 25_000;
-		const hole = [
-			...disc(0, 0, PLATEAU_RADIUS_M),
-			...disc(0, 0, HILLS_RADIUS_M).map((path) => [...path].reverse()),
-		];
-		const carried = terrainOf(
-			heightsOf({ plateau: hole, hills: disc(0, 0, HILLS_RADIUS_M) }),
-		).terrain;
+	const HILLS_RADIUS_M = 90_000;
+	const hillsOn = disc(0, 0, HILLS_RADIUS_M);
+	const whole = disc(0, 0, PLATEAU_RADIUS_M);
+	const plateauWithHills = {
+		plateau: ringOf(PLATEAU_RADIUS_M, HILLS_RADIUS_M),
+		under: whole,
+		hills: hillsOn,
+	};
+
+	// Regression: a plateau used to reach only 4 mm under hills, so wide hills had a crater in the
+	// middle.
+	it('holds up wide hills over their whole area', () => {
+		const carried = terrainOf(heightsOf(plateauWithHills)).terrain;
 		for (let radiusM = 0; radiusM < PLATEAU_RADIUS_M - climbM; radiusM += CELL_M * 2) {
 			for (const [x, y] of around(radiusM)) {
 				const lift = carried.heightAt(x, y) - flat.heightAt(x, y);
-				expect(lift, `${radiusM} m out`).toBeGreaterThan(RAISE_M * 0.6);
+				expect(lift, `${radiusM} m out`).toBeGreaterThan(RAISE_M - 1);
 			}
 		}
+	});
+
+	describe('with hills around it', () => {
+		const FIELD_RADIUS_M = PLATEAU_RADIUS_M * 1.6;
+		const hillsAround = ringOf(FIELD_RADIUS_M, PLATEAU_RADIUS_M);
+		const mesa = heightsOf({ plateau: whole, hills: hillsAround });
+
+		// Regression: the plateau used to reach under these hills too, and looked like a dome with no
+		// cliff.
+		it('lifts nothing outside its own area', () => {
+			let most = 0;
+			for (const { ti, tj, raised: lifted } of mesa.tiles.values()) {
+				lifted?.forEach((liftedM, k) => {
+					const x = (ti * SURFACE_TILE_CELLS + (k % SURFACE_TILE_CELLS) + 0.5) * CELL_M;
+					const y = (tj * SURFACE_TILE_CELLS + Math.floor(k / SURFACE_TILE_CELLS) + 0.5) * CELL_M;
+					most = Math.max(most, liftedM);
+					if (Math.hypot(x, y) > PLATEAU_RADIUS_M + CELL_M) expect(liftedM).toBe(0);
+				});
+			}
+			expect(most).toBeCloseTo(RAISE_M, 0);
+		});
+
+		it('has hills right up to its cliff and none on top', () => {
+			// Peaks of 1 m leave only the rolling ground of the hills, which does not depend on their size.
+			const rolling = { ...terrainGenerator, peakM: 1 };
+			const beside = terrainOf(
+				heightsOf({ plateau: whole, hills: hillsAround }, new HeightCache(), rolling),
+			).terrain;
+			const open = terrainOf(
+				heightsOf({ hills: disc(0, 0, FIELD_RADIUS_M) }, new HeightCache(), rolling),
+			).terrain;
+			for (const [x, y] of around(PLATEAU_RADIUS_M + CELL_M * 2)) {
+				expect(Math.abs(beside.heightAt(x, y) - open.heightAt(x, y))).toBeLessThan(2);
+			}
+			for (const [x, y] of around(PLATEAU_RADIUS_M - climbM)) {
+				expect(beside.heightAt(x, y) - flat.heightAt(x, y)).toBeCloseTo(RAISE_M, 0);
+			}
+		});
+	});
+
+	it('keeps a peak that was moved onto its top', () => {
+		const range = { plateau: whole, hills: disc(PLATEAU_RADIUS_M * 1.6, 0, 80_000) };
+		const [tallest] = [...heightsOf(range).tiles.values()]
+			.flatMap(({ summits = [] }) => summits)
+			.sort((a, b) => b.share - a.share);
+		if (!tallest) throw new Error('hills have summits');
+		const moved = heightfield(
+			{
+				land,
+				relief: [
+					{ cls: hills, outline: range.hills },
+					{ cls: plateau, outline: range.plateau },
+				],
+				generator: terrainGenerator,
+				frame: FRAME,
+				metersPerMm: METERS_PER_MM,
+				peaks: { [tallest.id]: { offsetM: { x: -tallest.x, y: -tallest.y } } },
+			},
+			new HeightCache(),
+		);
+		const top = Math.max(...cells(moved, CELL_M * 10).values());
+		expect(top - flat.heightAt(0, 0)).toBeGreaterThan(RAISE_M * 1.05);
 	});
 
 	it('never lifts a range past the tallest a map may hold', () => {
@@ -726,6 +867,10 @@ describe('a plateau', () => {
 				hills: disc(PLATEAU_RADIUS_M * 1.2, 0, 60_000),
 			},
 			{ hills: disc(PLATEAU_RADIUS_M * 1.2, 0, 60_000) },
+			plateauWithHills,
+			{ ...plateauWithHills, marsh: disc(-PLATEAU_RADIUS_M * 1.3, 0, 60_000) },
+			{ plateau: plateauWithHills.plateau, hills: hillsOn },
+			{ plateau: plateauWithHills.plateau, under: whole, marsh: hillsOn },
 		];
 		for (const painted of steps) {
 			const kept = heightsOf(painted, cache);

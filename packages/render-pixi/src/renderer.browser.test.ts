@@ -7,6 +7,7 @@ import {
 	type LineItem,
 	type LineRun,
 	type MarkItem,
+	REALMS,
 	type Scene,
 	type SeaField,
 	SURFACE_SAMPLES,
@@ -164,6 +165,8 @@ function look(liftPerM: number): TerrainLook {
 			plowed: 'field-plowed',
 			hedge: 'field-hedge',
 			opacity: 0.8,
+			coldCast: 0.5,
+			hotCast: 0.3,
 			districtM: CELL_M * 21,
 			longM: CELL_M * 5.8,
 			shortM: CELL_M * 3,
@@ -316,6 +319,19 @@ function pixelsFromMiddle(...places: [eastPx: number, southPx: number][]): Promi
 					return [...pixel].slice(0, 3);
 				}),
 			);
+		});
+	});
+}
+
+/** Every color on the canvas, read in the frame it was drawn in, row by row from its bottom left. */
+function wholeCanvas(): Promise<{ width: number; height: number; pixels: Uint8Array }> {
+	return new Promise((resolve) => {
+		requestAnimationFrame(() => {
+			const context = renderer.canvas.getContext('webgl2');
+			const { width, height } = renderer.canvas;
+			const pixels = new Uint8Array(width * height * CHANNELS);
+			context?.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, pixels);
+			resolve({ width, height, pixels });
 		});
 	});
 }
@@ -564,7 +580,7 @@ describe('labels over the surface', () => {
 			face: 'kiln-sans-regular',
 			emM,
 			color: 'symbol',
-			halo: { color: 'symbol-halo', widthM: HALO_M * (emM / EM_M), opacity: 1 },
+			halo: { color: 'symbol-halo', widthM: HALO_M * (emM / EM_M) },
 			glyphs: Float64Array.from([glyph, startX, baseline, 1, 0]),
 			bounds: { minX: -emM, minY: -emM, maxX: emM, maxY: emM },
 			...parts,
@@ -621,7 +637,7 @@ describe('labels over the surface', () => {
 		renderer.setScene(
 			{
 				...scene(0, 0),
-				labels: [label({ halo: { color: 'symbol-halo', widthM: reachM * 2, opacity: 1 } })],
+				labels: [label({ halo: { color: 'symbol-halo', widthM: reachM * 2 } })],
 			},
 			light,
 		);
@@ -835,7 +851,7 @@ describe('labels over the surface', () => {
 			sheet: { bounds: scene(0, 0).extent, marks, labels },
 		});
 
-		it('are covered by its marks, and its own words are drawn over those', async () => {
+		it('are hidden by its marks, and its own words are drawn over those', async () => {
 			renderer.setScene({ ...withSheet([cover], []), labels: [label()] }, light);
 			renderer.setView(middleOnly);
 			expect((await pixelsFromMiddle([0, 0]))[0]).toEqual(bytes(light['realm-1']));
@@ -992,7 +1008,7 @@ describe('the map renderer', () => {
 							holders: new Uint8Array(samples).fill(1),
 							colors: Uint8Array.of(1),
 							edges: new Float32Array(samples),
-							overland: new Uint8Array(samples),
+							toBorder: new Float32Array(samples).fill(REALMS.noBorderCells),
 						},
 					}
 				: item,
@@ -1212,6 +1228,27 @@ describe('lines over the surface', () => {
 		renderer.setOverlay({}, overlayStyle);
 	});
 
+	it('have a band that is cut where ground hides the line, and round at the line’s own end', async () => {
+		const west: LineRun = {
+			points: Float64Array.from([MIDDLE - HALF_VIEW_M, MIDDLE, MIDDLE, MIDDLE]),
+			heightsM: Float32Array.from([0, 0]),
+			fromM: 0,
+		};
+		const widthPx = pxOf(LINE_M * 6);
+		const band = { lines: [west.points], color: 0x00ff00, widthPx };
+		// Past the end of the line, within the band's round end.
+		const past: [number, number] = [widthPx * 0.35, 0];
+		renderer.setView(middleOnly);
+		renderer.setScene({ ...scene(0, 0), lines: [line({ key: 'open', runs: [west] })] }, light);
+		renderer.setOverlay({ bands: [band] }, overlayStyle);
+		expect(await pixelsFromMiddle(past)).toEqual([bytes('#00ff00')]);
+		const cut = line({ key: 'hidden', runs: [{ ...west, hidden: { end: 0 } }] });
+		renderer.setScene({ ...scene(0, 0), lines: [cut] }, light);
+		renderer.setOverlay({ bands: [band] }, overlayStyle);
+		expect(await pixelsFromMiddle(past)).toEqual([bytes(light.paper)]);
+		renderer.setOverlay({}, overlayStyle);
+	});
+
 	it('are drawn in the dashes the scene cuts, on a rim that runs unbroken under them', async () => {
 		// A dash and a gap, twice over, across the view from its west edge.
 		const DASH_M = HALF_VIEW_M / 2;
@@ -1272,6 +1309,148 @@ describe('lines over the surface', () => {
 		// Past the dot's round edge the rim shows, as it does between two dots.
 		expect(beside).toEqual(bytes(light['symbol-halo']));
 		expect(between).toEqual(bytes(light['symbol-halo']));
+	});
+
+	describe('thinner than a pixel, or not much wider', () => {
+		/** A width of the canvas's own pixels, in meters where the view shows the middle alone. */
+		const metersOf = (pixels: number) =>
+			(pixels * CANVAS_PX) / renderer.canvas.width / middleOnly.pixelsPerMeter;
+		/** How much ink each column of the canvas holds, in whole pixels of it. */
+		const inkByColumn = async (lines: LineItem[]) => {
+			renderer.setView(middleOnly);
+			renderer.setScene({ ...scene(0, 0), lines }, light);
+			const { width, height, pixels } = await wholeCanvas();
+			const [paper = 0] = bytes(light.paper);
+			const [ink = 0] = bytes(light.symbol);
+			return Array.from({ length: width }, (_, x) => {
+				let sum = 0;
+				for (let y = 0; y < height; y++) {
+					sum += (paper - (pixels[(y * width + x) * CHANNELS] ?? 0)) / (paper - ink);
+				}
+				return sum;
+			});
+		};
+		const drawn = (widthM: number, points: number[], dashM?: [number, number]) =>
+			line({
+				key: `${widthM}/${points}/${dashM}`,
+				look: { widthM, color: 'symbol', ...(dashM ? { dashM } : {}) },
+				runs: [
+					{
+						points: Float64Array.from(points),
+						heightsM: new Float32Array(points.length / 2),
+						fromM: 0,
+					},
+				],
+			});
+		const EDGE_COLUMNS = 4;
+
+		// Regression: the edges of a road, a third of a pixel wide where a world is seen whole, were a
+		// string of light and dark flecks.
+		it.each([0.3, 0.6, 1, 1.8])('are as strong all along at %f pixels wide', async (widthPx) => {
+			for (const slope of [0.04, 0.3]) {
+				const riseM = slope * HALF_VIEW_M;
+				const points = [MIDDLE - HALF_VIEW_M, MIDDLE - riseM, MIDDLE + HALF_VIEW_M, MIDDLE + riseM];
+				const columns = await inkByColumn([drawn(metersOf(widthPx), points)]);
+				// A sloping line stands taller in a column than it is wide.
+				const expected = widthPx * Math.hypot(1, slope);
+				for (const ink of columns.slice(EDGE_COLUMNS, -EDGE_COLUMNS)) {
+					expect(Math.abs(ink - expected)).toBeLessThan(Math.max(0.05, expected * 0.1));
+				}
+			}
+		});
+
+		it('hold as much ink in dashes and in dots as those cover', async () => {
+			const widthPx = 0.6;
+			const lengthPx = renderer.canvas.width;
+			const level = [MIDDLE - HALF_VIEW_M, MIDDLE, MIDDLE + HALF_VIEW_M, MIDDLE];
+			const roundEnds = Math.PI * (widthPx / 2) ** 2;
+			for (const [dashPx, gapPx] of [
+				[5, 3],
+				[0.01, 3.99],
+			] as const) {
+				const dashM: [number, number] = [metersOf(dashPx), metersOf(gapPx)];
+				const columns = await inkByColumn([drawn(metersOf(widthPx), level, dashM)]);
+				const ink = columns.reduce((sum, each) => sum + each, 0);
+				const expected = (lengthPx / (dashPx + gapPx)) * (dashPx * widthPx + roundEnds);
+				expect(Math.abs(ink / expected - 1)).toBeLessThan(0.1);
+			}
+		});
+	});
+
+	it('are round at a sharp turn, and reach no farther past it than half their width', async () => {
+		// West to the middle and nearly straight back: a plain join would run far out east.
+		const turning = line({
+			key: 'turning',
+			look: { widthM: LINE_M, color: 'symbol' },
+			runs: [
+				{
+					points: Float64Array.from([
+						MIDDLE - HALF_VIEW_M,
+						MIDDLE - LINE_M,
+						MIDDLE,
+						MIDDLE,
+						MIDDLE - HALF_VIEW_M,
+						MIDDLE + LINE_M,
+					]),
+					heightsM: new Float32Array(3),
+					fromM: 0,
+				},
+			],
+		});
+		renderer.setScene({ ...scene(0, 0), lines: [turning] }, light);
+		renderer.setView(middleOnly);
+		const [within, past] = await pixelsFromMiddle(
+			[pxOf(LINE_M * 0.35), 0],
+			[pxOf(LINE_M * 0.75), 0],
+		);
+		expect(within).toEqual(bytes(light.symbol));
+		expect(past).toEqual(bytes(light.paper));
+	});
+
+	it('have a square end where ground hides them and a round end otherwise', async () => {
+		// The stretch ends in the middle of the view.
+		const west: LineRun = {
+			points: Float64Array.from([MIDDLE - HALF_VIEW_M, MIDDLE, MIDDLE, MIDDLE]),
+			heightsM: Float32Array.from([0, 0]),
+			fromM: 0,
+		};
+		const reach = LINE_M / 2 + RIM_M;
+		// `past` is hidden only by a round end, and `corner` only by a square one.
+		const past: [number, number] = [pxOf(reach * 0.8), 0];
+		const corner: [number, number] = [-pxOf(reach * 0.15), pxOf(reach * 0.85)];
+		renderer.setView(middleOnly);
+		renderer.setScene({ ...scene(0, 0), lines: [line({ key: 'ends', runs: [west] })] }, light);
+		expect(await pixelsFromMiddle(past)).toEqual([bytes(light['symbol-halo'])]);
+		const cut = line({ key: 'cut', runs: [{ ...west, hidden: { end: 0 } }] });
+		renderer.setScene({ ...scene(0, 0), lines: [cut] }, light);
+		const [beyond, inCorner] = await pixelsFromMiddle(past, corner);
+		expect(beyond).toEqual(bytes(light.paper));
+		expect(inCorner).toEqual(bytes(light['symbol-halo']));
+	});
+
+	it('are cut at the slant of the ground that hides them', async () => {
+		const SLANT = 1;
+		const reach = LINE_M / 2 + RIM_M;
+		const cut = line({
+			key: 'slanted',
+			runs: [
+				{
+					points: Float64Array.from([MIDDLE - HALF_VIEW_M, MIDDLE, MIDDLE, MIDDLE]),
+					heightsM: Float32Array.from([0, 0]),
+					fromM: 0,
+					hidden: { end: SLANT },
+				},
+			],
+		});
+		renderer.setScene({ ...scene(0, 0), lines: [cut] }, light);
+		renderer.setView(middleOnly);
+		// The line runs east, so its right side is the south one, which is cut farther on.
+		const [south, north] = await pixelsFromMiddle(
+			[pxOf(reach * 0.5), pxOf(reach * 0.9)],
+			[-pxOf(reach * 0.5), -pxOf(reach * 0.9)],
+		);
+		expect(south).toEqual(bytes(light['symbol-halo']));
+		expect(north).toEqual(bytes(light.paper));
 	});
 
 	it('are drawn where the ground they run on is drawn: up the page by its height', async () => {
@@ -1553,7 +1732,7 @@ describe('a lost WebGL context', () => {
 							holders: new Uint8Array(samples).fill(1),
 							colors: Uint8Array.of(1),
 							edges: new Float32Array(samples),
-							overland: new Uint8Array(samples),
+							toBorder: new Float32Array(samples).fill(REALMS.noBorderCells),
 						},
 					},
 		);
@@ -1611,7 +1790,7 @@ describe('a lost WebGL context', () => {
 					face: 'kiln-sans-regular',
 					emM: EM_M,
 					color: 'symbol',
-					halo: { color: 'symbol-halo', widthM: EM_M / 30, opacity: 1 },
+					halo: { color: 'symbol-halo', widthM: EM_M / 30 },
 					glyphs: Float64Array.from([face.glyphOf('I'.codePointAt(0) ?? 0), 0, 0, 1, 0]),
 					bounds: { minX: -EM_M, minY: -EM_M, maxX: EM_M, maxY: EM_M },
 				},

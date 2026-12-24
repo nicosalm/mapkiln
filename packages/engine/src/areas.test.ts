@@ -1,7 +1,7 @@
 import { area, FillRule, intersect, type Paths64, union, xor } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { AreaCaches, AreaFoldCache, type AreaOp, areasOnLand } from './areas';
+import { AreaCaches, AreaFoldCache, type AreaOp, areasOnLand, standingOps } from './areas';
 import { ringToPath } from './geometry';
 import { circle, FRAME } from './test-fixtures';
 
@@ -262,5 +262,27 @@ describe('areas on land', () => {
 		expect(fourth.get('forest')).toBe(shrunk.get('forest'));
 		expect(fourth.get('scrub')).toBe(shrunk.get('scrub'));
 		expect(caches.cuts).toBe(5);
+	});
+});
+
+describe('standingOps', () => {
+	const tables = new Set(['plateau']);
+	const painted = (...values: (string | null)[]) =>
+		toOps(values.map((value) => ({ cx: 0, cy: 0, radius: MIN_RADIUS_M, value })));
+	const standing = (...values: (string | null)[]) =>
+		standingOps(painted(...values), tables).map(({ id, value }) => [id, value]);
+
+	it('is empty when no other relief was painted after a plateau', () => {
+		expect(standing()).toEqual([]);
+		expect(standing('hills', 'marsh')).toEqual([]);
+		expect(standing('hills', 'marsh', 'plateau', null)).toEqual([]);
+	});
+
+	it('leaves out the relief painted over a plateau, and keeps what erases one', () => {
+		expect(standing('hills', 'plateau', 'mountains', 'marsh', 'hills', null, 'plateau')).toEqual([
+			['a1', 'plateau'],
+			['a5', null],
+			['a6', 'plateau'],
+		]);
 	});
 });

@@ -3,7 +3,7 @@
 import { type HeightSource, REALMS, seenGroundY } from './ground';
 import type { Bounds, ColorRole, InkedLook, StrokeLook, TerrainLook } from './index';
 import { layeredNoise, layerSlope, NOISE } from './noise';
-import { duneSlopeAt, fieldTonesAt, NO_FIELDS } from './worked-ground';
+import { duneSlopeAt, FIELDS, fieldTonesAt, type GroundClimate, NO_FIELDS } from './worked-ground';
 
 export type Rgb = readonly [number, number, number];
 
@@ -703,6 +703,22 @@ function waterTones(
 	};
 }
 
+/** How warm the ground is at a point, and which climate that makes it. */
+function climateAt(
+	source: HeightSource,
+	{ ground }: TerrainLook,
+	x: number,
+	y: number,
+): GroundClimate & { warmth: number } {
+	const warmth = source.warmthAt(x, y, source.heightAt(x, y));
+	return {
+		warmth,
+		cold: 1 - smooth((warmth - ground.coldAt) / (ground.coolAt - ground.coldAt)),
+		hot: smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt)),
+		wetness: source.wetnessAt(x, y),
+	};
+}
+
 export function surfaceTonesAt(
 	source: HeightSource,
 	look: TerrainLook,
@@ -746,10 +762,8 @@ export function surfaceTonesAt(
 
 	// Steep ground sheds snow: by the slope of the ground itself, as it is lit.
 	const steep = Math.sqrt(east * east + south * south);
-	const { ground, snow } = look;
-	const warmth = source.warmthAt(x, y, source.heightAt(x, y));
-	const cold = 1 - smooth((warmth - ground.coldAt) / (ground.coolAt - ground.coldAt));
-	const hot = smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt));
+	const { snow } = look;
+	const { warmth, cold, hot, wetness } = climateAt(source, look, x, y);
 	const density = source.canopyAt(x, y);
 	let canopy = 0;
 	let ink = 0;
@@ -789,8 +803,19 @@ export function surfaceTonesAt(
 	const farmed = source.fieldsAt(x, y);
 	const fields =
 		farmed > 0
-			? fieldTonesAt(x, y, look.fields, pixelM, farmed, (fx, fy) => source.fieldsAt(fx, fy), unit)
+			? fieldTonesAt(
+					x,
+					y,
+					look.fields,
+					pixelM,
+					farmed,
+					(fx, fy) => source.fieldsAt(fx, fy),
+					(fx, fy) => climateAt(source, look, fx, fy),
+					unit,
+				)
 			: NO_FIELDS;
+	// Crops take on the color of the ground under them in the cold and in the heat.
+	const ownColor = (1 - look.fields.coldCast * cold) * (1 - look.fields.hotCast * hot);
 	const sand = source.sandAt(x, y);
 	if (sand > 0) {
 		const { dunes } = look;
@@ -828,7 +853,6 @@ export function surfaceTonesAt(
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
 	const tint = smooth(source.heightAt(x, y) / look.tint.fullM);
-	const wetness = source.wetnessAt(x, y);
 	const shade = clamp01((light.z - lit) / light.z);
 	let shadow = shade + look.hardness * shade * (1 - shade);
 	let highlight = clamp01((lit - light.z) / (1 - light.z));
@@ -865,10 +889,10 @@ export function surfaceTonesAt(
 		tint,
 		canopy,
 		flat: source.flatAt(x, y),
-		inLeaf: fields.leaf,
-		inGrain: fields.grain,
-		plowed: fields.plowed,
-		hedge: fields.hedge,
+		inLeaf: fields.leaf * ownColor,
+		inGrain: fields.grain * ownColor,
+		plowed: fields.plowed * ownColor,
+		hedge: fields.hedge * (1 - (1 - FIELDS.hedgeInSnow) * lying),
 		sand: smooth(sand),
 		edge,
 		land,
@@ -990,9 +1014,10 @@ function shadowHatch(
 }
 
 /**
- * What a realm lays on its ground at a point: the band of its color inside its edge, and the
- * line where a border runs overland. Both are drawn from how far inside its holder's ground
- * the point lies, their edges softened over one pixel, however the map is magnified.
+ * What a realm lays on its ground at a point: the band of its color inside its edge, drawn from
+ * how far inside its holder's ground the point lies, and the line of a border that runs overland,
+ * drawn from how far off that border lies. Their edges are softened over one pixel, however the
+ * map is magnified.
  */
 function realmTones(
 	source: HeightSource,
@@ -1016,7 +1041,7 @@ function realmTones(
 					: band * smooth(1 - insideM / bandM)) +
 				strip * clamp01((stripM - insideM) / pixelM + HALF)
 			: 0,
-		border: held.overland ? clamp01((line.widthM * HALF - insideM) / pixelM + HALF) : 0,
+		border: clamp01((line.widthM * HALF - held.border * source.cellM) / pixelM + HALF),
 	};
 }
 
@@ -1086,8 +1111,8 @@ export function surfaceRaster(
 		{ rgb: palette[look.fields.leaf], opacity: look.fields.opacity, key: 'inLeaf' },
 		{ rgb: palette[look.fields.grain], opacity: look.fields.opacity, key: 'inGrain' },
 		{ rgb: palette[look.fields.plowed], opacity: look.fields.opacity, key: 'plowed' },
-		{ rgb: palette[look.fields.hedge], opacity: look.fields.opacity, key: 'hedge' },
 		{ rgb: palette[look.snow.color], opacity: look.snow.opacity, key: 'snow' },
+		{ rgb: palette[look.fields.hedge], opacity: look.fields.opacity, key: 'hedge' },
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
 		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },

@@ -29,7 +29,14 @@ import {
 	roomOf,
 	type Way,
 } from './area-room';
-import { type Laid, laidAlong, lengthNear, type Turned, type Walked } from './label-along';
+import {
+	type Laid,
+	laidAlong,
+	laidBounds,
+	lengthNear,
+	type Turned,
+	type Walked,
+} from './label-along';
 import { sizeScaleOf } from './label-overrides';
 import {
 	boxesBefore,
@@ -37,6 +44,7 @@ import {
 	Changes,
 	type Crossings,
 	grown,
+	haloWidthM,
 	LABEL_PREFIX,
 	type LabelView,
 	MM_PER_PT,
@@ -644,6 +652,8 @@ interface Placing {
 	text: string;
 	emM: number;
 	scale: number;
+	/** The room it keeps round its letters, and how far out its halo is drawn. */
+	clearM: number;
 	haloM: number;
 	room: Room;
 	/** How far past its area's ends the name may run, as a share of the area's length. */
@@ -684,6 +694,7 @@ export function areaLabels(
 		extent.maxX,
 		extent.maxY,
 		style.spacingMm,
+		JSON.stringify(style.halo),
 		typeface,
 	].join('\n');
 	if (cache.madeIn !== madeIn || cache.faces !== faces || cache.crossings !== crossings) {
@@ -1028,7 +1039,8 @@ export function areaLabels(
 				text,
 				emM,
 				scale: emM / face.unitsPerEm,
-				haloM: (rule.halo?.widthMm ?? 0) * metersPerMm,
+				clearM: rule.clearMm * metersPerMm,
+				haloM: haloWidthM(style.halo, emM, metersPerMm),
 				room,
 				overflow,
 				runsOn,
@@ -1109,11 +1121,11 @@ function placeAcross(
 	reads: Reads,
 	crossings: Crossings | undefined,
 ): Laid | undefined {
-	const { name, rule, face, text, emM, scale, haloM, room } = placing;
+	const { name, rule, face, text, emM, scale, clearM, room } = placing;
 	const { metersPerMm } = view;
 	const natural = setIn(face, text, settings.kept, settings.now);
 	const insetM = rule.insetMm * metersPerMm;
-	const needM = (natural.ink.maxY - natural.ink.minY) * scale * HALF + haloM + insetM;
+	const needM = (natural.ink.maxY - natural.ink.minY) * scale * HALF + clearM + insetM;
 	if (room.deepestM < needM) return undefined;
 	const gaps = Math.max(0, natural.glyphs.length - 1);
 	const leastBendM = LEAST_BEND_EM * emM;
@@ -1297,7 +1309,7 @@ function layAcross(
 	clear: (box: Bounds) => boolean,
 	reads: Reads,
 ): Laid | undefined {
-	const { name, rule, face, scale, haloM, room, runsOn } = placing;
+	const { name, rule, face, scale, clearM, room, runsOn } = placing;
 	const count = vs.length;
 	const xs = new Float64Array(count);
 	const ys = new Float64Array(count);
@@ -1349,7 +1361,7 @@ function layAcross(
 		face,
 		scale,
 		0,
-		haloM,
+		clearM,
 		liftPerM,
 		leastBendM,
 		(box, strip) => {
@@ -1409,23 +1421,15 @@ function apartOf(a: { x: number; y: number }, b: { x: number; y: number }): numb
 
 function labelItem(placing: Placing, laid: Laid, liftPerM: number): LabelItem {
 	const { name, rule, faceId, text, emM, haloM } = placing;
-	const halo = rule.halo && { color: rule.halo.color, widthM: haloM, opacity: rule.halo.opacity };
-	const anchorY = laid.y - laid.heightM * liftPerM;
-	const bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-	for (const box of laid.boxes) {
-		bounds.minX = Math.min(bounds.minX, box.minX - laid.x);
-		bounds.minY = Math.min(bounds.minY, box.minY - anchorY);
-		bounds.maxX = Math.max(bounds.maxX, box.maxX - laid.x);
-		bounds.maxY = Math.max(bounds.maxY, box.maxY - anchorY);
-	}
+	const halo = { color: rule.halo, widthM: haloM };
+	const bounds = laidBounds(laid, placing, liftPerM);
 	const key = new Fingerprint()
 		.addString(text)
 		.addString(faceId)
 		.addNumber(emM)
 		.addString(rule.color)
-		.addString(halo?.color ?? '')
-		.addNumber(halo?.widthM ?? 0)
-		.addNumber(halo?.opacity ?? 0)
+		.addString(halo.color)
+		.addNumber(halo.widthM)
 		.addNumber(laid.x)
 		.addNumber(laid.y)
 		.addNumber(laid.heightM);
@@ -1441,7 +1445,7 @@ function labelItem(placing: Placing, laid: Laid, liftPerM: number): LabelItem {
 		face: faceId,
 		emM,
 		color: rule.color,
-		...(halo ? { halo } : {}),
+		halo,
 		glyphs: laid.glyphs,
 		bounds,
 	};

@@ -20,9 +20,11 @@ import {
 	moundEmergent,
 	moundKept,
 	type Rgb,
+	type SurfaceTones,
 	surfaceRaster,
 	surfaceTonesAt,
 } from './surface';
+import { FIELDS, fieldTonesAt } from './worked-ground';
 
 const CELL_M = 2_000;
 const TILE_M = CELL_M * SURFACE_TILE_CELLS;
@@ -97,6 +99,8 @@ const look: TerrainLook = {
 		plowed: 'field-plowed',
 		hedge: 'field-hedge',
 		opacity: 0.8,
+		coldCast: 0.5,
+		hotCast: 0.25,
 		districtM: CELL_M * 21,
 		longM: CELL_M * 5.8,
 		shortM: CELL_M * 3,
@@ -1361,6 +1365,104 @@ describe('farmland', () => {
 			expect(tones.inLeaf).toBeCloseTo(first.inLeaf);
 			expect(tones.hedge).toBe(0);
 		}
+	});
+
+	describe('in other climates', () => {
+		const NONE = 0;
+		const FULL = 1;
+		const climate = (warmth: number, wetness: number): ClimateField => ({
+			cellM: TILE_M * 4,
+			originI: -1,
+			originJ: -1,
+			width: 3,
+			height: 3,
+			wetness: new Float32Array(9).fill(wetness),
+			warmth: new Float32Array(9).fill(warmth),
+			coolingPerM: 0,
+			key: `climate ${warmth} ${wetness}`,
+		});
+		const tonesIn = (warmth: number, wetness: number, pixelM = CELL_M / 20) => {
+			const source = groundSource(
+				[tile(() => 0, FAR_INLAND, { canopy: -1 })],
+				undefined,
+				climate(warmth, wetness),
+			);
+			return SPOTS.map(([x, y]) => surfaceTonesAt(source, look, x, y, pixelM));
+		};
+		const MILD = (COOL_AT + WARM_AT) / 2;
+		const sum = (tones: SurfaceTones[], kind: 'inLeaf' | 'inGrain' | 'plowed' | 'hedge') =>
+			tones.reduce((total, each) => total + each[kind], 0);
+
+		it('has more bare fields in the cold, more in leaf in wet heat and more grain in dry heat', () => {
+			/** The share of the farmed ground with a crop, near and from afar. */
+			const shareOf = (
+				warmth: number,
+				wetness: number,
+				kind: 'inLeaf' | 'inGrain' | 'plowed',
+				pixelM?: number,
+			) => {
+				const tones = tonesIn(warmth, wetness, pixelM);
+				return (
+					sum(tones, kind) / (sum(tones, 'inLeaf') + sum(tones, 'inGrain') + sum(tones, 'plowed'))
+				);
+			};
+			for (const pixelM of [CELL_M / 20, look.fields.shortM * 2]) {
+				const mild = (kind: 'inLeaf' | 'inGrain' | 'plowed') => shareOf(MILD, FULL, kind, pixelM);
+				expect(shareOf(0, FULL, 'plowed', pixelM)).toBeGreaterThan(mild('plowed') * 1.5);
+				expect(shareOf(1, FULL, 'inLeaf', pixelM)).toBeGreaterThan(mild('inLeaf') * 1.3);
+				expect(shareOf(1, NONE, 'inGrain', pixelM)).toBeGreaterThan(mild('inGrain') * 1.2);
+			}
+		});
+
+		it('takes on the ground’s color in the cold and in the heat, by the look’s two amounts', () => {
+			const farmedIn = (warmth: number) => {
+				const [first] = tonesIn(warmth, FULL);
+				return (first?.inLeaf ?? 0) + (first?.inGrain ?? 0) + (first?.plowed ?? 0);
+			};
+			expect(farmedIn(MILD)).toBeCloseTo(1);
+			expect(farmedIn(0)).toBeCloseTo(1 - look.fields.coldCast);
+			expect(farmedIn(1)).toBeCloseTo(1 - look.fields.hotCast);
+		});
+
+		it('shows its hedges through snow', () => {
+			const snowed = tonesIn(0, FULL);
+			const bare = tonesIn(MILD, FULL);
+			expect(snowed.every(({ snow }) => snow === 1)).toBe(true);
+			expect(sum(snowed, 'hedge')).toBeCloseTo(sum(bare, 'hedge') * FIELDS.hedgeInSnow);
+			expect(sum(snowed, 'hedge')).toBeGreaterThan(0);
+		});
+
+		/** Any hash of two whole numbers and a salt will do: this one is uniform in [0, 1). */
+		const hashed = (i: number, j: number, salt: number) => {
+			let h = Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca77) ^ salt;
+			h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+			h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
+			return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
+		};
+
+		it('grows one crop in each field, also where the climate changes across it', () => {
+			// The climate jumps from cold to hot at x = 0, which runs through the middle of some fields.
+			const jump = (x: number) => ({ cold: x < 0 ? 1 : 0, hot: x < 0 ? 0 : 1, wetness: 1 });
+			const STEP_M = look.fields.hedgeM / 4;
+			const kindAt = (x: number, y: number) =>
+				fieldTonesAt(x, y, look.fields, STEP_M / 10, 1, () => 1, jump, hashed);
+			let changes = 0;
+			for (let row = 0; row < 40; row++) {
+				const y = row * look.fields.shortM * 0.7;
+				let before = kindAt(-look.fields.longM * 2, y);
+				for (let x = -look.fields.longM * 2; x < look.fields.longM * 2; x += STEP_M) {
+					const here = kindAt(x, y);
+					const same = here.leaf === before.leaf && here.grain === before.grain;
+					// A crop only ever changes at a hedge.
+					if (!same) {
+						changes += 1;
+						expect(Math.max(here.hedge, before.hedge), `${x}, ${y}`).toBeGreaterThan(0.5);
+					}
+					before = here;
+				}
+			}
+			expect(changes).toBeGreaterThan(40);
+		});
 	});
 
 	it('is not there where there is none, nor under trees', () => {

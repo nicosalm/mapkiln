@@ -4,7 +4,7 @@ import type { Bounds } from '@map/scene';
 import fc from 'fast-check';
 import { Container, type Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { Parts, type PartsDrawing } from './parts';
+import { newGraphics, Parts, type PartsDrawing } from './parts';
 
 const CELL_M = 1_000;
 const REACH_M = 40;
@@ -42,7 +42,7 @@ const boundsOf = ({ x, y, reachM = REACH_M }: Thing): Bounds => ({
 /** Parts over one layer, with every drawing of a part's items written down. */
 function parted(layers = 1) {
 	const containers = Array.from({ length: layers }, () => new Container());
-	const parts = new Parts<Thing>(containers);
+	const parts = new Parts<Thing>(containers, newGraphics);
 	/** The ids each drawing was last painted with, and how many times anything was painted. */
 	const painted = new Map<Graphics, string[]>();
 	const paints: string[][] = [];

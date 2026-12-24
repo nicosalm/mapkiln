@@ -1,18 +1,20 @@
 import type { Bounds, Ring } from '@map/scene';
-import { area, type Paths64 } from 'clipper2-ts';
+import { area, ClipType, type Paths64 } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { ringToPath } from './geometry';
 import { type NamedArea, STANDING } from './named-area';
 import { contains } from './ring-edges';
+import { apply, NO_SOURCE } from './surface';
 import { circle, FRAME, METERS_PER_MM } from './test-fixtures';
-import { type Zone, ZoneCache, type ZoneOp, zoneAreas, zoneStanding } from './zones';
+import { ZONES, type Zone, ZoneCache, type ZoneOp, zoneAreas, zoneStanding } from './zones';
 
 const EXTENT: Bounds = { minX: -4_000_000, minY: -2_000_000, maxX: 4_000_000, maxY: 2_000_000 };
 const VIEW = { frame: FRAME, extent: EXTENT, metersPerMm: METERS_PER_MM };
 const FIELD = { x: -500_000, y: 100_000, radius: 200_000 };
 const UNITS_PER_M = 1 / FRAME.quantumM;
-/** A circle drawn through 96 points encloses this share less than a true one, at most. */
-const POLYGON_SHORTFALL = 0.001;
+/** A circle drawn through 96 points, its corners rounded, encloses this share less than a true one, at most. */
+const POLYGON_SHORTFALL = 0.002;
 const STAND_WITHIN_M = STANDING.withinMm * METERS_PER_MM;
 
 let nextId = 0;
@@ -21,6 +23,8 @@ function stroke(shape: Ring, adds = true): ZoneOp {
 	nextId += 1;
 	return { id: `zop_${nextId}`, shape: [shape], adds };
 }
+
+const path = (ring: Ring) => ringToPath(ring, FRAME.quantumM, NO_SOURCE);
 
 function zone(id: string, ...ops: ZoneOp[]): Zone {
 	return { id, classId: 'area', ops };
@@ -131,6 +135,89 @@ describe('a zone’s ground', () => {
 	});
 });
 
+describe('a zone’s edge', () => {
+	/** A shore along x = 0, land to its west, with a lake in the land and an island in the sea. */
+	const SHORE_WIDE_M = 1_500_000;
+	const LAKE = { x: -200_000, y: 0, radius: 15_000 };
+	const ISLAND = { x: 200_000, y: 0, radius: 15_000 };
+	const square = (left: number, top: number, right: number, bottom: number): Ring =>
+		Float64Array.from([left, top, right, top, right, bottom, left, bottom]);
+	const coast = (...lakes: Ring[]): Paths64 =>
+		apply(
+			ClipType.Difference,
+			[
+				square(-SHORE_WIDE_M, -SHORE_WIDE_M, 0, SHORE_WIDE_M),
+				circle(ISLAND.x, ISLAND.y, ISLAND.radius),
+			].map(path),
+			[circle(LAKE.x, LAKE.y, LAKE.radius), ...lakes].map(path),
+		);
+	const LAND = coast();
+	const onCoast = (zones: readonly Zone[], land = LAND, cache = new ZoneCache()) =>
+		zoneAreas(zones, { ...VIEW, land }, cache);
+	const covers = ({ outline }: NamedArea, x: number, y = 0) => insideOutline(outline, x, y);
+	const STRIP_M = ZONES.pastShoreMm * METERS_PER_MM;
+
+	// Regression: an area's edge was the brush's own outline, a chain of straight pieces.
+	it('is rounded where the brush’s outline turns', () => {
+		const sides = 12;
+		const [round] = derived([zone('z', stroke(circle(0, 0, 100_000, sides)))]);
+		const [ring = []] = round?.outline ?? [];
+		const sharpest = Math.max(
+			...ring.map((corner, k) => {
+				const before = ring.at(k - 1) ?? corner;
+				const after = ring[(k + 1) % ring.length] ?? corner;
+				const way = Math.atan2(corner.y - before.y, corner.x - before.x);
+				const next = Math.atan2(after.y - corner.y, after.x - corner.x);
+				return Math.abs(Math.atan2(Math.sin(next - way), Math.cos(next - way)));
+			}),
+		);
+		expect(sharpest).toBeLessThan((Math.PI * 2) / sides / 2);
+	});
+
+	// Regression: an area painted along a coast was outlined out over the sea.
+	it('is the shore where the zone was painted a little past one, over land and over sea alike', () => {
+		const wide = 160_000;
+		const [ashore] = onCoast([zone('z', stroke(square(-wide, -wide, STRIP_M, wide)))]);
+		expect(covers(ashore as NamedArea, -STRIP_M / 2)).toBe(true);
+		expect(covers(ashore as NamedArea, STRIP_M / 2)).toBe(false);
+		const [atSea] = onCoast([zone('z', stroke(square(-STRIP_M, -wide, wide, wide)))]);
+		expect(covers(atSea as NamedArea, STRIP_M / 2)).toBe(true);
+		expect(covers(atSea as NamedArea, -STRIP_M / 2)).toBe(false);
+	});
+
+	it('is where it was painted where the zone lies over land and sea alike', () => {
+		const wide = 160_000;
+		const strokes = stroke(square(-wide, -wide, wide / 2, wide));
+		const [both] = onCoast([zone('z', strokes)]);
+		expect(both?.outline).toEqual(derived([zone('z', strokes)])[0]?.outline);
+	});
+
+	it('leaves in the zone the lake and the island that lie in it whole', () => {
+		const around = (at: { x: number; y: number }) => stroke(circle(at.x, at.y, 100_000));
+		const [land] = onCoast([zone('z', around(LAKE))]);
+		expect(covers(land as NamedArea, LAKE.x)).toBe(true);
+		expect(land?.outline).toHaveLength(1);
+		const [sea] = onCoast([zone('z', around(ISLAND))]);
+		expect(covers(sea as NamedArea, ISLAND.x)).toBe(true);
+		expect(sea?.outline).toHaveLength(1);
+	});
+
+	it('is worked out again when the coast round the zone changes, and at no other time', () => {
+		const cache = new ZoneCache();
+		const field = zone('z', stroke(circle(LAKE.x, LAKE.y, 100_000)));
+		const [before] = onCoast([field], LAND, cache);
+		expect(onCoast([field], coast(), cache)[0]).toBe(before);
+		const farOff = coast(circle(-1_000_000, 900_000, 40_000));
+		expect(onCoast([field], farOff, cache)[0]).toBe(before);
+		expect(cache.worked).toBe(1);
+		const near = coast(circle(LAKE.x - 100_000, LAKE.y, 20_000));
+		const [after] = onCoast([field], near, cache);
+		expect(cache.worked).toBe(2);
+		expect(after).toEqual(onCoast([field], near)[0]);
+		expect(after?.outline).not.toEqual(before?.outline);
+	});
+});
+
 describe('zones kept from one derive to the next', () => {
 	it('keeps a zone’s area the very object it was while its strokes stand, whatever else changes', () => {
 		const cache = new ZoneCache();
@@ -183,12 +270,14 @@ describe('zones kept from one derive to the next', () => {
 			adds: fc.boolean(),
 			/** How many of the zone's latest strokes an undo takes back first. */
 			undone: fc.integer({ min: 0, max: 2 }),
+			/** Where the shore runs then: the land lies west of it. */
+			shoreX: fc.constantFrom(-200_000, 0, 150_000),
 		});
 		fc.assert(
 			fc.property(fc.array(patch, { minLength: 1, maxLength: 10 }), (patches) => {
 				const cache = new ZoneCache();
 				let zones: Zone[] = [zone('z_0'), zone('z_1'), zone('z_2')];
-				for (const { zone: index, x, y, radius, adds, undone } of patches) {
+				for (const { zone: index, x, y, radius, adds, undone, shoreX } of patches) {
 					zones = zones.map((painted, k) =>
 						k === index
 							? {
@@ -200,7 +289,10 @@ describe('zones kept from one derive to the next', () => {
 								}
 							: painted,
 					);
-					expect(derived(zones, cache)).toEqual(derived(zones));
+					const shore = [-2_000_000, -1_500_000, shoreX, -1_500_000, shoreX, 1_500_000];
+					const land = [path(Float64Array.from([...shore, -2_000_000, 1_500_000]))];
+					const view = { ...VIEW, land };
+					expect(zoneAreas(zones, view, cache)).toEqual(zoneAreas(zones, view, new ZoneCache()));
 				}
 			}),
 			{ numRuns: 40 },

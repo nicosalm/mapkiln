@@ -21,11 +21,11 @@ const PAINTERS: { [Kind in MarkShape['kind']]: Painter<Kind> } = {
 	ring: (g, { radiusM, widthM }, x, y, unitM, color) => {
 		g.circle(x, y, radiusM / unitM).stroke({ color, width: widthM / unitM });
 	},
-	polygon: (g, { points }, x, y, unitM, color) => {
+	polygon: (g, { points, opacity = 1 }, x, y, unitM, color) => {
 		g.poly(
 			points.map((value, index) => (index % 2 === 0 ? x : y) + value / unitM),
 			true,
-		).fill(color);
+		).fill({ color, alpha: opacity });
 	},
 };
 

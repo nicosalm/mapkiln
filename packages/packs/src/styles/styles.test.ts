@@ -28,8 +28,14 @@ const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 const TELLS_REALMS_APART = 25;
 /** A mark's ink and what it lies on differ by at least this, across red, green and blue of 255. */
 const TELLS_MARKS_APART = 120;
+/** A sea lane differs from the water it is drawn over by at least this, across red, green and blue of 255... */
+const LANE_SHOWS_APART = 50;
+/** ...and by less than this share of what a name's ink there does. */
+const QUIETER_THAN_NAMES = 0.7;
 /** A name's ink this far from the water it lies on reads by itself, with no help from its halo. */
 const NAME_READS_APART = 100;
+const MM_PER_INCH = 25.4;
+const PT_PER_INCH = 72;
 /** An area's name never stands further off the line between its ends than this share of its length. */
 const MOST_AREA_BEND = 0.15;
 /** No shape of a mark reaches farther from its point than this, on paper. */
@@ -134,8 +140,8 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				...(rim ? [rim.color] : []),
 			]),
 			style.bridge.color,
-			...Object.values(style.labels.points).flatMap(({ color, halo }) => [color, halo.color]),
-			...Object.values(style.labels.lines).flatMap(({ color, halo }) => [color, halo.color]),
+			...Object.values(style.labels.points).flatMap(({ color, halo }) => [color, halo]),
+			...Object.values(style.labels.lines).flatMap(({ color, halo }) => [color, halo]),
 		];
 		/** Every ground a realm's band may lie on: a mild climate's, a cold one's and a hot one's, dry and soaked, and snow. */
 		const groundsOf = (scheme: ColorScheme): Rgb[] => {
@@ -503,6 +509,23 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			}
 		});
 
+		// Regression: a sea lane was drawn in the names' own ink at full strength, and stood out over
+		// shallow water more than the coast did.
+		it.each(SCHEMES)(
+			'draws a sea lane that shows over shallow water and deep, more quietly than the names there, in the %s scheme',
+			(scheme) => {
+				const lane = style.routes['sea-lane'];
+				const ink = rgb(palette[scheme][lane?.color ?? 'paper']);
+				const opacity = lane?.opacity ?? 1;
+				for (const role of [terrain.water.shallow, terrain.water.deep]) {
+					const water = rgb(palette[scheme][role]);
+					const shown = apart(mix(water, ink, opacity), water);
+					expect(shown, role).toBeGreaterThanOrEqual(LANE_SHOWS_APART);
+					expect(shown, role).toBeLessThan(apart(ink, water) * QUIETER_THAN_NAMES);
+				}
+			},
+		);
+
 		it('tells the classes of route apart by their lines', () => {
 			const lines = fantasyPack.routes.classes.map(({ id }) => {
 				const { widthMm, dashMm, afloat } = style.routes[id] ?? { widthMm: 0 };
@@ -511,11 +534,22 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			expect(new Set(lines).size).toBe(lines.length);
 		});
 
+		it('draws a road no heavier than a trail, and about as wide', () => {
+			const [road, trail] = [style.routes.road, style.routes.trail];
+			const edgeMm = road?.rim?.widthMm ?? 0;
+			const across = (line: typeof road) => (line?.widthMm ?? 0) + 2 * (line?.rim?.widthMm ?? 0);
+			expect(edgeMm).toBeGreaterThan(0);
+			expect(2 * edgeMm).toBeLessThanOrEqual((trail?.widthMm ?? 0) + 1e-9);
+			expect(Math.abs(across(road) - across(trail))).toBeLessThan(edgeMm);
+		});
+
 		it('marks a bridge with a parapet that shows and posts that stand out past it, clear of its road’s ends', () => {
 			const { bridge } = style;
 			const { parapetMm, postMm, pastMm, leastMm, clearMm } = bridge;
 			expect(parapetMm).toBeGreaterThan(0);
 			expect(postMm).toBeGreaterThan(parapetMm);
+			// A parapet lies on the road's edge, so it has to add enough width to show.
+			expect(parapetMm).toBeGreaterThanOrEqual((style.routes.road?.rim?.widthMm ?? 0) / 2);
 			expect(pastMm).toBeGreaterThan(postMm);
 			// Its two posts on a side stand apart.
 			expect(leastMm).toBeGreaterThan(postMm * 2);
@@ -535,17 +569,15 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 		});
 
 		it('sets the name of every class of point feature, in a face there is, a larger settlement’s first and no smaller', () => {
-			const { points, gapMm, spacingMm } = style.labels;
+			const { points, gapMm, spacingMm, halo } = style.labels;
 			for (const { id } of fantasyPack.points.classes) {
 				const rule = points[id];
 				if (!rule) throw new Error(`no label for ${id}`);
 				expect(FACE_STYLES).toContain(rule.face);
 				expect(rule.sizePt).toBeGreaterThan(0);
-				expect(rule.halo.widthMm).toBeGreaterThan(0);
-				expect(rule.halo.opacity).toBeGreaterThan(0);
-				expect(rule.halo.opacity).toBeLessThanOrEqual(1);
+				expect(rule.clearMm).toBeGreaterThan(0);
 				// Two names never come so near that their halos touch.
-				expect(spacingMm).toBeGreaterThanOrEqual(2 * rule.halo.widthMm);
+				expect(spacingMm + 2 * rule.clearMm).toBeGreaterThanOrEqual(2 * halo.mostMm);
 			}
 			const ranked = Object.values(points).sort((a, b) => a.rank - b.rank);
 			expect(new Set(ranked.map(({ rank }) => rank)).size).toBe(ranked.length);
@@ -556,7 +588,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 		});
 
 		it('sets the name of rivers and of every class of route along them, in a face there is, a river’s first', () => {
-			const { lines, spacingMm } = style.labels;
+			const { lines, spacingMm, halo } = style.labels;
 			const classes = ['watercourse', ...fantasyPack.routes.classes.map(({ id }) => id)];
 			for (const id of classes) {
 				const rule = lines[id];
@@ -573,9 +605,8 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				expect(rule.smallestPt ?? rule.sizePt).toBeLessThanOrEqual(rule.sizePt);
 				expect(rule.runOnMm ?? 0).toBeGreaterThanOrEqual(0);
 				expect(rule.steepest).toBeGreaterThan(0);
-				expect(rule.halo.opacity).toBeGreaterThan(0);
-				expect(rule.halo.opacity).toBeLessThanOrEqual(1);
-				expect(spacingMm).toBeGreaterThanOrEqual(2 * rule.halo.widthMm);
+				expect(rule.clearMm).toBeGreaterThan(0);
+				expect(spacingMm + 2 * rule.clearMm).toBeGreaterThanOrEqual(2 * halo.mostMm);
 			}
 			const river = lines.watercourse;
 			for (const { id } of fantasyPack.routes.classes) {
@@ -602,7 +633,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 		);
 
 		it('sets the name of every class of area the content pack offers, in a face there is, growing with its area', () => {
-			const { areas, spacingMm } = style.labels;
+			const { areas, spacingMm, halo } = style.labels;
 			const classes = [
 				'landmass',
 				'sea',
@@ -635,9 +666,8 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				expect(rule.smallest?.trackingEm ?? 0).toBeGreaterThanOrEqual(0);
 				// A name that shrinks runs on only at its smallest, as far as it needs.
 				if (rule.smallest) expect(rule.overflow).toBeUndefined();
-				expect(rule.halo?.opacity ?? 1).toBeGreaterThan(0);
-				expect(rule.halo?.opacity ?? 1).toBeLessThanOrEqual(1);
-				expect(spacingMm).toBeGreaterThanOrEqual(2 * (rule.halo?.widthMm ?? 0));
+				expect(rule.clearMm).toBeGreaterThan(0);
+				expect(spacingMm + 2 * rule.clearMm).toBeGreaterThanOrEqual(2 * halo.mostMm);
 			}
 			// Water's names in the water's ink; a realm's set before what lies in it.
 			expect(areas.sea?.color).toBe('water-ink');
@@ -648,15 +678,35 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			}
 		});
 
+		// Regression: every halo was 0.3 mm wide, so a road's name was stroked three times as heavily
+		// for its size as a land's.
+		it('strokes the names on the map alike, whatever their size', () => {
+			const { points, lines, areas, halo } = style.labels;
+			const sizes = [
+				...Object.values(points).map(({ sizePt }) => sizePt),
+				...Object.values(lines).flatMap(({ sizePt, smallestPt = sizePt }) => [sizePt, smallestPt]),
+				...Object.values(areas).flatMap(({ sizePt, smallest }) => [
+					smallest?.sizePt ?? sizePt.least,
+					sizePt.most,
+				]),
+			];
+			for (const sizePt of sizes) {
+				const emMm = (sizePt * MM_PER_INCH) / PT_PER_INCH;
+				const widthMm = Math.min(Math.max(halo.ofEm * emMm, halo.leastMm), halo.mostMm);
+				expect(widthMm / emMm / halo.ofEm, `${sizePt} pt`).toBeGreaterThan(0.85);
+				expect(widthMm / emMm / halo.ofEm, `${sizePt} pt`).toBeLessThan(1.15);
+			}
+		});
+
 		it('sets the overview’s names larger than the map does, a land’s largest, with room for their halos', () => {
-			const { areas, overview } = style.labels;
+			const { areas, overview, halo } = style.labels;
 			for (const [id, otherwise] of Object.entries(overview.areas)) {
 				const rule = areas[id];
 				if (!rule) throw new Error(`the overview shows ${id}, which has no label`);
 				const afar = { ...rule, ...otherwise };
 				expect(afar.sizePt.least).toBeGreaterThan(rule.sizePt.least);
 				expect(afar.smallest?.sizePt).toBeLessThanOrEqual(afar.sizePt.least);
-				expect(overview.spacingMm).toBeGreaterThanOrEqual(2 * (afar.halo?.widthMm ?? 0));
+				expect(overview.spacingMm + 2 * afar.clearMm).toBeGreaterThanOrEqual(2 * halo.mostMm);
 			}
 			const { landmass, ...rest } = overview.areas;
 			for (const { sizePt, rank } of Object.values(rest)) {
@@ -696,9 +746,9 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			(scheme) => {
 				for (const id of ['sea', 'lake']) {
 					const rule = style.labels.areas[id];
-					if (!rule?.halo) throw new Error(`${id}'s name has no halo`);
+					if (!rule) throw new Error(`No rule for ${id}'s name`);
 					const ink = rgb(palette[scheme][rule.color]);
-					const halo = rgb(palette[scheme][rule.halo.color]);
+					const halo = rgb(palette[scheme][rule.halo]);
 					expect(apart(ink, halo)).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
 					for (const role of [terrain.water.shallow, terrain.water.deep]) {
 						const water = rgb(palette[scheme][role]);
@@ -869,6 +919,17 @@ describe('the styles together', () => {
 
 	// Regression: the screen reads whether a field is worked at the field's middle, from the tile's
 	// own samples. A middle past them read differently in two tiles, so a field was cut at their edge.
+	it('mutes farmland in the cold in every style, and hides it in no climate', () => {
+		for (const { id, terrain } of STYLE_PACKS) {
+			const { coldCast, hotCast } = terrain.fields;
+			expect(coldCast, id).toBeGreaterThan(0);
+			for (const cast of [coldCast, hotCast]) {
+				expect(cast, id).toBeGreaterThanOrEqual(0);
+				expect(cast, id).toBeLessThan(0.75);
+			}
+		}
+	});
+
 	it('lays out no field so long that its middle lies past the samples of a tile it is drawn in', () => {
 		for (const { terrain } of STYLE_PACKS) {
 			const { longMm, shortMm } = terrain.fields;

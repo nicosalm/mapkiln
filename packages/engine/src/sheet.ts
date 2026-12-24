@@ -104,7 +104,7 @@ interface Words {
 	typeface: Typeface;
 	metersPerMm: number;
 	color: MarkShape['color'];
-	halo: { color: MarkShape['color']; widthM: number; opacity: number };
+	halo: { color: MarkShape['color']; widthM: number };
 }
 
 /** A line of text set flat on the page, its capitals `capMm` tall, its baseline through the point given. */
@@ -385,8 +385,8 @@ function lineSample(style: LineStyle, lengthM: number, metersPerMm: number): Mar
 	const look = style.onlyAfloat ? afloatStyle(style) : style;
 	const m = (valueMm: number) => valueMm * metersPerMm;
 	const half = lengthM / 2;
-	const bar = (x0: number, x1: number, tall: number, color: MarkShape['color']): MarkShape => ({
-		kind: 'polygon',
+	const bar = (x0: number, x1: number, tall: number, color: MarkShape['color']) => ({
+		kind: 'polygon' as const,
 		points: [x0, -tall / 2, x1, -tall / 2, x1, tall / 2, x0, tall / 2],
 		color,
 	});
@@ -408,11 +408,12 @@ function lineSample(style: LineStyle, lengthM: number, metersPerMm: number): Mar
 			shapes.push(bar(x0 - past, x1 + past, width + 2 * rimM, rim.color));
 		}
 	}
-	for (const [x0, x1] of runs) shapes.push(bar(x0, x1, width, look.color));
+	const inked = look.opacity === undefined ? {} : { opacity: look.opacity };
+	for (const [x0, x1] of runs) shapes.push({ ...bar(x0, x1, width, look.color), ...inked });
 	if (ties) {
 		const tie = m(ties.widthMm) / 2;
 		for (let x = -half + m(ties.everyMm) / 2; x < half; x += m(ties.everyMm)) {
-			shapes.push(bar(x - tie, x + tie, m(ties.lengthMm), look.color));
+			shapes.push({ ...bar(x - tie, x + tie, m(ties.lengthMm), look.color), ...inked });
 		}
 	}
 	return shapes;
@@ -473,7 +474,7 @@ export function layOutSheet(
 		typeface,
 		metersPerMm: paperM,
 		color: style.ink,
-		halo: { color: style.halo.color, widthM: mm(style.halo.widthMm), opacity: 1 },
+		halo: { color: style.halo.color, widthM: mm(style.halo.widthMm) },
 	};
 	const left = inner.minX + mm(style.insetMm);
 	const right = inner.maxX - mm(style.insetMm);

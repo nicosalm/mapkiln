@@ -111,6 +111,8 @@ const PRINT: TerrainLook = {
 		plowed: 'field-plowed',
 		hedge: 'field-hedge',
 		opacity: 0,
+		coldCast: 0.5,
+		hotCast: 0.3,
 		districtM: CELL_M * 21,
 		longM: CELL_M * 5.8,
 		shortM: CELL_M * 3,

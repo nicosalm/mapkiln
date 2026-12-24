@@ -113,6 +113,7 @@ export const atlasStyle: StylePack = {
 		tint: { color: 'relief-tint', opacity: 0.85, fullM: ink.tint.fullM },
 		canopy: { ...ink.canopy, color: 'cover-canopy', opacity: 0.7 },
 		flat: { ...ink.flat, color: 'relief-low', opacity: 0.55 },
+		fields: { ...ink.fields, coldCast: 0.5, hotCast: 0.4 },
 		edge: { ...ink.edge, color: 'relief-edge', opacity: 0.7 },
 		water: { ...ink.water, shallow: 'water-shallow', deep: 'water-deep' },
 		coast: { ...ink.coast, color: 'coast', opacity: 0.85 },

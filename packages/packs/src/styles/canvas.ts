@@ -64,6 +64,7 @@ const TERRAIN: TerrainStyle = {
 	tint: { color: 'relief-tint', opacity: 0.5, fullM: ink.tint.fullM },
 	canopy: { ...ink.canopy, opacity: 0.85, grainMm: 0.7, relief: 0.4 },
 	flat: { ...ink.flat, opacity: 0.5 },
+	fields: { ...ink.fields, coldCast: 0.6, hotCast: 0.3 },
 	edge: { color: 'relief-edge', opacity: 0.95, widthMm: 0.3 },
 	water: { ...ink.water, bands: 3, wander: 0.3 },
 	coast: { color: 'coast', opacity: 1, widthMm: 0.35, litShare: 0.35, marshShare: 0.35 },

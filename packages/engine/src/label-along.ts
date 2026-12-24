@@ -4,7 +4,7 @@
 import type { LineSide } from '@map/packs';
 import { type Bounds, GLYPH_STRIDE } from '@map/scene';
 import type { Face } from '@map/text';
-import { lengthInside, type Segment, type Setting } from './label-room';
+import { boxRound, grown, lengthInside, type Segment, type Setting } from './label-room';
 
 /** The most of some values from one index to another, both in. */
 export function maxOf(values: ArrayLike<number>, from: number, to: number): number {
@@ -53,11 +53,11 @@ export function baselineOff(
 	scale: number,
 	halfM: number,
 	gapM: number,
-	haloM: number,
+	clearM: number,
 ): number {
 	if (side === 'on') return (-(setting.ink.minY + setting.ink.maxY) / 2) * scale;
-	const clear = halfM + gapM + haloM;
-	return side === 'above' ? clear - setting.ink.minY * scale : -(clear + setting.ink.maxY * scale);
+	const off = halfM + gapM + clearM;
+	return side === 'above' ? off - setting.ink.minY * scale : -(off + setting.ink.maxY * scale);
 }
 
 /**
@@ -71,7 +71,7 @@ export function laidAlong(
 	face: Face,
 	scale: number,
 	gapM: number,
-	haloM: number,
+	clearM: number,
 	liftPerM: number,
 	leastBendM: number,
 	fits: (box: Bounds, glyph: Turned) => boolean,
@@ -80,7 +80,7 @@ export function laidAlong(
 	const forward = (xs[to] ?? 0) >= (xs[from] ?? 0);
 	const count = to - from + 1;
 	const index = (k: number) => (forward ? from + k : to - k);
-	const off = baselineOff(side, setting, scale, maxOf(halves, from, to), gapM, haloM);
+	const off = baselineOff(side, setting, scale, maxOf(halves, from, to), gapM, clearM);
 	// The baseline: the eased line moved off it, square to the way it reads.
 	const bx = new Float64Array(count);
 	const by = new Float64Array(count);
@@ -133,15 +133,15 @@ export function laidAlong(
 		glyphs[at + 3] = ux;
 		glyphs[at + 4] = uy;
 		// The strip the glyph's part of the name covers, from its origin to the next glyph's, as
-		// high as the name's ink reaches, with the halo round it: nothing stands between letters
+		// high as the name's ink reaches, with the room it keeps round it: nothing stands between letters
 		// a name is spaced out in. Along the baseline and down from it, turned the way it runs.
 		const ink = face.box(glyph);
 		const next = setting.offsets[g + 1];
 		const reach = next === undefined ? advanceM : (next - (setting.offsets[g] ?? 0)) * scale;
-		const left = Math.min(0, ink.minX * scale) - haloM;
-		const right = Math.max(reach, ink.maxX * scale) + haloM;
-		const top = -setting.ink.maxY * scale - haloM;
-		const bottom = -setting.ink.minY * scale + haloM;
+		const left = Math.min(0, ink.minX * scale) - clearM;
+		const right = Math.max(reach, ink.maxX * scale) + clearM;
+		const top = -setting.ink.maxY * scale - clearM;
+		const bottom = -setting.ink.minY * scale + clearM;
 		const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
 		for (const [along, down] of [
 			[left, top],
@@ -167,6 +167,21 @@ export function laidAlong(
 	}
 	const heightM = heights[middle] ?? 0;
 	return { glyphs, boxes, turned, x: ax, y: ay + heightM * liftPerM, heightM };
+}
+
+/** What a laid name covers of the page about the point it is drawn about, its halo included. */
+export function laidBounds(
+	{ boxes, x, y, heightM }: Laid,
+	{ clearM, haloM }: { clearM: number; haloM: number },
+	liftPerM: number,
+): Bounds {
+	const anchorY = y - heightM * liftPerM;
+	const { minX, minY, maxX, maxY } = boxRound(boxes);
+	// The boxes hold the room the name keeps, which a large name's halo may reach past.
+	return grown(
+		{ minX: minX - x, minY: minY - anchorY, maxX: maxX - x, maxY: maxY - anchorY },
+		Math.max(0, haloM - clearM),
+	);
 }
 
 /** How much of a segment lies within `apart` of a glyph's box, read in the glyph's own frame. */

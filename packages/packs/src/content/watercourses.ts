@@ -146,29 +146,46 @@ export interface WatercourseGenerator {
 export interface MarshGenerator {
 	/** A marsh gives its streams this much more flow for its rain than dry ground does. */
 	flow: number;
-	/** A river keeps this share of its width there: the rest runs in the channels beside it. */
+	/** A river narrows to this share of its width in a marsh. */
 	riverShare: number;
-	/** Channels run between points this far apart, each moved by up to this share of that. */
+	/** The spacing of the points a marsh drains between, and how far each is moved, as a share of the spacing. */
 	spacingMm: number;
 	jitter: number;
 	/**
-	 * This share of the channels there could be runs, and this share beside a river, which spills
-	 * into them; and this share of those that would cut across a corner.
+	 * How much the cost of crossing the ground varies, as a multiple of the least cost. Water takes
+	 * the cheapest way out, so uneven ground makes creeks wind and join.
 	 */
-	runShare: number;
-	runShareBeside: number;
-	acrossShare: number;
-	/** Channels are at most this wide where they meet, and no narrower than this between. */
-	channelMm: number;
-	narrowestMm: number;
-	/** This share of the points hold a pond, from this narrow to this wide, most of them small. */
+	unevenness: number;
+	/** How much the cost of leaving the marsh varies along a bank, in spacings. It makes creeks share mouths. */
+	bankUnevenness: number;
+	/** Points this near a river drain straight into it, as a share of the spacing. */
+	besideRiver: number;
+	/** A creek is drawn where at least this many points drain through it. */
+	creekPoints: number;
+	/**
+	 * A creek's width: at its head, at the next point, and per square root of the further points
+	 * that drain into it. It is at most `widestMm`, and at most `ofRiver` of the width of the river
+	 * it drains to.
+	 */
+	headMm: number;
+	creekMm: number;
+	widthOfRootPoints: number;
+	widestMm: number;
+	ofRiver: number;
+	/** How far creeks swing from side to side and how long their bends are, for wide and fine bends. */
+	swing: { mm: number; wavelengthMm: number };
+	finerSwing: { mm: number; wavelengthMm: number };
+	/** The share of points without a creek that hold a pond, how much it varies, and the size of the patches it varies in. */
 	pondShare: number;
+	pondPatchiness: number;
+	pondPatchMm: number;
+	/** The narrowest and widest pond, and the distance over which ponds turn the same way. Most ponds are small. */
 	smallestPondMm: number;
 	pondMm: number;
-	/** A channel bows aside by up to this share of its length, and wanders by up to this far, in bends this long. */
-	bow: number;
-	wanderMm: number;
-	wanderWavelengthMm: number;
+	pondLieMm: number;
+	/** The share of creeks that begin in a pond, and the widest such pond. */
+	headPondShare: number;
+	headPondMm: number;
 }
 
 export const watercourseGenerator: WatercourseGenerator = {
@@ -217,18 +234,26 @@ export const watercourseGenerator: WatercourseGenerator = {
 	marsh: {
 		flow: 5,
 		riverShare: 0.7,
-		spacingMm: 1.2,
-		jitter: 0.85,
-		runShare: 0.2,
-		runShareBeside: 0.42,
-		acrossShare: 0.08,
-		channelMm: 0.24,
-		narrowestMm: 0.09,
-		pondShare: 0.55,
-		smallestPondMm: 0.34,
-		pondMm: 1.05,
-		bow: 0.28,
-		wanderMm: 0.6,
-		wanderWavelengthMm: 1.7,
+		spacingMm: 1.15,
+		jitter: 0.6,
+		unevenness: 2.6,
+		bankUnevenness: 2.5,
+		besideRiver: 0.85,
+		creekPoints: 3,
+		headMm: 0.035,
+		creekMm: 0.07,
+		widthOfRootPoints: 0.036,
+		widestMm: 0.26,
+		ofRiver: 0.85,
+		swing: { mm: 0.75, wavelengthMm: 2.3 },
+		finerSwing: { mm: 0.34, wavelengthMm: 0.95 },
+		pondShare: 0.68,
+		pondPatchiness: 0.96,
+		pondPatchMm: 7,
+		smallestPondMm: 0.16,
+		pondMm: 0.82,
+		pondLieMm: 14,
+		headPondShare: 0.3,
+		headPondMm: 0.6,
 	},
 };

@@ -1,12 +1,81 @@
 // Lines: what people draw across the map (routes), drawn over the surface and under the marks.
 // A line is drawn where the ground it runs on is drawn, in the stretches of it that are in
 // sight; its dashes are those the scene cuts, so they fall where the export puts them.
-import { type ColorRole, type LineItem, runOnPage, strokesOf, tiesOf } from '@map/scene';
-import type { Graphics } from 'pixi.js';
+import {
+	type ColorRole,
+	inkPastRimM,
+	type LineItem,
+	partsOf,
+	runOnPage,
+	type Stroke,
+	strokesOf,
+	tiesOf,
+	wholeOf,
+} from '@map/scene';
 import type { Placed } from './parts';
+import type { StrokeDrawing } from './strokes';
 
-/** A stroke needs two points, each an x and a y. */
-const MIN_STROKE_VALUES = 4;
+/** Converts strokes from world meters into the renderer's own units, of `unitM` meters each. */
+export interface StrokeSpace {
+	toLocal: (stroke: Float64Array) => number[];
+	unitM: number;
+}
+
+/** How a stroke is drawn: its color as Pixi takes it, and how strongly it is laid, from 0 to 1. */
+export interface StrokeLook {
+	widthM: number;
+	color: number;
+	opacity?: number;
+}
+
+/** Draws a stroke in the shapes `partsOf` splits it into. */
+export function paintStroke(
+	into: StrokeDrawing,
+	stroke: Stroke,
+	{ widthM, color, opacity = 1 }: StrokeLook,
+	{ toLocal, unitM }: StrokeSpace,
+	pastM = 0,
+): void {
+	const { line, cap, rounds, wedges } = partsOf(stroke, widthM, pastM);
+	const pen = { width: widthM / unitM, color, opacity };
+	const end = cap === 'round' ? 'round' : 'cut';
+	into.line(toLocal(line), pen, { start: end, end });
+	for (let k = 0; k + 1 < rounds.length; k += 2) {
+		into.line(toLocal(rounds.subarray(k, k + 2)), pen);
+	}
+	for (const wedge of wedges) into.polygon(toLocal(wedge), pen);
+}
+
+/**
+ * Finds where a scene cuts its lines behind high ground. The function it returns takes the page
+ * points of one of those stretches and gives them back as a stroke with the same cuts, so a band
+ * along a line ends where the line does.
+ */
+export function cutsOf(
+	lines: readonly LineItem[],
+	liftPerM: number,
+): (points: Float64Array) => Stroke {
+	const starts = new Map<string, number>();
+	const ends = new Map<string, number>();
+	for (const { runs } of lines) {
+		for (const run of runs) {
+			if (!run.hidden) continue;
+			const page = runOnPage(run, liftPerM);
+			const { start, end } = run.hidden;
+			if (start !== undefined) starts.set(page.subarray(0, 2).join(), start);
+			if (end !== undefined) ends.set(page.subarray(-2).join(), end);
+		}
+	}
+	return (points) => {
+		const start = starts.get(points.subarray(0, 2).join());
+		const end = ends.get(points.subarray(-2).join());
+		if (start === undefined && end === undefined) return { points };
+		return {
+			points,
+			hidden: { ...(start === undefined ? {} : { start }), ...(end === undefined ? {} : { end }) },
+		};
+	};
+}
 
 /**
  * Draws lines given in world meters: their rims into one drawing, their ink into another.
@@ -15,47 +84,33 @@ const MIN_STROKE_VALUES = 4;
  * that it meets.
  */
 export function paintLines(
-	rims: Graphics,
-	inks: Graphics,
+	rims: StrokeDrawing,
+	inks: StrokeDrawing,
 	lines: readonly LineItem[],
 	liftPerM: number,
 	toLocal: (stroke: Float64Array) => number[],
 	unitM: number,
 	colorOf: (role: ColorRole) => number,
 ): void {
+	const space = { toLocal, unitM };
 	for (const { look, runs } of lines) {
 		if (!look.rim) continue;
-		const stroke = {
-			color: colorOf(look.rim.color),
-			width: (look.widthM + look.rim.widthM * 2) / unitM,
-			cap: 'round',
-			join: 'round',
-		} as const;
-		for (const run of runs) {
-			if (run.points.length >= MIN_STROKE_VALUES) {
-				rims.poly(toLocal(runOnPage(run, liftPerM)), false).stroke(stroke);
-			}
-		}
+		const rim = { widthM: look.widthM + look.rim.widthM * 2, color: colorOf(look.rim.color) };
+		for (const run of runs) paintStroke(rims, wholeOf(run, liftPerM), rim, space);
 	}
 	for (const { look, runs } of lines) {
-		const stroke = {
-			color: colorOf(look.color),
-			width: look.widthM / unitM,
-			cap: 'round',
-			join: 'round',
-		} as const;
+		const { widthM, opacity = 1 } = look;
+		const ink = { widthM, color: colorOf(look.color), opacity };
+		const tie = { ...ink, widthM: look.ties?.widthM ?? widthM };
 		for (const run of runs) {
 			for (const inked of strokesOf(run, look, liftPerM)) {
-				if (inked.length >= MIN_STROKE_VALUES) inks.poly(toLocal(inked), false).stroke(stroke);
+				paintStroke(inks, inked, ink, space, inkPastRimM(look));
 			}
-		}
-		if (!look.ties) continue;
-		const tie = { ...stroke, width: look.ties.widthM / unitM };
-		for (const run of runs) {
-			for (const across of tiesOf(run, look, liftPerM))
-				inks.poly(toLocal(across), false).stroke(tie);
+			for (const points of tiesOf(run, look, liftPerM)) paintStroke(inks, { points }, tie, space);
 		}
 	}
+	rims.finish();
+	inks.finish();
 }
 
 /**

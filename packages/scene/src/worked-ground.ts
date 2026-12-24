@@ -16,9 +16,13 @@ export const FIELDS = {
 	worked: 0.5,
 	/** Farmland thinner than this fades: along a river's bank. */
 	thin: 0.3,
-	/** Shares of the fields in leaf, then in grain; the rest are plowed. */
-	leaf: 0.44,
-	grain: 0.36,
+	/** The shares of fields in leaf and in grain, by climate. The rest are plowed. */
+	mild: { leaf: 0.44, grain: 0.36 },
+	cold: { leaf: 0.18, grain: 0.32 },
+	hotDry: { leaf: 0.22, grain: 0.5 },
+	hotWet: { leaf: 0.7, grain: 0.18 },
+	/** How strongly hedges show through snow. */
+	hedgeInSnow: 0.45,
 	/** Fields fade to what they average as they grow smaller than a pixel. */
 	fadeFromPixelsPerField: 0.9,
 	fadeRange: 0.6,
@@ -71,6 +75,23 @@ export interface FieldsLayout {
 	hedgeM: number;
 }
 
+/** The climate at a point, as a style tones the ground by it. All values run from 0 to 1. */
+export interface GroundClimate {
+	cold: number;
+	hot: number;
+	wetness: number;
+}
+
+/** The shares of fields in leaf and in grain in a climate. */
+export function cropShares({ cold, hot, wetness }: GroundClimate): { leaf: number; grain: number } {
+	const mixed = (crop: 'leaf' | 'grain') => {
+		const cool = FIELDS.mild[crop] + (FIELDS.cold[crop] - FIELDS.mild[crop]) * cold;
+		const warm = FIELDS.hotDry[crop] + (FIELDS.hotWet[crop] - FIELDS.hotDry[crop]) * wetness;
+		return cool + (warm - cool) * hot;
+	};
+	return { leaf: mixed('leaf'), grain: mixed('grain') };
+}
+
 /** How far a point is in each kind of field, and on a hedge. */
 export interface FieldTones {
 	leaf: number;
@@ -99,17 +120,19 @@ export function fieldTonesAt(
 	/** How dense farmland is here, and at a field's middle. */
 	density: number,
 	densityAt: (x: number, y: number) => number,
+	/** The climate at a point: a whole field grows what suits the climate at its middle. */
+	climateAt: (x: number, y: number) => GroundClimate,
 	unit: (i: number, j: number, salt: number) => number,
 ): FieldTones {
 	const { districtM, longM, shortM, hedgeM } = layout;
 	const here = density * smooth(density / FIELDS.thin);
 	const detail = clamp01((FIELDS.fadeFromPixelsPerField - pixelM / shortM) / FIELDS.fadeRange);
-	const plowedShare = 1 - FIELDS.leaf - FIELDS.grain;
 	const far = here * (1 - detail);
+	const shares = cropShares(climateAt(x, y));
 	const averaged = {
-		leaf: far * FIELDS.leaf,
-		grain: far * FIELDS.grain,
-		plowed: far * plowedShare,
+		leaf: far * shares.leaf,
+		grain: far * shares.grain,
+		plowed: far * (1 - shares.leaf - shares.grain),
 		hedge: 0,
 	};
 	if (detail <= 0) return averaged;
@@ -166,12 +189,9 @@ export function fieldTonesAt(
 	const column = Math.floor(u);
 	const midU = (column + HALF - shift) * lengthM;
 	const midV = (row + HALF) * shortM;
-	const worked =
-		densityAt(
-			atX * districtM + alongX * midU - alongY * midV,
-			atY * districtM + alongY * midU + alongX * midV,
-		) >= FIELDS.worked;
-	if (!worked) return averaged;
+	const midX = atX * districtM + alongX * midU - alongY * midV;
+	const midY = atY * districtM + alongY * midU + alongX * midV;
+	if (densityAt(midX, midY) < FIELDS.worked) return averaged;
 	const edgeM = Math.min(
 		Math.min(u - column, column + 1 - u) * lengthM,
 		Math.min(v - row, row + 1 - v) * shortM,
@@ -179,8 +199,9 @@ export function fieldTonesAt(
 	);
 	const crop = unit(i * FIELDS.perDistrict + column, j * FIELDS.perDistrict + row, FIELDS.saltCrop);
 	const near = smooth(density / FIELDS.thin) * detail;
-	const inLeaf = crop < FIELDS.leaf;
-	const inGrain = !inLeaf && crop < FIELDS.leaf + FIELDS.grain;
+	const { leaf, grain } = cropShares(climateAt(midX, midY));
+	const inLeaf = crop < leaf;
+	const inGrain = !inLeaf && crop < leaf + grain;
 	return {
 		leaf: averaged.leaf + (inLeaf ? near : 0),
 		grain: averaged.grain + (inGrain ? near : 0),

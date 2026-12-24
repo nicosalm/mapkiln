@@ -108,7 +108,7 @@ describe('tool options, for the Area tool', () => {
 		await areas();
 		await expect.element(page.getByRole('group', { name: 'What a stroke does' })).toBeVisible();
 		await expect.element(option('New')).toBeChecked();
-		for (const name of ['Add', 'Erase']) {
+		for (const name of ['Add', 'Clear']) {
 			await expect.element(option(name)).toBeVisible();
 			await expect.element(option(name)).not.toBeChecked();
 			await expect.element(option(name)).toHaveAttribute('aria-disabled', 'true');
@@ -147,37 +147,37 @@ describe('tool options, for the Area tool', () => {
 		expect(editor.zoneMode).toBe('new');
 		await expect.element(option('New')).toBeChecked();
 		// A press on it lands, as a person's would, and changes nothing.
-		(option('Erase').element() as HTMLElement).click();
+		(option('Clear').element() as HTMLElement).click();
 		expect(editor.zoneMode).toBe('new');
-		await option('Erase').hover();
+		await option('Clear').hover();
 		await expect.element(page.getByText(/Select an area first/).first()).toBeVisible();
-		await option('Erase').unhover();
+		await option('Clear').unhover();
 	});
 
 	it('lets a stroke add to the selected area or erase from it, by click and by number key’s choice', async () => {
 		const editor = await areas({ selected: true });
-		for (const name of ['Add', 'Erase']) {
+		for (const name of ['Add', 'Clear']) {
 			await expect.element(option(name)).not.toHaveAttribute('aria-disabled');
 		}
 		await option('Add').click();
 		expect(editor.zoneMode).toBe('add');
 		await expect.element(option('Add')).toBeChecked();
 		editor.chooseToolOption(AREA, 2);
-		await expect.element(option('Erase')).toBeChecked();
+		await expect.element(option('Clear')).toBeChecked();
 		// With the area let go of, a stroke makes a new one again, and the bar says so.
 		editor.select(undefined);
 		await expect.element(option('New')).toBeChecked();
-		await expect.element(option('Erase')).toHaveAttribute('aria-disabled', 'true');
+		await expect.element(option('Clear')).toHaveAttribute('aria-disabled', 'true');
 	});
 
 	it('says what each choice does, with its key', async () => {
 		await areas({ selected: true });
-		await option('Erase').hover();
+		await option('Clear').hover();
 		await expect
-			.element(page.getByText(/Take ground away from the selected area/).first())
+			.element(page.getByText(/Erase ground from the selected area/).first())
 			.toBeVisible();
-		await option('Erase').unhover();
-		for (const [index, name] of ['New', 'Add', 'Erase'].entries()) {
+		await option('Clear').unhover();
+		for (const [index, name] of ['New', 'Add', 'Clear'].entries()) {
 			await expect
 				.element(option(name))
 				.toHaveAttribute('aria-keyshortcuts', AREA_OPTION_KEYS[index]);

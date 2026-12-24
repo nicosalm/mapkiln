@@ -199,7 +199,7 @@ describe('outline panel', () => {
 		await button('Rename Hyrule Field').click();
 		expect(editor.naming).toEqual({ entityId: field });
 		editor.cancelNaming();
-		await button('Remove the name Hyrule Field').click();
+		await button('Remove the area Hyrule Field').click();
 		await expect.element(row('Hyrule Field')).not.toBeInTheDocument();
 		expect(editor.zones.map(({ id }) => id)).not.toContain(field);
 	});
@@ -208,7 +208,7 @@ describe('outline panel', () => {
 		const editor = await shown();
 		const field = await area(editor, BARE, 'Hyrule Field');
 		editor.tool = 'zone';
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		editor.stroke(toolById('zone'), [square(BARE, 200_000)], CORRIDOR_M);
 		await derived(editor);
 		await expect.element(group('Unplaced')).toBeVisible();
@@ -233,7 +233,7 @@ describe('outline panel', () => {
 		await expect.element(row('Ashen March')).toBeVisible();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		editor.tool = 'zone';
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		editor.stroke(toolById('zone'), [square(EAST, 200_000)], CORRIDOR_M);
 		await derived(editor);
 		await expect.element(button('Paint ground for Ashen March')).toBeVisible();
@@ -781,7 +781,7 @@ describe('outline panel, as the app styles it', () => {
 		const editor = await shown();
 		await area(editor, BARE, UNBROKEN_NAME);
 		editor.tool = 'zone';
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		editor.stroke(toolById('zone'), [square(BARE, 200_000)], CORRIDOR_M);
 		await derived(editor);
 		const unplaced = group('Unplaced');

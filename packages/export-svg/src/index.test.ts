@@ -1,4 +1,5 @@
 import {
+	type AreaOp,
 	deriveMap,
 	type PointFeature,
 	type RouteFeature,
@@ -306,6 +307,43 @@ describe('sceneToSvg lines', () => {
 		}
 	});
 
+	it('cuts a road where a plateau hides it, and keeps its own ends round', () => {
+		// The plateau lies just south of the road, and its top is drawn over the road.
+		const HALF_M = 40_000;
+		const PLATEAU: AreaOp = {
+			id: 'op_plateau',
+			value: 'plateau',
+			shape: [Float64Array.from([-HALF_M, 0, HALF_M, 0, HALF_M, 2 * HALF_M, -HALF_M, 2 * HALF_M])],
+			corridorM: 0,
+			roughness: 0,
+		};
+		const BEHIND_Y = -2_000;
+		const past: RouteFeature = {
+			id: 'f_past',
+			classId: 'road',
+			path: Float64Array.from([WEST.x, BEHIND_Y, EAST.x, BEHIND_Y]),
+			corridorM: 4_000,
+		};
+		const { scene } = deriveMap({
+			layers: { surface: [island], relief: [PLATEAU], cover: [], political: [] },
+			routes: [past],
+			frame: { quantumM: 10, seed: 7 },
+			view: { extent: EXTENT, metersPerMm: METERS_PER_MM },
+			style: inkStyle,
+			content: fantasyPack,
+		});
+		const svg = sceneToSvg(scene, light, OPTIONS);
+		// The rims and the track each have two stretches, one on each side of the plateau.
+		for (const id of ['rims', `route/${past.id}`]) {
+			const drawn = part(svg, id);
+			expect(drawn.match(/<polyline [^>]*stroke-linecap="butt"/g), id).toHaveLength(2);
+			expect(drawn, id).not.toContain('stroke-linecap="round"');
+			// One disc per end of the road, and one wedge per cut.
+			expect(drawn.match(/<circle /g), id).toHaveLength(2);
+			expect(drawn.match(/<polygon /g), id).toHaveLength(2);
+		}
+	});
+
 	it('draws a railroad’s ties as strokes of their own width across its line', () => {
 		const rails = { ...road, id: 'f_rails', classId: 'railroad' };
 		const ties = inkStyle.routes.railroad?.ties;
@@ -492,7 +530,8 @@ describe('sceneToSvg labels', () => {
 		expect(halos).toContain(`fill="${light['symbol-halo']}"`);
 		expect(halos).toContain(`stroke="${light['symbol-halo']}"`);
 		expect(halos).toContain(`stroke-width="${2 * (label.halo?.widthM ?? 0)}"`);
-		expect(halos).toContain(`opacity="${label.halo?.opacity}"`);
+		// Solid: letters set close overlap each other's halos.
+		expect(halos).not.toContain('opacity');
 		expect(halos.match(/<path d="([^"]*)"/)?.[1]).toBe(group.match(/<path d="([^"]*)"/)?.[1]);
 		// Every point of the outlines lies inside what the label covers, about where it is drawn.
 		const values =

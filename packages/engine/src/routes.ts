@@ -11,12 +11,14 @@
 // meters, so sums of them are exact in any order, and ties go to the point that comes first:
 // every browser finds the same way. The wander is anchored to the world too. Only + - * / and
 // sqrt are used, and noise built from them.
-import type { RoutingProfile } from '@map/packs';
+import type { RoutingProfile, SeawayProfile } from '@map/packs';
 import type { Bounds } from '@map/scene';
 import { noise3 } from '@map/shared';
+import { Cheapest } from './cheapest';
 import { wetOf } from './course-water';
-import { distance } from './geometry';
+import { distance, squaredFromStretch } from './geometry';
 import { smoothstep } from './math';
+import { type SeaRead, seaCurve } from './seaway';
 import type { GroundReader } from './terrain/heightfield';
 import type { Watercourse } from './terrain/watercourses';
 
@@ -47,7 +49,7 @@ export interface Way {
 }
 
 /** How far along a way each of its points lies, over the ground. */
-export function alongOf({ points }: Way): Float64Array {
+export function alongOf({ points }: Pick<Way, 'points'>): Float64Array {
 	const alongM = new Float64Array(points.length / 2);
 	for (let k = 1; k < alongM.length; k++) {
 		alongM[k] =
@@ -125,6 +127,8 @@ export const ROUTES = {
 	easedWidthMost: 1.25,
 	/** A way is swung again this many times at most, held wherever the last swing met water. */
 	wanderAttempts: 8,
+	/** A stroke pulled aside to a point is drawn there from this many times as far off along it, on either side. */
+	pullSlope: 3,
 } as const;
 
 /** The depths in the noise the wander reads, one for each axis of the world. */
@@ -366,27 +370,6 @@ function squaredFromStroke(stroke: Float64Array, x: number, y: number): number {
 	return nearest;
 }
 
-/** How far a point lies from the nearest point of the stretch from a to b, squared. */
-function squaredFromStretch(
-	x: number,
-	y: number,
-	ax: number,
-	ay: number,
-	bx: number,
-	by: number,
-): number {
-	const alongX = bx - ax;
-	const alongY = by - ay;
-	const lengthSquared = alongX * alongX + alongY * alongY;
-	const t =
-		lengthSquared > 0
-			? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
-			: 0;
-	const dx = x - (ax + alongX * t);
-	const dy = y - (ay + alongY * t);
-	return dx * dx + dy * dy;
-}
-
 /**
  * A stroke that reaches each point its way must pass (D10): out to each from the stroke's
  * nearest point and back, so the room the way has takes the point in, however far from the
@@ -426,6 +409,53 @@ export function reachingVias(stroke: Float64Array, vias: Float64Array): Float64A
 			const { x, y, vx, vy } = spurs[next] as (typeof spurs)[number];
 			out.push(x, y, vx, vy, x, y);
 		}
+	}
+	return Float64Array.from(out);
+}
+
+/**
+ * A stroke drawn over to each point its way must pass, as a line is pulled aside at one point:
+ * from as far to either side of where it was as makes a gentle slope of it. Elsewhere it is the
+ * stroke it was.
+ */
+export function pulledTo(stroke: Float64Array, vias: Float64Array): Float64Array {
+	const count = stroke.length / 2;
+	if (vias.length < 2 || count < 2) return stroke;
+	const along = alongOf({ points: stroke });
+	const lastM = along[count - 1] ?? 0;
+	const pulls: { at: number; from: number; to: number; x: number; y: number }[] = [];
+	for (let v = 0; v + 1 < vias.length; v += 2) {
+		const x = vias[v] ?? 0;
+		const y = vias[v + 1] ?? 0;
+		let at = 0;
+		let nearest = Number.POSITIVE_INFINITY;
+		for (let k = 0; k + 1 < count; k++) {
+			const ax = stroke[k * 2] ?? 0;
+			const ay = stroke[k * 2 + 1] ?? 0;
+			const alongX = (stroke[k * 2 + 2] ?? 0) - ax;
+			const alongY = (stroke[k * 2 + 3] ?? 0) - ay;
+			const length = (along[k + 1] ?? 0) - (along[k] ?? 0);
+			const t = length > 0 ? ((x - ax) * alongX + (y - ay) * alongY) / (length * length) : 0;
+			const on = Math.min(1, Math.max(0, t));
+			const away = distance(x - ax - alongX * on, y - ay - alongY * on);
+			if (away >= nearest) continue;
+			nearest = away;
+			at = (along[k] ?? 0) + length * on;
+		}
+		const slope = nearest * ROUTES.pullSlope;
+		pulls.push({ at, from: at - slope, to: at + slope, x, y });
+	}
+	pulls.sort((a, b) => a.at - b.at);
+	const out: number[] = [];
+	let next = 0;
+	for (let k = 0; k < count; k++) {
+		const here = along[k] ?? 0;
+		for (; next < pulls.length && (pulls[next]?.at ?? 0) <= here; next++) {
+			out.push(pulls[next]?.x ?? 0, pulls[next]?.y ?? 0);
+		}
+		const end = here === 0 || here === lastM;
+		if (!end && pulls.some(({ from, to }) => here > from && here < to)) continue;
+		out.push(stroke[k * 2] ?? 0, stroke[k * 2 + 1] ?? 0);
 	}
 	return Float64Array.from(out);
 }
@@ -475,63 +505,6 @@ export function thinnedStroke(stroke: Float64Array, withinM: number): Float64Arr
 	return Float64Array.from(kept);
 }
 
-/** A heap of lattice points, the cheapest first; of two as cheap, the one that comes first in the lattice. */
-class Cheapest {
-	readonly #points: number[] = [];
-	readonly #costs: number[] = [];
-
-	get size(): number {
-		return this.#points.length;
-	}
-
-	#before(a: number, b: number): boolean {
-		const costA = this.#costs[a] ?? 0;
-		const costB = this.#costs[b] ?? 0;
-		return costA < costB || (costA === costB && (this.#points[a] ?? 0) < (this.#points[b] ?? 0));
-	}
-
-	#swap(a: number, b: number): void {
-		const point = this.#points[a] ?? 0;
-		const cost = this.#costs[a] ?? 0;
-		this.#points[a] = this.#points[b] ?? 0;
-		this.#costs[a] = this.#costs[b] ?? 0;
-		this.#points[b] = point;
-		this.#costs[b] = cost;
-	}
-
-	push(point: number, cost: number): void {
-		let at = this.#points.length;
-		this.#points.push(point);
-		this.#costs.push(cost);
-		while (at > 0) {
-			const parent = (at - 1) >> 1;
-			if (!this.#before(at, parent)) break;
-			this.#swap(at, parent);
-			at = parent;
-		}
-	}
-
-	pop(): number {
-		const top = this.#points[0] ?? -1;
-		const last = this.#points.length - 1;
-		this.#swap(0, last);
-		this.#points.pop();
-		this.#costs.pop();
-		let at = 0;
-		for (;;) {
-			const left = at * 2 + 1;
-			const right = left + 1;
-			let least = at;
-			if (left < last && this.#before(left, least)) least = left;
-			if (right < last && this.#before(right, least)) least = right;
-			if (least === at) break;
-			this.#swap(at, least);
-			at = least;
-		}
-		return top;
-	}
-}
-
 /** What a stretch of a way costs, in meters of level road, with what of it is owed to water. */
 interface Stretch {
 	cost: number;
@@ -565,6 +538,8 @@ class Country {
 		courses: readonly Watercourse[],
 		readonly profile: RoutingProfile,
 		readonly view: WayView,
+		/** The line a sea lane keeps to where nothing turns it aside: the stroke, drawn over to the points it must pass. */
+		readonly sweep: Float64Array = stroke,
 	) {
 		// The wander looks for water a little beyond the reach of the stroke.
 		this.region = new Region(stroke, reachM + wanderReachM(view), view.stepM, view.extent);
@@ -657,10 +632,41 @@ class Country {
 		return this.#offIt === WATER ? inland : -inland;
 	}
 
-	/** What hinders a way at a point, 0 to 1: cover on land, a shore near by at sea. */
+	/**
+	 * What hinders a way at a point: over land, how dense the cover is, 0 to 1. Over water, all it costs
+	 * there beyond its length, in times that length: the shore near by, the stroke left behind, and
+	 * land where the way is ashore.
+	 */
 	#hindranceAt(x: number, y: number): number {
-		if (this.profile.over === 'land') return this.ground.coverAt?.(x, y) ?? 0;
-		return 1 - smoothstep(-this.ground.inlandAt(x, y) / this.#clearCells);
+		const { profile } = this;
+		if (profile.over === 'land') return this.ground.coverAt?.(x, y) ?? 0;
+		const { sweep } = this;
+		const inland = this.ground.inlandAt(x, y);
+		if (inland >= 0) return (this.nearHarbor(x, y) ? profile.harborCost : profile.landCost) - 1;
+		return (
+			profile.shoreCost * (1 - smoothstep(-inland / this.#clearCells)) +
+			(profile.strayCost * Math.sqrt(squaredFromStroke(sweep, x, y))) / this.reachM
+		);
+	}
+
+	/** How far a point lies out from the shore, in meters: less than nothing ashore. */
+	offshoreM(x: number, y: number): number {
+		return -this.ground.inlandAt(x, y) * this.view.cellM;
+	}
+
+	/** Whether a point lies near an end of the stroke, where a sea lane may cross land to its harbor. */
+	nearHarbor(x: number, y: number): boolean {
+		const { profile, stroke, view } = this;
+		if (profile.over === 'land') return false;
+		const harborM = profile.harborMm * view.metersPerMm;
+		const fromEnd = (at: number) => distance(x - (stroke[at] ?? 0), y - (stroke[at + 1] ?? 0));
+		return fromEnd(0) < harborM || fromEnd(stroke.length - 2) < harborM;
+	}
+
+	/** Whether a point lies beyond the ground read for the way: its stroke's reach, and as far past it as its line may go. */
+	unread(x: number, y: number): boolean {
+		const mostM = this.reachM + this.view.roundPastM;
+		return squaredFromStroke(this.stroke, x, y) > mostM * mostM;
 	}
 
 	/**
@@ -669,9 +675,7 @@ class Country {
 	 */
 	overGround(length: number, fromM: number, toM: number, off: boolean, hindrance: number): number {
 		const { profile } = this;
-		if (profile.over === 'water') {
-			return length * (off ? profile.landCost : 1 + profile.shoreCost * hindrance);
-		}
+		if (profile.over === 'water') return length * (1 + hindrance);
 		const { easyGrade, steepestCost, waterCost, coverCost } = profile;
 		if (off) return length * waterCost;
 		const grade = Math.abs(toM - fromM) / length / easyGrade;
@@ -749,7 +753,10 @@ class Country {
 			const toM = this.ground.heightAt(toX, toY);
 			const toOff = this.offElement(toX, toY);
 			const off = fromOff || toOff;
-			const hindrance = off ? 0 : this.#hindranceAt((fromX + toX) * HALF, (fromY + toY) * HALF);
+			const hindrance =
+				off && this.profile.over === 'land'
+					? 0
+					: this.#hindranceAt((fromX + toX) * HALF, (fromY + toY) * HALF);
 			ground += this.overGround(piece, off ? 0 : fromM, off ? 0 : toM, off, hindrance);
 			if (off) offM += piece;
 			const before = crossed.length;
@@ -1148,8 +1155,8 @@ function freeAlong(along: Float64Array, held: Uint8Array): Float64Array {
  * anchored to the world, as a river meanders: two ways over the same ground wander alike. A
  * point is swung less where that would take it up or down the slope, as its profile minds a
  * climb. The way is held where it was found at its ends and wherever it runs over or across
- * water (a sea lane, ashore), and eases into its wander from each hold. Wherever the swung way comes near water or
- * leaves its stroke's reach, it is held there too, and swung again.
+ * water, and eases into its wander from each hold. Wherever the swung way comes near water or
+ * leaves its stroke's reach, it is held there too, and swung again. A sea lane does not wander.
  */
 function wandered(
 	country: Country,
@@ -1189,11 +1196,7 @@ function wandered(
 		const dy = swing(view, x, y, WANDER_Z_Y);
 		const moved = distance(dx, dy);
 		if (!(moved > 0)) continue;
-		if (profile.over === 'water') {
-			swingX[k] = dx;
-			swingY[k] = dy;
-			continue;
-		}
+		if (profile.over === 'water') continue;
 		// The most the ground rises or falls anywhere along the swing, over the swing's length:
 		// on the floor of a valley a swing across it climbs, though its far wall may stand level.
 		const heightM = ground.heightAt(x, y);
@@ -1309,7 +1312,7 @@ function holdToElement(
  * count, so no kink is left in it: over less the nearer it comes to a point that is held.
  */
 function eased(
-	{ points }: Way,
+	points: Float64Array,
 	along: Float64Array,
 	easeM: number,
 	held: Uint8Array,
@@ -1346,16 +1349,15 @@ function eased(
 
 const NO_VIAS = new Float64Array();
 
-/** What a way is found and drawn by: a sea lane runs in longer curves than a road. */
+/** What a way is found and drawn by. A sea lane's one curve takes the place of a road's rounding and wander, and may bow past its stroke's reach. */
 export function wayViewFor(profile: RoutingProfile, view: WayView): WayView {
 	if (profile.over === 'land') return view;
 	const { metersPerMm } = view;
 	return {
 		...view,
-		roundM: profile.roundMm * metersPerMm,
+		roundPastM: profile.bowMostMm * metersPerMm,
 		easeM: profile.easeMm * metersPerMm,
-		wanderM: profile.wanderMm * metersPerMm,
-		wanderWavelengthM: profile.wanderWavelengthMm * metersPerMm,
+		wanderM: 0,
 	};
 }
 
@@ -1375,10 +1377,12 @@ export function findWay(
 ): Way | undefined {
 	if (drawn.length < 4) return undefined;
 	const view = wayViewFor(profile, given);
-	const stroke = reachingVias(thinnedStroke(drawn, view.stepM * ROUTES.thinOfStep), vias);
+	const thinned = thinnedStroke(drawn, view.stepM * ROUTES.thinOfStep);
+	const stroke = reachingVias(thinned, vias);
 	const reachM = Math.max(corridorM, view.leastCorridorM, view.stepM * SQRT2);
 	const crossable = profile.over === 'land' ? courses : NO_COURSES;
-	const country = new Country(stroke, reachM, ground, crossable, profile, view);
+	const sweep = pulledTo(thinned, vias);
+	const country = new Country(stroke, reachM, ground, crossable, profile, view, sweep);
 	const startX = stroke[0] ?? 0;
 	const startY = stroke[1] ?? 0;
 	const endX = stroke[stroke.length - 2] ?? 0;
@@ -1434,6 +1438,7 @@ export function findWay(
 			stretches[k] ??
 			none;
 	});
+	if (profile.over === 'water') return sailed(country, profile, xs, ys, holds);
 	const kept = straightened(country, xs, ys, stretches, holds);
 	xs = kept.map((k) => xs[k] ?? 0);
 	ys = kept.map((k) => ys[k] ?? 0);
@@ -1496,7 +1501,7 @@ export function findWay(
 	// and then held wherever easing still took it into water.
 	let held = heldOf(country, run, along, passed, false);
 	for (let attempt = 0; attempt < ROUTES.easeAttempts; attempt++) {
-		const [easedX, easedY] = eased(run, along, view.easeM, held);
+		const [easedX, easedY] = eased(run.points, along, view.easeM, held);
 		const spaced = spacedOut(easedX, easedY, stepM * ROUTES.leastSpacingOfStep, held);
 		const smooth = traced(country, ...resampled(...spaced, stepM));
 		const noWider = smooth.crossings.every(
@@ -1508,6 +1513,33 @@ export function findWay(
 		else if (!holdToElement(country, easedX, easedY, held)) break;
 	}
 	return run;
+}
+
+/** A sea lane's way, drawn as one curve through the points it was found at, passing each it must. */
+function sailed(
+	country: Country,
+	profile: SeawayProfile,
+	xs: number[],
+	ys: number[],
+	holds: readonly number[],
+): Way {
+	const { stepM, easeM, metersPerMm } = country.view;
+	const points = Float64Array.from({ length: xs.length * 2 }, (_, k) =>
+		k % 2 === 0 ? (xs[k / 2] ?? 0) : (ys[(k - 1) / 2] ?? 0),
+	);
+	const held = new Uint8Array(xs.length);
+	for (const k of [0, ...holds, xs.length - 1]) held[k] = 1;
+	const [easedX, easedY] = eased(points, alongOf({ points }), easeM, held);
+	const sea: SeaRead = {
+		offshoreM: (x, y) => country.offshoreM(x, y),
+		nearHarbor: (x, y) => country.nearHarbor(x, y),
+		unread: (x, y) => country.unread(x, y),
+	};
+	const curve = seaCurve({ xs, ys }, { xs: easedX, ys: easedY }, holds, sea, profile, {
+		stepM,
+		metersPerMm,
+	});
+	return traced(country, ...resampled([...curve.xs], [...curve.ys], stepM));
 }
 
 /** Which stretches of a way run off its element: over a lake or the sea for a road, ashore for a sea lane. */

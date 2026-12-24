@@ -11,6 +11,12 @@
 import type { Bounds } from '@map/scene';
 import { type Container, Graphics } from 'pixi.js';
 
+/** What one part of a layer is drawn as. */
+export interface PartDrawing extends Container {
+	/** Takes away what is drawn, for the part to be drawn again. */
+	clear(): unknown;
+}
+
 /** A map is drawn in parts this many across the longer side of its extent. */
 export const PARTS_ACROSS = 8;
 
@@ -29,7 +35,7 @@ export interface Placed {
 	bounds: Bounds;
 }
 
-export interface PartsDrawing<Item> {
+export interface PartsDrawing<Item, Drawing extends PartDrawing = Graphics> {
 	/** The side of a part. */
 	cellM: number;
 	placed: (item: Item) => Placed;
@@ -41,13 +47,13 @@ export interface PartsDrawing<Item> {
 	/** What every part's drawing depends on beside its own items: when it is another, all are drawn again. */
 	common: string;
 	/** Draws a part's items into its drawings, one drawing to each layer. */
-	paint: (drawings: readonly Graphics[], items: readonly Item[]) => void;
+	paint: (drawings: readonly Drawing[], items: readonly Item[]) => void;
 }
 
-interface Part {
+interface Part<Drawing> {
 	/** What it was drawn from: the same again draws nothing. */
 	key: string;
-	drawings: Graphics[];
+	drawings: Drawing[];
 	bounds: Bounds;
 }
 
@@ -67,24 +73,27 @@ function overlap(a: Bounds, b: Bounds): boolean {
  * out and sends again on every frame the view moves in: on the heavy world a few small parts took
  * 2.5 ms a frame that way.
  */
-function newDrawing(): Graphics {
+export function newGraphics(): Graphics {
 	const drawing = new Graphics();
 	drawing.context.batchMode = 'no-batch';
 	return drawing;
 }
 
-export class Parts<Item extends Parted> {
-	readonly #parts = new Map<string, Part>();
+export class Parts<Item extends Parted, Drawing extends PartDrawing = Graphics> {
+	readonly #parts = new Map<string, Part<Drawing>>();
 	/** How many parts were drawn anew, in all: the rest were kept. */
 	painted = 0;
 
 	/** `layers` are what its drawings go into, the lowest first: every part has a drawing in each. */
-	constructor(private readonly layers: readonly Container[]) {}
+	constructor(
+		private readonly layers: readonly Container[],
+		private readonly newDrawing: () => Drawing,
+	) {}
 
 	/** Draws the items, back to front, each in the part it belongs to. */
 	draw(
 		items: readonly Item[],
-		{ cellM, placed, clashes, common, paint }: PartsDrawing<Item>,
+		{ cellM, placed, clashes, common, paint }: PartsDrawing<Item, Drawing>,
 	): void {
 		const grouped = new Map<string, { items: Item[]; bounds: Bounds; level: number }>();
 		/** The items so far that lie in each cell or reach into it. */
@@ -136,13 +145,13 @@ export class Parts<Item extends Parted> {
 			this.#parts.delete(id);
 		}
 		// The layers hold their drawings level after level.
-		const ordered: Part[] = [];
+		const ordered: Part<Drawing>[] = [];
 		const byLevel = [...grouped].sort(([, a], [, b]) => a.level - b.level);
 		for (const [id, { items: own, bounds }] of byLevel) {
 			const key = `${common}|${own.map((item) => `${item.id}:${item.key}`).join('|')}`;
 			let part = this.#parts.get(id);
 			if (!part) {
-				part = { key: '', drawings: this.layers.map(newDrawing), bounds };
+				part = { key: '', drawings: this.layers.map(() => this.newDrawing()), bounds };
 				this.#parts.set(id, part);
 			}
 			part.bounds = bounds;

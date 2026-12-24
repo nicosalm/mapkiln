@@ -5,7 +5,7 @@ import { testFaces } from '@map/text/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { PLACES_ROUND_A_MARK } from './label-overrides';
-import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
+import { grown, type NamesBefore, NO_NAMES_BEFORE } from './label-room';
 import { gatherCrossings, LabelCache, type LabelView, namesBeside, pointLabels } from './labels';
 import { markShapes, PointCache, type PointStanding, pointMarks } from './points';
 import type { Watercourse } from './terrain/watercourses';
@@ -111,6 +111,12 @@ function onPage({ x, y, heightM, bounds }: LabelItem, liftPerM = 0): Bounds {
 		maxX: x + bounds.maxX,
 		maxY: drawnY + bounds.maxY,
 	};
+}
+
+/** The part of the page a label keeps for its letters, which a large name's halo reaches a little past. */
+function roomOf(label: LabelItem): Bounds {
+	const clearM = (style.points.capital?.clearMm ?? 0) * METERS_PER_MM;
+	return grown(onPage(label), -Math.max(0, (label.halo?.widthM ?? 0) - clearM));
 }
 
 function emOf(classId: string): number {
@@ -230,6 +236,22 @@ describe('the names of settlements and sites', () => {
 		}
 	});
 
+	it('stand where they stood however wide their halo is drawn', () => {
+		const points = [standing('a', 'capital', 0, 0), standing('b', 'town', 14_000, 2_000)];
+		const names = { a: 'Caldmoor', b: 'Holt' };
+		const where = (halo: LabelStyle['halo']) =>
+			labels(points, names, { rules: { ...style, halo } }).map(({ id, x, y, glyphs }) => ({
+				id,
+				x,
+				y,
+				glyphs,
+			}));
+		const wide = { ofEm: 0.15, leastMm: 0.4, mostMm: 0.6 };
+		expect(where(wide)).toEqual(where(style.halo));
+		const [capital] = labels(points, names, { rules: { ...style, halo: wide } });
+		expect(capital?.halo?.widthM).toBeCloseTo(0.15 * emOf('capital'));
+	});
+
 	it('never stand over another name, nor over a mark but their own', () => {
 		const point = fc.record({
 			classId: fc.constantFrom(...CLASSES),
@@ -244,9 +266,9 @@ describe('the names of settlements and sites', () => {
 				const set = labels(points, names);
 				const spacing = style.spacingMm * METERS_PER_MM;
 				set.forEach((label, a) => {
-					const box = onPage(label);
+					const box = roomOf(label);
 					for (const other of set.slice(a + 1)) {
-						const them = onPage(other);
+						const them = roomOf(other);
 						const apart =
 							box.maxX + spacing <= them.minX + TOUCH_M ||
 							them.maxX + spacing <= box.minX + TOUCH_M ||

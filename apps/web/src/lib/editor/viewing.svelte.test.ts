@@ -139,7 +139,7 @@ const ASKED: Record<string, (editor: Editor, at: Point) => void | Promise<void>>
 	},
 	reshape: (editor, at) => {
 		editor.select(editor.entities.find(({ type }) => type === 'zone')?.id);
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		editor.stroke(AREA, [square(at, PATCH_HALF_M)], CORRIDOR_M);
 	},
 	paintInto: (editor) =>

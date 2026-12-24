@@ -354,3 +354,11 @@ export function sampleGrid(grid: Grid, values: Float64Array, x: number, y: numbe
 		(at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy
 	);
 }
+
+/** More cells than any world has across, so that every pair of indexes packs into its own number. */
+const PLACE_SPAN = 2 ** 20;
+
+/** Packs a grid position into one number, for use as a key in a set or a map. */
+export function placeOf(i: number, j: number): number {
+	return (i + PLACE_SPAN / 2) * PLACE_SPAN + j + PLACE_SPAN / 2;
+}

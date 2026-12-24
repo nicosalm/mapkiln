@@ -1387,7 +1387,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	// ...and another takes it away again.
 	await page.keyboard.press('a');
 	await page.keyboard.press('3');
-	await expect(strokes.getByRole('radio', { name: 'Erase' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Clear' })).toBeChecked();
 	await drawLoopAt(page, cx + FAR_END_PX, cy, FIELD_RADIUS_PX);
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');

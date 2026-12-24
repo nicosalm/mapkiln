@@ -6,6 +6,7 @@ import {
 	groundSource,
 	type InkedLook,
 	nearestStretch,
+	REALMS,
 	type Rgb,
 	RIVERS,
 	type SeaField,
@@ -220,6 +221,8 @@ function look(liftPerM: number): TerrainLook {
 			plowed: 'field-plowed',
 			hedge: 'field-hedge',
 			opacity: 0.8,
+			coldCast: 0.5,
+			hotCast: 0.3,
 			districtM: CELL_M * 21,
 			longM: CELL_M * 5.8,
 			shortM: CELL_M * 3,
@@ -265,13 +268,14 @@ function look(liftPerM: number): TerrainLook {
 
 /**
  * Who holds a tile's ground. A border slants across it between a realm to the west and one
- * to the east, running overland in the north and carried by water in the south, where no
- * line is drawn; no one holds the south-east corner, and that frontier runs overland.
+ * to the east, running overland in the north, down to `LINE_ENDS`, and carried by water in the
+ * south, where no line is drawn; no one holds the south-east corner, and that frontier runs
+ * overland.
  */
 function held(): TileRealms {
 	const holders = new Uint8Array(SURFACE_SAMPLES * SURFACE_SAMPLES);
 	const edges = new Float32Array(holders.length);
-	const overland = new Uint8Array(holders.length);
+	const toBorder = new Float32Array(holders.length);
 	for (let b = 0; b < SURFACE_SAMPLES; b++) {
 		for (let a = 0; a < SURFACE_SAMPLES; a++) {
 			const x = a - SURFACE_MARGIN + 0.5;
@@ -279,15 +283,25 @@ function held(): TileRealms {
 			const k = b * SURFACE_SAMPLES + a;
 			const { border, frontier } = realmEdges(x, y);
 			holders[k] = frontier > 0 ? 0 : border < 0 ? 1 : 2;
-			const nearBorder = frontier > 0 || Math.abs(border) < Math.abs(frontier);
-			edges[k] = Math.min(
-				REALM_FAR_CELLS,
-				frontier > 0 ? frontier : Math.min(Math.abs(border), Math.abs(frontier)),
-			);
-			overland[k] = frontier > 0 || !nearBorder || y < 30 ? 1 : 0;
+			const edge = frontier > 0 ? frontier : Math.min(Math.abs(border), Math.abs(frontier));
+			edges[k] = Math.min(REALM_FAR_CELLS, edge);
+			toBorder[k] = Math.min(REALMS.noBorderCells, lineAway(x, y) - edge);
 		}
 	}
-	return { holders, colors: Uint8Array.from(REALM_COLORS), edges, overland };
+	return { holders, colors: Uint8Array.from(REALM_COLORS), edges, toBorder };
+}
+
+/** How far south, in cells, the border `held` draws runs overland. */
+const LINE_ENDS = 30;
+/** The border's direction, down the tile, as the way `realmEdges` measures from it says. */
+const BORDER_WAY = { x: -0.28, y: 0.96 };
+
+/** How far a point given in cells lies from the nearest edge that runs overland: the border's north, or the frontier. */
+function lineAway(x: number, y: number): number {
+	const { border, frontier } = realmEdges(x, y);
+	const endX = 27 + ((32 - LINE_ENDS) * 0.28) / 0.96;
+	const past = (x - endX) * BORDER_WAY.x + (y - LINE_ENDS) * BORDER_WAY.y;
+	return Math.min(Math.abs(frontier), Math.hypot(border, Math.max(0, past)));
 }
 
 /** How far a point given in cells lies from the border `held` draws, east of it, and from its frontier, beyond it. */
@@ -313,7 +327,7 @@ function heldIsland(): TileRealms {
 		holders,
 		colors: Uint8Array.of(REALM_COLORS[1]),
 		edges,
-		overland: new Uint8Array(holders.length),
+		toBorder: new Float32Array(holders.length).fill(REALMS.noBorderCells),
 	};
 }
 
@@ -544,8 +558,8 @@ function onIslandShore(row: number, column: number): boolean {
 
 /**
  * Whether a pixel lies where a realm's look is crisp, within the blend across it: on an edge
- * itself, where one realm's color meets another's or none; at a line's sides; at the strip's
- * inner edge; and where a border stops running overland.
+ * itself, where one realm's color meets another's or none; at a line's sides and its end; and at
+ * the strip's inner edge.
  */
 function onRealmEdge(row: number, column: number): boolean {
 	const x = (column + 0.5) / PIXELS_PER_CELL;
@@ -554,9 +568,7 @@ function onRealmEdge(row: number, column: number): boolean {
 	const crisp = [0, REALM.lineCells / 2, REALM.stripCells];
 	const near = (cells: number) =>
 		crisp.some((at) => Math.abs(Math.abs(cells) - at) * PIXELS_PER_CELL < SHORE_BLEND_PX);
-	// Whether an edge runs overland is told by the nearest sample: a cell either side of where it changes.
-	const lineEnds = Math.abs(y - 30) < 1 && Math.abs(border) < REALM.lineCells;
-	return near(border) || near(frontier) || lineEnds;
+	return near(border) || near(frontier) || near(lineAway(x, y));
 }
 
 /** Whether a pixel of the island's tile lies at the inner edge of its realm's strip, within the blend across it. */
@@ -756,6 +768,21 @@ describe('the surface shader', () => {
 			const actual = await drawn(terrain, 'worked');
 			expect(mismatchShare(actual, expected, TOLERANCE * 2, () => true)).toBeLessThanOrEqual(most);
 		}
+	});
+
+	it('draws fields in every climate, and their hedges in snow, as the reference does', async () => {
+		const plain = look(0);
+		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
+		const expected = reference(snowy, 'worked', climates);
+		// The climate is really there: the same ground in one mild climate looks otherwise. The west
+		// half of the tile is farmland, and part of it is mild.
+		expect(
+			mismatchShare(expected, reference(snowy, 'worked', rain), TOLERANCE * 2, () => true),
+		).toBeGreaterThan(0.15);
+		const actual = await drawn(snowy, 'worked', climates);
+		expect(mismatchShare(actual, expected, TOLERANCE * 2, () => true)).toBeLessThanOrEqual(
+			WORKED_EDGE_SHARE,
+		);
 	});
 
 	it('draws an inked surface as the reference does: steps, lines, hatching and paint', async () => {

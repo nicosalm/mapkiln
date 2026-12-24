@@ -16,6 +16,27 @@ export function distance(dx: number, dy: number): number {
 	return Math.sqrt(dx * dx + dy * dy);
 }
 
+/** How far a point lies from the nearest point of the stretch from a to b, squared. */
+export function squaredFromStretch(
+	x: number,
+	y: number,
+	ax: number,
+	ay: number,
+	bx: number,
+	by: number,
+): number {
+	const alongX = bx - ax;
+	const alongY = by - ay;
+	const lengthSquared = alongX * alongX + alongY * alongY;
+	const t =
+		lengthSquared > 0
+			? Math.min(1, Math.max(0, ((x - ax) * alongX + (y - ay) * alongY) / lengthSquared))
+			: 0;
+	const dx = x - (ax + alongX * t);
+	const dy = y - (ay + alongY * t);
+	return dx * dx + dy * dy;
+}
+
 export function signedArea(ring: Ring): number {
 	let twiceArea = 0;
 	const n = ring.length / 2;

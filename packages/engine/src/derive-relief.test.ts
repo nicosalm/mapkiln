@@ -1,6 +1,7 @@
-import { atlasStyle, canvasStyle, terrainGenerator } from '@map/packs';
-import { RIVERS } from '@map/scene';
+import { atlasStyle, canvasStyle, fantasyPack, terrainGenerator } from '@map/packs';
+import { groundSource, RIVERS } from '@map/scene';
 import { describe, expect, it } from 'vitest';
+import type { AreaOp } from './areas';
 import { createCaches, type DeriveInput, deriveMap } from './derive';
 import { archipelagoWorld, FIXTURE_EXTENT } from './fixtures';
 import { areaOp, input } from './test-derive';
@@ -204,5 +205,34 @@ describe('deriveMap with relief and cover', () => {
 		expect(atlas.items.every((item, index) => item === ink.items[index])).toBe(true);
 		expect(atlas.climate).toBe(ink.climate);
 		expect(atlas.terrain).not.toEqual(ink.terrain);
+	});
+});
+
+describe('deriveMap with a plateau', () => {
+	const PLATEAU_RADIUS_M = 150_000;
+	const ON_IT_RADIUS_M = 70_000;
+	const land = op(circle(0, 0, 500_000));
+	const plateau = areaOp(0, 0, PLATEAU_RADIUS_M, 'plateau');
+	const raiseM = fantasyPack.relief.find(({ id }) => id === 'plateau')?.tableM ?? 0;
+	const heightInMiddle = (...relief: AreaOp[]) => {
+		const { items, sea, climate } = deriveMap(input({ surface: [land], relief })).scene;
+		return groundSource(items, sea, climate).heightAt(0, 0);
+	};
+
+	// Regression: a marsh or a lowland took the plateau away, and lay in a pit as deep as the
+	// plateau is high.
+	it.each(fantasyPack.relief.filter(({ tableM }) => tableM === undefined))(
+		'keeps it under $id painted over it',
+		({ id, basinM = 0 }) => {
+			const height = heightInMiddle(plateau, areaOp(0, 0, ON_IT_RADIUS_M, id));
+			expect(height).toBeGreaterThan(raiseM - basinM);
+		},
+	);
+
+	it('takes it away where it is erased, under what was painted over it too', () => {
+		const erased = areaOp(0, 0, ON_IT_RADIUS_M, null);
+		const marsh = areaOp(0, 0, ON_IT_RADIUS_M, 'marsh');
+		expect(heightInMiddle(plateau, erased)).toBeLessThan(raiseM / 2);
+		expect(heightInMiddle(plateau, marsh, erased)).toBeLessThan(raiseM / 2);
 	});
 });

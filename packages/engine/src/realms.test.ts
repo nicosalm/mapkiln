@@ -166,20 +166,18 @@ function measured(made: Territories, x: number, y: number) {
 	const holder = ids.findIndex(
 		(id) => regionAt(made.outlines.get(id) ?? [], x * UNITS_PER_M, y * UNITS_PER_M) !== undefined,
 	);
-	/** How near the nearest edge that runs overland lies, and the nearest that does not, in cells. */
-	const nearest = { overland: Number.POSITIVE_INFINITY, other: Number.POSITIVE_INFINITY };
+	/** How near its own territory's nearest edge lies, or any where no one holds it, and any that runs overland, in cells. */
+	let cells = Number.POSITIVE_INFINITY;
+	let anyBorder = Number.POSITIVE_INFINITY;
 	for (let e = 0; e < made.overland.length; e++) {
-		if (holder >= 0 && made.holder[e] !== holder) continue;
-		const kind = made.overland[e] === 1 ? 'overland' : 'other';
-		nearest[kind] = Math.min(nearest[kind], distanceTo(made, e, x, y) / CELL_M);
+		const away = distanceTo(made, e, x, y) / CELL_M;
+		if (made.overland[e] === 1) anyBorder = Math.min(anyBorder, away);
+		if (holder < 0 || made.holder[e] === holder) cells = Math.min(cells, away);
 	}
-	const cells = Math.min(nearest.overland, nearest.other);
 	return {
 		id: holder >= 0 ? ids[holder] : undefined,
 		cells,
-		// Two edges that meet at a corner lie equally near every sample that corner is nearest
-		// to: where one runs overland and the other along a shore, either may be the nearest.
-		overland: [nearest.overland <= cells + EXACT, nearest.other <= cells + EXACT] as const,
+		border: anyBorder,
 	};
 }
 
@@ -198,7 +196,7 @@ function expectMeasured(
 		for (let a = 0; a < S; a += 1) {
 			const { x, y } = sampleAt(ti, tj, a, b);
 			const k = b * S + a;
-			const { id, cells, overland } = measured(made, x, y);
+			const { id, cells, border } = measured(made, x, y);
 			// On an edge itself a sample is either side's, and its hair's breadth of distance either's.
 			if (cells < 0.01) continue;
 			const number = realms.holders[k] ?? 0;
@@ -213,10 +211,14 @@ function expectMeasured(
 			expect(Math.abs((realms.edges[k] ?? 0) - expected), `edge at ${a},${b}`).toBeLessThanOrEqual(
 				within,
 			);
-			// Whether an edge runs overland is said as far as a line reaches from it.
-			if (cells < UNHELD_CELLS - 0.01) {
-				const [may, mayNot] = overland;
-				expect(realms.overland[k] === 1 ? may : mayNot, `overland at ${a},${b}`).toBe(true);
+			// How far a border that runs overland lies is said as far as a line reaches from it.
+			const toBorder = realms.toBorder[k] ?? 0;
+			if (border < UNHELD_CELLS - 0.01) {
+				expect(Math.abs(toBorder - (border - cells)), `border at ${a},${b}`).toBeLessThanOrEqual(
+					EXACT,
+				);
+			} else if (border > UNHELD_CELLS + 0.01) {
+				expect(toBorder, `no border at ${a},${b}`).toBe(REALMS.noBorderCells);
 			}
 			checked += 1;
 		}
@@ -270,13 +272,13 @@ describe('whose land a tile’s ground is', () => {
 
 	it('tells an overland border from one a river carries and from a shore', () => {
 		const flagsOn = ([ti, tj]: [number, number]) => {
-			const { overland, edges } = tiles.get(tileKey(ti, tj))?.realms ?? {};
+			const { toBorder, edges } = tiles.get(tileKey(ti, tj))?.realms ?? {};
 			let near = 0;
 			let flagged = 0;
 			for (let k = 0; k < S * S; k++) {
 				if ((edges?.[k] ?? HELD_CELLS) >= 1) continue;
 				near += 1;
-				flagged += overland?.[k] ?? 0;
+				if (toBorder?.[k] === 0) flagged += 1;
 			}
 			return { near, flagged };
 		};

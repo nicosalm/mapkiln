@@ -1,6 +1,6 @@
 // The app's own styles: the bar over a name, and what takes a click, is CSS.
 import '../../routes/layout.css';
-import { drawRoute, nameRoute } from '@map/doc';
+import { drawRoute, nameRoute, nameThing, paintPolity, paintZone } from '@map/doc';
 import { LABEL_OFFSET } from '@map/engine';
 import type { LabelItem } from '@map/scene';
 import axe from 'axe-core';
@@ -467,6 +467,48 @@ describe('the bar over a selected name', () => {
 		editor.selectRoute('f_kings');
 		await control('Remove road').click();
 		expect(editor.routeListing('f_kings')).toBeUndefined();
+	});
+
+	// Regression: over a realm and an area the button said it removed the name, and took the whole
+	// realm or area off the map.
+	it('says what its button takes off the map: a realm or an area whole, and of a forest its name', async () => {
+		const { editor } = await world();
+		await onCanvas(editor);
+		const HALF_M = LAND_HALF_M / 4;
+		const { session } = editor.world;
+		const strokes = [{ id: 'op_ground', shape: [square(HOLT_AT, HALF_M)] }];
+		paintPolity(session, {
+			entityId: 'e_kestria',
+			classId: 'realm',
+			name: 'Kestria',
+			color: 1,
+			strokes,
+			now: 0,
+		});
+		paintZone(session, {
+			entityId: 'e_moor',
+			featureId: 'f_moor',
+			classId: 'area',
+			name: 'The Moor',
+			strokes: [{ id: 'op_moor', shape: [square(WICK_AT, HALF_M)] }],
+			now: 0,
+		});
+		editor.paint({ layer: 'cover', value: 'forest' }, [square(HOLT_AT, HALF_M)], CORRIDOR_M);
+		nameThing(session, { id: 'e_wood', type: 'cover-area', seed: HOLT_AT, name: 'Greywood' });
+		await derived(editor);
+		for (const [id, removes] of [
+			['e_kestria', 'Remove realm'],
+			['e_moor', 'Remove area'],
+			['e_wood', 'Remove name'],
+		] as const) {
+			editor.select(id);
+			await expect.element(control(removes)).toBeVisible();
+		}
+		await control('Remove name').click();
+		expect(editor.entity('e_wood')).toBeUndefined();
+		editor.select('e_kestria');
+		await control('Remove realm').click();
+		expect(editor.polities).toEqual([]);
 	});
 
 	// Regression: a selected road with no name had no bar: naming it or taking it off was found only

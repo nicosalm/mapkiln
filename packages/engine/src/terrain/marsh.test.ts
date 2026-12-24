@@ -46,11 +46,15 @@ function groundOf(painted: Painted, cache = new HeightCache()): Heights {
 	);
 }
 
-function watershedOn(ground: Heights, cache = new WatercourseCache()): Watershed {
+function watershedOn(
+	ground: Heights,
+	cache = new WatercourseCache(),
+	generator = watercourseGenerator,
+): Watershed {
 	return watercourses(
 		{
 			ground,
-			generator: watercourseGenerator,
+			generator,
 			climate: { ...climateGenerator, latitudeDeg: 45, spanDeg: 0 },
 			extent: EXTENT,
 			maxHeightM: maxHeightM(terrainGenerator),
@@ -72,21 +76,92 @@ const pointsOf = ({ course }: Watercourse) =>
 const within = (at: { x: number; y: number }, x: number, y: number, radiusM = MARSH_RADIUS_M) =>
 	Math.hypot(x - at.x, y - at.y) <= radiusM;
 
+/** A pond has at most four points. A creek has many more. */
+const MOST_BASINS = 4;
+const isPond = ({ halves }: Watercourse) => halves.length <= MOST_BASINS;
+const pondsOf = (shed: Watershed) => standing(shed).filter(isPond);
+const creeksOf = (shed: Watershed) => standing(shed).filter((each) => !isPond(each));
+const endOf = (each: Watercourse) => pointsOf(each).at(-1) ?? ([0, 0] as const);
+
 const inland = groundOf({ marsh: disc(INLAND_AT) });
 const inlandShed = watershedOn(inland);
 const coastal = groundOf({ marsh: disc(COASTAL_AT) });
 const coastalShed = watershedOn(coastal);
+/** With no rivers, a marsh can only drain to the shore. */
+const RAINLESS = { ...watercourseGenerator, flowOfRain: 0 };
+const shoreShed = watershedOn(coastal, new WatercourseCache(), RAINLESS);
+const PLACES = [
+	['inland', inland, inlandShed],
+	['on a coast', coastal, coastalShed],
+	['on a coast with no rivers', coastal, shoreShed],
+] as const;
 
 describe('a marsh', () => {
-	it('fills with channels and ponds, and only ground that holds water does', () => {
-		const water = standing(inlandShed);
-		expect(water.length).toBeGreaterThan(20);
-		const read = groundReader(inland);
-		for (const each of water) {
-			for (const [x, y] of pointsOf(each)) expect(read.marshAt(x, y)).toBeGreaterThan(0);
+	it('has creeks and ponds, and a lowland has neither', () => {
+		for (const [where, , shed] of PLACES) {
+			expect(creeksOf(shed).length, where).toBeGreaterThan(5);
+			expect(pondsOf(shed).length, where).toBeGreaterThan(20);
 		}
 		const dry = watershedOn(groundOf({ lowland: disc(INLAND_AT) }));
 		expect(dry.water).toBe(dry.courses);
+	});
+
+	it('keeps its creeks and ponds inside its own area', () => {
+		for (const [where, ground, shed] of PLACES) {
+			const read = groundReader(ground);
+			for (const each of standing(shed)) {
+				for (const [x, y] of pointsOf(each)) {
+					if (read.inlandAt(x, y) > 0) expect(read.marshAt(x, y), where).toBeGreaterThan(0);
+				}
+			}
+		}
+	});
+
+	// Regression: channels used to connect random points, which made closed loops and loose ends.
+	it('drains every creek into a river, a larger creek, a lake or the sea', () => {
+		for (const [where, ground, shed] of PLACES) {
+			const read = groundReader(ground);
+			const creeks = creeksOf(shed);
+			const met = new Map<string, Watercourse[]>();
+			for (const each of creeks) {
+				for (const [x, y] of pointsOf(each)) {
+					const place = `${x},${y}`;
+					met.set(place, [...(met.get(place) ?? []), each]);
+				}
+			}
+			for (const creek of creeks) {
+				const [x, y] = endOf(creek);
+				const intoCreek = (met.get(`${x},${y}`) ?? []).some(
+					(other) => other !== creek && (other.halves.at(-1) ?? 0) >= (creek.halves.at(-1) ?? 0),
+				);
+				const intoRiver = shed.courses.some((river) =>
+					pointsOf(river).some(([rx, ry], k) => rx === x && ry === y && (river.halves[k] ?? 0) > 0),
+				);
+				expect(intoCreek || intoRiver || read.inlandAt(x, y) < 0, `${where}: ${x}, ${y}`).toBe(
+					true,
+				);
+			}
+		}
+	});
+
+	it('has creeks that never narrow downstream and are no wider than the river they join', () => {
+		for (const [where, , shed] of PLACES) {
+			for (const creek of creeksOf(shed)) {
+				for (let k = 1; k < creek.halves.length; k++) {
+					expect(creek.halves[k] ?? 0, where).toBeGreaterThanOrEqual(creek.halves[k - 1] ?? 0);
+				}
+				const [x, y] = endOf(creek);
+				for (const river of shed.courses) {
+					pointsOf(river).forEach(([rx, ry], k) => {
+						const riverHalfM = river.halves[k] ?? 0;
+						// A creek keeps its least width even where the river is thinner than that.
+						const leastM = (watercourseGenerator.marsh.creekMm * METERS_PER_MM) / 2;
+						if (rx !== x || ry !== y || riverHalfM <= 0) return;
+						expect(creek.halves.at(-1) ?? 0).toBeLessThanOrEqual(Math.max(riverHalfM, leastM));
+					});
+				}
+			}
+		}
 	});
 
 	it('is no river: what a name may hold on to leaves its water out', () => {
@@ -97,6 +172,19 @@ describe('a marsh', () => {
 	it('marks its own water, and no river’s, as held by a marsh', () => {
 		for (const each of standing(inlandShed)) expect(each.marsh).toBe(true);
 		for (const each of inlandShed.courses) expect(each.marsh).toBeUndefined();
+	});
+
+	it('is soaked under rain that leaves a lowland drier', () => {
+		const dry = watershedOn(groundOf({ lowland: disc(INLAND_AT) }));
+		const wetAt = ({ moisture }: Watershed) => {
+			if (!moisture) throw new Error('land has moisture');
+			const { cellM, originI, originJ, width, wetness } = moisture;
+			const i = Math.floor(INLAND_AT.x / cellM) - originI;
+			const j = Math.floor(INLAND_AT.y / cellM) - originJ;
+			return wetness[j * width + i] ?? 0;
+		};
+		expect(wetAt(inlandShed)).toBe(1);
+		expect(wetAt(dry)).toBeLessThan(0.9);
 	});
 
 	it('feeds streams: more water leaves it than leaves dry low ground', () => {
@@ -114,28 +202,34 @@ describe('a marsh', () => {
 		expect(widest(inlandShed)).toBeGreaterThan(widest(dry) * 1.2);
 	});
 
-	it('lets channels out into the sea, each past the shore by more than its width', () => {
+	it('lets creeks out into the sea, each past the shore by more than its width', () => {
 		const read = groundReader(coastal);
-		const mouths = standing(coastalShed).filter((each) => {
-			const [x, y] = pointsOf(each).at(-1) ?? [0, 0];
-			return read.inlandAt(x, y) < 0;
-		});
-		expect(mouths.length).toBeGreaterThan(0);
-		const clear = mouths.filter((each) => {
-			const [x, y] = pointsOf(each).at(-1) ?? [0, 0];
-			return read.inlandAt(x, y) < -(each.halves.at(-1) ?? 0) / coastal.cellM;
-		});
+		const creeks = creeksOf(shoreShed);
+		const mouths = creeks.filter((each) => read.inlandAt(...endOf(each)) < 0);
+		expect(mouths.length).toBeGreaterThan(3);
+		const clear = mouths.filter(
+			(each) => read.inlandAt(...endOf(each)) < -(each.halves.at(-1) ?? 0) / coastal.cellM,
+		);
 		// One in a narrow inlet ends in the middle of it, however near its shores are.
 		expect(clear.length).toBeGreaterThan(mouths.length * 0.8);
 	});
 
 	it('never lets water rise along its way, and keeps a pond level', () => {
-		for (const { levels, drops } of standing(coastalShed)) {
+		for (const each of standing(coastalShed)) {
+			const { levels, drops } = each;
 			for (let k = 1; k < levels.length; k++) {
 				expect(levels[k] ?? 0).toBeLessThanOrEqual(levels[k - 1] ?? 0);
 			}
 			expect(drops.every((drop) => drop === 0)).toBe(true);
+			if (isPond(each)) expect(new Set(levels).size).toBe(1);
 		}
+	});
+
+	it('has ponds but no creeks when its water has no way out', () => {
+		const shut = watershedOn(inland, new WatercourseCache(), RAINLESS);
+		expect(shut.courses).toEqual([]);
+		expect(creeksOf(shut)).toEqual([]);
+		expect(pondsOf(shut).length).toBeGreaterThan(20);
 	});
 
 	it('is kept as a fresh one is made, and stays the very water it was when another is painted', () => {

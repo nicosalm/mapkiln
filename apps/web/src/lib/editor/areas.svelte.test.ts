@@ -314,12 +314,12 @@ describe('painting an area', () => {
 });
 
 describe('what a stroke of the Area tool does', () => {
-	it('offers New, Add and Erase, the last two only with an area selected', async () => {
+	it('offers New, Add and Clear, the last two only with an area selected', async () => {
 		const editor = await world();
 		expect(modes(editor)).toEqual([
 			{ label: 'New', chosen: true, usable: true },
 			{ label: 'Add', chosen: false, usable: false },
-			{ label: 'Erase', chosen: false, usable: false },
+			{ label: 'Clear', chosen: false, usable: false },
 		]);
 		expect(editor.toolOptions(AREA)[1]?.disabledReason).toMatch(/Select an area/);
 		// A choice that cannot be made is not made.
@@ -333,7 +333,7 @@ describe('what a stroke of the Area tool does', () => {
 		editor.chooseToolOption(AREA, 2);
 		expect(modes(editor).map(({ chosen }) => chosen)).toEqual([false, false, true]);
 		editor.chooseToolOption(AREA, ZONE_MODES.length + 3);
-		expect(editor.zoneMode).toBe('erase');
+		expect(editor.zoneMode).toBe('clear');
 	});
 
 	it('starts afresh at New when another area is selected, or none', async () => {
@@ -343,9 +343,9 @@ describe('what a stroke of the Area tool does', () => {
 		editor.zoneMode = 'add';
 		editor.select(field);
 		expect(editor.zoneMode).toBe('new');
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		editor.select(field);
-		expect(editor.zoneMode).toBe('erase');
+		expect(editor.zoneMode).toBe('clear');
 		editor.select(undefined);
 		expect(editor.zoneMode).toBe('new');
 		editor.select(moor);
@@ -376,7 +376,7 @@ describe('what a stroke of the Area tool does', () => {
 		expect(editor.selectedId).toBe(field);
 		await derived(editor);
 		expect(await zoneAt(editor, beside)).toEqual([field]);
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		stroke(editor, EAST, FIELD_HALF_M / 2);
 		await derived(editor);
 		expect(await zoneAt(editor, EAST)).toEqual([]);
@@ -396,7 +396,7 @@ describe('what a stroke of the Area tool does', () => {
 	it('lists an area with no ground left as unplaced, and paints its ground back', async () => {
 		const editor = await world();
 		const field = await area(editor, EAST, 'Hyrule Field');
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		stroke(editor, EAST, FIELD_HALF_M * 2);
 		await derived(editor);
 		expect(editor.unplaced.map(({ name }) => name)).toEqual(['Hyrule Field']);
@@ -541,7 +541,7 @@ describe('an area among what is named', () => {
 		const placed = editor.places.get(field);
 		editor.tool = 'zone';
 		editor.select(field);
-		editor.zoneMode = 'erase';
+		editor.zoneMode = 'clear';
 		stroke(editor, put, 30_000);
 		await derived(editor);
 		const moved = editor.places.get(field);

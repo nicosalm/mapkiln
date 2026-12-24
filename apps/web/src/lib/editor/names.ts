@@ -24,6 +24,14 @@ export function isPainted(type: NamedType): type is PaintedType {
 	return PAINTED_TYPES.some((painted) => painted === type);
 }
 
+/**
+ * Whether a thing goes from the map with its name: one painted, put or drawn for its name. A name
+ * held by a seed goes alone, and the land, the forest or the river it named stays.
+ */
+export function goesWithName(type: NamedType): boolean {
+	return !isSeeded(type);
+}
+
 /** Whether a type of thing is put on the map at a point for its name: a settlement, a site. */
 export function isPoint(type: NamedType): type is PointKind {
 	return POINT_KINDS.some((kind) => kind === type);

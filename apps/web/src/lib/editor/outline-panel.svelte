@@ -31,7 +31,7 @@
 	import DetailsPanel from './details-panel.svelte';
 	import type { Editor, RouteListing } from './editor.svelte';
 	import MenuButton from './menu-button.svelte';
-	import { capitalized, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
+	import { capitalized, goesWithName, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
 	import { isOutlineOrder, KeptRows, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
 	import { ROUND_OUT_LABEL } from './round-out';
 	import { roundOutOf } from './round-out.svelte';
@@ -115,7 +115,7 @@
 		at: byDistance ? editor.pageOf(editor.standing(entity)) : undefined,
 		hidden: isHidden(entity),
 		renameLabel: `Rename ${entity.name}`,
-		removeLabel: `Remove the name ${entity.name}`,
+		removeLabel: `Remove the ${goesWithName(entity.type) ? editor.nounOfEntity(entity) : 'name'} ${entity.name}`,
 		selected: () => entity.id === editor.selectedId,
 		select: () => editor.reveal(entity.id),
 		center: () => editor.centerNamed(entity.id),

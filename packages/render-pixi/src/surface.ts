@@ -119,6 +119,11 @@ function float(value: number): string {
 	return Number.isInteger(value) ? `${value}.0` : String(value);
 }
 
+/** The shares of fields in leaf and in grain as a GLSL vector. */
+function shares({ leaf, grain }: { leaf: number; grain: number }): string {
+	return `vec2(${float(leaf)}, ${float(grain)})`;
+}
+
 const VERTEX = `#version 300 es
 precision highp float;
 in vec2 aPosition;
@@ -437,7 +442,8 @@ uniform vec3 uFlatDry;
 uniform vec3 uFlatCold;
 uniform vec3 uFlatHot;
 uniform vec4 uFields;
-uniform float uFieldsOpacity;
+// How strong the fields' colors are, then how far they take on the ground's in the cold and in the heat.
+uniform vec3 uFieldsTone;
 uniform vec3 uFieldLeaf;
 uniform vec3 uFieldGrain;
 uniform vec3 uFieldPlowed;
@@ -480,14 +486,36 @@ float unit(ivec2 cell, uint salt) {
 	return float(h >> ${32 - GRAIN.unitBits}) / ${float(2 ** GRAIN.unitBits)};
 }
 
+// The climate of ground this high at a cell: its warmth, how cold and how hot a climate that is,
+// and how wet the land is.
+vec4 climateAt(vec2 cell, float height) {
+	vec2 at = cell / uClimateFrame.zw - uClimateFrame.xy;
+	vec2 climate = textureLod(uClimate, at / vec2(textureSize(uClimate, 0)), 0.0).rg;
+	float warmth = climate.g - uCoolingPerM * height;
+	return vec4(
+		warmth,
+		1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x)),
+		smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z)),
+		climate.r
+	);
+}
+
+// The shares of fields in leaf and in grain, as \`cropShares\` in @map/scene.
+vec2 cropShares(vec4 climate) {
+	vec2 cool = mix(${shares(FIELDS.mild)}, ${shares(FIELDS.cold)}, climate.y);
+	vec2 warm = mix(${shares(FIELDS.hotDry)}, ${shares(FIELDS.hotWet)}, climate.w);
+	return mix(cool, warm, climate.z);
+}
+
 // Farmland and dunes, as \`fieldTonesAt\` and \`duneSlopeAt\` in @map/scene read them: how far a
 // point is in a field in leaf, in grain or plowed, and on a hedge; and how steeply a dune climbs.
-vec4 fieldTones(vec2 cell, float density, float pixelCells, vec2 texel) {
+vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 texel) {
 	float district = uFields.x;
 	float shortCells = uFields.z;
 	float thin = smooth01(density / ${float(FIELDS.thin)});
 	float detail = clamp((${float(FIELDS.fadeFromPixelsPerField)} - pixelCells / shortCells) / ${float(FIELDS.fadeRange)}, 0.0, 1.0);
-	vec4 averaged = density * thin * (1.0 - detail) * vec4(${float(FIELDS.leaf)}, ${float(FIELDS.grain)}, ${float(1 - FIELDS.leaf - FIELDS.grain)}, 0.0);
+	vec2 around = cropShares(climate);
+	vec4 averaged = density * thin * (1.0 - detail) * vec4(around, 1.0 - around.x - around.y, 0.0);
 	if (detail <= 0.0) return averaged;
 	vec2 p = cell / district;
 	ivec2 own = ivec2(floor(p));
@@ -526,11 +554,14 @@ vec4 fieldTones(vec2 cell, float density, float pixelCells, vec2 texel) {
 	float u = dot(from, along) / longCells + shift;
 	float column = floor(u);
 	vec2 middle = at * district + along * (column + 0.5 - shift) * longCells + across * (row + 0.5) * shortCells;
-	if (-texture(uGround, (middle - uTileCell + ${float(SURFACE_MARGIN)}) * texel).b < ${float(FIELDS.worked)}) return averaged;
+	vec4 there = texture(uGround, (middle - uTileCell + ${float(SURFACE_MARGIN)}) * texel);
+	if (-there.b < ${float(FIELDS.worked)}) return averaged;
 	float edge = min(min(min(u - column, column + 1.0 - u) * longCells, min(v - row, row + 1.0 - v) * shortCells), border);
 	float crop = unit(best * ${FIELDS.perDistrict} + ivec2(int(column), int(row)), ${FIELDS.saltCrop}u);
 	float near = thin * detail;
-	vec3 kind = crop < ${float(FIELDS.leaf)} ? vec3(1.0, 0.0, 0.0) : crop < ${float(FIELDS.leaf + FIELDS.grain)} ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+	// A whole field grows what suits the climate at its middle.
+	vec2 grown = cropShares(climateAt(middle, there.r));
+	vec3 kind = crop < grown.x ? vec3(1.0, 0.0, 0.0) : crop < grown.x + grown.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
 	return averaged + near * vec4(kind, clamp((uFields.w * 0.5 - edge) / pixelCells + 0.5, 0.0, 1.0));
 }
 
@@ -584,9 +615,9 @@ vec3 realmColor(float number) {
 
 // Whose land a point is, by the four samples round it: \`realmBetween\` in @map/scene, line for
 // line. Each sample holds how far the nearest edge of any territory lies (r), who holds it
-// (g), whether that edge runs overland (b) and its holder's color (a). x: the color of the
-// realm the point is; y: how far inside that realm's edge it lies; z: 1 where the edge runs
-// overland.
+// (g), how much farther the nearest edge that runs overland lies (b) and its holder's color (a).
+// x: the color of the realm the point is; y: how far inside that realm's edge it lies; z: how far
+// off the nearest edge that runs overland lies.
 vec3 realmAt(vec2 at) {
 	vec2 between = at - 0.5;
 	ivec2 first = ivec2(floor(between));
@@ -603,11 +634,10 @@ vec3 realmAt(vec2 at) {
 	);
 	vec4 edges = vec4(northWest.r, northEast.r, southWest.r, southEast.r);
 	vec4 holders = vec4(northWest.g, northEast.g, southWest.g, southEast.g);
-	vec4 overland = vec4(northWest.b, northEast.b, southWest.b, southEast.b);
+	vec4 toBorder = vec4(northWest.b, northEast.b, southWest.b, southEast.b);
 	vec4 colors = vec4(northWest.a, northEast.a, southWest.a, southEast.a);
 	float inside = ${float(NOWHERE_INSIDE)};
 	float color = 0.0;
-	int nearest = 0;
 	for (int c = 0; c < 4; c++) {
 		// A sample of another holder counts as that far outside this one's ground.
 		vec4 sides = vec4(equal(holders, vec4(holders[c]))) * 2.0 - 1.0;
@@ -616,9 +646,8 @@ vec3 realmAt(vec2 at) {
 			inside = depth;
 			color = colors[c];
 		}
-		if (weights[c] > weights[nearest]) nearest = c;
 	}
-	return vec3(color, inside, overland[nearest]);
+	return vec3(color, inside, max(inside, 0.0) + dot(weights, toBorder));
 }
 
 void main() {
@@ -749,12 +778,11 @@ void main() {
 	// Steep ground sheds snow: by the slope of the ground itself, as it is lit.
 	float steep = length(vec2(east, south));
 	// The climate here: how wet the land is, and how warm, which is colder the higher it stands.
-	vec2 climateAt = cell / uClimateFrame.zw - uClimateFrame.xy;
-	vec2 climate = textureLod(uClimate, climateAt / vec2(textureSize(uClimate, 0)), 0.0).rg;
-	float wetness = climate.r;
-	float warmth = climate.g - uCoolingPerM * ground.r;
-	float cold = 1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x));
-	float hot = smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z));
+	vec4 climate = climateAt(cell, ground.r);
+	float warmth = climate.x;
+	float cold = climate.y;
+	float hot = climate.z;
+	float wetness = climate.w;
 
 	float density = ground.b;
 	float canopy = 0.0;
@@ -821,7 +849,7 @@ void main() {
 	}
 
 	vec4 fields = vec4(0.0);
-	if (WORKED && ground.b < 0.0) fields = fieldTones(cell, -ground.b, pixelCells, texel);
+	if (WORKED && ground.b < 0.0) fields = fieldTones(cell, -ground.b, climate, pixelCells, texel);
 	float sand = WORKED ? max(0.0, -ground.a) : 0.0;
 	if (WORKED && sand > 0.0) {
 		vec2 climb = uDunesShape.y * sand * duneSlope(cell, pixelCells) * uDunesShape.zw;
@@ -893,14 +921,18 @@ void main() {
 	color = mix(color, low, uFlat.a * max(0.0, ground.a));
 	if (WORKED && sand > 0.0) color = mix(color, uDunes.rgb, uDunes.a * smooth01(sand));
 	if (WORKED && ground.b < 0.0) {
-		color = mix(color, uFieldLeaf, uFieldsOpacity * fields.x);
-		color = mix(color, uFieldGrain, uFieldsOpacity * fields.y);
-		color = mix(color, uFieldPlowed, uFieldsOpacity * fields.z);
-		color = mix(color, uFieldHedge, uFieldsOpacity * fields.w);
+		float strength = uFieldsTone.x * (1.0 - uFieldsTone.y * cold) * (1.0 - uFieldsTone.z * hot);
+		color = mix(color, uFieldLeaf, strength * fields.x);
+		color = mix(color, uFieldGrain, strength * fields.y);
+		color = mix(color, uFieldPlowed, strength * fields.z);
 	}
 	float snow = smooth01((uSnowAt.x - warmth) / uSnowAt.y)
 		* (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
 	color = mix(color, uSnow.rgb, uSnow.a * snow);
+	// Hedges stand out of the snow that covers their fields.
+	if (WORKED && ground.b < 0.0) {
+		color = mix(color, uFieldHedge, uFieldsTone.x * fields.w * (1.0 - ${float(1 - FIELDS.hedgeInSnow)} * snow));
+	}
 	vec3 trees = mix(mix(uCanopyDry, mix(uCanopy.rgb, uCanopyHot, hot), wetness), uCanopyCold, cold);
 	color = mix(color, trees, uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
@@ -927,10 +959,8 @@ void main() {
 				+ uRealmBand.z * clamp((uRealmBand.w - inside) / pixelCells + 0.5, 0.0, 1.0);
 			shown = mix(shown, realmColor(held.x), band * land);
 		}
-		if (held.z > 0.5) {
-			float border = clamp((uRealmLineCells * 0.5 - inside) / pixelCells + 0.5, 0.0, 1.0);
-			shown = mix(shown, uRealmLine.rgb, uRealmLine.a * border * land);
-		}
+		float border = clamp((uRealmLineCells * 0.5 - held.z) / pixelCells + 0.5, 0.0, 1.0);
+		shown = mix(shown, uRealmLine.rgb, uRealmLine.a * border * land);
 	}
 	finalColor = vec4(shown, 1.0);
 }`;
@@ -1151,19 +1181,20 @@ function riverTexture(rivers: TileRivers | undefined): BufferImageSource {
 
 /**
  * Whose land a tile's ground is, as a texture: for each sample, how far the nearest edge of
- * any territory lies, who holds it, whether that edge runs overland, and its holder's color;
+ * any territory lies, who holds it, how much farther the nearest edge that runs overland lies,
+ * and its holder's color;
  * a single texel of no one's land when the tile has no realms.
  */
 function realmTexture(realms: TileRealms | undefined): BufferImageSource {
 	const side = realms ? S : 1;
 	const texels = new Uint16Array(side * side * RGBA);
 	if (realms) {
-		const { holders, colors, edges, overland } = realms;
+		const { holders, colors, edges, toBorder } = realms;
 		for (let k = 0; k < holders.length; k++) {
 			const holder = holders[k] ?? 0;
 			texels[k * RGBA] = toHalf(edges[k] ?? 0);
 			texels[k * RGBA + 1] = toHalf(holder);
-			texels[k * RGBA + 2] = toHalf(overland[k] ?? 0);
+			texels[k * RGBA + 2] = toHalf(toBorder[k] ?? 0);
 			texels[k * RGBA + 3] = toHalf(holder > 0 ? (colors[holder - 1] ?? 0) : 0);
 		}
 	}
@@ -1284,7 +1315,7 @@ export class SurfaceRenderer {
 		uFlatCold: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFlatHot: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFields: { value: new Float32Array(4), type: 'vec4<f32>' },
-		uFieldsOpacity: { value: 0, type: 'f32' },
+		uFieldsTone: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFieldLeaf: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFieldGrain: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFieldPlowed: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -1423,7 +1454,7 @@ export class SurfaceRenderer {
 			fields.shortM / cellM,
 			fields.hedgeM / cellM,
 		]);
-		uniforms.uFieldsOpacity = fields.opacity;
+		uniforms.uFieldsTone.set([fields.opacity, fields.coldCast, fields.hotCast]);
 		uniforms.uFieldLeaf.set(rgb(palette[fields.leaf]));
 		uniforms.uFieldGrain.set(rgb(palette[fields.grain]));
 		uniforms.uFieldPlowed.set(rgb(palette[fields.plowed]));

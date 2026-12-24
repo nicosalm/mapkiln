@@ -9,9 +9,10 @@ import type { ClimateGenerator, WatercourseGenerator } from '@map/packs';
 import { type Bounds, MOUTH, SURFACE_TILE_CELLS } from '@map/scene';
 import { cosSin, Fingerprint, hash2, hashString, noise3, toUnit } from '@map/shared';
 import { distance, type WorldFrame } from '../geometry';
-import { depthInside } from '../grid';
+import { depthInside, placeOf } from '../grid';
 import { clamp01, smoothstep } from '../math';
 import { latitudeAt, rainBeltAt } from './climate';
+import { heading, through } from './curve';
 import { groundReader, type Heights, type HeightTile } from './heightfield';
 import { MarshCache, marshWater } from './marsh';
 import { type Moisture, moistureField, moisturePatches, PatchCache } from './moisture';
@@ -509,33 +510,6 @@ function drainage(nodes: Nodes): { down: Int32Array; reached: number[] } {
 	return { down, reached };
 }
 
-/** Tiles are told apart by one number: no world is this many tiles across. */
-const TILE_PLACE_SPAN = 2 ** 20;
-
-/** A tile's place among the tiles as one number, for keeping tiles in a set without naming each. */
-function tilePlace(ti: number, tj: number): number {
-	return (ti + TILE_PLACE_SPAN / 2) * TILE_PLACE_SPAN + tj + TILE_PLACE_SPAN / 2;
-}
-
-/** A point on a smooth curve through four points in turn, between the middle two. */
-function through(p0: number, p1: number, p2: number, p3: number, t: number): number {
-	return (
-		HALF *
-		(2 * p1 +
-			(p2 - p0) * t +
-			(2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
-			(3 * p1 - p0 - 3 * p2 + p3) * t * t * t)
-	);
-}
-
-/** How fast that curve moves at the same place: its heading. */
-function heading(p0: number, p1: number, p2: number, p3: number, t: number): number {
-	return (
-		HALF *
-		(p2 - p0 + 2 * (2 * p0 - 5 * p1 + 4 * p2 - p3) * t + 3 * (3 * p1 - p0 - 3 * p2 + p3) * t * t)
-	);
-}
-
 /**
  * Between two nodes a course is moved to one side. The move is level and still at either
  * node, so the course stays smooth through its nodes and still passes exactly through them.
@@ -765,7 +739,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 	/** What each tile of the ground was computed from, by the tile's place as one number. */
 	const tilePrints = new Map<number, string>();
 	for (const tile of ground.tiles.values()) {
-		tilePrints.set(tilePlace(tile.ti, tile.tj), tile.fingerprint);
+		tilePrints.set(placeOf(tile.ti, tile.tj), tile.fingerprint);
 	}
 	/**
 	 * A digest of everything the drawing of a course reads: its nodes, where they stand once
@@ -798,7 +772,7 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 					ti <= Math.floor((x + readReachM) / tileM);
 					ti++
 				) {
-					tiles.add(tilePlace(ti, tj));
+					tiles.add(placeOf(ti, tj));
 				}
 			}
 		});
@@ -946,7 +920,10 @@ export function watercourses(input: WatercourseInput, cache: WatercourseCache): 
 	const watershed = {
 		courses,
 		water: marsh.length > 0 ? [...courses, ...marsh] : courses,
-		moisture: moistureField(ground.sea, rain, generator, metersPerMm, patches),
+		moisture: moistureField(ground.sea, rain, generator, metersPerMm, {
+			patches,
+			marsh: nodes.marsh,
+		}),
 	};
 	cache.last = { ground, key, watershed };
 	return watershed;

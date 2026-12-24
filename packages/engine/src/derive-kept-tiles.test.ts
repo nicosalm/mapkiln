@@ -56,7 +56,7 @@ function showsTheSame(one: SurfaceItem, other: SurfaceItem): boolean {
 		sameField(one.realms?.holders, other.realms?.holders) &&
 		sameField(one.realms?.colors, other.realms?.colors) &&
 		sameField(one.realms?.edges, other.realms?.edges) &&
-		sameField(one.realms?.overland, other.realms?.overland)
+		sameField(one.realms?.toBorder, other.realms?.toBorder)
 	);
 }
 

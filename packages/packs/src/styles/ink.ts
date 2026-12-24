@@ -89,20 +89,22 @@ const DOT_MM = 0.001;
 /**
  * A road is a pale track between two edges in the marks' ink, told by them from a coast, a
  * river and a trail (Nico's pick of four renders, 2026-12-21); a trail is a fine line in dashes
- * on a rim of paper. Over a lake or the sea a road runs in dashes of ink and a trail in sparse dots.
+ * on a rim of paper. A road's two edges together have as much ink as a trail's line, and both
+ * routes are about the same width. Over a lake or the sea a road runs in dashes of ink and a trail in sparse dots.
  * A railroad is a fine line with ties across it (Nico's pick of three renders, 2026-12-21), and a
- * sea lane a fine line of short dashes in the water's ink.
+ * sea lane a line of dashes in the water's ink, let through by the water: over shallows and deep
+ * alike it is quieter than the names and the coast (2026-12-23).
  */
 const ROUTES: Record<string, LineStyle> = {
 	road: {
 		widthMm: 0.18,
 		color: 'symbol-halo',
-		rim: { widthMm: 0.1, color: 'symbol' },
+		rim: { widthMm: 0.06, color: 'symbol' },
 		afloat: {
 			dashMm: [0.5, 0.4],
-			widthMm: 0.17,
+			widthMm: 0.14,
 			color: 'symbol',
-			rim: { widthMm: 0.1, color: 'symbol-halo' },
+			rim: { widthMm: 0.08, color: 'symbol-halo' },
 		},
 	},
 	trail: {
@@ -120,10 +122,11 @@ const ROUTES: Record<string, LineStyle> = {
 		afloat: { dashMm: [0.5, 0.4] },
 	},
 	'sea-lane': {
-		widthMm: 0.14,
+		widthMm: 0.16,
 		color: 'water-ink',
+		opacity: 0.55,
 		onlyAfloat: true,
-		afloat: { dashMm: [0.8, 0.6] },
+		afloat: { dashMm: [1.1, 0.7] },
 	},
 };
 
@@ -338,6 +341,8 @@ export const inkStyle: StylePack = {
 			plowed: 'field-plowed',
 			hedge: 'field-hedge',
 			opacity: 0.8,
+			coldCast: 0.35,
+			hotCast: 0,
 			districtMm: 4.2,
 			longMm: 1.15,
 			shortMm: 0.6,
