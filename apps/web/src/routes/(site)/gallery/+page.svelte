@@ -104,7 +104,7 @@
 		<h2 id="listing" class={H2}>Listing a world</h2>
 		<div class="flex flex-col gap-4">
 			<p class="text-fg text-lg leading-relaxed text-pretty">
-				List one of the worlds you own from its share settings and show it in the Worlds gallery.
+				To list a world, open its Share dialog and set Visibility to Gallery.
 			</p>
 		</div>
 	</section>

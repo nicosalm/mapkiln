@@ -977,7 +977,7 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await expect(page.getByRole('radio', { name: 'Select' })).toBeChecked();
 	await expect(page.getByRole('radio', { name: 'Cover' })).toHaveCount(0);
 	const outline = page.getByRole('region', { name: 'Outline' });
-	await expect(outline.getByText(/Nothing is named yet/)).toBeVisible();
+	await expect(outline.getByText(/There are no names yet/)).toBeVisible();
 	await page.mouse.move(cx + WEST_PX, cy);
 	await expect(cueOf(page)).toHaveText('Name this forest');
 	await page.mouse.move(cx, cy + 80);
@@ -1578,7 +1578,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	// A stroke that takes in no land founds nothing, and says so.
 	const untouched = await revision(canvas);
 	await drawLoopAt(page, cx + AT_SEA_PX, cy, AT_SEA_RADIUS_PX);
-	await expect(page.getByText(/No land there for a realm to hold/)).toBeVisible();
+	await expect(page.getByText(/A realm must be on land/)).toBeVisible();
 	await expect(field).toHaveCount(0);
 	expect(await revision(canvas)).toBe(untouched);
 

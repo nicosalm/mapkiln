@@ -147,6 +147,6 @@ describe('sign-in flow', () => {
 			error: { code: 'mfa_verification_failed' },
 		});
 		await flow.verifySecondFactor('000000');
-		expect(flow.error).toMatch(/not right/);
+		expect(flow.error).toMatch(/incorrect/);
 	});
 });

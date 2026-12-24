@@ -192,7 +192,7 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await appCode.fill(authenticatorCode(key, WRONG_STEPS_AHEAD));
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(
-		page.getByText('That code is not right. Check your authenticator app and try again.'),
+		page.getByText('That code is incorrect. Check your authenticator app and try again.'),
 	).toBeVisible();
 	await appCode.fill(authenticatorCode(key));
 	await page.getByRole('button', { name: 'Sign in' }).click();

@@ -62,37 +62,37 @@
 	const QUESTIONS = [
 		{
 			q: 'Do I need an account?',
-			a: 'Not to start. You can open the editor and make a world straight away, and it is kept on that computer. Sign up to keep your worlds in the cloud, open them anywhere and share them. Worlds you made before signing up come with you.',
+			a: 'No. You can start drawing without an account, and your world will be saved on your computer. Sign up to save your worlds to the cloud and share them with others.',
 			link: { label: 'Sign up', href: SIGN_IN_PATH },
 		},
 		{
 			q: 'What happens if I cancel?',
-			a: `Supporter runs until the end of the period you paid for. Your worlds stay, and stay editable. Past the free plan’s limits you can’t make a new world or invite a new editor until you are under them, and history older than ${TIER_ENTITLEMENTS.free.historyDays} days is hidden.`,
+			a: `You keep Supporter until the end of your billing period, and then you move to the free plan. You keep all of your worlds and can still edit them. The free plan’s limits apply to new worlds and new editors, and you can view the last ${TIER_ENTITLEMENTS.free.historyDays} days of history.`,
 		},
 		{
-			q: 'Do the people I invite have to pay?',
-			a: 'No. Only a world’s owner pays.',
+			q: 'Do collaborators need to pay?',
+			a: 'No. The people you invite can view or edit your world for free.',
 		},
 		{
-			q: 'What does commercial use cover?',
-			a: 'Selling what you export or work that includes it, using it in work you are paid for, and using it to promote a business. What you export while you hold Supporter keeps its commercial license after the plan ends, unless that charge is refunded.',
+			q: 'What is included in commercial use?',
+			a: 'You can sell your maps, use them in paid work and use them to promote a business. Maps you export with Supporter keep their commercial license after you cancel.',
 		},
 		{
 			q: 'Is tax included?',
-			a: 'Yes. The price shown is the price you pay. Stripe sells Supporter as the merchant of record and collects sales tax or VAT where it applies.',
+			a: 'Yes. Prices include sales tax and VAT where applicable.',
 		},
 		{
-			q: 'Can I get my money back?',
-			a: 'Yes. A charge is refunded in full if you ask within 30 days of it.',
+			q: 'Can I get a refund?',
+			a: 'Yes. You can request a full refund within 30 days of a charge.',
 		},
 		{
 			q: 'How do I cancel?',
-			a: 'In Manage billing, in account settings. Supporter renews each month or year until you cancel it.',
+			a: 'You can cancel at any time under Manage billing in your account settings. Your subscription renews automatically each month or year until you cancel.',
 			link: { label: 'account settings', href: ACCOUNT_PATH },
 		},
 		{
-			q: 'Is there a price for schools?',
-			a: 'Teachers and nonprofits can ask for a code. Students 13 and over join their teacher’s worlds as editors for free, and younger students can use MapKiln without an account.',
+			q: 'Do you offer education or nonprofit discounts?',
+			a: 'Yes. Teachers and nonprofits can request free access to Supporter. We don’t offer individual student discounts, but the free plan includes every tool, style and typeface.',
 		},
 	];
 
@@ -123,7 +123,7 @@
 <SiteBand labelledBy="plans" class="flex flex-col gap-5 py-10">
 	<div class="flex flex-col gap-2">
 		<h2 id="plans" class="{H2} {BELOW_BAR_SCROLL}">Plans</h2>
-		<p class="text-fg-muted">Prices include tax. Editors and viewers of your worlds never pay.</p>
+		<p class="text-fg-muted">Prices include tax, and the people you invite can view or edit for free.</p>
 	</div>
 	<div class="grid gap-4 font-sans md:grid-cols-2">
 		{#each TIERS as tier, t (tier.id)}
@@ -168,7 +168,7 @@
 	<div class="flex flex-col gap-6">
 		<QuestionList items={QUESTIONS} />
 		<p class="text-fg-muted">
-			The <a href="/license" class={TEXT_LINK}>license</a> says what you may do with what you export.
+			See the <a href="/license" class={TEXT_LINK}>license</a> for details on using your exported maps.
 		</p>
 	</div>
 </SiteBand>

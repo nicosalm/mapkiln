@@ -413,7 +413,7 @@ const NEEDS_A_ZONE =
 	'Select an area first: click its name in the outline, or the area itself with Select.';
 const NEEDS_A_POLITY =
 	'Select a {noun} first: click its name in the outline, or the {noun} itself with Select.';
-const NO_LAND_FOR_A_POLITY = 'No land there for a {noun} to hold. Paint over land to found one.';
+const NO_LAND_FOR_A_POLITY = 'A {noun} must be on land. Paint over land to create one.';
 const NO_WATER_FOR_A_ROUTE = 'A {noun} must cross water. Draw it across a sea or a lake.';
 const NOT_KEPT_HERE = {
 	title: 'Could not save changes in this browser',

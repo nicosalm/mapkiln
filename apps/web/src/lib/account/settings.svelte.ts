@@ -174,7 +174,7 @@ export function websiteOf(typed: string): { website: string | null } | 'invalid'
 
 export const WEBSITE_INVALID = `Enter a web address, such as example.com, of up to ${WEBSITE_MAX_LENGTH} characters.`;
 
-const WRONG_CODE = 'That code is not right. Check your authenticator app and try again.';
+const WRONG_CODE = 'That code is incorrect. Check your authenticator app and try again.';
 /** How the authenticator app is named among the account's factors; Supabase wants one name each. */
 const AUTHENTICATOR_NAME = 'Authenticator app';
 /**

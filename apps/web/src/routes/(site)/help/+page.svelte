@@ -23,6 +23,7 @@
 	import { TOOLS, type ToolDef, toolHint, toolLabel } from '#lib/editor/tools.js';
 	import { IMAGE_SIZES } from '#lib/export/sizes.js';
 	import { PAGE_CARD } from '#lib/styles/surfaces.js';
+	import { START_LABELS } from '#lib/worlds/start-labels.js';
 
 	const HELP = '/help';
 	const SECTIONS = [
@@ -84,12 +85,12 @@
 			draw the outline of a coast. Close the shape, and it will be filled automatically.
 		</p>
 		<p>
-			MapKiln then draws the coast, the rivers that drain the land and its relief. Paint a range with the Relief tool
-			and the rivers change course round it.
+			Coasts, rivers and relief will appear as you paint. Use the Relief tool to add mountains, and the rivers
+			will change course around them.
 		</p>
 		<p>
-			New world on <a href={WORLDS_PATH}>Your worlds</a> can begin with a starter continent instead. It is generated from
-			the world’s seed and made of ordinary strokes, so any part of it can be painted over.
+			You can also start with a generated continent and edit any part of it. On <a href={WORLDS_PATH}>Your
+			worlds</a>, click New world and choose {START_LABELS.starter}.
 		</p>
 		<p>The editor works in stages, chosen at the top of the page.</p>
 		<div class={TERMS}>
@@ -104,8 +105,8 @@
 			</dl>
 		</div>
 		<p>
-			A world started without an account is kept in this browser. Sign in and it moves to your account, where it is saved
-			as you work.
+			Without an account, your worlds are saved in your browser. When you sign in, they will be added to your
+			account and saved automatically.
 		</p>
 		<p>The editor needs a screen larger than a phone’s and a mouse or pen.</p>
 	</PolicySection>
@@ -137,9 +138,9 @@
 		</p>
 		<p>
 			Every name has Details, a page beside the Outline with a description and facts such as its population or its
-			ruler. The arrow at a row’s left opens them, as does <ShortcutHint binding={SHORTCUTS.details} /> for the name
-			under the pointer or the one selected. Where nothing is written in them yet, a + in the arrow’s place opens them
-			ready to write in. Press Edit to change the name as well, or to make a village a town or a road a trail.
+			ruler. Click the arrow beside a name to open its Details, or select the name and press
+			<ShortcutHint binding={SHORTCUTS.details} />. If a name has no Details yet, click + to add them. Press Edit
+			to change the name as well, or to make a village a town or a road a trail.
 		</p>
 		<p>
 			In a description, type @ to mention another name on the map: the mention links to that name’s Details. Write
@@ -167,8 +168,7 @@
 
 	<PolicySection id="settings" title="World settings">
 		<p>
-			In Terrain, World settings set the world’s {settingGroups}. Each says what it changes, and Reset puts it back to its
-			default.
+			In Terrain, World settings set the world’s {settingGroups}. Click Reset to restore a setting to its default.
 		</p>
 	</PolicySection>
 
@@ -188,8 +188,9 @@
 			Style. The legend lists the kinds of settlement and route the map uses.
 		</p>
 		<p>
-			The Free plan exports images up to {largestPng(TIER_ENTITLEMENTS.free)}. SVG and {largestPng(TIER_ENTITLEMENTS.supporter)} come with Supporter. Exports follow the world owner’s plan,
-			whoever exports. What you may do with an export is set out in the <a href="/license">License</a>.
+			The Free plan exports images up to {largestPng(TIER_ENTITLEMENTS.free)}. SVG and
+			{largestPng(TIER_ENTITLEMENTS.supporter)} come with Supporter. Export options depend on the world owner’s
+			plan. See the <a href="/license">License</a> for details on using your exported maps.
 		</p>
 		<p>
 			Export backup saves the world itself as a .world file. Import on <a href={WORLDS_PATH}>Your worlds</a> opens such a
@@ -207,7 +208,7 @@
 			Set Visibility to Link to let anyone with the link view the world and the descriptions of its places, even without
 			an account. Set it to Gallery to list the world in the <a href="/gallery">gallery</a> as well.
 		</p>
-		<p>Only a world’s owner pays for a plan. Editors and viewers never do.</p>
+		<p>The people you invite can view or edit for free.</p>
 		<p>
 			History, in the top bar, lists the changes you made since opening the world. Select one to go to it. If you undo and
 			then make another change, the changes you undid stay in the list as a branch. Changes other people make are listed

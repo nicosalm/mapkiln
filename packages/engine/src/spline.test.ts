@@ -3,8 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { splineThrough } from './spline';
 
 const STEP = 1;
-/** How much a bend may change over a step, in radians for each unit of length: a corner's is ten times this. */
-const MOST_CHANGE = 0.06;
 /** Knots far enough apart, of a line that never doubles back on itself. */
 const knots = fc
 	.array(
@@ -24,17 +22,18 @@ const knots = fc
 		return { xs, ys };
 	});
 
-/** How far the way turns at each point of a line but its ends, in radians for each unit of length. */
-function bends(xs: readonly number[], ys: readonly number[]): number[] {
-	return xs.slice(1, -1).map((x, k) => {
-		const [beforeX, beforeY] = [x - (xs[k] ?? 0), (ys[k + 1] ?? 0) - (ys[k] ?? 0)];
-		const [afterX, afterY] = [(xs[k + 2] ?? 0) - x, (ys[k + 2] ?? 0) - (ys[k + 1] ?? 0)];
-		const turn = Math.atan2(
-			beforeX * afterY - beforeY * afterX,
-			beforeX * afterX + beforeY * afterY,
-		);
-		return turn / ((Math.hypot(beforeX, beforeY) + Math.hypot(afterX, afterY)) / 2);
-	});
+/**
+ * How one coordinate of a curve leaves a knot, along the span on one side of it: its slope and its
+ * bend there. Between two knots the curve is a cubic, whose second difference is its bend and
+ * changes evenly, so both come out exact from the points beside the knot, whatever the shape.
+ */
+function leaving(values: readonly number[], knot: number, side: 1 | -1, step: number) {
+	const value = (k: number) => values[knot + side * k] ?? 0;
+	const bendAt = (k: number) => (value(k - 1) - 2 * value(k) + value(k + 1)) / (step * step);
+	const change = bendAt(2) - bendAt(1);
+	const bend = bendAt(1) - change;
+	const slope = (value(1) - value(0)) / step - step * (bend / 2 + change / 6);
+	return { slope: side * slope, bend };
 }
 
 describe('a spline', () => {
@@ -51,13 +50,28 @@ describe('a spline', () => {
 		);
 	});
 
-	it('bends smoothly: from one step to the next its bend hardly changes, at a knot as anywhere', () => {
+	// Regression: this held the bend's change over a step under a fixed limit, which the sharpest
+	// zigzags drawn at random passed now and then.
+	it('has no corner: it leaves each knot as it came, in slope and in bend, and is straight at its ends', () => {
 		fc.assert(
 			fc.property(knots, ({ xs, ys }) => {
 				const curve = splineThrough(xs, ys, STEP);
-				const bent = bends(curve.xs, curve.ys);
-				for (let k = 1; k < bent.length; k++) {
-					expect(Math.abs((bent[k] ?? 0) - (bent[k - 1] ?? 0))).toBeLessThan(MOST_CHANGE);
+				const last = xs.length - 1;
+				/** How far apart the points of a span are, along the line between its two knots. */
+				const steps = xs.slice(1).map((x, k) => {
+					const span = Math.hypot(x - (xs[k] ?? 0), (ys[k + 1] ?? 0) - (ys[k] ?? 0));
+					return span / ((curve.knots[k + 1] ?? 0) - (curve.knots[k] ?? 0));
+				});
+				for (const values of [curve.xs, curve.ys]) {
+					const beside = (k: number, side: 1 | -1) =>
+						leaving(values, curve.knots[k] ?? 0, side, steps[side === 1 ? k : k - 1] ?? 0);
+					for (let k = 1; k < last; k++) {
+						const [before, after] = [beside(k, -1), beside(k, 1)];
+						expect(after.slope).toBeCloseTo(before.slope, 8);
+						expect(after.bend).toBeCloseTo(before.bend, 8);
+					}
+					expect(beside(0, 1).bend).toBeCloseTo(0, 8);
+					expect(beside(last, -1).bend).toBeCloseTo(0, 8);
 				}
 			}),
 		);

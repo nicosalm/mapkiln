@@ -53,7 +53,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Delete your account?</AlertDialog.Title>
 			<AlertDialog.Description>
-				The worlds you own are deleted for everyone, those in the trash included, and you leave the worlds others shared with you. This cannot be undone. Export everything first to keep your worlds as files.
+				This will permanently delete all of your worlds, including any in the trash, and remove you from worlds that others shared with you. This cannot be undone. Export everything first to keep your worlds as files.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>

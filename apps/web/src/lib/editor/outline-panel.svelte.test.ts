@@ -83,7 +83,7 @@ describe('outline panel', () => {
 	it('says how to name something while nothing is named', async () => {
 		await shown();
 		await expect.element(panel()).toBeVisible();
-		await expect.element(page.getByText(/Nothing is named yet/)).toBeVisible();
+		await expect.element(page.getByText(/There are no names yet/)).toBeVisible();
 		expect(page.getByRole('listitem').elements()).toHaveLength(0);
 	});
 
@@ -115,7 +115,7 @@ describe('outline panel', () => {
 		await name(editor, EAST, 'Ashenwood');
 		await name(editor, BARE, 'Aldmark');
 		await name(editor, OPEN_SEA, 'The Sundering Sea');
-		await expect.element(page.getByText(/Nothing is named yet/)).not.toBeInTheDocument();
+		await expect.element(page.getByText(/There are no names yet/)).not.toBeInTheDocument();
 		const headings = page
 			.getByRole('heading', { level: 3 })
 			.elements()
@@ -157,7 +157,7 @@ describe('outline panel', () => {
 		(row('Mirkwood').element() as HTMLElement).focus();
 		await userEvent.keyboard('{Delete}');
 		expect(editor.entities).toEqual([]);
-		await expect.element(page.getByText(/Nothing is named yet/)).toBeVisible();
+		await expect.element(page.getByText(/There are no names yet/)).toBeVisible();
 	});
 
 	it('renames and removes a name by its row’s buttons, which the keyboard reaches after it', async () => {
@@ -594,7 +594,7 @@ describe('outline panel, where the world is only viewed', () => {
 		const editor = await shown();
 		editor.stage = 'view';
 		await expect
-			.element(page.getByText(/Nothing is named yet\. Names are given in Places\./))
+			.element(page.getByText(/There are no names yet\. Open Places to add one\./))
 			.toBeVisible();
 	});
 
@@ -608,7 +608,7 @@ describe('outline panel, where the world is only viewed', () => {
 		const editor = new Editor({ ...testWorld(), room }, immediateEngine);
 		editor.stage = 'view';
 		render(EditorPart, { component: OutlinePanel, editor });
-		await expect.element(page.getByText('Nothing is named yet.', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('There are no names yet.', { exact: true })).toBeVisible();
 	});
 
 	it('lists the same names, to select and bring into view, with nothing to change them by', async () => {
@@ -646,8 +646,10 @@ describe('outline panel, where the world is only viewed', () => {
 		editor.stage = 'view';
 		await expect.element(group('Unplaced')).toBeVisible();
 		await expect.element(page.getByText('No cover where it was.')).toBeVisible();
-		await expect.element(page.getByText(/What these named is gone from the map\./)).toBeVisible();
-		await expect.element(page.getByText(/Place a name on another/)).not.toBeInTheDocument();
+		await expect
+			.element(page.getByText(/The places with these names were removed from the map\./))
+			.toBeVisible();
+		await expect.element(page.getByText(/Click Place or Paint/)).not.toBeInTheDocument();
 		await expect.element(button('Place Greywood')).not.toBeInTheDocument();
 		await expect.element(button('Remove the name Greywood')).not.toBeInTheDocument();
 		expect(editor.entity(id)?.name).toBe('Greywood');
@@ -656,7 +658,7 @@ describe('outline panel, where the world is only viewed', () => {
 	it('has no accessibility violations, empty, listing names, and with one unplaced', async () => {
 		const editor = await shown();
 		editor.stage = 'view';
-		await expect.element(page.getByText(/Nothing is named yet/)).toBeVisible();
+		await expect.element(page.getByText(/There are no names yet/)).toBeVisible();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		editor.stage = 'places';
 		await name(editor, WEST, 'Greywood');

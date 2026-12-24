@@ -503,7 +503,7 @@ describe('two-factor', () => {
 		const settings = new AccountSettings(client, USER_ID, async () => {});
 		await settings.startTwoFactor();
 		expect(await settings.confirmTwoFactor('000000')).toBe(false);
-		expect(settings.errors.twoFactor).toMatch(/not right/);
+		expect(settings.errors.twoFactor).toMatch(/incorrect/);
 		expect(settings.enrollment).toBeDefined();
 		expect(settings.twoFactorId).toBeUndefined();
 	});

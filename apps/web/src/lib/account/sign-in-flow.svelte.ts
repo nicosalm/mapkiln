@@ -19,8 +19,8 @@ const ERROR_COPY: Record<string, string> = {
 	captcha_failed: 'The security check failed. Try again.',
 	email_address_invalid: 'That email address cannot receive codes. Check it and try again.',
 	user_banned: 'This account is suspended.',
-	mfa_verification_failed: 'That code is not right. Check your authenticator app and try again.',
-	mfa_challenge_expired: 'That took too long. Enter the code your app shows now.',
+	mfa_verification_failed: 'That code is incorrect. Check your authenticator app and try again.',
+	mfa_challenge_expired: 'That code has expired. Enter the current code from your app.',
 };
 const FALLBACK_COPY = couldNot('sign in');
 /** A person closing the browser's passkey prompt is not an error worth a message. */

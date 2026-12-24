@@ -17,7 +17,7 @@ export interface Redeemed {
 export const REDEEM_MESSAGES = {
 	nothing: 'That code is invalid, expired or used up.',
 	already: 'This account has already redeemed that code.',
-	tooFast: 'Too many tries. Wait a minute, then try again.',
+	tooFast: 'Too many attempts. Wait a minute, then try again.',
 	failed: couldNot('redeem the code'),
 } as const;
 

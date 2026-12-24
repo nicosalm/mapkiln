@@ -421,11 +421,11 @@
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}
-						Nothing is named yet. Click a place on the map and type its name.
+						There are no names yet. Click a place on the map and type its name.
 					{:else if editor.readOnly}
-						Nothing is named yet.
+						There are no names yet.
 					{:else}
-						Nothing is named yet. Names are given in Places.
+						There are no names yet. Open Places to add one.
 					{/if}
 				</p>
 			{/if}
@@ -436,10 +436,9 @@
 					</h3>
 					<p class="text-fg-muted text-xs">
 						{#if editor.canEdit}
-							What these named is gone from the map. Place a name on another of its kind, paint ground again
-							for one that was painted, or remove the name.
+							The places with these names were removed from the map. Click Place or Paint to put a name back on the map, or remove it.
 						{:else}
-							What these named is gone from the map.
+							The places with these names were removed from the map.
 						{/if}
 					</p>
 					<ul class="flex flex-col gap-1">

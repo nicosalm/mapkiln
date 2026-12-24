@@ -328,9 +328,9 @@ export function toolBrushes(tool: ToolDef): boolean {
 }
 
 const FINEST_PAINT =
-	'Finest detail the map holds at this zoom. Zoom out to paint with a smaller brush.';
+	'This is the smallest brush size at this zoom. Zoom out to use a smaller brush.';
 const FINEST_DRAWN =
-	'The least room a {noun} needs to find its way at this zoom. Zoom out to draw with a smaller brush.';
+	'This is the smallest brush size for a {noun} at this zoom. Zoom out to use a smaller brush.';
 
 /** Why a tool's brush goes no smaller, where the map and not the brush sets the limit. */
 export function finestBrushReason(tool: ToolDef, content?: ContentPack): string {

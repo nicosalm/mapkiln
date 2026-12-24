@@ -162,7 +162,7 @@ test('two-factor clears its code and error on cancelling, and focus stays on its
 	const turnOff = page.getByRole('button', { name: 'Turn off', exact: true });
 	const code = page.getByLabel('Code from your app');
 	const key = page.getByLabel('Key', { exact: true });
-	const wrong = page.getByText(/That code is not right/);
+	const wrong = page.getByText(/That code is incorrect/);
 
 	await turnOn.click();
 	await code.fill(authenticatorCode(await key.inputValue(), WRONG_STEPS_AHEAD));
