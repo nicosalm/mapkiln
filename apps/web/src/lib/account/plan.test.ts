@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { currentPlan, type HeldRow } from './plan';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Supabase } from '../supabase/types';
+import { memoryStorage } from '../testing/memory-storage';
+import { currentPlan, type HeldRow, keptTier, readTier } from './plan';
 
 const NOW = Date.parse('2026-12-03T12:00:00Z');
 const row = (
@@ -36,5 +38,27 @@ describe('the plan an account is on', () => {
 
 	it('is not raised by a row of grants of its own, which names no tier', () => {
 		expect(currentPlan([row(null, null)], NOW)).toEqual({ tier: 'free' });
+	});
+});
+
+describe('the tier Pricing marks as one’s own', () => {
+	const holding = { tier: 'supporter', starts_at: '2026-11-01T00:00:00Z', ends_at: null };
+	const client = (rows: unknown[]) =>
+		({ rpc: async () => ({ data: rows, error: null }) }) as unknown as Supabase;
+
+	beforeEach(() => {
+		vi.stubGlobal('localStorage', memoryStorage());
+	});
+
+	it('is Supporter when granted, with no subscription', async () => {
+		expect(await readTier(client([{ ...holding, running: true }]), 'ada')).toBe('supporter');
+		expect(await readTier(client([{ ...holding, running: false }]), 'ada')).toBe('free');
+	});
+
+	it('is kept for the next visit, and never shown to another account', async () => {
+		expect(keptTier('ada')).toBeUndefined();
+		await readTier(client([{ ...holding, running: true }]), 'ada');
+		expect(keptTier('ada')).toBe('supporter');
+		expect(keptTier('bea')).toBeUndefined();
 	});
 });

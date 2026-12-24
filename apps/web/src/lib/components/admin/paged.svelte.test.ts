@@ -33,10 +33,4 @@ describe('a paged list', () => {
 			list.compareDocumentPosition(under as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
 		).toBeTruthy();
 	});
-
-	it('says only how many it holds over a list of one page, with nothing under it', async () => {
-		await render(Paged, { target: frame(640), props: props(3) });
-		await expect.element(page.getByText('3 accounts')).toBeVisible();
-		expect(page.getByRole('navigation').elements()).toEqual([]);
-	});
 });

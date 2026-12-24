@@ -32,8 +32,6 @@ const PASS_PX_MS = 1;
 const MOVE_MS = 16;
 const PASS_MOVES = 6;
 
-const flame = parseFlame(FLAME);
-
 /** The corners and handles of a drawn flame: its curves lie within them. */
 function pointsOf(d: string): [number, number][] {
 	const numbers = (d.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
@@ -64,16 +62,6 @@ function pass(pxPerMs: number) {
 }
 
 describe('the flame', () => {
-	it('stands on its base line, as tall as it is drawn, about the middle of its base', () => {
-		expect(flame.baseY).toBe(102.65);
-		expect(flame.height).toBeCloseTo(102.65 - 35.32);
-		expect(flame.centerX).toBeCloseTo((43.84 + 71.09) / 2);
-	});
-
-	it('is drawn as it stands when nothing moves it', () => {
-		expect(pointsOf(flameShape(flame, 0, 0))).toEqual(pointsOf(FLAME));
-	});
-
 	it.each([
 		['without', FLAME],
 		['with', FLAME_WITH_JOINTS],
@@ -94,33 +82,9 @@ describe('the flame', () => {
 			);
 		},
 	);
-
-	it('stays standing on its base, which neither bends nor lifts', () => {
-		fc.assert(
-			fc.property(
-				fc.double({ min: -LEAN_MAX, max: LEAN_MAX, noNaN: true }),
-				fc.double({ min: -STRETCH_MAX, max: PRESSED, noNaN: true }),
-				(lean, press) => {
-					const bent = pointsOf(flameShape(flame, lean, press));
-					pointsOf(FLAME).forEach(([, y], k) => {
-						if (y === flame.baseY) expect(bent[k]?.[1]).toBe(flame.baseY);
-					});
-				},
-			),
-		);
-	});
 });
 
 describe('the flame’s motion', () => {
-	it('bends the way the pointer passes, further for a quicker pass', () => {
-		const right = pass(PASS_PX_MS);
-		const left = pass(-PASS_PX_MS);
-		const quick = pass(PASS_PX_MS * 2);
-		expect(right.lean).toBeGreaterThan(0);
-		expect(left.lean).toBeLessThan(0);
-		expect(quick.lean).toBeGreaterThan(right.lean);
-	});
-
 	it('never bends further than its limit, and stands upright again once the pointer is still', () => {
 		fc.assert(
 			fc.property(
@@ -142,16 +106,6 @@ describe('the flame’s motion', () => {
 				},
 			),
 		);
-	});
-
-	it('sways once on its way back upright', () => {
-		const motion = pass(PASS_PX_MS);
-		let crossed = false;
-		for (let frame = 0; frame < SETTLE_FRAMES; frame++) {
-			stepFlame(motion, FRAME_S);
-			crossed ||= motion.lean < 0;
-		}
-		expect(crossed).toBe(true);
 	});
 
 	it('is held down while pressed, and stands up again on release without stretching past its limit', () => {

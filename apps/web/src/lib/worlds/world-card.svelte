@@ -77,7 +77,7 @@
 	);
 </script>
 
-<article class="{PAGE_CARD} hover:border-fg-muted group relative flex flex-col transition-colors">
+<article class="{PAGE_CARD} hover:border-fg-muted group relative flex h-full flex-col transition-colors">
 	<a
 		href="/w/{world.id}"
 		class="flex flex-1 flex-col rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-focus-ring/50"

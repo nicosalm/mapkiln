@@ -47,8 +47,7 @@ export const PAGE_CARD = 'bg-surface-raised border-border-strong shadow-foot rou
  * field's border or shadow, so it never reads as something to type in. Tall enough for a price
  * with a second line, so the cards beside one another keep their rows level.
  */
-export const PRICE_PANEL =
-	'bg-surface-sunken flex min-h-20 flex-col justify-center rounded-md px-4 py-3';
+export const PRICE_PANEL = 'bg-surface-sunken flex min-h-20 flex-col rounded-md px-4 py-3';
 /**
  * The rows something centered over the top of the map stands in. A tool's options take the
  * first. A notice takes the first too while no options show, and the second, clear of them,
@@ -144,7 +143,7 @@ export const TAG = 'text-fg-muted rounded-md border px-1.5 text-xs leading-5 whi
  * area's facts, as its stats are listed. On a `<dl>` of `<dt>` and `<dd>` pairs.
  */
 export const FACT_ROWS =
-	'grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 [&>*]:border-b [&>*]:py-2.5 [&>*:nth-last-child(-n+2)]:border-b-0 [&>dt]:text-fg-muted [&>dd]:text-right [&>dd]:font-medium [&>dd]:tabular-nums';
+	'grid grid-cols-[max-content_minmax(0,1fr)] [&>*]:border-b [&>*]:py-2.5 [&>*:nth-last-child(-n+2)]:border-b-0 [&>dt]:text-fg-muted [&>dt]:pr-8 [&>dd]:text-right [&>dd]:font-medium [&>dd]:tabular-nums';
 
 /** The line between groups of controls in a card over the map, as tall as a control's icon. */
 export const GROUP_GAP = 'mx-0.5 data-vertical:h-5 data-vertical:self-center';

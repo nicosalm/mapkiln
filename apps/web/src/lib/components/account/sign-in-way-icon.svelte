@@ -15,8 +15,8 @@
 	{:else if way === 'github'}
 		<GithubMark class="size-4" />
 	{:else if way === 'passkey'}
-		<img src={passkeyBlack} alt="" class="size-5 dark:hidden" />
-		<img src={passkeyWhite} alt="" class="hidden size-5 dark:block" />
+		<img src={passkeyBlack} alt="" class="size-4 dark:hidden" />
+		<img src={passkeyWhite} alt="" class="hidden size-4 dark:block" />
 	{:else}
 		<MailIcon class="size-4" />
 	{/if}

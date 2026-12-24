@@ -101,7 +101,7 @@
 			label: 'Names',
 			heading: 'Name anything on the map.',
 			lingers: true,
-			text: "Names are positioned automatically. A river's name winds along its course, a range's runs along its length, and a lake's or a forest's sits inside it. Drag or resize any name to place it yourself.",
+			text: "Names are positioned automatically. A river’s name winds along its course, a range’s runs along its length, and a lake’s or a forest’s sits inside it. Drag or resize any name to place it yourself.",
 		},
 		{
 			id: 'climate',
@@ -199,7 +199,7 @@
 				<div class="{TILE} h-full">
 					<img
 						{...details}
-						alt="The editor with Terrasburg's Details open beside the Outline: a description with headings, a list and links to Caledor, Quinlain, The Hinterlands and Brokvar, and its facts, Part of Caledor among them."
+						alt="The editor with Terrasburg’s Details open beside the Outline: a description with headings, a list and links to Caledor, Quinlain, The Hinterlands and Brokvar, and its facts, Part of Caledor among them."
 						width={DETAILS.widthPx}
 						height={DETAILS.heightPx}
 						class="block size-full object-cover"
@@ -253,12 +253,12 @@
 	<div class="grid content-start gap-4 font-sans sm:grid-cols-2">
 		<section aria-labelledby="free-plan" class={PLAN_CARD}>
 			<h3 id="free-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Free</a></h3>
-			<p class={PRICE_PANEL}><span class="text-2xl font-semibold">$0</span></p>
+			<p class="{PRICE_PANEL} justify-center"><span class="text-2xl font-semibold">$0</span></p>
 			<p class="text-fg-muted text-sm">Access to 3 cloud worlds with up to two editors each, and 4K PNG export.</p>
 		</section>
 		<section aria-labelledby="supporter-plan" class={PLAN_CARD}>
 			<h3 id="supporter-plan" class="font-semibold"><a href={PLANS_HREF} class={STRETCHED}>Supporter</a></h3>
-			<p class={PRICE_PANEL}><span><span class="text-2xl font-semibold">{SUPPORTER_PRICE.month}</span> <span class="text-fg-muted text-sm">a month</span></span></p>
+			<p class="{PRICE_PANEL} justify-center"><span><span class="text-2xl font-semibold">{SUPPORTER_PRICE.month}</span> <span class="text-fg-muted text-sm">a month</span></span></p>
 			<p class="text-fg-muted text-sm">
 				Create 50 cloud worlds with up to ten editors each, plus SVG and 8K PNG export.
 			</p>

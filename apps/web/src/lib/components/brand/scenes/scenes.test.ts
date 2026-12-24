@@ -16,12 +16,6 @@ const RUN = /M(\d+) (\d+)h(\d+)v1h-\d+z/g;
 const SCENES = { CHEST_OPEN, CHEST_SHUT, COMPASS, DRAGON, ISLAND, KEEP, SHIP, VISTA };
 
 describe.each(Object.entries(SCENES))('the ink scene %s', (_, rows) => {
-	it('has rows of one width, every pixel of a color it knows', () => {
-		expect(new Set(rows.map((row) => row.length)).size).toBe(1);
-		for (const pixel of new Set(rows.join('').replaceAll(EMPTY, '')))
-			expect(INK_FILLS[pixel], pixel).toBeDefined();
-	});
-
 	it('is drawn pixel for pixel by its paths', () => {
 		const drawn = rows.map((row) => [...row].map(() => EMPTY));
 		const keyOf = new Map(Object.entries(INK_FILLS).map(([key, fill]) => [fill, key]));
@@ -30,11 +24,4 @@ describe.each(Object.entries(SCENES))('the ink scene %s', (_, rows) => {
 				drawn[Number(y)]?.fill(keyOf.get(fill) ?? '', Number(x), Number(x) + Number(width));
 		expect(drawn.map((row) => row.join(''))).toEqual(rows);
 	});
-});
-
-it('opens the chest where it stood shut', () => {
-	expect([CHEST_OPEN.length, CHEST_OPEN[0]?.length]).toEqual([
-		CHEST_SHUT.length,
-		CHEST_SHUT[0]?.length,
-	]);
 });

@@ -209,7 +209,7 @@
 				{/snippet}
 			</Dialog.Close>
 		</div>
-		<Dialog.Description class="sr-only">This world's members and visibility.</Dialog.Description>
+		<Dialog.Description class="sr-only">This world’s members and visibility.</Dialog.Description>
 		<div class={PANEL_BODY}>
 			<section aria-labelledby="share-people" class="flex flex-col gap-3">
 				<h3 id="share-people" class={GROUP}>Members</h3>

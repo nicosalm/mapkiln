@@ -17,6 +17,9 @@ const card: Card = {
 	member: false,
 };
 
+/** A card's width with two to a row on a phone 390 px across. */
+const PHONE_CARD_PX = 163;
+
 async function shown(
 	props: Card,
 	eager?: boolean,
@@ -53,6 +56,17 @@ describe('a world’s card in the gallery', () => {
 		const box = owner.element().getBoundingClientRect();
 		const pointed = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
 		expect(pointed?.closest('a')).toBe(owner.element());
+	});
+
+	// Regression: two to a row on a phone, a card's vote left its owner's name room for three letters.
+	it('shows its owner’s whole name on a card as narrow as the landing page’s on a phone', async () => {
+		await shown({ ...card, owner: { ...card.owner, name: 'Ada of Hollin', username: 'ada_lane' } });
+		const item = document.querySelector('li');
+		if (!item) throw new Error('no card');
+		item.style.width = `${PHONE_CARD_PX}px`;
+		const owner = page.getByRole('link', { name: 'Ada of Hollin' }).element();
+		await expect.poll(() => owner.scrollWidth - owner.clientWidth).toBe(0);
+		expect(item.scrollWidth).toBe(item.clientWidth);
 	});
 
 	// Regression: on the owner's own profile every card repeated their avatar and name.

@@ -520,7 +520,7 @@
 				{#if worldsAllowed !== null}
 					<p class="text-fg-muted flex gap-3 text-xs">
 						<span class="tabular-nums">
-							You've created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds{#if karma.value}, and earned <KarmaFigure value={karma.value} unit />{/if}.
+							You’ve created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds{#if karma.value}, and earned <KarmaFigure value={karma.value} unit />{/if}.
 						</span>
 						{#if entitlements && !holdsEveryFeature(entitlements)}
 							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>See pricing</a>
@@ -580,7 +580,7 @@
 				{#if cloud}
 					Nobody can open it while it is in the trash, including the people you shared it with. You can restore it for {TRASH_DAYS} days. After that it is deleted permanently.
 				{:else}
-					This removes the world from this browser and can't be undone. Export a backup first if you might want it later.
+					This removes the world from this browser and can’t be undone. Export a backup first if you might want it later.
 				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>

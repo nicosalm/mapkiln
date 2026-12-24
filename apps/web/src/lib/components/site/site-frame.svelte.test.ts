@@ -1,5 +1,5 @@
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { accountSession } from '../../account/session.svelte';
 import PagePart from '../../testing/page-part.svelte';
@@ -18,7 +18,8 @@ async function firstFrameBar(): Promise<string> {
 	return target.querySelector('header')?.textContent ?? '';
 }
 
-afterEach(() => localStorage.clear());
+// Another file's tests may have left word that this browser holds worlds.
+beforeEach(() => localStorage.clear());
 
 describe('the site’s frame', () => {
 	// A browser holding no session is a guest's from the first frame (`recall`).

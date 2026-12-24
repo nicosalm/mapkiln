@@ -57,7 +57,7 @@
 		<form onsubmit={save} class="flex flex-col gap-4">
 			<Dialog.Header>
 				<Dialog.Title>Description</Dialog.Title>
-				<Dialog.Description>Shown on the world's card in the gallery and on its page.</Dialog.Description>
+				<Dialog.Description>Shown on the world’s card in the gallery and on its page.</Dialog.Description>
 			</Dialog.Header>
 			<Textarea
 				bind:value={text}

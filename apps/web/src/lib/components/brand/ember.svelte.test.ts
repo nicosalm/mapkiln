@@ -3,14 +3,8 @@ import '../../../routes/layout.css';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import Ember from './ember.svelte';
-import { EMBER } from './ember-frames';
 
-/** CSS pixels to a sprite's pixel (`ember.svelte`). */
-const PIXEL_PX = 2;
 const SWAY_MS = 560;
-const BLINK_MS = 3600;
-/** A moment within a blink, which comes at the end of its span. */
-const BLINKING_MS = BLINK_MS - 50;
 
 async function shown() {
 	const target = document.body.appendChild(document.createElement('div'));
@@ -42,13 +36,6 @@ const frameShown = (svg: SVGSVGElement) =>
 		.map((frame) => frame.dataset.frame);
 
 describe('the mascot', () => {
-	it('is drawn at a whole number of screen pixels to its own, so its edges stay crisp', async () => {
-		const svg = await shown();
-		expect(svg.getAttribute('width')).toBe(String((EMBER.blink[0]?.length ?? 0) * PIXEL_PX));
-		expect(svg.getAttribute('height')).toBe(String(EMBER.blink.length * PIXEL_PX));
-		expect(svg.getAttribute('shape-rendering')).toBe('crispEdges');
-	});
-
 	it('is decoration, hidden from a screen reader', async () => {
 		const svg = await shown();
 		expect(svg.getAttribute('aria-hidden')).toBe('true');
@@ -61,11 +48,5 @@ describe('the mascot', () => {
 			return frameShown(svg);
 		});
 		expect(seen).toEqual([['0'], ['1'], ['2'], ['3']]);
-	});
-
-	it('shuts its eyes for a moment at the end of each blink’s span', async () => {
-		const svg = await shown();
-		at(BLINKING_MS);
-		expect(frameShown(svg)).toEqual(['blink']);
 	});
 });

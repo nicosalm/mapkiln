@@ -141,8 +141,8 @@
 			{/each}
 			{#if passkey}
 				<Button variant="outline" size="lg" class="relative w-full" disabled={flow.busy} onclick={() => void flow.withPasskey()}>
-					<img src={passkeyBlack} alt="" class="size-5 dark:hidden" />
-					<img src={passkeyWhite} alt="" class="hidden size-5 dark:block" />
+					<img src={passkeyBlack} alt="" class="size-4 dark:hidden" />
+					<img src={passkeyWhite} alt="" class="hidden size-4 dark:block" />
 					Sign in with a passkey
 					{@render lastUsedTag('passkey')}
 				</Button>

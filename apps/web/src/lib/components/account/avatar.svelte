@@ -59,9 +59,9 @@
 	{/if}
 	{#if mark}
 		{#snippet glyph()}
-			<!-- A menu item's focus recolors every element it holds, the icon's path among them, so the
-			stroke is set as a color the path inherits, not as the currentColor it would resolve itself. -->
-			<FlameIcon class="stroke-mark-staff size-full" />
+			<!-- A menu item's focus recolors every element it holds, the icon's path among them, so the fill
+			and stroke are set as colors the path inherits, not as the currentColor it would resolve itself. -->
+			<FlameIcon class="fill-mark-staff stroke-mark-staff size-full" />
 		{/snippet}
 		{#if tooltip}
 			<Tooltip.Root>

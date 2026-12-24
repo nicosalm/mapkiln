@@ -84,7 +84,7 @@
 	bind:open
 	bind:api={list}
 	title="Find a name"
-	description="Search the map's names."
+	description="Search the map’s names."
 	shouldFilter={false}
 	class="{PANEL} rounded-lg! ring-0"
 >
@@ -97,7 +97,7 @@
 			<XIcon />
 		</Button>
 	</div>
-	<Command.List id={listId}>
+	<Command.List id={listId} class="p-1 pt-2">
 		<Command.Empty>
 			{#if findable.length === 0}
 				Nothing on the map is named yet.

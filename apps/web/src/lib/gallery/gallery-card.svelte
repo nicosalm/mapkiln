@@ -60,7 +60,7 @@
 </script>
 
 <!-- Set in the interface's face, as the world cards of Your worlds are, though the gallery is a page of the site. -->
-<li class="{PAGE_CARD} hover:border-fg-muted group relative flex flex-col font-sans transition-colors">
+<li class="{PAGE_CARD} hover:border-fg-muted group @container relative flex flex-col font-sans transition-colors">
 	<WorldPicture preview={picture} loading={eager ? 'eager' : 'lazy'} />
 	<div class="flex flex-1 flex-col gap-1 p-4 pb-2">
 		<!-- Two lines, so a long name keeps the words that tell it apart; one word too long for the card breaks. -->
@@ -80,8 +80,15 @@
 		{#if card.description}
 			<p class="text-fg-muted line-clamp-2 text-xs [overflow-wrap:anywhere]">{card.description}</p>
 		{/if}
-		<!-- Room on the right for the card's menu, which stands over the corner. -->
-		<div class={['mt-auto flex items-center gap-3 pt-2', byline ? 'justify-between' : 'justify-end', menu && 'pr-8']}>
+		<!-- Room on the right for the card's menu, which stands over the corner. On a narrow card, two to a
+		row on a phone, the owner has a line to themselves, so their name is not cut short by the vote. -->
+		<div
+			class={[
+				'mt-auto flex items-center gap-3 pt-2 @max-[12rem]:flex-col @max-[12rem]:items-stretch @max-[12rem]:gap-2',
+				byline ? 'justify-between' : 'justify-end',
+				menu && 'pr-8',
+			]}
+		>
 			{#if byline}<span class="flex min-w-0 items-center gap-2 text-xs">
 				<span class="relative flex shrink-0"><PersonMenu person={card.owner} {mark} {reportable} /></span>
 				{#if card.owner.username}
@@ -106,7 +113,7 @@
 					</ClippedText>
 				{/if}
 			</span>{/if}
-			<div class="relative flex shrink-0 items-center gap-1">
+			<div class="relative flex shrink-0 items-center gap-1 @max-[12rem]:self-end">
 				<VoteButton worldName={card.name} votes={card.votes} voted={card.voted} member={card.member} {signInHref} {vote} />
 				{#if reportable}
 					<ReportDialog bind:open={reporting} target={{ kind: 'world', id: card.id, name: card.name }} />

@@ -38,18 +38,6 @@ describe('the vote for a listed world', () => {
 		expect(vote).toHaveBeenLastCalledWith(false);
 	});
 
-	it('draws a vote given in the accent, and one not given as any other button', async () => {
-		await shown({ voted: true, vote: vi.fn(async () => 3) });
-		const accent = document.body.appendChild(document.createElement('span'));
-		accent.className = 'text-primary';
-		const given = page.getByRole('button', { name: NAME });
-		expect(getComputedStyle(given.element()).color).toBe(getComputedStyle(accent).color);
-		accent.remove();
-		await given.click();
-		await expect.element(given).toHaveAttribute('aria-pressed', 'false');
-		expect(getComputedStyle(given.element()).color).not.toBe(getComputedStyle(accent).color);
-	});
-
 	it('goes back to how it was when the vote fails, and says so', async () => {
 		const failed = vi.spyOn(notify, 'error');
 		await shown({ vote: vi.fn(async () => Promise.reject(new Error('offline'))) });

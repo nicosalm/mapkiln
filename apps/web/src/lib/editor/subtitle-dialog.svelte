@@ -29,7 +29,7 @@
 		<form onsubmit={save} class="flex flex-col gap-4">
 			<Dialog.Header>
 				<Dialog.Title>Subtitle</Dialog.Title>
-				<Dialog.Description>Shown under the world's name on the map and in exports.</Dialog.Description>
+				<Dialog.Description>Shown under the world’s name on the map and in exports.</Dialog.Description>
 			</Dialog.Header>
 			<Input bind:value={text} aria-label="Subtitle" maxlength={MAX_SUBTITLE_LENGTH} />
 			<Dialog.Footer>

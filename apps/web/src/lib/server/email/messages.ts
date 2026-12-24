@@ -55,7 +55,7 @@ export function emailChangeCodeEmail(
 ): OutgoingEmail {
 	const lines = [
 		address === 'new'
-			? `To make this your ${SITE.name} account's email, enter this code:`
+			? `To make this your ${SITE.name} account’s email, enter this code:`
 			: `To move your ${SITE.name} account to a new email, enter this code:`,
 		'It works once, for the next hour.',
 		'If you did not ask for this, you can ignore this email; nothing changes without the code.',

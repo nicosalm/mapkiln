@@ -1,11 +1,13 @@
 <!--
 	Pricing (PLAN D98, D131), drawn for R1's scope: the two tiers (D87) as cards, each with its price
 	and all it holds, what cancelling does (D99), codes (D88) and the commitments of D90 answered as
-	billing questions.
+	billing questions. The tier the account signed in holds, bought or given, is marked as theirs, as
+	this browser last read it, so the mark stands from the first frame (D124).
 -->
 <script lang="ts">
 	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
 	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { keptTier, readTier, TIER_LABELS, type Tier } from '#lib/account/plan.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
@@ -18,14 +20,14 @@
 	import SiteBand from '#lib/components/site/site-band.svelte';
 	import SiteHead from '#lib/components/site/site-head.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
+	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL, TAG } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
 	const TIERS = [
-		{ name: 'Free', price: '$0', per: undefined, otherwise: undefined },
-		{ name: 'Supporter', price: SUPPORTER_PRICE.month, per: 'a month', otherwise: `or ${SUPPORTER_PRICE.year} a year` },
+		{ id: 'free', price: '$0', per: undefined, otherwise: undefined },
+		{ id: 'supporter', price: SUPPORTER_PRICE.month, per: 'a month', otherwise: `or ${SUPPORTER_PRICE.year} a year` },
 	] as const;
 
 	/** Pixels in a K, as an export's size is sold. */
@@ -93,8 +95,20 @@
 		},
 	];
 
-	const FREE = 0;
-	const SUPPORTER = 1;
+	let ownTier = $state<Tier | undefined>(undefined);
+
+	$effect(() => {
+		const client = supabase();
+		const accountId = accountSession.account?.id;
+		ownTier = accountId === undefined ? undefined : keptTier(accountId);
+		if (!client || accountId === undefined) return;
+		void readTier(client, accountId).then(
+			(tier) => {
+				if (accountSession.account?.id === accountId) ownTier = tier;
+			},
+			() => undefined,
+		);
+	});
 </script>
 
 <svelte:head>
@@ -111,10 +125,14 @@
 		<p class="text-fg-muted">Prices include tax. Editors and viewers of your worlds never pay.</p>
 	</div>
 	<div class="grid gap-4 font-sans md:grid-cols-2">
-		{#each TIERS as tier, t (tier.name)}
-			<section aria-labelledby="plan-{t}" class="{PAGE_CARD} flex flex-col gap-4 p-5">
-				<h3 id="plan-{t}" class="text-lg font-semibold">{tier.name}</h3>
-				<div class={PRICE_PANEL}>
+		{#each TIERS as tier, t (tier.id)}
+			<section aria-labelledby="plan-{tier.id}" class="{PAGE_CARD} flex flex-col gap-4 p-5">
+				<div class="flex items-center gap-3">
+					<h3 id="plan-{tier.id}" class="text-lg font-semibold">{TIER_LABELS[tier.id]}</h3>
+					{#if ownTier === tier.id}<span class={TAG}>Your plan</span>{/if}
+				</div>
+				<!-- Side by side, the prices stand level, whichever has a second line. -->
+				<div class="{PRICE_PANEL} max-md:justify-center">
 					<p><span class="text-3xl font-semibold tracking-tight">{tier.price}</span>{#if tier.per}{' '}<span class="text-fg-muted">{tier.per}</span>{/if}</p>
 					{#if tier.otherwise}<p class="text-fg-muted text-sm">{tier.otherwise}</p>{/if}
 				</div>
@@ -127,7 +145,7 @@
 					{/each}
 				</dl>
 				<div class="mt-auto">
-					{#if t === FREE}
+					{#if tier.id === 'free'}
 						<!-- A phone views worlds and buys Supporter, but starts no world (PLAN D94): there the free plan is signed up for. -->
 						<Button class="w-full max-sm:hidden" onclick={() => startDrawing()}>
 							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
@@ -135,7 +153,7 @@
 						{#if !accountSession.account && !accountSession.remembered}
 							<Button href={SIGN_IN_PATH} class="w-full sm:hidden">Sign up</Button>
 						{/if}
-					{:else if t === SUPPORTER}
+					{:else}
 						<SubscribeButtons client={supabase()} />
 					{/if}
 				</div>

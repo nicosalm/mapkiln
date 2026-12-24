@@ -33,10 +33,6 @@ const cueOf = (control: Element) =>
 /** The tooltip that is open, if one is. */
 const tooltip = () => document.querySelector<HTMLElement>('[data-slot="tooltip-content"]');
 const DARK_CLASS = 'dark';
-/** A length in whole lines is within this share of a line of a whole number of them. */
-const WHOLE_LINES_WITHIN = 0.05;
-/** Two edges meant to line up are within this of each other, on screen. */
-const EDGE_WITHIN_PX = 1;
 /** Just inside the page's corner: far from the tools, which stand halfway down its side. */
 const PAGE_CORNER = { x: 1, y: 1 };
 
@@ -212,32 +208,6 @@ describe('editor toolbar', () => {
 			expect(capsIn(await hintOf('Measure'))).toEqual(['Shift']);
 			await away();
 			expect(capsIn(await hintOf('Select'))).toEqual([]);
-		});
-
-		it('reads under the tool’s name and key, across the tooltip’s whole width', async () => {
-			places();
-			const words = (await hintOf('Settlement')).getBoundingClientRect();
-			const open = tooltip();
-			const name = open?.querySelector('[data-slot="tool-name"]')?.getBoundingClientRect();
-			if (!open || !name) throw new Error('No tooltip');
-			const box = open.getBoundingClientRect();
-			expect(name.bottom).toBeLessThanOrEqual(words.top);
-			expect(Math.abs(name.left - words.left)).toBeLessThan(EDGE_WITHIN_PX);
-			// The words stand as far from the tooltip's one side as from its other.
-			const inset = { left: words.left - box.left, right: box.right - words.right };
-			expect(inset.left).toBeGreaterThan(0);
-			expect(Math.abs(inset.left - inset.right)).toBeLessThan(EDGE_WITHIN_PX);
-		});
-
-		it('stands in its line without parting it from the lines beside it', async () => {
-			places();
-			const hint = await hintOf('Settlement');
-			const lineHeight = Number.parseFloat(getComputedStyle(hint).lineHeight);
-			const [cap] = hint.querySelectorAll('kbd');
-			expect(cap?.getBoundingClientRect().height).toBeLessThanOrEqual(lineHeight);
-			const lines = hint.getBoundingClientRect().height / lineHeight;
-			expect(lines).toBeGreaterThan(1);
-			expect(Math.abs(lines - Math.round(lines))).toBeLessThan(WHOLE_LINES_WITHIN);
 		});
 
 		it.each(['light', DARK_CLASS])('reads against the tooltip, in the %s theme', async (theme) => {

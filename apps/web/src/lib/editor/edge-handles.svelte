@@ -81,8 +81,8 @@
 
 	/** Says why letting go past a limit changed nothing. */
 	function sayRefused(limit: SideLimit | undefined): void {
-		if (limit === 'least') notify.info(`The world can't be smaller than ${formatDistance(WORLD_SIDE_M.least, editor.units)} across.`);
-		if (limit === 'most') notify.info(`The world can't be larger than ${formatDistance(WORLD_SIDE_M.most, editor.units)} across.`);
+		if (limit === 'least') notify.info(`The world can’t be smaller than ${formatDistance(WORLD_SIDE_M.least, editor.units)} across.`);
+		if (limit === 'most') notify.info(`The world can’t be larger than ${formatDistance(WORLD_SIDE_M.most, editor.units)} across.`);
 	}
 
 	function cancel(): void {

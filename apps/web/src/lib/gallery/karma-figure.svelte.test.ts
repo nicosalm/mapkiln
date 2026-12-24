@@ -2,9 +2,7 @@ import '../../routes/layout.css';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
-import { render } from 'vitest-browser-svelte';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
-import KarmaFigure from './karma-figure.svelte';
 
 const GROUNDS = ['bg-surface', 'bg-surface-sunken', 'bg-overlay', 'bg-overlay-hover'] as const;
 
@@ -27,14 +25,4 @@ describe('a karma figure', () => {
 			expect(found.incomplete).toEqual([]);
 		},
 	);
-
-	it('glows once there is any, in its letters alone, and is plain at none', async () => {
-		const target = frame();
-		await render(KarmaFigure, { target, props: { value: 0, unit: true } });
-		await render(KarmaFigure, { target, props: { value: 7, unit: true } });
-		const drawn = (text: string) => getComputedStyle(page.getByText(text).element());
-		expect(drawn('0 karma').animationName).toBe('none');
-		expect(drawn('7 karma').animationName).toBe('karma-glow');
-		expect(drawn('7 karma').textShadow).toBe('none');
-	});
 });

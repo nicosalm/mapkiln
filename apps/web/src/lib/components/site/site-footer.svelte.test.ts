@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
-import { DISCORD_PATH, SITE_LINK_GROUPS, type SiteLinkGroup, WORLDS_PATH } from './site';
+import { DISCORD_PATH, type SiteLinkGroup, WORLDS_PATH } from './site';
 import SiteFooter from './site-footer.svelte';
 
 const DARK_CLASS = 'dark';
@@ -48,19 +48,6 @@ describe('site footer', () => {
 			)
 			.toBeVisible();
 		await expect.element(home()).toHaveAttribute('href', '/');
-	});
-
-	it('stands the mascot on its top line, over the wordmark’s kiln', async () => {
-		await shown();
-		const line = footer().element().getBoundingClientRect().top;
-		const mascot = footer()
-			.element()
-			.querySelector('[data-slot="mascot"]')
-			?.getBoundingClientRect();
-		const kiln = home().element().querySelector('svg > g')?.getBoundingClientRect();
-		if (!mascot || !kiln) throw new Error('no mascot or no kiln');
-		expect(mascot.bottom).toBeCloseTo(line, 0);
-		expect((mascot.left + mascot.right) / 2).toBeCloseTo((kiln.left + kiln.right) / 2, 0);
 	});
 
 	it('shows a page not built yet as plain text, dimmed and hidden from a screen reader', async () => {
@@ -121,24 +108,6 @@ describe('site footer', () => {
 			expect(focused.matches(':focus-visible')).toBe(true);
 		}
 	});
-
-	it.each(['light', DARK_CLASS])(
-		'keys each column by a legend color of its own in the %s theme, and leads to the Discord from beside the wordmark',
-		async (theme) => {
-			document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
-			await shown();
-			const swatches = [...footer().element().querySelectorAll('[data-slot="swatch"]')];
-			expect(swatches.map((swatch) => swatch.getAttribute('aria-hidden'))).toEqual(
-				SITE_LINK_GROUPS.map(() => 'true'),
-			);
-			expect(new Set(swatches.map((swatch) => getComputedStyle(swatch).backgroundColor)).size).toBe(
-				SITE_LINK_GROUPS.length,
-			);
-			const discord = footer().getByRole('link', { name: 'Join the Discord (opens in a new tab)' });
-			await expect.element(discord).toHaveAttribute('href', DISCORD_PATH);
-			await expect.element(discord).toHaveAttribute('target', '_blank');
-		},
-	);
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);

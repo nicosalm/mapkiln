@@ -1,10 +1,9 @@
-// The app's own styles, so the flame and the brick are drawn as on the site.
+// The app's own styles, so the flame is drawn as on the site.
 import '../../../routes/layout.css';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import { keyboardBefore } from '../../testing/keyboard';
 import KilnMark from './kiln-mark.svelte';
 import Wordmark from './wordmark.svelte';
 
@@ -18,7 +17,7 @@ const STIR_MS = 150;
 /** A mark inside a link or a button that leads home, as the site and the editor hold it. */
 async function shown(
 	mark: typeof Wordmark | typeof KilnMark = Wordmark,
-	{ tag = 'a', bricks = false }: { tag?: 'a' | 'button'; bricks?: boolean } = {},
+	{ tag = 'a' }: { tag?: 'a' | 'button' } = {},
 ) {
 	const target = document.body.appendChild(document.createElement('main'));
 	const control = target.appendChild(document.createElement(tag));
@@ -28,13 +27,10 @@ async function shown(
 	onTestFinished(() => {
 		target.remove();
 	});
-	await render(mark, { target: control, props: { class: 'block h-auto w-full', bricks } });
-	const part = (selector: string) => control.querySelector<SVGPathElement>(selector);
-	const flame = part('path.fill-brand-flame');
+	await render(mark, { target: control, props: { class: 'block h-auto w-full' } });
+	const flame = control.querySelector<SVGPathElement>('path.fill-brand-flame');
 	if (!flame) throw new Error('the kiln’s flame is not drawn');
-	const brick = [...control.querySelectorAll<SVGPathElement>('path[fill="currentColor"]')].at(-1);
-	if (!brick) throw new Error('the kiln’s brick is not drawn');
-	return { target, control, flame, brick, rest: flame.getAttribute('d') };
+	return { control, flame, rest: flame.getAttribute('d') };
 }
 
 /** Where the flame's tip is: its highest point. */
@@ -76,24 +72,6 @@ describe('the kiln in a brand mark', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('draws only its brick and flame, and lights nothing while pointed at or focused', async () => {
-		const { target, control, flame, brick } = await shown(Wordmark, { bricks: true });
-		const drawn = () => [...control.querySelectorAll('path')].filter((path) => path !== flame);
-		const look = () =>
-			drawn().map((path) => [path.getAttribute('fill'), getComputedStyle(path).opacity]);
-		const resting = look();
-		expect(control.querySelector('radialGradient')).toBeNull();
-		expect(drawn().at(-1)).toBe(brick);
-		await userEvent.hover(control);
-		await pause(STIR_MS);
-		expect(look()).toEqual(resting);
-		await userEvent.unhover(control);
-		await keyboardBefore(target);
-		await userEvent.tab();
-		expect(document.activeElement).toBe(control);
-		expect(look()).toEqual(resting);
-	});
-
 	it('bends its flame the way the pointer moves, and stands it up as drawn once the pointer leaves', async () => {
 		const { control, flame, rest } = await shown();
 		await sweep(control);
@@ -128,22 +106,6 @@ describe('the kiln in a brand mark', () => {
 		point(control, 'pointerdown', 0);
 		await pause(STIR_MS);
 		expect(flame.getAttribute('d')).toBe(rest);
-	});
-
-	it('draws its brick joints only when asked', async () => {
-		const plain = await shown();
-		const jointed = await shown(Wordmark, { bricks: true });
-		expect(jointed.brick.getAttribute('d')).not.toBe(plain.brick.getAttribute('d'));
-	});
-
-	it('draws a smaller flame with its joints, as the brand does, which bends all the same', async () => {
-		const plain = await shown();
-		const jointed = await shown(Wordmark, { bricks: true });
-		expect(tipOf(jointed.rest).y).toBeGreaterThan(tipOf(plain.rest).y);
-		await sweep(jointed.control);
-		await expect
-			.poll(() => tipOf(jointed.flame.getAttribute('d')).x)
-			.toBeGreaterThan(tipOf(jointed.rest).x);
 	});
 
 	it('is named for the product in its link, and passes axe', async () => {

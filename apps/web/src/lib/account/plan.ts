@@ -1,5 +1,7 @@
 // The plan an account is on, as its own rows say (PLAN D87, D88): the most generous tier it holds
 // now, and until when. Entitlements decide what it may do; this only names it for the account page.
+import { z } from 'zod';
+import { kept } from '../kept';
 import type { Supabase } from '../supabase/types';
 
 /** The tiers sold, each a key of the tiers in Postgres's entitlement config. */
@@ -65,4 +67,19 @@ export async function heldRows(client: Supabase): Promise<HeldRow[]> {
 		endsAt: row.ends_at,
 		running: row.running,
 	}));
+}
+
+const lastTier = kept('mapkiln:tier', z.object({ account: z.string(), tier: z.enum(TIERS) }));
+
+/** The tier this browser last read for the account; none where it read none. */
+export function keptTier(accountId: string): Tier | undefined {
+	const read = lastTier.read();
+	return read?.account === accountId ? read.tier : undefined;
+}
+
+/** The tier the account holds now, kept for the next page that shows it. */
+export async function readTier(client: Supabase, accountId: string): Promise<Tier> {
+	const { tier } = currentPlan(await heldRows(client), Date.now());
+	lastTier.keep({ account: accountId, tier });
+	return tier;
 }

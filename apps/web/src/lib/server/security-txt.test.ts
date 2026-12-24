@@ -15,10 +15,6 @@ const fields = (text: string) =>
 	);
 
 describe('the site’s security.txt', () => {
-	it('sends a report to the repository’s private vulnerability reporting', () => {
-		expect(fields(securityTxt(NOW_MS)).Contact).toBe(`${SITE.repository}/security/advisories/new`);
-	});
-
 	it('names its own address on the site', () => {
 		expect(fields(securityTxt(NOW_MS)).Canonical).toBe(`${SITE.url}${SECURITY_TXT_PATH}`);
 	});

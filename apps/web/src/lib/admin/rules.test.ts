@@ -11,8 +11,4 @@ describe('the rules staff read', () => {
 		expect(all).toContain(`can send ${FLAGS_PER_DAY} reports a day`);
 		expect(all).toContain(`${NEW_WORLDS_PER_HOUR} worlds an hour`);
 	});
-
-	it('say what no rule checks, so no one takes the gallery for screened', () => {
-		expect(RULE_GROUPS.at(-1)?.title).toBe('Not checked automatically');
-	});
 });

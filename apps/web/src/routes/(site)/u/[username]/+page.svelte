@@ -65,9 +65,9 @@
 			<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 				<h1 class="text-2xl font-semibold tracking-tight break-words">{name}</h1>
 				{#if data.mark}
-					<span class="{TAG} inline-flex items-center gap-1"><FlameIcon class="text-mark-staff size-3" aria-hidden="true" />{MARK_LABELS[data.mark]}</span>
+					<span class="{TAG} inline-flex items-center gap-1"><FlameIcon class="text-mark-staff size-3 fill-current" aria-hidden="true" />{MARK_LABELS[data.mark]}</span>
 				{:else if profile.supporter}
-					<span class="{TAG} inline-flex items-center gap-1"><HeartIcon class="text-mark-supporter size-3" aria-hidden="true" />{TIER_LABELS.supporter}</span>
+					<span class="{TAG} inline-flex items-center gap-1"><HeartIcon class="text-mark-supporter size-3 fill-current" aria-hidden="true" />{TIER_LABELS.supporter}</span>
 				{/if}
 			</div>
 			<p class="text-fg-muted text-sm">@{profile.username}</p>
