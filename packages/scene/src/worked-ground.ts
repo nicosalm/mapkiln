@@ -23,9 +23,9 @@ export const FIELDS = {
 	hotWet: { leaf: 0.7, grain: 0.18 },
 	/** How strongly hedges show through snow. */
 	hedgeInSnow: 0.45,
-	/** Fields fade to what they average as they grow smaller than a pixel. */
-	fadeFromPixelsPerField: 0.9,
-	fadeRange: 0.6,
+	/** Fields fade to what they average as they grow small on the page, before they are too small to be drawn: a few pixels each, they read as noise. */
+	fadeFromPixelsPerField: 0.65,
+	fadeRange: 0.5,
 	saltX: 0x1b873593,
 	saltY: 0x52dce729,
 	saltTurn: 0x38495ab5,
@@ -39,6 +39,9 @@ export const FIELDS = {
 	shortest: 0.65,
 	longer: 0.63,
 	saltLength: 0x2f6e2b1b,
+	/** A field is up to this share lighter or darker than others of its kind. */
+	toneSpread: 0.07,
+	saltTone: 0x5a0b9c37,
 } as const;
 
 /** How sand lies in dunes. */
@@ -98,9 +101,11 @@ export interface FieldTones {
 	grain: number;
 	plowed: number;
 	hedge: number;
+	/** How much lighter this field is than others of its kind; below zero, darker. */
+	tone: number;
 }
 
-export const NO_FIELDS: FieldTones = { leaf: 0, grain: 0, plowed: 0, hedge: 0 };
+export const NO_FIELDS: FieldTones = { leaf: 0, grain: 0, plowed: 0, hedge: 0, tone: 0 };
 
 function clamp01(value: number): number {
 	return Math.min(1, Math.max(0, value));
@@ -134,6 +139,7 @@ export function fieldTonesAt(
 		grain: far * shares.grain,
 		plowed: far * (1 - shares.leaf - shares.grain),
 		hedge: 0,
+		tone: 0,
 	};
 	if (detail <= 0) return averaged;
 	const px = x / districtM;
@@ -207,6 +213,11 @@ export function fieldTonesAt(
 		grain: averaged.grain + (inGrain ? near : 0),
 		plowed: averaged.plowed + (inLeaf || inGrain ? 0 : near),
 		hedge: near * clamp01((hedgeM * HALF - edgeM) / pixelM + HALF),
+		tone:
+			near *
+			FIELDS.toneSpread *
+			(2 * unit(i * FIELDS.perDistrict + column, j * FIELDS.perDistrict + row, FIELDS.saltTone) -
+				1),
 	};
 }
 

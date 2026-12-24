@@ -1,7 +1,7 @@
 // How the surface is toned, land and water: the reference every backend follows. The screen
 // backend runs the same arithmetic in a shader; export and tests run it here.
 import { type HeightSource, REALMS, seenGroundY } from './ground';
-import type { Bounds, ColorRole, InkedLook, StrokeLook, TerrainLook } from './index';
+import type { Bounds, ByClimate, ColorRole, InkedLook, StrokeLook, TerrainLook } from './index';
 import { layeredNoise, layerSlope, NOISE } from './noise';
 import { duneSlopeAt, FIELDS, fieldTonesAt, type GroundClimate, NO_FIELDS } from './worked-ground';
 
@@ -54,6 +54,13 @@ export const GRAIN = {
 	 */
 	emergentShare: 0.18,
 	emergentHeight: 2.2,
+	/**
+	 * A tree is of one climate's kind. Where two climates meet, each tree is of one or the other by
+	 * its own hash, the share of each as the ground is, and only this share of them are between.
+	 */
+	kindEase: 0.25,
+	/** One tree reads the ground as up to this much wetter or drier than the next: its color strays by that. */
+	stray: 0.5,
 	/** A mound's tone reaches full strength this share of the way in from its rim. */
 	rim: 0.6,
 	/** Between mounds the ground keeps this share of the canopy's tone, so gaps stay part of it. */
@@ -68,6 +75,9 @@ export const GRAIN = {
 	saltSize: 0x3c6ef372,
 	saltKeep: 0x2545f491,
 	saltEmergent: 0x68bc21eb,
+	/** A tree's kind and its stray are read this many times finer into the hash that tells how high it stands. */
+	kindDigits: 2 ** 8,
+	strayDigits: 2 ** 16,
 	hashX: 0x9e3779b1,
 	hashY: 0x85ebca77,
 	mixA: 0x7feb352d,
@@ -77,6 +87,16 @@ export const GRAIN = {
 } as const;
 const WORD_BITS = 32;
 const UNIT_RANGE = 2 ** GRAIN.unitBits;
+
+/** How the light colors a slope turned to it. The shader is written from this same table. */
+export const LIT = {
+	/** The light takes this much of the hue of what it falls on, and keeps the rest of its own: a lit crown is a lighter green. */
+	ownHue: 0.6,
+	/** Among snow the light is the snow's color, which its own would stain. It turns this many times as fast as snow gathers. */
+	bySnow: 3,
+	/** The snow's color is lightened this much of the way to white on a lit slope, or by night none would stand out. */
+	glint: 0.35,
+} as const;
 
 /**
  * How a silhouette is found. From a point on the ground, look north in small steps: normally
@@ -118,8 +138,8 @@ export const INKED = {
 	strokeAt: 3.1,
 	turnedAt: 7.9,
 	waterBandsAt: 11.7,
-	warmAt: 23.3,
-	coolAt: 91.7,
+	/** Broad patches of paint: warm where this one texture is above zero, cool where it is below. */
+	patchAt: 23.3,
 	turnAt: 51.3,
 	crossAt: 5.3,
 } as const;
@@ -214,9 +234,33 @@ export function moundKept(mound: Mound, density: number): boolean {
 	return unit(mound.i, mound.j, GRAIN.saltKeep) < density;
 }
 
+/**
+ * What a tree is like, from one hash of its mound: `height` tells the trees that stand above the
+ * rest, and its finer digits `kind` and `stray` are as good as hashes of their own.
+ */
+function treeOf({ i, j }: Mound): { height: number; kind: number; stray: number } {
+	const height = unit(i, j, GRAIN.saltEmergent);
+	return {
+		height,
+		kind: (height * GRAIN.kindDigits) % 1,
+		stray: (height * GRAIN.strayDigits) % 1,
+	};
+}
+
 /** Whether a mound is one of the trees that stand above the rest in a hot climate. */
 export function moundEmergent(mound: Mound): boolean {
-	return unit(mound.i, mound.j, GRAIN.saltEmergent) < GRAIN.emergentShare;
+	return treeOf(mound).height < GRAIN.emergentShare;
+}
+
+/** The climate a mound's own tree takes its shape and color by: that of one kind, a little wetter or drier. */
+export function treeClimate(mound: Mound, { cold, hot, wetness }: GroundClimate): GroundClimate {
+	const { kind, stray } = treeOf(mound);
+	const kindOf = (share: number) => clamp01((share * (1 + GRAIN.kindEase) - kind) / GRAIN.kindEase);
+	return {
+		cold: kindOf(cold),
+		hot: kindOf(hot),
+		wetness: clamp01(wetness + GRAIN.stray * (stray - HALF)),
+	};
 }
 
 /** How strongly each tone applies at a point of the surface, 0 to 1. */
@@ -233,16 +277,22 @@ export interface SurfaceTones {
 	snow: number;
 	/** How much of it the trees hold: the snow under them, where there are trees. */
 	snowOnTrees: number;
+	/** How far the light on lit slopes is the snow's color and not its own. */
+	snowLit: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
 	tint: number;
 	canopy: number;
+	/** The climate the trees here are colored by. */
+	trees: GroundClimate;
 	flat: number;
 	/** The kinds of field the point is in, and how far it is on a hedge between them. */
 	inLeaf: number;
 	inGrain: number;
 	plowed: number;
 	hedge: number;
+	/** How much lighter this field is than its kind (or, below zero, darker). */
+	fieldTone: number;
 	/** How far it is sand. */
 	sand: number;
 	edge: number;
@@ -250,6 +300,9 @@ export interface SurfaceTones {
 	land: number;
 	/** How deep the water is shown: 0 where it has no depth, 1 at full depth and below. */
 	depth: number;
+	/** How far the shallows are a cold climate's and how far a hot one's: none in full depth, which is one color everywhere. */
+	shallowCold: number;
+	shallowHot: number;
 	/** The dark line on the water along the shore. */
 	coast: number;
 	/** How much ice lies on the water. */
@@ -285,6 +338,8 @@ const BARE: Omit<
 	SurfaceTones,
 	| 'land'
 	| 'depth'
+	| 'shallowCold'
+	| 'shallowHot'
 	| 'coast'
 	| 'ice'
 	| 'iceRim'
@@ -301,14 +356,17 @@ const BARE: Omit<
 	hot: 0,
 	snow: 0,
 	snowOnTrees: 0,
+	snowLit: 0,
 	wet: 0,
 	tint: 0,
 	canopy: 0,
+	trees: { cold: 0, hot: 0, wetness: 0 },
 	flat: 0,
 	inLeaf: 0,
 	inGrain: 0,
 	plowed: 0,
 	hedge: 0,
+	fieldTone: 0,
 	sand: 0,
 	edge: 0,
 };
@@ -356,6 +414,8 @@ interface WaterAt {
 	acrossM: number;
 	/** How far the water is a marsh's own, 0 to 1: a pond or a channel of it, not a river through it. */
 	marsh: number;
+	/** How far it is a river's own, 0 to 1. */
+	river: number;
 }
 
 /** What scales a vector to unit length; a vector of no length is left as it is. */
@@ -386,6 +446,7 @@ function waterAt(
 			toLandY: lined ? source.inlandAt(x, y + cell) - source.inlandAt(x, y - cell) : 0,
 			acrossM: Number.POSITIVE_INFINITY,
 			marsh: 0,
+			river: 0,
 		};
 	}
 	const axisM = river.axis * cell;
@@ -406,6 +467,7 @@ function waterAt(
 		// The bank across the water matters only where the water is the course's own.
 		acrossM: first >= 1 ? halfM + axisM : Number.POSITIVE_INFINITY,
 		marsh: river.marsh ? first : 0,
+		river: river.marsh ? 0 : first,
 	};
 }
 
@@ -669,7 +731,28 @@ function iceAt(
 	};
 }
 
-/** The water's tones at a point: its depth, the ice on it, and the dark line along its banks. */
+type WaterTones = Pick<
+	SurfaceTones,
+	'depth' | 'shallowCold' | 'shallowHot' | 'coast' | 'ice' | 'iceRim'
+>;
+const NO_WATER: WaterTones = {
+	depth: 0,
+	shallowCold: 0,
+	shallowHot: 0,
+	coast: 0,
+	ice: 0,
+	iceRim: 0,
+};
+
+/** Which climate a warmth makes, as a style tones the ground by it. */
+function climateFor({ ground }: TerrainLook, warmth: number): { cold: number; hot: number } {
+	return {
+		cold: 1 - smooth((warmth - ground.coldAt) / (ground.coolAt - ground.coldAt)),
+		hot: smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt)),
+	};
+}
+
+/** The water's tones at a point: its depth and climate, the ice on it, and the dark line along its banks. */
 function waterTones(
 	source: HeightSource,
 	look: TerrainLook,
@@ -677,11 +760,12 @@ function waterTones(
 	y: number,
 	water: WaterAt,
 	pixelM: number,
-): Pick<SurfaceTones, 'depth' | 'coast' | 'ice' | 'iceRim'> {
+): WaterTones {
 	const depth = depthTone(source, look, x, y, pixelM);
 	const { ice, iceRim, line } = iceAt(source, look, x, y, pixelM);
+	const { cold: shallowCold, hot: shallowHot } = climateFor(look, source.warmthAt(x, y, 0));
 	if (Math.min(water.offshoreM, water.acrossM) >= look.coast.widthM) {
-		return { depth, coast: line, ice, iceRim };
+		return { depth, shallowCold, shallowHot, coast: line, ice, iceRim };
 	}
 	const { light } = look;
 	const length = Math.sqrt(
@@ -689,10 +773,13 @@ function waterTones(
 			(light.x * light.x + light.y * light.y),
 	);
 	const shaded = length > 0 ? (water.toLandX * light.x + water.toLandY * light.y) / length : 0;
-	const reachM = look.coast.widthM * (1 - (1 - (look.coast.marshShare ?? 1)) * water.marsh);
+	const { widthM, marshShare = 1, riverShare = 1 } = look.coast;
+	const reachM = widthM * (1 - (1 - marshShare) * water.marsh - (1 - riverShare) * water.river);
 	// Each bank lays its line; in a narrow stream the two fill it. The ice's edge lays one too.
 	return {
 		depth,
+		shallowCold,
+		shallowHot,
 		coast: Math.max(
 			bankLine(look, reachM, water.offshoreM, shaded, pixelM),
 			bankLine(look, reachM, water.acrossM, -shaded, pixelM),
@@ -706,17 +793,12 @@ function waterTones(
 /** How warm the ground is at a point, and which climate that makes it. */
 function climateAt(
 	source: HeightSource,
-	{ ground }: TerrainLook,
+	look: TerrainLook,
 	x: number,
 	y: number,
 ): GroundClimate & { warmth: number } {
 	const warmth = source.warmthAt(x, y, source.heightAt(x, y));
-	return {
-		warmth,
-		cold: 1 - smooth((warmth - ground.coldAt) / (ground.coolAt - ground.coldAt)),
-		hot: smooth((warmth - ground.warmAt) / (ground.hotAt - ground.warmAt)),
-		wetness: source.wetnessAt(x, y),
-	};
+	return { warmth, ...climateFor(look, warmth), wetness: source.wetnessAt(x, y) };
 }
 
 export function surfaceTonesAt(
@@ -730,10 +812,7 @@ export function surfaceTonesAt(
 	const cell = source.cellM;
 	const wet = waterAt(source, look, x, y, pixelM);
 	const land = 1 - wet.share;
-	const water =
-		wet.share > 0
-			? waterTones(source, look, x, y, wet, pixelM)
-			: { depth: 0, coast: 0, ice: 0, iceRim: 0 };
+	const water = wet.share > 0 ? waterTones(source, look, x, y, wet, pixelM) : NO_WATER;
 	const grain =
 		look.grain.strength > 0
 			? look.grain.strength *
@@ -763,9 +842,11 @@ export function surfaceTonesAt(
 	// Steep ground sheds snow: by the slope of the ground itself, as it is lit.
 	const steep = Math.sqrt(east * east + south * south);
 	const { snow } = look;
-	const { warmth, cold, hot, wetness } = climateAt(source, look, x, y);
+	const climate = climateAt(source, look, x, y);
+	const { warmth, cold, hot, wetness } = climate;
 	const density = source.canopyAt(x, y);
 	let canopy = 0;
+	let trees: GroundClimate = climate;
 	let ink = 0;
 	if (density > 0) {
 		const { grainM, relief } = look.canopy;
@@ -791,10 +872,17 @@ export function surfaceTonesAt(
 			const broad = moundEmergent(mound)
 				? crown * GRAIN.emergentHeight
 				: (GRAIN.broadRim * fromTop * fromTop) / (mound.radius * mound.radius);
-			const slope = -relief * detail * (crown + (spire - crown) * cold + (broad - crown) * hot);
+			const own = treeClimate(mound, climate);
+			const slope =
+				-relief * detail * (crown + (spire - crown) * own.cold + (broad - crown) * own.hot);
 			east += slope * (gx - mound.x);
 			south += slope * (gy - mound.y);
 			cover = smooth(mound.inside / GRAIN.rim);
+			trees = {
+				cold: mix(cold, own.cold, detail),
+				hot: mix(hot, own.hot, detail),
+				wetness: mix(wetness, own.wetness, detail),
+			};
 		}
 		const grained = GRAIN.groundShare * density + (1 - GRAIN.groundShare) * cover;
 		canopy = grained * detail + GRAIN.average * density * (1 - detail);
@@ -846,13 +934,12 @@ export function surfaceTonesAt(
 				) * smooth(fold / inked.edge.fadeShare)
 			: (1 - smooth((here - lowest) / look.edge.widthM)) * fold;
 	}
-	const lying =
-		smooth((snow.below - warmth) / snow.band) *
-		(1 - snow.shed * smooth((2 * steep) / snow.steepest - 1));
+	const fallen = smooth((snow.below - warmth) / snow.band);
+	const lying = fallen * (1 - snow.shed * smooth((2 * steep) / snow.steepest - 1));
 	const { light } = look;
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
-	const tint = smooth(source.heightAt(x, y) / look.tint.fullM);
+	const tint = rockAt(source, look, x, y);
 	const shade = clamp01((light.z - lit) / light.z);
 	let shadow = shade + look.hardness * shade * (1 - shade);
 	let highlight = clamp01((lit - light.z) / (1 - light.z));
@@ -867,11 +954,12 @@ export function surfaceTonesAt(
 			inked.light.lit *
 			smooth((highlight + ragged - inked.light.litFrom) / inked.light.litSoftness + HALF);
 		if (density <= 0) ink = outlineInk(look, inked, x, y, pixelM, slopeAt, deep);
+		const patch = textureAt(x, y, paint.patchM, pixelM, INKED.patchAt, INKED.slowLayers);
 		inkedTones = {
 			ink,
 			hatch: shadowHatch(source, look, inked.hatch, x, y, deep, pixelM),
-			warm: Math.max(0, textureAt(x, y, paint.patchM, pixelM, INKED.warmAt, INKED.slowLayers)),
-			cool: Math.max(0, textureAt(x, y, paint.patchM, pixelM, INKED.coolAt, INKED.slowLayers)),
+			warm: Math.max(0, patch),
+			cool: Math.max(0, -patch),
 			stroke: paint.strength * stroke,
 		};
 	}
@@ -885,20 +973,52 @@ export function surfaceTonesAt(
 		hot,
 		snow: lying,
 		snowOnTrees: lying * canopy,
+		snowLit: snow.opacity > 0 ? clamp01(LIT.bySnow * fallen) : 0,
 		wet: wetness * (1 - tint),
 		tint,
 		canopy,
+		trees,
 		flat: source.flatAt(x, y),
 		inLeaf: fields.leaf * ownColor,
 		inGrain: fields.grain * ownColor,
 		plowed: fields.plowed * ownColor,
 		hedge: fields.hedge * (1 - (1 - FIELDS.hedgeInSnow) * lying),
+		fieldTone: fields.tone,
 		sand: smooth(sand),
 		edge,
 		land,
 		...water,
 		grain,
 	};
+}
+
+/**
+ * How far the ground is bare rock: by its height, and where it falls away steeply to a side, as a
+ * face, a ridge and a summit do. A valley's floor falls to no side: it keeps its soil. Inked, a
+ * steep face is told by its shadow's outline, and bares no more rock than its height does.
+ */
+function rockAt(
+	source: HeightSource,
+	{ tint, exaggeration, inked }: TerrainLook,
+	x: number,
+	y: number,
+): number {
+	const here = source.heightAt(x, y);
+	const high = smooth(here / tint.fullM);
+	if (inked || tint.onSteep <= 0) return high;
+	const reach = source.cellM;
+	const fall = (alongX: number, alongY: number) =>
+		(Math.max(
+			0,
+			here - source.heightAt(x + alongX, y + alongY),
+			here - source.heightAt(x - alongX, y - alongY),
+		) /
+			reach) *
+		exaggeration;
+	const across = fall(reach, 0);
+	const down = fall(0, reach);
+	const steep = Math.sqrt(across * across + down * down);
+	return high + (1 - high) * tint.onSteep * smooth((2 * steep) / tint.steepest - 1);
 }
 
 /** How deep the shadow is at a point, before its steps: as a print shades it, with the paint's raggedness. */
@@ -1079,8 +1199,17 @@ export function surfaceRaster(
 		channel: number,
 		at: { cold: number; hot: number },
 	) => mix(mix(mild[channel] ?? 0, cold[channel] ?? 0, at.cold), hot[channel] ?? 0, at.hot);
+	const inClimates = ({ cold, hot }: ByClimate, mild: ColorRole) =>
+		[palette[cold], palette[mild], palette[hot]] as const;
 	const wetTone: [number, number, number] = [0, 0, 0];
-	const shallow = palette[look.water.shallow];
+	const rock: [number, number, number] = [0, 0, 0];
+	const sand: [number, number, number] = [0, 0, 0];
+	const byWarmthOf = [
+		{ rgb: wetTone, of: wetGround },
+		{ rgb: rock, of: inClimates(look.tint, look.tint.color) },
+		{ rgb: sand, of: inClimates(look.dunes, look.dunes.color) },
+	];
+	const shallows = inClimates(look.water, look.water.shallow);
 	const deep = palette[look.water.deep];
 	const coast = palette[look.coast.color];
 	/**
@@ -1096,18 +1225,20 @@ export function surfaceRaster(
 		wet: palette[tone.color],
 		cold: palette[tone.cold],
 		hot: palette[tone.hot],
+		climate: index === 0 ? ('trees' as const) : undefined,
 	}));
+	const snowed = palette[look.snow.color];
 	const ice = palette[look.ice.color];
 	const realms = look.realm.colors.map((role) => palette[role]);
 	const border = palette[look.realm.line.color];
 	const shade = palette[look.shadow.color];
 	const highlight = palette[look.highlight.color];
-	// Ground tones first, then the light and shadow that fall on all of them.
+	// Ground tones first, then the shadow and the light that fall on all of them, then what lies over both.
 	const tones = [
 		{ rgb: wetTone, opacity: look.wet.opacity, key: 'wet' },
-		{ rgb: palette[look.tint.color], opacity: look.tint.opacity, key: 'tint' },
+		{ rgb: rock, opacity: look.tint.opacity, key: 'tint' },
 		{ rgb: flat, opacity: look.flat.opacity, key: 'flat' },
-		{ rgb: palette[look.dunes.color], opacity: look.dunes.opacity, key: 'sand' },
+		{ rgb: sand, opacity: look.dunes.opacity, key: 'sand' },
 		{ rgb: palette[look.fields.leaf], opacity: look.fields.opacity, key: 'inLeaf' },
 		{ rgb: palette[look.fields.grain], opacity: look.fields.opacity, key: 'inGrain' },
 		{ rgb: palette[look.fields.plowed], opacity: look.fields.opacity, key: 'plowed' },
@@ -1115,7 +1246,8 @@ export function surfaceRaster(
 		{ rgb: palette[look.fields.hedge], opacity: look.fields.opacity, key: 'hedge' },
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
-		{ rgb: palette[look.highlight.color], opacity: look.highlight.opacity, key: 'highlight' },
+	] as const;
+	const tonesOverLight = [
 		{
 			rgb: palette[look.snow.color],
 			opacity: look.snow.opacity * look.snow.onTrees,
@@ -1151,17 +1283,45 @@ export function surfaceRaster(
 					g = mix(mix(g, warmPaint[1], warm), coolPaint[1], cool);
 					b = mix(mix(b, warmPaint[2], warm), coolPaint[2], cool);
 				}
-				for (let channel = 0; channel < wetTone.length; channel++) {
-					wetTone[channel] = byWarmth(wetGround, channel, at);
-				}
-				for (const { rgb, dry, wet, cold, hot } of byClimate) {
+				for (const { rgb, of } of byWarmthOf) {
 					for (let channel = 0; channel < rgb.length; channel++) {
-						const soaked = mix(wet[channel] ?? 0, hot[channel] ?? 0, at.hot);
-						const mild = mix(dry[channel] ?? 0, soaked, at.wetness);
-						rgb[channel] = mix(mild, cold[channel] ?? 0, at.cold);
+						rgb[channel] = byWarmth(of, channel, at);
+					}
+				}
+				for (const { rgb, dry, wet, cold, hot, climate } of byClimate) {
+					const by = climate ? at[climate] : at;
+					for (let channel = 0; channel < rgb.length; channel++) {
+						const soaked = mix(wet[channel] ?? 0, hot[channel] ?? 0, by.hot);
+						const mild = mix(dry[channel] ?? 0, soaked, by.wetness);
+						rgb[channel] = mix(mild, cold[channel] ?? 0, by.cold);
 					}
 				}
 				for (const tone of tones) {
+					if (tone.key === 'snow' && at.fieldTone !== 0) {
+						const own = 1 + at.fieldTone;
+						r *= own;
+						g *= own;
+						b *= own;
+					}
+					const amount = tone.opacity * at[tone.key];
+					r = mix(r, tone.rgb[0], amount);
+					g = mix(g, tone.rgb[1], amount);
+					b = mix(b, tone.rgb[2], amount);
+				}
+				const light = look.highlight.opacity * at.highlight;
+				if (light > 0) {
+					const brightest = Math.max(r, g, b, 1);
+					const lit = (own: number, channel: number) =>
+						mix(
+							(highlight[channel] ?? 0) * mix(1, own / brightest, LIT.ownHue),
+							mix(snowed[channel] ?? 0, BYTE_MAX, LIT.glint),
+							at.snowLit,
+						);
+					r = mix(r, lit(r, 0), light);
+					g = mix(g, lit(g, 1), light);
+					b = mix(b, lit(b, 2), light);
+				}
+				for (const tone of tonesOverLight) {
 					const amount = tone.opacity * at[tone.key];
 					r = mix(r, tone.rgb[0], amount);
 					g = mix(g, tone.rgb[1], amount);
@@ -1185,7 +1345,11 @@ export function surfaceRaster(
 				const water = (channel: number) =>
 					mix(
 						mix(
-							mix(shallow[channel] ?? 0, deep[channel] ?? 0, at.depth),
+							mix(
+								byWarmth(shallows, channel, { cold: at.shallowCold, hot: at.shallowHot }),
+								deep[channel] ?? 0,
+								at.depth,
+							),
 							mix(ice[channel] ?? 0, rimTone[channel] ?? 0, rim),
 							frozen,
 						),

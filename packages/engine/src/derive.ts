@@ -381,7 +381,7 @@ function terrainLook(
 		snow: { ...terrain.snow, steepest: terrain.snow.steepest * terrain.shading },
 		// A world may keep its cold water open: its ice is then no tone at all.
 		ice: { ...terrain.ice, opacity: climate.seaIce > 0 ? terrain.ice.opacity : 0 },
-		tint: terrain.tint,
+		tint: { ...terrain.tint, steepest: terrain.tint.steepest * terrain.shading },
 		canopy: {
 			color: terrain.canopy.color,
 			dry: terrain.canopy.dry,
@@ -407,6 +407,8 @@ function terrainLook(
 		},
 		dunes: {
 			color: terrain.dunes.color,
+			cold: terrain.dunes.cold,
+			hot: terrain.dunes.hot,
 			opacity: terrain.dunes.opacity,
 			lengthM: terrain.dunes.lengthMm * metersPerMm,
 			relief: terrain.dunes.relief,
@@ -419,6 +421,8 @@ function terrainLook(
 		},
 		water: {
 			shallow: terrain.water.shallow,
+			cold: terrain.water.cold,
+			hot: terrain.water.hot,
 			deep: terrain.water.deep,
 			deepAtM: terrain.water.deepAtM,
 			bands: terrain.water.bands,
@@ -432,6 +436,7 @@ function terrainLook(
 			widthM: Math.min(terrain.coast.widthMm, ground.offshoreMm) * metersPerMm,
 			litShare: terrain.coast.litShare,
 			...(terrain.coast.marshShare === undefined ? {} : { marshShare: terrain.coast.marshShare }),
+			...(terrain.coast.riverShare === undefined ? {} : { riverShare: terrain.coast.riverShare }),
 		},
 		grain: { strength: terrain.grain.strength, sizeM: terrain.grain.sizeMm * metersPerMm },
 		realm: {

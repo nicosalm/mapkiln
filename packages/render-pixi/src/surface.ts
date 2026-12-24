@@ -16,6 +16,7 @@ import {
 	ICE,
 	INKED,
 	type InkedLook,
+	LIT,
 	layerSlope,
 	layerWeights,
 	MOUTH,
@@ -176,7 +177,10 @@ uniform sampler2D uNoise;
 uniform sampler2D uSea;
 uniform vec4 uSeaFrame;
 uniform vec3 uWaterShallow;
+uniform vec3 uWaterCold;
+uniform vec3 uWaterHot;
 uniform vec3 uWaterDeep;
+uniform vec4 uGroundAt;
 uniform float uDeepAtM;
 uniform float uBands;
 uniform float uWanderCells;
@@ -196,7 +200,8 @@ uniform vec4 uHighlight;
 uniform vec4 uCoast;
 uniform float uCoastWidthCells;
 uniform float uCoastLitShare;
-uniform float uCoastMarshShare;
+// How far a bank's line reaches on a marsh's own water, and on a river's.
+uniform vec2 uCoastOwnShare;
 
 float smooth01(float value) {
 	float t = clamp(value, 0.0, 1.0);
@@ -351,6 +356,22 @@ float warmthBySea(vec2 cell) {
 	return textureLod(uClimate, at / vec2(textureSize(uClimate, 0)), 0.0).g;
 }
 
+// How cold a climate this warmth makes (x) and how hot (y), each 0 to 1: \`climateFor\` in @map/scene.
+vec2 climateOf(float warmth) {
+	return vec2(
+		1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x)),
+		smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z))
+	);
+}
+
+// The water's color where it is shown this deep. Its shallows are the climate's, and the deep is
+// one color everywhere, so only a pixel short of the deep reads the climate.
+vec3 waterTone(vec2 cell, float depth) {
+	if (depth >= 1.0) return uWaterDeep;
+	vec2 climate = climateOf(warmthBySea(cell));
+	return mix(mix(mix(uWaterShallow, uWaterCold, climate.x), uWaterHot, climate.y), uWaterDeep, depth);
+}
+
 // The dark line a bank lays on its water, this many cells out from it, where the line reaches
 // so many cells at its fullest. shaded is 1 where the land (or the ice) stands between the
 // water and the light, -1 where the bank faces it.
@@ -428,6 +449,10 @@ uniform sampler2D uGround;
 uniform vec2 uTileCell;
 uniform float uSlope;
 uniform float uTintFullM;
+uniform vec3 uTintCold;
+uniform vec3 uTintHot;
+// How steep ground is that falls away as steeply as rock needs, and how much of it is rock there.
+uniform vec2 uTintSteep;
 uniform float uMoundCells;
 uniform float uCanopyRelief;
 uniform vec3 uPaper;
@@ -449,6 +474,8 @@ uniform vec3 uFieldGrain;
 uniform vec3 uFieldPlowed;
 uniform vec3 uFieldHedge;
 uniform vec4 uDunes;
+uniform vec3 uDunesCold;
+uniform vec3 uDunesHot;
 uniform vec4 uDunesShape;
 uniform vec2 uSnowShed;
 uniform float uSnowOnTrees;
@@ -461,7 +488,6 @@ uniform vec3 uColdDry;
 uniform vec3 uColdWet;
 uniform vec3 uHotDry;
 uniform vec3 uHotWet;
-uniform vec4 uGroundAt;
 uniform vec4 uSnow;
 uniform vec2 uSnowAt;
 uniform sampler2D uRivers;
@@ -492,11 +518,16 @@ vec4 climateAt(vec2 cell, float height) {
 	vec2 at = cell / uClimateFrame.zw - uClimateFrame.xy;
 	vec2 climate = textureLod(uClimate, at / vec2(textureSize(uClimate, 0)), 0.0).rg;
 	float warmth = climate.g - uCoolingPerM * height;
-	return vec4(
-		warmth,
-		1.0 - smooth01((warmth - uGroundAt.x) / (uGroundAt.y - uGroundAt.x)),
-		smooth01((warmth - uGroundAt.z) / (uGroundAt.w - uGroundAt.z)),
-		climate.r
+	return vec4(warmth, climateOf(warmth), climate.r);
+}
+
+// The climate a mound's own tree takes its shape and color by, as \`treeClimate\` in @map/scene:
+// how cold, how hot and how wet.
+vec3 treeClimate(float height, vec3 climate) {
+	float kind = fract(height * ${float(GRAIN.kindDigits)});
+	return vec3(
+		clamp((climate.xy * ${float(1 + GRAIN.kindEase)} - kind) / ${float(GRAIN.kindEase)}, 0.0, 1.0),
+		clamp(climate.z + ${float(GRAIN.stray)} * (fract(height * ${float(GRAIN.strayDigits)}) - 0.5), 0.0, 1.0)
 	);
 }
 
@@ -508,8 +539,10 @@ vec2 cropShares(vec4 climate) {
 }
 
 // Farmland and dunes, as \`fieldTonesAt\` and \`duneSlopeAt\` in @map/scene read them: how far a
-// point is in a field in leaf, in grain or plowed, and on a hedge; and how steeply a dune climbs.
-vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 texel) {
+// point is in a field in leaf, in grain or plowed, and on a hedge, and how much lighter its own
+// field is than others of its kind (tone); and how steeply a dune climbs.
+vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 texel, out float tone) {
+	tone = 0.0;
 	float district = uFields.x;
 	float shortCells = uFields.z;
 	float thin = smooth01(density / ${float(FIELDS.thin)});
@@ -557,8 +590,10 @@ vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 t
 	vec4 there = texture(uGround, (middle - uTileCell + ${float(SURFACE_MARGIN)}) * texel);
 	if (-there.b < ${float(FIELDS.worked)}) return averaged;
 	float edge = min(min(min(u - column, column + 1.0 - u) * longCells, min(v - row, row + 1.0 - v) * shortCells), border);
-	float crop = unit(best * ${FIELDS.perDistrict} + ivec2(int(column), int(row)), ${FIELDS.saltCrop}u);
+	ivec2 field = best * ${FIELDS.perDistrict} + ivec2(int(column), int(row));
+	float crop = unit(field, ${FIELDS.saltCrop}u);
 	float near = thin * detail;
+	tone = near * ${float(FIELDS.toneSpread)} * (2.0 * unit(field, ${FIELDS.saltTone}u) - 1.0);
 	// A whole field grows what suits the climate at its middle.
 	vec2 grown = cropShares(climateAt(middle, there.r));
 	vec3 kind = crop < grown.x ? vec3(1.0, 0.0, 0.0) : crop < grown.x + grown.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
@@ -593,14 +628,15 @@ vec2 joined(float a, float b, float round) {
 
 // The water's color where it is shown this deep (0 to 1), this many cells out from its bank
 // and (in a watercourse) from the bank across it. toLand points to the nearer bank's land:
-// that way lies whatever casts a shadow. marsh is how far the water is a marsh's own, 0 to 1.
-vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float across, vec2 toLand, float marsh) {
-	vec3 color = mix(uWaterShallow, uWaterDeep, depth);
+// that way lies whatever casts a shadow. own is how far the water is a marsh's own and a river's,
+// each 0 to 1.
+vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float across, vec2 toLand, vec2 own) {
+	vec3 color = waterTone(cell, depth);
 	vec3 ice = frozen(cell, pixelCells);
 	if (min(offshore, across) >= uCoastWidthCells) return withIce(color, ice, 0.0);
 	float span = length(toLand) * length(uLight.xy);
 	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
-	float reach = uCoastWidthCells * (1.0 - (1.0 - uCoastMarshShare) * marsh);
+	float reach = uCoastWidthCells * (1.0 - dot(1.0 - uCoastOwnShare, own));
 	return withIce(color, ice, max(bankLine(reach, offshore, shaded), bankLine(reach, across, -shaded)));
 }
 
@@ -654,8 +690,12 @@ void main() {
 	vec2 texel = 1.0 / vec2(textureSize(uGround, 0));
 	vec2 uv = vSample * texel;
 	vec4 ground = texture(uGround, uv);
-	vec2 eastward = texture(uGround, uv + vec2(texel.x, 0.0)).rg - texture(uGround, uv - vec2(texel.x, 0.0)).rg;
-	vec2 southward = texture(uGround, uv + vec2(0.0, texel.y)).rg - texture(uGround, uv - vec2(0.0, texel.y)).rg;
+	vec2 toEast = texture(uGround, uv + vec2(texel.x, 0.0)).rg;
+	vec2 toWest = texture(uGround, uv - vec2(texel.x, 0.0)).rg;
+	vec2 toSouth = texture(uGround, uv + vec2(0.0, texel.y)).rg;
+	vec2 toNorth = texture(uGround, uv - vec2(0.0, texel.y)).rg;
+	vec2 eastward = toEast - toWest;
+	vec2 southward = toSouth - toNorth;
 	// Screen-space rates are taken here, before anything branches: past a branch they are undefined.
 	vec2 place = vSample - ${float(SURFACE_MARGIN)};
 	vec2 grain = (uTileCell + place) / uMoundCells;
@@ -666,6 +706,8 @@ void main() {
 	// before anything branches, since past a branch screen-space rates are undefined.
 	vec2 cellHere = uTileCell + place;
 	vec2 slopeHere = vec2(eastward.r, southward.r) * uSlope;
+	// How steeply the ground falls away to either side: none on a valley's floor.
+	vec2 fallHere = max(vec2(0.0), ground.r - vec2(min(toEast.r, toWest.r), min(toSouth.r, toNorth.r))) * 2.0 * uSlope;
 	float landStroke = 0.0;
 	float outlineInk = 0.0;
 	float forestEdgeInk = 0.0;
@@ -741,7 +783,7 @@ void main() {
 	float wet = sea;
 	float offshore = -ground.g;
 	float across = ${float(NO_RIVER_CELLS)};
-	float marsh = 0.0;
+	vec2 ownWater = vec2(0.0);
 	vec2 toLand = vec2(eastward.g, southward.g);
 	if (bank < ${float(NO_RIVER_CELLS)}) {
 		vec2 body = joined(halfWidth - axis, offshore, min(halfWidth * ${float(MOUTH.roundOfHalf)}, ${float(MOUTH.roundMostCells)}));
@@ -754,7 +796,7 @@ void main() {
 		toLand = body.y * away + (1.0 - body.y) * (seaward > 0.0 ? toLand / seaward : vec2(0.0));
 		// The bank across the water matters only where the water is the course's own.
 		if (body.y >= 1.0) across = halfWidth + axis;
-		marsh = body.y * held;
+		ownWater = body.y * vec2(held, 1.0 - held);
 	}
 
 	// Only a pixel with water in it reads the sea floor, at this point of the world: a frame
@@ -765,7 +807,7 @@ void main() {
 	float speck = speckAt(cell);
 	vec3 water = vec3(0.0);
 	if (wet > 0.0) {
-		water = waterColor(depthTone(cell, pixelCells), cell, pixelCells, offshore, across, toLand, marsh);
+		water = waterColor(depthTone(cell, pixelCells), cell, pixelCells, offshore, across, toLand, ownWater);
 		if (wet >= 1.0) {
 			if (INKED) speck += uPaint.x * uPaint2.z * waterStrokeAt(cell, ${float(INKED.strokeAt)});
 			finalColor = vec4(min(water * speck, 1.0), 1.0);
@@ -786,6 +828,7 @@ void main() {
 
 	float density = ground.b;
 	float canopy = 0.0;
+	vec3 trees = climate.yzw;
 	if (density > 0.0) {
 		float detail = clamp((${float(GRAIN.fadeFromPixelsPerGrain)} - grainPixels) / ${float(GRAIN.fadeRange)}, 0.0, 1.0);
 		ivec2 cell = ivec2(floor(grain));
@@ -835,10 +878,13 @@ void main() {
 				float fromTip = max(${float(GRAIN.spireTip)}, sqrt(1.0 - inside));
 				float spire = ${float(GRAIN.spire)} / (radius * radius * fromTip);
 				float fromTop = 1.0 - inside;
-				float broad = unit(best, ${GRAIN.saltEmergent}u) < ${float(GRAIN.emergentShare)}
+				float height = unit(best, ${GRAIN.saltEmergent}u);
+				float broad = height < ${float(GRAIN.emergentShare)}
 					? crown * ${float(GRAIN.emergentHeight)}
 					: ${float(GRAIN.broadRim)} * fromTop * fromTop / (radius * radius);
-				float slope = -uCanopyRelief * detail * (mix(crown, spire, cold) + (broad - crown) * hot);
+				vec3 own = treeClimate(height, climate.yzw);
+				float slope = -uCanopyRelief * detail * (mix(crown, spire, own.x) + (broad - crown) * own.y);
+				trees = mix(trees, own, detail);
 				east += slope * (grain.x - at.x);
 				south += slope * (grain.y - at.y);
 				cover = smooth01(inside / ${float(GRAIN.rim)});
@@ -849,7 +895,8 @@ void main() {
 	}
 
 	vec4 fields = vec4(0.0);
-	if (WORKED && ground.b < 0.0) fields = fieldTones(cell, -ground.b, climate, pixelCells, texel);
+	float fieldTone = 0.0;
+	if (WORKED && ground.b < 0.0) fields = fieldTones(cell, -ground.b, climate, pixelCells, texel, fieldTone);
 	float sand = WORKED ? max(0.0, -ground.a) : 0.0;
 	if (WORKED && sand > 0.0) {
 		vec2 climb = uDunesShape.y * sand * duneSlope(cell, pixelCells) * uDunesShape.zw;
@@ -900,12 +947,12 @@ void main() {
 				hatch = max(hatch, hatchAt(page, uHatchAcross.zw, crossWeight, ${float(INKED.crossAt)}, pixelCells));
 			}
 		}
-		paint = vec2(
-			max(0.0, inkedNoise(cell / uPaint.z + ${float(INKED.warmAt)}, uPatchWeights)),
-			max(0.0, inkedNoise(cell / uPaint.z + ${float(INKED.coolAt)}, uPatchWeights))
-		);
+		float patches = inkedNoise(cell / uPaint.z + ${float(INKED.patchAt)}, uPatchWeights);
+		paint = vec2(max(0.0, patches), max(0.0, -patches));
 	}
-	float tint = smooth01(ground.r / uTintFullM);
+	// Bare rock: high ground, and in a print ground that falls away steeply.
+	float high = smooth01(ground.r / uTintFullM);
+	float tint = INKED ? high : high + (1.0 - high) * uTintSteep.y * smooth01(2.0 * length(fallHere) / uTintSteep.x - 1.0);
 	// The ground is a cold climate's, a mild one's or a hot one's, dry and wet.
 	vec3 dryGround = mix(mix(uPaper, uColdDry, cold), uHotDry, hot);
 	// The paint is mixed into the dry ground, under every tone laid over it.
@@ -913,30 +960,39 @@ void main() {
 	vec3 wetGround = mix(mix(uWet.rgb, uColdWet, cold), uHotWet, hot);
 	// High ground holds less: the wet tone thins as the height's tone deepens.
 	vec3 color = mix(dryGround, wetGround, uWet.a * wetness * (1.0 - tint));
-	color = mix(color, uTint.rgb, uTint.a * tint);
+	color = mix(color, mix(mix(uTint.rgb, uTintCold, cold), uTintHot, hot), uTint.a * tint);
 	// Low ground and forest follow the climate: each runs from its dry color to its soaked
 	// one, the soaked one a hot climate's in the heat, and all of it a cold climate's in the
 	// cold. Snow lies over the ground and under the trees, less of it on steep ground.
 	vec3 low = mix(mix(uFlatDry, mix(uFlat.rgb, uFlatHot, hot), wetness), uFlatCold, cold);
 	color = mix(color, low, uFlat.a * max(0.0, ground.a));
-	if (WORKED && sand > 0.0) color = mix(color, uDunes.rgb, uDunes.a * smooth01(sand));
+	if (WORKED && sand > 0.0) {
+		color = mix(color, mix(mix(uDunes.rgb, uDunesCold, cold), uDunesHot, hot), uDunes.a * smooth01(sand));
+	}
 	if (WORKED && ground.b < 0.0) {
 		float strength = uFieldsTone.x * (1.0 - uFieldsTone.y * cold) * (1.0 - uFieldsTone.z * hot);
 		color = mix(color, uFieldLeaf, strength * fields.x);
 		color = mix(color, uFieldGrain, strength * fields.y);
-		color = mix(color, uFieldPlowed, strength * fields.z);
+		color = mix(color, uFieldPlowed, strength * fields.z) * (1.0 + fieldTone);
 	}
-	float snow = smooth01((uSnowAt.x - warmth) / uSnowAt.y)
-		* (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
+	float fallen = smooth01((uSnowAt.x - warmth) / uSnowAt.y);
+	float snow = fallen * (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
 	color = mix(color, uSnow.rgb, uSnow.a * snow);
 	// Hedges stand out of the snow that covers their fields.
 	if (WORKED && ground.b < 0.0) {
 		color = mix(color, uFieldHedge, uFieldsTone.x * fields.w * (1.0 - ${float(1 - FIELDS.hedgeInSnow)} * snow));
 	}
-	vec3 trees = mix(mix(uCanopyDry, mix(uCanopy.rgb, uCanopyHot, hot), wetness), uCanopyCold, cold);
-	color = mix(color, trees, uCanopy.a * canopy);
+	vec3 leaves = mix(mix(uCanopyDry, mix(uCanopy.rgb, uCanopyHot, trees.y), trees.z), uCanopyCold, trees.x);
+	color = mix(color, leaves, uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
-	color = mix(color, uHighlight.rgb, uHighlight.a * highlight);
+	// The light takes some of the hue of what it falls on, and is the snow's color among snow, which its own would stain.
+	vec3 ownHue = color / max(max(color.r, color.g), max(color.b, ${float(1 / BYTE_MAX)}));
+	vec3 light = mix(
+		uHighlight.rgb * mix(vec3(1.0), ownHue, ${float(LIT.ownHue)}),
+		mix(uSnow.rgb, vec3(1.0), ${float(LIT.glint)}),
+		uSnow.a > 0.0 ? min(1.0, ${float(LIT.bySnow)} * fallen) : 0.0
+	);
+	color = mix(color, light, uHighlight.a * highlight);
 	// Trees hold a share of the snow that lies under them: over their light and shade alike, so
 	// a crown in shade still reads as dusted.
 	color = mix(color, uSnow.rgb, uSnow.a * uSnowOnTrees * snow * canopy);
@@ -993,7 +1049,7 @@ void main() {
 	float pixelCells = fwidth(cell.x);
 	pixelSpan = pixelCells;
 	vec3 water = withIce(
-		mix(uWaterShallow, uWaterDeep, depthTone(cell, pixelCells)),
+		waterTone(cell, depthTone(cell, pixelCells)),
 		frozen(cell, pixelCells),
 		0.0
 	);
@@ -1289,6 +1345,9 @@ export class SurfaceRenderer {
 		uLight: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uSlope: { value: 0, type: 'f32' },
 		uTintFullM: { value: 1, type: 'f32' },
+		uTintCold: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uTintHot: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uTintSteep: { value: new Float32Array([1, 0]), type: 'vec2<f32>' },
 		uMoundCells: { value: 1, type: 'f32' },
 		uCanopyRelief: { value: 0, type: 'f32' },
 		uPaper: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -1321,6 +1380,8 @@ export class SurfaceRenderer {
 		uFieldPlowed: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFieldHedge: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uDunes: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uDunesCold: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uDunesHot: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uDunesShape: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uHardness: { value: 0, type: 'f32' },
 		uBands: { value: 0, type: 'f32' },
@@ -1331,13 +1392,15 @@ export class SurfaceRenderer {
 		uGrainLayers: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uEdge: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uWaterShallow: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWaterCold: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWaterHot: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uWaterDeep: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uCoast: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uEdgeWidthCells: { value: 1, type: 'f32' },
 		uDeepAtM: { value: 1, type: 'f32' },
 		uCoastWidthCells: { value: 1, type: 'f32' },
 		uCoastLitShare: { value: 0, type: 'f32' },
-		uCoastMarshShare: { value: 1, type: 'f32' },
+		uCoastOwnShare: { value: new Float32Array([1, 1]), type: 'vec2<f32>' },
 		uShadow: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uHighlight: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uRealmBand: { value: new Float32Array([0, 1, 0, 1]), type: 'vec4<f32>' },
@@ -1433,6 +1496,9 @@ export class SurfaceRenderer {
 		uniforms.uLight.set([look.light.x, look.light.y, look.light.z]);
 		uniforms.uSlope = look.exaggeration / (2 * cellM);
 		uniforms.uTintFullM = look.tint.fullM;
+		uniforms.uTintCold.set(rgb(palette[look.tint.cold]));
+		uniforms.uTintHot.set(rgb(palette[look.tint.hot]));
+		uniforms.uTintSteep.set([look.tint.steepest, look.tint.onSteep]);
 		uniforms.uMoundCells = look.canopy.grainM / cellM;
 		uniforms.uCanopyRelief = look.canopy.relief;
 		uniforms.uEdgeWidthCells = look.edge.widthM / cellM;
@@ -1459,6 +1525,8 @@ export class SurfaceRenderer {
 		uniforms.uFieldGrain.set(rgb(palette[fields.grain]));
 		uniforms.uFieldPlowed.set(rgb(palette[fields.plowed]));
 		uniforms.uFieldHedge.set(rgb(palette[fields.hedge]));
+		uniforms.uDunesCold.set(rgb(palette[dunes.cold]));
+		uniforms.uDunesHot.set(rgb(palette[dunes.hot]));
 		uniforms.uDunesShape.set([dunes.lengthM / cellM, dunes.relief, dunes.wind.x, dunes.wind.y]);
 		this.setInked(look.inked, cellM, palette);
 		this.texture = {
@@ -1470,7 +1538,7 @@ export class SurfaceRenderer {
 		this.setTexture();
 		uniforms.uCoastWidthCells = look.coast.widthM / cellM;
 		uniforms.uCoastLitShare = look.coast.litShare;
-		uniforms.uCoastMarshShare = look.coast.marshShare ?? 1;
+		uniforms.uCoastOwnShare.set([look.coast.marshShare ?? 1, look.coast.riverShare ?? 1]);
 		uniforms.uPaper.set(rgb(palette.paper));
 		const { ground, snow } = look;
 		uniforms.uColdDry.set(rgb(palette[ground.cold.dry]));
@@ -1483,6 +1551,8 @@ export class SurfaceRenderer {
 		uniforms.uSnowOnTrees = snow.onTrees;
 		uniforms.uIceBelow = look.ice.below;
 		uniforms.uWaterShallow.set(rgb(palette[look.water.shallow]));
+		uniforms.uWaterCold.set(rgb(palette[look.water.cold]));
+		uniforms.uWaterHot.set(rgb(palette[look.water.hot]));
 		uniforms.uWaterDeep.set(rgb(palette[look.water.deep]));
 		const tone = (target: Float32Array, { color, opacity }: Tone) =>
 			target.set([...rgb(palette[color]), opacity]);

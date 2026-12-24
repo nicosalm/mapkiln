@@ -28,6 +28,10 @@ const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 const TELLS_REALMS_APART = 25;
 /** A mark's ink and what it lies on differ by at least this, across red, green and blue of 255. */
 const TELLS_MARKS_APART = 120;
+/** A white with more than this between its strongest channel and its weakest, of 255, reads as cream. */
+const MOST_TINGE = 14;
+/** A tone that follows the climate differs between a mild one and a cold or a hot one by at least this, of 255. */
+const TELLS_CLIMATES_APART = 8;
 /** A sea lane differs from the water it is drawn over by at least this, across red, green and blue of 255... */
 const LANE_SHOWS_APART = 50;
 /** ...and by less than this share of what a name's ink there does. */
@@ -68,6 +72,16 @@ function apart(a: Rgb, b: Rgb): number {
 
 function lightness(color: Rgb): number {
 	return color.reduce((sum, channel, k) => sum + channel * (LIGHTNESS_SHARES[k] ?? 0), 0);
+}
+
+/** How much color a tone has: what lies between its strongest channel and its weakest. */
+function tinge(color: Rgb): number {
+	return Math.max(...color) - Math.min(...color);
+}
+
+/** How much bluer a color is than it is red. */
+function blueness([red, , blue]: Rgb): number {
+	return blue - red;
 }
 
 /** Whether a point lies on a shape of a mark: in a disc or a polygon, on a ring's line. */
@@ -131,6 +145,14 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			terrain.canopy.hot,
 			terrain.flat.cold,
 			terrain.flat.hot,
+			terrain.tint.cold,
+			terrain.tint.hot,
+			terrain.water.cold,
+			terrain.water.hot,
+			terrain.dunes.color,
+			terrain.dunes.cold,
+			terrain.dunes.hot,
+			style.sheet.paper,
 			...tones.map((tone) => tone.color),
 			...terrain.realm.colors,
 			terrain.realm.line.color,
@@ -184,6 +206,16 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				expect(apart(dry, water), `dry land and ${role}`).toBeGreaterThanOrEqual(TELLS_APART);
 				expect(apart(wet, water), `wet land and ${role}`).toBeGreaterThanOrEqual(TELLS_APART);
 			}
+		});
+
+		it('keeps its snow white by day: a tinge would read as dirt', () => {
+			expect(tinge(rgb(palette.light[terrain.snow.color]))).toBeLessThanOrEqual(MOST_TINGE);
+		});
+
+		it('bares rock on ground too steep for hills, and never on all of it', () => {
+			expect(terrain.tint.steepest).toBeGreaterThan(0);
+			expect(terrain.tint.onSteep).toBeGreaterThanOrEqual(0);
+			expect(terrain.tint.onSteep).toBeLessThan(1);
 		});
 
 		it.each(SCHEMES)('tells shallow water from deep in the %s scheme', (scheme) => {
@@ -888,6 +920,46 @@ describe('the styles together', () => {
 			expect(told(COLOR_STYLE, scheme)).toBeGreaterThanOrEqual(TELLS_APART);
 			expect(told(inkStyle, scheme)).toBe(0);
 		}
+	});
+
+	it('color dunes, bare rock and the shallows by warmth in color; without, each is one tone', () => {
+		const told = ({ palette, terrain }: StylePack, scheme: ColorScheme) =>
+			[
+				{ mild: terrain.dunes.color, ...terrain.dunes },
+				{ mild: terrain.tint.color, ...terrain.tint },
+				{ mild: terrain.water.shallow, ...terrain.water },
+			].flatMap(({ mild, cold, hot }) =>
+				[cold, hot].map((role) => apart(rgb(palette[scheme][role]), rgb(palette[scheme][mild]))),
+			);
+		for (const scheme of SCHEMES) {
+			expect(Math.min(...told(COLOR_STYLE, scheme))).toBeGreaterThanOrEqual(TELLS_CLIMATES_APART);
+			expect(Math.max(...told(inkStyle, scheme))).toBe(0);
+		}
+	});
+
+	// Cream halos and a tan border made a map in natural color look like an old one (2026-12-23).
+	it('set names and the sheet in white by day, but for Parchment, whose white is its paper', () => {
+		for (const { id, palette, sheet } of STYLE_PACKS) {
+			if (id === parchmentStyle.id) continue;
+			expect(tinge(rgb(palette.light['symbol-halo'])), id).toBeLessThanOrEqual(MOST_TINGE);
+			expect(tinge(rgb(palette.light[sheet.paper])), id).toBeLessThanOrEqual(MOST_TINGE);
+		}
+	});
+
+	// By night its low ground was navy and read as a lake (2026-12-23).
+	it.each(SCHEMES)('keep blue for water in Ink, in the %s scheme', (scheme) => {
+		const { palette, terrain } = inkStyle;
+		const { ground, canopy, flat, fields, dunes, tint, water } = terrain;
+		const blue = (role: ColorRole) => blueness(rgb(palette[scheme][role]));
+		const land: ColorRole[] = [
+			'paper',
+			terrain.wet.color,
+			...Object.values({ ...ground.cold, wetHot: ground.hot.wet, dryHot: ground.hot.dry }),
+			...[canopy, flat].flatMap(({ color, dry, cold, hot }) => [color, dry, cold, hot]),
+			...[fields.leaf, fields.grain, fields.plowed, fields.hedge, dunes.color, tint.color],
+		];
+		const waters: ColorRole[] = [water.shallow, water.cold, water.hot, water.deep];
+		expect(Math.min(...waters.map(blue))).toBeGreaterThan(Math.max(...land.map(blue)));
 	});
 
 	it('read warmth alike: the same land is cold, mild or hot in each, and snowed on in each', () => {

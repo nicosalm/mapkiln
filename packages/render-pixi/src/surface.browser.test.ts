@@ -130,11 +130,15 @@ const hex: Record<string, string> = {
 	'land-hot-wet': '#3ca03c',
 	snow: '#ffffff',
 	'water-shallow': '#dfe5ea',
+	'water-shallow-cold': '#a0a8c8',
+	'water-shallow-hot': '#80e0c8',
 	'water-deep': '#8f9aa6',
 	coast: '#23262b',
 	'relief-shadow': '#2b2e33',
 	'relief-light': '#ffffff',
 	'relief-tint': '#8f8b84',
+	'relief-tint-cold': '#8898b8',
+	'relief-tint-hot': '#c08050',
 	'cover-canopy': '#7f837d',
 	'cover-canopy-dry': '#b0a060',
 	'cover-canopy-cold': '#3c5a64',
@@ -144,6 +148,8 @@ const hex: Record<string, string> = {
 	'field-plowed': '#8a5030',
 	'field-hedge': '#203018',
 	sand: '#f0c878',
+	'sand-cold': '#a8a8a8',
+	'sand-hot': '#e08850',
 	'relief-low': '#b9c1c6',
 	'relief-low-dry': '#d8c690',
 	'relief-low-cold': '#aab4c8',
@@ -198,7 +204,15 @@ function look(liftPerM: number): TerrainLook {
 		},
 		snow: { color: 'snow', opacity: 0, below: 0.2, band: 0.1, steepest: 12, shed: 0, onTrees: 0 },
 		ice: { color: 'sea-ice', opacity: 0, below: 0.15 },
-		tint: { color: 'relief-tint', opacity: 0.1, fullM: 2_400 },
+		tint: {
+			color: 'relief-tint',
+			cold: 'relief-tint-cold',
+			hot: 'relief-tint-hot',
+			opacity: 0.1,
+			fullM: 2_400,
+			steepest: 10,
+			onSteep: 0,
+		},
 		canopy: {
 			color: 'cover-canopy',
 			dry: 'cover-canopy-dry',
@@ -230,6 +244,8 @@ function look(liftPerM: number): TerrainLook {
 		},
 		dunes: {
 			color: 'sand',
+			cold: 'sand-cold',
+			hot: 'sand-hot',
 			opacity: 0.7,
 			lengthM: CELL_M * 4.5,
 			relief: 0.2,
@@ -238,6 +254,8 @@ function look(liftPerM: number): TerrainLook {
 		edge: { color: 'relief-edge', opacity: 0.6, widthM: CELL_M * 0.6 },
 		water: {
 			shallow: 'water-shallow',
+			cold: 'water-shallow-cold',
+			hot: 'water-shallow-hot',
 			deep: 'water-deep',
 			deepAtM: SEA_DEEP_M,
 			bands: 0,
@@ -950,6 +968,49 @@ describe('the surface shader', () => {
 		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
 	});
 
+	it('bares rock where the ground falls away steeply, in the color of each climate, as the reference does', async () => {
+		const plain = look(0);
+		const rocky: TerrainLook = {
+			...plain,
+			// No ground here is high enough to be rock for its height alone.
+			tint: { ...plain.tint, opacity: 0.9, fullM: 1e6, steepest: 3, onSteep: 0.8 },
+		};
+		const expected = reference(rocky, 'ridge', climates);
+		const soiled = { ...rocky, tint: { ...rocky.tint, onSteep: 0 } };
+		expect(compare(expected, reference(soiled, 'ridge', climates), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		const actual = await drawn(rocky, 'ridge', climates);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('colors the shallows by the climate and the deep in one color, on a tile and on the open sea, as the reference does', async () => {
+		const terrain = look(0);
+		const oneSea = {
+			...terrain,
+			water: { ...terrain.water, cold: terrain.water.shallow, hot: terrain.water.shallow },
+		};
+		const expected = reference(terrain, 'island', climates);
+		expect(compare(expected, reference(oneSea, 'island', climates), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		const actual = await drawn(terrain, 'island', climates);
+		const offShore = (row: number, column: number) => !onIslandShore(row, column);
+		expect(compare(actual, expected, 0, offShore).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+		const open = surfaceRaster(
+			groundSource([], sea, climates),
+			terrain,
+			colors,
+			bounds,
+			SIZE,
+			SIZE,
+		);
+		expect(compare(await drawnSea(terrain, climates), open, 0).worst).toBeLessThanOrEqual(
+			TOLERANCE,
+		);
+	});
+
 	it('lays snow under the trees and over low ground, as the reference does', async () => {
 		const plain = look(0);
 		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
@@ -997,28 +1058,17 @@ describe('the surface shader', () => {
 		const open = look(0);
 		const icy: TerrainLook = { ...open, ice: { ...open.ice, opacity: 0.9, below: 0.45 } };
 		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
-		const expected = surfaceRaster(
-			groundSource([], sea, climates),
-			icy,
-			colors,
-			bounds,
-			SIZE,
-			SIZE,
-		);
-		const unfrozen = surfaceRaster(
-			groundSource([], sea, climates),
-			open,
-			colors,
-			bounds,
-			SIZE,
-			SIZE,
-		);
-		expect(compare(expected, unfrozen, 0).worst).toBeGreaterThan(TEXTURE_DIFFERS_BY);
+		const seaIn = (terrain: TerrainLook, climate: ClimateField) =>
+			surfaceRaster(groundSource([], sea, climate), terrain, colors, bounds, SIZE, SIZE);
+		const expected = seaIn(icy, climates);
+		expect(compare(expected, seaIn(open, climates), 0).worst).toBeGreaterThan(TEXTURE_DIFFERS_BY);
 		expect(
 			mismatchShare(await drawnSea(icy, climates), expected, TOLERANCE * 2),
 		).toBeLessThanOrEqual(ICE_EDGE_SHARE);
-		// A map warm enough everywhere reads no climate for its water, and shows none.
-		expect(compare(await drawnSea(icy, rain), unfrozen, 0).worst).toBeLessThanOrEqual(TOLERANCE);
+		// A map warm enough everywhere shows none.
+		expect(compare(await drawnSea(icy, rain), seaIn(open, rain), 0).worst).toBeLessThanOrEqual(
+			TOLERANCE,
+		);
 	});
 
 	it('lays the print’s grain where the reference does', async () => {

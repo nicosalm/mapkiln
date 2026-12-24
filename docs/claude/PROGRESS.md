@@ -2059,3 +2059,18 @@ Nico's asks: roads that look sharp zoomed all the way out, realms and areas that
 - **Cost** (Apple M1 Pro, by turns with the code of that morning). With 20 areas on the map, a coast stroke takes 3 ms longer. A sea lane takes about 6 ms more to find again when the coast by it changes. A frame of the heavy world, zoomed all the way out, takes 7.6 ms, and took 7.4.
 - **Tests:** thin lines as strong all along and holding their true ink; a border one line wide to the shore at three slants; area edges rounded, ended at shores and left alone where they should be; lanes with no corner, no hook and the sweep of their stroke; a lane's contrast over shallow and deep water in every style. 42 random edits of ground, coast, areas, realms and lanes gave the same scene from kept caches as from fresh ones.
 - **Logged:** scraps of a realm left on another's shore by a wide brush (DEFERRED).
+
+## Colors, audited (2026-12-23)
+
+Nico's ask: every color in the editor as good as it can be in every style and at every latitude, with no trace of the yellow tinge of a generated picture.
+
+- **What was wrong.** Nearly every warm color in Atlas, Canvas and Parchment, and the interface's light neutrals, was one yellow. Names stood in cream halos, also on snow. Ground between dry and wet passed through khaki. Dunes, rock and the sea looked the same at the equator and by the pole. The light stained snow. Ink's low ground was navy at night and read as a lake.
+- **All four palettes are redrawn**, day and night, and dunes, bare rock and the sea's shallows now follow the latitude as trees and ground did (PLAN D154).
+- **Trees vary, by kind and not at random.** Where a mild climate meets a cold one, a forest is a mix of green crowns and dark spires, and each tree is a little drier or wetter in color than the next. Fields of one crop differ slightly in tone.
+- **Rock shows on steep ground**, so a small range is told from its country. Light takes the hue of what it falls on, and snow is lit in its own color.
+- **The interface is white in place of cream** (PLAN D111). The style panel's swatches show each style's ground as the map does. By night a pressed button in the bar keeps its edge and a switch's knob is light.
+- **Judged blind.** Critics who had not seen the work compared old and new renders without being told which was which. They sent Ink by day back once. After the revision the new palettes were chosen in all eight pairs of style and scheme.
+- **Cost** (heavy world, Apple M1 Pro, three rounds by turns with the code of that afternoon). At 200%, a frame of Canvas takes 16.7 ms and took 16.9; a frame of Atlas takes 9.0 ms and took 8.5.
+- **Tests:** whites with next to no color, blue kept for water in Ink, and tones that differ by climate in every scheme; light, snow, rock, tree kinds and field tones on the reference; the shader against the reference for rock and for the shallows, on a tile and on the open sea; no cream in the interface's surfaces.
+- **The landing page's stills are rendered again**: the editor's, and the Styles, Climate, Names and Details pictures.
+- **Found and left:** the landing page's recordings (Rivers, Sharing and the editor's) still show the old colors and need filming again.

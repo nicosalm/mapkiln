@@ -16,6 +16,7 @@ import type { ColorRole, TerrainLook } from './index';
 import {
 	GRAIN,
 	ICE,
+	LIT,
 	moundAt,
 	moundEmergent,
 	moundKept,
@@ -23,6 +24,7 @@ import {
 	type SurfaceTones,
 	surfaceRaster,
 	surfaceTonesAt,
+	treeClimate,
 } from './surface';
 import { FIELDS, fieldTonesAt } from './worked-ground';
 
@@ -48,6 +50,7 @@ const SNOW_BELOW = 0.2;
 const SNOW_BAND = 0.1;
 /** The slope, as it is lit, at which steep ground has shed all the snow it sheds. */
 const SNOW_STEEPEST = 2;
+const ROCK_STEEPEST = 2;
 const ICE_BELOW = 0.15;
 const TINT_FULL_M = 2_000;
 const look: TerrainLook = {
@@ -76,7 +79,15 @@ const look: TerrainLook = {
 		onTrees: 0,
 	},
 	ice: { color: 'sea-ice', opacity: 0, below: ICE_BELOW },
-	tint: { color: 'relief-tint', opacity: 0.1, fullM: TINT_FULL_M },
+	tint: {
+		color: 'relief-tint',
+		cold: 'relief-tint-cold',
+		hot: 'relief-tint-hot',
+		opacity: 0.1,
+		fullM: TINT_FULL_M,
+		steepest: ROCK_STEEPEST,
+		onSteep: 0,
+	},
 	canopy: {
 		color: 'cover-canopy',
 		dry: 'cover-canopy-dry',
@@ -108,6 +119,8 @@ const look: TerrainLook = {
 	},
 	dunes: {
 		color: 'sand',
+		cold: 'sand-cold',
+		hot: 'sand-hot',
 		opacity: 0.7,
 		lengthM: CELL_M * 4.5,
 		relief: 0.2,
@@ -116,6 +129,8 @@ const look: TerrainLook = {
 	edge: { color: 'relief-edge', opacity: 0.6, widthM: 1_200 },
 	water: {
 		shallow: 'water-shallow',
+		cold: 'water-shallow-cold',
+		hot: 'water-shallow-hot',
 		deep: 'water-deep',
 		deepAtM: DEEP_AT_M,
 		bands: 0,
@@ -135,6 +150,8 @@ const look: TerrainLook = {
 };
 const PAPER: Rgb = [250, 250, 250];
 const SHALLOW: Rgb = [200, 210, 220];
+const SHALLOW_COLD: Rgb = [160, 170, 200];
+const SHALLOW_HOT: Rgb = [130, 220, 200];
 const DEEP: Rgb = [120, 130, 140];
 const WET: Rgb = [90, 150, 90];
 const COLD_DRY: Rgb = [180, 180, 190];
@@ -152,6 +169,11 @@ const FIELD_GRAIN: Rgb = [230, 192, 64];
 const FIELD_PLOWED: Rgb = [138, 80, 48];
 const FIELD_HEDGE: Rgb = [32, 48, 24];
 const SAND: Rgb = [240, 200, 120];
+const SAND_COLD: Rgb = [170, 170, 170];
+const SAND_HOT: Rgb = [230, 140, 80];
+const ROCK: Rgb = [128, 128, 128];
+const ROCK_COLD: Rgb = [100, 110, 150];
+const ROCK_HOT: Rgb = [190, 130, 80];
 const CANOPY_HOT: Rgb = [40, 140, 50];
 const LOW_COLD: Rgb = [170, 180, 200];
 const LOW_HOT: Rgb = [90, 170, 110];
@@ -165,11 +187,15 @@ const palette = {
 	'land-hot-wet': HOT_WET,
 	snow: SNOW,
 	'water-shallow': SHALLOW,
+	'water-shallow-cold': SHALLOW_COLD,
+	'water-shallow-hot': SHALLOW_HOT,
 	'water-deep': DEEP,
 	coast: [10, 10, 10],
 	'relief-shadow': [0, 0, 0],
 	'relief-light': [255, 255, 255],
-	'relief-tint': [128, 128, 128],
+	'relief-tint': ROCK,
+	'relief-tint-cold': ROCK_COLD,
+	'relief-tint-hot': ROCK_HOT,
 	'cover-canopy': CANOPY_WET,
 	'cover-canopy-dry': CANOPY_DRY,
 	'cover-canopy-cold': CANOPY_COLD,
@@ -179,6 +205,8 @@ const palette = {
 	'field-plowed': FIELD_PLOWED,
 	'field-hedge': FIELD_HEDGE,
 	sand: SAND,
+	'sand-cold': SAND_COLD,
+	'sand-hot': SAND_HOT,
 	'relief-low': LOW_WET,
 	'relief-low-dry': LOW_DRY,
 	'relief-low-cold': LOW_COLD,
@@ -1332,6 +1360,188 @@ describe('what the climate does to trees, low ground, snow and water', () => {
 	});
 });
 
+describe('what light and the lie of the ground make of a color', () => {
+	const SIZE = 8;
+	const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+	/** One climate over the tile: this warm at every height, and soaked. */
+	const climate = (warmth: number): ClimateField => ({
+		cellM: TILE_M,
+		originI: -1,
+		originJ: -1,
+		width: 3,
+		height: 3,
+		wetness: new Float32Array(9).fill(1),
+		warmth: new Float32Array(9).fill(warmth),
+		coolingPerM: 0,
+		key: `lit in ${warmth}`,
+	});
+	const MILD = (COOL_AT + WARM_AT) / 2;
+	const drawn = (
+		terrain: TerrainLook,
+		height: (x: number) => number,
+		warmth: number,
+		colors = palette,
+	) => {
+		const land = groundSource([tile(height, FAR_INLAND)], undefined, climate(warmth));
+		const pixels = surfaceRaster(land, terrain, colors, bounds, SIZE, SIZE);
+		const middle = (SIZE * (SIZE / 2) + SIZE / 2) * 4;
+		return [...pixels.subarray(middle, middle + 3)] as [number, number, number];
+	};
+	/** Ground that climbs to the east, so it faces the light in the west. */
+	const facingLight = (x: number) => x * SLOPE;
+	const level = () => 0;
+
+	it('lights ground in a lighter tone of its own hue, not in the light’s alone', () => {
+		// One green ground at every height, so that all that differs between the two is the light.
+		const green = { ...palette, paper: WET };
+		const plain: TerrainLook = {
+			...look,
+			wet: { ...look.wet, opacity: 0 },
+			tint: { ...look.tint, opacity: 0 },
+		};
+		const flat = drawn(plain, level, MILD, green);
+		const lit = drawn(plain, facingLight, MILD, green);
+		expect(flat).toEqual([...WET]);
+		const { highlight } = surfaceTonesAt(
+			groundSource([tile(facingLight, FAR_INLAND)], undefined, climate(MILD)),
+			plain,
+			CENTER,
+			CENTER,
+			PIXEL_M,
+		);
+		expect(highlight).toBeGreaterThan(0.3);
+		// The light is white here: what it lacks of white is the ground's hue, by the light's share of it.
+		const amount = plain.highlight.opacity * highlight;
+		for (const [k, channel] of lit.entries()) {
+			const own = (WET[k] ?? 0) / Math.max(...WET);
+			const light = 255 * (1 - LIT.ownHue * (1 - own));
+			expect(Math.abs(channel - ((WET[k] ?? 0) * (1 - amount) + light * amount))).toBeLessThan(2);
+		}
+	});
+
+	// By night Canvas's amber light lay on snow in tan patches (2026-12-23).
+	it('lights snow in the snow’s own color, whatever the light’s, from the first of it', () => {
+		const amber = { ...palette, 'relief-light': [255, 180, 60] } as typeof palette;
+		const snowy: TerrainLook = { ...look, snow: { ...look.snow, opacity: 1 } };
+		const [red, , blue] = drawn(snowy, facingLight, 0, amber);
+		expect(red - blue).toBeLessThanOrEqual(Math.max(0, SNOW[0] - SNOW[2]));
+		const bare = drawn(look, facingLight, 0, amber);
+		expect(bare[0] - bare[2]).toBeGreaterThan(red - blue + 20);
+		const lightIn = (warmth: number) =>
+			surfaceTonesAt(
+				groundSource([tile(level, FAR_INLAND)], undefined, climate(warmth)),
+				snowy,
+				CENTER,
+				CENTER,
+				PIXEL_M,
+			);
+		const first = lightIn(SNOW_BELOW - SNOW_BAND * 0.4);
+		expect(first.snowLit).toBeGreaterThan(first.snow * 2);
+		expect(lightIn(SNOW_BELOW).snowLit).toBe(0);
+	});
+
+	describe('bare rock', () => {
+		const rocky: TerrainLook = { ...look, tint: { ...look.tint, fullM: 1e9, onSteep: 0.8 } };
+		const STEEP = (ROCK_STEEPEST * 1.2) / look.exaggeration;
+		/** Where a sample of the ground lies, so that a crease in it is not evened out. */
+		const CREASE = CENTER + CELL_M / 2;
+		const rockAt = (height: (x: number) => number, terrain = rocky) =>
+			surfaceTonesAt(groundSource([tile(height, FAR_INLAND)]), terrain, CREASE, CREASE, PIXEL_M)
+				.tint;
+
+		it('shows on a steep face and on a summit, and leaves a valley’s floor its soil', () => {
+			expect(rockAt((x) => x * STEEP)).toBeCloseTo(0.8);
+			expect(rockAt((x) => (CREASE - Math.abs(x - CREASE)) * STEEP)).toBeGreaterThan(0.5);
+			expect(rockAt((x) => Math.abs(x - CREASE) * STEEP)).toBeLessThan(0.1);
+			expect(rockAt(level)).toBe(0);
+		});
+
+		it('does not show on ground half as steep, nor in a look that bares none', () => {
+			expect(rockAt((x) => (x * ROCK_STEEPEST) / 2 / look.exaggeration)).toBeCloseTo(0);
+			expect(
+				rockAt((x) => x * STEEP, { ...rocky, tint: { ...rocky.tint, onSteep: 0 } }),
+			).toBeCloseTo(0);
+		});
+
+		it('takes the color of its climate, as dunes and the shallows do', () => {
+			const plain: TerrainLook = {
+				...look,
+				highlight: { ...look.highlight, opacity: 0 },
+				shadow: { ...look.shadow, opacity: 0 },
+				tint: { ...look.tint, opacity: 1, fullM: 1 },
+				dunes: { ...look.dunes, opacity: 1, relief: 0 },
+			};
+			const high = () => 10;
+			expect(drawn(plain, high, COLD_AT)).toEqual([...ROCK_COLD]);
+			expect(drawn(plain, high, MILD)).toEqual([...ROCK]);
+			expect(drawn(plain, high, HOT_AT)).toEqual([...ROCK_HOT]);
+			const on = (cover: { flat?: number }, inland: number, warmth: number) => {
+				const land = groundSource([tile(level, inland, cover)], undefined, climate(warmth));
+				return [...surfaceRaster(land, plain, palette, bounds, SIZE, SIZE).subarray(0, 3)];
+			};
+			for (const [warmth, sand, shallows] of [
+				[COLD_AT, SAND_COLD, SHALLOW_COLD],
+				[MILD, SAND, SHALLOW],
+				[HOT_AT, SAND_HOT, SHALLOW_HOT],
+			] as const) {
+				expect(on({ flat: -1 }, FAR_INLAND, warmth)).toEqual([...sand]);
+				const { shallowCold, shallowHot } = surfaceTonesAt(
+					groundSource([tile(level, -FAR_INLAND)], undefined, climate(warmth)),
+					plain,
+					CENTER,
+					CENTER,
+					PIXEL_M,
+				);
+				const shown = SHALLOW.map(
+					(channel, k) =>
+						channel * (1 - shallowCold - shallowHot) +
+						(SHALLOW_COLD[k] ?? 0) * shallowCold +
+						(SHALLOW_HOT[k] ?? 0) * shallowHot,
+				);
+				shown.forEach((channel, k) => {
+					expect(channel).toBeCloseTo(shallows[k] ?? 0);
+				});
+			}
+		});
+	});
+});
+
+describe('the trees of a forest', () => {
+	const ACROSS = 50;
+	const mounds = Array.from({ length: ACROSS * ACROSS }, (_, k) =>
+		moundAt((k % ACROSS) + 0.5, Math.floor(k / ACROSS) + 0.5),
+	);
+	const coldOf = (cold: number) =>
+		mounds.map((mound) => treeClimate(mound, { cold, hot: 0, wetness: 0.5 }).cold);
+
+	it('are all of one kind well inside a climate', () => {
+		expect(new Set(coldOf(0))).toEqual(new Set([0]));
+		expect(new Set(coldOf(1))).toEqual(new Set([1]));
+	});
+
+	it('are of both kinds where two climates meet, few of them between, each kind by its share', () => {
+		for (const share of [0.25, 0.5, 0.75]) {
+			const kinds = coldOf(share);
+			const between = kinds.filter((cold) => cold > 0 && cold < 1).length / kinds.length;
+			expect(between).toBeLessThan(GRAIN.kindEase + 0.05);
+			const mean = kinds.reduce((sum, cold) => sum + cold, 0) / kinds.length;
+			expect(Math.abs(mean - share)).toBeLessThan(0.12);
+		}
+	});
+
+	it('stray in color by no more than their share, and never past parched or soaked', () => {
+		for (const wetness of [0, 0.5, 1]) {
+			const own = mounds.map((mound) => treeClimate(mound, { cold: 0, hot: 0, wetness }).wetness);
+			for (const each of own) {
+				expect(Math.abs(each - wetness)).toBeLessThanOrEqual(GRAIN.stray / 2);
+				expect(each).toBeGreaterThanOrEqual(0);
+				expect(each).toBeLessThanOrEqual(1);
+			}
+			expect(new Set(own).size).toBeGreaterThan(100);
+		}
+	});
+});
+
 describe('farmland', () => {
 	const farmed = groundSource([tile(() => 0, FAR_INLAND, { canopy: -1 })]);
 	const at = (x: number, y: number, pixelM = CELL_M / 20) =>
@@ -1356,6 +1566,17 @@ describe('farmland', () => {
 		const hedged = SPOTS.filter(([x, y]) => at(x, y).hedge > 0.5).length;
 		expect(hedged).toBeGreaterThan(0);
 		expect(hedged).toBeLessThan(SPOTS.length / 2);
+	});
+
+	it('gives each field a tone of its own, the same all over it, within a small spread', () => {
+		const tones = SPOTS.map(([x, y]) => at(x, y).fieldTone);
+		for (const tone of tones) expect(Math.abs(tone)).toBeLessThanOrEqual(FIELDS.toneSpread);
+		const apart = new Set(tones.map((tone) => tone.toFixed(4)));
+		expect(apart.size).toBeGreaterThan(20);
+		// A step far smaller than a field nearly always lands in the same one, in the same tone.
+		const step = look.fields.shortM / 50;
+		const same = SPOTS.filter(([x, y]) => at(x, y).fieldTone === at(x + step, y).fieldTone).length;
+		expect(same / SPOTS.length).toBeGreaterThan(0.9);
 	});
 
 	it('settles to an even tone where fields are finer than a pixel', () => {

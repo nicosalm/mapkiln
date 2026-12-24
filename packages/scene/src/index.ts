@@ -17,11 +17,15 @@ export type ColorRole =
 	| 'land-hot-wet'
 	| 'snow'
 	| 'water-shallow'
+	| 'water-shallow-cold'
+	| 'water-shallow-hot'
 	| 'water-deep'
 	| 'coast'
 	| 'relief-shadow'
 	| 'relief-light'
 	| 'relief-tint'
+	| 'relief-tint-cold'
+	| 'relief-tint-hot'
 	| 'relief-edge'
 	| 'cover-canopy'
 	| 'cover-canopy-dry'
@@ -32,6 +36,8 @@ export type ColorRole =
 	| 'field-plowed'
 	| 'field-hedge'
 	| 'sand'
+	| 'sand-cold'
+	| 'sand-hot'
 	| 'relief-low'
 	| 'relief-low-dry'
 	| 'relief-low-cold'
@@ -79,6 +85,12 @@ export interface SurfaceItem extends ItemBase, SurfaceTile {
 export interface Tone {
 	color: ColorRole;
 	opacity: number;
+}
+
+/** What a tone's color is in a cold climate and in a hot one, in place of its own. */
+export interface ByClimate {
+	cold: ColorRole;
+	hot: ColorRole;
 }
 
 /** How a scene shows its surface: tilted toward the viewer, lit, and toned. */
@@ -133,8 +145,12 @@ export interface TerrainLook {
 	 * the water and a rim lit or shaded by the scene's light.
 	 */
 	ice: Tone & { below: number };
-	/** High ground, deepening up to `fullM`. */
-	tint: Tone & { fullM: number };
+	/**
+	 * Bare rock, `cold` in place of `color` in a cold climate and `hot` in a hot one. High ground
+	 * is rock, deepening up to `fullM`, and so is steep ground, however low: `onSteep` of the way
+	 * where the slope, as it is lit, reaches `steepest`, and less from half that.
+	 */
+	tint: Tone & ByClimate & { fullM: number; steepest: number; onSteep: number };
 	/**
 	 * Tree cover: a grain of small mounds, each `grainM` apart, toned and lit like the ground
 	 * they stand on. `relief` is how strongly a mound catches the light. Its color follows the
@@ -171,9 +187,10 @@ export interface TerrainLook {
 	};
 	/**
 	 * Sand in dunes `lengthM` from crest to crest, toned and lit like the ground they stand on:
-	 * `relief` is how strongly a dune catches the light, and `wind` the way they climb.
+	 * `relief` is how strongly a dune catches the light, and `wind` the way they climb. The sand is
+	 * `cold` in place of `color` in a cold climate and `hot` in a hot one.
 	 */
-	dunes: Tone & { lengthM: number; relief: number; wind: { x: number; y: number } };
+	dunes: Tone & ByClimate & { lengthM: number; relief: number; wind: { x: number; y: number } };
 	/**
 	 * The dark edge under a silhouette, where ground stands against whatever lies behind it:
 	 * what makes a peak read as sharp. It runs `widthM` down the page from the silhouette.
@@ -183,9 +200,10 @@ export interface TerrainLook {
 	 * Water: `shallow` where it has no depth, deepening to `deep` at `deepAtM` and below. With
 	 * `bands` it deepens in that many even steps, each a level tone with a crisp edge, and the
 	 * edges wander by up to `wander` of a band in swings `wanderM` long. Without, it deepens
-	 * evenly.
+	 * evenly. The shallows are `cold` in place of `shallow` in a cold climate and `hot` in a hot
+	 * one; the deep is one color everywhere.
 	 */
-	water: {
+	water: ByClimate & {
 		shallow: ColorRole;
 		deep: ColorRole;
 		deepAtM: number;
@@ -198,9 +216,10 @@ export interface TerrainLook {
 	 * is full where the bank faces away from the light, reaching `widthM` out; where the bank
 	 * faces the light it keeps `litShare` of that, in strength and in reach. Both banks of a
 	 * watercourse lay theirs, so a stream narrower than the line is drawn as a line. On the
-	 * water a marsh holds the line reaches `marshShare` as far; as far as anywhere without.
+	 * water a marsh holds the line reaches `marshShare` as far, and on a river's `riverShare`; as
+	 * far as anywhere without.
 	 */
-	coast: Tone & { widthM: number; litShare: number; marshShare?: number };
+	coast: Tone & { widthM: number; litShare: number; marshShare?: number; riverShare?: number };
 	/**
 	 * The print's grain, over land and water alike: every tone is up to `strength` lighter or
 	 * darker from speck to speck. The coarsest specks are `sizeM` across, with finer ones
@@ -775,6 +794,7 @@ export {
 	GRAIN,
 	ICE,
 	INKED,
+	LIT,
 	MOUTH,
 	type Rgb,
 	strokeAt,

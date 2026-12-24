@@ -52,7 +52,14 @@ const look: TerrainLook = {
 	},
 	snow: { ...flatLook('snow'), below: 0, band: 1, steepest: 1, shed: 0, onTrees: 0 },
 	ice: { ...flatLook('sea-ice'), below: 0 },
-	tint: { ...flatLook('relief-tint'), fullM: 1 },
+	tint: {
+		...flatLook('relief-tint'),
+		cold: 'relief-tint-cold',
+		hot: 'relief-tint-hot',
+		fullM: 1,
+		steepest: 1,
+		onSteep: 0,
+	},
 	canopy: {
 		...flatLook('cover-canopy'),
 		dry: 'cover-canopy-dry',
@@ -82,6 +89,8 @@ const look: TerrainLook = {
 	},
 	dunes: {
 		color: 'sand',
+		cold: 'sand-cold',
+		hot: 'sand-hot',
 		opacity: 0,
 		lengthM: CELL_M * 4.5,
 		relief: 0.2,
@@ -90,6 +99,8 @@ const look: TerrainLook = {
 	edge: { ...flatLook('relief-edge'), widthM: CELL_M },
 	water: {
 		shallow: 'water-shallow',
+		cold: 'water-shallow-cold',
+		hot: 'water-shallow-hot',
 		deep: 'water-shallow',
 		deepAtM: 1,
 		bands: 0,

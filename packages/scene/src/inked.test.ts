@@ -88,7 +88,15 @@ const PRINT: TerrainLook = {
 	},
 	snow: { color: 'snow', opacity: 0, below: 0, band: 0.1, steepest: 2, shed: 0, onTrees: 0 },
 	ice: { color: 'sea-ice', opacity: 0, below: 0 },
-	tint: { color: 'relief-tint', opacity: 0, fullM: 2_000 },
+	tint: {
+		color: 'relief-tint',
+		cold: 'relief-tint-cold',
+		hot: 'relief-tint-hot',
+		opacity: 0,
+		fullM: 2_000,
+		steepest: 1,
+		onSteep: 0,
+	},
 	canopy: {
 		color: 'cover-canopy',
 		dry: 'cover-canopy',
@@ -120,6 +128,8 @@ const PRINT: TerrainLook = {
 	},
 	dunes: {
 		color: 'sand',
+		cold: 'sand-cold',
+		hot: 'sand-hot',
 		opacity: 0,
 		lengthM: CELL_M * 4.5,
 		relief: 0.2,
@@ -128,6 +138,8 @@ const PRINT: TerrainLook = {
 	edge: { color: 'relief-edge', opacity: 0.9, widthM: CELL_M },
 	water: {
 		shallow: 'water-shallow',
+		cold: 'water-shallow-cold',
+		hot: 'water-shallow-hot',
 		deep: 'water-deep',
 		deepAtM: 3_000,
 		bands: 0,

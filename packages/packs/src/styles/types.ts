@@ -1,6 +1,6 @@
 // What a style pack declares (DATA_MODEL §4.11): how a map looks. Every color is a named role
 // in the pack's palette, one table per scheme; every size is in paper millimeters.
-import type { ColorRole, Tone } from '@map/scene';
+import type { ByClimate, ColorRole, Tone } from '@map/scene';
 import type { FaceStyle } from '@map/text';
 import type { Palette } from './palette';
 import type { CoverTreatment } from './treatments';
@@ -379,8 +379,13 @@ export interface TerrainStyle {
 	 * below `below`, with a crisp edge.
 	 */
 	ice: Tone & { below: number };
-	/** A wash that deepens with height, full at `fullM`: high ground reads as one mass. */
-	tint: Tone & { fullM: number };
+	/**
+	 * Bare rock, its color the climate's: a wash that deepens with height, full at `fullM`, so high
+	 * ground reads as one mass. It lies on steep ground however low, by `onSteep` where the tilt
+	 * draws the slope as steep as `steepest` and by less from half that: a small mountain is told
+	 * from the ground it stands on. An inked style draws its faces in ink and bares none this way.
+	 */
+	tint: Tone & ByClimate & { fullM: number; steepest: number; onSteep: number };
 	/**
 	 * Tree cover in the surface: mounds `grainMm` apart, toned and lit (`relief` is how strongly
 	 * a mound catches the light). Its color follows the climate: from `dry` on parched land to
@@ -426,7 +431,7 @@ export interface TerrainStyle {
 	 * `edgeMm` from the edge of what was painted, wider than other cover, so a dune field has no
 	 * hard outline.
 	 */
-	dunes: Tone & { lengthMm: number; relief: number; towardDeg: number; edgeMm: number };
+	dunes: Tone & ByClimate & { lengthMm: number; relief: number; towardDeg: number; edgeMm: number };
 	/** Cover fades in over this distance from the edge of what was painted. */
 	coverEdgeMm: number;
 	/**
@@ -444,7 +449,7 @@ export interface TerrainStyle {
 	 * `bands` even steps with crisp edges (0 deepens it evenly). The bands' edges wander by up
 	 * to `wander` of a band, in swings `wanderMm` long, so they follow no ruled line.
 	 */
-	water: {
+	water: ByClimate & {
 		shallow: ColorRole;
 		deep: ColorRole;
 		deepAtM: number;
@@ -457,10 +462,10 @@ export interface TerrainStyle {
 	 * where the bank faces away from the light, reaching this far out; where the bank faces the
 	 * light it keeps `litShare` of that, in strength and in reach. Both banks of a watercourse
 	 * lay theirs, so a stream narrower than the line is drawn as a line. On the water a marsh
-	 * holds, its ponds and channels, the line reaches `marshShare` as far, so a heavy line leaves
-	 * them their water; as far as anywhere without.
+	 * holds, its ponds and channels, the line reaches `marshShare` as far, and on a river's
+	 * `riverShare`, so a heavy line leaves them their water; as far as anywhere without.
 	 */
-	coast: Tone & { widthMm: number; litShare: number; marshShare?: number };
+	coast: Tone & { widthMm: number; litShare: number; marshShare?: number; riverShare?: number };
 	/**
 	 * The print's grain, on land and water alike: every tone is up to `strength` lighter or
 	 * darker from speck to speck, the coarsest specks `sizeMm` across with finer ones inside

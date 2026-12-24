@@ -605,12 +605,12 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     ground;                   // the ground in a cold and a hot climate, dry and wet, and the warmths at which it is cold, mild and hot (PLAN D66)
     snow;                     // a tone, the warmth below which it lies, the band over which it thins, and how steep ground sheds it
     ice;                      // ice on cold water: a tone, and the warmth below which it lies
-    tint;                     // a tone that deepens with height
+    tint;                     // bare rock, in the climate's color: deepens with height, and shows on steep ground
     edge;                     // the dark edge under a silhouette, and how far it runs
     canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light
     flat;                     // low ground (lowland): a tone from `dry` to its own color by how wet the land is
     coverEdgeMm; coverWanderMm; coverWanderWavelengthMm; coverSteepest;
-    water;                    // shallow and deep roles, the depth at which water shows fully deep, and its bands: how many, and how far and how long their edges wander
+    water;                    // shallow (and in a cold and a hot climate) and deep roles, the depth at which water shows fully deep, and its bands: how many, and how far and how long their edges wander
     coast;                    // the dark line where the bank meets the water: tone, reach, share kept on lit shores
     grain;                    // the print's grain on land and water: its strength, and the size of its coarsest specks (PLAN D65)
     realm;                    // the land polities hold (PLAN D74): the band of a realm's color inside its edge (how strong, how far in, and a level strip at the edge), the line on an overland border, and the roles a realm's color may be
