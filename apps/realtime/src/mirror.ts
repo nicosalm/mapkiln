@@ -2,6 +2,7 @@
 // (CLAUDE.md, Admin & entitlements): a world's size and last change (DATA_MODEL §8), and the
 // versions the room keeps of it.
 import { versionObject } from '@map/sync';
+import { reportFailure } from './error-reports';
 
 export async function mirrorWorld(env: Env, worldId: string, docBytes: number): Promise<void> {
 	const secret = env.SUPABASE_SECRET_KEY;
@@ -20,6 +21,8 @@ export async function mirrorWorld(env: Env, worldId: string, docBytes: number): 
 	);
 	if (!response.ok) {
 		console.error('mirror failed', worldId, response.status, await response.text());
+		const refused = new Error(`Postgres answered ${response.status}`);
+		await reportFailure(env, refused, 'mirroring a world');
 	}
 }
 
@@ -59,6 +62,8 @@ export async function keepVersion(
 	}).catch(() => undefined);
 	if (!response?.ok) {
 		console.error('keeping a version failed', worldId, kind, response?.status);
+		const refused = new Error(`Postgres answered ${response?.status ?? 'nothing'}`);
+		await reportFailure(env, refused, 'keeping a version');
 		await env.BLOBS.delete(object);
 	}
 }

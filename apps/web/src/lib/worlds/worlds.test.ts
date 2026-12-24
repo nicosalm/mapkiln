@@ -96,14 +96,19 @@ describe('caughtUp', () => {
 		).resolves.toBeUndefined();
 	});
 
-	it('fails by the world’s name where its room refuses, or does not answer in time', async () => {
-		await expect(caughtUp(world(async () => ({ connection: 'refused' })))).rejects.toThrow('Holt');
-		await expect(
-			caughtUp(
-				world(() => new Promise(() => {})),
-				WAIT_MS,
-			),
-		).rejects.toThrow('Holt');
+	it('fails where its room refuses, or does not answer in time, without the world’s name, which error reports leave out', async () => {
+		const refused = caughtUp(world(async () => ({ connection: 'refused' })));
+		const silent = caughtUp(
+			world(() => new Promise(() => {})),
+			WAIT_MS,
+		);
+		for (const failed of [refused, silent]) {
+			const { message } = await failed.then(
+				() => new Error('It did not fail'),
+				(error: Error) => error,
+			);
+			expect(message).toBe('A world could not be read from its room');
+		}
 	});
 });
 

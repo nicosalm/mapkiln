@@ -4,6 +4,7 @@ import { BUILD_ID } from 'virtual:build-id';
 import type { AreaOp, DeriveInput, GroundPoint, NameTaken, Pointing } from '@map/engine';
 import { DEFAULT_TYPEFACE } from '@map/text';
 import { expose } from 'comlink';
+import { throwRejections } from '../errors/worker-rejections';
 import { PREVIEW_CHANNEL } from '../worlds/picture-format';
 import { drawPreview, previewImage, previewKey } from '../worlds/preview';
 import { SNAPSHOT_SAVE_DELAY_MS } from './config';
@@ -11,6 +12,8 @@ import { EngineSessions, type Pictures } from './engine-sessions';
 import { faces } from './faces';
 import { type DerivedDelta, SceneSender } from './scene-delta';
 import { indexedDbFoldStore, indexedDbPreviewStore, indexedDbSceneStore } from './snapshot-store';
+
+throwRejections();
 
 /** Lets whatever has come in meanwhile (an edit to derive) run first. */
 function nextTask(): Promise<void> {

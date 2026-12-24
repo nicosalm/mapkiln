@@ -60,6 +60,7 @@
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import WorldTitle from '#lib/editor/world-title.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
+	import { tellFailure } from '#lib/errors/failures-told.js';
 	import { allowanceOf, EVERYTHING, type ExportAllowance, type Exporter } from '#lib/export/allowance.js';
 	import type { ExportFormat } from '#lib/export/export.js';
 	import ExportDialog from '#lib/export/export-dialog.svelte';
@@ -410,6 +411,7 @@
 			notify.success('Backup downloaded');
 		} catch (error) {
 			console.error('Exporting the backup failed', error);
+			tellFailure(error, 'exporting a backup');
 			notify.error('Could not export the backup', { description: TRY_AGAIN });
 		}
 	}

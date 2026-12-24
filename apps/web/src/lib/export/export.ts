@@ -4,6 +4,7 @@
 // an SVG document's a few of its pieces at a time. What people put on the map is the SVG
 // backend's own vectors, drawn over an image's surface, so an image and an SVG document of the
 // same map agree.
+
 import {
 	colorsOf,
 	DEFAULT_SURFACE_PIXELS_PER_MM,
@@ -14,6 +15,7 @@ import {
 import type { Bounds, Scene } from '@map/scene';
 import type { FaceSet } from '@map/text';
 import { type Remote, wrap } from 'comlink';
+import { tellOfWorker } from '../errors/failures-told';
 import type { ExportApi, SurfaceFrame, SurfaceSource } from './export.worker';
 
 export { IMAGE_SIZES, type ImageSize } from './sizes';
@@ -68,6 +70,7 @@ interface ExportWorker {
 
 function exportWorker(): ExportWorker {
 	const worker = new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' });
+	tellOfWorker(worker, 'exporting');
 	return { api: wrap<ExportApi>(worker), terminate: () => worker.terminate() };
 }
 

@@ -15,6 +15,7 @@
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import { Input } from '../components/ui/input/index.js';
+	import { tellFailure } from '../errors/failures-told';
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { EYEBROW } from '../styles/type.js';
@@ -130,6 +131,7 @@
 				return;
 			}
 			console.error('Restoring the version failed', error);
+			tellFailure(error, 'restoring a version');
 			notify.error('Could not restore the version', { description: `${NOTHING_CHANGED} ${TRY_AGAIN}` });
 		} finally {
 			working = undefined;

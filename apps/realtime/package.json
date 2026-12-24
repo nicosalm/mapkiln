@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"dev": "wrangler dev",
+		"dev": "wrangler dev --name map-realtime",
 		"deploy": "wrangler deploy",
 		"check": "wrangler types && tsc --noEmit && tsc --noEmit -p test",
 		"test": "vitest run"
@@ -11,6 +11,7 @@
 	"dependencies": {
 		"@cloudflare/puppeteer": "^2.0.1",
 		"@map/doc": "workspace:*",
+		"@map/shared": "workspace:*",
 		"@map/sync": "workspace:*",
 		"jose": "^6.2.3",
 		"lib0": "^0.2.120",

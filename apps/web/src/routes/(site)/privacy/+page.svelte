@@ -10,7 +10,7 @@
 	import { PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import TodoNote from '#lib/components/site/todo-note.svelte';
 
-	const UPDATED = '2026-12-19';
+	const UPDATED = '2026-12-23';
 	const SECTIONS = [
 		{ id: 'collects', label: 'What MapKiln collects' },
 		{ id: 'uses', label: 'How it is used' },
@@ -59,14 +59,19 @@
 			MapKiln’s servers also see your IP address, which is used to prevent abuse such as repeated sign-in attempts. When
 			you sign up, Cloudflare Turnstile reads signals from your browser to check for bots.
 		</p>
+		<p>
+			When something fails, MapKiln sends a report of the error to its own server. The report says what failed and where in
+			the code, the kind of page you were on, and your browser and operating system. It does not include your worlds, your
+			name, your email address or the page’s address.
+		</p>
 	</PolicySection>
 
 	<PolicySection id="uses" title="How it is used">
 		<p>
-			MapKiln uses this data to provide the service you ask for, to keep it secure and prevent abuse, to meet its legal
-			obligations, such as handling copyright notices, and to email you about your account, your worlds and your plan. The
-			legal bases are, respectively, the contract with you, MapKiln’s legitimate interest in a secure service, and legal
-			obligation.
+			MapKiln uses this data to provide the service you ask for, to keep it secure, prevent abuse and fix errors, to meet
+			its legal obligations, such as handling copyright notices, and to email you about your account, your worlds and your
+			plan. The legal bases are, respectively, the contract with you, MapKiln’s legitimate interest in a secure service that
+			works, and legal obligation.
 		</p>
 	</PolicySection>
 
@@ -112,8 +117,9 @@
 		<p>
 			Your account and worlds are kept while the account exists. A world in the trash is deleted after {TRASH_DAYS} days,
 			and deleting your account deletes your worlds and profile. Deleted data leaves backups within
-			<TodoNote inline>Nico: how many days, once backups are set up</TodoNote>. Records of staff actions, copyright notices
-			and payments are kept as long as needed for legal purposes.
+			<TodoNote inline>Nico: how many days, once backups are set up</TodoNote>. Error reports are deleted after
+			<TodoNote inline>Nico: how many days GlitchTip keeps them</TodoNote>. Records of staff actions, copyright notices and
+			payments are kept as long as needed for legal purposes.
 		</p>
 	</PolicySection>
 

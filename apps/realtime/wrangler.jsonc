@@ -8,7 +8,7 @@
 	"durable_objects": {
 		"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
 	},
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorldRoom"] }],
+	"exports": { "WorldRoom": { "type": "durable-object", "storage": "sqlite" } },
 	"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs" }],
 	"browser": { "binding": "BROWSER" },
 	"secrets": { "required": ["SUPABASE_SECRET_KEY", "ROOM_REFRESH_SECRET"] },
@@ -22,16 +22,18 @@
 	},
 	"env": {
 		"preview": {
-			"name": "map-realtime-preview",
+			"name": "mapkiln-realtime-preview",
 			"durable_objects": {
 				"bindings": [{ "name": "WORLD_ROOM", "class_name": "WorldRoom" }]
 			},
 			"r2_buckets": [{ "binding": "BLOBS", "bucket_name": "mapkiln-blobs-preview" }],
 			"browser": { "binding": "BROWSER" },
+			"version_metadata": { "binding": "CF_VERSION_METADATA" },
 			"secrets": { "required": ["SUPABASE_SECRET_KEY", "ROOM_REFRESH_SECRET"] },
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"APP_URL": "https://mapkiln-web-preview.nicosalm.workers.dev",
+				"ERROR_REPORTS_DSN": "https://cc461870833d42f2b020f0f24898844c@glitchtip.salm.dev/1",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
 				"ALLOWED_ORIGINS": "https://mapkiln-web-preview.nicosalm.workers.dev",
 				"DOC_LIMIT_BYTES": 16000000,

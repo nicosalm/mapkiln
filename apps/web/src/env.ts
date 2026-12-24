@@ -23,6 +23,12 @@ export const variables = defineEnvVars({
 		description:
 			'The realtime Worker’s address, e.g. ws://127.0.0.1:8787 for `wrangler dev` in apps/realtime.',
 	},
+	ERROR_REPORTS_DSN: {
+		public: true,
+		schema: optional,
+		description:
+			'Where errors are told to (PLAN D153): a project’s DSN on MapKiln’s own GlitchTip, `https://<key>@<host>/<project>`. It only lets a report be sent, so it is public. Unset, nothing is read or sent.',
+	},
 	SEND_EMAIL_HOOK_SECRET: {
 		schema: optional,
 		description:

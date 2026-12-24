@@ -221,6 +221,9 @@ importers:
       '@map/doc':
         specifier: workspace:*
         version: link:../../packages/doc
+      '@map/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       '@map/sync':
         specifier: workspace:*
         version: link:../../packages/sync

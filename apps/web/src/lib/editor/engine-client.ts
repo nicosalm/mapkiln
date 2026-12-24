@@ -12,6 +12,7 @@ import type {
 	Unnamed,
 } from '@map/engine';
 import { wrap } from 'comlink';
+import { tellOfWorker } from '../errors/failures-told';
 import type { EngineApi } from './engine.worker';
 import { type DerivedDelta, SceneReceiver } from './scene-delta';
 
@@ -170,6 +171,7 @@ let shared: Engine | undefined;
 export function workerEngine(): Engine {
 	shared ??= new WorldEngines(() => {
 		const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
+		tellOfWorker(worker, 'running the engine');
 		return { api: wrap<EngineApi>(worker), terminate: () => worker.terminate() };
 	});
 	return shared;

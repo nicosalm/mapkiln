@@ -19,9 +19,10 @@
 				{ "name": "NOTICE_LIMIT", "namespace_id": "1002", "simple": { "limit": 3, "period": 60 } }
 			],
 			"vars": {
+				"ERROR_REPORTS_DSN": "https://cc461870833d42f2b020f0f24898844c@glitchtip.salm.dev/1",
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
-				"REALTIME_URL": "wss://map-realtime-preview.nicosalm.workers.dev",
+				"REALTIME_URL": "wss://mapkiln-realtime-preview.nicosalm.workers.dev",
 				"TURNSTILE_SITE_KEY": "0x4AAAAAAGdApjPAyqywvLt6"
 			}
 		}

@@ -110,6 +110,7 @@ import {
 } from '@map/scene';
 import { RemoteChange } from '@map/sync';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
+import { tellFailure } from '../errors/failures-told';
 import { notify } from '../notify';
 import { landFrame } from '../worlds/preview';
 import type { OpenWorld } from '../worlds/worlds';
@@ -392,8 +393,8 @@ export type Naming =
 
 const CLEAR_LABEL = 'Clear';
 const CLEAR_HINTS: Record<AreaLayerId, string> = {
-	relief: 'Erases painted relief.',
-	cover: 'Erases painted cover.',
+	relief: 'Erase painted relief.',
+	cover: 'Erase painted cover.',
 };
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
 const NO_SETTINGS: SettingValues = {};
@@ -3615,6 +3616,7 @@ export class Editor {
 				() => {},
 				(error: unknown) => {
 					console.error('Saving to this browser failed', error);
+					tellFailure(error, 'saving to this browser');
 					if (!this.#lostHere)
 						notify.error(NOT_KEPT_HERE.title, {
 							description: this.world.room ? NOT_KEPT_HERE.online : NOT_KEPT_HERE.only,
@@ -3837,6 +3839,7 @@ export class Editor {
 			}
 		} catch (error) {
 			console.error('Drawing the map failed', error);
+			tellFailure(error, 'drawing the map');
 			if (!this.#destroyed && !this.#deriveFailed)
 				notify.error(MAP_NOT_DRAWN.title, { description: MAP_NOT_DRAWN.description });
 			this.#deriveFailed = true;

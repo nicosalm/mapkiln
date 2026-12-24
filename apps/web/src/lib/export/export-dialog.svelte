@@ -12,6 +12,7 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { downloadBlob, fileNameOf } from '../download';
 	import type { Editor } from '../editor/editor.svelte';
+	import { tellFailure } from '../errors/failures-told';
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
@@ -121,6 +122,7 @@
 		} catch (error) {
 			if (current.signal.aborted) return;
 			console.error('Exporting the map failed', error);
+			tellFailure(error, 'exporting');
 			notify.error('Could not export the map', {
 				description: format === 'image' ? `${NOTHING_DOWNLOADED} ${SMALLER_SIZE}` : `${NOTHING_DOWNLOADED} ${TRY_AGAIN}`,
 			});

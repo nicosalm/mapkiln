@@ -4,8 +4,9 @@
 // name and picture (D116), and a page of the site asks for the faces it is set in along with
 // itself. Every answer leaves with the app's security headers, and says it is not
 // to be listed by a search engine unless it is a page the sitemap names, at the site's own address.
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { adminAccess } from '#lib/server/admin/access.js';
+import { reportServerError } from '#lib/server/error-reports.js';
 import { withHead } from '#lib/server/head.js';
 import { withHeaders, withSecurityHeaders } from '#lib/server/headers.js';
 import { mayBeListed, NOT_LISTED } from '#lib/server/indexing.js';
@@ -36,4 +37,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// While developing, an editor's preview pane shows the app inside a frame of its own.
 	const answer = withSecurityHeaders(response, { framed: dev });
 	return mayBeListed(url, world) ? answer : withHeaders(answer, NOT_LISTED);
+};
+
+export const handleError: HandleServerError = ({ error, kind, event }) => {
+	console.error(error);
+	if (kind === 'unknown') reportServerError(error, event.route.id, event.url.hostname);
 };

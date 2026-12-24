@@ -18,3 +18,5 @@ STRIPE_WEBHOOK_SECRET=
 STRIPE_MANAGED_PAYMENTS=
 # Where staff are told of a world’s first flag in the gallery (PLAN D130); locally it lands in Mailpit.
 MODERATION_EMAIL=staff@example.com
+# Where errors are told to: a GlitchTip project's DSN (PLAN D153). Empty, none are.
+ERROR_REPORTS_DSN=

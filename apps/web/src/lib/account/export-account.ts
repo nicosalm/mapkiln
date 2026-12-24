@@ -18,7 +18,7 @@ export class WorldNotArchivedError extends Error {
 		readonly worldName: string,
 		options?: ErrorOptions,
 	) {
-		super(`${worldName} could not be archived`, options);
+		super('A world could not be archived', options);
 	}
 }
 

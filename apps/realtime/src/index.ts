@@ -3,6 +3,7 @@
 
 import { purgeBlobs, purgePhotos } from './blobs';
 import { drawCard } from './cards';
+import { reportFailure, reporting } from './error-reports';
 import { healthAnswer } from './health';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
 import { WORLD_ID_HEADER, WorldRoom } from './world-room';
@@ -19,36 +20,38 @@ const PHOTOS_PATH = new RegExp(`^/account/${UUID}/photos$`);
 const HEALTH_PATH = '/health';
 
 export default {
-	async fetch(request, env): Promise<Response> {
-		const path = new URL(request.url).pathname;
-		if (path === HEALTH_PATH) return healthAnswer(env);
-		const refreshed = REFRESH_PATH.exec(path)?.[1];
-		if (refreshed) return fromPostgres(request, env, refreshed, (room) => room.refresh());
-		const purged = PURGE_PATH.exec(path)?.[1];
-		if (purged) {
-			return fromPostgres(request, env, purged, async (room) => {
-				await room.purge();
-				await purgeBlobs(env.BLOBS, purged);
-			});
-		}
-		const photosOf = PHOTOS_PATH.exec(path)?.[1];
-		if (photosOf) return purgePhotosFromPostgres(request, env, photosOf);
-		const carded = CARD_PATH.exec(path)?.[1];
-		if (carded) return drawFromPostgres(request, env, carded);
-		const worldId = ROOM_PATH.exec(path)?.[1];
-		if (!worldId) return new Response('Not found', { status: HttpStatus.notFound });
-		if (request.headers.get('upgrade') !== 'websocket') {
-			return new Response('Expected a WebSocket upgrade', { status: HttpStatus.upgradeRequired });
-		}
-		const origin = request.headers.get('origin');
-		if (!origin || !allowedOrigins(env).has(origin)) {
-			return new Response('Origin not allowed', { status: HttpStatus.forbidden });
-		}
-		const headers = new Headers(request.headers);
-		headers.set(WORLD_ID_HEADER, worldId);
-		return env.WORLD_ROOM.getByName(worldId).fetch(new Request(request, { headers }));
-	},
+	fetch: (request, env) => reporting(env, 'answering a request', () => answer(request, env)),
 } satisfies ExportedHandler<Env>;
+
+async function answer(request: Request, env: Env): Promise<Response> {
+	const path = new URL(request.url).pathname;
+	if (path === HEALTH_PATH) return healthAnswer(env);
+	const refreshed = REFRESH_PATH.exec(path)?.[1];
+	if (refreshed) return fromPostgres(request, env, refreshed, (room) => room.refresh());
+	const purged = PURGE_PATH.exec(path)?.[1];
+	if (purged) {
+		return fromPostgres(request, env, purged, async (room) => {
+			await room.purge();
+			await purgeBlobs(env.BLOBS, purged);
+		});
+	}
+	const photosOf = PHOTOS_PATH.exec(path)?.[1];
+	if (photosOf) return purgePhotosFromPostgres(request, env, photosOf);
+	const carded = CARD_PATH.exec(path)?.[1];
+	if (carded) return drawFromPostgres(request, env, carded);
+	const worldId = ROOM_PATH.exec(path)?.[1];
+	if (!worldId) return new Response('Not found', { status: HttpStatus.notFound });
+	if (request.headers.get('upgrade') !== 'websocket') {
+		return new Response('Expected a WebSocket upgrade', { status: HttpStatus.upgradeRequired });
+	}
+	const origin = request.headers.get('origin');
+	if (!origin || !allowedOrigins(env).has(origin)) {
+		return new Response('Origin not allowed', { status: HttpStatus.forbidden });
+	}
+	const headers = new Headers(request.headers);
+	headers.set(WORLD_ID_HEADER, worldId);
+	return env.WORLD_ROOM.getByName(worldId).fetch(new Request(request, { headers }));
+}
 
 function allowedOrigins(env: Env): Set<string> {
 	return new Set(env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()));
@@ -122,8 +125,9 @@ async function drawFromPostgres(request: Request, env: Env, worldId: string): Pr
 	if (typeof body?.token !== 'string') {
 		return new Response(null, { status: HttpStatus.unprocessable });
 	}
-	const kept = await drawCard(env, worldId, body.token).catch((error: unknown) => {
+	const kept = await drawCard(env, worldId, body.token).catch(async (error: unknown) => {
 		console.error('drawing a card failed', worldId, error);
+		await reportFailure(env, error, 'drawing a card');
 		return false;
 	});
 	return new Response(null, { status: kept ? HttpStatus.noContent : HttpStatus.serverError });

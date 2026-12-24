@@ -26,6 +26,7 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { lookupRole, publicWorld, Unreachable, verifyToken, worldRoles } from './auth';
 import { DocStore } from './doc-store';
+import { reportFailure, reporting } from './error-reports';
 import { HttpStatus } from './http';
 import { stateBeforeMigrating } from './migration';
 import { keepVersion, mirrorWorld, newestVersion, type RoomVersionKind } from './mirror';
@@ -73,7 +74,7 @@ export class WorldRoom extends DurableObject<Env> {
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		this.store = new DocStore(ctx.storage.sql);
-		ctx.blockConcurrencyWhile(async () => this.open());
+		ctx.blockConcurrencyWhile(() => reporting(env, 'opening a room', () => this.open()));
 	}
 
 	/**
@@ -106,7 +107,11 @@ export class WorldRoom extends DurableObject<Env> {
 		return new Response(null, { status: HttpStatus.switchingProtocols, webSocket: client });
 	}
 
-	override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+	override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+		return reporting(this.env, 'hearing a message', () => this.hear(ws, message));
+	}
+
+	private async hear(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
 		const attachment = ws.deserializeAttachment() as Attachment;
 		if (attachment.state === 'pending') {
 			await this.handshake(ws, attachment, message);
@@ -135,7 +140,10 @@ export class WorldRoom extends DurableObject<Env> {
 
 	override async alarm(): Promise<void> {
 		const worldId = this.ctx.storage.kv.get<string>('worldId');
-		if (worldId) await mirrorWorld(this.env, worldId, this.store.bytes);
+		if (!worldId) return;
+		await reporting(this.env, 'mirroring a world', () =>
+			mirrorWorld(this.env, worldId, this.store.bytes),
+		);
 	}
 
 	private async handshake(ws: WebSocket, attachment: Attachment, message: string | ArrayBuffer) {
@@ -356,7 +364,10 @@ export class WorldRoom extends DurableObject<Env> {
 				Y.applyUpdate(this.doc, state, RECOVERY_ORIGIN);
 				migrate(this.doc);
 			})
-			.catch((error: unknown) => console.error('bringing a world back failed', worldId, error))
+			.catch((error: unknown) => {
+				console.error('bringing a world back failed', worldId, error);
+				return reportFailure(this.env, error, 'bringing a world back');
+			})
 			.finally(() => {
 				this.recovering = undefined;
 			});
@@ -395,6 +406,7 @@ export class WorldRoom extends DurableObject<Env> {
 			await keepVersion(this.env, worldId, kind, state, schemaVersion, before);
 		} catch (error) {
 			console.error('keeping a version failed', worldId, kind, error);
+			await reportFailure(this.env, error, 'keeping a version');
 		}
 	}
 

@@ -7,6 +7,7 @@
 	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { onMount } from 'svelte';
 	import { Tween } from 'svelte/motion';
+	import { tellFailure } from '../errors/failures-told';
 	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toCss, toHex } from '../theme/canvas-tokens';
 	import { durationMs } from '../theme/duration';
@@ -677,6 +678,7 @@
 			},
 			(error: unknown) => {
 				console.error('The map renderer could not start', error);
+				tellFailure(error, 'starting the renderer');
 				if (!disposed) cannotDraw = true;
 			},
 		);
@@ -905,7 +907,7 @@
 		{:else if activeTool.draws}
 			{@const noun = toolNoun(activeTool, editor.content)}
 			The arrow keys move a pointer over the map. Enter begins a {noun} where the pointer is, the arrow keys take it
-			along, and Enter again ends it there: it finds its way between, within the brush's width, and joins a
+			along, and Enter again ends it there: it finds its way between, within the brush’s width, and joins a
 			settlement or another {noun} it begins or ends on. {keyName('Alt')} with Enter leaves that end free.
 		{:else if activeTool.measures}
 			Use the arrow keys to move the pointer. Press Enter to start measuring and Enter again to finish.

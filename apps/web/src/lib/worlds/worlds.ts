@@ -502,7 +502,7 @@ export async function caughtUp(world: OpenWorld, waitMs = ROOM_WAIT_MS): Promise
 	if (!room) return;
 	const state = await roomSynced(room, waitMs);
 	if (!state || state.connection === 'refused') {
-		throw new Error(`${world.summary.name} could not be read from its room`);
+		throw new Error('A world could not be read from its room');
 	}
 }
 

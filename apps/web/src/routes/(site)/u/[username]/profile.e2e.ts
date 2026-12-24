@@ -34,6 +34,8 @@ test('the account menu leads to one’s profile, which shows its listed worlds b
 
 	await page.getByRole('button', { name: 'Account', exact: true }).click();
 	const head = page.getByRole('menu').getByRole('menuitem').first();
+	// Until the account is read the menu shows only what this browser remembers of it: no username yet.
+	await expect(head).toContainText('@');
 	const username = (await head.textContent())?.match(/@(\w+)/)?.[1] ?? '';
 	await head.click();
 	await expect(page).toHaveURL(`/u/${username}`);
