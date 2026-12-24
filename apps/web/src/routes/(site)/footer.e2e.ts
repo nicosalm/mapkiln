@@ -21,7 +21,9 @@ test('leads to Help, which names each tool with its key and lists the editor’s
 	await expect(page).toHaveURL(/\/help$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible();
 	const tools = page.getByRole('region', { name: 'Tools', exact: true }).first();
-	await expect(tools.getByText('Paint land. Close an outline to fill it.')).toBeVisible();
+	await expect(
+		tools.getByText('Paint land. Close a shape, and it will be filled automatically.'),
+	).toBeVisible();
 	await expect(
 		page.getByRole('region', { name: 'Changes' }).getByText('Undo', { exact: true }),
 	).toBeVisible();

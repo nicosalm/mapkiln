@@ -150,7 +150,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'land',
 		label: 'Land',
-		hint: 'Paint land. Close an outline to fill it.',
+		hint: 'Paint land. Close a shape, and it will be filled automatically.',
 		shortcut: 'b',
 		icon: BrushIcon,
 		stages: ['terrain'],

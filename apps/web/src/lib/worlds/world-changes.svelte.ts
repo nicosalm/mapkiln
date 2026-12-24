@@ -1,4 +1,5 @@
 // Changes made to worlds from their list: one at a time, each followed by the list read again.
+import type { Entitlements } from '../account/entitlements';
 import { TRY_AGAIN } from '../failures';
 import { notify } from '../notify';
 import { newWorldRefusal } from './cloud';
@@ -7,7 +8,11 @@ export class WorldChanges {
 	/** Whether a change is under way: no other is begun until it is done. */
 	busy = $state(false);
 
-	constructor(private readonly relist: () => Promise<void>) {}
+	constructor(
+		private readonly relist: () => Promise<void>,
+		/** What the account's plan includes, if it is known. */
+		private readonly held: () => Entitlements | undefined = () => undefined,
+	) {}
 
 	/**
 	 * Makes a change and lists the worlds again; says what could not be done where it could not,
@@ -21,7 +26,7 @@ export class WorldChanges {
 			try {
 				await apply();
 			} catch (error) {
-				const refusal = newWorldRefusal(error);
+				const refusal = newWorldRefusal(error, this.held());
 				if (refusal) notify.error(refusal.title, { description: refusal.description });
 				else notify.error(failure, { description: TRY_AGAIN });
 				return false;

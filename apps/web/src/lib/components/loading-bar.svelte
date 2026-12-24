@@ -93,7 +93,7 @@
 </script>
 
 {#if shown}
-	<div class="pointer-events-none absolute inset-x-0 top-0" data-slot="loading-bar" data-waiting={waiting}>
+	<div class="pointer-events-none absolute inset-0" data-slot="loading-bar" data-waiting={waiting}>
 		{#if waiting}
 			<!-- A line across the top of what waits, where a bar that fills runs in a groove. -->
 			<Progress value={null} aria-label={label} class="bg-border inset-shadow-none! h-0.5 rounded-none" />

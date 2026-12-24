@@ -14,7 +14,7 @@ import {
 	signIn,
 } from '../../../lib/testing/accounts';
 import { makeWorld } from '../../../lib/testing/new-world';
-import { AT_WORLD_LIMIT } from '../../../lib/worlds/cloud';
+import { worldLimitNotice } from '../../../lib/worlds/cloud';
 import { PICTURE_FORMAT } from '../../../lib/worlds/picture-format';
 
 const STROKE_STEPS = 20;
@@ -286,7 +286,7 @@ test('a free account makes cloud worlds up to its limit, shown and said, and one
 	);
 	await make.hover();
 	await expect(
-		page.locator('[data-slot="tooltip-content"]').filter({ hasText: AT_WORLD_LIMIT.title }),
+		page.locator('[data-slot="tooltip-content"]').filter({ hasText: worldLimitNotice().title }),
 	).toBeVisible();
 	// Playwright clicks nothing aria-disabled: the button's own click, as a person's would land.
 	await make.evaluate((button: HTMLElement) => button.click());

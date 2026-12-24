@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AT_NEW_WORLD_RATE, AT_WORLD_LIMIT, CloudError } from './cloud';
+import { AT_NEW_WORLD_RATE, CloudError, worldLimitNotice } from './cloud';
 import { protectStorage, startWorld } from './start';
 
 const session = vi.hoisted(() => ({ signedIn: false }));
@@ -63,6 +63,13 @@ describe('protectStorage', () => {
 });
 
 describe('startWorld', () => {
+	it('shows no saving notice when it opens a blank world', async () => {
+		await startWorld('blank');
+		expect(told.info).not.toHaveBeenCalled();
+		await startWorld('starter');
+		await vi.waitFor(() => expect(told.info).toHaveBeenCalledOnce());
+	});
+
 	it('says why, and opens nothing, when the account owns as many cloud worlds as it may', async () => {
 		making.refusal = new CloudError(
 			'this account has as many cloud worlds as its plan allows',
@@ -70,9 +77,8 @@ describe('startWorld', () => {
 			'maxWorlds',
 		);
 		await startWorld();
-		expect(told.error).toHaveBeenCalledWith(AT_WORLD_LIMIT.title, {
-			description: AT_WORLD_LIMIT.description,
-		});
+		const { title, description } = worldLimitNotice();
+		expect(told.error).toHaveBeenCalledWith(title, { description });
 		expect(went).not.toHaveBeenCalled();
 	});
 
@@ -101,9 +107,8 @@ describe('startWorld', () => {
 		went.mockClear();
 		making.refusal = new CloudError('at the limit', '54000', 'maxWorlds');
 		await startWorld('landing');
-		expect(told.error).toHaveBeenCalledWith(AT_WORLD_LIMIT.title, {
-			description: AT_WORLD_LIMIT.description,
-		});
+		const { title, description } = worldLimitNotice();
+		expect(told.error).toHaveBeenCalledWith(title, { description });
 		expect(went).not.toHaveBeenCalled();
 	});
 });

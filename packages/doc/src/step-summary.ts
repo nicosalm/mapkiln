@@ -15,7 +15,8 @@ export interface StepSummary {
 	name?: string;
 	/**
 	 * Which of its kind: a paint layer's role, a feature's kind, a setting's id, or the key of
-	 * the world's own that was set (its style, its typeface, its subtitle).
+	 * the world's own that was set (its style, its typeface, its subtitle). A step that painted
+	 * several layers names none.
 	 */
 	which?: string;
 	/**
@@ -46,6 +47,8 @@ interface Written {
 	key?: string;
 	/** The first record of the root that something was written in, by its key. */
 	record?: string;
+	/** Whether something was written in more than one record of the root. */
+	several?: boolean;
 }
 
 /** The root a type lies in, and the key of the root's record it lies in, if it is not the root itself. */
@@ -74,8 +77,10 @@ export function stepSummary(transaction: Y.Transaction): StepSummary | undefined
 		const { root, record } = placeOf(type);
 		const at = written.get(root) ?? {};
 		written.set(root, at);
-		if (record !== undefined) at.record ??= record;
-		else for (const key of keys) if (key !== null) at.key ??= key;
+		if (record !== undefined) {
+			at.several ||= at.record !== undefined && at.record !== record;
+			at.record ??= record;
+		} else for (const key of keys) if (key !== null) at.key ??= key;
 	}
 	/** Whether anything was written, or only taken away: a stroke undone leaves its layer shorter. */
 	const wrote = writersOf(transaction).length > 0;
@@ -100,6 +105,7 @@ export function stepSummary(transaction: Y.Transaction): StepSummary | undefined
 			};
 		}
 		if (what === 'entity') return { what, how, name: entityName(doc, id) };
+		if (what === 'paint' && at.several) return { what, how: wrote ? 'added' : 'removed' };
 		if (what === 'paint') {
 			const layer = held instanceof Y.Map ? held : undefined;
 			const role = layer?.get(LAYER_KEYS.role);

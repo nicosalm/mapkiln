@@ -366,6 +366,19 @@ test('switches tools from the keyboard', async ({ page }) => {
 	await expect(page.getByRole('radio', { name: 'Land' })).toHaveAttribute('aria-checked', 'true');
 });
 
+test('tells a guest where worlds are saved at the first stroke in a blank world', async ({
+	page,
+}) => {
+	await newWorld(page);
+	const notice = page.getByText('Worlds are saved in this browser');
+	const generate = page.getByRole('button', { name: 'Generate a starter continent' });
+	await expect(generate).toBeVisible();
+	await expect(notice).toHaveCount(0);
+	await drawLoop(page);
+	await expect(notice).toBeVisible();
+	await expect(generate).toHaveCount(0);
+});
+
 // Regression: the key opened the browser's own Save page, which reads as an export of the page.
 test('takes Save for itself: it says where the world is kept, and the browser opens no Save page', async ({
 	page,
@@ -766,7 +779,7 @@ test('begins a world with a starter continent, painted as strokes that are paint
 	page,
 }) => {
 	await page.goto('/worlds');
-	await makeWorld(page, 'Generate a Starter continent');
+	await makeWorld(page, 'starter');
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await expect(canvas).not.toHaveAttribute('data-scene-revision', '0');
 	const begun = Number(await canvas.getAttribute('data-op-count'));

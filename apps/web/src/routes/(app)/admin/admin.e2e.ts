@@ -244,6 +244,7 @@ test('an admin takes down a world flagged from the gallery, its owner told why, 
 	const ownerPage = await browser.newPage();
 	await signIn(ownerPage, ownerEmail);
 	await ageAccount(ownerEmail);
+	await ownerPage.reload();
 	await makeWorld(ownerPage);
 	await expect(ownerPage).toHaveURL(WORLD_PATH);
 	const listed = WORLD_PATH.exec(ownerPage.url())?.[1] ?? '';

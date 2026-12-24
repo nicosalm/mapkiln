@@ -961,6 +961,14 @@ export type Database = {
 					token: string;
 				}[];
 			};
+			invite_preview: {
+				Args: { p_token: string };
+				Returns: {
+					inviter_name: string;
+					role: Database['public']['Enums']['world_role'];
+					world_name: string;
+				}[];
+			};
 			keep_card: {
 				Args: { p_token: string };
 				Returns: {

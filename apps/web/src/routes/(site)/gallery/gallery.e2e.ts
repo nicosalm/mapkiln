@@ -55,6 +55,7 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 	const ownerEmail = freshEmail('lister');
 	await signIn(page, ownerEmail);
 	await ageAccount(ownerEmail);
+	await page.reload();
 	await makeWorld(page);
 	await expect(page).toHaveURL(WORLD_PATH);
 	const worldId = WORLD_PATH.exec(page.url())?.[1] ?? '';

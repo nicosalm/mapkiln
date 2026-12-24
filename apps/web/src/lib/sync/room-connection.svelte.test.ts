@@ -69,6 +69,17 @@ describe('room connection', () => {
 		room.destroy();
 	});
 
+	it('updates the person’s name at once and keeps their pointer where it was', () => {
+		const room = connection();
+		room.point({ x: 3, y: 4 });
+		room.rename('Ada Lane');
+		expect(room.awareness.getLocalState()).toEqual({
+			user: { id: 'u1', name: 'Ada Lane' },
+			pointer: { x: 3, y: 4 },
+		});
+		room.destroy();
+	});
+
 	it('sends a moving pointer at most every few frames, and always where it came to rest', async () => {
 		const room = connection();
 		const sent: Presence['pointer'][] = [];

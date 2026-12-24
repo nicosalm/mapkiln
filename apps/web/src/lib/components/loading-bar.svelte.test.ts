@@ -57,6 +57,30 @@ describe('seconds', () => {
 });
 
 describe('loading bar', () => {
+	// Regression: the readout was positioned against the bar's own box, which is two pixels tall, so
+	// it sat above the landing page's map and was clipped.
+	it.each(['top', 'bottom'] as const)(
+		'keeps its readout inside what waits, at the %s left',
+		async (readoutAt) => {
+			const frame = document.body.appendChild(document.createElement('div'));
+			frame.style.cssText = 'position: relative; width: 400px; height: 300px; overflow: hidden;';
+			onTestFinished(() => {
+				frame.remove();
+			});
+			await render(LoadingBar, {
+				target: frame,
+				props: { ...WAIT, showAfterMs: SHOW_AFTER_MS, since: underway(), readoutAt },
+			});
+			await expect.poll(readout).toMatch(/^Updating the map/);
+			const box = document.querySelector('[data-slot="loading-readout"]')?.getBoundingClientRect();
+			const around = frame.getBoundingClientRect();
+			const middle = around.top + around.height / 2;
+			expect(box?.top).toBeGreaterThanOrEqual(around.top);
+			expect(box?.bottom).toBeLessThanOrEqual(around.bottom);
+			expect((box?.top ?? 0) > middle).toBe(readoutAt === 'bottom');
+		},
+	);
+
 	it('shows nothing while nothing is waited for', async () => {
 		await shown(undefined);
 		await expect.element(bar()).not.toBeInTheDocument();

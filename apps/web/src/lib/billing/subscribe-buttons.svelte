@@ -11,6 +11,7 @@
 	import Busy from '../components/busy.svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import type { Supabase } from '../supabase/types';
+	import { SUPPORTER_PRICE } from './prices';
 	import {
 		type Billing,
 		DEFAULT_INTERVAL,
@@ -34,7 +35,10 @@
 		go?: (url: string) => void;
 	} = $props();
 
-	const LABELS: Record<Interval, string> = { year: 'Subscribe yearly', month: 'Subscribe monthly' };
+	const LABELS: Record<Interval, string> = {
+		year: `Subscribe for ${SUPPORTER_PRICE.year}/year`,
+		month: `Subscribe for ${SUPPORTER_PRICE.month}/month`,
+	};
 	const account = $derived(accountSession.account);
 	const signedIn = $derived(accountSession.status === 'signed-in' && account !== undefined);
 
@@ -61,13 +65,13 @@
 	}
 </script>
 
-<div class="flex flex-col gap-2">
+<div class="@container flex flex-col gap-2">
 	{#if signedIn && billing?.subscribed}
 		<Button class="w-full" variant="outline" disabled={pressed !== undefined} onclick={() => void open('portal')}>
 			{#if pressed === 'portal'}<Busy>Opening billing</Busy>{:else}Manage billing{/if}
 		</Button>
 	{:else}
-		<div class="grid grid-cols-2 gap-2">
+		<div class="grid gap-2 @md:grid-cols-2">
 			{#each INTERVALS as interval (interval)}
 				{#if signedIn}
 					<Button

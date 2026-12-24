@@ -42,6 +42,7 @@
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO, TEXT_LINK } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { START_LABELS } from '#lib/worlds/start-labels.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -246,7 +247,7 @@
 				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 			</Button>
 			<Button variant="outline" onclick={() => startDrawing('starter')}>
-				{#if starting.now === 'starter'}<Busy>Starting</Busy>{:else}Generate a Starter continent{/if}
+				{#if starting.now === 'starter'}<Busy>Starting</Busy>{:else}{START_LABELS.starter}{/if}
 			</Button>
 		</div>
 	</div>

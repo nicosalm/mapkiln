@@ -96,6 +96,13 @@ export class RoomConnection {
 		}, POINTER_SEND_MS);
 	}
 
+	/** Updates this person's name for everyone in the world. Visitors by public link have no name. */
+	rename(name: string): void {
+		const current = this.awareness.getLocalState() as Presence | null;
+		if (!current || current.user.name === name) return;
+		this.awareness.setLocalState({ ...current, user: { ...current.user, name } });
+	}
+
 	private sendPointer() {
 		const pointer = this.nextPointer ?? undefined;
 		this.nextPointer = null;

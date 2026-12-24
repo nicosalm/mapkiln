@@ -26,6 +26,7 @@ function classWords(
 
 function painted({ how, which, value }: StepSummary, content: ContentPack | undefined): string {
 	if (how === 'removed') return 'Removed a stroke';
+	if (which === undefined) return 'Painted terrain';
 	if (which === 'surface')
 		return isRecord(value) && value.surface === 'water' ? 'Painted water' : 'Painted land';
 	if (which === 'political') return 'Painted a realm';

@@ -699,7 +699,7 @@ create table world_members (
   primary key (world_id, user_id)
 );
 
-create table world_invites (             -- one invite link per world and role; a new one stops the old
+create table world_invites (             -- the invite link, for editing; a new one stops the old (viewer rows are from before D156)
   world_id uuid references worlds on delete cascade,
   role world_role not null check (role <> 'owner'),
   token text not null unique,            -- kept, not hashed, so the owner can copy the link again

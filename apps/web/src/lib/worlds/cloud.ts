@@ -4,8 +4,8 @@
 
 import type { Role } from '@map/sync';
 import { z } from 'zod';
-import type { Quota } from '../account/entitlements';
-import { NEW_WORLDS_PER_HOUR } from '../account/limits';
+import type { Entitlements, Quota } from '../account/entitlements';
+import { NEW_WORLDS_PER_HOUR, TIER_ENTITLEMENTS } from '../account/limits';
 import { photoUrl } from '../account/photo';
 import type { Account, AccountSession } from '../account/session.svelte';
 import { couldNot } from '../failures';
@@ -108,11 +108,23 @@ export class ShownError extends Error {}
 
 /** Postgres's SQLSTATE for a refusal at a limit (`program_limit_exceeded`). */
 const AT_LIMIT = '54000';
-/** What is said when the account already owns as many cloud worlds as its plan allows. */
-export const AT_WORLD_LIMIT = {
-	title: 'Cloud world limit reached',
-	description: 'Move one to the trash to make another.',
-} as const;
+/** What a person is told of a refusal: its title, and how to go on. */
+type Refusal = { title: string; description: string };
+
+/**
+ * The message for an account that owns as many cloud worlds as its plan allows. It suggests
+ * Supporter, unless the account can already have that many worlds.
+ */
+export function worldLimitNotice(held?: Entitlements): Refusal {
+	const most = TIER_ENTITLEMENTS.supporter.maxWorlds;
+	const upgradable = held === undefined || most === null || (held.maxWorlds ?? most) < most;
+	return {
+		title: 'Cloud world limit reached',
+		description: upgradable
+			? 'Upgrade to Supporter, or move a world to the trash.'
+			: 'Move a world to the trash.',
+	};
+}
 
 /** What is said when the account has made as many worlds as an hour allows (PLAN D125). */
 export const AT_NEW_WORLD_RATE = {
@@ -131,19 +143,14 @@ export function limitReached(error: unknown): Quota | undefined {
 	return hint === 'maxWorlds' || hint === 'maxEditors' ? hint : undefined;
 }
 
-/** What a person is told of a refusal: its title, and how to go on. */
-type Refusal = { title: string; description: string };
-
-/** What is said where making a world was refused at a limit, by the refusal's hint. */
-const NEW_WORLD_REFUSALS: Partial<Record<string, Refusal>> = {
-	maxWorlds: AT_WORLD_LIMIT,
-	newWorlds: AT_NEW_WORLD_RATE,
-};
-
-/** What to tell the person when making a world was refused at a limit, if it was. */
-export function newWorldRefusal(error: unknown): Refusal | undefined {
+/**
+ * What to tell the person when making a world was refused at a limit, if it was. `held` is what
+ * their plan includes, if it is known.
+ */
+export function newWorldRefusal(error: unknown, held?: Entitlements): Refusal | undefined {
 	const hint = limitHint(error);
-	return hint === undefined ? undefined : NEW_WORLD_REFUSALS[hint];
+	if (hint === 'maxWorlds') return worldLimitNotice(held);
+	return hint === 'newWorlds' ? AT_NEW_WORLD_RATE : undefined;
 }
 
 /**
@@ -281,25 +288,45 @@ export async function removeMember(
 
 export type InviteRole = Exclude<Role, 'owner'>;
 
-/** The owner's invite link for each role, made on first asking. */
-export async function inviteLinks(
-	client: Supabase,
-	worldId: string,
-): Promise<Record<InviteRole, string>> {
+/** The role an invite link gives. The public link is for viewing (PLAN D41). */
+const LINK_ROLE: InviteRole = 'editor';
+
+/** The token of the world's invite link, for its owner. It is made when first asked for. */
+export async function inviteLinkToken(client: Supabase, worldId: string): Promise<string> {
 	const rows = check<{ role: Role; token: string }[] | null>(
 		await client.rpc('invite_links', { p_world_id: worldId }),
 	);
-	const links = Object.fromEntries((rows ?? []).map((row) => [row.role, row.token]));
-	return { editor: links.editor ?? '', viewer: links.viewer ?? '' };
+	return rows?.find((row) => row.role === LINK_ROLE)?.token ?? '';
 }
 
-export async function renewInviteLink(
+/** What the invite page shows before anyone joins. */
+export interface InvitePreview {
+	worldName: string;
+	/** Undefined if the person who sent it has no display name. */
+	inviterName?: string;
+	role: InviteRole;
+}
+
+/** Reads the invite with this token. It needs no account. Undefined if the invite has expired. */
+export async function invitePreview(
 	client: Supabase,
-	worldId: string,
-	role: InviteRole,
-): Promise<string> {
+	token: string,
+): Promise<InvitePreview | undefined> {
+	const rows = check<{ world_name: string; inviter_name: string | null; role: Role }[] | null>(
+		await client.rpc('invite_preview', { p_token: token }),
+	);
+	const [row] = rows ?? [];
+	if (!row || row.role === 'owner') return undefined;
+	return {
+		worldName: row.world_name,
+		inviterName: row.inviter_name ?? undefined,
+		role: row.role,
+	};
+}
+
+export async function renewInviteLink(client: Supabase, worldId: string): Promise<string> {
 	return check<string>(
-		await client.rpc('renew_invite_link', { p_world_id: worldId, p_role: role }),
+		await client.rpc('renew_invite_link', { p_world_id: worldId, p_role: LINK_ROLE }),
 	);
 }
 

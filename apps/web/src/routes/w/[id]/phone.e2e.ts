@@ -32,7 +32,7 @@ const keysButton = (page: Page) => page.getByRole('button', { name: 'Keyboard sh
 /** A starter continent made where the editor fits, then opened again on a phone. */
 async function worldOnPhone(page: Page) {
 	await page.goto('/worlds');
-	await makeWorld(page, 'Generate a Starter continent');
+	await makeWorld(page, 'starter');
 	await expect(page).toHaveURL(/\/w\/[0-9a-f-]+$/);
 	await expect(stages(page)).toBeVisible();
 	await expect(keysButton(page)).toBeVisible();

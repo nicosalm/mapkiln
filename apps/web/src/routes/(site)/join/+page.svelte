@@ -1,19 +1,22 @@
 <!--
 	Joining a world by an invite link (PLAN D15). The link's code is read from after the `#` and
-	taken out of the address. Someone not signed in is asked to first, the code kept for this tab
-	while they do; once signed in they join, in the link's role, and the world opens.
+	taken out of the address. A visitor sees which world it is and who sent the invite, and signs
+	in to join. The code is kept for this tab meanwhile. Once signed in they join in the link's
+	role. An account that still has the starting name is then asked for one, and the world opens.
 -->
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { onMount } from 'svelte';
+	import NameForm from '#lib/account/name-form.svelte';
 	import { accountSession } from '#lib/account/session.svelte.js';
+	import { needsName } from '#lib/account/shown-name.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { endSession } from '#lib/account/sign-out.js';
 	import Busy from '#lib/components/busy.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { CHECK_CONNECTION, couldNot } from '#lib/failures.js';
-	import { acceptInvite, cloudContext } from '#lib/worlds/cloud.js';
+	import { acceptInvite, cloudContext, type InvitePreview, type InviteRole, invitePreview } from '#lib/worlds/cloud.js';
 	import { joinRefusal } from '#lib/worlds/join.js';
 	import { joinTokenOf } from '#lib/worlds/links.js';
 	import { goto } from '$app/navigation';
@@ -22,9 +25,17 @@
 	/** The code is kept here while its holder signs in, the sign-in page's return carrying no `#`. */
 	const PENDING_KEY = 'mapkiln:join';
 
-	type JoinStep = 'reading' | 'sign-in' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email' | 'full' | 'failed';
+	const TITLE = 'Join a world';
+	const ROLE_VERBS: Record<InviteRole, string> = { editor: 'edit', viewer: 'view' };
+
+	type JoinStep = 'reading' | 'sign-in' | 'name' | 'joining' | 'no-code' | 'no-accounts' | 'expired' | 'other-email' | 'full' | 'failed';
 	let step = $state<JoinStep>('reading');
+	/** The world and sender behind this invite. Undefined until they load, or if they cannot. */
+	let invite = $state.raw<InvitePreview | undefined>();
 	let code: string | undefined;
+	let asking = false;
+	/** The world just joined. The page asks for a display name before opening it. */
+	let joined = $state<string | undefined>(undefined);
 
 	function remember(value: string | undefined) {
 		try {
@@ -55,9 +66,28 @@
 		if (status === 'loading') return;
 		if (!code) step = 'no-code';
 		else if (status === 'unavailable') step = 'no-accounts';
-		else if (status === 'guest' || status === 'second-factor') step = 'sign-in';
+		else if (status === 'guest' || status === 'second-factor') void askToSignIn(code);
 		else void join(code);
 	});
+
+	/** Shows the invite and asks the visitor to sign in, or says that the invite has expired. */
+	async function askToSignIn(token: string) {
+		if (step === 'sign-in' || asking) return;
+		asking = true;
+		const client = cloudContext()?.client;
+		try {
+			invite = client && (await invitePreview(client, token));
+			step = invite ? 'sign-in' : 'expired';
+			if (!invite) remember(undefined);
+		} catch {
+			// The preview did not load, but the invite may still work.
+			step = 'sign-in';
+		} finally {
+			asking = false;
+		}
+	}
+
+	const open = (worldId: string) => goto(`/w/${worldId}`, { replace: true });
 
 	async function join(token: string) {
 		const cloud = cloudContext();
@@ -66,10 +96,18 @@
 			return;
 		}
 		step = 'joining';
+		const unnamed = needsName(accountSession.account);
 		try {
+			// Accepting an email invite deletes it, so its preview is read first.
+			if (unnamed) invite ??= await invitePreview(cloud.client, token).catch(() => undefined);
 			const worldId = await acceptInvite(cloud.client, token);
 			remember(undefined);
-			await goto(`/w/${worldId}`, { replace: true });
+			if (unnamed) {
+				joined = worldId;
+				step = 'name';
+				return;
+			}
+			await open(worldId);
 		} catch (error) {
 			const refusal = joinRefusal(error);
 			// The code is kept for another try unless the link itself is done with.
@@ -80,18 +118,30 @@
 </script>
 
 <svelte:head>
-	<title>{tabTitle('Join a world')}</title>
+	<title>{tabTitle(TITLE)}</title>
 </svelte:head>
 
 <div class="{SITE_COLUMN} flex justify-center py-20">
 	<section aria-labelledby="join" class="flex w-full max-w-sm flex-col gap-4" aria-busy={step === 'reading' || step === 'joining'}>
-		<h1 id="join" class="text-3xl font-semibold tracking-tight">Join a world</h1>
+		<h1 id="join" class={['text-3xl font-semibold tracking-tight wrap-anywhere', step === 'reading' && 'sr-only']}>
+			{invite ? `Join “${invite.worldName}”` : TITLE}
+		</h1>
+		{#if invite && (step === 'sign-in' || step === 'name')}
+			{@const can = ROLE_VERBS[invite.role]}
+			<p class="wrap-anywhere">
+				{invite.inviterName ? `${invite.inviterName} invited you to ${can} this world.` : `You’ve been invited to ${can} this world.`}
+			</p>
+		{/if}
 		{#if step === 'sign-in'}
 			<Button href={signInHref(page.url)} size="lg" class="w-full">Sign in to join</Button>
-		{:else if step === 'joining' || step === 'reading'}
+		{:else if step === 'name'}
+			<NameForm action="Continue" busyLabel="Saving" takesFocus onsaved={() => joined && void open(joined)} />
+		{:else if step === 'reading'}
+			<p class="text-fg-muted" role="status"><Busy>Loading</Busy></p>
+		{:else if step === 'joining'}
 			<p class="text-fg-muted" role="status"><Busy>Joining</Busy></p>
 		{:else if step === 'expired'}
-			<p role="alert">This invite link no longer works. Ask whoever sent it for a new one.</p>
+			<p role="alert">This invite link has expired. Ask the sender for a new one.</p>
 		{:else if step === 'full'}
 			<p role="alert">This world has reached its owner’s editor limit. Ask the owner to free up an editor spot, or to send you a link to view it.</p>
 		{:else if step === 'other-email'}
@@ -101,7 +151,7 @@
 			<p role="alert">{couldNot('join this world', CHECK_CONNECTION)}</p>
 			<Button variant="outline" size="lg" class="w-full" onclick={() => code && void join(code)}>Try again</Button>
 		{:else if step === 'no-code'}
-			<p role="alert">This invite link is incomplete. Check that it was copied whole.</p>
+			<p role="alert">This invite link is incomplete. Copy the full link and try again.</p>
 		{:else}
 			<p class="text-fg-muted">This copy of {SITE.name} has no accounts, so it has no worlds to join.</p>
 		{/if}

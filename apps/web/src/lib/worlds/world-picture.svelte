@@ -9,6 +9,7 @@
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
 	import SquareDashedIcon from '@lucide/svelte/icons/square-dashed';
 	import { isBlankPicture } from './blank-picture';
+	import { START_LABELS } from './start-labels';
 
 	let {
 		preview,
@@ -21,7 +22,7 @@
 	} = $props();
 
 	/** What stands in a picture's place: a blank world under the name and icon the New world menu gives one. */
-	const BLANK_WORLD = { label: 'Blank world', icon: SquareDashedIcon };
+	const BLANK_WORLD = { label: START_LABELS.blank, icon: SquareDashedIcon };
 	const NO_PREVIEW = { label: 'No preview', icon: ImageOffIcon };
 
 	let image = $state<HTMLImageElement>();

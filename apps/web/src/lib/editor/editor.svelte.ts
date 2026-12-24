@@ -16,6 +16,7 @@ import {
 	type PaintTarget,
 	paintPolity,
 	paintStroke,
+	paintStrokes,
 	paintTerritory,
 	paintZone,
 	placePoint,
@@ -113,6 +114,7 @@ import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map
 import { tellFailure } from '../errors/failures-told';
 import { notify } from '../notify';
 import { landFrame } from '../worlds/preview';
+import { starterStrokes } from '../worlds/starter';
 import type { OpenWorld } from '../worlds/worlds';
 import { BendEditing } from './bends.svelte';
 import { type BrushSizing, brushSizing } from './brush';
@@ -486,6 +488,11 @@ export class Editor {
 
 	/** Every stroke in the world, per paint layer. */
 	layers = $state.raw<WorldLayers>(NO_LAYERS);
+	/** Whether nothing is painted in the world: no land, water, relief or cover. */
+	readonly unpainted: boolean = $derived.by(() => {
+		const { surface, relief, cover } = this.layers;
+		return surface.length + relief.length + cover.length === 0;
+	});
 	/** The zones painted over the world, as the document has them. */
 	zones = $state.raw<Zone[]>([]);
 	/** The polities there are, as the document has them. */
@@ -699,6 +706,8 @@ export class Editor {
 	#home: View;
 	/** Whether the world's land is still to be brought into view (`frameLand`). */
 	#landUnseen = false;
+	/** The first revision that has this land. Maps of earlier revisions do not move the view. */
+	#landSince = 0;
 	/** Whether its names are still to be brought close enough to read (`bringNamesInReach`). */
 	#namesUnseen = false;
 	/**
@@ -3557,6 +3566,15 @@ export class Editor {
 		this.frameLand();
 	}
 
+	/** Paints the world's starter continent (PLAN D119) as one undo step, and frames it in view. */
+	generateStarter(): void {
+		if (!this.canEdit || !this.unpainted) return;
+		paintStrokes(this.world.session, starterStrokes(this.world.doc, Date.now()));
+		this.#home = this.view;
+		this.#landUnseen = true;
+		this.#landSince = this.revision;
+	}
+
 	/**
 	 * Brings the world's land into view, once, for a world that opened with nowhere it was last
 	 * looked at: framed as its card frames it, once its first map says where the land lies and the
@@ -3565,6 +3583,7 @@ export class Editor {
 	private frameLand(): void {
 		const { scene, viewport } = this;
 		if (!this.#landUnseen || !scene || viewport === UNMEASURED) return;
+		if (this.sceneRevision < this.#landSince) return;
 		this.#landUnseen = false;
 		const land = landFrame(scene);
 		if (land && this.view === this.#home)

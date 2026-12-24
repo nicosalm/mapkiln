@@ -13,7 +13,7 @@ import {
 	type EmailInvite,
 	emailInvites,
 	type InviteRole,
-	inviteLinks,
+	inviteLinkToken,
 	limitReached,
 	removeMember,
 	renewInviteLink,
@@ -35,7 +35,8 @@ export const AT_EDITOR_LIMIT =
 
 export class WorldSharing {
 	people = $state<WorldPerson[]>([]);
-	links = $state<Record<InviteRole, string> | undefined>(undefined);
+	/** The token of the invite link, for the owner. */
+	inviteToken = $state<string | undefined>(undefined);
 	sharing = $state<Sharing | undefined>(undefined);
 	/** Invites sent by email and not yet taken, for the owner. */
 	invited = $state<EmailInvite[]>([]);
@@ -84,9 +85,9 @@ export class WorldSharing {
 		return left;
 	}
 
-	renewInvite(role: InviteRole): Promise<boolean> {
+	renewInvite(): Promise<boolean> {
 		return this.change(
-			() => renewInviteLink(this.client, this.worldId, role),
+			() => renewInviteLink(this.client, this.worldId),
 			couldNot('reset the link'),
 		);
 	}
@@ -165,8 +166,8 @@ export class WorldSharing {
 	private async reload() {
 		this.people = await worldPeople(this.client, this.worldId);
 		if (!this.isOwner) return;
-		[this.links, this.sharing, this.invited, this.description] = await Promise.all([
-			inviteLinks(this.client, this.worldId),
+		[this.inviteToken, this.sharing, this.invited, this.description] = await Promise.all([
+			inviteLinkToken(this.client, this.worldId),
 			worldSharing(this.client, this.worldId),
 			emailInvites(this.client, this.worldId),
 			cloudWorldDescription(this.client, this.worldId),

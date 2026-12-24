@@ -176,6 +176,13 @@ export function paintStroke(session: Session, stroke: PaintStroke): void {
 	session.doc.transact(() => layerOps(session.doc, layer).push([record]), session.origin);
 }
 
+/** Paints several strokes as one undo step. */
+export function paintStrokes(session: Session, strokes: readonly PaintStroke[]): void {
+	session.doc.transact(() => {
+		for (const stroke of strokes) paintStroke(session, stroke);
+	}, session.origin);
+}
+
 export interface WorldSettingChange {
 	/** The setting's id, as the packs list it. */
 	id: string;

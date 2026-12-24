@@ -32,6 +32,7 @@ describe('what the history calls a step', () => {
 		expect(
 			said({ what: 'paint', how: 'added', which: 'surface', value: { surface: 'water' } }),
 		).toBe('Painted water');
+		expect(said({ what: 'paint', how: 'added' })).toBe('Painted terrain');
 		expect(
 			said({ what: 'paint', how: 'added', which: 'relief', value: { relief: relief?.id } }),
 		).toBe(`Painted ${relief?.label.toLowerCase()}`);

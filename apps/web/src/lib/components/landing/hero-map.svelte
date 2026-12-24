@@ -68,7 +68,7 @@
 				<path d="M30.4 19.8 Q 32.4 21.5, 34 24 Q 35 21, 36.6 18" />
 			</svg>
 		</p>
-		<div class="{FRAME} aspect-[16/10]">
+		<div class={[FRAME, 'aspect-[16/10]', !drawn && 'cursor-progress']}>
 			{#if !drawn}
 				<img src={EDITOR_STILL[scheme]} alt="" class="absolute inset-0 size-full object-cover" decoding="async" />
 			{/if}

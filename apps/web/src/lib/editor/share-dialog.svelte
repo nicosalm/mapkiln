@@ -1,10 +1,10 @@
 <!--
-	Sharing a world (PLAN D15, D41), in the editor's panel frame. Everyone sees who is in it; an
-	owner changes roles and removes people, invites by email or copies a link for each role that
-	lets whoever signs in with it join, opens the world to a public link that anyone may view it
-	by, or lists it in the gallery (D86), under their display name and with a description, both
-	shown before it is listed. Anyone else may leave. Making a link new stops the old one. Each
-	person's avatar carries their mark (D91).
+	Sharing a world (PLAN D15, D41), in the editor's panel frame. Everyone sees who is in it. An
+	owner changes roles, removes people, copies an invite link for editing, and invites by email to
+	edit or to view. They can open the world to a public link for viewing, or list it in the gallery
+	(D86) under their display name and with a description. An owner who still has the starting name
+	is asked for one. Anyone else may leave. Resetting a link stops the old one. Each person's
+	avatar carries their mark (D91).
 -->
 <script lang="ts">
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -14,7 +14,9 @@
 	import type { Role } from '@map/sync';
 	import { UNNAMED_USER } from '../account/initials';
 	import { DISPLAY_NAME_MAX_LENGTH, WORLD_DESCRIPTION_MAX_LENGTH } from '../account/limits';
+	import NameForm from '../account/name-form.svelte';
 	import { accountSession } from '../account/session.svelte';
+	import { needsName } from '../account/shown-name';
 	import Avatar from '../components/account/avatar.svelte';
 	import Busy from '../components/busy.svelte';
 	import LengthCount from '../components/length-count.svelte';
@@ -27,6 +29,7 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import UnavailableButton from '../components/unavailable-button.svelte';
 	import { COUNTER_NOTICE_HREF } from '../copyright/notices';
+	import { GALLERY_REFUSALS, listingOpensAt, listingTime } from '../gallery/refusals';
 	import { notify } from '../notify';
 	import { DIALOG_FROM_TOP, MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
@@ -55,11 +58,12 @@
 	} = $props();
 
 	const GROUP = `text-fg-muted ${EYEBROW}`;
+	const INVITE_LINK = 'Invite link';
 	const INVITE_ROLES: InviteRole[] = ['editor', 'viewer'];
-	/** What a visibility gives away that its name does not say. */
+	/** What each visibility lets other people see. */
 	const SAYS: Partial<Record<Visibility, string>> = {
-		link: 'Anyone with the link can view it, without an account.',
-		listed: 'Anyone can find it in the gallery and view it, without an account.',
+		link: 'Anyone with the link can view this world and the descriptions of its places, even without an account.',
+		listed: 'Anyone can view this world and the descriptions of its places, even without an account.',
 	};
 
 	$effect(() => {
@@ -70,6 +74,12 @@
 	});
 
 	const visibility = $derived(sharing.sharing?.visibility ?? 'private');
+	/** When this account can first list a world, if it is too new to list one now. */
+	const listingOpens = $derived.by(() => {
+		const now = Date.now();
+		const opensAt = open ? listingOpensAt(accountSession.account?.createdAt, now) : undefined;
+		return opensAt === undefined ? undefined : listingTime(opensAt, now);
+	});
 	/** Why staff took the world down, while it is: its sharing stays shut until they lift it. */
 	const takedown = $derived(sharing.sharing?.takedownReason);
 	/** Gallery chosen and not yet confirmed: what listing shows of the owner and the world comes first. */
@@ -255,18 +265,20 @@
 						</li>
 					{/each}
 				</ul>
+				{#if sharing.isOwner && needsName(accountSession.account) && !listing}
+					<NameForm action="Save" busyLabel="Saving" onsaved={() => void sharing.load()} />
+				{/if}
 			</section>
 
-			{#if sharing.isOwner && sharing.links}
-				{@const links = sharing.links}
+			{#if sharing.isOwner && sharing.inviteToken}
+				{@const inviteLink = joinLink(location.origin, sharing.inviteToken)}
 				<section aria-labelledby="share-invite" class="flex flex-col gap-3">
 					<h3 id="share-invite" class={GROUP}>Invite</h3>
-					{#each INVITE_ROLES as role (role)}
-						<div class="flex flex-col gap-1.5">
-							<span class="text-sm font-medium">{roleOf(role)}</span>
-							{@render linkRow(`Invite link to ${roleOf(role).toLowerCase()}`, joinLink(location.origin, links[role]), () => void resetLink(() => sharing.renewInvite(role)))}
-						</div>
-					{/each}
+					<div class="flex flex-col gap-1.5">
+						<span class="text-sm font-medium">{INVITE_LINK}</span>
+						{@render linkRow(INVITE_LINK, inviteLink, () => void resetLink(() => sharing.renewInvite()))}
+						<span class="text-fg-muted text-sm">Anyone with the link can join and edit this world.</span>
+					</div>
 					<form
 						class="flex flex-col gap-2"
 						onsubmit={(event) => {
@@ -334,7 +346,10 @@
 							<ToggleGroup.Item value={option}>{VISIBILITY_LABELS[option]}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
-					{#if listing}
+					{#if listing && listingOpens}
+						<p class="text-sm" role="status">{GALLERY_REFUSALS.listingAge} You will be able to list this world {listingOpens}.</p>
+					{:else if listing}
+						<p class="text-fg-muted text-sm">{SAYS.listed}</p>
 						<form
 							class="flex flex-col gap-3"
 							aria-label="List in the gallery"
@@ -397,7 +412,10 @@
 				</section>
 			{/if}
 
-			{#if sharing.error}<p role="alert" class="text-danger-text text-sm">{sharing.error}</p>{/if}
+			<!-- The dialog can scroll, so a new error scrolls into view. -->
+			{#if sharing.error}
+				<p role="alert" class="text-danger-text text-sm" {@attach (alert) => alert.scrollIntoView({ block: 'nearest' })}>{sharing.error}</p>
+			{/if}
 		</div>
 	</Dialog.Content>
 </Dialog.Root>

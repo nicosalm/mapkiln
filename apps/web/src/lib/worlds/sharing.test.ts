@@ -44,7 +44,7 @@ it('says a change was made where only reading the world again failed', async () 
 		'world',
 		'owner',
 	);
-	expect(await sharing.renewInvite('editor')).toBe(true);
+	expect(await sharing.renewInvite()).toBe(true);
 	expect(sharing.error).toBeUndefined();
 });
 

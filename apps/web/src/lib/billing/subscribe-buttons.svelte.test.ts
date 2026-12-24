@@ -7,10 +7,14 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { accountSession } from '../account/session.svelte';
 import { DARK_CLASS, frame } from '../components/landing/test-frame';
+import { SUPPORTER_PRICE } from './prices';
 import SubscribeButtons from './subscribe-buttons.svelte';
 import { CHECKOUT_API, REFUSAL_MESSAGES } from './supporter';
 
 const ACCOUNT = { id: 'acct-1', name: 'Ada' };
+/** Each button names what it charges. */
+const YEARLY = `Subscribe for ${SUPPORTER_PRICE.year}/year`;
+const MONTHLY = `Subscribe for ${SUPPORTER_PRICE.month}/month`;
 
 const billingClient = (subscribed: boolean) =>
 	({
@@ -31,9 +35,9 @@ describe('Supporter’s buttons on Pricing', () => {
 		accountSession.status = 'guest';
 		accountSession.account = undefined;
 		await render(SubscribeButtons, { target: frame(360), props: { client: undefined } });
-		const yearly = page.getByRole('link', { name: 'Subscribe yearly' });
+		const yearly = page.getByRole('link', { name: YEARLY });
 		await expect.element(yearly).toHaveAttribute('href', expect.stringContaining('/sign-in?'));
-		await expect.element(page.getByRole('link', { name: 'Subscribe monthly' })).toBeVisible();
+		await expect.element(page.getByRole('link', { name: MONTHLY })).toBeVisible();
 	});
 
 	it('open the checkout at the interval pressed for the account signed in', async () => {
@@ -43,7 +47,7 @@ describe('Supporter’s buttons on Pricing', () => {
 			target: frame(360),
 			props: { client: billingClient(false), send, go },
 		});
-		await page.getByRole('button', { name: 'Subscribe monthly' }).click();
+		await page.getByRole('button', { name: MONTHLY }).click();
 		await expect.poll(() => go.mock.calls[0]?.[0]).toBe('https://checkout.stripe.test/cs_1');
 		const [url, init] = send.mock.calls[0] ?? [];
 		expect(url).toBe(CHECKOUT_API);
@@ -56,23 +60,21 @@ describe('Supporter’s buttons on Pricing', () => {
 			target: frame(360),
 			props: { client: billingClient(false), send, go: vi.fn() },
 		});
-		await page.getByRole('button', { name: 'Subscribe yearly' }).click();
+		await page.getByRole('button', { name: YEARLY }).click();
 		await expect.element(page.getByRole('alert')).toHaveTextContent(REFUSAL_MESSAGES.unavailable);
-		await expect.element(page.getByRole('button', { name: 'Subscribe yearly' })).toBeEnabled();
+		await expect.element(page.getByRole('button', { name: YEARLY })).toBeEnabled();
 	});
 
 	it('give an account that subscribes Stripe’s portal in place of a second subscription', async () => {
 		await render(SubscribeButtons, { target: frame(360), props: { client: billingClient(true) } });
 		await expect.element(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
-		await expect
-			.element(page.getByRole('button', { name: 'Subscribe yearly' }))
-			.not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: YEARLY })).not.toBeInTheDocument();
 	});
 
 	it.each(['light', DARK_CLASS])('pass axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
 		await render(SubscribeButtons, { target: frame(360), props: { client: billingClient(false) } });
-		await expect.element(page.getByRole('button', { name: 'Subscribe yearly' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: YEARLY })).toBeVisible();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

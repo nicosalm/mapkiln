@@ -11,6 +11,7 @@
 	import { tinykeys } from 'tinykeys';
 	import { freeEntitlements, worldEntitlements } from '#lib/account/entitlements.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
+	import { shownName } from '#lib/account/shown-name.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import LoadingBar from '#lib/components/loading-bar.svelte';
 	import {
@@ -31,6 +32,7 @@
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
+	import EmptyWorld from '#lib/editor/empty-world.svelte';
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
 	import HistoryPanel from '#lib/editor/history-panel.svelte';
@@ -79,6 +81,7 @@
 	import { openForPage } from '#lib/worlds/opening.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
+	import { protectStorage } from '#lib/worlds/start.js';
 	import { WorldMarks } from '#lib/worlds/world-marks.svelte.js';
 	import {
 		claimedWorld,
@@ -416,6 +419,14 @@
 		}
 	}
 
+	/** Whether the world had nothing painted in it when it opened. */
+	let openedBlank = $state(false);
+	$effect(() => {
+		if (current.status !== 'ready' || !openedBlank || current.editor.unpainted) return;
+		openedBlank = false;
+		void protectStorage();
+	});
+
 	// Where the world is looked at is kept in this browser, so it opens there again.
 	$effect(() => {
 		if (current.status !== 'ready') return;
@@ -462,6 +473,12 @@
 		};
 	});
 
+	// Updates this person's name for everyone in the world as soon as it changes.
+	$effect(() => {
+		const { account } = accountSession;
+		if (current.status === 'ready' && account) current.editor.world.room?.rename(shownName(account));
+	});
+
 	/** Whether the editor fits the screen: on a phone the world is only viewed, by touch (PLAN D94). */
 	const editorFits = new MediaQuery(EDITOR_FITS_QUERY);
 	$effect(() => {
@@ -495,6 +512,7 @@
 					onLand: true,
 				});
 				if (!editorFits.current) editor.outlineOpen = false;
+				openedBlank = editor.unpainted && !open.byPublicLink;
 				current = { status: 'ready', editor };
 				void fetchAheadForOffline();
 			})
@@ -755,6 +773,7 @@
 			<!-- A phone's finger pans, pinches and selects: the tools are the mouse's and the pen's. -->
 			{#if editorFits.current}<EditorToolbar editor={current.editor} />{/if}
 			<ToolOptions editor={current.editor} />
+			<EmptyWorld editor={current.editor} />
 			<ScaleBar editor={current.editor} />
 			<ZoomControls editor={current.editor} onkeys={editorFits.current ? () => (keysOpen = true) : undefined} />
 			{#if current.editor.world.room}

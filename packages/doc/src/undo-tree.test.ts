@@ -6,6 +6,7 @@ import {
 	movePoint,
 	nameThing,
 	paintStroke,
+	paintStrokes,
 	placePoint,
 	removeEntity,
 	renameEntity,
@@ -315,6 +316,21 @@ describe('what the undo tree says of its steps', () => {
 			{ what: 'setting', how: 'changed', which: 'weather.rain', value: 3 },
 			{ what: 'entity', how: 'removed', name: undefined },
 		]);
+	});
+
+	it('describes strokes painted together on several layers as one step, without naming a layer', () => {
+		const { session, tree } = world();
+		const stroke = { shape: [square(0, 0, 100)], corridorM: 10, roughness: 1, now: 0 };
+		paintStrokes(session, [
+			{ ...stroke, id: 's_1', target: { layer: 'surface', value: 'land' } },
+			{ ...stroke, id: 's_2', target: { layer: 'relief', value: 'hills' } },
+		]);
+		expect(tree.steps.map(({ summary }) => summary)).toEqual([
+			undefined,
+			{ what: 'paint', how: 'added' },
+		]);
+		tree.undo();
+		expect(tree.canUndo).toBe(false);
 	});
 
 	it('tells a stroke someone else took back as one removed', () => {

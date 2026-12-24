@@ -7,7 +7,7 @@ import {
 	exportWorldFile,
 	importWorldFile,
 	migrate,
-	paintStroke,
+	paintStrokes,
 	readMeta,
 	SCHEMA_VERSION,
 	type Session,
@@ -16,17 +16,16 @@ import {
 	type WorldInit,
 	type WorldMeta,
 } from '@map/doc';
-import { starterContinent } from '@map/engine';
-import { DEFAULT_STYLE, resolveContentPack, starterGenerator } from '@map/packs';
+import { DEFAULT_STYLE } from '@map/packs';
 import { SITE } from '@map/shared';
 import type { Refusal, Role, RoomState } from '@map/sync';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { WORLD_NAME_MAX_LENGTH } from '../account/limits';
 import type { Account } from '../account/session.svelte';
+import { shownName } from '../account/shown-name';
 import { downloadBlob, fileNameOf } from '../download';
 import { WORLD_FRAME, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../editor/config';
-import { worldBounds } from '../editor/derive-input';
 import {
 	indexedDbFoldStore,
 	indexedDbPreviewStore,
@@ -45,6 +44,7 @@ import {
 	signedIn,
 } from './cloud';
 import { holdOpen } from './open-lock';
+import { offersStarter, starterStrokes } from './starter';
 import { forgetStored, unsentTracker } from './unsent';
 import { addWorld, findWorld, removeWorld, updateWorld, type WorldSummary } from './world-list';
 
@@ -238,29 +238,15 @@ export async function registerWorld(doc: Y.Doc, givenName: string): Promise<stri
 export type WorldStart = 'blank' | 'starter';
 
 /** Whether new worlds may begin with a starter continent: their content pack names the classes for one. */
-export const STARTER_OFFERED = resolveContentPack(NEW_WORLD_PACKS).starter !== undefined;
+export const STARTER_OFFERED = offersStarter(NEW_WORLD_PACKS);
 
 /**
  * Paints a starter continent into a new world's document, from the world's own seed, as strokes
  * like any others. They are there before anyone opens the world, so no session has them to undo.
  */
 export function paintStarter(doc: Y.Doc, author: string, now: number): void {
-	const meta = readMeta(doc);
-	const classes = resolveContentPack(meta.packs).starter;
-	if (!classes) return;
-	const { surface, relief, cover } = starterContinent(
-		worldBounds(meta),
-		meta.seed,
-		starterGenerator,
-		classes,
-	);
 	const session = createSession(doc, author);
-	for (const op of surface)
-		paintStroke(session, { ...op, target: { layer: 'surface', value: op.value }, now });
-	for (const op of relief)
-		paintStroke(session, { ...op, target: { layer: 'relief', value: op.value }, now });
-	for (const op of cover)
-		paintStroke(session, { ...op, target: { layer: 'cover', value: op.value }, now });
+	paintStrokes(session, starterStrokes(doc, now));
 	session.undo.destroy();
 }
 
@@ -318,7 +304,7 @@ function memberRoom(id: string, doc: Y.Doc, cloud: CloudContext, account: Accoun
 		doc,
 		schema: SCHEMA_VERSION,
 		token: () => accessToken(cloud.client),
-		user: { id: account.id, name: account.name },
+		user: { id: account.id, name: shownName(account) },
 		onState: unsentTracker(id),
 	});
 }

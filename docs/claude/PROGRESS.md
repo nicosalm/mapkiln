@@ -2076,3 +2076,20 @@ Nico's ask: every color in the editor as good as it can be in every style and at
 - **Tests:** whites with next to no color, blue kept for water in Ink, and tones that differ by climate in every scheme; light, snow, rock, tree kinds and field tones on the reference; the shader against the reference for rock, for the shallows, on a tile and on the open sea, for the color of cold trees and for the snow on them, inked and not; no cream in the interface's surfaces, avatars that keep their hue and stand on it, a red that is not taken for the accent, and switches that show when off.
 - **The landing page's stills are rendered again**: the editor's, and the Styles, Climate, Names and Details pictures.
 - **Found and left:** the landing page's recordings (Rivers, Sharing and the editor's) still show the old colors and need filming again. From far off, a road by day is faint in a forest.
+
+## First visit, sharing and pricing (2026-12-23)
+
+Nico asked for a review of the whole app from several points of view: a first-time visitor, a new user, a buyer and someone invited to a world. This is the work on its first seven findings.
+
+- **Blank worlds** say so and offer a starter continent (PLAN D155). They used to open on an empty blue canvas. The notice about browser storage now waits for the first stroke.
+- **The landing page's map shows that it is loading.** It takes about 3 seconds to accept drawing, and it used to look ready while it ignored the visitor. The loading message already existed, but a layout bug placed it outside the frame, where nobody could see it.
+- **Share explains what other people can see.** Anyone with the public link can read the descriptions of a world's places, including notes a game master wants to keep private. The dialog did not mention this.
+- **New accounts see the gallery's rule first.** They used to fill in the whole form before they were refused, and the reason appeared below the visible part of the dialog. Errors in the dialog now scroll into view.
+- **The buttons on Pricing show the price.** The message at the world limit suggests Supporter, unless the account already has it.
+- **Invites show the world and the sender,** and people are asked for a display name when they join or share a world (PLAN D156).
+- **Share has one invite link, for editing,** and one public link, for viewing.
+- **Fixed: other people could see an email address.** Anyone who cleared their display name had their email address beside their pointer, visible to everyone in the world. It now says Unnamed user.
+- **Copy** follows a new rule in CLAUDE.md: full, well-written sentences about what people do and get.
+- **Tests** cover each change in the app and in Postgres. End to end, they cover the first stroke in a blank world, joining by link and by email, and an expired link.
+- **Before deploying,** apply `20261223010000_invite_previews.sql` to the hosted database. Without it, the invite page still works but does not name the world. Old invite links for viewing keep working until `supabase/later/drop_viewer_invite_links.sql` is run.
+- **Still open from the review:** renaming a place or changing its kind from its Details, names that are too small at the opening zoom, the blue frame that stays around the map after typing a name, panels that cover what they change, and a preview and color choice for exports.

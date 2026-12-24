@@ -25,7 +25,7 @@ function fakeSharing(
 		role,
 		isOwner: role === 'owner',
 		people: PEOPLE,
-		links: role === 'owner' ? { editor: 'edit-token', viewer: 'view-token' } : undefined,
+		inviteToken: role === 'owner' ? 'edit-token' : undefined,
 		sharing:
 			role === 'owner'
 				? {
@@ -38,7 +38,7 @@ function fakeSharing(
 		invited: role === 'owner' ? [{ email: 'cy@example.com', role: 'viewer' as const }] : [],
 		description: visibility === 'listed' ? 'Islands in a cold sea.' : '',
 		busy: false,
-		error: undefined,
+		error: undefined as string | undefined,
 		invite: vi.fn(async () => true),
 		cancelInvite: vi.fn(async () => true),
 		load: vi.fn(async () => {}),
@@ -59,6 +59,7 @@ function signedInAsOwner() {
 		id: 'me',
 		name: 'Ada Lane',
 		displayName: 'Ada Lane',
+		createdAt: '2026-11-01T00:00:00Z',
 	};
 	onTestFinished(() => {
 		accountSession.account = undefined;
@@ -95,7 +96,7 @@ async function shown(
 }
 
 describe('share dialog', () => {
-	it('shows the owner everyone with their usernames, a link for each role and the visibility, and passes axe', async () => {
+	it('shows the owner everyone with their usernames, the invite link and the visibility, and passes axe', async () => {
 		const sharing = fakeSharing('owner', 'link');
 		await shown(sharing);
 		expect(sharing.load).toHaveBeenCalled();
@@ -104,13 +105,55 @@ describe('share dialog', () => {
 		await expect.element(people.getByText('@ada_lane')).toBeVisible();
 		await expect.element(people.getByText('Unnamed user')).toBeVisible();
 		await expect
-			.element(page.getByLabelText('Invite link to can edit'))
+			.element(page.getByLabelText('Invite link'))
 			.toHaveValue(`${location.origin}/join#edit-token`);
 		await expect
 			.element(page.getByLabelText('Public link'))
 			.toHaveValue(`${location.origin}/w/w1#view=public-token`);
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
+	});
+
+	// Regression: Share also listed an invite link for viewing. It required an account, and people
+	// could copy it instead of the public link.
+	it('offers one link for editing and one for viewing, and says that viewers can read descriptions', async () => {
+		await shown(fakeSharing('owner', 'link'));
+		await expect.element(page.getByLabelText('Public link')).toBeVisible();
+		const links = [...document.querySelectorAll<HTMLInputElement>('input[readonly]')];
+		expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+			'Invite link',
+			'Public link',
+		]);
+		await expect
+			.element(page.getByText(/can view this world and the descriptions of its places/))
+			.toBeVisible();
+	});
+
+	it('asks an owner for a display name until one is saved', async () => {
+		signedInAsOwner();
+		const named = accountSession.account;
+		if (named) accountSession.account = { ...named, displayName: 'Mapmaker' };
+		await shown(fakeSharing('owner'));
+		await expect.element(page.getByLabelText('Display name')).toBeVisible();
+		if (named) accountSession.account = named;
+		await expect.element(page.getByLabelText('Display name')).not.toBeInTheDocument();
+	});
+
+	// Regression: the reason for a refused listing appeared below the visible part of the dialog.
+	it('brings an error into view', async () => {
+		signedInAsOwner();
+		const sharing = fakeSharing('owner', 'listed');
+		sharing.people = Array.from({ length: 20 }, (_, index) => ({
+			userId: `p${index}`,
+			role: 'editor' as const,
+			name: `Person ${index}`,
+			username: `person_${index}`,
+		}));
+		sharing.error = 'Could not reset the link. Try again.';
+		await shown(sharing);
+		const dialog = page.getByRole('dialog').element().getBoundingClientRect();
+		const alert = page.getByRole('alert').element().getBoundingClientRect();
+		expect(alert.bottom).toBeLessThanOrEqual(dialog.bottom);
 	});
 
 	// Regression: an account signed up by email starts as Mapmaker, and two of them had one label.
@@ -177,7 +220,7 @@ describe('share dialog', () => {
 		const sharing = fakeSharing('owner');
 		await shown(sharing);
 		await page.getByRole('button', { name: 'Reset link' }).first().click();
-		expect(sharing.renewInvite).toHaveBeenCalledWith('editor');
+		expect(sharing.renewInvite).toHaveBeenCalledOnce();
 		await page.getByRole('radio', { name: 'Link' }).click();
 		expect(sharing.setVisibility).toHaveBeenCalledWith('link');
 	});
@@ -226,6 +269,24 @@ describe('share dialog', () => {
 			{ id: 'me', name: undefined },
 			'Islands in a cold sea.',
 		);
+	});
+
+	it('tells a new account when it can list a world, in place of the form', async () => {
+		signedInAsOwner();
+		const { account } = accountSession;
+		if (account) accountSession.account = { ...account, createdAt: new Date().toISOString() };
+		const sharing = fakeSharing('owner');
+		await shown(sharing);
+		await page.getByRole('radio', { name: 'Gallery' }).click();
+		await expect
+			.poll(() => page.getByRole('status').element().textContent)
+			.toMatch(
+				/at least 3 days old to list worlds in the gallery\. You will be able to list this world on .+ at .+\./,
+			);
+		await expect
+			.element(page.getByRole('form', { name: 'List in the gallery' }))
+			.not.toBeInTheDocument();
+		expect(sharing.setVisibility).not.toHaveBeenCalled();
 	});
 
 	it('takes a display name changed there with the listing, and Cancel lists nothing', async () => {

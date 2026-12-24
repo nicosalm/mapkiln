@@ -32,8 +32,8 @@ test('on a phone Pricing sells Supporter, offers no world to start, and signs up
 	await page.setViewportSize(PHONE);
 	await page.goto('/pricing');
 	const main = page.getByRole('main');
-	await expect(main.getByRole('link', { name: 'Subscribe yearly' })).toBeVisible();
-	await expect(main.getByRole('link', { name: 'Subscribe monthly' })).toBeVisible();
+	await expect(main.getByRole('link', { name: 'Subscribe for $29.99/year' })).toBeVisible();
+	await expect(main.getByRole('link', { name: 'Subscribe for $2.99/month' })).toBeVisible();
 	await expect(main.getByRole('button', { name: 'Start drawing' })).toBeHidden();
 	await expect(main.getByText(/larger screen/)).toHaveCount(0);
 	await main.getByRole('link', { name: 'Sign up' }).first().click();

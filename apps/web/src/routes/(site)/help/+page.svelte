@@ -79,8 +79,8 @@
 
 	<PolicySection id="start" title="Getting started">
 		<p>
-			Start drawing on the home page opens a blank world in the editor, with nothing to sign up for. Take the Land tool,
-			drag round the shape of a coast and close the outline, and it fills with land.
+			Press Start drawing on the home page to open a blank world, with or without an account. Choose the Land tool and
+			draw the outline of a coast. Close the shape, and it will be filled automatically.
 		</p>
 		<p>
 			MapKiln then draws the coast, the rivers that drain the land and its relief. Paint a range with the Relief tool
@@ -198,13 +198,13 @@
 
 	<PolicySection id="sharing" title="Sharing">
 		<p>
-			Share, in a world’s top bar, lists who is in the world. Its owner invites others by a link or by email, to edit it or
-			to view it, and can change a person’s role or remove them.
+			Share, in a world’s top bar, lists its members. The owner can invite editors with a link, or invite editors and
+			viewers by email. The owner can also change a member’s role or remove them.
 		</p>
 		<p>Everyone in a world sees each change as it is made, and where the others are pointing.</p>
 		<p>
-			Link lets anyone who has the world’s link view it without an account. Gallery lists the world in the
-			<a href="/gallery">gallery</a> for anyone to find.
+			Set Visibility to Link to let anyone with the link view the world and the descriptions of its places, even without
+			an account. Set it to Gallery to list the world in the <a href="/gallery">gallery</a> as well.
 		</p>
 		<p>Only a world’s owner pays for a plan. Editors and viewers never do.</p>
 		<p>

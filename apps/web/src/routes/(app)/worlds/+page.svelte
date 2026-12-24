@@ -31,7 +31,6 @@
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { claimNotice, claims } from '#lib/worlds/claim.svelte.js';
 	import {
-		AT_WORLD_LIMIT,
 		type CloudWorld,
 		cloudContext,
 		deleteCloudWorld,
@@ -40,6 +39,7 @@
 		restoreCloudWorld,
 		signedIn,
 		trashCloudWorld,
+		worldLimitNotice,
 	} from '#lib/worlds/cloud.js';
 	import { keepWorlds, keptWorlds, type ListedWorlds } from '#lib/worlds/kept-worlds.js';
 	import { worldPrefetcher } from '#lib/worlds/prefetch.js';
@@ -48,6 +48,7 @@
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { protectStorage } from '#lib/worlds/start.js';
 	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { START_LABELS } from '#lib/worlds/start-labels.js';
 	import { storageKept } from '#lib/worlds/storage.js';
 	import TrashedWorldCard from '#lib/worlds/trashed-world-card.svelte';
 	import WorldCard from '#lib/worlds/world-card.svelte';
@@ -71,6 +72,7 @@
 	/** What the account may do, where Postgres said: how many cloud worlds it may own. */
 	let entitlements = $state.raw<Entitlements | undefined>();
 	const worldsAllowed = $derived(cloud && entitlements ? quota(entitlements, 'maxWorlds') : null);
+	const limitNotice = $derived(worldLimitNotice(entitlements));
 	/** A new world, or one imported, would be refused: the account owns as many as it may. */
 	const atWorldLimit = $derived(
 		cloud && entitlements !== undefined && !hasRoom(entitlements, 'maxWorlds', worlds?.length ?? 0),
@@ -234,7 +236,7 @@
 			notify.success(`Imported “${file.name.replace(WORLD_FILE_EXTENSION, '')}”`);
 			void protectStorage();
 		} catch (error) {
-			const refusal = newWorldRefusal(error);
+			const refusal = newWorldRefusal(error, entitlements);
 			if (refusal) {
 				notify.error(refusal.title, { description: refusal.description });
 				return;
@@ -261,7 +263,7 @@
 		renameValue = world.name;
 	}
 
-	const changes = new WorldChanges(refresh);
+	const changes = new WorldChanges(refresh, () => entitlements);
 
 	async function confirmRename(event: SubmitEvent) {
 		event.preventDefault();
@@ -376,7 +378,7 @@
 				</Button>
 			{/snippet}
 		</Tooltip.Trigger>
-		<Tooltip.Content side="bottom">{AT_WORLD_LIMIT.title}. {AT_WORLD_LIMIT.description}</Tooltip.Content>
+		<Tooltip.Content side="bottom">{limitNotice.title}. {limitNotice.description}</Tooltip.Content>
 	</Tooltip.Root>
 {/snippet}
 
@@ -393,8 +395,8 @@
 				{/snippet}
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content {align} class={MENU_WIDTH}>
-				<DropdownMenu.Item onSelect={() => void startDrawing('blank')}><SquareDashedIcon />Blank world</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => void startDrawing('starter')}><SproutIcon />Generate a Starter continent</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => void startDrawing('blank')}><SquareDashedIcon />{START_LABELS.blank}</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => void startDrawing('starter')}><SproutIcon />{START_LABELS.starter}</DropdownMenu.Item>
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	{:else}

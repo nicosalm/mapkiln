@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AT_WORLD_LIMIT, CloudError } from './cloud';
+import { TIER_ENTITLEMENTS } from '../account/limits';
+import { CloudError, worldLimitNotice } from './cloud';
 import { WorldChanges } from './world-changes.svelte';
 
 const told = vi.hoisted(() => ({ error: vi.fn() }));
@@ -10,6 +11,14 @@ const AT_LIMIT_CODE = '54000';
 
 beforeEach(() => {
 	told.error.mockClear();
+});
+
+describe('worldLimitNotice', () => {
+	it('offers Supporter on the free plan, and not to an account that holds as many worlds already', () => {
+		expect(worldLimitNotice(TIER_ENTITLEMENTS.free).description).toContain('Supporter');
+		expect(worldLimitNotice().description).toContain('Supporter');
+		expect(worldLimitNotice(TIER_ENTITLEMENTS.supporter).description).not.toContain('Supporter');
+	});
 });
 
 describe('WorldChanges', () => {
@@ -65,8 +74,7 @@ describe('WorldChanges', () => {
 		await changes.run(async () => {
 			throw new CloudError('at limit', AT_LIMIT_CODE, 'maxWorlds');
 		}, 'Could not restore this world');
-		expect(told.error).toHaveBeenCalledWith(AT_WORLD_LIMIT.title, {
-			description: AT_WORLD_LIMIT.description,
-		});
+		const { title, description } = worldLimitNotice();
+		expect(told.error).toHaveBeenCalledWith(title, { description });
 	});
 });

@@ -29,7 +29,7 @@ export interface Account {
 	website?: string;
 	/** The photo the person uploaded, shown or not: the avatar picker offers it beside the identicon. */
 	photoKey?: string;
-	/** When the account was made. */
+	/** When the account was created, from its profile. The gallery's rules count from this date. */
 	createdAt?: string;
 }
 
@@ -46,6 +46,7 @@ interface ProfileRow {
 	photo_shown: boolean;
 	bio: string | null;
 	website: string | null;
+	created_at: string;
 }
 
 /** Supabase's assurance level once both factors are given. */
@@ -129,7 +130,7 @@ export class AccountSession {
 		const { user } = session;
 		const { data } = await client
 			.from('profiles')
-			.select('display_name, username, photo_key, photo_shown, bio, website')
+			.select('display_name, username, photo_key, photo_shown, bio, website, created_at')
 			.eq('id', user.id)
 			.maybeSingle<ProfileRow>();
 		if (turn !== this.applied) return;
@@ -143,7 +144,7 @@ export class AccountSession {
 			bio: data?.bio ?? undefined,
 			website: data?.website ?? undefined,
 			photoKey: data?.photo_key ?? undefined,
-			createdAt: user.created_at,
+			createdAt: data?.created_at ?? user.created_at,
 		};
 		rememberAccount({ id: user.id, name: this.account.name, photo: this.account.photo });
 		this.settle('signed-in');

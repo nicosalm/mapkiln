@@ -78,17 +78,23 @@ test('an invite link brings someone in through signing in; making them a viewer 
 	browser,
 }) => {
 	const worldId = await sharedWorld(page);
-	const inviteLink = await page.getByLabel('Invite link to can edit').inputValue();
+	const inviteLink = await page.getByLabel('Invite link').inputValue();
 	expect(inviteLink).toMatch(/\/join#/);
 
 	const invitee = await (await browser.newContext()).newPage();
 	const email = freshEmail('invitee');
 	await invitee.goto(inviteLink);
+	// The page shows the world and the sender before sign-in.
+	await expect(invitee.getByRole('heading', { name: 'Join “Untitled world”' })).toBeVisible();
+	await expect(invitee.getByText('Mapmaker invited you to edit this world.')).toBeVisible();
 	await invitee.getByRole('link', { name: 'Sign in to join' }).click();
 	await invitee.getByLabel('Email').fill(email);
 	await invitee.getByRole('button', { name: 'Email me a code' }).click();
 	await invitee.getByLabel('Code').fill(await codeSentTo(email));
 	await invitee.getByRole('button', { name: 'Sign in' }).click();
+	// Accounts created by email have no name of their own yet, so the page asks for one.
+	await invitee.getByLabel('Display name').fill('Bo Reyes');
+	await invitee.getByRole('button', { name: 'Continue' }).click();
 	await expect(invitee).toHaveURL(new RegExp(`/w/${worldId}$`));
 	await expect(canvasOf(invitee)).toHaveAttribute('data-op-count', '1');
 	await expect(invitee.getByRole('radio', { name: /^Terrain/ })).toBeVisible();
@@ -108,6 +114,18 @@ test('an invite link brings someone in through signing in; making them a viewer 
 	await page.getByRole('button', { name: `Can view, change for ${name}` }).click();
 	await page.getByRole('menuitem', { name: 'Remove from this world' }).click();
 	await expect(invitee.getByText(/You can no longer open this world/)).toBeVisible();
+});
+
+test('an invite link that was reset says so before anyone signs in', async ({ page, browser }) => {
+	await sharedWorld(page);
+	const link = page.getByLabel('Invite link');
+	const old = await link.inputValue();
+	await page.getByRole('button', { name: 'Reset link' }).first().click();
+	await expect(link).not.toHaveValue(old);
+	const visitor = await (await browser.newContext()).newPage();
+	await visitor.goto(old);
+	await expect(visitor.getByRole('alert')).toHaveText(/This invite link has expired/);
+	await expect(visitor.getByRole('link', { name: 'Sign in to join' })).toHaveCount(0);
 });
 
 test('a public link opens the world read-only in a private window, and stops when the world is private', async ({
@@ -162,6 +180,9 @@ test('an email invite joins the address it was sent to, and no one signed in wit
 	await guest.getByRole('button', { name: 'Email me a code' }).click();
 	await guest.getByLabel('Code').fill(await codeSentTo(invitee));
 	await guest.getByRole('button', { name: 'Sign in' }).click();
+	await expect(guest.getByText('Mapmaker invited you to view this world.')).toBeVisible();
+	await guest.getByLabel('Display name').fill('Cy Bell');
+	await guest.getByRole('button', { name: 'Continue' }).click();
 	await expect(guest).toHaveURL(new RegExp(`/w/${worldId}$`));
 	await expect(canvasOf(guest)).toHaveAttribute('data-op-count', '1');
 	await expect(guest.getByRole('radio', { name: /^Terrain/ })).toHaveCount(0);
