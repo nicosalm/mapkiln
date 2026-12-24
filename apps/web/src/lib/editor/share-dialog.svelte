@@ -12,6 +12,7 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { Role } from '@map/sync';
+	import { tick } from 'svelte';
 	import { UNNAMED_USER } from '../account/initials';
 	import { DISPLAY_NAME_MAX_LENGTH, WORLD_DESCRIPTION_MAX_LENGTH } from '../account/limits';
 	import NameForm from '../account/name-form.svelte';
@@ -32,7 +33,7 @@
 	import { GALLERY_REFUSALS, listingOpensAt, listingTime } from '../gallery/refusals';
 	import { notify } from '../notify';
 	import { DIALOG_FROM_TOP, MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { EYEBROW, FIELD_HINT, FIELD_LABEL } from '../styles/type.js';
 	import type { InviteRole, Visibility } from '../worlds/cloud';
 	import { joinLink, viewLink, worldLink } from '../worlds/links';
 	import { ROLE_LABELS } from '../worlds/roles';
@@ -95,7 +96,10 @@
 	});
 	// A listing not gone through with ends with the dialog: opened again, it shows what the world is.
 	$effect(() => {
-		if (!open) listing = false;
+		if (open) return;
+		listing = false;
+		describing = false;
+		description = sharing.description;
 	});
 
 	/** A visibility chosen and on its way: shown at once, and the world's own again once it answers. */
@@ -117,11 +121,22 @@
 		});
 	}
 
-	async function saveDescription() {
+	/** Whether the description is being written. Its Save closes its form alone: everything else here applies as it is changed. */
+	let describing = $state(false);
+	let describeButton = $state<HTMLElement | null>(null);
+
+	async function stopDescribing(): Promise<void> {
+		describing = false;
+		description = sharing.description;
+		await tick();
+		describeButton?.focus();
+	}
+
+	async function saveDescription(): Promise<void> {
 		savingDescription = true;
 		await sharing.describe(description);
 		savingDescription = false;
-		if (!sharing.error) notify.success('Description saved');
+		if (!sharing.error) await stopDescribing();
 	}
 
 	let publishing = $state(false);
@@ -210,9 +225,9 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-	<Dialog.Content showCloseButton={false} class="{PANEL} {DIALOG_FROM_TOP} gap-0 p-0 ring-0 sm:max-w-md">
-		<div class="{PANEL_HEADER} shrink-0">
-			<Dialog.Title class={PANEL_TITLE}>{sharing.isOwner ? 'Share' : 'Members of'} “{worldName}”</Dialog.Title>
+	<Dialog.Content showCloseButton={false} class="{PANEL} {DIALOG_FROM_TOP} shadow-dialog gap-0 p-0 ring-0 sm:max-w-md">
+		<div class="{PANEL_HEADER} shrink-0 pl-4">
+			<Dialog.Title bar={false} class={PANEL_TITLE}>{sharing.isOwner ? 'Share' : 'Members of'} “{worldName}”</Dialog.Title>
 			<Dialog.Close>
 				{#snippet child({ props })}
 					<Button {...props} variant="ghost" size="icon" aria-label="Close"><XIcon /></Button>
@@ -220,7 +235,7 @@
 			</Dialog.Close>
 		</div>
 		<Dialog.Description class="sr-only">This world’s members and visibility.</Dialog.Description>
-		<div class={PANEL_BODY}>
+		<div class="{PANEL_BODY} p-4">
 			<section aria-labelledby="share-people" class="flex flex-col gap-3">
 				<h3 id="share-people" class={GROUP}>Members</h3>
 				<ul class="flex flex-col gap-3" aria-labelledby="share-people">
@@ -275,9 +290,9 @@
 				<section aria-labelledby="share-invite" class="flex flex-col gap-3">
 					<h3 id="share-invite" class={GROUP}>Invite</h3>
 					<div class="flex flex-col gap-1.5">
-						<span class="text-sm font-medium">{INVITE_LINK}</span>
+						<span class={FIELD_LABEL}>{INVITE_LINK}</span>
 						{@render linkRow(INVITE_LINK, inviteLink, () => void resetLink(() => sharing.renewInvite()))}
-						<span class="text-fg-muted text-sm">Anyone with the link can join and edit this world.</span>
+						<span class={FIELD_HINT}>Anyone with the link can join and edit this world.</span>
 					</div>
 					<form
 						class="flex flex-col gap-2"
@@ -286,7 +301,7 @@
 							void inviteByEmail();
 						}}
 					>
-						<span class="text-sm font-medium">By email</span>
+						<span class={FIELD_LABEL}>By email</span>
 						<div class="flex gap-2">
 							<Input type="email" bind:value={inviteAddress} aria-label="Email address to invite" placeholder="name@example.com" autocomplete="off" required />
 							<ToggleGroup.Root
@@ -326,7 +341,7 @@
 						<p class="text-sm">
 							MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown.
 							{#if sharing.sharing?.takedownForCopyright}
-								<a class="underline underline-offset-2" href={COUNTER_NOTICE_HREF}>Answer it with a counter-notice</a>
+								<a class="underline underline-offset-4" href={COUNTER_NOTICE_HREF}>Answer it with a counter-notice</a>
 							{/if}
 						</p>
 					{/if}
@@ -349,7 +364,7 @@
 					{#if listing && listingOpens}
 						<p class="text-sm" role="status">{GALLERY_REFUSALS.listingAge} You will be able to list this world {listingOpens}.</p>
 					{:else if listing}
-						<p class="text-fg-muted text-sm">{SAYS.listed}</p>
+						<p class={FIELD_HINT}>{SAYS.listed}</p>
 						<form
 							class="flex flex-col gap-3"
 							aria-label="List in the gallery"
@@ -359,7 +374,7 @@
 							}}
 						>
 							<div class="flex flex-col gap-1.5">
-								<label for="listed-name" class="text-sm font-medium">Your display name</label>
+								<label for="listed-name" class={FIELD_LABEL}>Your display name</label>
 								<Input
 									id="listed-name"
 									bind:value={listedName}
@@ -369,44 +384,55 @@
 									aria-describedby="listed-name-count"
 								/>
 								<LengthCount id="listed-name-count" value={listedName} max={DISPLAY_NAME_MAX_LENGTH} />
-								<span class="text-fg-muted text-sm">Shown on the gallery card.</span>
+								<span class={FIELD_HINT}>The name people see in the gallery.</span>
 							</div>
 							<div class="flex flex-col gap-1.5">
-								<label for="listed-description" class="text-sm font-medium">Description</label>
+								<label for="listed-description" class={FIELD_LABEL}>Description</label>
 								<Textarea id="listed-description" bind:value={listedDescription} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
 							</div>
 							<div class="flex justify-end gap-2">
-								<Button variant="ghost" onclick={() => (listing = false)}>Cancel</Button>
+								<Button variant="outline" onclick={() => (listing = false)}>Cancel</Button>
 								<Button type="submit" disabled={sharing.busy}>
 									{#if publishing}<Busy>Listing</Busy>{:else}List in gallery{/if}
 								</Button>
 							</div>
 						</form>
 					{:else}
-						{#if SAYS[visibility]}<p class="text-fg-muted text-sm">{SAYS[visibility]}</p>{/if}
+						{#if SAYS[visibility]}<p class={FIELD_HINT}>{SAYS[visibility]}</p>{/if}
 						{#if visibility === 'link' && publicLink}
 							{@render linkRow('Public link', publicLink, () => void resetLink(() => sharing.renewPublicLink()))}
 						{:else if visibility === 'listed'}
 							{@render linkRow('World link', worldLink(location.origin, sharing.worldId))}
-							<form
-								class="flex flex-col gap-1.5"
-								onsubmit={(event) => {
-									event.preventDefault();
-									void saveDescription();
-								}}
-							>
-								<label for="world-description" class="text-sm font-medium">Description</label>
-								<Textarea id="world-description" bind:value={description} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
-								<UnavailableButton
-									type="submit"
-									variant="outline"
-									class="self-end"
-									disabled={sharing.busy}
-									unavailable={description.trim() === sharing.description ? NO_CHANGES : undefined}
+							{#if describing}
+								<form
+									class="flex flex-col gap-1.5"
+									onsubmit={(event) => {
+										event.preventDefault();
+										void saveDescription();
+									}}
 								>
-									{#if savingDescription}<Busy>Saving</Busy>{:else}Save{/if}
-								</UnavailableButton>
-							</form>
+									<label for="world-description" class={FIELD_LABEL}>Description</label>
+									<Textarea id="world-description" bind:value={description} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />
+									<div class="flex justify-end gap-2 pt-1.5">
+										<Button variant="outline" disabled={savingDescription} onclick={() => void stopDescribing()}>Cancel</Button>
+										<UnavailableButton
+											type="submit"
+											disabled={sharing.busy}
+											unavailable={description.trim() === sharing.description ? NO_CHANGES : undefined}
+										>
+											{#if savingDescription}<Busy>Saving</Busy>{:else}Save{/if}
+										</UnavailableButton>
+									</div>
+								</form>
+							{:else}
+								<div class="flex flex-col gap-1.5">
+									<div class="flex h-6 items-center justify-between gap-2">
+										<span class={FIELD_LABEL}>Description</span>
+										<Button bind:ref={describeButton} variant="ghost" size="xs" aria-label="Edit description" onclick={() => (describing = true)}>Edit</Button>
+									</div>
+									<p class={['text-sm break-words whitespace-pre-line', !sharing.description && 'text-fg-muted']}>{sharing.description || 'No description yet.'}</p>
+								</div>
+							{/if}
 						{/if}
 					{/if}
 				</section>

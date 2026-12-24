@@ -75,8 +75,8 @@ describe('the grips on the world’s edges', () => {
 		await userEvent.keyboard('{ArrowLeft}');
 		const dialog = page.getByRole('alertdialog');
 		await expect.element(dialog).toBeVisible();
-		expect(dialog.element().textContent).toMatch(/1 place outside the world/);
-		expect(dialog.element().textContent).toMatch(/hidden, not deleted/);
+		expect(dialog.element().textContent).toMatch(/1 place will be outside the world/);
+		expect(dialog.element().textContent).toMatch(/will be hidden, and will return/);
 		expect(bounds()).toEqual(before);
 		await page.getByRole('button', { name: 'Resize' }).click();
 		expect(bounds().maxX).toBe(before.maxX - STEP_M);

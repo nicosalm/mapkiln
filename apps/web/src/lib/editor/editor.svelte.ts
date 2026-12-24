@@ -163,7 +163,7 @@ import { deriveInput, pieceAllegiance, worldBounds, worldFrame } from './derive-
 import { type Kind, kindAs } from './details';
 import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
-import type { FlagLook } from './flags';
+import { type FlagLook, sameLook } from './flags';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
@@ -177,7 +177,7 @@ import {
 	NAME_GROUPS,
 	nounOf,
 } from './names';
-import { type FlaggedName, type PlacedFlag, placedFlags, type ScreenBox } from './overview-flags';
+import { type FlaggedName, type PlacedFlag, placedFlags } from './overview-flags';
 import { PeakEditing } from './peak-editing.svelte';
 import { PieceEditing, type WaitingPiece } from './piece-editing.svelte';
 import { asSet, nameStep, readable, readableNames } from './readable-names';
@@ -419,17 +419,15 @@ export type Naming =
 	/** A road with no name yet, by its feature's id. */
 	| { route: string };
 
-const CLEAR_LABEL = 'Clear';
-const CLEAR_HINTS: Record<AreaLayerId, string> = {
-	relief: 'Erase painted relief.',
-	cover: 'Erase painted cover.',
+const ERASE_LABEL = 'Erase';
+const ERASE_HINTS: Record<AreaLayerId, string> = {
+	relief: 'Erase mountains, hills and other relief. The land stays.',
+	cover: 'Erase forests and other cover.',
 };
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
 const NO_SETTINGS: SettingValues = {};
-const NEEDS_A_ZONE =
-	'Select an area first: click its name in the outline, or the area itself with Select.';
-const NEEDS_A_POLITY =
-	'Select a {noun} first: click its name in the outline, or the {noun} itself with Select.';
+const NEEDS_A_ZONE = 'Select an area first, with the Select tool or in the Outline.';
+const NEEDS_A_POLITY = 'Select a {noun} first, with the Select tool or in the Outline.';
 const NO_LAND_FOR_A_POLITY = 'A {noun} must be on land. Paint over land to create one.';
 const NO_WATER_FOR_A_ROUTE = 'A {noun} must cross water. Draw it across a sea or a lake.';
 const NOT_KEPT_HERE = {
@@ -684,6 +682,8 @@ export class Editor {
 	places = $state.raw<ReadonlyMap<string, Placement>>(new Map());
 	/** The names the latest map has no room for, by their entities' ids. */
 	crowdedOut = $state.raw<ReadonlySet<string>>(new Set());
+	/** The lands whose names give way to the names of the realms on them once the map shows more than its overview. */
+	#underRealms = $state.raw<ReadonlySet<string>>(new Set());
 	/**
 	 * Where the bar's name would stand put by hand, while the map has no room for it, as the
 	 * engine last said: drawn faded there, and taken in hand from there.
@@ -1123,7 +1123,7 @@ export class Editor {
 				label,
 				...(hint ? { hint } : {}),
 			})),
-			{ value: null, label: CLEAR_LABEL, hint: CLEAR_HINTS[layer] },
+			{ value: null, label: ERASE_LABEL, hint: ERASE_HINTS[layer] },
 		];
 	}
 
@@ -1544,27 +1544,31 @@ export class Editor {
 		return id === undefined ? undefined : this.#flagLooks.get(id);
 	}
 
-	/** Each realm's flag as it is drawn, made again only as a realm or a flag changes. */
-	#flagLooks: ReadonlyMap<string, FlagLook> = $derived(
-		new Map(
-			this.polities.flatMap(({ id, color }) => {
-				const flag = this.flags[id];
-				return flag ? [[id, { color, flag }] as const] : [];
-			}),
-		),
+	/** The looks as last made. Every edit reads the realms and their flags again, as new objects. */
+	#looksKept: ReadonlyMap<string, FlagLook> = new Map();
+	/** Each realm's flag as it is drawn: the same object until the realm's color or its flag changes. */
+	#flagLooks: ReadonlyMap<string, FlagLook> = $derived.by(() => {
+		const looks = new Map<string, FlagLook>();
+		for (const { id, color } of this.polities) {
+			const flag = this.flags[id];
+			if (!flag) continue;
+			const look = { color, flag };
+			const kept = this.#looksKept.get(id);
+			looks.set(id, kept && sameLook(kept, look) ? kept : look);
+		}
+		this.#looksKept = looks;
+		return looks;
+	});
+
+	/** How tall a flag is over a name in the overview. */
+	readonly overviewFlagHeightM: number = $derived(
+		this.sceneStyle.labels.overview.flag.heightMm * METERS_PER_MM,
 	);
 
-	/** How large a flag is drawn over a name in the overview, in screen pixels to one of its own. */
-	readonly overviewFlagScale: number = $derived(
-		(this.sceneStyle.labels.overview.flag.heightMm * METERS_PER_MM * this.pixelsPerMeter) /
-			FLAG.height,
-	);
-
-	/** The realms' flags in the overview, where they stand on the canvas. */
+	/** The realms' flags in the overview, where they stand on the page. */
 	readonly overviewFlags: readonly PlacedFlag[] = $derived.by(() => {
 		const { overview = [], pieces = [], terrain } = this.scene ?? {};
 		if (!terrain || this.#flagLooks.size === 0) return [];
-		const px = this.pixelsPerMeter;
 		const chosen = new Map(this.chosenLabels.map((label) => [label.provenance[0], label]));
 		const colors = this.sceneStyle.palette[shownScheme()];
 		const names = overview.flatMap((set): FlaggedName[] => {
@@ -1576,41 +1580,42 @@ export class Editor {
 				{
 					id,
 					box: this.#labelBox(chosen.get(id) ?? set),
-					edgePx: (halo?.widthM ?? 0) * px,
+					edgeM: halo?.widthM ?? 0,
 					look: this.flagOf(id),
 					...(halo ? { halo: colors[halo.color] } : {}),
 				},
 			];
 		});
 		const bodies = pieces.map((item) => {
-			const { x, y } = worldToScreen(
-				pieceFoot(item, terrain.liftPerM),
-				this.view,
-				this.bounds,
-				this.viewport,
-			);
+			const { x, y } = pieceFoot(item, terrain.liftPerM);
 			const { halfWidth, above, below } = PIECE_BODY[item.look];
-			const side = item.sizeM * px;
+			const side = item.sizeM;
 			return {
-				left: x - halfWidth * side,
-				top: y - above * side,
-				right: x + halfWidth * side,
-				bottom: y + below * side,
+				minX: x - halfWidth * side,
+				minY: y - above * side,
+				maxX: x + halfWidth * side,
+				maxY: y + below * side,
 			};
 		});
+		const heightM = this.overviewFlagHeightM;
 		return placedFlags(names, bodies, {
-			widthPx: FLAG.width * this.overviewFlagScale,
-			heightPx: FLAG.height * this.overviewFlagScale,
-			gapPx: this.sceneStyle.labels.overview.flag.gapMm * METERS_PER_MM * px,
+			widthM: (heightM * FLAG.width) / FLAG.height,
+			heightM,
+			gapM: this.sceneStyle.labels.overview.flag.gapMm * METERS_PER_MM,
 		});
 	});
 
-	/** What a label covers of the canvas, its halo with it. */
-	#labelBox(label: LabelItem): ScreenBox {
-		const { x, y } = this.labelMiddle(label);
-		const { minX, minY, maxX, maxY } = label.bounds;
-		const px = this.pixelsPerMeter;
-		return { left: x + minX * px, top: y + minY * px, right: x + maxX * px, bottom: y + maxY * px };
+	/** What a label covers of the page, its halo with it. */
+	#labelBox(label: LabelItem): Bounds {
+		const { x, y } = this.labelPage(label);
+		const halfWidth = (label.bounds.maxX - label.bounds.minX) * HALF;
+		const halfHeight = (label.bounds.maxY - label.bounds.minY) * HALF;
+		return {
+			minX: x - halfWidth,
+			minY: y - halfHeight,
+			maxX: x + halfWidth,
+			maxY: y + halfHeight,
+		};
 	}
 
 	/** Whether Details are open to be read: while they are, the arrows go through them. */
@@ -1871,9 +1876,14 @@ export class Editor {
 		return { x: ground.x, y: ground.y - lifted };
 	}
 
+	/** Where a point of the page is on the canvas, in pixels. */
+	onCanvas(page: Point): Point {
+		return worldToScreen(page, this.view, this.bounds, this.viewport);
+	}
+
 	/** Where a point of the ground is drawn on the canvas, in pixels. */
 	screenOf(ground: Point): Point {
-		return worldToScreen(this.pageOf(ground), this.view, this.bounds, this.viewport);
+		return this.onCanvas(this.pageOf(ground));
 	}
 
 	/**
@@ -2003,10 +2013,17 @@ export class Editor {
 	/** The scale names are worked out at: it changes in steps, so a zoom works them out seldom. */
 	#nameStep = $derived(nameStep(this.pixelsPerMeter));
 
+	/** The names set on the map, but for a land's where the realms on it are named: the overview shows that. */
+	#setNames: readonly LabelItem[] = $derived.by(() => {
+		const { labels = [] } = this.scene ?? {};
+		if (this.#underRealms.size === 0) return labels;
+		return labels.filter(({ provenance }) => !this.#underRealms.has(provenance[0] ?? ''));
+	});
+
 	/** The names the map draws outside its overview: those of places large enough to read. */
 	readonly names: readonly LabelItem[] = $derived.by(() => {
-		const { labels = [], marks = [], terrain } = this.scene ?? {};
-		return readableNames(labels, {
+		const { marks = [], terrain } = this.scene ?? {};
+		return readableNames(this.#setNames, {
 			faces: this.faces,
 			pixelsPerMeter: this.#nameStep,
 			liftPerM: terrain?.liftPerM ?? 0,
@@ -2083,7 +2100,7 @@ export class Editor {
 
 	/** The middle of what a label covers, where it is drawn on the canvas, in pixels. */
 	labelMiddle(label: LabelItem): Point {
-		return worldToScreen(this.labelPage(label), this.view, this.bounds, this.viewport);
+		return this.onCanvas(this.labelPage(label));
 	}
 
 	/**
@@ -2930,6 +2947,8 @@ export class Editor {
 	/** Whether what is selected may show its bar: with Select in hand in Places, while nothing else is under way. */
 	get #barsShown(): boolean {
 		if (this.stage !== 'places' || this.#tool !== 'select' || !this.canEdit) return false;
+		// Open Details lie over the middle of the map, and would cut a bar in two.
+		if (this.detailsId !== undefined) return false;
 		if (this.pieces.carriedId !== undefined) return false;
 		return !(this.naming || this.nameHold || this.movingId || this.placingId);
 	}
@@ -3008,11 +3027,10 @@ export class Editor {
 			const flag = this.overviewShown
 				? this.overviewFlags.find(({ id }) => id === entity.id)?.box
 				: undefined;
-			return {
-				x: (box.left + box.right) * HALF,
-				top: Math.min(box.top, flag?.top ?? box.top),
-				bottom: Math.max(box.bottom, flag?.bottom ?? box.bottom),
-			};
+			const x = (box.minX + box.maxX) * HALF;
+			const top = this.onCanvas({ x, y: Math.min(box.minY, flag?.minY ?? box.minY) });
+			const bottom = this.onCanvas({ x, y: Math.max(box.maxY, flag?.maxY ?? box.maxY) });
+			return { x: top.x, top: top.y, bottom: bottom.y };
 		}
 		const at = this.screenOf(this.standing(entity));
 		const reachPx = (this.tagOffsetM(entity) ?? 0) * this.pixelsPerMeter;
@@ -3645,6 +3663,31 @@ export class Editor {
 		if (entity && isPiece(entity.type)) this.saveDetails(id, { classId, fields: {} });
 	}
 
+	/** Gives a polity another of the style's colors. One undo step, and none for the color it has. */
+	colorRealm(id: string, color: number): void {
+		if (this.polities.some((polity) => polity.id === id))
+			this.saveDetails(id, { color, fields: {} });
+	}
+
+	/**
+	 * Gives a piece another color: a polity's, by having it belong to that polity, or a tone of its
+	 * own, by having it belong to none. One undo step, and none for the color it has.
+	 */
+	colorPiece(id: string, to: { realm: string } | { tone: PieceTone }): void {
+		const entity = this.entity(id);
+		if (!entity || !isPiece(entity.type)) return;
+		const { belongsBy } = this.content.pieces;
+		if ('tone' in to) {
+			this.saveDetails(id, { tone: to.tone, fields: { [belongsBy]: undefined } });
+			return;
+		}
+		const realm = this.polities.some((polity) => polity.id === to.realm)
+			? this.entity(to.realm)
+			: undefined;
+		if (!realm) return;
+		this.saveDetails(id, { fields: { [belongsBy]: { entity: realm.id, name: realm.name } } });
+	}
+
 	/** Changes the type of what is selected, while its bar is showing: a road at once, a piece from a menu. */
 	changeBarType(): void {
 		if (!this.#barsShown) return;
@@ -4154,12 +4197,13 @@ export class Editor {
 
 	/** Shows a derived map: the scene, the ground under the pointer, and where names stand. */
 	private show(
-		{ scene, places, routes, crowdedOut }: Derived,
+		{ scene, places, routes, crowdedOut, underRealms }: Derived,
 		style: StylePack,
 		revision: number,
 	): void {
 		this.scene = scene;
 		this.crowdedOut = new Set(crowdedOut);
+		this.#underRealms = new Set(underRealms);
 		this.sceneStyle = style;
 		this.#ground = groundSource(scene.items, scene.sea);
 		this.#placedAhead = this.#placedAhead.filter((ahead) => ahead.revision > revision);

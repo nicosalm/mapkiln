@@ -183,7 +183,7 @@ export function descriptionFits(written: readonly DescriptionPart[]): boolean {
 	return length <= MAX_DESCRIPTION_LENGTH && mentions <= MAX_MENTIONS;
 }
 
-export const DESCRIPTION_TOO_LONG = `A description holds ${MAX_DESCRIPTION_LENGTH.toLocaleString('en-US')} characters and ${MAX_MENTIONS} mentions at most`;
+export const DESCRIPTION_TOO_LONG = `A description can have up to ${MAX_DESCRIPTION_LENGTH.toLocaleString('en-US')} characters and ${MAX_MENTIONS} mentions`;
 
 /** Whether anything has been written in a thing's Details: a description, or a field filled in. */
 export function hasDetails(entity: NamedEntity): boolean {

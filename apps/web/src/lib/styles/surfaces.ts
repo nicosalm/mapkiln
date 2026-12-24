@@ -94,8 +94,13 @@ export const PANEL_DOCK = 'absolute top-3 right-3 bottom-16 z-10 w-72';
  */
 export const DETAILS_DOCK =
 	'absolute top-3 right-3 bottom-16 left-3 z-10 flex lg:right-78 lg:left-78';
-/** Where the tools stand over the map: halfway down the left, in the room above the scale bar. */
+/** Where the tools stand over the map: down the left, in the room above the scale bar. */
 export const TOOLS_DOCK = 'absolute top-3 bottom-16 left-3';
+/**
+ * Where their column starts in it: half the tallest stage's column over the middle, or at the top
+ * where a window is too short for that. It is the same in every stage, so the first tool never moves.
+ */
+export const TOOLS_FROM = "before:-mb-2 before:h-[calc(50%-16rem)] before:content-['']";
 /**
  * A dialog that grows and shrinks with what is chosen in it stands from a fixed top and no taller
  * than the window, its body scrolling: what was just pressed stays under the pointer, and nothing
@@ -110,7 +115,9 @@ export const ROW_ICON =
 	'text-fg-muted hover:text-fg hover:bg-transparent dark:hover:bg-transparent';
 export const PANEL_HEADER = 'flex items-center justify-between border-b py-1 pr-1 pl-3';
 export const PANEL_TITLE = 'text-sm font-semibold';
-export const PANEL_BODY = 'flex flex-col gap-5 overflow-y-auto p-3';
+export const PANEL_BODY = 'flex flex-col gap-8 overflow-y-auto p-3';
+/** One group of a panel: its heading, then what is under it. */
+export const PANEL_GROUP = 'flex flex-col gap-3';
 /**
  * A control that cannot be pressed now and says why in its tooltip (`aria-disabled`): the pointer
  * and the keyboard still reach it, which they do not a disabled one, so its tooltip can be read.

@@ -50,7 +50,7 @@
 	const magnified = $derived(timesOf(editor.view.magnification));
 </script>
 
-<div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-1 p-1">
+<div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-0.5 p-1">
 	{#if grid}
 		<ToolButton
 			label={gridActionLabel(editor.gridMode)}
@@ -77,7 +77,7 @@
 					{...props}
 					variant="ghost"
 					size="sm"
-					class="min-w-14 font-mono tabular-nums"
+					class="h-8 min-w-14 font-mono tabular-nums"
 					aria-label={`${magnified}, ${FIT_WORLD}`}
 					onclick={() => editor.fitWorld()}
 				>

@@ -3,16 +3,21 @@
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import { createCaches, deriveMap } from './derive';
-import { scatteredZones } from './fixtures';
+import { archipelagoRealms, scatteredPieces, scatteredZones } from './fixtures';
 import { archipelagoGoldenInput } from './goldens';
 import { asSent, cacheNumbers } from './test-derive';
 
 const ZONES = 4;
-const SCENE_LISTS = ['items', 'lines', 'marks', 'labels', 'overview'] as const;
+const PIECES = 6;
+const SCENE_LISTS = ['items', 'lines', 'marks', 'labels', 'overview', 'pieces'] as const;
 
 describe('a world derived again from a copy of itself', () => {
 	it('has every stage keep what it made, as when the world is the very objects it was', async () => {
-		const world = { ...archipelagoGoldenInput(await testFaces()), zones: scatteredZones(ZONES) };
+		const world = {
+			...archipelagoGoldenInput(await testFaces()),
+			zones: scatteredZones(ZONES),
+			pieces: scatteredPieces(PIECES, archipelagoRealms().polities),
+		};
 		const caches = createCaches();
 		deriveMap(world, caches);
 		const again = deriveMap(world, caches);

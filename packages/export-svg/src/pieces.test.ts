@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { deriveMap } from '@map/engine';
 import {
 	archipelagoWorld,
@@ -12,7 +13,9 @@ import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
 import { sceneToSvg } from './index';
 
-const art = readPieceArt(readFileSync(new URL('../../pieces/art/pieces.bin', import.meta.url)));
+const art = readPieceArt(
+	inflateSync(readFileSync(new URL('../../pieces/art/pieces.bin', import.meta.url))),
+);
 const palette = atlasStyle.palette.light;
 const faces = await testFaces();
 const { scene } = deriveMap({

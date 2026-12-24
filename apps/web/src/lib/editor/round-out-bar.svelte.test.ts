@@ -219,6 +219,24 @@ describe('Round out', () => {
 		await says('0 left');
 	});
 
+	// Regression: it went to the first issue it knew of before the unnamed things were listed, which
+	// stand ahead of others, and so opened at the 36th of 49.
+	it('opens at the first issue however late the unnamed things are listed', async () => {
+		const { editor, land, west } = await shown();
+		editor.removeName(land);
+		editor.removeName(west);
+		await derived(editor);
+		const listed = editor.unnamedThings.bind(editor);
+		editor.unnamedThings = async () => {
+			const things = await listed();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			return things;
+		};
+		await opener().click();
+		await says('It has no name.');
+		await says('1 of ');
+	});
+
 	it('closes when the stage changes, and says so when there are no issues', async () => {
 		const { editor, west, east } = await shown();
 		await opener().click();

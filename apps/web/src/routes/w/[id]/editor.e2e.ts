@@ -292,7 +292,7 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	await styleButton.hover();
 	await expectDrawnIn(page, canvas, parchmentStyle, 'dark');
 
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	await page.keyboard.press('ControlOrMeta+0');
 	await styleButton.hover();
@@ -327,7 +327,7 @@ test('sets the world’s names in another typeface from the Style panel, and kee
 	await expect(typeface('Sans')).toBeChecked();
 	await page.keyboard.press('ControlOrMeta+Shift+z');
 	await expect(typeface('Serif')).toBeChecked();
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	await styleButton.click();
 	await expect(typeface('Serif')).toBeChecked();
@@ -342,7 +342,7 @@ test('draws land, keeps it across a reload, then undoes and redoes', async ({ pa
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await expectMapCurrent(canvas);
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 
 	await page.reload();
 	await expect(page.getByRole('application', { name: 'Map canvas' })).toHaveAttribute(
@@ -681,7 +681,7 @@ test('tunes the world from the settings panel, and undoes it', async ({ page }) 
 	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
 	await expectMapAfter(3);
 
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	await page.getByRole('button', { name: 'World settings' }).click();
 	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
@@ -722,7 +722,7 @@ test('renames, exports, imports and deletes worlds', async ({ page }) => {
 		'data-op-count',
 		'1',
 	);
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.getByRole('link', { name: 'Your worlds' }).click();
 
 	const name = `Aldmere ${Date.now()}`;
@@ -1028,7 +1028,7 @@ test('names a forest in Places, and the name outlives a merge, a reload and its 
 	await page.mouse.click(cx + EAST_PX, cy);
 	await expect(row).toHaveAttribute('aria-current', 'true');
 
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
@@ -1209,7 +1209,7 @@ test('opens a world from its card with its map already there, and ready for the 
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 	await expectMapCurrent(canvas);
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.getByRole('link', { name: 'Your worlds' }).click();
 	const card = page.getByRole('list', { name: 'Worlds' }).getByRole('listitem').first();
 	await expect(card).toBeVisible();
@@ -1351,7 +1351,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
 	const strokes = page.getByRole('group', { name: 'What a stroke does' });
 	await expect(strokes.getByRole('radio', { name: 'New' })).toBeChecked();
-	await expect(strokes.getByRole('radio', { name: 'Add' })).toHaveAttribute(
+	await expect(strokes.getByRole('radio', { name: 'Extend' })).toHaveAttribute(
 		'aria-disabled',
 		'true',
 	);
@@ -1404,9 +1404,9 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 
 	// A stroke adds ground to the area that is selected...
 	await page.keyboard.press('a');
-	await expect(strokes.getByRole('radio', { name: 'Add' })).not.toHaveAttribute('aria-disabled');
+	await expect(strokes.getByRole('radio', { name: 'Extend' })).not.toHaveAttribute('aria-disabled');
 	await page.keyboard.press('2');
-	await expect(strokes.getByRole('radio', { name: 'Add' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Extend' })).toBeChecked();
 	await drawAcross(page, FIELD_PX, FAR_END_PX);
 	expect(await revision(canvas)).toBe(untouched + 2);
 	await expect(field).toHaveCount(0);
@@ -1418,7 +1418,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	// ...and another takes it away again.
 	await page.keyboard.press('a');
 	await page.keyboard.press('3');
-	await expect(strokes.getByRole('radio', { name: 'Clear' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Erase' })).toBeChecked();
 	await drawLoopAt(page, cx + FAR_END_PX, cy, FIELD_RADIUS_PX);
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');
@@ -1472,7 +1472,7 @@ test('paints an area in Places, names it where it lies, reshapes it, and puts it
 	// the view it was left at: closer in again, the name runs through where it was put.
 	await zoomOut();
 	await page.waitForTimeout(VIEW_RESTS_MS);
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
@@ -1566,11 +1566,11 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	await expect(page.getByRole('button', { name: 'Larger brush' })).toBeVisible();
 	const strokes = page.getByRole('group', { name: 'What a stroke does' });
 	await expect(strokes.getByRole('radio', { name: 'New' })).toBeChecked();
-	await expect(strokes.getByRole('radio', { name: 'Add' })).toHaveAttribute(
+	await expect(strokes.getByRole('radio', { name: 'Extend' })).toHaveAttribute(
 		'aria-disabled',
 		'true',
 	);
-	await expect(strokes.getByRole('radio', { name: 'Clear' })).not.toHaveAttribute('aria-disabled');
+	await expect(strokes.getByRole('radio', { name: 'Erase' })).not.toHaveAttribute('aria-disabled');
 	await rest();
 	const bare = await along(-REALM_OFF_PX - REALM_RADIUS_PX, 0);
 	expect(warmest(bare, 1)).toBeLessThan(REALM_TINT);
@@ -1657,9 +1657,9 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 		'true',
 	);
 	await page.keyboard.press('r');
-	await expect(strokes.getByRole('radio', { name: 'Add' })).not.toHaveAttribute('aria-disabled');
+	await expect(strokes.getByRole('radio', { name: 'Extend' })).not.toHaveAttribute('aria-disabled');
 	await page.keyboard.press('2');
-	await expect(strokes.getByRole('radio', { name: 'Add' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Extend' })).toBeChecked();
 	const beforeAdd = await revision(canvas);
 	await drawLoopAt(page, cx + TAKEN_PX.x, cy + TAKEN_PX.y, AT_SEA_RADIUS_PX / 2);
 	expect(await revision(canvas)).toBe(beforeAdd + 1);
@@ -1680,7 +1680,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	// ...and another gives land to no one.
 	await page.keyboard.press('r');
 	await page.keyboard.press('3');
-	await expect(strokes.getByRole('radio', { name: 'Clear' })).toBeChecked();
+	await expect(strokes.getByRole('radio', { name: 'Erase' })).toBeChecked();
 	await drawLoopAt(page, cx + CLEARED_PX.x, cy + CLEARED_PX.y, AT_SEA_RADIUS_PX / 2);
 	await expectMapCurrent(canvas);
 	await page.keyboard.press('v');
@@ -1688,7 +1688,7 @@ test('founds realms in Places, shows whose land is whose, and keeps them across 
 	await expect(cue).toHaveText('Name this land');
 
 	// The realms, their land and their colors are kept across a reload.
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
@@ -1909,7 +1909,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	await expect(cue).toHaveText('Holt, village');
 
 	// The settlements are kept across a reload, each as what it was.
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);
@@ -2139,7 +2139,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 	await expect.poll(() => inked(west, acrossRoad)).toBeGreaterThan(ROAD_DARKER_BY);
 
 	// Both are kept across a reload, the road still told by its settlements, and drawn again.
-	await expect(page.getByRole('status')).toHaveAttribute('data-save-state', 'saved');
+	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	const reloaded = page.getByRole('application', { name: 'Map canvas' });
 	await expectMapCurrent(reloaded);

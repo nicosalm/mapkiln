@@ -37,7 +37,14 @@ describe('what the history calls a step', () => {
 			said({ what: 'paint', how: 'added', which: 'relief', value: { relief: relief?.id } }),
 		).toBe(`Painted ${relief?.label.toLowerCase()}`);
 		expect(said({ what: 'paint', how: 'added', which: 'cover', value: null })).toBe(
-			'Cleared cover',
+			'Erased some cover',
+		);
+		// Regression: land taken from a realm was listed as a realm painted.
+		expect(
+			said({ what: 'paint', how: 'added', which: 'political', value: { entity: 'e_west' } }),
+		).toBe('Painted a realm');
+		expect(said({ what: 'paint', how: 'added', which: 'political', value: null })).toBe(
+			'Erased part of a realm',
 		);
 		expect(said({ what: 'paint', how: 'removed', which: 'surface' })).toBe('Removed a stroke');
 	});

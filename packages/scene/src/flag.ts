@@ -402,6 +402,9 @@ export interface FlagDrawing {
 /** The lines inside a symbol: dark in a light one, and light in a dark one. */
 const DARK_LINE: FlagRgb = [35, 38, 43];
 const LIGHT_LINE: FlagRgb = [222, 216, 202];
+/** What a symbol's own lines are drawn in, light on a dark one and dark on any other. */
+export const symbolLine = (color: FlagRgb): FlagRgb =>
+	lightness(color) < DARK_BELOW ? LIGHT_LINE : DARK_LINE;
 /** How strongly red, green and blue count toward how light a color looks. */
 const LIGHTNESS = [0.2126, 0.7152, 0.0722] as const;
 /** A symbol darker than this, of 255, has its lines in the light. */
@@ -469,7 +472,7 @@ export function flagPixels(
 	const { at: colorAt, colors: shown } = flagLayout(layout);
 	for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) put(x, y, colors[colorAt(x, y)]);
 	if (symbol) {
-		const line = lightness(symbol.color) < DARK_BELOW ? LIGHT_LINE : DARK_LINE;
+		const line = symbolLine(symbol.color);
 		for (const { size, x: midX, y: midY } of flagArrangement(symbol.arrangement).at) {
 			const within = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
 			// Over more than one color a symbol has a line round it, or its edge is lost where it

@@ -1,7 +1,7 @@
 // A derived scene crosses from the engine worker to the page on every edit, and copying it
 // costs time in proportion to its size. Most of its tiles are the same as last time, and so
-// are most of its lines, its marks and its labels, so the worker names those instead of
-// sending them again, and the page puts back the ones it holds.
+// are most of its lines, its marks, its labels and its pieces, so the worker names those instead
+// of sending them again, and the page puts back the ones it holds.
 import type { Derived } from '@map/engine';
 import type {
 	ClimateField,
@@ -9,6 +9,7 @@ import type {
 	LabelItem,
 	LineItem,
 	MarkItem,
+	PieceItem,
 	Scene,
 	SeaField,
 	SurfaceItem,
@@ -29,18 +30,19 @@ const SEA_ID = 'sea';
 const CLIMATE_ID = 'climate';
 
 export interface DerivedDelta extends Omit<Derived, 'scene'> {
-	scene: Omit<Scene, 'items' | 'sea' | 'climate' | 'lines' | 'marks' | 'labels'> & {
+	scene: Omit<Scene, 'items' | 'sea' | 'climate' | 'lines' | 'marks' | 'labels' | 'pieces'> & {
 		items: (SurfaceItem | HeldItem)[];
 		sea?: SeaField | Held;
 		climate?: ClimateField | Held;
 		lines?: (LineItem | Held)[];
 		marks?: (MarkItem | Held)[];
 		labels?: (LabelItem | Held)[];
+		pieces?: (PieceItem | Held)[];
 	};
 }
 
 /** What is drawn over the surface, told by its id and the fingerprint of what it draws. */
-type Keyed = LineItem | MarkItem | LabelItem;
+type Keyed = LineItem | MarkItem | LabelItem | PieceItem;
 
 function isHeld(value: SurfaceItem | CoarseGrid | Keyed | Held): value is Held {
 	return 'held' in value;
@@ -63,10 +65,10 @@ export class SceneSender {
 		/** A field over the whole map, or its name where the page holds it. */
 		const field = <Field extends CoarseGrid>(id: string, sent: Field): Field | Held =>
 			held(id, sent.key) ? { held: true, id } : sent;
-		/** Lines, marks or labels, each sent or named: one is all it was while its id and its key are. */
+		/** Lines, marks, labels or pieces, each sent or named: one is all it was while its id and its key are. */
 		const over = <Item extends Keyed>(sent: readonly Item[]): (Item | Held)[] =>
 			sent.map((item) => (held(item.id, item.key) ? { held: true, id: item.id } : item));
-		const { items, sea, climate, lines, marks, labels, ...rest } = scene;
+		const { items, sea, climate, lines, marks, labels, pieces, ...rest } = scene;
 		const delta: DerivedDelta = {
 			...derived,
 			scene: {
@@ -79,6 +81,7 @@ export class SceneSender {
 				...(lines ? { lines: over(lines) } : {}),
 				...(marks ? { marks: over(marks) } : {}),
 				...(labels ? { labels: over(labels) } : {}),
+				...(pieces ? { pieces: over(pieces) } : {}),
 			},
 		};
 		this.#keys = keys;
@@ -94,6 +97,7 @@ export class SceneReceiver {
 	#lines = new Map<string, LineItem>();
 	#marks = new Map<string, MarkItem>();
 	#labels = new Map<string, LabelItem>();
+	#pieces = new Map<string, PieceItem>();
 
 	restore(delta: DerivedDelta): Derived {
 		const items = delta.scene.items.map((item) => {
@@ -115,7 +119,7 @@ export class SceneReceiver {
 			if (!held) throw new Error(`The engine named a field the page does not hold: ${sent.id}`);
 			return held;
 		};
-		/** Lines, marks or labels as sent, each one the page holds put back where the worker only named it. */
+		/** Lines, marks, labels or pieces as sent, each one the page holds put back where the worker only named it. */
 		const over = <Item extends Keyed>(
 			sent: readonly (Item | Held)[] | undefined,
 			held: ReadonlyMap<string, Item>,
@@ -132,6 +136,7 @@ export class SceneReceiver {
 			lines: sentLines,
 			marks: sentMarks,
 			labels: sentLabels,
+			pieces: sentPieces,
 			...rest
 		} = delta.scene;
 		const sea = field(sentSea, this.#sea);
@@ -139,12 +144,14 @@ export class SceneReceiver {
 		const lines = over(sentLines, this.#lines);
 		const marks = over(sentMarks, this.#marks);
 		const labels = over(sentLabels, this.#labels);
+		const pieces = over(sentPieces, this.#pieces);
 		this.#items = new Map(items.map((item) => [item.id, item]));
 		this.#sea = sea;
 		this.#climate = climate;
 		this.#lines = new Map((lines ?? []).map((line) => [line.id, line]));
 		this.#marks = new Map((marks ?? []).map((mark) => [mark.id, mark]));
 		this.#labels = new Map((labels ?? []).map((label) => [label.id, label]));
+		this.#pieces = new Map((pieces ?? []).map((piece) => [piece.id, piece]));
 		return {
 			...delta,
 			scene: {
@@ -155,6 +162,7 @@ export class SceneReceiver {
 				...(lines ? { lines } : {}),
 				...(marks ? { marks } : {}),
 				...(labels ? { labels } : {}),
+				...(pieces ? { pieces } : {}),
 			},
 		};
 	}

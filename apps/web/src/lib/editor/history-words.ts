@@ -30,9 +30,9 @@ function painted({ how, which, value }: StepSummary, content: ContentPack | unde
 	if (which === undefined) return 'Painted terrain';
 	if (which === 'surface')
 		return isRecord(value) && value.surface === 'water' ? 'Painted water' : 'Painted land';
-	if (which === 'political') return 'Painted a realm';
+	if (which === 'political') return value === null ? 'Erased part of a realm' : 'Painted a realm';
 	const layer = which === 'relief' ? 'relief' : 'cover';
-	if (value === null) return `Cleared ${layer}`;
+	if (value === null) return `Erased some ${layer}`;
 	const painted = isRecord(value) ? classWords(content?.[layer], value[layer]) : undefined;
 	return `Painted ${painted ?? layer}`;
 }

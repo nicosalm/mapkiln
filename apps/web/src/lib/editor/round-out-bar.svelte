@@ -104,7 +104,7 @@
 			disabledReason={noSteps}
 			onclick={() => roundOut.previous()}
 		/>
-		<span class="text-fg-muted min-w-16 shrink-0 text-center text-xs tabular-nums">{tally}</span>
+		<span class="text-fg-muted min-w-18 shrink-0 text-center font-mono text-xs tabular-nums">{tally}</span>
 		<ToolButton
 			label="Next"
 			icon={ChevronRightIcon}

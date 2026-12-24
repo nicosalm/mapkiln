@@ -134,3 +134,31 @@ export const FLAG_SYMBOL_GROUPS: readonly FlagSymbolGroup[] = [
 		],
 	},
 ];
+
+/**
+ * The colors a flag is offered under the map style's realm colors, white and black: two rows of ten,
+ * each color under its nearest relative in the row above. They are cloth's colors, and stand clear of
+ * the realm colors and of each other.
+ */
+export const FLAG_PALETTE: readonly { name: string; hex: `#${string}` }[] = [
+	{ name: 'Red', hex: '#ce2324' },
+	{ name: 'Orange', hex: '#f27023' },
+	{ name: 'Gold', hex: '#f4c423' },
+	{ name: 'Green', hex: '#248a3f' },
+	{ name: 'Royal blue', hex: '#1a4fb7' },
+	{ name: 'Purple', hex: '#6b2fa5' },
+	{ name: 'Magenta', hex: '#d93990' },
+	{ name: 'Pink', hex: '#f7b5ca' },
+	{ name: 'Cream', hex: '#fae6a5' },
+	{ name: 'Gray', hex: '#8d939b' },
+	{ name: 'Maroon', hex: '#67141b' },
+	{ name: 'Brown', hex: '#70482b' },
+	{ name: 'Olive', hex: '#6d7129' },
+	{ name: 'Forest', hex: '#174825' },
+	{ name: 'Navy', hex: '#142a5d' },
+	{ name: 'Plum', hex: '#4b2260' },
+	{ name: 'Mulberry', hex: '#80246c' },
+	{ name: 'Coral', hex: '#f59693' },
+	{ name: 'Mint', hex: '#9bdcb1' },
+	{ name: 'Sky', hex: '#83c7f0' },
+];

@@ -10,12 +10,14 @@ import {
 	type LabelItem,
 	type MarkItem,
 	type MarkShape,
+	type PieceItem,
 	type SheetItems,
 } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { type FaceSet, type FaceStyle, faceIdOf, shape, type Typeface } from '@map/text';
 import { distance } from './geometry';
 import { type NamesBefore, NO_NAMES_BEFORE } from './label-room';
+import { DEFAULT_PIECE_LOOK, type PieceLook, pieceDrawnAs } from './pieces';
 import { markShapes } from './points';
 import { afloatStyle } from './route-items';
 
@@ -343,12 +345,21 @@ export interface LegendEntry {
 	mark?: readonly MarkShape[];
 	/** A route class's line, which the legend draws a sample of. */
 	line?: LineStyle;
+	/** A piece class's figure, in the color of one that belongs to no realm. */
+	piece?: Pick<PieceItem, 'shape' | 'look' | 'color'>;
+}
+
+/** The pieces a map has, and how they are drawn. */
+export interface PiecesUsed {
+	pieces: readonly { classId: string }[];
+	look: PieceLook;
 }
 
 /**
  * The legend's entries: the point classes that the map uses and the style draws, then the route
  * classes. Point classes come in the order their names are placed, a capital before a village
- * (`rank`), and classes of one rank in the pack's order. Route classes come in the pack's order.
+ * (`rank`), and classes of one rank in the pack's order. Route classes come in the pack's order,
+ * and the piece classes after them in theirs.
  */
 export function legendEntries(
 	style: StylePack,
@@ -356,12 +367,14 @@ export function legendEntries(
 	points: readonly { classId: string }[],
 	routes: readonly { classId: string }[],
 	metersPerMm: number,
+	{ pieces, look }: PiecesUsed = { pieces: [], look: DEFAULT_PIECE_LOOK },
 ): LegendEntry[] {
 	const marksOf = markShapes(style.symbols, metersPerMm);
 	const used = (features: readonly { classId: string }[]) =>
 		new Set(features.map(({ classId }) => classId));
 	const pointsUsed = used(points);
 	const routesUsed = used(routes);
+	const piecesUsed = used(pieces);
 	const rankOf = (id: string) => style.labels.points[id]?.rank ?? Number.POSITIVE_INFINITY;
 	// Two classes with no rank are Infinity less Infinity apart, which is no number: they stay as listed.
 	const byRank = [...content.points.classes].sort((a, b) => rankOf(a.id) - rankOf(b.id) || 0);
@@ -373,6 +386,14 @@ export function legendEntries(
 		...content.routes.classes.flatMap(({ id, label }): LegendEntry[] => {
 			const line = style.routes[id];
 			return routesUsed.has(id) && line ? [{ id: `route/${id}`, label, line }] : [];
+		}),
+		...content.pieces.classes.flatMap(({ id, label }): LegendEntry[] => {
+			if (!piecesUsed.has(id)) return [];
+			const drawn = pieceDrawnAs(
+				{ classId: id },
+				{ classes: content.pieces.classes, style, look, metersPerMm },
+			);
+			return drawn ? [{ id: `piece/${id}`, label, piece: drawn }] : [];
 		}),
 	];
 }
@@ -419,6 +440,38 @@ function lineSample(style: LineStyle, lengthM: number, metersPerMm: number): Mar
 	return shapes;
 }
 
+/** How far below the middle of what is seen of a piece its foot stands, as a share of its picture's side. */
+const FOOT_BELOW_MIDDLE: Record<PieceLook, number> = { carved: 0.16, token: 0.03 };
+
+/** A sample of a piece, seen about a point of the sheet. */
+function pieceSample(
+	id: string,
+	about: { x: number; y: number },
+	piece: NonNullable<LegendEntry['piece']>,
+	sizeM: number,
+): PieceItem {
+	const at = { x: about.x, y: about.y + FOOT_BELOW_MIDDLE[piece.look] * sizeM };
+	const { shape: figure, look, color } = piece;
+	const key = new Fingerprint()
+		.addString(JSON.stringify([figure, look, color]))
+		.addNumber(at.x)
+		.addNumber(at.y)
+		.addNumber(sizeM)
+		.digest();
+	return {
+		id: `${ID}/${id}`,
+		provenance: [ID],
+		key,
+		...at,
+		heightM: 0,
+		aside: { x: 0, y: 0 },
+		shape: figure,
+		look,
+		color,
+		sizeM,
+	};
+}
+
 /** The world a sheet lies round, at the map's scale. */
 export interface SheetView {
 	extent: Bounds;
@@ -458,6 +511,7 @@ export function layOutSheet(
 	const sheet = framed ? inset(inner, -mm(style.marginMm)) : inner;
 	const marks: MarkItem[] = [];
 	const labels: LabelItem[] = [];
+	const pieces: PieceItem[] = [];
 	const center = { x: (sheet.minX + sheet.maxX) / 2, y: (sheet.minY + sheet.maxY) / 2 };
 	if (framed) {
 		// The line is centered on the world's edge, as the grid's last line is.
@@ -619,8 +673,10 @@ export function layOutSheet(
 		const rowsWide =
 			mm(look.sampleMm + look.gapMm) + Math.max(...worded.map(({ label }) => widthOf(label)));
 		const width = Math.max(rowsWide, widthOf(heading)) + 2 * mm(look.padMm);
-		// The last row is as tall as its capitals, with no gap under it but the panel's own.
-		const rowsTall = mm((legend.length - 1) * look.rowMm + labelMm);
+		// The first and the last row have no gap past their capitals but the panel's own.
+		const pastCapsMm = (look.rowMm - labelMm) / 2;
+		const rowMms = legend.map(({ piece }) => (piece ? look.pieceRowMm : look.rowMm));
+		const rowsTall = mm(rowMms.reduce((sum, rowMm) => sum + rowMm, 0) - 2 * pastCapsMm);
 		const height = mm(headMm + look.headGapMm) + rowsTall + 2 * mm(look.padMm);
 		const box = {
 			minX: right - width,
@@ -638,14 +694,20 @@ export function layOutSheet(
 		const x = box.minX + mm(look.padMm);
 		const top = box.minY + mm(look.padMm);
 		if (heading) labels.push(movedTo(heading, { x, y: top + mm(headMm) }));
+		let rowTopMm = headMm + look.headGapMm - pastCapsMm;
 		worded.forEach(({ entry, label }, row) => {
-			const middle = top + mm(headMm + look.headGapMm + row * look.rowMm + labelMm / 2);
-			const sample = entry.line
-				? lineSample(entry.line, mm(look.sampleMm), metersPerMm)
-				: [...(entry.mark ?? [])];
-			marks.push(
-				mark(`${LEGEND}/${entry.id}`, { x: x + mm(look.sampleMm) / 2, y: middle }, sample),
-			);
+			const rowMm = rowMms[row] ?? look.rowMm;
+			const middle = top + mm(rowTopMm + rowMm / 2);
+			rowTopMm += rowMm;
+			const at = { x: x + mm(look.sampleMm) / 2, y: middle };
+			if (entry.piece) {
+				pieces.push(pieceSample(`${LEGEND}/${entry.id}`, at, entry.piece, mm(look.pieceMm)));
+			} else {
+				const sample = entry.line
+					? lineSample(entry.line, mm(look.sampleMm), metersPerMm)
+					: [...(entry.mark ?? [])];
+				marks.push(mark(`${LEGEND}/${entry.id}`, at, sample));
+			}
 			if (label)
 				labels.push(
 					movedTo(label, {
@@ -655,7 +717,13 @@ export function layOutSheet(
 				);
 		});
 	}
-	return { bounds: sheet, ...(framed ? { cut: inner } : {}), marks, labels };
+	return {
+		bounds: sheet,
+		...(framed ? { cut: inner } : {}),
+		marks,
+		labels,
+		...(pieces.length > 0 ? { pieces } : {}),
+	};
 }
 
 /** What a mark covers about its point, from its shapes. */

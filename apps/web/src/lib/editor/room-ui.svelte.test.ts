@@ -75,15 +75,15 @@ describe('room notices', () => {
 			'no access',
 			{ connection: 'refused', refusal: 'forbidden' },
 			'You can no longer open this world.',
-			'Export them',
+			'Export a backup',
 		],
 		[
 			'a viewer’s edits',
 			{ rejection: 'read-only' },
 			'weren’t saved because you can no longer edit',
-			'Export them',
+			'Export a backup',
 		],
-		['the size limit', { rejection: 'too-large' }, 'reached its size limit', 'Export them'],
+		['the size limit', { rejection: 'too-large' }, 'reached its size limit', 'Export a backup'],
 		[
 			'an idle tab',
 			{ connection: 'paused' },
@@ -109,7 +109,7 @@ describe('room notices', () => {
 		const refused = fakeRoom({ rejection: 'read-only' });
 		const onexport = vi.fn();
 		await part(RoomNotices, { room: refused, onexport });
-		await page.getByRole('button', { name: 'Export them' }).click();
+		await page.getByRole('button', { name: 'Export a backup' }).click();
 		expect(onexport).toHaveBeenCalledOnce();
 	});
 
@@ -168,7 +168,7 @@ describe('room notices', () => {
 		const notice = page.getByRole('status');
 		expect(notice.query()?.textContent).toContain('could not be saved on this computer');
 		expect(notice.query()?.textContent).not.toContain('are kept');
-		expect(notice.getByRole('button', { name: 'Export them' }).query()).not.toBeNull();
+		expect(notice.getByRole('button', { name: 'Export a backup' }).query()).not.toBeNull();
 	});
 
 	// Regression: the notice lay over the options of the tool in hand, which could not be reached while offline.

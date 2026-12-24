@@ -311,8 +311,8 @@ describe('painting land for a realm', () => {
 		const editor = await world();
 		expect(modes(editor)).toEqual([
 			{ label: 'New', chosen: true, usable: true },
-			{ label: 'Add', chosen: false, usable: false },
-			{ label: 'Clear', chosen: false, usable: true },
+			{ label: 'Extend', chosen: false, usable: false },
+			{ label: 'Erase', chosen: false, usable: true },
 		]);
 		const [, add] = editor.toolOptions(REALM);
 		expect(add?.disabledReason).toMatch(/Select a realm first/);
@@ -326,7 +326,7 @@ describe('painting land for a realm', () => {
 		expect(modes(editor).map(({ usable }) => usable)).toEqual([true, true, true]);
 		editor.chooseToolOption(REALM, 1);
 		expect(editor.polityMode).toBe('add');
-		expect(POLITY_MODES.map(({ label }) => label)).toEqual(['New', 'Add', 'Clear']);
+		expect(POLITY_MODES.map(({ label }) => label)).toEqual(['New', 'Extend', 'Erase']);
 	});
 
 	it('gives land to the selected realm, taken from whoever held it: a stroke, one undo step', async () => {
@@ -468,30 +468,30 @@ describe('realms among what is named', () => {
 describe('realms in the editor’s panels', () => {
 	const option = (name: string) => page.getByRole('radio', { name });
 
-	it('offers New, Add and Clear on the options bar, and says why Add needs a realm selected', async () => {
+	it('offers New, Extend and Erase on the options bar, and says why Extend needs a realm selected', async () => {
 		const editor = await world();
 		render(EditorPart, { component: ToolOptions, editor });
 		await expect.element(page.getByRole('group', { name: 'What a stroke does' })).toBeVisible();
 		await expect.element(option('New')).toBeChecked();
-		await expect.element(option('Add')).toHaveAttribute('aria-disabled', 'true');
-		await expect.element(option('Clear')).not.toHaveAttribute('aria-disabled');
+		await expect.element(option('Extend')).toHaveAttribute('aria-disabled', 'true');
+		await expect.element(option('Erase')).not.toHaveAttribute('aria-disabled');
 		expect((await axe.run(document.body)).violations).toEqual([]);
 		const whyNot = page.getByText(/Select a realm first/);
-		await option('Add').hover();
+		await option('Extend').hover();
 		await expect.element(whyNot.first()).toBeVisible();
-		await option('Add').unhover();
+		await option('Extend').unhover();
 		await expect.element(whyNot.first()).not.toBeInTheDocument();
-		await option('Clear').click();
+		await option('Erase').click();
 		expect(editor.polityMode).toBe('clear');
-		await expect.element(option('Clear')).toBeChecked();
+		await expect.element(option('Erase')).toBeChecked();
 		// With a realm selected Add is in reach, and says what it does in the pack's own word.
 		await option('New').click();
 		await realm(editor, WEST, 'Arendor');
-		await expect.element(option('Add')).not.toHaveAttribute('aria-disabled');
-		const what = page.getByText(/Add land to the selected realm/);
-		await option('Add').hover();
+		await expect.element(option('Extend')).not.toHaveAttribute('aria-disabled');
+		const what = page.getByText(/Paint more land for the selected realm/);
+		await option('Extend').hover();
 		await expect.element(what.first()).toBeVisible();
-		await option('Add').unhover();
+		await option('Extend').unhover();
 		await expect.element(what.first()).not.toBeInTheDocument();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
@@ -514,7 +514,7 @@ describe('realms in the editor’s panels', () => {
 		await derived(editor);
 		const unplaced = page.getByRole('region', { name: 'Unplaced' });
 		await expect.element(unplaced.getByText('Arendor')).toBeVisible();
-		await expect.element(unplaced.getByText('No realm where it was.')).toBeVisible();
+		await expect.element(unplaced.getByText('The realm is no longer on the map.')).toBeVisible();
 		await unplaced.getByRole('button', { name: 'Paint ground for Arendor' }).click();
 		expect([editor.tool, editor.selectedId, editor.polityMode]).toEqual(['polity', arendor, 'add']);
 		expect((await axe.run(document.body)).violations).toEqual([]);

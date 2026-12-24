@@ -31,22 +31,12 @@
 	let engaged = $state(false);
 	let spaceHeld = $state(false);
 
-	/**
-	 * Whether the map has drawn its first frame. Until then the canvas stays hidden: the renderer
-	 * fills it with open sea at once, which would cover the still the page stands on.
-	 */
+	/** Whether the map has appeared. Until then its open sea would cover the still the page stands on. */
 	let shown = $state(false);
-	$effect(() => {
-		if (!editor.scene || shown) return;
-		// The scene is drawn on the frame after it arrives; it shows on the one after that.
-		let frame = requestAnimationFrame(() => {
-			frame = requestAnimationFrame(() => {
-				shown = true;
-				ondrawn?.();
-			});
-		});
-		return () => cancelAnimationFrame(frame);
-	});
+	function show(): void {
+		shown = true;
+		ondrawn?.();
+	}
 	$effect(() => lookAtDemo(editor.view));
 	const latitude = $derived(editor.settingStates.find(({ setting }) => setting.id === LATITUDE_SETTING)?.value);
 
@@ -115,7 +105,7 @@
 
 <div bind:this={root} class="absolute inset-0">
 	<div class={['absolute inset-0', !shown && 'invisible']}>
-		<MapCanvas {editor} {spaceHeld} embedded wheelZooms={engaged} />
+		<MapCanvas {editor} {spaceHeld} embedded wheelZooms={engaged} onopened={show} />
 	</div>
 	<EditorToolbar {editor} only={LANDING_TOOLS} />
 	<ToolOptions {editor} />

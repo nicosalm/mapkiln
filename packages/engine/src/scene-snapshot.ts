@@ -78,10 +78,5 @@ export function restoreScene(
 		return undefined;
 	}
 	// Nothing was folded to show it.
-	return {
-		scene: stored.derived.scene,
-		places: stored.derived.places,
-		routes: stored.derived.routes,
-		stats: { opsReplayed: 0 },
-	};
+	return { ...stored.derived, stats: { opsReplayed: 0 } };
 }

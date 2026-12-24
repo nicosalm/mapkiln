@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { type StrokeSample, type Summit, strokeShape } from '@map/engine';
+	import type { PieceArtSet } from '@map/pieces';
 	import { type Band, MapRenderer, type Outline } from '@map/render-pixi';
 	import type { ColorScheme } from '@map/scene';
 	import { markReachM } from '@map/scene';
@@ -32,6 +33,7 @@
 	import EdgeHandles from './edge-handles.svelte';
 	import type { Editor } from './editor.svelte';
 	import { faces } from './faces';
+	import { symbolArt } from './flags';
 	import NameBar from './name-bar.svelte';
 	import NameField from './name-field.svelte';
 	import { isArea } from './names';
@@ -53,6 +55,7 @@
 		spaceHeld,
 		embedded = false,
 		wheelZooms = !embedded,
+		onopened,
 	}: {
 		editor: Editor;
 		spaceHeld: boolean;
@@ -63,6 +66,8 @@
 		 * zooms only with Ctrl or Command, as a pinch does.
 		 */
 		wheelZooms?: boolean;
+		/** The map has appeared, whole: called in the frame that first shows it. */
+		onopened?: () => void;
 	} = $props();
 
 	/**
@@ -170,8 +175,13 @@
 	const overviewShown = $derived(editor.overviewShown);
 	/** How far the overview has taken the place of the names as set, from 0 to 1. */
 	const overview = new Tween(0);
-	/** Whether the map has been drawn since the canvas opened. */
-	let opened = false;
+	/**
+	 * What the map is drawn with beside its scene, each once it is read, or could not be: a map opens
+	 * without what cannot be read.
+	 */
+	const settled = $state({ faces: false, pieces: false, symbols: false });
+	/** Whether the map has appeared. Until it does, neither the canvas nor the flags over it show (PLAN D124). */
+	let opened = $state(false);
 	const insideWorld = $derived(cursor === undefined || editor.canPaintAt(cursor));
 	/** Whether a click now would do something: there is a thing to name, select or place a name on. */
 	const pointsAtSomething = $derived((editor.pointed?.found.length ?? 0) > 0);
@@ -688,9 +698,9 @@
 		}
 	}
 
-	/** The world's open sea in a scheme, as the style's palette names it. */
+	/** The world's open sea in a scheme, as the style's palette names it: the world's own style until a scene has one. */
 	function seaHex(colorScheme: ColorScheme): string {
-		const { palette, terrain } = editor.sceneStyle;
+		const { palette, terrain } = editor.scene ? editor.sceneStyle : editor.style;
 		return palette[colorScheme][terrain.water.deep];
 	}
 
@@ -700,10 +710,10 @@
 	}
 
 	/**
-	 * What stands under the map: the world's open sea from the moment its style is known, so the
-	 * page's own color never shows while the renderer starts (PLAN D124). Until then, nothing.
+	 * What stands under the map: the world's open sea, so the page's own color never shows before the
+	 * map does (PLAN D124).
 	 */
-	const seaUnderMap = $derived(editor.scene ? seaHex(scheme) : undefined);
+	const seaUnderMap = $derived(seaHex(scheme));
 
 	function refreshTokens(): void {
 		requestAnimationFrame(() => {
@@ -814,9 +824,14 @@
 		faces(typeface).then(
 			(read) => {
 				// Every typeface read so far: a map set in the one before is drawn until the next comes.
-				if (!gone) editor.faces = new Map([...(editor.faces ?? []), ...read]);
+				if (gone) return;
+				editor.faces = new Map([...(editor.faces ?? []), ...read]);
+				settled.faces = true;
 			},
-			(error: unknown) => console.error('The faces names are set in could not be read', error),
+			(error: unknown) => {
+				console.error('The faces names are set in could not be read', error);
+				settled.faces = true;
+			},
 		);
 		return () => {
 			gone = true;
@@ -829,19 +844,35 @@
 
 	// The pieces' pictures are read once a world has a piece, or one is about to be put down.
 	const showsPieces = $derived(editor.pieceRecords.length > 0 || editor.pieces.held.length > 0);
+	let art = $state.raw<PieceArtSet>();
 	$effect(() => {
-		if (!renderer || !showsPieces) return;
-		const shown = renderer;
-		let gone = false;
+		if (!showsPieces || art) return;
 		pieceArt().then(
-			(art) => {
-				if (!gone) shown.setPieceArt(art);
+			(read) => {
+				art = read;
+				settled.pieces = true;
 			},
-			(error: unknown) => console.error('The pieces could not be read', error),
+			(error: unknown) => {
+				console.error('The pieces could not be read', error);
+				settled.pieces = true;
+			},
 		);
-		return () => {
-			gone = true;
+	});
+
+	$effect(() => {
+		if (art) renderer?.setPieceArt(art);
+	});
+
+	/** Whether the view shows a flag that bears a symbol. Each flag reads the symbols for itself. */
+	const showsSymbols = $derived(
+		overviewShown && editor.overviewFlags.some(({ look }) => look.flag.symbol !== undefined),
+	);
+	$effect(() => {
+		if (!showsSymbols || settled.symbols) return;
+		const done = () => {
+			settled.symbols = true;
 		};
+		symbolArt().then(done, done);
 	});
 
 	$effect(() => {
@@ -875,9 +906,9 @@
 	});
 
 	$effect(() => {
-		// The first map drawn shows the names it opens with at once; after that, one set fades into the other.
-		overview.set(overviewShown ? 1 : 0, { duration: opened ? durationMs('--duration-base') : 0 });
-		opened = hasScene;
+		// The map appears with the names it opens with; after that, one set fades into the other.
+		const fades = untrack(() => opened);
+		overview.set(overviewShown ? 1 : 0, { duration: fades ? durationMs('--duration-base') : 0 });
 	});
 
 	$effect(() => {
@@ -986,6 +1017,23 @@
 			},
 		);
 	});
+
+	/** Whether everything the map opens with is there to be drawn. */
+	const complete = $derived(
+		hasScene && settled.faces && (settled.pieces || !showsPieces) && (settled.symbols || !showsSymbols),
+	);
+	$effect(() => {
+		if (opened || !renderer || !complete) return;
+		let gone = false;
+		void renderer.nextDrawing().then(() => {
+			if (gone) return;
+			opened = true;
+			onopened?.();
+		});
+		return () => {
+			gone = true;
+		};
+	});
 </script>
 
 <!--
@@ -998,7 +1046,11 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
 	bind:this={host}
-	class={['absolute inset-0 isolate touch-none select-none', byKeys ? KEYBOARD_RING : 'outline-none']}
+	class={[
+		'absolute inset-0 isolate touch-none select-none',
+		byKeys ? KEYBOARD_RING : 'outline-none',
+		!opened && '[&>canvas]:invisible',
+	]}
 	style:cursor={cursorStyle}
 	style:background-color={seaUnderMap}
 	role="application"
@@ -1058,7 +1110,9 @@
 			{draggedName}
 		</div>
 	{/if}
-	<OverviewFlags {editor} share={overview.current} />
+	<div class={['contents', !opened && 'invisible']}>
+		<OverviewFlags {editor} share={overview.current} />
+	</div>
 	<PointCue {editor} />
 	{#if keyPointer}
 		<div

@@ -57,7 +57,7 @@
 		<form onsubmit={(event) => void save(event)} class="flex flex-col gap-4">
 			<Dialog.Header>
 				<Dialog.Title>Change username</Dialog.Title>
-				<Dialog.Description>Your profile moves to a new address. Links to the old one stop working.</Dialog.Description>
+				<Dialog.Description>Links to your current profile will stop working.</Dialog.Description>
 			</Dialog.Header>
 			<div class="flex flex-col gap-2">
 				<label for="new-username" class="font-medium">Username</label>
@@ -83,7 +83,7 @@
 			<Dialog.Footer>
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
 					disabled={saving}
 					onclick={() => {
 						open = false;

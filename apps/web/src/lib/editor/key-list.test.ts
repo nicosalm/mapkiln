@@ -37,7 +37,7 @@ describe('the list of the editor’s keys', () => {
 			keyGroups(DEFAULT_CONTENT_PACK, editing).find((group) => group.id === 'bend');
 		expect(bend(true)?.entries.map((entry) => entry.label)).toEqual([
 			'Move it',
-			'Move it farther',
+			'Move in larger steps',
 			'Remove it',
 		]);
 		expect(bend(false)).toBeUndefined();

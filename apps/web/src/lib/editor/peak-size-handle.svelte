@@ -5,10 +5,13 @@
 	round shows the size it would be while it is dragged.
 -->
 <script lang="ts">
+	import ClippedText from '../components/clipped-text.svelte';
 	import type { Editor } from './editor.svelte';
 	import { nextScale } from './sizes';
 	import { timesOf } from './times';
 	import { screenToWorld } from './view';
+
+	const RESIZE_PEAK = 'Drag to resize the peak';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -88,8 +91,11 @@
 </script>
 
 {#if peak && at}
+	<ClippedText text={RESIZE_PEAK} always>
+		{#snippet element({ reveal })}
 	<div
 		bind:this={handle}
+		{@attach reveal}
 		role="slider"
 		tabindex="0"
 		aria-label="Peak size"
@@ -106,4 +112,6 @@
 		onpointercancel={cancel}
 		{onkeydown}
 	></div>
+		{/snippet}
+	</ClippedText>
 {/if}

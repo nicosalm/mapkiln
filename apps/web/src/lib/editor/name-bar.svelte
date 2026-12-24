@@ -1,7 +1,8 @@
 <!--
-	The selected name's own controls (PLAN D85), in a small bar over its label: rename it, hide it
-	or show it again, set it a step smaller or larger where it is not a piece's, let it place itself again once it was put by
-	hand, or let a sea's name reach as far as it would by default, and open its Details. Last, apart
+	The selected name's own controls (PLAN D85), in a small bar over its label: rename it, change
+	the color or the type of what bears it, and open its Details; then how the name looks: a step smaller or
+	larger where it is not a piece's, back where it would place itself or as far as a sea's name would reach
+	by default, and hidden or shown again. Last, apart
 	from the rest, take it off the map (with what it names, unless the terrain made that).
 	With Select in hand in Places, where the world is edited, while nothing else is under way.
 	The description is written under the name, so the bar stays where it was pressed and the
@@ -25,6 +26,8 @@
 	import type { Editor } from './editor.svelte';
 	import { goesWithName, isPiece } from './names';
 	import PieceClassButton from './piece-class-button.svelte';
+	import PieceColorButton from './piece-color-button.svelte';
+	import RealmColorButton from './realm-color-button.svelte';
 	import RouteBendButton from './route-bend-button.svelte';
 	import RouteClassButton from './route-class-button.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -45,7 +48,6 @@
 	let height = $state(0);
 
 	const entity = $derived(editor.barName);
-	const detailed = $derived(entity !== undefined && editor.detailsId === entity.id);
 	const over = $derived(entity && editor.nameBarAt(entity));
 	const hidden = $derived(entity ? editor.labelOf(entity.id)?.hidden === true : false);
 	const sized = $derived(entity !== undefined && editor.sizesName(entity.id));
@@ -85,19 +87,20 @@
 			<RouteClassButton {editor} routeId={editor.selectedRouteId} />
 			<RouteBendButton {editor} />
 		{:else if isPiece(entity.type)}
+			<PieceColorButton {editor} pieceId={entity.id} />
 			<PieceClassButton {editor} pieceId={entity.id} />
+		{:else if entity.type === 'polity'}
+			<RealmColorButton {editor} realmId={entity.id} />
 		{/if}
-		<Separator orientation="vertical" class={GROUP_GAP} />
-		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->
 		<ToolButton
-			label={hidden ? 'Show name' : 'Hide name'}
-			icon={hidden ? EyeIcon : EyeOffIcon}
-			binding={SHORTCUTS.nameHidden}
+			label="Details"
+			icon={PanelLeftOpenIcon}
+			binding={SHORTCUTS.details}
 			side="top"
-			onclick={() => editor.hideName(entity.id, !hidden)}
+			onclick={() => editor.openDetails(entity.id)}
 		/>
-		{#if sized}
 		<Separator orientation="vertical" class={GROUP_GAP} />
+		{#if sized}
 		<ToolButton
 			label="Smaller name"
 			icon={AArrowDownIcon}
@@ -114,7 +117,7 @@
 						{...props}
 						variant="ghost"
 						size="sm"
-						class="min-w-12 font-mono tabular-nums {UNAVAILABLE}"
+						class="h-8 min-w-12 font-mono tabular-nums {UNAVAILABLE}"
 						aria-label={`${RESET_SIZE}, ${timesOf(scale)}`}
 						aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
 						aria-disabled={scale === 1 ? 'true' : undefined}
@@ -146,7 +149,6 @@
 		/>
 		{/if}
 		{#if reset}
-			<Separator orientation="vertical" class={GROUP_GAP} />
 			<ToolButton
 				label={resetLabel}
 				icon={reset === 'reach' ? RotateCcwIcon : PinOffIcon}
@@ -156,14 +158,13 @@
 				onclick={() => editor.placeByItself(entity.id)}
 			/>
 		{/if}
-		<Separator orientation="vertical" class={GROUP_GAP} />
+		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->
 		<ToolButton
-			label="Details"
-			icon={PanelLeftOpenIcon}
-			binding={SHORTCUTS.details}
+			label={hidden ? 'Show name' : 'Hide name'}
+			icon={hidden ? EyeIcon : EyeOffIcon}
+			binding={SHORTCUTS.nameHidden}
 			side="top"
-			pressed={detailed}
-			onclick={() => (detailed ? editor.closeDetails() : editor.openDetails(entity.id))}
+			onclick={() => editor.hideName(entity.id, !hidden)}
 		/>
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton label={removeLabel} icon={Trash2Icon} side="top" onclick={() => editor.removeSelected()} />

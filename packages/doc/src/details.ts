@@ -134,7 +134,7 @@ export interface DetailsChange {
 	tone?: PieceTone;
 	/** The flag a polity is given, or null to take its flag away. */
 	flag?: Flag | null;
-	/** A polity's color, by its number among those a style lists: its flag's first. */
+	/** A polity's color, by its number among those a style lists, which its flag's first follows. */
 	color?: number;
 	/** A value for each field that changes, or none for a field that is cleared. */
 	fields?: Readonly<Record<string, FieldValue | undefined>>;

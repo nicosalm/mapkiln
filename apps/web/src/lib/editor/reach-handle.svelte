@@ -6,10 +6,13 @@
 -->
 <script lang="ts">
 	import { heldSeaReachM } from '@map/engine';
+	import ClippedText from '../components/clipped-text.svelte';
 	import { METERS_PER_MM } from './config';
 	import type { Editor } from './editor.svelte';
 	import { formatDistance } from './scale';
 	import { screenToWorld } from './view';
+
+	const CHANGE_REACH = 'Drag to change how far the name reaches';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -89,8 +92,11 @@
 </script>
 
 {#if reach && at}
+	<ClippedText text={CHANGE_REACH} always>
+		{#snippet element({ reveal })}
 	<div
 		bind:this={handle}
+		{@attach reveal}
 		role="slider"
 		tabindex="0"
 		aria-label="How far the name reaches"
@@ -107,4 +113,6 @@
 		onpointercancel={cancel}
 		{onkeydown}
 	></div>
+		{/snippet}
+	</ClippedText>
 {/if}

@@ -5,24 +5,62 @@ import {
 	createWorldDoc,
 	drawRoute,
 	exportWorldFile,
+	type Flag,
 	nameRoute,
 	nameThing,
 	paintPolity,
 	paintStroke,
 	paintTerritory,
 	paintZone,
+	placePiece,
 	placePoint,
+	type Session,
+	writeDetails,
 } from '@map/doc';
+import type { PieceFeature, Polity } from '@map/engine';
 import type { TimedWorld } from '@map/engine/fixtures';
+import { fantasyPack } from '@map/packs';
 import { NEW_WORLD_INIT } from '../worlds/worlds';
 
 /** What a world file is made from: a fixture world's layers, with whatever else stands on it. */
 export type FileWorld = Pick<TimedWorld, 'layers' | 'names'> &
-	Partial<Pick<TimedWorld, 'polities' | 'entities' | 'zones' | 'points' | 'routes'>>;
+	Partial<
+		Pick<TimedWorld, 'polities' | 'entities' | 'zones' | 'points' | 'routes' | 'pieces' | 'flagged'>
+	>;
 
 const AREA_LAYERS = ['relief', 'cover'] as const;
 /** Fixtures have no clock: everything in a file of one was made at the same moment. */
 const NOW = 0;
+/** The flag of every realm that has one: it bears a symbol, whose pixels a page has to read. */
+const FIXTURE_FLAG: Flag = {
+	layout: 'quarters',
+	second: 'white',
+	third: 'black',
+	symbol: { id: 'lion', color: 'black', arrangement: 'one' },
+};
+
+/** Gives a realm of a world being made its flag. */
+export function flyFlag(session: Session, polityId: string): void {
+	writeDetails(session, { id: polityId, flag: FIXTURE_FLAG });
+}
+
+/** Stands a fixture's piece on a world being made, for the realm whose color it has. */
+export function standPiece(
+	session: Session,
+	{ id, classId, x, y, color }: PieceFeature,
+	name: string,
+	polities: readonly Polity[],
+): void {
+	const own = polities.find((polity) => polity.color === color);
+	placePiece(session, {
+		entityId: id,
+		featureId: `f_${id}`,
+		classId,
+		name,
+		at: { x, y },
+		...(own ? { belongs: { field: fantasyPack.pieces.belongsBy, polity: own.id } } : {}),
+	});
+}
 
 /**
  * The world as a file the worlds page imports, under a title. A zone's strokes are all taken
@@ -30,6 +68,7 @@ const NOW = 0;
  */
 export function worldFile(title: string, world: FileWorld): Uint8Array {
 	const { layers, polities = [], entities = [], zones = [], points = [], routes = [] } = world;
+	const { pieces = [], flagged = [] } = world;
 	const doc = createWorldDoc(NEW_WORLD_INIT);
 	const session = createSession(doc, 'fixture');
 	const nameOf = (id: string) => world.names[id] ?? id;
@@ -93,6 +132,8 @@ export function worldFile(title: string, world: FileWorld): Uint8Array {
 		});
 		if (entityId) nameRoute(session, { featureId: id, entityId, name: nameOf(entityId) });
 	}
+	for (const id of flagged) flyFlag(session, id);
+	for (const piece of pieces) standPiece(session, piece, nameOf(piece.id), polities);
 	for (const { id, type, x, y } of entities) {
 		nameThing(session, { id, type, seed: { x, y }, name: nameOf(id) });
 	}

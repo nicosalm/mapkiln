@@ -41,9 +41,7 @@ describe('changing the username', () => {
 		await shown();
 		await expect
 			.element(dialog())
-			.toHaveAccessibleDescription(
-				'Your profile moves to a new address. Links to the old one stop working.',
-			);
+			.toHaveAccessibleDescription('Links to your current profile will stop working.');
 		await expect.element(field()).toHaveValue('ada');
 		await expect.element(submit()).toHaveAttribute('aria-disabled', 'true');
 		for (const dark of [false, true]) {

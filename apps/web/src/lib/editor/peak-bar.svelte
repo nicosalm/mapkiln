@@ -1,6 +1,6 @@
 <!--
-	The selected peak's controls (PLAN D10), in a small bar over it, as a name has its own: set it a
-	step smaller or larger, make it a volcano, let it be as the terrain makes it again, and, last,
+	The selected peak's controls (PLAN D10), in a small bar over it, as a name has its own: make it a
+	volcano, set it a step smaller or larger, let it be as the terrain makes it again, and, last,
 	take it off the map. With the Peak tool in hand, where the world is edited, while the peak is
 	not being dragged.
 -->
@@ -78,6 +78,15 @@
 		data-slot="peak-bar"
 	>
 		<ToolButton
+			label="Volcano"
+			icon={FlameIcon}
+			binding={SHORTCUTS.peakShape}
+			side="top"
+			pressed={volcano}
+			onclick={() => editor.peaks.toggleVolcano()}
+		/>
+		<Separator orientation="vertical" class={GROUP_GAP} />
+		<ToolButton
 			label="Smaller peak"
 			icon={ShrinkIcon}
 			binding={SHORTCUTS.barSmaller}
@@ -93,7 +102,7 @@
 						{...props}
 						variant="ghost"
 						size="sm"
-						class="min-w-12 font-mono tabular-nums {UNAVAILABLE}"
+						class="h-8 min-w-12 font-mono tabular-nums {UNAVAILABLE}"
 						aria-label={`${RESET_SIZE}, ${timesOf(scale)}`}
 						aria-keyshortcuts={ariaShortcut(SHORTCUTS.barSize)}
 						aria-disabled={scale === 1 ? 'true' : undefined}
@@ -122,15 +131,6 @@
 			side="top"
 			disabledReason={nextScale(scale, 1, editor.peaks.steps) === undefined ? 'Largest size' : undefined}
 			onclick={() => editor.peaks.resize(1)}
-		/>
-		<Separator orientation="vertical" class={GROUP_GAP} />
-		<ToolButton
-			label="Volcano"
-			icon={FlameIcon}
-			binding={SHORTCUTS.peakShape}
-			side="top"
-			pressed={volcano}
-			onclick={() => editor.peaks.toggleVolcano()}
 		/>
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton

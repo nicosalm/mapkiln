@@ -2124,11 +2124,56 @@ The rest of that review, a list of faults found in Baileys Analytics that MapKil
 
 ## Flags and pieces (2026-12-24)
 
-- **Realms may have a flag** (PLAN D160), added and made while their Details are edited, with 85 symbols to bear. It is shown over the facts, in the note beside the pointer, and over the realm's name when the map is zoomed out.
+- **The interface was gone over control by control** (2026-12-24): the toolbar stands in groups, tools that paint something away say Erase, handles on the map say what they do, every dialog has one frame, and Save always closes what it belongs to. Every hint was checked against the code.
+- **Realms may have a flag** (PLAN D160), added and made while their Details are edited, with 85 symbols to bear and thirty colors or any other. Its first color is its realm's, which the bar over a realm changes, until it is given one of its own. It is shown over the facts, in the note beside the pointer, and over the realm's name when the map is zoomed out.
 - **The overview's names are centered** on the main part of their land, with a realm's flag counted in. All are level, and realms' are one size (PLAN D141).
 - **The left and right arrows go through the Details** in the order the Outline shows, and Show on map is now Locate.
 - **The Outline can be searched**, by a name or by what a thing is. The list narrows and keeps its order.
-- **Pieces stand on the map** (PLAN D161): travelers, parties, leaders, armies, fleets, enemies and dragons, put down, named, carried and given to a realm, on screen and in exports. Each keeps its name straight under it, and all are white until they are given a realm or the dark.
+- **Pieces stand on the map** (PLAN D161): travelers, parties, leaders, armies, fleets, enemies and dragons, put down, named, carried and given to a realm, on screen and in exports. Each keeps its name straight under it, and all are white until the bar over them gives them a realm's color or black.
 - **Mountains read sharper** (PLAN D65): the relief's light is harder in Ink, Atlas and Parchment.
 - **The toolbar stays where it is** from Terrain to Places. Places has a tool more, and the column is centered, so every tool moved by half a button.
+- **A map appears whole** (PLAN D124): opening a world showed its flags alone on the sea for up to a quarter of a second, then the land and names, then the pieces. All of it now appears in one frame, and the pieces' pictures are read while the renderer starts. The landing page's editor takes the place of its still by the same signal.
 - **What the passes over it found:** a piece's shadow was made again for every color, 15 of the 20 ms each picture takes, and is now made once for each shape; a piece put down with less motion asked for was drawn for a frame at no size that can be drawn; small pieces were hard to take hold of, and now meet the pointer across at least 24 pixels; and the symbols could not be made again, as the script that drew them was never kept.
+
+## Performance: pieces and flags (2026-12-24)
+
+Pieces and flags had not been timed when they were built. The two timed worlds now have them: 20 pieces and 3 flags on the typical one, 200 pieces and 12 flags on the heavy one. The pieces stand in groups of five that the engine has to move apart. A world with no pieces or flags takes as long as it did before they came.
+
+- **A piece's pictures are drawn about ten times faster.** They were drawn one pixel at a time on the page's thread, 3 to 10 ms for a figure and 11 ms for its shadow, and all of them were drawn again when the theme, the style or the kind of piece changed. In every material a piece's own color only scales each channel and adds to it. So a shape is now lit once, in about 1.5 ms, and giving it a color takes 0.3 ms. A shadow takes 1 to 1.6 ms. The browser inflates the file of baked pieces off the page's thread, and each piece is unpacked when it is first drawn.
+- **A flag is drawn again only when it changes.** Every flag in the overview was drawn again on each frame of a pan and after every edit. Names, pieces and flags keep one size on the map, so flags are now placed once for each map and moved together.
+- **The engine keeps the pieces** until something about them changes (`PieceCache`). Pieces that did not change are sent to the page by name, as lines and marks are.
+- **A letter's distance field is worked out once** and shared by every layer of labels. The names of pieces made the same fields again, which took 25 ms when the heavy world opened.
+- **Pieces far from the view are not drawn**, as tiles, lines and marks are not. Zoomed in, the 200 pieces of the heavy world cost a frame 4 ms with none of them in sight. Which pieces are drawn is worked out for an area twice as wide and as tall as the view, and again only when the view leaves that area or has zoomed well in. They are also a render group now. Without it, moving the view sent the few pieces in it to the GPU again on every frame, the page waited for the GPU, and frames at 3× to 6× were 1 ms slower than with no pieces left out.
+- **Fixed on the way:** a flag could stand up to 2 pixels to one side of its name.
+
+The map looks the same. Pieces were photographed in the four styles, in both themes and as figures and tokens, before and after. No pixel differs by more than 2 of 255.
+
+**The longest the page is held up** (built app, Apple M1 Pro, ms; a dash is under 50)
+
+| Moment                     | Typical, before | Typical, now | Heavy, before | Heavy, now | Heavy, no pieces |
+| -------------------------- | --------------- | ------------ | ------------- | ---------- | ---------------- |
+| Theme switched             | 71 to 82        | -            | 251 to 257    | 78 to 93   | 53 to 65         |
+| Style changed to Canvas    | 289             | 90           | 872           | 329        | 329              |
+| Style changed to Atlas     | 141             | 70           | 486           | 306        | 290              |
+| Figures changed to tokens  | 165             | -            | 350           | 58         | -                |
+| First pictures, on opening | 176             | -            | 316           | 53         | -                |
+
+**A frame and an edit** (the same machine, ms; frames with no frame rate cap)
+
+| What                                | Before     | Now          | No pieces  |
+| ----------------------------------- | ---------- | ------------ | ---------- |
+| A frame at 1×, heavy (`magnify`)    | 10.5 to 12 | 8.0 to 8.7   | 7.5 to 7.7 |
+| A frame at 2×, heavy                | 9.6 to 9.7 | 9.3 to 9.7   | 9.0        |
+| A frame at 4×, heavy                | 8.5 to 8.6 | 8.2 to 8.6   | 8.0        |
+| A frame at 16×, heavy               | 5.1        | 2.5 to 2.7   | 1.1        |
+| A frame of a zoom from afar, heavy  | 11.5       | 10.1 to 10.3 | 8.6        |
+| Pieces in a derive, heavy           | 3.3        | 0.3          | 0          |
+| Pieces in a derive that moves one   | 3.2        | 1.8          | 0          |
+| A piece moved, until shown, typical | 33         | 32           |            |
+| A piece moved, until shown, heavy   | 142        | 141          |            |
+
+On the typical world no action on a piece drops a frame at 60 Hz. Opening the menu that changes a piece's type used to drop three. A derive that moves a piece takes 11 ms on the heavy world and 1 ms on the typical one, within the 16 ms of PLAN §2. Most of the 141 ms on the heavy world is the Outline going through its thousands of rows, which every edit in Places waits for (DEFERRED).
+
+**Tests:** kept pieces stand as pieces stood afresh, over random changes to everything they read; a picture comes out the same whatever the piece was drawn as before; a shadow is never cut off; unchanged pieces cross by name; a flag is not drawn again by a pan or by an edit elsewhere, and is centered on its name; the renderer draws the pieces each scene has, leaves out those far from the view, and always draws one that is in a hand. Every cache key and each condition of the culling was broken on purpose, and a test failed each time. `edit.perf` now times a piece being moved, and `magnify` draws pieces and flags in every frame.
+
+**Found and left:** a stroke of an area on the heavy world takes 26 ms, where it took 9 before 9531776 (2026-12-23). The `zones` stage went from 0.2 to 17 ms in that commit, nearly all of it spent ending the area at the shores inside it. Pieces have no part in it. That is over the 16 ms a one-feature edit has (DEFERRED). On the typical world it takes 3 ms.

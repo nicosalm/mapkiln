@@ -51,18 +51,18 @@ describe('what a world may be exported as', () => {
 			upgradable: true,
 		});
 		expect(sizeHeldBack(eightK, free, 'member', free)).toEqual({
-			why: '8K comes with Supporter, on the owner’s plan.',
+			why: '8K is available when the world’s owner has Supporter.',
 			upgradable: true,
 		});
 		expect(sizeHeldBack(eightK, free, 'visitor')).toEqual({
-			why: 'Visitors export up to 4K.',
+			why: 'Visitors can export images up to 4K.',
 			upgradable: false,
 		});
 		expect(svgHeldBack('owner').why).toBe('SVG export comes with Supporter.');
 		expect(svgHeldBack('member', free).why).toBe(
-			'SVG export comes with Supporter, on the owner’s plan.',
+			'SVG export is available when the world’s owner has Supporter.',
 		);
-		expect(svgHeldBack('visitor').why).toBe('SVG export is for members of this world.');
+		expect(svgHeldBack('visitor').why).toBe('Only members of this world can export SVG.');
 	});
 
 	// Regression: a Supporter in a friend's world was told that 8K comes with Supporter.

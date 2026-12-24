@@ -386,14 +386,16 @@ function laidOver(over: Uint8ClampedArray, under: Uint8ClampedArray): Uint8Array
 
 /**
  * The scene's pieces, each its picture with its shadow under it and its name over both, at the
- * size the map sets it. Pieces that look alike share one picture.
+ * size the map sets it. Pieces that look alike share one picture. A sheet's samples are drawn so too.
  */
 function piecesToSvg(
 	scene: Scene,
+	pieces: readonly PieceItem[],
+	id: string,
 	palette: ResolvedPalette,
 	{ pieces: drawn, faces }: SvgOptions,
 ): string {
-	const { pieces = [], pieceStyle, terrain } = scene;
+	const { pieceStyle, terrain } = scene;
 	if (!drawn || !pieceStyle || pieces.length === 0) return '';
 	const pictures = new Map<string, string>();
 	const shadows = new Map<string, Uint8ClampedArray>();
@@ -425,9 +427,9 @@ function piecesToSvg(
 	});
 	const names = pieces.flatMap(({ label }) => (label ? [label] : []));
 	const named = faces
-		? labelsToSvg(names, terrain.liftPerM, palette, faces, 'pieces/names', true)
+		? labelsToSvg(names, terrain.liftPerM, palette, faces, `${id}/names`, true)
 		: '';
-	return placed.length > 0 ? `<g data-id="pieces">${placed.join('')}${named}</g>` : '';
+	return placed.length > 0 ? `<g data-id="${id}">${placed.join('')}${named}</g>` : '';
 }
 
 /** Serializes a scene as SVG at its design scale (1 user unit = 1 world meter). */
@@ -463,13 +465,13 @@ export function sceneToSvg(
 		: '';
 	// The sheet lies flat over everything the map draws: its paper covers even the names.
 	const sheet = scene.sheet
-		? `<g data-id="sheet">${marksToSvg(scene.sheet.marks, 0, palette, 'sheet/marks')}${
+		? `<g data-id="sheet">${marksToSvg(scene.sheet.marks, 0, palette, 'sheet/marks')}${piecesToSvg(scene, scene.sheet.pieces ?? [], 'sheet/pieces', palette, options)}${
 				options.faces
 					? labelsToSvg(scene.sheet.labels, 0, palette, options.faces, 'sheet/labels')
 					: ''
 			}</g>`
 		: '';
-	const map = `${ground}${lines}${marks}${labels}${piecesToSvg(scene, palette, options)}`;
+	const map = `${ground}${lines}${marks}${labels}${piecesToSvg(scene, scene.pieces ?? [], 'pieces', palette, options)}`;
 	const cut = scene.sheet?.cut;
 	// Where the sheet's frame cuts the map, nothing of the map is drawn past it.
 	const cutMap = cut

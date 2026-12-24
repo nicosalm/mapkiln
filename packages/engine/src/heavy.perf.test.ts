@@ -132,7 +132,7 @@ function medians(runs: (Record<DeriveStage, number> | undefined)[]) {
 /** What is named on a world, beside its layers. */
 type Named = Pick<
 	DeriveInput,
-	'entities' | 'zones' | 'polities' | 'points' | 'routes' | 'names' | 'faces'
+	'entities' | 'zones' | 'polities' | 'points' | 'routes' | 'pieces' | 'flagged' | 'names' | 'faces'
 >;
 
 /** One settlement renamed on a world already open: only its name changes. */
@@ -154,6 +154,30 @@ function renameRow(world: string, layers: WorldLayers, caches: EngineCaches, nam
 	}
 	sentDerive({ ...input, ...named }, caches);
 	return { world, edit: 'settlement renamed', ms: median(totals), stages: medians(stages) };
+}
+
+/** How far a piece is carried for the timings: out of its group, to where it stands by itself. */
+const PIECE_CARRIED_M = 150_000;
+
+/** One piece carried somewhere else on a world already open, and back: nothing else on the map changes. */
+function pieceRow(world: string, layers: WorldLayers, caches: EngineCaches, named: Named) {
+	const input = { frame: FIXTURE_FRAME, view, style: inkStyle, content: fantasyPack, layers };
+	const [first, ...rest] = named.pieces ?? [];
+	if (!first) throw new Error('the world has pieces');
+	const carried = (byM: number) => [{ ...first, x: first.x + byM }, ...rest];
+	const totals: number[] = [];
+	const stages: (Record<DeriveStage, number> | undefined)[] = [];
+	for (let repeat = 0; repeat < REPEATS; repeat++) {
+		sentDerive({ ...input, ...named }, caches);
+		const { derived, ms } = sentDerive(
+			{ ...input, ...named, pieces: carried(PIECE_CARRIED_M) },
+			caches,
+		);
+		totals.push(ms);
+		stages.push(derived.stats.stageMs);
+	}
+	sentDerive({ ...input, ...named }, caches);
+	return { world, edit: 'piece moved', ms: median(totals), stages: medians(stages) };
 }
 
 /** One more route drawn on a world already open: nothing of the land changes. */
@@ -504,6 +528,7 @@ describe.runIf(process.env.PERF)('heavy continent timings', () => {
 				zoneRow(world, layers, spots, caches, named),
 				settlementRow(world, layers, spots, caches, named),
 				renameRow(world, layers, caches, named),
+				pieceRow(world, layers, caches, named),
 				routeRow(world, layers, spots, caches, named),
 				peakRow(world, layers, caches, named),
 			];

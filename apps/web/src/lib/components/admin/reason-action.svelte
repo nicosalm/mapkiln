@@ -58,7 +58,7 @@
 				<span id="{id}-reason-note" class="text-fg-muted text-sm">Recorded in the audit log before the action runs.</span>
 			</div>
 			<Dialog.Footer>
-				<Button type="button" variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+				<Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
 				<Button type="submit" variant={destructive ? 'destructive' : 'default'}>{label}</Button>
 			</Dialog.Footer>
 		</form>

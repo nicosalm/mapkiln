@@ -9,9 +9,12 @@
 -->
 <script lang="ts">
 	import { tick } from 'svelte';
+	import ClippedText from '../components/clipped-text.svelte';
 	import { CLICK_SLOP_PX, METERS_PER_MM } from './config';
 	import type { Editor } from './editor.svelte';
 	import { type Point, screenToWorld } from './view';
+
+	const MOVE_BEND = 'Drag to move this bend. Double-click to remove it.';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -159,8 +162,11 @@
 	{#if index === newIndex}
 		<div class="{HANDLE} pointer-events-none" style:transform="translate(calc({at.x}px - 50%), calc({at.y}px - 50%))" data-slot="bend-handle"></div>
 	{:else}
+		<ClippedText text={MOVE_BEND} always>
+			{#snippet element({ reveal })}
 		<button
 			bind:this={handles[index]}
+			{@attach reveal}
 			type="button"
 			aria-label="Bend {index + 1} of {bends.length}"
 			aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Delete"
@@ -174,5 +180,7 @@
 			ondblclick={(event) => removeByClick(index, event.currentTarget)}
 			onkeydown={(event) => onkeydown(event, index)}
 		></button>
+			{/snippet}
+		</ClippedText>
 	{/if}
 {/each}

@@ -4,13 +4,13 @@ import CircleDotIcon from '@lucide/svelte/icons/circle-dot';
 import DropletIcon from '@lucide/svelte/icons/droplet';
 import FlagIcon from '@lucide/svelte/icons/flag';
 import HandIcon from '@lucide/svelte/icons/hand';
-import LandPlotIcon from '@lucide/svelte/icons/land-plot';
 import MountainIcon from '@lucide/svelte/icons/mountain';
-import MountainSnowIcon from '@lucide/svelte/icons/mountain-snow';
 import MousePointer2Icon from '@lucide/svelte/icons/mouse-pointer-2';
+import PentagonIcon from '@lucide/svelte/icons/pentagon';
 import RouteIcon from '@lucide/svelte/icons/route';
 import RulerIcon from '@lucide/svelte/icons/ruler';
 import TreesIcon from '@lucide/svelte/icons/trees';
+import TriangleIcon from '@lucide/svelte/icons/triangle';
 import type { AreaLayerId, PaintedType, SurfaceValue } from '@map/engine';
 import type { ContentPack } from '@map/packs';
 import type { Component } from 'svelte';
@@ -59,11 +59,11 @@ export const ZONE_MODES: readonly ZoneModeDef[] = [
 		hint: 'Paint a new area and name it.',
 		reshapes: false,
 	},
-	{ id: 'add', label: 'Add', hint: 'Paint more ground into the selected area.', reshapes: true },
+	{ id: 'add', label: 'Extend', hint: 'Paint to make the selected area larger.', reshapes: true },
 	{
 		id: 'clear',
-		label: 'Clear',
-		hint: 'Erase ground from the selected area.',
+		label: 'Erase',
+		hint: 'Erase part of the selected area.',
 		reshapes: true,
 	},
 ];
@@ -89,14 +89,14 @@ export const POLITY_MODES: readonly PolityModeDef[] = [
 	},
 	{
 		id: 'add',
-		label: 'Add',
-		hint: 'Add land to the selected {noun}, taking it from any other.',
+		label: 'Extend',
+		hint: 'Paint more land for the selected {noun}, including land that belongs to another.',
 		needsSelected: true,
 	},
 	{
 		id: 'clear',
-		label: 'Clear',
-		hint: 'Erase land from any {noun}.',
+		label: 'Erase',
+		hint: 'Erase part of any {noun}.',
 		needsSelected: false,
 	},
 ];
@@ -107,8 +107,12 @@ export interface ToolNaming {
 	noun: string;
 }
 
+/** What a tool is for, which it stands with in the toolbar: choosing what is there, making something, or getting about. */
+export type ToolGroup = 'point' | 'make' | 'hand';
+
 export interface ToolDef {
 	id: ToolId;
+	group: ToolGroup;
 	/** What the tool is called; for one a pack names (see `named`), what it is called without. */
 	label: string;
 	/**
@@ -153,6 +157,7 @@ export interface ToolDef {
 export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'land',
+		group: 'make',
 		label: 'Land',
 		hint: 'Paint land. Close a shape, and it will be filled automatically.',
 		shortcut: 'b',
@@ -162,6 +167,7 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'water',
+		group: 'make',
 		label: 'Water',
 		hint: 'Paint water to carve coasts and lakes.',
 		shortcut: 'e',
@@ -171,8 +177,9 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'relief',
+		group: 'make',
 		label: 'Relief',
-		hint: 'Paint mountains, hills and other relief.',
+		hint: 'Paint mountains, hills and other landforms.',
 		shortcut: 't',
 		icon: MountainIcon,
 		stages: ['terrain'],
@@ -181,8 +188,9 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'cover',
+		group: 'make',
 		label: 'Cover',
-		hint: 'Paint forests and other cover.',
+		hint: 'Paint forests, farmland and other land cover.',
 		shortcut: 'f',
 		icon: TreesIcon,
 		stages: ['terrain'],
@@ -191,17 +199,19 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'peak',
+		group: 'make',
 		label: 'Peak',
 		hint: 'Click a peak to select it. Drag it to move it.',
 		shortcut: 'p',
-		icon: MountainSnowIcon,
+		icon: TriangleIcon,
 		stages: ['terrain'],
 		peaks: true,
 	},
 	{
 		id: 'select',
+		group: 'point',
 		label: 'Select',
-		hint: 'Click to select or name. Double-click a name to rename it; drag a name or a piece to move it. Drag a selected route to bend it.',
+		hint: 'Click to select something, or to name it. Drag a settlement, a name or a piece to move it.',
 		shortcut: 'v',
 		icon: MousePointer2Icon,
 		stages: ['places', 'view'],
@@ -209,31 +219,10 @@ export const TOOLS: readonly ToolDef[] = [
 		points: true,
 	},
 	{
-		id: 'zone',
-		label: 'Area',
-		hint: 'Paint an area of your own and name it.',
-		named: (content) => content.zones[0],
-		shortcut: 'a',
-		icon: LandPlotIcon,
-		stages: ['places'],
-		paints: { layer: 'zone' },
-		options: 'What a stroke does',
-	},
-	{
-		id: 'polity',
-		label: 'Realm',
-		hint: 'Paint a {noun} and name it. Its borders follow rivers.',
-		named: (content) => content.polities[0],
-		shortcut: 'r',
-		icon: FlagIcon,
-		stages: ['places'],
-		paints: { layer: 'polity' },
-		options: 'What a stroke does',
-	},
-	{
 		id: 'point',
+		group: 'make',
 		label: 'Settlement',
-		hint: `Click to place a {noun}. It snaps to rivers and coasts; hold ${keyCap('Alt')} to place it exactly.`,
+		hint: `Click to place a {noun}. It moves to a nearby river or coast. Hold ${keyCap('Alt')} to place it exactly where you click.`,
 		named: ({ points }) => (points.classes.length > 0 ? points : undefined),
 		shortcut: 's',
 		icon: CircleDotIcon,
@@ -243,8 +232,9 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'route',
+		group: 'make',
 		label: 'Route',
-		hint: `Drag roughly along the route. The {noun} finds its own path. Hold ${keyCap('Alt')} to leave an end free.`,
+		hint: `Drag along the way the {noun} should go. Hold ${keyCap('Alt')} to keep it from joining settlements or other routes.`,
 		named: ({ routes }) => (routes.classes.length > 0 ? routes : undefined),
 		shortcut: 'd',
 		icon: RouteIcon,
@@ -253,7 +243,32 @@ export const TOOLS: readonly ToolDef[] = [
 		options: 'What to draw',
 	},
 	{
+		id: 'polity',
+		group: 'make',
+		label: 'Realm',
+		hint: 'Paint a {noun} and name it.',
+		named: (content) => content.polities[0],
+		shortcut: 'r',
+		icon: FlagIcon,
+		stages: ['places'],
+		paints: { layer: 'polity' },
+		options: 'What a stroke does',
+	},
+	{
+		id: 'zone',
+		group: 'make',
+		label: 'Area',
+		hint: 'Paint an area anywhere on the map and name it.',
+		named: (content) => content.zones[0],
+		shortcut: 'a',
+		icon: PentagonIcon,
+		stages: ['places'],
+		paints: { layer: 'zone' },
+		options: 'What a stroke does',
+	},
+	{
 		id: 'piece',
+		group: 'make',
 		label: 'Piece',
 		hint: 'Click to place a {noun}. Drag one to move it.',
 		named: ({ pieces }) => (pieces.classes.length > 0 ? pieces : undefined),
@@ -265,6 +280,7 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'pan',
+		group: 'hand',
 		label: 'Pan',
 		hint: `Drag to pan, or hold ${keyCap('Space')}.`,
 		shortcut: 'h',
@@ -272,8 +288,9 @@ export const TOOLS: readonly ToolDef[] = [
 	},
 	{
 		id: 'measure',
+		group: 'hand',
 		label: 'Measure',
-		hint: `Drag to measure. Hold ${keyCap('Shift')} to keep it straight.`,
+		hint: `Drag to measure a distance. Hold ${keyCap('Shift')} to keep the line horizontal, vertical or diagonal.`,
 		shortcut: 'm',
 		icon: RulerIcon,
 		measures: true,
@@ -297,6 +314,13 @@ export function toolsOf(stage: StageId, content?: ContentPack): ToolDef[] {
 			(!tool.stages || tool.stages.includes(stage)) &&
 			(!content || !tool.named || tool.named(content) !== undefined),
 	);
+}
+
+/** Tools as they stand in the toolbar: a run of each group that has any, in the order they come. */
+export function toolRuns(tools: readonly ToolDef[]): ToolDef[][] {
+	const runs = new Map<ToolGroup, ToolDef[]>();
+	for (const tool of tools) runs.set(tool.group, [...(runs.get(tool.group) ?? []), tool]);
+	return [...runs.values()];
 }
 
 const NOUN = '{noun}';
@@ -342,10 +366,8 @@ export function toolBrushes(tool: ToolDef): boolean {
 	return tool.paints !== undefined || tool.draws === true;
 }
 
-const FINEST_PAINT =
-	'This is the smallest brush size at this zoom. Zoom out to use a smaller brush.';
-const FINEST_DRAWN =
-	'This is the smallest brush size for a {noun} at this zoom. Zoom out to use a smaller brush.';
+const FINEST_PAINT = 'This is the finest brush the map can draw.';
+const FINEST_DRAWN = 'This is the finest brush for a {noun}.';
 
 /** Why a tool's brush goes no smaller, where the map and not the brush sets the limit. */
 export function finestBrushReason(tool: ToolDef, content?: ContentPack): string {

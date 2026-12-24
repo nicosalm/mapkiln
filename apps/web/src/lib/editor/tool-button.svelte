@@ -13,6 +13,7 @@
 		binding,
 		cue = true,
 		disabledReason,
+		hint,
 		onclick,
 		side = 'right',
 		pressed,
@@ -26,6 +27,8 @@
 		cue?: boolean;
 		/** When set, the button cannot be pressed and the tooltip explains why. */
 		disabledReason?: string;
+		/** What it does, under its name in the tooltip, where the name does not say. */
+		hint?: string;
 		onclick: () => void;
 		side?: 'right' | 'top' | 'left' | 'bottom';
 		/** For toggles: whether the setting is on (shown highlighted, announced as pressed). */
@@ -35,6 +38,9 @@
 		/** The button element, for a caller that returns focus to it. */
 		ref?: HTMLElement | null;
 	} = $props();
+
+	/** The line under its name: why it cannot be pressed, or else what it does. */
+	const said = $derived(disabledReason ?? hint);
 </script>
 
 <Tooltip.Root>
@@ -59,14 +65,14 @@
 			</Button>
 		{/snippet}
 	</Tooltip.Trigger>
-	<!-- The control's name and key, as every tooltip leads with; a disabled one says why below. -->
-	<Tooltip.Content {side} class={disabledReason ? 'max-w-56 flex-col items-start gap-1 has-data-[slot=kbd]:pr-3' : 'flex items-center gap-2'}>
-		{#if disabledReason}
+	<!-- The control's name and key, as every tooltip leads with; a disabled one says why below, and one whose name does not say it, what it does. -->
+	<Tooltip.Content {side} class={said ? 'max-w-56 flex-col items-start gap-1 has-data-[slot=kbd]:pr-3' : 'flex items-center gap-2'}>
+		{#if said}
 			<div class="flex items-center gap-2 font-medium">
 				{label}
 				{#if binding}<ShortcutHint {binding} />{/if}
 			</div>
-			<p class="opacity-80">{disabledReason}</p>
+			<p class="opacity-80">{said}</p>
 		{:else}
 			{label}
 			{#if binding}<ShortcutHint {binding} />{/if}

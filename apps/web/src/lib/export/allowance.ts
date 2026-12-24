@@ -46,8 +46,6 @@ export interface Limit {
 	upgradable: boolean;
 }
 
-const ON_OWNERS_PLAN = ', on the owner’s plan';
-
 /**
  * Why a size is held back from whoever is exporting. `own` is what the plan of someone in
  * another's world allows them, once it is read: whoever has it already is not offered it again.
@@ -61,7 +59,7 @@ export function sizeHeldBack(
 	const largest = largestAllowed(allowance);
 	if (exporter === 'visitor') {
 		const why = largest
-			? `Visitors export up to ${largest.label}.`
+			? `Visitors can export images up to ${largest.label}.`
 			: 'Image export is not available to visitors.';
 		return { why, upgradable: false };
 	}
@@ -69,14 +67,17 @@ export function sizeHeldBack(
 		const most = largest ? `images up to ${largest.label}` : 'no images';
 		return { why: `The plan of this world’s owner allows ${most}.`, upgradable: false };
 	}
-	const whose = exporter === 'member' ? ON_OWNERS_PLAN : '';
-	return { why: `${size.label} comes with ${PAID_PLANS}${whose}.`, upgradable: true };
+	const why =
+		exporter === 'member'
+			? `${size.label} is available when the world’s owner has ${PAID_PLANS}.`
+			: `${size.label} comes with ${PAID_PLANS}.`;
+	return { why, upgradable: true };
 }
 
 /** Why SVG is held back from whoever is exporting, as `sizeHeldBack` says it of a size. */
 export function svgHeldBack(exporter: Exporter, own?: ExportAllowance): Limit {
 	if (exporter === 'visitor') {
-		return { why: 'SVG export is for members of this world.', upgradable: false };
+		return { why: 'Only members of this world can export SVG.', upgradable: false };
 	}
 	if (exporter === 'member' && (!own || own.svg)) {
 		return {
@@ -84,6 +85,9 @@ export function svgHeldBack(exporter: Exporter, own?: ExportAllowance): Limit {
 			upgradable: false,
 		};
 	}
-	const whose = exporter === 'member' ? ON_OWNERS_PLAN : '';
-	return { why: `SVG export comes with ${PAID_PLANS}${whose}.`, upgradable: true };
+	const why =
+		exporter === 'member'
+			? `SVG export is available when the world’s owner has ${PAID_PLANS}.`
+			: `SVG export comes with ${PAID_PLANS}.`;
+	return { why, upgradable: true };
 }

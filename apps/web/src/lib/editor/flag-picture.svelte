@@ -24,7 +24,9 @@
 	} = $props();
 
 	let artOf = $state.raw<SymbolArtOf>();
-	const bearsSymbol = $derived(look.flag.symbol !== undefined);
+	// The prop counts as changed whenever its list is rebuilt. This changes only with the look itself.
+	const drawn = $derived(look);
+	const bearsSymbol = $derived(drawn.flag.symbol !== undefined);
 
 	$effect(() => {
 		if (!bearsSymbol || artOf) return;
@@ -36,7 +38,7 @@
 		);
 	});
 
-	const pixels = $derived(flagPixels(flagDrawing(look, style, shownScheme(), artOf), cloth));
+	const pixels = $derived(flagPixels(flagDrawing(drawn, style, shownScheme(), artOf), cloth));
 </script>
 
 <PixelPicture {pixels} width={FLAG.width} height={FLAG.height} {scale} {label} class={className} />

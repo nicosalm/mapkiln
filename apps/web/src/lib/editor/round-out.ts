@@ -6,6 +6,7 @@ import { capitalized } from './names';
 import { byText } from './text-order';
 
 export const ROUND_OUT_LABEL = 'Round out';
+export const ROUND_OUT_HINT = 'Step through what is unnamed, repeated, missing or without Details.';
 
 /** The kinds of issue, in the order Round out steps through them. */
 export const ISSUE_KINDS = [
@@ -102,7 +103,7 @@ export function issuesOf(
 	};
 	for (const thing of things) {
 		if (thing.unplaced) {
-			add(thing, 'unplaced', `No ${thing.noun} where it was.`);
+			add(thing, 'unplaced', `The ${thing.noun} is no longer on the map.`);
 			continue;
 		}
 		for (const { label, name } of thing.brokenLinks) {

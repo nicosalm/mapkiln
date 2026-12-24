@@ -51,6 +51,9 @@ describe('editor toolbar', () => {
 		editor.stage = 'places';
 		await expect.element(toolButton('Piece')).toBeVisible();
 		expect(first()).toBe(top);
+		editor.stage = 'view';
+		await expect.element(toolButton('Piece')).not.toBeInTheDocument();
+		expect(first()).toBe(top);
 	});
 
 	it('shows the tools of the stage in use, and those at hand in every stage', async () => {
@@ -61,10 +64,10 @@ describe('editor toolbar', () => {
 		// The tools a pack names are called what the pack calls them.
 		expect(labels()).toEqual([
 			'Select',
-			'Area',
-			'Realm',
 			'Settlement',
 			'Route',
+			'Realm',
+			'Area',
 			'Piece',
 			'Pan',
 			'Measure',
@@ -135,17 +138,34 @@ describe('editor toolbar', () => {
 
 	// Regression: the styles that give a rule its size never applied, so nothing showed
 	// between the tools and what takes a change back.
-	it('parts the tools from what takes a change back with a rule across the bar', async () => {
-		shown('land');
+	it('parts the groups of tools, and what takes a change back, with a rule across the bar', async () => {
+		const editor = shown('land');
 		await expect.element(button('Undo')).toBeInTheDocument();
-		const rules = Array.from(document.querySelectorAll('[data-slot="separator"]'), (rule) =>
-			rule.getBoundingClientRect(),
-		);
-		expect(rules).toHaveLength(1);
-		for (const rule of rules) {
+		const rules = () =>
+			Array.from(document.querySelectorAll('[data-slot="separator"]'), (rule) =>
+				rule.getBoundingClientRect(),
+			);
+		expect(rules()).toHaveLength(2);
+		for (const rule of rules()) {
 			expect(rule.height).toBe(1);
 			expect(rule.width).toBeGreaterThan(0);
 		}
+		editor.stage = 'places';
+		await expect.element(toolButton('Piece')).toBeVisible();
+		expect(rules()).toHaveLength(3);
+		expect(labels()).toEqual([
+			'Select',
+			'Settlement',
+			'Route',
+			'Realm',
+			'Area',
+			'Piece',
+			'Pan',
+			'Measure',
+		]);
+		editor.stage = 'view';
+		await expect.element(toolButton('Piece')).not.toBeInTheDocument();
+		expect(rules()).toHaveLength(1);
 	});
 
 	// Regression: the bar stood halfway down the canvas and grew by the brush's size, so taking
@@ -222,7 +242,7 @@ describe('editor toolbar', () => {
 			// The tool's own key heads the tooltip; the key its hint names stands in the sentence.
 			expect(capsIn(tooltip())).toEqual(['S', called]);
 			expect(capsIn(hint)).toEqual([called]);
-			expect(hint.textContent).toContain(`hold ${called} to place it exactly.`);
+			expect(hint.textContent).toContain(`Hold ${called} to place it exactly where you click.`);
 			expect(hint.textContent).not.toMatch(/[{}]/);
 		});
 

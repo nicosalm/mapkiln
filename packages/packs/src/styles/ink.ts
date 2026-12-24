@@ -190,6 +190,8 @@ const SHEET: SheetStyle = {
 		gapMm: 2.6,
 		face: 'regular',
 		capMm: 2.2,
+		pieceRowMm: 6.4,
+		pieceMm: 7.5,
 	},
 };
 

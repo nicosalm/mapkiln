@@ -17,6 +17,7 @@
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
+	import { FIELD_LABEL } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import { DEFAULT_WORLD_NAME } from '../worlds/worlds';
 	import {
@@ -166,7 +167,7 @@
 
 {#snippet said({ why, upgradable }: Limit)}
 	{why}
-	{#if upgradable}<a class="whitespace-nowrap underline underline-offset-2" href="/pricing">See pricing</a>{/if}
+	{#if upgradable}<a class="whitespace-nowrap underline underline-offset-4" href="/pricing">See pricing</a>{/if}
 {/snippet}
 
 <!-- A row's choices, one of which is always chosen. -->
@@ -199,11 +200,11 @@
 		{:else}
 			{#if request}<ExportPreview {request} />{/if}
 			<div class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-3">
-				<span id="{id}-area">Area</span>
+				<span id="{id}-area" class={FIELD_LABEL}>Area</span>
 				{@render choices('area', areas, area?.id, chooseArea)}
-				<span id="{id}-colors">Colors</span>
+				<span id="{id}-colors" class={FIELD_LABEL}>Colors</span>
 				{@render choices('colors', SCHEMES, scheme, chooseScheme)}
-				<span id="{id}-size">Size</span>
+				<span id="{id}-size" class={FIELD_LABEL}>Size</span>
 				{#if format === 'image'}
 					<div class="flex items-center justify-between gap-3">
 						<!-- One size is always chosen. A size the plan does not allow stays in reach, and what stands below says why. -->
@@ -228,14 +229,14 @@
 						</ToggleGroup.Root>
 						{#if bounds}
 							{@const pixels = pixelsFor(bounds, size.longSidePx)}
-							<span class="text-fg-muted tabular-nums">{pixels.widthPx} × {pixels.heightPx} px</span>
+							<span class="text-fg-muted font-mono text-xs tabular-nums">{pixels.widthPx} × {pixels.heightPx} px</span>
 						{/if}
 					</div>
 					{#if largerHeldBack}
 						<p id="{id}-larger" class="text-fg-muted col-start-2 -mt-1">{@render said(largerHeldBack)}</p>
 					{/if}
 				{:else if paperMm}
-					<span class="text-fg-muted tabular-nums">{paperMm.width} × {paperMm.height} mm. Names, roads and marks are vectors.</span>
+					<span class="text-fg-muted tabular-nums">{paperMm.width} × {paperMm.height} mm. Names, roads and symbols stay sharp at any size.</span>
 				{/if}
 			</div>
 		{/if}
@@ -246,7 +247,7 @@
 			{:else if behind}
 				<p class="text-fg-muted flex-1">Waiting for the map to update.</p>
 			{/if}
-			<Button variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+			<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
 			<Button onclick={run} disabled={running || behind || !request || heldBack !== undefined}>Export</Button>
 		</Dialog.Footer>
 	</Dialog.Content>

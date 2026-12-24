@@ -153,7 +153,7 @@ describe('version history', () => {
 			'Before your edits',
 		]);
 		await expect
-			.element(page.getByText('Saved before each person’s first edit of the day.'))
+			.element(page.getByText('A version is saved each day before each person’s first edit.'))
 			.toBeVisible();
 	});
 

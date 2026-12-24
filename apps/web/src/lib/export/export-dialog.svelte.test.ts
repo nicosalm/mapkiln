@@ -95,7 +95,7 @@ describe('the export dialog', () => {
 		await shown('vector');
 		await expect.element(page.getByRole('heading', { name: 'Export SVG' })).toBeVisible();
 		await expect
-			.element(page.getByText(/^\d+ × \d+ mm\. Names, roads and marks are vectors\.$/))
+			.element(page.getByText(/^\d+ × \d+ mm\. Names, roads and symbols stay sharp at any size\.$/))
 			.toBeVisible();
 		expect(page.getByRole('radio', { name: '4K' }).elements()).toHaveLength(0);
 	});
@@ -156,7 +156,7 @@ describe('the export dialog', () => {
 		await shown('vector', { allowance: FREE, exporter: 'member', own: FREE });
 		await expect
 			.poll(() => page.getByRole('dialog').element().textContent)
-			.toContain('SVG export comes with Supporter, on the owner’s plan.');
+			.toContain('SVG export is available when the world’s owner has Supporter.');
 		await expect
 			.element(page.getByRole('link', { name: 'See pricing' }))
 			.toHaveAttribute('href', '/pricing');
@@ -179,7 +179,9 @@ describe('the export dialog', () => {
 
 	it('tells a visitor that SVG is for the people in a world, with no price to see', async () => {
 		await shown('vector', { allowance: FREE, exporter: 'visitor' });
-		await expect.element(page.getByText('SVG export is for members of this world.')).toBeVisible();
+		await expect
+			.element(page.getByText('Only members of this world can export SVG.'))
+			.toBeVisible();
 		expect(page.getByRole('link', { name: 'See pricing' }).elements()).toEqual([]);
 		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
 	});

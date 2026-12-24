@@ -29,6 +29,7 @@ import { cosSin, Fingerprint, hashString } from '@map/shared';
 import { DEFAULT_TYPEFACE, type FaceSet, type Typeface } from '@map/text';
 import { FillRule, intersect, type Paths64 } from 'clipper2-ts';
 import { AreaLabelCache, areaClassOf, areaLabels, overviewRules } from './area-labels';
+import type { AreaShape } from './area-room';
 import { AreaCaches, type AreaLayerId, type AreaOp, areasOnLand, standingOps } from './areas';
 import { ringToPath, type WorldFrame } from './geometry';
 import { type LabelOverrides, shownNames, sizeScaleOf } from './label-overrides';
@@ -46,7 +47,13 @@ import {
 import { heldAlong, LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
-import { DEFAULT_PIECE_LOOK, type PieceFeature, type PieceLook, pieceItems } from './pieces';
+import {
+	DEFAULT_PIECE_LOOK,
+	PieceCache,
+	type PieceFeature,
+	type PieceLook,
+	pieceItems,
+} from './pieces';
 import {
 	areasHeld,
 	type EntitySeed,
@@ -66,6 +73,7 @@ import {
 	type Standing,
 	standingAt,
 } from './points';
+import { insideBy } from './pole';
 import { RealmCache, realmTiles } from './realms';
 import {
 	namedLineId,
@@ -234,6 +242,7 @@ export interface EngineCaches {
 	areaLabels: AreaLabelCache;
 	/** The names of the largest areas as the overview sets them, each by itself. */
 	overviewLabels: AreaLabelCache;
+	pieces: PieceCache;
 	/** The coastline as last derived, in world units, and what it was derived from. */
 	land: Paths64;
 	coastInputs?: string;
@@ -266,6 +275,7 @@ export function createCaches(): EngineCaches {
 		leadingAreaLabels: new AreaLabelCache(),
 		areaLabels: new AreaLabelCache(),
 		overviewLabels: new AreaLabelCache(),
+		pieces: new PieceCache(),
 		land: [],
 		sources: new Map(),
 		edge: new EdgeCarry(),
@@ -287,7 +297,32 @@ export interface Derived {
 	 * is set.
 	 */
 	crowdedOut?: string[];
+	/**
+	 * The lands an overview names that a realm's name is set on, by their entities' ids in order: seen
+	 * closer than that, the map names the realms and not the land under them. Absent when there is none.
+	 */
+	underRealms?: string[];
 	stats: DeriveStats;
+}
+
+const LANDMASS = 'landmass';
+
+/** The lands, by id in order, that any of these names stands on. */
+function landsUnder(
+	names: readonly LabelItem[],
+	lands: readonly { id: string; shape: AreaShape }[],
+	quantumM: number,
+): string[] {
+	const isOn = ({ rings, bounds }: AreaShape, { x, y }: LabelItem) =>
+		x >= bounds.minX &&
+		x <= bounds.maxX &&
+		y >= bounds.minY &&
+		y <= bounds.maxY &&
+		insideBy(rings as Paths64, x / quantumM, y / quantumM) > 0;
+	return lands
+		.filter(({ shape }) => names.some((name) => isOn(shape, name)))
+		.map(({ id }) => id)
+		.sort();
 }
 
 /** Unit vector toward the light, in world axes (x east, y south, z up). */
@@ -971,6 +1006,7 @@ export function deriveMap(
 								input.points ?? [],
 								input.routes ?? [],
 								view.metersPerMm,
+								{ pieces: input.pieces ?? [], look: input.pieceLook ?? DEFAULT_PIECE_LOOK },
 							)
 						: [],
 				)
@@ -987,9 +1023,14 @@ export function deriveMap(
 	// across them, each clear of every mark and every name set before it.
 	const labels = timed(
 		'labels',
-		(): { items: LabelItem[]; overview: LabelItem[]; crowdedOut: string[] } => {
+		(): {
+			items: LabelItem[];
+			overview: LabelItem[];
+			crowdedOut: string[];
+			underRealms: string[];
+		} => {
 			const { faces, typeface = DEFAULT_TYPEFACE } = input;
-			if (!faces) return { items: [], overview: [], crowdedOut: [] };
+			if (!faces) return { items: [], overview: [], crowdedOut: [], underRealms: [] };
 			const overrides = input.labels ?? {};
 			// A hidden name is set nowhere, and bars no other.
 			const names = shownNames(input.names ?? {}, overrides);
@@ -1171,10 +1212,17 @@ export function deriveMap(
 				typeface,
 				{ centered: true },
 			);
+			const realmIds = new Set((input.polities ?? []).map(({ id }) => id));
+			const afar = new Set(overview.items.map(({ provenance }) => provenance[0]));
 			return {
 				items,
 				overview: overview.items,
 				crowdedOut: toName.filter((id) => !set.has(id)).sort(),
+				underRealms: landsUnder(
+					items.filter(({ provenance }) => realmIds.has(provenance[0] ?? '')),
+					areaNames.filter(({ id, classId }) => classId === LANDMASS && afar.has(id)),
+					frame.quantumM,
+				),
 			};
 		},
 	);
@@ -1194,6 +1242,7 @@ export function deriveMap(
 				...(input.faces ? { faces: input.faces } : {}),
 			},
 			{ heightAt: (x, y) => ground.heightAt(x, y), liftPerM: look.liftPerM },
+			caches.pieces,
 		);
 	});
 	const scene: Scene = {
@@ -1219,6 +1268,7 @@ export function deriveMap(
 		places,
 		routes: routed.found,
 		...(labels.crowdedOut.length > 0 ? { crowdedOut: labels.crowdedOut } : {}),
+		...(labels.underRealms.length > 0 ? { underRealms: labels.underRealms } : {}),
 		stats: {
 			opsReplayed: caches.fold.replayed - replayedBefore,
 			...(stageMs ? { stageMs } : {}),

@@ -5,9 +5,8 @@
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { cn } from '#lib/utils.js';
-	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_GROUP, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { EYEBROW, FIELD_HINT } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
 	import { type DistanceUnits, UNIT_LABELS } from './scale';
 	import { settingReadout } from './setting-readout';
@@ -41,8 +40,8 @@
 				<XIcon />
 			</Button>
 		</div>
-		<div class={cn(PANEL_BODY, 'gap-8')}>
-			<section aria-labelledby="settings-units" class="flex flex-col gap-3">
+		<div class={PANEL_BODY}>
+			<section aria-labelledby="settings-units" class={PANEL_GROUP}>
 				<h3 id="settings-units" class="text-fg-muted {EYEBROW}">Units</h3>
 				<div class="flex flex-col gap-1">
 					<ToggleGroup.Root
@@ -61,11 +60,11 @@
 							<ToggleGroup.Item value={option}>{UNIT_LABELS[option]}</ToggleGroup.Item>
 						{/each}
 					</ToggleGroup.Root>
-					<p id="settings-units-hint" class="text-fg-muted text-xs">Units for the scale bar, measurements and printed maps.</p>
+					<p id="settings-units-hint" class={FIELD_HINT}>Units for the scale bar, measurements and printed maps.</p>
 				</div>
 			</section>
 			{#each SETTING_GROUPS as group (group.id)}
-				<section aria-labelledby={`settings-${group.id}`} class="flex flex-col gap-3">
+				<section aria-labelledby={`settings-${group.id}`} class={PANEL_GROUP}>
 					<h3 id={`settings-${group.id}`} class="text-fg-muted {EYEBROW}">
 						{group.label}
 					</h3>
@@ -76,8 +75,7 @@
 								{#if state.own}
 									<Button
 										variant="ghost"
-										size="sm"
-										class="h-6 px-2 text-xs"
+										size="xs"
 										aria-label={`Reset ${setting.label}`}
 										onclick={() => editor.resetSetting(setting.id)}
 									>
@@ -122,7 +120,7 @@
 										/>
 									</div>
 								{/if}
-								<p id={`setting-hint-${setting.id}`} class="text-fg-muted text-xs">{setting.hint}</p>
+								<p id={`setting-hint-${setting.id}`} class={FIELD_HINT}>{setting.hint}</p>
 							</div>
 						{/each}
 					</div>

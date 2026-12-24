@@ -266,12 +266,12 @@ describe('the Road tool', () => {
 		// The size shown is the size that draws: the band is the room the road has.
 		expect(editor.brush.paintPx).toBe(Math.ceil(leastPx));
 		expect(editor.canShrinkBrush).toBe(false);
-		expect(finestBrushReason(ROAD, editor.content)).toMatch(/smallest brush size for a route/);
+		expect(finestBrushReason(ROAD, editor.content)).toMatch(/finest brush for a route/);
 		// A brush that paints goes finer there: its floor is the surface's, not a road's.
 		editor.tool = 'zone';
 		expect(editor.brush.paintPx).toBeLessThan(leastPx);
 		expect(finestBrushReason(toolById('zone'), editor.content)).toMatch(
-			/smallest brush size at this zoom/,
+			/finest brush the map can draw/,
 		);
 	});
 });

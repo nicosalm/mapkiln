@@ -98,15 +98,11 @@
 		</Button>
 	</div>
 	<Command.List id={listId} class="p-1 pt-2">
-		<Command.Empty>
-			{#if findable.length === 0}
-				Nothing on the map is named yet.
-			{:else if wanted.length === 0}
-				Type part of a name.
-			{:else}
-				No names match “{wanted}”.
-			{/if}
-		</Command.Empty>
+		{#if findable.length === 0 || wanted.length > 0}
+			<Command.Empty class="text-fg-muted px-2 py-1.5 text-left">
+				{findable.length === 0 ? 'Nothing on the map is named yet.' : `No names match “${wanted}”.`}
+			</Command.Empty>
+		{/if}
 		{#each found as each (each.id)}
 			<Command.Item value={each.id} onSelect={() => go(each.id)}>
 				<!-- As its row in the outline reads: the name, and what it names beside it. -->

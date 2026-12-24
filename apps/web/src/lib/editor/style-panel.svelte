@@ -15,24 +15,30 @@
 	import { Button } from '../components/ui/button/index.js';
 	import { Switch } from '../components/ui/switch/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
-	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_GROUP, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
-	import { cn } from '../utils.js';
 	import type { Editor } from './editor.svelte';
 	import { face } from './faces';
 	import { capitalized } from './names';
 	import { USUAL_LIGHT } from './piece-art';
-	import PiecePicture from './piece-picture.svelte';
+	import PieceOnGround from './piece-on-ground.svelte';
 	import { MENU_PARTS, PART_LABELS, PIECE_LOOK_NAMES, TYPEFACE_NAMES } from './style-parts';
-	import SubtitleDialog from './subtitle-dialog.svelte';
 	import { faceMark } from './typeface-mark';
 
-	let { editor, onclose }: { editor: Editor; onclose: () => void } = $props();
+	let {
+		editor,
+		onclose,
+		onsubtitle,
+	}: {
+		editor: Editor;
+		onclose: () => void;
+		/** Opens the world's details at its subtitle, whose words are typed there. */
+		onsubtitle: () => void;
+	} = $props();
 
 	/** The letters each typeface is shown by. */
 	const SHOWN = 'Aa';
-	const GROUP = 'flex flex-col gap-3';
 	const HEADING = `text-fg-muted ${EYEBROW}`;
 	/** A row of the panel: what it is, then its control at the row's end, as a world setting's. */
 	const ROW = 'flex h-6 items-center gap-2';
@@ -85,19 +91,17 @@
 
 	/** The piece each look is shown by, and how large. */
 	const SHOWN_PIECE = 'knight';
-	const PIECE_PX = 84;
+	const PIECE_PX = 72;
 
 	function setPieceLook(value: string): void {
 		const chosen = PIECE_LOOKS.find((look) => look === value);
 		if (chosen) editor.setPieceLook(chosen);
 	}
 
-	let subtitling = $state(false);
-
 	function showPart(part: SheetPart, shown: boolean): void {
 		// A subtitle is typed before it is shown: there is nothing to show until it says something.
 		if (part === 'subtitle' && shown && !editor.subtitle) {
-			subtitling = true;
+			onsubtitle();
 			return;
 		}
 		const now = new Set(editor.sheet);
@@ -114,8 +118,8 @@
 			<XIcon />
 		</Button>
 	</div>
-	<div class={cn(PANEL_BODY, 'gap-8')}>
-		<section aria-labelledby="{id}-style" class={GROUP}>
+	<div class={PANEL_BODY}>
+		<section aria-labelledby="{id}-style" class={PANEL_GROUP}>
 			<h3 id="{id}-style" class={HEADING}>Map style</h3>
 			<ToggleGroup.Root
 				type="single"
@@ -140,7 +144,7 @@
 				{/each}
 			</ToggleGroup.Root>
 		</section>
-		<section aria-labelledby="{id}-typeface" class={GROUP}>
+		<section aria-labelledby="{id}-typeface" class={PANEL_GROUP}>
 			<h3 id="{id}-typeface" class={HEADING}>Typeface</h3>
 			<ToggleGroup.Root
 				type="single"
@@ -169,7 +173,7 @@
 		</section>
 		{#if editor.content.pieces.classes.length > 0}
 			{@const light = editor.scene?.terrain.light ?? USUAL_LIGHT}
-			<section aria-labelledby="{id}-pieces" class={GROUP}>
+			<section aria-labelledby="{id}-pieces" class={PANEL_GROUP}>
 				<h3 id="{id}-pieces" class={HEADING}>{capitalized(editor.content.pieces.plural)}</h3>
 				<ToggleGroup.Root
 					type="single"
@@ -182,23 +186,28 @@
 					{#each PIECE_LOOKS as look (look)}
 						<ToggleGroup.Item value={look} class="h-auto flex-col items-stretch gap-1.5 p-1.5">
 							<!-- Shown on the style's own ground, as they stand on the map. -->
-							<span class="border-border-strong flex h-16 items-center justify-center overflow-hidden rounded-sm border" style:background-color={groundOf(editor.style)}>
-								<PiecePicture piece={{ shape: SHOWN_PIECE, look, color: 'realm-1' }} style={editor.style} {light} sidePx={PIECE_PX} />
-							</span>
+							<PieceOnGround
+								piece={{ shape: SHOWN_PIECE, look, color: 'realm-1' }}
+								style={editor.style}
+								{light}
+								ground={groundOf(editor.style)}
+								sidePx={PIECE_PX}
+								class="border-border-strong aspect-2/1 rounded-sm border"
+							/>
 							<span class="px-0.5 text-left">{PIECE_LOOK_NAMES[look]}</span>
 						</ToggleGroup.Item>
 					{/each}
 				</ToggleGroup.Root>
 			</section>
 		{/if}
-		<section aria-labelledby="{id}-decorations" class={GROUP}>
+		<section aria-labelledby="{id}-decorations" class={PANEL_GROUP}>
 			<h3 id="{id}-decorations" class={HEADING}>Decorations</h3>
 			{#each MENU_PARTS as part (part)}
 				<div class={ROW} data-part={part}>
 					<span id="{id}-{part}" class="flex-1 text-sm">{PART_LABELS[part]}</span>
 					<!-- The subtitle has words of its own as well: once it has some, they are changed from its row. -->
 					{#if part === 'subtitle' && editor.subtitle}
-						<Button variant="ghost" size="sm" class="h-6 px-2 text-xs" aria-label="Edit subtitle" onclick={() => (subtitling = true)}>
+						<Button variant="ghost" size="xs" aria-label="Edit subtitle" onclick={() => onsubtitle()}>
 							Edit
 						</Button>
 					{/if}
@@ -212,5 +221,3 @@
 		</section>
 	</div>
 </section>
-
-<SubtitleDialog {editor} bind:open={subtitling} />

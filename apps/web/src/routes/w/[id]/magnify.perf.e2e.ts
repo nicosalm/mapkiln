@@ -15,8 +15,15 @@ import {
 	paintStroke,
 	placePoint,
 } from '@map/doc';
-import { gridRealms, heavyWorld, scatteredPoints, scatteredRoutes } from '@map/engine/fixtures';
+import {
+	gridRealms,
+	heavyWorld,
+	scatteredPieces,
+	scatteredPoints,
+	scatteredRoutes,
+} from '@map/engine/fixtures';
 import { expect, test } from '@playwright/test';
+import { flyFlag, standPiece } from '../../../lib/testing/world-files';
 import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 
 const STROKES = 1_000;
@@ -27,6 +34,8 @@ const REALM_ROWS = 3;
 const SETTLEMENTS = 1_500;
 /** As many routes as it is to hold, a quarter of them joined to another: their lines are in every frame. */
 const ROUTES = 1_000;
+/** As many pieces as it is to hold: from afar all of them are in every frame, and every realm's flag. */
+const PIECES = 200;
 /** A 16-inch laptop's default scaled resolution, at two device pixels to each. */
 const SCREEN = { width: 1728, height: 1117, deviceScaleFactor: 2 };
 const MAGNIFICATIONS = [1, 2, 4, 16];
@@ -92,6 +101,10 @@ test('draws the heavy world within the frame budget at every magnification', asy
 			strokes: political.filter(({ value }) => value === id),
 			now: 0,
 		});
+		flyFlag(session, id);
+	}
+	for (const [index, piece] of scatteredPieces(PIECES, polities).entries()) {
+		standPiece(session, piece, `Host ${index + 1}`, polities);
 	}
 	for (const [index, { id, kind, classId, x, y, anchor }] of scatteredPoints(
 		SETTLEMENTS,

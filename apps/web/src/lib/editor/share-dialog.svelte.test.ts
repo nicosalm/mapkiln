@@ -334,25 +334,34 @@ describe('share dialog', () => {
 		expect(sharing.list).not.toHaveBeenCalled();
 	});
 
-	it('gives a listed world’s address to copy, and saves its description once changed, saying so', async () => {
+	it('gives a listed world’s address to copy, and saves its description once changed, closing its form alone', async () => {
 		const sharing = fakeSharing('owner', 'listed');
 		let saved: () => void = () => {};
 		sharing.describe = vi.fn(
 			() => new Promise<boolean>((resolve) => (saved = () => resolve(true))),
 		);
-		const said = vi.spyOn(notify, 'success');
-		onTestFinished(() => said.mockRestore());
 		await shown(sharing);
 		await expect.element(page.getByLabelText('World link')).toHaveValue(`${location.origin}/w/w1`);
+		const edit = page.getByRole('button', { name: 'Edit description' });
+		await expect.element(page.getByText('Islands in a cold sea.')).toBeVisible();
+		await edit.click();
+		const field = page.getByLabelText('Description', { exact: true });
+		await field.fill('Another sea.');
+		await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+		await expect.element(edit).toHaveFocus();
+		await edit.click();
+		await expect.element(field).toHaveValue('Islands in a cold sea.');
 		const save = page.getByRole('button', { name: 'Save' });
 		await expect.element(save).toBeDisabled();
-		await page.getByLabelText('Description').fill('Islands in a colder sea.');
+		await field.fill('Islands in a colder sea.');
 		await save.click();
 		expect(sharing.describe).toHaveBeenCalledWith('Islands in a colder sea.');
 		await expect.element(page.getByRole('button', { name: 'Saving...' })).toBeVisible();
 		saved();
-		await expect.poll(() => said.mock.calls.at(-1)?.[0]).toBe('Description saved');
-		await expect.element(page.getByRole('button', { name: 'Save' })).toBeVisible();
+		// Save closes the form it belongs to, and leaves Share open.
+		await expect.element(field).not.toBeInTheDocument();
+		await expect.element(edit).toHaveFocus();
+		await expect.element(page.getByLabelText('World link')).toBeVisible();
 	});
 
 	it('says why a world taken down stays private, its sharing shut', async () => {

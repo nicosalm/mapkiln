@@ -28,7 +28,6 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import BarToggle from '#lib/editor/bar-toggle.svelte';
-	import DescriptionDialog from '#lib/editor/description-dialog.svelte';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
@@ -59,6 +58,7 @@
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import { rememberedView, rememberView } from '#lib/editor/view-memory.js';
+	import WorldDetailsDialog, { type WorldField } from '#lib/editor/world-details-dialog.svelte';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import WorldTitle from '#lib/editor/world-title.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
@@ -75,7 +75,7 @@
 	import ReportWorldButton from '#lib/reports/report-world-button.svelte';
 	import { servedTitle } from '#lib/served-head.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
-	import { cloudContext } from '#lib/worlds/cloud.js';
+	import { cloudContext, cloudWorldDescription, describeCloudWorld } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { type OpenFailure, openFailure } from '#lib/worlds/open-failure.js';
 	import { openForPage } from '#lib/worlds/opening.js';
@@ -212,8 +212,8 @@
 	const HISTORY_LABEL = 'History';
 	const HISTORY_SHUT = 'Sign in to save versions.';
 	const SHARE_SHUT = 'Sign in to share';
-	/** Whether the description's dialog is open, from the world's name. */
-	let describing = $state(false);
+	/** The field the world's details are open at, while they are: from its name, or from Style settings. */
+	let worldField = $state<WorldField>();
 	/**
 	 * Supabase, where the person may keep and restore this world's versions: a cloud world they
 	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
@@ -225,6 +225,16 @@
 		const role = roomRole ?? world.role;
 		if (!role || !canWrite(role) || world.byPublicLink) return undefined;
 		return cloudContext()?.client;
+	});
+	/** The world's description, for whoever may change it: a guest's world has none. */
+	const worldDescriptions = $derived.by(() => {
+		if (current.status !== 'ready' || !historyClient) return undefined;
+		const client = historyClient;
+		const { id } = current.editor.world.summary;
+		return {
+			read: () => cloudWorldDescription(client, id),
+			keep: (description: string) => describeCloudWorld(client, id, description),
+		};
 	});
 	/** Why no versions are kept here, where signing in would keep them: a guest's world. */
 	const historyShut = $derived(
@@ -647,11 +657,17 @@
 			{@const editor = current.editor}
 			<WorldTitle
 				name={editor.name}
-				onrename={editor.canEdit ? (name) => void rename(editor, name) : undefined}
-				ondescribe={historyClient ? () => (describing = true) : undefined}
+				onopen={editor.canEdit ? () => (worldField = 'name') : undefined}
 			/>
-			{#if historyClient}
-				<DescriptionDialog client={historyClient} worldId={editor.world.summary.id} bind:open={describing} />
+			{#if editor.canEdit}
+				<WorldDetailsDialog
+					bind:at={worldField}
+					name={editor.name}
+					subtitle={editor.subtitle}
+					descriptions={worldDescriptions}
+					onrename={(name) => void rename(editor, name)}
+					onsubtitle={(subtitle) => editor.setSubtitle(subtitle)}
+				/>
 			{/if}
 			<SaveStatus {editor} />
 			{#if card && !card.member}
@@ -768,7 +784,7 @@
 			{@const Panel = panelOf(current.editor.stage).component}
 			<Panel editor={current.editor} />
 			{#if sidePanel === 'style' && current.editor.canEdit}
-				<StylePanel editor={current.editor} onclose={closeSidePanel} />
+				<StylePanel editor={current.editor} onclose={closeSidePanel} onsubtitle={() => (worldField = 'subtitle')} />
 			{/if}
 			{#if sidePanel === 'history' && current.editor.canEdit}
 				<HistoryPanel

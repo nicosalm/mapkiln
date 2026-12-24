@@ -12,6 +12,7 @@
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import UnavailableButton from '../components/unavailable-button.svelte';
 	import { RADIO } from '../styles/surfaces.js';
+	import { FIELD_LABEL } from '../styles/type.js';
 	import { type Kind, scopeChoices } from './details';
 	import { byText } from './text-order';
 
@@ -60,7 +61,7 @@
 		!label.trim()
 			? 'Enter a label.'
 			: taken.some((existing) => byText(existing.trim(), label.trim()) === 0)
-				? `${entity.name} has a field called ${label.trim()} already.`
+				? `${entity.name} already has a field called ${label.trim()}.`
 				: undefined,
 	);
 
@@ -79,7 +80,7 @@
 				<Dialog.Title>Add field</Dialog.Title>
 			</Dialog.Header>
 			<div class="flex flex-col gap-1.5">
-				<label for="new-field-label" class="text-sm font-medium">Label</label>
+				<label for="new-field-label" class={FIELD_LABEL}>Label</label>
 				<Input
 					id="new-field-label"
 					bind:value={label}
@@ -92,7 +93,7 @@
 				{/if}
 			</div>
 			<div class="flex flex-col gap-1.5">
-				<span id="new-field-type" class="text-sm font-medium">Type</span>
+				<span id="new-field-type" class={FIELD_LABEL}>Type</span>
 				<ToggleGroup.Root
 					type="single"
 					variant="outline"
@@ -110,7 +111,7 @@
 				</ToggleGroup.Root>
 			</div>
 			<fieldset class="flex flex-col gap-2">
-				<legend class="mb-1.5 text-sm font-medium">Add to</legend>
+				<legend class="mb-1.5 {FIELD_LABEL}">Add to</legend>
 				{#each choices as choice, i (choice.label)}
 					<div class="flex items-center gap-3">
 						<input id="new-field-reach-{i}" type="radio" name="new-field-reach" value={i} bind:group={reach} class={RADIO} />
@@ -119,7 +120,7 @@
 				{/each}
 			</fieldset>
 			<Dialog.Footer>
-				<Button type="button" variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+				<Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
 				<UnavailableButton type="submit" unavailable={blocked}>Add field</UnavailableButton>
 			</Dialog.Footer>
 		</form>

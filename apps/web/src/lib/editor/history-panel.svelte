@@ -93,7 +93,7 @@
 		<h2 id="history" class={PANEL_TITLE}>History</h2>
 		<Button variant="ghost" size="icon" aria-label="Close history" onclick={onclose}><XIcon /></Button>
 	</div>
-	<div class="{PANEL_BODY} flex-1 gap-8">
+	<div class="{PANEL_BODY} flex-1">
 		<section aria-labelledby="history-session" class="flex min-h-0 flex-col gap-3">
 			<h3 id="history-session" class="text-fg-muted {EYEBROW}">This session</h3>
 			{#if rows.length <= 1}

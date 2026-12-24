@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
 	import { WORLD_SIDE_M } from '@map/doc';
+	import ClippedText from '../components/clipped-text.svelte';
 	import * as AlertDialog from '../components/ui/alert-dialog/index.js';
 	import { Button } from '../components/ui/button/index.js';
 	import { notify } from '../notify';
@@ -23,6 +24,7 @@
 	const KEY_LEAP = 10;
 	/** How far past the canvas a grip may stand and still be drawn. */
 	const OFF_CANVAS_PX = 24;
+	const RESIZE_WORLD = 'Drag to resize the world';
 	const SIDES: Record<string, string> = { '-1,0': 'West', '1,0': 'East', '0,-1': 'North', '0,1': 'South' };
 
 	let host = $state<HTMLDivElement>();
@@ -129,7 +131,10 @@
 			</svg>
 		{/if}
 		{#each grips as { grip, key, at } (key)}
+			<ClippedText text={RESIZE_WORLD} always>
+				{#snippet element({ reveal })}
 			<div
+				{@attach reveal}
 				role="slider"
 				tabindex="0"
 				aria-label="{SIDES[key]} edge"
@@ -149,6 +154,8 @@
 				onpointerleave={() => (hovered = false)}
 				onkeydown={(event) => onkeydown(event, grip)}
 			></div>
+				{/snippet}
+			</ClippedText>
 		{/each}
 		{#if moving}
 			<div
@@ -177,7 +184,7 @@
 			<AlertDialog.Title>Resize the world?</AlertDialog.Title>
 			<AlertDialog.Description>
 				{#if edges.asked}
-					The new edges leave {cutOffWords(edges.asked.cut)} outside the world. They are hidden, not deleted, and come back if the edges move out again.
+					{cutOffWords(edges.asked.cut)} will be outside the world. They will be hidden, and will return if you make the world larger again.
 				{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>

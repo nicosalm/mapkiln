@@ -2,16 +2,22 @@ import { FLAG_SYMBOL_GROUPS, STYLE_PACKS } from '@map/packs';
 import { flagSymbolArt } from '@map/packs/flag-symbols';
 import { FLAG_LAYOUT_GROUPS, flagLayout, flagPixels } from '@map/scene';
 import { describe, expect, it } from 'vitest';
-import { contrast, rgbOf } from '../theme/contrast';
+import { apart } from '../testing/color-vision';
+import { rgbOf } from '../theme/contrast';
 import {
+	firstOf,
 	flagColorHex,
-	flagColorName,
 	flagColors,
 	flagDrawing,
+	isSeenOn,
 	layoutGroupOf,
+	PLAIN_FLAG,
 	randomLook,
+	realmColors,
+	sameFlag,
 	symbolColorFor,
 	symbolGroupOf,
+	withFirst,
 } from './flags';
 
 const SCHEMES = ['light', 'dark'] as const;
@@ -26,7 +32,9 @@ function numbers(seed: number): () => number {
 	};
 }
 const TRIES = 2_000;
-const looks = Array.from({ length: TRIES }, (_, seed) => randomLook(atlas, numbers(seed * 7_919)));
+const looks = Array.from({ length: TRIES }, (_, seed) =>
+	randomLook({ color: 1 + (seed % 8), flag: PLAIN_FLAG }, atlas, numbers(seed * 7_919)),
+);
 const SYMBOLS = FLAG_SYMBOL_GROUPS.flatMap(({ symbols }) => symbols);
 
 describe('the symbols a flag may bear', () => {
@@ -59,34 +67,67 @@ describe('the symbols a flag may bear', () => {
 });
 
 describe('a flag’s colors', () => {
-	it('are the style’s own in every style and scheme, each with a name', () => {
-		for (const style of STYLE_PACKS) {
-			for (const color of flagColors(style)) {
-				expect(flagColorName(color)).toMatch(/^[A-Z]/);
-				for (const scheme of SCHEMES)
-					expect(flagColorHex(color, style, scheme)).toMatch(/^#[0-9a-f]{6}$/);
+	/** Two colors this far apart in OKLab, times 100, are told apart at a glance. */
+	const AT_A_GLANCE = 6.5;
+	const REALM_ROW = 10;
+
+	it.each(STYLE_PACKS.flatMap((style) => SCHEMES.map((scheme) => ({ style, scheme }))))(
+		'are the realm colors, white and black, then twenty more, in $style.id by $scheme',
+		({ style, scheme }) => {
+			const offered = flagColors(style, scheme);
+			expect(offered).toHaveLength(30);
+			expect(new Set(offered.map(({ name }) => name)).size).toBe(30);
+			expect(offered.slice(0, REALM_ROW).map(({ color }) => color)).toEqual([
+				...realmColors(style, scheme).map(({ color }) => color),
+				'white',
+				'black',
+			]);
+			for (const [index, one] of offered.entries()) {
+				expect(one.hex).toBe(flagColorHex(one.color, style, scheme));
+				// The realm colors are held apart as they lie on the map, by the styles' own tests.
+				for (const other of offered.slice(Math.max(index + 1, REALM_ROW)))
+					expect(
+						apart('normal', rgbOf(one.hex), rgbOf(other.hex)),
+						`${one.name} and ${other.name}`,
+					).toBeGreaterThan(AT_A_GLANCE);
 			}
-			// A color from a style with more of them is still drawn.
-			expect(flagColorHex(60, style, 'light')).toMatch(/^#[0-9a-f]{6}$/);
-		}
+		},
+	);
+
+	it('are drawn where they come from a style with more of them', () => {
+		expect(flagColorHex(60, atlas, 'light')).toMatch(/^#[0-9a-f]{6}$/);
+	});
+
+	it('begin with the realm’s: a realm color is given to both, and any other to the flag alone', () => {
+		const plain = { color: 1, flag: PLAIN_FLAG };
+		expect(firstOf(plain)).toBe(1);
+		const red = withFirst(plain, '#ce2324');
+		expect([red.color, firstOf(red)]).toEqual([1, '#ce2324']);
+		const teal = withFirst(red, 4);
+		expect([teal.color, firstOf(teal)]).toEqual([4, 4]);
+		expect(sameFlag(teal.flag, PLAIN_FLAG)).toBe(true);
 	});
 });
 
 describe('a flag made at random', () => {
-	it('never sets two of its colors alike, nor a symbol in a color it lies on', () => {
+	it('keeps its realm’s color, and a first color of its own', () => {
+		for (const [seed, look] of looks.entries()) {
+			expect(look.color).toBe(1 + (seed % 8));
+			expect(look.flag.first).toBeUndefined();
+		}
+		const own = { color: 3, flag: { ...PLAIN_FLAG, first: '#ce2324' as const } };
+		expect(randomLook(own, atlas, numbers(5))).toMatchObject({
+			color: 3,
+			flag: { first: '#ce2324' },
+		});
+	});
+
+	it('never sets two of its colors alike, nor a symbol in a color not seen on its first', () => {
 		for (const look of looks) {
-			const shown = [look.color, look.flag.second, look.flag.third];
-			expect(new Set(shown).size).toBe(3);
-			const { symbol } = look.flag;
-			if (!symbol) continue;
-			expect(shown.slice(0, flagLayout(look.flag.layout).colors)).not.toContain(symbol.color);
-			for (const field of shown.slice(0, 1)) {
-				const [ink, ground] = [symbol.color, field].map((each) =>
-					rgbOf(flagColorHex(each, atlas, 'light')),
-				);
-				if (!ink || !ground) throw new Error('A color is missing');
-				expect(contrast(ink, ground)).toBeGreaterThan(1.4);
-			}
+			const { second, third, symbol } = look.flag;
+			expect(new Set([firstOf(look), second, third]).size).toBe(3);
+			if (symbol && flagLayout(look.flag.layout).colors === 1)
+				expect(isSeenOn(symbol.color, firstOf(look), atlas)).toBe(true);
 		}
 	});
 
@@ -118,11 +159,11 @@ describe('the builder', () => {
 	});
 
 	it('colors a new symbol so that it is seen on every color the layout shows', () => {
-		const look = {
-			color: 1,
-			flag: { layout: 'three-bars', second: 'white', third: 'black' } as const,
-		};
-		expect(symbolColorFor(look)).toBe(2);
-		expect(symbolColorFor({ ...look, flag: { ...look.flag, layout: 'plain' } })).toBe('white');
+		const flag = { layout: 'three-bars', second: 'white', third: '#ccd1d8' } as const;
+		expect(symbolColorFor({ color: 1, flag }, atlas)).toBe('black');
+		expect(symbolColorFor({ color: 1, flag: { ...flag, layout: 'plain' } }, atlas)).toBe('white');
+		// Told by how it looks, not by what it is kept as.
+		const pale = { ...flag, layout: 'plain', first: '#f6f4ef' } as const;
+		expect(symbolColorFor({ color: 1, flag: pale }, atlas)).toBe('black');
 	});
 });

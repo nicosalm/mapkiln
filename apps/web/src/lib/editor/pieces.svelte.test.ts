@@ -2,6 +2,7 @@
 // another person's hand.
 import '../../routes/layout.css';
 import { paintPolity, removeEntity } from '@map/doc';
+import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -282,6 +283,42 @@ describe('a piece on the canvas', () => {
 		editor.changeBarType();
 		await page.getByRole('menuitemradio', { name: 'Dragon' }).click();
 		expect(recordOf(editor, id)).toMatchObject({ classId: 'dragon', ...HERE });
+	});
+
+	it('takes the color its realm is given from the realm’s own bar, as one undo step', async () => {
+		const { editor, id } = await canvas();
+		editor.colorPiece(id, { realm: 'e_west' });
+		editor.select('e_west');
+		const steps = editor.history.steps.length;
+		await page.getByRole('button', { name: 'Color', exact: true }).click();
+		await expect.element(page.getByRole('menuitemradio', { name: 'Violet' })).toBeChecked();
+		await page.getByRole('menuitemradio', { name: 'Teal' }).click();
+		expect(editor.polities[0]?.color).toBe(4);
+		expect(editor.allegianceOf(id)?.color).toBe(4);
+		expect(editor.history.steps.length).toBe(steps + 1);
+	});
+
+	it('takes a realm’s color from its bar by joining the realm, and white or black by leaving it', async () => {
+		const { editor, id } = await canvas();
+		editor.select(id);
+		const steps = editor.history.steps.length;
+		const pick = async (name: string) => {
+			await page.getByRole('button', { name: 'Color', exact: true }).click();
+			await page.getByRole('menuitemradio', { name }).click();
+		};
+		await pick('Westmark');
+		expect(editor.allegianceOf(id)?.id).toBe('e_west');
+		await pick('Black');
+		expect([editor.allegianceOf(id), recordOf(editor, id)?.tone]).toEqual([undefined, 'dark']);
+		expect(editor.history.steps.length).toBe(steps + 2);
+		await page.getByRole('button', { name: 'Color', exact: true }).click();
+		await expect.element(page.getByRole('menuitemradio', { name: 'Black' })).toBeChecked();
+		expect(
+			(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
+		).toEqual([]);
+		await userEvent.keyboard('{Escape}');
+		editor.undo();
+		expect(editor.allegianceOf(id)?.id).toBe('e_west');
 	});
 
 	it('is carried by the keyboard: Enter picks up the selected piece, the arrows carry it, Enter puts it down', async () => {

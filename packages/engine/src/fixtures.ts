@@ -4,6 +4,7 @@
 import { cosSin } from '@map/shared';
 import type { AreaOp } from './areas';
 import type { WorldLayers } from './derive';
+import type { PieceFeature } from './pieces';
 import { type EntitySeed, SEEDED_TYPES } from './places';
 import { POINT_ANCHORS, type PointAnchor, type PointFeature } from './points';
 import { SeededRandom as Random } from './random';
@@ -629,6 +630,43 @@ export function scatteredZones(count: number): Zone[] {
 	});
 }
 
+/** The classes of piece the fixtures stand on the map, in turn. */
+const PIECE_CLASSES = ['traveler', 'party', 'leader', 'army', 'fleet', 'enemy', 'dragon'] as const;
+/** Pieces are put down in groups of this many, nearer to each other than they can be drawn. */
+const PIECES_IN_GROUP = 5;
+const PIECES_APART_M = 30_000;
+/** Of every so many pieces one belongs to no realm. */
+const REALMLESS_EVERY = 4;
+
+/**
+ * Pieces of every class in turn, in groups spread evenly over the fixtures' extent. The pieces of a
+ * group cover each other where they are put, as armies met for a battle do, so each derive has to
+ * stand them apart.
+ */
+export function scatteredPieces(count: number, polities: readonly Polity[]): PieceFeature[] {
+	const width = FIXTURE_EXTENT.maxX - FIXTURE_EXTENT.minX;
+	const height = FIXTURE_EXTENT.maxY - FIXTURE_EXTENT.minY;
+	const groups = Math.ceil(count / PIECES_IN_GROUP);
+	const columns = Math.ceil(Math.sqrt((groups * width) / height));
+	const rows = Math.ceil(groups / columns);
+	const onGrid = (meters: number) =>
+		Math.round(meters / FIXTURE_FRAME.quantumM) * FIXTURE_FRAME.quantumM;
+	return Array.from({ length: count }, (_, k) => {
+		const group = Math.floor(k / PIECES_IN_GROUP);
+		const [east, south] = cosSin(((k % PIECES_IN_GROUP) / PIECES_IN_GROUP) * Math.PI * 2);
+		const cx = FIXTURE_EXTENT.minX + (((group % columns) + HALF) / columns) * width;
+		const cy = FIXTURE_EXTENT.minY + ((Math.floor(group / columns) + HALF) / rows) * height;
+		const color = k % REALMLESS_EVERY === 0 ? undefined : polities[group % polities.length]?.color;
+		return {
+			id: `piece_${k}`,
+			classId: PIECE_CLASSES[k % PIECE_CLASSES.length] ?? 'traveler',
+			x: onGrid(cx + east * PIECES_APART_M),
+			y: onGrid(cy + south * PIECES_APART_M),
+			...(color === undefined ? {} : { color }),
+		};
+	});
+}
+
 /** Where the timings make their edits on a world. */
 export interface TimedSpots {
 	/** Where a stroke reaches out to sea from the south coast. */
@@ -651,14 +689,17 @@ export interface TimedWorld {
 	points: PointFeature[];
 	/** One in every `NAMED_ROAD_EVERY` is named by an entity of its own. */
 	routes: RouteFeature[];
+	pieces: PieceFeature[];
+	/** The realms with a flag, by their ids: all of them. */
+	flagged: string[];
 	/** What each named thing is called, by its id. */
 	names: Record<string, string>;
 	spots: TimedSpots;
 }
 
 /** What a typical world holds, and as much as the heavy reference world is to hold (PLAN D39). */
-const TYPICAL_HOLDS = { names: 40, zones: 8, settlements: 40, routes: 12 };
-const HEAVY_HOLDS = { names: 600, zones: 60, settlements: 1_500, routes: 1_000 };
+const TYPICAL_HOLDS = { names: 40, zones: 8, settlements: 40, routes: 12, pieces: 20 };
+const HEAVY_HOLDS = { names: 600, zones: 60, settlements: 1_500, routes: 1_000, pieces: 200 };
 const HEAVY_STROKES = 1_000;
 /** Realms on the heavy world: a grid of them, so borders cross the whole continent. */
 const HEAVY_REALMS = { columns: 4, rows: 3 };
@@ -673,6 +714,16 @@ const TIMED_NAMES = [
 	'Gullhaven',
 	'Oldstones',
 	'Brackwater',
+];
+/** What their pieces are called: longer, as people name those, so that many are set in two lines. */
+const TIMED_PIECE_NAMES = [
+	'The Third Legion',
+	'Captain Ysolde Marsh',
+	'Ashfang',
+	'Goblins of the Underpass',
+	'The Gilded Fleet',
+	'Wandering Monks',
+	'Old Aldric',
 ];
 /** The settlements a timing puts on a world already open, named alongside the rest. */
 export const TIMED_PUT_IDS = ['perf_point_0', 'perf_point_1'];
@@ -690,6 +741,7 @@ function timedWorld(
 		k % NAMED_ROAD_EVERY === 0 ? { ...route, entityId: `road_${route.id}` } : route,
 	);
 	const zones = scatteredZones(holds.zones);
+	const pieces = scatteredPieces(holds.pieces, polities);
 	const named = [
 		...points.map(({ id }) => id),
 		...TIMED_PUT_IDS,
@@ -706,9 +758,12 @@ function timedWorld(
 		zones,
 		points,
 		routes,
-		names: Object.fromEntries(
-			named.map((id, k) => [id, TIMED_NAMES[k % TIMED_NAMES.length] ?? id]),
-		),
+		pieces,
+		flagged: polities.map(({ id }) => id),
+		names: Object.fromEntries([
+			...named.map((id, k) => [id, TIMED_NAMES[k % TIMED_NAMES.length] ?? id]),
+			...pieces.map(({ id }, k) => [id, TIMED_PIECE_NAMES[k % TIMED_PIECE_NAMES.length] ?? id]),
+		]),
 		spots,
 	};
 }

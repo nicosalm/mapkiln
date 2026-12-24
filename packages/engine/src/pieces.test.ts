@@ -2,6 +2,7 @@ import { atlasStyle, fantasyPack } from '@map/packs';
 import { GLYPH_STRIDE } from '@map/scene';
 import { type FaceId, TYPEFACES } from '@map/text';
 import { testFaces } from '@map/text/testing';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createCaches, type DeriveInput, deriveMap } from './derive';
 import {
@@ -10,7 +11,7 @@ import {
 	archipelagoWorld,
 	FIXTURE_METERS_PER_MM,
 } from './fixtures';
-import type { PieceFeature } from './pieces';
+import { PIECE_LOOKS, PieceCache, type PieceFeature, type PiecesInput, pieceItems } from './pieces';
 import { input } from './test-derive';
 
 const { political, polities } = archipelagoRealms();
@@ -145,5 +146,96 @@ describe('the pieces a map shows', () => {
 			['e_y', 'piece-light'],
 		]);
 		expect(fantasyPack.pieces.classes.some(({ id }) => id === 'zeppelin')).toBe(false);
+	});
+});
+
+describe('pieces kept from the last derive', () => {
+	const NAMES = ['Ashfang', 'The Third Legion', 'Goblins of the Underpass', undefined];
+	/** Near enough that most of them stand apart for each other. */
+	const near = fc.integer({ min: -6, max: 6 }).map((steps) => steps * 10_000);
+	const which = fc.nat({ max: 3 });
+	const largerPieces = {
+		...atlasStyle,
+		pieces: { ...atlasStyle.pieces, sizeMm: atlasStyle.pieces.sizeMm * 1.5 },
+	};
+	/** One thing changed of what the pieces are stood by. */
+	const change = fc.oneof(
+		fc.record({ which, x: near, y: near }),
+		fc.record({ which, classId: fc.constantFrom('army', 'dragon', 'unknown') }),
+		fc.record({ which, color: fc.constantFrom(undefined, 1, 5) }),
+		fc.record({ which, tone: fc.constantFrom('light' as const, 'dark' as const) }),
+		fc.record({ which, name: fc.constantFrom(...NAMES) }),
+		fc.record({ which, hidden: fc.boolean() }),
+		fc.record({ which, gone: fc.boolean() }),
+		fc.record({ look: fc.constantFrom(...PIECE_LOOKS) }),
+		fc.record({ style: fc.constantFrom(atlasStyle, largerPieces) }),
+		fc.record({ typeface: fc.constantFrom(...TYPEFACES) }),
+		fc.record({ faced: fc.boolean() }),
+		fc.record({ slope: fc.constantFrom(0, 0.002) }),
+	);
+	type Change = Partial<
+		PieceFeature &
+			Pick<PiecesInput, 'look' | 'style' | 'typeface'> &
+			Record<'which' | 'slope', number>
+	> & { name?: string; hidden?: boolean; gone?: boolean; faced?: boolean };
+
+	it('stand as pieces do that are stood afresh, whatever changed in between', async () => {
+		const faces = await testFaces();
+		fc.assert(
+			fc.property(fc.array(change, { minLength: 1, maxLength: 14 }), (changes) => {
+				const cache = new PieceCache();
+				const whole: Change = {
+					look: 'carved',
+					style: atlasStyle,
+					typeface: 'sans',
+					faced: true,
+					slope: 0,
+				};
+				const each: Change[] = [0, 1, 2, 3].map((k) => ({
+					classId: 'army',
+					x: k * 10_000,
+					y: 0,
+					name: NAMES[k],
+				}));
+				for (const { which: k, ...changed } of changes as Change[]) {
+					Object.assign(k === undefined ? whole : (each[k] as Change), changed);
+					const there = each.flatMap((piece, i) =>
+						piece.gone ? [] : [{ ...piece, id: `e_${i}` }],
+					);
+					const given = {
+						pieces: there.map(({ id, classId = '', x = 0, y = 0, color, tone }) => ({
+							id,
+							classId,
+							x,
+							y,
+							...(color === undefined ? {} : { color }),
+							...(tone ? { tone } : {}),
+						})),
+						names: Object.fromEntries(there.flatMap(({ id, name }) => (name ? [[id, name]] : []))),
+						labels: Object.fromEntries(
+							there.flatMap(({ id, hidden }) => (hidden ? [[id, { hidden }]] : [])),
+						),
+						classes: fantasyPack.pieces.classes,
+						look: whole.look ?? 'carved',
+						style: whole.style ?? atlasStyle,
+						typeface: whole.typeface ?? 'sans',
+						metersPerMm: FIXTURE_METERS_PER_MM,
+						...(whole.faced ? { faces } : {}),
+					} satisfies PiecesInput;
+					const ground = { heightAt: (x: number) => x * (whole.slope ?? 0), liftPerM: 20 };
+					expect(pieceItems(given, ground, cache)).toEqual(pieceItems(given, ground));
+				}
+			}),
+		);
+	});
+
+	it('are the very ones they were after an edit that leaves them alone, and are stood again after one that does not', async () => {
+		const caches = createCaches();
+		const before = deriveMap(await world({ pieces: PIECES }), caches).scene.pieces;
+		const elsewhere = await world({ pieces: structuredClone(PIECES), points: points.slice(1) });
+		expect(deriveMap(elsewhere, caches).scene.pieces).toBe(before);
+		expect(caches.pieces.worked).toBe(1);
+		deriveMap(await world({ pieces: PIECES.slice(1) }), caches);
+		expect(caches.pieces.worked).toBe(2);
 	});
 });

@@ -8,20 +8,26 @@
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { TEXT_LINK } from '../styles/type.js';
 	import type { Editor } from './editor.svelte';
 	import { KEYS_LABEL, keyGroups } from './key-list';
 	import KeyList from './key-list.svelte';
 
 	let { open = $bindable(false), editor }: { open?: boolean; editor: Editor } = $props();
 
+	let frame = $state<HTMLElement | null>(null);
 	const HELP_PATH = '/help';
 	const groups = $derived(keyGroups(editor.content, !editor.readOnly));
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content showCloseButton={false} class="{PANEL} max-h-[90dvh] gap-0 p-0 ring-0 sm:max-w-2xl lg:max-w-5xl">
-		<div class="{PANEL_HEADER} shrink-0">
-			<Dialog.Title class={PANEL_TITLE}>{KEYS_LABEL}</Dialog.Title>
+	<Dialog.Content showCloseButton={false} class="{PANEL} max-h-[90dvh] shadow-dialog gap-0 p-0 ring-0 sm:max-w-2xl lg:max-w-5xl" bind:ref={frame} onOpenAutoFocus={(event) => {
+		// To the list, not its close button, which lit up as if to be pressed.
+		event.preventDefault();
+		frame?.focus();
+	}}>
+		<div class="{PANEL_HEADER} shrink-0 pl-4">
+			<Dialog.Title bar={false} class={PANEL_TITLE}>{KEYS_LABEL}</Dialog.Title>
 			<Dialog.Close>
 				{#snippet child({ props })}
 					<Button {...props} variant="ghost" size="icon" aria-label="Close"><XIcon /></Button>
@@ -29,10 +35,10 @@
 			</Dialog.Close>
 		</div>
 		<Dialog.Description class="sr-only">The editor’s keyboard shortcuts.</Dialog.Description>
-		<div class="{PANEL_BODY} text-sm">
+		<div class="{PANEL_BODY} p-4 text-sm">
 			<KeyList {groups} class="sm:columns-2 lg:columns-3" />
 			<a
-				class="focus-visible:ring-focus-ring/50 self-start rounded-sm underline decoration-1 underline-offset-4 outline-none focus-visible:ring-3"
+				class="{TEXT_LINK} self-start"
 				href={HELP_PATH}
 				target="_blank"
 				rel="noopener"

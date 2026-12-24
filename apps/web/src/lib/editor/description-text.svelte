@@ -26,8 +26,8 @@
 	} = $props();
 
 	const blocks = $derived(readDescription(parts));
-	/** The space between blocks: a line's worth as a page sets it, half that at a glance. */
-	const blocksGap = $derived(compact ? 'space-y-1' : 'space-y-3');
+	/** The space between blocks. A page parts its paragraphs by a line, as the blank line between them is while they are written. */
+	const blocksGap = $derived(compact ? 'space-y-1' : 'space-y-3 [&>p+p]:mt-[1lh]');
 </script>
 
 <!-- Each inline snippet is one line: a space between tags would show between words. -->

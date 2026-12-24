@@ -38,7 +38,7 @@
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, goesWithName, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
 	import { isOutlineOrder, KeptRows, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
-	import { ROUND_OUT_LABEL } from './round-out';
+	import { ROUND_OUT_HINT, ROUND_OUT_LABEL } from './round-out';
 	import { roundOutOf } from './round-out.svelte';
 	import { formatDistance } from './scale';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -458,6 +458,7 @@
 					<ToolButton
 						bind:ref={roundOut.opener}
 						label={ROUND_OUT_LABEL}
+						hint={ROUND_OUT_HINT}
 						icon={ListChecksIcon}
 						side="bottom"
 						pressed={roundOut.open}
@@ -488,7 +489,7 @@
 			</div>
 		</div>
 		{#if searching}
-			<search class="shrink-0 border-b p-2">
+			<search class="shrink-0 border-b px-3 py-2">
 				<InputGroup.Root class="h-8!">
 					<InputGroup.Input
 						bind:ref={searchField}
@@ -503,7 +504,8 @@
 				</InputGroup.Root>
 			</search>
 		{/if}
-		<div class={PANEL_BODY} bind:this={body}>
+		<!-- Its lists stand closer than a panel's settings do, so that more names show. -->
+		<div class="{PANEL_BODY} gap-5!" bind:this={body}>
 			<p class={['text-fg-muted text-sm', !(wanted.length > 0 && sections.length === 0 && unplaced.length === 0) && 'sr-only']} role="status">
 				{#if wanted.length > 0 && sections.length === 0 && unplaced.length === 0}Nothing matches “{wanted}”.{/if}
 			</p>
@@ -525,9 +527,9 @@
 					</h3>
 					<p class="text-fg-muted text-xs">
 						{#if editor.canEdit}
-							The places with these names were removed from the map. Click Place or Paint to put a name back on the map, or remove it.
+							These names have nothing on the map to stand on. Place or paint them again, or remove them.
 						{:else}
-							The places with these names were removed from the map.
+							These names have nothing on the map to stand on.
 						{/if}
 					</p>
 					<ul class="flex flex-col gap-1">
@@ -542,7 +544,7 @@
 									</ClippedText>
 								</div>
 								<span class="text-fg-muted text-xs">
-									No {editor.nounOfEntity(entity)} where it was.
+									The {editor.nounOfEntity(entity)} is no longer on the map.
 								</span>
 								{#if editor.canEdit}
 									<div class="flex items-center gap-1">

@@ -1,7 +1,7 @@
 // The pieces' pictures before they are lit (PLAN D161): for each pixel which way the piece faces,
 // how much of the sky it sees, how near it lies and what part of the piece it is. They are baked
 // once from the solids (`bake.ts`) into one small file, which the app reads as it reads its faces.
-import { strFromU8, unzlibSync } from 'fflate';
+import { strFromU8 } from 'fflate';
 import { PICTURE, SILHOUETTE } from './camera';
 
 /** One piece's picture, `PICTURE.sidePx` a side: a byte to a pixel in each. */
@@ -24,7 +24,10 @@ export interface PieceArt {
 export const PLANES = ['cover', 'east', 'up', 'open', 'near', 'part'] as const;
 
 /** Every piece's picture, by `artKey`. */
-export type PieceArtSet = ReadonlyMap<string, PieceArt>;
+export interface PieceArtSet {
+	readonly keys: readonly string[];
+	get(key: string): PieceArt | undefined;
+}
 
 export const artKey = (shape: string, look: string) => `${look}/${shape}`;
 
@@ -34,26 +37,52 @@ export const PICTURE_BYTES = PLANES.length * PLANE_BYTES + SILHOUETTE_BYTES;
 /** The file opens with how long its list of keys is, in this many bytes. */
 export const HEAD_BYTES = 4;
 
-/** Reads the file `bake.ts` writes. Each byte in it is what it adds to the one before it in its row. */
-export function readPieceArt(file: Uint8Array): PieceArtSet {
-	const bytes = unzlibSync(file);
-	const listed = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
-	const keys = JSON.parse(strFromU8(bytes.subarray(HEAD_BYTES, HEAD_BYTES + listed))) as string[];
-	let at = HEAD_BYTES + listed;
-	const next = (length: number, side: number) => {
-		const plane = bytes.slice(at, at + length);
-		at += length;
-		for (let i = 0; i < length; i++) {
-			if (i % side !== 0) plane[i] = (plane[i] ?? 0) + (plane[i - 1] ?? 0);
+/** The pictures of a file, each made ready when it is first asked for: a map shows few of them. */
+class PieceArtFile implements PieceArtSet {
+	readonly #ready = new Map<string, PieceArt>();
+
+	constructor(
+		readonly keys: readonly string[],
+		/** The file from its first picture on. */
+		private readonly bytes: Uint8Array,
+	) {}
+
+	get(key: string): PieceArt | undefined {
+		const ready = this.#ready.get(key);
+		if (ready) return ready;
+		const index = this.keys.indexOf(key);
+		if (index < 0) return undefined;
+		const art = this.#read(index * PICTURE_BYTES);
+		this.#ready.set(key, art);
+		return art;
+	}
+
+	#read(from: number): PieceArt {
+		const planes = Object.fromEntries(
+			PLANES.map((name, plane) => [name, this.#plane(from + plane * PLANE_BYTES, PICTURE.sidePx)]),
+		) as Record<(typeof PLANES)[number], Uint8Array>;
+		const silhouette = this.#plane(from + PLANES.length * PLANE_BYTES, SILHOUETTE.sidePx);
+		return { ...planes, silhouette };
+	}
+
+	/** A plane as it was baked: the file keeps each byte as what it adds to the one before it in its row. */
+	#plane(from: number, side: number): Uint8Array {
+		const plane = new Uint8Array(side * side);
+		for (let row = 0; row < side; row++) {
+			let value = 0;
+			for (let at = row * side; at < (row + 1) * side; at++) {
+				value += this.bytes[from + at] as number;
+				plane[at] = value;
+			}
 		}
 		return plane;
-	};
-	return new Map(
-		keys.map((key) => {
-			const planes = Object.fromEntries(
-				PLANES.map((name) => [name, next(PLANE_BYTES, PICTURE.sidePx)]),
-			) as Record<(typeof PLANES)[number], Uint8Array>;
-			return [key, { ...planes, silhouette: next(SILHOUETTE_BYTES, SILHOUETTE.sidePx) }];
-		}),
-	);
+	}
+}
+
+/** Reads the file `bake.ts` writes, inflated by whoever fetched it: a browser does that off the page's thread. */
+export function readPieceArt(inflated: Uint8Array): PieceArtSet {
+	const listed = new DataView(inflated.buffer, inflated.byteOffset).getUint32(0);
+	const pictures = HEAD_BYTES + listed;
+	const keys = JSON.parse(strFromU8(inflated.subarray(HEAD_BYTES, pictures))) as string[];
+	return new PieceArtFile(keys, inflated.subarray(pictures));
 }

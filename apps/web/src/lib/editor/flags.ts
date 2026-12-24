@@ -1,7 +1,7 @@
 // Flags as the editor draws and makes them (PLAN D160): a realm's colors looked up in the style, its
 // symbols' pixels read when a flag that bears one is first shown, and one made at random.
 import type { Flag, FlagColor } from '@map/doc';
-import { FLAG_SYMBOL_GROUPS, type StylePack } from '@map/packs';
+import { FLAG_PALETTE, FLAG_SYMBOL_GROUPS, type StylePack } from '@map/packs';
 import {
 	type ColorScheme,
 	FLAG_ARRANGEMENTS,
@@ -14,8 +14,9 @@ import {
 	type FlagSymbolArt,
 	flagLayout,
 } from '@map/scene';
+import { contrast } from '../theme/contrast';
 
-/** A flag as it is drawn and made: its realm's own color, which is its first, and the rest of it. */
+/** A flag as it is drawn: its realm's color, which its first follows unless it has one of its own, and the flag. */
 export interface FlagLook {
 	color: number;
 	flag: Flag;
@@ -26,23 +27,61 @@ export const PLAIN_FLAG: Flag = { layout: 'plain', second: 'white', third: 'blac
 
 /** The white and the black of a flag are the same in every style and scheme. */
 const NEUTRALS = { white: '#f6f4ee', black: '#23262b' } as const;
-const NEUTRAL_NAMES = { white: 'White', black: 'Black' } as const;
-/** What the realm colors are called, in the order a style lists them. */
+type Neutral = keyof typeof NEUTRALS;
+const isNeutral = (color: FlagColor): color is Neutral => color in NEUTRALS;
+/** What the realm colors are called, by the number a style lists each under. */
 const REALM_COLOR_NAMES = ['Rose', 'Amber', 'Violet', 'Teal', 'Blue', 'Rust', 'Orchid', 'Wine'];
+/** The order they are shown in, round the color wheel, the flag's palette under them. */
+const REALM_COLOR_ORDER = ['Wine', 'Rust', 'Amber', 'Teal', 'Blue', 'Violet', 'Orchid', 'Rose'];
 
-/** The colors a flag may have, in the order they are offered: the style's realm colors, then white and black. */
-export function flagColors(style: StylePack): FlagColor[] {
-	return [...style.terrain.realm.colors.map((_, index) => index + 1), 'white', 'black'];
+/** A color as it is offered: what it is kept as, what it is called and what it is drawn in. */
+export interface OfferedColor<Kept extends FlagColor = FlagColor> {
+	color: Kept;
+	name: string;
+	hex: string;
 }
 
-export function flagColorName(color: FlagColor): string {
-	if (typeof color !== 'number') return NEUTRAL_NAMES[color];
-	return REALM_COLOR_NAMES[color - 1] ?? `Color ${color}`;
+/** A flag's first color: its realm's, for as long as it is given none of its own. */
+export const firstOf = ({ color, flag }: FlagLook): FlagColor => flag.first ?? color;
+
+/** The colors a style has for realms, by number. */
+export function realmColors(style: StylePack, scheme: ColorScheme): OfferedColor<number>[] {
+	const place = ({ name }: OfferedColor) => {
+		const at = REALM_COLOR_ORDER.indexOf(name);
+		return at < 0 ? REALM_COLOR_ORDER.length : at;
+	};
+	return style.terrain.realm.colors
+		.map((_, index) => {
+			const color = index + 1;
+			const name = REALM_COLOR_NAMES[index] ?? `Color ${color}`;
+			return { color, name, hex: flagColorHex(color, style, scheme) };
+		})
+		.toSorted((a, b) => place(a) - place(b));
+}
+
+/** Every color a flag is offered: the realm colors, white and black, and under them the flag's own. */
+export function flagColors(style: StylePack, scheme: ColorScheme): OfferedColor[] {
+	return [
+		...realmColors(style, scheme),
+		{ color: 'white', name: 'White', hex: NEUTRALS.white },
+		{ color: 'black', name: 'Black', hex: NEUTRALS.black },
+		...FLAG_PALETTE.map(({ name, hex }) => ({ color: hex, name, hex })),
+	];
+}
+
+/**
+ * A look with its first color changed. A realm color is the realm's own to have, so its land takes it
+ * and the flag goes with it; any other is the flag's alone.
+ */
+export function withFirst({ color, flag }: FlagLook, chosen: FlagColor): FlagLook {
+	if (typeof chosen !== 'number') return { color, flag: { ...flag, first: chosen } };
+	const { first: _, ...following } = flag;
+	return { color: chosen, flag: following };
 }
 
 /** A flag's color in a style and a scheme, as `#rrggbb`: a realm color the style lacks is its first. */
 export function flagColorHex(color: FlagColor, style: StylePack, scheme: ColorScheme): string {
-	if (typeof color !== 'number') return NEUTRALS[color];
+	if (typeof color !== 'number') return isNeutral(color) ? NEUTRALS[color] : color;
 	const { colors } = style.terrain.realm;
 	const role = colors[color - 1] ?? colors[0];
 	return role ? style.palette[scheme][role] : NEUTRALS.black;
@@ -73,16 +112,17 @@ export function symbolArt(): Promise<SymbolArtOf> {
 
 /** A realm's flag as it is drawn, without its symbol until the symbols' pixels are read. */
 export function flagDrawing(
-	{ color, flag }: FlagLook,
+	look: FlagLook,
 	style: StylePack,
 	scheme: ColorScheme,
 	artOf: SymbolArtOf | undefined,
 ): FlagDrawing {
+	const { flag } = look;
 	const hexOf = (each: FlagColor) => rgbOfHex(flagColorHex(each, style, scheme));
 	const art = flag.symbol && artOf?.(flag.symbol.id);
 	return {
 		layout: flag.layout,
-		colors: [hexOf(color), hexOf(flag.second), hexOf(flag.third)],
+		colors: [hexOf(firstOf(look)), hexOf(flag.second), hexOf(flag.third)],
 		...(flag.symbol && art
 			? {
 					symbol: {
@@ -116,38 +156,81 @@ export function symbolGroupOf(id: string | undefined): string {
 	return (own ?? FLAG_SYMBOL_GROUPS[0])?.id ?? '';
 }
 
-/** A symbol is seen on a field when its color is none of those it may lie on. White is tried first. */
-export function symbolColorFor({ color, flag }: FlagLook): FlagColor {
-	const shown = [color, flag.second, flag.third].slice(0, flagLayout(flag.layout).colors);
-	const tried: FlagColor[] = ['white', 'black', 2, 5];
-	return tried.find((each) => !shown.includes(each)) ?? 'white';
+const GOLD = '#f4c423';
+const RED = '#ce2324';
+/** What a mark on a color is drawn in, white or black, by which is seen better on it. */
+export const inkOn = (hex: string): string =>
+	contrast(rgbOfHex(NEUTRALS.white), rgbOfHex(hex)) >
+	contrast(rgbOfHex(NEUTRALS.black), rgbOfHex(hex))
+		? NEUTRALS.white
+		: NEUTRALS.black;
+
+/** What a symbol is tried in, the first that is seen on the flag winning. */
+const SYMBOL_COLORS: readonly FlagColor[] = ['white', 'black', GOLD, RED];
+/** A color this much lighter or darker than another, as WCAG reckons contrast, is plainly seen on it. */
+const SEEN_CONTRAST = 2;
+
+const contrastOf = (a: FlagColor, b: FlagColor, style: StylePack) =>
+	contrast(rgbOfHex(flagColorHex(a, style, 'light')), rgbOfHex(flagColorHex(b, style, 'light')));
+
+/** Whether a color is plainly seen on another. */
+export const isSeenOn = (color: FlagColor, field: FlagColor, style: StylePack): boolean =>
+	contrastOf(color, field, style) >= SEEN_CONTRAST;
+
+/**
+ * A color a symbol is seen in on every color its flag shows. Where none is plainly seen on all of
+ * them, as on white beside black, the one that stands out most.
+ */
+export function symbolColorFor(look: FlagLook, style: StylePack): FlagColor {
+	const { flag } = look;
+	const shown = [firstOf(look), flag.second, flag.third].slice(0, flagLayout(flag.layout).colors);
+	const least = (color: FlagColor) =>
+		Math.min(...shown.map((each) => contrastOf(color, each, style)));
+	return (
+		SYMBOL_COLORS.find((color) => least(color) >= SEEN_CONTRAST) ??
+		SYMBOL_COLORS.reduce((best, color) => (least(color) > least(best) ? color : best))
+	);
 }
 
 /** Of random flags, this share bear a symbol: most real ones are told by their bars alone. */
 const WITH_SYMBOL = 0.45;
-/** Of random second colors, this share are white or black, which part any two others well. */
-const NEUTRAL_SECOND = 0.7;
+/** Of random second colors, this share are white, gold or black, which part any two others well. */
+const PARTING_SECOND = 0.7;
+const PARTING: readonly FlagColor[] = ['white', 'white', GOLD, 'black'];
+/** Two colors side by side on a random flag are at least this far apart, over red, green and blue of 255. */
+const LEAST_APART = 110;
+
+const apart = (a: FlagColor, b: FlagColor, style: StylePack) => {
+	const [one, other] = [a, b].map((color) => rgbOfHex(flagColorHex(color, style, 'light')));
+	return one && other ? Math.hypot(...one.map((channel, k) => channel - (other[k] ?? 0))) : 0;
+};
 
 /**
- * A flag at random. A group of layouts is drawn first and a layout from it, so that bars, columns
- * and diagonals come up as often as each other; no two neighboring colors are alike; and a symbol
- * is left off a layout too busy to carry one.
+ * The rest of a flag at random, about its first color, which stays as it is: its realm's, or its own.
+ * A group of layouts is drawn first and a layout from it, so that bars, columns and diagonals come up
+ * as often as each other; no two of its colors are alike; and a symbol is left off a layout too busy to
+ * carry one.
  */
-export function randomLook(style: StylePack, random: () => number = Math.random): FlagLook {
+export function randomLook(
+	{ color, flag: { first } }: FlagLook,
+	style: StylePack,
+	random: () => number = Math.random,
+): FlagLook {
 	const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)] as T;
 	const layout = pick(layoutsOf(pick(FLAG_LAYOUT_GROUPS)));
-	const realmColors = flagColors(style).filter((each) => typeof each === 'number');
-	const color = pick(realmColors);
-	const others = realmColors.filter((each) => each !== color);
-	const second: FlagColor =
-		random() < NEUTRAL_SECOND ? pick(['white', 'white', 'black']) : pick(others);
-	const third = pick(
-		([...others, 'white', 'black'] as FlagColor[]).filter(
-			(each) => each !== second && each !== color,
-		),
-	);
-	const look: FlagLook = { color, flag: { layout: layout.id, second, third } };
-	if (BUSY_LAYOUTS.has(layout.id) || random() >= WITH_SYMBOL) return look;
+	const own = first ?? color;
+	const clearOf = (from: readonly FlagColor[], ...others: FlagColor[]) =>
+		from.filter((each) => others.every((other) => apart(each, other, style) >= LEAST_APART));
+	const offered = flagColors(style, 'light').map((each) => each.color);
+	const second = pick(clearOf(random() < PARTING_SECOND ? PARTING : offered, own));
+	const third = pick(clearOf(offered, own, second));
+	const flag: Flag = {
+		layout: layout.id,
+		...(first === undefined ? {} : { first }),
+		second,
+		third,
+	};
+	if (BUSY_LAYOUTS.has(layout.id) || random() >= WITH_SYMBOL) return { color, flag };
 	const symbol = pick(pick(FLAG_SYMBOL_GROUPS).symbols);
 	const arrangement = pick(
 		FLAG_ARRANGEMENTS.filter(
@@ -157,8 +240,12 @@ export function randomLook(style: StylePack, random: () => number = Math.random)
 	return {
 		color,
 		flag: {
-			...look.flag,
-			symbol: { id: symbol.id, color: symbolColorFor(look), arrangement: arrangement.id },
+			...flag,
+			symbol: {
+				id: symbol.id,
+				color: symbolColorFor({ color, flag }, style),
+				arrangement: arrangement.id,
+			},
 		},
 	};
 }
@@ -175,6 +262,16 @@ const BUSY_LAYOUTS: ReadonlySet<string> = new Set([
 	'saltire',
 ]);
 
-/** Whether two looks draw the same. */
+/** Whether two flags are made the same. */
+export const sameFlag = (a: Flag, b: Flag): boolean =>
+	a.layout === b.layout &&
+	a.first === b.first &&
+	a.second === b.second &&
+	a.third === b.third &&
+	a.symbol?.id === b.symbol?.id &&
+	a.symbol?.color === b.symbol?.color &&
+	a.symbol?.arrangement === b.symbol?.arrangement;
+
+/** Whether two looks are of the same flag on the same color of realm. */
 export const sameLook = (a: FlagLook, b: FlagLook): boolean =>
-	a.color === b.color && JSON.stringify(a.flag) === JSON.stringify(b.flag);
+	a.color === b.color && sameFlag(a.flag, b.flag);

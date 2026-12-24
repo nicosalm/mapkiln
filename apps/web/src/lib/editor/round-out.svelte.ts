@@ -190,14 +190,19 @@ export class RoundOut {
 		return entity ? ACTIONS[issue.kind](this.#editor, entity) : undefined;
 	}
 
-	/** Opens at the first issue. It switches to Places and the Select tool, which show the bar over a selected name. */
+	/**
+	 * Opens at the first issue, once the engine has listed the unnamed things: they stand before
+	 * others, so an issue shown sooner would turn out not to be the first. It switches to Places and
+	 * the Select tool, which show the bar over a selected name.
+	 */
 	show(): void {
 		if (this.#editor.readOnly) return;
 		this.#editor.stage = 'places';
 		this.#editor.tool = 'select';
 		this.#open = true;
 		this.#opening = true;
-		this.#restart();
+		this.#seen = undefined;
+		this.#index = 0;
 	}
 
 	close(): void {

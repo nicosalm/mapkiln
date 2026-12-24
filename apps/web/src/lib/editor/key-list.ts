@@ -60,11 +60,11 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			bound('Zoom in', 'zoomIn'),
 			bound('Zoom out', 'zoomOut'),
 			bound('Fit world', 'fit'),
-			bound('Show the grid as lines, as dots or not at all', 'grid'),
+			bound('Show or change the grid', 'grid'),
 			{ label: 'Pan while held', keys: keyCap('Space') },
 			bound('Find a name', 'find'),
-			bound('Open or close the Details of the name at the pointer, or the one selected', 'details'),
-			bound('Previous Details, in the Outline’s order', 'detailsPrevious'),
+			bound('Open or close Details', 'details'),
+			bound('Previous Details', 'detailsPrevious'),
 			bound('Next Details', 'detailsNext'),
 			bound(KEYS_LABEL, 'keys'),
 		],
@@ -74,7 +74,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 		label: 'Canvas',
 		entries: [
 			{ label: 'Move the pointer', keys: ARROWS },
-			{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
+			{ label: 'Move in larger steps', keys: `${keyCap('Shift')} with an arrow` },
 			{
 				label: editing
 					? 'Select, name, place, draw or measure at the pointer'
@@ -148,7 +148,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 		{
 			id: 'road',
 			label: 'A selected road or trail',
-			entries: [bound('Change to the other', 'barType')],
+			entries: [bound('Switch between road and trail', 'barType')],
 		},
 		{
 			id: 'piece',
@@ -164,7 +164,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			label: 'A bend of a selected route',
 			entries: [
 				{ label: 'Move it', keys: ARROWS },
-				{ label: 'Move it farther', keys: `${keyCap('Shift')} with an arrow` },
+				{ label: 'Move in larger steps', keys: `${keyCap('Shift')} with an arrow` },
 				{ label: 'Remove it', keys: keyCap('Delete') },
 			],
 		},
@@ -175,7 +175,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 				bound('Smaller', 'barSmaller'),
 				bound('Larger', 'barLarger'),
 				bound('Reset size', 'barSize'),
-				bound('Volcano', 'peakShape'),
+				bound('Turn volcano on or off', 'peakShape'),
 				bound('Reset peak', 'barDefault'),
 			],
 		},

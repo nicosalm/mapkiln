@@ -47,6 +47,40 @@ describe('a thing’s Details', () => {
 		expect((await axe.run(document.body, rules)).violations).toEqual([]);
 	});
 
+	// Regression: the field's border and padding pushed the words in and down, and broke their lines anew.
+	it('keeps a description’s words where they were read as editing begins', async () => {
+		const editor = await shown();
+		const sentence = 'The harbor freezes over every winter, and the fleet waits in the sound. ';
+		editor.saveDetails('e_holt', {
+			fields: {},
+			description: [{ text: `${sentence.repeat(3).trim()}\n\n${sentence.trim()}` }],
+		});
+		/** Where each word stands, however the page breaks the text up. */
+		const words = (slot: string) => {
+			const written = document.querySelector(`[data-slot="${slot}"]`);
+			if (!written) return [];
+			const walker = document.createTreeWalker(written, NodeFilter.SHOW_TEXT);
+			const found: { word: string; left: number; top: number }[] = [];
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+				for (const { 0: word, index } of (node.textContent ?? '').matchAll(/\S+/g)) {
+					const range = document.createRange();
+					range.setStart(node, index);
+					range.setEnd(node, index + word.length);
+					const { left, top } = range.getBoundingClientRect();
+					found.push({ word, left: Math.round(left), top: Math.round(top) });
+				}
+			}
+			return found;
+		};
+		await expect.poll(() => words('details-description').length).toBeGreaterThan(0);
+		// Its face may still be on its way, and one drawn in its place is not quite as wide.
+		await document.fonts.ready;
+		const read = words('details-description');
+		await details().getByRole('button', { name: 'Edit', exact: true }).click();
+		await expect.poll(() => words('description-field').length).toBe(read.length);
+		expect(words('description-field')).toEqual(read);
+	});
+
 	// Regression: in a narrow panel the buttons used most of the row, and the name was cut to a few letters.
 	it('puts the name on its own row when the panel is narrow', async () => {
 		await shown();
@@ -342,7 +376,7 @@ describe('a thing’s Details', () => {
 		const dialog = page.getByRole('dialog', { name: 'Add field' });
 		await dialog.getByLabelText('Label').fill('leadership');
 		await expect
-			.element(dialog.getByText('Holt has a field called leadership already.'))
+			.element(dialog.getByText('Holt already has a field called leadership.'))
 			.toBeVisible();
 		await expect
 			.element(dialog.getByRole('button', { name: 'Add field' }))
@@ -364,7 +398,7 @@ describe('a thing’s Details', () => {
 		await expect.element(page.getByRole('dialog', { name: 'Add field' })).not.toBeInTheDocument();
 		await add.hover();
 		await expect
-			.element(page.getByText(`A world holds ${MAX_CUSTOM_FIELDS} fields of its own at most.`))
+			.element(page.getByText(`A world can have up to ${MAX_CUSTOM_FIELDS} custom fields.`))
 			.toBeVisible();
 	});
 

@@ -123,6 +123,9 @@ export interface SheetStyle {
 		gapMm: number;
 		face: FaceStyle;
 		capMm: number;
+		/** A piece's row, taller than a mark's, and how wide its picture is there: smaller than on the map. */
+		pieceRowMm: number;
+		pieceMm: number;
 	};
 }
 

@@ -1,5 +1,6 @@
 // What the renderer does around the shader: it draws only when something changes, only the
 // tiles the canvas shows, and keeps what it has uploaded when only the colors change.
+import { PICTURE, type PieceArt } from '@map/pieces';
 import {
 	type ClimateField,
 	type ColorRole,
@@ -356,6 +357,120 @@ function wholeCanvas(): Promise<{ width: number; height: number; pixels: Uint8Ar
 		});
 	});
 }
+
+describe('pieces', () => {
+	const SIDE_M = TILE_M / 16;
+	const FAR_PX = SIDE_M * 2 * middleOnly.pixelsPerMeter;
+	const plane = (value: number) => new Uint8Array(PICTURE.sidePx ** 2).fill(value);
+	/** A piece that fills its picture and faces whoever looks: one color all over, and no shadow. */
+	const slab: PieceArt = {
+		cover: plane(255),
+		east: plane(128),
+		up: plane(128),
+		open: plane(255),
+		near: plane(128),
+		part: plane(0),
+		silhouette: new Uint8Array(64 ** 2),
+	};
+	const day = { sun: '#ffffff', sky: '#ffffff', stain: { color: '#ffffff', share: 0 } };
+	const pieceStyle = {
+		material: 'glaze',
+		ink: 'symbol' as const,
+		lit: { light: day, dark: { ...day, sun: '#404040', sky: '#404040' } },
+	};
+	const piece = (parts: Partial<PieceItem> = {}): PieceItem => ({
+		id: 'piece/host',
+		provenance: ['host'],
+		key: 'host',
+		x: MIDDLE,
+		y: MIDDLE,
+		heightM: 0,
+		aside: { x: 0, y: 0 },
+		shape: 'pawn',
+		look: 'carved',
+		color: 'realm-5',
+		sizeM: SIDE_M,
+		...parts,
+	});
+	const withPieces = (pieces: PieceItem[], of = scene(0, 0)): Scene => ({
+		...of,
+		pieceStyle,
+		pieces,
+	});
+
+	beforeEach(() => renderer.setPieceArt({ keys: ['carved/pawn'], get: () => slab }));
+
+	it('are drawn as each scene has them: where they stand, in its scheme’s light, and nowhere else', async () => {
+		const own = [piece()];
+		renderer.setScene(withPieces(own), light);
+		renderer.setView(middleOnly);
+		const [here, aside] = await pixelsFromMiddle([0, 0], [FAR_PX, 0]);
+		expect(here).not.toEqual(aside);
+		// The very same pieces in a scene of another scheme, then moved, then gone.
+		renderer.setScene(withPieces(own), light, 'dark');
+		const [byNight] = await pixelsFromMiddle([0, 0]);
+		expect(byNight).not.toEqual(here);
+		const moved = piece({ key: 'moved', x: MIDDLE + SIDE_M * 2 });
+		renderer.setScene(withPieces([moved]), light);
+		expect(await pixelsFromMiddle([0, 0], [FAR_PX, 0])).toEqual([aside, here]);
+		renderer.setScene(withPieces([]), light);
+		expect(await pixelsFromMiddle([0, 0], [FAR_PX, 0])).toEqual([aside, aside]);
+	});
+
+	it('cost no drawing where the view is far from them, and are drawn once it is back', async () => {
+		const away = { ...middleOnly, centerX: MIDDLE + TILE_M };
+		const views = [middleOnly, away, middleOnly, everything, away];
+		const drawsIn = async (pieces: PieceItem[]) => {
+			renderer.setScene(withPieces(pieces), light);
+			const draws: number[] = [];
+			for (const view of views) draws.push(await drawsFor(view));
+			return draws;
+		};
+		const bare = await drawsIn([]);
+		const more = (await drawsIn([piece()])).map((draws, i) => draws - (bare[i] ?? 0));
+		expect(more.map((draws) => draws > 0)).toEqual([true, false, true, true, false]);
+	});
+
+	it('are cut off where a sheet’s frame cuts the map', async () => {
+		const { extent } = scene(0, 0);
+		const cut = { ...extent, maxX: MIDDLE - SIDE_M };
+		const sheet = { bounds: extent, cut, marks: [], labels: [] };
+		const [bare, framed] = [
+			{ ...withPieces([]), sheet },
+			{ ...withPieces([piece()]), sheet },
+		];
+		renderer.setScene(bare, light);
+		renderer.setView(middleOnly);
+		const [outside] = await pixelsFromMiddle([0, 0]);
+		renderer.setScene(framed, light);
+		expect(await pixelsFromMiddle([0, 0])).toEqual([outside]);
+		renderer.setScene(withPieces([piece()]), light);
+		expect(await pixelsFromMiddle([0, 0])).not.toEqual([outside]);
+	});
+
+	it('are drawn in a hand, however far from it they stand', async () => {
+		const far = piece({ x: MIDDLE + TILE_M });
+		renderer.setScene(withPieces([far]), light);
+		renderer.setView(middleOnly);
+		const [ground] = await pixelsFromMiddle([0, 0]);
+		renderer.setHeldPieces([{ item: far, x: MIDDLE, y: MIDDLE, lift: 0 }]);
+		const [held] = await pixelsFromMiddle([0, 0]);
+		expect(held).not.toEqual(ground);
+		renderer.setHeldPieces([]);
+		expect(await pixelsFromMiddle([0, 0])).toEqual([ground]);
+	});
+
+	it('stay on their ground when the world’s edges move and nothing else does', async () => {
+		const own = [piece()];
+		renderer.setScene(withPieces(own), light);
+		renderer.setView(middleOnly);
+		const before = await pixelsFromMiddle([0, 0], [FAR_PX, 0]);
+		const { extent } = scene(0, 0);
+		const wider = { ...scene(0, 0), extent: { ...extent, maxX: extent.maxX + TILE_M } };
+		renderer.setScene(withPieces(own, wider), light);
+		expect(await pixelsFromMiddle([0, 0], [FAR_PX, 0])).toEqual(before);
+	});
+});
 
 describe('marks over the surface', () => {
 	/** A mark as wide as an eighth of the view: a plate of paper under a dot of ink. */
@@ -1209,6 +1324,19 @@ describe('the open sea', () => {
 		} finally {
 			warn.mockRestore();
 		}
+	});
+
+	it('says that everything asked for is drawn, within the frame that draws it', async () => {
+		await frames(SETTLE_FRAMES);
+		renderer.setView(everything);
+		renderer.setScene(scene(0, 0), light);
+		await renderer.nextDrawing();
+		// The canvas keeps no drawing past its frame: read any later, this would be clear.
+		const context = renderer.canvas.getContext('webgl2');
+		const pixel = new Uint8Array(CHANNELS);
+		const { width, height } = renderer.canvas;
+		context?.readPixels(width / 2, height / 2, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel);
+		expect([...pixel.slice(0, 3)]).not.toEqual([0, 0, 0]);
 	});
 
 	it('leaves nothing bound to what it destroys when the renderer goes', async () => {

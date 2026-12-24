@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { fantasyPack, STYLE_PACKS } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -22,7 +23,8 @@ const FROM_EAST = { ...FROM_WEST, x: 0.66 };
  * what the bands of two realms do (`styles.test.ts`), less what shading takes. A token's is less, half of it being its figure.
  */
 const TELLS_APART = 22;
-const art = readPieceArt(readFileSync(new URL('../art/pieces.bin', import.meta.url)));
+const file = inflateSync(readFileSync(new URL('../art/pieces.bin', import.meta.url)));
+const art = readPieceArt(file);
 const own = (shape: string, look: (typeof LOOKS)[number]) =>
 	art.get(artKey(shape, look)) as PieceArt;
 
@@ -47,7 +49,8 @@ describe('the baked pictures', () => {
 
 	it('hold every piece whole, with room at the edge for the line round it', () => {
 		const margin = 5;
-		for (const [key, { cover }] of art) {
+		for (const key of art.keys) {
+			const { cover } = art.get(key) as PieceArt;
 			cover.forEach((covered, i) => {
 				if (covered === 0) return;
 				const [column, row] = [i % SIDE, Math.floor(i / SIDE)];
@@ -124,6 +127,38 @@ describe('a piece’s picture', () => {
 		expect(shade(e.shadow, west)).toBeGreaterThan(shade(e.shadow, east));
 	});
 
+	it('comes out the same whatever the piece was drawn as before', () => {
+		const [style] = STYLE_PACKS;
+		if (!style) throw new Error('No style');
+		const key = artKey('knight', 'token');
+		const usual = pieceDrawing(
+			{ look: 'token', color: 'realm-1' },
+			style.pieces,
+			style.palette.light,
+			'light',
+			FROM_WEST,
+		);
+		const { light } = usual;
+		const drawings = [
+			{ ...usual, color: '#336699' },
+			{ ...usual, raised: '#336699' },
+			{ ...usual, material: 'plate', ink: '#000000' },
+			{ ...usual, material: 'plate', ink: '#336699' },
+			{ ...usual, material: 'wood' },
+			{ ...usual, light: { ...light, toward: FROM_EAST } },
+			{ ...usual, light: { ...light, sun: '#336699' } },
+			{ ...usual, light: { ...light, sky: '#336699' } },
+			{ ...usual, light: { ...light, stain: { color: '#336699', share: 0.5 } } },
+		].flatMap((other) => [usual, other]);
+		// A piece is lit once for all its colors. Art read anew has not been lit before.
+		const drawnBefore = readPieceArt(file).get(key) as PieceArt;
+		drawings.forEach((drawing, i) => {
+			const afresh = piecePicture(readPieceArt(file).get(key) as PieceArt, drawing);
+			const picture = Buffer.from(piecePicture(drawnBefore, drawing));
+			expect(picture.equals(Buffer.from(afresh)), `drawing ${i}`).toBe(true);
+		});
+	});
+
 	it('comes out the same each time', () => {
 		const [style] = STYLE_PACKS;
 		if (!style) throw new Error('No style');
@@ -137,4 +172,34 @@ describe('a piece’s picture', () => {
 		const [once, again] = [1, 2].map(() => piecePicture(own('dragon', 'carved'), drawing));
 		expect(Buffer.from(once ?? []).equals(Buffer.from(again ?? []))).toBe(true);
 	});
+});
+
+describe('a piece’s shadow', () => {
+	/** From one pixel to the next a soft edge changes by less than this, of 255. One cut off ends in a jump. */
+	const SOFT_STEP = 30;
+
+	it.each(LOOKS)(
+		'of a %s one is soft all round, wherever the light is and however wide it is',
+		(look) => {
+			const { silhouette } = own('ship', look);
+			const widest = { ...own('ship', look), silhouette: silhouette.map(() => 255) };
+			const directions = 12;
+			for (let i = 0; i < directions; i++) {
+				const turn = (i / directions) * Math.PI * 2;
+				const toward = { x: Math.cos(turn) * 0.69, y: Math.sin(turn) * 0.69, z: 0.72 };
+				const shadow = pieceShadow(widest, look, toward);
+				const darkAt = (column: number, row: number) => shadow[(row * SIDE + column) * 4 + 3] ?? 0;
+				let steepest = 0;
+				for (let row = 1; row < SIDE; row++) {
+					for (let column = 1; column < SIDE; column++) {
+						const dark = darkAt(column, row);
+						const [west, north] = [darkAt(column - 1, row), darkAt(column, row - 1)];
+						steepest = Math.max(steepest, Math.abs(dark - west), Math.abs(dark - north));
+					}
+				}
+				expect(steepest, `turned ${turn.toFixed(2)}`).toBeLessThan(SOFT_STEP);
+				expect(steepest).toBeGreaterThan(0);
+			}
+		},
+	);
 });

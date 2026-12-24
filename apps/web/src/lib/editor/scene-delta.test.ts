@@ -6,6 +6,7 @@ import {
 	FIXTURE_EXTENT,
 	FIXTURE_FRAME,
 	FIXTURE_METERS_PER_MM,
+	scatteredPieces,
 } from '@map/engine/fixtures';
 import { fantasyPack, inkStyle } from '@map/packs';
 import { describe, expect, it } from 'vitest';
@@ -136,6 +137,31 @@ describe('scene delta, of what is drawn over the surface', { timeout: 60_000 }, 
 		const after = receiver.restore(sent(sender.shrink(roaded))).scene;
 		expect(after.lines?.every((line, k) => line === before.lines?.[k])).toBe(true);
 		expect(after.marks?.every((mark, k) => mark === before.marks?.[k])).toBe(true);
+	});
+
+	it('sends a piece that was carried off, and the pieces that stand as they did by name', () => {
+		const pieces = scatteredPieces(10, []);
+		const [first, ...others] = pieces;
+		if (!first) throw new Error('the fixture has pieces');
+		const stood = deriveMap({ ...input, pieces });
+		const carried = deriveMap({
+			...input,
+			pieces: [{ ...first, x: first.x + 900_000 }, ...others],
+		});
+		const sender = new SceneSender();
+		const receiver = new SceneReceiver();
+		const before = receiver.restore(sent(sender.shrink(stood)));
+		expect(before).toEqual(stood);
+		const next = sender.shrink(carried);
+		const sentWhole = (next.scene.pieces ?? []).flatMap((piece) =>
+			'held' in piece ? [] : piece.provenance,
+		);
+		expect(sentWhole).toContain(first.id);
+		expect(named(next.scene.pieces)).toBeGreaterThan(0);
+		const after = receiver.restore(sent(next));
+		expect(after).toEqual(carried);
+		const kept = after.scene.pieces?.filter((piece) => before.scene.pieces?.includes(piece));
+		expect(kept).toHaveLength(named(next.scene.pieces));
 	});
 
 	it('refuses a line it was never sent', () => {

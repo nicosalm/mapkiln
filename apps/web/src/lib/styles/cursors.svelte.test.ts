@@ -53,10 +53,10 @@ describe('the cursor over a control', () => {
 		expect(cursorOver(page.getByRole('button', { name: 'Undo' }).element())).toBe('not-allowed');
 	});
 
-	it('keeps the text cursor over a name that is renamed where it is read', async () => {
+	it('shows the hand over the world’s name, which opens its details', async () => {
 		await render(PagePart, {
-			props: { component: WorldTitle, props: { name: 'Ashen Fells', onrename: () => {} } },
+			props: { component: WorldTitle, props: { name: 'Ashen Fells', onopen: () => {} } },
 		});
-		expect(cursorOver(page.getByRole('button', { name: 'Ashen Fells' }).element())).toBe('text');
+		expect(cursorOver(page.getByRole('button', { name: 'Ashen Fells' }).element())).toBe(HAND);
 	});
 });

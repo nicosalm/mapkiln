@@ -10,7 +10,7 @@
 	import { untrack } from 'svelte';
 	import type { CommandRootApi } from '#lib/components/ui/command/command.svelte';
 	import * as Command from '#lib/components/ui/command/index.js';
-	import { PANEL } from '../styles/surfaces.js';
+	import { FLAT_FOCUS, PANEL } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
 	import { capitalized } from './names';
@@ -254,7 +254,7 @@
 		aria-controls={offering ? listId : undefined}
 		aria-activedescendant={offering && chosen ? optionId(chosen) : undefined}
 		contenteditable="true"
-		class="focus-visible:outline-focus-ring min-h-16 rounded-md border px-2 py-1.5 whitespace-pre-wrap break-words outline-offset-2 focus-visible:outline-2"
+		class="bg-surface border-border-strong inset-shadow-field {FLAT_FOCUS} -mx-[calc(--spacing(2)+1px)] -mt-[calc(--spacing(1.5)+1px)] min-h-16 rounded-lg border px-2 py-1.5 whitespace-pre-wrap break-words outline-none"
 		data-slot="description-field"
 		{onkeydown}
 		oninput={() => {

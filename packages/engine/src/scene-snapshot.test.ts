@@ -1,7 +1,7 @@
 import { fantasyPack, inkStyle } from '@map/packs';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
-import { type DeriveInput, deriveMap } from './derive';
+import { type Derived, type DeriveInput, deriveMap } from './derive';
 import {
 	archipelagoRoutes,
 	archipelagoSettlements,
@@ -71,6 +71,14 @@ describe('scene snapshots', () => {
 		for (const entities of [[moved, SEA], [LAND], [LAND, SEA, { ...SEA, id: 'e_other' }]]) {
 			expect(restoreScene(stored, { ...input, entities }, BUILD)).toBeUndefined();
 		}
+	});
+
+	// Regression: the names with no room and the lands whose names give way to their realms' were
+	// left behind, so a reopened world named those lands up close until its first edit.
+	it('gives back everything a derive tells of the map', () => {
+		const whole: Required<Derived> = { ...derived, crowdedOut: ['e_sea'], underRealms: ['e_land'] };
+		const kept = structuredClone(snapshotScene(input, whole, BUILD));
+		expect(restoreScene(kept, input, BUILD)).toEqual({ ...whole, stats: { opsReplayed: 0 } });
 	});
 
 	it('gives nothing once a name changes', () => {

@@ -257,6 +257,8 @@ export class MapRenderer {
 	/** The sheet a print is laid on, flat over everything the map draws: its marks, then its words. */
 	private readonly sheetMarks = new Graphics();
 	private readonly sheetLabels = new LabelRenderer(EVERY_SIZE);
+	/** The samples of pieces its legend shows, over its panel. */
+	private readonly sheetPieces = new PieceRenderer(LOCAL_UNIT_M);
 	/** The pieces that stand on the map, over its names. */
 	private readonly pieces = new PieceRenderer(LOCAL_UNIT_M);
 	private scene: Scene | undefined;
@@ -280,6 +282,8 @@ export class MapRenderer {
 	private view: ViewTransform = { centerX: 0, centerY: 0, pixelsPerMeter: 1 };
 	/** The frame the next drawing waits for, while one is due. */
 	private frame: number | undefined;
+	/** What waits for the next drawing. */
+	private readonly afterDrawing: (() => void)[] = [];
 	private readonly onResize = () => this.applyView();
 	private readonly onContextRestored = () => this.requestRender();
 	private readonly surface = new SurfaceRenderer();
@@ -309,6 +313,7 @@ export class MapRenderer {
 			this.grid,
 			this.gridDots.mesh,
 			this.sheetMarks,
+			this.sheetPieces.container,
 			this.sheetLabels.container,
 			this.trail,
 			this.ghost,
@@ -409,6 +414,7 @@ export class MapRenderer {
 	/** The pieces' pictures before they are lit: without them none is drawn. */
 	setPieceArt(art: PieceArtSet): void {
 		this.pieces.setArt(art);
+		this.sheetPieces.setArt(art);
 		this.requestRender();
 	}
 
@@ -485,6 +491,14 @@ export class MapRenderer {
 		this.drawLabels(scene, palette);
 		this.drawSheet(scene, palette);
 		this.pieces.setScene(scene, palette, scheme, this.origin);
+		const { pieces: _, ...sheetScene } = scene;
+		const samples = scene.sheet?.pieces;
+		this.sheetPieces.setScene(
+			samples ? { ...sheetScene, pieces: samples } : sheetScene,
+			palette,
+			scheme,
+			this.origin,
+		);
 		this.applyView();
 	}
 
@@ -798,6 +812,7 @@ export class MapRenderer {
 		this.previewLabels.destroy();
 		this.sheetLabels.destroy();
 		this.pieces.destroy();
+		this.sheetPieces.destroy();
 		this.surface.destroy();
 		this.gridDots.destroy();
 		this.app.destroy(true, { children: true });
@@ -809,6 +824,18 @@ export class MapRenderer {
 		this.frame = requestAnimationFrame(() => {
 			this.frame = undefined;
 			this.app.render();
+			for (const go of this.afterDrawing.splice(0)) go();
+		});
+	}
+
+	/**
+	 * Resolves once everything asked for so far is drawn, within the frame that draws it: what the
+	 * page changes then is shown together with the drawing.
+	 */
+	nextDrawing(): Promise<void> {
+		return new Promise((resolve) => {
+			this.afterDrawing.push(resolve);
+			this.requestRender();
 		});
 	}
 
@@ -920,6 +947,7 @@ export class MapRenderer {
 		}
 		this.lineParts.cull(shown);
 		this.markParts.cull(shown);
+		this.pieces.cull(shown);
 	}
 
 	private local(ring: Ring): number[] {

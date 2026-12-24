@@ -13,7 +13,7 @@ import {
 	haloReachM,
 	type LabelItem,
 } from '@map/scene';
-import { type Face, type FaceId, type FaceSet, glyphField } from '@map/text';
+import { type Face, type FaceId, type FaceSet, type GlyphField, glyphField } from '@map/text';
 import {
 	BufferImageSource,
 	Container,
@@ -141,6 +141,26 @@ interface Placed {
 	top: number;
 }
 
+const fieldsMade = new WeakMap<Face, Map<number, GlyphField>>();
+
+/**
+ * A glyph's field, worked out once and shared. It takes about half a millisecond, and every layer of
+ * labels has its own atlas that needs it.
+ */
+function fieldOf(face: Face, glyph: number): GlyphField {
+	let made = fieldsMade.get(face);
+	if (!made) {
+		made = new Map();
+		fieldsMade.set(face, made);
+	}
+	let field = made.get(glyph);
+	if (!field) {
+		field = glyphField(face.contours(glyph), FIELD_EM_PX / face.unitsPerEm, FIELD_SPREAD_PX);
+		made.set(glyph, field);
+	}
+	return field;
+}
+
 /** Every glyph's field drawn so far, packed in rows into one single-channel texture that grows. */
 class GlyphAtlas {
 	private data = new Uint8Array(ATLAS_WIDTH_PX * ATLAS_FIRST_HEIGHT_PX);
@@ -170,7 +190,7 @@ class GlyphAtlas {
 	field(face: Face, glyph: number): Placed | undefined {
 		const key = `${face.id}/${glyph}`;
 		if (this.placed.has(key)) return this.placed.get(key);
-		const field = glyphField(face.contours(glyph), FIELD_EM_PX / face.unitsPerEm, FIELD_SPREAD_PX);
+		const field = fieldOf(face, glyph);
 		this.drawn += 1;
 		if (field.width === 0) {
 			this.placed.set(key, undefined);

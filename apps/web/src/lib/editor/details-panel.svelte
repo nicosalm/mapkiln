@@ -11,23 +11,26 @@
 	thing's Details here. Someone who only views the world reads, with nothing to change.
 -->
 <script lang="ts">
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import FlagIcon from '@lucide/svelte/icons/flag';
 	import LocateIcon from '@lucide/svelte/icons/locate';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import {
 		type CustomField,
 		type DescriptionPart,
 		type FieldValue,
+		type Flag,
 		MAX_CUSTOM_FIELDS,
 		MAX_FIELD_TEXT_LENGTH,
 		MAX_NAME_LENGTH,
 		type NamedEntity,
 	} from '@map/doc';
-	import { DEFAULT_PIECE_TONE, type NamedType, type PieceTone, pieceDrawnAs } from '@map/engine';
+	import { DEFAULT_PIECE_TONE, type NamedType, pieceDrawnAs } from '@map/engine';
 	import type { DetailField } from '@map/packs';
 	import type { FaceStyle } from '@map/text';
 	import { tick } from 'svelte';
@@ -39,8 +42,8 @@
 	import UnavailableButton from '../components/unavailable-button.svelte';
 	import { couldNot } from '../failures';
 	import { notify } from '../notify';
-	import { DETAILS_DOCK, INLINE_LINK, PANEL, PANEL_HEADER } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { DETAILS_DOCK, INLINE_LINK, PANEL, PANEL_GROUP, PANEL_HEADER } from '../styles/surfaces.js';
+	import { EYEBROW, FIELD_HINT, FIELD_LABEL } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import AddFieldDialog from './add-field-dialog.svelte';
 	import { METERS_PER_MM } from './config';
@@ -67,11 +70,11 @@
 	import FlagMaker from './flag-maker.svelte';
 	import FlagMark from './flag-mark.svelte';
 	import FlagPicture from './flag-picture.svelte';
-	import { type FlagLook, flagColorHex, PLAIN_FLAG, sameLook } from './flags';
+	import { type FlagLook, flagColorHex, PLAIN_FLAG, sameFlag, sameLook } from './flags';
 	import MentionEditor from './mention-editor.svelte';
 	import { capitalized, type MapThing, NAME_GROUPS, nounOf } from './names';
 	import { USUAL_LIGHT } from './piece-art';
-	import PiecePicture from './piece-picture.svelte';
+	import PieceOnGround from './piece-on-ground.svelte';
 	import { SHORTCUTS } from './shortcuts';
 	import ThingLink from './thing-link.svelte';
 	import ToolButton from './tool-button.svelte';
@@ -97,10 +100,10 @@
 		name?: string;
 		/** The class chosen, once another is. */
 		classId?: string;
-		/** What a piece that belongs to no realm is made in, once another is chosen. */
-		tone?: PieceTone;
 		/** The flag it is to have, or null for none, once it is given another or its own is taken away. */
-		flag?: FlagLook | null;
+		flag?: Flag | null;
+		/** The color a realm is to have, once its flag is given another realm color. */
+		color?: number;
 		/** Each field's words as typed, by field id, for those typed in. */
 		typed: Record<string, string>;
 		/** Each field that names another thing as chosen, by field id, for those chosen. */
@@ -140,7 +143,7 @@
 			entity && scene
 				? groundColorAt(scene, sceneStyle, shownScheme(), editor.standing(entity), METERS_PER_MM)
 				: colors.paper;
-		const own = realm && (making?.look.color ?? flagShown?.color ?? realm.color);
+		const own = realm && (making?.look.color ?? editing?.color ?? realm.color);
 		const under = own === undefined ? onGround() : flagColorHex(own, sceneStyle, shownScheme());
 		return readableGround(under, ink, colors['symbol-halo']);
 	});
@@ -150,22 +153,23 @@
 		givePage(editor.typeface);
 	});
 
-	/** The realm these Details are of, where they are a realm's: its flag's first color is its own. */
+	/** The realm these Details are of, where they are a realm's. */
 	const realm = $derived(editor.polities.find(({ id }) => id === entity?.id));
-	const savedFlag = $derived(editor.flagOf(entity?.id));
+	const savedFlag = $derived(editor.flagOf(entity?.id)?.flag);
 	/** The flag as it is, or as it has been made and not yet saved. */
 	const flagShown = $derived(editing?.flag === undefined ? savedFlag : (editing.flag ?? undefined));
+	const realmColor = $derived(editing?.color ?? realm?.color);
 	const flagChanged = $derived(
 		editing?.flag !== undefined &&
-			(editing.flag === null ? savedFlag !== undefined : !savedFlag || !sameLook(editing.flag, savedFlag)),
+			(editing.flag === null ? savedFlag !== undefined : !savedFlag || !sameFlag(editing.flag, savedFlag)),
 	);
 	/** The flag being made, over the page, and what it was as that began. */
 	let making = $state<{ from: FlagLook; look: FlagLook }>();
 	const makingChanged = $derived(making !== undefined && !sameLook(making.look, making.from));
+	/** The facts as rows: their names in a column of one width, reading or editing, so their values line up and stay put. */
+	const FACTS = 'grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm';
 	const FLAG_SCALE = 3;
-	const PIECE_PX = 176;
-	const TONE_NAMES: Record<PieceTone, string> = { light: 'White', dark: 'Black' };
-	const TONE_ID = 'details-tone';
+	const PIECE_PX = 112;
 
 	/** The piece as it is, or as its fields say it will be, for its picture. */
 	const pieceShown = $derived.by(() => {
@@ -174,12 +178,12 @@
 		const { belongsBy, classes } = editor.content.pieces;
 		const chosen = editing && belongsBy in editing.chosen ? editing.chosen[belongsBy] : entity.fields?.[belongsBy];
 		const realm = chosen && 'entity' in chosen ? editor.polities.find(({ id }) => id === chosen.entity) : undefined;
-		const tone = editing?.tone ?? piece.tone ?? DEFAULT_PIECE_TONE;
+		const tone = piece.tone ?? DEFAULT_PIECE_TONE;
 		const drawn = pieceDrawnAs(
 			{ classId: kind.classId, tone, ...(realm ? { color: realm.color } : {}) },
 			{ classes, style: editor.sceneStyle, look: editor.pieceLook, metersPerMm: METERS_PER_MM },
 		);
-		return drawn && { drawn, realm, tone };
+		return drawn;
 	});
 
 	let flagButton = $state<HTMLElement | null>(null);
@@ -187,13 +191,17 @@
 	function startFlag(): void {
 		if (!entity || !realm || !editor.canEdit) return;
 		editing ??= { id: entity.id, typed: {}, chosen: {} };
-		const from = flagShown ?? { color: realm.color, flag: PLAIN_FLAG };
+		const from = { color: editing.color ?? realm.color, flag: flagShown ?? PLAIN_FLAG };
 		making = { from, look: from };
 	}
 
 	/** Back to the fields, with the flag as made or as it was. */
 	async function stopFlag(keep: boolean): Promise<void> {
-		if (keep && making && editing) editing.flag = making.look;
+		if (keep && making && editing) {
+			const { from, look } = making;
+			editing.flag = look.flag;
+			if (look.color !== from.color) editing.color = look.color;
+		}
 		making = undefined;
 		await tick();
 		flagButton?.focus();
@@ -255,8 +263,8 @@
 		editing !== undefined &&
 			((typedName !== undefined && typedName !== entity?.name) ||
 				(editing.classId !== undefined && editing.classId !== savedKind?.classId) ||
-				editing.tone !== undefined ||
 				flagChanged ||
+				realmColor !== realm?.color ||
 				editing.description !== undefined ||
 				Object.keys(editing.chosen).length > 0 ||
 				Object.entries(editing.typed).some(([id, words]) => words.trim() !== wordsOf(entity?.fields?.[id]))),
@@ -275,11 +283,10 @@
 			notify.warning(DESCRIPTION_TOO_LONG);
 			return;
 		}
-		const { classId, tone, description } = editing;
-		const made = flagChanged ? editing.flag : undefined;
+		const { classId, color, description } = editing;
 		// Null takes the flag away, where nothing leaves it as it is.
-		const flag = made === null ? null : made?.flag;
-		if (!editor.saveDetails(entity.id, { name: typedName, classId, tone, flag, color: made?.color, fields: values, description })) {
+		const flag = flagChanged ? editing.flag : undefined;
+		if (!editor.saveDetails(entity.id, { name: typedName, classId, flag, color, fields: values, description })) {
 			notify.error(couldNot('save the Details'));
 			return;
 		}
@@ -288,7 +295,7 @@
 
 	/** Why Add field cannot be pressed: the world holds as many fields of its own as it may. */
 	const addBlocked = $derived(
-		editor.customFields.length >= MAX_CUSTOM_FIELDS ? `A world holds ${MAX_CUSTOM_FIELDS} fields of its own at most.` : undefined,
+		editor.customFields.length >= MAX_CUSTOM_FIELDS ? `A world can have up to ${MAX_CUSTOM_FIELDS} custom fields.` : undefined,
 	);
 	/** Why Save cannot be pressed yet: there is no name, or a number field holds words. */
 	const saveBlocked = $derived(nameless ? NO_NAME : wrong[0] && `Enter a number in ${wrong[0].label}.`);
@@ -387,7 +394,7 @@
 <!-- The name and the type of what the Details are of, first among the fields. -->
 {#snippet identity(named: NamedEntity)}
 	<div class="flex flex-col gap-1">
-		<label for={NAME_ID} class="flex min-h-6 items-center text-sm">Name</label>
+		<label for={NAME_ID} class="flex min-h-6 items-center {FIELD_LABEL}">Name</label>
 		<Input
 			id={NAME_ID}
 			value={editing?.name ?? named.name}
@@ -409,12 +416,13 @@
 	</div>
 	{#if types.length > 0}
 		<div class="flex flex-col gap-1">
-			<label for={TYPE_ID} class="flex min-h-6 items-center text-sm">Type</label>
+			<label for={TYPE_ID} class="flex min-h-6 items-center {FIELD_LABEL}">Type</label>
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
 						<Button {...props} id={TYPE_ID} variant="field" class="w-full justify-between">
 							<span class="text-fg truncate">{types.find(({ classId }) => classId === kind?.classId)?.label}</span>
+							<ChevronDownIcon class="text-fg-muted" aria-hidden="true" />
 						</Button>
 					{/snippet}
 				</DropdownMenu.Trigger>
@@ -444,6 +452,7 @@
 				{#snippet child({ props })}
 					<Button {...props} id={inputId(field)} variant="field" class="w-full justify-between">
 						<span class={value ? 'text-fg truncate' : 'truncate'}>{value ? valueText(value, editor.entities) : NO_CHOICE}</span>
+						<ChevronDownIcon class="text-fg-muted" aria-hidden="true" />
 					</Button>
 				{/snippet}
 			</DropdownMenu.Trigger>
@@ -492,7 +501,8 @@
 				The title on its own ground, set as the name is on the map: its face, its color, its capitals.
 				In a narrow panel the name moves to its own row below the buttons.
 			-->
-			<div class="{PANEL_HEADER} flex-wrap gap-x-4 gap-y-2 py-4 pl-6 @xl/details:flex-nowrap" style:background-color={ground}>
+			<div class="{PANEL_HEADER} relative min-h-28 flex-wrap gap-x-4 gap-y-2 border-b-0 pt-4 pb-5.5 pl-6 @xl/details:flex-nowrap" style:background-color={ground}>
+				<div class="bg-neatline border-fg absolute inset-x-0 bottom-0 h-1.5 border-y" aria-hidden="true"></div>
 				<div class="order-last flex min-w-0 basis-full flex-col gap-0.5 @xl/details:order-none @xl/details:basis-auto" style:color={ink}>
 					<span class="text-xs">{making ? `Flag of the ${noun}` : capitalized(noun)}</span>
 					<h2
@@ -505,15 +515,15 @@
 				</div>
 				<div class="ml-auto flex shrink-0 items-center gap-2">
 					{#if making}
-						<Button variant="outline" size="sm" onclick={() => stopFlag(false)}>Cancel</Button>
-						<Button size="sm" onclick={() => stopFlag(true)}>Done</Button>
+						<Button variant="outline" onclick={() => stopFlag(false)}>Cancel</Button>
+						<Button onclick={() => stopFlag(true)}>Done</Button>
 					{:else if editing}
-						<Button variant="outline" size="sm" onclick={stopEditing}>Cancel</Button>
-						<UnavailableButton size="sm" unavailable={saveBlocked} onclick={save}>Save</UnavailableButton>
+						<Button variant="outline" onclick={stopEditing}>Cancel</Button>
+						<UnavailableButton unavailable={saveBlocked} onclick={save}>Save</UnavailableButton>
 					{:else}
-						<Button variant="outline" size="sm" onclick={() => showOnMap(entity.id)}><LocateIcon />Locate</Button>
+						<Button variant="outline" onclick={() => showOnMap(entity.id)}><LocateIcon />Locate</Button>
 						{#if editor.canEdit}
-							<Button bind:ref={editButton} variant="outline" size="sm" onclick={startEditing}><PencilIcon />Edit</Button>
+							<Button bind:ref={editButton} variant="outline" onclick={startEditing}><PencilIcon />Edit</Button>
 						{/if}
 					{/if}
 					{#if !editing && editor.outlineIds.length > 1}
@@ -528,14 +538,14 @@
 				</div>
 			</div>
 			{#if making}
-				<FlagMaker {editor} name={typedName || entity.name} realm={noun} bind:look={making.look} />
+				<FlagMaker {editor} name={typedName || entity.name} bind:look={making.look} />
 			{:else}
 			<!--
 				Two columns where the panel has room for both, by its own width, not the window's: the
 				description at most as wide as it reads well (about 75 characters a line), the facts taking
 				the rest, so the margins either side match.
 			-->
-			<div class="@container min-h-0 flex-1 overflow-y-auto">
+			<div class="@container min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
 			<div class="grid content-start gap-10 p-6 @2xl:grid-cols-[minmax(0,42rem)_minmax(19rem,1fr)]">
 				<section aria-labelledby="details-description" class="flex min-w-0 flex-col gap-3">
 					<h3 id="details-description" class="text-fg-muted {EYEBROW}">Description</h3>
@@ -553,9 +563,9 @@
 							}}
 						/>
 						</div>
-						<p class="text-fg-muted text-xs">Type @ to mention another name on the map. Write **bold**, *italic*, - for a list and ## for a heading.</p>
+						<p class={FIELD_HINT}>Type @ to mention another name on the map. Write **bold**, *italic*, - for a list and ## for a heading.</p>
 					{:else if entity.description}
-						<div class="text-base leading-7 text-pretty" data-slot="details-description">
+						<div class="text-base leading-7" data-slot="details-description">
 							<DescriptionText {editor} parts={entity.description} link={mentionLink} />
 						</div>
 					{:else}
@@ -565,32 +575,40 @@
 
 				<!-- The facts on the card's sunken ground, as a sidebar beside the page's column. -->
 				<div class="flex min-w-0 flex-col gap-4 self-start">
-				{#if flagShown || (editing && realm)}
-					<!-- Nothing stands here for a realm with no flag until its Details are edited. -->
+				{#if flagShown && realmColor !== undefined}
 					<div class="bg-surface-sunken flex flex-col items-center gap-4 rounded-lg p-4" data-slot="details-flag">
-						{#if flagShown}
-							<FlagPicture look={flagShown} style={editor.sceneStyle} scale={FLAG_SCALE} cloth label={`Flag of ${entity.name}`} />
-						{/if}
+						<FlagPicture look={{ color: realmColor, flag: flagShown }} style={editor.sceneStyle} scale={FLAG_SCALE} cloth label={`Flag of ${entity.name}`} />
 						{#if editing}
-							<div class="flex items-center gap-2">
-								<Button bind:ref={flagButton} variant="outline" size="sm" onclick={startFlag}><FlagIcon />{flagShown ? 'Edit flag' : 'Add flag'}</Button>
-								{#if flagShown}
-									<Button variant="ghost" size="sm" onclick={removeFlag}>Remove flag</Button>
-								{/if}
+							<div class="flex justify-center gap-2">
+								<Button bind:ref={flagButton} variant="outline" size="sm" onclick={startFlag}><FlagIcon />Edit flag</Button>
+								<Button variant="outline" size="sm" onclick={removeFlag}><Trash2Icon />Remove flag</Button>
 							</div>
 						{/if}
 					</div>
 				{/if}
 				{#if pieceShown}
-					<div class="flex justify-center overflow-hidden rounded-lg" style:background-color={ground} data-slot="details-piece">
-						<PiecePicture piece={pieceShown.drawn} style={editor.sceneStyle} light={editor.scene?.terrain.light ?? USUAL_LIGHT} sidePx={PIECE_PX} label={capitalized(noun)} />
+					<div data-slot="details-piece">
+						<PieceOnGround
+							piece={pieceShown}
+							style={editor.sceneStyle}
+							light={editor.scene?.terrain.light ?? USUAL_LIGHT}
+							{ground}
+							sidePx={PIECE_PX}
+							label={capitalized(noun)}
+							class="h-28 rounded-lg"
+						/>
 					</div>
 				{/if}
 				<aside aria-label="Facts" class="bg-surface-sunken flex flex-col gap-8 rounded-lg p-4">
-					<section aria-labelledby="details-fields" class="flex flex-col gap-3">
-						<h3 id="details-fields" class="text-fg-muted {EYEBROW}">Details</h3>
+					<section aria-labelledby="details-fields" class={PANEL_GROUP}>
+						<div class="flex h-4 items-center justify-between">
+							<h3 id="details-fields" class="text-fg-muted {EYEBROW}">Facts</h3>
+							{#if editing && realm && !flagShown}
+								<Button bind:ref={flagButton} variant="outline" size="sm" onclick={startFlag}><FlagIcon />Add flag</Button>
+							{/if}
+						</div>
 						<!-- Where it lies, worked out from the map: never typed, so read alone. -->
-						<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 text-sm">
+						<dl class={FACTS}>
 							<dt class="text-fg-muted">Latitude</dt>
 							<dd class="tabular-nums" data-field="latitude">{latitude}</dd>
 						</dl>
@@ -601,42 +619,16 @@
 									{@const custom = customFieldOf(editor.customFields, field.id)}
 									<div class="flex flex-col gap-1" data-field={field.id}>
 										<div class="flex min-h-6 items-center justify-between gap-2">
-											<label for={inputId(field)} class="text-sm">{field.label}</label>
+											<label for={inputId(field)} class={FIELD_LABEL}>{field.label}</label>
 											{#if custom}{@render removeButton(custom)}{/if}
 										</div>
 										{@render control(field)}
 									</div>
 								{/each}
-								{#if pieceShown && !pieceShown.realm}
-									<div class="flex flex-col gap-1" data-field="tone">
-										<label for={TONE_ID} class="flex min-h-6 items-center text-sm">Color</label>
-										<DropdownMenu.Root>
-											<DropdownMenu.Trigger>
-												{#snippet child({ props })}
-													<Button {...props} id={TONE_ID} variant="field" class="w-full justify-between">
-														<span class="text-fg truncate">{TONE_NAMES[pieceShown.tone]}</span>
-													</Button>
-												{/snippet}
-											</DropdownMenu.Trigger>
-											<DropdownMenu.Content align="start" class="w-(--bits-dropdown-menu-anchor-width)">
-												<DropdownMenu.RadioGroup
-													value={pieceShown.tone}
-													onValueChange={(tone) => {
-														if (editing && (tone === 'light' || tone === 'dark')) editing.tone = tone;
-													}}
-												>
-													{#each Object.entries(TONE_NAMES) as [tone, label] (tone)}
-														<DropdownMenu.RadioItem value={tone} closeOnSelect>{label}</DropdownMenu.RadioItem>
-													{/each}
-												</DropdownMenu.RadioGroup>
-											</DropdownMenu.Content>
-										</DropdownMenu.Root>
-									</div>
-								{/if}
-								<UnavailableButton variant="ghost" size="sm" class="self-start" unavailable={addBlocked} onclick={() => (adding = true)}><PlusIcon />Add field</UnavailableButton>
+								<UnavailableButton variant="outline" size="sm" class="self-start" unavailable={addBlocked} onclick={() => (adding = true)}><PlusIcon />Add field</UnavailableButton>
 							</div>
 						{:else if filled.length > 0}
-							<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
+							<dl class={FACTS}>
 								{#each filled as field (field.id)}
 									{@const value = savedValue(field)}
 									{@const named = value && 'entity' in value ? editor.entity(value.entity) : undefined}
@@ -659,7 +651,7 @@
 					</section>
 
 					{#each references as reference (reference.heading)}
-						<section aria-label={reference.heading} class="flex flex-col gap-2">
+						<section aria-label={reference.heading} class={PANEL_GROUP}>
 							<h3 class="text-fg-muted {EYEBROW}">{reference.heading}</h3>
 							<ul class="flex flex-col">
 								{#each reference.entities as named (named.id)}
@@ -706,7 +698,7 @@
 			<AlertDialog.Header>
 				<AlertDialog.Title>Remove the {removing?.label} field?</AlertDialog.Title>
 				<AlertDialog.Description>
-					It is removed from {removing ? reachOf(removing) : ''}, with everything written in it.
+					It will be removed from {removing ? reachOf(removing) : ''}, along with everything written in it.
 				</AlertDialog.Description>
 			</AlertDialog.Header>
 			<AlertDialog.Footer>
@@ -731,7 +723,7 @@
 		<AlertDialog.Content>
 			<AlertDialog.Header>
 				<AlertDialog.Title>Discard unsaved changes?</AlertDialog.Title>
-				<AlertDialog.Description>The Details of {entity.name} have changes that are not saved.</AlertDialog.Description>
+				<AlertDialog.Description>Your changes to {entity.name} have not been saved.</AlertDialog.Description>
 			</AlertDialog.Header>
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>

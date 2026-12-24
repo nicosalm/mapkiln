@@ -16,8 +16,14 @@ describe('a setting’s readout', () => {
 	it('keeps a unit’s value to its step', () => {
 		expect(settingReadout(setting('relief.peakSize'), 6.4)).toBe('6.4 mm');
 		expect(settingReadout(setting('relief.hillHeight'), 200)).toBe('200 m');
-		expect(settingReadout(setting('climate.latitude'), -45)).toBe('-45°');
 		expect(settingReadout(setting('rivers.meander'), 0.5)).toBe('0.50 mm');
+	});
+
+	it('names the side of the equator, and the point of the compass a bearing is nearest', () => {
+		expect(settingReadout(setting('climate.latitude'), -45)).toBe('45° S');
+		expect(settingReadout(setting('climate.latitude'), 0)).toBe('0°');
+		expect(settingReadout(setting('weather.windFrom'), 270)).toBe('270° W');
+		expect(settingReadout(setting('light.from'), 350)).toBe('350° N');
 	});
 
 	it('shows every strength without a unit to two places, or more where its step needs them', () => {

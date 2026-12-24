@@ -319,19 +319,25 @@ export const PieceToneSchema = z.enum(PIECE_TONES);
 
 /** The colors a flag may take beside the realm colors: every style draws them alike. */
 export const FLAG_NEUTRALS = ['white', 'black'] as const;
-/** A color of a flag: one of the realm colors a style lists, by its number, or white or black. */
-export const FlagColorSchema = z.union([ColorSchema, z.enum(FLAG_NEUTRALS)]);
+const HEX_COLOR = /^#[0-9a-f]{6}$/;
+/** A color of a flag: a realm color a style lists, by its number, white or black, or any other as `#rrggbb`. */
+export const FlagColorSchema = z.union([
+	ColorSchema,
+	z.enum(FLAG_NEUTRALS),
+	z.custom<`#${string}`>((value) => typeof value === 'string' && HEX_COLOR.test(value)),
+]);
 export type FlagColor = z.infer<typeof FlagColorSchema>;
 
 const FlagPartSchema = z.string().min(1).max(MAX_CLASS_ID_LENGTH);
 
 /**
- * A polity's flag (PLAN D160). Its first color is no part of it: that is the polity's own color,
- * kept once. Which layouts, symbols and arrangements there are is the app's business: one it does
+ * A polity's flag (PLAN D160). Its first color is the polity's own, kept once, unless the flag is
+ * given another here. Which layouts, symbols and arrangements there are is the app's business: one it does
  * not know is kept, and drawn as the plainest.
  */
 export const FlagSchema = z.object({
 	layout: FlagPartSchema,
+	first: FlagColorSchema.optional(),
 	second: FlagColorSchema,
 	third: FlagColorSchema,
 	symbol: z

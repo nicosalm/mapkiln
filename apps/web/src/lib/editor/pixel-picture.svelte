@@ -29,36 +29,38 @@
 
 	const smaller = $derived(scale < 1);
 	const density = $derived(devicePixelRatio.current ?? 1);
-	/** The canvas's own pixels: the picture's, or the screen's where it is shown smaller. */
-	const own = $derived(
-		smaller
-			? { width: Math.max(1, Math.round(width * scale * density)), height: Math.max(1, Math.round(height * scale * density)) }
-			: { width, height },
-	);
+	/** How many pixels the canvas has along a side: the picture's, or the screen's where it is shown smaller. */
+	const shownAs = (length: number) => (smaller ? Math.max(1, Math.round(length * scale * density)) : length);
+	const ownWidth = $derived(shownAs(width));
+	const ownHeight = $derived(shownAs(height));
+
+	/** The picture at its own size: kept while only the size it is shown at changes, as in a zoom. */
+	const whole = $derived.by(() => {
+		const drawn = new OffscreenCanvas(width, height);
+		drawn.getContext('2d')?.putImageData(new ImageData(pixels, width, height), 0, 0);
+		return drawn;
+	});
 
 	$effect(() => {
 		const context = canvas?.getContext('2d');
 		if (!context) return;
-		const image = new ImageData(pixels, width, height);
 		if (!smaller) {
-			context.putImageData(image, 0, 0);
+			context.putImageData(new ImageData(pixels, width, height), 0, 0);
 			return;
 		}
-		const whole = new OffscreenCanvas(width, height);
-		whole.getContext('2d')?.putImageData(image, 0, 0);
 		context.imageSmoothingQuality = 'high';
-		context.clearRect(0, 0, own.width, own.height);
-		context.drawImage(whole, 0, 0, own.width, own.height);
+		context.clearRect(0, 0, ownWidth, ownHeight);
+		context.drawImage(whole, 0, 0, ownWidth, ownHeight);
 	});
 </script>
 
 <canvas
 	bind:this={canvas}
-	width={own.width}
-	height={own.height}
+	width={ownWidth}
+	height={ownHeight}
 	class={['block', !smaller && '[image-rendering:pixelated]', className]}
-	style:width="{smaller ? own.width / density : width * scale}px"
-	style:height="{smaller ? own.height / density : height * scale}px"
+	style:width="{smaller ? ownWidth / density : width * scale}px"
+	style:height="{smaller ? ownHeight / density : height * scale}px"
 	role={label ? 'img' : undefined}
 	aria-label={label}
 	aria-hidden={label ? undefined : 'true'}

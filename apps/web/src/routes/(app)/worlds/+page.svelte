@@ -460,7 +460,7 @@
 						These worlds are kept only in this browser. <a class="text-fg underline underline-offset-2" href={signInHref(page.url)}>Sign in</a> to keep them in
 						your account and share them.
 						{#if kept === false && worlds && worlds.length > 0}
-							Persistent storage is off in this browser, so it may clear them: export a backup from a world’s menu.
+							Your browser may delete them to free up space, so export a backup from a world’s menu.
 						{/if}
 					</p>
 				{/if}
@@ -577,7 +577,7 @@
 			</Dialog.Header>
 			<Input bind:value={renameValue} aria-label="World name" maxlength={WORLD_NAME_MAX_LENGTH} />
 			<Dialog.Footer>
-				<Button type="button" variant="ghost" disabled={changes.busy} onclick={() => (renaming = undefined)}>Cancel</Button>
+				<Button type="button" variant="outline" disabled={changes.busy} onclick={() => (renaming = undefined)}>Cancel</Button>
 				<Button type="submit" disabled={changes.busy}>
 					{#if changes.busy}<Busy>Saving</Busy>{:else}Save{/if}
 				</Button>

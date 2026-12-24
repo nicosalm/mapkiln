@@ -30,7 +30,7 @@ describe('issuesOf', () => {
 			thing('d', 'Kest', { brokenLinks: [{ label: 'Capital', name: 'Oldport' }], noun: 'realm' }),
 		]);
 		expect(issues.map(({ title, noun, note }) => `${title}, ${noun}: ${note}`)).toEqual([
-			'Mere, Lake: No lake where it was.',
+			'Mere, Lake: The lake is no longer on the map.',
 			'Kest, Realm: Capital: Oldport was removed.',
 			'Holt, Town: Its name does not fit on the map.',
 			'Varn, Forest: Its Details are empty.',

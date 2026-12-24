@@ -140,7 +140,7 @@
 			<p role="alert" class="text-danger-text text-sm">{error}</p>
 		{/if}
 		<Dialog.Footer>
-			<Button type="button" variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+			<Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
 			<Button type="button" disabled={busy || !crop} onclick={() => void save()}>
 				{#if busy}<Busy>Saving</Busy>{:else}Save{/if}
 			</Button>

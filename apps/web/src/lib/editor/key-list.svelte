@@ -7,6 +7,7 @@
 <script lang="ts">
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import { PAGE_CARD } from '#lib/styles/surfaces.js';
+	import { EYEBROW } from '#lib/styles/type.js';
 	import type { KeyGroup } from './key-list';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { keyedParts, keyName } from './shortcuts';
@@ -30,8 +31,8 @@
 <div class="gap-x-10 {columns}">
 	{#each groups as group (group.id)}
 		<section aria-labelledby="{id}-{group.id}" class={['break-inside-avoid', framed ? `${PAGE_CARD} mb-4 overflow-hidden` : 'mb-5']}>
-			<h3 id="{id}-{group.id}" class={['font-semibold', framed && 'bg-surface border-b px-4 py-2 text-sm']}>{group.label}</h3>
-			<dl class={framed ? 'flex flex-col text-sm' : 'mt-1.5 flex flex-col gap-1.5'}>
+			<h3 id="{id}-{group.id}" class={framed ? 'bg-surface border-b px-4 py-2 text-sm font-semibold' : `text-fg-muted ${EYEBROW}`}>{group.label}</h3>
+			<dl class={framed ? 'flex flex-col text-sm' : 'mt-2 flex flex-col gap-1.5'}>
 				{#each group.entries as entry (entry.label)}
 					<div class={['flex items-center justify-between gap-4', framed && 'border-b px-4 py-1.5 last:border-b-0']}>
 						<dt>{entry.label}</dt>

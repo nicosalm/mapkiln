@@ -225,6 +225,8 @@
 	--color-well: var(--well);
 	--color-thumb: var(--thumb);
 	--color-thumb-line: var(--thumb-line);
+	--color-swatch-mark: var(--swatch-mark);
+	--color-swatch-mark-edge: var(--swatch-mark-edge);
 	--color-scrim: var(--scrim);
 	--color-legend-1: var(--legend-1);
 	--color-legend-2: var(--legend-2);
@@ -269,6 +271,7 @@
 	--inset-shadow-well: inset 0 2px 2px 0 var(--well-shade);
 	--inset-shadow-groove: inset 0 1px 1px 0 var(--well-shade);
 	--inset-shadow-glaze: inset 0 1px 0 0 var(--glaze);
+	--inset-shadow-swatch: inset 0 1px 0 0 var(--glaze), inset 0 0 0 1px var(--swatch-edge);
 
 	/* shadcn-svelte vocabulary, mapped onto the same roles. */
 	--color-background: var(--surface);
@@ -325,6 +328,21 @@
 	/* A control answers the pointer at once; what takes longer says how long. */
 	--default-transition-duration: var(--duration-press);
 	--default-transition-timing-function: var(--ease-standard);
+}
+
+/* The edge of a map's border: ticks of ink and of paper by turns. */
+@utility bg-neatline {
+	background-image: repeating-linear-gradient(
+		to right,
+		var(--fg) 0 var(--neatline-tick),
+		var(--surface-raised) var(--neatline-tick) calc(var(--neatline-tick) * 2)
+	);
+}
+
+/* A color to choose, given as `--swatch`: a tile fired in it, on a foot of its own darker step. */
+@utility bg-swatch {
+	background-color: var(--swatch);
+	--foot-tone: color-mix(in oklab, var(--swatch) var(--swatch-foot-share), var(--black));
 }
 
 /*

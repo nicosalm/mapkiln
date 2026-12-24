@@ -185,7 +185,7 @@
 		<p>
 			A preview shows what you will get. Choose the full map, the land or the current view, and light or dark colors.
 			The full map includes the frame, the title, the compass, the scale bar and the legend where they are turned on in
-			Style. The legend lists the kinds of settlement and route the map uses.
+			Style. The legend lists the kinds of settlement, route and piece the map uses.
 		</p>
 		<p>
 			The Free plan exports images up to {largestPng(TIER_ENTITLEMENTS.free)}. SVG and

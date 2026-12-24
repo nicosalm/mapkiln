@@ -142,7 +142,7 @@
 <section aria-labelledby="versions" class="flex flex-col gap-3">
 	<div class="flex flex-col gap-1">
 		<h3 id="versions" class="text-fg-muted {EYEBROW}">Versions</h3>
-		<p class="text-fg-muted text-xs">Saved before each person’s first edit of the day.</p>
+		<p class="text-fg-muted text-xs">A version is saved each day before each person’s first edit.</p>
 	</div>
 		{#if naming}
 			<form class="flex flex-col gap-2" onsubmit={save}>

@@ -91,10 +91,10 @@ describe('the Area tool', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		expect(toolsOf('places').map(({ id }) => id)).toEqual([
 			'select',
-			'zone',
-			'polity',
 			'point',
 			'route',
+			'polity',
+			'zone',
 			'piece',
 			'pan',
 			'measure',
@@ -319,8 +319,8 @@ describe('what a stroke of the Area tool does', () => {
 		const editor = await world();
 		expect(modes(editor)).toEqual([
 			{ label: 'New', chosen: true, usable: true },
-			{ label: 'Add', chosen: false, usable: false },
-			{ label: 'Clear', chosen: false, usable: false },
+			{ label: 'Extend', chosen: false, usable: false },
+			{ label: 'Erase', chosen: false, usable: false },
 		]);
 		expect(editor.toolOptions(AREA)[1]?.disabledReason).toMatch(/Select an area/);
 		// A choice that cannot be made is not made.

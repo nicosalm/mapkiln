@@ -16,7 +16,8 @@ import {
 	typicalWorld,
 } from '@map/engine/fixtures';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { FIT_FILL, WORLD_HEIGHT_M, WORLD_WIDTH_M } from '../../../lib/editor/config';
+import { WORLD } from '../../../lib/editor/config';
+import { pixelsPerMeter, type Viewport, viewOf, worldToScreen } from '../../../lib/editor/view';
 import { worldFile } from '../../../lib/testing/world-files';
 
 /** A 16-inch laptop's default scaled resolution, at two device pixels to each. */
@@ -39,8 +40,14 @@ const TOOL_KEYS: Record<string, readonly string[]> = {
 	'mountain stroke': ['t', '1'],
 	'forest stroke': ['f', '1'],
 	'road drawn': ['d', '1'],
+	'piece moved': ['v'],
 };
 const ROAD = 'road drawn';
+const PIECE = 'piece moved';
+/** The edits made in Places, where the Outline is open beside the map. */
+const BESIDE_OUTLINE: ReadonlySet<string> = new Set([ROAD, PIECE]);
+/** How far a piece is carried: out of the group it was put down in. */
+const CARRIED_M = 150_000;
 
 test.skip(!process.env.PERF, 'performance run only');
 test.use({
@@ -193,22 +200,30 @@ function derivedMs(derives: readonly Derive[]): number {
 	);
 }
 
-interface Box {
+/** Where the canvas is on the page, and its viewport as the editor has it. */
+interface Sheet {
 	x: number;
 	y: number;
-	width: number;
-	height: number;
+	viewport: Viewport;
 }
 
-/** How many pixels a meter of the world takes once the whole world is fitted to the canvas. */
-function fitPixelsPerMeter({ width, height }: Box): number {
-	return FIT_FILL * Math.min(width / WORLD_WIDTH_M, height / WORLD_HEIGHT_M);
+/** The canvas while an edit is made: beside the Outline, the map is fitted into what that leaves clear. */
+async function sheetOf(page: Page, canvas: Locator, edit: string): Promise<Sheet> {
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('canvas not visible');
+	const viewport = { widthPx: box.width, heightPx: box.height };
+	if (!BESIDE_OUTLINE.has(edit)) return { ...box, viewport };
+	const outline = page.getByRole('region', { name: 'Outline' });
+	await expect(outline).toBeVisible();
+	const panel = await outline.boundingBox();
+	const coveredPx = panel ? box.x + box.width - panel.x : 0;
+	return { ...box, viewport: { ...viewport, coveredPx } };
 }
 
-/** Where a point of the world is on the page then. */
-function onPage(box: Box, x: number, y: number): { x: number; y: number } {
-	const perMeter = fitPixelsPerMeter(box);
-	return { x: box.x + box.width / 2 + x * perMeter, y: box.y + box.height / 2 + y * perMeter };
+/** Where a point of the world is on the page once the whole world is fitted to the canvas. */
+function onPage({ x: left, y: top, viewport }: Sheet, x: number, y: number) {
+	const at = worldToScreen({ x, y }, viewOf(WORLD, WORLD, viewport), WORLD, viewport);
+	return { x: left + at.x, y: top + at.y };
 }
 
 /** Waits for the engine's answer to the latest change: the map shows the world as it stands. */
@@ -266,17 +281,19 @@ async function draw(
 
 /**
  * An edit as the engine's timings make it: where it starts, where it runs to, how wide its
- * brush is, and how far from the first of its kind the timed one is made.
+ * brush is where it has one, and how far from the first of its kind the timed one is made.
  */
 interface Gesture {
 	edit: string;
 	from: readonly [number, number];
 	along: readonly [number, number];
-	widthM: number;
+	widthM?: number;
 	apart: readonly [number, number];
 }
 
-function gesturesOn({ spots }: TimedWorld): Gesture[] {
+function gesturesOn({ spots, pieces }: TimedWorld): Gesture[] {
+	const [first, second] = pieces;
+	if (!first || !second) throw new Error('the world has too few pieces');
 	return [
 		// Strokes run south, side by side.
 		...TIMED_STROKES.map(({ edit, at, lengthM, widthM }) => ({
@@ -295,6 +312,12 @@ function gesturesOn({ spots }: TimedWorld): Gesture[] {
 			widthM: TIMED_ROAD.corridorM * 2,
 			apart: [0, TIMED_APART_M] as const,
 		},
+		{
+			edit: PIECE,
+			from: [first.x, first.y],
+			along: [CARRIED_M, 0],
+			apart: [second.x - first.x, second.y - first.y],
+		},
 	];
 }
 
@@ -309,17 +332,21 @@ async function timeEdits(page: Page, world: TimedWorld, file: string) {
 		timeout: OPEN_TIMEOUT_MS,
 	});
 	const firstOpenMs = Date.now() - opened;
-	await page.keyboard.press('ControlOrMeta+0');
-	const box = await canvas.boundingBox();
-	if (!box) throw new Error('canvas not visible');
 
 	const rows = [];
 	for (const { edit, from, along, widthM, apart } of gesturesOn(world)) {
 		for (const key of TOOL_KEYS[edit] ?? []) await page.keyboard.press(key);
-		await sizeBrush(page, widthM * fitPixelsPerMeter(box));
+		const sheet = await sheetOf(page, canvas, edit);
+		await page.keyboard.press('ControlOrMeta+0');
+		if (widthM !== undefined) {
+			const { viewport } = sheet;
+			const scale = pixelsPerMeter(viewOf(WORLD, WORLD, viewport), WORLD, viewport);
+			await sizeBrush(page, widthM * scale);
+		}
 		const made = async ([aside, south]: readonly [number, number]) => {
 			const [x, y] = [from[0] + aside, from[1] + south];
-			await draw(page, onPage(box, x, y), onPage(box, x + along[0], y + along[1]), edit === ROAD);
+			const to = onPage(sheet, x + along[0], y + along[1]);
+			await draw(page, onPage(sheet, x, y), to, edit === ROAD);
 		};
 		// The first of each kind warms up; the second, made again and again, is timed.
 		await made([0, 0]);

@@ -5,6 +5,10 @@
  */
 export const EYEBROW = 'text-xs font-medium tracking-widest uppercase';
 
+/** What a field of a form is called, over it or beside it, and the quiet line under it that says more. */
+export const FIELD_LABEL = 'text-sm font-medium';
+export const FIELD_HINT = 'text-fg-muted text-xs';
+
 /**
  * A page of the site's name, at a size a step over the working pages' (PLAN D131), and the landing
  * page's headline a step over that: the one heading that introduces the product.

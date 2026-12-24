@@ -5,7 +5,7 @@ import { LABEL_OFFSET } from '@map/engine';
 import type { LabelItem, PieceItem } from '@map/scene';
 import axe from 'axe-core';
 import { tick } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import CanvasPart from '../testing/canvas-part.svelte';
@@ -353,9 +353,8 @@ describe('the overview, seen from afar', () => {
 		if (!scene || !label) throw new Error('The overview has no name');
 		const name = () => {
 			const { x, y } = editor.labelMiddle(label);
-			const px = editor.pixelsPerMeter;
-			const { minX, minY, maxX, maxY } = label.bounds;
-			return { x: x + ((minX + maxX) / 2) * px, top: y + minY * px, bottom: y + maxY * px };
+			const halfPx = ((label.bounds.maxY - label.bounds.minY) / 2) * editor.pixelsPerMeter;
+			return { x, top: y - halfPx, bottom: y + halfPx };
 		};
 		const boxOf = () => flag()?.getBoundingClientRect() ?? new DOMRect();
 		const share = () => boxOf().height / (name().bottom - name().top);
@@ -390,6 +389,55 @@ describe('the overview, seen from afar', () => {
 		expect(flag()).toBeNull();
 	});
 
+	// Regression: every flag was drawn again on each frame of a pan, and after every edit.
+	it('draws a flag again only as it is shown at another size or changes', async () => {
+		const { editor, holt, kestria } = await realmWorld();
+		const flagged = { layout: 'plain', second: 'white', third: 'black' } as const;
+		writeDetails(editor.world.session, { id: kestria, flag: flagged });
+		await derived(editor);
+		zoomed(editor, 1);
+		await render(OverviewFlags, { editor, share: 1 });
+		await tick();
+		const drawn = vi.spyOn(CanvasRenderingContext2D.prototype, 'drawImage');
+		const made = vi.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'putImageData');
+		editor.view = { ...editor.view, centerX: editor.view.centerX + 50_000 };
+		await tick();
+		writeDetails(editor.world.session, { id: holt, name: 'Holt Major' });
+		await derived(editor);
+		await tick();
+		expect(drawn).not.toHaveBeenCalled();
+		zoomed(editor, 1.4);
+		await tick();
+		expect(drawn).toHaveBeenCalledTimes(1);
+		expect(made).not.toHaveBeenCalled();
+		writeDetails(editor.world.session, { id: kestria, flag: { ...flagged, layout: 'cross' } });
+		await derived(editor);
+		await tick();
+		expect(made).toHaveBeenCalledTimes(1);
+		drawn.mockRestore();
+		made.mockRestore();
+	});
+
+	// Regression: a flag stood aside from a name whose letters reach farther to one side of its anchor.
+	it('centers a flag on its name, wherever the name is anchored', async () => {
+		const { editor, kestria } = await realmWorld();
+		writeDetails(editor.world.session, {
+			id: kestria,
+			flag: { layout: 'plain', second: 'white', third: 'black' },
+		});
+		await derived(editor);
+		const { scene } = editor;
+		const [label] = scene?.overview ?? [];
+		if (!scene || !label) throw new Error('The overview has no name');
+		const { minX, maxX } = label.bounds;
+		const lopsided = { ...label, bounds: { ...label.bounds, minX: minX - 80_000 } };
+		editor.scene = { ...scene, overview: [lopsided] };
+		const [flag] = editor.overviewFlags;
+		if (!flag) throw new Error('The realm has no flag');
+		const middle = label.x + (minX - 80_000 + maxX) / 2;
+		expect((flag.box.minX + flag.box.maxX) / 2).toBeCloseTo(middle);
+	});
+
 	// Regression: from afar a selected realm's bar lay over its flag, and its flag went where its name was drawn larger.
 	it('keeps the flag of a realm that is selected, with its bar clear of it, and hides it as the name is typed', async () => {
 		const { editor, kestria } = await realmWorld();
@@ -403,7 +451,9 @@ describe('the overview, seen from afar', () => {
 			editor.select(kestria);
 			const [flag] = editor.overviewFlags;
 			expect(flag?.id, `at ${magnification}`).toBe(kestria);
-			expect(editor.nameBarAt(realm).top).toBeLessThanOrEqual(flag?.box.top ?? 0);
+			expect(editor.nameBarAt(realm).top).toBeLessThanOrEqual(
+				editor.onCanvas({ x: 0, y: flag?.box.minY ?? 0 }).y,
+			);
 		}
 		editor.rename(kestria);
 		expect(editor.overviewFlags).toEqual([]);

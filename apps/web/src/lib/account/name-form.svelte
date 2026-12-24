@@ -64,6 +64,6 @@
 		<Button type="submit">{#if saving}<Busy>{busyLabel}</Busy>{:else}{action}{/if}</Button>
 	</div>
 	<LengthCount id="own-name-count" value={name} max={DISPLAY_NAME_MAX_LENGTH} />
-	<span id="own-name-hint" class="text-fg-muted text-sm">This is the name other members will see.</span>
+	<span id="own-name-hint" class="text-fg-muted text-xs">The name other members will see.</span>
 	{#if refusal}<p role="alert" class="text-danger-text text-sm">{refusal}</p>{/if}
 </form>

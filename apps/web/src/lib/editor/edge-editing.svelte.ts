@@ -175,7 +175,7 @@ export class EdgeEditing {
 export function cutOffWords(cut: CutOff): string {
 	const parts = (
 		[
-			[cut.strokes, 'stroke', 'strokes'],
+			[cut.strokes, 'brush stroke', 'brush strokes'],
 			[cut.places, 'place', 'places'],
 			[cut.roads, 'route', 'routes'],
 			[cut.names, 'name', 'names'],

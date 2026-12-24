@@ -153,7 +153,7 @@ describe('finding a name', () => {
 		expect(editor.selectedId).toBe(elder);
 		await findButton().click();
 		await expect.element(field()).toHaveValue('');
-		await expect.element(page.getByText('Type part of a name.')).toBeVisible();
+		await expect.element(option('Elderwood')).not.toBeInTheDocument();
 	});
 
 	it('goes down the names found with Tab and up them with Shift Tab, as with the arrow keys', async () => {

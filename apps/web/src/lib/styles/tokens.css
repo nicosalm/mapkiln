@@ -168,6 +168,14 @@
 	--well-shade: color-mix(in oklch, var(--neutral-500) 38%, transparent);
 	/* The same along a groove the accent fills, as a switch that is on. */
 	--fill-shade: color-mix(in oklab, var(--foot-accent) 45%, transparent);
+	/* A tile in a color of the map or a flag: how much of that color its foot keeps, and the line that parts a pale one from the page. */
+	--swatch-foot-share: 68%;
+	/* One tick of the edge a map's border and its scale bar are marked with. */
+	--neatline-tick: 2.5rem;
+	--swatch-edge: color-mix(in oklch, var(--black) 16%, transparent);
+	/* The ring that marks a color in the picker's field: seen on the palest and the darkest, in every theme. */
+	--swatch-mark: var(--white);
+	--swatch-mark-edge: color-mix(in oklch, var(--black) 65%, transparent);
 	/* A thumb that runs in a groove, and the line round it. */
 	--thumb: var(--neutral-0);
 	--thumb-line: var(--neutral-300);
@@ -281,6 +289,7 @@
 	--glaze: color-mix(in oklch, var(--white) 30%, transparent);
 	--well: color-mix(in oklch, var(--black) 42%, transparent);
 	--well-shade: color-mix(in oklch, var(--black) 72%, transparent);
+	--swatch-edge: color-mix(in oklch, var(--white) 18%, transparent);
 	/* By night a thumb is the light thing in its dark groove. */
 	--thumb: var(--neutral-200);
 	--thumb-line: var(--neutral-400);

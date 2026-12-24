@@ -88,7 +88,7 @@
 					<Textarea id="report-note" bind:value={note} maxlength={FLAG_NOTE_MAX_LENGTH} placeholder="Optional" />
 				</div>
 				<Dialog.Footer>
-					<Button type="button" variant="ghost" onclick={() => (open = false)}>Cancel</Button>
+					<Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
 					<Button type="submit" disabled={!kind || busy}>
 						{#if busy}<Busy>Reporting</Busy>{:else}Report{/if}
 					</Button>

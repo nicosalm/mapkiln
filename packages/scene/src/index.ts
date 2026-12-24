@@ -795,7 +795,7 @@ export interface Scene {
 
 /**
  * The sheet a print of the map is laid on (PLAN M6): the part of the page it covers, and what
- * is drawn round the map and over it, flat on the page: its marks, then its words over them.
+ * is drawn round the map and over it, flat on the page: its marks, its pieces, then its words over them.
  */
 export interface SheetItems {
 	bounds: Bounds;
@@ -803,6 +803,8 @@ export interface SheetItems {
 	cut?: Bounds;
 	marks: MarkItem[];
 	labels: LabelItem[];
+	/** Samples of the map's pieces, over its marks; absent where the legend lists none. */
+	pieces?: PieceItem[];
 }
 
 export {
@@ -821,6 +823,7 @@ export {
 	flagPixels,
 	type SymbolRows,
 	stampSymbol,
+	symbolLine,
 } from './flag';
 export {
 	type ClimateField,

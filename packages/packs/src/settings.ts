@@ -45,6 +45,8 @@ export interface WorldSetting {
 	step: number;
 	/** What follows the number where it is shown, such as a unit. */
 	suffix?: string;
+	/** What a number of degrees is, so that it reads with its side of the compass or the equator: 270° W, 45° N. */
+	names?: 'bearing' | 'latitude';
 	/**
 	 * A setting that is only on (its `max`) or off (its `min`): shown as a switch, not a slider.
 	 * It is stored as the number, like any other.
@@ -55,7 +57,7 @@ export interface WorldSetting {
 }
 
 type Described = Pick<WorldSetting, 'id' | 'group' | 'label' | 'hint' | 'min' | 'max' | 'step'> &
-	Partial<Pick<WorldSetting, 'suffix' | 'toggle'>>;
+	Partial<Pick<WorldSetting, 'suffix' | 'names' | 'toggle'>>;
 
 /** Keys of a record whose values are numbers. */
 type NumberKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
@@ -131,7 +133,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'relief.ruggedness',
 		group: 'relief',
 		label: 'Ruggedness',
-		hint: 'How faceted the peaks are.',
+		hint: 'How angular the peaks are.',
 		min: 0,
 		max: 1,
 		step: 0.05,
@@ -139,8 +141,8 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	ofTerrain('foldOfSpacing', {
 		id: 'relief.folds',
 		group: 'relief',
-		label: 'Folds',
-		hint: 'How far slopes bend from a true cone.',
+		label: 'Irregularity',
+		hint: 'How uneven the slopes are.',
 		min: 0,
 		max: 0.3,
 		step: 0.01,
@@ -149,7 +151,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'relief.foothills',
 		group: 'relief',
 		label: 'Foothills',
-		hint: 'How wide the low belt around each range is.',
+		hint: 'How far foothills reach into each range.',
 		min: 0,
 		max: 1,
 		step: 0.05,
@@ -158,7 +160,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'relief.hillHeight',
 		group: 'relief',
 		label: 'Hill height',
-		hint: 'How high painted hills rise.',
+		hint: 'How high hills rise.',
 		min: 0,
 		max: 800,
 		step: 20,
@@ -168,7 +170,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'relief.tilt',
 		group: 'relief',
 		label: 'Tilt',
-		hint: 'How far high ground is drawn up the page.',
+		hint: 'How tall high ground is drawn.',
 		min: 0,
 		max: 3,
 		step: 0.1,
@@ -178,18 +180,19 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	ofWatercourses('windFromDeg', {
 		id: 'weather.windFrom',
 		group: 'weather',
-		label: 'Wind from',
-		hint: 'The bearing the wind and its rain come from.',
+		label: 'Wind direction',
+		hint: 'The direction the wind and rain come from.',
 		min: 0,
 		max: FULL_TURN_DEG,
 		step: 5,
 		suffix: '°',
+		names: 'bearing',
 	}),
 	ofWatercourses('raininess', {
 		id: 'weather.rain',
 		group: 'weather',
 		label: 'Rain',
-		hint: 'More rain gives more and larger rivers.',
+		hint: 'More rain makes more and larger rivers.',
 		min: 0,
 		max: 2,
 		step: 0.05,
@@ -198,7 +201,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'weather.rainShadow',
 		group: 'weather',
 		label: 'Rain shadow',
-		hint: 'How much drier the land is beyond high ground.',
+		hint: 'How dry the land is downwind of mountains.',
 		min: 0,
 		max: 2,
 		step: 0.05,
@@ -207,7 +210,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'weather.evaporation',
 		group: 'weather',
 		label: 'Evaporation',
-		hint: 'How much moisture the air takes up over water.',
+		hint: 'How much rain seas add to the land downwind.',
 		min: 0,
 		max: 1,
 		step: 0.05,
@@ -216,11 +219,12 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'climate.latitude',
 		group: 'climate',
 		label: 'Latitude',
-		hint: 'The planet’s latitude at the middle of the map.',
+		hint: 'How far north or south the map lies.',
 		min: -POLE_DEG,
 		max: POLE_DEG,
 		step: 1,
 		suffix: '°',
+		names: 'latitude',
 	}),
 	ofClimate('seaIce', {
 		id: 'climate.seaIce',
@@ -235,8 +239,8 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	ofWatercourses('sourceFlow', {
 		id: 'rivers.threshold',
 		group: 'rivers',
-		label: 'River threshold',
-		hint: 'Lower shows more rivers.',
+		label: 'Smallest river',
+		hint: 'Raise this to hide smaller rivers.',
 		min: 3,
 		max: 60,
 		step: 1,
@@ -253,7 +257,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	ofWatercourses('wiggleMm', {
 		id: 'rivers.meander',
 		group: 'rivers',
-		label: 'Meander',
+		label: 'River bends',
 		hint: 'How much rivers wind across open ground.',
 		min: 0,
 		max: 1,
@@ -273,12 +277,13 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	{
 		id: 'light.from',
 		group: 'light',
-		label: 'Light from',
-		hint: 'The bearing the light comes from.',
+		label: 'Light direction',
+		hint: 'The direction the light comes from.',
 		min: 0,
 		max: FULL_TURN_DEG,
 		step: 5,
 		suffix: '°',
+		names: 'bearing',
 		read: (config) => config.style.terrain.light.fromDeg,
 		write: (config, value) =>
 			withTerrainStyle(config, { light: { ...config.style.terrain.light, fromDeg: value } }),

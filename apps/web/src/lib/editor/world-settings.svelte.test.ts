@@ -171,9 +171,9 @@ describe('world settings panel', () => {
 	it('follows a change made elsewhere, such as an undo', async () => {
 		const editor = shown();
 		editor.setSetting('light.from', 90);
-		await expect.element(slider('Light from')).toHaveAttribute('aria-valuenow', '90');
+		await expect.element(slider('Light direction')).toHaveAttribute('aria-valuenow', '90');
 		editor.undo();
-		await expect.element(slider('Light from')).toHaveAttribute('aria-valuenow', '255');
+		await expect.element(slider('Light direction')).toHaveAttribute('aria-valuenow', '255');
 	});
 
 	it('closes from its own button', async () => {

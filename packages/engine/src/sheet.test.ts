@@ -618,6 +618,47 @@ describe('the sheet’s legend', () => {
 		);
 	});
 
+	it('lists the kinds of pieces on the map after its routes, each as the map draws one of no realm', async () => {
+		const entries = (look: 'carved' | 'token') =>
+			legendEntries(
+				inkStyle,
+				DEFAULT_CONTENT_PACK,
+				[point('town')],
+				[point('road')],
+				FIXTURE_METERS_PER_MM,
+				{ pieces: [point('fleet'), point('army'), point('army'), point('no-such-class')], look },
+			);
+		for (const look of ['carved', 'token'] as const) {
+			const legend = entries(look);
+			expect(legend.map(({ label }) => label)).toEqual(['Town', 'Road', 'Army', 'Fleet']);
+			const items = layOutSheet(
+				{ extent: FIXTURE_EXTENT, metersPerMm: FIXTURE_METERS_PER_MM },
+				{ parts: ['legend'], title: 'Kestria', units: 'km' },
+				sheet,
+				await testFaces(),
+				'sans',
+				legend,
+			);
+			const box = boxOf(items);
+			expect(items?.pieces?.map((piece) => [piece.shape, piece.look, piece.color])).toEqual([
+				['knight', look, 'piece-light'],
+				['ship', look, 'piece-light'],
+			]);
+			const [army, fleet] = items?.pieces ?? [];
+			for (const piece of [army, fleet]) {
+				expect(piece?.x).toBeGreaterThan(box.minX);
+				expect(piece?.y).toBeGreaterThan(box.minY);
+				expect(piece?.y).toBeLessThan(box.maxY);
+			}
+			// Each stands on its own row, beside its label.
+			const rowM = sheet.legend.pieceRowMm * FIXTURE_METERS_PER_MM;
+			expect((fleet?.y ?? 0) - (army?.y ?? 0)).toBeCloseTo(rowM, 3);
+			for (const label of items?.labels ?? []) {
+				expect(label.y + label.bounds.maxY).toBeLessThanOrEqual(box.maxY);
+			}
+		}
+	});
+
 	it('draws a sample as see-through as its line', async () => {
 		const items = await laid([], ['road', 'sea-lane']);
 		const opacities = (id: string) =>

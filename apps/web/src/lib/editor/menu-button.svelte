@@ -15,6 +15,7 @@
 	let {
 		label,
 		icon: Icon,
+		face,
 		quiet = false,
 		side = 'bottom',
 		binding,
@@ -22,7 +23,9 @@
 		children,
 	}: {
 		label: string;
-		icon: Component;
+		icon?: Component;
+		/** What the button shows where that is no icon: the color a thing has. */
+		face?: Snippet;
 		/**
 		 * Whether the tooltip stays shut, as while a dialog the menu opened is open: the keyboard
 		 * comes back to the button as the menu closes, and a tooltip opened by that would take the
@@ -52,7 +55,7 @@
 				<DropdownMenu.Trigger {...tooltipProps}>
 					{#snippet child({ props })}
 						<Button {...props} variant="ghost" size="icon" class="relative" aria-label={label} aria-keyshortcuts={binding ? keyCue(binding) : undefined}>
-							<Icon />
+							{#if Icon}<Icon />{:else}{@render face?.()}{/if}
 							{#if binding}<KeyCue {binding} />{/if}
 						</Button>
 					{/snippet}

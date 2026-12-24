@@ -64,7 +64,7 @@
 	const notice = $derived.by((): Notice | undefined => {
 		const state = room.state;
 		const reload = { label: 'Reload', run: () => location.reload() };
-		const exportThem = onexport && { label: 'Export them', run: onexport };
+		const exportThem = onexport && { label: 'Export a backup', run: onexport };
 		const kept = !onexport ? '' : keptHere ? KEPT : NOT_KEPT;
 		if (state.connection === 'refused') {
 			if (state.refusal === 'update-app') return { text: `A new version of ${SITE.name} is out.`, action: reload };

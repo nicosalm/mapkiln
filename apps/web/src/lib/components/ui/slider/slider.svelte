@@ -9,12 +9,15 @@
 		class: className,
 		thumbLabel,
 		thumbDescribedBy,
+		groove,
 		...restProps
 	}: WithoutChildrenOrChild<SliderPrimitive.RootProps> & {
 		/** The accessible name of the thumb: what the slider sets. */
 		thumbLabel?: string;
 		/** The id of the element that describes it. */
 		thumbDescribedBy?: string;
+		/** What fills the groove from end to end, as a CSS background, where that says more than how far along the thumb is: every hue. */
+		groove?: string;
 	} = $props();
 </script>
 
@@ -37,16 +40,19 @@ get along, so we shut typescript up by casting `value` to `never`.
 		<span
 			data-slot="slider-track"
 			data-orientation={orientation}
+			style:background={groove}
 			class={cn(
 				"bg-well inset-shadow-groove rounded-full data-horizontal:h-1.5 data-horizontal:w-full data-vertical:h-full data-vertical:w-1.5 relative grow overflow-hidden data-horizontal:w-full data-vertical:h-full"
 			)}
 		>
-			<SliderPrimitive.Range
-				data-slot="slider-range"
-				class={cn(
-					"bg-primary absolute select-none data-horizontal:h-full data-vertical:w-full"
-				)}
-			/>
+			{#if !groove}
+				<SliderPrimitive.Range
+					data-slot="slider-range"
+					class={cn(
+						"bg-primary absolute select-none data-horizontal:h-full data-vertical:w-full"
+					)}
+				/>
+			{/if}
 		</span>
 		{#each thumbItems as thumb (thumb.index)}
 			<SliderPrimitive.Thumb

@@ -214,7 +214,7 @@ describe('outline panel', () => {
 		editor.stroke(toolById('zone'), [square(BARE, 200_000)], CORRIDOR_M);
 		await derived(editor);
 		await expect.element(group('Unplaced')).toBeVisible();
-		await expect.element(page.getByText('No area where it was.')).toBeVisible();
+		await expect.element(page.getByText('The area is no longer on the map.')).toBeVisible();
 		await expect.element(button('Place Hyrule Field')).not.toBeInTheDocument();
 		editor.select(undefined);
 		editor.tool = 'select';
@@ -248,7 +248,7 @@ describe('outline panel', () => {
 		editor.paint({ layer: 'cover', value: null }, [square(WEST, FOREST_HALF_M * 2)], CORRIDOR_M);
 		await derived(editor);
 		await expect.element(group('Unplaced')).toBeVisible();
-		await expect.element(page.getByText('No cover where it was.')).toBeVisible();
+		await expect.element(page.getByText('The cover is no longer on the map.')).toBeVisible();
 		expect(page.getByRole('heading', { level: 3 }).elements()[0]?.textContent?.trim()).toBe(
 			'Unplaced',
 		);
@@ -439,7 +439,9 @@ describe('outline panel, Round out', () => {
 		await userEvent.keyboard('{Enter}');
 		expect(roundOut.open).toBe(true);
 		await expect.element(button()).toHaveAttribute('aria-pressed', 'true');
-		expect(roundOut.current?.title).toBe('Elderwood');
+		await roundOut.refresh();
+		// The land has no name: it stands ahead of what has one and lacks Details.
+		expect(roundOut.current?.title).toBe('Land');
 		await userEvent.keyboard('{Enter}');
 		expect(roundOut.open).toBe(false);
 	});
@@ -647,9 +649,9 @@ describe('outline panel, where the world is only viewed', () => {
 		await derived(editor);
 		editor.stage = 'view';
 		await expect.element(group('Unplaced')).toBeVisible();
-		await expect.element(page.getByText('No cover where it was.')).toBeVisible();
+		await expect.element(page.getByText('The cover is no longer on the map.')).toBeVisible();
 		await expect
-			.element(page.getByText(/The places with these names were removed from the map\./))
+			.element(page.getByText(/These names have nothing on the map to stand on\./))
 			.toBeVisible();
 		await expect.element(page.getByText(/Click Place or Paint/)).not.toBeInTheDocument();
 		await expect.element(button('Place Greywood')).not.toBeInTheDocument();

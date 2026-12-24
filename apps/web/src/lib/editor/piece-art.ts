@@ -10,8 +10,11 @@ let reading: Promise<PieceArtSet> | undefined;
 export function pieceArt(): Promise<PieceArtSet> {
 	reading ??= (async () => {
 		const response = await fetch(url);
-		if (!response.ok) throw new Error(`The pieces could not be read: ${response.status}`);
-		return readPieceArt(new Uint8Array(await response.arrayBuffer()));
+		if (!response.ok || !response.body) {
+			throw new Error(`The pieces could not be read: ${response.status}`);
+		}
+		const inflated = response.body.pipeThrough(new DecompressionStream('deflate'));
+		return readPieceArt(new Uint8Array(await new Response(inflated).arrayBuffer()));
 	})().catch((error: unknown) => {
 		reading = undefined;
 		throw error;

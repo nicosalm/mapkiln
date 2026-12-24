@@ -108,7 +108,25 @@ function linesOf(text: string, widthOf: (line: string) => number, mostM: number)
 	return best;
 }
 
-type NameSet = Pick<LabelItem, 'text' | 'face' | 'emM' | 'color' | 'halo' | 'glyphs' | 'bounds'>;
+/** A name as it is set under a foot, wherever that is. */
+interface NameSet {
+	/** What tells it from any other: a digest of all of it. */
+	key: string;
+	set: Pick<LabelItem, 'text' | 'face' | 'emM' | 'color' | 'halo' | 'glyphs' | 'bounds'>;
+}
+
+/** Results kept between derives: each is what a fresh computation would give. */
+export class PieceCache {
+	/** What every name was set in and every piece made by. */
+	madeIn?: string;
+	faces?: FaceSet;
+	/** Each name as it was set at the last derive, by its text. */
+	names = new Map<string, NameSet | undefined>();
+	/** The pieces as last stood, and what they were stood by. */
+	stood?: { by: string; items: PieceItem[] };
+	/** How many derives stood the pieces afresh, in all. */
+	worked = 0;
+}
 
 /** A piece's name, set straight and centered under a foot, a long one in two lines. */
 function setName(
@@ -140,18 +158,29 @@ function setName(
 			glyphs.push(glyph, along, first + row * rule.leading * emM, 1, 0);
 		});
 	});
+	const key = new Fingerprint()
+		.addString(text)
+		.addString(faceId)
+		.addNumber(emM)
+		.addString(rule.color)
+		.addString(rule.halo)
+		.addNumber(haloM);
+	for (const value of glyphs) key.addNumber(value);
 	return {
-		text,
-		face: faceId,
-		emM,
-		color: rule.color,
-		halo: { color: rule.halo, widthM: haloM },
-		glyphs: Float64Array.from(glyphs),
-		bounds: {
-			minX: -halfM - haloM,
-			minY: first - capM - haloM,
-			maxX: halfM + haloM,
-			maxY: last + (emM - capM) * HALF + haloM,
+		key: key.digest(),
+		set: {
+			text,
+			face: faceId,
+			emM,
+			color: rule.color,
+			halo: { color: rule.halo, widthM: haloM },
+			glyphs: Float64Array.from(glyphs),
+			bounds: {
+				minX: -halfM - haloM,
+				minY: first - capM - haloM,
+				maxX: halfM + haloM,
+				maxY: last + (emM - capM) * HALF + haloM,
+			},
 		},
 	};
 }
@@ -163,17 +192,12 @@ function nameItem(
 	name: NameSet,
 ): LabelItem {
 	const key = new Fingerprint()
-		.addString(name.text)
-		.addString(name.face)
-		.addNumber(name.emM)
+		.addString(name.key)
 		.addNumber(at.x)
 		.addNumber(at.y)
 		.addNumber(at.heightM)
-		.addString(name.color)
-		.addString(name.halo?.color ?? '')
-		.addNumber(name.halo?.widthM ?? 0);
-	for (const value of name.glyphs) key.addNumber(value);
-	return { id: `label/${id}`, provenance: [id], key: key.digest(), ...at, ...name };
+		.digest();
+	return { id: `label/${id}`, provenance: [id], key, ...at, ...name.set };
 }
 
 /** The ground a piece stands on, and how the page is tilted over it. */
@@ -182,19 +206,84 @@ export interface PieceGround {
 	liftPerM: number;
 }
 
+/** A piece with the height of the ground it was put on and the name it shows. */
+interface PieceStood {
+	piece: PieceFeature;
+	heightM: number;
+	text?: string;
+}
+
+/** What tells how pieces stand, beside what they are all made in: all that is read of each. */
+function stoodBy(pieces: readonly PieceStood[]): string {
+	const by = new Fingerprint();
+	for (const { piece, heightM, text } of pieces) {
+		const { id, classId, x, y, color, tone } = piece;
+		by.addString(JSON.stringify([id, classId, color ?? null, tone ?? null, text ?? null]))
+			.addNumber(x)
+			.addNumber(y)
+			.addNumber(heightM);
+	}
+	return by.digest();
+}
+
 /**
  * The pieces as the scene draws them, clear of each other, those farther up the page first, so one
  * standing before another covers it; of two abreast, by id. A class the pack lacks is not drawn.
+ * They are the very ones of the last derive while nothing they are stood by has changed.
  */
-export function pieceItems(input: PiecesInput, { heightAt, liftPerM }: PieceGround): PieceItem[] {
-	const { names, labels, look } = input;
+export function pieceItems(
+	input: PiecesInput,
+	{ heightAt, liftPerM }: PieceGround,
+	cache = new PieceCache(),
+): PieceItem[] {
+	const { names, labels, look, style, faces } = input;
+	const madeIn = JSON.stringify([
+		look,
+		input.classes,
+		style.pieces,
+		style.terrain.realm.colors,
+		style.labels.halo,
+		input.typeface,
+		input.metersPerMm,
+		liftPerM,
+	]);
+	if (cache.madeIn !== madeIn || cache.faces !== faces) {
+		cache.madeIn = madeIn;
+		cache.faces = faces;
+		cache.names = new Map();
+		cache.stood = undefined;
+	}
+	const pieces = input.pieces.map((piece): PieceStood => {
+		const text = labels[piece.id]?.hidden ? undefined : names[piece.id];
+		return { piece, heightM: heightAt(piece.x, piece.y), ...(text ? { text } : {}) };
+	});
+	const by = stoodBy(pieces);
+	if (cache.stood?.by === by) return cache.stood.items;
+	cache.worked += 1;
+	const namesNow = new Map<string, NameSet | undefined>();
+	const nameOf = (text: string): NameSet | undefined => {
+		if (!namesNow.has(text)) {
+			namesNow.set(text, cache.names.has(text) ? cache.names.get(text) : setName(text, input));
+		}
+		return namesNow.get(text);
+	};
+	const items = standing(pieces, input, liftPerM, nameOf);
+	cache.names = namesNow;
+	cache.stood = { by, items };
+	return items;
+}
+
+function standing(
+	pieces: readonly PieceStood[],
+	input: PiecesInput,
+	liftPerM: number,
+	nameOf: (text: string) => NameSet | undefined,
+): PieceItem[] {
 	const sideM = input.style.pieces.sizeMm * input.metersPerMm;
-	const placed = input.pieces.flatMap((piece) => {
+	const placed = pieces.flatMap(({ piece, heightM, text }) => {
 		const drawnAs = pieceDrawnAs(piece, input);
 		if (!drawnAs) return [];
-		const heightM = heightAt(piece.x, piece.y);
-		const text = labels[piece.id]?.hidden ? undefined : names[piece.id];
-		const name = text ? setName(text, input) : undefined;
+		const name = text ? nameOf(text) : undefined;
 		const page = { x: piece.x, y: piece.y - heightM * liftPerM };
 		return [{ piece, drawnAs, heightM, page, name }];
 	});
@@ -203,13 +292,13 @@ export function pieceItems(input: PiecesInput, { heightAt, liftPerM }: PieceGrou
 			placed.map(({ piece, page, name }) => ({
 				id: piece.id,
 				...page,
-				...(name ? { name: name.bounds } : {}),
+				...(name ? { name: name.set.bounds } : {}),
 			})),
-			look,
+			input.look,
 			sideM,
 		).map((foot) => [foot.id, foot]),
 	);
-	const standing = placed
+	const stood = placed
 		.map((each) => {
 			const { piece, heightM, page, name } = each;
 			const foot = feet.get(piece.id) ?? page;
@@ -222,7 +311,7 @@ export function pieceItems(input: PiecesInput, { heightAt, liftPerM }: PieceGrou
 			(a, b) =>
 				a.foot.y - b.foot.y || (a.piece.id < b.piece.id ? -1 : a.piece.id > b.piece.id ? 1 : 0),
 		);
-	return standing.map(({ piece, drawnAs, heightM, aside, label }): PieceItem => {
+	return stood.map(({ piece, drawnAs, heightM, aside, label }): PieceItem => {
 		const { id, x, y } = piece;
 		const key = new Fingerprint()
 			.addString(JSON.stringify(drawnAs))

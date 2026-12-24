@@ -119,7 +119,7 @@
 		{#if message}<p role="alert" class="text-danger-text text-sm">{message}</p>{/if}
 		{#if inDialog}
 			<Dialog.Footer>
-				{#if oncancel}<Button type="button" variant="ghost" onclick={oncancel}>Cancel</Button>{/if}
+				{#if oncancel}<Button type="button" variant="outline" onclick={oncancel}>Cancel</Button>{/if}
 				<Button type="submit" disabled={busy}>
 					{#if busy}<Busy>Sending</Busy>{:else}Send notice{/if}
 				</Button>
