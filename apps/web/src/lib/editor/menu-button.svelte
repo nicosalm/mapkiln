@@ -8,11 +8,17 @@
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { MENU_WIDTH } from '../styles/surfaces.js';
+	import KeyCue from './key-cue.svelte';
+	import ShortcutHint from './shortcut-hint.svelte';
+	import { keyCue } from './shortcuts';
 
 	let {
 		label,
 		icon: Icon,
 		quiet = false,
+		side = 'bottom',
+		binding,
+		open = $bindable(false),
 		children,
 	}: {
 		label: string;
@@ -23,10 +29,14 @@
 		 * dialog's hold of the keyboard from it.
 		 */
 		quiet?: boolean;
+		/** Where its tooltip and its menu open. */
+		side?: 'top' | 'bottom';
+		/** The key that opens it too. */
+		binding?: string;
+		open?: boolean;
 		children: Snippet;
 	} = $props();
 
-	let open = $state(false);
 	let tipOpen = $state(false);
 </script>
 
@@ -41,14 +51,17 @@
 			{#snippet child({ props: tooltipProps })}
 				<DropdownMenu.Trigger {...tooltipProps}>
 					{#snippet child({ props })}
-						<Button {...props} variant="ghost" size="icon" aria-label={label}><Icon /></Button>
+						<Button {...props} variant="ghost" size="icon" class="relative" aria-label={label} aria-keyshortcuts={binding ? keyCue(binding) : undefined}>
+							<Icon />
+							{#if binding}<KeyCue {binding} />{/if}
+						</Button>
 					{/snippet}
 				</DropdownMenu.Trigger>
 			{/snippet}
 		</Tooltip.Trigger>
-		<Tooltip.Content side="bottom">{label}</Tooltip.Content>
+		<Tooltip.Content {side} class="flex items-center gap-2">{label}{#if binding}<ShortcutHint {binding} />{/if}</Tooltip.Content>
 	</Tooltip.Root>
-	<DropdownMenu.Content align="end" class={MENU_WIDTH}>
+	<DropdownMenu.Content align={side === 'top' ? 'start' : 'end'} {side} class={MENU_WIDTH}>
 		{@render children()}
 	</DropdownMenu.Content>
 </DropdownMenu.Root>

@@ -24,6 +24,7 @@ import { type AreaFold, overlaps } from './areas';
 import { nearestCourse, wetOf } from './course-water';
 import { distance, pathToRing, type WorldFrame } from './geometry';
 import type { NamedArea } from './named-area';
+import { PIECE } from './pieces';
 import { POINT_KINDS, type PointAnchor, type PointKind, type PointStanding } from './points';
 import { poleOf } from './pole';
 import {
@@ -60,13 +61,14 @@ export type LineKind = (typeof LINE_KINDS)[number];
 
 /**
  * Every kind of thing that has a name: those a seed names, those painted for theirs, those
- * put on the map at a point for theirs, and lines drawn on it.
+ * put on the map at a point for theirs, lines drawn on it, and pieces that stand on it.
  */
 export const NAMED_TYPES = [
 	...SEEDED_TYPES,
 	...PAINTED_TYPES,
 	...POINT_KINDS,
 	...LINE_KINDS,
+	PIECE,
 ] as const;
 export type NamedType = (typeof NAMED_TYPES)[number];
 
@@ -879,10 +881,10 @@ function shown(nameable: Nameable, hold: Hold, stepM: number): Pick<Found, 'ring
  * What a pointer can be over, uppermost first: water running over cover over relief, then
  * the zones painted there, the polity that holds the ground, and the land or the sea under it
  * all. A zone is often wide, and a forest or a range inside it is the more particular thing to
- * mean; a polity is wider yet. A point feature is not among them, nor a route: neither is
+ * mean; a polity is wider yet. A point feature is not among them, nor a route, nor a piece: none is
  * part of the ground, and a pointer is over one where it is drawn, which whoever draws it says.
  */
-const UPPERMOST_FIRST: readonly Exclude<NamedType, PointKind | LineKind>[] = [
+const UPPERMOST_FIRST: readonly Exclude<NamedType, PointKind | LineKind | typeof PIECE>[] = [
 	'watercourse',
 	'cover-area',
 	'relief',

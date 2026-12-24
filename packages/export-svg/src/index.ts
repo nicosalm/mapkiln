@@ -2,9 +2,20 @@
 // arithmetic the screen's shader runs: the open sea as one coarse image, then the tiles of
 // land and coast over it. What people put on the map is drawn over that as vectors: the
 // lines they drew, the marks at points, then the names, each glyph by its outline.
+
+import {
+	artKey,
+	CAMERA,
+	PICTURE,
+	type PieceArtSet,
+	pieceDrawing,
+	piecePicture,
+	pieceShadow,
+} from '@map/pieces';
 import {
 	type Bounds,
 	type ColorRole,
+	type ColorScheme,
 	GLYPH_STRIDE,
 	groundSource,
 	type HeightSource,
@@ -14,7 +25,9 @@ import {
 	type LineItem,
 	type MarkItem,
 	type MarkShape,
+	type PieceItem,
 	partsOf,
+	pieceFoot,
 	type Rgb,
 	type Scene,
 	type Stroke,
@@ -32,6 +45,8 @@ export type ResolvedPalette = Record<ColorRole, string>;
 
 const BYTE_MAX = 255;
 const HEX_RADIX = 16;
+/** Red, green, blue and opacity. */
+const CHANNELS = 4;
 const MM_PER_INCH = 25.4;
 /** The surface is embedded at this resolution unless the caller asks otherwise. */
 export const DEFAULT_SURFACE_PIXELS_PER_MM = 10;
@@ -45,6 +60,8 @@ export interface SvgOptions {
 	surfacePixelsPerMm?: number;
 	/** The faces the scene's labels are set in: without them no label is drawn. */
 	faces?: FaceSet;
+	/** The pieces' pictures, and the scheme they are lit in: without them no piece is drawn. */
+	pieces?: { art: PieceArtSet; scheme: ColorScheme };
 	/** The part of the scene drawn: the whole of it unless given. */
 	bounds?: Bounds;
 	/** Leaves out the surface and the water under it: what people put on the map, over nothing. */
@@ -348,6 +365,66 @@ function labelsToSvg(
 	return `<g data-id="${group}">${under}${drawn.join('')}</g>`;
 }
 
+/** A picture laid over another, both as red, green, blue and opacity. */
+function laidOver(over: Uint8ClampedArray, under: Uint8ClampedArray): Uint8Array {
+	const pixels = new Uint8Array(over.length);
+	for (let at = 0; at < over.length; at += CHANNELS) {
+		const top = (over[at + 3] ?? 0) / BYTE_MAX;
+		const below = ((under[at + 3] ?? 0) / BYTE_MAX) * (1 - top);
+		const alpha = top + below;
+		for (let k = 0; k < 3; k++) {
+			const mixed = (over[at + k] ?? 0) * top + (under[at + k] ?? 0) * below;
+			pixels[at + k] = alpha > 0 ? Math.round(mixed / alpha) : 0;
+		}
+		pixels[at + 3] = Math.round(alpha * BYTE_MAX);
+	}
+	return pixels;
+}
+
+/**
+ * The scene's pieces, each its picture with its shadow under it and its name over both, at the
+ * size the map sets it. Pieces that look alike share one picture.
+ */
+function piecesToSvg(
+	scene: Scene,
+	palette: ResolvedPalette,
+	{ pieces: drawn, faces }: SvgOptions,
+): string {
+	const { pieces = [], pieceStyle, terrain } = scene;
+	if (!drawn || !pieceStyle || pieces.length === 0) return '';
+	const pictures = new Map<string, string>();
+	const shadows = new Map<string, Uint8ClampedArray>();
+	const pictureOf = (item: PieceItem): string | undefined => {
+		const own = artKey(item.shape, item.look);
+		const key = `${own}/${item.color}`;
+		const art = drawn.art.get(own);
+		if (!art) return undefined;
+		if (!pictures.has(key)) {
+			const drawing = pieceDrawing(item, pieceStyle, palette, drawn.scheme, terrain.light);
+			const shadow = shadows.get(own) ?? pieceShadow(art, item.look, terrain.light);
+			shadows.set(own, shadow);
+			const pixels = laidOver(piecePicture(art, drawing), shadow);
+			const png = encodePng(PICTURE.sidePx, PICTURE.sidePx, pixels);
+			pictures.set(key, `data:image/png;base64,${base64(png)}`);
+		}
+		return pictures.get(key);
+	};
+	const placed = pieces.flatMap((item) => {
+		const href = pictureOf(item);
+		if (!href) return [];
+		const { id, sizeM, look } = item;
+		const { x, y } = pieceFoot(item, terrain.liftPerM);
+		const left = x - PICTURE.footX * sizeM;
+		const top = y - CAMERA[look].footY * sizeM;
+		return [
+			`<image data-id="${attribute(id)}" x="${left}" y="${top}" width="${sizeM}" height="${sizeM}" href="${href}"/>`,
+		];
+	});
+	const names = pieces.flatMap(({ label }) => (label ? [label] : []));
+	const named = faces ? labelsToSvg(names, terrain.liftPerM, palette, faces, 'pieces/names') : '';
+	return placed.length > 0 ? `<g data-id="pieces">${placed.join('')}${named}</g>` : '';
+}
+
 /** Serializes a scene as SVG at its design scale (1 user unit = 1 world meter). */
 export function sceneToSvg(
 	scene: Scene,
@@ -387,7 +464,7 @@ export function sceneToSvg(
 					: ''
 			}</g>`
 		: '';
-	const map = `${ground}${lines}${marks}${labels}`;
+	const map = `${ground}${lines}${marks}${labels}${piecesToSvg(scene, palette, options)}`;
 	const cut = scene.sheet?.cut;
 	// Where the sheet's frame cuts the map, nothing of the map is drawn past it.
 	const cutMap = cut

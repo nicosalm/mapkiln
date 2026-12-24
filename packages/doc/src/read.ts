@@ -2,12 +2,17 @@
 // malicious client) is quarantined and reported, never allowed to break the editor.
 import {
 	type AreaOp,
+	DEFAULT_PIECE_LOOK,
+	isPieceLook,
 	type LabelOverride,
 	type LabelOverrides,
 	type NamedType,
 	type NameHeld,
 	type PeakPatch,
 	type PeakPatches,
+	PIECE,
+	type PieceLook,
+	type PieceTone,
 	POINT_ANCHORS,
 	type PointFeature,
 	type PointKind,
@@ -47,6 +52,8 @@ import {
 	PeakOffsetSchema,
 	PeakScaleSchema,
 	PeakShapeSchema,
+	PieceFeatureSchema,
+	PieceToneSchema,
 	PlacedAtSchema,
 	PlacedOffSchema,
 	PlacedRoundSchema,
@@ -69,6 +76,7 @@ import {
 	type PeakPart,
 	POLITY,
 	patchesMap,
+	pieceFeatures,
 	pointFeatures,
 	pointKind,
 	REGION_LAYERS,
@@ -115,6 +123,10 @@ export interface WorldRead {
 	polities: Polity[];
 	/** The settlements and sites put on the map, by the id of the entity each is named by. */
 	points: PointFeature[];
+	/** The pieces that stand on the map, by the id of the entity each is named by (PLAN D161). */
+	pieces: PieceRead[];
+	/** How the world has its pieces made: one this app lacks reads as the default. */
+	pieceLook: PieceLook;
 	/** The routes drawn on the map, by id, each as the stroke it was drawn with. */
 	routes: RouteFeature[];
 	/** Everything named, by id, so every client lists them alike. */
@@ -138,6 +150,16 @@ export interface WorldRead {
 	/** What the world says of its peaks beside what the terrain makes of them, by peak id. */
 	peaks: PeakPatches;
 	quarantined: Quarantined[];
+}
+
+/** A piece as its records keep it. Which polity it belongs to is a field of its Details. */
+export interface PieceRead {
+	id: string;
+	classId: string;
+	x: number;
+	y: number;
+	/** What it is made in while it belongs to no polity, where that is not its class's own. */
+	tone?: PieceTone;
 }
 
 interface DecodedOp {
@@ -290,8 +312,15 @@ interface Named {
 	pointNames: Map<string, PointName>;
 	/** The name of each entity that names a route, by its id. */
 	routeNames: Map<string, string>;
+	/** The name of each entity that names a piece, by its id, with the tone it was given. */
+	pieceNames: Map<string, PieceName>;
 	/** What each name's label says to the engine, for those that say anything. */
 	labels: Record<string, LabelOverride>;
+}
+
+interface PieceName {
+	name: string;
+	tone?: PieceTone;
 }
 
 /** The name a settlement or a site was put on the map for. */
@@ -450,6 +479,7 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 	const polityNames = new Map<string, PolityName>();
 	const pointNames = new Map<string, PointName>();
 	const routeNames = new Map<string, string>();
+	const pieceNames = new Map<string, PieceName>();
 	entitiesMap(doc).forEach((raw, id) => {
 		const where = `entities/${id}`;
 		const parsed = EntitySchema.safeParse(raw instanceof Y.Map ? raw.toJSON() : raw);
@@ -509,6 +539,17 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			routeNames.set(id, name);
 			return;
 		}
+		if (parsed.data.type === PIECE) {
+			if (locator.kind !== 'features') {
+				quarantined.push({ where, reason: `A ${PIECE} is not found by a ${locator.kind}` });
+				return;
+			}
+			// A tone gone wrong costs a piece nothing but its tone.
+			const tone = PieceToneSchema.optional().safeParse(parsed.data[ENTITY_KEYS.tone]);
+			if (!tone.success) quarantined.push({ where: `${where}/tone`, reason: 'Expected a tone' });
+			pieceNames.set(id, { name, ...(tone.data ? { tone: tone.data } : {}) });
+			return;
+		}
 		// A type from a newer app is kept and passed by.
 		const type = SEEDED_TYPES.find((candidate) => candidate === parsed.data.type);
 		if (!type) return;
@@ -535,7 +576,7 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
 		}
 	});
-	return { seeded, zoneNames, polityNames, pointNames, routeNames, labels };
+	return { seeded, zoneNames, polityNames, pointNames, routeNames, pieceNames, labels };
 }
 
 /** How far a seed's name was set to reach over open water, if it was. */
@@ -762,6 +803,58 @@ function readPoints(
 	return { points: points.sort(byId), entities, namedBy };
 }
 
+/**
+ * The pieces (PLAN D161), each under the entity it was put on the map for, as a settlement is: one
+ * with no readable name, a name with no piece, and a second piece for a name that has one are each
+ * quarantined, never shown by halves.
+ */
+function readPieces(
+	doc: Y.Doc,
+	quantum: number,
+	pieceNames: ReadonlyMap<string, PieceName>,
+	quarantined: Quarantined[],
+): { pieces: PieceRead[]; entities: NamedEntity[] } {
+	const pieces: PieceRead[] = [];
+	const entities: NamedEntity[] = [];
+	const put = new Set<string>();
+	for (const [featureId, feature] of pieceFeatures(doc)) {
+		const where = `features/${featureId}`;
+		const parsed = PieceFeatureSchema.safeParse({
+			kind: feature.get(FEATURE_KEYS.kind),
+			class: feature.get(FEATURE_KEYS.class),
+			entityId: feature.get(FEATURE_KEYS.entityId),
+			pos: feature.get(FEATURE_KEYS.pos),
+		});
+		if (!parsed.success) {
+			quarantined.push({ where, reason: issuesOf(parsed.error) });
+			continue;
+		}
+		const { entityId: id, class: classId, pos } = parsed.data;
+		const named = pieceNames.get(id);
+		if (!named || put.has(id)) {
+			const reason = named ? `A second ${PIECE} for one name` : `A ${PIECE} with no name`;
+			quarantined.push({ where, reason });
+			continue;
+		}
+		try {
+			const at = readPoint(pos, quantum);
+			put.add(id);
+			pieces.push({ id, classId, ...at, ...(named.tone ? { tone: named.tone } : {}) });
+			entities.push({ id, type: PIECE, name: named.name, ...at });
+		} catch (error) {
+			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	for (const id of pieceNames.keys()) {
+		if (put.has(id)) continue;
+		quarantined.push({
+			where: `entities/${id}`,
+			reason: `The name of a ${PIECE} that is not there`,
+		});
+	}
+	return { pieces: pieces.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), entities };
+}
+
 /** A route's stroke is a line through two points at least. */
 const MIN_PATH_VALUES = 4;
 
@@ -981,11 +1074,9 @@ export function readWorld(doc: Y.Doc): WorldRead {
 			...op,
 			value: classOf(op.value, role),
 		}));
-	const { seeded, zoneNames, polityNames, pointNames, routeNames, labels } = readEntities(
-		doc,
-		quantum,
-		quarantined,
-	);
+	const { seeded, zoneNames, polityNames, pointNames, routeNames, pieceNames, labels } =
+		readEntities(doc, quantum, quarantined);
+	const { pieces, entities: standing } = readPieces(doc, quantum, pieceNames, quarantined);
 	const { zones, entities: zoned } = readZones(doc, quantum, zoneNames, quarantined);
 	const { points, entities: put, namedBy } = readPoints(doc, quantum, pointNames, quarantined);
 	const { routes, entities: roads } = readRoutes(doc, quantum, namedBy, routeNames, quarantined);
@@ -1002,8 +1093,10 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		zones,
 		polities,
 		points,
+		pieces,
+		pieceLook: isPieceLook(meta.pieceLook) ? meta.pieceLook : DEFAULT_PIECE_LOOK,
 		routes,
-		entities: [...seeded, ...zoned, ...held, ...put, ...roads]
+		entities: [...seeded, ...zoned, ...held, ...put, ...roads, ...standing]
 			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 			.map((entity) => {
 				const description = descriptions.get(entity.id);

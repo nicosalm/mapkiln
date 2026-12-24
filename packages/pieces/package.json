@@ -1,0 +1,24 @@
+{
+	"name": "@map/pieces",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./art/*": "./art/*"
+	},
+	"scripts": {
+		"check": "tsc --noEmit",
+		"test": "vitest run",
+		"bake": "node src/bake.ts"
+	},
+	"dependencies": {
+		"@map/scene": "workspace:*",
+		"fflate": "^0.8.3"
+	},
+	"devDependencies": {
+		"@map/packs": "workspace:*",
+		"@types/node": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	}
+}

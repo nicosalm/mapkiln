@@ -174,6 +174,8 @@ const hex: Record<string, string> = {
 	border: '#3a2f2a',
 	'paint-warm': '#c27038',
 	'paint-cool': '#5c8078',
+	'piece-light': '#ece5d6',
+	'piece-dark': '#34363d',
 };
 const palette = hex as Record<ColorRole, string>;
 const rgb = (value: string): Rgb => [

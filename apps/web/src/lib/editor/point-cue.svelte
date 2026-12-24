@@ -56,6 +56,7 @@
 			if (held === undefined || drawn === undefined) return undefined;
 			return { text: `${drawn} ${editor.drawingRoute ? 'to' : 'from'} ${held}` };
 		}
+		if (editor.pieces.aiming) return { text: `${editor.pieces.cls?.label ?? 'Put'} here` };
 		if (!pointed) return undefined;
 		const [top] = pointed.found;
 		const placing = editor.entity(editor.placingId);

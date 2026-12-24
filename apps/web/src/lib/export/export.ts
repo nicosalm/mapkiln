@@ -12,9 +12,11 @@ import {
 	sceneToSvg,
 	surfacePieces,
 } from '@map/export-svg';
-import type { Bounds, Scene } from '@map/scene';
+import type { PieceArtSet } from '@map/pieces';
+import type { Bounds, ColorScheme, Scene } from '@map/scene';
 import type { FaceSet } from '@map/text';
 import { type Remote, wrap } from 'comlink';
+import { pieceArt } from '../editor/piece-art';
 import { tellOfWorker } from '../errors/failures-told';
 import type { ExportApi, SurfaceFrame, SurfaceSource } from './export.worker';
 
@@ -39,6 +41,8 @@ export interface ExportRequest {
 	palette: ResolvedPalette;
 	bounds: Bounds;
 	faces: FaceSet | undefined;
+	/** The scheme `palette` is of: what the pieces are lit in. */
+	scheme: ColorScheme;
 }
 
 /** An image's size in pixels: its longer side as asked, the other as the map's shape gives it. */
@@ -140,6 +144,13 @@ async function shareOut(
 	);
 }
 
+/** The pictures of a scene's pieces, where it has any: an export without them would leave the pieces out unsaid. */
+async function piecesOf({ scene, scheme }: ExportRequest): Promise<{
+	pieces?: { art: PieceArtSet; scheme: ColorScheme };
+}> {
+	return scene.pieces?.length ? { pieces: { art: await pieceArt(), scheme } } : {};
+}
+
 /** Draws an SVG document over what `context` holds, at the context's size. */
 async function drawSvg(context: OffscreenCanvasRenderingContext2D, svg: string): Promise<void> {
 	const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -181,6 +192,7 @@ export function exportImage(
 		if (!context) throw new Error('2D canvas context unavailable');
 		context.putImageData(new ImageData(pixels, widthPx, heightPx), 0, 0);
 		const vectors = sceneToSvg(scene, palette, {
+			...(await piecesOf(request)),
 			faces,
 			bounds,
 			vectorsOnly: true,
@@ -216,7 +228,12 @@ export function exportVector(
 			},
 			onProgress,
 		);
-		const svg = sceneToSvg(scene, palette, { faces, bounds, surface: drawn.join('') });
+		const svg = sceneToSvg(scene, palette, {
+			...(await piecesOf(request)),
+			faces,
+			bounds,
+			surface: drawn.join(''),
+		});
 		onProgress(1);
 		return new Blob([svg], { type: 'image/svg+xml' });
 	});

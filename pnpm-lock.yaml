@@ -270,6 +270,9 @@ importers:
       '@map/packs':
         specifier: workspace:*
         version: link:../../packages/packs
+      '@map/pieces':
+        specifier: workspace:*
+        version: link:../../packages/pieces
       '@map/render-pixi':
         specifier: workspace:*
         version: link:../../packages/render-pixi
@@ -468,6 +471,9 @@ importers:
 
   packages/export-svg:
     dependencies:
+      '@map/pieces':
+        specifier: workspace:*
+        version: link:../pieces
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
@@ -513,8 +519,33 @@ importers:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0))
 
+  packages/pieces:
+    dependencies:
+      '@map/scene':
+        specifier: workspace:*
+        version: link:../scene
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
+    devDependencies:
+      '@map/packs':
+        specifier: workspace:*
+        version: link:../packs
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.1(@types/node@26.6.6)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0))
+
   packages/render-pixi:
     dependencies:
+      '@map/pieces':
+        specifier: workspace:*
+        version: link:../pieces
       '@map/scene':
         specifier: workspace:*
         version: link:../scene

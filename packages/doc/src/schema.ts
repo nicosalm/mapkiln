@@ -1,6 +1,6 @@
 // Zod schemas for document records (DATA_MODEL §4). Loose objects keep unknown fields, so
 // data written by newer clients survives older code.
-import { LABEL_SIZE_SCALE, PEAK_SCALE, PLACES_ROUND_A_MARK } from '@map/engine';
+import { LABEL_SIZE_SCALE, PEAK_SCALE, PIECE_TONES, PLACES_ROUND_A_MARK } from '@map/engine';
 import { z } from 'zod';
 
 export const SCHEMA_VERSION = 5;
@@ -65,6 +65,8 @@ export const WorldMetaSchema = z.looseObject({
 	defaultStyle: z.string(),
 	/** The typeface the world's names are set in: a name, which may be one this app lacks. */
 	typeface: z.unknown().optional(),
+	/** How the world's pieces are made: a name, which may be one this app lacks. */
+	pieceLook: z.unknown().optional(),
 	/** What is shown on the sheet a print is laid on, read on its own (`readSheet`). */
 	sheet: z.unknown().optional(),
 });
@@ -303,6 +305,17 @@ export const SubtypeSchema = z.string().min(1).max(MAX_CLASS_ID_LENGTH);
  * color gone wrong costs a polity nothing but its color.
  */
 export const ColorSchema = z.number().int().min(1).max(MAX_COLOR);
+
+/** A piece put on the map (PLAN D161): it has a name from the start, so it always names its entity. */
+export const PieceFeatureSchema = z.looseObject({
+	kind: z.string().min(1),
+	class: z.string().min(1).max(MAX_CLASS_ID_LENGTH),
+	entityId: z.string().min(1).max(MAX_ID_LENGTH),
+	pos: BinarySchema,
+});
+
+/** What a piece that belongs to no polity is made in, where it was given one: read on its own. */
+export const PieceToneSchema = z.enum(PIECE_TONES);
 
 /**
  * A named thing. Which types mean something is the engine's business: an entity of a type

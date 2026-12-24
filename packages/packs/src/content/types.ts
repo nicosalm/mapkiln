@@ -139,6 +139,34 @@ export interface RouteClasses {
 	classes: RouteClass[];
 }
 
+/** What a piece that belongs to no polity is made in: the light or the dark, as a chess set's sides are. */
+export const PIECE_TONES = ['light', 'dark'] as const;
+export type PieceTone = (typeof PIECE_TONES)[number];
+
+/** A piece is something people stand on the map and move about on it (PLAN D161): an army, a party. */
+export interface PieceClass {
+	id: ClassId;
+	/** What one is called where it is chosen, e.g. "Army". */
+	label: string;
+	/** What one is called in a sentence, e.g. "army". */
+	noun: string;
+	/** The figure it is, by the id its art is kept under (`@map/pieces`). */
+	shape: string;
+	/** What it is made in while it belongs to no polity and was given no other. */
+	tone: PieceTone;
+}
+
+/** The pieces a pack has, and what the tool that puts them on the map is called. */
+export interface PieceClasses {
+	label: string;
+	noun: string;
+	plural: string;
+	/** The field of a piece's Details that names the polity it belongs to, whose color it takes. */
+	belongsBy: string;
+	/** In the order they are offered; none in a pack that has no pieces. */
+	classes: PieceClass[];
+}
+
 /** What a stretch of land and a body of water are called. */
 export interface SurfaceNouns {
 	landmass: string;
@@ -157,6 +185,7 @@ export interface ContentPack {
 	polities: PolityClass[];
 	points: PointClasses;
 	routes: RouteClasses;
+	pieces: PieceClasses;
 	/** The classes a starter continent is painted in (PLAN D94); a pack with none offers no such start. */
 	starter?: StarterClasses;
 	/** What each kind of named thing's Details asks (PLAN D139). */

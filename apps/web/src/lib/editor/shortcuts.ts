@@ -27,8 +27,8 @@ export const SHORTCUTS = {
 	/** A named thing's Details (PLAN D139): of what the pointer is on, else of what is selected. */
 	details: 'i',
 	peakShape: 'Shift+v',
-	/** Changes a selected road into a trail, and a trail into a road. */
-	routeClass: 'Shift+d',
+	/** Changes what is selected to another type: a road into a trail at once, a piece from a menu of them. */
+	barType: 'Shift+d',
 	/** Steps through Round out's issues while it is open (PLAN D150). Browsers use these keys for Find Next and Find Previous. */
 	roundOutNext: '$mod+g',
 	roundOutPrevious: '$mod+Shift+g',

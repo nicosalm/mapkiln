@@ -2,11 +2,14 @@
 // one transaction tagged with the session's origin, so one gesture is one undo step for its
 // author only.
 import {
+	DEFAULT_PIECE_LOOK,
+	isPieceLook,
 	LABEL_OFFSET,
 	LABEL_SIZE_SCALE,
 	type PaperOffset,
 	PEAK_SCALE,
 	PEAK_SHAPES,
+	PIECE,
 	PLACES_ROUND_A_MARK,
 	POINT_ANCHORS,
 	type PointAnchor,
@@ -72,6 +75,7 @@ import {
 	POLITY,
 	patchesMap,
 	peakPatchKey,
+	pieceFeatures,
 	pointFeatures,
 	pointKind,
 	REGION_LAYERS,
@@ -485,7 +489,7 @@ export function moveSeed(session: Session, { id, seed }: { id: string; seed: See
 /**
  * Takes a name off the map: the entity goes, the thing it named stays. A zone is nothing but
  * its name and the ground painted for it, so a zone's ground goes with its name; so does a
- * settlement or a site, which is nothing but its name and the point it was put at. A polity
+ * settlement, a site or a piece, which is nothing but its name and the point it was put at. A polity
  * is its name and the land painted for it: with its name gone, that land is held by no one,
  * and the strokes painted for it stay where they are, so an undo brings back all of it. A
  * road stays as it was drawn, with no name.
@@ -494,7 +498,14 @@ export function removeEntity(session: Session, id: string): void {
 	const { doc } = session;
 	const entity = entityOf(doc, id);
 	const type = entity.get(ENTITY_KEYS.type);
-	const made = type === ZONE ? zoneFeatures(doc) : pointKind(type) ? pointFeatures(doc) : [];
+	const made =
+		type === ZONE
+			? zoneFeatures(doc)
+			: type === PIECE
+				? pieceFeatures(doc)
+				: pointKind(type)
+					? pointFeatures(doc)
+					: [];
 	const own = made.filter(([, feature]) => feature.get(FEATURE_KEYS.entityId) === id);
 	const roads =
 		type === ROUTE
@@ -968,6 +979,78 @@ export function placePoint(session: Session, point: NewPoint): void {
 	}, session.origin);
 }
 
+export interface NewPiece {
+	entityId: string;
+	/** The feature that keeps where it stands. */
+	featureId: string;
+	/** Its class, as the world's content pack lists it. */
+	classId: string;
+	name: string;
+	at: SeedPoint;
+	/** The field of its Details that says whom it belongs to, and the polity it is put down for. */
+	belongs?: { field: string; polity: string };
+}
+
+/** Stands a piece on the map under a name (PLAN D161): the two are made in one undo step. */
+export function placePiece(session: Session, piece: NewPiece): void {
+	const { doc } = session;
+	const { entityId, featureId, classId, belongs } = piece;
+	if (!validId(entityId) || !validId(featureId)) throw new InvalidCommandError('Unknown id');
+	if (entitiesMap(doc).has(entityId)) throw new InvalidCommandError('That name exists already');
+	if (featuresMap(doc).has(featureId)) throw new InvalidCommandError('That feature exists already');
+	if (!validClass(classId)) throw new InvalidCommandError(`Unknown class of ${PIECE}`);
+	const named = validName(piece.name);
+	const pos = pointOf(doc, piece.at);
+	const polityName = belongs && entityName(doc, belongs.polity);
+	if (belongs && (!validId(belongs.field) || polityName === undefined)) {
+		throw new InvalidCommandError('No polity has that name');
+	}
+	doc.transact(() => {
+		const entity = newEntity(PIECE, named, { kind: 'features' });
+		if (belongs) {
+			const fields = new Y.Map<unknown>();
+			fields.set(belongs.field, { entity: belongs.polity, name: polityName });
+			entity.set(ENTITY_KEYS.fields, fields);
+		}
+		entitiesMap(doc).set(entityId, entity);
+		const feature = new Y.Map<unknown>();
+		feature.set(FEATURE_KEYS.kind, PIECE);
+		feature.set(FEATURE_KEYS.class, classId);
+		feature.set(FEATURE_KEYS.entityId, entityId);
+		feature.set(FEATURE_KEYS.pos, pos);
+		featuresMap(doc).set(featureId, feature);
+	}, session.origin);
+}
+
+/** Stands a piece somewhere else: one undo step, and none where it stands there already. */
+export function movePiece(
+	session: Session,
+	{ entityId, at }: { entityId: string; at: SeedPoint },
+): void {
+	const { doc } = session;
+	const own = pieceFeatures(doc).find(
+		([, feature]) => feature.get(FEATURE_KEYS.entityId) === entityId,
+	);
+	if (!own) throw new InvalidCommandError(`No ${PIECE} has that name`);
+	const [, feature] = own;
+	const pos = pointOf(doc, at);
+	const now = feature.get(FEATURE_KEYS.pos);
+	if (now instanceof Uint8Array && sameBytes(now, pos)) return;
+	doc.transact(() => feature.set(FEATURE_KEYS.pos, pos), session.origin);
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+	return a.length === b.length && a.every((byte, i) => byte === b[i]);
+}
+
+/** Sets how the world's pieces are made, as one undo step, and none where they are made so already. */
+export function setPieceLook(session: Session, look: string): void {
+	if (!isPieceLook(look)) throw new InvalidCommandError('Unknown look of pieces');
+	const meta = metaMap(session.doc);
+	if ((meta.get(META_KEYS.pieceLook) ?? DEFAULT_PIECE_LOOK) === look) return;
+	session.doc.transact(() => meta.set(META_KEYS.pieceLook, look), session.origin);
+}
+
 export interface PointMove {
 	/** The entity the feature is named by. */
 	entityId: string;
@@ -1165,7 +1248,7 @@ export function setRouteClass(
 
 /** What a named place or route is: its kind of feature, and its class as the content pack lists it. */
 export interface FeatureClass {
-	kind: PointKind | typeof ROUTE;
+	kind: PointKind | typeof ROUTE | typeof PIECE;
 	classId: string;
 }
 
@@ -1182,7 +1265,10 @@ export function classChange(
 	if (!validClass(classId)) throw new InvalidCommandError(`Unknown class of ${kind}`);
 	const named = ([, feature]: [string, Y.Map<unknown>]) =>
 		feature.get(FEATURE_KEYS.entityId) === entityId;
-	const [own] = (kind === ROUTE ? routeFeatures(doc) : pointFeatures(doc)).filter(named);
+	const features = { [ROUTE]: routeFeatures, [PIECE]: pieceFeatures };
+	const own = (kind in features ? features[kind as keyof typeof features] : pointFeatures)(
+		doc,
+	).find(named);
 	if (!own) throw new InvalidCommandError(`No ${kind} has that name`);
 	const [, feature] = own;
 	const same =

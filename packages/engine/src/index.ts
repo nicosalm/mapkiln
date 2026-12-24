@@ -1,3 +1,4 @@
+export { PIECE_TONES, type PieceTone } from '@map/packs';
 export type { AreaLayerId, AreaOp } from './areas';
 export {
 	type Clock,
@@ -27,6 +28,15 @@ export type { GroundPoint } from './named-area';
 export { STANDING } from './named-area';
 export { finestStrokeM } from './outline';
 export { peakOn, peakShown } from './peaks';
+export {
+	DEFAULT_PIECE_LOOK,
+	isPieceLook,
+	PIECE,
+	PIECE_LOOKS,
+	type PieceFeature,
+	type PieceLook,
+	pieceDrawnAs,
+} from './pieces';
 export {
 	type EntitySeed,
 	type Found,

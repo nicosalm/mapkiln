@@ -6,6 +6,7 @@ import {
 	type NamedType,
 	PAINTED_TYPES,
 	type PaintedType,
+	PIECE,
 	POINT_KINDS,
 	type PointKind,
 	SEEDED_TYPES,
@@ -25,7 +26,7 @@ export function isPainted(type: NamedType): type is PaintedType {
 }
 
 /**
- * Whether a thing goes from the map with its name: one painted, put or drawn for its name. A name
+ * Whether a thing goes from the map with its name: one painted, put, drawn or stood there for its name. A name
  * held by a seed goes alone, and the land, the forest or the river it named stays.
  */
 export function goesWithName(type: NamedType): boolean {
@@ -51,6 +52,17 @@ export function isLine(type: NamedType): type is LineKind {
 	return LINE_KINDS.some((kind) => kind === type);
 }
 
+/** Whether a type of thing is a piece that stands on the map (PLAN D161). */
+export function isPiece(type: NamedType): type is typeof PIECE {
+	return type === PIECE;
+}
+
+/** A piece as something a pointer finds: the editor finds it where it is drawn, as it does a route. */
+export interface PieceThing {
+	type: typeof PIECE;
+	classId: string;
+}
+
 /**
  * A route as something a pointer finds. The engine, which finds what names hold on to, says
  * nothing of it, named or not: the editor finds it where its line is drawn.
@@ -60,8 +72,8 @@ export interface RouteThing {
 	classId: string;
 }
 
-/** What a pointer finds on the map: a thing a name may hold on to, or a route drawn over it. */
-export type MapThing = Thing | RouteThing;
+/** What a pointer finds on the map: a thing a name may hold on to, a route drawn over it, or a piece. */
+export type MapThing = Thing | RouteThing | PieceThing;
 
 /** What a thing is called: "forest", "mountain range", "lake", "road". */
 export function nounOf(content: ContentPack, thing: MapThing): string {
@@ -69,6 +81,10 @@ export function nounOf(content: ContentPack, thing: MapThing): string {
 		case 'route':
 			return (
 				content.routes.classes.find(({ id }) => id === thing.classId)?.noun ?? content.routes.noun
+			);
+		case 'piece':
+			return (
+				content.pieces.classes.find(({ id }) => id === thing.classId)?.noun ?? content.pieces.noun
 			);
 		case 'landmass':
 			return content.surface.landmass;
@@ -119,6 +135,7 @@ export const NAME_GROUPS: Record<NamedType, NameGroup> = {
 	settlement: { label: 'Settlements', noun: 'settlement' },
 	site: { label: 'Sites', noun: 'site' },
 	route: { label: 'Routes', noun: 'route' },
+	piece: { label: 'Pieces', noun: 'piece' },
 };
 
 /**
@@ -127,6 +144,7 @@ export const NAME_GROUPS: Record<NamedType, NameGroup> = {
  */
 export function groupLabel(type: NamedType, content: ContentPack): string {
 	const [polity] = content.polities;
+	if (type === PIECE) return capitalized(content.pieces.plural);
 	return type === 'polity' && polity ? capitalized(polity.plural) : NAME_GROUPS[type].label;
 }
 

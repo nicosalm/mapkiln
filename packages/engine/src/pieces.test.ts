@@ -1,0 +1,119 @@
+import { atlasStyle, fantasyPack } from '@map/packs';
+import { type FaceId, TYPEFACES } from '@map/text';
+import { testFaces } from '@map/text/testing';
+import { describe, expect, it } from 'vitest';
+import { createCaches, type DeriveInput, deriveMap } from './derive';
+import {
+	archipelagoRealms,
+	archipelagoSettlements,
+	archipelagoWorld,
+	FIXTURE_METERS_PER_MM,
+} from './fixtures';
+import type { PieceFeature } from './pieces';
+import { input } from './test-derive';
+
+const { political, polities } = archipelagoRealms();
+const points = archipelagoSettlements();
+// Made once: the fixture gives its strokes new ids each time it is made.
+const LAYERS = { ...archipelagoWorld(), political };
+const PIECES: PieceFeature[] = [
+	{ id: 'e_b', classId: 'army', x: -900_000, y: 200_000, color: 2 },
+	{ id: 'e_a', classId: 'dragon', x: -700_000, y: -300_000 },
+	{ id: 'e_c', classId: 'party', x: -600_000, y: 200_000, tone: 'dark' },
+];
+
+async function world(more: Partial<DeriveInput> = {}): Promise<DeriveInput> {
+	return {
+		...input(LAYERS),
+		polities,
+		points,
+		names: Object.fromEntries([
+			...points.map(({ id }, i) => [id, `Stead ${i}`]),
+			...PIECES.map(({ id }) => [id, `Host ${id}`]),
+		]),
+		faces: await testFaces(),
+		...more,
+	};
+}
+
+describe('the pieces a map shows', () => {
+	it('stand on their ground, back to front, in their realm’s color or their own tone', async () => {
+		const { scene } = deriveMap(await world({ pieces: PIECES }));
+		expect(scene.pieces?.map(({ provenance }) => provenance[0])).toEqual(['e_a', 'e_b', 'e_c']);
+		expect(scene.pieces?.map(({ color }) => color)).toEqual([
+			'piece-dark',
+			'realm-2',
+			'piece-dark',
+		]);
+		const dragon = scene.pieces?.[0];
+		expect(dragon?.heightM).toBeGreaterThan(0);
+		expect(dragon).toMatchObject({ shape: 'dragon', look: 'carved' });
+		expect(dragon?.sizeM).toBe(atlasStyle.pieces.sizeMm * scene.metersPerMm);
+	});
+
+	it('change nothing else of the map: every tile, mark and name is what it was without them', async () => {
+		const bare = deriveMap(await world());
+		const { pieces, ...rest } = deriveMap(await world({ pieces: PIECES })).scene;
+		expect(pieces).toHaveLength(PIECES.length);
+		expect(rest).toEqual(bare.scene);
+	});
+
+	it('are the same from kept caches as afresh once one has moved', async () => {
+		const caches = createCaches();
+		deriveMap(await world({ pieces: PIECES }), caches);
+		const moved = PIECES.map((piece) => (piece.id === 'e_a' ? { ...piece, x: 0, y: 0 } : piece));
+		const kept = deriveMap(await world({ pieces: moved }), caches).scene.pieces;
+		expect(kept).toEqual(deriveMap(await world({ pieces: moved })).scene.pieces);
+	});
+
+	it('stand clear of each other on the page, where the document has them kept, and the same in any order', async () => {
+		const spot = { classId: 'army', x: -900_000, y: 200_000 };
+		const crowd: PieceFeature[] = ['e_b', 'e_a', 'e_c'].map((id) => ({ id, ...spot }));
+		const { pieces = [] } = deriveMap(await world({ pieces: crowd })).scene;
+		expect(pieces).toHaveLength(3);
+		for (const { x, y } of pieces) expect({ x, y }).toEqual({ x: spot.x, y: spot.y });
+		const places = new Set(pieces.map(({ aside }) => `${aside.x},${aside.y}`));
+		expect(places.size).toBe(3);
+		const reversed = deriveMap(await world({ pieces: [...crowd].reverse() })).scene.pieces;
+		expect(reversed).toEqual(pieces);
+		const [alone] = deriveMap(await world({ pieces: crowd.slice(0, 1) })).scene.pieces ?? [];
+		expect(alone?.aside).toEqual({ x: 0, y: 0 });
+	});
+
+	it('have their name under their foot, all in one size, and hidden as any name is', async () => {
+		const labels = { e_a: { hidden: true as const }, e_b: { sizeScale: 2 } };
+		const { scene } = deriveMap(await world({ pieces: PIECES, labels }));
+		const [dragon, army, party] = scene.pieces ?? [];
+		expect(dragon?.label).toBeUndefined();
+		expect(army?.label?.emM).toBe(party?.label?.emM);
+		expect(army?.label).toBeDefined();
+		expect(party?.label?.bounds.minY).toBeGreaterThan(0);
+	});
+
+	it('have their name in letters of one height in every typeface', async () => {
+		const faces = await testFaces();
+		const heights = await Promise.all(
+			TYPEFACES.map(async (typeface) => {
+				const { scene } = deriveMap(await world({ pieces: PIECES.slice(0, 1), typeface }));
+				const label = scene.pieces?.[0]?.label;
+				const face = faces.get(label?.face as FaceId);
+				return ((label?.emM ?? 0) * (face?.xHeight ?? 0)) / (face?.unitsPerEm ?? 1);
+			}),
+		);
+		for (const height of heights) {
+			expect(height).toBeCloseTo(atlasStyle.pieces.label.lettersMm * FIXTURE_METERS_PER_MM);
+		}
+	});
+
+	it('leave out one of a class the pack lacks, and take the tone where the style lacks a color', async () => {
+		const odd: PieceFeature[] = [
+			{ id: 'e_x', classId: 'zeppelin', x: 0, y: 0 },
+			{ id: 'e_y', classId: 'army', x: 0, y: 0, color: 60 },
+		];
+		const { scene } = deriveMap(await world({ pieces: odd }));
+		expect(scene.pieces?.map(({ provenance, color }) => [provenance[0], color])).toEqual([
+			['e_y', 'piece-light'],
+		]);
+		expect(fantasyPack.pieces.classes.some(({ id }) => id === 'zeppelin')).toBe(false);
+	});
+});

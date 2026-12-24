@@ -4,7 +4,14 @@
 // meets the water. Blue is water's alone: land covers are neutral greys told by how light they
 // are. Nothing natural is drawn as a stroke. Sizes are paper millimeters.
 import { LABELS } from './labels';
-import type { BridgeStyle, LineStyle, SheetStyle, StylePack, SymbolShape } from './types';
+import type {
+	BridgeStyle,
+	LineStyle,
+	PieceStyle,
+	SheetStyle,
+	StylePack,
+	SymbolShape,
+} from './types';
 
 /** A mark's ink line is this wide, and a rim of paper this wide stands round its ink on any ground. */
 const MARK_LINE_MM = 0.15;
@@ -186,6 +193,24 @@ const SHEET: SheetStyle = {
 	},
 };
 
+/** Pieces as an engraving: a tint of their color on paper, their shade hatched in the map's ink. */
+const PIECES: PieceStyle = {
+	material: 'plate',
+	sizeMm: 10,
+	ink: 'coast',
+	lit: {
+		light: { sun: '#ffffff', sky: '#f2f3f5', stain: { color: '#ffffff', share: 0.06 } },
+		dark: { sun: '#eceef2', sky: '#bcc0c8', stain: { color: '#ffffff', share: 0.02 } },
+	},
+	label: {
+		face: 'semibold',
+		lettersMm: 1.15,
+		color: 'symbol',
+		halo: 'symbol-halo',
+		gap: { carved: 0.155, token: 0.255 },
+	},
+};
+
 /** A bridge's parapets and posts are in the ink of the road's edges, by day and by night (Nico's pick, 2026-12-21). */
 const BRIDGE: BridgeStyle = {
 	parapetMm: 0.05,
@@ -251,6 +276,8 @@ export const inkStyle: StylePack = {
 			// Only an inked style lays paint (PLAN D129).
 			'paint-warm': '#fcfcfb',
 			'paint-cool': '#fcfcfb',
+			'piece-light': '#ffffff',
+			'piece-dark': '#3f4147',
 		},
 		dark: {
 			paper: '#323335',
@@ -302,13 +329,15 @@ export const inkStyle: StylePack = {
 			'area-ink': '#bcbec2',
 			'paint-warm': '#323335',
 			'paint-cool': '#323335',
+			'piece-light': '#e4e5e8',
+			'piece-dark': '#63656a',
 		},
 	},
 	terrain: {
 		liftMmPerKm: 1.4,
 		light: { fromDeg: 255, rise: 1.05 },
 		shading: 1,
-		hardness: 0.5,
+		hardness: 0.9,
 		shadow: { color: 'relief-shadow', opacity: 0.72 },
 		highlight: { color: 'relief-light', opacity: 0.7 },
 		wet: { color: 'land-wet', opacity: 0.06 },
@@ -421,6 +450,7 @@ export const inkStyle: StylePack = {
 	symbols: SYMBOLS,
 	routes: ROUTES,
 	bridge: BRIDGE,
+	pieces: PIECES,
 	labels: LABELS,
 	sheet: SHEET,
 };

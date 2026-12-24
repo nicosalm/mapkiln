@@ -24,7 +24,7 @@
 		MAX_NAME_LENGTH,
 		type NamedEntity,
 	} from '@map/doc';
-	import type { NamedType } from '@map/engine';
+	import { type NamedType, type PieceTone, pieceDrawnAs } from '@map/engine';
 	import type { DetailField } from '@map/packs';
 	import type { FaceStyle } from '@map/text';
 	import { tick } from 'svelte';
@@ -63,6 +63,8 @@
 	import { givePage, PAGE_FAMILY } from './faces';
 	import MentionEditor from './mention-editor.svelte';
 	import { capitalized, type MapThing, NAME_GROUPS, nounOf } from './names';
+	import { USUAL_LIGHT } from './piece-art';
+	import PiecePicture from './piece-picture.svelte';
 	import ThingLink from './thing-link.svelte';
 
 	let { editor }: { editor: Editor } = $props();
@@ -86,6 +88,8 @@
 		name?: string;
 		/** The class chosen, once another is. */
 		classId?: string;
+		/** What a piece that belongs to no realm is made in, once another is chosen. */
+		tone?: PieceTone;
 		/** Each field's words as typed, by field id, for those typed in. */
 		typed: Record<string, string>;
 		/** Each field that names another thing as chosen, by field id, for those chosen. */
@@ -130,6 +134,25 @@
 
 	$effect(() => {
 		givePage(editor.typeface);
+	});
+
+	const PIECE_PX = 176;
+	const TONE_NAMES: Record<PieceTone, string> = { light: 'White', dark: 'Black' };
+	const TONE_ID = 'details-tone';
+
+	/** The piece as it is, or as its fields say it will be, for its picture. */
+	const pieceShown = $derived.by(() => {
+		const piece = editor.pieceRecords.find(({ id }) => id === entity?.id);
+		if (!entity || !piece || kind?.classId === undefined) return undefined;
+		const { belongsBy, classes } = editor.content.pieces;
+		const chosen = editing && belongsBy in editing.chosen ? editing.chosen[belongsBy] : entity.fields?.[belongsBy];
+		const realm = chosen && 'entity' in chosen ? editor.polities.find(({ id }) => id === chosen.entity) : undefined;
+		const tone = editing?.tone ?? piece.tone ?? classes.find(({ id }) => id === kind.classId)?.tone ?? 'light';
+		const drawn = pieceDrawnAs(
+			{ classId: kind.classId, tone, ...(realm ? { color: realm.color } : {}) },
+			{ classes, style: editor.sceneStyle, look: editor.pieceLook, metersPerMm: METERS_PER_MM },
+		);
+		return drawn && { drawn, realm, tone };
 	});
 
 	let adding = $state(false);
@@ -181,6 +204,7 @@
 		editing !== undefined &&
 			((typedName !== undefined && typedName !== entity?.name) ||
 				(editing.classId !== undefined && editing.classId !== savedKind?.classId) ||
+				editing.tone !== undefined ||
 				editing.description !== undefined ||
 				Object.keys(editing.chosen).length > 0 ||
 				Object.entries(editing.typed).some(([id, words]) => words.trim() !== wordsOf(entity?.fields?.[id]))),
@@ -199,8 +223,8 @@
 			notify.warning(DESCRIPTION_TOO_LONG);
 			return;
 		}
-		const { classId, description } = editing;
-		if (!editor.saveDetails(entity.id, { name: typedName, classId, fields: values, description })) {
+		const { classId, tone, description } = editing;
+		if (!editor.saveDetails(entity.id, { name: typedName, classId, tone, fields: values, description })) {
 			notify.error(couldNot('save the Details'));
 			return;
 		}
@@ -461,7 +485,13 @@
 				</section>
 
 				<!-- The facts on the card's sunken ground, as a sidebar beside the page's column. -->
-				<aside aria-label="Facts" class="bg-surface-sunken flex flex-col gap-8 self-start rounded-lg p-4">
+				<div class="flex min-w-0 flex-col gap-4 self-start">
+				{#if pieceShown}
+					<div class="flex justify-center overflow-hidden rounded-lg" style:background-color={ground} data-slot="details-piece">
+						<PiecePicture piece={pieceShown.drawn} style={editor.sceneStyle} light={editor.scene?.terrain.light ?? USUAL_LIGHT} sidePx={PIECE_PX} label={capitalized(noun)} />
+					</div>
+				{/if}
+				<aside aria-label="Facts" class="bg-surface-sunken flex flex-col gap-8 rounded-lg p-4">
 					<section aria-labelledby="details-fields" class="flex flex-col gap-3">
 						<h3 id="details-fields" class="text-fg-muted {EYEBROW}">Details</h3>
 						<!-- Where it lies, worked out from the map: never typed, so read alone. -->
@@ -482,6 +512,32 @@
 										{@render control(field)}
 									</div>
 								{/each}
+								{#if pieceShown && !pieceShown.realm}
+									<div class="flex flex-col gap-1" data-field="tone">
+										<label for={TONE_ID} class="flex min-h-6 items-center text-sm">Color</label>
+										<DropdownMenu.Root>
+											<DropdownMenu.Trigger>
+												{#snippet child({ props })}
+													<Button {...props} id={TONE_ID} variant="field" class="w-full justify-between">
+														<span class="text-fg truncate">{TONE_NAMES[pieceShown.tone]}</span>
+													</Button>
+												{/snippet}
+											</DropdownMenu.Trigger>
+											<DropdownMenu.Content align="start" class="w-(--bits-dropdown-menu-anchor-width)">
+												<DropdownMenu.RadioGroup
+													value={pieceShown.tone}
+													onValueChange={(tone) => {
+														if (editing && (tone === 'light' || tone === 'dark')) editing.tone = tone;
+													}}
+												>
+													{#each Object.entries(TONE_NAMES) as [tone, label] (tone)}
+														<DropdownMenu.RadioItem value={tone} closeOnSelect>{label}</DropdownMenu.RadioItem>
+													{/each}
+												</DropdownMenu.RadioGroup>
+											</DropdownMenu.Content>
+										</DropdownMenu.Root>
+									</div>
+								{/if}
 								<UnavailableButton variant="ghost" size="sm" class="self-start" unavailable={addBlocked} onclick={() => (adding = true)}><PlusIcon />Add field</UnavailableButton>
 							</div>
 						{:else if filled.length > 0}
@@ -522,6 +578,7 @@
 						</section>
 					{/each}
 				</aside>
+				</div>
 			</div>
 			</div>
 		</section>

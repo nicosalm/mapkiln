@@ -561,7 +561,7 @@
 				[SHORTCUTS.barDefault]: run((editor) => editor.resetBar()),
 				[SHORTCUTS.details]: run((editor) => editor.toggleDetails()),
 				[SHORTCUTS.peakShape]: run((editor) => editor.toggleBarShape()),
-				[SHORTCUTS.routeClass]: run((editor) => editor.changeBarRoute()),
+				[SHORTCUTS.barType]: run((editor) => editor.changeBarType()),
 				[SHORTCUTS.roundOutNext]: roundOutKey((stepped) => stepped.next()),
 				[SHORTCUTS.roundOutPrevious]: roundOutKey((stepped) => stepped.previous()),
 				// Escape backs out of the innermost thing first: a press under way, a line measured,

@@ -63,6 +63,8 @@ export const atlasStyle: StylePack = {
 			'area-ink': '#474a52',
 			'paint-warm': '#e2d5ae',
 			'paint-cool': '#e2d5ae',
+			'piece-light': '#ece5d6',
+			'piece-dark': '#34363d',
 		},
 		dark: {
 			paper: '#564f40',
@@ -114,12 +116,14 @@ export const atlasStyle: StylePack = {
 			'area-ink': '#d3d1cb',
 			'paint-warm': '#5d553f',
 			'paint-cool': '#5d553f',
+			'piece-light': '#e0dcd2',
+			'piece-dark': '#53524f',
 		},
 	},
 	terrain: {
 		...ink,
-		shadow: { color: 'relief-shadow', opacity: 0.55 },
-		highlight: { color: 'relief-light', opacity: 0.22 },
+		shadow: { color: 'relief-shadow', opacity: 0.65 },
+		highlight: { color: 'relief-light', opacity: 0.32 },
 		wet: { color: 'land-wet', opacity: 1 },
 		snow: { ...ink.snow, opacity: 0.95 },
 		ice: { ...ink.ice, opacity: 0.88 },
@@ -136,6 +140,15 @@ export const atlasStyle: StylePack = {
 	symbols: inkStyle.symbols,
 	routes: inkStyle.routes,
 	bridge: inkStyle.bridge,
+	// Fired clay under a clear glaze.
+	pieces: {
+		...inkStyle.pieces,
+		material: 'glaze',
+		lit: {
+			light: { sun: '#fff4e2', sky: '#cfe0f5', stain: { color: '#ffffff', share: 0 } },
+			dark: { sun: '#fdf3e8', sky: '#a4a9b2', stain: { color: '#ffffff', share: 0.015 } },
+		},
+	},
 	labels: inkStyle.labels,
 	sheet: { ...inkStyle.sheet, paper: 'symbol-halo' },
 };

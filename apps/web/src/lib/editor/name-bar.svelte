@@ -1,6 +1,6 @@
 <!--
 	The selected name's own controls (PLAN D85), in a small bar over its label: rename it, hide it
-	or show it again, set it a step smaller or larger, let it place itself again once it was put by
+	or show it again, set it a step smaller or larger where it is not a piece's, let it place itself again once it was put by
 	hand, or let a sea's name reach as far as it would by default, and open its Details. Last, apart
 	from the rest, take it off the map (with what it names, unless the terrain made that).
 	With Select in hand in Places, where the world is edited, while nothing else is under way.
@@ -23,7 +23,8 @@
 	import { FLOAT_CARD, GROUP_GAP, UNAVAILABLE } from '#lib/styles/surfaces.js';
 	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
-	import { goesWithName } from './names';
+	import { goesWithName, isPiece } from './names';
+	import PieceClassButton from './piece-class-button.svelte';
 	import RouteBendButton from './route-bend-button.svelte';
 	import RouteClassButton from './route-class-button.svelte';
 	import ShortcutHint from './shortcut-hint.svelte';
@@ -47,6 +48,7 @@
 	const detailed = $derived(entity !== undefined && editor.detailsId === entity.id);
 	const over = $derived(entity && editor.nameBarAt(entity));
 	const hidden = $derived(entity ? editor.labelOf(entity.id)?.hidden === true : false);
+	const sized = $derived(entity !== undefined && editor.sizesName(entity.id));
 	const scale = $derived(entity ? editor.nameScale(entity.id) : 1);
 	const reset = $derived(entity && editor.resetOf(entity));
 	const placed = $derived(entity ? editor.isPlacedByHand(entity.id) : false);
@@ -82,6 +84,8 @@
 		{#if editor.selectedRouteId !== undefined}
 			<RouteClassButton {editor} routeId={editor.selectedRouteId} />
 			<RouteBendButton {editor} />
+		{:else if isPiece(entity.type)}
+			<PieceClassButton {editor} pieceId={entity.id} />
 		{/if}
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<!-- Says what a click does: a shown name is hidden, a hidden one shown again. -->
@@ -92,6 +96,7 @@
 			side="top"
 			onclick={() => editor.hideName(entity.id, !hidden)}
 		/>
+		{#if sized}
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton
 			label="Smaller name"
@@ -139,6 +144,7 @@
 			disabledReason={nextScale(scale, 1) === undefined ? 'Largest size' : undefined}
 			onclick={() => editor.resizeName(entity.id, 1)}
 		/>
+		{/if}
 		{#if reset}
 			<Separator orientation="vertical" class={GROUP_GAP} />
 			<ToolButton
@@ -161,6 +167,6 @@
 		/>
 		<Separator orientation="vertical" class={GROUP_GAP} />
 		<ToolButton label={removeLabel} icon={Trash2Icon} side="top" onclick={() => editor.removeSelected()} />
-		<span class="sr-only" aria-live="polite">{`Set at ${timesOf(scale)}${hidden ? ', hidden' : ''}`}</span>
+		<span class="sr-only" aria-live="polite">{sized ? `Set at ${timesOf(scale)}${hidden ? ', hidden' : ''}` : hidden ? 'Hidden' : 'Shown'}</span>
 	</div>
 {/if}

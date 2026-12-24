@@ -213,6 +213,10 @@ describe('style panel', () => {
 		await userEvent.keyboard('{ArrowDown} ');
 		expect(editor.typeface).toBe('serif');
 		await userEvent.keyboard('{Tab}');
+		await expect.element(choice('Figures')).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight} ');
+		expect(editor.pieceLook).toBe('token');
+		await userEvent.keyboard('{Tab}');
 		await expect.element(part('Title')).toHaveFocus();
 		await userEvent.keyboard(' ');
 		expect(editor.sheet).toEqual(['title']);
@@ -233,7 +237,7 @@ describe('style panel', () => {
 
 	it('names its styles and its typefaces as groups, and its decorations as a part of the panel', async () => {
 		shown();
-		for (const name of ['Map style', 'Typeface'])
+		for (const name of ['Map style', 'Typeface', 'Pieces'])
 			await expect.element(page.getByRole('group', { name })).toBeVisible();
 		await expect.element(page.getByRole('region', { name: 'Decorations' })).toBeVisible();
 	});

@@ -17,7 +17,7 @@
 	<ToolButton
 		label={`Change to ${other.noun}`}
 		icon={ArrowLeftRightIcon}
-		binding={SHORTCUTS.routeClass}
+		binding={SHORTCUTS.barType}
 		side="top"
 		onclick={() => editor.changeRouteClass(routeId)}
 	/>

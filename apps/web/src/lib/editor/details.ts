@@ -22,7 +22,7 @@ import {
 import type { FaceStyle } from '@map/text';
 import { AA_TEXT_CONTRAST, contrast, hexOf, rgbOf } from '../theme/contrast';
 import { previewColors } from '../worlds/preview';
-import { isLine, isPoint, NAME_GROUPS } from './names';
+import { isLine, isPiece, isPoint, NAME_GROUPS } from './names';
 import type { Point } from './view';
 
 /** What a named thing is: its type, and the class of it where it has one (a forest, a town). */
@@ -35,7 +35,7 @@ export interface Kind {
  * The types whose classes are kinds of one thing (a village and a city are both settlements),
  * so a field may be asked of every thing of the type as well as of every thing of a class.
  */
-const TYPES_OF_ONE_THING: readonly NamedType[] = ['settlement', 'site', 'route'];
+const TYPES_OF_ONE_THING: readonly NamedType[] = ['settlement', 'site', 'route', 'piece'];
 
 function reaches(scope: FieldScope, id: string, kind: Kind): boolean {
 	if ('entity' in scope) return scope.entity === id;
@@ -83,6 +83,7 @@ export interface TypeChoice {
 export function typeChoices(content: ContentPack, { type, classId }: Kind): TypeChoice[] {
 	const choice = ({ id, label }: { id: string; label: string }) => ({ classId: id, label });
 	if (isPoint(type)) return content.points.classes.map(choice);
+	if (isPiece(type)) return content.pieces.classes.map(choice);
 	if (!isLine(type)) return [];
 	const { classes } = content.routes;
 	const own = classes.find(({ id }) => id === classId);
@@ -272,6 +273,10 @@ export function titleLook(
 	const point = points[labelClass];
 	if (point && (kind.type === 'settlement' || kind.type === 'site')) {
 		return { color: colors[point.color], face: point.face, capitals: false, trackingEm: 0 };
+	}
+	if (isPiece(kind.type)) {
+		const { color, face } = style.pieces.label;
+		return { color: colors[color], face, capitals: false, trackingEm: 0 };
 	}
 	const line = lines[labelClass];
 	if (line && (kind.type === 'watercourse' || kind.type === 'route')) {

@@ -1,4 +1,5 @@
 import BrushIcon from '@lucide/svelte/icons/brush';
+import ChessKnightIcon from '@lucide/svelte/icons/chess-knight';
 import CircleDotIcon from '@lucide/svelte/icons/circle-dot';
 import DropletIcon from '@lucide/svelte/icons/droplet';
 import FlagIcon from '@lucide/svelte/icons/flag';
@@ -27,6 +28,7 @@ export type ToolId =
 	| 'polity'
 	| 'point'
 	| 'route'
+	| 'piece'
 	| 'pan'
 	| 'measure';
 
@@ -135,6 +137,8 @@ export interface ToolDef {
 	points?: boolean;
 	/** A click puts a point feature on the map, of the class chosen: a settlement, a site. */
 	places?: boolean;
+	/** A click stands a piece of the class chosen on the map, and a drag carries one. */
+	stands?: boolean;
 	/**
 	 * A stroke of the brush draws a line of the class chosen: a route, which finds its way inside
 	 * the band the brush takes.
@@ -197,7 +201,7 @@ export const TOOLS: readonly ToolDef[] = [
 	{
 		id: 'select',
 		label: 'Select',
-		hint: 'Click to select or name. Double-click a name to rename it; drag it to move it. Drag a selected route to bend it.',
+		hint: 'Click to select or name. Double-click a name to rename it; drag a name or a piece to move it. Drag a selected route to bend it.',
 		shortcut: 'v',
 		icon: MousePointer2Icon,
 		stages: ['places', 'view'],
@@ -247,6 +251,17 @@ export const TOOLS: readonly ToolDef[] = [
 		stages: ['places'],
 		draws: true,
 		options: 'What to draw',
+	},
+	{
+		id: 'piece',
+		label: 'Piece',
+		hint: 'Click to place a {noun}. Drag one to move it.',
+		named: ({ pieces }) => (pieces.classes.length > 0 ? pieces : undefined),
+		shortcut: 'c',
+		icon: ChessKnightIcon,
+		stages: ['places'],
+		stands: true,
+		options: 'Which piece to place',
 	},
 	{
 		id: 'pan',
@@ -314,7 +329,7 @@ export function toolPainting(type: PaintedType): ToolDef | undefined {
 
 /** Whether a tool aims at a point of the map: it acts there, so the keyboard's pointer serves it. */
 export function toolAims(tool: ToolDef): boolean {
-	return tool.points === true || tool.places === true || tool.draws === true || tool.peaks === true;
+	return [tool.points, tool.places, tool.stands, tool.draws, tool.peaks].includes(true);
 }
 
 /** Whether the keyboard's pointer serves a tool: it aims at a point, or measures from one to another. */

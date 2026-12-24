@@ -1,6 +1,6 @@
 // What a style pack declares (DATA_MODEL §4.11): how a map looks. Every color is a named role
 // in the pack's palette, one table per scheme; every size is in paper millimeters.
-import type { ByClimate, ColorRole, Tone } from '@map/scene';
+import type { ByClimate, ColorRole, ColorScheme, Tone } from '@map/scene';
 import type { FaceStyle } from '@map/text';
 import type { Palette } from './palette';
 import type { CoverTreatment } from './treatments';
@@ -26,6 +26,8 @@ export interface StylePack {
 	routes: Record<string, LineStyle>;
 	/** How a route's crossing of a watercourse is marked. */
 	bridge: BridgeStyle;
+	/** What the pieces that stand on the map are made of, and how they are lit and named. */
+	pieces: PieceStyle;
 	/** How names are set on the map. */
 	labels: LabelStyle;
 	/** The sheet a print of the map is laid on: what is drawn round the map and over it. */
@@ -297,6 +299,31 @@ export interface LineStyle {
 	afloat: { dashMm: readonly [number, number] } & Partial<
 		Pick<LineStyle, 'widthMm' | 'color' | 'rim'>
 	>;
+}
+
+/**
+ * How pieces look (PLAN D161): the material they are made of, by the id it is registered under
+ * (`@map/pieces`), so that a piece belongs on the map it stands on.
+ */
+export interface PieceStyle {
+	material: string;
+	/** How wide a piece's picture is; a figure in it stands about three fifths of that tall. */
+	sizeMm: number;
+	/** The ink of its lines, where its material has any. */
+	ink: ColorRole;
+	/** The sun and the sky it is lit by, and what its color is let toward, as `#rrggbb`. */
+	lit: Record<ColorScheme, { sun: string; sky: string; stain: { color: string; share: number } }>;
+	/**
+	 * Its name, under its foot. `lettersMm` is how tall its small letters are, so that it reads as well
+	 * in every typeface: at one size in points the hand-lettered one is the smallest. `gap` is from the foot's middle to the tops of the capitals, as a share of `sizeMm`.
+	 */
+	label: {
+		face: FaceStyle;
+		lettersMm: number;
+		color: ColorRole;
+		halo: ColorRole;
+		gap: { carved: number; token: number };
+	};
 }
 
 /**

@@ -95,6 +95,7 @@ describe('the Area tool', () => {
 			'polity',
 			'point',
 			'route',
+			'piece',
 			'pan',
 			'measure',
 		]);

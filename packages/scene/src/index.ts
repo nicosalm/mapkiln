@@ -57,7 +57,9 @@ export type ColorRole =
 	| 'water-ink'
 	| 'area-ink'
 	| 'paint-warm'
-	| 'paint-cool';
+	| 'paint-cool'
+	| 'piece-light'
+	| 'piece-dark';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -507,6 +509,40 @@ export interface LabelItem {
 	bounds: Bounds;
 }
 
+/** How a scene's pieces are made: the material's id, and the light on it in each scheme, colors as `#rrggbb`. */
+export interface PieceLookStyle {
+	material: string;
+	ink: ColorRole;
+	lit: Record<ColorScheme, { sun: string; sky: string; stain: { color: string; share: number } }>;
+}
+
+/**
+ * A piece that stands on the map (PLAN D161): a figure, or a token with one raised on it. It
+ * stands on the ground at (x, y) and is drawn where that ground is drawn. A backend draws its
+ * picture `sizeM` across, with the piece's foot at `pieceFoot`, and its name with it.
+ */
+export interface PieceItem {
+	id: string;
+	/** IDs of the intent records this piece was derived from: the entity it is named by. */
+	provenance: string[];
+	/** Content fingerprint: two pieces with the same id and key draw identically. */
+	key: string;
+	/** Where it was put, in world meters, and how high its ground lies. */
+	x: number;
+	y: number;
+	heightM: number;
+	/** How far from there it is drawn on the page, to stand clear of the pieces beside it (`pieceFoot`). */
+	aside: { x: number; y: number };
+	/** The figure it is, by the id its art is kept under. */
+	shape: string;
+	look: 'carved' | 'token';
+	color: ColorRole;
+	/** How wide its picture is at the map's scale, in world meters. */
+	sizeM: number;
+	/** Its name, drawn under its foot; none where it has none, or gives way to a piece or a name in front. */
+	label?: LabelItem;
+}
+
 /** The shapes that make up a stroke. A backend draws all of them in the stroke's color. */
 export interface StrokeParts {
 	line: Float64Array;
@@ -749,6 +785,10 @@ export interface Scene {
 	 * `labels` stand. Absent where no such name is set.
 	 */
 	overview?: LabelItem[];
+	/** The pieces that stand on the map, over its names, in this order; absent where there is none. */
+	pieces?: PieceItem[];
+	/** What the pieces are made of and how they are lit: also for one being put on a map that has none. */
+	pieceStyle?: PieceLookStyle;
 	/** The sheet a print is laid on, drawn over the names; absent where nothing of it is shown. */
 	sheet?: SheetItems;
 }
@@ -788,6 +828,7 @@ export {
 	type TileRivers,
 } from './ground';
 export { layerSlope, layerWeights, NOISE, noiseLattice } from './noise';
+export { PIECE_BODY, pieceFoot } from './pieces';
 export {
 	BANDS,
 	EDGE,

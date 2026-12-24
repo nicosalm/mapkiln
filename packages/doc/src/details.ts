@@ -2,6 +2,7 @@
 // §4.4): a value for each of its fields, and the fields a world defines for itself. The fields a
 // pack offers each kind of thing are pack data (`@map/packs`); a world adds its own, for one named
 // thing, for every thing of a class (every forest), or for every thing of a type (every settlement).
+import { PIECE, type PieceTone } from '@map/engine';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import {
@@ -23,6 +24,7 @@ import {
 	MAX_ID_LENGTH,
 	MAX_NAME_LENGTH,
 	NameTextSchema,
+	PieceToneSchema,
 } from './schema';
 import { ENTITY_KEYS, entitiesMap, fieldDefsMap } from './world';
 
@@ -125,6 +127,8 @@ export interface DetailsChange {
 	name?: string;
 	/** What a place or a route becomes: a village a town, a road a trail. */
 	becomes?: FeatureClass;
+	/** What a piece is made in while it belongs to no polity. */
+	tone?: PieceTone;
 	/** A value for each field that changes, or none for a field that is cleared. */
 	fields?: Readonly<Record<string, FieldValue | undefined>>;
 	description?: readonly DescriptionPart[];
@@ -136,24 +140,36 @@ export interface DetailsChange {
  */
 export function writeDetails(
 	session: Session,
-	{ id, name, becomes, fields = {}, description }: DetailsChange,
+	{ id, name, becomes, tone, fields = {}, description }: DetailsChange,
 ): void {
 	const entity = entityOf(session.doc, id);
 	const named = name === undefined ? undefined : validName(name);
 	const renames = named !== undefined && named !== entity.get(ENTITY_KEYS.name);
 	const reclass = becomes && classChange(session.doc, id, becomes);
+	if (tone !== undefined) checkTone(entity, tone);
+	const retones = tone !== undefined && tone !== entity.get(ENTITY_KEYS.tone);
 	const values = Object.entries(fields)
 		.map(([field, value]) => [field, checkedFieldValue(id, field, value)] as const)
 		.filter(([field, kept]) => fieldChanges(entity, field, kept));
 	const parts = description && checkedDescription(description);
 	const describes = parts !== undefined && describesAnew(entity, parts);
-	if (values.length === 0 && !describes && !renames && !reclass) return;
+	if (![values.length > 0, describes, renames, reclass, retones].some(Boolean)) {
+		return;
+	}
 	session.doc.transact(() => {
 		if (renames) entity.set(ENTITY_KEYS.name, named);
 		reclass?.();
+		if (retones) entity.set(ENTITY_KEYS.tone, tone);
 		for (const [field, kept] of values) writeField(entity, field, kept);
 		if (describes) writeDescription(entity, parts);
 	}, session.origin);
+}
+
+/** Only a piece is made in a tone: throws for anything else, or for a tone there is not. */
+function checkTone(entity: Y.Map<unknown>, tone: PieceTone): void {
+	if (entity.get(ENTITY_KEYS.type) !== PIECE || !PieceToneSchema.safeParse(tone).success) {
+		throw new InvalidCommandError('That tone does not fit');
+	}
 }
 
 /** A field's value as it is kept, once it is found to fit: throws where it does not. */

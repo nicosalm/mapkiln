@@ -89,6 +89,21 @@ export const fantasyPack: ContentPack = {
 			},
 		],
 	},
+	pieces: {
+		label: 'Piece',
+		noun: 'piece',
+		plural: 'pieces',
+		belongsBy: 'allegiance',
+		classes: [
+			{ id: 'traveler', label: 'Traveler', noun: 'traveler', shape: 'pawn', tone: 'light' },
+			{ id: 'party', label: 'Party', noun: 'party', shape: 'companions', tone: 'light' },
+			{ id: 'leader', label: 'Leader', noun: 'leader', shape: 'king', tone: 'light' },
+			{ id: 'army', label: 'Army', noun: 'army', shape: 'knight', tone: 'light' },
+			{ id: 'fleet', label: 'Fleet', noun: 'fleet', shape: 'ship', tone: 'light' },
+			{ id: 'enemy', label: 'Enemy', noun: 'enemy', shape: 'skull', tone: 'dark' },
+			{ id: 'dragon', label: 'Dragon', noun: 'dragon', shape: 'dragon', tone: 'dark' },
+		],
+	},
 	details: {
 		common: [{ id: 'aka', label: 'Also known as', type: 'text' }],
 		byType: {
@@ -115,6 +130,17 @@ export const fantasyPack: ContentPack = {
 				{ id: 'ruler', label: 'Leadership', type: 'text' },
 				{ id: 'government', label: 'Government', type: 'text' },
 				{ id: 'demonym', label: 'Demonym', type: 'text' },
+			],
+			piece: [
+				{
+					id: 'allegiance',
+					label: 'Allegiance',
+					type: 'entity',
+					targets: ['polity'],
+					inverse: 'Pieces',
+				},
+				{ id: 'ruler', label: 'Leadership', type: 'text' },
+				{ id: 'strength', label: 'Strength', type: 'number' },
 			],
 		},
 	},

@@ -46,7 +46,7 @@ const T = SURFACE_TILE_CELLS;
 
 /**
  * What a world's picture is drawn from: everything the scene is derived from but its names,
- * its zones, its settlements, its routes and where its polities' names were put, none of
+ * its zones, its settlements, its routes, its pieces and where its polities' names were put, none of
  * which the picture shows.
  */
 export function previewKey(input: DeriveInput): string {
@@ -58,10 +58,12 @@ export function previewKey(input: DeriveInput): string {
 		names: _____,
 		faces: ______,
 		typeface: _______,
+		pieces: ________,
+		pieceLook: _________,
 		polities = [],
 		...drawn
 	} = input;
-	const held = polities.map(({ stand: ________, ...polity }) => polity);
+	const held = polities.map(({ stand: __________, ...polity }) => polity);
 	return `${PREVIEW.version}:${inputDigest({ ...drawn, polities: held })}`;
 }
 

@@ -146,7 +146,16 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 		{
 			id: 'road',
 			label: 'A selected road or trail',
-			entries: [bound('Change to the other', 'routeClass')],
+			entries: [bound('Change to the other', 'barType')],
+		},
+		{
+			id: 'piece',
+			label: 'A selected piece',
+			entries: [
+				bound('Change type', 'barType'),
+				{ label: 'Pick it up or put it down', keys: keyCap('Enter') },
+				{ label: 'Carry it', keys: ARROWS },
+			],
 		},
 		{
 			id: 'bend',

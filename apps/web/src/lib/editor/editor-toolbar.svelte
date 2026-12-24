@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { ContentPack } from '@map/packs';
-	import type { StageId } from './stages';
+	import { STAGES, type StageId } from './stages';
 	import type { ToolId } from './tools';
 
 	/**
@@ -69,6 +69,13 @@
 	const inHand = $derived(toolById(editor.tool));
 	/** Whether the stage has a tool that works with the brush: its size then has a card of its own. */
 	const stageBrushes = $derived(brushSize && tools.some(toolBrushes));
+	/**
+	 * How many fewer tools this stage has than the one with the most: their room is kept under the
+	 * cards, so that the column, which is centered, starts at one height in Terrain and in Places.
+	 */
+	const missing = $derived(
+		only || !stageBrushes ? 0 : Math.max(...STAGES.map(({ id }) => toolsOf(id, editor.content).length)) - tools.length,
+	);
 	const CARD = `${FLOAT_CARD} flex flex-col items-center gap-1 p-1`;
 
 	function selectTool(value: string) {
@@ -171,6 +178,12 @@
 						: 'Smallest brush size'}
 				onclick={() => editor.resizeBrush(-1)}
 			/>
+		</div>
+	{/if}
+	{#if missing > 0}
+		<!-- As tall as a tool each. The margin takes back the gap this third part would add. -->
+		<div class="-mt-2" aria-hidden="true">
+			{#each { length: missing } as _, index (index)}<div class="h-9"></div>{/each}
 		</div>
 	{/if}
 </div>

@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import type { SheetPart } from '@map/engine';
+	import { PIECE_LOOKS, type SheetPart } from '@map/engine';
 	import { STYLE_PACKS, type StylePack } from '@map/packs';
 	import type { Face, Typeface } from '@map/text';
 	import { TYPEFACES } from '@map/text';
@@ -21,7 +21,10 @@
 	import { cn } from '../utils.js';
 	import type { Editor } from './editor.svelte';
 	import { face } from './faces';
-	import { MENU_PARTS, PART_LABELS, TYPEFACE_NAMES } from './style-parts';
+	import { capitalized } from './names';
+	import { USUAL_LIGHT } from './piece-art';
+	import PiecePicture from './piece-picture.svelte';
+	import { MENU_PARTS, PART_LABELS, PIECE_LOOK_NAMES, TYPEFACE_NAMES } from './style-parts';
 	import SubtitleDialog from './subtitle-dialog.svelte';
 	import { faceMark } from './typeface-mark';
 
@@ -78,6 +81,15 @@
 	function setTypeface(value: string): void {
 		const chosen = TYPEFACES.find((typeface) => typeface === value);
 		if (chosen) editor.setTypeface(chosen);
+	}
+
+	/** The piece each look is shown by, and how large. */
+	const SHOWN_PIECE = 'knight';
+	const PIECE_PX = 84;
+
+	function setPieceLook(value: string): void {
+		const chosen = PIECE_LOOKS.find((look) => look === value);
+		if (chosen) editor.setPieceLook(chosen);
 	}
 
 	let subtitling = $state(false);
@@ -155,6 +167,30 @@
 				{/each}
 			</ToggleGroup.Root>
 		</section>
+		{#if editor.content.pieces.classes.length > 0}
+			{@const light = editor.scene?.terrain.light ?? USUAL_LIGHT}
+			<section aria-labelledby="{id}-pieces" class={GROUP}>
+				<h3 id="{id}-pieces" class={HEADING}>{capitalized(editor.content.pieces.plural)}</h3>
+				<ToggleGroup.Root
+					type="single"
+					variant="outline"
+					spacing={2}
+					bind:value={() => editor.pieceLook, setPieceLook}
+					aria-labelledby="{id}-pieces"
+					class="grid w-full grid-cols-2"
+				>
+					{#each PIECE_LOOKS as look (look)}
+						<ToggleGroup.Item value={look} class="h-auto flex-col items-stretch gap-1.5 p-1.5">
+							<!-- Shown on the style's own ground, as they stand on the map. -->
+							<span class="border-border-strong flex h-16 items-center justify-center overflow-hidden rounded-sm border" style:background-color={groundOf(editor.style)}>
+								<PiecePicture piece={{ shape: SHOWN_PIECE, look, color: 'realm-1' }} style={editor.style} {light} sidePx={PIECE_PX} />
+							</span>
+							<span class="px-0.5 text-left">{PIECE_LOOK_NAMES[look]}</span>
+						</ToggleGroup.Item>
+					{/each}
+				</ToggleGroup.Root>
+			</section>
+		{/if}
 		<section aria-labelledby="{id}-decorations" class={GROUP}>
 			<h3 id="{id}-decorations" class={HEADING}>Decorations</h3>
 			{#each MENU_PARTS as part (part)}

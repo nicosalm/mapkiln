@@ -8,9 +8,11 @@ export {
 	keptDescription,
 	type LabelPlacement,
 	movePeak,
+	movePiece,
 	movePoint,
 	moveSeed,
 	type NewName,
+	type NewPiece,
 	type NewPoint,
 	type NewPolity,
 	type NewRoute,
@@ -26,6 +28,7 @@ export {
 	paintStrokes,
 	paintTerritory,
 	paintZone,
+	placePiece,
 	placePoint,
 	type RouteBends,
 	type RouteName,
@@ -44,6 +47,7 @@ export {
 	setLabelSize,
 	setNameBeside,
 	setNameReach,
+	setPieceLook,
 	setRouteBends,
 	setRouteClass,
 	setSheetParts,
@@ -74,7 +78,13 @@ export {
 } from './details';
 export { type CutOff, cutOff, cutsOff, surfaceWithin, worldEdges } from './edges';
 export { ensureLabelRecords, migrate, NewerSchemaError } from './migrate';
-export { type NamedEntity, type Quarantined, readWorld, type WorldRead } from './read';
+export {
+	type NamedEntity,
+	type PieceRead,
+	type Quarantined,
+	readWorld,
+	type WorldRead,
+} from './read';
 export { restoreVersion } from './restore';
 export {
 	type DescriptionPart,

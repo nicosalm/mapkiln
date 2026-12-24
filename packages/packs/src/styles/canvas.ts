@@ -129,6 +129,8 @@ export const canvasStyle: StylePack = {
 			'area-ink': '#342c28',
 			'paint-warm': '#b79065',
 			'paint-cool': '#728c8c',
+			'piece-light': '#f1ead8',
+			'piece-dark': '#565663',
 		},
 		dark: {
 			...inkStyle.palette.dark,
@@ -173,6 +175,17 @@ export const canvasStyle: StylePack = {
 			'area-ink': '#dad3c9',
 			'paint-warm': '#705539',
 			'paint-cool': '#384f52',
+			'piece-light': '#ddd6c4',
+			'piece-dark': '#64636b',
+		},
+	},
+	// Pieces painted as the land is: flat tones with a bristle's edge, under a heavy line.
+	pieces: {
+		...inkStyle.pieces,
+		material: 'paint',
+		lit: {
+			light: { sun: '#fff3d6', sky: '#8a93c8', stain: { color: '#ffffff', share: 0 } },
+			dark: { sun: '#fbeedd', sky: '#6d7088', stain: { color: '#ffffff', share: 0.015 } },
 		},
 	},
 	terrain: TERRAIN,

@@ -551,7 +551,7 @@ describe('the bar over a selected name', () => {
 		const bar = page.getByRole('toolbar', { name: 'Sea lane' });
 		await expect.element(bar).toBeVisible();
 		await expect.element(bar.getByRole('button', { name: /^Change to/ })).not.toBeInTheDocument();
-		editor.changeBarRoute();
+		editor.changeBarType();
 		expect(editor.routes.find(({ id }) => id === 'f_lane')?.classId).toBe('sea-lane');
 	});
 
@@ -582,10 +582,10 @@ describe('the bar over a selected name', () => {
 		await control('Change to road').click();
 		expect(classOf()).toBe('road');
 		// Its key does the same, and nothing once the road is let go.
-		editor.changeBarRoute();
+		editor.changeBarType();
 		expect(classOf()).toBe('trail');
 		editor.selectRoute(undefined);
-		editor.changeBarRoute();
+		editor.changeBarType();
 		expect(classOf()).toBe('trail');
 	});
 

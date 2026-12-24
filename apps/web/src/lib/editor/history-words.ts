@@ -1,10 +1,11 @@
 // What the History panel says of each change (PLAN D151), and how it lays the session's steps
 // out: from what the document says a step wrote, and from the tree the steps make.
 import type { OthersChange, StepSummary, UndoStep } from '@map/doc';
+import type { PieceLook } from '@map/engine';
 import { type ContentPack, STYLE_PACKS, WORLD_SETTINGS } from '@map/packs';
 import type { Typeface } from '@map/text';
 import { type DistanceUnits, UNIT_LABELS } from './scale';
-import { MENU_PARTS, PART_LABELS, TYPEFACE_NAMES } from './style-parts';
+import { MENU_PARTS, PART_LABELS, PIECE_LOOK_NAMES, TYPEFACE_NAMES } from './style-parts';
 
 /** The state before any change of this session. */
 export const HISTORY_START = 'Opened';
@@ -50,6 +51,7 @@ function set({ which, value }: StepSummary, shownBefore?: readonly unknown[]): s
 	if (which === 'defaultStyle') {
 		return `Map style: ${STYLE_PACKS.find(({ id }) => id === value)?.name ?? value}`;
 	}
+	if (which === 'pieceLook') return `Pieces: ${PIECE_LOOK_NAMES[value as PieceLook] ?? value}`;
 	if (which === 'typeface') return `Typeface: ${TYPEFACE_NAMES[value as Typeface] ?? value}`;
 	if (which === 'units') return `Units: ${UNIT_LABELS[value as DistanceUnits] ?? value}`;
 	if (which === 'subtitle') return value ? `Subtitle: ${String(value)}` : 'Removed subtitle';

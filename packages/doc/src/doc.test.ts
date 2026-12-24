@@ -93,6 +93,8 @@ describe('world document', () => {
 			zones: [],
 			polities: [],
 			points: [],
+			pieces: [],
+			pieceLook: 'carved',
 			routes: [],
 			entities: [],
 			customFields: [],

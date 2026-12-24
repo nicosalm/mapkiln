@@ -11,6 +11,7 @@
 		"test:gpu": "vitest run --config vitest.browsers.config.ts"
 	},
 	"dependencies": {
+		"@map/pieces": "workspace:*",
 		"@map/scene": "workspace:*",
 		"pixi.js": "^8.23.0",
 		"@map/text": "workspace:*"

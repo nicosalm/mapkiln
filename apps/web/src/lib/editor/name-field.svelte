@@ -17,6 +17,7 @@
 	import { POINT_TAG_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import { capitalized, nounOf } from './names';
+	import { worldToScreen } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -28,6 +29,7 @@
 	const renamed = $derived(naming && 'entityId' in naming ? editor.entity(naming.entityId) : undefined);
 	const ground = $derived(naming && 'ground' in naming ? naming.ground : undefined);
 	const point = $derived(naming && 'point' in naming ? naming.point : undefined);
+	const piece = $derived(naming && 'piece' in naming ? naming.piece : undefined);
 	const road = $derived(naming && 'route' in naming ? editor.routeListing(naming.route) : undefined);
 	const candidates = $derived(naming && 'candidates' in naming ? naming.candidates : []);
 	const chosen = $derived(naming && 'candidates' in naming ? naming.chosen : 0);
@@ -43,6 +45,8 @@
 				? groundNoun
 				: point
 					? pointNoun
+					: piece
+						? nounOf(editor.content, { type: 'piece', classId: piece.classId })
 					: road
 						? road.noun
 						: (nouns[chosen] ?? ''),
@@ -51,7 +55,11 @@
 	/** A name set on the map is typed over its label: the field stands where the name was read. */
 	const over = $derived(editor.renamedLabel);
 	const at = $derived(
-		over ? editor.labelMiddle(over) : editor.namingAt && editor.screenOf(editor.namingAt),
+		over
+			? editor.labelMiddle(over)
+			: editor.namingPage
+				? worldToScreen(editor.namingPage, editor.view, editor.bounds, editor.viewport)
+				: editor.namingAt && editor.screenOf(editor.namingAt),
 	);
 	/** How far to the side of that point the field starts: a mark's new name is typed beside the mark. */
 	const beside = $derived(
@@ -69,6 +77,7 @@
 		if ('entityId' in naming) return naming.entityId;
 		// A settlement that waits for its name is one thing to name, wherever it is put meanwhile.
 		if ('point' in naming) return naming.point.entityId;
+		if ('piece' in naming) return naming.piece.entityId;
 		if ('route' in naming) return naming.route;
 		return 'ground' in naming ? (naming.ground.strokes[0]?.id ?? '') : naming.candidates;
 	});
@@ -85,7 +94,7 @@
 	$effect(() => {
 		// A stroke that joins ground waiting for its name took the keyboard: it comes back here.
 		// So does a click that puts a waiting settlement somewhere else.
-		if (ground || point) void tick().then(() => input?.focus());
+		if (ground || point || piece) void tick().then(() => input?.focus());
 	});
 
 	function onKeyDown(event: KeyboardEvent): void {

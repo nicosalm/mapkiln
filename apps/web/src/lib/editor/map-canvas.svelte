@@ -37,6 +37,7 @@
 	import { isArea } from './names';
 	import PeakBar from './peak-bar.svelte';
 	import PeakSizeHandle from './peak-size-handle.svelte';
+	import { pieceArt } from './piece-art';
 	import { Pinch } from './pinch';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
@@ -44,7 +45,7 @@
 	import RouteBar from './route-bar.svelte';
 	import { keyName } from './shortcuts';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
-	import { clearMiddle, type Point, panBy, screenToWorld } from './view';
+	import { clearMiddle, type Point, panBy, screenToWorld, worldToScreen } from './view';
 
 	let {
 		editor,
@@ -126,12 +127,14 @@
 	 */
 	let byKeys = $state(false);
 	let drag = $state.raw<{
-		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold' | 'peak' | 'bend';
+		kind: 'paint' | 'route' | 'pan' | 'measure' | 'point' | 'move' | 'name' | 'hold' | 'peak' | 'bend' | 'piece';
 		pointerId: number;
 		last: Point;
 		from: Point;
 		/** The settlement or site the press began on: a press that travels takes it along. */
 		markId?: string;
+		/** The piece the press began on: a press that travels picks it up. */
+		pieceId?: string;
 		/**
 		 * The area whose name the press began on: a press that travels takes the name along, to
 		 * point it at another thing of its type or put it elsewhere on its ground.
@@ -177,6 +180,8 @@
 	 */
 	const grabs = $derived.by(() => {
 		if (!cursor || !editor.canEdit || activeTool.peaks || !toolAims(activeTool)) return false;
+		if (editor.pieces.at(cursor) !== undefined) return true;
+		if (activeTool.stands) return false;
 		if (editor.markAt(cursor, false)) return true;
 		// The overview sets each name round the middle of its area wherever it is put, so there a name stays put.
 		if (editor.overviewShown) return false;
@@ -191,7 +196,8 @@
 			drag?.kind === 'name' ||
 			drag?.kind === 'hold' ||
 			drag?.kind === 'peak' ||
-			drag?.kind === 'bend'
+			drag?.kind === 'bend' ||
+			drag?.kind === 'piece'
 		) {
 			return 'grabbing';
 		}
@@ -199,6 +205,11 @@
 		if (activeTool.peaks) return editor.peaks.pointed ? (editor.canEdit ? 'grab' : 'pointer') : 'default';
 		if (toolBrushes(activeTool)) return insideWorld ? 'none' : 'not-allowed';
 		if (activeTool.measures) return 'crosshair';
+		if (activeTool.stands) {
+			// Over a piece a click selects it and a drag carries it; elsewhere a click puts one down.
+			if (grabs) return 'grab';
+			return insideWorld && editor.canEdit ? 'none' : 'not-allowed';
+		}
 		if (activeTool.places) {
 			// Over a mark a click selects it and a drag moves it; elsewhere in the world it puts what
 			// is chosen. The press asks no more than this, so the two agree before the ghost is shown.
@@ -297,12 +308,15 @@
 		// The mark itself takes its settlement along; its name, the name alone. The Peak tool
 		// takes neither: a press on a name over a peak means the peak.
 		const naming = pointing && !activeTool.peaks;
-		const mark = naming ? editor.markAt(worldPoint(event), false) : undefined;
+		const pieceId = naming ? editor.pieces.at(worldPoint(event)) : undefined;
+		const foot = pieceId === undefined ? undefined : editor.pieces.footAt(pieceId);
+		const footAt = foot && worldToScreen(foot, editor.view, editor.bounds, editor.viewport);
+		const mark = naming && !pieceId && !activeTool.stands ? editor.markAt(worldPoint(event), false) : undefined;
 		const pressed = mark?.provenance[0];
-		const drawnAt = mark && editor.screenOf(mark);
-		const label = naming && !mark ? editor.labelAt(worldPoint(event)) : undefined;
+		const drawnAt = footAt ?? (mark && editor.screenOf(mark));
+		const label = naming && !mark && !pieceId && !activeTool.stands ? editor.labelAt(worldPoint(event)) : undefined;
 		const peak = pointing && activeTool.peaks ? editor.peaks.pointed : undefined;
-		const bend = pointing && activeTool.points && !mark && !label ? editor.bendAt(worldPoint(event)) : undefined;
+		const bend = pointing && activeTool.points && !mark && !label && !pieceId ? editor.bendAt(worldPoint(event)) : undefined;
 		const named = editor.overviewShown ? undefined : editor.entity(label?.provenance[0]);
 		// A name is put where its middle is at the size the map sets it, however large it is drawn.
 		const middle = label && editor.labelMiddle(asSet(label));
@@ -311,7 +325,9 @@
 			pointerId: event.pointerId,
 			last: at,
 			from: at,
-			...(pressed && drawnAt ? { markId: pressed, grip: { x: drawnAt.x - at.x, y: drawnAt.y - at.y } } : {}),
+			...(pressed ? { markId: pressed } : {}),
+			...(pieceId ? { pieceId } : {}),
+			...(drawnAt ? { grip: { x: drawnAt.x - at.x, y: drawnAt.y - at.y } } : {}),
 			...(named && isArea(named.type) ? { nameId: named.id } : {}),
 			...(named && middle && editor.takesInHand(named.type)
 				? { holdId: named.id, nameGrip: { x: middle.x - at.x, y: middle.y - at.y } }
@@ -352,6 +368,10 @@
 			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? cursor : undefined);
 			if (activeTool.points) editor.pointAt(onMap(event) ? cursor : undefined);
 			if (activeTool.places) editor.aimPoint(onMap(event) ? cursor : undefined, event.altKey);
+			if (activeTool.stands) {
+				editor.pieces.aim(onMap(event) ? cursor : undefined);
+				editor.pointAt(onMap(event) && editor.pieces.at(cursor) ? cursor : undefined);
+			}
 			if (activeTool.draws) editor.aimRoute(onMap(event) ? cursor : undefined, event.altKey);
 			return;
 		}
@@ -362,6 +382,7 @@
 			drag.kind === 'point' &&
 			Math.hypot(now.x - drag.from.x, now.y - drag.from.y) > CLICK_SLOP_PX
 		) {
+			const carries = drag.pieceId !== undefined && editor.pickUpPiece(drag.pieceId);
 			const moves = drag.markId !== undefined && editor.canEdit;
 			const names = drag.nameId !== undefined && editor.canEdit;
 			const holds = drag.holdId !== undefined && editor.canEdit;
@@ -369,10 +390,11 @@
 			const bends = drag.bend !== undefined && editor.canEdit;
 			drag = {
 				...drag,
-				kind: moves ? 'move' : names ? 'name' : holds ? 'hold' : lifts ? 'peak' : bends ? 'bend' : 'pan',
+				kind: carries ? 'piece' : moves ? 'move' : names ? 'name' : holds ? 'hold' : lifts ? 'peak' : bends ? 'bend' : 'pan',
 			};
 			editor.pointAt(undefined);
 			editor.aimPoint(undefined);
+			editor.pieces.aim(undefined);
 			if (lifts && drag.peak) editor.peaks.startDrag(drag.peak, pageAt(drag.from));
 			if (moves && drag.markId) editor.startMoving(drag.markId);
 			if (names && drag.nameId) editor.startPlacing(drag.nameId);
@@ -389,6 +411,10 @@
 		}
 		if (drag.kind === 'peak') {
 			editor.peaks.drag(worldPoint(event));
+			return;
+		}
+		if (drag.kind === 'piece') {
+			editor.pieces.carry(gripped(event));
 			return;
 		}
 		if (drag.kind === 'move') {
@@ -427,6 +453,12 @@
 			drag = undefined;
 			return;
 		}
+		if (drag.kind === 'piece') {
+			editor.pieces.carry(gripped(event));
+			drag = undefined;
+			editor.pieces.putDown();
+			return;
+		}
 		if (drag.kind === 'move') {
 			const to = gripped(event);
 			drag = undefined;
@@ -460,6 +492,7 @@
 			drag = undefined;
 			if (activeTool.peaks) void editor.peaks.click(worldPoint(event));
 			else if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
+			else if (activeTool.stands) editor.putPieceAt(worldPoint(event));
 			else void editor.clickAt(worldPoint(event));
 			return;
 		}
@@ -484,6 +517,7 @@
 	export function cancelStroke(): boolean {
 		const pressed = drag !== undefined || editor.drawingRoute;
 		if (drag?.kind === 'move') editor.cancelMoving();
+		if (drag?.kind === 'piece') editor.pieces.letGo();
 		if (drag?.kind === 'name') editor.stopPlacing();
 		if (drag?.kind === 'hold') editor.cancelName();
 		if (drag?.kind === 'peak') editor.peaks.cancelDrag();
@@ -501,9 +535,9 @@
 	 * small to draw.
 	 */
 	function onDoubleClick(event: MouseEvent): void {
-		if (!onMap(event) || !(activeTool.points || activeTool.places) || !editor.canEdit) return;
+		if (!onMap(event) || !(activeTool.points || activeTool.places || activeTool.stands) || !editor.canEdit) return;
 		const page = pageAt(localPoint(event));
-		const named = (editor.labelAt(page) ?? editor.markAt(page))?.provenance[0];
+		const named = editor.pieces.at(page) ?? (editor.labelAt(page) ?? editor.markAt(page))?.provenance[0];
 		if (named) editor.rename(named);
 		else if (activeTool.points) void editor.renameAt(page);
 	}
@@ -516,6 +550,7 @@
 		editor.peaks.aim(undefined);
 		if (!drag) {
 			editor.aimPoint(undefined);
+			editor.pieces.aim(undefined);
 			editor.aimRoute(undefined);
 		}
 	}
@@ -552,13 +587,29 @@
 		}
 		keyPointer = kept;
 		// The keyboard's pointer takes the end of a line being measured along with it.
-		if (activeTool.measures) editor.moveMeasure(pageAt(kept), false);
+		if (editor.pieces.carriedId !== undefined) editor.pieces.carry(pageAt(kept));
+		else if (activeTool.measures) editor.moveMeasure(pageAt(kept), false);
 		else if (activeTool.peaks) editor.peaks.aim(pageAt(kept));
 		else if (activeTool.places) editor.aimPoint(pageAt(kept));
+		else if (activeTool.stands) editor.pieces.aim(pageAt(kept));
 		else if (!activeTool.draws) editor.pointAt(pageAt(kept));
 		// The keyboard's pointer is the brush: it takes a route being drawn along with it.
 		else if (editor.drawingRoute) editor.extendRoute([pageAt(kept)]);
 		else editor.aimRoute(pageAt(kept));
+	}
+
+	/** Picks up the selected piece, unless the keyboard's pointer is elsewhere on the map. Says whether it did. */
+	function pickedUp(): boolean {
+		const { selectedId } = editor;
+		if (selectedId === undefined || activeTool.peaks) return false;
+		if (keyPointer && editor.pieces.at(pageAt(keyPointer)) !== selectedId) return false;
+		return editor.pickUpPiece(selectedId);
+	}
+
+	/** Where the foot of the piece in hand is on the canvas: the keyboard's pointer carries it by there. */
+	function footPointer(): Point | undefined {
+		const foot = editor.pieces.footAt(editor.pieces.carriedId ?? '');
+		return foot && worldToScreen(foot, editor.view, editor.bounds, editor.viewport);
 	}
 
 	/** Pointing by keyboard: the arrows move a pointer, Enter clicks where it is. */
@@ -579,8 +630,12 @@
 			editor.keyMeasure(pageAt(keyPointer));
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			if (keyPointer && activeTool.peaks) void editor.peaks.click(pageAt(keyPointer));
+			// Enter on the selected piece picks it up, and Enter again puts it down where the arrows took it.
+			if (editor.pieces.carriedId !== undefined) editor.pieces.putDown();
+			else if (pickedUp()) keyPointer = footPointer() ?? keyPointer;
+			else if (keyPointer && activeTool.peaks) void editor.peaks.click(pageAt(keyPointer));
 			else if (keyPointer && activeTool.places) void editor.putPointAt(pageAt(keyPointer), event.altKey);
+			else if (keyPointer && activeTool.stands) editor.putPieceAt(pageAt(keyPointer));
 			else if (keyPointer && activeTool.draws) editor.keyRoute(pageAt(keyPointer), event.altKey);
 			else if (keyPointer) void editor.clickAt(pageAt(keyPointer));
 			else editor.rename();
@@ -607,6 +662,9 @@
 			editor.pointAt(undefined);
 			editor.peaks.aim(undefined);
 			editor.aimPoint(undefined);
+			editor.pieces.aim(undefined);
+			// A piece the keyboard carries goes back where it stood.
+			if (!drag) editor.pieces.letGo();
 			editor.aimRoute(undefined);
 			// A route drawn by the keyboard's pointer goes with it; a line it measures ends where it is.
 			if (!drag && editor.drawingRoute) editor.cancelStroke();
@@ -740,7 +798,7 @@
 	});
 
 	$effect(() => {
-		if (editor.scene) renderer?.setScene(editor.scene, editor.sceneStyle.palette[scheme]);
+		if (editor.scene) renderer?.setScene(editor.scene, editor.sceneStyle.palette[scheme], scheme);
 	});
 
 	$effect(() => {
@@ -764,6 +822,32 @@
 
 	$effect(() => {
 		if (editor.faces) renderer?.setFaces(editor.faces);
+	});
+
+	// The pieces' pictures are read once a world has a piece, or one is about to be put down.
+	const showsPieces = $derived(editor.pieceRecords.length > 0 || editor.pieces.held.length > 0);
+	$effect(() => {
+		if (!renderer || !showsPieces) return;
+		const shown = renderer;
+		let gone = false;
+		pieceArt().then(
+			(art) => {
+				if (!gone) shown.setPieceArt(art);
+			},
+			(error: unknown) => console.error('The pieces could not be read', error),
+		);
+		return () => {
+			gone = true;
+		};
+	});
+
+	$effect(() => {
+		renderer?.setHeldPieces(editor.pieces.held);
+	});
+
+	$effect(() => {
+		editor.pieces.inHand;
+		untrack(() => editor.pieces.raise());
 	});
 
 	$effect(() => {
@@ -803,6 +887,7 @@
 		if (!toolTakesKeys(activeTool)) keyPointer = undefined;
 		if (!activeTool.points) editor.pointAt(undefined);
 		if (!activeTool.places) editor.aimPoint(undefined);
+		if (!activeTool.stands) editor.pieces.aim(undefined);
 		if (!activeTool.draws) editor.aimRoute(undefined);
 	});
 
@@ -942,6 +1027,9 @@
 		{:else if activeTool.places}
 			The arrow keys move a pointer over the map, and Enter puts what is chosen there, on the river or the shore
 			beside it; {keyName('Alt')} with Enter puts it exactly there. F2 renames the selected name and Delete removes it.
+		{:else if activeTool.stands}
+			The arrow keys move a pointer over the map, and Enter places a piece there. On a selected piece, Enter picks it
+			up, the arrow keys carry it, and Enter puts it down. F2 renames it and Delete removes it.
 		{:else if activeTool.draws}
 			{@const noun = toolNoun(activeTool, editor.content)}
 			The arrow keys move a pointer over the map. Enter begins a {noun} where the pointer is, the arrow keys take it

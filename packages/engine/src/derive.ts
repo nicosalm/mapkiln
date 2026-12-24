@@ -45,6 +45,7 @@ import {
 import { heldAlong, LineLabelCache, lineLabels, riverLines, roadLines } from './line-labels';
 import type { GroundPoint } from './named-area';
 import { naturalOutline, OutlineCache } from './outline';
+import { DEFAULT_PIECE_LOOK, type PieceFeature, type PieceLook, pieceItems } from './pieces';
 import {
 	areasHeld,
 	type EntitySeed,
@@ -156,6 +157,9 @@ export interface DeriveInput {
 	points?: readonly PointFeature[];
 	/** The routes drawn on the map (DATA_MODEL §4.3), each as the stroke it was drawn with. */
 	routes?: readonly RouteFeature[];
+	/** The pieces that stand on the map (PLAN D161), and how the world has them made. */
+	pieces?: readonly PieceFeature[];
+	pieceLook?: PieceLook;
 	/** What each named thing is called, by its entity's id: the names set on the map are these. */
 	names?: Readonly<Record<string, string>>;
 	/** What the world says of its names' labels beside their style: hidden, sized, put by hand. */
@@ -187,6 +191,7 @@ export const DERIVE_STAGES = [
 	'places',
 	'sheet',
 	'labels',
+	'pieces',
 ] as const;
 export type DeriveStage = (typeof DERIVE_STAGES)[number];
 
@@ -1162,6 +1167,24 @@ export function deriveMap(
 			};
 		},
 	);
+	const pieces = timed('pieces', () => {
+		if (!input.pieces?.length) return [];
+		const ground = groundReader(heights);
+		return pieceItems(
+			{
+				pieces: input.pieces,
+				classes: content.pieces.classes,
+				look: input.pieceLook ?? DEFAULT_PIECE_LOOK,
+				style,
+				names: input.names ?? {},
+				labels: input.labels ?? {},
+				typeface: input.typeface ?? DEFAULT_TYPEFACE,
+				metersPerMm: view.metersPerMm,
+				...(input.faces ? { faces: input.faces } : {}),
+			},
+			{ heightAt: (x, y) => ground.heightAt(x, y), liftPerM: look.liftPerM },
+		);
+	});
 	const scene: Scene = {
 		metersPerMm: view.metersPerMm,
 		extent: view.extent,
@@ -1173,6 +1196,12 @@ export function deriveMap(
 		...(allMarks.length > 0 ? { marks: allMarks } : {}),
 		...(labels.items.length > 0 ? { labels: labels.items } : {}),
 		...(labels.overview.length > 0 ? { overview: labels.overview } : {}),
+		...(pieces.length > 0 ? { pieces } : {}),
+		pieceStyle: {
+			material: style.pieces.material,
+			ink: style.pieces.ink,
+			lit: style.pieces.lit,
+		},
 	};
 	return {
 		scene: sheet ? { ...scene, sheet } : scene,

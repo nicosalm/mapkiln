@@ -103,6 +103,8 @@ const light: ResolvedPalette = {
 	'area-ink': '#4a4e55',
 	'paint-warm': '#c27038',
 	'paint-cool': '#5c8078',
+	'piece-light': '#ece5d6',
+	'piece-dark': '#34363d',
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
 const overlayStyle: OverlayStyle = {

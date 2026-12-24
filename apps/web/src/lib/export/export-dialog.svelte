@@ -87,7 +87,7 @@
 	/** What is exported, but for its size: the preview draws the same. */
 	const request = $derived(
 		editor.scene && bounds
-			? { scene: editor.scene, palette: editor.sceneStyle.palette[scheme], bounds, faces: editor.faces }
+			? { scene: editor.scene, palette: editor.sceneStyle.palette[scheme], bounds, faces: editor.faces, scheme }
 			: undefined,
 	);
 	const size = $derived.by(() => {

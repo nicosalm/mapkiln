@@ -98,4 +98,46 @@ describe('room connection', () => {
 		expect(sent.at(-1)).toBeUndefined();
 		room.destroy();
 	});
+
+	it('tells what is held at the pointer’s pace, and that it is let go at once', async () => {
+		const room = connection();
+		const state = () => room.awareness.getLocalState() as Presence;
+		room.point({ x: 1, y: 1 });
+		room.hold({ id: 'e_host', x: 1, y: 2 });
+		expect(state().holding).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(POINTER_SEND_MS);
+		expect(state()).toMatchObject({
+			pointer: { x: 1, y: 1 },
+			holding: { id: 'e_host', x: 1, y: 2 },
+		});
+		room.hold({ id: 'e_host', x: 5, y: 2 });
+		room.hold(undefined);
+		expect(state().holding).toBeUndefined();
+		expect(state().pointer).toEqual({ x: 1, y: 1 });
+		await vi.advanceTimersByTimeAsync(POINTER_SEND_MS * 2);
+		expect(state().holding).toBeUndefined();
+		room.destroy();
+	});
+
+	it('tells what the keyboard carries, with no pointer over the map', () => {
+		const room = connection();
+		room.hold({ id: 'e_host', x: 5, y: 2 });
+		expect(room.awareness.getLocalState()).toMatchObject({ holding: { id: 'e_host', x: 5, y: 2 } });
+		room.destroy();
+	});
+
+	it('reads what others hold only where it can be read', () => {
+		const room = connection();
+		const from = (id: number, holding: unknown) => {
+			room.awareness.states.set(id, { user: { id: `u${id}`, name: 'Bo' }, holding });
+		};
+		from(7, { id: 'e_host', x: 1, y: 2 });
+		from(8, { id: 'e_host', x: 'east', y: Number.NaN });
+		from(9, 'a sword');
+		room.awareness.emit('change', [{ added: [7, 8, 9], updated: [], removed: [] }, 'remote']);
+		expect(room.others.get(7)?.holding).toEqual({ id: 'e_host', x: 1, y: 2 });
+		expect(room.others.get(8)?.holding).toBeUndefined();
+		expect(room.others.get(9)?.holding).toBeUndefined();
+		room.destroy();
+	});
 });

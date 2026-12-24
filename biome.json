@@ -43,6 +43,7 @@
 				"packages/engine/**",
 				"packages/scene/**",
 				"packages/packs/**",
+				"packages/pieces/**",
 				"packages/doc/**",
 				"packages/text/**",
 				"packages/sync/**"

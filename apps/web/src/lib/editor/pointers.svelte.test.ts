@@ -47,4 +47,25 @@ describe('the others’ pointers', () => {
 		}
 		expect(page.getByText('Off the map').elements()).toHaveLength(0);
 	});
+
+	it('close an arrow into a hand while its person holds something', async () => {
+		const holding = {
+			others: new Map([
+				[
+					1,
+					{
+						user: { id: ALEX, name: 'Alex' },
+						pointer: { x: 40, y: 40 },
+						holding: { id: 'e_host', x: 0, y: 0 },
+					},
+				],
+				[2, { user: { id: MAYA, name: 'Maya' }, pointer: { x: 200, y: 120 } }],
+			]),
+		} as unknown as RoomConnection;
+		await render(Pointers, { target: frame(320), props: { editor, room: holding } });
+		const pictureOf = (name: string) =>
+			page.getByText(name, { exact: true }).element().parentElement?.querySelector('svg');
+		await expect.poll(() => pictureOf('Alex')?.classList.contains('lucide-hand-grab')).toBe(true);
+		expect(pictureOf('Maya')?.classList.contains('lucide-mouse-pointer-2')).toBe(true);
+	});
 });

@@ -1,8 +1,11 @@
 // Screen backend: draws a scene list with PixiJS. Geometry is placed relative to the extent's
 // center and in kilometers, so float32 GPU coordinates stay precise on continental worlds.
+
+import type { PieceArtSet } from '@map/pieces';
 import {
 	type Bounds,
 	type ColorRole,
+	type ColorScheme,
 	type LabelItem,
 	type LineItem,
 	type MarkItem,
@@ -21,8 +24,11 @@ import { EVERY_SIZE, LabelRenderer } from './labels';
 import { cutsOf, linePlaced, paintLines, paintStroke } from './lines';
 import { markPlaced, paintMark } from './marks';
 import { newGraphics, PARTS_ACROSS, Parts, type Placed } from './parts';
+import { type HeldPiece, PieceRenderer } from './pieces';
 import { StrokeDrawing, StrokeInk } from './strokes';
 import { SurfaceRenderer, seaBounds } from './surface';
+
+export type { HeldPiece } from './pieces';
 
 export type ResolvedPalette = Record<ColorRole, string>;
 
@@ -251,6 +257,8 @@ export class MapRenderer {
 	/** The sheet a print is laid on, flat over everything the map draws: its marks, then its words. */
 	private readonly sheetMarks = new Graphics();
 	private readonly sheetLabels = new LabelRenderer(EVERY_SIZE);
+	/** The pieces that stand on the map, over its names. */
+	private readonly pieces = new PieceRenderer(LOCAL_UNIT_M);
 	private scene: Scene | undefined;
 	/** See `cutsOf`. Made for the current scene when a band is first drawn over it. */
 	private cutsOfScene: ReturnType<typeof cutsOf> | undefined;
@@ -292,6 +300,7 @@ export class MapRenderer {
 			this.labels.container,
 			this.chosenLabels.container,
 			this.previewLabels.container,
+			this.pieces.container,
 		);
 		// The grid stops at the world's edge, under the sheet's words and marks.
 		this.world.addChild(
@@ -350,6 +359,7 @@ export class MapRenderer {
 		this.chosenLabels.setFaces(faces);
 		this.previewLabels.setFaces(faces);
 		this.sheetLabels.setFaces(faces);
+		this.pieces.setFaces(faces);
 		if (this.scene && this.palette) this.drawSheet(this.scene, this.palette);
 		this.redrawLabels();
 	}
@@ -386,6 +396,7 @@ export class MapRenderer {
 	 */
 	setHiddenLabels(ids: ReadonlySet<string>): void {
 		this.hiddenLabels = ids;
+		this.pieces.setHidden(ids);
 		this.redrawLabels();
 	}
 
@@ -393,6 +404,18 @@ export class MapRenderer {
 	setNames(labels: readonly LabelItem[] | undefined): void {
 		this.names = labels;
 		this.redrawLabels();
+	}
+
+	/** The pieces' pictures before they are lit: without them none is drawn. */
+	setPieceArt(art: PieceArtSet): void {
+		this.pieces.setArt(art);
+		this.requestRender();
+	}
+
+	/** The pieces in someone's hand: drawn there, lifted, and not where they stand. */
+	setHeldPieces(held: readonly HeldPiece[]): void {
+		this.pieces.setHeld(held);
+		this.requestRender();
 	}
 
 	private redrawLabels(): void {
@@ -411,7 +434,7 @@ export class MapRenderer {
 	 * everything else is rebuilt, so a local edit redraws only the tiles it touched. Colors
 	 * belong to the look every item shares: another palette rebuilds nothing.
 	 */
-	setScene(scene: Scene, palette: ResolvedPalette): void {
+	setScene(scene: Scene, palette: ResolvedPalette, scheme: ColorScheme = 'light'): void {
 		const { minX, minY, maxX, maxY } = scene.extent;
 		this.origin = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 		const [first] = scene.items;
@@ -461,6 +484,7 @@ export class MapRenderer {
 		this.cutsOfScene = undefined;
 		this.drawLabels(scene, palette);
 		this.drawSheet(scene, palette);
+		this.pieces.setScene(scene, palette, scheme, this.origin);
 		this.applyView();
 	}
 
@@ -646,6 +670,7 @@ export class MapRenderer {
 	 */
 	setOverview(share: number): void {
 		this.labels.setOverview(share);
+		this.pieces.setOverview(share);
 		this.requestRender();
 	}
 
@@ -772,6 +797,7 @@ export class MapRenderer {
 		this.chosenLabels.destroy();
 		this.previewLabels.destroy();
 		this.sheetLabels.destroy();
+		this.pieces.destroy();
 		this.surface.destroy();
 		this.gridDots.destroy();
 		this.app.destroy(true, { children: true });
@@ -872,6 +898,7 @@ export class MapRenderer {
 		this.chosenLabels.setScale(scale);
 		this.previewLabels.setScale(scale);
 		this.sheetLabels.setScale(scale);
+		this.pieces.setScale(scale);
 		this.world.position.set(
 			this.app.screen.width / 2 - ((this.view.centerX - this.origin.x) / LOCAL_UNIT_M) * scale,
 			this.app.screen.height / 2 - ((this.view.centerY - this.origin.y) / LOCAL_UNIT_M) * scale,

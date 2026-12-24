@@ -25,6 +25,15 @@ export interface Presence {
 	user: { id: string; name: string };
 	/** Where the pointer is over the map, in world meters; absent while it is off the map. */
 	pointer?: { x: number; y: number };
+	/** What they hold in their hand and carry over the map, and where its foot is, in world meters. */
+	holding?: Holding;
+}
+
+export interface Holding {
+	/** The entity of what is held: a piece, a settlement. */
+	id: string;
+	x: number;
+	y: number;
 }
 
 export interface RoomConnectionOptions {
@@ -52,7 +61,11 @@ export class RoomConnection {
 	private idleTimer: ReturnType<typeof setTimeout> | undefined;
 	private waiting: ((state: RoomState) => void)[] = [];
 	private pointerTimer: ReturnType<typeof setTimeout> | undefined;
-	private nextPointer: Presence['pointer'] | null = null;
+	private nextPointer: Presence['pointer'];
+	/** Whether something changed since this person's presence was last sent. */
+	private unsent = false;
+	/** What this person holds: told with the pointer that carries it. */
+	private holding: Holding | undefined;
 
 	constructor(options: RoomConnectionOptions) {
 		this.awareness = new Awareness(options.doc);
@@ -88,11 +101,30 @@ export class RoomConnection {
 	 */
 	point(pointer: Presence['pointer']): void {
 		this.nextPointer = pointer;
-		if (this.pointerTimer !== undefined) return;
-		this.sendPointer();
+		this.sendSoon();
+	}
+
+	/**
+	 * What this person holds and where, or undefined once it is let go: told at the pointer's pace,
+	 * whether the pointer carries it or the keyboard. Letting go is told at once, so no one sees a
+	 * thing held after it was put down.
+	 */
+	hold(holding: Holding | undefined): void {
+		const letsGo = holding === undefined && this.holding !== undefined;
+		this.holding = holding;
+		if (letsGo) this.sendPresence();
+		else if (holding) this.sendSoon();
+	}
+
+	private sendSoon(): void {
+		if (this.pointerTimer !== undefined) {
+			this.unsent = true;
+			return;
+		}
+		this.sendPresence();
 		this.pointerTimer = setTimeout(() => {
 			this.pointerTimer = undefined;
-			if (this.nextPointer !== null) this.sendPointer();
+			if (this.unsent) this.sendPresence();
 		}, POINTER_SEND_MS);
 	}
 
@@ -103,18 +135,17 @@ export class RoomConnection {
 		this.awareness.setLocalState({ ...current, user: { ...current.user, name } });
 	}
 
-	private sendPointer() {
-		const pointer = this.nextPointer ?? undefined;
-		this.nextPointer = null;
+	private sendPresence(): void {
+		this.unsent = false;
 		const current = this.awareness.getLocalState() as Presence | null;
 		if (!current) return;
-		const same =
-			pointer &&
-			current.pointer &&
-			pointer.x === current.pointer.x &&
-			pointer.y === current.pointer.y;
-		if (same || (!pointer && !current.pointer)) return;
-		this.awareness.setLocalState({ ...current, pointer });
+		const { nextPointer: pointer, holding } = this;
+		if (samePoint(pointer, current.pointer) && sameHolding(holding, current.holding)) return;
+		this.awareness.setLocalState({
+			user: current.user,
+			...(pointer ? { pointer } : {}),
+			...(holding ? { holding } : {}),
+		} satisfies Presence);
 	}
 
 	/** Connects again at once, after an idle pause. */
@@ -149,13 +180,26 @@ export class RoomConnection {
 	private onPresence = () => {
 		const others = new Map<number, Presence>();
 		for (const [id, state] of this.awareness.getStates()) {
-			if (id !== this.awareness.clientID && isPresence(state)) others.set(id, state);
+			if (id !== this.awareness.clientID && isPresence(state)) others.set(id, readable(state));
 		}
 		this.others = others;
 	};
 }
 
 const settled = (state: RoomState) => state.synced || state.connection === 'refused';
+
+const samePoint = (a: Presence['pointer'], b: Presence['pointer']) =>
+	a?.x === b?.x && a?.y === b?.y;
+const sameHolding = (a: Holding | undefined, b: Holding | undefined) =>
+	a?.id === b?.id && samePoint(a, b);
+
+/** What someone else says they hold, if it can be read: their client may be another version, or no client of ours. */
+function readable(presence: Presence): Presence {
+	const { holding } = presence;
+	const whole =
+		typeof holding?.id === 'string' && Number.isFinite(holding.x) && Number.isFinite(holding.y);
+	return holding === undefined || whole ? presence : { ...presence, holding: undefined };
+}
 
 function isPresence(value: unknown): value is Presence {
 	const user = (value as Presence | null)?.user;

@@ -14,6 +14,7 @@ import {
 	nameRoute,
 	nameThing,
 	type PaintTarget,
+	type PieceRead,
 	paintPolity,
 	paintStroke,
 	paintStrokes,
@@ -33,6 +34,7 @@ import {
 	setLabelSize,
 	setNameBeside,
 	setNameReach,
+	setPieceLook,
 	setRouteClass,
 	setSheetParts,
 	setWorldSetting,
@@ -48,6 +50,7 @@ import {
 import {
 	type AreaLayerId,
 	type AreaOp,
+	DEFAULT_PIECE_LOOK,
 	type Derived,
 	type DeriveInput,
 	type Found,
@@ -63,6 +66,9 @@ import {
 	nameLabelId,
 	type PaintedType,
 	type PeakPatches,
+	PIECE,
+	type PieceLook,
+	type PieceTone,
 	type Placement,
 	type PointAnchor,
 	type PointFeature,
@@ -148,7 +154,7 @@ import {
 	SNAP_RING_GAP_PX,
 	ZOOM_STEP,
 } from './config';
-import { deriveInput, worldBounds, worldFrame } from './derive-input';
+import { deriveInput, pieceAllegiance, worldBounds, worldFrame } from './derive-input';
 import { type Kind, kindAs } from './details';
 import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
@@ -158,6 +164,7 @@ import {
 	isArea,
 	isLine,
 	isPainted,
+	isPiece,
 	isPoint,
 	isSeeded,
 	type MapThing,
@@ -165,6 +172,7 @@ import {
 	nounOf,
 } from './names';
 import { PeakEditing } from './peak-editing.svelte';
+import { PieceEditing, type WaitingPiece } from './piece-editing.svelte';
 import { asSet, nameStep, readable, readableNames } from './readable-names';
 import { strokeCrossesWater } from './route-ground';
 import {
@@ -399,6 +407,8 @@ export type Naming =
 	| { candidates: Found[]; chosen: number }
 	| { ground: WaitingGround }
 	| { point: WaitingPoint }
+	/** A piece just put down. */
+	| { piece: WaitingPiece }
 	/** A road with no name yet, by its feature's id. */
 	| { route: string };
 
@@ -611,6 +621,12 @@ export class Editor {
 	readonly peaks: PeakEditing;
 	/** The selected road's bends: points its way must pass, dragged into it (PLAN D10). */
 	readonly bends: BendEditing;
+	/** The pieces that stand on the map, as the document has them (PLAN D161). */
+	pieceRecords = $state.raw<PieceRead[]>([]);
+	/** How the world has its pieces made. */
+	pieceLook = $state<PieceLook>(DEFAULT_PIECE_LOOK);
+	/** Which piece the pointer is on, and the ones in a hand. */
+	readonly pieces: PieceEditing;
 	/**
 	 * A name taken in hand to be put elsewhere: whose, and where it would stand if let go now,
 	 * with its labels there. Once let go it stays shown there until the map shows it so.
@@ -664,7 +680,7 @@ export class Editor {
 	/** The named thing that is selected. */
 	selectedId = $state<string>();
 	/** The outline of what is selected, as the engine last gave it. */
-	selectedFound = $state.raw<Found>();
+	selectedFound = $state.raw<FoundHere>();
 	/** What is under the pointer, while pointing names things. */
 	pointed = $state.raw<Pointed>();
 	/** The name being typed. */
@@ -842,6 +858,48 @@ export class Editor {
 			pageOf: (ground) => this.pageOf(ground),
 			groundPoint: (page) => this.groundPoint(page),
 		});
+		this.pieces = new PieceEditing({
+			get session() {
+				return editor.world.session;
+			},
+			get room() {
+				return editor.world.room;
+			},
+			get canEdit() {
+				return editor.canEdit;
+			},
+			get content() {
+				return editor.content;
+			},
+			get style() {
+				return editor.sceneStyle;
+			},
+			get look() {
+				return editor.pieceLook;
+			},
+			get pieces() {
+				return editor.pieceRecords;
+			},
+			get scene() {
+				return editor.scene;
+			},
+			get pixelsPerMeter() {
+				return editor.pixelsPerMeter;
+			},
+			get waiting() {
+				return editor.naming && 'piece' in editor.naming ? editor.naming.piece : undefined;
+			},
+			get allegiance() {
+				const { selectedId } = editor;
+				const polity = editor.polities.find(({ id }) => id === selectedId);
+				return polity ?? (selectedId ? editor.allegianceOf(selectedId) : undefined);
+			},
+			allegianceOf: (id) => this.allegianceOf(id),
+			isInside: (ground) => contains(this.bounds, ground),
+			onGrid: (ground) => this.onGrid(ground),
+			pageOf: (ground) => this.pageOf(ground),
+			groundPoint: (page) => this.groundPoint(page),
+		});
 		this.edges = new EdgeEditing({
 			get session() {
 				return editor.world.session;
@@ -909,6 +967,7 @@ export class Editor {
 		this.#deriveWanted = false;
 		this.world.doc.off('update', this.#onDocUpdate);
 		this.#stopFollowingHistory();
+		this.pieces.destroy();
 		this.history.destroy();
 		void this.#engine.close(this.world.summary.id);
 	}
@@ -924,6 +983,7 @@ export class Editor {
 	set tool(id: ToolId) {
 		this.#asked += 1;
 		if (id !== 'peak') this.peaks.clear();
+		this.pieces.aim(undefined);
 		const { stages } = toolById(id);
 		if (!stages) {
 			// A route half drawn is given up with the tool that drew it, whichever is taken up, and
@@ -942,7 +1002,8 @@ export class Editor {
 		if (!here && this.#asksToLeaveFor(stage, goes)) return;
 		// A settlement that waits for its name is given up with the tool that put it, and a
 		// route half drawn with the tool that drew it.
-		if (id !== this.#tool && this.naming && 'point' in this.naming) this.naming = undefined;
+		if (id !== this.#tool && this.naming && ('point' in this.naming || 'piece' in this.naming))
+			this.naming = undefined;
 		if (id !== this.#tool && this.#routeStroke) this.cancelStroke();
 		this.aimPoint(undefined);
 		this.aimRoute(undefined);
@@ -989,6 +1050,8 @@ export class Editor {
 		this.#founding = undefined;
 		this.placingId = undefined;
 		this.movingId = undefined;
+		this.pieces.letGo();
+		this.pieces.aim(undefined);
 		this.aimPoint(undefined);
 		if (this.#routeStroke) this.cancelStroke();
 		this.aimRoute(undefined);
@@ -1151,6 +1214,10 @@ export class Editor {
 			const chosen = this.pointClass?.id;
 			return this.content.points.classes.map(({ id, label }) => ({ label, chosen: id === chosen }));
 		}
+		if (tool.stands) {
+			const chosen = this.pieces.cls?.id;
+			return this.content.pieces.classes.map(({ id, label }) => ({ label, chosen: id === chosen }));
+		}
 		if (tool.draws) {
 			const chosen = this.routeClass?.id;
 			return this.content.routes.classes.map(({ id, label, hint }) => ({
@@ -1194,6 +1261,10 @@ export class Editor {
 			this.choosePointClass(this.content.points.classes[index]);
 			return;
 		}
+		if (tool.stands) {
+			this.choosePieceClass(index);
+			return;
+		}
 		if (tool.draws) {
 			this.chooseRouteClass(this.content.routes.classes[index]);
 			return;
@@ -1223,6 +1294,15 @@ export class Editor {
 			this.pointGhost = { ...this.pointGhost, classId };
 		if (this.naming && 'point' in this.naming) {
 			this.naming = { point: { ...this.naming.point, classId, kind } };
+		}
+	}
+
+	/** Chooses what the piece tool puts down. One that waits for its name becomes what was chosen. */
+	private choosePieceClass(index: number): void {
+		this.pieces.choose(index);
+		const { cls } = this.pieces;
+		if (cls && this.naming && 'piece' in this.naming) {
+			this.naming = { piece: { ...this.naming.piece, classId: cls.id } };
 		}
 	}
 
@@ -1520,6 +1600,7 @@ export class Editor {
 			return { type, classId: road?.classId };
 		}
 		if (isPoint(type)) return { type, classId: this.#pointById.get(entity.id)?.classId };
+		if (isPiece(type)) return { type, classId: this.pieces.found(entity.id)?.classId };
 		if (!isPainted(type)) return { type };
 		const painted = type === 'zone' ? this.zones : this.polities;
 		return { type, classId: painted.find(({ id }) => id === entity.id)?.classId };
@@ -1535,11 +1616,13 @@ export class Editor {
 		{
 			name,
 			classId,
+			tone,
 			fields,
 			description,
 		}: {
 			name?: string;
 			classId?: string;
+			tone?: PieceTone;
 			fields: Record<string, FieldValue | undefined>;
 			description?: readonly DescriptionPart[];
 		},
@@ -1549,11 +1632,20 @@ export class Editor {
 		const kind =
 			classId === undefined ? undefined : kindAs(this.content, this.kindOf(entity), classId);
 		const becomes =
-			kind && classId !== undefined && (isPoint(kind.type) || isLine(kind.type))
+			kind &&
+			classId !== undefined &&
+			(isPoint(kind.type) || isLine(kind.type) || isPiece(kind.type))
 				? { kind: kind.type, classId }
 				: undefined;
 		try {
-			writeDetails(this.world.session, { id, name, becomes, fields, description });
+			writeDetails(this.world.session, {
+				id,
+				name,
+				becomes,
+				tone,
+				fields,
+				description,
+			});
 			return true;
 		} catch (error) {
 			if (error instanceof InvalidCommandError) return false;
@@ -1594,6 +1686,20 @@ export class Editor {
 	setUnits(units: DistanceUnits): void {
 		if (!this.canEdit || units === this.units) return;
 		setWorldUnits(this.world.session, units);
+	}
+
+	/** Has the world's pieces made another way (PLAN D161): one undo step, and none for the way they are. */
+	setPieceLook(look: PieceLook): void {
+		if (!this.canEdit || look === this.pieceLook) return;
+		setPieceLook(this.world.session, look);
+	}
+
+	/** The polity a piece belongs to, by the piece's id. */
+	allegianceOf(id: string): Polity | undefined {
+		const entity = this.entity(id);
+		return entity && isPiece(entity.type)
+			? pieceAllegiance(entity, this.content, this.polities)
+			: undefined;
 	}
 
 	/** Sets the world's names in another typeface: one undo step, and none for the one it has. */
@@ -1701,11 +1807,14 @@ export class Editor {
 		// meant. A settlement or a site is drawn over all but names: where its mark or its name
 		// is, it is what is meant. A route is drawn under the marks and over the land: its line
 		// comes next.
+		const piece = placing ? undefined : this.foundPiece(this.pieces.at(page));
 		const along = placing ? undefined : await this.foundNamed(this.labelAt(page));
 		const over = placing ? undefined : this.foundMark(this.markAt(page));
 		const road = placing ? undefined : this.foundRoute(this.routeAt(page));
 		const under = namedOnly ? found.filter(({ entityId }) => entityId !== undefined) : found;
 		return eachOnce([
+			// A piece stands over everything, its name with it.
+			...(piece ? [piece] : []),
 			...(along ? [along] : []),
 			...(over ? [over] : []),
 			...(road ? [road] : []),
@@ -1734,6 +1843,14 @@ export class Editor {
 		const own = found.find(({ entityId }) => entityId === entity.id);
 		const shared = found.find(({ thing }) => thing.type === entity.type);
 		return own ?? (shared && { ...shared, entityId: entity.id });
+	}
+
+	/** A piece as something found: under its name, where it stands. */
+	private foundPiece(entityId: string | undefined): FoundHere | undefined {
+		const found = this.pieces.found(entityId);
+		if (!found || entityId === undefined) return undefined;
+		const { classId, ground } = found;
+		return { thing: { type: PIECE, classId }, ...ground, entityId, rings: [], lines: [] };
 	}
 
 	/** Where a mark is drawn on the page: its ground lifted by the scene's tilt. */
@@ -1939,6 +2056,9 @@ export class Editor {
 	private shown(found: FoundHere, chosen: boolean): ShownOutline {
 		const { rings, lines, thing } = found;
 		if (found.routeId !== undefined) return this.shownRoute(found.routeId, chosen);
+		if (thing.type === PIECE) {
+			return { rings: this.pieces.ringOf(found.entityId ?? ''), lines: [], chosen };
+		}
 		if (thing.type === 'settlement' || thing.type === 'site') {
 			// A mark is drawn on the page, not on the ground: so is the ring round it.
 			const mark = this.markOf(found.entityId);
@@ -2032,6 +2152,10 @@ export class Editor {
 			return;
 		}
 		const { x, y } = this.standing(entity);
+		if (isPiece(entity.type)) {
+			this.selectedFound = this.foundPiece(entity.id);
+			return;
+		}
 		if (isPoint(entity.type)) {
 			// A settlement or a site is found where it stands: the engine has no more to say of it.
 			const classId = this.#pointById.get(entity.id)?.classId;
@@ -2323,6 +2447,7 @@ export class Editor {
 		if (!naming) return undefined;
 		if ('ground' in naming) return naming.ground.at;
 		if ('point' in naming) return naming.point.stand;
+		if ('piece' in naming) return naming.piece.at;
 		if ('candidates' in naming) return naming.candidates[naming.chosen];
 		if ('route' in naming) {
 			const route = this.#routeById.get(naming.route);
@@ -2332,6 +2457,19 @@ export class Editor {
 		if (road) return this.roadNameAt(road);
 		const entity = this.entity(naming.entityId);
 		return entity && this.standing(entity);
+	}
+
+	/** Where on the page a piece's name is typed, for a name that is a piece's: under its foot, where it is read. */
+	get namingPage(): Point | undefined {
+		const naming = this.naming;
+		if (!naming) return undefined;
+		if ('piece' in naming) {
+			return this.pieces.nameAt(naming.piece.classId, this.pageOf(naming.piece.at));
+		}
+		if (!('entityId' in naming)) return undefined;
+		const foot = this.pieces.footAt(naming.entityId);
+		const classId = this.pieces.found(naming.entityId)?.classId;
+		return foot && classId ? this.pieces.nameAt(classId, foot, naming.entityId) : undefined;
 	}
 
 	cancelNaming(): void {
@@ -2350,7 +2488,7 @@ export class Editor {
 		if (!naming || ('ground' in naming && (name.length === 0 || this.#joining))) return;
 		// A settlement put on the map waits for its name likewise: a click elsewhere, with
 		// nothing typed, puts it there instead.
-		if ('point' in naming && name.length === 0) return;
+		if (('point' in naming || 'piece' in naming) && name.length === 0) return;
 		this.naming = undefined;
 		if (!this.canEdit) return;
 		if ('entityId' in naming) {
@@ -2378,6 +2516,11 @@ export class Editor {
 		}
 		if ('point' in naming) {
 			this.namePoint(naming.point, name);
+			return;
+		}
+		if ('piece' in naming) {
+			this.pieces.name(naming.piece, name);
+			this.selectedId = naming.piece.entityId;
 			return;
 		}
 		const chosen = naming.candidates[naming.chosen];
@@ -2550,12 +2693,41 @@ export class Editor {
 		this.naming = { point: { ...ghost, entityId, kind: chosen.kind } };
 	}
 
+	/**
+	 * A click of the piece tool. On a piece already there it selects it. Elsewhere it puts down one
+	 * of the class chosen, which waits there for its name: another click before the name is given
+	 * puts it at that click instead.
+	 */
+	putPieceAt(page: Point): void {
+		this.#asked += 1;
+		const over = this.pieces.at(page);
+		if (over !== undefined) {
+			this.select(over);
+			return;
+		}
+		const waiting = this.naming && 'piece' in this.naming ? this.naming.piece : undefined;
+		const put = this.pieces.putAt(page, waiting?.entityId);
+		if (!put) return;
+		const allegiance = waiting ? waiting.allegiance : put.allegiance;
+		const { allegiance: _, ...piece } = put;
+		this.select(undefined);
+		this.naming = { piece: { ...piece, ...(allegiance ? { allegiance } : {}) } };
+	}
+
+	/** Picks a piece up, selected, to be carried and put down elsewhere. */
+	pickUpPiece(id: string): boolean {
+		if (!this.pieces.pickUp(id)) return false;
+		this.select(id);
+		return true;
+	}
+
 	/** Takes up a settlement or a site to move it: it follows the pointer until it is let go. */
 	startMoving(id: string): void {
 		const entity = this.entity(id);
 		if (!entity || !isPoint(entity.type) || !this.canEdit) return;
 		this.select(id);
 		this.movingId = id;
+		this.world.room?.hold({ id, ...this.standing(entity) });
 	}
 
 	/**
@@ -2565,6 +2737,7 @@ export class Editor {
 	async dropMoving(page: Point, free = false): Promise<void> {
 		const moving = this.#pointById.get(this.movingId ?? '');
 		this.movingId = undefined;
+		this.world.room?.hold(undefined);
 		this.aimPoint(undefined);
 		if (!moving || !this.canEdit) return;
 		const ghost = await this.ghostAt(page, free, moving.classId, moving.id);
@@ -2578,6 +2751,7 @@ export class Editor {
 	}
 
 	cancelMoving(): void {
+		if (this.movingId !== undefined) this.world.room?.hold(undefined);
 		this.movingId = undefined;
 		this.aimPoint(undefined);
 	}
@@ -2649,6 +2823,7 @@ export class Editor {
 	/** Whether what is selected may show its bar: with Select in hand in Places, while nothing else is under way. */
 	get #barsShown(): boolean {
 		if (this.stage !== 'places' || this.#tool !== 'select' || !this.canEdit) return false;
+		if (this.pieces.carriedId !== undefined) return false;
 		return !(this.naming || this.nameHold || this.movingId || this.placingId);
 	}
 
@@ -2709,6 +2884,12 @@ export class Editor {
 	 * and bottom of its label where the map sets one, else of where it stands.
 	 */
 	nameBarAt(entity: NamedEntity): { x: number; top: number; bottom: number } {
+		const piece = this.pieces.extentOf(entity.id);
+		if (piece) {
+			const at = (y: number) =>
+				worldToScreen({ x: piece.x, y }, this.view, this.bounds, this.viewport);
+			return { x: at(piece.top).x, top: at(piece.top).y, bottom: at(piece.bottom).y };
+		}
 		const own = nameLabelId(entity.id);
 		const label =
 			this.chosenLabels.find(({ id }) => id === own) ??
@@ -2857,11 +3038,18 @@ export class Editor {
 		return this.labels[id]?.sizeScale ?? 1;
 	}
 
+	/** Whether a name may be set larger or smaller: a piece's goes by the piece, and is one size for all. */
+	sizesName(id: string): boolean {
+		const entity = this.entity(id);
+		return entity !== undefined && !isPiece(entity.type);
+	}
+
 	/**
 	 * Sets a name a step larger (1) or smaller (-1), or back to its own size (0): one undo step;
 	 * nothing past the largest or the smallest.
 	 */
 	resizeName(id: string, step: 1 | -1 | 0): void {
+		if (!this.sizesName(id)) return;
 		const scale = step === 0 ? 1 : nextScale(this.nameScale(id), step);
 		if (scale === undefined || !this.canEdit || !this.entity(id)) return;
 		setLabelSize(this.world.session, { id, scale });
@@ -3345,11 +3533,17 @@ export class Editor {
 		setRouteClass(this.world.session, { featureId: id, classId: other.id });
 	}
 
-	/** Changes the selected road, whose bar is showing, into its other class: its key's action. */
-	changeBarRoute(): void {
-		if (this.#barsShown && this.selectedRouteId !== undefined) {
-			this.changeRouteClass(this.selectedRouteId);
-		}
+	/** Changes a piece into one of another class: one undo step, and none for the class it is. */
+	changePieceClass(id: string, classId: string): void {
+		const entity = this.entity(id);
+		if (entity && isPiece(entity.type)) this.saveDetails(id, { classId, fields: {} });
+	}
+
+	/** Changes the type of what is selected, while its bar is showing: a road at once, a piece from a menu. */
+	changeBarType(): void {
+		if (!this.#barsShown) return;
+		if (this.selectedRouteId !== undefined) this.changeRouteClass(this.selectedRouteId);
+		else if (this.barName && isPiece(this.barName.type)) this.pieces.choosingClass = true;
 	}
 
 	/** Takes a route off the map: one undo step. Its bridges go with it, being nothing kept. */
@@ -3454,6 +3648,10 @@ export class Editor {
 		}
 		if (this.nameHold && this.nameHold.settlesAt === undefined) {
 			this.cancelName();
+			return true;
+		}
+		if (this.pieces.carriedId !== undefined) {
+			this.pieces.letGo();
 			return true;
 		}
 		const under =
@@ -3779,6 +3977,8 @@ export class Editor {
 			polities: this.polities,
 			points: this.points,
 			routes: this.routes,
+			pieces: this.pieceRecords,
+			pieceLook: this.pieceLook,
 			entities: this.entities,
 			labels: this.labels,
 			peaks: this.peakPatches,
@@ -3878,6 +4078,8 @@ export class Editor {
 			polities,
 			points,
 			routes,
+			pieces,
+			pieceLook,
 			entities,
 			labels,
 			peaks,
@@ -3897,6 +4099,9 @@ export class Editor {
 		this.polities = polities;
 		this.points = points;
 		this.routes = routes;
+		this.pieceRecords = pieces;
+		this.pieceLook = pieceLook;
+		this.pieces.keepTo(pieces);
 		this.entities = entities;
 		this.customFields = customFields;
 		this.labels = labels;

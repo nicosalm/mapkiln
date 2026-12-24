@@ -1,5 +1,6 @@
 import {
 	type NamedType,
+	PIECE,
 	POINT_KINDS,
 	type PointKind,
 	SHEET_PARTS,
@@ -59,6 +60,8 @@ export const ENTITY_KEYS = {
 	label: 'label',
 	subtype: 'subtype',
 	color: 'color',
+	/** What a piece is made in while it belongs to no polity. */
+	tone: 'tone',
 	description: 'description',
 	/** What its Details says beside its description: a record of a value for each field (PLAN D139). */
 	fields: 'fields',
@@ -114,6 +117,7 @@ export const META_KEYS = {
 	engineVersion: 'engineVersion',
 	defaultStyle: 'defaultStyle',
 	typeface: 'typeface',
+	pieceLook: 'pieceLook',
 	sheet: 'sheet',
 	surface: 'surface',
 	units: 'units',
@@ -252,6 +256,17 @@ export function zoneFeatures(doc: Y.Doc): [string, Y.Map<unknown>][] {
 		}
 	});
 	return zones.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** The pieces on the map (PLAN D161), by id, so every client reads and writes them in one order. */
+export function pieceFeatures(doc: Y.Doc): [string, Y.Map<unknown>][] {
+	const pieces: [string, Y.Map<unknown>][] = [];
+	featuresMap(doc).forEach((feature, id) => {
+		if (feature instanceof Y.Map && feature.get(FEATURE_KEYS.kind) === PIECE) {
+			pieces.push([id, feature]);
+		}
+	});
+	return pieces.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 /** The kind of point feature a record's kind names, if it names one. */

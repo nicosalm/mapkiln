@@ -37,13 +37,38 @@ const DARK_CLASS = 'dark';
 const PAGE_CORNER = { x: 1, y: 1 };
 
 describe('editor toolbar', () => {
+	it('keeps its first tool in place from Terrain to Places and back, however many tools each has', async () => {
+		const editor = new Editor(testWorld(), immediateEngine);
+		await render(EditorPart, { component: EditorToolbar, editor });
+		const first = () => {
+			const tools = page.getByRole('group', { name: 'Tools' }).element();
+			return tools.querySelector('[role=radio]')?.getBoundingClientRect().top;
+		};
+		editor.stage = 'terrain';
+		await expect.element(toolButton('Land')).toBeVisible();
+		const top = first();
+		expect(top).toBeGreaterThan(0);
+		editor.stage = 'places';
+		await expect.element(toolButton('Piece')).toBeVisible();
+		expect(first()).toBe(top);
+	});
+
 	it('shows the tools of the stage in use, and those at hand in every stage', async () => {
 		const editor = shown();
 		expect(labels()).toEqual(['Land', 'Water', 'Relief', 'Cover', 'Peak', 'Pan', 'Measure']);
 		editor.stage = 'places';
 		await expect.element(toolButton('Select')).toBeChecked();
 		// The tools a pack names are called what the pack calls them.
-		expect(labels()).toEqual(['Select', 'Area', 'Realm', 'Settlement', 'Route', 'Pan', 'Measure']);
+		expect(labels()).toEqual([
+			'Select',
+			'Area',
+			'Realm',
+			'Settlement',
+			'Route',
+			'Piece',
+			'Pan',
+			'Measure',
+		]);
 		// Pointing takes no brush: there is nothing to size until areas are painted.
 		await expect.element(button('Larger brush')).not.toBeInTheDocument();
 		editor.tool = 'zone';

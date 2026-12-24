@@ -55,6 +55,8 @@ export const parchmentStyle: StylePack = {
 			'symbol-halo': '#ece5d7',
 			'water-ink': '#093139',
 			'area-ink': '#54443c',
+			'piece-light': '#e6d1a4',
+			'piece-dark': '#5b3f2b',
 		},
 		dark: {
 			...inkStyle.palette.dark,
@@ -97,6 +99,17 @@ export const parchmentStyle: StylePack = {
 			'symbol-halo': '#252220',
 			'water-ink': '#a4c5c9',
 			'area-ink': '#ddd7cd',
+			'piece-light': '#d6c095',
+			'piece-dark': '#7a5a42',
+		},
+	},
+	// Pieces turned from stained wood, whose grain shows.
+	pieces: {
+		...inkStyle.pieces,
+		material: 'wood',
+		lit: {
+			light: { sun: '#ffe9c8', sky: '#e8dcc8', stain: { color: '#8a5a33', share: 0.08 } },
+			dark: { sun: '#e6cfb0', sky: '#a39a90', stain: { color: '#b08a62', share: 0.04 } },
 		},
 	},
 	terrain: {

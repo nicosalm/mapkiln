@@ -1,8 +1,8 @@
 // What the engine is asked to derive a world's map from. The editor asks, and so does the
 // worlds page ahead of it, for a world about to be opened: both ask through here, so that a
 // map prepared ahead is the very map the editor would have asked for.
-import { type WorldMeta, type WorldRead, worldEdges } from '@map/doc';
-import type { DeriveInput, WorldFrame } from '@map/engine';
+import { type NamedEntity, type WorldMeta, type WorldRead, worldEdges } from '@map/doc';
+import type { DeriveInput, PieceFeature, Polity, WorldFrame } from '@map/engine';
 import { type ContentPack, resolveContentPack, resolveStyle, type StylePack } from '@map/packs';
 import type { Bounds } from '@map/scene';
 import { METERS_PER_MM } from './config';
@@ -24,6 +24,8 @@ export interface MapState {
 	polities: WorldRead['polities'];
 	points: WorldRead['points'];
 	routes: WorldRead['routes'];
+	pieces: WorldRead['pieces'];
+	pieceLook: WorldRead['pieceLook'];
 	entities: WorldRead['entities'];
 	labels: WorldRead['labels'];
 	peaks: WorldRead['peaks'];
@@ -51,6 +53,8 @@ export function mapState(meta: WorldMeta, read: WorldRead, name: string): MapSta
 		polities: read.polities,
 		points: read.points,
 		routes: read.routes,
+		pieces: read.pieces,
+		pieceLook: read.pieceLook,
 		entities: read.entities,
 		labels: read.labels,
 		peaks: read.peaks,
@@ -68,6 +72,29 @@ export function mapState(meta: WorldMeta, read: WorldRead, name: string): MapSta
 	};
 }
 
+/**
+ * The polity a piece belongs to: the one its Details name in the field the content pack says it
+ * belongs by. None where they name none, or one that is gone: the piece is then its own.
+ */
+export function pieceAllegiance(
+	entity: NamedEntity | undefined,
+	content: ContentPack,
+	polities: readonly Polity[],
+): Polity | undefined {
+	const value = entity?.fields?.[content.pieces.belongsBy];
+	return value && 'entity' in value ? polities.find(({ id }) => id === value.entity) : undefined;
+}
+
+/** The pieces as the engine stands them: each in the color of the polity it belongs to. */
+function standingPieces({ pieces, entities, polities, content }: MapState): PieceFeature[] {
+	if (pieces.length === 0) return [];
+	const named = new Map(entities.map((entity) => [entity.id, entity]));
+	return pieces.map((piece) => {
+		const color = pieceAllegiance(named.get(piece.id), content, polities)?.color;
+		return color === undefined ? piece : { ...piece, color };
+	});
+}
+
 /** What the engine derives the map of a world in that state from. */
 export function deriveInput(state: MapState): DeriveInput {
 	return {
@@ -82,6 +109,8 @@ export function deriveInput(state: MapState): DeriveInput {
 		polities: state.polities,
 		points: state.points,
 		routes: state.routes,
+		pieces: standingPieces(state),
+		pieceLook: state.pieceLook,
 		// What each thing is called: the names set on the map are these.
 		names: Object.fromEntries(state.entities.map(({ id, name }) => [id, name])),
 		// What the world says of their labels: hidden, sized, put by hand.
