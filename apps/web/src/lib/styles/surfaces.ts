@@ -30,9 +30,10 @@ export const READOUT = `${FROSTED} text-fg border-border-strong shadow-foot roun
 /**
  * What is chosen or current stays held down (`held`, `layout.css`): let into the surface and off
  * its foot, where a tile at rest stands on one. An option that is on, a button that is pressed,
- * the page or the section one is at.
+ * the page or the section one is at. By night a well in a bar is as dark as the bar, and its line tells it.
  */
-export const HELD = 'held:bg-well held:hover:bg-well held:inset-shadow-well held:shadow-none';
+export const HELD =
+	'held:bg-well held:hover:bg-well held:inset-shadow-well held:shadow-none dark:held:border-border-strong';
 /**
  * A radio button of a form the browser posts itself, so it stays the browser's own input: let in
  * as a field is, and lit with the accent once chosen.

@@ -18,6 +18,8 @@ const SURFACES = [
 ] as const;
 /** Red, green and blue, without the alpha a canvas reads beside them. */
 const CHANNELS = 3;
+/** A white with more than this between its strongest channel and its weakest, of 255, reads as cream. */
+const MOST_TINGE = 6;
 /** What a well may be let into: it is the surface's own darker step by day, and a shade laid over it by night. */
 const WELL_GROUNDS = ['surface', 'surface-sunken', 'surface-raised', 'overlay'] as const;
 /**
@@ -62,6 +64,17 @@ function colorOver(ground: string, token: string): number[] {
 function tintOver(ground: string, token: string, percent: number): number[] {
 	return laid([cssOf(ground), `color-mix(in oklab, ${cssOf(token)} ${percent}%, transparent)`]);
 }
+
+// The surfaces were cream until 2026-12-23, and yellowed the interface round every map.
+describe('the surfaces by day', () => {
+	it.each([...SURFACES, 'well'])(
+		'%s is a white or a grey, with next to no color in it',
+		(surface) => {
+			const color = colorOf(surface);
+			expect(Math.max(...color) - Math.min(...color)).toBeLessThanOrEqual(MOST_TINGE);
+		},
+	);
+});
 
 describe('the text tokens', () => {
 	afterEach(() => document.documentElement.classList.remove(DARK_CLASS));

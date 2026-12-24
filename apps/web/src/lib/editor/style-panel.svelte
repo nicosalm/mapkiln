@@ -1,6 +1,6 @@
 <!--
 	How the world's map looks, in a panel on the right, where World settings and the Outline open
-	(PLAN D149): the style it is drawn in (D62), each shown by its own paper and water in the color
+	(PLAN D149): the style it is drawn in (D62), each shown by its own ground and water in the color
 	scheme on screen; the typeface its names are set in (D82), each shown by an "Aa" drawn from its
 	own face; and what is shown on the sheet a print is laid on (M6), the title and its subtitle,
 	the compass, the scale bar, the legend and the frame. Each choice is one undo step, and the map beside
@@ -9,7 +9,7 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { SheetPart } from '@map/engine';
-	import { STYLE_PACKS } from '@map/packs';
+	import { STYLE_PACKS, type StylePack } from '@map/packs';
 	import type { Face, Typeface } from '@map/text';
 	import { TYPEFACES } from '@map/text';
 	import { Button } from '../components/ui/button/index.js';
@@ -36,6 +36,15 @@
 
 	const id = $props.id();
 	const scheme = $derived(shownScheme());
+
+	/** How wet the ground a style is shown by is: between parched, a style's paper, and soaked. */
+	const SWATCH_WETNESS = 0.5;
+
+	/** A style's ground in a mild climate, as the surface mixes it. */
+	function groundOf({ palette, terrain: { wet } }: StylePack): string {
+		const colors = palette[scheme];
+		return `color-mix(in srgb, ${colors.paper}, ${colors[wet.color]} ${wet.opacity * SWATCH_WETNESS * 100}%)`;
+	}
 
 	/** Each typeface's regular face, once read: what its letters are drawn from. */
 	let faces = $state<Partial<Record<Typeface, Face>>>({});
@@ -107,11 +116,11 @@
 				{#each STYLE_PACKS as style (style.id)}
 					{@const colors = style.palette[scheme]}
 					<ToggleGroup.Item value={style.id} class="h-auto flex-col items-stretch gap-1.5 p-1.5">
-						<!-- The style's paper over its shallow water. The frame gives the picture its size: a toggle sizes any bare icon in it. -->
+						<!-- The style's ground over its shallow water. The frame gives the picture its size: a toggle sizes any bare icon in it. -->
 						<span class="border-border block aspect-2/1 overflow-hidden rounded-sm border">
 							<svg viewBox="0 0 32 16" preserveAspectRatio="none" class="size-full" aria-hidden="true" data-style-swatch={style.id}>
 								<rect width="32" height="16" fill={colors[style.terrain.water.shallow]} />
-								<path d="M0 10 Q8 5 16 9 T32 7 V0 H0 Z" fill={colors.paper} />
+								<path d="M0 10 Q8 5 16 9 T32 7 V0 H0 Z" fill={groundOf(style)} />
 							</svg>
 						</span>
 						<span class="px-0.5 text-left">{style.name}</span>

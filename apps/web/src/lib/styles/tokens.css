@@ -6,20 +6,20 @@
 
 :root {
 	/*
-	 * The light end of the neutrals takes the hue of the map's paper and the dark end the hue of
-	 * its deep sea (the Atlas style), so the pages around a map read as the same material. Even
-	 * the lightest keeps a trace of the paper's hue: a card steps up from the ground in lightness
-	 * only, as it does in the dark.
+	 * The light end of the neutrals is a white with a trace of clay, too little to tinge a map
+	 * beside it (PLAN D111, D154): a card steps up from the ground in lightness only, as it does in
+	 * the dark, and a pressed tile's grey reads as clay. Muted text and the dark end take the hue of
+	 * the map's deep sea (the Atlas style).
 	 */
-	--neutral-0: oklch(0.995 0.006 88);
-	--neutral-50: oklch(0.985 0.014 88);
-	--neutral-100: oklch(0.967 0.014 88);
-	--neutral-150: oklch(0.945 0.014 88);
-	--neutral-200: oklch(0.92 0.014 88);
-	--neutral-300: oklch(0.87 0.014 88);
-	--neutral-400: oklch(0.71 0.026 88);
-	--neutral-500: oklch(0.52 0.026 88);
-	--neutral-600: oklch(0.44 0.026 88);
+	--neutral-0: oklch(0.995 0.001 75);
+	--neutral-50: oklch(0.985 0.002 75);
+	--neutral-100: oklch(0.967 0.003 75);
+	--neutral-150: oklch(0.945 0.004 75);
+	--neutral-200: oklch(0.92 0.0045 75);
+	--neutral-300: oklch(0.87 0.006 75);
+	--neutral-400: oklch(0.71 0.011 238);
+	--neutral-500: oklch(0.52 0.015 240);
+	--neutral-600: oklch(0.44 0.018 242);
 	--neutral-700: oklch(0.37 0.035 245);
 	--neutral-800: oklch(0.27 0.035 245);
 	--neutral-850: oklch(0.23 0.035 245);
@@ -126,8 +126,8 @@
 	 * The interface is fired tile (PLAN D128). A tile is what stands a little proud of its
 	 * surface and answers a press: a button, a key, an option of a group, a card. It stands on a
 	 * foot, a hard line under it that a press takes away. A well is what is let into the surface:
-	 * a field, and whatever is chosen or current, held down. Each is the paper's own darker step,
-	 * so it keeps the paper's hue.
+	 * a field, and whatever is chosen or current, held down. Each is the surface's own darker step,
+	 * so it keeps its hue.
 	 */
 	--tile: var(--neutral-0);
 	--tile-hover: var(--neutral-150);
