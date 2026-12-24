@@ -477,6 +477,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      '@map/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@map/text':
         specifier: workspace:*
         version: link:../text
@@ -505,6 +508,9 @@ importers:
       '@map/scene':
         specifier: workspace:*
         version: link:../scene
+      '@map/shared':
+        specifier: workspace:*
+        version: link:../shared
       '@map/text':
         specifier: workspace:*
         version: link:../text

@@ -1,0 +1,512 @@
+{
+	"lion": {
+		"title": "Heraldic Lion Rampant - Or.svg",
+		"license": "CC0",
+		"drawnBy": "Rode raaf, Tom-L",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/97/Heraldic_Lion_Rampant_-_Or.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"leopard": {
+		"title": "Coa Illustration Elements Animal Leopard Statant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/4/49/Coa_Illustration_Elements_Animal_Leopard_Statant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"bear": {
+		"title": "Coa Illustration Elements Animal Bear Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Coa_Illustration_Elements_Animal_Bear_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"wolf": {
+		"title": "Coa Illustration Elements Animal Wolf Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Coa_Illustration_Elements_Animal_Wolf_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"fox": {
+		"title": "Coa Illustration Elements Animal Fox Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Coa_Illustration_Elements_Animal_Fox_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"hound": {
+		"title": "Coa Illustration Elements Animal Greyhound Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Coa_Illustration_Elements_Animal_Greyhound_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"boar": {
+		"title": "Coa Illustration Elements Animal Boar Rampant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/1/12/Coa_Illustration_Elements_Animal_Boar_Rampant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"boars-head": {
+		"title": "Coa Illustration Elements Animal Boar's Head Erased.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/f3/Coa_Illustration_Elements_Animal_Boar%27s_Head_Erased.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"stag": {
+		"title": "Coa Illustration Elements Animal Stag Trippant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Coa_Illustration_Elements_Animal_Stag_Trippant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"horse": {
+		"title": "Coa Illustration Elements Animal Horse Salient.svg",
+		"license": "CC0",
+		"drawnBy": "Gustav Völker",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c5/Coa_Illustration_Elements_Animal_Horse_Salient.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"goat": {
+		"title": "Coa Illustration Elements Animal Goat Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Coa_Illustration_Elements_Animal_Goat_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"rams-head": {
+		"title": "Coa Illustration Elements Animal Ram's Head Cabossed.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/f8/Coa_Illustration_Elements_Animal_Ram%27s_Head_Cabossed.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"bulls-head": {
+		"title": "Coa Illustration Elements Animal Bull's Head Caboshed.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/99/Coa_Illustration_Elements_Animal_Bull%27s_Head_Caboshed.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"elephant": {
+		"title": "Coa Illustration Elements Animal Elephant Maintaining a Tower on its Back.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Coa_Illustration_Elements_Animal_Elephant_Maintaining_a_Tower_on_its_Back.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"squirrel": {
+		"title": "Coa Illustration Elements Animal Squirrel Sejant Erect.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/cf/Coa_Illustration_Elements_Animal_Squirrel_Sejant_Erect.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"dragon": {
+		"title": "Coa Illustration Elements Animal Dragon Segreant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Coa_Illustration_Elements_Animal_Dragon_Segreant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"wyvern": {
+		"title": "Coa Illustration Elements Animal Wyvern Rampant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/0/00/Coa_Illustration_Elements_Animal_Wyvern_Rampant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"griffin": {
+		"title": "Coa Illustration Elements Animal Griffin Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/2/27/Coa_Illustration_Elements_Animal_Griffin_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"unicorn": {
+		"title": "Coa Illustration Elements Animal Unicorn.svg",
+		"license": "Public domain",
+		"drawnBy": "Written and illustrated by John Vinycomb",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/6d/Coa_Illustration_Elements_Animal_Unicorn.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"pegasus": {
+		"title": "Coa Illustration Elements Animal Pegasus Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c5/Coa_Illustration_Elements_Animal_Pegasus_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"winged-lion": {
+		"title": "Coa Illustration Elements Animal Winged Lion Sejant Guardant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/ee/Coa_Illustration_Elements_Animal_Winged_Lion_Sejant_Guardant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"sphinx": {
+		"title": "Greek Sphinx Statant Guardant Wings Addorsed.svg",
+		"license": "Public domain",
+		"drawnBy": "Written and illustrated by John Vinycomb",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/d/de/Greek_Sphinx_Statant_Guardant_Wings_Addorsed.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"cockatrice": {
+		"title": "Coa Illustration Elements Animal Cockatrice Sejant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/4/47/Coa_Illustration_Elements_Animal_Cockatrice_Sejant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"serpent": {
+		"title": "Coa Illustration Elements Animal Serpent Nowed.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Coa_Illustration_Elements_Animal_Serpent_Nowed.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"eagle": {
+		"title": "Coa Illustration Elements Animal Eagle Displayed with Wings Inverted.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Coa_Illustration_Elements_Animal_Eagle_Displayed_with_Wings_Inverted.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"double-eagle": {
+		"title": "Coa Illustration Elements Animal Double-Headed Eagle Displayed.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Coa_Illustration_Elements_Animal_Double-Headed_Eagle_Displayed.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"falcon": {
+		"title": "Coa Illustration Elements Animal Falcoln Belled.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/3/34/Coa_Illustration_Elements_Animal_Falcoln_Belled.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"raven": {
+		"title": "Coa Illustration Elements Animal Raven.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/5/5d/Coa_Illustration_Elements_Animal_Raven.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"owl": {
+		"title": "Coa Illustration Elements Animal Owl Close Guardant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Coa_Illustration_Elements_Animal_Owl_Close_Guardant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"heron": {
+		"title": "Coa Illustration Elements Animal Heron.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Coa_Illustration_Elements_Animal_Heron.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"peacock": {
+		"title": "Coa Illustration Elements Animal Peacock.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/9b/Coa_Illustration_Elements_Animal_Peacock.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"oak": {
+		"title": "Coa Illustration Elements Plant Oak Tree Fructed and Eradicated.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies http://heraldicart.org/a-complete-",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/1/18/Coa_Illustration_Elements_Plant_Oak_Tree_Fructed_and_Eradicated.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"acorn": {
+		"title": "Coa Illustration Elements Plant Acorn Slipped and Leaved.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Coa_Illustration_Elements_Plant_Acorn_Slipped_and_Leaved.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"rose": {
+		"title": "Coa Illustration Elements Plant Rose.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/7/73/Coa_Illustration_Elements_Plant_Rose.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"thistle": {
+		"title": "Coa Illustration Elements Plant Thistle.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies http://heraldicart.org/fleur-de-ly",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/ca/Coa_Illustration_Elements_Plant_Thistle.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"trefoil": {
+		"title": "Coa Illustration Elements Plant Trefoil.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Coa_Illustration_Elements_Plant_Trefoil.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"wheat": {
+		"title": "Coa Illustration Elements Plant Garb of Wheat.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies https://heraldicart.org/fleur-de-l",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/62/Coa_Illustration_Elements_Plant_Garb_of_Wheat.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"laurel": {
+		"title": "laurelWreath2.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/laurelWreath2.svg"
+	},
+	"sun": {
+		"title": "Coa Illustration Elements Planet Sun in his Splendor.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Coa_Illustration_Elements_Planet_Sun_in_his_Splendor.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"crescent": {
+		"title": "Coa Illustration Elements Planet Crescent.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/4/4f/Coa_Illustration_Elements_Planet_Crescent.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"star": {
+		"title": "mullet.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/mullet.svg"
+	},
+	"dolphin": {
+		"title": "Coa Illustration Elements Animal Dolphin Naiant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/1/1e/Coa_Illustration_Elements_Animal_Dolphin_Naiant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"escallop": {
+		"title": "Coa Illustration Elements Animal Escallop.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Coa_Illustration_Elements_Animal_Escallop.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"cross-pattee": {
+		"title": "crossPattee.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/crossPattee.svg"
+	},
+	"cross-celtic": {
+		"title": "crossCeltic.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/crossCeltic.svg"
+	},
+	"cross-fleury": {
+		"title": "crossFleury.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/crossFleury.svg"
+	},
+	"cross-moline": {
+		"title": "crossMoline.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/crossMoline.svg"
+	},
+	"fleur-de-lis": {
+		"title": "fleurDeLis.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/fleurDeLis.svg"
+	},
+	"crown": {
+		"title": "crown",
+		"license": "own work",
+		"drawnBy": "MapKiln",
+		"url": ""
+	},
+	"tower": {
+		"title": "Coa Illustration Elements Building Tower 1.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/6c/Coa_Illustration_Elements_Building_Tower_1.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"rook": {
+		"title": "Coa Illustration Elements Chess Rook.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Coa_Illustration_Elements_Chess_Rook.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"ship": {
+		"title": "Coa Illustration Elements Lymphad with Oars Shipped.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Coa_Illustration_Elements_Lymphad_with_Oars_Shipped.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"anchor": {
+		"title": "Coa Illustration Elements Anchor.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Coa_Illustration_Elements_Anchor.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"sword": {
+		"title": "Coa Illustration Elements Arms Sword v2.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Coa_Illustration_Elements_Arms_Sword_v2.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"axe": {
+		"title": "Coa Illustration Elements Arms Double-Bladed Battle-Axe.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/a/af/Coa_Illustration_Elements_Arms_Double-Bladed_Battle-Axe.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"arrowhead": {
+		"title": "Coa Illustration Elements Arms Pheon Arrowhead.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/93/Coa_Illustration_Elements_Arms_Pheon_Arrowhead.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"hammer": {
+		"title": "Coa Illustration Elements Tool Hammer v6.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/0/0d/Coa_Illustration_Elements_Tool_Hammer_v6.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"key": {
+		"title": "Coa Illustration Elements Tool Key v3.svg",
+		"license": "Public domain",
+		"drawnBy": "Vigil Raber",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Coa_Illustration_Elements_Tool_Key_v3.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"bell": {
+		"title": "Coa Illustration Elements Tool Bell.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/99/Coa_Illustration_Elements_Tool_Bell.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"horn": {
+		"title": "Coa Illustration Elements Hunting Horn Stringed.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Coa_Illustration_Elements_Hunting_Horn_Stringed.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"wheel": {
+		"title": "Coa Illustration Breaking Wheel.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/2/24/Coa_Illustration_Breaking_Wheel.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"hand": {
+		"title": "Coa Illustration Elements Bodypart Hand Couped.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/4/40/Coa_Illustration_Elements_Bodypart_Hand_Couped.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"heart": {
+		"title": "heart.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/heart.svg"
+	},
+	"compass": {
+		"title": "compassRose.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/compassRose.svg"
+	},
+	"skull": {
+		"title": "skull2.svg",
+		"license": "CC0",
+		"drawnBy": "Armoria (Azgaar)",
+		"url": "https://github.com/Azgaar/Armoria/blob/master/static/charges/skull2.svg"
+	},
+	"tiger": {
+		"title": "Coa Illustration Elements Animal Tiger Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Coa_Illustration_Elements_Animal_Tiger_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"cat": {
+		"title": "Coa Illustration Elements Animal Cat-a-Mountain Sejant Guardant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Coa_Illustration_Elements_Animal_Cat-a-Mountain_Sejant_Guardant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"bull": {
+		"title": "Coa Illustration Elements Animal Bull Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/5/50/Coa_Illustration_Elements_Animal_Bull_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"ram": {
+		"title": "Coa Illustration Elements Animal Ram Statant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/68/Coa_Illustration_Elements_Animal_Ram_Statant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"antelope": {
+		"title": "Coa Illustration Elements Animal Antelope Passant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Coa_Illustration_Elements_Animal_Antelope_Passant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"giraffe": {
+		"title": "Coa Illustration Elements Animal Cameleopard Statant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/ec/Coa_Illustration_Elements_Animal_Cameleopard_Statant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"monkey": {
+		"title": "Coa Illustration Elements Animal Monkey Statant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/d/d8/Coa_Illustration_Elements_Animal_Monkey_Statant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"rabbit": {
+		"title": "Coa Illustration Elements Animal Rabbit Couchant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/9/98/Coa_Illustration_Elements_Animal_Rabbit_Couchant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"hedgehog": {
+		"title": "Coa Illustration Elements Animal Hedgehog Statant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/c/c9/Coa_Illustration_Elements_Animal_Hedgehog_Statant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"phoenix": {
+		"title": "Coa Illustration Elements Phoenix.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Coa_Illustration_Elements_Phoenix.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"manticore": {
+		"title": "Coa Illustration Elements Manticore Passant Guardant.svg",
+		"license": "Public domain",
+		"drawnBy": "Written and illustrated by John Vinycomb",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Coa_Illustration_Elements_Manticore_Passant_Guardant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"enfield": {
+		"title": "Coa Illustration Elements Animal Enfield Statant.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Coa_Illustration_Elements_Animal_Enfield_Statant.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"pelican": {
+		"title": "Coa Illustration Elements Animal Pelican in her Piety.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Coa_Illustration_Elements_Animal_Pelican_in_her_Piety.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"ostrich": {
+		"title": "Coa Illustration Elements Animal Ostrich.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/63/Coa_Illustration_Elements_Animal_Ostrich.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"parrot": {
+		"title": "Coa Illustration Elements Animal Poppinjay 1.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Coa_Illustration_Elements_Animal_Poppinjay_1.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"cinquefoil": {
+		"title": "Coa Illustration Elements Plant Cinquefoil.svg",
+		"license": "Public domain",
+		"drawnBy": "",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Coa_Illustration_Elements_Plant_Cinquefoil.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"pomegranate": {
+		"title": "Coa Illustration Elements Plant Pomegranate Slipped and Leaved.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies and Illustrated by Graham Johnston",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Coa_Illustration_Elements_Plant_Pomegranate_Slipped_and_Leaved.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"ammonite": {
+		"title": "Coa Illustration Elements Ammonite.svg",
+		"license": "Public domain",
+		"drawnBy": "John Vinycomb",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Coa_Illustration_Elements_Ammonite.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"whelk": {
+		"title": "Coa Illustration Elements Animal Whelk.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/6/61/Coa_Illustration_Elements_Animal_Whelk.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	},
+	"scimitar": {
+		"title": "Coa Illustration Elements Arms Scymitar.svg",
+		"license": "Public domain",
+		"drawnBy": "Arthur Charles Fox-Davies",
+		"url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Coa_Illustration_Elements_Arms_Scymitar.svg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original"
+	}
+}

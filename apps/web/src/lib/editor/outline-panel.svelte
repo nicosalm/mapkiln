@@ -6,7 +6,8 @@
 	nothing to change them by. Routes have no names: they are listed after the names, each told
 	by the settlements it runs between and by how long it is, to select, bring into view and
 	remove. A click on a row selects it and brings it into view; a double click puts it in the
-	middle of the canvas, as finding a name does. The arrow at a named row's left opens its
+	middle of the canvas, as finding a name does. Search narrows the list to the names, and the kinds,
+	that hold what is typed, in the order it has. The arrow at a named row's left opens its
 	Details beside the outline (PLAN D139).
 -->
 <script lang="ts">
@@ -17,12 +18,15 @@
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SearchIcon from '@lucide/svelte/icons/search';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { NamedEntity } from '@map/doc';
 	import { NAMED_TYPES } from '@map/engine';
+	import { tick } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ClippedText from '../components/clipped-text.svelte';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE, ROW_ICON } from '../styles/surfaces.js';
@@ -30,6 +34,7 @@
 	import { hasDetails } from './details';
 	import DetailsPanel from './details-panel.svelte';
 	import type { Editor, RouteListing } from './editor.svelte';
+	import { answers } from './find';
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, goesWithName, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
 	import { isOutlineOrder, KeptRows, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
@@ -56,6 +61,8 @@
 		title: string;
 		/** What it is, beside its title: a name's kind, a route's class and length. */
 		note: string;
+		/** What it is in a word, which a search finds it by as well as by its title. */
+		kind: string;
 		/** Where it lies on the page, where it lies anywhere: what a list by distance measures. */
 		at: Point | undefined;
 		/** Whether its name is hidden by hand. */
@@ -112,6 +119,7 @@
 		entity,
 		title: entity.name,
 		note: kindNote(entity),
+		kind: editor.nounOfEntity(entity),
 		at: byDistance ? editor.pageOf(editor.standing(entity)) : undefined,
 		hidden: isHidden(entity),
 		renameLabel: `Rename ${entity.name}`,
@@ -130,6 +138,7 @@
 			entity,
 			title: route.title ?? route.label,
 			note: noteOf(route),
+			kind: route.noun,
 			at: byDistance ? editor.routeMiddleOf(route.id) : undefined,
 			hidden: isHidden(entity),
 			// The button that names a road renames one that has a name.
@@ -155,7 +164,44 @@
 		(was.entity !== undefined && hasDetails(was.entity)) === (row.entity !== undefined && hasDetails(row.entity));
 	const keptRows = new KeptRows<Row>(sameRow);
 
-	const unplaced = $derived(editor.unplaced.toSorted(byName));
+	const SEARCH = 'Search outline';
+	let searching = $state(false);
+	let typed = $state('');
+	const wanted = $derived(typed.trim());
+	let searchField = $state<HTMLInputElement | null>(null);
+	let searchButton = $state<HTMLElement | null>(null);
+
+	async function startSearch(): Promise<void> {
+		searching = true;
+		await tick();
+		searchField?.focus();
+	}
+
+	function stopSearch(): void {
+		searching = false;
+		typed = '';
+	}
+
+	function onSearchKeyDown(event: KeyboardEvent): void {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			stopSearch();
+			searchButton?.focus();
+		} else if (event.key === 'Enter' && wanted.length > 0) {
+			event.preventDefault();
+			sections[0]?.rows[0]?.select();
+		}
+	}
+
+	// An outline opened again lists everything.
+	$effect(() => {
+		if (!editor.outlineOpen) stopSearch();
+	});
+
+	const unplaced = $derived(
+		editor.unplaced.filter((entity) => answers(typed, entity.name, editor.nounOfEntity(entity))).toSorted(byName),
+	);
 	const listedNames = (type: NamedEntity['type'] | undefined) =>
 		editor.entities.filter(
 			(entity) =>
@@ -230,7 +276,21 @@
 		].filter(({ rows }) => rows.length > 0);
 	});
 	/** The same lists, each row that draws as it did being the very row drawn. */
-	const sections = $derived(keptRows.keep(listed));
+	const everySection = $derived(keptRows.keep(listed));
+	/** What of them answers the search, in the same order. */
+	const sections = $derived(
+		wanted.length === 0
+			? everySection
+			: everySection
+					.map((section) => ({ ...section, rows: section.rows.filter(({ title, kind }) => answers(typed, title, kind)) }))
+					.filter(({ rows }) => rows.length > 0),
+	);
+
+	// Details are paged through in the order the outline shows (PLAN D139).
+	$effect(() => {
+		const rows = sections.flatMap((section) => section.rows.flatMap(({ entity }) => (entity ? [entity.id] : [])));
+		editor.outlineIds = [...unplaced.map(({ id }) => id), ...rows];
+	});
 
 	function orderBy(value: string): void {
 		if (!isOutlineOrder(value)) return;
@@ -345,7 +405,7 @@
 -->
 {#snippet detailsButton(entity: NamedEntity | undefined, shown: boolean, lit: boolean)}
 	{@const open = entity !== undefined && editor.detailsId === entity.id}
-	{@const written = open || (entity !== undefined && hasDetails(entity))}
+	{@const written = open || (entity !== undefined && (hasDetails(entity) || editor.flagOf(entity.id) !== undefined))}
 	<!-- One button either way, so the keyboard keeps its place as Details open and close. -->
 	{#if entity && (written || editor.canEdit)}
 		{@const Icon = written ? ChevronLeftIcon : PlusIcon}
@@ -404,6 +464,16 @@
 						onclick={() => roundOut.toggle()}
 					/>
 				{/if}
+				{#if editor.entities.length > 0 || editor.routeListings.length > 0}
+					<ToolButton
+						bind:ref={searchButton}
+						label={SEARCH}
+						icon={SearchIcon}
+						side="bottom"
+						pressed={searching}
+						onclick={() => (searching ? stopSearch() : startSearch())}
+					/>
+				{/if}
 				<MenuButton label="Sort" icon={ArrowDownUpIcon}>
 					<DropdownMenu.Label>Sort by</DropdownMenu.Label>
 					<DropdownMenu.RadioGroup aria-label="Sort by" value={order} onValueChange={orderBy}>
@@ -417,7 +487,26 @@
 				</Button>
 			</div>
 		</div>
+		{#if searching}
+			<search class="shrink-0 border-b p-2">
+				<InputGroup.Root class="h-8!">
+					<InputGroup.Input
+						bind:ref={searchField}
+						bind:value={typed}
+						aria-label={SEARCH}
+						placeholder="Type part of a name or a type"
+						autocomplete="off"
+						spellcheck="false"
+						onkeydown={onSearchKeyDown}
+					/>
+					<InputGroup.Addon><SearchIcon class="size-4 shrink-0 opacity-50" /></InputGroup.Addon>
+				</InputGroup.Root>
+			</search>
+		{/if}
 		<div class={PANEL_BODY} bind:this={body}>
+			<p class={['text-fg-muted text-sm', !(wanted.length > 0 && sections.length === 0 && unplaced.length === 0) && 'sr-only']} role="status">
+				{#if wanted.length > 0 && sections.length === 0 && unplaced.length === 0}Nothing matches “{wanted}”.{/if}
+			</p>
 			{#if editor.entities.length === 0}
 				<p class="text-fg-muted text-sm">
 					{#if editor.canEdit}

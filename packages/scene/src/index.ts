@@ -806,6 +806,23 @@ export interface SheetItems {
 }
 
 export {
+	FLAG,
+	FLAG_ARRANGEMENTS,
+	FLAG_LAYOUT_GROUPS,
+	FLAG_LAYOUTS,
+	type FlagArrangement,
+	type FlagDrawing,
+	type FlagLayout,
+	type FlagLayoutGroup,
+	type FlagRgb,
+	type FlagSymbolArt,
+	flagArrangement,
+	flagLayout,
+	flagPixels,
+	type SymbolRows,
+	stampSymbol,
+} from './flag';
+export {
 	type ClimateField,
 	type CoarseGrid,
 	groundSource,

@@ -11,6 +11,9 @@
 	thing's Details here. Someone who only views the world reads, with nothing to change.
 -->
 <script lang="ts">
+	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
+	import FlagIcon from '@lucide/svelte/icons/flag';
 	import LocateIcon from '@lucide/svelte/icons/locate';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -61,11 +64,17 @@
 	} from './details';
 	import type { Editor } from './editor.svelte';
 	import { givePage, PAGE_FAMILY } from './faces';
+	import FlagMaker from './flag-maker.svelte';
+	import FlagMark from './flag-mark.svelte';
+	import FlagPicture from './flag-picture.svelte';
+	import { type FlagLook, flagColorHex, PLAIN_FLAG, sameLook } from './flags';
 	import MentionEditor from './mention-editor.svelte';
 	import { capitalized, type MapThing, NAME_GROUPS, nounOf } from './names';
 	import { USUAL_LIGHT } from './piece-art';
 	import PiecePicture from './piece-picture.svelte';
+	import { SHORTCUTS } from './shortcuts';
 	import ThingLink from './thing-link.svelte';
+	import ToolButton from './tool-button.svelte';
 
 	let { editor }: { editor: Editor } = $props();
 
@@ -90,6 +99,8 @@
 		classId?: string;
 		/** What a piece that belongs to no realm is made in, once another is chosen. */
 		tone?: PieceTone;
+		/** The flag it is to have, or null for none, once it is given another or its own is taken away. */
+		flag?: FlagLook | null;
 		/** Each field's words as typed, by field id, for those typed in. */
 		typed: Record<string, string>;
 		/** Each field that names another thing as chosen, by field id, for those chosen. */
@@ -118,16 +129,19 @@
 	const ink = $derived(look?.color ?? editor.sceneStyle.palette[shownScheme()].symbol);
 	/**
 	 * What the title stands on: the ground where the name stands, as the map draws it there (snow
-	 * in the north, a forest's green, a coast's sand), or the style's paper until the map is drawn.
-	 * Washed toward the map's halo where the title would not read on it.
+	 * in the north, a forest's green, a coast's sand), or the style's paper until the map is drawn. A
+	 * realm lies on every kind of ground, so its title stands on the realm's own color, the one its land
+	 * is edged in, as it is being chosen too. Washed toward the map's halo where the title would not read on it.
 	 */
 	const ground = $derived.by(() => {
 		const colors = editor.sceneStyle.palette[shownScheme()];
 		const { scene, sceneStyle } = editor;
-		const under =
+		const onGround = () =>
 			entity && scene
 				? groundColorAt(scene, sceneStyle, shownScheme(), editor.standing(entity), METERS_PER_MM)
 				: colors.paper;
+		const own = realm && (making?.look.color ?? flagShown?.color ?? realm.color);
+		const under = own === undefined ? onGround() : flagColorHex(own, sceneStyle, shownScheme());
 		return readableGround(under, ink, colors['symbol-halo']);
 	});
 	const latitude = $derived(entity ? latitudeText(editor.latitudeOf(entity)) : '');
@@ -136,6 +150,19 @@
 		givePage(editor.typeface);
 	});
 
+	/** The realm these Details are of, where they are a realm's: its flag's first color is its own. */
+	const realm = $derived(editor.polities.find(({ id }) => id === entity?.id));
+	const savedFlag = $derived(editor.flagOf(entity?.id));
+	/** The flag as it is, or as it has been made and not yet saved. */
+	const flagShown = $derived(editing?.flag === undefined ? savedFlag : (editing.flag ?? undefined));
+	const flagChanged = $derived(
+		editing?.flag !== undefined &&
+			(editing.flag === null ? savedFlag !== undefined : !savedFlag || !sameLook(editing.flag, savedFlag)),
+	);
+	/** The flag being made, over the page, and what it was as that began. */
+	let making = $state<{ from: FlagLook; look: FlagLook }>();
+	const makingChanged = $derived(making !== undefined && !sameLook(making.look, making.from));
+	const FLAG_SCALE = 3;
 	const PIECE_PX = 176;
 	const TONE_NAMES: Record<PieceTone, string> = { light: 'White', dark: 'Black' };
 	const TONE_ID = 'details-tone';
@@ -154,6 +181,30 @@
 		);
 		return drawn && { drawn, realm, tone };
 	});
+
+	let flagButton = $state<HTMLElement | null>(null);
+
+	function startFlag(): void {
+		if (!entity || !realm || !editor.canEdit) return;
+		editing ??= { id: entity.id, typed: {}, chosen: {} };
+		const from = flagShown ?? { color: realm.color, flag: PLAIN_FLAG };
+		making = { from, look: from };
+	}
+
+	/** Back to the fields, with the flag as made or as it was. */
+	async function stopFlag(keep: boolean): Promise<void> {
+		if (keep && making && editing) editing.flag = making.look;
+		making = undefined;
+		await tick();
+		flagButton?.focus();
+	}
+
+	async function removeFlag(): Promise<void> {
+		if (!editing) return;
+		editing.flag = null;
+		await tick();
+		flagButton?.focus();
+	}
 
 	let adding = $state(false);
 	let removing = $state<CustomField>();
@@ -205,6 +256,7 @@
 			((typedName !== undefined && typedName !== entity?.name) ||
 				(editing.classId !== undefined && editing.classId !== savedKind?.classId) ||
 				editing.tone !== undefined ||
+				flagChanged ||
 				editing.description !== undefined ||
 				Object.keys(editing.chosen).length > 0 ||
 				Object.entries(editing.typed).some(([id, words]) => words.trim() !== wordsOf(entity?.fields?.[id]))),
@@ -224,7 +276,10 @@
 			return;
 		}
 		const { classId, tone, description } = editing;
-		if (!editor.saveDetails(entity.id, { name: typedName, classId, tone, fields: values, description })) {
+		const made = flagChanged ? editing.flag : undefined;
+		// Null takes the flag away, where nothing leaves it as it is.
+		const flag = made === null ? null : made?.flag;
+		if (!editor.saveDetails(entity.id, { name: typedName, classId, tone, flag, color: made?.color, fields: values, description })) {
 			notify.error(couldNot('save the Details'));
 			return;
 		}
@@ -240,7 +295,9 @@
 
 	// Where the world can no longer be edited (the stage changed, or the room says so) the page reads again.
 	$effect(() => {
-		if (!editor.canEdit && editing) editing = undefined;
+		if (editor.canEdit) return;
+		editing = undefined;
+		making = undefined;
 	});
 
 	/** Goes elsewhere from the Details; the editor asks first where unsaved edits stand. */
@@ -256,7 +313,11 @@
 	}
 
 	$effect(() => {
-		editor.detailsUnsaved = changed;
+		editor.detailsEdited = editing !== undefined;
+	});
+
+	$effect(() => {
+		editor.detailsUnsaved = changed || makingChanged;
 	});
 
 	// Another thing's Details, opened from the outline or the map, start in reading, unless they
@@ -271,7 +332,10 @@
 		}
 		if (id === shownId) return;
 		shownId = id;
-		if (editing && editing.id !== id) editing = undefined;
+		if (editing && editing.id !== id) {
+			editing = undefined;
+			making = undefined;
+		}
 	});
 
 	function removeAsked(field: CustomField): void {
@@ -299,7 +363,8 @@
 		const target = event.target as HTMLElement;
 		if (event.key !== 'Escape' || target.isContentEditable || target instanceof HTMLInputElement) return;
 		event.stopPropagation();
-		if (editing && !changed) void stopEditing();
+		if (making && !makingChanged) void stopFlag(false);
+		else if (editing && !changed) void stopEditing();
 		else leaveTo(undefined);
 	}
 </script>
@@ -429,7 +494,7 @@
 			-->
 			<div class="{PANEL_HEADER} flex-wrap gap-x-4 gap-y-2 py-4 pl-6 @xl/details:flex-nowrap" style:background-color={ground}>
 				<div class="order-last flex min-w-0 basis-full flex-col gap-0.5 @xl/details:order-none @xl/details:basis-auto" style:color={ink}>
-					<span class="text-xs">{capitalized(noun)}</span>
+					<span class="text-xs">{making ? `Flag of the ${noun}` : capitalized(noun)}</span>
 					<h2
 						class={[look ? FACE_TYPE[look.face] : 'font-medium', look?.capitals && 'uppercase', 'truncate text-3xl leading-tight']}
 						style:font-family={`'${PAGE_FAMILY[editor.typeface]}', var(--font-family-site)`}
@@ -439,18 +504,32 @@
 					</h2>
 				</div>
 				<div class="ml-auto flex shrink-0 items-center gap-2">
-					<Button variant="ghost" size="sm" onclick={() => showOnMap(entity.id)}><LocateIcon />Show on map</Button>
-					{#if editing}
-						<Button variant="ghost" size="sm" onclick={stopEditing}>Cancel</Button>
+					{#if making}
+						<Button variant="outline" size="sm" onclick={() => stopFlag(false)}>Cancel</Button>
+						<Button size="sm" onclick={() => stopFlag(true)}>Done</Button>
+					{:else if editing}
+						<Button variant="outline" size="sm" onclick={stopEditing}>Cancel</Button>
 						<UnavailableButton size="sm" unavailable={saveBlocked} onclick={save}>Save</UnavailableButton>
-					{:else if editor.canEdit}
-						<Button bind:ref={editButton} variant="outline" size="sm" onclick={startEditing}><PencilIcon />Edit</Button>
+					{:else}
+						<Button variant="outline" size="sm" onclick={() => showOnMap(entity.id)}><LocateIcon />Locate</Button>
+						{#if editor.canEdit}
+							<Button bind:ref={editButton} variant="outline" size="sm" onclick={startEditing}><PencilIcon />Edit</Button>
+						{/if}
+					{/if}
+					{#if !editing && editor.outlineIds.length > 1}
+						<div class="flex items-center">
+							<ToolButton label="Previous" icon={ChevronLeftIcon} binding={SHORTCUTS.detailsPrevious} cue={false} side="bottom" onclick={() => editor.stepDetails(-1)} />
+							<ToolButton label="Next" icon={ChevronRightIcon} binding={SHORTCUTS.detailsNext} cue={false} side="bottom" onclick={() => editor.stepDetails(1)} />
+						</div>
 					{/if}
 					<Button variant="ghost" size="icon" aria-label="Close Details" onclick={() => leaveTo(undefined)}>
 						<XIcon />
 					</Button>
 				</div>
 			</div>
+			{#if making}
+				<FlagMaker {editor} name={typedName || entity.name} realm={noun} bind:look={making.look} />
+			{:else}
 			<!--
 				Two columns where the panel has room for both, by its own width, not the window's: the
 				description at most as wide as it reads well (about 75 characters a line), the facts taking
@@ -486,6 +565,22 @@
 
 				<!-- The facts on the card's sunken ground, as a sidebar beside the page's column. -->
 				<div class="flex min-w-0 flex-col gap-4 self-start">
+				{#if flagShown || (editing && realm)}
+					<!-- Nothing stands here for a realm with no flag until its Details are edited. -->
+					<div class="bg-surface-sunken flex flex-col items-center gap-4 rounded-lg p-4" data-slot="details-flag">
+						{#if flagShown}
+							<FlagPicture look={flagShown} style={editor.sceneStyle} scale={FLAG_SCALE} cloth label={`Flag of ${entity.name}`} />
+						{/if}
+						{#if editing}
+							<div class="flex items-center gap-2">
+								<Button bind:ref={flagButton} variant="outline" size="sm" onclick={startFlag}><FlagIcon />{flagShown ? 'Edit flag' : 'Add flag'}</Button>
+								{#if flagShown}
+									<Button variant="ghost" size="sm" onclick={removeFlag}>Remove flag</Button>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{/if}
 				{#if pieceShown}
 					<div class="flex justify-center overflow-hidden rounded-lg" style:background-color={ground} data-slot="details-piece">
 						<PiecePicture piece={pieceShown.drawn} style={editor.sceneStyle} light={editor.scene?.terrain.light ?? USUAL_LIGHT} sidePx={PIECE_PX} label={capitalized(noun)} />
@@ -548,7 +643,10 @@
 									<dt class="text-fg-muted">{field.label}</dt>
 									<dd class="min-w-0 [overflow-wrap:anywhere]" data-field={field.id}>
 										{#if named}
-											<ThingLink {editor} thing={named} onfollow={leaveTo} class={INLINE_LINK} />
+											<span class="inline-flex max-w-full items-center gap-2">
+												<ThingLink {editor} thing={named} onfollow={leaveTo} class={INLINE_LINK} />
+												<FlagMark {editor} id={named.id} />
+											</span>
 										{:else if value && 'entity' in value}
 											<span class="text-fg-muted">{value.name}<span class="sr-only">, no longer on the map</span></span>
 										{:else if value}
@@ -581,6 +679,7 @@
 				</div>
 			</div>
 			</div>
+			{/if}
 		</section>
 	</div>
 
@@ -640,6 +739,7 @@
 					variant="destructive"
 					onclick={() => {
 						editing = undefined;
+						making = undefined;
 						editor.discardDetails();
 					}}>Discard</Button
 				>

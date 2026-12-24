@@ -1,3 +1,4 @@
+import { placePiece } from '@map/doc';
 import axe from 'axe-core';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -5,6 +6,7 @@ import { render } from 'vitest-browser-svelte';
 import type { RoomConnection } from '../sync/room-connection.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
+import { villagesEditor } from '../testing/villages';
 import { Editor } from './editor.svelte';
 import OutlinePanel from './outline-panel.svelte';
 import { roundOutOf } from './round-out.svelte';
@@ -792,5 +794,92 @@ describe('outline panel, as the app styles it', () => {
 		const card = text.closest('li');
 		expect(card && inside(text, card)).toBe(true);
 		expect(cutToOneLine(text)).toBe(true);
+	});
+
+	it('is the order Details are paged through in, round its ends', async () => {
+		const editor = await villagesEditor();
+		await render(EditorPart, { component: OutlinePanel, editor });
+		const rows = () =>
+			[...document.querySelectorAll<HTMLElement>('[data-row]')].map((row) => row.dataset.row);
+		await expect.poll(() => rows().length).toBeGreaterThan(1);
+		const walk = () => {
+			const seen = rows().map(() => {
+				editor.stepDetails(1);
+				return editor.detailsId;
+			});
+			return [seen.at(-1), ...seen.slice(0, -1)];
+		};
+		editor.stepDetails(1);
+		expect(editor.detailsId).toBeUndefined();
+		editor.openDetails(rows()[0] ?? '');
+		expect(walk()).toEqual(rows());
+		editor.stepDetails(-1);
+		expect(editor.detailsId).toBe(rows().at(-1));
+		await page.getByRole('button', { name: 'Next', exact: true }).click();
+		expect(editor.detailsId).toBe(rows()[0]);
+		await page.getByRole('button', { name: 'Previous', exact: true }).click();
+		expect(editor.detailsId).toBe(rows().at(-1));
+	});
+
+	describe('its search', () => {
+		const field = () => page.getByRole('textbox', { name: 'Search outline' });
+		const rows = () =>
+			[...document.querySelectorAll<HTMLElement>('[data-row]')].map((each) => each.dataset.row);
+
+		async function searched() {
+			const editor = await villagesEditor();
+			for (const [k, piece] of ['Banner', 'Arrow'].entries()) {
+				placePiece(editor.world.session, {
+					entityId: `e_piece_${k}`,
+					featureId: `f_piece_${k}`,
+					classId: 'army',
+					name: piece,
+					at: { x: k * 10_000, y: 0 },
+				});
+			}
+			await render(EditorPart, { component: OutlinePanel, editor });
+			await expect.poll(() => rows().length).toBeGreaterThan(3);
+			const every = rows();
+			await button('Search outline').click();
+			await expect.element(field()).toHaveFocus();
+			return { editor, every };
+		}
+
+		it('narrows the list by name or by kind, keeps its order, and passes axe', async () => {
+			const { editor, every } = await searched();
+			await userEvent.keyboard('HOLT');
+			await expect.poll(rows).toEqual(['e_holt']);
+			await field().fill('arm');
+			const armies = every.filter((id) => id?.startsWith('e_piece_'));
+			expect(armies).toHaveLength(2);
+			await expect.poll(rows).toEqual(armies);
+			// Details are paged through as the list stands.
+			await expect.poll(() => editor.outlineIds).toEqual(rows());
+			expect(
+				(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
+			).toEqual([]);
+		});
+
+		it('says so where nothing matches, and Escape lists everything again', async () => {
+			const { every } = await searched();
+			await userEvent.keyboard('zzz');
+			await expect.element(page.getByText('Nothing matches “zzz”.')).toBeVisible();
+			expect(rows()).toEqual([]);
+			await userEvent.keyboard('{Escape}');
+			await expect.element(field()).not.toBeInTheDocument();
+			await expect.element(button('Search outline')).toHaveFocus();
+			expect(rows()).toEqual(every);
+		});
+
+		it('selects the first match on Enter, and starts afresh once the outline is opened again', async () => {
+			const { editor, every } = await searched();
+			await userEvent.keyboard('holt{Enter}');
+			expect(editor.selectedId).toBe('e_holt');
+			editor.outlineOpen = false;
+			await expect.element(panel()).not.toBeInTheDocument();
+			editor.outlineOpen = true;
+			await expect.poll(rows).toEqual(every);
+			await expect.element(field()).not.toBeInTheDocument();
+		});
 	});
 });

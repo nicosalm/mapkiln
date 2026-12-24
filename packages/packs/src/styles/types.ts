@@ -155,7 +155,12 @@ export interface LabelStyle {
 	 * here, each round the middle of its area, by its class's rule in `areas` but for what is
 	 * given here, and no two nearer each other than its own spacing.
 	 */
-	overview: { areas: Record<string, Partial<AreaLabelStyle>>; spacingMm: number };
+	overview: {
+		areas: Record<string, Partial<AreaLabelStyle>>;
+		spacingMm: number;
+		/** How tall a realm's flag is over its name there, and how far off it (PLAN D160). */
+		flag: { heightMm: number; gapMm: number };
+	};
 }
 
 /**

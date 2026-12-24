@@ -64,6 +64,8 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			{ label: 'Pan while held', keys: keyCap('Space') },
 			bound('Find a name', 'find'),
 			bound('Open or close the Details of the name at the pointer, or the one selected', 'details'),
+			bound('Previous Details, in the Outline’s order', 'detailsPrevious'),
+			bound('Next Details', 'detailsNext'),
 			bound(KEYS_LABEL, 'keys'),
 		],
 	};

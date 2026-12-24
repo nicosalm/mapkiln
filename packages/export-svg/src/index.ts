@@ -38,8 +38,9 @@ import {
 	tiesOf,
 	wholeOf,
 } from '@map/scene';
+import { toBase64 } from '@map/shared';
 import { type FaceId, type FaceSet, type PathStep, pathData } from '@map/text';
-import { base64, encodePng } from './png';
+import { encodePng } from './png';
 
 export type ResolvedPalette = Record<ColorRole, string>;
 
@@ -95,7 +96,7 @@ function attribute(text: string): string {
 }
 
 function image(id: string, bounds: Bounds, width: number, height: number, pixels: Uint8Array) {
-	const href = `data:image/png;base64,${base64(encodePng(width, height, pixels))}`;
+	const href = `data:image/png;base64,${toBase64(encodePng(width, height, pixels))}`;
 	return `<image data-id="${attribute(id)}" x="${bounds.minX}" y="${bounds.minY}" width="${bounds.maxX - bounds.minX}" height="${bounds.maxY - bounds.minY}" preserveAspectRatio="none" href="${href}"/>`;
 }
 
@@ -405,7 +406,7 @@ function piecesToSvg(
 			shadows.set(own, shadow);
 			const pixels = laidOver(piecePicture(art, drawing), shadow);
 			const png = encodePng(PICTURE.sidePx, PICTURE.sidePx, pixels);
-			pictures.set(key, `data:image/png;base64,${base64(png)}`);
+			pictures.set(key, `data:image/png;base64,${toBase64(png)}`);
 		}
 		return pictures.get(key);
 	};

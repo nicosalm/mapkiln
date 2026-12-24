@@ -1,9 +1,10 @@
 // The app's own styles: the bar over a name, and what takes a click, is CSS.
 import '../../routes/layout.css';
-import { drawRoute, nameRoute, nameThing, paintPolity, paintZone } from '@map/doc';
+import { drawRoute, nameRoute, nameThing, paintPolity, paintZone, writeDetails } from '@map/doc';
 import { LABEL_OFFSET } from '@map/engine';
-import type { LabelItem } from '@map/scene';
+import type { LabelItem, PieceItem } from '@map/scene';
 import axe from 'axe-core';
+import { tick } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
@@ -14,6 +15,7 @@ import { immediateEngine, testWorld } from '../testing/test-world';
 import { DOUBLE_CLICK_MS, METERS_PER_MM, OVERVIEW_BELOW_MAGNIFICATION } from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
+import OverviewFlags from './overview-flags.svelte';
 import { NAME_SCALES } from './sizes';
 import { toolById } from './tools';
 import type { Point } from './view';
@@ -335,6 +337,57 @@ describe('the overview, seen from afar', () => {
 		expect(editor.nameLabel(kestria)).toBe(editor.scene?.overview?.[0]);
 		// A name it leaves out is still found where the map sets it.
 		expect(editor.nameLabel(holt)?.provenance[0]).toBe(holt);
+	});
+
+	it('stands a realm’s flag over its name at one size beside it, under it where a piece is in the way, and nowhere where both are', async () => {
+		const { editor, kestria } = await realmWorld();
+		zoomed(editor, 1);
+		await render(OverviewFlags, { editor, share: 1 });
+		const flag = () => document.querySelector(`[data-overview-flag="${kestria}"] canvas`);
+		expect(flag()).toBeNull();
+		const flagged = { layout: 'plain', second: 'white', third: 'black' } as const;
+		writeDetails(editor.world.session, { id: kestria, flag: flagged });
+		await expect.poll(flag).not.toBeNull();
+		const scene = editor.scene;
+		const [label] = scene?.overview ?? [];
+		if (!scene || !label) throw new Error('The overview has no name');
+		const name = () => {
+			const { x, y } = editor.labelMiddle(label);
+			const px = editor.pixelsPerMeter;
+			const { minX, minY, maxX, maxY } = label.bounds;
+			return { x: x + ((minX + maxX) / 2) * px, top: y + minY * px, bottom: y + maxY * px };
+		};
+		const boxOf = () => flag()?.getBoundingClientRect() ?? new DOMRect();
+		const share = () => boxOf().height / (name().bottom - name().top);
+		expect(boxOf().bottom).toBeLessThan(name().top);
+		expect(Math.abs((boxOf().left + boxOf().right) / 2 - name().x)).toBeLessThan(1);
+		const near = share();
+		zoomed(editor, 1.5);
+		await tick();
+		expect(share()).toBeCloseTo(near, 1);
+
+		/** A piece whose figure stands over the name or under it. */
+		const pieceAt = (id: string, downM: number): PieceItem => ({
+			id,
+			provenance: [id],
+			key: id,
+			x: label.x,
+			y: label.y + downM,
+			heightM: label.heightM,
+			aside: { x: 0, y: 0 },
+			shape: 'pawn',
+			look: 'carved',
+			color: 'piece-light',
+			sizeM: 100_000,
+		});
+		const over = pieceAt('over', label.bounds.minY - 20_000);
+		const under = pieceAt('under', label.bounds.maxY + 70_000);
+		editor.scene = { ...scene, pieces: [over] };
+		await tick();
+		expect(boxOf().top).toBeGreaterThan(name().bottom);
+		editor.scene = { ...scene, pieces: [over, under] };
+		await tick();
+		expect(flag()).toBeNull();
 	});
 
 	// Regression: zoomed out, a world with no large area named lost every name and showed none instead.

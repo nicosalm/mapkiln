@@ -317,6 +317,29 @@ export const PieceFeatureSchema = z.looseObject({
 /** What a piece that belongs to no polity is made in, where it was given one: read on its own. */
 export const PieceToneSchema = z.enum(PIECE_TONES);
 
+/** The colors a flag may take beside the realm colors: every style draws them alike. */
+export const FLAG_NEUTRALS = ['white', 'black'] as const;
+/** A color of a flag: one of the realm colors a style lists, by its number, or white or black. */
+export const FlagColorSchema = z.union([ColorSchema, z.enum(FLAG_NEUTRALS)]);
+export type FlagColor = z.infer<typeof FlagColorSchema>;
+
+const FlagPartSchema = z.string().min(1).max(MAX_CLASS_ID_LENGTH);
+
+/**
+ * A polity's flag (PLAN D160). Its first color is no part of it: that is the polity's own color,
+ * kept once. Which layouts, symbols and arrangements there are is the app's business: one it does
+ * not know is kept, and drawn as the plainest.
+ */
+export const FlagSchema = z.object({
+	layout: FlagPartSchema,
+	second: FlagColorSchema,
+	third: FlagColorSchema,
+	symbol: z
+		.object({ id: FlagPartSchema, color: FlagColorSchema, arrangement: FlagPartSchema })
+		.optional(),
+});
+export type Flag = z.infer<typeof FlagSchema>;
+
 /**
  * A named thing. Which types mean something is the engine's business: an entity of a type
  * this app does not know is kept and passed by.

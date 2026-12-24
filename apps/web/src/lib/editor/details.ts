@@ -225,6 +225,8 @@ export interface Fact {
 	id: string;
 	label: string;
 	value: string;
+	/** The thing it names, by its id, where it names one: its flag goes with its name. */
+	entityId?: string;
 }
 
 /** The facts a glance at a thing lists, each as its label and its value as words. */
@@ -239,7 +241,10 @@ export function summaryFacts(
 	return detailFieldsOf(content, custom, entity, kind)
 		.flatMap((field) => {
 			const value = entity.fields?.[field.id];
-			return value ? [{ id: field.id, label: field.label, value: valueText(value, entities) }] : [];
+			if (!value) return [];
+			const { id, label } = field;
+			const named = 'entity' in value ? { entityId: value.entity } : {};
+			return [{ id, label, value: valueText(value, entities), ...named }];
 		})
 		.slice(0, SUMMARY_FACTS);
 }

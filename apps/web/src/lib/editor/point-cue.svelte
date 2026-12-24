@@ -11,6 +11,7 @@
 	import { POINT_TAG_GAP_PX } from './config';
 	import { plainText, readDescription } from './description-markdown';
 	import type { Editor } from './editor.svelte';
+	import FlagMark from './flag-mark.svelte';
 	import KeyedText from './keyed-text.svelte';
 	import { isSeeded, NAME_GROUPS, nounOf } from './names';
 	import { formatDistance } from './scale';
@@ -127,7 +128,7 @@
 		data-slot="point-cue"
 	>
 		<!-- No space stands after the words where nothing is said of the thing: the cue reads as its words alone. -->
-		<div class="whitespace-nowrap">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</div>{#if pointedEntity}<ThingSummary {editor} entity={pointedEntity} />{/if}{#if pointedEntity && stageById(editor.stage).outline}
+		<div class="flex items-center gap-1.5 whitespace-nowrap"><span class="max-w-68 flex-1 truncate">{cue.text}{#if cue.note}<span class="text-fg-muted">, {cue.note}</span>{/if}</span><FlagMark {editor} id={pointedEntity?.id} /></div>{#if pointedEntity}<ThingSummary {editor} entity={pointedEntity} />{/if}{#if pointedEntity && stageById(editor.stage).outline}
 			<div class="text-fg-muted -mx-2 mt-1 border-t px-2 pt-1 leading-4" data-slot="point-cue-details"><KeyedText words={DETAILS_PROMPT} /></div>
 		{/if}
 	</div>

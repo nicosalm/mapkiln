@@ -63,6 +63,13 @@ import type { Thing } from './places';
 import { sameItems } from './same-items';
 
 /** A name to set across an area. */
+/** Something that stands over a name: how wide and tall it is, and how far off the name's halo. */
+export interface Crown {
+	widthM: number;
+	heightM: number;
+	gapM: number;
+}
+
 export interface AreaName {
 	/** The entity whose name it is. */
 	id: string;
@@ -77,6 +84,8 @@ export interface AreaName {
 	water: boolean;
 	/** Its own size, as a share of the size its style gives it for its area: absent, the style's. */
 	sizeScale?: number;
+	/** What stands over it in the overview, centered: a realm's flag, which it is set with as one. */
+	crown?: Crown;
 }
 
 /** The rules the overview sets names by: those of the classes it shows alone, each as it sets them, and its own spacing. */
@@ -148,6 +157,9 @@ const SLIDES = 2;
 const SLIDE_OF_LENGTH = 0.25;
 /** And moved across the corridor up to this many steps either way, each as far as the name is tall, within its room. */
 const SHIFTS = 2;
+/** One set with something over it is taller, so it may go farther across, and does so sooner than it slides or closes up. */
+const CROWNED_SHIFTS = 4;
+const CROWNED_SHIFT_COST = 0.4;
 /** A way's room counts for less the steeper the way runs: by this share of its climb. */
 const TILT_COST = 0.5;
 /** A name's ends lie at least this many cells from its corridor's ends. */
@@ -453,6 +465,7 @@ function linesThrough(
 	rule: AreaLabelStyle,
 	leans: boolean,
 	runsOn: boolean,
+	centered: boolean,
 ): Float64Array[] {
 	const halfM = lengthM * HALF;
 	const tOf = (bin: number) => (corridor.fromU + bin * corridor.stepM - centerU) / halfM;
@@ -479,7 +492,11 @@ function linesThrough(
 		tries.push([c0, held(c1)]);
 	}
 	const middle = mids[Math.round((centerU - corridor.fromU) / corridor.stepM) - first];
-	if (middle !== undefined) tries.push([middle]);
+	if (middle !== undefined) {
+		tries.push([middle]);
+		// Round its middle first, and only where that has no room as the area's shape would have it.
+		if (centered) tries.unshift(...tries.map(([, ...turns]) => [middle, ...turns]));
+	}
 	const lines = tries.map((coefficients) => valuesOf(along, coefficients));
 	if (!runsOn) return lines.filter((vs) => within(corridor, from, vs));
 	const middleBin = Math.round((centerU - corridor.fromU) / corridor.stepM);
@@ -588,31 +605,52 @@ const MIDDLE_DEPTH_SHARE = 0.5;
 
 const middlesKept = new WeakMap<Room, { x: number; y: number }>();
 
+/** The cells of a room's largest part in one piece, by their places: what the eye takes for the area. */
+function mainPart({ columns, depth }: Room): readonly number[] {
+	const seen = new Uint8Array(depth.length);
+	let largest: number[] = [];
+	for (let first = 0; first < depth.length; first++) {
+		if (seen[first] || (depth[first] ?? 0) <= 0) continue;
+		const part = [first];
+		seen[first] = 1;
+		for (let at = 0; at < part.length; at++) {
+			const k = part[at] as number;
+			const i = k % columns;
+			for (const next of [
+				i > 0 ? k - 1 : -1,
+				i < columns - 1 ? k + 1 : -1,
+				k - columns,
+				k + columns,
+			]) {
+				if (next < 0 || next >= depth.length || seen[next] || (depth[next] ?? 0) <= 0) continue;
+				seen[next] = 1;
+				part.push(next);
+			}
+		}
+		if (part.length > largest.length) largest = part;
+	}
+	return largest;
+}
+
 /**
- * Where an area's name stands round its middle: the cell with room enough nearest the middle of
- * all its cells, the first of them row by row from the north. A lobed land is held by its middle,
- * where its deepest cell may lie off in one lobe.
+ * Where an area's name stands round its middle: of the cells of its largest part, the one with room
+ * enough nearest the middle of them all. An island off a realm's coast does not pull its name out to
+ * sea, and a lobed land is held by its middle, where its deepest cell may lie off in one lobe.
  */
 function middleCell(room: Room): { x: number; y: number } {
 	let found = middlesKept.get(room);
 	if (!found) {
 		const { columns, depth, deepestM, x0, y0, cellM } = room;
-		let count = 0;
-		let sumI = 0;
-		let sumJ = 0;
-		depth.forEach((d, k) => {
-			if (d <= 0) return;
-			count += 1;
-			sumI += k % columns;
-			sumJ += Math.floor(k / columns);
-		});
-		const midI = sumI / Math.max(1, count);
-		const midJ = sumJ / Math.max(1, count);
-		const enough = deepestM * MIDDLE_DEPTH_SHARE;
-		let best = Math.max(0, depth.indexOf(deepestM));
+		const part = mainPart(room).toSorted((a, b) => a - b);
+		const midI = part.reduce((sum, k) => sum + (k % columns), 0) / Math.max(1, part.length);
+		const midJ =
+			part.reduce((sum, k) => sum + Math.floor(k / columns), 0) / Math.max(1, part.length);
+		const deepest = part.reduce((most, k) => Math.max(most, depth[k] ?? 0), 0) || deepestM;
+		const enough = deepest * MIDDLE_DEPTH_SHARE;
+		let best = Math.max(0, depth.indexOf(deepest));
 		let bestApart = Number.POSITIVE_INFINITY;
-		depth.forEach((d, k) => {
-			if (d < enough) return;
+		for (const k of part) {
+			if ((depth[k] ?? 0) < enough) continue;
 			const di = (k % columns) - midI;
 			const dj = Math.floor(k / columns) - midJ;
 			const apart = di * di + dj * dj;
@@ -620,11 +658,17 @@ function middleCell(room: Room): { x: number; y: number } {
 				bestApart = apart;
 				best = k;
 			}
-		});
+		}
 		found = { x: x0 + (best % columns) * cellM, y: y0 + Math.floor(best / columns) * cellM };
 		middlesKept.set(room, found);
 	}
 	return found;
+}
+
+/** The middle of an area for a name with something standing on it: the two together are round it. */
+function middleUnder(room: Room, crown?: Crown): { x: number; y: number } {
+	const { x, y } = middleCell(room);
+	return { x, y: y + (crown ? (crown.heightM + crown.gapM) * HALF : 0) };
 }
 
 /** The smallest box round two. */
@@ -660,6 +704,10 @@ interface Placing {
 	overflow: number;
 	/** Run on as far as it needs: set straight, its glyphs free of the area's edge. */
 	runsOn: boolean;
+	/** Set round the point it holds on to, before the middle of the room there. */
+	centered: boolean;
+	/** Set only where what stands over it has room as well. */
+	crowned: boolean;
 }
 
 /**
@@ -985,7 +1033,7 @@ export function areaLabels(
 			cache.rooms.get(roomKey) ?? { cellM: roomCellM, room: roomOf(shape, quantumM, roomCellM) };
 		roomsNow.set(roomKey, roomKept);
 		const { room } = roomKept;
-		const name = centered ? { ...given, ...middleCell(room) } : given;
+		const name = centered ? { ...given, ...middleUnder(room, given.crown) } : given;
 		const ruleKey = rules.get(name.classId) ?? '';
 		const text = rule.capitals ? name.text.toUpperCase() : name.text;
 		const sizeScale = sizeScaleOf({ sizeScale: name.sizeScale });
@@ -1025,11 +1073,14 @@ export function areaLabels(
 			crossed: NOWHERE,
 			crowded: new Set(),
 		};
-		let set: { placing: Placing; laid: Laid } | undefined;
-		for (const { sizePt, rule: setAs, overflow, runsOn } of triesOf(
-			rule,
-			areaSizePt(rule, room.areaM2, metersPerMm) * sizeScale,
-		)) {
+		let set: { placing: Placing; laid: LaidAcross } | undefined;
+		const sizes = triesOf(rule, areaSizePt(rule, room.areaM2, metersPerMm) * sizeScale);
+		// Where no size has room for what stands over it, a name is set as if it had nothing there.
+		const wanted = [
+			...(name.crown ? sizes.map((size) => ({ ...size, crowned: true })) : []),
+			...sizes.map((size) => ({ ...size, crowned: false })),
+		];
+		for (const { sizePt, rule: setAs, overflow, runsOn, crowned } of wanted) {
 			const emM = sizePt * MM_PER_PT * metersPerMm;
 			const placing: Placing = {
 				name,
@@ -1044,6 +1095,8 @@ export function areaLabels(
 				room,
 				overflow,
 				runsOn,
+				centered,
+				crowned,
 			};
 			const laid = placeAcross(
 				placing,
@@ -1061,7 +1114,8 @@ export function areaLabels(
 		}
 		const laid = set?.laid;
 		const item = set && labelItem(set.placing, set.laid, liftPerM);
-		const boxes = laid?.boxes ?? [];
+		// The room of what stands over it is taken with its own.
+		const boxes = laid?.crown ? [...laid.boxes, laid.crown] : (laid?.boxes ?? []);
 		for (const box of boxes) take(box);
 		if (item) {
 			items.push(item);
@@ -1120,7 +1174,7 @@ function placeAcross(
 	{ clear, crowds }: Holds,
 	reads: Reads,
 	crossings: Crossings | undefined,
-): Laid | undefined {
+): LaidAcross | undefined {
 	const { name, rule, face, text, emM, scale, clearM, room } = placing;
 	const { metersPerMm } = view;
 	const natural = setIn(face, text, settings.kept, settings.now);
@@ -1178,6 +1232,8 @@ function placeAcross(
 			});
 		return { corridor, spareM, spacings };
 	});
+	const shifts = placing.crowned ? CROWNED_SHIFTS : SHIFTS;
+	const shiftCost = placing.crowned ? CROWNED_SHIFT_COST : COST.shift;
 	const options: {
 		cost: number;
 		way: number;
@@ -1190,13 +1246,13 @@ function placeAcross(
 		spacings.forEach(({ centers }, spacing) => {
 			centers.forEach(({ slide }, center) => {
 				for (const leans of [true, false]) {
-					for (let shift = -SHIFTS; shift <= SHIFTS; shift++) {
+					for (let shift = -shifts; shift <= shifts; shift++) {
 						const cost =
 							way * COST.way +
 							spacing * COST.spacing +
 							slide * COST.slide +
 							(leans ? 0 : COST.middle) +
-							Math.abs(shift) * COST.shift;
+							Math.abs(shift) * shiftCost;
 						options.push({ cost, way, spacing, center, leans, shift });
 					}
 				}
@@ -1211,8 +1267,8 @@ function placeAcross(
 	>();
 	const crossedStepM = CROSSED_STEP_MM * metersPerMm;
 	let crossedSteps: number | undefined;
-	let fallback: Laid | undefined;
-	let crowding: Laid | undefined;
+	let fallback: LaidAcross | undefined;
+	let crowding: LaidAcross | undefined;
 	let tries = 0;
 	for (const option of options) {
 		const plan = plans[option.way];
@@ -1236,6 +1292,7 @@ function placeAcross(
 				rule,
 				option.leans,
 				placing.runsOn,
+				placing.centered,
 			).find((each) => bendsWithin(corridor, from, each, leastBendM, emM));
 			line = vs ? { from, vs, ...freedom(corridor, from, vs) } : null;
 			lines.set(key, line);
@@ -1308,7 +1365,7 @@ function layAcross(
 	leastBendM: number,
 	clear: (box: Bounds) => boolean,
 	reads: Reads,
-): Laid | undefined {
+): LaidAcross | undefined {
 	const { name, rule, face, scale, clearM, room, runsOn } = placing;
 	const count = vs.length;
 	const xs = new Float64Array(count);
@@ -1369,7 +1426,31 @@ function layAcross(
 			return inside(strip) && clear(box);
 		},
 	);
-	return laid && climbOf(laid, face, scale) <= rule.steepest ? laid : undefined;
+	if (!laid || climbOf(laid, face, scale) > rule.steepest) return undefined;
+	const crown = placing.crowned ? crownOver(laid, placing) : undefined;
+	if (!crown) return laid;
+	reads.page = joined(reads.page, crown);
+	return clear(crown) ? { ...laid, crown } : undefined;
+}
+
+/** A name laid, with the room of what stands over it. */
+interface LaidAcross extends Laid {
+	crown?: Bounds;
+}
+
+/** The room of what stands over a name laid, its own halo with it. */
+function crownOver(laid: Laid, { name, clearM, haloM }: Placing): Bounds | undefined {
+	if (!name.crown) return undefined;
+	const { widthM, heightM, gapM } = name.crown;
+	const { minX, maxX, minY } = boxRound(laid.boxes);
+	const middle = (minX + maxX) * HALF;
+	const bottom = minY - Math.max(0, haloM - clearM) - gapM;
+	return {
+		minX: middle - widthM * HALF - haloM,
+		minY: bottom - heightM - 2 * haloM,
+		maxX: middle + widthM * HALF + haloM,
+		maxY: bottom,
+	};
 }
 
 /** How steeply a name laid runs from its first glyph's origin to its last glyph's end, as climb for each step across. */

@@ -1,6 +1,6 @@
 import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { base64, encodePng } from './png';
+import { encodePng } from './png';
 
 describe('encodePng', () => {
 	it('writes a valid signature, header and the pixels', () => {
@@ -14,15 +14,5 @@ describe('encodePng', () => {
 		const idatLength = view.getUint32(33);
 		const raw = unzlibSync(png.subarray(41, 41 + idatLength));
 		expect([...raw]).toEqual([0, ...pixels]);
-	});
-});
-
-describe('base64', () => {
-	it('matches the standard encoding, padding included', () => {
-		const text = (value: string) => Uint8Array.from(value, (char) => char.charCodeAt(0));
-		expect(base64(text('Man'))).toBe('TWFu');
-		expect(base64(text('Ma'))).toBe('TWE=');
-		expect(base64(text('M'))).toBe('TQ==');
-		expect(base64(new Uint8Array())).toBe('');
 	});
 });

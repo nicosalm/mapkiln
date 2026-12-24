@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { findNames, folded, MOST_FOUND } from './find';
+import { answers, findNames, folded, MOST_FOUND } from './find';
 
 const names = (...all: string[]) => all.map((name, k) => ({ id: `e_${k}`, name }));
 const found = (typed: string, among: { id: string; name: string }[]) =>
@@ -58,5 +58,15 @@ describe('finding a name by typing part of it', () => {
 				},
 			),
 		);
+	});
+});
+
+describe('narrowing a list', () => {
+	it('answers to any part of a name, and to a kind by the start of its words', () => {
+		expect(answers('  ', 'Holt', 'town')).toBe(true);
+		expect(answers('ale', 'Ålesund', 'town')).toBe(true);
+		expect(answers('OL', 'Holt', 'town')).toBe(true);
+		expect(answers('range', 'The Teeth', 'mountain range')).toBe(true);
+		expect(answers('own', 'Holt', 'town')).toBe(false);
 	});
 });

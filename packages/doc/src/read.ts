@@ -39,6 +39,8 @@ import {
 	EntitySchema,
 	FeatureAnchorSchema,
 	FeatureSchema,
+	type Flag,
+	FlagSchema,
 	LabelHiddenSchema,
 	LabelPlacementSchema,
 	LabelSchema,
@@ -121,6 +123,8 @@ export interface WorldRead {
 	zones: Zone[];
 	/** The polities there are, by id: what the political layer's strokes are painted for. */
 	polities: Polity[];
+	/** The flag of each polity that has one, by its entity's id (PLAN D160). */
+	flags: Record<string, Flag>;
 	/** The settlements and sites put on the map, by the id of the entity each is named by. */
 	points: PointFeature[];
 	/** The pieces that stand on the map, by the id of the entity each is named by (PLAN D161). */
@@ -455,6 +459,20 @@ function readFieldsOf(
 		if (values) fields.set(id, values);
 	});
 	return fields;
+}
+
+/** The polities' flags, by their ids: one gone wrong is quarantined by itself, and reads as none. */
+function readFlags(doc: Y.Doc, quarantined: Quarantined[]): Record<string, Flag> {
+	const flags: Record<string, Flag> = {};
+	entitiesMap(doc).forEach((entity, id) => {
+		if (!(entity instanceof Y.Map)) return;
+		const raw = entity.get(ENTITY_KEYS.flag);
+		if (raw === undefined || entity.get(ENTITY_KEYS.type) !== POLITY) return;
+		const flag = FlagSchema.safeParse(raw);
+		if (flag.success) flags[id] = flag.data;
+		else quarantined.push({ where: `entities/${id}/flag`, reason: 'Expected a flag' });
+	});
+	return flags;
 }
 
 /** Every named thing's description, by its id. */
@@ -1092,6 +1110,7 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		layers,
 		zones,
 		polities,
+		flags: readFlags(doc, quarantined),
 		points,
 		pieces,
 		pieceLook: isPieceLook(meta.pieceLook) ? meta.pieceLook : DEFAULT_PIECE_LOOK,

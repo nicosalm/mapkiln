@@ -92,6 +92,7 @@ describe('world document', () => {
 			layers: { surface: [], relief: [], cover: [], political: [] },
 			zones: [],
 			polities: [],
+			flags: {},
 			points: [],
 			pieces: [],
 			pieceLook: 'carved',

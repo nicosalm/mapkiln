@@ -60,3 +60,16 @@ export function findNames<T extends Findable>(
 		.slice(0, most)
 		.map(({ each }) => each);
 }
+
+/**
+ * Whether a thing answers what was typed, as a list being narrowed asks it: by its name, as a search
+ * finds one, or by a word of what it is, from its start ("vil" for the villages). Nothing typed
+ * leaves everything.
+ */
+export function answers(typed: string, name: string, kind: string): boolean {
+	const wanted = folded(typed.trim());
+	if (wanted.length === 0) return true;
+	if (matchOf(folded(name), wanted) !== undefined) return true;
+	const match = matchOf(folded(kind), wanted);
+	return match !== undefined && match !== MATCH.inside;
+}

@@ -26,6 +26,7 @@ export interface MapState {
 	routes: WorldRead['routes'];
 	pieces: WorldRead['pieces'];
 	pieceLook: WorldRead['pieceLook'];
+	flags: WorldRead['flags'];
 	entities: WorldRead['entities'];
 	labels: WorldRead['labels'];
 	peaks: WorldRead['peaks'];
@@ -55,6 +56,7 @@ export function mapState(meta: WorldMeta, read: WorldRead, name: string): MapSta
 		routes: read.routes,
 		pieces: read.pieces,
 		pieceLook: read.pieceLook,
+		flags: read.flags,
 		entities: read.entities,
 		labels: read.labels,
 		peaks: read.peaks,
@@ -111,6 +113,7 @@ export function deriveInput(state: MapState): DeriveInput {
 		routes: state.routes,
 		pieces: standingPieces(state),
 		pieceLook: state.pieceLook,
+		flagged: Object.keys(state.flags).sort(),
 		// What each thing is called: the names set on the map are these.
 		names: Object.fromEntries(state.entities.map(({ id, name }) => [id, name])),
 		// What the world says of their labels: hidden, sized, put by hand.

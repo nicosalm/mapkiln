@@ -325,6 +325,11 @@
 		};
 	}
 
+	/** An arrow goes through the Details while they are read, and is the map's or a control's otherwise. */
+	const pageKey = (by: 1 | -1) => (event: KeyboardEvent) => {
+		if (current.status === 'ready' && current.editor.readsDetails) run((editor) => editor.stepDetails(by), { repeats: true })(event);
+	};
+
 	/**
 	 * Save: the browser's own Save page never opens over a world being edited, even from a field,
 	 * and what is said is where the world is kept once the writes under way are done.
@@ -560,6 +565,8 @@
 				[SHORTCUTS.barSize]: run((editor) => editor.resizeBar(0)),
 				[SHORTCUTS.barDefault]: run((editor) => editor.resetBar()),
 				[SHORTCUTS.details]: run((editor) => editor.toggleDetails()),
+				[SHORTCUTS.detailsPrevious]: pageKey(-1),
+				[SHORTCUTS.detailsNext]: pageKey(1),
 				[SHORTCUTS.peakShape]: run((editor) => editor.toggleBarShape()),
 				[SHORTCUTS.barType]: run((editor) => editor.changeBarType()),
 				[SHORTCUTS.roundOutNext]: roundOutKey((stepped) => stepped.next()),

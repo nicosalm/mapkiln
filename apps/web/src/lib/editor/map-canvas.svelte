@@ -35,6 +35,7 @@
 	import NameBar from './name-bar.svelte';
 	import NameField from './name-field.svelte';
 	import { isArea } from './names';
+	import OverviewFlags from './overview-flags.svelte';
 	import PeakBar from './peak-bar.svelte';
 	import PeakSizeHandle from './peak-size-handle.svelte';
 	import { pieceArt } from './piece-art';
@@ -43,7 +44,7 @@
 	import ReachHandle from './reach-handle.svelte';
 	import { asSet } from './readable-names';
 	import RouteBar from './route-bar.svelte';
-	import { keyName } from './shortcuts';
+	import { keyName, SHORTCUTS } from './shortcuts';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
 	import { clearMiddle, type Point, panBy, screenToWorld, worldToScreen } from './view';
 
@@ -618,6 +619,8 @@
 		if (!toolTakesKeys(activeTool) || event.ctrlKey || event.metaKey) return;
 		// Alt goes with Enter alone: it puts a settlement exactly where the pointer is.
 		if (event.altKey && event.key !== 'Enter') return;
+		// Over the map, open Details have the two arrows that go through them.
+		if (editor.readsDetails && [SHORTCUTS.detailsPrevious, SHORTCUTS.detailsNext].some((key) => key === event.key)) return;
 		const move = KEY_MOVES[event.key];
 		if (move || event.key === 'Enter') byKeys = true;
 		if (move) {
@@ -1055,6 +1058,7 @@
 			{draggedName}
 		</div>
 	{/if}
+	<OverviewFlags {editor} share={overview.current} />
 	<PointCue {editor} />
 	{#if keyPointer}
 		<div

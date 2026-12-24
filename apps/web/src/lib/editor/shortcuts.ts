@@ -26,6 +26,9 @@ export const SHORTCUTS = {
 	barDefault: 'Shift+p',
 	/** A named thing's Details (PLAN D139): of what the pointer is on, else of what is selected. */
 	details: 'i',
+	/** To the Details of the thing the outline lists before or after the one shown. */
+	detailsPrevious: 'ArrowLeft',
+	detailsNext: 'ArrowRight',
 	peakShape: 'Shift+v',
 	/** Changes what is selected to another type: a road into a trail at once, a piece from a menu of them. */
 	barType: 'Shift+d',
@@ -65,7 +68,12 @@ const KEY_LABELS: Record<string, KeyLabel> = {
 const DIGIT_KEY = /^Digit(\d)$/;
 
 /** Keys a binding names by where they lie, for Shift changes what they type: as their caps read. */
-const PLACED_KEYS: Record<string, string> = { BracketLeft: '[', BracketRight: ']' };
+const PLACED_KEYS: Record<string, string> = {
+	BracketLeft: '[',
+	BracketRight: ']',
+	ArrowLeft: '←',
+	ArrowRight: '→',
+};
 
 /** A key of a binding as its cap reads, but for the modifiers. */
 function capOf(part: string): string {
@@ -90,6 +98,8 @@ export function ariaShortcut(binding: string): string {
 		.split('+')
 		.map((part) => {
 			if (part === '$mod') return mac ? 'Meta' : 'Control';
+			// An arrow is named here, not drawn.
+			if (part.startsWith('Arrow')) return part;
 			return capOf(part);
 		})
 		.join('+');

@@ -16,6 +16,7 @@ import {
 } from '@map/packs';
 import {
 	type Bounds,
+	FLAG,
 	type Heading,
 	type InkedLook,
 	type LabelItem,
@@ -153,6 +154,8 @@ export interface DeriveInput {
 	zones?: readonly Zone[];
 	/** The polities there are (DATA_MODEL §4.4): the political layer's strokes are painted for these. */
 	polities?: readonly Polity[];
+	/** The polities that have a flag, by id: the overview sets each one's name with room for it (PLAN D160). */
+	flagged?: readonly string[];
 	/** The settlements and sites put on the map (DATA_MODEL §4.3), each under the name it was put for. */
 	points?: readonly PointFeature[];
 	/** The routes drawn on the map (DATA_MODEL §4.3), each as the stroke it was drawn with. */
@@ -1147,8 +1150,16 @@ export function deriveMap(
 			const toName = [...toSet.named, ...lines, ...areaNames].map(({ id }) => id);
 			// What a view from afar shows in place of every name: the largest areas' names alone, each
 			// round the middle of its area, clear of one another and of the sheet, a land's first.
+			const { heightMm, gapMm } = style.labels.overview.flag;
+			const heightM = heightMm * view.metersPerMm;
+			const flagged = new Set(input.flagged);
+			const crown = {
+				widthM: (heightM * FLAG.width) / FLAG.height,
+				heightM,
+				gapM: gapMm * view.metersPerMm,
+			};
 			const overview = areaLabels(
-				areaNames,
+				areaNames.map((name) => (flagged.has(name.id) ? { ...name, crown } : name)),
 				{ marks: [], ...keptClear },
 				overviewRules(style.labels),
 				faces,

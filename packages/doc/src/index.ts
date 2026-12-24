@@ -88,6 +88,9 @@ export {
 export { restoreVersion } from './restore';
 export {
 	type DescriptionPart,
+	FLAG_NEUTRALS,
+	type Flag,
+	type FlagColor,
 	MAX_DESCRIPTION_LENGTH,
 	MAX_MENTIONS,
 	MAX_NAME_LENGTH,

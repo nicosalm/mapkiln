@@ -5,6 +5,7 @@ import {
 	describeEntity,
 	drawRoute,
 	type FieldValue,
+	type Flag,
 	InvalidCommandError,
 	MAX_CUSTOM_FIELDS,
 	MAX_PATH_POINTS,
@@ -158,6 +159,7 @@ import { deriveInput, pieceAllegiance, worldBounds, worldFrame } from './derive-
 import { type Kind, kindAs } from './details';
 import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
+import type { FlagLook } from './flags';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
@@ -607,6 +609,10 @@ export class Editor {
 	customFields = $state.raw<CustomField[]>([]);
 	/** The named thing whose Details are open beside the outline: none while they are shut. */
 	detailsId = $state<string | undefined>();
+	/** Whether the open Details are being edited. */
+	detailsEdited = $state(false);
+	/** The named things the outline lists, by id, in the order it shows them: what Details are paged through in. */
+	outlineIds = $state.raw<readonly string[]>([]);
 	/** Whether the open Details hold edits not yet saved, which Escape leaves to them. */
 	detailsUnsaved = $state(false);
 	/** The change that waits while the open Details hold unsaved edits: their discard prompt answers it. */
@@ -627,6 +633,8 @@ export class Editor {
 	pieceLook = $state<PieceLook>(DEFAULT_PIECE_LOOK);
 	/** Which piece the pointer is on, and the ones in a hand. */
 	readonly pieces: PieceEditing;
+	/** The flag of each polity that has one, by its id (PLAN D160). */
+	flags = $state.raw<Readonly<Record<string, Flag>>>({});
 	/**
 	 * A name taken in hand to be put elsewhere: whose, and where it would stand if let go now,
 	 * with its labels there. Once let go it stays shown there until the map shows it so.
@@ -1526,6 +1534,27 @@ export class Editor {
 		if (this.entity(id)) this.#toDetails(id, edit && this.canEdit);
 	}
 
+	/** A realm's flag, by the realm's id, where it has one. */
+	flagOf(id: string | undefined): FlagLook | undefined {
+		const realm = this.polities.find((polity) => polity.id === id);
+		const flag = realm && this.flags[realm.id];
+		return flag && { color: realm.color, flag };
+	}
+
+	/** Whether Details are open to be read: while they are, the arrows go through them. */
+	get readsDetails(): boolean {
+		return this.detailsId !== undefined && !this.detailsEdited;
+	}
+
+	/** Goes from the open Details to those of the next thing the outline lists, or the one before, round its ends. */
+	stepDetails(by: 1 | -1): void {
+		if (this.detailsId === undefined) return;
+		const ids = this.outlineIds;
+		const at = ids.indexOf(this.detailsId);
+		const to = at < 0 ? ids[0] : ids[(at + by + ids.length) % ids.length];
+		if (to !== undefined && to !== this.detailsId) this.openDetails(to);
+	}
+
 	closeDetails(): void {
 		this.#toDetails(undefined);
 	}
@@ -1617,12 +1646,16 @@ export class Editor {
 			name,
 			classId,
 			tone,
+			flag,
+			color,
 			fields,
 			description,
 		}: {
 			name?: string;
 			classId?: string;
 			tone?: PieceTone;
+			flag?: Flag | null;
+			color?: number;
 			fields: Record<string, FieldValue | undefined>;
 			description?: readonly DescriptionPart[];
 		},
@@ -1643,6 +1676,8 @@ export class Editor {
 				name,
 				becomes,
 				tone,
+				flag,
+				color,
 				fields,
 				description,
 			});
@@ -3979,6 +4014,7 @@ export class Editor {
 			routes: this.routes,
 			pieces: this.pieceRecords,
 			pieceLook: this.pieceLook,
+			flags: this.flags,
 			entities: this.entities,
 			labels: this.labels,
 			peaks: this.peakPatches,
@@ -4080,6 +4116,7 @@ export class Editor {
 			routes,
 			pieces,
 			pieceLook,
+			flags,
 			entities,
 			labels,
 			peaks,
@@ -4101,6 +4138,7 @@ export class Editor {
 		this.routes = routes;
 		this.pieceRecords = pieces;
 		this.pieceLook = pieceLook;
+		this.flags = flags;
 		this.pieces.keepTo(pieces);
 		this.entities = entities;
 		this.customFields = customFields;

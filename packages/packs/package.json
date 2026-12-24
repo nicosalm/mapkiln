@@ -3,7 +3,8 @@
 	"private": true,
 	"type": "module",
 	"exports": {
-		".": "./src/index.ts"
+		".": "./src/index.ts",
+		"./flag-symbols": "./src/content/flag-symbols.ts"
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
@@ -11,6 +12,7 @@
 	},
 	"dependencies": {
 		"@map/scene": "workspace:*",
+		"@map/shared": "workspace:*",
 		"@map/text": "workspace:*"
 	},
 	"devDependencies": {

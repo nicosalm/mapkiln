@@ -2,6 +2,7 @@ export { type ClimateGenerator, climateGenerator } from './content/climate';
 export type { DetailField, DetailFields, DetailFieldType } from './content/details';
 export { type EdgeGenerator, edgeGenerator } from './content/edge';
 export { fantasyPack } from './content/fantasy';
+export { FLAG_SYMBOL_GROUPS, type FlagSymbol, type FlagSymbolGroup } from './content/flags';
 export { type PointGenerator, pointGenerator } from './content/points';
 export { type PoliticalGenerator, politicalGenerator } from './content/political';
 export {

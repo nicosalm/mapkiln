@@ -15,6 +15,8 @@ import type { AreaLabelStyle, LabelStyle, LineLabelStyle, PointLabelStyle } from
 /** The room a name keeps round its letters, and what one set for a view from afar keeps. */
 const CLEAR_MM = 0.3;
 const AFAR_CLEAR_MM = 0.55;
+/** From afar every name is level: they read as one set, and a realm's flag sits flush with its name. */
+const AFAR_LEVEL = { bend: 0, steepest: 0 } as const;
 /** The halo of a name over land: the paper's. */
 const PAPER: Pick<PointLabelStyle, 'halo' | 'clearMm'> = {
 	halo: 'symbol-halo',
@@ -238,9 +240,11 @@ export const LABELS: LabelStyle = {
 	gapMm: 0.5,
 	spacingMm: 0.8,
 	overview: {
+		flag: { heightMm: 7.5, gapMm: 1.6 },
 		areas: {
 			landmass: {
 				rank: 0,
+				...AFAR_LEVEL,
 				face: 'medium',
 				sizePt: { least: 14, most: 26 },
 				trackingEm: { least: 0.2, most: 0.8 },
@@ -249,6 +253,7 @@ export const LABELS: LabelStyle = {
 			},
 			sea: {
 				rank: 1,
+				...AFAR_LEVEL,
 				sizePt: { least: 14, most: 22 },
 				smallest: AFAR_SMALLEST,
 				clearMm: AFAR_CLEAR_MM,
@@ -256,7 +261,9 @@ export const LABELS: LabelStyle = {
 			realm: {
 				rank: 2,
 				face: 'semibold',
-				sizePt: { least: 14, most: 16 },
+				// One size, so that they read as one kind.
+				sizePt: { least: 15, most: 15 },
+				...AFAR_LEVEL,
 				trackingEm: { least: 0.15, most: 0.4 },
 				smallest: { ...AFAR_SMALLEST, runsOn: true },
 				clearMm: AFAR_CLEAR_MM,

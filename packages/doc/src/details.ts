@@ -19,14 +19,17 @@ import {
 } from './commands';
 import type { Quarantined } from './read';
 import {
+	ColorSchema,
 	type DescriptionPart,
+	type Flag,
+	FlagSchema,
 	MAX_CLASS_ID_LENGTH,
 	MAX_ID_LENGTH,
 	MAX_NAME_LENGTH,
 	NameTextSchema,
 	PieceToneSchema,
 } from './schema';
-import { ENTITY_KEYS, entitiesMap, fieldDefsMap } from './world';
+import { ENTITY_KEYS, entitiesMap, fieldDefsMap, POLITY } from './world';
 
 /** The most a field's words may run to: a line, not a page (a description is for pages). */
 export const MAX_FIELD_TEXT_LENGTH = 200;
@@ -129,6 +132,10 @@ export interface DetailsChange {
 	becomes?: FeatureClass;
 	/** What a piece is made in while it belongs to no polity. */
 	tone?: PieceTone;
+	/** The flag a polity is given, or null to take its flag away. */
+	flag?: Flag | null;
+	/** A polity's color, by its number among those a style lists: its flag's first. */
+	color?: number;
 	/** A value for each field that changes, or none for a field that is cleared. */
 	fields?: Readonly<Record<string, FieldValue | undefined>>;
 	description?: readonly DescriptionPart[];
@@ -140,7 +147,7 @@ export interface DetailsChange {
  */
 export function writeDetails(
 	session: Session,
-	{ id, name, becomes, tone, fields = {}, description }: DetailsChange,
+	{ id, name, becomes, tone, flag, color, fields = {}, description }: DetailsChange,
 ): void {
 	const entity = entityOf(session.doc, id);
 	const named = name === undefined ? undefined : validName(name);
@@ -148,18 +155,23 @@ export function writeDetails(
 	const reclass = becomes && classChange(session.doc, id, becomes);
 	if (tone !== undefined) checkTone(entity, tone);
 	const retones = tone !== undefined && tone !== entity.get(ENTITY_KEYS.tone);
+	const flies = flag === undefined ? undefined : flagChange(entity, flag);
+	if (color !== undefined) checkColor(entity, color);
+	const recolors = color !== undefined && color !== entity.get(ENTITY_KEYS.color);
 	const values = Object.entries(fields)
 		.map(([field, value]) => [field, checkedFieldValue(id, field, value)] as const)
 		.filter(([field, kept]) => fieldChanges(entity, field, kept));
 	const parts = description && checkedDescription(description);
 	const describes = parts !== undefined && describesAnew(entity, parts);
-	if (![values.length > 0, describes, renames, reclass, retones].some(Boolean)) {
+	if (![values.length > 0, describes, renames, reclass, retones, flies, recolors].some(Boolean)) {
 		return;
 	}
 	session.doc.transact(() => {
 		if (renames) entity.set(ENTITY_KEYS.name, named);
 		reclass?.();
 		if (retones) entity.set(ENTITY_KEYS.tone, tone);
+		flies?.();
+		if (recolors) entity.set(ENTITY_KEYS.color, color);
 		for (const [field, kept] of values) writeField(entity, field, kept);
 		if (describes) writeDescription(entity, parts);
 	}, session.origin);
@@ -169,6 +181,25 @@ export function writeDetails(
 function checkTone(entity: Y.Map<unknown>, tone: PieceTone): void {
 	if (entity.get(ENTITY_KEYS.type) !== PIECE || !PieceToneSchema.safeParse(tone).success) {
 		throw new InvalidCommandError('That tone does not fit');
+	}
+}
+
+/** What gives a thing a flag or takes it away, or nothing where that changes nothing: throws where it cannot have that flag. */
+function flagChange(entity: Y.Map<unknown>, flag: Flag | null): (() => void) | undefined {
+	if (entity.get(ENTITY_KEYS.type) !== POLITY)
+		throw new InvalidCommandError('Only a polity has a flag');
+	const now = entity.get(ENTITY_KEYS.flag);
+	if (flag === null) return now === undefined ? undefined : () => entity.delete(ENTITY_KEYS.flag);
+	const parsed = FlagSchema.safeParse(flag);
+	if (!parsed.success) throw new InvalidCommandError('That flag cannot be made');
+	const kept = FlagSchema.safeParse(now);
+	if (kept.success && JSON.stringify(kept.data) === JSON.stringify(parsed.data)) return undefined;
+	return () => entity.set(ENTITY_KEYS.flag, parsed.data);
+}
+
+function checkColor(entity: Y.Map<unknown>, color: number): void {
+	if (entity.get(ENTITY_KEYS.type) !== POLITY || !ColorSchema.safeParse(color).success) {
+		throw new InvalidCommandError('That color does not fit');
 	}
 }
 

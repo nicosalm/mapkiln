@@ -12,6 +12,7 @@
 	"dependencies": {
 		"@map/pieces": "workspace:*",
 		"@map/scene": "workspace:*",
+		"@map/shared": "workspace:*",
 		"fflate": "^0.8.3",
 		"@map/text": "workspace:*"
 	},

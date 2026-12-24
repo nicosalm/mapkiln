@@ -62,6 +62,8 @@ export const ENTITY_KEYS = {
 	color: 'color',
 	/** What a piece is made in while it belongs to no polity. */
 	tone: 'tone',
+	/** A polity's flag, written whole: its parts are chosen together. */
+	flag: 'flag',
 	description: 'description',
 	/** What its Details says beside its description: a record of a value for each field (PLAN D139). */
 	fields: 'fields',

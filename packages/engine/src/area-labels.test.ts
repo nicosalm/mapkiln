@@ -883,6 +883,104 @@ describe('names in the overview', () => {
 		expect(at(-20, 20)).toEqual([label]);
 	});
 
+	it('are round the middle of a realm’s largest part, a flag over the name counted in', () => {
+		const middleOf = (name: AreaName) => {
+			const [label] = afar([name]);
+			if (!label) throw new Error('The realm has no name');
+			const corners = inkCorners(label);
+			const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
+			return {
+				x: (Math.min(...xs) + Math.max(...xs)) / 2,
+				y: (Math.min(...ys) + Math.max(...ys)) / 2,
+			};
+		};
+		const realm = area('a', 'Westmark', SQUARE, [20, -20], 'realm');
+		const alone = middleOf(realm);
+		expect(Math.abs(alone.x)).toBeLessThan(1.5 * MM);
+		expect(Math.abs(alone.y)).toBeLessThan(1.5 * MM);
+		// An island off its coast pulls the name nowhere.
+		const island = ringOf(box(90, -10, 110, 10));
+		const shape = shapeOf([ringOf(SQUARE), island]);
+		expect(middleOf({ ...realm, shape }).x).toBeCloseTo(alone.x, -4);
+		const crown = { widthM: 11 * MM, heightM: 8 * MM, gapM: 2 * MM };
+		const under = middleOf({ ...realm, crown });
+		expect(under.x).toBeCloseTo(alone.x, -4);
+		expect((under.y - alone.y) / MM).toBeCloseTo(5, 0);
+	});
+
+	it('leave every realm on a named island room for its flag, over its name and clear of every other', () => {
+		const crown = { widthM: 11 * MM, heightM: 7.5 * MM, gapM: 1.6 * MM };
+		const wide = fc.integer({ min: 60, max: 110 });
+		fc.assert(
+			fc.property(
+				fc.array(wide, { minLength: 2, maxLength: 4 }),
+				fc.integer({ min: 70, max: 150 }),
+				fc.constantFrom('Ish', 'Aldmark', 'Upper Vellard'),
+				(cut, high, island) => {
+					let from = 0;
+					const realms = cut.map((across, k) => {
+						const shape = box(from, 0, from + across, high);
+						from += across;
+						const at = [from - across / 2, high / 2] as const;
+						return { ...area(`r${k}`, 'Corrin', shape, at, 'realm'), crown };
+					});
+					const land = area('land', island, box(0, 0, from, high), [1, 1], 'landmass');
+					const labels = afar([...realms, land]);
+					expect(labels).toHaveLength(realms.length + 1);
+					const held = labels.map(({ x, y, bounds }) => ({
+						minX: x + bounds.minX,
+						minY: y + bounds.minY,
+						maxX: x + bounds.maxX,
+						maxY: y + bounds.maxY,
+					}));
+					const flags = held.flatMap(({ minX, maxX, minY }, k) => {
+						if (labels[k]?.provenance[0] === 'land') return [];
+						const middle = (minX + maxX) / 2;
+						const maxY = minY - crown.gapM;
+						const half = crown.widthM / 2;
+						return [{ minX: middle - half, maxX: middle + half, minY: maxY - crown.heightM, maxY }];
+					});
+					flags.forEach((flag, k) => {
+						for (const other of [...held, ...flags.slice(k + 1)]) {
+							const apart =
+								flag.minX >= other.maxX ||
+								flag.maxX <= other.minX ||
+								flag.minY >= other.maxY ||
+								flag.maxY <= other.minY;
+							expect(apart).toBe(true);
+						}
+					});
+				},
+			),
+			// Two narrow realms under a name as long as the island: each has to step well aside.
+			{ numRuns: 40, examples: [[[60, 60], 125, 'Upper Vellard']] },
+		);
+	});
+
+	it('set every realm’s level and in one size, however its land slants, where a land’s may lean', () => {
+		const millimeters = fc.integer({ min: -60, max: 60 });
+		fc.assert(
+			fc.property(millimeters, fc.integer({ min: 20, max: 70 }), (lean, high) => {
+				const slanted: [number, number][] = [
+					[-70, -lean],
+					[70, lean],
+					[70, lean + high],
+					[-70, high - lean],
+				];
+				const [label] = afar([area('a', 'Westmark', slanted, [0, high / 2], 'realm')]);
+				if (!label) throw new Error('The realm has no name');
+				const { glyphs } = label;
+				for (let at = 0; at < glyphs.length; at += GLYPH_STRIDE) {
+					expect(glyphs[at + 4]).toBeCloseTo(0);
+					expect(glyphs[at + 2]).toBeCloseTo(glyphs[2] ?? 0, 0);
+				}
+			}),
+		);
+		const wide = afar([area('a', 'Ish', box(0, 0, 200, 150), [100, 75], 'realm')]);
+		const small = afar([area('a', 'Ish', box(0, 0, 60, 40), [30, 20], 'realm')]);
+		expect(wide[0]?.emM).toBe(small[0]?.emM);
+	});
+
 	it('leave out a land too small to hold its name, where a realm’s runs on past it', () => {
 		expect(afar([area('a', 'Mootland', ISLET, [0, 0], 'landmass')])).toEqual([]);
 		expect(afar([area('a', 'Mootland', ISLET, [0, 0], 'realm')])).toHaveLength(1);

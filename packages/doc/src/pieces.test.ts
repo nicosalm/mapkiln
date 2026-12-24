@@ -13,10 +13,12 @@ import {
 } from './commands';
 import { writeDetails } from './details';
 import { readWorld } from './read';
+import type { Flag } from './schema';
 import { square, WORLD_INIT } from './test-world';
 import { createWorldDoc, ENTITY_KEYS, entitiesMap, featuresMap } from './world';
 
 const NOW = 1_700_000_000_000;
+const FLAG: Flag = { layout: 'three-bars', second: 'white', third: 3 };
 const HOST: NewPiece = {
 	entityId: 'e_host',
 	featureId: 'f_host',
@@ -175,6 +177,50 @@ describe('pieces', () => {
 			}),
 			{ numRuns: 60 },
 		);
+	});
+});
+
+describe('a realm’s flag', () => {
+	it('is set with a realm’s color and name as one undo step, and by none where all are as they were', () => {
+		const { doc, session } = world();
+		const before = session.undo.undoStack.length;
+		const change = { id: 'e_west', name: 'Westmarch', color: 4, flag: FLAG };
+		writeDetails(session, change);
+		writeDetails(session, { ...change, flag: { ...FLAG } });
+		expect(session.undo.undoStack.length).toBe(before + 1);
+		expect(readWorld(doc)).toMatchObject({ flags: { e_west: FLAG }, polities: [{ color: 4 }] });
+		session.undo.undo();
+		expect(readWorld(doc)).toMatchObject({ flags: {}, polities: [{ color: 1 }] });
+	});
+
+	it('is taken away by none, and by no undo step where there is none', () => {
+		const { doc, session } = world();
+		writeDetails(session, { id: 'e_west', flag: FLAG });
+		writeDetails(session, { id: 'e_west', flag: null });
+		expect(readWorld(doc).flags).toEqual({});
+		const steps = session.undo.undoStack.length;
+		writeDetails(session, { id: 'e_west', flag: null });
+		expect(session.undo.undoStack.length).toBe(steps);
+	});
+
+	it('is refused for what has none, and where a color or a part is none there is', () => {
+		const { session } = world();
+		placePiece(session, HOST);
+		const set = (id: string, flag: unknown, color?: number) => () =>
+			writeDetails(session, { id, flag: flag as Flag, ...(color === undefined ? {} : { color }) });
+		expect(set('e_host', FLAG)).toThrow(InvalidCommandError);
+		expect(set('e_west', FLAG, 0)).toThrow(InvalidCommandError);
+		expect(set('e_west', { ...FLAG, second: 'mauve' })).toThrow(InvalidCommandError);
+		expect(set('e_west', { ...FLAG, layout: 'x'.repeat(500) })).toThrow(InvalidCommandError);
+	});
+
+	it('costs the realm nothing but its flag where it has gone wrong', () => {
+		const { doc } = world();
+		(entitiesMap(doc).get('e_west') as Y.Map<unknown>).set(ENTITY_KEYS.flag, { layout: 7 });
+		const read = readWorld(doc);
+		expect(read.flags).toEqual({});
+		expect(read.polities).toHaveLength(1);
+		expect(read.quarantined.map(({ where }) => where)).toEqual(['entities/e_west/flag']);
 	});
 });
 

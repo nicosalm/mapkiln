@@ -62,22 +62,3 @@ export function encodePng(width: number, height: number, rgba: Uint8Array): Uint
 	}
 	return out;
 }
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const SEXTET = 0x3f;
-
-/** Standard base64 with padding, without relying on browser or Node globals. */
-export function base64(bytes: Uint8Array): string {
-	let out = '';
-	for (let i = 0; i < bytes.length; i += 3) {
-		const a = bytes[i] ?? 0;
-		const b = bytes[i + 1] ?? 0;
-		const c = bytes[i + 2] ?? 0;
-		const triple = (a << 16) | (b << 8) | c;
-		out += BASE64_ALPHABET[(triple >> 18) & SEXTET];
-		out += BASE64_ALPHABET[(triple >> 12) & SEXTET];
-		out += i + 1 < bytes.length ? BASE64_ALPHABET[(triple >> 6) & SEXTET] : '=';
-		out += i + 2 < bytes.length ? BASE64_ALPHABET[triple & SEXTET] : '=';
-	}
-	return out;
-}

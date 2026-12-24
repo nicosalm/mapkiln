@@ -11,6 +11,7 @@
 		label,
 		icon: Icon,
 		binding,
+		cue = true,
 		disabledReason,
 		onclick,
 		side = 'right',
@@ -21,6 +22,8 @@
 		label: string;
 		icon: Component;
 		binding?: string;
+		/** Whether its key is shown in its corner too, and not in its tooltip alone. */
+		cue?: boolean;
 		/** When set, the button cannot be pressed and the tooltip explains why. */
 		disabledReason?: string;
 		onclick: () => void;
@@ -52,7 +55,7 @@
 				}}
 			>
 				<Icon />
-				{#if binding}<KeyCue {binding} />{/if}
+				{#if binding && cue}<KeyCue {binding} />{/if}
 			</Button>
 		{/snippet}
 	</Tooltip.Trigger>

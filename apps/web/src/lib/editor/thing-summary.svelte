@@ -9,6 +9,7 @@
 	import DescriptionText from './description-text.svelte';
 	import { summaryFacts } from './details';
 	import type { Editor } from './editor.svelte';
+	import FlagMark from './flag-mark.svelte';
 
 	let { editor, entity }: { editor: Editor; entity: NamedEntity } = $props();
 
@@ -23,10 +24,10 @@
 	</div>
 {/if}
 {#if facts.length > 0}
-	<dl class="-mx-2 mt-1 grid max-w-68 grid-cols-[max-content_minmax(0,1fr)] gap-x-3 border-t px-2 pt-1 leading-4" data-slot="summary-facts">
+	<dl class="-mx-2 mt-1 grid max-w-68 grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 border-t px-2 pt-1 leading-4" data-slot="summary-facts">
 		{#each facts as fact (fact.id)}
 			<dt class="text-fg-muted">{fact.label}</dt>
-			<dd class="truncate">{fact.value}</dd>
+			<dd class="flex min-w-0 items-center gap-1.5"><span class="truncate">{fact.value}</span><FlagMark {editor} id={fact.entityId} /></dd>
 		{/each}
 	</dl>
 {/if}

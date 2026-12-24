@@ -14,6 +14,7 @@
 		onclick,
 		class: className,
 		children,
+		ref = $bindable(null),
 		...rest
 	}: Omit<ComponentProps<typeof Button>, 'href' | 'onclick'> & {
 		/** Why it cannot be pressed now; nothing while it can. */
@@ -28,6 +29,7 @@
 			<Button
 				{...props}
 				{...rest}
+				bind:ref
 				class={[UNAVAILABLE, className]}
 				aria-disabled={unavailable === undefined ? undefined : 'true'}
 				onclick={(event) => {
