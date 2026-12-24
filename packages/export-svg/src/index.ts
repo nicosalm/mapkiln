@@ -331,6 +331,7 @@ function labelsToSvg(
 	palette: ResolvedPalette,
 	faces: FaceSet,
 	group = 'labels',
+	stacked = false,
 ): string {
 	const halos: string[] = [];
 	const drawn = labels.flatMap(
@@ -350,14 +351,15 @@ function labelsToSvg(
 					scale,
 				);
 			}
+			let under = '';
 			if (halo) {
 				const haloColor = palette[halo.color];
-				halos.push(
-					`<path d="${d}" fill="${haloColor}" stroke="${haloColor}" stroke-width="${2 * haloReachM({ emM, halo })}" stroke-linejoin="round"/>`,
-				);
+				under = `<path d="${d}" fill="${haloColor}" stroke="${haloColor}" stroke-width="${2 * haloReachM({ emM, halo })}" stroke-linejoin="round"/>`;
+				// Labels that may lie over each other each keep their halo with them.
+				if (!stacked) halos.push(under);
 			}
 			return [
-				`<g data-id="${attribute(id)}" data-name="${attribute(text)}"><path d="${d}" fill="${palette[color]}"/></g>`,
+				`<g data-id="${attribute(id)}" data-name="${attribute(text)}">${stacked ? under : ''}<path d="${d}" fill="${palette[color]}"/></g>`,
 			];
 		},
 	);
@@ -422,7 +424,9 @@ function piecesToSvg(
 		];
 	});
 	const names = pieces.flatMap(({ label }) => (label ? [label] : []));
-	const named = faces ? labelsToSvg(names, terrain.liftPerM, palette, faces, 'pieces/names') : '';
+	const named = faces
+		? labelsToSvg(names, terrain.liftPerM, palette, faces, 'pieces/names', true)
+		: '';
 	return placed.length > 0 ? `<g data-id="pieces">${placed.join('')}${named}</g>` : '';
 }
 

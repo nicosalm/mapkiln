@@ -390,6 +390,25 @@ describe('the overview, seen from afar', () => {
 		expect(flag()).toBeNull();
 	});
 
+	// Regression: from afar a selected realm's bar lay over its flag, and its flag went where its name was drawn larger.
+	it('keeps the flag of a realm that is selected, with its bar clear of it, and hides it as the name is typed', async () => {
+		const { editor, kestria } = await realmWorld();
+		const flagged = { layout: 'plain', second: 'white', third: 'black' } as const;
+		writeDetails(editor.world.session, { id: kestria, flag: flagged });
+		await derived(editor);
+		const realm = editor.entity(kestria);
+		if (!realm) throw new Error('No realm');
+		for (const magnification of [1.5, 1, 0.4]) {
+			zoomed(editor, magnification);
+			editor.select(kestria);
+			const [flag] = editor.overviewFlags;
+			expect(flag?.id, `at ${magnification}`).toBe(kestria);
+			expect(editor.nameBarAt(realm).top).toBeLessThanOrEqual(flag?.box.top ?? 0);
+		}
+		editor.rename(kestria);
+		expect(editor.overviewFlags).toEqual([]);
+	});
+
 	// Regression: zoomed out, a world with no large area named lost every name and showed none instead.
 	it('leaves a world with no large area named the names it has', async () => {
 		const { editor, holt } = await world();

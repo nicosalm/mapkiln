@@ -1,4 +1,5 @@
 import { atlasStyle, fantasyPack } from '@map/packs';
+import { GLYPH_STRIDE } from '@map/scene';
 import { type FaceId, TYPEFACES } from '@map/text';
 import { testFaces } from '@map/text/testing';
 import { describe, expect, it } from 'vitest';
@@ -40,8 +41,9 @@ describe('the pieces a map shows', () => {
 	it('stand on their ground, back to front, in their realm’s color or their own tone', async () => {
 		const { scene } = deriveMap(await world({ pieces: PIECES }));
 		expect(scene.pieces?.map(({ provenance }) => provenance[0])).toEqual(['e_a', 'e_b', 'e_c']);
+		// A dragon is as light as any other piece: only one given the dark is dark.
 		expect(scene.pieces?.map(({ color }) => color)).toEqual([
-			'piece-dark',
+			'piece-light',
 			'realm-2',
 			'piece-dark',
 		]);
@@ -103,6 +105,34 @@ describe('the pieces a map shows', () => {
 		for (const height of heights) {
 			expect(height).toBeCloseTo(atlasStyle.pieces.label.lettersMm * FIXTURE_METERS_PER_MM);
 		}
+	});
+
+	it('keep their names, straight and under their feet, however they crowd, a long one in two lines', async () => {
+		const spots = [0, 60_000, 120_000, 90_000];
+		const crowd = spots.map(
+			(x, k): PieceFeature => ({
+				id: `e_${k}`,
+				classId: 'army',
+				x,
+				y: k === 3 ? 60_000 : 0,
+			}),
+		);
+		const names = { e_0: 'Northern Vanguard', e_1: 'Riders of Holt', e_2: 'Van', e_3: 'Ish' };
+		const { pieces = [] } = deriveMap(await world({ pieces: crowd, names })).scene;
+		expect(pieces).toHaveLength(crowd.length);
+		const linesOf = (id: string) => {
+			const item = pieces.find(({ provenance }) => provenance[0] === id);
+			const { glyphs = new Float64Array(), bounds, x = 0 } = item?.label ?? {};
+			expect(x).toBe((item?.x ?? 0) + (item?.aside.x ?? 0));
+			expect((bounds?.minX ?? 0) + (bounds?.maxX ?? 1)).toBeCloseTo(0);
+			const rows = new Set<number>();
+			for (let at = 0; at < glyphs.length; at += GLYPH_STRIDE) {
+				rows.add(glyphs[at + 2] ?? 0);
+				expect(glyphs[at + 4]).toBe(0);
+			}
+			return rows.size;
+		};
+		expect(['e_0', 'e_1', 'e_2', 'e_3'].map(linesOf)).toEqual([2, 2, 1, 1]);
 	});
 
 	it('leave out one of a class the pack lacks, and take the tone where the style lacks a color', async () => {

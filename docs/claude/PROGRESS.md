@@ -2128,7 +2128,7 @@ The rest of that review, a list of faults found in Baileys Analytics that MapKil
 - **The overview's names are centered** on the main part of their land, with a realm's flag counted in. All are level, and realms' are one size (PLAN D141).
 - **The left and right arrows go through the Details** in the order the Outline shows, and Show on map is now Locate.
 - **The Outline can be searched**, by a name or by what a thing is. The list narrows and keeps its order.
-- **Pieces stand on the map** (PLAN D161): travelers, parties, leaders, armies, fleets, enemies and dragons, put down, named, carried and given to a realm, on screen and in exports.
+- **Pieces stand on the map** (PLAN D161): travelers, parties, leaders, armies, fleets, enemies and dragons, put down, named, carried and given to a realm, on screen and in exports. Each keeps its name straight under it, and all are white until they are given a realm or the dark.
 - **Mountains read sharper** (PLAN D65): the relief's light is harder in Ink, Atlas and Parchment.
 - **The toolbar stays where it is** from Terrain to Places. Places has a tool more, and the column is centered, so every tool moved by half a button.
 - **What the passes over it found:** a piece's shadow was made again for every color, 15 of the 20 ms each picture takes, and is now made once for each shape; a piece put down with less motion asked for was drawn for a frame at no size that can be drawn; small pieces were hard to take hold of, and now meet the pointer across at least 24 pixels; and the symbols could not be made again, as the script that drew them was never kept.

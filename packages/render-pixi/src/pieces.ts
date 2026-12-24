@@ -22,7 +22,7 @@ import {
 } from '@map/scene';
 import type { FaceSet } from '@map/text';
 import { Container, Sprite, Texture } from 'pixi.js';
-import { LabelRenderer } from './labels';
+import { LABEL_LEGIBILITY, LabelRenderer } from './labels';
 
 /** A piece in someone's hand, or about to be put down: where it is drawn on the page, in world meters. */
 export interface HeldPiece {
@@ -59,9 +59,9 @@ const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
 export class PieceRenderer {
 	readonly container = new Container();
 	private readonly standing = new Container();
-	private readonly names = new LabelRenderer();
+	private readonly names = new LabelRenderer(LABEL_LEGIBILITY, true);
 	private readonly inHand = new Container();
-	private readonly heldNames = new LabelRenderer();
+	private readonly heldNames = new LabelRenderer(LABEL_LEGIBILITY, true);
 	private readonly drawn = new Map<string, Drawn>();
 	/** Every picture and every shadow in use, by what it was made for. */
 	private readonly pictures = new Map<string, Texture>();

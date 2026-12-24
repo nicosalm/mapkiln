@@ -1,8 +1,8 @@
 // Where the pieces stand on the page (PLAN D161). Pieces that would cover each other stand apart, each
-// moved no farther than it must be, and a name gives way to a piece or to another name. Only the
-// drawing moves: a piece's own place is the document's. Everything here is on the page, in world
-// meters, the ground's height already in it.
-import { PIECE_BODY, type PieceItem } from '@map/scene';
+// moved no farther than it must be, with its name under it. Only the drawing moves: a piece's own
+// place is the document's. Everything here is on the page, in world meters, the ground's height
+// already in it.
+import type { Bounds, PieceItem } from '@map/scene';
 
 type Look = PieceItem['look'];
 
@@ -15,6 +15,11 @@ const APART: Record<Look, { across: number; down: number }> = {
 	carved: { across: 0.38, down: 0.45 },
 	token: { across: 0.62, down: 0.5 },
 };
+
+/** A piece stands aside for its name by no more than this, and two names have this between them, as shares of a side. */
+const NAME_ASIDE = 0.15;
+const NAME_GAP = 0.03;
+const NAME_ROUNDS = 8;
 
 /** Pieces nearer than this, as a share of `APART`, stand on one spot: each sets out its own way from it. */
 const ONE_SPOT = 0.04;
@@ -86,51 +91,51 @@ function ease(feet: Foot[], { across, down }: { across: number; down: number }):
 	}
 }
 
-/** The feet of pieces of one look and size, eased apart where they would cover each other. */
+/** What a name covers of the page about its piece's foot. */
+export type NameBox = Bounds;
+
+/**
+ * Eases apart, across the page, pieces whose names would run into each other side by side: enough
+ * for two that nearly clear each other to read as two, and never far, so that where a piece was put
+ * is still where it stands. Names that need more room than that lie over each other.
+ */
+function easeNames(feet: Foot[], names: ReadonlyMap<string, NameBox>, sideM: number): void {
+	const mostM = NAME_ASIDE * sideM;
+	const gapM = NAME_GAP * sideM;
+	const from = new Map(feet.map(({ id, x }) => [id, x]));
+	const moveTo = (foot: Foot, x: number) => {
+		const put = from.get(foot.id) ?? x;
+		foot.x = Math.min(put + mostM, Math.max(put - mostM, x));
+	};
+	const widest = [...names.values()].reduce((most, { maxX }) => Math.max(most, 2 * maxX), 0);
+	for (let round = 0; round < NAME_ROUNDS; round++) {
+		eachClose(feet, widest + gapM, (a, b) => {
+			const [left, right] = [names.get(a.id), names.get(b.id)];
+			if (!left || !right) return;
+			const [top, bottom] = [b.y + right.minY, b.y + right.maxY];
+			if (a.y + left.minY >= bottom || a.y + left.maxY <= top) return;
+			const lacks = a.x + left.maxX + gapM - (b.x + right.minX);
+			if (lacks <= 0) return;
+			moveTo(a, a.x - lacks / 2);
+			moveTo(b, b.x + lacks / 2);
+		});
+	}
+}
+
+/** The feet of pieces of one look and size, eased apart where they, or their names, would cover each other. */
 export function standApart(
-	places: readonly { id: string; x: number; y: number }[],
+	places: readonly { id: string; x: number; y: number; name?: NameBox }[],
 	look: Look,
 	sideM: number,
 ): Foot[] {
 	const { across, down } = APART[look];
+	const room = { across: across * sideM, down: down * sideM };
 	const feet = places.map(({ id, x, y }): Foot => ({ id, x, y }));
-	ease(feet, { across: across * sideM, down: down * sideM });
-	return feet;
-}
-
-export interface Box {
-	minX: number;
-	minY: number;
-	maxX: number;
-	maxY: number;
-}
-const meet = (a: Box, b: Box) =>
-	a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
-
-/** What a piece covers of the page, by its foot. */
-export function bodyAt({ x, y }: { x: number; y: number }, look: Look, sideM: number): Box {
-	const { halfWidth, above, below } = PIECE_BODY[look];
-	return {
-		minX: x - halfWidth * sideM,
-		minY: y - above * sideM,
-		maxX: x + halfWidth * sideM,
-		maxY: y + below * sideM,
-	};
-}
-
-/**
- * Which names are drawn, of pieces given back to front: those in front first, each left out where
- * it would cover another piece or a name already drawn.
- */
-export function namesShown(pieces: readonly { body: Box; name?: Box }[]): boolean[] {
-	const taken: Box[] = [];
-	const shown = pieces.map(() => false);
-	for (let own = pieces.length - 1; own >= 0; own--) {
-		const name = pieces[own]?.name;
-		if (!name || taken.some((other) => meet(name, other))) continue;
-		if (pieces.some(({ body }, k) => k !== own && meet(name, body))) continue;
-		taken.push(name);
-		shown[own] = true;
+	ease(feet, room);
+	const names = new Map(places.flatMap(({ id, name }) => (name ? [[id, name] as const] : [])));
+	if (names.size > 1) {
+		easeNames(feet, names, sideM);
+		ease(feet, room);
 	}
-	return shown;
+	return feet;
 }

@@ -205,6 +205,8 @@ const PIECES: PieceStyle = {
 	label: {
 		face: 'semibold',
 		lettersMm: 1.15,
+		wrapMm: 10,
+		leading: 1.08,
 		color: 'symbol',
 		halo: 'symbol-halo',
 		gap: { carved: 0.155, token: 0.255 },

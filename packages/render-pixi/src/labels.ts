@@ -6,6 +6,7 @@
 // map shows its overview in place of its names as set: the two are drawn together, each glyph
 // told which it belongs to, and a uniform fades one into the other as the view is magnified.
 import {
+	type Bounds,
 	type ColorRole,
 	GLYPH_STRIDE,
 	HALO_REACH_OF_EM,
@@ -298,7 +299,36 @@ export function labelShown(
 	return Math.min(1, Math.max(0, (capPx - fromPx) / (fullPx - fromPx)));
 }
 
-/** Draws a scene's labels: one mesh for every halo, then one for every glyph's ink. */
+/**
+ * Labels in as few layers as keep each over those before it that it overlaps: labels that lie clear
+ * of each other are all in one.
+ */
+function layersOf<T extends { label: LabelItem }>(drawn: readonly T[], liftPerM: number): T[][] {
+	const layers: T[][] = [];
+	const boxes: { box: Bounds; layer: number }[] = [];
+	for (const each of drawn) {
+		const { x, y } = labelAnchor(each.label, liftPerM);
+		const { minX, minY, maxX, maxY } = each.label.bounds;
+		const box = { minX: x + minX, minY: y + minY, maxX: x + maxX, maxY: y + maxY };
+		let layer = 0;
+		for (const other of boxes) {
+			const { box: under } = other;
+			const overlaps =
+				box.minX < under.maxX &&
+				box.maxX > under.minX &&
+				box.minY < under.maxY &&
+				box.maxY > under.minY;
+			if (overlaps) layer = Math.max(layer, other.layer + 1);
+		}
+		boxes.push({ box, layer });
+		const own = layers[layer];
+		if (own) own.push(each);
+		else layers[layer] = [each];
+	}
+	return layers;
+}
+
+/** Draws a scene's labels: one mesh for every halo, then one for every glyph's ink, a pair to each layer. */
 export class LabelRenderer {
 	readonly container = new Container();
 	private readonly program = GlProgram.from({ vertex: VERTEX, fragment: FRAGMENT, name: 'labels' });
@@ -332,7 +362,14 @@ export class LabelRenderer {
 	/** How many times the labels' triangles were built, in all. */
 	builds = 0;
 
-	constructor({ fromPx, fullPx }: Legibility = LABEL_LEGIBILITY) {
+	/**
+	 * `stacked` labels may lie over each other: each is then drawn whole over those before it, its halo
+	 * covering their letters. Otherwise every halo lies under all the letters.
+	 */
+	constructor(
+		{ fromPx, fullPx }: Legibility = LABEL_LEGIBILITY,
+		private readonly stacked = false,
+	) {
 		this.view.uniforms.uLegible = new Float32Array([fromPx, fullPx]);
 	}
 
@@ -401,25 +438,38 @@ export class LabelRenderer {
 			const inBoth = new Set(
 				labels.filter((label) => far.get(label.id)?.key === label.key).map(({ id }) => id),
 			);
-			this.build(
-				[
-					...labels
-						.filter(shown)
-						.map((label) => ({ label, set: inBoth.has(label.id) ? IN_BOTH : SET_ALONE })),
-					...[...far.values()]
-						.filter(({ id }) => !inBoth.has(id))
-						.map((label) => ({ label, set: OVERVIEW_ALONE })),
-				],
-				liftPerM,
-				origin,
-				unitM,
-			);
+			const drawn = [
+				...labels
+					.filter(shown)
+					.map((label) => ({ label, set: inBoth.has(label.id) ? IN_BOTH : SET_ALONE })),
+				...[...far.values()]
+					.filter(({ id }) => !inBoth.has(id))
+					.map((label) => ({ label, set: OVERVIEW_ALONE })),
+			];
+			this.clear();
+			this.builds += 1;
+			// Every field is in the atlas before any quad says where in it: the atlas may grow.
+			for (const { label } of drawn) this.fieldsOf(label);
+			this.atlas.upload();
+			for (const layer of this.stacked ? layersOf(drawn, liftPerM) : [drawn]) {
+				this.build(layer, liftPerM, origin, unitM);
+			}
 		}
 		this.slots.forEach((role, slot) => {
 			const name = COLOR_UNIFORMS[slot];
 			if (name) this.colors.uniforms[name] = new Float32Array(rgb(palette[role]));
 		});
 		this.colors.update();
+	}
+
+	/** Where each glyph of a label lies in the atlas, drawn there now if it is not yet: none for one with no ink. */
+	private fieldsOf(label: LabelItem): (Placed | undefined)[] {
+		const face = this.faces.get(label.face as FaceId);
+		const placed: (Placed | undefined)[] = [];
+		for (let at = 0; at < label.glyphs.length; at += GLYPH_STRIDE) {
+			placed.push(face ? this.atlas.field(face, label.glyphs[at] ?? 0) : undefined);
+		}
+		return placed;
 	}
 
 	private slotOf(role: ColorRole): number {
@@ -432,18 +482,7 @@ export class LabelRenderer {
 		origin: { x: number; y: number },
 		unitM: number,
 	): void {
-		this.clear();
-		this.builds += 1;
-		// Every field is in the atlas before any quad says where in it: the atlas may grow.
-		const fields: (Placed | undefined)[][] = drawn.map(({ label }) => {
-			const face = this.faces.get(label.face as FaceId);
-			const placed: (Placed | undefined)[] = [];
-			for (let at = 0; at < label.glyphs.length; at += GLYPH_STRIDE) {
-				placed.push(face ? this.atlas.field(face, label.glyphs[at] ?? 0) : undefined);
-			}
-			return placed;
-		});
-		this.atlas.upload();
+		const fields = drawn.map(({ label }) => this.fieldsOf(label));
 		const glyphs = fields.reduce((sum, placed) => sum + placed.filter(Boolean).length, 0);
 		if (glyphs === 0) return;
 		const positions = new Float32Array(glyphs * VERTICES_PER_GLYPH * 2);
@@ -516,7 +555,7 @@ export class LabelRenderer {
 			},
 			indexBuffer: indices,
 		});
-		this.meshes = this.passes.map(
+		const meshes = this.passes.map(
 			(pass) =>
 				new Mesh({
 					geometry,
@@ -526,18 +565,19 @@ export class LabelRenderer {
 					}),
 				}),
 		);
-		this.container.addChild(...this.meshes);
+		this.meshes.push(...meshes);
+		this.container.addChild(...meshes);
 	}
 
 	private clear(): void {
-		// The passes share one geometry, which goes once they have.
-		const geometry = this.meshes[0]?.geometry;
+		// The passes of a layer share one geometry, which goes once they have.
+		const geometries = new Set(this.meshes.map(({ geometry }) => geometry));
 		for (const mesh of this.meshes) {
 			// A mesh leaves its shader alive when it goes, and a shader holds what it binds.
 			mesh.shader?.destroy();
 			mesh.destroy();
 		}
-		geometry?.destroy(true);
+		for (const geometry of geometries) geometry.destroy(true);
 		this.meshes = [];
 		this.container.removeChildren();
 	}

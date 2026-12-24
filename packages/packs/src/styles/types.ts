@@ -325,6 +325,9 @@ export interface PieceStyle {
 	label: {
 		face: FaceStyle;
 		lettersMm: number;
+		/** A name wider than this is set in two lines, this many ems from one to the next. */
+		wrapMm: number;
+		leading: number;
 		color: ColorRole;
 		halo: ColorRole;
 		gap: { carved: number; token: number };

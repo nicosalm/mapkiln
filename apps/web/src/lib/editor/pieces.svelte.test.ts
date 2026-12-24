@@ -131,14 +131,14 @@ describe('the Piece tool', () => {
 		expect(editor.allegianceOf(await put(editor, { x: 0, y: 200_000 }, 'Third'))).toBeUndefined();
 	});
 
-	it('leaves a piece whose realm is removed standing, in its own tone', async () => {
+	it('leaves a piece whose realm is removed standing, white as every piece is', async () => {
 		const editor = await world();
 		editor.select('e_west');
 		const id = await put(editor, HERE, 'First', 6);
 		removeEntity(editor.world.session, 'e_west');
 		await derived(editor);
 		expect(recordOf(editor, id)).toMatchObject(HERE);
-		expect(editor.scene?.pieces?.[0]?.color).toBe('piece-dark');
+		expect(editor.scene?.pieces?.[0]?.color).toBe('piece-light');
 	});
 });
 

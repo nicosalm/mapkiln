@@ -37,7 +37,7 @@ export type {
 	WatercourseClass,
 	ZoneClass,
 } from './content/types';
-export { PIECE_TONES } from './content/types';
+export { DEFAULT_PIECE_TONE, PIECE_TONES } from './content/types';
 export { type WatercourseGenerator, watercourseGenerator } from './content/watercourses';
 export {
 	DEFAULT_CONTENT_PACK,

@@ -2,12 +2,18 @@
 // dragon. A piece changes nothing else: no name gives way to one and nothing is derived from
 // one, so moving it costs the map nothing but its own drawing. It stands where it was put, on the
 // ground as the derive made it and clear of the pieces beside it, with its name under its foot.
-import type { ClassId, PieceClass, PieceTone, StylePack } from '@map/packs';
-import { type ColorRole, GLYPH_STRIDE, type LabelItem, type PieceItem } from '@map/scene';
+import {
+	type ClassId,
+	DEFAULT_PIECE_TONE,
+	type PieceClass,
+	type PieceTone,
+	type StylePack,
+} from '@map/packs';
+import type { ColorRole, LabelItem, PieceItem } from '@map/scene';
 import { Fingerprint } from '@map/shared';
 import { type FaceSet, faceIdOf, shape, type Typeface } from '@map/text';
 import type { LabelOverrides } from './label-overrides';
-import { type Box, bodyAt, namesShown, standApart } from './piece-standing';
+import { standApart } from './piece-standing';
 
 /** The kind of feature a piece is, and the type of the entity that names one. */
 export const PIECE = 'piece';
@@ -32,7 +38,7 @@ export interface PieceFeature {
 	y: number;
 	/** The color of the polity it belongs to, by its number; none where it belongs to none. */
 	color?: number;
-	/** What it is made of where it belongs to none: its class's own unless it was given another. */
+	/** What it is made in where it belongs to none: the light unless it was given the other. */
 	tone?: PieceTone;
 }
 
@@ -54,11 +60,10 @@ const HALF = 0.5;
 /** The color a piece is made in: its polity's, where the style has that one, or else its tone. */
 function roleOf(
 	{ color, tone }: Pick<PieceFeature, 'color' | 'tone'>,
-	cls: PieceClass,
 	style: StylePack,
 ): ColorRole {
 	const realm = color === undefined ? undefined : style.terrain.realm.colors[color - 1];
-	return realm ?? TONE_ROLES[tone ?? cls.tone];
+	return realm ?? TONE_ROLES[tone ?? DEFAULT_PIECE_TONE];
 }
 
 /**
@@ -79,18 +84,37 @@ export function pieceDrawnAs(
 	return {
 		shape: cls.shape,
 		look,
-		color: roleOf(piece, cls, style),
+		color: roleOf(piece, style),
 		sizeM: style.pieces.sizeMm * metersPerMm,
 	};
 }
 
-/** A piece's name, set straight and centered under the piece's foot. */
-function nameUnder(
-	{ id, x, y }: Pick<PieceFeature, 'id' | 'x' | 'y'>,
-	heightM: number,
+/**
+ * A name in one line, or in two where it is wider than `mostM`: parted between the words where the
+ * wider of the two is narrowest.
+ */
+function linesOf(text: string, widthOf: (line: string) => number, mostM: number): string[] {
+	if (widthOf(text) <= mostM) return [text];
+	const words = text.split(' ').filter(Boolean);
+	let best = [text];
+	let narrowest = Number.POSITIVE_INFINITY;
+	for (let k = 1; k < words.length; k++) {
+		const pair = [words.slice(0, k).join(' '), words.slice(k).join(' ')];
+		const widest = Math.max(...pair.map(widthOf));
+		if (widest >= narrowest) continue;
+		narrowest = widest;
+		best = pair;
+	}
+	return best;
+}
+
+type NameSet = Pick<LabelItem, 'text' | 'face' | 'emM' | 'color' | 'halo' | 'glyphs' | 'bounds'>;
+
+/** A piece's name, set straight and centered under a foot, a long one in two lines. */
+function setName(
 	text: string,
 	{ style, faces, typeface, metersPerMm, look }: PiecesInput,
-): LabelItem | undefined {
+): NameSet | undefined {
 	const rule = style.pieces.label;
 	const faceId = faceIdOf(typeface, rule.face);
 	const face = faces?.get(faceId);
@@ -98,54 +122,58 @@ function nameUnder(
 	const emMm = (rule.lettersMm * face.unitsPerEm) / face.xHeight;
 	const emM = emMm * metersPerMm;
 	const scale = emM / face.unitsPerEm;
-	const setting = shape(face, text);
-	const widthM = setting.advance * scale;
 	const capM = face.capHeight * scale;
-	const startX = -widthM * HALF;
-	const baseline = rule.gap[look] * style.pieces.sizeMm * metersPerMm + capM;
+	const widthOf = (line: string) => shape(face, line).advance * scale;
+	const lines = linesOf(text, widthOf, rule.wrapMm * metersPerMm);
+	const first = rule.gap[look] * style.pieces.sizeMm * metersPerMm + capM;
+	const last = first + (lines.length - 1) * rule.leading * emM;
 	const { ofEm, leastMm, mostMm } = style.labels.halo;
 	const haloM = Math.min(mostMm, Math.max(leastMm, emMm * ofEm)) * metersPerMm;
-	const glyphs = new Float64Array(setting.glyphs.length * GLYPH_STRIDE);
-	setting.glyphs.forEach((glyph, index) => {
-		const at = index * GLYPH_STRIDE;
-		glyphs[at] = glyph;
-		glyphs[at + 1] = startX + (setting.offsets[index] ?? 0) * scale;
-		glyphs[at + 2] = baseline;
-		glyphs[at + 3] = 1;
-		glyphs[at + 4] = 0;
+	const glyphs: number[] = [];
+	let halfM = 0;
+	lines.forEach((line, row) => {
+		const setting = shape(face, line);
+		const half = setting.advance * scale * HALF;
+		halfM = Math.max(halfM, half);
+		setting.glyphs.forEach((glyph, index) => {
+			const along = (setting.offsets[index] ?? 0) * scale - half;
+			glyphs.push(glyph, along, first + row * rule.leading * emM, 1, 0);
+		});
 	});
-	const key = new Fingerprint()
-		.addString(text)
-		.addString(faceId)
-		.addNumber(emM)
-		.addNumber(x)
-		.addNumber(y)
-		.addNumber(heightM)
-		.addNumber(baseline)
-		.addNumber(haloM)
-		.addString(rule.color)
-		.addString(rule.halo)
-		.digest();
 	return {
-		id: `label/${id}`,
-		provenance: [id],
-		key,
 		text,
-		x,
-		y,
-		heightM,
 		face: faceId,
 		emM,
 		color: rule.color,
 		halo: { color: rule.halo, widthM: haloM },
-		glyphs,
+		glyphs: Float64Array.from(glyphs),
 		bounds: {
-			minX: startX - haloM,
-			minY: baseline - capM - haloM,
-			maxX: -startX + haloM,
-			maxY: baseline + (emM - capM) * HALF + haloM,
+			minX: -halfM - haloM,
+			minY: first - capM - haloM,
+			maxX: halfM + haloM,
+			maxY: last + (emM - capM) * HALF + haloM,
 		},
 	};
+}
+
+/** A name as the scene draws it, under the foot of the piece it is of. */
+function nameItem(
+	id: string,
+	at: { x: number; y: number; heightM: number },
+	name: NameSet,
+): LabelItem {
+	const key = new Fingerprint()
+		.addString(name.text)
+		.addString(name.face)
+		.addNumber(name.emM)
+		.addNumber(at.x)
+		.addNumber(at.y)
+		.addNumber(at.heightM)
+		.addString(name.color)
+		.addString(name.halo?.color ?? '')
+		.addNumber(name.halo?.widthM ?? 0);
+	for (const value of name.glyphs) key.addNumber(value);
+	return { id: `label/${id}`, provenance: [id], key: key.digest(), ...at, ...name };
 }
 
 /** The ground a piece stands on, and how the page is tilted over it. */
@@ -165,38 +193,37 @@ export function pieceItems(input: PiecesInput, { heightAt, liftPerM }: PieceGrou
 		const drawnAs = pieceDrawnAs(piece, input);
 		if (!drawnAs) return [];
 		const heightM = heightAt(piece.x, piece.y);
-		return [{ piece, drawnAs, heightM, page: { x: piece.x, y: piece.y - heightM * liftPerM } }];
+		const text = labels[piece.id]?.hidden ? undefined : names[piece.id];
+		const name = text ? setName(text, input) : undefined;
+		const page = { x: piece.x, y: piece.y - heightM * liftPerM };
+		return [{ piece, drawnAs, heightM, page, name }];
 	});
 	const feet = new Map(
 		standApart(
-			placed.map(({ piece, page }) => ({ id: piece.id, ...page })),
+			placed.map(({ piece, page, name }) => ({
+				id: piece.id,
+				...page,
+				...(name ? { name: name.bounds } : {}),
+			})),
 			look,
 			sideM,
 		).map((foot) => [foot.id, foot]),
 	);
 	const standing = placed
 		.map((each) => {
-			const { piece, heightM, page } = each;
+			const { piece, heightM, page, name } = each;
 			const foot = feet.get(piece.id) ?? page;
 			const aside = { x: foot.x - page.x, y: foot.y - page.y };
-			const text = labels[piece.id]?.hidden ? undefined : names[piece.id];
-			const under = { id: piece.id, x: piece.x + aside.x, y: piece.y + aside.y };
-			const label = text ? nameUnder(under, heightM, text, input) : undefined;
+			const under = { x: piece.x + aside.x, y: piece.y + aside.y, heightM };
+			const label = name && nameItem(piece.id, under, name);
 			return { ...each, foot, aside, label };
 		})
 		.sort(
 			(a, b) =>
 				a.foot.y - b.foot.y || (a.piece.id < b.piece.id ? -1 : a.piece.id > b.piece.id ? 1 : 0),
 		);
-	const shown = namesShown(
-		standing.map(({ foot, label }) => ({
-			body: bodyAt(foot, look, sideM),
-			...(label ? { name: nameBox(label.bounds, foot) } : {}),
-		})),
-	);
-	return standing.map(({ piece, drawnAs, heightM, aside, label }, i): PieceItem => {
+	return standing.map(({ piece, drawnAs, heightM, aside, label }): PieceItem => {
 		const { id, x, y } = piece;
-		const own = shown[i] ? label : undefined;
 		const key = new Fingerprint()
 			.addString(JSON.stringify(drawnAs))
 			.addNumber(x)
@@ -204,7 +231,7 @@ export function pieceItems(input: PiecesInput, { heightAt, liftPerM }: PieceGrou
 			.addNumber(heightM)
 			.addNumber(aside.x)
 			.addNumber(aside.y)
-			.addString(own?.key ?? '')
+			.addString(label?.key ?? '')
 			.digest();
 		return {
 			id: `${PIECE}/${id}`,
@@ -215,12 +242,7 @@ export function pieceItems(input: PiecesInput, { heightAt, liftPerM }: PieceGrou
 			heightM,
 			aside,
 			...drawnAs,
-			...(own ? { label: own } : {}),
+			...(label ? { label } : {}),
 		};
 	});
-}
-
-/** What a name covers of the page, its piece's foot being at a point of it. */
-function nameBox({ minX, minY, maxX, maxY }: Box, { x, y }: { x: number; y: number }): Box {
-	return { minX: x + minX, minY: y + minY, maxX: x + maxX, maxY: y + maxY };
 }

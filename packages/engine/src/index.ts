@@ -1,4 +1,4 @@
-export { PIECE_TONES, type PieceTone } from '@map/packs';
+export { DEFAULT_PIECE_TONE, PIECE_TONES, type PieceTone } from '@map/packs';
 export type { AreaLayerId, AreaOp } from './areas';
 export {
 	type Clock,

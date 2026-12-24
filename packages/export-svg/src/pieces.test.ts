@@ -58,6 +58,13 @@ describe('pieces in an export', () => {
 		expect(svg).toContain('data-name="First"');
 	});
 
+	it('have each name’s halo right under its own letters, so that a name in front lies whole over one behind', () => {
+		const group = svg.slice(svg.indexOf('data-id="pieces/names"'));
+		expect(svg).not.toContain('pieces/names/halos');
+		const paths = [...group.matchAll(/<path [^>]*>/g)].map(([path]) => path.includes('stroke='));
+		expect(paths).toEqual([true, false, true, false]);
+	});
+
 	it('are written as text and never as markup, whatever a document calls them', () => {
 		expect(svg).not.toContain('<three>');
 	});

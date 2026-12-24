@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type Box, bodyAt, namesShown, standApart } from './piece-standing';
+import { standApart } from './piece-standing';
 
 const SIDE = 100;
 const LOOKS = ['carved', 'token'] as const;
@@ -60,20 +60,38 @@ describe('where pieces stand', () => {
 	});
 });
 
-describe('the names of pieces', () => {
-	const named = (x: number, y: number): { body: Box; name: Box } => ({
-		body: bodyAt({ x, y }, 'carved', SIDE),
-		name: { minX: x - 26, minY: y + 15, maxX: x + 26, maxY: y + 27 },
+describe('pieces whose names meet', () => {
+	const name = (half: number) => ({ minX: -half, maxX: half, minY: 15, maxY: 40 });
+
+	it('ease apart by a little, so that two names side by side read as two', () => {
+		const feet = byId(
+			standApart(
+				[
+					{ ...at('a', 0, 0), name: name(42) },
+					{ ...at('b', 80, 0), name: name(42) },
+				],
+				'carved',
+				SIDE,
+			),
+		);
+		const [a, b] = [feet.get('a')?.x ?? 0, feet.get('b')?.x ?? 0];
+		expect(b - 42 - (a + 42)).toBeGreaterThan(2);
+		expect(a + b).toBeCloseTo(80);
 	});
 
-	it('give way to a piece or a name in front, and are shown where they are clear', () => {
-		expect(namesShown([named(0, 0), named(0, 50)])).toEqual([false, true]);
-		expect(namesShown([named(0, 0), named(42, 3)])).toEqual([false, true]);
-		expect(namesShown([named(0, 0), named(100, 0)])).toEqual([true, true]);
-	});
-
-	it('take no room where there is none', () => {
-		const { body } = named(42, 3);
-		expect(namesShown([named(0, 0), { body }])).toEqual([true, false]);
+	it('stay near where they were put, however long their names are, and where they are clear', () => {
+		const long = standApart(
+			[
+				{ ...at('a', 0, 0), name: name(200) },
+				{ ...at('b', 80, 0), name: name(200) },
+				{ ...at('c', 40, 400), name: name(200) },
+			],
+			'carved',
+			SIDE,
+		);
+		const feet = byId(long);
+		expect(Math.abs(feet.get('a')?.x ?? 99)).toBeLessThanOrEqual(15);
+		expect(Math.abs((feet.get('b')?.x ?? 0) - 80)).toBeLessThanOrEqual(15);
+		expect(feet.get('c')).toEqual(at('c', 40, 400));
 	});
 });

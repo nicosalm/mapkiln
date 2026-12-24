@@ -539,7 +539,7 @@ export interface PieceItem {
 	color: ColorRole;
 	/** How wide its picture is at the map's scale, in world meters. */
 	sizeM: number;
-	/** Its name, drawn under its foot; none where it has none, or gives way to a piece or a name in front. */
+	/** Its name, drawn straight under its foot, over the names of the pieces behind it; none where it is hidden. */
 	label?: LabelItem;
 }
 

@@ -27,7 +27,7 @@
 		MAX_NAME_LENGTH,
 		type NamedEntity,
 	} from '@map/doc';
-	import { type NamedType, type PieceTone, pieceDrawnAs } from '@map/engine';
+	import { DEFAULT_PIECE_TONE, type NamedType, type PieceTone, pieceDrawnAs } from '@map/engine';
 	import type { DetailField } from '@map/packs';
 	import type { FaceStyle } from '@map/text';
 	import { tick } from 'svelte';
@@ -174,7 +174,7 @@
 		const { belongsBy, classes } = editor.content.pieces;
 		const chosen = editing && belongsBy in editing.chosen ? editing.chosen[belongsBy] : entity.fields?.[belongsBy];
 		const realm = chosen && 'entity' in chosen ? editor.polities.find(({ id }) => id === chosen.entity) : undefined;
-		const tone = editing?.tone ?? piece.tone ?? classes.find(({ id }) => id === kind.classId)?.tone ?? 'light';
+		const tone = editing?.tone ?? piece.tone ?? DEFAULT_PIECE_TONE;
 		const drawn = pieceDrawnAs(
 			{ classId: kind.classId, tone, ...(realm ? { color: realm.color } : {}) },
 			{ classes, style: editor.sceneStyle, look: editor.pieceLook, metersPerMm: METERS_PER_MM },

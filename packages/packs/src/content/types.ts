@@ -142,6 +142,8 @@ export interface RouteClasses {
 /** What a piece that belongs to no polity is made in: the light or the dark, as a chess set's sides are. */
 export const PIECE_TONES = ['light', 'dark'] as const;
 export type PieceTone = (typeof PIECE_TONES)[number];
+/** What every piece of no polity is made in until it is given the other: which side one is on is not its kind's to say. */
+export const DEFAULT_PIECE_TONE: PieceTone = 'light';
 
 /** A piece is something people stand on the map and move about on it (PLAN D161): an army, a party. */
 export interface PieceClass {
@@ -152,8 +154,6 @@ export interface PieceClass {
 	noun: string;
 	/** The figure it is, by the id its art is kept under (`@map/pieces`). */
 	shape: string;
-	/** What it is made in while it belongs to no polity and was given no other. */
-	tone: PieceTone;
 }
 
 /** The pieces a pack has, and what the tool that puts them on the map is called. */

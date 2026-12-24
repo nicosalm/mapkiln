@@ -106,12 +106,15 @@ import {
 import { LABEL_LEGIBILITY, labelCapM, labelCovers, labelShown } from '@map/render-pixi';
 import {
 	type Bounds,
+	FLAG,
 	groundSource,
 	type HeightSource,
 	type LabelItem,
 	type MarkItem,
 	type MarkShape,
 	markReachM,
+	PIECE_BODY,
+	pieceFoot,
 	type Ring,
 	type Scene,
 	seenGroundY,
@@ -121,6 +124,7 @@ import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map
 import type { Attachment } from 'svelte/attachments';
 import { tellFailure } from '../errors/failures-told';
 import { notify } from '../notify';
+import { shownScheme } from '../theme/scheme';
 import { landInView } from '../worlds/preview';
 import { starterStrokes } from '../worlds/starter';
 import type { OpenWorld } from '../worlds/worlds';
@@ -173,6 +177,7 @@ import {
 	NAME_GROUPS,
 	nounOf,
 } from './names';
+import { type FlaggedName, type PlacedFlag, placedFlags, type ScreenBox } from './overview-flags';
 import { PeakEditing } from './peak-editing.svelte';
 import { PieceEditing, type WaitingPiece } from './piece-editing.svelte';
 import { asSet, nameStep, readable, readableNames } from './readable-names';
@@ -1536,9 +1541,76 @@ export class Editor {
 
 	/** A realm's flag, by the realm's id, where it has one. */
 	flagOf(id: string | undefined): FlagLook | undefined {
-		const realm = this.polities.find((polity) => polity.id === id);
-		const flag = realm && this.flags[realm.id];
-		return flag && { color: realm.color, flag };
+		return id === undefined ? undefined : this.#flagLooks.get(id);
+	}
+
+	/** Each realm's flag as it is drawn, made again only as a realm or a flag changes. */
+	#flagLooks: ReadonlyMap<string, FlagLook> = $derived(
+		new Map(
+			this.polities.flatMap(({ id, color }) => {
+				const flag = this.flags[id];
+				return flag ? [[id, { color, flag }] as const] : [];
+			}),
+		),
+	);
+
+	/** How large a flag is drawn over a name in the overview, in screen pixels to one of its own. */
+	readonly overviewFlagScale: number = $derived(
+		(this.sceneStyle.labels.overview.flag.heightMm * METERS_PER_MM * this.pixelsPerMeter) /
+			FLAG.height,
+	);
+
+	/** The realms' flags in the overview, where they stand on the canvas. */
+	readonly overviewFlags: readonly PlacedFlag[] = $derived.by(() => {
+		const { overview = [], pieces = [], terrain } = this.scene ?? {};
+		if (!terrain || this.#flagLooks.size === 0) return [];
+		const px = this.pixelsPerMeter;
+		const chosen = new Map(this.chosenLabels.map((label) => [label.provenance[0], label]));
+		const colors = this.sceneStyle.palette[shownScheme()];
+		const names = overview.flatMap((set): FlaggedName[] => {
+			const id = set.provenance[0] ?? '';
+			// A name being typed or carried is not there; one selected may be drawn larger in its place.
+			if (this.#inHand.includes(id)) return [];
+			const { halo } = set;
+			return [
+				{
+					id,
+					box: this.#labelBox(chosen.get(id) ?? set),
+					edgePx: (halo?.widthM ?? 0) * px,
+					look: this.flagOf(id),
+					...(halo ? { halo: colors[halo.color] } : {}),
+				},
+			];
+		});
+		const bodies = pieces.map((item) => {
+			const { x, y } = worldToScreen(
+				pieceFoot(item, terrain.liftPerM),
+				this.view,
+				this.bounds,
+				this.viewport,
+			);
+			const { halfWidth, above, below } = PIECE_BODY[item.look];
+			const side = item.sizeM * px;
+			return {
+				left: x - halfWidth * side,
+				top: y - above * side,
+				right: x + halfWidth * side,
+				bottom: y + below * side,
+			};
+		});
+		return placedFlags(names, bodies, {
+			widthPx: FLAG.width * this.overviewFlagScale,
+			heightPx: FLAG.height * this.overviewFlagScale,
+			gapPx: this.sceneStyle.labels.overview.flag.gapMm * METERS_PER_MM * px,
+		});
+	});
+
+	/** What a label covers of the canvas, its halo with it. */
+	#labelBox(label: LabelItem): ScreenBox {
+		const { x, y } = this.labelMiddle(label);
+		const { minX, minY, maxX, maxY } = label.bounds;
+		const px = this.pixelsPerMeter;
+		return { left: x + minX * px, top: y + minY * px, right: x + maxX * px, bottom: y + maxY * px };
 	}
 
 	/** Whether Details are open to be read: while they are, the arrows go through them. */
@@ -2931,16 +3003,15 @@ export class Editor {
 			this.nameLabel(entity.id) ??
 			(this.crowded?.id === entity.id ? this.crowdedLabels[0] : undefined);
 		if (label) {
-			const liftPerM = this.scene?.terrain.liftPerM ?? 0;
-			const anchorY = label.y - label.heightM * liftPerM;
-			const corner = (x: number, y: number) =>
-				worldToScreen({ x: label.x + x, y: anchorY + y }, this.view, this.bounds, this.viewport);
-			const from = corner(label.bounds.minX, label.bounds.minY);
-			const to = corner(label.bounds.maxX, label.bounds.maxY);
+			const box = this.#labelBox(label);
+			// Clear of the realm's flag as well, on whichever side of the name it stands.
+			const flag = this.overviewShown
+				? this.overviewFlags.find(({ id }) => id === entity.id)?.box
+				: undefined;
 			return {
-				x: (from.x + to.x) * HALF,
-				top: Math.min(from.y, to.y),
-				bottom: Math.max(from.y, to.y),
+				x: (box.left + box.right) * HALF,
+				top: Math.min(box.top, flag?.top ?? box.top),
+				bottom: Math.max(box.bottom, flag?.bottom ?? box.bottom),
 			};
 		}
 		const at = this.screenOf(this.standing(entity));

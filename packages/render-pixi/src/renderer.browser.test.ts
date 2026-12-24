@@ -7,6 +7,7 @@ import {
 	type LineItem,
 	type LineRun,
 	type MarkItem,
+	type PieceItem,
 	REALMS,
 	type Scene,
 	type SeaField,
@@ -650,6 +651,40 @@ describe('labels over the surface', () => {
 		expect(land).toEqual(bytes(light.paper));
 	});
 
+	it('of pieces lie whole over those behind them, where the map’s own names keep all their letters', async () => {
+		const halo = pxOf(HALO_M);
+		// Beside the first by a stem's width: its halo then reaches over the first one's letter.
+		const beside = { id: 'label/front', provenance: ['front'], key: 'front' };
+		const names = [
+			label(),
+			label({ ...beside, x: MIDDLE + (2 * stemHalfPx) / middleOnly.pixelsPerMeter }),
+		];
+		const over: [number, number] = [stemHalfPx - halo / 2, 0];
+		renderer.setScene({ ...scene(0, 0), labels: names }, light);
+		renderer.setView(middleOnly);
+		expect(await pixelsFromMiddle(over)).toEqual([bytes(light.symbol)]);
+		const pieces = names.map(
+			(name): PieceItem => ({
+				id: `piece/${name.provenance[0]}`,
+				provenance: name.provenance,
+				key: name.key,
+				x: name.x,
+				y: name.y,
+				heightM: 0,
+				aside: { x: 0, y: 0 },
+				shape: 'pawn',
+				look: 'carved',
+				color: 'piece-light',
+				sizeM: EM_M,
+				label: name,
+			}),
+		);
+		renderer.setScene({ ...scene(0, 0), pieces }, light);
+		const [covered, behind, front] = await pixelsFromMiddle(over, [0, 0], [2 * stemHalfPx, 0]);
+		expect(covered).toEqual(bytes(light['symbol-halo']));
+		expect([behind, front]).toEqual([bytes(light.symbol), bytes(light.symbol)]);
+	});
+
 	// Regression: a halo wider than a glyph's field reaches filled the glyph's whole square, so
 	// a small name, or one set smaller by hand, stood in boxes of its halo's color.
 	it('end a halo wider than a glyph’s field reaches before the glyph’s square does: no box round it', async () => {
@@ -771,8 +806,9 @@ describe('labels over the surface', () => {
 		const inks = () => pixelsFromMiddle([0, 0], [stemHalfPx + pxOf(HALO_M) / 2, 0]);
 		renderer.setChosenLabels([label()], '#0000ff', '#ff0000');
 		expect(await inks()).toEqual([bytes('#0000ff'), bytes('#ff0000')]);
+		// The name as set is left out where the selected one is drawn larger in its place, which stays lit.
 		renderer.setHiddenLabels(new Set(['holt']));
-		expect(await inks()).toEqual([bytes(light.paper), bytes(light.paper)]);
+		expect(await inks()).toEqual([bytes('#0000ff'), bytes('#ff0000')]);
 		renderer.setHiddenLabels(new Set());
 		renderer.setChosenLabels([], '#0000ff', '#ff0000');
 		expect(await inks()).toEqual([bytes(light.symbol), bytes(light['symbol-halo'])]);
