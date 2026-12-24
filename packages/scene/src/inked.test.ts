@@ -239,6 +239,52 @@ describe('an inked surface', () => {
 		expect(fine[0]).toBeGreaterThan(0);
 	});
 
+	// Regression: half of a spire is in deep shade, and crossed hatching made a snowy forest look like camouflage.
+	it('shades trees under snow in the even tone of their hatching, and hatches them where none lies, as it does snowy ground', () => {
+		const snowy: TerrainLook = {
+			...INKED_PRINT,
+			snow: { ...INKED_PRINT.snow, opacity: 1, below: 0.5 },
+		};
+		/** How a steep slope away from the light is hatched in a climate this warm: on average, and how far points lie from that. */
+		const hatched = (warmth: number, trees: number) => {
+			const slope = groundSource(
+				[
+					tile(
+						(x) => (TILE_M - x) * 3,
+						() => 1,
+						() => trees,
+					),
+				],
+				undefined,
+				{
+					cellM: TILE_M,
+					originI: -1,
+					originJ: -1,
+					width: 3,
+					height: 3,
+					wetness: new Float32Array(9),
+					warmth: new Float32Array(9).fill(warmth),
+					coolingPerM: 0,
+					key: `climate ${warmth}`,
+				},
+			);
+			const points = 400;
+			const drawn = Array.from({ length: points }, (_, k) => {
+				const x = CENTER + (k % 20) * PIXEL_M;
+				const y = CENTER + Math.floor(k / 20) * PIXEL_M;
+				return surfaceTonesAt(slope, snowy, x, y, PIXEL_M).hatch;
+			});
+			const mean = drawn.reduce((sum, each) => sum + each, 0) / points;
+			const spread = drawn.reduce((sum, each) => sum + Math.abs(each - mean), 0) / points;
+			return { mean, spread };
+		};
+		const open = hatched(1, 1);
+		const underSnow = hatched(0, 1);
+		expect(underSnow.spread).toBeLessThan(open.spread / 2);
+		expect(underSnow.mean).toBeGreaterThan(open.mean / 2);
+		expect(hatched(0, 0)).toEqual(hatched(1, 0));
+	});
+
 	it('lays no hatching or ink on ground the light reaches', () => {
 		const flat = groundSource([tile(() => 0)]);
 		const tones = surfaceTonesAt(flat, INKED_PRINT, CENTER, CENTER, PIXEL_M);

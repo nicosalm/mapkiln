@@ -521,13 +521,22 @@ vec4 climateAt(vec2 cell, float height) {
 	return vec4(warmth, climateOf(warmth), climate.r);
 }
 
+// How much wetter than the ground a tree reads, or drier, and how much of the snow it holds: the
+// \`stray\` of \`treeClimate\`, and \`treeSnow\`, in @map/scene.
+float treeStray(float height) {
+	return ${float(GRAIN.stray)} * (fract(height * ${float(GRAIN.strayDigits)}) - 0.5);
+}
+float treeSnow(float height) {
+	return 1.0 + ${float(GRAIN.snowStray)} * (2.0 * fract(height * ${float(GRAIN.kindDigits)}) - 1.0);
+}
+
 // The climate a mound's own tree takes its shape and color by, as \`treeClimate\` in @map/scene:
 // how cold, how hot and how wet.
 vec3 treeClimate(float height, vec3 climate) {
 	float kind = fract(height * ${float(GRAIN.kindDigits)});
 	return vec3(
 		clamp((climate.xy * ${float(1 + GRAIN.kindEase)} - kind) / ${float(GRAIN.kindEase)}, 0.0, 1.0),
-		clamp(climate.z + ${float(GRAIN.stray)} * (fract(height * ${float(GRAIN.strayDigits)}) - 0.5), 0.0, 1.0)
+		clamp(climate.z + treeStray(height), 0.0, 1.0)
 	);
 }
 
@@ -829,6 +838,8 @@ void main() {
 	float density = ground.b;
 	float canopy = 0.0;
 	vec3 trees = climate.yzw;
+	float stray = 0.0;
+	float dusted = 1.0;
 	if (density > 0.0) {
 		float detail = clamp((${float(GRAIN.fadeFromPixelsPerGrain)} - grainPixels) / ${float(GRAIN.fadeRange)}, 0.0, 1.0);
 		ivec2 cell = ivec2(floor(grain));
@@ -885,6 +896,8 @@ void main() {
 				vec3 own = treeClimate(height, climate.yzw);
 				float slope = -uCanopyRelief * detail * (mix(crown, spire, own.x) + (broad - crown) * own.y);
 				trees = mix(trees, own, detail);
+				stray = treeStray(height) * detail;
+				dusted = mix(1.0, treeSnow(height), detail);
 				east += slope * (grain.x - at.x);
 				south += slope * (grain.y - at.y);
 				cover = smooth01(inside / ${float(GRAIN.rim)});
@@ -930,6 +943,7 @@ void main() {
 	float shadow = shade + uHardness * shade * (1.0 - shade);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
 	float hatch = 0.0;
+	float evenHatch = 0.0;
 	vec2 paint = vec2(0.0);
 	if (INKED) {
 		float ragged = uPaint.y * landStroke;
@@ -941,10 +955,12 @@ void main() {
 			vec2 page = vec2(cell.x, cell.y - ground.r * uLiftCells);
 			float weight = uHatchWeight.y + (uHatchWeight.z - uHatchWeight.y) * smooth01(dark / uHatch.z);
 			hatch = hatchAt(page, uHatchAcross.xy, weight, 0.0, pixelCells);
+			evenHatch = weight;
 			float deeper = clamp((deep - uHatchWeight.x) / (1.0 - uHatchWeight.x), 0.0, 1.0);
 			if (deeper > 0.0) {
 				float crossWeight = uHatchWeight.y + (uHatchWeight.z - uHatchWeight.y) * smooth01(deeper / uHatch.z);
 				hatch = max(hatch, hatchAt(page, uHatchAcross.zw, crossWeight, ${float(INKED.crossAt)}, pixelCells));
+				evenHatch = max(evenHatch, crossWeight);
 			}
 		}
 		float patches = inkedNoise(cell / uPaint.z + ${float(INKED.patchAt)}, uPatchWeights);
@@ -982,22 +998,28 @@ void main() {
 	if (WORKED && ground.b < 0.0) {
 		color = mix(color, uFieldHedge, uFieldsTone.x * fields.w * (1.0 - ${float(1 - FIELDS.hedgeInSnow)} * snow));
 	}
-	vec3 leaves = mix(mix(uCanopyDry, mix(uCanopy.rgb, uCanopyHot, trees.y), trees.z), uCanopyCold, trees.x);
+	vec3 soakedLeaves = mix(uCanopy.rgb, uCanopyHot, trees.y);
+	vec3 leaves = mix(mix(uCanopyDry, soakedLeaves, trees.z), uCanopyCold, trees.x);
+	// A cold tree strays from the cold's one color as far as a mild one does from its own.
+	leaves += trees.x * stray * (soakedLeaves - uCanopyDry);
 	color = mix(color, leaves, uCanopy.a * canopy);
 	color = mix(color, uShadow.rgb, uShadow.a * shadow);
 	// The light takes some of the hue of what it falls on, and is the snow's color among snow, which its own would stain.
 	vec3 ownHue = color / max(max(color.r, color.g), max(color.b, ${float(1 / BYTE_MAX)}));
+	float snowLit = uSnow.a > 0.0 ? min(1.0, ${float(LIT.bySnow)} * fallen) : 0.0;
 	vec3 light = mix(
 		uHighlight.rgb * mix(vec3(1.0), ownHue, ${float(LIT.ownHue)}),
 		mix(uSnow.rgb, vec3(1.0), ${float(LIT.glint)}),
-		uSnow.a > 0.0 ? min(1.0, ${float(LIT.bySnow)} * fallen) : 0.0
+		snowLit
 	);
 	color = mix(color, light, uHighlight.a * highlight);
-	// Trees hold a share of the snow that lies under them: over their light and shade alike, so
-	// a crown in shade still reads as dusted.
-	color = mix(color, uSnow.rgb, uSnow.a * uSnowOnTrees * snow * canopy);
+	// Trees hold a share of the snow that lies under them, one a little more than the next: over
+	// their light and shade alike, so a crown in shade still reads as dusted.
+	color = mix(color, uSnow.rgb, uSnow.a * uSnowOnTrees * min(1.0, snow * canopy * dusted));
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
 	if (INKED) {
+		// Under snow the hatching of trees is most of the way the tone it averages.
+		hatch = mix(hatch, evenHatch, ${float(INKED.evenInSnow)} * snowLit * canopy);
 		color = mix(color, uEdge.rgb, max(uHatch.y * hatch, uInkedLines.z * ink));
 		speck += uPaint.x * landStroke;
 	}

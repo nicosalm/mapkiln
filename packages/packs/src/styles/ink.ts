@@ -288,7 +288,7 @@ export const inkStyle: StylePack = {
 			'sea-ice': '#414951',
 			'relief-edge': '#000000',
 			'realm-1': '#a8485c',
-			'realm-2': '#b98a26',
+			'realm-2': '#a27728',
 			'realm-3': '#6753a0',
 			'realm-4': '#2a7a74',
 			'realm-5': '#3f6aa6',

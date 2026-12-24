@@ -61,6 +61,8 @@ export const GRAIN = {
 	kindEase: 0.25,
 	/** One tree reads the ground as up to this much wetter or drier than the next: its color strays by that. */
 	stray: 0.5,
+	/** A tree holds up to this share more or less of the snow than the trees do together. */
+	snowStray: 0.25,
 	/** A mound's tone reaches full strength this share of the way in from its rim. */
 	rim: 0.6,
 	/** Between mounds the ground keeps this share of the canopy's tone, so gaps stay part of it. */
@@ -129,6 +131,8 @@ export const INKED = {
 	hatchRangePx: 2,
 	/** A hatch line sways over swings this many of its spacings long, along it. */
 	hatchSwayAlongSpacings: 40,
+	/** Under snow the hatching of trees is this far the tone it averages: enough of its lines show to be ink. */
+	evenInSnow: 0.8,
 	/** A brush stroke sways over swings this many of its lengths long. */
 	swayOfLength: 3,
 	/** Layers of detail in a stroke, and in its sway and the paint's patches. */
@@ -236,7 +240,8 @@ export function moundKept(mound: Mound, density: number): boolean {
 
 /**
  * What a tree is like, from one hash of its mound: `height` tells the trees that stand above the
- * rest, and its finer digits `kind` and `stray` are as good as hashes of their own.
+ * rest, and its finer digits `kind` and `stray` are as good as hashes of their own. Where snow lies
+ * every tree is of the cold's kind, so there `kind` tells how much of the snow each holds.
  */
 function treeOf({ i, j }: Mound): { height: number; kind: number; stray: number } {
 	const height = unit(i, j, GRAIN.saltEmergent);
@@ -252,15 +257,23 @@ export function moundEmergent(mound: Mound): boolean {
 	return treeOf(mound).height < GRAIN.emergentShare;
 }
 
-/** The climate a mound's own tree takes its shape and color by: that of one kind, a little wetter or drier. */
-export function treeClimate(mound: Mound, { cold, hot, wetness }: GroundClimate): GroundClimate {
-	const { kind, stray } = treeOf(mound);
-	const kindOf = (share: number) => clamp01((share * (1 + GRAIN.kindEase) - kind) / GRAIN.kindEase);
-	return {
-		cold: kindOf(cold),
-		hot: kindOf(hot),
-		wetness: clamp01(wetness + GRAIN.stray * (stray - HALF)),
-	};
+/** The climate a tree takes its shape and color by, and how much wetter than the ground (or, below zero, drier) it reads. */
+export interface TreeClimate extends GroundClimate {
+	stray: number;
+}
+
+/** The climate of a mound's own tree: that of one kind, a little wetter or drier. */
+export function treeClimate(mound: Mound, { cold, hot, wetness }: GroundClimate): TreeClimate {
+	const tree = treeOf(mound);
+	const stray = GRAIN.stray * (tree.stray - HALF);
+	const kindOf = (share: number) =>
+		clamp01((share * (1 + GRAIN.kindEase) - tree.kind) / GRAIN.kindEase);
+	return { cold: kindOf(cold), hot: kindOf(hot), wetness: clamp01(wetness + stray), stray };
+}
+
+/** How much of the snow a mound's own tree holds, where the trees together hold 1. */
+export function treeSnow(mound: Mound): number {
+	return 1 + GRAIN.snowStray * (2 * treeOf(mound).kind - 1);
 }
 
 /** How strongly each tone applies at a point of the surface, 0 to 1. */
@@ -277,14 +290,14 @@ export interface SurfaceTones {
 	snow: number;
 	/** How much of it the trees hold: the snow under them, where there are trees. */
 	snowOnTrees: number;
-	/** How far the light on lit slopes is the snow's color and not its own. */
+	/** How far this is among snow: there the light on lit slopes is the snow's color and not its own. */
 	snowLit: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
 	tint: number;
 	canopy: number;
 	/** The climate the trees here are colored by. */
-	trees: GroundClimate;
+	trees: TreeClimate;
 	flat: number;
 	/** The kinds of field the point is in, and how far it is on a hedge between them. */
 	inLeaf: number;
@@ -360,7 +373,7 @@ const BARE: Omit<
 	wet: 0,
 	tint: 0,
 	canopy: 0,
-	trees: { cold: 0, hot: 0, wetness: 0 },
+	trees: { cold: 0, hot: 0, wetness: 0, stray: 0 },
 	flat: 0,
 	inLeaf: 0,
 	inGrain: 0,
@@ -796,9 +809,9 @@ function climateAt(
 	look: TerrainLook,
 	x: number,
 	y: number,
-): GroundClimate & { warmth: number } {
+): TreeClimate & { warmth: number } {
 	const warmth = source.warmthAt(x, y, source.heightAt(x, y));
-	return { warmth, ...climateFor(look, warmth), wetness: source.wetnessAt(x, y) };
+	return { warmth, ...climateFor(look, warmth), wetness: source.wetnessAt(x, y), stray: 0 };
 }
 
 export function surfaceTonesAt(
@@ -846,7 +859,8 @@ export function surfaceTonesAt(
 	const { warmth, cold, hot, wetness } = climate;
 	const density = source.canopyAt(x, y);
 	let canopy = 0;
-	let trees: GroundClimate = climate;
+	let trees: TreeClimate = climate;
+	let dusted = 1;
 	let ink = 0;
 	if (density > 0) {
 		const { grainM, relief } = look.canopy;
@@ -882,7 +896,9 @@ export function surfaceTonesAt(
 				cold: mix(cold, own.cold, detail),
 				hot: mix(hot, own.hot, detail),
 				wetness: mix(wetness, own.wetness, detail),
+				stray: own.stray * detail,
 			};
+			dusted = mix(1, treeSnow(mound), detail);
 		}
 		const grained = GRAIN.groundShare * density + (1 - GRAIN.groundShare) * cover;
 		canopy = grained * detail + GRAIN.average * density * (1 - detail);
@@ -936,6 +952,7 @@ export function surfaceTonesAt(
 	}
 	const fallen = smooth((snow.below - warmth) / snow.band);
 	const lying = fallen * (1 - snow.shed * smooth((2 * steep) / snow.steepest - 1));
+	const snowLit = snow.opacity > 0 ? clamp01(LIT.bySnow * fallen) : 0;
 	const { light } = look;
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
@@ -957,7 +974,17 @@ export function surfaceTonesAt(
 		const patch = textureAt(x, y, paint.patchM, pixelM, INKED.patchAt, INKED.slowLayers);
 		inkedTones = {
 			ink,
-			hatch: shadowHatch(source, look, inked.hatch, x, y, deep, pixelM),
+			// Half of a spire is in deep shade: hatched under snow, it read as black patches with pale specks.
+			hatch: shadowHatch(
+				source,
+				look,
+				inked.hatch,
+				x,
+				y,
+				deep,
+				pixelM,
+				INKED.evenInSnow * snowLit * canopy,
+			),
 			warm: Math.max(0, patch),
 			cool: Math.max(0, -patch),
 			stroke: paint.strength * stroke,
@@ -972,8 +999,8 @@ export function surfaceTonesAt(
 		cold,
 		hot,
 		snow: lying,
-		snowOnTrees: lying * canopy,
-		snowLit: snow.opacity > 0 ? clamp01(LIT.bySnow * fallen) : 0,
+		snowOnTrees: Math.min(1, lying * canopy * dusted),
+		snowLit,
 		wet: wetness * (1 - tint),
 		tint,
 		canopy,
@@ -1109,7 +1136,10 @@ function forestInk(
 	return ink;
 }
 
-/** Hatching where shadow is deep, and crossed where it is deeper, on the page as the ground is drawn there. */
+/**
+ * Hatching where shadow is deep, and crossed where it is deeper, on the page as the ground is drawn
+ * there: `even` of the way as the tone it averages, and the rest as lines.
+ */
 function shadowHatch(
 	source: HeightSource,
 	look: TerrainLook,
@@ -1118,19 +1148,22 @@ function shadowHatch(
 	y: number,
 	deep: number,
 	pixelM: number,
+	even: number,
 ): number {
 	const dark = clamp01((deep - hatch.from) / (1 - hatch.from));
 	if (dark <= 0) return 0;
 	const pageY = y - source.heightAt(x, y) * look.liftPerM;
 	const weightOf = (amount: number) =>
 		hatch.least + (hatch.most - hatch.least) * smooth(amount / hatch.softness);
-	const first = hatchAt(x, pageY, hatch, hatch.across, weightOf(dark), 0, pixelM);
 	const deeper = clamp01((deep - hatch.crossFrom) / (1 - hatch.crossFrom));
-	if (deeper <= 0) return first;
-	return Math.max(
-		first,
-		hatchAt(x, pageY, hatch, hatch.crossAcross, weightOf(deeper), INKED.crossAt, pixelM),
+	const first = weightOf(dark);
+	const crossed = deeper > 0 ? weightOf(deeper) : 0;
+	const tone = Math.max(first, crossed);
+	const lines = Math.max(
+		hatchAt(x, pageY, hatch, hatch.across, first, 0, pixelM),
+		crossed > 0 ? hatchAt(x, pageY, hatch, hatch.crossAcross, crossed, INKED.crossAt, pixelM) : 0,
 	);
+	return mix(lines, tone, even);
 }
 
 /**
@@ -1215,7 +1248,7 @@ export function surfaceRaster(
 	/**
 	 * Tones whose color follows the climate, each set for a pixel's wetness and warmth: from a
 	 * dry color to a soaked one, the soaked one a hot climate's in the heat, and all of it a
-	 * cold climate's in the cold.
+	 * cold climate's in the cold. A cold tree strays from that as far as a mild one from its own.
 	 */
 	const canopy: [number, number, number] = [0, 0, 0];
 	const flat: [number, number, number] = [0, 0, 0];
@@ -1290,10 +1323,12 @@ export function surfaceRaster(
 				}
 				for (const { rgb, dry, wet, cold, hot, climate } of byClimate) {
 					const by = climate ? at[climate] : at;
+					const stray = climate ? at[climate].cold * at[climate].stray : 0;
 					for (let channel = 0; channel < rgb.length; channel++) {
 						const soaked = mix(wet[channel] ?? 0, hot[channel] ?? 0, by.hot);
-						const mild = mix(dry[channel] ?? 0, soaked, by.wetness);
-						rgb[channel] = mix(mild, cold[channel] ?? 0, by.cold);
+						const parched = dry[channel] ?? 0;
+						const mild = mix(parched, soaked, by.wetness);
+						rgb[channel] = mix(mild, cold[channel] ?? 0, by.cold) + stray * (soaked - parched);
 					}
 				}
 				for (const tone of tones) {

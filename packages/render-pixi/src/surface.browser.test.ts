@@ -121,6 +121,13 @@ const tropics: ClimateField = {
 	key: 'test tropics',
 };
 
+/** The same rain where it is cold all over, at every height. */
+const tundra: ClimateField = {
+	...rain,
+	warmth: new Float32Array(RAIN_CELLS * RAIN_CELLS).fill(0),
+	key: 'test tundra',
+};
+
 const hex: Record<string, string> = {
 	paper: '#fdfcfa',
 	'land-wet': '#4f9a5c',
@@ -825,6 +832,19 @@ describe('the surface shader', () => {
 		}
 	});
 
+	it('shades trees under snow in the even tone of their hatching, as the reference does', async () => {
+		const print = { ...look(0), hardness: 1 };
+		const snowy: TerrainLook = {
+			...print,
+			inked: INKED_LOOK,
+			canopy: { ...print.canopy, relief: 2 },
+			snow: { ...print.snow, opacity: 0.9, onTrees: 0.5 },
+		};
+		const expected = reference(snowy, 'covered', tundra);
+		const actual = await drawn(snowy, 'covered', tundra);
+		expect(mismatchShare(actual, expected, TOLERANCE * 2)).toBeLessThanOrEqual(INKED_EDGE_SHARE);
+	});
+
 	it('draws the open sea under the tiles in the same strokes as an inked tile’s own water', async () => {
 		const print = {
 			...look(0),
@@ -1011,11 +1031,30 @@ describe('the surface shader', () => {
 		);
 	});
 
-	it('lays snow under the trees and over low ground, as the reference does', async () => {
+	it('lays snow under the trees, unevenly on them and over low ground, as the reference does', async () => {
 		const plain = look(0);
-		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
+		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9, onTrees: 0.5 } };
 		const actual = await drawn(snowy, 'covered', climates);
 		const expected = reference(snowy, 'covered', climates);
+		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('colors each tree of a cold forest a little off the next one, as the reference does', async () => {
+		const plain = look(0);
+		// Dry leaves far from soaked ones in color, and no light on them: only a tree's own color tells it.
+		const terrain: TerrainLook = {
+			...plain,
+			canopy: { ...plain.canopy, dry: plain.snow.color, opacity: 1, relief: 0 },
+		};
+		const even: TerrainLook = {
+			...terrain,
+			canopy: { ...terrain.canopy, dry: terrain.canopy.color },
+		};
+		const expected = reference(terrain, 'covered', tundra);
+		expect(compare(expected, reference(even, 'covered', tundra), 0).worst).toBeGreaterThan(
+			TEXTURE_DIFFERS_BY,
+		);
+		const actual = await drawn(terrain, 'covered', tundra);
 		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
 	});
 

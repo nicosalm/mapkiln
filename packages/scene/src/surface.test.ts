@@ -25,6 +25,7 @@ import {
 	surfaceRaster,
 	surfaceTonesAt,
 	treeClimate,
+	treeSnow,
 } from './surface';
 import { FIELDS, fieldTonesAt } from './worked-ground';
 
@@ -1108,6 +1109,31 @@ describe('what the climate does to trees, low ground, snow and water', () => {
 		expect(redOf(HOT_AT, 0)).toBeGreaterThan(redOf(HOT_AT, 1) + 20);
 	});
 
+	// Regression: every tree of a cold climate had one color, and only the snow told them apart.
+	it('gives each tree a color a little off the next one’s, in the cold as far as in a mild climate', () => {
+		const TREES = 60;
+		const unlit: TerrainLook = { ...coverOnly, canopy: { ...coverOnly.canopy, relief: 0 } };
+		const { grainM } = unlit.canopy;
+		/** How far apart the reds of these trees lie, each read at the middle of its crown. */
+		const spreadAt = (warmth: number) => {
+			const forest = groundSource(
+				[tile(() => 0, FAR_INLAND, { canopy: 1 })],
+				undefined,
+				climate(warmth, 0.5),
+			);
+			const reds = Array.from({ length: TREES }, (_, k) => {
+				const mound = moundAt((k % 10) + 0.5, Math.floor(k / 10) + 0.5);
+				const [x, y, half] = [mound.x * grainM, mound.y * grainM, grainM / 100];
+				const middle = { minX: x - half, minY: y - half, maxX: x + half, maxY: y + half };
+				return surfaceRaster(forest, unlit, palette, middle, 1, 1)[0] ?? 0;
+			});
+			return Math.max(...reds) - Math.min(...reds);
+		};
+		const mild = spreadAt((COOL_AT + WARM_AT) / 2);
+		expect(mild).toBeGreaterThan(5);
+		expect(Math.abs(spreadAt(COLD_AT) - mild)).toBeLessThanOrEqual(2);
+	});
+
 	describe('snow on steep ground', () => {
 		const SHED = 0.6;
 		const shedding: TerrainLook = { ...look, snow: { ...look.snow, opacity: 1, shed: SHED } };
@@ -1539,6 +1565,14 @@ describe('the trees of a forest', () => {
 			}
 			expect(new Set(own).size).toBeGreaterThan(100);
 		}
+	});
+
+	it('hold more or less of the snow than one another, by no more than a set share, and as much together', () => {
+		const held = mounds.map(treeSnow);
+		expect(Math.min(...held)).toBeGreaterThanOrEqual(1 - GRAIN.snowStray);
+		expect(Math.max(...held)).toBeLessThanOrEqual(1 + GRAIN.snowStray);
+		expect(new Set(held).size).toBeGreaterThan(100);
+		expect(held.reduce((sum, each) => sum + each, 0) / held.length).toBeCloseTo(1, 1);
 	});
 });
 
