@@ -65,7 +65,7 @@ test('the wheel over the landing page’s map scrolls the page, and zooms the ma
 test('the landing page’s editor opens though the analytics server never answers', async ({
 	page,
 }) => {
-	await page.route('https://rybbit.salm.dev/**', () => {});
+	await page.route('https://stats.mapkiln.com/**', () => {});
 	await openLanding(page, 'commit');
 });
 

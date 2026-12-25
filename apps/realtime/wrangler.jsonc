@@ -33,7 +33,7 @@
 			"vars": {
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"APP_URL": "https://mapkiln-web-preview.nicosalm.workers.dev",
-				"ERROR_REPORTS_DSN": "https://cc461870833d42f2b020f0f24898844c@glitchtip.salm.dev/1",
+				"ERROR_REPORTS_DSN": "https://cc461870833d42f2b020f0f24898844c@errors.mapkiln.com/1",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
 				"ALLOWED_ORIGINS": "https://mapkiln-web-preview.nicosalm.workers.dev",
 				"DOC_LIMIT_BYTES": 16000000,
