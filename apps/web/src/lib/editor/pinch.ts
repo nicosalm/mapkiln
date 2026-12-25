@@ -1,5 +1,8 @@
 import type { Point } from './view';
 
+/** How a pointer event names a finger. */
+export const TOUCH = 'touch';
+
 /** What two fingers did since they last moved: their middle travelled, and their spread grew by `factor`. */
 export interface PinchStep {
 	from: Point;

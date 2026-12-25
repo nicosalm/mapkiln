@@ -11,7 +11,7 @@
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
 	import { isControl, keepsKey } from '#lib/editor/key-guards.js';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
-	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
+	import { AREA_OPTION_KEYS, PLAIN_ZOOM_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { toolById } from '#lib/editor/tools.js';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
@@ -86,6 +86,8 @@
 				[SHORTCUTS.redo]: run(() => editor.redo(), held),
 				[SHORTCUTS.zoomIn]: run(() => editor.zoomIn(), held),
 				[SHORTCUTS.zoomOut]: run(() => editor.zoomOut(), held),
+				...Object.fromEntries(PLAIN_ZOOM_KEYS.in.map((key) => [key, run(() => editor.zoomIn(), held)])),
+				...Object.fromEntries(PLAIN_ZOOM_KEYS.out.map((key) => [key, run(() => editor.zoomOut(), held)])),
 				[SHORTCUTS.fit]: run(() => editor.fitWorld()),
 			},
 			{ ignore: (event) => event.isComposing },

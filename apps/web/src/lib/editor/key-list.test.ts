@@ -1,7 +1,7 @@
 import { DEFAULT_CONTENT_PACK } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { keyGroups } from './key-list';
-import { SHORTCUTS } from './shortcuts';
+import { PLAIN_ZOOM_KEYS, SHORTCUTS } from './shortcuts';
 import { STAGES } from './stages';
 import { TOOLS } from './tools';
 
@@ -19,6 +19,14 @@ describe('the list of the editor’s keys', () => {
 			...Object.values(SHORTCUTS),
 		];
 		expect(handled.filter((binding) => !listed.has(binding))).toEqual([]);
+	});
+
+	it('names the plain keys that zoom, whether or not the world can be edited', () => {
+		for (const editing of [true, false]) {
+			const view = keyGroups(DEFAULT_CONTENT_PACK, editing).find(({ id }) => id === 'view');
+			const plain = view?.entries.flatMap((entry) => (entry.plain ? [entry.plain] : []));
+			expect(plain).toEqual([PLAIN_ZOOM_KEYS.in[0], PLAIN_ZOOM_KEYS.out[0]]);
+		}
 	});
 
 	it('says what each key does once in a group, and names a key for each', () => {

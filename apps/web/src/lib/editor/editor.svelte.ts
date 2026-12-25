@@ -103,7 +103,13 @@ import {
 	type WorldSetting,
 	worldConfig,
 } from '@map/packs';
-import { LABEL_LEGIBILITY, labelCapM, labelCovers, labelShown } from '@map/render-pixi';
+import {
+	type HeldLabel,
+	LABEL_LEGIBILITY,
+	labelCapM,
+	labelCovers,
+	labelShown,
+} from '@map/render-pixi';
 import {
 	type Bounds,
 	FLAG,
@@ -139,6 +145,7 @@ import {
 	CLICK_SLOP_PX,
 	DEFAULT_ROUGHNESS,
 	DOUBLE_CLICK_MS,
+	FINGER_REACH_PX,
 	GRID_DOT_FADE_START_PX,
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
@@ -448,6 +455,9 @@ const MAP_NOT_DRAWN = {
 const FIRST_REALM_COLOR = 1;
 const HALF = 0.5;
 const FULL_TURN = Math.PI * 2;
+/** Round a finger's tap, things are looked for on this many rings, at this many points of each. */
+const FINGER_RINGS = 4;
+const FINGER_SIDES = 12;
 /** The canvas's size until it is measured. */
 const UNMEASURED: Viewport = { widthPx: 1, heightPx: 1 };
 /** The round a sea's reach is drawn as, while its handle is dragged, has this many sides. */
@@ -775,6 +785,8 @@ export class Editor {
 	 * it, and a click waiting to go under the selection by another selection, tool or stage.
 	 */
 	#asked = 0;
+	/** The question of the last click that a double click ended with, which does not go under the selection. */
+	#doubled = 0;
 	/** Whether the outline of what is named is showing, in the stage it belongs to. */
 	#outlineOpen = $state(true);
 	/** Whether the outline is open. Shutting it, by any of its ways, shuts the Details beside it. */
@@ -2081,7 +2093,7 @@ export class Editor {
 	});
 
 	/** The names drawn outside the overview. They appear in turn, and names of places are enlarged to be read. */
-	readonly names: readonly LabelItem[] = $derived.by(() => {
+	readonly names: readonly HeldLabel[] = $derived.by(() => {
 		const { marks = [], terrain, overview = [] } = this.scene ?? {};
 		return readableNames(this.#setNames, {
 			faces: this.faces,
@@ -2141,7 +2153,39 @@ export class Editor {
 			if (!labelCovers(label, face, liftPerM, page)) continue;
 			if (labelShown(label, face, this.pixelsPerMeter) > 0) return label;
 		}
-		return undefined;
+		return this.#flagNameAt(page);
+	}
+
+	/** The name of the realm whose flag a point of the page is on: a flag stands for its realm as the name does. */
+	#flagNameAt({ x, y }: Point): LabelItem | undefined {
+		if (!this.overviewShown) return undefined;
+		const flag = this.overviewFlags.find(
+			({ box }) => x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY,
+		);
+		return flag && this.nameLabel(flag.id);
+	}
+
+	/**
+	 * The point of the page that a finger's tap means: the tap itself where it is on a piece, a name or
+	 * a mark, or else the nearest point that is, within a finger's reach. Marks have no names to be
+	 * told by in the overview, so there a tap has to be on one.
+	 */
+	underFinger(page: Point): Point {
+		const isOnThing = (at: Point) =>
+			this.pieces.at(at) !== undefined ||
+			this.labelAt(at) !== undefined ||
+			(!this.overviewShown && this.markAt(at, false) !== undefined);
+		if (isOnThing(page)) return page;
+		const reachM = FINGER_REACH_PX / this.pixelsPerMeter;
+		for (let ring = 1; ring <= FINGER_RINGS; ring++) {
+			const radiusM = (reachM * ring) / FINGER_RINGS;
+			for (let side = 0; side < FINGER_SIDES; side++) {
+				const turn = (side / FINGER_SIDES) * FULL_TURN;
+				const at = { x: page.x + Math.cos(turn) * radiusM, y: page.y + Math.sin(turn) * radiusM };
+				if (isOnThing(at)) return at;
+			}
+		}
+		return page;
 	}
 
 	/**
@@ -2301,7 +2345,7 @@ export class Editor {
 	 * The labels of what is selected, each of a long line's: they are lit with its outline, and
 	 * large enough to read at any magnification, where the overview leaves the name out too.
 	 */
-	readonly chosenLabels: readonly LabelItem[] = $derived.by(() => {
+	readonly chosenLabels: readonly HeldLabel[] = $derived.by(() => {
 		const id = this.selectedId ?? this.#selectedRoute?.entityId;
 		if (id === undefined || this.#inHand.includes(id) || !stagePoints(this.#stage)) return [];
 		const own = ({ provenance }: LabelItem) => provenance[0] === id;
@@ -2317,7 +2361,7 @@ export class Editor {
 	});
 
 	/** A label large enough to read, whatever it names. */
-	#readable(label: LabelItem): LabelItem {
+	#readable(label: LabelItem): HeldLabel {
 		return readable(label, this.faces, this.#nameStep);
 	}
 
@@ -2538,7 +2582,7 @@ export class Editor {
 			return;
 		}
 		await new Promise((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS));
-		if (asked !== this.#asked) return;
+		if (asked !== this.#asked || asked === this.#doubled) return;
 		this.take(found, selected + 1 < found.length ? selected + 1 : 0);
 	}
 
@@ -3185,7 +3229,7 @@ export class Editor {
 	}
 
 	/** Labels drawn over the map that are not on it, or not yet: a name in hand, where it would stand. */
-	get previewLabels(): readonly LabelItem[] {
+	get previewLabels(): readonly HeldLabel[] {
 		return (this.nameHold?.hold?.labels ?? []).map((label) => this.#readable(label));
 	}
 
@@ -3193,7 +3237,7 @@ export class Editor {
 	 * The labels of the bar's name while the map has no room for it, where it would stand put by
 	 * hand: drawn faded, to be taken in hand and put there or elsewhere.
 	 */
-	readonly crowdedLabels: readonly LabelItem[] = $derived.by(() => {
+	readonly crowdedLabels: readonly HeldLabel[] = $derived.by(() => {
 		const crowded = this.crowded;
 		if (!crowded || crowded.id !== this.barName?.id) return [];
 		return crowded.labels.map((label) => this.#readable(label));
@@ -4053,6 +4097,15 @@ export class Editor {
 
 	zoomIn(): void {
 		this.zoomBy(ZOOM_STEP);
+	}
+
+	/**
+	 * Zooms in on a point of the canvas, for a double click where nothing can be renamed. What the
+	 * clicks selected stays selected, and they do not go on to what lies under it.
+	 */
+	zoomInAt(screen: Point): void {
+		this.#doubled = this.#asked;
+		this.zoomBy(ZOOM_STEP, screen);
 	}
 
 	zoomOut(): void {

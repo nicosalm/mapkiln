@@ -4,7 +4,13 @@
 // that does.
 import type { ContentPack } from '@map/packs';
 import { ROUND_OUT_LABEL } from './round-out-words';
-import { AREA_OPTION_KEYS, keyCap, SHORTCUTS, type ShortcutAction } from './shortcuts';
+import {
+	AREA_OPTION_KEYS,
+	keyCap,
+	PLAIN_ZOOM_KEYS,
+	SHORTCUTS,
+	type ShortcutAction,
+} from './shortcuts';
 import { STAGES, type StageId } from './stages';
 import { type ToolDef, toolLabel, toolsOf } from './tools';
 
@@ -18,6 +24,8 @@ export interface KeyEntry {
 	binding?: string;
 	/** Keys the map answers to, named in a few words (`keyCap`), where they are no binding. */
 	keys?: string;
+	/** A single key that does the same as the binding. */
+	plain?: string;
 }
 
 export interface KeyGroup {
@@ -57,8 +65,8 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 		id: 'view',
 		label: 'View',
 		entries: [
-			bound('Zoom in', 'zoomIn'),
-			bound('Zoom out', 'zoomOut'),
+			{ ...bound('Zoom in', 'zoomIn'), plain: PLAIN_ZOOM_KEYS.in[0] },
+			{ ...bound('Zoom out', 'zoomOut'), plain: PLAIN_ZOOM_KEYS.out[0] },
 			bound('Fit world', 'fit'),
 			bound('Show or change the grid', 'grid'),
 			{ label: 'Pan while held', keys: keyCap('Space') },

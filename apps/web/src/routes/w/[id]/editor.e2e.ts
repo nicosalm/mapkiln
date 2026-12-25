@@ -1270,14 +1270,17 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await page.mouse.click(cx + WEST_PX, cy + IN_FOREST_PX);
 	await expect(row).toHaveAttribute('aria-current', 'true');
 
-	// Closer in, a double click on its name types none, and a drag from its name moves the map
-	// and leaves the name where it is. Its ink is found by how dark it is, so not while it is lit.
+	// Closer in, a double click on its name types none and zooms in, and a drag from its name moves the
+	// map and leaves the name where it is. Its ink is found by how dark it is, so not while it is lit.
 	await page.keyboard.press('Escape');
 	await zoomAbout(page, { x: cx, y: cy }, ZOOMS_TO_READ_A_NAME);
 	const zoomed = ZOOM_STEP ** ZOOMS_TO_READ_A_NAME;
 	await page.mouse.move(cx, cy + PARK_BELOW_PX);
 	const ink = await drawnNameAbout(page, canvas, { x: cx + WEST_PX * zoomed, y: cy });
+	const zoom = page.getByRole('button', { name: /×, Fit world/ });
+	const before = (await zoom.textContent()) ?? '';
 	await page.mouse.dblclick(ink.x, ink.y);
+	await expect(zoom).not.toHaveText(before);
 	await expect(page.locator('[data-name-field]')).toHaveCount(0);
 	await page.mouse.move(ink.x, ink.y);
 	await page.mouse.down();

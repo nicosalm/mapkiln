@@ -76,6 +76,13 @@ export const CLICK_SLOP_PX = 4;
  * no longer, and one that comes renames what it is on, so the step is never seen.
  */
 export const DOUBLE_CLICK_MS = 500;
+/** A finger's second tap may land this far from its first and still make a double tap. */
+export const DOUBLE_TAP_PX = 30;
+/**
+ * A tap that misses every name, mark and piece means the nearest within this far of it, so the
+ * smallest can be hit in a circle about 44 pixels across, as a button for a finger is.
+ */
+export const FINGER_REACH_PX = 16;
 /** The keyboard's pointer moves this far a key press, and this far with Shift held. */
 export const KEY_POINTER_STEP_PX = 16;
 export const KEY_POINTER_LEAP_PX = 96;

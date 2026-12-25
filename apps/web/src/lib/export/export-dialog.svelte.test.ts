@@ -80,13 +80,13 @@ describe('the export dialog', () => {
 		await expect.element(page.getByRole('heading', { name: 'Export image' })).toBeVisible();
 		const fourK = page.getByRole('radio', { name: '4K' });
 		await expect.element(fourK).toHaveAttribute('aria-checked', 'true');
-		await expect.element(page.getByText('4096 × 2048 px')).toBeVisible();
+		await expect.element(page.getByText('4096 × 4096 px')).toBeVisible();
 		(fourK.element() as HTMLElement).focus();
 		await userEvent.keyboard('{ArrowRight}{Enter}');
 		await expect
 			.element(page.getByRole('radio', { name: '8K' }))
 			.toHaveAttribute('aria-checked', 'true');
-		await expect.element(page.getByText('8192 × 4096 px')).toBeVisible();
+		await expect.element(page.getByText('8192 × 8192 px')).toBeVisible();
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
 	});
@@ -117,7 +117,7 @@ describe('the export dialog', () => {
 		editor.viewport = { widthPx: 900, heightPx: 600 };
 		await expect.element(page.getByRole('radio', { name: 'Land' })).toBeChecked();
 		const land = await previewed();
-		expect(land.aspect).toBeCloseTo(2, 1);
+		expect(land.aspect).toBeCloseTo(1, 1);
 		await page.getByRole('radio', { name: 'Current view' }).click();
 		const view = await previewed(land.address);
 		expect(view.aspect).toBeCloseTo(900 / 600, 1);
@@ -145,7 +145,7 @@ describe('the export dialog', () => {
 		await userEvent.keyboard('{Enter}');
 		(eightK.element() as HTMLElement).click();
 		await expect.element(fourK).toHaveAttribute('aria-checked', 'true');
-		await expect.element(page.getByText('4096 × 2048 px')).toBeVisible();
+		await expect.element(page.getByText('4096 × 4096 px')).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Export' })).toBeEnabled();
 		await previewed();
 		const options = { rules: { region: { enabled: false } } };

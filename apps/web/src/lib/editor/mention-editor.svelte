@@ -11,8 +11,10 @@
 	import type { CommandRootApi } from '#lib/components/ui/command/command.svelte';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import { FLAT_FOCUS, PANEL } from '../styles/surfaces.js';
+	import { otherNameOf } from './details';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
+	import FoundName from './found-name.svelte';
 	import { capitalized } from './names';
 	import { byText } from './text-order';
 
@@ -69,6 +71,7 @@
 			.map((entity) => ({
 				id: entity.id,
 				name: entity.name,
+				otherName: otherNameOf(editor.content, entity),
 				noun: capitalized(editor.nounOfEntity(entity)),
 			})),
 	);
@@ -287,10 +290,7 @@
 				<Command.List id={listId}>
 					{#each offered as each (each.id)}
 						<Command.Item id={optionId(each.id)} value={each.id} onSelect={() => mention(each.id)}>
-							<span class="flex min-w-0 items-baseline gap-2">
-								<span class="truncate font-medium">{each.name}</span>
-								<span class="text-fg-muted shrink-0 text-xs">{each.noun}</span>
-							</span>
+							<FoundName found={each} typed={typed ?? ''} />
 						</Command.Item>
 					{/each}
 				</Command.List>

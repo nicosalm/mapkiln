@@ -50,7 +50,7 @@
 	import { SAVED_WORDS, savedWhere, savedWords } from '#lib/editor/save-words.js';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
-	import { AREA_OPTION_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
+	import { AREA_OPTION_KEYS, PLAIN_ZOOM_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { panelOf } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
@@ -566,6 +566,8 @@
 				[SHORTCUTS.redo]: run((editor) => editor.redo(), held),
 				[SHORTCUTS.zoomIn]: run((editor) => editor.zoomIn(), held),
 				[SHORTCUTS.zoomOut]: run((editor) => editor.zoomOut(), held),
+				...Object.fromEntries(PLAIN_ZOOM_KEYS.in.map((key) => [key, run((editor) => editor.zoomIn(), held)])),
+				...Object.fromEntries(PLAIN_ZOOM_KEYS.out.map((key) => [key, run((editor) => editor.zoomOut(), held)])),
 				[SHORTCUTS.fit]: run((editor) => editor.fitWorld()),
 				[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1), held),
 				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),

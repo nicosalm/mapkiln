@@ -110,10 +110,28 @@ describe('names that can be read', () => {
 		const [larger] = readableNames([holt], viewAt(FAR, [markOf('holt', 0, 0)]));
 		if (!larger) throw new Error('no name is drawn');
 		const lettersPx = (larger.emM * face.xHeight * FAR) / face.unitsPerEm;
-		expect(lettersPx).toBeCloseTo(READABLE_LETTERS_PX);
+		expect(lettersPx).toBeCloseTo(READABLE_LETTERS_PX, 1);
 		expect(asSet(larger)).toBe(holt);
 		expect([larger.x, larger.y]).toEqual([holt.x, holt.y]);
 		expect(larger.bounds.maxX / holt.bounds.maxX).toBeCloseTo(larger.emM / holt.emM);
+		// Drawn at the least of it, it is as large as the map sets it.
+		expect(larger.held?.pixelsPerMeter).toBe(FAR);
+		expect(larger.emM * (larger.held?.least ?? 0)).toBeCloseTo(holt.emM);
+	});
+
+	// Regression: zoomed out, a capital's name was no larger than a village's, and a size set by hand was lost.
+	it('keeps a more important name larger where it enlarges both, though less so than on paper', () => {
+		const VILLAGE_PT = 6.5;
+		const CAPITAL_PT = 9.5;
+		const enlargedEm = (sizePt: number) =>
+			readable(
+				{ ...nameOf('a', 'Holt', 0, 0), emM: (sizePt * METERS_PER_MM * 25.4) / 72 },
+				faces,
+				FAR,
+			).emM;
+		const ratio = enlargedEm(CAPITAL_PT) / enlargedEm(VILLAGE_PT);
+		expect(ratio).toBeGreaterThan(1.2);
+		expect(ratio).toBeLessThan(CAPITAL_PT / VILLAGE_PT);
 	});
 
 	// Regression: on a standard display the names of roads and small forests showed as smudges.

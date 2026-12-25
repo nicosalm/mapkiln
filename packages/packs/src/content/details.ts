@@ -12,6 +12,8 @@ export interface DetailField {
 	targets?: readonly string[];
 	/** Shown on the thing such a field names: everything that names it so, under this heading. */
 	inverse?: string;
+	/** Holds another name of the thing, which a search by name finds as well. */
+	isName?: true;
 }
 
 export interface DetailFields {

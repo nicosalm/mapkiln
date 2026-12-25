@@ -1,7 +1,7 @@
 // The map is drawn when something on it changes, and only then: a frame of a large map is the most
 // work the page does, and a pointer moves sixty times a second.
 import '../../routes/layout.css';
-import { placePiece } from '@map/doc';
+import { placePiece, placePoint } from '@map/doc';
 import { MapRenderer } from '@map/render-pixi';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -10,6 +10,7 @@ import type { Presence, RoomConnection } from '../sync/room-connection.svelte';
 import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
+import { durationMs } from '../theme/duration';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import type { Point } from './view';
@@ -158,6 +159,30 @@ describe('the map while it is zoomed', () => {
 		expect(overlay).not.toHaveBeenCalled();
 		wheel({ deltaY: -120, ctrlKey: true });
 		await expect.poll(() => overlay.mock.lastCall?.[0].measure).toEqual(editor.measurement);
+	});
+});
+
+describe('the names of the map', () => {
+	// Regression: names that appear in turn popped onto the map, where the zoomed-out names fade.
+	it('fade where a zoom changes them, and are there at once after an edit', async () => {
+		const world = testWorld();
+		placePoint(world.session, {
+			entityId: 'e_holt',
+			featureId: 'f_holt',
+			kind: 'settlement',
+			classId: 'village',
+			name: 'Holt',
+			at: { x: 0, y: 0 },
+		});
+		const editor = await shown({ world });
+		const set = vi.spyOn(MapRenderer.prototype, 'setNames');
+		onTestFinished(() => set.mockRestore());
+		// Far enough out that the village's name is enlarged to be read.
+		wheel({ deltaY: 240, ctrlKey: true });
+		await expect.poll(() => set.mock.lastCall?.[1]).toBe(durationMs('--duration-base'));
+		editor.paint(LAND, [square(LAND_HALF_M / 2)], CORRIDOR_M);
+		await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
+		await expect.poll(() => set.mock.lastCall?.[1]).toBe(0);
 	});
 });
 

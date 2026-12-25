@@ -5,6 +5,7 @@
 // road to Wick is "Holt to the Wick road", with up to `MOST_JOINS` roads without towns between.
 import type { RouteEnd, RouteFeature } from '@map/engine';
 import { capitalized, routeTitle } from './names';
+import { type DistanceUnits, formatDistance } from './scale';
 
 /** A road is known by this many of the towns it leads to at most: as a signpost shows the next. */
 const MOST_NAMES = 2;
@@ -183,4 +184,20 @@ function componentsWithTowns(
 		if (named) for (const member of members) reaches[member] = 1;
 	}
 	return reaches;
+}
+
+/** A route in words: what it is called, then what it is and how long, or only how long where it has no title. */
+export function routeWords(
+	{
+		title,
+		label,
+		noun,
+		lengthM,
+	}: { title?: string; label: string; noun: string; lengthM?: number },
+	units: DistanceUnits,
+): { text: string; note?: string } {
+	const length = lengthM === undefined ? undefined : formatDistance(lengthM, units);
+	if (title === undefined)
+		return { text: label, ...(length === undefined ? {} : { note: length }) };
+	return { text: title, note: length === undefined ? noun : `${noun}, ${length}` };
 }

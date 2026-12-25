@@ -39,6 +39,12 @@ export const SHORTCUTS = {
 
 export type ShortcutAction = keyof typeof SHORTCUTS;
 
+/**
+ * The keys that zoom without a modifier, as on other maps. A plus is typed with Shift on some
+ * keyboards, and the key it shares with the equals sign works without it.
+ */
+export const PLAIN_ZOOM_KEYS = { in: ['+', 'Shift++', '='], out: ['-'] } as const;
+
 /** Number keys pick a painting tool's options, in the order the options bar shows them. */
 export const AREA_OPTION_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 

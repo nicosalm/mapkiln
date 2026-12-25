@@ -6,10 +6,18 @@ import { byText } from './text-order';
 /** How many names a search lists at the most. */
 export const MOST_FOUND = 8;
 
+/** Another name of a thing, and the label of the field that holds it ("Also known as"). */
+export interface OtherName {
+	label: string;
+	name: string;
+}
+
 /** Something on the map a name can be found for. */
 export interface Findable {
 	id: string;
 	name: string;
+	/** What else it is called, which is searched as well. */
+	otherName?: OtherName;
 }
 
 /** How well a name answers what was typed, the best first. */
@@ -36,6 +44,29 @@ function matchOf(name: string, wanted: string): number | undefined {
 }
 
 /**
+ * How well a thing answers what was typed. A match in its other name counts for less than any
+ * match in its name.
+ */
+function answerOf({ name, otherName }: Findable, wanted: string): number | undefined {
+	const byName = matchOf(folded(name), wanted);
+	if (byName !== undefined || otherName === undefined) return byName;
+	const byOther = matchOf(folded(otherName.name), wanted);
+	return byOther === undefined ? undefined : byOther + Object.keys(MATCH).length;
+}
+
+/** What a list says of a thing that only its other name was found by, to show why it is listed. */
+export function otherNameFound(
+	typed: string,
+	{ name, otherName }: Omit<Findable, 'id'>,
+): string | undefined {
+	const wanted = folded(typed.trim());
+	if (wanted.length === 0 || !otherName || matchOf(folded(name), wanted) !== undefined)
+		return undefined;
+	if (matchOf(folded(otherName.name), wanted) === undefined) return undefined;
+	return `${otherName.label} ${otherName.name}`;
+}
+
+/**
  * The names that hold what was typed, the best answers first and then by name: none for
  * nothing typed. At most `most` are given.
  */
@@ -48,7 +79,7 @@ export function findNames<T extends Findable>(
 	if (wanted.length === 0) return [];
 	return among
 		.flatMap((each) => {
-			const match = matchOf(folded(each.name), wanted);
+			const match = answerOf(each, wanted);
 			return match === undefined ? [] : [{ each, match }];
 		})
 		.sort(
@@ -63,13 +94,14 @@ export function findNames<T extends Findable>(
 
 /**
  * Whether a thing answers what was typed, as a list being narrowed asks it: by its name, as a search
- * finds one, or by a word of what it is, from its start ("vil" for the villages). Nothing typed
- * leaves everything.
+ * finds one, by its other name, or by a word of what it is, from its start ("vil" for the villages).
+ * Nothing typed leaves everything.
  */
-export function answers(typed: string, name: string, kind: string): boolean {
+export function answers(typed: string, name: string, kind: string, otherName?: OtherName): boolean {
 	const wanted = folded(typed.trim());
 	if (wanted.length === 0) return true;
 	if (matchOf(folded(name), wanted) !== undefined) return true;
+	if (otherName && matchOf(folded(otherName.name), wanted) !== undefined) return true;
 	const match = matchOf(folded(kind), wanted);
 	return match !== undefined && match !== MATCH.inside;
 }

@@ -14,7 +14,7 @@
 	import FlagMark from './flag-mark.svelte';
 	import KeyedText from './keyed-text.svelte';
 	import { isSeeded, NAME_GROUPS, nounOf } from './names';
-	import { formatDistance } from './scale';
+	import { routeWords } from './route-titles';
 	import { keyCap, SHORTCUTS } from './shortcuts';
 	import { stageById } from './stages';
 	import ThingSummary from './thing-summary.svelte';
@@ -70,13 +70,7 @@
 		}
 		if (!top) return undefined;
 		const road = editor.routeListing(top.routeId);
-		if (road) {
-			// A route has no name: it is told by what it runs between, and by how far that is.
-			const length = road.lengthM === undefined ? [] : [formatDistance(road.lengthM, editor.units)];
-			return road.title === undefined
-				? { text: road.label, ...(length.length > 0 ? { note: length.join() } : {}) }
-				: { text: road.title, note: [road.noun, ...length].join(', ') };
-		}
+		if (road) return routeWords(road, editor.units);
 		const noun = nounOf(editor.content, top.thing);
 		const named = editor.entity(top.entityId);
 		return named ? { text: named.name, note: noun } : { text: `Name this ${noun}` };

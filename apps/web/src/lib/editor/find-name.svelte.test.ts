@@ -87,6 +87,22 @@ describe('finding a name', () => {
 		await expect.element(page.getByText('No names match “ash”.')).toBeVisible();
 	});
 
+	// Regression: Details ask what else a thing is known as, and Find said that nothing matched it.
+	it('finds a thing by what else it is known as, and shows that name', async () => {
+		const { editor, elder } = await shown();
+		expect(editor.saveDetails(elder, { fields: { aka: { text: 'The Dim Halls' } } })).toBe(true);
+		await findButton().click();
+		await userEvent.type(field(), 'dim');
+		await expect
+			.element(option('Elderwood'))
+			.toHaveTextContent('Elderwood Forest Also known as The Dim Halls');
+		await userEvent.clear(field());
+		await userEvent.type(field(), 'elder');
+		await expect.element(option('Elderwood')).toHaveTextContent('Elderwood Forest');
+		await option('Elderwood').click();
+		expect(editor.selectedId).toBe(elder);
+	});
+
 	it('selects the name chosen and puts it in the middle of the map, from the keyboard', async () => {
 		const { editor, grey } = await shown();
 		// Close in on the west forest, which leaves the east one out of view.

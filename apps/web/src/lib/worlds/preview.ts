@@ -124,7 +124,7 @@ export function landInView(scene: Scene): Bounds | undefined {
 }
 
 /** The frame a world's picture puts round its land (`previewBounds`); nothing while there is no land. */
-export function landFrame(scene: Scene): Bounds | undefined {
+function landFrame(scene: Scene): Bounds | undefined {
 	const land = landOf(scene);
 	if (!land) return undefined;
 	const { extent } = scene;

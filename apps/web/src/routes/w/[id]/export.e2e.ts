@@ -11,7 +11,7 @@ import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 const NAME = 'Exported isles';
 const PNG_WIDTH_AT = 16;
 const PNG_HEIGHT_AT = 20;
-const TWO_K = { width: 2048, height: 1024 };
+const TWO_K_PX = 2048;
 
 /** The archipelago's land, relief and cover with its settlements, as a world file. */
 function archipelagoFile(): Uint8Array {
@@ -78,16 +78,15 @@ test('exports the map as an image of the size chosen and as an SVG document', as
 	await page.getByRole('menuitem', { name: 'Export image...' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Export image' });
 	await dialog.getByRole('radio', { name: '2K' }).click();
-	await expect(dialog.getByText(`${TWO_K.width} × ${TWO_K.height} px`)).toBeVisible();
+	// The picture has the shape of the land.
+	const size = dialog.getByText(new RegExp(`^${TWO_K_PX} × \\d+ px$`));
+	const [width, height] = (await size.textContent())?.match(/\d+/g)?.map(Number) ?? [];
 	let downloading = page.waitForEvent('download', { timeout: 120_000 });
 	await dialog.getByRole('button', { name: 'Export' }).click();
 	const image = await downloading;
 	expect(image.suggestedFilename()).toBe(`${NAME}.png`);
 	const png = new DataView((await readFile(await image.path())).buffer);
-	expect([png.getUint32(PNG_WIDTH_AT), png.getUint32(PNG_HEIGHT_AT)]).toEqual([
-		TWO_K.width,
-		TWO_K.height,
-	]);
+	expect([png.getUint32(PNG_WIDTH_AT), png.getUint32(PNG_HEIGHT_AT)]).toEqual([width, height]);
 	await expect(dialog).toBeHidden();
 
 	await exportMenu.click();

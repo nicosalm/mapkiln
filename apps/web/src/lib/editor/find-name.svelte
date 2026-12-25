@@ -13,8 +13,10 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { PANEL, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
+	import { otherNameOf } from './details';
 	import type { Editor } from './editor.svelte';
 	import { findNames } from './find';
+	import FoundName from './found-name.svelte';
 	import { capitalized } from './names';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { ariaShortcut, SHORTCUTS } from './shortcuts';
@@ -34,6 +36,7 @@
 			.map((entity) => ({
 				id: entity.id,
 				name: entity.name,
+				otherName: otherNameOf(editor.content, entity),
 				// A hidden name is found too: it is set nowhere, and here is how it is shown again.
 				noun: `${capitalized(editor.nounOfEntity(entity))}${editor.labelOf(entity.id)?.hidden ? ', hidden' : ''}`,
 			})),
@@ -105,11 +108,7 @@
 		{/if}
 		{#each found as each (each.id)}
 			<Command.Item value={each.id} onSelect={() => go(each.id)}>
-				<!-- As its row in the outline reads: the name, and what it names beside it. -->
-				<span class="flex min-w-0 items-baseline gap-2">
-					<span class="truncate font-medium">{each.name}</span>
-					<span class="text-fg-muted shrink-0 text-xs">{each.noun}</span>
-				</span>
+				<FoundName found={each} {typed} />
 			</Command.Item>
 		{/each}
 	</Command.List>

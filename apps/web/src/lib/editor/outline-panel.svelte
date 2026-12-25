@@ -33,10 +33,10 @@
 	import WindowedRows from '../components/windowed-rows.svelte';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE, ROW_ICON } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
-	import { hasDetails } from './details';
+	import { hasDetails, otherNameOf } from './details';
 	import DetailsPanel from './details-panel.svelte';
 	import type { Editor, RouteListing } from './editor.svelte';
-	import { answers } from './find';
+	import { answers, otherNameFound } from './find';
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, goesWithName, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
 	import { byTitle, isOutlineOrder, KeptSort, keptOutlineOrder, type Listed, listedByDistance, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
@@ -167,7 +167,12 @@
 		entity: editor.entity(route.entityId),
 		route,
 	});
-	const rowFor = (item: OutlineItem): Row => (item.route ? routeRow(item.route) : nameRow(item.entity));
+	/** A row found by the other name of what it lists says that name, in place of what the thing is. */
+	function rowFor(item: OutlineItem): Row {
+		const row = item.route ? routeRow(item.route) : nameRow(item.entity);
+		const otherName = otherNameOf(editor.content, item.entity);
+		return { ...row, note: otherNameFound(typed, { name: row.title, otherName }) ?? row.note };
+	}
 
 	/** What an item is in a word, which a search finds it by as well as by its title. */
 	const kindOf = (item: OutlineItem) => (item.route ? item.route.noun : editor.nounOfEntity(item.entity));
@@ -209,7 +214,9 @@
 	});
 
 	const unplaced = $derived(
-		editor.unplaced.filter((entity) => answers(typed, entity.name, editor.nounOfEntity(entity))).toSorted(byName),
+		editor.unplaced
+			.filter((entity) => answers(typed, entity.name, editor.nounOfEntity(entity), otherNameOf(editor.content, entity)))
+			.toSorted(byName),
 	);
 	const names = $derived(
 		editor.entities.filter(
@@ -289,7 +296,12 @@
 		wanted.length === 0
 			? everySection
 			: everySection
-					.map((section) => ({ ...section, items: section.items.filter((item) => answers(typed, item.title, kindOf(item))) }))
+					.map((section) => ({
+						...section,
+						items: section.items.filter((item) =>
+							answers(typed, item.title, kindOf(item), otherNameOf(editor.content, item.entity)),
+						),
+					}))
 					.filter(({ items }) => items.length > 0),
 	);
 

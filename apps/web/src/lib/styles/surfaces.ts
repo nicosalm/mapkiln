@@ -81,6 +81,8 @@ export const MAP_SECOND_ROW = 'absolute top-16 left-1/2 -translate-x-1/2';
  */
 export const MAP_FOOT_ROW =
 	'absolute bottom-3 left-1/2 z-20 w-[min(44rem,calc(100%-32rem))] -translate-x-1/2 max-lg:bottom-16 max-lg:w-[calc(100%-1.5rem)]';
+/** The same strip along the head of the map, for what would cover something at the foot. */
+export const MAP_HEAD_ROW = `${MAP_TOP_ROW} z-20 w-[min(44rem,calc(100%-32rem))] max-lg:w-[calc(100%-1.5rem)]`;
 /**
  * Where a panel stands over the map: down the right, clear of the zoom controls, and over the
  * map, which comes after it in the page so that the Tab key reaches the panel first.

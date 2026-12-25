@@ -1,6 +1,6 @@
 // A world's map exported as an image or an SVG document (PLAN §5, Export): the part of the page
-// its card shows, its land with clear water round it, drawn by the arithmetic the screen's
-// shader runs. The surface is drawn in workers at once: an image's a band of rows at a time,
+// that was chosen (`areas.ts`), drawn by the arithmetic the screen's shader runs. The surface is
+// drawn in workers at once: an image's a band of rows at a time,
 // an SVG document's a few of its pieces at a time. What people put on the map is the SVG
 // backend's own vectors, drawn over an image's surface, so an image and an SVG document of the
 // same map agree.

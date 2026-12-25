@@ -2,7 +2,7 @@
 	import { type StrokeSample, type Summit, strokeShape } from '@map/engine';
 	import type { PieceArtSet } from '@map/pieces';
 	import { type Band, MapRenderer, type Outline } from '@map/render-pixi';
-	import type { ColorScheme } from '@map/scene';
+	import type { ColorScheme, Scene } from '@map/scene';
 	import { markReachM } from '@map/scene';
 	import { SITE } from '@map/shared';
 	import { FACE_STYLES, faceIdOf } from '@map/text';
@@ -17,6 +17,8 @@
 	import BendHandles from './bend-handles.svelte';
 	import {
 		CLICK_SLOP_PX,
+		DOUBLE_CLICK_MS,
+		DOUBLE_TAP_PX,
 		GHOST_MARK_ALPHA,
 		GHOST_NAME_ALPHA,
 		GRID_DOT_ALPHA,
@@ -42,12 +44,13 @@
 	import PeakBar from './peak-bar.svelte';
 	import PeakSizeHandle from './peak-size-handle.svelte';
 	import { pieceArt } from './piece-art';
-	import { Pinch } from './pinch';
+	import { Pinch, TOUCH } from './pinch';
 	import PointCue from './point-cue.svelte';
 	import ReachHandle from './reach-handle.svelte';
 	import { asSet } from './readable-names';
 	import RouteBar from './route-bar.svelte';
 	import { keyName, SHORTCUTS } from './shortcuts';
+	import TappedThing from './tapped-thing.svelte';
 	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
 	import { clearMiddle, type Point, panBy, screenToWorld, worldToScreen } from './view';
 
@@ -300,12 +303,29 @@
 	}
 
 	const pinch = new Pinch();
-	const TOUCH = 'touch';
+	/** Where a finger tapped what is selected. Nothing once the mouse is used. */
+	let tapped = $state.raw<Point>();
+	/** Where and when a finger last tapped the map, to tell a double tap. */
+	let lastTap: { at: Point; ms: number } | undefined;
+	/** When a double tap last zoomed in. Some browsers send a double click for it as well. */
+	let tappedTwiceMs = Number.NEGATIVE_INFINITY;
+
+	/** Whether a tap is the second of a double tap. */
+	function isSecondTap(at: Point, ms: number): boolean {
+		const first = lastTap;
+		const second =
+			first !== undefined &&
+			ms - first.ms <= DOUBLE_CLICK_MS &&
+			Math.hypot(at.x - first.at.x, at.y - first.at.y) <= DOUBLE_TAP_PX;
+		lastTap = second ? undefined : { at, ms };
+		return second;
+	}
 
 	function onPointerDown(event: PointerEvent): void {
 		byKeys = false;
 		if (!onMap(event)) return;
-		if (event.pointerType === TOUCH) {
+		if (event.pointerType !== TOUCH) tapped = undefined;
+		else {
 			// A second finger makes the two a pinch: what the first began is given up, as one gesture.
 			if (pinch.down(event.pointerId, localPoint(event))) {
 				cancelStroke();
@@ -512,9 +532,15 @@
 		}
 		if (drag.kind === 'point') {
 			drag = undefined;
+			if (event.pointerType === TOUCH && !editor.canEdit && isSecondTap(localPoint(event), event.timeStamp)) {
+				tappedTwiceMs = event.timeStamp;
+				editor.zoomInAt(localPoint(event));
+				return;
+			}
 			if (activeTool.peaks) void editor.peaks.click(worldPoint(event));
 			else if (activeTool.places) void editor.putPointAt(worldPoint(event), event.altKey);
 			else if (activeTool.stands) editor.putPieceAt(worldPoint(event));
+			else if (event.pointerType === TOUCH) void tap(localPoint(event));
 			else void editor.clickAt(worldPoint(event));
 			return;
 		}
@@ -533,6 +559,12 @@
 			return;
 		}
 		cancelStroke();
+	}
+
+	/** Selects what a finger tapped. */
+	async function tap(at: Point): Promise<void> {
+		await editor.clickAt(editor.underFinger(pageAt(at)));
+		tapped = at;
 	}
 
 	/** Gives up the press under way, and any stroke or route it draws; whether there was one. */
@@ -554,10 +586,17 @@
 	/**
 	 * A double click renames what it is on: a name set on the map, a settlement's or a site's
 	 * mark, and with Select whatever named thing lies uppermost there, though its name be too
-	 * small to draw.
+	 * small to draw. Where the world can only be viewed there is nothing to rename, and it zooms in,
+	 * as on other maps.
 	 */
 	function onDoubleClick(event: MouseEvent): void {
-		if (!onMap(event) || !(activeTool.points || activeTool.places || activeTool.stands) || !editor.canEdit) return;
+		if (!onMap(event)) return;
+		if (!editor.canEdit) {
+			const zoomedAlready = event.timeStamp - tappedTwiceMs <= DOUBLE_CLICK_MS;
+			if (!activeTool.measures && !zoomedAlready) editor.zoomInAt(localPoint(event));
+			return;
+		}
+		if (!(activeTool.points || activeTool.places || activeTool.stands)) return;
 		const page = pageAt(localPoint(event));
 		const named = editor.pieces.at(page) ?? (editor.labelAt(page) ?? editor.markAt(page))?.provenance[0];
 		if (named) editor.rename(named);
@@ -820,9 +859,16 @@
 		renderer?.setBackground(seaColor(scheme));
 	});
 
+	/** The scene that the names drawn last are of. */
+	let namedScene: Scene | undefined;
 	$effect(() => {
+		const { names, scene } = editor;
+		// Names that zooming brings or takes away fade, as the overview does. Those of an edit, and those
+		// the map opens with, are there at once.
+		const fades = scene === namedScene && untrack(() => opened);
 		// Before the scene is, so a new map is drawn once, with its own names.
-		renderer?.setNames(editor.names);
+		renderer?.setNames(names, fades ? durationMs('--duration-base') : 0);
+		namedScene = scene;
 	});
 
 	$effect(() => {
@@ -1140,6 +1186,7 @@
 		</div>
 	{/if}
 	<PointCue {editor} />
+	{#if !embedded}<TappedThing {editor} at={tapped} />{/if}
 	{#if keyPointer}
 		<div
 			class="border-focus-ring outline-surface pointer-events-none absolute z-10 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 outline-2"

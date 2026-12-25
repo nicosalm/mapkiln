@@ -6,7 +6,6 @@ import {
 	type Bounds,
 	type ColorRole,
 	type ColorScheme,
-	type LabelItem,
 	type LineItem,
 	type MarkItem,
 	type MarkShape,
@@ -21,7 +20,7 @@ import type { FaceSet } from '@map/text';
 import { AlphaFilter, Application, Container, Graphics, Ticker } from 'pixi.js';
 import 'pixi.js/filters';
 import { DotGrid } from './dot-grid';
-import { EVERY_SIZE, LabelRenderer } from './labels';
+import { EVERY_SIZE, type HeldLabel, LabelRenderer } from './labels';
 import { cutsOf, linePlaced, paintLines, paintStroke } from './lines';
 import { markPlaced, paintMark } from './marks';
 import { newGraphics, PARTS_ACROSS, Parts, type Placed } from './parts';
@@ -234,12 +233,12 @@ export class MapRenderer {
 	 */
 	private readonly labels = new LabelRenderer();
 	/** The labels drawn in place of the scene's own, if any. */
-	private names?: readonly LabelItem[];
+	private names?: readonly HeldLabel[];
 	/** The names whose labels are not drawn for now, by their entities' ids. */
 	private hiddenLabels: ReadonlySet<string> = new Set();
 	/** The labels of what is selected, over the same labels in the map's own ink, or in their place. */
 	private readonly chosenLabels = new LabelRenderer();
-	private chosen: { labels: readonly LabelItem[]; ink: string; halo: string } = {
+	private chosen: { labels: readonly HeldLabel[]; ink: string; halo: string } = {
 		labels: [],
 		ink: '',
 		halo: '',
@@ -249,7 +248,7 @@ export class MapRenderer {
 	 * one the map has no room for.
 	 */
 	private readonly previewLabels = new LabelRenderer();
-	private previewed: readonly LabelItem[] = [];
+	private previewed: readonly HeldLabel[] = [];
 	/** Fades the labels not on the map yet as one layer, so each glyph's halo and ink fade as one. */
 	private readonly previewFade = fade();
 	/** The sheet a print is laid on, flat over everything the map draws: its marks, then its words. */
@@ -378,7 +377,7 @@ export class MapRenderer {
 	 * name taken in hand, where letting it go would put it, or one the map has no room for,
 	 * faded to `alpha` where it would stand put by hand.
 	 */
-	setPreviewLabels(labels: readonly LabelItem[], alpha = 1): void {
+	setPreviewLabels(labels: readonly HeldLabel[], alpha = 1): void {
 		this.previewed = labels;
 		this.previewFade.alpha = alpha;
 		// A filter draws its layer apart first: none unless there is something to fade.
@@ -392,7 +391,7 @@ export class MapRenderer {
 	 * the names of what is selected. They are drawn even where `setHiddenLabels` leaves out the
 	 * same names, so a name can be drawn larger here in place of its label on the map.
 	 */
-	setChosenLabels(labels: readonly LabelItem[], ink: string, halo: string): void {
+	setChosenLabels(labels: readonly HeldLabel[], ink: string, halo: string): void {
 		this.chosen = { labels, ink, halo };
 		if (!this.scene || !this.palette) return;
 		this.drawChosenLabels(this.scene, this.palette);
@@ -409,10 +408,14 @@ export class MapRenderer {
 		this.redrawLabels();
 	}
 
-	/** Draws these labels in place of the scene's own until told otherwise, as the view zooms out. */
-	setNames(labels: readonly LabelItem[] | undefined): void {
+	/**
+	 * Draws these labels in place of the scene's own until told otherwise, as the view zooms. A name
+	 * that was not among the last ones takes `fadeMs` to appear, and one that no longer is takes as
+	 * long to disappear.
+	 */
+	setNames(labels: readonly HeldLabel[] | undefined, fadeMs = 0): void {
 		this.names = labels;
-		this.redrawLabels();
+		this.redrawLabels(fadeMs);
 	}
 
 	/** The pieces' pictures before they are lit: without them none is drawn. */
@@ -428,9 +431,9 @@ export class MapRenderer {
 		this.requestRender();
 	}
 
-	private redrawLabels(): void {
+	private redrawLabels(fadeMs = 0): void {
 		if (!this.scene || !this.palette) return;
-		this.drawLabels(this.scene, this.palette);
+		this.drawLabels(this.scene, this.palette, fadeMs);
 		this.requestRender();
 	}
 
@@ -550,7 +553,7 @@ export class MapRenderer {
 	}
 
 	/** Draws the scene's labels about their ground, lifted with it, over everything else. */
-	private drawLabels(scene: Scene, palette: ResolvedPalette): void {
+	private drawLabels(scene: Scene, palette: ResolvedPalette, fadeMs = 0): void {
 		this.labels.draw(
 			this.names ?? scene.labels ?? [],
 			scene.terrain.liftPerM,
@@ -559,6 +562,7 @@ export class MapRenderer {
 			palette,
 			this.hiddenLabels,
 			scene.overview,
+			fadeMs,
 		);
 		this.drawChosenLabels(scene, palette);
 		this.previewLabels.draw(
@@ -834,14 +838,19 @@ export class MapRenderer {
 		this.app.destroy(true, { children: true });
 	}
 
-	/** Draws the stage on the next frame; however much changes before then, it is drawn once. */
+	/**
+	 * Draws the stage on the next frame; however much changes before then, it is drawn once. While
+	 * names come or go, every frame after it is drawn too.
+	 */
 	private requestRender(): void {
 		if (this.frame !== undefined) return;
-		this.frame = requestAnimationFrame(() => {
+		this.frame = requestAnimationFrame((nowMs) => {
 			this.frame = undefined;
 			Ticker.system.update();
+			const fading = this.labels.fadeTo(nowMs);
 			this.app.render();
 			for (const go of this.afterDrawing.splice(0)) go();
+			if (fading) this.requestRender();
 		});
 	}
 
@@ -987,4 +996,5 @@ export class MapRenderer {
 		graphics.scale.set(item.cellM / LOCAL_UNIT_M);
 	}
 }
+export type { HeldLabel } from './labels';
 export { LABEL_LEGIBILITY, labelAnchor, labelCapM, labelCovers, labelShown } from './labels';

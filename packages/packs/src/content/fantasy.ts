@@ -105,7 +105,7 @@ export const fantasyPack: ContentPack = {
 		],
 	},
 	details: {
-		common: [{ id: 'aka', label: 'Also known as', type: 'text' }],
+		common: [{ id: 'aka', label: 'Also known as', type: 'text', isName: true }],
 		byType: {
 			settlement: [
 				{ id: 'population', label: 'Population', type: 'number' },

@@ -975,6 +975,90 @@ describe('labels over the surface', () => {
 		expect(renderer.labelsBuilt.builds).toBe(builds);
 	});
 
+	describe('as the view is zoomed', () => {
+		const APART_PX = 60;
+		const FADE_MS = 400;
+		const SLOW_FADE_MS = 1_600;
+		const [symbol, paper] = [bytes(light.symbol), bytes(light.paper)];
+		const town = () =>
+			label({
+				id: 'label/town',
+				provenance: ['town'],
+				key: 'town',
+				x: MIDDLE - APART_PX / middleOnly.pixelsPerMeter,
+			});
+		/** The ink of the town's name and of the one in the middle, in a frame drawn for the asking. */
+		const inks = () => {
+			renderer.setView(middleOnly);
+			return pixelsFromMiddle([-APART_PX, 0], [0, 0]);
+		};
+		/** How strong the town's name is, from 0 to 1. */
+		const strength = async () => {
+			const [red = 0] = (await inks())[0] ?? [];
+			return ((paper[0] ?? 0) - red) / ((paper[0] ?? 0) - (symbol[0] ?? 0));
+		};
+		const partly = (share: number) => share > 0.1 && share < 0.9;
+
+		// Regression: names that appear in turn popped onto the map, where the overview's names fade.
+		it('fade in and out by themselves, where those that stay are whole throughout', async () => {
+			renderer.setNames([label()]);
+			renderer.setScene(scene(0, 0), light);
+			expect(await inks()).toEqual([paper, symbol]);
+			renderer.setNames([label(), town()], FADE_MS);
+			await expect.poll(async () => partly(await strength())).toBe(true);
+			expect((await inks())[1]).toEqual(symbol);
+			const { builds } = renderer.labelsBuilt;
+			await expect.poll(inks).toEqual([symbol, symbol]);
+			expect(renderer.labelsBuilt.builds).toBe(builds);
+			renderer.setNames([label()], FADE_MS);
+			expect(await strength()).toBeGreaterThan(0.5);
+			await expect.poll(async () => partly(await strength())).toBe(true);
+			await expect.poll(inks).toEqual([paper, symbol]);
+		});
+
+		it('go on from as strong as they are where the zoom turns back', async () => {
+			renderer.setNames([label()]);
+			renderer.setScene(scene(0, 0), light);
+			renderer.setNames([label(), town()], SLOW_FADE_MS);
+			await expect.poll(strength).toBeGreaterThan(0.3);
+			renderer.setNames([label()], SLOW_FADE_MS);
+			const turned = await strength();
+			expect(turned).toBeGreaterThan(0.1);
+			expect(turned).toBeLessThan(0.7);
+			renderer.setNames([label(), town()]);
+			expect(await strength()).toBe(1);
+		});
+
+		it('leave the map at rest once they have faded', async () => {
+			renderer.setNames([]);
+			renderer.setScene(scene(0, 0), light);
+			renderer.setNames([town()], FADE_MS);
+			await expect.poll(strength).toBe(1);
+			await frames(SETTLE_FRAMES);
+			const { drawElements } = calls;
+			await frames(SETTLE_FRAMES);
+			expect(calls.drawElements).toBe(drawElements);
+		});
+
+		// Regression: a name enlarged to be read grew with the map and shrank back at every step of a zoom.
+		it('keep one size on screen where they are held, until the view has reached the size they are set at', async () => {
+			const at = middleOnly.pixelsPerMeter;
+			renderer.setNames([{ ...label(), held: { pixelsPerMeter: at, least: 0.5 } }]);
+			renderer.setScene(scene(0, 0), light);
+			const isInk = async (closer: number, stems: number) => {
+				renderer.setView({ ...middleOnly, pixelsPerMeter: at * closer });
+				return (await pixelsFromMiddle([stemHalfPx * stems, 0]))[0]?.join() === symbol.join();
+			};
+			for (const closer of [1, 1.3, 1.9]) {
+				expect(await isInk(closer, 0.85)).toBe(true);
+				expect(await isInk(closer, 1.15)).toBe(false);
+			}
+			// At three times as close it is half of what it was made as, and so 1.5 times as wide.
+			expect(await isInk(3, 1.2)).toBe(true);
+			expect(await isInk(3, 1.65)).toBe(false);
+		});
+	});
+
 	it('take another palette’s colors without building or uploading anything again', async () => {
 		const shown = { ...scene(0, 0), labels: [label()] };
 		renderer.setScene(shown, light);

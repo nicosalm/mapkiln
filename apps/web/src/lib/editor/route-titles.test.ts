@@ -2,7 +2,7 @@ import type { RouteEnd, RouteFeature } from '@map/engine';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { capitalized, routeTitle } from './names';
-import { routeTitles } from './route-titles';
+import { routeTitles, routeWords } from './route-titles';
 
 const TOWNS: Record<string, string> = {
 	p_holt: 'Holt',
@@ -199,3 +199,23 @@ function plainTitle(route: RouteFeature, routes: readonly RouteFeature[]): strin
 	const title = routeTitle(first, last === first ? undefined : last);
 	return title === undefined ? undefined : capitalized(title);
 }
+
+describe('a route in words', () => {
+	const road = { label: 'Road', noun: 'road' };
+
+	it('is its title, then what it is and how long', () => {
+		expect(routeWords({ ...road, title: 'Holt to Wick', lengthM: 120_000 }, 'km')).toEqual({
+			text: 'Holt to Wick',
+			note: 'road, 120 km',
+		});
+		expect(routeWords({ ...road, title: 'Holt to Wick' }, 'km').note).toBe('road');
+	});
+
+	it('is what it is and how long where it leads nowhere named', () => {
+		expect(routeWords({ ...road, lengthM: 120_000 }, 'km')).toEqual({
+			text: 'Road',
+			note: '120 km',
+		});
+		expect(routeWords(road, 'km')).toEqual({ text: 'Road' });
+	});
+});

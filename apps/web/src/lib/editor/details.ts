@@ -22,6 +22,7 @@ import {
 import type { FaceStyle } from '@map/text';
 import { AA_TEXT_CONTRAST, contrast, hexOf, rgbOf } from '../theme/contrast';
 import { previewColors } from '../worlds/preview';
+import type { OtherName } from './find';
 import { inkOn } from './flags';
 import { isLine, isPiece, isPoint, NAME_GROUPS } from './names';
 import type { Point } from './view';
@@ -192,6 +193,20 @@ export function hasDetails(entity: NamedEntity): boolean {
 		(part) => !('text' in part) || part.text.trim() !== '',
 	);
 	return described || Object.keys(entity.fields ?? {}).length > 0;
+}
+
+/** Another name of a thing, from a field that holds one ("Also known as"), with the field's label. */
+export function otherNameOf(
+	content: ContentPack,
+	entity: NamedEntity | undefined,
+): OtherName | undefined {
+	if (!entity?.fields) return undefined;
+	const { common, byType } = content.details;
+	for (const { id, label, isName } of [...common, ...(byType[entity.type] ?? [])]) {
+		const value = isName ? entity.fields[id] : undefined;
+		if (value && 'text' in value) return { label, name: value.text };
+	}
+	return undefined;
 }
 
 /** The most decimals a number may be written with: more than a double in ordinary use holds. */

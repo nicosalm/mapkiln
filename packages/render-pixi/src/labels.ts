@@ -4,7 +4,9 @@
 // drawn before any ink, so no glyph's halo covers another's ink. A name too small to read on
 // screen fades out; colors are uniforms, so another palette uploads nothing. Seen from afar, the
 // map shows its overview in place of its names as set: the two are drawn together, each glyph
-// told which it belongs to, and a uniform fades one into the other as the view is magnified.
+// told which it belongs to, and a uniform fades one into the other as the view is magnified. A
+// name that comes or goes by itself fades too. Its glyphs hold the moment it began, so a fade
+// builds no triangles.
 import {
 	type Bounds,
 	type ColorRole,
@@ -45,11 +47,29 @@ export interface Legibility {
 export const LABEL_LEGIBILITY = { fromPx: 4, fullPx: 5 } as const satisfies Legibility;
 /** Words drawn whole at any size, as a print shows them however small it is. */
 export const EVERY_SIZE: Legibility = { fromPx: -1, fullPx: 0 };
+/** A label made larger than it is set, so that it can be read from afar. */
+export interface HeldLabel extends LabelItem {
+	/**
+	 * It was made for a view of this many CSS pixels to a meter. Closer than that it keeps its size on
+	 * screen, until it is down to `least` of itself, which is the size it is set at.
+	 */
+	held?: { pixelsPerMeter: number; least: number };
+}
+/** How a label is held that is drawn at the size it is set at. */
+const AS_SET = { pixelsPerMeter: 0, least: 1 } as const;
 /** Which of the map's two sets of names a glyph is drawn in: the names as set, both, or the overview alone. */
 const SET_ALONE = 0;
 const IN_BOTH = 1;
 const OVERVIEW_ALONE = 2;
 const HALF = 0.5;
+/** What a glyph says of its label: it stays as it is, it is coming, or it is going. */
+const STAYS = 0;
+const COMES = 1;
+const GOES = -1;
+/** What each corner of a glyph says of its label's fade: when it began, and which way it goes. */
+const FADE_NUMBERS = 2;
+/** What it says of its label's size: the point the label is drawn about, and how it is held there. */
+const HOLD_NUMBERS = 4;
 /** How many colors one draw of labels tells apart: the roles names are set in. */
 const COLOR_SLOTS = 8;
 /** Where a field does not change across a pixel, its edge is taken as this sharp: nothing is divided by nothing. */
@@ -71,12 +91,16 @@ in vec2 aUv;
 in vec3 aStyle;
 in float aCap;
 in float aSet;
+in vec2 aFade;
+in vec4 aHold;
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 uniform float uPixelsPerLocal;
 uniform vec2 uLegible;
 uniform float uOverview;
+uniform float uSinceBuiltMs;
+uniform float uFadeMs;
 ${COLOR_UNIFORMS.map((name) => `uniform vec3 ${name};`).join('\n')}
 out vec2 vUv;
 out vec3 vInk;
@@ -92,14 +116,19 @@ vec3 slot(float which) {
 
 void main() {
 	mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
-	gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
+	float size = max(aHold.z / uPixelsPerLocal, aHold.w);
+	vec2 at = aHold.xy + (aPosition - aHold.xy) * size;
+	gl_Position = vec4((mvp * vec3(at, 1.0)).xy, 0.0, 1.0);
 	vUv = aUv;
 	vInk = slot(aStyle.x);
 	vHalo = slot(aStyle.y);
 	vHaloField = aStyle.z;
-	float legible = clamp((aCap * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
-	float seen = aSet < ${SET_ALONE + HALF} ? 1.0 - uOverview : aSet < ${IN_BOTH + HALF} ? 1.0 : uOverview;
-	vShown = legible * seen;
+	float legible = clamp((aCap * size * uPixelsPerLocal - uLegible.x) / (uLegible.y - uLegible.x), 0.0, 1.0);
+	float faded = clamp((uSinceBuiltMs - aFade.x) / uFadeMs, 0.0, 1.0);
+	float present = aFade.y > ${HALF} ? faded : aFade.y < -${HALF} ? 1.0 - faded : 1.0;
+	float asSet = aSet < ${IN_BOTH + HALF} ? (1.0 - uOverview) * present : 0.0;
+	float inOverview = aSet > ${SET_ALONE + HALF} ? uOverview : 0.0;
+	vShown = legible * (asSet + inOverview);
 	// A glyph that does not show is moved out of view, so none of its pixels are drawn.
 	if (vShown <= 0.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
 }`;
@@ -319,6 +348,11 @@ export function labelShown(
 	return Math.min(1, Math.max(0, (capPx - fromPx) / (fullPx - fromPx)));
 }
 
+/** The color roles that labels and their halos are drawn in, each once. */
+function rolesOf(labels: readonly LabelItem[]): ColorRole[] {
+	return [...new Set(labels.flatMap(({ color, halo }) => [color, ...(halo ? [halo.color] : [])]))];
+}
+
 /**
  * Labels in as few layers as keep each over those before it that it overlaps: labels that lie clear
  * of each other are all in one.
@@ -348,6 +382,21 @@ function layersOf<T extends { label: LabelItem }>(drawn: readonly T[], liftPerM:
 	return layers;
 }
 
+/** A label that is coming or going. */
+interface Fade {
+	label: HeldLabel;
+	way: typeof COMES | typeof GOES;
+	/** When its fade began. */
+	fromMs: number;
+}
+
+/** A label as it is drawn: which of the map's two sets of names it is in, and its fade while it has one. */
+interface Drawn {
+	label: HeldLabel;
+	set: number;
+	fade?: Fade;
+}
+
 /** Draws a scene's labels: one mesh for every halo, then one for every glyph's ink, a pair to each layer. */
 export class LabelRenderer {
 	readonly container = new Container();
@@ -369,6 +418,8 @@ export class LabelRenderer {
 		},
 		uSpread: { value: FIELD_SPREAD_PX, type: 'f32' },
 		uOverview: { value: 0, type: 'f32' },
+		uSinceBuiltMs: { value: 0, type: 'f32' },
+		uFadeMs: { value: 1, type: 'f32' },
 	});
 	private readonly passes = [HALO_PASS, INK_PASS].map(
 		(pass) => new UniformGroup({ uPass: { value: pass, type: 'f32' } }),
@@ -377,6 +428,13 @@ export class LabelRenderer {
 	private meshes: Mesh<Geometry, Shader>[] = [];
 	/** What the meshes were built from: the same again builds nothing. */
 	private built = '';
+	/** The labels last given, by id, but for the overview's. */
+	private given: ReadonlyMap<string, HeldLabel> = new Map();
+	/** The labels coming and going, by id. */
+	private readonly fades = new Map<string, Fade>();
+	/** How long a fade takes. The shader divides by it, so it is never 0. */
+	private fadeMs = 1;
+	private builtAtMs = 0;
 	/** The color role each slot holds. */
 	private slots: ColorRole[] = [];
 	/** How many times the labels' triangles were built, in all. */
@@ -415,30 +473,59 @@ export class LabelRenderer {
 		this.view.update();
 	}
 
+	/** Fades the labels that come and go as far as they are at `nowMs`. Says whether any has further to go. */
+	fadeTo(nowMs: number): boolean {
+		if (this.fades.size === 0) return false;
+		this.view.uniforms.uSinceBuiltMs = nowMs - this.builtAtMs;
+		this.view.update();
+		for (const { fromMs } of this.fades.values()) {
+			if (nowMs < fromMs + this.fadeMs) return true;
+		}
+		this.fades.clear();
+		return false;
+	}
+
+	/**
+	 * Notes which labels come and which go, each over `fadeMs`, or at once where that is 0. One that
+	 * turns back before it is through goes on from as strong as it is.
+	 */
+	private noteChanges(labels: readonly HeldLabel[], fadeMs: number, nowMs: number): void {
+		const given = new Map(labels.map((label) => [label.id, label]));
+		for (const [id, { fromMs }] of this.fades) {
+			if (nowMs >= fromMs + this.fadeMs) this.fades.delete(id);
+		}
+		const change = (label: HeldLabel, way: Fade['way']) => {
+			const before = this.fades.get(label.id);
+			this.fades.delete(label.id);
+			if (fadeMs === 0) return;
+			const left = before ? 1 - (nowMs - before.fromMs) / this.fadeMs : 0;
+			this.fades.set(label.id, { label, way, fromMs: nowMs - left * fadeMs });
+		};
+		for (const label of labels) if (!this.given.has(label.id)) change(label, COMES);
+		for (const [id, label] of this.given) if (!given.has(id)) change(label, GOES);
+		if (fadeMs > 0) this.fadeMs = fadeMs;
+		this.given = given;
+	}
+
 	/**
 	 * Draws labels about their ground, lifted by the tilt, in local units of `unitM` meters about
 	 * `origin`, leaving out the labels of the `hidden` names, by the ids of their entities: the
 	 * names as set, and those the overview shows in their place. A name the overview sets just
 	 * as it is set is drawn once, in both. Labels, tilt, origin and what is hidden the same as
-	 * last time build nothing; the colors are set either way.
+	 * last time build nothing; the colors are set either way. A label that was not drawn last time
+	 * takes `fadeMs` to come, and one that is no longer given takes as long to go.
 	 */
 	draw(
-		labels: readonly LabelItem[],
+		labels: readonly HeldLabel[],
 		liftPerM: number,
 		origin: { x: number; y: number },
 		unitM: number,
 		palette: Readonly<Record<ColorRole, string>>,
 		hidden: ReadonlySet<string>,
 		overview: readonly LabelItem[] = [],
+		fadeMs = 0,
 	): void {
-		const roles = [
-			...new Set(
-				[...labels, ...overview].flatMap(({ color, halo }) => [
-					color,
-					...(halo ? [halo.color] : []),
-				]),
-			),
-		];
+		const roles = rolesOf([...labels, ...overview]);
 		const key = [
 			liftPerM,
 			origin.x,
@@ -452,16 +539,30 @@ export class LabelRenderer {
 		].join('|');
 		if (key !== this.built) {
 			this.built = key;
-			this.slots = roles.slice(0, COLOR_SLOTS);
+			this.builtAtMs = performance.now();
+			this.noteChanges(labels, fadeMs, this.builtAtMs);
+			this.view.uniforms.uSinceBuiltMs = 0;
+			this.view.uniforms.uFadeMs = this.fadeMs;
+			this.view.update();
+			const going = [...this.fades.values()].filter(({ way }) => way === GOES);
+			this.slots = rolesOf([...labels, ...overview, ...going.map(({ label }) => label)]).slice(
+				0,
+				COLOR_SLOTS,
+			);
 			const shown = ({ provenance }: LabelItem) => !hidden.has(provenance[0] ?? '');
 			const far = new Map(overview.filter(shown).map((label) => [label.id, label]));
 			const inBoth = new Set(
 				labels.filter((label) => far.get(label.id)?.key === label.key).map(({ id }) => id),
 			);
-			const drawn = [
-				...labels
-					.filter(shown)
-					.map((label) => ({ label, set: inBoth.has(label.id) ? IN_BOTH : SET_ALONE })),
+			const drawn: Drawn[] = [
+				...going
+					.filter(({ label }) => shown(label))
+					.map((fade) => ({ label: fade.label, set: SET_ALONE, fade })),
+				...labels.filter(shown).map((label) => ({
+					label,
+					set: inBoth.has(label.id) ? IN_BOTH : SET_ALONE,
+					fade: this.fades.get(label.id),
+				})),
 				...[...far.values()]
 					.filter(({ id }) => !inBoth.has(id))
 					.map((label) => ({ label, set: OVERVIEW_ALONE })),
@@ -497,7 +598,7 @@ export class LabelRenderer {
 	}
 
 	private build(
-		drawn: readonly { label: LabelItem; set: number }[],
+		drawn: readonly Drawn[],
 		liftPerM: number,
 		origin: { x: number; y: number },
 		unitM: number,
@@ -510,9 +611,11 @@ export class LabelRenderer {
 		const styles = new Float32Array(glyphs * VERTICES_PER_GLYPH * STYLE_NUMBERS);
 		const caps = new Float32Array(glyphs * VERTICES_PER_GLYPH);
 		const sets = new Float32Array(glyphs * VERTICES_PER_GLYPH);
+		const fades = new Float32Array(glyphs * VERTICES_PER_GLYPH * FADE_NUMBERS);
+		const holds = new Float32Array(glyphs * VERTICES_PER_GLYPH * HOLD_NUMBERS);
 		const indices = new Uint32Array(glyphs * INDICES_PER_GLYPH);
 		let quad = 0;
-		drawn.forEach(({ label, set }, index) => {
+		drawn.forEach(({ label, set, fade }, index) => {
 			const face = this.faces.get(label.face as FaceId);
 			if (!face) return;
 			const anchor = labelAnchor(label, liftPerM);
@@ -524,6 +627,14 @@ export class LabelRenderer {
 				haloField,
 			];
 			const cap = (label.emM * face.capHeight) / face.unitsPerEm / unitM;
+			const faded = fade ? [fade.fromMs - this.builtAtMs, fade.way] : [0, STAYS];
+			const { pixelsPerMeter, least } = label.held ?? AS_SET;
+			const hold = [
+				(anchor.x - origin.x) / unitM,
+				(anchor.y - origin.y) / unitM,
+				pixelsPerMeter * unitM,
+				least,
+			];
 			(fields[index] ?? []).forEach((placed, g) => {
 				if (!placed) return;
 				const at = g * GLYPH_STRIDE;
@@ -556,6 +667,8 @@ export class LabelRenderer {
 					styles.set(style, vertex * STYLE_NUMBERS);
 					caps[vertex] = cap;
 					sets[vertex] = set;
+					fades.set(faded, vertex * FADE_NUMBERS);
+					holds.set(hold, vertex * HOLD_NUMBERS);
 				});
 				const first = quad * VERTICES_PER_GLYPH;
 				indices.set(
@@ -572,6 +685,8 @@ export class LabelRenderer {
 				aStyle: { buffer: styles, format: 'float32x3' },
 				aCap: { buffer: caps, format: 'float32' },
 				aSet: { buffer: sets, format: 'float32' },
+				aFade: { buffer: fades, format: 'float32x2' },
+				aHold: { buffer: holds, format: 'float32x4' },
 			},
 			indexBuffer: indices,
 		});

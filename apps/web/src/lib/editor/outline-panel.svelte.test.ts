@@ -1,4 +1,4 @@
-import { placePiece, placePoint } from '@map/doc';
+import { placePiece, placePoint, writeDetails } from '@map/doc';
 import axe from 'axe-core';
 import { tick } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -938,6 +938,19 @@ describe('outline panel, as the app styles it', () => {
 			expect(
 				(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
 			).toEqual([]);
+		});
+
+		it('finds a row by what else its thing is known as, and says so on the row', async () => {
+			const { editor } = await searched();
+			writeDetails(editor.world.session, {
+				id: 'e_holt',
+				fields: { aka: { text: 'The Grey Harbor' } },
+			});
+			await userEvent.keyboard('grey');
+			await expect.poll(rows).toEqual(['e_holt']);
+			await expect.element(row('Holt')).toHaveTextContent('Holt Also known as The Grey Harbor');
+			await field().fill('holt');
+			await expect.element(row('Holt')).not.toHaveTextContent('Holt Also known as The Grey Harbor');
 		});
 
 		it('says so where nothing matches, and Escape lists everything again', async () => {

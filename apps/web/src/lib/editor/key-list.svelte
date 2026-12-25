@@ -38,6 +38,7 @@
 						<dt>{entry.label}</dt>
 						<dd class="flex shrink-0 items-center gap-1">
 							{#if entry.binding}
+								{#if entry.plain}<Kbd.Root>{entry.plain}</Kbd.Root><span class="text-fg-muted text-xs">or</span>{/if}
 								<ShortcutHint binding={entry.binding} />
 							{:else if entry.keys}
 								{#each keyedParts(entry.keys) as part, index (index)}

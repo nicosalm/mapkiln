@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { answers, findNames, folded, MOST_FOUND } from './find';
+import { answers, findNames, folded, MOST_FOUND, otherNameFound } from './find';
 
 const names = (...all: string[]) => all.map((name, k) => ({ id: `e_${k}`, name }));
 const found = (typed: string, among: { id: string; name: string }[]) =>
@@ -32,6 +32,26 @@ describe('finding a name by typing part of it', () => {
 			{ id: 'c', name: 'Holt' },
 		];
 		expect(findNames('hol', among).map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('finds a thing by its other name, after every thing found by its own', () => {
+		const otherName = { label: 'Also known as', name: 'The Grey City' };
+		const port = { id: 'port', name: 'Port Fairwind', otherName };
+		const wood = { id: 'wood', name: 'Old Greywood' };
+		const names = (typed: string) => findNames(typed, [port, wood]).map(({ name }) => name);
+		expect(names('grey')).toEqual(['Old Greywood', 'Port Fairwind']);
+		expect(names('the grey city')).toEqual(['Port Fairwind']);
+		expect(answers('grey', port.name, 'capital', otherName)).toBe(true);
+		expect(answers('grey', port.name, 'capital')).toBe(false);
+	});
+
+	it('says the other name only where nothing else explains why a thing is listed', () => {
+		const otherName = { label: 'Also known as', name: 'The Grey Port' };
+		const port = { name: 'Port Fairwind', otherName };
+		expect(otherNameFound('grey', port)).toBe('Also known as The Grey Port');
+		expect(otherNameFound('port', port)).toBeUndefined();
+		expect(otherNameFound('wood', port)).toBeUndefined();
+		expect(otherNameFound(' ', port)).toBeUndefined();
 	});
 
 	it('lists nothing for nothing typed, and no more than it shows', () => {
