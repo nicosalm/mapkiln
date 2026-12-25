@@ -26,6 +26,15 @@ export function pixelRuns(rows: readonly string[], fills: PixelFills): PixelRun[
 	return runs;
 }
 
+/**
+ * A sprite without the empty rows over and under what is drawn, for one that stands by itself:
+ * scenes that take each other's place are drawn on one canvas, whose empty rows would set it low.
+ */
+export function drawnRows(rows: readonly string[]): readonly string[] {
+	const drawn = rows.map((row) => /[^.]/.test(row));
+	return rows.slice(drawn.indexOf(true), drawn.lastIndexOf(true) + 1);
+}
+
 /** A sprite as one path a color, for one whose dither would take thousands of rects. */
 export function pixelPaths(
 	rows: readonly string[],

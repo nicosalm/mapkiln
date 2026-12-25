@@ -7,8 +7,13 @@
 	import { onMount } from 'svelte';
 	import { type Entitlements, hasRoom, holdsEveryFeature, myEntitlements, quota } from '#lib/account/entitlements.js';
 	import { TRASH_DAYS, WORLD_NAME_MAX_LENGTH } from '#lib/account/limits.js';
+	import { heldRows } from '#lib/account/plan.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
+	import { tellsOfEnd } from '#lib/billing/ended.js';
+	import { CHECKOUT_DONE, CHECKOUT_PARAM } from '#lib/billing/supporter.js';
+	import SupporterEnded from '#lib/billing/supporter-ended.svelte';
+	import SupporterThanks from '#lib/billing/supporter-thanks.svelte';
 	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
 	import { ISLAND } from '#lib/components/brand/scenes/island.js';
 	import Busy from '#lib/components/busy.svelte';
@@ -32,7 +37,7 @@
 	import { notify } from '#lib/notify.js';
 	import { MENU_WIDTH, PAGE_COLUMN, UNAVAILABLE, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { EYEBROW } from '#lib/styles/type.js';
-	import { holdsSession } from '#lib/supabase/client.js';
+	import { holdsSession, supabase } from '#lib/supabase/client.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { claimNotice, claims } from '#lib/worlds/claim.svelte.js';
 	import {
@@ -111,6 +116,20 @@
 	$effect(() => {
 		if (trashAsked && listedAnew && trash.length === 0) void goto(WORLDS_PATH, { replace: true });
 	});
+
+	/** Someone back from Stripe's checkout, having paid, is thanked over their worlds until they close it (PLAN D162). */
+	const paid = $derived(page.url.searchParams.get(CHECKOUT_PARAM) === CHECKOUT_DONE && accountSession.status !== 'guest');
+
+	/** Someone whose Supporter has ended is told once what they keep. */
+	let ended = $state(false);
+
+	async function tellIfEnded() {
+		// Someone just back from the checkout may not have their new subscription yet.
+		if (paid || !supporterHoldsMore(entitlements)) return;
+		const signedInTo = await signedIn();
+		if (!signedInTo) return;
+		ended = tellsOfEnd(signedInTo.account.id, await heldRows(signedInTo.cloud.client), Date.now());
+	}
 
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
@@ -344,7 +363,10 @@
 	}
 
 	onMount(() => {
-		void relist().then(prepareAhead);
+		void relist().then(() => {
+			prepareAhead();
+			tellIfEnded().catch(() => undefined);
+		});
 		const stopListening = claims.onClaimed(() => void relist());
 		return () => {
 			stopListening();
@@ -577,6 +599,19 @@
 		onleft={() => void relist()}
 	/>
 {/if}
+
+<SupporterThanks
+	bind:open={
+		() => paid,
+		(open) => {
+			if (!open) void goto(WORLDS_PATH, { replace: true });
+		}
+	}
+	client={supabase()}
+	accountId={accountSession.account?.id}
+	onconfirmed={() => void relist()}
+/>
+<SupporterEnded bind:open={ended} />
 
 <Dialog.Root open={renaming !== undefined} onOpenChange={closeRenameUnless}>
 	<Dialog.Content class="sm:max-w-sm">

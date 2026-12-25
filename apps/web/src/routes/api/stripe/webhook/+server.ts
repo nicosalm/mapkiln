@@ -1,11 +1,16 @@
 // Stripe's webhook (PLAN D87; DATA_MODEL §5): an event believed only once its signature checks out,
-// its subscription then read afresh from Stripe and written through the service role, one of the
-// three places that use it (CLAUDE.md, Admin). Stripe sends an event again until it is answered,
-// and applying one twice changes nothing.
+// its subscription then read afresh from Stripe, or ended there where its money went back, and
+// written through the service role, one of the three places that use it (CLAUDE.md, Admin). Stripe
+// sends an event again until it is answered, and applying one twice changes nothing.
 import { json } from '@sveltejs/kit';
 import { requireService } from '#lib/server/admin/service.js';
 import { stripeSettings, WEBHOOK_SECRET } from '#lib/server/billing/config.js';
-import { retrieveSubscription, verifiedEvent } from '#lib/server/billing/stripe.js';
+import {
+	cancelSubscription,
+	retrieveSubscription,
+	subscriptionsPaidBy,
+	verifiedEvent,
+} from '#lib/server/billing/stripe.js';
 import { applyStripeEvent } from '#lib/server/billing/subscriptions.js';
 import { declaresAtMost, EVENT_MAX_BYTES, TOO_LARGE } from '#lib/server/body.js';
 import type { RequestHandler } from './$types';
@@ -29,7 +34,11 @@ export const POST: RequestHandler = async ({ request }) => {
 	const outcome = await applyStripeEvent(
 		requireService(),
 		event,
-		(id) => retrieveSubscription(settings, id),
+		{
+			read: (subscription) => retrieveSubscription(settings, subscription),
+			paidBy: (payment) => subscriptionsPaidBy(settings, payment),
+			end: (subscription) => cancelSubscription(settings, subscription),
+		},
 		nowMs,
 	);
 	if (outcome === 'no_account') {

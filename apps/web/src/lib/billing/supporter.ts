@@ -8,7 +8,7 @@ import type { Supabase } from '../supabase/types';
 
 export const CHECKOUT_API = '/api/billing/checkout';
 export const PORTAL_API = '/api/billing/portal';
-/** Where Stripe sends a buyer back: the account page, told a subscription is on its way. */
+/** What marks the address Stripe sends a buyer back to, Your worlds, for the thanks shown there. */
 export const CHECKOUT_PARAM = 'checkout';
 export const CHECKOUT_DONE = 'done';
 

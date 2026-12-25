@@ -1,7 +1,9 @@
 // Supporter as Stripe's events change it (PLAN D87, D99; DATA_MODEL §5). An event says only that a
 // subscription changed: the subscription is read afresh from Stripe and written as it stands, so
 // events that arrive twice or out of order leave the newest state. It runs while Stripe keeps it,
-// through the retries of a failed renewal, and ends when it is set to end or has ended.
+// through the retries of a failed renewal, and ends when it is set to end or has ended. Money that
+// goes back ends it too: Stripe refunds a charge, or loses it to a dispute, and keeps the
+// subscription, so it is ended there first.
 import { z } from 'zod';
 import type { Supabase } from '../../supabase/types';
 import type { StripeEvent } from './stripe';
@@ -95,17 +97,63 @@ export function subscriptionOf(event: StripeEvent): string | undefined {
 	}
 }
 
-/** Writes the subscription an event is about as Stripe holds it now. */
+const RefundSchema = z.object({ refunded: z.boolean(), payment_intent: z.string().nullable() });
+const DisputeSchema = z.object({ payment_intent: z.string().nullable() });
+
+/**
+ * The payment an event says went back to the buyer: refunded in full, or taken back by their bank.
+ * A part of a charge refunded ends nothing, nor does a bank that only asks about one.
+ */
+function returnedPayment(event: StripeEvent): string | undefined {
+	switch (event.type) {
+		case 'charge.refunded': {
+			const charge = RefundSchema.safeParse(event.data.object);
+			return charge.success && charge.data.refunded
+				? (charge.data.payment_intent ?? undefined)
+				: undefined;
+		}
+		case 'charge.dispute.funds_withdrawn':
+			return DisputeSchema.safeParse(event.data.object).data?.payment_intent ?? undefined;
+		default:
+			return undefined;
+	}
+}
+
+/** What an event needs of Stripe. */
+export interface SubscriptionSource {
+	/** A subscription as it stands now. */
+	read(subscription: string): Promise<unknown>;
+	/** The subscriptions a payment was for. */
+	paidBy(payment: string): Promise<string[]>;
+	/** Ends a subscription now, giving it as it then stands. */
+	end(subscription: string): Promise<unknown>;
+}
+
+/** Writes the subscription an event is about as Stripe holds it now, ended first where its money went back. */
 export async function applyStripeEvent(
 	service: Supabase,
 	event: StripeEvent,
-	read: (subscription: string) => Promise<unknown>,
+	stripe: SubscriptionSource,
 	nowMs: number,
 ): Promise<SubscriptionOutcome> {
 	const id = subscriptionOf(event);
-	if (!id) return 'ignored';
-	const term = subscriptionTerm(await read(id), nowMs);
-	if (!term) return 'ignored';
+	const returned = returnedPayment(event);
+	const subscriptions = id ? [id] : returned ? await stripe.paidBy(returned) : [];
+	let outcome: SubscriptionOutcome = 'ignored';
+	for (const subscription of subscriptions) {
+		let term = subscriptionTerm(await stripe.read(subscription), nowMs);
+		if (term && returned && runsAt(term, nowMs)) {
+			term = subscriptionTerm(await stripe.end(subscription), nowMs);
+		}
+		if (term) outcome = await record(service, term);
+	}
+	return outcome;
+}
+
+const runsAt = ({ endsAt }: SubscriptionTerm, atMs: number) =>
+	endsAt === null || Date.parse(endsAt) > atMs;
+
+async function record(service: Supabase, term: SubscriptionTerm): Promise<SubscriptionOutcome> {
 	const { data, error } = await service.rpc('record_subscription', {
 		p_user: term.accountId,
 		p_customer: term.customer,

@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { signedHeader } from '../../testing/stripe';
 import {
 	CHECKOUT_REUSE_MS,
+	cancelSubscription,
 	createPortalSession,
 	createSupporterCheckout,
 	retrieveSubscription,
 	STRIPE_VERSION,
 	type StripeSettings,
+	subscriptionsPaidBy,
 	verifiedEvent,
 	WEBHOOK_TOLERANCE_S,
 } from './stripe';
@@ -62,7 +64,7 @@ describe('a Supporter checkout', () => {
 		accountId: 'acct-1',
 		interval: 'year' as const,
 		email: 'ada@example.com',
-		successUrl: 'https://mapkiln.test/account?checkout=done',
+		successUrl: 'https://mapkiln.test/worlds?checkout=done',
 		cancelUrl: 'https://mapkiln.test/pricing',
 		atMs: NOW_MS,
 	};
@@ -151,5 +153,41 @@ describe('the customer portal and a subscription read', () => {
 		const [url, init = {}] = send.mock.calls[0] ?? [];
 		expect(url).toBe('https://api.stripe.com/v1/subscriptions/sub_1');
 		expect(init.method).toBe('GET');
+	});
+});
+
+describe('money that goes back', () => {
+	const invoice = (subscription: string | null) => ({
+		parent: subscription ? { subscription_details: { subscription } } : null,
+	});
+
+	it('is followed from the payment to the subscriptions it was for, each once', async () => {
+		const send = answering({
+			data: [
+				{ invoice: invoice('sub_1') },
+				{ invoice: invoice('sub_1') },
+				{ invoice: invoice(null) },
+			],
+		});
+		expect(await subscriptionsPaidBy(SETTINGS, 'pi_1', send)).toEqual(['sub_1']);
+		const [address, init = {}] = send.mock.calls[0] ?? [];
+		const url = new URL(String(address));
+		expect(url.pathname).toBe('/v1/invoice_payments');
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			'payment[type]': 'payment_intent',
+			'payment[payment_intent]': 'pi_1',
+			status: 'paid',
+			'expand[]': 'data.invoice',
+		});
+		expect(init.method).toBe('GET');
+		expect(init.body).toBeUndefined();
+	});
+
+	it('ends a subscription at once, and gives it back as it then stands', async () => {
+		const send = answering({ id: 'sub_1', status: 'canceled' });
+		expect(await cancelSubscription(SETTINGS, 'sub_1', send)).toMatchObject({ status: 'canceled' });
+		const [url, init = {}] = send.mock.calls[0] ?? [];
+		expect(url).toBe('https://api.stripe.com/v1/subscriptions/sub_1');
+		expect(init.method).toBe('DELETE');
 	});
 });

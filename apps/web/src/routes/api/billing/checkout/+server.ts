@@ -1,10 +1,11 @@
 // A checkout subscribing the account signed in to Supporter (PLAN D87), monthly or yearly, unless
 // a subscription of its own runs already. Its page's address comes back for the browser to go to;
-// Stripe's webhook writes the subscription once it is paid.
+// Stripe's webhook writes the subscription once it is paid, and the buyer comes back to Your worlds,
+// to be thanked there (D162).
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { CHECKOUT_DONE, CHECKOUT_PARAM, IntervalSchema } from '#lib/billing/supporter.js';
-import { PRICING_PATH } from '#lib/components/site/site.js';
+import { PRICING_PATH, WORLDS_PATH } from '#lib/components/site/site.js';
 import { buyerOf, refused } from '#lib/server/billing/billing.js';
 import { stripeSettings } from '#lib/server/billing/config.js';
 import { createSupporterCheckout } from '#lib/server/billing/stripe.js';
@@ -26,7 +27,7 @@ export const POST: RequestHandler = async ({ cookies, request, url }) => {
 		const buyer = await buyerOf(supabase);
 		if (!buyer) return refused('sign-in');
 		if (buyer.subscribed) return refused('subscribed');
-		const back = new URL('/account', url.origin);
+		const back = new URL(WORLDS_PATH, url.origin);
 		back.searchParams.set(CHECKOUT_PARAM, CHECKOUT_DONE);
 		const checkout = await createSupporterCheckout(settings, {
 			accountId: buyer.accountId,

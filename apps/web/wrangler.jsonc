@@ -23,7 +23,9 @@
 				"SUPABASE_URL": "https://djmwvghsedgdlavcpvhc.supabase.co",
 				"SUPABASE_PUBLISHABLE_KEY": "sb_publishable_CarjZY42NNkmZO9ghBZ27Q_giIfYWjD",
 				"REALTIME_URL": "wss://mapkiln-realtime-preview.nicosalm.workers.dev",
-				"TURNSTILE_SITE_KEY": "0x4AAAAAAGdApjPAyqywvLt6"
+				"TURNSTILE_SITE_KEY": "0x4AAAAAAGdApjPAyqywvLt6",
+				"STRIPE_SUPPORTER_MONTHLY_PRICE": "price_1UqfCQ2UF1oodwEfRqUArxlT",
+				"STRIPE_SUPPORTER_YEARLY_PRICE": "price_1UqfCR2UF1oodwEf755XoHAm"
 			}
 		}
 	}

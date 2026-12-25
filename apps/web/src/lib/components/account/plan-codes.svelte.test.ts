@@ -12,13 +12,6 @@ import PlanCodes from './plan-codes.svelte';
 
 const ENDS = '2027-01-02T12:00:00Z';
 const ACCOUNT = 'acct-1';
-const SUPPORTER_ROW = {
-	tier: 'supporter',
-	product: null,
-	starts_at: '2026-12-01T00:00:00Z',
-	ends_at: null,
-	running: true,
-};
 
 /** The account's rows as Postgres gives them to it, each running or not, which redeeming adds to. */
 function account(billing = { customer: null as string | null, subscribed: false }) {
@@ -36,7 +29,7 @@ function account(billing = { customer: null as string | null, subscribed: false 
 			error: null,
 		}),
 	} as unknown as SupabaseClient;
-	return { client, rows, billing };
+	return { client, rows };
 }
 
 /** The server's answer to a code. */
@@ -66,9 +59,11 @@ describe('the plan and codes on the account page', () => {
 		);
 		await render(PlanCodes, { target: frame(640), props: { client, accountId: ACCOUNT } });
 		await expect.element(page.getByText('Free.')).toBeVisible();
+		await expect.element(page.getByText(/After that/)).not.toBeInTheDocument();
 		await page.getByLabelText('Redeem a code').fill('beta-aaaa-bbbb-cccc');
 		await userEvent.keyboard('{Enter}');
 		await expect.element(page.getByText('Supporter, until Jan 2, 2027.')).toBeVisible();
+		await expect.element(page.getByText(/After that, you keep all of your worlds/)).toBeVisible();
 		await expect.element(page.getByLabelText('Redeem a code')).toHaveValue('');
 	});
 
@@ -91,20 +86,6 @@ describe('the plan and codes on the account page', () => {
 		await page.getByRole('button', { name: 'Manage billing' }).click();
 		await expect.poll(() => go.mock.calls[0]?.[0]).toBe('https://billing.stripe.test/p_1');
 		expect(send).toHaveBeenCalledWith(PORTAL_API, expect.objectContaining({ method: 'POST' }));
-	});
-
-	it('back from checkout, waits for the subscription and then shows it', async () => {
-		const { client, rows, billing } = account();
-		await render(PlanCodes, {
-			target: frame(640),
-			props: { client, accountId: ACCOUNT, awaitCheckout: true },
-		});
-		await expect.element(page.getByText(/Waiting for Stripe/)).toBeVisible();
-		rows.push(SUPPORTER_ROW);
-		Object.assign(billing, { customer: 'cus_1', subscribed: true });
-		await expect.element(page.getByText('Supporter, with no end date.')).toBeVisible();
-		await expect.element(page.getByText(/Waiting for Stripe/)).not.toBeInTheDocument();
-		await expect.element(page.getByRole('button', { name: 'Manage billing' })).toBeVisible();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

@@ -25,7 +25,7 @@
 	} from '#lib/account/settings.svelte.js';
 	import { signInHref } from '#lib/account/sign-in.js';
 	import { holdSignOut, signOut } from '#lib/account/sign-out.js';
-	import { CHECKOUT_DONE, CHECKOUT_PARAM, SUBSCRIBED_HINT } from '#lib/billing/supporter.js';
+	import { SUBSCRIBED_HINT } from '#lib/billing/supporter.js';
 	import AccountData from '#lib/components/account/account-data.svelte';
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
@@ -490,7 +490,7 @@
 				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
 				<div class={PAGE_PANEL_BODY}>
 					{#if client}
-						<PlanCodes {client} accountId={account.id} awaitCheckout={page.url.searchParams.get(CHECKOUT_PARAM) === CHECKOUT_DONE} />
+						<PlanCodes {client} accountId={account.id} />
 					{/if}
 				</div>
 			</section>

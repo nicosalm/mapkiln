@@ -1,6 +1,6 @@
 // Stripe over its REST API (PLAN D87), as much as Supporter needs: a Checkout Session for a
-// subscription, a session of the customer portal, a subscription read afresh, and the events the
-// webhook is sent, believed only once their signature checks out.
+// subscription, a session of the customer portal, a subscription read afresh or ended, the ones a
+// payment was for, and the events the webhook is sent, believed only once their signature checks out.
 import { z } from 'zod';
 import type { Interval } from '../../billing/supporter';
 
@@ -19,27 +19,35 @@ export interface StripeSettings {
 	managedPayments: boolean;
 }
 
+interface StripeCall {
+	method: 'GET' | 'POST' | 'DELETE';
+	path: string;
+	/** Sent in the address of a GET, and in the body of any other. */
+	params?: URLSearchParams;
+	idempotencyKey?: string;
+}
+
 /** Calls Stripe and gives its answer, or throws with the status where it refuses. */
 async function call(
 	settings: StripeSettings,
-	path: string,
-	params: URLSearchParams | undefined,
+	{ method, path, params, idempotencyKey }: StripeCall,
 	send: typeof fetch,
-	idempotencyKey?: string,
 ): Promise<unknown> {
-	const response = await send(`${STRIPE_API}${path}`, {
-		method: params ? 'POST' : 'GET',
+	const asked = method === 'GET' ? params : undefined;
+	const body = method === 'GET' ? undefined : params;
+	const response = await send(`${STRIPE_API}${path}${asked ? `?${asked}` : ''}`, {
+		method,
 		headers: {
 			authorization: `Bearer ${settings.secretKey}`,
 			'stripe-version': STRIPE_VERSION,
-			...(params ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
+			...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
 			...(idempotencyKey ? { 'idempotency-key': idempotencyKey } : {}),
 		},
-		body: params,
+		body,
 	});
-	const body: unknown = await response.json().catch(() => undefined);
-	if (!response.ok) throw new Error(`Stripe refused ${path} (${response.status})`);
-	return body;
+	const answer: unknown = await response.json().catch(() => undefined);
+	if (!response.ok) throw new Error(`Stripe refused ${method} ${path} (${response.status})`);
+	return answer;
 }
 
 export interface SupporterCheckout {
@@ -91,8 +99,14 @@ export async function createSupporterCheckout(
 		if (checkout.customer) params.set('customer_update[address]', 'auto');
 	}
 	const window = Math.floor(checkout.atMs / CHECKOUT_REUSE_MS);
-	const key = `supporter-checkout:${checkout.accountId}:${checkout.interval}:${window}`;
-	return PageSchema.parse(await call(settings, '/checkout/sessions', params, send, key)).url;
+	const idempotencyKey = `supporter-checkout:${checkout.accountId}:${checkout.interval}:${window}`;
+	return PageSchema.parse(
+		await call(
+			settings,
+			{ method: 'POST', path: '/checkout/sessions', params, idempotencyKey },
+			send,
+		),
+	).url;
 }
 
 /** A session of Stripe's customer portal for the customer; its page's address. */
@@ -103,8 +117,12 @@ export async function createPortalSession(
 	send: typeof fetch = fetch,
 ): Promise<string> {
 	const params = new URLSearchParams({ customer, return_url: returnUrl });
-	return PageSchema.parse(await call(settings, '/billing_portal/sessions', params, send)).url;
+	return PageSchema.parse(
+		await call(settings, { method: 'POST', path: '/billing_portal/sessions', params }, send),
+	).url;
 }
+
+const subscriptionPath = (id: string) => `/subscriptions/${encodeURIComponent(id)}`;
 
 /** A subscription as Stripe holds it now. */
 export function retrieveSubscription(
@@ -112,7 +130,50 @@ export function retrieveSubscription(
 	id: string,
 	send: typeof fetch = fetch,
 ): Promise<unknown> {
-	return call(settings, `/subscriptions/${encodeURIComponent(id)}`, undefined, send);
+	return call(settings, { method: 'GET', path: subscriptionPath(id) }, send);
+}
+
+/** Ends a subscription now, not at its period's end, and gives it as it then stands. */
+export function cancelSubscription(
+	settings: StripeSettings,
+	id: string,
+	send: typeof fetch = fetch,
+): Promise<unknown> {
+	return call(settings, { method: 'DELETE', path: subscriptionPath(id) }, send);
+}
+
+const InvoicePaymentsSchema = z.object({
+	data: z.array(
+		z.object({
+			invoice: z.object({
+				parent: z
+					.object({ subscription_details: z.object({ subscription: z.string() }).nullish() })
+					.nullish(),
+			}),
+		}),
+	),
+});
+
+/** The subscriptions a payment was for: a charge names none, so they are read from its invoices. */
+export async function subscriptionsPaidBy(
+	settings: StripeSettings,
+	paymentIntent: string,
+	send: typeof fetch = fetch,
+): Promise<string[]> {
+	const params = new URLSearchParams({
+		'payment[type]': 'payment_intent',
+		'payment[payment_intent]': paymentIntent,
+		status: 'paid',
+		'expand[]': 'data.invoice',
+	});
+	const { data } = InvoicePaymentsSchema.parse(
+		await call(settings, { method: 'GET', path: '/invoice_payments', params }, send),
+	);
+	const named = data.flatMap(({ invoice }) => {
+		const subscription = invoice.parent?.subscription_details?.subscription;
+		return subscription ? [subscription] : [];
+	});
+	return [...new Set(named)];
 }
 
 const EventSchema = z.object({

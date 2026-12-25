@@ -10,6 +10,7 @@ const SUPABASE_URL = 'http://127.0.0.1:54321';
 const MAILPIT_URL = 'http://127.0.0.1:54324';
 const MAIL_POLL_MS = 200;
 const MAIL_WAIT_MS = 10_000;
+const MINUTE_MS = 60_000;
 const CODE = /\b\d{6}\b/;
 const REALTIME_VARS = new URL('../../../../realtime/.dev.vars', import.meta.url);
 
@@ -209,6 +210,25 @@ export async function setProfileText(
 		method: 'PATCH',
 		headers: { prefer: 'return=minimal' },
 		body: JSON.stringify(text),
+	});
+}
+
+/**
+ * Gives an account Supporter by subscription, as Stripe's webhook writes one: one that renews, or
+ * one that has ended.
+ */
+export async function subscribe(email: string, { ended = false } = {}): Promise<void> {
+	const id = await userIdOf(email);
+	const [startedMs, endedMs] = [Date.now() - 2 * MINUTE_MS, Date.now() - MINUTE_MS];
+	await admin('/rest/v1/rpc/record_subscription', {
+		method: 'POST',
+		body: JSON.stringify({
+			p_user: id,
+			p_customer: `cus_test_${id}`,
+			p_subscription: `sub_test_${id}`,
+			p_starts: new Date(startedMs).toISOString(),
+			p_ends: ended ? new Date(endedMs).toISOString() : null,
+		}),
 	});
 }
 

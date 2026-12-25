@@ -5,11 +5,11 @@
 	this browser last read it, so the mark stands from the first frame (D124).
 -->
 <script lang="ts">
-	import type { Entitlements, Feature } from '#lib/account/entitlements.js';
-	import { largestPng, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
+	import { TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { keptTier, readTier, TIER_LABELS, type Tier } from '#lib/account/plan.js';
 	import { accountSession } from '#lib/account/session.svelte.js';
 	import { SIGN_IN_PATH } from '#lib/account/sign-in.js';
+	import { PLAN_ROWS } from '#lib/billing/plan-rows.js';
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import SubscribeButtons from '#lib/billing/subscribe-buttons.svelte';
 	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
@@ -31,33 +31,6 @@
 	] as const;
 
 	const HELD = [TIER_ENTITLEMENTS.free, TIER_ENTITLEMENTS.supporter] as const;
-	const has = (held: Entitlements, feature: Feature) => held.features.includes(feature);
-	const count = (most: number | null) => (most === null ? 'Any number' : String(most));
-
-	/** What each tier holds, in the tiers' order (PLAN D87). */
-	const ROWS: { feature: string; value: (held: Entitlements) => string }[] = [
-		{ feature: 'Tools, styles and typefaces', value: () => 'All' },
-		{ feature: 'Worlds in the cloud', value: (held) => count(held.maxWorlds) },
-		{ feature: 'Editors on each world', value: (held) => count(held.maxEditors) },
-		{ feature: 'Viewers', value: () => 'Any number' },
-		{
-			feature: 'PNG export',
-			value: (held) => {
-				const largest = largestPng(held);
-				return largest ? `Up to ${largest}` : 'Any size';
-			},
-		},
-		{ feature: 'SVG export', value: (held) => (has(held, 'exportSvg') ? 'Yes' : 'No') },
-		{
-			feature: 'History',
-			value: (held) => (held.historyDays === null ? 'All of it' : `${held.historyDays} days`),
-		},
-		{
-			feature: 'Use of what you export',
-			value: (held) => (has(held, 'commercialUse') ? 'Personal and commercial' : 'Personal'),
-		},
-		{ feature: 'Listing in the gallery', value: () => 'Yes' },
-	];
 
 	const QUESTIONS = [
 		{
@@ -138,7 +111,7 @@
 					{#if tier.otherwise}<p class="text-fg-muted text-sm">{tier.otherwise}</p>{/if}
 				</div>
 				<dl class="flex flex-col text-sm">
-					{#each ROWS as row (row.feature)}
+					{#each PLAN_ROWS as row (row.feature)}
 						<div class="flex justify-between gap-4 border-b py-1.5 last:border-b-0">
 							<dt class="text-fg-muted">{row.feature}</dt>
 							<dd class="text-right font-medium">{row.value(HELD[t])}</dd>

@@ -1,5 +1,9 @@
 import { SITE } from '@map/shared';
 import { expect, test } from '@playwright/test';
+import { freshEmail, signIn, subscribe } from '../../../lib/testing/accounts';
+
+/** Where Stripe's checkout sends a buyer back to (PLAN D162). */
+const PAID = '/worlds?checkout=done';
 
 test('is titled by the product’s name and described by its tagline, its header leading home', async ({
 	page,
@@ -46,4 +50,47 @@ test('lists a guest’s own worlds alone, with no place held for worlds shared w
 	expect(await page.getByRole('main').getByRole('heading').allTextContents()).toEqual([
 		'Your worlds',
 	]);
+});
+
+test('thanks someone back from Stripe’s checkout over their worlds, once', async ({ page }) => {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	const email = freshEmail('thanks');
+	await signIn(page, email);
+	await expect(page.getByText('of 3 cloud worlds')).toBeVisible();
+	await subscribe(email);
+
+	await page.goto(PAID);
+	const thanks = page.getByRole('dialog', { name: 'Thank you for supporting MapKiln' });
+	await expect(thanks.getByText('Your plan')).toBeVisible();
+	await thanks.getByRole('button', { name: 'Get back to your worlds' }).click();
+	await expect(thanks).toHaveCount(0);
+	await expect(page).toHaveURL(/\/worlds$/);
+	// The limits on the page are the new plan's, with nothing reloaded.
+	await expect(page.getByText('of 50 cloud worlds')).toBeVisible();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'Your worlds' })).toBeVisible();
+	await expect(thanks).toHaveCount(0);
+});
+
+test('thanks no guest who opens the address a buyer comes back to', async ({ page }) => {
+	await page.goto(PAID);
+	await expect(page.getByRole('region', { name: 'Yours' })).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('tells someone once that their Supporter has ended', async ({ page }) => {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	const email = freshEmail('ended');
+	await signIn(page, email);
+	const word = page.getByRole('dialog', { name: 'Your Supporter plan has ended' });
+	await expect(page.getByText('of 3 cloud worlds')).toBeVisible();
+	await expect(word).toHaveCount(0);
+
+	await subscribe(email, { ended: true });
+	await page.reload();
+	await word.getByRole('button', { name: 'Get back to your worlds' }).click();
+	await expect(word).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByText('of 3 cloud worlds')).toBeVisible();
+	await expect(word).toHaveCount(0);
 });

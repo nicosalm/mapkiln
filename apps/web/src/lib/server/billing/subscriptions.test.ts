@@ -27,6 +27,28 @@ const event = (type: string, object: Record<string, unknown>): StripeEvent => ({
 	data: { object },
 });
 
+/** Stripe holding one subscription, `sub_1`, that payment `pi_1` was for: ending it there ends it now. */
+function stripeHolding(held: Record<string, unknown>) {
+	let now = held;
+	return {
+		read: vi.fn(async (_subscription: string): Promise<unknown> => now),
+		paidBy: vi.fn(async (payment: string) => (payment === 'pi_1' ? ['sub_1'] : [])),
+		end: vi.fn(async (_subscription: string): Promise<unknown> => {
+			now = { ...now, status: 'canceled', ended_at: NOW_MS / 1000 };
+			return now;
+		}),
+	};
+}
+
+/** Postgres, taking what is recorded. */
+function postgres() {
+	const rpc = vi.fn(async (_name: string, _args: Record<string, unknown>) => ({
+		data: 'recorded',
+		error: null,
+	}));
+	return { rpc, service: { rpc } as unknown as Supabase };
+}
+
 describe('a subscription', () => {
 	const base = { accountId: 'acct-1', customer: 'cus_1', subscription: 'sub_1', startsAt: STARTED };
 
@@ -80,12 +102,12 @@ describe('Stripe’s events', () => {
 	});
 
 	it('write the subscription as Stripe holds it now, not as the event carried it', async () => {
-		const rpc = vi.fn(async () => ({ data: 'recorded', error: null }));
-		const service = { rpc } as unknown as Supabase;
-		const read = vi.fn(async () => subscription({ cancel_at_period_end: true }));
+		const { rpc, service } = postgres();
+		const stripe = stripeHolding(subscription({ cancel_at_period_end: true }));
 		const stale = event('customer.subscription.updated', subscription());
-		expect(await applyStripeEvent(service, stale, read, NOW_MS)).toBe('recorded');
-		expect(read).toHaveBeenCalledWith('sub_1');
+		expect(await applyStripeEvent(service, stale, stripe, NOW_MS)).toBe('recorded');
+		expect(stripe.read).toHaveBeenCalledWith('sub_1');
+		expect(stripe.end).not.toHaveBeenCalled();
 		expect(rpc).toHaveBeenCalledWith('record_subscription', {
 			p_user: 'acct-1',
 			p_customer: 'cus_1',
@@ -96,16 +118,71 @@ describe('Stripe’s events', () => {
 	});
 
 	it('leave Postgres alone for an event Supporter does not hear', async () => {
-		const rpc = vi.fn();
-		const read = vi.fn();
-		const outcome = await applyStripeEvent(
-			{ rpc } as unknown as Supabase,
-			event('charge.succeeded', { id: 'ch_1' }),
-			read,
-			NOW_MS,
+		const { rpc, service } = postgres();
+		const stripe = stripeHolding(subscription());
+		const heard = event('charge.succeeded', { id: 'ch_1', payment_intent: 'pi_1' });
+		expect(await applyStripeEvent(service, heard, stripe, NOW_MS)).toBe('ignored');
+		expect(stripe.read).not.toHaveBeenCalled();
+		expect(rpc).not.toHaveBeenCalled();
+	});
+});
+
+// Regression: Supporter stayed on for someone who had their money back, though the terms say a
+// refund ends it, and Stripe went on renewing a subscription whose charge was disputed.
+describe('money that goes back', () => {
+	const refunded = event('charge.refunded', { refunded: true, payment_intent: 'pi_1' });
+	const disputed = event('charge.dispute.funds_withdrawn', { payment_intent: 'pi_1' });
+
+	it.each([
+		['a refund', refunded],
+		['a disputed charge', disputed],
+	])('ends the subscription it paid for, in Stripe and here, after %s', async (_what, returned) => {
+		const { rpc, service } = postgres();
+		const stripe = stripeHolding(subscription());
+		expect(await applyStripeEvent(service, returned, stripe, NOW_MS)).toBe('recorded');
+		expect(stripe.end).toHaveBeenCalledExactlyOnceWith('sub_1');
+		expect(rpc).toHaveBeenCalledExactlyOnceWith(
+			'record_subscription',
+			expect.objectContaining({
+				p_subscription: 'sub_1',
+				p_ends: new Date(NOW_MS).toISOString(),
+			}),
 		);
-		expect(outcome).toBe('ignored');
-		expect(read).not.toHaveBeenCalled();
+	});
+
+	it('ends one already cancelled for the end of its period', async () => {
+		const { rpc, service } = postgres();
+		const stripe = stripeHolding(subscription({ cancel_at_period_end: true }));
+		await applyStripeEvent(service, refunded, stripe, NOW_MS);
+		expect(rpc.mock.calls[0]?.[1]).toMatchObject({ p_ends: new Date(NOW_MS).toISOString() });
+	});
+
+	it('changes nothing when Stripe sends the event again', async () => {
+		const { rpc, service } = postgres();
+		const stripe = stripeHolding(subscription());
+		await applyStripeEvent(service, refunded, stripe, NOW_MS);
+		await applyStripeEvent(service, refunded, stripe, NOW_MS + 60_000);
+		expect(stripe.end).toHaveBeenCalledOnce();
+		expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+	});
+
+	it('leaves Supporter on where only part of a charge is refunded', async () => {
+		const { rpc, service } = postgres();
+		const stripe = stripeHolding(subscription());
+		const partly = event('charge.refunded', { refunded: false, payment_intent: 'pi_1' });
+		expect(await applyStripeEvent(service, partly, stripe, NOW_MS)).toBe('ignored');
+		expect(stripe.end).not.toHaveBeenCalled();
+		expect(rpc).not.toHaveBeenCalled();
+	});
+
+	it('leaves alone a payment for no subscription, and a subscription that names no account', async () => {
+		const { rpc, service } = postgres();
+		const other = event('charge.refunded', { refunded: true, payment_intent: 'pi_2' });
+		const stripe = stripeHolding(subscription());
+		expect(await applyStripeEvent(service, other, stripe, NOW_MS)).toBe('ignored');
+		const foreign = stripeHolding(subscription({ metadata: {} }));
+		expect(await applyStripeEvent(service, refunded, foreign, NOW_MS)).toBe('ignored');
+		expect(foreign.end).not.toHaveBeenCalled();
 		expect(rpc).not.toHaveBeenCalled();
 	});
 });
