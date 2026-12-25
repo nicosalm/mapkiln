@@ -7,7 +7,7 @@ from sprite import frames, FILLS
 SIZE_PX = 512
 SCALE = 20
 SPRITE_COLUMNS = 15
-GROUNDS = {'discord-icon': (246, 240, 228), 'discord-icon-ink': (27, 37, 56)}
+GROUNDS = {'discord-icon': (254, 253, 253), 'discord-icon-ink': (27, 37, 56)}
 
 def render(out_dir, ground):
     sway, blink = frames()

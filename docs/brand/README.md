@@ -9,7 +9,7 @@ The wordmark is "mapkiln" set in Bricolage Grotesque at weight 800, with the fin
 - `logotype-on-ember.svg`: ink letters, paper flame. For the ember ground.
 - `logotype-ink.svg`, `logotype-white.svg`: one colour.
 - `logotype-current.svg`: letters in `currentColor`, ember flame. For inline use in the app, where the letters take the text colour.
-- `logotype-small.svg`, `logotype-small-reversed.svg`: the kiln without brick joints. For widths under 150 px.
+- `logotype-small.svg`, `logotype-small-reversed.svg`: the kiln without brick joints. For widths under 150 px. `logotype-small.png` and `logotype-small-reversed.png` (4,000 px wide, no background) are for places that take no SVG, such as Stripe.
 - `icon.svg`, `icon-reversed.svg`, `icon-ink.svg`, `icon-white.svg`: the kiln alone.
 - `icon-small.svg`, `icon-small-reversed.svg`: the kiln without brick joints. For heights under 28 px.
 - `tile-paper.svg`, `tile-ink.svg`, `tile-ember.svg`: the kiln on a rounded square, for app icons.
@@ -29,10 +29,13 @@ The app draws the wordmark and the kiln inline, from `apps/web/src/lib/component
 
 - Ink `#1B2538`: letters and brick.
 - Ember `#E8541E`: the flame only.
-- Paper `#F6F0E4`: ground.
+- Paper `#FEFDFD`: ground. The white of the interface (`--neutral-0`).
 - Amber `#FFC95E`: the mascot's heart. Never in the mark.
+- Accent `#CA3C02`: buttons and links, the interface's `--ember-600`. White on it is 5.1 to 1.
 
-Contrast: ink on paper 13.5 to 1, ember on paper 3.2 to 1, ember on ink 4.2 to 1. Ember passes the 3 to 1 needed for graphics and not the 4.5 to 1 needed for text, so it is never used for words.
+Contrast: ink on paper 15.1 to 1, ember on paper 3.6 to 1, ember on ink 4.2 to 1. Ember passes the 3 to 1 needed for graphics and not the 4.5 to 1 needed for text, so it is never used for words.
+
+In Stripe's branding settings, the brand color is ink, the accent color is the accent above, the logo is `logotype-small-reversed.png` where the page behind it is ink and `logotype-small.png` where it is white, and the icon is `profile-ink.png`.
 
 ## Use
 
