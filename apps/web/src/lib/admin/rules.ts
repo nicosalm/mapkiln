@@ -7,7 +7,6 @@ import {
 	LISTING_ACCOUNT_DAYS,
 	NAME_CHANGES_PER_DAY,
 	NEW_WORLDS_PER_HOUR,
-	STRIKES_TO_CLOSE,
 	VOTING_ACCOUNT_DAYS,
 } from '../account/limits';
 
@@ -43,13 +42,13 @@ export const RULE_GROUPS: readonly RuleGroup[] = [
 		id: 'flags',
 		title: 'Flags and takedowns',
 		rules: [
-			`Anyone signed in can report a listed world once, and another account once, with a reason and a note of up to ${FLAG_NOTE_MAX_LENGTH} characters. A copyright claim is sent as a copyright notice instead.`,
+			`Anyone signed in can report a listed world once, and another account once, with a reason and a note of up to ${FLAG_NOTE_MAX_LENGTH} characters. A copyright claim goes to support by email instead.`,
 			`An account can send ${FLAGS_PER_DAY} reports a day, of worlds and accounts together.`,
 			'A flag only queues the world for review here. Flags never hide or take down a world on their own.',
 			'A listed world’s name, description and place names are read for profanity each time its card is drawn. A match is flagged as inappropriate content with the names found, and is not flagged again for the same names once dismissed.',
 			'Staff are emailed when a world or an account gets its first report waiting for review (MODERATION_EMAIL).',
 			'A takedown is written to the audit log before it runs, makes the world private and emails its owner the reason.',
-			`${STRIKES_TO_CLOSE} standing copyright takedowns close an account.`,
+			'Any world can be taken down by its link, for a complaint that came by email.',
 			'A suspended account’s worlds leave the gallery.',
 		],
 	},

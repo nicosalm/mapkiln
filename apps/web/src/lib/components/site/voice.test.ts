@@ -1,6 +1,7 @@
 // The words MapKiln's public copy never uses (PLAN D96): the site's pages and the parts they are
-// built from, the copyright forms, the account pages, and the emails. Read from their sources, so
+// built from, the account pages, and the emails. Read from their sources, so
 // a word is caught wherever it stands in them.
+import { SITE } from '@map/shared';
 import { describe, expect, it } from 'vitest';
 
 const ROUTES = '../../../routes/';
@@ -13,7 +14,6 @@ const READ: Record<string, string> = import.meta.glob(
 		'./*.{svelte,ts}',
 		'../landing/*.svelte',
 		'../account/*.svelte',
-		'../../copyright/*.{svelte,ts}',
 		'../../server/email/messages.ts',
 		'!**/*.test.ts',
 	],
@@ -31,6 +31,13 @@ const BANNED =
 const WHETHER = /\bwhether you(?:['’]re| are) an?\b/gi;
 
 const found = (text: string) => [...(text.match(BANNED) ?? []), ...(text.match(WHETHER) ?? [])];
+
+/**
+ * Who makes MapKiln is left out of what a visitor is given (PLAN D98), but for the address of the
+ * code. Comments are given to no one.
+ */
+const MAKER = /nicosalm|\b(?:nico|salm)\b/gi;
+const COMMENTS = /<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(?<![:'"`])\/\/.*$/gm;
 
 describe('the voice of public copy', () => {
 	it('tells hype from the plain words near it', () => {
@@ -50,7 +57,6 @@ describe('the voice of public copy', () => {
 			`${ROUTES}(site)/terms/+page.svelte`,
 			`${ROUTES}(app)/account/+page.svelte`,
 			'./site.ts',
-			'../../copyright/notice-form.svelte',
 			'../../server/email/messages.ts',
 		]) {
 			expect(files, read).toContain(read);
@@ -58,5 +64,16 @@ describe('the voice of public copy', () => {
 		expect(files.filter((file) => /\.test\.|\/admin\/|\/w\//.test(file))).toEqual([]);
 		const used = SOURCES.flatMap(([file, text]) => found(text).map((word) => `${file}: ${word}`));
 		expect(used).toEqual([]);
+	});
+
+	it('names nobody behind MapKiln, in its words or its other addresses', () => {
+		const given = [
+			...SOURCES.map(([file, text]) => [file, text.replace(COMMENTS, '')] as const),
+			['SITE', JSON.stringify({ ...SITE, repository: '' })] as const,
+		];
+		const named = given.flatMap(([file, text]) =>
+			(text.match(MAKER) ?? []).map((name) => `${file}: ${name}`),
+		);
+		expect(named).toEqual([]);
 	});
 });

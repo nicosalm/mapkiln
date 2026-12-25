@@ -59,18 +59,6 @@ describe('the report dialog', () => {
 		);
 	});
 
-	it('turns a copyright claim into the copyright notice, the world’s link already in it', async () => {
-		await shown(WORLD);
-		const dialog = page.getByRole('dialog');
-		await dialog.getByRole('radio', { name: WORLD_REASONS.copyright.label }).click();
-		const notice = dialog.getByRole('form', { name: 'Copyright notice' });
-		await expect.element(notice).toBeVisible();
-		await expect
-			.element(notice.getByLabelText('World link'))
-			.toHaveValue(`${location.origin}/w/${WORLD.id}`);
-		expect(dialog.getByRole('button', { name: 'Report', exact: true }).elements()).toEqual([]);
-	});
-
 	it('offers a person’s reasons, and sends a report of the account', async () => {
 		const { send } = await shown(ACCOUNT);
 		const dialog = page.getByRole('dialog', { name: 'Report Bo Reyes' });

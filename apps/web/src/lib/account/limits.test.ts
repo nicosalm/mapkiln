@@ -11,9 +11,6 @@ import {
 	LISTING_ACCOUNT_DAYS,
 	NAME_CHANGES_PER_DAY,
 	NEW_WORLDS_PER_HOUR,
-	NOTICE_LINE_MAX_LENGTH,
-	NOTICE_TEXT_MAX_LENGTH,
-	STRIKES_TO_CLOSE,
 	TIER_ENTITLEMENTS,
 	TRASH_DAYS,
 	USERNAME_MAX_LENGTH,
@@ -57,12 +54,6 @@ it('holds names and descriptions to the lengths Postgres holds them to', () => {
 
 it('says the trash keeps a world as long as Postgres keeps it', () => {
 	expect(sqlLimit('trash_days')).toBe(TRASH_DAYS);
-});
-
-it('holds a copyright notice to the lengths Postgres holds it to, and counts strikes as it does', () => {
-	expect(sqlLimit('notice_text_max_length')).toBe(NOTICE_TEXT_MAX_LENGTH);
-	expect(sqlLimit('notice_line_max_length')).toBe(NOTICE_LINE_MAX_LENGTH);
-	expect(sqlLimit('strikes_to_close')).toBe(STRIKES_TO_CLOSE);
 });
 
 it('asks for no more of an admin list at once than Postgres gives', () => {

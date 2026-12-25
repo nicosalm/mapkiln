@@ -1,6 +1,5 @@
-// The gallery's flags and the copyright notices as the admin area reviews them (PLAN D86, D92),
-// through the service role: the worlds with either waiting, those taken down, and what an admin
-// does about them.
+// The gallery's flags as the admin area reviews them (PLAN D86, D92), through the service role: the
+// worlds with any waiting, those taken down, and what an admin does about them.
 
 import { z } from 'zod';
 import { ADMIN_PAGE_ROWS } from '../../admin/paging';
@@ -9,17 +8,6 @@ import type { Page } from '../../paging';
 import { ACCOUNT_REPORT_KINDS } from '../../reports/reports';
 import type { Supabase } from '../../supabase/types';
 import { pageSchema } from './accounts';
-
-/** A copyright notice as it was sent (PLAN D92): the claim, who makes it and how to reach them. */
-const NoticeSchema = z.object({
-	work: z.string(),
-	infringing: z.string(),
-	name: z.string(),
-	email: z.string(),
-	address: z.string().optional(),
-	phone: z.string().optional(),
-	signature: z.string(),
-});
 
 const FlaggedSchema = z.object({
 	id: z.uuid(),
@@ -36,21 +24,9 @@ const FlaggedSchema = z.object({
 			id: z.uuid(),
 			kind: z.enum(FLAG_KINDS),
 			note: z.string().nullable(),
-			/** Set where it is a copyright notice, not a flag from the gallery. */
-			notice: NoticeSchema.nullable(),
 			createdAt: z.string(),
 		}),
 	),
-});
-
-export const TAKEDOWN_KINDS = ['policy', 'copyright'] as const;
-export type TakedownKind = (typeof TAKEDOWN_KINDS)[number];
-
-const CounterSchema = z.object({
-	name: z.string(),
-	address: z.string(),
-	phone: z.string(),
-	signature: z.string(),
 });
 
 const TakenDownSchema = z.object({
@@ -60,13 +36,6 @@ const TakenDownSchema = z.object({
 	ownerName: z.string().nullable(),
 	reason: z.string(),
 	takenAt: z.string().nullable(),
-	kind: z.enum(TAKEDOWN_KINDS).nullable(),
-	/** The strikes that stand against its owner, where it was taken down for copyright. */
-	strikes: z.number().nullable(),
-	/** When its owner answered with a counter-notice, the answer, and when staff sent it on. */
-	counteredAt: z.string().nullable(),
-	counter: CounterSchema.nullable(),
-	counterSentAt: z.string().nullable(),
 });
 
 export type FlaggedWorld = z.infer<typeof FlaggedSchema>;
@@ -160,62 +129,32 @@ export async function dismissAccountReports(
 	return z.number().parse(data);
 }
 
-const TakenSchema = z.object({
-	ownerId: z.uuid(),
-	ownerEmail: z.string().nullable(),
-	worldName: z.string(),
-	/** The copyright strikes that now stand against the owner, and whether they close the account. */
-	strikes: z.number(),
-	closes: z.boolean(),
-});
+const TakenSchema = z.object({ ownerEmail: z.string().nullable(), worldName: z.string() });
+export type TakenWorld = z.infer<typeof TakenSchema>;
 
-/**
- * Takes a world down, for a breach of the terms or, for the notice an admin reviewed, for
- * copyright, which is a strike against its owner; what the owner's email needs to say so. Only
- * that notice's sender is sent the owner's counter-notice.
- */
+/** Postgres's SQLSTATEs where no world has that id, and where it is taken down already. */
+const NO_WORLD = 'P0002';
+const TAKEN_ALREADY = '23514';
+
+/** Takes a world down; what its owner's email needs to say so, or why there is nothing to take down. */
 export async function takeDown(
 	service: Supabase,
 	worldId: string,
 	adminId: string,
 	reason: string,
-	takedown: { kind: 'policy' } | { kind: 'copyright'; notice: string },
-): Promise<z.infer<typeof TakenSchema>> {
+): Promise<TakenWorld | 'missing' | 'already'> {
 	const { data, error } = await service.rpc('admin_take_down', {
 		p_world: worldId,
 		p_admin: adminId,
 		p_reason: reason,
-		p_kind: takedown.kind,
-		p_notice: takedown.kind === 'copyright' ? takedown.notice : null,
 	});
+	if (error?.code === NO_WORLD) return 'missing';
+	if (error?.code === TAKEN_ALREADY) return 'already';
 	if (error) throw new Error(error.message);
 	return TakenSchema.parse(data);
 }
 
-const CounterNoticeSchema = z.object({
-	worldName: z.string(),
-	counteredAt: z.string(),
-	counter: CounterSchema,
-	claimants: z.array(z.string()),
-});
-
-/** A world's counter-notice, with whom to send it on to; none where no answer waits. */
-export async function counterNotice(
-	service: Supabase,
-	worldId: string,
-): Promise<z.infer<typeof CounterNoticeSchema> | undefined> {
-	const { data, error } = await service.rpc('admin_counter_notice', { p_world: worldId });
-	if (error) throw new Error(error.message);
-	return data === null ? undefined : CounterNoticeSchema.parse(data);
-}
-
-/** Marks a world's counter-notice as sent on. */
-export async function markCounterSent(service: Supabase, worldId: string): Promise<void> {
-	const { error } = await service.rpc('admin_mark_counter_sent', { p_world: worldId });
-	if (error) throw new Error(error.message);
-}
-
-/** Whether a world has flags or notices on it, waiting or acted on: what the queue may open. */
+/** Whether a world has flags on it, waiting or acted on: what the queue may open. */
 export async function hasReports(service: Supabase, worldId: string): Promise<boolean> {
 	const { count, error } = await service
 		.from('reports')

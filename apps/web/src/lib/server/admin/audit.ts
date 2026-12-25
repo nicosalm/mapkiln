@@ -21,7 +21,6 @@ export type AdminAction =
 	| 'world.view_content'
 	| 'world.take_down'
 	| 'world.lift_takedown'
-	| 'world.send_counter_notice'
 	| 'flags.view'
 	| 'flags.dismiss'
 	| 'reports.dismiss'

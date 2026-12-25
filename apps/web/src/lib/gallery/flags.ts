@@ -4,13 +4,12 @@
 import type { Supabase } from '../supabase/types';
 import { check, ShownError } from '../worlds/cloud';
 
-export const FLAG_KINDS = ['spam', 'offensive', 'copyright', 'other'] as const;
+export const FLAG_KINDS = ['spam', 'offensive', 'other'] as const;
 export type FlagKind = (typeof FLAG_KINDS)[number];
 
 export const FLAG_LABELS: Record<FlagKind, string> = {
 	offensive: 'Inappropriate content',
 	spam: 'Spam',
-	copyright: 'Copyright infringement',
 	other: 'Other',
 };
 

@@ -1,5 +1,4 @@
-// The site's security.txt (RFC 9116, PLAN D98): where to report a vulnerability, which is the
-// repository's private vulnerability reporting, so a report reaches the code's own advisories.
+// The site's security.txt (RFC 9116, PLAN D98): where to report a vulnerability, which is support.
 // Its expiry is always a year out from the request, as the contact stands until this file changes.
 import { SITE } from '@map/shared';
 
@@ -11,7 +10,7 @@ const DAY_MS = 86_400_000;
 export function securityTxt(nowMs: number): string {
 	const expires = new Date(nowMs + VALID_FOR_DAYS * DAY_MS).toISOString();
 	return [
-		`Contact: ${SITE.repository}/security/advisories/new`,
+		`Contact: mailto:${SITE.support}`,
 		`Expires: ${expires}`,
 		'Preferred-Languages: en',
 		`Canonical: ${SITE.url}${SECURITY_TXT_PATH}`,

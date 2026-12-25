@@ -61,7 +61,7 @@ describe('an action on the flags page', () => {
 	});
 
 	// Regression: the flags page opened any world to read, and the log said it came from the queue.
-	it('opens to read only a world with flags or notices on it', async () => {
+	it('opens to read only a world with flags on it', async () => {
 		const result = await post(actions.view as Action, {
 			[WORLD_FORM.world]: WORLD,
 			[WORLD_FORM.reason]: 'reviewing a flag',

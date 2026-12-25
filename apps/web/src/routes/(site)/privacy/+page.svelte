@@ -1,16 +1,17 @@
 <!--
 	The privacy policy (PLAN D92, D98), fitted from the Basecamp open-source policies to what MapKiln
-	stores (DATA_MODEL) and to PLAN D37, D54 and D93, and kept to what it needs to say. The red notes
-	mark facts only Nico has.
+	stores (DATA_MODEL) and to PLAN D37, D54 and D93, and kept to what it needs to say. Deleted data is
+	gone within 30 days because Cloudflare can bring a room back for that long; Supabase's backups go
+	back seven.
 -->
 <script lang="ts">
+	import { SITE } from '@map/shared';
 	import { TRASH_DAYS } from '#lib/account/limits.js';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
-	import { PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import { PUBLIC_PAGE_WORDS, pageTitle, SUPPORT_HREF } from '#lib/components/site/site.js';
 
-	const UPDATED = '2026-12-23';
+	const UPDATED = '2026-12-25';
 	const SECTIONS = [
 		{ id: 'collects', label: 'What MapKiln collects' },
 		{ id: 'uses', label: 'How it is used' },
@@ -53,7 +54,7 @@
 			</li>
 			<li>the worlds you list in the gallery, the votes you give, and the flags and reports you send, with any note;</li>
 			<li>your plan and Stripe’s references to your subscription (Stripe holds your card and billing details);</li>
-			<li>support requests, copyright notices and counter-notices, with the contact details in them.</li>
+			<li>support requests and copyright complaints, with the contact details in them.</li>
 		</ul>
 		<p>
 			MapKiln’s servers also see your IP address, which is used to prevent abuse such as repeated sign-in attempts. When
@@ -69,7 +70,7 @@
 	<PolicySection id="uses" title="How it is used">
 		<p>
 			MapKiln uses this data to provide the service you ask for, to keep it secure, prevent abuse and fix errors, to meet
-			its legal obligations, such as handling copyright notices, and to email you about your account, your worlds and your
+			its legal obligations, such as handling copyright complaints, and to email you about your account, your worlds and your
 			plan. The legal bases are, respectively, the contract with you, MapKiln’s legitimate interest in a secure service that
 			works, and legal obligation.
 		</p>
@@ -109,7 +110,7 @@
 		<p>
 			Depending on where you live, you may have the right to access, correct, export or delete your data, to restrict or
 			object to its use, and to complain to your data protection authority. You can export, change or delete your data in
-			account settings, or write to <TodoNote inline>Nico: the support address (D93)</TodoNote>.
+			<a href="/account">account settings</a>, or write to <a href={SUPPORT_HREF}>{SITE.support}</a>.
 		</p>
 	</PolicySection>
 
@@ -117,9 +118,8 @@
 		<p>
 			Your account and worlds are kept while the account exists. A world in the trash is deleted after {TRASH_DAYS} days,
 			and deleting your account deletes your worlds and profile. Deleted data leaves backups within
-			<TodoNote inline>Nico: how many days, once backups are set up</TodoNote>. Error reports are deleted after
-			<TodoNote inline>Nico: how many days GlitchTip keeps them</TodoNote>. Records of staff actions, copyright notices and
-			payments are kept as long as needed for legal purposes.
+			30 days. Error reports are deleted after 90 days. Records of staff actions, copyright complaints and payments are kept
+			as long as needed for legal purposes.
 		</p>
 	</PolicySection>
 
@@ -131,9 +131,9 @@
 
 	<PolicySection id="where" title="Where it is stored">
 		<p>
-			Data is stored in
-			<TodoNote inline>Nico: the country of the Supabase project and of the Rybbit server</TodoNote>. If you live
-			elsewhere, your data is transferred there with the safeguards the law requires.
+			Accounts, error reports and visit counts are stored in the United States. Cloudflare stores each world close to where
+			it was first opened, and its versions and preview images in North America. If you live elsewhere, your data is
+			transferred to these places with the safeguards the law requires.
 		</p>
 	</PolicySection>
 
@@ -147,7 +147,7 @@
 	<PolicySection id="changes" title="Changes and contact">
 		<p>
 			MapKiln may update this policy. Account holders are told of a material change. Questions about your data go to
-			<TodoNote inline>Nico: the support address (D93)</TodoNote>.
+			<a href={SUPPORT_HREF}>{SITE.support}</a>.
 		</p>
 	</PolicySection>
 </PolicyPage>

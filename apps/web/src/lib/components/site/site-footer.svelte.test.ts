@@ -71,12 +71,15 @@ describe('site footer', () => {
 			.element(nav.getByRole('link', { name: 'Changelog (opens in a new tab)' }))
 			.toHaveAttribute('href', `${SITE.repository}/releases`);
 		await expect
+			.element(nav.getByRole('link', { name: 'GitHub (opens in a new tab)' }))
+			.toHaveAttribute('href', SITE.repository);
+		await expect
+			.element(nav.getByRole('link', { name: 'Contact' }))
+			.toHaveAttribute('href', `mailto:${SITE.support}`);
+		await expect
 			.element(nav.getByRole('link', { name: 'Discord (opens in a new tab)' }))
 			.toHaveAttribute('href', DISCORD_PATH);
 		await expect.element(nav.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
-		await expect
-			.element(nav.getByRole('link', { name: 'GitHub (opens in a new tab)' }))
-			.toHaveAttribute('href', SITE.repository);
 		await expect
 			.element(nav.getByRole('link', { name: 'Terms' }))
 			.toHaveAttribute('href', '/terms');

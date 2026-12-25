@@ -29,6 +29,6 @@ describe('the site’s security.txt', () => {
 	it('is served as plain text at its well-known address', async () => {
 		const answer = await GET({} as Parameters<typeof GET>[0]);
 		expect(answer.headers.get('content-type')).toBe('text/plain; charset=utf-8');
-		expect(fields(await answer.text()).Contact).toContain('/security/advisories/new');
+		expect(fields(await answer.text()).Contact).toBe(`mailto:${SITE.support}`);
 	});
 });

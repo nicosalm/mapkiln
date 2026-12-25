@@ -1,14 +1,14 @@
 <!--
 	The terms of service (PLAN D92, D98), fitted from the Basecamp open-source policies to what PLAN
-	D86 to D101 decide, and kept to what they need to say. The red notes mark facts only Nico has.
+	D86 to D101 decide, and kept to what they need to say.
 -->
 <script lang="ts">
+	import { SITE } from '@map/shared';
 	import PolicyPage from '#lib/components/site/policy-page.svelte';
 	import PolicySection from '#lib/components/site/policy-section.svelte';
-	import { PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
-	import TodoNote from '#lib/components/site/todo-note.svelte';
+	import { PUBLIC_PAGE_WORDS, pageTitle, SUPPORT_HREF } from '#lib/components/site/site.js';
 
-	const UPDATED = '2026-12-19';
+	const UPDATED = '2026-12-25';
 	const SECTIONS = [
 		{ id: 'guest', label: 'Without an account' },
 		{ id: 'account', label: 'Your account' },
@@ -31,11 +31,9 @@
 <PolicyPage title="Terms of Service" summary={PUBLIC_PAGE_WORDS['/terms'].summary} updated={UPDATED} sections={SECTIONS} adapted>
 	{#snippet preamble()}
 		<p>
-			These terms are an agreement between you and
-			<TodoNote inline>Nico: the legal entity’s name and where it is registered</TodoNote> (“MapKiln”). They cover the site
-			at mapkiln.com, the editor and the gallery. By using MapKiln, with or without an account, you agree to them. The
-			<a href="/privacy">privacy policy</a> describes how MapKiln handles
-			personal data.
+			These terms are an agreement between you and MapKiln, a sole proprietorship in Wisconsin, United States. They cover
+			the site at mapkiln.com, the editor and the gallery. By using MapKiln, with or without an account, you agree to them.
+			The <a href="/privacy">privacy policy</a> describes how MapKiln handles personal data.
 		</p>
 	{/snippet}
 
@@ -78,8 +76,11 @@
 				infringe anyone’s copyright or other rights (the <a href="/copyright">copyright policy</a> says how claims are
 				handled);
 			</li>
-			<li>harass or threaten anyone, or post hateful or sexually explicit content in the gallery or on a profile;</li>
-			<li>send spam, or trade or fake votes;</li>
+			<li>
+				harass or threaten anyone, or post hateful or sexually explicit content in the gallery or on a profile, including
+				anything drawn on a map;
+			</li>
+			<li>send spam, trade or fake votes, or make false reports;</li>
 			<li>
 				get into an account or world that is not yours, test the service’s security without permission, or overload it with
 				automated requests;
@@ -99,13 +100,13 @@
 		</p>
 		<p>
 			Supporter is a subscription sold by Stripe as merchant of record, and Stripe’s terms apply to the payment. It renews
-			automatically each month or year until you cancel it in Manage billing, in account settings. A cancellation takes
-			effect at the end of the period already paid for. A change in price applies only from a renewal after you have been
-			told of it.
+			automatically each month or year until you cancel it in Manage billing, in
+			<a href="/account">account settings</a>. A cancellation takes effect at the end of the period already paid for. A
+			change in price applies only from a renewal after you have been told of it.
 		</p>
 		<p>
 			A charge is refunded in full if you ask within 30 days of it, by writing to
-			<TodoNote inline>Nico: the support address (D93)</TodoNote>. A refund ends Supporter. A code grants a plan for the
+			<a href={SUPPORT_HREF}>{SITE.support}</a>. A refund or a disputed charge ends Supporter. A code grants a plan for the
 			period it states.
 		</p>
 		<p>
@@ -116,12 +117,13 @@
 
 	<PolicySection id="ending" title="Ending your account">
 		<p>
-			You can delete your account in account settings at any time. This permanently deletes the worlds you own, for
-			everyone in them, and cannot be undone, so export what you want to keep first.
+			You can delete your account in <a href="/account">account settings</a> at any time. This permanently deletes the
+			worlds you own, for everyone in them, and cannot be undone, so export what you want to keep first.
 		</p>
 		<p>
-			MapKiln may suspend or close an account that breaks these terms, as the <a href="/copyright">copyright policy</a>
-			describes for repeated infringement. MapKiln may also stop offering the service.
+			MapKiln may suspend or close an account that breaks these terms, such as one that repeatedly infringes copyright (as
+			the <a href="/copyright">copyright policy</a> describes), lists worlds with hateful or sexually explicit content, or
+			makes false reports of any kind. MapKiln may also stop offering the service.
 		</p>
 	</PolicySection>
 
@@ -169,10 +171,9 @@
 			MapKiln afterwards means you accept the changed terms.
 		</p>
 		<p>
-			These terms are governed by the laws of
-			<TodoNote inline>Nico: the governing law and where disputes are heard</TodoNote>. If any part of them is
-			unenforceable, the rest still applies. Not enforcing a part is not a waiver of it.
+			These terms are governed by the laws of Wisconsin, United States, and disputes are heard in the courts there. If any
+			part of them is unenforceable, the rest still applies. Not enforcing a part is not a waiver of it.
 		</p>
-		<p>Questions about these terms go to <TodoNote inline>Nico: the support address (D93)</TodoNote>.</p>
+		<p>Questions about these terms go to <a href={SUPPORT_HREF}>{SITE.support}</a>.</p>
 	</PolicySection>
 </PolicyPage>

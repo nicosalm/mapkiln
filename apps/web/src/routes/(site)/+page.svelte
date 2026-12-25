@@ -215,7 +215,7 @@
 					recording={SHARING_RECORDING[scheme]}
 					width={EDITOR.widthPx}
 					height={EDITOR.heightPx}
-					label="Three people in one world: Nico extends an island and plants a forest on it while Alex paints a new island stroke by stroke and raises a range on it, and Maya, who may only view, follows along."
+					label="Three people in one world: one extends an island and plants a forest on it while Alex paints a new island stroke by stroke and raises a range on it, and Maya, who may only view, follows along."
 					{tour}
 					class="{TILE} h-full"
 				/>

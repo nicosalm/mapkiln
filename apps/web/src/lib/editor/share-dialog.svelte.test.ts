@@ -32,7 +32,6 @@ function fakeSharing(
 						visibility,
 						publicToken: visibility === 'link' ? 'public-token' : undefined,
 						takedownReason: undefined as string | undefined,
-						takedownForCopyright: undefined as true | undefined,
 					}
 				: undefined,
 		invited: role === 'owner' ? [{ email: 'cy@example.com', role: 'viewer' as const }] : [],
@@ -370,7 +369,6 @@ describe('share dialog', () => {
 			visibility: 'private',
 			publicToken: undefined,
 			takedownReason: 'Hateful names',
-			takedownForCopyright: undefined,
 		};
 		await shown(sharing);
 		await expect
@@ -379,21 +377,6 @@ describe('share dialog', () => {
 			)
 			.toBeVisible();
 		await expect.element(page.getByRole('radio', { name: 'Gallery' })).toBeDisabled();
-		expect(page.getByRole('link', { name: /counter-notice/ }).elements()).toEqual([]);
-	});
-
-	it('leads from a takedown for copyright to the form that answers it', async () => {
-		const sharing = fakeSharing('owner');
-		sharing.sharing = {
-			visibility: 'private',
-			publicToken: undefined,
-			takedownReason: 'A notice says its coast copies the Atlas of Holt',
-			takedownForCopyright: true,
-		};
-		await shown(sharing);
-		await expect
-			.element(page.getByRole('link', { name: 'Answer it with a counter-notice' }))
-			.toHaveAttribute('href', '/copyright#counter');
 	});
 
 	it('shows anyone else who is in it, and lets them leave, with no links', async () => {

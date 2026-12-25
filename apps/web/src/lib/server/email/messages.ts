@@ -137,81 +137,25 @@ export function accountReportEmail(report: {
 	};
 }
 
-/** What a takedown for copyright adds to its email (PLAN D92). */
-export interface CopyrightTakedownNote {
-	/** The strikes that now stand against the owner, this one among them, and how many close an account. */
-	strikes: number;
-	strikesToClose: number;
-	/** This strike closes the account. */
-	closes: boolean;
-	/** The copyright policy's page, which holds the form that answers a takedown and the agent's address. */
-	policyUrl: string;
-}
-
 /**
- * A world its owner listed or shared, taken down by staff (PLAN D92): what was done, why, and that
- * it stays private until the takedown is lifted. It names no one: a takedown is MapKiln staff's.
- * One for copyright says how many strikes now stand, and how to answer it.
+ * A world its owner listed or shared, taken down by staff (PLAN D92): what was done, why, that it stays
+ * private until the takedown is lifted, and where to write if it was a mistake. It names no one: a
+ * takedown is MapKiln staff's.
  */
 export function takedownEmail(takedown: {
 	to: string;
 	worldName: string;
 	reason: string;
-	copyright?: CopyrightTakedownNote;
 }): OutgoingEmail {
-	const { copyright } = takedown;
 	const lines = (written: (text: string) => string) => [
-		`MapKiln staff took “${written(takedown.worldName)}” down${copyright ? ' after a copyright notice' : ''}, so it is private: it is out of the gallery, and its link no longer opens it.`,
+		`MapKiln staff took “${written(takedown.worldName)}” down, so it is private: it is out of the gallery, and its link no longer opens it.`,
 		`Why: ${written(takedown.reason)}`,
-		...(copyright
-			? [
-					copyright.closes
-						? `This is strike ${copyright.strikes} of ${copyright.strikesToClose} against your account, so the account is closed.`
-						: `This is strike ${copyright.strikes} of the ${copyright.strikesToClose} that close an account.`,
-					copyright.closes
-						? `If the world was taken down by mistake, you can answer with a counter-notice sent to MapKiln’s designated agent: ${written(copyright.policyUrl)}`
-						: `If the world was taken down by mistake, you can answer with a counter-notice, which lifts the takedown and the strike: ${written(copyright.policyUrl)}`,
-				]
-			: []),
-		...(copyright?.closes
-			? []
-			: ['It stays private until staff lift the takedown. You can still open and edit it.']),
+		'It stays private until staff lift the takedown. You can still open and edit it.',
+		`If you think this was a mistake, write to ${SITE.support}.`,
 	];
 	return {
 		to: takedown.to,
 		subject: oneLine(`“${takedown.worldName}” was taken down`),
-		text: `${lines((text) => text).join('\n\n')}\n`,
-		html: page(lines(escapeHtml)),
-	};
-}
-
-/**
- * An owner's counter-notice, sent on to whoever sent the notice it answers (PLAN D92): a copy of
- * it, with the name and address the law has it carry, and when the takedown is lifted unless a
- * court is asked to stop it.
- */
-export function counterNoticeEmail(sent: {
-	to: string;
-	worldName: string;
-	counter: { name: string; address: string; phone: string; signature: string };
-	/** The days between which the takedown is lifted, as the email writes them. */
-	liftedFrom: string;
-	liftedBy: string;
-	policyUrl: string;
-}): OutgoingEmail {
-	const { counter } = sent;
-	const lines = (written: (text: string) => string) => [
-		`The owner of “${written(sent.worldName)}”, which MapKiln took down after your copyright notice, has answered with a counter-notice. A copy follows.`,
-		`Name: ${written(counter.name)}`,
-		`Address: ${written(counter.address)}`,
-		`Telephone: ${written(counter.phone)}`,
-		`Signed: ${written(counter.signature)}`,
-		'By signing, the owner states under penalty of perjury a good-faith belief that the world was taken down by mistake or because it was misidentified; consents to the jurisdiction of the federal district court for the district that address is in or, if it is outside the United States, for any judicial district in which MapKiln may be found; and will accept service of process from you or your agent.',
-		`MapKiln lifts the takedown between ${written(sent.liftedFrom)} and ${written(sent.liftedBy)}, unless you tell its designated agent before then that you have filed an action seeking a court order to restrain the infringement. The agent’s address: ${written(sent.policyUrl)}`,
-	];
-	return {
-		to: sent.to,
-		subject: oneLine(`A counter-notice for “${sent.worldName}”`),
 		text: `${lines((text) => text).join('\n\n')}\n`,
 		html: page(lines(escapeHtml)),
 	};

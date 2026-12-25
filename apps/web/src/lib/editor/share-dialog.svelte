@@ -11,6 +11,7 @@
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { SITE } from '@map/shared';
 	import type { Role } from '@map/sync';
 	import { tick } from 'svelte';
 	import { UNNAMED_USER } from '../account/initials';
@@ -21,6 +22,7 @@
 	import Avatar from '../components/account/avatar.svelte';
 	import Busy from '../components/busy.svelte';
 	import LengthCount from '../components/length-count.svelte';
+	import { SUPPORT_HREF } from '../components/site/site';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import * as DropdownMenu from '../components/ui/dropdown-menu/index.js';
@@ -29,7 +31,6 @@
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import UnavailableButton from '../components/unavailable-button.svelte';
-	import { COUNTER_NOTICE_HREF } from '../copyright/notices';
 	import { GALLERY_REFUSALS, listingOpensAt, listingTime } from '../gallery/refusals';
 	import { notify } from '../notify';
 	import { DIALOG_FROM_TOP, MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
@@ -339,10 +340,8 @@
 					<h3 id="share-who" class={GROUP}>Visibility</h3>
 					{#if takedown}
 						<p class="text-sm">
-							MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown.
-							{#if sharing.sharing?.takedownForCopyright}
-								<a class="underline underline-offset-4" href={COUNTER_NOTICE_HREF}>Answer it with a counter-notice</a>
-							{/if}
+							MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown. If you think
+							this was a mistake, write to <a class="underline underline-offset-4" href={SUPPORT_HREF}>{SITE.support}</a>.
 						</p>
 					{/if}
 					<ToggleGroup.Root

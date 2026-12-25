@@ -90,7 +90,7 @@ select is(
 -- Takedowns and batches, the latest first
 
 select set_config('t.taken_before', (public.admin_taken_down(0, 0) ->> 'total'), true);
-select public.admin_take_down(current_setting('t.flagged')::uuid, gen_random_uuid(), 'Spam', 'policy', null);
+select public.admin_take_down(current_setting('t.flagged')::uuid, gen_random_uuid(), 'Spam');
 select is(
   (select jsonb_build_object('more', (t ->> 'total')::integer - current_setting('t.taken_before')::integer,
                              'first', t #>> '{items,0,id}')

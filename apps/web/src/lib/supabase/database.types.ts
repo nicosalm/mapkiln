@@ -380,7 +380,6 @@ export type Database = {
 					resolved_at: string | null;
 					resolved_by: string | null;
 					status: string;
-					takedown_id: string | null;
 					world_id: string;
 				};
 				ComputedFields: never;
@@ -393,7 +392,6 @@ export type Database = {
 					resolved_at?: string | null;
 					resolved_by?: string | null;
 					status?: string;
-					takedown_id?: string | null;
 					world_id: string;
 				};
 				Update: {
@@ -405,7 +403,6 @@ export type Database = {
 					resolved_at?: string | null;
 					resolved_by?: string | null;
 					status?: string;
-					takedown_id?: string | null;
 					world_id?: string;
 				};
 				Relationships: [
@@ -414,13 +411,6 @@ export type Database = {
 						columns: ['reporter_id'];
 						isOneToOne: false;
 						referencedRelation: 'profiles';
-						referencedColumns: ['id'];
-					},
-					{
-						foreignKeyName: 'reports_takedown_id_fkey';
-						columns: ['takedown_id'];
-						isOneToOne: false;
-						referencedRelation: 'takedowns';
 						referencedColumns: ['id'];
 					},
 					{
@@ -434,53 +424,31 @@ export type Database = {
 			};
 			takedowns: {
 				Row: {
-					counter: Json | null;
-					counter_sent_at: string | null;
-					countered_at: string | null;
 					id: string;
-					kind: string;
-					owner_id: string;
 					reason: string;
 					restored_at: string | null;
 					taken_at: string;
 					taken_by: string;
-					world_id: string | null;
+					world_id: string;
 				};
 				ComputedFields: never;
 				Insert: {
-					counter?: Json | null;
-					counter_sent_at?: string | null;
-					countered_at?: string | null;
 					id?: string;
-					kind: string;
-					owner_id: string;
 					reason: string;
 					restored_at?: string | null;
 					taken_at?: string;
 					taken_by: string;
-					world_id?: string | null;
+					world_id: string;
 				};
 				Update: {
-					counter?: Json | null;
-					counter_sent_at?: string | null;
-					countered_at?: string | null;
 					id?: string;
-					kind?: string;
-					owner_id?: string;
 					reason?: string;
 					restored_at?: string | null;
 					taken_at?: string;
 					taken_by?: string;
-					world_id?: string | null;
+					world_id?: string;
 				};
 				Relationships: [
-					{
-						foreignKeyName: 'takedowns_owner_id_fkey';
-						columns: ['owner_id'];
-						isOneToOne: false;
-						referencedRelation: 'profiles';
-						referencedColumns: ['id'];
-					},
 					{
 						foreignKeyName: 'takedowns_world_id_fkey';
 						columns: ['world_id'];
@@ -707,6 +675,7 @@ export type Database = {
 				Row: {
 					card_asked_at: string | null;
 					card_drawn_at: string | null;
+					card_misses: number;
 					created_at: string;
 					deleted_at: string | null;
 					description: string | null;
@@ -726,6 +695,7 @@ export type Database = {
 				Insert: {
 					card_asked_at?: string | null;
 					card_drawn_at?: string | null;
+					card_misses?: number;
 					created_at?: string;
 					deleted_at?: string | null;
 					description?: string | null;
@@ -744,6 +714,7 @@ export type Database = {
 				Update: {
 					card_asked_at?: string | null;
 					card_drawn_at?: string | null;
+					card_misses?: number;
 					created_at?: string;
 					deleted_at?: string | null;
 					description?: string | null;
@@ -810,7 +781,6 @@ export type Database = {
 			};
 			admin_batches: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_clear_profile: { Args: { p_field: string; p_user: string }; Returns: boolean };
-			admin_counter_notice: { Args: { p_world: string }; Returns: Json };
 			admin_delete_account: { Args: { p_user: string }; Returns: undefined };
 			admin_delete_codes: { Args: { p_batch: string }; Returns: Json };
 			admin_dismiss_account_reports: {
@@ -834,20 +804,13 @@ export type Database = {
 				};
 				Returns: string[];
 			};
-			admin_mark_counter_sent: { Args: { p_world: string }; Returns: boolean };
 			admin_mark_suspended: { Args: { p_suspended: boolean; p_user: string }; Returns: undefined };
 			admin_remove_photo: { Args: { p_user: string }; Returns: boolean };
 			admin_reported_accounts: { Args: { p_limit: number; p_offset: number }; Returns: Json };
 			admin_restore_world: { Args: { p_world: string }; Returns: boolean };
 			admin_stats: { Args: { p_days: number }; Returns: Json };
 			admin_take_down: {
-				Args: {
-					p_admin: string;
-					p_kind: string;
-					p_notice: string;
-					p_reason: string;
-					p_world: string;
-				};
+				Args: { p_admin: string; p_reason: string; p_world: string };
 				Returns: Json;
 			};
 			admin_taken_down: { Args: { p_limit: number; p_offset: number }; Returns: Json };
@@ -872,29 +835,6 @@ export type Database = {
 					email: string;
 					role: Database['public']['Enums']['world_role'];
 				}[];
-			};
-			file_copyright_notice: {
-				Args: {
-					p_address: string;
-					p_email: string;
-					p_infringing: string;
-					p_name: string;
-					p_phone: string;
-					p_signature: string;
-					p_work: string;
-					p_world_id: string;
-				};
-				Returns: undefined;
-			};
-			file_counter_notice: {
-				Args: {
-					p_address: string;
-					p_name: string;
-					p_phone: string;
-					p_signature: string;
-					p_world_id: string;
-				};
-				Returns: undefined;
 			};
 			flag_for_words: {
 				Args: { p_names: string[]; p_token: string };
@@ -979,16 +919,6 @@ export type Database = {
 			};
 			my_account_report: { Args: { p_account: string }; Returns: string };
 			my_billing: { Args: Record<PropertyKey, never>; Returns: Json };
-			my_copyright_takedowns: {
-				Args: Record<PropertyKey, never>;
-				Returns: {
-					countered_at: string;
-					reason: string;
-					taken_at: string;
-					world_id: string;
-					world_name: string;
-				}[];
-			};
 			my_entitlements: { Args: Record<PropertyKey, never>; Returns: Json };
 			my_flag: { Args: { p_world_id: string }; Returns: string };
 			my_holdings: {
@@ -1119,7 +1049,6 @@ export type Database = {
 				Args: { p_world_id: string };
 				Returns: {
 					public_token: string;
-					takedown_kind: string;
 					takedown_reason: string;
 					visibility: string;
 				}[];

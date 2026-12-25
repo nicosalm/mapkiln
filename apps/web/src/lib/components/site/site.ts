@@ -12,12 +12,14 @@ export const WORLDS_PATH = '/worlds';
 export const EDITOR_FITS_QUERY = '(min-width: 40rem)';
 export const GALLERY_PATH = '/gallery';
 export const PRICING_PATH = '/pricing';
+/** The changelog is the repository's releases; the site's own address for it leads there. */
+export const CHANGELOG_URL = `${SITE.repository}/releases`;
+/** Opens a letter to support in the reader's own mail. */
+export const SUPPORT_HREF = `mailto:${SITE.support}`;
 export const ABOUT_PATH = '/about';
 /** The admin area, its pages under it (PLAN D43). */
 export const ADMIN_PATH = '/admin';
 export const ACCOUNT_PATH = '/account';
-/** The changelog is the repository's releases; the site's own address for it leads there. */
-export const CHANGELOG_URL = `${SITE.repository}/releases`;
 export const CHANGELOG_PATH = '/changelog';
 /** The site's own address for its Discord, which leads to the invite (`routes/discord`). */
 export const DISCORD_PATH = '/discord';
@@ -65,7 +67,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	[HOME_PATH]: {
 		name: SITE.tagline,
 		summary:
-			'MapKiln is a map editor for invented places. Paint the rough shape of the land and raise its mountains, and you will see the coast, rivers and relief appear as you work.',
+			'MapKiln is a map editor for invented worlds. Paint the rough shape of the land and raise its mountains, and you will see the coast, rivers and relief appear as you work.',
 	},
 	[GALLERY_PATH]: {
 		name: 'Worlds gallery',
@@ -98,7 +100,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	'/copyright': {
 		name: 'Copyright',
 		summary:
-			'How to report a world that infringes your copyright, what MapKiln does with a notice, and how the world’s owner can answer it with a counter-notice.',
+			'How to report a world that copies your work, and what to do if yours was taken down by mistake.',
 	},
 	'/license': {
 		name: 'License',
@@ -192,7 +194,11 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 	{
 		label: 'Help',
 		swatch: 'bg-legend-2',
-		links: [{ label: 'Help', href: '/help' }, { label: 'Contact' }, { label: 'Status' }],
+		links: [
+			{ label: 'Help', href: '/help' },
+			{ label: 'Contact', href: SUPPORT_HREF },
+			{ label: 'Status' },
+		],
 	},
 	{
 		label: 'Community',

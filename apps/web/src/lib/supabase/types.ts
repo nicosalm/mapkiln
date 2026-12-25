@@ -10,7 +10,6 @@ import type { Database as Generated } from './database.types';
 interface NullableArgs {
 	admin_make_codes: 'p_prefix' | 'p_days' | 'p_expires_at';
 	add_world_version: 'p_name';
-	admin_take_down: 'p_notice';
 	record_subscription: 'p_ends';
 }
 

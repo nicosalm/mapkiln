@@ -22,6 +22,6 @@
 
 <SiteBand class="py-10">
 	<div class="{SITE_TEXT} flex max-w-3xl flex-col gap-3">
-		<TodoNote>Nico: the About page, and its summary in site.ts, which heads it and is what a search result shows.</TodoNote>
+		<TodoNote>To do: the About page, and its summary in site.ts, which heads it and is what a search result shows.</TodoNote>
 	</div>
 </SiteBand>

@@ -10,16 +10,19 @@ export const END_FORM = { entitlement: 'entitlement', reason: 'reason' } as cons
 /** Suspending, ending a suspension, or deleting an account, which is confirmed by its email. */
 export const STANDING_FORM = { reason: 'reason', confirm: 'confirm' } as const;
 /**
- * A world given to another account, named by its id or its email, or brought back from the trash;
- * or taken down for copyright, for the notice the admin reviewed.
+ * A world given to another account, named by its id or its email, brought back from the trash, or
+ * taken down, for which it may be named by its link instead.
  */
-export const WORLD_FORM = { world: 'world', to: 'to', reason: 'reason', notice: 'notice' } as const;
+export const WORLD_FORM = { world: 'world', link: 'link', to: 'to', reason: 'reason' } as const;
 /** Dismissing an account's reports: the account, and why. */
 export const REPORTS_FORM = { account: 'account', reason: 'reason' } as const;
 export const SEARCH_PARAM = 'q';
 /** What opening a world to read does, said wherever it is offered. */
 export const OPEN_TO_READ_SAYS =
 	'Opens the world read-only for 15 minutes. Its members do not see you there.';
+/** What taking a world down does, said wherever it is offered. */
+export const TAKE_DOWN_SAYS =
+	'The world becomes private. It leaves the gallery, its link stops working and its owner is emailed the reason.';
 
 export const REASON_MAX_LENGTH = 500;
 export const QUERY_MAX_LENGTH = 200;
