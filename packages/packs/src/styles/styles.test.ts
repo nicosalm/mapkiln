@@ -1,4 +1,5 @@
 import { type ColorRole, type ColorScheme, FIELDS, REALMS, SURFACE_MARGIN } from '@map/scene';
+import { apart as looksApart, type Vision } from '@map/shared/color-vision';
 import { FACE_STYLES } from '@map/text';
 import { describe, expect, it } from 'vitest';
 import { fantasyPack } from '../content/fantasy';
@@ -26,6 +27,13 @@ const TELLS_BANDS_APART = 4;
 const LIGHTNESS_SHARES = [0.2126, 0.7152, 0.0722] as const;
 /** Two realms' bands, where each is strongest, differ by at least this, of 255. */
 const TELLS_REALMS_APART = 25;
+const VISIONS: readonly Vision[] = ['normal', 'protan', 'deutan', 'tritan'];
+/** Any two realm colors look at least this far apart to each kind of vision. Avatars meet the same bar. */
+const COLORS_LOOK_APART: Record<Vision, number> = { normal: 10, protan: 8, deutan: 8, tritan: 6 };
+/** The bands of any two realms look at least this far apart on the same ground. About 2 is barely visible. */
+const BANDS_LOOK_APART: Record<Vision, number> = { normal: 5, protan: 5, deutan: 5, tritan: 3 };
+/** The ink of river names looks at least this far from the ink of other names. */
+const RIVER_LOOKS_APART = 10;
 /** A mark's ink and what it lies on differ by at least this, across red, green and blue of 255. */
 const TELLS_MARKS_APART = 120;
 /** A white with more than this between its strongest channel and its weakest, of 255, reads as cream. */
@@ -426,6 +434,29 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 			},
 		);
 
+		// Regression: with red-green color blindness, violet looked like blue and teal like orchid.
+		it.each(SCHEMES.flatMap((scheme) => VISIONS.map((vision) => ({ scheme, vision }))))(
+			'keeps any two realms distinct to $vision vision in the $scheme scheme, on any ground',
+			({ scheme, vision }) => {
+				const { colors } = terrain.realm;
+				for (const [index, one] of colors.entries()) {
+					for (const other of colors.slice(index + 1)) {
+						const pair = `${one} and ${other}`;
+						expect(
+							looksApart(vision, rgb(palette[scheme][one]), rgb(palette[scheme][other])),
+							pair,
+						).toBeGreaterThanOrEqual(COLORS_LOOK_APART[vision]);
+						for (const land of groundsOf(scheme)) {
+							expect(
+								looksApart(vision, bandOn(scheme, one, land), bandOn(scheme, other, land)),
+								`the bands of ${pair}`,
+							).toBeGreaterThanOrEqual(BANDS_LOOK_APART[vision]);
+						}
+					}
+				}
+			},
+		);
+
 		it.each(SCHEMES)(
 			'draws a border’s line darker than the ground and than any band beside it in the %s scheme',
 			(scheme) => {
@@ -701,9 +732,10 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				expect(rule.clearMm).toBeGreaterThan(0);
 				expect(spacingMm + 2 * rule.clearMm).toBeGreaterThanOrEqual(2 * halo.mostMm);
 			}
-			// Water's names in the water's ink; a realm's set before what lies in it.
+			// Names on water use a dark ink, and river names, on land, a blue one. A realm's name is set before those in it.
 			expect(areas.sea?.color).toBe('water-ink');
 			expect(areas.lake?.color).toBe('water-ink');
+			expect(style.labels.lines.watercourse?.color).toBe('river-ink');
 			const [realm] = fantasyPack.polities;
 			for (const id of classes.filter((each) => each !== realm?.id && each !== 'sea')) {
 				expect(areas[realm?.id ?? '']?.rank).toBeLessThan(areas[id]?.rank ?? 0);
@@ -811,7 +843,7 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 		it.each(SCHEMES)(
 			'tells a river’s name from the paper round it, as a mark’s ink is told, in the %s scheme',
 			(scheme) => {
-				const ink = rgb(palette[scheme]['water-ink']);
+				const ink = rgb(palette[scheme]['river-ink']);
 				const rim = rgb(palette[scheme]['symbol-halo']);
 				expect(apart(ink, rim)).toBeGreaterThanOrEqual(TELLS_MARKS_APART);
 				for (const land of groundsOf(scheme)) {
@@ -819,6 +851,17 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 						TELLS_MARKS_APART,
 					);
 				}
+			},
+		);
+
+		// Regression: in three styles, river names were almost black by day.
+		it.each(SCHEMES)(
+			'sets river names in a blue that stands out from the ink of other names in the %s scheme',
+			(scheme) => {
+				const ink = rgb(palette[scheme]['river-ink']);
+				const land = rgb(palette[scheme].symbol);
+				expect(blueness(ink)).toBeGreaterThan(blueness(land));
+				expect(looksApart('normal', ink, land)).toBeGreaterThanOrEqual(RIVER_LOOKS_APART);
 			},
 		);
 	},

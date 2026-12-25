@@ -1,15 +1,30 @@
 // Names that can be read at any magnification (PLAN D158). The engine sets every name at a size on
 // paper, so zoomed out a village's name is too small to read. From there on the names of places
 // keep a readable size on screen, and one gives way where it would cover a more important name or
-// another place's mark. Exports print the names as the engine set them.
+// another place's mark. Any other name is left out until it can be read. Zooming in, names appear in
+// turn, the largest first. Exports print the names as the engine set them.
 import { type Bounds, GLYPH_STRIDE, type LabelItem } from '@map/scene';
 import type { Face, FaceId, FaceSet } from '@map/text';
+import { LAST_NAMES_MAGNIFICATION, METERS_PER_MM, OVERVIEW_BELOW_MAGNIFICATION } from './config';
 
 /**
  * How tall a name's letters must be on screen to be read easily: its small letters, or its
  * capitals where it is set in capitals. This is about as tall as the interface's smallest text.
  */
 export const READABLE_LETTERS_PX = 5.5;
+/**
+ * The names of areas, roads and rivers are not enlarged. Each is drawn once its capitals are this
+ * many screen pixels tall, because smaller letters blur on a standard display. A blank world opens
+ * just close enough to show a road's name.
+ */
+export const LEAST_CAPS_SCREEN_PX = 6.25;
+const METERS_PER_PT = (METERS_PER_MM * 25.4) / 72;
+/** Names of at least this size on paper appear as soon as the overview ends. */
+const FIRST_NAMES_PT = 8;
+/** Names of this size or smaller appear last. The names of roads are this size. */
+const LAST_NAMES_PT = 5.5;
+/** A name with capitals this many CSS pixels tall is always shown. In a small world most names are. */
+const LARGE_CAPS_PX = 14;
 /**
  * The names are worked out again this many times as the view zooms in to twice as close. Between
  * two steps a name grows with the map, by too little to notice.
@@ -72,6 +87,35 @@ export function readable(
 	return scale > 1 ? enlarged(label, scale) : label;
 }
 
+/** How tall a label's capitals are on screen, in CSS pixels. */
+const capPxOf = ({ emM }: LabelItem, face: Face, pixelsPerMeter: number): number =>
+	((emM * face.capHeight) / face.unitsPerEm) * pixelsPerMeter;
+
+/** Whether the map is zoomed in far enough for a name to have its turn. */
+function hasAppeared(
+	label: LabelItem,
+	{ faces, pixelsPerMeter, magnification }: NamesView,
+): boolean {
+	const sizePt = label.emM / METERS_PER_PT;
+	if (magnification === undefined || sizePt >= FIRST_NAMES_PT) return true;
+	const turn = Math.min(1, (FIRST_NAMES_PT - sizePt) / (FIRST_NAMES_PT - LAST_NAMES_PT));
+	const span = LAST_NAMES_MAGNIFICATION / OVERVIEW_BELOW_MAGNIFICATION;
+	if (magnification >= OVERVIEW_BELOW_MAGNIFICATION * span ** turn) return true;
+	const face = faces?.get(label.face as FaceId);
+	return face !== undefined && capPxOf(label, face, pixelsPerMeter) >= LARGE_CAPS_PX;
+}
+
+/** Whether a name can be read at the size the engine set it. */
+function readsAsSet(
+	label: LabelItem,
+	{ faces, pixelsPerMeter, pixelRatio, wholeCapPx }: NamesView,
+): boolean {
+	const face = faces?.get(label.face as FaceId);
+	if (!face) return true;
+	const leastPx = Math.max(wholeCapPx, LEAST_CAPS_SCREEN_PX / pixelRatio);
+	return capPxOf(label, face, pixelsPerMeter) >= leastPx;
+}
+
 /** A cell's number is its column times this, plus its row: more rows than a world has. */
 const CELLS_APART = 2 ** 20;
 
@@ -131,6 +175,12 @@ export interface PlaceMark {
 export interface NamesView {
 	faces: FaceSet | undefined;
 	pixelsPerMeter: number;
+	/** How far the map is zoomed in, for names to appear in turn. Left out, they all appear together. */
+	magnification?: number;
+	/** How many screen pixels make up one CSS pixel. A sharp display has two or more. */
+	pixelRatio: number;
+	/** The map draws a name at full strength once its capitals are this many CSS pixels tall. */
+	wholeCapPx: number;
 	/** How far up the page each meter of height is drawn. */
 	liftPerM: number;
 	/** The marks of every place on the map. */
@@ -185,18 +235,21 @@ const ownerOf = ({ provenance }: LabelItem) => provenance[0] ?? '';
  * The names the map draws at a scale, from the labels the engine set, most important first. The
  * names of places are made large enough to read, and one is left out where it would then cover a
  * more important name or another place's mark. A less important name it covers is left out too.
- * The engine has kept labels clear of each other at their own size, so where none is made larger
- * the same list comes back.
+ * Any other name is left out while it is too small to read, so it cannot push out a place's name.
+ * Names whose turn has not come are left out first.
+ * The engine has kept labels clear of each other at their own size, so the same list is returned
+ * when none is enlarged or left out.
  */
-export function readableNames(
-	labels: readonly LabelItem[],
-	{ faces, pixelsPerMeter, liftPerM, marks }: NamesView,
-): readonly LabelItem[] {
+export function readableNames(labels: readonly LabelItem[], view: NamesView): readonly LabelItem[] {
+	const { faces, pixelsPerMeter, liftPerM, marks } = view;
 	const places = new Set(marks.map(({ id }) => id));
-	const sized = labels.map((label) =>
-		places.has(ownerOf(label)) ? readable(label, faces, pixelsPerMeter) : label,
-	);
-	if (sized.every((label, k) => label === labels[k])) return labels;
+	const sized = labels.flatMap((label) => {
+		if (!hasAppeared(label, view)) return [];
+		if (places.has(ownerOf(label))) return [readable(label, faces, pixelsPerMeter)];
+		return readsAsSet(label, view) ? [label] : [];
+	});
+	if (sized.length === labels.length && sized.every((label, k) => label === labels[k]))
+		return labels;
 	const drawn = new Boxes(CELL_PX / pixelsPerMeter);
 	const larger = new Boxes(CELL_PX / pixelsPerMeter);
 	for (const { id, x, y, reachM } of marks) {

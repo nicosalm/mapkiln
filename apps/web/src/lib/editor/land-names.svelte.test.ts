@@ -14,6 +14,8 @@ const LAND = { layer: 'surface', value: 'land' } as const;
 const CORRIDOR_M = 20_000;
 const LAND_HALF_M = 900_000;
 const REALM = 'e_realm';
+/** On the small canvas of a test, a land's name can be read from about this close. */
+const CLOSE_ENOUGH_TO_READ = OVERVIEW_BELOW_MAGNIFICATION * 3;
 
 const square = (half: number) =>
 	Float64Array.of(-half, -half, half, -half, half, half, -half, half);
@@ -35,7 +37,7 @@ async function mainland(): Promise<{ editor: Editor; land: string }> {
 	await derived(editor);
 	const land = editor.selectedId ?? '';
 	editor.select(undefined);
-	editor.view = { ...editor.view, magnification: OVERVIEW_BELOW_MAGNIFICATION * 1.5 };
+	editor.view = { ...editor.view, magnification: CLOSE_ENOUGH_TO_READ };
 	return { editor, land };
 }
 

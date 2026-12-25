@@ -18,8 +18,8 @@ export const WORLD: Bounds = {
 
 /** 100% magnification fits the whole world, with this fraction of the canvas used. */
 export const FIT_FILL = 0.95;
-/** The editor opens zoomed in on the middle of the world, at least this close. */
-export const HOME_MAGNIFICATION = 2;
+/** A blank world opens on its middle, at least this close. Every name is shown from here on. */
+export const HOME_MAGNIFICATION = 2.75;
 /**
  * It opens closer than that on a small canvas, so that a millimeter of paper is this many pixels.
  * The smallest names of places, a village's and a landmark's, can be read from there on.
@@ -32,6 +32,11 @@ export const MAX_MAGNIFICATION = 16;
  * of its names as set.
  */
 export const OVERVIEW_BELOW_MAGNIFICATION = 1.7;
+/**
+ * Names appear in turn as the map is zoomed in, the largest first. They start where the overview
+ * ends, and the smallest appear here.
+ */
+export const LAST_NAMES_MAGNIFICATION = 2.5;
 export const ZOOM_STEP = 1.5;
 /** Pinch and wheel deltas are converted to zoom factors with this sensitivity. */
 export const WHEEL_ZOOM_SENSITIVITY = 0.004;

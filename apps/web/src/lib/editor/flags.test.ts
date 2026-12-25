@@ -1,8 +1,8 @@
 import { FLAG_SYMBOL_GROUPS, STYLE_PACKS } from '@map/packs';
 import { flagSymbolArt } from '@map/packs/flag-symbols';
 import { FLAG_LAYOUT_GROUPS, flagLayout, flagPixels } from '@map/scene';
+import { apart } from '@map/shared/color-vision';
 import { describe, expect, it } from 'vitest';
-import { apart } from '../testing/color-vision';
 import { rgbOf } from '../theme/contrast';
 import {
 	firstOf,

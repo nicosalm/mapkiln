@@ -60,6 +60,7 @@
 		numberText,
 		readableGround,
 		readNumber,
+		realmTitle,
 		referencesTo,
 		titleLook,
 		typeChoices,
@@ -129,22 +130,28 @@
 	const references = $derived(entity ? referencesTo(editor.content, editor.entities, entity.id) : []);
 	/** The title is set as the name is on the map in the world's style, in the scheme on screen. */
 	const look = $derived(kind && titleLook(editor.sceneStyle, kind, shownScheme()));
-	const ink = $derived(look?.color ?? editor.sceneStyle.palette[shownScheme()].symbol);
 	/**
-	 * What the title stands on: the ground where the name stands, as the map draws it there (snow
-	 * in the north, a forest's green, a coast's sand), or the style's paper until the map is drawn. A
-	 * realm lies on every kind of ground, so its title stands on the realm's own color, the one its land
-	 * is edged in, as it is being chosen too. Washed toward the map's halo where the title would not read on it.
+	 * A realm lies on every kind of ground, so its title stands on the realm's own color: the one its
+	 * flag and its border are in, or the one being chosen.
+	 */
+	const ofRealm = $derived.by(() => {
+		const color = realm && (making?.look.color ?? editing?.color ?? realm.color);
+		return color === undefined ? undefined : realmTitle(flagColorHex(color, editor.sceneStyle, shownScheme()));
+	});
+	const ink = $derived(ofRealm?.ink ?? look?.color ?? editor.sceneStyle.palette[shownScheme()].symbol);
+	/**
+	 * What any other title stands on: the ground where the name stands, as the map draws it there (snow
+	 * in the north, a forest's green, a coast's sand), or the style's paper until the map is drawn. Washed
+	 * toward the map's halo where the title would not read on it.
 	 */
 	const ground = $derived.by(() => {
+		if (ofRealm) return ofRealm.ground;
 		const colors = editor.sceneStyle.palette[shownScheme()];
 		const { scene, sceneStyle } = editor;
-		const onGround = () =>
+		const under =
 			entity && scene
 				? groundColorAt(scene, sceneStyle, shownScheme(), editor.standing(entity), METERS_PER_MM)
 				: colors.paper;
-		const own = realm && (making?.look.color ?? editing?.color ?? realm.color);
-		const under = own === undefined ? onGround() : flagColorHex(own, sceneStyle, shownScheme());
 		return readableGround(under, ink, colors['symbol-halo']);
 	});
 	const latitude = $derived(entity ? latitudeText(editor.latitudeOf(entity)) : '');
@@ -513,7 +520,8 @@
 						{typedName || entity.name}
 					</h2>
 				</div>
-				<div class="ml-auto flex shrink-0 items-center gap-2">
+				<!-- The blue focus ring would be lost on a blue realm, so it takes the title's color there. -->
+				<div class="ml-auto flex shrink-0 items-center gap-2" style:--focus-ring={ofRealm?.ink}>
 					{#if making}
 						<Button variant="outline" onclick={() => stopFlag(false)}>Cancel</Button>
 						<Button onclick={() => stopFlag(true)}>Done</Button>
@@ -526,15 +534,18 @@
 							<Button bind:ref={editButton} variant="outline" onclick={startEditing}><PencilIcon />Edit</Button>
 						{/if}
 					{/if}
-					{#if !editing && editor.outlineIds.length > 1}
-						<div class="flex items-center">
-							<ToolButton label="Previous" icon={ChevronLeftIcon} binding={SHORTCUTS.detailsPrevious} cue={false} side="bottom" onclick={() => editor.stepDetails(-1)} />
-							<ToolButton label="Next" icon={ChevronRightIcon} binding={SHORTCUTS.detailsNext} cue={false} side="bottom" onclick={() => editor.stepDetails(1)} />
-						</div>
-					{/if}
-					<Button variant="ghost" size="icon" aria-label="Close Details" onclick={() => leaveTo(undefined)}>
-						<XIcon />
-					</Button>
+					<!-- These have no tile of their own, so they are drawn in the title's color. -->
+					<div class="flex items-center gap-2" style:color={ink}>
+						{#if !editing && editor.outlineIds.length > 1}
+							<div class="flex items-center">
+								<ToolButton label="Previous" icon={ChevronLeftIcon} binding={SHORTCUTS.detailsPrevious} cue={false} side="bottom" onclick={() => editor.stepDetails(-1)} />
+								<ToolButton label="Next" icon={ChevronRightIcon} binding={SHORTCUTS.detailsNext} cue={false} side="bottom" onclick={() => editor.stepDetails(1)} />
+							</div>
+						{/if}
+						<Button variant="ghost" size="icon" aria-label="Close Details" onclick={() => leaveTo(undefined)}>
+							<XIcon />
+						</Button>
+					</div>
 				</div>
 			</div>
 			{#if making}

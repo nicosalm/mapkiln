@@ -2338,3 +2338,26 @@ From the same audit, taken one by one. None of it had been seen to happen: each 
 - **The three migrations of 2026-12-24 are on the hosted database,** and the realtime Worker that goes with them is yet to be deployed there. Until it is, a card that takes more than 5 s to draw is cut off, and asked for again ten minutes on.
 
 **Tests:** 57 for the room server and 590 for the database. A request for a card is answered at once and says of no world that it has changed, and a change still to be told is told with it; both failed before. A message is told again after a failure and let go once answered. Cards drawn, people removed, photos replaced and accounts deleted, end to end, with every message answered.
+
+## Names and realm colors, checked against a cartography guide (2026-12-24)
+
+Changes that came from reading the Axis Maps [Cartography Guide](https://www.axismaps.com/guide) beside the running app.
+
+- **River names are blue.** By day in Atlas, Parchment and Canvas they were almost black. They shared the ink of sea names, which had been darkened to read on deep water. They now have an ink of their own (`river-ink`). Names on lakes and seas keep the dark ink, because blue is hard to read on water.
+- **Small names appear once they can be read** (PLAN D158). The names of areas, roads and rivers used to fade in while they were still too small, and on a standard display they showed as smudges. They could also push out the name of a town before they were drawn.
+- **Names appear in turn as the map is zoomed in, the largest first** (PLAN D158). In World of Aldria every name used to appear at once where the zoomed-out names end. Now realms, capitals and cities come first, then towns, mountain ranges and named areas, and last the smaller forests and the roads. A blank world opens at 2.75× or closer, where every name is shown. Find zooms in at least that far when the name it finds is not shown yet.
+- **Realm colors can be told apart with color blindness** (PLAN D74). With red-green color blindness, the six realms of World of Aldria looked like three. Every color keeps its hue, its name and roughly its brightness.
+- **The title of a realm's Details matches its flag** (PLAN D160). Its background used to be washed out until the map's gray ink could be read on it. By day it was a pale version of the flag's color, and with the new colors it was much darker than the flag at night. It now has the realm's own color, and the title and the arrows beside it are white or black.
+
+**The two realm bands that look most alike** (in OKLab, times 100, on any ground in any style; about 2 is barely visible)
+
+| Vision                          | Day, before | Day, now | Night, before | Night, now |
+| ------------------------------- | ----------- | -------- | ------------- | ---------- |
+| Full color vision               | 4.9         | 6.4      | 4.5           | 6.3        |
+| Red-green, weak red (protan)    | 2.7         | 6.1      | 2.9           | 5.4        |
+| Red-green, weak green (deutan)  | 1.3         | 5.8      | 1.0           | 5.1        |
+| Blue-yellow, very rare (tritan) | 2.0         | 3.6      | 1.3           | 4.0        |
+
+**Tests:** any two realm colors, and their bands on every ground, look far enough apart for each kind of vision, in every style by day and by night; river names stand out from the ink of other names; a name that is too small to read is left out, comes back sooner on a sharp display, and does not push out a town's name; names appear in turn, and none disappears again on the way in; the title of a realm stands on the color of its flag and can be read there, in every style by day and by night. The color tests fail on the old colors. The helper that measures color vision moved from the app to `@map/shared/color-vision`, so that the map styles can use it.
+
+**Left:** the pictures and recordings on the landing page still show the old realm colors and river names.

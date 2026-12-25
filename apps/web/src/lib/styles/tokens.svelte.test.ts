@@ -1,8 +1,8 @@
 // Text must read on every surface it may lie on, in both themes (WCAG 2.2 AA): the tokens
 // are checked against each other here, since no one component shows every pairing.
+import { apart, lightOf, type Vision } from '@map/shared/color-vision';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IDENTICON_COLORS, identiconGround } from '../account/identicon';
-import { apart, lightOf, type Vision } from '../testing/color-vision';
 import { AA_CONTROL_CONTRAST, AA_TEXT_CONTRAST, contrast } from '../theme/contrast';
 import './tokens.css';
 import CSS from './tokens.css?raw';

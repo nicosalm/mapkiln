@@ -55,6 +55,7 @@ export type ColorRole =
 	| 'symbol'
 	| 'symbol-halo'
 	| 'water-ink'
+	| 'river-ink'
 	| 'area-ink'
 	| 'paint-warm'
 	| 'paint-cool'

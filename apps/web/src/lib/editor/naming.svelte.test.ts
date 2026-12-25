@@ -237,7 +237,7 @@ describe('naming by pointing', () => {
 		await derived(editor);
 		const id = editor.selectedId ?? '';
 		const label = editor.scene?.labels?.find(({ provenance }) => provenance[0] === id);
-		expect(label).toMatchObject({ text: 'Ise', color: 'water-ink' });
+		expect(label).toMatchObject({ text: 'Ise', color: 'river-ink' });
 		// A point inside the ink of its middle glyph.
 		const on = label ? glyphMiddle(label, editor) : { x: 0, y: 0 };
 		expect(editor.labelAt(on)?.provenance).toEqual([id]);

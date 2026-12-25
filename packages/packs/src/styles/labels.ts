@@ -2,7 +2,7 @@
 // chooses (the owner's pick of three rendered side by side, 2026-11-27), in the style of it its
 // class asks for, each with a halo of the paper round it, so a name reads on any ground and is
 // stroked as heavily for its size as any other (2026-12-23): a
-// settlement's in the marks' ink beside its mark, a river's in the water's ink spaced out along
+// settlement's in the marks' ink beside its mark, a river's in blue, spaced out along
 // its course, a road's compact beside it (the owner's pick of three renders, 2026-11-28), and an
 // area's across it on one gentle arc, spaced out in capitals over land and in italic over water
 // (the owner's pick of three renders, 2026-11-28), a sea's, a realm's and a land's set before
@@ -119,7 +119,7 @@ export const LABELS: LabelStyle = {
 			sizePt: 7.5,
 			trackingEm: 0.3,
 			leastTrackingEm: 0.1,
-			color: 'water-ink',
+			color: 'river-ink',
 			...PAPER,
 			sides: ['above', 'below'],
 			gapMm: 0.35,

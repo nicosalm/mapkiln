@@ -12,7 +12,12 @@ import CanvasPart from '../testing/canvas-part.svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { onGlyph } from '../testing/labels';
 import { immediateEngine, testWorld } from '../testing/test-world';
-import { DOUBLE_CLICK_MS, METERS_PER_MM, OVERVIEW_BELOW_MAGNIFICATION } from './config';
+import {
+	DOUBLE_CLICK_MS,
+	HOME_MAGNIFICATION,
+	METERS_PER_MM,
+	OVERVIEW_BELOW_MAGNIFICATION,
+} from './config';
 import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import OverviewFlags from './overview-flags.svelte';
@@ -330,8 +335,11 @@ describe('the overview, seen from afar', () => {
 	it('shows the largest areas’ names alone, and every name again up close', async () => {
 		const { editor, holt, kestria } = await realmWorld();
 		const shown = () => editor.shownLabels.map(({ provenance }) => provenance[0]);
-		zoomed(editor, OVERVIEW_BELOW_MAGNIFICATION);
+		zoomed(editor, HOME_MAGNIFICATION);
 		expect(shown()).toEqual(expect.arrayContaining([holt, kestria]));
+		// The larger name comes first, where the overview ends.
+		zoomed(editor, OVERVIEW_BELOW_MAGNIFICATION);
+		expect(shown()).toEqual([kestria]);
 		zoomed(editor, 1);
 		expect(shown()).toEqual([kestria]);
 		expect(editor.nameLabel(kestria)).toBe(editor.scene?.overview?.[0]);

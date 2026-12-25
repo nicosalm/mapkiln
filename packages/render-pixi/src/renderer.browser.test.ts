@@ -104,6 +104,7 @@ const light: ResolvedPalette = {
 	symbol: '#23262b',
 	'symbol-halo': '#fdf6e3',
 	'water-ink': '#3c5566',
+	'river-ink': '#3c5566',
 	'area-ink': '#4a4e55',
 	'paint-warm': '#c27038',
 	'paint-cool': '#5c8078',

@@ -4,6 +4,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./color-vision": "./src/color-vision.ts",
 		"./error-report": "./src/error-report.ts"
 	},
 	"scripts": {

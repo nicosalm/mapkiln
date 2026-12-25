@@ -1,15 +1,9 @@
 import type { CustomField, NamedEntity } from '@map/doc';
 import { type DeriveInput, deriveMap, NAMED_TYPES } from '@map/engine';
 import { FIXTURE_EXTENT, FIXTURE_FRAME, FIXTURE_METERS_PER_MM } from '@map/engine/fixtures';
-import {
-	atlasStyle,
-	canvasStyle,
-	DEFAULT_CONTENT_PACK,
-	DEFAULT_STYLE,
-	inkStyle,
-	parchmentStyle,
-} from '@map/packs';
+import { DEFAULT_CONTENT_PACK, DEFAULT_STYLE, STYLE_PACKS } from '@map/packs';
 import type { ColorRole } from '@map/scene';
+import { apart } from '@map/shared/color-vision';
 import { describe, expect, it } from 'vitest';
 import { AA_TEXT_CONTRAST, contrast, rgbOf } from '../theme/contrast';
 import {
@@ -22,6 +16,7 @@ import {
 	numberText,
 	readableGround,
 	readNumber,
+	realmTitle,
 	referencesTo,
 	scopeChoices,
 	summaryFacts,
@@ -29,6 +24,9 @@ import {
 	typeChoices,
 	valueText,
 } from './details';
+import { realmColors } from './flags';
+
+const SCHEMES = ['light', 'dark'] as const;
 
 const named = (
 	id: string,
@@ -331,8 +329,6 @@ describe('the ground the title stands on', () => {
 });
 
 describe('a ground the title reads on', () => {
-	const STYLES = [atlasStyle, canvasStyle, inkStyle, parchmentStyle];
-	const SCHEMES = ['light', 'dark'] as const;
 	const reads = (ground: string, ink: string) =>
 		contrast(rgbOf(ground), rgbOf(ink)) >= AA_TEXT_CONTRAST;
 
@@ -348,7 +344,7 @@ describe('a ground the title reads on', () => {
 	});
 
 	it('lets every name of every style read on any ground its map draws, in both schemes', () => {
-		for (const style of STYLES) {
+		for (const style of STYLE_PACKS) {
 			for (const scheme of SCHEMES) {
 				const colors = style.palette[scheme];
 				const { points, lines, areas } = style.labels;
@@ -366,6 +362,24 @@ describe('a ground the title reads on', () => {
 			}
 		}
 	});
+});
+
+describe('the title of a realm', () => {
+	/** Two colors this close, in OKLab times 100, look the same apart from each other. */
+	const LOOKS_THE_SAME = 5;
+
+	// Regression: the background was washed out until the map's gray ink could be read on it, so by
+	// day it was a pale version of the flag's color, and at night a much darker one.
+	it.each(STYLE_PACKS.flatMap((style) => SCHEMES.map((scheme) => ({ style, scheme }))))(
+		'stands on the color of the flag and can be read there, in $style.name by $scheme',
+		({ style, scheme }) => {
+			for (const { hex, name } of realmColors(style, scheme)) {
+				const { ground, ink } = realmTitle(hex);
+				expect(apart('normal', rgbOf(ground), rgbOf(hex)), name).toBeLessThan(LOOKS_THE_SAME);
+				expect(contrast(rgbOf(ground), rgbOf(ink)), name).toBeGreaterThanOrEqual(AA_TEXT_CONTRAST);
+			}
+		},
+	);
 });
 
 describe('a latitude in words', () => {

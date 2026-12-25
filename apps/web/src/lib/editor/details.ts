@@ -22,6 +22,7 @@ import {
 import type { FaceStyle } from '@map/text';
 import { AA_TEXT_CONTRAST, contrast, hexOf, rgbOf } from '../theme/contrast';
 import { previewColors } from '../worlds/preview';
+import { inkOn } from './flags';
 import { isLine, isPiece, isPoint, NAME_GROUPS } from './names';
 import type { Point } from './view';
 
@@ -346,7 +347,7 @@ export function groundColorAt(
 }
 
 /** How many even steps a ground is washed in, from itself to the halo, until its title reads. */
-const WASH_STEPS = 10;
+const WASH_STEPS = 50;
 
 /**
  * The ground a title in `ink` reads on: the ground itself where it does, or else washed toward
@@ -364,6 +365,16 @@ export function readableGround(ground: string, ink: string, halo: string): strin
 		if (contrast(rgbOf(hex), text) >= AA_TEXT_CONTRAST) return hex;
 	}
 	return halo;
+}
+
+/**
+ * The colors of a realm's title. The background is the realm's own color, so that it matches the
+ * flag. The text is white or black, whichever stands out more. Where neither is quite readable, the
+ * background shifts just enough.
+ */
+export function realmTitle(realmHex: string): { ground: string; ink: string } {
+	const ink = inkOn(realmHex);
+	return { ink, ground: readableGround(realmHex, ink, inkOn(ink)) };
 }
 
 /** A latitude as a map says it: whole degrees, north or south of the equator. */

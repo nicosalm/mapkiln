@@ -122,6 +122,7 @@ import {
 import { RemoteChange } from '@map/sync';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
 import type { Attachment } from 'svelte/attachments';
+import { devicePixelRatio } from 'svelte/reactivity/window';
 import { tellFailure } from '../errors/failures-told';
 import { notify } from '../notify';
 import { shownScheme } from '../theme/scheme';
@@ -2079,12 +2080,18 @@ export class Editor {
 		return labels.filter(({ provenance }) => !this.#underRealms.has(provenance[0] ?? ''));
 	});
 
-	/** The names the map draws outside its overview: those of places large enough to read. */
+	/** The names drawn outside the overview. They appear in turn, and names of places are enlarged to be read. */
 	readonly names: readonly LabelItem[] = $derived.by(() => {
-		const { marks = [], terrain } = this.scene ?? {};
+		const { marks = [], terrain, overview = [] } = this.scene ?? {};
 		return readableNames(this.#setNames, {
 			faces: this.faces,
 			pixelsPerMeter: this.#nameStep,
+			// A map with no overview shows the names it has from any distance.
+			...(overview.length > 0
+				? { magnification: this.#nameStep / fitPixelsPerMeter(this.bounds, this.viewport) }
+				: {}),
+			pixelRatio: devicePixelRatio.current ?? 1,
+			wholeCapPx: LABEL_LEGIBILITY.fullPx,
 			liftPerM: terrain?.liftPerM ?? 0,
 			marks: marks.flatMap((mark) => {
 				const id = mark.provenance[0] ?? '';
@@ -2493,7 +2500,8 @@ export class Editor {
 	 */
 	#readableMagnification(label: LabelItem | undefined): number {
 		const { magnification } = this.view;
-		if (label && this.#readable(label) === label) return magnification;
+		const shown = label !== undefined && this.shownLabels.includes(label);
+		if (shown && this.#readable(label) === label) return magnification;
 		return Math.max(magnification, homeMagnification(this.bounds, this.viewport));
 	}
 
