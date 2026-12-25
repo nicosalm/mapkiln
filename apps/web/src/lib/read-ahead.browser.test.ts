@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { notePageShown, PICTURES_WAIT_MS, type Picture, readAhead, twoWidths } from './read-ahead';
+import {
+	notePageShown,
+	PICTURES_WAIT_MS,
+	type Picture,
+	readAhead,
+	twoWidths,
+	withinWait,
+} from './read-ahead';
 
 /** Long enough that a picture read ahead is read before the wait runs out, however busy the browser. */
 const READ_MS = 10_000;
@@ -45,6 +52,7 @@ describe('pictures read ahead', () => {
 		const src = await picture(64);
 		stalled();
 		expect(await settlesWithin(readAhead([{ src }]), PICTURES_WAIT_MS / 2)).toBe(true);
+		expect(await settlesWithin(withinWait(new Promise(() => {})), PICTURES_WAIT_MS / 2)).toBe(true);
 	});
 
 	it('are ready the moment a page’s picture asks for them, as the candidate it chooses', async () => {
@@ -71,5 +79,29 @@ describe('pictures read ahead', () => {
 		stalled();
 		const waitMs = 30;
 		expect(await settlesWithin(readAhead([{ src }], waitMs), waitMs * 10)).toBe(true);
+	});
+});
+
+describe('what else a page reads', () => {
+	const never = new Promise(() => {});
+
+	it('keeps a page waiting until it has come, and no longer than the wait', async () => {
+		notePageShown();
+		let come = (_: string) => {};
+		const read = new Promise<string>((resolve) => {
+			come = resolve;
+		});
+		const waiting = withinWait(read, READ_MS);
+		expect(await settlesWithin(waiting, 30)).toBe(false);
+		come('read');
+		expect(await settlesWithin(waiting, READ_MS)).toBe(true);
+		expect(await settlesWithin(withinWait(never, 30), READ_MS)).toBe(true);
+	});
+
+	it('lets the page be drawn at once where it fails', async () => {
+		notePageShown();
+		await expect(
+			withinWait(Promise.reject(new Error('refused')), READ_MS),
+		).resolves.toBeUndefined();
 	});
 });

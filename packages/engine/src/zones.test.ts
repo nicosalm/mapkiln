@@ -1,5 +1,5 @@
 import type { Bounds, Ring } from '@map/scene';
-import { area, ClipType, type Paths64 } from 'clipper2-ts';
+import { area, ClipType, FillRule, type Paths64, union, xor } from 'clipper2-ts';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { ringToPath } from './geometry';
@@ -7,7 +7,16 @@ import { type NamedArea, STANDING } from './named-area';
 import { contains } from './ring-edges';
 import { apply, NO_SOURCE } from './surface';
 import { circle, FRAME, METERS_PER_MM } from './test-fixtures';
-import { ZONES, type Zone, ZoneCache, type ZoneOp, zoneAreas, zoneStanding } from './zones';
+import {
+	coastRound,
+	endedAtShores,
+	ZONES,
+	type Zone,
+	ZoneCache,
+	type ZoneOp,
+	zoneAreas,
+	zoneStanding,
+} from './zones';
 
 const EXTENT: Bounds = { minX: -4_000_000, minY: -2_000_000, maxX: 4_000_000, maxY: 2_000_000 };
 const VIEW = { frame: FRAME, extent: EXTENT, metersPerMm: METERS_PER_MM };
@@ -46,6 +55,14 @@ function insideOutline(outline: Paths64, x: number, y: number): boolean {
 }
 
 const disc = (radius: number) => Math.PI * radius * radius;
+
+const areaOf = (outline: Paths64) => outline.reduce((sum, ring) => sum + area(ring), 0);
+
+const lengthOf = (ring: Paths64[number]) =>
+	ring.reduce((sum, { x, y }, k) => {
+		const before = ring.at(k - 1);
+		return before ? sum + Math.hypot(x - before.x, y - before.y) : sum;
+	}, 0);
 
 describe('a zone’s ground', () => {
 	it('is the ground its stroke took in, with its name where that is roomiest', () => {
@@ -200,6 +217,59 @@ describe('a zone’s edge', () => {
 		const [sea] = onCoast([zone('z', around(ISLAND))]);
 		expect(covers(sea as NamedArea, ISLAND.x)).toBe(true);
 		expect(sea?.outline).toHaveLength(1);
+	});
+
+	// Regression: land that crossed a straight side of the zone, where that side lay on the zone's
+	// own bounds, was taken for an island inside the zone and kept.
+	it('lets go of a cape that crosses a straight side of the zone', () => {
+		const wide = 160_000;
+		const cape = path(square(wide - STRIP_M, -STRIP_M, SHORE_WIDE_M, STRIP_M));
+		const [sea] = onCoast([zone('z', stroke(square(-wide, -wide, wide, wide)))], [cape]);
+		expect(covers(sea as NamedArea, 0)).toBe(true);
+		expect(covers(sea as NamedArea, wide - STRIP_M / 2)).toBe(false);
+	});
+
+	it('is cut by the coast near each part of the zone, and by nothing between the parts', () => {
+		const APART_M = 1_000_000;
+		const islet = path(circle(-APART_M, 0, 10_000));
+		const between = path(circle(0, 0, 300_000));
+		const parts = [circle(-APART_M, 0, 50_000), circle(APART_M, 0, 50_000)].map(path);
+		expect(coastRound(parts, [between, islet])).toEqual([islet]);
+	});
+
+	it('comes out as it does when it is cut by the whole coast', () => {
+		const round = (radius: number) =>
+			fc.record({
+				x: fc.integer({ min: -600_000, max: 600_000 }),
+				y: fc.integer({ min: -300_000, max: 300_000 }),
+				radius: fc.integer({ min: radius / 4, max: radius }),
+			});
+		const rings = (discs: readonly { x: number; y: number; radius: number }[]) =>
+			discs.map(({ x, y, radius }) => path(circle(x, y, radius)));
+		const past = STRIP_M * UNITS_PER_M;
+		/** A crossing can move by a unit when the coast is cut off elsewhere. */
+		const MOVED_UNITS = 2;
+		fc.assert(
+			fc.property(
+				fc.array(round(200_000), { minLength: 1, maxLength: 5 }),
+				fc.array(round(400_000), { minLength: 1, maxLength: 5 }),
+				fc.array(round(60_000), { maxLength: 5 }),
+				(painted, isles, lakes) => {
+					const ground = union(rings(painted), FillRule.NonZero);
+					const land = apply(
+						ClipType.Difference,
+						union(rings(isles), FillRule.NonZero),
+						rings(lakes),
+					);
+					const near = endedAtShores(ground, coastRound(ground, land), past);
+					const whole = endedAtShores(ground, land, past);
+					const apart = xor(near, whole, FillRule.NonZero);
+					const edge = whole.reduce((sum, ring) => sum + lengthOf(ring), 0);
+					expect(near).toHaveLength(whole.length);
+					expect(Math.abs(areaOf(apart))).toBeLessThanOrEqual(edge * MOVED_UNITS);
+				},
+			),
+		);
 	});
 
 	it('is worked out again when the coast round the zone changes, and at no other time', () => {

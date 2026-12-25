@@ -8,6 +8,7 @@
 	import { FACE_STYLES, faceIdOf } from '@map/text';
 	import { onMount, untrack } from 'svelte';
 	import { Tween } from 'svelte/motion';
+	import { devicePixelRatio } from 'svelte/reactivity/window';
 	import { tellFailure } from '../errors/failures-told';
 	import { FLOAT_CARD, FROSTED } from '../styles/surfaces.js';
 	import { type CanvasTokens, readCanvasTokens, toCss, toHex } from '../theme/canvas-tokens';
@@ -118,7 +119,10 @@
 	/** Whether the renderer could not start here: the map cannot be drawn in this browser. */
 	let cannotDraw = $state(false);
 	let tokens = $state.raw<CanvasTokens>();
-	let cursor = $state.raw<Point>();
+	/** Where the pointer is on the canvas, in pixels. The map may move under it. */
+	let pointer = $state.raw<Point>();
+	/** The point of the page under it. */
+	const cursor = $derived(pointer && pageAt(pointer));
 	/** Where the pointer last was on the screen: Alt pressed or let go reads it. */
 	let cursorClient: { clientX: number; clientY: number } | undefined;
 	/**
@@ -199,6 +203,12 @@
 		const named = editor.entity(editor.labelAt(cursor)?.provenance[0]);
 		return named !== undefined && (isArea(named.type) || editor.takesInHand(named.type));
 	});
+	/** The ring of the brush in hand, on the canvas: as wide as what a press would paint. */
+	const brushRing = $derived(
+		pointer && insideWorld && toolBrushes(activeTool)
+			? { ...pointer, radiusPx: editor.brush.paintPx / 2 }
+			: undefined,
+	);
 	const draggedName = $derived(drag?.nameId ? editor.entity(drag.nameId)?.name : undefined);
 	const cursorStyle = $derived.by(() => {
 		if (
@@ -366,9 +376,10 @@
 			}
 			if (pinch.holds) return;
 		}
-		cursor = worldPoint(event);
+		pointer = localPoint(event);
+		const over = pageAt(pointer);
 		cursorClient = { clientX: event.clientX, clientY: event.clientY };
-		editor.world.room?.point(onMap(event) ? editor.groundPoint(cursor) : undefined);
+		editor.world.room?.point(onMap(event) ? editor.groundPoint(over) : undefined);
 		// The pointer takes over from the keyboard's: a route that was drawing is given up, and a
 		// line being measured ends where the keyboard left it.
 		if (keyPointer && !drag && editor.drawingRoute) editor.cancelStroke();
@@ -376,14 +387,14 @@
 		keyPointer = undefined;
 		byKeys = false;
 		if (!drag || drag.pointerId !== event.pointerId) {
-			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? cursor : undefined);
-			if (activeTool.points) editor.pointAt(onMap(event) ? cursor : undefined);
-			if (activeTool.places) editor.aimPoint(onMap(event) ? cursor : undefined, event.altKey);
+			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? over : undefined);
+			if (activeTool.points) editor.pointAt(onMap(event) ? over : undefined);
+			if (activeTool.places) editor.aimPoint(onMap(event) ? over : undefined, event.altKey);
 			if (activeTool.stands) {
-				editor.pieces.aim(onMap(event) ? cursor : undefined);
-				editor.pointAt(onMap(event) && editor.pieces.at(cursor) ? cursor : undefined);
+				editor.pieces.aim(onMap(event) ? over : undefined);
+				editor.pointAt(onMap(event) && editor.pieces.at(over) ? over : undefined);
 			}
-			if (activeTool.draws) editor.aimRoute(onMap(event) ? cursor : undefined, event.altKey);
+			if (activeTool.draws) editor.aimRoute(onMap(event) ? over : undefined, event.altKey);
 			return;
 		}
 		const now = localPoint(event);
@@ -554,7 +565,7 @@
 	}
 
 	function onPointerLeave(): void {
-		cursor = undefined;
+		pointer = undefined;
 		editor.world.room?.point(undefined);
 		if (keyPointer) return;
 		editor.pointAt(undefined);
@@ -802,6 +813,10 @@
 	});
 
 	$effect(() => {
+		renderer?.setPixelRatio(devicePixelRatio.current ?? 1);
+	});
+
+	$effect(() => {
 		renderer?.setBackground(seaColor(scheme));
 	});
 
@@ -925,19 +940,21 @@
 		if (!activeTool.draws) editor.aimRoute(undefined);
 	});
 
+	// These ask the engine, which takes its time: again only when what each names has changed, and
+	// not for whatever else the asking happens to read.
 	$effect(() => {
 		// The outline of what is selected follows it, the map under it and the magnification.
 		editor.selectedId;
 		editor.places;
 		editor.outlineStepM;
-		void editor.outlineSelected();
+		untrack(() => void editor.outlineSelected());
 	});
 
 	$effect(() => {
 		// So does where the selected area's name would stand by itself.
 		editor.selectedId;
 		editor.places;
-		void editor.findRoomiest();
+		untrack(() => void editor.findRoomiest());
 	});
 
 	$effect(() => {
@@ -945,7 +962,7 @@
 		editor.barName;
 		editor.crowdedOut;
 		editor.places;
-		void editor.findCrowded();
+		untrack(() => void editor.findCrowded());
 	});
 
 	$effect(() => {
@@ -953,7 +970,7 @@
 		editor.paintsZones;
 		editor.places;
 		editor.outlineStepM;
-		void editor.outlineZones();
+		untrack(() => void editor.outlineZones());
 	});
 
 	$effect(() => {
@@ -980,16 +997,14 @@
 
 	$effect(() => {
 		if (!renderer || !tokens) return;
+		// Drawn again as the map is zoomed, so that its lines keep their width on screen.
+		ppm;
 		const colors = tokens;
 		const lit = [...(stagePoints(editor.stage) ? editor.outlines : []), ...editor.peaks.outlines];
 		renderer.setOverlay(
 			{
 				outlines: lit.flatMap((outline) => outlineOf(outline, colors)),
 				bands: lit.flatMap((outline) => bandOf(outline, colors)),
-				cursor:
-					toolBrushes(activeTool) && cursor && insideWorld
-						? { ...cursor, radiusM: editor.brush.paintPx / 2 / ppm }
-						: undefined,
 				trail: editor.trailRings,
 				measure: editor.tool === 'measure' ? editor.measurement : undefined,
 				// A ring shows only round a mark that will stand on the river or the shore it is near.
@@ -1003,11 +1018,9 @@
 				snaps: editor.routeSnaps,
 			},
 			{
-				cursorColor: toHex(tokens.fg),
 				trailColor: toHex(tokens.fg),
 				trailAlpha: TRAIL_ALPHA,
 				bandAlpha: BAND.alpha,
-				cursorWidthPx: CURSOR_WIDTH_PX,
 				measureColor: toHex(tokens.fg),
 				measureWidthPx: MEASURE_WIDTH_PX,
 				measureTickPx: MEASURE_TICK_PX,
@@ -1113,6 +1126,19 @@
 	<div class={['contents', !opened && 'invisible']}>
 		<OverviewFlags {editor} share={overview.current} />
 	</div>
+	{#if brushRing}
+		<!-- An element over the canvas, so that moving a brush does not draw the map again. -->
+		<div class="pointer-events-none absolute inset-0 overflow-hidden">
+			<svg
+				aria-hidden="true"
+				class="text-fg absolute top-0 left-0 size-px overflow-visible will-change-transform"
+				style:transform="translate({brushRing.x}px, {brushRing.y}px)"
+				data-slot="brush-ring"
+			>
+				<circle r={brushRing.radiusPx} fill="none" stroke="currentColor" stroke-width={CURSOR_WIDTH_PX} />
+			</svg>
+		</div>
+	{/if}
 	<PointCue {editor} />
 	{#if keyPointer}
 		<div

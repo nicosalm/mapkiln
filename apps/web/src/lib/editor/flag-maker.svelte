@@ -130,11 +130,14 @@
 		return isSeenOn(own, field, style) ? own : symbolColorFor(withFlag({ layout: PLAIN_FLAG.layout }), style);
 	});
 
-	/** A symbol on the flag's first color, as its tile shows it. */
+	const tileFieldHex = $derived(flagColorHex(firstOf(look), style, scheme));
+	const tileInkHex = $derived(flagColorHex(tileInk, style, scheme));
+
+	/** A symbol on the flag's first color, as its tile shows it: drawn again only for another of its two colors. */
 	function symbolTile(symbolId: string): Uint8ClampedArray<ArrayBuffer> {
 		const pixels = new Uint8ClampedArray(TILE.width * TILE.height * 4);
-		const field = rgbOfHex(flagColorHex(firstOf(look), style, scheme));
-		const ink = rgbOfHex(flagColorHex(tileInk, style, scheme));
+		const field = rgbOfHex(tileFieldHex);
+		const ink = rgbOfHex(tileInkHex);
 		const line = symbolLine(ink);
 		const put = (x: number, y: number, rgb: readonly number[]) => {
 			pixels.set([...rgb, 255], (y * TILE.width + x) * 4);

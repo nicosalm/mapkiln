@@ -98,6 +98,10 @@ test('an invite link brings someone in through signing in; making them a viewer 
 	await expect(invitee).toHaveURL(new RegExp(`/w/${worldId}$`));
 	await expect(canvasOf(invitee)).toHaveAttribute('data-op-count', '1');
 	await expect(invitee.getByRole('radio', { name: /^Terrain/ })).toBeVisible();
+	// Listed once, so that it is a world this browser knows, and opens from what it knows.
+	await invitee.goto('/worlds');
+	await invitee.locator(`a[href="/w/${worldId}"]`).first().click();
+	await expect(canvasOf(invitee)).toHaveAttribute('data-op-count', '1');
 
 	await page.getByRole('button', { name: 'Close' }).click();
 	await page.getByRole('button', { name: 'Share' }).click();
@@ -114,6 +118,8 @@ test('an invite link brings someone in through signing in; making them a viewer 
 	await page.getByRole('button', { name: `Can view, change for ${name}` }).click();
 	await page.getByRole('menuitem', { name: 'Remove from this world' }).click();
 	await expect(invitee.getByText(/You can no longer open this world/)).toBeVisible();
+	await invitee.reload();
+	await expect(invitee.getByText(/not shared with the account you are signed in to/)).toBeVisible();
 });
 
 test('an invite link that was reset says so before anyone signs in', async ({ page, browser }) => {
@@ -195,4 +201,15 @@ test('an email invite joins the address it was sent to, and no one signed in wit
 			.getByText(`@${await usernameOf(invitee)}`, { exact: true }),
 	).toBeVisible();
 	await expect(page.getByRole('list', { name: 'Invited by email' })).toHaveCount(0);
+});
+
+// Regression: the room was joined once Postgres had said what the world is called, one wait after
+// the other, though the room asks for itself whether the link opens the world.
+test('a visitor joins a world’s room while the world is still being looked up', async ({
+	page,
+}) => {
+	await page.route('**/rest/v1/rpc/public_world', () => {});
+	const joined = page.waitForEvent('websocket');
+	await page.goto(`/w/${crypto.randomUUID()}`);
+	await joined;
 });

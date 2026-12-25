@@ -1,6 +1,6 @@
 import type { DeriveInput, Pointing } from '@map/engine';
-import { describe, expect, it } from 'vitest';
-import { type EngineWorker, WorldEngines } from './engine-client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AHEAD_KEPT_MS, type EngineWorker, WorldEngines } from './engine-client';
 import type { DerivedDelta } from './scene-delta';
 
 const INPUT = {} as DeriveInput;
@@ -164,5 +164,44 @@ describe('WorldEngines', () => {
 		expect(await engines.zones('a', 1)).toEqual([]);
 		await engines.close('a');
 		expect(spawned).toHaveLength(0);
+	});
+});
+
+describe('a worker started ahead of a world', () => {
+	afterEach(() => vi.useRealTimers());
+
+	it('is taken by the next world opened, and only by that one', async () => {
+		const { spawn, spawned } = workers();
+		const engines = new WorldEngines(spawn);
+		engines.startAhead();
+		engines.startAhead();
+		expect(spawned).toHaveLength(1);
+		await engines.derive('a', INPUT);
+		expect(spawned).toHaveLength(1);
+		expect(spawned[0]?.holders).toHaveLength(1);
+		await engines.derive('b', INPUT);
+		expect(spawned).toHaveLength(2);
+	});
+
+	it('is not started while a world is open, whose worker has read what it would', async () => {
+		const { spawn, spawned } = workers();
+		const engines = new WorldEngines(spawn);
+		await engines.derive('a', INPUT);
+		engines.startAhead();
+		expect(spawned).toHaveLength(1);
+	});
+
+	it('is let go where no world comes to it, and kept once one has', async () => {
+		vi.useFakeTimers();
+		const { spawn, spawned } = workers();
+		const engines = new WorldEngines(spawn);
+		engines.startAhead();
+		vi.advanceTimersByTime(AHEAD_KEPT_MS);
+		expect(spawned[0]?.terminated).toBe(true);
+		engines.startAhead();
+		await engines.derive('a', INPUT);
+		vi.advanceTimersByTime(AHEAD_KEPT_MS * 2);
+		expect(spawned).toHaveLength(2);
+		expect(spawned[1]?.terminated).toBe(false);
 	});
 });

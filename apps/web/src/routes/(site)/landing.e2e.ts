@@ -99,3 +99,75 @@ test('a page’s text keeps its place when its face arrives after the page', asy
 	);
 	expect(moved).toBeLessThan(FACE_ARRIVAL_SHIFT_MAX);
 });
+
+/** Whatever the landing page reads its favorites from. */
+const FAVORITES_READ = /__data\.json|\/api\/gallery\/favorites/;
+const FAVORITES_HEADING = 'Community favorites';
+/** A heading of the landing page's own, further down than its favorites: the error page has none like it. */
+const PRICING_HEADING = 'MapKiln is free to use.';
+
+// Regression: the page drew nothing until the database had answered, for four cards below its
+// first screen, and was an error page where the answer was a failure.
+test('the landing page is drawn while its favorites are still being read', async ({ page }) => {
+	await page.route(FAVORITES_READ, () => {});
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: PRICING_HEADING })).toBeVisible();
+	await expect(page.getByRole('heading', { name: FAVORITES_HEADING })).toHaveCount(0);
+});
+
+test('the landing page stands without its favorites where they cannot be read', async ({
+	page,
+}) => {
+	const refused = page.waitForResponse(FAVORITES_READ);
+	await page.route(FAVORITES_READ, (route) => route.fulfill({ status: 500 }));
+	await page.goto('/');
+	await refused;
+	await expect(page.getByRole('heading', { name: PRICING_HEADING })).toBeVisible();
+	await expect(page.getByRole('heading', { name: FAVORITES_HEADING })).toHaveCount(0);
+});
+
+/**
+ * The most script a page of the site may need before it is drawn, uncompressed: the landing page,
+ * the heaviest, needs 865 KB, and what draws a map alone is 390 KB more.
+ */
+const PAGE_SCRIPTS_MAX_KB = 1_000;
+const BYTES_PER_KB = 1_024;
+
+// Regression: the landing page and Help loaded the map's styles, its engine and a font parser
+// before they were drawn, all for one label in the list of keys.
+test('a page of the site needs none of what draws a map before it is drawn itself', async ({
+	request,
+}) => {
+	const sizeKb = async (path: string) => {
+		const html = await (await request.get(path)).text();
+		const links = html.match(/<link[^>]*rel="modulepreload"[^>]*>/g) ?? [];
+		const scripts = links.map((link) => /href="([^"]+)"/.exec(link)?.[1] ?? '');
+		expect(scripts.length, path).toBeGreaterThan(0);
+		const sizes = await Promise.all(
+			scripts.map(async (href) => {
+				const { pathname } = new URL(href, `http://site${path}`);
+				return (await (await request.get(pathname)).body()).length;
+			}),
+		);
+		return sizes.reduce((sum, size) => sum + size, 0) / BYTES_PER_KB;
+	};
+	for (const path of ['/', '/help', '/pricing', '/gallery', '/about', '/sign-in']) {
+		expect(await sizeKb(path), path).toBeLessThan(PAGE_SCRIPTS_MAX_KB);
+	}
+});
+
+// Regression: resting on a link read its page ahead, but Start drawing is a button, and a press of
+// it fetched the editor from the beginning.
+test('Start drawing reads the editor ahead as the pointer or the keyboard comes to it', async ({
+	page,
+}) => {
+	const PAGE_CODE = /\/_app\/immutable\/nodes\//;
+	for (const come of ['hover', 'focus'] as const) {
+		await page.goto('/pricing', { waitUntil: 'networkidle' });
+		const start = page.getByRole('main').getByRole('button', { name: 'Start drawing' });
+		const read = page.waitForRequest(PAGE_CODE);
+		await start[come]();
+		await read;
+		await expect(page).toHaveURL(/\/pricing$/);
+	}
+});

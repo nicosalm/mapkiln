@@ -1,11 +1,12 @@
-import { placePiece } from '@map/doc';
+import { placePiece, placePoint } from '@map/doc';
 import axe from 'axe-core';
+import { tick } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import type { RoomConnection } from '../sync/room-connection.svelte';
 import EditorPart from '../testing/editor-part.svelte';
-import { immediateEngine, testWorld } from '../testing/test-world';
+import { heldEngine, immediateEngine, testWorld } from '../testing/test-world';
 import { villagesEditor } from '../testing/villages';
 import { Editor } from './editor.svelte';
 import OutlinePanel from './outline-panel.svelte';
@@ -821,6 +822,83 @@ describe('outline panel, as the app styles it', () => {
 		expect(editor.detailsId).toBe(rows()[0]);
 		await page.getByRole('button', { name: 'Previous', exact: true }).click();
 		expect(editor.detailsId).toBe(rows().at(-1));
+	});
+
+	describe('of a world with many names', () => {
+		const COUNT = 300;
+		const id = (k: number) => `e_town_${String(k).padStart(3, '0')}`;
+		const drawn = () => [...document.querySelectorAll<HTMLElement>('[data-row]')];
+
+		async function manyNamed(engine = immediateEngine): Promise<Editor> {
+			await import('../../routes/layout.css');
+			const world = testWorld();
+			world.doc.transact(() => {
+				for (let k = 0; k < COUNT; k++) {
+					placePoint(world.session, {
+						entityId: id(k),
+						featureId: `f_${k}`,
+						kind: 'settlement',
+						classId: 'village',
+						name: `Town ${String(k).padStart(3, '0')}`,
+						at: { x: (k % 20) * 100_000, y: Math.floor(k / 20) * 100_000 },
+					});
+				}
+			});
+			const editor = new Editor(world, engine);
+			editor.stage = 'places';
+			await derived(editor);
+			await render(EditorPart, { component: OutlinePanel, editor });
+			await expect.poll(() => drawn().length).toBeGreaterThan(0);
+			return editor;
+		}
+
+		it('draws only the rows near those that show, and pages through every name', async () => {
+			const editor = await manyNamed();
+			expect(drawn().length).toBeLessThan(COUNT / 2);
+			expect(editor.outlineIds).toEqual(Array.from({ length: COUNT }, (_, k) => id(k)));
+			expect(drawn()[0]?.getAttribute('aria-setsize')).toBe(String(COUNT));
+		});
+
+		it('brings the row of a name selected on the map into view from far down the list', async () => {
+			const editor = await manyNamed();
+			const last = id(COUNT - 1);
+			expect(document.querySelector(`[data-row="${last}"]`)).toBeNull();
+			editor.select(last);
+			const shows = () => {
+				const row = document.querySelector(`[data-row="${last}"]`)?.getBoundingClientRect();
+				const view = panel().element().getBoundingClientRect();
+				return row !== undefined && row.top > view.top && row.bottom < view.bottom;
+			};
+			await expect.poll(shows).toBe(true);
+			await expect.element(row('Town 299')).toHaveAttribute('aria-current', 'true');
+		});
+
+		it('lists the names once for an edit, and not again when the map shows it', async () => {
+			const held = heldEngine();
+			const editor = await manyNamed(held.engine);
+			held.hold();
+			editor.rename(id(7));
+			editor.commitName('Aldmark');
+			await tick();
+			const ids = editor.outlineIds;
+			expect(ids[0]).toBe(id(7));
+			held.free();
+			await derived(editor);
+			await tick();
+			expect(editor.outlineIds).toBe(ids);
+		});
+
+		it('lists nothing while it is closed, and everything once it is open again', async () => {
+			const editor = await manyNamed();
+			const ids = editor.outlineIds;
+			editor.outlineOpen = false;
+			editor.removeName(id(7));
+			await derived(editor);
+			await tick();
+			expect(editor.outlineIds).toBe(ids);
+			editor.outlineOpen = true;
+			await expect.poll(() => editor.outlineIds.length).toBe(COUNT - 1);
+		});
 	});
 
 	describe('its search', () => {

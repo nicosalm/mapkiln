@@ -1,6 +1,7 @@
 // An account's photo (PLAN D54), for anyone it is shown to, and only while it is shown: hiding a
 // photo keeps it for the switch back, so its address is asked of Postgres each time. A browser keeps
-// it a day, which is as long as a hidden photo may still show there.
+// it a day, which is as long as a hidden photo may still show there, and then asks whether the one
+// it has still stands.
 
 import { env } from 'cloudflare:workers';
 import { accountPhotoKey } from '@map/sync';
@@ -21,15 +22,21 @@ export const GET: RequestHandler = async ({ params }) => {
 		return new Response(null, { status: NOT_FOUND });
 	const key = accountPhotoKey(params.account, name, PHOTO.extension);
 	const supabase = anonSupabase();
-	if (!supabase || !(await photoServed(supabase, params.account, key)))
+	if (!supabase) return new Response(null, { status: NOT_FOUND });
+	const [served, found] = await Promise.all([
+		photoServed(supabase, params.account, key),
+		env.BLOBS.get(key),
+	]);
+	if (!served || !found) {
+		await found?.body.cancel();
 		return new Response(null, { status: NOT_FOUND });
-	const found = await env.BLOBS.get(key);
-	if (!found) return new Response(null, { status: NOT_FOUND });
+	}
 	return new Response(found.body, {
 		headers: {
 			'content-type': PHOTO.imageType,
 			'cache-control': KEPT,
 			'x-content-type-options': 'nosniff',
+			etag: found.httpEtag,
 		},
 	});
 };

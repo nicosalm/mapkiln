@@ -111,6 +111,24 @@ test('a guest who signs in from the editor goes on in the same world, saved to t
 	await expect(canvasOf(elsewhere)).toHaveAttribute('data-op-count', '2');
 });
 
+// Regression: the copy kept here waited for the profile and the list of worlds to be read, one
+// after the other, and did not open at all where they could not be.
+test('one’s own world opens from the copy in this browser while the database cannot be reached', async ({
+	page,
+}) => {
+	await signIn(page, freshEmail('reopens'));
+	const worldId = await newWorld(page);
+	await drawLoop(page);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(saveStatus(page)).toHaveText('Saved');
+	await page.goto('/worlds');
+	await expect(page.locator(`a[href="/w/${worldId}"]`).first()).toBeVisible();
+	await page.route('**/rest/v1/**', (route) => route.abort());
+	await page.goto(`/w/${worldId}`);
+	await expect(canvasOf(page)).toHaveAttribute('data-op-count', '1');
+	await expect(canvasOf(page).locator('canvas')).toBeVisible();
+});
+
 test('two browsers co-edit live, each seeing the other, and a viewer cannot write', async ({
 	page,
 	browser,

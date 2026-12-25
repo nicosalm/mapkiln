@@ -81,6 +81,8 @@ interface Session {
 	saveTimer?: ReturnType<typeof setTimeout>;
 	/** Set from showing a stored scene until the engine has derived it for itself. */
 	warmUp?: ReturnType<typeof setTimeout>;
+	/** Whether what is worked out of the world is stored: nothing is, of one only visited. */
+	kept: boolean;
 	/** A derive still running when its world closed must not store anything afterwards. */
 	closed: boolean;
 }
@@ -102,9 +104,10 @@ export class EngineSessions {
 		private readonly clock?: Clock,
 	) {}
 
-	async derive(worldId: string, input: DeriveInput): Promise<Derived> {
+	async derive(worldId: string, input: DeriveInput, kept = true): Promise<Derived> {
 		const opening = !this.#sessions.has(worldId);
 		const session = await this.#session(worldId, input);
+		session.kept = kept;
 		if (opening) {
 			const snapshot = await this.stores.scene.load(worldId);
 			const stored = restoreScene(snapshot, input, this.build);
@@ -265,7 +268,7 @@ export class EngineSessions {
 		const caches = createCaches();
 		await this.#writes.get(worldId);
 		restoreFold(caches.fold, await this.stores.fold.load(worldId), input.frame);
-		return { caches, closed: false };
+		return { caches, kept: true, closed: false };
 	}
 
 	#warmUp(session: Session): void {
@@ -309,7 +312,7 @@ export class EngineSessions {
 
 	#save(worldId: string, session: Session): Promise<void> {
 		const { latest } = session;
-		if (session.closed || !latest) return Promise.resolve();
+		if (session.closed || !session.kept || !latest) return Promise.resolve();
 		const drawing: Promise<void> = this.#picture(worldId, session).finally(() => {
 			this.#drawing.delete(drawing);
 		});

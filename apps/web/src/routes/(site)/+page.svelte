@@ -37,12 +37,13 @@
 	} from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import type { Favorite } from '#lib/gallery/favorites.js';
 	import { cardVote } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import { LINK_CARD, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO, TEXT_LINK } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
-	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { START_LABELS } from '#lib/worlds/start-labels.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
@@ -159,7 +160,7 @@
 		<p class="{LEDE} sm:text-lg">{PUBLIC_PAGE_WORDS[HOME_PATH].summary}</p>
 		<!-- A phone is led to the gallery (PLAN D94): the editor needs a larger screen, and worlds are viewed by touch. -->
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-			<Button id={HERO_START_ID} size="lg" onclick={() => startDrawing()} class="max-sm:hidden">
+			<Button id={HERO_START_ID} size="lg" {...START_AHEAD} onclick={() => startDrawing()} class="max-sm:hidden">
 				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 			</Button>
 			<Button href={GALLERY_PATH} size="lg" class="sm:hidden">Browse the gallery</Button>
@@ -223,19 +224,23 @@
 	</FeatureTabs>
 </SiteBand>
 
-{#if data.favorites.length > 0}
+{#snippet communityFavorites(favorites: readonly Favorite[])}
 	<SiteBand tone="raised" labelledBy="gallery" class="{BAND} flex flex-col gap-6">
 		<div class="flex flex-wrap items-baseline justify-between gap-4">
 			<h2 id="gallery" class={H2}>Community favorites</h2>
 			<a href={GALLERY_PATH} class={TEXT_LINK}>Browse the gallery</a>
 		</div>
 		<ul class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-			{#each data.favorites as { card, mark } (card.id)}
+			{#each favorites as { card, mark } (card.id)}
 				<GalleryCard {card} {mark} signInHref={signInHref(page.url)} vote={cardVote(card.id)} />
 			{/each}
 		</ul>
 	</SiteBand>
-{/if}
+{/snippet}
+
+{#await data.favorites then favorites}
+	{#if favorites.length > 0}{@render communityFavorites(favorites)}{/if}
+{/await}
 
 <SiteBand dots labelledBy="pricing" class="{BAND} grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
 	<div class="flex flex-col items-start gap-5">
@@ -245,10 +250,10 @@
 		</p>
 		<!-- Left off a phone, where no world can be started. -->
 		<div class="flex flex-wrap items-center gap-3 max-sm:hidden">
-			<Button onclick={() => startDrawing()}>
+			<Button {...START_AHEAD} onclick={() => startDrawing()}>
 				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 			</Button>
-			<Button variant="outline" onclick={() => startDrawing('starter')}>
+			<Button variant="outline" {...START_AHEAD} onclick={() => startDrawing('starter')}>
 				{#if starting.now === 'starter'}<Busy>Starting</Busy>{:else}{START_LABELS.starter}{/if}
 			</Button>
 		</div>

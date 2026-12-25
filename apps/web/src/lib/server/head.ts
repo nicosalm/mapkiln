@@ -187,15 +187,25 @@ const HAS_TITLE = /<title[\s>]/i;
 
 /**
  * The page at `url` with its head written: that of the world it names, its own as a public page,
- * or the site's, and the script that sets its theme. A title is written only where the page drew
- * none itself, as one drawn on the server does.
+ * or the site's, what else it asks for (`preloads`), and the script that sets its theme. A title
+ * is written only where the page drew none itself, as one drawn on the server does.
  */
-export function withHead(html: string, url: URL, world: NamedWorld | undefined): string {
+export function withHead(
+	html: string,
+	url: URL,
+	world: NamedWorld | undefined,
+	preloads: readonly string[] = [],
+): string {
 	const said = world ? worldSaid(url.origin, world) : pageSaid(url);
 	const title = HAS_TITLE.test(html)
 		? []
 		: [`<title>${escapeHtml(said?.title ?? SITE.name)}</title>`];
-	const tags = [...title, ...(said ? ownHead(said) : siteHead(url.origin)), INITIAL_MODE_SCRIPT];
+	const tags = [
+		...title,
+		...(said ? ownHead(said) : siteHead(url.origin)),
+		...preloads,
+		INITIAL_MODE_SCRIPT,
+	];
 	// Given as a function, so a `$` in a world's words is not read as a pattern of `replace`.
 	return html.replace(HEAD_END, () => `${tags.join('\n')}\n${HEAD_END}`);
 }

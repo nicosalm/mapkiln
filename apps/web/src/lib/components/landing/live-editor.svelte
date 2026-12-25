@@ -16,7 +16,7 @@
 	import { toolById } from '#lib/editor/tools.js';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { lookAtDemo } from '#lib/worlds/demo.js';
-	import { demoEditor } from './demo-editor.js';
+	import { demoEditor } from './demo-editor.svelte.js';
 	import { LANDING_TOOLS, LATITUDE_SETTING } from './landing-editor.js';
 	import LatitudeChoice from './latitude-choice.svelte';
 

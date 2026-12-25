@@ -16,8 +16,9 @@
 	import { Separator } from '../components/ui/separator/index.js';
 	import { FLOAT_CARD, GROUP_GAP, MAP_FOOT_ROW, MENU_WIDTH, QUIET_LINK } from '../styles/surfaces.js';
 	import type { Editor } from './editor.svelte';
-	import { ISSUE_KINDS, ROUND_OUT_LABEL } from './round-out';
+	import { ISSUE_KINDS } from './round-out';
 	import { ALL_KINDS, type RoundOut } from './round-out.svelte';
+	import { ROUND_OUT_LABEL } from './round-out-words';
 	import { SHORTCUTS } from './shortcuts';
 	import ToolButton from './tool-button.svelte';
 

@@ -20,8 +20,9 @@ export function twoWidths(
 }
 
 /**
- * The longest a followed link waits for its page's pictures while the page before it stays on
- * screen. Past it the page is drawn, and its pictures come as they arrive.
+ * The longest a followed link waits for its page's pictures, and for what stands below its first
+ * screen, while the page before it stays on screen. Past it the page is drawn, and the rest comes
+ * as it arrives.
  */
 export const PICTURES_WAIT_MS = 200;
 /** How long a picture read ahead is held decoded for the page that will show it. */
@@ -53,19 +54,27 @@ function decoded(picture: Picture): Promise<void> {
 }
 
 /**
- * Reads pictures ahead of the page that shows them, and resolves once all are decoded or the wait
- * has run out. Before any page is on screen it resolves at once, with the pictures on their way:
- * there is no page to keep showing meanwhile, and the first should come as soon as it can.
+ * Resolves once `read` is over, however it ended, or the wait has run out. Before any page is on screen it resolves at
+ * once, with the read on its way: there is no page to keep showing meanwhile, and the first
+ * should come as soon as it can.
  */
-export function readAhead(
-	pictures: readonly Picture[],
+export function withinWait(
+	read: Promise<unknown>,
 	waitMs: number = PICTURES_WAIT_MS,
 ): Promise<void> {
-	const all = Promise.all(pictures.map(decoded)).then(() => undefined);
 	if (!pageShown) return Promise.resolve();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const waited = new Promise<void>((resolve) => {
 		timer = setTimeout(resolve, waitMs);
 	});
-	return Promise.race([all, waited]).finally(() => clearTimeout(timer));
+	const over = () => undefined;
+	return Promise.race([read.then(over, over), waited]).finally(() => clearTimeout(timer));
+}
+
+/** Reads pictures ahead of the page that shows them, which waits for them as `withinWait` says. */
+export function readAhead(
+	pictures: readonly Picture[],
+	waitMs: number = PICTURES_WAIT_MS,
+): Promise<void> {
+	return withinWait(Promise.all(pictures.map(decoded)), waitMs);
 }

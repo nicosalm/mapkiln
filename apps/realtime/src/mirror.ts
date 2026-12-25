@@ -3,7 +3,16 @@
 // versions the room keeps of it.
 import { versionObject } from '@map/sync';
 import { reportFailure } from './error-reports';
+import { HttpStatus } from './http';
 
+/** Whether Postgres could not answer now, and may answer the same request later. */
+const mayAnswerLater = (status: number) =>
+	status === HttpStatus.tooManyRequests || status >= HttpStatus.serverError;
+
+/**
+ * Writes a world's size and last change. Throws where Postgres could not answer now, so that the
+ * room tries again: dropped, they would stay wrong until the world's next edit.
+ */
 export async function mirrorWorld(env: Env, worldId: string, docBytes: number): Promise<void> {
 	const secret = env.SUPABASE_SECRET_KEY;
 	if (!secret) return;
@@ -22,6 +31,7 @@ export async function mirrorWorld(env: Env, worldId: string, docBytes: number): 
 	if (!response.ok) {
 		console.error('mirror failed', worldId, response.status, await response.text());
 		const refused = new Error(`Postgres answered ${response.status}`);
+		if (mayAnswerLater(response.status)) throw refused;
 		await reportFailure(env, refused, 'mirroring a world');
 	}
 }

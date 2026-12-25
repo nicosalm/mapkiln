@@ -41,6 +41,19 @@ it('copies the world’s size and last change to Postgres', async () => {
 	expect(Date.parse(write?.body.updated_at ?? '')).not.toBeNaN();
 });
 
+// Regression: an answer of an overloaded Postgres was logged and dropped, and the world's last
+// change stayed wrong until its next edit.
+it('fails where Postgres could not answer now, for the room to try again, and then writes', async () => {
+	const worldId = randomUUID();
+	supabase.failNext(1);
+	await expect(mirrorWorld(env('secret'), worldId, DOC_BYTES)).rejects.toThrow(
+		/Postgres answered 5/,
+	);
+	expect(supabase.mirrored.some((entry) => entry.worldId === worldId)).toBe(false);
+	await mirrorWorld(env('secret'), worldId, DOC_BYTES);
+	expect(supabase.mirrored.some((entry) => entry.worldId === worldId)).toBe(true);
+});
+
 it('writes nothing without the secret key', async () => {
 	const worldId = randomUUID();
 	await mirrorWorld(env(''), worldId, 1);

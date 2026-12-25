@@ -4,6 +4,7 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
+		"./faces": "./src/faces.ts",
 		"./testing": "./src/testing.ts",
 		"./fonts/*": "./fonts/*"
 	},

@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(35);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
 select tests.age_account(current_setting('t.ada')::uuid);
@@ -229,6 +229,23 @@ select is_empty(
   $$ select 1 from public.public_world(current_setting('t.moor')) $$,
   'and no longer open by their id'
 );
+
+-- Regression: Postgres could not look into the function the gallery's rows come from, and built
+-- every listed world for four cards. It cannot where the function has a setting of its own, or is
+-- given the caller as a query.
+reset role;
+select is(
+  (select proconfig is null and not prosecdef from pg_proc
+   where oid = 'private.gallery_rows(uuid)'::regprocedure),
+  true,
+  'the gallery''s rows are worked into the query that asks for them'
+);
+select is_empty(
+  $$ select oid::regprocedure from pg_proc where prosrc like '%gallery_rows((select%' $$,
+  'and no one asks for them in a way that prevents it'
+);
+select has_index('public', 'worlds', 'worlds_listed_latest_idx', 'an index gives the latest');
+select has_index('public', 'worlds', 'worlds_listed_score_idx', 'and another the most voted for');
 
 select * from finish();
 rollback;

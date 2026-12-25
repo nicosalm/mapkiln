@@ -32,3 +32,17 @@ export function keptWorlds(accountId: string): ListedWorlds | undefined {
 		? { worlds: found.worlds, entitlements: found.entitlements }
 		: undefined;
 }
+
+/** A world of the account's as last listed in this browser, unless it was in the trash. */
+export function keptWorld(accountId: string, worldId: string): CloudWorld | undefined {
+	return keptWorlds(accountId)?.worlds.find(
+		({ id, deletedAt }) => id === worldId && deletedAt === undefined,
+	);
+}
+
+/** Forgets a world the account turns out to be in no longer, so it is asked for when next opened. */
+export function forgetKeptWorld(accountId: string, worldId: string): void {
+	const found = keptWorlds(accountId);
+	if (!found) return;
+	keepWorlds(accountId, { ...found, worlds: found.worlds.filter(({ id }) => id !== worldId) });
+}

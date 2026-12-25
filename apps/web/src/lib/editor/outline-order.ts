@@ -30,13 +30,9 @@ export interface Listed {
 	at: Point | undefined;
 }
 
-const byTitle = (a: Listed, b: Listed) =>
+/** Orders rows by title, two of one title by key. */
+export const byTitle = (a: Listed, b: Listed) =>
 	byText(a.title, b.title) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
-
-/** Rows in one list by title, ties by key. */
-export function listedByName<T extends Listed>(rows: readonly T[]): T[] {
-	return rows.toSorted(byTitle);
-}
 
 /**
  * Rows in one list nearest the center first. Ties fall to the title, then the key, so two rows as
@@ -55,30 +51,29 @@ export function listedByDistance<T extends Listed>(rows: readonly T[], center: P
 }
 
 /**
- * Keeps each row that reads as it did, so that a list made again after an edit gives the page the
- * very rows it drew, and only those that changed are drawn again.
+ * Sorts a list that changes little from one time to the next. It starts from the order the list
+ * was last sorted into, so a list that is still in order takes one comparison an item. `compare`
+ * must never call two items equal: the result would then depend on what was sorted before.
  */
-export class KeptRows<T extends { key: string }> {
-	#last = new Map<string, T>();
-	readonly #same: (was: T, row: T) => boolean;
+export class KeptSort<T> {
+	#last: readonly string[] = [];
 
-	constructor(same: (was: T, row: T) => boolean) {
-		this.#same = same;
-	}
+	constructor(
+		private readonly keyOf: (item: T) => string,
+		private readonly compare: (a: T, b: T) => number,
+	) {}
 
-	/** The lists shown together, each row the one last given for its key where the two are the same. */
-	keep<S extends { rows: readonly T[] }>(lists: readonly S[]): (S & { rows: T[] })[] {
-		const next = new Map<string, T>();
-		const kept = lists.map((list) => ({
-			...list,
-			rows: list.rows.map((row) => {
-				const was = this.#last.get(row.key);
-				const own = was && this.#same(was, row) ? was : row;
-				next.set(row.key, own);
-				return own;
-			}),
-		}));
-		this.#last = next;
-		return kept;
+	sort(items: readonly T[]): T[] {
+		const byKey = new Map(items.map((item) => [this.keyOf(item), item]));
+		const started: T[] = [];
+		for (const key of this.#last) {
+			const item = byKey.get(key);
+			if (item === undefined) continue;
+			started.push(item);
+			byKey.delete(key);
+		}
+		const sorted = [...started, ...byKey.values()].sort(this.compare);
+		this.#last = sorted.map(this.keyOf);
+		return sorted;
 	}
 }

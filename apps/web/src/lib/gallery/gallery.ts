@@ -79,21 +79,36 @@ export function isGalleryOrder(value: string | null): value is GalleryOrder {
 	return GALLERY_ORDERS.some((order) => order === value);
 }
 
+async function galleryCards(
+	client: Supabase,
+	order: GalleryOrder,
+	limit: number,
+	offset: number,
+): Promise<GalleryCard[]> {
+	const rows = check<CardRow[] | null>(
+		await client.rpc('gallery', { p_order: order, p_limit: limit, p_offset: offset }),
+	);
+	return (rows ?? []).map(toCard);
+}
+
 /** One page of the gallery, from its first, and whether another follows. */
 export async function galleryPage(
 	client: Supabase,
 	order: GalleryOrder,
 	page: number,
 ): Promise<{ cards: GalleryCard[]; more: boolean }> {
-	const rows = check<CardRow[] | null>(
-		await client.rpc('gallery', {
-			p_order: order,
-			p_limit: GALLERY_PAGE_CARDS + 1,
-			p_offset: page * GALLERY_PAGE_CARDS,
-		}),
+	const cards = await galleryCards(
+		client,
+		order,
+		GALLERY_PAGE_CARDS + 1,
+		page * GALLERY_PAGE_CARDS,
 	);
-	const cards = (rows ?? []).map(toCard);
 	return { cards: cards.slice(0, GALLERY_PAGE_CARDS), more: cards.length > GALLERY_PAGE_CARDS };
+}
+
+/** The gallery's most-voted worlds, the first `count` of them. */
+export function mostVoted(client: Supabase, count: number): Promise<GalleryCard[]> {
+	return galleryCards(client, 'score', count, 0);
 }
 
 /** A world of the gallery as its card shows it; none for a world not in it. */

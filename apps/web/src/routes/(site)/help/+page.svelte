@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { DEFAULT_CONTENT_PACK, SETTING_GROUPS, STYLE_PACKS } from '@map/packs';
-	import { TYPEFACES } from '@map/text';
+	import { TYPEFACES } from '@map/text/faces';
 	import { largestPng, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import InkSprite from '#lib/components/brand/ink-sprite.svelte';
 	import { COMPASS } from '#lib/components/brand/scenes/compass.js';

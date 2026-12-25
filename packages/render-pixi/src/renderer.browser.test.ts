@@ -43,6 +43,8 @@ const PEAK_M = 3_000;
 const LIFT_PER_M = 12;
 /** Frames waited for a requested drawing to have happened. */
 const SETTLE_FRAMES = 3;
+/** Long enough for many frames of the page. */
+const REST_MS = 200;
 const IDLE_FRAMES = 6;
 const CHANNELS = 4;
 /** The view shows the middle half of the middle tile, so no other tile reaches the canvas. */
@@ -110,11 +112,9 @@ const light: ResolvedPalette = {
 };
 const dark: ResolvedPalette = { ...light, paper: '#30333a' };
 const overlayStyle: OverlayStyle = {
-	cursorColor: 0,
 	trailColor: 0,
 	trailAlpha: 1,
 	bandAlpha: 1,
-	cursorWidthPx: 1,
 	measureColor: 0,
 	measureWidthPx: 1,
 	measureTickPx: 1,
@@ -1055,6 +1055,35 @@ describe('labels over the surface', () => {
 });
 
 describe('the map renderer', () => {
+	// Regression: Pixi asked for every frame of the page for as long as a map was open.
+	it('asks for no frame of the page while the map is at rest', async () => {
+		renderer.setView(everything);
+		renderer.setScene(scene(0, 0), light);
+		await frames(SETTLE_FRAMES);
+		const asked = vi.spyOn(window, 'requestAnimationFrame');
+		await new Promise((resolve) => setTimeout(resolve, REST_MS));
+		expect(asked).not.toHaveBeenCalled();
+		asked.mockRestore();
+	});
+
+	// Regression: the canvas kept the density of the screen it opened on, blurred on a sharper one
+	// and four times too large on a coarser one.
+	it('draws at the density of the screen it is on, at the same size on the page', async () => {
+		renderer.setView(everything);
+		renderer.setScene(scene(0, 0), light);
+		await frames(SETTLE_FRAMES);
+		renderer.setView({ ...everything });
+		const land = await middlePixel();
+		expect(land).not.toEqual([0, 0, 0, 0]);
+		for (const ratio of [2, 1, 3]) {
+			renderer.setPixelRatio(ratio);
+			expect(renderer.canvas.width).toBe(CANVAS_PX * ratio);
+			expect(renderer.canvas.clientWidth).toBe(CANVAS_PX);
+			// The next frame draws it anew: a canvas is emptied as it changes size.
+			expect(await middlePixel()).toEqual(land);
+		}
+	});
+
 	it('draws nothing of the map past where the sheet’s frame cuts it, and the whole map once nothing does', async () => {
 		const SIDE_PX = 20;
 		const westHalf = { minX: 0, minY: 0, maxX: MIDDLE, maxY: GRID * TILE_M };
@@ -1894,6 +1923,33 @@ describe('the brush’s trail', () => {
 		expect(eastHoles).toEqual(bytes(light.paper));
 		expect(middle).toEqual(INK);
 		expect(between).toEqual(bytes(light.paper));
+	});
+
+	// Regression: every stroke was drawn to a layer of its own, whose textures grew with it and
+	// were held until the editor was left (79 MB after one long stroke on a laptop's screen).
+	it('fades one stroke where it lies, and only strokes that may overlap as one layer', async () => {
+		const faint = { ...overlayStyle, trailAlpha: 0.5 };
+		const one = square(MIDDLE, MIDDLE, SIDE_M);
+		const other = square(MIDDLE + SIDE_M, MIDDLE, SIDE_M);
+		renderer.setScene(scene(0, 0), light);
+		renderer.setView(middleOnly);
+		const drawn = async (trail: Float64Array[]) => {
+			const layers = vi.spyOn(WebGL2RenderingContext.prototype, 'bindFramebuffer');
+			renderer.setOverlay({ trail }, faint);
+			const [inOne, inBoth] = await pixelsFromMiddle([-pxOf(SIDE_M / 2), 0], [pxOf(SIDE_M / 2), 0]);
+			const bound = layers.mock.calls.length;
+			layers.mockRestore();
+			return { inOne, inBoth, bound };
+		};
+		const none = await drawn([]);
+		const alone = await drawn([one]);
+		const both = await drawn([one, other]);
+		for (const [at, channel] of bytes(light.paper).entries()) {
+			expect(Math.abs((alone.inOne?.[at] ?? 0) - channel / 2)).toBeLessThanOrEqual(1);
+		}
+		expect(alone.bound).toBe(none.bound);
+		expect(both.bound).toBeGreaterThan(none.bound);
+		expect(both.inBoth).toEqual(both.inOne);
 	});
 });
 

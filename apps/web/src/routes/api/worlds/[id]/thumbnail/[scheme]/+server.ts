@@ -21,6 +21,10 @@ export const GET: RequestHandler = async ({ params, cookies, url }) => {
 	if (!found) return new Response(null, { status: NOT_FOUND });
 	const named = url.searchParams.get(THUMBNAIL.versionParam) === String(drawnAtOf(found.key));
 	return new Response(found.body.body, {
-		headers: { 'content-type': THUMBNAIL.imageType, 'cache-control': named ? KEPT : ASKED_AGAIN },
+		headers: {
+			'content-type': THUMBNAIL.imageType,
+			'cache-control': named ? KEPT : ASKED_AGAIN,
+			etag: found.body.httpEtag,
+		},
 	});
 };

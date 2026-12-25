@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startDrawing, starting } from './start-drawing.svelte';
+import { prepareStart, startDrawing, starting } from './start-drawing.svelte';
 
 const told = vi.hoisted(() => ({ error: vi.fn() }));
 const made = vi.hoisted(() => ({
 	startWorld: vi.fn(async (_start?: string) => {}),
 }));
+const read = vi.hoisted(() => ({ preloadCode: vi.fn(async (_route: string) => {}) }));
 vi.mock('../notify', () => ({ notify: told }));
+vi.mock('$app/navigation', () => read);
 vi.mock('./start', () => made);
 
 beforeEach(() => {
 	told.error.mockClear();
+	read.preloadCode.mockReset();
+	read.preloadCode.mockImplementation(async () => {});
 	made.startWorld.mockReset();
 	made.startWorld.mockImplementation(async () => {});
 	vi.useFakeTimers();
@@ -54,5 +58,29 @@ describe('startDrawing', () => {
 		expect(starting.now).toBe(false);
 		await startDrawing();
 		expect(made.startWorld).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('what a start needs', () => {
+	const EDITOR = '/w/[id]';
+
+	// Regression: the editor's code was asked for once the world had been made, one wait after another.
+	it('is read together: the editor while the world is being made', async () => {
+		let done: () => void = () => {};
+		made.startWorld.mockImplementation(() => new Promise<void>((resolve) => (done = resolve)));
+		const start = startDrawing();
+		await vi.waitFor(() => expect(made.startWorld).toHaveBeenCalledOnce());
+		expect(read.preloadCode).toHaveBeenCalledWith(EDITOR);
+		done();
+		await start;
+	});
+
+	it('is read ahead of a press, which starts nothing and says nothing where it cannot be read', async () => {
+		read.preloadCode.mockRejectedValueOnce(new Error('offline'));
+		prepareStart();
+		await vi.waitFor(() => expect(read.preloadCode).toHaveBeenCalledWith(EDITOR));
+		expect(made.startWorld).not.toHaveBeenCalled();
+		expect(told.error).not.toHaveBeenCalled();
+		expect(starting.now).toBe(false);
 	});
 });

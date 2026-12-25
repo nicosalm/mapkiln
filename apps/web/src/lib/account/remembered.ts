@@ -9,6 +9,8 @@ import { isMark, type Mark } from './marks';
 export interface RememberedAccount {
 	id: string;
 	name: string;
+	/** The name others may see, where one was chosen: `name` may be the email address. */
+	displayName?: string;
 	photo?: string;
 	marks: Mark[];
 }
@@ -20,6 +22,7 @@ export const ACCOUNT_KEPT_PREFIX = 'mapkiln:account:';
 const Kept = z.object({
 	id: z.string(),
 	name: z.string(),
+	displayName: z.string().optional(),
 	photo: z.string().optional(),
 	marks: z.array(z.unknown()),
 });

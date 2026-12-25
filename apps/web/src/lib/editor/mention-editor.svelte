@@ -80,8 +80,11 @@
 			.slice(0, MOST_OFFERED);
 	});
 
+	const offeredIds = $derived(offered.map(({ id }) => id).join());
 	$effect(() => {
-		chosen = offered[0]?.id ?? '';
+		// Back to the first only for other names, not for the same ones read again after an edit to the world.
+		offeredIds;
+		chosen = untrack(() => offered[0]?.id ?? '');
 	});
 
 	/** Whether names are offered now, and the one the arrows are on: said of the field, which keeps the keyboard. */

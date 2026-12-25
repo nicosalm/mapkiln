@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(26);
 
 select set_config('t.ada', tests.create_user('Ada')::text, true);
 select tests.age_account(current_setting('t.ada')::uuid);
@@ -121,13 +121,45 @@ select is(
   1,
   'once, until it changes again'
 );
-update public.worlds set card_asked_at = now() - private.card_retry_interval() - interval '1 minute'
+-- Beside any others of this database that are due.
+create or replace function private.cards_per_run() returns integer
+language sql immutable parallel safe set search_path = '' as $$ select 1000000 $$;
+create function pg_temp.asked_for() returns integer language sql as $$
+  select count(*)::integer from public.card_tokens where world_id = current_setting('t.fen')::uuid;
+$$;
+-- The world as it is some minutes after its card was last asked for, that many misses into a row.
+create function pg_temp.some_minutes_on(p_minutes integer, p_misses integer, p_changed boolean) returns void language sql as $$
+  update public.worlds
+  set card_asked_at = now() - make_interval(mins => p_minutes, secs => 1), card_misses = p_misses, card_drawn_at = null,
+      updated_at = case when p_changed then now() else '2000-01-02' end
+  where id = current_setting('t.fen')::uuid;
+  select private.ask_for_cards();
+$$;
+
+select pg_temp.some_minutes_on(9, 0, true);
+select is(pg_temp.asked_for(), 1, 'a world changed again soon after its card was asked for waits');
+select pg_temp.some_minutes_on(10, 0, true);
+select is(pg_temp.asked_for(), 2, 'and has another asked for once in a while');
+select is(
+  (select card_misses::integer from public.worlds where id = current_setting('t.fen')::uuid),
+  1,
+  'one asked for that never came is counted'
+);
+select pg_temp.some_minutes_on(19, 1, false);
+select is(pg_temp.asked_for(), 2, 'after which it waits twice as long');
+select pg_temp.some_minutes_on(20, 1, false);
+select is(pg_temp.asked_for(), 3, 'and is then asked for again');
+select pg_temp.some_minutes_on(100000, private.card_misses_max(), false);
+select is(pg_temp.asked_for(), 3, 'one that fails time after time is asked for no more');
+select pg_temp.some_minutes_on(100000, private.card_misses_max(), true);
+select is(pg_temp.asked_for(), 4, 'until the world has changed');
+update public.worlds set card_asked_at = '2000-01-01', card_drawn_at = '2000-01-02', card_misses = 3
 where id = current_setting('t.fen')::uuid;
 select private.ask_for_cards();
 select is(
-  (select count(*)::integer from public.card_tokens where world_id = current_setting('t.fen')::uuid),
-  2,
-  'or until one asked for and never kept has waited long enough'
+  (select card_misses::integer from public.worlds where id = current_setting('t.fen')::uuid),
+  0,
+  'and a card that came ends the count'
 );
 update public.worlds set card_drawn_at = now() where id = current_setting('t.fen')::uuid;
 delete from public.card_tokens where world_id = current_setting('t.fen')::uuid;

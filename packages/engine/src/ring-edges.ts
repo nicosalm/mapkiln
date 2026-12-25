@@ -21,6 +21,8 @@ export interface RingEdges {
 	nearest(x: number, y: number, within: number, nearerThan?: number): NearestOnRing | undefined;
 	/** Visits each edge whose own bounds meet a box once, in the order of the ring. */
 	eachMeeting(box: Rect64, visit: (a: Path64[number], b: Path64[number]) => void): void;
+	/** Whether any edge's own bounds meet a box. */
+	meets(box: Rect64): boolean;
 }
 
 /** Whether an edge's own bounds meet a box. */
@@ -44,6 +46,16 @@ function eachMeetingOn(
 		if (a && edgeMeets(a, b, box)) visit(a, b);
 		a = b;
 	}
+}
+
+/** Whether any edge of a ring has bounds that meet a box, by every edge of it. */
+function meetsOn(path: Path64, box: Rect64): boolean {
+	let a = path[path.length - 1];
+	for (const b of path) {
+		if (a && edgeMeets(a, b, box)) return true;
+		a = b;
+	}
+	return false;
 }
 
 export const EDGE_GRID = {
@@ -234,6 +246,23 @@ class EdgeGrid implements RingEdges {
 		}
 	}
 
+	meets(box: Rect64): boolean {
+		const toColumn = this.#columnOf(box.right);
+		const toRow = this.#rowOf(box.bottom);
+		for (let row = this.#rowOf(box.top); row <= toRow; row++) {
+			for (let column = this.#columnOf(box.left); column <= toColumn; column++) {
+				const cell = row * this.#columns + column;
+				for (let k = this.#starts[cell] ?? 0; k < (this.#starts[cell + 1] ?? 0); k++) {
+					const edge = this.#edges[k] ?? 0;
+					const a = this.#from(edge);
+					const b = this.#path[edge];
+					if (a && b && edgeMeets(a, b, box)) return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	nearest(x: number, y: number, within: number, nearerThan?: number): NearestOnRing | undefined {
 		const column = this.#columnOf(x);
 		const row = this.#rowOf(y);
@@ -281,5 +310,6 @@ export function ringEdges(path: Path64, bounds: Rect64): RingEdges {
 		contains: (x, y) => contains(path, x, y),
 		nearest: (x, y, within, nearerThan) => nearestOn(path, x, y, within, nearerThan),
 		eachMeeting: (box, visit) => eachMeetingOn(path, box, visit),
+		meets: (box) => meetsOn(path, box),
 	};
 }

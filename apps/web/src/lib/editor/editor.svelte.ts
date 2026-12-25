@@ -304,6 +304,9 @@ export interface ShownOutline {
 	resting?: true;
 }
 
+/** A zone's outline, with the entity it is named by. */
+type ZoneOutline = ShownOutline & { entityId: string };
+
 /**
  * Ground painted for a name it does not have yet: a zone's (PLAN D73), or the first land of
  * a polity (PLAN D74). Either is nothing but its name and its ground, so nothing of it is in
@@ -424,6 +427,7 @@ const ERASE_HINTS: Record<AreaLayerId, string> = {
 	relief: 'Erase mountains, hills and other relief. The land stays.',
 	cover: 'Erase forests and other cover.',
 };
+const NO_ZONE_OUTLINES: readonly ZoneOutline[] = [];
 const NO_LAYERS: WorldLayers = { surface: [], relief: [], cover: [], political: [] };
 const NO_SETTINGS: SettingValues = {};
 const NEEDS_A_ZONE = 'Select an area first, with the Select tool or in the Outline.';
@@ -461,6 +465,37 @@ function isNameable(found: FoundHere): found is Found {
 /** Whether a tool's layer is ground painted for a name, and not a class painted on a paint layer. */
 function isPaintedLayer(layer: NonNullable<ToolDef['paints']>['layer']): layer is PaintedType {
 	return layer === 'zone' || layer === 'polity';
+}
+
+const classOf = ({ thing }: FoundHere) => ('classId' in thing ? thing.classId : undefined);
+
+/** Whether two things found would be outlined alike: the same thing, along the same lines. */
+function sameOutline(a: FoundHere, b: FoundHere): boolean {
+	return (
+		a.entityId === b.entityId &&
+		a.routeId === b.routeId &&
+		a.thing.type === b.thing.type &&
+		classOf(a) === classOf(b) &&
+		// A settlement or a site is ringed where it stands. For anything else this is where the pointer is.
+		(!isPoint(a.thing.type) || (a.x === b.x && a.y === b.y)) &&
+		sameLines(a.rings, b.rings) &&
+		sameLines(a.lines, b.lines)
+	);
+}
+
+function sameLines(a: readonly Ring[], b: readonly Ring[]): boolean {
+	return (
+		a.length === b.length &&
+		a.every((line, k) => {
+			const other = b[k];
+			return line.length === other?.length && line.every((value, i) => value === other[i]);
+		})
+	);
+}
+
+/** Whether two maps hold the same values under the same keys. */
+function sameEntries<K, V>(a: ReadonlyMap<K, V>, b: ReadonlyMap<K, V>): boolean {
+	return a.size === b.size && [...b].every(([key, value]) => a.get(key) === value);
 }
 
 /** A slider's value as its setting counts it: a whole number of steps, free of rounding noise. */
@@ -586,7 +621,7 @@ export class Editor {
 	 * Every zone's outline where it is drawn on the page, by the id of its entity: zones show
 	 * nothing on the map, so they are outlined while the tool that paints them is in hand.
 	 */
-	zoneOutlines = $state.raw<(ShownOutline & { entityId: string })[]>([]);
+	zoneOutlines = $state.raw<readonly ZoneOutline[]>(NO_ZONE_OUTLINES);
 	/** What strokes paint, shown where the brush went until the map itself shows it (PLAN D52). */
 	readonly trail = new StrokeTrail();
 	/** Whether the stroke being drawn will join ground that waits for its name. */
@@ -680,6 +715,26 @@ export class Editor {
 	#hiddenLabels = $derived(new Set(this.#hiddenIds === '' ? [] : this.#hiddenIds.split(ID_BREAK)));
 	/** Where each name stands in the latest scene, by entity id. */
 	places = $state.raw<ReadonlyMap<string, Placement>>(new Map());
+	/**
+	 * The ids of the names the latest scene has nothing for, as one text. A new scene seldom changes
+	 * them, and while the text is the same nothing that reads the set below is worked out again.
+	 */
+	#unplacedIds = $derived(
+		this.entities
+			.filter(({ id }) => {
+				const place = this.places.get(id);
+				return place !== undefined && !place.thing;
+			})
+			.map(({ id }) => id)
+			.join(ID_BREAK),
+	);
+	#unplacedSet = $derived(
+		new Set(this.#unplacedIds === '' ? [] : this.#unplacedIds.split(ID_BREAK)),
+	);
+	/** The names the latest scene has nothing for. */
+	readonly unplaced: readonly NamedEntity[] = $derived(
+		this.entities.filter((entity) => this.isUnplaced(entity)),
+	);
 	/** The names the latest map has no room for, by their entities' ids. */
 	crowdedOut = $state.raw<ReadonlySet<string>>(new Set());
 	/** The lands whose names give way to the names of the realms on them once the map shows more than its overview. */
@@ -696,6 +751,18 @@ export class Editor {
 	selectedFound = $state.raw<FoundHere>();
 	/** What is under the pointer, while pointing names things. */
 	pointed = $state.raw<Pointed>();
+	#outlinedLast: FoundHere | undefined;
+	/**
+	 * The uppermost thing under the pointer, to be outlined. The engine answers each move of the
+	 * pointer afresh: while the answer has the same outline this stays the same object, so moving
+	 * over one thing does not draw the map again.
+	 */
+	readonly #pointedThing: FoundHere | undefined = $derived.by(() => {
+		const top = this.pointed?.found[0];
+		if (!top || !this.#outlinedLast || !sameOutline(top, this.#outlinedLast))
+			this.#outlinedLast = top;
+		return this.#outlinedLast;
+	});
 	/** The name being typed. */
 	naming = $state.raw<Naming>();
 	/** The entity whose name is being pointed at another place. */
@@ -728,6 +795,29 @@ export class Editor {
 	 * viewed, by touch (PLAN D94).
 	 */
 	fitsScreen = $state(true);
+	/** Whether the world's room allows this person only to view it, whatever the screen. */
+	readonly viewOnlyByRoom: boolean = $derived.by(() => {
+		const room = this.world.room?.state;
+		return (
+			room !== undefined &&
+			(room.role === 'viewer' || room.rejection !== undefined || room.connection === 'refused')
+		);
+	});
+	/**
+	 * Whether the world may only be viewed here, whatever the stage: the editor does not fit the
+	 * screen (PLAN D94), or its room says this person is a viewer (D71), or has stopped keeping
+	 * their edits (D100). In a window made too narrow while Details hold unsaved edits, they may
+	 * still be saved.
+	 */
+	readonly readOnly: boolean = $derived(
+		this.viewOnlyByRoom || !(this.fitsScreen || this.detailsUnsaved),
+	);
+	/**
+	 * Whether the world may be changed from the stage in use. Where it may not, every change
+	 * asked of the editor is passed over, whatever asked for it. The room's state is another object
+	 * after each edit it keeps: this is a value of its own, so what reads it runs only when it changes.
+	 */
+	readonly canEdit: boolean = $derived(!stageById(this.#stage).viewOnly && !this.readOnly);
 	/** The point of the page last asked about; the newest asked wins. */
 	#pointWanted: Point | undefined;
 	#pointing = false;
@@ -744,6 +834,15 @@ export class Editor {
 	#brushPx = $state({ paints: BRUSH_DEFAULT_PX, draws: ROUTE_BRUSH_DEFAULT_PX });
 	view = $state.raw<View>({ centerX: 0, centerY: 0, magnification: HOME_MAGNIFICATION });
 	viewport = $state.raw<Viewport>(UNMEASURED);
+	/** How large the map is shown. A value of its own, so panning changes nothing that reads it. */
+	readonly pixelsPerMeter: number = $derived(pixelsPerMeter(this.view, this.bounds, this.viewport));
+	/**
+	 * How far apart the points of an outline are asked for: about `OUTLINE_STEP_PX` on screen,
+	 * in steps that double, so the engine thins an outline once for a range of magnifications.
+	 */
+	readonly outlineStepM: number = $derived(
+		2 ** Math.ceil(Math.log2(OUTLINE_STEP_PX / this.pixelsPerMeter)),
+	);
 	/** The panel open on the canvas's right, if any. The canvas measures how much of it the panel covers. */
 	dock = $state.raw<HTMLElement>();
 	/** Attached to each panel that opens there. */
@@ -1068,33 +1167,6 @@ export class Editor {
 		this.aimPoint(undefined);
 		if (this.#routeStroke) this.cancelStroke();
 		this.aimRoute(undefined);
-	}
-
-	/**
-	 * Whether the world may be changed from the stage in use. Where it may not, every change
-	 * asked of the editor is passed over, whatever asked for it.
-	 */
-	get canEdit(): boolean {
-		return !stageById(this.#stage).viewOnly && !this.readOnly;
-	}
-
-	/**
-	 * Whether the world may only be viewed here, whatever the stage: the editor does not fit the
-	 * screen (PLAN D94), or its room says this person is a viewer (D71), or has stopped keeping
-	 * their edits (D100). In a window made too narrow while Details hold unsaved edits, they may
-	 * still be saved.
-	 */
-	get readOnly(): boolean {
-		return this.viewOnlyByRoom || !(this.fitsScreen || this.detailsUnsaved);
-	}
-
-	/** Whether the world's room allows this person only to view it, whatever the screen. */
-	get viewOnlyByRoom(): boolean {
-		const room = this.world.room?.state;
-		return (
-			room !== undefined &&
-			(room.role === 'viewer' || room.rejection !== undefined || room.connection === 'refused')
-		);
 	}
 
 	/** Total strokes across every layer. */
@@ -1834,8 +1906,7 @@ export class Editor {
 
 	/** Whether the latest scene has nothing for a name to hold on to. */
 	isUnplaced(entity: NamedEntity): boolean {
-		const place = this.places.get(entity.id);
-		return place !== undefined && !place.thing;
+		return this.#unplacedSet.has(entity.id);
 	}
 
 	/** Whether a name holds on to a point past the world's edges, where it is hidden with what was drawn there (PLAN D133). */
@@ -1851,10 +1922,6 @@ export class Editor {
 			if (contains(this.bounds, { x: path[i] as number, y: path[i + 1] as number })) return false;
 		}
 		return true;
-	}
-
-	get unplaced(): NamedEntity[] {
-		return this.entities.filter((entity) => this.isUnplaced(entity));
 	}
 
 	/**
@@ -1884,14 +1951,6 @@ export class Editor {
 	/** Where a point of the ground is drawn on the canvas, in pixels. */
 	screenOf(ground: Point): Point {
 		return this.onCanvas(this.pageOf(ground));
-	}
-
-	/**
-	 * How far apart the points of an outline are asked for: about `OUTLINE_STEP_PX` on screen,
-	 * in steps that double, so the engine thins an outline once for a range of magnifications.
-	 */
-	get outlineStepM(): number {
-		return 2 ** Math.ceil(Math.log2(OUTLINE_STEP_PX / this.pixelsPerMeter));
 	}
 
 	private pointing(only?: NamedType): Pointing {
@@ -2212,12 +2271,14 @@ export class Editor {
 	 * hand, what is being named or is selected, and what the pointer is over, unless that is
 	 * the same thing.
 	 */
-	get outlines(): ShownOutline[] {
+	readonly outlines: readonly ShownOutline[] = $derived.by(() => {
+		// They lie on the ground of the scene, which itself is read out of reach of the runes.
+		this.scene;
 		const naming = this.naming;
 		const named = naming && 'candidates' in naming ? naming.candidates[naming.chosen] : undefined;
 		const chosen = named ?? this.selectedFound;
 		const road = this.selectedRouteId;
-		const [pointed] = this.pointed?.found ?? [];
+		const pointed = this.#pointedThing;
 		const same = pointed !== undefined && this.isSelected(pointed);
 		// A sea's reach being drawn shows as the round it would reach over.
 		const drafted = this.reachDraft === undefined ? undefined : this.selectedReach;
@@ -2227,7 +2288,7 @@ export class Editor {
 			...(drafted ? [this.reachShown(drafted)] : chosen ? [this.shown(chosen, true)] : []),
 			...(road === undefined ? [] : [this.shownRoute(road, true)]),
 		];
-	}
+	});
 
 	/**
 	 * The labels of what is selected, each of a long line's: they are lit with its outline, and
@@ -2314,7 +2375,7 @@ export class Editor {
 	 */
 	async outlineZones(): Promise<void> {
 		if (!this.paintsZones) {
-			this.zoneOutlines = [];
+			this.zoneOutlines = NO_ZONE_OUTLINES;
 			return;
 		}
 		const found = await this.#engine.zones(this.world.summary.id, this.outlineStepM);
@@ -3867,10 +3928,6 @@ export class Editor {
 		return contains(this.bounds, this.groundPoint(page));
 	}
 
-	get pixelsPerMeter(): number {
-		return pixelsPerMeter(this.view, this.bounds, this.viewport);
-	}
-
 	/** The scale bar: one solid grid square long, in segments of the next finer grid level. */
 	get scale(): ScaleBar {
 		return scaleBar(this.pixelsPerMeter, GRID_FULL_PX, this.units);
@@ -4210,7 +4267,9 @@ export class Editor {
 		const stood = new Map(places.map((place) => [place.id, place]));
 		for (const { placed } of this.#placedAhead) stood.set(placed.id, placed);
 		this.places = stood;
-		this.#routeLengths = new Map(routes.map(({ id, lengthM }) => [id, lengthM]));
+		const lengths = new Map(routes.map(({ id, lengthM }) => [id, lengthM]));
+		// The routes are listed again only when one of them got longer or shorter.
+		if (!sameEntries(this.#routeLengths, lengths)) this.#routeLengths = lengths;
 		this.sceneRevision = revision;
 		this.trail.shown(revision);
 		this.#settling = this.#settling.filter((settling) => settling.revision > revision);
@@ -4327,7 +4386,8 @@ export class Editor {
 				this.#deriveWanted = false;
 				const revision = this.revision;
 				const style = this.style;
-				const derived = await this.#engine.derive(this.world.summary.id, this.input());
+				const kept = !this.world.byPublicLink;
+				const derived = await this.#engine.derive(this.world.summary.id, this.input(), kept);
 				if (this.#destroyed) return;
 				this.show(derived, style, revision);
 				this.#deriveFailed = false;

@@ -3,6 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { freshEmail, signIn } from '../../../lib/testing/accounts';
+import { stillStands } from '../../../lib/testing/revalidated';
 
 /** A picture to upload: any image the browser reads will do, here a WebP made for the server's tests. */
 const PICTURE = fileURLToPath(new URL('../../../lib/server/fixtures/lossy.webp', import.meta.url));
@@ -23,6 +24,7 @@ test('a photo uploaded is cropped, kept and shown, and removed for the identicon
 	await expect(crop).toBeHidden();
 	await expect(avatar).toHaveAccessibleName('Your avatar, your photo');
 	const shown = await avatar.locator('img').getAttribute('src');
+	expect(await stillStands(page.request, shown ?? '')).toBe(true);
 	expect(shown).toMatch(PHOTO_URL);
 	const served = await request.get(shown ?? '');
 	expect(served.status()).toBe(200);

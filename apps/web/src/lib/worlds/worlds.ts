@@ -36,6 +36,7 @@ import { RoomConnection } from '../sync/room-connection.svelte';
 import {
 	accessToken,
 	type CloudContext,
+	type CloudWorld,
 	cloudContext,
 	createCloudWorld,
 	findCloudWorld,
@@ -43,6 +44,7 @@ import {
 	renameCloudWorld,
 	signedIn,
 } from './cloud';
+import { forgetKeptWorld, keptWorld } from './kept-worlds';
 import { holdOpen } from './open-lock';
 import { offersStarter, starterStrokes } from './starter';
 import { forgetStored, unsentTracker } from './unsent';
@@ -270,9 +272,50 @@ export async function openWorld(id: string, publicToken?: string): Promise<OpenW
 	if (publicToken) return openPublicWorld(id, publicToken);
 	const summary = await findWorld(id);
 	if (summary) return openGuestWorld(id, summary);
+	const membership = lastKnown(id) ?? (await askedFor(id));
+	if (!membership) throw new WorldNotFoundError(`No world ${id} here`);
+	return openCloudWorld(id, membership);
+}
+
+type Member = Pick<Account, 'id' | 'displayName'>;
+
+/** Someone in a cloud world, with what Postgres says of the world for them. */
+interface Membership {
+	cloud: CloudContext;
+	member: Member;
+	found: CloudWorld;
+}
+
+/** Who is signed in or, while the session is still being read, who last was in this browser. */
+const lastSeen = ({ accounts }: CloudContext): Member | undefined =>
+	accounts.account ?? accounts.remembered;
+
+/**
+ * A cloud world as this browser last knew it, for the account last seen signed in here: so it
+ * opens from the copy kept here while the session is still being read, and where Postgres cannot
+ * be reached. Its room says who may be in it, as it does of a world already open.
+ */
+function lastKnown(id: string): Membership | undefined {
+	const cloud = cloudContext();
+	const member = cloud && lastSeen(cloud);
+	const found = member && keptWorld(member.id, id);
+	return cloud && member && found ? { cloud, member, found } : undefined;
+}
+
+/** A cloud world as Postgres has it for whoever is signed in, asked for while the session is still being read. */
+async function askedFor(id: string): Promise<Membership | undefined> {
+	const cloud = cloudContext();
+	const early =
+		cloud && lastSeen(cloud)
+			? findCloudWorld(cloud.client, id).then(
+					(found) => ({ found }),
+					() => undefined,
+				)
+			: undefined;
 	const signedInTo = await signedIn();
-	if (signedInTo) return openCloudWorld(id, signedInTo.cloud, signedInTo.account);
-	throw new WorldNotFoundError(`No world ${id} in this browser`);
+	if (!signedInTo) return undefined;
+	const { found } = (await early) ?? { found: await findCloudWorld(signedInTo.cloud.client, id) };
+	return found && { cloud: signedInTo.cloud, member: signedInTo.account, found };
 }
 
 async function openGuestWorld(id: string, summary: WorldSummary): Promise<OpenWorld> {
@@ -297,15 +340,19 @@ async function openGuestWorld(id: string, summary: WorldSummary): Promise<OpenWo
 }
 
 /** A member's connection to a cloud world's room, for the document open here. */
-function memberRoom(id: string, doc: Y.Doc, cloud: CloudContext, account: Account): RoomConnection {
+function memberRoom(id: string, doc: Y.Doc, cloud: CloudContext, member: Member): RoomConnection {
+	const trackUnsent = unsentTracker(id);
 	return new RoomConnection({
 		realtimeUrl: cloud.realtimeUrl,
 		worldId: id,
 		doc,
 		schema: SCHEMA_VERSION,
 		token: () => accessToken(cloud.client),
-		user: { id: account.id, name: shownName(account) },
-		onState: unsentTracker(id),
+		user: { id: member.id, name: shownName(member) },
+		onState: (state) => {
+			trackUnsent(state);
+			if (state.refusal === 'forbidden') forgetKeptWorld(member.id, id);
+		},
 	});
 }
 
@@ -341,13 +388,10 @@ export async function claimedWorld(open: OpenWorld): Promise<OpenWorld | undefin
  */
 async function openCloudWorld(
 	id: string,
-	cloud: CloudContext,
-	account: Account,
+	{ cloud, member, found }: Membership,
 ): Promise<OpenWorld> {
-	const found = await findCloudWorld(cloud.client, id);
-	if (!found) throw new WorldNotFoundError(`No world ${id} for this account`);
 	const { doc, persistence, close } = await openCopy(id);
-	const room = memberRoom(id, doc, cloud, account);
+	const room = memberRoom(id, doc, cloud, member);
 	if ((schemaVersionOf(doc) ?? 0) < SCHEMA_VERSION) {
 		const state = await roomSynced(room);
 		if (!state || state.connection === 'refused') {
@@ -359,7 +403,7 @@ async function openCloudWorld(
 		}
 	}
 	const meta = readMeta(doc);
-	const session = createSession(doc, account.id);
+	const session = createSession(doc, member.id);
 	return {
 		summary: { id, name: found.name, createdAt: found.createdAt, updatedAt: found.updatedAt },
 		meta,
@@ -386,12 +430,12 @@ export function openListedWorld(id: string): Promise<OpenWorld> {
 
 /**
  * Opens a world by its public link, for anyone: kept in memory only, since a visitor keeps
- * nothing of a world they were shown, and sending no presence.
+ * nothing of a world they were shown, and sending no presence. The room asks Postgres for itself
+ * whether the link opens the world, so it is joined while the page asks for the world's name.
  */
 async function openPublicWorld(id: string, publicToken: string): Promise<OpenWorld> {
 	const cloud = cloudContext();
-	const found = cloud && (await publicWorld(cloud.client, publicToken));
-	if (!cloud || found?.id !== id) throw new WorldNotFoundError(`No world ${id} at that link`);
+	if (!cloud) throw new WorldNotFoundError(`No world ${id} at that link`);
 	const doc = new Y.Doc();
 	const room = new RoomConnection({
 		realtimeUrl: cloud.realtimeUrl,
@@ -400,13 +444,18 @@ async function openPublicWorld(id: string, publicToken: string): Promise<OpenWor
 		schema: SCHEMA_VERSION,
 		publicToken,
 	});
-	const state = await roomSynced(room);
-	if (!state || state.connection === 'refused') {
+	const synced = roomSynced(room);
+	let found: Awaited<ReturnType<typeof publicWorld>>;
+	try {
+		found = await publicWorld(cloud.client, publicToken);
+		if (found?.id !== id) throw new WorldNotFoundError(`No world ${id} at that link`);
+		const state = await synced;
+		if (!state) throw new Error(`The room of world ${id} did not answer`);
+		if (state.connection === 'refused') throw refusedError(id, state.refusal);
+	} catch (error) {
 		room.destroy();
 		doc.destroy();
-		throw state
-			? refusedError(id, state.refusal)
-			: new Error(`The room of world ${id} did not answer`);
+		throw error;
 	}
 	const meta = readMeta(doc);
 	const session = createSession(doc, VISITOR_ID);

@@ -6,6 +6,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { ageAccount, freshEmail, signIn } from '../../../lib/testing/accounts';
 import { makeWorld } from '../../../lib/testing/new-world';
+import { stillStands } from '../../../lib/testing/revalidated';
 
 const WORLD_PATH = /\/w\/([0-9a-f-]+)$/;
 const STROKE_STEPS = 20;
@@ -81,6 +82,9 @@ test('a world listed in one browser shows to a signed-out visitor, takes a vote 
 		);
 		expect(width).toBeGreaterThan(0);
 	}).toPass({ timeout: CARD_WAIT_MS });
+	// Regression: a day on, a browser was sent every card it already had.
+	const address = (await card.locator('img').getAttribute('src')) ?? '';
+	expect(await stillStands(visitor.request, address)).toBe(true);
 	await expect(card).toContainText(ownerName);
 	await expect(card).toContainText('Islands in a cold sea.');
 	await expect(card.getByRole('link', { name: `Vote for ${WORLD_NAME}` })).toContainText('0');

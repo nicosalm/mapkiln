@@ -63,6 +63,10 @@ const GHOST_ALPHA = 0.72;
 /** The ghost's id, and that of a piece that waits for its name: no document's. */
 const GHOST_ID = `${PIECE}/ghost`;
 
+/** Each the same object every time, so that nothing held is no change to anything that reads it. */
+const HELD_NOWHERE: ReadonlyMap<string, Point> = new Map();
+const NOTHING_HELD: readonly HeldPiece[] = [];
+
 export class PieceEditing {
 	/** Whether the selected piece's menu of classes is open. */
 	choosingClass = $state(false);
@@ -112,7 +116,7 @@ export class PieceEditing {
 		for (const { holding } of this.#host.room?.others.values() ?? []) {
 			if (holding) held.set(holding.id, { x: holding.x, y: holding.y });
 		}
-		return held;
+		return held.size > 0 ? held : HELD_NOWHERE;
 	});
 
 	/** The pieces that are in a hand now: what is lifted, or on its way up. */
@@ -186,7 +190,7 @@ export class PieceEditing {
 			const item = this.#like({ classId: cls.id }, GHOST_ID, this.#host.allegiance?.color);
 			if (item) held.push({ item, ...this.#ghost, lift: 0, alpha: GHOST_ALPHA });
 		}
-		return held.sort((a, b) => a.y - b.y);
+		return held.length > 0 ? held.sort((a, b) => a.y - b.y) : NOTHING_HELD;
 	});
 
 	/** The piece a point of the page is on, by its figure or its name: of several, the one drawn over the rest. */
@@ -360,7 +364,7 @@ export class PieceEditing {
 	 * is going: called whenever `inHand` changes. At once where less motion is asked for.
 	 */
 	raise(): void {
-		if (this.#frame !== undefined) return;
+		if (this.#frame !== undefined || (this.inHand.size === 0 && this.#lifts.size === 0)) return;
 		const takesMs = durationMs('--duration-base');
 		let last = performance.now();
 		const step = (now: number) => {

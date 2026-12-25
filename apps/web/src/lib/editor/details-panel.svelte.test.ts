@@ -1,6 +1,6 @@
 // The app's own styles: axe judges the Details as they are drawn.
 import '../../routes/layout.css';
-import { MAX_CUSTOM_FIELDS, renameEntity } from '@map/doc';
+import { MAX_CUSTOM_FIELDS, placePoint, renameEntity } from '@map/doc';
 import axe from 'axe-core';
 import { tick } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -218,6 +218,32 @@ describe('a thing’s Details', () => {
 				details().element().querySelector('[data-slot="description-text"]')?.textContent?.trim(),
 			)
 			.toBe('Upriver from Wick, by the ford.');
+	});
+
+	// Regression: any change to the world put the highlight back on the first name offered.
+	it('keeps the name about to be mentioned while the world changes', async () => {
+		const editor = await shown();
+		const { session } = editor.world;
+		placePoint(session, {
+			entityId: 'e_aldbury',
+			featureId: 'f_aldbury',
+			kind: 'settlement',
+			classId: 'village',
+			name: 'Aldbury',
+			at: { x: 0, y: 100_000 },
+		});
+		await details().getByRole('button', { name: 'Edit', exact: true }).click();
+		const written = () => document.querySelector<HTMLElement>('[data-slot="description-field"]');
+		await expect.poll(written).toBeTruthy();
+		written()?.focus();
+		await userEvent.keyboard('@');
+		const chosen = () => written()?.getAttribute('aria-activedescendant');
+		await expect.poll(chosen).toMatch(/e_aldbury$/);
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(chosen).toMatch(/e_wick$/);
+		renameEntity(session, { id: 'e_holt', name: 'Holtbury' });
+		await tick();
+		expect(chosen()).toMatch(/e_wick$/);
 	});
 
 	it('turns into fields on Edit, and Save writes them as one undo step', async () => {

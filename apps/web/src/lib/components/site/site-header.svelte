@@ -13,7 +13,7 @@
 	import { untrack } from 'svelte';
 	import MenuButton from '../../editor/menu-button.svelte';
 	import { BAR_BAND, BAR_HEIGHT, HELD } from '../../styles/surfaces.js';
-	import { startDrawing, starting } from '../../worlds/start-drawing.svelte.js';
+	import { START_AHEAD, startDrawing, starting } from '../../worlds/start-drawing.svelte.js';
 	import AccountControl from '../account/account-control.svelte';
 	import Wordmark from '../brand/wordmark.svelte';
 	import Busy from '../busy.svelte';
@@ -77,7 +77,7 @@
 			{#if start}
 				<!-- Its place is kept while the page's own is on screen, so it appears with nothing in the bar moving. -->
 				<div class={['max-sm:hidden', BUTTON_TRAIL, heroStartShown && 'invisible']} inert={heroStartShown}>
-					<Button onclick={() => startDrawing()}>
+					<Button {...START_AHEAD} onclick={() => startDrawing()}>
 						{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 					</Button>
 				</div>

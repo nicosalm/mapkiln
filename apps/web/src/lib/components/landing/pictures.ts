@@ -55,6 +55,7 @@ import sharingLight from '../../assets/landing/sharing-light.mp4';
 import sharingLightFirst from '../../assets/landing/sharing-light-first.webp';
 import sharingLightPoster from '../../assets/landing/sharing-light-poster.webp';
 import { type Picture, twoWidths } from '../../read-ahead';
+import { EDITOR_FITS_QUERY } from '../site/site';
 import { type Recording, stillOf } from './recording';
 
 /** A picture's files at half and at full width, in each color scheme. */
@@ -125,15 +126,12 @@ export const climatePicture = (
 	sizes: string,
 ): Picture => twoWidths(CLIMATE_LATITUDES[degrees][scheme], CLIMATE, sizes);
 
-/** The map across the page under the first screen's words, as wide as the window: the climate at 45°. */
-export const platePicture = (scheme: ColorScheme): Picture => climatePicture(45, scheme, '100vw');
-
 /** The still the landing page's editor stands on until it draws its own map (PLAN D136). */
 export const EDITOR_STILL: Record<ColorScheme, string> = { light: heroLight, dark: heroDark };
 
 /**
  * What the page's first screen shows: the editor's still where a screen holds the editor, else
- * the recording on its still; and the map below it.
+ * the recording on its still.
  */
 export function firstScreenPictures(
 	scheme: ColorScheme,
@@ -141,5 +139,31 @@ export function firstScreenPictures(
 	editorFits: boolean,
 ): Picture[] {
 	const first = editorFits ? EDITOR_STILL[scheme] : stillOf(EDITOR_RECORDING[scheme], playsAtOnce);
-	return [{ src: first }, platePicture(scheme)];
+	return [{ src: first }];
 }
+
+const MOTION = '(prefers-reduced-motion: no-preference)';
+/** The screens and settings that choose the first screen's picture, as a media query names each. */
+const SCREENS = [
+	{ editorFits: true, playsAtOnce: true, media: EDITOR_FITS_QUERY },
+	{ editorFits: false, playsAtOnce: true, media: `(not ${EDITOR_FITS_QUERY}) and ${MOTION}` },
+	{
+		editorFits: false,
+		playsAtOnce: false,
+		media: `(not ${EDITOR_FITS_QUERY}) and (not ${MOTION})`,
+	},
+];
+
+/**
+ * The first screen's pictures with the screen each is for, for the server, which cannot know it,
+ * to have the browser ask for along with the page. A theme chosen on the site over the system's is
+ * known to the page alone, which then reads its own picture as well.
+ */
+export const FIRST_SCREEN_BY_MEDIA = (['light', 'dark'] as const).flatMap((scheme) =>
+	SCREENS.flatMap(({ editorFits, playsAtOnce, media }) =>
+		firstScreenPictures(scheme, playsAtOnce, editorFits).map(({ src }) => ({
+			src,
+			media: `(prefers-color-scheme: ${scheme}) and ${media}`,
+		})),
+	),
+);

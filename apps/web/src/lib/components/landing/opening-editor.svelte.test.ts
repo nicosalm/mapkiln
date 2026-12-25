@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { immediateEngine } from '../../testing/test-world';
-import { demoEditor } from './demo-editor';
+import { demoEditor } from './demo-editor.svelte';
 import { OPENING_EDITOR } from './landing-editor';
 
 /** The frame's size on a laptop's window, where the page's still was rendered. */
@@ -27,5 +27,36 @@ describe('the landing page’s editor at rest', () => {
 		});
 		expect(shown(OPENING_EDITOR)).toEqual(shown(editor));
 		localStorage.removeItem('mapkiln:grid');
+	});
+});
+
+describe('the landing page’s editor on a second visit', () => {
+	/** The editor as the page opens it on a visit, in a component of its own that goes when the page is left. */
+	function visit() {
+		let editor: ReturnType<typeof demoEditor> | undefined;
+		const leave = $effect.root(() => {
+			editor = demoEditor(immediateEngine);
+		});
+		if (!editor) throw new Error('the page has no editor');
+		return { editor, leave };
+	}
+
+	// Regression: everything the editor works out from its state stood still once the page had been
+	// left. Paint on a second visit, and Undo still said there was nothing to undo.
+	it('goes on working when the page is left and visited again', () => {
+		const first = visit();
+		expect(first.editor.canUndo).toBe(false);
+		first.leave();
+		const { editor, leave } = visit();
+		onTestFinished(leave);
+		expect(editor).toBe(first.editor);
+		editor.paint(
+			{ layer: 'surface', value: 'land' },
+			[Float64Array.from([0, 0, 90_000, 0, 90_000, 90_000])],
+			20_000,
+		);
+		expect(editor.canUndo).toBe(true);
+		editor.undo();
+		expect(editor.canUndo).toBe(false);
 	});
 });

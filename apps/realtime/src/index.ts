@@ -2,8 +2,7 @@
 // socket, in the client's first message, so the only thing read from the request is which world.
 
 import { purgeBlobs, purgePhotos } from './blobs';
-import { drawCard } from './cards';
-import { reportFailure, reporting } from './error-reports';
+import { reporting } from './error-reports';
 import { healthAnswer } from './health';
 import { HttpStatus, REFRESH_SECRET_HEADER } from './http';
 import { WORLD_ID_HEADER, WorldRoom } from './world-room';
@@ -114,8 +113,9 @@ async function purgePhotosFromPostgres(
 }
 
 /**
- * Draws a public world's card that Postgres asks for (PLAN D101), answering once it is kept, so
- * the request lasts as long as the drawing.
+ * Hands a public world's card that Postgres asks for (PLAN D101) to the world's room, which draws
+ * it after this has been answered: Postgres sends its messages in turns, and waits for every
+ * answer of one before the next, so a drawing waited for here held up all the others.
  */
 async function drawFromPostgres(request: Request, env: Env, worldId: string): Promise<Response> {
 	if (!isFromPostgres(request, env)) {
@@ -125,10 +125,6 @@ async function drawFromPostgres(request: Request, env: Env, worldId: string): Pr
 	if (typeof body?.token !== 'string') {
 		return new Response(null, { status: HttpStatus.unprocessable });
 	}
-	const kept = await drawCard(env, worldId, body.token).catch(async (error: unknown) => {
-		console.error('drawing a card failed', worldId, error);
-		await reportFailure(env, error, 'drawing a card');
-		return false;
-	});
-	return new Response(null, { status: kept ? HttpStatus.noContent : HttpStatus.serverError });
+	await env.WORLD_ROOM.getByName(worldId).askForCard(worldId, body.token);
+	return new Response(null, { status: HttpStatus.noContent });
 }

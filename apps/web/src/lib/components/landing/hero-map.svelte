@@ -16,7 +16,7 @@
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
 	import { PAGE_CARD } from '#lib/styles/surfaces.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
-	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { EDITOR_FITS, LANDING_TOOLS, OPENING_EDITOR, OPENING_LATITUDE } from './landing-editor.js';
 	import LatitudeChoice from './latitude-choice.svelte';
 	import LoopVideo from './loop-video.svelte';
@@ -35,21 +35,25 @@
 
 	let LiveEditor = $state.raw<Component<{ ondrawn?: () => void }>>();
 	let drawn = $state(false);
+	let still = $state.raw<HTMLImageElement>();
 
-	// The editor is read once the page has loaded, so that its half a megabyte of script never
-	// competes with what the first paint waits for.
+	// The editor is read once the page is painted with the still the editor takes the place of, or
+	// without it where it cannot be read, so that its half a megabyte of script never competes with
+	// what the first paint waits for. The window's `load` would wait for the analytics server too.
 	$effect(() => {
-		if (!fits.current || LiveEditor) return;
+		if (!still || LiveEditor) return;
 		let gone = false;
-		const read = () =>
+		const read = () => {
+			if (gone) return;
+			void import('#lib/editor/engine-client.js').then(({ startEngineAhead }) => startEngineAhead());
 			void import('./live-editor.svelte').then((module) => {
 				if (!gone) LiveEditor = module.default;
 			});
-		if (document.readyState === 'complete') read();
-		else addEventListener('load', read, { once: true });
+		};
+		const oncePainted = () => requestAnimationFrame(() => setTimeout(read));
+		still.decode().then(oncePainted, oncePainted);
 		return () => {
 			gone = true;
-			removeEventListener('load', read);
 		};
 	});
 </script>
@@ -70,7 +74,7 @@
 		</p>
 		<div class={[FRAME, 'aspect-[16/10]', !drawn && 'cursor-progress']}>
 			{#if !drawn}
-				<img src={EDITOR_STILL[scheme]} alt="" class="absolute inset-0 size-full object-cover" decoding="async" />
+				<img bind:this={still} src={EDITOR_STILL[scheme]} alt="" class="absolute inset-0 size-full object-cover" decoding="async" />
 			{/if}
 			{#if LiveEditor}
 				<LiveEditor ondrawn={() => (drawn = true)} />
@@ -85,7 +89,7 @@
 		</div>
 		<figcaption class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
 			<span class="text-fg-muted text-sm">Open this map in the editor to keep it and explore the full suite of tools.</span>
-			<Button variant="outline" size="sm" onclick={() => startDrawing('landing')}>
+			<Button variant="outline" size="sm" {...START_AHEAD} onclick={() => startDrawing('landing')}>
 				{#if starting.now === 'landing'}<Busy>Opening</Busy>{:else}Open in the editor{/if}
 			</Button>
 		</figcaption>

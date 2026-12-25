@@ -143,13 +143,29 @@ describe('account session', () => {
 		expect(after.remembered).toEqual({
 			id: 'u1',
 			name: 'Ada Lane',
+			displayName: 'Ada Lane',
 			photo: '/api/avatars/00000000-0000-4000-8000-000000000001/AAAAAAAAAAAAAAAAAAAAAA.webp',
 			marks: ['staff'],
 		});
 		next.emit(session('u1', 'ada@example.com'));
 		await vi.waitFor(() => expect(after.status).toBe('signed-in'));
 		expect(after.remembered).toBeUndefined();
-		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'Ada L.', marks: ['staff'] });
+		expect(rememberedAccount()).toEqual({
+			id: 'u1',
+			name: 'Ada L.',
+			displayName: 'Ada L.',
+			marks: ['staff'],
+		});
+	});
+
+	// A world opens from what is remembered, and others in it are shown the display name.
+	it('remembers no display name for someone who has none, whose name is their email address', async () => {
+		const ada = fakeClient({ display_name: null, photo_key: null, photo_shown: false });
+		const accounts = new AccountSession();
+		accounts.start(ada.client);
+		ada.emit(session('u1', 'ada@example.com'));
+		await vi.waitFor(() => expect(accounts.status).toBe('signed-in'));
+		expect(rememberedAccount()).toEqual({ id: 'u1', name: 'ada@example.com', marks: [] });
 	});
 
 	it('forgets them once the session is no one’s, and keeps no marks for another account', async () => {

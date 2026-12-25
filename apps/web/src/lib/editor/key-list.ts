@@ -3,7 +3,7 @@
 // answers to while it has the keyboard, so it names no key that does nothing and leaves out none
 // that does.
 import type { ContentPack } from '@map/packs';
-import { ROUND_OUT_LABEL } from './round-out';
+import { ROUND_OUT_LABEL } from './round-out-words';
 import { AREA_OPTION_KEYS, keyCap, SHORTCUTS, type ShortcutAction } from './shortcuts';
 import { STAGES, type StageId } from './stages';
 import { type ToolDef, toolLabel, toolsOf } from './tools';

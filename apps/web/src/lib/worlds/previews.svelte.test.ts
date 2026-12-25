@@ -111,6 +111,17 @@ describe('world previews', () => {
 		for (const address of held) expect(release).toHaveBeenCalledWith(address);
 	});
 
+	it('keeps no picture that was still being read when the page was left', async () => {
+		const store = memoryStore({ a: picture('a') });
+		previews = new WorldPreviews(store);
+		const make = vi.spyOn(URL, 'createObjectURL');
+		const reading = previews.load(['a']);
+		previews.destroy();
+		await reading;
+		expect(make).not.toHaveBeenCalled();
+		expect(previews.shown.size).toBe(0);
+	});
+
 	it('shows the newer of this browser’s picture and the owner’s thumbnail, and either alone', async () => {
 		const [drawnHere, drawnElsewhere] = [2000, 3000];
 		const [older, newer, undated, alone, remote] = [0xa, 0xb, 0xc, 0xd, 0xe].map(

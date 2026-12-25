@@ -48,6 +48,7 @@ export class WorldPreviews {
 	readonly #store: SnapshotStore;
 	readonly #stored = new BroadcastChannel(PREVIEW_CHANNEL);
 	#thumbnails: ReadonlyMap<string, string> = new Map();
+	#destroyed = false;
 
 	constructor(store: SnapshotStore = indexedDbPreviewStore) {
 		this.#store = store;
@@ -85,6 +86,8 @@ export class WorldPreviews {
 		const read = await Promise.all(
 			worldIds.map(async (id) => [id, storedPicture(await this.#store.load(id))] as const),
 		);
+		// An address made for a picture holds it in memory until it is let go, and no one is left to.
+		if (this.#destroyed) return;
 		const shown = new Map(this.shown);
 		for (const [id, stored] of read) {
 			const key = thumbnails.get(id);
@@ -115,6 +118,7 @@ export class WorldPreviews {
 	}
 
 	destroy(): void {
+		this.#destroyed = true;
 		this.#stored.close();
 		for (const shown of this.shown.values()) release(shown);
 		this.shown = new Map();

@@ -7,9 +7,9 @@ const LAPTOP = { width: 1440, height: 900 };
 const STROKE = { from: { x: 0.25, y: 0.78 }, to: { x: 0.45, y: 0.86 }, steps: 12 };
 const WHEEL_PX = 400;
 
-async function openLanding(page: Page) {
+async function openLanding(page: Page, waitUntil: 'load' | 'commit' = 'load') {
 	await page.setViewportSize(LAPTOP);
-	await page.goto('/');
+	await page.goto('/', { waitUntil });
 	const frame = page.getByRole('figure').first();
 	// The still goes once the editor has drawn its own map.
 	await expect(frame.locator('canvas')).toBeVisible();
@@ -58,4 +58,18 @@ test('the wheel over the landing page’s map scrolls the page, and zooms the ma
 	await page.mouse.wheel(0, -WHEEL_PX);
 	await expect(zoom).not.toHaveText(opening ?? '');
 	expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+// Regression: the editor waited for the window to load, which waits for the analytics script, so
+// "Opening the editor" stood for as long as that server took to answer.
+test('the landing page’s editor opens though the analytics server never answers', async ({
+	page,
+}) => {
+	await page.route('https://rybbit.salm.dev/**', () => {});
+	await openLanding(page, 'commit');
+});
+
+test('the landing page’s editor opens though its still cannot be read', async ({ page }) => {
+	await page.route(/\/hero-(light|dark)\.[^/]+\.webp$/, (route) => route.abort());
+	await openLanding(page);
 });

@@ -2177,3 +2177,164 @@ On the typical world no action on a piece drops a frame at 60 Hz. Opening the me
 **Tests:** kept pieces stand as pieces stood afresh, over random changes to everything they read; a picture comes out the same whatever the piece was drawn as before; a shadow is never cut off; unchanged pieces cross by name; a flag is not drawn again by a pan or by an edit elsewhere, and is centered on its name; the renderer draws the pieces each scene has, leaves out those far from the view, and always draws one that is in a hand. Every cache key and each condition of the culling was broken on purpose, and a test failed each time. `edit.perf` now times a piece being moved, and `magnify` draws pieces and flags in every frame.
 
 **Found and left:** a stroke of an area on the heavy world takes 26 ms, where it took 9 before 9531776 (2026-12-23). The `zones` stage went from 0.2 to 17 ms in that commit, nearly all of it spent ending the area at the shores inside it. Pieces have no part in it. That is over the 16 ms a one-feature edit has (DEFERRED). On the typical world it takes 3 ms.
+
+## Performance: areas, and the Outline (2026-12-24)
+
+Two costs that the last pass found and left.
+
+- **An area is cut only by the coast near it.** An area painted a little past a shore ends at the shore, and for that it was cut twice by all the coast in one box around the whole area. On the heavy world the timed stroke was compared with 21,517 points of coast and touched none of them. Each part of an area is now cut by the coast in its own box, and a box with no coast in it is not cut at all. The second cut is made only for an area that is mostly water. Areas come out the same as before.
+- **Fixed on the way:** land that crossed a straight side of an area was taken for an island inside it, so it stayed in the area.
+- **The Outline draws only the rows near those that show** (`windowed-rows.svelte`). It used to draw every row. On the heavy world that was 76,000 elements, and opening Places held the page for 1.8 s. The list keeps its full height, so the scroll bar is as it was. The selected row, and the row with the keyboard's focus, are drawn wherever they are. The Tab key still goes through every row, and a screen reader is told each row's place in the whole list.
+- **The Outline lists the names once for an edit.** It listed them twice, and also did so while it was closed. Now a new map changes the list only where a name has lost or found its place, and each sort starts from the order the list was in before.
+- **What this gives up:** the browser's own Find (Command or Ctrl with F) sees only the rows that are drawn. The Outline's search and Find name look through every name.
+
+**The longest the page is held up** (built app, Apple M1 Pro, ms)
+
+| What                 | Typical, before | Typical, now | Heavy, before | Heavy, now |
+| -------------------- | --------------- | ------------ | ------------- | ---------- |
+| Places opened        | 73              | 40           | 1,807         | 310        |
+| Places left          | 29              | 18 to 24     | 156           | 45         |
+| A name selected here | 18              | 18           | 60            | 22         |
+
+**An edit** (the same machine, ms; the area's stroke is the engine's own time, the others run from the pointer's release until the map shows them)
+
+| What                          | Typical, before | Typical, now | Heavy, before | Heavy, now |
+| ----------------------------- | --------------- | ------------ | ------------- | ---------- |
+| An area's stroke              | 3               | 1            | 26 to 28      | 11         |
+| A piece moved                 | 32              | 32           | 137           | 76         |
+| A road drawn                  | 34              | 32           | 174           | 76         |
+| A piece moved, Outline closed |                 |              | 60            | 49         |
+| A road drawn, Outline closed  |                 |              | 67            | 61         |
+
+**Tests:** an area cut by the coast near it covers what it does when cut by the whole coast, over random areas, islands and lakes; land across a straight side is let go, failing before the fix; the coast between an area's parts is not read. The rows drawn always hold every row that shows, wherever the list is scrolled to; the Tab key goes past the rows first drawn, and back; the focused and the selected row stay; the list follows content above it that grows or shrinks; axe. The Outline with 300 names draws fewer than half of them, brings a name selected on the map into view from the end of the list, lists once for an edit, and lists nothing while closed. A kept sort gives what a fresh sort gives.
+
+## Performance: the map drawn only when it changes (2026-12-24)
+
+An audit of the whole app, asked for beside the two fixes above. Its first findings are about the pointer, which no timing had moved over the map before.
+
+- **Moving the pointer no longer draws the map.** Each move with Select, or with a brush in hand, drew the whole map again although nothing on it had changed. It is now drawn when the pointer comes to something else. The brush's ring is an element over the canvas.
+- **Another person's pointer no longer draws your map.** In a world with a piece on it, each message about someone's pointer drew the map twice, up to 40 times a second for each person.
+- **Panning asks the engine nothing.** With something selected, each frame of a pan asked for its outline again. It is asked for when the map changes, or when it is zoomed far enough to need another level of detail.
+- **The canvas follows the screen.** It kept the pixel density of the screen it was opened on, so the map was blurred on a sharper screen and four times too large on a coarser one.
+- **Fixed on the way,** each with a test that fails without the fix:
+  - An edit by someone else put the old name back in a name that was being retyped.
+  - On a second visit to the landing page, Undo and Redo no longer changed with the map.
+  - A pan with two fingers took the brush's ring along with the map.
+  - In Terrain, a measured line kept the width it was drawn with, and was four times too wide at 4×.
+  - An edit by someone else moved the highlight back to the first name while a mention was chosen.
+  - Pictures stayed in memory when Your worlds was left while they were being read.
+
+**Ninety moves over the map** (built app, Apple M1 Pro)
+
+| What                                    | Before             | Now    |
+| --------------------------------------- | ------------------ | ------ |
+| A brush over the map                    | 90 frames          | 0      |
+| Select over a land, at 4×               | 90 frames          | 4      |
+| Select over the selected land           | 90 frames          | 0      |
+| Panning with a land selected            | 90 questions asked | 0      |
+| The page's time for a move, typical, 4× | 3.3 ms             | 2.1 ms |
+| The page's time for a move, heavy, 4×   | 3.5 ms             | 2.2 ms |
+
+**Four people in one world** (typical world, four browsers on one Apple M1 Pro, two runs of each build)
+
+| What reaches a person who does nothing                   | Before        | Now           |
+| -------------------------------------------------------- | ------------- | ------------- |
+| One other pointer: redraws a second                      | 44 to 45      | 0             |
+| One other pointer: the page's work in a second           | 96 to 102 ms  | 21 to 35 ms   |
+| Three other pointers: redraws a second                   | 46 to 48      | 0             |
+| Three other pointers: the page's work in a second        | 117 to 123 ms | 53 to 62 ms   |
+| Another person's land stroke, until shown                | 274 to 354 ms | 243 to 270 ms |
+| Three people's land strokes at once, until all are shown | 368 to 511 ms | 319 to 387 ms |
+
+A stroke reaches the others within 18 ms and shows on their maps about as soon as on the painter's own (235 and 222 ms in the same run). Four engines shared one machine here, so each took longer than it would alone (about 173 ms).
+
+**Tests:** the map at rest is not drawn by a pointer over one land, a brush, or another person's pointer, and is drawn for a piece that person carries; the ring stays under the pointer through a pan; a pan asks the engine nothing; a zoom draws a measured line again; the canvas has as many pixels as the screen at each density.
+
+## Performance: the document read in parts, and a page at rest (2026-12-24)
+
+- **An edit reads only what it changed** (`kept-read.ts`). Every edit, by anyone in the world, had the page validate and decode the whole document again. A stroke is now read once, a part of the document is read again only when something in it changes, and whatever reads the same is given as the very object it was. What the editor works out from it then stands as well.
+- **An open map leaves the page at rest.** Pixi asked for every frame of the page to do its housekeeping, for as long as a world was open. It now does it as the map is drawn. Its pointer events and its accessibility layer are left out, since the editor uses neither: they went through everything on the map at each move of the pointer.
+- **Checked and left:** Pixi lets go of what has not been drawn for a minute. Zooming out after 98 seconds close in was no slower for it (its longest frame took 33 ms).
+
+| What                                                    | Typical, before | Typical, now | Heavy, before | Heavy, now |
+| ------------------------------------------------------- | --------------- | ------------ | ------------- | ---------- |
+| The document read after a land stroke (Node, ms)        | 1.3             | 0.1          | 24            | 0.5        |
+| The document read after a piece is moved (Node, ms)     | 1.3             | 0.6          | 24            | 12         |
+| A piece moved, until shown, with the Outline open (ms)  | 32              | 32           | 134           | 71         |
+| A road drawn, until shown, with the Outline open (ms)   | 34              | 32           | 171           | 65         |
+| The longest frame of a piece moved (ms)                 | 17              | 17           | 76            | 33         |
+| The page's work in a second with nothing happening (ms) | 22              | 0.6          | 19            | 0.6        |
+| Frames asked for in that second                         | 60              | 0            | 60            | 0          |
+
+**Tests:** after random edits by two people, with undo, records gone wrong and reads left out in between, the world as kept is the world a fresh read gives; an edit leaves everything else the very objects they were; a read in the middle of a change, or in answer to one, is up to date. Every condition of the cache was broken on purpose, and a test failed each time. The app's browser suite also passed with everything the reader returns frozen, so nothing changes those lists in place. The renderer asks for no frame while the map is at rest.
+
+## Performance: pages that open sooner (2026-12-24)
+
+From the audit's findings on how pages load, taken one by one.
+
+- **The landing page no longer waits for the database.** It drew nothing until its four favorites had been read, and was an error page where that read failed. The favorites now have an address of their own (`/api/gallery/favorites`) and come after the page, below its first screen; where they cannot be read, the page stands without them. A link followed to the page still waits for them up to 0.2 s, as it does for pictures, so they are drawn with it. The database is asked for 4 cards where it was asked for 25.
+- **The gallery and profiles ask for their data along with the page.** The browser asked for it only once the page's script had come.
+- **The landing page and Help no longer load what draws a map.** Since Round out was added (d969cf7, 2026-12-22), one label in the list of keys brought in the map's styles, the engine and a font parser: 118 KB compressed, before either page was drawn. The landing page's scripts went from 1,258 to 865 KB uncompressed, Help's from 1,168 to 804.
+- **The landing page's first picture comes with the page.** It was asked for only after the page's script, so its frame stood empty until then: until 6.1 s on a slow line, where the page was painted at 3.5. The page now asks for it in its head, for the system's theme and the screen's size, and no longer fetches a large picture (154 KB) that no band has shown since the redesign of 2026-12-19.
+- **The landing page's editor no longer waits for the analytics server.** It was read at the window's `load`, which that server's script holds back: with an answer two seconds late the editor had drawn at 4.9 s, and with none it did not open. It is read once the page is painted with the editor's still, and has drawn at 3.4 s either way.
+- **Start drawing opens the editor sooner.** What makes a world, and the editor, are read as the pointer or the keyboard comes to the button, as a link's page is, and together where a press comes first. An empty Your worlds reads them as it comes to rest.
+- **What is fetched for offline use waits for the map.** The export worker, every typeface, the pieces and the flags' symbols, half a megabyte, were fetched as soon as the page was idle, which on a slow line is while the engine's own files are on their way. They now come once the map has appeared, and not on a phone, which cannot export. A visitor's first map of a typical gallery world came at 11.2 s where it came at 12.9 (1.6 Mbit/s), and at 2.67 s where it came at 2.77 (20 Mbit/s).
+- **The map's faces are fetched once.** The page and the engine's worker read the same nine files from two addresses, since SvelteKit names a worker's files its own way, so every first map waited for its four faces twice (120 KB). `workerFilesShared` in `vite.config.ts` gives them one.
+- **The engine starts with the page** (`startEngineAhead`). Its worker was made once the world had been looked up and read, and only then fetched its script and the faces. It is started as the page opens, or as the pointer rests on a link to it, and the first world opened takes it; one that no world comes to is let go after 30 s. A visitor's first map came 0.14 s sooner for it, and 0.18 s from a card in the gallery, with the database and the room 100 ms away.
+- **A visitor joins a world's room while the world is still being looked up.** The page asked Postgres for the world, waited, and then opened the room, which asks Postgres the same for itself. And the page of a world in the cloud connects to the database's server while its script comes. A visitor's first map came 0.23 s sooner opened at its address, and 0.18 s from the gallery.
+- **One's own cloud world opens from the copy in the browser at once.** A reload waited for the page's name to be looked up, then the profile, then the list of worlds, and only then opened the copy kept there; where the database could not be reached it did not open at all. It now opens from the account and the worlds this browser last knew, and its room says who may be in it, as it does of a world already open. A world the room no longer lets someone into is forgotten here, so it is asked for the next time. The server no longer looks up a world's name for a page asked for with a session. A reload stands at 0.48 s where it stood at 0.93 (typical world, 20 Mbit/s, the database and the room 100 ms away).
+- **A card or a photo a browser has is not sent to it again.** A browser keeps each for a day, and then downloaded it whole, unchanged as it mostly is. Each now carries a tag, so the browser is told that what it has still stands. Cards are read as no one, since everyone is given the same one, and a photo's two reads are made together.
+- **Nothing is stored of a world someone only visits.** Every world looked at in the gallery left its map, its fold and its pictures in the browser for good, up to 35 MB of the room one's own worlds are kept in. A visited world is derived again when it is opened again.
+- **A build's name covers the faces.** The package that sets a map's names was left out of it, so a change of a face alone would have gone on showing maps set in the old one.
+- **A version's file is not cached.** A browser kept it for a year, past signing out, which clears what a browser holds of the account's worlds (PLAN D122).
+- **A stroke alone takes no layer of its own.** The brush's trail was drawn apart to be faded, in textures as large as the stroke, which were held until the editor was left: 79 MB after one long stroke on a laptop's screen. One stroke never overlaps itself, so it is now filled as faint as it is to look; only strokes that may overlap are faded together.
+- **Checked and left:** a world opened again reads its stored fold and scene one after the other. The engine answers 0.09 s after it is asked on a typical world and 0.17 s on the heavy one, so there is little to win.
+
+**First paint** (built app over HTTP/2, a 20 Mbit/s line, 40 ms to the server, the database's answers 150 ms late, medians of seven, by turns)
+
+| Page         | Before | Now    |
+| ------------ | ------ | ------ |
+| Landing page | 640 ms | 476 ms |
+| Gallery      | 604 ms | 416 ms |
+| Pricing      | 364 ms | 364 ms |
+
+**The landing page's first picture** (the same line, and one of 1.6 Mbit/s with 150 ms to the server)
+
+|                    | 20 Mbit/s, before | 20 Mbit/s, now | 1.6 Mbit/s, before | 1.6 Mbit/s, now |
+| ------------------ | ----------------- | -------------- | ------------------ | --------------- |
+| First paint        | 488 ms            | 456 ms         | 3,544 ms           | 3,200 ms        |
+| Its picture stands | 565 ms            | with the paint | 6,050 ms           | with the paint  |
+
+**From a press until the new world's canvas stands** (the same line, and one of 1.6 Mbit/s; the pointer on the button for 250 ms before)
+
+| From                 | 20 Mbit/s, before | 20 Mbit/s, now | 1.6 Mbit/s, before | 1.6 Mbit/s, now |
+| -------------------- | ----------------- | -------------- | ------------------ | --------------- |
+| Pricing              | 824 ms            | 143 ms         | 3,410 ms           | 3,339 ms        |
+| An empty Your worlds | 350 ms            | 156 ms         | 2,366 ms           | 149 ms          |
+
+**A visitor's first map of a gallery world** (typical world, nothing cached, 20 Mbit/s, the database and the room 100 ms away, medians)
+
+| Opened                                      | Before                                                   | Now      |
+| ------------------------------------------- | -------------------------------------------------------- | -------- |
+| At its address                              | 3,412 ms                                                 | 2,835 ms |
+| From its card, the pointer on it for 250 ms | 2,589 ms, the offline fetch and the faces already mended | 2,196 ms |
+
+About 1.4 s of what is left is the engine deriving the map.
+
+**Tests:** the landing page is drawn while its favorites are still being read, and stands without them where they cannot be; both failed before. The gallery and a profile ask for their data once, from the page's head. Back returns to where one was below the favorites. No page of the site needs more than 1,000 KB of script before it is drawn. Start drawing reads the editor as the pointer or the keyboard comes to it, which failed before. The landing page's editor opens where the analytics server never answers, which failed before, and where its still cannot be read. What an export needs is fetched after the map has appeared, and never on a phone; both failed before. The engine starts while a world is still being looked up, and each of the map's faces has one address; both failed before. A visitor's page joins the room while the world is being looked up, which failed before. One's own world opens from the browser's copy while the database cannot be reached, which failed before, and someone removed from a world is told so and then no longer opens it. A card and a photo asked for again are answered as not changed; both failed before. Nothing is stored of a visited world while it is open or as it closes; the build's name covers every package the engine is made of; a version's file says not to be cached. One stroke is drawn with no layer of its own, which failed before, and two are no darker where they meet. On a laptop and a phone, the landing page asks for its first picture from its head and reads none it does not show; both failed before.
+
+**When timing a page's load,** put HTTP/2 in front of the local server: over HTTP/1.1 the browser fetches six files at a time, which the site's visitors never meet, and a page of many small scripts looks slower than it is.
+
+## Performance: the server under load (2026-12-24)
+
+From the same audit, taken one by one. None of it had been seen to happen: each was read in the code first.
+
+- **A world's last change is written once Postgres can take it.** Where Postgres answered with an error, as it does when overloaded, the room logged it and went on, and the world sorted wrongly in Your worlds until its next edit. The room now tries again, every five minutes or at the next edit, until it is written.
+- **A session the server could not renew is left alone.** The gallery, a profile and the landing page's favorites renew an expired session on the server, from an address all of its requests share, and Supabase allows an address 150 of those in five minutes. One refused for asking too often cleared the person's cookies: they were signed out. The server no longer clears a session; the page's own client does, once it finds that it is over. Reproduced in a test, which failed before.
+- **The gallery reads the cards it gives, and no more** (migration `20261224210000_gallery_by_index`). Every visit to the landing page, the gallery or a profile built a card of every listed world, its owner and two lookups with it, before four or 24 were taken. The function they come from had a setting of its own, or was given the caller as a query, and either keeps Postgres from looking into it. With 10,000 listed worlds and 40,000 private ones on an M1 Pro, a page of the gallery takes 0.3 ms where it took 9, and one card 0.3 where it took 7. An index now gives each order.
+- **A request for a card is answered before the card is drawn** (`askForCard` in `world-room.ts`). pg_net sends its messages in turns, each batch waiting for every answer to the last, so a drawing waited for held up every other message: someone just removed from a world stayed in it for as long, up to two minutes where a drawing hung. The world's room now takes the card on and draws it by its alarm, which may take fifteen minutes; what a Worker does after its answer is cut off at thirty seconds, too little for a large world. The alarm also tells Postgres of a world's last change, and does so only where there was one: a card asked for would otherwise have marked its world as changed, and had it drawn again for ever.
+- **Cards are asked for five a minute,** where it was five every ten minutes, so no more browsers start at once than before (Cloudflare starts three a second). A world that goes on changing is still drawn every ten minutes at most. A card that does not come is asked for again after 10 minutes, then 20, 40 and so on, and after six misses not until the world changes. That limit came of trying it: 149 of the 153 public worlds in the local database are left from old tests and cannot be drawn, and each would have had a browser started for it several times an hour.
+- **What Postgres tells the rooms is kept until it is answered** (`private.worker_messages`), and told again where it is not, after 2 minutes and then twice as long each time, up to 6 hours. It was sent once: one lost while the Worker was being deployed left someone removed from a world connected to it, or a deleted world's files stored. A later word on the same thing takes the place of an earlier one, so none told again undoes what came after it, as deleting a newer photo would.
+- **The three migrations of 2026-12-24 are on the hosted database,** and the realtime Worker that goes with them is yet to be deployed there. Until it is, a card that takes more than 5 s to draw is cut off, and asked for again ten minutes on.
+
+**Tests:** 57 for the room server and 590 for the database. A request for a card is answered at once and says of no world that it has changed, and a change still to be told is told with it; both failed before. A message is told again after a failure and let go once answered. Cards drawn, people removed, photos replaced and accounts deleted, end to end, with every message answered.

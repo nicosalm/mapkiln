@@ -1,5 +1,6 @@
 // The app's own styles: where the pointer sits, and what takes a click, is CSS.
 import '../../routes/layout.css';
+import { createSession, placePoint } from '@map/doc';
 import { MapRenderer } from '@map/render-pixi';
 import axe from 'axe-core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -259,6 +260,33 @@ describe('map canvas, naming', () => {
 		expect(editor.entities).toEqual([]);
 		await derived(editor);
 		expect(labelOf(editor, id)).toBeUndefined();
+	});
+
+	// Regression: any change to the world, such as another person's edit, put the old name back in the
+	// field and took what was typed.
+	it('keeps what is typed over a name while the world changes under it', async () => {
+		const editor = await shown();
+		await nameByKeyboard('Aldmark');
+		await expect.element(canvas()).toHaveFocus();
+		await userEvent.keyboard('{F2}');
+		const renaming = field('Name of this land');
+		await expect.element(renaming).toHaveFocus();
+		await userEvent.keyboard('Eld');
+		const other = createSession(editor.world.doc, 'someone_else');
+		placePoint(other, {
+			entityId: 'e_holt',
+			featureId: 'f_holt',
+			kind: 'settlement',
+			classId: 'village',
+			name: 'Holt',
+			at: WEST,
+		});
+		await derived(editor);
+		await expect.element(renaming).toHaveValue('Eld');
+		await userEvent.keyboard('mark{Enter}');
+		await expect
+			.poll(() => editor.entities.map(({ name }) => name).toSorted())
+			.toEqual(['Eldmark', 'Holt']);
 	});
 
 	it('says which of the things under the pointer a name is for, and names the one chosen', async () => {

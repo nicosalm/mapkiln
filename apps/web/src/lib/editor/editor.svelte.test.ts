@@ -72,6 +72,23 @@ function controlledEngine() {
 }
 
 describe('Editor', () => {
+	it('asks for nothing of a world opened by its public link to be stored, and for its own to be', async () => {
+		const asked: (boolean | undefined)[] = [];
+		const engine: Engine = {
+			...immediateEngine,
+			derive: (id, input, kept) => {
+				asked.push(kept);
+				return immediateEngine.derive(id, input);
+			},
+		};
+		for (const byPublicLink of [true, undefined] as const) {
+			const editor = new Editor({ ...testWorld(), byPublicLink }, engine);
+			await vi.waitFor(() => expect(editor.scene).toBeDefined());
+			editor.destroy();
+		}
+		expect(asked).toEqual([false, true]);
+	});
+
 	it('paints through document commands, then undoes and redoes', () => {
 		const editor = new Editor(testWorld(), immediateEngine);
 		editor.paint(LAND, [square(0)], CORRIDOR_M);

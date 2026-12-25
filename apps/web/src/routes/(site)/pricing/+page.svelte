@@ -23,7 +23,7 @@
 	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL, TAG } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase } from '#lib/supabase/client.js';
-	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
 	const TIERS = [
 		{ id: 'free', price: '$0', per: undefined, otherwise: undefined },
@@ -148,7 +148,7 @@
 				<div class="mt-auto">
 					{#if tier.id === 'free'}
 						<!-- A phone views worlds and buys Supporter, but starts no world (PLAN D94): there the free plan is signed up for. -->
-						<Button class="w-full max-sm:hidden" onclick={() => startDrawing()}>
+						<Button class="w-full max-sm:hidden" {...START_AHEAD} onclick={() => startDrawing()}>
 							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 						</Button>
 						{#if !accountSession.account && !accountSession.remembered}

@@ -55,7 +55,10 @@ test('a version saved by name is restored over later edits as one change that un
 	await expect(page.locator('[data-save-state]')).toHaveText('Saved');
 
 	await versions.getByRole('button', { name: /One loop/ }).click();
+	const read = page.waitForResponse(/\/versions\/[0-9a-f-]+$/);
 	await panel.getByRole('button', { name: 'Restore this version' }).click();
+	// Regression: a private world's version was cached for a year, where signing out cannot clear it.
+	expect((await read).headers()['cache-control']).toBe('private, no-store');
 	await expect(page.getByText('Version restored')).toBeVisible();
 	await expect(ops).toHaveAttribute('data-op-count', '1');
 	await expect(versions.getByRole('button', { name: /Before a restore/ })).toBeVisible();

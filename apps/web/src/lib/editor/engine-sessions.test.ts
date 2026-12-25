@@ -81,6 +81,20 @@ afterEach(() => vi.useRealTimers());
 const SEVERAL_DERIVES_MS = 30_000;
 
 describe('EngineSessions', { timeout: SEVERAL_DERIVES_MS }, () => {
+	// Regression: every world someone looked at in the gallery left its map in their browser for
+	// good, up to 35 MB of the room their own worlds are kept in.
+	it('stores nothing of a world only visited, once edits pause or as it is closed', async () => {
+		const stores = memoryStores();
+		const { pictures, made } = pictureMaker();
+		const sessions = new EngineSessions(stores, SAVE_DELAY_MS, BUILD, pictures);
+		await sessions.derive(WORLD, input(), false);
+		await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
+		await sessions.close(WORLD);
+		await sessions.idle();
+		expect([stores.fold.saves, stores.scene.saves, made.store.saves]).toEqual([0, 0, 0]);
+		expect(made.drawn).toEqual([]);
+	});
+
 	it('stores the fold once edits pause, then reopening replays only new strokes', async () => {
 		const stores = memoryStores();
 		const first = new EngineSessions(stores, SAVE_DELAY_MS, BUILD);

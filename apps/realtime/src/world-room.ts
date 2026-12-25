@@ -25,6 +25,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { lookupRole, publicWorld, Unreachable, verifyToken, worldRoles } from './auth';
+import { type AskedCard, CARD_RETRY_MS, tryCard } from './cards';
 import { DocStore } from './doc-store';
 import { reportFailure, reporting } from './error-reports';
 import { HttpStatus } from './http';
@@ -33,10 +34,15 @@ import { keepVersion, mirrorWorld, newestVersion, type RoomVersionKind } from '.
 
 /** How often the room copies a world's size and last change to Postgres (DATA_MODEL §8). */
 export const MIRROR_INTERVAL_MS = 30_000;
+/** How long after Postgres could not take them the room tries again, if no edit has it try sooner. */
+const MIRROR_RETRY_MS = 5 * 60_000;
 export const WORLD_ID_HEADER = 'x-world-id';
 /** What the room keeps in storage of the versions it keeps: when it kept the last one, and whether the world has changed since. */
 const VERSIONED_AT_KEY = 'versionedAt';
 const CHANGED_KEY = 'changedSinceVersion';
+/** What the room's one alarm is set for: whether Postgres is yet to be told of a change, and a card to draw. */
+const MIRROR_DUE_KEY = 'mirrorDue';
+const CARD_KEY = 'askedCard';
 /** The origin of a world brought back from its newest version. */
 const RECOVERY_ORIGIN = { system: 'recovery' };
 /** Who a visitor by public link is, where a member's user id stands. */
@@ -139,11 +145,53 @@ export class WorldRoom extends DurableObject<Env> {
 	}
 
 	override async alarm(): Promise<void> {
+		const card = this.ctx.storage.kv.get<AskedCard>(CARD_KEY);
+		this.ctx.storage.kv.delete(CARD_KEY);
+		// An alarm set before it was noted what for, with no card asked for, is for the change.
+		if (this.ctx.storage.kv.get<boolean>(MIRROR_DUE_KEY) ?? !card) await this.mirror();
+		if (card) await this.draw(card);
+	}
+
+	/**
+	 * Writes the world's size and last change to Postgres. Only where the world has changed: a write
+	 * says that it did, and has its card drawn again.
+	 */
+	private async mirror(): Promise<void> {
 		const worldId = this.ctx.storage.kv.get<string>('worldId');
 		if (!worldId) return;
-		await reporting(this.env, 'mirroring a world', () =>
-			mirrorWorld(this.env, worldId, this.store.bytes),
-		);
+		this.ctx.storage.kv.put(MIRROR_DUE_KEY, false);
+		try {
+			await mirrorWorld(this.env, worldId, this.store.bytes);
+		} catch (error) {
+			await reportFailure(this.env, error, 'mirroring a world');
+			this.ctx.storage.kv.put(MIRROR_DUE_KEY, true);
+			await this.ringWithin(MIRROR_RETRY_MS);
+		}
+	}
+
+	/**
+	 * Takes on a card that Postgres asks for, to draw once whoever brought the request has been
+	 * answered. The alarm draws it: a Worker may go on for thirty seconds after its answer, which
+	 * a large world can take, and an alarm for fifteen minutes.
+	 */
+	async askForCard(worldId: string, token: string): Promise<void> {
+		this.ctx.storage.kv.put(CARD_KEY, { worldId, token, tries: 0 } satisfies AskedCard);
+		await this.ringWithin(0);
+	}
+
+	private async draw(card: AskedCard): Promise<void> {
+		const again = await tryCard(this.env, card);
+		if (!again) return;
+		// One asked for meanwhile goes first, and is of the world as it stands now.
+		if (!this.ctx.storage.kv.get(CARD_KEY)) this.ctx.storage.kv.put(CARD_KEY, again);
+		await this.ringWithin(CARD_RETRY_MS);
+	}
+
+	/** Has the room's alarm ring in so long, unless it is to ring sooner already. */
+	private async ringWithin(ms: number): Promise<void> {
+		const at = Date.now() + ms;
+		const set = await this.ctx.storage.getAlarm();
+		if (set === null || set > at) await this.ctx.storage.setAlarm(at);
 	}
 
 	private async handshake(ws: WebSocket, attachment: Attachment, message: string | ArrayBuffer) {
@@ -433,9 +481,9 @@ export class WorldRoom extends DurableObject<Env> {
 	}
 
 	private async scheduleMirror() {
-		if ((await this.ctx.storage.getAlarm()) === null) {
-			await this.ctx.storage.setAlarm(Date.now() + MIRROR_INTERVAL_MS);
-		}
+		const { kv } = this.ctx.storage;
+		if (!kv.get<boolean>(MIRROR_DUE_KEY)) kv.put(MIRROR_DUE_KEY, true);
+		await this.ringWithin(MIRROR_INTERVAL_MS);
 	}
 
 	private receivePresence(

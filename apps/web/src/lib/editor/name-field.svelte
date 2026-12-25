@@ -10,7 +10,7 @@
 -->
 <script lang="ts">
 	import { MAX_NAME_LENGTH } from '@map/doc';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { FLOAT_CARD } from '#lib/styles/surfaces.js';
@@ -84,7 +84,9 @@
 
 	$effect(() => {
 		if (subject === undefined) return;
-		text = renamed?.name ?? '';
+		// The name it starts from is read once: the thing is another object after every edit to the
+		// world, and must not take back what has been typed since.
+		text = untrack(() => renamed?.name ?? '');
 		void tick().then(() => {
 			input?.focus();
 			input?.select();

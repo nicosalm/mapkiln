@@ -14,7 +14,12 @@
 	import Busy from '#lib/components/busy.svelte';
 	import PageHead from '#lib/components/site/page-head.svelte';
 	import PageTabs from '#lib/components/site/page-tabs.svelte';
-	import { PRICING_PATH, tabTitle, WORLDS_PATH } from '#lib/components/site/site.js';
+	import {
+		EDITOR_FITS_QUERY,
+		PRICING_PATH,
+		tabTitle,
+		WORLDS_PATH,
+	} from '#lib/components/site/site.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -48,7 +53,7 @@
 	import SharedWorlds from '#lib/worlds/shared-worlds.svelte';
 	import { WorldSharing } from '#lib/worlds/sharing.svelte.js';
 	import { protectStorage } from '#lib/worlds/start.js';
-	import { startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
+	import { prepareStart, START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 	import { START_LABELS } from '#lib/worlds/start-labels.js';
 	import { storageKept } from '#lib/worlds/storage.js';
 	import TrashedWorldCard from '#lib/worlds/trashed-world-card.svelte';
@@ -213,11 +218,15 @@
 
 	/**
 	 * Before any card is meant: the editor's code is fetched, and the world edited last, the
-	 * likeliest to be opened, is made ready.
+	 * likeliest to be opened, is made ready. Where there is none, what is likeliest is a new one,
+	 * which a phone does not start.
 	 */
 	function prepareAhead() {
 		const [latest] = worlds ?? [];
-		if (!latest) return;
+		if (!latest) {
+			if (matchMedia(EDITOR_FITS_QUERY).matches) prepareStart();
+			return;
+		}
 		void preloadCode('/w/[id]');
 		prefetcher.whenIdle(latest.id);
 	}
@@ -389,7 +398,7 @@
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Button {...props}>
+					<Button {...START_AHEAD} {...props}>
 						<PlusIcon />
 						{#if starting.now}<Busy>Starting</Busy>{:else}New world{/if}
 					</Button>

@@ -31,6 +31,7 @@ import * as Y from 'yjs';
 import { z } from 'zod';
 import { type CustomField, type FieldValue, readCustomFields, readFieldValues } from './details';
 import { decodeRings, GeometryKind } from './geometry';
+import { KeptRead } from './kept-read';
 import {
 	AnchorSchema,
 	ColorSchema,
@@ -72,7 +73,9 @@ import {
 	entitiesMap,
 	FEATURE_KEYS,
 	featuresMap,
+	fieldDefsMap,
 	layerOps,
+	metaMap,
 	PEAK_PARTS,
 	PEAK_TARGET,
 	type PeakPart,
@@ -174,6 +177,48 @@ interface DecodedOp {
 	roughness: number;
 }
 
+/** What a stroke's record read as: the stroke, or why it could not be read, with its id where that could. */
+interface StrokeRead {
+	id?: string;
+	op?: DecodedOp;
+	reason?: string;
+	/** What it was read by. */
+	values: z.ZodType;
+	quantum: number;
+}
+
+/** What each stroke read as. The record of a stroke never changes, so it is read once. */
+const strokesRead = new WeakMap<object, StrokeRead>();
+
+function readStroke(raw: unknown, values: z.ZodType, quantum: number): StrokeRead {
+	const read = { values, quantum };
+	const parsed = PaintOpSchema.safeParse(raw);
+	if (!parsed.success) return { ...read, reason: issuesOf(parsed.error) };
+	const value = values.safeParse(parsed.data.value);
+	if (!value.success) return { ...read, reason: issuesOf(value.error) };
+	const { id, geom, corridor, roughness } = parsed.data;
+	try {
+		const { rings: shape } = decodeRings(geom, quantum);
+		const op = { id, value: value.data, shape, corridorM: corridor * quantum, roughness };
+		return { ...read, id, op };
+	} catch (error) {
+		return { ...read, id, reason: error instanceof Error ? error.message : String(error) };
+	}
+}
+
+function strokeOf(raw: unknown, values: z.ZodType, quantum: number): StrokeRead {
+	// Only a plain record stands still: a shared type in its place can change where it lies.
+	if (typeof raw !== 'object' || raw === null || raw instanceof Y.AbstractType) {
+		return readStroke(raw, values, quantum);
+	}
+	let read = strokesRead.get(raw);
+	if (read?.values !== values || read.quantum !== quantum) {
+		read = readStroke(raw, values, quantum);
+		strokesRead.set(raw, read);
+	}
+	return read;
+}
+
 /** The strokes of an op log, each validated on its own; `values` says what a stroke may paint. */
 function readOps(
 	log: Y.Array<unknown>,
@@ -185,29 +230,14 @@ function readOps(
 	const ops: DecodedOp[] = [];
 	const seen = new Set<string>();
 	log.forEach((raw, index) => {
-		const where = `${at}/ops/${index}`;
-		const parsed = PaintOpSchema.safeParse(raw);
-		const value = parsed.success ? values.safeParse(parsed.data.value) : undefined;
-		if (!parsed.success || !value?.success) {
-			const issues = parsed.success ? (value?.error?.issues ?? []) : parsed.error.issues;
-			quarantined.push({ where, reason: issues.map((issue) => issue.message).join('; ') });
-			return;
-		}
+		const { id, op, reason = '' } = strokeOf(raw, values, quantum);
 		// A stroke is its id: clients that add the same one at once (a migration) add it once.
-		if (seen.has(parsed.data.id)) return;
-		seen.add(parsed.data.id);
-		try {
-			const { rings } = decodeRings(parsed.data.geom, quantum);
-			ops.push({
-				id: parsed.data.id,
-				value: value.data,
-				shape: rings,
-				corridorM: parsed.data.corridor * quantum,
-				roughness: parsed.data.roughness,
-			});
-		} catch (error) {
-			quarantined.push({ where, reason: error instanceof Error ? error.message : String(error) });
+		if (id !== undefined) {
+			if (seen.has(id)) return;
+			seen.add(id);
 		}
+		if (op) ops.push(op);
+		else quarantined.push({ where: `${at}/ops/${index}`, reason });
 	});
 	return ops;
 }
@@ -490,7 +520,12 @@ function readDescriptions(doc: Y.Doc, quarantined: Quarantined[]): Map<string, D
 	return descriptions;
 }
 
-function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): Named {
+function readEntities(
+	doc: Y.Doc,
+	quantum: number,
+	kept: KeptRead,
+	quarantined: Quarantined[],
+): Named {
 	const seeded: NamedEntity[] = [];
 	const labels: Record<string, LabelOverride> = {};
 	const zoneNames = new Map<string, ZoneName>();
@@ -500,7 +535,10 @@ function readEntities(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): 
 	const pieceNames = new Map<string, PieceName>();
 	entitiesMap(doc).forEach((raw, id) => {
 		const where = `entities/${id}`;
-		const parsed = EntitySchema.safeParse(raw instanceof Y.Map ? raw.toJSON() : raw);
+		const parsed =
+			raw instanceof Y.Map
+				? kept.record(raw, () => EntitySchema.safeParse(raw.toJSON()))
+				: EntitySchema.safeParse(raw);
 		if (!parsed.success) {
 			const reason = parsed.error.issues.map((issue) => issue.message).join('; ');
 			quarantined.push({ where, reason });
@@ -698,22 +736,11 @@ function readZones(
 	return { zones, entities };
 }
 
-/**
- * The polities (DATA_MODEL §4.4) and the strokes of the political layer. A stroke gives its
- * ground to the polity whose entity it names, or to no one; one that names an entity which
- * is no polity (a polity removed since) reads as it was painted, and the engine gives that
- * ground to no one.
- */
-function readPolitical(
-	doc: Y.Doc,
-	quantum: number,
+/** The polities (DATA_MODEL §4.4), each standing in the middle of what was painted for it. */
+function readPolities(
+	political: readonly AreaOp[],
 	polityNames: ReadonlyMap<string, PolityName>,
-	quarantined: Quarantined[],
-): { political: AreaOp[]; polities: Polity[]; entities: NamedEntity[] } {
-	const political: AreaOp[] = readLayer(doc, 'political', quantum, quarantined).map((op) => ({
-		...op,
-		value: op.value === null ? null : String((op.value as { entityId: unknown }).entityId),
-	}));
+): { polities: Polity[]; entities: NamedEntity[] } {
 	/** The strokes painted for each polity, by its id: every stroke is looked at once, however many polities. */
 	const paintedFor = new Map<string, AreaOp[]>();
 	for (const op of political) {
@@ -729,7 +756,7 @@ function readPolitical(
 		entities.push({ id, type: POLITY, name, ...(stand ?? middleOf(paintedFor.get(id) ?? [])) });
 	}
 	const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-	return { political, polities: polities.sort(byId), entities };
+	return { polities: polities.sort(byId), entities };
 }
 
 /**
@@ -759,6 +786,7 @@ function readAnchor(
 function readPoints(
 	doc: Y.Doc,
 	quantum: number,
+	kept: KeptRead,
 	pointNames: ReadonlyMap<string, PointName>,
 	quarantined: Quarantined[],
 ): { points: PointFeature[]; entities: NamedEntity[]; namedBy: Map<string, string> } {
@@ -769,13 +797,15 @@ function readPoints(
 	const namedBy = new Map<string, string>();
 	for (const [featureId, feature] of pointFeatures(doc)) {
 		const where = `features/${featureId}`;
-		const parsed = PointFeatureSchema.safeParse({
-			kind: feature.get(FEATURE_KEYS.kind),
-			class: feature.get(FEATURE_KEYS.class),
-			entityId: feature.get(FEATURE_KEYS.entityId),
-			pos: feature.get(FEATURE_KEYS.pos),
-			anchor: feature.get(FEATURE_KEYS.anchor),
-		});
+		const parsed = kept.record(feature, () =>
+			PointFeatureSchema.safeParse({
+				kind: feature.get(FEATURE_KEYS.kind),
+				class: feature.get(FEATURE_KEYS.class),
+				entityId: feature.get(FEATURE_KEYS.entityId),
+				pos: feature.get(FEATURE_KEYS.pos),
+				anchor: feature.get(FEATURE_KEYS.anchor),
+			}),
+		);
 		if (!parsed.success) {
 			const reason = parsed.error.issues.map((issue) => issue.message).join('; ');
 			quarantined.push({ where, reason });
@@ -829,6 +859,7 @@ function readPoints(
 function readPieces(
 	doc: Y.Doc,
 	quantum: number,
+	kept: KeptRead,
 	pieceNames: ReadonlyMap<string, PieceName>,
 	quarantined: Quarantined[],
 ): { pieces: PieceRead[]; entities: NamedEntity[] } {
@@ -837,12 +868,14 @@ function readPieces(
 	const put = new Set<string>();
 	for (const [featureId, feature] of pieceFeatures(doc)) {
 		const where = `features/${featureId}`;
-		const parsed = PieceFeatureSchema.safeParse({
-			kind: feature.get(FEATURE_KEYS.kind),
-			class: feature.get(FEATURE_KEYS.class),
-			entityId: feature.get(FEATURE_KEYS.entityId),
-			pos: feature.get(FEATURE_KEYS.pos),
-		});
+		const parsed = kept.record(feature, () =>
+			PieceFeatureSchema.safeParse({
+				kind: feature.get(FEATURE_KEYS.kind),
+				class: feature.get(FEATURE_KEYS.class),
+				entityId: feature.get(FEATURE_KEYS.entityId),
+				pos: feature.get(FEATURE_KEYS.pos),
+			}),
+		);
 		if (!parsed.success) {
 			quarantined.push({ where, reason: issuesOf(parsed.error) });
 			continue;
@@ -947,6 +980,7 @@ function readEnd(
 function readRoutes(
 	doc: Y.Doc,
 	quantum: number,
+	kept: KeptRead,
 	named: ReadonlyMap<string, string>,
 	routeNames: ReadonlyMap<string, string>,
 	quarantined: Quarantined[],
@@ -962,13 +996,15 @@ function readRoutes(
 	}[] = [];
 	for (const [featureId, feature] of routeFeatures(doc)) {
 		const where = `features/${featureId}`;
-		const parsed = RouteFeatureSchema.safeParse({
-			kind: feature.get(FEATURE_KEYS.kind),
-			class: feature.get(FEATURE_KEYS.class),
-			path: feature.get(FEATURE_KEYS.path),
-			start: feature.get(FEATURE_KEYS.start),
-			end: feature.get(FEATURE_KEYS.end),
-		});
+		const parsed = kept.record(feature, () =>
+			RouteFeatureSchema.safeParse({
+				kind: feature.get(FEATURE_KEYS.kind),
+				class: feature.get(FEATURE_KEYS.class),
+				path: feature.get(FEATURE_KEYS.path),
+				start: feature.get(FEATURE_KEYS.start),
+				end: feature.get(FEATURE_KEYS.end),
+			}),
+		);
 		if (!parsed.success) {
 			const reason = parsed.error.issues.map((issue) => issue.message).join('; ');
 			quarantined.push({ where, reason });
@@ -1079,45 +1115,69 @@ function middleOfPath(path: Float64Array): { x: number; y: number } {
 	return { x: (minX + maxX) * HALF, y: (minY + maxY) * HALF };
 }
 
-export function readWorld(doc: Y.Doc): WorldRead {
-	const meta = readMeta(doc);
-	const { quantum } = meta.surface;
-	const quarantined: Quarantined[] = [];
-	const surface: SurfaceOp[] = readLayer(doc, 'surface', quantum, quarantined).map((op) => ({
-		...op,
-		value: (op.value as { surface: SurfaceOp['value'] }).surface,
-	}));
+/** The strokes of every paint layer, and the logs they are read from. */
+function readLayers(doc: Y.Doc, quantum: number, quarantined: Quarantined[]): WorldLayers {
 	const area = (role: 'relief' | 'cover'): AreaOp[] =>
 		readLayer(doc, role, quantum, quarantined).map((op) => ({
 			...op,
 			value: classOf(op.value, role),
 		}));
+	return {
+		surface: readLayer(doc, 'surface', quantum, quarantined).map((op) => ({
+			...op,
+			value: (op.value as { surface: SurfaceOp['value'] }).surface,
+		})),
+		relief: area('relief'),
+		cover: area('cover'),
+		// A stroke gives its ground to the polity whose entity it names, or to no one. One that names
+		// an entity which is no polity (a polity removed since) reads as it was painted, and the
+		// engine gives that ground to no one.
+		political: readLayer(doc, 'political', quantum, quarantined).map((op) => ({
+			...op,
+			value: op.value === null ? null : String((op.value as { entityId: unknown }).entityId),
+		})),
+	};
+}
+
+/** Everything named, and the zones, polities, points, routes and pieces that the names are for. */
+function readThings(
+	doc: Y.Doc,
+	quantum: number,
+	kept: KeptRead,
+	political: readonly AreaOp[],
+	quarantined: Quarantined[],
+) {
 	const { seeded, zoneNames, polityNames, pointNames, routeNames, pieceNames, labels } =
-		readEntities(doc, quantum, quarantined);
-	const { pieces, entities: standing } = readPieces(doc, quantum, pieceNames, quarantined);
+		readEntities(doc, quantum, kept, quarantined);
+	const { pieces, entities: standing } = readPieces(doc, quantum, kept, pieceNames, quarantined);
 	const { zones, entities: zoned } = readZones(doc, quantum, zoneNames, quarantined);
-	const { points, entities: put, namedBy } = readPoints(doc, quantum, pointNames, quarantined);
-	const { routes, entities: roads } = readRoutes(doc, quantum, namedBy, routeNames, quarantined);
 	const {
-		political,
-		polities,
-		entities: held,
-	} = readPolitical(doc, quantum, polityNames, quarantined);
-	const layers = { surface, relief: area('relief'), cover: area('cover'), political };
+		points,
+		entities: put,
+		namedBy,
+	} = readPoints(doc, quantum, kept, pointNames, quarantined);
+	const { routes, entities: roads } = readRoutes(
+		doc,
+		quantum,
+		kept,
+		namedBy,
+		routeNames,
+		quarantined,
+	);
+	const { polities, entities: held } = readPolities(political, polityNames);
 	const descriptions = readDescriptions(doc, quarantined);
 	const fields = readFieldsOf(doc, quarantined);
 	return {
-		layers,
 		zones,
 		polities,
 		flags: readFlags(doc, quarantined),
 		points,
 		pieces,
-		pieceLook: isPieceLook(meta.pieceLook) ? meta.pieceLook : DEFAULT_PIECE_LOOK,
 		routes,
+		labels,
 		entities: [...seeded, ...zoned, ...held, ...put, ...roads, ...standing]
 			.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-			.map((entity) => {
+			.map((entity): NamedEntity => {
 				const description = descriptions.get(entity.id);
 				const values = fields.get(entity.id);
 				return {
@@ -1126,13 +1186,60 @@ export function readWorld(doc: Y.Doc): WorldRead {
 					...(values ? { fields: values } : {}),
 				};
 			}),
-		customFields: readCustomFields(doc, quarantined),
+	};
+}
+
+/** What was last read of each document that has been read. */
+const keptReads = new WeakMap<Y.Doc, KeptRead>();
+
+/**
+ * The world a document holds. Read again after an edit, whatever the edit did not touch is given
+ * as the very object it was: every list, and every record in one.
+ */
+export function readWorld(doc: Y.Doc): WorldRead {
+	let kept = keptReads.get(doc);
+	if (!kept) {
+		kept = new KeptRead(doc);
+		keptReads.set(doc, kept);
+	}
+	const reads = kept;
+	const meta = readMeta(doc);
+	const { quantum } = meta.surface;
+	const quarantined: Quarantined[] = [];
+	/** A part of the world, read from what is under these types, with what in it could not be read. */
+	const part = <T>(
+		name: string,
+		from: readonly (Y.Map<unknown> | Y.Array<unknown>)[],
+		read: (quarantined: Quarantined[]) => T,
+	): T => {
+		const { value, faults } = reads.part(name, from, () => {
+			const faults: Quarantined[] = [];
+			return { value: read(faults), faults };
+		});
+		quarantined.push(...faults);
+		return value;
+	};
+	const political = layerOps(doc, 'political');
+	const logs = [
+		layerOps(doc, 'surface'),
+		layerOps(doc, 'relief'),
+		layerOps(doc, 'cover'),
+		political,
+	];
+	const layers = part('layers', logs, (faults) => readLayers(doc, quantum, faults));
+	const things = part('things', [entitiesMap(doc), featuresMap(doc), political], (faults) =>
+		readThings(doc, quantum, reads, layers.political, faults),
+	);
+	return {
+		layers,
+		...things,
+		pieceLook: isPieceLook(meta.pieceLook) ? meta.pieceLook : DEFAULT_PIECE_LOOK,
+		customFields: part('fields', [fieldDefsMap(doc)], (faults) => readCustomFields(doc, faults)),
 		style: meta.defaultStyle,
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
-		sheet: readSheet(meta.sheet),
-		settings: readSettings(doc, quarantined),
-		labels,
-		peaks: readPeakPatches(doc, quarantined),
+		sheet: part('sheet', [metaMap(doc)], () => readSheet(meta.sheet)),
+		settings: part('settings', [settingsMap(doc)], (faults) => readSettings(doc, faults)),
+		peaks: part('peaks', [patchesMap(doc)], (faults) => readPeakPatches(doc, faults)),
 		quarantined,
 	};
 }

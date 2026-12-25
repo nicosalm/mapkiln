@@ -18,7 +18,11 @@ import { type DerivedDelta, SceneReceiver } from './scene-delta';
 
 /** What the editor needs from the engine; the worker implements it, tests can fake it. */
 export interface Engine {
-	derive(worldId: string, input: DeriveInput): Promise<Derived>;
+	/**
+	 * Derives a world's map. What it works out is stored in this browser for the next opening,
+	 * unless `kept` is false, as it is for a world someone only visits.
+	 */
+	derive(worldId: string, input: DeriveInput, kept?: boolean): Promise<Derived>;
 	/** Everything at a point of the world's map as last derived, uppermost first. */
 	pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]>;
 	/** Every zone of the world's map as last derived, with its outline at points `stepM` apart. */
@@ -57,7 +61,12 @@ export interface Engine {
 /** An engine worker as the page reaches it. */
 export interface EngineWorker {
 	api: {
-		derive(worldId: string, input: DeriveInput, holder: string): Promise<DerivedDelta>;
+		derive(
+			worldId: string,
+			input: DeriveInput,
+			holder: string,
+			kept: boolean,
+		): Promise<DerivedDelta>;
 		pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]>;
 		zones(worldId: string, stepM: number): Promise<Found[]>;
 		standing(worldId: string, strokes: AreaOp[]): Promise<GroundPoint | undefined>;
@@ -84,6 +93,9 @@ interface WorldEngine {
 	closing?: symbol;
 }
 
+/** How long a worker started ahead waits for a world: longer than one takes to come on a slow line. */
+export const AHEAD_KEPT_MS = 30_000;
+
 /**
  * An engine to each world, in a worker of its own: a long derive of one world (a large world
  * made ready ahead of being opened) never keeps another world waiting. A world's worker goes
@@ -91,18 +103,48 @@ interface WorldEngine {
  */
 export class WorldEngines implements Engine {
 	readonly #engines = new Map<string, WorldEngine>();
+	/** A worker with no world yet, which the next one opened takes. */
+	#ahead?: { worker: EngineWorker; letGo: ReturnType<typeof setTimeout> };
 
 	constructor(private readonly spawn: () => EngineWorker) {}
 
-	async derive(worldId: string, input: DeriveInput): Promise<Derived> {
+	/**
+	 * Starts a worker for a world that is about to be opened, so that the engine's script and the
+	 * map's faces are read while the world itself is on its way. Where a world is open they have
+	 * been read, and none is started.
+	 */
+	startAhead(): void {
+		if (this.#engines.size > 0) return;
+		clearTimeout(this.#ahead?.letGo);
+		const worker = this.#ahead?.worker ?? this.spawn();
+		const letGo = setTimeout(() => {
+			this.#ahead = undefined;
+			worker.terminate();
+		}, AHEAD_KEPT_MS);
+		this.#ahead = { worker, letGo };
+	}
+
+	#nextWorker(): EngineWorker {
+		const ahead = this.#ahead;
+		if (!ahead) return this.spawn();
+		clearTimeout(ahead.letGo);
+		this.#ahead = undefined;
+		return ahead.worker;
+	}
+
+	async derive(worldId: string, input: DeriveInput, kept = true): Promise<Derived> {
 		let engine = this.#engines.get(worldId);
 		if (!engine) {
-			engine = { worker: this.spawn(), holder: crypto.randomUUID(), receiver: new SceneReceiver() };
+			engine = {
+				worker: this.#nextWorker(),
+				holder: crypto.randomUUID(),
+				receiver: new SceneReceiver(),
+			};
 			this.#engines.set(worldId, engine);
 		}
 		engine.closing = undefined;
 		const { worker, holder, receiver } = engine;
-		return receiver.restore(await worker.api.derive(worldId, input, holder));
+		return receiver.restore(await worker.api.derive(worldId, input, holder, kept));
 	}
 
 	async pick(worldId: string, x: number, y: number, pointing: Pointing): Promise<Found[]> {
@@ -165,10 +207,9 @@ export class WorldEngines implements Engine {
 	}
 }
 
-let shared: Engine | undefined;
+let shared: WorldEngines | undefined;
 
-/** The app's engine: a worker to each open world. */
-export function workerEngine(): Engine {
+function engines(): WorldEngines {
 	shared ??= new WorldEngines(() => {
 		const worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' });
 		tellOfWorker(worker, 'running the engine');
@@ -176,3 +217,9 @@ export function workerEngine(): Engine {
 	});
 	return shared;
 }
+
+/** The app's engine: a worker to each open world. */
+export const workerEngine = (): Engine => engines();
+
+/** Starts the engine ahead of a world that is about to be opened (`WorldEngines.startAhead`). */
+export const startEngineAhead = (): void => engines().startAhead();

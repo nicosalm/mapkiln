@@ -5,14 +5,16 @@
 // the engine is edited, where a name fixed when the dev server started would have shown a
 // scene derived by older code.
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 
 /** The packages a scene is derived by, and whose types it is made of. */
-const DERIVING = ['engine', 'scene', 'packs', 'shared'];
+export const DERIVING = ['engine', 'scene', 'packs', 'shared', 'text'];
 const PACKAGES = resolve(import.meta.dirname, '../../packages');
-const SOURCE = /\.ts$/;
+/** The faces names are set and measured in lie beside their package's source. */
+const FACES = 'fonts';
+const SOURCE = /\.(ts|ttf)$/;
 const TEST = /\.test\.ts$/;
 const DIGEST_LENGTH = 16;
 
@@ -29,12 +31,13 @@ function sourceFiles(directory: string): string[] {
 		.sort();
 }
 
-/** A digest of every source file a scene is derived by, and of what those packages depend on. */
-function sourceDigest(): string {
+/** A digest of every source file and face a scene is derived by, and of what those packages depend on. */
+export function sourceDigest(): string {
 	const hash = createHash('sha256');
 	for (const name of DERIVING) {
 		const root = join(PACKAGES, name);
-		for (const path of [join(root, 'package.json'), ...sourceFiles(join(root, 'src'))]) {
+		const directories = [join(root, 'src'), join(root, FACES)].filter((at) => existsSync(at));
+		for (const path of [join(root, 'package.json'), ...directories.flatMap(sourceFiles)]) {
 			hash.update(path.slice(PACKAGES.length)).update(readFileSync(path));
 		}
 	}

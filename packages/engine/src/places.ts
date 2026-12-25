@@ -10,20 +10,13 @@
 import type { ClassId } from '@map/packs';
 import type { Ring } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
-import {
-	ClipType,
-	FillRule,
-	intersect,
-	type Path64,
-	type Paths64,
-	type Rect64,
-	rectClip,
-} from 'clipper2-ts';
+import { ClipType, FillRule, intersect, type Path64, type Paths64, type Rect64 } from 'clipper2-ts';
 import type { AreaShape } from './area-room';
 import { type AreaFold, overlaps } from './areas';
 import { nearestCourse, wetOf } from './course-water';
 import { distance, pathToRing, type WorldFrame } from './geometry';
 import type { NamedArea } from './named-area';
+import { landFills, landIn } from './near-land';
 import { PIECE } from './pieces';
 import { POINT_KINDS, type PointAnchor, type PointKind, type PointStanding } from './points';
 import { poleOf } from './pole';
@@ -561,12 +554,6 @@ function seaShape({ land, frame }: Nameable, x: number, y: number, reachM: numbe
 	};
 }
 
-/**
- * The coast a painted region is cut by is first clipped to the region's bounds, grown by this
- * many units so the clip's sides keep clear of the region.
- */
-const CUT_MARGIN_UNITS = 1;
-
 /** A painted ring and the rings standing directly inside it: one region of what was painted. */
 function regionOf(outline: Paths64, ring: IndexedRing): Path64[] {
 	return [ring, ...ringsWithin(ringsOf(outline), ring)].map(({ path }) => path);
@@ -608,22 +595,9 @@ function paintedKey(region: readonly Path64[], box: Rect64, land: Paths64, quant
 
 /** A painted region cut to the land: whole where no coast runs through its bounds, else by the coast there. */
 function cutToLand(region: Paths64, box: Rect64, land: Paths64): Paths64 {
-	const shores = ringsOf(land).filter(({ bounds }) => overlaps(bounds, box));
-	if (shores.every((shore) => edgesIn(shore, box).length === 0)) {
-		const ring = innermost(ringsOf(land), box.left, box.top);
-		return ring && !ring.hole ? region : [];
-	}
-	const grown = {
-		left: box.left - CUT_MARGIN_UNITS,
-		top: box.top - CUT_MARGIN_UNITS,
-		right: box.right + CUT_MARGIN_UNITS,
-		bottom: box.bottom + CUT_MARGIN_UNITS,
-	};
-	const coast = rectClip(
-		grown,
-		shores.map(({ path }) => path),
-	);
-	return intersect(region, coast, FillRule.NonZero);
+	const fills = landFills(land, box);
+	if (fills !== undefined) return fills ? region : [];
+	return intersect(region, landIn(land, box), FillRule.NonZero);
 }
 
 /**

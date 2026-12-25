@@ -8,12 +8,12 @@ import type { ClassId } from '@map/packs';
 import type { Bounds, Ring } from '@map/scene';
 import {
 	ClipType,
+	difference,
 	FillRule,
-	getBoundsPaths,
 	intersect,
 	type Path64,
 	type Paths64,
-	rectClip,
+	type Rect64,
 } from 'clipper2-ts';
 import { overlaps } from './areas';
 import { PrefixFold } from './fold';
@@ -27,6 +27,7 @@ import {
 	namedArea,
 	samePoint,
 } from './named-area';
+import { landIn } from './near-land';
 import { poleOf } from './pole';
 import { type IndexedRing, innermost, ringsOf } from './rings';
 import { apply, NO_SOURCE } from './surface';
@@ -125,17 +126,38 @@ function rounded(ring: Path64, reach: number): Path64 {
 	return out;
 }
 
-/** The rings of a coast that lie round a zone, cut to what is near it. */
-function coastRound(painted: Paths64, land: Paths64): Paths64 {
-	if (painted.length === 0 || land.length === 0) return NO_COAST;
-	const bounds = getBoundsPaths(painted);
-	const near = ringsOf(land).filter((ring) => overlaps(ring.bounds, bounds));
-	return near.length > 0
-		? rectClip(
-				bounds,
-				near.map(({ path }) => path),
-			)
-		: NO_COAST;
+function joined(a: Rect64, b: Rect64): Rect64 {
+	return {
+		left: Math.min(a.left, b.left),
+		top: Math.min(a.top, b.top),
+		right: Math.max(a.right, b.right),
+		bottom: Math.max(a.bottom, b.bottom),
+	};
+}
+
+/**
+ * The bounds of each separate part of an outline. Bounds that overlap are joined into one box, so
+ * no two boxes overlap and nothing is looked up twice.
+ */
+function boxesRound(outline: Paths64): Rect64[] {
+	const boxes: Rect64[] = [];
+	for (const { bounds, hole } of ringsOf(outline)) {
+		if (hole) continue;
+		let box = bounds;
+		const meets = (other: Rect64) => overlaps(other, box);
+		// A box that has grown may overlap one that it did not before.
+		for (let met = boxes.findIndex(meets); met >= 0; met = boxes.findIndex(meets)) {
+			box = joined(box, boxes[met] ?? box);
+			boxes.splice(met, 1);
+		}
+		boxes.push(box);
+	}
+	return boxes;
+}
+
+/** The land near each part of a zone. What lies between the parts is left out, however much it is. */
+export function coastRound(painted: Paths64, land: Paths64): Paths64 {
+	return boxesRound(painted).flatMap((box) => landIn(land, box));
 }
 
 const sizeOf = (outline: Paths64) =>
@@ -151,13 +173,15 @@ const ringKey = ({ size, bounds }: IndexedRing) =>
  * the zone's edge is let go. An island or a lake that lies in the zone whole stays part of it,
  * and so does all that is wider than a strip: a zone may well lie over land and sea alike.
  */
-function endedAtShores(ground: Paths64, coast: Paths64, past: number): Paths64 {
+export function endedAtShores(ground: Paths64, coast: Paths64, past: number): Paths64 {
 	if (ground.length === 0 || coast.length === 0) return ground;
-	const land = intersect(ground, coast, FillRule.NonZero);
-	const water = apply(ClipType.Difference, ground, coast);
-	const lesser = sizeOf(land) < sizeOf(water) ? land : water;
-	const whole = new Set(ringsOf(coast).map(ringKey));
+	// Most areas are painted on land. Their water is the lesser, and their land is never cut out.
+	const water = difference(ground, coast, FillRule.NonZero);
+	const mostlyWater = sizeOf(water) > sizeOf(ground) * HALF;
+	const lesser = mostlyWater ? intersect(ground, coast, FillRule.NonZero) : water;
 	const rings = ringsOf(lesser);
+	if (rings.length === 0) return ground;
+	const whole = new Set(ringsOf(coast).map(ringKey));
 	const strips = rings.filter((ring) => {
 		if (ring.hole || whole.has(ringKey(ring))) return false;
 		return (poleOf([ring.path], past * HALF)?.room ?? 0) <= past;
@@ -169,10 +193,10 @@ function endedAtShores(ground: Paths64, coast: Paths64, past: number): Paths64 {
 		const [corner] = ring.path;
 		return ring.hole && corner && gone.has(innermost(rings, corner.x, corner.y, ring) ?? ring);
 	});
-	return apply(
-		ClipType.Difference,
+	return difference(
 		ground,
 		[...strips, ...held].map(({ path }) => path),
+		FillRule.NonZero,
 	);
 }
 

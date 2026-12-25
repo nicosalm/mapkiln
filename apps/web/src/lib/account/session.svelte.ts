@@ -146,7 +146,8 @@ export class AccountSession {
 			photoKey: data?.photo_key ?? undefined,
 			createdAt: data?.created_at ?? user.created_at,
 		};
-		rememberAccount({ id: user.id, name: this.account.name, photo: this.account.photo });
+		const { id, name, displayName, photo } = this.account;
+		rememberAccount({ id, name, displayName, photo });
 		this.settle('signed-in');
 		// When the account was last seen, for whether people come back (PLAN D49); Postgres notes
 		// it at most hourly. A query is sent once something asks for its answer.

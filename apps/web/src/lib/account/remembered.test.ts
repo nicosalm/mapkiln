@@ -23,6 +23,15 @@ describe('the account a browser remembers', () => {
 		}
 	});
 
+	// Others in a world are shown this name, and never the email address that `name` may be.
+	it('keeps the name others may see apart from its own, and none where none was chosen', () => {
+		vi.stubGlobal('localStorage', memoryStorage());
+		rememberAccount({ id: 'u1', name: 'ada@test.invalid' });
+		expect(rememberedAccount()?.displayName).toBeUndefined();
+		rememberAccount({ id: 'u1', name: 'Ada', displayName: 'Ada' });
+		expect(rememberedAccount()?.displayName).toBe('Ada');
+	});
+
 	it('keeps only marks it knows, and nothing once forgotten', () => {
 		const kept = memoryStorage();
 		vi.stubGlobal('localStorage', kept);

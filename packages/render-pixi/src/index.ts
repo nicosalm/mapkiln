@@ -18,7 +18,8 @@ import {
 	type SurfaceItem,
 } from '@map/scene';
 import type { FaceSet } from '@map/text';
-import { AlphaFilter, Application, Container, Graphics } from 'pixi.js';
+import { AlphaFilter, Application, Container, Graphics, Ticker } from 'pixi.js';
+import 'pixi.js/filters';
 import { DotGrid } from './dot-grid';
 import { EVERY_SIZE, LabelRenderer } from './labels';
 import { cutsOf, linePlaced, paintLines, paintStroke } from './lines';
@@ -40,12 +41,10 @@ export interface ViewTransform {
 }
 
 export interface OverlayStyle {
-	cursorColor: number;
 	trailColor: number;
 	trailAlpha: number;
 	/** How faint a band along a line is. */
 	bandAlpha: number;
-	cursorWidthPx: number;
 	measureColor: number;
 	measureWidthPx: number;
 	/** Length of the ticks across each end of a measured line. */
@@ -119,7 +118,6 @@ export interface Overlay {
 	 * and names: what is selected is shown, and what is drawn over it stays whole.
 	 */
 	outlines?: readonly Outline[];
-	cursor?: { x: number; y: number; radiusM: number };
 	/**
 	 * What the brush stroke paints so far, as rings that may overlap but never cross themselves:
 	 * shown as one even tone until the map itself shows the stroke. A ring wound clockwise is a
@@ -292,7 +290,6 @@ export class MapRenderer {
 
 	private constructor(app: Application) {
 		this.app = app;
-		this.trail.filters = [this.trailFade];
 		this.ghost.filters = [this.ghostFade];
 		this.map.addChild(
 			this.content,
@@ -336,7 +333,14 @@ export class MapRenderer {
 			preference: 'webgl',
 			// Nothing moves on its own: the map is drawn when something changes, not every frame.
 			autoStart: false,
+			// Of what Pixi comes with, only what is imported above. The editor works out for itself what a
+			// pointer is over, and Pixi would go through everything drawn at each move to do the same.
+			skipExtensionImports: true,
 		});
+		// Pixi wakes the page on every frame for its own housekeeping. It keeps house as the map is
+		// drawn instead (`requestRender`), so that a map at rest leaves the page at rest.
+		Ticker.system.autoStart = false;
+		Ticker.system.stop();
 		host.appendChild(app.canvas);
 		return new MapRenderer(app);
 	}
@@ -428,6 +432,15 @@ export class MapRenderer {
 		if (!this.scene || !this.palette) return;
 		this.drawLabels(this.scene, this.palette);
 		this.requestRender();
+	}
+
+	/**
+	 * Draws the map with this many pixels of the screen to one of the page. It changes when the
+	 * window goes to another screen, or the page is zoomed.
+	 */
+	setPixelRatio(ratio: number): void {
+		const { renderer, screen } = this.app;
+		if (ratio !== renderer.resolution) renderer.resize(screen.width, screen.height, ratio);
 	}
 
 	setBackground(color: number): void {
@@ -696,23 +709,7 @@ export class MapRenderer {
 
 	setOverlay(overlay: Overlay, style: OverlayStyle): void {
 		const g = this.overlay.clear();
-		// The trail's rings overlap, so they are filled solid and faded together as one layer.
-		const trail = this.trail.clear();
-		this.trailFade.alpha = style.trailAlpha;
-		let holes = false;
-		for (const ring of overlay.trail ?? []) {
-			if (ring.length < MIN_RING_VALUES) continue;
-			if (!windsClockwise(ring)) {
-				if (holes) trail.cut();
-				trail.poly(this.local(ring), true).fill(style.trailColor);
-				holes = false;
-			} else {
-				// A ring's holes are cut from it together: Pixi cuts from the last fill only once.
-				trail.poly(this.local(ring), true);
-				holes = true;
-			}
-		}
-		if (holes) trail.cut();
+		this.drawTrail(overlay.trail ?? [], style);
 		this.bands.clear();
 		this.bandFade.alpha = style.bandAlpha;
 		// A filter draws its layer apart first: none unless there is something to fade.
@@ -724,15 +721,34 @@ export class MapRenderer {
 		this.drawGhosts(g, overlay.marks ?? [], style);
 		for (const snap of overlay.snaps ?? []) this.drawSnap(g, snap, style);
 		if (overlay.measure) this.drawMeasure(g, overlay.measure, style);
-		if (overlay.cursor) {
-			const { x, y, radiusM } = overlay.cursor;
-			const scale = this.view.pixelsPerMeter * LOCAL_UNIT_M;
-			g.circle(this.localX(x), this.localY(y), radiusM / LOCAL_UNIT_M).stroke({
-				color: style.cursorColor,
-				width: style.cursorWidthPx / scale,
-			});
-		}
 		this.requestRender();
+	}
+
+	/**
+	 * The strokes the map does not show yet. One alone is filled as faint as it is to look. Several
+	 * may overlap, so they are filled solid and faded together as one layer, which holds textures as
+	 * large as all of them.
+	 */
+	private drawTrail(rings: readonly Ring[], style: OverlayStyle): void {
+		const trail = this.trail.clear();
+		const drawn = rings.filter((ring) => ring.length >= MIN_RING_VALUES);
+		const together = drawn.filter((ring) => !windsClockwise(ring)).length > 1;
+		this.trail.filters = together ? [this.trailFade] : null;
+		this.trailFade.alpha = style.trailAlpha;
+		const fill = { color: style.trailColor, alpha: together ? 1 : style.trailAlpha };
+		let holes = false;
+		for (const ring of drawn) {
+			if (!windsClockwise(ring)) {
+				if (holes) trail.cut();
+				trail.poly(this.local(ring), true).fill(fill);
+				holes = false;
+			} else {
+				// A ring's holes are cut from it together: Pixi cuts from the last fill only once.
+				trail.poly(this.local(ring), true);
+				holes = true;
+			}
+		}
+		if (holes) trail.cut();
 	}
 
 	/** Marks not yet on the map, and a ring round each that would stand on what it is near. */
@@ -823,6 +839,7 @@ export class MapRenderer {
 		if (this.frame !== undefined) return;
 		this.frame = requestAnimationFrame(() => {
 			this.frame = undefined;
+			Ticker.system.update();
 			this.app.render();
 			for (const go of this.afterDrawing.splice(0)) go();
 		});

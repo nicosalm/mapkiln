@@ -3,6 +3,7 @@ import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { TEST_TIMEOUT_MS } from '../../vitest.shared';
 import { buildId } from './build-id';
@@ -26,6 +27,23 @@ const GPU_LAUNCH =
 		? { channel: 'chromium', args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
 		: {};
 
+/**
+ * Names the files a worker reads as the page's are named, so that one they share, a face the map
+ * is set in, is fetched once. SvelteKit names a worker's apart, and its settings win over the
+ * config's own, so this comes after it.
+ */
+const workerFilesShared = (): Plugin => ({
+	name: 'worker-files-shared',
+	enforce: 'post',
+	config: () => ({
+		worker: {
+			rolldownOptions: {
+				output: { assetFileNames: '_app/immutable/assets/[name].[hash][extname]' },
+			},
+		},
+	}),
+});
+
 export default defineConfig({
 	plugins: [
 		buildId(),
@@ -38,6 +56,7 @@ export default defineConfig({
 			},
 			adapter: adapter(),
 		}),
+		workerFilesShared(),
 	],
 	resolve: {
 		// `obscenity` ships a CommonJS build behind an ESM entry that reads it as a default

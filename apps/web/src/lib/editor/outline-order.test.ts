@@ -1,11 +1,6 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-	isOutlineOrder,
-	KeptRows,
-	type Listed,
-	listedByDistance,
-	listedByName,
-} from './outline-order';
+import { byTitle, isOutlineOrder, KeptSort, type Listed, listedByDistance } from './outline-order';
 
 const listed = (key: string, title: string, at?: { x: number; y: number }): Listed => ({
 	key,
@@ -17,7 +12,7 @@ const keys = (rows: Listed[]) => rows.map(({ key }) => key);
 describe('the outline in one list', () => {
 	it('lists by name whatever the case, two of one name by key', () => {
 		const rows = [listed('b', 'holt'), listed('c', 'Ashford'), listed('a', 'Holt')];
-		expect(keys(listedByName(rows))).toEqual(['c', 'a', 'b']);
+		expect(keys(rows.toSorted(byTitle))).toEqual(['c', 'a', 'b']);
 	});
 
 	it('lists nearest the center first, two as far by name, and what lies nowhere last', () => {
@@ -44,24 +39,42 @@ describe('the outline in one list', () => {
 	});
 });
 
-describe('rows kept between lists', () => {
-	const row = (key: string, title: string) => ({ key, title });
-	const keeper = () => new KeptRows<ReturnType<typeof row>>((was, now) => was.title === now.title);
+describe('a list sorted again', () => {
+	const sorter = (compare = byTitle) => new KeptSort<Listed>(({ key }) => key, compare);
 
-	it('gives the very row last given where it reads the same, wherever it now stands', () => {
-		const rows = keeper();
-		const [first] = rows.keep([{ id: 'towns', rows: [row('a', 'Holt'), row('b', 'Wick')] }]);
-		const [again] = rows.keep([{ id: 'towns', rows: [row('b', 'Wick'), row('a', 'Holtby')] }]);
-		expect(again?.id).toBe('towns');
-		expect(again?.rows[0]).toBe(first?.rows[1]);
-		expect(again?.rows[1]).toEqual(row('a', 'Holtby'));
+	it('comes out as a fresh sort does, whatever was sorted before', () => {
+		const rows = fc.uniqueArray(
+			fc.record({
+				key: fc.integer({ min: 0, max: 40 }).map(String),
+				title: fc.constantFrom('Holt', 'holt', 'Wick', 'Ashford', 'Élan', 'Elan'),
+			}),
+			{ selector: ({ key }) => key, maxLength: 30 },
+		);
+		fc.assert(
+			fc.property(fc.array(rows, { minLength: 1, maxLength: 6 }), (lists) => {
+				const kept = sorter();
+				for (const list of lists) {
+					const items = list.map(({ key, title }) => listed(key, title));
+					expect(kept.sort(items)).toEqual(items.toSorted(byTitle));
+				}
+			}),
+		);
 	});
 
-	it('lets go of a row no list holds any more', () => {
-		const rows = keeper();
-		const [first] = rows.keep([{ rows: [row('a', 'Holt')] }]);
-		rows.keep([{ rows: [] }]);
-		const [again] = rows.keep([{ rows: [row('a', 'Holt')] }]);
-		expect(again?.rows[0]).not.toBe(first?.rows[0]);
+	it('compares each row only with its neighbor while the list is still in order', () => {
+		let compared = 0;
+		const kept = sorter((a, b) => {
+			compared += 1;
+			return byTitle(a, b);
+		});
+		const COUNT = 1_000;
+		// In an order far from the one they sort into, as rows read from a world are.
+		const rows = Array.from({ length: COUNT }, (_, k) =>
+			listed(`${k}`, `Town ${(k * 577) % COUNT}`),
+		);
+		kept.sort(rows);
+		compared = 0;
+		kept.sort(rows.map((row) => ({ ...row })));
+		expect(compared).toBeLessThan(COUNT);
 	});
 });

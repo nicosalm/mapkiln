@@ -50,7 +50,12 @@ const senders = new Map<string, { holder: string; sender: SceneSender }>();
 
 const api = {
 	/** `holder` names the page-side store the result goes to: a new one holds nothing yet. */
-	derive: async (worldId: string, input: DeriveInput, holder: string): Promise<DerivedDelta> => {
+	derive: async (
+		worldId: string,
+		input: DeriveInput,
+		holder: string,
+		kept: boolean,
+	): Promise<DerivedDelta> => {
 		// The page cannot send faces: those of the world's typeface are read here, once, and set
 		// every name. Until they can be read the map is derived without names, and they are asked
 		// for again next time.
@@ -58,7 +63,7 @@ const api = {
 			console.error('The faces names are set in could not be read', error);
 			return undefined;
 		});
-		const derived = await sessions.derive(worldId, read ? { ...input, faces: read } : input);
+		const derived = await sessions.derive(worldId, read ? { ...input, faces: read } : input, kept);
 		let sending = senders.get(worldId);
 		if (sending?.holder !== holder) {
 			sending = { holder, sender: new SceneSender() };
@@ -87,3 +92,6 @@ const api = {
 export type EngineApi = typeof api;
 
 expose(api);
+// Most worlds are set in it, and the worker may be started before its world has come. Where it
+// cannot be read, the first derive asks again and says so.
+void faces(DEFAULT_TYPEFACE).catch(() => undefined);

@@ -5,9 +5,6 @@ import { folded } from './find';
 import { capitalized } from './names';
 import { byText } from './text-order';
 
-export const ROUND_OUT_LABEL = 'Round out';
-export const ROUND_OUT_HINT = 'Step through what is unnamed, repeated, missing or without Details.';
-
 /** The kinds of issue, in the order Round out steps through them. */
 export const ISSUE_KINDS = [
 	{ id: 'unplaced', label: 'Unplaced' },

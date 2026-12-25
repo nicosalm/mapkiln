@@ -50,3 +50,37 @@ test('a page opens at its top wherever the last was left, and Back returns to wh
 	await expect(page).toHaveURL(/\/$/);
 	await expect(heading(page)).not.toBeInViewport();
 });
+
+/** A row of favorites, as the landing page's server gives them. */
+const FAVORITES = Array.from({ length: 4 }, (_, at) => ({
+	card: {
+		id: `00000000-0000-4000-8000-00000000000${at}`,
+		name: `World ${at}`,
+		listedAtMs: 0,
+		votes: at,
+		owner: { id: 'u1', name: 'Ada' },
+		voted: false,
+		member: false,
+	},
+}));
+
+// The landing page is drawn without waiting for its favorites, which stand above its last bands.
+test('Back returns to where one was below the favorites, though they are read again', async ({
+	page,
+}) => {
+	await page.route('**/api/gallery/favorites', (route) =>
+		route.fulfill({ json: { favorites: FAVORITES } }),
+	);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Community favorites' })).toBeVisible();
+	const plans = page.getByRole('heading', { name: 'MapKiln is free to use.' });
+	await plans.scrollIntoViewIfNeeded();
+	const leftAt = await page.evaluate(() => window.scrollY);
+	const topOfPlans = (await plans.boundingBox())?.y;
+	await page.getByRole('banner').getByRole('link', { name: 'Pricing' }).click();
+	await expect(page).toHaveURL(/\/pricing$/);
+	await page.goBack();
+	await expect(plans).toBeInViewport();
+	expect(await page.evaluate(() => window.scrollY)).toBe(leftAt);
+	expect((await plans.boundingBox())?.y).toBe(topOfPlans);
+});

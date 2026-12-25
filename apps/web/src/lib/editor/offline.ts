@@ -1,4 +1,4 @@
-// What the editor fetches ahead once a world is open, while the page is idle, so that the rest of
+// What the editor fetches ahead once a world's map has appeared, while the page is idle, so that the rest of
 // the session works without a connection (PLAN §1, local-first): the export worker's code,
 // every typeface's files, the pieces and the flags' symbols, which are otherwise first fetched when an
 // export starts or one of them is first shown. Opening or reloading a page still needs one (an offline-installable app is

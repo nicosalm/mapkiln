@@ -8,7 +8,8 @@
 	remove. A click on a row selects it and brings it into view; a double click puts it in the
 	middle of the canvas, as finding a name does. Search narrows the list to the names, and the kinds,
 	that hold what is typed, in the order it has. The arrow at a named row's left opens its
-	Details beside the outline (PLAN D139).
+	Details beside the outline (PLAN D139). A world can have thousands of names, so only the rows
+	near the ones that show are drawn (`windowed-rows.svelte`).
 -->
 <script lang="ts">
 	import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
@@ -29,6 +30,7 @@
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ClippedText from '../components/clipped-text.svelte';
+	import WindowedRows from '../components/windowed-rows.svelte';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE, ROW_ICON } from '../styles/surfaces.js';
 	import { EYEBROW } from '../styles/type.js';
 	import { hasDetails } from './details';
@@ -37,9 +39,9 @@
 	import { answers } from './find';
 	import MenuButton from './menu-button.svelte';
 	import { capitalized, goesWithName, groupLabel, isLine, isPainted, NAME_GROUPS } from './names';
-	import { isOutlineOrder, KeptRows, keptOutlineOrder, listedByDistance, listedByName, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
-	import { ROUND_OUT_HINT, ROUND_OUT_LABEL } from './round-out';
+	import { byTitle, isOutlineOrder, KeptSort, keptOutlineOrder, type Listed, listedByDistance, OUTLINE_ORDERS, type OutlineOrder } from './outline-order';
 	import { roundOutOf } from './round-out.svelte';
+	import { ROUND_OUT_HINT, ROUND_OUT_LABEL } from './round-out-words';
 	import { formatDistance } from './scale';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
@@ -50,21 +52,25 @@
 
 	let { editor }: { editor: Editor } = $props();
 
+	/** Something the outline lists: a name, or a route, which has an entity only where it has a name. */
+	type OutlineItem = Listed &
+		({ entity: NamedEntity; route?: undefined } | { entity: NamedEntity | undefined; route: RouteListing });
+
+	interface Section {
+		id: string;
+		label?: string;
+		items: OutlineItem[];
+	}
+
 	/**
-	 * A row of the outline: a name, or a route told by what it runs between. Either is selected,
-	 * put in the middle of the canvas, renamed and removed from its row in the same way.
+	 * An item as its row shows it, worked out only for the rows that are drawn. A name and a route
+	 * are selected, put in the middle of the canvas, renamed and removed in the same way.
 	 */
 	interface Row {
-		key: string;
-		/** What bears its name and its description: none for a route that has no name. */
 		entity: NamedEntity | undefined;
 		title: string;
 		/** What it is, beside its title: a name's kind, a route's class and length. */
 		note: string;
-		/** What it is in a word, which a search finds it by as well as by its title. */
-		kind: string;
-		/** Where it lies on the page, where it lies anywhere: what a list by distance measures. */
-		at: Point | undefined;
 		/** Whether its name is hidden by hand. */
 		hidden: boolean;
 		renameLabel: string;
@@ -88,11 +94,13 @@
 	const byDistance = $derived(order === 'distance');
 	const byName = (a: NamedEntity, b: NamedEntity) => byText(a.name, b.name) || (a.id < b.id ? -1 : 1);
 	/** Routes told by settlements first, by what they are told by; then the rest, the longest first. */
-	const byTitle = (a: RouteListing, b: RouteListing) => {
+	const byEnds = (a: RouteListing, b: RouteListing) => {
 		if (a.title !== undefined && b.title !== undefined) return byText(a.title, b.title) || byText(a.id, b.id);
 		if (a.title !== undefined || b.title !== undefined) return a.title === undefined ? 1 : -1;
 		return byText(a.label, b.label) || (b.lengthM ?? 0) - (a.lengthM ?? 0) || byText(a.id, b.id);
 	};
+
+	const titleOf = (route: RouteListing) => route.title ?? route.label;
 
 	/** What a route is beside what it is told by: its class where that does not head the row, and its length. */
 	function noteOf({ title, label, lengthM }: RouteListing): string {
@@ -115,12 +123,9 @@
 	const isHidden = (entity: NamedEntity | undefined) => entity !== undefined && editor.labelOf(entity.id)?.hidden === true;
 
 	const nameRow = (entity: NamedEntity): Row => ({
-		key: entity.id,
 		entity,
 		title: entity.name,
 		note: kindNote(entity),
-		kind: editor.nounOfEntity(entity),
-		at: byDistance ? editor.pageOf(editor.standing(entity)) : undefined,
 		hidden: isHidden(entity),
 		renameLabel: `Rename ${entity.name}`,
 		removeLabel: `Remove the ${goesWithName(entity.type) ? editor.nounOfEntity(entity) : 'name'} ${entity.name}`,
@@ -134,12 +139,9 @@
 	const routeRow = (route: RouteListing): Row => {
 		const entity = editor.entity(route.entityId);
 		return {
-			key: route.id,
 			entity,
-			title: route.title ?? route.label,
+			title: titleOf(route),
 			note: noteOf(route),
-			kind: route.noun,
-			at: byDistance ? editor.routeMiddleOf(route.id) : undefined,
 			hidden: isHidden(entity),
 			// The button that names a road renames one that has a name.
 			renameLabel: route.named ? `Rename ${route.title}` : `Name ${spoken(route)}`,
@@ -152,17 +154,23 @@
 		};
 	};
 
-	/** Whether two rows of one key draw the same: where a row lies orders it and is not drawn. */
-	const sameRow = (was: Row, row: Row) =>
-		was.title === row.title &&
-		was.note === row.note &&
-		was.hidden === row.hidden &&
-		was.renameLabel === row.renameLabel &&
-		was.removeLabel === row.removeLabel &&
-		was.entity?.id === row.entity?.id &&
-		was.entity?.name === row.entity?.name &&
-		(was.entity !== undefined && hasDetails(was.entity)) === (row.entity !== undefined && hasDetails(row.entity));
-	const keptRows = new KeptRows<Row>(sameRow);
+	const nameItem = (entity: NamedEntity): OutlineItem => ({
+		key: entity.id,
+		title: entity.name,
+		at: byDistance ? editor.pageOf(editor.standing(entity)) : undefined,
+		entity,
+	});
+	const routeItem = (route: RouteListing): OutlineItem => ({
+		key: route.id,
+		title: titleOf(route),
+		at: byDistance ? editor.routeMiddleOf(route.id) : undefined,
+		entity: editor.entity(route.entityId),
+		route,
+	});
+	const rowFor = (item: OutlineItem): Row => (item.route ? routeRow(item.route) : nameRow(item.entity));
+
+	/** What an item is in a word, which a search finds it by as well as by its title. */
+	const kindOf = (item: OutlineItem) => (item.route ? item.route.noun : editor.nounOfEntity(item.entity));
 
 	const SEARCH = 'Search outline';
 	let searching = $state(false);
@@ -190,7 +198,8 @@
 			searchButton?.focus();
 		} else if (event.key === 'Enter' && wanted.length > 0) {
 			event.preventDefault();
-			sections[0]?.rows[0]?.select();
+			const first = sections[0]?.items[0];
+			if (first) rowFor(first).select();
 		}
 	}
 
@@ -202,19 +211,19 @@
 	const unplaced = $derived(
 		editor.unplaced.filter((entity) => answers(typed, entity.name, editor.nounOfEntity(entity))).toSorted(byName),
 	);
-	const listedNames = (type: NamedEntity['type'] | undefined) =>
+	const names = $derived(
 		editor.entities.filter(
-			(entity) =>
-				(type === undefined ? !isLine(entity.type) : entity.type === type) &&
-				!editor.isUnplaced(entity) &&
-				!editor.isOutsideWorld(entity),
-		);
-	const listedRoutes = () => editor.routeListings.filter((route) => !editor.isRouteOutsideWorld(route.id));
-
-	/** Every name and route as one list's rows, made again only as they or the map change, never as the view moves. */
-	const flatRows = $derived(
-		order === 'category' ? [] : [...listedNames(undefined).map(nameRow), ...listedRoutes().map(routeRow)],
+			(entity) => !isLine(entity.type) && !editor.isUnplaced(entity) && !editor.isOutsideWorld(entity),
+		),
 	);
+	const routes = $derived(editor.routeListings.filter(({ id }) => !editor.isRouteOutsideWorld(id)));
+
+	const nameSort = new KeptSort<NamedEntity>(({ id }) => id, byName);
+	const routeSort = new KeptSort<RouteListing>(({ id }) => id, byEnds);
+	const titleSort = new KeptSort<OutlineItem>(({ key }) => key, byTitle);
+
+	/** Every name and route in one list, made again only as they or the map change, never as the view moves. */
+	const flat = $derived(byCategory ? [] : [...names.map(nameItem), ...routes.map(routeItem)]);
 
 	/**
 	 * How long the view holds still before a list by distance is ordered again. While the view moves
@@ -258,38 +267,37 @@
 	 * By category, the names by kind, then the routes: roads are listed there, by their names where
 	 * they have them. In any other order, every name and route in one list, without headings.
 	 */
-	const listed = $derived.by((): { id: string; label?: string; rows: Row[] }[] => {
-		if (order !== 'category') {
-			return [{ id: order, rows: order === 'name' ? listedByName(flatRows) : listedByDistance(flatRows, sortCenter) }];
-		}
+	const everySection = $derived.by((): Section[] => {
+		if (order === 'name') return [{ id: order, items: titleSort.sort(flat) }];
+		if (order === 'distance') return [{ id: order, items: listedByDistance(flat, sortCenter) }];
+		const sorted = nameSort.sort(names);
 		return [
-			...NAMED_TYPES.filter((type) => !isLine(type)).map((type) => ({
+			...NAMED_TYPES.map((type) => ({
 				id: type as string,
 				label: groupLabel(type, editor.content),
-				rows: listedNames(type).toSorted(byName).map(nameRow),
+				items: sorted.filter((entity) => entity.type === type).map(nameItem),
 			})),
 			{
 				id: ROUTES_ID,
 				label: capitalized(editor.content.routes.plural),
-				rows: listedRoutes().toSorted(byTitle).map(routeRow),
+				items: routeSort.sort(routes).map(routeItem),
 			},
-		].filter(({ rows }) => rows.length > 0);
+		].filter(({ items }) => items.length > 0);
 	});
-	/** The same lists, each row that draws as it did being the very row drawn. */
-	const everySection = $derived(keptRows.keep(listed));
 	/** What of them answers the search, in the same order. */
 	const sections = $derived(
 		wanted.length === 0
 			? everySection
 			: everySection
-					.map((section) => ({ ...section, rows: section.rows.filter(({ title, kind }) => answers(typed, title, kind)) }))
-					.filter(({ rows }) => rows.length > 0),
+					.map((section) => ({ ...section, items: section.items.filter((item) => answers(typed, item.title, kindOf(item))) }))
+					.filter(({ items }) => items.length > 0),
 	);
 
-	// Details are paged through in the order the outline shows (PLAN D139).
+	// Details are paged through in the order the outline shows (PLAN D139). They shut with it.
 	$effect(() => {
-		const rows = sections.flatMap((section) => section.rows.flatMap(({ entity }) => (entity ? [entity.id] : [])));
-		editor.outlineIds = [...unplaced.map(({ id }) => id), ...rows];
+		if (!editor.outlineOpen) return;
+		const listed = sections.flatMap(({ items }) => items.flatMap(({ entity }) => (entity ? [entity.id] : [])));
+		editor.outlineIds = [...unplaced.map(({ id }) => id), ...listed];
 	});
 
 	function orderBy(value: string): void {
@@ -322,13 +330,10 @@
 		'pointer-events-none absolute inset-y-0 right-0 flex items-center pl-1 opacity-0 group-focus-within/item:pointer-events-auto group-focus-within/item:opacity-100 group-hover/item:pointer-events-auto group-hover/item:opacity-100';
 	/** The ground under them, as the row's is there: the panel's, or a row's the pointer is on. */
 	const ROW_ACTIONS_GROUND = 'bg-surface-raised group-hover/item:bg-surface-hover';
-	/**
-	 * A row the browser lays out only once it scrolls near: a world with many names reorders and
-	 * opens its outline without laying out every row. The size held for one unseen is a row's.
-	 */
-	const OFF_SCREEN_ROW = '[content-visibility:auto] [contain-intrinsic-size:auto_2rem]';
+	/** The height of a row: a line of small text and the room above and below it. */
+	const ROW_REM = 2;
 	/** A row as a whole: its arrow, its button and what acts on it, lit together. */
-	const ITEM = 'group/item hover:bg-surface-hover flex items-center rounded-md';
+	const ITEM = 'group/item hover:bg-surface-hover flex h-full items-center rounded-md';
 
 	/** Whether a row's actions, shown over its end, hide part of a text in it. */
 	function underActions(text: HTMLElement): boolean {
@@ -504,95 +509,103 @@
 				</InputGroup.Root>
 			</search>
 		{/if}
-		<!-- Its lists stand closer than a panel's settings do, so that more names show. -->
-		<div class="{PANEL_BODY} gap-5!" bind:this={body}>
-			<p class={['text-fg-muted text-sm', !(wanted.length > 0 && sections.length === 0 && unplaced.length === 0) && 'sr-only']} role="status">
-				{#if wanted.length > 0 && sections.length === 0 && unplaced.length === 0}Nothing matches “{wanted}”.{/if}
-			</p>
-			{#if editor.entities.length === 0}
-				<p class="text-fg-muted text-sm">
-					{#if editor.canEdit}
-						There are no names yet. Click a place on the map and type its name.
-					{:else if editor.readOnly}
-						There are no names yet.
-					{:else}
-						There are no names yet. Open Places to add one.
-					{/if}
+		<div class={PANEL_BODY} bind:this={body}>
+			<!-- Its lists stand closer than a panel's settings do, so that more names show. -->
+			<div class="flex flex-col gap-5">
+				<p class={['text-fg-muted text-sm', !(wanted.length > 0 && sections.length === 0 && unplaced.length === 0) && 'sr-only']} role="status">
+					{#if wanted.length > 0 && sections.length === 0 && unplaced.length === 0}Nothing matches “{wanted}”.{/if}
 				</p>
-			{/if}
-			{#if unplaced.length > 0}
-				<section aria-labelledby={`outline-${UNPLACED_ID}`} class="flex flex-col gap-2">
-					<h3 id={`outline-${UNPLACED_ID}`} class="text-fg-muted {EYEBROW}">
-						Unplaced
-					</h3>
-					<p class="text-fg-muted text-xs">
+				{#if editor.entities.length === 0}
+					<p class="text-fg-muted text-sm">
 						{#if editor.canEdit}
-							These names have nothing on the map to stand on. Place or paint them again, or remove them.
+							There are no names yet. Click a place on the map and type its name.
+						{:else if editor.readOnly}
+							There are no names yet.
 						{:else}
-							These names have nothing on the map to stand on.
+							There are no names yet. Open Places to add one.
 						{/if}
 					</p>
-					<ul class="flex flex-col gap-1">
-						{#each unplaced as entity (entity.id)}
-							<li class="flex flex-col gap-1 rounded-md border p-2" data-row={entity.id}>
-								<div class="group/item flex items-center gap-1">
-									{@render detailsButton(entity, true, false)}
-									<ClippedText text={entity.name}>
-										{#snippet element({ reveal })}
-											<span {@attach reveal} class="min-w-0 truncate text-sm font-medium">{entity.name}</span>
-										{/snippet}
-									</ClippedText>
-								</div>
-								<span class="text-fg-muted text-xs">
-									The {editor.nounOfEntity(entity)} is no longer on the map.
-								</span>
-								{#if editor.canEdit}
-									<div class="flex items-center gap-1">
-										{#if isPainted(entity.type)}
-											{@const PaintIcon = toolPainting(entity.type)?.icon}
-											<Button
-												variant="outline"
-												size="sm"
-												aria-label={`Paint ground for ${entity.name}`}
-												onclick={() => editor.paintInto(entity.id)}
-											>
-												{#if PaintIcon}<PaintIcon />{/if}
-												Paint
-											</Button>
-										{:else}
-											<Button
-												variant="outline"
-												size="sm"
-												aria-label={`Place ${entity.name}`}
-												aria-pressed={editor.placingId === entity.id}
-												onclick={() =>
-													editor.placingId === entity.id ? editor.stopPlacing() : editor.startPlacing(entity.id)}
-											>
-												<MapPinIcon />
-												Place
-											</Button>
-										{/if}
-										<span class="flex-1"></span>
-										{@render actions(nameRow(entity), false)}
-									</div>
-								{/if}
-							</li>
-						{/each}
-					</ul>
-				</section>
-			{/if}
-			{#each sections as section (section.id)}
-				<section aria-labelledby={section.label && `outline-${section.id}`} class="flex flex-col gap-1">
-					{#if section.label}
-						<h3 id={`outline-${section.id}`} class="text-fg-muted {EYEBROW}">
-							{section.label}
+				{/if}
+				{#if unplaced.length > 0}
+					<section aria-labelledby={`outline-${UNPLACED_ID}`} class="flex flex-col gap-2">
+						<h3 id={`outline-${UNPLACED_ID}`} class="text-fg-muted {EYEBROW}">
+							Unplaced
 						</h3>
-					{/if}
-					<!-- Out into the panel's margin by the arrow's room, so a name stands just in from its heading. -->
-					<ul class="-mx-2 flex flex-col">
-						{#each section.rows as row (row.key)}
-							{@const selected = row.selected()}
-							<li class="flex flex-col {OFF_SCREEN_ROW}" data-row={row.key}>
+						<p class="text-fg-muted text-xs">
+							{#if editor.canEdit}
+								These names have nothing on the map to stand on. Place or paint them again, or remove them.
+							{:else}
+								These names have nothing on the map to stand on.
+							{/if}
+						</p>
+						<ul class="flex flex-col gap-1">
+							{#each unplaced as entity (entity.id)}
+								<li class="flex flex-col gap-1 rounded-md border p-2" data-row={entity.id}>
+									<div class="group/item flex items-center gap-1">
+										{@render detailsButton(entity, true, false)}
+										<ClippedText text={entity.name}>
+											{#snippet element({ reveal })}
+												<span {@attach reveal} class="min-w-0 truncate text-sm font-medium">{entity.name}</span>
+											{/snippet}
+										</ClippedText>
+									</div>
+									<span class="text-fg-muted text-xs">
+										The {editor.nounOfEntity(entity)} is no longer on the map.
+									</span>
+									{#if editor.canEdit}
+										<div class="flex items-center gap-1">
+											{#if isPainted(entity.type)}
+												{@const PaintIcon = toolPainting(entity.type)?.icon}
+												<Button
+													variant="outline"
+													size="sm"
+													aria-label={`Paint ground for ${entity.name}`}
+													onclick={() => editor.paintInto(entity.id)}
+												>
+													{#if PaintIcon}<PaintIcon />{/if}
+													Paint
+												</Button>
+											{:else}
+												<Button
+													variant="outline"
+													size="sm"
+													aria-label={`Place ${entity.name}`}
+													aria-pressed={editor.placingId === entity.id}
+													onclick={() =>
+														editor.placingId === entity.id ? editor.stopPlacing() : editor.startPlacing(entity.id)}
+												>
+													<MapPinIcon />
+													Place
+												</Button>
+											{/if}
+											<span class="flex-1"></span>
+											{@render actions(nameRow(entity), false)}
+										</div>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
+				{#each sections as section (section.id)}
+					<section aria-labelledby={section.label && `outline-${section.id}`} class="flex flex-col gap-1">
+						{#if section.label}
+							<h3 id={`outline-${section.id}`} class="text-fg-muted {EYEBROW}">
+								{section.label}
+							</h3>
+						{/if}
+						<!-- Out into the panel's margin by the arrow's room, so a name stands just in from its heading. -->
+						<WindowedRows
+							class="-mx-2"
+							items={section.items}
+							keyOf={({ key }) => key}
+							rowRem={ROW_REM}
+							scroller={body}
+							keep={selectedKey}
+						>
+							{#snippet item(listed)}
+								{@const row = rowFor(listed)}
+								{@const selected = row.selected()}
 								<div class={[ITEM, selected && 'bg-surface-hover']}>
 									{@render detailsButton(row.entity, selected, true)}
 									<div class="relative flex min-w-0 flex-1">
@@ -632,11 +645,11 @@
 										{/if}
 									</div>
 								</div>
-							</li>
-						{/each}
-					</ul>
-				</section>
-			{/each}
+							{/snippet}
+						</WindowedRows>
+					</section>
+				{/each}
+			</div>
 		</div>
 	</section>
 	<DetailsPanel {editor} />

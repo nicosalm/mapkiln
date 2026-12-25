@@ -1,9 +1,9 @@
 <!-- Round out for a test: a button that opens it, and its strip. -->
 <script lang="ts">
 	import type { Editor } from '../editor/editor.svelte';
-	import { ROUND_OUT_LABEL } from '../editor/round-out';
 	import { RoundOut } from '../editor/round-out.svelte';
 	import RoundOutBar from '../editor/round-out-bar.svelte';
+	import { ROUND_OUT_LABEL } from '../editor/round-out-words';
 
 	let { editor }: { editor: Editor } = $props();
 

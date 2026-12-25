@@ -16,6 +16,7 @@ import { createTestHarness, type TestHarness } from 'wrangler';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { HttpStatus, REFRESH_SECRET_HEADER } from '../src/http';
+import { browserlessConfig } from './browserless-config';
 import { FAKE_SECRET_KEY, type FakeSupabase, startFakeSupabase } from './fake-supabase';
 import { ALLOWED_ORIGIN, settle, waitFor } from './test-client';
 
@@ -33,7 +34,7 @@ const harnessOptions = () => ({
 	root: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
 	workers: [
 		{
-			configPath: './wrangler.jsonc',
+			configPath: browserlessConfig(),
 			vars: { SUPABASE_URL: supabase.url, DOC_LIMIT_BYTES: LIMIT_BYTES },
 			secrets: { SUPABASE_SECRET_KEY: FAKE_SECRET_KEY, ROOM_REFRESH_SECRET: REFRESH_SECRET },
 		},
@@ -368,6 +369,50 @@ describe('room provider', () => {
 		await waitFor(() => fresh.provider.state.synced, 'a fresh sync');
 		expect(fresh.provider.state.docBytes).toBe(0);
 		expect(fresh.doc.getMap('m').get('coast')).toBeUndefined();
+	});
+});
+
+describe('a card Postgres asks for', () => {
+	const askForCard = (
+		worldId: string,
+		secret = REFRESH_SECRET,
+		body: object = { token: 'token' },
+	) =>
+		fetch(new URL(`${roomPath(worldId)}/card`, baseUrl), {
+			method: 'POST',
+			headers: { [REFRESH_SECRET_HEADER]: secret },
+			body: JSON.stringify(body),
+		}).then(({ status }) => status);
+	const toldOf = (worldId: string) =>
+		supabase.mirrored.filter((entry) => entry.worldId === worldId).length;
+	/** Well past the moment the room's alarm rings for a card, and well before it would for a change. */
+	const RUNG_MS = 1_500;
+
+	// Regression: the answer waited for the drawing, and Postgres, which sends its messages in
+	// turns, told no room of anything until then. A world told of as changed is drawn again.
+	it('is answered before it is drawn, and says of no world that it has changed', async () => {
+		const { worldId, users } = world('owner');
+		const owner = connect(worldId, users[0]);
+		await waitFor(() => owner.provider.state.synced, 'the owner in the room');
+		expect(await askForCard(worldId)).toBe(HttpStatus.noContent);
+		await new Promise((resolve) => setTimeout(resolve, RUNG_MS));
+		expect(toldOf(worldId)).toBe(0);
+	});
+
+	it('leaves Postgres to be told of a change that it was yet to be', async () => {
+		const { worldId, users } = world('owner');
+		const owner = connect(worldId, users[0]);
+		await waitFor(() => owner.provider.state.synced, 'the owner in the room');
+		owner.doc.getMap('m').set('coast', 1);
+		await waitFor(() => !owner.provider.state.unsaved, 'the edit stored');
+		expect(await askForCard(worldId)).toBe(HttpStatus.noContent);
+		await waitFor(() => toldOf(worldId) === 1, 'Postgres told of the edit');
+	});
+
+	it('is taken from no one without the secret, nor without a token', async () => {
+		const { worldId } = world('owner');
+		expect(await askForCard(worldId, 'guessed')).toBe(HttpStatus.notFound);
+		expect(await askForCard(worldId, REFRESH_SECRET, {})).toBe(HttpStatus.unprocessable);
 	});
 });
 

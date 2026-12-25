@@ -101,6 +101,24 @@ describe('a ring’s edges, looked up by place', () => {
 		);
 	});
 
+	it('says an edge meets a box exactly when one is found there', () => {
+		const side = fc.integer({ min: 0, max: SPAN });
+		fc.assert(
+			fc.property(manyEdged, coordinate, coordinate, side, side, (path, x, y, width, height) => {
+				const box = { left: x, top: y, right: x + width, bottom: y + height };
+				const few = path.slice(0, EDGE_GRID.fromEdges - 1);
+				for (const ring of [path, few]) {
+					const edges = ringEdges(ring, getBounds(ring));
+					let found = 0;
+					edges.eachMeeting(box, () => {
+						found += 1;
+					});
+					expect(edges.meets(box)).toBe(found > 0);
+				}
+			}),
+		);
+	});
+
 	it('finds nothing beyond the distance asked for', () => {
 		const round = star(Array.from({ length: 200 }, () => 1_000));
 		const edges = ringEdges(round, getBounds(round));

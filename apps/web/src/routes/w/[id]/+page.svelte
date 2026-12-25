@@ -510,6 +510,11 @@
 		if (current.status === 'ready' && current.editor.readOnly) current.editor.stage = 'view';
 	});
 
+	/** Never while the map waits for its own files, nor for a phone, which cannot export. */
+	function fetchAhead() {
+		if (editorFits.current) void fetchAheadForOffline();
+	}
+
 	onMount(() => {
 		// A public link opens the world to view, past the prefetcher, which knows only one's own worlds.
 		// A world no one here may open as their own may be in the gallery, and opens to view at its address.
@@ -534,7 +539,6 @@
 				if (!editorFits.current) editor.outlineOpen = false;
 				openedBlank = editor.unpainted && !open.byPublicLink;
 				current = { status: 'ready', editor };
-				void fetchAheadForOffline();
 			})
 			.catch((error: unknown) => {
 				current = openFailure(error);
@@ -797,7 +801,7 @@
 				/>
 			{/if}
 			{#if roundOut}<RoundOutBar editor={current.editor} {roundOut} />{/if}
-			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} />
+			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} onopened={fetchAhead} />
 			<MeasureLabel editor={current.editor} />
 			<!-- A phone's finger pans, pinches and selects: the tools are the mouse's and the pen's. -->
 			{#if editorFits.current}<EditorToolbar editor={current.editor} />{/if}

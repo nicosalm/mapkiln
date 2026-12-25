@@ -26,7 +26,7 @@
 		try {
 			const state = readWorld(world.doc);
 			const input = deriveInput(mapState(world.meta, state, world.summary.name));
-			const { scene } = await engine.derive(worldId, input);
+			const { scene } = await engine.derive(worldId, input, false);
 			const pixels = await drawPreview(scene, input.style, async () => true);
 			if (!pixels) throw new Error('The picture was not drawn');
 			const names = [world.summary.name, world.meta.subtitle ?? '', ...state.entities.map(({ name }) => name)];

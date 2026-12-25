@@ -177,7 +177,13 @@ export class RoomConnection {
 		}
 	};
 
-	private onPresence = () => {
+	private onPresence = ({
+		added,
+		updated,
+		removed,
+	}: Record<'added' | 'updated' | 'removed', number[]>) => {
+		// This person's own pointer is a change too, and none to the others.
+		if ([...added, ...updated, ...removed].every((id) => id === this.awareness.clientID)) return;
 		const others = new Map<number, Presence>();
 		for (const [id, state] of this.awareness.getStates()) {
 			if (id !== this.awareness.clientID && isPresence(state)) others.set(id, readable(state));
