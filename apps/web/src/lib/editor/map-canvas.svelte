@@ -29,6 +29,7 @@
 		KEY_POINTER_STEP_PX,
 		MOUSE_PRESSURE,
 		MOUSE_WHEEL_MIN_DELTA,
+		POINTED_AGAIN_MS,
 		SNAP_RING_GAP_PX,
 		SNAP_RING_WIDTH_PX,
 		WHEEL_ZOOM_SENSITIVITY,
@@ -124,6 +125,9 @@
 	let tokens = $state.raw<CanvasTokens>();
 	/** Where the pointer is on the canvas, in pixels. The map may move under it. */
 	let pointer = $state.raw<Point>();
+	/** Whether it is over the map itself, and not over a card on it, and whether Alt was held there. */
+	let pointerOnMap = false;
+	let pointerWithAlt = false;
 	/** The point of the page under it. */
 	const cursor = $derived(pointer && pageAt(pointer));
 	/** Where the pointer last was on the screen: Alt pressed or let go reads it. */
@@ -387,6 +391,18 @@
 		}
 	}
 
+	/** Says what the tool in hand would do at a point of the page; off the map, nothing. */
+	function aim(over: Point | undefined, free: boolean): void {
+		if (activeTool.peaks) editor.peaks.aim(over);
+		if (activeTool.points) editor.pointAt(over);
+		if (activeTool.places) editor.aimPoint(over, free);
+		if (activeTool.stands) {
+			editor.pieces.aim(over);
+			editor.pointAt(over && editor.pieces.at(over) ? over : undefined);
+		}
+		if (activeTool.draws) editor.aimRoute(over, free);
+	}
+
 	function onPointerMove(event: PointerEvent): void {
 		if (event.pointerType === TOUCH) {
 			const step = pinch.move(event.pointerId, localPoint(event));
@@ -397,6 +413,8 @@
 			if (pinch.holds) return;
 		}
 		pointer = localPoint(event);
+		pointerOnMap = onMap(event);
+		pointerWithAlt = event.altKey;
 		const over = pageAt(pointer);
 		cursorClient = { clientX: event.clientX, clientY: event.clientY };
 		editor.world.room?.point(onMap(event) ? editor.groundPoint(over) : undefined);
@@ -407,14 +425,7 @@
 		keyPointer = undefined;
 		byKeys = false;
 		if (!drag || drag.pointerId !== event.pointerId) {
-			if (activeTool.peaks) editor.peaks.aim(onMap(event) ? over : undefined);
-			if (activeTool.points) editor.pointAt(onMap(event) ? over : undefined);
-			if (activeTool.places) editor.aimPoint(onMap(event) ? over : undefined, event.altKey);
-			if (activeTool.stands) {
-				editor.pieces.aim(onMap(event) ? over : undefined);
-				editor.pointAt(onMap(event) && editor.pieces.at(over) ? over : undefined);
-			}
-			if (activeTool.draws) editor.aimRoute(onMap(event) ? over : undefined, event.altKey);
+			aim(pointerOnMap ? over : undefined, pointerWithAlt);
 			return;
 		}
 		const now = localPoint(event);
@@ -964,6 +975,15 @@
 	$effect(() => {
 		editor.viewport;
 		renderer?.setView({ centerX: editor.view.centerX, centerY: editor.view.centerY, pixelsPerMeter: ppm });
+	});
+
+	$effect(() => {
+		// The map moved under a pointer that did not, and may have brought it over another thing.
+		editor.view;
+		const timer = setTimeout(() => {
+			if (pointer && pointerOnMap && !drag && !keyPointer) aim(pageAt(pointer), pointerWithAlt);
+		}, POINTED_AGAIN_MS);
+		return () => clearTimeout(timer);
 	});
 
 	$effect(() => {

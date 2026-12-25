@@ -1,5 +1,5 @@
-// The card a tap shows where a world can only be viewed, and zooming in by a double click or a
-// double tap there.
+// The card a tap shows where a world can only be viewed, zooming in by a double click or a double
+// tap there, and what a flag on the map means to a finger and to a mouse.
 import '../../routes/layout.css';
 import { type Flag, paintPolity, placePoint, writeDetails } from '@map/doc';
 import axe from 'axe-core';
@@ -171,22 +171,6 @@ describe('a tap where a world can only be viewed', () => {
 		await expect.element(card()).toBeVisible();
 	});
 
-	// Regression: a tap on a realm's flag told of whatever lay under the flag, or did nothing.
-	it('takes a flag for its realm, whatever lies under it', async () => {
-		const editor = await viewed();
-		writeDetails(editor.world.session, { id: REALM, flag: TWO_BARS });
-		editor.view = { ...editor.view, magnification: OVERVIEW };
-		await expect.poll(() => editor.overviewFlags).toHaveLength(1);
-		const [flag] = editor.overviewFlags;
-		if (!flag) throw new Error('no flag is shown');
-		const { minX, minY, maxX, maxY } = flag.box;
-		const under = editor.groundPoint({ x: (minX + maxX) / 2, y: (minY + maxY) / 2 });
-		await settle(editor, 'Holt', under);
-		press(editor, under, 'touch');
-		await expect.element(card()).toBeVisible();
-		expect(editor.selectedId).toBe(REALM);
-	});
-
 	it('shows no card for a click of the mouse, which has the note beside the pointer', async () => {
 		const editor = await viewed({ written: true });
 		press(editor, MIDDLE, 'mouse');
@@ -261,5 +245,62 @@ describe('zooming in where a world can only be viewed', () => {
 		const init = press(editor, MIDDLE, 'mouse');
 		doubleClick(init);
 		expect(zoomed(editor)).toBe(1);
+	});
+});
+
+// Regression: a flag gave way to whatever lay hidden under it.
+describe('a flag on the map', () => {
+	/** The flag of Westmark over a town, and where its middle is on the ground. */
+	async function flagged() {
+		const editor = await viewed();
+		writeDetails(editor.world.session, { id: REALM, flag: TWO_BARS });
+		editor.view = { ...editor.view, magnification: OVERVIEW };
+		await expect.poll(() => editor.overviewFlags).toHaveLength(1);
+		const [flag] = editor.overviewFlags;
+		if (!flag) throw new Error('no flag is shown');
+		const { minX, minY, maxX, maxY } = flag.box;
+		const middle = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+		const ground = editor.groundPoint(middle);
+		await settle(editor, 'Holt', ground);
+		return { editor, middle, ground };
+	}
+	const pointedAt = (editor: Editor) => editor.pointed?.found.map(({ entityId }) => entityId);
+
+	it('means its realm to a finger', async () => {
+		const { editor, ground } = await flagged();
+		press(editor, ground, 'touch');
+		await expect.element(card()).toBeVisible();
+		expect(editor.selectedId).toBe(REALM);
+	});
+
+	it('means its realm however often it is clicked', async () => {
+		const { editor, ground } = await flagged();
+		for (let click = 0; click < 2; click++) {
+			press(editor, ground, 'mouse');
+			await new Promise((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS * 1.2));
+			expect(editor.selectedId).toBe(REALM);
+		}
+	});
+
+	it('means its realm to the pointer it comes under as the map is zoomed out, and to the Details key', async () => {
+		const { editor, middle } = await flagged();
+		const at = editor.onCanvas(middle);
+		editor.zoomBy(HOME_MAGNIFICATION / OVERVIEW, at);
+		const { left, top } = canvas().element().getBoundingClientRect();
+		const init = { bubbles: true, clientX: left + at.x, clientY: top + at.y };
+		canvas().element().dispatchEvent(new PointerEvent('pointermove', init));
+		await expect.poll(() => pointedAt(editor)?.[0]).toBe('e_holt');
+		editor.zoomBy(OVERVIEW / HOME_MAGNIFICATION, at);
+		await expect.poll(() => pointedAt(editor)).toEqual([REALM]);
+		editor.toggleDetails();
+		expect(editor.detailsId).toBe(REALM);
+	});
+
+	it('takes along nothing under it when it is dragged', async () => {
+		const { editor, middle } = await flagged();
+		editor.stage = 'places';
+		expect(editor.markAt(middle, false)).toBeUndefined();
+		editor.zoomBy(HOME_MAGNIFICATION / OVERVIEW, editor.onCanvas(middle));
+		expect(editor.markAt(middle, false)?.provenance).toEqual(['e_holt']);
 	});
 });

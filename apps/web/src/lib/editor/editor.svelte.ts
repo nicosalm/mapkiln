@@ -1977,11 +1977,14 @@ export class Editor {
 	/**
 	 * Everything a point of the page shows; of a name's own type alone, while it is being
 	 * placed, and for a zone's name its own zone alone: it stands on no other ground. Where
-	 * nothing can be named, only what has a name is there to point at.
+	 * nothing can be named, only what has a name is there to point at. A flag shows its realm and
+	 * nothing under it, since it hides that.
 	 */
 	private async find(page: Point): Promise<FoundHere[]> {
 		const ground = this.groundPoint(page);
 		const placing = this.entity(this.placingId);
+		const flagged = placing ? undefined : await this.foundNamed(this.#flagNameAt(page));
+		if (flagged) return [flagged];
 		const namedOnly = !this.canEdit;
 		const found = await this.#engine.pick(
 			this.world.summary.id,
@@ -2055,9 +2058,11 @@ export class Editor {
 	/**
 	 * The mark a point of the page is on, the uppermost first: the settlement or the site a
 	 * pointer there means. A small mark is met from a little way off, so it can be aimed at. A
-	 * bridge is a mark of the scene's too, and none to point at: it is part of its route.
+	 * bridge is a mark of the scene's too, and none to point at: it is part of its route. A mark
+	 * that a flag hides is not there to be met.
 	 */
 	markAt(page: Point, byName = true): MarkItem | undefined {
+		if (this.#flagNameAt(page)) return undefined;
 		const marks = this.scene?.marks ?? [];
 		const least = POINT_HIT_MIN_PX / this.pixelsPerMeter;
 		for (let i = marks.length - 1; i >= 0; i--) {
@@ -2160,7 +2165,7 @@ export class Editor {
 	#flagNameAt({ x, y }: Point): LabelItem | undefined {
 		if (!this.overviewShown) return undefined;
 		const flag = this.overviewFlags.find(
-			({ box }) => x >= box.minX && x <= box.maxX && y >= box.minY && y <= box.maxY,
+			({ sign }) => x >= sign.minX && x <= sign.maxX && y >= sign.minY && y <= sign.maxY,
 		);
 		return flag && this.nameLabel(flag.id);
 	}

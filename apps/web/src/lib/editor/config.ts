@@ -83,6 +83,8 @@ export const DOUBLE_TAP_PX = 30;
  * smallest can be hit in a circle about 44 pixels across, as a button for a finger is.
  */
 export const FINGER_REACH_PX = 16;
+/** Once the map has held still this long, what lies under a resting pointer is asked for again. */
+export const POINTED_AGAIN_MS = 100;
 /** The keyboard's pointer moves this far a key press, and this far with Shift held. */
 export const KEY_POINTER_STEP_PX = 16;
 export const KEY_POINTER_LEAP_PX = 96;

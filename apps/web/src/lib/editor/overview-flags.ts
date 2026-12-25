@@ -25,6 +25,11 @@ export interface PlacedFlag {
 	halo?: string;
 	/** What it covers, its edge with it. */
 	box: Bounds;
+	/**
+	 * Where a pointer means its realm: the flag, the name in line with it and the space between. A
+	 * selected realm's name grows and moves its flag, which stays in line with where it was.
+	 */
+	sign: Bounds;
 }
 
 const meet = (a: Bounds, b: Bounds) =>
@@ -51,7 +56,12 @@ export function placedFlags(
 			};
 			if (held.some((other) => meet(own, other))) continue;
 			held.push(own);
-			placed.set(id, { id, look, x, y, edgeM, ...(halo ? { halo } : {}), box: own });
+			const sign = {
+				...own,
+				minY: Math.min(own.minY, box.minY),
+				maxY: Math.max(own.maxY, box.maxY),
+			};
+			placed.set(id, { id, look, x, y, edgeM, ...(halo ? { halo } : {}), box: own, sign });
 			break;
 		}
 	}
