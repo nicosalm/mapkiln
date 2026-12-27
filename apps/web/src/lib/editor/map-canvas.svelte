@@ -52,7 +52,7 @@
 	import RouteBar from './route-bar.svelte';
 	import { keyName, SHORTCUTS } from './shortcuts';
 	import TappedThing from './tapped-thing.svelte';
-	import { stagePoints, toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
+	import { toolAims, toolBrushes, toolById, toolNoun, toolTakesKeys } from './tools';
 	import { clearMiddle, type Point, panBy, screenToWorld, worldToScreen } from './view';
 
 	let {
@@ -328,6 +328,7 @@
 	function onPointerDown(event: PointerEvent): void {
 		byKeys = false;
 		if (!onMap(event)) return;
+		editor.mapPressed();
 		if (event.pointerType !== TOUCH) tapped = undefined;
 		else {
 			// A second finger makes the two a pinch: what the first began is given up, as one gesture.
@@ -412,6 +413,8 @@
 			}
 			if (pinch.holds) return;
 		}
+		// A browser also says that the pointer moved when what lies under it did.
+		if (event.movementX !== 0 || event.movementY !== 0) editor.mapTouched();
 		pointer = localPoint(event);
 		pointerOnMap = onMap(event);
 		pointerWithAlt = event.altKey;
@@ -687,6 +690,7 @@
 	/** Pointing by keyboard: the arrows move a pointer, Enter clicks where it is. */
 	function onKeyDown(event: KeyboardEvent): void {
 		if (!onMap(event)) return;
+		editor.mapTouched();
 		if (!toolTakesKeys(activeTool) || event.ctrlKey || event.metaKey) return;
 		// Alt goes with Enter alone: it puts a settlement exactly where the pointer is.
 		if (event.altKey && event.key !== 'Enter') return;
@@ -722,9 +726,22 @@
 		}
 	}
 
+	/** Whether the keyboard is being given to the map (`focus`), rather than brought to it by the Tab key. */
+	let given = false;
+
+	/**
+	 * Gives the map the keyboard, where a tool points at it: the arrow keys then start from the middle of
+	 * the canvas. The ring that shows it waits for the first of them.
+	 */
+	export function focus(): void {
+		given = true;
+		host.focus();
+		given = false;
+	}
+
 	/** The Tab key brought the keyboard here. Focus given back by a name's field is not the keyboard arriving. */
 	function onFocusIn(event: FocusEvent): void {
-		if (event.target !== host) return;
+		if (event.target !== host || given) return;
 		if (event.relatedTarget instanceof Node && host.contains(event.relatedTarget)) return;
 		byKeys = host.matches(':focus-visible');
 	}
@@ -855,6 +872,12 @@
 			window.removeEventListener('keyup', onAltChange);
 			renderer?.destroy();
 		};
+	});
+
+	$effect(() => {
+		const drawing = renderer;
+		editor.longestFlightMs = () => durationMs('--duration-flight');
+		editor.takePicture = drawing && ((part, widthPx) => drawing.picture(part, widthPx));
 	});
 
 	$effect(() => {
@@ -1066,7 +1089,7 @@
 		// Drawn again as the map is zoomed, so that its lines keep their width on screen.
 		ppm;
 		const colors = tokens;
-		const lit = [...(stagePoints(editor.stage) ? editor.outlines : []), ...editor.peaks.outlines];
+		const lit = [...(editor.showsSelected ? editor.outlines : []), ...editor.peaks.outlines];
 		renderer.setOverlay(
 			{
 				outlines: lit.flatMap((outline) => outlineOf(outline, colors)),

@@ -59,6 +59,38 @@ describe('a thing’s Details', () => {
 		expect(editor.detailsId).toBeUndefined();
 	});
 
+	it('of the world itself open in any stage without the outline, and give way to a thing selected', async () => {
+		const editor = await villagesEditor();
+		editor.stage = 'terrain';
+		editor.openWorldDetails();
+		editor.detailsUnsaved = true;
+		editor.stage = 'places';
+		editor.outlineOpen = false;
+		expect(editor.worldDetailsOpen).toBe(true);
+		expect(editor.detailsAsked).toBeUndefined();
+		// Viewing ends their editing, so it asks first.
+		editor.stage = 'view';
+		expect(editor.stage).toBe('places');
+		editor.keepDetails();
+		editor.detailsUnsaved = false;
+		editor.select('e_holt');
+		expect(editor.detailsId).toBe('e_holt');
+	});
+
+	// Regression: a realm pressed in the world's Details in Terrain shut them and showed nothing.
+	it('of the world lead from Terrain to a thing’s, in Places, and there show the map for a thing found', async () => {
+		const editor = await villagesEditor();
+		editor.stage = 'terrain';
+		editor.openWorldDetails();
+		editor.lookUp('e_holt');
+		expect(editor.stage).toBe('terrain');
+		expect(editor.detailsId).toBeUndefined();
+		editor.openWorldDetails();
+		editor.openDetails('e_wick');
+		expect(editor.stage).toBe('places');
+		expect(editor.detailsId).toBe('e_wick');
+	});
+
 	it('ask before letting unsaved edits go, wherever the change comes from, and make it once let go', async () => {
 		const editor = await villagesEditor();
 		editor.openDetails('e_holt');

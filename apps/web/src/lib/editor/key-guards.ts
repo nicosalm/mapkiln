@@ -17,9 +17,14 @@ export function isTyping(target: EventTarget | null): boolean {
 	);
 }
 
+/** Whether a key is pressed in a menu or a dialog that is open. */
+export function inMenuOrDialog(target: EventTarget | null): boolean {
+	return target instanceof Element && target.closest(KEEPS_KEYS) !== null;
+}
+
 /** Whether a key belongs to where it is pressed: typed into a field, or pressed in a menu or a dialog. */
 export function keepsKey(target: EventTarget | null): boolean {
-	return isTyping(target) || (target instanceof Element && target.closest(KEEPS_KEYS) !== null);
+	return isTyping(target) || inMenuOrDialog(target);
 }
 
 /**

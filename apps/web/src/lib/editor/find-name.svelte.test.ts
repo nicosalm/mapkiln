@@ -1,5 +1,4 @@
 import '../../routes/layout.css';
-import { DEFAULT_TYPEFACE } from '@map/text';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -7,7 +6,6 @@ import { render } from 'vitest-browser-svelte';
 import EditorPart from '../testing/editor-part.svelte';
 import { immediateEngine, testWorld } from '../testing/test-world';
 import { Editor } from './editor.svelte';
-import { faces } from './faces';
 import FindName from './find-name.svelte';
 import type { Point } from './view';
 
@@ -62,6 +60,8 @@ async function shown(): Promise<{ editor: Editor; elder: string; grey: string }>
 
 /** How much closer than where a world opens the view comes to put one forest out of it. */
 const CLOSER = 16;
+const EDGE_WANDERS_PX = 12;
+const FLIGHT_MS = 300;
 
 /** Whether a point of the ground is on screen. */
 function inView(editor: Editor, ground: Point): boolean {
@@ -103,7 +103,7 @@ describe('finding a name', () => {
 		expect(editor.selectedId).toBe(elder);
 	});
 
-	it('selects the name chosen and puts it in the middle of the map, from the keyboard', async () => {
+	it('selects the name chosen and takes the map to all of what it names, from the keyboard', async () => {
 		const { editor, grey } = await shown();
 		// Close in on the west forest, which leaves the east one out of view.
 		editor.zoomBy(CLOSER, editor.screenOf(WEST));
@@ -116,49 +116,60 @@ describe('finding a name', () => {
 		await userEvent.keyboard('{Enter}');
 		expect(editor.selectedId).toBe(grey);
 		await expect.element(field()).not.toBeInTheDocument();
-		expect(inView(editor, EAST)).toBe(true);
-		const label = editor.scene?.labels?.find(({ provenance }) => provenance[0] === grey);
-		if (!label) throw new Error('Greywood has no name on the map');
-		const { x, y } = editor.labelMiddle(label);
-		expect(x).toBeCloseTo(editor.viewport.widthPx / 2, 0);
-		expect(y).toBeCloseTo(editor.viewport.heightPx / 2, 0);
+		// Its own edge wanders a little from the square that was painted.
+		const { x, y } = editor.screenOf(EAST);
+		expect(Math.abs(x - editor.viewport.widthPx / 2)).toBeLessThan(EDGE_WANDERS_PX);
+		expect(Math.abs(y - editor.viewport.heightPx / 2)).toBeLessThan(EDGE_WANDERS_PX);
+		expect(inView(editor, { x: EAST.x - FOREST_HALF_M, y: EAST.y - FOREST_HALF_M })).toBe(true);
+		expect(inView(editor, { x: EAST.x + FOREST_HALF_M, y: EAST.y + FOREST_HALF_M })).toBe(true);
 	});
 
-	it('puts a name chosen in the middle of the map though it was in view already', async () => {
-		const { editor, elder } = await shown();
-		expect(inView(editor, WEST)).toBe(true);
-		await findButton().click();
-		await userEvent.type(field(), 'elder');
-		await option('Elderwood').click();
-		expect(editor.selectedId).toBe(elder);
-		const label = editor.scene?.labels?.find(({ provenance }) => provenance[0] === elder);
-		if (!label) throw new Error('Elderwood has no name on the map');
-		const { x, y } = editor.labelMiddle(label);
-		expect(x).toBeCloseTo(editor.viewport.widthPx / 2, 0);
-		expect(y).toBeCloseTo(editor.viewport.heightPx / 2, 0);
-	});
-
-	// Regression: Find put a name in the middle of the map at whatever zoom the map was, where a
-	// small name was not drawn at all.
-	it('zooms in to a name too small to read, and stays there for a name that can be read', async () => {
-		const { editor } = await shown();
-		editor.faces = await faces(DEFAULT_TYPEFACE);
+	it('shows a thing in the same view wherever the map was', async () => {
+		const { editor, elder, grey } = await shown();
 		editor.fitWorld();
-		const go = async (typed: string, name: string) => {
+		editor.lookUp(elder);
+		const first = editor.view;
+		editor.lookUp(grey);
+		editor.zoomBy(CLOSER, editor.screenOf(EAST));
+		editor.lookUp(elder);
+		expect(editor.view).toEqual(first);
+	});
+
+	// Regression: the map jumped, so that no one could tell where it had gone.
+	it('flies there, and stops where it is once someone moves the map', async () => {
+		const { editor, elder, grey } = await shown();
+		editor.longestFlightMs = () => FLIGHT_MS;
+		editor.zoomBy(CLOSER, editor.screenOf(WEST));
+		const from = editor.view;
+		editor.lookUp(grey);
+		expect(editor.view).toEqual(from);
+		expect(editor.flying).toBe(true);
+		await expect.poll(() => editor.flying).toBe(false);
+		const there = editor.view;
+		editor.lookUp(elder);
+		await expect.poll(() => editor.view.centerX).not.toBe(there.centerX);
+		editor.mapPressed();
+		const stopped = editor.view;
+		await new Promise((resolve) => setTimeout(resolve, FLIGHT_MS));
+		expect(editor.view).toBe(stopped);
+		expect(editor.flying).toBe(false);
+	});
+
+	// Regression: the list kept what was chosen last lit, so a name pasted the next time could not be chosen.
+	it('goes to a pasted name on Enter, the second time as well', async () => {
+		const { editor, elder, grey } = await shown();
+		for (const [name, id] of [
+			['Elderwood', elder],
+			['Greywood', grey],
+		] as const) {
 			await findButton().click();
-			await userEvent.type(field(), typed);
-			await option(name).click();
-		};
-		const far = editor.view.magnification;
-		await go('elder', 'Elderwood');
-		const near = editor.view.magnification;
-		expect(near).toBeGreaterThan(far);
-		await go('grey', 'Greywood');
-		expect(editor.view.magnification).toBe(near);
-		editor.zoomIn();
-		const closer = editor.view.magnification;
-		await go('elder', 'Elderwood');
-		expect(editor.view.magnification).toBe(closer);
+			await expect.element(field()).toHaveFocus();
+			await field().fill(name);
+			await expect.element(option(name)).toHaveAttribute('aria-selected', 'true');
+			await userEvent.keyboard('{Enter}');
+			expect(editor.selectedId).toBe(id);
+			await expect.element(field()).not.toBeInTheDocument();
+		}
 	});
 
 	it('selects the name clicked, and opens again empty', async () => {

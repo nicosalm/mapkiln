@@ -58,6 +58,7 @@ import {
 	areasHeld,
 	type EntitySeed,
 	heldCourses,
+	landAreaM2,
 	PlaceCache,
 	type Placement,
 	paintedGrounds,
@@ -291,6 +292,8 @@ export interface Derived {
 	places: Placement[];
 	/** Each route that has a way, in the order the routes were given: how long that way is. */
 	routes: RouteFound[];
+	/** How much of the world is land, in square meters. */
+	landM2: number;
 	/**
 	 * The names the map has no room for, by their entities' ids in order: a name shown and with
 	 * a label in the style that no place, stretch or ground holds clear. Absent when every name
@@ -1267,6 +1270,7 @@ export function deriveMap(
 		scene: sheet ? { ...scene, sheet } : scene,
 		places,
 		routes: routed.found,
+		landM2: landAreaM2(coastPaths, frame.quantumM),
 		...(labels.crowdedOut.length > 0 ? { crowdedOut: labels.crowdedOut } : {}),
 		...(labels.underRealms.length > 0 ? { underRealms: labels.underRealms } : {}),
 		stats: {

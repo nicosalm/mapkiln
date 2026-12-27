@@ -975,7 +975,7 @@ describe('roads in the editor’s parts', () => {
 		await expect.element(roads).not.toBeInTheDocument();
 	});
 
-	it('puts a road in the middle of the canvas on a double click on its row, as finding a name does', async () => {
+	it('shows all of a road on a double click on its row, as finding a name does', async () => {
 		const editor = await world();
 		await settle(editor, 'Holt', WEST);
 		await settle(editor, 'Wick', EAST, 'town');
@@ -988,10 +988,12 @@ describe('roads in the editor’s parts', () => {
 		await row.click();
 		expect(editor.selectedRouteId).toBe(road);
 		expect(editor.view).toBe(view);
+		editor.zoomBy(4, editor.screenOf(NORTH));
 		await row.dblClick();
-		const middle = { x: editor.view.centerX, y: editor.view.centerY };
-		const drawnAt = groundOf(editor, road).map((ground) => editor.pageOf(ground));
-		expect(awayFrom(drawnAt, middle)).toBeLessThan(1 / editor.pixelsPerMeter);
+		const { minX, minY, maxX, maxY } = editor.pageShown;
+		for (const { x, y } of groundOf(editor, road).map((ground) => editor.pageOf(ground))) {
+			expect(x > minX && x < maxX && y > minY && y < maxY).toBe(true);
+		}
 	});
 
 	it('names a road from its row in the outline, renames it, and takes its name off by typing none', async () => {

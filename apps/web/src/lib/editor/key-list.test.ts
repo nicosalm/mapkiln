@@ -1,7 +1,7 @@
 import { DEFAULT_CONTENT_PACK } from '@map/packs';
 import { describe, expect, it } from 'vitest';
 import { keyGroups } from './key-list';
-import { PLAIN_ZOOM_KEYS, SHORTCUTS } from './shortcuts';
+import { FIND_TOO, PLAIN_ZOOM_KEYS, SHORTCUTS } from './shortcuts';
 import { STAGES } from './stages';
 import { TOOLS } from './tools';
 
@@ -13,10 +13,13 @@ const bindingsOf = (editing: boolean) =>
 describe('the list of the editor’s keys', () => {
 	it('names every key the key handler binds: each tool’s, each stage’s and each shortcut’s', () => {
 		const listed = new Set(bindingsOf(true));
+		for (const { entries } of keyGroups(DEFAULT_CONTENT_PACK))
+			for (const { also } of entries) if (also) listed.add(also);
 		const handled = [
 			...TOOLS.map((tool) => tool.shortcut),
 			...STAGES.map((stage) => stage.shortcut),
 			...Object.values(SHORTCUTS),
+			FIND_TOO,
 		];
 		expect(handled.filter((binding) => !listed.has(binding))).toEqual([]);
 	});

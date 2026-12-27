@@ -865,6 +865,44 @@ export class MapRenderer {
 		});
 	}
 
+	/**
+	 * A picture of part of the map this many pixels wide, in the style and the colors it is drawn in now:
+	 * the ground alone, since names, marks and roads are too small to make out in one. The canvas itself
+	 * draws it, copies it and draws what it showed before again, all before the page is next shown. Drawn
+	 * apart from the canvas, the first would take a third of a second, as the GPU made its shaders ready.
+	 * A picture larger than the canvas is drawn as large as fits there, and enlarged as it is copied.
+	 */
+	picture(part: Bounds, widthPx: number): HTMLCanvasElement {
+		const { screen, renderer } = this.app;
+		const { canvas } = this;
+		const widthM = part.maxX - part.minX;
+		const taken = document.createElement('canvas');
+		taken.width = widthPx;
+		taken.height = Math.round((widthPx * (part.maxY - part.minY)) / widthM);
+		const fit = Math.min(1, canvas.width / taken.width, canvas.height / taken.height);
+		const shown = this.view;
+		const apart = [...this.world.children, ...this.map.children].filter(
+			(layer) =>
+				layer.visible && layer !== this.map && layer !== this.content && layer !== this.cut,
+		);
+		for (const layer of apart) layer.visible = false;
+		const pixelsPerMeter = (widthPx * fit) / renderer.resolution / widthM;
+		this.view = {
+			pixelsPerMeter,
+			centerX: part.minX + screen.width / 2 / pixelsPerMeter,
+			centerY: part.minY + screen.height / 2 / pixelsPerMeter,
+		};
+		this.applyView();
+		this.app.render();
+		const { width, height } = taken;
+		taken.getContext('2d')?.drawImage(canvas, 0, 0, width * fit, height * fit, 0, 0, width, height);
+		for (const layer of apart) layer.visible = true;
+		this.view = shown;
+		this.applyView();
+		this.app.render();
+		return taken;
+	}
+
 	/** The part of the world the canvas shows. */
 	private visibleBounds(): Bounds {
 		const { pixelsPerMeter, centerX, centerY } = this.view;

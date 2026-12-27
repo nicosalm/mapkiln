@@ -52,6 +52,9 @@ export const EDITED_ROOTS = [
 /** The fields of a paint layer's record. */
 export const LAYER_KEYS = { role: 'role', name: 'name', clipTo: 'clipTo', ops: 'ops' } as const;
 
+/** Where a named thing's record keeps its description, and the world's own metadata the world's. */
+const DESCRIPTION_KEY = 'description';
+
 /** The fields of an entity's record: each a key of its own, so edits to different ones merge. */
 export const ENTITY_KEYS = {
 	type: 'type',
@@ -64,7 +67,7 @@ export const ENTITY_KEYS = {
 	tone: 'tone',
 	/** A polity's flag, written whole: its parts are chosen together. */
 	flag: 'flag',
-	description: 'description',
+	description: DESCRIPTION_KEY,
 	/** What its Details says beside its description: a record of a value for each field (PLAN D139). */
 	fields: 'fields',
 } as const;
@@ -125,6 +128,7 @@ export const META_KEYS = {
 	units: 'units',
 	weather: 'weather',
 	subtitle: 'subtitle',
+	description: DESCRIPTION_KEY,
 } as const satisfies Partial<Record<keyof WorldMeta, string>>;
 
 const LAYER_DEFAULTS: Record<PaintLayerRole, { name: string; clipTo: 'none' | 'land' }> = {

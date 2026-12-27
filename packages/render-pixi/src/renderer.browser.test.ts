@@ -1190,6 +1190,25 @@ describe('the map renderer', () => {
 		]);
 	});
 
+	it('takes a picture of part of the map, larger than its canvas too, and shows what it did before', async () => {
+		const land = scene(0, 0);
+		renderer.setScene(land, light);
+		renderer.setView(middleOnly);
+		renderer.setOverlay({ outlines: [throughMiddle(TILE_M)] }, overlayStyle);
+		const before = await wholeCanvas();
+		for (const widthPx of [CANVAS_PX / 2, CANVAS_PX * 2]) {
+			const taken = renderer.picture(land.extent, widthPx);
+			expect([taken.width, taken.height]).toEqual([widthPx, widthPx]);
+			const pixelAt = (px: number) => [
+				...(taken.getContext('2d')?.getImageData(px, px, 1, 1).data ?? []),
+			];
+			// The ground alone, without the outline through its middle, and none of it left blank.
+			expect(pixelAt(widthPx / 2)).toEqual([...bytes(light.paper), 255]);
+			expect(pixelAt(widthPx - 1)[3]).toBe(255);
+		}
+		expect((await wholeCanvas()).pixels).toEqual(before.pixels);
+	});
+
 	it('draws when something changes and at no other time', async () => {
 		renderer.setScene(scene(0, 0), light);
 		renderer.setView(everything);

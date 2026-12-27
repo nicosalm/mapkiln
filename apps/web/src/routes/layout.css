@@ -330,13 +330,13 @@
 	--default-transition-timing-function: var(--ease-standard);
 }
 
-/* The edge of a map's border: ticks of ink and of paper by turns. */
+/*
+ * The edge of a map's border: ticks of ink and of paper by turns. One pair of them, repeated as a tile:
+ * Firefox draws a repeating gradient between two oklch colors with hardly any of the first.
+ */
 @utility bg-neatline {
-	background-image: repeating-linear-gradient(
-		to right,
-		var(--fg) 0 var(--neatline-tick),
-		var(--surface-raised) var(--neatline-tick) calc(var(--neatline-tick) * 2)
-	);
+	background-image: linear-gradient(to right, var(--fg) 50%, var(--surface-raised) 50%);
+	background-size: calc(var(--neatline-tick) * 2) 100%;
 }
 
 /* A color to choose, given as `--swatch`: a tile fired in it, on a foot of its own darker step. */

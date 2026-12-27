@@ -6,6 +6,7 @@ import type { ContentPack } from '@map/packs';
 import { ROUND_OUT_LABEL } from './round-out-words';
 import {
 	AREA_OPTION_KEYS,
+	FIND_TOO,
 	keyCap,
 	PLAIN_ZOOM_KEYS,
 	SHORTCUTS,
@@ -26,6 +27,8 @@ export interface KeyEntry {
 	keys?: string;
 	/** A single key that does the same as the binding. */
 	plain?: string;
+	/** Another binding that does the same. */
+	also?: string;
 }
 
 export interface KeyGroup {
@@ -70,7 +73,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			bound('Fit world', 'fit'),
 			bound('Show or change the grid', 'grid'),
 			{ label: 'Pan while held', keys: keyCap('Space') },
-			bound('Find a name', 'find'),
+			{ ...bound('Find a name', 'find'), also: FIND_TOO },
 			bound('Open or close Details', 'details'),
 			bound('Previous Details', 'detailsPrevious'),
 			bound('Next Details', 'detailsNext'),

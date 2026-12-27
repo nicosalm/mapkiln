@@ -5,6 +5,7 @@ import * as Y from 'yjs';
 import {
 	createSession,
 	describeEntity,
+	describeWorld,
 	drawRoute,
 	InvalidCommandError,
 	keptDescription,
@@ -1653,6 +1654,36 @@ describe('descriptions', () => {
 		expect(session.undo.undoStack.length).toBe(steps + 1);
 		session.undo.undo();
 		expect(of(doc, 'e_holt')?.[1]).toEqual({ mention: 'e_wick', name: 'Wick' });
+	});
+
+	it('describes the world itself in the same way, apart from its things', () => {
+		const { doc, session } = world();
+		const steps = session.undo.undoStack.length;
+		describeWorld(session, [
+			{ text: ' Two towns on a road from ' },
+			{ mention: 'e_wick', name: 'Wick' },
+		]);
+		expect(readWorld(doc).description).toEqual([
+			{ text: 'Two towns on a road from ' },
+			{ mention: 'e_wick', name: 'Wick' },
+		]);
+		expect(of(doc, 'e_holt')).toBeUndefined();
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		describeWorld(session, [
+			{ text: 'Two towns on a road from ' },
+			{ mention: 'e_wick', name: 'Wick' },
+		]);
+		expect(session.undo.undoStack.length).toBe(steps + 1);
+		// A thing gone stands in it by the name it bore as it went, as in any description.
+		renameEntity(session, { id: 'e_wick', name: 'Wickham' });
+		removeEntity(session, 'e_wick');
+		expect(readWorld(doc).description?.[1]).toEqual({ mention: 'e_wick', name: 'Wickham' });
+		describeWorld(session, [{ text: '  ' }]);
+		expect(readWorld(doc).description).toBeUndefined();
+		session.undo.undo();
+		expect(readWorld(doc).description).toHaveLength(2);
+		const long = 'x'.repeat(MAX_DESCRIPTION_LENGTH + 1);
+		expect(() => describeWorld(session, [{ text: long }])).toThrow(InvalidCommandError);
 	});
 
 	it('refuses a description too long, a mention of no one, and a thing there is not', () => {

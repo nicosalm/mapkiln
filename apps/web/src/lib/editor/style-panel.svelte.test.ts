@@ -39,7 +39,7 @@ describe('style panel', () => {
 		const roseX = () => worldToScreen(rose, editor.view, editor.bounds, editor.viewport).x;
 		const panelX =
 			panel().element().getBoundingClientRect().left - canvas.getBoundingClientRect().left;
-		expect(roseX()).toBeLessThan(panelX);
+		await expect.poll(roseX).toBeLessThan(panelX);
 		await page.getByRole('button', { name: 'Close style settings' }).click();
 		await expect.poll(roseX).toBeGreaterThan(panelX);
 		expect(editor.view).toMatchObject({ centerX: 0, magnification: 1 });

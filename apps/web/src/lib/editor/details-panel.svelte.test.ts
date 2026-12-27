@@ -42,7 +42,9 @@ describe('a thing’s Details', () => {
 	it('reads first, with nothing written yet, and passes axe', async () => {
 		await shown();
 		await expect.element(details().getByRole('heading', { name: 'Holt' })).toBeVisible();
-		await expect.element(details().getByText('No description yet.')).toBeVisible();
+		await expect
+			.element(details().getByRole('button', { name: 'Add a description' }))
+			.toBeVisible();
 		expect(details().getByRole('textbox').elements()).toEqual([]);
 		expect((await axe.run(document.body, rules)).violations).toEqual([]);
 	});
@@ -377,7 +379,6 @@ describe('a thing’s Details', () => {
 		const editor = await shown();
 		await details().getByRole('button', { name: 'Edit' }).click();
 		await details().getByLabelText('Leadership').fill('Lady Wren');
-		(details().getByRole('button', { name: 'Cancel' }).element() as HTMLElement).focus();
 		await userEvent.keyboard('{Escape}');
 		await expect
 			.element(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' }))

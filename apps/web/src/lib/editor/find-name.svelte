@@ -1,9 +1,8 @@
 <!--
 	Finding a name by typing it (Nico's idea, 2026-11-28). A button in the top bar, beside the
 	others that act on the whole world (PLAN D149), or its shortcut, opens a field that lists the
-	names holding what is typed, each with what it names;
-	choosing one selects what it names and puts it in the middle of the map.
-	A name with nothing left on the map to hold on to is not among them: the outline lists it.
+	names holding what is typed, each with what it names. Choosing one selects what it names and takes
+	the map there (PLAN D163). A name with nothing left on the map to hold on to is not among them: the outline lists it.
 -->
 <script lang="ts">
 	import SearchIcon from '@lucide/svelte/icons/search';
@@ -19,12 +18,23 @@
 	import FoundName from './found-name.svelte';
 	import { capitalized } from './names';
 	import ShortcutHint from './shortcut-hint.svelte';
-	import { ariaShortcut, SHORTCUTS } from './shortcuts';
+	import { ariaShortcut, FIND_TOO, SHORTCUTS } from './shortcuts';
 
-	let { editor }: { editor: Editor } = $props();
+	let {
+		editor,
+		onfound,
+	}: {
+		editor: Editor;
+		/** Something was found and the dialog has closed: the keyboard is there to be given to the map. */
+		onfound?: () => void;
+	} = $props();
 
 	let open = $state(false);
+	/** Whether the dialog closes on a name chosen. Closed otherwise, the keyboard goes back where it was. */
+	let chosen = false;
 	let typed = $state('');
+	/** The name in the list that Enter chooses, by its id. The list lights its first again once this is cleared. */
+	let lit = $state('');
 	/** The list's own way of moving through what it lists, once it is open. */
 	let list = $state<CommandRootApi | null>(null);
 	/** The list the field controls, which it says so a screen reader can follow it. */
@@ -47,12 +57,22 @@
 	/** Opens the field, empty. */
 	export function show(): void {
 		typed = '';
+		lit = '';
+		chosen = false;
 		open = true;
 	}
 
 	function go(id: string): void {
+		chosen = true;
 		open = false;
-		editor.centerNamed(id);
+		editor.lookUp(id);
+	}
+
+	/** On the button that opened it, the keyboard would bring up that button's tooltip over the map. */
+	function onCloseAutoFocus(event: Event): void {
+		if (!chosen) return;
+		event.preventDefault();
+		onfound?.();
 	}
 
 	/** Tab goes down the names found and Shift Tab up them, as the arrow keys do: the field is all the dialog has to tab to. */
@@ -71,7 +91,7 @@
 				variant="ghost"
 				size="icon"
 				aria-label="Find"
-				aria-keyshortcuts={ariaShortcut(SHORTCUTS.find)}
+				aria-keyshortcuts="{ariaShortcut(SHORTCUTS.find)} {ariaShortcut(FIND_TOO)}"
 				onclick={show}
 			>
 				<SearchIcon />
@@ -86,10 +106,12 @@
 <Command.Dialog
 	bind:open
 	bind:api={list}
+	bind:value={lit}
 	title="Find a name"
 	description="Search the map’s names."
 	shouldFilter={false}
 	class="{PANEL} rounded-lg! ring-0"
+	{onCloseAutoFocus}
 >
 	<Command.Input bind:value={typed} placeholder="Type part of a name" aria-controls={listId} {onkeydown} />
 	<!-- The header stands on top, but the field is the dialog's one stop for the keyboard, where Tab goes down the

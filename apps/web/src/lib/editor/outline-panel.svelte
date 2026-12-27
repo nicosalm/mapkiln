@@ -5,8 +5,8 @@
 	the world is only viewed it lists the same names, to select and bring into view, with
 	nothing to change them by. Routes have no names: they are listed after the names, each told
 	by the settlements it runs between and by how long it is, to select, bring into view and
-	remove. A click on a row selects it and brings it into view; a double click puts it in the
-	middle of the canvas, as finding a name does. Search narrows the list to the names, and the kinds,
+	remove. A click on a row selects it and brings it into view; a double click takes the map to all
+	of it, as finding a name does. Search narrows the list to the names, and the kinds,
 	that hold what is typed, in the order it has. The arrow at a named row's left opens its
 	Details beside the outline (PLAN D139). A world can have thousands of names, so only the rows
 	near the ones that show are drawn (`windowed-rows.svelte`).
@@ -64,7 +64,7 @@
 
 	/**
 	 * An item as its row shows it, worked out only for the rows that are drawn. A name and a route
-	 * are selected, put in the middle of the canvas, renamed and removed in the same way.
+	 * are selected, gone to on the map, renamed and removed in the same way.
 	 */
 	interface Row {
 		entity: NamedEntity | undefined;

@@ -105,6 +105,8 @@
 	--duration-press: 80ms;
 	--duration-fast: 120ms;
 	--duration-base: 200ms;
+	/* The map is taken to what someone looks for in this long at the most, and sooner where it lies near. */
+	--duration-flight: 900ms;
 	/* One pass of something that runs for as long as a wait lasts. */
 	--duration-loop: 1400ms;
 	/* The dot beside something being done brightens and dims once in this long. */
@@ -343,6 +345,7 @@
 		--duration-press: 0ms;
 		--duration-fast: 0ms;
 		--duration-base: 0ms;
+		--duration-flight: 0ms;
 		--duration-warm: 0ms;
 		--duration-crossfade: 0ms;
 	}

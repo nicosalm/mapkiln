@@ -14,11 +14,13 @@
 		description = "Search for a command to run...",
 		showCloseButton = false,
 		portalProps,
+		onCloseAutoFocus,
 		children,
 		class: className,
 		...restProps
 	}: WithoutChildrenOrChild<DialogPrimitive.RootProps> &
-		WithoutChildrenOrChild<CommandPrimitive.RootProps> & {
+		WithoutChildrenOrChild<CommandPrimitive.RootProps> &
+		Pick<DialogPrimitive.ContentProps, "onCloseAutoFocus"> & {
 			portalProps?: DialogPrimitive.PortalProps;
 			children: Snippet;
 			api?: CommandRootApi | null;
@@ -38,6 +40,7 @@
 		class={cn("rounded-xl! top-1/3 translate-y-0 overflow-hidden p-0", className)}
 		{showCloseButton}
 		{portalProps}
+		{onCloseAutoFocus}
 	>
 		<Command {...restProps} bind:value bind:ref bind:api {children} />
 	</Dialog.Content>

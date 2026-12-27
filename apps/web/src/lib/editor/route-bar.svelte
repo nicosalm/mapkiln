@@ -37,7 +37,7 @@
 	});
 </script>
 
-{#if routeId && over}
+{#if routeId && over && !editor.barsWait}
 	<div
 		role="toolbar"
 		aria-label={capitalized(noun)}

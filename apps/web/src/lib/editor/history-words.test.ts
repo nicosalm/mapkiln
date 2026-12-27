@@ -62,6 +62,9 @@ describe('what the history calls a step', () => {
 		expect(said({ what: 'meta', how: 'changed', which: 'subtitle', value: 'The West' })).toBe(
 			'Subtitle: The West',
 		);
+		expect(said({ what: 'meta', how: 'changed', which: 'description', value: [] })).toBe(
+			'Edited world description',
+		);
 		expect(said({ what: 'meta', how: 'changed', which: 'subtitle', value: undefined })).toBe(
 			'Removed subtitle',
 		);

@@ -128,6 +128,8 @@ export const POINT_OUTLINE_SIDES = 48;
 export const POINT_TAG_GAP_PX = 6;
 /** The bar over a selected name stands this far above its label on screen, or below it where there is no room above. */
 export const NAME_BAR_GAP_PX = 8;
+/** The bar stands clear of a lake or an island no taller than this on screen. Over a larger one it would be far from the name. */
+export const NAME_BAR_CLEARS_PX = 180;
 /** How strongly a mark not yet on the map shows. */
 export const GHOST_MARK_ALPHA = 0.55;
 /** A name the map has no room for shows, where it would stand put by hand, as a mark not yet on it does. */

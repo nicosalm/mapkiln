@@ -12,6 +12,7 @@ function emptyDelta(): DerivedDelta {
 		scene: { items: [] } as unknown as DerivedDelta['scene'],
 		places: [],
 		routes: [],
+		landM2: 0,
 		stats: { opsReplayed: 0 },
 	};
 }

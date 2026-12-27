@@ -467,16 +467,27 @@ export function checkedDescription(description: readonly DescriptionPart[]): Des
 	return parts;
 }
 
-/** Whether a checked description reads otherwise than the entity's does now. */
-export function describesAnew(entity: Y.Map<unknown>, parts: readonly DescriptionPart[]): boolean {
-	const now = readDescription(entity.get(ENTITY_KEYS.description)) ?? [];
+/**
+ * Describes the world itself, as `describeEntity` describes one of its things: one undo step, and none
+ * where it reads as it did.
+ */
+export function describeWorld(session: Session, description: readonly DescriptionPart[]): void {
+	const meta = metaMap(session.doc);
+	const parts = checkedDescription(description);
+	if (!describesAnew(meta, parts)) return;
+	session.doc.transact(() => writeDescription(meta, parts), session.origin);
+}
+
+/** Whether a checked description reads otherwise than the one now in an entity's record, or in the world's metadata. */
+export function describesAnew(record: Y.Map<unknown>, parts: readonly DescriptionPart[]): boolean {
+	const now = readDescription(record.get(ENTITY_KEYS.description)) ?? [];
 	return JSON.stringify(now) !== JSON.stringify(parts);
 }
 
-/** Writes a checked description, inside a transaction the caller holds. */
-export function writeDescription(entity: Y.Map<unknown>, parts: readonly DescriptionPart[]): void {
-	if (parts.length === 0) entity.delete(ENTITY_KEYS.description);
-	else entity.set(ENTITY_KEYS.description, [...parts]);
+/** Writes a checked description into such a record, inside a transaction the caller holds. */
+export function writeDescription(record: Y.Map<unknown>, parts: readonly DescriptionPart[]): void {
+	if (parts.length === 0) record.delete(ENTITY_KEYS.description);
+	else record.set(ENTITY_KEYS.description, [...parts]);
 }
 
 /** Points an entity's name at another place: its seed moves, its type stays. */
@@ -573,20 +584,23 @@ function mentionsOf(doc: Y.Doc, id: string): [Y.Map<unknown>, DescriptionPart[]]
 	const name = entityName(doc, id);
 	if (name === undefined) return [];
 	const mentioning: [Y.Map<unknown>, DescriptionPart[]][] = [];
-	entitiesMap(doc).forEach((other) => {
-		if (!(other instanceof Y.Map)) return;
-		const description = readDescription(other.get(ENTITY_KEYS.description));
+	const look = (record: Y.Map<unknown>) => {
+		const description = readDescription(record.get(ENTITY_KEYS.description));
 		if (
 			!description?.some((part) => 'mention' in part && part.mention === id && part.name !== name)
-		) {
+		)
 			return;
-		}
 		mentioning.push([
-			other,
+			record,
 			description.map((part) =>
 				'mention' in part && part.mention === id ? { ...part, name } : part,
 			),
 		]);
+	};
+	// The world's own description may mention it too.
+	look(metaMap(doc));
+	entitiesMap(doc).forEach((other) => {
+		if (other instanceof Y.Map) look(other);
 	});
 	return mentioning;
 }

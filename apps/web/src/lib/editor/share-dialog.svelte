@@ -48,11 +48,14 @@
 		sharing,
 		marks,
 		selfId,
+		worldWords = '',
 		onleft,
 	}: {
 		open?: boolean;
 		worldName: string;
 		sharing: WorldSharing;
+		/** The world's own description in plain words (PLAN D164): what the gallery's starts from. */
+		worldWords?: string;
 		marks?: WorldMarks;
 		selfId: string;
 		/** The person left the world from here. */
@@ -64,8 +67,8 @@
 	const INVITE_ROLES: InviteRole[] = ['editor', 'viewer'];
 	/** What each visibility lets other people see. */
 	const SAYS: Partial<Record<Visibility, string>> = {
-		link: 'Anyone with the link can view this world and the descriptions of its places, even without an account.',
-		listed: 'Anyone can view this world and the descriptions of its places, even without an account.',
+		link: 'Anyone with the link can view this world and its descriptions, even without an account.',
+		listed: 'Anyone can view this world and its descriptions, even without an account.',
 	};
 
 	$effect(() => {
@@ -111,7 +114,7 @@
 	function chooseVisibility(value: Visibility) {
 		if (value === 'listed' && visibility !== 'listed') {
 			listedName = accountSession.account?.displayName ?? '';
-			listedDescription = sharing.description;
+			listedDescription = sharing.description || worldWords.slice(0, WORLD_DESCRIPTION_MAX_LENGTH);
 			listing = true;
 			return;
 		}

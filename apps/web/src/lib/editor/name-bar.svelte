@@ -66,7 +66,7 @@
 	const resetLabel = $derived(reset === 'reach' ? 'Default reach' : 'Default placement');
 </script>
 
-{#if entity && over}
+{#if entity && over && !editor.barsWait}
 	<div
 		role="toolbar"
 		aria-label={`Name of the ${noun}`}

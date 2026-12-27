@@ -212,6 +212,36 @@ export function viewAcross(view: View, before: Bounds, after: Bounds, viewport: 
 	);
 }
 
+/** A point as the bounds of nothing else. */
+export const boundsAt = ({ x, y }: Point): Bounds => ({ minX: x, minY: y, maxX: x, maxY: y });
+
+/** The bounds of every point of some rings or lines. Nothing for none. */
+export function boundsRound(rings: readonly ArrayLike<number>[]): Bounds | undefined {
+	let bounds: Bounds | undefined;
+	for (const ring of rings) {
+		for (let i = 0; i + 1 < ring.length; i += 2) {
+			const [x, y] = [ring[i] as number, ring[i + 1] as number];
+			bounds ??= boundsAt({ x, y });
+			bounds.minX = Math.min(bounds.minX, x);
+			bounds.maxX = Math.max(bounds.maxX, x);
+			bounds.minY = Math.min(bounds.minY, y);
+			bounds.maxY = Math.max(bounds.maxY, y);
+		}
+	}
+	return bounds;
+}
+
+/** The part of some bounds that lies within others. Where none does, the bounds as they are. */
+export function withinBounds(bounds: Bounds, within: Bounds): Bounds {
+	const part = {
+		minX: Math.max(bounds.minX, within.minX),
+		minY: Math.max(bounds.minY, within.minY),
+		maxX: Math.min(bounds.maxX, within.maxX),
+		maxY: Math.min(bounds.maxY, within.maxY),
+	};
+	return part.minX < part.maxX && part.minY < part.maxY ? part : bounds;
+}
+
 export function contains(bounds: Bounds, point: Point): boolean {
 	return (
 		point.x >= bounds.minX &&

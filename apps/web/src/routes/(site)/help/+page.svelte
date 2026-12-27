@@ -134,7 +134,11 @@
 		<p>
 			In Places, click a place on the map and type its name. The Outline, at the right, lists every name. Sort, in its
 			header, lists them by category, by name or by distance from the middle of the view. Click a row to select its name,
-			and double-click it to bring the name to the middle of the view.
+			and double-click it to go to it on the map.
+		</p>
+		<p>
+			Press <ShortcutHint binding={SHORTCUTS.find} /> and type part of a name to find it from anywhere. Realms, rivers and
+			roads are shown whole, and a village is shown with the places around it.
 		</p>
 		<p>
 			Every name has Details, a page beside the Outline with a description and facts such as its population or its
@@ -143,7 +147,11 @@
 			to change the name as well, or to make a village a town or a road a trail.
 		</p>
 		<p>
-			In a description, type @ to mention another name on the map: the mention links to that name’s Details. Write
+			The world has Details of its own. Click its name in the top bar to read its description, see its realms and find
+			facts such as its land area. Press Edit to change its name, subtitle or description.
+		</p>
+		<p>
+			In a description, type @ to mention a name on the map: the mention links to that name’s Details. Write
 			<code>**bold**</code>, <code>*italic*</code>, a line starting with <code>-</code> for a list and one starting with
 			<code>##</code> for a heading.
 		</p>
@@ -156,7 +164,6 @@
 			not fit on the map, duplicate names, large things with no name and empty Details. Next and Previous move between
 			issues, and Filter shows one kind.
 		</p>
-		<p>Find, at <ShortcutHint binding={SHORTCUTS.find} />, finds a name and brings it into view, close enough to read.</p>
 	</PolicySection>
 
 	<PolicySection id="style" title="Style">
@@ -205,8 +212,8 @@
 		</p>
 		<p>Everyone in a world sees each change as it is made, and where the others are pointing.</p>
 		<p>
-			Set Visibility to Link to let anyone with the link view the world and the descriptions of its places, even without
-			an account. Set it to Gallery to list the world in the <a href="/gallery">gallery</a> as well.
+			Set Visibility to Link to let anyone with the link view the world and its descriptions, even without an account.
+			Set it to Gallery to list the world in the <a href="/gallery">gallery</a> as well.
 		</p>
 		<p>The people you invite can view or edit for free.</p>
 		<p>

@@ -1066,9 +1066,10 @@ test('finds a name by typing part of it, from its key or the top bar, and goes t
 	const row = outlineRow(page, 'Greywood');
 	await expect(row).not.toHaveAttribute('aria-current', 'true');
 
-	// Its key opens the field ready to type in; the name chosen is selected.
+	// Its key opens the field ready to type in, from a text field too; the name chosen is selected.
 	const field = page.getByPlaceholder('Type part of a name');
-	await page.keyboard.press('ControlOrMeta+k');
+	await page.getByRole('button', { name: 'Search outline' }).click();
+	await page.keyboard.press('ControlOrMeta+f');
 	await expect(field).toBeFocused();
 	await page.keyboard.type('grey');
 	await expect(page.getByRole('option', { name: /^Greywood/ })).toBeVisible();

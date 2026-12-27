@@ -111,3 +111,15 @@ export function formatDistance(meters: number, units: DistanceUnits): string {
 	if (meters < METERS_PER_KM) return `${whole.format(meters)} m`;
 	return writtenIn(meters / METERS_PER_KM, 'km');
 }
+
+const MILLION = 1_000_000;
+const threeFigures = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
+
+/** "850 km²", "12,400 km²", "5.16 million km²"; "1.99 million sq mi": an area to three figures. */
+export function formatArea(squareMeters: number, units: DistanceUnits): string {
+	const [side, unit] = units === 'mi' ? [METERS_PER_MILE, 'sq mi'] : [METERS_PER_KM, 'km²'];
+	const area = squareMeters / (side * side);
+	return area < MILLION
+		? `${threeFigures.format(area)} ${unit}`
+		: `${threeFigures.format(area / MILLION)} million ${unit}`;
+}

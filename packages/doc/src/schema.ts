@@ -69,6 +69,8 @@ export const WorldMetaSchema = z.looseObject({
 	pieceLook: z.unknown().optional(),
 	/** What is shown on the sheet a print is laid on, read on its own (`readSheet`). */
 	sheet: z.unknown().optional(),
+	/** What the world says of itself, which may mention named things, read on its own (`readDescription`). */
+	description: z.unknown().optional(),
 });
 export type WorldMeta = z.infer<typeof WorldMetaSchema>;
 

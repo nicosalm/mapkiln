@@ -146,6 +146,8 @@ export interface WorldRead {
 	typeface: Typeface;
 	/** What is shown on the sheet a print is laid on (PLAN M6): nothing where the world says nothing. */
 	sheet: SheetPart[];
+	/** What the world says of itself in words of its own, which may mention named things (PLAN D164). */
+	description?: DescriptionPart[];
 	/** What the world has tuned for itself: setting id to value. */
 	settings: Record<string, number>;
 	/**
@@ -1238,6 +1240,9 @@ export function readWorld(doc: Y.Doc): WorldRead {
 		style: meta.defaultStyle,
 		typeface: isTypeface(meta.typeface) ? meta.typeface : DEFAULT_TYPEFACE,
 		sheet: part('sheet', [metaMap(doc)], () => readSheet(meta.sheet)),
+		description: part('description', [metaMap(doc)], (faults) =>
+			readDescription(meta.description, 'meta/description', faults),
+		),
 		settings: part('settings', [settingsMap(doc)], (faults) => readSettings(doc, faults)),
 		peaks: part('peaks', [patchesMap(doc)], (faults) => readPeakPatches(doc, faults)),
 		quarantined,

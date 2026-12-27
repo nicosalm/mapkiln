@@ -222,7 +222,7 @@
 				return;
 			}
 		}
-		if (event.key === 'Escape') {
+		if (event.key === 'Escape' && typed !== undefined) {
 			event.preventDefault();
 			event.stopPropagation();
 			typed = undefined;

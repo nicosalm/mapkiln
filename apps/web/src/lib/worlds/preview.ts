@@ -123,6 +123,27 @@ export function landInView(scene: Scene): Bounds | undefined {
 	return { minX, minY, maxX, maxY };
 }
 
+/** The picture of a world on its own page is at the most this many times as wide as it is tall. */
+const WIDEST_PAGE_PICTURE = 2;
+
+/**
+ * The part of the page a world's own page pictures (PLAN D164): all of its land, whatever its shape, with
+ * open sea added beside a land taller than it is wide, and above and below a long one. The whole world
+ * while there is no land.
+ */
+export function pagePictureBounds(scene: Scene): Bounds {
+	const { minX, minY, maxX, maxY } = landInView(scene) ?? scene.extent;
+	const width = Math.max(maxX - minX, maxY - minY);
+	const height = Math.max(maxY - minY, width / WIDEST_PAGE_PICTURE);
+	const [middleX, middleY] = [(minX + maxX) / 2, (minY + maxY) / 2];
+	return {
+		minX: middleX - width / 2,
+		minY: middleY - height / 2,
+		maxX: middleX + width / 2,
+		maxY: middleY + height / 2,
+	};
+}
+
 /** The frame a world's picture puts round its land (`previewBounds`); nothing while there is no land. */
 function landFrame(scene: Scene): Bounds | undefined {
 	const land = landOf(scene);

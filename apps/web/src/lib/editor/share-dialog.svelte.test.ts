@@ -123,9 +123,7 @@ describe('share dialog', () => {
 			'Invite link',
 			'Public link',
 		]);
-		await expect
-			.element(page.getByText(/can view this world and the descriptions of its places/))
-			.toBeVisible();
+		await expect.element(page.getByText(/can view this world and its descriptions/)).toBeVisible();
 	});
 
 	it('asks an owner for a display name until one is saved', async () => {

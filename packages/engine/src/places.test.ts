@@ -8,6 +8,7 @@ import type { NamedArea } from './named-area';
 import {
 	type AreaHeld,
 	type EntitySeed,
+	landAreaM2,
 	type Nameable,
 	PLACES,
 	PlaceCache,
@@ -99,7 +100,7 @@ function placed(
 describe('where a name stands', () => {
 	it('holds on at its seed while its thing stands there', () => {
 		const places = placed(island());
-		expect(places.e_land).toEqual({
+		expect(places.e_land).toMatchObject({
 			id: 'e_land',
 			x: -100_000,
 			y: 200_000,
@@ -109,12 +110,67 @@ describe('where a name stands', () => {
 		expect(places.e_sea?.thing).toEqual({ type: 'water-body', body: 'sea' });
 		expect(places.e_range?.thing).toEqual({ type: 'relief', classId: 'mountains' });
 		expect(places.e_forest?.thing).toEqual({ type: 'cover-area', classId: 'forest' });
-		expect(places.e_river).toEqual({
+		expect(places.e_river).toMatchObject({
 			id: 'e_river',
 			x: -200_000,
 			y: 350_000,
 			thing: { type: 'watercourse' },
 		});
+	});
+
+	it('says what ground or water its thing covers, and how large that is', () => {
+		const places = placed(island());
+		/** A circle is a ring of straight sides, a little inside it, on whole units. */
+		const near = (value: number | undefined, wanted: number) =>
+			expect(Math.abs((value ?? 0) / wanted - 1)).toBeLessThan(0.01);
+		const boxOf = ({ x, y, radius }: typeof LAKE) => [
+			x - radius,
+			y - radius,
+			x + radius,
+			y + radius,
+		];
+		const discM2 = (radius: number) => Math.PI * radius ** 2;
+		for (const [id, circled] of [
+			['e_lake', LAKE],
+			['e_forest', FOREST],
+			['e_range', RANGE],
+		] as const) {
+			const { covers, areaM2 } = places[id] ?? {};
+			const box = [covers?.minX, covers?.minY, covers?.maxX, covers?.maxY];
+			for (const [k, edge] of boxOf(circled).entries())
+				expect(Math.abs((box[k] ?? 0) - edge)).toBeLessThan(circled.radius * 0.01);
+			near(areaM2, discM2(circled.radius));
+		}
+		// The lake is no part of the land it lies in.
+		near(places.e_land?.areaM2, discM2(ISLAND_M) - discM2(LAKE.radius));
+		near(places.e_land?.covers?.maxX, ISLAND_M);
+		// A river begins where its water does, and has a length in place of an area.
+		expect(places.e_river?.covers?.maxX).toBe(-100_000);
+		expect(places.e_river?.covers?.minX).toBeGreaterThan(-500_000);
+		near(places.e_river?.lengthM, -100_000 - (places.e_river?.covers?.minX ?? 0));
+		// Open water has no shore to end at: the box is that of the name's reach.
+		expect(places.e_sea?.covers?.minX).toBeLessThan(OPEN_SEA.x);
+		expect(places.e_sea?.areaM2).toBeUndefined();
+		near(landAreaM2(island().land, FRAME.quantumM), discM2(ISLAND_M) - discM2(LAKE.radius));
+	});
+
+	it('calls a named thing the largest only where no other, named or not, is larger', () => {
+		const largest = (parts: Partial<Nameable>) =>
+			Object.values(placed(island(parts)))
+				.filter((place) => place.largest)
+				.map(({ id }) => id);
+		// The only land, lake and river there are.
+		expect(largest({})).toEqual([]);
+		const shorter = courseAlong(-450_000, -300_000, -100_000);
+		const islet = circle(1_500_000, 0, LAKE.radius);
+		const land = less(union(circle(0, 0, ISLAND_M), islet), circle(LAKE.x, LAKE.y, LAKE.radius));
+		expect(largest({ land, courses: [shorter, courseAlong(350_000)] })).toEqual([
+			'e_land',
+			'e_river',
+		]);
+		const wider = union(circle(0, 0, ISLAND_M), circle(-2_000_000, 0, ISLAND_M * 1.5));
+		const longer = courseAlong(-450_000, -550_000, 300_000);
+		expect(largest({ land: wider, courses: [longer, courseAlong(350_000)] })).toEqual([]);
 	});
 
 	it('keeps a lake’s name when the lake is opened to the sea: it is the sea’s now', () => {
@@ -131,7 +187,7 @@ describe('where a name stands', () => {
 		const opened = island({
 			land: less(union(circle(0, 0, ISLAND_M)), circle(LAKE.x, LAKE.y, LAKE.radius), channel),
 		});
-		expect(placed(opened).e_lake).toEqual({
+		expect(placed(opened).e_lake).toMatchObject({
 			id: 'e_lake',
 			x: LAKE.x,
 			y: LAKE.y,
@@ -263,7 +319,7 @@ describe('where a name stands', () => {
 
 	it('holds a river by the nearest water within reach, and lets go when it dries up or strays', () => {
 		const shifted = island({ courses: [courseAlong(350_000 + NEAR_M * 0.5)] });
-		expect(placed(shifted).e_river).toEqual({
+		expect(placed(shifted).e_river).toMatchObject({
 			id: 'e_river',
 			x: -200_000,
 			y: 350_000 + NEAR_M * 0.5,
@@ -512,6 +568,17 @@ describe('zones among what is named', () => {
 		);
 	});
 
+	it('covers every part of its ground, however far apart, and is as large as they are together', () => {
+		const apart = zones(ground('z_two', WIDE, OFFSHORE));
+		const [two] = placesOf([], island({ zones: apart }), new PlaceCache());
+		const left = Math.min(WIDE.x - WIDE.radius, OFFSHORE.x - OFFSHORE.radius);
+		const right = Math.max(WIDE.x + WIDE.radius, OFFSHORE.x + OFFSHORE.radius);
+		expect(Math.abs((two?.covers?.minX ?? 0) - left)).toBeLessThan(WIDE.radius * 0.02);
+		expect(Math.abs((two?.covers?.maxX ?? 0) - right)).toBeLessThan(WIDE.radius * 0.02);
+		const wanted = Math.PI * (WIDE.radius ** 2 + OFFSHORE.radius ** 2);
+		expect(Math.abs((two?.areaM2 ?? 0) / wanted - 1)).toBeLessThan(0.02);
+	});
+
 	it('lies over water as over land', () => {
 		const cache = new PlaceCache();
 		placesOf([], island({ zones: zones(ground('z_offshore', OFFSHORE)) }), cache);
@@ -587,7 +654,7 @@ describe('zones among what is named', () => {
 		const PUT = { x: WIDE.x + 150_000, y: WIDE.y + 100_000 };
 		const cache = new PlaceCache();
 		const world = island({ zones: zones({ ...ground('z_wide', WIDE), stand: PUT }) });
-		expect(placesOf([], world, cache)).toEqual([{ id: 'z_wide', ...PUT, thing: AREA }]);
+		expect(placesOf([], world, cache)).toMatchObject([{ id: 'z_wide', ...PUT, thing: AREA }]);
 		expect(zonesShown(cache, 1_000)[0]).toMatchObject(PUT);
 		expect(thingsAt(cache, WIDE.x, WIDE.y, { ...pointing, only: 'zone' })[0]).toMatchObject({
 			x: WIDE.x,

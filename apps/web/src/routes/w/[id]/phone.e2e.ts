@@ -84,8 +84,8 @@ test('a world on a phone opens to view, its bar within the screen, with no notic
 	await expect(page.getByRole('button', { name: 'Export' })).toBeHidden();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
 	// Regression: the bar's other buttons left the world's name a letter or two.
-	const name = page.getByRole('banner').getByRole('heading', { level: 1 });
-	expect(await name.evaluate((heading) => heading.scrollWidth <= heading.clientWidth)).toBe(true);
+	const name = page.getByRole('banner').getByRole('heading', { level: 1 }).getByRole('button');
+	expect(await name.evaluate((words) => words.scrollWidth <= words.clientWidth)).toBe(true);
 });
 
 test('a pinch zooms the map about the fingers, not the page, and a finger pans it', async ({

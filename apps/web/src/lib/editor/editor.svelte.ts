@@ -3,6 +3,7 @@ import {
 	type DescriptionPart,
 	defineField,
 	describeEntity,
+	describeWorld,
 	drawRoute,
 	type FieldValue,
 	type Flag,
@@ -128,6 +129,8 @@ import {
 import { RemoteChange } from '@map/sync';
 import { DEFAULT_TYPEFACE, type FaceId, type FaceSet, type Typeface } from '@map/text';
 import type { Attachment } from 'svelte/attachments';
+import { sineInOut } from 'svelte/easing';
+import { Tween } from 'svelte/motion';
 import { devicePixelRatio } from 'svelte/reactivity/window';
 import { tellFailure } from '../errors/failures-told';
 import { notify } from '../notify';
@@ -152,6 +155,7 @@ import {
 	HOME_MAGNIFICATION,
 	METERS_PER_MM,
 	MOUSE_PRESSURE,
+	NAME_BAR_CLEARS_PX,
 	OUTLINE_STEP_PX,
 	OVERVIEW_BELOW_MAGNIFICATION,
 	POINT_HIT_MIN_PX,
@@ -172,6 +176,8 @@ import { type Kind, kindAs } from './details';
 import { EdgeEditing } from './edge-editing.svelte';
 import type { Engine } from './engine-client';
 import { type FlagLook, sameLook } from './flags';
+import { flightBetween, shareOfLongest } from './flight';
+import { type Subject, viewOfSubject } from './framing';
 import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
@@ -217,6 +223,8 @@ import {
 } from './tools';
 import { StrokeTrail } from './trail.svelte';
 import {
+	boundsAt,
+	boundsRound,
 	centeredView,
 	clampMagnification,
 	clampToBounds,
@@ -235,6 +243,7 @@ import {
 	viewAbout,
 	viewAcross,
 	viewOf,
+	withinBounds,
 	worldToScreen,
 	zoomAt,
 } from './view';
@@ -430,6 +439,17 @@ export type Naming =
 	/** A road with no name yet, by its feature's id. */
 	| { route: string };
 
+/** What `detailsId` holds while the world's own Details are open. No named thing has this id. */
+export const WORLD_DETAILS = 'world';
+/** What is written in the world's Details. */
+export type WorldField = 'name' | 'subtitle' | 'description';
+
+/** The world's Details as they may be edited where the world is: what the document holds of them. */
+export interface WorldChange {
+	subtitle?: string;
+	description?: readonly DescriptionPart[];
+}
+
 const ERASE_LABEL = 'Erase';
 const ERASE_HINTS: Record<AreaLayerId, string> = {
 	relief: 'Erase mountains, hills and other relief. The land stays.',
@@ -543,6 +563,10 @@ export class Editor {
 	weather = $state.raw<Bounds>();
 	/** The line under the world's name on its sheet, as the world says it: empty for none. */
 	subtitle = $state('');
+	/** What the world says of itself, which may mention named things (PLAN D164): nothing where it says nothing. */
+	description = $state.raw<DescriptionPart[]>();
+	/** How much of the world is land, in square meters, as the latest scene has it. */
+	landM2 = $state(0);
 	readonly edges: EdgeEditing;
 	readonly frame: { quantumM: number; seed: number };
 	readonly content: ContentPack;
@@ -656,7 +680,7 @@ export class Editor {
 	entities = $state.raw<NamedEntity[]>([]);
 	/** The fields the world defines for itself, beside those its pack offers (PLAN D139). */
 	customFields = $state.raw<CustomField[]>([]);
-	/** The named thing whose Details are open beside the outline: none while they are shut. */
+	/** The named thing whose Details are open beside the outline, or `WORLD_DETAILS`: none while they are shut. */
 	detailsId = $state<string | undefined>();
 	/** Whether the open Details are being edited. */
 	detailsEdited = $state(false);
@@ -668,6 +692,8 @@ export class Editor {
 	detailsAsked = $state.raw<(() => void) | undefined>();
 	/** The thing whose Details were opened to be written in: they open in editing, then this clears. */
 	detailsEditAsked = $state<string | undefined>();
+	/** What the world's Details were opened to have written: the keyboard starts there. */
+	worldFieldAsked: WorldField = 'description';
 	/** What the world says of each name's label beside its style, by entity id (PLAN D85). */
 	labels = $state.raw<LabelOverrides>({});
 	/** What the world says of its peaks beside what the terrain makes of them, by peak id. */
@@ -758,6 +784,17 @@ export class Editor {
 	#crowdedAsked = 0;
 	/** The named thing that is selected. */
 	selectedId = $state<string>();
+	/** What the map was last taken to by its name, a name's id or a route's. Forgotten once the map is pressed. */
+	#foundId = $state<string>();
+	/**
+	 * Whether what is selected is shown: in a stage with a tool that points at things, and in any other
+	 * where it was just found.
+	 */
+	readonly showsSelected: boolean = $derived(
+		stagePoints(this.#stage) ||
+			(this.#foundId !== undefined &&
+				(this.#foundId === this.selectedId || this.#foundId === this.selectedRouteId)),
+	);
 	/** The outline of what is selected, as the engine last gave it. */
 	selectedFound = $state.raw<FoundHere>();
 	/** What is under the pointer, while pointing names things. */
@@ -794,14 +831,19 @@ export class Editor {
 		return this.#outlineOpen;
 	}
 	set outlineOpen(open: boolean) {
-		if (!open && this.detailsId !== undefined && this.detailsUnsaved) {
+		const shutsDetails = !open && this.detailsId !== undefined && !this.worldDetailsOpen;
+		if (shutsDetails && this.detailsUnsaved) {
 			this.detailsAsked = () => {
 				this.outlineOpen = false;
 			};
 			return;
 		}
 		this.#outlineOpen = open;
-		if (!open) this.detailsId = undefined;
+		if (shutsDetails) this.#showDetails(undefined);
+	}
+	/** Whether the Details open are the world's own, which need no outline beside them. */
+	get worldDetailsOpen(): boolean {
+		return this.detailsId === WORLD_DETAILS;
 	}
 	/**
 	 * Whether the editor's tools fit the screen. A phone's does not, and there the world is only
@@ -845,7 +887,26 @@ export class Editor {
 	 * draws routes, whose band is room to find a way in.
 	 */
 	#brushPx = $state({ paints: BRUSH_DEFAULT_PX, draws: ROUTE_BRUSH_DEFAULT_PX });
-	view = $state.raw<View>({ centerX: 0, centerY: 0, magnification: HOME_MAGNIFICATION });
+	readonly #camera = new Tween<View>({
+		centerX: 0,
+		centerY: 0,
+		magnification: HOME_MAGNIFICATION,
+	});
+	/** Where the map is looked at. Setting it moves the map at once, and ends a flight under way. */
+	get view(): View {
+		return this.#camera.current;
+	}
+	set view(view: View) {
+		void this.#camera.set(view, { duration: 0 });
+	}
+	/** Whether the map is on its way somewhere it was taken (`flyTo`). */
+	get flying(): boolean {
+		return this.#camera.current !== this.#camera.target;
+	}
+	/** How long the longest flight takes, in milliseconds. The canvas gives it. Without one the map moves at once. */
+	longestFlightMs: () => number = () => 0;
+	/** Takes a picture of part of the map, this many pixels wide. The canvas gives it, once it can draw the map. */
+	takePicture = $state.raw<(part: Bounds, widthPx: number) => HTMLCanvasElement>();
 	viewport = $state.raw<Viewport>(UNMEASURED);
 	/** How large the map is shown. A value of its own, so panning changes nothing that reads it. */
 	readonly pixelsPerMeter: number = $derived(pixelsPerMeter(this.view, this.bounds, this.viewport));
@@ -1156,12 +1217,13 @@ export class Editor {
 
 	/**
 	 * Whether going to a stage waits on the discard prompt: a stage with no outline shuts Details,
-	 * and one where nothing is edited ends their editing. Edits that can no longer be
-	 * saved are not asked about.
+	 * unless they are the world's, and one where nothing is edited ends their editing. Edits that can no
+	 * longer be saved are not asked about.
 	 */
 	#asksToLeaveFor(stage: StageId, goes: () => void): boolean {
 		const { outline, viewOnly } = stageById(stage);
-		if ((outline && !viewOnly) || !this.detailsUnsaved || !this.canEdit) return false;
+		const goesOn = (outline || this.worldDetailsOpen) && !viewOnly;
+		if (goesOn || !this.detailsUnsaved || !this.canEdit) return false;
 		this.detailsAsked = goes;
 		return true;
 	}
@@ -1169,7 +1231,7 @@ export class Editor {
 	private enter(stage: StageId): void {
 		this.#asked += 1;
 		this.#stage = stage;
-		if (!stageById(stage).outline) this.closeDetails();
+		if (!stageById(stage).outline && !this.worldDetailsOpen) this.closeDetails();
 		this.pointAt(undefined);
 		this.naming = undefined;
 		this.#founding = undefined;
@@ -1624,6 +1686,15 @@ export class Editor {
 		if (this.entity(id)) this.#toDetails(id, edit && this.canEdit);
 	}
 
+	/**
+	 * Opens the world's own Details (PLAN D164), in any stage. Opened to `edit` one of their fields, they start
+	 * in editing at it, where the world may be edited.
+	 */
+	openWorldDetails({ edit }: { edit?: WorldField } = {}): void {
+		this.worldFieldAsked = edit ?? 'description';
+		this.#toDetails(WORLD_DETAILS, edit !== undefined && this.canEdit);
+	}
+
 	/** A realm's flag, by the realm's id, where it has one. */
 	flagOf(id: string | undefined): FlagLook | undefined {
 		return id === undefined ? undefined : this.#flagLooks.get(id);
@@ -1703,9 +1774,9 @@ export class Editor {
 		};
 	}
 
-	/** Whether Details are open to be read: while they are, the arrows go through them. */
+	/** Whether a thing's Details are open to be read: while they are, the arrows go through them. */
 	get readsDetails(): boolean {
-		return this.detailsId !== undefined && !this.detailsEdited;
+		return this.detailsId !== undefined && !this.worldDetailsOpen && !this.detailsEdited;
 	}
 
 	/** Goes from the open Details to those of the next thing the outline lists, or the one before, round its ends. */
@@ -1735,7 +1806,8 @@ export class Editor {
 	 */
 	keepDetails(): void {
 		this.detailsAsked = undefined;
-		if (this.detailsId !== undefined) this.#selectDetailed(this.detailsId);
+		if (this.worldDetailsOpen) this.select(undefined);
+		else if (this.detailsId !== undefined) this.#selectDetailed(this.detailsId);
 	}
 
 	/** Changes the Details shown, once any unsaved edits in the open ones are let go. */
@@ -1753,12 +1825,16 @@ export class Editor {
 
 	/**
 	 * Shows a thing's Details, or none: the outline beside them opens, and the thing is selected,
-	 * so the map, the outline and the Details tell of one thing.
+	 * so the map, the outline and the Details tell of one thing. From a stage with no outline, as when
+	 * the world's Details lead to a realm in Terrain, that means going to Places.
 	 */
 	#showDetails(to: string | undefined, edit = false): void {
 		this.detailsId = to;
+		this.detailsEdited = false;
+		this.detailsUnsaved = false;
 		this.detailsEditAsked = edit ? to : undefined;
-		if (to === undefined) return;
+		if (to === undefined || to === WORLD_DETAILS) return;
+		if (!stageById(this.#stage).outline) this.stage = 'places';
 		this.#outlineOpen = true;
 		this.#selectDetailed(to);
 	}
@@ -2352,7 +2428,7 @@ export class Editor {
 	 */
 	readonly chosenLabels: readonly HeldLabel[] = $derived.by(() => {
 		const id = this.selectedId ?? this.#selectedRoute?.entityId;
-		if (id === undefined || this.#inHand.includes(id) || !stagePoints(this.#stage)) return [];
+		if (id === undefined || this.#inHand.includes(id) || !this.showsSelected) return [];
 		const own = ({ provenance }: LabelItem) => provenance[0] === id;
 		const shown = this.shownLabels.filter(own);
 		const labels = shown.length > 0 ? shown : (this.scene?.labels ?? []).filter(own);
@@ -2457,37 +2533,87 @@ export class Editor {
 		this.naming = undefined;
 		this.#founding = undefined;
 		if (id === undefined) this.selectedFound = undefined;
-		// Open Details follow what is selected: another named thing's are shown in their place.
-		if (id !== undefined && this.detailsId !== undefined && id !== this.detailsId)
-			this.openDetails(id);
+		else this.#followSelected(id);
+	}
+
+	/**
+	 * Open Details follow what is selected: another named thing's are shown in their place. A stage with no
+	 * outline has room for the world's alone, which close so that the thing can be seen.
+	 */
+	#followSelected(id: string): void {
+		if (this.detailsId === undefined || id === this.detailsId) return;
+		if (stageById(this.#stage).outline) this.openDetails(id);
+		else this.closeDetails();
 	}
 
 	/** The part of the page the canvas shows beside an open panel. */
 	get pageShown(): Bounds {
-		return this.#pageWithin(0);
+		return this.#pageWithin(0, this.view);
 	}
 
-	/** The same less a margin: what is drawn inside it is in view. */
+	/** The part it shows, or will once a flight under way has landed, less a margin: what lies inside is in view. */
 	private get pageInView(): Bounds {
-		return this.#pageWithin(REVEAL_MARGIN_PX);
+		return this.#pageWithin(REVEAL_MARGIN_PX, this.#camera.target);
 	}
 
-	#pageWithin(marginPx: number): Bounds {
+	#pageWithin(marginPx: number, view: View): Bounds {
 		const { widthPx, heightPx } = clearOf(this.viewport);
 		const margin = Math.min(marginPx, widthPx / 2, heightPx / 2);
-		const from = screenToWorld({ x: margin, y: margin }, this.view, this.bounds, this.viewport);
+		const from = screenToWorld({ x: margin, y: margin }, view, this.bounds, this.viewport);
 		const to = screenToWorld(
 			{ x: widthPx - margin, y: heightPx - margin },
-			this.view,
+			view,
 			this.bounds,
 			this.viewport,
 		);
 		return { minX: from.x, minY: from.y, maxX: to.x, maxY: to.y };
 	}
 
-	/** Puts a point of the page in the middle of the canvas beside an open panel. */
-	private centerOn(page: Point, magnification = this.view.magnification): void {
-		this.view = viewAbout(page, magnification, this.bounds, this.viewport);
+	/**
+	 * Takes the map to another view (PLAN D163). It flies there, so that where it goes can be followed, or
+	 * is there at once for someone who prefers less motion. Setting `view` ends the flight.
+	 */
+	private flyTo(goal: View): void {
+		const acrossM = this.viewport.widthPx / fitPixelsPerMeter(this.bounds, this.viewport);
+		void this.#camera.set(goal, {
+			duration: this.longestFlightMs() * shareOfLongest(flightBetween(this.view, goal, acrossM)),
+			easing: sineInOut,
+			interpolate: (from) => flightBetween(from, goal, acrossM).at,
+		});
+	}
+
+	/** The map was pressed: a flight ends where it is, and what was found is pointed out no longer. */
+	mapPressed(): void {
+		if (this.flying) this.view = this.#camera.current;
+		this.#foundId = undefined;
+		this.mapTouched();
+	}
+
+	/** Whether something was looked up and nobody has reached for the map since. */
+	#lookedUp = $state(false);
+	/**
+	 * Whether the bar over what is selected keeps away. It would hide what lies round a thing just looked
+	 * up, and could not be pressed while the map flies.
+	 */
+	get barsWait(): boolean {
+		return this.flying || this.#lookedUp;
+	}
+
+	/** The pointer moved over the map, or a key was pressed on it. */
+	mapTouched(): void {
+		this.#lookedUp = false;
+	}
+
+	/** Selects what a name names and takes the map to it, to be looked at. */
+	lookUp(id: string): void {
+		this.centerNamed(id);
+		this.#lookedUp = true;
+	}
+
+	/** Puts a point of the page in the middle of the canvas beside an open panel, as close as the map is now. */
+	private centerOn(page: Point): void {
+		const { magnification } = this.#camera.target;
+		this.flyTo(viewAbout(page, magnification, this.bounds, this.viewport));
 	}
 
 	/** Moves the map no farther than brings a point of the page into view. */
@@ -2496,11 +2622,23 @@ export class Editor {
 		const byX = page.x - Math.min(maxX, Math.max(minX, page.x));
 		const byY = page.y - Math.min(maxY, Math.max(minY, page.y));
 		if (byX === 0 && byY === 0) return;
-		const { centerX, centerY } = this.view;
-		this.view = clampToBounds(
-			{ ...this.view, centerX: centerX + byX, centerY: centerY + byY },
-			this.bounds,
+		const { target } = this.#camera;
+		this.flyTo(
+			clampToBounds(
+				{ ...target, centerX: target.centerX + byX, centerY: target.centerY + byY },
+				this.bounds,
+			),
 		);
+	}
+
+	/** Takes the map to where it shows something best (`viewOfSubject`): all of it, with the names nearest to it. */
+	private showBest(subject: Subject, exceptId?: string): void {
+		const names = this.entities.flatMap((entity) =>
+			entity.id === exceptId || this.isUnplaced(entity) || this.isOutsideWorld(entity)
+				? []
+				: [this.pageOf(this.standing(entity))],
+		);
+		this.flyTo(viewOfSubject(subject, names, this.bounds, this.viewport));
 	}
 
 	/**
@@ -2524,9 +2662,8 @@ export class Editor {
 	}
 
 	/**
-	 * Selects what a name names and puts it in the middle of the canvas, as finding a name does:
-	 * a settlement or a site by its mark, a road by the middle of its line, anything else by the
-	 * middle of its name where the map sets it, or where it stands where the map sets none.
+	 * Selects what a name names and takes the map to it, as finding a name does: a place by its mark, and
+	 * anything else by all the ground or the line it covers.
 	 */
 	centerNamed(id: string): void {
 		const entity = this.entity(id);
@@ -2537,29 +2674,15 @@ export class Editor {
 			return;
 		}
 		this.select(id);
-		const label = this.nameLabel(id);
-		const page =
-			label && !isPoint(entity.type) ? this.labelPage(label) : this.pageOf(this.standing(entity));
-		this.centerOn(page, this.#readableMagnification(label));
-	}
-
-	/**
-	 * How close to go to a place whose name was found: close enough to read it, and the names
-	 * round it, or no closer than now where it can be read already.
-	 */
-	#readableMagnification(label: LabelItem | undefined): number {
-		const { magnification } = this.view;
-		const shown = label !== undefined && this.shownLabels.includes(label);
-		if (shown && this.#readable(label) === label) return magnification;
-		return Math.max(magnification, homeMagnification(this.bounds, this.viewport));
-	}
-
-	/** Selects what a name names and brings it into view: a road's name by its road. */
-	revealNamed(id: string): void {
-		const entity = this.entity(id);
-		const road = entity && isLine(entity.type) ? this.routeNamed(id) : undefined;
-		if (road) this.revealRoute(road.id);
-		else this.reveal(id);
+		this.#foundId = id;
+		const covers = this.places.get(id)?.covers;
+		if (covers) {
+			this.showBest({ covers: withinBounds(covers, this.bounds) }, id);
+			return;
+		}
+		const namePt = this.sceneStyle.labels.points[this.kindOf(entity).classId ?? '']?.sizePt;
+		const at = this.pieces.footAt(id) ?? this.pageOf(this.standing(entity));
+		this.showBest({ covers: boundsAt(at), ...(namePt ? { namePt } : {}) }, id);
 	}
 
 	/**
@@ -3125,7 +3248,8 @@ export class Editor {
 
 	/**
 	 * Where on the canvas the bar over a name stands, in pixels: the middle across, and the top
-	 * and bottom of its label where the map sets one, else of where it stands.
+	 * and bottom of its label where the map sets one, else of where it stands. The mark of a place, and a
+	 * lake or an island small enough to be hidden by the bar, lie between the two as well.
 	 */
 	nameBarAt(entity: NamedEntity): { x: number; top: number; bottom: number } {
 		const piece = this.pieces.extentOf(entity.id);
@@ -3145,14 +3269,28 @@ export class Editor {
 			const flag = this.overviewShown
 				? this.overviewFlags.find(({ id }) => id === entity.id)?.box
 				: undefined;
+			const clearOfAll = [box, flag, this.#smallBox(entity)].filter((each) => each !== undefined);
 			const x = (box.minX + box.maxX) * HALF;
-			const top = this.onCanvas({ x, y: Math.min(box.minY, flag?.minY ?? box.minY) });
-			const bottom = this.onCanvas({ x, y: Math.max(box.maxY, flag?.maxY ?? box.maxY) });
+			const top = this.onCanvas({ x, y: Math.min(...clearOfAll.map(({ minY }) => minY)) });
+			const bottom = this.onCanvas({ x, y: Math.max(...clearOfAll.map(({ maxY }) => maxY)) });
 			return { x: top.x, top: top.y, bottom: bottom.y };
 		}
 		const at = this.screenOf(this.standing(entity));
 		const reachPx = (this.tagOffsetM(entity) ?? 0) * this.pixelsPerMeter;
 		return { x: at.x, top: at.y - reachPx, bottom: at.y + reachPx };
+	}
+
+	/** The box round what a name names, on the page, where the bar over the name could hide it: a mark, a small area. */
+	#smallBox(entity: NamedEntity): Bounds | undefined {
+		const mark = this.markOf(entity.id);
+		if (mark) {
+			const { x, y } = this.markPage(mark);
+			const reachM = markReachM(mark) + POINT_OUTLINE_GAP_PX / this.pixelsPerMeter;
+			return { minX: x - reachM, minY: y - reachM, maxX: x + reachM, maxY: y + reachM };
+		}
+		const covers = this.places.get(entity.id)?.covers;
+		const small = covers && (covers.maxY - covers.minY) * this.pixelsPerMeter <= NAME_BAR_CLEARS_PX;
+		return small ? covers : undefined;
 	}
 
 	/**
@@ -3362,10 +3500,13 @@ export class Editor {
 		const found = await this.#engine.pick(this.world.summary.id, x, y, this.pointing(thing.type));
 		if (asked !== this.#asked) return;
 		const candidates = found.filter((each) => each.entityId === undefined && isNameable(each));
-		if (candidates.length === 0) return;
+		const [first] = candidates;
+		if (!first) return;
 		this.select(undefined);
 		this.naming = { candidates, chosen: 0 };
-		this.centerOn(this.pageOf({ x, y }));
+		this.showBest({
+			covers: boundsRound([...first.rings, ...first.lines]) ?? boundsAt(this.pageOf({ x, y })),
+		});
 	}
 
 	/**
@@ -3687,9 +3828,9 @@ export class Editor {
 		this.select(undefined);
 		if (id === undefined || !this.#routeById.has(id)) return;
 		this.selectedRouteId = id;
-		// Open Details follow a road selected, where the road has a name of its own.
+		// A road has Details where it has a name of its own.
 		const named = this.routeListing(id)?.entityId;
-		if (named !== undefined && this.detailsId !== undefined) this.openDetails(named);
+		if (named !== undefined) this.#followSelected(named);
 	}
 
 	/** Selects a route and brings it into view. */
@@ -3702,12 +3843,15 @@ export class Editor {
 		this.centerOn(this.routeMiddle(route));
 	}
 
-	/** Selects a route and puts the middle of its line in the middle of the canvas. */
+	/** Selects a route and takes the map to all of its line. */
 	centerRoute(id: string): void {
 		const route = this.#routeById.get(id);
 		if (!route) return;
 		this.selectRoute(id);
-		this.centerOn(this.routeMiddle(route));
+		this.#foundId = id;
+		const drawn = this.#drawnRoutes.find((each) => each.id === id);
+		const covers = drawn?.bounds ?? boundsAt(this.routeMiddle(route));
+		this.showBest({ covers }, route.entityId);
 	}
 
 	/** The middle of a route on the page, by its id: where the outline measures it from. */
@@ -4117,8 +4261,9 @@ export class Editor {
 		this.zoomBy(1 / ZOOM_STEP);
 	}
 
+	/** Shows the whole world. */
 	fitWorld(): void {
-		this.view = viewOf(this.bounds, this.bounds, this.viewport);
+		this.flyTo(viewOf(this.bounds, this.bounds, this.viewport));
 	}
 
 	/** The faces labels are set in, once read: what tells a label too small to read, and so not drawn. */
@@ -4136,11 +4281,11 @@ export class Editor {
 	 * world fitted to the canvas is fitted again, so its edges stay in sight beside the panel.
 	 */
 	resize(viewport: Viewport): void {
-		const wasFitted = isFitted(this.view, this.bounds, this.viewport);
+		const wasFitted = isFitted(this.#camera.target, this.bounds, this.viewport);
 		this.viewport = viewport;
-		const refit = wasFitted && !isFitted(this.view, this.bounds, viewport);
+		const refit = wasFitted && !isFitted(this.#camera.target, this.bounds, viewport);
 		if (refit || this.view.magnification < leastMagnification(this.bounds, viewport)) {
-			this.fitWorld();
+			this.view = viewOf(this.bounds, this.bounds, viewport);
 		}
 		this.openCloser();
 		this.frameLand();
@@ -4150,7 +4295,8 @@ export class Editor {
 	private openCloser(): void {
 		if (!this.#landUnseen || this.view !== this.#home) return;
 		const { centerX, centerY } = centeredView(this.bounds);
-		this.centerOn({ x: centerX, y: centerY }, homeMagnification(this.bounds, this.viewport));
+		const magnification = homeMagnification(this.bounds, this.viewport);
+		this.view = viewAbout({ x: centerX, y: centerY }, magnification, this.bounds, this.viewport);
 		this.#home = this.view;
 	}
 
@@ -4307,6 +4453,35 @@ export class Editor {
 	}
 
 	/**
+	 * Saves what the world's Details were edited to, as one undo step. What is left out stays as it is.
+	 * Says whether it was saved.
+	 */
+	saveWorldDetails({ subtitle, description }: WorldChange): boolean {
+		if (!this.canEdit) return false;
+		const { session } = this.world;
+		try {
+			session.doc.transact(() => {
+				// Checked first: a description that does not fit leaves the subtitle as it was.
+				if (description) describeWorld(session, description);
+				if (subtitle !== undefined && subtitle.trim() !== this.subtitle) this.setSubtitle(subtitle);
+			}, session.origin);
+			return true;
+		} catch (error) {
+			if (error instanceof InvalidCommandError) return false;
+			throw error;
+		}
+	}
+
+	/** The latitudes the world runs between, in degrees, from its north edge to its south. */
+	get latitudes(): { north: number; south: number } {
+		const { climate } = worldConfig(this.style, this.settings);
+		return {
+			north: latitudeAt(this.bounds.minY, climate, this.bounds),
+			south: latitudeAt(this.bounds.maxY, climate, this.bounds),
+		};
+	}
+
+	/**
 	 * Shows these parts of the sheet a print is laid on, and no other: one undo step. The sheet
 	 * lies round the whole world, so a part turned on fits the world to the canvas, where it is
 	 * seen.
@@ -4320,11 +4495,12 @@ export class Editor {
 
 	/** Shows a derived map: the scene, the ground under the pointer, and where names stand. */
 	private show(
-		{ scene, places, routes, crowdedOut, underRealms }: Derived,
+		{ scene, places, routes, landM2, crowdedOut, underRealms }: Derived,
 		style: StylePack,
 		revision: number,
 	): void {
 		this.scene = scene;
+		this.landM2 = landM2;
 		this.crowdedOut = new Set(crowdedOut);
 		this.#underRealms = new Set(underRealms);
 		this.sceneStyle = style;
@@ -4366,6 +4542,7 @@ export class Editor {
 			settings,
 			quarantined,
 			customFields,
+			description,
 		} = readWorld(this.world.doc);
 		if (quarantined.length > 0 && quarantined.length !== this.quarantined) {
 			console.warn('Skipped unreadable map records', quarantined);
@@ -4393,7 +4570,7 @@ export class Editor {
 		const named = (id: string | undefined) => entities.some((entity) => entity.id === id);
 		if (this.selectedId !== undefined && !named(this.selectedId)) this.select(undefined);
 		if (!named(this.placingId)) this.placingId = undefined;
-		if (!named(this.detailsId)) this.detailsId = undefined;
+		if (!this.worldDetailsOpen && !named(this.detailsId)) this.detailsId = undefined;
 		if (this.nameHold && !named(this.nameHold.id)) this.nameHold = undefined;
 		if (this.movingId !== undefined && !named(this.movingId)) this.cancelMoving();
 		this.#settling = this.#settling.filter(({ ghost }) => named(ghost.moving));
@@ -4416,6 +4593,7 @@ export class Editor {
 		this.units = meta.units;
 		this.weather = meta.weather;
 		this.subtitle = meta.subtitle ?? '';
+		this.description = description;
 		this.syncUndoState();
 		this.revision += 1;
 		// A map prepared of this very state is the map: there is nothing to wait for.

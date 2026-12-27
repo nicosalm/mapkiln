@@ -8,7 +8,7 @@
 // pointer is over.
 
 import type { ClassId } from '@map/packs';
-import type { Ring } from '@map/scene';
+import type { Bounds, Ring } from '@map/scene';
 import { cosSin, Fingerprint } from '@map/shared';
 import { ClipType, FillRule, intersect, type Path64, type Paths64, type Rect64 } from 'clipper2-ts';
 import type { AreaShape } from './area-room';
@@ -102,6 +102,17 @@ export interface Placement {
 	thing?: Thing;
 	/** What a point feature stands on now, where it holds on to anything. */
 	on?: PointAnchor;
+	/**
+	 * The box round all the ground, or the water, that its thing covers, in world meters. On open
+	 * water, the box round the water its name reaches over. A point feature has none.
+	 */
+	covers?: Bounds;
+	/** How much ground or water an area holds, in square meters. Open water has no shore to end at, and so no size. */
+	areaM2?: number;
+	/** How long a watercourse's water runs, in meters. */
+	lengthM?: number;
+	/** Whether it is the largest land, lake or polity, or the longest watercourse, of all there are, named or not. Left out for the only one. */
+	largest?: true;
 }
 
 /** Something a pointer is over. */
@@ -197,6 +208,9 @@ interface Hold {
 	y: number;
 	/** The ring a region is told by: a landmass's shore, a lake's, a painted area's edge. */
 	ring?: Path64;
+	/** The box round that ring, in world meters, and how much it holds, in square meters. */
+	ringBox?: Bounds;
+	ringM2?: number;
 	course?: Watercourse;
 	/** On open water: how far the name reaches. */
 	reachM?: number;
@@ -204,6 +218,40 @@ interface Hold {
 
 function unplaced({ x, y }: EntitySeed): Hold {
 	return { x, y };
+}
+
+function boxInMeters({ left, top, right, bottom }: Rect64, quantumM: number): Bounds {
+	return {
+		minX: left * quantumM,
+		minY: top * quantumM,
+		maxX: right * quantumM,
+		maxY: bottom * quantumM,
+	};
+}
+
+/** Where a hold's thing lies and how large it is. Nothing for a name that holds on to nothing. */
+function extentOf({
+	x,
+	y,
+	ringBox,
+	ringM2,
+	course,
+	reachM,
+}: Hold): Pick<Placement, 'covers' | 'areaM2' | 'lengthM'> {
+	if (ringBox) return { covers: ringBox, areaM2: ringM2 };
+	if (course) return { covers: wetOf(course)?.bounds, lengthM: courseMiddle(course)?.lengthM };
+	if (reachM === undefined) return {};
+	return { covers: { minX: x - reachM, minY: y - reachM, maxX: x + reachM, maxY: y + reachM } };
+}
+
+/** A region's ring as a hold keeps it. What stands inside it, a lake in a land, is not part of it. */
+function ringHeld(outline: Paths64, ring: IndexedRing, quantumM: number) {
+	const within = ringsWithin(ringsOf(outline), ring).reduce((sum, { size }) => sum + size, 0);
+	return {
+		ring: ring.path,
+		ringBox: boxInMeters(ring.bounds, quantumM),
+		ringM2: (ring.size - within) * quantumM * quantumM,
+	};
 }
 
 function nearUnits({ metersPerMm, frame }: Nameable): number {
@@ -233,13 +281,20 @@ function waterAt(nameable: Nameable, x: number, y: number): Hold | undefined {
 	const ring = innermost(ringsOf(nameable.land), x, y);
 	const at = { x: x * quantumM, y: y * quantumM };
 	if (!ring) return { thing: SEA, ...at, reachM: seaReachM(nameable, x, y) };
-	return ring.hole ? { thing: LAKE, ...at, ring: ring.path } : undefined;
+	return ring.hole ? { thing: LAKE, ...at, ...ringHeld(nameable.land, ring, quantumM) } : undefined;
 }
 
 function landAt(nameable: Nameable, x: number, y: number): Hold | undefined {
 	const { quantumM } = nameable.frame;
 	const ring = regionAt(nameable.land, x, y);
-	return ring && { thing: LANDMASS, x: x * quantumM, y: y * quantumM, ring: ring.path };
+	return (
+		ring && {
+			thing: LANDMASS,
+			x: x * quantumM,
+			y: y * quantumM,
+			...ringHeld(nameable.land, ring, quantumM),
+		}
+	);
 }
 
 function areaAt(
@@ -256,7 +311,7 @@ function areaAt(
 				thing: { type, classId },
 				x: x * frame.quantumM,
 				y: y * frame.quantumM,
-				ring: ring.path,
+				...ringHeld(outline, ring, frame.quantumM),
 			};
 		}
 	}
@@ -392,14 +447,66 @@ export class PlaceCache {
 	paintedCuts = new Map<string, PaintedCut>();
 }
 
+/** The box round every part of some painted ground, in world meters. */
+function boxRound(outline: Paths64, quantumM: number): Bounds {
+	const boxes = ringsOf(outline).map(({ bounds }) => bounds);
+	return boxInMeters(
+		{
+			left: Math.min(...boxes.map(({ left }) => left)),
+			top: Math.min(...boxes.map(({ top }) => top)),
+			right: Math.max(...boxes.map(({ right }) => right)),
+			bottom: Math.max(...boxes.map(({ bottom }) => bottom)),
+		},
+		quantumM,
+	);
+}
+
 /** Where the name of ground painted for it stands, and what it names, while it has any ground. */
-function areaPlace(type: PaintedType, { id, classId, outline, x, y }: NamedArea): Placement {
-	return outline.length > 0 ? { id, x, y, thing: { type, classId } } : { id, x, y };
+function areaPlace(
+	type: PaintedType,
+	{ id, classId, outline, size, x, y }: NamedArea,
+	quantumM: number,
+): Placement {
+	if (outline.length === 0) return { id, x, y };
+	const areaM2 = size * quantumM * quantumM;
+	return { id, x, y, thing: { type, classId }, covers: boxRound(outline, quantumM), areaM2 };
+}
+
+/** How much land there is, in square meters: every shore's ground, less the lakes in it. */
+export function landAreaM2(land: Paths64, quantumM: number): number {
+	const units = ringsOf(land).reduce((sum, { size, hole }) => sum + (hole ? -size : size), 0);
+	return units * quantumM * quantumM;
 }
 
 /** What a derive made of each kind of thing painted for its name. */
 function paintedAreas(nameable: Nameable, type: PaintedType): readonly NamedArea[] {
 	return type === 'zone' ? nameable.zones : nameable.polities;
+}
+
+/** The largest of some things. Nothing unless there are two or more with any size. */
+function largestBy<T>(things: readonly T[], sizeOf: (thing: T) => number): T | undefined {
+	const [first, second] = things
+		.map((thing) => ({ thing, size: sizeOf(thing) }))
+		.filter(({ size }) => size > 0)
+		.sort((a, b) => b.size - a.size);
+	return first && second && first.thing;
+}
+
+/** The shore of the largest land and of the largest lake, the longest watercourse and the largest polity. */
+function largestThings({ land, courses, polities }: Nameable): ReadonlySet<unknown> {
+	const rings = ringsOf(land);
+	const sizeOf = ({ size }: { size: number }) => size;
+	const shoreOf = (hole: boolean) =>
+		largestBy(
+			rings.filter((ring) => ring.hole === hole),
+			sizeOf,
+		)?.path;
+	const longest = largestBy(courses, (course) => courseMiddle(course)?.lengthM ?? 0);
+	return new Set(
+		[shoreOf(false), shoreOf(true), longest, largestBy(polities, sizeOf)].filter(
+			(each) => each !== undefined,
+		),
+	);
 }
 
 /**
@@ -412,6 +519,7 @@ export function placesOf(
 	cache: PlaceCache,
 ): Placement[] {
 	const held = new Map<string, Kept>();
+	const largest = largestThings(nameable);
 	const places = seeds.map((seed) => {
 		const reads = readsOf(seed.type, nameable);
 		const last = cache.held.get(seed.id);
@@ -429,15 +537,25 @@ export function placesOf(
 			cache.looked += 1;
 		}
 		held.set(seed.id, kept);
-		const { thing, x, y } = kept.hold;
-		return { id: seed.id, x, y, ...(thing ? { thing } : {}) };
+		const { thing, x, y, ring, course } = kept.hold;
+		return {
+			id: seed.id,
+			x,
+			y,
+			...(thing ? { thing } : {}),
+			...extentOf(kept.hold),
+			...(largest.has(ring ?? course) ? { largest: true as const } : {}),
+		};
 	});
 	cache.nameable = nameable;
 	cache.held = held;
 	return [
 		...places,
 		...PAINTED_TYPES.flatMap((type) =>
-			paintedAreas(nameable, type).map((area) => areaPlace(type, area)),
+			paintedAreas(nameable, type).map((area) => ({
+				...areaPlace(type, area, nameable.frame.quantumM),
+				...(largest.has(area) ? { largest: true as const } : {}),
+			})),
 		),
 		...nameable.points.map(({ id, kind, classId, x, y, on }) => ({
 			id,
@@ -500,17 +618,11 @@ function ringDigest(path: Path64): string {
 
 /** A region of an outline as an area: its ring and those directly inside it, by the even-odd rule. */
 function regionShape(outline: Paths64, ring: IndexedRing, quantumM: number): AreaShape {
-	const { left, top, right, bottom } = ring.bounds;
 	const rings = [ring, ...ringsWithin(ringsOf(outline), ring)].map(({ path }) => path);
 	return {
 		key: `region\n${rings.map(ringDigest).join('\n')}`,
 		rings,
-		bounds: {
-			minX: left * quantumM,
-			minY: top * quantumM,
-			maxX: right * quantumM,
-			maxY: bottom * quantumM,
-		},
+		bounds: boxInMeters(ring.bounds, quantumM),
 	};
 }
 

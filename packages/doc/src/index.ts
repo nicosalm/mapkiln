@@ -2,6 +2,7 @@ export {
 	type BesideMark,
 	createSession,
 	describeEntity,
+	describeWorld,
 	drawRoute,
 	type FeatureClass,
 	InvalidCommandError,

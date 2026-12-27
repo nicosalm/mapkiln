@@ -11,7 +11,8 @@ export const SHORTCUTS = {
 	brushSmaller: '[',
 	brushLarger: ']',
 	grid: "$mod+'",
-	find: '$mod+k',
+	/** The browser's own search finds nothing on the map, whose names are drawn. */
+	find: '$mod+f',
 	/** The list of these keys (PLAN D98): the question mark, which is typed with Shift. */
 	keys: 'Shift+?',
 	/**
@@ -44,6 +45,9 @@ export type ShortcutAction = keyof typeof SHORTCUTS;
  * keyboards, and the key it shares with the equals sign works without it.
  */
 export const PLAIN_ZOOM_KEYS = { in: ['+', 'Shift++', '='], out: ['-'] } as const;
+
+/** Opens Find as well: the key that menus of commands and names open with in other apps. */
+export const FIND_TOO = '$mod+k';
 
 /** Number keys pick a painting tool's options, in the order the options bar shows them. */
 export const AREA_OPTION_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { formatDistance, gridLevels, scaleBar } from './scale';
+import { formatArea, formatDistance, gridLevels, scaleBar } from './scale';
 
 const FADE_START_PX = 10;
 const FULL_PX = 40;
@@ -94,4 +94,10 @@ describe('in miles', () => {
 		expect(formatDistance(7_440, 'mi')).toBe('4.6 mi');
 		expect(formatDistance(500 * METERS_PER_MILE, 'mi')).toBe('500 mi');
 	});
+});
+
+it('writes an area to three figures, in the world’s units', () => {
+	expect(formatArea(849_600_000, 'km')).toBe('850 km²');
+	expect(formatArea(5_157_000_000_000, 'km')).toBe('5.16 million km²');
+	expect(formatArea(5_157_000_000_000, 'mi')).toBe('1.99 million sq mi');
 });

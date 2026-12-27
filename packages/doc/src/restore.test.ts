@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import {
 	createSession,
+	describeWorld,
 	InvalidCommandError,
 	nameThing,
 	paintStroke,
@@ -91,6 +92,7 @@ describe('restoreVersion', () => {
 		renameEntity(session, { id: 'e_fells', name: 'Grey Fells' });
 		setWorldStyle(session, ATLAS);
 		setWorldTypeface(session, 'serif');
+		describeWorld(session, [{ text: 'Grey hills over a grey sea.' }]);
 		const before = content(doc);
 
 		expect(restoreVersion(session, version)).toBe(true);

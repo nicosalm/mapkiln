@@ -55,6 +55,8 @@ function set({ which, value }: StepSummary, shownBefore?: readonly unknown[]): s
 	if (which === 'typeface') return `Typeface: ${TYPEFACE_NAMES[value as Typeface] ?? value}`;
 	if (which === 'units') return `Units: ${UNIT_LABELS[value as DistanceUnits] ?? value}`;
 	if (which === 'subtitle') return value ? `Subtitle: ${String(value)}` : 'Removed subtitle';
+	if (which === 'description')
+		return value ? 'Edited world description' : 'Removed world description';
 	if (which === 'surface') return 'Resized world';
 	if (which === 'sheet') {
 		const shown = partsOf(value);

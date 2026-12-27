@@ -40,6 +40,7 @@
 							{#if entry.binding}
 								{#if entry.plain}<Kbd.Root>{entry.plain}</Kbd.Root><span class="text-fg-muted text-xs">or</span>{/if}
 								<ShortcutHint binding={entry.binding} />
+								{#if entry.also}<span class="text-fg-muted text-xs">or</span><ShortcutHint binding={entry.also} />{/if}
 							{:else if entry.keys}
 								{#each keyedParts(entry.keys) as part, index (index)}
 									{#if 'key' in part}

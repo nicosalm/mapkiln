@@ -1,45 +1,43 @@
-<!--
-	The world's name in the editor's bar. For whoever may change the world it opens the world's details,
-	where its name is, selected to be typed over, with its subtitle and its description.
--->
+<!-- The world's name in the editor's bar. It opens and shuts the world's own Details (PLAN D164). -->
 <script lang="ts">
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 
 	let {
 		name,
-		onopen,
+		open,
+		ontoggle,
+		ref = $bindable(null),
 	}: {
 		name: string;
-		/** Opens the world's details; absent where the person may not change them. */
-		onopen?: () => void;
+		/** Whether the world's Details are open. */
+		open: boolean;
+		ontoggle: () => void;
+		/** The button itself: the keyboard goes back to it when the Details close. */
+		ref?: HTMLButtonElement | null;
 	} = $props();
 
-	const HEADING = 'min-w-0 text-sm font-semibold tracking-tight';
 	const DETAILS = 'World details';
 	const hintId = $props.id();
 </script>
 
-{#if onopen}
-	<h1 class="{HEADING} flex">
-		<Tooltip.Root>
-			<Tooltip.Trigger>
-				{#snippet child({ props })}
-					<button
-						{...props}
-						type="button"
-						aria-describedby={hintId}
-						aria-haspopup="dialog"
-						class="hover:bg-muted focus-visible:ring-focus-ring/50 min-w-0 truncate rounded-md px-1.5 py-1 outline-none focus-visible:ring-3"
-						onclick={onopen}
-					>
-						{name}
-					</button>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content side="bottom">{DETAILS}</Tooltip.Content>
-		</Tooltip.Root>
-	</h1>
-	<span id={hintId} class="sr-only">{DETAILS}</span>
-{:else}
-	<h1 class="{HEADING} truncate px-1.5">{name}</h1>
-{/if}
+<h1 class="flex min-w-0 text-sm font-semibold tracking-tight">
+	<Tooltip.Root>
+		<Tooltip.Trigger>
+			{#snippet child({ props })}
+				<button
+					{...props}
+					bind:this={ref}
+					type="button"
+					aria-describedby={hintId}
+					aria-expanded={open}
+					class="hover:bg-muted aria-expanded:bg-muted focus-visible:ring-focus-ring/50 min-w-0 truncate rounded-md px-1.5 py-1 outline-none focus-visible:ring-3"
+					onclick={ontoggle}
+				>
+					{name}
+				</button>
+			{/snippet}
+		</Tooltip.Trigger>
+		<Tooltip.Content side="bottom">{DETAILS}</Tooltip.Content>
+	</Tooltip.Root>
+</h1>
+<span id={hintId} class="sr-only">{DETAILS}</span>

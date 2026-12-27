@@ -4,6 +4,7 @@ import {
 	AREA_OPTION_KEYS,
 	ariaShortcut,
 	chordCue,
+	FIND_TOO,
 	type KeyedPart,
 	keyCap,
 	keyCue,
@@ -40,9 +41,9 @@ describe('a key bound where it lies', () => {
 	it('is said to assistive technology as the keys it is pressed with', () => {
 		onKeyboard(APPLE);
 		expect(ariaShortcut('Shift+Digit1')).toBe('Shift+1');
-		expect(ariaShortcut(SHORTCUTS.find)).toBe('Meta+K');
+		expect(ariaShortcut(SHORTCUTS.find)).toBe('Meta+F');
 		onKeyboard('Win32');
-		expect(ariaShortcut(SHORTCUTS.find)).toBe('Control+K');
+		expect(ariaShortcut(SHORTCUTS.find)).toBe('Control+F');
 		expect(ariaShortcut(SHORTCUTS.barLarger)).toBe('Shift+]');
 	});
 
@@ -59,6 +60,7 @@ describe('a key bound where it lies', () => {
 			...AREA_OPTION_KEYS,
 			...STAGES.map((stage) => stage.shortcut),
 			...Object.values(SHORTCUTS),
+			FIND_TOO,
 		];
 		expect(new Set(bindings.map((binding) => binding.toLowerCase())).size).toBe(bindings.length);
 	});

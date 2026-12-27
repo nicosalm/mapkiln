@@ -185,6 +185,10 @@ export function descriptionFits(written: readonly DescriptionPart[]): boolean {
 	return length <= MAX_DESCRIPTION_LENGTH && mentions <= MAX_MENTIONS;
 }
 
+/** Under the field a description is written in: what typing can do beside words. */
+export const DESCRIPTION_HINT =
+	'Type @ to mention a name on the map. Write **bold** or *italic*, and start a line with - for a list or ## for a heading.';
+
 export const DESCRIPTION_TOO_LONG = `A description can have up to ${MAX_DESCRIPTION_LENGTH.toLocaleString('en-US')} characters and ${MAX_MENTIONS} mentions`;
 
 /** Whether anything has been written in a thing's Details: a description, or a field filled in. */
@@ -264,6 +268,17 @@ export function summaryFacts(
 		})
 		.slice(0, SUMMARY_FACTS);
 }
+
+/** A map face's style as type on the page. */
+export const FACE_TYPE: Record<FaceStyle, string> = {
+	regular: 'font-normal',
+	medium: 'font-medium',
+	semibold: 'font-semibold',
+	italic: 'font-normal italic',
+};
+
+/** Facts as rows: their names in a column of one width, reading or editing, so their values line up and stay put. */
+export const FACTS = 'grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm';
 
 /** How a thing's name is set on the map in a style: the look its Details title takes after it. */
 export interface TitleLook {

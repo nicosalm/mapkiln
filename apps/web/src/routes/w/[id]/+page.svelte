@@ -4,6 +4,7 @@
 	import ImageIcon from '@lucide/svelte/icons/image';
 	import PaletteIcon from '@lucide/svelte/icons/palette';
 	import PenToolIcon from '@lucide/svelte/icons/pen-tool';
+	import ScrollTextIcon from '@lucide/svelte/icons/scroll-text';
 	import { SITE } from '@map/shared';
 	import { canWrite } from '@map/sync';
 	import { onDestroy, onMount, tick } from 'svelte';
@@ -28,6 +29,7 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import BarToggle from '#lib/editor/bar-toggle.svelte';
+	import { plainText, readDescription } from '#lib/editor/description-markdown.js';
 	import { Editor } from '#lib/editor/editor.svelte.js';
 	import EditorBar from '#lib/editor/editor-bar.svelte';
 	import EditorToolbar from '#lib/editor/editor-toolbar.svelte';
@@ -35,7 +37,7 @@
 	import { workerEngine } from '#lib/editor/engine-client.js';
 	import FindName from '#lib/editor/find-name.svelte';
 	import HistoryPanel from '#lib/editor/history-panel.svelte';
-	import { isControl, keepsKey, passesTooltip } from '#lib/editor/key-guards.js';
+	import { inMenuOrDialog, isControl, keepsKey, passesTooltip } from '#lib/editor/key-guards.js';
 	import KeysDialog from '#lib/editor/keys-dialog.svelte';
 	import MapCanvas from '#lib/editor/map-canvas.svelte';
 	import MeasureLabel from '#lib/editor/measure-label.svelte';
@@ -50,15 +52,16 @@
 	import { SAVED_WORDS, savedWhere, savedWords } from '#lib/editor/save-words.js';
 	import ScaleBar from '#lib/editor/scale-bar.svelte';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
-	import { AREA_OPTION_KEYS, PLAIN_ZOOM_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
+	import { AREA_OPTION_KEYS, FIND_TOO, PLAIN_ZOOM_KEYS, SHORTCUTS } from '#lib/editor/shortcuts.js';
 	import { panelOf } from '#lib/editor/stage-panels.js';
 	import StageSwitch from '#lib/editor/stage-switch.svelte';
 	import { STAGES } from '#lib/editor/stages.js';
 	import StylePanel from '#lib/editor/style-panel.svelte';
+	import ToolButton from '#lib/editor/tool-button.svelte';
 	import ToolOptions from '#lib/editor/tool-options.svelte';
 	import { TOOLS, toolById } from '#lib/editor/tools.js';
 	import { rememberedView, rememberView } from '#lib/editor/view-memory.js';
-	import WorldDetailsDialog, { type WorldField } from '#lib/editor/world-details-dialog.svelte';
+	import WorldDetails from '#lib/editor/world-details.svelte';
 	import WorldMissing from '#lib/editor/world-missing.svelte';
 	import WorldTitle from '#lib/editor/world-title.svelte';
 	import ZoomControls from '#lib/editor/zoom-controls.svelte';
@@ -70,12 +73,11 @@
 	import { type FlagKind, myFlag } from '#lib/gallery/flags.js';
 	import { type GalleryCard, galleryCard, voteForWorld } from '#lib/gallery/gallery.js';
 	import VoteButton from '#lib/gallery/vote-button.svelte';
-	import WorldDescriptionButton from '#lib/gallery/world-description-button.svelte';
 	import { notify } from '#lib/notify.js';
 	import ReportWorldButton from '#lib/reports/report-world-button.svelte';
 	import { servedTitle } from '#lib/served-head.js';
 	import { claims } from '#lib/worlds/claim.svelte.js';
-	import { cloudContext, cloudWorldDescription, describeCloudWorld } from '#lib/worlds/cloud.js';
+	import { cloudContext } from '#lib/worlds/cloud.js';
 	import { viewTokenOf } from '#lib/worlds/links.js';
 	import { type OpenFailure, openFailure } from '#lib/worlds/open-failure.js';
 	import { openForPage } from '#lib/worlds/opening.js';
@@ -85,6 +87,7 @@
 	import { WorldMarks } from '#lib/worlds/world-marks.svelte.js';
 	import {
 		claimedWorld,
+		DEFAULT_WORLD_NAME,
 		downloadWorldFile,
 		fitWorldName,
 		type OpenWorld,
@@ -204,6 +207,22 @@
 		}
 	}
 
+	/** The world's name in the bar: the keyboard goes back to it when the world's Details close under it. */
+	let worldToggle = $state<HTMLButtonElement | null>(null);
+	$effect(() => {
+		if (current.status !== 'ready' || !current.editor.worldDetailsOpen) return;
+		const { editor } = current;
+		return () => {
+			if (editor.detailsId === undefined) backTo(worldToggle);
+		};
+	});
+
+	/** Opens the world's Details, or shuts them. A world with no name of its own yet opens to be given one. */
+	function toggleWorldDetails(editor: Editor): void {
+		if (editor.worldDetailsOpen) editor.closeDetails();
+		else editor.openWorldDetails(editor.name === DEFAULT_WORLD_NAME ? { edit: 'name' } : {});
+	}
+
 	/** Round out for the open world (PLAN D150). */
 	const roundOut = $derived(current.status === 'ready' ? roundOutOf(current.editor) : undefined);
 
@@ -212,8 +231,6 @@
 	const HISTORY_LABEL = 'History';
 	const HISTORY_SHUT = 'Sign in to save versions.';
 	const SHARE_SHUT = 'Sign in to share';
-	/** The field the world's details are open at, while they are: from its name, or from Style settings. */
-	let worldField = $state<WorldField>();
 	/**
 	 * Supabase, where the person may keep and restore this world's versions: a cloud world they
 	 * may edit, by the room's word once it has one, else by what Postgres listed when it opened.
@@ -226,15 +243,12 @@
 		if (!role || !canWrite(role) || world.byPublicLink) return undefined;
 		return cloudContext()?.client;
 	});
-	/** The world's description, for whoever may change it: a guest's world has none. */
-	const worldDescriptions = $derived.by(() => {
-		if (current.status !== 'ready' || !historyClient) return undefined;
-		const client = historyClient;
-		const { id } = current.editor.world.summary;
-		return {
-			read: () => cloudWorldDescription(client, id),
-			keep: (description: string) => describeCloudWorld(client, id, description),
-		};
+	/** The world's own description in plain words, which its description in the gallery starts from. */
+	const worldWords = $derived.by(() => {
+		if (current.status !== 'ready') return '';
+		const { editor } = current;
+		const named = (part: { mention: string; name: string }) => editor.entity(part.mention)?.name ?? part.name;
+		return plainText(readDescription(editor.description ?? []), named);
 	});
 	/** Why no versions are kept here, where signing in would keep them: a guest's world. */
 	const historyShut = $derived(
@@ -324,12 +338,14 @@
 	 * itself runs again on a held key only when `repeats` says it should. A key that belongs to
 	 * where it is pressed is no shortcut, nor is one already taken: Escape closing a menu, a
 	 * dialog or the tooltip of the control the keyboard is on closes that alone. A tooltip the
-	 * pointer brought up closes and lets Escape through.
+	 * pointer brought up closes and lets Escape through. A shortcut that works `whileTyping` is
+	 * taken from a text field too.
 	 */
-	function run(action: (editor: Editor) => void, { repeats = false } = {}) {
+	function run(action: (editor: Editor) => void, { repeats = false, whileTyping = false } = {}) {
+		const keeps = whileTyping ? inMenuOrDialog : keepsKey;
 		return (event: KeyboardEvent) => {
 			const taken = event.defaultPrevented && !pastTooltips.has(event);
-			if (taken || keepsKey(event.target) || current.status !== 'ready') return;
+			if (taken || keeps(event.target) || current.status !== 'ready') return;
 			event.preventDefault();
 			if (!event.repeat || repeats) action(current.editor);
 		};
@@ -555,6 +571,8 @@
 			]),
 		);
 		const held = { repeats: true };
+		// From a text field the browser would open its own search, which cannot see the map's names.
+		const findKey = run(() => find?.show(), { whileTyping: true });
 		const unbind = tinykeys(
 			window,
 			{
@@ -572,7 +590,8 @@
 				[SHORTCUTS.brushSmaller]: run((editor) => editor.resizeBrush(-1), held),
 				[SHORTCUTS.brushLarger]: run((editor) => editor.resizeBrush(1), held),
 				[SHORTCUTS.grid]: run((editor) => editor.cycleGrid()),
-				[SHORTCUTS.find]: run(() => find?.show()),
+				[SHORTCUTS.find]: findKey,
+				[FIND_TOO]: findKey,
 				[SHORTCUTS.keys]: run(() => (keysOpen = true)),
 				[SHORTCUTS.rename]: run((editor) => editor.renameBar()),
 				[SHORTCUTS.nameHidden]: run((editor) => editor.toggleBarName()),
@@ -661,20 +680,7 @@
 	{#snippet worldHeading()}
 		{#if current.status === 'ready'}
 			{@const editor = current.editor}
-			<WorldTitle
-				name={editor.name}
-				onopen={editor.canEdit ? () => (worldField = 'name') : undefined}
-			/>
-			{#if editor.canEdit}
-				<WorldDetailsDialog
-					bind:at={worldField}
-					name={editor.name}
-					subtitle={editor.subtitle}
-					descriptions={worldDescriptions}
-					onrename={(name) => void rename(editor, name)}
-					onsubtitle={(subtitle) => editor.setSubtitle(subtitle)}
-				/>
-			{/if}
+			<WorldTitle bind:ref={worldToggle} name={editor.name} open={editor.worldDetailsOpen} ontoggle={() => toggleWorldDetails(editor)} />
 			<SaveStatus {editor} />
 			{#if card && !card.member}
 				<VoteButton
@@ -685,10 +691,10 @@
 					signInHref={signedIn ? undefined : signInHref(page.url)}
 					{vote}
 				/>
-				<!-- A phone's bar keeps room for the name: the gallery's card shows the description there. -->
-				{#if card.description}
-					<span class="contents max-sm:hidden"><WorldDescriptionButton worldName={card.name} ownerName={card.owner.name} description={card.description} /></span>
-				{/if}
+				<!-- For a visitor who does not think to press the name. A phone's bar keeps its room for that. -->
+				<span class="contents max-sm:hidden">
+					<ToolButton label="World details" icon={ScrollTextIcon} side="bottom" pressed={editor.worldDetailsOpen} onclick={() => toggleWorldDetails(editor)} />
+				</span>
 				{#if signedIn}<ReportWorldButton worldId={card.id} worldName={card.name} bind:reported={flagged} />{/if}
 			{/if}
 		{/if}
@@ -728,7 +734,7 @@
 					{/if}
 					<Separator orientation="vertical" class="{GROUP_GAP} max-sm:hidden" />
 					<!-- On a phone the Outline finds a name, and nothing is exported: the bar keeps room for the world's name. -->
-					<span class="contents max-sm:hidden"><FindName bind:this={find} {editor} /></span>
+					<span class="contents max-sm:hidden"><FindName bind:this={find} {editor} onfound={() => canvas?.focus()} /></span>
 					<!-- History is of the changes made here and of the versions kept: where the world is only viewed there are neither. -->
 					{#if editor.canEdit}
 						<!-- A toggle, as the panel's button beside it is: it shows as pressed while its panel is open. -->
@@ -774,6 +780,7 @@
 							sharing={worldSharing}
 							marks={worldMarks}
 							selfId={accountSession.account?.id ?? ''}
+							{worldWords}
 							onleft={() => void goto(WORLDS_PATH)}
 						/>
 					{/if}
@@ -790,7 +797,7 @@
 			{@const Panel = panelOf(current.editor.stage).component}
 			<Panel editor={current.editor} />
 			{#if sidePanel === 'style' && current.editor.canEdit}
-				<StylePanel editor={current.editor} onclose={closeSidePanel} onsubtitle={() => (worldField = 'subtitle')} />
+				<StylePanel editor={current.editor} onclose={closeSidePanel} onsubtitle={() => current.status === 'ready' && current.editor.openWorldDetails({ edit: 'subtitle' })} />
 			{/if}
 			{#if sidePanel === 'history' && current.editor.canEdit}
 				<HistoryPanel
@@ -802,6 +809,12 @@
 					onclose={closeSidePanel}
 				/>
 			{/if}
+			<WorldDetails
+				editor={current.editor}
+				by={card?.member ? undefined : card?.owner.name}
+				listedAs={card?.member ? undefined : card?.description}
+				onrename={(name) => current.status === 'ready' && void rename(current.editor, name)}
+			/>
 			{#if roundOut}<RoundOutBar editor={current.editor} {roundOut} />{/if}
 			<MapCanvas bind:this={canvas} editor={current.editor} {spaceHeld} onopened={fetchAhead} />
 			<MeasureLabel editor={current.editor} />

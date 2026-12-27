@@ -19,7 +19,7 @@ import {
 	scatteredNames,
 } from './fixtures';
 import { MM_PER_PT } from './label-room';
-import { type EntitySeed, PLACES, thingsAt } from './places';
+import { type EntitySeed, PLACES, type Placement, thingsAt } from './places';
 import { strokeShape } from './stroke';
 import { areaOp, input } from './test-derive';
 import { circle, op } from './test-fixtures';
@@ -81,7 +81,7 @@ describe('deriveMap with names', () => {
 
 	it('says where each name stands, in the order the names were given', () => {
 		const standing = ({ id, x, y }: EntitySeed, thing: unknown) => ({ id, x, y, thing });
-		expect(deriveMap({ ...apart, entities }).places).toEqual([
+		expect(deriveMap({ ...apart, entities }).places).toMatchObject([
 			standing(GREYWOOD, FOREST_THING),
 			standing(EASTWOOD, FOREST_THING),
 			standing(LAND, { type: 'landmass' }),
@@ -100,7 +100,8 @@ describe('deriveMap with names', () => {
 			layers: { ...apart.layers, cover: [...apart.layers.cover, between] },
 		};
 		const after = deriveMap({ ...merged, entities }, caches);
-		expect(after.places).toEqual(before);
+		const stood = ({ id, x, y, thing }: Placement) => ({ id, x, y, thing });
+		expect(after.places.map(stood)).toEqual(before.map(stood));
 		expect(after.places).toEqual(deriveMap({ ...merged, entities }).places);
 		// One forest now: both names are its, each nearer its own end.
 		const at = (x: number) =>
