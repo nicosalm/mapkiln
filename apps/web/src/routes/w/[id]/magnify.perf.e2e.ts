@@ -23,6 +23,7 @@ import {
 	scatteredRoutes,
 } from '@map/engine/fixtures';
 import { expect, test } from '@playwright/test';
+import { fitWorld } from '../../../lib/testing/fit-world';
 import { flyFlag, standPiece } from '../../../lib/testing/world-files';
 import { NEW_WORLD_INIT } from '../../../lib/worlds/worlds';
 
@@ -153,7 +154,7 @@ test('draws the heavy world within the frame budget at every magnification', asy
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await expect(canvas).not.toHaveAttribute('data-scene-revision', '0', { timeout: 300_000 });
 	const firstOpenMs = Date.now() - opened;
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 
 	const gpu = await page.evaluate(() => {
 		const gl = document.createElement('canvas').getContext('webgl2');

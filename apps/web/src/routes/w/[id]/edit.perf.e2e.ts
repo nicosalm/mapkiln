@@ -18,6 +18,7 @@ import {
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { WORLD } from '../../../lib/editor/config';
 import { pixelsPerMeter, type Viewport, viewOf, worldToScreen } from '../../../lib/editor/view';
+import { fitWorld } from '../../../lib/testing/fit-world';
 import { worldFile } from '../../../lib/testing/world-files';
 
 /** A 16-inch laptop's default scaled resolution, at two device pixels to each. */
@@ -337,7 +338,7 @@ async function timeEdits(page: Page, world: TimedWorld, file: string) {
 	for (const { edit, from, along, widthM, apart } of gesturesOn(world)) {
 		for (const key of TOOL_KEYS[edit] ?? []) await page.keyboard.press(key);
 		const sheet = await sheetOf(page, canvas, edit);
-		await page.keyboard.press('ControlOrMeta+0');
+		await fitWorld(page);
 		if (widthM !== undefined) {
 			const { viewport } = sheet;
 			const scale = pixelsPerMeter(viewOf(WORLD, WORLD, viewport), WORLD, viewport);

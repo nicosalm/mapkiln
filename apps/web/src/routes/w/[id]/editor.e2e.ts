@@ -1,6 +1,7 @@
 import { atlasStyle, DEFAULT_STYLE, inkStyle, parchmentStyle, type StylePack } from '@map/packs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { WHEEL_ZOOM_SENSITIVITY, ZOOM_STEP } from '../../../lib/editor/config';
+import { fitWorld } from '../../../lib/testing/fit-world';
 import { makeWorld } from '../../../lib/testing/new-world';
 
 const STROKE_STEPS = 20;
@@ -268,7 +269,7 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	await drawLoop(page);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 	const styleButton = page.getByRole('button', { name: 'Style settings', exact: true });
 	// The pointer rests on the button from here on: no brush is drawn over the map.
 	await styleButton.hover();
@@ -294,7 +295,7 @@ test('draws the map in color and without, in both themes, and keeps it across a 
 
 	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 	await styleButton.hover();
 	await expectDrawnIn(page, canvas, parchmentStyle, 'dark');
 
@@ -1067,7 +1068,7 @@ test('finds a name by typing part of it, from its key or the top bar, and goes t
 	await expect(row).not.toHaveAttribute('aria-current', 'true');
 
 	// Its key opens the field ready to type in, from a text field too; the name chosen is selected.
-	const field = page.getByPlaceholder('Type part of a name');
+	const field = page.getByPlaceholder('Type part of a name', { exact: true });
 	await page.getByRole('button', { name: 'Search outline' }).click();
 	await page.keyboard.press('ControlOrMeta+f');
 	await expect(field).toBeFocused();
@@ -1154,7 +1155,7 @@ test('says how long the map took to catch up with a change, to the hundredth of 
 	await expect(readout).toHaveCount(0);
 	// Seen whole, a stroke paints a land hundreds of kilometers across, raised from nothing:
 	// a wait long enough to follow on any machine.
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 	await drawLoop(page);
 	await expectMapCurrent(canvas);
 	await expect(readout).toHaveText(/^Map updated in\s+\d+\.\d{2} s$/);
@@ -1291,7 +1292,7 @@ test('views the map without changing it: what is named is selected, and nothing 
 	await page.mouse.move(cx, cy + PARK_BELOW_PX);
 	await drawnNameAbout(page, canvas, { x: cx + WEST_PX * zoomed + PAN_BY_PX, y: cy });
 	await zoomAbout(page, { x: cx, y: cy }, -ZOOMS_TO_READ_A_NAME);
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 
 	// A brush's key does not leave the stage, a drag moves the map, and the keys that change a
 	// world do nothing to it.
@@ -1956,7 +1957,7 @@ test('puts settlements in Places, each named beside its mark and held to the sho
 	expect(up[0]?.length ?? 0).toBeGreaterThan((side?.length ?? 0) * POINT_OF_GAP);
 
 	// Removed with its name: its mark goes with it.
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 	await page
 		.getByRole('region', { name: 'Outline' })
 		.getByRole('button', { name: /^Seat/ })
@@ -2163,7 +2164,7 @@ test('draws roads in Places from one settlement to another, joins a trail to a r
 
 	// The road is named from its row: it is told by its name from then on, and the trail that
 	// joins it by that name too.
-	await page.keyboard.press('ControlOrMeta+0');
+	await fitWorld(page);
 	const named = kept.getByRole('button', { name: /^Holt to Wick/ });
 	await named.hover();
 	await kept.getByRole('button', { name: 'Name the road: Holt to Wick' }).click();
