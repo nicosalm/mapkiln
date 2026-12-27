@@ -18,7 +18,7 @@
 	import { tellFailure } from '../errors/failures-told';
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
-	import { EYEBROW } from '../styles/type.js';
+	import { GROUP_HEADING } from '../styles/type.js';
 	import type { Supabase } from '../supabase/types';
 	import { versionTime } from '../worlds/version-time';
 	import { keepVersion, listVersions, restoreWorldVersion, VersionError, type WorldVersion } from '../worlds/versions';
@@ -141,7 +141,7 @@
 
 <section aria-labelledby="versions" class="flex flex-col gap-3">
 	<div class="flex flex-col gap-1">
-		<h3 id="versions" class="text-fg-muted {EYEBROW}">Versions</h3>
+		<h3 id="versions" class={GROUP_HEADING}>Versions</h3>
 		<p class="text-fg-muted text-xs">A version is saved each day before each person’s first edit.</p>
 	</div>
 		{#if naming}

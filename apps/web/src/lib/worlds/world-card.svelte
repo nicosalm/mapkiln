@@ -71,9 +71,9 @@
 		link: { icon: LinkIcon, label: 'Anyone with the link can view it' },
 	};
 	const open = $derived(visibility && OPEN[visibility]);
-	const SHARED_ROLES: Record<Role, string> = { owner: 'you own it', editor: 'you can edit', viewer: 'you can view' };
 	const sharedLine = $derived(
-		shared && `${shared.ownerName ? `${shared.ownerName}’s` : 'Shared'}, ${SHARED_ROLES[shared.role]}`,
+		shared &&
+			`${shared.ownerName ? `${shared.ownerName} invited you` : 'You’ve been invited'} to ${shared.role === 'viewer' ? 'view' : 'edit'}.`,
 	);
 </script>
 

@@ -76,15 +76,16 @@ describe('world settings panel', () => {
 		expect(page.getByRole('switch').elements()).toHaveLength(switches.length);
 	});
 
-	it('says what each setting does in a line under it, read out with its control', async () => {
+	it('says what a setting does in a line under it where its name does not, read out with its control', async () => {
 		shown();
 		for (const setting of WORLD_SETTINGS) {
 			const control = setting.toggle
 				? page.getByRole('switch', { name: setting.label, exact: true })
 				: slider(setting.label);
-			await expect.element(control).toHaveAccessibleDescription(setting.hint);
+			await expect.element(control).toHaveAccessibleDescription(setting.hint ?? '');
 			const hint = document.getElementById(`setting-hint-${setting.id}`);
-			if (!hint) throw new Error(`${setting.label} has a hint`);
+			expect(hint !== null).toBe(setting.hint !== undefined);
+			if (!hint) continue;
 			expect(hint.getClientRects()).toHaveLength(1);
 			expect(hint.getBoundingClientRect().height).toBeLessThanOrEqual(
 				Number.parseFloat(getComputedStyle(hint).lineHeight),

@@ -27,6 +27,7 @@
 	import { DEFAULT_PROFILE_ORDER, memberSince, websiteLabel } from '#lib/gallery/profile.js';
 	import ReportPersonButton from '#lib/reports/report-person-button.svelte';
 	import { PAGE_COLUMN, TAG, WORLD_GRID } from '#lib/styles/surfaces.js';
+	import { SECTION_HEADING } from '#lib/styles/type.js';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
@@ -43,6 +44,8 @@
 	const signIn = $derived(signedInId ? undefined : signInHref(page.url));
 	const cards = $derived(profile.worlds[order]);
 	const listed = $derived(profile.worlds.latest.length > 0);
+	/** One world has no order to choose. */
+	const sortable = $derived(profile.worlds.latest.length > 1);
 	const badges = $derived(
 		earnedBadges({
 			karma: profile.karma,
@@ -116,8 +119,8 @@
 <div class={PAGE_COLUMN}>
 	<section aria-labelledby="listed-worlds" class="flex flex-col gap-4 font-sans">
 		<div class="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-			<h2 id="listed-worlds" class="text-lg font-semibold tracking-tight">Listed worlds</h2>
-			{#if listed}
+			<h2 id="listed-worlds" class={SECTION_HEADING}>Listed worlds</h2>
+			{#if sortable}
 				<ToggleGroup.Root
 					type="single"
 					variant="outline"

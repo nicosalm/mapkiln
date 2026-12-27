@@ -1,9 +1,7 @@
-/**
- * The editor's small uppercase label over a group of controls (an eyebrow; the site uses none, PLAN D108), spaced out so its capitals
- * read at that size. Its color is set where it is used: muted over strong items, strong over
- * muted links.
- */
-export const EYEBROW = 'text-xs font-medium tracking-widest uppercase';
+/** The heading of a group in a panel or a dialog: the size of what stands under it, and bolder (PLAN D108). */
+export const GROUP_HEADING = 'text-sm font-semibold';
+/** The heading of a section on a working page: the worlds shared with someone, the worlds on a profile. */
+export const SECTION_HEADING = 'text-lg font-semibold tracking-tight';
 
 /** What a field of a form is called, over it or beside it, and the quiet line under it that says more. */
 export const FIELD_LABEL = 'text-sm font-medium';

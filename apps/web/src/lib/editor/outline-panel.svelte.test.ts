@@ -651,10 +651,6 @@ describe('outline panel, where the world is only viewed', () => {
 		editor.stage = 'view';
 		await expect.element(group('Unplaced')).toBeVisible();
 		await expect.element(page.getByText('The cover is no longer on the map.')).toBeVisible();
-		await expect
-			.element(page.getByText(/These names have nothing on the map to stand on\./))
-			.toBeVisible();
-		await expect.element(page.getByText(/Click Place or Paint/)).not.toBeInTheDocument();
 		await expect.element(button('Place Greywood')).not.toBeInTheDocument();
 		await expect.element(button('Remove the name Greywood')).not.toBeInTheDocument();
 		expect(editor.entity(id)?.name).toBe('Greywood');
@@ -707,7 +703,7 @@ describe('outline panel, as the app styles it', () => {
 
 	const LONG_NAME = 'The Great Northern Forest of Everlasting Twilight and Mist';
 	/** Long enough that what it is, after it, is cut, but short enough to be read whole. */
-	const FITS_BUT_NOT_ITS_KIND = 'The Northern Forest of Ashwater';
+	const FITS_BUT_NOT_ITS_KIND = 'The Old Northern Forest of Ashwater';
 	const UNBROKEN_NAME = 'Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch';
 	const inside = (inner: Element, outer: Element) => {
 		const a = inner.getBoundingClientRect();

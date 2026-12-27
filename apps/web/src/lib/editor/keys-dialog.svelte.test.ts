@@ -15,6 +15,13 @@ const VIEWING = {
 	others: new Map(),
 } as unknown as RoomConnection;
 
+/** What the browser's own bars leave of a 14-inch laptop's screen, and of a 13-inch one's. */
+const LAPTOPS = [
+	{ widthPx: 1512, heightPx: 858 },
+	{ widthPx: 1470, heightPx: 831 },
+];
+const DEFAULT_VIEWPORT = { widthPx: 1280, heightPx: 800 };
+
 async function shown(editor = new Editor(testWorld(), immediateEngine)): Promise<Editor> {
 	const target = document.body.appendChild(document.createElement('main'));
 	onTestFinished(() => {
@@ -61,6 +68,19 @@ describe('keys dialog', () => {
 		expect(keysFor('Tools', 'Land')).toBeUndefined();
 		expect(dialog().getByRole('region', { name: 'Changes' }).elements()).toEqual([]);
 	});
+
+	// Regression: uneven columns ran the list 59 px past the dialog and cut its last line in half.
+	it.each(LAPTOPS)(
+		'shows every key at once in a window of $widthPx by $heightPx',
+		async (laptop) => {
+			await page.viewport(laptop.widthPx, laptop.heightPx);
+			onTestFinished(() => page.viewport(DEFAULT_VIEWPORT.widthPx, DEFAULT_VIEWPORT.heightPx));
+			await shown();
+			await document.fonts.ready;
+			const list = dialog().element().querySelector('.overflow-y-auto');
+			expect(list?.scrollHeight).toBe(list?.clientHeight);
+		},
+	);
 
 	it('leads to Help in a tab of its own, and closes on Escape', async () => {
 		await shown();

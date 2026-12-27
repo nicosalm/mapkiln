@@ -160,7 +160,7 @@ describe('the export dialog', () => {
 		await expect
 			.element(page.getByRole('link', { name: 'See pricing' }))
 			.toHaveAttribute('href', '/pricing');
-		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
+		await expect.element(page.getByRole('button', { name: 'Export' })).not.toBeInTheDocument();
 		const options = { rules: { region: { enabled: false } } };
 		expect((await axe.run(document.body, options)).violations).toEqual([]);
 	});
@@ -183,7 +183,7 @@ describe('the export dialog', () => {
 			.element(page.getByText('Only members of this world can export SVG.'))
 			.toBeVisible();
 		expect(page.getByRole('link', { name: 'See pricing' }).elements()).toEqual([]);
-		await expect.element(page.getByRole('button', { name: 'Export' })).toBeDisabled();
+		await expect.element(page.getByRole('button', { name: 'Export' })).not.toBeInTheDocument();
 	});
 
 	it('waits while the map is behind the world, and says so', async () => {

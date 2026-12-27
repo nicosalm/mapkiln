@@ -25,6 +25,9 @@ const UP = { href: '/worlds', label: 'Your worlds' };
 const WIDE_PX = 1280;
 /** A width at which the bar's sides are too wide for the middle to stand between them. */
 const TIGHT_PX = 520;
+const PHONE_PX = 390;
+/** The most that may stand empty between the name and the buttons on a phone. */
+const PHONE_GAP_MAX_PX = 16;
 
 async function shown(props: Record<string, unknown>, widthPx = WIDE_PX) {
 	await page.viewport(widthPx, 600);
@@ -65,6 +68,18 @@ describe('the bar over the editor', () => {
 		expect(name.right).toBeLessThanOrEqual(center.left);
 		expect(center.right).toBeLessThanOrEqual(action.left);
 		expect(action.right).toBeLessThanOrEqual(TIGHT_PX);
+	});
+
+	// Regression: each side took half the bar, so a name was cut short beside an empty gap.
+	it('gives a long name all the room the buttons leave on a phone', async () => {
+		await shown(
+			{ heading: heading('A world with a very long name indeed'), up: UP, actions },
+			PHONE_PX,
+		);
+		const name = page.getByRole('heading', { level: 1 }).element().getBoundingClientRect();
+		const action = page.getByRole('button', { name: 'Share' }).element().getBoundingClientRect();
+		expect(action.left - name.right).toBeGreaterThanOrEqual(0);
+		expect(action.left - name.right).toBeLessThanOrEqual(PHONE_GAP_MAX_PX);
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

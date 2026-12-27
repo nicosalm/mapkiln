@@ -1,9 +1,8 @@
 <!--
 	The foot of every site page (PLAN D105, D131): the wordmark leading home with a line saying what
 	MapKiln is and the way to the Discord, the site's pages in labelled columns keyed as a map's
-	legend keys its colors (those not built yet as plain text, dimmed), the copyright line in a bar
-	of its own, and the mascot standing on the footer's top line over the wordmark's kiln, its flame
-	warming the line.
+	legend keys its colors, the copyright line in a bar of its own, and the mascot standing on the
+	footer's top line over the wordmark's kiln, its flame warming the line.
 -->
 <script lang="ts">
 	import ArrowUpRightIcon from '@lucide/svelte/icons/arrow-up-right';
@@ -52,32 +51,27 @@
 		{#if shown.length > 0}
 			<nav aria-label="Site" class="grid grid-cols-2 gap-8 sm:grid-cols-4">
 				{#each shown as group (group.label)}
-					<!-- A column with no page built yet is only shown: a screen reader is spared names that lead nowhere. -->
-					<div class="flex flex-col gap-3" aria-hidden={group.links.some((link) => link.href) ? undefined : 'true'}>
+					<div class="flex flex-col gap-3">
 						<h2 class="text-fg flex items-center gap-2 text-sm font-semibold">
 							{#if group.swatch}<span class="size-2.5 rounded-[2px] {group.swatch}" aria-hidden="true" data-slot="swatch"></span>{/if}
 							{group.label}
 						</h2>
 						<ul class="flex flex-col gap-2 text-sm">
 							{#each group.links as link (link.label)}
-								{#if link.href}
-									<li>
-										<a
-											href={link.href}
-											target={link.external ? '_blank' : undefined}
-											rel={link.external ? 'noopener noreferrer' : undefined}
-											class="text-fg-muted hover:text-fg inline-flex items-center gap-0.5 transition-colors {FOCUS}"
-										>
-											{link.label}
-											{#if link.external}
-												<ArrowUpRightIcon class="size-3" />
-												<span class="sr-only">{NEW_TAB}</span>
-											{/if}
-										</a>
-									</li>
-								{:else}
-									<li class="text-fg-muted/50 cursor-default" aria-hidden="true">{link.label}</li>
-								{/if}
+								<li>
+									<a
+										href={link.href}
+										target={link.external ? '_blank' : undefined}
+										rel={link.external ? 'noopener noreferrer' : undefined}
+										class="text-fg-muted hover:text-fg inline-flex items-center gap-0.5 transition-colors {FOCUS}"
+									>
+										{link.label}
+										{#if link.external}
+											<ArrowUpRightIcon class="size-3" />
+											<span class="sr-only">{NEW_TAB}</span>
+										{/if}
+									</a>
+								</li>
 							{/each}
 						</ul>
 					</div>
@@ -86,6 +80,6 @@
 		{/if}
 	</div>
 	<div class="border-t">
-		<p class="{SITE_COLUMN} text-fg-muted py-4 text-xs">Copyright © {year} {SITE.name}. All Rights Reserved.</p>
+		<p class="{SITE_COLUMN} text-fg-muted py-4 text-xs">© {year} {SITE.name}</p>
 	</div>
 </footer>

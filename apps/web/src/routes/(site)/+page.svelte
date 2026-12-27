@@ -29,8 +29,8 @@
 	import MapWindow from '#lib/components/site/map-window.svelte';
 	import {
 		GALLERY_PATH,
-		HERO_START_ID,
 		HOME_PATH,
+		OWN_START_ID,
 		PRICING_PATH,
 		PUBLIC_PAGE_WORDS,
 		pageTitle,
@@ -160,7 +160,7 @@
 		<p class="{LEDE} sm:text-lg">{PUBLIC_PAGE_WORDS[HOME_PATH].summary}</p>
 		<!-- A phone is led to the gallery (PLAN D94): the editor needs a larger screen, and worlds are viewed by touch. -->
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-			<Button id={HERO_START_ID} size="lg" {...START_AHEAD} onclick={() => startDrawing()} class="max-sm:hidden">
+			<Button id={OWN_START_ID} size="lg" {...START_AHEAD} onclick={() => startDrawing()} class="max-sm:hidden">
 				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 			</Button>
 			<Button href={GALLERY_PATH} size="lg" class="sm:hidden">Browse the gallery</Button>
@@ -246,7 +246,8 @@
 	<div class="flex flex-col items-start gap-5">
 		<h2 id="pricing" class={H2}>MapKiln is free to use.</h2>
 		<p class={LEDE}>
-			{PUBLIC_PAGE_WORDS[PRICING_PATH].summary} Try MapKiln now with a blank world or a generated starter continent.
+			The Free plan includes every tool, style and typeface. The Supporter plan helps pay for our infrastructure and
+			supports development.
 		</p>
 		<!-- Left off a phone, where no world can be started. -->
 		<div class="flex flex-wrap items-center gap-3 max-sm:hidden">
@@ -262,13 +263,13 @@
 		<section aria-labelledby="free-plan" class={PLAN_CARD}>
 			<h3 id="free-plan" class="font-semibold"><a href={PLANS_HREF} data-card-link class={STRETCHED}>Free</a></h3>
 			<p class="{PRICE_PANEL} justify-center"><span class="text-2xl font-semibold">$0</span></p>
-			<p class="text-fg-muted text-sm">Access to {free.maxWorlds} cloud worlds with up to {free.maxEditors} editors each, and {largestPng(free)} PNG export.</p>
+			<p class="text-fg-muted text-sm">{free.maxWorlds} cloud worlds with up to {free.maxEditors} editors each, {largestPng(free)} PNG export, and personal use.</p>
 		</section>
 		<section aria-labelledby="supporter-plan" class={PLAN_CARD}>
 			<h3 id="supporter-plan" class="font-semibold"><a href={PLANS_HREF} data-card-link class={STRETCHED}>Supporter</a></h3>
 			<p class="{PRICE_PANEL} justify-center"><span><span class="text-2xl font-semibold">{SUPPORTER_PRICE.month}</span> <span class="text-fg-muted text-sm">a month</span></span></p>
 			<p class="text-fg-muted text-sm">
-				Create {supporter.maxWorlds} cloud worlds with up to {supporter.maxEditors} editors each, plus SVG and {largestPng(supporter)} PNG export.
+				{supporter.maxWorlds} cloud worlds with up to {supporter.maxEditors} editors each, {largestPng(supporter)} PNG and SVG export, and commercial use.
 			</p>
 		</section>
 	</div>

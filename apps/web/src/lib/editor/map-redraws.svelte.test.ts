@@ -73,7 +73,7 @@ async function shown({
 	editor.setSetting('weather.rain', 0);
 	editor.paint(LAND, [square(LAND_HALF_M)], CORRIDOR_M);
 	editor.stage = stage;
-	editor.gridMode = 'off';
+	editor.gridShown = false;
 	await render(EditorPart, { component: CanvasPart, editor });
 	await expect.poll(() => editor.sceneRevision).toBe(editor.revision);
 	await expect.poll(() => editor.viewport.widthPx).toBe(canvas().getBoundingClientRect().width);

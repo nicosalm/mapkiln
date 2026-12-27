@@ -58,12 +58,15 @@ describe('the plan and codes on the account page', () => {
 			}),
 		);
 		await render(PlanCodes, { target: frame(640), props: { client, accountId: ACCOUNT } });
-		await expect.element(page.getByText('Free.')).toBeVisible();
+		await expect.element(page.getByText('Free', { exact: true })).toBeVisible();
 		await expect.element(page.getByText(/After that/)).not.toBeInTheDocument();
 		await page.getByLabelText('Redeem a code').fill('beta-aaaa-bbbb-cccc');
 		await userEvent.keyboard('{Enter}');
-		await expect.element(page.getByText('Supporter, until Jan 2, 2027.')).toBeVisible();
-		await expect.element(page.getByText(/After that, you keep all of your worlds/)).toBeVisible();
+		await expect
+			.element(
+				page.getByText(/^Supporter, until Jan 2, 2027\. After that, you keep all of your worlds/),
+			)
+			.toBeVisible();
 		await expect.element(page.getByLabelText('Redeem a code')).toHaveValue('');
 	});
 
@@ -94,7 +97,7 @@ describe('the plan and codes on the account page', () => {
 			target: frame(640),
 			props: { client: account().client, accountId: ACCOUNT },
 		});
-		await expect.element(page.getByText('Free.')).toBeVisible();
+		await expect.element(page.getByText('Free', { exact: true })).toBeVisible();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

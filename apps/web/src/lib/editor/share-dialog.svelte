@@ -34,7 +34,7 @@
 	import { GALLERY_REFUSALS, listingOpensAt, listingTime } from '../gallery/refusals';
 	import { notify } from '../notify';
 	import { DIALOG_FROM_TOP, MENU_WIDTH, PANEL, PANEL_BODY, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
-	import { EYEBROW, FIELD_HINT, FIELD_LABEL } from '../styles/type.js';
+	import { FIELD_HINT, FIELD_LABEL, GROUP_HEADING, TEXT_LINK } from '../styles/type.js';
 	import type { InviteRole, Visibility } from '../worlds/cloud';
 	import { joinLink, viewLink, worldLink } from '../worlds/links';
 	import { ROLE_LABELS } from '../worlds/roles';
@@ -62,7 +62,6 @@
 		onleft: () => void;
 	} = $props();
 
-	const GROUP = `text-fg-muted ${EYEBROW}`;
 	const INVITE_LINK = 'Invite link';
 	const INVITE_ROLES: InviteRole[] = ['editor', 'viewer'];
 	/** What each visibility lets other people see. */
@@ -241,7 +240,7 @@
 		<Dialog.Description class="sr-only">This world’s members and visibility.</Dialog.Description>
 		<div class="{PANEL_BODY} p-4">
 			<section aria-labelledby="share-people" class="flex flex-col gap-3">
-				<h3 id="share-people" class={GROUP}>Members</h3>
+				<h3 id="share-people" class={GROUP_HEADING}>Members</h3>
 				<ul class="flex flex-col gap-3" aria-labelledby="share-people">
 					{#each sharing.people as person (person.userId)}
 						{@const self = person.userId === selfId}
@@ -292,7 +291,7 @@
 			{#if sharing.isOwner && sharing.inviteToken}
 				{@const inviteLink = joinLink(location.origin, sharing.inviteToken)}
 				<section aria-labelledby="share-invite" class="flex flex-col gap-3">
-					<h3 id="share-invite" class={GROUP}>Invite</h3>
+					<h3 id="share-invite" class={GROUP_HEADING}>Invite</h3>
 					<div class="flex flex-col gap-1.5">
 						<span class={FIELD_LABEL}>{INVITE_LINK}</span>
 						{@render linkRow(INVITE_LINK, inviteLink, () => void resetLink(() => sharing.renewInvite()))}
@@ -340,11 +339,11 @@
 				</section>
 
 				<section aria-labelledby="share-who" class="flex flex-col gap-3">
-					<h3 id="share-who" class={GROUP}>Visibility</h3>
+					<h3 id="share-who" class={GROUP_HEADING}>Visibility</h3>
 					{#if takedown}
 						<p class="text-sm">
 							MapKiln staff took this world down: {takedown}. It stays private until they lift the takedown. If you think
-							this was a mistake, write to <a class="underline underline-offset-4" href={SUPPORT_HREF}>{SITE.support}</a>.
+							this was a mistake, write to <a class={TEXT_LINK} href={SUPPORT_HREF}>{SITE.support}</a>.
 						</p>
 					{/if}
 					<ToggleGroup.Root

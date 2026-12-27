@@ -370,7 +370,7 @@
 	);
 }
 
-/* A field of dots on the editor's grid (PLAN D131), each at a crossing, the band's edges between them. */
+/* A field of dots behind a band (PLAN D131), whose edges run between them. */
 @utility bg-dots {
 	background-image: radial-gradient(
 		circle,

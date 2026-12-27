@@ -88,7 +88,7 @@
 			<LoadingBar since={drawn ? undefined : openingSince} label={OPENING.label} done={OPENING.done} readoutAt="bottom" />
 		</div>
 		<figcaption class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-			<span class="text-fg-muted text-sm">Open this map in the editor to keep it and explore the full suite of tools.</span>
+			<span class="text-fg-muted text-sm">Open this map in the editor to keep it and use every tool.</span>
 			<Button variant="outline" size="sm" {...START_AHEAD} onclick={() => startDrawing('landing')}>
 				{#if starting.now === 'landing'}<Busy>Opening</Busy>{:else}Open in the editor{/if}
 			</Button>

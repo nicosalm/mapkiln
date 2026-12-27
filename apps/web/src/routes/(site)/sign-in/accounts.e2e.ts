@@ -187,7 +187,7 @@ test('two-factor, once turned on, asks for the app’s code after any way in, an
 	await signInWithCode(page, email);
 	const appCode = page.getByLabel('Code from your app');
 	await expect(appCode).toBeFocused();
-	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+	await expect(accountButton(page)).toHaveCount(0);
 	// Far enough ahead that Supabase's allowance for a drifting clock (a step either way) does not take it.
 	await appCode.fill(authenticatorCode(key, WRONG_STEPS_AHEAD));
 	await page.getByRole('button', { name: 'Sign in' }).click();

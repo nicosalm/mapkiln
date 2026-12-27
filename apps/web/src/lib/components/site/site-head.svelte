@@ -1,5 +1,5 @@
 <!--
-	The head of a page of the site (PLAN D131): its name and summary on the grid of dots, and for
+	The head of a page of the site (PLAN D131): its name and summary on a grid of dots, and for
 	some an ink picture at the end: a mark centered on the text beside it, or a scene that stands on
 	the line under the head.
 -->

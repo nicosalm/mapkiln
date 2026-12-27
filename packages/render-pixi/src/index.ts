@@ -19,7 +19,6 @@ import {
 import type { FaceSet } from '@map/text';
 import { AlphaFilter, Application, Container, Graphics, Ticker } from 'pixi.js';
 import 'pixi.js/filters';
-import { DotGrid } from './dot-grid';
 import { EVERY_SIZE, type HeldLabel, LabelRenderer } from './labels';
 import { cutsOf, linePlaced, paintLines, paintStroke } from './lines';
 import { markPlaced, paintMark } from './marks';
@@ -74,21 +73,18 @@ function openSea(sea: SeaField, extent: Bounds): Bounds {
 
 /** An alignment grid over the map: an editing aid, never part of the scene or exports. */
 export interface GridLevel {
-	/** Lines or dots sit at multiples of this distance, anchored to the world. */
+	/** Lines sit at multiples of this distance, anchored to the world. */
 	spacingM: number;
 	alpha: number;
 }
 
-/** Lines across the map, or a dot where each pair of lines would cross. */
-export type GridMark = { kind: 'lines'; widthPx: number } | { kind: 'dots'; radiusPx: number };
-
 export interface GridOverlay {
-	/** Finest first. Each spacing divides the next; a line or dot is drawn once, by its coarsest level. */
+	/** Finest first. Each spacing divides the next; a line is drawn once, by its coarsest level. */
 	levels: GridLevel[];
 	/** The grid stops at the world's edge. */
 	extent: Bounds;
 	color: number;
-	mark: GridMark;
+	widthPx: number;
 }
 
 /** The outline of something on the map, where it is drawn on the page: an editing aid. */
@@ -271,7 +267,6 @@ export class MapRenderer {
 	/** The colors of the scene drawn: what marks over it are drawn in. */
 	private palette: ResolvedPalette | undefined;
 	private readonly grid = new Graphics();
-	private readonly gridDots = new DotGrid();
 	private gridSpec: GridOverlay | undefined;
 	private origin = { x: 0, y: 0 };
 	/** What each scene item was drawn as, so unchanged items are kept between scenes. */
@@ -307,7 +302,6 @@ export class MapRenderer {
 			this.map,
 			this.cut,
 			this.grid,
-			this.gridDots.mesh,
 			this.sheetMarks,
 			this.sheetPieces.container,
 			this.sheetLabels.container,
@@ -834,7 +828,6 @@ export class MapRenderer {
 		this.pieces.destroy();
 		this.sheetPieces.destroy();
 		this.surface.destroy();
-		this.gridDots.destroy();
 		this.app.destroy(true, { children: true });
 	}
 
@@ -916,21 +909,11 @@ export class MapRenderer {
 		};
 	}
 
-	/**
-	 * Lines are drawn over the visible part of the grid alone, so they are redrawn whenever the view
-	 * moves; dots are one quad over the world, given the view.
-	 */
+	/** The visible part of the grid alone, redrawn whenever the view moves. */
 	private drawGrid(): void {
 		const g = this.grid.clear();
 		const spec = this.gridSpec;
-		const { mark } = spec ?? {};
-		this.gridDots.draw(
-			spec && mark?.kind === 'dots' ? { ...spec, radiusPx: mark.radiusPx } : undefined,
-			this.view.pixelsPerMeter,
-			this.origin,
-			LOCAL_UNIT_M,
-		);
-		if (!spec || mark?.kind !== 'lines') return;
+		if (!spec) return;
 		const shown = this.visibleBounds();
 		const visible = {
 			minX: Math.max(spec.extent.minX, shown.minX),
@@ -946,7 +929,7 @@ export class MapRenderer {
 			const ratio = coarser ? Math.round(coarser.spacingM / level.spacingM) : 0;
 			const ownedByCoarser = (k: number) => ratio > 0 && k % ratio === 0;
 			this.gridLines(g, level.spacingM, visible, ownedByCoarser);
-			g.stroke({ color: spec.color, alpha: level.alpha, width: mark.widthPx * pxToLocal });
+			g.stroke({ color: spec.color, alpha: level.alpha, width: spec.widthPx * pxToLocal });
 		}
 	}
 

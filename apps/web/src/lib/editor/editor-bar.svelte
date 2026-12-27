@@ -33,7 +33,7 @@
 	const HOME_LINK = 'group/brand focus-visible:ring-focus-ring/50 shrink-0 rounded-sm outline-none focus-visible:ring-3';
 </script>
 
-<header class="{BAR_BAND} {BAR_HEIGHT} sticky top-0 z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-3">
+<header class="{BAR_BAND} {BAR_HEIGHT} sticky top-0 z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-3 max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:gap-1">
 	<!--
 		Clipped where the bar is too narrow for it, so it never runs under the middle, and padded so
 		a focus ring at its edge still shows. A container: what it holds can say less where it is narrow.

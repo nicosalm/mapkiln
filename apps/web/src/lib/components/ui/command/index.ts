@@ -8,7 +8,6 @@ import LinkItem from './command-link-item.svelte';
 import List from './command-list.svelte';
 import Loading from './command-loading.svelte';
 import Separator from './command-separator.svelte';
-import Shortcut from './command-shortcut.svelte';
 
 export {
 	Dialog,
@@ -32,6 +31,4 @@ export {
 	Root as Command,
 	Separator,
 	Separator as CommandSeparator,
-	Shortcut,
-	Shortcut as CommandShortcut,
 };

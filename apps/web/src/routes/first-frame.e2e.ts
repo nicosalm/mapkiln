@@ -57,8 +57,11 @@ test('a page is set in the theme chosen in this browser before any of the app’
 // drawing once this browser's worlds were read, each a step later than the page.
 test('a visitor’s bar offers Start drawing from its first frame', async ({ page }) => {
 	await noteFirstBar(page);
-	await page.goto('/pricing');
+	await page.goto('/help');
 	expect(await page.evaluate(() => window.firstBar)).toContain('Start drawing');
+	await expect(
+		page.getByRole('banner').getByRole('button', { name: 'Start drawing' }),
+	).toBeVisible();
 });
 
 // Regression: a page drawn from an answer of the server asked for it only once its script had

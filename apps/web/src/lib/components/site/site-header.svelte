@@ -19,22 +19,22 @@
 	import Busy from '../busy.svelte';
 	import { Button } from '../ui/button/index.js';
 	import * as DropdownMenu from '../ui/dropdown-menu/index.js';
-	import { HERO_START_ID, SITE_COLUMN, SITE_NAV } from './site.js';
+	import { OWN_START_ID, SITE_COLUMN, SITE_NAV } from './site.js';
 
 	let {
 		start = false,
-		heroStart = false,
+		ownStart = false,
 		current,
 	}: {
 		/** Whether the bar offers Start drawing: to someone with no worlds yet, on a page with no way of its own to make one. */
 		start?: boolean;
 		/** The page has its own Start drawing in its hero, on screen when the page opens. */
-		heroStart?: boolean;
+		ownStart?: boolean;
 		current?: string;
 	} = $props();
 
 	/** Whether the page's own Start drawing is on screen, so the header's would repeat it. */
-	let heroStartShown = $state(untrack(() => heroStart));
+	let ownStartShown = $state(untrack(() => ownStart));
 
 	/**
 	 * The header stays as pages change under it, so on each page it starts from what the page
@@ -42,14 +42,14 @@
 	 */
 	$effect(() => {
 		void current;
-		heroStartShown = heroStart;
+		ownStartShown = ownStart;
 		let watcher: IntersectionObserver | undefined;
-		const heroButton = document.getElementById(HERO_START_ID);
-		if (heroButton) {
+		const ownButton = document.getElementById(OWN_START_ID);
+		if (ownButton) {
 			watcher = new IntersectionObserver(([entry]) => {
-				heroStartShown = entry?.isIntersecting ?? false;
+				ownStartShown = entry?.isIntersecting ?? false;
 			});
-			watcher.observe(heroButton);
+			watcher.observe(ownButton);
 		}
 		return () => watcher?.disconnect();
 	});
@@ -76,7 +76,7 @@
 		<div class="ml-auto flex items-center">
 			{#if start}
 				<!-- Its place is kept while the page's own is on screen, so it appears with nothing in the bar moving. -->
-				<div class={['max-sm:hidden', BUTTON_TRAIL, heroStartShown && 'invisible']} inert={heroStartShown}>
+				<div class={['max-sm:hidden', BUTTON_TRAIL, ownStartShown && 'invisible']} inert={ownStartShown}>
 					<Button {...START_AHEAD} onclick={() => startDrawing()}>
 						{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 					</Button>

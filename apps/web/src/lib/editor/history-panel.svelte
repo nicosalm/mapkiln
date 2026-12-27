@@ -12,7 +12,7 @@
 	import { tick } from 'svelte';
 	import { Button } from '../components/ui/button/index.js';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { GROUP_HEADING } from '../styles/type.js';
 	import type { Supabase } from '../supabase/types';
 	import { relativeTime } from '../worlds/relative-time';
 	import type { WorldMarks } from '../worlds/world-marks.svelte';
@@ -95,7 +95,7 @@
 	</div>
 	<div class="{PANEL_BODY} flex-1">
 		<section aria-labelledby="history-session" class="flex min-h-0 flex-col gap-3">
-			<h3 id="history-session" class="text-fg-muted {EYEBROW}">This session</h3>
+			<h3 id="history-session" class={GROUP_HEADING}>This session</h3>
 			{#if rows.length <= 1}
 				<p class="text-fg-muted text-sm">No changes yet.</p>
 			{:else}
@@ -144,7 +144,7 @@
 			<VersionHistory world={editor.world} {client} {marks} {selfId} />
 		{:else if versionsShut}
 			<section aria-labelledby="versions-shut" class="flex flex-col gap-3">
-				<h3 id="versions-shut" class="text-fg-muted {EYEBROW}">Versions</h3>
+				<h3 id="versions-shut" class={GROUP_HEADING}>Versions</h3>
 				<p class="text-fg-muted text-sm">{versionsShut}</p>
 			</section>
 		{/if}

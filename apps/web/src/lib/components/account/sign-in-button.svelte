@@ -5,8 +5,10 @@
 -->
 <script lang="ts">
 	import { page } from '$app/state';
-	import { barSignInHref } from '../../account/sign-in';
+	import { barSignInHref, SIGN_IN_PATH } from '../../account/sign-in';
 	import { Button } from '../ui/button/index.js';
 </script>
 
-<Button href={barSignInHref(page.url)} variant="outline">Sign in</Button>
+{#if page.url.pathname !== SIGN_IN_PATH}
+	<Button href={barSignInHref(page.url)} variant="outline">Sign in</Button>
+{/if}

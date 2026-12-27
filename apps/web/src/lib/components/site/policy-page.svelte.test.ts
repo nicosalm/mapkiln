@@ -27,7 +27,7 @@ const text = createRawSnippet(() => ({
 		'<div><p><strong>Leads.</strong> A paragraph with <a href="/privacy">a link</a>.</p><ol><li>First</li><li>Second</li></ol></div>',
 }));
 const PROPS = {
-	title: 'Terms of Service',
+	title: 'Terms of service',
 	summary: 'What you agree to when you use MapKiln.',
 	updated: '2026-12-09',
 	sections: SECTIONS,
@@ -38,7 +38,7 @@ const WIDE = { widthPx: 1280, heightPx: 800 };
 describe('a policy’s page', () => {
 	it('names the policy as its one top heading and says when it last changed after its text', async () => {
 		await render(PolicyPage, { target: frame(), props: { ...PROPS, children: sections } });
-		const title = page.getByRole('heading', { name: 'Terms of Service', level: 1 });
+		const title = page.getByRole('heading', { name: 'Terms of service', level: 1 });
 		await expect.element(title).toBeVisible();
 		const changed = page.getByText('December 9, 2026').element();
 		expect(changed.tagName).toBe('TIME');

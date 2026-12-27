@@ -2,8 +2,8 @@
 	A section of a site page as a band across the window, set off from the one before by a line
 	(PLAN D131); the first has none, the bar's own line standing over it. Bands go between the
 	raised ground and the sunken one, so each section reads as its own; a page's head and its
-	closing call may lie on the editor's grid of dots. What the band holds stands in the site's
-	column, laid out by `class`.
+	closing call may lie on a grid of dots. What the band holds stands in the site's column, laid
+	out by `class`.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';

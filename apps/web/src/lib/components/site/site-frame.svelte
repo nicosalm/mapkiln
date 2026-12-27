@@ -13,6 +13,7 @@
 	import { page } from '$app/state';
 	import { accountSession } from '../../account/session.svelte';
 	import { holdsWorlds, listWorlds } from '../../worlds/world-list';
+	import { NO_START_PAGES, OWN_START_PAGES } from './site';
 	import SiteFooter from './site-footer.svelte';
 	import SiteHeader from './site-header.svelte';
 
@@ -25,6 +26,7 @@
 		children,
 	}: { family?: 'site' | 'app'; footer?: boolean; children: Snippet } = $props();
 
+	const current = $derived(page.url.pathname);
 	/** Whether this browser holds any world: as last noted here until its list is read. */
 	let guestWorlds = $state(holdsWorlds());
 	/**
@@ -33,11 +35,11 @@
 	 */
 	const start = $derived(
 		family === 'site' &&
+			!NO_START_PAGES.includes(current) &&
 			!guestWorlds &&
 			accountSession.status !== 'loading' &&
 			accountSession.status !== 'signed-in',
 	);
-	const current = $derived(page.url.pathname);
 
 	onMount(() => {
 		// A browser that cannot say holds none, as far as the bar goes.
@@ -53,7 +55,7 @@
 </script>
 
 <div class={['bg-surface-sunken flex min-h-full flex-col', family === 'site' && 'font-site']} data-slot={SITE_FRAME_SLOT}>
-	<SiteHeader {start} {current} heroStart={current === '/'} />
+	<SiteHeader {start} {current} ownStart={OWN_START_PAGES.includes(current)} />
 	<main class="flex-1">
 		{@render children()}
 	</main>

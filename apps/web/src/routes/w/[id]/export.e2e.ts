@@ -135,7 +135,6 @@ test('a guest’s own world is exported as the free tier allows: no image past 4
 		'href',
 		'/pricing',
 	);
-	await expect(vector.getByRole('button', { name: 'Export' })).toBeDisabled();
 });
 
 test('a world whose owner holds a plan is exported as that plan allows: at 8K, and as SVG', async ({

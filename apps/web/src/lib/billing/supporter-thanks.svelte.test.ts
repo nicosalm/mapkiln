@@ -43,7 +43,7 @@ describe('the thanks for a new Supporter', () => {
 		const { onconfirmed } = await back({ subscribed: true });
 		await expect.element(thanks()).toBeVisible();
 		await expect.element(thanks().getByText('Your plan')).toBeVisible();
-		for (const added of ['50', '10', 'Up to 8K', 'All of it', 'Personal and commercial'])
+		for (const added of ['50', '10', 'Up to 8K', 'Unlimited'])
 			await expect.element(thanks().getByText(added, { exact: true })).toBeVisible();
 		expect(onconfirmed).toHaveBeenCalledOnce();
 		expect(keptBilling(ACCOUNT)?.subscribed).toBe(true);

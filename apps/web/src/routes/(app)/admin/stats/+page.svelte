@@ -1,8 +1,8 @@
 <!--
-	The admin area's stats (PLAN D49): the headline figures in a row of tiles, then the accounts,
-	the worlds, collaboration and supporters each as a list of figures, sign-ups a day over the last
-	month with their trend, and the largest worlds beside the accounts with the most karma. A figure
-	whose name does not say what it counts says so behind its (i).
+	The admin area's stats (PLAN D49): the headline figures in a row of tiles, then the accounts by
+	last activity, the worlds, collaboration and supporters each as a list of figures, sign-ups a day
+	over the last month with their trend, and the largest worlds beside the accounts with the most
+	karma. A figure whose name does not say what it counts says so behind its (i).
 -->
 <script lang="ts">
 	import InfoIcon from '@lucide/svelte/icons/info';
@@ -14,7 +14,7 @@
 	import { tabTitle } from '#lib/components/site/site.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { PAGE_CARD, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE } from '#lib/styles/surfaces.js';
+	import { PAGE_CARD, PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
@@ -61,21 +61,9 @@
 
 	const panels: { id: string; title: string; figures: Figure[] }[] = $derived([
 		{
-			id: 'accounts',
-			title: 'Accounts',
-			figures: [
-				{ label: 'New this week', value: count(stats.newThisWeek) },
-				{ label: 'Active this week', value: count(stats.seenThisWeek) },
-				{ label: 'Active this month', value: count(stats.seenThisMonth) },
-				{ label: 'Inactive for a month or more', value: count(stats.seenEarlier) },
-				{ label: 'Never active', value: count(stats.neverSeen) },
-			],
-		},
-		{
 			id: 'worlds',
 			title: 'Worlds',
 			figures: [
-				{ label: 'Listed in the gallery', value: count(stats.listed) },
 				{ label: 'Shared by link', value: count(stats.sharedByLink) },
 				{ label: 'In the trash', value: count(stats.worldsInTrash) },
 				{ label: 'Stored', value: formatBytes(stats.worldBytes) },
@@ -101,7 +89,6 @@
 			id: 'supporters',
 			title: 'Supporters',
 			figures: [
-				{ label: 'Conversion rate', value: fineShare(stats.supporters, stats.accounts) },
 				{ label: 'Paid', value: count(stats.supportersPaid) },
 				{ label: 'Granted', value: count(stats.supporters - stats.supportersPaid) },
 			],
@@ -138,10 +125,6 @@
 		{ label: 'Inactive for a month or more', count: stats.seenEarlier },
 		{ label: 'Never active', count: stats.neverSeen },
 	]);
-	const retention = $derived([
-		{ label: 'Returned', count: stats.firstWeekReturned },
-		{ label: 'Did not return', count: stats.firstWeekCohort - stats.firstWeekReturned },
-	]);
 	const UNITS = ['account', 'accounts'] as const;
 
 	const TABLE = 'w-full';
@@ -152,7 +135,6 @@
 	const LINK = 'underline underline-offset-2';
 	/** A name cut to one line where long: the account's or world's own page shows it whole. */
 	const CUT = 'block truncate';
-	const TAG = 'text-fg-muted ml-2 rounded-full border px-2 text-xs leading-5 whitespace-nowrap';
 </script>
 
 <svelte:head>
@@ -191,6 +173,10 @@
 	</dl>
 
 	<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
+		<section aria-labelledby="stats-activity" class={PAGE_PANEL}>
+			<div class={PAGE_PANEL_HEADER}><h2 id="stats-activity" class={PANEL_TITLE}>Activity</h2></div>
+			<div class="p-4"><RingChart title="Accounts by last activity" parts={activity} units={UNITS} /></div>
+		</section>
 		{#each panels as panel (panel.id)}
 			<section aria-labelledby="stats-{panel.id}" class={PAGE_PANEL}>
 				<div class={PAGE_PANEL_HEADER}><h2 id="stats-{panel.id}" class={PANEL_TITLE}>{panel.title}</h2></div>
@@ -204,21 +190,6 @@
 				</dl>
 			</section>
 		{/each}
-	</div>
-
-	<div class="grid gap-4 lg:grid-cols-2 lg:items-stretch">
-		<section aria-labelledby="stats-activity" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}><h2 id="stats-activity" class={PANEL_TITLE}>Activity</h2></div>
-			<div class="p-4"><RingChart title="Accounts by last activity" parts={activity} units={UNITS} /></div>
-		</section>
-		<section aria-labelledby="stats-retention" class={PAGE_PANEL}>
-			<div class={PAGE_PANEL_HEADER}>
-				<h2 id="stats-retention" class="{PANEL_TITLE} flex items-center gap-1">
-					Week-one retention{@render explained({ label: 'Week-one retention', value: '', explains: RETENTION_EXPLAINS })}
-				</h2>
-			</div>
-			<div class="p-4"><RingChart title="Week-one retention" parts={retention} units={UNITS} /></div>
-		</section>
 	</div>
 
 	<section aria-labelledby="stats-signups" class={PAGE_PANEL}>
@@ -264,7 +235,7 @@
 									<td class={CELL}>
 										<span class="flex items-center">
 											<span class={CUT}>{world.name}</span>
-											{#if world.deletedAt}<span class={TAG}>In the trash</span>{/if}
+											{#if world.deletedAt}<span class="{TAG} ml-2">In the trash</span>{/if}
 										</span>
 									</td>
 									<td class={CELL}>

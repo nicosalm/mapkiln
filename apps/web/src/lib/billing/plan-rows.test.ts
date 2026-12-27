@@ -9,12 +9,12 @@ describe('what Supporter adds', () => {
 			row.value(TIER_ENTITLEMENTS.supporter),
 		]);
 		expect(Object.fromEntries(added)).toEqual({
-			'Worlds in the cloud': '50',
-			'Editors on each world': '10',
+			'Cloud worlds': '50',
+			'Editors per world': '10',
 			'PNG export': 'Up to 8K',
 			'SVG export': 'Yes',
-			History: 'All of it',
-			'Use of what you export': 'Personal and commercial',
+			History: 'Unlimited',
+			'Commercial use': 'Yes',
 		});
 	});
 });

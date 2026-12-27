@@ -8,7 +8,7 @@ import { render } from 'vitest-browser-svelte';
 import { keyboardBefore } from '../../testing/keyboard';
 import PagePart from '../../testing/page-part.svelte';
 import { DARK_CLASS } from '../landing/test-frame';
-import { HERO_START_ID, SITE_NAV } from './site';
+import { OWN_START_ID, SITE_NAV } from './site';
 import SiteHeader from './site-header.svelte';
 
 /** What ends the bar for someone not signed in: the theme. */
@@ -26,7 +26,7 @@ async function shown(props: Record<string, unknown> = {}) {
 /** The landing page's own Start drawing, on screen above the fold. */
 function heroStart() {
 	const button = document.body.appendChild(document.createElement('button'));
-	button.id = HERO_START_ID;
+	button.id = OWN_START_ID;
 	button.textContent = 'Start drawing';
 	onTestFinished(() => {
 		button.remove();

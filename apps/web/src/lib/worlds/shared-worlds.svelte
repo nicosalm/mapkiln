@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { WORLD_GRID } from '../styles/surfaces';
-	import { EYEBROW } from '../styles/type';
+	import { SECTION_HEADING } from '../styles/type';
 	import type { CloudWorld } from './cloud';
 	import WorldCard from './world-card.svelte';
 
@@ -41,7 +41,7 @@
 
 {#if worlds.length > 0}
 	<section aria-labelledby="shared-worlds" class="flex flex-col gap-3">
-		<h2 id="shared-worlds" class="text-fg-muted {EYEBROW}">Shared with you</h2>
+		<h2 id="shared-worlds" class={SECTION_HEADING}>Shared with you</h2>
 		<ul class={WORLD_GRID} aria-label="Worlds shared with you">
 			{#each worlds as world (world.id)}
 				<li>

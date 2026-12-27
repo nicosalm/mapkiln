@@ -12,7 +12,7 @@
 	import { Button } from '../components/ui/button/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import { PANEL_GROUP } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { GROUP_HEADING } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import type { Editor } from './editor.svelte';
 	import FlagColors, { type Part } from './flag-colors.svelte';
@@ -55,7 +55,6 @@
 	const SMALL = 0.5;
 	/** The tile a symbol is shown on: a little larger than the largest of them. */
 	const TILE = { width: 56, height: 52 } as const;
-	const HEADING = `text-fg-muted ${EYEBROW}`;
 	const TILES = 'grid w-full grid-cols-6 items-stretch';
 
 	const style = $derived(editor.sceneStyle);
@@ -178,7 +177,7 @@
 	</div>
 	<div class="flex min-w-0 flex-col gap-8 p-6 @3xl:overflow-y-auto @3xl:[scrollbar-gutter:stable]">
 		<section aria-labelledby="{id}-layout" class={PANEL_GROUP}>
-			<h3 id="{id}-layout" class={HEADING}>Layout</h3>
+			<h3 id="{id}-layout" class={GROUP_HEADING}>Layout</h3>
 			{@render kinds(
 				'Kind of layout',
 				FLAG_LAYOUT_GROUPS.map((group) => ({ id: group, label: LAYOUT_GROUP_LABELS[group] })),
@@ -207,12 +206,12 @@
 		</section>
 
 		<section aria-labelledby="{id}-colors" class={PANEL_GROUP}>
-			<h3 id="{id}-colors" class={HEADING}>Colors</h3>
+			<h3 id="{id}-colors" class={GROUP_HEADING}>Colors</h3>
 			<FlagColors {parts} offered={flagColors(style, scheme)} {style} labelledby="{id}-colors" onpaint={paint} />
 		</section>
 
 		<section aria-labelledby="{id}-symbol" class={PANEL_GROUP}>
-			<h3 id="{id}-symbol" class={HEADING}>Symbol</h3>
+			<h3 id="{id}-symbol" class={GROUP_HEADING}>Symbol</h3>
 			{@render kinds('Kind of symbol', FLAG_SYMBOL_GROUPS, symbolGroup, (group) => (symbolGroup = group))}
 			<ToggleGroup.Root
 				type="single"
@@ -233,7 +232,7 @@
 
 		{#if symbol}
 			<section aria-labelledby="{id}-arrangement" class={PANEL_GROUP}>
-				<h3 id="{id}-arrangement" class={HEADING}>Arrangement</h3>
+				<h3 id="{id}-arrangement" class={GROUP_HEADING}>Arrangement</h3>
 				<ToggleGroup.Root
 					type="single"
 					variant="outline"

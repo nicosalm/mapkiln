@@ -13,9 +13,10 @@
 <script lang="ts">
 	import { SITE } from '@map/shared';
 	import { Button } from '../components/ui/button/index.js';
-	import { FLOAT_CARD, MAP_SECOND_ROW, MAP_TOP_ROW } from '../styles/surfaces.js';
+	import { FLOAT_CARD } from '../styles/surfaces.js';
 	import type { RoomConnection } from '../sync/room-connection.svelte';
 	import type { Editor } from './editor.svelte';
+	import MapTopRow from './map-top-row.svelte';
 	import { toolById } from './tools';
 
 	let {
@@ -93,12 +94,12 @@
 </script>
 
 {#if notice}
-	<div class="{optionsShown ? MAP_SECOND_ROW : MAP_TOP_ROW} z-20" role="status">
+	<MapTopRow viewport={editor?.viewport} second={optionsShown} class="z-20" role="status">
 		<div class="{FLOAT_CARD} text-fg flex h-10 items-center gap-3 pr-1.5 pl-3 text-sm whitespace-nowrap">
 			<span class="pr-1.5">{notice.text}</span>
 			{#if notice.action}
 				<Button size="sm" onclick={notice.action.run}>{notice.action.label}</Button>
 			{/if}
 		</div>
-	</div>
+	</MapTopRow>
 {/if}

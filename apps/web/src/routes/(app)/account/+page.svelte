@@ -44,8 +44,6 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import UnavailableButton from '#lib/components/unavailable-button.svelte';
 	import { TRY_AGAIN } from '#lib/failures.js';
-	import { karma } from '#lib/gallery/karma.svelte.js';
-	import KarmaFigure from '#lib/gallery/karma-figure.svelte';
 	import { profileHref } from '#lib/gallery/profile.js';
 	import { notify } from '#lib/notify.js';
 	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
@@ -259,10 +257,7 @@
 			<section aria-labelledby="profile" class={PAGE_PANEL}>
 				<div class={PAGE_PANEL_HEADER}>
 					<h2 id="profile" class={PANEL_TITLE}>Profile</h2>
-					<div class="flex items-center gap-4 text-xs">
-						{#if account.createdAt}<span class="text-fg-muted">Joined {DATE.format(new Date(account.createdAt))}</span>{/if}
-						{#if account.username}<a href={profileHref(account.username)} class={TEXT_LINK}>View profile</a>{/if}
-					</div>
+					{#if account.username}<a href={profileHref(account.username)} class="{TEXT_LINK} text-xs">View profile</a>{/if}
 				</div>
 				<div class={PAGE_PANEL_BODY}>
 					<fieldset class="flex flex-col gap-2">
@@ -343,12 +338,6 @@
 							/>
 							{@render errorIn('website')}
 						</div>
-						{#if karma.value}
-							<dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-8 text-sm">
-								<dt class="text-fg-muted">Karma</dt>
-								<dd><KarmaFigure value={karma.value} /></dd>
-							</dl>
-						{/if}
 						<div class="flex justify-end gap-2 border-t pt-5">
 							{#if changed.length > 0}
 								<Button type="button" variant="ghost" disabled={settings.working === 'profile'} onclick={discardChanges}>Discard</Button>

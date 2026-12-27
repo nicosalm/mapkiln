@@ -1,15 +1,14 @@
 <script lang="ts" module>
 	import type { Bounds } from '@map/scene';
-	import type { GridMode } from './grid';
 	import type { View, Viewport } from './view';
 
 	/** What the zoom's card reads of the editor and asks of it: the editor, or its state at rest (see `ToolbarEditor`). */
 	export interface ZoomEditor {
-		readonly gridMode: GridMode;
+		readonly gridShown: boolean;
 		readonly view: View;
 		readonly bounds: Bounds;
 		readonly viewport: Viewport;
-		cycleGrid(): void;
+		toggleGrid(): void;
 		zoomIn(): void;
 		zoomOut(): void;
 		fitWorld(): void;
@@ -18,7 +17,6 @@
 
 <script lang="ts">
 	import Grid3x3Icon from '@lucide/svelte/icons/grid-3x3';
-	import GripIcon from '@lucide/svelte/icons/grip';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import MinusIcon from '@lucide/svelte/icons/minus';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -26,7 +24,6 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { FLOAT_CARD, GROUP_GAP } from '#lib/styles/surfaces.js';
-	import { gridActionLabel } from './grid';
 	import { KEYS_LABEL } from './key-list';
 	import ShortcutHint from './shortcut-hint.svelte';
 	import { SHORTCUTS } from './shortcuts';
@@ -53,12 +50,12 @@
 <div class="{FLOAT_CARD} absolute right-3 bottom-3 flex items-center gap-0.5 p-1">
 	{#if grid}
 		<ToolButton
-			label={gridActionLabel(editor.gridMode)}
-			icon={editor.gridMode === 'dots' ? GripIcon : Grid3x3Icon}
+			label={editor.gridShown ? 'Hide grid' : 'Show grid'}
+			icon={Grid3x3Icon}
 			binding={SHORTCUTS.grid}
 			side="top"
-			pressed={editor.gridMode !== 'off'}
-			onclick={() => editor.cycleGrid()}
+			pressed={editor.gridShown}
+			onclick={() => editor.toggleGrid()}
 		/>
 	{/if}
 	<ToolButton

@@ -38,8 +38,8 @@ export interface WorldSetting {
 	id: string;
 	group: SettingGroup;
 	label: string;
-	/** What it does, in one short sentence, which the settings panel shows under it. */
-	hint: string;
+	/** What it does, in one short sentence under it, where its name does not say. */
+	hint?: string;
 	min: number;
 	max: number;
 	step: number;
@@ -56,8 +56,8 @@ export interface WorldSetting {
 	write(config: WorldConfig, value: number): WorldConfig;
 }
 
-type Described = Pick<WorldSetting, 'id' | 'group' | 'label' | 'hint' | 'min' | 'max' | 'step'> &
-	Partial<Pick<WorldSetting, 'suffix' | 'names' | 'toggle'>>;
+type Described = Pick<WorldSetting, 'id' | 'group' | 'label' | 'min' | 'max' | 'step'> &
+	Partial<Pick<WorldSetting, 'hint' | 'suffix' | 'names' | 'toggle'>>;
 
 /** Keys of a record whose values are numbers. */
 type NumberKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
@@ -104,7 +104,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'relief.peakHeight',
 		group: 'relief',
 		label: 'Peak height',
-		hint: 'How high the tallest mountains stand.',
 		min: 2_000,
 		max: 8_000,
 		step: 100,
@@ -113,8 +112,7 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 	ofTerrain('peakSpacingMm', {
 		id: 'relief.peakSize',
 		group: 'relief',
-		label: 'Peak size',
-		hint: 'How wide the largest peaks are.',
+		label: 'Peak width',
 		min: 3,
 		max: 10,
 		step: 0.2,
@@ -160,7 +158,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'relief.hillHeight',
 		group: 'relief',
 		label: 'Hill height',
-		hint: 'How high hills rise.',
 		min: 0,
 		max: 800,
 		step: 20,
@@ -219,7 +216,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'climate.latitude',
 		group: 'climate',
 		label: 'Latitude',
-		hint: 'How far north or south the map lies.',
 		min: -POLE_DEG,
 		max: POLE_DEG,
 		step: 1,
@@ -249,7 +245,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'rivers.width',
 		group: 'rivers',
 		label: 'River width',
-		hint: 'How wide rivers are drawn.',
 		min: 0.01,
 		max: 0.08,
 		step: 0.005,
@@ -258,7 +253,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'rivers.meander',
 		group: 'rivers',
 		label: 'River bends',
-		hint: 'How much rivers wind across open ground.',
 		min: 0,
 		max: 1,
 		step: 0.05,
@@ -268,7 +262,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'rivers.valleyDepth',
 		group: 'rivers',
 		label: 'Valley depth',
-		hint: 'How deep valleys are cut into the land.',
 		min: 0,
 		max: 200,
 		step: 10,
@@ -278,7 +271,6 @@ export const WORLD_SETTINGS: readonly WorldSetting[] = [
 		id: 'light.from',
 		group: 'light',
 		label: 'Light direction',
-		hint: 'The direction the light comes from.',
 		min: 0,
 		max: FULL_TURN_DEG,
 		step: 5,

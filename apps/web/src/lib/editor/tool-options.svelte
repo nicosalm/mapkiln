@@ -9,21 +9,26 @@
 	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { FLOAT_CARD, MAP_TOP_ROW, UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { FLOAT_CARD, UNAVAILABLE } from '#lib/styles/surfaces.js';
+	import { NAME_BAR_GAP_PX } from './config';
 	import type { Editor } from './editor.svelte';
 	import KeyCue from './key-cue.svelte';
+	import MapTopRow from './map-top-row.svelte';
 	import { AREA_OPTION_KEYS } from './shortcuts';
 	import { toolById } from './tools';
+	import { clearOf } from './view';
 
 	let { editor }: { editor: Editor } = $props();
 
 	const tool = $derived(toolById(editor.tool));
 	const options = $derived(editor.toolOptions(tool));
 	const selected = $derived(String(options.findIndex((option) => option.chosen)));
+	/** The options wrap where the map beside an open panel is narrower than they are. */
+	const mostPx = $derived(clearOf(editor.viewport).widthPx - 2 * NAME_BAR_GAP_PX);
 </script>
 
 {#if options.length > 0}
-	<div class="{FLOAT_CARD} {MAP_TOP_ROW} p-1" data-slot="tool-options">
+	<MapTopRow viewport={editor.viewport} class="{FLOAT_CARD} p-1" style={editor.viewport.coveredPx ? `max-width: ${mostPx}px` : undefined} data-slot="tool-options">
 		<!-- One option is always chosen: pressing the chosen one again leaves it chosen. -->
 		<ToggleGroup.Root
 			type="single"
@@ -34,6 +39,7 @@
 				}
 			}
 			aria-label={tool.options}
+			class="flex-wrap"
 		>
 			{#each options as option, index (option.label)}
 				{@const key = AREA_OPTION_KEYS[index]}
@@ -63,5 +69,5 @@
 				</Tooltip.Root>
 			{/each}
 		</ToggleGroup.Root>
-	</div>
+	</MapTopRow>
 {/if}

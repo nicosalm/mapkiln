@@ -25,7 +25,6 @@
 
 	let { data }: PageProps = $props();
 
-	const H2 = 'text-2xl font-semibold tracking-tight';
 	const signIn = $derived(accountSession.status === 'signed-in' ? undefined : signInHref(page.url));
 
 	/** The person signed in, who owns some cards and may report the rest. */
@@ -100,12 +99,5 @@
 		</nav>
 	{/if}
 
-	<section aria-labelledby="listing" class="mt-6 grid gap-6 border-t pt-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">
-		<h2 id="listing" class={H2}>Listing a world</h2>
-		<div class="flex flex-col gap-4">
-			<p class="text-fg text-lg leading-relaxed text-pretty">
-				To list a world, open its Share dialog and set Visibility to Gallery.
-			</p>
-		</div>
-	</section>
+	<p class="text-fg-muted text-sm">To list a world of your own, open its Share dialog and set Visibility to Gallery.</p>
 </div>

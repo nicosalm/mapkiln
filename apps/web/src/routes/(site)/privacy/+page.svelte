@@ -33,7 +33,7 @@
 <PolicyPage title="Privacy policy" summary={PUBLIC_PAGE_WORDS['/privacy'].summary} updated={UPDATED} sections={SECTIONS} adapted>
 	{#snippet preamble()}
 		<p>
-			MapKiln, as named in the <a href="/terms">Terms of Service</a>, is
+			MapKiln, as named in the <a href="/terms">Terms of service</a>, is
 			responsible for the personal data described here. It does not sell personal data or share it for advertising.
 		</p>
 	{/snippet}

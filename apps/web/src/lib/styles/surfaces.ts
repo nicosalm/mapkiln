@@ -10,7 +10,7 @@ export const FROSTED = 'bg-surface/75 backdrop-blur-md';
 /**
  * The editor's panels and dialogs share one frame (World settings set it): a raised card, a header
  * bar of a small bold title and a close button over a rule, and a padded body whose groups are
- * headed in `EYEBROW` and set apart by space, not rules.
+ * headed in `GROUP_HEADING` and set apart by space, not rules.
  */
 export const PANEL =
 	'bg-surface-raised border-border-strong shadow-float flex flex-col overflow-hidden rounded-lg border';
@@ -23,7 +23,7 @@ export const FLOAT_CARD = 'bg-surface-raised border-border-strong shadow-float r
 export const REVEAL =
 	'bg-surface-raised border-border-strong shadow-float text-fg rounded-md border px-2 py-1 text-xs';
 /**
- * A readout over the map: the scale bar, the time a wait took, what the pointer is on, a line
+ * A readout over the map: the scale bar, what is waited for, what the pointer is on, a line
  * measured. What lies behind shows through it (`FROSTED`).
  */
 export const READOUT = `${FROSTED} text-fg border-border-strong shadow-foot rounded-md border`;

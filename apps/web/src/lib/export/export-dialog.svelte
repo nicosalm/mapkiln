@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
 	import type { ColorScheme } from '@map/scene';
+	import { PRICING_PATH } from '../components/site/site';
 	import { Button } from '../components/ui/button/index.js';
 	import * as Dialog from '../components/ui/dialog/index.js';
 	import { Progress } from '../components/ui/progress/index.js';
@@ -17,7 +18,7 @@
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
 	import { UNAVAILABLE } from '../styles/surfaces.js';
-	import { FIELD_LABEL } from '../styles/type.js';
+	import { FIELD_LABEL, TEXT_LINK } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import { DEFAULT_WORLD_NAME } from '../worlds/worlds';
 	import {
@@ -167,7 +168,7 @@
 
 {#snippet said({ why, upgradable }: Limit)}
 	{why}
-	{#if upgradable}<a class="whitespace-nowrap underline underline-offset-4" href="/pricing">See pricing</a>{/if}
+	{#if upgradable}<a class="{TEXT_LINK} whitespace-nowrap" href={PRICING_PATH}>See pricing</a>{/if}
 {/snippet}
 
 <!-- A row's choices, one of which is always chosen. -->
@@ -196,7 +197,7 @@
 			<Dialog.Title>{FORMATS[format].title}</Dialog.Title>
 		</Dialog.Header>
 		{#if heldBack}
-			<p class="text-sm">{@render said(heldBack)}</p>
+			<p class="text-sm">{heldBack.why}</p>
 		{:else}
 			{#if request}<ExportPreview {request} />{/if}
 			<div class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-6 gap-y-3">
@@ -247,8 +248,13 @@
 			{:else if behind}
 				<p class="text-fg-muted flex-1">Waiting for the map to update.</p>
 			{/if}
-			<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-			<Button onclick={run} disabled={running || behind || !request || heldBack !== undefined}>Export</Button>
+			{#if heldBack}
+				<Button variant="outline" onclick={() => (open = false)}>Close</Button>
+				{#if heldBack.upgradable}<Button href={PRICING_PATH}>See pricing</Button>{/if}
+			{:else}
+				<Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+				<Button onclick={run} disabled={running || behind || !request}>Export</Button>
+			{/if}
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

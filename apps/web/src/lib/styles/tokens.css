@@ -82,7 +82,7 @@
 	/* How far a mark at an avatar's foot hangs out past it, and how soft the edge of its notch is. */
 	--mark-out: 0.25rem;
 	--notch-edge: 0.5px;
-	/* The dots behind a site page's head and its closing call, as the editor's grid of dots is drawn (PLAN D131). */
+	/* The dots behind a site page's head and its closing call (PLAN D131). */
 	--dot-radius: 1px;
 	--dot-edge: 0.25px;
 	--dot-spacing: 20px;

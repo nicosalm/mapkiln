@@ -4,6 +4,7 @@ import { freshEmail, signIn, subscribe } from '../../../lib/testing/accounts';
 
 /** Where Stripe's checkout sends a buyer back to (PLAN D162). */
 const PAID = '/worlds?checkout=done';
+const PHONE = { width: 390, height: 844 };
 
 test('is titled by the product’s name and described by its tagline, its header leading home', async ({
 	page,
@@ -50,6 +51,43 @@ test('lists a guest’s own worlds alone, with no place held for worlds shared w
 	expect(await page.getByRole('main').getByRole('heading').allTextContents()).toEqual([
 		'Your worlds',
 	]);
+});
+
+// Regression: an empty page offered New world twice, and on a phone, which starts no world, nothing.
+test('a guest with no worlds is offered one New world, and the way to those in their account', async ({
+	page,
+}) => {
+	await page.goto('/worlds');
+	const main = page.getByRole('main');
+	await expect(main.getByText('No worlds yet')).toBeVisible();
+	await expect(main.getByRole('button', { name: 'New world' })).toHaveCount(1);
+	await page.setViewportSize(PHONE);
+	await expect(main.getByRole('button', { name: 'New world' })).toHaveCount(0);
+	await main.getByRole('link', { name: 'Sign in' }).click();
+	await expect(page).toHaveURL(/\/sign-in/);
+});
+
+// Regression: New world stood in the page's head until the list had come, and went as it was pressed.
+test('a new account is shown New world once its empty list has been read, and only there', async ({
+	page,
+}) => {
+	test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
+	let answer: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await page.route('**/rest/v1/rpc/my_worlds*', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await signIn(page, freshEmail('new'));
+	const main = page.getByRole('main');
+	const make = main.getByRole('button', { name: 'New world' });
+	await expect(main.getByRole('button', { name: 'Import' })).toBeVisible();
+	await expect(make).toHaveCount(0);
+	answer();
+	await expect(main.getByText('No worlds yet')).toBeVisible();
+	await expect(make).toHaveCount(1);
 });
 
 test('thanks someone back from Stripe’s checkout over their worlds, once', async ({ page }) => {

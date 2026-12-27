@@ -22,7 +22,7 @@ describe('the landing page’s editor at rest', () => {
 			paintPx: state.brush.paintPx,
 			canGrowBrush: state.canGrowBrush,
 			canShrinkBrush: state.canShrinkBrush,
-			gridMode: state.gridMode,
+			gridShown: state.gridShown,
 			magnification: state.view.magnification,
 		});
 		expect(shown(OPENING_EDITOR)).toEqual(shown(editor));

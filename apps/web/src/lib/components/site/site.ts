@@ -76,7 +76,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	},
 	'/pricing': {
 		name: 'Pricing',
-		summary: `The Free plan includes every tool, style and typeface, and up to ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter plan helps pay for our infrastructure and raises the limit to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
+		summary: `The Free plan includes every tool, style and typeface, and up to ${TIER_ENTITLEMENTS.free.maxWorlds} cloud worlds. The Supporter plan helps pay for our infrastructure and development, and raises the limit to ${TIER_ENTITLEMENTS.supporter.maxWorlds} cloud worlds.`,
 	},
 	[ABOUT_PATH]: {
 		name: 'About',
@@ -88,7 +88,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 			'A reference for the MapKiln editor. It covers each tool, names and their Details, Style, world settings, keyboard shortcuts, exporting and sharing.',
 	},
 	'/terms': {
-		name: 'Terms of Service',
+		name: 'Terms of service',
 		summary:
 			'The agreement for using MapKiln. It sets out who owns what you make, what you may not post, how paid plans are billed and how an account is closed.',
 	},
@@ -138,21 +138,24 @@ export function publicPageOf(pathname: string): PublicPage | undefined {
 export const SITE_COLUMN = 'mx-auto w-full max-w-7xl px-6';
 
 /**
- * The landing page's own Start drawing: while it is on screen the header leaves out its copy of
- * the button, so the first screen offers one.
+ * A page's own Start drawing: while it is on screen the header leaves out its copy of the button,
+ * so the first screen offers one.
  */
-export const HERO_START_ID = 'hero-start';
+export const OWN_START_ID = 'own-start';
+/** The pages with one. */
+export const OWN_START_PAGES: readonly string[] = [HOME_PATH, PRICING_PATH];
+/** Pages that ask for one thing, where the header offers no Start drawing beside it. */
+export const NO_START_PAGES: readonly string[] = ['/sign-in', '/join'];
 
 export interface SiteLink {
 	label: string;
-	/** Where the page is; a page planned and not yet built has none, and shows as plain text. */
-	href?: string;
+	href: string;
 	/** Another site's page, opened in a new tab. */
 	external?: boolean;
 }
 
 /** The pages the bar over every page links to, one's own first (PLAN D115). */
-export const SITE_NAV: readonly (SiteLink & { href: string })[] = [
+export const SITE_NAV: readonly SiteLink[] = [
 	{ label: 'Your worlds', href: WORLDS_PATH },
 	{ label: 'Worlds gallery', href: GALLERY_PATH },
 	{ label: 'Pricing', href: '/pricing' },
@@ -175,11 +178,7 @@ export interface SiteLinkGroup {
 	swatch?: LegendSwatch;
 }
 
-/**
- * The site's pages, as the footer lists them in labelled columns (PLAN D98, D105). A page that
- * does not exist yet stands in its column as plain text, dimmed; giving it an `href` when it
- * lands makes it a link.
- */
+/** The site's pages, as the footer lists them in labelled columns (PLAN D98, D105). */
 export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 	{
 		label: 'Product',
@@ -197,7 +196,6 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		links: [
 			{ label: 'Help', href: '/help' },
 			{ label: 'Contact', href: SUPPORT_HREF },
-			{ label: 'Status' },
 		],
 	},
 	{
@@ -205,7 +203,6 @@ export const SITE_LINK_GROUPS: readonly SiteLinkGroup[] = [
 		swatch: 'bg-legend-3',
 		links: [
 			{ label: 'About', href: ABOUT_PATH },
-			{ label: 'Discord', href: DISCORD_PATH, external: true },
 			{ label: 'GitHub', href: SITE.repository, external: true },
 		],
 	},

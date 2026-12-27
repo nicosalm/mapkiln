@@ -40,25 +40,9 @@ describe('site footer', () => {
 	it('signs off the page with the copyright line and the wordmark, which leads home', async () => {
 		await shown();
 		await expect
-			.element(
-				footer().getByText(
-					`Copyright © ${new Date().getFullYear()} ${SITE.name}. All Rights Reserved.`,
-					{ exact: true },
-				),
-			)
+			.element(footer().getByText(`© ${new Date().getFullYear()} ${SITE.name}`, { exact: true }))
 			.toBeVisible();
 		await expect.element(home()).toHaveAttribute('href', '/');
-	});
-
-	it('shows a page not built yet as plain text, dimmed and hidden from a screen reader', async () => {
-		await shown([
-			{ label: 'Help', links: [{ label: 'Help', href: '/help' }, { label: 'Planned' }] },
-		]);
-		const nav = footer().getByRole('navigation', { name: 'Site' });
-		expect(nav.getByRole('link', { name: 'Planned' }).elements()).toHaveLength(0);
-		await expect
-			.element(nav.getByText('Planned', { exact: true }))
-			.toHaveAttribute('aria-hidden', 'true');
 	});
 
 	it('leads to each of the site’s pages', async () => {
@@ -76,9 +60,6 @@ describe('site footer', () => {
 		await expect
 			.element(nav.getByRole('link', { name: 'Contact' }))
 			.toHaveAttribute('href', `mailto:${SITE.support}`);
-		await expect
-			.element(nav.getByRole('link', { name: 'Discord (opens in a new tab)' }))
-			.toHaveAttribute('href', DISCORD_PATH);
 		await expect.element(nav.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
 		await expect
 			.element(nav.getByRole('link', { name: 'Terms' }))

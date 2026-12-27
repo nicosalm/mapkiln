@@ -28,7 +28,7 @@
 	<title>{pageTitle('/terms')}</title>
 </svelte:head>
 
-<PolicyPage title="Terms of Service" summary={PUBLIC_PAGE_WORDS['/terms'].summary} updated={UPDATED} sections={SECTIONS} adapted>
+<PolicyPage title="Terms of service" summary={PUBLIC_PAGE_WORDS['/terms'].summary} updated={UPDATED} sections={SECTIONS} adapted>
 	{#snippet preamble()}
 		<p>
 			These terms are an agreement between you and MapKiln, a sole proprietorship in Wisconsin, United States. They cover

@@ -42,7 +42,7 @@
 	import { couldNot } from '../failures';
 	import { notify } from '../notify';
 	import { INLINE_LINK, PANEL_GROUP } from '../styles/surfaces.js';
-	import { EYEBROW, FIELD_HINT, FIELD_LABEL } from '../styles/type.js';
+	import { FIELD_HINT, FIELD_LABEL, GROUP_HEADING } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import AddFieldDialog from './add-field-dialog.svelte';
 	import { METERS_PER_MM } from './config';
@@ -538,7 +538,7 @@
 
 	{#snippet main()}
 		<section aria-labelledby="details-description" class="flex min-w-0 flex-col gap-3">
-			<h3 id="details-description" class="text-fg-muted {EYEBROW}">Description</h3>
+			<h3 id="details-description" class={GROUP_HEADING}>Description</h3>
 			{#if editing}
 				<!-- Set as it reads, so that nothing moves between reading and editing. -->
 				<div class="text-base leading-7">
@@ -594,8 +594,8 @@
 		{/if}
 		<aside aria-label="Facts" class="bg-surface-sunken flex flex-col gap-8 rounded-lg p-4">
 			<section aria-labelledby="details-fields" class={PANEL_GROUP}>
-				<div class="flex h-4 items-center justify-between">
-					<h3 id="details-fields" class="text-fg-muted {EYEBROW}">Facts</h3>
+				<div class="flex h-5 items-center justify-between">
+					<h3 id="details-fields" class={GROUP_HEADING}>Facts</h3>
 					{#if editing && realm && !flagShown}
 						<Button bind:ref={flagButton} variant="outline" size="sm" onclick={startFlag}><FlagIcon />Add flag</Button>
 					{/if}
@@ -645,7 +645,7 @@
 
 			{#each references as reference (reference.heading)}
 				<section aria-label={reference.heading} class={PANEL_GROUP}>
-					<h3 class="text-fg-muted {EYEBROW}">{reference.heading}</h3>
+					<h3 class={GROUP_HEADING}>{reference.heading}</h3>
 					<ul class="flex flex-col">
 						{#each reference.entities as named (named.id)}
 							<li>

@@ -20,7 +20,7 @@ export function demoEditor(engine: Engine = workerEngine()): Editor {
 		editor = new Editor(world, engine, undefined, { lookedAt: demoView() });
 	});
 	// The page offers no grid, whatever this browser last chose in the editor.
-	editor.gridMode = 'off';
+	editor.gridShown = false;
 	kept = { editor, end };
 	return editor;
 }

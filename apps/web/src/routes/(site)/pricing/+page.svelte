@@ -16,12 +16,12 @@
 	import { DRAGON } from '#lib/components/brand/scenes/dragon.js';
 	import Busy from '#lib/components/busy.svelte';
 	import QuestionList from '#lib/components/site/question-list.svelte';
-	import { ACCOUNT_PATH, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
+	import { ACCOUNT_PATH, OWN_START_ID, PRICING_PATH, PUBLIC_PAGE_WORDS, pageTitle } from '#lib/components/site/site.js';
 	import SiteBand from '#lib/components/site/site-band.svelte';
 	import SiteHead from '#lib/components/site/site-head.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { BELOW_BAR_SCROLL, PAGE_CARD, PRICE_PANEL, TAG } from '#lib/styles/surfaces.js';
-	import { SITE_HEADING as H2, TEXT_LINK } from '#lib/styles/type.js';
+	import { SITE_HEADING as H2 } from '#lib/styles/type.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
 
@@ -48,7 +48,8 @@
 		},
 		{
 			q: 'What is included in commercial use?',
-			a: 'You can sell your maps, use them in paid work and use them to promote a business. Maps you export with Supporter keep their commercial license after you cancel.',
+			a: 'You can sell your maps, use them in paid work and use them to promote a business. Maps you export with Supporter keep their commercial license after you cancel. See the full license.',
+			link: { label: 'full license', href: '/license' },
 		},
 		{
 			q: 'Is tax included?',
@@ -94,10 +95,7 @@
 </SiteHead>
 
 <SiteBand labelledBy="plans" class="flex flex-col gap-5 py-10">
-	<div class="flex flex-col gap-2">
-		<h2 id="plans" class="{H2} {BELOW_BAR_SCROLL}">Plans</h2>
-		<p class="text-fg-muted">Prices include tax, and the people you invite can view or edit for free.</p>
-	</div>
+	<h2 id="plans" class="sr-only {BELOW_BAR_SCROLL}">Plans</h2>
 	<div class="grid gap-4 font-sans md:grid-cols-2">
 		{#each TIERS as tier, t (tier.id)}
 			<section aria-labelledby="plan-{tier.id}" class="{PAGE_CARD} flex flex-col gap-4 p-4">
@@ -121,7 +119,7 @@
 				<div class="mt-auto">
 					{#if tier.id === 'free'}
 						<!-- A phone views worlds and buys Supporter, but starts no world (PLAN D94): there the free plan is signed up for. -->
-						<Button class="w-full max-sm:hidden" {...START_AHEAD} onclick={() => startDrawing()}>
+						<Button id={OWN_START_ID} variant="outline" class="w-full max-sm:hidden" {...START_AHEAD} onclick={() => startDrawing()}>
 							{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}
 						</Button>
 						{#if !accountSession.account && !accountSession.remembered}
@@ -138,10 +136,5 @@
 
 <SiteBand tone="raised" labelledBy="questions" class="grid gap-6 py-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-12">
 	<h2 id="questions" class={H2}>Questions about billing</h2>
-	<div class="flex flex-col gap-6">
-		<QuestionList items={QUESTIONS} />
-		<p class="text-fg-muted">
-			See the <a href="/license" class={TEXT_LINK}>license</a> for details on using your exported maps.
-		</p>
-	</div>
+	<QuestionList items={QUESTIONS} />
 </SiteBand>

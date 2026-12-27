@@ -18,7 +18,7 @@
 	import { couldNot } from '../failures';
 	import { notify } from '../notify';
 	import { INLINE_LINK, PANEL_GROUP } from '../styles/surfaces.js';
-	import { EYEBROW, FIELD_HINT, FIELD_LABEL } from '../styles/type.js';
+	import { FIELD_HINT, FIELD_LABEL, GROUP_HEADING } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import DescriptionText from './description-text.svelte';
 	import {
@@ -240,7 +240,7 @@
 	<!-- Someone who cannot write a description is not told that there is none, unless there is nothing else here. -->
 	{#if editing || description || editor.canEdit || realms.length === 0}
 		<section aria-labelledby={fieldId('description')} class="flex min-w-0 flex-col gap-3">
-			<h3 id={fieldId('description')} class="text-fg-muted {EYEBROW}">Description</h3>
+			<h3 id={fieldId('description')} class={GROUP_HEADING}>Description</h3>
 			{#if editing}
 				<div class="text-base leading-7">
 					<MentionEditor
@@ -268,7 +268,7 @@
 	{/if}
 	{#if realms.length > 0}
 		<section aria-labelledby="{ID}-realms" class="flex min-w-0 flex-col gap-3">
-			<h3 id="{ID}-realms" class="text-fg-muted {EYEBROW}">{groupLabel('polity', editor.content)}</h3>
+			<h3 id="{ID}-realms" class={GROUP_HEADING}>{groupLabel('polity', editor.content)}</h3>
 			<ul class="-mx-2 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-1">
 				{#each realms as realm (realm.id)}
 					<li>
@@ -332,7 +332,7 @@
 		<WorldPicture {editor} label={`Map of ${editor.name}`} />
 	{/if}
 	<aside aria-labelledby="{ID}-facts" class="bg-surface-sunken rounded-lg p-4 {PANEL_GROUP}">
-		<h3 id="{ID}-facts" class="text-fg-muted {EYEBROW}">Facts</h3>
+		<h3 id="{ID}-facts" class={GROUP_HEADING}>Facts</h3>
 		<dl class={FACTS}>
 			{#if by}
 				<dt class="text-fg-muted">By</dt>

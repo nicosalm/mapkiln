@@ -149,7 +149,6 @@ import {
 	DEFAULT_ROUGHNESS,
 	DOUBLE_CLICK_MS,
 	FINGER_REACH_PX,
-	GRID_DOT_FADE_START_PX,
 	GRID_FADE_START_PX,
 	GRID_FULL_PX,
 	HOME_MAGNIFICATION,
@@ -178,7 +177,7 @@ import type { Engine } from './engine-client';
 import { type FlagLook, sameLook } from './flags';
 import { flightBetween, shareOfLongest } from './flight';
 import { type Subject, viewOfSubject } from './framing';
-import { type GridMode, nextGridMode, readGridMode, saveGridMode } from './grid';
+import { readGridShown, saveGridShown } from './grid';
 import { constrainToAngles, type Measurement, measuredMeters } from './measure';
 import {
 	isArea,
@@ -880,8 +879,8 @@ export class Editor {
 	measurement = $state.raw<Measurement>();
 	/** True while the measuring drag is in progress. */
 	measuring = $state(false);
-	/** How the alignment grid is drawn over the map; remembered per browser. */
-	gridMode = $state<GridMode>(readGridMode());
+	/** Whether the alignment grid is drawn over the map; remembered per browser. */
+	gridShown = $state(readGridShown());
 	/**
 	 * The brush sizes the user chose: one for the brushes that paint, and one for the tool that
 	 * draws routes, whose band is room to find a way in.
@@ -4144,9 +4143,8 @@ export class Editor {
 
 	/** The grid levels to draw, finest (faintest) first; none when the grid is off. */
 	get gridLevels(): GridLevel[] {
-		if (this.gridMode === 'off') return [];
-		const fadeStartPx = this.gridMode === 'dots' ? GRID_DOT_FADE_START_PX : GRID_FADE_START_PX;
-		return gridLevels(this.pixelsPerMeter, fadeStartPx, GRID_FULL_PX, this.units);
+		if (!this.gridShown) return [];
+		return gridLevels(this.pixelsPerMeter, GRID_FADE_START_PX, GRID_FULL_PX, this.units);
 	}
 
 	/** Which of the brush's sizes the tool in hand works with. */
@@ -4225,10 +4223,9 @@ export class Editor {
 		});
 	}
 
-	/** Steps the grid to its next mode: off, lines, dots. */
-	cycleGrid(): void {
-		this.gridMode = nextGridMode(this.gridMode);
-		saveGridMode(this.gridMode);
+	toggleGrid(): void {
+		this.gridShown = !this.gridShown;
+		saveGridShown(this.gridShown);
 	}
 
 	/** Steps from the size that paints, so every press visibly changes the brush. */

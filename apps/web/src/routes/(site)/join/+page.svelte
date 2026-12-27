@@ -16,6 +16,7 @@
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { CHECK_CONNECTION, couldNot } from '#lib/failures.js';
+	import { SITE_TITLE } from '#lib/styles/type.js';
 	import { acceptInvite, cloudContext, type InvitePreview, type InviteRole, invitePreview } from '#lib/worlds/cloud.js';
 	import { joinRefusal } from '#lib/worlds/join.js';
 	import { joinTokenOf } from '#lib/worlds/links.js';
@@ -123,7 +124,7 @@
 
 <div class="{SITE_COLUMN} flex justify-center py-20">
 	<section aria-labelledby="join" class="flex w-full max-w-sm flex-col gap-4" aria-busy={step === 'reading' || step === 'joining'}>
-		<h1 id="join" class={['text-3xl font-semibold tracking-tight wrap-anywhere', step === 'reading' && 'sr-only']}>
+		<h1 id="join" class={[SITE_TITLE, 'wrap-anywhere', step === 'reading' && 'sr-only']}>
 			{invite ? `Join “${invite.worldName}”` : TITLE}
 		</h1>
 		{#if invite && (step === 'sign-in' || step === 'name')}

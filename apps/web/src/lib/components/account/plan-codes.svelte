@@ -35,6 +35,11 @@
 	let opening = $state(false);
 	let message = $state<string | undefined>(undefined);
 	let portalRefusal = $state<string | undefined>(undefined);
+	const planWords = $derived.by(() => {
+		if (!plan) return '';
+		if (plan.endsAtMs === undefined) return planLine(plan);
+		return `${planLine(plan)}. After that, you keep all of your worlds and can still edit them.`;
+	});
 
 	async function readPlan() {
 		const [rows, read] = await Promise.all([
@@ -84,10 +89,7 @@
 			<div class="flex flex-col">
 				<span class="font-medium">Plan</span>
 				<!-- The line keeps its height while the plan is read, so nothing below it moves. -->
-				<p class="text-fg-muted min-h-4 text-xs">
-					{#if plan}<span>{planLine(plan)}.</span>{/if}
-					{#if plan?.endsAtMs !== undefined}<span>After that, you keep all of your worlds and can still edit them.</span>{/if}
-				</p>
+				<p class="text-fg-muted min-h-4 text-xs">{planWords}</p>
 			</div>
 			{#if billing?.customer}
 				<Button variant="outline" size="sm" disabled={opening} onclick={() => void manage()}>

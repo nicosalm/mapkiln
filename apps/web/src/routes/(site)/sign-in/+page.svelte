@@ -22,6 +22,7 @@
 	import Turnstile from '#lib/components/account/turnstile.svelte';
 	import { SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { couldNot } from '#lib/failures.js';
+	import { SITE_TITLE, TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase, supabaseConfig } from '#lib/supabase/client.js';
 	import { TURNSTILE_SITE_KEY } from '$app/env/public';
 	import { goto } from '$app/navigation';
@@ -36,8 +37,6 @@
 	 */
 	const SEVERAL_ACCOUNTS = /multiple accounts with the same email/i;
 	const SEVERAL_ACCOUNTS_ERROR = `That account’s email address matches more than one ${SITE.name} account. Sign in another way.`;
-
-	const LINK = 'text-fg underline underline-offset-4';
 
 	const client = supabase();
 	const config = supabaseConfig();
@@ -89,7 +88,7 @@
 <div class="{SITE_COLUMN} flex justify-center py-20">
 	<section aria-labelledby="sign-in" class="flex w-full max-w-sm flex-col gap-6">
 		<div class="flex flex-col gap-2">
-			<h1 id="sign-in" class="text-3xl font-semibold tracking-tight">Sign in to {SITE.name}</h1>
+			<h1 id="sign-in" class={SITE_TITLE}>Sign in to {SITE.name}</h1>
 			<p class="text-fg-muted">Sign in or create an account to continue.</p>
 		</div>
 
@@ -112,8 +111,8 @@
 			<div>
 				{#if flow && captcha && TURNSTILE_SITE_KEY}<Turnstile siteKey={TURNSTILE_SITE_KEY} tokens={captcha} />{/if}
 				<p class="text-fg-muted text-sm">
-					By continuing you agree to the <a class={LINK} href="/terms">Terms of Service</a> and the
-					<a class={LINK} href="/privacy">Privacy policy</a>.
+					By continuing you agree to the <a class={TEXT_LINK} href="/terms">Terms of service</a> and the
+					<a class={TEXT_LINK} href="/privacy">Privacy policy</a>.
 				</p>
 			</div>
 		{/if}

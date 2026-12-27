@@ -32,7 +32,7 @@
 	import ClippedText from '../components/clipped-text.svelte';
 	import WindowedRows from '../components/windowed-rows.svelte';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_HEADER, PANEL_TITLE, ROW_ICON } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { GROUP_HEADING } from '../styles/type.js';
 	import { hasDetails, otherNameOf } from './details';
 	import DetailsPanel from './details-panel.svelte';
 	import type { Editor, RouteListing } from './editor.svelte';
@@ -540,16 +540,9 @@
 				{/if}
 				{#if unplaced.length > 0}
 					<section aria-labelledby={`outline-${UNPLACED_ID}`} class="flex flex-col gap-2">
-						<h3 id={`outline-${UNPLACED_ID}`} class="text-fg-muted {EYEBROW}">
+						<h3 id={`outline-${UNPLACED_ID}`} class={GROUP_HEADING}>
 							Unplaced
 						</h3>
-						<p class="text-fg-muted text-xs">
-							{#if editor.canEdit}
-								These names have nothing on the map to stand on. Place or paint them again, or remove them.
-							{:else}
-								These names have nothing on the map to stand on.
-							{/if}
-						</p>
 						<ul class="flex flex-col gap-1">
 							{#each unplaced as entity (entity.id)}
 								<li class="flex flex-col gap-1 rounded-md border p-2" data-row={entity.id}>
@@ -557,7 +550,7 @@
 										{@render detailsButton(entity, true, false)}
 										<ClippedText text={entity.name}>
 											{#snippet element({ reveal })}
-												<span {@attach reveal} class="min-w-0 truncate text-sm font-medium">{entity.name}</span>
+												<span {@attach reveal} class="min-w-0 truncate text-sm">{entity.name}</span>
 											{/snippet}
 										</ClippedText>
 									</div>
@@ -602,7 +595,7 @@
 				{#each sections as section (section.id)}
 					<section aria-labelledby={section.label && `outline-${section.id}`} class="flex flex-col gap-1">
 						{#if section.label}
-							<h3 id={`outline-${section.id}`} class="text-fg-muted {EYEBROW}">
+							<h3 id={`outline-${section.id}`} class={GROUP_HEADING}>
 								{section.label}
 							</h3>
 						{/if}
@@ -641,7 +634,7 @@
 											<ClippedText text={row.note ? `${row.title}, ${row.note}` : row.title} cut={partCut}>
 												{#snippet element({ reveal })}
 													<span {@attach reveal} class="flex min-w-0 items-baseline gap-2">
-														<span class="min-w-0 truncate font-medium">{row.title}</span>
+														<span class="min-w-0 truncate">{row.title}</span>
 														{#if row.note.length > 0}
 															<span class="text-fg-muted shrink-0 text-xs tabular-nums">{row.note}</span>
 														{/if}

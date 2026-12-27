@@ -32,11 +32,9 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import ShareDialog from '#lib/editor/share-dialog.svelte';
-	import { karma } from '#lib/gallery/karma.svelte.js';
-	import KarmaFigure from '#lib/gallery/karma-figure.svelte';
 	import { notify } from '#lib/notify.js';
 	import { MENU_WIDTH, PAGE_COLUMN, UNAVAILABLE, WORLD_GRID } from '#lib/styles/surfaces.js';
-	import { EYEBROW } from '#lib/styles/type.js';
+	import { TEXT_LINK } from '#lib/styles/type.js';
 	import { holdsSession, supabase } from '#lib/supabase/client.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { claimNotice, claims } from '#lib/worlds/claim.svelte.js';
@@ -64,7 +62,7 @@
 	import TrashedWorldCard from '#lib/worlds/trashed-world-card.svelte';
 	import WorldCard from '#lib/worlds/world-card.svelte';
 	import { WorldChanges } from '#lib/worlds/world-changes.svelte.js';
-	import { listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
+	import { holdsWorlds, listWorlds, type WorldSummary } from '#lib/worlds/world-list.js';
 	import { deleteWorld, exportWorld, importWorld, renameWorld, STARTER_OFFERED } from '#lib/worlds/worlds.js';
 	import { goto, preloadCode } from '$app/navigation';
 	import { page } from '$app/state';
@@ -130,6 +128,9 @@
 		if (!signedInTo) return;
 		ended = tellsOfEnd(signedInTo.account.id, await heldRows(signedInTo.cloud.client), Date.now());
 	}
+
+	/** Whether there are worlds to list. Until the list is read, a guest's browser can say, and an account's cannot. */
+	const hasWorlds = $derived(worlds ? worlds.length > 0 : accountSession.status === 'guest' && holdsWorlds());
 
 	/** Each world's picture, for its card. */
 	const previews = new WorldPreviews();
@@ -448,7 +449,8 @@
 		<!-- A phone cannot use the editor, so the page there makes no world. -->
 		<div class="flex items-center gap-2 max-sm:hidden">
 			{@render limited('Import', 'outline', UploadIcon, () => fileInput?.click(), importing ? 'Importing' : undefined)}
-			{@render newWorld('end')}
+			<!-- With no worlds, New world stands in the middle of the page. It waits for the list, so it never goes as it is pressed. -->
+			{#if trashAsked || hasWorlds || listFailed}{@render newWorld('end')}{/if}
 		</div>
 	{/snippet}
 </PageHead>
@@ -473,10 +475,6 @@
 	{:else}
 		<div class="flex min-w-0 flex-col gap-8">
 			<section aria-label="Yours" class="flex flex-col gap-3">
-				<!-- The page is named for these worlds: they are headed only where others' stand below them. -->
-				{#if shared.length > 0}
-					<h2 class="text-fg-muted {EYEBROW}">Yours</h2>
-				{/if}
 				<input
 					bind:this={fileInput}
 					type="file"
@@ -486,11 +484,11 @@
 					aria-label="Import a world file"
 				/>
 
-				{#if accountSession.status === 'guest'}
+				{#if accountSession.status === 'guest' && worlds && worlds.length > 0}
 					<p class="text-fg-muted text-sm">
-						These worlds are kept only in this browser. <a class="text-fg underline underline-offset-2" href={signInHref(page.url)}>Sign in</a> to keep them in
+						These worlds are kept only in this browser. <a class={TEXT_LINK} href={signInHref(page.url)}>Sign in</a> to keep them in
 						your account and share them.
-						{#if kept === false && worlds && worlds.length > 0}
+						{#if kept === false}
 							Your browser may delete them to free up space, so export a backup from a world’s menu.
 						{/if}
 					</p>
@@ -500,7 +498,7 @@
 					<p class="text-fg-muted text-sm max-sm:hidden">
 						You have reached the limit of {worldsAllowed} cloud worlds.
 						{#if supporterHoldsMore(entitlements)}
-							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>Upgrade to Supporter</a>, or move a world to the trash.
+							<a class={TEXT_LINK} href={PRICING_PATH}>Upgrade to Supporter</a>, or move a world to the trash.
 						{:else}
 							Move a world to the trash to make room.
 						{/if}
@@ -536,6 +534,9 @@
 					<div class={EMPTY_STATE}>
 						<InkSprite rows={ISLAND} />
 						<p class="text-sm font-medium">No worlds yet</p>
+						{#if accountSession.status === 'guest'}
+							<p class="text-sm"><a class={TEXT_LINK} href={signInHref(page.url)}>Sign in</a> to see the worlds in your account.</p>
+						{/if}
 						<!-- A phone cannot use the editor, so the page there makes no world. -->
 						<div class="max-sm:hidden">{@render newWorld('center')}</div>
 					</div>
@@ -565,10 +566,10 @@
 				{#if worldsAllowed !== null}
 					<p class="text-fg-muted flex gap-3 text-xs">
 						<span class="tabular-nums">
-							You’ve created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds{#if karma.value}, and earned <KarmaFigure value={karma.value} unit />{/if}.
+							You’ve created {worlds?.length ?? 0} of {worldsAllowed} cloud worlds.
 						</span>
 						{#if entitlements && !holdsEveryFeature(entitlements)}
-							<a class="text-fg underline underline-offset-2" href={PRICING_PATH}>See pricing</a>
+							<a class={TEXT_LINK} href={PRICING_PATH}>See pricing</a>
 						{/if}
 					</p>
 				{/if}

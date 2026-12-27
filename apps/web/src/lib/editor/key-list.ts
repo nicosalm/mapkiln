@@ -71,7 +71,7 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 			{ ...bound('Zoom in', 'zoomIn'), plain: PLAIN_ZOOM_KEYS.in[0] },
 			{ ...bound('Zoom out', 'zoomOut'), plain: PLAIN_ZOOM_KEYS.out[0] },
 			bound('Fit world', 'fit'),
-			bound('Show or change the grid', 'grid'),
+			bound('Show or hide the grid', 'grid'),
 			{ label: 'Pan while held', keys: keyCap('Space') },
 			{ ...bound('Find a name', 'find'), also: FIND_TOO },
 			bound('Open or close Details', 'details'),
@@ -132,7 +132,6 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 				},
 			],
 		},
-		view,
 		{
 			id: 'changes',
 			label: 'Changes',
@@ -143,6 +142,13 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 				bound('Smaller brush', 'brushSmaller'),
 				bound('Larger brush', 'brushLarger'),
 			],
+		},
+		view,
+		map,
+		{
+			id: 'round-out',
+			label: ROUND_OUT_LABEL,
+			entries: [bound('Next issue', 'roundOutNext'), bound('Previous issue', 'roundOutPrevious')],
 		},
 		{
 			id: 'name',
@@ -190,11 +196,5 @@ export function keyGroups(content: ContentPack, editing = true): KeyGroup[] {
 				bound('Reset peak', 'barDefault'),
 			],
 		},
-		{
-			id: 'round-out',
-			label: ROUND_OUT_LABEL,
-			entries: [bound('Next issue', 'roundOutNext'), bound('Previous issue', 'roundOutPrevious')],
-		},
-		map,
 	];
 }

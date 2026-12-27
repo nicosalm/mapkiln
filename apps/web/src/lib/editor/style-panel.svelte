@@ -16,7 +16,7 @@
 	import { Switch } from '../components/ui/switch/index.js';
 	import * as ToggleGroup from '../components/ui/toggle-group/index.js';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_GROUP, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
-	import { EYEBROW } from '../styles/type.js';
+	import { GROUP_HEADING } from '../styles/type.js';
 	import { shownScheme } from '../theme/scheme';
 	import type { Editor } from './editor.svelte';
 	import { face } from './faces';
@@ -39,7 +39,6 @@
 
 	/** The letters each typeface is shown by. */
 	const SHOWN = 'Aa';
-	const HEADING = `text-fg-muted ${EYEBROW}`;
 	/** A row of the panel: what it is, then its control at the row's end, as a world setting's. */
 	const ROW = 'flex h-6 items-center gap-2';
 
@@ -120,7 +119,7 @@
 	</div>
 	<div class={PANEL_BODY}>
 		<section aria-labelledby="{id}-style" class={PANEL_GROUP}>
-			<h3 id="{id}-style" class={HEADING}>Map style</h3>
+			<h3 id="{id}-style" class={GROUP_HEADING}>Map style</h3>
 			<ToggleGroup.Root
 				type="single"
 				variant="outline"
@@ -145,7 +144,7 @@
 			</ToggleGroup.Root>
 		</section>
 		<section aria-labelledby="{id}-typeface" class={PANEL_GROUP}>
-			<h3 id="{id}-typeface" class={HEADING}>Typeface</h3>
+			<h3 id="{id}-typeface" class={GROUP_HEADING}>Typeface</h3>
 			<ToggleGroup.Root
 				type="single"
 				variant="outline"
@@ -174,7 +173,7 @@
 		{#if editor.content.pieces.classes.length > 0}
 			{@const light = editor.scene?.terrain.light ?? USUAL_LIGHT}
 			<section aria-labelledby="{id}-pieces" class={PANEL_GROUP}>
-				<h3 id="{id}-pieces" class={HEADING}>{capitalized(editor.content.pieces.plural)}</h3>
+				<h3 id="{id}-pieces" class={GROUP_HEADING}>{capitalized(editor.content.pieces.plural)}</h3>
 				<ToggleGroup.Root
 					type="single"
 					variant="outline"
@@ -201,7 +200,7 @@
 			</section>
 		{/if}
 		<section aria-labelledby="{id}-decorations" class={PANEL_GROUP}>
-			<h3 id="{id}-decorations" class={HEADING}>Decorations</h3>
+			<h3 id="{id}-decorations" class={GROUP_HEADING}>Decorations</h3>
 			{#each MENU_PARTS as part (part)}
 				<div class={ROW} data-part={part}>
 					<span id="{id}-{part}" class="flex-1 text-sm">{PART_LABELS[part]}</span>

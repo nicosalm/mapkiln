@@ -49,6 +49,21 @@ test('on a larger screen Pricing starts a world from the free plan, not a sign-u
 	await expect(main.locator('a[href="/sign-in"]', { hasText: 'Sign up' }).first()).toBeHidden();
 });
 
+// Regression: the bar repeated Start drawing beside Pricing's own, and over the sign-in page it
+// offered that and a Sign in that led to the page already open.
+test('the bar repeats no button of the page under it', async ({ page }) => {
+	const bar = page.getByRole('banner');
+	const start = { name: 'Start drawing' };
+	await page.goto('/pricing');
+	await expect(page.getByRole('main').getByRole('button', start)).toBeVisible();
+	await expect(bar.getByRole('link', { name: 'Sign in' })).toBeVisible();
+	await expect(bar.getByRole('button', start)).toHaveCount(0);
+	await page.goto('/sign-in');
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	await expect(bar.getByRole('button', start)).toHaveCount(0);
+	await expect(bar.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+});
+
 // Regression: a page of the site was drawn in a fallback face, and its text moved when Kiln Sans
 // came. The interface is set in Kiln Sans too (PLAN D108), so a page of the app asks as well.
 test('a page asks for the faces its first paint is set in, a page of the app as much as one of the site', async ({

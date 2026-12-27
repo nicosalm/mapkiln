@@ -571,7 +571,7 @@ test('presses the button the keyboard is on with Space, and still moves the map 
 	const grid = page.getByRole('button', { name: 'Show grid' });
 	await grid.focus();
 	await page.keyboard.press('Space');
-	await expect(page.getByRole('button', { name: 'Show dot grid' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Hide grid' })).toBeVisible();
 
 	// A tool clicked keeps the keyboard, and Space held then moves the map: nothing is painted.
 	await page.getByRole('radio', { name: 'Land' }).click();
@@ -792,18 +792,9 @@ test('begins a world with a starter continent, painted as strokes that are paint
 	await expect(canvas).toHaveAttribute('data-op-count', String(begun + 1));
 });
 
-test('steps the alignment grid through lines, dots and off, and remembers it', async ({ page }) => {
+test('shows and hides the alignment grid, and remembers it', async ({ page }) => {
 	await newWorld(page);
 	await page.getByRole('button', { name: 'Show grid' }).click();
-	await expect(page.getByRole('button', { name: 'Show dot grid' })).toHaveAttribute(
-		'aria-pressed',
-		'true',
-	);
-	await page.keyboard.press("ControlOrMeta+'");
-	await expect(page.getByRole('button', { name: 'Hide grid' })).toHaveAttribute(
-		'aria-pressed',
-		'true',
-	);
 	await page.reload();
 	await expect(page.getByRole('button', { name: 'Hide grid' })).toBeVisible();
 	await page.keyboard.press("ControlOrMeta+'");
@@ -1145,9 +1136,7 @@ test('points a name at another forest by dragging its label there, as one undo s
 	await expect(await nameOver(west)).toHaveText('Greywood, forest');
 });
 
-test('says how long the map took to catch up with a change, to the hundredth of a second', async ({
-	page,
-}) => {
+test('says when the map has caught up with a change', async ({ page }) => {
 	await newWorld(page);
 	const canvas = page.getByRole('application', { name: 'Map canvas' });
 	const readout = page.locator('[data-slot="loading-readout"]');
@@ -1158,9 +1147,9 @@ test('says how long the map took to catch up with a change, to the hundredth of 
 	await fitWorld(page);
 	await drawLoop(page);
 	await expectMapCurrent(canvas);
-	await expect(readout).toHaveText(/^Map updated in\s+\d+\.\d{2} s$/);
+	await expect(readout).toHaveText('Map updated');
 	await expect(page.getByRole('progressbar')).toHaveCount(0);
-	// The time makes way again, and took no click from the map under it.
+	// It makes way again, and took no click from the map under it.
 	await expect(readout).toHaveCount(0);
 	await expect(canvas).toHaveAttribute('data-op-count', '1');
 });

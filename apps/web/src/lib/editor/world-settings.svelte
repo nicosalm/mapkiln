@@ -6,7 +6,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { PANEL, PANEL_BODY, PANEL_DOCK, PANEL_GROUP, PANEL_HEADER, PANEL_TITLE } from '../styles/surfaces.js';
-	import { EYEBROW, FIELD_HINT } from '../styles/type.js';
+	import { FIELD_HINT, GROUP_HEADING } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
 	import { type DistanceUnits, UNIT_LABELS } from './scale';
 	import { settingReadout } from './setting-readout';
@@ -42,35 +42,32 @@
 		</div>
 		<div class={PANEL_BODY}>
 			<section aria-labelledby="settings-units" class={PANEL_GROUP}>
-				<h3 id="settings-units" class="text-fg-muted {EYEBROW}">Units</h3>
-				<div class="flex flex-col gap-1">
-					<ToggleGroup.Root
-						type="single"
-						value={editor.units}
-						onValueChange={(value) => {
-							const units = UNITS.find((option) => option === value);
-							if (units) editor.setUnits(units);
-						}}
-						variant="outline"
-						aria-label="Units"
-						aria-describedby="settings-units-hint"
-						class="self-start font-sans"
-					>
-						{#each UNITS as option (option)}
-							<ToggleGroup.Item value={option}>{UNIT_LABELS[option]}</ToggleGroup.Item>
-						{/each}
-					</ToggleGroup.Root>
-					<p id="settings-units-hint" class={FIELD_HINT}>Units for the scale bar, measurements and printed maps.</p>
-				</div>
+				<h3 id="settings-units" class={GROUP_HEADING}>Units</h3>
+				<ToggleGroup.Root
+					type="single"
+					value={editor.units}
+					onValueChange={(value) => {
+						const units = UNITS.find((option) => option === value);
+						if (units) editor.setUnits(units);
+					}}
+					variant="outline"
+					aria-label="Units"
+					class="self-start font-sans"
+				>
+					{#each UNITS as option (option)}
+						<ToggleGroup.Item value={option}>{UNIT_LABELS[option]}</ToggleGroup.Item>
+					{/each}
+				</ToggleGroup.Root>
 			</section>
 			{#each SETTING_GROUPS as group (group.id)}
 				<section aria-labelledby={`settings-${group.id}`} class={PANEL_GROUP}>
-					<h3 id={`settings-${group.id}`} class="text-fg-muted {EYEBROW}">
+					<h3 id={`settings-${group.id}`} class={GROUP_HEADING}>
 						{group.label}
 					</h3>
 					<div class="flex flex-col gap-5">
 						{#each editor.settingStates.filter((state) => state.setting.group === group.id) as state (state.setting.id)}
 							{@const { setting } = state}
+							{@const hintId = setting.hint && `setting-hint-${setting.id}`}
 							{#snippet reset()}
 								{#if state.own}
 									<Button
@@ -91,7 +88,7 @@
 										<Switch
 											checked={state.value >= setting.max}
 											aria-labelledby={`setting-label-${setting.id}`}
-											aria-describedby={`setting-hint-${setting.id}`}
+											aria-describedby={hintId}
 											onCheckedChange={(checked: boolean) =>
 												editor.setSetting(setting.id, checked ? setting.max : setting.min)}
 										/>
@@ -111,7 +108,7 @@
 											max={setting.max}
 											step={setting.step}
 											thumbLabel={setting.label}
-											thumbDescribedBy={`setting-hint-${setting.id}`}
+											thumbDescribedBy={hintId}
 											onValueChange={(value: number) => (dragged = { id: setting.id, value, from: state.value })}
 											onValueCommit={(value: number) => {
 												dragged = undefined;
@@ -120,7 +117,7 @@
 										/>
 									</div>
 								{/if}
-								<p id={`setting-hint-${setting.id}`} class={FIELD_HINT}>{setting.hint}</p>
+								{#if setting.hint}<p id={hintId} class={FIELD_HINT}>{setting.hint}</p>{/if}
 							</div>
 						{/each}
 					</div>

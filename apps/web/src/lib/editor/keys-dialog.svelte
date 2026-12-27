@@ -21,7 +21,7 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content showCloseButton={false} class="{PANEL} max-h-[90dvh] shadow-dialog gap-0 p-0 ring-0 sm:max-w-2xl lg:max-w-5xl" bind:ref={frame} onOpenAutoFocus={(event) => {
+	<Dialog.Content showCloseButton={false} class="{PANEL} max-h-[calc(100dvh_-_2rem)] shadow-dialog gap-0 p-0 ring-0 sm:max-w-2xl lg:max-w-5xl" bind:ref={frame} onOpenAutoFocus={(event) => {
 		// To the list, not its close button, which lit up as if to be pressed.
 		event.preventDefault();
 		frame?.focus();
@@ -35,8 +35,8 @@
 			</Dialog.Close>
 		</div>
 		<Dialog.Description class="sr-only">The editor’s keyboard shortcuts.</Dialog.Description>
-		<div class="{PANEL_BODY} p-4 text-sm">
-			<KeyList {groups} class="sm:columns-2 lg:columns-3" />
+		<div class="{PANEL_BODY} px-4 text-sm">
+			<KeyList {groups} class="-mb-3 sm:columns-2 lg:columns-3" />
 			<a
 				class="{TEXT_LINK} self-start"
 				href={HELP_PATH}
