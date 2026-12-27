@@ -43,12 +43,20 @@ const DIALOG_LOOK_MS = 2_000;
  * The area is drawn on the server, and a button answers only once its page has woken in the
  * browser: a press that came too soon opens nothing, and is made again.
  */
-async function actWithReason(page: Page, row: Locator, button: string, reason: string) {
+async function actWithReason(
+	page: Page,
+	row: Locator,
+	button: string,
+	reason: string,
+	/** Fills in what else its dialog asks for. */
+	extra?: () => Promise<void>,
+) {
 	const dialog = page.getByRole('dialog');
 	await expect(async () => {
 		await row.getByRole('button', { name: button, exact: true }).click();
 		await expect(dialog).toBeVisible({ timeout: DIALOG_LOOK_MS });
 	}).toPass();
+	await extra?.();
 	await dialog.getByLabel('Reason').fill(reason);
 	await dialog.getByRole('button', { name: button, exact: true }).click();
 }
@@ -107,9 +115,9 @@ test('an admin with two-factor grants an account a tier and ends it, each kept i
 	await expect(plan.getByText('No grants, codes or purchases.')).toBeVisible();
 	await expect(factOf(facts, 'Cloud worlds')).toHaveText('3');
 
-	await plan.getByLabel('Days').fill('30');
-	await plan.getByLabel('Reason').fill('An end-to-end test');
-	await plan.getByRole('button', { name: 'Grant' }).click();
+	await actWithReason(page, plan, 'Grant Supporter', 'An end-to-end test', () =>
+		page.getByLabel('Days').fill('30'),
+	);
 	await expect(page.getByRole('status').filter({ hasText: 'Grant added.' })).toBeVisible();
 	const held = plan.getByRole('list', { name: 'Entitlements' });
 	await expect(held).toContainText('Supporter');
@@ -190,10 +198,9 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 	await expect(goneRow.getByText('In the trash')).toHaveCount(0);
 	expect((await worldRow(gone))?.deleted_at).toBeNull();
 
-	const standing = page.getByRole('region', { name: 'Suspend or delete' });
-	await standing.getByLabel('Reason').first().fill('Spam in a shared world');
-	await standing.getByRole('button', { name: 'Suspend' }).click();
-	await expect(standing.getByRole('heading', { name: /^Suspended since/ })).toBeVisible();
+	const main = page.getByRole('main');
+	await actWithReason(page, main, 'Suspend', 'Spam in a shared world');
+	await expect(main.getByText(/^Suspended since/)).toBeVisible();
 	const shut = await browser.newPage();
 	await shut.goto('/sign-in');
 	await shut.getByLabel('Email').fill(ownerEmail);
@@ -205,14 +212,13 @@ test('an admin reads a world, gives one away, brings one back, suspends an accou
 		await shut.getByRole('button', { name: 'Sign in' }).click();
 	}
 	await expect(suspended).toBeVisible();
-	await standing.getByLabel('Reason').first().fill('Cleared on appeal');
-	await standing.getByRole('button', { name: 'End suspension' }).click();
-	await expect(standing.getByRole('button', { name: 'Suspend' })).toBeVisible();
+	await actWithReason(page, main, 'End suspension', 'Cleared on appeal');
+	await expect(main.getByRole('button', { name: 'Suspend' })).toBeVisible();
 
 	await page.goto(`/admin/accounts/${heir}`);
-	await standing.getByLabel('Reason').nth(1).fill('Asked to be deleted');
-	await standing.getByLabel(`Type ${heirEmail} to confirm`).fill(heirEmail);
-	await standing.getByRole('button', { name: 'Delete account' }).click();
+	await actWithReason(page, main, 'Delete account', 'Asked to be deleted', () =>
+		page.getByLabel(`Type ${heirEmail} to confirm`).fill(heirEmail),
+	);
 	await expect(page).toHaveURL(/\/admin$/);
 	await expect(userIdOf(heirEmail)).rejects.toThrow();
 	expect(await worldRow(holt)).toBeUndefined();

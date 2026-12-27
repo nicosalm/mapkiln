@@ -669,7 +669,7 @@ test('tunes the world from the settings panel, and undoes it', async ({ page }) 
 
 	await rain.focus();
 	await page.keyboard.press('ArrowRight');
-	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.99');
 	await expect(resetRain).toBeVisible();
 	// The map is derived again with the setting.
 	await expectMapAfter(1);
@@ -679,13 +679,13 @@ test('tunes the world from the settings panel, and undoes it', async ({ page }) 
 	await expect(rain).toHaveAttribute('aria-valuenow', '0.9');
 	await expect(resetRain).toHaveCount(0);
 	await page.getByRole('button', { name: 'Redo' }).click();
-	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.99');
 	await expectMapAfter(3);
 
 	await expect(page.locator('[data-save-state]')).toHaveAttribute('data-save-state', 'saved');
 	await page.reload();
 	await page.getByRole('button', { name: 'World settings' }).click();
-	await expect(rain).toHaveAttribute('aria-valuenow', '0.95');
+	await expect(rain).toHaveAttribute('aria-valuenow', '0.99');
 	await resetRain.click();
 	await expect(rain).toHaveAttribute('aria-valuenow', '0.9');
 	await expect(resetRain).toHaveCount(0);
@@ -1060,7 +1060,7 @@ test('finds a name by typing part of it, from its key or the top bar, and goes t
 
 	// Its key opens the field ready to type in, from a text field too; the name chosen is selected.
 	const field = page.getByPlaceholder('Type part of a name', { exact: true });
-	await page.getByRole('button', { name: 'Search outline' }).click();
+	await page.getByRole('button', { name: 'Filter outline' }).click();
 	await page.keyboard.press('ControlOrMeta+f');
 	await expect(field).toBeFocused();
 	await page.keyboard.type('grey');

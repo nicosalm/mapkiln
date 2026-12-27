@@ -205,6 +205,7 @@ import {
 } from './route-lines';
 import { routeTitles } from './route-titles';
 import { type DistanceUnits, type GridLevel, gridLevels, type ScaleBar, scaleBar } from './scale';
+import { clean, sliderEnds } from './setting-readout';
 import { nextScale } from './sizes';
 import { STAGES, type StageId, stageById } from './stages';
 import {
@@ -231,6 +232,7 @@ import {
 	clearOf,
 	contains,
 	fitPixelsPerMeter,
+	fittedView,
 	homeMagnification,
 	isFitted,
 	leastMagnification,
@@ -270,6 +272,8 @@ export interface ToolOption {
 export interface SettingState {
 	setting: WorldSetting;
 	value: number;
+	/** What the packs give it. */
+	packs: number;
 	/** Whether the world has set it for itself; otherwise the value is the packs'. */
 	own: boolean;
 }
@@ -529,9 +533,9 @@ function sameEntries<K, V>(a: ReadonlyMap<K, V>, b: ReadonlyMap<K, V>): boolean 
 }
 
 /** A slider's value as its setting counts it: a whole number of steps, free of rounding noise. */
-function toStep({ step, min, max }: WorldSetting, value: number): number {
-	const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-	return Number(Math.min(max, Math.max(min, Math.round(value / step) * step)).toFixed(decimals));
+function toStep(setting: WorldSetting, value: number): number {
+	const { min, max } = sliderEnds(setting);
+	return clean(Math.min(max, Math.max(min, Math.round(value / setting.step) * setting.step)));
 }
 
 /**
@@ -1639,9 +1643,11 @@ export class Editor {
 	/** Every setting a world may tune, with the value it has now. */
 	get settingStates(): SettingState[] {
 		const config = worldConfig(this.style, this.settings);
+		const packs = worldConfig(this.style);
 		return WORLD_SETTINGS.map((setting) => ({
 			setting,
 			value: setting.read(config),
+			packs: setting.read(packs),
 			own: setting.id in this.settings,
 		}));
 	}
@@ -4260,7 +4266,7 @@ export class Editor {
 
 	/** Shows the whole world. */
 	fitWorld(): void {
-		this.flyTo(viewOf(this.bounds, this.bounds, this.viewport));
+		this.flyTo(fittedView(this.bounds, this.viewport));
 	}
 
 	/** The faces labels are set in, once read: what tells a label too small to read, and so not drawn. */
@@ -4282,7 +4288,7 @@ export class Editor {
 		this.viewport = viewport;
 		const refit = wasFitted && !isFitted(this.#camera.target, this.bounds, viewport);
 		if (refit || this.view.magnification < leastMagnification(this.bounds, viewport)) {
-			this.view = viewOf(this.bounds, this.bounds, viewport);
+			this.view = fittedView(this.bounds, viewport);
 		}
 		this.openCloser();
 		this.frameLand();

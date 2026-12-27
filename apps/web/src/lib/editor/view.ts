@@ -7,6 +7,7 @@ import {
 	METERS_PER_MM,
 	MIN_MAGNIFICATION,
 	WORLD,
+	ZOOM_CARD_REACH,
 } from './config';
 
 export interface View {
@@ -36,8 +37,8 @@ export function centeredView(bounds: Bounds, magnification = 1): View {
 }
 
 /**
- * A panel that leaves less than this share of the canvas clear is ignored. On a phone the outline
- * covers most of the map, and nothing useful fits beside it.
+ * A panel or a card that leaves less than this share of the canvas clear is ignored. On a phone the
+ * outline covers most of the map, and nothing useful fits beside it.
  */
 const LEAST_CLEAR_SHARE = 0.5;
 
@@ -45,6 +46,22 @@ const LEAST_CLEAR_SHARE = 0.5;
 export function clearOf({ widthPx, heightPx, coveredPx = 0 }: Viewport): Viewport {
 	const clearPx = widthPx - coveredPx;
 	return { widthPx: clearPx < widthPx * LEAST_CLEAR_SHARE ? widthPx : clearPx, heightPx };
+}
+
+/**
+ * The part of the canvas a whole world is fitted in: beside an open panel, and above the zoom's card
+ * where that would cover the world's corner, which is where its legend is drawn.
+ */
+function clearToFit(world: Bounds, viewport: Viewport): Viewport {
+	const clear = clearOf(viewport);
+	const ppm = fitPixelsPerMeter(world, clear);
+	const rightPx = (clear.widthPx + (world.maxX - world.minX) * ppm) / 2;
+	const bottomPx = (clear.heightPx + (world.maxY - world.minY) * ppm) / 2;
+	const covered =
+		rightPx > viewport.widthPx - ZOOM_CARD_REACH.widthPx &&
+		bottomPx > viewport.heightPx - ZOOM_CARD_REACH.heightPx;
+	const heightPx = clear.heightPx - ZOOM_CARD_REACH.heightPx;
+	return covered && heightPx >= clear.heightPx * LEAST_CLEAR_SHARE ? { ...clear, heightPx } : clear;
 }
 
 /** The middle of the clear part of the canvas, in pixels. */
@@ -97,12 +114,28 @@ export function viewOf(part: Bounds, world: Bounds, viewport: Viewport): View {
 	return viewAbout({ x: centerX, y: centerY }, magnification, world, viewport);
 }
 
+/** The view that shows a whole world. */
+export function fittedView(world: Bounds, viewport: Viewport): View {
+	const port = laidOut(viewport);
+	const area = clearToFit(world, port);
+	const ppm = fitPixelsPerMeter(world, area);
+	const { centerX, centerY } = centeredView(world);
+	return clampToBounds(
+		{
+			magnification: ppm / fitPixelsPerMeter(world, port),
+			centerX: centerX + (port.widthPx - area.widthPx) / 2 / ppm,
+			centerY: centerY + (port.heightPx - area.heightPx) / 2 / ppm,
+		},
+		world,
+	);
+}
+
 /** Two views this close, as a share of the magnification or of the world's width, look the same. */
 const SAME_VIEW_SHARE = 1e-6;
 
 /** Whether a view shows the whole world as Fit world does. */
 export function isFitted(view: View, world: Bounds, viewport: Viewport): boolean {
-	const fitted = viewOf(world, world, viewport);
+	const fitted = fittedView(world, viewport);
 	const nearM = (world.maxX - world.minX) * SAME_VIEW_SHARE;
 	return (
 		Math.abs(view.magnification / fitted.magnification - 1) < SAME_VIEW_SHARE &&
@@ -160,12 +193,13 @@ export function mostMagnification(bounds: Bounds, viewport: Viewport): number {
 
 /**
  * The farthest a view may zoom out: until the whole world fits in the clear part of the canvas.
- * With no panel open this is `MIN_MAGNIFICATION`.
+ * Where nothing covers it this is `MIN_MAGNIFICATION`.
  */
 export function leastMagnification(bounds: Bounds, viewport: Viewport): number {
 	const port = laidOut(viewport);
 	return (
-		MIN_MAGNIFICATION * (fitPixelsPerMeter(bounds, clearOf(port)) / fitPixelsPerMeter(bounds, port))
+		MIN_MAGNIFICATION *
+		(fitPixelsPerMeter(bounds, clearToFit(bounds, port)) / fitPixelsPerMeter(bounds, port))
 	);
 }
 
@@ -205,7 +239,7 @@ export function viewAcross(view: View, before: Bounds, after: Bounds, viewport: 
 	const magnification =
 		view.magnification * (fitPixelsPerMeter(before, port) / fitPixelsPerMeter(after, port));
 	// A view that showed more than the whole of the new world shows it whole.
-	if (magnification < leastMagnification(after, port)) return viewOf(after, after, port);
+	if (magnification < leastMagnification(after, port)) return fittedView(after, port);
 	return clampToBounds(
 		{ ...view, magnification: clampMagnification(magnification, after, viewport) },
 		after,

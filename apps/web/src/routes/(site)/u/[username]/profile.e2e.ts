@@ -47,6 +47,11 @@ test('the account menu leads to one’s profile, which shows its listed worlds b
 	await expect(page.getByRole('link', { name: 'Account settings' })).toBeVisible();
 	await page.getByRole('radio', { name: 'Latest' }).click();
 	await expect(worldNames(page)).toHaveText(['Fenmark', 'Holt Isles']);
+	// Regression: the order was lost on a reload.
+	await expect(page).toHaveURL(`/u/${username}?order=latest`);
+	await page.reload();
+	await expect(page.getByRole('radio', { name: 'Latest' })).toBeChecked();
+	await expect(worldNames(page)).toHaveText(['Fenmark', 'Holt Isles']);
 
 	await page.getByRole('link', { name: 'Account settings' }).click();
 	await page.getByLabel('Bio').fill('Maps of cold seas.');

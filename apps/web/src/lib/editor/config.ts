@@ -121,6 +121,12 @@ export const POINT_OUTLINE_GAP_PX = 2.5;
 export const POINT_OUTLINE_SIDES = 48;
 /** A mark's name field, and what the pointer says of it, stand this far beside it on screen. */
 export const POINT_TAG_GAP_PX = 6;
+/**
+ * How far the zoom's card reaches in from the canvas's bottom right corner, the space round it included.
+ * A world is fitted above it where it would cover the world's corner (PLAN D157).
+ */
+export const ZOOM_CARD_REACH = { widthPx: 186, heightPx: 54 };
+
 /** The bar over a selected name stands this far above its label on screen, or below it where there is no room above. */
 export const NAME_BAR_GAP_PX = 8;
 /** The bar stands clear of a lake or an island no taller than this on screen. Over a larger one it would be far from the name. */

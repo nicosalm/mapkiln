@@ -1,12 +1,19 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { HOME_MAGNIFICATION, MAX_MAGNIFICATION, MIN_MAGNIFICATION, WORLD } from './config';
+import {
+	HOME_MAGNIFICATION,
+	MAX_MAGNIFICATION,
+	MIN_MAGNIFICATION,
+	WORLD,
+	ZOOM_CARD_REACH,
+} from './config';
 import {
 	centeredAcross,
 	centeredView,
 	clearMiddle,
 	clearOf,
 	contains,
+	fittedView,
 	isFitted,
 	leastMagnification,
 	mostMagnification,
@@ -15,7 +22,6 @@ import {
 	screenToWorld,
 	viewAbout,
 	viewAcross,
-	viewOf,
 	worldToScreen,
 	zoomAt,
 } from './view';
@@ -146,7 +152,7 @@ describe('view', () => {
 		it('fits the whole world in the part of the canvas the panel leaves clear', () => {
 			fc.assert(
 				fc.property(covered, (canvas) => {
-					const view = viewOf(WORLD, WORLD, canvas);
+					const view = fittedView(WORLD, canvas);
 					const from = worldToScreen({ x: WORLD.minX, y: WORLD.minY }, view, WORLD, canvas);
 					const to = worldToScreen({ x: WORLD.maxX, y: WORLD.maxY }, view, WORLD, canvas);
 					expect(from.x).toBeGreaterThanOrEqual(0);
@@ -157,6 +163,31 @@ describe('view', () => {
 					expect(isFitted(view, WORLD, canvas)).toBe(true);
 				}),
 			);
+		});
+
+		// Regression: the zoom's card lay over the world's corner, where its legend is drawn.
+		it('fits a world clear of the zoom’s card', () => {
+			fc.assert(
+				fc.property(covered, (canvas) => {
+					const corner = worldToScreen(
+						{ x: WORLD.maxX, y: WORLD.maxY },
+						fittedView(WORLD, canvas),
+						WORLD,
+						canvas,
+					);
+					const left = canvas.widthPx - ZOOM_CARD_REACH.widthPx;
+					const top = canvas.heightPx - ZOOM_CARD_REACH.heightPx;
+					expect(corner.x > left + NEAR_PX && corner.y > top + NEAR_PX).toBe(false);
+				}),
+			);
+			// It stands in the middle where the card covers none of it, where the canvas is too small to
+			// give the card its room, and before the canvas has a size.
+			for (const canvas of [
+				{ widthPx: 900, heightPx: 1_400 },
+				{ widthPx: 200, heightPx: 90 },
+				{ widthPx: 0, heightPx: 0 },
+			])
+				expect(fittedView(WORLD, canvas)).toEqual(centeredView(WORLD));
 		});
 
 		it('centers a point in the clear part, and zooming there keeps it in place', () => {
@@ -181,7 +212,7 @@ describe('view', () => {
 		it('ignores a panel that covers most of the canvas, as the outline does on a phone', () => {
 			const phone = { widthPx: 390, heightPx: 790 };
 			expect(clearOf({ ...phone, coveredPx: 300 })).toEqual(phone);
-			expect(viewOf(WORLD, WORLD, { ...phone, coveredPx: 300 })).toEqual(centeredView(WORLD));
+			expect(fittedView(WORLD, { ...phone, coveredPx: 300 })).toEqual(centeredView(WORLD));
 		});
 
 		it('keeps a bar over the map clear of the panel', () => {

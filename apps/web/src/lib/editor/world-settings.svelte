@@ -9,7 +9,7 @@
 	import { FIELD_HINT, GROUP_HEADING } from '../styles/type.js';
 	import type { Editor, SettingState } from './editor.svelte';
 	import { type DistanceUnits, UNIT_LABELS } from './scale';
-	import { settingReadout } from './setting-readout';
+	import { settingReadout, sliderEnds } from './setting-readout';
 
 	const UNITS: readonly DistanceUnits[] = ['km', 'mi'];
 
@@ -94,21 +94,22 @@
 										/>
 									</div>
 								{:else}
+									{@const readout = settingReadout(setting, shown(state), state.packs, editor.units)}
 									<!-- Reset stands on the label's line, before the value, as it does beside a switch. -->
 									<div class="flex h-6 items-center gap-2">
 										<span class="flex-1 text-sm">{setting.label}</span>
 										{@render reset()}
-										<span class="text-fg-muted font-mono text-xs tabular-nums">{settingReadout(setting, shown(state))}</span>
+										<span class="text-fg-muted font-mono text-xs tabular-nums">{readout}</span>
 									</div>
 									<div class="flex h-6 items-center gap-2">
 										<Slider
 											type="single"
 											value={shown(state)}
-											min={setting.min}
-											max={setting.max}
+											{...sliderEnds(setting)}
 											step={setting.step}
 											thumbLabel={setting.label}
 											thumbDescribedBy={hintId}
+											thumbValueText={readout}
 											onValueChange={(value: number) => (dragged = { id: setting.id, value, from: state.value })}
 											onValueCommit={(value: number) => {
 												dragged = undefined;

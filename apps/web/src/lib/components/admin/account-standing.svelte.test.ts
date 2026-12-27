@@ -1,69 +1,69 @@
-// The app's own styles: axe judges contrast as the forms are drawn.
+// The app's own styles: axe judges contrast as the buttons are drawn.
 import '../../../routes/layout.css';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import PagePart from '../../testing/page-part.svelte';
 import { DARK_CLASS, frame } from '../landing/test-frame';
 import AccountStanding from './account-standing.svelte';
 
 const EMAIL = 'bo@example.com';
+const shown = (
+	props: { email?: string | null; suspendedAt?: string | null; self?: boolean } = {},
+) =>
+	render(PagePart, {
+		target: frame(560),
+		props: {
+			component: AccountStanding,
+			props: { email: EMAIL, suspendedAt: null, self: false, ...props },
+		},
+	});
+const button = (name: string) => page.getByRole('button', { name, exact: true });
+const actionOf = () =>
+	page.getByRole('dialog').element().querySelector('form')?.getAttribute('action');
 
 describe('an account’s standing', () => {
-	it('is suspended, or the suspension ended, and deleted with its email typed to confirm', async () => {
-		await render(AccountStanding, {
-			target: frame(560),
-			props: { email: EMAIL, suspendedAt: null, self: false },
-		});
-		await expect.element(page.getByRole('button', { name: 'Suspend' })).toBeVisible();
-		await expect.element(page.getByLabelText(`Type ${EMAIL} to confirm`)).toHaveValue('');
-		await expect.element(page.getByRole('button', { name: 'Delete account' })).toBeVisible();
+	it('is suspended from a button that asks why', async () => {
+		await shown();
+		await button('Suspend').click();
+		await expect.element(page.getByRole('dialog', { name: 'Suspend this account' })).toBeVisible();
+		await expect.element(page.getByLabelText('Reason')).toBeRequired();
+		expect(actionOf()).toBe('?/suspend');
 	});
 
-	it('says since when an account is suspended, and ends it', async () => {
-		await render(AccountStanding, {
-			target: frame(560),
-			props: { email: EMAIL, suspendedAt: '2026-12-03T10:00:00Z', self: false },
-		});
+	it('has its suspension ended while it is suspended', async () => {
+		await shown({ suspendedAt: '2026-12-03T10:00:00Z' });
+		await expect.element(button('Suspend')).not.toBeInTheDocument();
+		await button('End suspension').click();
+		await expect.element(page.getByRole('dialog')).toBeVisible();
+		expect(actionOf()).toBe('?/unsuspend');
+	});
+
+	it('is deleted only with its email typed to confirm', async () => {
+		await shown();
+		await button('Delete account').click();
+		await expect.element(page.getByLabelText(`Type ${EMAIL} to confirm`)).toBeRequired();
+		expect(actionOf()).toBe('?/delete');
+	});
+
+	it.each([
+		['its owner’s own account', { self: true }, 'Suspend'],
+		['an account with no email to confirm with', { email: null }, 'Delete account'],
+	])('cannot be changed for %s, and says why', async (_, props, name) => {
+		await shown(props);
+		await expect.element(button(name)).toHaveAttribute('aria-disabled', 'true');
+		(button(name).element() as HTMLElement).focus();
 		await expect
-			.element(page.getByRole('heading', { name: 'Suspended since Dec 3, 2026' }))
+			.element(page.getByText(/^(You cannot do this to your own|This account has no email)/))
 			.toBeVisible();
-		await expect.element(page.getByRole('button', { name: 'End suspension' })).toBeVisible();
-	});
-
-	it('leaves an admin’s own account to their account settings', async () => {
-		await render(AccountStanding, {
-			target: frame(560),
-			props: { email: EMAIL, suspendedAt: null, self: true },
-		});
-		await expect.element(page.getByRole('button', { name: 'Suspend' })).not.toBeInTheDocument();
-		await expect.element(page.getByText(/your own account/)).toBeVisible();
-	});
-
-	it('is filled in from the keyboard alone, in the order it reads', async () => {
-		await render(AccountStanding, {
-			target: frame(560),
-			props: { email: EMAIL, suspendedAt: null, self: false },
-		});
-		// From the first field: a first Tab from the page itself may land outside the test's frame.
-		(page.getByLabelText('Reason').first().element() as HTMLElement).focus();
-		for (const next of [
-			page.getByRole('button', { name: 'Suspend' }),
-			page.getByLabelText('Reason').nth(1),
-			page.getByLabelText(`Type ${EMAIL} to confirm`),
-			page.getByRole('button', { name: 'Delete account' }),
-		]) {
-			await userEvent.tab();
-			await expect.element(next).toHaveFocus();
-		}
+		(button(name).element() as HTMLElement).click();
+		await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
-		await render(AccountStanding, {
-			target: frame(560),
-			props: { email: EMAIL, suspendedAt: null, self: false, message: 'Enter a reason.' },
-		});
+		await shown();
 		expect((await axe.run(document.body)).violations).toEqual([]);
 	});
 });

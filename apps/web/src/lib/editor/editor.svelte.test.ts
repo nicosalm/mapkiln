@@ -32,6 +32,7 @@ import { Editor } from './editor.svelte';
 import type { Engine } from './engine-client';
 import { faces } from './faces';
 import { readable } from './readable-names';
+import { sliderEnds } from './setting-readout';
 import { toolById } from './tools';
 import { pixelsPerMeter, worldToScreen } from './view';
 
@@ -668,8 +669,8 @@ describe('Editor', () => {
 			await settle();
 			editor.setSetting(rain.id, 1.5234);
 			const state = editor.settingStates.find(({ setting }) => setting.id === rain.id);
-			expect(state).toMatchObject({ value: 1.5, own: true });
-			expect(requests.at(-1)?.input.settings).toEqual({ [rain.id]: 1.5 });
+			expect(state).toMatchObject({ value: 1.53, own: true });
+			expect(requests.at(-1)?.input.settings).toEqual({ [rain.id]: 1.53 });
 			editor.undo();
 			expect(editor.settings).toEqual({});
 		});
@@ -677,7 +678,7 @@ describe('Editor', () => {
 		it('keeps a value within its setting’s range', () => {
 			const editor = new Editor(testWorld(), immediateEngine);
 			editor.setSetting(rain.id, 99);
-			expect(editor.settings[rain.id]).toBe(rain.max);
+			expect(editor.settings[rain.id]).toBe(sliderEnds(rain).max);
 		});
 
 		it('clears the world’s value on reset, and when set back to the packs’ own', () => {
@@ -742,10 +743,10 @@ describe('Editor', () => {
 
 		it('keeps the world’s own settings across styles', () => {
 			const editor = new Editor(testWorld(), immediateEngine);
-			editor.setSetting('relief.tilt', 2);
+			editor.setSetting('relief.tilt', 2.1);
 			editor.setStyle(parchmentStyle.id);
 			const tilt = editor.settingStates.find((state) => state.setting.id === 'relief.tilt');
-			expect(tilt).toMatchObject({ value: 2, own: true });
+			expect(tilt).toMatchObject({ value: 2.1, own: true });
 		});
 
 		it('opens a world in the style it was left in, and one it does not know in the default', () => {

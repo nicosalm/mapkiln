@@ -6,6 +6,7 @@ import { photoUrl } from '../account/photo';
 import type { Supabase } from '../supabase/types';
 import { check } from '../worlds/cloud';
 import { type CardRow, type GalleryCard, type GalleryOrder, toCard } from './gallery';
+import { GALLERY_PARAMS } from './pages';
 
 /** Where profiles are, each at its username under it. */
 export const PROFILE_PATH = '/u';
@@ -14,8 +15,10 @@ export const PROFILE_CARDS = 3;
 /** A profile opens on its most voted worlds. */
 export const DEFAULT_PROFILE_ORDER: GalleryOrder = 'score';
 
-export function profileHref(username: string): string {
-	return `${PROFILE_PATH}/${username}`;
+/** The address of a profile, its worlds in the order given, which is left out where it is the usual one. */
+export function profileHref(username: string, order: GalleryOrder = DEFAULT_PROFILE_ORDER): string {
+	const path = `${PROFILE_PATH}/${username}`;
+	return order === DEFAULT_PROFILE_ORDER ? path : `${path}?${GALLERY_PARAMS.order}=${order}`;
 }
 
 export interface Profile {

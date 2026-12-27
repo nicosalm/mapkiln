@@ -112,6 +112,16 @@ export function formatDistance(meters: number, units: DistanceUnits): string {
 	return writtenIn(meters / METERS_PER_KM, 'km');
 }
 
+/** Feet are written to the nearest ten: a height in the settings is a round number of meters. */
+const FEET_TO = 10;
+
+/** "5,000 m", or "16,400 ft" where the world is written in miles: a height. */
+export function formatHeight(meters: number, units: DistanceUnits): string {
+	if (units !== 'mi') return `${whole.format(meters)} m`;
+	const feet = (meters / METERS_PER_MILE) * FEET_PER_MILE;
+	return `${whole.format(Math.round(feet / FEET_TO) * FEET_TO)} ft`;
+}
+
 const MILLION = 1_000_000;
 const threeFigures = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
 

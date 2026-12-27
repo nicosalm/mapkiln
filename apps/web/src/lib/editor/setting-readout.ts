@@ -1,13 +1,8 @@
 import type { WorldSetting } from '@map/packs';
+import { METERS_PER_MM } from './config';
 import { latitudeText } from './details';
-
-/** A strength without a unit shows this many places, so the panel's readouts line up alike. */
-const STRENGTH_PLACES = 2;
-
-/** As many places as the step has, so every value the slider can take reads apart. */
-function placesOf(step: number): number {
-	return Math.max(0, -Math.floor(Math.log10(step)));
-}
+import { type DistanceUnits, formatDistance, formatHeight } from './scale';
+import { timesOf } from './times';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
 const FULL_TURN_DEG = 360;
@@ -18,15 +13,42 @@ function compassPoint(bearingDeg: number): string {
 	return COMPASS[at] ?? COMPASS[0];
 }
 
-/** A slider's value as its readout shows it: 5,000 m, 6.4 mm, 270° W, 45° S, 0.70, 20. */
-export function settingReadout({ step, suffix, names }: WorldSetting, value: number): string {
-	if (names === 'latitude') return latitudeText(value);
-	if (names === 'bearing') return `${value}${suffix ?? ''} ${compassPoint(value)}`;
-	const stepPlaces = placesOf(step);
-	const places = suffix || stepPlaces === 0 ? stepPlaces : Math.max(STRENGTH_PLACES, stepPlaces);
-	const number = value.toLocaleString('en-US', {
-		minimumFractionDigits: places,
-		maximumFractionDigits: places,
-	});
-	return `${number}${suffix ?? ''}`;
+type Counts = NonNullable<WorldSetting['counts']>;
+
+const WRITTEN: Record<Counts, (value: number, units: DistanceUnits) => string> = {
+	heightM: formatHeight,
+	paperMm: (mm, units) => formatDistance(mm * METERS_PER_MM, units),
+	bearingDeg: (degrees) => `${degrees}° ${compassPoint(degrees)}`,
+	latitudeDeg: latitudeText,
+};
+
+/**
+ * A slider's value as its readout shows it: 5,000 m, 64 km, 270° W or 45° S. One that counts nothing
+ * reads as times what the packs give: 1.0×, 1.5×.
+ */
+export function settingReadout(
+	{ counts }: WorldSetting,
+	value: number,
+	packs: number,
+	units: DistanceUnits,
+): string {
+	return counts ? WRITTEN[counts](value, units) : timesOf(value / packs);
 }
+
+/** Where a setting's slider starts and ends: the whole steps within its range. */
+export function sliderEnds({ min, max, step }: WorldSetting): { min: number; max: number } {
+	return { min: stepsOf(Math.ceil, min, step), max: stepsOf(Math.floor, max, step) };
+}
+
+/** Rounding noise in floating point is far smaller than this share of a step. */
+const NOISE = 1e-6;
+
+function stepsOf(round: (steps: number) => number, value: number, step: number): number {
+	const steps = value / step;
+	const whole = Math.abs(steps - Math.round(steps)) < NOISE ? Math.round(steps) : round(steps);
+	return clean(whole * step);
+}
+
+const SIGNIFICANT_DIGITS = 12;
+/** A number free of floating point's rounding noise. */
+export const clean = (value: number): number => Number(value.toPrecision(SIGNIFICANT_DIGITS));

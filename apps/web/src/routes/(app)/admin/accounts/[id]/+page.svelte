@@ -1,7 +1,8 @@
 <!--
-	One account in the admin area (PLAN D46, D48): its public profile and what staff may clear or
-	reset there (D135), its account facts, its plan and grants, and the worlds it owns, a page at a
-	time. Every change made here is recorded in the audit log before it is written.
+	One account in the admin area (PLAN D46, D48): what may be done to the whole of it, its public
+	profile and what staff may clear or reset there (D135), its account facts, its plan and grants, and
+	the worlds it owns, a page at a time. Each change opens from a button and asks for a reason, which
+	the audit log keeps before the change is written.
 -->
 <script lang="ts">
 	import { can } from '#lib/account/entitlements.js';
@@ -60,14 +61,16 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<h2 class="text-lg font-semibold tracking-tight break-words">{name}</h2>
 				{#if data.staff}<span class={TAG}>{MARK_LABELS.staff}</span>{/if}
-				{#if account.suspendedAt}<span class={TAG}>Suspended</span>{/if}
+				{#if account.suspendedAt}<span class={TAG}>Suspended since {date(account.suspendedAt)}</span>{/if}
 			</div>
 			<span class="text-fg-muted text-sm">@{account.username}</span>
 		</div>
 		{#if account.username && !account.suspendedAt}
 			<a href={profileHref(account.username)} class="{TEXT_LINK} text-sm">View profile</a>
 		{/if}
+		<AccountStanding email={account.email} suspendedAt={account.suspendedAt} self={data.self} />
 	</div>
+	{#if form?.standing}<p role="alert" class="text-danger-text text-sm">{form.standing}</p>{/if}
 	<div class="grid gap-4 lg:grid-cols-2 lg:items-start">
 	<div class="flex flex-col gap-4">
 	<section aria-labelledby="profile" class={PAGE_PANEL}>
@@ -171,7 +174,10 @@
 	</div>
 
 	<section aria-labelledby="plan" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h3 id="plan" class={PANEL_TITLE}>Plan</h3></div>
+		<div class={PAGE_PANEL_HEADER}>
+			<h3 id="plan" class={PANEL_TITLE}>Plan</h3>
+			<GrantForm />
+		</div>
 		<div class={PAGE_PANEL_BODY}>
 			<div class="flex flex-col gap-4">
 				<p class="text-base font-semibold">{plan}</p>
@@ -190,8 +196,7 @@
 					<dd>{yesNo(can(allowed, 'commercialUse'))}</dd>
 				</dl>
 			</div>
-			<HeldEntitlements entitlements={account.entitlements} nowMs={data.nowMs} message={form?.end} />
-			<GrantForm message={form?.grant} />
+			<HeldEntitlements entitlements={account.entitlements} nowMs={data.nowMs} message={form?.end ?? form?.grant} />
 		</div>
 	</section>
 	</div>
@@ -209,13 +214,6 @@
 			>
 				<OwnedWorlds worlds={data.worlds.items} message={form?.worlds} />
 			</Paged>
-		</div>
-	</section>
-
-	<section aria-labelledby="standing" class={PAGE_PANEL}>
-		<div class={PAGE_PANEL_HEADER}><h3 id="standing" class={PANEL_TITLE}>Suspend or delete</h3></div>
-		<div class={PAGE_PANEL_BODY}>
-			<AccountStanding email={account.email} suspendedAt={account.suspendedAt} self={data.self} message={form?.standing} />
 		</div>
 	</section>
 </div>

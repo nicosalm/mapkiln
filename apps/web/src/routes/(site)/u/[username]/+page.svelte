@@ -21,19 +21,19 @@
 	import { ACCOUNT_PATH, SITE_COLUMN, tabTitle } from '#lib/components/site/site.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { cardVote, GALLERY_ORDER_LABELS, GALLERY_ORDERS, type GalleryOrder, isGalleryOrder } from '#lib/gallery/gallery.js';
+	import { cardVote, GALLERY_ORDER_LABELS, GALLERY_ORDERS, isGalleryOrder } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
 	import KarmaFigure from '#lib/gallery/karma-figure.svelte';
-	import { DEFAULT_PROFILE_ORDER, memberSince, websiteLabel } from '#lib/gallery/profile.js';
+	import { GALLERY_PARAMS } from '#lib/gallery/pages.js';
+	import { DEFAULT_PROFILE_ORDER, memberSince, profileHref, websiteLabel } from '#lib/gallery/profile.js';
 	import ReportPersonButton from '#lib/reports/report-person-button.svelte';
 	import { PAGE_COLUMN, TAG, WORLD_GRID } from '#lib/styles/surfaces.js';
 	import { SECTION_HEADING } from '#lib/styles/type.js';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	let order = $state<GalleryOrder>(DEFAULT_PROFILE_ORDER);
 
 	const profile = $derived(data.profile);
 	const name = $derived(profile.name ?? UNNAMED_USER);
@@ -42,6 +42,9 @@
 	/** Staff open someone's account in the admin area, where they act on it, in place of reporting it. */
 	const staffViewer = $derived(signedInId !== undefined && ownMarks.value.includes('staff'));
 	const signIn = $derived(signedInId ? undefined : signInHref(page.url));
+	const asked = $derived(page.url.searchParams.get(GALLERY_PARAMS.order));
+	/** The order the address asks for, as the gallery's does. Both orders come with the page, so choosing one loads nothing. */
+	const order = $derived(isGalleryOrder(asked) ? asked : DEFAULT_PROFILE_ORDER);
 	const cards = $derived(profile.worlds[order]);
 	const listed = $derived(profile.worlds.latest.length > 0);
 	/** One world has no order to choose. */
@@ -126,7 +129,7 @@
 					variant="outline"
 					value={order}
 					onValueChange={(value) => {
-						if (isGalleryOrder(value)) order = value;
+						if (isGalleryOrder(value)) void goto(profileHref(profile.username, value), { reset: false });
 					}}
 					aria-label="Sort by"
 				>

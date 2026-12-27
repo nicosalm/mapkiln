@@ -256,7 +256,11 @@ describe('share dialog', () => {
 		await page.getByRole('radio', { name: 'Gallery' }).click();
 		expect(sharing.setVisibility).not.toHaveBeenCalled();
 		const listing = page.getByRole('form', { name: 'List in the gallery' });
-		await expect.element(listing.getByLabelText('Your display name')).toHaveValue('Ada Lane');
+		// The name is shown, and asked for only of someone who has none yet.
+		await expect.element(listing.getByText('Ada Lane', { exact: true })).toBeVisible();
+		await expect
+			.element(listing.getByRole('textbox', { name: 'Your display name' }))
+			.not.toBeInTheDocument();
 		expect(
 			(await axe.run(document.body, { rules: { region: { enabled: false } } })).violations,
 		).toEqual([]);
@@ -295,7 +299,10 @@ describe('share dialog', () => {
 		await listing.getByRole('button', { name: 'Cancel' }).click();
 		await expect.element(listing).not.toBeInTheDocument();
 		await page.getByRole('radio', { name: 'Gallery' }).click();
-		await page.getByLabelText('Your display name').fill('Ada of the Isles');
+		await page.getByRole('button', { name: 'Edit your display name' }).click();
+		const name = page.getByRole('textbox', { name: 'Your display name' });
+		await expect.element(name).toHaveFocus();
+		await name.fill('Ada of the Isles');
 		await page.getByRole('button', { name: 'List in gallery' }).click();
 		expect(sharing.list).toHaveBeenCalledWith({ id: 'me', name: 'Ada of the Isles' }, '');
 	});

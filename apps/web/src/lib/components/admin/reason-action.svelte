@@ -9,6 +9,7 @@
 	import { Button } from '../ui/button/index.js';
 	import * as Dialog from '../ui/dialog/index.js';
 	import { Input } from '../ui/input/index.js';
+	import UnavailableButton from '../unavailable-button.svelte';
 
 	let {
 		label,
@@ -18,6 +19,7 @@
 		fields,
 		reasonName = WORLD_FORM.reason,
 		destructive = false,
+		unavailable,
 		extra,
 	}: {
 		/** The button's words, and the dialog's submit button's. */
@@ -31,6 +33,8 @@
 		fields: Record<string, string>;
 		reasonName?: string;
 		destructive?: boolean;
+		/** Why the action cannot be taken; nothing while it can. */
+		unavailable?: string;
 		/** Fields the action needs before the reason. */
 		extra?: Snippet;
 	} = $props();
@@ -39,7 +43,11 @@
 	const id = $props.id();
 </script>
 
-<Button variant="outline" size="sm" onclick={() => (open = true)}>{label}</Button>
+{#if unavailable}
+	<UnavailableButton variant="outline" size="sm" {unavailable}>{label}</UnavailableButton>
+{:else}
+	<Button variant="outline" size="sm" onclick={() => (open = true)}>{label}</Button>
+{/if}
 
 <Dialog.Root bind:open>
 	<Dialog.Content class="sm:max-w-md">

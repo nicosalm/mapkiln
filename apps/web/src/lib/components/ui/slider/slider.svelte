@@ -9,6 +9,7 @@
 		class: className,
 		thumbLabel,
 		thumbDescribedBy,
+		thumbValueText,
 		groove,
 		...restProps
 	}: WithoutChildrenOrChild<SliderPrimitive.RootProps> & {
@@ -16,6 +17,8 @@
 		thumbLabel?: string;
 		/** The id of the element that describes it. */
 		thumbDescribedBy?: string;
+		/** Its value as it is written beside the slider, for a screen reader. */
+		thumbValueText?: string;
 		/** What fills the groove from end to end, as a CSS background, where that says more than how far along the thumb is: every hue. */
 		groove?: string;
 	} = $props();
@@ -60,6 +63,7 @@ get along, so we shut typescript up by casting `value` to `never`.
 				index={thumb.index}
 				aria-label={thumbLabel}
 				aria-describedby={thumbDescribedBy}
+				aria-valuetext={thumbValueText}
 				class="border-thumb-line ring-focus-glow bg-thumb shadow-key relative size-3.5 rounded-full border transition-[color,box-shadow] after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 block shrink-0 select-none disabled:pointer-events-none disabled:opacity-50"
 			/>
 		{/each}

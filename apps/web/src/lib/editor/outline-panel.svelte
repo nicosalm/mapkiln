@@ -6,7 +6,7 @@
 	nothing to change them by. Routes have no names: they are listed after the names, each told
 	by the settlements it runs between and by how long it is, to select, bring into view and
 	remove. A click on a row selects it and brings it into view; a double click takes the map to all
-	of it, as finding a name does. Search narrows the list to the names, and the kinds,
+	of it, as finding a name does. Filter narrows the list to the names, and the kinds,
 	that hold what is typed, in the order it has. The arrow at a named row's left opens its
 	Details beside the outline (PLAN D139). A world can have thousands of names, so only the rows
 	near the ones that show are drawn (`windowed-rows.svelte`).
@@ -15,11 +15,11 @@
 	import ArrowDownUpIcon from '@lucide/svelte/icons/arrow-down-up';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+	import FunnelIcon from '@lucide/svelte/icons/funnel';
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import SearchIcon from '@lucide/svelte/icons/search';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import type { NamedEntity } from '@map/doc';
@@ -174,33 +174,33 @@
 		return { ...row, note: otherNameFound(typed, { name: row.title, otherName }) ?? row.note };
 	}
 
-	/** What an item is in a word, which a search finds it by as well as by its title. */
+	/** What an item is in a word, which the filter finds it by as well as by its title. */
 	const kindOf = (item: OutlineItem) => (item.route ? item.route.noun : editor.nounOfEntity(item.entity));
 
-	const SEARCH = 'Search outline';
-	let searching = $state(false);
+	const FILTER = 'Filter outline';
+	let filtering = $state(false);
 	let typed = $state('');
 	const wanted = $derived(typed.trim());
-	let searchField = $state<HTMLInputElement | null>(null);
-	let searchButton = $state<HTMLElement | null>(null);
+	let filterField = $state<HTMLInputElement | null>(null);
+	let filterButton = $state<HTMLElement | null>(null);
 
-	async function startSearch(): Promise<void> {
-		searching = true;
+	async function startFilter(): Promise<void> {
+		filtering = true;
 		await tick();
-		searchField?.focus();
+		filterField?.focus();
 	}
 
-	function stopSearch(): void {
-		searching = false;
+	function stopFilter(): void {
+		filtering = false;
 		typed = '';
 	}
 
-	function onSearchKeyDown(event: KeyboardEvent): void {
+	function onFilterKeyDown(event: KeyboardEvent): void {
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
-			stopSearch();
-			searchButton?.focus();
+			stopFilter();
+			filterButton?.focus();
 		} else if (event.key === 'Enter' && wanted.length > 0) {
 			event.preventDefault();
 			const first = sections[0]?.items[0];
@@ -210,7 +210,7 @@
 
 	// An outline opened again lists everything.
 	$effect(() => {
-		if (!editor.outlineOpen) stopSearch();
+		if (!editor.outlineOpen) stopFilter();
 	});
 
 	const unplaced = $derived(
@@ -291,7 +291,7 @@
 			},
 		].filter(({ items }) => items.length > 0);
 	});
-	/** What of them answers the search, in the same order. */
+	/** What of them matches the filter, in the same order. */
 	const sections = $derived(
 		wanted.length === 0
 			? everySection
@@ -484,12 +484,12 @@
 				{/if}
 				{#if editor.entities.length > 0 || editor.routeListings.length > 0}
 					<ToolButton
-						bind:ref={searchButton}
-						label={SEARCH}
-						icon={SearchIcon}
+						bind:ref={filterButton}
+						label={FILTER}
+						icon={FunnelIcon}
 						side="bottom"
-						pressed={searching}
-						onclick={() => (searching ? stopSearch() : startSearch())}
+						pressed={filtering}
+						onclick={() => (filtering ? stopFilter() : startFilter())}
 					/>
 				{/if}
 				<MenuButton label="Sort" icon={ArrowDownUpIcon}>
@@ -505,19 +505,19 @@
 				</Button>
 			</div>
 		</div>
-		{#if searching}
+		{#if filtering}
 			<search class="shrink-0 border-b px-3 py-2">
 				<InputGroup.Root class="h-8!">
 					<InputGroup.Input
-						bind:ref={searchField}
+						bind:ref={filterField}
 						bind:value={typed}
-						aria-label={SEARCH}
+						aria-label={FILTER}
 						placeholder="Type part of a name or a type"
 						autocomplete="off"
 						spellcheck="false"
-						onkeydown={onSearchKeyDown}
+						onkeydown={onFilterKeyDown}
 					/>
-					<InputGroup.Addon><SearchIcon class="size-4 shrink-0 opacity-50" /></InputGroup.Addon>
+					<InputGroup.Addon><FunnelIcon class="size-4 shrink-0 opacity-50" /></InputGroup.Addon>
 				</InputGroup.Root>
 			</search>
 		{/if}

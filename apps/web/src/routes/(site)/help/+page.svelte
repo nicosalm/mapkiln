@@ -53,6 +53,9 @@
 		})).filter((group) => group.tools.length > 0),
 		{ id: 'every', label: 'In every stage', tools: TOOLS.filter((tool) => !tool.stages) },
 	];
+	/** The keys not listed with the stages and tools above. */
+	const LISTED_ABOVE = ['stages', 'tools'];
+	const otherKeys = keyGroups(content).filter((group) => !LISTED_ABOVE.includes(group.id));
 	const withOptions = all.format(
 		TOOLS.filter((tool) => tool.options).map((tool) => toolLabel(tool, content)),
 	);
@@ -131,39 +134,56 @@
 	</PolicySection>
 
 	<PolicySection id="names" title="Names and Details">
-		<p>
-			In Places, click a place on the map and type its name. The Outline, at the right, lists every name. Sort, in its
-			header, lists them by category, by name or by distance from the middle of the view. Click a row to select its name,
-			and double-click it to go to it on the map.
-		</p>
-		<p>
-			Press <ShortcutHint binding={SHORTCUTS.find} /> and type part of a name to find it from anywhere. Realms, rivers and
-			roads are shown whole, and a village is shown with the places around it.
-		</p>
-		<p>
-			Every name has Details, a page beside the Outline with a description and facts such as its population or its
-			ruler. Click the arrow beside a name to open its Details, or select the name and press
-			<ShortcutHint binding={SHORTCUTS.details} />. If a name has no Details yet, click + to add them. Press Edit
-			to change the name as well, or to make a village a town or a road a trail.
-		</p>
-		<p>
-			The world has Details of its own. Click its name in the top bar to read its description, see its realms and find
-			facts such as its land area. Press Edit to change its name, subtitle or description.
-		</p>
-		<p>
-			In a description, type @ to mention a name on the map: the mention links to that name’s Details. Write
-			<code>**bold**</code>, <code>*italic*</code>, a line starting with <code>-</code> for a list and one starting with
-			<code>##</code> for a heading.
-		</p>
-		<p>
-			Add field gives names a field of the world’s own, for words or a number: for that name alone, or for every name
-			like it, such as every village or every settlement.
-		</p>
-		<p>
-			Round out, in the Outline’s header, steps through a world’s issues: unplaced names, broken links, names that do
-			not fit on the map, duplicate names, large things with no name and empty Details. Next and Previous move between
-			issues, and Filter shows one kind.
-		</p>
+		<p>In Places, click a place on the map and type its name.</p>
+		<div class={TERMS}>
+			<dl>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>Outline</dt>
+					<dd class="text-fg-muted">
+						Lists every name by category, by name or by distance from the middle of the view. Click a name to select it, or
+						double-click it to go to it on the map.
+					</dd>
+				</div>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>Find <ShortcutHint binding={SHORTCUTS.find} /></dt>
+					<dd class="text-fg-muted">Type part of a name to go to it on the map.</dd>
+				</div>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>Details <ShortcutHint binding={SHORTCUTS.details} /></dt>
+					<dd class="text-fg-muted">
+						Each name has a page for its description and facts, such as a town’s population or a realm’s ruler. Click the
+						arrow beside the name in the Outline to open it, and click Edit to change it.
+					</dd>
+				</div>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>World details</dt>
+					<dd class="text-fg-muted">
+						Click the world’s name in the top bar to see its description, realms and facts, and click Edit to change its
+						name, subtitle or description.
+					</dd>
+				</div>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>Descriptions</dt>
+					<dd class="text-fg-muted">
+						Type @ to link to another name. You can write <code>**bold**</code>, <code>*italic*</code>,
+						<code>-</code> before each line of a list and <code>##</code> before a heading.
+					</dd>
+				</div>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>Fields</dt>
+					<dd class="text-fg-muted">
+						Click Add field in Details to keep a fact of your own, for one name or for every name like it, such as every
+						village.
+					</dd>
+				</div>
+				<div class={TERM_ROW}>
+					<dt class={TERM}>Round out</dt>
+					<dd class="text-fg-muted">
+						Steps through a world’s issues, such as unplaced names, broken links, duplicate names and empty Details.
+					</dd>
+				</div>
+			</dl>
+		</div>
 	</PolicySection>
 
 	<PolicySection id="style" title="Style">
@@ -180,8 +200,11 @@
 	</PolicySection>
 
 	<PolicySection id="keys" title="Keyboard shortcuts">
-		<p>The editor shows this list at <ShortcutHint binding={SHORTCUTS.keys} />.</p>
-		<div class="text-base"><KeyList groups={keyGroups(content)} id="help-keys" class="sm:columns-2" framed /></div>
+		<p>
+			The shortcuts for <a href="#start">stages</a> and <a href="#tools">tools</a> are listed with them. Press
+			<ShortcutHint binding={SHORTCUTS.keys} /> in the editor to see every shortcut.
+		</p>
+		<div class="text-base"><KeyList groups={otherKeys} id="help-keys" class="sm:columns-2" framed /></div>
 	</PolicySection>
 
 	<PolicySection id="export" title="Export">

@@ -96,6 +96,8 @@ describe('a profile', () => {
 
 	it('is at its username', () => {
 		expect(profileHref('ada_lane')).toBe('/u/ada_lane');
+		expect(profileHref('ada_lane', 'score')).toBe('/u/ada_lane');
+		expect(profileHref('ada_lane', 'latest')).toBe('/u/ada_lane?order=latest');
 	});
 
 	it('gives the month an account joined in UTC, wherever the page is read', () => {

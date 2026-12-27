@@ -44,8 +44,15 @@ describe('world settings', () => {
 			const value = setting.read(packs);
 			expect(value).toBeGreaterThanOrEqual(setting.min);
 			expect(value).toBeLessThanOrEqual(setting.max);
-			const steps = (value - setting.min) / setting.step;
+			const steps = value / setting.step;
 			expect(Math.abs(steps - Math.round(steps))).toBeLessThan(STEP_TOLERANCE);
+		}
+	});
+
+	// Such a setting reads as times what the packs give, to a tenth: each step then reads as 0.1× more.
+	it('steps a setting that counts nothing by a tenth of what the packs give', () => {
+		for (const setting of WORLD_SETTINGS.filter(({ counts, toggle }) => !counts && !toggle)) {
+			expect(setting.step, setting.id).toBeCloseTo(setting.read(packs) / 10, 12);
 		}
 	});
 

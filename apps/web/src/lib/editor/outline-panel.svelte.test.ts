@@ -898,7 +898,7 @@ describe('outline panel, as the app styles it', () => {
 	});
 
 	describe('its search', () => {
-		const field = () => page.getByRole('textbox', { name: 'Search outline' });
+		const field = () => page.getByRole('textbox', { name: 'Filter outline' });
 		const rows = () =>
 			[...document.querySelectorAll<HTMLElement>('[data-row]')].map((each) => each.dataset.row);
 
@@ -916,7 +916,7 @@ describe('outline panel, as the app styles it', () => {
 			await render(EditorPart, { component: OutlinePanel, editor });
 			await expect.poll(() => rows().length).toBeGreaterThan(3);
 			const every = rows();
-			await button('Search outline').click();
+			await button('Filter outline').click();
 			await expect.element(field()).toHaveFocus();
 			return { editor, every };
 		}
@@ -956,7 +956,7 @@ describe('outline panel, as the app styles it', () => {
 			expect(rows()).toEqual([]);
 			await userEvent.keyboard('{Escape}');
 			await expect.element(field()).not.toBeInTheDocument();
-			await expect.element(button('Search outline')).toHaveFocus();
+			await expect.element(button('Filter outline')).toHaveFocus();
 			expect(rows()).toEqual(every);
 		});
 

@@ -17,7 +17,7 @@ import {
 } from '@map/engine/fixtures';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { WORLD } from '../../../lib/editor/config';
-import { pixelsPerMeter, type Viewport, viewOf, worldToScreen } from '../../../lib/editor/view';
+import { fittedView, pixelsPerMeter, type Viewport, worldToScreen } from '../../../lib/editor/view';
 import { fitWorld } from '../../../lib/testing/fit-world';
 import { worldFile } from '../../../lib/testing/world-files';
 
@@ -223,7 +223,7 @@ async function sheetOf(page: Page, canvas: Locator, edit: string): Promise<Sheet
 
 /** Where a point of the world is on the page once the whole world is fitted to the canvas. */
 function onPage({ x: left, y: top, viewport }: Sheet, x: number, y: number) {
-	const at = worldToScreen({ x, y }, viewOf(WORLD, WORLD, viewport), WORLD, viewport);
+	const at = worldToScreen({ x, y }, fittedView(WORLD, viewport), WORLD, viewport);
 	return { x: left + at.x, y: top + at.y };
 }
 
@@ -341,7 +341,7 @@ async function timeEdits(page: Page, world: TimedWorld, file: string) {
 		await fitWorld(page);
 		if (widthM !== undefined) {
 			const { viewport } = sheet;
-			const scale = pixelsPerMeter(viewOf(WORLD, WORLD, viewport), WORLD, viewport);
+			const scale = pixelsPerMeter(fittedView(WORLD, viewport), WORLD, viewport);
 			await sizeBrush(page, widthM * scale);
 		}
 		const made = async ([aside, south]: readonly [number, number]) => {

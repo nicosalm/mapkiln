@@ -88,6 +88,9 @@
 	const takedown = $derived(sharing.sharing?.takedownReason);
 	/** Gallery chosen and not yet confirmed: what listing shows of the owner and the world comes first. */
 	let listing = $state(false);
+	/** The listing asks for a display name: there is none yet, or it is being changed. */
+	let naming = $state(false);
+	let nameField = $state<HTMLInputElement | null>(null);
 	let listedName = $state('');
 	let listedDescription = $state('');
 	/** The description as edited once the world is listed. */
@@ -114,6 +117,7 @@
 		if (value === 'listed' && visibility !== 'listed') {
 			listedName = accountSession.account?.displayName ?? '';
 			listedDescription = sharing.description || worldWords.slice(0, WORLD_DESCRIPTION_MAX_LENGTH);
+			naming = needsName(accountSession.account);
 			listing = true;
 			return;
 		}
@@ -122,6 +126,12 @@
 		void sharing.setVisibility(value).finally(() => {
 			asked = undefined;
 		});
+	}
+
+	async function editName(): Promise<void> {
+		naming = true;
+		await tick();
+		nameField?.focus();
 	}
 
 	/** Whether the description is being written. Its Save closes its form alone: everything else here applies as it is changed. */
@@ -374,19 +384,30 @@
 								void list();
 							}}
 						>
-							<div class="flex flex-col gap-1.5">
-								<label for="listed-name" class={FIELD_LABEL}>Your display name</label>
-								<Input
-									id="listed-name"
-									bind:value={listedName}
-									required
-									maxlength={DISPLAY_NAME_MAX_LENGTH}
-									autocomplete="name"
-									aria-describedby="listed-name-count"
-								/>
-								<LengthCount id="listed-name-count" value={listedName} max={DISPLAY_NAME_MAX_LENGTH} />
-								<span class={FIELD_HINT}>The name people see in the gallery.</span>
-							</div>
+							{#if naming}
+								<div class="flex flex-col gap-1.5">
+									<label for="listed-name" class={FIELD_LABEL}>Your display name</label>
+									<Input
+										id="listed-name"
+										bind:ref={nameField}
+										bind:value={listedName}
+										required
+										maxlength={DISPLAY_NAME_MAX_LENGTH}
+										autocomplete="name"
+										aria-describedby="listed-name-count"
+									/>
+									<LengthCount id="listed-name-count" value={listedName} max={DISPLAY_NAME_MAX_LENGTH} />
+									<span class={FIELD_HINT}>The name people see in the gallery.</span>
+								</div>
+							{:else}
+								<div class="flex flex-col gap-1.5">
+									<div class="flex h-6 items-center justify-between gap-2">
+										<span class={FIELD_LABEL}>Your display name</span>
+										<Button variant="ghost" size="xs" aria-label="Edit your display name" onclick={() => void editName()}>Edit</Button>
+									</div>
+									<p class="text-sm break-words">{listedName}</p>
+								</div>
+							{/if}
 							<div class="flex flex-col gap-1.5">
 								<label for="listed-description" class={FIELD_LABEL}>Description</label>
 								<Textarea id="listed-description" bind:value={listedDescription} maxlength={WORLD_DESCRIPTION_MAX_LENGTH} placeholder="Optional" />

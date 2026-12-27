@@ -1,66 +1,57 @@
 <!--
-	An account's standing in the admin area (PLAN D46): suspended, so it cannot sign in, or that
-	ended; or deleted with the worlds it owns, confirmed by typing its email. Each with the reason,
-	which the audit log keeps before it runs. An admin's own account is left to its account page.
+	What staff may do to a whole account (PLAN D46): suspend it, so it cannot sign in, or end that; or
+	delete it with the worlds it owns, confirmed by typing its email. Each asks for the reason, which the
+	audit log keeps before it runs. An admin's own account is left to its account settings.
 -->
 <script lang="ts">
-	import { REASON_MAX_LENGTH, STANDING_FORM } from '../../admin/forms';
-	import { Button } from '../ui/button/index.js';
+	import { STANDING_FORM } from '../../admin/forms';
 	import { Input } from '../ui/input/index.js';
+	import ReasonAction from './reason-action.svelte';
 
-	let {
-		email,
-		suspendedAt,
-		self,
-		message,
-	}: { email: string | null; suspendedAt: string | null; self: boolean; message?: string } = $props();
+	let { email, suspendedAt, self }: { email: string | null; suspendedAt: string | null; self: boolean } = $props();
 
-	const DATE = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+	const OWN = 'You cannot do this to your own account here.';
+	const NO_EMAIL = 'This account has no email address to confirm with, so it cannot be deleted here.';
 </script>
 
-{#if self}
-	<p class="text-fg-muted">You cannot suspend or delete your own account here. Delete it from your account settings.</p>
-{:else}
-	<div class="flex flex-col gap-8">
-		<form
-			method="POST"
-			action={suspendedAt ? '?/unsuspend' : '?/suspend'}
-			class="flex max-w-md flex-col gap-2"
-			aria-labelledby="suspension"
-		>
-			<h4 id="suspension" class="font-semibold">
-				{suspendedAt ? `Suspended since ${DATE.format(new Date(suspendedAt))}` : 'Suspend'}
-			</h4>
-			<p class="text-fg-muted text-xs">
-				{suspendedAt
-					? 'The account cannot sign in until the suspension ends.'
-					: 'A suspended account cannot sign in. Sessions it already has open end within an hour. Its worlds leave the gallery.'}
-			</p>
-			<label for="suspension-reason" class="font-medium">Reason</label>
-			<div class="flex gap-2">
-				<Input id="suspension-reason" name={STANDING_FORM.reason} required maxlength={REASON_MAX_LENGTH} />
-				<Button type="submit" variant="outline">{suspendedAt ? 'End suspension' : 'Suspend'}</Button>
-			</div>
-		</form>
-
-		<form method="POST" action="?/delete" class="flex max-w-md flex-col gap-2" aria-labelledby="deletion">
-			<h4 id="deletion" class="font-semibold">Delete</h4>
-			<p class="text-fg-muted text-xs">
-				Permanently deletes the account and the worlds it owns. Worlds owned by other accounts are not affected.
-			</p>
-			{#if email}
-				<label for="deletion-reason" class="font-medium">Reason</label>
-				<Input id="deletion-reason" name={STANDING_FORM.reason} required maxlength={REASON_MAX_LENGTH} />
-				<label for="deletion-confirm" class="font-medium">Type <span class="break-all">{email}</span> to confirm</label>
+<div class="flex flex-wrap gap-2">
+	{#if suspendedAt}
+		<ReasonAction
+			label="End suspension"
+			title="End this account’s suspension"
+			says="The account can sign in again."
+			action="?/unsuspend"
+			fields={{}}
+			reasonName={STANDING_FORM.reason}
+			unavailable={self ? OWN : undefined}
+		/>
+	{:else}
+		<ReasonAction
+			label="Suspend"
+			title="Suspend this account"
+			says="The account cannot sign in. Sessions it already has open end within an hour. Its worlds leave the gallery."
+			action="?/suspend"
+			fields={{}}
+			reasonName={STANDING_FORM.reason}
+			unavailable={self ? OWN : undefined}
+			destructive
+		/>
+	{/if}
+	<ReasonAction
+		label="Delete account"
+		title="Delete this account"
+		says="Permanently deletes the account and the worlds it owns. Worlds owned by other accounts are not affected."
+		action="?/delete"
+		fields={{}}
+		reasonName={STANDING_FORM.reason}
+		unavailable={self ? OWN : email ? undefined : NO_EMAIL}
+		destructive
+	>
+		{#snippet extra()}
+			<div class="flex flex-col gap-1.5">
+				<label for="deletion-confirm" class="text-sm font-medium">Type <span class="break-all">{email}</span> to confirm</label>
 				<Input id="deletion-confirm" name={STANDING_FORM.confirm} required autocomplete="off" />
-				<Button type="submit" variant="destructive" class="self-start">Delete account</Button>
-			{:else}
-				<p class="text-fg-muted text-xs">This account has no email address to confirm with, so it cannot be deleted here.</p>
-			{/if}
-		</form>
-
-		{#if message}
-			<p role="alert" class="text-danger-text text-sm">{message}</p>
-		{/if}
-	</div>
-{/if}
+			</div>
+		{/snippet}
+	</ReasonAction>
+</div>

@@ -132,8 +132,9 @@ describe('world settings panel', () => {
 		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.9');
 		(rain.element() as HTMLElement).focus();
 		await userEvent.keyboard('{ArrowRight}');
-		await expect.poll(() => editor.settings['weather.rain']).toBe(0.95);
-		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.95');
+		await expect.poll(() => editor.settings['weather.rain']).toBe(0.99);
+		await expect.element(rain).toHaveAttribute('aria-valuenow', '0.99');
+		await expect.element(rain).toHaveAttribute('aria-valuetext', '1.1×');
 		await reset.click();
 		expect(editor.settings).toEqual({});
 		await expect.element(reset).not.toBeInTheDocument();
