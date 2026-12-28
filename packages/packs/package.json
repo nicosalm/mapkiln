@@ -4,7 +4,8 @@
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",
-		"./flag-symbols": "./src/content/flag-symbols.ts"
+		"./flag-symbols": "./src/content/flag-symbols.ts",
+		"./flag-symbol-pixels": "./src/content/flag-symbol-pixels.ts"
 	},
 	"scripts": {
 		"check": "tsc --noEmit",

@@ -39,7 +39,7 @@ const attribute = (image: string, name: string) =>
 	Number(new RegExp(`${name}="([^"]+)"`).exec(image)?.[1]);
 
 describe('pieces in an export', () => {
-	const svg = drawn({ pieces: { art, scheme: 'light' } });
+	const svg = drawn({ pieces: { art } });
 
 	it('are each drawn with their foot where their ground is drawn', () => {
 		const items = scene.pieces ?? [];

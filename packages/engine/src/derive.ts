@@ -1273,11 +1273,6 @@ export function deriveMap(
 		...(labels.items.length > 0 ? { labels: labels.items } : {}),
 		...(labels.overview.length > 0 ? { overview: labels.overview } : {}),
 		...(pieces.length > 0 ? { pieces } : {}),
-		pieceStyle: {
-			material: style.pieces.material,
-			ink: style.pieces.ink,
-			lit: style.pieces.lit,
-		},
 	};
 	return {
 		scene: sheet ? { ...scene, sheet } : scene,

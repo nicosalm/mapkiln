@@ -1,12 +1,15 @@
-// The faces labels are set in, three typefaces of four styles each, a world choosing which
-// typeface its names are set in: Kiln Sans, Kiln Serif and Kiln Hand, which are Source Sans 3,
-// Source Serif 4 (both Adobe's) and Neucha (Jovanny Lemonad's), each under the SIL Open Font
-// License 1.1, cut, trimmed to Latin, Greek and Cyrillic, given what they lack of those from
-// Source Sans 3 and renamed, as that license asks of a trimmed copy (`fonts/build.py`). The
-// files are this package's, under `fonts/`.
+// The faces labels are set in, four typefaces of four styles each, a world choosing which
+// typeface its names are set in: Kiln Sans, Kiln Serif, Kiln Hand and Kiln Geometric, which are
+// Source Sans 3, Source Serif 4 (both Adobe's), Neucha (Jovanny Lemonad's) and Jost (Owen
+// Earl's), each under the SIL Open Font License 1.1, cut, trimmed to Latin, Greek and Cyrillic,
+// given what they lack of those from Source Sans 3 and renamed, as that license asks of a
+// trimmed copy (`fonts/build.py`). The files are this package's, under `fonts/`.
 
-/** The typefaces a world's names may be set in: a sans, a serif and a hand-lettered one. */
-export const TYPEFACES = ['sans', 'serif', 'hand'] as const;
+/**
+ * The typefaces a world's names may be set in: a sans, a serif, a hand-lettered one and a
+ * geometric sans, after the rulebooks of 1979, which were set in Futura.
+ */
+export const TYPEFACES = ['sans', 'serif', 'hand', 'geometric'] as const;
 export type Typeface = (typeof TYPEFACES)[number];
 
 /** What a world's names are set in until it chooses: the owner's pick of the three (PLAN D80). */
@@ -45,6 +48,12 @@ export const TYPEFACE_FILES: Record<Typeface, Record<FaceStyle, string>> = {
 		medium: 'KilnHand-Regular.ttf',
 		semibold: 'KilnHand-Regular.ttf',
 		italic: 'KilnHand-Regular.ttf',
+	},
+	geometric: {
+		regular: 'KilnGeometric-Regular.ttf',
+		medium: 'KilnGeometric-Medium.ttf',
+		semibold: 'KilnGeometric-SemiBold.ttf',
+		italic: 'KilnGeometric-Italic.ttf',
 	},
 };
 

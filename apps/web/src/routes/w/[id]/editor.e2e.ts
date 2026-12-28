@@ -316,7 +316,7 @@ test('sets the world’s names in another typeface from the Style panel, and kee
 	await styleButton.click();
 	await expect(typeface('Sans')).toBeChecked();
 	// Each typeface is shown by letters drawn from its own face.
-	for (const each of ['sans', 'serif', 'hand']) {
+	for (const each of ['sans', 'serif', 'hand', 'geometric']) {
 		await expect(page.locator(`[data-typeface-mark="${each}"] path`)).toHaveCount(1);
 	}
 	await typeface('Serif').click();

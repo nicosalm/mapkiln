@@ -5,6 +5,7 @@
 import { movePiece, type PieceRead, placePiece, type Session } from '@map/doc';
 import { PIECE, type PieceLook, type Polity, pieceDrawnAs } from '@map/engine';
 import type { ContentPack, PieceClass, StylePack } from '@map/packs';
+import { CAMERA, COUNTER, COUNTER_MIDDLE, PICTURE } from '@map/pieces';
 import type { HeldPiece } from '@map/render-pixi';
 import { PIECE_BODY, type PieceItem, pieceFoot, type Ring, type Scene } from '@map/scene';
 import type { RoomConnection } from '../sync/room-connection.svelte';
@@ -45,13 +46,10 @@ export interface WaitingPiece {
 	allegiance?: Polity;
 }
 
-/** The ring round a piece's foot that shows it selected or pointed at: its half axes, as shares of its picture's side. */
-const RING = {
-	carved: { across: 0.225, down: 0.125 },
-	token: { across: 0.325, down: 0.245 },
-} as const;
-/** How far down the page a token's middle lies from its foot's: its face stands above the ground. */
-const TOKEN_FACE_UP = 0.05;
+/** The ring round a figure's foot that shows it selected or pointed at: its half axes, as shares of its picture's side. */
+const FIGURE_RING = { across: 0.225, down: 0.125 } as const;
+/** The line round a token that shows the same stands this far clear of its counter, in the counter's pixels. */
+const TOKEN_RING_CLEAR_PX = 1.5;
 /** From the tops of a name's capitals to their middle, about. */
 const HALF_CAPITAL_MM = 1;
 /** What a pointer meets of a piece is at least this wide and this tall, however small it is drawn. */
@@ -62,6 +60,39 @@ const FULL_TURN = Math.PI * 2;
 const GHOST_ALPHA = 0.72;
 /** The ghost's id, and that of a piece that waits for its name: no document's. */
 const GHOST_ID = `${PIECE}/ghost`;
+
+function ringOf(at: (turn: number) => Point): Ring {
+	const ring = new Float64Array(RING_SIDES * 2);
+	for (let i = 0; i < RING_SIDES; i++) {
+		const { x, y } = at((i / RING_SIDES) * FULL_TURN);
+		ring[i * 2] = x;
+		ring[i * 2 + 1] = y;
+	}
+	return ring;
+}
+
+/** A ring on the ground round a figure's foot, for a picture `side` across. */
+function footRing(foot: Point, side: number): Ring {
+	const { across, down } = FIGURE_RING;
+	return ringOf((turn) => ({
+		x: foot.x + Math.cos(turn) * across * side,
+		y: foot.y + Math.sin(turn) * down * side,
+	}));
+}
+
+/** A line round a token's counter and the foot under it: a round whose lower half lies lower by the foot. */
+function counterRing(foot: Point, side: number): Ring {
+	const pixel = side / PICTURE.gridPx;
+	const radius = (COUNTER.acrossPx / 2 + COUNTER.linePx + TOKEN_RING_CLEAR_PX) * pixel;
+	const middle = {
+		x: foot.x + (COUNTER_MIDDLE.column + 0.5) * pixel - PICTURE.footX * side,
+		y: foot.y + (COUNTER_MIDDLE.row + 0.5) * pixel - CAMERA.token.footY * side,
+	};
+	return ringOf((turn) => ({
+		x: middle.x + Math.cos(turn) * radius,
+		y: middle.y + Math.sin(turn) * radius + (Math.sin(turn) > 0 ? COUNTER.footPx * pixel : 0),
+	}));
+}
 
 /** Each the same object every time, so that nothing held is no change to anything that reads it. */
 const HELD_NOWHERE: ReadonlyMap<string, Point> = new Map();
@@ -226,22 +257,13 @@ export class PieceEditing {
 		return piece && { classId: piece.classId, ground: { x: piece.x, y: piece.y } };
 	}
 
-	/** The ring round a piece's foot, on the page. */
+	/** The line that shows a piece selected or pointed at, on the page: round a figure's foot, and round a token. */
 	ringOf(id: string): Ring[] {
 		const piece = this.#host.pieces.find((each) => each.id === id);
 		const item = piece && this.#drawn.get(id);
 		if (!item) return [];
-		const side = item.sizeM;
-		const { across, down } = RING[item.look];
 		const foot = this.#footOf(piece);
-		const middleY = foot.y - (item.look === 'token' ? TOKEN_FACE_UP * side : 0);
-		const ring = new Float64Array(RING_SIDES * 2);
-		for (let i = 0; i < RING_SIDES; i++) {
-			const turn = (i / RING_SIDES) * FULL_TURN;
-			ring[i * 2] = foot.x + Math.cos(turn) * across * side;
-			ring[i * 2 + 1] = middleY + Math.sin(turn) * down * side;
-		}
-		return [ring];
+		return [item.look === 'token' ? counterRing(foot, item.sizeM) : footRing(foot, item.sizeM)];
 	}
 
 	/** What a piece covers of the page, its name with it: what a bar over it stands clear of. */

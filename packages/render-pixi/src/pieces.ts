@@ -15,7 +15,6 @@ import {
 import {
 	type Bounds,
 	type ColorRole,
-	type ColorScheme,
 	type LabelItem,
 	type PieceItem,
 	pieceFoot,
@@ -119,10 +118,7 @@ export class PieceRenderer {
 	private hidden: ReadonlySet<string> = NOTHING_HIDDEN;
 	private scene: Scene | undefined;
 	private palette: Record<ColorRole, string> | undefined;
-	private scheme: ColorScheme = 'light';
 	private origin = { x: 0, y: 0 };
-	/** What every picture is lit by and made of, beside each piece's own shape and color. */
-	private made = { figures: '', shadows: '' };
 
 	constructor(private readonly unitM: number) {
 		this.container.addChild(
@@ -147,25 +143,13 @@ export class PieceRenderer {
 	setScene(
 		scene: Scene,
 		palette: Record<ColorRole, string>,
-		scheme: ColorScheme,
 		origin: { x: number; y: number },
 	): void {
 		const last = this.scene;
-		const { pieces = [], pieceStyle, terrain } = scene;
-		const made = {
-			figures: JSON.stringify([
-				pieceStyle,
-				terrain.light,
-				scheme,
-				palette['piece-light'],
-				palette['piece-dark'],
-			]),
-			shadows: JSON.stringify(terrain.light),
-		};
+		const { pieces = [], terrain } = scene;
 		const same =
 			last !== undefined &&
 			palette === this.palette &&
-			made.figures === this.made.figures &&
 			terrain.liftPerM === last.terrain.liftPerM &&
 			origin.x === this.origin.x &&
 			origin.y === this.origin.y &&
@@ -173,9 +157,7 @@ export class PieceRenderer {
 			pieces.every((item, index) => item === last.pieces?.[index]);
 		this.scene = scene;
 		this.palette = palette;
-		this.scheme = scheme;
 		this.origin = origin;
-		this.made = made;
 		// Most edits leave every piece the very one it was.
 		if (!same) this.redraw();
 	}
@@ -287,8 +269,8 @@ export class PieceRenderer {
 		}
 		const made = this.pictureKey(item);
 		const texture = this.pictureOf(item, art, made, used);
-		const shadow = this.shadowOf(item, art, used);
-		if (!texture || !shadow) return undefined;
+		const shadow = this.shadowOf(item, used);
+		if (!texture) return undefined;
 		if (drawn.made !== made) {
 			drawn.piece.texture = texture;
 			drawn.shadow.texture = shadow;
@@ -301,7 +283,7 @@ export class PieceRenderer {
 	}
 
 	private pictureKey({ look, shape, color }: PieceItem): string {
-		return `${look}/${shape}/${this.palette?.[color]}/${this.made.figures}`;
+		return `${look}/${shape}/${this.palette?.[color]}`;
 	}
 
 	private pictureOf(
@@ -310,20 +292,13 @@ export class PieceRenderer {
 		key: string,
 		used: Set<string>,
 	): Texture | undefined {
-		const { scene, palette, scheme } = this;
-		if (!scene?.pieceStyle || !palette) return undefined;
-		const { pieceStyle, terrain } = scene;
-		return this.kept(key, used, () =>
-			piecePicture(art, pieceDrawing(item, pieceStyle, palette, scheme, terrain.light)),
-		);
+		const { palette } = this;
+		if (!palette) return undefined;
+		return this.kept(key, used, () => piecePicture(art, pieceDrawing(item, palette)));
 	}
 
-	private shadowOf({ shape, look }: PieceItem, art: PieceArt, used: Set<string>) {
-		const light = this.scene?.terrain.light;
-		if (!light) return undefined;
-		return this.kept(`shadow/${look}/${shape}/${this.made.shadows}`, used, () =>
-			pieceShadow(art, look, light),
-		);
+	private shadowOf({ look }: PieceItem, used: Set<string>): Texture {
+		return this.kept(`shadow/${look}`, used, () => pieceShadow(look));
 	}
 
 	/** The texture made for a key, made now if there is none yet. */

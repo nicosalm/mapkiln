@@ -5,13 +5,12 @@
 <script lang="ts">
 	import type { StylePack } from '@map/packs';
 	import { PICTURE } from '@map/pieces';
-	import type { PieceItem, TerrainLook } from '@map/scene';
+	import type { PieceItem } from '@map/scene';
 	import PiecePicture from './piece-picture.svelte';
 
 	let {
 		piece,
 		style,
-		light,
 		ground,
 		sidePx,
 		label,
@@ -19,7 +18,6 @@
 	}: {
 		piece: Pick<PieceItem, 'shape' | 'look' | 'color'>;
 		style: StylePack;
-		light: TerrainLook['light'];
 		/** The color of the ground it stands on. */
 		ground: string;
 		/** How large its picture is, at most half as many pixels as it is drawn in: a sharp screen has two to one of the page's. */
@@ -30,7 +28,7 @@
 
 	/** How far right of its picture's middle, and how far below it, a piece of each look is seen, as shares of the picture's side. */
 	const SEEN_OFF: Record<PieceItem['look'], { x: number; y: number }> = {
-		carved: { x: 0.01, y: 0.11 },
+		carved: { x: 0.01, y: 0.05 },
 		token: { x: -0.04, y: 0.07 },
 	};
 	const off = $derived(SEEN_OFF[piece.look]);
@@ -39,6 +37,6 @@
 
 <span class={['flex items-center justify-center overflow-hidden', className]} style:background-color={ground}>
 	<span style:transform="translate({-off.x * side}px, {-off.y * side}px)">
-		<PiecePicture {piece} {style} {light} sidePx={side} {label} class="max-w-none" />
+		<PiecePicture {piece} {style} sidePx={side} {label} class="max-w-none" />
 	</span>
 </span>

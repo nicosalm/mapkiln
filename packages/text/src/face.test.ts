@@ -12,7 +12,7 @@ const glyph = (char: string) => regular.glyphOf(char.codePointAt(0) ?? 0);
 describe('faces', () => {
 	it('reads every face of every typeface, each with the metrics labels are set by', () => {
 		expect([...faces.keys()]).toEqual(FACE_IDS);
-		const UNITS: Record<string, number> = { sans: 1000, serif: 1000, hand: 1024 };
+		const UNITS: Record<string, number> = { sans: 1000, serif: 1000, hand: 1024, geometric: 1000 };
 		for (const typeface of TYPEFACES) {
 			for (const style of FACE_STYLES) {
 				const face = faces.get(faceIdOf(typeface, style));

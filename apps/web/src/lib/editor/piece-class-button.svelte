@@ -10,7 +10,6 @@
 	import { METERS_PER_MM } from './config';
 	import type { Editor } from './editor.svelte';
 	import MenuButton from './menu-button.svelte';
-	import { USUAL_LIGHT } from './piece-art';
 	import PiecePicture from './piece-picture.svelte';
 	import { SHORTCUTS } from './shortcuts';
 
@@ -46,7 +45,7 @@
 			{#each choices as { id, label, drawn } (id)}
 				<DropdownMenu.RadioItem value={id} closeOnSelect>
 					{#if drawn}
-						<PiecePicture piece={drawn} style={editor.sceneStyle} light={editor.scene?.terrain.light ?? USUAL_LIGHT} sidePx={PICTURE_PX} shadowless class="-mt-3 -mr-2 -mb-1.5 -ml-1.5" />
+						<PiecePicture piece={drawn} style={editor.sceneStyle} sidePx={PICTURE_PX} shadowless class="-mt-3 -mr-2 -mb-1.5 -ml-1.5" />
 					{/if}
 					{label}
 				</DropdownMenu.RadioItem>

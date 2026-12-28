@@ -177,7 +177,7 @@ WorldMeta {
   units: 'km' | 'mi';         // display only
   packs: PackRef[];           // content packs, e.g. ['builtin:fantasy']
   defaultStyle: StyleRef;
-  typeface?: 'sans' | 'serif' | 'hand';  // what its names are set in (PLAN D82); absent, the sans
+  typeface?: 'sans' | 'serif' | 'hand' | 'geometric';  // what its names are set in (PLAN D82); absent, the sans
   pieceLook?: 'carved' | 'token';       // how its pieces are made (PLAN D161); absent, carved
   subtitle?: string;                    // the line under its name on its sheet and in its Details
   description?: DescriptionPart[];      // what the world says of itself (PLAN D164), as a named thing does

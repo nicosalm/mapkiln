@@ -5,7 +5,6 @@ import type { PieceArtSet } from '@map/pieces';
 import {
 	type Bounds,
 	type ColorRole,
-	type ColorScheme,
 	type LineItem,
 	type MarkItem,
 	type MarkShape,
@@ -450,7 +449,7 @@ export class MapRenderer {
 	 * everything else is rebuilt, so a local edit redraws only the tiles it touched. Colors
 	 * belong to the look every item shares: another palette rebuilds nothing.
 	 */
-	setScene(scene: Scene, palette: ResolvedPalette, scheme: ColorScheme = 'light'): void {
+	setScene(scene: Scene, palette: ResolvedPalette): void {
 		const { minX, minY, maxX, maxY } = scene.extent;
 		this.origin = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 		const [first] = scene.items;
@@ -500,13 +499,12 @@ export class MapRenderer {
 		this.cutsOfScene = undefined;
 		this.drawLabels(scene, palette);
 		this.drawSheet(scene, palette);
-		this.pieces.setScene(scene, palette, scheme, this.origin);
+		this.pieces.setScene(scene, palette, this.origin);
 		const { pieces: _, ...sheetScene } = scene;
 		const samples = scene.sheet?.pieces;
 		this.sheetPieces.setScene(
 			samples ? { ...sheetScene, pieces: samples } : sheetScene,
 			palette,
-			scheme,
 			this.origin,
 		);
 		this.applyView();

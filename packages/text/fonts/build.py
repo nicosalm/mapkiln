@@ -2,7 +2,8 @@
 """Builds the label faces from fonts under the SIL Open Font License 1.1.
 
 The fonts come from the google/fonts repository's `ofl` directory: sourcesans3 (Adobe's
-Source Sans 3), sourceserif4 (Adobe's Source Serif 4) and neucha (Jovanny Lemonad's Neucha).
+Source Sans 3), sourceserif4 (Adobe's Source Serif 4), neucha (Jovanny Lemonad's Neucha) and
+jost (Owen Earl's Jost).
 Each face is cut to one weight, trimmed to Latin, Greek and Cyrillic with kerning as its only
 layout feature, given what it lacks of those from Source Sans 3 at its weight, and renamed:
 a trimmed copy is a Modified Version, which a license's Reserved Font Name may not name.
@@ -10,6 +11,7 @@ a trimmed copy is a Modified Version, which a license's Reserved Font Name may n
     Kiln Sans   Source Sans 3: regular, medium, semibold, italic
     Kiln Serif  Source Serif 4 at its default optical size: regular, medium, semibold, italic
     Kiln Hand   Neucha, which has one style: every role a name is set in takes it
+    Kiln Geometric  Jost: regular, medium, semibold, italic
 
     python3 -m venv venv && venv/bin/pip install fonttools
     venv/bin/python build.py <the ofl directory> [family ...]
@@ -25,6 +27,7 @@ from fontTools.ttLib.scaleUpem import scale_upem
 
 SANS = ('sourcesans3', 'SourceSans3[wght].ttf', 'SourceSans3-Italic[wght].ttf')
 SERIF = ('sourceserif4', 'SourceSerif4[opsz,wght].ttf', 'SourceSerif4-Italic[opsz,wght].ttf')
+GEOMETRIC = ('jost', 'Jost[wght].ttf', 'Jost-Italic[wght].ttf')
 # Source Serif 4's own default: the optical size its text is drawn for.
 SERIF_OPTICAL_SIZE = 20
 FAMILIES = {
@@ -42,6 +45,12 @@ FAMILIES = {
     ],
     'Kiln Hand': [
         ('Regular', ('neucha', 'Neucha.ttf', 'Neucha.ttf'), False, None),
+    ],
+    'Kiln Geometric': [
+        ('Regular', GEOMETRIC, False, 'wght=400'),
+        ('Medium', GEOMETRIC, False, 'wght=500'),
+        ('SemiBold', GEOMETRIC, False, 'wght=600'),
+        ('Italic', GEOMETRIC, True, 'wght=400'),
     ],
 }
 UNICODES = ','.join([

@@ -21,7 +21,6 @@
 	import type { Editor } from './editor.svelte';
 	import { face } from './faces';
 	import { capitalized } from './names';
-	import { USUAL_LIGHT } from './piece-art';
 	import PieceOnGround from './piece-on-ground.svelte';
 	import { MENU_PARTS, PART_LABELS, PIECE_LOOK_NAMES, TYPEFACE_NAMES } from './style-parts';
 	import { faceMark } from './typeface-mark';
@@ -171,7 +170,6 @@
 			</ToggleGroup.Root>
 		</section>
 		{#if editor.content.pieces.classes.length > 0}
-			{@const light = editor.scene?.terrain.light ?? USUAL_LIGHT}
 			<section aria-labelledby="{id}-pieces" class={PANEL_GROUP}>
 				<h3 id="{id}-pieces" class={GROUP_HEADING}>{capitalized(editor.content.pieces.plural)}</h3>
 				<ToggleGroup.Root
@@ -188,7 +186,6 @@
 							<PieceOnGround
 								piece={{ shape: SHOWN_PIECE, look, color: 'realm-1' }}
 								style={editor.style}
-								{light}
 								ground={groundOf(editor.style)}
 								sidePx={PIECE_PX}
 								class="border-border-strong aspect-2/1 rounded-sm border"

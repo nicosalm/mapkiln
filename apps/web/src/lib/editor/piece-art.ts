@@ -1,8 +1,7 @@
-// The pieces' pictures before they are lit (PLAN D161): one file of the pieces package, served with
+// The pieces' pictures before they are given a color (PLAN D161): one file of the pieces package, served with
 // the app and read once, by the map, by an export and by the panels that show a piece.
 import { type PieceArtSet, readPieceArt } from '@map/pieces';
 import url from '@map/pieces/art/pieces.bin?url';
-import type { TerrainLook } from '@map/scene';
 
 let reading: Promise<PieceArtSet> | undefined;
 
@@ -21,6 +20,3 @@ export function pieceArt(): Promise<PieceArtSet> {
 	});
 	return reading;
 }
-
-/** The way toward the light a style usually has, from the west: what a piece is shown in before the map says. */
-export const USUAL_LIGHT: TerrainLook['light'] = { x: -0.666, y: 0.179, z: 0.724 };

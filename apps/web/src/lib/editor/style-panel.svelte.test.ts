@@ -96,6 +96,7 @@ describe('style panel', () => {
 		await expect.element(choice('Sans')).toBeChecked();
 		await expect.element(choice('Serif')).not.toBeChecked();
 		await expect.element(choice('Hand-lettered')).not.toBeChecked();
+		await expect.element(choice('1979')).not.toBeChecked();
 		const mark = (typeface: string) =>
 			document.querySelector(`[data-typeface-mark="${typeface}"] path`);
 		for (const typeface of TYPEFACES) await expect.poll(() => mark(typeface)).not.toBeNull();
@@ -113,6 +114,10 @@ describe('style panel', () => {
 		await expect.element(choice('Serif')).toBeChecked();
 		await choice('Hand-lettered').click();
 		expect(editor.typeface).toBe('hand');
+		await choice('1979').click();
+		expect(editor.typeface).toBe('geometric');
+		editor.undo();
+		await expect.element(choice('Hand-lettered')).toBeChecked();
 		editor.undo();
 		await expect.element(choice('Serif')).toBeChecked();
 		editor.undo();

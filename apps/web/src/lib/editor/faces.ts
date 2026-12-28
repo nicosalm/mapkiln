@@ -10,6 +10,10 @@ import {
 	TYPEFACE_FILES,
 	type Typeface,
 } from '@map/text';
+import geometricItalic from '@map/text/fonts/KilnGeometric-Italic.ttf?url';
+import geometricMedium from '@map/text/fonts/KilnGeometric-Medium.ttf?url';
+import geometricRegular from '@map/text/fonts/KilnGeometric-Regular.ttf?url';
+import geometricSemibold from '@map/text/fonts/KilnGeometric-SemiBold.ttf?url';
 import handRegular from '@map/text/fonts/KilnHand-Regular.ttf?url';
 import sansItalic from '@map/text/fonts/KilnSans-Italic.ttf?url';
 import sansMedium from '@map/text/fonts/KilnSans-Medium.ttf?url';
@@ -31,6 +35,10 @@ const URLS: Readonly<Record<string, string>> = {
 	[TYPEFACE_FILES.serif.semibold]: serifSemibold,
 	[TYPEFACE_FILES.serif.italic]: serifItalic,
 	[TYPEFACE_FILES.hand.regular]: handRegular,
+	[TYPEFACE_FILES.geometric.regular]: geometricRegular,
+	[TYPEFACE_FILES.geometric.medium]: geometricMedium,
+	[TYPEFACE_FILES.geometric.semibold]: geometricSemibold,
+	[TYPEFACE_FILES.geometric.italic]: geometricItalic,
 };
 
 /** Each file read, as a face, by its name: a file every style of a typeface takes is one face. */
@@ -96,6 +104,7 @@ export const PAGE_FAMILY: Record<Typeface, string> = {
 	sans: 'Kiln Map Sans',
 	serif: 'Kiln Map Serif',
 	hand: 'Kiln Map Hand',
+	geometric: 'Kiln Map Geometric',
 };
 /** Each style of a face as the page asks for it. */
 const PAGE_STYLE: Record<FaceStyle, FontFaceDescriptors> = {

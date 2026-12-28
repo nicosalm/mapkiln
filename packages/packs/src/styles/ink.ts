@@ -195,15 +195,9 @@ const SHEET: SheetStyle = {
 	},
 };
 
-/** Pieces as an engraving: a tint of their color on paper, their shade hatched in the map's ink. */
+/** Pieces: how large they are and how they are named, the same in every style. */
 const PIECES: PieceStyle = {
-	material: 'plate',
-	sizeMm: 10,
-	ink: 'coast',
-	lit: {
-		light: { sun: '#ffffff', sky: '#f2f3f5', stain: { color: '#ffffff', share: 0.06 } },
-		dark: { sun: '#eceef2', sky: '#bcc0c8', stain: { color: '#ffffff', share: 0.02 } },
-	},
+	sizeMm: 9,
 	label: {
 		face: 'semibold',
 		lettersMm: 1.15,
@@ -211,7 +205,7 @@ const PIECES: PieceStyle = {
 		leading: 1.08,
 		color: 'symbol',
 		halo: 'symbol-halo',
-		gap: { carved: 0.155, token: 0.255 },
+		gap: { carved: 0.155, token: 0.31 },
 	},
 };
 
@@ -281,8 +275,8 @@ export const inkStyle: StylePack = {
 			// Only an inked style lays paint (PLAN D129).
 			'paint-warm': '#fcfcfb',
 			'paint-cool': '#fcfcfb',
-			'piece-light': '#ffffff',
-			'piece-dark': '#3f4147',
+			'piece-light': '#f6f4ee',
+			'piece-dark': '#23262b',
 		},
 		dark: {
 			paper: '#323335',
@@ -335,8 +329,8 @@ export const inkStyle: StylePack = {
 			'area-ink': '#bcbec2',
 			'paint-warm': '#323335',
 			'paint-cool': '#323335',
-			'piece-light': '#e4e5e8',
-			'piece-dark': '#63656a',
+			'piece-light': '#f6f4ee',
+			'piece-dark': '#23262b',
 		},
 	},
 	terrain: {

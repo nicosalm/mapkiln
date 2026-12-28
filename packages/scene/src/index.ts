@@ -536,15 +536,8 @@ export interface LabelItem {
 	bounds: Bounds;
 }
 
-/** How a scene's pieces are made: the material's id, and the light on it in each scheme, colors as `#rrggbb`. */
-export interface PieceLookStyle {
-	material: string;
-	ink: ColorRole;
-	lit: Record<ColorScheme, { sun: string; sky: string; stain: { color: string; share: number } }>;
-}
-
 /**
- * A piece that stands on the map (PLAN D161): a figure, or a token with one raised on it. It
+ * A piece that stands on the map (PLAN D161): a figure, or a token that bears an emblem. It
  * stands on the ground at (x, y) and is drawn where that ground is drawn. A backend draws its
  * picture `sizeM` across, with the piece's foot at `pieceFoot`, and its name with it.
  */
@@ -814,8 +807,6 @@ export interface Scene {
 	overview?: LabelItem[];
 	/** The pieces that stand on the map, over its names, in this order; absent where there is none. */
 	pieces?: PieceItem[];
-	/** What the pieces are made of and how they are lit: also for one being put on a map that has none. */
-	pieceStyle?: PieceLookStyle;
 	/** The sheet a print is laid on, drawn over the names; absent where nothing of it is shown. */
 	sheet?: SheetItems;
 }

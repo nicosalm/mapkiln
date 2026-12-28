@@ -15,7 +15,6 @@ import {
 import {
 	type Bounds,
 	type ColorRole,
-	type ColorScheme,
 	GLYPH_STRIDE,
 	groundSource,
 	type HeightSource,
@@ -61,8 +60,8 @@ export interface SvgOptions {
 	surfacePixelsPerMm?: number;
 	/** The faces the scene's labels are set in: without them no label is drawn. */
 	faces?: FaceSet;
-	/** The pieces' pictures, and the scheme they are lit in: without them no piece is drawn. */
-	pieces?: { art: PieceArtSet; scheme: ColorScheme };
+	/** The pieces' pictures: without them no piece is drawn. */
+	pieces?: { art: PieceArtSet };
 	/** The part of the scene drawn: the whole of it unless given. */
 	bounds?: Bounds;
 	/** Leaves out the surface and the water under it: what people put on the map, over nothing. */
@@ -395,20 +394,19 @@ function piecesToSvg(
 	palette: ResolvedPalette,
 	{ pieces: drawn, faces }: SvgOptions,
 ): string {
-	const { pieceStyle, terrain } = scene;
-	if (!drawn || !pieceStyle || pieces.length === 0) return '';
+	const { terrain } = scene;
+	if (!drawn || pieces.length === 0) return '';
 	const pictures = new Map<string, string>();
-	const shadows = new Map<string, Uint8ClampedArray>();
+	const shadows = new Map<PieceItem['look'], Uint8ClampedArray>();
 	const pictureOf = (item: PieceItem): string | undefined => {
 		const own = artKey(item.shape, item.look);
 		const key = `${own}/${item.color}`;
 		const art = drawn.art.get(own);
 		if (!art) return undefined;
 		if (!pictures.has(key)) {
-			const drawing = pieceDrawing(item, pieceStyle, palette, drawn.scheme, terrain.light);
-			const shadow = shadows.get(own) ?? pieceShadow(art, item.look, terrain.light);
-			shadows.set(own, shadow);
-			const pixels = laidOver(piecePicture(art, drawing), shadow);
+			const shadow = shadows.get(item.look) ?? pieceShadow(item.look);
+			shadows.set(item.look, shadow);
+			const pixels = laidOver(piecePicture(art, pieceDrawing(item, palette)), shadow);
 			const png = encodePng(PICTURE.sidePx, PICTURE.sidePx, pixels);
 			pictures.set(key, `data:image/png;base64,${toBase64(png)}`);
 		}

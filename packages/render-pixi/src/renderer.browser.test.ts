@@ -1,6 +1,6 @@
 // What the renderer does around the shader: it draws only when something changes, only the
 // tiles the canvas shows, and keeps what it has uploaded when only the colors change.
-import { PICTURE, type PieceArt } from '@map/pieces';
+import { PICTURE, type PieceArt, TONE } from '@map/pieces';
 import {
 	type ClimateField,
 	type ColorRole,
@@ -362,23 +362,8 @@ function wholeCanvas(): Promise<{ width: number; height: number; pixels: Uint8Ar
 describe('pieces', () => {
 	const SIDE_M = TILE_M / 16;
 	const FAR_PX = SIDE_M * 2 * middleOnly.pixelsPerMeter;
-	const plane = (value: number) => new Uint8Array(PICTURE.sidePx ** 2).fill(value);
-	/** A piece that fills its picture and faces whoever looks: one color all over, and no shadow. */
-	const slab: PieceArt = {
-		cover: plane(255),
-		east: plane(128),
-		up: plane(128),
-		open: plane(255),
-		near: plane(128),
-		part: plane(0),
-		silhouette: new Uint8Array(64 ** 2),
-	};
-	const day = { sun: '#ffffff', sky: '#ffffff', stain: { color: '#ffffff', share: 0 } };
-	const pieceStyle = {
-		material: 'glaze',
-		ink: 'symbol' as const,
-		lit: { light: day, dark: { ...day, sun: '#404040', sky: '#404040' } },
-	};
+	/** A piece that fills its picture: one color all over, with its shadow hidden under it. */
+	const slab: PieceArt = { tones: new Uint8Array(PICTURE.gridPx ** 2).fill(TONE.light) };
 	const piece = (parts: Partial<PieceItem> = {}): PieceItem => ({
 		id: 'piece/host',
 		provenance: ['host'],
@@ -395,22 +380,21 @@ describe('pieces', () => {
 	});
 	const withPieces = (pieces: PieceItem[], of = scene(0, 0)): Scene => ({
 		...of,
-		pieceStyle,
 		pieces,
 	});
 
 	beforeEach(() => renderer.setPieceArt({ keys: ['carved/pawn'], get: () => slab }));
 
-	it('are drawn as each scene has them: where they stand, in its scheme’s light, and nowhere else', async () => {
+	it('are drawn as each scene has them: where they stand, in its palette’s color, and nowhere else', async () => {
 		const own = [piece()];
 		renderer.setScene(withPieces(own), light);
 		renderer.setView(middleOnly);
 		const [here, aside] = await pixelsFromMiddle([0, 0], [FAR_PX, 0]);
 		expect(here).not.toEqual(aside);
-		// The very same pieces in a scene of another scheme, then moved, then gone.
-		renderer.setScene(withPieces(own), light, 'dark');
-		const [byNight] = await pixelsFromMiddle([0, 0]);
-		expect(byNight).not.toEqual(here);
+		// The very same pieces in a scene of another palette, then moved, then gone.
+		renderer.setScene(withPieces(own), { ...light, 'realm-5': light['realm-1'] });
+		const [recolored] = await pixelsFromMiddle([0, 0]);
+		expect(recolored).not.toEqual(here);
 		const moved = piece({ key: 'moved', x: MIDDLE + SIDE_M * 2 });
 		renderer.setScene(withPieces([moved]), light);
 		expect(await pixelsFromMiddle([0, 0], [FAR_PX, 0])).toEqual([aside, here]);

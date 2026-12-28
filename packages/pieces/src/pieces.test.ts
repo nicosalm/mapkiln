@@ -2,204 +2,178 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { fantasyPack, STYLE_PACKS } from '@map/packs';
 import { describe, expect, it } from 'vitest';
+import { COUNTER, COUNTER_MIDDLE } from './camera';
+import { counter } from './counter';
+import { emblemOf } from './emblems';
 import {
 	artKey,
 	PICTURE,
-	PIECE_MATERIALS,
 	type PieceArt,
 	pieceDrawing,
 	piecePicture,
 	pieceShadow,
 	readPieceArt,
+	TONE,
 } from './index';
+import { FIGURES, SHAPES } from './solids';
+import { traced } from './trace';
 
+const GRID = PICTURE.gridPx;
 const SIDE = PICTURE.sidePx;
+const RGBA = 4;
 const LOOKS = ['carved', 'token'] as const;
 const SCHEMES = ['light', 'dark'] as const;
-const FROM_WEST = { x: -0.66, y: 0.18, z: 0.73 };
-const FROM_EAST = { ...FROM_WEST, x: 0.66 };
-/**
- * The mean colors of two pieces differ by at least this, across their red, green and blue of 255: about
- * what the bands of two realms do (`styles.test.ts`), less what shading takes. A token's is less, half of it being its figure.
- */
-const TELLS_APART = 22;
-const file = inflateSync(readFileSync(new URL('../art/pieces.bin', import.meta.url)));
+/** Two colors of a picture are told apart when they differ by this much across red, green and blue of 255. */
+const TELLS_APART = 40;
+const file = Uint8Array.from(
+	inflateSync(readFileSync(new URL('../art/pieces.bin', import.meta.url))),
+);
 const art = readPieceArt(file);
 const own = (shape: string, look: (typeof LOOKS)[number]) =>
 	art.get(artKey(shape, look)) as PieceArt;
+const every = LOOKS.flatMap((look) => SHAPES.map((shape) => [look, shape] as const));
+const NEIGHBORS = [1, -1, GRID, -GRID];
 
 type Rgb = [number, number, number];
-/** The mean color of a piece's picture, over what it covers. */
-function meanOf(pixels: Uint8ClampedArray, within: (column: number) => boolean = () => true): Rgb {
-	const sum: Rgb = [0, 0, 0];
-	let count = 0;
-	for (let i = 0; i < SIDE * SIDE; i++) {
-		if (pixels[i * 4 + 3] !== 255 || !within(i % SIDE)) continue;
-		for (let k = 0; k < 3; k++) sum[k as 0 | 1 | 2] += pixels[i * 4 + k] ?? 0;
-		count += 1;
-	}
-	return sum.map((total) => total / count) as Rgb;
-}
+/** The color a picture has at one of the piece's own pixels. */
+const colorAt = (picture: Uint8ClampedArray, pixel: number): Rgb => {
+	const across = SIDE / GRID;
+	const at = (Math.floor(pixel / GRID) * across * SIDE + (pixel % GRID) * across) * RGBA;
+	return [picture[at] ?? 0, picture[at + 1] ?? 0, picture[at + 2] ?? 0];
+};
 const apart = (a: Rgb, b: Rgb) => Math.hypot(...a.map((value, k) => value - (b[k] ?? 0)));
+const firstOf = ({ tones }: PieceArt, tone: number) => tones.indexOf(tone);
 
 describe('the baked pictures', () => {
 	it.each(fantasyPack.pieces.classes)('have a figure and a token of a $noun', ({ shape }) => {
 		for (const look of LOOKS) expect(own(shape, look), look).toBeDefined();
 	});
 
-	it('hold every piece whole, with room at the edge for the line round it', () => {
-		const margin = 5;
-		for (const key of art.keys) {
-			const { cover } = art.get(key) as PieceArt;
-			cover.forEach((covered, i) => {
-				if (covered === 0) return;
-				const [column, row] = [i % SIDE, Math.floor(i / SIDE)];
-				const inside = Math.min(column, row, SIDE - 1 - column, SIDE - 1 - row);
-				expect(inside, key).toBeGreaterThanOrEqual(margin);
-			});
-		}
+	it.each(every)('hold a %s %s whole, clear of the picture’s edge', (look, shape) => {
+		const { tones } = own(shape, look);
+		expect(tones).toHaveLength(GRID * GRID);
+		tones.forEach((tone, pixel) => {
+			const [column, row] = [pixel % GRID, Math.floor(pixel / GRID)];
+			if (column === 0 || row === 0 || column === GRID - 1 || row === GRID - 1) {
+				expect(tone, `${column}, ${row}`).toBe(TONE.clear);
+			}
+		});
+	});
+
+	it.each(every)('draw a line all round a %s %s', (look, shape) => {
+		const { tones } = own(shape, look);
+		tones.forEach((tone, pixel) => {
+			if (tone === TONE.clear || tone === TONE.line) return;
+			for (const step of NEIGHBORS) expect(tones[pixel + step]).not.toBe(TONE.clear);
+		});
+	});
+
+	it.each(SHAPES)('are the tokens the rules draw now: a %s', (shape) => {
+		expect(own(shape, 'token').tones).toEqual(counter(emblemOf(shape)));
+	});
+
+	it('are the figures the solids give now, by the pawn', () => {
+		expect(own('pawn', 'carved').tones).toEqual(traced(FIGURES.pawn as (typeof FIGURES)[string]));
+	});
+});
+
+describe('a token', () => {
+	it.each(SHAPES)('of a %s bears its emblem inside the ring of its face', (shape) => {
+		const { tones } = own(shape, 'token');
+		const { column, row } = COUNTER_MIDDLE;
+		let emblem = 0;
+		tones.forEach((tone, pixel) => {
+			if (tone !== TONE.emblem) return;
+			emblem += 1;
+			const away = Math.hypot((pixel % GRID) - column, Math.floor(pixel / GRID) - row);
+			expect(away).toBeLessThan(COUNTER.acrossPx / 2);
+		});
+		expect(emblem).toBeGreaterThan(0);
+	});
+
+	it('has a face as wide as it is said to be, on a foot', () => {
+		const { tones } = own('pawn', 'token');
+		const { column, row } = COUNTER_MIDDLE;
+		const half = (COUNTER.acrossPx - 1) / 2;
+		const across = (at: number) => tones[row * GRID + column + at];
+		expect(across(-half)).not.toBe(TONE.line);
+		expect(across(half)).not.toBe(TONE.line);
+		expect(across(-half - COUNTER.linePx)).toBe(TONE.line);
+		expect(across(half + COUNTER.linePx)).toBe(TONE.line);
+		const under = (down: number) => tones[(row + down) * GRID + column];
+		expect(under(half + COUNTER.footPx)).toBe(TONE.shade);
+		expect(under(half + COUNTER.footPx + COUNTER.linePx)).toBe(TONE.line);
 	});
 });
 
 describe('a piece’s picture', () => {
-	it.each(STYLE_PACKS)('is of a material there is, in $name', ({ pieces }) => {
-		expect(Object.keys(PIECE_MATERIALS)).toContain(pieces.material);
-	});
+	const colors = STYLE_PACKS.flatMap(({ name, palette }) =>
+		SCHEMES.flatMap((scheme) =>
+			(['piece-light', 'piece-dark', 'realm-1', 'realm-2'] as const).map(
+				(color) => [name, scheme, color, palette[scheme]] as const,
+			),
+		),
+	);
 
-	it.each(
-		STYLE_PACKS.flatMap((style) => SCHEMES.map((scheme) => ({ style, scheme, name: style.name }))),
-	)(
-		'tells every realm’s pieces, and those of none, apart in $name, $scheme',
-		({ style, scheme }) => {
-			const roles = [...style.terrain.realm.colors, 'piece-light', 'piece-dark'] as const;
+	it.each(colors)(
+		'in %s by %s shows a %s piece apart from its line, and its emblem on its face',
+		(_, __, color, palette) => {
 			for (const look of LOOKS) {
-				const means = roles.map((color) => {
-					const drawing = pieceDrawing(
-						{ look, color },
-						style.pieces,
-						style.palette[scheme],
-						scheme,
-						FROM_WEST,
-					);
-					return meanOf(piecePicture(own('pawn', look), drawing));
-				});
-				means.forEach((mean, i) => {
-					means.slice(i + 1).forEach((other, j) => {
-						expect(apart(mean, other), `${look}: ${roles[i]}, ${roles[i + 1 + j]}`).toBeGreaterThan(
-							look === 'carved' ? TELLS_APART : TELLS_APART * 0.6,
-						);
-					});
-				});
+				const piece = own('king', look);
+				const picture = piecePicture(piece, pieceDrawing({ look, color }, palette));
+				const line = colorAt(picture, firstOf(piece, TONE.line));
+				const body = colorAt(picture, firstOf(piece, TONE.light));
+				expect(apart(line, body), `${look} line`).toBeGreaterThan(TELLS_APART);
+				if (look === 'carved') continue;
+				const emblem = colorAt(picture, firstOf(piece, TONE.emblem));
+				expect(apart(emblem, body), 'emblem').toBeGreaterThan(TELLS_APART);
 			}
 		},
 	);
 
-	it('is lit from where the map is, and casts its shadow the other way', () => {
-		const [style] = STYLE_PACKS;
-		if (!style) throw new Error('No style');
-		const footColumn = PICTURE.footX * SIDE;
-		const west = (column: number) => column < footColumn;
-		const east = (column: number) => column >= footColumn;
-		const pawn = own('pawn', 'carved');
-		const from = (light: typeof FROM_WEST) => ({
-			piece: piecePicture(
-				pawn,
-				pieceDrawing(
-					{ look: 'carved', color: 'realm-1' },
-					style.pieces,
-					style.palette.light,
-					'light',
-					light,
-				),
-			),
-			shadow: pieceShadow(pawn, 'carved', light),
-		});
-		const lightness = (mean: Rgb) => mean[0] + mean[1] + mean[2];
-		const shade = (pixels: Uint8ClampedArray, within: (column: number) => boolean) => {
-			let sum = 0;
-			for (let i = 0; i < SIDE * SIDE; i++) if (within(i % SIDE)) sum += pixels[i * 4 + 3] ?? 0;
-			return sum;
-		};
-		const [w, e] = [from(FROM_WEST), from(FROM_EAST)];
-		expect(lightness(meanOf(w.piece, west))).toBeGreaterThan(lightness(meanOf(w.piece, east)));
-		expect(lightness(meanOf(e.piece, west))).toBeLessThan(lightness(meanOf(e.piece, east)));
-		expect(shade(w.shadow, east)).toBeGreaterThan(shade(w.shadow, west));
-		expect(shade(e.shadow, west)).toBeGreaterThan(shade(e.shadow, east));
+	it.each(STYLE_PACKS)('is white or black as a flag is, never tinted, in $name', ({ palette }) => {
+		for (const scheme of SCHEMES) {
+			expect(palette[scheme]['piece-light']).toBe('#f6f4ee');
+			expect(palette[scheme]['piece-dark']).toBe('#23262b');
+		}
 	});
 
-	it('comes out the same whatever the piece was drawn as before', () => {
-		const [style] = STYLE_PACKS;
-		if (!style) throw new Error('No style');
-		const key = artKey('knight', 'token');
-		const usual = pieceDrawing(
-			{ look: 'token', color: 'realm-1' },
-			style.pieces,
-			style.palette.light,
-			'light',
-			FROM_WEST,
-		);
-		const { light } = usual;
-		const drawings = [
-			{ ...usual, color: '#336699' },
-			{ ...usual, raised: '#336699' },
-			{ ...usual, material: 'plate', ink: '#000000' },
-			{ ...usual, material: 'plate', ink: '#336699' },
-			{ ...usual, material: 'wood' },
-			{ ...usual, light: { ...light, toward: FROM_EAST } },
-			{ ...usual, light: { ...light, sun: '#336699' } },
-			{ ...usual, light: { ...light, sky: '#336699' } },
-			{ ...usual, light: { ...light, stain: { color: '#336699', share: 0.5 } } },
-		].flatMap((other) => [usual, other]);
-		// A piece is lit once for all its colors. Art read anew has not been lit before.
-		const drawnBefore = readPieceArt(file).get(key) as PieceArt;
-		drawings.forEach((drawing, i) => {
-			const afresh = piecePicture(readPieceArt(file).get(key) as PieceArt, drawing);
-			const picture = Buffer.from(piecePicture(drawnBefore, drawing));
-			expect(picture.equals(Buffer.from(afresh)), `drawing ${i}`).toBe(true);
-		});
-	});
-
-	it('comes out the same each time', () => {
-		const [style] = STYLE_PACKS;
-		if (!style) throw new Error('No style');
-		const drawing = pieceDrawing(
-			{ look: 'carved', color: 'realm-3' },
-			style.pieces,
-			style.palette.dark,
-			'dark',
-			FROM_WEST,
-		);
-		const [once, again] = [1, 2].map(() => piecePicture(own('dragon', 'carved'), drawing));
-		expect(Buffer.from(once ?? []).equals(Buffer.from(again ?? []))).toBe(true);
+	it('fills each of the piece’s pixels with one color, and nothing else', () => {
+		const [pack] = STYLE_PACKS;
+		if (!pack) throw new Error('No style');
+		const piece = own('knight', 'carved');
+		const drawing = pieceDrawing({ look: 'carved', color: 'realm-1' }, pack.palette.light);
+		const picture = piecePicture(piece, drawing);
+		const across = SIDE / GRID;
+		for (let y = 0; y < SIDE; y++) {
+			for (let x = 0; x < SIDE; x++) {
+				const pixel = Math.floor(y / across) * GRID + Math.floor(x / across);
+				const at = (y * SIDE + x) * RGBA;
+				const clear = piece.tones[pixel] === TONE.clear;
+				expect(picture[at + 3]).toBe(clear ? 0 : 255);
+				if (!clear)
+					expect([picture[at], picture[at + 1], picture[at + 2]]).toEqual(colorAt(picture, pixel));
+			}
+		}
 	});
 });
 
 describe('a piece’s shadow', () => {
-	/** From one pixel to the next a soft edge changes by less than this, of 255. One cut off ends in a jump. */
-	const SOFT_STEP = 30;
-
-	it.each(LOOKS)(
-		'of a %s one is soft all round, wherever the light is and however wide it is',
-		(look) => {
-			const { silhouette } = own('ship', look);
-			const widest = { ...own('ship', look), silhouette: silhouette.map(() => 255) };
-			const directions = 12;
-			for (let i = 0; i < directions; i++) {
-				const turn = (i / directions) * Math.PI * 2;
-				const toward = { x: Math.cos(turn) * 0.69, y: Math.sin(turn) * 0.69, z: 0.72 };
-				const shadow = pieceShadow(widest, look, toward);
-				const darkAt = (column: number, row: number) => shadow[(row * SIDE + column) * 4 + 3] ?? 0;
-				let steepest = 0;
-				for (let row = 1; row < SIDE; row++) {
-					for (let column = 1; column < SIDE; column++) {
-						const dark = darkAt(column, row);
-						const [west, north] = [darkAt(column - 1, row), darkAt(column, row - 1)];
-						steepest = Math.max(steepest, Math.abs(dark - west), Math.abs(dark - north));
-					}
-				}
-				expect(steepest, `turned ${turn.toFixed(2)}`).toBeLessThan(SOFT_STEP);
-				expect(steepest).toBeGreaterThan(0);
-			}
-		},
-	);
+	it.each(LOOKS)('of a %s lies within its picture and under the piece', (look) => {
+		const shadow = piecePictureEdgeless(pieceShadow(look));
+		expect(shadow.dark).toBeGreaterThan(0);
+		expect(shadow.atEdge).toBe(0);
+	});
 });
+
+/** How many pixels of a picture hold anything, and how many of those lie along its edge. */
+function piecePictureEdgeless(picture: Uint8ClampedArray): { dark: number; atEdge: number } {
+	let [dark, atEdge] = [0, 0];
+	for (let pixel = 0; pixel < SIDE * SIDE; pixel++) {
+		if (picture[pixel * RGBA + 3] === 0) continue;
+		dark += 1;
+		const [x, y] = [pixel % SIDE, Math.floor(pixel / SIDE)];
+		if (x === 0 || y === 0 || x === SIDE - 1 || y === SIDE - 1) atEdge += 1;
+	}
+	return { dark, atEdge };
+}

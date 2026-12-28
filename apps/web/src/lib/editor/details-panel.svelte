@@ -78,7 +78,6 @@
 	import { type FlagLook, flagColorHex, PLAIN_FLAG, sameFlag, sameLook } from './flags';
 	import MentionEditor from './mention-editor.svelte';
 	import { capitalized, type MapThing, NAME_GROUPS, nounOf } from './names';
-	import { USUAL_LIGHT } from './piece-art';
 	import PieceOnGround from './piece-on-ground.svelte';
 	import { SHORTCUTS } from './shortcuts';
 	import ThingLink from './thing-link.svelte';
@@ -584,7 +583,6 @@
 				<PieceOnGround
 					piece={pieceShown}
 					style={editor.sceneStyle}
-					light={editor.scene?.terrain.light ?? USUAL_LIGHT}
 					{ground}
 					sidePx={PIECE_PX}
 					label={capitalized(noun)}

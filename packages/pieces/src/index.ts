@@ -1,10 +1,4 @@
 export { artKey, type PieceArt, type PieceArtSet, readPieceArt } from './art';
-export { CAMERA, PICTURE } from './camera';
-export { PIECE_MATERIALS } from './materials';
-export {
-	type PieceDrawing,
-	type PieceLight,
-	pieceDrawing,
-	piecePicture,
-	pieceShadow,
-} from './shade';
+export { CAMERA, COUNTER, COUNTER_MIDDLE, PICTURE } from './camera';
+export { type PieceDrawing, pieceDrawing, piecePicture, pieceShadow } from './paint';
+export { TONE, type Tone } from './tones';

@@ -904,7 +904,7 @@
 	});
 
 	$effect(() => {
-		if (editor.scene) renderer?.setScene(editor.scene, editor.sceneStyle.palette[scheme], scheme);
+		if (editor.scene) renderer?.setScene(editor.scene, editor.sceneStyle.palette[scheme]);
 	});
 
 	$effect(() => {

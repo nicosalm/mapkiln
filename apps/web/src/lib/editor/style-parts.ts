@@ -7,6 +7,7 @@ export const TYPEFACE_NAMES: Record<Typeface, string> = {
 	sans: 'Sans',
 	serif: 'Serif',
 	hand: 'Hand-lettered',
+	geometric: '1979',
 };
 
 export const PIECE_LOOK_NAMES: Record<PieceLook, string> = {

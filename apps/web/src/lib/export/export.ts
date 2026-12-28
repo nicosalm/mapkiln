@@ -145,10 +145,8 @@ async function shareOut(
 }
 
 /** The pictures of a scene's pieces, where it has any: an export without them would leave the pieces out unsaid. */
-async function piecesOf({ scene, scheme }: ExportRequest): Promise<{
-	pieces?: { art: PieceArtSet; scheme: ColorScheme };
-}> {
-	return scene.pieces?.length ? { pieces: { art: await pieceArt(), scheme } } : {};
+async function piecesOf({ scene }: ExportRequest): Promise<{ pieces?: { art: PieceArtSet } }> {
+	return scene.pieces?.length ? { pieces: { art: await pieceArt() } } : {};
 }
 
 /** Draws an SVG document over what `context` holds, at the context's size. */
