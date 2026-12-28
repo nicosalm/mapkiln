@@ -67,7 +67,7 @@ export const PUBLIC_PAGE_WORDS: Record<PublicPage, PageWords> = {
 	[HOME_PATH]: {
 		name: SITE.tagline,
 		summary:
-			'MapKiln is a map editor for invented worlds. Paint the rough shape of the land and raise its mountains, and you will see the coast, rivers and relief appear as you work.',
+			'MapKiln is a map editor for invented worlds and grand campaigns. Paint the rough shape of the land and raise its mountains, and you will see the coast, rivers and relief appear as you work.',
 	},
 	[GALLERY_PATH]: {
 		name: 'Worlds gallery',

@@ -20,12 +20,12 @@
 	import { EDITOR_FITS, LANDING_TOOLS, OPENING_EDITOR, OPENING_LATITUDE } from './landing-editor.js';
 	import LatitudeChoice from './latitude-choice.svelte';
 	import LoopVideo from './loop-video.svelte';
-	import { EDITOR_RECORDING, EDITOR_STILL } from './pictures.js';
+	import { editorStill, recordingOf } from './pictures.js';
 
 	let { class: className = '' }: { class?: string } = $props();
 
 	const fits = new MediaQuery(EDITOR_FITS);
-	/** The recording's own size, 1.75 times as fast as it was drawn. */
+	/** The recording's own size. */
 	const RECORDING = { widthPx: 1280, heightPx: 800 };
 	const FRAME = `${PAGE_CARD} relative overflow-hidden`;
 	const OPENING = { label: 'Opening the editor', done: 'Editor opened' };
@@ -74,7 +74,7 @@
 		</p>
 		<div class={[FRAME, 'aspect-[16/10]', !drawn && 'cursor-progress']}>
 			{#if !drawn}
-				<img bind:this={still} src={EDITOR_STILL[scheme]} alt="" class="absolute inset-0 size-full object-cover" decoding="async" />
+				<img bind:this={still} src={editorStill(scheme)} alt="" class="absolute inset-0 size-full object-cover" decoding="async" />
 			{/if}
 			{#if LiveEditor}
 				<LiveEditor ondrawn={() => (drawn = true)} />
@@ -95,11 +95,11 @@
 		</figcaption>
 	{:else}
 		<LoopVideo
-			recording={EDITOR_RECORDING[scheme]}
+			recording={recordingOf('editor', scheme)}
 			eager
 			width={RECORDING.widthPx}
 			height={RECORDING.heightPx}
-			label="The MapKiln editor: an outline of land is painted and becomes an island with a coast, rivers and relief, then a range, a lake and a forest are added."
+			label="An outline is painted on the open sea and becomes an island with rivers. A mountain range and forests are added, then a capital, Port Fairwind, and the island is claimed as the realm of Elturon."
 			class={FRAME}
 		/>
 	{/if}

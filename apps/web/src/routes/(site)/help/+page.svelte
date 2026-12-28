@@ -151,15 +151,14 @@
 				<div class={TERM_ROW}>
 					<dt class={TERM}>Details <ShortcutHint binding={SHORTCUTS.details} /></dt>
 					<dd class="text-fg-muted">
-						Each name has a page for its description and facts, such as a town’s population or a realm’s ruler. Click the
-						arrow beside the name in the Outline to open it, and click Edit to change it.
+						The gazetteer entry for a place, with a written description. Settlements list their population, leadership and
+						founding, and realms their capital, leadership, government and demonym.
 					</dd>
 				</div>
 				<div class={TERM_ROW}>
 					<dt class={TERM}>World details</dt>
 					<dd class="text-fg-muted">
-						Click the world’s name in the top bar to see its description, realms and facts, and click Edit to change its
-						name, subtitle or description.
+						The entry for the world itself, under its name in the top bar, with its subtitle, description and realms.
 					</dd>
 				</div>
 				<div class={TERM_ROW}>

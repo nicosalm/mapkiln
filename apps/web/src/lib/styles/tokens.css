@@ -114,13 +114,14 @@
 	/* The bar's Start drawing folds in and out this long. */
 	--duration-warm: 240ms;
 	/*
-	 * The tour of what MapKiln does keeps one beat: a picture that pages through its stops fades
-	 * between them this slowly and rests on each this long, a still rests this long, and each
-	 * recording ends about two seconds after its last change.
+	 * The tour of what MapKiln does: a picture that pages through its stops fades between them this
+	 * slowly and rests on each for a dwell. A picture to look at stays for a linger, and a page to
+	 * read for longer. A recording takes its own length.
 	 */
-	--duration-crossfade: 700ms;
-	--duration-dwell: 4000ms;
-	--duration-linger: 6000ms;
+	--duration-crossfade: 600ms;
+	--duration-dwell: 2600ms;
+	--duration-linger: 5000ms;
+	--duration-read: 8000ms;
 	/* The mascot's flame sways through its four frames in this long, and it blinks once in this. */
 	--duration-ember-sway: 560ms;
 	--duration-ember-blink: 3600ms;

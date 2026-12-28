@@ -26,7 +26,7 @@
 		width: number;
 		height: number;
 		label: string;
-		/** On the page's first screen: read with the page rather than once near the window. */
+		/** Drawn only where it is in sight, as on the page's first screen or in a slide: read at once rather than once near the window. */
 		eager?: boolean;
 		tour?: TourStep;
 		class?: string;

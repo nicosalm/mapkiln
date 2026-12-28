@@ -1,16 +1,19 @@
 <!--
-	What MapKiln does, on the landing page (PLAN D131): a list of tabs, the one chosen held down, its
-	heading and words under the list, their last line level with the foot of its picture beside it.
-	The arrow keys go from one to the next, Home and End to the first and the last, as a list of
-	tabs does; only the chosen one is a stop of the Tab key.
+	What MapKiln does, on the landing page (PLAN D131): a list of tabs, the one chosen held down, with
+	its picture beside the list and its heading and words under it. On a narrow screen the picture
+	comes straight after the list. Every picture fills one frame, and every feature's words share one
+	box as tall as the longest, so nothing on the page moves as the tabs change. The arrow keys go from
+	one tab to the next, Home and End to the first and the last; only the chosen one is a stop of the
+	Tab key.
 
 	It tours the features by itself, a bar filling under the tab shown until the next
-	(`dwell-bar.svelte`): one that lingers for `--duration-linger`, any other for as long as its
-	panel says (`tour.ts`). The tour rests while the panel is out of sight or the focus is in the
+	(`dwell-bar.svelte`): one that stands still for as long as it takes to look at or to read, any
+	other for as long as its panel says (`tour.ts`). The tour rests while the panel is out of sight or the focus is in the
 	list, so nothing focused is taken away, and it ends for good once a visitor chooses anything.
 -->
 <script lang="ts" module>
-	import type { TextLink } from '../site/linked-text.svelte';
+	/** How long the tour stays on a picture that stands still, by what it asks of a visitor. */
+	const LINGER = { look: '--duration-linger', read: '--duration-read' } as const;
 
 	export interface Feature<Id extends string> {
 		id: Id;
@@ -18,18 +21,17 @@
 		label: string;
 		heading: string;
 		text: string;
-		/** Words of `text`, said once there, that lead to a page of the site. */
-		link?: TextLink;
-		/** On the tour, whether it is shown for a set time; otherwise its panel says how far through it is. */
-		lingers?: boolean;
+		/** On the tour, a picture to look at or a page to read; otherwise its panel says how far through it is. */
+		lingers?: keyof typeof LINGER;
 	}
 </script>
 
 <script lang="ts" generics="Id extends string">
 	import { type Snippet, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
+	import { type Picture, readAhead } from '../../read-ahead';
+	import { PAGE_CARD } from '../../styles/surfaces.js';
 	import { durationMs } from '../../theme/duration';
-	import LinkedText from '../site/linked-text.svelte';
 	import DwellBar from './dwell-bar.svelte';
 	import { runClock, type TourStep } from './tour';
 
@@ -37,18 +39,20 @@
 		features,
 		chosen = $bindable(),
 		label,
+		firstPictures,
 		panel,
 	}: {
 		features: readonly Feature<Id>[];
 		chosen: Id;
 		/** What the list of tabs is, for a screen reader. */
 		label: string;
-		/** The chosen feature's picture, and its step of the tour. */
+		/** What a feature's panel may open at: read before it is shown, so the frame never stands empty. */
+		firstPictures?: (id: Id) => readonly Picture[];
+		/** The chosen feature's picture, which fills the frame, and its step of the tour. */
 		panel: Snippet<[Id, TourStep]>;
 	} = $props();
 
-	const LINGER = '--duration-linger';
-	/** Every panel fills one frame of this shape, so nothing moves as the tabs change. */
+	/** The shape of the frame every panel fills. */
 	const PANEL_ASPECT = '16 / 10';
 	/** How much of the panel is in sight before the tour runs on it. */
 	const IN_SIGHT = 0.5;
@@ -73,12 +77,20 @@
 		taken = true;
 	}
 
+	/** The feature the tour goes on to. */
+	const next = $derived(features[(features.findIndex((item) => item.id === chosen) + 1) % features.length]?.id);
+
 	function advance() {
-		const at = features.findIndex((item) => item.id === chosen);
-		const id = features[(at + 1) % features.length]?.id;
 		progress = 0;
-		if (id) chosen = id;
+		if (next) chosen = next;
 	}
+
+	function readFirst(id: Id | undefined) {
+		if (id && firstPictures) void readAhead(firstPictures(id));
+	}
+	$effect(() => {
+		if (running) readFirst(next);
+	});
 
 	/** The step of one feature: what its panel reports once another is shown is let go. */
 	function stepOf(id: Id): TourStep {
@@ -103,7 +115,7 @@
 
 	$effect(() => {
 		if (!running || !feature?.lingers) return;
-		const lingerMs = durationMs(LINGER);
+		const lingerMs = durationMs(LINGER[feature.lingers]);
 		const lingering = step;
 		return runClock((deltaMs) => lingering.report(untrack(() => progress) + deltaMs / lingerMs));
 	});
@@ -145,38 +157,46 @@
 
 <div
 	bind:this={root}
-	class="grid gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-14"
+	class="grid gap-6 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:grid-rows-[auto_1fr] lg:gap-x-14"
 	onfocusin={() => (focused = true)}
 	onfocusout={(event) => (focused = root?.contains(event.relatedTarget as Node | null) ?? false)}
 >
-	<div class="flex flex-col gap-6">
-		<div role="tablist" aria-orientation="vertical" aria-label={label} class="grid grid-cols-3 gap-1 lg:grid-cols-1">
-			{#each features as item, index (item.id)}
-				<button
-					bind:this={tabs[index]}
-					type="button"
-					role="tab"
-					id="{uid}-tab-{item.id}"
-					aria-selected={chosen === item.id}
-					aria-controls="{uid}-panel"
-					tabindex={chosen === item.id ? 0 : -1}
-					class={TAB}
-					onclick={() => take(item.id)}
-					onkeydown={(event) => onkeydown(event, index)}
-				>
-					{#if touring && chosen === item.id}<DwellBar fraction={progress} />{/if}
-					<span class="relative">{item.label}</span>
-				</button>
-			{/each}
-		</div>
-		{#if feature}
-			<div class="flex flex-col gap-3 border-t pt-6 lg:mt-auto">
-				<h3 class="text-xl font-semibold tracking-tight text-balance">{feature.heading}</h3>
-				<p class="text-fg-muted leading-relaxed text-pretty"><LinkedText text={feature.text} link={feature.link} /></p>
-			</div>
-		{/if}
+	<div role="tablist" aria-orientation="vertical" aria-label={label} class="grid grid-cols-3 gap-1 lg:grid-cols-1">
+		{#each features as item, index (item.id)}
+			<button
+				bind:this={tabs[index]}
+				type="button"
+				role="tab"
+				id="{uid}-tab-{item.id}"
+				aria-selected={chosen === item.id}
+				aria-controls="{uid}-panel"
+				tabindex={chosen === item.id ? 0 : -1}
+				class={TAB}
+				onpointerenter={() => readFirst(item.id)}
+				onclick={() => take(item.id)}
+				onkeydown={(event) => onkeydown(event, index)}
+			>
+				{#if touring && chosen === item.id}<DwellBar fraction={progress} />{/if}
+				<span class="relative">{item.label}</span>
+			</button>
+		{/each}
 	</div>
-	<div bind:this={shown} id="{uid}-panel" role="tabpanel" aria-labelledby="{uid}-tab-{chosen}" style:aspect-ratio={PANEL_ASPECT}>
+	<div
+		bind:this={shown}
+		id="{uid}-panel"
+		role="tabpanel"
+		aria-labelledby="{uid}-tab-{chosen}"
+		class="{PAGE_CARD} relative self-start overflow-hidden lg:col-start-2 lg:row-span-2 lg:row-start-1"
+		style:aspect-ratio={PANEL_ASPECT}
+	>
 		{@render panel(chosen, step)}
+	</div>
+	<div class="grid lg:self-end lg:border-t lg:pt-6">
+		{#each features as item (item.id)}
+			<div class={['col-start-1 row-start-1 flex flex-col gap-3', item !== feature && 'invisible']}>
+				<h3 class="text-xl font-semibold tracking-tight text-balance">{item.heading}</h3>
+				<p class="text-fg-muted leading-relaxed text-pretty">{item.text}</p>
+			</div>
+		{/each}
 	</div>
 </div>

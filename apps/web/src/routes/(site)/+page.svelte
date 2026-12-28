@@ -8,8 +8,6 @@
 	import { SITE } from '@map/shared';
 	import { largestPng, TIER_ENTITLEMENTS } from '#lib/account/limits.js';
 	import { signInHref } from '#lib/account/sign-in.js';
-	import inkDarkMiddle from '#lib/assets/landing/ink-dark-middle.webp';
-	import inkLightMiddle from '#lib/assets/landing/ink-light-middle.webp';
 	import { SUPPORTER_PRICE } from '#lib/billing/prices.js';
 	import Busy from '#lib/components/busy.svelte';
 	import FeatureTabs, { type Feature } from '#lib/components/landing/feature-tabs.svelte';
@@ -17,16 +15,13 @@
 	import LoopVideo from '#lib/components/landing/loop-video.svelte';
 	import PagedView from '#lib/components/landing/paged-view.svelte';
 	import {
-		ARCHIPELAGO,
-		archipelagoPicture,
-		CLIMATE,
-		climatePicture,
-		DETAILS,
-		detailsPicture,
-		RIVER_RECORDING,
-		SHARING_RECORDING,
+		CLIMATE_LATITUDES,
+		recordingOf,
+		SHOWN_STYLES,
+		SLIDE,
+		SLIDE_RECORDING,
+		slidePicture,
 	} from '#lib/components/landing/pictures.js';
-	import MapWindow from '#lib/components/site/map-window.svelte';
 	import {
 		GALLERY_PATH,
 		HOME_PATH,
@@ -40,7 +35,8 @@
 	import type { Favorite } from '#lib/gallery/favorites.js';
 	import { cardVote } from '#lib/gallery/gallery.js';
 	import GalleryCard from '#lib/gallery/gallery-card.svelte';
-	import { LINK_CARD, PAGE_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
+	import type { Picture } from '#lib/read-ahead.js';
+	import { LINK_CARD, PRICE_PANEL } from '#lib/styles/surfaces.js';
 	import { SITE_HEADING as H2, SITE_TEXT as LEDE, SITE_HERO, TEXT_LINK } from '#lib/styles/type.js';
 	import { shownScheme } from '#lib/theme/scheme.js';
 	import { START_AHEAD, startDrawing, starting } from '#lib/worlds/start-drawing.svelte.js';
@@ -49,50 +45,70 @@
 	import type { PageProps } from './$types';
 
 	const scheme = $derived(shownScheme());
-	const dark = $derived(scheme === 'dark');
 
-	/** The editor as recorded, 1.75 times as fast as it was drawn. */
-	const EDITOR = { widthPx: 1280, heightPx: 800 };
-	const RIVER = { widthPx: 1100, heightPx: 600 };
-	const INK = { widthPx: 1710, heightPx: 958 };
-
-	/** The pictures beside the list of features take two thirds of the column. */
-	const PANEL_SIZES = '(min-width: 80rem) 48rem, (min-width: 64rem) 62vw, 100vw';
+	/** How wide a slide is drawn: two thirds of the column beside the list, or else the whole of it. */
+	const PANEL_SIZES = '(min-width: 80rem) 49rem, (min-width: 64rem) 62vw, calc(100vw - 3rem)';
 
 	/** What the climate view shows at each of its latitudes. */
-	const LATITUDES = [
-		[8, 'broadleaf forest and no snow on the range'],
-		[45, 'temperate forest and snow on the highest peaks'],
-		[65, 'snow over the north and the high ground, spruce forest in the south'],
-	] as const;
+	const AT_LATITUDE: Record<(typeof CLIMATE_LATITUDES)[number], string> = {
+		5: 'deep green plains, and a river running full through broadleaf forest',
+		30: 'desert, and the same river almost dry',
+		75: 'snow over the land and the trees, the lake frozen and ice on the sea',
+	};
 	/** Off the tour the climate view opens at its coldest latitude, the last. */
-	const CLIMATE_START = LATITUDES.length - 1;
+	const CLIMATE_START = CLIMATE_LATITUDES.length - 1;
 	const climate = $derived(
-		LATITUDES.map(([degrees, what]) => ({
+		CLIMATE_LATITUDES.map((degrees) => ({
 			id: String(degrees),
 			label: `${degrees}°`,
-			picture: climatePicture(degrees, scheme, PANEL_SIZES),
-			alt: `The same country at ${degrees}° north: ${what}.`,
+			picture: slidePicture(`climate-${degrees}`, scheme, PANEL_SIZES),
+			alt: `The south of Elturon at ${degrees}° north: ${AT_LATITUDE[degrees]}.`,
 		})),
 	);
-	const STYLES = [
-		{ id: 'atlas', name: 'Atlas' },
-		{ id: 'ink', name: 'Ink' },
-		{ id: 'parchment', name: 'Parchment' },
-		{ id: 'canvas', name: 'Canvas' },
-	] as const;
+	const STYLE_NAMES: Record<(typeof SHOWN_STYLES)[number], { name: string; typeface: string }> = {
+		atlas: { name: 'Atlas', typeface: 'Sans' },
+		ink: { name: 'Ink', typeface: 'Hand-lettered' },
+		parchment: { name: 'Parchment', typeface: 'Serif' },
+		canvas: { name: 'Canvas', typeface: '1979' },
+	};
 	const styles = $derived(
-		STYLES.map(({ id, name }) => ({
-			id,
-			label: name,
-			picture: archipelagoPicture(id, scheme, PANEL_SIZES),
-			alt: `Elturon and its neighbors in the ${name} style: ranges, forest, towns, roads and borders.`,
-		})),
+		SHOWN_STYLES.map((id) => {
+			const { name, typeface } = STYLE_NAMES[id];
+			return {
+				id,
+				label: name,
+				picture: slidePicture(`styles-${id}`, scheme, PANEL_SIZES),
+				alt: `Caledor in the ${name} style, its names set in ${typeface}: ranges, forest, farmland, lakes, towns, roads and borders.`,
+			};
+		}),
 	);
-	const details = $derived(detailsPicture(scheme, PANEL_SIZES));
 
-	type FeatureId = 'rivers' | 'names' | 'climate' | 'styles' | 'details' | 'sharing';
+	type FeatureId = 'realms' | 'styles' | 'rivers' | 'climate' | 'details' | 'sharing';
+	/** The features shown by one picture that stands still. */
+	const STILLS: Partial<Record<FeatureId, { picture: 'realms' | 'details'; alt: string }>> = {
+		realms: {
+			picture: 'realms',
+			alt: 'Six realms of the World of Aldria from afar, in the Canvas style: Brokvar, Caledor, Elturon, Monserrat, Ishar and Badlands, each with its flag over its name.',
+		},
+		details: {
+			picture: 'details',
+			alt: 'Caledor’s Details open over the map: its flag, a gold lion on red and white bars; its history, its arms and its dangers, with links to the places they name; and its facts, a capital, a government and a demonym among them.',
+		},
+	};
 	const FEATURES: readonly Feature<FeatureId>[] = [
+		{
+			id: 'realms',
+			label: 'Realms',
+			heading: 'Establish realms and their heraldry.',
+			lingers: 'look',
+			text: 'Claim land for a realm, or annex it from a neighbor. Borders run along nearby rivers and shift when a river changes course. Raise a flag over each realm and emblazon it with unique heraldry.',
+		},
+		{
+			id: 'styles',
+			label: 'Styles',
+			heading: 'Switch a world between Atlas, Ink, Parchment and Canvas.',
+			text: 'Atlas renders the map in natural color, Ink in pen and wash, Parchment in sepia on aged paper, and Canvas in ink and brushed paint. Set the names in one of four typefaces, Sans, Serif, Hand-lettered or 1979.',
+		},
 		{
 			id: 'rivers',
 			label: 'Rivers',
@@ -100,46 +116,42 @@
 			text: 'Wind carries moisture inland and drops it as rain on windward slopes, leaving a rain shadow beyond each range. Rain runs downhill and gathers into rivers that carve their own valleys. The drainage is recomputed with every change to the terrain or shift in the wind.',
 		},
 		{
-			id: 'names',
-			label: 'Names',
-			heading: 'Name anything on the map.',
-			lingers: true,
-			text: "Names are positioned automatically. A river’s name winds along its course, a range’s runs along its length, and a lake’s or a forest’s sits inside it. Drag or resize any name to place it yourself.",
-		},
-		{
 			id: 'climate',
 			label: 'Climate',
 			heading: 'Climate changes with latitude.',
-			text: 'Up north, seas, lakes and rivers freeze over and snow blankets the frozen tundra. Rivers run full in the wet belts, near the equator and around 60°, and run low in the dry belts near 30°. Forests turn from broad, tropical trees near the equator to dense, snowy spruce toward the poles.',
-		},
-		{
-			id: 'styles',
-			label: 'Styles',
-			heading: 'Switch a world between Atlas, Ink, Parchment and Canvas.',
-			text: 'Atlas renders the map in natural color, Ink in pen and wash, Parchment in sepia on aged paper, and Canvas in ink and brushed paint. Switch styles with no changes to your underlying world.',
+			text: 'In the north country, seas, lakes and rivers freeze over and snow blankets the tundra. Deserts lie along the thirtieth parallel, where rivers run low. Near the equator, they run full through rainforest.',
 		},
 		{
 			id: 'details',
 			label: 'Details',
 			heading: 'Create a living world.',
-			lingers: true,
-			text: 'Open a town, a forest or a realm and write its history. Each kind of place has its own fields, like population and ruler for a city. Add fields of your own. Set a town as part of a realm, and the realm lists it. Point at a place on the map to see its description and facts.',
+			lingers: 'read',
+			text: 'Keep a gazetteer of your world, with a history for any town, forest or realm. Record a town’s founding and population, and a realm’s capital, government and demonym. Point at a place on the map to read its entry.',
 		},
 		{
 			id: 'sharing',
 			label: 'Sharing',
 			heading: 'Share a world as you build it.',
-			text: 'A game master can send players a link and keep editing while they watch. Every stroke appears for everyone as it is painted, and no account is needed to view. Invite collaborators to edit a world with you, or browse finished worlds in the Worlds gallery.',
-			link: { label: 'Worlds gallery', href: GALLERY_PATH },
+			text: 'March the party down a road or sail a fleet into port, and your players will see it move. All they need is a link. Other mapmakers can edit the world with you, and everyone sees each change as it is made.',
 		},
 	];
-	let chosen = $state<FeatureId>('rivers');
+	/** What each slide may open at: Climate at its first stop on the tour, and at its last off it. */
+	function firstPictures(id: FeatureId): Picture[] {
+		if (id === 'climate') return [climate.at(0), climate.at(CLIMATE_START)].flatMap((stop) => stop?.picture ?? []);
+		if (id === 'styles') return styles.slice(0, 1).map((stop) => stop.picture);
+		if (id === 'rivers' || id === 'sharing') return [{ src: recordingOf(id, scheme).firstFrame }];
+		return [slidePicture(id, scheme, PANEL_SIZES)];
+	}
+	/** What each recording shows. */
+	const RECORDED = {
+		rivers:
+			'The brush follows a river down to its mouth and paints a range across it. The river turns aside, and the brush follows it to its new mouth, at Myraxus.',
+		sharing:
+			'Three people in one world, seen by one of them, who draws a road from Lightview to Terrasburg and plants a wood. Alex picks up a party of adventurers at Terrasburg, marches it down the new road to Tarin Village and then sails a fleet into Kirador. Maya raises a range on an island, plants it with trees and names it Gull Island.',
+	};
+	let chosen = $state<FeatureId>('realms');
 
 	const CAPTION = 'text-fg-muted text-sm';
-	/** A recording or a gallery card on its tile. */
-	const TILE = `${PAGE_CARD} overflow-hidden`;
-	/** A map filling its window. */
-	const FILLS = 'absolute inset-0 size-full object-cover';
 	const BAND = 'py-16';
 	/** A plan's card leads to the plans on Pricing: its name's link stretches over the whole card, as a gallery card's does. */
 	const PLANS_HREF = `${PRICING_PATH}#plans`;
@@ -157,7 +169,10 @@
 <SiteBand tone="raised" dots class="grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
 	<div class="flex flex-col gap-5">
 		<h1 class={SITE_HERO}>{SITE.tagline}</h1>
-		<p class="{LEDE} sm:text-lg">{PUBLIC_PAGE_WORDS[HOME_PATH].summary}</p>
+		<!-- The summary is also the search result and the link preview, so the sentence after it stays on this page. -->
+		<p class="{LEDE} sm:text-lg">
+			{PUBLIC_PAGE_WORDS[HOME_PATH].summary} Then carve the land into realms, settle their towns and lay the roads between them.
+		</p>
 		<!-- A phone is led to the gallery (PLAN D94): the editor needs a larger screen, and worlds are viewed by touch. -->
 		<div class="flex flex-wrap items-center gap-x-6 gap-y-3">
 			<Button id={OWN_START_ID} size="lg" {...START_AHEAD} onclick={() => startDrawing()} class="max-sm:hidden">
@@ -173,52 +188,34 @@
 
 <SiteBand labelledBy="what" class={BAND}>
 	<h2 id="what" class="sr-only">What MapKiln does</h2>
-	<FeatureTabs features={FEATURES} bind:chosen label="What MapKiln does">
+	<FeatureTabs features={FEATURES} bind:chosen label="What MapKiln does" {firstPictures}>
 		{#snippet panel(id, tour)}
-			{#if id === 'rivers'}
-				<LoopVideo
-					recording={RIVER_RECORDING[scheme]}
-					width={RIVER.widthPx}
-					height={RIVER.heightPx}
-					label="A range is painted across the River Belrien, and the river and the streams around it find new courses through the higher ground."
-					{tour}
-					class="{TILE} h-full"
+			{@const still = STILLS[id]}
+			{#if still}
+				<img
+					{...slidePicture(still.picture, scheme, PANEL_SIZES)}
+					alt={still.alt}
+					width={SLIDE.widthPx}
+					height={SLIDE.heightPx}
+					class="absolute inset-0 size-full object-cover"
+					decoding="async"
 				/>
-			{:else if id === 'names'}
-				<MapWindow title="Style: Ink">
-					<img
-						src={dark ? inkDarkMiddle : inkLightMiddle}
-						alt="A lakeside country in the Ink style, its towns, lake, river, roads and forest named, no name over another."
-						width={INK.widthPx}
-						height={INK.heightPx}
-						class={FILLS}
-						decoding="async"
-					/>
-				</MapWindow>
 			{:else if id === 'climate'}
-				<PagedView stops={climate} name="Latitude" start={CLIMATE_START} width={CLIMATE.widthPx} height={CLIMATE.heightPx} {tour} />
+				<PagedView stops={climate} name="Latitude" start={CLIMATE_START} width={SLIDE.widthPx} height={SLIDE.heightPx} {tour} />
 			{:else if id === 'styles'}
-				<PagedView stops={styles} name="Style" width={ARCHIPELAGO.widthPx} height={ARCHIPELAGO.heightPx} {tour} />
-			{:else if id === 'details'}
-				<div class="{TILE} h-full">
-					<img
-						{...details}
-						alt="The editor with Terrasburg’s Details open beside the Outline: a description with headings, a list and links to Caledor, Quinlain, The Hinterlands and Brokvar, and its facts, Part of Caledor among them."
-						width={DETAILS.widthPx}
-						height={DETAILS.heightPx}
-						class="block size-full object-cover"
-						decoding="async"
+				<PagedView stops={styles} name="Style" width={SLIDE.widthPx} height={SLIDE.heightPx} {tour} />
+			{:else if id === 'rivers' || id === 'sharing'}
+				{#key id}
+					<LoopVideo
+						eager
+						recording={recordingOf(id, scheme)}
+						width={SLIDE_RECORDING.widthPx}
+						height={SLIDE_RECORDING.heightPx}
+						label={RECORDED[id]}
+						{tour}
+						class="h-full"
 					/>
-				</div>
-			{:else}
-				<LoopVideo
-					recording={SHARING_RECORDING[scheme]}
-					width={EDITOR.widthPx}
-					height={EDITOR.heightPx}
-					label="Three people in one world: one extends an island and plants a forest on it while Alex paints a new island stroke by stroke and raises a range on it, and Maya, who may only view, follows along."
-					{tour}
-					class="{TILE} h-full"
-				/>
+				{/key}
 			{/if}
 		{/snippet}
 	</FeatureTabs>
@@ -250,6 +247,7 @@
 			supports development.
 		</p>
 		<!-- Left off a phone, where no world can be started. -->
+		<p class="{LEDE} max-sm:hidden">Begin with an empty sea, or with a generated continent to reshape.</p>
 		<div class="flex flex-wrap items-center gap-3 max-sm:hidden">
 			<Button {...START_AHEAD} onclick={() => startDrawing()}>
 				{#if starting.now === 'blank'}<Busy>Starting</Busy>{:else}Start drawing{/if}

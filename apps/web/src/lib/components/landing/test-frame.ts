@@ -16,14 +16,14 @@ export function frame(widthPx?: number): HTMLElement {
 	return target;
 }
 
+const DWELLS = ['--duration-dwell', '--duration-linger', '--duration-read'];
+
 /** Dwells short enough for a test to watch a tour go round, back to the tokens' when it ends. */
 export function quickDwells(ms: number) {
 	const style = document.documentElement.style;
-	for (const token of ['--duration-dwell', '--duration-linger'])
-		style.setProperty(token, `${ms}ms`);
+	for (const token of DWELLS) style.setProperty(token, `${ms}ms`);
 	onTestFinished(() => {
-		style.removeProperty('--duration-dwell');
-		style.removeProperty('--duration-linger');
+		for (const token of DWELLS) style.removeProperty(token);
 	});
 }
 

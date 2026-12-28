@@ -1,7 +1,7 @@
 // The app's own styles: axe judges the switch as it is drawn.
 import '../../../routes/layout.css';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import PagedView from './paged-view.svelte';
@@ -26,22 +26,22 @@ const shown = () =>
 		.map((img) => img.getAttribute('alt'));
 const dwell = (target: HTMLElement) => target.querySelector<HTMLElement>('.dwell');
 const settle = () => new Promise((done) => setTimeout(done, SETTLE_MS));
-/** The view fills the height it is given, as the page's panel gives it. */
+/** The view fills the frame it is given, as the page's panel gives it. */
 const FRAME_PX = 320;
 
 function framed(): HTMLElement {
 	const target = frame();
-	target.style.height = `${FRAME_PX}px`;
+	target.style.cssText = `position: relative; height: ${FRAME_PX}px`;
 	return target;
 }
 
 describe('paged view', () => {
-	it('off the tour opens at its start, named in the window’s bar, and holds it', async () => {
+	it('off the tour opens at its start, chosen on the switch, and holds it', async () => {
 		quickDwells(DWELL_MS);
 		const target = framed();
 		await render(PagedView, { target, props });
 		expect(shown()).toEqual(['The country at 58° north.']);
-		await expect.element(page.getByRole('figure', { name: 'Latitude: 58°' })).toBeVisible();
+		await expect.element(page.getByRole('radio', { name: '58°' })).toBeChecked();
 		expect(dwell(target)).toBeNull();
 		await settle();
 		expect(shown()).toEqual(['The country at 58° north.']);
@@ -52,11 +52,16 @@ describe('paged view', () => {
 		const tour = tourStep();
 		const target = framed();
 		await render(PagedView, { target, props: { ...props, tour: tour.step } });
-		expect(shown()).toEqual(['The country at 8° north.']);
+		// A stop is shown for less time than a poll waits, so each change is noted as it is made.
+		const seen = shown();
+		const watcher = new MutationObserver(() =>
+			seen.push(...shown().filter((alt) => !seen.includes(alt))),
+		);
+		watcher.observe(target, { subtree: true, attributeFilter: ['alt'] });
+		onTestFinished(() => watcher.disconnect());
 		expect(dwell(target)).toBeTruthy();
-		await expect.poll(shown).toEqual(['The country at 45° north.']);
 		await expect.poll(() => tour.reports.at(-1)).toBe(1);
-		expect(shown()).toEqual(['The country at 58° north.']);
+		expect(seen).toEqual(STOPS.map(({ alt }) => alt));
 		expect(tour.reports).toEqual([...tour.reports].sort((a, b) => a - b));
 	});
 

@@ -30,7 +30,8 @@ const FEATURES = [
 		text: 'Nothing else changes.',
 	},
 ] as const;
-const LINGERING = FEATURES.map((feature) => ({ ...feature, lingers: true }));
+const LINGERING = FEATURES.map((feature) => ({ ...feature, lingers: 'look' as const }));
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
 const LINGER_MS = 40;
 /** Long enough for a few lingers: a tour still on the same tab after it has not moved on. */
 const SETTLE_MS = 6 * LINGER_MS;
@@ -44,11 +45,11 @@ const panel = createRawSnippet((id: () => string, tour: () => TourStep) => ({
 	},
 }));
 
-async function shown(features: readonly Feature<string>[] = FEATURES) {
+async function shown(features: readonly Feature<string>[] = FEATURES, more = {}) {
 	steps = [];
 	await render(FeatureTabs, {
 		target: frame(),
-		props: { features, chosen: 'rivers', label: 'What MapKiln does', panel },
+		props: { features, chosen: 'rivers', label: 'What MapKiln does', panel, ...more },
 	});
 	page.getByRole('tabpanel').element().scrollIntoView();
 }
@@ -77,25 +78,6 @@ describe('the list of what MapKiln does', () => {
 		await expect.element(page.getByRole('tabpanel')).toHaveAccessibleName('Names');
 	});
 
-	it('leads to a page from the words its link names, the rest as they were', async () => {
-		await shown([
-			{
-				...FEATURES[0],
-				text: 'Browse finished worlds in the Worlds gallery.',
-				link: { label: 'Worlds gallery', href: '/gallery' },
-			},
-		]);
-		await expect
-			.element(page.getByRole('link', { name: 'Worlds gallery' }))
-			.toHaveAttribute('href', '/gallery');
-		expect(
-			page
-				.getByRole('tabpanel')
-				.element()
-				.previousElementSibling?.textContent?.replace(/\s+/g, ' '),
-		).toContain('Browse finished worlds in the Worlds gallery.');
-	});
-
 	it('goes from tab to tab by the arrow keys, round the ends, and to the ends by Home and End, one stop of the Tab key', async () => {
 		await shown();
 		(page.getByRole('tab', { name: 'Rivers' }).element() as HTMLElement).focus();
@@ -117,6 +99,22 @@ describe('the list of what MapKiln does', () => {
 		expect(stops.map((tab) => tab.textContent?.trim())).toEqual(['Rivers']);
 	});
 
+	// Regression: each feature's words had a height of their own, and the picture on a phone, and
+	// everything under the section, moved up and down as the tour went on.
+	it('keeps its height whichever feature is shown, and shows the words of that one alone', async () => {
+		const long = Array.from({ length: 30 }, () => 'Rain runs downhill.').join(' ');
+		await shown([FEATURES[0], { ...FEATURES[1], text: long }, FEATURES[2]]);
+		const list = page.getByRole('tablist').element().parentElement as HTMLElement;
+		const heights = new Set<number>();
+		for (const { label, heading } of FEATURES) {
+			await page.getByRole('tab', { name: label }).click();
+			await expect.element(page.getByRole('heading', { name: heading })).toBeVisible();
+			expect(page.getByRole('heading').elements()).toHaveLength(1);
+			heights.add(list.getBoundingClientRect().height);
+		}
+		expect(heights.size).toBe(1);
+	});
+
 	it('tours the features by itself, a bar under the tab shown, round from the last to the first', async () => {
 		quickDwells(LINGER_MS);
 		await shown(LINGERING);
@@ -136,6 +134,22 @@ describe('the list of what MapKiln does', () => {
 		rivers?.report(1);
 		await settle();
 		expect(selected()).toEqual(['Names']);
+	});
+
+	// Regression: the frame stood empty for up to 0.4 s at every change while the next picture came.
+	it('reads what comes next while a feature is shown, and a tab’s picture as the pointer comes to it', async () => {
+		const asked: string[] = [];
+		const firstPictures = (id: string) => {
+			asked.push(id);
+			return [{ src: PIXEL }];
+		};
+		await shown(FEATURES, { firstPictures });
+		await expect.poll(() => asked).toContain('names');
+		// The pointer stands where the last test left it, which may be over a tab.
+		await page.getByRole('tabpanel').hover();
+		asked.length = 0;
+		await page.getByRole('tab', { name: 'Styles' }).hover();
+		expect(asked).toEqual(['styles']);
 	});
 
 	it('hands control to a visitor who chooses a tab: the bar goes, and it moves on no more', async () => {
