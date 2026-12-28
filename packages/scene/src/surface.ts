@@ -491,11 +491,13 @@ export interface SurfaceTones {
 	/** The climate the trees here are colored by. */
 	trees: TreeClimate;
 	flat: number;
-	/** The kinds of field the point is in, and how far it is on a hedge between them. */
+	/** How far the point is in each kind of field, and in all of them together. */
 	inLeaf: number;
 	inGrain: number;
 	plowed: number;
-	hedge: number;
+	grown: number;
+	/** How far the point is on the line between two fields. */
+	fieldLine: number;
 	/** How much lighter this field is than its kind (or, below zero, darker). */
 	fieldTone: number;
 	/** How far it is sand. */
@@ -572,7 +574,8 @@ const BARE: Omit<
 	inLeaf: 0,
 	inGrain: 0,
 	plowed: 0,
-	hedge: 0,
+	grown: 0,
+	fieldLine: 0,
 	fieldTone: 0,
 	sand: 0,
 	edge: 0,
@@ -1142,6 +1145,16 @@ export function surfaceTonesAt(
 					unit,
 				)
 			: NO_FIELDS;
+	let fieldTone = fields.tone;
+	const { rows } = look.fields;
+	if (inked) {
+		// The light of an inked look falls in steps, which would turn rows into spots, so rows are painted.
+		const toLight = toUnitLength(look.light.x, look.light.y);
+		fieldTone -= rows * toLight * (fields.rowEast * look.light.x + fields.rowSouth * look.light.y);
+	} else {
+		east += rows * fields.rowEast;
+		south += rows * fields.rowSouth;
+	}
 	// Crops take on the color of the ground under them in the cold and in the heat.
 	const ownColor = (1 - look.fields.coldCast * cold) * (1 - look.fields.hotCast * hot);
 	const sand = source.sandAt(x, y);
@@ -1236,8 +1249,9 @@ export function surfaceTonesAt(
 		inLeaf: fields.leaf * ownColor,
 		inGrain: fields.grain * ownColor,
 		plowed: fields.plowed * ownColor,
-		hedge: fields.hedge * (1 - (1 - FIELDS.hedgeInSnow) * lying),
-		fieldTone: fields.tone,
+		grown: (fields.leaf + fields.grain + fields.plowed) * ownColor,
+		fieldLine: fields.line * (1 - (1 - FIELDS.lineInSnow) * lying),
+		fieldTone,
 		sand: smooth(sand),
 		edge,
 		land,
@@ -1479,6 +1493,11 @@ export function surfaceRaster(
 	 */
 	const canopy: [number, number, number] = [0, 0, 0];
 	const flat: [number, number, number] = [0, 0, 0];
+	/** The crops at a pixel, mixed by their shares. Drawn one over another, the last crop would show the most. */
+	const crops: [number, number, number] = [0, 0, 0];
+	const [leaf, grain, plowed] = [look.fields.leaf, look.fields.grain, look.fields.plowed].map(
+		(role) => palette[role],
+	) as [Rgb, Rgb, Rgb];
 	const byClimate = [look.canopy, look.flat].map((tone, index) => ({
 		rgb: index === 0 ? canopy : flat,
 		dry: palette[tone.dry],
@@ -1499,11 +1518,9 @@ export function surfaceRaster(
 		{ rgb: rock, opacity: look.tint.opacity, key: 'tint' },
 		{ rgb: flat, opacity: look.flat.opacity, key: 'flat' },
 		{ rgb: sand, opacity: look.dunes.opacity, key: 'sand' },
-		{ rgb: palette[look.fields.leaf], opacity: look.fields.opacity, key: 'inLeaf' },
-		{ rgb: palette[look.fields.grain], opacity: look.fields.opacity, key: 'inGrain' },
-		{ rgb: palette[look.fields.plowed], opacity: look.fields.opacity, key: 'plowed' },
+		{ rgb: crops, opacity: look.fields.opacity, key: 'grown' },
 		{ rgb: palette[look.snow.color], opacity: look.snow.opacity, key: 'snow' },
-		{ rgb: palette[look.fields.hedge], opacity: look.fields.opacity, key: 'hedge' },
+		{ rgb: palette[look.fields.line], opacity: look.fields.opacity, key: 'fieldLine' },
 		{ rgb: canopy, opacity: look.canopy.opacity, key: 'canopy' },
 		{ rgb: palette[look.shadow.color], opacity: look.shadow.opacity, key: 'shadow' },
 	] as const;
@@ -1556,6 +1573,15 @@ export function surfaceRaster(
 						const parched = dry[channel] ?? 0;
 						const mild = mix(parched, soaked, by.wetness);
 						rgb[channel] = mix(mild, cold[channel] ?? 0, by.cold) + stray * (soaked - parched);
+					}
+				}
+				if (at.grown > 0) {
+					for (let channel = 0; channel < crops.length; channel++) {
+						crops[channel] =
+							((leaf[channel] ?? 0) * at.inLeaf +
+								(grain[channel] ?? 0) * at.inGrain +
+								(plowed[channel] ?? 0) * at.plowed) /
+							at.grown;
 					}
 				}
 				for (const tone of tones) {

@@ -28,7 +28,7 @@ import {
 	treeClimate,
 	treeSnow,
 } from './surface';
-import { FIELDS, fieldTonesAt } from './worked-ground';
+import { FIELDS } from './worked-ground';
 
 const CELL_M = 2_000;
 const TILE_M = CELL_M * SURFACE_TILE_CELLS;
@@ -110,14 +110,15 @@ const look: TerrainLook = {
 		leaf: 'field-leaf',
 		grain: 'field-grain',
 		plowed: 'field-plowed',
-		hedge: 'field-hedge',
+		line: 'field-line',
 		opacity: 0.8,
 		coldCast: 0.5,
 		hotCast: 0.25,
 		districtM: CELL_M * 21,
-		longM: CELL_M * 5.8,
-		shortM: CELL_M * 3,
-		hedgeM: CELL_M * 0.3,
+		largestM: CELL_M * 7.2,
+		lineM: CELL_M * 0.11,
+		rowM: CELL_M * 0.5,
+		rows: 0.1,
 	},
 	dunes: {
 		color: 'sand',
@@ -205,7 +206,7 @@ const palette = {
 	'field-leaf': FIELD_LEAF,
 	'field-grain': FIELD_GRAIN,
 	'field-plowed': FIELD_PLOWED,
-	'field-hedge': FIELD_HEDGE,
+	'field-line': FIELD_HEDGE,
 	sand: SAND,
 	'sand-cold': SAND_COLD,
 	'sand-hot': SAND_HOT,
@@ -1664,55 +1665,18 @@ describe('the trees of a forest', () => {
 });
 
 describe('farmland', () => {
-	const farmed = groundSource([tile(() => 0, FAR_INLAND, { canopy: -1 })]);
-	const at = (x: number, y: number, pixelM = CELL_M / 20) =>
-		surfaceTonesAt(farmed, look, x, y, pixelM);
+	const NONE = 0;
+	const FULL = 1;
+	const MILD = (COOL_AT + WARM_AT) / 2;
+	/** Close enough for rows to be ten pixels apart. */
+	const NEAR_M = look.fields.rowM / 10;
 	const SPOTS = Array.from(
-		{ length: 400 },
-		(_, k) => [TILE_M * (0.2 + 0.6 * ((k * 0.618) % 1)), TILE_M * (0.2 + 0.6 * (k / 400))] as const,
+		{ length: 2_000 },
+		(_, k) =>
+			[TILE_M * (0.2 + 0.6 * ((k * 0.618) % 1)), TILE_M * (0.2 + 0.6 * (k / 2_000))] as const,
 	);
-
-	it('puts every point in one kind of field, and shows all three', () => {
-		const seen = { inLeaf: 0, inGrain: 0, plowed: 0 };
-		for (const [x, y] of SPOTS) {
-			const tones = at(x, y);
-			expect(tones.inLeaf + tones.inGrain + tones.plowed).toBeCloseTo(1);
-			for (const kind of ['inLeaf', 'inGrain', 'plowed'] as const) seen[kind] += tones[kind];
-			expect(tones.canopy).toBe(0);
-		}
-		expect(Math.min(seen.inLeaf, seen.inGrain, seen.plowed)).toBeGreaterThan(SPOTS.length / 12);
-	});
-
-	it('has hedges between its fields, on a small share of the ground', () => {
-		const hedged = SPOTS.filter(([x, y]) => at(x, y).hedge > 0.5).length;
-		expect(hedged).toBeGreaterThan(0);
-		expect(hedged).toBeLessThan(SPOTS.length / 2);
-	});
-
-	it('gives each field a tone of its own, the same all over it, within a small spread', () => {
-		const tones = SPOTS.map(([x, y]) => at(x, y).fieldTone);
-		for (const tone of tones) expect(Math.abs(tone)).toBeLessThanOrEqual(FIELDS.toneSpread);
-		const apart = new Set(tones.map((tone) => tone.toFixed(4)));
-		expect(apart.size).toBeGreaterThan(20);
-		// A step far smaller than a field nearly always lands in the same one, in the same tone.
-		const step = look.fields.shortM / 50;
-		const same = SPOTS.filter(([x, y]) => at(x, y).fieldTone === at(x + step, y).fieldTone).length;
-		expect(same / SPOTS.length).toBeGreaterThan(0.9);
-	});
-
-	it('settles to an even tone where fields are finer than a pixel', () => {
-		const first = at(CENTER, CENTER, look.fields.shortM * 2);
-		for (const [x, y] of SPOTS.slice(0, 20)) {
-			const tones = at(x, y, look.fields.shortM * 2);
-			expect(tones.inLeaf).toBeCloseTo(first.inLeaf);
-			expect(tones.hedge).toBe(0);
-		}
-	});
-
-	describe('in other climates', () => {
-		const NONE = 0;
-		const FULL = 1;
-		const climate = (warmth: number, wetness: number): ClimateField => ({
+	const tonesIn = (warmth: number, wetness: number, terrain = look, pixelM = NEAR_M) => {
+		const source = groundSource([tile(() => 0, FAR_INLAND, { canopy: -1 })], undefined, {
 			cellM: TILE_M * 4,
 			originI: -1,
 			originJ: -1,
@@ -1723,95 +1687,68 @@ describe('farmland', () => {
 			coolingPerM: 0,
 			key: `climate ${warmth} ${wetness}`,
 		});
-		const tonesIn = (warmth: number, wetness: number, pixelM = CELL_M / 20) => {
-			const source = groundSource(
-				[tile(() => 0, FAR_INLAND, { canopy: -1 })],
-				undefined,
-				climate(warmth, wetness),
+		return SPOTS.map(([x, y]) => surfaceTonesAt(source, terrain, x, y, pixelM));
+	};
+	const sum = (tones: SurfaceTones[], kind: 'inLeaf' | 'inGrain' | 'plowed' | 'fieldLine') =>
+		tones.reduce((total, each) => total + each[kind], 0);
+
+	it('shows every kind of field, and at most one whole field at any point', () => {
+		const tones = tonesIn(MILD, FULL);
+		for (const { inLeaf, inGrain, plowed } of tones) {
+			expect(inLeaf + inGrain + plowed).toBeLessThanOrEqual(1 + 1e-9);
+		}
+		for (const kind of ['inLeaf', 'inGrain', 'plowed'] as const) {
+			expect(sum(tones, kind)).toBeGreaterThan(SPOTS.length / 12);
+		}
+	});
+
+	it('shows rows in the light, as strongly as the look asks', () => {
+		const shaded = (rows: number) =>
+			Math.max(
+				...tonesIn(MILD, FULL, { ...look, fields: { ...look.fields, rows } }).map(
+					({ shadow }) => shadow,
+				),
 			);
-			return SPOTS.map(([x, y]) => surfaceTonesAt(source, look, x, y, pixelM));
+		expect(shaded(0)).toBeCloseTo(0);
+		expect(shaded(0.2)).toBeGreaterThan(shaded(0.1) * 1.5);
+		expect(shaded(0.1)).toBeGreaterThan(0.05);
+	});
+
+	it('takes on some of the ground’s color in the cold and in the heat', () => {
+		const farmedIn = (warmth: number) =>
+			Math.max(
+				...tonesIn(warmth, FULL).map(({ inLeaf, inGrain, plowed }) => inLeaf + inGrain + plowed),
+			);
+		expect(farmedIn(MILD)).toBeCloseTo(1);
+		expect(farmedIn(0)).toBeCloseTo(1 - look.fields.coldCast);
+		expect(farmedIn(1)).toBeCloseTo(1 - look.fields.hotCast);
+	});
+
+	it('has more plowed fields in the cold, more in leaf in wet heat and more grain in dry heat', () => {
+		const shareOf = (warmth: number, wetness: number, kind: 'inLeaf' | 'inGrain' | 'plowed') => {
+			const tones = tonesIn(warmth, wetness, look, look.fields.largestM);
+			return (
+				sum(tones, kind) / (sum(tones, 'inLeaf') + sum(tones, 'inGrain') + sum(tones, 'plowed'))
+			);
 		};
-		const MILD = (COOL_AT + WARM_AT) / 2;
-		const sum = (tones: SurfaceTones[], kind: 'inLeaf' | 'inGrain' | 'plowed' | 'hedge') =>
-			tones.reduce((total, each) => total + each[kind], 0);
+		expect(shareOf(0, FULL, 'plowed')).toBeGreaterThan(shareOf(MILD, FULL, 'plowed') * 1.5);
+		expect(shareOf(1, FULL, 'inLeaf')).toBeGreaterThan(shareOf(MILD, FULL, 'inLeaf') * 1.3);
+		expect(shareOf(1, NONE, 'inGrain')).toBeGreaterThan(shareOf(MILD, FULL, 'inGrain') * 1.2);
+	});
 
-		it('has more bare fields in the cold, more in leaf in wet heat and more grain in dry heat', () => {
-			/** The share of the farmed ground with a crop, near and from afar. */
-			const shareOf = (
-				warmth: number,
-				wetness: number,
-				kind: 'inLeaf' | 'inGrain' | 'plowed',
-				pixelM?: number,
-			) => {
-				const tones = tonesIn(warmth, wetness, pixelM);
-				return (
-					sum(tones, kind) / (sum(tones, 'inLeaf') + sum(tones, 'inGrain') + sum(tones, 'plowed'))
-				);
-			};
-			for (const pixelM of [CELL_M / 20, look.fields.shortM * 2]) {
-				const mild = (kind: 'inLeaf' | 'inGrain' | 'plowed') => shareOf(MILD, FULL, kind, pixelM);
-				expect(shareOf(0, FULL, 'plowed', pixelM)).toBeGreaterThan(mild('plowed') * 1.5);
-				expect(shareOf(1, FULL, 'inLeaf', pixelM)).toBeGreaterThan(mild('inLeaf') * 1.3);
-				expect(shareOf(1, NONE, 'inGrain', pixelM)).toBeGreaterThan(mild('inGrain') * 1.2);
-			}
-		});
-
-		it('takes on the ground’s color in the cold and in the heat, by the look’s two amounts', () => {
-			const farmedIn = (warmth: number) => {
-				const [first] = tonesIn(warmth, FULL);
-				return (first?.inLeaf ?? 0) + (first?.inGrain ?? 0) + (first?.plowed ?? 0);
-			};
-			expect(farmedIn(MILD)).toBeCloseTo(1);
-			expect(farmedIn(0)).toBeCloseTo(1 - look.fields.coldCast);
-			expect(farmedIn(1)).toBeCloseTo(1 - look.fields.hotCast);
-		});
-
-		it('shows its hedges through snow', () => {
-			const snowed = tonesIn(0, FULL);
-			const bare = tonesIn(MILD, FULL);
-			expect(snowed.every(({ snow }) => snow === 1)).toBe(true);
-			expect(sum(snowed, 'hedge')).toBeCloseTo(sum(bare, 'hedge') * FIELDS.hedgeInSnow);
-			expect(sum(snowed, 'hedge')).toBeGreaterThan(0);
-		});
-
-		/** Any hash of two whole numbers and a salt will do: this one is uniform in [0, 1). */
-		const hashed = (i: number, j: number, salt: number) => {
-			let h = Math.imul(i, 0x9e3779b1) ^ Math.imul(j, 0x85ebca77) ^ salt;
-			h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-			h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
-			return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
-		};
-
-		it('grows one crop in each field, also where the climate changes across it', () => {
-			// The climate jumps from cold to hot at x = 0, which runs through the middle of some fields.
-			const jump = (x: number) => ({ cold: x < 0 ? 1 : 0, hot: x < 0 ? 0 : 1, wetness: 1 });
-			const STEP_M = look.fields.hedgeM / 4;
-			const kindAt = (x: number, y: number) =>
-				fieldTonesAt(x, y, look.fields, STEP_M / 10, 1, () => 1, jump, hashed);
-			let changes = 0;
-			for (let row = 0; row < 40; row++) {
-				const y = row * look.fields.shortM * 0.7;
-				let before = kindAt(-look.fields.longM * 2, y);
-				for (let x = -look.fields.longM * 2; x < look.fields.longM * 2; x += STEP_M) {
-					const here = kindAt(x, y);
-					const same = here.leaf === before.leaf && here.grain === before.grain;
-					// A crop only ever changes at a hedge.
-					if (!same) {
-						changes += 1;
-						expect(Math.max(here.hedge, before.hedge), `${x}, ${y}`).toBeGreaterThan(0.5);
-					}
-					before = here;
-				}
-			}
-			expect(changes).toBeGreaterThan(40);
-		});
+	it('shows the lines between its fields through snow', () => {
+		const snowed = tonesIn(0, FULL);
+		expect(snowed.every(({ snow }) => snow === 1)).toBe(true);
+		const bare = sum(tonesIn(MILD, FULL), 'fieldLine');
+		expect(bare).toBeGreaterThan(0);
+		expect(sum(snowed, 'fieldLine')).toBeCloseTo(bare * FIELDS.lineInSnow);
 	});
 
 	it('is not there where there is none, nor under trees', () => {
 		for (const canopy of [0, 1]) {
 			const other = groundSource([tile(() => 0, FAR_INLAND, { canopy })]);
 			const tones = surfaceTonesAt(other, look, CENTER, CENTER, PIXEL_M);
-			expect([tones.inLeaf, tones.inGrain, tones.plowed, tones.hedge]).toEqual([0, 0, 0, 0]);
+			expect([tones.inLeaf, tones.inGrain, tones.plowed, tones.fieldLine]).toEqual([0, 0, 0, 0]);
 		}
 	});
 });

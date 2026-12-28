@@ -445,23 +445,26 @@ export interface TerrainStyle {
 	 */
 	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
 	/**
-	 * Farmland: fields `longMm` by `shortMm`, laid out one way over a district `districtMm` across,
-	 * each in leaf, in grain or plowed, with hedges between them. The mix of crops follows the
-	 * climate. The fields also take on the color of the ground: by `coldCast` in a cold climate
-	 * and by `hotCast` in a hot one, from 0 (not at all) to 1 (entirely).
+	 * Farmland is a patchwork of fields in leaf, in grain or plowed. The mix follows the climate.
+	 * Fields have many sizes, up to `largestMm` from corner to corner, and point the same way within
+	 * a district, which is about `districtMm` across. A `line` runs between fields, `lineMm` wide.
+	 * `rows` is the strength of furrows and rows of crops, which are `rowMm` apart. The fields also
+	 * take on some of the ground's color, from 0 (none) to 1 (all): `coldCast` in a cold climate and
+	 * `hotCast` in a hot one.
 	 */
 	fields: {
 		leaf: ColorRole;
 		grain: ColorRole;
 		plowed: ColorRole;
-		hedge: ColorRole;
+		line: ColorRole;
 		opacity: number;
 		coldCast: number;
 		hotCast: number;
 		districtMm: number;
-		longMm: number;
-		shortMm: number;
-		hedgeMm: number;
+		largestMm: number;
+		lineMm: number;
+		rowMm: number;
+		rows: number;
 	};
 	/**
 	 * Sand in dunes, `lengthMm` from crest to crest, toned and lit like the ground they stand on:

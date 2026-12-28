@@ -117,14 +117,15 @@ const PRINT: TerrainLook = {
 		leaf: 'field-leaf',
 		grain: 'field-grain',
 		plowed: 'field-plowed',
-		hedge: 'field-hedge',
+		line: 'field-line',
 		opacity: 0,
 		coldCast: 0.5,
 		hotCast: 0.3,
 		districtM: CELL_M * 21,
-		longM: CELL_M * 5.8,
-		shortM: CELL_M * 3,
-		hedgeM: CELL_M * 0.3,
+		largestM: CELL_M * 7.2,
+		lineM: CELL_M * 0.11,
+		rowM: CELL_M * 0.5,
+		rows: 0.1,
 	},
 	dunes: {
 		color: 'sand',
@@ -205,6 +206,31 @@ describe('an inked surface', () => {
 			}
 		}
 		expect(level).toBeGreaterThan(100);
+	});
+
+	// Regression: the light falls in steps here, which turned rows into black specks.
+	it('paints the rows of a field, which a print shows in its light', () => {
+		const farmed = groundSource([
+			tile(
+				() => 0,
+				() => 1,
+				() => -1,
+			),
+		]);
+		const { rowM } = PRINT.fields;
+		const across = (look: TerrainLook) =>
+			Array.from({ length: 800 }, (_, k) => {
+				const x = TILE_M * 0.2 + (k * rowM) / 5;
+				const fields = { ...look.fields, opacity: 1, rows: 0.4 };
+				return surfaceTonesAt(farmed, { ...look, fields }, x, CENTER, rowM / 10);
+			});
+		const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+		const [printed, inked] = [across(PRINT), across(INKED_PRINT)];
+		expect(spread(printed.map(({ shadow }) => shadow))).toBeGreaterThan(0.1);
+		expect(spread(inked.map(({ shadow }) => shadow))).toBeCloseTo(0);
+		expect(spread(inked.map(({ fieldTone }) => fieldTone))).toBeGreaterThan(
+			spread(printed.map(({ fieldTone }) => fieldTone)) + 0.1,
+		);
 	});
 
 	it('draws the coast as a solid line, edged over a pixel, thick where the land shades it', () => {

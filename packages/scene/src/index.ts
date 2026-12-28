@@ -34,7 +34,7 @@ export type ColorRole =
 	| 'field-leaf'
 	| 'field-grain'
 	| 'field-plowed'
-	| 'field-hedge'
+	| 'field-line'
 	| 'sand'
 	| 'sand-cold'
 	| 'sand-hot'
@@ -200,17 +200,17 @@ export interface TerrainLook {
 	 */
 	flat: Tone & { dry: ColorRole; cold: ColorRole; hot: ColorRole };
 	/**
-	 * Farmland: fields `longM` by `shortM`, laid out one way a district at a time, each in leaf,
-	 * in grain or plowed, with hedges `hedgeM` wide between them. `opacity` is the fields' and the
-	 * hedges' alike. In a cold climate the fields take on the ground's color by `coldCast`, and in
-	 * a hot one by `hotCast`.
+	 * Farmland is a patchwork of fields in leaf, in grain or plowed. `opacity` applies to the fields
+	 * and to the lines between them. `rows` is the strength of furrows and rows of crops. The fields
+	 * take on some of the ground's color: `coldCast` in a cold climate and `hotCast` in a hot one.
 	 */
 	fields: FieldsLayout & {
 		leaf: ColorRole;
 		grain: ColorRole;
 		plowed: ColorRole;
-		hedge: ColorRole;
+		line: ColorRole;
 		opacity: number;
+		rows: number;
 		coldCast: number;
 		hotCast: number;
 	};

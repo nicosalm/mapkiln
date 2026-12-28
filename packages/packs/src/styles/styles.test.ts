@@ -999,7 +999,7 @@ describe('the styles together', () => {
 			terrain.wet.color,
 			...Object.values({ ...ground.cold, wetHot: ground.hot.wet, dryHot: ground.hot.dry }),
 			...[canopy, flat].flatMap(({ color, dry, cold, hot }) => [color, dry, cold, hot]),
-			...[fields.leaf, fields.grain, fields.plowed, fields.hedge, dunes.color, tint.color],
+			...[fields.leaf, fields.grain, fields.plowed, fields.line, dunes.color, tint.color],
 		];
 		const waters: ColorRole[] = [water.shallow, water.cold, water.hot, water.deep];
 		expect(Math.min(...waters.map(blue))).toBeGreaterThan(Math.max(...land.map(blue)));
@@ -1032,8 +1032,6 @@ describe('the styles together', () => {
 		expect(told(inkStyle)).toBeGreaterThan(0);
 	});
 
-	// Regression: the screen reads whether a field is worked at the field's middle, from the tile's
-	// own samples. A middle past them read differently in two tiles, so a field was cut at their edge.
 	it('mutes farmland in the cold in every style, and hides it in no climate', () => {
 		for (const { id, terrain } of STYLE_PACKS) {
 			const { coldCast, hotCast } = terrain.fields;
@@ -1045,12 +1043,31 @@ describe('the styles together', () => {
 		}
 	});
 
-	it('lays out no field so long that its middle lies past the samples of a tile it is drawn in', () => {
+	// Regression: the screen checks whether a field is worked at its middle, using the samples of one
+	// tile. When the middle was too far away, two tiles could disagree and the field was cut.
+	it('have no field too large for the samples of a tile', () => {
 		for (const { terrain } of STYLE_PACKS) {
-			const { longMm, shortMm } = terrain.fields;
-			const longestMm = longMm * (FIELDS.shortest + FIELDS.longer);
-			const farthestMm = Math.hypot(longestMm, shortMm) / 2;
+			const farthestMm = terrain.fields.largestMm * (0.5 + FIELDS.stray * Math.SQRT2);
 			expect(farthestMm / terrainGenerator.cellMm).toBeLessThanOrEqual(SURFACE_MARGIN);
 		}
 	});
+
+	// Regression: straw was the most vivid color on the map, and farmland looked like orange confetti.
+	it.each(SCHEMES)(
+		'have no crop more vivid than the land and trees around it, in the %s scheme',
+		(scheme) => {
+			for (const { id, palette, terrain } of STYLE_PACKS) {
+				const { fields, ground, canopy, wet } = terrain;
+				const vivid = (role: ColorRole) => tinge(rgb(palette[scheme][role]));
+				const around: ColorRole[] = [
+					...['paper' as const, wet.color, ground.hot.dry, ground.hot.wet],
+					...[canopy.color, canopy.dry, canopy.hot],
+				];
+				const most = Math.max(MOST_TINGE, ...around.map(vivid));
+				for (const crop of [fields.leaf, fields.grain, fields.plowed]) {
+					expect(vivid(crop), `${id} ${crop}`).toBeLessThanOrEqual(most);
+				}
+			}
+		},
+	);
 });

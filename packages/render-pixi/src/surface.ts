@@ -124,6 +124,11 @@ function float(value: number): string {
 	return Number.isInteger(value) ? `${value}.0` : String(value);
 }
 
+/** Another random value from the same hash, read from its finer digits. */
+function digits(own: string, finer: number): string {
+	return `fract(${own} * ${float(finer)})`;
+}
+
 /** The shares of fields in leaf and in grain as a GLSL vector. */
 function shares({ leaf, grain }: { leaf: number; grain: number }): string {
 	return `vec2(${float(leaf)}, ${float(grain)})`;
@@ -480,13 +485,14 @@ uniform vec3 uCanopyHot;
 uniform vec3 uFlatDry;
 uniform vec3 uFlatCold;
 uniform vec3 uFlatHot;
+// The sizes of a district and the largest field, the width of a line and the distance between rows, in cells.
 uniform vec4 uFields;
-// How strong the fields' colors are, then how far they take on the ground's in the cold and in the heat.
-uniform vec3 uFieldsTone;
+// The strength of the fields' colors, how much of the ground's color they take on in the cold and in the heat, and the strength of rows.
+uniform vec4 uFieldsTone;
 uniform vec3 uFieldLeaf;
 uniform vec3 uFieldGrain;
 uniform vec3 uFieldPlowed;
-uniform vec3 uFieldHedge;
+uniform vec3 uFieldLine;
 uniform vec4 uDunes;
 uniform vec3 uDunesCold;
 uniform vec3 uDunesHot;
@@ -561,29 +567,43 @@ vec2 cropShares(vec4 climate) {
 	return mix(cool, warm, climate.z);
 }
 
-// Farmland and dunes, as \`fieldTonesAt\` and \`duneSlopeAt\` in @map/scene read them: how far a
-// point is in a field in leaf, in grain or plowed, and on a hedge, and how much lighter its own
-// field is than others of its kind (tone); and how steeply a dune climbs.
-vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 texel, out float tone) {
-	tone = 0.0;
-	float district = uFields.x;
-	float shortCells = uFields.z;
+// The farmland at a point: \`FieldTones\` in @map/scene. \`crops\` is how far it is in leaf, in grain and plowed.
+struct Farmed {
+	vec3 crops;
+	float tone;
+	float line;
+	vec2 rowSlope;
+};
+
+// The farmland at a point: \`fieldTonesAt\` in @map/scene.
+Farmed farmedAt(vec2 cell, float density, vec4 climate, float pixelCells, vec2 texel) {
+	Farmed farmed = Farmed(vec3(0.0), 0.0, 0.0, vec2(0.0));
+	float districtWide = uFields.x;
+	float largest = uFields.y;
+	float lineWide = uFields.z;
+	float rowWide = uFields.w;
 	float thin = smooth01(density / ${float(FIELDS.thin)});
-	float detail = clamp((${float(FIELDS.fadeFromPixelsPerField)} - pixelCells / shortCells) / ${float(FIELDS.fadeRange)}, 0.0, 1.0);
-	vec2 around = cropShares(climate);
-	vec4 averaged = density * thin * (1.0 - detail) * vec4(around, 1.0 - around.x - around.y, 0.0);
-	if (detail <= 0.0) return averaged;
-	vec2 p = cell / district;
-	ivec2 own = ivec2(floor(p));
-	ivec2 best = own;
+	float detail = clamp((${float(FIELDS.fadeFromPixelsPerField)} - pixelCells / largest) / ${float(FIELDS.fadeRange)}, 0.0, 1.0);
+	vec3 around = vec3(cropShares(climate), 0.0);
+	around.z = 1.0 - around.x - around.y;
+	farmed.crops = density * thin * (1.0 - detail) * around;
+	if (detail <= 0.0) return farmed;
+
+	// Find the district: \`districtAt\` in @map/scene.
+	vec2 bends = cell / (${float(FIELDS.bend)} * largest);
+	vec2 strays = 2.0 * vec2(latticeAt(bends + ${float(FIELDS.bendAt.x)}), latticeAt(bends + ${float(FIELDS.bendAt.y)})) - 1.0;
+	vec2 p = (cell + ${float(FIELDS.stray)} * largest * strays) / districtWide;
+	ivec2 square = ivec2(floor(p));
+	ivec2 district = square;
 	vec2 at = vec2(0.0);
 	vec2 next = vec2(0.0);
 	float least = 1.0e9;
 	float second = 1.0e9;
 	for (int dj = -1; dj <= 1; dj++) {
 		for (int di = -1; di <= 1; di++) {
-			ivec2 c = own + ivec2(di, dj);
-			vec2 middle = vec2(c) + 0.5 + ${float(FIELDS.jitter)} * (vec2(unit(c, ${FIELDS.saltX}u), unit(c, ${FIELDS.saltY}u)) - 0.5);
+			ivec2 c = square + ivec2(di, dj);
+			float own = unit(c, ${FIELDS.saltMiddle}u);
+			vec2 middle = vec2(c) + 0.5 + ${float(FIELDS.jitter)} * (vec2(own, ${digits('own', FIELDS.halfDigits)}) - 0.5);
 			vec2 from = p - middle;
 			float away = dot(from, from);
 			if (away < least) {
@@ -591,36 +611,90 @@ vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 t
 				next = at;
 				least = away;
 				at = middle;
-				best = c;
+				district = c;
 			} else if (away < second) {
 				second = away;
 				next = middle;
 			}
 		}
 	}
-	float border = (second - least) / (2.0 * length(next - at)) * district;
-	vec2 along = normalize(vec2(1.0, 2.0 * unit(best, ${FIELDS.saltTurn}u) - 1.0));
+	float districtOwn = unit(district, ${FIELDS.saltDistrict}u);
+	vec2 along = normalize(vec2(1.0, 2.0 * districtOwn - 1.0));
 	vec2 across = vec2(-along.y, along.x);
-	vec2 from = (p - at) * district;
-	float v = dot(from, across) / shortCells;
-	float row = floor(v);
-	ivec2 rowCell = ivec2(best.x * ${FIELDS.perDistrict} + int(row), best.y);
-	float shift = unit(rowCell, ${FIELDS.saltShift}u);
-	float longCells = uFields.y * (${float(FIELDS.shortest)} + ${float(FIELDS.longer)} * unit(rowCell, ${FIELDS.saltLength}u));
-	float u = dot(from, along) / longCells + shift;
-	float column = floor(u);
-	vec2 middle = at * district + along * (column + 0.5 - shift) * longCells + across * (row + 0.5) * shortCells;
+	vec2 fromMiddle = (p - at) * districtWide;
+	vec2 here = vec2(dot(fromMiddle, along), dot(fromMiddle, across));
+	vec2 toNext = next - at;
+	float apartBy = length(toNext);
+	float border = (second - least) / (2.0 * apartBy) * districtWide;
+	vec2 outward = vec2(dot(toNext, along), dot(toNext, across)) / apartBy;
+
+	// Find the field: \`fieldAt\` in @map/scene. \`from\` and \`to\` are its corners in the district.
+	vec2 from = vec2(-${float(FIELDS.reach)} * districtWide);
+	vec2 to = -from;
+	int part = 1;
+	for (int cut = 0; cut < ${FIELDS.mostCuts}; cut++) {
+		vec2 size = to - from;
+		float own = unit(ivec2(district.x * ${FIELDS.perDistrict} + part, district.y), ${FIELDS.saltCut}u);
+		bool isAcross = size.x > size.y * ${float(FIELDS.longer)};
+		if (dot(size, size) <= largest * largest) {
+			float side = isAcross ? size.x / ${float(FIELDS.longer)} : size.y;
+			if (side < ${float(FIELDS.shortest)} * largest || ${digits('own', FIELDS.secondDigits)} < ${float(FIELDS.whole)}) break;
+		}
+		float share = 0.5 + ${float(FIELDS.uneven)} * (own - 0.5);
+		part *= 2;
+		if (isAcross) {
+			float cutAt = from.x + size.x * share;
+			if (here.x < cutAt) {
+				to.x = cutAt;
+			} else {
+				from.x = cutAt;
+				part += 1;
+			}
+		} else {
+			float cutAt = from.y + size.y * share;
+			if (here.y < cutAt) {
+				to.y = cutAt;
+			} else {
+				from.y = cutAt;
+				part += 1;
+			}
+		}
+	}
+	vec2 middle = (from + to) * 0.5;
+	middle = at * districtWide + along * middle.x + across * middle.y;
 	vec4 there = texture(uGround, (middle - uTileCell + ${float(SURFACE_MARGIN)}) * texel);
-	if (-there.b < ${float(FIELDS.worked)}) return averaged;
-	float edge = min(min(min(u - column, column + 1.0 - u) * longCells, min(v - row, row + 1.0 - v) * shortCells), border);
-	ivec2 field = best * ${FIELDS.perDistrict} + ivec2(int(column), int(row));
-	float crop = unit(field, ${FIELDS.saltCrop}u);
+	if (-there.b < ${float(FIELDS.worked)}) return farmed;
 	float near = thin * detail;
-	tone = near * ${float(FIELDS.toneSpread)} * (2.0 * unit(field, ${FIELDS.saltTone}u) - 1.0);
-	// A whole field grows what suits the climate at its middle.
+	float own = unit(ivec2(district.x * ${FIELDS.perDistrict} + part, district.y), ${FIELDS.saltField}u);
+
+	vec2 offFrom = here - from;
+	vec2 offTo = to - here;
+	float edge = min(border, min(min(offFrom.x, offFrom.y), min(offTo.x, offTo.y)));
+	farmed.line = near * clamp((lineWide * 0.5 - edge) / pixelCells + 0.5, 0.0, 1.0) * min(1.0, lineWide / (pixelCells * ${float(FIELDS.lineFullPx)}));
+
+	// The crop is a place on the range from leaf to grain to plowed, and a blend near the two borders.
+	float crop = fract(${digits('districtOwn', FIELDS.secondDigits)} + ${float(FIELDS.variety)} * own);
 	vec2 grown = cropShares(climateAt(middle, there.r));
-	vec3 kind = crop < grown.x ? vec3(1.0, 0.0, 0.0) : crop < grown.x + grown.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
-	return averaged + near * vec4(kind, clamp((uFields.w * 0.5 - edge) / pixelCells + 0.5, 0.0, 1.0));
+	float pastLeaf = smooth01((crop - grown.x) / ${float(2 * FIELDS.ripening)} + 0.5);
+	float plowed = smooth01((crop - grown.x - grown.y) / ${float(2 * FIELDS.ripening)} + 0.5);
+	vec3 kinds = vec3(1.0 - pastLeaf, pastLeaf - plowed, plowed);
+	// The width of the field here, measured at a right angle to the district's border.
+	vec2 far = vec2(outward.x < 0.0 ? offTo.x : offFrom.x, outward.y < 0.0 ? offTo.y : offFrom.y) / max(abs(outward), ${float(FIELDS.leastRate)});
+	float plowable = near * clamp((border + min(far.x, far.y) - ${float(FIELDS.verge)} * largest) / pixelCells + 0.5, 0.0, 1.0);
+	// Soften the edge between two fields over one pixel.
+	farmed.crops += plowable * mix(around, kinds, clamp(edge / pixelCells + 0.5, 0.0, 1.0));
+	farmed.tone = plowable * ${float(FIELDS.toneSpread)} * (2.0 * ${digits('own', FIELDS.secondDigits)} - 1.0);
+	float drawn = clamp((rowWide / pixelCells - ${float(FIELDS.rowsFromPx)}) / ${float(FIELDS.rowsRangePx)}, 0.0, 1.0);
+	if (drawn > 0.0) {
+		bool isLong = to.x - from.x >= to.y - from.y;
+		bool runsAlong = isLong != (${digits('own', FIELDS.thirdDigits)} < ${float(FIELDS.turned)});
+		float way = fract((runsAlong ? offFrom.y : offFrom.x) / rowWide);
+		float side = way < 0.5 ? 16.0 * way * (0.5 - way) : -16.0 * (way - 0.5) * (1.0 - way);
+		float slope = dot(kinds, vec3(${float(FIELDS.rowsIn.leaf)}, ${float(FIELDS.rowsIn.grain)}, ${float(FIELDS.rowsIn.plowed)}))
+			* side * drawn * plowable * smooth01(edge / (${float(FIELDS.headland)} * rowWide));
+		farmed.rowSlope = slope * (runsAlong ? across : along);
+	}
+	return farmed;
 }
 
 // How the sides of gullies slope across the fall, as \`gullySideAt\` in @map/scene reads it.
@@ -685,6 +759,7 @@ float snowOnTree(ivec2 tree, vec2 from, float radius, float inside, float clump)
 	return 1.0 - uneven + uneven * ${float(SNOWED.most)} * smooth01(0.5 + place / softness);
 }
 
+// How steeply a dune climbs, as \`duneSlopeAt\` in @map/scene.
 float duneSlope(vec2 cell, float pixelCells) {
 	float detail = clamp((${float(DUNES.fadeFromPixelsPerDune)} - pixelCells / uDunesShape.x) / ${float(DUNES.fadeRange)}, 0.0, 1.0);
 	if (detail <= 0.0) return 0.0;
@@ -1018,9 +1093,18 @@ void main() {
 		crownTone *= canopy;
 	}
 
-	vec4 fields = vec4(0.0);
-	float fieldTone = 0.0;
-	if (WORKED && ground.b < 0.0) fields = fieldTones(cell, -ground.b, climate, pixelCells, texel, fieldTone);
+	Farmed fields = Farmed(vec3(0.0), 0.0, 0.0, vec2(0.0));
+	if (WORKED && ground.b < 0.0) {
+		fields = farmedAt(cell, -ground.b, climate, pixelCells, texel);
+		if (INKED) {
+			// The light of an inked look falls in steps, which would turn rows into spots, so rows are painted.
+			float toLight = length(uLight.xy);
+			if (toLight > 0.0) fields.tone -= uFieldsTone.w * dot(fields.rowSlope, uLight.xy) / toLight;
+		} else {
+			east += uFieldsTone.w * fields.rowSlope.x;
+			south += uFieldsTone.w * fields.rowSlope.y;
+		}
+	}
 	float sand = WORKED ? max(0.0, -ground.a) : 0.0;
 	if (WORKED && sand > 0.0) {
 		vec2 climb = uDunesShape.y * sand * duneSlope(cell, pixelCells) * uDunesShape.zw;
@@ -1099,15 +1183,16 @@ void main() {
 	}
 	if (WORKED && ground.b < 0.0) {
 		float strength = uFieldsTone.x * (1.0 - uFieldsTone.y * cold) * (1.0 - uFieldsTone.z * hot);
-		color = mix(color, uFieldLeaf, strength * fields.x);
-		color = mix(color, uFieldGrain, strength * fields.y);
-		color = mix(color, uFieldPlowed, strength * fields.z) * (1.0 + fieldTone);
+		float grown = fields.crops.x + fields.crops.y + fields.crops.z;
+		// Mix the crops by their shares. Drawn one over another, the last crop would show the most.
+		if (grown > 0.0) color = mix(color, mat3(uFieldLeaf, uFieldGrain, uFieldPlowed) * fields.crops / grown, strength * grown);
+		color *= 1.0 + fields.tone;
 	}
 	float snow = fallen * (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
 	color = mix(color, uSnow.rgb, uSnow.a * snow);
-	// Hedges stand out of the snow that covers their fields.
+	// The lines between fields show through snow.
 	if (WORKED && ground.b < 0.0) {
-		color = mix(color, uFieldHedge, uFieldsTone.x * fields.w * (1.0 - ${float(1 - FIELDS.hedgeInSnow)} * snow));
+		color = mix(color, uFieldLine, uFieldsTone.x * fields.line * (1.0 - ${float(1 - FIELDS.lineInSnow)} * snow));
 	}
 	vec3 soakedLeaves = mix(uCanopy.rgb, uCanopyHot, trees.y);
 	vec3 leaves = mix(mix(uCanopyDry, soakedLeaves, trees.z), uCanopyCold, trees.x);
@@ -1517,11 +1602,11 @@ export class SurfaceRenderer {
 		uFlatCold: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFlatHot: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFields: { value: new Float32Array(4), type: 'vec4<f32>' },
-		uFieldsTone: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFieldsTone: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uFieldLeaf: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFieldGrain: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uFieldPlowed: { value: new Float32Array(3), type: 'vec3<f32>' },
-		uFieldHedge: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFieldLine: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uDunes: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uDunesCold: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uDunesHot: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -1676,15 +1761,15 @@ export class SurfaceRenderer {
 		const { fields, dunes } = look;
 		uniforms.uFields.set([
 			fields.districtM / cellM,
-			fields.longM / cellM,
-			fields.shortM / cellM,
-			fields.hedgeM / cellM,
+			fields.largestM / cellM,
+			fields.lineM / cellM,
+			fields.rowM / cellM,
 		]);
-		uniforms.uFieldsTone.set([fields.opacity, fields.coldCast, fields.hotCast]);
+		uniforms.uFieldsTone.set([fields.opacity, fields.coldCast, fields.hotCast, fields.rows]);
 		uniforms.uFieldLeaf.set(rgb(palette[fields.leaf]));
 		uniforms.uFieldGrain.set(rgb(palette[fields.grain]));
 		uniforms.uFieldPlowed.set(rgb(palette[fields.plowed]));
-		uniforms.uFieldHedge.set(rgb(palette[fields.hedge]));
+		uniforms.uFieldLine.set(rgb(palette[fields.line]));
 		uniforms.uDunesCold.set(rgb(palette[dunes.cold]));
 		uniforms.uDunesHot.set(rgb(palette[dunes.hot]));
 		uniforms.uDunesShape.set([dunes.lengthM / cellM, dunes.relief, dunes.wind.x, dunes.wind.y]);

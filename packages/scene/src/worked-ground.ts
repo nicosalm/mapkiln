@@ -6,42 +6,83 @@ import { latticeAt } from './noise';
 
 const HALF = 0.5;
 
-/** How farmland is laid out. */
+/** How farmland is laid out. The shader is written from the same table. */
 export const FIELDS = {
-	/** A district's middle is moved by up to this share of a district's size. */
-	jitter: 0.8,
-	/** Fields are numbered this many to a district each way: more than any holds. */
-	perDistrict: 64,
-	/** A field is worked where farmland is at least this dense at its middle, so fields stand whole. */
+	/** A field is worked if farmland is at least this dense at its middle, so a field is drawn whole or not at all. */
 	worked: 0.5,
-	/** Farmland thinner than this fades: along a river's bank. */
+	/** Farmland thinner than this fades out, as it does along a river. */
 	thin: 0.3,
+	/**
+	 * Fields that are only a few pixels wide look like noise, so they fade to their average color.
+	 * They are gone when a pixel covers this share of the largest field, and drawn in full when it
+	 * covers `fadeRange` less.
+	 */
+	fadeFromPixelsPerField: 0.25,
+	fadeRange: 0.19,
+
+	/** The middle of a district can be moved by this share of a district's size. */
+	jitter: 0.8,
+	/** The lines between fields bend. They move by up to `stray` in bends `bend` long, both as shares of the largest field. */
+	stray: 0.04,
+	bend: 0.76,
+	bendAt: { x: 19.3, y: 151.7 },
+	/**
+	 * A district is cut in two, and each part is cut again, until every part is a field. The first
+	 * part is a square that extends this many districts from the middle, which covers the whole
+	 * district however far it reaches. `mostCuts` is enough to make every part small enough.
+	 */
+	reach: 1.28,
+	mostCuts: 14,
+	/** A part is cut across its length if it is more than this many times as long as it is wide, and along it if not. */
+	longer: 1.7,
+	/** A cut falls at a random place within this share of the side, around its middle. */
+	uneven: 0.4,
+	/** The share of parts that stay whole once they are small enough to be a field. The rest are cut once more. */
+	whole: 0.9,
+	/** A field is never cut across a side that is shorter than this share of the largest field. */
+	shortest: 0.58,
+	/** Strips and corners narrower than this share of the largest field are left as grass. */
+	verge: 0.09,
+	/** Keeps the distance to a side finite when the direction is almost parallel to it. */
+	leastRate: 1e-4,
+
 	/** The shares of fields in leaf and in grain, by climate. The rest are plowed. */
 	mild: { leaf: 0.44, grain: 0.36 },
 	cold: { leaf: 0.18, grain: 0.32 },
 	hotDry: { leaf: 0.22, grain: 0.5 },
 	hotWet: { leaf: 0.7, grain: 0.18 },
-	/** How strongly hedges show through snow. */
-	hedgeInSnow: 0.45,
-	/** Fields fade to what they average as they grow small on the page, before they are too small to be drawn: a few pixels each, they read as noise. */
-	fadeFromPixelsPerField: 0.65,
-	fadeRange: 0.5,
-	saltX: 0x1b873593,
-	saltY: 0x52dce729,
-	saltTurn: 0x38495ab5,
-	saltShift: 0x7ed55d16,
-	saltCrop: 0x165667b1,
-	/**
-	 * A row's fields are this much of the usual length at least, and up to this much more. The
-	 * longest field's middle stays within `SURFACE_MARGIN` cells of every point of it, since the
-	 * screen reads whether the field is worked there from one tile's samples.
-	 */
-	shortest: 0.65,
-	longer: 0.63,
-	saltLength: 0x2f6e2b1b,
-	/** A field is up to this share lighter or darker than others of its kind. */
+	/** Each district grows only this share of the range of crops, so neighboring fields are often alike. */
+	variety: 0.65,
+	/** A field is a blend of two crops if it is within this share of the next kind. */
+	ripening: 0.12,
+	/** Fields of one kind are up to this share lighter or darker than each other. */
 	toneSpread: 0.07,
-	saltTone: 0x5a0b9c37,
+
+	/** The lines between fields are drawn in full when they are at least this many pixels wide, and get fainter as they get narrower. */
+	lineFullPx: 0.45,
+	/** How strongly the lines between fields show through snow. */
+	lineInSnow: 0.45,
+
+	/** The share of fields whose rows run across the field and not along it. */
+	turned: 0.25,
+	/** How strongly the rows of each kind of field show. */
+	rowsIn: { leaf: 0.65, grain: 0.38, plowed: 1 },
+	/** Rows start to show when they are this many pixels apart, and show in full `rowsRangePx` later. */
+	rowsFromPx: 2.4,
+	rowsRangePx: 1.6,
+	/** Rows fade out this close to the edge of a field, as a share of the distance between rows. */
+	headland: 0.3,
+
+	saltMiddle: 0x1b873593,
+	saltDistrict: 0x38495ab5,
+	saltCut: 0x2f6e2b1b,
+	saltField: 0x165667b1,
+	/** The most parts a district can be numbered into. */
+	perDistrict: 2 ** 15,
+	/** One hash gives several random values. Multiplying it by one of these and dropping the whole part gives another. */
+	secondDigits: 2 ** 8,
+	halfDigits: 2 ** 12,
+	thirdDigits: 2 ** 16,
 } as const;
 
 /** How sand lies in dunes. */
@@ -73,9 +114,12 @@ export const DUNES = {
 export interface FieldsLayout {
 	/** How far across a district is, whose fields all lie one way. */
 	districtM: number;
-	longM: number;
-	shortM: number;
-	hedgeM: number;
+	/** The longest a field can be, from corner to corner. */
+	largestM: number;
+	/** The width of the lines between fields. */
+	lineM: number;
+	/** The distance between rows of crops, or between furrows. */
+	rowM: number;
 }
 
 /** The climate at a point, as a style tones the ground by it. All values run from 0 to 1. */
@@ -95,17 +139,32 @@ export function cropShares({ cold, hot, wetness }: GroundClimate): { leaf: numbe
 	return { leaf: mixed('leaf'), grain: mixed('grain') };
 }
 
-/** How far a point is in each kind of field, and on a hedge. */
+/** The farmland at a point. */
 export interface FieldTones {
 	leaf: number;
 	grain: number;
 	plowed: number;
-	hedge: number;
 	/** How much lighter this field is than others of its kind; below zero, darker. */
 	tone: number;
+	/** The line between two fields. */
+	line: number;
+	/** The slope of rows and furrows, for a look whose `rows` is 1. */
+	rowEast: number;
+	rowSouth: number;
 }
 
-export const NO_FIELDS: FieldTones = { leaf: 0, grain: 0, plowed: 0, hedge: 0, tone: 0 };
+export const NO_FIELDS: FieldTones = {
+	leaf: 0,
+	grain: 0,
+	plowed: 0,
+	tone: 0,
+	line: 0,
+	rowEast: 0,
+	rowSouth: 0,
+};
+
+/** Uniform in [0, 1), from two whole numbers and a salt. */
+type Unit = (i: number, j: number, salt: number) => number;
 
 function clamp01(value: number): number {
 	return Math.min(1, Math.max(0, value));
@@ -116,37 +175,37 @@ function smooth(value: number): number {
 	return t * t * (3 - 2 * t);
 }
 
-/** The fields at a point: which it is in, whether that is worked, and how near a hedge. */
-export function fieldTonesAt(
-	x: number,
-	y: number,
-	layout: FieldsLayout,
-	pixelM: number,
-	/** How dense farmland is here, and at a field's middle. */
-	density: number,
-	densityAt: (x: number, y: number) => number,
-	/** The climate at a point: a whole field grows what suits the climate at its middle. */
-	climateAt: (x: number, y: number) => GroundClimate,
-	unit: (i: number, j: number, salt: number) => number,
-): FieldTones {
-	const { districtM, longM, shortM, hedgeM } = layout;
-	const here = density * smooth(density / FIELDS.thin);
-	const detail = clamp01((FIELDS.fadeFromPixelsPerField - pixelM / shortM) / FIELDS.fadeRange);
-	const far = here * (1 - detail);
-	const shares = cropShares(climateAt(x, y));
-	const averaged = {
-		leaf: far * shares.leaf,
-		grain: far * shares.grain,
-		plowed: far * (1 - shares.leaf - shares.grain),
-		hedge: 0,
-		tone: 0,
-	};
-	if (detail <= 0) return averaged;
-	const px = x / districtM;
-	const py = y / districtM;
+/** The district a point is in, and the point's place in it. */
+interface District {
+	i: number;
+	j: number;
+	/** Its middle, in the world. */
+	middleX: number;
+	middleY: number;
+	/** The direction of its fields, as a unit vector. */
+	alongX: number;
+	alongY: number;
+	/** Where the point is from the middle, along that direction and across it. */
+	along: number;
+	across: number;
+	/** The distance to the district's border, and the direction to it as a unit vector. */
+	borderM: number;
+	outAlong: number;
+	outAcross: number;
+	/** Where the district's part of the range of crops begins, from 0 to 1. */
+	crops: number;
+}
+
+function districtAt(x: number, y: number, layout: FieldsLayout, unit: Unit): District {
+	const { districtM, largestM } = layout;
+	const bendM = FIELDS.bend * largestM;
+	const strayAt = (at: number) =>
+		FIELDS.stray * largestM * (2 * latticeAt(x / bendM + at, y / bendM + at) - 1);
+	const px = (x + strayAt(FIELDS.bendAt.x)) / districtM;
+	const py = (y + strayAt(FIELDS.bendAt.y)) / districtM;
 	const ci = Math.floor(px);
 	const cj = Math.floor(py);
-	// The district whose middle is nearest, and the next: fields end halfway between the two.
+	// Find the nearest middle and the second nearest. The border is halfway between them.
 	let i = ci;
 	let j = cj;
 	let atX = 0;
@@ -157,8 +216,9 @@ export function fieldTonesAt(
 	let second = Number.POSITIVE_INFINITY;
 	for (let dj = -1; dj <= 1; dj++) {
 		for (let di = -1; di <= 1; di++) {
-			const mx = ci + di + HALF + FIELDS.jitter * (unit(ci + di, cj + dj, FIELDS.saltX) - HALF);
-			const my = cj + dj + HALF + FIELDS.jitter * (unit(ci + di, cj + dj, FIELDS.saltY) - HALF);
+			const own = unit(ci + di, cj + dj, FIELDS.saltMiddle);
+			const mx = ci + di + HALF + FIELDS.jitter * (own - HALF);
+			const my = cj + dj + HALF + FIELDS.jitter * (((own * FIELDS.halfDigits) % 1) - HALF);
 			const away = (px - mx) * (px - mx) + (py - my) * (py - my);
 			if (away < least) {
 				second = least;
@@ -176,49 +236,180 @@ export function fieldTonesAt(
 			}
 		}
 	}
-	const apart = Math.sqrt((nextX - atX) * (nextX - atX) + (nextY - atY) * (nextY - atY));
-	const borderM = ((second - least) / (2 * apart)) * districtM;
-	// The district's fields all lie one way, some other than its neighbors'.
-	const turn = 2 * unit(i, j, FIELDS.saltTurn) - 1;
+	const own = unit(i, j, FIELDS.saltDistrict);
+	const turn = 2 * own - 1;
 	const run = Math.sqrt(1 + turn * turn);
 	const alongX = 1 / run;
 	const alongY = turn / run;
 	const fromX = (px - atX) * districtM;
 	const fromY = (py - atY) * districtM;
-	const v = (fromY * alongX - fromX * alongY) / shortM;
-	const row = Math.floor(v);
-	const shift = unit(i * FIELDS.perDistrict + row, j, FIELDS.saltShift);
-	const lengthM =
-		longM *
-		(FIELDS.shortest + FIELDS.longer * unit(i * FIELDS.perDistrict + row, j, FIELDS.saltLength));
-	const u = (fromX * alongX + fromY * alongY) / lengthM + shift;
-	const column = Math.floor(u);
-	const midU = (column + HALF - shift) * lengthM;
-	const midV = (row + HALF) * shortM;
-	const midX = atX * districtM + alongX * midU - alongY * midV;
-	const midY = atY * districtM + alongY * midU + alongX * midV;
-	if (densityAt(midX, midY) < FIELDS.worked) return averaged;
-	const edgeM = Math.min(
-		Math.min(u - column, column + 1 - u) * lengthM,
-		Math.min(v - row, row + 1 - v) * shortM,
-		borderM,
-	);
-	const crop = unit(i * FIELDS.perDistrict + column, j * FIELDS.perDistrict + row, FIELDS.saltCrop);
-	const near = smooth(density / FIELDS.thin) * detail;
-	const { leaf, grain } = cropShares(climateAt(midX, midY));
-	const inLeaf = crop < leaf;
-	const inGrain = !inLeaf && crop < leaf + grain;
+	const toNextX = nextX - atX;
+	const toNextY = nextY - atY;
+	const apart = Math.sqrt(toNextX * toNextX + toNextY * toNextY);
 	return {
-		leaf: averaged.leaf + (inLeaf ? near : 0),
-		grain: averaged.grain + (inGrain ? near : 0),
-		plowed: averaged.plowed + (inLeaf || inGrain ? 0 : near),
-		hedge: near * clamp01((hedgeM * HALF - edgeM) / pixelM + HALF),
-		tone:
-			near *
-			FIELDS.toneSpread *
-			(2 * unit(i * FIELDS.perDistrict + column, j * FIELDS.perDistrict + row, FIELDS.saltTone) -
-				1),
+		i,
+		j,
+		middleX: atX * districtM,
+		middleY: atY * districtM,
+		alongX,
+		alongY,
+		along: fromX * alongX + fromY * alongY,
+		across: fromY * alongX - fromX * alongY,
+		borderM: ((second - least) / (2 * apart)) * districtM,
+		outAlong: (toNextX * alongX + toNextY * alongY) / apart,
+		outAcross: (toNextY * alongX - toNextX * alongY) / apart,
+		crops: (own * FIELDS.secondDigits) % 1,
 	};
+}
+
+/** A field, as a rectangle in its district. */
+interface Field {
+	/** The field's number in its district. */
+	part: number;
+	alongFrom: number;
+	alongTo: number;
+	acrossFrom: number;
+	acrossTo: number;
+}
+
+/** Finds the field a point is in by cutting its district in two, and then the part that holds the point, until that part is a field. */
+function fieldAt(district: District, layout: FieldsLayout, unit: Unit): Field {
+	const { largestM } = layout;
+	const reachM = FIELDS.reach * layout.districtM;
+	let [alongFrom, alongTo, acrossFrom, acrossTo] = [-reachM, reachM, -reachM, reachM];
+	let part = 1;
+	for (let cut = 0; cut < FIELDS.mostCuts; cut++) {
+		const long = alongTo - alongFrom;
+		const wide = acrossTo - acrossFrom;
+		const own = unit(district.i * FIELDS.perDistrict + part, district.j, FIELDS.saltCut);
+		const isAcross = long > wide * FIELDS.longer;
+		if (long * long + wide * wide <= largestM * largestM) {
+			const short = (isAcross ? long / FIELDS.longer : wide) < FIELDS.shortest * largestM;
+			if (short || (own * FIELDS.secondDigits) % 1 < FIELDS.whole) break;
+		}
+		const share = HALF + FIELDS.uneven * (own - HALF);
+		part *= 2;
+		if (isAcross) {
+			const at = alongFrom + long * share;
+			if (district.along < at) {
+				alongTo = at;
+			} else {
+				alongFrom = at;
+				part += 1;
+			}
+		} else {
+			const at = acrossFrom + wide * share;
+			if (district.across < at) {
+				acrossTo = at;
+			} else {
+				acrossFrom = at;
+				part += 1;
+			}
+		}
+	}
+	return { part, alongFrom, alongTo, acrossFrom, acrossTo };
+}
+
+/** Reads the farmland at a point: its field and crop, and any line or row there. */
+export function fieldTonesAt(
+	x: number,
+	y: number,
+	layout: FieldsLayout,
+	pixelM: number,
+	/** The density of farmland here, and a way to read it at the middle of a field. */
+	density: number,
+	densityAt: (x: number, y: number) => number,
+	/** Reads the climate. A field grows one crop, which suits the climate at its middle. */
+	climateAt: (x: number, y: number) => GroundClimate,
+	unit: Unit,
+): FieldTones {
+	const { largestM, lineM, rowM } = layout;
+	const thin = smooth(density / FIELDS.thin);
+	const detail = clamp01((FIELDS.fadeFromPixelsPerField - pixelM / largestM) / FIELDS.fadeRange);
+	const around = cropShares(climateAt(x, y));
+	const bare = 1 - around.leaf - around.grain;
+	const far = density * thin * (1 - detail);
+	const averaged = {
+		...NO_FIELDS,
+		leaf: far * around.leaf,
+		grain: far * around.grain,
+		plowed: far * bare,
+	};
+	if (detail <= 0) return averaged;
+	const district = districtAt(x, y, layout, unit);
+	const { along, across, alongX, alongY, borderM, outAlong, outAcross } = district;
+	const field = fieldAt(district, layout, unit);
+	const { alongFrom, alongTo, acrossFrom, acrossTo } = field;
+	const middleAlong = (alongFrom + alongTo) / 2;
+	const middleAcross = (acrossFrom + acrossTo) / 2;
+	const middleX = district.middleX + alongX * middleAlong - alongY * middleAcross;
+	const middleY = district.middleY + alongY * middleAlong + alongX * middleAcross;
+	if (densityAt(middleX, middleY) < FIELDS.worked) return averaged;
+	const near = thin * detail;
+	const own = unit(district.i * FIELDS.perDistrict + field.part, district.j, FIELDS.saltField);
+
+	const edgeM = Math.min(
+		borderM,
+		along - alongFrom,
+		alongTo - along,
+		across - acrossFrom,
+		acrossTo - across,
+	);
+	const line =
+		clamp01((lineM * HALF - edgeM) / pixelM + HALF) *
+		Math.min(1, lineM / (pixelM * FIELDS.lineFullPx));
+
+	// The crop is a place on the range from leaf to grain to plowed, and a blend near the two borders.
+	const crop = (district.crops + FIELDS.variety * own) % 1;
+	const grown = cropShares(climateAt(middleX, middleY));
+	const past = (at: number) => smooth((crop - at) / (2 * FIELDS.ripening) + HALF);
+	const pastLeaf = past(grown.leaf);
+	const plowed = past(grown.leaf + grown.grain);
+	const kinds = { leaf: 1 - pastLeaf, grain: pastLeaf - plowed, plowed };
+	// The width of the field here, measured at a right angle to the district's border.
+	const farAlong = (outAlong < 0 ? alongTo - along : along - alongFrom) / away(outAlong);
+	const farAcross = (outAcross < 0 ? acrossTo - across : across - acrossFrom) / away(outAcross);
+	const wideM = borderM + Math.min(farAlong, farAcross);
+	const plowable = near * clamp01((wideM - FIELDS.verge * largestM) / pixelM + HALF);
+	// Soften the edge between two fields over one pixel.
+	const whole = clamp01(edgeM / pixelM + HALF);
+	const grows = (own: number, average: number) => plowable * (average + (own - average) * whole);
+
+	const drawn = clamp01((rowM / pixelM - FIELDS.rowsFromPx) / FIELDS.rowsRangePx);
+	let rowAlong = 0;
+	let rowAcross = 0;
+	if (drawn > 0) {
+		const isLong = alongTo - alongFrom >= acrossTo - acrossFrom;
+		const isTurned = (own * FIELDS.thirdDigits) % 1 < FIELDS.turned;
+		const runsAlong = isLong !== isTurned;
+		const way = (runsAlong ? across - acrossFrom : along - alongFrom) / rowM;
+		const part = way - Math.floor(way);
+		// A row has two sides, each a parabola.
+		const side = part < HALF ? 16 * part * (HALF - part) : -16 * (part - HALF) * (1 - part);
+		const { rowsIn } = FIELDS;
+		const slope =
+			(rowsIn.leaf * kinds.leaf + rowsIn.grain * kinds.grain + rowsIn.plowed * kinds.plowed) *
+			side *
+			drawn *
+			plowable *
+			smooth(edgeM / (FIELDS.headland * rowM));
+		if (runsAlong) rowAcross = slope;
+		else rowAlong = slope;
+	}
+	return {
+		leaf: averaged.leaf + grows(kinds.leaf, around.leaf),
+		grain: averaged.grain + grows(kinds.grain, around.grain),
+		plowed: averaged.plowed + grows(kinds.plowed, bare),
+		tone: plowable * FIELDS.toneSpread * (2 * ((own * FIELDS.secondDigits) % 1) - 1),
+		line: near * line,
+		rowEast: rowAlong * alongX - rowAcross * alongY,
+		rowSouth: rowAlong * alongY + rowAcross * alongX,
+	};
+}
+
+/** The size of a rate, kept above zero so it can be divided by. */
+function away(rate: number): number {
+	return Math.max(Math.abs(rate), FIELDS.leastRate);
 }
 
 /** How steeply a dune climbs with the wind at a point, for dunes a unit high and a unit long: falling where it is negative. */

@@ -155,7 +155,7 @@ const hex: Record<string, string> = {
 	'field-leaf': '#4c9a3c',
 	'field-grain': '#e6c040',
 	'field-plowed': '#8a5030',
-	'field-hedge': '#203018',
+	'field-line': '#203018',
 	sand: '#f0c878',
 	'sand-cold': '#a8a8a8',
 	'sand-hot': '#e08850',
@@ -244,14 +244,15 @@ function look(liftPerM: number): TerrainLook {
 			leaf: 'field-leaf',
 			grain: 'field-grain',
 			plowed: 'field-plowed',
-			hedge: 'field-hedge',
+			line: 'field-line',
 			opacity: 0.8,
 			coldCast: 0.5,
 			hotCast: 0.3,
 			districtM: CELL_M * 21,
-			longM: CELL_M * 5.8,
-			shortM: CELL_M * 3,
-			hedgeM: CELL_M * 0.3,
+			largestM: CELL_M * 7.2,
+			lineM: CELL_M * 0.11,
+			rowM: CELL_M * 0.5,
+			rows: 0.1,
 		},
 		dunes: {
 			color: 'sand',
@@ -779,15 +780,23 @@ const INKED_LOOK: InkedLook = {
  * reference measures on the ground: this share of a tile's pixels may differ for them.
  */
 const INKED_EDGE_SHARE = 0.05;
-/** A hedge or a field's edge is a pixel of blend too, which may lie a fraction of a pixel off: so many pixels may differ for it. */
+/** The edge of a field is a pixel of blend too, which may lie a fraction of a pixel off: so many pixels may differ for it. */
 const WORKED_EDGE_SHARE = 0.01;
+/** Makes lines and rows large enough to be drawn in full at this tile's resolution, as they are up close. */
+const closeUp = (terrain: TerrainLook): TerrainLook => ({
+	...terrain,
+	fields: { ...terrain.fields, lineM: CELL_M * 0.5, rowM: CELL_M * 1.4, rows: 0.4 },
+});
 
 describe('the surface shader', () => {
 	it('draws fields and dunes as the reference does, field for field and crest for crest', async () => {
 		const print = look(0);
+		const inked: TerrainLook = { ...print, inked: INKED_LOOK };
 		for (const [terrain, most] of [
 			[print, WORKED_EDGE_SHARE],
-			[{ ...print, inked: INKED_LOOK }, INKED_EDGE_SHARE],
+			[closeUp(print), WORKED_EDGE_SHARE],
+			[inked, INKED_EDGE_SHARE],
+			[closeUp(inked), INKED_EDGE_SHARE],
 		] as const) {
 			const expected = reference(terrain, 'worked');
 			// The fields and the sand are really there: the same ground without them looks otherwise.
@@ -799,8 +808,8 @@ describe('the surface shader', () => {
 		}
 	});
 
-	it('draws fields in every climate, and their hedges in snow, as the reference does', async () => {
-		const plain = look(0);
+	it('draws fields in every climate, and their lines in snow, as the reference does', async () => {
+		const plain = closeUp(look(0));
 		const snowy: TerrainLook = { ...plain, snow: { ...plain.snow, opacity: 0.9 } };
 		const expected = reference(snowy, 'worked', climates);
 		// The climate is really there: the same ground in one mild climate looks otherwise. The west
