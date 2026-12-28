@@ -437,7 +437,18 @@ function terrainLook(
 			opacity: terrain.canopy.opacity,
 			grainM: terrain.canopy.grainMm * metersPerMm,
 			relief: terrain.canopy.relief,
+			...(terrain.canopy.foliage ? { foliage: terrain.canopy.foliage } : {}),
 		},
+		...(terrain.weathering
+			? {
+					weathering: {
+						gullies: terrain.weathering.gullies,
+						gullyM: terrain.weathering.gullyMm * metersPerMm,
+						bumps: terrain.weathering.bumps,
+						bumpM: terrain.weathering.bumpMm * metersPerMm,
+					},
+				}
+			: {}),
 		flat: terrain.flat,
 		fields: {
 			leaf: terrain.fields.leaf,

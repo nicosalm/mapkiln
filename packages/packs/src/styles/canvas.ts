@@ -8,7 +8,9 @@
 import { inkStyle } from './ink';
 import type { InkedStyle, StylePack, TerrainStyle } from './types';
 
-const { terrain: ink } = inkStyle;
+const {
+	terrain: { weathering: _weathering, ...ink },
+} = inkStyle;
 
 const INKED: InkedStyle = {
 	lineOpacity: 0.95,
@@ -63,7 +65,14 @@ const TERRAIN: TerrainStyle = {
 	highlight: { color: 'relief-light', opacity: 0.4 },
 	wet: { color: 'land-wet', opacity: 0.7 },
 	tint: { ...ink.tint, opacity: 0.6 },
-	canopy: { ...ink.canopy, opacity: 0.85, grainMm: 0.7, relief: 0.4 },
+	canopy: {
+		...ink.canopy,
+		opacity: 0.85,
+		grainMm: 0.7,
+		relief: 0.4,
+		// The light falls in steps, which clumps of leaves would break into spots.
+		foliage: { ragged: 0.12, clumps: 0, toneSpread: 0.06, lit: 1 },
+	},
 	flat: { ...ink.flat, opacity: 0.5 },
 	fields: { ...ink.fields, coldCast: 0.6, hotCast: 0.3 },
 	edge: { color: 'relief-edge', opacity: 0.95, widthMm: 0.3 },

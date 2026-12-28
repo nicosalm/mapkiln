@@ -1,6 +1,6 @@
 // What a style pack declares (DATA_MODEL §4.11): how a map looks. Every color is a named role
 // in the pack's palette, one table per scheme; every size is in paper millimeters.
-import type { ByClimate, ColorRole, ColorScheme, Tone } from '@map/scene';
+import type { ByClimate, ColorRole, ColorScheme, Foliage, Tone, Weathering } from '@map/scene';
 import type { FaceStyle } from '@map/text';
 import type { Palette } from './palette';
 import type { CoverTreatment } from './treatments';
@@ -428,7 +428,7 @@ export interface TerrainStyle {
 	 * Tree cover in the surface: mounds `grainMm` apart, toned and lit (`relief` is how strongly
 	 * a mound catches the light). Its color follows the climate: from `dry` on parched land to
 	 * `color` on soaked in a mild one, to `hot` on soaked land in a hot one, and `cold` in a
-	 * cold one, wet or dry.
+	 * cold one, wet or dry. `foliage` gives the mounds leaves.
 	 */
 	canopy: Tone & {
 		dry: ColorRole;
@@ -436,7 +436,13 @@ export interface TerrainStyle {
 		hot: ColorRole;
 		grainMm: number;
 		relief: number;
+		foliage?: Foliage;
 	};
+	/**
+	 * Gullies on steep ground and bumps on slopes, in the light alone. An inked style has its brush
+	 * strokes and hatching instead.
+	 */
+	weathering?: Pick<Weathering, 'gullies' | 'bumps'> & { gullyMm: number; bumpMm: number };
 	/**
 	 * Low ground (lowland) in the surface: a tone that runs from `dry` on parched land to
 	 * `color` on soaked, so a fen and a dry basin are told apart; to `hot` on soaked land in a

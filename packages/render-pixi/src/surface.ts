@@ -12,7 +12,9 @@ import {
 	DUNES,
 	EDGE,
 	FIELDS,
+	FOLIAGE,
 	GRAIN,
+	gullyWeights,
 	ICE,
 	INKED,
 	type InkedLook,
@@ -25,6 +27,7 @@ import {
 	REALMS,
 	RIVERS,
 	type SeaField,
+	SNOWED,
 	SURFACE_MARGIN,
 	SURFACE_SAMPLES,
 	SURFACE_TILE_CELLS,
@@ -34,6 +37,7 @@ import {
 	type TileRealms,
 	type TileRivers,
 	type Tone,
+	WORN,
 	waterStrokeRate,
 } from '@map/scene';
 import {
@@ -455,6 +459,16 @@ uniform vec3 uTintHot;
 uniform vec2 uTintSteep;
 uniform float uMoundCells;
 uniform float uCanopyRelief;
+// The leaves of a crown: how far its outline strays, how steep its clumps are, how far crowns differ
+// in tone and how much light they give back; then the weights of the layers of its bends and clumps.
+uniform vec4 uFoliage;
+uniform vec4 uFoliageLayers;
+uniform vec2 uSnowLayers;
+// Worn ground: how steep gullies are and how far apart in cells, how steep bumps are and how far
+// across; the weight of each size of gully; and those of the layers of bumps, then of patches.
+uniform vec4 uWorn;
+uniform vec3 uGullyWeights;
+uniform vec3 uWornLayers;
 uniform vec3 uPaper;
 uniform vec4 uWet;
 uniform vec4 uTint;
@@ -607,6 +621,68 @@ vec4 fieldTones(vec2 cell, float density, vec4 climate, float pixelCells, vec2 t
 	vec2 grown = cropShares(climateAt(middle, there.r));
 	vec3 kind = crop < grown.x ? vec3(1.0, 0.0, 0.0) : crop < grown.x + grown.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
 	return averaged + near * vec4(kind, clamp((uFields.w * 0.5 - edge) / pixelCells + 0.5, 0.0, 1.0));
+}
+
+// How the sides of gullies slope across the fall, as \`gullySideAt\` in @map/scene reads it.
+float gullySide(vec2 point, vec2 fall) {
+	vec2 whole = floor(point);
+	ivec2 corner = ivec2(whole);
+	vec2 part = point - whole;
+	vec2 eased = part * part * (3.0 - 2.0 * part);
+	float side = 0.0;
+	for (int dj = 0; dj <= 1; dj++) {
+		for (int di = 0; di <= 1; di++) {
+			vec2 off = part - vec2(di, dj);
+			float way = fract((off.y * fall.x - off.x * fall.y) * ${float(WORN.perCell)} + unit(corner + ivec2(di, dj), ${WORN.saltGully}u));
+			float slope = way < 0.5 ? 16.0 * way * (0.5 - way) : -16.0 * (way - 0.5) * (1.0 - way);
+			vec2 weight = mix(1.0 - eased, eased, vec2(di, dj));
+			side += weight.x * weight.y * slope;
+		}
+	}
+	return side;
+}
+
+// What weather adds to a slope, as \`wornAt\` in @map/scene.
+vec2 wornBy(vec2 cell, vec2 slope) {
+	float steep = length(slope);
+	if (steep <= 0.0) return vec2(0.0);
+	vec2 added = vec2(0.0);
+	float bumps = uWorn.z * smooth01(steep / ${float(WORN.bumpsFull)});
+	if (bumps > 0.0) {
+		vec2 eastAt = cell / uWorn.w + ${float(WORN.bumpAt.x)};
+		vec2 southAt = cell / uWorn.w + ${float(WORN.bumpAt.y)};
+		added = bumps * vec2(${layersRead('eastAt', 'uWornLayers', WORN.layers)}, ${layersRead('southAt', 'uWornLayers', WORN.layers)});
+	}
+	float cut = uWorn.x * smooth01((steep - ${float(WORN.gulliesFrom)}) / ${float(WORN.gulliesFull - WORN.gulliesFrom)});
+	if (cut <= 0.0) return added;
+	vec2 fall = slope / steep;
+	float side = 0.0;
+${WORN.gullySizes
+	.map(
+		(size, index) =>
+			`	if (uGullyWeights[${index}] > 0.0) side += uGullyWeights[${index}] * gullySide(cell / (uWorn.y * ${float(size)}), fall);`,
+	)
+	.join('\n')}
+	float patches = uWornLayers.z * (2.0 * latticeAt(cell / (uWorn.y * ${float(WORN.patchOfSize)}) + ${float(WORN.patchAt)}) - 1.0);
+	return added + cut * side * (1.0 + ${float(WORN.patchSpread)} * patches) * vec2(-fall.y, fall.x);
+}
+
+// How much of a tree's snow lies at a point of its crown, as \`snowOnTreeAt\` in @map/scene: \`from\` is
+// the way there from the tree's middle, in grain cells.
+float snowOnTree(ivec2 tree, vec2 from, float radius, float inside, float clump) {
+	float outward = length(from);
+	float toLight = length(uLight.xy);
+	float facing = toLight > 0.0 ? dot(from, uLight.xy) / (toLight * radius) : 0.0;
+	float branch = 0.0;
+	if (outward > 0.0) {
+		vec2 at = from / outward * ${float(SNOWED.branchCircle)} + vec2(tree) * vec2(${float(SNOWED.branchApart.x)}, ${float(SNOWED.branchApart.y)}) + ${float(SNOWED.branchAt)};
+		branch = (2.0 * latticeAt(at) - 1.0) * min(1.0, outward / (radius * ${float(SNOWED.branchFrom)}));
+	}
+	float place = ${float(SNOWED.top)} * (inside - ${float(SNOWED.middle)}) + ${float(SNOWED.toLight)} * facing
+		+ ${float(SNOWED.clumps)} * clump + ${float(SNOWED.branches)} * branch;
+	float uneven = INKED ? ${float(SNOWED.unevenInked)} : ${float(SNOWED.uneven)};
+	float softness = INKED ? ${float(SNOWED.softnessInked)} : ${float(SNOWED.softness)};
+	return 1.0 - uneven + uneven * ${float(SNOWED.most)} * smooth01(0.5 + place / softness);
 }
 
 float duneSlope(vec2 cell, float pixelCells) {
@@ -834,15 +910,33 @@ void main() {
 	float cold = climate.y;
 	float hot = climate.z;
 	float wetness = climate.w;
+	float fallen = smooth01((uSnowAt.x - warmth) / uSnowAt.y);
+	float snowLit = uSnow.a > 0.0 ? min(1.0, ${float(LIT.bySnow)} * fallen) : 0.0;
 
 	float density = ground.b;
+	// Trees hide the ground they stand on, and how it is worn. An inked surface has its strokes.
+	if (!INKED && density < 1.0) {
+		vec2 worn = (1.0 - max(0.0, density)) * wornBy(cell, vec2(east, south));
+		east += worn.x;
+		south += worn.y;
+	}
+	bool leafy = uFoliage.x + uFoliage.y > 0.0;
 	float canopy = 0.0;
+	float crownTone = 0.0;
+	float needles = 0.0;
 	vec3 trees = climate.yzw;
 	float stray = 0.0;
 	float dusted = 1.0;
 	if (density > 0.0) {
 		float detail = clamp((${float(GRAIN.fadeFromPixelsPerGrain)} - grainPixels) / ${float(GRAIN.fadeRange)}, 0.0, 1.0);
-		ivec2 cell = ivec2(floor(grain));
+		vec2 crownAt = grain;
+		if (uFoliage.x * detail > 0.0) {
+			vec2 eastAt = grain / ${float(FOLIAGE.bendOfGrain)} + ${float(FOLIAGE.bendAt.x)};
+			vec2 southAt = grain / ${float(FOLIAGE.bendOfGrain)} + ${float(FOLIAGE.bendAt.y)};
+			crownAt += uFoliage.x * (1.0 - ${float(FOLIAGE.smootherInCold)} * cold * (1.0 - snowLit)) * detail
+				* vec2(${layersRead('eastAt', 'uFoliageLayers', FOLIAGE.layers)}, ${layersRead('southAt', 'uFoliageLayers', FOLIAGE.layers)});
+		}
+		ivec2 cell = ivec2(floor(crownAt));
 		ivec2 best = cell;
 		vec2 at = vec2(0.0);
 		float radius = 1.0;
@@ -852,7 +946,7 @@ void main() {
 				ivec2 c = cell + ivec2(di, dj);
 				vec2 point = vec2(c) + 0.5 + ${float(GRAIN.jitter)} * (vec2(unit(c, ${GRAIN.saltX}u), unit(c, ${GRAIN.saltY}u)) - 0.5);
 				float r = ${float(GRAIN.radius)} * (1.0 + ${float(GRAIN.sizeSpread)} * (2.0 * unit(c, ${GRAIN.saltSize}u) - 1.0));
-				vec2 from = grain - point;
+				vec2 from = crownAt - point;
 				float over = 1.0 - dot(from, from) / (r * r);
 				// Inked, only a mound that stands is outlined, so only one counts.
 				if (INKED && over > inside && density < 1.0) {
@@ -898,13 +992,30 @@ void main() {
 				trees = mix(trees, own, detail);
 				stray = treeStray(height) * detail;
 				dusted = mix(1.0, treeSnow(height), detail);
-				east += slope * (grain.x - at.x);
-				south += slope * (grain.y - at.y);
+				east += slope * (crownAt.x - at.x);
+				south += slope * (crownAt.y - at.y);
+				if (detail > 0.0) {
+					if (uFoliage.y > 0.0) {
+						vec2 eastAt = grain / ${float(FOLIAGE.clumpOfGrain)} + ${float(FOLIAGE.clumpAt.x)};
+						vec2 southAt = grain / ${float(FOLIAGE.clumpOfGrain)} + ${float(FOLIAGE.clumpAt.y)};
+						float clumps = uFoliage.y * (1.0 - ${float(FOLIAGE.fainterInCold)} * cold) * detail;
+						east += clumps * (${layersRead('eastAt', 'uFoliageLayers.zw', FOLIAGE.layers)});
+						south += clumps * (${layersRead('southAt', 'uFoliageLayers.zw', FOLIAGE.layers)});
+					}
+					crownTone = uFoliage.z * detail * (2.0 * unit(best, ${FOLIAGE.saltTone}u) - 1.0);
+				}
 				cover = smooth01(inside / ${float(GRAIN.rim)});
+				if (leafy && snowLit > 0.0 && detail > 0.0) {
+					vec2 clumpAt = grain / ${float(SNOWED.clumpOfGrain)} + ${float(SNOWED.clumpAt)};
+					float clump = ${layersRead('clumpAt', 'uSnowLayers', FOLIAGE.layers)};
+					dusted = mix(1.0, treeSnow(height) * snowOnTree(best, crownAt - at, radius, inside, clump), detail);
+					needles = (INKED ? ${float(SNOWED.needlesInked)} : ${float(SNOWED.needles)}) * snowLit * cover * detail;
+				}
 			}
 		}
 		float grained = ${float(GRAIN.groundShare)} * density + ${float(1 - GRAIN.groundShare)} * cover;
 		canopy = grained * detail + ${float(GRAIN.average)} * density * (1.0 - detail);
+		crownTone *= canopy;
 	}
 
 	vec4 fields = vec4(0.0);
@@ -942,6 +1053,7 @@ void main() {
 	// Harder shading deepens the half-shades.
 	float shadow = shade + uHardness * shade * (1.0 - shade);
 	float highlight = clamp((lit - uLight.z) / (1.0 - uLight.z), 0.0, 1.0);
+	highlight *= 1.0 - (1.0 - uFoliage.w) * canopy;
 	float hatch = 0.0;
 	float evenHatch = 0.0;
 	vec2 paint = vec2(0.0);
@@ -991,7 +1103,6 @@ void main() {
 		color = mix(color, uFieldGrain, strength * fields.y);
 		color = mix(color, uFieldPlowed, strength * fields.z) * (1.0 + fieldTone);
 	}
-	float fallen = smooth01((uSnowAt.x - warmth) / uSnowAt.y);
 	float snow = fallen * (1.0 - uSnowShed.y * smooth01(2.0 * steep / uSnowShed.x - 1.0));
 	color = mix(color, uSnow.rgb, uSnow.a * snow);
 	// Hedges stand out of the snow that covers their fields.
@@ -1002,11 +1113,10 @@ void main() {
 	vec3 leaves = mix(mix(uCanopyDry, soakedLeaves, trees.z), uCanopyCold, trees.x);
 	// A cold tree strays from the cold's one color as far as a mild one does from its own.
 	leaves += trees.x * stray * (soakedLeaves - uCanopyDry);
-	color = mix(color, leaves, uCanopy.a * canopy);
-	color = mix(color, uShadow.rgb, uShadow.a * shadow);
+	color = mix(color, leaves, mix(uCanopy.a * canopy, 1.0, needles));
+	color = mix(color, uShadow.rgb, uShadow.a * shadow) * (1.0 + crownTone);
 	// The light takes some of the hue of what it falls on, and is the snow's color among snow, which its own would stain.
 	vec3 ownHue = color / max(max(color.r, color.g), max(color.b, ${float(1 / BYTE_MAX)}));
-	float snowLit = uSnow.a > 0.0 ? min(1.0, ${float(LIT.bySnow)} * fallen) : 0.0;
 	vec3 light = mix(
 		uHighlight.rgb * mix(vec3(1.0), ownHue, ${float(LIT.ownHue)}),
 		mix(uSnow.rgb, vec3(1.0), ${float(LIT.glint)}),
@@ -1015,7 +1125,10 @@ void main() {
 	color = mix(color, light, uHighlight.a * highlight);
 	// Trees hold a share of the snow that lies under them, one a little more than the next: over
 	// their light and shade alike, so a crown in shade still reads as dusted.
-	color = mix(color, uSnow.rgb, uSnow.a * uSnowOnTrees * min(1.0, snow * canopy * dusted));
+	float onTrees = leafy
+		? min(${float(SNOWED.most)}, snow * canopy * dusted) * (1.0 - ${float(SNOWED.inShade)} * clamp(shadow, 0.0, 1.0))
+		: min(1.0, snow * canopy * dusted);
+	color = mix(color, uSnow.rgb, uSnow.a * uSnowOnTrees * onTrees);
 	color = mix(color, uEdge.rgb, uEdge.a * edge);
 	if (INKED) {
 		// Under snow the hatching of trees is most of the way the tone it averages.
@@ -1359,7 +1472,15 @@ export class SurfaceRenderer {
 	private cellPx = 0;
 	private detail: Detail = { key: '', withinM: 0, finest: 1 };
 	/** The look's texture: how strong and how large its grain and the wander of the water's bands are. */
-	private texture = { wander: 0, wanderCells: 1, grain: 0, grainCells: 1 };
+	private texture = {
+		wander: 0,
+		wanderCells: 1,
+		grain: 0,
+		grainCells: 1,
+		moundCells: 1,
+		gullyCells: 1,
+		bumpCells: 1,
+	};
 	/** The inked look, where the look is inked, and the cell it was measured in: its textures' weights follow how large a pixel is. */
 	private inked: { look: InkedLook; cellM: number } | undefined;
 	private readonly tones = new UniformGroup({
@@ -1412,6 +1533,12 @@ export class SurfaceRenderer {
 		uWanderRate: { value: 0, type: 'f32' },
 		uGrainCells: { value: 1, type: 'f32' },
 		uGrainLayers: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uFoliage: { value: new Float32Array([0, 0, 0, 1]), type: 'vec4<f32>' },
+		uFoliageLayers: { value: new Float32Array(4), type: 'vec4<f32>' },
+		uSnowLayers: { value: new Float32Array(2), type: 'vec2<f32>' },
+		uWorn: { value: new Float32Array([0, 1, 0, 1]), type: 'vec4<f32>' },
+		uGullyWeights: { value: new Float32Array(3), type: 'vec3<f32>' },
+		uWornLayers: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uEdge: { value: new Float32Array(4), type: 'vec4<f32>' },
 		uWaterShallow: { value: new Float32Array(3), type: 'vec3<f32>' },
 		uWaterCold: { value: new Float32Array(3), type: 'vec3<f32>' },
@@ -1523,6 +1650,17 @@ export class SurfaceRenderer {
 		uniforms.uTintSteep.set([look.tint.steepest, look.tint.onSteep]);
 		uniforms.uMoundCells = look.canopy.grainM / cellM;
 		uniforms.uCanopyRelief = look.canopy.relief;
+		const { foliage } = look.canopy;
+		uniforms.uFoliage.set([
+			foliage?.ragged ?? 0,
+			foliage?.clumps ?? 0,
+			foliage?.toneSpread ?? 0,
+			foliage?.lit ?? 1,
+		]);
+		const { weathering } = look;
+		const gullyCells = (weathering?.gullyM ?? cellM) / cellM;
+		const bumpCells = (weathering?.bumpM ?? cellM) / cellM;
+		uniforms.uWorn.set([weathering?.gullies ?? 0, gullyCells, weathering?.bumps ?? 0, bumpCells]);
 		uniforms.uEdgeWidthCells = look.edge.widthM / cellM;
 		uniforms.uDeepAtM = look.water.deepAtM;
 		uniforms.uBands = look.water.bands;
@@ -1556,6 +1694,9 @@ export class SurfaceRenderer {
 			wanderCells: look.water.wanderM / cellM,
 			grain: look.grain.strength,
 			grainCells: look.grain.sizeM / cellM,
+			moundCells: look.canopy.grainM / cellM,
+			gullyCells,
+			bumpCells,
 		};
 		this.setTexture();
 		uniforms.uCoastWidthCells = look.coast.widthM / cellM;
@@ -1828,7 +1969,8 @@ export class SurfaceRenderer {
 	private setTexture(): void {
 		if (this.cellPx <= 0) return;
 		const pixelCells = 1 / this.cellPx;
-		const { wander, wanderCells, grain, grainCells } = this.texture;
+		const { wander, wanderCells, grain, grainCells, moundCells, gullyCells, bumpCells } =
+			this.texture;
 		const { uniforms } = this.tones;
 		const wanderPixel = pixelCells / wanderCells;
 		const patchLayers = layerWeights(wanderPixel, NOISE.patchLayers);
@@ -1838,6 +1980,18 @@ export class SurfaceRenderer {
 		uniforms.uGrainLayers.set(
 			layerWeights(pixelCells / grainCells, NOISE.grainLayers).map((weight) => weight * grain),
 		);
+		uniforms.uFoliageLayers.set([
+			...layerWeights(pixelCells / (moundCells * FOLIAGE.bendOfGrain), FOLIAGE.layers),
+			...layerWeights(pixelCells / (moundCells * FOLIAGE.clumpOfGrain), FOLIAGE.layers),
+		]);
+		uniforms.uSnowLayers.set(
+			layerWeights(pixelCells / (moundCells * SNOWED.clumpOfGrain), FOLIAGE.layers),
+		);
+		uniforms.uGullyWeights.set(gullyWeights(gullyCells, pixelCells));
+		uniforms.uWornLayers.set([
+			...layerWeights(pixelCells / bumpCells, WORN.layers),
+			...layerWeights(pixelCells / (gullyCells * WORN.patchOfSize), 1),
+		]);
 		if (this.inked) this.setInkedWeights(this.inked.look, pixelCells * this.inked.cellM);
 		this.tones.update();
 	}

@@ -614,7 +614,8 @@ StylePack {                   // HOW it looks; every size in paper mm / pt
     ice;                      // ice on cold water: a tone, and the warmth below which it lies
     tint;                     // bare rock, in the climate's color: deepens with height, and shows on steep ground
     edge;                     // the dark edge under a silhouette, and how far it runs
-    canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light
+    canopy;                   // tree cover: a tone from `dry` to its own color by how wet the land is, the mounds' size on paper, how strongly they catch the light, and their leaves (PLAN D65)
+    weathering;               // gullies on steep ground and bumps on slopes, in the light alone (PLAN D65); none in an inked style
     flat;                     // low ground (lowland): a tone from `dry` to its own color by how wet the land is
     coverEdgeMm; coverWanderMm; coverWanderWavelengthMm; coverSteepest;
     water;                    // shallow (and in a cold and a hot climate) and deep roles, the depth at which water shows fully deep, and its bands: how many, and how far and how long their edges wander

@@ -97,6 +97,28 @@ export interface ByClimate {
 }
 
 /** How a scene shows its surface: tilted toward the viewer, lit, and toned. */
+/** The leaves of a tree's crown, in its outline, its light and its color. */
+export interface Foliage {
+	/** How far a crown's outline strays from round, as a share of the mounds' grain. */
+	ragged: number;
+	/** How steep the clumps of leaves on a crown are. */
+	clumps: number;
+	/** How much lighter or darker than its neighbors a crown may be, as a share of its color. */
+	toneSpread: number;
+	/** The share of the light on lit slopes that leaves give back. */
+	lit: number;
+}
+
+/** Worn ground. It changes how slopes are lit and not how high the ground is. */
+export interface Weathering {
+	/** How steep the sides of the gullies on steep ground are. The widest gullies are about `gullyM` apart. */
+	gullies: number;
+	gullyM: number;
+	/** How steep the bumps on sloping ground are, each about `bumpM` across. */
+	bumps: number;
+	bumpM: number;
+}
+
 export interface TerrainLook {
 	/** The tilt: map meters the ground is drawn up the page per meter of height. */
 	liftPerM: number;
@@ -166,7 +188,11 @@ export interface TerrainLook {
 		hot: ColorRole;
 		grainM: number;
 		relief: number;
+		/** What makes a mound read as leaves. Absent, a mound is smooth. */
+		foliage?: Foliage;
 	};
+	/** How weather has worn the slopes. Absent, they are smooth. */
+	weathering?: Weathering;
 	/**
 	 * Low ground that relief lets down (lowland): a tone, `color` where the land is soaked and
 	 * `dry` where it is parched, so a fen and a dry basin do not read alike; `hot` in place of
@@ -853,14 +879,18 @@ export { PIECE_BODY, pieceFoot } from './pieces';
 export {
 	BANDS,
 	EDGE,
+	FOLIAGE,
 	GRAIN,
+	gullyWeights,
 	ICE,
 	INKED,
 	LIT,
 	MOUTH,
 	type Rgb,
+	SNOWED,
 	strokeAt,
 	surfaceRaster,
+	WORN,
 	waterStrokeRate,
 } from './surface';
 export { DUNES, FIELDS, type FieldsLayout } from './worked-ground';

@@ -382,8 +382,10 @@ export const inkStyle: StylePack = {
 			hot: 'cover-canopy-hot',
 			opacity: 0.4,
 			grainMm: 0.42,
-			relief: 0.5,
+			relief: 0.275,
+			foliage: { ragged: 0.14, clumps: 0.3, toneSpread: 0.1, lit: 0.5 },
 		},
+		weathering: { gullies: 0.24, gullyMm: 0.85, bumps: 0.09, bumpMm: 0.5 },
 		flat: {
 			color: 'relief-low',
 			dry: 'relief-low-dry',

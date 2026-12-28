@@ -15,6 +15,7 @@ import {
 import type { ColorRole, TerrainLook } from './index';
 import {
 	GRAIN,
+	gullyWeights,
 	ICE,
 	LIT,
 	moundAt,
@@ -432,6 +433,23 @@ describe('cover', () => {
 		expect(tones.every((t) => t.shadow === 0 && t.highlight === 0)).toBe(true);
 	});
 
+	it('has leaves up close and is as even as smooth trees from afar', () => {
+		const foliage = { ragged: 0.2, clumps: 0.4, toneSpread: 0.1, lit: 0.5 };
+		const leafy: TerrainLook = { ...look, canopy: { ...look.canopy, foliage } };
+		const leavesAt = (k: number, pixelM: number) =>
+			[look, leafy].map((each) =>
+				surfaceTonesAt(forest, each, CENTER + k * (GRAIN_M / 7), CENTER, pixelM),
+			);
+		let changed = 0;
+		for (let k = 0; k < 100; k++) {
+			const [smooth, leaves] = leavesAt(k, PIXEL_M);
+			if (Math.abs((smooth?.shadow ?? 0) - (leaves?.shadow ?? 0)) > 0.05) changed += 1;
+			const [smoothFar, leavesFar] = leavesAt(k, GRAIN_M * 2);
+			expect(leavesFar).toEqual(smoothFar);
+		}
+		expect(changed).toBeGreaterThan(30);
+	});
+
 	it('finds the same mound from anywhere on it', () => {
 		const mound = moundAt(10.3, -4.7);
 		const again = moundAt(mound.x + 0.02, mound.y - 0.02);
@@ -457,6 +475,49 @@ describe('cover', () => {
 		const tones = surfaceTonesAt(lowland, look, CENTER, CENTER, PIXEL_M);
 		expect(tones.flat).toBeCloseTo(0.6);
 		expect(tones.canopy).toBe(0);
+	});
+});
+
+describe('worn slopes', () => {
+	const GULLY_M = CELL_M * 5;
+	const FINE_M = GULLY_M / 40;
+	const worn: TerrainLook = {
+		...look,
+		weathering: { gullies: 0.5, gullyM: GULLY_M, bumps: 0, bumpM: CELL_M * 3 },
+	};
+
+	it('have gullies that run the way the ground falls', () => {
+		// An even mountainside that falls to the east, steep enough for gullies in full.
+		const side = groundSource([tile((x) => ((TILE_M - x) * 1.2) / look.exaggeration)]);
+		const shadeAt = (x: number, y: number) => surfaceTonesAt(side, worn, x, y, FINE_M).shadow;
+		const stepM = GULLY_M / 8;
+		let along = 0;
+		let across = 0;
+		for (let k = 0; k < 200; k++) {
+			const x = CENTER + (k % 20) * GULLY_M * 0.27;
+			const y = CENTER + Math.floor(k / 20) * GULLY_M * 0.43;
+			along += Math.abs(shadeAt(x + stepM, y) - shadeAt(x, y));
+			across += Math.abs(shadeAt(x, y + stepM) - shadeAt(x, y));
+		}
+		expect(across).toBeGreaterThan(along * 2);
+	});
+
+	it('leave level ground as it was', () => {
+		const flat = groundSource([tile(() => 400)]);
+		const bumpy = {
+			...worn,
+			weathering: { gullies: 0.5, gullyM: GULLY_M, bumps: 0.5, bumpM: GULLY_M },
+		};
+		for (let k = 0; k < 20; k++) {
+			const [x, y] = [CENTER + k * 1_310, CENTER + k * 770];
+			const plain = surfaceTonesAt(flat, look, x, y, FINE_M);
+			expect(surfaceTonesAt(flat, bumpy, x, y, FINE_M)).toEqual(plain);
+		}
+	});
+
+	it('lose the gullies that are too narrow for the pixels', () => {
+		for (const weight of gullyWeights(GULLY_M, FINE_M)) expect(weight).toBeGreaterThan(0);
+		for (const weight of gullyWeights(GULLY_M, GULLY_M)) expect(weight).toBe(0);
 	});
 });
 
@@ -1074,6 +1135,32 @@ describe('what the climate does to trees, low ground, snow and water', () => {
 		);
 		return [...surfaceRaster(low, coverOnly, palette, bounds, SIZE, SIZE).subarray(0, 3)];
 	};
+
+	it('has snow on the lit side of leafy trees and needles in the lee', () => {
+		// Crowns that catch no light, so that the snow itself is read and not the shade it lies in.
+		const foliage = { ragged: 0, clumps: 0.01, toneSpread: 0, lit: 1 };
+		const leafy: TerrainLook = {
+			...look,
+			snow: { ...look.snow, opacity: 0.9, onTrees: 0.5 },
+			canopy: { ...look.canopy, relief: 0, foliage },
+		};
+		const forest = groundSource(
+			[tile(() => 0, FAR_INLAND, { canopy: 1 })],
+			undefined,
+			climate(0, 1),
+		);
+		let lit = 0;
+		let lee = 0;
+		for (let k = 0; k < 2_000; k++) {
+			const [gx, gy] = [10 + ((k * 0.7548) % 12), 10 + ((k * 0.5698) % 12)];
+			const mound = moundAt(gx, gy);
+			const { snowOnTrees } = surfaceTonesAt(forest, leafy, gx * GRAIN_M, gy * GRAIN_M, PIXEL_M);
+			const toLight = (gx - mound.x) * look.light.x + (gy - mound.y) * look.light.y;
+			if (toLight > 0) lit += snowOnTrees;
+			else lee += snowOnTrees;
+		}
+		expect(lit).toBeGreaterThan(lee * 1.5);
+	});
 
 	it('colors low ground a cold climate’s in the cold, wet or dry', () => {
 		expect(lowIn(COLD_AT, 0)).toEqual([...LOW_COLD]);

@@ -1,8 +1,16 @@
 // How the surface is toned, land and water: the reference every backend follows. The screen
 // backend runs the same arithmetic in a shader; export and tests run it here.
 import { type HeightSource, REALMS, seenGroundY } from './ground';
-import type { Bounds, ByClimate, ColorRole, InkedLook, StrokeLook, TerrainLook } from './index';
-import { layeredNoise, layerSlope, NOISE } from './noise';
+import type {
+	Bounds,
+	ByClimate,
+	ColorRole,
+	InkedLook,
+	StrokeLook,
+	TerrainLook,
+	Weathering,
+} from './index';
+import { latticeAt, layeredNoise, layerSlope, NOISE } from './noise';
 import { duneSlopeAt, FIELDS, fieldTonesAt, type GroundClimate, NO_FIELDS } from './worked-ground';
 
 export type Rgb = readonly [number, number, number];
@@ -90,6 +98,85 @@ export const GRAIN = {
 const WORD_BITS = 32;
 const UNIT_RANGE = 2 ** GRAIN.unitBits;
 
+/** How leaves break up a crown. The shader is written from this same table. */
+export const FOLIAGE = {
+	/** An outline strays in bends this long, and clumps are this far across, as shares of the grain. */
+	bendOfGrain: 0.55,
+	clumpOfGrain: 0.3,
+	/**
+	 * A cold climate's tree keeps its shape as a spire: its outline and its clumps are fainter by
+	 * these shares. Under snow its outline is as uneven as any other tree's.
+	 */
+	smootherInCold: 0.6,
+	fainterInCold: 0.5,
+	layers: 2,
+	/** Where each reads the lattice, once for each axis. */
+	bendAt: { x: 7.7, y: 91.3 },
+	clumpAt: { x: 23.1, y: 143.9 },
+	saltTone: 0x19d699a5,
+} as const;
+
+/**
+ * How snow lies on a tree that has leaves: on its top and on the side toward the light, with needles
+ * showing in the lee. The values keep a forest about as bright up close as it is from afar, where it
+ * is one even tone. The shader is written from this same table.
+ */
+export const SNOWED = {
+	/** How much a place counts for being high on the tree, above `middle` (0 at the rim, 1 at the tip), and for facing the light. */
+	top: 0.75,
+	middle: 0.48,
+	toLight: 0.7,
+	/** The edge of the snow is broken by clumps this far across, as a share of the grain... */
+	clumps: 0.5,
+	clumpOfGrain: 0.39,
+	clumpAt: 211.3,
+	/** ...and by branches that run out from the tip, read from the lattice around a circle of this radius. */
+	branches: 0.3,
+	branchCircle: 1.8,
+	branchAt: 17.1,
+	/** Each tree reads its branches this far from the next one's. */
+	branchApart: { x: 5.3, y: 3.7 },
+	/** Branches start this share of the way out from the tip. */
+	branchFrom: 0.45,
+	/** The snow goes from none to full over this much. Inked, its edge is crisper. */
+	softness: 0.9,
+	softnessInked: 0.4,
+	/** Where the snow is full there is this many times as much as on a tree without leaves. */
+	most: 2,
+	/** This share of the snow lies unevenly, and the rest is over the whole tree. */
+	uneven: 1,
+	unevenInked: 0.7,
+	/** Needles hide this share of the snow on the ground under them. */
+	needles: 0.75,
+	needlesInked: 0.35,
+	/** Snow in a tree's own shade is fainter by up to this share. */
+	inShade: 0.4,
+} as const;
+
+/** How weather wears slopes. The shader is written from this same table. */
+export const WORN = {
+	/** Gullies are cut at three sizes, each this many times the look's own and this strong. */
+	gullySizes: [1.6, 0.9, 0.45],
+	gullyDepths: [0.6, 0.75, 0.4],
+	/** Gullies in each cell of a size's lattice. */
+	perCell: 1.3,
+	/** Ground has gullies from this slope up, as it is lit, and has them in full from this one. */
+	gulliesFrom: 0.2,
+	gulliesFull: 1,
+	/** They are deeper in some patches than in others: by this much either way, in patches this many times their size. */
+	patchSpread: 0.7,
+	patchOfSize: 3,
+	/** Gullies are drawn where they are this many pixels apart, and in full this many more on. */
+	fromPx: 2.2,
+	rangePx: 2.8,
+	/** Ground has bumps in full from this slope up, and level ground has none. */
+	bumpsFull: 0.45,
+	layers: 2,
+	bumpAt: { x: 31.7, y: 188.2 },
+	patchAt: 11.9,
+	saltGully: 0x51ed270b,
+} as const;
+
 /** How the light colors a slope turned to it. The shader is written from this same table. */
 export const LIT = {
 	/** The light takes this much of the hue of what it falls on, and keeps the rest of its own: a lit crown is a lighter green. */
@@ -157,6 +244,72 @@ function unit(i: number, j: number, salt: number): number {
 	h = Math.imul(h, GRAIN.mixB);
 	h ^= h >>> 16;
 	return (h >>> (WORD_BITS - GRAIN.unitBits)) / UNIT_RANGE;
+}
+
+/**
+ * How strongly each size of gully shows where a pixel is this wide, given how far apart the widest
+ * are: a gully too narrow for the pixels is not drawn. The same for every pixel of a picture.
+ */
+export function gullyWeights(gullyM: number, pixelM: number): number[] {
+	return WORN.gullySizes.map((size, index) => {
+		const apartPx = (gullyM * size) / (WORN.perCell * pixelM);
+		return (WORN.gullyDepths[index] ?? 0) * clamp01((apartPx - WORN.fromPx) / WORN.rangePx);
+	});
+}
+
+/**
+ * How the sides of gullies slope across the way the ground falls, about -1 to 1, at a point given in
+ * cells of their lattice. Gullies run down the fall, a unit vector, from each corner of the cell the
+ * point is in. Each corner has them in a place of their own, and between corners they blend.
+ */
+function gullySideAt(x: number, y: number, fallX: number, fallY: number): number {
+	const i = Math.floor(x);
+	const j = Math.floor(y);
+	const east = smooth(x - i);
+	const south = smooth(y - j);
+	let side = 0;
+	for (let dj = 0; dj <= 1; dj++) {
+		for (let di = 0; di <= 1; di++) {
+			const across = (y - j - dj) * fallX - (x - i - di) * fallY;
+			const way = across * WORN.perCell + unit(i + di, j + dj, WORN.saltGully);
+			const part = way - Math.floor(way);
+			// Two parabolas, one for each side of a gully.
+			const slope = part < HALF ? 16 * part * (HALF - part) : -16 * (part - HALF) * (1 - part);
+			side += (di === 0 ? 1 - east : east) * (dj === 0 ? 1 - south : south) * slope;
+		}
+	}
+	return side;
+}
+
+/** What weather adds to a slope at a point: gullies down steep ground, and bumps on all that slopes. */
+function wornAt(
+	worn: Weathering,
+	x: number,
+	y: number,
+	east: number,
+	south: number,
+	pixelM: number,
+): { east: number; south: number } {
+	const added = { east: 0, south: 0 };
+	const steep = Math.sqrt(east * east + south * south);
+	if (steep <= 0) return added;
+	const bumps = worn.bumps * smooth(steep / WORN.bumpsFull);
+	const bumpAt = (at: number) => textureAt(x, y, worn.bumpM, pixelM, at, WORN.layers);
+	added.east += bumps * bumpAt(WORN.bumpAt.x);
+	added.south += bumps * bumpAt(WORN.bumpAt.y);
+	const cut = smooth((steep - WORN.gulliesFrom) / (WORN.gulliesFull - WORN.gulliesFrom));
+	if (cut <= 0) return added;
+	const [fallX, fallY] = [east / steep, south / steep];
+	let side = 0;
+	gullyWeights(worn.gullyM, pixelM).forEach((weight, index) => {
+		const cellM = worn.gullyM * (WORN.gullySizes[index] ?? 1);
+		if (weight > 0) side += weight * gullySideAt(x / cellM, y / cellM, fallX, fallY);
+	});
+	const patch = textureAt(x, y, worn.gullyM * WORN.patchOfSize, pixelM, WORN.patchAt, 1);
+	const depth = worn.gullies * cut * side * (1 + WORN.patchSpread * patch);
+	added.east -= depth * fallY;
+	added.south += depth * fallX;
+	return added;
 }
 
 export interface Mound {
@@ -276,6 +429,41 @@ export function treeSnow(mound: Mound): number {
 	return 1 + GRAIN.snowStray * (2 * treeOf(mound).kind - 1);
 }
 
+/**
+ * How much of a tree's snow lies at a point of its crown, given in grain cells, where 1 is as much as
+ * lies on a tree without leaves. `clump` is the noise of its clumps there.
+ */
+function snowOnTreeAt(
+	{ light, inked }: TerrainLook,
+	mound: Mound & { inside: number },
+	gx: number,
+	gy: number,
+	clump: number,
+): number {
+	const outX = gx - mound.x;
+	const outY = gy - mound.y;
+	const out = Math.sqrt(outX * outX + outY * outY);
+	const toLight = Math.sqrt(light.x * light.x + light.y * light.y);
+	const facing = toLight > 0 ? (outX * light.x + outY * light.y) / (toLight * mound.radius) : 0;
+	let branch = 0;
+	if (out > 0) {
+		const { branchCircle, branchApart, branchAt } = SNOWED;
+		const along = latticeAt(
+			(outX / out) * branchCircle + mound.i * branchApart.x + branchAt,
+			(outY / out) * branchCircle + mound.j * branchApart.y + branchAt,
+		);
+		branch = (2 * along - 1) * Math.min(1, out / (mound.radius * SNOWED.branchFrom));
+	}
+	const place =
+		SNOWED.top * (mound.inside - SNOWED.middle) +
+		SNOWED.toLight * facing +
+		SNOWED.clumps * clump +
+		SNOWED.branches * branch;
+	const uneven = inked ? SNOWED.unevenInked : SNOWED.uneven;
+	const softness = inked ? SNOWED.softnessInked : SNOWED.softness;
+	return 1 - uneven + uneven * SNOWED.most * smooth(HALF + place / softness);
+}
+
 /** How strongly each tone applies at a point of the surface, 0 to 1. */
 export interface SurfaceTones {
 	shadow: number;
@@ -290,12 +478,16 @@ export interface SurfaceTones {
 	snow: number;
 	/** How much of it the trees hold: the snow under them, where there are trees. */
 	snowOnTrees: number;
+	/** How far the needles of a tree hide the snow on the ground under it. */
+	needles: number;
 	/** How far this is among snow: there the light on lit slopes is the snow's color and not its own. */
 	snowLit: number;
 	/** How wet the ground reads: its wetness, less what its height takes from it. */
 	wet: number;
 	tint: number;
 	canopy: number;
+	/** How much lighter this crown is than its kind (or, below zero, darker). */
+	crownTone: number;
 	/** The climate the trees here are colored by. */
 	trees: TreeClimate;
 	flat: number;
@@ -369,10 +561,12 @@ const BARE: Omit<
 	hot: 0,
 	snow: 0,
 	snowOnTrees: 0,
+	needles: 0,
 	snowLit: 0,
 	wet: 0,
 	tint: 0,
 	canopy: 0,
+	crownTone: 0,
 	trees: { cold: 0, hot: 0, wetness: 0, stray: 0 },
 	flat: 0,
 	inLeaf: 0,
@@ -857,16 +1051,32 @@ export function surfaceTonesAt(
 	const { snow } = look;
 	const climate = climateAt(source, look, x, y);
 	const { warmth, cold, hot, wetness } = climate;
+	const fallen = smooth((snow.below - warmth) / snow.band);
+	const snowLit = snow.opacity > 0 ? clamp01(LIT.bySnow * fallen) : 0;
 	const density = source.canopyAt(x, y);
+	// Trees hide the ground they stand on, and how it is worn.
+	if (look.weathering && !inked && density < 1) {
+		const worn = wornAt(look.weathering, x, y, east, south, pixelM);
+		east += (1 - density) * worn.east;
+		south += (1 - density) * worn.south;
+	}
+	const { foliage } = look.canopy;
 	let canopy = 0;
+	let crownTone = 0;
+	let needles = 0;
 	let trees: TreeClimate = climate;
 	let dusted = 1;
 	let ink = 0;
 	if (density > 0) {
 		const { grainM, relief } = look.canopy;
-		const gx = x / grainM;
-		const gy = y / grainM;
 		const detail = clamp01((GRAIN.fadeFromPixelsPerGrain - pixelM / grainM) / GRAIN.fadeRange);
+		const leafAt = (ofGrain: number, at: number) =>
+			textureAt(x, y, grainM * ofGrain, pixelM, at, FOLIAGE.layers);
+		const strays =
+			(foliage?.ragged ?? 0) * (1 - FOLIAGE.smootherInCold * cold * (1 - snowLit)) * detail;
+		const strayBy = (at: number) => (strays > 0 ? strays * leafAt(FOLIAGE.bendOfGrain, at) : 0);
+		const gx = x / grainM + strayBy(FOLIAGE.bendAt.x);
+		const gy = y / grainM + strayBy(FOLIAGE.bendAt.y);
 		const mound = inked ? standingMoundAt(source, gx, gy, grainM, density) : moundAt(gx, gy);
 		if (inked) ink = forestInk(source, look, inked, x, y, density, pixelM, mound);
 		let cover = 0;
@@ -891,17 +1101,31 @@ export function surfaceTonesAt(
 				-relief * detail * (crown + (spire - crown) * own.cold + (broad - crown) * own.hot);
 			east += slope * (gx - mound.x);
 			south += slope * (gy - mound.y);
+			if (foliage && detail > 0) {
+				const clumps = foliage.clumps * (1 - FOLIAGE.fainterInCold * cold) * detail;
+				east += clumps * leafAt(FOLIAGE.clumpOfGrain, FOLIAGE.clumpAt.x);
+				south += clumps * leafAt(FOLIAGE.clumpOfGrain, FOLIAGE.clumpAt.y);
+				crownTone =
+					foliage.toneSpread * detail * (2 * unit(mound.i, mound.j, FOLIAGE.saltTone) - 1);
+			}
 			cover = smooth(mound.inside / GRAIN.rim);
+			const hidden = inked ? SNOWED.needlesInked : SNOWED.needles;
+			needles = foliage ? hidden * snowLit * cover * detail : 0;
 			trees = {
 				cold: mix(cold, own.cold, detail),
 				hot: mix(hot, own.hot, detail),
 				wetness: mix(wetness, own.wetness, detail),
 				stray: own.stray * detail,
 			};
-			dusted = mix(1, treeSnow(mound), detail);
+			const lies =
+				foliage && snowLit > 0 && detail > 0
+					? snowOnTreeAt(look, mound, gx, gy, leafAt(SNOWED.clumpOfGrain, SNOWED.clumpAt))
+					: 1;
+			dusted = mix(1, treeSnow(mound) * lies, detail);
 		}
 		const grained = GRAIN.groundShare * density + (1 - GRAIN.groundShare) * cover;
 		canopy = grained * detail + GRAIN.average * density * (1 - detail);
+		crownTone *= canopy;
 	}
 
 	const farmed = source.fieldsAt(x, y);
@@ -950,16 +1174,15 @@ export function surfaceTonesAt(
 				) * smooth(fold / inked.edge.fadeShare)
 			: (1 - smooth((here - lowest) / look.edge.widthM)) * fold;
 	}
-	const fallen = smooth((snow.below - warmth) / snow.band);
 	const lying = fallen * (1 - snow.shed * smooth((2 * steep) / snow.steepest - 1));
-	const snowLit = snow.opacity > 0 ? clamp01(LIT.bySnow * fallen) : 0;
 	const { light } = look;
 	const lit =
 		(light.z - east * light.x - south * light.y) / Math.sqrt(east * east + south * south + 1);
 	const tint = rockAt(source, look, x, y);
 	const shade = clamp01((light.z - lit) / light.z);
 	let shadow = shade + look.hardness * shade * (1 - shade);
-	let highlight = clamp01((lit - light.z) / (1 - light.z));
+	const leavesLit = foliage?.lit ?? 1;
+	let highlight = clamp01((lit - light.z) / (1 - light.z)) * (1 - (1 - leavesLit) * canopy);
 	let inkedTones = UNINKED;
 	if (inked) {
 		const { paint } = inked;
@@ -999,11 +1222,15 @@ export function surfaceTonesAt(
 		cold,
 		hot,
 		snow: lying,
-		snowOnTrees: Math.min(1, lying * canopy * dusted),
+		snowOnTrees: foliage
+			? Math.min(SNOWED.most, lying * canopy * dusted) * (1 - SNOWED.inShade * clamp01(shadow))
+			: Math.min(1, lying * canopy * dusted),
+		needles,
 		snowLit,
 		wet: wetness * (1 - tint),
 		tint,
 		canopy,
+		crownTone,
 		trees,
 		flat: source.flatAt(x, y),
 		inLeaf: fields.leaf * ownColor,
@@ -1338,11 +1565,16 @@ export function surfaceRaster(
 						g *= own;
 						b *= own;
 					}
-					const amount = tone.opacity * at[tone.key];
+					const toned = tone.opacity * at[tone.key];
+					const amount = tone.key === 'canopy' ? toned + (1 - toned) * at.needles : toned;
 					r = mix(r, tone.rgb[0], amount);
 					g = mix(g, tone.rgb[1], amount);
 					b = mix(b, tone.rgb[2], amount);
 				}
+				const crown = 1 + at.crownTone;
+				r *= crown;
+				g *= crown;
+				b *= crown;
 				const light = look.highlight.opacity * at.highlight;
 				if (light > 0) {
 					const brightest = Math.max(r, g, b, 1);

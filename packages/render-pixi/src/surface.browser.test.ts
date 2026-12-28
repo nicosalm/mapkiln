@@ -55,6 +55,8 @@ const BANDS = 4;
  * shader may place a fraction of a pixel off: this share of the water's pixels may differ.
  */
 const ICE_EDGE_SHARE = 0.12;
+/** Where two crowns meet, the shader may find the other crown a fraction of a pixel off. */
+const CROWN_EDGE_SHARE = 0.005;
 /** Water this many cells out from the shore lies beyond the dark line along it. */
 const OPEN_WATER_CELLS = 3;
 /** In bands, at least this share of open water is on a band's own tone: the rest is the steps between. */
@@ -1076,6 +1078,75 @@ describe('the surface shader', () => {
 		);
 		const actual = await drawn(terrain, 'covered', tropics);
 		expect(compare(actual, expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it('wears slopes with gullies and bumps as the reference does', async () => {
+		const smooth = look(0);
+		const terrain: TerrainLook = {
+			...smooth,
+			weathering: { gullies: 0.5, gullyM: CELL_M * 4, bumps: 0.2, bumpM: CELL_M * 2.5 },
+		};
+		const expected = reference(terrain);
+		expect(compare(expected, reference(smooth), 0).worst).toBeGreaterThan(TEXTURE_DIFFERS_BY);
+		expect(compare(await drawn(terrain), expected, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+	});
+
+	it.each([
+		['mild', rain],
+		['cold', tundra],
+		['hot', tropics],
+	] as const)(
+		'gives crowns their leaves in a %s climate as the reference does',
+		async (_, climate) => {
+			const smooth = look(0);
+			const terrain: TerrainLook = {
+				...smooth,
+				canopy: {
+					...smooth.canopy,
+					foliage: { ragged: 0.2, clumps: 0.4, toneSpread: 0.1, lit: 0.5 },
+				},
+			};
+			const expected = reference(terrain, 'covered', climate);
+			expect(compare(expected, reference(smooth, 'covered', climate), 0).worst).toBeGreaterThan(
+				TEXTURE_DIFFERS_BY,
+			);
+			const actual = await drawn(terrain, 'covered', climate);
+			expect(mismatchShare(actual, expected, TOLERANCE * 2)).toBeLessThanOrEqual(CROWN_EDGE_SHARE);
+		},
+	);
+
+	it('lays snow on the lit side of leafy trees, with needles in the lee, as the reference does', async () => {
+		const smooth = look(0);
+		const snow = { ...smooth.snow, opacity: 0.9, onTrees: 0.5 };
+		const foliage = { ragged: 0.14, clumps: 0.3, toneSpread: 0.1, lit: 0.5 };
+		const even: TerrainLook = { ...smooth, snow };
+		const terrain: TerrainLook = { ...even, canopy: { ...smooth.canopy, foliage } };
+		for (const climate of [tundra, climates]) {
+			const expected = reference(terrain, 'covered', climate);
+			expect(compare(expected, reference(even, 'covered', climate), 0).worst).toBeGreaterThan(
+				TEXTURE_DIFFERS_BY,
+			);
+			const actual = await drawn(terrain, 'covered', climate);
+			expect(mismatchShare(actual, expected, TOLERANCE * 2)).toBeLessThanOrEqual(CROWN_EDGE_SHARE);
+		}
+	});
+
+	it('gives inked crowns uneven outlines, and snow on their lit side, as the reference does', async () => {
+		const print = look(0);
+		const terrain: TerrainLook = {
+			...print,
+			inked: INKED_LOOK,
+			snow: { ...print.snow, opacity: 0.9, onTrees: 0.5 },
+			canopy: {
+				...print.canopy,
+				foliage: { ragged: 0.12, clumps: 0, toneSpread: 0.06, lit: 1 },
+			},
+		};
+		for (const climate of [rain, tundra]) {
+			const actual = await drawn(terrain, 'covered', climate);
+			const expected = reference(terrain, 'covered', climate);
+			expect(mismatchShare(actual, expected, TOLERANCE * 2)).toBeLessThanOrEqual(INKED_EDGE_SHARE);
+		}
 	});
 
 	it('lays ice on cold water, floes and edges and all, where the reference does', async () => {
