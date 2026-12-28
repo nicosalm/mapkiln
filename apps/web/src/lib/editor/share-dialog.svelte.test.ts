@@ -218,7 +218,7 @@ describe('share dialog', () => {
 		await shown(sharing);
 		await page.getByRole('button', { name: 'Reset link' }).first().click();
 		expect(sharing.renewInvite).toHaveBeenCalledOnce();
-		await page.getByRole('radio', { name: 'Link' }).click();
+		await page.getByRole('radio', { name: 'Public link' }).click();
 		expect(sharing.setVisibility).toHaveBeenCalledWith('link');
 	});
 
@@ -243,10 +243,10 @@ describe('share dialog', () => {
 		const sharing = fakeSharing('owner');
 		sharing.setVisibility.mockResolvedValueOnce(false);
 		await shown(sharing);
-		await page.getByRole('radio', { name: 'Link' }).click();
+		await page.getByRole('radio', { name: 'Public link' }).click();
 		await vi.waitFor(() => expect(sharing.setVisibility).toHaveBeenCalledWith('link'));
 		await expect.element(page.getByRole('radio', { name: 'Private' })).toBeChecked();
-		await expect.element(page.getByRole('radio', { name: 'Link' })).not.toBeChecked();
+		await expect.element(page.getByRole('radio', { name: 'Public link' })).not.toBeChecked();
 	});
 
 	it('lists the world in the gallery only once its card’s name and description are shown, passing axe', async () => {

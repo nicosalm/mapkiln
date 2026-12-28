@@ -11,11 +11,11 @@
 	import ClippedText from '#lib/components/clipped-text.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
-	import { LINK_CARD, MENU_WIDTH, READOUT } from '#lib/styles/surfaces.js';
+	import { LINK_CARD, MENU_WIDTH } from '#lib/styles/surfaces.js';
 	import { backupStatus } from './backup-status';
 	import type { Visibility } from './cloud';
 	import { relativeTime } from './relative-time';
+	import { VISIBILITY_LABELS } from './visibility';
 	import type { WorldSummary } from './world-list';
 	import WorldPicture from './world-picture.svelte';
 
@@ -58,19 +58,16 @@
 		cloud?: boolean;
 		/** Someone else's world shared with this person: whose it is, and what they may do. */
 		shared?: { ownerName?: string; role: Role };
-		/** How the account's own cloud world is shared: an open one says so in its corner. */
+		/** How the account's own cloud world is shared: an open one says so beside when it was edited. */
 		visibility?: Visibility;
 		/** Opens the share dialog, for a cloud world. */
 		onshare?: () => void;
 	} = $props();
 
 	const backup = $derived(backupStatus(world, now));
-	/** What an open world's corner says, by how it is open; a private one says nothing. */
-	const OPEN: Partial<Record<Visibility, { icon: typeof EyeIcon; label: string }>> = {
-		listed: { icon: EyeIcon, label: 'Public in the Worlds gallery' },
-		link: { icon: LinkIcon, label: 'Anyone with the link can view it' },
-	};
-	const open = $derived(visibility && OPEN[visibility]);
+	/** The icon beside an open world's visibility; a private one says nothing. */
+	const OPEN_ICONS: Partial<Record<Visibility, typeof EyeIcon>> = { listed: EyeIcon, link: LinkIcon };
+	const OpenIcon = $derived(visibility && OPEN_ICONS[visibility]);
 	const sharedLine = $derived(
 		shared &&
 			`${shared.ownerName ? `${shared.ownerName} invited you` : 'You’ve been invited'} to ${shared.role === 'viewer' ? 'view' : 'edit'}.`,
@@ -95,7 +92,14 @@
 					<h2 {@attach reveal} class="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">{world.name}</h2>
 				{/snippet}
 			</ClippedText>
-			<p class="text-fg-muted text-xs">Edited {relativeTime(world.updatedAt, now)}</p>
+			<p class="text-fg-muted flex flex-wrap gap-x-4 text-xs">
+				<span>Edited {relativeTime(world.updatedAt, now)}</span>
+				{#if visibility && OpenIcon}
+					<span class="inline-flex items-center gap-1">
+						<OpenIcon class="size-3.5" aria-hidden="true" />{VISIBILITY_LABELS[visibility]}
+					</span>
+				{/if}
+			</p>
 			{#if exporting}
 				<p class="text-fg-muted text-xs" role="status"><Busy>Exporting</Busy></p>
 			{:else if sharedLine}
@@ -105,26 +109,6 @@
 			{/if}
 		</div>
 	</a>
-	{#if open}
-		<!-- A stop of the Tab key, so the keyboard can read the tooltip; it answers no press. -->
-		<Tooltip.Root>
-			<Tooltip.Trigger explains>
-				{#snippet child({ props })}
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-					<span
-						{...props}
-						tabindex="0"
-						role="img"
-						aria-label={open.label}
-						class="{READOUT} focus-visible:ring-focus-ring/50 absolute top-2 right-2 flex size-7 items-center justify-center outline-none focus-visible:ring-3"
-					>
-						<open.icon class="size-4" />
-					</span>
-				{/snippet}
-			</Tooltip.Trigger>
-			<Tooltip.Content side="bottom">{open.label}</Tooltip.Content>
-		</Tooltip.Root>
-	{/if}
 	<div class="absolute right-2 bottom-2">
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>

@@ -1,9 +1,11 @@
 <!--
-	Reporting a person from their profile (PLAN D130). Once reported in this visit, the button
-	stays, dimmed, and says so.
+	Reporting a person from their profile (PLAN D130), written out as a quiet line at the foot of
+	what the profile says of them. Once reported in this visit, the line stays, dimmed, and says so.
 -->
 <script lang="ts">
-	import ReportButton from './report-button.svelte';
+	import FlagIcon from '@lucide/svelte/icons/flag';
+	import { Button } from '../components/ui/button/index.js';
+	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import ReportDialog from './report-dialog.svelte';
 
 	let { accountId, name }: { accountId: string; name: string } = $props();
@@ -14,6 +16,17 @@
 	let reported = $state(false);
 </script>
 
-<ReportButton {reported} reportedLabel={REPORTED} onopen={() => (open = true)} />
+<!-- Drawn out by the button's own padding, so its icon stands under the icons above it. -->
+<Button
+	variant="ghost"
+	size="sm"
+	class={['text-fg-muted -ml-2.5 w-fit', UNAVAILABLE]}
+	aria-disabled={reported ? 'true' : undefined}
+	onclick={() => {
+		if (!reported) open = true;
+	}}
+>
+	<FlagIcon />{reported ? REPORTED : 'Report'}
+</Button>
 
 <ReportDialog bind:open target={{ kind: 'account', id: accountId, name }} onreported={() => (reported = true)} />

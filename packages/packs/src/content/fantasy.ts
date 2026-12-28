@@ -101,7 +101,8 @@ export const fantasyPack: ContentPack = {
 			{ id: 'army', label: 'Army', noun: 'army', shape: 'knight' },
 			{ id: 'fleet', label: 'Fleet', noun: 'fleet', shape: 'ship' },
 			{ id: 'enemy', label: 'Enemy', noun: 'enemy', shape: 'skull' },
-			{ id: 'dragon', label: 'Dragon', noun: 'dragon', shape: 'dragon' },
+			// Worlds keep a piece by its id, so this one's is still what it was first called.
+			{ id: 'dragon', label: 'Monster', noun: 'monster', shape: 'dragon' },
 		],
 	},
 	details: {

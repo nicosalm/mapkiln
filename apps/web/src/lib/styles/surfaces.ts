@@ -159,6 +159,17 @@ export const PAGE_PANEL = `${PAGE_CARD} flex flex-col`;
 export const PAGE_PANEL_HEADER =
 	'flex h-10 shrink-0 items-center justify-between gap-3 border-b px-4';
 export const PAGE_PANEL_BODY = 'flex flex-col gap-5 p-4 text-sm';
+/**
+ * A section of settings (`settings-section.svelte`). Wide, its name stands down the left, in a
+ * column as wide as a profile's, and its card beside it, a rule over each section but the first.
+ * Narrow, the section is a `PAGE_PANEL`, its name in the bar.
+ */
+export const SETTINGS_SECTION =
+	'max-lg:bg-surface-raised max-lg:border-border-strong max-lg:shadow-foot flex flex-col max-lg:rounded-lg max-lg:border lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-x-8 lg:not-first:border-t lg:not-first:pt-8';
+export const SETTINGS_HEAD =
+	'flex gap-x-3 max-lg:h-10 max-lg:shrink-0 max-lg:items-center max-lg:justify-between max-lg:border-b max-lg:px-4 lg:flex-col lg:items-start lg:gap-y-1';
+export const SETTINGS_CARD =
+	'lg:bg-surface-raised lg:border-border-strong lg:shadow-foot flex flex-col gap-5 p-4 text-sm lg:rounded-lg lg:border lg:p-5';
 /** A name that is a link and keeps the color of the words round it, as an outline's row does. */
 export const QUIET_LINK =
 	'focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3';

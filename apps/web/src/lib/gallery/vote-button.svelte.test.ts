@@ -57,17 +57,12 @@ describe('the vote for a listed world', () => {
 			.toHaveAttribute('href', '/sign-in?next=%2Fgallery');
 	});
 
-	it('tells someone in the world why it takes no vote from them', async () => {
-		const vote = vi.fn();
-		await shown({ member: true, vote });
-		const refused = page.getByRole('button', { name: NAME });
-		await expect.element(refused).toHaveAttribute('aria-disabled', 'true');
-		await refused.hover();
-		await expect
-			.element(page.getByText('You can’t vote for worlds you’re in').first())
-			.toBeVisible();
-		(refused.element() as HTMLElement).click();
-		expect(vote).not.toHaveBeenCalled();
+	// Regression: an owner's votes stood on a dimmed button, at half strength.
+	it('shows someone in the world its votes, and no button', async () => {
+		await shown({ member: true });
+		await expect.element(page.getByText('4', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('votes', { exact: true })).toBeInTheDocument();
+		expect(page.getByRole('button').elements()).toEqual([]);
 	});
 
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {

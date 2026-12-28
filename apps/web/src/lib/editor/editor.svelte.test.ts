@@ -34,7 +34,7 @@ import { faces } from './faces';
 import { readable } from './readable-names';
 import { sliderEnds } from './setting-readout';
 import { toolById } from './tools';
-import { pixelsPerMeter, worldToScreen } from './view';
+import { fittedView, pixelsPerMeter, worldToScreen } from './view';
 
 const SQUARE_HALF_M = 200_000;
 const LAND = { layer: 'surface', value: 'land' } as const;
@@ -370,6 +370,15 @@ describe('Editor', () => {
 			const moved = editor.view;
 			editor.resize({ ...LAPTOP, coveredPx: PANEL_PX });
 			expect(editor.view).toBe(moved);
+		});
+
+		// Regression: land as wide as its world opened with the zoom's card over the legend.
+		it('opens a world its land fills as Fit world shows it, clear of the zoom’s card', async () => {
+			const WIDE = { widthPx: 1440, heightPx: 700 };
+			const { world, prepared } = await continentWorld({ named: false });
+			const editor = new Editor(world, immediateEngine, prepared, { onLand: true });
+			editor.resize(WIDE);
+			expect(editor.view).toEqual(fittedView(editor.bounds, WIDE));
 		});
 
 		/** A continent of a world's width and half its height, named or not, with its map derived ahead, its names set. */

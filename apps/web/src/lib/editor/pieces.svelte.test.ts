@@ -83,7 +83,7 @@ describe('the Piece tool', () => {
 			'Army',
 			'Fleet',
 			'Enemy',
-			'Dragon',
+			'Monster',
 		]);
 	});
 
@@ -281,7 +281,7 @@ describe('a piece on the canvas', () => {
 		expect(editor.history.steps.length).toBe(steps + 1);
 		await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
 		editor.changeBarType();
-		await page.getByRole('menuitemradio', { name: 'Dragon' }).click();
+		await page.getByRole('menuitemradio', { name: 'Monster' }).click();
 		expect(recordOf(editor, id)).toMatchObject({ classId: 'dragon', ...HERE });
 	});
 

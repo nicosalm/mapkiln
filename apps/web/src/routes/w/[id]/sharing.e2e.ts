@@ -139,7 +139,7 @@ test('a public link opens the world read-only in a private window, and stops whe
 	browser,
 }) => {
 	const worldId = await sharedWorld(page);
-	await page.getByRole('radio', { name: 'Link' }).click();
+	await page.getByRole('radio', { name: 'Public link' }).click();
 	const link = page.getByLabel('Public link');
 	await expect(link).toHaveValue(new RegExp(`/w/${worldId}#view=`));
 	const publicLink = await link.inputValue();

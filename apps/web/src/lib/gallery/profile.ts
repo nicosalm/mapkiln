@@ -10,8 +10,8 @@ import { GALLERY_PARAMS } from './pages';
 
 /** Where profiles are, each at its username under it. */
 export const PROFILE_PATH = '/u';
-/** The worlds a profile shows in each order: one row of cards on a laptop. */
-export const PROFILE_CARDS = 3;
+/** The most worlds a profile shows: as many as Postgres gives at once (`private.gallery_page_max()`), which is more than a plan holds. */
+export const PROFILE_CARDS = 60;
 /** A profile opens on its most voted worlds. */
 export const DEFAULT_PROFILE_ORDER: GalleryOrder = 'score';
 
@@ -100,8 +100,8 @@ export function websiteLabel(website: string): string {
 	return website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 }
 
-/** The month and year an account joined, as "Member since" gives it. */
-export function memberSince(ms: number): string {
+/** The month and year an account joined. */
+export function monthJoined(ms: number): string {
 	return new Date(ms).toLocaleDateString('en-US', {
 		month: 'long',
 		year: 'numeric',

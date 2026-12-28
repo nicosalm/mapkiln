@@ -5,7 +5,6 @@ import type { ComponentProps } from 'svelte';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
-import PagePart from '../testing/page-part.svelte';
 import { mapPicture, pictureOf } from '../testing/pictures';
 import WorldCard from './world-card.svelte';
 import type { WorldSummary } from './world-list';
@@ -66,26 +65,15 @@ describe('world card', () => {
 		).not.toBeNull();
 	});
 
-	// Regression: how a world was open stood as a line of words ("Listed in the gallery, only you").
-	it('says in its corner that a world is open, and nothing of a private one', async () => {
-		const card = async (visibility: 'listed' | 'private') => {
-			const target = document.body.appendChild(document.createElement('main'));
-			onTestFinished(() => {
-				target.remove();
-			});
-			await render(PagePart, {
-				target,
-				props: { component: WorldCard, props: { world: WORLD, now: NOW, cloud: true, visibility } },
-			});
-		};
-		await card('listed');
-		await expect
-			.element(page.getByRole('img', { name: 'Public in the Worlds gallery' }))
-			.toBeVisible();
+	// Regression: an icon over the map said it, which only a tooltip explained.
+	it('says how an open world is shared beside when it was edited, and nothing of a private one', async () => {
+		const screen = await shown(undefined, { cloud: true, visibility: 'listed' });
+		await expect.element(link()).toHaveAccessibleName(/^Aldmark Edited 2 hours ago Gallery$/);
 		expect((await axe.run(document.body)).violations).toEqual([]);
-		document.querySelector('main')?.remove();
-		await card('private');
-		expect(page.getByRole('img', { name: 'Public in the Worlds gallery' }).elements()).toEqual([]);
+		await screen.rerender({ visibility: 'link' });
+		await expect.element(link()).toHaveAccessibleName(/^Aldmark Edited 2 hours ago Public link$/);
+		await screen.rerender({ visibility: 'private' });
+		await expect.element(link()).toHaveAccessibleName(/^Aldmark Edited 2 hours ago$/);
 	});
 
 	it('shows the world’s picture across its top, as part of the link that opens the world', async () => {

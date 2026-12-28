@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Supabase } from '../supabase/types';
-import { memberSince, PROFILE_CARDS, profileHref, profileOf, websiteLabel } from './profile';
+import { monthJoined, PROFILE_CARDS, profileHref, profileOf, websiteLabel } from './profile';
 
 const card = (name: string, votes: number) => ({
 	id: `id-${name}`,
@@ -101,6 +101,6 @@ describe('a profile', () => {
 	});
 
 	it('gives the month an account joined in UTC, wherever the page is read', () => {
-		expect(memberSince(Date.parse('2026-12-31T23:30:00Z'))).toBe('December 2026');
+		expect(monthJoined(Date.parse('2026-12-31T23:30:00Z'))).toBe('December 2026');
 	});
 });

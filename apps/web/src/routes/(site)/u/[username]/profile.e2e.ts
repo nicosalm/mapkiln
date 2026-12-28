@@ -14,6 +14,8 @@ import {
 
 test.skip(!process.env.ACCOUNTS, 'needs a local Supabase');
 
+const NEWEST_FIRST = ['Caldmoor', 'Aldmark', 'Fenmark', 'Holt Isles'];
+
 const worldNames = (page: Page) =>
 	page.getByRole('list', { name: /worlds$/ }).getByRole('heading', { level: 2 });
 
@@ -28,6 +30,8 @@ test('the account menu leads to one’s profile, which shows its listed worlds b
 	await shareWorld(older, 'listed');
 	const newer = await addWorld(email, 'Fenmark');
 	await shareWorld(newer, 'listed');
+	for (const name of ['Aldmark', 'Caldmoor'])
+		await shareWorld(await addWorld(email, name), 'listed');
 	await addWorld(email, 'Moorside');
 	await grantTier(email, 'supporter');
 	await page.reload();
@@ -41,17 +45,20 @@ test('the account menu leads to one’s profile, which shows its listed worlds b
 	await expect(page).toHaveURL(`/u/${username}`);
 	await expect(page.getByText(`@${username}`, { exact: true })).toBeVisible();
 	await expect(page.getByText('Supporter', { exact: true })).toBeVisible();
-	await expect(page.getByText('Member since')).toBeVisible();
-	await expect(page.getByRole('img', { name: /^Landfall \(Level 1\)/ })).toBeVisible();
+	await expect(page.getByText(/^Joined /)).toBeVisible();
+	await expect(
+		page.getByRole('img', { name: /^Landfall \(Level 1\), 4 of 5 worlds/ }),
+	).toBeVisible();
 	await expect(page.getByRole('img', { name: /^Kindling/ })).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Account settings' })).toBeVisible();
 	await page.getByRole('radio', { name: 'Latest' }).click();
-	await expect(worldNames(page)).toHaveText(['Fenmark', 'Holt Isles']);
+	// Regression: a profile showed three worlds, with no way to the rest.
+	await expect(worldNames(page)).toHaveText(NEWEST_FIRST);
 	// Regression: the order was lost on a reload.
 	await expect(page).toHaveURL(`/u/${username}?order=latest`);
 	await page.reload();
 	await expect(page.getByRole('radio', { name: 'Latest' })).toBeChecked();
-	await expect(worldNames(page)).toHaveText(['Fenmark', 'Holt Isles']);
+	await expect(worldNames(page)).toHaveText(NEWEST_FIRST);
 
 	await page.getByRole('link', { name: 'Account settings' }).click();
 	await page.getByLabel('Bio').fill('Maps of cold seas.');
@@ -67,7 +74,7 @@ test('the account menu leads to one’s profile, which shows its listed worlds b
 	const website = visitor.getByRole('link', { name: 'ada.example/maps' });
 	await expect(website).toHaveAttribute('href', 'https://ada.example/maps');
 	await expect(website).toHaveAttribute('rel', 'nofollow ugc noopener noreferrer');
-	await expect(worldNames(visitor)).toHaveCount(2);
+	await expect(worldNames(visitor)).toHaveCount(NEWEST_FIRST.length);
 	await visitor.goto(`/u/${username}_gone`);
 	await expect(visitor.getByRole('heading', { name: 'Page not found', level: 1 })).toBeVisible();
 });

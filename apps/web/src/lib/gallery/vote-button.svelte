@@ -1,8 +1,8 @@
 <!--
 	A listed world's upvote (PLAN D86): pressed to give it, pressed again to take it back, with the
 	votes beside it. A vote given is drawn in the ember, the one accent, so one's own reads at a
-	glance. Someone signed out is led to sign in; someone in the world cannot vote for it, and the
-	tooltip says so.
+	glance. Someone signed out is led to sign in. Someone in the world cannot vote for it, so they
+	are shown the votes as a figure and no button.
 -->
 <script lang="ts">
 	import ArrowBigUpIcon from '@lucide/svelte/icons/arrow-big-up';
@@ -11,7 +11,6 @@
 	import * as Tooltip from '../components/ui/tooltip/index.js';
 	import { TRY_AGAIN } from '../failures';
 	import { notify } from '../notify';
-	import { UNAVAILABLE } from '../styles/surfaces.js';
 	import { galleryRefusal } from './refusals';
 
 	let {
@@ -39,7 +38,6 @@
 
 	/** A vote given: the arrow, the count and the outline in the accent, hovered or not. */
 	const GIVEN = 'aria-pressed:border-primary/50 aria-pressed:text-primary aria-pressed:hover:text-primary';
-	const MEMBER_REASON = 'You can’t vote for worlds you’re in';
 	const SIGN_IN_REASON = 'Sign in to vote';
 	const shownVotes = $derived(votes.toLocaleString('en-US'));
 
@@ -67,31 +65,28 @@
 {#snippet face()}
 	<ArrowBigUpIcon class={voted ? 'fill-current' : ''} aria-hidden="true" />
 	<span class="sr-only">Vote for {worldName},</span>
+	{@render count()}
+{/snippet}
+{#snippet count()}
 	<span class="tabular-nums">{shownVotes}</span>
 	<span class="sr-only">{votes === 1 ? 'vote' : 'votes'}</span>
 {/snippet}
 
 <span class="inline-flex shrink-0 items-center">
-	{#if signInHref || member}
+	{#if member}
+		<!-- As tall as the button, so a card's row stands at one height. -->
+		<span class="flex h-7 items-center gap-1 px-1 font-sans text-sm font-medium">
+			<ArrowBigUpIcon class="text-fg-muted size-4" aria-hidden="true" />
+			{@render count()}
+		</span>
+	{:else if signInHref}
 		<Tooltip.Root>
 			<Tooltip.Trigger>
 				{#snippet child({ props })}
-					{#if signInHref}
-						<Button {...props} href={signInHref} variant="outline" size="sm">{@render face()}</Button>
-					{:else}
-						<Button
-							{...props}
-							variant="outline"
-							size="sm"
-							aria-disabled="true"
-							class={UNAVAILABLE}
-						>
-							{@render face()}
-						</Button>
-					{/if}
+					<Button {...props} href={signInHref} variant="outline" size="sm">{@render face()}</Button>
 				{/snippet}
 			</Tooltip.Trigger>
-			<Tooltip.Content>{signInHref ? SIGN_IN_REASON : MEMBER_REASON}</Tooltip.Content>
+			<Tooltip.Content>{SIGN_IN_REASON}</Tooltip.Content>
 		</Tooltip.Root>
 	{:else}
 		<Button variant="outline" size="sm" aria-pressed={voted} class={GIVEN} onclick={() => void press()}>

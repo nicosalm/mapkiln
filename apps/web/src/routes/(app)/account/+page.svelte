@@ -30,6 +30,7 @@
 	import AvatarPicker from '#lib/components/account/avatar-picker.svelte';
 	import PlanCodes from '#lib/components/account/plan-codes.svelte';
 	import { SETTING_ROW as ROW } from '#lib/components/account/rows.js';
+	import SettingsSection from '#lib/components/account/settings-section.svelte';
 	import SignInWayIcon from '#lib/components/account/sign-in-way-icon.svelte';
 	import UsernameDialog from '#lib/components/account/username-dialog.svelte';
 	import Busy from '#lib/components/busy.svelte';
@@ -46,7 +47,7 @@
 	import { TRY_AGAIN } from '#lib/failures.js';
 	import { profileHref } from '#lib/gallery/profile.js';
 	import { notify } from '#lib/notify.js';
-	import { PAGE_COLUMN, PAGE_PANEL, PAGE_PANEL_BODY, PAGE_PANEL_HEADER, PANEL_TITLE, TAG } from '#lib/styles/surfaces.js';
+	import { PAGE_COLUMN, TAG } from '#lib/styles/surfaces.js';
 	import { TEXT_LINK } from '#lib/styles/type.js';
 	import { supabase } from '#lib/supabase/client.js';
 	import { CloudError, signedIn } from '#lib/worlds/cloud.js';
@@ -252,244 +253,231 @@
 {:else if accountSession.account && settings}
 	{@const account = accountSession.account}
 	<div class={PAGE_COLUMN}>
-		<!-- As wide as a reading column, which the panels' forms are set for. -->
-		<div class="flex max-w-3xl flex-col gap-4">
-			<section aria-labelledby="profile" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}>
-					<h2 id="profile" class={PANEL_TITLE}>Profile</h2>
+		<div class="flex flex-col gap-4 lg:gap-8">
+			<SettingsSection id="profile" title="Profile">
+				{#snippet aside()}
 					{#if account.username}<a href={profileHref(account.username)} class="{TEXT_LINK} text-xs">View profile</a>{/if}
-				</div>
-				<div class={PAGE_PANEL_BODY}>
-					<fieldset class="flex flex-col gap-2">
-						<legend class="mb-2 font-medium">Photo</legend>
-						<AvatarPicker
-							id={account.id}
-							photo={account.photoKey ? photoUrl(account.photoKey) : undefined}
-							photoShown={account.photo !== undefined}
-							{mark}
-							busy={settings.busy}
-							error={settings.errors.avatar}
-							onshow={(shown) => void settings?.showPhoto(shown)}
-							onupload={async (photo) => {
-								await settings?.uploadPhoto(photo);
-								return !settings?.errors.avatar;
-							}}
-							onremove={() => void settings?.removePhoto()}
+				{/snippet}
+				<fieldset class="flex flex-col gap-2">
+					<legend class="mb-2 font-medium">Photo</legend>
+					<AvatarPicker
+						id={account.id}
+						photo={account.photoKey ? photoUrl(account.photoKey) : undefined}
+						photoShown={account.photo !== undefined}
+						{mark}
+						busy={settings.busy}
+						error={settings.errors.avatar}
+						onshow={(shown) => void settings?.showPhoto(shown)}
+						onupload={async (photo) => {
+							await settings?.uploadPhoto(photo);
+							return !settings?.errors.avatar;
+						}}
+						onremove={() => void settings?.removePhoto()}
+					/>
+					{@render errorIn('avatar')}
+				</fieldset>
+				{#if account.username}
+					<div class={ROW}>
+						<div class="flex flex-col">
+							<span class="font-medium">Username</span>
+							<span class="text-fg-muted text-sm">@{account.username}</span>
+						</div>
+						<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => (changingUsername = true)}>Change username</Button>
+					</div>
+				{/if}
+				<form class="flex flex-col gap-5 border-t pt-5" aria-labelledby="profile" onsubmit={(event) => void saveProfile(event)}>
+					<div class="flex max-w-md flex-col gap-2">
+						<label for="display-name" class="font-medium">Display name</label>
+						<Input
+							id="display-name"
+							bind:value={draft.displayName}
+							maxlength={DISPLAY_NAME_MAX_LENGTH}
+							placeholder={account.email}
+							autocomplete="name"
+							aria-describedby="display-name-count displayName-error"
+							aria-invalid={settings.errors.displayName ? true : undefined}
 						/>
-						{@render errorIn('avatar')}
-					</fieldset>
-					{#if account.username}
-						<div class={ROW}>
-							<div class="flex flex-col">
-								<span class="font-medium">Username</span>
-								<span class="text-fg-muted text-sm">@{account.username}</span>
-							</div>
-							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => (changingUsername = true)}>Change username</Button>
-						</div>
-					{/if}
-					<form class="flex flex-col gap-5 border-t pt-5" aria-labelledby="profile" onsubmit={(event) => void saveProfile(event)}>
-						<div class="flex max-w-md flex-col gap-2">
-							<label for="display-name" class="font-medium">Display name</label>
-							<Input
-								id="display-name"
-								bind:value={draft.displayName}
-								maxlength={DISPLAY_NAME_MAX_LENGTH}
-								placeholder={account.email}
-								autocomplete="name"
-								aria-describedby="display-name-count displayName-error"
-								aria-invalid={settings.errors.displayName ? true : undefined}
-							/>
-							<LengthCount id="display-name-count" value={draft.displayName} max={DISPLAY_NAME_MAX_LENGTH} />
-							{@render errorIn('displayName')}
-						</div>
-						<div class="flex max-w-md flex-col gap-2">
-							<label for="bio" class="font-medium">Bio</label>
-							<Textarea
-								id="bio"
-								bind:value={() => draft.bio, (typed) => (draft.bio = typed.replace(/[\r\n]+/g, ' '))}
-								maxlength={BIO_MAX_LENGTH}
-								rows={2}
-								class="min-h-0 resize-none"
-								aria-describedby="bio-count bio-error"
-								aria-invalid={settings.errors.bio ? true : undefined}
-								onkeydown={(event) => {
-									if (event.key === 'Enter') {
-										event.preventDefault();
-										event.currentTarget.form?.requestSubmit();
-									}
-								}}
-							/>
-							<LengthCount id="bio-count" value={draft.bio} max={BIO_MAX_LENGTH} />
-							{@render errorIn('bio')}
-						</div>
-						<div class="flex max-w-md flex-col gap-2">
-							<label for="website" class="font-medium">Website</label>
-							<Input
-								id="website"
-								inputmode="url"
-								bind:value={draft.website}
-								maxlength={WEBSITE_MAX_LENGTH}
-								placeholder="example.com"
-								autocomplete="url"
-								autocapitalize="none"
-								spellcheck={false}
-								aria-describedby="website-error"
-								aria-invalid={settings.errors.website ? true : undefined}
-							/>
-							{@render errorIn('website')}
-						</div>
-						<div class="flex justify-end gap-2 border-t pt-5">
-							{#if changed.length > 0}
-								<Button type="button" variant="ghost" disabled={settings.working === 'profile'} onclick={discardChanges}>Discard</Button>
-							{/if}
-							<UnavailableButton type="submit" disabled={settings.busy} unavailable={changed.length > 0 ? undefined : NO_CHANGES}>
-								{#if settings.working === 'profile'}<Busy>Saving</Busy>{:else}Save changes{/if}
-							</UnavailableButton>
-						</div>
-					</form>
-				</div>
-			</section>
+						<LengthCount id="display-name-count" value={draft.displayName} max={DISPLAY_NAME_MAX_LENGTH} />
+						{@render errorIn('displayName')}
+					</div>
+					<div class="flex max-w-md flex-col gap-2">
+						<label for="bio" class="font-medium">Bio</label>
+						<Textarea
+							id="bio"
+							bind:value={() => draft.bio, (typed) => (draft.bio = typed.replace(/[\r\n]+/g, ' '))}
+							maxlength={BIO_MAX_LENGTH}
+							rows={2}
+							class="min-h-0 resize-none"
+							aria-describedby="bio-count bio-error"
+							aria-invalid={settings.errors.bio ? true : undefined}
+							onkeydown={(event) => {
+								if (event.key === 'Enter') {
+									event.preventDefault();
+									event.currentTarget.form?.requestSubmit();
+								}
+							}}
+						/>
+						<LengthCount id="bio-count" value={draft.bio} max={BIO_MAX_LENGTH} />
+						{@render errorIn('bio')}
+					</div>
+					<div class="flex max-w-md flex-col gap-2">
+						<label for="website" class="font-medium">Website</label>
+						<Input
+							id="website"
+							inputmode="url"
+							bind:value={draft.website}
+							maxlength={WEBSITE_MAX_LENGTH}
+							placeholder="example.com"
+							autocomplete="url"
+							autocapitalize="none"
+							spellcheck={false}
+							aria-describedby="website-error"
+							aria-invalid={settings.errors.website ? true : undefined}
+						/>
+						{@render errorIn('website')}
+					</div>
+					<div class="flex justify-end gap-2 border-t pt-5">
+						{#if changed.length > 0}
+							<Button type="button" variant="ghost" disabled={settings.working === 'profile'} onclick={discardChanges}>Discard</Button>
+						{/if}
+						<UnavailableButton type="submit" disabled={settings.busy} unavailable={changed.length > 0 ? undefined : NO_CHANGES}>
+							{#if settings.working === 'profile'}<Busy>Saving</Busy>{:else}Save changes{/if}
+						</UnavailableButton>
+					</div>
+				</form>
+			</SettingsSection>
 
-			<section aria-labelledby="signing-in" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="signing-in" class={PANEL_TITLE}>Signing in</h2></div>
-				<div class={PAGE_PANEL_BODY}>
-					{#each settings.identities as identity (identity.provider)}
-						<div class={ROW}>
-							<div class="flex items-center gap-3">
-								<SignInWayIcon way={identity.provider} />
-								<div class="flex flex-col">
-									<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
-									{#if identity.email}<span class="text-fg-muted text-xs">{identity.email}</span>{/if}
-								</div>
+			<SettingsSection id="signing-in" title="Signing in">
+				{#each settings.identities as identity (identity.provider)}
+					<div class={ROW}>
+						<div class="flex items-center gap-3">
+							<SignInWayIcon way={identity.provider} />
+							<div class="flex flex-col">
+								<span class="font-medium">{PROVIDER_NAMES[identity.provider] ?? identity.provider}</span>
+								{#if identity.email}<span class="text-fg-muted text-xs">{identity.email}</span>{/if}
 							</div>
-							{#if settings.current?.kind === 'identity' && settings.current.provider === identity.provider}
-								<span class={TAG}>{SIGNED_IN_HERE}</span>
-							{/if}
+						</div>
+						{#if settings.current?.kind === 'identity' && settings.current.provider === identity.provider}
+							<span class={TAG}>{SIGNED_IN_HERE}</span>
+						{/if}
+					</div>
+				{/each}
+				<div class="flex flex-col gap-3 border-t pt-5">
+					<div class={ROW}>
+						<div class="flex items-center gap-3">
+							<SignInWayIcon way="passkey" />
+							<div class="flex flex-col">
+								<span class="font-medium">Passkeys</span>
+								<span class="text-fg-muted text-xs">Sign in with a fingerprint, face scan or device PIN.</span>
+							</div>
+						</div>
+						<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>
+							{#if settings.working === 'addPasskey'}<Busy>Adding</Busy>{:else}Add a passkey{/if}
+						</Button>
+					</div>
+					{#each settings.passkeys as passkey (passkey.id)}
+						<div class="{ROW} pl-8">
+							<div class="flex flex-col">
+								<span>{passkey.friendly_name ?? 'Passkey'}</span>
+								<span class="text-fg-muted text-xs">
+									Added {DATE.format(new Date(passkey.created_at))}{#if passkey.last_used_at}, last used {DATE.format(new Date(passkey.last_used_at))}{/if}
+								</span>
+							</div>
+							<div class="flex items-center gap-2">
+								{#if settings.current?.kind === 'passkey' && settings.current.passkeyId === passkey.id}
+									<span class={TAG}>{SIGNED_IN_HERE}</span>
+								{/if}
+								<Button variant="ghost" size="sm" disabled={settings.busy} onclick={() => void settings?.removePasskey(passkey.id)}>
+									{#if settings.working === `removePasskey:${passkey.id}`}<Busy>Removing</Busy>{:else}Remove{/if}
+								</Button>
+							</div>
 						</div>
 					{/each}
-					<div class="flex flex-col gap-3 border-t pt-5">
-						<div class={ROW}>
-							<div class="flex items-center gap-3">
-								<SignInWayIcon way="passkey" />
-								<div class="flex flex-col">
-									<span class="font-medium">Passkeys</span>
-									<span class="text-fg-muted text-xs">Sign in with a fingerprint, face scan or device PIN.</span>
-								</div>
-							</div>
-							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.addPasskey()}>
-								{#if settings.working === 'addPasskey'}<Busy>Adding</Busy>{:else}Add a passkey{/if}
+					{@render errorIn('passkeys')}
+				</div>
+				<div class="flex flex-col gap-4 border-t pt-5">
+					<div class={ROW}>
+						<div class="flex flex-col">
+							<span class="flex items-center gap-2 font-medium">
+								Two-factor authentication
+								{#if settings.twoFactorId}<span class={TAG}>On</span>{/if}
+							</span>
+							<span class="text-fg-muted text-xs">Require a code from an authenticator app to sign in.</span>
+						</div>
+						{#if settings.twoFactorId}
+							<Button id={TWO_FACTOR_BUTTON_ID} variant="outline" size="sm" disabled={settings.busy} onclick={() => (turningOffTwoFactor = true)}>Turn off</Button>
+						{:else if !settings.enrollment}
+							<Button id={TWO_FACTOR_BUTTON_ID} variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.startTwoFactor()}>
+								{#if settings.working === 'twoFactor'}<Busy>Starting</Busy>{:else}Turn on{/if}
 							</Button>
-						</div>
-						{#each settings.passkeys as passkey (passkey.id)}
-							<div class="{ROW} pl-8">
-								<div class="flex flex-col">
-									<span>{passkey.friendly_name ?? 'Passkey'}</span>
-									<span class="text-fg-muted text-xs">
-										Added {DATE.format(new Date(passkey.created_at))}{#if passkey.last_used_at}, last used {DATE.format(new Date(passkey.last_used_at))}{/if}
-									</span>
-								</div>
-								<div class="flex items-center gap-2">
-									{#if settings.current?.kind === 'passkey' && settings.current.passkeyId === passkey.id}
-										<span class={TAG}>{SIGNED_IN_HERE}</span>
-									{/if}
-									<Button variant="ghost" size="sm" disabled={settings.busy} onclick={() => void settings?.removePasskey(passkey.id)}>
-										{#if settings.working === `removePasskey:${passkey.id}`}<Busy>Removing</Busy>{:else}Remove{/if}
-									</Button>
-								</div>
-							</div>
-						{/each}
-						{@render errorIn('passkeys')}
-					</div>
-					<div class="flex flex-col gap-4 border-t pt-5">
-						<div class={ROW}>
-							<div class="flex flex-col">
-								<span class="flex items-center gap-2 font-medium">
-									Two-factor authentication
-									{#if settings.twoFactorId}<span class={TAG}>On</span>{/if}
-								</span>
-								<span class="text-fg-muted text-xs">Require a code from an authenticator app to sign in.</span>
-							</div>
-							{#if settings.twoFactorId}
-								<Button id={TWO_FACTOR_BUTTON_ID} variant="outline" size="sm" disabled={settings.busy} onclick={() => (turningOffTwoFactor = true)}>Turn off</Button>
-							{:else if !settings.enrollment}
-								<Button id={TWO_FACTOR_BUTTON_ID} variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.startTwoFactor()}>
-									{#if settings.working === 'twoFactor'}<Busy>Starting</Busy>{:else}Turn on{/if}
-								</Button>
-							{/if}
-						</div>
-						{#if settings.enrollment}
-							{@const enrollment = settings.enrollment}
-							<form class="flex flex-col gap-3" onsubmit={(event) => void confirmTwoFactor(event)}>
-								<p>Scan this code with your authenticator app, or enter the key below. Then enter the code the app shows.</p>
-								<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
-								<div class="flex max-w-md flex-col gap-1.5">
-									<label for="two-factor-key" class="text-sm font-medium">Key</label>
-									<InputGroup.Root>
-										<InputGroup.Input id="two-factor-key" value={enrollment.secret} readonly class="font-mono" onfocus={(event) => event.currentTarget.select()} />
-										<InputGroup.Addon align="inline-end">
-											<Tooltip.Root>
-												<Tooltip.Trigger>
-													{#snippet child({ props })}
-														<InputGroup.Button {...props} aria-label="Copy key" size="icon-xs" onclick={() => void copyKey(enrollment.secret)}><CopyIcon /></InputGroup.Button>
-													{/snippet}
-												</Tooltip.Trigger>
-												<Tooltip.Content>Copy key</Tooltip.Content>
-											</Tooltip.Root>
-										</InputGroup.Addon>
-									</InputGroup.Root>
-								</div>
-								<div class="flex max-w-md flex-col gap-1.5">
-									<label for="two-factor-code" class="text-sm font-medium">Code from your app</label>
-									<div class="flex gap-2">
-										<Input
-											id="two-factor-code"
-											bind:value={twoFactorCode}
-											inputmode="numeric"
-											autocomplete="one-time-code"
-											required
-											aria-describedby="twoFactor-error"
-											aria-invalid={settings.errors.twoFactor ? true : undefined}
-										/>
-										<Button type="submit" disabled={settings.busy}>
-											{#if settings.working === 'twoFactor'}<Busy>Turning on</Busy>{:else}Turn on{/if}
-										</Button>
-										<Button type="button" variant="ghost" onclick={cancelTwoFactor}>Cancel</Button>
-									</div>
-								</div>
-							</form>
 						{/if}
-						{@render errorIn('twoFactor')}
 					</div>
-					<div class="flex flex-col gap-3 border-t pt-5">
-						<div class={ROW}>
-							<div class="flex flex-col">
-								<span class="font-medium">Sessions</span>
-								<span class="text-fg-muted text-xs">Sign out of every other browser and device. This can take up to an hour.</span>
+					{#if settings.enrollment}
+						{@const enrollment = settings.enrollment}
+						<form class="flex flex-col gap-3" onsubmit={(event) => void confirmTwoFactor(event)}>
+							<p>Scan this code with your authenticator app, or enter the key below. Then enter the code the app shows.</p>
+							<img src={enrollment.qrCode} alt="QR code to add {SITE.name} to an authenticator app" class="bg-scan-plate size-40 rounded-md p-2" />
+							<div class="flex max-w-md flex-col gap-1.5">
+								<label for="two-factor-key" class="text-sm font-medium">Key</label>
+								<InputGroup.Root>
+									<InputGroup.Input id="two-factor-key" value={enrollment.secret} readonly class="font-mono" onfocus={(event) => event.currentTarget.select()} />
+									<InputGroup.Addon align="inline-end">
+										<Tooltip.Root>
+											<Tooltip.Trigger>
+												{#snippet child({ props })}
+													<InputGroup.Button {...props} aria-label="Copy key" size="icon-xs" onclick={() => void copyKey(enrollment.secret)}><CopyIcon /></InputGroup.Button>
+												{/snippet}
+											</Tooltip.Trigger>
+											<Tooltip.Content>Copy key</Tooltip.Content>
+										</Tooltip.Root>
+									</InputGroup.Addon>
+								</InputGroup.Root>
 							</div>
-							<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.signOutOthers()}>
-								{#if settings.working === 'sessions'}<Busy>Signing out</Busy>{:else}Sign out other sessions{/if}
-							</Button>
-						</div>
-						{@render errorIn('sessions')}
-					</div>
-				</div>
-			</section>
-
-			<section aria-labelledby="billing" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="billing" class={PANEL_TITLE}>Plan and billing</h2></div>
-				<div class={PAGE_PANEL_BODY}>
-					{#if client}
-						<PlanCodes {client} accountId={account.id} />
+							<div class="flex max-w-md flex-col gap-1.5">
+								<label for="two-factor-code" class="text-sm font-medium">Code from your app</label>
+								<div class="flex gap-2">
+									<Input
+										id="two-factor-code"
+										bind:value={twoFactorCode}
+										inputmode="numeric"
+										autocomplete="one-time-code"
+										required
+										aria-describedby="twoFactor-error"
+										aria-invalid={settings.errors.twoFactor ? true : undefined}
+									/>
+									<Button type="submit" disabled={settings.busy}>
+										{#if settings.working === 'twoFactor'}<Busy>Turning on</Busy>{:else}Turn on{/if}
+									</Button>
+									<Button type="button" variant="ghost" onclick={cancelTwoFactor}>Cancel</Button>
+								</div>
+							</div>
+						</form>
 					{/if}
+					{@render errorIn('twoFactor')}
 				</div>
-			</section>
+				<div class="flex flex-col gap-3 border-t pt-5">
+					<div class={ROW}>
+						<div class="flex flex-col">
+							<span class="font-medium">Sessions</span>
+							<span class="text-fg-muted text-xs">Sign out of every other browser and device. This can take up to an hour.</span>
+						</div>
+						<Button variant="outline" size="sm" disabled={settings.busy} onclick={() => void settings?.signOutOthers()}>
+							{#if settings.working === 'sessions'}<Busy>Signing out</Busy>{:else}Sign out other sessions{/if}
+						</Button>
+					</div>
+					{@render errorIn('sessions')}
+				</div>
+			</SettingsSection>
 
-			<section aria-labelledby="data" class={PAGE_PANEL}>
-				<div class={PAGE_PANEL_HEADER}><h2 id="data" class={PANEL_TITLE}>Your data</h2></div>
-				<div class={PAGE_PANEL_BODY}>
+			<SettingsSection id="billing" title="Plan and billing">
+				{#if client}
+					<PlanCodes {client} accountId={account.id} />
+				{/if}
+			</SettingsSection>
+
+			<SettingsSection id="data" title="Your data">
 				<AccountData {exporting} {deleting} onexport={() => void exportEverything()} ondelete={() => void deleteEverything()} />
-				</div>
-			</section>
+			</SettingsSection>
 		</div>
 	</div>
 

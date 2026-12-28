@@ -236,6 +236,7 @@ import {
 	homeMagnification,
 	isFitted,
 	leastMagnification,
+	openingView,
 	type Point,
 	pixelsPerMeter,
 	screenToWorld,
@@ -243,7 +244,6 @@ import {
 	type Viewport,
 	viewAbout,
 	viewAcross,
-	viewOf,
 	withinBounds,
 	worldToScreen,
 	zoomAt,
@@ -4324,7 +4324,7 @@ export class Editor {
 		this.#landUnseen = false;
 		const land = landInView(scene);
 		if (land && this.view === this.#home)
-			this.#home = this.view = viewOf(land, this.bounds, viewport);
+			this.#home = this.view = openingView(land, this.bounds, viewport);
 		this.bringNamesInReach();
 	}
 

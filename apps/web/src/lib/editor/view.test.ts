@@ -16,7 +16,9 @@ import {
 	fittedView,
 	isFitted,
 	leastMagnification,
+	legendCovered,
 	mostMagnification,
+	openingView,
 	panBy,
 	pixelsPerMeter,
 	screenToWorld,
@@ -188,6 +190,27 @@ describe('view', () => {
 				{ widthPx: 0, heightPx: 0 },
 			])
 				expect(fittedView(WORLD, canvas)).toEqual(centeredView(WORLD));
+		});
+
+		it('opens a world with all of its land in view and its legend clear of the zoom’s card', () => {
+			const landShare = fc.double({ min: 0.2, max: 1, noNaN: true });
+			fc.assert(
+				fc.property(covered, landShare, (canvas, share) => {
+					const land = {
+						minX: WORLD.minX * share,
+						minY: WORLD.minY * share,
+						maxX: WORLD.maxX * share,
+						maxY: WORLD.maxY * share,
+					};
+					const view = openingView(land, WORLD, canvas);
+					const at = (x: number, y: number) => worldToScreen({ x, y }, view, WORLD, canvas);
+					expect(legendCovered(at(WORLD.maxX, WORLD.maxY), canvas)).toBe(false);
+					expect(at(land.minX, land.minY).x).toBeGreaterThanOrEqual(-NEAR_PX);
+					expect(at(land.minX, land.minY).y).toBeGreaterThanOrEqual(-NEAR_PX);
+					expect(at(land.maxX, land.maxY).x).toBeLessThanOrEqual(clearOf(canvas).widthPx + NEAR_PX);
+					expect(at(land.maxX, land.maxY).y).toBeLessThanOrEqual(canvas.heightPx + NEAR_PX);
+				}),
+			);
 		});
 
 		it('centers a point in the clear part, and zooming there keeps it in place', () => {

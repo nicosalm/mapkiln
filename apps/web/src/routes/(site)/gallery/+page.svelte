@@ -41,7 +41,7 @@
 				notify.error('Could not change the visibility', { description: TRY_AGAIN });
 				return;
 			}
-			notify.success(`${name} is now ${VISIBILITY_LABELS[visibility].toLowerCase()}`);
+			notify.success(`${name}’s visibility is now ${VISIBILITY_LABELS[visibility]}`);
 			await invalidateAll();
 		};
 	}

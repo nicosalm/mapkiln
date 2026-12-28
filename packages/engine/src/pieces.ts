@@ -1,5 +1,5 @@
 // Pieces (PLAN D161): what people stand on the map and move about on it, a party, an army, a
-// dragon. A piece changes nothing else: no name gives way to one and nothing is derived from
+// monster. A piece changes nothing else: no name gives way to one and nothing is derived from
 // one, so moving it costs the map nothing but its own drawing. It stands where it was put, on the
 // ground as the derive made it and clear of the pieces beside it, with its name under its foot.
 import {

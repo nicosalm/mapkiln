@@ -18,6 +18,14 @@ describe('the badges a profile has earned', () => {
 		]);
 	});
 
+	it('say how far each has come, and what the next level takes until there is none', () => {
+		const earned = earnedBadges({ karma: 397, listed: 30, favorite: 0, coeditors: 0 });
+		expect(earned.map(({ progress }) => progress)).toEqual([
+			{ count: 397, next: BADGES.karma.levels[3].threshold, unit: 'karma' },
+			{ count: 30, unit: 'worlds' },
+		]);
+	});
+
 	it('rise through every level in order of their thresholds', () => {
 		for (const kind of BADGE_KINDS) {
 			const thresholds = Object.values(BADGES[kind].levels).map((level) => level.threshold);

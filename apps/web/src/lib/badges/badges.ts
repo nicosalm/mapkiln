@@ -16,12 +16,11 @@ interface Level {
 
 interface Kind {
 	levels: Record<BadgeLevel, Level>;
-	/** How a level is earned, as its tooltip says it. */
-	earnedBy: (threshold: number) => string;
+	/** What its figures count. It is never one alone: a next level takes three or more, and the highest at least ten. */
+	unit: string;
+	/** What earns it, as its tooltip says it. */
+	earnedBy: string;
 }
-
-const count = (n: number, one: string, many: string) =>
-	`${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 export const BADGES: Record<BadgeKind, Kind> = {
 	karma: {
@@ -31,7 +30,8 @@ export const BADGES: Record<BadgeKind, Kind> = {
 			3: { name: 'Blaze', threshold: 500 },
 			4: { name: 'Kiln', threshold: 1000 },
 		},
-		earnedBy: (n) => `${count(n, 'karma', 'karma')} from the votes on listed worlds`,
+		unit: 'karma',
+		earnedBy: 'Votes on all listed worlds',
 	},
 	listed: {
 		levels: {
@@ -40,7 +40,8 @@ export const BADGES: Record<BadgeKind, Kind> = {
 			3: { name: 'Continent', threshold: 15 },
 			4: { name: 'Atlas', threshold: 30 },
 		},
-		earnedBy: (n) => `${count(n, 'world', 'worlds')} listed in the gallery`,
+		unit: 'worlds',
+		earnedBy: 'Worlds listed in the gallery',
 	},
 	favorite: {
 		levels: {
@@ -49,7 +50,8 @@ export const BADGES: Record<BadgeKind, Kind> = {
 			3: { name: 'Gilded', threshold: 100 },
 			4: { name: 'Masterwork', threshold: 250 },
 		},
-		earnedBy: (n) => `A listed world with ${count(n, 'vote', 'votes')}`,
+		unit: 'votes',
+		earnedBy: 'Votes on the most voted world',
 	},
 	coeditors: {
 		levels: {
@@ -58,7 +60,8 @@ export const BADGES: Record<BadgeKind, Kind> = {
 			3: { name: 'Crew', threshold: 5 },
 			4: { name: 'Guild', threshold: 10 },
 		},
-		earnedBy: (n) => `Edited listed worlds with ${count(n, 'other person', 'other people')}`,
+		unit: 'co-editors',
+		earnedBy: 'Other editors of listed worlds',
 	},
 };
 
@@ -68,6 +71,13 @@ const PICTURES = import.meta.glob<string>('../assets/badges/*.png', {
 	import: 'default',
 });
 
+/** How far a badge has come: the count its kind is measured by, and what the next level takes, if there is one. */
+export interface BadgeProgress {
+	count: number;
+	next?: number;
+	unit: string;
+}
+
 export interface Badge {
 	kind: BadgeKind | 'founder';
 	/** None on a badge of one level only. */
@@ -75,17 +85,21 @@ export interface Badge {
 	name: string;
 	earnedBy: string;
 	picture: string;
+	/** None on a badge that counts nothing. */
+	progress?: BadgeProgress;
 }
 
-export function badgeOf(kind: BadgeKind, level: BadgeLevel): Badge {
-	const { levels, earnedBy } = BADGES[kind];
-	const picture = pictureOf(`${kind}-${level}`);
+/** The badge of a kind at the level a count has reached. */
+export function badgeOf(kind: BadgeKind, level: BadgeLevel, count: number): Badge {
+	const { levels, unit, earnedBy } = BADGES[kind];
+	const next = BADGE_LEVELS.find((higher) => higher > level);
 	return {
 		kind,
 		level,
 		name: levels[level].name,
-		earnedBy: earnedBy(levels[level].threshold),
-		picture,
+		earnedBy,
+		picture: pictureOf(`${kind}-${level}`),
+		progress: { count, unit, ...(next ? { next: levels[next].threshold } : {}) },
 	};
 }
 
@@ -113,6 +127,6 @@ export function earnedBadges(counts: BadgeCounts): Badge[] {
 			(level) => counts[kind] >= BADGES[kind].levels[level].threshold,
 		);
 		const level = reached.at(-1);
-		return level ? [badgeOf(kind, level)] : [];
+		return level ? [badgeOf(kind, level, counts[kind])] : [];
 	});
 }

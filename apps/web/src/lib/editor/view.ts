@@ -49,17 +49,28 @@ export function clearOf({ widthPx, heightPx, coveredPx = 0 }: Viewport): Viewpor
 }
 
 /**
+ * Whether the zoom's card covers the legend a world has at its corner: with the corner under the
+ * card, or past the canvas's edge by less than the card reaches in from it.
+ */
+export function legendCovered(corner: Point, { widthPx, heightPx }: Viewport): boolean {
+	return (
+		Math.abs(corner.x - widthPx) < ZOOM_CARD_REACH.widthPx &&
+		Math.abs(corner.y - heightPx) < ZOOM_CARD_REACH.heightPx
+	);
+}
+
+/**
  * The part of the canvas a whole world is fitted in: beside an open panel, and above the zoom's card
  * where that would cover the world's corner, which is where its legend is drawn.
  */
 function clearToFit(world: Bounds, viewport: Viewport): Viewport {
 	const clear = clearOf(viewport);
 	const ppm = fitPixelsPerMeter(world, clear);
-	const rightPx = (clear.widthPx + (world.maxX - world.minX) * ppm) / 2;
-	const bottomPx = (clear.heightPx + (world.maxY - world.minY) * ppm) / 2;
-	const covered =
-		rightPx > viewport.widthPx - ZOOM_CARD_REACH.widthPx &&
-		bottomPx > viewport.heightPx - ZOOM_CARD_REACH.heightPx;
+	const corner = {
+		x: (clear.widthPx + (world.maxX - world.minX) * ppm) / 2,
+		y: (clear.heightPx + (world.maxY - world.minY) * ppm) / 2,
+	};
+	const covered = legendCovered(corner, viewport);
 	const heightPx = clear.heightPx - ZOOM_CARD_REACH.heightPx;
 	return covered && heightPx >= clear.heightPx * LEAST_CLEAR_SHARE ? { ...clear, heightPx } : clear;
 }
@@ -128,6 +139,16 @@ export function fittedView(world: Bounds, viewport: Viewport): View {
 		},
 		world,
 	);
+}
+
+/**
+ * The view a world opens in, on its land: as large as fits, or the whole world where that would
+ * leave its legend under the zoom's card (PLAN D157).
+ */
+export function openingView(land: Bounds, world: Bounds, viewport: Viewport): View {
+	const view = viewOf(land, world, viewport);
+	const corner = worldToScreen({ x: world.maxX, y: world.maxY }, view, world, viewport);
+	return legendCovered(corner, viewport) ? fittedView(world, viewport) : view;
 }
 
 /** Two views this close, as a share of the magnification or of the world's width, look the same. */

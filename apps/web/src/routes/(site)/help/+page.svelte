@@ -235,7 +235,7 @@
 		</p>
 		<p>Everyone in a world sees each change as it is made, and where the others are pointing.</p>
 		<p>
-			Set Visibility to Link to let anyone with the link view the world and its descriptions, even without an account.
+			Set Visibility to Public link to let anyone with the link view the world and its descriptions, even without an account.
 			Set it to Gallery to list the world in the <a href="/gallery">gallery</a> as well.
 		</p>
 		<p>The people you invite can view or edit for free.</p>
