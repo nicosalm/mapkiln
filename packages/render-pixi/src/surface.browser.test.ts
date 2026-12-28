@@ -1192,6 +1192,44 @@ describe('the surface shader', () => {
 		);
 	});
 
+	it('freezes and thaws water that is already drawn', async () => {
+		const plain = look(0);
+		const terrain: TerrainLook = { ...plain, ice: { ...plain.ice, opacity: 0.9, below: 0.45 } };
+		const app = new Application();
+		await app.init({ width: SIZE, height: SIZE, preference: 'webgl', backgroundAlpha: 0 });
+		const surface = new SurfaceRenderer();
+		surface.setLook(terrain, CELL_M, palette);
+		surface.setClimate(tropics, CELL_M);
+		const open = surface.setSea(sea, CELL_M);
+		if (!open) throw new Error('a sea floor draws a quad');
+		surface.setCellPixels(PIXELS_PER_CELL);
+		const cellPx = (sea.cellM / CELL_M) * PIXELS_PER_CELL;
+		open.position.set(sea.originI * cellPx, sea.originJ * cellPx);
+		open.scale.set(sea.width * cellPx, sea.height * cellPx);
+		const { mesh, release } = surface.draw(tile('island'));
+		mesh.scale.set(PIXELS_PER_CELL);
+		app.stage.addChild(open, mesh);
+		const bounds = { minX: 0, minY: 0, maxX: TILE_M, maxY: TILE_M };
+		const offShore = (row: number, column: number) => !onIslandShore(row, column);
+		for (const climate of [tropics, tundra, tropics]) {
+			surface.setClimate(climate, CELL_M);
+			mesh.visible = true;
+			app.render();
+			const island = reference(terrain, 'island', climate);
+			expect(compare(readPixels(app), island, 0, offShore).worst).toBeLessThanOrEqual(
+				TOLERANCE * 2,
+			);
+			mesh.visible = false;
+			app.render();
+			const source = groundSource([], sea, climate);
+			const alone = surfaceRaster(source, terrain, colors, bounds, SIZE, SIZE);
+			expect(compare(readPixels(app), alone, 0).worst).toBeLessThanOrEqual(TOLERANCE * 2);
+		}
+		release();
+		surface.destroy();
+		app.destroy(true);
+	});
+
 	it('lays the print’s grain where the reference does', async () => {
 		const plain = look(0);
 		const textured: TerrainLook = { ...plain, grain: { strength: 0.25, sizeM: CELL_M * 3 } };

@@ -1971,7 +1971,6 @@ A code review and a cleanup pass over everything since the last push, 13 commits
 4. **Friends testing it** (PLAN §8): Nico's friends try the tool, in place of formal checkpoints.
 5. **Catalogued for later** (DEFERRED, ideas of 2026-11-25): a globe to place and size the map on, fog of war, and the world's edges made clean, with handles to resize them.
 6. **From Nico, before launch:** the About page, which is still a red note, and a new recording for the landing page on a phone, which shows the editor's old bar.
-7. **Sea ice drawn as broken plates**, which Nico picked on 2026-12-27: loose floes near open water, and a cracked sheet farther in. Frozen sea is a blurred cloud today, and floes are soft blobs. Ice on a river stays whole. Its trial is in the reference alone, and is not in the repo.
 
 ## Known notes
 
@@ -2532,7 +2531,11 @@ Nico asked whether anything about the water should change. The sea, lakes, coast
 
 **Tests:** at least half of a river of middling width is water in any style that draws banks in solid ink, which failed before.
 
-**Left for the next session:** sea ice drawn as broken plates, which Nico picked from renders beside today's (Next up).
+**Sea ice stays as it was.** Nico picked broken plates from renders, with loose floes near open water and a cracked sheet farther in. They were built on 2026-12-28. Once he saw them in the app, he preferred the soft sheet and its round floes.
+
+**Ice is left out of the shaders of maps too warm to have any** (`ICY`, as `INKED` and `WORKED` are), because code that never runs still costs every pixel. A frame at 4× on such a map takes 6.2 ms, from 6.6. At 1×, and on a frozen map, it takes as long as before (Apple M1 Pro, two rounds by turns). A program is now made when something is first drawn with it.
+
+**Tests for that:** water that is already drawn freezes and thaws with the climate, on a tile and on the open sea.
 
 ## Pieces drawn in pixels (2026-12-27)
 

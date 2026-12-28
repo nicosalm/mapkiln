@@ -199,7 +199,6 @@ uniform float uGrainCells;
 uniform vec3 uGrainLayers;
 uniform sampler2D uClimate;
 uniform vec4 uClimateFrame;
-uniform float uColdest;
 uniform vec4 uIce;
 uniform float uIceBelow;
 uniform vec2 uPatchLayers;
@@ -402,12 +401,9 @@ float iceField(vec2 cell) {
 }
 
 // The ice at a point of water. x: how much lies there; y: the dark line its edge lays on the
-// water beside it; z: the rim along its edge, above zero in shade and below zero lit. The
-// climate is read only on a map cold enough somewhere to have any ice, which is the same for
-// every pixel of a frame.
+// water beside it; z: the rim along its edge, above zero in shade and below zero lit.
 vec3 frozen(vec2 cell, float pixelCells) {
 	float belt = ${float(ICE.wander * ICE.reach)};
-	if (uIce.a <= 0.0 || uColdest > uIceBelow + belt) return vec3(0.0);
 	float colder = uIceBelow - warmthBySea(cell);
 	if (colder < -belt) return vec3(0.0);
 	float wander = iceWander(cell);
@@ -792,7 +788,7 @@ vec2 joined(float a, float b, float round) {
 // each 0 to 1.
 vec3 waterColor(float depth, vec2 cell, float pixelCells, float offshore, float across, vec2 toLand, vec2 own) {
 	vec3 color = waterTone(cell, depth);
-	vec3 ice = frozen(cell, pixelCells);
+	vec3 ice = ICY ? frozen(cell, pixelCells) : vec3(0.0);
 	if (min(offshore, across) >= uCoastWidthCells) return withIce(color, ice, 0.0);
 	float span = length(toLand) * length(uLight.xy);
 	float shaded = span > 0.0 ? dot(toLand, uLight.xy) / span : 0.0;
@@ -1270,7 +1266,7 @@ void main() {
 	pixelSpan = pixelCells;
 	vec3 water = withIce(
 		waterTone(cell, depthTone(cell, pixelCells)),
-		frozen(cell, pixelCells),
+		ICY ? frozen(cell, pixelCells) : vec3(0.0),
 		0.0
 	);
 	float speck = speckAt(cell);
@@ -1282,22 +1278,31 @@ void main() {
 interface Drawing {
 	/** The inked surface (PLAN D129). */
 	inked: boolean;
+	/** Ice, on a map that is cold enough somewhere to have any. */
+	icy: boolean;
 	/** Farmland and dunes. */
-	worked?: boolean;
+	worked: boolean;
 }
 
 /**
  * A shader's text with the code for some of what a surface may hold, or without it. A branch on a
  * uniform costs every pixel even where it is not taken. On the heavy world Atlas's frame took
  * 13.2 ms at 2× with the inked code in it, where it took 11.5 without. Farmland and dunes in every
- * tile's program took nearly 3 ms more at 1×, on a world with neither.
+ * tile's program took nearly 3 ms more at 1×, on a world with neither. Ice took 0.4 ms more at 4×, on
+ * a world with none.
  */
-function made(source: string, { inked, worked = false }: Drawing): string {
+function made(source: string, { inked, icy, worked }: Drawing): string {
 	return source.replace(
 		'precision highp float;',
-		`precision highp float;\n#define INKED ${inked}\n#define WORKED ${worked}`,
+		`precision highp float;\n#define INKED ${inked}\n#define ICY ${icy}\n#define WORKED ${worked}`,
 	);
 }
+
+/** The shaders of a tile and of the open sea. */
+const SOURCES = {
+	surface: { vertex: VERTEX, fragment: FRAGMENT },
+	sea: { vertex: SEA_VERTEX, fragment: SEA_FRAGMENT },
+};
 
 /** Whether a tile holds farmland or dunes, which its cover and its low ground tell by being negative. */
 function isWorked({ canopy, flat }: SurfaceItem): boolean {
@@ -1518,37 +1523,15 @@ interface DrawnTile {
 	own: UniformGroup;
 }
 
-function tileProgram(name: string, drawing: Drawing): GlProgram {
-	return GlProgram.from({ vertex: VERTEX, fragment: made(FRAGMENT, drawing), name });
-}
-
 /** Draws surface items. A few programs, one grid of corners and one set of tones serve every tile. */
 export class SurfaceRenderer {
-	/** The tiles' programs, for ground with farmland or dunes and for ground with neither, inked or not; each is compiled when first drawn with. */
-	private readonly programs = {
-		print: {
-			plain: tileProgram('surface', { inked: false }),
-			worked: tileProgram('surface-worked', { inked: false, worked: true }),
-		},
-		inked: {
-			plain: tileProgram('surface-inked', { inked: true }),
-			worked: tileProgram('surface-inked-worked', { inked: true, worked: true }),
-		},
-	};
-	private readonly seaPrograms = {
-		print: GlProgram.from({
-			vertex: SEA_VERTEX,
-			fragment: made(SEA_FRAGMENT, { inked: false }),
-			name: 'sea',
-		}),
-		inked: GlProgram.from({
-			vertex: SEA_VERTEX,
-			fragment: made(SEA_FRAGMENT, { inked: true }),
-			name: 'sea-inked',
-		}),
-	};
-	/** Whether the look is inked: which of each program the tiles and the sea are drawn with. */
-	private inkedLook = false;
+	/** The programs made so far, by name. Each is made and compiled when something is first drawn with it. */
+	private readonly programs = new Map<string, GlProgram>();
+	/** What the look and the climate have every program draw. */
+	private drawing = { inked: false, icy: false };
+	/** The warmest that water with ice on it can be in this look, and the coldest it is by the sea anywhere on the map. */
+	private iceUpTo = Number.NEGATIVE_INFINITY;
+	private coldest = TEMPERATE;
 	/** The corners of a tile's grid: every tile's triangles pick among these. */
 	private readonly corners: Buffer;
 	/** How far a meter of height lifts ground up the page, in cells. */
@@ -1700,7 +1683,6 @@ export class SurfaceRenderer {
 		uSeaQuad: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 		uClimateFrame: { value: new Float32Array([0, 0, 1, 1]), type: 'vec4<f32>' },
 		uCoolingPerM: { value: 0, type: 'f32' },
-		uColdest: { value: TEMPERATE, type: 'f32' },
 	});
 	/** The open sea under the tiles; absent while the scene has no sea floor. */
 	private seaMesh: Mesh<Geometry, Shader> | undefined;
@@ -1774,6 +1756,9 @@ export class SurfaceRenderer {
 		uniforms.uDunesHot.set(rgb(palette[dunes.hot]));
 		uniforms.uDunesShape.set([dunes.lengthM / cellM, dunes.relief, dunes.wind.x, dunes.wind.y]);
 		this.setInked(look.inked, cellM, palette);
+		this.iceUpTo =
+			look.ice.opacity > 0 ? look.ice.below + ICE.wander * ICE.reach : Number.NEGATIVE_INFINITY;
+		this.setDrawing(Boolean(look.inked));
 		this.texture = {
 			wander: look.water.wander,
 			wanderCells: look.water.wanderM / cellM,
@@ -1854,11 +1839,28 @@ export class SurfaceRenderer {
 		uniforms.uWaterStrokeRate = waterStrokeRate(paint, pixelM);
 	}
 
-	private programFor(worked: boolean): GlProgram {
-		const { plain, worked: withWorked } = this.inkedLook
-			? this.programs.inked
-			: this.programs.print;
-		return worked ? withWorked : plain;
+	/** The program for a tile, which may hold farmland or dunes, or for the open sea. */
+	private programFor(kind: keyof typeof SOURCES, worked = false): GlProgram {
+		const { inked, icy } = this.drawing;
+		const name = `${kind}${inked ? '-inked' : ''}${icy ? '-icy' : ''}${worked ? '-worked' : ''}`;
+		let program = this.programs.get(name);
+		if (!program) {
+			const { vertex, fragment } = SOURCES[kind];
+			program = GlProgram.from({ vertex, fragment: made(fragment, { inked, icy, worked }), name });
+			this.programs.set(name, program);
+		}
+		return program;
+	}
+
+	/** Has every tile and the sea drawn with the programs that the look and the climate call for. */
+	private setDrawing(inked = this.drawing.inked): void {
+		const icy = this.coldest <= this.iceUpTo;
+		if (inked === this.drawing.inked && icy === this.drawing.icy) return;
+		this.drawing = { inked, icy };
+		for (const { mesh, worked } of this.tiles) {
+			if (mesh.shader) mesh.shader.glProgram = this.programFor('surface', worked);
+		}
+		if (this.seaMesh?.shader) this.seaMesh.shader.glProgram = this.programFor('sea');
 	}
 
 	/** The inked surface's values, in cells; none where the look is not inked. */
@@ -1869,17 +1871,6 @@ export class SurfaceRenderer {
 	): void {
 		const { uniforms } = this.tones;
 		this.inked = inked ? { look: inked, cellM } : undefined;
-		if (Boolean(inked) !== this.inkedLook) {
-			this.inkedLook = Boolean(inked);
-			for (const { mesh, worked } of this.tiles) {
-				if (mesh.shader) mesh.shader.glProgram = this.programFor(worked);
-			}
-			if (this.seaMesh?.shader) {
-				this.seaMesh.shader.glProgram = this.inkedLook
-					? this.seaPrograms.inked
-					: this.seaPrograms.print;
-			}
-		}
 		if (!inked) return;
 		const cells = (meters: number) => meters / cellM;
 		const { light, outline, hatch, paint } = inked;
@@ -1975,7 +1966,7 @@ export class SurfaceRenderer {
 				? new Mesh({
 						geometry: this.seaQuad,
 						shader: new Shader({
-							glProgram: this.inkedLook ? this.seaPrograms.inked : this.seaPrograms.print,
+							glProgram: this.programFor('sea'),
 							resources: {
 								uSea: this.seaSource,
 								uNoise: this.noise,
@@ -2026,13 +2017,12 @@ export class SurfaceRenderer {
 			}
 			if (this.seaMesh?.shader) this.seaMesh.shader.resources.uClimate = this.climateSource;
 			previous.destroy();
-			// The coldest it is by the sea anywhere: a map with no ice reads no climate for its water.
-			let coldest = TEMPERATE;
+			this.coldest = TEMPERATE;
 			if (climate) {
-				coldest = Number.POSITIVE_INFINITY;
-				for (const warmth of climate.warmth) if (warmth < coldest) coldest = warmth;
+				this.coldest = Number.POSITIVE_INFINITY;
+				for (const warmth of climate.warmth) if (warmth < this.coldest) this.coldest = warmth;
 			}
-			this.frames.uniforms.uColdest = coldest;
+			this.setDrawing();
 		}
 		const { uniforms } = this.frames;
 		uniforms.uCoolingPerM = climate?.coolingPerM ?? 0;
@@ -2160,7 +2150,7 @@ export class SurfaceRenderer {
 		});
 		const worked = isWorked(item);
 		const shader = new Shader({
-			glProgram: this.programFor(worked),
+			glProgram: this.programFor('surface', worked),
 			resources: {
 				uGround: source,
 				uSea: this.seaSource,
@@ -2216,11 +2206,6 @@ export class SurfaceRenderer {
 		this.noRivers.destroy();
 		this.noRealms.destroy();
 		this.noise.destroy();
-		for (const program of [
-			...Object.values(this.programs).flatMap((made) => Object.values(made)),
-			...Object.values(this.seaPrograms),
-		]) {
-			program.destroy();
-		}
+		for (const program of this.programs.values()) program.destroy();
 	}
 }
