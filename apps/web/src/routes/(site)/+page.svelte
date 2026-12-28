@@ -51,9 +51,9 @@
 
 	/** What the climate view shows at each of its latitudes. */
 	const AT_LATITUDE: Record<(typeof CLIMATE_LATITUDES)[number], string> = {
-		5: 'deep green plains, and a river running full through broadleaf forest',
-		30: 'desert, and the same river almost dry',
-		75: 'snow over the land and the trees, the lake frozen and ice on the sea',
+		5: 'forest and full rivers in the Badlands, and desert in the rain shadow of the mountains',
+		30: 'dry grassland in the Badlands, a wider desert beyond the mountains, and rivers running low',
+		75: 'snow over the land and the trees, and sea ice breaking into floes along the coast',
 	};
 	/** Off the tour the climate view opens at its coldest latitude, the last. */
 	const CLIMATE_START = CLIMATE_LATITUDES.length - 1;
@@ -62,7 +62,7 @@
 			id: String(degrees),
 			label: `${degrees}°`,
 			picture: slidePicture(`climate-${degrees}`, scheme, PANEL_SIZES),
-			alt: `The south of Elturon at ${degrees}° north: ${AT_LATITUDE[degrees]}.`,
+			alt: `Ishar and the Badlands at ${degrees}° north: ${AT_LATITUDE[degrees]}.`,
 		})),
 	);
 	const STYLE_NAMES: Record<(typeof SHOWN_STYLES)[number], { name: string; typeface: string }> = {

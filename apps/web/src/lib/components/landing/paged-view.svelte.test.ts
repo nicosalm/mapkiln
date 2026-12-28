@@ -75,6 +75,20 @@ describe('paged view', () => {
 		expect(tour.state.stopped).toBe(true);
 	});
 
+	// Regression: the switch's ground had tighter corners than the stops at its ends, and showed outside them.
+	it('gives the ground of its switch the corners of the stops at its ends', async () => {
+		await render(PagedView, { target: framed(), props });
+		const ground = getComputedStyle(page.getByRole('group', { name: props.name }).element());
+		const [first, , last] = page
+			.getByRole('radio')
+			.elements()
+			.map((stop) => getComputedStyle(stop));
+		expect(ground.borderTopLeftRadius).toBe(first?.borderTopLeftRadius);
+		expect(ground.borderBottomLeftRadius).toBe(first?.borderBottomLeftRadius);
+		expect(ground.borderTopRightRadius).toBe(last?.borderTopRightRadius);
+		expect(ground.borderBottomRightRadius).toBe(last?.borderBottomRightRadius);
+	});
+
 	it.each(['light', DARK_CLASS])('passes axe in the %s theme', async (theme) => {
 		document.documentElement.classList.toggle(DARK_CLASS, theme === DARK_CLASS);
 		await render(PagedView, { target: framed(), props: { ...props, tour: tourStep().step } });
