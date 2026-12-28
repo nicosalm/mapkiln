@@ -32,7 +32,7 @@ export const PREVIEW = {
 	/** The quality a picture is kept at, as its image type. */
 	imageQuality: 0.9,
 	/** Raised when pictures drawn by older code should be drawn again. */
-	version: 6,
+	version: 7,
 } as const;
 
 /** A world's picture in each color scheme: opaque RGBA, row by row from the north-west. */

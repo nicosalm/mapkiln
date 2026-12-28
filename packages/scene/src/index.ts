@@ -54,6 +54,7 @@ export type ColorRole =
 	| 'border'
 	| 'symbol'
 	| 'symbol-halo'
+	| 'route-track'
 	| 'water-ink'
 	| 'river-ink'
 	| 'area-ink'
@@ -429,7 +430,7 @@ export interface LineLook {
 	color: ColorRole;
 	/** How strongly the line is drawn over what lies under it, from 0 to 1. Solid without. */
 	opacity?: number;
-	/** A rim of this color, this wide on either side, laid under the line: it reads on any ground. */
+	/** A rim of this color, this wide on either side, laid under the line: it reads on any ground. Each dash has its own. */
 	rim?: { widthM: number; color: ColorRole };
 	/** Drawn in dashes: how long each is, and the gap after it. A solid line without. */
 	dashM?: readonly [number, number];

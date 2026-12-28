@@ -103,6 +103,7 @@ const light: ResolvedPalette = {
 	border: '#3a2f2a',
 	symbol: '#23262b',
 	'symbol-halo': '#fdf6e3',
+	'route-track': '#d8d8d4',
 	'water-ink': '#3c5566',
 	'river-ink': '#3c5566',
 	'area-ink': '#4a4e55',
@@ -1551,7 +1552,8 @@ describe('lines over the surface', () => {
 		renderer.setOverlay({}, overlayStyle);
 	});
 
-	it('are drawn in the dashes the scene cuts, on a rim that runs unbroken under them', async () => {
+	// Regression: the rim ran unbroken under the dashes, so a trail looked like a white stripe.
+	it('are drawn in the dashes the scene cuts, and the land shows between them', async () => {
 		// A dash and a gap, twice over, across the view from its west edge.
 		const DASH_M = HALF_VIEW_M / 2;
 		const dashed = line({
@@ -1567,7 +1569,7 @@ describe('lines over the surface', () => {
 			[fromWest(DASH_M * 2.5), 0],
 		);
 		expect(dash).toEqual(bytes(light.symbol));
-		expect(gap).toEqual(bytes(light['symbol-halo']));
+		expect(gap).toEqual(bytes(light.paper));
 		expect(next).toEqual(bytes(light.symbol));
 	});
 
@@ -1603,14 +1605,14 @@ describe('lines over the surface', () => {
 		const [middle, within, beside, between] = await pixelsFromMiddle(
 			[fromWest(second), 0],
 			[fromWest(second), pxOf(LINE_M / 4)],
-			[fromWest(second + LINE_M), 0],
+			[fromWest(second + LINE_M * 0.75), 0],
 			[fromWest(second * 1.5), 0],
 		);
 		expect(middle).toEqual(bytes(light.symbol));
 		expect(within).toEqual(bytes(light.symbol));
-		// Past the dot's round edge the rim shows, as it does between two dots.
+		// The rim shows past the dot's round edge, and the land shows between two dots.
 		expect(beside).toEqual(bytes(light['symbol-halo']));
-		expect(between).toEqual(bytes(light['symbol-halo']));
+		expect(between).toEqual(bytes(light.paper));
 	});
 
 	describe('thinner than a pixel, or not much wider', () => {

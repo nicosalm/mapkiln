@@ -35,7 +35,6 @@ import {
 	surfaceRaster,
 	type TerrainLook,
 	tiesOf,
-	wholeOf,
 } from '@map/scene';
 import { toBase64 } from '@map/shared';
 import { type FaceId, type FaceSet, type PathStep, pathData } from '@map/text';
@@ -233,13 +232,15 @@ function linesToSvg(
 	if (lines.length === 0) return '';
 	const rims = lines.flatMap(({ look, runs }) =>
 		look.rim
-			? runs.map((run) =>
-					strokeToSvg(
-						wholeOf(run, liftPerM),
-						palette[look.rim?.color ?? look.color],
-						look.widthM + (look.rim?.widthM ?? 0) * 2,
-					),
-				)
+			? runs
+					.flatMap((run) => strokesOf(run, look, liftPerM))
+					.map((stroke) =>
+						strokeToSvg(
+							stroke,
+							palette[look.rim?.color ?? look.color],
+							look.widthM + (look.rim?.widthM ?? 0) * 2,
+						),
+					)
 			: [],
 	);
 	const inked = lines.map(({ id, look, runs }) => {

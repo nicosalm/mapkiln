@@ -556,10 +556,11 @@ describe.each(STYLE_PACKS.map((style) => [style.name, style] as const))(
 				if (!line) throw new Error(`no line for ${id}`);
 				expect(line.widthMm, id).toBeGreaterThan(0);
 				expect(line.widthMm, id).toBeLessThanOrEqual(MOST_LINE_WIDTH_MM);
-				for (const [dash, gap] of [line.dashMm ?? [1, 1], line.afloat.dashMm]) {
+				for (const { dashMm = [1, 1], widthMm, rim } of [line, { ...line, ...line.afloat }]) {
+					const [dash, gap] = dashMm;
 					expect(dash, id).toBeGreaterThan(0);
-					// A gap narrower than the line is closed by the line's round ends.
-					expect(gap, id).toBeGreaterThan(line.widthMm);
+					// The round ends of two dashes and of their rims close a narrower gap.
+					expect(gap, id).toBeGreaterThan(widthMm + 2 * (rim?.widthMm ?? 0));
 				}
 				// Over water a route is told apart: its dashes there are not its dashes on land.
 				expect(line.afloat.dashMm).not.toEqual(line.dashMm);
@@ -981,10 +982,11 @@ describe('the styles together', () => {
 	});
 
 	// Cream halos and a tan border made a map in natural color look like an old one (2026-12-23).
-	it('set names and the sheet in white by day, but for Parchment, whose white is its paper', () => {
+	it('set names, routes and the sheet in white by day, but for Parchment, whose white is its paper', () => {
 		for (const { id, palette, sheet } of STYLE_PACKS) {
 			if (id === parchmentStyle.id) continue;
 			expect(tinge(rgb(palette.light['symbol-halo'])), id).toBeLessThanOrEqual(MOST_TINGE);
+			expect(tinge(rgb(palette.light['route-track'])), id).toBeLessThanOrEqual(MOST_TINGE);
 			expect(tinge(rgb(palette.light[sheet.paper])), id).toBeLessThanOrEqual(MOST_TINGE);
 		}
 	});

@@ -292,7 +292,7 @@ export interface LineStyle {
 	 * is as quiet over its shallows as over its deep. Solid without.
 	 */
 	opacity?: number;
-	/** A rim of this color, this wide on either side, under the line: it reads on any ground. None without. */
+	/** A rim of this color, this wide on either side, under the line: it reads on any ground. Each dash has its own. None without. */
 	rim?: { widthMm: number; color: ColorRole };
 	/** Dashes: how long each is, and the gap after it. A solid line without. */
 	dashMm?: readonly [number, number];

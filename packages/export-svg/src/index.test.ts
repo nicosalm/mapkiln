@@ -359,14 +359,15 @@ describe('sceneToSvg lines', () => {
 		for (const tie of across) expect(tie).toMatch(/points="[^" ]+ [^" ]+"/);
 	});
 
-	it('draws a trail in the dashes the scene cuts, each its own stroke, on a rim that runs unbroken', () => {
+	// Regression: the rim ran unbroken under the dashes, so a trail looked like a white stripe.
+	it('draws a trail in the dashes the scene cuts, each with a rim of its own', () => {
 		const trail = { ...road, id: 'f_trail', classId: 'trail' };
 		const svg = svgFor([island], towns, light, [trail]);
 		const strokes = part(svg, `route/${trail.id}`).match(/<polyline [^>]*>/g) ?? [];
 		expect(strokes.length).toBeGreaterThan(1);
 		const trailWidthM = (inkStyle.routes.trail?.widthMm ?? 0) * METERS_PER_MM;
 		for (const stroke of strokes) expect(stroke).toContain(`stroke-width="${trailWidthM}"`);
-		expect(part(svg, 'rims').match(/<polyline [^>]*>/g)).toHaveLength(1);
+		expect(part(svg, 'rims').match(/<polyline [^>]*>/g)).toHaveLength(strokes.length);
 	});
 
 	it('draws a trail over open water in dots: strokes too short to see, each round at its ends', () => {

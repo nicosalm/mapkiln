@@ -10,7 +10,6 @@ import {
 	type Stroke,
 	strokesOf,
 	tiesOf,
-	wholeOf,
 } from '@map/scene';
 import type { Placed } from './parts';
 import type { StrokeDrawing } from './strokes';
@@ -96,7 +95,9 @@ export function paintLines(
 	for (const { look, runs } of lines) {
 		if (!look.rim) continue;
 		const rim = { widthM: look.widthM + look.rim.widthM * 2, color: colorOf(look.rim.color) };
-		for (const run of runs) paintStroke(rims, wholeOf(run, liftPerM), rim, space);
+		for (const run of runs) {
+			for (const stroke of strokesOf(run, look, liftPerM)) paintStroke(rims, stroke, rim, space);
+		}
 	}
 	for (const { look, runs } of lines) {
 		const { widthM, opacity = 1 } = look;
