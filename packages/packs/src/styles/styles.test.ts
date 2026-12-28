@@ -54,6 +54,8 @@ const MOST_AREA_BEND = 0.15;
 const MOST_MARK_REACH_MM = 2;
 /** No route's line is wider than this, on paper: a line is finer than the smallest settlement's mark. */
 const MOST_LINE_WIDTH_MM = 0.4;
+/** A river of middling width, on paper. */
+const RIVER_MM = 0.2;
 /** A round shape's edge is tried at this many points round it. */
 const EDGE_POINTS = 32;
 /** A star has this many points, and a corner between each two. */
@@ -1032,6 +1034,18 @@ describe('the styles together', () => {
 		};
 		expect(told(COLOR_STYLE)).toBeGreaterThan(told(inkStyle) * 4);
 		expect(told(inkStyle)).toBeGreaterThan(0);
+	});
+
+	// Regression: the ink of its two banks filled a river, so rivers in Canvas were solid black.
+	it('leave at least half of a river its water where banks are solid ink', () => {
+		const inked = STYLE_PACKS.filter(({ terrain }) => terrain.inked);
+		expect(inked.length).toBeGreaterThan(0);
+		for (const { id, terrain } of inked) {
+			const { widthMm, litShare, riverShare = 1 } = terrain.coast;
+			// One bank is in shade, and the other is lit.
+			const inkMm = widthMm * riverShare * (1 + litShare);
+			expect(inkMm, id).toBeLessThanOrEqual(RIVER_MM / 2);
+		}
 	});
 
 	it('mutes farmland in the cold in every style, and hides it in no climate', () => {

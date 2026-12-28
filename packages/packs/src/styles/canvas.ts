@@ -83,7 +83,7 @@ const TERRAIN: TerrainStyle = {
 		widthMm: 0.35,
 		litShare: 0.35,
 		marshShare: 0.35,
-		riverShare: 0.4,
+		riverShare: 0.16,
 	},
 	grain: { ...ink.grain, strength: 0.06 },
 	realm: { ...ink.realm, line: { color: 'border', opacity: 0.9, widthMm: 0.25 } },
